@@ -620,6 +620,10 @@ window.__ModuleLoader__.load({
         'chan.enabled': '已启用',
         'chan.act.enable': '启用',
         'chan.act.disable': '停用',
+        'chan.act.moveUp': '上移',
+        'chan.act.moveDown': '下移',
+        'chan.act.moveUpHint': '上移，提高该账号的使用优先级',
+        'chan.act.moveDownHint': '下移，降低该账号的使用优先级',
         'chan.expires.never': '长效',
         'chan.disabled': '已停用',
         'chan.login.title': '登录 {name}',
@@ -1580,6 +1584,10 @@ window.__ModuleLoader__.load({
         'chan.enabled': 'Enabled',
         'chan.act.enable': 'Enable',
         'chan.act.disable': 'Disable',
+        'chan.act.moveUp': 'Up',
+        'chan.act.moveDown': 'Down',
+        'chan.act.moveUpHint': 'Move up: raise this account’s priority',
+        'chan.act.moveDownHint': 'Move down: lower this account’s priority',
         'chan.expires.never': 'Long-lived',
         'chan.disabled': 'Disabled',
         'chan.login.title': 'Sign in to {name}',
@@ -6035,9 +6043,21 @@ window.__ModuleLoader__.load({
         open === 'accounts' ? h('div', { className: 'ofm_chanfold' },
           accounts === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 44 } })
             : accounts.length === 0 ? h('p', { className: 'ofm_note' }, t('chan.noAccount'))
-              : h('div', { className: 'ofm_acctlist' }, accounts.map(row => {
+              : h('div', { className: 'ofm_acctlist' }, accounts.map((row, index) => {
                 const credit = creditFor(row.id)
                 const pending = row.refreshable !== true && !Number.isFinite(row.expiresAt)
+                // 账号顺序就是自动选号与限流换号的候选优先级（见 account-pool.ts 的
+                // reorderAccounts）。面板给一对上/下按钮把这件事暴露出来：后端
+                // account.reorder 早就实现了，只是一直没有入口。
+                const moveAccount = to => accountAction(`move:${row.id}`, row.id, async () => {
+                  const ids = accounts.map(account => account.id)
+                  const from = ids.indexOf(row.id)
+                  if (from < 0 || to < 0 || to >= ids.length || to === from) return
+                  ids.splice(to, 0, ids.splice(from, 1)[0])
+                  await rpc('account.reorder', { provider: channel.id, orderedIds: ids })
+                  onChanged()
+                  await loadAccounts()
+                })
                 return h('div', { className: 'ofm_acct' + (pending ? ' pending' : ''), key: row.id },
                   h('span', { className: 'ofm_acctname', title: row.nickname ?? row.id }, row.nickname ?? row.id),
                   h('span', { className: 'ofm_acctmeta' }, row.enabled === false ? t('chan.disabled') : t('chan.enabled'), ' · ', expiryText(row, t)),
@@ -6058,6 +6078,18 @@ window.__ModuleLoader__.load({
                       `${balanceLabel} ${reading}`)
                   })(),
                   h('span', { className: 'ofm_acctacts' },
+                    index > 0 ? h('button', {
+                      type: 'button', className: 'ofm_minibtn',
+                      disabled: busy !== '' || !rpc, title: t('chan.act.moveUpHint'),
+                      'aria-label': t('chan.act.moveUpHint'),
+                      onClick: () => void moveAccount(index - 1),
+                    }, t('chan.act.moveUp')) : null,
+                    index < accounts.length - 1 ? h('button', {
+                      type: 'button', className: 'ofm_minibtn',
+                      disabled: busy !== '' || !rpc, title: t('chan.act.moveDownHint'),
+                      'aria-label': t('chan.act.moveDownHint'),
+                      onClick: () => void moveAccount(index + 1),
+                    }, t('chan.act.moveDown')) : null,
                     h('button', {
                       type: 'button', className: 'ofm_minibtn', disabled: busy !== '' || !rpc,
                       onClick: () => accountAction('test:' + row.id, row.id, async () => {
