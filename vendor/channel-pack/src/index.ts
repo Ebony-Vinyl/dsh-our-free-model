@@ -358,7 +358,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 而是本地回调 + authCode 换 token（见 src/lobsterai-oauth.ts）。
   // 服务名由 LobsteraiAuth 依 product.id 派生，注册为 ctx.lobsteraiAuth。
   // 与其他 provider 一样不注册斜杠命令：入口在 Channel Pack 的 LobsterAI 面板。
-  const lobsterai = new LobsteraiAuth(ctx)
+  const lobsterai = new LobsteraiAuth(ctx, { fetcher: network.fetch })
   const lobsteraiAdapter = registerLobsteraiLlm(ctx, {
     credentialRef: credentialRef(LOBSTERAI.defaultCredentialRef),
     resolveCredential: async (modelId?: string) => {
@@ -403,6 +403,10 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     // 图片请求版本（缩放）桥接：issue !IKITT9。该家实测 13 张原图（≈50 MiB）
     // 就回 `SERVER code=500`，撞的是请求体体积。
     readImageRequest: makeReadImageRequest(ctx),
+    // 出网统一走 `network.fetch`（插件出口 > 环境代理 > Windows 手动代理 > 直连）。
+    // 漏接时适配器回落到全局 `fetch`，需要代理的机器上直接 `TRANSPORT: fetch failed`
+    // —— 见 issue #910 B：qoder 先报了症状，但除 cline / gemini 外的渠道都是同一个漏点。
+    fetchImpl: network.fetch,
     accountPool: pool,
     product: LOBSTERAI,
   })
@@ -412,7 +416,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // （不起本地回调服务器，见 src/qoder-oauth.ts）。
   // 服务名由产品 id 派生，注册为 ctx.qoderAuth。
   // 与其它 provider 一样不注册斜杠命令：入口在 Channel Pack 的 Qoder 面板。
-  const qoder = new QoderAuth(ctx)
+  const qoder = new QoderAuth(ctx, { fetcher: network.fetch })
   /**
    * 「本次实际使用的账号 id」跟踪表（provider id → 账号 id）。
    *
@@ -472,6 +476,8 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
       else await qoder.refresh()
     },
     readImage: makeReadImage(ctx),
+    // 出网统一走 `network.fetch`（issue #910 B，理由见 lobsterai 处的注释）。
+    fetchImpl: network.fetch,
     // 图片请求版本（缩放）桥接：issue !IKITT9。该家实测 15 张原图（≈57 MiB）
     // 直接 `TRANSPORT: fetch failed`，撞的是请求体体积。
     // ⚠️ qoder 与 qodercn **共用同一个 QoderAdapter 类**，故两站同时受益
@@ -503,7 +509,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // tool_calls、错误帧不抛错）修两遍。
   // 服务名由 `${product.id}Auth` 派生，注册为 ctx.qoderCnAuth。
   // 不注册斜杠命令：入口在 Channel Pack 的「Qoder (中国版)」面板。
-  const qoderCn = new QoderAuth(ctx, { product: QODER_CN })
+  const qoderCn = new QoderAuth(ctx, { product: QODER_CN, fetcher: network.fetch })
   const qoderCnAdapter = registerQoderLlm(ctx, {
     credentialRef: credentialRef(QODER_CN.defaultCredentialRef),
     resolveCredential: async (modelId?: string) => {
@@ -538,6 +544,8 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
       else await qoderCn.refresh()
     },
     readImage: makeReadImage(ctx),
+    // 与 QODER 同理：出网必须走统一层（issue #910 B）。
+    fetchImpl: network.fetch,
     // 同 QODER：两站共用同一个适配器类，缩放桥接也必须两边都接
     //（只接一边会让中国版的截图照样撞 57 MiB）。
     readImageRequest: makeReadImageRequest(ctx),
@@ -566,7 +574,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // SSE 为自定义格式（非 OpenAI 标准），需独立解析。
   // 服务名由 TraeAuth 依 product.id 派生，注册为 ctx.traeAuth。
   // 不注册斜杠命令：入口在 Channel Pack 的 TRAE 面板。
-  const trae = new TraeAuth(ctx)
+  const trae = new TraeAuth(ctx, { fetcher: network.fetch })
   const traeAdapter = registerTraeLlm(ctx, {
     credentialRef: credentialRef(TRAE.defaultCredentialRef),
     resolveCredential: async (modelId?: string) => {
@@ -597,6 +605,8 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     // 图片字节桥接：TRAE 上游**支持图片**（见 Issue #IKHDKC 的实测记录），
     // 但模态按模型判定（远端 `display_config.multimodal`），故这里只负责读字节。
     readImage: makeReadImage(ctx),
+    // 与 QODER 同理：出网必须走统一层（issue #910 B）。
+    fetchImpl: network.fetch,
     accountPool: pool,
     product: TRAE,
   })
@@ -681,7 +691,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 推理是标准 OpenAI 兼容（复用 openai-compat.ts）。
   // 服务名由 LoomyAuth 依 product.id 派生，注册为 ctx.loomyAuth。
   // 不注册斜杠命令：入口在 Channel Pack 的 Loomy 面板。
-  const loomy = new LoomyAuth(ctx)
+  const loomy = new LoomyAuth(ctx, { fetcher: network.fetch })
 
   /**
    * 按凭据 ref 解析 Loomy 凭据（供选号器与兜底路径共用）。
@@ -841,6 +851,8 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     },
     // 图片字节桥接：按模型能力判定（远端 capabilities.input_modalities 含 image）。
     readImage: makeReadImage(ctx),
+    // 出网统一走 `network.fetch`（issue #910 B，理由见 lobsterai 处的注释）。
+    fetchImpl: network.fetch,
     accountPool: pool,
     product: LOOMY,
   })
@@ -856,7 +868,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   //
   // 服务名由 RaccoonAuth 依 product.id 派生，注册为 ctx.raccoonAuth。
   // 不注册斜杠命令：入口在 Channel Pack 的 Raccoon 面板。
-  const raccoon = new RaccoonAuth(ctx)
+  const raccoon = new RaccoonAuth(ctx, { fetcher: network.fetch })
   const raccoonAdapter = registerRaccoonLlm(ctx, {
     credentialRef: credentialRef(RACCOON.defaultCredentialRef),
     resolveCredential: async (modelId?: string) => {
@@ -906,6 +918,8 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     fetchRemoteModels: () => raccoon.fetchModels(pool),
     // 图片字节桥接：按模型能力判定（远端 tags 含 vision）。
     readImage: makeReadImage(ctx),
+    // 出网统一走 `network.fetch`（issue #910 B，理由见 lobsterai 处的注释）。
+    fetchImpl: network.fetch,
     // ⚠️ raccoon 尤其需要请求版本：该网关按**请求体字节**设限
     // （实测 `HTTP_413: request body exceeds 10MB`，两张大截图就占掉大半配额）。
     readImageRequest: makeReadImageRequest(ctx),
@@ -926,7 +940,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   //
   // 服务名由 MinimaxAuth 依 product.id 派生，注册为 ctx.minimaxAuth。
   // 不注册斜杠命令：入口在 Channel Pack 的 MiniMax 面板。
-  const minimax = new MinimaxAuth(ctx)
+  const minimax = new MinimaxAuth(ctx, { fetchImpl: network.fetch })
   const minimaxAdapter = registerMinimaxLlm(ctx, {
     credentialRef: credentialRef(MINIMAX.defaultCredentialRef),
     resolveCredential: async (modelId?: string) => {
@@ -988,6 +1002,8 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     // 10 MiB（远端 `capabilities.max_image_bytes_inline`），未实测过超限行为，
     // 不凭猜测加一层（Qoder/Raccoon 是**实测撞了体积限制**才接的）。
     readImage: makeReadImage(ctx),
+    // 出网统一走 `network.fetch`（issue #910 B，理由见 lobsterai 处的注释）。
+    fetchImpl: network.fetch,
     accountPool: pool,
     product: MINIMAX,
   })
@@ -1134,6 +1150,8 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
 // `ZCODE_CREDENTIAL`。不传的话「登录成功但面板显示未配置」。
 const zcode = new ZcodeAuth(ctx, {
   accountPool: pool,
+  // 出网统一走 `network.fetch`（issue #910 B，理由见 lobsterai 处的注释）。
+  fetchImpl: network.fetch,
   /**
    * ★ 二期内部载体（`src/captcha-carrier.ts`）的诊断日志。
    *
@@ -1309,6 +1327,8 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
   // 但 base64 后的截图很大（2560×1600 各约 3.9 MB），两张就接近常见网关
   // 的 10MB 门槛 —— 与 raccoon 的同因（issue !IKITT9 那一族）。
   readImageRequest: makeReadImageRequest(ctx),
+  // 出网统一走 `network.fetch`（issue #910 B，理由见 lobsterai 处的注释）。
+  fetchImpl: network.fetch,
   // 模型目录用静态白名单（实测可用的两个）—— 上游模型池含
   // 实测返回空响应的两条（GLM-5-Turbo / GLM-5.2），故不枚举远端。
   fetchRemoteModels: () => zcode.fetchRemoteModelsOnly(),

@@ -172,6 +172,14 @@ export interface MinimaxAdapterOptions {
    * 图片被模型看到了（与 cline / lobsterai 的既有契约一致）。
    */
   readImage?: (attachment: unknown) => Promise<{ data: Uint8Array; mediaType: string } | undefined>
+  /**
+   * 注入的 fetch（出网层）。
+   *
+   * ⚠️ 原先本适配器硬编码全局 `fetch`，是 issue #910 B 那批漏点的其中一处：
+   * 需要代理的机器上插件的出口 / 环境代理 / Windows 手动代理**全部失效**，
+   * 用户只看到一句 `minimax: transport error: fetch failed`。
+   */
+  fetchImpl?: typeof fetch
   /** 产品配置；默认 {@link MINIMAX}。 */
   product?: MinimaxProduct
 }
@@ -179,6 +187,7 @@ export interface MinimaxAdapterOptions {
 /** MiniMax Code 模型适配器。 */
 export class MinimaxAdapter extends LlmAdapter {
   private readonly product: MinimaxProduct
+  private readonly fetchImpl: typeof fetch
   private remoteModels: readonly MinimaxModelEntry[] | undefined
   /** 目录加载闸门：并发去重 + 失败/空结果冷却（见 `remote-catalog-gate.ts`）。 */
   private readonly catalogGate = new RemoteCatalogGate()
@@ -186,6 +195,7 @@ export class MinimaxAdapter extends LlmAdapter {
   constructor(private readonly options: MinimaxAdapterOptions) {
     super()
     this.product = options.product ?? MINIMAX
+    this.fetchImpl = options.fetchImpl ?? fetch
   }
 
   providerInfo(provider: string): LlmProviderInfo {
@@ -410,7 +420,7 @@ export class MinimaxAdapter extends LlmAdapter {
       ...images === undefined ? {} : { images },
     })
 
-    const response = await fetch(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
+    const response = await this.fetchImpl(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
       method: 'POST',
       headers: minimaxInferHeaders(credential),
       body: JSON.stringify(payload),

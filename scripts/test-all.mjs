@@ -187,6 +187,9 @@ const suites = [
   // them by ownership), and the generated standalone bundle must still carry
   // that fix — a stale artifact is how the regression reached users twice.
   ['qoder-wasm-ownership', 'qoder-wasm-ownership-test.mjs', []],
+  // #910 (B): qoder / qodercn / trae were never wired into the channel egress
+  // layer, so the plugin's proxy outlet was bypassed on machines that need one.
+  ['channel-fetcher-wiring', 'channel-fetcher-wiring-test.mjs', []],
   ['standalone-nav', 'standalone-nav-test.mjs', []],
 ].filter(([name]) => (mode === 'contributor' ? !['manifest', 'release'].includes(name)
   : mode === 'release' ? releaseSuites.has(name) : true)
