@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { registerHooks, stripTypeScriptTypes } from 'node:module'
+import { registerHooks } from 'node:module'
 import { fileURLToPath } from 'node:url'
+const ts = (await import('typescript')).default
 const host = process.argv[2]
 if (host === undefined) {
   for (const version of ['legacy', 'current']) {
@@ -40,7 +41,10 @@ const hooks = registerHooks({
     }
     if (url.startsWith(sourceRoot) && url.endsWith('.ts')) return {
       format: 'module', shortCircuit: true,
-      source: stripTypeScriptTypes(fs.readFileSync(fileURLToPath(url), 'utf8'), { mode: 'transform', sourceUrl: url }),
+      source: ts.transpileModule(fs.readFileSync(fileURLToPath(url), 'utf8'), {
+        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+        fileName: fileURLToPath(url),
+      }).outputText,
     }
     return nextLoad(url, context)
   },

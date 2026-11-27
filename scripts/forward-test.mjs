@@ -1453,7 +1453,12 @@ await checkAsync('startForwardServer reports the port it settled on and still se
   assert.equal(server.fellBack, true)
   assert.equal(server.requestedPort, held.port)
   assert.notEqual(server.port, held.port)
-  assert.equal(server.bindError?.code, 'EADDRINUSE')
+  // Windows reports an occupied port as either code depending on how the
+  // occupant holds it (a plain listener → EADDRINUSE, an HTTP.sys or portproxy
+  // reservation → WSAEACCES/EACCES). The check above already accepts both; this
+  // one pinned EADDRINUSE alone and failed on the machines that answer EACCES.
+  const occupiedCodes = process.platform === 'win32' ? ['EADDRINUSE', 'EACCES'] : ['EADDRINUSE']
+  assert.ok(occupiedCodes.includes(server.bindError?.code), `expected the occupant's code, got ${server.bindError?.code}`)
   const response = await fetch(`http://127.0.0.1:${server.port}/health`)
   assert.equal(response.status, 200)
   assert.equal((await response.json()).ok, true)
