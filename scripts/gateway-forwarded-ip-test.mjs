@@ -41,7 +41,7 @@ const check = (name, body) => {
 }
 
 process.env.OUR_FREE_MODEL_BASE ??= 'http://127.0.0.1:9'
-const { forwardedClientIp } = await import('../worker/auth-github.mjs')
+const { forwardedClientIp, isTrustedProxyPeer } = await import('../worker/auth-github.mjs')
 
 /** A minimal IncomingMessage stand-in: only the two fields the helper reads. */
 const req = (forwarded, remoteAddress = '203.0.113.9') => ({
@@ -49,9 +49,13 @@ const req = (forwarded, remoteAddress = '203.0.113.9') => ({
   socket: { remoteAddress },
 })
 
+// The documented deployment fronts the gateway with nginx on 127.0.0.1, so
+// that peer is the one allowed to name the caller.
+const proxied = (forwarded, remoteAddress = '127.0.0.1') => req(forwarded, remoteAddress)
+
 check('取最右一跳：调用方自带的左段不参与判定（伪造不生效）', () => {
-  assert.equal(forwardedClientIp(req('1.1.1.1, 198.51.100.7')), '198.51.100.7')
-  assert.equal(forwardedClientIp(req('9.9.9.9, 8.8.8.8, 198.51.100.7')), '198.51.100.7')
+  assert.equal(forwardedClientIp(proxied('1.1.1.1, 198.51.100.7')), '198.51.100.7')
+  assert.equal(forwardedClientIp(proxied('9.9.9.9, 8.8.8.8, 198.51.100.7')), '198.51.100.7')
 })
 
 check('直连（无转发头）落到 socket 地址', () => {
@@ -60,21 +64,54 @@ check('直连（无转发头）落到 socket 地址', () => {
 })
 
 check('IPv6 的 [addr]:port 与裸地址都能解析', () => {
-  assert.equal(forwardedClientIp(req('2001:db8::1')), '2001:db8::1')
-  assert.equal(forwardedClientIp(req('[2001:db8::2]:443')), '2001:db8::2')
-  assert.equal(forwardedClientIp(req('198.51.100.7:5555')), '198.51.100.7')
+  assert.equal(forwardedClientIp(proxied('2001:db8::1')), '2001:db8::1')
+  assert.equal(forwardedClientIp(proxied('[2001:db8::2]:443')), '2001:db8::2')
+  assert.equal(forwardedClientIp(proxied('198.51.100.7:5555')), '198.51.100.7')
 })
 
 check('无法解析的最右跳回落到 socket，而不是变成一个全新桶', () => {
-  assert.equal(forwardedClientIp(req('1.1.1.1, not-an-address', '203.0.113.9')), '203.0.113.9')
-  assert.equal(forwardedClientIp(req(',,,', '203.0.113.10')), '203.0.113.10')
+  assert.equal(forwardedClientIp(proxied('1.1.1.1, not-an-address', '127.0.0.1')), '127.0.0.1')
+  assert.equal(forwardedClientIp(proxied(',,,', '127.0.0.1')), '127.0.0.1')
 })
 
 check('不同真实客户端（不同最右跳）仍各自成桶', () => {
   assert.notEqual(
-    forwardedClientIp(req('203.0.113.1, 198.51.100.7')),
-    forwardedClientIp(req('203.0.113.1, 198.51.100.8')),
+    forwardedClientIp(proxied('203.0.113.1, 198.51.100.7')),
+    forwardedClientIp(proxied('203.0.113.1, 198.51.100.8')),
   )
+})
+
+check('非可信对端自带转发头不起作用：桶仍是 socket 地址', () => {
+  // A direct caller on a routable peer (HOST misconfigured) can send anything;
+  // its own address is the only fact this process observed.
+  assert.equal(forwardedClientIp(req('198.51.100.7', '203.0.113.9')), '203.0.113.9')
+  assert.equal(forwardedClientIp(req('1.2.3.4, 5.6.7.8', '198.51.100.50')), '198.51.100.50')
+  // …and rotating that header per request cannot mint fresh buckets.
+  assert.equal(
+    forwardedClientIp(req('1.1.1.1', '203.0.113.9')),
+    forwardedClientIp(req('2.2.2.2', '203.0.113.9')),
+  )
+})
+
+check('回环的每种写法都算可信代理（IPv4 / IPv6 / IPv4-mapped）', () => {
+  for (const peer of ['127.0.0.1', '127.9.9.9', '::1', '::ffff:127.0.0.1']) {
+    assert.equal(isTrustedProxyPeer(peer), true, peer)
+  }
+  for (const peer of ['', '203.0.113.9', '10.0.0.1', 'not-an-address']) {
+    assert.equal(isTrustedProxyPeer(peer), false, peer)
+  }
+})
+
+check('GATEWAY_TRUSTED_PROXIES 能让另一台主机上的代理被信任', () => {
+  const saved = process.env.GATEWAY_TRUSTED_PROXIES
+  process.env.GATEWAY_TRUSTED_PROXIES = ' 10.8.0.2 , 10.8.0.3 '
+  try {
+    assert.equal(forwardedClientIp(req('198.51.100.7', '10.8.0.2')), '198.51.100.7')
+    assert.equal(forwardedClientIp(req('198.51.100.7', '10.8.0.9')), '10.8.0.9')
+  } finally {
+    if (saved === undefined) delete process.env.GATEWAY_TRUSTED_PROXIES
+    else process.env.GATEWAY_TRUSTED_PROXIES = saved
+  }
 })
 
 // ── end to end: the limiter must actually hold ──────────────────────────────

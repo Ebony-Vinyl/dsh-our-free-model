@@ -33,7 +33,11 @@
  *                        as an error frame. Default 15, 0 = off.
  *   HOST                 bind address, default 127.0.0.1 — keep it behind a
  *                        reverse proxy (Nginx); binding a public interface
- *                        would also make the X-Forwarded-For IP below spoofable
+ *                        exposes the lane itself to the internet
+ *   GATEWAY_TRUSTED_PROXIES  comma-separated peer addresses allowed to name the
+ *                        caller in X-Forwarded-For; loopback is always trusted
+ *                        (the documented nginx front), so this is only needed
+ *                        when the proxy runs on another host
  *   PORT                 default 17788
  *   RATE_LIMIT_PER_MINUTE  per-IP fixed-window limit, default 60, 0 = off
  *   RATE_LIMIT_PER_DAY   per-IP per-day cap, default 1000, 0 = off
@@ -600,13 +604,14 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
         }
 
         // The gateway counts rate-limit keys off `cf-connecting-ip`; behind the
-        // reverse proxy the client IP arrives on X-Forwarded-For. Trusting that
-        // header is safe only while HOST stays loopback (see the module note).
+        // reverse proxy the client IP arrives on X-Forwarded-For.
         //
         // Only the rightmost hop is believed: the header is append-only, so
         // everything left of it is caller-chosen (see `forwardedClientIp`).
         // Forwarding the caller's own first entry let one client mint a fresh
-        // rate-limit bucket per request.
+        // rate-limit bucket per request. And the header is read only when the
+        // socket peer is a trusted proxy, so a directly-exposed port cannot use
+        // it at all.
         const headers = new Headers(req.headers)
         headers.set('cf-connecting-ip', clientIpOf(req))
         const request = new Request('http://127.0.0.1' + (req.url ?? '/'), {

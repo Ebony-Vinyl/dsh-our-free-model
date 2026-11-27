@@ -34,7 +34,9 @@ New API 面板本身不按 IP 记账，这些视图由网关提供。Cloudflare 
 
 **客户端地址的取值（限流与并发的桶键）**：`X-Forwarded-For` 是**追加式**的，每层代理往右追加它看到的对端，所以只有**最右侧**那一段是紧邻本机的代理写入的，左侧全部由调用方自带。网关因此只取最右一跳（无法解析时回落到 socket 地址），并把该值作为 `cf-connecting-ip` 传给 Worker 核心的限流器——**调用方自带的那几段永远不参与判定**，否则一个客户端每请求换一个左段就能各拿一份额度。调用方自带的 `CF-Connecting-IP` 同样被覆盖，不覆盖的话连 `X-Forwarded-For` 都不用发就能自选桶。
 
-两种代理写法都安全：追加式（nginx 的 `$proxy_add_x_forwarded_for`）与覆盖式（`$proxy_set_header X-Forwarded-For $remote_addr`）。只有一层代理时，最右一跳就是真实客户端。若前面还有 CDN（Cloudflare），最右一跳是 CDN 边缘 IP，于是**所有用户共用一个桶**——这不是绕过而是过严，但会让 `RATE_LIMIT_PER_MINUTE` 变成全体总量。这种两侧代理的部署想要按人限流，需要在 nginx 用 `real_ip` 模块还原真实客户端（`set_real_ip_from <CF 段>; real_ip_header CF-Connecting-IP;`），使附加的值本身就是客户端地址。`HOST` 保持 `127.0.0.1` 是这套信任的前提——直接暴露到公网时任何人都能自带转发头，最右一跳就成了调用方可控的值。
+两种代理写法都安全：追加式（nginx 的 `$proxy_add_x_forwarded_for`）与覆盖式（`$proxy_set_header X-Forwarded-For $remote_addr`）。只有一层代理时，最右一跳就是真实客户端。若前面还有 CDN（Cloudflare），最右一跳是 CDN 边缘 IP，于是**所有用户共用一个桶**——这不是绕过而是过严，但会让 `RATE_LIMIT_PER_MINUTE` 变成全体总量。这种两侧代理的部署想要按人限流，需要在 nginx 用 `real_ip` 模块还原真实客户端（`set_real_ip_from <CF 段>; real_ip_header CF-Connecting-IP;`），使附加的值本身就是客户端地址。
+
+**转发头只在可信代理对面才被采信**：仅取最右一跳还不够——当 socket 对端本身不是代理（`HOST` 误绑到通网卡，或代理在另一台机器上而未声明）时，调用方自己就是最右一跳，等于自选桶。所以网关现在只在对端属于可信代理时才读 `X-Forwarded-For`：默认是回环（文档里 nginx 前置在 `127.0.0.1`），另外可用 `GATEWAY_TRUSTED_PROXIES`（逗号分隔的地址）声明别的机器；其他任何对端都只用 socket 地址作桶键。`HOST` 保持 `127.0.0.1` 仍是最好的部署姿势，但它不再是这条信任链上唯一的防线。
 
 ## GitHub 授权闸门（自建形态）
 

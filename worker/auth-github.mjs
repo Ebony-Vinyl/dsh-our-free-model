@@ -124,12 +124,44 @@ export function nodeFetch(url, { method = 'GET', headers = {}, body = undefined,
  * in a fourth module because the self-hosted deployment is a fixed three-file
  * set (see worker/README.md); both Node hosts import it from this one.
  *
+ * **Who may write that header.** Reading only the rightmost hop is necessary
+ * but not sufficient: when the socket peer is not a proxy — the port was bound
+ * to a routable address, or a proxy runs on another host without being
+ * declared — the caller *is* the rightmost hop, so it names its own bucket.
+ * The deployment note's "keep `HOST` loopback" was the only thing closing that,
+ * and a single environment mistake silently reopened it. So the header is
+ * honoured only when the peer is a trusted proxy: loopback by default (the
+ * documented nginx front on 127.0.0.1), plus whatever
+ * `GATEWAY_TRUSTED_PROXIES` lists. Any other peer is keyed on its own socket
+ * address. This is the same rule `server/feedback/server.mjs` already enforces.
+ *
  * @param {import('node:http').IncomingMessage} req
  * @returns {string}
  */
+let cachedTrustedRaw = null
+let cachedTrustedSet = null
+
+function trustedProxySet() {
+  const raw = String(process.env.GATEWAY_TRUSTED_PROXIES ?? '')
+  if (raw === cachedTrustedRaw && cachedTrustedSet !== null) return cachedTrustedSet
+  cachedTrustedRaw = raw
+  cachedTrustedSet = new Set(raw.split(',').map(value => value.trim()).filter(value => value !== ''))
+  return cachedTrustedSet
+}
+
+/** Is this socket peer allowed to tell us who the caller was? */
+export function isTrustedProxyPeer(address) {
+  const value = String(address ?? '')
+  if (value === '') return false
+  // `::1`, `::ffff:127.0.0.1` and every `127.0.0.0/8` spelling Node reports.
+  if (value === '::1' || /^::ffff:127\./i.test(value) || /^127\./.test(value)) return true
+  return trustedProxySet().has(value)
+}
+
 export function forwardedClientIp(req) {
+  const peer = String(req.socket?.remoteAddress ?? '')
   const raw = req.headers['x-forwarded-for']
-  if (typeof raw === 'string' && raw.trim() !== '') {
+  if (typeof raw === 'string' && raw.trim() !== '' && isTrustedProxyPeer(peer)) {
     const hops = raw.split(',').map(hop => hop.trim()).filter(hop => hop !== '')
     const last = hops.length > 0 ? hops[hops.length - 1] : ''
     // A bare address is the normal spelling; a proxy may instead forward an
@@ -144,7 +176,7 @@ export function forwardedClientIp(req) {
       if (unbracketed !== last && net.isIP(unbracketed) !== 0) return unbracketed
     }
   }
-  return req.socket?.remoteAddress ?? 'unknown'
+  return peer || 'unknown'
 }
 
 /** The plugin mints the link code; this is the shape it must arrive in. */
