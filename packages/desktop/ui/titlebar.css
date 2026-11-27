@@ -63,6 +63,10 @@
   background: rgba(233,69,66,0.2);
   color: #e94542;
 }
+[data-theme="dark"] .ofm-tb-btn.lightweight:hover {
+  background: rgba(0,208,192,0.1);
+  color: #00d0c0;
+}
 
 /* ===== 昼·流光岁月 ===== */
 [data-theme="light"] #ofm-titlebar,
@@ -102,6 +106,11 @@
 :root:not([data-theme="dark"]) .ofm-tb-btn.close:hover {
   background: rgba(200,60,50,0.1);
   color: #c8402e;
+}
+[data-theme="light"] .ofm-tb-btn.lightweight:hover,
+:root:not([data-theme="dark"]) .ofm-tb-btn.lightweight:hover {
+  background: rgba(180,83,9,0.06);
+  color: #b45309;
 }
 
 /* ===== 按钮通用 ===== */
