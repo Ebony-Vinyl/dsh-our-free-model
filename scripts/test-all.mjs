@@ -81,6 +81,12 @@ const suites = [
   ['chan-relay', 'chan-relay-test.mjs', []],
   ['channel-pack', 'channel-pack-test.mjs', []],
   ['channel-pack-gate', 'channel-pack-gate-test.mjs', []],
+  // The standalone bundle is generated from `vendor/channel-pack/pack.js`. When
+  // it goes stale, the desktop app and the standalone service keep running the
+  // previous bundle's logic while every source-level suite passes — that is
+  // exactly how the Qoder WASM double free (#895) survived a fix in `pack.js`:
+  // `packages/standalone/channels/business.mjs` stayed at the pre-fix bytes.
+  ['standalone-channels-build', 'build-standalone-channels.mjs', ['--check']],
   ['auto-checkin-tick', 'auto-checkin-tick-test.mjs', []],
   ['channel-source', 'channel-pack-test.mjs', ['--source', '--channels-only']],
   ['channel-network', 'channel-network-test.mjs', []],
