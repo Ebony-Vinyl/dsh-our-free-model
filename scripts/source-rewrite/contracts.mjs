@@ -68,13 +68,13 @@ export const BASELINE_DIR = path.join(
 )
 
 /**
- * The ten account providers, in the order `REF_PREFIX_TO_PROVIDER` declares them
- * (`vendor/channel-pack/src/channel-pack-store.ts:339-360`). `opencode` sits in
- * that table too but is disabled in this host, so it is *not* one of the ten.
+ * The eleven account providers, in the order `REF_PREFIX_TO_PROVIDER` declares
+ * them (`vendor/channel-pack/src/channel-pack-store.ts`). `opencode` sits in
+ * that table too but is disabled in this host, so it is *not* one of the eleven.
  */
 export const ACCOUNT_PROVIDERS = Object.freeze([
   'lobsterai', 'qoder', 'qodercn', 'trae', 'cline',
-  'loomy', 'raccoon', 'minimax', 'zcode', 'gemini',
+  'loomy', 'raccoon', 'minimax', 'zcode', 'gemini', 'doubao',
 ])
 
 /** Channel-pack source files that must exist for the contract to be checkable. */
@@ -85,6 +85,7 @@ const REQUIRED_SOURCE_FILES = Object.freeze([
   'lobsterai-product.ts',
   'qoder-product.ts',
   'trae-product.ts',
+  'doubao-product.ts',
   'cline-product.ts',
   'loomy-product.ts',
   'raccoon-product.ts',
@@ -415,7 +416,7 @@ export function validateChannelContracts(doc, live) {
     fail(`unexpected schema ${JSON.stringify(doc?.schema)}`)
   }
 
-  // 1. The ten providers, exactly, in declaration order.
+  // 1. The eleven providers, exactly, in declaration order.
   const declared = Array.isArray(doc?.accountProviderIds) ? doc.accountProviderIds : []
   if (declared.join(',') !== ACCOUNT_PROVIDERS.join(',')) {
     fail(`accountProviderIds must be exactly ${ACCOUNT_PROVIDERS.join(',')} in order; got ${declared.join(',') || '(none)'}`)

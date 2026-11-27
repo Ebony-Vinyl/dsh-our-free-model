@@ -133,9 +133,9 @@ await check('channel-contracts.json validates against the live sources', () => {
   assert.deepEqual(problems, [], problems.join('\n'))
 })
 
-await check('the ten account providers are frozen in declaration order', () => {
+await check('the eleven account providers are frozen in declaration order', () => {
   assert.deepEqual(doc.accountProviderIds, ACCOUNT_PROVIDERS)
-  assert.equal(doc.products.length, 10)
+  assert.equal(doc.products.length, 11)
   assert.deepEqual(doc.products.map(product => product.id), ACCOUNT_PROVIDERS)
 })
 

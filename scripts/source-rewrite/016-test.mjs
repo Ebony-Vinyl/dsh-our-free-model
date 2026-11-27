@@ -172,7 +172,7 @@ await check('an unknown provider is refused, not silently accepted', async () =>
   assert.equal(response.result.code, ACCOUNT_ERROR_CODES.INVALID_REQUEST)
 })
 
-await check('opencode is not one of the ten account providers', async () => {
+await check('opencode is not one of the eleven account providers', async () => {
   const { gateway } = harness()
   const response = await gateway.handle(envelope('account.list', { provider: 'opencode' }))
   assert.equal(response.result.ok, false, 'opencode was accepted as an account provider')
@@ -198,10 +198,10 @@ await check('model.setAllDisabled disables every model the adapter lists', async
   assert.equal(index.disabledModelsFor('zcode').size, 2)
 })
 
-await check('provider.status reports all ten providers', async () => {
+await check('provider.status reports all eleven providers', async () => {
   const { gateway } = harness()
   const response = await gateway.handle(envelope('provider.status', {}))
-  assert.equal(response.result.providers.length, 10)
+  assert.equal(response.result.providers.length, 11)
   assert.deepEqual(response.result.providers.map(row => row.provider), ACCOUNT_PROVIDERS)
 })
 

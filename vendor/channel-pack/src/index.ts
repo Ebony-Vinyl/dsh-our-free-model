@@ -8,6 +8,10 @@ import { registerTraeLlm } from './trae-adapter.js'
 import { registerClineLlm } from './cline-adapter.js'
 import { registerLoomyLlm, parseLoomyRemoteModels } from './loomy-adapter.js'
 import { registerRaccoonLlm } from './raccoon-adapter.js'
+import { DoubaoAuth } from './doubao-auth.js'
+import { registerDoubaoLlm } from './doubao-adapter.js'
+import { DOUBAO } from './doubao-product.js'
+import { parseDoubaoCredential, type DoubaoCredential } from './doubao-protocol.js'
 import { LobsteraiAuth } from './lobsterai-auth.js'
 import { QoderAuth } from './qoder-auth.js'
 import { TraeAuth } from './trae-auth.js'
@@ -602,6 +606,36 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     readImage: makeReadImage(ctx),
     accountPool: pool,
     product: TRAE,
+  })
+
+  // ===== 豆包（Doubao）服务 =====
+  // 第十五个产品线，协议与前面十四家**都不同源**：鉴权是 passport cookie
+  // 会话（本机浏览器扫码登录），对话是 `/chat/completion` 的私有帧协议，
+  // 思考在 `10040` 块里，工具调用只能提示词模拟（见 `doubao-protocol.ts`）。
+  // 没有 refresh_token：会话失效只能重新扫码登录。
+  const doubao = new DoubaoAuth(ctx)
+  const doubaoAdapter = registerDoubaoLlm(ctx, {
+    credentialRef: credentialRef(DOUBAO.defaultCredentialRef),
+    resolveCredential: async (modelId?: string) => {
+      const available = await pool.getAvailableAccount(DOUBAO.id, modelId ?? '')
+      if (available) {
+        reportLedgerAccount(DOUBAO.id, available.entry.id)
+        // `StoredTokenCredential` 是宿主凭据的通用壳；豆包凭据的形状由本模块
+        // 解析时校验（`parseDoubaoCredential`），故这里显式跨过类型边界。
+        return available.credential as unknown as DoubaoCredential
+      }
+      const resolved = await ctx.credentials.resolve(credentialRef(DOUBAO.defaultCredentialRef))
+      if (!resolved) return undefined
+      return parseDoubaoCredential(resolved.value).credential
+    },
+    refresh: async (accountId?: string) => {
+      // 豆包永远不可续期：这个方法存在只为满足适配器接口；调用即抛终态错误。
+      const available = await accountForRefresh(DOUBAO.id, accountId)
+      if (available) await doubao.refreshAccountCredential(available.entry.credentialRef, pool, available.entry.id)
+      else await doubao.refresh()
+    },
+    accountPool: pool,
+    product: DOUBAO,
   })
 
   // ===== Cline（Cline 桌面端 / Cline API）服务 =====
@@ -1429,6 +1463,9 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
     // ⚠️ 漏了这一行定时器不武装：凭据到期后**不会自动续期**，
     // 用户会看到「每隔一小时就要重新登录」，且日志里一个字都没有。
     ['gemini', (p) => gemini.refreshAll(p)],
+    // 豆包**不可续期**（cookie 会话）：refreshAll 只把 refreshable 置 false，
+    // 让 UI 直接显示「需重新登录」，不再空转续期请求。
+    ['doubao', (p) => doubao.refreshAll(p)],
   ]
 
   async function refreshAllCredentials(): Promise<void> {
@@ -1681,6 +1718,7 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
     raccoon: pruned(RACCOON.id, raccoonAdapter),
     minimax: pruned(MINIMAX.id, minimaxAdapter),
     gemini: pruned(GEMINI.id, geminiAdapter),
+    doubao: pruned(DOUBAO.id, doubaoAdapter),
     zcode: pruned(ZCODE.id, zcodeAdapter),
     ...(opencodeAdapter === undefined ? {} : { opencode: pruned(OPENCODE.id, opencodeAdapter) }),
   }
@@ -1690,7 +1728,7 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
   // 丢的却是「下一轮工具调用能不能带上签名」。
   ctx.effect(() => () => { void geminiSigStore.flush().catch(() => {}) })
 
-  registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, modelAdapters, {
+  registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, doubao, modelAdapters, {
     ...config,
     // ⚠️ 配额等附属查询必须复用同一出口；省略会让 gemini-credits 回落到裸 fetch。
     fetcher: network.fetch,
