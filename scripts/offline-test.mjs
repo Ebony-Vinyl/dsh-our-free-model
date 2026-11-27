@@ -230,6 +230,28 @@ const dataDir = home => path.join(home, 'our-free-model')
   fs.rmSync(home, { recursive: true, force: true })
 }
 
+// ── a body that is valid JSON but not an object is the caller's error ────────
+// `readJson` used to hand a parsed `null` / array / scalar straight to the
+// routes, where `body.all` or `body.model` threw a TypeError and the outer
+// handler reported it as a 500 with an internal message. Every route that reads
+// a field shares this door, so the shape is refused once, here.
+{
+  const { ctx, api, home } = await boot({})
+  for (const [label, value] of [['null', null], ['an array', []], ['a string', 'text'], ['a number', 7]]) {
+    const response = await callRoute(api(), 'POST', '/api/our-free-model/announcements/ack', value)
+    check(`a JSON ${label} body is refused as a 400`, response.status, 400)
+    check(`and says the body must be an object (${label})`,
+      /must be a JSON object/i.test(response.json?.error ?? ''), true)
+  }
+  const benchmark = await callRoute(api(), 'POST', '/api/our-free-model/bench', null)
+  check('the same door closes the benchmark route', benchmark.status, 400)
+  // An empty body stays legal: no-body POSTs are real routes (refresh, reprobe…).
+  const empty = await callRoute(api(), 'POST', '/api/our-free-model/reprobe')
+  check('an absent body is still accepted', empty.status, 200)
+  dispose(ctx)
+  fs.rmSync(home, { recursive: true, force: true })
+}
+
 // Simulate mounting the successor before the in-app updater commits.
 {
   const pendingKey = Symbol.for('our-free-model.pending-upgrade')

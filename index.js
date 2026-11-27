@@ -1784,7 +1784,8 @@ function httpError(statusCode, message) {
  * user edits by hand (the only way in on a headless composition) can carry
  * anything. Both timers below take their period from a stored number, so the
  * guard belongs here rather than in each caller.
- */function positiveOr(value, fallback, floor = 1) {
+ */
+function positiveOr(value, fallback, floor = 1) {
   const number = Number(value)
   if (!Number.isFinite(number) || number <= 0) return fallback
   return Math.max(floor, Math.trunc(number))
@@ -2566,12 +2567,24 @@ async function readJson(req) {
   }
   if (chunks.length === 0) return {}
   const text = Buffer.concat(chunks).toString('utf8')
-  try { return JSON.parse(text) } catch (error) {
+  let value
+  try { value = JSON.parse(text) } catch (error) {
     // A body that was sent but is not JSON is a client bug, not "no body":
     // answering {} made POST /settings a silent 200 no-op. Empty bodies stay
     // legal ({} above) because no-body POSTs are real routes here.
     throw httpError(400, `invalid JSON body (${error?.message ?? error})`)
   }
+  // Every route below reads named fields off this value (`body.all`,
+  // `body.model`, `body.combos`, …). A parsed `null`, array or scalar turns
+  // that read into a TypeError, which the outer handler reports as a 500 with
+  // an internal message — the caller's malformed body filed as a plugin fault.
+  // `src/forward.js` readBody() has refused this shape all along; this is the
+  // same contract at the settings API's door, so the refusal happens once
+  // rather than in each of the ~30 routes.
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw httpError(400, 'the request body must be a JSON object')
+  }
+  return value
 }
 
 
