@@ -434,6 +434,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
    */
   const activeQoderAccountId = new Map<string, string | undefined>()
   const qoderAdapter = registerQoderLlm(ctx, {
+    fetchImpl: network.fetch,
     credentialRef: credentialRef(QODER.defaultCredentialRef),
     resolveCredential: async (modelId?: string) => {
       // 只从 Qoder 自己的账号池取账号，回退到自己的单凭据 ref，
@@ -476,8 +477,6 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
       else await qoder.refresh()
     },
     readImage: makeReadImage(ctx),
-    // 出网统一走 `network.fetch`（issue #910 B，理由见 lobsterai 处的注释）。
-    fetchImpl: network.fetch,
     // 图片请求版本（缩放）桥接：issue !IKITT9。该家实测 15 张原图（≈57 MiB）
     // 直接 `TRANSPORT: fetch failed`，撞的是请求体体积。
     // ⚠️ qoder 与 qodercn **共用同一个 QoderAdapter 类**，故两站同时受益
@@ -511,6 +510,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 不注册斜杠命令：入口在 Channel Pack 的「Qoder (中国版)」面板。
   const qoderCn = new QoderAuth(ctx, { product: QODER_CN, fetcher: network.fetch })
   const qoderCnAdapter = registerQoderLlm(ctx, {
+    fetchImpl: network.fetch,
     credentialRef: credentialRef(QODER_CN.defaultCredentialRef),
     resolveCredential: async (modelId?: string) => {
       // 只取中国版自己账号池的账号，回退到 QODERCN_ACCESS_TOKEN。
@@ -544,8 +544,6 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
       else await qoderCn.refresh()
     },
     readImage: makeReadImage(ctx),
-    // 与 QODER 同理：出网必须走统一层（issue #910 B）。
-    fetchImpl: network.fetch,
     // 同 QODER：两站共用同一个适配器类，缩放桥接也必须两边都接
     //（只接一边会让中国版的截图照样撞 57 MiB）。
     readImageRequest: makeReadImageRequest(ctx),
@@ -576,6 +574,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 不注册斜杠命令：入口在 Channel Pack 的 TRAE 面板。
   const trae = new TraeAuth(ctx, { fetcher: network.fetch })
   const traeAdapter = registerTraeLlm(ctx, {
+    fetchImpl: network.fetch,
     credentialRef: credentialRef(TRAE.defaultCredentialRef),
     resolveCredential: async (modelId?: string) => {
       // ⚠️ `modelId` 必须透传：限流是**按模型**记的（`modelRateLimits[model]`），
@@ -605,8 +604,6 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     // 图片字节桥接：TRAE 上游**支持图片**（见 Issue #IKHDKC 的实测记录），
     // 但模态按模型判定（远端 `display_config.multimodal`），故这里只负责读字节。
     readImage: makeReadImage(ctx),
-    // 与 QODER 同理：出网必须走统一层（issue #910 B）。
-    fetchImpl: network.fetch,
     accountPool: pool,
     product: TRAE,
   })

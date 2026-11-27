@@ -35997,6 +35997,34 @@ function withQoderNickname(credential, nickname) {
 import { readFileSync as readFileSync4 } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
+
+// vendor/channel-pack/src/harness-identity.ts
+function compatibleHarnessIdentity(text) {
+  return text.replace(
+    /You are an AI agent,? powered by DeepSeek Harness\./g,
+    "You are an AI assistant."
+  );
+}
+function compatibleHarnessPromptMessage(message) {
+  if (message.role !== "system" && message.role !== "developer") return message;
+  const content = message.content;
+  if (typeof content === "string") {
+    const text = compatibleHarnessIdentity(content);
+    return text === content ? message : { ...message, content: text };
+  }
+  if (!Array.isArray(content)) return message;
+  let changed = false;
+  const parts = content.map((part) => {
+    if (part === null || typeof part !== "object" || part.type !== "text" || typeof part.text !== "string") return part;
+    const text = compatibleHarnessIdentity(part.text);
+    if (text === part.text) return part;
+    changed = true;
+    return { ...part, text };
+  });
+  return changed ? { ...message, content: parts } : message;
+}
+
+// vendor/channel-pack/src/qoder-wasm.ts
 var WASM_PATH = resolve(dirname(fileURLToPath(import.meta.url)), "qoder-auth-wasm.wasm");
 var COSY_VERSION = "1.1.49";
 var IMPORT_MODULE = "./qoder_auth_wasm_bg.js";
@@ -36014,7 +36042,7 @@ function buildQoderInferPayload(ask, requestId = crypto.randomUUID()) {
   for (const m of ask.history ?? []) {
     messages.push({
       role: m.role,
-      content: m.content,
+      content: compatibleHarnessPromptMessage(m).content,
       ...m.tool_calls === void 0 ? {} : { tool_calls: m.tool_calls },
       ...m.tool_call_id === void 0 ? {} : { tool_call_id: m.tool_call_id }
     });
@@ -36061,7 +36089,7 @@ function buildQoderInferPayload(ask, requestId = crypto.randomUUID()) {
       max_input_tokens: ask.maxInputTokens ?? ask.contextWindow ?? 2e5
     },
     custom_model: null,
-    system: ask.systemText ? [{ type: "text", text: ask.systemText }] : [],
+    system: ask.systemText ? [{ type: "text", text: compatibleHarnessIdentity(ask.systemText) }] : [],
     messages,
     // ⚠️ **必须把调用方的工具定义真的发出去**：它是**顶层** `tools`
     // （客户端源码 `tools: o?.tools ?? []`）。早期硬编码 `[]` 让模型拿不到
@@ -36473,6 +36501,15 @@ function unwrapQoderEnvelopeStream(response, label) {
 }
 
 // vendor/channel-pack/src/qoder-product.ts
+function qoderCatalogInfo(product) {
+  return {
+    source: "static-snapshot",
+    snapshotDate: product.catalogSnapshotDate,
+    pricing: "reference-only",
+    refreshSupported: false,
+    refreshUnavailableReason: "missing-authorized-catalog-contract"
+  };
+}
 var QODER_FALLBACK_MODELS = [
   // ⚠️ 全部数值逐条对照本机 catalog-v6 实测（2026-09-21）。早期版本多处为
   // 手工估值，与真实值**大范围不符**（14 个模型有偏差，如 `smodel` 写 3.2
@@ -36595,7 +36632,8 @@ var QODER = {
   sashClientType: "10",
   userAgentPrefix: "qoder",
   defaultCredentialRef: "QODER_ACCESS_TOKEN",
-  fallbackModels: QODER_FALLBACK_MODELS
+  fallbackModels: QODER_FALLBACK_MODELS,
+  catalogSnapshotDate: "2026-09-21"
 };
 var QODER_CN_FALLBACK_MODELS = [
   // ⚠️ 全部数值逐条对照本机 CN catalog-v6 的 chat 场景实解值（2026-09-27）。
@@ -36772,7 +36810,8 @@ var QODER_CN = {
   // E11：CN asar 的 sash 请求头 UA 恒为 `"Qoder"`，与国际版一致。
   userAgentPrefix: "qoder",
   defaultCredentialRef: "QODERCN_ACCESS_TOKEN",
-  fallbackModels: QODER_CN_FALLBACK_MODELS
+  fallbackModels: QODER_CN_FALLBACK_MODELS,
+  catalogSnapshotDate: "2026-09-27"
 };
 var ALL_QODER_PRODUCTS = [QODER, QODER_CN];
 function qoderProductById(id) {
@@ -37469,6 +37508,10 @@ function resolveFirstTokenTimeoutMs2() {
 function resolveChunkTimeoutMs2() {
   return Number.parseInt(process.env.DSH_QODER_SSE_CHUNK_TIMEOUT_MS ?? "", 10) || 12e4;
 }
+function resolveHeadersTimeoutMs() {
+  const value = Number(process.env.DSH_QODER_HEADERS_TIMEOUT_MS);
+  return Number.isFinite(value) && value > 0 ? value : 12e4;
+}
 var QoderAdapter = class extends LlmAdapter2 {
   constructor(options) {
     super();
@@ -37549,7 +37592,10 @@ var QoderAdapter = class extends LlmAdapter2 {
    * （用户报障：「关闭的就没有显示倍率」）。详见 `model.list` 端点的注释。
    */
   listAllModels() {
-    return this.product.fallbackModels.map((model) => ({ id: model.id, name: qoderDisplayName(model) }));
+    return this.product.fallbackModels.map((model) => ({
+      id: model.id,
+      name: qoderDisplayName(model, this.product.catalogSnapshotDate)
+    }));
   }
   async listModels(_provider) {
     if (!await providerCatalogVisible(this.options.accountPool, this.product.id)) return [];
@@ -37561,7 +37607,8 @@ var QoderAdapter = class extends LlmAdapter2 {
       id: model.id,
       // 倍率拼进 `name`（**不是** `description`）：composer 的模型切换菜单
       // 只渲染 name，description 仅用于 /model 弹窗。见 qoderDisplayName。
-      name: qoderDisplayName(model),
+      name: qoderDisplayName(model, this.product.catalogSnapshotDate),
+      description: this.catalogDescription(),
       inputModalities: this.inputModalitiesFor(model.id)
     }));
   }
@@ -37579,7 +37626,8 @@ var QoderAdapter = class extends LlmAdapter2 {
     const resolved = {
       provider,
       id: model,
-      name: entry?.name ?? model,
+      name: entry === void 0 ? model : qoderDisplayName(entry, this.product.catalogSnapshotDate),
+      description: this.catalogDescription(),
       inputModalities: this.inputModalitiesFor(model)
     };
     if (entry !== void 0) resolved.context = { contextWindow: entry.contextWindow };
@@ -37600,6 +37648,9 @@ var QoderAdapter = class extends LlmAdapter2 {
       }
     }
     return resolved;
+  }
+  catalogDescription() {
+    return `Qoder \u9759\u6001\u76EE\u5F55\u5FEB\u7167\uFF08${this.product.catalogSnapshotDate}\uFF09\u3002\u6A21\u578B\u3001\u500D\u7387\u53CA\u514D\u8D39\u72B6\u6001\u53EF\u80FD\u5DF2\u8FC7\u671F\uFF0C\u4EC5\u4F9B\u53C2\u8003\uFF0C\u4E0D\u4EE3\u8868\u5F53\u524D\u4EF7\u683C\u6216\u5B9E\u9645\u6263\u8D39\u3002\u5F53\u524D\u4E0D\u652F\u6301\u8FDC\u7AEF\u76EE\u5F55\u5237\u65B0\uFF1B\u5237\u65B0\u8D26\u53F7\u3001\u4F59\u989D\u6216\u7B7E\u5230\u4E0D\u4F1A\u66F4\u65B0\u6A21\u578B\u5FEB\u7167\u3002`;
   }
   async prepareCall(provider, model, signal) {
     return {
@@ -37990,17 +38041,38 @@ var QoderAdapter = class extends LlmAdapter2 {
   }
   /** 发送一次**加密**推理请求（`agent_chat_generation`）。 */
   async sendEncrypted(request, options) {
+    options.signal?.throwIfAborted();
     const headers = new Headers(request.headers);
     headers.set("Accept", "text/event-stream");
+    const deadline = new AbortController();
+    const signal = options.signal === void 0 ? deadline.signal : AbortSignal.any([options.signal, deadline.signal]);
+    const timeout = new LlmError7("qoder: \u7B49\u5F85\u54CD\u5E94\u5934\u8D85\u65F6", "TIMEOUT");
+    let rejectAbort = () => {
+    };
+    const aborted = new Promise((_, reject) => {
+      rejectAbort = reject;
+    });
+    const onAbort = () => rejectAbort(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    const timer = setTimeout(() => deadline.abort(timeout), resolveHeadersTimeoutMs());
     try {
-      return await this.fetchImpl(request.url, {
+      const response = this.fetchImpl(request.url, {
         method: "POST",
         headers,
         body: request.body,
-        signal: options.signal
+        signal
+      }).then((value) => {
+        if (signal.aborted) {
+          void value.body?.cancel().catch(() => {
+          });
+          throw signal.reason;
+        }
+        return value;
       });
+      return await Promise.race([response, aborted]);
     } catch (error) {
       if (options.signal?.aborted) throw error;
+      if (deadline.signal.aborted) throw timeout;
       if (isTransportError2(error)) {
         throw new LlmError7(
           `qoder: transport error: ${error instanceof Error ? error.message : String(error)}`,
@@ -38009,39 +38081,16 @@ var QoderAdapter = class extends LlmAdapter2 {
         );
       }
       throw error;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
     }
   }
 };
-function promotionActiveNow(promotion, now) {
-  const { windowStart, windowEnd } = promotion;
-  if (windowStart === void 0 || windowEnd === void 0) return promotion.active;
-  const toMinutes = (hhmm) => {
-    const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
-    if (m === null) return void 0;
-    const h = Number(m[1]);
-    const min = Number(m[2]);
-    return h < 24 && min < 60 ? h * 60 + min : void 0;
-  };
-  const start = toMinutes(windowStart);
-  const end = toMinutes(windowEnd);
-  if (start === void 0 || end === void 0) return promotion.active;
-  const utc8 = new Date(now.getTime() + 8 * 36e5);
-  const minutes = utc8.getUTCHours() * 60 + utc8.getUTCMinutes();
-  return start <= end ? minutes >= start && minutes < end : minutes >= start || minutes < end;
-}
-function qoderDisplayName(model, now = /* @__PURE__ */ new Date()) {
-  const promo = model.promotion;
-  const before = promo?.beforePromotionPriceFactor;
-  const discount = promo?.discountFactor;
-  const hasPromo = promo !== void 0 && before !== void 0 && discount !== void 0;
-  const active = hasPromo && promotionActiveNow(promo, now);
-  if (model.priceFactor === 0) return `${model.name} \xB7 \u514D\u8D39`;
-  if (hasPromo && active) {
-    const effective = Number((before * discount).toFixed(4));
-    return `${model.name} \xB7 x${before}\u2192x${effective}`;
-  }
-  const price = hasPromo ? before : model.priceFactor;
-  return price !== void 0 ? `${model.name} \xB7 x${price}` : model.name;
+function qoderDisplayName(model, snapshotDate) {
+  const price = model.priceFactor;
+  const reference = snapshotDate === void 0 ? "\u4EC5\u53C2\u8003" : `${snapshotDate}\uFF0C\u4EC5\u53C2\u8003`;
+  return `${model.name} \xB7 \u5FEB\u7167${price === void 0 ? "" : ` x${price}`}\uFF08${reference}\uFF09`;
 }
 function registerQoderLlm(ctx, options) {
   const product = options.product ?? QODER;
@@ -39897,12 +39946,16 @@ var TraeAdapter = class extends LlmAdapter3 {
     const droppedUnnamedCalls = [...toolCalls.values()].some((block) => !block.announced);
     const proseCutByStopString = finishReason2 === "stop" && toolOrder.length === 0 && isProseTruncatedByStopString(emittedProse);
     const truncatedStream = finishReason2 === void 0 && !streamEnded && blockCount > 0;
+    const invalidCompletedTools = argsTruncated && finishReason2 !== "length" && (finishReason2 !== void 0 || streamEnded);
     const reasoningLoopIsSoleOutput = loopDetected && emittedProse === "" && toolOrder.length === 0;
     const reason = reasoningLoopIsSoleOutput ? { kind: "error", failure: reasoningLoopFailure(
       loopGuard?.diagnostics,
       options.maxTokens,
       "reasoning"
-    ) } : loopDetected ? { kind: "max-tokens" } : finishReason2 === "length" || finishReason2 === void 0 && toolOrder.length > 0 || argsTruncated || proseCutByStopString || truncatedStream || droppedUnnamedCalls && toolOrder.length === 0 ? { kind: "max-tokens" } : finishReason2 === "tool_calls" || toolOrder.length > 0 ? { kind: "tool-calls" } : { kind: "stop" };
+    ) } : loopDetected ? { kind: "max-tokens" } : invalidCompletedTools ? { kind: "error", failure: {
+      code: "TOOL_ARGUMENTS_INVALID",
+      message: "trae: the completed tool call contains invalid JSON arguments; this is not an output token limit. Ask the model to correct the arguments or write large structured content to a file first."
+    } } : finishReason2 === "length" || finishReason2 === void 0 && toolOrder.length > 0 || argsTruncated || proseCutByStopString || truncatedStream || droppedUnnamedCalls && toolOrder.length === 0 ? { kind: "max-tokens" } : finishReason2 === "tool_calls" || toolOrder.length > 0 ? { kind: "tool-calls" } : { kind: "stop" };
     yield { type: "finish", reason: resolveEmptyResponseReason(reason, blockCount) };
   }
 };
@@ -48107,6 +48160,15 @@ function linuxBrowserCandidates(home) {
     posix.join(home, ".local", "share", "flatpak", "exports", "bin", "org.chromium.Chromium")
   ];
 }
+function probeBrowserVersion(executable) {
+  try {
+    const result = spawnSync(executable, ["--version"], { encoding: "utf8", timeout: 2e3, windowsHide: true });
+    const text = `${result?.stdout ?? ""}${result?.stderr ?? ""}`;
+    if (/Chrome|Chromium|Edge|Edg\//i.test(text)) return text.trim().split("\n")[0].slice(0, 120);
+  } catch {
+  }
+  return void 0;
+}
 function browserCandidates(input = {}) {
   const platform = input.platform ?? process.platform;
   const env = input.env ?? process.env;
@@ -48124,16 +48186,6 @@ function browserCandidates(input = {}) {
     candidates.unshift(override.trim());
   }
   return candidates;
-}
-function findBrowserExecutable() {
-  for (const candidate of browserCandidates()) {
-    try {
-      if (candidate.length === 0 || !isAbsolute(candidate)) continue;
-      if (existsSync4(candidate)) return candidate;
-    } catch {
-    }
-  }
-  return void 0;
 }
 function browserNotFoundMessage(platform = process.platform) {
   if (platform === "darwin") {
@@ -48532,6 +48584,13 @@ var ZcodeCaptchaBrowser = class {
    * 否则「浏览器秒退」要白等满 `readyTimeoutMs`（默认 30 秒）才报错。
    */
   spawnFailure;
+  /**
+   * 启动器进程是否已退出（Windows 交棒特征，见 `launchWithExecutable()` 的
+   * `exit` 监听）。轮询循环据此提前判定「启动器没了、端口也没开」。
+   */
+  launcherExited = false;
+  /** `spawn()` 发起时刻，用于「交棒后 5 秒仍未开端口」的判定。 */
+  spawnedAt = 0;
   /** 浏览器是否已就绪。 */
   get ready() {
     return this.browserCdp !== void 0 && this.browserWs?.readyState === 1;
@@ -48549,13 +48608,57 @@ var ZcodeCaptchaBrowser = class {
     this.starting = task;
     await task;
   }
+  /**
+   * 逐个候选起浏览器，**第一个真正起来的**胜出。
+   *
+   * ## 为什么需要回退（2026-11-25，真实用户环境）
+   *
+   * `findBrowserExecutable()` 只判 `existsSync`，于是「存在但起不来」的
+   * 候选（被安全软件掏空的 stub `chrome.exe`、Edge 自我更新中、权限异常）
+   * 会**吃掉满 `readyTimeoutMs`（默认 30 秒）**才报超时，而不是落到下一个
+   * 可用候选。实测：`%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe`
+   * 是个 967 KB 的 stub（`--version` 只吐 `libpng warning`），CDP 端口永不
+   * 就绪；同机 `msedge.exe` 一切正常却排在它后面 ⇒ 签到恒超时。
+   *
+   * 每个候选失败都会 `kill()` 清场，全失败才抛聚合错误（把每一次的原因
+   * 都列出来，用户才知道该修哪个浏览器）。
+   */
   async launch() {
-    const executable = this.options.executablePath ?? findBrowserExecutable();
-    if (executable === void 0) {
-      throw new Error(
-        "zcode: \u627E\u4E0D\u5230\u53EF\u7528\u7684\u6D4F\u89C8\u5668\uFF08\u7528\u4E8E\u4EA7\u51FA\u963F\u91CC\u4E91 captcha\uFF09\u3002" + browserNotFoundMessage()
-      );
+    const explicit = this.options.executablePath;
+    const candidates = explicit !== void 0 ? [explicit] : browserCandidates();
+    const tried = [];
+    let lastError;
+    for (const candidate of candidates) {
+      if (typeof candidate !== "string" || candidate.length === 0) continue;
+      if (!isAbsolute(candidate) || !existsSync4(candidate)) continue;
+      try {
+        await this.launchWithExecutable(candidate);
+        return;
+      } catch (error) {
+        lastError = error;
+        tried.push(`${candidate}: ${error instanceof Error ? error.message : String(error)}`);
+        this.kill();
+      }
     }
+    if (lastError !== void 0) {
+      const message = lastError instanceof Error ? lastError.message : String(lastError);
+      throw new Error(`${message}
+\u5DF2\u5C1D\u8BD5 ${tried.length} \u4E2A\u6D4F\u89C8\u5668\uFF1A
+  ${tried.join("\n  ")}`);
+    }
+    throw new Error(
+      "zcode: \u627E\u4E0D\u5230\u53EF\u7528\u7684\u6D4F\u89C8\u5668\uFF08\u7528\u4E8E\u4EA7\u51FA\u963F\u91CC\u4E91 captcha\uFF09\u3002" + browserNotFoundMessage()
+    );
+  }
+  /** 用**指定**可执行文件起一次浏览器（候选链的单个分支）。 */
+  async launchWithExecutable(executable) {
+    const probedVersion = probeBrowserVersion(executable);
+    if (probedVersion === void 0 && this.options.executablePath === void 0) {
+      throw new Error(`zcode: ${executable} \u672A\u901A\u8FC7 --version \u9884\u7B5B\uFF08\u65E0 Chrome/Chromium/Edge \u7248\u672C\u4E32\uFF0C\u7591\u4F3C stub \u5B89\u88C5\uFF09`);
+    }
+    this.log?.(
+      `[channel-pack] zcode captcha \u6D4F\u89C8\u5668\uFF1A${executable}${probedVersion === void 0 ? "\uFF08\u5DF2\u8DF3\u8FC7\u9884\u7B5B\uFF09" : `\uFF08${probedVersion}\uFF09`}`
+    );
     if (isEdgeExecutable(executable)) {
       this.log?.(
         "[channel-pack] zcode captcha \u672A\u68C0\u6D4B\u5230 Chrome/Chromium\uFF0C\u6539\u7528\u7CFB\u7EDF Edge\uFF08msedge.exe\uFF09\u4EA7\u51FA \u2014\u2014 \u82E5 Edge \u5F02\u5E38\u5BFC\u81F4 captcha \u5931\u8D25\uFF0C\u53EF\u5B89\u88C5 Chrome/Chromium \u6216\u7528 ZCODE_CHROME_PATH \u6307\u5B9A\u5176\u5B83\u6D4F\u89C8\u5668\u3002"
@@ -48594,6 +48697,8 @@ var ZcodeCaptchaBrowser = class {
       detached: process.platform !== "win32"
     });
     const child = this.child;
+    this.spawnedAt = Date.now();
+    this.launcherExited = false;
     child.once("error", (error) => {
       this.spawnFailure = new Error(
         `zcode: \u6D4F\u89C8\u5668\u65E0\u6CD5\u542F\u52A8\uFF08${executable}\uFF09\uFF1A${error.message}\u3002\u53EF\u5B89\u88C5 Chrome/Chromium\uFF0C\u6216\u7528 ZCODE_CHROME_PATH \u6307\u5B9A\u5176\u5B83 chromium \u5185\u6838\u6D4F\u89C8\u5668\u3002`
@@ -48602,6 +48707,8 @@ var ZcodeCaptchaBrowser = class {
     child.once("exit", (code, signal) => {
       if (this.child !== child) return;
       this.child = void 0;
+      this.launcherExited = true;
+      if (code === 0 && signal === null) return;
       const how = signal !== null && signal !== void 0 ? `signal=${signal}` : `code=${String(code)}`;
       this.spawnFailure ??= new Error(
         `zcode: \u6D4F\u89C8\u5668\u8FDB\u7A0B\u5F02\u5E38\u9000\u51FA\uFF08${executable}\uFF0C${how}\uFF09\u3002\u8BF7\u91CD\u8BD5\uFF0C\u6216\u7528 ZCODE_CHROME_PATH \u6307\u5B9A\u5176\u5B83 chromium \u5185\u6838\u6D4F\u89C8\u5668\u3002`
@@ -48628,6 +48735,9 @@ var ZcodeCaptchaBrowser = class {
           }
         }
       } catch {
+      }
+      if (this.launcherExited && Date.now() - this.spawnedAt > 5e3) {
+        throw new Error(`zcode: \u6D4F\u89C8\u5668 ${executable} \u542F\u52A8\u5668\u5DF2\u9000\u51FA\u4F46 5s \u5185\u672A\u5F00\u653E\u8C03\u8BD5\u7AEF\u53E3\uFF08\u7591\u4F3C stub / \u65E0\u6548\u5B89\u88C5\uFF09`);
       }
       await sleep3(300);
     }
@@ -48973,6 +49083,11 @@ var ZcodeCaptchaBrowser = class {
    * Windows 用 `taskkill /T /F`（`/T` = 含子进程树）。
    */
   kill() {
+    try {
+      void this.browserCdp?.send("Browser.close", {}, 2e3).catch(() => {
+      });
+    } catch {
+    }
     try {
       this.reusablePage?.cdp.close();
     } catch {
@@ -50107,6 +50222,9 @@ var ZCODE_BILLING_PREVIEW_URL = `${ZCODE_ORIGIN2}/api/v1/zcode-plan/billing/prev
 var ZCODE_BILLING_CLAIM_URL = `${ZCODE_ORIGIN2}/api/v1/zcode-plan/billing/claim`;
 var ZCODE_EVENT_REPORT_URL = `${ZCODE_ORIGIN2}/api/v1/event/report`;
 var ZCODE_CLIENT_CONFIGS_URL = `${ZCODE_ORIGIN2}/api/v1/client/configs`;
+function zcodePlatformKey() {
+  return `${process.platform}-${process.arch}`;
+}
 function buildZcodeHeaders(credential, options = {}) {
   const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK;
   const headers = {
@@ -50117,7 +50235,7 @@ function buildZcodeHeaders(credential, options = {}) {
     "X-Client-Language": "zh-CN",
     "X-Client-Timezone": "Asia/Shanghai",
     "X-Device-Mid": credential.device_mid,
-    "X-Platform": "win32",
+    "X-Platform": zcodePlatformKey(),
     "X-Os-Category": "windows",
     "anthropic-version": "2023-06-01"
   };
@@ -50200,8 +50318,8 @@ async function fetchClaimablePlans(credential, fetchImpl) {
     const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK;
     const response = await fetchWithTimeout(
       fetchImpl,
-      `${ZCODE_BILLING_PREVIEW_URL}?app_version=${encodeURIComponent(appVersion)}&platform=win32`,
-      { method: "GET", headers: buildZcodeHeaders(credential, { json: false }) },
+      `${ZCODE_BILLING_PREVIEW_URL}?app_version=${encodeURIComponent(appVersion)}&platform=${encodeURIComponent(zcodePlatformKey())}`,
+      { method: "GET", headers: buildZcodeHeaders(credential, { json: false, authorization: `Bearer ${credential.zcode_jwt}` }) },
       15e3
     );
     if (!response.ok) return [];
@@ -50233,7 +50351,7 @@ async function reportZcodeActivation(credential, fetchImpl = fetch) {
         body: JSON.stringify({
           event,
           device_mid: credential.device_mid,
-          platform: "win32",
+          platform: zcodePlatformKey(),
           app_version: appVersion
         })
       }, 2e4);
@@ -50243,10 +50361,14 @@ async function reportZcodeActivation(credential, fetchImpl = fetch) {
 }
 async function fetchZcodeClaimablePlans(credential, fetchImpl = fetch) {
   const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK;
-  const url = `${ZCODE_BILLING_PREVIEW_URL}?app_version=${encodeURIComponent(appVersion)}&platform=win32`;
+  const url = `${ZCODE_BILLING_PREVIEW_URL}?app_version=${encodeURIComponent(appVersion)}&platform=${encodeURIComponent(zcodePlatformKey())}`;
   const response = await fetchWithTimeout(fetchImpl, url, {
     method: "GET",
-    headers: buildZcodeHeaders(credential, { json: false })
+    /**
+     * ★ 必须带 `Authorization`（2026-11-25 实测）：不带一律 401、body 为空，
+     * 于是下面的 `!response.ok` 把「没登录」静默折叠成「今天没有可领额度」。
+     */
+    headers: buildZcodeHeaders(credential, { json: false, authorization: `Bearer ${credential.zcode_jwt}` })
   }, 25e3);
   if (!response.ok) return [];
   let parsed;
@@ -55582,7 +55704,7 @@ function translateGeminiRequest(options) {
     generationConfig: buildGenerationConfig(options.spec, options.maxTokens, options.temperature),
     sessionId
   };
-  const systemText = [...new Set([options.system, collectHarnessSystem(normalized)].filter((text) => typeof text === "string" && text !== ""))].join("\n\n");
+  const systemText = compatibleHarnessIdentity([...new Set([options.system, collectHarnessSystem(normalized)].filter((text) => typeof text === "string" && text !== ""))].join("\n\n"));
   if (systemText !== "") {
     request.systemInstruction = { role: "system", parts: [{ text: systemText }] };
   }
@@ -57248,10 +57370,15 @@ function sanitizeChannels(raw) {
   }
   return out;
 }
+function sanitizeProviderDates(raw) {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return void 0;
+  return Object.fromEntries(Object.entries(raw).filter(([provider, date]) => /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(provider) && typeof date === "string" && DATE_RE.test(date)).slice(0, MAX_CHANNEL_ENTRIES));
+}
 function sanitizeAutoCheckin(raw) {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return { ...DEFAULT_AUTO_CHECKIN };
   const record = raw;
   const ms = (value) => typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+  const providerDates = sanitizeProviderDates(record.providerDates);
   return {
     // ⚠️ **只有显式 `false` 才算关闭**（默认是打开的，见 `AutoCheckinDoc.enabled`）：
     // 写成 `=== true` 会让旧文档（没有该字段）与脏数据把开关静默关掉，与
@@ -57262,6 +57389,7 @@ function sanitizeAutoCheckin(raw) {
     lastResult: typeof record.lastResult === "string" ? record.lastResult : "",
     lastAt: ms(record.lastAt),
     channels: sanitizeChannels(record.channels),
+    ...providerDates === void 0 ? {} : { providerDates },
     dismissedRunAt: ms(record.dismissedRunAt)
   };
 }
@@ -57313,6 +57441,7 @@ var FileAutoCheckinStore = class {
       lastResult: doc.lastResult,
       lastAt: doc.lastAt,
       channels: doc.channels,
+      ...doc.providerDates === void 0 ? {} : { providerDates: doc.providerDates },
       dismissedRunAt: doc.dismissedRunAt
     }, null, 2), "utf-8");
     renameSync5(tmp, this.path);
@@ -57347,9 +57476,6 @@ function describeRun(totals) {
   if (totals.skipped > 0) parts.push(`${totals.skipped} \u4E2A\u6E20\u9053\u4E0D\u652F\u6301\u7B7E\u5230`);
   if (parts.length === 0) return `${totals.providers} \u4E2A\u6E20\u9053\uFF1A\u6CA1\u6709\u9700\u8981\u9886\u53D6\u7684\u8D26\u53F7`;
   return `${totals.providers} \u4E2A\u6E20\u9053\uFF1A${parts.join("\uFF0C")}`;
-}
-function shouldMarkToday(totals) {
-  return totals.coversToday > 0;
 }
 function describeChannel(summary) {
   const parts = [];
@@ -57391,6 +57517,7 @@ function createAutoCheckin(deps) {
   }
   async function performRun() {
     lastAttemptAt = now();
+    const runDate = today();
     const totals = emptyTotals2();
     let providers = [];
     try {
@@ -57399,11 +57526,14 @@ function createAutoCheckin(deps) {
       deps.warn?.(`[channel-pack] \u81EA\u52A8\u7B7E\u5230\uFF1A\u8BFB\u53D6\u8D26\u53F7\u6C60\u5931\u8D25\uFF0C\u672C\u6B21\u8DF3\u8FC7: ${String(error)}`);
       return;
     }
-    const channels = [];
+    const providerDates = Object.fromEntries(Object.entries(doc.providerDates ?? {}).filter(([, date]) => date === runDate));
+    const channels = new Map(doc.lastAt > 0 && utc8DateString(doc.lastAt) === runDate ? doc.channels.map((entry) => [entry.provider, entry.text]) : []);
+    const unsupported2 = /* @__PURE__ */ new Set();
     for (const provider of providers) {
+      if (providerDates[provider] === runDate) continue;
       if (isAutoCheckinExcluded(provider)) {
         totals.skipped += 1;
-        channels.push({ provider, text: "\u9700\u624B\u52A8\u7B7E\u5230" });
+        channels.set(provider, "\u9700\u624B\u52A8\u7B7E\u5230");
         continue;
       }
       let result;
@@ -57411,7 +57541,7 @@ function createAutoCheckin(deps) {
         result = await deps.claim(provider);
       } catch (error) {
         totals.errors += 1;
-        channels.push({ provider, text: "\u51FA\u9519" });
+        channels.set(provider, "\u51FA\u9519");
         deps.warn?.(`[channel-pack] \u81EA\u52A8\u7B7E\u5230\uFF1A${provider} \u8C03\u7528\u5F02\u5E38: ${String(error)}`);
         continue;
       }
@@ -57419,18 +57549,19 @@ function createAutoCheckin(deps) {
         const message = typeof result.error?.message === "string" ? result.error.message : "";
         if (isUnsupportedCheckin(message)) {
           totals.skipped += 1;
-          channels.push({ provider, text: "\u65E0\u7B7E\u5230\u63A5\u53E3" });
+          channels.set(provider, "\u65E0\u7B7E\u5230\u63A5\u53E3");
+          unsupported2.add(provider);
           continue;
         }
         totals.errors += 1;
-        channels.push({ provider, text: "\u51FA\u9519" });
+        channels.set(provider, "\u51FA\u9519");
         deps.warn?.(`[channel-pack] \u81EA\u52A8\u7B7E\u5230\uFF1A${provider} \u5931\u8D25: ${message || "\u672A\u77E5\u9519\u8BEF"}`);
         continue;
       }
       totals.providers += 1;
       const summary = result.value?.summary;
       if (summary === void 0) {
-        channels.push({ provider, text: "\u65E0\u53EF\u9886" });
+        channels.set(provider, "\u65E0\u53EF\u9886");
         continue;
       }
       totals.claimed += summary.claimed;
@@ -57441,21 +57572,19 @@ function createAutoCheckin(deps) {
       totals.alreadyClaimed += summary.alreadyClaimed;
       totals.inactive += summary.inactive;
       totals.failed += summary.failed;
-      totals.coversToday += summary.coversToday ?? summary.claimed + summary.alreadyClaimed;
-      channels.push({ provider, text: describeChannel(summary) });
+      const covered = summary.coversToday ?? summary.claimed + summary.alreadyClaimed;
+      totals.coversToday += covered;
+      if (covered > 0 && summary.failed === 0 && covered >= summary.claimed + summary.alreadyClaimed) providerDates[provider] = runDate;
+      channels.set(provider, describeChannel(summary));
     }
-    if (!shouldMarkToday(totals)) {
-      deps.warn?.(
-        `[channel-pack] \u81EA\u52A8\u7B7E\u5230\u672A\u8BB0\u5165\u4ECA\u65E5\uFF08\u4E0B\u6B21\u542F\u52A8\u4F1A\u91CD\u8BD5\uFF09\uFF1A${describeRun(totals)}`
-      );
-      return;
-    }
+    const complete = Object.keys(providerDates).length > 0 && providers.every((provider) => isAutoCheckinExcluded(provider) || unsupported2.has(provider) || providerDates[provider] === runDate);
     doc = {
       ...doc,
-      lastDate: today(),
+      lastDate: complete ? runDate : "",
       lastResult: describeRun(totals),
       lastAt: now(),
-      channels,
+      channels: providers.flatMap((provider) => channels.has(provider) ? [{ provider, text: channels.get(provider) }] : []),
+      providerDates,
       // ⚠️ 新一轮跑完要**清掉上一次的「已关闭」标记**：否则用户关过一次后，
       // 明天的新结果会被旧标记静默藏住（`dismissed` 的判据是 lastAt 相等）。
       dismissedRunAt: 0
@@ -57465,7 +57594,7 @@ function createAutoCheckin(deps) {
     } catch (error) {
       deps.warn?.(`[channel-pack] \u81EA\u52A8\u7B7E\u5230\u7ED3\u679C\u5199\u5165\u5931\u8D25\uFF08\u4ECA\u5929\u53EF\u80FD\u91CD\u590D\u89E6\u53D1\u4E00\u6B21\uFF09: ${String(error)}`);
     }
-    deps.warn?.(`[channel-pack] \u81EA\u52A8\u7B7E\u5230\u5B8C\u6210\uFF08${today()}\uFF09\uFF1A${doc.lastResult}`);
+    deps.warn?.(`[channel-pack] \u81EA\u52A8\u7B7E\u5230${complete ? "\u5B8C\u6210" : "\u5C1A\u672A\u5168\u90E8\u8986\u76D6\uFF08\u7A0D\u540E\u91CD\u8BD5\u672A\u5B8C\u6210\u6E20\u9053\uFF09"}\uFF08${runDate}\uFF09\uFF1A${doc.lastResult}`);
   }
   function runIfDue() {
     if (inflight !== null) return inflight;
@@ -57855,6 +57984,11 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
   };
   const pendingSmsMsgid = /* @__PURE__ */ new Map();
   const pendingLoginFailures = /* @__PURE__ */ new Map();
+  const pendingGeminiLogins = /* @__PURE__ */ new Map();
+  ctx.effect(() => () => {
+    for (const flow of pendingGeminiLogins.values()) void flow.close();
+    pendingGeminiLogins.clear();
+  });
   const badgePreferences = createBadgePreferenceStore(ctx);
   const autoCheckin = createAutoCheckin({
     store: createAutoCheckinStore(ctx),
@@ -58331,7 +58465,9 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
             const reason = error instanceof Error ? error.message : String(error);
             throw new Error(`\u65E0\u6CD5\u542F\u52A8 Gemini \u767B\u5F55\uFF08\u672C\u5730\u56DE\u8C03\u670D\u52A1\u542F\u52A8\u5931\u8D25\uFF09\uFF1A${reason}`);
           }
+          pendingGeminiLogins.set(id, geminiStarted);
           geminiStarted.result.then(async (credential) => {
+            pendingGeminiLogins.delete(id);
             await gemini.persistLogin(credential, { refName });
             await pool.updateAccount(id, {
               // ⚠️ 用 `geminiAccountLabel`（邮箱优先）而非 `accountId.slice(0, 8)`：
@@ -58350,6 +58486,7 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
             });
             pendingLoginFailures.delete(id);
           }).catch((error) => {
+            pendingGeminiLogins.delete(id);
             const reason = error instanceof Error ? error.message : String(error);
             ctx.logger.warn(`[channel-pack] background ${GEMINI.id} login failed for ${id}: ${reason}`);
             pendingLoginFailures.set(id, reason.slice(0, 500));
@@ -58368,7 +58505,11 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
       }
       case "account.delete": {
         const req = payload;
+        const pending = pendingGeminiLogins.get(req.accountId);
+        pendingGeminiLogins.delete(req.accountId);
+        await pending?.close();
         await pool.removeAccount(req.accountId);
+        pendingLoginFailures.delete(req.accountId);
         return { ok: true, value: void 0 };
       }
       // 拖拽排序：重写该 provider 账号在池中的顺序。
@@ -58441,6 +58582,27 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
               message: error instanceof Error ? error.message : String(error)
             }
           };
+        }
+      }
+      case "account.completeLogin": {
+        const req = payload;
+        const accountId = typeof req.accountId === "string" ? req.accountId : "";
+        const authUrl = typeof req.url === "string" ? req.url : "";
+        if (accountId === "") return { ok: false, error: { code: "bad-request", message: "\u7F3A\u5C11 accountId" } };
+        const pending = pendingGeminiLogins.get(accountId);
+        if (pending === void 0) {
+          return {
+            ok: false,
+            error: {
+              code: "bad-request",
+              message: "\u6CA1\u6709\u6B63\u5728\u8FDB\u884C\u7684 Gemini \u767B\u5F55\uFF08\u53EF\u80FD\u5DF2\u8D85\u65F6\u6216\u5DF2\u5B8C\u6210\uFF09\uFF0C\u8BF7\u56DE\u5230\u9762\u677F\u91CD\u65B0\u70B9\u300C\u6DFB\u52A0\u8D26\u53F7\u300D"
+            }
+          };
+        }
+        try {
+          return { ok: true, value: pending.submit(authUrl) };
+        } catch (error) {
+          return { ok: false, error: { code: "bad-request", message: error instanceof Error ? error.message : String(error) } };
         }
       }
       case "login.poll": {
@@ -59415,6 +59577,7 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
           }
         }
         const value = {
+          ...isQoderFamily(req.provider) ? { catalog: qoderCatalogInfo(requireQoderFamily(req.provider).product) } : {},
           models: catalog.map((model) => ({
             id: model.id,
             name: model.name,
@@ -63706,73 +63869,140 @@ async function startGeminiOAuthFlow(options = {}) {
     resolveCode = resolve2;
     rejectCode = reject;
   });
+  let delivered = false;
+  let closed = false;
+  const lifetime = new AbortController();
+  const deliverCode = (code) => {
+    if (delivered || closed) return false;
+    delivered = true;
+    resolveCode(code);
+    return true;
+  };
+  const failCode = (error) => {
+    if (delivered) return;
+    delivered = true;
+    rejectCode(error);
+  };
   const handler = (req, res) => {
     const url = new URL(req.url ?? "/", `http://${GEMINI_REDIRECT_HOST}`);
     if (url.pathname !== GEMINI_CALLBACK_PATH) {
       res.writeHead(404).end("Not found");
       return;
     }
+    if (closed || delivered) {
+      res.writeHead(409).end("Login is no longer pending");
+      return;
+    }
+    if (url.searchParams.getAll("state").length !== 1 || url.searchParams.get("state") !== state) {
+      res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" }).end("state \u6821\u9A8C\u5931\u8D25");
+      return;
+    }
     const failure = url.searchParams.get("error");
     if (failure !== null && failure !== "") {
       const description = url.searchParams.get("error_description") ?? "";
       res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" }).end(`\u6388\u6743\u88AB\u62D2\u7EDD: ${failure}`);
-      rejectCode(new GeminiLoginCancelledError(description === "" ? failure : `${failure}: ${description}`));
-      return;
-    }
-    if (url.searchParams.get("state") !== state) {
-      res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" }).end("state \u6821\u9A8C\u5931\u8D25");
-      rejectCode(new Error("state \u6821\u9A8C\u5931\u8D25\uFF0C\u53EF\u80FD\u662F\u4F2A\u9020\u7684\u56DE\u8C03"));
+      failCode(new GeminiLoginCancelledError(description === "" ? failure : `${failure}: ${description}`));
       return;
     }
     const code = url.searchParams.get("code");
     if (code === null || code === "") {
       res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" }).end("\u7F3A\u5C11 authorization code");
-      rejectCode(new Error("\u56DE\u8C03\u7F3A\u5C11 authorization code"));
       return;
     }
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(GEMINI_CALLBACK_HTML);
-    resolveCode(code);
+    deliverCode(code);
+  };
+  const submitCallback = (raw) => {
+    const text = typeof raw === "string" ? raw.trim() : "";
+    if (closed || delivered) throw new Error("\u8FD9\u6B21\u767B\u5F55\u5DF2\u7ED3\u675F\u6216\u5DF2\u63D0\u4EA4\u8FC7\u56DE\u8C03\uFF0C\u8BF7\u91CD\u65B0\u6DFB\u52A0\u8D26\u53F7");
+    if (text === "" || text.length > 16384) throw new Error("\u8BF7\u63D0\u4EA4\u5E26 code \u548C state \u7684\u5B8C\u6574\u56DE\u8C03\u94FE\u63A5\u6216\u67E5\u8BE2\u4E32");
+    let code = "";
+    let callbackState = null;
+    let failure = null;
+    let description = "";
+    const readParams = (params) => {
+      if (params.getAll("state").length !== 1 || params.getAll("code").length > 1 || params.getAll("error").length > 1) {
+        throw new Error("\u56DE\u8C03\u53C2\u6570\u5FC5\u987B\u5305\u542B\u552F\u4E00\u7684 state\u3001code \u6216 error");
+      }
+      code = params.get("code") ?? "";
+      callbackState = params.get("state");
+      failure = params.get("error");
+      description = params.get("error_description") ?? "";
+    };
+    if (/^https?:\/\//i.test(text)) {
+      let parsed;
+      try {
+        parsed = new URL(text);
+      } catch {
+        throw new Error("\u56DE\u8C03\u94FE\u63A5\u65E0\u6CD5\u89E3\u6790\uFF0C\u8BF7\u590D\u5236\u6D4F\u89C8\u5668\u5730\u5740\u680F\u91CC\u7684\u5B8C\u6574 URL");
+      }
+      if (parsed.origin !== new URL(redirectUri).origin || parsed.pathname !== GEMINI_CALLBACK_PATH || parsed.username !== "" || parsed.password !== "" || parsed.hash !== "") {
+        throw new Error("\u8BF7\u590D\u5236\u5F53\u524D\u767B\u5F55\u4F1A\u8BDD\u7684\u5B8C\u6574 localhost \u56DE\u8C03\u94FE\u63A5");
+      }
+      readParams(parsed.searchParams);
+    } else if (text.includes("=")) {
+      readParams(new URLSearchParams(text.startsWith("?") ? text.slice(1) : text));
+    } else {
+      throw new Error("\u4E0D\u80FD\u63D0\u4EA4\u7EAF\u6388\u6743\u7801\uFF1B\u8BF7\u590D\u5236\u5305\u542B state \u7684\u5B8C\u6574\u56DE\u8C03\u94FE\u63A5\u6216\u67E5\u8BE2\u4E32");
+    }
+    if (callbackState !== state) {
+      throw new Error("\u56DE\u8C03\u94FE\u63A5\u91CC\u7684 state \u4E0E\u5F53\u524D\u767B\u5F55\u4F1A\u8BDD\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u590D\u5236\u5F53\u524D\u6388\u6743\u7684\u5B8C\u6574\u56DE\u8C03\u94FE\u63A5");
+    }
+    if (failure !== null && failure !== "") {
+      failCode(new GeminiLoginCancelledError(description === "" ? failure : `${failure}: ${description}`));
+      throw new Error("Google \u8FD4\u56DE\u6388\u6743\u5931\u8D25\uFF1A" + failure + (description === "" ? "" : " \u2014 " + description));
+    }
+    if (code === "") throw new Error("\u56DE\u8C03\u94FE\u63A5\u91CC\u6CA1\u6709 code \u53C2\u6570");
+    if (!deliverCode(code)) throw new Error("\u8FD9\u6B21\u767B\u5F55\u5DF2\u7ECF\u63D0\u4EA4\u8FC7\u56DE\u8C03\uFF0C\u8BF7\u56DE\u9762\u677F\u91CD\u65B0\u70B9\u300C\u6DFB\u52A0\u8D26\u53F7\u300D");
+    return { message: "\u5DF2\u63D0\u4EA4\u56DE\u8C03\u94FE\u63A5\uFF0C\u6B63\u5728\u7528\u6388\u6743\u7801\u6362 token" };
   };
   const preferred = options.callbackPort ?? 0;
   const { port, servers } = await listenCallback(handler, preferred);
   const redirectUri = `http://${GEMINI_REDIRECT_HOST}:${port}${GEMINI_CALLBACK_PATH}`;
   const loginUrl = buildGeminiAuthUrl({ state, redirectUri });
-  let closed = false;
   const close = async () => {
     if (closed) return;
     closed = true;
+    const error = new GeminiLoginCancelledError("Gemini \u767B\u5F55\u5DF2\u53D6\u6D88");
+    failCode(error);
+    lifetime.abort(error);
     await Promise.all(
       servers.map((server) => new Promise((resolve2) => server.close(() => resolve2())))
     );
   };
   const fetcher = options.fetcher ?? fetch;
   const timeoutMs = options.timeoutMs ?? GEMINI_AUTH_FLOW_TIMEOUT_MS;
+  let expiryTimer;
   const result = Promise.race([
     codePromise,
     new Promise((_, reject) => {
-      const timer = setTimeout(
+      expiryTimer = setTimeout(
         () => reject(new GeminiLoginExpiredError()),
         timeoutMs
       );
-      timer.unref?.();
+      expiryTimer.unref?.();
     })
   ]).then(async (code) => {
-    const grant = await exchangeGeminiCode(code, redirectUri, { fetcher });
+    const grant = await exchangeGeminiCode(code, redirectUri, { fetcher, signal: lifetime.signal });
+    if (closed) throw new GeminiLoginCancelledError("Gemini \u767B\u5F55\u5DF2\u53D6\u6D88");
     const credential = credentialFromGeminiGrant(grant);
     if (credential.sub !== void 0 && credential.email !== void 0) return credential;
     const user = await fetchGeminiUserInfo(credential.access_token, {
       fetcher,
+      signal: lifetime.signal,
       onFailure: options.onIdentityFailure
     });
+    if (closed) throw new GeminiLoginCancelledError("Gemini \u767B\u5F55\u5DF2\u53D6\u6D88");
     if (credential.sub === void 0 && user.sub !== void 0) credential.sub = user.sub;
     if (credential.email === void 0 && user.email !== void 0) credential.email = user.email;
     return credential;
   });
   result.catch(() => {
   }).finally(() => {
+    clearTimeout(expiryTimer);
     void close();
   });
-  return { loginUrl, result, close };
+  return { loginUrl, result, close, submit: submitCallback };
 }
 
 // vendor/channel-pack/src/gemini-auth.ts
@@ -65150,6 +65380,7 @@ function apply(ctx, config = {}) {
   const qoder = new QoderAuth(ctx, { fetcher: network.fetch });
   const activeQoderAccountId = /* @__PURE__ */ new Map();
   const qoderAdapter = registerQoderLlm(ctx, {
+    fetchImpl: network.fetch,
     credentialRef: credentialRef14(QODER.defaultCredentialRef),
     resolveCredential: async (modelId) => {
       const available2 = await pool.getAvailableAccount(QODER.id, modelId ?? "");
@@ -65174,8 +65405,6 @@ function apply(ctx, config = {}) {
       else await qoder.refresh();
     },
     readImage: makeReadImage(ctx),
-    // 出网统一走 `network.fetch`（issue #910 B，理由见 lobsterai 处的注释）。
-    fetchImpl: network.fetch,
     // 图片请求版本（缩放）桥接：issue !IKITT9。该家实测 15 张原图（≈57 MiB）
     // 直接 `TRANSPORT: fetch failed`，撞的是请求体体积。
     // ⚠️ qoder 与 qodercn **共用同一个 QoderAdapter 类**，故两站同时受益
@@ -65200,6 +65429,7 @@ function apply(ctx, config = {}) {
   });
   const qoderCn = new QoderAuth(ctx, { product: QODER_CN, fetcher: network.fetch });
   const qoderCnAdapter = registerQoderLlm(ctx, {
+    fetchImpl: network.fetch,
     credentialRef: credentialRef14(QODER_CN.defaultCredentialRef),
     resolveCredential: async (modelId) => {
       const available2 = await pool.getAvailableAccount(QODER_CN.id, modelId ?? "");
@@ -65224,8 +65454,6 @@ function apply(ctx, config = {}) {
       else await qoderCn.refresh();
     },
     readImage: makeReadImage(ctx),
-    // 与 QODER 同理：出网必须走统一层（issue #910 B）。
-    fetchImpl: network.fetch,
     // 同 QODER：两站共用同一个适配器类，缩放桥接也必须两边都接
     //（只接一边会让中国版的截图照样撞 57 MiB）。
     readImageRequest: makeReadImageRequest(ctx),
@@ -65249,6 +65477,7 @@ function apply(ctx, config = {}) {
   });
   const trae = new TraeAuth(ctx, { fetcher: network.fetch });
   const traeAdapter = registerTraeLlm(ctx, {
+    fetchImpl: network.fetch,
     credentialRef: credentialRef14(TRAE.defaultCredentialRef),
     resolveCredential: async (modelId) => {
       const available2 = await pool.getAvailableAccount(TRAE.id, modelId ?? "");
@@ -65273,8 +65502,6 @@ function apply(ctx, config = {}) {
     // 图片字节桥接：TRAE 上游**支持图片**（见 Issue #IKHDKC 的实测记录），
     // 但模态按模型判定（远端 `display_config.multimodal`），故这里只负责读字节。
     readImage: makeReadImage(ctx),
-    // 与 QODER 同理：出网必须走统一层（issue #910 B）。
-    fetchImpl: network.fetch,
     accountPool: pool,
     product: TRAE
   });
