@@ -90,7 +90,7 @@ import { fileURLToPath } from 'node:url'
 import { Readable } from 'node:stream'
 import perfHooks from 'node:perf_hooks'
 import gateway from './worker.js'
-import { createAuthGate } from './auth-github.mjs'
+import { createAuthGate, forwardedClientIp } from './auth-github.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -419,11 +419,7 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
 
   analytics.load(statsPath)
 
-  const clientIpOf = req => {
-    const forwarded = req.headers['x-forwarded-for']
-    if (typeof forwarded === 'string' && forwarded !== '') return forwarded.split(',')[0].trim()
-    return req.socket?.remoteAddress ?? 'unknown'
-  }
+  const clientIpOf = req => forwardedClientIp(req)
 
   const json = (res, status, payload) => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -606,10 +602,13 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
         // The gateway counts rate-limit keys off `cf-connecting-ip`; behind the
         // reverse proxy the client IP arrives on X-Forwarded-For. Trusting that
         // header is safe only while HOST stays loopback (see the module note).
+        //
+        // Only the rightmost hop is believed: the header is append-only, so
+        // everything left of it is caller-chosen (see `forwardedClientIp`).
+        // Forwarding the caller's own first entry let one client mint a fresh
+        // rate-limit bucket per request.
         const headers = new Headers(req.headers)
-        if (typeof req.headers['x-forwarded-for'] === 'string' && req.headers['x-forwarded-for'] !== '') {
-          headers.set('cf-connecting-ip', req.headers['x-forwarded-for'].split(',')[0].trim())
-        }
+        headers.set('cf-connecting-ip', clientIpOf(req))
         const request = new Request('http://127.0.0.1' + (req.url ?? '/'), {
           method: req.method,
           headers,

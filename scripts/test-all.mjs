@@ -176,6 +176,13 @@ const suites = [
   ['plugin-bench-ui', 'plugin-bench-ui-test.mjs', []],
   ['gateway-source', 'gateway-source-test.mjs', []],
   ['gateway-disconnect', 'gateway-disconnect-test.mjs', []],
+  // `X-Forwarded-For` is append-only; keying the per-IP limiter and the
+  // analytics rows on its leftmost entry made the bucket caller-chosen.
+  ['gateway-forwarded-ip', 'gateway-forwarded-ip-test.mjs', []],
+  // #895: the Qoder WASM glue must not free its input strings (the exports take
+  // them by ownership), and the generated standalone bundle must still carry
+  // that fix — a stale artifact is how the regression reached users twice.
+  ['qoder-wasm-ownership', 'qoder-wasm-ownership-test.mjs', []],
   ['standalone-nav', 'standalone-nav-test.mjs', []],
 ].filter(([name]) => (mode === 'contributor' ? !['manifest', 'release'].includes(name)
   : mode === 'release' ? releaseSuites.has(name) : true)

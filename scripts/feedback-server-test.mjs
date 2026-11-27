@@ -191,6 +191,37 @@ try {
     assert.equal(response.status, 404)
   })
 
+  await check('伪造 X-Forwarded-For 左段无法绕过发起登录限流', async () => {
+    // A dedicated process: the limiter is a fixed window keyed by address, and
+    // sharing this file's loopback bucket would make the counts depend on how
+    // many checks ran before this one.
+    const probeFile = path.join(dataDir, 'limiter.mjs')
+    fs.writeFileSync(probeFile, serverSource)
+    const probePort = port + 600
+    const proc = (await import('node:child_process')).spawn(process.execPath, [probeFile], {
+      env: { ...process.env, PORT: String(probePort), HOST: '127.0.0.1', FEEDBACK_DATA_DIR: dataDir, GITHUB_CLIENT_ID: 'test-client' },
+      stdio: 'ignore',
+    })
+    try {
+      const origin = `http://127.0.0.1:${probePort}`
+      for (let attempt = 0; attempt < 60; attempt++) {
+        try { if ((await fetch(`${origin}/api/health`)).ok) break } catch { /* wait */ }
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
+      const begin = forwarded => fetch(`${origin}/api/auth/start`, { method: 'POST', headers: { 'x-forwarded-for': forwarded } })
+      // Every request claims a fresh caller-chosen prefix; the rightmost entry —
+      // the hop the proxy appended — stays the same, so it is one bucket.
+      const statuses = []
+      for (let attempt = 1; attempt <= 11; attempt += 1) {
+        statuses.push((await begin(`${attempt}.${attempt}.${attempt}.${attempt}, 198.51.100.7`)).status)
+      }
+      assert.deepEqual(statuses.slice(0, 10), Array(10).fill(200), `first ten should pass, got ${statuses.join(',')}`)
+      assert.equal(statuses[10], 429, `rotating the caller-chosen prefix must not reset the bucket (got ${statuses[10]})`)
+      // A different real client still gets its own quota.
+      assert.equal((await begin('1.1.1.1, 198.51.100.8')).status, 200)
+    } finally { proc.kill() }
+  })
+
   await check('未配置客户端时登录明确报错', async () => {
     const bare = path.join(dataDir, 'bare.mjs')
     fs.writeFileSync(bare, serverSource)

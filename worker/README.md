@@ -32,6 +32,8 @@ x-ofm-signature: hex(HMAC-SHA256(secret, "<ts>\n<METHOD>\n<path>\n<hex(sha256(bo
 
 New API 面板本身不按 IP 记账，这些视图由网关提供。Cloudflare 部署（方式一）无进程内状态，此三层仅自建形态可用。
 
+**客户端地址的取值（限流与并发的桶键）**：`X-Forwarded-For` 是**追加式**的，每层代理往右追加它看到的对端，所以只有**最右侧**那一段是紧邻本机的代理写入的，左侧全部由调用方自带。网关因此只取最右一跳（无法解析时回落到 socket 地址），并把该值作为 `cf-connecting-ip` 传给 Worker 核心的限流器。这也是为什么必须用 `$proxy_add_x_forwarded_for`（追加），而不能用 `$proxy_set_header X-Forwarded-For $remote_addr` 之外的花样；若前面还有 CDN（Cloudflare），它会写入单值 `CF-Connecting-IP`，网关同样只用最右一跳。`HOST` 保持 `127.0.0.1` 是这套信任的前提——直接暴露到公网时任何人都能自带转发头。
+
 ## GitHub 授权闸门（自建形态）
 
 闸门回答的是「谁可以用 EAC」，而不是「请求是否来自本插件」。插件里密封的签名密钥人人都能逆向取出，所以真正按人计的门只能设在网关——这里也是唯一持有中继 key 的地方。

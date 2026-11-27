@@ -38,6 +38,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
+import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -104,6 +105,46 @@ export function nodeFetch(url, { method = 'GET', headers = {}, body = undefined,
     if (body !== undefined) request.write(body, 'utf8')
     request.end()
   })
+}
+
+/**
+ * The caller's address, as the hop that actually connects to this process saw it.
+ *
+ * `X-Forwarded-For` is append-only: each proxy appends the peer *it* saw, so the
+ * leftmost entries are whatever the caller chose to send and only the rightmost
+ * one was written by the proxy in front of us (nginx's documented
+ * `$proxy_add_x_forwarded_for` appends `$remote_addr`). Reading the leftmost
+ * entry — as this file and `gateway-node.mjs` both did — let any caller pick its
+ * own rate-limit key by sending a fresh `X-Forwarded-For` per request: the
+ * per-IP rate limiter, the concurrency ceiling and the analytics rows were all
+ * keyed on an attacker-chosen string.
+ *
+ * A header that does not parse as an address falls back to the socket, so a
+ * malformed value can never become a fresh bucket either. Live here rather than
+ * in a fourth module because the self-hosted deployment is a fixed three-file
+ * set (see worker/README.md); both Node hosts import it from this one.
+ *
+ * @param {import('node:http').IncomingMessage} req
+ * @returns {string}
+ */
+export function forwardedClientIp(req) {
+  const raw = req.headers['x-forwarded-for']
+  if (typeof raw === 'string' && raw.trim() !== '') {
+    const hops = raw.split(',').map(hop => hop.trim()).filter(hop => hop !== '')
+    const last = hops.length > 0 ? hops[hops.length - 1] : ''
+    // A bare address is the normal spelling; a proxy may instead forward an
+    // authority (`[v6]:port` / `v4:port`). Check the address *first*: stripping
+    // a `:\d+` suffix off a bare IPv6 literal would cut into the address itself
+    // (`2001:db8::1` → `2001:db8:`) and silently discard a valid hop.
+    const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(last)?.[1]
+    const candidate = bracketed ?? last
+    if (net.isIP(candidate) !== 0) return candidate
+    if (bracketed === undefined) {
+      const unbracketed = last.replace(/:\d+$/, '')
+      if (unbracketed !== last && net.isIP(unbracketed) !== 0) return unbracketed
+    }
+  }
+  return req.socket?.remoteAddress ?? 'unknown'
 }
 
 /** The plugin mints the link code; this is the shape it must arrive in. */
@@ -449,7 +490,7 @@ export function createAuthGate(env = {}, options = {}) {
   }
 
   function rateLimited(req) {
-    const ip = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() || req.socket?.remoteAddress || 'unknown'
+    const ip = forwardedClientIp(req)
     const nowMs = now()
     const row = authHits.get(ip)
     if (row === undefined || nowMs - row.start >= 60_000) {
