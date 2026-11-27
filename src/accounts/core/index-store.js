@@ -58,9 +58,10 @@ export const PROVIDER_REF_PREFIXES = Object.freeze([
   ['ZCODE', 'zcode'],
   ['OPENCODE', 'opencode'],
   ['GEMINI', 'gemini'],
+  ['DOUBAO', 'doubao'],
 ])
 
-/** The ten providers the account index is contracted to serve. */
+/** The eleven providers the account index is contracted to serve. */
 export const ACCOUNT_PROVIDERS = Object.freeze(
   PROVIDER_REF_PREFIXES.map(([, provider]) => provider).filter(provider => provider !== 'opencode'),
 )

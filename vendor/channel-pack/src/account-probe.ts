@@ -38,6 +38,9 @@ import { qoderProductById } from './qoder-product.js'
 import { clineProductById } from './cline-product.js'
 import { zcodeProductById } from './zcode-product.js'
 import { GeminiAdapter } from './gemini-adapter.js'
+import { DoubaoAdapter } from './doubao-adapter.js'
+import { DOUBAO } from './doubao-product.js'
+import { parseDoubaoCredential, type DoubaoCredential } from './doubao-protocol.js'
 import { LoomyAdapter } from './loomy-adapter.js'
 import { GEMINI, GEMINI_DEFAULT_PROJECT, GEMINI_SESSION_LANE_SMOKE } from './gemini.js'
 import { LOOMY } from './loomy-product.js'
@@ -75,6 +78,7 @@ type ProbeCredential =
   | ZcodeCredential
   | TraeCredential
   | GeminiCredential
+  | DoubaoCredential
 
 /** 探测请求的提示语（与 e2e 探针保持一致，最大化可比性）。 */
 const PROBE_PROMPT = '只回答两个字：收到'
@@ -230,6 +234,7 @@ async function probeWithAdapter(
     | TraeAdapter
     | GeminiAdapter
     | LoomyAdapter
+    | DoubaoAdapter
   if (lobsteraiProduct !== undefined) {
     adapter = new LobsteraiAdapter({
       credentialRef: ref,
@@ -327,6 +332,18 @@ async function probeWithAdapter(
       sessionLane: GEMINI_SESSION_LANE_SMOKE,
       project: GEMINI_DEFAULT_PROJECT,
       product: GEMINI,
+    })
+  } else if (entry.provider === DOUBAO.id) {
+    // 豆包 → DoubaoAdapter。探测 = 一次最小纯文本对话，不涉及图片/工具。
+    // 凭据必须先过 `parseDoubaoCredential`：cookie 缺失时直接给出可读原因，
+    // 而不是发一条必然 401 的请求（那会被 UI 读成「账号失效」）。
+    const parsed = parseDoubaoCredential(credential)
+    if (parsed.credential === undefined) throw new Error(`豆包凭据无效：${parsed.reason ?? '解析失败'}`)
+    adapter = new DoubaoAdapter({
+      credentialRef: ref,
+      resolveCredential: async () => parsed.credential,
+      refresh: async () => {},
+      product: DOUBAO,
     })
   } else {
     throw new Error(`Unsupported probe adapter: ${entry.provider}`)

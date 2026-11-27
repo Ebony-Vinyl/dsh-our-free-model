@@ -1,0 +1,67 @@
+# 豆包（Doubao）账号渠道
+
+豆包是渠道包里的第十一个账号渠道，接的是豆包桌面客户端的**本人会员账号**：登录一次浏览器，插件拿走会话 Cookie，之后聊天走客户端同一条 `/chat/completion`。它不是 API Key 渠道，也不会把豆包账号转成公开接口。
+
+## 为什么用 Cookie，而不是 OAuth
+
+豆包没有面向第三方客户端的 OAuth 授权，也没有 `refresh_token`：网页登录成功后只发 `sessionid` 这一组会话 Cookie，过期只能重新扫码。因此：
+
+- `doubao-auth.ts` 打开一个**独立的 Chromium profile**（`~/.dsh/doubao-browser`），让用户在真实登录页扫码，再通过 DevTools 协议 `Storage.getCookies` 读 Cookie；不接管用户日常浏览器，也不读它的密码库。
+- 拿到 `sessionid` / `sessionid_ss` / `sid_tt` / `uid_tt` 四个核心 Cookie 后才写凭据文件；缺一个就明确报“登录未完成”，不会把半套 Cookie 当已登录。
+- `refresh` 没有可换的东西：`DoubaoRefreshTokenExpiredError` 的 `name` 故意是 `RefreshTokenExpiredError`，让账号池按“需重新登录”处理，而不是误判成网络错误反复重试。
+
+`DSH_DOUBAO_COOKIE` 可以绕开浏览器，直接给整段 Cookie（适合已经知道自己在做什么的高级用户或 CI 夹具）；`DSH_DOUBAO_CHROME` 指定浏览器可执行文件；profile 目录固定，第二次登录通常不用再扫码。
+
+## 对话协议
+
+请求发往 `POST https://www.doubao.com/chat/completion`，查询串带客户端身份（`aid`、`device_id`、`web_id`、`pc_version` 等）和一个每轮随机的 `web_tab_id`。三个头缺一不可，缺了会被风控挡回 `710022004`：
+
+- `User-Agent` 必须以 `SamanthaDoubao/2.31.4` 结尾；
+- `Referer` 必须是 `chrome://doubao-chat/`；
+- `sec-ch-ua` 必须是客户端自己的 brand 串。
+
+请求体只有一段提示词：`messages[0].content_block[0].content.text_block.text` 放系统提示、历史消息与工具契约拼成的全文。`option` 里 `model_config.model_item_key`、`conversation_init_ext.model_item_key` 与 `aggregate_params` 的模型键必须同值；`option.need_deep_think` 和 `ext.use_deep_think` 也要同值（普通 `0`、深度思考 `3`），三处档位不一致时服务端行为会飘。每条消息都新建会话（`client_meta.conversation_id` 为空），不做多轮会话续接。
+
+响应是 `id:` / `event:` / `data:` 三行一帧的 SSE。正文块 `block_type` 为 `10000`，思考块为 `10040`；思考块要先按 `block_id` 登记，后续 `CHUNK_DELTA` 才能归到 reasoning 而不是正文。`STREAM_ERROR` 与帧内 `error_code` 都走 `classifyDoubaoFailure`：风控、会话失效、传输失败、截断各有各的出口。
+
+没有实现 `a_bogus` 签名：实测 Cookie 会话下服务端接受无签名请求；如果某天开始强制签名，应当报错并停手，而不是在插件里补签名绕过。
+
+## 模型目录与档位
+
+目录来自 `POST /alice/slot/action_bar_v3/brief_list`（`entry_keys: ['coco_deep_thinking']`），读 `active_switch_conf.menu_conf_v2.model_list.item_list[]`。`model_item_key` 就是请求体的模型键，`reasoning_effort_config.option_list` 变成档位列表，`tag_list` 变成角标。
+
+刻意过滤两类：
+
+- **「工作任务」模型**（`name` 前缀或 `default_mode === '3'`）：它们依赖桌面客户端的任务运行时，普通对话端点答不了；
+- 非 ASCII / 含空白的 `model_item_key`：不是合法模型键，列出来只会 400。
+
+远端目录拉不到时退回 `doubao-product.ts` 的两个兜底键（`0` 普通、`3` 深度思考），保证离线也能选模型。`disabledModelsFor` 黑名单照常生效；`resolveModel` 把档位映射成 `ReasoningEffortId`，上下文按 128k、默认最大输出 8192。
+
+## 额度
+
+`POST /alice/commerce/sale/subscription/quota/summary/` 返回两个 section：`window_limit_section`（月度会员额度）与 `incentive_quota_section`（活动赠送）。每个 `window_limits[]` 有 `window_type`（3 活动、4 月度）、`used_percent`、`total_amount` / `used_amount`、起止时间。
+
+额度卡片按百分比展示（`unit: '%'`）；只有在服务端给了金额时才显示“剩余 / 总量”，不会用百分比反推一个假总额。豆包没有每日签到，`credits.claimAll` 会直接回“该渠道没有每日签到”，而不是假装成功。
+
+## 刻意不做的能力
+
+- **图片输入**：请求体要额外的图片上传与引用流程，当前不发图片；适配器遇到图片直接拒绝并说明原因，避免用户以为图已经传上去。
+- **图片生成 / 技能**：属于客户端技能链路，和对话端点不是一条路。
+- **「工作任务」模型族**：见上。
+- **风控绕过**：`710022004` 只报错、不换账号、不改指纹、不重试穿墙；`710012001` 按会话失效要求重新登录；`710010702` 按任务运行时未连接处理。
+
+## 工具调用
+
+豆包没有原生 function calling，工具调用用提示词契约模拟：模型输出 ```doubao-tool 围栏，`DoubaoTextFilter` 边流边摘围栏、正文照常实时吐，收尾解析成 `tool-call` 块。围栏未闭合时整段按正文原样吐回，不吞内容。`DSH_DOUBAO_TOOL_EMULATION=0` 可以关闭工具契约，只当纯聊天模型用。
+
+## 排错
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| 登录页打开但一直不落盘 | 没扫完码，或浏览器被关掉 | 重新点登录；5 分钟超时会自行中止 |
+| 聊天立刻 `710022004` | 风控：请求头不完整、请求过频，或账号被临时限制 | 等一段时间再试；插件不会绕过 |
+| `710012001` | 会话失效 | 重新登录 |
+| `710010702` | 任务运行时未连接 | 这类请求本渠道不支持，换模型 |
+| 额度显示“未获取” | Cookie 失效或该账号没有会员额度接口 | 先确认账号能正常聊天，再重试额度 |
+
+测试：`node scripts/doubao-protocol-test.mjs`（协议层，纯本地）、`node scripts/channel-pack-test.mjs`（渠道包与页面卡片）、`node scripts/channel-credits-rpc-test.mjs`（额度 RPC）。

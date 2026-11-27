@@ -5577,6 +5577,9 @@ window.__ModuleLoader__.load({
       { id: 'minimax', name: 'MiniMax Code', org: 'MiniMax', accent: '#E4007F', note: '设备码 + PKCE，每日签到', login: 'browser' },
       { id: 'zcode', name: 'ZCode', org: '智谱', accent: '#3B6EF6', note: '浏览器登录（需本机可开浏览器）', login: 'browser' },
       { id: 'gemini', name: 'Gemini', org: 'Google Code Assist', accent: '#4285F4', note: '本地回调 OAuth 免费线', login: 'browser' },
+      // 豆包的「登录」是本机 Chrome/Edge 打开一次扫码页：cookie 会话不落浏览器
+      // 就拿不到真实身份（见 doubao-product.ts 文件头），故不能做成纯 HTTP 轮询。
+      { id: 'doubao', name: '豆包', org: '字节', accent: '#2E6BE6', note: '浏览器扫码，会员额度按月重置', login: 'browser' },
     ]
 
     /** 与现有 RPC 的能力对应：余额、每日领取及独立签到状态分别判断。 */
@@ -5591,6 +5594,8 @@ window.__ModuleLoader__.load({
       minimax: { claim: true, status: true },
       zcode: { claim: true, unit: 'tokens' },
       gemini: { unit: 'quota', quota: true },
+      // 豆包给的是「按月重置的百分比窗口」，不是积分包；标签用「剩余配额」。
+      doubao: { unit: 'quota', quota: true },
     }
 
     /**

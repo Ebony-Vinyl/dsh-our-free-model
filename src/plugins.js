@@ -561,6 +561,7 @@ export const CHANNEL_PACK_CHANNELS = [
   { id: 'minimax', providerId: 'llm-minimax', name: 'MiniMax' },
   { id: 'zcode', providerId: 'llm-zcode', name: 'ZCode' },
   { id: 'gemini', providerId: 'llm-gemini', name: 'Gemini' },
+  { id: 'doubao', providerId: 'llm-doubao', name: '豆包' },
 ]
 
 export const CHANNEL_PACK_DISABLED = [
@@ -616,7 +617,7 @@ export function builtinDescriptors() {
       manifest: {
         id: 'core-channel-pack',
         name: '内置账号渠道',
-        description: '随应用发布的十个账号渠道：登录、账号池、每日额度与本地网关。',
+        description: '随应用发布的十一个账号渠道：登录、账号池、每日额度与本地网关。',
         icon: 'network',
         provides: ['channels'],
       },

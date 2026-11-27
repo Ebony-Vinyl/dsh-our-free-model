@@ -875,7 +875,7 @@ providers' own terms; check them before deploying anywhere beyond your own machi
 
 Thanks to [Jet (iJetLi)](https://gitee.com/iJetLi) for the channel pack
 (`vendor/channel-pack/`, MIT) — the login flows, account pools and local gateway
-for all ten built-in account channels come from it; its LICENSE and NOTICE.md
+for all eleven built-in account channels come from it; its LICENSE and NOTICE.md
 sit in that directory.
 
 Thanks also to:
