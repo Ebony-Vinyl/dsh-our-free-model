@@ -111,21 +111,25 @@ const json = (res, status, payload) => {
   res.end(JSON.stringify(payload))
 }
 
-function readBody(req) {
-  return new Promise((resolve, reject) => {
-    let size = 0
-    const chunks = []
-    req.on('data', chunk => {
-      size += chunk.length
-      if (size > MAX_BODY) { reject(new Error('too-large')); req.destroy(); return }
-      chunks.push(chunk)
-    })
-    req.on('end', () => {
-      try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}) }
-      catch { reject(new Error('bad-json')) }
-    })
-    req.on('error', reject)
-  })
+/**
+ * Read the body, refusing anything over `MAX_BODY`.
+ *
+ * Reading with `for await` and simply returning early on overflow is what lets
+ * the 413 actually reach the caller: an early `req.destroy()` tears down the
+ * socket before `writeHead` can flush, so the caller saw `ECONNRESET` instead of
+ * the documented `413 {"error":"too-large"}`. Node drains (and discards) the
+ * rest of the request itself.
+ */
+async function readBody(req) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > MAX_BODY) throw new Error('too-large')
+    chunks.push(chunk)
+  }
+  if (chunks.length === 0) return {}
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { throw new Error('bad-json') }
 }
 
 /** 只放行 GitHub 的 https 接口；device flow 与取用户信息都不该走别的域。 */
