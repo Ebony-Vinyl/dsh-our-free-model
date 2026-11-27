@@ -81,6 +81,10 @@ const suites = [
   ['chan-relay', 'chan-relay-test.mjs', []],
   ['channel-pack', 'channel-pack-test.mjs', []],
   ['channel-pack-gate', 'channel-pack-gate-test.mjs', []],
+  // The other half of the same chain: `pack.js` is itself generated from
+  // `vendor/channel-pack/src`. A check rather than a build, so CI fails instead
+  // of rewriting a tracked artifact.
+  ['channel-pack-build', 'build-channel-pack.mjs', ['--check']],
   // The standalone bundle is generated from `vendor/channel-pack/pack.js`. When
   // it goes stale, the desktop app and the standalone service keep running the
   // previous bundle's logic while every source-level suite passes — that is

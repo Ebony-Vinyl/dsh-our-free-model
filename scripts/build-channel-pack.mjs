@@ -132,6 +132,25 @@ if (shipped !== null && process.env.OFM_PACK_GATE !== 'off') {
 }
 
 // Only now does the artifact move: a failed check leaves the shipped file alone.
+if (process.argv.includes('--check')) {
+  // Freshness gate for CI. `pack.js` is a build product of `src/`, and the
+  // stale-artifact failure has bitten this repository more than once: the
+  // bundle drifts from its sources, every source-level test still passes
+  // because they import `src/`, and users run the stale output. Compare
+  // instead of trusting that whoever changed `src/` remembered to rebuild.
+  // Nothing is written: the staged copy is discarded either way.
+  discardStaging()
+  const same = shipped !== null && shipped === built
+  if (!same) {
+    console.error('build-channel-pack: vendor/channel-pack/pack.js is stale')
+    console.error('  The bundle does not match a build of vendor/channel-pack/src.')
+    console.error('  Run `node scripts/build-channel-pack.mjs` and commit pack.js,')
+    console.error('  then re-run `node scripts/build-standalone-channels.mjs` (it consumes pack.js).')
+    process.exit(1)
+  }
+  console.log('build-channel-pack: pack.js is current')
+  process.exit(0)
+}
 renameSync(staging, outfile)
 console.log(`build-channel-pack: wrote ${path.relative(root, outfile)} (${(bytes / 1024 / 1024).toFixed(2)} MiB)`)
 if (result.warnings.length > 0) {
