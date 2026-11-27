@@ -94,13 +94,14 @@ const clientIpOf = req => {
   const peer = String(req.socket?.remoteAddress ?? '')
   if (!isTrustedProxy(peer)) return peer || 'unknown'
   // The proxy appended the hop it saw, so the rightmost entry is the only one
-  // it wrote; everything to its left is caller-supplied. `cf-connecting-ip`
-  // (Cloudflare) carries a single value and wins when present.
-  const direct = req.headers['cf-connecting-ip']
+  // it wrote; everything to its left is caller-supplied. `cf-connecting-ip` is
+  // deliberately not consulted: unlike `X-Forwarded-For` it is a single value
+  // with no append semantics, so when only *one* header reaches this process a
+  // caller-sent copy is indistinguishable from a CDN-written one — preferring
+  // it would hand the bucket key back to the caller. A CDN in front has to be
+  // folded into the forwarded chain by the proxy (nginx `real_ip`, see README).
   const forwarded = req.headers['x-forwarded-for']
-  const raw = typeof direct === 'string' && direct.trim() !== ''
-    ? direct
-    : typeof forwarded === 'string' ? forwarded : ''
+  const raw = typeof forwarded === 'string' ? forwarded : ''
   const hops = raw.split(',').map(hop => hop.trim()).filter(hop => hop !== '')
   return (hops.length > 0 ? hops[hops.length - 1] : '') || peer || 'unknown'
 }

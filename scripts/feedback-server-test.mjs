@@ -219,6 +219,19 @@ try {
       assert.equal(statuses[10], 429, `rotating the caller-chosen prefix must not reset the bucket (got ${statuses[10]})`)
       // A different real client still gets its own quota.
       assert.equal((await begin('1.1.1.1, 198.51.100.8')).status, 200)
+      // A caller-sent `cf-connecting-ip` must not win over the appended hop:
+      // that header is a single value with no append semantics, so honouring it
+      // would let a caller pick its bucket with no `X-Forwarded-For` at all.
+      // A fresh rightmost hop, then the same 10-per-hour quota must apply.
+      const spoofed = []
+      for (let attempt = 1; attempt <= 11; attempt += 1) {
+        spoofed.push((await fetch(`${origin}/api/auth/start`, {
+          method: 'POST',
+          headers: { 'cf-connecting-ip': `10.9.9.${attempt}`, 'x-forwarded-for': '198.51.100.9' },
+        })).status)
+      }
+      assert.deepEqual(spoofed.slice(0, 10), Array(10).fill(200), `first ten should pass, got ${spoofed.join(',')}`)
+      assert.equal(spoofed[10], 429, `a rotating cf-connecting-ip must not reset the bucket (got ${spoofed[10]})`)
     } finally { proc.kill() }
   })
 

@@ -124,12 +124,13 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 const base = `http://127.0.0.1:${server.address().port}/eac`
 
 const chatBody = JSON.stringify({ model: MODEL, messages: [{ role: 'user', content: 'hi' }], stream: true })
-const call = forwarded => fetch(`${base}/v1/chat/completions`, {
+const call = (forwarded, extra = {}) => fetch(`${base}/v1/chat/completions`, {
   method: 'POST',
   headers: {
     'content-type': 'application/json',
     accept: 'text/event-stream',
     ...(forwarded === undefined ? {} : { 'x-forwarded-for': forwarded }),
+    ...extra,
     ...signSealedRequest(SIGNING, { method: 'POST', path: CHAT_PATH, body: chatBody }),
   },
   body: chatBody,
@@ -155,6 +156,19 @@ try {
   const other = await call('1.1.1.1, 198.51.100.8')
   check('不同真实客户端仍各有独立额度（最右跳不同 → 新桶）', () => {
     assert.equal(other.status, 200, `a second real client got ${other.status}`)
+  })
+
+  // Caller-supplied `cf-connecting-ip` must not survive: the host derives that
+  // header itself, so honouring the caller's copy was a second, independent way
+  // to pick a bucket — and it needed no `X-Forwarded-For` at all.
+  const spoofedHeader = []
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    spoofedHeader.push((await call(undefined, { 'cf-connecting-ip': `10.9.9.${attempt}` })).status)
+  }
+  check('调用方自带的 cf-connecting-ip 被网关覆盖，不能自选桶', () => {
+    assert.equal(spoofedHeader[0], 200, `first turn got ${spoofedHeader[0]}`)
+    assert.equal(spoofedHeader[1], 200, `second turn got ${spoofedHeader[1]}`)
+    assert.equal(spoofedHeader[2], 429, `a rotating cf-connecting-ip must not reset the bucket (got ${spoofedHeader[2]})`)
   })
 } finally {
   await new Promise(resolve => server.close(resolve))

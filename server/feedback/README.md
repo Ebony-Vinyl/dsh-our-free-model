@@ -32,9 +32,14 @@ PORT=4319 node server.mjs
 
 `/api/auth/start` 按客户端地址限流（`START_PER_IP_PER_HOUR`），因为每次调用都
 消耗全体用户共用的 GitHub device-code 配额。客户端地址**只在对端是受信代理时**
-才从 `X-Forwarded-For` / `CF-Connecting-IP` 读取，且取**最右侧**那一跳（那是代理
-自己写入的；左侧全部由调用方控制）。对端默认受信的是回环地址，足以覆盖
-README 里 `proxy_pass http://127.0.0.1:4319` 的部署方式。
+才从 `X-Forwarded-For` 读取，且取**最右侧**那一跳（那是代理自己写入的；左侧全部
+由调用方控制）。对端默认受信的是回环地址，足以覆盖 README 里
+`proxy_pass http://127.0.0.1:4319` 的部署方式。
+
+`CF-Connecting-IP` **不参与判定**：它是单值头、没有追加语义，只有一份到达本进程时
+无法区分「CDN 写的」和「调用方自己发的」，优先采信等于把桶键交回调用方。前面有
+CDN 时请让代理把真实客户端折进 `X-Forwarded-For`（nginx 的 `real_ip` 模块：
+`set_real_ip_from <CDN 段>; real_ip_header CF-Connecting-IP;`）。
 
 代理不在本机时，用 `FEEDBACK_TRUSTED_PROXIES` 显式列出它的地址（逗号分隔），
 否则所有请求会共用代理自身地址这一个桶，限流形同按代理总量限制：
