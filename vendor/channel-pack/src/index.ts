@@ -42,6 +42,7 @@ import { CLINE } from './cline-product.js'
 import { configureDeadModelStore, withDeadModelPruning } from './dead-model-store.js'
 import type { LobsteraiCredential } from './lobsterai.js'
 import type { QoderCredential } from './qoder.js'
+import { fetchQoderUserIdentity, withQoderNickname, withQoderUid } from './qoder.js'
 import type { TraeCredential } from './trae.js'
 import type { ClineCredential } from './cline.js'
 import type { LoomyCredential } from './loomy.js'
@@ -484,6 +485,41 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     readImageRequest: makeReadImageRequest(ctx),
     accountPool: pool,
     product: QODER,
+    // ⚠️ 补齐凭据缺失的 `uid`（加密推理必需）。
+    //
+    // `uid` 只有设备码轮询响应的 `user_id` 一个来源，而该字段**不保证下发**；
+    // 缺它时适配器每次发言都会抛 "凭据缺少 uid"（真实报障：Qoder 全部模型
+    // 无法调用）。适配器为此留了本钩子，宿主侧此前**从未实现**。
+    //
+    // 这里调一次 userinfo 取 `id` 并**回写凭据存储**（与昵称同一理由：凭据里
+    // 存一份才能在续期后继续可用）。取不到时返回 undefined，适配器保持原有的
+    // 明确报错 —— 不静默降级成空串发请求（那会变成服务端的 "Signature invalid"）。
+    //
+    // ⚠️ qoder 与 qodercn 共用同一个 `QoderAdapter` 类，故两处都要接。
+    resolveUid: async (credential: QoderCredential) => {
+      const identity = await fetchQoderUserIdentity(credential, QODER, network.fetch)
+      if (identity?.uid === undefined) return undefined
+      const patched = withQoderUid(
+        identity.nickname === undefined ? credential : withQoderNickname(credential, identity.nickname),
+        identity.uid,
+      )
+      // 回写：优先写回「这份凭据实际所属」的 ref；反查不到时退回默认单凭据 ref。
+      const accountId = await pool
+        .findAccountIdByCredential(QODER.id, credential.access_token)
+        .catch(() => '')
+      const ref = pool.findAccount(accountId)?.credentialRef ?? QODER.defaultCredentialRef
+      try {
+        await ctx.credentials.set(credentialRef(ref), JSON.stringify(patched))
+        ctx.logger?.info?.(`[channel-pack] ${QODER.displayName} 已从 userinfo 补齐凭据 uid（${ref}）`)
+      } catch (error) {
+        // 回写失败不该让本次请求失败：手里这份 patched 凭据已经带 uid。
+        ctx.logger?.warn?.(
+          `[channel-pack] ${QODER.displayName} 补齐 uid 后回写凭据失败（不影响本次请求）：`
+          + `${error instanceof Error ? error.message : String(error)}`,
+        )
+      }
+      return patched
+    },
     // 额度受限时标记「本次实际使用的账号」（理由见 `activeQoderAccountId` 注释）。
     currentAccountId: () => activeQoderAccountId.get(QODER.id),
     // 以本次实际凭据查账号，避免并发请求间共享的 activeQoderAccountId 串号。
@@ -549,6 +585,31 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     readImageRequest: makeReadImageRequest(ctx),
     accountPool: pool,
     product: QODER_CN,
+    // ⚠️ 同国际版：补齐凭据缺失的 `uid`（加密推理必需）。
+    // 两站共用同一个 `QoderAdapter` 类，但**产品配置不同**（userinfo 走
+    // openapi.qoder.com.cn），故必须各接一次并按各自 product 取身份。
+    resolveUid: async (credential: QoderCredential) => {
+      const identity = await fetchQoderUserIdentity(credential, QODER_CN, network.fetch)
+      if (identity?.uid === undefined) return undefined
+      const patched = withQoderUid(
+        identity.nickname === undefined ? credential : withQoderNickname(credential, identity.nickname),
+        identity.uid,
+      )
+      const accountId = await pool
+        .findAccountIdByCredential(QODER_CN.id, credential.access_token)
+        .catch(() => '')
+      const ref = pool.findAccount(accountId)?.credentialRef ?? QODER_CN.defaultCredentialRef
+      try {
+        await ctx.credentials.set(credentialRef(ref), JSON.stringify(patched))
+        ctx.logger?.info?.(`[channel-pack] ${QODER_CN.displayName} 已从 userinfo 补齐凭据 uid（${ref}）`)
+      } catch (error) {
+        ctx.logger?.warn?.(
+          `[channel-pack] ${QODER_CN.displayName} 补齐 uid 后回写凭据失败（不影响本次请求）：`
+          + `${error instanceof Error ? error.message : String(error)}`,
+        )
+      }
+      return patched
+    },
     // 额度受限时用它标记「当前账号」（见 `QoderAdapter.switchAccountOnQuota`）。
     // ⚠️ 取「**本次实际使用**的账号」而非池里默认那一个：池的默认账号可能与之
     // 不同（例如本账号被限流、池已切到别的账号），标错就会让标记落在无辜账号上。

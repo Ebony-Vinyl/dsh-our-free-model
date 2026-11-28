@@ -206,6 +206,10 @@ const suites = [
   // account to renew nor recovered from a 401, so "自动续期" silently did the
   // wrong thing (or nothing) while every other channel recovered in-turn.
   ['minimax-refresh', 'minimax-refresh-test.mjs', []],
+  // Qoder and Qoder CN could not serve a single turn: the adapter's `resolveUid`
+  // hook (userinfo → uid → write back) was never supplied by the host, so any
+  // credential without a `uid` from the device-code poll threw MISSING_CREDENTIAL.
+  ['qoder-uid', 'qoder-uid-test.mjs', []],
   // `X-Forwarded-For` is append-only; keying the per-IP limiter and the
   // analytics rows on its leftmost entry made the bucket caller-chosen.
   ['gateway-forwarded-ip', 'gateway-forwarded-ip-test.mjs', []],
