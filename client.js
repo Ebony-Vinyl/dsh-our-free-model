@@ -6409,7 +6409,11 @@ window.__ModuleLoader__.load({
         const accountId = login?.accountId
         manualOwner.current = null; manualPending.current = null
         setManualUrl(''); setLogin(null)
-        if (channel.id === 'gemini' && accountId) void rpc('account.delete', { accountId }).catch(() => {})
+        if (accountId) {
+          if (channel.id === 'gemini') void rpc('account.delete', { accountId }).catch(() => {})
+          // 豆包登录会拉起独立 Chromium，必须通知后端一起收掉窗口并删除占位账号。
+          else void rpc('login.cancel', { accountId, provider: channel.id }).catch(() => {})
+        }
       }
 
       // Poll the placeholder until its credential lands. Ten minutes matches the
@@ -6419,7 +6423,13 @@ window.__ModuleLoader__.load({
         let alive = true
         const timer = setInterval(async () => {
           if (Date.now() - login.startedAt > 10 * 60_000) {
-            if (alive) { setLogin(null); setNotice(t('chan.login.expired')) }
+            if (alive) {
+              setLogin(null)
+              setNotice(t('chan.login.expired'))
+              // 豆包登录会拉起独立 Chromium；超时不能只关弹窗，否则窗口
+              // 会一直留到后端 5 分钟超时。其它渠道会返回 cancelled:false。
+              void rpc('login.cancel', { accountId: login.accountId, provider: channel.id }).catch(() => {})
+            }
             return
           }
           try {

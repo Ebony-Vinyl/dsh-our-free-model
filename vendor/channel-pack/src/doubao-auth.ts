@@ -25,8 +25,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createServer } from 'node:net'
-import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { Service } from '@deepseek-ai/cordis'
@@ -34,11 +33,14 @@ import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { Context } from '@deepseek-ai/cordis'
 
 import type { AccountPool } from './account-pool.js'
+import { resolveChannelPackHome } from './channel-pack-store.js'
+import { doubaoProfileDir } from './doubao-profile.js'
 import type { DoubaoProduct } from './doubao-product.js'
 import { DOUBAO } from './doubao-product.js'
 import {
   DOUBAO_CORE_COOKIES,
   DOUBAO_COOKIE_DOMAIN_RE,
+  classifyDoubaoFailure,
   doubaoHeaders,
   joinCookieHeader,
   parseCookieHeader,
@@ -70,7 +72,12 @@ export interface DoubaoAuthOptions {
   fetchImpl?: typeof fetch
   /** 浏览器可执行文件覆盖（默认自动探测；等价于环境变量 `DSH_DOUBAO_CHROME`）。 */
   chromePath?: string
-  /** 独立 profile 目录覆盖（默认 `~/.dsh/doubao-browser`）。 */
+  /**
+   * 登录 profile 根目录覆盖（默认 `<channel-pack 实例 home>/doubao-browser`）。
+   *
+   * 每个凭据 ref 仍会在该根目录下再分一个子目录，避免同实例多账号互相读到
+   * 对方的 Cookie。生产调用方不要传，保留给单测 / 埋点。
+   */
   profileDir?: string
   /** 登录总超时（默认 5 分钟）。 */
   loginTimeoutMs?: number
@@ -91,9 +98,6 @@ export class DoubaoRefreshTokenExpiredError extends Error {
 
 /** 环境变量里放整段 cookie（无浏览器 / 远程机器的手动兜底路径）。 */
 const COOKIE_ENV = 'DSH_DOUBAO_COOKIE'
-
-/** 登录 profile 目录名。 */
-const PROFILE_DIR_NAME = 'doubao-browser'
 
 /** 轮询上限：5 分钟没扫码就放弃（用户可能已经走开）。 */
 const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60_000
@@ -127,8 +131,12 @@ export function findDoubaoBrowserBinary(): string | undefined {
     candidates.push(
       '/usr/bin/google-chrome',
       '/usr/bin/google-chrome-stable',
+      '/usr/local/bin/google-chrome',
+      '/usr/local/bin/google-chrome-stable',
       '/usr/bin/chromium',
       '/usr/bin/chromium-browser',
+      '/usr/local/bin/chromium',
+      '/usr/local/bin/chromium-browser',
       '/usr/bin/microsoft-edge',
       '/snap/bin/chromium',
     )
@@ -305,6 +313,9 @@ async function runBrowserLogin(options: {
   signal: AbortSignal
 }): Promise<DoubaoCookieCapture> {
   const port = await findFreePort()
+  // 嵌套的 ref 目录不会由 Chromium 自动创建；先按 0700 建好，既让
+  // --user-data-dir 可用，也把 Cookie 库限制在当前用户可读。
+  mkdirSync(options.profileDir, { recursive: true, mode: 0o700 })
   const child = spawn(options.binary, [
     `--remote-debugging-port=${port}`,
     `--user-data-dir=${options.profileDir}`,
@@ -312,7 +323,12 @@ async function runBrowserLogin(options: {
     '--no-default-browser-check',
     '--disable-features=TranslateUI',
     options.loginUrl,
-  ], { stdio: 'ignore' })
+  ], {
+    stdio: 'ignore',
+    // POSIX 下建独立进程组，取消时能连同 Chromium 的子进程一起收掉；
+    // Windows 用 taskkill /T，不依赖进程组。
+    detached: process.platform !== 'win32',
+  })
   let connection: CdpConnection | undefined
   try {
     const wsUrl = await waitForCdp(port, options.signal)
@@ -328,17 +344,64 @@ async function runBrowserLogin(options: {
     throw new Error('等待扫码超时（5 分钟内没有完成登录）')
   } finally {
     connection?.close()
-    killBrowser(child)
+    await killBrowser(child)
   }
 }
 
+/** 等子进程退出；超时也返回，避免取消流程被坏进程挂住。 */
+function waitForExit(child: ChildProcess, timeoutMs: number): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      child.off('exit', done)
+      resolve()
+    }, timeoutMs)
+    const done = (): void => {
+      clearTimeout(timer)
+      resolve()
+    }
+    child.once('exit', done)
+  })
+}
+
 /** 关掉我们启动的那个浏览器；杀不掉也不算错（进程可能已经自行退出）。 */
-function killBrowser(child: ChildProcess): void {
-  try {
-    if (!child.killed) child.kill()
-  } catch {
-    // 忽略
+async function killBrowser(child: ChildProcess): Promise<void> {
+  const pid = child.pid
+  if (pid === undefined || child.exitCode !== null || child.signalCode !== null) return
+  if (process.platform === 'win32') {
+    const killer = spawn('taskkill', ['/pid', String(pid), '/T', '/F'], {
+      stdio: 'ignore',
+      windowsHide: true,
+    })
+    await waitForExit(killer, 2_000)
+  } else {
+    try {
+      // 负 pid 表示整个进程组（spawn 时 detached: true 已建组）。
+      process.kill(-pid, 'SIGTERM')
+    } catch {
+      try {
+        child.kill()
+      } catch {
+        // 忽略
+      }
+    }
   }
+  await waitForExit(child, 3_000)
+}
+
+/** 清掉失效的登录 profile；失败不影响随后抛出的可读错误。 */
+function clearProfile(profileDir: string): void {
+  try {
+    rmSync(profileDir, { recursive: true, force: true })
+  } catch {
+    // 目录可能被占用；下一次登录仍会尝试清空 Cookie，不在这里阻断流程。
+  }
+}
+
+/** 一次在途登录：控制器 + 收尾信号（新登录要等旧浏览器释放 profile 锁）。 */
+interface ActiveDoubaoLogin {
+  controller: AbortController
+  settled: Promise<void>
 }
 
 /** 豆包认证服务。 */
@@ -348,8 +411,11 @@ export class DoubaoAuth extends Service {
 
   private readonly options: DoubaoAuthOptions
   private readonly fetcher: typeof fetch
-  /** 当前登录流程的取消开关；新登录开始前先取消旧的，避免两个窗口同时抢写凭据。 */
-  private activeLogin: AbortController | undefined
+  /**
+   * 在途登录按**凭据 ref** 分开：同实例可以同时添加多个豆包账号，但同一个 ref
+   * 只能有一个窗口；不同 ref 的 profile 目录已经隔离，不会互相读 Cookie。
+   */
+  private readonly activeLogins = new Map<string, ActiveDoubaoLogin>()
 
   constructor(ctx: Context, options: DoubaoAuthOptions = {}) {
     const product = options.product ?? DOUBAO
@@ -372,32 +438,69 @@ export class DoubaoAuth extends Service {
    * 前端按既有 `login.poll` 轮询，凭据落盘即视为完成。
    */
   async startLogin(options: { refName: string }): Promise<StartedDoubaoLoginFlow> {
-    this.activeLogin?.abort(new Error('新的登录已开始'))
+    const home = resolveChannelPackHome(this.ctx)
+    if (home === undefined || home.trim() === '') {
+      throw new Error('无法定位 Channel Pack 实例目录，不能安全创建豆包登录 profile')
+    }
+    const profileDir = doubaoProfileDir(home, options.refName, this.options.profileDir)
+    const previous = this.activeLogins.get(options.refName)
+    previous?.controller.abort(new Error('新的登录已开始'))
     const controller = new AbortController()
-    this.activeLogin = controller
+    let settle!: () => void
+    const settled = new Promise<void>((resolve) => { settle = resolve })
+    const active: ActiveDoubaoLogin = { controller, settled }
+    this.activeLogins.set(options.refName, active)
     const loginUrl = `${this.product.origin}/chat/`
     const signal = controller.signal
 
     const result = (async (): Promise<{ access: string }> => {
-      const credential = await this.obtainCredential(signal)
-      const nickname = await this.fetchNickname(credential).catch(() => undefined)
-      const payload: DoubaoCredential = nickname === undefined ? credential : { ...credential, nickname }
+      // 等旧窗口真正收尾，否则 Chromium 可能因为同一个 profile 的单例锁
+      // 直接复用旧进程，取消语义就失效了。
+      if (previous !== undefined) await previous.settled
+      signal.throwIfAborted()
+      let credential = await this.obtainCredential(signal, profileDir)
+      let probe = await this.probeCredential(credential, signal)
+      if (probe.authInvalid) {
+        // profile 里残留的是已失效的旧 Cookie：清掉再真正打开一次二维码。
+        clearProfile(profileDir)
+        signal.throwIfAborted()
+        credential = await this.obtainCredential(signal, profileDir)
+        probe = await this.probeCredential(credential, signal)
+        if (probe.authInvalid) throw new Error('豆包登录态校验失败，请重新发起登录并完成扫码')
+      }
+      signal.throwIfAborted()
+      const payload: DoubaoCredential = probe.nickname === undefined ? credential : { ...credential, nickname: probe.nickname }
       await this.ctx.credentials.set(credentialRef(options.refName), JSON.stringify(payload))
-      if (this.activeLogin === controller) this.activeLogin = undefined
       return { access: JSON.stringify(payload) }
-    })()
+    })().finally(() => {
+      settle()
+      if (this.activeLogins.get(options.refName) === active) this.activeLogins.delete(options.refName)
+    })
     // 结果可能早于调用方 `await` 就落定（例如凭据已存在、或用户立刻关窗），
     // 先挂空处理器避免 Node 的 unhandledRejection 告警；真实错误仍交给消费者。
     result.catch(() => {})
     return {
       loginUrl,
       result,
-      close: () => controller.abort(new Error('用户取消了登录')),
+      close: () => { this.cancelLogin(options.refName) },
     }
   }
 
+  /**
+   * 取消某个 ref 的在途登录。返回是否真的有一个在途流程被取消。
+   *
+   * 前端关闭登录弹窗 / 超时时调用；必须让浏览器也一起退出，不能只停轮询。
+   */
+  cancelLogin(refName: string): boolean {
+    const active = this.activeLogins.get(refName)
+    if (active === undefined) return false
+    this.activeLogins.delete(refName)
+    active.controller.abort(new Error('用户取消了登录'))
+    return true
+  }
+
   /** 取得 cookie：环境变量 > 浏览器扫码。 */
-  private async obtainCredential(signal: AbortSignal): Promise<DoubaoCredential> {
+  private async obtainCredential(signal: AbortSignal, profileDir: string): Promise<DoubaoCredential> {
     const fromEnv = process.env[COOKIE_ENV]
     if (fromEnv !== undefined && fromEnv.trim() !== '') {
       const pairs = parseCookieHeader(fromEnv)
@@ -419,7 +522,6 @@ export class DoubaoAuth extends Service {
         + 'DSH_DOUBAO_CHROME；也可以在启动 dsh 前设置 DSH_DOUBAO_COOKIE（整段 Cookie）跳过浏览器。',
       )
     }
-    const profileDir = this.options.profileDir ?? join(homedir(), '.dsh', PROFILE_DIR_NAME)
     const load = await runBrowserLogin({
       binary,
       profileDir,
@@ -433,15 +535,47 @@ export class DoubaoAuth extends Service {
     return credential
   }
 
-  /** 读账号昵称（失败不影响登录：展示名可以先用占位 id）。 */
-  private async fetchNickname(credential: DoubaoCredential): Promise<string | undefined> {
-    const response = await this.fetcher(`${this.product.origin}${this.product.accountPath}`, {
-      headers: doubaoHeaders(credential),
-      signal: AbortSignal.timeout(this.product.requestTimeoutMs),
-    })
-    if (!response.ok) return undefined
+  /**
+   * 用账号信息接口校验刚拿到的 Cookie 是否仍然有效。
+   *
+   * `runBrowserLogin` 在已有 profile 时会直接返回其中的 Cookie；如果不校验，
+   * 一个过期会话也会被当成“登录成功”写进凭据。这里只把 401/403 与豆包
+   * 明确的会话失效码判为无效；网络错误/5xx 视为“暂时无法确认”，保留凭据，
+   * 避免把正常登录误杀。
+   */
+  private async probeCredential(credential: DoubaoCredential, signal?: AbortSignal): Promise<{ nickname?: string; authInvalid: boolean }> {
+    let response: Response
+    try {
+      response = await this.fetcher(`${this.product.origin}${this.product.accountPath}`, {
+        headers: doubaoHeaders(credential),
+        signal: signal === undefined
+          ? AbortSignal.timeout(this.product.requestTimeoutMs)
+          : AbortSignal.any([signal, AbortSignal.timeout(this.product.requestTimeoutMs)]),
+      })
+    } catch {
+      return { authInvalid: false }
+    }
+    if (response.redirected) {
+      // 账号接口被重定向到登录页：Cookie 已经不能代表登录态。
+      return { authInvalid: true }
+    }
     const payload = await response.json().catch(() => undefined)
-    return parseDoubaoNickname(payload)
+    const record = payload !== null && typeof payload === 'object' ? payload as Record<string, unknown> : undefined
+    const code = typeof record?.status_code === 'number'
+      ? record.status_code
+      : typeof record?.code === 'number' ? record.code : undefined
+    const message = typeof record?.status_msg === 'string'
+      ? record.status_msg
+      : typeof record?.message === 'string' ? record.message : undefined
+    if (classifyDoubaoFailure({ status: response.status, code, message }).kind === 'auth') {
+      return { authInvalid: true }
+    }
+    if (!response.ok) return { authInvalid: false }
+    if (payload === undefined) {
+      // 200 但不是 JSON：多半拿到的是登录页/风控页，不能当有效会话。
+      return { authInvalid: true }
+    }
+    return { nickname: parseDoubaoNickname(payload), authInvalid: false }
   }
 
   /** 落盘凭据（手动 cookie / 测试路径）。 */
@@ -485,7 +619,9 @@ export class DoubaoAuth extends Service {
 
   /** 退出时清掉在途登录，避免宿主关闭后还有窗口在等。 */
   stop(): void {
-    this.activeLogin?.abort(new Error('服务已停止'))
-    this.activeLogin = undefined
+    for (const active of this.activeLogins.values()) {
+      active.controller.abort(new Error('服务已停止'))
+    }
+    this.activeLogins.clear()
   }
 }

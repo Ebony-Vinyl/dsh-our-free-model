@@ -27,6 +27,19 @@ await esbuild.build({
 })
 const protocol = await import(pathToFileURL(outfile).href)
 
+const profileOutfile = path.join(scratch, 'doubao-profile.mjs')
+await esbuild.build({
+  entryPoints: [path.join(root, 'vendor/channel-pack/src/doubao-profile.ts')],
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  target: 'node22',
+  outfile: profileOutfile,
+  external: ['node:*'],
+  logLevel: 'silent',
+})
+const profile = await import(pathToFileURL(profileOutfile).href)
+
 // 1. 三行一帧：多帧、跨帧 data、CRLF、注释行、半截尾巴。
 {
   const raw = 'id:1\nevent:STREAM_CHUNK\ndata:{"a":1}\r\n\r\nid:2\nevent:x\ndata:line1\ndata:line2\n\nid:3\nevent:PART\ndata:{"b":'
@@ -177,4 +190,23 @@ const protocol = await import(pathToFileURL(outfile).href)
   console.log('ok  credential: required cookies enforced, pairs rebuilt')
 }
 
+// 10. 浏览器 profile：实例 home + 凭据 ref 双重隔离。
+{
+  const homeA = path.join(scratch, 'instance-a')
+  const homeB = path.join(scratch, 'instance-b')
+  const refA = 'DOUBAO_ACCOUNT_AAAAAA'
+  const refB = 'DOUBAO_ACCOUNT_BBBBBB'
+  const a = profile.doubaoProfileDir(homeA, refA)
+  const b = profile.doubaoProfileDir(homeA, refB)
+  const c = profile.doubaoProfileDir(homeB, refA)
+  assert.ok(a.startsWith(path.join(homeA, 'doubao-browser') + path.sep), a)
+  assert.notEqual(a, b, '同实例不同账号不能共用 profile')
+  assert.notEqual(a, c, '不同实例不能共用 profile')
+  assert.match(path.basename(a), /^[A-Za-z0-9._-]+-[0-9a-f]{12}$/)
+  assert.ok(profile.doubaoProfileDir(homeA, refA, path.join(scratch, 'injected-root')).startsWith(path.join(scratch, 'injected-root') + path.sep))
+  assert.throws(() => profile.doubaoProfileDir('', refA, ''), /不能为空/)
+  console.log('ok  profile: per-instance and per-ref browser storage isolated')
+}
+
+fs.rmSync(scratch, { recursive: true, force: true })
 console.log('\nall doubao protocol checks passed')

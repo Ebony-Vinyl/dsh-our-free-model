@@ -7,6 +7,7 @@
  * 端点方法：account.list / account.create / account.update / account.delete /
  *           account.reorder / account.refresh / account.retest / account.retestAll /
  *           account.test / account.reset / account.resetAll / login.poll /
+ *           login.cancel /
  *           credits.status / credits.claimAll / credits.balances /
  *           model.list / model.setDisabled /
  *           captcha.demand / captcha.carrierUrl / captcha.contribute（内部载体，
@@ -140,6 +141,8 @@ import type {
   RpcCreateAccountResponse,
   RpcPollLoginRequest,
   RpcPollLoginResponse,
+  RpcCancelLoginRequest,
+  RpcCancelLoginResponse,
   RpcUpdateAccountRequest,
   RpcDeleteAccountRequest,
   RpcReorderAccountsRequest,
@@ -2060,6 +2063,35 @@ if (provider === LOBSTERAI.id) {
           if (!isUsableZcodeCredential(parsed)) return { ok: true, value: { done: false } }
         }
         return { ok: true, value: { done: true, success: true } }
+      }
+
+      /**
+       * 取消在途登录（目前只有豆包）。
+       *
+       * ⚠️ 不能只让前端 `setLogin(null)`：豆包登录是插件拉起的独立 Chromium，
+       * 不通知后端的话窗口会一直留到 5 分钟超时。这里同时：
+       * 1. 中止该 ref 的浏览器轮询并杀掉进程；
+       * 2. 删除还没有凭据的占位账号，避免列表里留下幽灵条目。
+       */
+      case 'login.cancel': {
+        const req = payload as RpcCancelLoginRequest
+        if (req.provider !== DOUBAO.id) {
+          return { ok: true, value: { cancelled: false } satisfies RpcCancelLoginResponse }
+        }
+        const accounts = await pool.listAllAccounts()
+        const entry = accounts.find((a) => a.id === req.accountId)
+        if (!entry) return { ok: true, value: { cancelled: false } satisfies RpcCancelLoginResponse }
+        const resolved = await ctx.credentials.resolve(credentialRef(entry.credentialRef))
+        if (resolved) {
+          // 登录已经落盘，不能把刚加好的账号当成取消掉。
+          return { ok: true, value: { cancelled: false } satisfies RpcCancelLoginResponse }
+        }
+        pendingLoginFailures.delete(entry.id)
+        const cancelled = doubao.cancelLogin(entry.credentialRef)
+        await pool.removeAccount(entry.id).catch((error: unknown) => {
+          ctx.logger.warn(`[channel-pack] ${DOUBAO.id} cancel cleanup failed: ${error instanceof Error ? error.message : String(error)}`)
+        })
+        return { ok: true, value: { cancelled } satisfies RpcCancelLoginResponse }
       }
 
       /**
