@@ -250,7 +250,12 @@ class BlockSink {
         // cannot be trusted; the adapter downgrades such a turn to max-tokens,
         // which makes the harness's assembler prune the call instead of
         // executing it and looping on the model's retry.
-        try { JSON.parse(block.args === '' ? '{}' : block.args) } catch { this.brokenToolCall = argumentsCutMidway(block.args) }
+        try { JSON.parse(block.args === '' ? '{}' : block.args) } catch { if (argumentsCutMidway(block.args)) this.brokenToolCall = true }
+        // The flag is turn-level and must stay monotonic across the calls of a
+        // parallel batch: a later call with complete-but-invalid arguments must
+        // not reset the mark an earlier cut-off call already set, or the turn
+        // escapes the max-tokens downgrade with a truncated call for the
+        // harness to execute.
         // So is a call that never learned its name (issue #92): a relayed model
         // leaked its tool markup mid-text, the gateway half-parsed it into an
         // empty-named call shell, and the harness executed the nameless call as
