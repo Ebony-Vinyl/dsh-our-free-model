@@ -73,7 +73,7 @@ dsh-our-free-model 是 DeepSeek Harness（dsh）的一个模型 provider 插件�
 | 你想做的事 | OFM 怎么做 |
 | :--- | :--- |
 | 不填 Key 直接对话 | 免费车道直连 OpenCode 免密网关，Kilo 免费池走 Kilo 公共网关，两处都不需要账号 |
-| 用已有账号的额度 | 十个账号渠道开箱即用：LobsterAI、Qoder、Qoder 中国版、TRAE、Cline、Loomy、Raccoon、MiniMax Code、ZCode、Gemini |
+| 用已有账号的额度 | 十一个账号渠道开箱即用：LobsterAI、Qoder、Qoder 中国版、TRAE、豆包、Cline、Loomy、Raccoon、MiniMax Code、ZCode、Gemini |
 | 用自己买的 Key | 聚合渠道内置 77 家提供商，写入 Key 后以 `provider/model` 进入同一份清单 |
 | 控制思考花多少 | 有档位菜单的模型按原值下发 `reasoning_effort`，其余模型走预算阶梯，下发真实 token 上限 |
 | 让本机其它工具复用 | 本地网关提供 Chat Completions、Responses 与 Anthropic Messages 三种线协议 |
@@ -142,7 +142,7 @@ npm run start:standalone
 | 免费车道 | OpenCode 免密网关 | 无 |
 | Kilo 免费池 | Kilo AI 公共网关 | 无 |
 | EAC | 项目维护者部署的网关 | GitHub 登录并给本仓库点 Star |
-| 十个账号渠道 | 各渠道自己的官方端点 | 对应平台的账号 |
+| 十一个账号渠道 | 各渠道自己的官方端点 | 对应平台的账号 |
 | 聚合渠道 | 77 家提供商的官方端点 | 你自己的 Key |
 | 路由链 | 以上任意车道的组合 | 无额外要求 |
 
@@ -158,7 +158,7 @@ npm run start:standalone
 | 路由 | 降级链编辑器 |
 | 省 Token | 压缩开关、两族提示词档位、五个本地应答、节省统计 |
 | EAC 模型 | EAC 授权与模型，水位是资源池负载 |
-| EAC router | 十张渠道卡：登录、账号、模型开关、一键领取积分 |
+| EAC router | 十一张渠道卡：登录、账号、模型开关、一键领取积分 |
 | 聚合渠道 | 提供商注册表、Key、测试、发现模型、Base URL 覆盖 |
 | 模型工作台（magpie） | 订阅账号与本地模型工作台 |
 | OFM 渠道扩展 | 渠道插件管理 |
