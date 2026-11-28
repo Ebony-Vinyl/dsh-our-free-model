@@ -30,7 +30,12 @@
  *                       forwarding. Empty (default) serves at the root.
  *   CLOCK_SKEW_SECONDS  var (optional). Replay window, default 600.
  *   MAX_BODY_BYTES      var (optional). Request body cap, default 8 MiB.
- *   RATE_LIMITER        optional ratelimit binding; when present, per-IP.
+ *   RATE_LIMITER        optional ratelimit binding; when present, per-IP, every
+ *                       route (listing and chat alike).
+ *   DAILY_LIMITER       optional ratelimit binding; when present, per-IP, chat
+ *                       turns only. The self-hosted host binds it from
+ *                       RATE_LIMIT_PER_DAY; Cloudflare deployments leave it
+ *                       unset, so this cap is a self-hosted feature.
  *
  * Responses never mention the upstream. Logs carry path/status/duration only.
  *
@@ -152,6 +157,18 @@ export default {
         const ip = request.headers.get('cf-connecting-ip') ?? 'unknown'
         const verdict = await env.RATE_LIMITER.limit({ key: ip })
         if (verdict.success === false) return JSON_ERROR(429, 'too many requests; retry later')
+      }
+
+      // The per-IP daily cap the host advertises as RATE_LIMIT_PER_DAY. It was
+      // bound and passed in by gateway-node.mjs but never consulted here, so a
+      // single address could spend the relay's quota without limit for as long
+      // as its minute window kept resetting. Chat turns only: the listing is
+      // polled on every plugin boot, so charging it here would let an idle
+      // client spend its day without ever asking for a token.
+      if (route.body === true && env.DAILY_LIMITER && typeof env.DAILY_LIMITER.limit === 'function') {
+        const ip = request.headers.get('cf-connecting-ip') ?? 'unknown'
+        const verdict = await env.DAILY_LIMITER.limit({ key: ip })
+        if (verdict.success === false) return JSON_ERROR(429, 'daily request limit reached for this address; retry tomorrow')
       }
 
       // Validate the relay BASE (it must end in /v1 — a base without it would

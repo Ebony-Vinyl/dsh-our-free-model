@@ -147,6 +147,13 @@ function prune() {
   const now = Date.now()
   for (const [key, value] of sessions) if (value.exp < now) sessions.delete(key)
   for (const [key, value] of issued) if (value.exp < now) issued.delete(key)
+  // The rate-limit buckets expire on their own schedule but were never reaped:
+  // a long-lived process keyed one entry per source address (IPv6 makes that a
+  // very long tail), so both maps only ever grew. An expired row is
+  // indistinguishable from an absent one to `allow()`, so dropping it here
+  // changes no decision.
+  for (const [key, value] of startHits) if (value.reset <= now) startHits.delete(key)
+  for (const [key, value] of submitHits) if (value.reset <= now) submitHits.delete(key)
 }
 
 function store(kind, entry) {

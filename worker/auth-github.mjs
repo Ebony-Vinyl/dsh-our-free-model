@@ -186,6 +186,8 @@ const STATE_TTL_MS = 10 * 60_000
 const PENDING_TTL_MS = 15 * 60_000
 /** A "not starred yet" page keeps this ticket so "recheck" needs no new OAuth. */
 const TICKET_TTL_MS = 30 * 60_000
+/** Ceiling on live recheck tickets; each one holds a plaintext GitHub token. */
+const MAX_TICKETS = 200
 const STORE_VERSION = 1
 const AUTH_RATE_PER_MINUTE = 30
 
@@ -462,7 +464,10 @@ export function createAuthGate(env = {}, options = {}) {
     }
   }
 
-  const timer = setInterval(() => { recheckAll().catch(() => {}) }, Math.min(30 * 60_000, Math.max(60_000, Math.floor(recheckMs / 2))))
+  const timer = setInterval(() => {
+    sweepTickets()
+    recheckAll().catch(() => {})
+  }, Math.min(30 * 60_000, Math.max(60_000, Math.floor(recheckMs / 2))))
   timer.unref?.()
 
   // ── per-request verdict ────────────────────────────────────────────────────
@@ -549,6 +554,23 @@ export function createAuthGate(env = {}, options = {}) {
   }
 
   /**
+   * Drop expired "starred now?" tickets.
+   *
+   * The pending-link sweep above only ever touched `store.pending`; these
+   * tickets live in their own in-memory map and each one holds a **plaintext**
+   * GitHub OAuth token (that is what lets the recheck page ask GitHub again
+   * without a second login). A ticket is removed only when its owner comes back
+   * and succeeds — a user who logged in without starring, which is the exact
+   * path that mints one, leaves it behind. Every abandoned login therefore kept
+   * a usable token in memory for the life of the process, and the map had no
+   * ceiling.
+   */
+  function sweepTickets() {
+    const t = now()
+    for (const [id, ticket] of tickets) if ((ticket?.exp ?? 0) < t) tickets.delete(id)
+  }
+
+  /**
    * Record a collectable login result for `link`. The raw per-user token is
    * encrypted at rest like the GitHub token; the plugin collects it by
    * polling, and the entry stays collectable until it expires — a poll whose
@@ -557,6 +579,7 @@ export function createAuthGate(env = {}, options = {}) {
    */
   function rememberPending(link, entry) {
     sweepPending(false)
+    sweepTickets()
     const { token, ...rest } = entry
     store.pending[link] = { ...rest, ...(token === undefined ? {} : { token: encryptGh(token) }), exp: now() + PENDING_TTL_MS }
     save()
@@ -702,6 +725,14 @@ export function createAuthGate(env = {}, options = {}) {
             return page(res, 502, 'GitHub 暂时不可用', `<p>无法确认 star 状态（${escapeHtml(verdict.error)}），请稍后重试。</p>`)
           }
           if (verdict.starred !== true) {
+            // Each ticket pins a plaintext GitHub token in memory until it is
+            // used or expires, so the map gets a ceiling of its own: the sweep
+            // alone would let a burst of un-starred logins outrun it.
+            sweepTickets()
+            if (tickets.size >= MAX_TICKETS) {
+              return page(res, 429, '登录请求过于频繁',
+                '<p>当前待确认的登录过多，请稍几分钟后回到插件设置页重新发起登录。</p>')
+            }
             const ticket = crypto.randomBytes(24).toString('base64url')
             tickets.set(ticket, { link, login: githubUser.login, gh: ghToken, githubId: githubUser.id, avatar: githubUser.avatar, exp: now() + TICKET_TTL_MS })
             rememberPending(link, { status: 'unstarred', login: githubUser.login })
