@@ -425,11 +425,14 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       || pathname === `${PREFIX}/extensions` || pathname.startsWith(`${PREFIX}/extensions/`)
       || pathname === `${PREFIX}/plugins` || pathname.startsWith(`${PREFIX}/plugins/`)
       || pathname === `${PREFIX}/feedback` || pathname.startsWith(`${PREFIX}/feedback/`)
-    // A sandboxed plugin page inside the workspace carries a per-run HMAC
-    // capability in its own path; it has an opaque origin and cannot send this
-    // console's session. The engine validates the capability and serves only
-    // that plugin's files, exactly as it does for the plugin build. This has to
-    // be decided before the session check for the same reason.
+    // A sandboxed plugin page inside the workspace carries a per-install
+    // capability token in its own path. The token is 128 random bits minted in
+    // `pageTokenFor` and held only in memory (never derived from, or signed
+    // over, the plugin's content), so it cannot be guessed or enumerated; it is
+    // dropped whenever the plugin is reinstalled or re-registered. The page has
+    // an opaque origin and cannot send this console's session, so the token is
+    // what stands in for one here. This has to be decided before the session
+    // check for the same reason.
     const enginePluginAsset = ['GET', 'HEAD'].includes(req.method)
       && /^\/api\/management\/engine\/ui\/_magpie\/plugin\/[a-f0-9]{32}\/[^?]+$/.test(pathname)
     const pluginPageAsset = ['GET', 'HEAD'].includes(req.method) && pluginAssetPath(pathname)
