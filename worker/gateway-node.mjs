@@ -32,9 +32,17 @@
  *                        refusal arriving after the head is carried in-stream
  *                        as an error frame. Default 15, 0 = off.
  *   HOST                 bind address, default 127.0.0.1 — keep it behind a
- *                        reverse proxy (Nginx); binding a public interface
- *                        would also make the X-Forwarded-For IP below spoofable
+ *                        reverse proxy (Nginx); forwarded headers are only
+ *                        honored from trusted proxy peers
  *   PORT                 default 17788
+ *   TRUST_PROXY_HOPS     number of trusted reverse proxies in front of this
+ *                        process (default 1 for local Nginx; 2 for CF -> Nginx;
+ *                        0 disables forwarded headers). Client IPs are read
+ *                        that many hops from the right of X-Forwarded-For
+ *   TRUSTED_PROXIES      optional comma-separated proxy peer IPs allowed to set
+ *                        forwarded headers (default: loopback addresses only)
+ *   TRUST_CF_CONNECTING_IP optional "1" to trust CF-Connecting-IP from a
+ *                        trusted proxy peer (default 0)
  *   RATE_LIMIT_PER_MINUTE  per-IP fixed-window limit, default 60, 0 = off
  *   RATE_LIMIT_PER_DAY   per-IP per-day cap, default 1000, 0 = off
  *   CONCURRENCY_PER_IP   per-IP in-flight chat turns, default 5, 0 = off
@@ -90,7 +98,7 @@ import { fileURLToPath } from 'node:url'
 import { Readable } from 'node:stream'
 import perfHooks from 'node:perf_hooks'
 import gateway from './worker.js'
-import { createAuthGate } from './auth-github.mjs'
+import { createAuthGate, createClientIpResolver } from './auth-github.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -323,7 +331,8 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
   // ── GitHub authorization gate + per-account ceilings ────────────────────────
   // The gate is the lane's real door (see auth-github.mjs); the ceilings below
   // bound one account however many IPs a shared token travels from.
-  const auth = createAuthGate(env, { storePath: env.USER_STORE_PATH || path.join(here, 'users.json'), fetchImpl: options.authFetch })
+  const clientIpOf = createClientIpResolver(env)
+  const auth = createAuthGate(env, { storePath: env.USER_STORE_PATH || path.join(here, 'users.json'), fetchImpl: options.authFetch, clientIpOf })
   const tokenMinute = buildRateLimiter(Number.parseInt(env.TOKEN_RATE_LIMIT_PER_MINUTE ?? String(perMinute), 10), 60_000)
   const tokenDay = buildRateLimiter(Number.parseInt(env.TOKEN_RATE_LIMIT_PER_DAY ?? String(perDay), 10), DAY_MS)
   const tokenConcLimit = (() => { const n = Number.parseInt(env.TOKEN_CONCURRENCY_PER_USER ?? String(concLimit), 10); return Number.isFinite(n) ? n : concLimit })()
@@ -418,12 +427,6 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
   }
 
   analytics.load(statsPath)
-
-  const clientIpOf = req => {
-    const forwarded = req.headers['x-forwarded-for']
-    if (typeof forwarded === 'string' && forwarded !== '') return forwarded.split(',')[0].trim()
-    return req.socket?.remoteAddress ?? 'unknown'
-  }
 
   const json = (res, status, payload) => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -603,13 +606,11 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
           }
         }
 
-        // The gateway counts rate-limit keys off `cf-connecting-ip`; behind the
-        // reverse proxy the client IP arrives on X-Forwarded-For. Trusting that
-        // header is safe only while HOST stays loopback (see the module note).
+        // The gateway core counts rate-limit keys off `cf-connecting-ip`.
+        // Always overwrite it with the verified `clientIp` so a spoofed
+        // incoming header cannot bypass the core's per-IP limiters.
         const headers = new Headers(req.headers)
-        if (typeof req.headers['x-forwarded-for'] === 'string' && req.headers['x-forwarded-for'] !== '') {
-          headers.set('cf-connecting-ip', req.headers['x-forwarded-for'].split(',')[0].trim())
-        }
+        headers.set('cf-connecting-ip', clientIp)
         const request = new Request('http://127.0.0.1' + (req.url ?? '/'), {
           method: req.method,
           headers,

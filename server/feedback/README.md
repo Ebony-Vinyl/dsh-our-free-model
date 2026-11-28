@@ -28,6 +28,8 @@ PORT=4319 node server.mjs
 **Enable Device Flow**，否则 `start` 会返回 `device_flow_disabled`。
 本服务不需要 `GITHUB_CLIENT_SECRET` —— device flow 的公共客户端模式不校验它。
 
+反向代理部署时默认按本机单层反代（`TRUST_PROXY_HOPS=1`）从 `X-Forwarded-For` 右侧提取客户端 IP 用于限流；若前方有两层代理（如 Cloudflare + Nginx），请配置 `TRUST_PROXY_HOPS=2` 或 `TRUST_CF_CONNECTING_IP=1`；若反向代理不在本机回环，通过 `TRUSTED_PROXIES=<代理IP列表>` 显式放行；无反代直连设 `TRUST_PROXY_HOPS=0`。
+
 数据按 UTC 日期分目录：`$FEEDBACK_DATA_DIR/2026-11-14/<id>.json`。
 备份就是 `cp -r`。文件权限 0600，目录 0700。
 
