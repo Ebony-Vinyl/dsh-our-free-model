@@ -204,5 +204,34 @@ try {
   await closed
 }
 
+console.log('\n=== 4. every pool-backed channel names the account it is renewing ===')
+{
+  // The same defect the MiniMax adapter had is latent in any adapter whose
+  // `refresh()` call omits the account: the host then re-asks the pool, and with
+  // a queued rotation in flight the pool has already moved on. Catch the class,
+  // not just the one instance that was reported.
+  const bundle = fs.readFileSync(new URL('../vendor/channel-pack/pack.js', import.meta.url), 'utf8')
+  // provider id → the constant whose `.id` the refresh implementation reads.
+  const poolBacked = [
+    ['lobsterai', 'LOBSTERAI'],
+    ['qoder', 'QODER'],
+    ['qodercn', 'QODER_CN'],
+    ['trae', 'TRAE'],
+    ['cline', 'CLINE'],
+    ['minimax', 'MINIMAX'],
+    ['gemini', 'GEMINI'],
+  ]
+  const missing = []
+  for (const [provider, constant] of poolBacked) {
+    // Each provider's refresh implementation must forward an account id to
+    // accountForRefresh — either passed in or recovered from the last resolve.
+    const renamed = new RegExp(`accountForRefresh\\(\\s*${constant}\\.id\\s*,\\s*accountId\\s*\\?\\?`)
+    const direct = new RegExp(`accountForRefresh\\(\\s*${constant}\\.id\\s*,\\s*accountId\\s*\\)`)
+    if (!renamed.test(bundle) && !direct.test(bundle)) missing.push(provider)
+  }
+  check('no pool-backed channel renews an unnamed account', missing, [])
+  check('the fallback map is in the bundle', /activeChannelAccountId/.test(bundle), true)
+}
+
 console.log(`\n${failures === 0 ? 'ok' : 'FAIL'} ${failures === 0 ? 'all minimax refresh checks passed' : `${failures} check(s) failed`}`)
 process.exit(failures === 0 ? 0 : 1)

@@ -65379,6 +65379,7 @@ function apply(ctx, config = {}) {
     "llm-gemini"
   );
   const pool = new AccountPool(ctx);
+  const activeChannelAccountId = /* @__PURE__ */ new Map();
   const accountForRefresh = async (provider, accountId) => {
     if (accountId === void 0) return pool.getAvailableAccount(provider, "");
     const entry = pool.listAccountsByProvider(provider).find((account) => account.id === accountId);
@@ -65427,8 +65428,10 @@ function apply(ctx, config = {}) {
       const available2 = await pool.getAvailableAccount(LOBSTERAI.id, modelId ?? "");
       if (available2) {
         reportLedgerAccount(LOBSTERAI.id, available2.entry.id);
+        activeChannelAccountId.set(LOBSTERAI.id, available2.entry.id);
         return available2.credential;
       }
+      activeChannelAccountId.set(LOBSTERAI.id, void 0);
       const resolved = await ctx.credentials.resolve(credentialRef14(LOBSTERAI.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
@@ -65438,7 +65441,7 @@ function apply(ctx, config = {}) {
       }
     },
     refresh: async (accountId) => {
-      const available2 = await accountForRefresh(LOBSTERAI.id, accountId);
+      const available2 = await accountForRefresh(LOBSTERAI.id, accountId ?? activeChannelAccountId.get(LOBSTERAI.id));
       if (available2) await lobsterai.refreshAccountCredential(available2.entry.credentialRef, pool, available2.entry.id);
       else await lobsterai.refresh();
     },
@@ -65613,8 +65616,10 @@ function apply(ctx, config = {}) {
       const available2 = await pool.getAvailableAccount(TRAE.id, modelId ?? "");
       if (available2) {
         reportLedgerAccount(TRAE.id, available2.entry.id);
+        activeChannelAccountId.set(TRAE.id, available2.entry.id);
         return available2.credential;
       }
+      activeChannelAccountId.set(TRAE.id, void 0);
       const resolved = await ctx.credentials.resolve(credentialRef14(TRAE.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
@@ -65624,7 +65629,7 @@ function apply(ctx, config = {}) {
       }
     },
     refresh: async (accountId) => {
-      const available2 = await accountForRefresh(TRAE.id, accountId);
+      const available2 = await accountForRefresh(TRAE.id, accountId ?? activeChannelAccountId.get(TRAE.id));
       if (available2) await trae.refreshAccountCredential(available2.entry.credentialRef, pool, available2.entry.id);
       else await trae.refresh();
     },
@@ -65655,7 +65660,7 @@ function apply(ctx, config = {}) {
       }
     },
     refresh: async (accountId) => {
-      const available2 = await accountForRefresh(CLINE.id, accountId);
+      const available2 = await accountForRefresh(CLINE.id, accountId ?? (activeClineAccountId.length > 0 ? activeClineAccountId : void 0));
       if (available2) await cline.refreshAccountCredential(available2.entry.credentialRef, pool, available2.entry.id);
       else await cline.refresh();
     },
@@ -65889,8 +65894,10 @@ function apply(ctx, config = {}) {
       const available2 = await pool.getAvailableAccount(GEMINI.id, modelId ?? "");
       if (available2) {
         reportLedgerAccount(GEMINI.id, available2.entry.id);
+        activeChannelAccountId.set(GEMINI.id, available2.entry.id);
         return available2.credential;
       }
+      activeChannelAccountId.set(GEMINI.id, void 0);
       const resolved = await ctx.credentials.resolve(credentialRef14(GEMINI.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
@@ -65900,7 +65907,7 @@ function apply(ctx, config = {}) {
       }
     },
     refresh: async (accountId) => {
-      const available2 = await accountForRefresh(GEMINI.id, accountId);
+      const available2 = await accountForRefresh(GEMINI.id, accountId ?? activeChannelAccountId.get(GEMINI.id));
       if (available2) {
         await gemini.refreshAccountCredential(
           available2.entry.credentialRef,

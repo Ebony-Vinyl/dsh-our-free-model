@@ -270,6 +270,19 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     'llm-minimax', 'llm-zcode', 'llm-gemini',
   )
   const pool = new AccountPool(ctx)
+  /**
+   * 「本次实际使用的账号 id」跟踪表（provider id → 账号 id）。
+   *
+   * ⚠️ 用于那些**适配器侧 `refresh()` 不带 accountId** 的渠道（gemini / cline /
+   * lobsterai / trae）：它们的实参恒为 `undefined`，若 `refresh` 实现再问一次
+   * 账号池，问到的是「此刻的默认账号」，而不是本请求真正用的那一个。排队换号时
+   * `withQueueAccountRotation` 已把已试账号排除，于是续的是 B、用的是 A ——
+   * 表现为「续期成功却仍然认证失败」。
+   *
+   * 故在 `resolveCredential` 里记下实际返回的账号，供 `refresh` 回落。
+   * Qoder 那两条线用自己的 `activeQoderAccountId`（它还要给「额度标记」用）。
+   */
+  const activeChannelAccountId = new Map<string, string | undefined>()
   const accountForRefresh = async (provider: string, accountId?: string) => {
     if (accountId === undefined) return pool.getAvailableAccount(provider, '')
     const entry = pool.listAccountsByProvider(provider).find(account => account.id === accountId)
@@ -371,8 +384,10 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
       // Token 账本（第 2 期）：回报「本笔请求解析出的账号」。
       if (available) {
         reportLedgerAccount(LOBSTERAI.id, available.entry.id)
+        activeChannelAccountId.set(LOBSTERAI.id, available.entry.id)
         return available.credential as LobsteraiCredential
       }
+      activeChannelAccountId.set(LOBSTERAI.id, undefined)
       const resolved = await ctx.credentials.resolve(credentialRef(LOBSTERAI.defaultCredentialRef))
       if (!resolved) return undefined
       try {
@@ -394,7 +409,9 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
       //
       // 与 Go 一致：`handler.go:197-209` 也是先 Pick 出账号、再对该账号
       // `RefreshToken(acct)`（而非某个全局单例）。
-      const available = await accountForRefresh(LOBSTERAI.id, accountId)
+      // ⚠️ 适配器侧的 `refresh()` 调用没传 accountId，故回落到「本次实际解析出的
+      // 账号」——否则排队换号后问池会问到另一个账号（续的是 B、用的是 A）。
+      const available = await accountForRefresh(LOBSTERAI.id, accountId ?? activeChannelAccountId.get(LOBSTERAI.id))
       if (available) await lobsterai.refreshAccountCredential(available.entry.credentialRef, pool, available.entry.id)
       else await lobsterai.refresh()
     },
@@ -646,8 +663,10 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
       // Token 账本（第 2 期）：回报「本笔请求解析出的账号」。
       if (available) {
         reportLedgerAccount(TRAE.id, available.entry.id)
+        activeChannelAccountId.set(TRAE.id, available.entry.id)
         return available.credential as TraeCredential
       }
+      activeChannelAccountId.set(TRAE.id, undefined)
       const resolved = await ctx.credentials.resolve(credentialRef(TRAE.defaultCredentialRef))
       if (!resolved) return undefined
       try {
@@ -657,7 +676,9 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
       }
     },
     refresh: async (accountId?: string) => {
-      const available = await accountForRefresh(TRAE.id, accountId)
+      // ⚠️ 适配器侧的 `refresh()` 调用没传 accountId，故回落到「本次实际解析出的
+      // 账号」——否则排队换号后问池会问到另一个账号（续的是 B、用的是 A）。
+      const available = await accountForRefresh(TRAE.id, accountId ?? activeChannelAccountId.get(TRAE.id))
       if (available) await trae.refreshAccountCredential(available.entry.credentialRef, pool, available.entry.id)
       else await trae.refresh()
     },
@@ -727,7 +748,11 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
       // 那份未更新的过期凭据 → 带着过期 token 发请求 → 401。
       // 用户看到的是「刚在 Channel Pack 登录好，却一直认证失败」，
       // 而日志里续期全是成功的，极难排查。
-      const available = await accountForRefresh(CLINE.id, accountId)
+      //
+      // ⚠️ 适配器侧的 `refresh()` 调用**没传 accountId**（它只知道「有东西过期了」），
+      // 故这里回落到「本次实际解析出的账号」（`activeClineAccountId`）——
+      // 否则排队换号后池已切走，问池会问到**另一个**账号（续的是 B、用的是 A）。
+      const available = await accountForRefresh(CLINE.id, accountId ?? (activeClineAccountId.length > 0 ? activeClineAccountId : undefined))
       if (available) await cline.refreshAccountCredential(available.entry.credentialRef, pool, available.entry.id)
       else await cline.refresh()
     },
@@ -1114,8 +1139,10 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
       if (available) {
         // Token 账本（第 2 期）：回报「本笔请求解析出的账号」。
         reportLedgerAccount(GEMINI.id, available.entry.id)
+        activeChannelAccountId.set(GEMINI.id, available.entry.id)
         return available.credential as unknown as GeminiCredential
       }
+      activeChannelAccountId.set(GEMINI.id, undefined)
       const resolved = await ctx.credentials.resolve(credentialRef(GEMINI.defaultCredentialRef))
       if (!resolved) return undefined
       try {
@@ -1127,7 +1154,10 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     refresh: async (accountId?: string) => {
       // ⚠️ 必须刷新**解析凭据时所用的那一个**账号，而不是默认单凭据 ref ——
       // 否则续期的是另一份凭据，用户会看到「刚登录好却一直认证失败」。
-      const available = await accountForRefresh(GEMINI.id, accountId)
+      // ⚠️ 适配器侧的 `refresh()` 调用没传 accountId，故这里回落到「本次实际
+      // 解析出的账号」（`activeChannelAccountId`）——否则排队换号后池已切走，
+      // 问池会问到**另一个**账号（续的是 B、用的是 A）。
+      const available = await accountForRefresh(GEMINI.id, accountId ?? activeChannelAccountId.get(GEMINI.id))
       if (available) {
         // ⚠️ **必须传 pool + entry.id**：续期成功后要把新的 `expiresAt` 写回
         // 账号池，否则 UI 一直显示「已过期」而实际能正常发消息。
