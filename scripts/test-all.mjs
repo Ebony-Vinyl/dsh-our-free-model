@@ -210,6 +210,11 @@ const suites = [
   // hook (userinfo → uid → write back) was never supplied by the host, so any
   // credential without a `uid` from the device-code poll threw MISSING_CREDENTIAL.
   ['qoder-uid', 'qoder-uid-test.mjs', []],
+  // The gateway dashboard polled on a bare setInterval forever, showed nothing
+  // while loading, and printed "生成于 Invalid Date" when the server omitted the
+  // timestamp. Now: loading state, capped backoff, a stop that names the next
+  // action, and an honest fallback.
+  ['dashboard-ux', 'dashboard-ux-test.mjs', []],
   // `X-Forwarded-For` is append-only; keying the per-IP limiter and the
   // analytics rows on its leftmost entry made the bucket caller-chosen.
   ['gateway-forwarded-ip', 'gateway-forwarded-ip-test.mjs', []],
