@@ -15,8 +15,9 @@
  *   一次**真实工具调用**，覆盖扫码 → 落盘 → 对话 → tool-call 全链路。
  *   需要桌面环境与可扫码的豆包 App。
  *
- * 环境变量：`DSH_DOUBAO_CHROME` 可指定 Chromium 路径；Linux 无桌面时可用
- * `xvfb-run -a node scripts/doubao-login-acceptance.mjs cancel`。
+ * 环境变量：`DSH_DOUBAO_CHROME` 可指定 Chromium 路径；`login` 模式默认给
+ * 5 分钟扫码时间，可用 `DSH_DOUBAO_ACCEPTANCE_TIMEOUT_MS` 覆盖；Linux 无
+ * 桌面时可用 `xvfb-run -a node scripts/doubao-login-acceptance.mjs cancel`。
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -67,6 +68,11 @@ const { DoubaoAuth } = await import(pathToFileURL(authOutfile).href)
 const { doubaoProfileDir } = await import(pathToFileURL(profileOutfile).href)
 const { DoubaoAdapter } = await import(pathToFileURL(adapterOutfile).href)
 
+const isLogin = process.argv[2] === 'login'
+const humanTimeout = Number(process.env.DSH_DOUBAO_ACCEPTANCE_TIMEOUT_MS)
+const loginTimeoutMs = isLogin && Number.isFinite(humanTimeout) && humanTimeout >= 60_000
+  ? humanTimeout
+  : isLogin ? 5 * 60_000 : 20_000
 const refName = `DOUBAO_ACCEPTANCE_${Date.now()}`
 const home = path.join(scratch, 'instance')
 const profileRoot = path.join(home, 'doubao-browser')
@@ -86,7 +92,7 @@ const ctx = {
 }
 const auth = new DoubaoAuth(ctx, {
   profileDir: profileRoot,
-  loginTimeoutMs: 20_000,
+  loginTimeoutMs,
   pollIntervalMs: 500,
 })
 const started = await auth.startLogin({ refName })
@@ -109,7 +115,7 @@ async function collect(adapter, options) {
   return chunks
 }
 
-if (process.argv[2] === 'login') {
+if (isLogin) {
   try {
     console.log('请在浏览器中扫码；成功后等待输出昵称、真实对话与工具调用结果…')
     const result = await started.result
