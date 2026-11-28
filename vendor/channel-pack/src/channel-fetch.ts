@@ -5,7 +5,7 @@ import path from 'node:path'
 import { Dispatcher1Wrapper, type Dispatcher } from 'undici'
 import { normalizeProxy } from './opencode.js'
 import { createProxyDispatcher } from './opencode-proxy.js'
-import { domesticDirectFetch, shouldUseDomesticDirect } from './domestic-direct.js'
+import { createDomesticDispatcher, domesticDirectEnabled, isDomesticUrl } from './domestic-direct.js'
 
 export interface ChannelOutlet {
   active: () => boolean
@@ -108,7 +108,20 @@ export interface ChannelFetchOptions {
   readSystemProxy?: () => Promise<string>
   fetchImpl?: typeof fetch
   dispatcherFor?: typeof createProxyDispatcher
+  /**
+   * 国内直连（fake-ip 绕行）的可注入 seam，全部可选、默认走真实实现：
+   * - `domesticResolve`：真实 IP 解析（默认 DoH），测试可指向回环验证 DNS 接受度；
+   * - `domesticConnect`：TLS/connect 选项（测试自签证书时用）；
+   * - `domesticDispatcherFor`：整个 dispatcher 工厂（测试可注入带 destroy 间谍的
+   *   替身，验证实例级清理）。返回的 dispatcher 归本实例所有、随 close() 销毁。
+   */
+  domesticResolve?: (hostname: string) => Promise<string>
+  domesticConnect?: Record<string, unknown>
+  domesticDispatcherFor?: () => Dispatcher
 }
+
+/** 实例 dispatcher 池里国内直连 Agent 的键（与代理 URL 键不冲突）。 */
+const DOMESTIC_DISPATCHER_KEY = 'domestic-direct'
 
 /** 一次挂载一个实例：插件出口 > 环境代理 > Windows 手动代理 > 直连。 */
 export function createChannelFetch(options: ChannelFetchOptions = {}): { fetch: typeof fetch; close: () => Promise<void> } {
@@ -156,15 +169,26 @@ export function createChannelFetch(options: ChannelFetchOptions = {}): { fetch: 
       }
       if (!address) {
         if (route !== '直连') route = '直连，代理例外或当前协议无代理'
-        // fake-ip 透明代理会让「直连」也落到伪地址上（DNS 被劫持），于是国内渠道
-        // 被送往海外节点、TLS 握手被重置。此时改用 DoH 取到的真实 IP 直连。
+        // fake-ip 透明代理会让「直连」也落到伪地址上（DNS 被劫持），国内渠道因此
+        // 被送往海外节点、TLS 握手被重置。这里改用「DoH 真实 IP」的 dispatcher。
         //
-        // ⚠️ 只在这条**本已判定直连**的分支里接管，因此不影响上面任何一级代理
-        // 选择（插件出口 > 环境代理 > Windows 系统代理 全部优先）。海外域名与
-        // 显式指定 dispatcher 的请求都由 `shouldUseDomesticDirect` 排除。
-        if (shouldUseDomesticDirect(input, init)) {
+        // ⚠️ 与代理路径同构：dispatcher 归**本实例**所有（存进 dispatchers、随
+        // close() 销毁），请求仍经 **fetchImpl** 发出 —— 不绕过注入的取用实现，
+        // 也不使用进程级全局 fetch/agent。只在「本已判定直连」且国内域名、开关
+        // 打开、调用方未显式给 dispatcher 时接管，故不改变任何代理优先级。
+        if (domesticDirectEnabled() && isDomesticUrl(input instanceof Request ? input.url : input)) {
+          let domestic = dispatchers.get(DOMESTIC_DISPATCHER_KEY)
+          if (!domestic) {
+            domestic = options.domesticDispatcherFor
+              ? options.domesticDispatcherFor()
+              : new Dispatcher1Wrapper(createDomesticDispatcher({
+                resolve: options.domesticResolve,
+                connect: options.domesticConnect,
+              }))
+            dispatchers.set(DOMESTIC_DISPATCHER_KEY, domestic)
+          }
           route = '国内直连（DoH 解析真实 IP）'
-          return await domesticDirectFetch(input, init)
+          return await fetchImpl(input, { ...init, dispatcher: domestic } as RequestInit)
         }
         return await fetchImpl(input, init)
       }
