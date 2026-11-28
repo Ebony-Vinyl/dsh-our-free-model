@@ -287,6 +287,12 @@ export function apply(ctx, config) {
   // credential. `cached` is the sync bit /summary can carry.
   const eacAuthCache = { at: 0, data: { available: false, authorized: false, login: '' } }
   const eacAuthRootOf = credential => credential.base.replace(/\/v1\/?$/, '')
+  // Only the URL handed to the system browser drops to http. The gateway's
+  // leaf certificate comes from Caddy's private CA, trusted here by the
+  // embedded root in src/eac.js but absent from the browser's store, so an
+  // https first hop dies on ERR_CERT_AUTHORITY_INVALID before OAuth starts.
+  // Our own hops (status/prepare/poll/logout) keep https and that CA.
+  const browserOriginOf = credential => eacAuthRootOf(credential).replace(/^https:/, 'http:')
   async function eacAuthStatus() {
     const credential = sealedCredentialOf()
     if (credential === null || credential.mode !== 'worker') {
@@ -350,7 +356,7 @@ export function apply(ctx, config) {
       const credential = sealedCredentialOf()
       if (credential === null || credential.mode !== 'worker') return { error: 'no-lane' }
       const link = crypto.randomBytes(24).toString('base64url')
-      const url = `${eacAuthRootOf(credential)}/auth/github/start?link=${link}`
+      const url = `${browserOriginOf(credential)}/auth/github/start?link=${link}`
       const prepared = await eacLoginPoller.prepare(link)
       if (prepared.error !== undefined) return prepared
       return { url, link, opened: await openExternal(url) }
