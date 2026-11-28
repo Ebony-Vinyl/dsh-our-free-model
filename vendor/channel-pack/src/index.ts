@@ -1002,6 +1002,12 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     // 出网统一走 `network.fetch`（issue #910 B，理由见 lobsterai 处的注释）。
     fetchImpl: network.fetch,
     accountPool: pool,
+    // ⚠️ 续期要刷到**这份凭据所属**的账号（排队换号时池已切走，再问池会问到
+    // 另一个账号 —— 续的是 B、用的是 A）。凭据身份就是 `access_token`。
+    accountIdForCredential: async (credential: MinimaxCredential) => {
+      const id = await pool.findAccountIdByCredential(MINIMAX.id, credential.access_token)
+      return id.length > 0 ? id : undefined
+    },
     product: MINIMAX,
   })
 
@@ -1459,55 +1465,85 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
     }
   }
 
-  // 启动时只要账号池非空，就安排首轮续期 + 定期续期。
+  // 续期调度器：**首个账号出现时**武装，之后每 30 分钟一轮。
   //
   // ⚠️ 判据是「**池里有账号**」，不是「有 `refreshable` 的账号」（2026-10-02 修订）。
   // 原先写成 `accounts.some(a => a.refreshable)`，于是这个定时器**是否武装**
   // 取决于那批可能已经被误标成 false 的布尔 —— 而它存在的意义恰恰是去修正误标。
-  // 本次事故实测：36 条账号只剩 3 条 `true`（raccoon / minimax / cline 各一），
-
-  // 且日志里一个字都不会有。各家 `refreshAll` 内部本来就按凭据材料 / 是否过期
-  // 过滤（`loomy` 只探已过期的、其余看 `refreshableOf(credential)`），
-  // 所以放宽这里的判据最多多一次本地遍历，不会白发请求。
   //
   // ⚠️ 仍然**不看 `enabled`**（AGENTS.md 既有铁律）：停用只影响自动选号，
   // 不该让凭据停止续期。早期写成 `a.refreshable && a.enabled`，于是
   // 「所有账号都被停用」时续期定时器根本不启动，凭据一路烂到 refresh_token 失效。
   //
   // ⚠️ **必须立刻先跑一轮**（issue !IKIRTT 的主缺陷）：早先这里只有
-  // `setInterval`，第一次处理要等满一个周期。短寿命 provider（cline 1 小时、
-
+  // `setInterval`，第一次处理要等满一个周期。短寿命 provider（cline 1 小时）
   // 于是重启后**最长 30 分钟**一直显示「已过期」、积分行一直 401。
   // 现在这一轮与 lead-time 过滤配合（`src/expiry-sync.ts` 的 `shouldRefreshNow`），
   // 只对「距过期不足 1 小时」的账号发续期请求，其余只做一次本地对账 ——
   // 既补上了首轮，又不会在启动时打出几十个无谓请求。
-  pool.listAllAccounts().then(accounts => {
-    if (accounts.length === 0) return
-    void refreshAllCredentials()
-    const refreshTimer = setInterval(() => void refreshAllCredentials(), REFRESH_INTERVAL_MS)
+  //
+  // ⚠️ **只在启动时快照一次是错的**（2026-11-27 修正，真实缺陷）：
+  // 原先 `listAllAccounts()` 一次为空就直接 `return`，之后再无任何武装路径。
+  // 于是「先启动 DSH（还没有任何渠道账号）→ 再登录 MiniMax」这条最常见的首次使用
+  // 路径上，定时器**本次会话永远不会武装**，凭据一到点就烂掉，日志里一个字都没有。
+  // 现在改为「启动时若已有账号则立即武装；否则每 5 分钟探一次，直到出现第一个账号」。
+  const REFRESH_ARM_RETRY_MS = 5 * 60 * 1000
+  let refreshTimer: ReturnType<typeof setInterval> | undefined
+  let armProbe: ReturnType<typeof setTimeout> | undefined
+  let refreshStopped = false
+
+  const armRefreshScheduler = (): void => {
+    if (refreshStopped || refreshTimer !== undefined) return
+    refreshTimer = setInterval(() => void refreshAllCredentials(), REFRESH_INTERVAL_MS)
     refreshTimer.unref?.()
-    ctx.effect(() => () => {
-      clearInterval(refreshTimer)
-      lobsterai.stop()
-      qoder.stop()
-      qoderCn.stop()
-      trae.stop()
-      cline.stop()
-      loomy.stop()
-      zcode.stop()
-      // ⚠ 必须 dispose captcha 浏览器 —— 否则会留下孤儿 chromium
-      //（约 200-400MB，且用户没有界面能关掉它）。
-      zcodeAdapter.stop()
-    }, 'channel-pack: multi-account refresh scheduler')
-  }).catch((error: unknown) => {
-    // ⚠️ 原来这个 `.then()` **没有** `.catch()`：`listAllAccounts()` 一旦 reject
-    // （存储层异常），续期定时器就**永远不武装**，且日志里一个字都没有 ——
-    // 那时上面的「最长 30 分钟」会恶化成「永不自愈」。
-    ctx.logger?.warn?.(
-      `[channel-pack] 多账号续期调度器启动失败（本次会话不会自动续期）：`
-      + `${error instanceof Error ? error.message : String(error)}`,
-    )
-  })
+  }
+
+  const probeForFirstAccount = (): void => {
+    if (refreshStopped || refreshTimer !== undefined) return
+    void pool.listAllAccounts().then((accounts) => {
+      if (refreshStopped) return
+      if (accounts.length === 0) {
+        // 还没有任何账号：稍后再探。这条路径必须留痕，否则「为什么没续期」
+        // 在日志里完全无迹可查。
+        armProbe = setTimeout(probeForFirstAccount, REFRESH_ARM_RETRY_MS)
+        armProbe.unref?.()
+        return
+      }
+      ctx.logger?.info?.(
+        `[channel-pack] 账号池出现 ${accounts.length} 个账号，已启动多账号续期调度器`
+      )
+      void refreshAllCredentials()
+      armRefreshScheduler()
+    }).catch((error: unknown) => {
+      if (refreshStopped) return
+      // ⚠️ 存储层异常也不能让调度器永久沉睡：记日志并重试。
+      ctx.logger?.warn?.(
+        `[channel-pack] 多账号续期调度器启动失败，稍后重试：`
+        + `${error instanceof Error ? error.message : String(error)}`,
+      )
+      armProbe = setTimeout(probeForFirstAccount, REFRESH_ARM_RETRY_MS)
+      armProbe.unref?.()
+    })
+  }
+  probeForFirstAccount()
+
+  ctx.effect(() => () => {
+    refreshStopped = true
+    if (refreshTimer !== undefined) clearInterval(refreshTimer)
+    refreshTimer = undefined
+    if (armProbe !== undefined) clearTimeout(armProbe)
+    armProbe = undefined
+    lobsterai.stop()
+    qoder.stop()
+    qoderCn.stop()
+    trae.stop()
+    cline.stop()
+    loomy.stop()
+    zcode.stop()
+    // ⚠ 必须 dispose captcha 浏览器 —— 否则会留下孤儿 chromium
+    //（约 200-400MB，且用户没有界面能关掉它）。
+    zcodeAdapter.stop()
+  }, 'channel-pack: multi-account refresh scheduler')
 
   // 保留旧的 stop scheduler（兼容旧命令）
   ctx.effect(() => () => {

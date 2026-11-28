@@ -202,6 +202,10 @@ const suites = [
   // self-hosted gateway was corrupted. The body is now relayed as raw bytes and
   // only the usage scanner decodes it, incrementally.
   ['gateway-utf8', 'gateway-utf8-test.mjs', []],
+  // MiniMax was the only refreshable channel whose adapter neither named the
+  // account to renew nor recovered from a 401, so "自动续期" silently did the
+  // wrong thing (or nothing) while every other channel recovered in-turn.
+  ['minimax-refresh', 'minimax-refresh-test.mjs', []],
   // `X-Forwarded-For` is append-only; keying the per-IP limiter and the
   // analytics rows on its leftmost entry made the bucket caller-chosen.
   ['gateway-forwarded-ip', 'gateway-forwarded-ip-test.mjs', []],

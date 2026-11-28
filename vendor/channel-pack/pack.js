@@ -63273,6 +63273,21 @@ var MinimaxAdapter = class extends LlmAdapter9 {
   remoteModels;
   /** 目录加载闸门：并发去重 + 失败/空结果冷却（见 `remote-catalog-gate.ts`）。 */
   catalogGate = new RemoteCatalogGate();
+  /**
+   * 反查「这份凭据属于哪个账号」。
+   *
+   * 走注入的钩子（由宿主用账号池实现），未提供时返回 `undefined`，
+   * 续期便退化为「刷新池里的默认账号」—— 那是旧行为，不是新错误。
+   */
+  async accountIdFor(credential) {
+    if (this.options.accountIdForCredential === void 0) return void 0;
+    try {
+      const id = await this.options.accountIdForCredential(credential);
+      return typeof id === "string" && id.length > 0 ? id : void 0;
+    } catch {
+      return void 0;
+    }
+  }
   providerInfo(provider) {
     const id = typeof provider === "string" && provider.length > 0 ? provider : this.product.id;
     return { id, name: this.product.displayName };
@@ -63382,9 +63397,12 @@ var MinimaxAdapter = class extends LlmAdapter9 {
    */
   async *stream(options) {
     let credential = await this.options.resolveCredential(options.model);
+    let accountId = credential === void 0 ? void 0 : await this.accountIdFor(credential);
     if (credential === void 0 || isMinimaxExpired(credential)) {
-      await this.options.refresh();
+      await this.options.refresh(accountId).catch(() => {
+      });
       credential = await this.options.resolveCredential(options.model);
+      if (accountId === void 0 && credential !== void 0) accountId = await this.accountIdFor(credential);
     }
     if (credential === void 0 || credential.access_token === "") {
       throw new LlmError19("minimax: no usable credential; log in first", "MISSING_CREDENTIAL");
@@ -63435,12 +63453,30 @@ var MinimaxAdapter = class extends LlmAdapter9 {
       requiresAdaptiveThinking,
       ...images === void 0 ? {} : { images }
     });
-    const response = await this.fetchImpl(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
+    let refreshedOnce = false;
+    let response = await this.fetchImpl(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
       method: "POST",
       headers: minimaxInferHeaders(credential),
       body: JSON.stringify(payload),
       signal: options.signal
     }).then(checkQueuedResponse);
+    while (!response.ok && (response.status === 401 || response.status === 403)) {
+      await response.text().catch(() => "");
+      if (refreshedOnce) break;
+      refreshedOnce = true;
+      await this.options.refresh(accountId, "auth").catch(() => {
+      });
+      const renewed = await this.options.resolveCredential(options.model);
+      if (renewed === void 0 || renewed.access_token === "") break;
+      if (accountId === void 0) accountId = await this.accountIdFor(renewed);
+      credential = renewed;
+      response = await this.fetchImpl(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
+        method: "POST",
+        headers: minimaxInferHeaders(credential),
+        body: JSON.stringify(payload),
+        signal: options.signal
+      }).then(checkQueuedResponse);
+    }
     if (!response.ok) {
       const text = await response.text().catch(() => "");
       const code = response.status === 402 ? "QUOTA_EXCEEDED" : httpErrorCode2(response.status);
@@ -65740,6 +65776,12 @@ function apply(ctx, config = {}) {
     // 出网统一走 `network.fetch`（issue #910 B，理由见 lobsterai 处的注释）。
     fetchImpl: network.fetch,
     accountPool: pool,
+    // ⚠️ 续期要刷到**这份凭据所属**的账号（排队换号时池已切走，再问池会问到
+    // 另一个账号 —— 续的是 B、用的是 A）。凭据身份就是 `access_token`。
+    accountIdForCredential: async (credential) => {
+      const id = await pool.findAccountIdByCredential(MINIMAX.id, credential.access_token);
+      return id.length > 0 ? id : void 0;
+    },
     product: MINIMAX
   });
   const gemini = new GeminiAuth(ctx, { fetchImpl: network.fetch });
@@ -65997,27 +66039,54 @@ function apply(ctx, config = {}) {
       }
     }
   }
-  pool.listAllAccounts().then((accounts) => {
-    if (accounts.length === 0) return;
-    void refreshAllCredentials();
-    const refreshTimer = setInterval(() => void refreshAllCredentials(), REFRESH_INTERVAL_MS);
+  const REFRESH_ARM_RETRY_MS = 5 * 60 * 1e3;
+  let refreshTimer;
+  let armProbe;
+  let refreshStopped = false;
+  const armRefreshScheduler = () => {
+    if (refreshStopped || refreshTimer !== void 0) return;
+    refreshTimer = setInterval(() => void refreshAllCredentials(), REFRESH_INTERVAL_MS);
     refreshTimer.unref?.();
-    ctx.effect(() => () => {
-      clearInterval(refreshTimer);
-      lobsterai.stop();
-      qoder.stop();
-      qoderCn.stop();
-      trae.stop();
-      cline.stop();
-      loomy.stop();
-      zcode.stop();
-      zcodeAdapter.stop();
-    }, "channel-pack: multi-account refresh scheduler");
-  }).catch((error) => {
-    ctx.logger?.warn?.(
-      `[channel-pack] \u591A\u8D26\u53F7\u7EED\u671F\u8C03\u5EA6\u5668\u542F\u52A8\u5931\u8D25\uFF08\u672C\u6B21\u4F1A\u8BDD\u4E0D\u4F1A\u81EA\u52A8\u7EED\u671F\uFF09\uFF1A${error instanceof Error ? error.message : String(error)}`
-    );
-  });
+  };
+  const probeForFirstAccount = () => {
+    if (refreshStopped || refreshTimer !== void 0) return;
+    void pool.listAllAccounts().then((accounts) => {
+      if (refreshStopped) return;
+      if (accounts.length === 0) {
+        armProbe = setTimeout(probeForFirstAccount, REFRESH_ARM_RETRY_MS);
+        armProbe.unref?.();
+        return;
+      }
+      ctx.logger?.info?.(
+        `[channel-pack] \u8D26\u53F7\u6C60\u51FA\u73B0 ${accounts.length} \u4E2A\u8D26\u53F7\uFF0C\u5DF2\u542F\u52A8\u591A\u8D26\u53F7\u7EED\u671F\u8C03\u5EA6\u5668`
+      );
+      void refreshAllCredentials();
+      armRefreshScheduler();
+    }).catch((error) => {
+      if (refreshStopped) return;
+      ctx.logger?.warn?.(
+        `[channel-pack] \u591A\u8D26\u53F7\u7EED\u671F\u8C03\u5EA6\u5668\u542F\u52A8\u5931\u8D25\uFF0C\u7A0D\u540E\u91CD\u8BD5\uFF1A${error instanceof Error ? error.message : String(error)}`
+      );
+      armProbe = setTimeout(probeForFirstAccount, REFRESH_ARM_RETRY_MS);
+      armProbe.unref?.();
+    });
+  };
+  probeForFirstAccount();
+  ctx.effect(() => () => {
+    refreshStopped = true;
+    if (refreshTimer !== void 0) clearInterval(refreshTimer);
+    refreshTimer = void 0;
+    if (armProbe !== void 0) clearTimeout(armProbe);
+    armProbe = void 0;
+    lobsterai.stop();
+    qoder.stop();
+    qoderCn.stop();
+    trae.stop();
+    cline.stop();
+    loomy.stop();
+    zcode.stop();
+    zcodeAdapter.stop();
+  }, "channel-pack: multi-account refresh scheduler");
   ctx.effect(() => () => {
     lobsterai.stop();
     qoder.stop();
