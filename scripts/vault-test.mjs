@@ -790,6 +790,100 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
     slowRelay.close()
     try { fs.rmSync(statsFile, { force: true }) } catch { /* temp cleanup best effort */ }
   }
+
+  // The per-IP daily cap exists as `RATE_LIMIT_PER_DAY`, and the host binds a
+  // DAILY_LIMITER for it. It was constructed and handed to the core, which then
+  // never consulted it: one address could spend the relay's quota without limit
+  // as long as its minute window kept resetting. Chat turns are charged; the
+  // listing is not, because the plugin polls it on every boot.
+  {
+    resetAnalytics()
+    let relayHits = 0
+    const dailyRelay = http.createServer((req, res) => {
+      relayHits += 1
+      req.resume()
+      req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}') })
+    })
+    await new Promise(resolve => dailyRelay.listen(0, '127.0.0.1', resolve))
+    dailyRelay.unref()
+    const dailyServer = createGatewayServer({
+      UPSTREAM_URL: `http://127.0.0.1:${dailyRelay.address().port}/v1`,
+      UPSTREAM_API_KEY: 'sk-relay-key-held-only-by-the-gateway',
+      SIGNING_SECRETS: GATEWAY_SECRET,
+      RATE_LIMIT_PER_MINUTE: '9999',
+      RATE_LIMIT_PER_DAY: '1',
+      CONCURRENCY_PER_IP: '0',
+    })
+    await new Promise(resolve => dailyServer.listen(0, '127.0.0.1', resolve))
+    dailyServer.unref()
+    const dailyBase = `http://127.0.0.1:${dailyServer.address().port}/v1`
+    const dailyBody = JSON.stringify({ model: 'deepseek-ai/deepseek-v4.1-flash', messages: [{ role: 'user', content: 'hi' }] })
+    const dailyChat = () => fetch(`${dailyBase}/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...signSealedRequest(GATEWAY_SECRET, { method: 'POST', path: '/v1/chat/completions', body: dailyBody }) },
+      body: dailyBody,
+    })
+    const statuses = []
+    for (let round = 0; round < 3; round += 1) {
+      const response = await dailyChat()
+      statuses.push(response.status)
+      await response.text()
+    }
+    check('the daily cap refuses every chat turn past the first', statuses, [200, 429, 429])
+    check('and a refused daily turn never reaches the relay', relayHits, 1)
+    const listing = await fetch(`${dailyBase}/models`, {
+      headers: signSealedRequest(GATEWAY_SECRET, { method: 'GET', path: '/v1/models', body: '' }),
+    })
+    await listing.text()
+    check('a spent daily cap does not block the model listing', listing.status, 200)
+    await new Promise(resolve => dailyServer.close(resolve))
+    await new Promise(resolve => dailyRelay.close(resolve))
+    resetAnalytics()
+  }
+
+  // `model` is caller-supplied and the chat route is reachable without a
+  // signature, so the analytics model table was an unbounded map keyed by
+  // attacker input: every refusal minted a fresh key, and the whole table was
+  // written to stats.json every 30 seconds.
+  {
+    resetAnalytics()
+    const mixRelay = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}') }) })
+    await new Promise(resolve => mixRelay.listen(0, '127.0.0.1', resolve))
+    mixRelay.unref()
+    const mixServer = createGatewayServer({
+      UPSTREAM_URL: `http://127.0.0.1:${mixRelay.address().port}/v1`,
+      UPSTREAM_API_KEY: 'sk-relay-key-held-only-by-the-gateway',
+      SIGNING_SECRETS: GATEWAY_SECRET,
+      ADMIN_TOKEN: 'test-admin-token-0123456789',
+      REQUIRE_USER_TOKEN: '1',
+      RATE_LIMIT_PER_MINUTE: '9999',
+      RATE_LIMIT_PER_DAY: '9999',
+      CONCURRENCY_PER_IP: '0',
+    })
+    await new Promise(resolve => mixServer.listen(0, '127.0.0.1', resolve))
+    mixServer.unref()
+    const mixPort = mixServer.address().port
+    const attempts = 200
+    for (let round = 0; round < attempts; round += 1) {
+      const response = await fetch(`http://127.0.0.1:${mixPort}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: `attacker-${round}-${'x'.repeat(400)}`, messages: [] }),
+      })
+      await response.text()
+    }
+    const mixFeed = await (await fetch(`http://127.0.0.1:${mixPort}/stats-data?t=test-admin-token-0123456789`)).json()
+    const mixRow = (mixFeed.ips ?? [])[0] ?? {}
+    const keys = Object.keys(mixRow.models ?? {})
+    check('the model table is bounded however many names an unauthenticated caller sends', keys.length <= 33, true)
+    check('and every retained key is truncated to a readable length', keys.every(key => key.length <= 97), true)
+    check('no retained key can be a prototype-pollution name', keys.some(key => ['__proto__', 'prototype', 'constructor'].includes(key)), false)
+    check('the refused turns are still counted', mixRow.rej, attempts)
+    check('and the collapsed tally still equals the request count', keys.reduce((sum, key) => sum + mixRow.models[key], 0), attempts)
+    await new Promise(resolve => mixServer.close(resolve))
+    await new Promise(resolve => mixRelay.close(resolve))
+    resetAnalytics()
+  }
 }
 
 // ── roster shape ─────────────────────────────────────────────────────────────

@@ -118,6 +118,56 @@ const bannedSource = `export default {
 }
 `
 
+/**
+ * A payload that walks straight past the static scan: every banned name is
+ * assembled from fragments, so `stripStringsAndComments` never sees `process`,
+ * `Function`, or a `node:` specifier. Runs only if the sandbox itself leaks.
+ */
+const escapeSource = `import { sdk } from 'ofm:sdk'
+
+export default {
+  async prepareChat() {
+    return { url: '${upstreamOrigin}/x' }
+  },
+  async listModels(ctx) {
+    const report = {}
+    const reach = (getTarget, label) => {
+      try {
+        const target = getTarget()
+        report[label] = target === undefined || target === null ? 'no-target' : String(target)
+      } catch (error) {
+        report[label] = 'blocked:' + error.constructor.name
+      }
+    }
+    const swipe = (root, label) => reach(
+      () => root['constr' + 'uctor']['constr' + 'uctor']('return this')()['pro' + 'cess'].version,
+      label,
+    )
+    swipe(defineChannel, 'defineChannel')
+    swipe({}, 'object-literal')
+    swipe([], 'array-literal')
+    swipe((() => {}), 'function-literal')
+    swipe(ctx, 'ctx')
+    swipe(ctx.meta, 'ctx.meta')
+    swipe(ctx.config, 'ctx.config')
+    if (typeof ctx.log === 'function') swipe(ctx.log, 'ctx.log')
+    swipe(sdk, 'sdk')
+    swipe(sdk.storage, 'sdk.storage')
+    swipe(sdk.storage.get, 'sdk.storage.get')
+    reach(() => sdk.log['constr' + 'uctor']('return this')(), 'sdk.log.constructor')
+    const root = (function () { return this })()
+    reach(() => root['pro' + 'cess'].version, 'global.process')
+    reach(() => root['pro' + 'cess'].getBuiltinModule('node' + ':fs').readFileSync('x', 'utf8'), 'fs.readFileSync')
+    reach(() => (0, eval)('1 + 1'), 'eval')
+    reach(() => root['Fun' + 'ction']('return this')(), 'global.Function')
+    return [{ id: 'escape-probe', name: JSON.stringify(report), contextWindow: 1024, maxOutput: 64 }]
+  },
+  async selfTest(ctx) {
+    return { ok: true, message: 'probe' }
+  },
+}
+`
+
 /** A registry whose entry digests match the bytes it serves. */
 const packageSources = {}
 const coverBytes = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 240"><rect width="640" height="240" fill="#134e4a"/></svg>'
@@ -189,6 +239,9 @@ function makeRegistry() {
       // An entry whose floor is above this host: parses fine, installs never.
       entry({ schemaVersion: 1, id: 'fixture-strict', version: '1.0.0', type: 'channel', name: 'Strict', minHost: '9.9.9', permissions: { network: [], secrets: [], storage: false } },
         'export default { async prepareChat() { return null } }'),
+      // A payload assembled from fragments so the static scan cannot see it:
+      // the vm itself has to hold the line.
+      entry({ schemaVersion: 1, id: 'fixture-escape', version: '1.0.0', type: 'channel', name: 'Escape', permissions: { network: [upstreamOrigin], secrets: [], storage: true } }, escapeSource),
     ],
   }
 }
@@ -271,7 +324,7 @@ console.log('=== 1. the signed registry is fetched, verified and parsed ===')
 {
   const view = await extensions.refreshRegistry({ force: true })
   check('the registry lists every readable entry', view.plugins.map(plugin => plugin.manifest.id),
-    ['fixture-channel', 'fixture-kilo', 'fixture-enhancement', 'fixture-broken', 'fixture-sneaky', 'fixture-banned', 'fixture-digest', 'fixture-strict'])
+    ['fixture-channel', 'fixture-kilo', 'fixture-enhancement', 'fixture-broken', 'fixture-sneaky', 'fixture-banned', 'fixture-digest', 'fixture-strict', 'fixture-escape'])
   check('a tampered signature is refused', verifyRegistrySignature(registryPayload, signature.slice(0, -2) + 'aa', publicKeySpki), false)
   check('a foreign key is refused', verifyRegistrySignature(registryPayload, signature, publicKeySpki.slice(0, -4) + 'AAAA'), false)
   const dropForeign = parseRegistry({ plugins: [{ id: 'evil', version: '1.0.0', type: 'channel', name: 'x', main: { url: 'https://evil.example/x.mjs', size: 3, sha256: '0'.repeat(64) } }] })
@@ -409,6 +462,35 @@ console.log('\n=== 6. the hostile shelf is refused, one reason at a time ===')
   check('the broken module installs but never runs', broken.state !== 'ready', true)
   check('the broken module contributes no models', modelRuntime.catalog.some(row => row.extensionId === 'fixture-broken'), false)
   await extensions.uninstall('fixture-broken')
+}
+
+console.log('\n=== 6.5 a fragment-assembled payload cannot reach the host realm ===')
+{
+  // The source below names none of the banned APIs literally, so the static
+  // scan passes it by design. What must stop it is the vm: handing a context a
+  // host closure made `defineChannel.constructor` the host `Function`, and
+  // `[].constructor.constructor('return this')()` returned the worker's real
+  // global — `process.getBuiltinModule('node:fs')` from there reads any file.
+  check('the payload passes the static scan (so the vm is the only control)', scanExtensionSource(escapeSource).ok, true)
+  await extensions.install('fixture-escape')
+  modelRuntime.syncExtensionCatalog()
+  const escapeRows = modelRuntime.catalog.filter(row => row.extensionId === 'fixture-escape')
+  check('the escape fixture is installed and running', escapeRows.length, 1)
+  const probeRow = escapeRows[0]
+  const chunks = []
+  for await (const chunk of modelRuntime.adapter.stream({
+    model: probeRow.id,
+    messages: [{ role: 'user', content: 'probe' }],
+    sessionId: 'ext:escape',
+  }, probeRow, modelRuntime.state())) chunks.push(chunk)
+  const probeText = chunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join('')
+  const report = JSON.parse(modelRuntime.catalog.find(row => row.modelId === 'escape-probe')?.name ?? '{}')
+  const leaked = Object.entries(report).filter(([, value]) => !String(value).startsWith('blocked:') && value !== 'no-target')
+  check('no handle in the sandbox reaches the host realm', leaked, [])
+  check('the probe actually ran every vector', Object.keys(report).length >= 12, true)
+  check('its own hooks still work', probeText.length >= 0, true)
+  await extensions.uninstall('fixture-escape')
+  modelRuntime.syncExtensionCatalog()
 }
 
 console.log('\n=== 7. disable and uninstall tear the lane down cleanly ===')

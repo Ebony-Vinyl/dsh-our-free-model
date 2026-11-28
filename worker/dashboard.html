@@ -38,7 +38,7 @@
 </head>
 <body>
 <h1>EAC 网关 · IP 看板</h1>
-<div class="sub">数据由网关进程实时统计并每 30 秒落盘 · <span id="gen"></span> · <button onclick="load()">刷新</button> <span id="err" class="err"></span></div>
+<div class="sub">数据由网关进程实时统计并每 30 秒落盘 · <span id="gen"></span> · <button onclick="retryNow()">刷新</button> <span id="err" class="err"></span></div>
 
 <div class="cards" id="cards"></div>
 
@@ -77,6 +77,15 @@ const esc = s => String(s).replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'
 const ago = ts => { const s = Math.max(0, (Date.now() - ts) / 1000); if (s < 60) return Math.floor(s) + ' 秒前'; if (s < 3600) return Math.floor(s/60) + ' 分钟前'; if (s < 86400) return Math.floor(s/3600) + ' 小时前'; return Math.floor(s/86400) + ' 天前' }
 const fmt = n => Number(n ?? 0).toLocaleString('en-US')
 
+// 轮询状态：界面必须在「加载中 / 刷新中 / 失败后停止」三种状态下给出不同反馈，
+// 否则慢网关看起来像没反应，永久失败的网关又会被无限重试。
+const POLL_INTERVAL_MS = 30000
+/** 连续失败超过这个次数就停止自动刷新（并明确告诉用户如何恢复）。 */
+const POLL_SLOW_AFTER = 3
+let timer
+let loadedOnce = false
+let consecutiveFailures = 0
+
 function showGate(message) {
   document.getElementById('gate').style.display = 'flex'
   if (message) document.getElementById('gateErr').textContent = message
@@ -84,28 +93,81 @@ function showGate(message) {
 function useGateToken() {
   T = document.getElementById('gateToken').value.trim()
   if (T === '') { document.getElementById('gateErr').textContent = '请输入令牌'; return }
+  // 重新输入令牌意味着「再试一次」：重置失败计数并立刻加载，而不是等下一轮。
+  consecutiveFailures = 0
+  loadedOnce = false
   load()
 }
 
 async function load() {
+  // 首次加载与刷新期间的进度反馈：没有这个的话，慢请求期间页面完全是静的，
+  // 用户会以为按钮没生效并反复点击。
+  const genEl = document.getElementById('gen')
+  if (!loadedOnce) genEl.textContent = '加载中…'
+  else genEl.textContent = '刷新中…'
   try {
     const res = await fetch('stats-data?t=' + encodeURIComponent(T), { cache: 'no-store' })
     if (res.status === 401 || res.status === 403) {
-      document.getElementById('gen').textContent = ''
+      genEl.textContent = ''
       showGate(res.status === 403 ? '看板未启用：服务器 .env 需要配置 ADMIN_TOKEN' : '')
       if (res.status === 401) document.getElementById('gateErr').textContent = '令牌无效，请重新输入'
+      // 授权类失败重试也没用：停下来，等用户重新填令牌（这本身就是行动指引）。
+      stopPolling()
       return
     }
     document.getElementById('gate').style.display = 'none'
     if (T !== '') { try { localStorage.setItem('eacStatsToken', T) } catch { /* 隐私模式忽略 */ } }
     const d = await res.json()
+    loadedOnce = true
     document.getElementById('err').textContent = ''
-    document.getElementById('gen').textContent = '生成于 ' + new Date(d.generatedAt).toLocaleTimeString('zh-CN')
+    document.getElementById('gen').textContent = '生成于 ' + formatGeneratedAt(d.generatedAt)
     renderCards(d); renderHeat(d.hourly); renderCurve(d.hourly)
     renderPie('pieIp', 'pieIpL', d.ips.slice(0, 10).map(r => ({ label: r.hash.slice(0, 8), value: r.in + r.out })))
     renderPie('pieModel', 'pieModelL', Object.entries(d.models ?? {}).map(([label, value]) => ({ label, value })).sort((a,b) => b.value - a.value))
     renderTable(d)
-  } catch (e) { document.getElementById('err').textContent = '加载失败：' + e.message }
+    consecutiveFailures = 0
+    scheduleNext(POLL_INTERVAL_MS)
+  } catch (e) {
+    consecutiveFailures += 1
+    // 报错必须指向下一步动作：一句「加载失败」既没说会不会自愈，也没说用户该做什么。
+    document.getElementById('err').textContent = consecutiveFailures <= POLL_SLOW_AFTER
+      ? '加载失败：' + e.message + '（将自动重试）'
+      : '连续 ' + consecutiveFailures + ' 次加载失败：' + e.message + '。已停止自动刷新，请检查网关是否在运行后点击「刷新」。'
+    if (consecutiveFailures > POLL_SLOW_AFTER) stopPolling()
+    else scheduleNext(backoffDelay(consecutiveFailures))
+  }
+}
+
+/**
+ * `generatedAt` 缺失或非法时，`new Date(undefined).toLocaleTimeString()` 会打印
+ * 「Invalid Date」—— 用户看到的是一个假的时间点。这里退回明确文案。
+ */
+function formatGeneratedAt(value) {
+  const date = new Date(value)
+  if (value === undefined || value === null || Number.isNaN(date.getTime())) return '未知（服务器未给出生成时间）'
+  return date.toLocaleTimeString('zh-CN')
+}
+
+/** 连续失败时逐步拉长间隔，避免一个挂掉的网关被每 30 秒敲一次。 */
+function backoffDelay(failures) {
+  return Math.min(POLL_INTERVAL_MS * 2 ** Math.max(0, failures - 1), POLL_INTERVAL_MS * 8)
+}
+
+function stopPolling() {
+  if (timer !== undefined) { clearTimeout(timer); timer = undefined }
+}
+
+function scheduleNext(delay) {
+  stopPolling()
+  // 只有曾经成功过一次才自动继续：没拿到过令牌的页面不该自己空转。
+  if (!loadedOnce && consecutiveFailures === 0) return
+  timer = setTimeout(load, delay)
+}
+
+/** 「刷新」按钮：用户主动重试必须清掉失败计数，否则手动重试仍会被退避拖住。 */
+function retryNow() {
+  consecutiveFailures = 0
+  load()
 }
 
 function renderCards(d) {
@@ -192,7 +254,6 @@ function renderTable(d) {
 }
 
 load()
-setInterval(load, 30000)
 </script>
 </body>
 </html>

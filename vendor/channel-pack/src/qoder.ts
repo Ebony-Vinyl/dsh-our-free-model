@@ -394,6 +394,55 @@ export async function fetchQoderUserNickname(
 }
 
 /**
+ * 取用户的**身份**（`GET /api/v1/userinfo` 的 `id` 与 `name`）。
+ *
+ * ## 为什么需要它（真实缺陷：Qoder / Qoder CN 全部模型无法调用）
+ *
+ * 加密推理要用 `uid` 派生 `encrypt_user_info`（见 `QoderCredential.uid`），
+ * 而 `uid` 只有设备码轮询响应的 `user_id` 一个来源。实测该字段**不保证存在**，
+ * 一旦缺失，凭据永无 uid，适配器的 `ensureUid()` 就每次发言都抛
+ * `MISSING_CREDENTIAL`（"凭据缺少 uid"）—— 用户看到的是「刚登录就用不了」。
+ *
+ * 适配器为此留了 `resolveUid` 钩子（注释写明「实现应调一次 userinfo 取 `id`、
+ * 回写凭据存储」），但宿主侧**从未实现**，于是钩子恒为 `undefined`。
+ * 本函数就是那个缺失的实现。
+ *
+ * ⚠️ 失败时返回 `undefined` 而**不抛错**：uid 与昵称同属「可后补」字段，
+ * 补齐失败不应让整个登录/请求流程变成另一个错误；调用方保持现有明确报错。
+ *
+ * @param fetcher 可注入（单测用）
+ */
+export async function fetchQoderUserIdentity(
+  credential: QoderCredential,
+  product: QoderProduct,
+  fetcher: typeof fetch = fetch,
+): Promise<{ uid?: string; nickname?: string } | undefined> {
+  try {
+    const response = await fetcher(`${product.openApiBase}${QODER_USERINFO_PATH}`, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${credential.security_oauth_token || credential.access_token}`,
+      },
+    })
+    if (!response.ok) return undefined
+    const body = await response.json()
+    if (typeof body !== 'object' || body === null) return undefined
+    const record = body as Record<string, unknown>
+    const uid = readString(record, ['id', 'user_id', 'userId'])
+    const rawName = record.name
+    const nickname = typeof rawName === 'string' && rawName.trim().length > 0 ? rawName.trim() : undefined
+    if (uid === undefined && nickname === undefined) return undefined
+    return {
+      ...uid === undefined ? {} : { uid },
+      ...nickname === undefined ? {} : { nickname },
+    }
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * 把昵称写进凭据（返回新对象，不改原凭据）。
  *
  * 昵称**写回凭据**而不只写账号条目：账号条目会随 Channel Pack 的账号操作整体
@@ -408,4 +457,18 @@ export function withQoderNickname(
 ): QoderCredential {
   if (nickname === undefined || nickname.length === 0) return credential
   return { ...credential, nickname }
+}
+
+/**
+ * 把 **`uid`** 写进凭据（返回新对象，不改原凭据）。
+ *
+ * 与 {@link withQoderNickname} 同因：凭据里存一份才能在续期后
+ * （`applyQoderRefresh` 会保留 uid）继续用于加密推理。
+ */
+export function withQoderUid(
+  credential: QoderCredential,
+  uid: string | undefined,
+): QoderCredential {
+  if (uid === undefined || uid.length === 0) return credential
+  return { ...credential, uid }
 }

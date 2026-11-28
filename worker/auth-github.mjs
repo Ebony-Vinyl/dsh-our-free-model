@@ -38,6 +38,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
+import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -106,6 +107,78 @@ export function nodeFetch(url, { method = 'GET', headers = {}, body = undefined,
   })
 }
 
+/**
+ * The caller's address, as the hop that actually connects to this process saw it.
+ *
+ * `X-Forwarded-For` is append-only: each proxy appends the peer *it* saw, so the
+ * leftmost entries are whatever the caller chose to send and only the rightmost
+ * one was written by the proxy in front of us (nginx's documented
+ * `$proxy_add_x_forwarded_for` appends `$remote_addr`). Reading the leftmost
+ * entry — as this file and `gateway-node.mjs` both did — let any caller pick its
+ * own rate-limit key by sending a fresh `X-Forwarded-For` per request: the
+ * per-IP rate limiter, the concurrency ceiling and the analytics rows were all
+ * keyed on an attacker-chosen string.
+ *
+ * A header that does not parse as an address falls back to the socket, so a
+ * malformed value can never become a fresh bucket either. Live here rather than
+ * in a fourth module because the self-hosted deployment is a fixed three-file
+ * set (see worker/README.md); both Node hosts import it from this one.
+ *
+ * **Who may write that header.** Reading only the rightmost hop is necessary
+ * but not sufficient: when the socket peer is not a proxy — the port was bound
+ * to a routable address, or a proxy runs on another host without being
+ * declared — the caller *is* the rightmost hop, so it names its own bucket.
+ * The deployment note's "keep `HOST` loopback" was the only thing closing that,
+ * and a single environment mistake silently reopened it. So the header is
+ * honoured only when the peer is a trusted proxy: loopback by default (the
+ * documented nginx front on 127.0.0.1), plus whatever
+ * `GATEWAY_TRUSTED_PROXIES` lists. Any other peer is keyed on its own socket
+ * address. This is the same rule `server/feedback/server.mjs` already enforces.
+ *
+ * @param {import('node:http').IncomingMessage} req
+ * @returns {string}
+ */
+let cachedTrustedRaw = null
+let cachedTrustedSet = null
+
+function trustedProxySet() {
+  const raw = String(process.env.GATEWAY_TRUSTED_PROXIES ?? '')
+  if (raw === cachedTrustedRaw && cachedTrustedSet !== null) return cachedTrustedSet
+  cachedTrustedRaw = raw
+  cachedTrustedSet = new Set(raw.split(',').map(value => value.trim()).filter(value => value !== ''))
+  return cachedTrustedSet
+}
+
+/** Is this socket peer allowed to tell us who the caller was? */
+export function isTrustedProxyPeer(address) {
+  const value = String(address ?? '')
+  if (value === '') return false
+  // `::1`, `::ffff:127.0.0.1` and every `127.0.0.0/8` spelling Node reports.
+  if (value === '::1' || /^::ffff:127\./i.test(value) || /^127\./.test(value)) return true
+  return trustedProxySet().has(value)
+}
+
+export function forwardedClientIp(req) {
+  const peer = String(req.socket?.remoteAddress ?? '')
+  const raw = req.headers['x-forwarded-for']
+  if (typeof raw === 'string' && raw.trim() !== '' && isTrustedProxyPeer(peer)) {
+    const hops = raw.split(',').map(hop => hop.trim()).filter(hop => hop !== '')
+    const last = hops.length > 0 ? hops[hops.length - 1] : ''
+    // A bare address is the normal spelling; a proxy may instead forward an
+    // authority (`[v6]:port` / `v4:port`). Check the address *first*: stripping
+    // a `:\d+` suffix off a bare IPv6 literal would cut into the address itself
+    // (`2001:db8::1` → `2001:db8:`) and silently discard a valid hop.
+    const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(last)?.[1]
+    const candidate = bracketed ?? last
+    if (net.isIP(candidate) !== 0) return candidate
+    if (bracketed === undefined) {
+      const unbracketed = last.replace(/:\d+$/, '')
+      if (unbracketed !== last && net.isIP(unbracketed) !== 0) return unbracketed
+    }
+  }
+  return peer || 'unknown'
+}
+
 /** The plugin mints the link code; this is the shape it must arrive in. */
 const LINK_PATTERN = /^[A-Za-z0-9_-]{16,64}$/
 const STATE_TTL_MS = 10 * 60_000
@@ -113,6 +186,8 @@ const STATE_TTL_MS = 10 * 60_000
 const PENDING_TTL_MS = 15 * 60_000
 /** A "not starred yet" page keeps this ticket so "recheck" needs no new OAuth. */
 const TICKET_TTL_MS = 30 * 60_000
+/** Ceiling on live recheck tickets; each one holds a plaintext GitHub token. */
+const MAX_TICKETS = 200
 const STORE_VERSION = 1
 const AUTH_RATE_PER_MINUTE = 30
 
@@ -389,7 +464,10 @@ export function createAuthGate(env = {}, options = {}) {
     }
   }
 
-  const timer = setInterval(() => { recheckAll().catch(() => {}) }, Math.min(30 * 60_000, Math.max(60_000, Math.floor(recheckMs / 2))))
+  const timer = setInterval(() => {
+    sweepTickets()
+    recheckAll().catch(() => {})
+  }, Math.min(30 * 60_000, Math.max(60_000, Math.floor(recheckMs / 2))))
   timer.unref?.()
 
   // ── per-request verdict ────────────────────────────────────────────────────
@@ -449,7 +527,7 @@ export function createAuthGate(env = {}, options = {}) {
   }
 
   function rateLimited(req) {
-    const ip = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() || req.socket?.remoteAddress || 'unknown'
+    const ip = forwardedClientIp(req)
     const nowMs = now()
     const row = authHits.get(ip)
     if (row === undefined || nowMs - row.start >= 60_000) {
@@ -476,6 +554,23 @@ export function createAuthGate(env = {}, options = {}) {
   }
 
   /**
+   * Drop expired "starred now?" tickets.
+   *
+   * The pending-link sweep above only ever touched `store.pending`; these
+   * tickets live in their own in-memory map and each one holds a **plaintext**
+   * GitHub OAuth token (that is what lets the recheck page ask GitHub again
+   * without a second login). A ticket is removed only when its owner comes back
+   * and succeeds — a user who logged in without starring, which is the exact
+   * path that mints one, leaves it behind. Every abandoned login therefore kept
+   * a usable token in memory for the life of the process, and the map had no
+   * ceiling.
+   */
+  function sweepTickets() {
+    const t = now()
+    for (const [id, ticket] of tickets) if ((ticket?.exp ?? 0) < t) tickets.delete(id)
+  }
+
+  /**
    * Record a collectable login result for `link`. The raw per-user token is
    * encrypted at rest like the GitHub token; the plugin collects it by
    * polling, and the entry stays collectable until it expires — a poll whose
@@ -484,6 +579,7 @@ export function createAuthGate(env = {}, options = {}) {
    */
   function rememberPending(link, entry) {
     sweepPending(false)
+    sweepTickets()
     const { token, ...rest } = entry
     store.pending[link] = { ...rest, ...(token === undefined ? {} : { token: encryptGh(token) }), exp: now() + PENDING_TTL_MS }
     save()
@@ -629,6 +725,14 @@ export function createAuthGate(env = {}, options = {}) {
             return page(res, 502, 'GitHub 暂时不可用', `<p>无法确认 star 状态（${escapeHtml(verdict.error)}），请稍后重试。</p>`)
           }
           if (verdict.starred !== true) {
+            // Each ticket pins a plaintext GitHub token in memory until it is
+            // used or expires, so the map gets a ceiling of its own: the sweep
+            // alone would let a burst of un-starred logins outrun it.
+            sweepTickets()
+            if (tickets.size >= MAX_TICKETS) {
+              return page(res, 429, '登录请求过于频繁',
+                '<p>当前待确认的登录过多，请稍几分钟后回到插件设置页重新发起登录。</p>')
+            }
             const ticket = crypto.randomBytes(24).toString('base64url')
             tickets.set(ticket, { link, login: githubUser.login, gh: ghToken, githubId: githubUser.id, avatar: githubUser.avatar, exp: now() + TICKET_TTL_MS })
             rememberPending(link, { status: 'unstarred', login: githubUser.login })

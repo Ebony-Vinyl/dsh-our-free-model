@@ -62,29 +62,74 @@ function allow(bucket, key, limit, windowMs) {
   return true
 }
 
-const clientIpOf = req => String(req.headers['cf-connecting-ip'] ?? req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '')
-  .split(',')[0].trim()
+/**
+ * The peer a rate-limit key may be derived from.
+ *
+ * This service is deployed behind a reverse proxy, so the client address
+ * arrives in a header — but only the proxy writes that header. A direct caller
+ * can send anything, so the forwarded headers are honoured **only** when the
+ * socket peer is a trusted proxy: loopback by default (the documented nginx
+ * deployment forwards from 127.0.0.1), plus whatever `FEEDBACK_TRUSTED_PROXIES`
+ * lists for a proxy on another host. Any other peer is keyed on its own socket
+ * address, so it cannot mint a fresh bucket per request.
+ *
+ * Without this, `X-Forwarded-For` / `cf-connecting-ip` were read unconditionally
+ * and `.split(',')[0]` took the caller-chosen leftmost entry: one anonymous
+ * loop with a rotating header defeated `START_PER_IP_PER_HOUR`, and that quota
+ * is the shared GitHub device-code allowance for every user of the app.
+ */
+const TRUSTED_PROXIES = new Set(
+  String(process.env.FEEDBACK_TRUSTED_PROXIES ?? '')
+    .split(',').map(value => value.trim()).filter(Boolean),
+)
+
+function isTrustedProxy(address) {
+  const value = String(address ?? '')
+  if (value === '') return false
+  if (value === '::1' || value.startsWith('127.') || value === '::ffff:127.0.0.1') return true
+  return TRUSTED_PROXIES.has(value)
+}
+
+const clientIpOf = req => {
+  const peer = String(req.socket?.remoteAddress ?? '')
+  if (!isTrustedProxy(peer)) return peer || 'unknown'
+  // The proxy appended the hop it saw, so the rightmost entry is the only one
+  // it wrote; everything to its left is caller-supplied. `cf-connecting-ip` is
+  // deliberately not consulted: unlike `X-Forwarded-For` it is a single value
+  // with no append semantics, so when only *one* header reaches this process a
+  // caller-sent copy is indistinguishable from a CDN-written one — preferring
+  // it would hand the bucket key back to the caller. A CDN in front has to be
+  // folded into the forwarded chain by the proxy (nginx `real_ip`, see README).
+  const forwarded = req.headers['x-forwarded-for']
+  const raw = typeof forwarded === 'string' ? forwarded : ''
+  const hops = raw.split(',').map(hop => hop.trim()).filter(hop => hop !== '')
+  return (hops.length > 0 ? hops[hops.length - 1] : '') || peer || 'unknown'
+}
 
 const json = (res, status, payload) => {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
   res.end(JSON.stringify(payload))
 }
 
-function readBody(req) {
-  return new Promise((resolve, reject) => {
-    let size = 0
-    const chunks = []
-    req.on('data', chunk => {
-      size += chunk.length
-      if (size > MAX_BODY) { reject(new Error('too-large')); req.destroy(); return }
-      chunks.push(chunk)
-    })
-    req.on('end', () => {
-      try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}) }
-      catch { reject(new Error('bad-json')) }
-    })
-    req.on('error', reject)
-  })
+/**
+ * Read the body, refusing anything over `MAX_BODY`.
+ *
+ * Reading with `for await` and simply returning early on overflow is what lets
+ * the 413 actually reach the caller: an early `req.destroy()` tears down the
+ * socket before `writeHead` can flush, so the caller saw `ECONNRESET` instead of
+ * the documented `413 {"error":"too-large"}`. Node drains (and discards) the
+ * rest of the request itself.
+ */
+async function readBody(req) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > MAX_BODY) throw new Error('too-large')
+    chunks.push(chunk)
+  }
+  if (chunks.length === 0) return {}
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { throw new Error('bad-json') }
 }
 
 /** 只放行 GitHub 的 https 接口；device flow 与取用户信息都不该走别的域。 */
@@ -102,6 +147,13 @@ function prune() {
   const now = Date.now()
   for (const [key, value] of sessions) if (value.exp < now) sessions.delete(key)
   for (const [key, value] of issued) if (value.exp < now) issued.delete(key)
+  // The rate-limit buckets expire on their own schedule but were never reaped:
+  // a long-lived process keyed one entry per source address (IPv6 makes that a
+  // very long tail), so both maps only ever grew. An expired row is
+  // indistinguishable from an absent one to `allow()`, so dropping it here
+  // changes no decision.
+  for (const [key, value] of startHits) if (value.reset <= now) startHits.delete(key)
+  for (const [key, value] of submitHits) if (value.reset <= now) submitHits.delete(key)
 }
 
 function store(kind, entry) {

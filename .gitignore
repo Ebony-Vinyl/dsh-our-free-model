@@ -22,6 +22,11 @@ scripts/eac-vault-mint.mjs
 worker/.env
 c3099.txt
 stats.json
+# The gateway's per-user table: GitHub ids, token hashes, AES-GCM-encrypted
+# OAuth tokens, pending login links. It lands next to the gateway script, which
+# is usually this repo's worker/ directory — deleting it is the documented way to
+# revoke every token, and that remedy dies the moment a copy is in git history.
+users.json
 
 # 本地代码索引及工具状态，不进入仓库。
 .aoci/

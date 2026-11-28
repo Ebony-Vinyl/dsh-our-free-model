@@ -82,6 +82,16 @@ const suites = [
   ['chan-relay', 'chan-relay-test.mjs', []],
   ['channel-pack', 'channel-pack-test.mjs', []],
   ['channel-pack-gate', 'channel-pack-gate-test.mjs', []],
+  // The other half of the same chain: `pack.js` is itself generated from
+  // `vendor/channel-pack/src`. A check rather than a build, so CI fails instead
+  // of rewriting a tracked artifact.
+  ['channel-pack-build', 'build-channel-pack.mjs', ['--check']],
+  // The standalone bundle is generated from `vendor/channel-pack/pack.js`. When
+  // it goes stale, the desktop app and the standalone service keep running the
+  // previous bundle's logic while every source-level suite passes — that is
+  // exactly how the Qoder WASM double free (#895) survived a fix in `pack.js`:
+  // `packages/standalone/channels/business.mjs` stayed at the pre-fix bytes.
+  ['standalone-channels-build', 'build-standalone-channels.mjs', ['--check']],
   ['auto-checkin-tick', 'auto-checkin-tick-test.mjs', []],
   ['channel-source', 'channel-pack-test.mjs', ['--source', '--channels-only']],
   ['channel-network', 'channel-network-test.mjs', []],
@@ -187,6 +197,34 @@ const suites = [
   ['plugin-bench-ui', 'plugin-bench-ui-test.mjs', []],
   ['gateway-source', 'gateway-source-test.mjs', []],
   ['gateway-disconnect', 'gateway-disconnect-test.mjs', []],
+  // The relay forwarded `chunk.toString('utf8')`, so a multi-byte character
+  // split across two chunks became U+FFFD — every CJK/emoji reply on the
+  // self-hosted gateway was corrupted. The body is now relayed as raw bytes and
+  // only the usage scanner decodes it, incrementally.
+  ['gateway-utf8', 'gateway-utf8-test.mjs', []],
+  // MiniMax was the only refreshable channel whose adapter neither named the
+  // account to renew nor recovered from a 401, so "自动续期" silently did the
+  // wrong thing (or nothing) while every other channel recovered in-turn.
+  ['minimax-refresh', 'minimax-refresh-test.mjs', []],
+  // Qoder and Qoder CN could not serve a single turn: the adapter's `resolveUid`
+  // hook (userinfo → uid → write back) was never supplied by the host, so any
+  // credential without a `uid` from the device-code poll threw MISSING_CREDENTIAL.
+  ['qoder-uid', 'qoder-uid-test.mjs', []],
+  // The gateway dashboard polled on a bare setInterval forever, showed nothing
+  // while loading, and printed "生成于 Invalid Date" when the server omitted the
+  // timestamp. Now: loading state, capped backoff, a stop that names the next
+  // action, and an honest fallback.
+  ['dashboard-ux', 'dashboard-ux-test.mjs', []],
+  // `X-Forwarded-For` is append-only; keying the per-IP limiter and the
+  // analytics rows on its leftmost entry made the bucket caller-chosen.
+  ['gateway-forwarded-ip', 'gateway-forwarded-ip-test.mjs', []],
+  // #895: the Qoder WASM glue must not free its input strings (the exports take
+  // them by ownership), and the generated standalone bundle must still carry
+  // that fix — a stale artifact is how the regression reached users twice.
+  ['qoder-wasm-ownership', 'qoder-wasm-ownership-test.mjs', []],
+  // #910 (B): qoder / qodercn / trae were never wired into the channel egress
+  // layer, so the plugin's proxy outlet was bypassed on machines that need one.
+  ['channel-fetcher-wiring', 'channel-fetcher-wiring-test.mjs', []],
   ['standalone-nav', 'standalone-nav-test.mjs', []],
 ].filter(([name]) => (mode === 'contributor' ? !['manifest', 'release'].includes(name)
   : mode === 'release' ? releaseSuites.has(name) : true)

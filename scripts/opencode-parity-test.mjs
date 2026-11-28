@@ -19,8 +19,9 @@
 
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { registerHooks, stripTypeScriptTypes } from 'node:module'
+import { registerHooks } from 'node:module'
 import { fileURLToPath } from 'node:url'
+const ts = (await import('typescript')).default
 import { CLIENT_TOOL_PREFIX, clientToolWireName } from '../src/o2a/tool-renames.js'
 import { V2_OFFICIAL_TOOL_ORDER } from '../src/o2a/official-tools.js'
 import * as officialTools from '../src/o2a/official-tools.js'
@@ -44,7 +45,10 @@ const hooks = registerHooks({
   load(url, context, nextLoad) {
     if (url.startsWith(sourceRoot) && url.endsWith('.ts')) return {
       format: 'module', shortCircuit: true,
-      source: stripTypeScriptTypes(fs.readFileSync(fileURLToPath(url), 'utf8'), { mode: 'transform', sourceUrl: url }),
+      source: ts.transpileModule(fs.readFileSync(fileURLToPath(url), 'utf8'), {
+        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+        fileName: fileURLToPath(url),
+      }).outputText,
     }
     return nextLoad(url, context)
   },

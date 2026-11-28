@@ -33,7 +33,11 @@
  *                        as an error frame. Default 15, 0 = off.
  *   HOST                 bind address, default 127.0.0.1 — keep it behind a
  *                        reverse proxy (Nginx); binding a public interface
- *                        would also make the X-Forwarded-For IP below spoofable
+ *                        exposes the lane itself to the internet
+ *   GATEWAY_TRUSTED_PROXIES  comma-separated peer addresses allowed to name the
+ *                        caller in X-Forwarded-For; loopback is always trusted
+ *                        (the documented nginx front), so this is only needed
+ *                        when the proxy runs on another host
  *   PORT                 default 17788
  *   RATE_LIMIT_PER_MINUTE  per-IP fixed-window limit, default 60, 0 = off
  *   RATE_LIMIT_PER_DAY   per-IP per-day cap, default 1000, 0 = off
@@ -88,9 +92,10 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { Readable } from 'node:stream'
+import { StringDecoder } from 'node:string_decoder'
 import perfHooks from 'node:perf_hooks'
 import gateway from './worker.js'
-import { createAuthGate } from './auth-github.mjs'
+import { createAuthGate, forwardedClientIp } from './auth-github.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -125,6 +130,30 @@ const DAY_MS = 86_400_000
 const HOUR_MS = 3_600_000
 const KEEP_DAYS = 30
 const KEEP_IPS = 500
+/**
+ * Bounds on the model-mix table.
+ *
+ * `model` is the caller's own string and the chat route is reachable without a
+ * signature or a token — the refusal path records it too, so an unauthenticated
+ * loop could mint a fresh key per request with no ceiling: the memory of this
+ * process and the size of `stats.json` both grew with attacker input. Keys are
+ * therefore normalized and truncated, each row keeps a fixed number of them, and
+ * everything past the cap folds into one overflow bucket so the totals stay
+ * correct without the table growing.
+ */
+const MAX_MODEL_KEY_CHARS = 96
+const MAX_MODELS_PER_ROW = 32
+const OTHER_MODEL = '(other)'
+const RESERVED_MODEL_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
+
+/** The key one model name may occupy, or '' when nothing usable is left. */
+function modelKey(value) {
+  if (typeof value !== 'string') return ''
+  // Control characters would also end up inside a `<title>` on the dashboard.
+  const text = value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim()
+  if (text === '' || RESERVED_MODEL_KEYS.has(text)) return ''
+  return text.length > MAX_MODEL_KEY_CHARS ? `${text.slice(0, MAX_MODEL_KEY_CHARS)}…` : text
+}
 
 function dayKey(ts) { return new Date(ts).toISOString().slice(0, 10) }
 function hourKey(ts) { return new Date(ts).toISOString().slice(0, 13) }
@@ -153,6 +182,18 @@ const analytics = {
     }
     for (const row of Object.values(this.state.ips)) {
       for (const hour of Object.keys(row.hours ?? {})) if (hour < hourKey(Date.now() - 3 * DAY_MS)) delete row.hours[hour]
+      // A stats.json written before the cap existed can carry an unbounded
+      // model table; fold everything past the limit into the overflow bucket so
+      // one poisoned file cannot keep the process large after an upgrade.
+      const entries = Object.entries(row.models ?? {})
+      if (entries.length > MAX_MODELS_PER_ROW) {
+        const kept = entries.sort((a, b) => b[1] - a[1]).slice(0, MAX_MODELS_PER_ROW)
+        const keptKeys = new Set(kept.map(([key]) => key))
+        const folded = entries.reduce((sum, [key, n]) => keptKeys.has(key) ? sum : sum + n, 0)
+        const next = Object.fromEntries(kept)
+        if (folded > 0) next[OTHER_MODEL] = (next[OTHER_MODEL] ?? 0) + folded
+        row.models = next
+      }
     }
   },
   ipHash(ip, salt) {
@@ -168,7 +209,17 @@ const analytics = {
     row.out += tokensOut ?? 0
     const hk = hourKey(now)
     row.hours[hk] = (row.hours[hk] ?? 0) + 1
-    if (model) row.models[model] = (row.models[model] ?? 0) + 1
+    const key = modelKey(model)
+    if (key !== '') {
+      // A known key increments in place; a new one is admitted only while the
+      // row has room, and past that the counts collapse into one bucket. The
+      // per-model totals stay honest either way — only the cardinality is
+      // capped, which is the property an unauthenticated caller could abuse.
+      const bucket = Object.hasOwn(row.models, key) ? key
+        : Object.keys(row.models).length < MAX_MODELS_PER_ROW ? key
+          : OTHER_MODEL
+      row.models[bucket] = (row.models[bucket] ?? 0) + 1
+    }
     this.state.hourly[hk] = (this.state.hourly[hk] ?? 0) + 1
     const dk = dayKey(now)
     const day = this.state.days[dk] ?? (this.state.days[dk] = { req: 0, in: 0, out: 0 })
@@ -363,6 +414,8 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
   const starCache = { stars: Number.isFinite(starsOverride) && starsOverride >= 0 ? starsOverride : null, at: Number.isFinite(starsOverride) && starsOverride >= 0 ? Date.now() : 0 }
   /** Earliest time the next GitHub attempt may happen after a failure. */
   let starRetryAt = 0
+  /** The attempt in flight, shared by every `/pool` caller that arrives during it. */
+  let starPending = null
   const loadStars = async () => {
     if (Number.isFinite(starsOverride) && starsOverride >= 0) return starsOverride
     if (poolSizeOverride > 0) return starCache.stars
@@ -372,30 +425,38 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
     // limiting this host — the snapshot must never wait on GitHub more than
     // once per backoff window.
     if (Date.now() < starRetryAt) return starCache.stars
-    try {
-      const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 3000)
-      timer.unref?.()
-      const impl = poolProbe.fetchImpl ?? fetch
-      const response = await impl('https://api.github.com/repos/Ebony-Vinyl/dsh-our-free-model', {
-        headers: { 'user-agent': 'eac-gateway', accept: 'application/vnd.github+json' },
-        signal: controller.signal,
-      })
-      clearTimeout(timer)
-      if (response.ok) {
-        const body = await response.json()
-        if (Number.isFinite(body?.stargazers_count)) starCache.stars = body.stargazers_count
-        starCache.at = Date.now()
-      } else {
+    // `/pool` is unauthenticated, and the cache above only short-circuits once a
+    // count has landed: before the first success every concurrent caller used to
+    // start its own GitHub request. One shared attempt keeps a burst of traffic
+    // from becoming a burst of outbound calls billed to this host's quota.
+    if (starPending !== null) return starPending
+    starPending = (async () => {
+      try {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 3000)
+        timer.unref?.()
+        const impl = poolProbe.fetchImpl ?? fetch
+        const response = await impl('https://api.github.com/repos/Ebony-Vinyl/dsh-our-free-model', {
+          headers: { 'user-agent': 'eac-gateway', accept: 'application/vnd.github+json' },
+          signal: controller.signal,
+        })
+        clearTimeout(timer)
+        if (response.ok) {
+          const body = await response.json()
+          if (Number.isFinite(body?.stargazers_count)) starCache.stars = body.stargazers_count
+          starCache.at = Date.now()
+        } else {
+          starRetryAt = Date.now() + 120_000
+        }
+      } catch {
+        // Keep the last good count (null only until one fetch lands) and back
+        // off two minutes so a rate-limited or unreachable GitHub does not add
+        // latency to every snapshot call.
         starRetryAt = Date.now() + 120_000
       }
-    } catch {
-      // Keep the last good count (null only until one fetch lands) and back
-      // off two minutes so a rate-limited or unreachable GitHub does not add
-      // latency to every snapshot call.
-      starRetryAt = Date.now() + 120_000
-    }
-    return starCache.stars
+      return starCache.stars
+    })().finally(() => { starPending = null })
+    return starPending
   }
   const poolSnapshot = async () => {
     let pool = null
@@ -419,11 +480,7 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
 
   analytics.load(statsPath)
 
-  const clientIpOf = req => {
-    const forwarded = req.headers['x-forwarded-for']
-    if (typeof forwarded === 'string' && forwarded !== '') return forwarded.split(',')[0].trim()
-    return req.socket?.remoteAddress ?? 'unknown'
-  }
+  const clientIpOf = req => forwardedClientIp(req)
 
   const json = (res, status, payload) => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -604,12 +661,16 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
         }
 
         // The gateway counts rate-limit keys off `cf-connecting-ip`; behind the
-        // reverse proxy the client IP arrives on X-Forwarded-For. Trusting that
-        // header is safe only while HOST stays loopback (see the module note).
+        // reverse proxy the client IP arrives on X-Forwarded-For.
+        //
+        // Only the rightmost hop is believed: the header is append-only, so
+        // everything left of it is caller-chosen (see `forwardedClientIp`).
+        // Forwarding the caller's own first entry let one client mint a fresh
+        // rate-limit bucket per request. And the header is read only when the
+        // socket peer is a trusted proxy, so a directly-exposed port cannot use
+        // it at all.
         const headers = new Headers(req.headers)
-        if (typeof req.headers['x-forwarded-for'] === 'string' && req.headers['x-forwarded-for'] !== '') {
-          headers.set('cf-connecting-ip', req.headers['x-forwarded-for'].split(',')[0].trim())
-        }
+        headers.set('cf-connecting-ip', clientIpOf(req))
         const request = new Request('http://127.0.0.1' + (req.url ?? '/'), {
           method: req.method,
           headers,
@@ -671,12 +732,18 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
         }
         const upstream = Readable.fromWeb(response.body)
         upstreamStream = upstream
+        // The body is relayed as raw bytes: decoding each TCP chunk on its own
+        // splits multi-byte UTF-8 characters across the chunk boundary and
+        // replaces the halves with U+FFFD, corrupting every CJK/emoji reply.
+        // The scanner still needs text, so it alone gets an incremental
+        // decoder that carries the partial sequence across chunks.
+        const decoder = new StringDecoder('utf8')
         upstream.on('data', chunk => {
-          const text = chunk.toString('utf8')
-          res.write(text)
-          scanner.push(text)
+          res.write(chunk)
+          scanner.push(decoder.write(chunk))
         })
         upstream.on('end', () => {
+          scanner.push(decoder.end())
           scanner.end()
           stopKeepalive()
           res.end()

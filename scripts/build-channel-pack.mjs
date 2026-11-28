@@ -142,6 +142,12 @@ if (checkOnly) {
   discardStaging()
   if (shipped !== built) {
     console.error('build-channel-pack: pack.js differs from its source; run node scripts/build-channel-pack.mjs')
+    // `pack.js` is a build product of `src/`, and the stale-artifact failure has
+    // bitten this repository more than once: the bundle drifts from its sources,
+    // every source-level test still passes because they import `src/`, and users
+    // run the stale output. Name the whole chain so it can be repaired in order.
+    console.error('  then commit pack.js and re-run `node scripts/build-standalone-channels.mjs`')
+    console.error('  (packages/standalone/channels/business.mjs is generated from pack.js).')
     process.exit(1)
   }
   console.log('build-channel-pack: source and pack.js match; shipped artifact unchanged')

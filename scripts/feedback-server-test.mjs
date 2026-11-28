@@ -191,6 +191,72 @@ try {
     assert.equal(response.status, 404)
   })
 
+  await check('超大请求体返回 413 而不是断开连接', async () => {
+    // `readBody` used to `req.destroy()` on overflow, which tore down the socket
+    // before `writeHead` could flush: the caller saw ECONNRESET and never the
+    // documented 413. Assert on the status the caller actually receives.
+    const call = payload => new Promise((resolve, reject) => {
+      const request = http.request(`${base}/api/feedback`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+      }, response => {
+        let raw = ''
+        response.on('data', chunk => { raw += chunk })
+        response.on('end', () => resolve({ status: response.statusCode, raw }))
+      })
+      request.on('error', reject)
+      request.end(payload)
+    })
+    const oversized = await call(JSON.stringify({ kind: 'bug', title: 't', detail: 'x'.repeat(40000) }))
+    assert.equal(oversized.status, 413)
+    assert.deepEqual(JSON.parse(oversized.raw), { error: 'too-large' })
+    // The connection must still serve the next request on a fresh socket.
+    assert.equal((await post('/api/feedback', {})).status, 401)
+  })
+
+  await check('伪造 X-Forwarded-For 左段无法绕过发起登录限流', async () => {
+    // A dedicated process: the limiter is a fixed window keyed by address, and
+    // sharing this file's loopback bucket would make the counts depend on how
+    // many checks ran before this one.
+    const probeFile = path.join(dataDir, 'limiter.mjs')
+    fs.writeFileSync(probeFile, serverSource)
+    const probePort = port + 600
+    const proc = (await import('node:child_process')).spawn(process.execPath, [probeFile], {
+      env: { ...process.env, PORT: String(probePort), HOST: '127.0.0.1', FEEDBACK_DATA_DIR: dataDir, GITHUB_CLIENT_ID: 'test-client' },
+      stdio: 'ignore',
+    })
+    try {
+      const origin = `http://127.0.0.1:${probePort}`
+      for (let attempt = 0; attempt < 60; attempt++) {
+        try { if ((await fetch(`${origin}/api/health`)).ok) break } catch { /* wait */ }
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
+      const begin = forwarded => fetch(`${origin}/api/auth/start`, { method: 'POST', headers: { 'x-forwarded-for': forwarded } })
+      // Every request claims a fresh caller-chosen prefix; the rightmost entry —
+      // the hop the proxy appended — stays the same, so it is one bucket.
+      const statuses = []
+      for (let attempt = 1; attempt <= 11; attempt += 1) {
+        statuses.push((await begin(`${attempt}.${attempt}.${attempt}.${attempt}, 198.51.100.7`)).status)
+      }
+      assert.deepEqual(statuses.slice(0, 10), Array(10).fill(200), `first ten should pass, got ${statuses.join(',')}`)
+      assert.equal(statuses[10], 429, `rotating the caller-chosen prefix must not reset the bucket (got ${statuses[10]})`)
+      // A different real client still gets its own quota.
+      assert.equal((await begin('1.1.1.1, 198.51.100.8')).status, 200)
+      // A caller-sent `cf-connecting-ip` must not win over the appended hop:
+      // that header is a single value with no append semantics, so honouring it
+      // would let a caller pick its bucket with no `X-Forwarded-For` at all.
+      // A fresh rightmost hop, then the same 10-per-hour quota must apply.
+      const spoofed = []
+      for (let attempt = 1; attempt <= 11; attempt += 1) {
+        spoofed.push((await fetch(`${origin}/api/auth/start`, {
+          method: 'POST',
+          headers: { 'cf-connecting-ip': `10.9.9.${attempt}`, 'x-forwarded-for': '198.51.100.9' },
+        })).status)
+      }
+      assert.deepEqual(spoofed.slice(0, 10), Array(10).fill(200), `first ten should pass, got ${spoofed.join(',')}`)
+      assert.equal(spoofed[10], 429, `a rotating cf-connecting-ip must not reset the bucket (got ${spoofed[10]})`)
+    } finally { proc.kill() }
+  })
+
   await check('未配置客户端时登录明确报错', async () => {
     const bare = path.join(dataDir, 'bare.mjs')
     fs.writeFileSync(bare, serverSource)

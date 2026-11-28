@@ -24,13 +24,19 @@ x-ofm-signature: hex(HMAC-SHA256(secret, "<ts>\n<METHOD>\n<path>\n<hex(sha256(bo
 自建部署（方式零）的网关自带三层自防滥用，全部在 `.env` 配置：
 
 - `CONCURRENCY_PER_IP=5` —— 单 IP 并发上限（只对对话转发计数，超限 429）。默认 5：一条 LLM 流会占住一个上游连接几十秒到几分钟，免费中继撑不住大户并发冲顶，20 的旧默认让单 IP 就能打满上游连接池、拖垮整机（连面板都登不进去的现场就是它）；
-- `RATE_LIMIT_PER_MINUTE=60` / `RATE_LIMIT_PER_DAY=1000` —— 单 IP 频率与日额度；
+- `RATE_LIMIT_PER_MINUTE=60` / `RATE_LIMIT_PER_DAY=1000` —— 单 IP 频率与日额度（日额度只对对话计费，`GET /v1/models` 这类列表轮询不消耗日额度）；
 - `POOL_PRESSURE_BUSY=30` / `POOL_PRESSURE_OVER=80` —— 全局进行中并发的负载判定阈值（0 关闭）：快照据此向插件设置页的号池面板报告「繁忙/过载」，事件循环平均延迟 ≥100ms/≥300ms 也会强制升级判定。按你服务器的实际承压调；
 - `ADMIN_TOKEN=<随机串>` —— 管理看板令牌。设置后浏览器打开 `https://<网关域名>/eac/stats?t=<ADMIN_TOKEN>`：请求热力图（星期×小时）、72 小时请求曲线、按 IP 与按模型的 Token 消耗扇形图、每 IP 明细表（请求数、频率、Token、拒绝数、并发峰值）。看板 30 秒自动刷新，统计数据落盘 `stats.json`（重启不丢），IP 以盐值哈希存储、非可逆。
 
 **SSE 预冲刷**（`SSE_PRELUDE_SECONDS=15`，0 关闭）默认开启：对话回合验签一通过就回 200 + `text/event-stream` 头 + `: keepalive` 注释帧，上游出 token 后再灌真实帧。这是给 Cloudflare（~100 秒源站超时，免费版不可调）和 nginx（默认 60 秒读超时）准备的——推理型模型首 token 经常要 30~140 秒，不预冲刷就会被中间层掐成 504/524 的 HTML 错误页。预冲刷之后才到的上游拒绝（如中继 5xx）以流内 `data: {"error":…}` 帧送达，插件按错误信封同款分类；网关日志与看板仍记录真实上游状态码。
 
 New API 面板本身不按 IP 记账，这些视图由网关提供。Cloudflare 部署（方式一）无进程内状态，此三层仅自建形态可用。
+
+**客户端地址的取值（限流与并发的桶键）**：`X-Forwarded-For` 是**追加式**的，每层代理往右追加它看到的对端，所以只有**最右侧**那一段是紧邻本机的代理写入的，左侧全部由调用方自带。网关因此只取最右一跳（无法解析时回落到 socket 地址），并把该值作为 `cf-connecting-ip` 传给 Worker 核心的限流器——**调用方自带的那几段永远不参与判定**，否则一个客户端每请求换一个左段就能各拿一份额度。调用方自带的 `CF-Connecting-IP` 同样被覆盖，不覆盖的话连 `X-Forwarded-For` 都不用发就能自选桶。
+
+两种代理写法都安全：追加式（nginx 的 `$proxy_add_x_forwarded_for`）与覆盖式（`$proxy_set_header X-Forwarded-For $remote_addr`）。只有一层代理时，最右一跳就是真实客户端。若前面还有 CDN（Cloudflare），最右一跳是 CDN 边缘 IP，于是**所有用户共用一个桶**——这不是绕过而是过严，但会让 `RATE_LIMIT_PER_MINUTE` 变成全体总量。这种两侧代理的部署想要按人限流，需要在 nginx 用 `real_ip` 模块还原真实客户端（`set_real_ip_from <CF 段>; real_ip_header CF-Connecting-IP;`），使附加的值本身就是客户端地址。
+
+**转发头只在可信代理对面才被采信**：仅取最右一跳还不够——当 socket 对端本身不是代理（`HOST` 误绑到通网卡，或代理在另一台机器上而未声明）时，调用方自己就是最右一跳，等于自选桶。所以网关现在只在对端属于可信代理时才读 `X-Forwarded-For`：默认是回环（文档里 nginx 前置在 `127.0.0.1`），另外可用 `GATEWAY_TRUSTED_PROXIES`（逗号分隔的地址）声明别的机器；其他任何对端都只用 socket 地址作桶键。`HOST` 保持 `127.0.0.1` 仍是最好的部署姿势，但它不再是这条信任链上唯一的防线。
 
 ## GitHub 授权闸门（自建形态）
 
