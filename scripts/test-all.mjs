@@ -197,6 +197,11 @@ const suites = [
   ['plugin-bench-ui', 'plugin-bench-ui-test.mjs', []],
   ['gateway-source', 'gateway-source-test.mjs', []],
   ['gateway-disconnect', 'gateway-disconnect-test.mjs', []],
+  // The relay forwarded `chunk.toString('utf8')`, so a multi-byte character
+  // split across two chunks became U+FFFD — every CJK/emoji reply on the
+  // self-hosted gateway was corrupted. The body is now relayed as raw bytes and
+  // only the usage scanner decodes it, incrementally.
+  ['gateway-utf8', 'gateway-utf8-test.mjs', []],
   // `X-Forwarded-For` is append-only; keying the per-IP limiter and the
   // analytics rows on its leftmost entry made the bucket caller-chosen.
   ['gateway-forwarded-ip', 'gateway-forwarded-ip-test.mjs', []],

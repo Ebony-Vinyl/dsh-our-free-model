@@ -92,6 +92,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { Readable } from 'node:stream'
+import { StringDecoder } from 'node:string_decoder'
 import perfHooks from 'node:perf_hooks'
 import gateway from './worker.js'
 import { createAuthGate, forwardedClientIp } from './auth-github.mjs'
@@ -731,12 +732,18 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
         }
         const upstream = Readable.fromWeb(response.body)
         upstreamStream = upstream
+        // The body is relayed as raw bytes: decoding each TCP chunk on its own
+        // splits multi-byte UTF-8 characters across the chunk boundary and
+        // replaces the halves with U+FFFD, corrupting every CJK/emoji reply.
+        // The scanner still needs text, so it alone gets an incremental
+        // decoder that carries the partial sequence across chunks.
+        const decoder = new StringDecoder('utf8')
         upstream.on('data', chunk => {
-          const text = chunk.toString('utf8')
-          res.write(text)
-          scanner.push(text)
+          res.write(chunk)
+          scanner.push(decoder.write(chunk))
         })
         upstream.on('end', () => {
+          scanner.push(decoder.end())
           scanner.end()
           stopKeepalive()
           res.end()
