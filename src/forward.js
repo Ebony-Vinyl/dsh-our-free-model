@@ -343,6 +343,16 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
     if (handleRequest && await handleRequest(req, res)) return
     const url = new URL(req.url ?? '/', 'http://localhost')
     const path = url.pathname.replace(/\/+$/, '') || '/'
+    // CORS preflight, so a browser-based harness on another origin can use it.
+    // A browser cannot put a key on a preflight and answering one spends
+    // nothing — the same rule the LAN relay applies. Answering before the
+    // enabled gate keeps a switched-off listener from coming back to the
+    // client as a CORS failure that hides the real reason.
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, corsHeaders())
+      res.end()
+      return
+    }
     let gemini
     try { gemini = geminiRoute(path) }
     catch { geminiError(res, 400, 'invalid Gemini model path'); return }
@@ -350,12 +360,6 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
     if (!settings.enabled) {
       if (gemini) { geminiError(res, 503, 'the forward listener is switched off'); return }
       openAiError(res, 503, 'service_unavailable', 'the forward listener is switched off in Our Free Model settings')
-      return
-    }
-    // CORS preflight, so a browser-based harness on another origin can use it.
-    if (req.method === 'OPTIONS') {
-      res.writeHead(204, corsHeaders())
-      res.end()
       return
     }
     // Liveness only, and deliberately before the key check: a caller probing
@@ -599,6 +603,15 @@ export async function startLanRelay({ config, log = () => {}, onTrace = () => {}
       if (trace.requestId !== undefined) relayed[REQUEST_ID_HEADER] = trace.requestId
       res.writeHead(upstream.statusCode ?? 502, relayed)
       upstream.pipe(res)
+      // pipe swallows the upstream's error, and nothing below ended the relayed
+      // response: a socket reset mid-stream left the client parked on a silent
+      // open connection instead of a failure it could retry. Same rule as the
+      // egress driver's own clients.
+      upstream.on('error', error => {
+        trace.setOutcome('failed')
+        log(`lan relay upstream stream failed: ${error?.message ?? error}`)
+        res.destroy()
+      })
     })
     target.on('error', error => {
       trace.setOutcome('failed')
