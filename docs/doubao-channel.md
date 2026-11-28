@@ -8,7 +8,7 @@
 
 - `doubao-auth.ts` 打开一个**独立的 Chromium profile**（`<Channel Pack 实例 home>/doubao-browser/<凭据 ref 短哈希>`），让用户在真实登录页扫码，再通过 DevTools 协议 `Storage.getCookies` 读 Cookie；不接管用户日常浏览器，也不读它的密码库。桌面插件用 profile home，独立服务用各自的 `dataDir`，同一实例里每个账号再单独分目录 —— 不会出现 A 实例/账号的 Cookie 被 B 读走。
 - 拿到 `sessionid` / `sessionid_ss` / `sid_tt` / `uid_tt` 四个核心 Cookie 后，先用账号信息接口确认会话有效，再写凭据文件；缺一个就明确报“登录未完成”，不会把半套或过期 Cookie 当已登录。
-- 登录弹窗的“取消”和 10 分钟超时都会调用 `login.cancel`，后端中止轮询并杀掉插件拉起的 Chromium；不会把窗口留到 5 分钟服务端超时。
+- 登录弹窗的“取消”和 5 分钟超时都会调用 `login.cancel`，后端中止轮询并杀掉插件拉起的 Chromium；不会把窗口留到服务端超时。取消与凭据落盘共用同一把按 ref 的锁，返回显式 `cancelled` / `committed` / `none`：只有 `cancelled` / `none` 允许删占位账号，扫码已经完成时不会把刚拿到的账号删掉，也不会留下孤儿凭据。
 - `refresh` 没有可换的东西：`DoubaoRefreshTokenExpiredError` 的 `name` 故意是 `RefreshTokenExpiredError`，让账号池按“需重新登录”处理，而不是误判成网络错误反复重试。
 
 `DSH_DOUBAO_COOKIE` 可以绕开浏览器，直接给整段 Cookie（适合已经知道自己在做什么的高级用户或 CI 夹具）；`DSH_DOUBAO_CHROME` 指定浏览器可执行文件；同一账号第二次登录可复用自己那份 profile。
@@ -18,8 +18,15 @@
 - **新账号**：`account.create` 生成新的 ref，profile 子目录在第一次登录时不存在，因此一定会打开二维码页，不会捡到其它账号的 Cookie。
 - **多账号**：同一实例的每个 ref 一个 profile 子目录；两个账号的 Cookie 不会互相覆盖。
 - **跨实例**：桌面插件落在 profile home，独立服务落在各自 `dataDir`；两个 standalone 实例互不可见。
-- **取消**：关闭登录弹窗或等待 10 分钟超时后调 `login.cancel`，后端中止 `Storage.getCookies` 轮询并结束 Chromium；占位账号同时删除，不留下幽灵条目。
+- **取消**：关闭登录弹窗或等待 5 分钟超时后调 `login.cancel`，后端中止 `Storage.getCookies` 轮询并结束 Chromium；只有确认未提交凭据（`cancelled` / `none`）才删除占位账号，已扫码落盘时保留。
 - **失效 Cookie**：profile 里已有四个核心 Cookie 但账号信息接口返回 401/403/`710012001` 时，清掉该 profile 并重新打开二维码，而不是把过期会话写成“登录成功”。
+
+## 出网、限流与超时
+
+- **统一出口**：`DoubaoAuth`（登录态校验）、`DoubaoAdapter`（目录与推理）和账号“测试/重测”探测都注入同一个 `network.fetch`，不会在代理环境下回落裸 `fetch`。
+- **429**：按“账号 + 模型”写入冷却，使用服务端 `Retry-After`，缺省冷却 15 分钟；在尚未吐出任何 chunk 时自动换下一个账号，最多试 3 个。全部账号都在限流时，在发请求前给出“均受限、最近何时解禁”的可读错误。
+- **710022004**：风控/设备校验是**终态**，不会换号、不会重发同一请求，也不会写成限流；需要用户在豆包网页完成人机验证并等待限制缓解。
+- **首 token**：`firstTokenTimeoutMs` 只约束“收到第一帧之前”的等待；第一帧到达后改用 `streamIdleTimeoutMs`。回归可用 `DSH_DOUBAO_FIRST_TOKEN_TIMEOUT_MS` 覆盖首 token 预算。
 
 ## 对话协议
 
@@ -68,9 +75,10 @@
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
 | 登录页打开但一直不落盘 | 没扫完码，或浏览器被关掉 | 重新点登录；5 分钟超时会自行中止 |
-| 聊天立刻 `710022004` | 风控：请求头不完整、请求过频，或账号被临时限制 | 等一段时间再试；插件不会绕过 |
+| 聊天立刻 `710022004` | 风控：请求头不完整、请求过频，或账号被临时限制 | 终态，不要重试；先在豆包网页完成人机验证并等待缓解 |
+| 聊天 `429` | 该账号该模型短时限流 | 插件会自动换号；全部账号受限时按提示等待 |
 | `710012001` | 会话失效 | 重新登录 |
 | `710010702` | 任务运行时未连接 | 这类请求本渠道不支持，换模型 |
 | 额度显示“未获取” | Cookie 失效或该账号没有会员额度接口 | 先确认账号能正常聊天，再重试额度 |
 
-测试：`node scripts/doubao-protocol-test.mjs`（协议层与 profile 隔离，纯本地）、`node scripts/channel-pack-test.mjs`（渠道包与页面卡片）、`node scripts/channel-credits-rpc-test.mjs`（额度 RPC）；真实浏览器取消验收用 `node scripts/doubao-login-acceptance.mjs cancel`（需要 Chrome/Chromium 与桌面；无桌面可用 `xvfb-run -a`），真实扫码登录用 `node scripts/doubao-login-acceptance.mjs login`。
+测试：`node scripts/doubao-protocol-test.mjs`（协议层与 profile 隔离，纯本地）、`node scripts/doubao-channel-test.mjs`（429 换号、风控终态、首 token、取消提交竞态）、`node scripts/channel-pack-test.mjs`（渠道包与页面卡片）、`node scripts/channel-network-test.mjs`（登录校验/目录/推理统一出口）、`node scripts/channel-credits-rpc-test.mjs`（额度 RPC）；真实浏览器取消验收用 `node scripts/doubao-login-acceptance.mjs cancel`（需要 Chrome/Chromium 与桌面；无桌面可用 `xvfb-run -a`），真实扫码登录并用真实对话 + 工具调用验收用 `node scripts/doubao-login-acceptance.mjs login`。

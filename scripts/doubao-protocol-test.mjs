@@ -9,12 +9,12 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import esbuild from 'esbuild'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-doubao-protocol-'))
 const outfile = path.join(scratch, 'doubao-protocol.mjs')
-const root = new URL('..', import.meta.url).pathname
+const root = fileURLToPath(new URL('..', import.meta.url))
 await esbuild.build({
   entryPoints: [path.join(root, 'vendor/channel-pack/src/doubao-protocol.ts')],
   bundle: true,
@@ -168,12 +168,14 @@ const profile = await import(pathToFileURL(profileOutfile).href)
 
 // 8. 错误分类：风控/失效/传输/截断分得开。
 {
-  assert.equal(protocol.classifyDoubaoFailure({ code: 710022004 }).kind, 'rate')
+  assert.equal(protocol.classifyDoubaoFailure({ code: 710022004 }).kind, 'risk')
   assert.equal(protocol.classifyDoubaoFailure({ code: 710012001 }).kind, 'auth')
   assert.equal(protocol.classifyDoubaoFailure({ status: 401 }).kind, 'auth')
+  assert.equal(protocol.classifyDoubaoFailure({ status: 429 }).kind, 'rate')
+  assert.equal(protocol.classifyDoubaoFailure({ status: 402 }).kind, 'quota')
   assert.equal(protocol.classifyDoubaoFailure({ transport: true }).kind, 'transport')
   assert.equal(protocol.classifyDoubaoFailure({ truncated: true }).kind, 'truncated')
-  console.log('ok  errors: risk control, expired session, transport and truncation classified')
+  console.log('ok  errors: risk control is terminal, 429 rate, 402 quota, expired session, transport and truncation classified')
 }
 
 // 9. 凭据：核心 cookie 缺失要给出可读原因，而不是静默当已登录。

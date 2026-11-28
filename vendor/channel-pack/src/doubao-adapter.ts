@@ -38,6 +38,7 @@ import { RemoteCatalogGate } from './remote-catalog-gate.js'
 import { registerAdapterIdempotent } from './llm-register-compat.js'
 import { normalizeHarnessMessages, type HarnessMessageLike } from './message-shape.js'
 import { readWithIdleTimeout } from './sse.js'
+import { retryAfterMsFromResponse } from './retry-after.js'
 import {
   DOUBAO,
   DOUBAO_DEFAULT_REASONING_LEVEL_ID,
@@ -76,6 +77,20 @@ export interface DoubaoAdapterOptions {
   refresh: (accountId?: string, reason?: 'auth') => Promise<void>
   /** 多账号池。 */
   accountPool?: AccountPool
+  /** 当前尝试的账号 id；由 `resolveCredential` 的调用方记录，供限流标记使用。 */
+  currentAccountId?: () => string | undefined
+  /**
+   * 换到下一个可用账号。
+   *
+   * 只在**尚未吐出任何 chunk**且上一个账号被限流时调用；`tried` 是本次请求
+   * 已经试过的账号 id。返回 `undefined` 则原样抛出限流错误。
+   */
+  nextAccount?: (
+    modelId: string,
+    tried: ReadonlySet<string>,
+  ) => Promise<{ accountId: string; credential: DoubaoCredential } | undefined>
+  /** 给某账号的某模型写限流截止时刻（绝对毫秒时间戳）。 */
+  markLimited?: (accountId: string, modelId: string, resetAtMs: number) => Promise<void>
   /** 注入的 fetch（单测用）。 */
   fetchImpl?: typeof fetch
   /** 产品配置；默认 {@link DOUBAO}。 */
@@ -84,9 +99,21 @@ export interface DoubaoAdapterOptions {
 
 /** 工具模拟开关（默认开）。 */
 const TOOL_EMULATION_ENV = 'DSH_DOUBAO_TOOL_EMULATION'
+/** 首 token 超时覆盖（毫秒）；未设置时用产品配置。 */
+const FIRST_TOKEN_TIMEOUT_ENV = 'DSH_DOUBAO_FIRST_TOKEN_TIMEOUT_MS'
+/** 限流标记兜底时长：服务端没给 `retry-after` 时先冷却 15 分钟。 */
+const RATE_LIMIT_FALLBACK_MS = 15 * 60_000
 
 function toolEmulationEnabled(): boolean {
   return process.env[TOOL_EMULATION_ENV] !== '0'
+}
+
+/** 首 token 预算：产品默认值，允许环境变量覆盖以便验收与回归。 */
+function resolveFirstTokenTimeoutMs(product: DoubaoProduct): number {
+  const raw = process.env[FIRST_TOKEN_TIMEOUT_ENV]
+  if (raw === undefined || raw.trim() === '') return product.firstTokenTimeoutMs
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : product.firstTokenTimeoutMs
 }
 
 /** 安全读错误文案。 */
@@ -111,24 +138,12 @@ function hasImagePart(content: unknown): boolean {
     && (part as Record<string, unknown>).type === 'image')
 }
 
-/** 带空闲超时地读一段流；超时即 abort 整条连接。 */
-async function readWithTimeout(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  timeoutMs: number,
-  controller: AbortController,
-): Promise<StreamReadResult> {
-  let timer: NodeJS.Timeout | undefined
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
-      controller.abort(new Error('豆包流超过空闲上限'))
-      reject(new LlmError('豆包流超过空闲上限（服务端长时间没有输出）', 'TRANSPORT'))
-    }, timeoutMs)
-  })
-  try {
-    return await Promise.race([reader.read() as Promise<StreamReadResult>, timeout])
-  } finally {
-    if (timer !== undefined) clearTimeout(timer)
-  }
+/** 从 `LlmError.failure` 取服务端声明的冷却时长。 */
+function providerRetryAfterMs(error: LlmError): number | undefined {
+  const raw = (error as unknown as {
+    failure?: { providerRetryAfterMs?: unknown }
+  }).failure?.providerRetryAfterMs
+  return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? raw : undefined
 }
 
 /** 思考/正文块的状态（决定何时发 block-start / block-end）。 */
@@ -136,19 +151,6 @@ interface OpenBlock {
   index: number
   open: boolean
   text: string
-}
-
-/** 思考/正文块的状态（决定何时发 block-start / block-end）。 */
-interface OpenBlock {
-  index: number
-  open: boolean
-  text: string
-}
-
-/** 与 `ReadableStreamReadResult` 等价的最小形状（不依赖 DOM lib）。 */
-interface StreamReadResult {
-  done: boolean
-  value?: Uint8Array
 }
 
 /** 豆包适配器。 */
@@ -279,14 +281,22 @@ export class DoubaoAdapter extends LlmAdapter {
     }
   }
 
+  /**
+   * 流式对话入口。
+   *
+   * 账号级限流是**本适配器**的责任：`resolveCredential` 只负责给出当前候选，
+   * 撞到 429 后要标记该账号该模型、换下一个账号，而且只在**尚未吐出任何内容**
+   * 时换号（已经吐出的半截回答不能重放）。
+   */
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     await this.ensureRemoteModels()
 
     // 1. 凭据（按模型选号：限流标记是 per-model 的，必须把 model 透传进去）
-    const credential = await this.options.resolveCredential(options.model)
+    let credential = await this.options.resolveCredential(options.model)
     if (credential === undefined) {
       throw new LlmError('豆包：没有可用凭据，请先在 EAC router 的豆包卡片里登录', 'MISSING_CREDENTIAL')
     }
+    let accountId = this.options.currentAccountId?.() ?? ''
 
     // 2. 图片明确拒绝：豆包请求体只有 text_block，塞不进图片；静默丢弃会让
     //    用户以为模型「看到了」图。
@@ -325,14 +335,53 @@ export class DoubaoAdapter extends LlmAdapter {
       ...contract === '' ? {} : { toolContract: contract },
     }))
 
-    // 4. 请求（连接超时 + 空闲超时都由本地 controller 管，`options.signal` 联动）
-    const controller = new AbortController()
-    const onAbort = (): void => controller.abort(options.signal?.reason)
-    if (options.signal !== undefined) {
-      if (options.signal.aborted) onAbort()
-      else options.signal.addEventListener('abort', onAbort, { once: true })
+    const tried = new Set<string>()
+    const maxAttempts = this.options.nextAccount === undefined ? 1 : 3
+    let lastRateError: LlmError | undefined
+
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      if (accountId !== '') tried.add(accountId)
+      let emitted = false
+      try {
+        for await (const chunk of this.streamAttempt(credential, body, tools, options.signal)) {
+          emitted = true
+          yield chunk
+        }
+        return
+      } catch (error) {
+        if (!(error instanceof LlmError) || error.code !== 'RATE_LIMIT') throw error
+        lastRateError = error
+        const waitMs = providerRetryAfterMs(error) ?? RATE_LIMIT_FALLBACK_MS
+        const resetAtMs = Date.now() + Math.max(0, waitMs)
+        if (accountId !== '') {
+          await this.options.markLimited?.(accountId, options.model, resetAtMs).catch(() => {})
+        }
+        // 已经吐出内容就不能再换号重放；没有后备号时保留原始 429。
+        if (emitted || attempt + 1 >= maxAttempts || this.options.nextAccount === undefined) throw error
+        const next = await this.options.nextAccount(options.model, tried)
+        if (next === undefined || tried.has(next.accountId)) throw error
+        accountId = next.accountId
+        credential = next.credential
+      }
     }
-    const cleanup = (): void => options.signal?.removeEventListener('abort', onAbort)
+
+    throw lastRateError ?? new LlmError('豆包：模型账号均不可用', 'QUOTA_EXCEEDED')
+  }
+
+  /** 发一次请求并把豆包 SSE 转成 `StreamChunk`。换号重试只包在这一层之外。 */
+  private async *streamAttempt(
+    credential: DoubaoCredential,
+    body: string,
+    tools: NonNullable<GenerateOptions['tools']>,
+    signal?: AbortSignal,
+  ): AsyncIterable<StreamChunk> {
+    const controller = new AbortController()
+    const onAbort = (): void => controller.abort(signal?.reason)
+    if (signal !== undefined) {
+      if (signal.aborted) onAbort()
+      else signal.addEventListener('abort', onAbort, { once: true })
+    }
+    const cleanup = (): void => signal?.removeEventListener('abort', onAbort)
     try {
       let response: Response
       try {
@@ -358,10 +407,14 @@ export class DoubaoAdapter extends LlmAdapter {
           throw new LlmError(`豆包：${failure.message}`, 'AUTH', { status: response.status })
         }
         if (failure.kind === 'rate') {
-          throw new LlmError(`豆包：${failure.message}`, 'RATE_LIMIT', { status: response.status })
+          throw this.rateLimitError(failure.message, response.status, response.headers)
         }
-        if (failure.kind === 'server') {
-          throw new LlmError(`豆包：${failure.message}`, 'SERVER', { status: response.status })
+        if (failure.kind === 'risk') {
+          // 风控/设备校验是终态：同一请求再发一次只会继续被挡，且可能加重限制。
+          throw new LlmError(`豆包：${failure.message}`, 'PERMISSION', { status: response.status })
+        }
+        if (failure.kind === 'quota') {
+          throw new LlmError(`豆包：${failure.message}`, 'QUOTA_EXCEEDED', { status: response.status })
         }
         throw new LlmError(`豆包：${failure.message}`, 'SERVER', { status: response.status })
       }
@@ -389,7 +442,14 @@ export class DoubaoAdapter extends LlmAdapter {
 
       try {
         while (true) {
-          const { done, value } = await readWithIdleTimeout(reader, this.product.streamIdleTimeoutMs, 'doubao', controller.signal)
+          const firstTokenTimeoutMs = resolveFirstTokenTimeoutMs(this.product)
+          const { done, value } = await readWithIdleTimeout(
+            reader,
+            sawAnyFrame ? this.product.streamIdleTimeoutMs : firstTokenTimeoutMs,
+            'doubao',
+            controller.signal,
+            sawAnyFrame ? 'chunk' : 'first-token',
+          )
           if (done) break
           decoderBuffer += decoder.decode(value, { stream: true })
           const { frames, rest } = parseDoubaoFrames(decoderBuffer)
@@ -411,12 +471,13 @@ export class DoubaoAdapter extends LlmAdapter {
                   ? String((parsed as Record<string, unknown>).message ?? '')
                   : frame.data.slice(0, 200),
               })
-              const errorKind: 'RATE_LIMIT' | 'AUTH' | 'PERMISSION' | 'SERVER' = failure.kind === 'rate'
-                ? 'RATE_LIMIT'
-                : failure.kind === 'auth'
-                  ? 'AUTH'
-                  : failure.kind === 'content'
-                    ? 'PERMISSION'
+              if (failure.kind === 'rate') throw this.rateLimitError(failure.message)
+              const errorKind: 'AUTH' | 'PERMISSION' | 'SERVER' | 'QUOTA_EXCEEDED' = failure.kind === 'auth'
+                ? 'AUTH'
+                : failure.kind === 'risk' || failure.kind === 'content'
+                  ? 'PERMISSION'
+                  : failure.kind === 'quota'
+                    ? 'QUOTA_EXCEEDED'
                     : 'SERVER'
               throw new LlmError(`豆包：${failure.message}`, errorKind)
             }
@@ -462,7 +523,7 @@ export class DoubaoAdapter extends LlmAdapter {
         }
       } catch (error) {
         if (error instanceof LlmError) throw error
-        throw new LlmError(`豆包：读取流失败：${errorMessage(error)}`, controller.signal.aborted ? 'TRANSPORT' : 'TRANSPORT')
+        throw new LlmError(`豆包：读取流失败：${errorMessage(error)}`, 'TRANSPORT')
       } finally {
         reader.releaseLock?.()
       }
@@ -512,6 +573,15 @@ export class DoubaoAdapter extends LlmAdapter {
     } finally {
       cleanup()
     }
+  }
+
+  /** 构造可被外层换号逻辑识别的 429；`Retry-After` 原样带进 `failure`。 */
+  private rateLimitError(message: string, status?: number, headers?: Headers): LlmError {
+    const waitMs = headers === undefined ? undefined : retryAfterMsFromResponse(headers)
+    return new LlmError(`豆包：${message}`, 'RATE_LIMIT', {
+      ...status === undefined ? {} : { status },
+      providerRetryAfterMs: waitMs ?? RATE_LIMIT_FALLBACK_MS,
+    })
   }
 }
 

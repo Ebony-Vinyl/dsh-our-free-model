@@ -6427,7 +6427,7 @@ window.__ModuleLoader__.load({
               setLogin(null)
               setNotice(t('chan.login.expired'))
               // 豆包登录会拉起独立 Chromium；超时不能只关弹窗，否则窗口
-              // 会一直留到后端 5 分钟超时。其它渠道会返回 cancelled:false。
+              // 会一直留到后端 5 分钟超时。后端按 outcome 决定是否删除占位账号。
               void rpc('login.cancel', { accountId: login.accountId, provider: channel.id }).catch(() => {})
             }
             return

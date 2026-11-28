@@ -63,7 +63,7 @@ import type { GeminiAuth, StartedGeminiLoginFlow } from './gemini-auth.js'
 import { fetchGeminiCreditBalance } from './gemini-credits.js'
 import { LOOMY_TASK_POINTS, LOOMY_TASK_TITLES } from './loomy-onboarding.js'
 import { DOUBAO } from './doubao-product.js'
-import type { DoubaoAuth } from './doubao-auth.js'
+import { DoubaoLoginCancelledError, type DoubaoAuth } from './doubao-auth.js'
 import { doubaoBalanceOf, doubaoPlanLabel, fetchDoubaoQuota } from './doubao-credits.js'
 import { parseDoubaoCredential } from './doubao-protocol.js'
 import { LOBSTERAI } from './lobsterai-product.js'
@@ -1819,6 +1819,12 @@ if (provider === LOBSTERAI.id) {
               pendingLoginFailures.delete(id)
             }
           }).catch((error: unknown) => {
+            if (error instanceof DoubaoLoginCancelledError) {
+              // 用户取消不是登录失败：不写 pendingLoginFailures，也不重复报错。
+              pendingLoginFailures.delete(id)
+              void pool.removeAccount(id).catch(() => {})
+              return
+            }
             const reason = error instanceof Error ? error.message : String(error)
             ctx.logger.warn(`[channel-pack] background ${DOUBAO.id} login failed for ${id}: ${reason}`)
             pendingLoginFailures.set(id, reason.slice(0, 500))
@@ -2076,22 +2082,25 @@ if (provider === LOBSTERAI.id) {
       case 'login.cancel': {
         const req = payload as RpcCancelLoginRequest
         if (req.provider !== DOUBAO.id) {
-          return { ok: true, value: { cancelled: false } satisfies RpcCancelLoginResponse }
+          return { ok: true, value: { outcome: 'none' } satisfies RpcCancelLoginResponse }
         }
         const accounts = await pool.listAllAccounts()
         const entry = accounts.find((a) => a.id === req.accountId)
-        if (!entry) return { ok: true, value: { cancelled: false } satisfies RpcCancelLoginResponse }
-        const resolved = await ctx.credentials.resolve(credentialRef(entry.credentialRef))
-        if (resolved) {
-          // 登录已经落盘，不能把刚加好的账号当成取消掉。
-          return { ok: true, value: { cancelled: false } satisfies RpcCancelLoginResponse }
+        if (!entry) return { ok: true, value: { outcome: 'none' } satisfies RpcCancelLoginResponse }
+
+        // 关键：把「是否已提交」的判断放进认证层的 ref 锁里，而不是先查凭据
+        // 再删账号。否则登录恰好在这两次异步读之间落盘，就会删账号但留下凭据。
+        const outcome = await doubao.cancelLogin(entry.credentialRef)
+        if (outcome === 'committed') {
+          // 扫码已经完成：必须保留刚拿到凭据的账号。
+          return { ok: true, value: { outcome } satisfies RpcCancelLoginResponse }
         }
+
         pendingLoginFailures.delete(entry.id)
-        const cancelled = doubao.cancelLogin(entry.credentialRef)
         await pool.removeAccount(entry.id).catch((error: unknown) => {
           ctx.logger.warn(`[channel-pack] ${DOUBAO.id} cancel cleanup failed: ${error instanceof Error ? error.message : String(error)}`)
         })
-        return { ok: true, value: { cancelled } satisfies RpcCancelLoginResponse }
+        return { ok: true, value: { outcome } satisfies RpcCancelLoginResponse }
       }
 
       /**
@@ -2354,7 +2363,7 @@ if (provider === LOBSTERAI.id) {
       // 重测发一次最小对话请求：正常返回才清除标记，仍受限则保留并回报原因。
       case 'account.retest': {
         const req = payload as RpcRetestAccountRequest
-        const account = await retestAccount(pool, req.accountId)
+        const account = await retestAccount(pool, req.accountId, { fetcher: config.fetcher })
         return {
           ok: true,
           value: { accounts: [account], clearedCount: account.cleared.length },
@@ -2365,7 +2374,7 @@ if (provider === LOBSTERAI.id) {
       // 停用账号也能重测（停用只影响自动选择，不影响手动排查）。
       case 'account.retestAll': {
         const req = payload as RpcRetestAllRequest
-        const value = await retestAllAccounts(pool, req.provider)
+        const value = await retestAllAccounts(pool, req.provider, { fetcher: config.fetcher })
         return { ok: true, value }
       }
 
@@ -2420,7 +2429,7 @@ if (provider === LOBSTERAI.id) {
           }
         }
 
-        const value: RpcTestAccountResponse = await testAccountCandidates(pool, accountId, candidates)
+        const value: RpcTestAccountResponse = await testAccountCandidates(pool, accountId, candidates, { fetcher: config.fetcher })
         return { ok: true, value }
       }
 

@@ -11,7 +11,8 @@
  *
  * - `cancel`：打开真实浏览器后取消，检查轮询结束、Chromium 进程退出、
  *   profile 目录位于临时实例目录下并按 ref 分开。
- * - `login`：打开浏览器等待人工扫码，成功后打印昵称，验证真实登录链路。
+ * - `login`：打开浏览器等待人工扫码；凭据提交后继续跑一次**真实对话**和
+ *   一次**真实工具调用**，覆盖扫码 → 落盘 → 对话 → tool-call 全链路。
  *   需要桌面环境与可扫码的豆包 App。
  *
  * 环境变量：`DSH_DOUBAO_CHROME` 可指定 Chromium 路径；Linux 无桌面时可用
@@ -22,22 +23,23 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import esbuild from 'esbuild'
 
-const root = new URL('..', import.meta.url).pathname
+const root = fileURLToPath(new URL('..', import.meta.url))
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-doubao-login-'))
 // 构建产物必须留在仓库内：外置的 @deepseek-ai/cordis 需要从仓库 node_modules 解析。
 const buildScratch = fs.mkdtempSync(path.join(root, 'scripts', '.doubao-login-build-'))
-const outfile = path.join(buildScratch, 'doubao-auth.mjs')
+const authOutfile = path.join(buildScratch, 'doubao-auth.mjs')
 const profileOutfile = path.join(buildScratch, 'doubao-profile.mjs')
+const adapterOutfile = path.join(buildScratch, 'doubao-adapter.mjs')
 await esbuild.build({
   entryPoints: [path.join(root, 'vendor/channel-pack/src/doubao-auth.ts')],
   bundle: true,
   format: 'esm',
   platform: 'node',
   target: 'node22',
-  outfile,
+  outfile: authOutfile,
   external: ['node:*', '@deepseek-ai/*'],
   logLevel: 'silent',
 })
@@ -51,8 +53,19 @@ await esbuild.build({
   external: ['node:*'],
   logLevel: 'silent',
 })
-const { DoubaoAuth } = await import(pathToFileURL(outfile).href)
+await esbuild.build({
+  entryPoints: [path.join(root, 'vendor/channel-pack/src/doubao-adapter.ts')],
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  target: 'node22',
+  outfile: adapterOutfile,
+  external: ['node:*', '@deepseek-ai/*'],
+  logLevel: 'silent',
+})
+const { DoubaoAuth } = await import(pathToFileURL(authOutfile).href)
 const { doubaoProfileDir } = await import(pathToFileURL(profileOutfile).href)
+const { DoubaoAdapter } = await import(pathToFileURL(adapterOutfile).href)
 
 const refName = `DOUBAO_ACCEPTANCE_${Date.now()}`
 const home = path.join(scratch, 'instance')
@@ -66,7 +79,8 @@ const ctx = {
   reflect: { provide() {} },
   credentials: {
     resolve: async (ref) => credentials.has(ref) ? { value: credentials.get(ref) } : undefined,
-    set: async (ref, value) => { credentials.set(ref, value); },
+    set: async (ref, value) => { credentials.set(ref, value) },
+    unset: async (ref) => { credentials.delete(ref) },
   },
   logger: console,
 }
@@ -88,14 +102,71 @@ const processes = () => {
   }
 }
 
+/** 消费一次 adapter 流，返回所有 chunk。 */
+async function collect(adapter, options) {
+  const chunks = []
+  for await (const chunk of adapter.stream(options)) chunks.push(chunk)
+  return chunks
+}
+
 if (process.argv[2] === 'login') {
-  console.log('请在浏览器中扫码；成功后等待输出昵称…')
-  const result = await started.result
-  const parsed = JSON.parse(result.access)
-  console.log(`login ok: nickname=${parsed.nickname ?? '(none)'}`)
-  auth.stop()
-  fs.rmSync(scratch, { recursive: true, force: true })
-  fs.rmSync(buildScratch, { recursive: true, force: true })
+  try {
+    console.log('请在浏览器中扫码；成功后等待输出昵称、真实对话与工具调用结果…')
+    const result = await started.result
+    const credential = JSON.parse(result.access)
+    assert.ok(credentials.has(refName), '凭据没有提交到 ctx.credentials')
+    console.log(`login ok: nickname=${credential.nickname ?? '(none)'}`)
+
+    const adapter = new DoubaoAdapter({
+      resolveCredential: async () => credential,
+      refresh: async () => {},
+    })
+
+    // 真实对话：只要上游接受并返回非空正文即可，不绑定具体措辞。
+    const chatChunks = await collect(adapter, {
+      provider: 'doubao',
+      model: '0',
+      system: '只回复一句简短中文确认，不要解释。',
+      messages: [{ role: 'user', content: [{ type: 'text', text: '请回复：豆包链路正常' }] }],
+    })
+    const chatText = chatChunks
+      .filter(chunk => chunk.type === 'text-delta')
+      .map(chunk => chunk.text)
+      .join('')
+      .trim()
+    assert.ok(chatText.length > 0, '真实对话没有返回正文')
+    console.log(`chat ok: ${chatText.slice(0, 120)}`)
+
+    // 真实工具调用：豆包只支持提示词模拟，这里强制模型走一次 tool-call 块。
+    const toolChunks = await collect(adapter, {
+      provider: 'doubao',
+      model: '0',
+      system: '你必须调用 acceptance_echo 工具，参数 text 必须是 "acceptance-ok"。不要输出正文，只发工具调用。',
+      messages: [{ role: 'user', content: [{ type: 'text', text: '执行验收工具调用。' }] }],
+      tools: [{
+        name: 'acceptance_echo',
+        description: '原样回显传入的 text，用于验收工具调用链路。',
+        parameters: {
+          type: 'object',
+          properties: { text: { type: 'string' } },
+          required: ['text'],
+          additionalProperties: false,
+        },
+      }],
+    })
+    const toolCall = toolChunks.find(chunk => chunk.type === 'block-end'
+      && chunk.block?.type === 'tool-call'
+      && chunk.block.name === 'acceptance_echo')
+    assert.ok(toolCall, `模型没有产生 acceptance_echo 工具调用；chunks=${JSON.stringify(toolChunks).slice(0, 500)}`)
+    const args = JSON.parse(toolCall.block.arguments)
+    assert.equal(args.text, 'acceptance-ok')
+    console.log(`tool ok: acceptance_echo(${toolCall.block.arguments})`)
+    console.log('ok  login+chat+tool: human QR login, credential commit, real chat and real tool call passed')
+  } finally {
+    auth.stop()
+    fs.rmSync(scratch, { recursive: true, force: true })
+    fs.rmSync(buildScratch, { recursive: true, force: true })
+  }
   process.exit(0)
 }
 
@@ -115,11 +186,13 @@ try {
     await sleep(100)
   }
   assert.match(pageUrl, /doubao\.com/, `登录页没有打开：${pageUrl}`)
-  assert.equal(auth.cancelLogin(refName), true)
+  const outcome = await auth.cancelLogin(refName)
+  assert.equal(outcome, 'cancelled', `取消应返回 cancelled，实际 ${outcome}`)
   await started.result.catch(() => {})
   await sleep(1_000)
   assert.equal(processes(), '', '取消后浏览器还在')
-  console.log('ok  cancel: login page opened, browser exited, instance-scoped profile created')
+  assert.equal(credentials.has(refName), false, '取消后不应留下凭据')
+  console.log('ok  cancel: login page opened, browser exited, no credential left, instance-scoped profile created')
 } finally {
   auth.stop()
   fs.rmSync(scratch, { recursive: true, force: true })

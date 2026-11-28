@@ -59,6 +59,17 @@ export interface StartedDoubaoLoginFlow {
   close: () => void
 }
 
+/** 取消登录的原子结果：已落盘 / 已取消 / 本来就没有在途流程。 */
+export type DoubaoLoginOutcome = 'cancelled' | 'committed' | 'none'
+
+/** 登录被取消（区别于网络失败、Cookie 失效等真实错误）。 */
+export class DoubaoLoginCancelledError extends Error {
+  constructor(message = '豆包登录已取消') {
+    super(message)
+    this.name = 'DoubaoLoginCancelledError'
+  }
+}
+
 /** cookie 抓取结果。 */
 interface DoubaoCookieCapture {
   cookies: Array<{ name: string; value: string; domain: string }>
@@ -402,6 +413,7 @@ function clearProfile(profileDir: string): void {
 interface ActiveDoubaoLogin {
   controller: AbortController
   settled: Promise<void>
+  phase: 'running' | 'committed' | 'cancelled'
 }
 
 /** 豆包认证服务。 */
@@ -416,6 +428,17 @@ export class DoubaoAuth extends Service {
    * 只能有一个窗口；不同 ref 的 profile 目录已经隔离，不会互相读 Cookie。
    */
   private readonly activeLogins = new Map<string, ActiveDoubaoLogin>()
+  /**
+   * 每个 ref 一条提交/取消的串行队列。
+   *
+   * 取消和凭据落盘都是异步的；如果只做「先查凭据、再删账号」两次独立读，
+   * 登录恰好在这中间提交就会留下孤儿凭据。这里把「取消决定」与「最终提交」
+   * 放进同一个互斥段，谁先进入谁赢：取消先进入 → 提交点看到 cancelled，
+   * 不写凭据；提交先进入 → 取消看到 committed，不删账号。
+   */
+  private readonly loginLocks = new Map<string, Promise<void>>()
+  /** 已提交过的 ref：活动项清掉后，取消仍能认出「已经成功，不要删账号」。 */
+  private readonly committedRefs = new Set<string>()
 
   constructor(ctx: Context, options: DoubaoAuthOptions = {}) {
     const product = options.product ?? DOUBAO
@@ -448,8 +471,10 @@ export class DoubaoAuth extends Service {
     const controller = new AbortController()
     let settle!: () => void
     const settled = new Promise<void>((resolve) => { settle = resolve })
-    const active: ActiveDoubaoLogin = { controller, settled }
+    const active: ActiveDoubaoLogin = { controller, settled, phase: 'running' }
     this.activeLogins.set(options.refName, active)
+    // 同一 ref 新开一轮登录后，旧的「已提交」状态不再代表当前流程。
+    this.committedRefs.delete(options.refName)
     const loginUrl = `${this.product.origin}/chat/`
     const signal = controller.signal
 
@@ -470,9 +495,11 @@ export class DoubaoAuth extends Service {
       }
       signal.throwIfAborted()
       const payload: DoubaoCredential = probe.nickname === undefined ? credential : { ...credential, nickname: probe.nickname }
-      await this.ctx.credentials.set(credentialRef(options.refName), JSON.stringify(payload))
-      return { access: JSON.stringify(payload) }
-    })().finally(() => {
+      return await this.commitCredential(options.refName, active, payload)
+    })().catch((error: unknown) => {
+      if (signal.aborted || active.phase === 'cancelled') throw new DoubaoLoginCancelledError()
+      throw error
+    }).finally(() => {
       settle()
       if (this.activeLogins.get(options.refName) === active) this.activeLogins.delete(options.refName)
     })
@@ -482,21 +509,78 @@ export class DoubaoAuth extends Service {
     return {
       loginUrl,
       result,
-      close: () => { this.cancelLogin(options.refName) },
+      close: () => { void this.cancelLogin(options.refName) },
+    }
+  }
+
+  /** 在 ref 互斥段里执行；队列本身永不 reject，异常由本次调用方接收。 */
+  private async withLoginLock<T>(refName: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.loginLocks.get(refName) ?? Promise.resolve()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const tail = previous.then(() => gate)
+    this.loginLocks.set(refName, tail)
+    await previous
+    try {
+      return await fn()
+    } finally {
+      release()
+      if (this.loginLocks.get(refName) === tail) this.loginLocks.delete(refName)
     }
   }
 
   /**
-   * 取消某个 ref 的在途登录。返回是否真的有一个在途流程被取消。
+   * 最终提交点：与 `cancelLogin` 共用同一把 ref 锁。
    *
-   * 前端关闭登录弹窗 / 超时时调用；必须让浏览器也一起退出，不能只停轮询。
+   * 进入锁后先看 phase：若取消已经先到，绝不写凭据；若本次先到，则落盘并标记
+   * committed。落盘后再检查一次是为了覆盖 `stop()` 这种不经过锁的强制中止。
    */
-  cancelLogin(refName: string): boolean {
-    const active = this.activeLogins.get(refName)
-    if (active === undefined) return false
-    this.activeLogins.delete(refName)
-    active.controller.abort(new Error('用户取消了登录'))
-    return true
+  private async commitCredential(
+    refName: string,
+    active: ActiveDoubaoLogin,
+    payload: DoubaoCredential,
+  ): Promise<{ access: string }> {
+    return this.withLoginLock(refName, async () => {
+      if (active.phase !== 'running') throw new DoubaoLoginCancelledError()
+      const value = JSON.stringify(payload)
+      const key = credentialRef(refName)
+      await this.ctx.credentials.set(key, value)
+      if (active.phase !== 'running') {
+        // 防御性回滚：不经过锁的强制中止也不能留下孤儿凭据。
+        await this.ctx.credentials.unset?.(key)
+        throw new DoubaoLoginCancelledError()
+      }
+      active.phase = 'committed'
+      this.committedRefs.add(refName)
+      return { access: value }
+    })
+  }
+
+  /**
+   * 取消某个 ref 的在途登录。
+   *
+   * 返回 `'cancelled'` 才表示「这次没有提交，可以安全删除占位账号」；
+   * `'committed'` 表示扫码已经完成、凭据已落盘（取消来晚了，账号必须保留）；
+   * `'none'` 表示没有在途流程，也没有已提交凭据。
+   */
+  async cancelLogin(refName: string): Promise<DoubaoLoginOutcome> {
+    return this.withLoginLock(refName, async () => {
+      if (this.committedRefs.has(refName)) return 'committed'
+      const active = this.activeLogins.get(refName)
+      if (active === undefined) {
+        const resolved = await this.ctx.credentials.resolve(credentialRef(refName)).catch(() => undefined)
+        if (resolved !== undefined) {
+          this.committedRefs.add(refName)
+          return 'committed'
+        }
+        return 'none'
+      }
+      if (active.phase === 'committed') return 'committed'
+      if (active.phase === 'cancelled') return 'cancelled'
+      active.phase = 'cancelled'
+      active.controller.abort(new DoubaoLoginCancelledError())
+      return 'cancelled'
+    })
   }
 
   /** 取得 cookie：环境变量 > 浏览器扫码。 */
@@ -581,6 +665,7 @@ export class DoubaoAuth extends Service {
   /** 落盘凭据（手动 cookie / 测试路径）。 */
   async persistLogin(credential: DoubaoCredential, options: { refName: string }): Promise<void> {
     await this.ctx.credentials.set(credentialRef(options.refName), JSON.stringify(credential))
+    this.committedRefs.add(options.refName)
   }
 
   /** 读指定 ref 的凭据。 */
@@ -620,7 +705,8 @@ export class DoubaoAuth extends Service {
   /** 退出时清掉在途登录，避免宿主关闭后还有窗口在等。 */
   stop(): void {
     for (const active of this.activeLogins.values()) {
-      active.controller.abort(new Error('服务已停止'))
+      active.phase = 'cancelled'
+      active.controller.abort(new DoubaoLoginCancelledError('服务已停止'))
     }
     this.activeLogins.clear()
   }

@@ -144,7 +144,7 @@ try {
   if (packAt < 0) products.push(await import('../packages/standalone/channels/business.mjs'))
   for (const [productIndex, product] of products.entries()) await check(`${productIndex === 0 ? '插件' : '独立端'}实际渠道包：OAuth 落定、续期、项目探测与推理共用代理`, async () => {
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-network-'))
-    const keys = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy', 'ALL_PROXY', 'all_proxy', 'DSH_HOME', 'DSH_CHANNEL_PACK_STATE_DIR', 'DSH_OPENAI_GATEWAY_ENABLED', 'QODER_RUNTIME_INFO', 'QODER_MACHINE_TOKEN_PATH']
+    const keys = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy', 'ALL_PROXY', 'all_proxy', 'DSH_HOME', 'DSH_CHANNEL_PACK_STATE_DIR', 'DSH_OPENAI_GATEWAY_ENABLED', 'QODER_RUNTIME_INFO', 'QODER_MACHINE_TOKEN_PATH', 'DSH_DOUBAO_COOKIE']
     const savedEnv = Object.fromEntries(keys.map(key => [key, process.env[key]]))
     for (const key of keys) delete process.env[key]
     process.env.HTTPS_PROXY = 'http://fixture-proxy.invalid:7890'
@@ -190,6 +190,28 @@ try {
         return Response.json(url.includes('/refresh')
           ? { success: true, data: { accessToken: 'workos:fixture-new', refreshToken: 'fixture-refresh', expiresAt: new Date(Date.now() + 3600000).toISOString() } }
           : { device_code: 'fixture-device', user_code: 'FIXTURE', verification_uri: 'https://example.invalid/login', expires_in: 300, interval: 5 })
+      }
+      if (url.startsWith('https://www.doubao.com/passport/account/info/v2/')) {
+        assert.ok(init?.dispatcher, '豆包登录态校验必须携带代理')
+        seen.push({ url })
+        return Response.json({ data: { screen_name: '豆包代理测试' } })
+      }
+      if (url.startsWith('https://www.doubao.com/alice/slot/action_bar_v3/brief_list')) {
+        assert.ok(init?.dispatcher, '豆包模型目录必须携带代理')
+        seen.push({ url })
+        return Response.json({ data: { entry_list: [{
+          action_bar_key: 'coco_deep_thinking',
+          active_switch_conf: { menu_conf_v2: { model_list: { item_list: [{ model_item_key: '0', name: '豆包快速' }] } } },
+        }] } })
+      }
+      if (url.startsWith('https://www.doubao.com/chat/completion')) {
+        assert.ok(init?.dispatcher, '豆包推理必须携带代理')
+        seen.push({ url })
+        const frame = JSON.stringify({ block_type: 10000, block_id: 'fixture-text', content: { text_block: { text: 'doubao-proxy-ok' } } })
+        return new Response(
+          `id:1\nevent:STREAM_MSG_NOTIFY\ndata:${frame}\n\nid:2\nevent:SSE_REPLY_END\ndata:{}\n\n`,
+          { headers: { 'content-type': 'text/event-stream' } },
+        )
       }
       throw new Error('离线测试禁止外部请求')
     }
@@ -241,6 +263,45 @@ try {
       assert.equal(clineLogin.loginUrl, 'https://example.invalid/login')
       await clineLogin.close()
       await clineLogin.result.catch(() => {})
+
+      // 豆包：登录态校验、模型目录、推理三条路径都必须走插件出口。
+      process.env.DSH_DOUBAO_COOKIE = 'sessionid=fixture; sessionid_ss=fixture; sid_tt=fixture; uid_tt=fixture; ttwid=fixture'
+      const doubaoRef = 'DOUBAO_NETWORK_FIXTURE'
+      const doubaoLogin = await ctx.doubaoAuth.startLogin({ refName: doubaoRef })
+      const doubaoLoginResult = await doubaoLogin.result
+      assert.equal(JSON.parse(doubaoLoginResult.access).nickname, '豆包代理测试')
+      delete process.env.DSH_DOUBAO_COOKIE
+      assert.ok(creds.has(doubaoRef), '豆包登录凭据应已提交')
+      await ctx.accountPool.addAccount({
+        id: 'doubao-network-fixture',
+        provider: 'doubao',
+        nickname: '豆包代理测试',
+        enabled: true,
+        credentialRef: doubaoRef,
+        refreshable: false,
+        createdAt: Date.now(),
+      })
+      try {
+        const doubaoAdapter = adapters.get('doubao')
+        const chunks = []
+        for await (const chunk of doubaoAdapter.stream({
+          provider: 'doubao',
+          model: '0',
+          messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+        })) chunks.push(chunk)
+        assert.ok(chunks.some(chunk => chunk.type === 'text-delta' && chunk.text === 'doubao-proxy-ok'))
+        assert.ok(seen.some(row => row.url.includes('/passport/account/info/v2/')), '豆包登录校验未走代理')
+        assert.ok(seen.some(row => row.url.includes('/alice/slot/action_bar_v3/brief_list')), '豆包目录未走代理')
+        assert.ok(seen.some(row => row.url.includes('/chat/completion')), '豆包推理未走代理')
+        // 账号「测试」探测也复用同一出口；裸 fetch 会因缺少 dispatcher 被替身拒绝。
+        const probe = await rpc('account.test', { accountId: 'doubao-network-fixture', modelId: '0' })
+        assert.equal(probe.ok, true, `豆包账号探测未走代理：${probe.message ?? ''}`)
+        assert.ok(seen.filter(row => row.url.includes('/chat/completion')).length >= 2, '豆包账号探测没有发出真实请求')
+      } finally {
+        await ctx.accountPool.removeAccount('doubao-network-fixture')
+        creds.delete(doubaoRef)
+      }
+
       transportCode = 'CERT_HAS_EXPIRED'
       const savedCredential = creds.get(account.credentialRef)
       await assert.rejects(ctx.geminiAuth.refreshAccountCredential(account.credentialRef), error => {

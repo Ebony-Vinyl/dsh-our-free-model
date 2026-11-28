@@ -613,20 +613,48 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 会话（本机浏览器扫码登录），对话是 `/chat/completion` 的私有帧协议，
   // 思考在 `10040` 块里，工具调用只能提示词模拟（见 `doubao-protocol.ts`）。
   // 没有 refresh_token：会话失效只能重新扫码登录。
-  const doubao = new DoubaoAuth(ctx)
+  const doubao = new DoubaoAuth(ctx, { fetchImpl: network.fetch })
+  /**
+   * 「本次实际使用的是哪个豆包池账号」——换号重试时必须跟着更新，否则限流
+   * 标记会记到上一个账号头上，Token 账本也会归错账号。
+   */
+  let activeDoubaoAccountId = ''
   const doubaoAdapter = registerDoubaoLlm(ctx, {
+    fetchImpl: network.fetch,
     credentialRef: credentialRef(DOUBAO.defaultCredentialRef),
     resolveCredential: async (modelId?: string) => {
       const available = await pool.getAvailableAccount(DOUBAO.id, modelId ?? '')
+      activeDoubaoAccountId = available?.entry.id ?? ''
       if (available) {
         reportLedgerAccount(DOUBAO.id, available.entry.id)
         // `StoredTokenCredential` 是宿主凭据的通用壳；豆包凭据的形状由本模块
         // 解析时校验（`parseDoubaoCredential`），故这里显式跨过类型边界。
         return available.credential as unknown as DoubaoCredential
       }
+      // 账号池里没有任何可选账号时，先区分「全部限流」与「确实没登录」，
+      // 否则用户会照着「重新登录」去修一个完全无关的问题。
+      throwIfAllAccountsRateLimited(DOUBAO, modelId, 15 * 60_000)
       const resolved = await ctx.credentials.resolve(credentialRef(DOUBAO.defaultCredentialRef))
       if (!resolved) return undefined
       return parseDoubaoCredential(resolved.value).credential
+    },
+    currentAccountId: () => activeDoubaoAccountId,
+    nextAccount: async (modelId: string, tried: ReadonlySet<string>) => {
+      const next = await pool.getAvailableAccount(DOUBAO.id, modelId, tried)
+      if (!next) {
+        // 走到这里说明本次候选已经耗尽；若原因是限流，给出明确的全限流文案。
+        throwIfAllAccountsRateLimited(DOUBAO, modelId, 15 * 60_000)
+        return undefined
+      }
+      activeDoubaoAccountId = next.entry.id
+      reportLedgerAccount(DOUBAO.id, next.entry.id)
+      return {
+        accountId: next.entry.id,
+        credential: next.credential as unknown as DoubaoCredential,
+      }
+    },
+    markLimited: async (accountId: string, modelId: string, resetAtMs: number) => {
+      await pool.updateModelRateLimit(accountId, modelId, resetAtMs)
     },
     refresh: async (accountId?: string) => {
       // 豆包永远不可续期：这个方法存在只为满足适配器接口；调用即抛终态错误。

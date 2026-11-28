@@ -49,11 +49,6 @@ export interface DoubaoCredential {
 /** 认证必需的 4 个 cookie；缺任何一个都不算登录成功。 */
 export const DOUBAO_CORE_COOKIES = ['sessionid', 'sessionid_ss', 'sid_tt', 'uid_tt'] as const
 
-/** 客户端登录后通常会下发的完整 cookie 集合（用于等待抗风控项）。 */
-export const DOUBAO_EXTRA_COOKIES = [
-  'sid_guard', 'ttwid', 'odin_tt', 'passport_csrf_token', 's_v_web_id',
-] as const
-
 /** cookie 归属域：passport 与业务站点不同域，但同属这一组。 */
 export const DOUBAO_COOKIE_DOMAIN_RE = /(^|\.)(doubao|bytedance|zijieapi)\.com$/i
 
@@ -909,7 +904,7 @@ export function parseDoubaoNickname(payload: unknown): string | undefined {
 }
 
 /** 上游失败的语义分类。 */
-export type DoubaoFailureKind = 'auth' | 'quota' | 'rate' | 'content' | 'server' | 'transport' | 'truncated' | 'client'
+export type DoubaoFailureKind = 'auth' | 'quota' | 'rate' | 'risk' | 'content' | 'server' | 'transport' | 'truncated' | 'client'
 
 /** HTTP/业务码 → 语义分类 + 给用户看的文案。 */
 export function classifyDoubaoFailure(input: {
@@ -929,7 +924,8 @@ export function classifyDoubaoFailure(input: {
   const message = input.message ?? ''
   if (code !== undefined) {
     if (code === 710022004) {
-      return { kind: 'rate', message: '豆包风控拦截（710022004）。请停止重试并等待风控缓解；如果网页出现人机验证，先在网页完成验证。插件不绕过风控。' }
+      // 风控/设备校验：换号或重发同一请求都不会恢复，必须停在用户侧处理。
+      return { kind: 'risk', message: '豆包风控拦截（710022004）。这是终态：不要重试；请先在豆包网页完成人机验证并等待限制缓解。插件不绕过风控。' }
     }
     if (code === 710012001) {
       return { kind: 'auth', message: '豆包会话已失效（710012001）。请在豆包卡片里重新登录一次。' }
@@ -940,6 +936,12 @@ export function classifyDoubaoFailure(input: {
   }
   if (input.status === 401 || input.status === 403) {
     return { kind: 'auth', message: `豆包拒绝了这次请求（HTTP ${input.status}），会话可能已过期，请重新登录。` }
+  }
+  if (input.status === 429) {
+    return { kind: 'rate', message: '豆包限流（HTTP 429）。可以换一个账号或等待冷却后再试。' }
+  }
+  if (input.status === 402) {
+    return { kind: 'quota', message: '豆包额度已用尽（HTTP 402）。请等待额度重置或换账号。' }
   }
   if (/content|censor|审核|安全/i.test(message)) {
     return { kind: 'content', message: `豆包内容审核拦截了这条消息：${message}` }

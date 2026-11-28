@@ -144,6 +144,8 @@ export interface ProbeDeps {
   probe?: (entry: ProviderAccountEntry, modelId: string) => Promise<ProbeModelResult>
   /** 单次探测超时；默认 {@link PROBE_TIMEOUT_MS}。 */
   timeoutMs?: number
+  /** 渠道出网实现；豆包等适配器必须复用插件出口，不能回落裸 fetch。 */
+  fetcher?: typeof fetch
 }
 
 /**
@@ -169,6 +171,7 @@ async function probeWithAdapter(
   credential: ProbeCredential,
   modelId: string,
   timeoutMs: number,
+  fetcher?: typeof fetch,
 ): Promise<ProbeModelResult> {
   if (!isSupportedProvider(entry.provider)) throw new Error('provider-unsupported: 不支持此渠道')
   // 客户端要显示耗时，而它此前一直读 `value.ms` —— 服务端从没返回过这个字段，
@@ -343,6 +346,7 @@ async function probeWithAdapter(
       credentialRef: ref,
       resolveCredential: async () => parsed.credential,
       refresh: async () => {},
+      ...fetcher === undefined ? {} : { fetchImpl: fetcher },
       product: DOUBAO,
     })
   } else {
@@ -388,13 +392,13 @@ async function probeWithAdapter(
 }
 
 /** 默认探测实现：解析该账号凭据后用真实适配器发请求。 */
-function makeDefaultProbe(pool: ProbePool, timeoutMs: number) {
+function makeDefaultProbe(pool: ProbePool, timeoutMs: number, fetcher?: typeof fetch) {
   return async (entry: ProviderAccountEntry, modelId: string): Promise<ProbeModelResult> => {
     const credential = await pool.resolveCredentialForAccount(entry.id)
     if (credential === undefined) {
       return { modelId, ok: false, message: '无法确认：凭据不可用' }
     }
-    return probeWithAdapter(entry, credential, modelId, timeoutMs)
+    return probeWithAdapter(entry, credential, modelId, timeoutMs, fetcher)
   }
 }
 
@@ -422,7 +426,7 @@ export async function retestAccount(
   }
   if (modelIds.length === 0) return result
 
-  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS)
+  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS, deps.fetcher)
   for (const modelId of modelIds) {
     const outcome = await probe(entry, modelId)
     if (outcome.ok) result.cleared.push(modelId)
@@ -590,7 +594,7 @@ export async function testAccount(
     return { accountId, modelId, ok: false, message: `账号 ${accountId} 不存在` }
   }
 
-  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS)
+  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS, deps.fetcher)
   let outcome: ProbeModelResult
   try {
     outcome = await probe(entry, modelId)
