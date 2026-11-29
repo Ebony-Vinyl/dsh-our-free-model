@@ -510,11 +510,15 @@ export async function egressFetch(url, init) {
       try {
         response = await attempt(exit)
       } catch (error) {
+        // A caller abort is the request ending, not the exit failing, and a
+        // lane-configuration refusal (no Bun, a dead relay) is not about this
+        // exit either — re-walking would only repeat it. Neither may spend the
+        // exit's transport cooldown: a user pressing stop once would otherwise
+        // pull a healthy exit out of the pool for a full cooldown window
+        // (#979), and repeated cancellations would drain it entirely.
+        if (error?.laneConfig === true || init?.signal?.aborted === true || error?.name === 'AbortError') throw error
         noteLaneExitResult(exit, undefined)
         lastError = error
-        // A lane-configuration refusal (no Bun, a dead relay) is not about this
-        // exit; re-walking would only repeat it.
-        if (error?.laneConfig === true) throw error
         if (index + 1 < poolExits.length) continue
         throw error
       }

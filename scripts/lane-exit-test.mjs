@@ -362,6 +362,50 @@ await check('cancelling a turn stops waiting on a pooled exit', async () => {
   }
 })
 
+await check('a caller abort is the turn ending, not the exit failing', async () => {
+  const slow = await startProxy({ status: 200, delayMs: 5000 })
+  try {
+    setFreeLaneProxies([slow.url])
+    setFreeLaneMaxTries(3)
+    clearLaneExits()
+    const controller = new AbortController()
+    const pending = egressFetch(LANE_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-opencode-session': 'ses_abort_cool' },
+      body: '{}',
+      redirect: 'error',
+      signal: controller.signal,
+    })
+    const deadline = Date.now() + 8000
+    while (slow.state.requests === 0) {
+      if (Date.now() > deadline) throw new Error('the slow exit never received the request')
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    controller.abort(new Error('the user cancelled the turn'))
+    await assert.rejects(pending)
+    const [exit] = freeLaneExitSnapshot()
+    assert.equal(exit.coolingMs, 0, 'one user cancellation must not cool a healthy exit')
+    // The exit stays in the pool: the next turn dials it again.
+    const next = new AbortController()
+    const pending2 = egressFetch(LANE_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-opencode-session': 'ses_after_abort' },
+      body: '{}',
+      redirect: 'error',
+      signal: next.signal,
+    })
+    const deadline2 = Date.now() + 8000
+    while (slow.state.requests < 2) {
+      if (Date.now() > deadline2) throw new Error('the aborted exit was not dialled again')
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    next.abort()
+    await assert.rejects(pending2)
+  } finally {
+    await slow.close()
+  }
+})
+
 console.log('\n=== 3. a non-exit failure is not retried on another exit ===')
 
 await check('a 400 from the upstream is returned without walking the pool', async () => {
