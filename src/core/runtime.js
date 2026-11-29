@@ -279,7 +279,9 @@ export function createModelRuntime({
     if (code === CODE.region) recordPassiveResult(entry.id, STATE.regionBlocked)
   }
 
+  const sessionFor = seed => sessionForConversation(seed, { storePath: typeof settings.file === 'string' ? path.join(path.dirname(settings.file), 'session-map.json') : undefined })
   const adapter = new FreeModelAdapter({
+    sessionForConversation: sessionFor,
     state,
     resolveImage,
     subscriptionRuntime,
@@ -434,7 +436,7 @@ export function createModelRuntime({
     if (disposed) return { data: [] }
     const started = Date.now()
     const listing = await getJson('/inference/v1/models', {
-      session: sessionForConversation('catalog:our-free-model'),
+      session: sessionFor('catalog:our-free-model'),
       attributionUserAgent,
       signal: lifetime.signal,
     })
