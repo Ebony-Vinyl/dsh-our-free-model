@@ -257,7 +257,7 @@ test('unknown adapters/kinds, private output, unowned refs and schema versions f
   register(operation, { create: async () => ({ state: 'succeeded', output: {}, resources: [{ id: 'forged' }] }) })
   await assert.rejects(operation.create(request(), options), code('RESOURCE_NOT_OWNED'))
   const root = await directory(t)
-  await fs.mkdir(path.join(root, 'jobs')); await fs.writeFile(path.join(root, 'jobs', 'fixture.json'), '{"schemaVersion":2}')
+  await fs.mkdir(path.join(root, 'jobs'), { mode: 0o700 }); await fs.writeFile(path.join(root, 'jobs', 'fixture.json'), '{"schemaVersion":2}', { mode: 0o600 })
   await assert.rejects(openOperations({ directory: root, authorize: () => true }), code('OPERATION_VERSION_NOT_READY'))
 })
 

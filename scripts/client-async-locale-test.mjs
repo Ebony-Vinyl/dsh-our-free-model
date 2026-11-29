@@ -4,7 +4,7 @@ import test from 'node:test'
 import vm from 'node:vm'
 
 const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  .replace('exports.__test = {', 'exports.__test = { ModelWorkspace, useAsync,')
+  .replace('exports.__test = {', 'exports.__test = { OptionalWorkbenchPanel, useAsync,')
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const nodes = tree => Array.isArray(tree) ? tree.flatMap(nodes)
   : tree && typeof tree === 'object' ? [tree, ...nodes(tree.children)] : []
@@ -60,7 +60,7 @@ function mount(fetch = () => { throw new Error('unexpected fetch') }) {
   }
   const document = { baseURI: 'http://offline.invalid/', documentElement: { lang: 'en', parentElement: null } }
   vm.runInNewContext(source, {
-    window, document, navigator: { language: 'en' }, URL, AbortController, setTimeout, clearTimeout, fetch,
+    window, document, navigator: { language: 'en' }, URL, AbortController, setTimeout, clearTimeout, setInterval, clearInterval, fetch,
     MutationObserver: class { observe() {} disconnect() {} },
   }, { filename: 'client.js', timeout: 3000 })
   const exposed = record.factory(name => name === 'react-dom'
@@ -173,66 +173,57 @@ test('synchronous loader errors use the same error state', async () => {
 })
 
 function workspaceFixture() {
-  const requests = []
-  const app = mount((url, options) => {
-    assert.match(url, /^\/api\/our-free-model\/engine\/(start|refresh)$/)
-    assert.equal(options.method, 'POST')
-    const next = deferred(); requests.push(next); return next.promise
-  })
+  const requests = [], app = mount()
+  const request = (path, input) => { const next = deferred(); requests.push({ ...next, path, input }); return next.promise }
   let reloads = 0
-  const summary = { reload: () => { reloads++ } }
-  const render = language => app.render(app.ModelWorkspace, {
-    t: Object.assign(key => app.DICT[language][key], { locale: language }), summary,
+  const render = language => app.render(app.OptionalWorkbenchPanel, {
+    t: Object.assign(key => app.DICT[language][key], { locale: language }),
+    summary: { reload: () => { reloads++ } }, request,
   })
   render('en'); app.commit()
   return { app, requests, render, reloads: () => reloads }
 }
-
-for (const switchWhilePending of [false, true]) {
-  test(`workspace startup failure translates on render (switch while pending: ${switchWhilePending})`, async () => {
-    const { app, requests, render } = workspaceFixture()
-    if (switchWhilePending) { render('zh'); app.commit() }
+const readySnapshot = () => ({ status: { ready: true, state: 'ready', enabled: true }, versions: [], readiness: { state: 'READY' } })
+for (const pending of [false, true]) test(`workbench status errors translate on render (pending: ${pending})`, async () => {
+  const { app, requests, render } = workspaceFixture()
+  try {
+    assert.equal(requests[0].path, '/engine/optional')
+    if (pending) { render('zh'); app.commit() }
     requests[0].reject(new Error('synthetic raw diagnostic')); await tick()
-    const chinese = render('zh'); app.commit()
-    assert.ok(text(alert(chinese)).includes('工作台启动失败'))
-    assert.ok(text(alert(chinese)).includes('synthetic raw diagnostic'))
-    const english = render('en'); app.commit()
-    assert.ok(text(alert(english)).includes('Workspace could not start'))
-    assert.ok(text(alert(english)).includes('synthetic raw diagnostic'))
-    assert.equal(requests.length, 1, 'locale changes must not restart the workspace')
+    for (const language of ['zh', 'en']) {
+      const tree = render(language); app.commit()
+      assert.ok(text(alert(tree)).includes(app.DICT[language]['engine.requestFailed']))
+      assert.ok(text(alert(tree)).includes('synthetic raw diagnostic'))
+    }
+    assert.equal(requests.length, 1)
     assert.equal(app.storageWrites(), 0)
-    app.unmount()
-  })
-}
-
-test('workspace refresh errors retranslate and preserve raw HTTP diagnostics', async () => {
-  const { app, requests, render, reloads } = workspaceFixture()
-  requests[0].resolve({ ok: true, text: async () => '{}' }); await tick()
-  const ready = render('en'); app.commit()
-  nodes(ready).find(node => node.props['aria-label'] === app.DICT.en['engine.refresh']).props.onClick()
-  requests[1].resolve({ ok: false, status: 503, text: async () => JSON.stringify({ error: 'raw server 原因 <detail>' }) }); await tick()
-  assert.ok(text(alert(render('en'))).includes('Workspace could not start'))
-  const chinese = render('zh'); app.commit()
-  assert.ok(text(alert(chinese)).includes('工作台启动失败'))
-  assert.ok(text(alert(chinese)).includes('raw server 原因 <detail>'))
-  assert.equal(requests.length, 2)
-  assert.equal(reloads(), 1)
-  assert.equal(app.storageWrites(), 0)
-  app.unmount()
+  } finally { app.unmount() }
 })
-
-test('workspace startup retry clears the error and retains its existing success behavior', async () => {
-  const { app, requests, render, reloads } = workspaceFixture()
-  requests[0].reject(new Error('first attempt')); await tick()
-  const failed = render('zh'); app.commit()
-  nodes(failed).find(node => node.props.kind === 'primary').props.onClick()
-  render('zh'); app.commit()
-  assert.equal(alert(render('zh')), undefined)
-  requests[1].resolve({ ok: true, text: async () => '{}' }); await tick()
-  const ready = render('zh'); app.commit()
-  assert.ok(nodes(ready).some(node => node.type === 'iframe'))
-  assert.equal(alert(ready), undefined)
-  assert.equal(reloads(), 1)
-  assert.equal(app.storageWrites(), 0)
-  app.unmount()
+test('workbench refresh errors retranslate and preserve raw HTTP diagnostics', async () => {
+  const { app, requests, render } = workspaceFixture()
+  try {
+    requests[0].resolve(readySnapshot()); await tick()
+    const tree = render('en'); app.commit()
+    nodes(tree).find(node => node.props['aria-label'] === app.DICT.en['engine.refresh']).props.onClick()
+    assert.equal(requests[1].path, '/engine/refresh')
+    requests[1].reject(new Error('raw server 原因 <detail>')); await tick()
+    for (const language of ['en', 'zh']) {
+      const failure = text(alert(render(language))); app.commit()
+      assert.ok(failure.includes(app.DICT[language]['engine.failed']))
+      assert.ok(failure.includes('raw server 原因 <detail>'))
+    }
+  } finally { app.unmount() }
+})
+test('workbench status retry clears error and restores the ready frame', async () => {
+  const { app, requests, render } = workspaceFixture()
+  try {
+    requests[0].reject(new Error('first attempt')); await tick()
+    const failed = render('zh'); app.commit()
+    nodes(failed).find(node => node.children.includes(app.DICT.zh['engine.refreshStatus'])).props.onClick()
+    requests[1].resolve(readySnapshot()); await tick()
+    const tree = render('zh'); app.commit()
+    assert.equal(alert(tree), undefined)
+    assert.ok(nodes(tree).some(node => node.type === 'iframe'))
+    assert.equal(app.storageWrites(), 0)
+  } finally { app.unmount() }
 })

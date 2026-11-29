@@ -244,7 +244,7 @@ function dispose() {
 }
 try {
   fs.mkdirSync(pkgDir, { recursive: true })
-  for (const rel of ['index.js', 'src', 'adapter', 'package.json']) {
+  for (const rel of ['index.js', 'src', 'adapter', 'package.json', 'packages/plugin-sdk']) {
     fs.cpSync(new URL(`../${rel}`, import.meta.url), path.join(pkgDir, rel), { recursive: true })
   }
   const pkgFile = path.join(pkgDir, 'package.json')

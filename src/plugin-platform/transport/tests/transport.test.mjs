@@ -503,7 +503,7 @@ test('trusted HTTP failure classification reads bounded JSON and preserves trans
   assert.equal(observed[0].endpointId, 'fixture-provider.chat')
   assert.equal(observed[0].status, 403)
   assert.deepEqual(observed[0].diagnostic, { code: 810000, message: `private diagnostic ${diagnosticSecret}` })
-  assert.equal(Object.hasOwn(observed[0], 'headers'), false)
+  assert.equal(observed[0].headers['content-type'], 'application/problem+json')
   assert.equal(Object.hasOwn(observed[0], 'url'), false)
 
   const callsBefore = observed.length
