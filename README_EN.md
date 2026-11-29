@@ -39,7 +39,7 @@
 
 | Getting started | Features | Development and community |
 | :--- | :--- | :--- |
-| [Download](#download)<br />[What this is](#what-this-is)<br />[Core capabilities](#core-capabilities)<br />[Quick start](#quick-start)<br />[Where the models come from](#where-the-models-come-from) | [Interface](#interface)<br />[Feature guide](docs/features.md)<br />[Known limitations](#known-limitations)<br />[Network and privacy](#network-and-privacy) | [Development and contributing](#development-and-contributing)<br />[Contributors](#contributors)<br />[Documentation index](docs/README.md)<br />[License](#license)<br />[Thanks](#thanks)<br />[Star history](#star-history) |
+| [Download](#download)<br />[What this is](#what-this-is)<br />[Core capabilities](#core-capabilities)<br />[Quick start](#quick-start)<br />[Where the models come from](#where-the-models-come-from) | [Interface](#interface)<br />[Feature guide](docs/features.md)<br />[Known limitations](#known-limitations)<br />[Network and privacy](#network-and-privacy) | [Development and contributing](#development-and-contributing)<br />[Contributors](#contributors)<br />[Documentation index](docs/README.md)<br />[License](#license)<br />[Thanks](docs/acknowledgements.md)<br />[Star history](#star-history) |
 
 ## Download
 
@@ -240,28 +240,7 @@ This repository's own code is MIT; see [LICENSE](LICENSE). Third-party component
 
 This project is an independent plugin with no affiliation, endorsement or sponsorship from any model provider.
 
-## Thanks
-
-Thanks to [Jet (iJetLi)](https://gitee.com/iJetLi) for the channel pack
-(`vendor/channel-pack/`, MIT) — the login flows, account pools and local gateway
-for all ten built-in account channels come from it; its LICENSE and NOTICE.md
-sit in that directory.
-
-Thanks also to:
-
-- [models.dev](https://github.com/anomalyco/models.dev) (MIT) — model windows, output ceilings and thinking tiers. The catalogue data is used under MIT; the full text is in [LICENSE](LICENSE).
-- [9router](https://github.com/decolua/9router) (MIT) — origin of the eight evidence scripts under `scripts/probes/`. Those eight files are byte-for-byte copies with only the probe base URL changed; each carries its MIT attribution in the file header and the full licence is in [LICENSE](LICENSE). They import 9router's own modules, so they run only inside that project's checkout, and they are not part of the release set.
-- [magpie-muse-web](https://github.com/JohnWangggg/magpie-muse-web) (no SPDX licence declared upstream) — upstream of the `muse-web` bridge extension.
-
-**The following projects are historical implementation sources or compatibility references.** Replacement records do not by themselves erase provenance or settle licence obligations:
-
-- [opencode2api](https://github.com/jasonxu114514/opencode2api) (GPL-3.0) — historical free-lane request-shaping source. The [maintenance notes](src/o2a/SYNC.md) and [asset provenance](docs/opencode-assets.md) record the current replacement status and assets generated from [sst/opencode](https://github.com/sst/opencode) (MIT). The maintainers read the earlier source and make no clean-room claim.
-- [free-claude-code](https://github.com/Alishahryar1/free-claude-code) (AGPL-3.0-only) — historical provider-directory and local-answer source. Persisted keys and manual compatibility records retain their source history; the entire directory cannot be described as rebuilt from current official sources. See [provider compatibility](docs/provider-compatibility.md) and the [replacement record](docs/verification/2026-11-18-independent-core.md).
-- [trae-mate](https://github.com/luckymiaow/trae-mate) (MIT) — an early reference for the TRAE check-in flow, since rewritten.
-- [dsh-cline-pass](https://github.com/codeOct/dsh-cline-pass) (MIT) — an early reference for Cline quota and request logging, since rewritten.
-- [rtk](https://github.com/rtk-ai/rtk) (CLI Apache-2.0, engine BUSL-1.1) — the earliest reference for the tool-output filters. `src/token-saver/compact/` has been rewritten in full; only RTK's output markers and thresholds remain, because those markers are a wire format a model has been trained to read — changing them would change model behaviour rather than make the code more original. The replacement scope is in the [2.8.6 verification notes](docs/verification/2026-11-18-independent-core.md).
-
-The root MIT licence covers only the code OFM wrote. The components and data still in use are provided under their own licences, whose full terms govern. This list is a provenance record and does not change any component's licence.
+Per-component provenance and credit records are in [acknowledgements](docs/acknowledgements.md).
 
 ## Community and support
 
