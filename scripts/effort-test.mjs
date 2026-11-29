@@ -216,6 +216,34 @@ check('and with no fallback it respects the free serving-lane ceiling', budgetFo
     const text = chunks.filter(c => c.type === 'text-delta').map(c => c.text).join('')
     check('ordinary markup passes untouched', text, '普通 <div> 标签和结尾的孤立 < 保留')
   })()
+  await (async () => {
+    // A '<' that happens to be the stream's last character is held back as an
+    // opening prefix and can never be resolved by a later delta. The close
+    // flush has to spill it: dropping it loses the user's text for nothing
+    // (#983).
+    const frames = [
+      '{"choices":[{"index":0,"delta":{"content":"the answer is 5 <"}}]}',
+      '{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}',
+      'data: [DONE]',
+    ]
+    const chunks = []
+    for await (const chunk of readStream(frames, 'chat', new Map())) chunks.push(chunk)
+    const text = chunks.filter(c => c.type === 'text-delta').map(c => c.text).join('')
+    check('a trailing < at the very end of the stream is spilled, not dropped', text, 'the answer is 5 <')
+  })()
+  await (async () => {
+    // A tail that carries the full opening is a partial DSML tag: the close
+    // flush keeps dropping it, the deliberate trade the module comment names.
+    const frames = [
+      '{"choices":[{"index":0,"delta":{"content":"before <｜DSML｜ calls"}}]}',
+      '{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}',
+      'data: [DONE]',
+    ]
+    const chunks = []
+    for await (const chunk of readStream(frames, 'chat', new Map())) chunks.push(chunk)
+    const text = chunks.filter(c => c.type === 'text-delta').map(c => c.text).join('')
+    check('a partial DSML tag cut at the end of the stream stays dropped', text, 'before ')
+  })()
 }
 
 await stub.close()
