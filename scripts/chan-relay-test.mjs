@@ -43,6 +43,16 @@ const gateway = http.createServer((req, res) => {
     seenRequests.push({ method: req.method, url: req.url, headers: req.headers, body: Buffer.concat(chunks) })
     seenAuthorization = String(req.headers.authorization ?? '')
     seenHopHeader = req.headers['x-ofm-chan-relay-hop']
+    // A gateway that dies mid-stream: headers flushed, half an SSE chunk out,
+    // then the socket is destroyed. The relayed client must not hang on the
+    // corpse of the connection. Triggered by a marker header so the other
+    // checks' ordinary chat-completions answers are untouched.
+    if (req.headers['x-reset-mid-stream'] === '1') {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write('data: {"partial":true}\n\n')
+      setTimeout(() => res.socket.destroy(), 50)
+      return
+    }
     if (req.headers.authorization !== 'Bearer gw-secret') {
       res.writeHead(401, { 'content-type': 'application/json' })
       res.end('{"error":"unauthorized"}')
@@ -131,6 +141,18 @@ response = await call('/admin/whatever', { authorization: 'Bearer relay-key' })
 check('a non-model path is 404 before anything is forwarded', response.status, 404)
 response = await call('/v1/models', { authorization: 'Bearer relay-key', 'x-ofm-chan-relay-hop': '1' })
 check('a request that already hopped once is refused', response.status, 508)
+
+// The gateway resets its socket after flushing headers and half a chunk. The
+// relayed client must observe an error (or a close) instead of waiting forever
+// on a connection that will never carry another byte.
+{
+  const outcome = await Promise.race([
+    request(relay.port, { route: '/v1/chat/completions', headers: { authorization: 'Bearer relay-key', 'x-reset-mid-stream': '1' } }),
+    new Promise(resolve => setTimeout(() => resolve({ hung: true }), 4000)),
+  ])
+  check('a mid-stream upstream reset does not strand the relayed client',
+    outcome?.hung === true ? 'hung past 4s' : (outcome.error !== undefined || outcome.status === 200), true)
+}
 
 // ── the Chat Completions developer-role fold ────────────────────────────────
 const jsonHeaders = { authorization: 'Bearer relay-key', 'content-type': 'application/json' }
