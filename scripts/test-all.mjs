@@ -82,6 +82,15 @@ const suites = [
   ['chan-relay', 'chan-relay-test.mjs', []],
   ['channel-pack', 'channel-pack-test.mjs', []],
   ['channel-pack-gate', 'channel-pack-gate-test.mjs', []],
+  // `pack.js` is generated from `vendor/channel-pack/src`, so a source-level fix
+  // that is never rebuilt ships the previous logic. A check, not a build: CI has
+  // to fail instead of rewriting a tracked artifact.
+  ['channel-pack-build', 'build-channel-pack.mjs', ['--check']],
+  // `packages/standalone/channels/business.mjs` is generated from `pack.js`. When
+  // it goes stale the desktop app and the standalone service keep running the
+  // previous bundle while every source-level suite passes — exactly how the
+  // Qoder WASM double free (#895) survived its own fix.
+  ['standalone-channels-build', 'build-standalone-channels.mjs', ['--check']],
   ['auto-checkin-tick', 'auto-checkin-tick-test.mjs', []],
   ['channel-source', 'channel-pack-test.mjs', ['--source', '--channels-only']],
   ['channel-network', 'channel-network-test.mjs', []],
@@ -188,6 +197,22 @@ const suites = [
   ['plugin-bench-ui', 'plugin-bench-ui-test.mjs', []],
   ['gateway-source', 'gateway-source-test.mjs', []],
   ['gateway-disconnect', 'gateway-disconnect-test.mjs', []],
+  // MiniMax was the only refreshable channel whose adapter neither named the
+  // account to renew nor recovered from a 401, so "自动续期" silently renewed
+  // whichever account the pool considered default — or nothing at all.
+  ['minimax-refresh', 'minimax-refresh-test.mjs', []],
+  // Qoder and Qoder CN could not serve a single turn: the adapter's `resolveUid`
+  // hook (userinfo → uid → write back) was never supplied by the host, so any
+  // credential without a `uid` from the device-code poll threw MISSING_CREDENTIAL.
+  ['qoder-uid', 'qoder-uid-test.mjs', []],
+  // #910 (B): qoder / qodercn / trae / lobsterai / loomy / raccoon / minimax /
+  // zcode were never wired into the channel egress layer, so the plugin's proxy
+  // outlet was bypassed on machines that need one.
+  ['channel-fetcher-wiring', 'channel-fetcher-wiring-test.mjs', []],
+  // #895: the Qoder WASM glue must not free its input strings (the exports take
+  // them by ownership), and the generated standalone bundle must still carry
+  // that fix — a stale artifact is how the regression reached users twice.
+  ['qoder-wasm-ownership', 'qoder-wasm-ownership-test.mjs', []],
   ['standalone-nav', 'standalone-nav-test.mjs', []],
 ].filter(([name]) => (mode === 'contributor' ? !['manifest', 'release'].includes(name)
   : mode === 'release' ? releaseSuites.has(name) : true)
