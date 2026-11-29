@@ -62,14 +62,28 @@ jobs:
           asset="Our.Free.Model_${version}_x64-setup.exe"
           cp "$exe" "$asset"
           sha=$(sha256sum "$asset" | awk '{print $1}')
-          # 改写 SHA256SUMS：只替换安装包那一行，其余资产的哈希保持原样。
+
+          # The bare plugin tarball is what README's manual install path points
+          # at (`file:./vendor/dsh-our-free-model-<version>.tgz`), so every tag
+          # build must ship it beside the installer. v2.9.1 and v2.9.2 went out
+          # without it because only the installer was uploaded here; the gap is
+          # invisible until someone follows the README on a fresh machine.
+          # `npm pack` on this tree produces the bare name with private:true —
+          # the scoped npm-channel artifact is a separate rename (publish-scoped).
+          tarball="dsh-our-free-model-${version}.tgz"
+          npm pack --silent --pack-destination . >/dev/null
+          test -f "$tarball"
+          tarball_sha=$(sha256sum "$tarball" | awk '{print $1}')
+
+          # 改写 SHA256SUMS：只替换安装包与 tarball 那两行，其余资产的哈希保持原样。
           gh release download "$RELEASE_TAG" -p SHA256SUMS -O SHA256SUMS.prev || true
           if [ -f SHA256SUMS.prev ]; then
-            grep -v 'setup\.exe' SHA256SUMS.prev > SHA256SUMS || true
+            grep -vE 'setup\.exe|dsh-our-free-model-.*\.tgz' SHA256SUMS.prev > SHA256SUMS || true
             rm SHA256SUMS.prev
           else
             : > SHA256SUMS
           fi
+          echo "$tarball_sha *$tarball" >> SHA256SUMS
           echo "$sha *$asset" >> SHA256SUMS
-          gh release upload "$RELEASE_TAG" "$asset" SHA256SUMS --clobber
-          echo "published $asset ($sha) to $RELEASE_TAG"
+          gh release upload "$RELEASE_TAG" "$asset" "$tarball" SHA256SUMS --clobber
+          echo "published $asset ($sha) and $tarball ($tarball_sha) to $RELEASE_TAG"
