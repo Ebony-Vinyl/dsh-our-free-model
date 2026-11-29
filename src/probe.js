@@ -183,15 +183,21 @@ function stateOf(error) {
  * Resolve the public address the gateway will see, plus its country when an echo
  * discloses one. Fail-open: an absent answer simply means "no egress signal".
  */
-export async function detectEgress({ signal, timeoutMs = 8000 } = {}) {
+export async function detectEgress({ signal, timeoutMs = 8000, fetchImpl = egressFetch } = {}) {
   for (const source of ECHO_SOURCES) {
+    // The caller's stop is a verdict of its own: once it fires, later echo
+    // sources must not be dialled at all, not merely abandoned mid-flight.
+    if (signal?.aborted) return undefined
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     timer.unref?.()
-    const relayAbort = () => controller.abort()
-    signal?.addEventListener('abort', relayAbort, { once: true })
     try {
-      const response = await egressFetch(source.url, { signal: controller.signal, redirect: 'error', headers: { accept: 'application/json' } })
+      // Combining — rather than borrowing a listener — also covers the order
+      // where the caller was already stopped before this listener registered:
+      // an abort event fires once, so a listener added afterwards never runs
+      // and this source would have waited out its whole timeout for nothing.
+      const relay = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal
+      const response = await fetchImpl(source.url, { signal: relay, redirect: 'error', headers: { accept: 'application/json' } })
       if (!response.ok) continue
       const payload = await response.json()
       const ip = source.pick(payload)
@@ -203,9 +209,7 @@ export async function detectEgress({ signal, timeoutMs = 8000 } = {}) {
     } finally {
       // The deadline has to outlive the response head: response.json() is where
       // a slow echo used to stall past the 8s budget and freeze the probe loop.
-      // And the caller's signal only borrowed this listener for this attempt.
       clearTimeout(timer)
-      signal?.removeEventListener('abort', relayAbort)
     }
   }
   return undefined
