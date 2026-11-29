@@ -234,7 +234,12 @@ export function toChatMessages(messages, resolveImage, warnings) {
             })
           }
         }
-        if (!text && calls.length === 0) break
+        // An assistant turn that produced nothing but reasoning still has to
+        // reach the wire: dropping it here erased the very reasoning_content
+        // the docstring promises to preserve (thinking models whose visible
+        // answer was empty), and the model lost its own previous-turn chain of
+        // thought on every later turn of the conversation.
+        if (!text && calls.length === 0 && typeof message.reasoning_content !== 'string') break
         const entry = { role: 'assistant', content: text || null }
         if (typeof message.reasoning_content === 'string') entry.reasoning_content = message.reasoning_content
         if (calls.length > 0) entry.tool_calls = calls
