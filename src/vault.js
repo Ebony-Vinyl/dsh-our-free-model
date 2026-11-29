@@ -1,21 +1,29 @@
 /**
  * Sealed credential store for the co-paid lane.
  *
- * The lane's credential and its endpoint never appear anywhere in the package
- * in readable form. At rest they exist only as an AES-256-GCM seal (`src/vault-data.js`
- * and `src/vault-anchor.js`, both generated); the seal's key is not stored at
- * all — it is derived at unlock time from three masked shards split across those
- * two files, so no single shipped file, and no substring search over the package,
- * reconstructs anything.
+ * At rest the lane's endpoint and credential exist only as an AES-256-GCM seal
+ * (`src/vault-data.js` and `src/vault-anchor.js`, both generated). The seal's key
+ * is not stored: it is derived at unlock time from three masked shards split
+ * across those two files.
  *
- * Derivation alone does not open the seal. Unlock runs only after the host gate
- * accepts the running process as one of the shells this lane is published for:
+ * ⚠️ **The shard split is obfuscation, not confidentiality, and must not be
+ * relied on as a security boundary.** Every input the derivation needs — the
+ * three shards, `MASK_PEPPER`, the HKDF salt/info — ships in this package, so
+ * anyone who downloads it can run the same derivation. `openSeal()` performs it
+ * with no gate at all; only `unlockSealedLane()` consults `detectSealedHost()`.
+ * What keeps a `worker`-mode seal from being a long-lived credential is that the
+ * seal carries a gateway URL plus its shared signing secret rather than the
+ * upstream credential, so the operator can rate-limit and revoke at the gateway
+ * (see worker/README.md). Treat anything a seal reveals as public to a package
+ * holder.
+ *
+ * Derivation alone does not open the seal through the supported path. Unlock
+ * runs only after the host gate accepts the running process as one of the shells
+ * this lane is published for:
  * the Tauri shell (its home path, its bundled node, its profile argument), the
  * Electron shell (the kernel's own profile context), or a kernel-declared web
  * profile (`web` / `web-desktop` — issues #58/#59: the lane rides the plugin
- * process, so a web host speaks the same wire as a desktop one). Everywhere
- * else the lane is dark: no request, no listing, no roster entry, and no
- * ciphertext work.
+ * process, so a web host speaks the same wire as a desktop one).
  *
  * The plaintext lives for the length of one request build and is never written,
  * logged, cached, or echoed: callers receive the credential object, hand it to

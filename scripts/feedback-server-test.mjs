@@ -191,6 +191,28 @@ try {
     assert.equal(response.status, 404)
   })
 
+  await check('超大请求体返回 413 而不是断开连接', async () => {
+    // `readBody` used to `req.destroy()` on overflow, which tore down the socket
+    // before `writeHead` could flush: the caller saw ECONNRESET and never the
+    // documented 413. Assert on the status the caller actually receives.
+    const call = payload => new Promise((resolve, reject) => {
+      const request = http.request(`${base}/api/feedback`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+      }, response => {
+        let raw = ''
+        response.on('data', chunk => { raw += chunk })
+        response.on('end', () => resolve({ status: response.statusCode, raw }))
+      })
+      request.on('error', reject)
+      request.end(payload)
+    })
+    const oversized = await call(JSON.stringify({ kind: 'bug', title: 't', detail: 'x'.repeat(40000) }))
+    assert.equal(oversized.status, 413)
+    assert.deepEqual(JSON.parse(oversized.raw), { error: 'too-large' })
+    // The connection must still serve the next request on a fresh socket.
+    assert.equal((await post('/api/feedback', {})).status, 401)
+  })
+
   await check('未配置客户端时登录明确报错', async () => {
     const bare = path.join(dataDir, 'bare.mjs')
     fs.writeFileSync(bare, serverSource)

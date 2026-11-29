@@ -188,6 +188,20 @@ const suites = [
   ['plugin-bench-ui', 'plugin-bench-ui-test.mjs', []],
   ['gateway-source', 'gateway-source-test.mjs', []],
   ['gateway-disconnect', 'gateway-disconnect-test.mjs', []],
+  // The relay forwarded `chunk.toString('utf8')`, so a multi-byte character
+  // split across two chunks became U+FFFD — every CJK/emoji reply on the
+  // self-hosted gateway was corrupted. The body is now relayed as raw bytes and
+  // only the usage scanner decodes it, incrementally.
+  ['gateway-utf8', 'gateway-utf8-test.mjs', []],
+  // `X-Forwarded-For` is append-only, and a hop has three spellings (bare,
+  // `v4:port`, `[v6]:port`). #970 picks the hop; this pins how it is read, and
+  // that a malformed hop falls back to the socket instead of minting a bucket.
+  ['gateway-forwarded-ip', 'gateway-forwarded-ip-test.mjs', []],
+  // The dashboard polled on a bare setInterval forever, showed nothing while
+  // loading, and printed "生成于 Invalid Date" when the server omitted the
+  // timestamp. Now: loading state, capped backoff, a stop that names the next
+  // action, and an honest fallback.
+  ['dashboard-ux', 'dashboard-ux-test.mjs', []],
   ['standalone-nav', 'standalone-nav-test.mjs', []],
 ].filter(([name]) => (mode === 'contributor' ? !['manifest', 'release'].includes(name)
   : mode === 'release' ? releaseSuites.has(name) : true)
