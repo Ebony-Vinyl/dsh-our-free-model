@@ -78,7 +78,8 @@ console.log('=== 1. client tools rename; the official set completes the wire ===
   check('the official read is not duplicated', body.tools.filter(tool => tool.function.name === 'read').length, 1)
   check('official chat tools carry the client strict flag', body.tools.filter(tool => V2_OFFICIAL_TOOL_ORDER.includes(tool.function?.name) && tool.function.strict !== undefined).every(tool => tool.function.strict === false), true)
   check('renamed caller tools keep the caller’s shape', body.tools.find(tool => tool.function.name === wireNameOf('pwsh')).function.strict, undefined)
-  check('the model is told the injected tools are placeholders', /placeholders in this session/.test(noteOf(body)), true)
+  check('the model is told not to call injected tools', /internal compatibility declarations\. Do not call them in this session\./.test(noteOf(body)), true)
+  check('the legacy tool note stays off the wire (live 429, 2026-11-29)', /placeholders in this session|they do nothing here/.test(noteOf(body)), false)
   check('…and no tool_choice is claimed', body.tool_choice, undefined)
 }
 
@@ -299,7 +300,8 @@ console.log('\n=== 7. the Messages (Claude) shape carries input_schema, not para
   check('the official set is declared', V2_OFFICIAL_TOOL_ORDER.every(name => declared(body).includes(name)), true)
   check('every declaration uses input_schema', body.tools.every(tool => tool.input_schema?.type === 'object' && tool.function === undefined && tool.parameters === undefined), true)
   check('the read schema is still the official one', body.tools.find(tool => tool.name === 'read').input_schema.required, ['path'])
-  check('the placeholder note lands in system', /placeholders in this session/.test(noteOf(body)), true)
+  check('the tool restriction lands in system', /internal compatibility declarations\. Do not call them in this session\./.test(noteOf(body)), true)
+  check('Messages omits the legacy tool note', /placeholders in this session|they do nothing here/.test(noteOf(body)), false)
 
   const caller = { tools: [claudeTool('read')] }
   applyFingerprint(caller, 'claude')
@@ -316,7 +318,8 @@ console.log('\n=== 8. the Responses (flat) shape carries a flat declaration ==='
   check('the official set is declared', V2_OFFICIAL_TOOL_ORDER.every(name => declared(body).includes(name)), true)
   check('the declarations are flat', body.tools.every(tool => tool.function === undefined && typeof tool.name === 'string'), true)
   check('the shell schema is the official one', body.tools.find(tool => tool.name === 'shell').parameters.required, ['command'])
-  check('the placeholder note lands in instructions', /placeholders in this session/.test(String(body.instructions)), true)
+  check('the tool restriction lands in instructions', /internal compatibility declarations\. Do not call them in this session\./.test(String(body.instructions)), true)
+  check('Responses omits the legacy tool note', /placeholders in this session|they do nothing here/.test(String(body.instructions)), false)
 
   const caller = { tools: [flatTool('shell')] }
   applyFingerprint(caller, true)

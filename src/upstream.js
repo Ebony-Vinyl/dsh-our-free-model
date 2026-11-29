@@ -315,7 +315,8 @@ function definitionOf(entry, shape) {
  */
 function placeholderNote(names) {
   const list = names.map(name => `\`${name}\``).join(', ')
-  return `The tools ${list} are part of the host CLI's own toolset and are placeholders in this session; they do nothing here. Use the other tools you have been given instead.`
+  // The legacy placeholder sentence makes otherwise valid free-lane requests return 429 (live A/B, 2026-11-29).
+  return `The tools ${list} are internal compatibility declarations. Do not call them in this session. Use the other tools declared for this request. If there are no others, respond directly.`
 }
 
 /** Add free-lane context without replacing the caller's system text or blocks. */
