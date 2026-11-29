@@ -48,6 +48,7 @@ import { buildExtensionCatalog, extensionReplaces } from './catalog.js'
 import { compareVersions } from './semver.js'
 import { createNativeRuntime } from './plugin-platform/runtime.mjs'
 import { requireAdmission } from './plugin-platform/capabilities.mjs'
+import { readIndex } from './plugin-platform/sources/adapters.mjs'
 import { assertIdentityAllowed } from '../packages/plugin-sdk/src/index.mjs'
 import {
   parsePluginManifest,
@@ -82,7 +83,7 @@ function stableStringify(value) {
 // ── constants ────────────────────────────────────────────────────────────────
 
 const REGISTRY_TTL_MS = 6 * 60 * 60 * 1000
-const REGISTRY_MAX_BYTES = 512 * 1024
+const REGISTRY_MAX_BYTES = 16 * 1024 * 1024
 const EXTENSION_SOURCE_MAX_BYTES = 256 * 1024
 const PAGE_ASSET_MAX_BYTES = 2 * 1024 * 1024
 const PAGE_FILE_LIMIT = 32
@@ -192,8 +193,38 @@ export function verifyRegistrySignature(registry, signatureBase64, publicKeyBase
 }
 
 /** Validate the registry document's entries; drops malformed ones silently. */
-export function parseRegistry(payload) {
+export function parseRegistry(payload, { registryUrl = process.env.OFM_EXTENSIONS_REGISTRY ?? registrySources()[0], artifactBaseUrl = new URL('./artifacts/', registryUrl).href } = {}) {
   if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('registry document must be a JSON object')
+  if (payload.format === 'ofm-native-registry/1') {
+    // Use the native source authority's descriptor/runtime/SDK digest checks.
+    // Catalog projection never authorizes API3 code in the legacy VM installer.
+    const parsed = readIndex(payload, { source: { format: 'native' }, limits: {
+      maxPackages: 256, maxVersions: 32, maxFiles: 128, maxFileBytes: 4 * 1024 * 1024, maxArtifactBytes: 64 * 1024 * 1024,
+    } })
+    const grouped = new Map()
+    for (const row of parsed.rows) {
+      const files = row.files.map(file => {
+        const url = safeTransportUrl(new URL(file.remotePath, artifactBaseUrl).href)
+        if (!url || !hostAllowed(url)) throw new Error('native artifact URL is not an accepted mirror')
+        return { path: file.path.replace(/^files\//, ''), url, size: file.bytes, sha256: file.sha256 }
+      })
+      const manifest = parsePluginManifest(row.manifest)
+      const primary = files.find(file => file.path === manifest.main) ?? files[0]
+      const version = { version: row.version, manifest, files, url: primary.url, size: row.totalBytes, sha256: row.artifactDigest,
+        artifactDigest: row.artifactDigest, runtimeContentSha256: row.runtimeContentSha256, publishedAt: '' }
+      const entry = grouped.get(row.id) ?? []
+      entry.push({ version, row }); grouped.set(row.id, entry)
+    }
+    const plugins = [...grouped.values()].map(entries => {
+      entries.sort((a, b) => compareVersions(b.version.version, a.version.version))
+      const { version, row } = entries[0]
+      return { ...version, admissionManifest: admissionDeclarations(row.manifest),
+        nativeArtifact: { format: 'ofm-artifact/1', descriptor: row.descriptor, sdk: payload.sdk },
+        summary: row.manifest.description?.slice(0, 300) ?? '', tags: [], changelog: [],
+        versions: entries.map(item => item.version) }
+    })
+    return { schemaVersion: 3, format: payload.format, generatedAt: parsed.generatedAt, plugins }
+  }
   if (!Array.isArray(payload.plugins)) throw new Error('registry document must carry a plugins array')
   const seen = new Set()
   const plugins = []
@@ -1279,7 +1310,7 @@ export function createExtensionRuntime({
 
   async function refreshRegistry({ force = false } = {}) {
     const cached = readJson(registryCachePath, null)
-    if (cached !== null && !force && Date.now() - (cached.fetchedAt ?? 0) < REGISTRY_TTL_MS && Array.isArray(cached.registry?.plugins)) {
+    if (cached !== null && !force && Date.now() - (cached.fetchedAt ?? 0) < REGISTRY_TTL_MS && (Array.isArray(cached.registry?.plugins) || cached.registry?.format === 'ofm-native-registry/1')) {
       registryCache = cached
       return cached.view
     }
@@ -1312,7 +1343,7 @@ export function createExtensionRuntime({
         if (!allowUnsigned && !verifyRegistrySignature(payload, signature, publicKey)) {
           throw new Error('the registry failed its signature check')
         }
-        const view = parseRegistry(payload)
+        const view = parseRegistry(payload, { registryUrl: source })
         if (view.plugins.length === 0) throw new Error('the registry carries no readable entries')
         registryCache = { fetchedAt: Date.now(), source, registry: payload, signature, view }
         writeJson(registryCachePath, registryCache)
@@ -1323,7 +1354,7 @@ export function createExtensionRuntime({
       }
     }
     registryFailure = errors.join('; ')
-    if (cached !== null && Array.isArray(cached.registry?.plugins)) {
+    if (cached !== null && (Array.isArray(cached.registry?.plugins) || cached.registry?.format === 'ofm-native-registry/1')) {
       logger?.warn?.(`our-free-model: the extension registry could not be refreshed (${errors.join('; ')}); serving the cache from ${new Date(cached.fetchedAt).toISOString()}`)
       registryCache = cached
       return cached.view
