@@ -712,7 +712,7 @@ await check('a queue body is recognised in the HTTP shape', () => {
   const body = JSON.stringify({ code: '10605', message: JSON.stringify({ isQueued: true, retryAfterSeconds: 30 }) })
   const info = parseQueueInfo(body)
   assert.equal(info?.retryAfterSeconds, 30)
-  assert.equal(queueDelayMs(info), QUEUE_MAX_DELAY_MS, 'a 30s wait must be capped at 10s')
+  assert.equal(queueDelayMs(info), 30_000, 'a 30s wait must be honoured')
 })
 
 await check('a queue body is recognised in the SSE inner shape (no code field)', () => {
@@ -735,9 +735,13 @@ await check('a non-queue body is not mistaken for a queue', () => {
   assert.equal(parseQueueInfo(null), undefined)
 })
 
-await check('throwIfQueued raises with a capped delay', () => {
+await check('throwIfQueued honours a 60s delay and caps a 600s delay', () => {
   assert.throws(
     () => throwIfQueued({ code: '10605', message: JSON.stringify({ isQueued: true, retryAfterSeconds: 60 }) }),
+    error => error instanceof ModelQueuedError && error.retryAfterMs === 60_000,
+  )
+  assert.throws(
+    () => throwIfQueued({ code: '10605', message: JSON.stringify({ isQueued: true, retryAfterSeconds: 600 }) }),
     error => error instanceof ModelQueuedError && error.retryAfterMs === QUEUE_MAX_DELAY_MS,
   )
   assert.doesNotThrow(() => throwIfQueued({ ok: true }))

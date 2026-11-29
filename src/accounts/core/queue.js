@@ -33,8 +33,8 @@ import { ACCOUNT_ERROR_CODES, AccountError, ModelQueuedError, SlotAbortedError }
 /** How many queue retries one turn may make before giving up. */
 export const QUEUE_MAX_ATTEMPTS = 180
 
-/** Cap on a single queue wait, so the UI cannot sit in "running" indefinitely. */
-export const QUEUE_MAX_DELAY_MS = 10_000
+/** Honour upstream retry-after values such as Qoder's 60s; cap abnormally long waits. */
+export const QUEUE_MAX_DELAY_MS = 90_000
 
 /** Total time one turn may spend waiting in queues. */
 export const QUEUE_DEADLINE_MS = 30 * 60_000
