@@ -1,7 +1,7 @@
 {
   "version": "2.9.2",
   "base": "../",
-  "publishedAt": "2026-11-29T00:48:42.456Z",
+  "publishedAt": "2026-11-29T04:59:50.707Z",
   "notes": "",
   "files": [
     {
@@ -51,8 +51,8 @@
     },
     {
       "path": "package.json",
-      "size": 5162,
-      "sha256": "44a5803e0e24a4e6f070ed2ae31d6ec0620c0aa2dbf9e5d31b54af4df005bd84"
+      "size": 5252,
+      "sha256": "ad15f3598a0c4dbe7aa88acef4a70d941ce5022dec34dc44f4137c33472081cd"
     },
     {
       "path": "src/adapter.js",
@@ -405,5 +405,5 @@
       "sha256": "3547fdf6a52e35b28c51c987d50fd1e256a6a862966610fe954bdc725692889e"
     }
   ],
-  "signature": "9mK5dzV1f6IoUyPTMeNT70+QJ5RBamJrthuGzecChRJaaiQ0nmkBKWwSwAc0onRGoIwzSw3PBhOHrTZ9uFyeCA=="
+  "signature": "L5XBLRaoMhE8niVCyzIkjYYJm+01ZoKoGLNzfvK+ReB5HCl34C96pPS5194zmVKxwHUiWJCdglMgBuIPEc66CA=="
 }

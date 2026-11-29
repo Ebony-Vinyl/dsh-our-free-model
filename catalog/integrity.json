@@ -49,8 +49,8 @@
     },
     {
       "path": "package.json",
-      "size": 5162,
-      "sha256": "44a5803e0e24a4e6f070ed2ae31d6ec0620c0aa2dbf9e5d31b54af4df005bd84"
+      "size": 5252,
+      "sha256": "ad15f3598a0c4dbe7aa88acef4a70d941ce5022dec34dc44f4137c33472081cd"
     },
     {
       "path": "src/adapter.js",
