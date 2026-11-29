@@ -234,4 +234,8 @@ console.log('\n=== 4. every pool-backed channel names the account it is renewing
 }
 
 console.log(`\n${failures === 0 ? 'ok' : 'FAIL'} ${failures === 0 ? 'all minimax refresh checks passed' : `${failures} check(s) failed`}`)
-process.exit(failures === 0 ? 0 : 1)
+// Set the code and let the loop drain instead of calling process.exit(): exiting
+// while a handle is still closing trips libuv's Windows close assertion
+// (`!(handle->flags & UV_HANDLE_CLOSING)`) and shows up as a red suite in
+// test-all even though every check passed.
+process.exitCode = failures === 0 ? 0 : 1

@@ -133,4 +133,8 @@ server.closeAllConnections?.()
 await closed
 
 console.log(`\n${failures === 0 ? 'ok' : 'FAIL'} ${failures === 0 ? 'all qoder uid checks passed' : `${failures} check(s) failed`}`)
-process.exit(failures === 0 ? 0 : 1)
+// Set the code and let the loop drain instead of calling process.exit(): exiting
+// while a handle is still closing trips libuv's Windows close assertion
+// (`!(handle->flags & UV_HANDLE_CLOSING)`) and shows up as a red suite in
+// test-all even though every check passed.
+process.exitCode = failures === 0 ? 0 : 1
