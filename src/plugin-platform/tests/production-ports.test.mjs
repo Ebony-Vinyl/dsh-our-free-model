@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { productionFactoryOptions, powerContextHost } from '../production-ports.mjs'
-import { readProductionBundle, defaultProductionBundleRoot } from '../production-bundle.mjs'
+import { readProductionBundle, writeProductionBundleArchive, defaultProductionBundleRoot } from '../production-bundle.mjs'
 import * as powercontext from '../../../../ofm-extensions/packages/middleware-powercontext/protocol.mjs'
 
 const manifest = { permissions: { network: [] }, contributes: { agents: [{ permissions: ['configuration.write'] }] } }
@@ -69,7 +69,12 @@ test('default bundle expands immutable shipped bytes without a sibling builder',
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-corrupt-bundle-'))
   try {
     for (const file of loaded.files) fs.copyFileSync(path.join(defaultProductionBundleRoot(), file), path.join(root, file))
-    fs.writeFileSync(path.join(root, loaded.files.find(file => file.endsWith('.gz'))), 'invalid gzip')
-    assert.throws(() => readProductionBundle(root))
+    const archive = writeProductionBundleArchive(root)
+    assert.deepEqual(fs.readFileSync(archive), fs.readFileSync(path.join(defaultProductionBundleRoot(), path.basename(archive))))
+    assert.equal(readProductionBundle(root).digest, loaded.digest)
+    const corrupt = path.join(root, 'corrupt'); fs.mkdirSync(corrupt)
+    fs.copyFileSync(path.join(root, 'active.json'), path.join(corrupt, 'active.json'))
+    fs.writeFileSync(path.join(corrupt, path.basename(archive)), 'invalid gzip')
+    assert.throws(() => readProductionBundle(corrupt))
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })

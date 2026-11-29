@@ -46,8 +46,9 @@ function materializeArchive(root, active) {
 /** Build-time packaging only. Runtime expands locked bytes, never package source. */
 export function writeProductionBundleArchive(root) {
   const loaded = readProductionBundle(root)
+  const sourceRoot = path.dirname(path.dirname(loaded.directory)), expanded = readProductionBundle(sourceRoot)
   const document = { format: 'ofm-native-archive/1', bundleDigest: loaded.digest,
-    files: loaded.files.map(file => ({ path: file, base64: bytes(root, file).toString('base64') })) }
+    files: expanded.files.map(file => ({ path: file, base64: bytes(sourceRoot, file).toString('base64') })) }
   const target = path.join(root, archiveName(loaded.digest)), temporary = `${target}.${crypto.randomUUID()}.tmp`
   const compressed = zlib.gzipSync(Buffer.from(JSON.stringify(document)), { level: 9 })
   compressed[9] = 255 // RFC 1952: platform-neutral, deterministic archive header.
