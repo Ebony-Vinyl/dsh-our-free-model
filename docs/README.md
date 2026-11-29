@@ -26,6 +26,7 @@
 | 文档 | 内容 |
 | :--- | :--- |
 | [发布与公告](RELEASING.md) | 推送公告、发布新版本、npm 渠道、CDN 缓存 |
+| [致谢与来源记录](acknowledgements.md) | 上游致谢、历史实现来源与兼容参考、更细的来源记录入口 |
 | [第三方来源对照](../LICENSES/PROVENANCE.md) | 每个当前文件或范围的来源、条款记录与边界 |
 | [第三方许可证与源码入口](../LICENSES/README.md) | 各组件许可证落点与全文位置 |
 | [历史验收记录](verification-history.md) | 按轮次归档的验收结果（自 v2.9.1 移出 README），英文版见 [verification-history-en](verification-history-en.md) |
