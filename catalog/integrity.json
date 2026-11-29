@@ -349,8 +349,8 @@
     },
     {
       "path": "src/upstream.js",
-      "size": 21167,
-      "sha256": "b9a98c1ee884acfd2ffab2bbb2b1643576e1f3ffb30ff67057d7b0b51b935c7f"
+      "size": 21282,
+      "sha256": "18a1125e76d8a43fdfb469bbedba9b8a0efbcb63b621f27f497c87f543a57273"
     },
     {
       "path": "src/vault-anchor.js",

@@ -1,7 +1,7 @@
 {
   "version": "2.9.2",
   "base": "../",
-  "publishedAt": "2026-11-29T08:53:27.555Z",
+  "publishedAt": "2026-11-29T09:50:18.606Z",
   "notes": "",
   "files": [
     {
@@ -351,8 +351,8 @@
     },
     {
       "path": "src/upstream.js",
-      "size": 21167,
-      "sha256": "b9a98c1ee884acfd2ffab2bbb2b1643576e1f3ffb30ff67057d7b0b51b935c7f"
+      "size": 21282,
+      "sha256": "18a1125e76d8a43fdfb469bbedba9b8a0efbcb63b621f27f497c87f543a57273"
     },
     {
       "path": "src/vault-anchor.js",
@@ -405,5 +405,5 @@
       "sha256": "3547fdf6a52e35b28c51c987d50fd1e256a6a862966610fe954bdc725692889e"
     }
   ],
-  "signature": "3gXrjMHquZRhB9bRf/9JFfa+VicK7z8uorQUx2kQn6G/Ke6b85j/qJfOT2jZ030LMuRoQOITYZBqFkKrGhLbDg=="
+  "signature": "SCxnRxWWoBGKFQWaFNSBluUYNtV6l/aec6kOfXX5JqIy0t3UTQGo6ACfif8nec1yFEGLc99L7gAfyztYs+vrBQ=="
 }
