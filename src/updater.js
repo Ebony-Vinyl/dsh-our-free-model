@@ -201,6 +201,19 @@ export function parseManifest(payload) {
   if (/^[a-z][a-z0-9+.-]*:/i.test(base) || base.startsWith('//') || base.startsWith('/') || base.includes('\\')) {
     throw new Error(`manifest base "${base}" must be a path relative to the manifest`)
   }
+  // fileUrlOf() concatenates the base with the file path, so a base without
+  // its trailing slash merges into the first path segment — every download
+  // would then miss its file, and the failure would read as an unusable
+  // mirror rather than a malformed manifest.
+  if (!base.endsWith('/')) throw new Error(`manifest base "${base}" must end with a slash`)
+  // minSupported feeds compareVersions against the installed version, whose
+  // unparseable fallback is byte order — so a malformed value here silently
+  // turns "at least 2.9" into a lexicographic guess that can block or admit
+  // the whole update path. Validate it like version above.
+  if (payload.minSupported !== undefined
+    && (typeof payload.minSupported !== 'string' || parseVersion(payload.minSupported) === null)) {
+    throw new Error(`manifest minSupported "${payload.minSupported}" is not a valid semver`)
+  }
   const rows = payload.files
   if (!Array.isArray(rows) || rows.length === 0) throw new Error('manifest carries no file list')
   if (rows.length > MAX_FILES) throw new Error(`manifest lists ${rows.length} files, above the ${MAX_FILES} cap`)

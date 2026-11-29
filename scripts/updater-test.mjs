@@ -152,6 +152,25 @@ check('fileUrlOf joins base and encodes segments', () => {
   assert.equal(url, 'https://raw.example/main/src/adapter.js')
 })
 
+check('a base without its trailing slash is rejected before it can merge with file paths', () => {
+  // fileUrlOf concatenates base + path: '../releases/v2' + 'package.json'
+  // would fetch '../releases/v2package.json' and read as a broken mirror
+  // instead of a malformed manifest.
+  assert.throws(() => parseManifest(manifestOf({ base: '../releases/v2' })), /must end with a slash/)
+  assert.throws(() => parseManifest(manifestOf({ base: '.' })), /must end with a slash/)
+  assert.equal(parseManifest(manifestOf()).base, '../')
+})
+
+check('a malformed minSupported is rejected instead of degrading the version gate', () => {
+  // compareVersions falls back to byte order for unparseable values, so a
+  // publisher typo like '2.9 or later' would silently decide the whole
+  // update path lexicographically.
+  assert.throws(() => parseManifest(manifestOf({ minSupported: '2.9 or later' })), /minSupported/)
+  assert.throws(() => parseManifest(manifestOf({ minSupported: 2 })), /minSupported/)
+  assert.equal(parseManifest(manifestOf({ minSupported: '2.9.0' })).minSupported, '2.9.0')
+  assert.equal('minSupported' in parseManifest(manifestOf()), false, 'absent stays absent')
+})
+
 // ── the fake repository ──────────────────────────────────────────────────────
 const OLD = '1.0.0'
 const NEW = '1.1.0'
