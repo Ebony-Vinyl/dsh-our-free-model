@@ -595,6 +595,58 @@ try {
   }
 }
 
+// ── 9. auth rate-limiter resists spoofed forwarded headers ───────────────────
+{
+  const githubRate = makeGithubStub()
+  const rateGw = await startGateway(githubRate, {})
+  try {
+    let lastStatus = 0
+    for (let i = 1; i <= 31; i += 1) {
+      const response = await get(`${rateGw.base}/auth/status`, { 'x-forwarded-for': `10.4.0.${i}, 203.0.113.44` })
+      lastStatus = response.status
+    }
+    check('auth rate limit trips on the 31st request despite spoofed left X-Forwarded-For', lastStatus, 429)
+
+    // Direct connection from a non-loopback peer must ignore X-Forwarded-For entirely.
+    let directStatus = 0
+    const statusUrl = new URL('http://127.0.0.1/eac/auth/status')
+    for (let i = 1; i <= 31; i += 1) {
+      const fakeReq = {
+        method: 'GET',
+        headers: { 'x-forwarded-for': `198.51.100.${i}` },
+        socket: { remoteAddress: '198.51.100.7' },
+      }
+      const fakeRes = {
+        writeHead(status) { directStatus = status },
+        end() {},
+      }
+      rateGw.server.authGate.handle(fakeReq, fakeRes, statusUrl)
+    }
+    check('untrusted non-loopback peer cannot spoof X-Forwarded-For on auth routes', directStatus, 429)
+
+    // Unit edge checks for createClientIpResolver options.
+    const { createClientIpResolver } = await import('../worker/auth-github.mjs')
+    const customProxy = createClientIpResolver({ TRUSTED_PROXIES: '10.0.0.5', TRUST_CF_CONNECTING_IP: '1' })
+    check('TRUSTED_PROXIES + TRUST_CF_CONNECTING_IP honors CF-Connecting-IP from listed proxy',
+      customProxy({ socket: { remoteAddress: '::ffff:10.0.0.5' }, headers: { 'cf-connecting-ip': '203.0.113.77', 'x-forwarded-for': '198.51.100.1' } }),
+      '203.0.113.77')
+    check('TRUSTED_PROXIES still rejects forwarded headers from unlisted peers',
+      customProxy({ socket: { remoteAddress: '10.0.0.6' }, headers: { 'cf-connecting-ip': '203.0.113.77', 'x-forwarded-for': '198.51.100.1' } }),
+      '10.0.0.6')
+    const defaultResolver = createClientIpResolver({ TRUST_PROXY_HOPS: 'not-a-number' })
+    check('invalid TRUST_PROXY_HOPS falls back to 1 hop from the right and handles array headers',
+      defaultResolver({ socket: { remoteAddress: '::ffff:127.0.0.1' }, headers: { 'x-forwarded-for': ['10.0.0.1', '203.0.113.88'] } }),
+      '203.0.113.88')
+    const threeHops = createClientIpResolver({ TRUST_PROXY_HOPS: '3' })
+    check('hops larger than X-Forwarded-For length clamps to the leftmost forwarded entry',
+      threeHops({ socket: { remoteAddress: '127.0.0.1' }, headers: { 'x-forwarded-for': '203.0.113.99' } }),
+      '203.0.113.99')
+  } finally {
+    rateGw.server.authGate.close()
+    await new Promise(resolve => rateGw.server.close(resolve))
+  }
+}
+
 resetAnalytics()
 await new Promise(resolve => relay.server.close(resolve))
 console.log(failures === 0 ? '\neac-auth-test: all checks passed' : `\neac-auth-test: ${failures} check(s) FAILED`)

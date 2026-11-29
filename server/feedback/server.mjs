@@ -62,8 +62,52 @@ function allow(bucket, key, limit, windowMs) {
   return true
 }
 
-const clientIpOf = req => String(req.headers['cf-connecting-ip'] ?? req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '')
-  .split(',')[0].trim()
+function normalizeIp(raw) {
+  const value = String(raw ?? '').trim().toLowerCase()
+  if (value === '') return ''
+  return value.startsWith('::ffff:') && value.includes('.') ? value.slice(7) : value
+}
+
+function isLoopbackIp(ip) {
+  return ip === '::1' || ip.startsWith('127.')
+}
+
+/**
+ * 仅在直连对端属于可信反向代理（默认仅回环地址，或 `TRUSTED_PROXIES` 列出）
+ * 且 `TRUST_PROXY_HOPS > 0`（默认 1）时采信转发头，并从 `X-Forwarded-For` 右侧
+ * 按跳数取值；`CF-Connecting-IP` 需显式设 `TRUST_CF_CONNECTING_IP=1` 才采信，
+ * 防止普通反代下客户端伪造请求头绕过 `/api/auth/start` 限流。
+ */
+function createClientIpResolver(env = {}) {
+  const rawHops = String(env.TRUST_PROXY_HOPS ?? '').trim()
+  const hops = rawHops === '' ? 1 : (/^\d+$/.test(rawHops) ? Number.parseInt(rawHops, 10) : 1)
+  const trustedList = String(env.TRUSTED_PROXIES ?? '')
+    .split(',').map(normalizeIp).filter(Boolean)
+  const trustedSet = trustedList.length > 0 ? new Set(trustedList) : null
+  const trustCfRaw = String(env.TRUST_CF_CONNECTING_IP ?? '').trim().toLowerCase()
+  const trustCf = trustCfRaw === '1' || trustCfRaw === 'true'
+
+  return req => {
+    const remoteIp = normalizeIp(req?.socket?.remoteAddress)
+    const peerTrusted = remoteIp !== '' && (trustedSet !== null ? trustedSet.has(remoteIp) : isLoopbackIp(remoteIp))
+    if (hops === 0 || !peerTrusted) return remoteIp || 'unknown'
+
+    if (trustCf) {
+      const cfHeader = req?.headers?.['cf-connecting-ip']
+      const cfRaw = Array.isArray(cfHeader) ? cfHeader.join(',') : String(cfHeader ?? '')
+      const cfIp = cfRaw.split(',').map(normalizeIp).filter(Boolean)[0] ?? ''
+      if (cfIp !== '') return cfIp
+    }
+
+    const xffHeader = req?.headers?.['x-forwarded-for']
+    const xffRaw = Array.isArray(xffHeader) ? xffHeader.join(',') : String(xffHeader ?? '')
+    const chain = xffRaw.split(',').map(normalizeIp).filter(Boolean)
+    if (chain.length === 0) return remoteIp || 'unknown'
+    return chain[Math.max(0, chain.length - hops)]
+  }
+}
+
+const clientIpOf = createClientIpResolver(process.env)
 
 const json = (res, status, payload) => {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })

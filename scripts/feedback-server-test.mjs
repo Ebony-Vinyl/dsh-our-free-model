@@ -209,6 +209,57 @@ try {
       assert.equal((await response.json()).error, 'unconfigured')
     } finally { proc.kill() }
   })
+
+  await check('伪造 CF-Connecting-IP 与左侧 X-Forwarded-For 不能绕过 /api/auth/start 限流', async () => {
+    const spoofPort = port + 600
+    const proc = (await import('node:child_process')).spawn(process.execPath, [serverFile], {
+      env: { ...process.env, PORT: String(spoofPort), HOST: '127.0.0.1', FEEDBACK_DATA_DIR: dataDir, GITHUB_CLIENT_ID: 'test-client' },
+      stdio: 'ignore',
+    })
+    try {
+      for (let attempt = 0; attempt < 60; attempt++) {
+        try { if ((await fetch(`http://127.0.0.1:${spoofPort}/api/health`)).ok) break } catch { /* wait */ }
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
+      const statuses = []
+      for (let i = 1; i <= 11; i += 1) {
+        const response = await fetch(`http://127.0.0.1:${spoofPort}/api/auth/start`, {
+          method: 'POST',
+          headers: {
+            'cf-connecting-ip': `10.8.0.${i}`,
+            'x-forwarded-for': `10.9.0.${i}, 203.0.113.55`,
+          },
+        })
+        statuses.push(response.status)
+      }
+      assert.equal(statuses.slice(0, 10).every(s => s === 200), true, `expected first 10 starts to succeed, got ${JSON.stringify(statuses)}`)
+      assert.equal(statuses[10], 429, `expected 11th start to be rate-limited, got ${statuses[10]}`)
+    } finally { proc.kill() }
+  })
+
+  await check('TRUST_PROXY_HOPS=0 时回环请求携带 X-Forwarded-For 仍按对端限流', async () => {
+    const zeroPort = port + 700
+    const proc = (await import('node:child_process')).spawn(process.execPath, [serverFile], {
+      env: { ...process.env, PORT: String(zeroPort), HOST: '127.0.0.1', FEEDBACK_DATA_DIR: dataDir, GITHUB_CLIENT_ID: 'test-client', TRUST_PROXY_HOPS: '0' },
+      stdio: 'ignore',
+    })
+    try {
+      for (let attempt = 0; attempt < 60; attempt++) {
+        try { if ((await fetch(`http://127.0.0.1:${zeroPort}/api/health`)).ok) break } catch { /* wait */ }
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
+      const statuses = []
+      for (let i = 1; i <= 11; i += 1) {
+        const response = await fetch(`http://127.0.0.1:${zeroPort}/api/auth/start`, {
+          method: 'POST',
+          headers: { 'x-forwarded-for': `198.51.100.${i}` },
+        })
+        statuses.push(response.status)
+      }
+      assert.equal(statuses.slice(0, 10).every(s => s === 200), true)
+      assert.equal(statuses[10], 429)
+    } finally { proc.kill() }
+  })
 } finally {
   child.kill()
   gh.close()

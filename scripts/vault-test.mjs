@@ -619,6 +619,77 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
   const unsignedNode = await fetch(`${nodeBase}/models`)
   check('the node host refuses unsigned requests like the Worker', unsignedNode.status, 401)
   await new Promise(resolve => nodeServer.close(resolve))
+
+  // Forwarded-header spoofing checks against the Node host:
+  // 1) Behind Nginx (`$proxy_add_x_forwarded_for`), attacker-supplied IPs sit on
+  //    the LEFT while the real peer IP is appended on the RIGHT; varying the
+  //    left entries must never bypass RATE_LIMIT_PER_MINUTE or CONCURRENCY_PER_IP.
+  // 2) Without TRUST_CF_CONNECTING_IP, a spoofed `cf-connecting-ip` header must
+  //    never override the verified client IP passed to the Worker core.
+  // 3) `TRUST_PROXY_HOPS=2` picks the 2nd IP from the right (e.g. CF -> Nginx),
+  //    and `TRUST_PROXY_HOPS=0` ignores forwarded headers completely.
+  {
+    const spoofServer = createGatewayServer({ ...nodeEnv, RATE_LIMIT_PER_MINUTE: '2' })
+    await new Promise(resolve => spoofServer.listen(0, '127.0.0.1', resolve))
+    spoofServer.unref()
+    const spoofBase = `http://127.0.0.1:${spoofServer.address().port}/v1`
+    const signedModels = (extra = {}) => fetch(`${spoofBase}/models`, {
+      headers: { ...signSealedRequest(GATEWAY_SECRET, { method: 'GET', path: '/v1/models', body: '' }), accept: 'application/json', ...extra },
+    })
+
+    const xffSpoof = []
+    for (let i = 1; i <= 3; i += 1) {
+      xffSpoof.push((await signedModels({ 'x-forwarded-for': `10.0.0.${i}, 203.0.113.9` })).status)
+    }
+    check('spoofed left X-Forwarded-For entries cannot bypass per-IP rate limit', xffSpoof, [200, 200, 429])
+
+    const cfSpoof = []
+    for (let i = 1; i <= 3; i += 1) {
+      cfSpoof.push((await signedModels({ 'cf-connecting-ip': `10.1.0.${i}` })).status)
+    }
+    check('spoofed CF-Connecting-IP without X-Forwarded-For cannot bypass rate limit', cfSpoof, [200, 200, 429])
+
+    const trailingComma = []
+    for (let i = 1; i <= 3; i += 1) {
+      trailingComma.push((await signedModels({ 'x-forwarded-for': `10.2.0.${i}, 203.0.113.11, ` })).status)
+    }
+    check('trailing empty X-Forwarded-For segments still resolve the rightmost real IP', trailingComma, [200, 200, 429])
+    await new Promise(resolve => spoofServer.close(resolve))
+
+    const twoHopServer = createGatewayServer({ ...nodeEnv, RATE_LIMIT_PER_MINUTE: '1', TRUST_PROXY_HOPS: '2' })
+    await new Promise(resolve => twoHopServer.listen(0, '127.0.0.1', resolve))
+    twoHopServer.unref()
+    const twoHopBase = `http://127.0.0.1:${twoHopServer.address().port}/v1`
+    const twoHop = []
+    for (const edge of ['172.70.1.1', '172.70.1.2']) {
+      twoHop.push((await fetch(`${twoHopBase}/models`, {
+        headers: {
+          ...signSealedRequest(GATEWAY_SECRET, { method: 'GET', path: '/v1/models', body: '' }),
+          accept: 'application/json',
+          'x-forwarded-for': `10.9.0.${twoHop.length + 1}, 203.0.113.20, ${edge}`,
+        },
+      })).status)
+    }
+    check('TRUST_PROXY_HOPS=2 counts the client IP two hops from the right', twoHop, [200, 429])
+    await new Promise(resolve => twoHopServer.close(resolve))
+
+    const zeroHopServer = createGatewayServer({ ...nodeEnv, RATE_LIMIT_PER_MINUTE: '1', TRUST_PROXY_HOPS: '0' })
+    await new Promise(resolve => zeroHopServer.listen(0, '127.0.0.1', resolve))
+    zeroHopServer.unref()
+    const zeroHopBase = `http://127.0.0.1:${zeroHopServer.address().port}/v1`
+    const zeroHop = []
+    for (const fake of ['198.51.100.1', '198.51.100.2']) {
+      zeroHop.push((await fetch(`${zeroHopBase}/models`, {
+        headers: {
+          ...signSealedRequest(GATEWAY_SECRET, { method: 'GET', path: '/v1/models', body: '' }),
+          accept: 'application/json',
+          'x-forwarded-for': fake,
+        },
+      })).status)
+    }
+    check('TRUST_PROXY_HOPS=0 ignores X-Forwarded-For even from loopback', zeroHop, [200, 429])
+    await new Promise(resolve => zeroHopServer.close(resolve))
+  }
   await new Promise(resolve => nodeRelay.close(resolve))
 
   // The pool snapshot: aggregate numbers only, no signature, no admin token.
@@ -785,6 +856,25 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
     const dashboardPage = await fetch(`http://127.0.0.1:${concServer.address().port}/stats?t=${encodeURIComponent('test-admin-token-0123456789')}`)
     const pageText = await dashboardPage.text()
     check('the dashboard page serves the chart container markup', [dashboardPage.status, pageText.includes('请求热力图'), pageText.includes('stats-data')], [200, true, true])
+
+    // Spoofing left-hand X-Forwarded-For entries must not multiply concurrency slots.
+    const signedChatWithXff = xff => new Request(`${concBase}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-forwarded-for': xff,
+        ...signSealedRequest(GATEWAY_SECRET, { method: 'POST', path: '/v1/chat/completions', body: chatBodyText }),
+      },
+      body: chatBodyText,
+    })
+    const spoofConc = await Promise.allSettled([
+      fetch(signedChatWithXff('10.3.0.1, 203.0.113.30')).then(r => r.status),
+      fetch(signedChatWithXff('10.3.0.2, 203.0.113.30')).then(r => r.status),
+      fetch(signedChatWithXff('10.3.0.3, 203.0.113.30')).then(r => r.status),
+    ])
+    check('spoofed left X-Forwarded-For entries cannot bypass CONCURRENCY_PER_IP',
+      spoofConc.map(r => r.value ?? String(r.reason)).sort(), [200, 200, 429])
+    await new Promise(r => setTimeout(r, 600))
 
     concServer.close()
     slowRelay.close()
