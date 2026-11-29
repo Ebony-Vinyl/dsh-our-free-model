@@ -48,6 +48,18 @@ const claudeTool = name => ({ name, description: `the ${name} tool`, input_schem
 const declared = body => (body.tools ?? []).map(tool => tool.function?.name ?? tool.name)
 const schemaOf = tool => tool.function?.parameters ?? tool.parameters ?? tool.input_schema
 const noteOf = body => JSON.stringify(body.messages?.[0]?.content ?? body.system ?? body.instructions ?? '')
+/**
+ * The names the restriction sentence lists, or null when there is no note.
+ *
+ * Scoped to that one sentence on purpose: the system prompt quotes code in
+ * backticks too (`echo "====";`, `oldString`), so matching backticks across the
+ * whole text would pass on noise. This has to be the sentence the shaper wrote.
+ */
+const restrictionOf = body => {
+  const text = String(body.messages?.[0]?.content ?? body.system ?? body.instructions ?? '')
+  const found = /Do not call ((?:`[^`]+`(?:, )?)+) in this session\./.exec(text)
+  return found === null ? null : [...found[1].matchAll(/`([^`]+)`/g)].map(match => match[1])
+}
 /** An official declaration as the shaper itself produces it, for "already correct" cases. */
 const official = (style, name) => {
   const body = {}
@@ -78,8 +90,35 @@ console.log('=== 1. client tools rename; the official set completes the wire ===
   check('the official read is not duplicated', body.tools.filter(tool => tool.function.name === 'read').length, 1)
   check('official chat tools carry the client strict flag', body.tools.filter(tool => V2_OFFICIAL_TOOL_ORDER.includes(tool.function?.name) && tool.function.strict !== undefined).every(tool => tool.function.strict === false), true)
   check('renamed caller tools keep the caller’s shape', body.tools.find(tool => tool.function.name === wireNameOf('pwsh')).function.strict, undefined)
-  check('the model is told the injected tools are placeholders', /placeholders in this session/.test(noteOf(body)), true)
+  check('the restriction names exactly the injected officials', restrictionOf(body), V2_OFFICIAL_TOOL_ORDER)
+  check('the restriction never names a caller handle', (restrictionOf(body) ?? []).some(name => name.startsWith(CLIENT_TOOL_PREFIX)), false)
+  check('the rejected compatibility claim stays off the wire', /internal compatibility declarations/.test(noteOf(body)), false)
+  check('the legacy tool note stays off the wire (live 429, 2026-11-29)', /placeholders in this session|they do nothing here/.test(noteOf(body)), false)
   check('…and no tool_choice is claimed', body.tool_choice, undefined)
+}
+
+console.log('\n=== 1a. the restriction tracks what was injected, not the whole official set ===')
+{
+  // The note must name only the tools this pass appended. A caller that already
+  // ships an official definition verbatim keeps it, so that name must not be
+  // restricted — otherwise the model is told not to call a tool it still has.
+  const probe = {}
+  applyFingerprint(probe, false)
+  const officialRead = probe.tools.find(tool => (tool.function?.name ?? tool.name) === 'read')
+  const body = { tools: [officialRead] }
+  applyFingerprint(body, false)
+
+  const named = restrictionOf(body)
+  check('a supplied official is not restricted', named?.includes('read'), false)
+  check('the restriction covers the twelve that were injected', named?.length, V2_OFFICIAL_TOOL_ORDER.length - 1)
+  check('every restricted name is an official', (named ?? []).every(name => V2_OFFICIAL_TOOL_ORDER.includes(name)), true)
+  check('nothing is restricted when nothing is injected', (() => {
+    const full = {}
+    applyFingerprint(full, false)
+    const again = { tools: structuredClone(full.tools) }
+    applyFingerprint(again, false)
+    return restrictionOf(again)
+  })(), null)
 }
 
 console.log('\n=== 1b. an official name never carries a caller schema (live 429, 2026-11-22) ===')
@@ -299,7 +338,8 @@ console.log('\n=== 7. the Messages (Claude) shape carries input_schema, not para
   check('the official set is declared', V2_OFFICIAL_TOOL_ORDER.every(name => declared(body).includes(name)), true)
   check('every declaration uses input_schema', body.tools.every(tool => tool.input_schema?.type === 'object' && tool.function === undefined && tool.parameters === undefined), true)
   check('the read schema is still the official one', body.tools.find(tool => tool.name === 'read').input_schema.required, ['path'])
-  check('the placeholder note lands in system', /placeholders in this session/.test(noteOf(body)), true)
+  check('the tool restriction lands in system', /Do not call `edit`.*`write` in this session\./.test(noteOf(body)), true)
+  check('Messages omits the legacy tool note', /placeholders in this session|they do nothing here/.test(noteOf(body)), false)
 
   const caller = { tools: [claudeTool('read')] }
   applyFingerprint(caller, 'claude')
@@ -316,7 +356,8 @@ console.log('\n=== 8. the Responses (flat) shape carries a flat declaration ==='
   check('the official set is declared', V2_OFFICIAL_TOOL_ORDER.every(name => declared(body).includes(name)), true)
   check('the declarations are flat', body.tools.every(tool => tool.function === undefined && typeof tool.name === 'string'), true)
   check('the shell schema is the official one', body.tools.find(tool => tool.name === 'shell').parameters.required, ['command'])
-  check('the placeholder note lands in instructions', /placeholders in this session/.test(String(body.instructions)), true)
+  check('the tool restriction lands in instructions', /Do not call `edit`.*`write` in this session\./.test(String(body.instructions)), true)
+  check('Responses omits the legacy tool note', /placeholders in this session|they do nothing here/.test(String(body.instructions)), false)
 
   const caller = { tools: [flatTool('shell')] }
   applyFingerprint(caller, true)
