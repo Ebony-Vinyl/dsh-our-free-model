@@ -66,6 +66,7 @@ import {
   type DoubaoModelEntry,
   type DoubaoPromptMessage,
 } from './doubao-protocol.js'
+import { resolveDoubaoProject, type DoubaoProjectBinding } from './doubao-project.js'
 
 /** 适配器构造选项（与其它渠道同形，RPC / index 直接复用）。 */
 export interface DoubaoAdapterOptions {
@@ -95,6 +96,12 @@ export interface DoubaoAdapterOptions {
   fetchImpl?: typeof fetch
   /** 产品配置；默认 {@link DOUBAO}。 */
   product?: DoubaoProduct
+  /**
+   * 项目绑定。优先于 `DSH_DOUBAO_PROJECT_ID` / `DSH_DOUBAO_PROJECT_NAME`；
+   * 只有合法 id 才生效，name 仅用于 `project_context` 展示。
+   */
+  projectId?: string
+  projectName?: string
 }
 
 /** 工具模拟开关（默认开）。 */
@@ -298,6 +305,16 @@ export class DoubaoAdapter extends LlmAdapter {
     }
     let accountId = this.options.currentAccountId?.() ?? ''
 
+    /**
+     * 项目绑定必须在请求发出前解析：会话一旦建在项目外，事后 move 会被
+     * 712017004 拒绝（2026-11-29 实测）。没有配置项目 id 时这里立刻返回，
+     * 不会多打任何网络请求。
+     */
+    const project: DoubaoProjectBinding | undefined = resolveDoubaoProject(process.env, {
+      projectId: this.options.projectId,
+      projectName: this.options.projectName,
+    })
+
     // 2. 图片明确拒绝：豆包请求体只有 text_block，塞不进图片；静默丢弃会让
     //    用户以为模型「看到了」图。
     for (const message of options.messages) {
@@ -333,6 +350,7 @@ export class DoubaoAdapter extends LlmAdapter {
       level,
       deepThink: reasoning && level.level > 0,
       ...contract === '' ? {} : { toolContract: contract },
+      ...project === undefined ? {} : { project },
     }))
 
     const tried = new Set<string>()
@@ -460,8 +478,12 @@ export class DoubaoAdapter extends LlmAdapter {
               sawReplyEnd = true
               continue
             }
-            // 用户提问帧 / 纯确认帧：不是模型输出。
-            if (frame.event === 'FULL_MSG_NOTIFY' || frame.event === 'SSE_ACK') continue
+            // 用户提问帧：不是模型输出，混进来会把提示词当回答复述。
+            if (frame.event === 'FULL_MSG_NOTIFY') continue
+            if (frame.event === 'SSE_ACK') {
+              // 项目已经在创建请求里绑定，ACK 不再需要补 move。
+              continue
+            }
             if (frame.event === 'STREAM_ERROR' || frame.event === 'SSE_ERROR') {
               const parsed = safeJson(frame.data)
               const code = readBusinessCode(frame.data)

@@ -31,6 +31,8 @@ import {
   DOUBAO_VERSION,
   type DoubaoReasoningLevel,
 } from './doubao-product.js'
+import { homedir, hostname } from 'node:os'
+import { join } from 'node:path'
 
 /** 凭据 JSON：只存 cookie 与展示信息，不存任何签名材料。 */
 export interface DoubaoCredential {
@@ -274,6 +276,77 @@ export interface DoubaoChatBodyInput {
   deepThink: boolean
   /** 追加在提示词末尾的工具契约。 */
   toolContract?: string
+  /**
+   * 项目绑定。豆包项目只接受「出生即在项目内」：新建会话的请求必须带
+   * `conversation_init_option.project_id`，事后 move 会被 712017004 拒绝。
+   */
+  project?: { projectId: string; projectName?: string }
+}
+
+/** 工作模式的客户端参数（项目会话按官方工作形状发送）。 */
+const TASK_AGENT_MODE = 1
+const TASK_MODE_ID = '3'
+const TASK_RUNTIME_LOCAL_PC = 2
+const TASK_SANDBOX_AUTH_ALLOW_ALL = 2
+
+/**
+ * 构造 `ext.general_task_param`：项目会话必须用工作形状，项目上下文也在这里。
+ *
+ * 字段按官方客户端「工作任务 · 本地电脑」的抓包放置；外部客户端没有真实
+ * 沙箱，路径与 sandbox_id 只是让服务端通过形状校验，不会在本地起任务。
+ */
+export function buildDoubaoProjectTaskParam(
+  localMessageId: string,
+  prompt: string,
+  project: { projectId: string; projectName?: string },
+): Record<string, unknown> {
+  const workspace = process.cwd()
+  const agentWorkspace = join(homedir(), '.doubao', 'agent_mode', 'workspace')
+  return {
+    thread_local_message_id: [localMessageId],
+    client_option: {
+      shared_folder_path: [workspace, agentWorkspace],
+      enable_sandbox: true,
+      os: process.platform === 'win32' ? 'Windows' : process.platform,
+      client_env_id: crypto.randomUUID(),
+      sandbox_id: `route-${crypto.randomUUID()}`,
+      workspace,
+      agent_workspace: {
+        agent_workspace: agentWorkspace,
+        local_skill_paths: [join(homedir(), 'Doubao', 'skills'), join(homedir(), '.agents', 'skills')],
+      },
+      sandbox_auth_type: TASK_SANDBOX_AUTH_ALLOW_ALL,
+    },
+    runtime_type: TASK_RUNTIME_LOCAL_PC,
+    need_modify_conversation: false,
+    agent_task_param: {
+      runtime_type: TASK_RUNTIME_LOCAL_PC,
+      device_name: hostname(),
+      workspace,
+      local_device_id: DOUBAO_CLIENT_PARAMS.device_id,
+      local_app_id: DOUBAO_CLIENT_PARAMS.aid,
+      sandbox_auth_type: TASK_SANDBOX_AUTH_ALLOW_ALL,
+    },
+    agent_task_param_change: {
+      runtime_changed: false,
+      device_changed: false,
+      sandbox_auth_type_changed: false,
+    },
+    project_id: project.projectId,
+    project_version: '0',
+    task_input_json: JSON.stringify({
+      text: prompt,
+      files: [],
+      skills: [],
+      agents_md: { files: [], state: 2 },
+      project_context: {
+        project_id: project.projectId,
+        project_name: project.projectName ?? '',
+        projectUserRole: 'owner',
+        folders: [],
+      },
+    }),
+  }
 }
 
 /**
@@ -291,6 +364,18 @@ export function buildDoubaoChatBody(input: DoubaoChatBodyInput): Record<string, 
     : `${prompt}\n\n${input.toolContract}`
   const localMessageId = crypto.randomUUID()
   const needDeepThink = deepThink ? DOUBAO_DEEP_THINK_ON : DOUBAO_DEEP_THINK_OFF
+  const project = input.project
+  // 项目会话按官方工作形状发送：agent_mode 1 / mode_id "3"，项目 id 在创建
+  // 选项和 general_task_param 两处都要有。
+  const agentMode = project === undefined ? DOUBAO_CHAT_AGENT_MODE : TASK_AGENT_MODE
+  const modeId = project === undefined ? '1' : TASK_MODE_ID
+  const conversationInit = {
+    need_ack_conversation: true,
+    ...project === undefined ? {} : { project_id: project.projectId },
+  }
+  const taskParam = project === undefined
+    ? { server_do_compare: true }
+    : buildDoubaoProjectTaskParam(localMessageId, prompt, project)
   return {
     messages: [
       {
@@ -317,7 +402,7 @@ export function buildDoubaoChatBody(input: DoubaoChatBodyInput): Record<string, 
       collect_id: '',
       is_audio: false,
       answer_with_suggest: false,
-      agent_mode: DOUBAO_CHAT_AGENT_MODE,
+      agent_mode: agentMode,
       tts_switch: false,
       need_deep_think: needDeepThink,
       click_clear_context: false,
@@ -335,11 +420,11 @@ export function buildDoubaoChatBody(input: DoubaoChatBodyInput): Record<string, 
       start_seq: 0,
       // 每轮都是一个新会话：插件侧无状态，历史已经在 prompt 里。
       need_create_conversation: true,
-      conversation_init_option: { need_ack_conversation: true },
+      conversation_init_option: conversationInit,
       conversation_init_ext: {
         model_item_key: modelKey,
         reasoning_effort: String(level.level),
-        mode_id: '1',
+        mode_id: modeId,
       },
       regen_query_id: [],
       edit_query_id: [],
@@ -353,7 +438,7 @@ export function buildDoubaoChatBody(input: DoubaoChatBodyInput): Record<string, 
       support_lazy_fetch_stream: true,
       is_ai_playground: false,
       is_old_user: true,
-      general_task_param: { server_do_compare: true },
+      general_task_param: taskParam,
       recovery_option: {
         is_recovery: false,
         req_create_time_sec: Math.floor(Date.now() / 1000),
@@ -372,9 +457,9 @@ export function buildDoubaoChatBody(input: DoubaoChatBodyInput): Record<string, 
         mention_plugin_list: '[]',
         mention_ext: '[{}]',
         conversation_mode: deepThink ? '1' : '',
-        mode_id: '1',
+        mode_id: modeId,
         model_item_key: modelKey,
-        agent_mode: String(DOUBAO_CHAT_AGENT_MODE),
+        agent_mode: String(agentMode),
         reasoning_effort: String(level.level),
         provider_id: '',
       },
@@ -393,13 +478,13 @@ export function buildDoubaoChatBody(input: DoubaoChatBodyInput): Record<string, 
     },
     user_context: [],
     ext: {
-      agent_mode: String(DOUBAO_CHAT_AGENT_MODE),
+      agent_mode: String(agentMode),
       use_deep_think: String(needDeepThink),
       sub_conv_firstmet_type: '1',
-      general_task_param: JSON.stringify({ server_do_compare: true }),
+      general_task_param: JSON.stringify(taskParam),
       collection_id: '',
       is_finish: '1',
-      conversation_init_option: JSON.stringify({ need_ack_conversation: true }),
+      conversation_init_option: JSON.stringify(conversationInit),
       commerce_credit_config_enable: '0',
     },
   }

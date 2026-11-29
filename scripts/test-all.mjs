@@ -82,6 +82,7 @@ const suites = [
   ['turn-accounting', 'turn-accounting-test.mjs', []],
   ['chan-relay', 'chan-relay-test.mjs', []],
   ['doubao-protocol', 'doubao-protocol-test.mjs', []],
+  ['doubao-project', 'doubao-project-test.mjs', []],
   ['doubao-channel', 'doubao-channel-test.mjs', []],
   ['channel-pack', 'channel-pack-test.mjs', []],
   ['channel-pack-gate', 'channel-pack-gate-test.mjs', []],

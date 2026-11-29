@@ -148,6 +148,12 @@ export const inject = ['credentials', 'commands', 'llm']
  */
 export const Config = Schema.object({
   providers: Schema.dict(Schema.any()).default({}).volatile(),
+  /**
+   * 豆包项目绑定：新会话直接出生在该项目里。id 必须来自用户在豆包侧栏
+   * 建好的项目；name 只用于 `project_context` 展示。留空则不绑定。
+   */
+  doubaoProjectId: Schema.string().default('').volatile(),
+  doubaoProjectName: Schema.string().default('').volatile(),
 })
 
 /**
@@ -250,7 +256,12 @@ export function makeReadImageRequest(ctx: Context) {
   }
 }
 
-export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?: ChannelOutlet } = {}): void {
+export function apply(ctx: Context, config: {
+  disableOpencode?: boolean
+  outlet?: ChannelOutlet
+  doubaoProjectId?: string
+  doubaoProjectName?: string
+} = {}): void {
   const network = createChannelFetch({ outlet: config.outlet })
   ctx.effect(() => () => { void network.close() })
   // 本插件自带 Channel Pack 设置页，关闭 0.1.7 起由 Config schema 反渲染的自动表单
@@ -622,6 +633,8 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   const doubaoAdapter = registerDoubaoLlm(ctx, {
     fetchImpl: network.fetch,
     credentialRef: credentialRef(DOUBAO.defaultCredentialRef),
+    projectId: config.doubaoProjectId,
+    projectName: config.doubaoProjectName,
     resolveCredential: async (modelId?: string) => {
       const available = await pool.getAvailableAccount(DOUBAO.id, modelId ?? '')
       activeDoubaoAccountId = available?.entry.id ?? ''
