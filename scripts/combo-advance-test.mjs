@@ -232,6 +232,45 @@ await check('mixed Unicode chain names keep distinct identities after reload (#3
   assert.equal(normalizeCombos([saved])[0].id, saved.id, 'existing persisted ids remain stable')
 })
 
+await check('differently spelled chains that slug to one id both survive (#980)', () => {
+  const rows = normalizeCombos([
+    { name: 'My Chain', models: MODELS },
+    { name: 'My-Chain', models: MODELS },
+    { name: 'a!!!b', models: MODELS },
+    { name: 'a b', models: MODELS },
+  ])
+  assert.equal(rows.length, 4, 'no configured chain disappears quietly')
+  assert.equal(new Set(rows.map(row => row.id)).size, 4)
+  assert.equal(rows[0].id, 'combo:my-chain')
+  assert.match(rows[1].id, /^combo:my-chain-[0-9a-f]{8}$/, 'the second chain keeps a name-derived identity')
+  assert.match(rows[3].id, /^combo:a-b-[0-9a-f]{8}$/)
+  // The suffix is a hash of the colliding name, so the same listing produces
+  // the same ids on every load, whichever name arrived second.
+  const again = normalizeCombos([
+    { name: 'My Chain', models: MODELS },
+    { name: 'My-Chain', models: MODELS },
+    { name: 'a!!!b', models: MODELS },
+    { name: 'a b', models: MODELS },
+  ])
+  assert.deepEqual(again, rows)
+  // Reversed arrival keeps both chains too — first come keeps the bare id,
+  // the later spelling takes the suffix, and persistence freezes the result.
+  const swapped = normalizeCombos([
+    { name: 'a b', models: MODELS },
+    { name: 'a!!!b', models: MODELS },
+  ])
+  assert.equal(swapped.length, 2)
+  assert.equal(swapped[0].id, 'combo:a-b')
+  assert.match(swapped[1].id, /^combo:a-b-[0-9a-f]{8}$/)
+  // An exact re-entry of the same chain is still a duplicate, not a second model.
+  assert.equal(normalizeCombos([
+    { name: 'My Chain', models: MODELS },
+    { name: 'My Chain', models: MODELS },
+  ]).length, 1)
+  // A settings round trip keeps the disambiguated identity stable.
+  assert.deepEqual(normalizeCombos(JSON.parse(JSON.stringify(rows))), rows)
+})
+
 await check('a Chinese-named chain routes through the Adapter and records its own id (#379)', async () => {
   const id = comboId(CHINESE_NAME)
   assert.ok(CATALOG.some(row => row.id === id), 'the saved chain is advertised')

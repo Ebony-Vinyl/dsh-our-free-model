@@ -64,24 +64,41 @@ export function comboId(name) {
  * treated as untrusted: a non-array `models` becomes empty (and the combo is
  * then dropped, because a chain with no links is a model that cannot answer),
  * a non-string id is dropped, and an unknown strategy falls back to `fallback`
- * rather than being honoured as a typo.
+ * rather than being honoured as a typo. The slug identity is many-to-one, so
+ * two differently spelled chains can land on one id; an exact re-entry of the
+ * same name collapses, and a different chain keeps its identity under a
+ * deterministic suffix instead of vanishing from the settings without a trace.
  */
 export function normalizeCombos(raw) {
   const rows = Array.isArray(raw) ? raw : []
   const seen = new Set()
+  const namesById = new Map()
   const out = []
   for (const row of rows) {
     if (row === null || typeof row !== 'object') continue
-    const id = typeof row.id === 'string' && row.id.startsWith(COMBO_PREFIX) ? row.id : comboId(row.name ?? row.id)
-    if (id === '' || seen.has(id)) continue
+    const name = String(row.name ?? '').trim()
+    let id = typeof row.id === 'string' && row.id.startsWith(COMBO_PREFIX) ? row.id : comboId(row.name ?? row.id)
+    if (id === '') continue
+    if (seen.has(id)) {
+      // Same normalized name = the same chain entered twice, which a settings
+      // file may legitimately hold more than once: collapse as before. A
+      // different name that merely slugs to the same id is a chain of its own
+      // — drop it and the user loses a configured model with no error
+      // anywhere, so keep it under a name-derived suffix (stable across
+      // reloads, like the non-Latin identity above).
+      if (namesById.get(id) === name.toLowerCase()) continue
+      id = `${id}-${createHash('sha256').update(name.toLowerCase()).digest('hex').slice(0, 8)}`
+      if (seen.has(id)) continue
+    }
     const models = [...new Set((Array.isArray(row.models) ? row.models : [])
       .map(value => String(value ?? '').trim())
       .filter(value => value !== '' && value !== id))]
     if (models.length === 0) continue
     seen.add(id)
+    namesById.set(id, name.toLowerCase())
     out.push({
       id,
-      name: String(row.name ?? '').trim() || id.slice(COMBO_PREFIX.length),
+      name: name || id.slice(COMBO_PREFIX.length),
       models,
       strategy: COMBO_STRATEGIES.includes(row.strategy) ? row.strategy : 'fallback',
       stickyLimit: Number.isFinite(Number(row.stickyLimit)) && Number(row.stickyLimit) > 0 ? Math.trunc(Number(row.stickyLimit)) : 1,
