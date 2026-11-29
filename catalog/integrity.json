@@ -79,8 +79,8 @@
     },
     {
       "path": "src/chan-relay.js",
-      "size": 14623,
-      "sha256": "91025fd2dd134b68f0c1cbd845d52d93a8a612d1f471ef59bd6c3812bc2d89d6"
+      "size": 14690,
+      "sha256": "2f985e8a2e9b9c4842a0dc1376f233a8a61ceaed5c28b6dd92c1a4db7ac6dbef"
     },
     {
       "path": "src/channel.js",
@@ -199,8 +199,8 @@
     },
     {
       "path": "src/forward.js",
-      "size": 76697,
-      "sha256": "6ae0d5e489869ef36ef51012264938f7935500a290fcc8524c2d09fe1741beae"
+      "size": 77440,
+      "sha256": "860fd69c3e85eb49819c3ed73edb31d25a2a55fb732a08d49ee02b01a9259006"
     },
     {
       "path": "src/gemini.js",
@@ -244,8 +244,8 @@
     },
     {
       "path": "src/messages.js",
-      "size": 22391,
-      "sha256": "f49d952e2283c5d4b2afbf6b0f29d8bffca8cd9c6ae0584b6f7d58556ae8b749"
+      "size": 22813,
+      "sha256": "33796c926907652771e060693e77963eae1c7b8de361d2d184923db14de73f57"
     },
     {
       "path": "src/model-test.js",
@@ -304,8 +304,8 @@
     },
     {
       "path": "src/semver.js",
-      "size": 1670,
-      "sha256": "8ed1d9bd7feff7545fa5af0c393cb1a2ce458a2dc2769e6e915e4733d544a8ab"
+      "size": 1985,
+      "sha256": "8647db8bb78b9b4277bb962a2bcf37df3f8bd5b4d276e8b2864798be7d8535da"
     },
     {
       "path": "src/store.js",
@@ -314,8 +314,8 @@
     },
     {
       "path": "src/stream.js",
-      "size": 31656,
-      "sha256": "aeb746c874ed27a89077d5ff64dfbf71f208f6bf72c629ab4be3cb01a0c7a2ef"
+      "size": 32011,
+      "sha256": "bafcbb30501273c653aa92e714c572c095bd032476a2a5927cdd3cfe14245439"
     },
     {
       "path": "src/subscription-adapter.js",
@@ -334,8 +334,8 @@
     },
     {
       "path": "src/token-saver.js",
-      "size": 42429,
-      "sha256": "3fb006d07bdcc206e99dcc8c3d913f0269a3b9e88f4278143eb5a6e133e0baff"
+      "size": 42435,
+      "sha256": "b004ad900de55afaa9d7718268524ad50600a969115b7df98929fc5bf5ce6a45"
     },
     {
       "path": "src/trust.js",
