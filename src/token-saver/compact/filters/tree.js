@@ -39,10 +39,10 @@ export function tree(input) {
     const end = newline < 0 ? input.length : newline
     const row = input.slice(offset, end)
     const hasContent = row.trim() !== ''
-    // The summary line contains both words; every other row is structure or a
-    // name. Skipping it is what makes the row count describe the tree rather than
-    // the tree plus its footer.
-    const isSummary = row.includes('director') && row.includes('file')
+    // The `tree` summary is exactly `N directories, M files` (a whole row, no
+    // tree glyphs). Anchoring it is what keeps a *file named* like both words —
+    // `directories-and-files.md` — from being deleted as if it were the footer.
+    const isSummary = /^\d+ director(?:y|ies), \d+ files?$/.test(row.trim())
     if (!isSummary && (seen > 0 || hasContent)) {
       seen += 1
       if (hasContent) lastContentIndex = seen
