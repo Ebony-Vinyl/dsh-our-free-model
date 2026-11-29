@@ -1,0 +1,208 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import { createProductionAuthPorts } from '../production-auth.mjs'
+
+test('manual bootstrap redirects expose only private cookies and location without following the target', async t => {
+  let requests = 0
+  const server = http.createServer((_req, res) => { requests++; res.writeHead(302, { location: 'https://unapproved.example/next?serviceToken=private-token', 'set-cookie': ['serviceToken=private-token; HttpOnly; Secure'] }); res.end('redirect') })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve) }))
+  const origin = `http://127.0.0.1:${server.address().port}`, profile = { origin, path: '/login', method: 'GET', queryValues: { serviceParam: '', serviceToken: 'private-selected-token' }, privateQuery: true, redirectMode: 'manual', acceptedStatuses: [302] }
+  const ports = createProductionAuthPorts({ packageId: 'manual-fixture', manifest: { permissions: { network: [origin] }, contributes: { providers: [{ id: 'manual-fixture' }] } }, host: () => ({ requestProfiles: { login: profile } }), environment: {} })
+  t.after(() => ports.close())
+  const value = await ports.bootstrapText({ endpointId: 'login' })
+  assert.equal(value.status, 302); assert.equal(value.text, 'redirect'); assert.deepEqual(value.headers['set-cookie'], ['serviceToken=private-token; HttpOnly; Secure'])
+  assert.equal(value.headers.location, 'https://unapproved.example/next?serviceToken=private-token'); assert.equal(requests, 1)
+  profile.redirectMode = undefined
+  await assert.rejects(ports.bootstrapText({ endpointId: 'login' }), { code: 'NATIVE_AUTH_PROFILE_INVALID' })
+})
+
+test('POST callbacks accept only declared JSON or form bodies with trusted origin and single-use correlation', async t => {
+  const origin = 'https://studio.example', state = 's'.repeat(32)
+  for (const bodyEncoding of ['json', 'form']) {
+    let navigateUri
+    const encode = value => bodyEncoding === 'json' ? JSON.stringify(value) : new URLSearchParams(value).toString()
+    const contentType = bodyEncoding === 'json' ? 'application/json' : 'application/x-www-form-urlencoded'
+    const post = (body, extra = {}) => fetch(navigateUri, { method: 'POST', headers: { origin, 'content-type': contentType, ...extra }, body })
+    const ports = createProductionAuthPorts({ packageId: 'post-callback', manifest: { permissions: { network: [origin] } }, host: () => ({}), browser: async () => {
+      const preflight = await fetch(navigateUri, { method: 'OPTIONS', headers: { origin, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' } })
+      assert.equal(preflight.status, 204); assert.equal(preflight.headers.get('access-control-allow-origin'), origin)
+      assert.equal((await post(encode({ state, apiKey: 'secret-key' }), { origin: 'https://untrusted.example' })).status, 403)
+      assert.equal((await post(encode({ state, apiKey: 'secret-key' }), { 'content-type': 'text/plain' })).status, 400)
+      assert.equal((await post(encode({ state: 'wrong', apiKey: 'secret-key' }))).status, 400)
+      assert.equal((await post(bodyEncoding === 'json' ? '{"state":12}' : `state=${state}&state=${state}`)).status, 400)
+      const accepted = await post(encode({ state, error: 'access_denied' }))
+      assert.equal(accepted.status, 200); assert.deepEqual(await accepted.json(), { success: true })
+      assert.equal(accepted.headers.get('access-control-allow-origin'), origin)
+      return true
+    } })
+    t.after(() => ports.close())
+    const flow = { transactionId: bodyEncoding, flowId: 'post-flow', callbackPath: '/callback', callbackMethod: 'POST', bodyEncoding, allowedOrigins: [origin], responseMode: 'json', responseFields: ['state', 'apiKey', 'error'], requiredFields: ['state'], correlation: { field: 'state', value: state } }
+    ;({ navigateUri } = await ports.prepareLoopback(flow))
+    assert.equal((await post(encode({ state, apiKey: 'premature' }))).status, 400)
+    const result = await ports.authorizeLoopback({ ...flow, navigateUri, authorizationUrl: origin + '/authorize', expectedState: state })
+    assert.deepEqual(result, { state, error: 'access_denied' })
+    await assert.rejects(post(encode({ state, apiKey: 'replay' })))
+    await ports.close()
+  }
+})
+
+test('provider proof callbacks at the root remain pending until trusted verification succeeds', async t => {
+  let navigateUri, verified = 0
+  const manifest = { permissions: { network: ['https://login.example'] }, contributes: { providers: [{ id: 'proof' }] } }
+  const ports = createProductionAuthPorts({ packageId: 'proof', manifest, host: () => ({}), browser: async () => {
+    assert.equal((await fetch(`${navigateUri}?user_id=user&access_token=bad`)).status, 400)
+    assert.equal((await fetch(`${navigateUri}?user_id=user&access_token=throw`)).status, 400)
+    assert.equal((await fetch(`${navigateUri}?user_id=user&access_token=good&access_token=other`)).status, 400)
+    assert.equal((await fetch(`${navigateUri}?user_id=user&access_token=good`)).status, 200)
+    return true
+  } })
+  t.after(() => ports.close())
+  const flow = { transactionId: 'proof-transaction', flowId: 'proof-flow', callbackPath: '/', responseFields: ['user_id', 'access_token'] }
+  await assert.rejects(ports.prepareLoopback({ ...flow, correlation: { providerProof: true } }), { code: 'NATIVE_AUTH_CALLBACK_CORRELATION_REQUIRED' })
+  ;({ navigateUri } = await ports.prepareLoopback({ ...flow, correlation: { providerProof: true, verify: async values => { verified++; if (values.access_token === 'throw') throw Error('private-invalid-proof'); return values.access_token === 'good' } } }))
+  assert.deepEqual(await ports.authorizeLoopback({ ...flow, navigateUri, authorizationUrl: 'https://login.example/authorize' }), { user_id: 'user', access_token: 'good' })
+  assert.equal(verified, 3)
+  await assert.rejects(fetch(navigateUri))
+})
+
+test('private bootstrap accepts business error JSON only through a trusted endpoint status declaration', async t => {
+  const server = http.createServer((_req, res) => { res.writeHead(400, { 'content-type': 'application/json' }); res.end('{"error":"authorization_pending","private":"private-device-response"}') })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve) }))
+  const origin = `http://127.0.0.1:${server.address().port}`, profile = { origin, path: '/device/poll', method: 'POST' }
+  const ports = createProductionAuthPorts({ packageId: 'device-test', manifest: { permissions: { network: [origin] }, contributes: { providers: [{ id: 'device-test' }] } }, host: () => ({ requestProfiles: { poll: profile } }), environment: {} })
+  t.after(() => ports.close())
+  await assert.rejects(ports.bootstrapJson({ endpointId: 'poll', body: {}, acceptedStatuses: [400] }), { code: 'HTTP_STATUS' })
+  profile.acceptedStatuses = [200, 400]
+  assert.deepEqual(await ports.bootstrapJson({ endpointId: 'poll', body: {} }), { error: 'authorization_pending', private: 'private-device-response' })
+  profile.responseEnvelope = true
+  assert.equal((await ports.bootstrapJson({ endpointId: 'poll', body: {} })).status, 400)
+  profile.acceptedStatuses = [302]
+  await assert.rejects(ports.bootstrapJson({ endpointId: 'poll' }), { code: 'NATIVE_AUTH_PROFILE_INVALID' })
+})
+
+async function fixture(t) {
+  const seen = []
+  const server = http.createServer(async (req, res) => {
+    let body = ''; for await (const bytes of req) body += bytes
+    seen.push({ url: req.url, headers: req.headers, body })
+    res.setHeader('content-type', 'application/json')
+    res.end(JSON.stringify({ token: 'private-old-token', ok: true }))
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  const origin = `http://127.0.0.1:${server.address().port}`
+  const manifest = { permissions: { network: [origin] }, contributes: { providers: [{ id: 'sample' }] } }
+  const binding = { target: 'header', name: 'authorization', secret: 'accessToken', prefix: 'Bearer ' }
+  const host = { requestProfiles: { login: { origin, path: '/login', method: 'POST', queryKeys: ['provider'], credentialBindings: [binding] } } }
+  const ports = createProductionAuthPorts({ packageId: 'sample', manifest, host: () => host, environment: {} })
+  t.after(() => ports.close())
+  return { ports, seen, origin, host, manifest }
+}
+
+test('private bootstrap uses declared endpoint and credential binding without redacting auth response', async t => {
+  const { ports, seen } = await fixture(t)
+  const value = await ports.bootstrapJson({ endpointId: 'login', query: { provider: 'test' }, body: { code: 'one-use' } }, { credential: { secrets: { accessToken: 'private-old-token' } } })
+  assert.equal(value.token, 'private-old-token')
+  assert.equal(seen[0].url, '/login?provider=test')
+  assert.equal(seen[0].headers.authorization, 'Bearer private-old-token')
+  assert.equal(JSON.parse(seen[0].body).code, 'one-use')
+})
+
+test('bootstrap rejects URL, query and credential substitution before network', async t => {
+  const { ports, seen } = await fixture(t)
+  await assert.rejects(ports.bootstrapJson({ endpointId: 'missing' }), { code: 'NATIVE_AUTH_ENDPOINT_DENIED' })
+  await assert.rejects(ports.bootstrapJson({ endpointId: 'login', url: 'https://attacker.invalid/login' }), { code: 'NATIVE_AUTH_ENDPOINT_DENIED' })
+  await assert.rejects(ports.bootstrapJson({ endpointId: 'login', query: { redirect: 'https://attacker.invalid' } }), { code: 'NATIVE_AUTH_QUERY_DENIED' })
+  await assert.rejects(ports.bootstrapJson({ endpointId: 'login' }, { credentialBindings: [] }), { code: 'NATIVE_AUTH_CREDENTIAL_BINDING_DENIED' })
+  assert.equal(seen.length, 0)
+})
+
+test('loopback listener validates state and closes after a valid callback', async t => {
+  const { manifest } = await fixture(t)
+  let navigateUri
+  const state = 'a'.repeat(32)
+  const ports = createProductionAuthPorts({ packageId: 'sample', manifest, host: () => ({}), browser: async () => {
+    const wrong = await fetch(`${navigateUri}?state=wrong&code=no`)
+    assert.equal(wrong.status, 400)
+    const valid = await fetch(`${navigateUri}?state=${state}&code=accepted`)
+    assert.equal(valid.status, 200)
+    return true
+  } })
+  t.after(() => ports.close())
+  const flow = { flowId: 'flow', transactionId: 'txn', callbackPorts: [0], callbackPath: '/auth/callback' }
+  ;({ navigateUri } = await ports.prepareLoopback(flow))
+  const result = await ports.authorizeLoopback({ ...flow, navigateUri, authorizationUrl: `https://login.example/authorize?state=${state}`, expectedState: state })
+  assert.deepEqual(result, { code: 'accepted', state })
+  await assert.rejects(fetch(navigateUri))
+})
+
+test('dynamic bootstrap paths accept only a declared single segment', async t => {
+  const { ports, host, origin, seen } = await fixture(t)
+  host.requestProfiles.poll = { origin, path: '/poll/{flowId}', method: 'GET', pathParams: { flowId: { pattern: '^[A-Za-z0-9_-]{1,256}$' } } }
+  await ports.bootstrapJson({ endpointId: 'poll', pathParams: { flowId: 'safe-flow' } })
+  assert.equal(seen[0].url, '/poll/safe-flow')
+  await assert.rejects(ports.bootstrapJson({ endpointId: 'poll', pathParams: { flowId: '../login' } }), { code: 'NATIVE_AUTH_PATH_DENIED' })
+  await assert.rejects(ports.bootstrapJson({ endpointId: 'poll', pathParams: { flowId: '%2Flogin' } }), { code: 'NATIVE_AUTH_PATH_DENIED' })
+  await assert.rejects(async () => ports.withCredential({ packageId: 'other', providerId: 'sample', accountId: 'x' }, () => {}), { code: 'NATIVE_AUTH_CREDENTIAL_SCOPE_DENIED' })
+  assert.equal(seen.length, 1)
+})
+
+test('isolated browser authorization is scoped, private and cancelled with the host', async t => {
+  const origin = 'https://login.example'
+  const manifest = { permissions: { network: [origin] }, contributes: { providers: [{ id: 'sample' }] } }
+  const calls = []
+  const ports = createProductionAuthPorts({ packageId: 'sample', manifest, host: () => ({}), browserExecutable: '/trusted/browser', browserSession: async (input, options) => {
+    calls.push({ input, options })
+    if (calls.length === 1) return { token: 'private-browser-token' }
+    return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(Object.assign(new Error('CANCELLED'), { code: 'CANCELLED' })), { once: true }))
+  } })
+  t.after(() => ports.close())
+  const input = { packageId: 'sample', transactionId: 'txn', nonce: 'n'.repeat(32), url: `${origin}/login`, allowedOrigins: [origin], isolatedProfile: true, token: { storage: 'localStorage', key: 'token' }, timeoutMs: 10000 }
+  for (const patch of [{ packageId: 'other' }, { url: 'https://denied.example/login' }, { allowedOrigins: ['https://denied.example'] }, { isolatedProfile: false }, { token: { storage: 'cookies', key: 'token' } }, { url: `${origin}/login`, allowedOrigins: [origin + '/path'] }, { timeoutMs: -1 }]) {
+    await assert.rejects(ports.authorizeBrowser({ ...input, ...patch }), { code: 'NATIVE_AUTH_BROWSER_SCOPE_DENIED' })
+  }
+  assert.equal(calls.length, 0)
+  assert.deepEqual(await ports.authorizeBrowser(input), { token: 'private-browser-token' })
+  assert.equal(calls[0].options.executable, '/trusted/browser')
+  const waiting = ports.authorizeBrowser(input)
+  await ports.close()
+  await assert.rejects(waiting, { code: 'CANCELLED' })
+  assert.equal(calls[1].options.signal.aborted, true)
+  await assert.rejects(ports.authorizeBrowser(input), { code: 'NATIVE_AUTH_CLOSED' })
+})
+
+test('private account refresh delegates only the owning package and provider', async () => {
+  const calls = []
+  const ports = createProductionAuthPorts({ packageId: 'sample', manifest: { contributes: { providers: [{ id: 'sample' }] } }, host: () => ({}), refreshAccount: async (...args) => { calls.push(args); return { revision: 2 } } })
+  const ref = { packageId: 'sample', providerId: 'sample', accountId: 'account' }
+  assert.deepEqual(await ports.refreshAccount(ref, { expectedRevision: 1 }), { revision: 2 })
+  assert.equal(calls[0][1].expectedRevision, 1)
+  await assert.rejects(async () => ports.refreshAccount({ ...ref, packageId: 'other' }), { code: 'NATIVE_AUTH_CREDENTIAL_SCOPE_DENIED' })
+  await assert.rejects(async () => ports.refreshAccount({ ...ref, providerId: 'other' }), { code: 'NATIVE_AUTH_CREDENTIAL_SCOPE_DENIED' })
+  assert.equal(calls.length, 1)
+  await ports.close()
+})
+
+test('bootstrap refuses redirects rather than forwarding a private authentication request', async t => {
+  const { ports, host, origin, seen } = await fixture(t)
+  const server = http.createServer((req, res) => { res.writeHead(307, { location: `${origin}/login` }); res.end() })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  const redirectOrigin = `http://127.0.0.1:${server.address().port}`
+  host.requestProfiles.redirect = { origin: redirectOrigin, path: '/', method: 'GET' }
+  const redirectPorts = createProductionAuthPorts({ packageId: 'sample', manifest: { permissions: { network: [origin, redirectOrigin] }, contributes: { providers: [{ id: 'sample' }] } }, host: () => host, environment: {} })
+  t.after(() => redirectPorts.close())
+  await assert.rejects(redirectPorts.bootstrapJson({ endpointId: 'redirect' }), { code: 'REDIRECT_LIMIT' })
+  assert.equal(seen.length, 0)
+})
+
+test('closing host aborts pending loopback flow and selected imports require explicit grants', async t => {
+  const { ports } = await fixture(t)
+  await assert.rejects(ports.atomcodeCli.readSelected({ selection: '../../private' }), { code: 'NATIVE_AUTH_IMPORT_SELECTION_REQUIRED' })
+  await ports.prepareLoopback({ flowId: 'flow', transactionId: 'txn', callbackPath: '/auth/callback', callbackPorts: [0] })
+  await ports.close()
+  await assert.rejects(ports.prepareLoopback({}), { code: 'NATIVE_AUTH_CLOSED' })
+})
