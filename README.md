@@ -38,7 +38,7 @@
 
 | 开始使用 | 功能 | 开发与社区 |
 | :--- | :--- | :--- |
-| [下载](#下载)<br />[这是什么](#这是什么)<br />[核心能力](#核心能力)<br />[快速开始](#快速开始)<br />[模型从哪里来](#模型从哪里来) | [界面](#界面)<br />[功能详解](docs/features.md)<br />[已知边界](#已知边界)<br />[网络与隐私](#网络与隐私) | [开发与贡献](#开发与贡献)<br />[贡献者](#贡献者)<br />[文档索引](docs/README.md)<br />[许可证](#许可证)<br />[Star 趋势](#star-趋势) |
+| [下载](#下载)<br />[这是什么](#这是什么)<br />[核心能力](#核心能力)<br />[快速开始](#快速开始)<br />[模型从哪里来](#模型从哪里来) | [界面](#界面)<br />[功能详解](docs/features.md)<br />[已知边界](#已知边界)<br />[网络与隐私](#网络与隐私) | [开发与贡献](#开发与贡献)<br />[贡献者](#贡献者)<br />[文档索引](docs/README.md)<br />[许可证](#许可证)<br />[致谢](#致谢)<br />[Star 趋势](#star-趋势) |
 
 ## 下载
 
@@ -240,6 +240,27 @@ node scripts/host-selftest.mjs
 本仓库自己的代码是 MIT，见 [LICENSE](LICENSE)。第三方组件保留各自条款：GPL-3.0 与 AGPL-3.0-only 全文附在随 npm/Release 分发的根 `LICENSE` 中，Apache-2.0 全文随 `vendor/magpie/NOTICE.md` 分发，源码仓库的 `LICENSES/` 另存独立文本与来源记录。
 
 本项目为独立插件，与任何模型提供方无隶属、认可或赞助关系。
+
+## 致谢
+
+感谢 Jet（iJetLi）的渠道包（`vendor/channel-pack/`，MIT；上游仓库 [dsh-providers-hub](https://github.com/iJetLi/dsh-providers-hub)）——
+十个内置账号渠道的登录、账号池与本地网关都出自这里，许可证与出处见该目录下的 LICENSE 与 NOTICE.md。
+
+也感谢这些项目：
+
+- [models.dev](https://github.com/anomalyco/models.dev)（MIT）：模型窗口、输出上限与思考档位。目录数据按 MIT 使用，许可证全文见 [LICENSE](LICENSE)。
+- [9router](https://github.com/decolua/9router)（MIT）：`scripts/probes/` 下 8 个取证脚本的原始来源——那 8 个文件是逐字副本（只改了探测的 base URL），文件头保留了 MIT 归属，许可证全文见 [LICENSE](LICENSE)。它们 import 9router 自己的模块，只在该项目的 checkout 内可运行，不进发行集。
+- [magpie-muse-web](https://github.com/JohnWangggg/magpie-muse-web)（上游未声明 SPDX 许可证）：`muse-web` 桥接扩展的上游。
+
+**以下项目是历史实现来源或兼容参考**；相关替换记录不等同于对历史来源或许可证义务的消除：
+
+- [opencode2api](https://github.com/jasonxu114514/opencode2api)（GPL-3.0）：免费车道请求整形的历史来源。当前替换状态和从 [sst/opencode](https://github.com/sst/opencode)（MIT）生成资产的记录见[维护说明](src/o2a/SYNC.md)与[资产来源](docs/opencode-assets.md)。维护者已接触历史源码，不作 clean-room 声明。
+- [free-claude-code](https://github.com/Alishahryar1/free-claude-code)（AGPL-3.0-only）：供应商目录与五个本地应答的历史来源。持久化配置键和手工兼容记录仍需保留来源说明，不能将目录一概表述为由当前官方资料重建；见[兼容说明](docs/provider-compatibility.md)与[替换记录](docs/verification/2026-11-18-independent-core.md)。
+- [trae-mate](https://github.com/luckymiaow/trae-mate)（MIT）：TRAE 签到流程的早期参考，已被重写取代。
+- [dsh-cline-pass](https://github.com/codeOct/dsh-cline-pass)（MIT）：Cline 额度与请求记录的早期参考，已被重写取代。
+- [rtk](https://github.com/rtk-ai/rtk)（CLI Apache-2.0，engine BUSL-1.1）：工具输出过滤器的最早参考。`src/token-saver/compact/` 已全部重写，仅保留 RTK 的输出标记与阈值——那些标记是模型读惯的线格式，改掉会改变模型行为而不是让代码更原创。2.8.6 的替换范围见 [验证记录](docs/verification/2026-11-18-independent-core.md)。
+
+根目录的 MIT 只覆盖 OFM 自己写的代码；上面仍在使用的组件和数据按各自许可证提供，完整条款以上游 LICENSE 为准。这份名单是来源记录，不改变任何组件的许可证。
 
 ## 社区与支持
 
