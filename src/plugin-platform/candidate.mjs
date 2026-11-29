@@ -242,8 +242,12 @@ export async function openCandidateHost({ directory, options, extensions, ready,
       const { packageId, providerId, artifactDigest, adapter, credentialBindings, callbackUris, requirements, requestProfiles, services } = registration
       const installed = runtime.describe(packageId), provider = providers.get(JSON.stringify([packageId, providerId]))
       if (!provider || !installed.enabled || !artifactDigest || installed.artifactDigest !== artifactDigest) throw platformError('CANDIDATE_ADAPTER_IDENTITY_MISMATCH')
-      requireAdmission(installed.manifest, 'authenticate', identityPolicy)
-      authority.registerProvider({ packageId, providerId, methods: provider.descriptor.authMethods, adapter, callbackUris, requirements })
+      // Account-free tools have discovery metadata but no sign-in flow.
+      // Preserve their bound services without manufacturing an auth adapter.
+      if (!(installed.manifest.kind === 'tool' && adapter == null && provider.descriptor.authMethods.length === 0)) {
+        requireAdmission(installed.manifest, 'authenticate', identityPolicy)
+        authority.registerProvider({ packageId, providerId, methods: provider.descriptor.authMethods, adapter, callbackUris, requirements })
+      }
       bindings.set(JSON.stringify([packageId, providerId]), structuredClone(credentialBindings ?? []))
       registrations.set(JSON.stringify([packageId, providerId]), { ...registration, requestProfiles: requestProfiles ? structuredClone(requestProfiles) : undefined, signerIds: Object.fromEntries(scopedSignerIds.get(JSON.stringify([packageId, providerId])) ?? []), services })
     }
