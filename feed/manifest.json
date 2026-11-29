@@ -1,7 +1,7 @@
 {
-  "version": "2.9.1",
+  "version": "2.9.2",
   "base": "../",
-  "publishedAt": "2026-11-28T09:19:11.735Z",
+  "publishedAt": "2026-11-29T00:48:42.456Z",
   "notes": "",
   "files": [
     {
@@ -31,8 +31,8 @@
     },
     {
       "path": "index.js",
-      "size": 151998,
-      "sha256": "470bd2903b80ebc7ca49253b19a4e0daf299a4e4faaafdf9b93d0440bbe6eaee"
+      "size": 152467,
+      "sha256": "072580c63e993911c8c45ffe1735b4657746f354d61f3f955b0e1f5654a2dc01"
     },
     {
       "path": "LICENSE",
@@ -52,7 +52,7 @@
     {
       "path": "package.json",
       "size": 5162,
-      "sha256": "7eb39134181821abd1f8c73870f802eba0e474ba5e688e67d51d6222e4d8c651"
+      "sha256": "44a5803e0e24a4e6f070ed2ae31d6ec0620c0aa2dbf9e5d31b54af4df005bd84"
     },
     {
       "path": "src/adapter.js",
@@ -405,5 +405,5 @@
       "sha256": "3547fdf6a52e35b28c51c987d50fd1e256a6a862966610fe954bdc725692889e"
     }
   ],
-  "signature": "osTIfH+cqHCY8/KYvHZxnrUx2wH9rE5Z3a2xjxcNsSTeim23W/g7KsTlmqhaTLzB/sAt4Oo5TIHPfyS9jL45CA=="
+  "signature": "9mK5dzV1f6IoUyPTMeNT70+QJ5RBamJrthuGzecChRJaaiQ0nmkBKWwSwAc0onRGoIwzSw3PBhOHrTZ9uFyeCA=="
 }

@@ -1,5 +1,5 @@
 {
-  "version": "2.9.1",
+  "version": "2.9.2",
   "algorithm": "sha256",
   "files": [
     {
@@ -29,8 +29,8 @@
     },
     {
       "path": "index.js",
-      "size": 151998,
-      "sha256": "470bd2903b80ebc7ca49253b19a4e0daf299a4e4faaafdf9b93d0440bbe6eaee"
+      "size": 152467,
+      "sha256": "072580c63e993911c8c45ffe1735b4657746f354d61f3f955b0e1f5654a2dc01"
     },
     {
       "path": "LICENSE",
@@ -50,7 +50,7 @@
     {
       "path": "package.json",
       "size": 5162,
-      "sha256": "7eb39134181821abd1f8c73870f802eba0e474ba5e688e67d51d6222e4d8c651"
+      "sha256": "44a5803e0e24a4e6f070ed2ae31d6ec0620c0aa2dbf9e5d31b54af4df005bd84"
     },
     {
       "path": "src/adapter.js",
