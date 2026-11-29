@@ -66,6 +66,9 @@ const sourceFiles = [
   'vendor/channel-pack/qoder-auth-wasm.wasm',
   'vendor/channel-pack/LICENSE',
   'vendor/channel-pack/NOTICE.md',
+  'vendor/bun/runtime.json',
+  'vendor/bun/LICENSE',
+  'vendor/bun/NOTICE.md',
 ].sort()
 
 export function standaloneSourceFiles() {
@@ -75,7 +78,9 @@ export function standaloneSourceFiles() {
     || new Set(assets).size !== assets.length) {
     throw new Error('The standalone web asset manifest must list unique JS/CSS filenames')
   }
-  return [...sourceFiles, ...assets.map(name => `packages/standalone/web/${name}`)].sort()
+  const bun = JSON.parse(regularBytes(path.join(repositoryRoot, 'vendor/bun/runtime.json'))).binaries[`${process.platform}-${process.arch}`]
+  return [...sourceFiles, ...assets.map(name => `packages/standalone/web/${name}`),
+    ...(bun?.compressed.parts ?? []).map(part => part.path)].sort()
 }
 
 function regularBytes(file) {

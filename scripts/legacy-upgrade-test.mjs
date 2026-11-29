@@ -27,7 +27,7 @@ function collect(rel) {
 }
 for (const rel of ['package.json', ...pkg.files]) collect(rel)
 const rows = [...files].map(([path, body]) => ({ path, size: body.length, sha256: sha(body) })).sort((a, b) => a.path.localeCompare(b.path))
-assert(rows.length <= 80, `旧版最多 80 个文件，当前 ${rows.length}`)
+assert(rows.length <= 128, `2.7.2+ updater cap: 128 files; package: ${rows.length}`)
 assert(rows.every(row => row.size > 0 && row.size <= 4 * 1024 * 1024), '有文件超过旧版 4 MiB 上限')
 const keys = crypto.generateKeyPairSync('ed25519')
 const testKey = keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64')
@@ -40,8 +40,9 @@ if (production) {
 } else manifest.signature = signManifest(parseManifest(manifest), keys.privateKey)
 const verifyKey = production ? PINNED_MANIFEST_PUBLIC_KEY : testKey
 const old = [
-  { version: '1.3.1', revision: 'f14d261557ae98e5d28eaa33f4471302cc7f35ad' },
-  { version: '2.5.9', revision: '313eaa45c3abc769cd4169326b9b4e7161d141a9' },
+  { version: '1.3.1', revision: 'f14d261557ae98e5d28eaa33f4471302cc7f35ad', cap: 80 },
+  { version: '2.5.9', revision: '313eaa45c3abc769cd4169326b9b4e7161d141a9', cap: 80 },
+  { version: '2.7.2', revision: 'e1b347aec9cc956eda70a766219f028a811078e2', cap: 128 },
 ]
 let requestCount = 0
 let tamperedPath = ''
@@ -71,6 +72,25 @@ try {
     const fixture = fs.readFileSync(new URL(`./fixtures/updater-${historical.version}.mjs`, import.meta.url))
     assert.deepEqual(fixture, git('show', `${historical.revision}:src/updater.js`), '历史升级器夹具已被修改')
     historical.module = await import(`./fixtures/updater-${historical.version}.mjs`)
+    if (rows.length > historical.cap) {
+      await check(`${historical.version} rejects the larger manifest without changing the installation; upgrade to 2.7.2+ first`, async () => {
+        assert.throws(() => historical.module.parseManifest(manifest), /above the 80 cap/)
+        const pkgDir = path.join(scratch, historical.version, 'package')
+        const dataDir = path.join(scratch, historical.version, 'data')
+        fs.mkdirSync(pkgDir, { recursive: true })
+        fs.mkdirSync(dataDir, { recursive: true })
+        const original = git('show', `${historical.revision}:package.json`)
+        fs.writeFileSync(path.join(pkgDir, 'package.json'), original)
+        fs.writeFileSync(path.join(dataDir, 'settings.json'), 'preserve user data')
+        const updater = new historical.module.PluginUpdater({ pkgDir, dataDir, settings: () => ({}), defaultSources: [url], manifestPublicKey: verifyKey })
+        const before = requestCount
+        await assert.rejects(updater.apply(), /above the 80 cap/)
+        assert.equal(requestCount, before)
+        assert.deepEqual(fs.readFileSync(path.join(pkgDir, 'package.json')), original)
+        assert.equal(fs.readFileSync(path.join(dataDir, 'settings.json'), 'utf8'), 'preserve user data')
+      })
+      continue
+    }
     const oldManifest = JSON.parse(git('show', `${historical.revision}:feed/manifest.json`))
     const archive = path.join(scratch, `${historical.version}.tar`)
     git('archive', '--format=tar', `--output=${archive}`, historical.revision, '--', ...oldManifest.files.map(row => row.path))
@@ -85,20 +105,21 @@ try {
     fs.writeFileSync(path.join(historical.dataDir, 'user-settings.json'), '保留用户数据\n')
     await check(`${historical.version} 原版拒绝旧问题夹具，并接受当前 ${rows.length} 文件`, () => {
       historical.module.parseManifest(manifest)
-      const tooMany = Array.from({ length: 93 }, (_, i) => ({ path: i === 0 ? 'package.json' : `src/f-${i}.js`, size: 1, sha256: '0'.repeat(64) }))
-      assert.throws(() => historical.module.parseManifest({ ...manifest, files: tooMany }), /above the 80 cap/)
+      const tooMany = Array.from({ length: historical.cap + 1 }, (_, i) => ({ path: i === 0 ? 'package.json' : `src/f-${i}.js`, size: 1, sha256: '0'.repeat(64) }))
+      assert.throws(() => historical.module.parseManifest({ ...manifest, files: tooMany }), new RegExp(`above the ${historical.cap} cap`))
       assert.throws(() => historical.module.parseManifest({ ...manifest, files: [{ path: 'package.json', size: 68578304, sha256: '0'.repeat(64) }] }), /out-of-range size/)
     })
     const updater = new historical.module.PluginUpdater({ pkgDir: historical.pkgDir, dataDir: historical.dataDir, settings: () => ({}), defaultSources: [url], manifestPublicKey: verifyKey })
-    if (historical.version === '2.5.9') {
-      await check('2.5.9 激活失败恢复全部原版运行时文件', async () => {
+    if (historical.version !== '1.3.1') {
+      await check(`${historical.version} 激活失败恢复全部原版运行时文件`, async () => {
         const original = new Map(oldManifest.files.map(row => [row.path, fs.readFileSync(path.join(historical.pkgDir, row.path))]))
         await assert.rejects(updater.apply({ activate: async () => ({ ok: false, error: '夹具拒绝激活', runtimeRestored: true }) }), /previous files restored/)
         for (const [rel, bytes] of original) assert.deepEqual(fs.readFileSync(path.join(historical.pkgDir, rel)), bytes, rel)
         assert.equal(fs.existsSync(path.join(historical.pkgDir, 'src/engine-parts')), true)
-        assert.deepEqual(fs.readdirSync(path.join(historical.pkgDir, 'src/engine-parts')), [])
+        assert.deepEqual(fs.readdirSync(path.join(historical.pkgDir, 'src/engine-parts')).sort(),
+          oldManifest.files.filter(row => row.path.startsWith('src/engine-parts/')).map(row => path.basename(row.path)).sort())
       })
-      await check('2.5.9 拒绝下载中被篡改的真实分片，已安装版本不变', async () => {
+      await check(`${historical.version} 拒绝下载中被篡改的真实分片，已安装版本不变`, async () => {
         tamperedPath = rows.find(row => row.path.endsWith('.part')).path
         // 上一轮失败保留了已验证暂存；使用独立升级数据目录验证真实坏下载。
         const fresh = new historical.module.PluginUpdater({ pkgDir: historical.pkgDir, dataDir: path.join(historical.dataDir, 'tampered'), settings: () => ({}), defaultSources: [url], manifestPublicKey: verifyKey })

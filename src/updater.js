@@ -621,6 +621,9 @@ const VENDOR_RUNTIME_FILES = [
   'vendor/magpie/engine.json',
   'vendor/magpie/LICENSE',
   'vendor/magpie/NOTICE.md',
+  'vendor/bun/runtime.json',
+  'vendor/bun/LICENSE',
+  'vendor/bun/NOTICE.md',
 ]
 
 /**

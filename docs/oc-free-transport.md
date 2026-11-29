@@ -12,7 +12,11 @@ The old `canonicalizeSession(seed)` hash produced a plausible shape but not a re
 
 ## Runtime prerequisite
 
-Install Bun independently or point `OUR_FREE_MODEL_BUN` at a native Bun executable. Nothing is downloaded by this plugin. Discovery checks the explicit path, `BUN_INSTALL/bin`, `~/.bun/bin`, PATH, and the Windows npm Bun executable directory. Windows `.cmd` and `.ps1` shell shims are not executed as subprocess binaries.
+Windows x64 plugin packages include the official Bun 1.4.5 baseline executable as offline gzip parts. No separate Bun installation or first-run download is needed. First inference verifies every part, the compressed stream and the executable before atomically restoring it under `<DSH_HOME>/our-free-model/bun/engine-runtime/`. Missing or corrupt cached executables are restored from the package; a damaged package fails with a reinstall instruction. Source, checksums and the upstream license ship in `vendor/bun/`.
+
+A valid explicit `OUR_FREE_MODEL_BUN` native path takes priority. On platforms without a bundled target, discovery still checks `BUN_INSTALL/bin`, `~/.bun/bin`, PATH, macOS package managers and native Windows npm/Scoop/WinGet installations. Windows `.cmd` and `.ps1` shell shims are not executed.
+
+The additional parts fit the existing 128-file / 4 MiB-per-file updater limits shipped since 2.7.2. Older 80-file updaters must first install 2.7.2 or later, or reinstall the complete package. No updater safety limit has been raised.
 
 `OUR_FREE_MODEL_FREE_TRANSPORT` accepts:
 
@@ -33,6 +37,8 @@ Offline checks:
 
 ```powershell
 node scripts/bun-fetch-test.mjs
+node scripts/build-bun-payload.mjs --check
+node scripts/bundled-bun-test.mjs
 node scripts/free-lane-compat-test.mjs
 node scripts/test-all.mjs --mode contributor
 ```

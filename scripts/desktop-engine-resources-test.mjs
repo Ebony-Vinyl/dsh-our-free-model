@@ -37,6 +37,9 @@ try {
   write('vendor/magpie/engine.json', JSON.stringify(metadata))
   for (const name of ['LICENSE', 'NOTICE.md']) write(`vendor/magpie/${name}`, `engine ${name}\n`)
   write(`vendor/magpie/${binaryPath}`, engineBytes)
+  write('vendor/bun/runtime.json', JSON.stringify({ binaries: { [target]: { compressed: { parts: [{ path: 'src/engine-parts/bun-fixture.000.part' }] } } } }))
+  for (const name of ['LICENSE', 'NOTICE.md']) write(`vendor/bun/${name}`)
+  write('src/engine-parts/bun-fixture.000.part', engineBytes)
   write('icon.svg', '<svg/>')
   write('LICENSE', 'fixture license\n')
   write('scripts/standalone-third-party.txt', 'fixture notices\n')
@@ -57,6 +60,13 @@ try {
   console.log('ok 2 the pinned engine binary is staged beside its manifest without changing bytes')
   assert.equal(fs.existsSync(path.join(scratch, 'resources/vendor/magpie')), false)
   console.log('ok 3 engine resources do not escape into an unbundled sibling directory')
+  for (const relative of ['vendor/bun/runtime.json', 'vendor/bun/LICENSE', 'vendor/bun/NOTICE.md', 'src/engine-parts/bun-fixture.000.part']) {
+    assert.deepEqual(fs.readFileSync(path.join(service, relative)), fs.readFileSync(path.join(fixture, relative)))
+  }
+  fs.unlinkSync(path.join(fixture, 'src/engine-parts/bun-fixture.000.part'))
+  assert.throws(() => stageDesktopService(path.join(scratch, 'missing-bun/service')), error => error.code === 'ENOENT')
+  write('src/engine-parts/bun-fixture.000.part', engineBytes)
+  console.log('ok Bun metadata, notices and target parts are staged; missing parts fail packaging')
 
   fs.unlinkSync(path.join(fixture, 'vendor/magpie', binaryPath))
   assert.throws(() => stageDesktopService(path.join(scratch, 'missing-binary/service'), { requireWorkspace: true }),

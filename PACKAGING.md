@@ -12,6 +12,8 @@
 
 当前桌面代码用于开发和验证，构建安装包不等于发布正式 release。
 
+Windows x64 的 DSH 插件包离线内置 Bun 1.4.5 baseline，用于 OpenCode 免费推理，首次使用不下载运行时，也无需另行安装 Bun。显式 `OUR_FREE_MODEL_BUN` 路径优先；其他平台保留外部 Bun 发现方式。分片、摘要、来源和许可证位于 `src/engine-parts/bun-*` 与 `vendor/bun/`。更新器自 2.7.2 起的 128 文件上限足够容纳此包；更早的 80 文件版本须先过渡升级或重新安装完整插件。详见 [传输说明](docs/oc-free-transport.md)。
+
 ## 独立服务
 
 在仓库根目录执行：

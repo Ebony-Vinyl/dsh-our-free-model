@@ -17,6 +17,10 @@ if (args.length === 1 && args[0] === '--sources-only') {
     const files = standaloneSourceFiles()
     assert.equal(new Set(files).size, files.length)
     assert.ok(!files.includes('src/updater.js'))
+    const bun = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'vendor/bun/runtime.json'))).binaries[`${process.platform}-${process.arch}`]
+    for (const relative of ['vendor/bun/runtime.json', 'vendor/bun/LICENSE', 'vendor/bun/NOTICE.md', ...(bun?.compressed.parts ?? []).map(part => part.path)]) {
+      assert.ok(files.includes(relative), `Missing bundled runtime resource: ${relative}`)
+    }
     assert.ok(files.every(file => !/(^|\/)(?:node_modules|\.git|settings\.json|channel-credentials\.json|service\.lock|\.env)(\/|$)/.test(file)))
     for (const file of files) {
       const source = path.join(repositoryRoot, file)

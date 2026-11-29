@@ -19,7 +19,7 @@
 import { CODE, UpstreamError } from './http.js'
 import { decodeWindow } from './store.js'
 import { windowTokens } from './stream.js'
-import { findBunExecutable } from './bun-fetch.js'
+import { hasBunRuntime } from './bun-fetch.js'
 export const MODEL_TEST_TIMEOUT_MS = 300_000
 
 /**
@@ -120,7 +120,7 @@ export function modelAvailability(id, snapshot, listed = false, { bunAvailable }
   // cached sentence and let the card fall back to its generic unknown hint.
   // Genuine model failures keep their detail untouched.
   const bunDetail = typeof measured?.detail === 'string' && measured.detail.startsWith(BUN_MISSING_DETAIL_PREFIX)
-  const transportReady = bunDetail && (bunAvailable === undefined ? findBunExecutable() !== undefined : bunAvailable !== false)
+  const transportReady = bunDetail && (bunAvailable === undefined ? hasBunRuntime() : bunAvailable !== false)
   return {
     availabilitySource: measured === manual && manual ? 'manual'
       : measured?.source === 'passive' ? 'passive'

@@ -11,7 +11,8 @@
 | `src/token-saver/compact/` | RTK CLI（Apache-2.0）是历史参考，保留输出标记与阈值 | `docs/verification/2026-11-18-independent-core.md` 记录替换范围；旧 `src/token-saver/rtk/` 路径已不存在 | 不把旧常量顺序/行数比较用于现目录；不据重写记录断言义务消失 |
 | `src/local-optimize.js` | free-claude-code（AGPL-3.0-only）是历史参考 | 替换记录及当前源文件保留的接口、优先级、配置键可检查 | 未在本次核验中重做完整上游差异分析 |
 | `src/providers/registry.json` | models.dev（MIT）与历史 free-claude-code 目录参考等 | 每条 `source`/`notes` 及 `docs/provider-compatibility.md`、`docs/plans/provider-evidence.md` 区分目录数据与手工兼容记录 | 不能把整个目录称为由当前官方资料独立重建；旧 ID/条目交集本身不是法律判定 |
-| `src/engine-parts/*.part` | `yetone/magpie`，上游声明 MIT；Go 依赖条款单列 | `vendor/magpie/engine.json` 指定 upstream、revision、构建参数、补丁与二进制/分片哈希；`scripts/build-magpie-engine.mjs` 给出构建路径；`vendor/magpie/LICENSE` 与 `NOTICE.md` 保留条款 | 当前上游源码入口已知，不应再标成「未提供/未知」；本次没有重建或验证 Windows 数字签名 |
+| `src/engine-parts/` 中不以 `bun-` 开头的分片 | `yetone/magpie`，上游声明 MIT；Go 依赖条款单列 | `vendor/magpie/engine.json` 指定 upstream、revision、构建参数、补丁与二进制/分片哈希；`scripts/build-magpie-engine.mjs` 给出构建路径；`vendor/magpie/LICENSE` 与 `NOTICE.md` 保留条款 | 当前上游源码入口已知，不应再标成「未提供/未知」；本次没有重建或验证 Windows 数字签名 |
+| `src/engine-parts/bun-*.part`、`vendor/bun/` | `oven-sh/bun` 1.4.5 官方 Windows x64 baseline；Bun 自身 MIT，JavaScriptCore/WebKit 包含 LGPL 条款，其他链接库与 polyfill 依上游通知 | `runtime.json` 钉住官方归档、源码 revision 与各层摘要；`LICENSE` 逐字保留该 revision 的上游 LICENSE.md，`NOTICE.md` 记录源码和重链接入口；`scripts/build-bun-payload.mjs` 校验归档并生成 gzip 分片 | 只重新编码官方二进制；未声称从源码独立复现 Bun，也未验证 Windows 数字签名 |
 | 本地 Magpie guard patch | OFM 对钉住 Magpie revision 的本地修改 | `scripts/magpie-engine-patches/0001-agent-sync-skip-an-empty-catalog.patch` 的完整原始字节也嵌入已随包分发的 `vendor/magpie/NOTICE.md`；SHA-256 与 `engine.json` 一致 | 补丁可审计不等同于已独立复现整份二进制 |
 | `vendor/channel-pack/` | dsh-providers-hub（MIT）及其中单独记录的来源 | `vendor/channel-pack/LICENSE` 与 `NOTICE.md`；Qoder auth WASM 的未决分发依据另见根 `LICENSE` | 不从渠道包整体许可推断每个未决二进制的许可已经解决 |
 
@@ -19,7 +20,7 @@
 
 - `LICENSES/GPL-3.0.txt` 与 `AGPL-3.0-only.txt` 是导入 PR #867 时保留的完整文本；同样的字节附于根 `LICENSE`。
 - `LICENSES/Apache-2.0.txt` 保留独立副本；完整 Apache-2.0 正文也已存在于随包分发的 `vendor/magpie/NOTICE.md`。
-- 根 `LICENSE`、两个 vendor 的 `LICENSE` 与 `NOTICE.md` 均在 `package.json` 的发布文件集合中。`LICENSES/` 本身目前不在该集合，故不能只依赖该目录把文本交付给 npm/Release 接收者。
+- 根 `LICENSE`、各 vendor 的 `LICENSE` 与 `NOTICE.md` 均在 `package.json` 的发布文件集合中。`LICENSES/` 本身目前不在该集合，故不能只依赖该目录把文本交付给 npm/Release 接收者。
 - 原有版权、许可与历史来源通知保留。补充许可文本不改变 OFM 自写代码的 MIT 授权，也不替代针对具体历史制品的来源核对。
 
 ## 仍需独立核对

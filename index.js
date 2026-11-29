@@ -29,7 +29,7 @@ import fs from 'node:fs'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { externalUrl, openExternal } from './src/open-external.js'
-import { findBunExecutable } from './src/bun-fetch.js'
+import { hasBunRuntime } from './src/bun-fetch.js'
 import { ROUTE_LABELS, ROUTE_MAIN, ROUTE_REGION, createAccountChannelBridge } from './src/adapter.js'
 import {
   DATA_DIR_NAME, resolveDshHome, publicModelVisibility, validateModelVisibility,
@@ -152,11 +152,11 @@ export function apply(ctx, config) {
   const packageVersion = version
 
   // Environment readiness: the official free lane's POST inference needs a
-  // local Bun, and a user who never learns that reads only a failed turn.
+  // native Bun, supplied by the offline payload on supported platforms.
   // The boot probe exists for this one log line; the summary re-reads the
-  // machine on every request, because installing Bun while the process stays
-  // up must clear the warning without a restart.
-  const bunAvailable = () => findBunExecutable() !== undefined
+  // package and external paths on every request, so repairing either clears
+  // the warning without a restart. Extraction waits until the first inference.
+  const bunAvailable = () => hasBunRuntime()
   if (!bunAvailable()) {
     logger.warn?.('our-free-model: 未检测到本机 Bun —— OpenCode 免费车道无法推理。请安装 Bun（https://bun.sh 或 npm i -g bun）后重启，或把可执行文件路径写入 OUR_FREE_MODEL_BUN。(Bun not found: the OpenCode free lane cannot run inference)')
   }
@@ -3038,4 +3038,3 @@ export function createPushHub({ logger = console, heartbeatMs = HEARTBEAT_MS } =
     },
   }
 }
-

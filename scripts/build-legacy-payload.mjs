@@ -1,4 +1,4 @@
-/** 为旧升级器生成兼容的运行时资源；不改变其 80 文件和 4 MiB 限制。 */
+/** 生成单文件模块与本地引擎分片；保持升级器的 128 文件和 4 MiB 限制。 */
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -142,8 +142,8 @@ for (const [target, entry] of Object.entries(metadata.binaries)) {
       || !zlib.gunzipSync(compressed, { maxOutputLength: binary.length }).equals(binary)) throw new Error(`分片还原结果不一致：${target}`)
     continue
   }
-  // 旧升级器把清单限制在 80 个文件、每个文件 4 MiB。分片预算按实际发布集
-  // 现算：80 减去清单里的非分片文件数，就是还能放几个分片。引擎变大会把
+  // 2.7.2 起升级器支持 128 个文件、每个文件 4 MiB。按实际发布集扣除非分片
+  // 文件和独立构建的 Bun 分片后，就是可用的引擎分片预算。引擎变大会把
   // 这个数字顶小，普通 gzip -9 可能溢出预算；此时改用 zopfli 重新压缩——
   // 仍是标准的 gzip 流，只是更省的 DEFLATE 编码，任何 gunzip 都能解开（上面
   // 的校验要求的正是这一点，不是某个特定压缩器）。zopfli 压 70+ MB 需要
@@ -157,7 +157,8 @@ for (const [target, entry] of Object.entries(metadata.binaries)) {
   }
   const plainFiles = 1 + manifestFiles.filter(rel => rel !== 'src/engine-parts')
     .reduce((sum, rel) => sum + countFiles(rel), 0)
-  const partSlots = 80 - plainFiles
+  const bunParts = fs.readdirSync(path.join(root, 'src/engine-parts')).filter(name => name.startsWith('bun-')).length
+  const partSlots = 128 - plainFiles - bunParts
   if (partSlots <= 0) throw new Error(`发布集已有 ${plainFiles} 个非分片文件，旧升级器放不下任何引擎分片`)
   let compressed = zlib.gzipSync(binary, { level: 9 })
   const partBudget = partSlots * 4 * 1024 * 1024
@@ -179,6 +180,7 @@ for (const [target, entry] of Object.entries(metadata.binaries)) {
 }
 const partsDir = path.join(root, 'src/engine-parts')
 for (const name of fs.readdirSync(partsDir)) {
+  if (/^bun-[a-z0-9-]+\.\d{3}\.part$/.test(name)) continue
   if (expectedParts.has(name)) continue
   if (!/^[a-z0-9-]+\.\d{3}\.part$/.test(name)) throw new Error(`分片目录包含未知文件：${name}`)
   if (checking) throw new Error(`存在过期分片：${name}`)
