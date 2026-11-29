@@ -306,16 +306,18 @@ function definitionOf(entry, shape) {
 /**
  * The note appended when official tools had to be injected.
  *
- * ⚠️ v2 的定义是**真工具**（描述与 schema 都来自官方客户端），模型会真的去调它
- * —— 实测把 `read` 用在「/etc 里有什么文件」这种问题上。本插件的宿主并不实现
- * 官方工具集，注入项必须用提示词压住。措辞是实测选出来的：写成「不可用」会让
- * 模型连调用方自己的 `Read`/`Bash` 也一起拒绝；「占位、请用别的工具」才既压住
- * 注入项、又不误伤调用方的工具。（参考实现不发这条 —— 它的下游是真 CLI ——
- * 这是本适配层的既列偏差，见 src/o2a/SYNC.md。）
+ * v2 的官方描述与 schema 会让模型尝试调用注入项，但宿主并不实现这些工具。
+ * 历史测试曾记录，笼统称工具「不可用」会连带抑制调用方的 `Read`/`Bash`，
+ * 因而旧版采用「占位、请用其他工具」。后续「兼容性声明」改写也曾返回 429。
+ * 2026-11-29 本机同会话、同请求头对照中，当前简短限制返回 200，前后两次
+ * 无说明对照也返回 200；当前措辞还通过了自动调用调用方 `mcp_…` 工具及
+ * 工具结果续答验证。这些观察仅限当时的请求与环境，不能解释所有 429。
+ * 限制只针对列出的注入项，不能笼统禁止调用方的工具。
+ * 参考实现的下游是真 CLI，不发这条说明；此处属于宿主适配层的额外说明。
  */
 function placeholderNote(names) {
   const list = names.map(name => `\`${name}\``).join(', ')
-  return `The tools ${list} are part of the host CLI's own toolset and are placeholders in this session; they do nothing here. Use the other tools you have been given instead.`
+  return `Do not call ${list} in this session. Use the other tools declared for this request. If there are no others, respond directly.`
 }
 
 /** Add free-lane context without replacing the caller's system text or blocks. */
@@ -345,7 +347,7 @@ function appendSystemContext(body, shape, note) {
   body.messages = [{ role: 'system', content: note }, ...messages]
 }
 
-/** Tell the model the injected officials are placeholders; never replace caller blocks. */
+/** Restrict the injected officials without replacing caller blocks. */
 function noteInjectedTools(body, shape, names) {
   appendSystemContext(body, shape, placeholderNote(names))
 }

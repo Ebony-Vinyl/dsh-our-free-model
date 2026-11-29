@@ -56,7 +56,6 @@ function createForwardCompletion({ adapter, state, signal }) {
       ...reasoningEffort === void 0 ? {} : { reasoningEffort },
       ...toolChoice === void 0 ? {} : { toolChoice },
       sessionId: `forward:${String(openAi.user ?? openAi.conversation ?? request.sessionId ?? "shared")}`,
-      ofmHostContext: { origin: 'gateway-key' },
       signal: request.signal && signal ? AbortSignal.any([request.signal, signal]) : request.signal ?? signal
     };
     for await (const chunk of adapter.stream(options, entry, snapshot)) {

@@ -319,6 +319,91 @@ await noKeyRelay.close()
 await relay.close()
 await new Promise(resolve => gateway.close(resolve))
 
+// ── teardown under active SSE stream and idle keep-alive sockets ─────────────
+// Settings saves that rebind host/port (and plugin disposal) await `close()`.
+// Without closing active and idle connections, a single open SSE stream or
+// keep-alive socket stalls `server.close()` and deadlocks relay sync.
+{
+  let upstreamClosed = false
+  const streamGateway = http.createServer((req, res) => {
+    if (req.url === '/v1/models') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end('{"object":"list","data":[]}')
+      return
+    }
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
+    res.write(': open\n\n')
+    res.once('close', () => { upstreamClosed = true })
+  })
+  const streamGatewayPort = await listen(streamGateway)
+  const closeWithTimeout = (handle, ms = 1500) => Promise.race([
+    handle.close().then(() => true),
+    new Promise(resolve => setTimeout(() => resolve(false), ms)),
+  ])
+
+  // 1) An in-flight SSE stream must not block teardown, and tearing down the
+  // relay must also abort the upstream hop rather than leaking it.
+  const streamRelay = await startChanRelay({
+    config: () => ({ enabled: true, host: '127.0.0.1', port: 0, lanKey: 'k', gatewayHost: '127.0.0.1', gatewayPort: streamGatewayPort, gatewayKey: 'gw-secret' }),
+    log: () => {},
+  })
+  const streamReq = http.request({
+    host: '127.0.0.1',
+    port: streamRelay.port,
+    method: 'POST',
+    path: '/v1/chat/completions',
+    headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
+  })
+  streamReq.on('error', () => {})
+  const firstFrame = new Promise((resolve, reject) => {
+    streamReq.once('response', res => {
+      res.on('error', () => {})
+      res.once('data', chunk => resolve({ status: res.statusCode, chunk: chunk.toString('utf8') }))
+    })
+    streamReq.once('error', reject)
+  })
+  streamReq.end('{"model":"m","messages":[{"role":"user","content":"hi"}],"stream":true}')
+  const opened = await firstFrame
+  check('teardown fixture opened a live SSE stream through the relay', [opened.status, opened.chunk.includes(': open')], [200, true])
+
+  const streamClosed = await closeWithTimeout(streamRelay)
+  check('close() completes promptly while an SSE stream is active', streamClosed, true)
+  await new Promise(resolve => setTimeout(resolve, 100))
+  check('closing the relay also tears down the upstream stream request', upstreamClosed, true)
+  streamReq.destroy()
+
+  // 2) An idle HTTP/1.1 keep-alive socket must not hold close() open either.
+  const keepAliveRelay = await startChanRelay({
+    config: () => ({ enabled: true, host: '127.0.0.1', port: 0, lanKey: 'k', gatewayHost: '127.0.0.1', gatewayPort: streamGatewayPort, gatewayKey: 'gw-secret' }),
+    log: () => {},
+  })
+  const keepAliveAgent = new http.Agent({ keepAlive: true })
+  const kaStatus = await new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1',
+      port: keepAliveRelay.port,
+      method: 'GET',
+      path: '/v1/models',
+      headers: { authorization: 'Bearer k', connection: 'keep-alive' },
+      agent: keepAliveAgent,
+    }, res => {
+      res.resume()
+      res.once('end', () => resolve(res.statusCode))
+    })
+    req.once('error', reject)
+    req.end()
+  })
+  check('keep-alive fixture completed a request over a pooled socket', kaStatus, 200)
+  const keepAliveClosed = await closeWithTimeout(keepAliveRelay)
+  check('close() completes promptly with an idle keep-alive connection', keepAliveClosed, true)
+  const secondClose = await closeWithTimeout(keepAliveRelay)
+  check('calling close() a second time is idempotent', secondClose, true)
+  keepAliveAgent.destroy()
+
+  streamGateway.closeAllConnections?.()
+  await new Promise(resolve => streamGateway.close(resolve))
+}
+
 // ── the credential lookup: env outranks the file, both are read fresh ────────
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-chan-relay-'))
 check('no file and no env means no credential', chanGatewayCredential({ home, env: {} }), null)

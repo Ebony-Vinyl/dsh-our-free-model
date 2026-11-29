@@ -38,7 +38,7 @@
 
 | 开始使用 | 功能 | 开发与社区 |
 | :--- | :--- | :--- |
-| [下载](#下载)<br />[这是什么](#这是什么)<br />[核心能力](#核心能力)<br />[快速开始](#快速开始)<br />[模型从哪里来](#模型从哪里来) | [界面](#界面)<br />[功能详解](docs/features.md)<br />[已知边界](#已知边界)<br />[网络与隐私](#网络与隐私) | [开发与贡献](#开发与贡献)<br />[贡献者](#贡献者)<br />[文档索引](docs/README.md)<br />[许可证](#许可证)<br />[Star 趋势](#star-趋势) |
+| [下载](#下载)<br />[这是什么](#这是什么)<br />[核心能力](#核心能力)<br />[快速开始](#快速开始)<br />[模型从哪里来](#模型从哪里来) | [界面](#界面)<br />[功能详解](docs/features.md)<br />[已知边界](#已知边界)<br />[网络与隐私](#网络与隐私) | [开发与贡献](#开发与贡献)<br />[贡献者](#贡献者)<br />[文档索引](docs/README.md)<br />[许可证](#许可证)<br />[致谢](docs/acknowledgements.md)<br />[Star 趋势](#star-趋势) |
 
 ## 下载
 
@@ -116,7 +116,7 @@ Windows 版随 Release 发布。macOS 版是社区构建，未做 Apple 签名�
 宿主限制 `link:` 依赖或 junction 时，用可信源码打出的 tarball 装进 profile：把包放进 `<DSH_HOME>/profiles/<profile>/vendor/`，在 profile 的 `package.json` dependencies 里指向它，再把 `dsh-our-free-model` 追加到 `dsh.profile.bundles`。
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-2.9.1.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-2.9.2.tgz"
 ```
 
 文件名版本跟随仓库 `package.json`，不要换成同名 npm 注册表版本。完整步骤与注意事项见[安装说明](docs/install.md#手工安装本地-tarball)。
@@ -241,12 +241,14 @@ node scripts/host-selftest.mjs
 
 本项目为独立插件，与任何模型提供方无隶属、认可或赞助关系。
 
+各组件的来源与致谢记录见[致谢与来源记录](docs/acknowledgements.md)。
+
 ## 社区与支持
 
 <div align="center">
-  <img src="docs/images/qq-group-974582805.png" alt="OFM技术交流[2群]入群二维码（群号：974582805）" width="300">
+  <img src="docs/images/qq-group-1049452906.jpg" alt="OFM技术交流[19]入群二维码（群号：1049452906）" width="300">
   <br>
-  <b>QQ 群：974582805（OFM技术交流[2群]）</b>
+  <b>QQ 群：1049452906（OFM技术交流[19]）</b>
   <br>
   扫码加入群聊，交流插件使用心得、反馈问题与分享玩法。
 </div>

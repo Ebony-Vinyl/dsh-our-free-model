@@ -340,6 +340,11 @@ export async function startChanRelay({ config, log = () => {}, requestBodyLimit 
   return {
     host: address?.address ?? host,
     port: address?.port ?? 0,
-    async close() { await new Promise(resolve => server.close(resolve)) },
+    async close() {
+      await new Promise(resolve => {
+        server.close(resolve)
+        server.closeAllConnections?.()
+      })
+    },
   }
 }

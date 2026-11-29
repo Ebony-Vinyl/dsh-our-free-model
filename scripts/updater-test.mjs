@@ -72,6 +72,8 @@ const sha = body => crypto.createHash('sha256').update(body).digest('hex')
 check('parseVersion accepts semver and pre-release', () => {
   assert.deepEqual(parseVersion('1.2.3'), { major: 1, minor: 2, patch: 3, pre: null })
   assert.deepEqual(parseVersion('1.2.3-rc.1'), { major: 1, minor: 2, patch: 3, pre: ['rc', '1'] })
+  assert.deepEqual(parseVersion('1.2.3-alpha-1'), { major: 1, minor: 2, patch: 3, pre: ['alpha-1'] })
+  assert.deepEqual(parseVersion('1.2.3-canary-x.2'), { major: 1, minor: 2, patch: 3, pre: ['canary-x', '2'] })
   assert.equal(parseVersion('1.2'), null)
   assert.equal(parseVersion('banana'), null)
 })
@@ -81,6 +83,8 @@ check('compareVersions ordering', () => {
   assert.equal(compareVersions('1.0.0-rc.1', '1.0.0'), -1)
   assert.equal(compareVersions('1.0.0-rc.2', '1.0.0-rc.1'), 1)
   assert.equal(compareVersions('1.0.0-rc.2', '1.0.0-rc.10'), -1, 'numeric pre parts compare numerically')
+  assert.equal(compareVersions('1.0.0-rc-1', '1.0.0'), -1, 'hyphenated pre still sorts before its release')
+  assert.equal(compareVersions('1.0.0-alpha-1', '1.0.0-alpha-2'), -1)
   assert.equal(compareVersions('2.0.0', '1.9.9'), 1)
 })
 await checkAsync('package-manager hard links are treated as managed installations', async () => {

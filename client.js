@@ -9338,18 +9338,18 @@ window.__ModuleLoader__.load({
 
       const tabs = [
         ['free', t('nav.tab.free'), freePoolView(data).total],
-        ['routing', t('nav.tab.routing'), data.catalog.filter(m => m.channel === 'combo').length],
-        ['saver', t('nav.tab.saver'), null],
         ['eac', t('nav.tab.eac'), data.catalog.filter(m => m.channel === 'eac').length],
         ['channels', t('nav.tab.channels'), CHANNEL_PROVIDERS.length],
         ['aggregate', t('nav.tab.aggregate'), data.catalog.filter(m => m.channel === 'aggregate').length],
         ['workspace', t('nav.tab.workspace'), data.catalog.filter(m => m.channel === 'subscription').length],
         ['extensions', t('nav.tab.extensions'), (data.extensions?.installed ?? []).length],
-        ['gateway', t('nav.tab.gateway'), null],
-        ['picks', t('nav.tab.picks'), null],
+        ['saver', t('nav.tab.saver'), null],
+        ['routing', t('nav.tab.routing'), data.catalog.filter(m => m.channel === 'combo').length],
         ['ledger', t('nav.tab.ledger'), null],
         ['logs', t('nav.tab.logs'), null],
+        ['gateway', t('nav.tab.gateway'), null],
         ['upgrade', t('nav.tab.upgrade'), null],
+        ['picks', t('nav.tab.picks'), null],
         ...(FEEDBACK_ENABLED ? [['feedback', t('nav.tab.feedback'), null]] : []),
       ]
       const nav = h('nav', { className: 'ofm_nav' },

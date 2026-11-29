@@ -1,5 +1,5 @@
 {
-  "version": "2.9.1",
+  "version": "2.9.2",
   "algorithm": "sha256",
   "files": [
     {
@@ -14,8 +14,8 @@
     },
     {
       "path": "client.js",
-      "size": 718615,
-      "sha256": "ca727c232f383fbe89521f7fb8b59ed771040bef051f0126c39fce27c882a133"
+      "size": 733291,
+      "sha256": "291e5b16e414c85aa07cc36096abbb4327b604620fcd249fb1a92915122234fc"
     },
     {
       "path": "cordis.patch.yml",
@@ -29,8 +29,8 @@
     },
     {
       "path": "index.js",
-      "size": 151685,
-      "sha256": "1f3a8a3c9423878451af824864fb380f1d22db0f9c4f0be0300383d0538392ff"
+      "size": 152467,
+      "sha256": "072580c63e993911c8c45ffe1735b4657746f354d61f3f955b0e1f5654a2dc01"
     },
     {
       "path": "LICENSE",
@@ -49,8 +49,8 @@
     },
     {
       "path": "package.json",
-      "size": 5162,
-      "sha256": "7eb39134181821abd1f8c73870f802eba0e474ba5e688e67d51d6222e4d8c651"
+      "size": 5252,
+      "sha256": "ad15f3598a0c4dbe7aa88acef4a70d941ce5022dec34dc44f4137c33472081cd"
     },
     {
       "path": "src/adapter.js",
@@ -79,8 +79,8 @@
     },
     {
       "path": "src/chan-relay.js",
-      "size": 14623,
-      "sha256": "91025fd2dd134b68f0c1cbd845d52d93a8a612d1f471ef59bd6c3812bc2d89d6"
+      "size": 14690,
+      "sha256": "2f985e8a2e9b9c4842a0dc1376f233a8a61ceaed5c28b6dd92c1a4db7ac6dbef"
     },
     {
       "path": "src/channel.js",
@@ -94,8 +94,8 @@
     },
     {
       "path": "src/core.js",
-      "size": 37882,
-      "sha256": "d3d74f6afe52a51d7bf128145c5ab93f706ce7d42efff5fdcc75bda2a5e39921"
+      "size": 37966,
+      "sha256": "88bf1cce17e829677b302f8b1154cfe4195a83cd70776abe530aee4b2f99ebeb"
     },
     {
       "path": "src/disclaimer.js",
@@ -199,8 +199,8 @@
     },
     {
       "path": "src/forward.js",
-      "size": 76697,
-      "sha256": "6ae0d5e489869ef36ef51012264938f7935500a290fcc8524c2d09fe1741beae"
+      "size": 77440,
+      "sha256": "860fd69c3e85eb49819c3ed73edb31d25a2a55fb732a08d49ee02b01a9259006"
     },
     {
       "path": "src/gemini.js",
@@ -244,8 +244,8 @@
     },
     {
       "path": "src/messages.js",
-      "size": 22391,
-      "sha256": "f49d952e2283c5d4b2afbf6b0f29d8bffca8cd9c6ae0584b6f7d58556ae8b749"
+      "size": 22813,
+      "sha256": "33796c926907652771e060693e77963eae1c7b8de361d2d184923db14de73f57"
     },
     {
       "path": "src/model-test.js",
@@ -304,18 +304,18 @@
     },
     {
       "path": "src/semver.js",
-      "size": 1670,
-      "sha256": "8ed1d9bd7feff7545fa5af0c393cb1a2ce458a2dc2769e6e915e4733d544a8ab"
+      "size": 1985,
+      "sha256": "8647db8bb78b9b4277bb962a2bcf37df3f8bd5b4d276e8b2864798be7d8535da"
     },
     {
       "path": "src/store.js",
-      "size": 28936,
-      "sha256": "ba4c0a5e7f0dac395bf82773a2542f2e7e93f2b1eade18b332fdb563ac4dcfe5"
+      "size": 34124,
+      "sha256": "d719d952aa17f4c8b1d3e702639360c6b0be8f11da10f1b00213cadfca4be9f0"
     },
     {
       "path": "src/stream.js",
-      "size": 31656,
-      "sha256": "aeb746c874ed27a89077d5ff64dfbf71f208f6bf72c629ab4be3cb01a0c7a2ef"
+      "size": 32011,
+      "sha256": "bafcbb30501273c653aa92e714c572c095bd032476a2a5927cdd3cfe14245439"
     },
     {
       "path": "src/subscription-adapter.js",
@@ -334,8 +334,8 @@
     },
     {
       "path": "src/token-saver.js",
-      "size": 42429,
-      "sha256": "3fb006d07bdcc206e99dcc8c3d913f0269a3b9e88f4278143eb5a6e133e0baff"
+      "size": 42435,
+      "sha256": "b004ad900de55afaa9d7718268524ad50600a969115b7df98929fc5bf5ce6a45"
     },
     {
       "path": "src/trust.js",
@@ -349,8 +349,8 @@
     },
     {
       "path": "src/upstream.js",
-      "size": 21167,
-      "sha256": "b9a98c1ee884acfd2ffab2bbb2b1643576e1f3ffb30ff67057d7b0b51b935c7f"
+      "size": 21282,
+      "sha256": "18a1125e76d8a43fdfb469bbedba9b8a0efbcb63b621f27f497c87f543a57273"
     },
     {
       "path": "src/vault-anchor.js",

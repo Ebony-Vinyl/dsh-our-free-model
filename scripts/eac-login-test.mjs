@@ -305,8 +305,9 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
     return new EventEmitter()
   }
   syncBuiltinESMExports()
+  const registrationUrls = []
   lane.fetch = async url => {
-    if (url.includes('/auth/github/start?')) { order.push('registered'); return new Response(null, { status: 302 }) }
+    if (url.includes('/auth/github/start?')) { order.push('registered'); registrationUrls.push(url); return new Response(null, { status: 302 }) }
     if (url.includes('/auth/poll?')) { await routeDelivery.promise; return ok({ ackRequired: true }) }
     return new Response('{"data":[]}')
   }
@@ -320,6 +321,13 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
     const started = await callRoute(handler, 'POST', '/api/our-free-model/eac/login/start')
     assert.equal(started.status, 200); assert.equal(started.json.opened, true)
     assert.deepEqual(order, ['registered', 'browser'], 'Host registers the link before launching the system browser')
+    // The browser never holds the gateway's private CA (issue #965), so the URL
+    // it opens must be http even though the seal only ever stores an https base;
+    // our own registration hop keeps https and the embedded root.
+    assert.match(started.json.url, /^http:\/\//, 'the system browser gets the http first hop')
+    assert.match(registrationUrls[0], /^https:\/\//, 'the Host still registers over https with the embedded CA')
+    assert.equal(new URL(started.json.url).pathname, new URL(registrationUrls[0]).pathname, 'both hops address the same gateway path')
+    assert.equal(new URL(started.json.url).host, new URL(registrationUrls[0]).host, 'and the same host')
     const actualLink = started.json.link
     const collecting = callRoute(handler, 'GET', `/api/our-free-model/eac/login/poll?link=${actualLink}`)
     await flush()

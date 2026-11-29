@@ -126,6 +126,59 @@ function timingSafeEqual(a, b) {
 const sha256hex = text => crypto.createHash('sha256').update(text, 'utf8').digest('hex')
 const b64url = buffer => Buffer.from(buffer).toString('base64url')
 
+function normalizeIp(raw) {
+  const value = String(raw ?? '').trim().toLowerCase()
+  if (value === '') return ''
+  return value.startsWith('::ffff:') && value.includes('.') ? value.slice(7) : value
+}
+
+function isLoopbackIp(ip) {
+  return ip === '::1' || ip.startsWith('127.')
+}
+
+/**
+ * Build a client-IP resolver that resists spoofed forwarding headers.
+ *
+ * Behind Nginx (`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`),
+ * client-supplied entries sit on the left while each trusted proxy appends the
+ * real peer on the right. Taking index 0 lets any caller forge a new IP per
+ * request and bypass per-IP rate and concurrency limits.
+ *
+ * Forwarded headers are honored only when `TRUST_PROXY_HOPS > 0` (default 1)
+ * and the TCP peer is a trusted proxy (loopback by default, or explicitly
+ * listed in `TRUSTED_PROXIES`). `cf-connecting-ip` is honored only when
+ * `TRUST_CF_CONNECTING_IP=1`, since plain Nginx proxies pass client headers
+ * through untouched.
+ */
+export function createClientIpResolver(env = {}) {
+  const rawHops = String(env.TRUST_PROXY_HOPS ?? '').trim()
+  const hops = rawHops === '' ? 1 : (/^\d+$/.test(rawHops) ? Number.parseInt(rawHops, 10) : 1)
+  const trustedList = String(env.TRUSTED_PROXIES ?? '')
+    .split(',').map(normalizeIp).filter(Boolean)
+  const trustedSet = trustedList.length > 0 ? new Set(trustedList) : null
+  const trustCfRaw = String(env.TRUST_CF_CONNECTING_IP ?? '').trim().toLowerCase()
+  const trustCf = trustCfRaw === '1' || trustCfRaw === 'true'
+
+  return function resolveClientIp(req) {
+    const remoteIp = normalizeIp(req?.socket?.remoteAddress)
+    const peerTrusted = remoteIp !== '' && (trustedSet !== null ? trustedSet.has(remoteIp) : isLoopbackIp(remoteIp))
+    if (hops === 0 || !peerTrusted) return remoteIp || 'unknown'
+
+    if (trustCf) {
+      const cfHeader = req?.headers?.['cf-connecting-ip']
+      const cfRaw = Array.isArray(cfHeader) ? cfHeader.join(',') : String(cfHeader ?? '')
+      const cfIp = cfRaw.split(',').map(normalizeIp).filter(Boolean)[0] ?? ''
+      if (cfIp !== '') return cfIp
+    }
+
+    const xffHeader = req?.headers?.['x-forwarded-for']
+    const xffRaw = Array.isArray(xffHeader) ? xffHeader.join(',') : String(xffHeader ?? '')
+    const chain = xffRaw.split(',').map(normalizeIp).filter(Boolean)
+    if (chain.length === 0) return remoteIp || 'unknown'
+    return chain[Math.max(0, chain.length - hops)]
+  }
+}
+
 /** These pages interpolate logins and error strings into HTML; everything that
  *  crosses that boundary goes through here, whatever its expected charset. */
 function escapeHtml(text) {
@@ -448,8 +501,10 @@ export function createAuthGate(env = {}, options = {}) {
     return `${proto}://${host}${prefix}/auth/github/callback`
   }
 
+  const clientIpOf = options.clientIpOf ?? createClientIpResolver(env)
+
   function rateLimited(req) {
-    const ip = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() || req.socket?.remoteAddress || 'unknown'
+    const ip = clientIpOf(req)
     const nowMs = now()
     const row = authHits.get(ip)
     if (row === undefined || nowMs - row.start >= 60_000) {

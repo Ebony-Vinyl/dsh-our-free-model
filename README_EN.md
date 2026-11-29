@@ -39,7 +39,7 @@
 
 | Getting started | Features | Development and community |
 | :--- | :--- | :--- |
-| [Download](#download)<br />[What this is](#what-this-is)<br />[Core capabilities](#core-capabilities)<br />[Quick start](#quick-start)<br />[Where the models come from](#where-the-models-come-from) | [Interface](#interface)<br />[Feature guide](docs/features.md)<br />[Known limitations](#known-limitations)<br />[Network and privacy](#network-and-privacy) | [Development and contributing](#development-and-contributing)<br />[Contributors](#contributors)<br />[Documentation index](docs/README.md)<br />[License](#license)<br />[Star history](#star-history) |
+| [Download](#download)<br />[What this is](#what-this-is)<br />[Core capabilities](#core-capabilities)<br />[Quick start](#quick-start)<br />[Where the models come from](#where-the-models-come-from) | [Interface](#interface)<br />[Feature guide](docs/features.md)<br />[Known limitations](#known-limitations)<br />[Network and privacy](#network-and-privacy) | [Development and contributing](#development-and-contributing)<br />[Contributors](#contributors)<br />[Documentation index](docs/README.md)<br />[License](#license)<br />[Thanks](docs/acknowledgements.md)<br />[Star history](#star-history) |
 
 ## Download
 
@@ -113,7 +113,7 @@ The bare name `dsh-our-free-model` on npm is packaged by a third party and does 
 When the host restricts `link:` dependencies or junctions, install a tarball built from audited source into the profile: put the package in `<DSH_HOME>/profiles/<profile>/vendor/`, point the profile's `package.json` dependencies at it, and append `dsh-our-free-model` to `dsh.profile.bundles`.
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-2.9.1.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-2.9.2.tgz"
 ```
 
 The filename version follows this repository's `package.json`; do not substitute a same-named npm registry version. Full steps and caveats are in the [install notes](docs/install.md#手工安装本地-tarball).
@@ -240,12 +240,14 @@ This repository's own code is MIT; see [LICENSE](LICENSE). Third-party component
 
 This project is an independent plugin with no affiliation, endorsement or sponsorship from any model provider.
 
+Per-component provenance and credit records are in [acknowledgements](docs/acknowledgements.md).
+
 ## Community and support
 
 <div align="center">
-  <img src="docs/images/qq-group-974582805.png" alt="QR code for OFM技术交流[2群] (QQ group: 974582805)" width="300">
+  <img src="docs/images/qq-group-1049452906.jpg" alt="QR code for OFM技术交流[19] (QQ group: 1049452906)" width="300">
   <br>
-  <b>QQ group: 974582805 (OFM技术交流[2群])</b>
+  <b>QQ group: 1049452906 (OFM技术交流[19])</b>
   <br>
   Scan the QR code to join, discuss the plugin, report issues and share tips.
 </div>

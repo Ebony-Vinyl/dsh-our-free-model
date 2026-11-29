@@ -448,6 +448,20 @@ check('tree: glyphs stay, the "N directories, M files" summary goes', () => {
   assert.ok(out.length < TREE_SAMPLE.length)
 })
 
+check('tree: a file named like both words is not mistaken for the summary', () => {
+  const sample = [
+    'docs',
+    '├── directories-and-files.md',
+    '├── file-directories.txt',
+    '└── main.js',
+    '4 directories, 9 files',
+  ].join('\n')
+  const out = tree(sample)
+  assert.ok(out.includes('directories-and-files.md'), 'a filename carrying both substrings survives')
+  assert.ok(out.includes('file-directories.txt'), 'a filename carrying both substrings survives')
+  assert.ok(!out.includes('4 directories, 9 files'), 'the real summary row still goes')
+})
+
 check('dedupLog: consecutive duplicate runs collapse with a count', () => {
   const out = dedupLog(DEDUP_SAMPLE)
   assert.ok(out.includes('... (7 duplicate lines)'))
