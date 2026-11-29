@@ -43,6 +43,9 @@ export function stageDesktopService(destination, { requireWorkspace = false } = 
   // staged tree is `resources/service/vendor/magpie/`, under Tauri's service resource root.
   for (const name of ['engine.json', 'LICENSE', 'NOTICE.md']) copy(`vendor/magpie/${name}`)
   const target = `${process.platform}-${process.arch}`
+  for (const name of ['runtime.json', 'LICENSE', 'NOTICE.md']) copy(`vendor/bun/${name}`)
+  const bun = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'vendor/bun/runtime.json'), 'utf8')).binaries[target]
+  for (const part of bun?.compressed.parts ?? []) copy(part.path)
   const binaries = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'vendor/magpie/engine.json'), 'utf8')).binaries ?? {}
   const binary = binaries[target]
   if (binary && typeof binary.path === 'string') {

@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "name": "bun",
+  "version": "1.4.5",
+  "revision": "a7733435cf40429e3b35c36072769df2052b80f1",
+  "upstream": "https://github.com/oven-sh/bun",
+  "archive": {
+    "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-x64-baseline.zip",
+    "sha256": "3c081c73865e7a3453a9d514cc2ba3d699880621bcf67bb17241ff5194cb1d4b"
+  },
+  "binaries": {
+    "win32-x64": {
+      "sha256": "e06ad0864463c68892ae71a2a64af7eae1585cac5dd9b80bc042f45605587cb1",
+      "compressed": {
+        "algorithm": "gzip",
+        "size": 55297467,
+        "sha256": "65999c254e0d40e61b36c467f190c43f4aae25482ba22bc3530fbb0464c263f0",
+        "outputSize": 115378776,
+        "parts": [
+          {
+            "path": "src/engine-parts/bun-win32-x64.000.part",
+            "size": 4194304,
+            "sha256": "d51bde442fcccbbb22401317d1568836405d204202c96a21e6f894975670c6b3"
+          },
+          {
+            "path": "src/engine-parts/bun-win32-x64.001.part",
+            "size": 4194304,
+            "sha256": "2c6c129eff7f3fbffff839b056884df961487c213aaf0da51a6c54142479b2b2"
+          },
+          {
+            "path": "src/engine-parts/bun-win32-x64.002.part",
+            "size": 4194304,
+            "sha256": "cf794f532ad855a0addd26c02399c52da7da821e7b8abc539a572ca4e805b22a"
+          },
+          {
+            "path": "src/engine-parts/bun-win32-x64.003.part",
+            "size": 4194304,
+            "sha256": "301502be1932758848e99084945cc009297f3a1e0f40da86dffa6733a5f36ed3"
+          },
+          {
+            "path": "src/engine-parts/bun-win32-x64.004.part",
+            "size": 4194304,
+            "sha256": "c9f2e8117343daef44e763bcd724a621458556ea027c23e21695b8d3d207e9c7"
+          },
+          {
+            "path": "src/engine-parts/bun-win32-x64.005.part",
+            "size": 4194304,
+            "sha256": "fc2d57fe46375d06f3e6760704bdec2d483932dfa8bbc95872186e3c391e7ebc"
+          },
+          {
+            "path": "src/engine-parts/bun-win32-x64.006.part",
+            "size": 4194304,
+            "sha256": "94c30a40e2016d3281e2ed7b1b67d85babeb95c3f00ed81a3b00550cad8bb706"
+          },
+          {
+            "path": "src/engine-parts/bun-win32-x64.007.part",
+            "size": 4194304,
+            "sha256": "c07488b087e045c82318d738e0895b2e00a68440eeedd57603add966899c321b"
+          },
+          {
+            "path": "src/engine-parts/bun-win32-x64.008.part",
+            "size": 4194304,
+            "sha256": "e0cf077dd228d3e2bc9abc43a7f643759ab7e9ea00ff1798125bbdf0bd6fc205"
+          },
+          {
+            "path": "src/engine-parts/bun-win32-x64.009.part",
+            "size": 4194304,
+            "sha256": "a4384a8b83968fcbcc185911a4930874a7be16c656e5ec229204765392840923"
+          },
+          {
+            "path": "src/engine-parts/bun-win32-x64.010.part",
+            "size": 4194304,
+            "sha256": "c475b2bb8a50d13ff3ae5b37b67a0b653b531e7c3a6d76853efeecf6e37eaef6"
+          },
+          {
+            "path": "src/engine-parts/bun-win32-x64.011.part",
+            "size": 4194304,
+            "sha256": "e2a84def7e40fde4fe69095c3299e69ad960820368d75a376da1f0bb801ebb6e"
+          },
+          {
+            "path": "src/engine-parts/bun-win32-x64.012.part",
+            "size": 4194304,
+            "sha256": "5c20887a40f7b82066b684a1bf5609f93e7c279c311e552fa05a23f343f7a2cf"
+          },
+          {
+            "path": "src/engine-parts/bun-win32-x64.013.part",
+            "size": 771515,
+            "sha256": "13172a44057051fb09c664fa7d12de0a2add1715c938a8bdbc695e0379f5020f"
+          }
+        ]
+      }
+    }
+  }
+}

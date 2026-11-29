@@ -1,9 +1,11 @@
-import { accessSync, constants, existsSync, mkdirSync, statSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, statSync, writeFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { PassThrough, Readable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 import { DATA_DIR_NAME, resolveDshHome } from './store.js';
+import { hasEnginePayload, materializeEngine } from './engine-payload.js';
 
 /**
  * The worker source, inlined so the published package stays inside the
@@ -100,6 +102,48 @@ export function findBunExecutable() {
   return undefined;
 }
 
+const packageDirectory = fileURLToPath(new URL('../', import.meta.url));
+
+function bundledBunEntry() {
+  try {
+    const metadata = JSON.parse(readFileSync(join(packageDirectory, 'vendor/bun/runtime.json'), 'utf8'));
+    if (metadata.schemaVersion !== 1 || metadata.name !== 'bun' || !metadata.binaries || typeof metadata.binaries !== 'object') throw new Error();
+    return metadata.binaries[`${process.platform}-${process.arch}`];
+  } catch (error) {
+    if (error.code === 'ENOENT' && !existsSync(join(packageDirectory, 'vendor/bun'))) return undefined;
+    throw new Error('Bundled Bun metadata is invalid. Reinstall the complete plugin package.');
+  }
+}
+
+/** Readiness includes the offline payload without extracting it on the UI thread. */
+export function hasBunRuntime() {
+  const external = findBunExecutable();
+  if (process.env.OUR_FREE_MODEL_BUN && external === resolve(process.env.OUR_FREE_MODEL_BUN)) return true;
+  try {
+    const entry = bundledBunEntry();
+    return entry ? hasEnginePayload(packageDirectory, entry) : external !== undefined;
+  } catch { return false; }
+}
+
+/** An explicit native override wins; otherwise prefer the verified offline runtime. */
+export async function resolveBunExecutable() {
+  const external = findBunExecutable();
+  if (process.env.OUR_FREE_MODEL_BUN && external === resolve(process.env.OUR_FREE_MODEL_BUN)) return external;
+  try {
+    const entry = bundledBunEntry();
+    if (entry) {
+      return await materializeEngine({ pkgDir: packageDirectory,
+        dataDir: join(resolveDshHome(), DATA_DIR_NAME, 'bun'), entry });
+    }
+  } catch {
+    // A broken shipped payload must not silently execute an unrelated PATH binary.
+    const error = new Error('内置 Bun 校验或还原失败，请重新安装完整插件包，或设置 OUR_FREE_MODEL_BUN。 / Bundled Bun verification or extraction failed; reinstall the complete plugin or set OUR_FREE_MODEL_BUN.');
+    error.laneConfig = true;
+    throw error;
+  }
+  return external;
+}
+
 /** String/Uint8Array request bodies; init.signal controls the entire response lifetime.
  * options.proxy is passed only over stdin. Omit it to retain Bun's environment proxy.
  * Redirects default to error; no retries. Errors never include worker stderr or input.
@@ -107,7 +151,8 @@ export function findBunExecutable() {
 export async function bunFetch(url, init = {}, options = {}) {
   const { signal } = init;
   signal?.throwIfAborted();
-  const executable = options.executable || findBunExecutable();
+  const executable = options.executable || await resolveBunExecutable();
+  signal?.throwIfAborted();
   if (!executable) throw new Error('Bun executable not found; set OUR_FREE_MODEL_BUN to a native executable.');
   if (init.body != null && typeof init.body !== 'string' && !(init.body instanceof Uint8Array)) {
     throw new TypeError('bunFetch body must be a string or Uint8Array.');

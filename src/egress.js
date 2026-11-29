@@ -59,7 +59,7 @@ import { pipeline } from 'node:stream/promises'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import { spawn } from 'node:child_process'
-import { bunFetch, findBunExecutable } from './bun-fetch.js'
+import { bunFetch, resolveBunExecutable } from './bun-fetch.js'
 import { restrictPermissions } from './open-external.js'
 
 /** The loopback address the relay listens on. Never a routable one. */
@@ -445,7 +445,7 @@ export async function egressFetch(url, init) {
      * an abort. There is no per-attempt signal today; do not reintroduce one
      * without threading it from the caller.
      */
-    const attempt = exit => {
+    const attempt = async exit => {
       const proxy = exit !== null ? exit.url : fallbackProxy
       if (transport === 'node') {
         if (relay !== null && relay.dead) throw new Error('the configured egress relay is not running')
@@ -461,7 +461,7 @@ export async function egressFetch(url, init) {
         if (relay !== null) return relayFetch(url, init, relay)
         return fetch(url, init)
       }
-      const executable = findBunExecutable()
+      const executable = await resolveBunExecutable()
       if (!executable) {
         // This sentence is the user's only answer until they install Bun, so it
         // carries the fix inline, bilingually, without an "upstream failed" wrap.
