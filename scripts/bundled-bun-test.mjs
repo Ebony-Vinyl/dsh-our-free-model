@@ -27,8 +27,9 @@ let release
 let checks = 0
 const check = async (name, run) => { await run(); console.log(`ok ${++checks} - ${name}`) }
 try {
+  // Node 22 cpSync mishandles Unicode Windows paths (nodejs/node#61950).
   for (const relative of ['package.json', ...pkg.files]) {
-    fs.cpSync(path.join(root, relative), path.join(pkgDir, relative), { recursive: true })
+    await fs.promises.cp(path.join(root, relative), path.join(pkgDir, relative), { recursive: true })
   }
   await check('updater includes Bun metadata, notices and parts in backup and rollback', async () => {
     const files = listPackageFiles(pkgDir)
