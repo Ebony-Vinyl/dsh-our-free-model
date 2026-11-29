@@ -69,5 +69,5 @@ test('actual standalone installs signed artifacts, gates a batch, updates, resto
   assert.equal(await version(), '1.0.0')
   const restored = await (await rpc('packages.status')).json()
   assert.equal(restored.packages[0].artifactDigest, h.built[0].digest)
-  assert.equal(restored.verifier.sdkArtifactDigest, '794fdeda3190d3a61f801585d835956bfc75cf9cfdfb1e6c0d049d10ed64a246')
+  assert.equal(restored.verifier.sdkArtifactDigest, JSON.parse(fs.readFileSync(new URL('../../src/plugin-platform/artifacts/consumer/sdk/sdk.lock.json', import.meta.url))).artifactDigest)
 })

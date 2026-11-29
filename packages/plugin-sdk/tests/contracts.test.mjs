@@ -196,6 +196,13 @@ test('host version, API range, operation support and runtime readiness negotiate
   assert.equal(negotiateManifest(manifest, { ...host, hostVersion: '2.9.1', providerApiVersion: '3.1.0', runtimeDependencies: [{ id: 'browser-runtime', version: '1.0.0', sha256: 'a'.repeat(64), state: 'ready' }] }).state, 'compatible')
 })
 
+test('platform negotiation accepts generic OS grants and preserves architecture restrictions', () => {
+  for (const platform of ['darwin-arm64', 'darwin-x64']) assert.equal(negotiateManifest({ ...minimalManifest, platforms: ['darwin'] }, { ...host, platform }).state, 'compatible')
+  assert.equal(negotiateManifest({ ...minimalManifest, platforms: ['win32'] }, { ...host, platform: 'darwin-arm64' }).state, 'pending')
+  const exact = negotiateManifest({ ...minimalManifest, platforms: ['darwin-x64'] }, { ...host, platform: 'darwin-arm64' })
+  assert.ok(exact.reasons.some(row => row.code === 'PLATFORM_UNSUPPORTED'))
+})
+
 test('recursive JSON rejects cycles, unsupported values and excessive nesting without stack overflow', () => {
   const cyclic = {}; cyclic.self = cyclic
   assert.equal(validateContract('JsonValue', cyclic).ok, false)
@@ -363,7 +370,7 @@ for (const id of packageIds) test(`production common-layer compatibility: ${id}`
   const entry = allManifestSchemaDocument()
   assert.equal(validateSchema(entry, raw, { definitions: entry.$defs }).length, 0)
   const common = parseCommonManifest(raw)
-  assert.deepEqual(common, parsePluginManifest(raw))
+  assert.deepEqual(parsePluginManifest(raw), raw.schemaVersion === 3 ? toLegacyViewV3(common) : common)
   assert.equal(common.schemaVersion, raw.schemaVersion ?? 1)
   assert.equal(parseManifestStrict(raw).schemaVersion, raw.schemaVersion ?? 1)
 })
