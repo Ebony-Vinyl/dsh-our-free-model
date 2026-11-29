@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { readProductionBundle, writeProductionBundleArchive } from '../src/plugin-platform/production-bundle.mjs'
 
 const HOST_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DEFAULT_EXTENSIONS = path.resolve(HOST_ROOT, '../ofm-extensions')
@@ -58,7 +59,7 @@ export async function syncBuiltins({ extensionsRoot = DEFAULT_EXTENSIONS, artifa
 export async function buildProductionBundle({ extensionsRoot = DEFAULT_EXTENSIONS, destination = path.join(HOST_ROOT, 'vendor/ofm-native'), packageIds } = {}) {
   const api = await import(pathToFileURL(path.resolve(extensionsRoot, 'scripts/artifact-lib/index.mjs')).href)
   const { PRODUCTION_PACKAGE_FACTORIES } = await import('../src/plugin-platform/production.mjs')
-  const ids = packageIds ?? Object.keys(PRODUCTION_PACKAGE_FACTORIES)
+  const ids = packageIds ?? api.readJson(path.join(HOST_ROOT, 'config/production-candidate-profile.json')).packages
   api.need(ids.length > 0 && new Set(ids).size === ids.length && ids.every(id => Object.hasOwn(PRODUCTION_PACKAGE_FACTORIES, id)), 'INVALID_PRODUCTION_PACKAGE_SELECTION')
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bundle-build-'))
   try {
@@ -73,7 +74,8 @@ export async function buildProductionBundle({ extensionsRoot = DEFAULT_EXTENSION
     if (fs.existsSync(target)) api.need(JSON.parse(api.readRegular(target)).format === 'ofm-native-active/1', 'UNKNOWN_NATIVE_BUNDLE_POINTER')
     try { fs.writeFileSync(next, api.jsonBytes({ format: 'ofm-native-active/1', bundleDigest: result.digest }), { flag: 'wx' }); fs.renameSync(next, target) }
     finally { if (fs.existsSync(next)) fs.unlinkSync(next) }
-    return { ...result, candidate: true, activeFile: target }
+    const archiveFile = writeProductionBundleArchive(destination)
+    return { ...result, candidate: true, activeFile: target, archiveFile }
   } finally {
     api.need(path.dirname(temporary) === path.resolve(os.tmpdir()) && path.basename(temporary).startsWith('ofm-bundle-build-'), 'UNSAFE_BUILD_TEMPORARY')
     fs.rmSync(temporary, { recursive: true, force: true })
@@ -98,7 +100,14 @@ async function main() {
       options[fields[flag]] = path.resolve(argv[++index])
     }
   }
-  if (options.productionCandidate) { delete options.productionCandidate; return buildProductionBundle(options) }
+  if (options.productionCandidate) {
+    delete options.productionCandidate
+    if (options.check) {
+      const loaded = readProductionBundle(options.destination)
+      return { digest: loaded.digest, packages: loaded.packages.map(row => row.id), status: 'CHECKED', acceptance: 'NOT_RUN' }
+    }
+    return buildProductionBundle(options)
+  }
   return syncBuiltins(options)
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

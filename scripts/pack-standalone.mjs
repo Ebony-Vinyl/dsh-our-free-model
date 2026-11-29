@@ -53,7 +53,7 @@ const sourceFiles = [
   'src/o2a.js',
   // The extension platform the standalone service mounts like the plugin does
   'src/extensions.js',
-  ...['runtime', 'loader', 'scheduler', 'rpc', 'capabilities', 'lifecycle', 'candidate', 'candidate-http', 'candidate-agent', 'candidate-operations', 'candidate-packages', 'candidate-lifecycle', 'provider-state', 'production', 'production-bundle', 'production-auth', 'production-browser', 'production-process', 'product-models', 'market-stats', 'tools', 'hooks', 'events', 'pages']
+  ...['runtime', 'loader', 'scheduler', 'rpc', 'capabilities', 'lifecycle', 'candidate', 'candidate-http', 'candidate-agent', 'candidate-operations', 'candidate-packages', 'candidate-lifecycle', 'provider-state', 'production', 'production-ports', 'production-bundle', 'production-auth', 'production-browser', 'production-process', 'product-models', 'market-stats', 'tools', 'hooks', 'events', 'pages']
     .map(name => `src/plugin-platform/${name}.mjs`),
   ...['guards', 'loop'].map(name => `src/agent-runtime/core/${name}.mjs`),
   ...['index', 'common', 'candidate', 'http-port', 'native-events', 'mcp-client'].map(name => `src/agent-runtime/adapters/${name}.mjs`),
@@ -66,6 +66,7 @@ const sourceFiles = [
   ...['index', 'config', 'security', 'adapters', 'transport'].map(name => `src/plugin-platform/sources/${name}.mjs`),
   ...['index', 'disk', 'paths', 'plan', 'errors'].map(name => `src/plugin-platform/install/${name}.mjs`),
   ...['index', 'filesystem', 'lock', 'process', 'errors'].map(name => `src/plugin-platform/helpers/${name}.mjs`),
+  'src/plugin-platform/helpers/posix-supervisor.mjs',
   'src/plugin-platform/helpers/windows-job.ps1',
   'src/plugin-platform/helpers/windows-job.cs',
   'src/plugin-platform/artifacts/index.mjs',

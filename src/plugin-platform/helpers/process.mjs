@@ -11,11 +11,27 @@ import { fail, HelperError, safeError, waitFor, timeout, throwIfAborted, require
 
 const execute = promisify(execFile)
 const jobScript = fileURLToPath(new URL('./windows-job.ps1', import.meta.url))
+const posixScript = fileURLToPath(new URL('./posix-supervisor.mjs', import.meta.url))
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); promise.catch(() => {}); return { promise, resolve, reject } }
 const json = value => { try { assertContract('JsonValue', value) } catch { fail('HELPER_INVALID_INPUT') }; return structuredClone(value) }
 const authOperations = new Set(['auth.begin', 'auth.step', 'auth.cancel', 'credential.commit', 'credential.refresh'])
 
 async function verifyRootPid(pid, supervisorPid, executable) {
+  if (process.platform === 'linux') {
+    try {
+      const status = await fs.readFile(`/proc/${pid}/status`, 'utf8')
+      if (Number(status.match(/^PPid:\s+(\d+)$/m)?.[1]) !== supervisorPid || await fs.realpath(`/proc/${pid}/exe`) !== await fs.realpath(executable)) fail('HELPER_PROTOCOL_ERROR')
+      return
+    } catch { fail('HELPER_PROTOCOL_ERROR') }
+  }
+  if (process.platform !== 'win32') {
+    try {
+      const { stdout } = await execute('/usr/sbin/lsof', ['-a', '-p', String(pid), '-d', 'txt', '-FpRn'], { timeout: 2000, maxBuffer: 262144 })
+      const expected = await fs.realpath(executable), fields = stdout.split('\n')
+      if (!fields.includes(`R${supervisorPid}`) || !fields.includes(`n${expected}`)) fail('HELPER_PROTOCOL_ERROR')
+      return
+    } catch { fail('HELPER_PROTOCOL_ERROR') }
+  }
   // The cwd handoff file is diagnostic state writable by the helper. Bind its PID
   // to the actual live supervisor child and locked executable through Windows.
   const script = `$ErrorActionPreference='Stop';Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}' | Select-Object ParentProcessId,ExecutablePath | ConvertTo-Json -Compress`
@@ -28,9 +44,25 @@ async function verifyRootPid(pid, supervisorPid, executable) {
 
 async function verifyPort(port, pid, nonce, sessionId, signal) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) fail('HELPER_PORT_BOUNDARY')
-  // OwningProcess validation is implemented and tested on Windows. Other platforms
-  // need a real ownership oracle before advertising helper listener support.
-  if (process.platform !== 'win32') fail('HELPER_NOT_READY')
+  // Verify the actual listener owner before the private nonce handshake.
+  if (process.platform === 'linux') {
+    try {
+      const descriptors = await fs.readdir(`/proc/${pid}/fd`), sockets = new Set()
+      for (const descriptor of descriptors) {
+        try { const inode = (await fs.readlink(`/proc/${pid}/fd/${descriptor}`)).match(/^socket:\[(\d+)\]$/)?.[1]; if (inode) sockets.add(inode) } catch {}
+      }
+      const table = (await Promise.all(['tcp', 'tcp6'].map(name => fs.readFile(`/proc/${pid}/net/${name}`, 'utf8')))).join('\n')
+      const listeners = table.split('\n').map(line => line.trim().split(/\s+/)).filter(row => row[3] === '0A' && parseInt(row[1]?.split(':')[1], 16) === port)
+      if (listeners.length !== 1 || !sockets.has(listeners[0][9])) fail('HELPER_PORT_BOUNDARY')
+    } catch { fail('HELPER_PORT_BOUNDARY') }
+  } else if (process.platform !== 'win32') {
+    let owners
+    try {
+      const { stdout } = await execute('/usr/sbin/lsof', ['-nP', '-t', `-iTCP:${port}`, '-sTCP:LISTEN'], { timeout: 2000, maxBuffer: 65536 })
+      owners = [...new Set(stdout.trim().split(/\s+/).map(Number))]
+    } catch { fail('HELPER_PORT_BOUNDARY') }
+    if (owners.length !== 1 || owners[0] !== pid) fail('HELPER_PORT_BOUNDARY')
+  } else {
   const script = `$ErrorActionPreference='Stop'; @(Get-NetTCPConnection -State Listen -LocalPort ${port} | Where-Object {$_.LocalAddress -eq '127.0.0.1'} | Select-Object -ExpandProperty OwningProcess) | ConvertTo-Json -Compress`
   let owner
   try {
@@ -38,6 +70,7 @@ async function verifyPort(port, pid, nonce, sessionId, signal) {
     owner = JSON.parse(stdout.trim())
   } catch { fail('HELPER_PORT_BOUNDARY') }
   if ((Array.isArray(owner) ? owner : [owner]).some(value => value !== pid) || !(Array.isArray(owner) ? owner : [owner]).includes(pid)) fail('HELPER_PORT_BOUNDARY')
+  }
   await waitFor(new Promise((resolve, reject) => {
     const socket = net.connect({ host: '127.0.0.1', port }), timer = setTimeout(() => finish(new HelperError('HELPER_PORT_BOUNDARY')), 2000)
     let bytes = Buffer.alloc(0), done = false
@@ -84,15 +117,14 @@ class HelperSession {
     await writeAtomic(this.#directory, '.launch.json', this.#launch)
     throwIfAborted(this.#signal)
     if (this.#controller.signal.aborted) fail('HELPER_CANCELLED')
-    const command = process.platform === 'win32' ? powershell() : this.#launch.executable
-    const args = process.platform === 'win32' ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', jobScript, '-Spec', path.join(this.#directory, '.launch.json')] : this.#launch.args
+    const command = process.platform === 'win32' ? powershell() : process.execPath
+    const args = process.platform === 'win32' ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', jobScript, '-Spec', path.join(this.#directory, '.launch.json')] : [posixScript, path.join(this.#directory, '.launch.json')]
     this.#process = spawn(command, args, { cwd: this.#directory, env: environment, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] })
     this.#process.stdin.on('error', () => this.#break(new HelperError('HELPER_PROCESS_FAILED')))
     this.#process.stdout.on('data', bytes => this.#receive(bytes))
     this.#process.stderr.on('data', bytes => { this.#stderrBytes += bytes.length; if (this.#stderrBytes > this.#entry.rpc.maxFrameBytes) this.#break(new HelperError('HELPER_FRAME_LIMIT')) })
     this.#process.once('error', () => this.#break(new HelperError('HELPER_PROCESS_FAILED')))
     this.#process.once('exit', () => { this.#exited.resolve(); if (this.#state !== 'stopped') this.#break(new HelperError('HELPER_PROCESS_EXITED')) })
-    if (process.platform !== 'win32') this.#pid = this.#process.pid
     try { await waitFor(this.#ready.promise, this.#signal); return this }
     catch (error) { await this.stop(); throw safeError(error) }
   }
@@ -117,12 +149,12 @@ class HelperSession {
       if (message.type !== 'ready' || message.protocol !== 'ofm-helper-rpc/1' || message.nonce !== this.#nonce || message.sessionId !== this.#scope.sessionId || !Number.isSafeInteger(message.pid)) fail('HELPER_PROTOCOL_ERROR')
       // Serialize readiness so an extra early frame cannot race another readiness check.
       this.#state = 'verifying'
-      if (process.platform === 'win32') {
+      {
         const pid = Number(await fs.readFile(this.#launch.ownerFile, 'utf8'))
         if (!Number.isSafeInteger(pid) || pid !== message.pid) fail('HELPER_PROTOCOL_ERROR')
         await verifyRootPid(pid, this.#process.pid, this.#launch.executable)
         this.#pid = pid
-      } else if (message.pid !== this.#pid) fail('HELPER_PROTOCOL_ERROR')
+      }
       if (message.port !== undefined) {
         if (this.#entry.permissions.ports !== 'loopback') fail('HELPER_PORT_BOUNDARY')
         await verifyPort(message.port, this.#pid, this.#nonce, this.#scope.sessionId, this.#controller.signal)
@@ -210,7 +242,7 @@ class HelperSession {
         if (process.platform === 'win32') {
           this.#process.kill() // Closing the supervisor closes its job, including detached descendants.
         } else {
-          try { process.kill(-this.#process.pid, 'SIGKILL') } catch {}
+          this.#process.kill('SIGTERM')
         }
         let timer
         await Promise.race([this.#exited.promise, new Promise(resolve => { timer = setTimeout(resolve, 2500) })]); clearTimeout(timer)
@@ -241,8 +273,8 @@ export async function startByteProcess({ entry, directory, home, executable, arg
     XDG_CONFIG_HOME: home, XDG_DATA_HOME: home, XDG_CACHE_HOME: home,
     TMP: directory, TEMP: directory, TMPDIR: directory,
   }
-  const command = process.platform === 'win32' ? powershell() : executable
-  const parameters = process.platform === 'win32' ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', jobScript, '-Spec', path.join(directory, '.launch.json')] : args
+  const command = process.platform === 'win32' ? powershell() : process.execPath
+  const parameters = process.platform === 'win32' ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', jobScript, '-Spec', path.join(directory, '.launch.json')] : [posixScript, path.join(directory, '.launch.json')]
   let child, stopPromise, lifetime, poll, ended = false, validating = false
   const done = deferred()
   const close = () => {
@@ -251,7 +283,7 @@ export async function startByteProcess({ entry, directory, home, executable, arg
     stopPromise = (async () => {
       if (child && !ended) {
         if (process.platform === 'win32') child.kill()
-        else { try { process.kill(-child.pid, 'SIGKILL') } catch {} }
+        else child.kill('SIGTERM')
         let timer
         await Promise.race([done.promise, new Promise(resolve => { timer = setTimeout(resolve, 2500) })]); clearTimeout(timer)
         if (!ended && process.platform === 'win32') await execute(windowsSystem('taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], processOptions).catch(() => {})
