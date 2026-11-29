@@ -1024,7 +1024,7 @@ export class FreeModelAdapter {
         ...options, model: entry.id,
         resolveImage: this.deps.resolveImage,
         toolChoice: subscriptionToolChoice(options.toolChoice, options.tools),
-        maxTokens: Math.min(options.maxTokens ?? entry.maxOutput, entry.maxOutput),
+        maxTokens: Number.isFinite(entry.maxOutput) ? Math.min(options.maxTokens ?? entry.maxOutput, entry.maxOutput) : options.maxTokens,
         messages: repairToolPairing(options.messages ?? []),
         // A combo chain records one logical turn for the whole chain; letting
         // the member record its own would count that turn twice.

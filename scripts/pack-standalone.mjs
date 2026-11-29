@@ -11,6 +11,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { readProductionBundle, defaultProductionBundleRoot } from '../src/plugin-platform/production-bundle.mjs'
 
 export const repositoryRoot = fileURLToPath(new URL('..', import.meta.url))
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
@@ -18,6 +19,8 @@ const json = value => `${JSON.stringify(value, null, 2)}\n`
 const sourceFiles = [
   'LICENSE',
   'scripts/standalone-third-party.txt',
+  'packages/market-service/index.mjs',
+  'packages/market-service/storage.mjs',
   'packages/standalone/package.json',
   'packages/standalone/cli.mjs',
   'packages/standalone/service.mjs',
@@ -50,8 +53,34 @@ const sourceFiles = [
   'src/o2a.js',
   // The extension platform the standalone service mounts like the plugin does
   'src/extensions.js',
+  ...['runtime', 'loader', 'scheduler', 'rpc', 'capabilities', 'lifecycle', 'candidate', 'candidate-http', 'candidate-agent', 'candidate-operations', 'candidate-packages', 'candidate-lifecycle', 'provider-state', 'production', 'production-bundle', 'production-auth', 'production-browser', 'production-process', 'product-models', 'market-stats', 'tools', 'hooks', 'events', 'pages']
+    .map(name => `src/plugin-platform/${name}.mjs`),
+  ...['guards', 'loop'].map(name => `src/agent-runtime/core/${name}.mjs`),
+  ...['index', 'common', 'candidate', 'http-port', 'native-events', 'mcp-client'].map(name => `src/agent-runtime/adapters/${name}.mjs`),
+  ...['index', 'errors', 'security', 'vault'].map(name => `src/plugin-platform/auth/${name}.mjs`),
+  ...['index', 'errors', 'network', 'protocols', 'wires'].map(name => `src/plugin-platform/transport/${name}.mjs`),
+  ...['index', 'store', 'resources', 'validation', 'errors'].map(name => `src/plugin-platform/operations/${name}.mjs`),
+  'src/plugin-platform/mcp/index.mjs',
+  'src/plugin-platform/candidate-pages.mjs',
+  'src/plugin-platform/usage-read-model.mjs',
+  ...['index', 'config', 'security', 'adapters', 'transport'].map(name => `src/plugin-platform/sources/${name}.mjs`),
+  ...['index', 'disk', 'paths', 'plan', 'errors'].map(name => `src/plugin-platform/install/${name}.mjs`),
+  ...['index', 'filesystem', 'lock', 'process', 'errors'].map(name => `src/plugin-platform/helpers/${name}.mjs`),
+  'src/plugin-platform/helpers/windows-job.ps1',
+  'src/plugin-platform/helpers/windows-job.cs',
+  'src/plugin-platform/artifacts/index.mjs',
+  ...['index', 'product', 'launcher', 'launcher-worker', 'host-proxy', 'store', 'source', 'http', 'errors'].map(name => `src/magpie/${name}.mjs`),
+  'src/magpie/LICENSE.magpie',
+  'vendor/magpie/LICENSE',
+  'vendor/magpie/NOTICE.md',
   // The plugin kernel: manifest, scans, built-ins, page bridge, bundled shelf
   'src/plugins.js',
+  // The shared parser is a runtime import; isolated packages must carry its
+  // complete dependency graph as well as the host's thin dispatcher.
+  ...['index', 'legacy', 'legacy-schema', 'legacy-semver', 'policy', 'spec', 'validate']
+    .map(name => `packages/plugin-sdk/src/${name}.mjs`),
+  ...['all-manifests.schema.json', 'contract-vectors.json', 'contracts.schema.json', 'index.d.ts', 'manifest-entry-vectors.json', 'manifest-v3.schema.json', 'plugin-entrypoint.json', 'provider-methods.json']
+    .map(name => `packages/plugin-sdk/generated/${name}`),
   // The semver helpers extensions.js imports (updater.js is not shipped here)
   'src/semver.js',
   'src/providers/index.js',
@@ -75,7 +104,12 @@ export function standaloneSourceFiles() {
     || new Set(assets).size !== assets.length) {
     throw new Error('The standalone web asset manifest must list unique JS/CSS filenames')
   }
-  return [...sourceFiles, ...assets.map(name => `packages/standalone/web/${name}`)].sort()
+  const consumerPrefix = 'src/plugin-platform/artifacts/consumer/'
+  const verifier = JSON.parse(regularBytes(path.join(repositoryRoot, consumerPrefix, 'consumer.lock.json')))
+  if (verifier.format !== 'ofm-artifact-verifier/1' || !Array.isArray(verifier.files) || verifier.files.length === 0 || verifier.files.some(row => !/^(?:sdk|scripts)\/[A-Za-z0-9._/-]+$/.test(row.path) || row.path.split('/').some(part => ['.', '..', ''].includes(part)))) throw new Error('Artifact verifier consumer lock is invalid')
+  const bundleRoot = defaultProductionBundleRoot()
+  const nativeFiles = fs.existsSync(path.join(bundleRoot, 'active.json')) ? readProductionBundle(bundleRoot).files.map(file => `vendor/ofm-native/${file}`) : []
+  return [...sourceFiles, ...nativeFiles, consumerPrefix + 'consumer.lock.json', ...verifier.files.map(row => consumerPrefix + row.path), ...assets.map(name => `packages/standalone/web/${name}`)].sort()
 }
 
 function regularBytes(file) {

@@ -844,6 +844,56 @@ window.__ModuleLoader__.load({
         'engine.close': '收起工作台',
         'engine.tools': '工作台',
         'engine.settings': '工作台设置',
+        'engine.optional': '可选工作台',
+        'engine.optionalHint': 'Magpie 按需单独安装；未安装、停用或删除不影响 OFM 原生渠道与扩展市场。',
+        'nativePages.title': '原生扩展设置页',
+        'nativePages.hint': '设置页由隔离窗口运行，只能调用该包声明的操作；凭据保存在宿主中。',
+        'nativePages.loading': '正在读取已安装的扩展页面…',
+        'nativePages.empty': '当前没有已授权的原生扩展页面。',
+        'nativePages.refresh': '刷新扩展页面',
+        'nativePages.open': '打开设置页',
+        'nativePages.close': '关闭设置页',
+        'nativePages.connecting': '正在连接隔离设置页…',
+        'nativePages.connected': '隔离设置页已连接。',
+        'nativePages.expired': '本次编辑授权已过期，请重新打开设置页。未保存的内容不会自动提交。',
+        'nativePages.reopen': '重新打开设置页',
+        'engine.loading': '正在读取本地工作台状态…',
+        'engine.status': '工作台状态',
+        'engine.check': '检查官方稳定版',
+        'engine.checkHint': '检查只读取官方版本信息，不下载或启动工作台。',
+        'engine.source': '官方来源',
+        'engine.plan': '下载计划',
+        'engine.version': '版本',
+        'engine.platform': '平台',
+        'engine.size': '计划下载大小',
+        'engine.signaturePresent': '官方清单与签名文件已声明；下载后校验，当前尚未验证。',
+        'engine.signatureMissing': '官方版本未提供完整清单或签名；即使下载完成也不能启动。',
+        'engine.confirmDownload': '确认下载',
+        'engine.dismissPlan': '取消下载计划',
+        'engine.retryDownload': '重试此下载',
+        'engine.cancelOperation': '取消当前操作',
+        'engine.downloaded': '已下载',
+        'engine.versions': '已安装版本',
+        'engine.noVersions': '尚未安装工作台。',
+        'engine.enable': '启动此版本',
+        'engine.disable': '停用工作台',
+        'engine.rollback': '回滚到此版本',
+        'engine.remove': '删除版本',
+        'engine.removeHint': '确认删除此版本？默认保留该版本的工作台数据。',
+        'engine.purgeData': '同时删除此版本的工作台数据（无法撤销）',
+        'engine.confirmRemove': '确认删除版本',
+        'engine.cancel': '取消',
+        'engine.refreshStatus': '刷新状态',
+        'engine.active': '当前版本',
+        'engine.previous': '可回滚版本',
+        'engine.trustVerified': '签名已由受信密钥验证',
+        'engine.trustMissing': '当前宿主尚未配置经审核的官方受信签名密钥；下载文件不会被运行。',
+        'engine.launcherMissing': '当前宿主尚未配置经审核的工作台运行器，暂时无法启动。',
+        'engine.notReady': '工作台尚不可运行',
+        'engine.bytesOnly': '安装文件已就绪，工作台尚未运行',
+        'engine.ready': '工作台已运行',
+        'engine.hostMissing': '当前宿主尚未提供可选工作台接口，请更新 OFM 后重试。',
+        'engine.requestFailed': '工作台操作失败',
         'sub.title': '订阅账号',
         'sub.add': '导入账号',
         'sub.discover': '查找本机账号',
@@ -893,10 +943,6 @@ window.__ModuleLoader__.load({
         'sub.accounts': '{n} 个账号',
         'nav.tab.saver': '省 Token',
         'nav.tab.routing': '路由',
-        'nav.group.daily': '日常',
-        'nav.group.lanes': '模型车道',
-        'nav.group.external': '对外与工具',
-        'nav.group.ops': '运维',
         'agg.title': '聚合渠道',
         'agg.sub': '第三方提供商',
         'agg.registryCount': '注册表 {n} 家',
@@ -1897,6 +1943,56 @@ window.__ModuleLoader__.load({
         'engine.close': 'Collapse workspace',
         'engine.tools': 'Workbench',
         'engine.settings': 'Workspace settings',
+        'engine.optional': 'Optional workbench',
+        'engine.optionalHint': 'Install Magpie separately on demand. OFM native channels and the extension market remain available when it is absent, disabled or removed.',
+        'nativePages.title': 'Native extension settings',
+        'nativePages.hint': 'Pages run in an isolated frame and can call only this package’s declared operations. Credentials stay in the host.',
+        'nativePages.loading': 'Loading installed extension pages…',
+        'nativePages.empty': 'No authorized native extension pages are available.',
+        'nativePages.refresh': 'Refresh extension pages',
+        'nativePages.open': 'Open settings page',
+        'nativePages.close': 'Close settings page',
+        'nativePages.connecting': 'Connecting the isolated settings page…',
+        'nativePages.connected': 'Isolated settings page connected.',
+        'nativePages.expired': 'This editing authorization expired. Reopen the settings page. Unsaved changes are never submitted automatically.',
+        'nativePages.reopen': 'Reopen settings page',
+        'engine.loading': 'Reading local workbench status…',
+        'engine.status': 'Workbench status',
+        'engine.check': 'Check official stable release',
+        'engine.checkHint': 'Checking reads official release metadata without downloading or starting the workbench.',
+        'engine.source': 'Official source',
+        'engine.plan': 'Download plan',
+        'engine.version': 'Version',
+        'engine.platform': 'Platform',
+        'engine.size': 'Planned download size',
+        'engine.signaturePresent': 'The official release declares checksum and signature files. They will be checked after download and are not yet verified.',
+        'engine.signatureMissing': 'The official release lacks a complete checksum or signature file. Downloaded files cannot be started.',
+        'engine.confirmDownload': 'Confirm download',
+        'engine.dismissPlan': 'Dismiss download plan',
+        'engine.retryDownload': 'Retry this download',
+        'engine.cancelOperation': 'Cancel current operation',
+        'engine.downloaded': 'Downloaded',
+        'engine.versions': 'Installed versions',
+        'engine.noVersions': 'The workbench is not installed.',
+        'engine.enable': 'Start this version',
+        'engine.disable': 'Disable workbench',
+        'engine.rollback': 'Roll back to this version',
+        'engine.remove': 'Remove version',
+        'engine.removeHint': 'Remove this version? Its workbench data is retained by default.',
+        'engine.purgeData': 'Also delete this version’s workbench data (cannot be undone)',
+        'engine.confirmRemove': 'Confirm removal',
+        'engine.cancel': 'Cancel',
+        'engine.refreshStatus': 'Refresh status',
+        'engine.active': 'Current version',
+        'engine.previous': 'Rollback version',
+        'engine.trustVerified': 'Signature verified with a trusted key',
+        'engine.trustMissing': 'This host has no reviewed official signing key configured. Downloaded files will not be run.',
+        'engine.launcherMissing': 'This host has no reviewed workbench launcher configured and cannot start it yet.',
+        'engine.notReady': 'Workbench is not ready to run',
+        'engine.bytesOnly': 'Installed files are ready; workbench is not running',
+        'engine.ready': 'Workbench is running',
+        'engine.hostMissing': 'This host does not provide the optional workbench API. Update OFM and try again.',
+        'engine.requestFailed': 'Workbench operation failed',
         'sub.title': 'Subscriptions',
         'sub.add': 'Import account',
         'sub.discover': 'Find local accounts',
@@ -1946,10 +2042,6 @@ window.__ModuleLoader__.load({
         'sub.accounts': '{n} accounts',
         'nav.tab.saver': 'Token savers',
         'nav.tab.routing': 'Routing',
-        'nav.group.daily': 'Daily',
-        'nav.group.lanes': 'Model lanes',
-        'nav.group.external': 'External tools',
-        'nav.group.ops': 'Operations',
         'agg.title': 'Aggregate providers',
         'agg.sub': 'Third-party providers',
         'agg.registryCount': '{n} in the registry',
@@ -2522,9 +2614,6 @@ window.__ModuleLoader__.load({
 .ofm_navmark{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;flex:none;background:linear-gradient(145deg,var(--dsw-alias-state-business-primary),color-mix(in srgb,var(--dsw-alias-state-business-primary) 42%,#3ECFA0));box-shadow:0 4px 12px color-mix(in srgb,var(--dsw-alias-state-business-primary) 40%,transparent),inset 0 1px 0 rgb(255 255 255 / 22%)}
 .ofm_navmark svg{width:16px;height:16px;fill:#fff}
 .ofm_tabs{position:relative;grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:2px;padding:3px;border-radius:13px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 80%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 62%,transparent);box-shadow:inset 0 1px 2px rgb(0 0 0 / 4%)}
-.ofm_tabgroup{display:flex;align-items:center;flex-wrap:wrap;min-width:0;gap:2px;padding:1px 5px 1px 2px;border-right:1px solid var(--dsw-alias-border-l1)}
-.ofm_tabgroup:last-child{border-right:0}
-.ofm_tabgroupname{font-size:9px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--dsw-alias-label-tertiary);padding:0 4px;writing-mode:vertical-rl;transform:rotate(180deg)}
 .ofm_effect{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);font-size:10px;font-weight:650;color:var(--dsw-alias-label-secondary);white-space:nowrap}
 .ofm_policy{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px}
 .ofm_lane{display:grid;grid-template-columns:minmax(100px,1fr) auto auto;align-items:center;gap:6px;padding:7px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
@@ -3263,6 +3352,20 @@ window.__ModuleLoader__.load({
 @keyframes ofm_engineoverlay_in{from{opacity:0;transform:scale(.985)}to{opacity:1;transform:none}}
 .ofm_engineoverlay .ofm_enginebar{flex:none}
 .ofm_engineoverlay .ofm_engineframe{height:100%;min-height:0;flex:1}
+.ofm_optionalbody{display:flex;flex-direction:column;gap:12px;min-width:0}
+.ofm_optionalcontrols{display:flex;flex-direction:column;gap:12px;min-width:0}
+.ofm_optionalcontrols p{margin:0;overflow-wrap:anywhere}
+.ofm_optionalcontrols a{color:var(--dsw-alias-state-business-primary);overflow-wrap:anywhere}
+.ofm_optionalmanage>summary{cursor:pointer;font-weight:600;padding:8px 0}
+.ofm_optionalstatus{align-items:baseline;justify-content:space-between}
+.ofm_optionalreason,.ofm_optionaldigest{overflow-wrap:anywhere;word-break:break-word}
+.ofm_optionalheading{font-size:14px;margin:4px 0 0}
+.ofm_optionalversions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:10px;min-width:0}
+.ofm_optionalversions>.ofm_panel{display:flex;flex-direction:column;gap:10px;min-width:0}
+.ofm_optionalprogress{display:flex;flex-direction:column;gap:7px;font-size:12px}
+.ofm_optionalprogress progress{width:100%;height:9px;accent-color:var(--dsw-alias-state-business-primary)}
+.ofm_engineoverlay .ofm_optionalbody{flex:1;min-height:0;overflow:auto;padding:1px}
+.ofm_engineoverlay .ofm_optionalbody .ofm_engineframe{flex:none;height:70dvh;min-height:300px}
 .ofm_directory>*{animation:ofmrisein .3s ease backwards}
 .ofm_directory>*:nth-child(2){animation-delay:.03s}
 .ofm_directory>*:nth-child(3){animation-delay:.06s}
@@ -8760,10 +8863,186 @@ window.__ModuleLoader__.load({
         name === 'settings' ? h('circle', { cx: 12, cy: 12, r: 3 }) : null)
     }
 
-    function ModelWorkspace({ t, summary }) {
-      const [state, setState] = useState('starting')
+    const optionalWorkbenchRequest = (path, body, timeout = 30_000) => body === undefined
+      ? api(path, { timeout, cache: 'no-store' }) : post(path, body, timeout)
+
+    const nativePageFailure = reason => /^[A-Z][A-Z0-9_]{1,100}$/.test(reason?.message) ? reason.message : 'PAGE_REQUEST_FAILED'
+    const nativePagesRequest = async (path, body, signal) => {
+      const timeout = AbortSignal.timeout(35_000)
+      const response = await fetch(API + path, { method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+        ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      })
+      const value = await response.json().catch(() => { throw new Error('PAGE_RESPONSE_INVALID') })
+      if (!response.ok) throw new Error(/^[A-Z][A-Z0-9_]{1,100}$/.test(value?.error) ? value.error : 'PAGE_REQUEST_FAILED')
+      return value
+    }
+
+    /** One shared owner controller. Only the private MessagePort crosses the
+     * opaque frame boundary; view tokens never enter iframe URLs or messages. */
+    function NativeExtensionPagesPanel({ t, active = true, request = nativePagesRequest, uiBase = API, accountRef }) {
+      const [pages, setPages] = useState([]), [loading, setLoading] = useState(false), [error, setError] = useState('')
+      const [view, setView] = useState(null), [connecting, setConnecting] = useState(false), [expired, setExpired] = useState(false), [selected, setSelected] = useState(null)
+      const frame = useRef(null), owned = useRef(null), alive = useRef(false), discovery = useRef(null), opening = useRef(null), serial = useRef(0)
+      const requested = useRef(request); requested.current = request
+      const referenceKey = JSON.stringify(accountRef ?? null)
+      const drop = useCallback(() => {
+        serial.current++; opening.current?.abort(); opening.current = null
+        const current = owned.current; owned.current = null
+        if (!current) return
+        current.controller.abort(); clearTimeout(current.timer); current.port?.close()
+        void requested.current('/native/pages/close', { viewId: current.view.viewId, token: current.view.token }).catch(() => {})
+      }, [])
+      const reload = useCallback(async () => {
+        discovery.current?.abort(); const controller = new AbortController(); discovery.current = controller
+        setLoading(true); setError('')
+        try {
+          const status = await requested.current('/native/status', undefined, controller.signal)
+          if (!Array.isArray(status?.packages)) throw new Error('PAGE_RESPONSE_INVALID')
+          const found = []
+          for (const pkg of status.packages.filter(row => row.state !== 'disabled')) {
+            const ref = accountRef?.packageId === pkg.id ? accountRef : undefined
+            const rows = await requested.current('/native/rpc', { packageId: pkg.id, method: 'pages.list', params: ref ? { accountRef: ref } : {} }, controller.signal)
+            if (!Array.isArray(rows)) throw new Error('PAGE_RESPONSE_INVALID')
+            for (const row of rows) if (['pages', 'panels'].includes(row.kind) && row.packageId === pkg.id && row.descriptor?.entry && typeof row.descriptor.title === 'string') found.push({ ...row, ...(ref ? { accountRef: ref } : {}) })
+          }
+          if (alive.current && !controller.signal.aborted) setPages(found)
+        } catch (reason) { if (alive.current && !controller.signal.aborted) setError(nativePageFailure(reason)) }
+        finally { if (alive.current && !controller.signal.aborted) setLoading(false) }
+      }, [referenceKey])
+      const openPage = useCallback(async page => {
+        drop(); const generation = serial.current, controller = new AbortController(); opening.current = controller
+        setView(null); setSelected(page); setConnecting(true); setExpired(false); setError('')
+        let opened
+        try {
+          opened = await requested.current('/native/pages/open', { packageId: page.packageId, id: page.id, kind: page.kind, ...(page.accountRef ? { accountRef: page.accountRef } : {}) }, controller.signal)
+          if (!opened || opened.packageId !== page.packageId || opened.id !== page.id || !/^[a-f0-9]{64}$/.test(opened.resourceTicket) || typeof opened.viewId !== 'string' || typeof opened.token !== 'string' || !Array.isArray(opened.rpcMethods) || !Number.isSafeInteger(opened.expiresAt) || opened.expiresAt <= Date.now() || !/^[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*$/.test(opened.entry) || opened.entry.split('/').some(part => part === '.' || part === '..')) throw new Error('PAGE_RESPONSE_INVALID')
+          if (!alive.current || controller.signal.aborted || serial.current !== generation) { void requested.current('/native/pages/close', { viewId: opened.viewId, token: opened.token }).catch(() => {}); return }
+          const current = { view: opened, controller, port: null, pending: new Set(), timer: null }
+          owned.current = current; opening.current = null
+          current.timer = setTimeout(() => { if (owned.current !== current) return; drop(); if (alive.current) { setView(null); setConnecting(false); setExpired(true) } }, opened.expiresAt - Date.now())
+          setView(opened)
+        } catch (reason) { if (alive.current && !controller.signal.aborted && serial.current === generation) { setError(nativePageFailure(reason)); setConnecting(false) } }
+      }, [drop])
+      useEffect(() => {
+        alive.current = active
+        if (active) void reload()
+        return () => { alive.current = false; discovery.current?.abort(); drop() }
+      }, [active, reload, drop])
+      useEffect(() => {
+        const connect = event => {
+          const current = owned.current, value = event.data
+          if (!current || current.port || event.source !== frame.current?.contentWindow || event.origin !== 'null' || value?.type !== 'ofm:page:ready' || value.packageId !== current.view.packageId || value.pageId !== current.view.id || event.ports.length) return
+          const channel = new MessageChannel(); current.port = channel.port1
+          channel.port1.onmessage = async message => {
+            const input = message.data, validId = typeof input?.id === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(input.id)
+            if (!validId || owned.current !== current || current.controller.signal.aborted) return
+            const answer = value => { if (owned.current === current && !current.controller.signal.aborted) channel.port1.postMessage({ id: input.id, ...value }) }
+            let length
+            try { length = new TextEncoder().encode(JSON.stringify(input)).length } catch { return answer({ error: 'PAGE_RPC_DENIED' }) }
+            if (!input || Object.keys(input).some(key => !['id', 'method', 'input'].includes(key)) || length > 256 * 1024 || !current.view.rpcMethods.includes(input.method) || current.pending.has(input.id) || current.pending.size >= 8) return answer({ error: 'PAGE_RPC_DENIED' })
+            current.pending.add(input.id)
+            try { const result = await requested.current('/native/pages/rpc', { viewId: current.view.viewId, token: current.view.token, method: input.method, input: input.input ?? {} }, current.controller.signal); answer({ result }) }
+            catch (reason) { answer({ error: nativePageFailure(reason) }) }
+            finally { current.pending.delete(input.id) }
+          }
+          channel.port1.start()
+          event.source.postMessage({ type: 'ofm:page:connect' }, '*', [channel.port2])
+          if (alive.current) setConnecting(false)
+        }
+        window.addEventListener('message', connect)
+        return () => window.removeEventListener('message', connect)
+      }, [])
+      if (!active) return null
+      return h('section', { className: 'ofm_panel', 'aria-label': t('nativePages.title'), 'data-testid': 'native-extension-pages', style: { minWidth: 0 } },
+        h('div', { className: 'ofm_row', style: { flexWrap: 'wrap', justifyContent: 'space-between' } }, h('h3', null, t('nativePages.title')), h('button', { type: 'button', className: 'ofm_btn ghost', disabled: loading, onClick: () => void reload() }, t('nativePages.refresh'))),
+        h('p', { className: 'ofm_note' }, t('nativePages.hint')),
+        error ? h('p', { className: 'ofm_note', role: 'alert' }, error) : null,
+        loading ? h('p', { className: 'ofm_note', role: 'status' }, t('nativePages.loading')) : null,
+        !loading && !error && pages.length === 0 ? h('p', { className: 'ofm_note' }, t('nativePages.empty')) : null,
+        h('div', { className: 'ofm_row', style: { flexWrap: 'wrap' } }, pages.map(page => h('button', { key: page.packageId + '/' + page.kind + '/' + page.id, type: 'button', className: 'ofm_btn ghost', onClick: () => void openPage(page), style: { maxWidth: '100%', whiteSpace: 'normal', overflowWrap: 'anywhere' } }, t('nativePages.open') + ' · ' + page.packageId + ' / ' + page.descriptor.title))),
+        view ? h('div', null,
+          h('div', { className: 'ofm_row' }, h('p', { className: 'ofm_note', role: 'status' }, connecting ? t('nativePages.connecting') : t('nativePages.connected')), h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => { drop(); setView(null); setConnecting(false); setSelected(null) } }, t('nativePages.close'))),
+          h('iframe', { key: view.viewId, ref: frame, className: 'ofm_engineframe', title: view.packageId + ' / ' + view.id, sandbox: 'allow-scripts allow-forms', referrerPolicy: 'no-referrer', src: `${uiBase}/native/pages/assets/${view.resourceTicket}/${view.entry}` })) : null,
+        expired ? h('p', { className: 'ofm_note', role: 'alert' }, t('nativePages.expired')) : null,
+        expired && selected ? h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => void openPage(selected) }, t('nativePages.reopen')) : null)
+    }
+
+    function OptionalWorkbenchPanel({ t, summary, active = true, request = optionalWorkbenchRequest, uiBase = API }) {
+      const [snapshot, setSnapshot] = useState(null)
       const [error, setError] = useState(null)
-      const [generation, setGeneration] = useState(0)
+      const [loading, setLoading] = useState(true)
+      const [busy, setBusy] = useState('')
+      const [cancelling, setCancelling] = useState(false)
+      const [plan, setPlan] = useState(null)
+      const [removing, setRemoving] = useState(null)
+      const [purgeData, setPurgeData] = useState(false)
+      const alive = useRef(false)
+      const pending = useRef(false)
+      const running = useRef('')
+      const revision = useRef(0)
+      const changed = useRef(summary?.reload)
+      changed.current = summary?.reload
+      const status = snapshot?.status
+      const readiness = snapshot?.readiness
+      const versions = snapshot?.versions ?? []
+      const ready = status?.ready === true && readiness?.state === 'READY'
+      const state = ready ? 'ready' : 'idle'
+      const working = busy !== '' || ['checking', 'downloading', 'verifying', 'installing', 'starting', 'rolling-back', 'stopping'].includes(status?.state)
+      const accept = value => {
+        if (!value || !value.status || typeof value.status !== 'object' || !Array.isArray(value.versions) || !value.readiness || typeof value.readiness !== 'object') throw new Error('MAGPIE_RESPONSE_INVALID')
+        setSnapshot(value)
+      }
+      const report = (cause, source = 'operation') => setError({ key: cause?.status === 404 || cause?.status === 405 || /\b40[45]\b|not found/i.test(String(cause?.message)) ? 'engine.hostMissing' : 'engine.requestFailed', detail: String(cause?.message ?? cause).slice(0, 240), source })
+      const reload = useCallback(async () => {
+        if (!alive.current || pending.current) return
+        pending.current = true
+        const current = revision.current
+        try {
+          const value = await request('/engine/optional')
+          if (alive.current && current === revision.current) { accept(value); setError(previous => previous?.source === 'status' ? null : previous) }
+        } catch (cause) {
+          if (alive.current && current === revision.current) { setSnapshot(null); report(cause, 'status') }
+        } finally {
+          pending.current = false
+          if (alive.current) setLoading(false)
+        }
+      }, [request])
+      useEffect(() => {
+        alive.current = active
+        if (active) { setLoading(true); void reload() }
+        return () => { alive.current = false; revision.current++ }
+      }, [active, reload])
+      useEffect(() => {
+        if (!active) return
+        const timer = setInterval(() => { if (!document.hidden || working) void reload() }, working ? 1000 : 5000)
+        return () => clearInterval(timer)
+      }, [active, working, reload])
+      const dispatch = async (action, input = {}) => {
+        if (running.current) return
+        running.current = action; revision.current++
+        setBusy(action); setError(null)
+        try {
+          const value = await request(`/engine/optional/${action}`, input, 660_000)
+          if (!alive.current) return
+          revision.current++; accept(value)
+          if (action === 'check') setPlan(value.plan ?? value.result)
+          if (action === 'download' || action === 'retry') setPlan(null)
+          if (action === 'remove') { setRemoving(null); setPurgeData(false) }
+          changed.current?.()
+        } catch (cause) { if (alive.current) report(cause) }
+        finally {
+          running.current = ''
+          if (alive.current) { setBusy(''); void reload() }
+        }
+      }
+      const cancelOperation = async () => {
+        if (cancelling) return
+        setCancelling(true)
+        try { await request('/engine/optional/cancel', {}, 30_000) }
+        catch (cause) { if (alive.current) report(cause) }
+        finally { if (alive.current) { setCancelling(false); void reload() } }
+      }
       const frame = useRef(null)
       const anchor = useRef(null)
       const panel = useRef(null)
@@ -8840,23 +9119,13 @@ window.__ModuleLoader__.load({
         const changed = event => {
           if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow
             || event.data?.type !== 'ofm:engine-changed') return
-          void post('/engine/refresh', {}, 30_000).then(() => summary?.reload?.()).catch(() => {})
+          void request('/engine/refresh', {}, 30_000).then(() => changed.current?.()).catch(() => {})
         }
         window.addEventListener('message', changed)
         return () => window.removeEventListener('message', changed)
-      }, [summary?.reload])
-      useEffect(() => {
-        let alive = true
-        setState('starting'); setError(null)
-        post('/engine/start', {}, 120_000).then(() => {
-          if (alive) { setState('ready'); summary?.reload?.() }
-        }).catch(cause => {
-          if (alive) { setState('error'); setError({ key: 'engine.failed', detail: String(cause?.message ?? cause) }) }
-        })
-        return () => { alive = false }
-      }, [generation])
+      }, [request])
       const refresh = async () => {
-        try { await post('/engine/refresh', {}, 30_000); summary?.reload?.() }
+        try { await request('/engine/refresh', {}, 30_000); summary?.reload?.() }
         catch (cause) { setError({ key: 'engine.failed', detail: String(cause?.message ?? cause) }) }
       }
       const engineAction = action => frame.current?.contentWindow?.postMessage({
@@ -8875,12 +9144,65 @@ window.__ModuleLoader__.load({
             state === 'ready' ? h('button', { type: 'button', className: 'ofm_engineicon',
               title: t('engine.settings'), 'aria-label': t('engine.settings'),
               onClick: () => engineAction('settings') }, h(WorkspaceIcon, { name: 'settings' })) : null))
+      const bytes = value => Number.isFinite(value) && value >= 0
+        ? value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(1)} MiB` : value >= 1024 ? `${(value / 1024).toFixed(1)} KiB` : `${value} B` : '—'
+      const official = 'https://github.com/yetone/magpie-releases'
+      const validPlan = plan?.repository === official && /^[a-f0-9]{64}$/.test(plan?.planId ?? '') && typeof plan?.tag === 'string' && Number.isSafeInteger(plan?.asset?.size)
+      const progress = status?.progress
+      const fraction = Number.isFinite(progress?.fraction) ? Math.max(0, Math.min(1, progress.fraction)) : 0
+      const controls = h('section', { className: 'ofm_panel ofm_optionalcontrols', 'aria-label': t('engine.optional') },
+        h('div', { className: 'ofm_row ofm_optionalstatus', role: 'status', 'aria-label': t('engine.status') },
+          h('strong', { className: busy === 'enable' || busy === 'rollback' ? 'ofm_enginestarting' : undefined }, busy === 'enable' || busy === 'rollback' ? t('engine.starting') : ready ? t('engine.ready') : readiness?.bytesReady ? t('engine.bytesOnly') : t('engine.notReady')),
+          status?.state ? h('code', null, status.state) : null),
+        h('p', { className: 'ofm_note' }, t('engine.optionalHint')),
+        h('p', { className: 'ofm_note' }, t('engine.source'), ': ', h('a', { href: official, target: '_blank', rel: 'noopener noreferrer' }, official)),
+        readiness?.reason ? h('p', { className: 'ofm_note ofm_optionalreason' }, h('code', null, readiness.reason)) : null,
+        readiness?.reason === 'MAGPIE_SIGNATURE_TRUST_MISSING' ? h('p', { className: 'ofm_note' }, t('engine.trustMissing'))
+          : readiness?.reason === 'MAGPIE_LAUNCHER_MISSING' ? h('p', { className: 'ofm_note' }, t('engine.launcherMissing')) : null,
+        status?.error && status.error !== readiness?.reason ? h('p', { className: 'ofm_note' }, h('code', null, status.error)) : null,
+        h('div', { className: 'ofm_row' },
+          h(Button, { kind: 'primary', disabled: working || !snapshot, busy: busy === 'check', onClick: () => void dispatch('check', { action: 'download' }) }, t('engine.check')),
+          h(Button, { disabled: loading, onClick: () => void reload() }, t('engine.refreshStatus')),
+          status?.enabled ? h(Button, { disabled: working, busy: busy === 'disable', onClick: () => void dispatch('disable') }, t('engine.disable')) : null,
+          working ? h(Button, { disabled: cancelling, busy: cancelling, onClick: () => void cancelOperation() }, t('engine.cancelOperation')) : null),
+        h('p', { className: 'ofm_note' }, t('engine.checkHint')),
+        working && progress ? h('div', { className: 'ofm_optionalprogress', role: 'status' },
+          h('label', null, t('engine.downloaded'), ': ', bytes(progress.downloaded), ' / ', bytes(progress.total), ` · ${Math.round(fraction * 100)}%`),
+          h('progress', { max: 1, value: fraction, 'aria-label': t('engine.downloaded') })) : null,
+        validPlan ? h('section', { className: 'ofm_panel', 'aria-label': t('engine.plan') },
+          h('strong', null, t('engine.plan')),
+          h('p', { className: 'ofm_note' }, t('engine.version'), ': ', plan.tag, ' · ', t('engine.platform'), ': ', plan.platform),
+          h('p', { className: 'ofm_note' }, t('engine.size'), ': ', bytes(plan.asset.size + (plan.checksum?.size ?? 0) + (plan.signature?.size ?? 0))),
+          h('p', { className: 'ofm_note' }, plan.asset.name),
+          h('p', { className: 'ofm_note ofm_optionaldigest' }, 'SHA-256: ', plan.asset.sha256),
+          h('p', { className: 'ofm_note' }, plan.checksum && plan.signature ? t('engine.signaturePresent') : t('engine.signatureMissing')),
+          h('div', { className: 'ofm_row' },
+            h(Button, { kind: 'primary', disabled: working, busy: busy === 'download' || busy === 'retry', onClick: () => void dispatch(status?.state === 'error' || status?.state === 'cancelled' ? 'retry' : 'download', { action: 'download', planId: plan.planId }) }, status?.state === 'error' || status?.state === 'cancelled' ? t('engine.retryDownload') : t('engine.confirmDownload')),
+            h(Button, { disabled: working, onClick: () => setPlan(null) }, t('engine.dismissPlan')))) : null,
+        h('h3', { className: 'ofm_optionalheading' }, t('engine.versions')),
+        versions.length === 0 ? h('div', { className: 'ofm_engineempty' }, h('p', { className: 'ofm_note' }, t('engine.noVersions'))) : h('div', { className: 'ofm_optionalversions' }, versions.map(version => h('article', { className: 'ofm_panel', key: version.id, 'aria-label': version.version },
+          h('div', { className: 'ofm_row' }, h('strong', null, version.version), version.id === status.active ? h(Pill, null, t('engine.active')) : null, version.id === status.previous ? h(Pill, null, t('engine.previous')) : null),
+          h('p', { className: 'ofm_note' }, version.platform, version.size ? ' · ' + bytes(version.size) : ''),
+          h('p', { className: 'ofm_note ofm_optionalreason' }, version.signature?.state === 'VERIFIED' ? t('engine.trustVerified') : h('code', null, version.error ?? version.signature?.reason ?? version.readiness)),
+          h('div', { className: 'ofm_row' },
+            h(Button, { title: t('engine.start'), disabled: working || version.bytesReady !== true || version.signature?.state !== 'VERIFIED' || readiness?.reason === 'MAGPIE_LAUNCHER_MISSING' || (ready && version.id === status.active), busy: busy === 'enable', onClick: () => void dispatch('enable', { version: version.id }) }, t('engine.enable')),
+            version.id === status.previous ? h(Button, { disabled: working || version.bytesReady !== true || version.signature?.state !== 'VERIFIED' || readiness?.reason === 'MAGPIE_LAUNCHER_MISSING', onClick: () => void dispatch('rollback', { version: version.id }) }, t('engine.rollback')) : null,
+            h(Button, { disabled: working, onClick: () => { setRemoving(version.id); setPurgeData(false) } }, t('engine.remove'))),
+          removing === version.id ? h('div', { className: 'ofm_callout', role: 'group', 'aria-label': t('engine.removeHint') },
+            h('p', null, t('engine.removeHint')),
+            h('label', { className: 'ofm_row' }, h('input', { type: 'checkbox', checked: purgeData, disabled: working, onChange: event => setPurgeData(event.target.checked) }), t('engine.purgeData')),
+            h('div', { className: 'ofm_row' },
+              h(Button, { disabled: working, busy: busy === 'remove', onClick: () => void dispatch('remove', { version: version.id, purgeData }) }, t('engine.confirmRemove')),
+              h(Button, { disabled: working, onClick: () => setRemoving(null) }, t('engine.cancel')))) : null))))
       const content = h(Fragment, null,
         toolbar,
-        error ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' }, t(error.key),
+        error ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' }, error.key === 'engine.hostMissing' ? t('engine.hostMissing') : error.key === 'engine.failed' ? t('engine.failed') : t('engine.requestFailed'),
           error.detail ? h('div', null, error.detail) : null) : null,
-        state === 'ready'
-          ? h('iframe', { ref: frame, className: 'ofm_engineframe', src: `${API}/engine/ui/?mode=window&view=providers`, title: t('engine.title'),
+        h('div', { className: 'ofm_optionalbody' },
+        loading && !snapshot ? h('p', { className: 'ofm_note', role: 'status' }, t('engine.loading')) : null,
+        h('details', { className: 'ofm_optionalmanage', open: !ready || working || validPlan || Boolean(removing) }, h('summary', null, t('engine.optional')), controls),
+        ready
+          ? h('iframe', { ref: frame, className: 'ofm_engineframe', src: `${uiBase}/engine/ui/?mode=window&view=providers`, title: t('engine.title'),
             allow: 'clipboard-write', referrerPolicy: 'same-origin', onLoad: event => {
               syncTheme()
               const doc = event.currentTarget.contentDocument
@@ -8890,16 +9212,17 @@ window.__ModuleLoader__.load({
               style.textContent = WORKSPACE_CSS
               doc.head.appendChild(style)
             } })
-          : h('div', { className: 'ofm_engineempty' },
-            h('span', { className: state === 'starting' ? 'ofm_note ofm_enginestarting' : 'ofm_note', role: 'status' },
-              state === 'starting' ? t('engine.starting') : t('engine.failed')),
-            state === 'error' ? h(Button, { kind: 'primary', onClick: () => setGeneration(value => value + 1) }, t('engine.start')) : null))
+          : null))
       return h('div', { className: 'ofm_page ofm_engineworkspace', ref: anchor },
         h('dialog', { ref: panel, open: true,
           className: expanded ? 'ofm_enginepanel ofm_root ofm_engineoverlay' : 'ofm_enginepanel',
           role: expanded ? 'dialog' : 'region', 'aria-modal': expanded ? 'true' : undefined,
           'aria-label': t('engine.title'), 'data-ofm-effects': expanded ? 'off' : undefined,
           onCancel: event => { event.preventDefault(); setExpanded(false) } }, content))
+    }
+
+    function ModelWorkspace({ t, summary }) {
+      return h(OptionalWorkbenchPanel, { t, summary })
     }
 
     function WorkspacePage({ t, summary, section, onSelect }) {
@@ -9014,30 +9337,21 @@ window.__ModuleLoader__.load({
       const reprobe = () => runCatalog('/reprobe')
 
       const tabs = [
-        ['nav.group.daily', [
-          ['free', t('nav.tab.free'), freePoolView(data).total],
-          ['routing', t('nav.tab.routing'), data.catalog.filter(m => m.channel === 'combo').length],
-          ['saver', t('nav.tab.saver'), null],
-        ]],
-        ['nav.group.lanes', [
-          ['eac', t('nav.tab.eac'), data.catalog.filter(m => m.channel === 'eac').length],
-          ['channels', t('nav.tab.channels'), CHANNEL_PROVIDERS.length],
-          ['aggregate', t('nav.tab.aggregate'), data.catalog.filter(m => m.channel === 'aggregate').length],
-          ['workspace', t('nav.tab.workspace'), data.catalog.filter(m => m.channel === 'subscription').length],
-          ['extensions', t('nav.tab.extensions'), (data.extensions?.installed ?? []).length],
-        ]],
-        ['nav.group.external', [
-          ['gateway', t('nav.tab.gateway'), null],
-          ['picks', t('nav.tab.picks'), null],
-        ]],
-        ['nav.group.ops', [
-          ['ledger', t('nav.tab.ledger'), null],
-          ['logs', t('nav.tab.logs'), null],
-          ['upgrade', t('nav.tab.upgrade'), null],
-          ...(FEEDBACK_ENABLED ? [['feedback', t('nav.tab.feedback'), null]] : []),
-        ]],
+        ['free', t('nav.tab.free'), freePoolView(data).total],
+        ['routing', t('nav.tab.routing'), data.catalog.filter(m => m.channel === 'combo').length],
+        ['saver', t('nav.tab.saver'), null],
+        ['eac', t('nav.tab.eac'), data.catalog.filter(m => m.channel === 'eac').length],
+        ['channels', t('nav.tab.channels'), CHANNEL_PROVIDERS.length],
+        ['aggregate', t('nav.tab.aggregate'), data.catalog.filter(m => m.channel === 'aggregate').length],
+        ['workspace', t('nav.tab.workspace'), data.catalog.filter(m => m.channel === 'subscription').length],
+        ['extensions', t('nav.tab.extensions'), (data.extensions?.installed ?? []).length],
+        ['gateway', t('nav.tab.gateway'), null],
+        ['picks', t('nav.tab.picks'), null],
+        ['ledger', t('nav.tab.ledger'), null],
+        ['logs', t('nav.tab.logs'), null],
+        ['upgrade', t('nav.tab.upgrade'), null],
+        ...(FEEDBACK_ENABLED ? [['feedback', t('nav.tab.feedback'), null]] : []),
       ]
-      const flatTabs = tabs.flatMap(([, rows]) => rows)
       const nav = h('nav', { className: 'ofm_nav' },
         h('span', { className: 'ofm_navbrand' },
           h('span', { className: 'ofm_navmark', 'aria-hidden': 'true' },
@@ -9047,22 +9361,20 @@ window.__ModuleLoader__.load({
           const steps = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }
           if (!Object.hasOwn(steps, event.key) && event.key !== 'Home' && event.key !== 'End') return
           event.preventDefault()
-          const index = event.key === 'Home' ? 0 : event.key === 'End' ? flatTabs.length - 1
-            : (flatTabs.findIndex(([id]) => id === tab) + steps[event.key] + flatTabs.length) % flatTabs.length
-          setTab(flatTabs[index][0])
+          const index = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+            : (tabs.findIndex(([id]) => id === tab) + steps[event.key] + tabs.length) % tabs.length
+          setTab(tabs[index][0])
           event.currentTarget.querySelectorAll('[role="tab"]')[index]?.focus()
         } },
           h('span', { className: 'ofm_tabglider', 'aria-hidden': 'true',
             style: { transform: `translate(${glider.left}px, ${glider.top}px)`, width: `${glider.width}px`, height: `${glider.height}px` } }),
-          tabs.map(([group, rows]) => h('div', { key: group, className: 'ofm_tabgroup', role: 'group', 'aria-label': t(group) },
-            h('span', { className: 'ofm_tabgroupname', 'aria-hidden': 'true' }, t(group)),
-            rows.map(([id, label, num]) => h('button', {
-              key: id, type: 'button', role: 'tab', 'aria-selected': tab === id ? 'true' : 'false', className: 'ofm_tab', 'data-on': tab === id ? 'true' : 'false',
-              tabIndex: tab === id ? 0 : -1,
-              ref: node => { tabRefs.current[id] = node },
-              id: `ofm-tab-${id}`, 'aria-controls': 'ofm-workspace',
-              onClick: () => setTab(id),
-            }, label, num === null ? null : h('span', { className: 'ofm_tabnum' }, String(num))))))),
+          tabs.map(([id, label, num]) => h('button', {
+            key: id, type: 'button', role: 'tab', 'aria-selected': tab === id ? 'true' : 'false', className: 'ofm_tab', 'data-on': tab === id ? 'true' : 'false',
+            tabIndex: tab === id ? 0 : -1,
+            ref: node => { tabRefs.current[id] = node },
+            id: `ofm-tab-${id}`, 'aria-controls': 'ofm-workspace',
+            onClick: () => setTab(id),
+          }, label, num === null ? null : h('span', { className: 'ofm_tabnum' }, String(num))))),
         h('div', { className: 'ofm_navtools', title: t('effects.hint') },
           h(Switch, { checked: effects, label: t('effects.enabled'), onChange: toggleEffects }),
           h(StarButton, { t })))
@@ -9597,6 +9909,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ofm_seg', role: 'group', style: { alignSelf: 'flex-start' } },
             [['discover', t('ext.tabDiscover')], ['installed', t('ext.tabInstalled')], ['security', t('ext.tabSecurity')]].map(([key, label]) =>
               h('button', { key, type: 'button', 'aria-pressed': tab === key ? 'true' : 'false', onClick: () => setTab(key) }, label)))),
+        h(NativeExtensionPagesPanel, { t }),
         state.status === 'error' ? h('div', { className: 'ofm_callout ofm_error' }, h('div', null, h('b', null, t('ext.empty')), h('div', null, state.error))) : null,
         tab === 'discover' ? h(Fragment, null,
           h('div', { className: 'ofm_row ofm_exttoolbar' },
@@ -10232,7 +10545,7 @@ window.__ModuleLoader__.load({
     exports.inject = inject
     exports.name = 'our-free-model'
     // Headless test seams use the same stub React as scripts/client-lint.mjs.
-    exports.__test = { parseSafeHtml, safeUrl, sanitizeStyle, htmlToDom, buildHeatCells, Heatmap, ChannelsPage, UpgradePanel, useEacLogin, EacAuth, PicksPage, RecoCard, FeedbackPage, DICT, useChannelRpc, Shell, SubscriptionsPage, Disclaimer, CSS, reloadNoticePlan, announceReloadNotice, LaneLockBanner, ago, until }
+    exports.__test = { parseSafeHtml, safeUrl, sanitizeStyle, htmlToDom, buildHeatCells, Heatmap, ChannelsPage, UpgradePanel, useEacLogin, EacAuth, PicksPage, RecoCard, FeedbackPage, DICT, useChannelRpc, Shell, SubscriptionsPage, Disclaimer, OptionalWorkbenchPanel, NativeExtensionPagesPanel, CSS, reloadNoticePlan, announceReloadNotice, LaneLockBanner, ago, until }
     return module.exports
   },
 })

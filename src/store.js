@@ -558,12 +558,26 @@ export function recordUsage(stats, record) {
       cacheRead: previous.cacheRead + record.cacheRead,
       calls: previous.calls + 1,
       failed: previous.failed + (record.ok ? 0 : 1),
+      cacheWrite: (previous.cacheWrite ?? 0) + (record.cacheWrite ?? 0),
+      unknownTokenCalls: (previous.unknownTokenCalls ?? previous.calls ?? 0) + (record.noUsage === true ? 1 : 0),
+      unknownCostCalls: (previous.unknownCostCalls ?? previous.calls ?? 0) + 1,
       ttftMs: previous.ttftMs + (ttftMs ?? 0),
       ttftSamples: previous.ttftSamples + (ttftMs === undefined ? 0 : 1),
       decodeMs: previous.decodeMs + measured.decodeMs,
       decodeTokens: previous.decodeTokens + (measured.measurable ? record.decodeTokens : 0),
     }
     days[day] = { ...bucket, models: perModel, total: bucket.total + record.input + record.output }
+    if (record.accountRef && ['packageId', 'providerId', 'accountId'].every(key => typeof record.accountRef[key] === 'string')) {
+      const accountRef = Object.fromEntries(['packageId', 'providerId', 'accountId'].map(key => [key, record.accountRef[key]]))
+      const key = JSON.stringify(accountRef), accountModels = { ...(bucket.accountModels ?? {}) }, account = accountModels[key] ?? { accountRef, models: {} }, old = account.models[record.model] ?? {}
+      accountModels[key] = { accountRef, models: { ...account.models, [record.model]: {
+        input: (old.input ?? 0) + record.input, output: (old.output ?? 0) + record.output,
+        cacheRead: (old.cacheRead ?? 0) + (record.cacheRead ?? 0), cacheWrite: (old.cacheWrite ?? 0) + (record.cacheWrite ?? 0),
+        calls: (old.calls ?? 0) + 1, failed: (old.failed ?? 0) + (record.ok === true ? 0 : 1),
+        unknownTokenCalls: (old.unknownTokenCalls ?? old.calls ?? 0) + (record.noUsage === true ? 1 : 0), unknownCostCalls: (old.unknownCostCalls ?? old.calls ?? 0) + 1,
+      } } }
+      days[day].accountModels = accountModels
+    }
     const models = { ...(state.models ?? {}) }
     const lifetime = models[record.model] ?? {
       input: 0, output: 0, reasoning: 0, cacheRead: 0, calls: 0, failed: 0,

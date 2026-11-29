@@ -1,0 +1,197 @@
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+import { ArrowLeft, ArrowRight, Check, CircleAlert, ExternalLink, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react'
+import { Badge, Button, Card, Input } from './components/ui'
+import { WorkbenchDialog } from './components/workbench-dialog'
+import { management, failureMessage } from './management'
+import { bindT, getLocale } from './i18n.mjs'
+import { accountKey, authPending, channelKey, formInput, importKindFor, inputFields, nativeRpc, parseImportSnapshot, presentationUrl, publicModelId, sessionParams } from './native-data.mjs'
+import type { Host, ModelTestResult } from './types'
+import type { NativeAccount, NativeAction, NativeChannel, NativeModel, NativePresentation, NativeSchema, NativeSession, NativeUsage } from './native-types'
+import './native.css'
+import 'ofm-shared-styles.css'
+
+const pagesRequest = (path: string, body?: unknown, signal?: AbortSignal) => management(path, body, signal, { timeoutMs: 35000 })
+const NativePages = lazy(() => import('ofm-shared-client').then(({ shared }) => ({ default: () => {
+  const t = bindT((key: string) => shared.DICT[getLocale()][key] ?? key)
+  return <div className="ofm_root"><shared.NativeExtensionPagesPanel t={t} request={pagesRequest} uiBase="/api/management" /></div>
+} })))
+
+const text = (zh: string, en: string) => getLocale() === 'en' ? en : zh
+const stateName = (state: string) => ({ ready: text('已就绪', 'Ready'), pending: text('等待登录', 'Sign-in needed'), disabled: text('已停用', 'Disabled'), unknown: text('状态未知', 'Unknown'), error: text('发生错误', 'Error'), 'logged-out': text('已退出', 'Signed out'), expired: text('已过期', 'Expired'), waiting: text('等待授权', 'Waiting for authorization'), completed: text('登录完成', 'Signed in'), cancelled: text('已取消', 'Cancelled'), failed: text('操作失败', 'Failed') }[state] ?? state)
+const call = <T,>(scope: NativeChannel | undefined, method: string, params?: object, signal?: AbortSignal): Promise<T> => nativeRpc(management, scope, method, params, signal)
+
+interface SnapshotImporter { names: Record<string, string>; kind: 'desktop' | 'cli'; setKind(value: 'desktop' | 'cli'): void; choose(id: string, file: File): Promise<void> }
+function Fields({ schema, values, onChange, disabled, importer }: { schema: NativeSchema; values: Record<string, any>; onChange(value: Record<string, any>): void; disabled: boolean; importer?: SnapshotImporter }) {
+  return <>{inputFields(schema).map((field: any) => <label className="native-field" key={field.id}>
+    <span>{field.label}{field.required ? ' *' : ''}</span>
+    {field.id === 'selection' && importer ? <div className="native-snapshot-import">
+      <select aria-label={text('JSON 快照来源', 'JSON snapshot source')} value={importer.kind} disabled={disabled} onChange={event => importer.setKind(event.target.value as 'desktop' | 'cli')}><option value="desktop">{text('桌面账户快照', 'Desktop account snapshot')}</option><option value="cli">{text('CLI 账户快照', 'CLI account snapshot')}</option></select>
+      <input type="file" accept=".json,application/json" aria-label={text('选择 JSON 快照', 'Choose JSON snapshot')} required={field.required && !values[field.id]} disabled={disabled} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importer.choose(field.id, file) }} />
+      <small>{importer.names[field.id] ?? text('尚未选择文件（最大 192 KiB）', 'No file selected (maximum 192 KiB)')}</small>
+      <p className="native-note">{text('导入所选 JSON 快照，桌面账户变化需重新选择。文件内容不会显示或保存在浏览器；所选快照 15 分钟后失效，服务重启后需重新选择。', 'Imports the selected JSON snapshot. Select it again after desktop account changes. File contents are never displayed or saved in the browser. The selection expires after 15 minutes or a service restart.')}</p>
+    </div> : !field.supported ? <span role="alert">{text('此输入类型需要宿主支持：', 'This input type requires host support: ')}{field.type}</span>
+      : field.enum ? <select value={values[field.id] ?? field.default ?? ''} disabled={disabled} required={field.required} onChange={event => onChange({ ...values, [field.id]: event.target.value })}><option value="">{text('请选择', 'Select')}</option>{field.enum.map((value: any) => <option key={String(value)} value={String(value)}>{String(value)}</option>)}</select>
+        : field.type === 'boolean' ? <input type="checkbox" checked={values[field.id] ?? field.default ?? false} disabled={disabled} onChange={event => onChange({ ...values, [field.id]: event.target.checked })} />
+          : <Input type={field.sensitive ? 'password' : field.type === 'string' ? 'text' : 'number'} autoComplete="off" spellCheck={false} value={values[field.id] ?? field.default ?? ''} required={field.required} minLength={field.minLength} maxLength={field.maxLength} min={field.minimum} max={field.maximum} step={field.type === 'integer' ? 1 : 'any'} disabled={disabled} onChange={event => onChange({ ...values, [field.id]: event.target.value })} />}
+  </label>)}</>
+}
+
+function NativeLogin({ channel, account, onClose, onChanged }: { channel: NativeChannel; account?: NativeAccount; onClose(): void; onChanged(): Promise<void> }) {
+  const [methodId, setMethod] = useState(channel.authMethods.find(row => row.available)?.method.id ?? '')
+  const [values, setValues] = useState<Record<string, any>>({})
+  const [session, setSession] = useState<NativeSession>()
+  const [presentation, setPresentation] = useState<NativePresentation>()
+  const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const [importNames, setImportNames] = useState<Record<string, string>>({}), [importKind, setImportKind] = useState<'desktop' | 'cli'>(importKindFor(channel.authMethods.find(row => row.available)?.method))
+  const live = useRef(true), lock = useRef(false), pending = useRef<AbortController | undefined>(undefined), sessionRef = useRef<NativeSession | undefined>(undefined)
+  const selectedMethod = channel.authMethods.find(row => row.method.id === methodId)
+  const schema = session ? presentation?.inputSchema ?? { properties: {} } : selectedMethod?.method.inputSchema ?? {}
+  const active = authPending(session)
+  useEffect(() => () => { live.current = false; pending.current?.abort(); if (authPending(sessionRef.current)) void call(channel, 'auth.cancel', sessionParams(sessionRef.current)).catch(() => {}) }, [])
+  const receive = async (next: NativeSession, signal: AbortSignal) => {
+    if (!live.current || signal.aborted) return
+    sessionRef.current = next; setSession(next); setValues({}); setImportNames({})
+    if (authPending(next)) {
+      const value = await call<NativePresentation>(channel, 'auth.presentation', sessionParams(next), signal)
+      if (live.current && !signal.aborted) setPresentation(value)
+    } else { setPresentation(undefined); await onChanged() }
+  }
+  const chooseSnapshot = async (id: string, file: File) => {
+    if (lock.current) return
+    lock.current = true; setBusy(true); setError('')
+    setValues(current => { const next = { ...current }; delete next[id]; return next }); setImportNames({})
+    const controller = new AbortController(); pending.current = controller
+    try {
+      // Validate byte size before reading. Never send a filesystem path or put
+      // parsed JSON in React state, storage, or a visible error message.
+      if (file.size < 1 || file.size > 192 * 1024) throw new Error('IMPORT_FILE_SIZE_INVALID')
+      const value = parseImportSnapshot(await file.text(), file.size)
+      const result = await call<{ selection: string }>(channel, 'imports.select', { kind: importKind, value }, controller.signal)
+      if (typeof result.selection !== 'string' || !result.selection) throw new Error('IMPORT_SELECTION_INVALID')
+      if (live.current && !controller.signal.aborted) { setValues(current => ({ ...current, [id]: result.selection })); setImportNames({ [id]: file.name }) }
+    } catch (reason) {
+      if (live.current && !controller.signal.aborted) setError((reason as Error)?.message === 'IMPORT_FILE_SIZE_INVALID' ? text('请选择不超过 192 KiB 的非空 JSON 文件。', 'Choose a nonempty JSON file no larger than 192 KiB.') : /^IMPORT_JSON_/.test((reason as Error)?.message) ? text('文件必须是有效的 JSON 对象。', 'The file must contain a valid JSON object.') : failureMessage(reason))
+    } finally { if (live.current) { lock.current = false; setBusy(false) } }
+  }
+  const run = async (operation: 'begin' | 'step' | 'cancel', event?: FormEvent) => {
+    event?.preventDefault()
+    if (lock.current || operation === 'begin' && !selectedMethod?.available) return
+    lock.current = true; setBusy(true); setError('')
+    const controller = new AbortController(); pending.current = controller
+    try {
+      const input = operation === 'cancel' ? undefined : formInput(schema, values)
+      if (operation !== 'cancel') setValues({})
+      const next = await call<NativeSession>(channel, `auth.${operation}`, operation === 'begin'
+        ? { methodId, input, ...(account ? { accountRef: account.accountRef, expectedRevision: account.revision } : {}) }
+        : { ...sessionParams(session!), ...(operation === 'step' ? { input } : {}) }, controller.signal)
+      await receive(next, controller.signal)
+    } catch (reason) {
+      if (live.current && !controller.signal.aborted) {
+        setError(failureMessage(reason))
+        // A failed step may have terminated the host transaction; do not leave
+        // a stale verification-code form offering another step on that session.
+        if (sessionRef.current) try {
+          const current = await call<NativeSession>(channel, 'auth.get', sessionParams(sessionRef.current), controller.signal)
+          if (live.current && !controller.signal.aborted) { sessionRef.current = current; setSession(current); if (!authPending(current)) { setPresentation(undefined); setValues({}) } }
+        } catch { /* Keep the original operation error when reconciliation is unavailable. */ }
+      }
+    }
+    finally { if (live.current) { lock.current = false; setBusy(false) } }
+  }
+  // Only a host-declared poll interval advances an input-free browser/device flow.
+  useEffect(() => {
+    if (!active || busy || !presentation?.pollIntervalMs || inputFields(schema).some((field: any) => field.required)) return
+    const timer = setTimeout(() => { void run('step') }, Math.max(1000, Math.min(presentation.pollIntervalMs!, 30000)))
+    return () => clearTimeout(timer)
+  }, [session, presentation, busy])
+  const url = presentationUrl(presentation?.url)
+  return <WorkbenchDialog title={`${text('登录', 'Sign in to')} ${channel.name}`} onClose={onClose} busy={busy}>
+    <div className="native-dialog-body"><p className="native-note"><ShieldCheck size={16} />{text('登录凭据交由本机宿主管理，不会写入浏览器存储。', 'Credentials are managed by the local host and are never saved in browser storage.')}</p>
+      {!session && <label className="native-field"><span>{text('登录方式', 'Sign-in method')}</span><select value={methodId} disabled={busy} onChange={event => { setMethod(event.target.value); setValues({}); setImportNames({}); setImportKind(importKindFor(channel.authMethods.find(row => row.method.id === event.target.value)?.method)); setError('') }}>{channel.authMethods.map(row => <option key={row.method.id} value={row.method.id} disabled={!row.available}>{row.method.label}{row.available ? '' : ` (${row.reason ?? row.missingCapabilities.join(', ')})`}</option>)}</select></label>}
+      {session && <p role="status"><Badge tone={session.state === 'completed' ? 'success' : 'neutral'}>{stateName(session.state)}</Badge>{active && ` · ${text('截止', 'Expires')} ${new Date(session.expiresAt).toLocaleTimeString()}`}</p>}
+      {presentation?.message && <p>{presentation.message}</p>}
+      {url && <a className="ui-button ui-button-outline" href={url} target="_blank" rel="noopener noreferrer">{text('打开授权页面', 'Open authorization page')}<ExternalLink size={14} /></a>}
+      {presentation?.userCode && <p>{text('在授权页面输入：', 'Enter on the authorization page: ')}<code className="native-user-code">{presentation.userCode}</code></p>}
+      {(session?.error || error) && <p role="alert" className="native-error">{error || session?.error?.message}</p>}
+      {(!session || active) && <form onSubmit={event => void run(session ? 'step' : 'begin', event)}><Fields schema={schema} values={values} onChange={setValues} disabled={busy} importer={{ names: importNames, kind: importKind, setKind: value => { setImportKind(value); setImportNames({}); setValues(current => { const next = { ...current }; delete next.selection; return next }) }, choose: chooseSnapshot }} /><div className="native-actions"><Button type="submit" busy={busy} disabled={!selectedMethod?.available || inputFields(schema).some((field: any) => !field.supported)}>{session ? text('继续 / 检查授权', 'Continue / check authorization') : text('开始登录', 'Start sign-in')}</Button>{active && !busy && <Button variant="outline" onClick={() => void run('cancel')}>{text('取消登录', 'Cancel sign-in')}</Button>}{busy && <Button variant="outline" onClick={() => { pending.current?.abort(); onClose() }}>{text('取消当前登录', 'Cancel current sign-in')}</Button>}</div></form>}
+      {session && !active && <Button onClick={onClose}>{text('关闭', 'Close')}</Button>}
+    </div>
+  </WorkbenchDialog>
+}
+
+function NativeAccountPanel({ channel, account, host, onChanged, onLogin }: { channel: NativeChannel; account: NativeAccount; host: Host; onChanged(): Promise<void>; onLogin(): void }) {
+  const [models, setModels] = useState<NativeModel[]>([]), [usage, setUsage] = useState<NativeUsage>()
+  const [mode, setMode] = useState(account.modelAllowlist?.length ? 'selected' : 'all'), [selected, setSelected] = useState(account.modelAllowlist ?? [])
+  const [label, setLabel] = useState(account.label), [busy, setBusy] = useState(''), [error, setError] = useState(''), [message, setMessage] = useState('')
+  const [result, setResult] = useState<ModelTestResult>(), [confirm, setConfirm] = useState<'logout' | 'remove'>(), [action, setAction] = useState<NativeAction>()
+  const [actionResult, setActionResult] = useState('')
+  const [actionValues, setActionValues] = useState<Record<string, any>>({})
+  const live = useRef(true), lock = useRef(false), pending = useRef<AbortController | undefined>(undefined)
+  const available = account.enabled && account.state === 'ready'
+  useEffect(() => { setLabel(account.label); setSelected(account.modelAllowlist ?? []); setMode(account.modelAllowlist?.length ? 'selected' : 'all') }, [account.revision])
+  useEffect(() => {
+    const controller = new AbortController(); pending.current = controller
+    if (available) void call<NativeModel[]>(channel, 'models.list', { accountRef: account.accountRef }, controller.signal).then(value => { if (live.current && !controller.signal.aborted) setModels(value) }).catch(reason => { if (live.current && !controller.signal.aborted) setError(failureMessage(reason)) })
+    return () => { live.current = false; controller.abort(); pending.current?.abort() }
+  }, [])
+  const run = async (operation: string, job: (signal: AbortSignal) => Promise<any>, options: { changed?: boolean; success?: string } = {}) => {
+    if (lock.current) return
+    lock.current = true; setBusy(operation); setError(''); setMessage(''); setConfirm(undefined)
+    const controller = new AbortController(); pending.current = controller
+    try {
+      await job(controller.signal)
+      if (!live.current || controller.signal.aborted) return
+      setMessage(options.success ?? text('操作完成', 'Operation completed'))
+      if (options.changed) await onChanged()
+    } catch (reason) { if (live.current && !controller.signal.aborted) setError(failureMessage(reason)) }
+    finally { if (live.current) { lock.current = false; setBusy('') } }
+  }
+  const update = (patch: object) => run('save', signal => call(channel, 'accounts.update', { accountRef: account.accountRef, patch: { expectedRevision: account.revision, ...patch } }, signal), { changed: true })
+  return <Card className="native-account-panel">
+    <header className="native-section-heading"><div><h3>{account.label}</h3><p>{account.maskedHint ?? text('无可展示的凭据提示', 'No credential hint')}</p></div><Badge tone={available ? 'success' : 'neutral'}>{account.enabled ? stateName(account.state) : stateName('disabled')}</Badge></header>
+    {account.error && <p className="native-error" role="alert">{account.error.message}</p>}
+    <div className="native-account-settings"><label className="native-field"><span>{text('账户名称', 'Account name')}</span><Input value={label} maxLength={128} disabled={!!busy} onChange={event => setLabel(event.target.value)} /></label><Button variant="outline" disabled={!!busy || !label.trim() || label === account.label} onClick={() => void update({ label: label.trim() })}>{text('保存名称', 'Save name')}</Button></div>
+    <div className="native-actions"><Button variant="outline" disabled={!!busy} onClick={() => void update({ enabled: !account.enabled })}>{account.enabled ? text('停用账户', 'Disable account') : text('启用账户', 'Enable account')}</Button><Button variant="outline" disabled={!!busy || !account.enabled} onClick={onLogin}>{text('重新登录', 'Sign in again')}</Button><Button variant="outline" disabled={!!busy || !account.enabled || account.state === 'logged-out'} onClick={() => void run('refresh', signal => call(channel, 'accounts.refresh', { accountRef: account.accountRef, expectedRevision: account.revision }, signal), { changed: true })}>{text('刷新授权', 'Refresh authorization')}</Button><Button variant="ghost" disabled={!!busy || account.state === 'logged-out'} onClick={() => setConfirm('logout')}>{text('退出登录', 'Sign out')}</Button><Button variant="ghost" disabled={!!busy} onClick={() => setConfirm('remove')}>{text('移除账户', 'Remove account')}</Button></div>
+    {confirm && <div className="native-confirm" role="alert"><p>{confirm === 'remove' ? text('从本机移除此账户及其凭据？此操作不能撤销。', 'Remove this account and its credentials from this machine? This cannot be undone.') : text('退出后本机凭据会被撤销，需要重新登录才能调用。', 'Signing out revokes local credentials. Sign in again to make requests.')}</p><Button onClick={() => void run(confirm, signal => call(channel, `accounts.${confirm}`, { accountRef: account.accountRef, expectedRevision: account.revision }, signal), { changed: true })}>{text('确认', 'Confirm')}</Button><Button variant="ghost" onClick={() => setConfirm(undefined)}>{text('取消', 'Cancel')}</Button></div>}
+    <section className="native-models"><div className="native-section-heading"><div><h3>{text('账户模型', 'Account models')}</h3><p>{text('模型列出不代表已通过真实调用。测试经过统一路由，可能选择同渠道的其他就绪账户。', 'A listing does not confirm a live request. Tests use the shared route and may select another ready account in this channel.')}</p></div><Button variant="outline" disabled={!!busy || !available} onClick={() => void run('models', async signal => { const value = await call<NativeModel[]>(channel, 'models.refresh', { accountRef: account.accountRef }, signal); if (!signal.aborted) setModels(value) }, { changed: true })}><RefreshCw size={14} />{text('刷新模型', 'Refresh models')}</Button></div>
+      <div className="native-actions"><label><input type="radio" name="native-model-mode" checked={mode === 'all'} disabled={!!busy} onChange={() => setMode('all')} /> {text('全部模型（包括以后新增）', 'All models, including future additions')}</label><label><input type="radio" name="native-model-mode" checked={mode === 'selected'} disabled={!!busy} onChange={() => setMode('selected')} /> {text('仅所选模型', 'Selected models only')}</label></div>
+      {mode === 'selected' && selected.length === 0 && <p className="native-note">{text('请至少选择一个模型；如需停用所有模型，请停用账户。', 'Select at least one model; disable the account to stop all requests.')}</p>}
+      {models.length === 0 && <p>{available ? text('尚无模型，请刷新或查看渠道错误。', 'No models yet. Refresh or check the channel error.') : text('账户就绪并启用后可读取模型。', 'Enable a ready account to load its models.')}</p>}
+      {models.map(model => <div className="native-model-row" key={model.id}><label><input type="checkbox" checked={mode === 'all' || selected.includes(model.id) || !!model.upstreamId && selected.includes(model.upstreamId)} disabled={!!busy || mode === 'all'} onChange={event => setSelected(current => event.target.checked ? [...new Set([...current, model.id])] : current.filter(id => id !== model.id && id !== model.upstreamId))} /><span><strong>{model.name ?? model.id}</strong><code>{model.id}</code><small>{model.operationKinds.join(' · ')}{model.contextWindow ? ` · ${model.contextWindow.toLocaleString()} context` : ''}</small></span></label><Button variant="ghost" disabled={!!busy || !available || !model.operationKinds.includes('chat') || !!account.modelAllowlist?.length && !account.modelAllowlist.includes(model.id) && !(model.upstreamId && account.modelAllowlist.includes(model.upstreamId))} onClick={() => void run('test', async signal => { setResult(undefined); const value = await host.testModel(publicModelId(channel, model), signal); if (!signal.aborted) setResult(value) }, { success: text('调用已完成', 'Request completed') })}>{text('测试调用', 'Test request')}</Button></div>)}
+      <div className="native-actions"><Button disabled={!!busy || mode === 'selected' && selected.length === 0} onClick={() => void update({ modelAllowlist: mode === 'all' ? [] : selected })}>{text('保存模型选择', 'Save model selection')}</Button><Button variant="ghost" onClick={() => host.navigate('models')}>{text('打开模型总览', 'Open model catalog')}<ArrowRight size={14} /></Button></div>
+      {result && <div className="native-test-result" role="status"><strong>{result.ok ? text('调用成功', 'Request succeeded') : text('调用失败', 'Request failed')}</strong><pre>{result.text}</pre><small>{result.latencyMs} ms</small></div>}
+    </section>
+    <section><div className="native-section-heading"><h3>{text('额度与账户操作', 'Usage and account actions')}</h3><Button variant="outline" disabled={!!busy || !available} onClick={() => void run('usage', async signal => { const value = await call<NativeUsage>(channel, 'usage.read', { accountRef: account.accountRef }, signal); if (!signal.aborted) setUsage(value) })}>{text('读取额度', 'Read usage')}</Button></div>{usage && <div className="native-usage" role="status"><p>{usage.state === 'known' ? `${text('余额', 'Credits')}: ${usage.credits ?? '—'} · ${text('调用', 'Calls')}: ${usage.calls ?? '—'}` : text('额度未知，请以官方账户页面为准。', 'Usage is unknown. Check the official account page.')}</p>{usage.windows.map(window => <p key={window.id}>{window.id}: {window.state === 'known' ? `${window.remaining ?? '—'} / ${window.limit ?? '—'} ${window.unit}` : text('未知', 'Unknown')}</p>)}</div>}
+      <div className="native-actions">{channel.actions.map(row => <Button key={row.id} variant="outline" disabled={!!busy || !available} onClick={() => { setAction(row); setActionValues({}) }}>{row.label}</Button>)}</div>
+      {action && <form className="native-confirm" onSubmit={event => { event.preventDefault(); void run('action', async signal => { const id = crypto.randomUUID(); const response = await call<{ state: string; result?: unknown; error?: { message: string } }>(channel, 'actions.invoke', { requestId: id, idempotencyKey: id, actionId: action.id, accountRef: account.accountRef, input: formInput(action.inputSchema, actionValues), state: 'pending' }, signal); if (response.state !== 'succeeded') throw new Error(response.error?.message ?? stateName(response.state)); if (!signal.aborted) { setAction(undefined); setActionValues({}); setActionResult(JSON.stringify(response.result ?? null, null, 2).slice(0, 8192)) } }, { changed: true, success: text('请求已完成，请核对返回结果。', 'Request completed. Check the returned result.') }) }}><h4>{action.label}</h4><p>{text('此操作可能产生以下影响：', 'This action may have these effects: ')}{action.sideEffects.join(' · ') || text('未声明', 'Not declared')}</p><Fields schema={action.inputSchema} values={actionValues} onChange={setActionValues} disabled={!!busy} /><Button type="submit" disabled={!!busy || inputFields(action.inputSchema).some((field: any) => !field.supported)}>{text('确认执行', 'Confirm action')}</Button><Button variant="ghost" disabled={!!busy} onClick={() => setAction(undefined)}>{text('取消', 'Cancel')}</Button></form>}
+      {actionResult && <pre className="native-test-result" role="status">{actionResult}</pre>}
+    </section>
+    {busy && <p role="status">{text('正在执行…', 'Working…')}</p>}{message && <p role="status" className="native-success"><Check size={15} />{message}</p>}{error && <p role="alert" className="native-error"><CircleAlert size={15} />{error}</p>}
+  </Card>
+}
+
+export function NativeAccounts({ host }: { host: Host }) {
+  const [channels, setChannels] = useState<NativeChannel[]>([]), [selected, setSelected] = useState(''), [selectedAccount, setSelectedAccount] = useState('')
+  const [loading, setLoading] = useState(true), [error, setError] = useState(''), [login, setLogin] = useState<{ account?: NativeAccount }>()
+  const live = useRef(true), request = useRef<AbortController | undefined>(undefined), generation = useRef(0)
+  const reload = useCallback(async () => {
+    const current = ++generation.current; request.current?.abort(); const controller = new AbortController(); request.current = controller
+    setLoading(true)
+    try { const value = await call<{ channels: NativeChannel[] }>(undefined, 'channels.list', {}, controller.signal); if (live.current && current === generation.current) { setChannels(value.channels); setError('') } }
+    catch (reason) { if (live.current && !controller.signal.aborted && current === generation.current) setError(failureMessage(reason)) }
+    finally { if (live.current && current === generation.current) setLoading(false) }
+  }, [])
+  useEffect(() => { void reload(); return () => { live.current = false; request.current?.abort() } }, [reload])
+  const changed = async () => { await reload(); try { await host.refresh() } catch (reason) { if (live.current) setError(text('账户操作已完成，模型总览刷新失败：', 'Account operation completed; model catalog refresh failed: ') + failureMessage(reason)) } }
+  const channel = channels.find(row => channelKey(row) === selected)
+  const account = channel?.accounts.find(row => accountKey(row.accountRef) === selectedAccount) ?? channel?.accounts[0]
+  return <div className="native-page" data-testid="native-accounts"><header className="dashboard-heading"><div><div className="heading-eyebrow">WORKSPACE / NATIVE ACCOUNTS</div><h1>{text('原生账户与模型', 'Native accounts and models')}</h1><p>{text('通过 OFM 原生宿主管理登录、账户、模型与渠道操作。', 'Manage sign-in, accounts, models and channel actions through the OFM native host.')}</p></div><Button variant="outline" disabled={loading} onClick={() => void reload()}><RefreshCw size={15} />{text('刷新', 'Refresh')}</Button></header>
+    {error && <Card className="native-error" role="alert"><CircleAlert size={17} /><div>{error}<p>{text('若原生宿主尚未启用，请使用已启用原生渠道的产品入口。', 'If the native host is not enabled, use a product entry with native channels enabled.')}</p></div></Card>}
+    {loading && channels.length === 0 && <p role="status">{text('正在读取原生渠道…', 'Loading native channels…')}</p>}
+    {!loading && !error && channels.length === 0 && <Card><p>{text('尚无已安装的原生渠道。', 'No native channels are installed.')}</p><Button onClick={() => host.navigate('plugins')}>{text('打开扩展市场', 'Open extension marketplace')}</Button></Card>}
+    {channel ? <><Button className="native-back" variant="ghost" onClick={() => { setSelected(''); setSelectedAccount('') }}><ArrowLeft size={15} />{text('全部原生渠道', 'All native channels')}</Button><div className="native-detail"><Card className="native-sidebar"><h2>{channel.name}</h2><p><code>{channel.packageId}</code> · {channel.packageVersion}</p><Badge>{stateName(channel.state)}</Badge><h3>{text('本机账户', 'Local accounts')}</h3>{channel.accounts.map(row => <button className={'native-account-link' + (account && accountKey(row.accountRef) === accountKey(account.accountRef) ? ' active' : '')} key={accountKey(row.accountRef)} onClick={() => setSelectedAccount(accountKey(row.accountRef))}><strong>{row.label}</strong><small>{row.enabled ? stateName(row.state) : stateName('disabled')}</small></button>)}<Button disabled={!channel.authMethods.some(row => row.available) || ['disabled', 'error'].includes(channel.state)} onClick={() => setLogin({})}><KeyRound size={14} />{text('添加账户', 'Add account')}</Button></Card><div className="native-main">{channel.error && <p className="native-error" role="alert">{channel.error.message}</p>}{account ? <NativeAccountPanel key={accountKey(account.accountRef) + ':' + account.enabled + ':' + account.state} channel={channel} account={account} host={host} onChanged={changed} onLogin={() => setLogin({ account })} /> : <Card><h3>{text('先添加一个账户', 'Add an account to begin')}</h3><p>{text('完成登录后可读取模型、选择可用范围并测试调用。', 'After signing in, load models, select the allowed set and test a request.')}</p></Card>}</div></div></> : <div className="native-grid">{channels.map(row => <Card className="native-channel" key={channelKey(row)}><div className="native-section-heading"><h2>{row.name}</h2><Badge tone={row.state === 'ready' ? 'success' : 'neutral'}>{stateName(row.state)}</Badge></div><p><code>{row.packageId} / {row.providerId}</code> · {row.packageVersion}</p><p>{row.accounts.length} {text('个本机账户', 'local accounts')} · {row.authMethods.map(entry => entry.method.label).join(' / ') || text('无可用登录方式', 'No available sign-in method')}</p><Button variant="outline" onClick={() => setSelected(channelKey(row))}>{text('管理账户与模型', 'Manage accounts and models')}<ArrowRight size={14} /></Button></Card>)}</div>}
+    <Suspense fallback={<p role="status">{text('正在读取扩展页面…', 'Loading extension pages…')}</p>}><NativePages /></Suspense>
+    {channel && login && <NativeLogin key={channelKey(channel)} channel={channel} account={login.account} onClose={() => setLogin(undefined)} onChanged={changed} />}
+  </div>
+}

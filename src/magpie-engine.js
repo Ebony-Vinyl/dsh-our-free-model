@@ -865,6 +865,7 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
     let pathname
     let prefix
     let forwardedBody
+    let proxyOrigin, privateHeaders
     // The mount outlives the try block: the response handler rewrites HTML for
     // it long after the preflight checks have finished.
     const mount = options.mount ?? MAGPIE_UI_PREFIX
@@ -878,7 +879,16 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
         throw engineError(POLICY_REFUSED, 403)
       }
       if (forbiddenFrame(req.headers, pathname)) throw engineError('Framed engine API access is forbidden', 403)
-      await start()
+      if (options.connection) {
+        const connection = options.connection, target = new URL(connection.origin)
+        if (target.protocol !== 'http:' || target.hostname !== '127.0.0.1' || !target.port || target.username || target.password || target.pathname !== '/' || target.search || target.hash || typeof connection.headersFor !== 'function') throw engineError('Invalid workbench connection', 503)
+        privateHeaders = connection.headersFor({ method: req.method, path: destination })
+        proxyOrigin = target.origin
+      } else {
+        await start()
+        proxyOrigin = webURL
+        privateHeaders = { cookie }
+      }
       assertOpen()
       if (req.aborted || res.destroyed) return
       if (active.size >= MAX_ACTIVE) throw engineError('Engine request limit reached')
@@ -888,7 +898,7 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
         active.add(cancel)
         try {
           forwardedBody = await readRequestBody(req, MAX_KEY_BODY, AbortSignal.any([
-            lifetime.signal, runController.signal, controller.signal,
+            lifetime.signal, ...(runController ? [runController.signal] : []), ...(options.signal ? [options.signal] : []), controller.signal,
           ]))
           if (callerKeysMutation(req.method, pathname)) protectInternalKey(forwardedBody)
           else assertEngineMutation(req.method, pathname, parseBodyJSON(forwardedBody))
@@ -906,9 +916,9 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
     }
     return new Promise(resolve => {
       const headers = safeHeaders(req.headers)
-      headers.cookie = cookie
-      headers.origin = webURL
-      headers.referer = `${webURL}/`
+      Object.assign(headers, privateHeaders)
+      headers.origin = proxyOrigin
+      headers.referer = `${proxyOrigin}/`
       headers['accept-encoding'] = 'identity'
       if (forwardedBody) headers['content-length'] = String(forwardedBody.length)
       if (pathname === '/' || pathname === '/index.html') {
@@ -916,7 +926,7 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
         delete headers['if-modified-since']
         delete headers.range
       }
-      const upstream = http.request(webURL + destination, { method: req.method, headers, agent: false })
+      const upstream = http.request(proxyOrigin + destination, { method: req.method, headers, agent: false })
       let incoming
       let done = false
       const finish = () => {
@@ -956,8 +966,8 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
         }
         try {
           if (outgoing.location) {
-            const url = new URL(outgoing.location, webURL + destination)
-            if (url.origin === webURL || String(outgoing.location).startsWith('/')) {
+            const url = new URL(outgoing.location, proxyOrigin + destination)
+            if (url.origin === proxyOrigin || String(outgoing.location).startsWith('/')) {
               const rewritten = localPath(url.pathname + url.search)
               outgoing.location = prefix + rewritten.slice(1) + url.hash
             }
@@ -965,7 +975,7 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
           if (pathname.startsWith('/_magpie/plugin/') && outgoing['content-security-policy']) {
             const host = String(req.headers.host || '')
             if (!/^[a-zA-Z0-9.[\]:-]+$/.test(host)) throw engineError('Invalid proxy host', 400)
-            const source = new URL(webURL).host + '/_magpie/plugin/'
+            const source = new URL(proxyOrigin).host + '/_magpie/plugin/'
             outgoing['content-security-policy'] = outgoing['content-security-policy'].replaceAll(source, host + prefix + '_magpie/plugin/')
           }
           const html = /\btext\/html\b/i.test(outgoing['content-type'] || '') &&
