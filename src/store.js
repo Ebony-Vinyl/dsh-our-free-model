@@ -55,9 +55,13 @@ export class JsonStore {
     try {
       const raw = fs.readFileSync(this.file, 'utf8')
       const parsed = JSON.parse(raw)
-      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        this.value = { ...this.value, ...parsed }
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        // Valid JSON of the wrong shape is still a damaged file: treat it like
+        // a parse failure, so the preserve-and-log path below runs before the
+        // next scheduled flush can rename fresh defaults over it.
+        throw new Error('settings file is not a JSON object')
       }
+      this.value = { ...this.value, ...parsed }
     } catch {
       // Absent is normal; unreadable is not. Keep the damaged file: without this
       // the next scheduled flush renames a fresh default over it and the user's
@@ -551,11 +555,16 @@ export function recordUsage(stats, record) {
     }
     const measured = decodeWindow(record.decodeMs, record.decodeTokens, record.ok)
     const ttftMs = Number.isFinite(record.ttftMs) && record.ok === true ? record.ttftMs : undefined
+    // The stored file is not trusted to be complete — the lifetime block below
+    // guards every field with `?? 0` for exactly that reason — so the day and
+    // per-model accumulations must too. One persisted bucket without `total`
+    // (an older writer, a hand-repaired file) would otherwise turn the day's
+    // total into NaN and every later record would keep it NaN.
     perModel[record.model] = {
-      input: previous.input + record.input,
-      output: previous.output + record.output,
-      reasoning: previous.reasoning + record.reasoning,
-      cacheRead: previous.cacheRead + record.cacheRead,
+      input: (previous.input ?? 0) + record.input,
+      output: (previous.output ?? 0) + record.output,
+      reasoning: (previous.reasoning ?? 0) + record.reasoning,
+      cacheRead: (previous.cacheRead ?? 0) + record.cacheRead,
       calls: previous.calls + 1,
       failed: previous.failed + (record.ok ? 0 : 1),
       ttftMs: previous.ttftMs + (ttftMs ?? 0),
@@ -563,7 +572,7 @@ export function recordUsage(stats, record) {
       decodeMs: previous.decodeMs + measured.decodeMs,
       decodeTokens: previous.decodeTokens + (measured.measurable ? record.decodeTokens : 0),
     }
-    days[day] = { ...bucket, models: perModel, total: bucket.total + record.input + record.output }
+    days[day] = { ...bucket, models: perModel, total: (bucket.total ?? 0) + record.input + record.output }
     const models = { ...(state.models ?? {}) }
     const lifetime = models[record.model] ?? {
       input: 0, output: 0, reasoning: 0, cacheRead: 0, calls: 0, failed: 0,

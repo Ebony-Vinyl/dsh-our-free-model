@@ -149,6 +149,7 @@ const suites = [
   ['stream-toolcall', 'stream-toolcall-test.mjs', []],
   ['truncation', 'truncation-test.mjs', []],
   ['recovery-estimate', 'recovery-estimate-test.mjs', []],
+  ['store-usage', 'store-usage-test.mjs', []],
   ['recovery', 'recovery-test.mjs', []],
   ['retry-safety', 'retry-safety-test.mjs', []],
   ['usage-sanitize', 'usage-sanitize-test.mjs', []],
