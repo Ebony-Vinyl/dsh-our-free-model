@@ -310,6 +310,14 @@ test('actual standalone serves a typed asynchronous image job, authorized binary
     res.end(JSON.stringify({ state: ++polls >= 2 ? 'succeeded' : 'running' }))
   })
   const nativeCandidate = fixture(space, upstream.origin), artifactDigest = nativeCandidate.snapshot.packages[0].artifactDigest
+  // These non-chat endpoints must be approved just like the chat fixture.
+  // Keep the production profile fence intact for operation and resource calls.
+  for (const [name, endpoint, method] of [['create', '/job-create', 'POST'], ['get', '/job-get', 'GET'], ['cancel', '/job-cancel', 'POST'], ['bytes', '/image-bytes', 'GET']]) {
+    nativeCandidate.trustedProviders[0].requestProfiles[`fixture-provider.image-${name}`] = {
+      origin: upstream.origin, path: endpoint, method,
+      credentialBindings: name === 'bytes' ? [] : [{ target: 'header', name: 'authorization', secret: 'access', prefix: 'Bearer ' }],
+    }
+  }
   const jsonPlan = (ctx, endpoint, input) => ({ requestId: 'fixture-media-request', transport: 'http', url: upstream.origin + endpoint, method: input ? 'POST' : 'GET', ...(input ? { body: input } : {}), credentialRef: ctx.credentialRef })
   nativeCandidate.trustedOperations = [{ ...scope, artifactDigest, kinds: ['image'], async: true, adapter: {
     create: async (request, ctx) => { const data = await ctx.requestJson(jsonPlan(ctx, '/job-create', request.input)); return { state: data.state, upstreamJobId: data.upstreamId, progress: 0.1 } },

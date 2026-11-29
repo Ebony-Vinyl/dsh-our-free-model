@@ -94,7 +94,9 @@ export async function openCandidateOperations({ directory, runtime, transport, t
       if (['operations.get', 'operations.watch', 'operations.cancel', 'operations.result'].includes(method)) {
         exactObject(params, ['jobId', 'accountRef', 'refresh', 'timeoutMs'])
         const scope = scopeFor(packageId, providerId, params.accountRef)
-        await prepareAccount?.(params.accountRef, signal, method)
+        // The operation store checks ownership before the adapter prepares an
+        // account. Looking up caller-supplied accounts first leaks their existence
+        // and bypasses the operation's uniform scope-denied response.
         return operations[method.split('.')[1]](params.jobId, { scope, signal, refresh: params.refresh, timeoutMs: params.timeoutMs })
       }
       if (method === 'resources.list') {
