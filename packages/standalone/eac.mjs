@@ -17,6 +17,12 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
   const controllers = new Set()
   const credential = () => closed ? null : credentialOf()
   const rootOf = lane => lane.base.replace(/\/v1\/?$/, '')
+  // Only the URL handed to the system browser drops to http. The gateway's
+  // leaf certificate comes from Caddy's private CA, trusted here by the
+  // embedded root in src/eac.js but absent from the browser's store, so an
+  // https first hop dies on ERR_CERT_AUTHORITY_INVALID before OAuth starts.
+  // Our own hops (status/logout/pool) keep https and that CA.
+  const browserOriginOf = lane => rootOf(lane).replace(/^https:/, 'http:')
   async function hop(url, options = {}, timeout = 15000) {
     const controller = new AbortController()
     controllers.add(controller)
@@ -75,7 +81,7 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       const link = crypto.randomBytes(24).toString('base64url')
       const prepared = await poller.prepare(link)
       if (prepared.error) return prepared
-      const url = `${rootOf(lane)}/auth/github/start?link=${link}`
+      const url = `${browserOriginOf(lane)}/auth/github/start?link=${link}`
       let opened = false
       try { opened = await openExternal(url) === true } catch {}
       return { link, url, opened }
