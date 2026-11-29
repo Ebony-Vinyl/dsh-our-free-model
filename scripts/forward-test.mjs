@@ -1557,6 +1557,56 @@ await checkAsync('a switched-off relay answers 503 even with the right key', asy
   assert.equal((await lanGet(relay.base, '/v1/models')).status, 503)
 })
 
+await checkAsync('a switched-off listener still answers the browser preflight', async () => {
+  // The LAN relay answers OPTIONS before its enabled gate; the local listener
+  // used to 503 the preflight instead, so a browser harness saw a CORS error
+  // and never the real "the listener is switched off" reason.
+  const server = await startForwardServer({
+    config: () => ({ host: '127.0.0.1', port: 0, enabled: false, key: 'k-test' }),
+    complete: makeLane().complete,
+    modelRows: () => [],
+  })
+  openServers.push(server)
+  const base = `http://127.0.0.1:${server.port}`
+  const preflight = await fetch(`${base}/v1/chat/completions`, {
+    method: 'OPTIONS',
+    headers: { origin: 'http://localhost:5173', 'access-control-request-method': 'POST' },
+  })
+  assert.equal(preflight.status, 204)
+  assert.ok(preflight.headers.get('access-control-allow-origin'))
+  // A real request still reports the switch-off plainly.
+  assert.equal((await fetch(`${base}/v1/models`)).status, 503)
+})
+
+await checkAsync('a mid-stream upstream reset does not strand the relayed client', async () => {
+  // An upstream that flushes a head and a partial chunk, then resets the
+  // socket: pipe swallows the response's error event, so without an explicit
+  // destroy the relayed client sat on a silent open connection forever.
+  const halfStream = http.createServer((req, res) => {
+    req.resume()
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.write(': partial\n\n')
+    setTimeout(() => req.socket.destroy(), 50)
+  })
+  await new Promise(resolve => halfStream.listen(0, '127.0.0.1', resolve))
+  const relay = await serveRelay({ targetPort: halfStream.address().port })
+  try {
+    await new Promise((resolve, reject) => {
+      const request = http.get(`${relay.base}/v1/models`, { headers: { authorization: 'Bearer lan-test' } }, response => {
+        response.on('data', () => {})
+        response.on('error', () => resolve()) // the reset reaches the client as an error…
+        response.on('aborted', () => resolve()) // …or as an aborted response — either beats hanging
+        response.on('close', () => resolve())
+      })
+      request.on('error', () => resolve())
+      setTimeout(() => reject(new Error('the relayed client was left hanging')), 4000)
+    })
+  } finally {
+    halfStream.closeAllConnections()
+    await new Promise(resolve => halfStream.close(resolve))
+  }
+})
+
 await checkAsync('a second relay hop is refused instead of spinning', async () => {
   // Two relays pointed at each other with matching keys: the second pass must
   // stop, or a settings mistake becomes an unbounded request loop.
