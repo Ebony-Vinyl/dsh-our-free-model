@@ -24,7 +24,9 @@ try {
     dataDir: directory,
     credentialOf: () => ({ mode: 'worker', base: 'https://gateway.invalid/eac/v1' }),
     fetch: async url => { assert.match(url, /\/auth\/github\/start\?link=/); order.push('registered'); return new Response(null, { status: 302 }) },
-    openExternal: async url => { order.push('opened'); assert.match(url, /^https:\/\/gateway\.invalid\/eac\/auth\/github\/start\?link=/); return true },
+    // The browser gets the http first hop (issue #965: it does not hold the
+    // gateway's private CA); the registration hop above stays https.
+    openExternal: async url => { order.push('opened'); assert.match(url, /^http:\/\/gateway\.invalid\/eac\/auth\/github\/start\?link=/); return true },
   })
   const started = await eac.start()
   assert.equal(started.opened, true, '独立端应在注册会话后自动打开系统浏览器')

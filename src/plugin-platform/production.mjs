@@ -11,6 +11,7 @@ import { createProductionAuthPorts } from './production-auth.mjs'
 import { openExternal } from '../open-external.js'
 import { readProductionBundle } from './production-bundle.mjs'
 import { createProductionProcessPorts, validateProcessAccount } from './production-process.mjs'
+import { productionFactoryOptions, powerContextHost } from './production-ports.mjs'
 
 const PACKAGE_FACTORIES = Object.freeze({
   v0: 'createV0HostServices',
@@ -151,6 +152,7 @@ const PACKAGE_FACTORIES = Object.freeze({
   'xfyun-maas': 'createXfyunMaasHostServices',
 })
 export const PRODUCTION_PACKAGE_FACTORIES = PACKAGE_FACTORIES
+export const PRODUCTION_HOSTLESS_PACKAGES = Object.freeze(['middleware-powercontext'])
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const digest = value => crypto.createHash('sha256').update(value).digest('hex')
 const clone = value => structuredClone(value)
@@ -194,10 +196,11 @@ function hash(value, { algorithm = 'sha256' } = {}) {
 }
 
 /** Build a product candidate and bind each package to constrained host ports. */
-export async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dataDir, packageIds, configuration = {}, networkGrants = {}, auth = {}, helpers = {}, usageReadModel, logger = console } = {}) {
+export async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dataDir, packageIds, configuration = {}, networkGrants = {}, auth = {}, helpers = {}, hostPorts = {}, requestOrigin = 'unknown', usageReadModel, logger = console } = {}) {
   if (extensionsRoot !== undefined && (typeof extensionsRoot !== 'string' || !path.isAbsolute(extensionsRoot))) throw new TypeError('extensionsRoot must be absolute')
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) throw new TypeError('dataDir must be absolute')
-  if (!record(networkGrants) || Object.entries(networkGrants).some(([id, values]) => !Object.hasOwn(PACKAGE_FACTORIES, id) || !Array.isArray(values) || values.length > 64 || values.some(value => { try { const url = new URL(value); return url.protocol !== 'https:' || url.origin !== value } catch { return true } }))) throw new Error('NATIVE_NETWORK_GRANT_INVALID')
+  if (!record(hostPorts)) throw new TypeError('hostPorts must be a trusted host integration object')
+  if (!record(networkGrants) || Object.entries(networkGrants).some(([id, values]) => (!Object.hasOwn(PACKAGE_FACTORIES, id) && !PRODUCTION_HOSTLESS_PACKAGES.includes(id)) || !Array.isArray(values) || values.length > 64 || values.some(value => { try { const url = new URL(value); return url.protocol !== 'https:' || url.origin !== value } catch { return true } }))) throw new Error('NATIVE_NETWORK_GRANT_INVALID')
   // The candidate directory itself must remain an isolated empty root until
   // the host writes its binding marker. Immutable build artifacts and the
   // provider state live beside it, never inside that marker directory.
@@ -207,8 +210,8 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
   if (extensionsRoot) {
     const root = path.resolve(extensionsRoot)
     const { buildPackage, verifyArtifact } = await import(pathToFileURL(path.join(root, 'scripts', 'artifact-lib', 'index.mjs')).href)
-    selected = (packageIds ?? Object.keys(PACKAGE_FACTORIES)).map(id => {
-      if (!PACKAGE_FACTORIES[id]) throw new Error(`unknown trusted production factory: ${id}`)
+    selected = (packageIds ?? [...Object.keys(PACKAGE_FACTORIES), ...PRODUCTION_HOSTLESS_PACKAGES]).map(id => {
+      if (!PACKAGE_FACTORIES[id] && !PRODUCTION_HOSTLESS_PACKAGES.includes(id)) throw new Error(`unknown trusted production factory: ${id}`)
       const built = buildPackage({ sourceDirectory: path.join(root, 'packages', id), artifactsRoot })
       return { id, root: built.path, checked: verifyArtifact(built.path) }
     })
@@ -229,10 +232,11 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
   }
   try {
   for (const { id: packageId, root, checked } of selected) {
-    if (!PACKAGE_FACTORIES[packageId]) throw new Error(`unknown trusted production factory: ${packageId}`)
+    if (!PACKAGE_FACTORIES[packageId] && !PRODUCTION_HOSTLESS_PACKAGES.includes(packageId)) throw new Error(`unknown trusted production factory: ${packageId}`)
     snapshotPackages.push({ root: path.join(root, 'files'), manifest: checked.runtime.manifest, files: checked.runtime.files, runtimeContentSha256: checked.descriptor.runtimeContentSha256, artifactDigest: checked.descriptor.digest, enabled: true })
-    const hostModule = await import(pathToFileURL(path.join(root, 'files', 'host.mjs')).href)
-    const factory = hostModule[PACKAGE_FACTORIES[packageId]]
+    const hostless = PRODUCTION_HOSTLESS_PACKAGES.includes(packageId)
+    const hostModule = await import(pathToFileURL(path.join(root, 'files', hostless ? 'protocol.mjs' : 'host.mjs')).href)
+    const factory = hostless ? options => powerContextHost(hostModule, { ...options, origin: requestOrigin, service: hostPorts[packageId]?.powerContext }) : hostModule[PACKAGE_FACTORIES[packageId]]
     if (typeof factory !== 'function') throw new Error(`missing trusted host factory for ${packageId}`)
     let host
     const grants = [...new Set(networkGrants[packageId] ?? [])]
@@ -243,7 +247,8 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     cleanups.push(async () => { await authPorts.close(); await host?.close?.() })
     const settingsKey = `package:${packageId}:settings`
     const processPorts = createProductionProcessPorts({ manager: helpers.manager, profiles: helpers.profiles?.[packageId], packageId, artifactDigest: checked.descriptor.digest, manifest, validateScope: input => validateProcessAccount(credentialAuthority, packageId, input) })
-    host = await factory({ configuration: configuration[packageId] ?? {}, authPorts, processPorts, state: sourceState, clock: () => Date.now(), random: randomBytes, hash,
+    const defaults = Object.fromEntries((manifest.config ?? []).filter(row => Object.hasOwn(row, 'default')).map(row => [row.key, row.default]))
+    const commonPorts = { configuration: { ...defaults, ...(configuration[packageId] ?? {}) }, authPorts, processPorts, state: sourceState, clock: () => Date.now(), random: randomBytes, hash,
       usageReadModel: { query: (...args) => { if (typeof usageReadModel?.query !== 'function' || !manifest.requires?.includes('usage.read')) throw Object.assign(new Error('USAGE_READ_MODEL_UNAVAILABLE'), { code: 'USAGE_READ_MODEL_UNAVAILABLE' }); return usageReadModel.query(...args) } },
       settings: { read: () => sourceState.read(settingsKey), compareAndSwap: (revision, value) => sourceState.compareAndSwap(settingsKey, revision, value) },
       packageSecrets: {
@@ -256,7 +261,9 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
           return credentialAuthority.setPackageSecret(packageId, name, value)
         },
       }, approvedOrigins: [...manifest.permissions.network],
-    })
+    }
+    host = await factory(hostless ? commonPorts : productionFactoryOptions({ packageId, manifest, common: commonPorts,
+      directory: path.join(path.dirname(dataDir), `${path.basename(dataDir)}-ports`, packageId), integrations: hostPorts, helpers }))
     initializers.push(async () => {
       await host.initialize?.()
       if ((host.requiredNetworkOrigins ?? []).some(origin => !manifest.permissions.network.includes(origin))) throw new Error('NATIVE_NETWORK_GRANT_REQUIRED')

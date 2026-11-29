@@ -56,7 +56,6 @@ function createForwardCompletion({ adapter, state, signal }) {
       ...reasoningEffort === void 0 ? {} : { reasoningEffort },
       ...toolChoice === void 0 ? {} : { toolChoice },
       sessionId: `forward:${String(openAi.user ?? openAi.conversation ?? request.sessionId ?? "shared")}`,
-      ofmHostContext: { origin: 'gateway-key' },
       signal: request.signal && signal ? AbortSignal.any([request.signal, signal]) : request.signal ?? signal
     };
     for await (const chunk of adapter.stream(options, entry, snapshot)) {
@@ -398,7 +397,9 @@ function createModelRuntime({
     }
     if (code === CODE.region) recordPassiveResult(entry.id, STATE.regionBlocked);
   }
+  const sessionFor = (seed) => sessionForConversation(seed, { storePath: typeof settings.file === "string" ? path.join(path.dirname(settings.file), "session-map.json") : void 0 });
   const adapter = new FreeModelAdapter({
+    sessionForConversation: sessionFor,
     state,
     resolveImage,
     subscriptionRuntime,
@@ -545,7 +546,7 @@ function createModelRuntime({
     if (disposed) return { data: [] };
     const started = Date.now();
     const listing = await getJson("/inference/v1/models", {
-      session: sessionForConversation("catalog:our-free-model"),
+      session: sessionFor("catalog:our-free-model"),
       attributionUserAgent,
       signal: lifetime.signal
     });

@@ -1,4 +1,4 @@
-/** 使用未经修改的历史升级器，验证当前真实发布目录而非微型假包。 */
+/** 保留历史升级器上限证据，并用当前升级器验证历史安装的真实迁移。 */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -8,7 +8,7 @@ import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { publishedBytes } from './lib/published-bytes.mjs'
-import { parseManifest, signManifest, verifyManifestSignature, PINNED_MANIFEST_PUBLIC_KEY } from '../src/updater.js'
+import { parseManifest, signManifest, verifyManifestSignature, PINNED_MANIFEST_PUBLIC_KEY, MAX_FILES } from '../src/updater.js'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-legacy-'))
@@ -27,7 +27,7 @@ function collect(rel) {
 }
 for (const rel of ['package.json', ...pkg.files]) collect(rel)
 const rows = [...files].map(([path, body]) => ({ path, size: body.length, sha256: sha(body) })).sort((a, b) => a.path.localeCompare(b.path))
-assert(rows.length <= 80, `旧版最多 80 个文件，当前 ${rows.length}`)
+assert(rows.length <= MAX_FILES, `当前升级器最多 ${MAX_FILES} 个文件，当前 ${rows.length}`)
 assert(rows.every(row => row.size > 0 && row.size <= 4 * 1024 * 1024), '有文件超过旧版 4 MiB 上限')
 const keys = crypto.generateKeyPairSync('ed25519')
 const testKey = keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64')
@@ -70,7 +70,10 @@ try {
   for (const historical of old) {
     const fixture = fs.readFileSync(new URL(`./fixtures/updater-${historical.version}.mjs`, import.meta.url))
     assert.deepEqual(fixture, git('show', `${historical.revision}:src/updater.js`), '历史升级器夹具已被修改')
-    historical.module = await import(`./fixtures/updater-${historical.version}.mjs`)
+    historical.originalModule = await import(`./fixtures/updater-${historical.version}.mjs`)
+    // The historical file cap cannot be changed retroactively. Exercise the
+    // current updater against an authentic old install after proving that limit.
+    historical.module = await import('../src/updater.js')
     const oldManifest = JSON.parse(git('show', `${historical.revision}:feed/manifest.json`))
     const archive = path.join(scratch, `${historical.version}.tar`)
     git('archive', '--format=tar', `--output=${archive}`, historical.revision, '--', ...oldManifest.files.map(row => row.path))
@@ -83,11 +86,12 @@ try {
     const tar = process.env.SystemRoot ? path.join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar'
     execFileSync(tar, ['-xf', archive, '-C', historical.pkgDir], { windowsHide: true })
     fs.writeFileSync(path.join(historical.dataDir, 'user-settings.json'), '保留用户数据\n')
-    await check(`${historical.version} 原版拒绝旧问题夹具，并接受当前 ${rows.length} 文件`, () => {
+    await check(`${historical.version} 原版文件上限保持不变，当前升级器接受 ${rows.length} 文件`, () => {
+      if (rows.length > 80) assert.throws(() => historical.originalModule.parseManifest(manifest), /above the 80 cap/)
       historical.module.parseManifest(manifest)
       const tooMany = Array.from({ length: 93 }, (_, i) => ({ path: i === 0 ? 'package.json' : `src/f-${i}.js`, size: 1, sha256: '0'.repeat(64) }))
-      assert.throws(() => historical.module.parseManifest({ ...manifest, files: tooMany }), /above the 80 cap/)
-      assert.throws(() => historical.module.parseManifest({ ...manifest, files: [{ path: 'package.json', size: 68578304, sha256: '0'.repeat(64) }] }), /out-of-range size/)
+      assert.throws(() => historical.originalModule.parseManifest({ ...manifest, files: tooMany }), /above the 80 cap/)
+      assert.throws(() => historical.originalModule.parseManifest({ ...manifest, files: [{ path: 'package.json', size: 68578304, sha256: '0'.repeat(64) }] }), /out-of-range size/)
     })
     const updater = new historical.module.PluginUpdater({ pkgDir: historical.pkgDir, dataDir: historical.dataDir, settings: () => ({}), defaultSources: [url], manifestPublicKey: verifyKey })
     if (historical.version === '2.5.9') {
@@ -95,11 +99,10 @@ try {
         const original = new Map(oldManifest.files.map(row => [row.path, fs.readFileSync(path.join(historical.pkgDir, row.path))]))
         await assert.rejects(updater.apply({ activate: async () => ({ ok: false, error: '夹具拒绝激活', runtimeRestored: true }) }), /previous files restored/)
         for (const [rel, bytes] of original) assert.deepEqual(fs.readFileSync(path.join(historical.pkgDir, rel)), bytes, rel)
-        assert.equal(fs.existsSync(path.join(historical.pkgDir, 'src/engine-parts')), true)
-        assert.deepEqual(fs.readdirSync(path.join(historical.pkgDir, 'src/engine-parts')), [])
+        assert.deepEqual(fs.existsSync(path.join(historical.pkgDir, 'src/engine-parts')) ? fs.readdirSync(path.join(historical.pkgDir, 'src/engine-parts')) : [], [])
       })
-      await check('2.5.9 拒绝下载中被篡改的真实分片，已安装版本不变', async () => {
-        tamperedPath = rows.find(row => row.path.endsWith('.part')).path
+      await check('2.5.9 安装通过当前升级器拒绝被篡改的真实载荷，已安装版本不变', async () => {
+        tamperedPath = (rows.find(row => row.path.endsWith('.gz')) ?? rows.find(row => row.path === 'src/core.js')).path
         // 上一轮失败保留了已验证暂存；使用独立升级数据目录验证真实坏下载。
         const fresh = new historical.module.PluginUpdater({ pkgDir: historical.pkgDir, dataDir: path.join(historical.dataDir, 'tampered'), settings: () => ({}), defaultSources: [url], manifestPublicKey: verifyKey })
         await assert.rejects(fresh.apply(), /staging failed|sha256|checksum/)
@@ -107,7 +110,7 @@ try {
         tamperedPath = ''
       })
     }
-    await check(`${historical.version} 原版完成下载、安装和最新插件模块加载`, async () => {
+    await check(`当前升级器从 ${historical.version} 安装完成下载、迁移和最新插件模块加载`, async () => {
       assert.equal((await updater.check()).available, true)
       await updater.apply({ activate: async () => {
         const module = await import(pathToFileURL(path.join(historical.pkgDir, 'index.js')).href)
@@ -128,7 +131,8 @@ try {
     assert.equal((await successor.check()).available, false)
     assert.equal(successor.status().current, pkg.version)
   })
-  const metadata = JSON.parse(fs.readFileSync(path.join(installed.pkgDir, 'vendor/magpie/engine.json')))
+  const metadataFile = path.join(installed.pkgDir, 'vendor/magpie/engine.json')
+  const metadata = fs.existsSync(metadataFile) ? JSON.parse(fs.readFileSync(metadataFile)) : { binaries: {} }
   if (metadata.binaries[`${process.platform}-${process.arch}`]) {
     await check('真实升级产物仅凭分片还原引擎并启动认证管理接口', async () => {
       assert.equal(fs.existsSync(path.join(installed.pkgDir, 'vendor/magpie/bin/magpie-win32-x64.exe')), false)

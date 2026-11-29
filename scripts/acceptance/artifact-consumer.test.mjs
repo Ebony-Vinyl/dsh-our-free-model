@@ -36,7 +36,7 @@ test('the product verifier consists of exactly the extension authority bytes and
   const result = syncArtifactVerifier({ extensionsRoot, check: true })
   assert.equal(result.digest, artifactVerifierBinding().digest)
   for (const row of lock.files) assert.deepEqual(fs.readFileSync(path.join(consumer, row.path)), fs.readFileSync(path.join(extensionsRoot, row.path)))
-  assert.equal(result.sdkArtifactDigest, '794fdeda3190d3a61f801585d835956bfc75cf9cfdfb1e6c0d049d10ed64a246')
+  assert.equal(result.sdkArtifactDigest, JSON.parse(fs.readFileSync(new URL('../../src/plugin-platform/artifacts/consumer/sdk/sdk.lock.json', import.meta.url))).artifactDigest)
 })
 test('an isolated product verifies an actual F06 artifact without a sibling checkout or executing its code', t => {
   const directory = workspace(t), sourceDirectory = path.join(directory, 'fixture-consumer')

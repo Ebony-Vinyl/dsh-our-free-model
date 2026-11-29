@@ -135,7 +135,9 @@ export function negotiateManifest(raw, host = {}) {
     const ready = (host.runtimeDependencies ?? []).some(actual => actual.id === dependency.id && actual.version === dependency.version && actual.sha256 === dependency.sha256 && actual.state === 'ready')
     if (!ready) add('RUNTIME_DEPENDENCY_REQUIRED', `runtime dependency ${dependency.id} ${dependency.version} is not ready with the declared digest`)
   }
-  if (manifest.platforms?.length && !manifest.platforms.includes(host.platform)) add('PLATFORM_UNSUPPORTED', 'current host platform is not declared by this package')
+  const platformAllowed = manifest.platforms?.some(platform => platform === host.platform
+    || ['darwin', 'win32', 'linux'].includes(platform) && host.platform?.startsWith(platform + '-'))
+  if (manifest.platforms?.length && !platformAllowed) add('PLATFORM_UNSUPPORTED', 'current host platform is not declared by this package')
   const required = [...manifest.requires, ...providers.flatMap(provider => provider.requiredCapabilities ?? [])]
   for (const capability of new Set(required)) if (!capabilities.has(capability)) add('CAPABILITY_UPGRADE_REQUIRED', `host does not implement required capability ${capability}`)
   const optional = [...manifest.optionalCapabilities, ...providers.flatMap(provider => provider.optionalCapabilities ?? [])]

@@ -11,6 +11,7 @@ import { openWorkbenchDownload, assetName, LATEST_URL } from '../index.mjs'
 import { digest } from '../source.mjs'
 import { hashFile } from '../../plugin-platform/helpers/filesystem.mjs'
 
+test.describe('real Windows ownership and workbench launcher', { skip: process.platform !== 'win32' }, () => {
 // This is an OFM-owned CLI fixture interpreted by a verified copy of local Node.
 // It is not upstream Magpie code, and no downloaded third-party CLI is executed.
 const fixture = String.raw`
@@ -271,4 +272,6 @@ test('launcher close drains pending startup and stops all independent owned sess
   assert.equal(launcher.status().state, 'closed'); assert.equal(launcher.status().active, 0)
   await assert.rejects(start(directory), code('MAGPIE_LAUNCHER_CLOSED'))
   evidence.push({ case: 'launcher-close', pendingStartupDrained: true, independentSessionsGone: true, newWorkRefused: true })
+})
+
 })

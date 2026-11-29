@@ -309,5 +309,21 @@ for (const reasoning of [undefined, null, 4, {}]) {
 }
 check('internal reasoning blocks are not exposed as Chat text', toChatMessages([{ role: 'assistant', content: [{ type: 'reasoning', text: 'internal' }, { type: 'text', text: 'visible' }] }]), [{ role: 'assistant', content: 'visible' }])
 
+// An assistant turn whose visible answer is empty but whose reasoning is kept:
+// dropping the whole message here erased the promised reasoning_content.
+{
+  const onlyReasoning = [
+    { role: 'user', content: [{ type: 'text', text: 'q' }] },
+    { role: 'assistant', reasoning_content: 'thinking...', content: [{ type: 'text', text: '' }] },
+    { role: 'user', content: [{ type: 'text', text: 'and?' }] },
+  ]
+  const projected = toChatMessages(onlyReasoning, resolveImage, [])
+  check('an assistant turn with only reasoning_content still reaches the wire', projected, [
+    { role: 'user', content: 'q' },
+    { role: 'assistant', content: null, reasoning_content: 'thinking...' },
+    { role: 'user', content: 'and?' },
+  ])
+}
+
 console.log(failures === 0 ? '\nall projection checks passed' : `\n${failures} projection check(s) failed`)
 process.exitCode = failures === 0 ? 0 : 1

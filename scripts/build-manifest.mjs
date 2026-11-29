@@ -38,7 +38,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { parseManifest, signManifest, verifyManifestSignature, PINNED_MANIFEST_PUBLIC_KEY } from '../src/updater.js'
+import { parseManifest, signManifest, verifyManifestSignature, PINNED_MANIFEST_PUBLIC_KEY, MAX_FILES } from '../src/updater.js'
 import { publishedBytes } from './lib/published-bytes.mjs'
 
 const root = path.join(fileURLToPath(new URL('..', import.meta.url)))
@@ -131,12 +131,10 @@ function addFile(rel) {
 }
 
 files.sort((a, b) => a.path.localeCompare(b.path))
-// The current updater accepts 128 files. Older upgraders below 2.7.2 were
-// already unable to read the 93-file 2.7.1 manifest; 2.7.2 shipped the wider
-// reader, so this build keeps the shared 128-file budget instead of the
-// historical 80-file ceiling.
-if (files.length > 128 || files.some(file => file.size > 4 * 1024 * 1024)) {
-  throw new Error('发布内容超出升级器预算：最多 128 个文件，每个最多 4 MiB；先构建兼容资源')
+// The builder and current updater share one bounded file-count authority.
+// Historical readers retain their own cap and require a supported bridge.
+if (files.length > MAX_FILES || files.some(file => file.size > 4 * 1024 * 1024)) {
+  throw new Error(`发布内容超出升级器预算：最多 ${MAX_FILES} 个文件，每个最多 4 MiB；先构建兼容资源`)
 }
 
 let previous

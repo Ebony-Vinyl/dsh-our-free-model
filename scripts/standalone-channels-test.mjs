@@ -658,6 +658,27 @@ try {
     assert.equal(stored, true)
     assert.equal(fs.existsSync(path.join(dir, 'eac-user.json')), false)
   })
+  await check('EAC 浏览器首跳走 http，独立端自己登记仍走 https（#965）', async () => {
+    const dir = path.join(scratch, 'browser-scheme')
+    fs.mkdirSync(dir)
+    const seen = []
+    let opened = null
+    const eac = createStandaloneEac({
+      dataDir: dir, credentialOf: () => ({ mode: 'worker', base: 'https://202.189.51.40/eac/v1', signingSecret: 's'.repeat(32) }),
+      fetch: async url => { seen.push(url); return new Response(null, { status: 302 }) },
+      openExternal: async url => { opened = url; return true },
+    })
+    const started = await eac.start()
+    // The browser never holds the gateway's private CA, so the URL it opens
+    // must be http even though the seal only ever stores an https base; the
+    // product's own registration hop keeps https and the embedded root.
+    assert.match(opened, /^http:\/\//, '系统浏览器拿到 http 首跳')
+    assert.match(seen[0], /^https:\/\//, '独立端自己登记仍走 https')
+    assert.equal(new URL(opened).host, new URL(seen[0]).host, '两跳指向同一网关')
+    assert.equal(new URL(opened).pathname, new URL(seen[0]).pathname, '且同一路径')
+    assert.equal(started.url, opened)
+    eac.dispose()
+  })
 } finally {
   await service?.close()
   await other?.close()

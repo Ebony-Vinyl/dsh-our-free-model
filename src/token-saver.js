@@ -630,7 +630,7 @@ function tree(input) {
     const end = newline < 0 ? input.length : newline;
     const row = input.slice(offset, end);
     const hasContent = row.trim() !== "";
-    const isSummary = row.includes("director") && row.includes("file");
+    const isSummary = /^\d+ director(?:y|ies), \d+ files?$/.test(row.trim());
     if (!isSummary && (seen > 0 || hasContent)) {
       seen += 1;
       if (hasContent) lastContentIndex = seen;

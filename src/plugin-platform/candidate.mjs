@@ -175,7 +175,7 @@ export async function openCandidateHost({ directory, options, extensions, ready,
       onChanged: async snapshot => {
         await authority?.reconcilePackagePurges(snapshot.credentialEpochs ?? {})
         await providerState?.reconcilePackagePurges(snapshot.credentialEpochs ?? {})
-        transport?.replaceAllowedOrigins([...new Set(runtime.listInstalled().filter(item => item.enabled).flatMap(item => item.manifest.permissions.network))])
+        transport?.replaceAllowedOrigins([...new Set(runtime.listInstalled().filter(item => item.enabled).flatMap(item => item.manifest.permissions.network))].filter(origin => /^https?:/.test(origin)))
       },
     })
   }
@@ -187,7 +187,9 @@ export async function openCandidateHost({ directory, options, extensions, ready,
     let url; try { url = new URL(origin) } catch { throw platformError('CANDIDATE_NETWORK_GRANT_INVALID') }
     if (url.protocol !== 'https:' || url.origin !== origin) throw platformError('CANDIDATE_NETWORK_GRANT_INVALID')
   }
-  const origins = [...new Set(runtime.listInstalled().flatMap(item => [...item.manifest.permissions.network, ...grantedOrigins(item.manifest.id)]))]
+  // WebSocket origins belong to their dedicated private port, not the HTTP
+  // transport's origin set. A valid WSS contribution must not break startup.
+  const origins = [...new Set(runtime.listInstalled().flatMap(item => [...item.manifest.permissions.network, ...grantedOrigins(item.manifest.id)]))].filter(origin => /^https?:/.test(origin))
   const authBindings = new Map((options.trustedProviders ?? []).map(item => [JSON.stringify([item.packageId, item.providerId]), item.artifactDigest]))
   if (authBindings.size !== (options.trustedProviders ?? []).length) throw platformError('CANDIDATE_ADAPTER_IDENTITY_MISMATCH')
   const packageBindings = new Map()
@@ -242,8 +244,12 @@ export async function openCandidateHost({ directory, options, extensions, ready,
       const { packageId, providerId, artifactDigest, adapter, credentialBindings, callbackUris, requirements, requestProfiles, services } = registration
       const installed = runtime.describe(packageId), provider = providers.get(JSON.stringify([packageId, providerId]))
       if (!provider || !installed.enabled || !artifactDigest || installed.artifactDigest !== artifactDigest) throw platformError('CANDIDATE_ADAPTER_IDENTITY_MISMATCH')
-      requireAdmission(installed.manifest, 'authenticate', identityPolicy)
-      authority.registerProvider({ packageId, providerId, methods: provider.descriptor.authMethods, adapter, callbackUris, requirements })
+      // Account-free tools have discovery metadata but no sign-in flow.
+      // Preserve their bound services without manufacturing an auth adapter.
+      if (!(installed.manifest.kind === 'tool' && adapter == null && provider.descriptor.authMethods.length === 0)) {
+        requireAdmission(installed.manifest, 'authenticate', identityPolicy)
+        authority.registerProvider({ packageId, providerId, methods: provider.descriptor.authMethods, adapter, callbackUris, requirements })
+      }
       bindings.set(JSON.stringify([packageId, providerId]), structuredClone(credentialBindings ?? []))
       registrations.set(JSON.stringify([packageId, providerId]), { ...registration, requestProfiles: requestProfiles ? structuredClone(requestProfiles) : undefined, signerIds: Object.fromEntries(scopedSignerIds.get(JSON.stringify([packageId, providerId])) ?? []), services })
     }
@@ -329,7 +335,7 @@ export async function openCandidateHost({ directory, options, extensions, ready,
       runtime.bindHostContributions({ packageId, artifactDigest, kinds, invoke: async ({ kind, id, method, input, accountRef, signal, hostContext }) => {
         packageServices?.assertUsable()
         const context = { ...(hostContext ?? {}), signal }
-        if (['hooks', 'enhancements'].includes(kind) && method === 'handle' && typeof services.hooks?.handle === 'function') return services.hooks.handle(input, context)
+        if (['hooks', 'enhancements'].includes(kind) && method === 'handle' && typeof services.hooks?.handle === 'function') return services.hooks.handle(input, context, { id })
         if (['pages', 'panels'].includes(kind) && typeof services.pages?.rpc === 'function') return services.pages.rpc({ pageId: id, method, input }, context)
         if (kind === 'tools' && method === 'call' && typeof services.tools?.call === 'function') {
           const summary = accountRef ? await prepareAccount(accountRef, signal, 'tools.call') : null
