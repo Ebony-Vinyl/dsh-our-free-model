@@ -13,8 +13,8 @@ import { assertContract } from '../../../../packages/plugin-sdk/src/index.mjs'
 import { openAuthAuthority } from '../../auth/index.mjs'
 
 // Every network target/proxy is a real synthetic loopback service. No upstream result.
-const cert = fs.readFileSync(new URL('./fixtures/loopback-cert.pem', import.meta.url))
-const key = fs.readFileSync(new URL('./fixtures/loopback-key.pem', import.meta.url))
+const cert = fs.readFileSync(new URL('../../../../test-fixtures/transport/loopback-cert.pem', import.meta.url))
+const key = fs.readFileSync(new URL('../../../../test-fixtures/transport/loopback-key.pem', import.meta.url))
 const accountRef = { packageId: 'fixture-transport', providerId: 'fixture-provider', accountId: 'fixture-account' }
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 const collect = async source => { const result = []; for await (const value of source) result.push(value); return result }

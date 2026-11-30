@@ -5,7 +5,7 @@ import http2 from 'node:http2'
 import { createTransport } from '../index.mjs'
 
 test('trusted HTTP2 uses verified TLS and binary signing through the existing streaming transport', async t => {
-  const cert = fs.readFileSync(new URL('./fixtures/loopback-cert.pem', import.meta.url)), key = fs.readFileSync(new URL('./fixtures/loopback-key.pem', import.meta.url))
+  const cert = fs.readFileSync(new URL('../../../../test-fixtures/transport/loopback-cert.pem', import.meta.url)), key = fs.readFileSync(new URL('../../../../test-fixtures/transport/loopback-key.pem', import.meta.url))
   const server = http2.createSecureServer({ cert, key }), sessions = new Set(), seen = []
   server.on('session', session => { sessions.add(session); session.on('error', () => {}); session.on('close', () => sessions.delete(session)) })
   server.on('stream', async (stream, headers) => {
