@@ -248,7 +248,9 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     const settingsKey = `package:${packageId}:settings`
     const processPorts = createProductionProcessPorts({ manager: helpers.manager, profiles: helpers.profiles?.[packageId], packageId, artifactDigest: checked.descriptor.digest, manifest, validateScope: input => validateProcessAccount(credentialAuthority, packageId, input) })
     const defaults = Object.fromEntries((manifest.config ?? []).filter(row => Object.hasOwn(row, 'default')).map(row => [row.key, row.default]))
-    const commonPorts = { configuration: { ...defaults, ...(configuration[packageId] ?? {}) }, authPorts, processPorts, state: sourceState, clock: () => Date.now(), random: randomBytes, hash,
+    const commonPorts = { configuration: { ...defaults, ...(configuration[packageId] ?? {}) }, authPorts,
+      network: auth.network, environment: auth.environment, resolveNetwork: auth.resolveNetwork,
+      processPorts, state: sourceState, clock: () => Date.now(), random: randomBytes, hash,
       usageReadModel: { query: (...args) => { if (typeof usageReadModel?.query !== 'function' || !manifest.requires?.includes('usage.read')) throw Object.assign(new Error('USAGE_READ_MODEL_UNAVAILABLE'), { code: 'USAGE_READ_MODEL_UNAVAILABLE' }); return usageReadModel.query(...args) } },
       settings: { read: () => sourceState.read(settingsKey), compareAndSwap: (revision, value) => sourceState.compareAndSwap(settingsKey, revision, value) },
       packageSecrets: {

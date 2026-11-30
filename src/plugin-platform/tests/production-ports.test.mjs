@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
+import https from 'node:https'
+import net from 'node:net'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -60,6 +62,73 @@ test('PowerContext bridge recalls over real loopback HTTP and keeps remote and c
   await local.services.hooks.handle({ ...event, type: 'turn-end', payload: { state: 'succeeded' } }, {}, { id: 'capture-turn-end' })
   assert.equal(hits.some(row => row.path.endsWith('sources/content')), false)
   assert.throws(() => powerContextHost(powercontext, { configuration: { serverUrl: 'https://ungranted.invalid' }, approvedOrigins: [] }), /NATIVE_NETWORK_GRANT_REQUIRED/)
+})
+
+test('production HTTP adapter carries host TLS, proxy, and resolver settings without widening origins', async t => {
+  const cert = fs.readFileSync(new URL('../transport/tests/fixtures/loopback-cert.pem', import.meta.url))
+  const key = fs.readFileSync(new URL('../transport/tests/fixtures/loopback-key.pem', import.meta.url))
+  const sockets = new Set(), requests = [], tunnels = []
+  const track = server => server.on('connection', socket => {
+    sockets.add(socket)
+    socket.once('close', () => sockets.delete(socket))
+  })
+  const target = https.createServer({ cert, key }, (request, response) => {
+    requests.push(request.headers['x-host-signer'])
+    response.setHeader('content-type', 'application/json')
+    response.end('{"ok":true}')
+  })
+  track(target)
+  await new Promise((resolve, reject) => { target.once('error', reject); target.listen(0, '127.0.0.1', resolve) })
+
+  const proxy = http.createServer()
+  track(proxy)
+  proxy.on('connect', (request, client, head) => {
+    tunnels.push(request.url)
+    const port = Number(request.url.slice(request.url.lastIndexOf(':') + 1))
+    const upstream = net.connect(port, '127.0.0.1')
+    sockets.add(upstream)
+    upstream.once('close', () => sockets.delete(upstream))
+    upstream.once('connect', () => {
+      client.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+      if (head.length) upstream.write(head)
+      client.pipe(upstream)
+      upstream.pipe(client)
+    })
+    upstream.on('error', () => client.destroy())
+    client.on('error', () => upstream.destroy())
+  })
+  await new Promise((resolve, reject) => { proxy.once('error', reject); proxy.listen(0, '127.0.0.1', resolve) })
+  t.after(async () => {
+    for (const socket of sockets) socket.destroy()
+    await Promise.all([target, proxy].map(server => new Promise(resolve => server.close(resolve))))
+  })
+
+  const origin = `https://fixture.test:${target.address().port}`
+  let resolverCalls = 0
+  const auth = {
+    network: { tls: { ca: cert } },
+    environment: { HTTPS_PROXY: `http://127.0.0.1:${proxy.address().port}`, NO_PROXY: '' },
+    resolveNetwork: async accountRef => {
+      resolverCalls++
+      assert.equal(accountRef, undefined)
+      return { resolve: { 'fixture.test': '127.0.0.1' } }
+    },
+  }
+  const configured = productionFactoryOptions({
+    packageId: 'fixture-provider',
+    manifest: { permissions: { network: [origin] }, contributes: { agents: [] } },
+    common: { configuration: {}, authPorts: {}, clock: Date.now, ...auth },
+  })
+  const result = await configured.adapters.http.json(`${origin}/identity`, { headers: { 'x-host-signer': 'fixture-signed' } })
+
+  assert.deepEqual(result.body, { ok: true }, 'host-provided CA must allow the synthetic HTTPS certificate')
+  assert.equal(resolverCalls, 1, 'the host resolveNetwork callback must be used for the transport request')
+  assert.deepEqual(tunnels, [`127.0.0.1:${target.address().port}`], 'the host HTTPS_PROXY setting must route through the configured proxy after host resolution')
+  assert.deepEqual(requests, ['fixture-signed'], 'the host signer must still apply private request headers')
+
+  await assert.rejects(configured.adapters.http.json('https://ungranted.invalid/identity'), error => error.code === 'NETWORK_DENIED')
+  assert.equal(requests.length, 1, 'an origin outside the package manifest must not reach the network')
+  assert.equal(tunnels.length, 1)
 })
 
 test('default bundle expands immutable shipped bytes without a sibling builder', () => {

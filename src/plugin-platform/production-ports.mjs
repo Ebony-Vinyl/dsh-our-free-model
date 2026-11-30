@@ -15,8 +15,8 @@ const NATIVE_AGENT = new Set(['agent-chatcut', 'agent-lorca', 'agent-meowcode', 
 
 // Only reviewed host services receive this port. Private headers are injected
 // after the plugin-plan fence, and never exposed as a worker capability.
-async function privateFetch(packageId, origins, url, options = {}) {
-  const transport = createTransport({ allowedOrigins: origins, signers: { host: draft => ({ ...draft, headers: { ...draft.headers, ...options.headers } }) } })
+async function privateFetch(packageId, origins, url, options = {}, hostNetwork = {}) {
+  const transport = createTransport({ ...hostNetwork, allowedOrigins: origins, signers: { host: draft => ({ ...draft, headers: { ...draft.headers, ...options.headers } }) } })
   let response
   try {
     response = await transport.request({ requestId: crypto.randomUUID(), transport: 'http', url, method: options.method ?? 'GET',
@@ -53,7 +53,11 @@ export function productionFactoryOptions({ packageId, manifest, common, director
   const scopedFetch = async (url, options = {}) => {
     const target = new URL(url)
     if (!manifest.permissions.network.includes(target.origin) || !httpOrigins.includes(target.origin)) fail('NATIVE_NETWORK_GRANT_REQUIRED')
-    return privateFetch(packageId, httpOrigins, target.href, options)
+    return privateFetch(packageId, httpOrigins, target.href, options, {
+      network: common.network,
+      environment: common.environment,
+      resolveNetwork: common.resolveNetwork,
+    })
   }
   // This wrapper receives only the same manifest-scoped fetch capability used
   // by reviewed host ports; adapters cannot add origins to the host grant.
