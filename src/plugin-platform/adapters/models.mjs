@@ -48,20 +48,21 @@ export function normalizeModels(input, {
     if (!ownRecord(row) && typeof row !== 'string') throw mapAdapterError(new Error('invalid model row'), { code: 'invalid_response' })
     const vendorId = modelId(row)
     if (vendorId === null || !vendorId.trim() || vendorId.length > 4096) throw mapAdapterError(new Error('model ID missing'), { code: 'invalid_response' })
-    const id = idFor ? idFor(row, vendorId) : typeof row === 'string' ? vendorId.trim() : (typeof row.id === 'string' && row.id.trim() ? row.id : vendorId).trim()
-    if (typeof id !== 'string' || !id.trim() || id.length > 256) throw mapAdapterError(new Error('normalized model ID invalid'), { code: 'invalid_response' })
+    const id = idFor ? idFor(row, vendorId) : typeof row === 'string' ? vendorId : (typeof row.id === 'string' && row.id.trim() ? row.id : vendorId)
+    const normalizedId = typeof id === 'string' ? id.trim() : ''
+    if (!normalizedId || normalizedId.length > 256) throw mapAdapterError(new Error('normalized model ID invalid'), { code: 'invalid_response' })
     const rowProvider = typeof row === 'object' && typeof row.providerId === 'string' && row.providerId ? row.providerId : defaultProvider
     if (!rowProvider) throw mapAdapterError(new Error('provider ID missing'), { code: 'invalid_response' })
-    if (seen.has(id)) continue
-    seen.add(id)
+    if (seen.has(normalizedId)) continue
+    seen.add(normalizedId)
 
     const name = typeof row === 'object'
-      ? (typeof row.name === 'string' && row.name.trim() ? row.name : typeof row.display_name === 'string' && row.display_name.trim() ? row.display_name : id)
-      : id
+      ? (typeof row.name === 'string' && row.name.trim() ? row.name : typeof row.display_name === 'string' && row.display_name.trim() ? row.display_name : normalizedId)
+      : normalizedId
     const kinds = operationKindsOf(typeof row === 'object' ? row.operationKinds : undefined, defaultKinds)
-    const originalId = typeof row === 'object' && typeof row.upstreamId === 'string' ? row.upstreamId : vendorId
+    const originalId = typeof row === 'object' && typeof row.upstreamId === 'string' && row.upstreamId.trim() ? row.upstreamId : vendorId
     const descriptor = {
-      id: id.trim(), name: name.slice(0, 200), providerId: rowProvider,
+      id: normalizedId, name: name.slice(0, 200), providerId: rowProvider,
       operationKinds: kinds,
       contextWindow: typeof row === 'object' ? positiveInteger(row.contextWindow, row.context_length, row.context_window) : null,
       maxOutput: typeof row === 'object' ? positiveInteger(row.maxOutput, row.max_output_tokens, row.max_completion_tokens) : null,

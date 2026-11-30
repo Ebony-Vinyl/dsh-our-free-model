@@ -376,6 +376,16 @@ test('model normalization rejects a catalog without model IDs', () => {
   assert.throws(() => normalizeModels([{ name: '' }], { providerId: 'sample' }), { code: 'INVALID_RESPONSE' })
 })
 
+test('model normalization deduplicates trimmed IDs and falls back from empty upstream IDs', () => {
+  const models = normalizeModels([
+    { id: ' sample/model ', upstreamId: '' },
+    { id: 'sample/model', upstreamId: '   ' },
+  ], { providerId: 'sample', idFor: (_row, vendorId) => vendorId })
+  assert.equal(models.length, 1)
+  assert.equal(models[0].id, 'sample/model')
+  assert.equal(models[0].upstreamId, ' sample/model ')
+})
+
 test('stream adapter emits ordered OpenAI text, normalized usage, and finish events', async () => {
   const accountRef = { packageId: 'sample', providerId: 'sample', accountId: 'a1' }
   const wire = [
