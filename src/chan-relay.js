@@ -302,6 +302,16 @@ export async function startChanRelay({ config, log = () => {}, requestBodyLimit 
       delete relayed['keep-alive']
       delete relayed['transfer-encoding']
       res.writeHead(upstream.statusCode ?? 502, relayed)
+      // pipe() only unpipes on a source error, so an upstream socket reset
+      // mid-stream would strand the caller on a silent open response — no end,
+      // no close, no failure to retry. The channel gateway streams long model
+      // answers, where a mid-stream reset is exactly what a restarted gateway
+      // produces. Tearing the relayed response down on the first upstream
+      // error is the same rule forward.js and egress.js apply to their relays.
+      upstream.on('error', error => {
+        log(`channel relay upstream stream failed: ${error?.message ?? error}`)
+        res.destroy()
+      })
       upstream.pipe(res)
     })
     target.on('error', error => {
