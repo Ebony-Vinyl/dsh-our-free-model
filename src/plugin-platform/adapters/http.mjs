@@ -270,7 +270,6 @@ export function createHttpAdapter({ fetch: authorizedFetch, allowedOrigins = [],
       await cancelResponse()
       if (timedOut) throw mapAdapterError(failure('timeout'))
       if (outerSignal?.aborted) throw mapAdapterError(failure('aborted'))
-      if (error instanceof Error && ['AUTH_EXPIRED', 'RATE_LIMITED', 'TEMPORARY_FAILURE', 'INVALID_REQUEST', 'STREAM_TRUNCATED', 'CANCELLED', 'TIMEOUT', 'PERMISSION_DENIED', 'BILLING_REQUIRED', 'MODEL_UNAVAILABLE', 'UPSTREAM_FAILURE', 'INVALID_RESPONSE', 'NETWORK_DENIED'].includes(error.code)) throw error
       if (error.code === 'HTTP_RESPONSE_TOO_LARGE' || error.code === 'HTTP_RESPONSE_JSON_INVALID' || error.code === 'HTTP_RESPONSE_INVALID_UTF8') throw mapAdapterError(error, { code: 'invalid_response' })
       throw mapAdapterError(error)
     } finally {

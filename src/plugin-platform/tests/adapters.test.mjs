@@ -130,6 +130,18 @@ test('HTTP adapter rejects unapproved origins before calling the host fetch port
   assert.equal(called, false)
 })
 
+test('HTTP adapter normalizes known host error codes without leaking the original message', async () => {
+  const hostError = Object.assign(new Error('private-token-value'), { code: 'AUTH_EXPIRED' })
+  const http = createHttpAdapter({ allowedOrigins: ['https://api.example'], fetch: async () => { throw hostError } })
+  let observed
+  try { await http.json('https://api.example/fail') } catch (error) { observed = error }
+  assert.ok(observed)
+  assert.notEqual(observed, hostError)
+  assert.equal(observed.code, 'AUTH_EXPIRED')
+  assert.equal(observed.message, 'AUTH_EXPIRED')
+  assert.equal(observed.message.includes('private-token-value'), false)
+})
+
 test('HTTP adapter maps response failures and enforces the byte cap', async () => {
   const http = createHttpAdapter({ allowedOrigins: ['https://api.example'], fetch: async url => {
     if (url.endsWith('/limited')) return { status: 200, headers: {}, body: chunks('123456789') }
