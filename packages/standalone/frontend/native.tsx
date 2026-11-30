@@ -29,20 +29,47 @@ const NativePages = lazy(() => import('ofm-shared-client').then(({ shared }) => 
   const root = useRef<HTMLDivElement>(null), handledRevision = useRef(0)
   const disabledKey = disabledPackageIds.join('|'), refreshLabel = t('nativePages.refresh'), closeLabel = t('nativePages.close')
   const disabledPackages = useRef(new Set<string>()), packageGenerations = useRef(new Map<string, number>())
-  const currentDisabledPackages = useRef(disabledPackageIds), currentRefreshError = useRef(refreshError), latestRefreshRevision = useRef(refreshRevision)
-  currentDisabledPackages.current = disabledPackageIds
-  currentRefreshError.current = refreshError
-  latestRefreshRevision.current = refreshRevision
+  const pageLists = useRef(new WeakMap<AbortSignal, Map<string, unknown[]>>())
+  const latestRefreshRevision = useRef(refreshRevision)
   useLayoutEffect(() => {
     const next = new Set(disabledPackageIds), previous = disabledPackages.current
     for (const packageId of new Set([...previous, ...next])) if (previous.has(packageId) !== next.has(packageId)) {
       packageGenerations.current.set(packageId, (packageGenerations.current.get(packageId) ?? 0) + 1)
     }
     disabledPackages.current = next
-  }, [disabledKey])
+    latestRefreshRevision.current = refreshRevision
+    if (refreshError || next.size === 0) return
+    const panel = root.current?.querySelector<HTMLElement>('[data-testid="native-extension-pages"]')
+    const frame = panel?.querySelector<HTMLIFrameElement>('iframe[title]')
+    const openPackageId = frame?.title.split(' / ')[0]
+    if (panel && openPackageId && next.has(openPackageId)) {
+      Array.from(panel.querySelectorAll('button')).find(button => button.textContent?.trim() === closeLabel)?.click()
+    }
+  }, [closeLabel, disabledKey, refreshError, refreshRevision])
   const request = useCallback(async (path: string, body?: unknown, signal?: AbortSignal) => {
+    if (path === '/native/status' && signal) {
+      const status: NativeHostStatus = await pagesRequest(path, body, signal)
+      if (!Array.isArray(status?.packages)) return status
+      const candidates = status.packages.filter(pkg => pkg.state !== 'disabled')
+      const rowsByPackage = new Map<string, unknown[]>()
+      // The shared panel publishes all packages together. Wait for the full batch
+      // before handing it rows so earlier results also use the latest disabled set.
+      for (const { id } of candidates) {
+        const rows = await pagesRequest('/native/rpc', { packageId: id, method: 'pages.list', params: {} }, signal)
+        if (!Array.isArray(rows)) throw new Error('PAGE_RESPONSE_INVALID')
+        rowsByPackage.set(id, rows)
+      }
+      pageLists.current.set(signal, rowsByPackage)
+      return { ...status, packages: candidates.filter(({ id }) => !disabledPackages.current.has(id)) }
+    }
+    const rpc = body as { method?: unknown; packageId?: unknown } | undefined
+    if (path === '/native/rpc' && rpc?.method === 'pages.list' && typeof rpc.packageId === 'string') {
+      const cachedRows = signal && pageLists.current.get(signal)?.get(rpc.packageId)
+      const rows = cachedRows ?? await pagesRequest(path, body, signal)
+      return disabledPackages.current.has(rpc.packageId) ? [] : rows
+    }
     if (!path.endsWith('/native/pages/open')) return pagesRequest(path, body, signal)
-    const packageId = (body as { packageId?: unknown } | undefined)?.packageId
+    const packageId = rpc?.packageId
     if (typeof packageId !== 'string') return pagesRequest(path, body, signal)
     const generation = packageGenerations.current.get(packageId) ?? 0
     if (disabledPackages.current.has(packageId)) throw new Error('NATIVE_PAGE_PACKAGE_DISABLED')
@@ -64,11 +91,6 @@ const NativePages = lazy(() => import('ofm-shared-client').then(({ shared }) => 
       if (revision <= handledRevision.current) return
       const refreshButton = Array.from(panel.querySelectorAll('button')).find(button => button.textContent?.trim() === refreshLabel)
       if (!refreshButton || refreshButton.disabled) return
-      const frame = panel.querySelector<HTMLIFrameElement>('iframe[title]')
-      const openPackageId = frame?.title.split(' / ')[0]
-      if (!currentRefreshError.current && openPackageId && currentDisabledPackages.current.includes(openPackageId)) {
-        Array.from(panel.querySelectorAll('button')).find(button => button.textContent?.trim() === closeLabel)?.click()
-      }
       handledRevision.current = revision
       refreshButton.click()
     }
@@ -76,7 +98,7 @@ const NativePages = lazy(() => import('ofm-shared-client').then(({ shared }) => 
     const observer = new MutationObserver(applyLatest)
     observer.observe(panel, { attributes: true, subtree: true, attributeFilter: ['disabled'] })
     return () => { active = false; observer.disconnect() }
-  }, [closeLabel, disabledKey, refreshError, refreshLabel, refreshRevision])
+  }, [refreshLabel, refreshRevision])
   return <div className="ofm_root" ref={root}><shared.NativeExtensionPagesPanel t={t} request={request} uiBase="/api/management" /></div>
 } })))
 
@@ -102,7 +124,7 @@ function NativeMiddlewareStatus({ onPageStatus }: { onPageStatus(disabledPackage
   const middlewareRows = (packageRows ?? []).filter(row => middlewarePackages.some(([id]) => id === row.id))
   const visibilityKey = middlewareVisibilityKey(data)
   const disabledPackageIds = useMemo(() => visibilityKey ? visibilityKey.split('|') : [], [visibilityKey])
-  useEffect(() => { onPageStatus(disabledPackageIds, refreshRevision, error) }, [error, onPageStatus, refreshRevision, visibilityKey])
+  useLayoutEffect(() => { onPageStatus(disabledPackageIds, refreshRevision, error) }, [error, onPageStatus, refreshRevision, visibilityKey])
   const refreshStatus = async () => { await reload(); setRefreshRevision(value => value + 1) }
   return <Card className="native-middleware-status" aria-labelledby="native-middleware-status-title">
     <div className="native-section-heading"><div><h2 id="native-middleware-status-title">{text('Middleware 页面状态', 'Middleware page status')}</h2><p>{text('状态来自原生宿主；禁用的页面不会出现在下方页面列表中。', 'Status comes from the native host. Disabled pages are omitted from the page list below.')}</p></div><Button variant="outline" disabled={loading} onClick={() => { void refreshStatus() }}><RefreshCw size={14} />{text('刷新状态', 'Refresh status')}</Button></div>
