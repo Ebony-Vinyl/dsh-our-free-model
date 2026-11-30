@@ -94,6 +94,8 @@ interface SnapshotImporter { names: Record<string, string>; kind: 'desktop' | 'c
 function Fields({ schema, values, onChange, disabled, importer, stringArrays = false }: { schema: NativeSchema; values: Record<string, any>; onChange(value: Record<string, any>): void; disabled: boolean; importer?: SnapshotImporter; stringArrays?: boolean }) {
   return <>{inputFields(schema).map((field: any) => {
     const stringArray = stringArrays && field.type === 'array' && field.items?.type === 'string'
+    const arrayValue = values[field.id] ?? field.default ?? []
+    const stringArrayValue = Array.isArray(arrayValue) ? arrayValue.join('\n') : String(arrayValue)
     return <label className="native-field" key={field.id}>
       <span>{field.label}{field.required ? ' *' : ''}</span>
       {field.id === 'selection' && importer ? <div className="native-snapshot-import">
@@ -101,7 +103,7 @@ function Fields({ schema, values, onChange, disabled, importer, stringArrays = f
         <input type="file" accept=".json,application/json" aria-label={text('选择 JSON 快照', 'Choose JSON snapshot')} required={field.required && !values[field.id]} disabled={disabled} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importer.choose(field.id, file) }} />
         <small>{importer.names[field.id] ?? text('尚未选择文件（最大 192 KiB）', 'No file selected (maximum 192 KiB)')}</small>
         <p className="native-note">{text('导入所选 JSON 快照，桌面账户变化需重新选择。文件内容不会显示或保存在浏览器；所选快照 15 分钟后失效，服务重启后需重新选择。', 'Imports the selected JSON snapshot. Select it again after desktop account changes. File contents are never displayed or saved in the browser. The selection expires after 15 minutes or a service restart.')}</p>
-      </div> : stringArray ? <><textarea rows={3} value={(values[field.id] ?? field.default ?? []).join('\n')} disabled={disabled} required={field.required} maxLength={field.maxItems ? field.maxItems * (field.items.maxLength ?? 253) + field.maxItems : undefined} onChange={event => onChange({ ...values, [field.id]: event.target.value.split(/[\r\n,]+/).map(value => value.trim()).filter(Boolean) })} /><small>{text('每行一项，也可以用逗号分隔。', 'Enter one item per line or separate items with commas.')}</small></>
+      </div> : stringArray ? <><textarea rows={3} aria-label={field.label} value={stringArrayValue} disabled={disabled} required={field.required} maxLength={field.maxItems ? field.maxItems * (field.items.maxLength ?? 253) + field.maxItems : undefined} onChange={event => onChange({ ...values, [field.id]: event.target.value })} /><small>{text('每行一项，也可以用逗号分隔。', 'Enter one item per line or separate items with commas.')}</small></>
         : !field.supported ? <span role="alert">{text('此输入类型需要宿主支持：', 'This input type requires host support: ')}{field.type}</span>
           : field.enum ? <select value={values[field.id] ?? field.default ?? ''} disabled={disabled} required={field.required} onChange={event => onChange({ ...values, [field.id]: event.target.value })}><option value="">{text('请选择', 'Select')}</option>{field.enum.map((value: any) => <option key={String(value)} value={String(value)}>{String(value)}</option>)}</select>
             : field.type === 'boolean' ? <input type="checkbox" checked={values[field.id] ?? field.default ?? false} disabled={disabled} onChange={event => onChange({ ...values, [field.id]: event.target.checked })} />
@@ -114,12 +116,17 @@ function toolInput(schema: NativeSchema, values: Record<string, any>) {
   const result: Record<string, any> = {}, required = new Set(schema.required ?? [])
   for (const [id, descriptor] of Object.entries(schema.properties ?? {}) as [string, any][]) {
     if (descriptor.type === 'array' && descriptor.items?.type === 'string') {
-      const items = values[id] ?? descriptor.default
-      if (items === undefined || Array.isArray(items) && items.length === 0) {
-        if (required.has(id)) throw new Error(`INPUT_REQUIRED: ${descriptor.title ?? id}`)
+      let items = values[id] ?? descriptor.default
+      if (typeof items === 'string') items = items.split(/[\r\n,，、]+/).map((value: string) => value.trim()).filter(Boolean)
+      if (items === undefined) {
+        if (required.has(id) || descriptor.minItems > 0) throw new Error(`INPUT_REQUIRED: ${descriptor.title ?? id}`)
         continue
       }
       if (!Array.isArray(items) || descriptor.minItems !== undefined && items.length < descriptor.minItems || descriptor.maxItems !== undefined && items.length > descriptor.maxItems || items.some((item: unknown) => typeof item !== 'string' || descriptor.items.minLength !== undefined && item.length < descriptor.items.minLength || descriptor.items.maxLength !== undefined && item.length > descriptor.items.maxLength || descriptor.items.enum && !descriptor.items.enum.includes(item))) throw new Error(`INPUT_INVALID: ${descriptor.title ?? id}`)
+      if (items.length === 0) {
+        if (required.has(id) || descriptor.minItems > 0) throw new Error(`INPUT_REQUIRED: ${descriptor.title ?? id}`)
+        continue
+      }
       result[id] = items
     } else {
       Object.assign(result, formInput({ properties: { [id]: descriptor }, required: required.has(id) ? [id] : [] }, values))

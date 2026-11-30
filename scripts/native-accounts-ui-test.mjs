@@ -18,7 +18,7 @@ const require = createRequire(import.meta.url)
 const playwright = loadPlaywright() ?? (() => { try { return require('D:/Cache/npm-global/node_modules/playwright') } catch { return null } })()
 const quiet = { warn() {}, info() {}, log() {} }
 const secret = 'synthetic-native-ui-key-never-a-personal-credential'
-const scope = { packageId: 'fixture-native-ui', providerId: 'fixture-native-ui' }
+const scope = { packageId: 'tools-search1api', providerId: 'search1api' }
 
 test('native input, URL, scope and submitted-secret error handling', async () => {
   const schema = { properties: { key: { type: 'string' }, enabled: { type: 'boolean' }, limit: { type: 'integer' }, choice: { type: 'string', enum: ['a', 'b'] } }, required: ['key'] }
@@ -31,7 +31,7 @@ test('native input, URL, scope and submitted-secret error handling', async () =>
   assert.equal(presentationUrl('https://login.example.com/device?state=bound'), 'https://login.example.com/device?state=bound')
   const session = { transactionId: 'fixture', nonce: 'bound-nonce', callbackUri: 'ofm://callback', privateState: secret }
   assert.deepEqual(sessionParams(session), { transactionId: 'fixture', nonce: 'bound-nonce', callbackUri: 'ofm://callback' })
-  assert.equal(publicModelId(scope, { id: 'provider/model' }), 'subscription:native:fixture-native-ui:fixture-native-ui:provider%2Fmodel')
+  assert.equal(publicModelId(scope, { id: 'provider/model' }), 'subscription:native:tools-search1api:search1api:provider%2Fmodel')
   assert.notEqual(accountKey({ ...scope, accountId: 'a' }), accountKey({ ...scope, accountId: 'b' }))
   assert.equal(importKindFor({ inputSchema: { properties: { selection: { 'x-ofm-importKind': 'cli' } } } }), 'cli')
   assert.equal(importKindFor({}), 'desktop')
@@ -75,8 +75,12 @@ test('native account UI runs through actual standalone APIs and persists account
     Object.assign(manifest, { id: scope.packageId, name: 'Synthetic native UI', version: '1.0.0', permissions: { network: [origin, 'https://login.fixture.example'], secrets: [], storage: false } })
     manifest.contributes.providers = [{ id: scope.providerId, name: 'Synthetic native UI', operationKinds: ['chat'], authMethods: methods,
       actions: [{ id: 'checkin', label: 'Fixture check-in', kind: 'checkin', inputSchema: { type: 'object', properties: {} }, outputSchema: { type: 'object' }, idempotent: true, reentrant: false, sideEffects: ['synthetic-checkin'] }] }]
+    manifest.contributes.tools = [{ id: 'search', name: 'Fixture search', description: 'Synthetic Search1API form regression', inputSchema: { type: 'object', properties: {
+      query: { type: 'string', title: 'Search query', minLength: 1, maxLength: 5000 },
+      includeSites: { type: 'array', title: 'Include sites', items: { type: 'string', minLength: 1, maxLength: 253 }, maxItems: 20 },
+    }, required: ['query'], additionalProperties: false }, permissions: ['tools.execute'], accountRequired: true, idempotent: true }]
     const sourceDirectory = path.join(directory, scope.packageId); fs.mkdirSync(sourceDirectory)
-    fs.writeFileSync(path.join(sourceDirectory, 'main.mjs'), `export function createPlugin(){return {providers:{'${scope.providerId}':{'request.prepare'(input){return {requestId:input.requestId,transport:'sse',url:${JSON.stringify(origin + '/chat')},method:'POST',body:input.input,credentialRef:input.extensions.ofmCredentialRef,responseProtocol:'openai-chat'}}}}}}`)
+    fs.writeFileSync(path.join(sourceDirectory, 'main.mjs'), `export function createPlugin(){return {providers:{'${scope.providerId}':{'request.prepare'(input){return {requestId:input.requestId,transport:'sse',url:${JSON.stringify(origin + '/chat')},method:'POST',body:input.input,credentialRef:input.extensions.ofmCredentialRef,responseProtocol:'openai-chat'}}}},tools:{search:{call({input}){return {query:input.query,includeSites:input.includeSites??[]}}}}}}`)
     fs.writeFileSync(path.join(sourceDirectory, 'ofm-plugin.json'), JSON.stringify(manifest))
     fs.writeFileSync(path.join(sourceDirectory, 'LICENSE'), 'MIT synthetic fixture only\n')
     fs.writeFileSync(path.join(sourceDirectory, 'NOTICE'), 'Synthetic fixture, no real upstream validation\n')
@@ -84,7 +88,7 @@ test('native account UI runs through actual standalone APIs and persists account
     const { buildPackage, verifyArtifact } = await import(pathToFileURL(path.resolve(root, '../ofm-extensions/scripts/artifact-lib/index.mjs')).href)
     const artifact = buildPackage({ sourceDirectory, artifactsRoot: path.join(directory, 'artifacts') }), checked = verifyArtifact(artifact.path)
     const complete = () => ({ state: 'completed', credential: { secrets: { access: secret } } })
-    const nativeCandidate = { id: 'fixture-native-ui', purpose: 'product', environment: {}, authHost: { browser: { open: async () => {} } },
+    const nativeCandidate = { id: 'fixture-native-ui', purpose: 'product', environment: {}, permissionGrants: { 'tools-search1api': ['tools.execute'] }, authHost: { browser: { open: async () => {} } },
       selectImport({ packageId, kind, value }) { importCalls++; assert.equal(packageId, scope.packageId); assert.equal(kind, 'cli'); assert.deepEqual(value, { config: { fixture: true }, keys: { access: secret } }); selectedImport = 'synthetic-import-selection'; return { selection: selectedImport, expiresAt: Date.now() + 900000, source: 'uploaded-json' } },
       snapshot: { contract: 'ofm-native-mechanism/1', packages: [{ root: path.join(artifact.path, 'files'), manifest: checked.runtime.manifest, files: checked.runtime.files, artifactDigest: checked.descriptor.digest, runtimeContentSha256: checked.descriptor.runtimeContentSha256, enabled: true }] },
       trustedProviders: [{ ...scope, artifactDigest: checked.descriptor.digest,
@@ -183,6 +187,25 @@ test('native account UI runs through actual standalone APIs and persists account
     await page.getByText('操作完成', { exact: true }).waitFor()
     const saved = await page.evaluate(async () => (await (await fetch('/api/management/native/rpc', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ method: 'channels.list', params: {} }) })).json()).channels[0].accounts[0])
     assert.equal(saved.label, 'Synthetic UI account'); assert.deepEqual(saved.modelAllowlist, ['fixture/one'])
+    await page.getByRole('button', { name: '使用工具', exact: true }).waitFor()
+    const runSearch = async (separator, siteValues) => {
+      await page.getByRole('button', { name: '使用工具', exact: true }).click()
+      const queryInput = page.getByLabel('Search query')
+      try { await queryInput.fill('fixture query') }
+      catch { throw new Error(`Search tool form did not expose the expected query label: ${await page.locator('.native-tool-form').textContent()}`) }
+      const includeSites = page.getByLabel('Include sites', { exact: true })
+      await includeSites.fill(siteValues[0])
+      await includeSites.press(separator)
+      await includeSites.type(siteValues[1])
+      assert.equal(await includeSites.inputValue(), siteValues[0] + (separator === 'Enter' ? '\n' : ',') + siteValues[1])
+      await page.getByRole('button', { name: '执行工具', exact: true }).click()
+      const resultNode = page.locator('[aria-label="工具调用结果"] pre')
+      await resultNode.waitFor({ state: 'visible' })
+      const result = await resultNode.textContent()
+      assert.deepEqual(JSON.parse(result), { query: 'fixture query', includeSites: siteValues })
+    }
+    await runSearch('Enter', ['alpha.invalid', 'beta.invalid'])
+    await runSearch(',', ['alpha.invalid', 'beta.invalid'])
     await page.locator('.native-model-row').filter({ hasText: 'Fixture One' }).getByRole('button', { name: '测试调用' }).click()
     await page.getByText('native-ui-fixture-answer', { exact: true }).waitFor()
     assert.equal(upstreamCalls, 1)
