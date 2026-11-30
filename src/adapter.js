@@ -567,7 +567,7 @@ export class FreeModelAdapter {
     const sessionSeed = typeof options.purpose === 'string' && options.purpose.trim() !== ''
       ? `${options.purpose.trim()}:${options.sessionId ?? 'global'}`
       : options.sessionId
-    const session = sessionForConversation(sessionSeed)
+    const session = (this.deps.sessionForConversation ?? sessionForConversation)(sessionSeed)
     // A turn without a conversation id lands on the reserved "global" session,
     // shared by every such turn on this machine. Minting a fresh session per
     // id-less turn is not an option: the free lane accounts quota per session,
@@ -1024,7 +1024,7 @@ export class FreeModelAdapter {
         ...options, model: entry.id,
         resolveImage: this.deps.resolveImage,
         toolChoice: subscriptionToolChoice(options.toolChoice, options.tools),
-        maxTokens: Math.min(options.maxTokens ?? entry.maxOutput, entry.maxOutput),
+        maxTokens: Number.isFinite(entry.maxOutput) ? Math.min(options.maxTokens ?? entry.maxOutput, entry.maxOutput) : options.maxTokens,
         messages: repairToolPairing(options.messages ?? []),
         // A combo chain records one logical turn for the whole chain; letting
         // the member record its own would count that turn twice.

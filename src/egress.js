@@ -1078,7 +1078,7 @@ async function socks5Connect(proxy, targetHost, targetPort, resolveAtProxy, onSo
     // Each stage consumes exactly the bytes of its message (parsed from
     // `head`) and pushes any bytes past the mark back — a coalesced TCP read
     // must not swallow the next stage.
-    const greeting = await readUntil(socket, DIAL_TIMEOUT_MS, 'socks5 greeting', buffer => (buffer.length < 2 ? null : 2 + buffer[1]))
+    const greeting = await readUntil(socket, DIAL_TIMEOUT_MS, 'socks5 greeting', buffer => (buffer.length >= 2 ? 2 : null))
     if (greeting.rest.length > 0) socket.unshift(greeting.rest)
     if (greeting.head[0] !== 0x05) throw new Error(`the socks5 proxy answered version ${greeting.head[0] ?? 'nothing'}`)
     const selected = greeting.head[1]

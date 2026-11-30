@@ -1,5 +1,6 @@
 node_modules/
 dist/
+!/src/plugin-platform/dist/
 *.log
 *.tgz
 .DS_Store
@@ -49,3 +50,18 @@ _audit/
 # src/o2a/assets/ are what ships, and docs/opencode-assets.md records their
 # provenance and per-file digests.
 .build-cache/
+
+# Local triage scratch: 52 MB of issue investigation notes.
+.triage/
+.tmp-eq/
+.open-issues-full.json
+
+# Control-pack working notes, not product source.
+工程控制/
+
+# Native bundle runtime state. The bundles themselves are rebuilt from the
+# extension artifacts; journals, locks and staging are transaction scratch.
+vendor/ofm-native/_journals/
+vendor/ofm-native/_locks/
+vendor/ofm-native/_staging/
+vendor/ofm-native/bundles/

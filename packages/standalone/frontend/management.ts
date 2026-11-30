@@ -24,14 +24,15 @@ function redact(value: string, body: unknown): string {
  * 但反馈页的 401 是"GitHub 登录失效"，不是"管理会话失效" —— 那种情况踢到登录页会
  * 让用户丢掉已经写好的反馈正文，而重连 GitHub 本来只需要在页面里点一下。
  */
-export async function management<T>(path: string, body?: unknown, signal?: AbortSignal, options?: { signOutOn401?: boolean }): Promise<T> {
+export async function management<T>(path: string, body?: unknown, signal?: AbortSignal, options?: { signOutOn401?: boolean; timeoutMs?: number }): Promise<T> {
+  const timeout = AbortSignal.timeout(options?.timeoutMs ?? 30000)
   const response = await fetch(`/api/management${path}`, {
     method: body === undefined ? 'GET' : 'POST',
     credentials: 'same-origin',
     cache: 'no-store',
     headers: { 'x-ofm-lang': getLocale(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   })
   if (response.status === 401 && options?.signOutOn401 !== false) window.dispatchEvent(new CustomEvent('ofm:unauthorized'))
   const value = await response.json().catch(() => { throw new Error(t.format('manage.invalidResponse', { status: response.status })) })

@@ -1,0 +1,81 @@
+/** Product seam only: inert signed fixture bytes; no official release or executable is fetched. */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
+import { createOptionalWorkbench } from '../product.mjs'
+import { LATEST_URL, assetName } from '../source.mjs'
+
+const digest = bytes => createHash('sha256').update(bytes).digest('hex')
+const errorCode = code => error => error.code === code && error.message === code
+function workspace(t) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-optional-product-'))
+  const hosts = []
+  t.after(async () => {
+    for (const host of hosts) await host.close()
+    assert.equal(path.dirname(directory).toLowerCase(), path.resolve(os.tmpdir()).toLowerCase())
+    assert.ok(path.basename(directory).startsWith('ofm-optional-product-'))
+    fs.rmSync(directory, { recursive: true, force: true })
+  })
+  return { directory, open(options = {}) { const host = createOptionalWorkbench({ dataDir: directory, ...options }); hosts.push(host); return host } }
+}
+
+test('constructing and closing an unused product adapter does no IO; malformed public input cannot open storage', async t => {
+  const env = workspace(t), host = env.open()
+  assert.deepEqual(fs.readdirSync(env.directory), [])
+  await assert.rejects(host.dispatch('check', {}), errorCode('MAGPIE_EXPLICIT_DOWNLOAD_REQUIRED'))
+  await assert.rejects(host.dispatch('check', { action: 'download', url: 'https://untrusted.invalid' }), errorCode('MAGPIE_INVALID_INPUT'))
+  await assert.rejects(host.dispatch('download', { action: 'download', planId: '../path' }), errorCode('MAGPIE_PLAN_INVALID'))
+  for (const action of ['toString', 'constructor', '__proto__', 'withConnection', 'snapshot', 'close', null, {}]) {
+    await assert.rejects(host.dispatch(action), errorCode('MAGPIE_INVALID_INPUT'))
+  }
+  await assert.rejects(host.withConnection({}), errorCode('MAGPIE_INVALID_INPUT'))
+  assert.deepEqual(fs.readdirSync(env.directory), [])
+  await host.close()
+  assert.deepEqual(fs.readdirSync(env.directory), [])
+  await assert.rejects(host.snapshot(), errorCode('MAGPIE_CLOSED'))
+})
+
+test('status is local-only; download stays bytes-only without reviewed trust and restart never auto-enables it', { timeout: 30000 }, async t => {
+  const env = workspace(t), requests = [], binary = Buffer.from('Inert optional-product fixture; never execute.\n')
+  const filename = assetName('win32-x64'), base = 'https://github.com/yetone/magpie-releases/releases/download/v9.8.7/'
+  const sums = Buffer.from(`${digest(binary)}  ${filename}\n`), pair = generateKeyPairSync('ed25519')
+  const signature = Buffer.from(sign(null, Buffer.concat([Buffer.from('magpie release 9.8.7\n'), sums]), pair.privateKey).toString('base64') + '\n')
+  const files = new Map([[filename, binary], ['SHA256SUMS', sums], ['SHA256SUMS.sig', signature]])
+  const metadata = Buffer.from(JSON.stringify({ id: 9001, tag_name: 'v9.8.7', draft: false, prerelease: false, assets: [...files].map(([name, bytes], index) => ({ id: index + 1, name, size: bytes.length, digest: `sha256:${digest(bytes)}`, browser_download_url: base + name })) }))
+  const request = async url => {
+    requests.push(url)
+    const bytes = url === LATEST_URL ? metadata : files.get(url.slice(base.length))
+    assert.ok(bytes)
+    return { status: 200, headers: new Headers({ 'content-length': String(bytes.length) }), body: (async function* () { yield bytes })(), cancel() {} }
+  }
+  let launches = 0
+  const managerOptions = { platform: 'win32-x64', request, launcher: { async start() { launches++; throw new Error('fixture must never launch') } } }
+  const host = env.open({ managerOptions })
+  const empty = await host.snapshot()
+  assert.equal(empty.status.state, 'uninstalled'); assert.equal(empty.readiness.reason, 'MAGPIE_NOT_INSTALLED')
+  let connected = false
+  await assert.rejects(host.withConnection(() => { connected = true }), errorCode('MAGPIE_NOT_READY'))
+  assert.equal(connected, false)
+  assert.equal(requests.length, 0)
+  const checked = await host.dispatch('check', { action: 'download' })
+  assert.equal(requests.length, 1); assert.equal(checked.plan.tag, 'v9.8.7')
+  const downloaded = await host.dispatch('download', { action: 'download', planId: checked.plan.planId })
+  assert.equal(downloaded.status.installed, 1); assert.equal(downloaded.status.ready, false)
+  assert.equal(downloaded.versions[0].readiness, 'READY_BYTES_ONLY')
+  assert.equal(downloaded.readiness.reason, 'MAGPIE_SIGNATURE_TRUST_MISSING')
+  assert.ok(!JSON.stringify(downloaded).includes(env.directory))
+  assert.equal(launches, 0)
+  await assert.rejects(host.dispatch('enable', { version: downloaded.versions[0].id }), errorCode('MAGPIE_SIGNATURE_TRUST_MISSING'))
+  assert.equal(launches, 0)
+  await host.close()
+  const restored = env.open({ managerOptions }), requestCount = requests.length
+  const status = await restored.snapshot()
+  assert.equal(requests.length, requestCount); assert.equal(status.status.enabled, false); assert.equal(status.status.ready, false)
+  assert.equal(status.versions[0].id, downloaded.versions[0].id)
+  const removed = await restored.dispatch('remove', { version: status.versions[0].id, purgeData: false })
+  assert.equal(removed.result.dataRetained, true)
+  assert.equal(removed.status.installed, 0)
+})

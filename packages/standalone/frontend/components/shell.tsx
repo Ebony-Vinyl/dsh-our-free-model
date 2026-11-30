@@ -32,6 +32,7 @@ const CORE_NAVIGATION: NavGroup[] = [
     { id: 'library', name: t('nav.library'), icon: LibraryBig },
   ] },
   { label: t('nav.groupChannels'), items: [
+    { id: 'native', name: locale() === 'en' ? 'Native accounts' : '原生账户', icon: ShieldCheck },
     { id: 'providers', name: t('nav.providers'), icon: PanelsTopLeft },
     { id: 'routing', name: t('nav.routing'), icon: Route },
     { id: 'channels', name: t('nav.channels'), icon: Network },

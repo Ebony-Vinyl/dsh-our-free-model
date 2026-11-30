@@ -137,7 +137,7 @@ check('signed engine packages fit without raising the ordinary file size limit',
     assert.throws(() => parseManifest(manifestOf({ files: [...manifestOf().files, { ...engine, path }] })), /size/)
   }
   assert.throws(() => parseManifest(manifestOf({ files: [...manifestOf().files, { ...engine, size: 128 * 1024 * 1024 + 1 }] })), /size/)
-  const tooMany = [...files, ...Array.from({ length: 39 }, (_, i) => ({ path: `src/extra-${i}.js`, sha256: 'e'.repeat(64), size: 10 }))]
+  const tooMany = [...files, ...Array.from({ length: 423 }, (_, i) => ({ path: `src/extra-${i}.js`, sha256: 'e'.repeat(64), size: 10 }))]
   assert.throws(() => parseManifest(manifestOf({ files: tooMany })), /cap/)
 })
 check('manifest base must stay manifest-relative (issue #19)', () => {
