@@ -253,6 +253,20 @@ await checkAsync('raw failure falls back to CDN at the same SHA without re-resol
   assert.equal(fixture.calls.some(call => call.url === rawSource || call.url === cdnSource), false)
 })
 
+// The size cap guards memory before parseManifest ever runs, so it has to
+// measure bytes like every other cap in this file. text.length counts UTF-16
+// code units, and a notes field written in three-byte script fits well under
+// 256k code units while quietly carrying more than 256k bytes.
+await checkAsync('a manifest over the byte budget is rejected even when its code units fit', async () => {
+  const bloated = manifestOf({ notes: '备'.repeat(100_000) })
+  const fixture = snapshotFetch({ source: rawSnapshot, manifest: bloated })
+  await assert.rejects(
+    () => downloadManifest([rawSource], { fetchImpl: fixture.fetchImpl, verifyKey: TEST_PUBLIC_KEY }),
+    /manifest too large/,
+    'a 300k-byte notes field must not pass a 256k limit just because its code units fit',
+  )
+})
+
 // The resolver asks GitHub for the bare-SHA media type: the default JSON
 // envelope carries the commit's full patch list, and a big merge's envelope
 // blew past the snapshot size cap — every update check failed against exactly
