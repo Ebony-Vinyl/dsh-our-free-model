@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, Check, CircleAlert, ExternalLink, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react'
 import { Badge, Button, Card, Input } from './components/ui'
@@ -22,9 +22,25 @@ const pagesRequest = async (path: string, body?: unknown, signal?: AbortSignal) 
   }
   return value
 }
-const NativePages = lazy(() => import('ofm-shared-client').then(({ shared }) => ({ default: () => {
+interface NativePageRefresh { disabledPackageIds: string[]; refreshRevision: number; refreshError: string }
+
+const NativePages = lazy(() => import('ofm-shared-client').then(({ shared }) => ({ default: ({ disabledPackageIds, refreshRevision, refreshError }: NativePageRefresh) => {
   const t = bindT((key: string) => shared.DICT[getLocale()][key] ?? key)
-  return <div className="ofm_root"><shared.NativeExtensionPagesPanel t={t} request={pagesRequest} uiBase="/api/management" /></div>
+  const root = useRef<HTMLDivElement>(null), handledRevision = useRef(0)
+  const disabledKey = disabledPackageIds.join('|'), refreshLabel = t('nativePages.refresh'), closeLabel = t('nativePages.close')
+  useEffect(() => {
+    if (refreshRevision <= handledRevision.current) return
+    handledRevision.current = refreshRevision
+    const panel = root.current?.querySelector<HTMLElement>('[data-testid="native-extension-pages"]')
+    if (!panel) return
+    const frame = panel.querySelector<HTMLIFrameElement>('iframe[title]')
+    const openPackageId = frame?.title.split(' / ')[0]
+    if (!refreshError && openPackageId && disabledPackageIds.includes(openPackageId)) {
+      Array.from(panel.querySelectorAll('button')).find(button => button.textContent?.trim() === closeLabel)?.click()
+    }
+    Array.from(panel.querySelectorAll('button')).find(button => button.textContent?.trim() === refreshLabel)?.click()
+  }, [closeLabel, disabledKey, disabledPackageIds, refreshError, refreshLabel, refreshRevision])
+  return <div className="ofm_root" ref={root}><shared.NativeExtensionPagesPanel t={t} request={pagesRequest} uiBase="/api/management" /></div>
 } })))
 
 const middlewarePackages = [
@@ -41,15 +57,18 @@ const middlewareVisibilityKey = (status?: NativeHostStatus) => {
   return [...new Set(manager.packages.filter(row => row.enabled === false && middlewarePackages.some(([id]) => id === row.id)).map(row => row.id))].sort().join('|')
 }
 
-function NativeMiddlewareStatus({ onVisibilityChange }: { onVisibilityChange(key: string): void }) {
+function NativeMiddlewareStatus({ onPageStatus }: { onPageStatus(disabledPackageIds: string[], refreshRevision: number, error: string): void }) {
   const { data, error, loading, reload } = useManagementResource<NativeHostStatus>('/native/status', true)
+  const [refreshRevision, setRefreshRevision] = useState(0)
   const packageManager = data?.packagesManager
   const packageRows = packageManager?.enabled === true && Array.isArray(packageManager.packages) ? packageManager.packages : undefined
   const middlewareRows = (packageRows ?? []).filter(row => middlewarePackages.some(([id]) => id === row.id))
   const visibilityKey = middlewareVisibilityKey(data)
-  useEffect(() => { onVisibilityChange(visibilityKey) }, [onVisibilityChange, visibilityKey])
+  const disabledPackageIds = useMemo(() => visibilityKey ? visibilityKey.split('|') : [], [visibilityKey])
+  useEffect(() => { onPageStatus(disabledPackageIds, refreshRevision, error) }, [error, onPageStatus, refreshRevision, visibilityKey])
+  const refreshStatus = async () => { await reload(); setRefreshRevision(value => value + 1) }
   return <Card className="native-middleware-status" aria-labelledby="native-middleware-status-title">
-    <div className="native-section-heading"><div><h2 id="native-middleware-status-title">{text('Middleware 页面状态', 'Middleware page status')}</h2><p>{text('状态来自原生宿主；禁用的页面不会出现在下方页面列表中。', 'Status comes from the native host. Disabled pages are omitted from the page list below.')}</p></div><Button variant="outline" disabled={loading} onClick={() => { void reload() }}><RefreshCw size={14} />{text('刷新状态', 'Refresh status')}</Button></div>
+    <div className="native-section-heading"><div><h2 id="native-middleware-status-title">{text('Middleware 页面状态', 'Middleware page status')}</h2><p>{text('状态来自原生宿主；禁用的页面不会出现在下方页面列表中。', 'Status comes from the native host. Disabled pages are omitted from the page list below.')}</p></div><Button variant="outline" disabled={loading} onClick={() => { void refreshStatus() }}><RefreshCw size={14} />{text('刷新状态', 'Refresh status')}</Button></div>
     {loading && !data && <p role="status">{text('正在读取宿主状态…', 'Reading host status…')}</p>}
     {error && <p className="native-error" role="alert"><CircleAlert size={15} />{text('读取 middleware 状态失败：', 'Could not read middleware status: ')}{error}</p>}
     {data && !packageRows && <p className="native-note" role="status">{packageManager?.enabled === false ? text('当前宿主未启用原生包管理器，无法判断这些 middleware 包是否停用。', 'Native package management is disabled on this host, so middleware package enablement cannot be determined.') : text('宿主当前未提供原生包安装状态。', 'The host did not provide native package installation status.')}</p>}
@@ -377,8 +396,12 @@ function NativeAccountPanel({ channel, account, host, onChanged, onLogin, onAcco
 
 export function NativeAccounts({ host }: { host: Host }) {
   const [channels, setChannels] = useState<NativeChannel[]>([]), [selected, setSelected] = useState(''), [selectedAccount, setSelectedAccount] = useState('')
-  const [nativePagesKey, setNativePagesKey] = useState('')
-  const updateNativePagesKey = useCallback((key: string) => setNativePagesKey(current => current === key ? current : key), [])
+  const [nativePageStatus, setNativePageStatus] = useState<NativePageRefresh>({ disabledPackageIds: [], refreshRevision: 0, refreshError: '' })
+  const updateNativePageStatus = useCallback((disabledPackageIds: string[], refreshRevision: number, refreshError: string) => {
+    setNativePageStatus(current => current.refreshRevision === refreshRevision && current.refreshError === refreshError && current.disabledPackageIds.join('|') === disabledPackageIds.join('|')
+      ? current
+      : { disabledPackageIds, refreshRevision, refreshError })
+  }, [])
   const accountFilterRef = useRef<HTMLSelectElement>(null), restoreAccountFilterFocus = useRef(false)
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [login, setLogin] = useState<{ account?: NativeAccount }>()
   const live = useRef(true), request = useRef<AbortController | undefined>(undefined), generation = useRef(0)
@@ -464,8 +487,8 @@ export function NativeAccounts({ host }: { host: Host }) {
         ))}
       </div>
     )}
-    <NativeMiddlewareStatus onVisibilityChange={updateNativePagesKey} />
-    <Suspense fallback={<p role="status">{text('正在读取扩展页面…', 'Loading extension pages…')}</p>}><NativePages key={nativePagesKey} /></Suspense>
+    <NativeMiddlewareStatus onPageStatus={updateNativePageStatus} />
+    <Suspense fallback={<p role="status">{text('正在读取扩展页面…', 'Loading extension pages…')}</p>}><NativePages {...nativePageStatus} /></Suspense>
     {channel && login && <NativeLogin key={channelKey(channel)} channel={channel} account={login.account} onClose={() => setLogin(undefined)} onChanged={changed} />}
   </div>
 }

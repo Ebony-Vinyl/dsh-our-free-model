@@ -140,7 +140,7 @@ test('native account UI runs through actual standalone APIs and persists account
     await context.route('**/api/management/native/pages/assets/**', async route => {
       pageAssetsRequests++
       const packageId = JSON.stringify(openedPagePackage)
-      await route.fulfill({ contentType: 'text/html', body: `<!doctype html><script>setTimeout(() => parent.postMessage({type:'ofm:page:ready',packageId:${packageId},pageId:'settings'},'*'),25)</script>` })
+      await route.fulfill({ contentType: 'text/html', body: `<!doctype html><label>spaceId<input name="spaceId" value="saved-value"></label><script>setTimeout(() => parent.postMessage({type:'ofm:page:ready',packageId:${packageId},pageId:'settings'},'*'),25)</script>` })
     })
     const noSponsor = () => { if (window.top !== window) return; const day = new Date(); localStorage.setItem('ofm.sponsor.last-shown.v1', `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`) }
     await context.addInitScript(noSponsor)
@@ -163,6 +163,8 @@ test('native account UI runs through actual standalone APIs and persists account
     const openedFrame = page.locator('iframe[title="middleware-nowledge-mem / settings"]')
     await openedFrame.waitFor({ state: 'visible' })
     const openedFrameSrc = await openedFrame.getAttribute('src')
+    const spaceIdInput = page.frameLocator('iframe[title="middleware-nowledge-mem / settings"]').locator('[name="spaceId"]')
+    await spaceIdInput.fill('unsaved-space-id')
     assert.ok(pageAssetsRequests > 0, 'controlled middleware iframe assets route must be used')
     const sameStateListCount = pagesListCalls.length, beforeSameStateRefresh = middlewareStatusCalls
     const statusRefresh = page.getByRole('button', { name: '刷新状态', exact: true })
@@ -173,9 +175,11 @@ test('native account UI runs through actual standalone APIs and persists account
     }
     await page.waitForFunction(() => { const button = document.querySelector('.native-middleware-status button'); return !!button && !button.disabled })
     assert.ok(middlewareStatusCalls > beforeSameStateRefresh)
-    assert.equal(pagesListCalls.length, sameStateListCount, 'refreshing an unchanged disabled status must not remount the pages panel')
+    for (let attempt = 0; attempt < 100 && pagesListCalls.length < sameStateListCount + middlewareIds.length; attempt++) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(pagesListCalls.length, sameStateListCount + middlewareIds.length, 'status refresh must update the page list without remounting its open view')
     assert.equal(pageCloseCalls, 0, 'refreshing an unchanged status must keep the open middleware page alive')
     assert.equal(await openedFrame.getAttribute('src'), openedFrameSrc)
+    assert.equal(await spaceIdInput.inputValue(), 'unsaved-space-id')
     controlledMiddlewareStatus = { packages: middlewareIds.map(id => ({ id, state: 'ready' })), packagesManager: { enabled: true, packages: [
       { id: 'middleware-nowledge-mem', enabled: true }, { id: 'middleware-aelios', enabled: false }, { id: 'middleware-respire-memory' },
     ] } }
@@ -189,8 +193,25 @@ test('native account UI runs through actual standalone APIs and persists account
     assert.ok(pagesListCalls.slice(beforeChangedStateListCount).includes('middleware-nowledge-mem'))
     assert.ok(pagesListCalls.slice(beforeChangedStateListCount).includes('middleware-respire-memory'), 'unknown enabled status must remain queryable and visible')
     assert.ok(!pagesListCalls.slice(beforeChangedStateListCount).includes('middleware-aelios'), 'only explicit enabled=false may filter a middleware page')
-    assert.ok(pageCloseCalls >= 1, 'changing the explicitly disabled package set must close a page that is no longer available')
+    assert.equal(pageCloseCalls, 0, 'disabling Aelios must not close the open Nowledge page')
+    assert.equal(await openedFrame.getAttribute('src'), openedFrameSrc)
+    assert.equal(await spaceIdInput.inputValue(), 'unsaved-space-id', 'disabling another package must preserve unsaved settings input')
     assert.equal(await page.locator('.native-middleware-row').filter({ hasText: 'middleware-respire-memory' }).getByText('状态未知', { exact: true }).count(), 1)
+    controlledMiddlewareStatus = { packages: middlewareIds.map(id => ({ id, state: 'ready' })), packagesManager: { enabled: true, packages: [
+      { id: 'middleware-nowledge-mem', enabled: false }, { id: 'middleware-aelios', enabled: false }, { id: 'middleware-respire-memory' },
+    ] } }
+    const beforeCurrentDisabledRefresh = middlewareStatusCalls, beforeCurrentDisabledLists = pagesListCalls.length
+    await statusRefresh.click()
+    await openedFrame.waitFor({ state: 'detached' })
+    await pageAction('middleware-nowledge-mem').waitFor({ state: 'detached' })
+    await pageAction('middleware-respire-memory').waitFor({ state: 'visible' })
+    for (let attempt = 0; attempt < 100 && (middlewareStatusCalls <= beforeCurrentDisabledRefresh || pageCloseCalls < 1 || pagesListCalls.length < beforeCurrentDisabledLists + 1); attempt++) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.ok(middlewareStatusCalls > beforeCurrentDisabledRefresh)
+    assert.equal(pageCloseCalls, 1, 'disabling the currently open package must close its settings view')
+    assert.equal(pagesListCalls.length, beforeCurrentDisabledLists + 1)
+    assert.ok(pagesListCalls.slice(beforeCurrentDisabledLists).includes('middleware-respire-memory'))
+    assert.ok(!pagesListCalls.slice(beforeCurrentDisabledLists).includes('middleware-nowledge-mem'))
+    assert.equal(await openedFrame.count(), 0)
     const add = async methodId => { await page.getByRole('button', { name: '添加账户', exact: true }).click(); await page.getByRole('combobox', { name: '登录方式' }).selectOption(methodId) }
     await add('blocking')
     await page.getByRole('button', { name: '开始登录', exact: true }).click()
