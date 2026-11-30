@@ -59,6 +59,15 @@ window.__ModuleLoader__.load({
         'atlas.accounts': '订阅账号',
         'atlas.resources': '资源库与可选工作台',
         'atlas.nativePages': '原生扩展页面',
+        'atlas.nativePermissionTitle': '当前会话无权查看原生扩展页面',
+        'atlas.nativePermissionHint': '请重新载入有权限的宿主会话，或返回插件中心继续管理扩展。',
+        'atlas.nativeUnsupportedTitle': '宿主未开放原生扩展页面',
+        'atlas.nativeUnsupportedHint': '当前 DSH 版本或运行方式不支持此页面。可返回插件中心查看扩展状态。',
+        'atlas.nativeRequestFailedTitle': '无法打开原生扩展页面',
+        'atlas.nativeRequestFailedHint': '宿主没有返回可用页面。可以重试，或返回插件中心查看扩展状态。',
+        'atlas.nativeRetry': '重新检查',
+        'atlas.nativeSessionReload': '重新载入会话',
+        'atlas.nativeCode': '底层状态',
         'atlas.legacyPage': '当前宿主无法直接打开此扩展页面',
         'atlas.legacyPageHint': '可在插件中心管理该扩展。页面的可用性取决于扩展与宿主提供的能力。',
         'atlas.nativePageFrame': '扩展页面 · {name}',
@@ -349,7 +358,7 @@ window.__ModuleLoader__.load({
         'settings.failed': '设置未保存',
         'forward.running': '正在监听',
         'forward.stopped': '未启用',
-        'forward.baseUrl': 'API 基础地址',
+        'forward.baseUrl': 'API 基础地址（Base URL）',
         'forward.key': 'API 密钥',
         'forward.show': '显示',
         'forward.hide': '隐藏',
@@ -704,7 +713,7 @@ window.__ModuleLoader__.load({
         'free.tankLabel': '免费池可选占比',
         'free.tankNote': '水位 = 未受限可选模型 / 总数（{selectable}/{total}）；未探测计为候选，不代表实测成功率。',
         'free.tankEmpty': '免费池暂未发现模型。',
-        'free.statHint': '五格状态计数相加 = 匿名免费与 Kilo 模型总数（{total}）；仅列出但未测试的模型计入「未探测」。',
+        'free.statHint': '当前展示 {total} 个匿名免费与 Kilo 模型；已探测 {known} 个，未探测 {unknown} 个。未探测不等于不可用。',
         'free.sources': '匿名免费 {anonymous} · Kilo {kilo}',
         'eac.title': 'EAC 模型',
         'eac.sub': '桌面端协付渠道：GitHub 登录并 star 本仓库后解锁，与免费车道互不影响。',
@@ -893,7 +902,7 @@ window.__ModuleLoader__.load({
         'gw.bindLocal': '仅本机（127.0.0.1）',
         'gw.bindLan': '局域网（0.0.0.0）',
         'gw.relayPort': '端口',
-        'gw.relayUrl': 'API 基础地址',
+        'gw.relayUrl': 'API 基础地址（Base URL）',
         'gw.relayKey': '中继密钥',
         'gw.rotate': '轮换',
         'gw.relayNote': '中继只放行模型接口（/v1/*），并要求携带中继密钥；局域网绑定意味着同网段的设备都能访问到这个端口。',
@@ -991,7 +1000,7 @@ window.__ModuleLoader__.load({
         'sub.paste': '粘贴 JSON',
         'sub.upload': '选择文件',
         'sub.key': 'API 密钥',
-        'sub.baseUrl': 'API 基础地址',
+        'sub.baseUrl': 'API 基础地址（Base URL）',
         'sub.format': '接口协议',
         'sub.import': '确认导入',
         'sub.cancel': '取消',
@@ -1064,7 +1073,7 @@ window.__ModuleLoader__.load({
         'agg.keyKeep': '留空保持当前 Key 不变；要删除请用下面的清除按钮。',
         'agg.keyClear': '清除已保存的 Key',
         'agg.keyClearWarn': '清除后该提供商立即停止贡献模型，直到重新填入 Key。',
-        'agg.baseUrl': 'API 基础地址',
+        'agg.baseUrl': 'API 基础地址（Base URL）',
         'agg.baseUrlHint': '留空则使用注册表默认值。',
         'agg.baseUrlDefault': '注册表默认：{url}',
         'agg.baseUrlEnv': '也可用环境变量 {env} 覆盖',
@@ -1241,6 +1250,15 @@ window.__ModuleLoader__.load({
         'atlas.accounts': 'Subscription accounts',
         'atlas.resources': 'Library and optional workspace',
         'atlas.nativePages': 'Native extension pages',
+        'atlas.nativePermissionTitle': 'This session cannot view native extension pages',
+        'atlas.nativePermissionHint': 'Reload a host session with access, or return to the plugin center to manage the extension.',
+        'atlas.nativeUnsupportedTitle': 'Native extension pages are unavailable on this host',
+        'atlas.nativeUnsupportedHint': 'This DSH version or runtime does not support the page. Return to the plugin center to inspect the extension.',
+        'atlas.nativeRequestFailedTitle': 'Could not open the native extension page',
+        'atlas.nativeRequestFailedHint': 'The host did not return a usable page. Retry, or return to the plugin center to inspect the extension.',
+        'atlas.nativeRetry': 'Check again',
+        'atlas.nativeSessionReload': 'Reload session',
+        'atlas.nativeCode': 'Underlying status',
         'atlas.legacyPage': 'This host cannot open the extension page directly',
         'atlas.legacyPageHint': 'Manage the extension in the plugin center. Page availability depends on the extension and host capabilities.',
         'atlas.nativePageFrame': 'Extension page · {name}',
@@ -1885,7 +1903,7 @@ window.__ModuleLoader__.load({
         'free.tankLabel': 'Selectable free-pool models',
         'free.tankNote': 'Water = unblocked candidates / total ({selectable}/{total}); untested models remain candidates, not verified successes.',
         'free.tankEmpty': 'No models have been discovered in this free pool.',
-        'free.statHint': 'The five status counts add up to all anonymous free and Kilo models ({total}); listed but untested models are counted as not probed.',
+        'free.statHint': 'Showing {total} anonymous free and Kilo models: {known} probed and {unknown} not probed. Not probed does not mean unavailable.',
         'free.sources': 'Anonymous free {anonymous} · Kilo {kilo}',
         'eac.title': 'EAC models',
         'eac.sub': 'The desktop co-paid lane: unlocked by a GitHub login plus a star, independent of the free lane.',
@@ -3429,16 +3447,15 @@ window.__ModuleLoader__.load({
 .ofm_root[data-ofm-effects="off"]::before{content:none}
 .ofm_root[data-ofm-effects="off"],
 .ofm_root[data-ofm-effects="off"] :not(.ofm_tank):not(.ofm_tank *){
- backdrop-filter:none!important;-webkit-backdrop-filter:none!important;filter:none!important;
- animation:none!important;transition:none!important;will-change:auto!important;
+ backdrop-filter:none!important;-webkit-backdrop-filter:none!important;filter:none!important;will-change:auto!important;
 }
 .ofm_root[data-ofm-effects="off"] :not(.ofm_tank):not(.ofm_tank *)::before,
 .ofm_root[data-ofm-effects="off"] :not(.ofm_tank):not(.ofm_tank *)::after{
- animation:none!important;transition:none!important;filter:none!important;
+ filter:none!important;
 }
 .ofm_root[data-ofm-effects="off"] :is(.ofm_panel,.ofm_hero,.ofm_glass){background:var(--dsw-alias-bg-layer-2)!important}
 .ofm_root[data-ofm-effects="off"] :is(.ofm_recoglow,.ofm_recostarring){display:none!important}
-.ofm_root[data-ofm-effects="off"] :not(.ofm_tank):not(.ofm_tank *):is(:hover,:active){transform:none!important}
+.ofm_root[data-ofm-effects="off"] :is(.ofm_directory>*,.ofm_extgrid>.ofm_extcard,.ofm_extskel,.ofm_recocard,.ofm_recostar,.ofm_recogo,.ofm_recochip,.ofm_recomark,.ofm_newsitem,.ofm_subaccount){animation:none!important}
 .ofm_root[data-ofm-effects="off"] :is(.ofm_btn,.ofm_starbtn)::after{content:none!important}
 .ofm_tank[data-ofm-motion="off"] *{animation-play-state:paused!important}
 .ofm_root[data-ofm-active="false"] *,
@@ -3779,12 +3796,19 @@ window.__ModuleLoader__.load({
 .ofm_appearance h2{margin:0;font:var(--type-h2)}
 .ofm_appearance label:has(input[type=checkbox]){display:flex;align-items:center;gap:var(--s-2);min-block-size:var(--tap);cursor:pointer}
 .ofm_appearance input[type=checkbox]{accent-color:var(--accent)}
-.ofm_progress{display:grid;justify-items:start;gap:var(--s-2);width:100%;min-width:0;padding:var(--s-4);border-block:1px solid var(--line-2)}
-.ofm_progress progress{display:block;inline-size:100%;block-size:var(--s-2);accent-color:var(--accent)}
-.ofm_progress progress:indeterminate{appearance:none;background:var(--bg-4);border:none;border-radius:var(--r-1)}
-.ofm_progress progress:indeterminate::-webkit-progress-bar{background:var(--bg-4)}
+.ofm_progress{--ofm-progress-gap:var(--s-2,8px);--ofm-progress-pad:var(--s-4,16px);--ofm-progress-line:12px;
+  box-sizing:border-box;display:grid;justify-items:start;gap:var(--ofm-progress-gap);width:100%;min-width:0;
+  padding:var(--ofm-progress-pad);border-block:1px solid var(--line-2,currentColor)}
+.ofm_progress progress{display:block;box-sizing:border-box;inline-size:100%;block-size:max(var(--s-2,8px),var(--ofm-progress-line));
+  min-block-size:var(--ofm-progress-line);height:var(--ofm-progress-line);appearance:none;border:0;border-radius:var(--r-1,4px);
+  overflow:hidden;background:color-mix(in srgb,currentColor 18%,transparent);color:var(--accent,currentColor)}
+.ofm_progress progress::-webkit-progress-bar{background:color-mix(in srgb,currentColor 18%,transparent)}
+.ofm_progress progress::-webkit-progress-value{background:var(--accent,currentColor)}
+.ofm_progress progress::-moz-progress-bar{background:var(--accent,currentColor)}
+.ofm_progress progress:indeterminate{background:color-mix(in srgb,currentColor 18%,transparent)}
+.ofm_progress progress:indeterminate::-webkit-progress-bar{background:color-mix(in srgb,currentColor 18%,transparent)}
 .ofm_progress progress:indeterminate::-webkit-progress-value{animation:none}
-.ofm_progress>span{font:var(--type-label);color:var(--fg-2);font-variant-numeric:tabular-nums}
+.ofm_progress>span{font:var(--type-label);color:var(--fg-2,currentColor);font-variant-numeric:tabular-nums}
 .ofm_shell .ofm_dialog{
   box-sizing:border-box;position:fixed;inset:auto;top:12dvh;left:50%;margin:0;translate:-50% 0;transform:none;
   width:min(560px,calc(100% - var(--s-6)));max-width:none;max-height:76dvh;padding:var(--s-5);
@@ -3822,6 +3846,7 @@ window.__ModuleLoader__.load({
 @container ofm (width >= 840px){
   .ofm_shell .ofm_navtoggle{display:none}
   .ofm_shell .ofm_workspace{--gutter:var(--s-5)}
+.ofm_tabs[hidden]{display:none}
 }
 @container ofm (width >= 1100px){.ofm_shell .ofm_workspace{--gutter:var(--s-6)}}
 @container ofm (width < 720px){
@@ -3903,18 +3928,19 @@ window.__ModuleLoader__.load({
       const [state, setState] = useState({ status: 'loading', data: undefined, error: '' })
       const owner = useRef(null)
       const latest = useRef(null)
+      const generation = useRef(0)
       const run = useCallback(async () => {
         if (owner.current !== run) return
-        const request = {}
+        const request = { generation: ++generation.current }
         latest.current = request
         setState(current => ({ ...current, status: 'loading' }))
         try {
           const data = await loader()
-          if (latest.current === request) setState({ status: 'ready', data, error: '',
+          if (latest.current === request && generation.current === request.generation) setState({ status: 'ready', data, error: '',
             ...(retainSnapshot ? { syncedAt: Date.now() } : {}),
           })
         } catch (error) {
-          if (latest.current !== request) return
+          if (latest.current !== request || generation.current !== request.generation) return
           const httpStatus = error?.status
           const keep = retainSnapshot && httpStatus !== 401 && httpStatus !== 403
           setState(current => ({
@@ -3923,13 +3949,19 @@ window.__ModuleLoader__.load({
           }))
         }
       }, deps)
+      const invalidate = useCallback(() => {
+        if (owner.current === null) return
+        generation.current += 1
+        latest.current = null
+        setState({ status: 'loading', data: undefined, error: '' })
+      }, [])
       useEffect(() => {
         owner.current = run
         void run()
         // Cleanup owns manual reloads too, including callbacks retained by an old dependency set.
-        return () => { owner.current = null; latest.current = null }
+        return () => { owner.current = null; latest.current = null; generation.current += 1 }
       }, [run])
-      return { ...state, reload: run }
+      return { ...state, reload: run, invalidate }
     }
 
     function kilo(value) {
@@ -4010,17 +4042,33 @@ window.__ModuleLoader__.load({
       finish(legacy(text))
     }
     function legacy(text) {
+      let area, active
       try {
-        const area = document.createElement('textarea')
+        active = document.activeElement
+        // A modal dialog makes the rest of the document inert. Put the
+        // off-screen copy field in the active top layer (or the document when
+        // no dialog is open), select that field directly, and restore focus.
+        const host = active?.closest?.('dialog[open]') ?? document.querySelector('dialog[open]:modal') ?? document.body
+        area = document.createElement('textarea')
         area.value = text
         area.style.position = 'fixed'
+        area.style.left = '0'
+        area.style.top = '0'
+        area.style.width = '1px'
+        area.style.height = '1px'
         area.style.opacity = '0'
-        document.body.appendChild(area)
+        area.style.pointerEvents = 'none'
+        area.setAttribute('aria-label', pluginTranslator()('atlas.copyEndpoint'))
+        host.appendChild(area)
+        area.focus({ preventScroll: true })
         area.select()
+        area.setSelectionRange(0, text.length)
         const ok = document.execCommand('copy')
-        document.body.removeChild(area)
         return ok
-      } catch { return false }
+      } catch { return false } finally {
+        area?.remove()
+        if (active?.isConnected) active.focus?.({ preventScroll: true })
+      }
     }
 
     // ── announcement HTML: strict allowlist, no innerHTML sink ───────────────
@@ -9163,8 +9211,27 @@ window.__ModuleLoader__.load({
       }
       const [busy, setBusy] = useState(false)
       const [benches, setBenches] = useState({})
+      const [authBlock, setAuthBlock] = useState(null)
+      const clearAuthBlock = useCallback(() => setAuthBlock(null), [])
       const summary = useAsync(() => api('/summary'), [], true)
       const stats = useAsync(() => api('/stats'), [], true)
+      const summaryAuth = summary.httpStatus === 401 || summary.httpStatus === 403 ? summary.httpStatus : null
+      const statsAuth = stats.httpStatus === 401 || stats.httpStatus === 403 ? stats.httpStatus : null
+      useEffect(() => {
+        const status = summaryAuth ?? statsAuth
+        if (status === null) return
+        // One authorization verdict invalidates every snapshot and pending
+        // response derived from that session. The source request that carried
+        // the verdict remains visible as the permission state; the sibling is
+        // cleared and must authenticate again before it can publish data.
+        if (summaryAuth !== null) stats.invalidate()
+        if (statsAuth !== null) summary.invalidate()
+        setEacAuth({ available: false, authorized: false, login: '' })
+        setAuthBlock(current => current?.status === status ? current : { status })
+      }, [summaryAuth, statsAuth, summary.invalidate, stats.invalidate])
+      useEffect(() => {
+        if (authBlock && summary.status === 'ready' && stats.status === 'ready') setAuthBlock(null)
+      }, [authBlock, summary.status, stats.status])
       // GitHub 授权状态由这一层持有：模型卡的锁标记与 EAC 面板必须看到同一个
       // 判定，登录 / 退出后两边同时更新；60 秒轮询兜住别处（另一台机器）的变动。
       const [eacAuth, setEacAuth] = useState(undefined)
@@ -9212,7 +9279,9 @@ window.__ModuleLoader__.load({
       // 匿名免费与 Kilo 共用状态统计；清单条目不会被当成实测成功。
       const counts = data ? freePoolView(data).counts : {}
       return h(Shell, {
-        t, data, counts, summary, stats, eacAuth, setEacAuth, eacLogin, language, selectLanguage,
+        t, data, counts, summary, stats, authStatus: authBlock?.status ?? summaryAuth ?? statsAuth,
+        clearAuthBlock,
+        eacAuth, setEacAuth, eacLogin, language, selectLanguage,
         busy, setBusy, apply, bench, benches, ctx: props.ctx,
       })
     }
@@ -9226,13 +9295,14 @@ window.__ModuleLoader__.load({
       .sheet .kind,.row-head{flex-wrap:wrap}
       .row-head .label{min-width:0;white-space:normal;overflow-wrap:anywhere}
       input,select,textarea{min-width:0;max-width:100%;box-sizing:border-box}
+      :root[data-ofm-external-controls] body:not(.side-nav) #nav button{min-height:40px!important;min-width:40px!important}
       @media(max-width:650px){
         :root[data-ofm-external-controls] body:not(.side-nav) > .top > .brand{display:none!important}
         :root[data-ofm-external-controls] body:not(.side-nav) #nav{
-          display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr));align-items:stretch;
+          display:grid!important;grid-template-columns:repeat(auto-fit,minmax(40px,1fr));align-items:stretch;
         }
         :root[data-ofm-external-controls] body:not(.side-nav) #nav button{
-          min-width:0;max-width:100%;height:auto!important;min-height:32px;padding-inline:2px!important;
+          min-width:40px;max-width:100%;height:auto!important;min-height:40px;padding-inline:2px!important;
           white-space:normal;overflow-wrap:anywhere;
         }
       }
@@ -9267,8 +9337,36 @@ window.__ModuleLoader__.load({
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       })
       const value = await response.json().catch(() => { throw new Error('PAGE_RESPONSE_INVALID') })
-      if (!response.ok) throw new Error(/^[A-Z][A-Z0-9_]{1,100}$/.test(value?.error) ? value.error : 'PAGE_REQUEST_FAILED')
+      if (!response.ok) {
+        const code = /^[A-Z][A-Z0-9_]{1,100}$/.test(value?.error) ? value.error
+          : response.status === 401 ? 'PAGE_UNAUTHORIZED'
+            : response.status === 403 ? 'PAGE_FORBIDDEN'
+              : 'PAGE_REQUEST_FAILED'
+        throw Object.assign(new Error(code), { status: response.status })
+      }
       return value
+    }
+
+    function nativePageProblem(code, t) {
+      if (/OWNER_|SESSION|UNAUTHORIZED|FORBIDDEN|PERMISSION/.test(code)) {
+        return { kind: 'permission', title: t('atlas.nativePermissionTitle'), detail: t('atlas.nativePermissionHint'), retry: t('atlas.nativeSessionReload'), reload: true }
+      }
+      if (/NATIVE_CANDIDATE|NOT_ENABLED|UNAVAILABLE|UNSUPPORTED|HOST_MISSING/.test(code)) {
+        return { kind: 'permission', title: t('atlas.nativeUnsupportedTitle'), detail: t('atlas.nativeUnsupportedHint') }
+      }
+      return { kind: 'error', title: t('atlas.nativeRequestFailedTitle'), detail: t('atlas.nativeRequestFailedHint'), retry: t('atlas.nativeRetry') }
+    }
+
+    function NativePageFailure({ t, code, onRetry, onReturn }) {
+      const problem = nativePageProblem(code, t)
+      return h(PageState, {
+        kind: problem.kind, title: problem.title,
+        detail: h(Fragment, null, problem.detail, ' ',
+          h('code', { className: 'ofm_mono', 'data-ofm-code': code }, t('atlas.nativeCode') + ': ' + code)),
+        action: h('div', { className: 'ofm_row' },
+          problem.retry ? h(AtlasButton, { variant: 'secondary', onClick: problem.reload ? () => window.location.reload() : onRetry }, problem.retry) : null,
+          onReturn ? h(AtlasButton, { onClick: onReturn }, t('atlas.returnExtensions')) : null),
+      })
     }
 
     async function discoverNativePages(request, signal, accountRef) {
@@ -9368,7 +9466,14 @@ window.__ModuleLoader__.load({
       return h('section', { className: 'ofm_panel', 'aria-label': t('nativePages.title'), 'data-testid': 'native-extension-pages', style: { minWidth: 0 } },
         h('div', { className: 'ofm_row', style: { flexWrap: 'wrap', justifyContent: 'space-between' } }, h('h3', null, t('nativePages.title')), h('button', { type: 'button', className: 'ofm_btn ghost', disabled: loading, onClick: () => void reload() }, t('nativePages.refresh'))),
         h('p', { className: 'ofm_note' }, t('nativePages.hint')),
-        error ? h('p', { className: 'ofm_note', role: 'alert' }, error) : null,
+        error ? h(NativePageFailure, { t, code: error,
+          onRetry: () => {
+            const known = route ? pages.find(page => nativeRoute(page) === route) : null
+            if (known) void openPage(known)
+            else void reload()
+          },
+          onReturn: onNavigate ? () => onNavigate('extensions', true) : undefined,
+        }) : null,
         loading ? h('p', { className: 'ofm_note', role: 'status' }, t('nativePages.loading')) : null,
         !loading && !error && pages.length === 0 ? h('p', { className: 'ofm_note' }, t('nativePages.empty')) : null,
         h('div', { className: 'ofm_row', style: { flexWrap: 'wrap' } }, pages.map(page => h('button', {
@@ -9578,7 +9683,7 @@ window.__ModuleLoader__.load({
         : progress?.fraction > 0 && Number.isFinite(progress.fraction) ? progress.fraction : undefined
       const progressStage = status?.state === 'verifying' ? t('atlas.verifying')
         : status?.state === 'installing' ? t('atlas.installing')
-          : status?.state === 'downloading' || busy === 'download' || busy === 'retry' ? t('atlas.downloading') : undefined
+          : status?.state === 'downloading' ? t('atlas.downloading') : undefined
       const controls = h('section', { className: 'ofm_panel ofm_optionalcontrols', 'aria-label': t('engine.optional') },
         h('div', { className: 'ofm_row ofm_optionalstatus', role: 'status', 'aria-label': t('engine.status') },
           h('strong', { className: busy === 'enable' || busy === 'rollback' ? 'ofm_enginestarting' : undefined }, busy === 'enable' || busy === 'rollback' ? t('engine.starting') : ready ? t('engine.ready') : readiness?.bytesReady ? t('engine.bytesOnly') : t('engine.notReady')),
@@ -9598,7 +9703,7 @@ window.__ModuleLoader__.load({
         working && progressStage ? h(InstallUpdateProgress, { t, label: t('engine.downloaded'), stage: progressStage,
           detail: t('atlas.installProgressHint'), value: fraction,
           amount: progress ? `${bytes(progress.downloaded)} / ${bytes(progress.total)}` : undefined,
-          onCancel: () => void cancelOperation(), busy: cancelling,
+          onCancel: () => void cancelOperation(), busy: cancelling, cancelLabel: t('engine.cancelOperation'),
         }) : null,
         validPlan ? h('section', { className: 'ofm_panel', 'aria-label': t('engine.plan') },
           h('strong', null, t('engine.plan')),
@@ -9756,6 +9861,7 @@ window.__ModuleLoader__.load({
         ...(FEEDBACK_ENABLED ? [{ id: 'feedback', label: 'nav.tab.feedback', render: props => h(FeedbackPage, { ...props, version: props.data.version }) }] : []),
       ] },
     ]
+    const LEGACY_ROUTE_IDS = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
     const nativeRoute = page => `plugin:${page.packageId}:${page.kind}:${page.id}`
     function spacesFor(summary, nativePages) {
       // Legacy summary descriptors name installed pages, but only the native
@@ -9815,12 +9921,14 @@ window.__ModuleLoader__.load({
     }
     function IconButton({ label, ...props }) {
       const [dismissed, setDismissed] = useState(false)
+      const tooltipId = React.useId()
+      const describedBy = [props['aria-describedby'], tooltipId].filter(Boolean).join(' ')
       return h('span', { className: 'ofm_iconwrap', 'data-dismissed': dismissed,
         onBlur: () => setDismissed(false), onPointerLeave: () => setDismissed(false),
         onKeyDown: event => { if (event.key === 'Escape') setDismissed(true) },
       },
-        h(AtlasButton, { ...props, className: 'ofm_iconbutton', iconOnly: true, 'aria-label': label }),
-        h('span', { className: 'ofm_tooltip', role: 'tooltip', 'aria-hidden': 'true' }, label))
+        h(AtlasButton, { ...props, className: 'ofm_iconbutton', iconOnly: true, 'aria-label': label, 'aria-describedby': describedBy }),
+        h('span', { id: tooltipId, className: 'ofm_tooltip', role: 'tooltip' }, label))
     }
     const Input = ({ inputRef, ...props }) => h('input', { ...props, ref: inputRef, className: 'ofm_atlascontrol' })
     const Select = props => h('select', { ...props, className: 'ofm_atlascontrol' })
@@ -9848,7 +9956,7 @@ window.__ModuleLoader__.load({
       const tone = kind === 'error' ? 'err' : kind === 'permission' ? 'warn' : undefined
       return h('section', { className: 'ofm_pagestate', 'data-ofm-state': kind, 'data-ofm-tone': tone },
         h(AtlasIcon, { name: icon }),
-        h('div', { role: kind === 'error' ? 'alert' : kind === 'loading' || kind === 'permission' ? 'status' : undefined },
+        h('div', { role: kind === 'error' || kind === 'permission' ? 'alert' : kind === 'loading' ? 'status' : undefined },
           h('h2', null, title), detail ? h('p', null, detail) : null),
         kind === 'loading' ? h('span', { className: 'ofm_skeleton', 'aria-hidden': 'true' }, h('i'), h('i')) : null,
         action)
@@ -9862,14 +9970,14 @@ window.__ModuleLoader__.load({
       return shown ? h(PageState, { kind: 'loading', title: title ?? t('atlas.connecting'), detail })
         : h('div', { className: 'ofm_pagestate', 'aria-busy': 'true' })
     }
-    function InstallUpdateProgress({ t, label, stage, detail, value, amount, onCancel, onRetry, busy, cancelled }) {
+    function InstallUpdateProgress({ t, label, stage, detail, value, amount, onCancel, onRetry, busy, cancelled, cancelLabel }) {
       const known = Number.isFinite(value)
       return h('div', { className: 'ofm_progress', 'data-ofm-state': 'progress' },
         h('strong', { role: 'status' }, stage ?? label),
         h('progress', { 'aria-label': label, max: 1, value: known ? Math.min(1, Math.max(0, value)) : undefined }),
         h('span', null, [amount, known ? `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%` : t('atlas.progressUnknown')].filter(Boolean).join(' · ')),
         detail ? h('p', null, detail) : null,
-        onCancel && !cancelled ? h(AtlasButton, { onClick: onCancel, busy }, t('atlas.cancel')) : null,
+        onCancel && !cancelled ? h(AtlasButton, { onClick: onCancel, busy }, cancelLabel ?? t('atlas.cancel')) : null,
         onRetry ? h(AtlasButton, { variant: 'secondary', onClick: onRetry, busy }, t('retry')) : null)
     }
     function PageHeader({ space, title, description, action }) {
@@ -9908,10 +10016,23 @@ window.__ModuleLoader__.load({
           : h('p', { className: 'ofm_contextlabel' }, t(space.label)),
         h('ul', { className: 'ofm_navlist' }, space.pages.map(page => h('li', { key: page.id },
           h(AtlasButton, { className: 'ofm_navitem', 'data-ofm-destination': page.id,
-            id: drawer ? undefined : `ofm-tab-${page.id}`,
+            id: drawer ? undefined : 'ofm-tab-' + page.id,
             'aria-current': activePage === page.id ? 'page' : undefined,
+            'aria-selected': activePage === page.id ? 'true' : 'false',
             onClick: () => onNavigate(page.id),
           }, pageLabel(t, page))))))
+    }
+    function LegacyRouteCompatibility({ t, activePage, visiblePages }) {
+      const definitions = pageIdsFor()
+      return h('div', { className: 'ofm_tabs', hidden: true, inert: '', 'aria-hidden': 'true', 'data-ofm-compat': 'legacy-routes' },
+        LEGACY_ROUTE_IDS.map(id => {
+          const found = definitions.get(id)
+          const selected = id === activePage || id === 'workspace' && activePage === 'accounts'
+          return h('button', { key: id, type: 'button', role: 'tab', tabIndex: -1, disabled: true,
+            id: visiblePages.includes(id) ? undefined : 'ofm-tab-' + id,
+            'aria-selected': selected ? 'true' : 'false',
+            'data-ofm-legacy-route': id }, found ? pageLabel(t, found.page) : id)
+        }))
     }
     function SkipLink({ t, mainRef }) {
       return h('a', { className: 'ofm_skip', href: '#' + MAIN_ID, onClick: event => {
@@ -10051,7 +10172,7 @@ window.__ModuleLoader__.load({
     }
 
     function Shell(props) {
-      const { t, data, summary, stats, eacAuth, busy, language, selectLanguage } = props
+      const { t, data, summary, stats, authStatus, clearAuthBlock, eacAuth, busy, language, selectLanguage } = props
       const [route, setRoute] = useState(() => migrateRoute(readPreference(TAB_KEY), readPreference('ofm.workspace.section')))
       const [effects, setEffects] = useState(() => readPreference(EFFECTS_KEY) === 'on')
       const [motion, setMotion] = useState(() => readPreference(MOTION_KEY) !== 'off')
@@ -10069,6 +10190,11 @@ window.__ModuleLoader__.load({
       const trigger = useRef(null)
       const lastBySpace = useRef({})
       const focusCanvas = useRef(false)
+      const scrollMemory = useRef(new Map())
+      const pendingScroll = useRef(null)
+      const mountedRoute = useRef(false)
+      const initialPluginRoute = useRef(route.startsWith('plugin:') ? route : null)
+      const initialPluginSeen = useRef(false)
 
       const disclaimer = useAsync(() => api('/disclaimer'), [])
       const [disclaimerOpen, setDisclaimerOpen] = useState(false)
@@ -10078,8 +10204,23 @@ window.__ModuleLoader__.load({
 
       const spaces = useMemo(() => spacesFor(data, data ? nativePages ?? [] : []), [data, nativePages])
       const pages = useMemo(() => pageIdsFor(spaces), [spaces])
-      const pendingNativeRoute = nativePages === null && route.startsWith('plugin:') && route.split(':').length === 4 ? route : null
-      const { page, space } = pages.get(route) ?? pages.get(pendingNativeRoute ? 'native-pages' : route.startsWith('plugin:') ? 'extensions' : 'free')
+      const initialRouteKnown = pages.has(route) && initialPluginRoute.current === route
+      if (initialRouteKnown) initialPluginSeen.current = true
+      const unresolvedInitialPlugin = initialPluginRoute.current === route && !pages.has(route) && !initialPluginSeen.current
+      const pendingNativeRoute = unresolvedInitialPlugin && nativePages === null ? route : null
+      const { page, space } = pages.get(route) ?? pages.get(route.startsWith('plugin:')
+        ? unresolvedInitialPlugin ? 'free' : 'extensions'
+        : 'free')
+      useEffect(() => {
+        if (!data || nativePages !== null || !initialPluginRoute.current || pages.has(route)) return
+        const controller = new AbortController()
+        void discoverNativePages(nativePagesRequest, controller.signal).then(found => {
+          if (!controller.signal.aborted) setNativePages(found)
+        }).catch(() => {
+          if (!controller.signal.aborted) setNativePages([])
+        })
+        return () => controller.abort()
+      }, [data, nativePages, route, pages])
       useEffect(() => {
         if (overlay !== 'commands' || !data || space.id === 'extend') return
         const controller = new AbortController()
@@ -10089,9 +10230,10 @@ window.__ModuleLoader__.load({
         return () => controller.abort()
       }, [overlay, data, space.id])
       const reconnect = useCallback(() => {
+        clearAuthBlock?.()
         summary.reload?.()
         stats.reload?.()
-      }, [summary.reload, stats.reload])
+      }, [clearAuthBlock, summary.reload, stats.reload])
       useEffect(() => {
         const goOffline = () => setOffline(true)
         const goOnline = () => { setOffline(false); reconnect() }
@@ -10119,15 +10261,50 @@ window.__ModuleLoader__.load({
           return
         }
         lastBySpace.current[space.id] = page.id
-        writePreference(TAB_KEY, page.id)
-        if (focusCanvas.current) {
-          focusCanvas.current = false
-          mainRef.current?.focus()
-        }
+        // Keep the historical storage value for the former subscriptions
+        // workspace. Loading it still migrates to the new accounts route.
+        writePreference(TAB_KEY, page.id === 'accounts' ? 'workspace' : page.id)
       }, [data, route, page.id, space.id, pendingNativeRoute])
+      useEffect(() => {
+        if (!mountedRoute.current) {
+          mountedRoute.current = true
+          return
+        }
+        const top = pendingScroll.current ?? 0
+        pendingScroll.current = null
+        let frame, timer, attempt = 0
+        const applyScroll = () => {
+          let scroller = shellRef.current?.parentElement
+          while (scroller && scroller !== document.body) {
+            const style = getComputedStyle(scroller)
+            if (/(auto|scroll)/.test(style.overflowY) && scroller.scrollHeight > scroller.clientHeight) break
+            scroller = scroller.parentElement
+          }
+          if (!scroller || scroller === document.body) scroller = document.scrollingElement ?? document.documentElement
+          if (scroller === document.scrollingElement || scroller === document.documentElement) window.scrollTo({ top, left: 0, behavior: 'auto' })
+          else scroller.scrollTo({ top, left: 0, behavior: 'auto' })
+          const actual = scroller === document.scrollingElement || scroller === document.documentElement
+            ? window.scrollY : scroller.scrollTop
+          if (top > 0 && Math.abs(actual - top) > 2 && attempt < 3) {
+            attempt += 1
+            timer = setTimeout(applyScroll, 16)
+          }
+          if (focusCanvas.current) {
+            focusCanvas.current = false
+            mainRef.current?.focus({ preventScroll: true })
+          }
+        }
+        frame = requestAnimationFrame(applyScroll)
+        return () => { cancelAnimationFrame(frame); clearTimeout(timer) }
+      }, [route])
       const navigate = (id, focus = false) => {
         if (!pages.has(id)) return
         if (id !== route) {
+          const scroller = document.scrollingElement ?? document.documentElement
+          scrollMemory.current.set(route, Math.max(0, Number(window.scrollY) || Number(scroller.scrollTop) || 0))
+          pendingScroll.current = route.startsWith('plugin:') && id === 'native-pages'
+            ? scrollMemory.current.get(id) ?? 0
+            : 0
           focusCanvas.current = focus
           setRoute(id)
         }
@@ -10186,15 +10363,15 @@ window.__ModuleLoader__.load({
       const effectsControl = h('div', { className: 'ofm_effectcontrol', title: t('effects.hint') },
         h(Switch, { checked: effects, label: t('effects.enabled'), onChange: toggleEffects }))
 
-      const disconnected = offline || Boolean(data && summary.httpStatus !== 401 && summary.httpStatus !== 403 &&
+      const transportLost = offline || Boolean(!authStatus && data && summary.httpStatus !== 401 && summary.httpStatus !== 403 &&
         (summary.status === 'error' || summary.error))
       const synced = Number.isFinite(summary.syncedAt) ? new Date(summary.syncedAt).toLocaleString(languageTag(t)) : t('atlas.unknown')
       const reconnectAction = h(AtlasButton, { variant: 'secondary', busy: summary.status === 'loading', onClick: reconnect },
         summary.status === 'loading' ? t('atlas.retrying') : t('atlas.reconnect'))
       const status = {
-        label: offline ? t('atlas.offline') : disconnected ? t('atlas.localLost') : data ? t('atlas.connected') : t('atlas.unknown'),
-        tone: disconnected ? 'warn' : data ? 'ok' : undefined,
-        icon: disconnected ? 'offline' : data ? 'check' : 'pulse',
+        label: offline ? t('atlas.offline') : transportLost ? t('atlas.localLost') : data && !authStatus ? t('atlas.connected') : t('atlas.unknown'),
+        tone: offline || transportLost ? 'warn' : data && !authStatus ? 'ok' : undefined,
+        icon: offline || transportLost ? 'offline' : data && !authStatus ? 'check' : 'pulse',
       }
       const commands = Array.from(pages.values(), ({ page: dest, space: group }) => ({
         id: dest.id, label: pageLabel(t, dest), group: t(group.label), run: () => navigate(dest.id),
@@ -10210,20 +10387,20 @@ window.__ModuleLoader__.load({
         })
       }
       const layoutProps = {
-        ...props, page, space, navigate, status, synced, disconnected, effects, motion, theme, toggleMotion, effectsControl, selectTheme,
+        ...props, page, space, navigate, status, synced, disconnected: transportLost, effects, motion, theme, toggleMotion, effectsControl, selectTheme,
         catalogBusy, refresh: () => runCatalog('/refresh'), reprobe: () => runCatalog('/reprobe'),
         disclaimer, showDisclaimer: () => setDisclaimerOpen(true), setNativePages, pendingNativeRoute,
       }
 
       let content
-      if (data) content = page.render(layoutProps)
-      else if (summary.httpStatus === 401 || summary.httpStatus === 403) {
-        const expired = summary.httpStatus === 401
+      if (data && !authStatus) content = page.render(layoutProps)
+      else if (authStatus === 401 || authStatus === 403) {
+        const expired = authStatus === 401
         content = h(PageState, { kind: 'permission', title: t(expired ? 'atlas.sessionExpired' : 'atlas.noPermission'),
           detail: t(expired ? 'atlas.sessionHint' : 'atlas.permissionHint'),
           action: h(AtlasButton, { variant: 'secondary', onClick: () => window.location.reload() }, t('atlas.sessionReload')),
         })
-      } else if (disconnected) {
+      } else if (offline) {
         content = h(PageState, { kind: 'error', title: t('atlas.offline'), detail: t('atlas.offlineStart'), action: reconnectAction })
       } else if (summary.status === 'error') {
         content = h(PageState, { kind: 'error', title: t('atlas.connectionFailed'), detail: t('atlas.connectionFailedHint'), action: reconnectAction })
@@ -10238,7 +10415,7 @@ window.__ModuleLoader__.load({
         h(SkipLink, { t, mainRef }),
         h(Topbar, { t, space, page, badge: h(Badge, status, status.label), showOverlay, overlay },
           page.id !== 'settings' ? effectsControl : null),
-        disconnected && data ? h(InlineNotice, { icon: 'offline', tone: 'warn', role: 'status', title: status.label,
+        transportLost && data && !authStatus ? h(InlineNotice, { icon: 'offline', tone: 'warn', role: 'status', title: status.label,
           detail: `${t(offline ? 'atlas.offlineHint' : 'atlas.localLostHint')} ${t('atlas.synced')} · ${synced}`, action: reconnectAction,
         }) : null,
         h(IconRail, { t, spaces, current: space, onSelect: next => {
@@ -10246,6 +10423,7 @@ window.__ModuleLoader__.load({
           navigate(pages.has(last) ? last : next.pages[0].id)
         } }),
         h(ContextNav, { t, space, activePage: page.id, onNavigate: navigate }),
+        h(LegacyRouteCompatibility, { t, activePage: page.id, visiblePages: space.pages.map(item => item.id) }),
         // Overview owns its header. Keep the canvas and the shared workspace
         // mounted while navigation, theme, language and connection state change.
         h('main', { className: 'ofm_workspace', id: MAIN_ID, ref: mainRef, tabIndex: -1, 'aria-label': pageLabel(t, page) },
@@ -10403,7 +10581,9 @@ window.__ModuleLoader__.load({
         h(LedgerPage, { t, ctx }))
     }
     function ModelDirectory({ t, data, summary, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe }) {
-      const { total, selectable, anonymous, kilo: kiloCount } = freePoolView(data)
+      const { total, selectable, anonymous, kilo: kiloCount, counts } = freePoolView(data)
+      const unknown = counts.unknown ?? 0
+      const known = Math.max(0, total - unknown)
       const pct = total > 0 ? Math.round(100 * selectable / total) : null
       return h('div', { className: 'ofm_page' },
         h(LaneLockBanner, { t, summary, busy }),
@@ -10425,7 +10605,8 @@ window.__ModuleLoader__.load({
               h('p', { className: 'ofm_note' }, total > 0
                 ? t('free.tankNote').replace('{selectable}', String(selectable)).replace('{total}', String(total))
                 : t('free.tankEmpty')),
-              h('p', { className: 'ofm_note' }, t('free.statHint').replace('{total}', String(total))),
+              h('p', { className: 'ofm_note' }, t('free.statHint')
+                .replace('{total}', String(total)).replace('{known}', String(known)).replace('{unknown}', String(unknown))),
               h('p', { className: 'ofm_note' }, t('free.sources').replace('{anonymous}', String(anonymous)).replace('{kilo}', String(kiloCount)))))))
     }
     function ApiAccessPage({ t, data, ctx, apply, busy }) {

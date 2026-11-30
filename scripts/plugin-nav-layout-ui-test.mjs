@@ -68,6 +68,12 @@ let respondToSummary = true
 let summaryPending
 let nativeEnabled = false
 let nativeCloses = 0
+let nativeStatus = 200
+let nativeError = ''
+let holdStats = false
+let statsPending = []
+let forwardRunning = false
+let nativeItems = 1
 const nativeId = 'plugin:fixture:pages:usage'
 const longTitle = '这是一个需要在三百二十像素宽度连续换行且不遮挡导航的中文扩展页面标题'.repeat(2)
 
@@ -83,17 +89,30 @@ await page.route('**/*', async route => {
     if (!respondToSummary) {
       await new Promise(resolve => { summaryPending = resolve })
     }
-    const snapshot = { catalog: [], settings: {}, laneAvailable: false, extensions: { installed: extensions }, update: { applying } }
+    const snapshot = {
+      catalog: [], laneAvailable: false, extensions: { installed: extensions }, update: { applying },
+      settings: { forward: { running: forwardRunning, host: '127.0.0.1', actualPort: 4321 } },
+    }
     return send(summaryStatus === 200 ? snapshot : { error: 'Private upstream diagnostic' }, summaryStatus)
   }
-  if (api === '/stats') return send({
-    days: rows, models: rows.length ? [{ model: 'fixture/model', name: '用量排版测试模型', input: 200, output: 31, reasoning: 0, calls: 1 }] : [],
-    grand: { input: 200, output: 31, reasoning: 0 },
-  }, statsStatus)
+  if (api === '/stats') {
+    const responseRows = rows
+    if (holdStats) await new Promise(resolve => statsPending.push(resolve))
+    return send({
+      days: responseRows, models: responseRows.length ? [{ model: 'fixture/model', name: '用量排版测试模型', input: 200, output: 31, reasoning: 0, calls: 1 }] : [],
+      grand: { input: 200, output: 31, reasoning: 0 },
+    }, statsStatus)
+  }
   if (api === '/eac/status') return send({ available: false, authorized: false })
   if (api === '/disclaimer') return send({ acknowledged: true })
-  if (api === '/native/status') return send({ packages: nativeEnabled ? [{ id: 'fixture', state: 'ready' }] : [] })
-  if (api === '/native/rpc') return send([{ packageId: 'fixture', kind: 'pages', id: 'usage', descriptor: { title: longTitle, entry: 'index.html' } }])
+  if (api === '/native/status') {
+    if (nativeStatus !== 200) return send({ error: nativeError }, nativeStatus)
+    return send({ packages: nativeEnabled ? [{ id: 'fixture', state: 'ready' }] : [] })
+  }
+  if (api === '/native/rpc') return send(Array.from({ length: nativeItems }, (_, index) => ({
+    packageId: 'fixture', kind: 'pages', id: index === 0 ? 'usage' : 'usage-' + index,
+    descriptor: { title: index === 0 ? longTitle : '扩展测试页 ' + index, entry: 'index.html' },
+  })))
   if (api === '/native/pages/open') return send({
     packageId: 'fixture', id: 'usage', viewId: 'view', token: 'session-token', rpcMethods: [],
     resourceTicket: 'a'.repeat(64), expiresAt: Date.now() + 60_000, entry: 'index.html',
@@ -156,8 +175,17 @@ async function sync() {
   await page.locator(commands).waitFor({ state: 'hidden' })
 }
 
+function releaseStats() {
+  holdStats = false
+  for (const resolve of statsPending.splice(0)) resolve()
+}
+
 try {
-  await page.addInitScript(() => { if (window === top) localStorage.setItem('ofm.tab', 'retired-unknown') })
+  await page.addInitScript(() => {
+    if (window !== top || localStorage.getItem('ofm.p1-start')) return
+    localStorage.setItem('ofm.p1-start', '1')
+    localStorage.setItem('ofm.tab', 'retired-unknown')
+  })
   await page.goto(origin)
   await page.getByRole('heading', { level: 2, name: '还没有用量记录' }).waitFor()
   assert.equal(await page.locator(shell).getAttribute('lang'), 'zh-CN')
@@ -170,7 +198,8 @@ try {
   const primary = page.locator('.ofm_pageheader button[data-variant=primary]')
   assert.equal(await primary.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(36, 87, 214)')
   assert.deepEqual(await page.locator('.ofm_rail button').allTextContents(), spaceOrder)
-  assert.equal(await page.locator('.ofm_tabs').count(), 0)
+  assert.equal(await page.locator('.ofm_tabs:not([hidden])').count(), 0)
+  assert.equal(await page.locator('.ofm_tabs[hidden] [role="tab"]').count(), 13)
 
   for (const width of [599, 600, 839, 840, 1100]) {
     await shape(width, { rail: width >= 600 ? 56 : 0, context: width >= 840 ? 200 : 0, menu: width < 840 })
@@ -222,16 +251,136 @@ try {
     await noOverflow()
   }
   await page.setViewportSize({ width: 390, height: 844 })
-  await keyboardMenu()
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  assert.equal(await page.locator(shell).getAttribute('data-ofm-effects'), 'off')
+  assert.equal(await page.locator(shell).getAttribute('data-ofm-motion'), 'on')
+  assert.equal(await page.locator('.ofm_overview').evaluate(node => getComputedStyle(node).animationName), 'ofm_atlas_in',
+    'decorative effects off must not suppress Atlas page motion')
+  const drawerMotion = async () => {
+    await page.getByRole('button', { name: '打开导航' }).click()
+    const dialog = page.locator(drawer)
+    await dialog.waitFor()
+    const result = await dialog.evaluate(node => {
+      const style = getComputedStyle(node)
+      return {
+        immediate: style.transitionDuration.split(',').every(duration => parseFloat(duration) === 0),
+        properties: style.transitionProperty,
+        animations: node.getAnimations().length,
+      }
+    })
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    return result
+  }
+  const normalMotion = await drawerMotion()
+  assert.equal(normalMotion.immediate, false, 'default settings retain Atlas interaction transitions')
+  assert.match(normalMotion.properties, /opacity|transform/)
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.getByRole('button', { name: '打开导航' }).click()
-  const motion = await page.locator(drawer).evaluate(node => ({
-    immediate: getComputedStyle(node).transitionDuration.split(',').every(duration => parseFloat(duration) === 0), transform: getComputedStyle(node).transform,
-    animations: node.getAnimations().length,
-  }))
-  assert.deepEqual(motion, { immediate: true, transform: 'none', animations: 0 })
+  const reducedMotion = await drawerMotion()
+  assert.equal(reducedMotion.immediate, true)
+  assert.equal(reducedMotion.animations, 0)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await keyboardMenu()
+
+  // Closing then reopening during the same exit transition keeps one dialog
+  // node and settles on the newest open state.
+  await page.locator(main).focus()
+  await page.keyboard.press('Control+k')
+  const interrupt = page.locator(commands)
+  await interrupt.waitFor()
+  await interrupt.evaluate(node => node.setAttribute('data-ofm-interrupt', 'retained'))
+  await page.keyboard.press('Control+k')
+  await page.waitForTimeout(90)
+  await page.keyboard.press('Control+k')
+  await page.getByRole('combobox', { name: '搜索页面或操作' }).waitFor()
+  assert.equal(await interrupt.getAttribute('data-ofm-interrupt'), 'retained', 'the interrupted dialog node is reused')
+  assert.equal(await interrupt.getAttribute('data-open'), 'true')
   await page.keyboard.press('Escape')
-  await page.locator(drawer).waitFor({ state: 'hidden' })
+  await interrupt.waitFor({ state: 'hidden' })
+
+  // Explicitly off is distinct from both the default and system reduced-motion.
+  await page.locator(main).focus()
+  await page.keyboard.press('Control+k')
+  const settingsSearch = page.getByRole('combobox', { name: '搜索页面或操作' })
+  await settingsSearch.fill('设置')
+  await settingsSearch.press('Enter')
+  const transitionToggle = page.getByRole('checkbox', { name: '界面过渡' })
+  await transitionToggle.waitFor()
+  assert.equal(await transitionToggle.isChecked(), true)
+  await transitionToggle.uncheck()
+  assert.equal(await page.locator(shell).getAttribute('data-ofm-motion'), 'off')
+  await page.locator(main).focus()
+  await page.keyboard.press('Control+k')
+  await settingsSearch.fill('概览')
+  await settingsSearch.press('Enter')
+  assert.equal((await drawerMotion()).immediate, true, 'explicit off disables Atlas interaction transitions')
+  await page.locator(main).focus()
+  await page.keyboard.press('Control+k')
+  await settingsSearch.fill('设置')
+  await settingsSearch.press('Enter')
+  await page.getByRole('checkbox', { name: '界面过渡' }).check()
+  await page.locator(main).focus()
+  await page.keyboard.press('Control+k')
+  await settingsSearch.fill('概览')
+  await settingsSearch.press('Enter')
+
+  await page.locator(main).focus()
+  await page.keyboard.press('Control+k')
+  await settingsSearch.fill('设置')
+  await settingsSearch.press('Enter')
+  await page.getByRole('heading', { level: 1, name: '设置', exact: true }).waitFor()
+  const scrollTarget = await page.evaluate(() => {
+    const maximum = document.documentElement.scrollHeight - innerHeight
+    const target = Math.min(600, Math.max(0, maximum))
+    window.scrollTo(0, target)
+    return target
+  })
+  assert.ok(scrollTarget > 100, 'the settings fixture must be tall enough to test page scroll reset')
+  await page.getByRole('button', { name: '打开导航' }).click()
+  await page.locator(drawer).locator('[data-ofm-destination=picks]').click()
+  await page.waitForFunction(() => document.querySelector('.ofm_shell').dataset.page === 'picks')
+  await page.waitForFunction(() => window.scrollY <= 1)
+  const picksHeading = await page.getByRole('heading', { level: 1, name: '推荐项目', exact: true }).boundingBox()
+  assert.ok(picksHeading && picksHeading.y >= 0 && picksHeading.y < 844, 'normal page navigation returns the H1 to the viewport')
+
+  // Clipboard API unavailable: the fallback must select the real endpoint
+  // inside the modal rather than the command search field.
+  forwardRunning = true
+  await sync()
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, get: () => undefined })
+    window.__ofmCopyResult = true
+    window.__ofmCopyCalls = []
+    document.execCommand = command => {
+      const field = document.activeElement
+      window.__ofmCopyCalls.push({ command, value: field?.value ?? '', start: field?.selectionStart, end: field?.selectionEnd })
+      return window.__ofmCopyResult
+    }
+  })
+  const copyEndpoint = async result => {
+    await page.evaluate(value => { window.__ofmCopyResult = value }, result)
+    await page.locator(main).focus()
+    await page.keyboard.press('Control+k')
+    const search = page.getByRole('combobox', { name: '搜索页面或操作' })
+    await search.fill('复制 API 地址')
+    await search.press('Enter')
+    await page.locator(commands).waitFor({ state: 'hidden' })
+  }
+  await copyEndpoint(true)
+  assert.deepEqual(await page.evaluate(() => window.__ofmCopyCalls), [{
+    command: 'copy', value: 'http://127.0.0.1:4321/v1', start: 0, end: 24,
+  }])
+  const copied = page.locator('.ofm_toast').filter({ hasText: '已复制 API 地址' })
+  await copied.waitFor()
+  await page.waitForFunction(() => document.querySelector('.ofm_toasts [role=status]')?.textContent.includes('已复制 API 地址'))
+  await copyEndpoint(false)
+  await page.locator('.ofm_toast').filter({ hasText: '复制失败，请在 API 接入页手动复制' }).waitFor()
+  await page.waitForFunction(() => document.querySelector('.ofm_toasts [role=alert]')?.textContent.includes('复制失败'))
+  await page.locator(main).focus()
+  await page.keyboard.press('Control+k')
+  await page.getByRole('combobox', { name: '搜索页面或操作' }).fill('概览')
+  await page.getByRole('combobox', { name: '搜索页面或操作' }).press('Enter')
+  await page.getByRole('heading', { level: 1, name: '概览', exact: true }).waitFor()
 
   await page.locator(main).focus()
   applying = true
@@ -247,17 +396,38 @@ try {
   await sync()
   await page.locator('.ofm_usageplot').getByText('231', { exact: true }).waitFor()
   assert.equal(await page.getByRole('progressbar').count(), 0)
+
+  // A summary 401 invalidates the usage snapshot and its in-flight response.
+  // Even if summary recovers first, the old chart cannot reappear before a
+  // newly authorized stats response arrives.
+  holdStats = true
+  summaryStatus = 401
+  await sync()
+  const blocked = page.getByRole('alert').filter({ hasText: '会话已过期' })
+  await blocked.waitFor()
+  assert.equal(await page.locator('.ofm_usageplot').count(), 0)
+  summaryStatus = 200
+  rows = [{ day: today, total: 874, models: [] }]
+  await sync()
+  assert.equal(await page.locator('.ofm_usageplot').getByText('231', { exact: true }).count(), 0,
+    'a stale stats response cannot cross the authorization boundary')
+  releaseStats()
+  await page.locator('.ofm_usageplot').getByText('874', { exact: true }).waitFor()
+  assert.equal(await blocked.count(), 0)
+
   await context.setOffline(true)
   const notice = page.locator('[data-ofm-notice=offline]')
   await notice.getByText('当前离线', { exact: true }).waitFor()
   assert.match(await notice.innerText(), /最后同步.*[0-9]/)
-  assert.equal(await page.locator('.ofm_usageplot').getByText('231', { exact: true }).isVisible(), true)
+  assert.equal(await notice.getByRole('status').count(), 1)
+  assert.equal(await notice.getByRole('alert').count(), 0, 'offline is a persistent polite status, not an assertive block')
+  assert.equal(await page.locator('.ofm_usageplot').getByText('874', { exact: true }).isVisible(), true)
   await context.setOffline(false)
   await notice.waitFor({ state: 'hidden' })
   statsStatus = 500
   await sync()
   await page.getByRole('alert').getByText('无法读取用量').waitFor()
-  assert.equal(await page.locator('.ofm_usageplot').getByText('231', { exact: true }).isVisible(), true)
+  assert.equal(await page.locator('.ofm_usageplot').getByText('874', { exact: true }).isVisible(), true)
   statsStatus = 200
   await page.locator(main).focus()
   await page.keyboard.press('Control+k')
@@ -277,9 +447,11 @@ try {
   for (const [status, expected] of [[403, '当前会话没有访问权限'], [401, '会话已过期'], [503, '无法读取本地服务']]) {
     summaryStatus = status
     await sync()
-    await page.getByRole('heading', { level: 2, name: expected }).waitFor()
+    const block = page.getByRole('alert').filter({ hasText: expected })
+    await block.getByRole('heading', { level: 2, name: expected }).waitFor()
     assert.equal(await page.locator('.ofm_usageplot').count(), 0, 'permission failure cannot retain cached data')
     assert.equal(await page.getByText('Private upstream diagnostic').count(), 0)
+    assert.equal(await block.count(), 1)
   }
   summaryStatus = 200
   respondToSummary = false
@@ -307,9 +479,41 @@ try {
   extensions = []
   await sync()
   await page.getByRole('heading', { level: 1, name: '插件中心' }).waitFor()
+  nativeItems = 8
+  nativeStatus = 403
+  nativeError = 'OWNER_SESSION_REQUIRED'
   await (await openDrawer()).locator('[data-ofm-destination=native-pages]').click()
+  const permissionTitle = page.getByRole('heading', { level: 2, name: '当前会话无权查看原生扩展页面' })
+  await permissionTitle.waitFor()
+  const permission = page.getByRole('alert').filter({ hasText: 'OWNER_SESSION_REQUIRED' })
+  assert.equal(await permission.count(), 1)
+  assert.match(await permission.innerText(), /当前会话无权查看原生扩展页面/)
+  await page.getByRole('button', { name: '重新载入会话', exact: true }).waitFor()
+  await page.getByRole('button', { name: '返回插件中心', exact: true }).waitFor()
+  await sync()
+  assert.equal(await page.getByRole('alert').filter({ hasText: 'OWNER_SESSION_REQUIRED' }).count(), 1,
+    'repeated summary polling must not duplicate the native permission block')
+  nativeStatus = 503
+  nativeError = 'NATIVE_CANDIDATE_NOT_ENABLED'
+  await page.getByRole('button', { name: '刷新扩展页面', exact: true }).click()
+  const unsupported = page.getByRole('alert').filter({ hasText: 'NATIVE_CANDIDATE_NOT_ENABLED' })
+  await unsupported.getByRole('heading', { level: 2, name: '宿主未开放原生扩展页面' }).waitFor()
+  assert.match(await unsupported.innerText(), /当前 DSH 版本或运行方式不支持此页面/)
+  nativeStatus = 200
+  nativeError = ''
+  await page.getByRole('button', { name: '刷新扩展页面', exact: true }).click()
   const native = page.getByRole('button', { name: new RegExp(longTitle) }).first()
-  await native.click()
+  await native.waitFor()
+  const listScroll = await page.evaluate(() => {
+    const maximum = document.documentElement.scrollHeight - innerHeight
+    const target = Math.min(120, Math.max(0, maximum))
+    window.scrollTo(0, target)
+    return target
+  })
+  assert.ok(listScroll > 40, 'the native page list must be tall enough to verify detail return scroll')
+  // Trigger the list row without Playwright scrolling it back to the top.
+  // The click handler must capture the user's actual list position.
+  await native.evaluate(button => button.click())
   assert.equal(await page.locator(shell).getAttribute('data-page'), nativeId)
   const iframe = page.locator('iframe[sandbox]')
   await iframe.waitFor()
@@ -318,7 +522,22 @@ try {
   await page.getByRole('button', { name: '关闭设置页', exact: true }).click()
   await iframe.waitFor({ state: 'detached' })
   await page.waitForFunction(() => document.querySelector('.ofm_shell').dataset.page === 'native-pages')
+  await page.waitForFunction(expected => Math.abs(window.scrollY - expected) <= 2, listScroll)
   assert.equal(nativeCloses, 1)
+
+  // A route that was already unknown on first mount returns to Overview.
+  // An extension page that disappears after it was known is covered above and
+  // falls back to the plugin center instead.
+  nativeEnabled = false
+  nativeItems = 1
+  await page.evaluate(() => {
+    localStorage.setItem('ofm.tab', 'plugin:missing:pages:unknown')
+    localStorage.setItem('ofm.workspace.section', 'tools')
+  })
+  await page.reload()
+  await page.waitForFunction(() => document.querySelector('.ofm_shell')?.dataset.page === 'free')
+  await page.getByRole('heading', { level: 1, name: '概览', exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => localStorage.getItem('ofm.tab')), 'free')
   assert.deepEqual(errors, [])
   console.log(`plugin-nav-layout-ui: Edge/Chromium ${browser.version()}, container 599/600/839/840/1100, 390/1024/1440 viewport, Chinese, keyboard, states and native sandbox passed`)
 } finally {

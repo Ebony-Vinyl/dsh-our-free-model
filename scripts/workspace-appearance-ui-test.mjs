@@ -103,7 +103,7 @@ try {
   assert.equal(await page.locator('.ofm_shell').getAttribute('lang'), 'zh-CN')
   assert.equal(await page.locator('#ofm-tab-subscriptions').count(), 0)
   assert.equal(await page.locator('#ofm-tab-accounts').getAttribute('aria-current'), 'page')
-  assert.equal(await page.evaluate(() => localStorage.getItem('ofm.tab')), 'accounts')
+  assert.equal(await page.evaluate(() => localStorage.getItem('ofm.tab')), 'workspace')
   await page.getByText('尚未导入订阅账号。', { exact: true }).waitFor()
   await page.getByRole('button', { name: '导入账号', exact: true }).click()
   const editor = page.locator('form')
@@ -146,6 +146,22 @@ try {
     })
     for (const width of [1280, 714, 390, 320]) {
       await page.setViewportSize({ width, height: 1000 })
+      if (width === 390) {
+        await page.getByRole('button', { name: '打开导航', exact: true }).click()
+        const drawerClose = page.locator('dialog.ofm_drawer[open]').getByRole('button', { name: '关闭', exact: true })
+        const tooltipRelation = await drawerClose.evaluate(button => {
+          const id = button.getAttribute('aria-describedby')
+          const tooltip = id ? document.getElementById(id) : null
+          return { id, role: tooltip?.getAttribute('role'), hidden: tooltip?.getAttribute('aria-hidden'), text: tooltip?.textContent.trim() }
+        })
+        assert.match(tooltipRelation.id ?? '', /.+/, 'the drawer close button points at its tooltip')
+        assert.deepEqual(tooltipRelation, { id: tooltipRelation.id, role: 'tooltip', hidden: null, text: '关闭' })
+        await drawerClose.focus()
+        assert.equal(await page.getByRole('tooltip', { name: '关闭', exact: true }).evaluate(node => getComputedStyle(node).visibility), 'visible',
+          'keyboard focus exposes the drawer tooltip and keeps it associated with the button')
+        await page.keyboard.press('Escape')
+        await page.locator('dialog.ofm_drawer[open]').waitFor({ state: 'hidden' })
+      }
       assert.equal(await page.locator('.ofm_engineoverlay').count(), 0, 'narrow layout must remain in the unified workspace')
       const rail = page.locator('.ofm_rail')
       if (await rail.isVisible()) {
@@ -167,7 +183,9 @@ try {
             // when the plugin leaves less width for the embedded workbench.
             const label = (await tab.textContent()).trim()
             await frame.locator('#nav').getByRole('button', { name: '更多', exact: true }).click()
-            await frame.getByText(label, { exact: true }).filter({ visible: true }).click()
+            const overflowItem = frame.getByText(label, { exact: true }).filter({ visible: true }).last()
+            await overflowItem.waitFor()
+            await overflowItem.evaluate(node => (node.closest('button') ?? node).click())
           }
         }
         await frame.locator(`#view-${view}`).waitFor({ state: 'visible' })
@@ -194,9 +212,13 @@ try {
               externalControls: document.documentElement.hasAttribute('data-ofm-external-controls'),
               hasPluginLayout: Boolean(document.getElementById('ofm-workspace-layout')),
               header: [...document.querySelector('.top').children].map(child => [child.className, child.getBoundingClientRect().height]),
+              navTargets: [...document.querySelectorAll('#nav button')].filter(button => button.checkVisibility())
+                .map(button => { const target = button.getBoundingClientRect(); return [button.textContent.trim(), target.width, target.height] }),
             }
           })
           assert.ok(compact.noticeHeight > 0, 'the visible discovery fixture must contribute to the layout')
+          assert.ok(compact.navTargets.length > 0 && compact.navTargets.every(([, targetWidth, targetHeight]) => targetWidth >= 40 && targetHeight >= 40),
+            'embedded workbench navigation keeps 40x40 targets: ' + JSON.stringify(compact.navTargets))
           assert.ok(compact.headerHeight <= 80, `${width}: compact engine header: ${JSON.stringify(compact)}`)
           assert.ok(compact.gap <= 16, `${width}: discovery and add controls stay adjacent: ${JSON.stringify(compact)}`)
           const order = await page.locator('.ofm_enginetools').getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))
@@ -218,6 +240,36 @@ try {
         assert.deepEqual(visibleBrand, [], `${theme}/${width}/${view}: no upstream product branding in the plugin chrome`)
         assert.equal(await frame.locator('title').textContent(), 'magpie')
         if (view === 'providers') await frame.getByText('Remote magpie', { exact: true }).waitFor()
+        const frameChrome = await frame.locator('body').evaluate(body => {
+          const header = body.querySelector('.top')
+          const navigation = body.querySelector('#nav')
+          const matches = root => {
+            if (!root) return []
+            const found = []
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+              const element = node.parentElement
+              if (!/magpie/i.test(node.textContent) || !element?.checkVisibility()
+                || element.closest('script,style,textarea,code,pre')) continue
+              found.push({ text: node.textContent.trim(), allowedRoute: Boolean(element.closest('.rt-hub')) })
+            }
+            return found
+          }
+          return {
+            headerBrands: [...header.querySelectorAll('.brand,[class*=brand],[data-brand]')]
+              .filter(node => node.checkVisibility()).map(node => node.textContent.trim()),
+            headerMatches: matches(header),
+            unexpectedNavigationBrands: matches(navigation).filter(row => !row.allowedRoute).map(row => row.text),
+          }
+        })
+        const position = [theme, width, view].join('/')
+        assert.ok(frameChrome.headerBrands.length <= 1 && frameChrome.headerBrands.every(text => text === 'magpie'),
+          position + ': the real source may show one original brand at most')
+        assert.ok(frameChrome.headerMatches.length <= 1 &&
+          frameChrome.headerMatches.every(row => row.text === 'magpie' && row.allowedRoute === false),
+          position + ': header source name may appear once and may not be duplicated')
+        assert.deepEqual(frameChrome.unexpectedNavigationBrands, [],
+          position + ': router nodes may keep their names; duplicate navigation branding may not')
         const overflow = await page.evaluate(() => ({
           outer: document.documentElement.scrollWidth > innerWidth + 2,
           inner: document.querySelector('iframe').contentDocument.documentElement.scrollWidth

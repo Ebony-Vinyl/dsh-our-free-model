@@ -140,6 +140,14 @@ if (client) {
       problems.push('Chinese translation has no Chinese copy: ' + key)
     }
   }
+  const placeholderSet = value => new Set([...String(value).matchAll(/\{([A-Za-z][\w]*)\}/g)].map(match => match[1]))
+  for (const key of Object.keys(DICT.zh)) {
+    const chinese = placeholderSet(DICT.zh[key])
+    const english = placeholderSet(DICT.en[key] ?? '')
+    if ([...chinese].sort().join(',') !== [...english].sort().join(',')) {
+      problems.push('bilingual interpolation mismatch: ' + key)
+    }
+  }
   const t = pluginTranslator()
   DICT.en['atlas.lintMissing'] = 'English fallback must not escape'
   try {
@@ -180,6 +188,24 @@ if (atlasStart < 0 || componentsStart < 0 || !tokens.includes('.ofm_shell,.ofm_p
     !tokens.includes('--accent:light-dark(#2457D6,#8FADFF)') || /:root\b/.test(css.slice(atlasStart)) ||
     /:\s*#[a-f0-9]{3,8}\b|[,( ]#[a-f0-9]{3,8}\b/i.test(css.slice(componentsStart))) {
   problems.push('Atlas colors and tokens must be defined only in plugin scope, with no page-level hex colors')
+}
+// Existing business pages predate Atlas. Their literal colors remain explicit
+// exceptions; any new color outside the token block makes the lint fail.
+const legacyBareColors = new Set([
+  '#000', '#0b1425', '#101828', '#17253d', '#253651', '#263654', '#34d399', '#38d9f4', '#3ecfa0',
+  '#c8470b', '#dfe8f7', '#ef4444', '#f0a441', '#f2a65a', '#f3f7ff', '#f59e0b', '#f6f8ff',
+  '#f8fbff', '#f9fbff', '#fff',
+])
+const outsideTokens = css.slice(0, atlasStart) + css.slice(componentsStart)
+for (const match of outsideTokens.matchAll(/#[0-9a-fA-F]{3,8}\b/g)) {
+  if (!legacyBareColors.has(match[0].toLowerCase())) problems.push('new bare color outside token scope: ' + match[0])
+}
+for (const line of css.slice(componentsStart).split('\n')) {
+  const selector = line.match(/^\s*([^{}@]+)\{/)?.[1]
+  if (!selector) continue
+  for (const part of selector.split(',').map(value => value.trim())) {
+    if (/^(?:html|body|:root|\*)(?:$|[.:#\s>+~\[])/.test(part)) problems.push('Atlas component selector leaks globally: ' + part)
+  }
 }
 if (!/container:ofm\s*\/\s*inline-size/.test(css) || !css.includes('@container ofm (width < 600px)') ||
     !css.includes('@container ofm (width >= 840px)')) {

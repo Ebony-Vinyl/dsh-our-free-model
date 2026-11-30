@@ -193,6 +193,26 @@ test('shell snapshots survive transport errors and clear on permission loss', as
   app.unmount()
 })
 
+test('invalidation removes the snapshot and ignores an older in-flight response', async () => {
+  const app = mount(), reads = []
+  const loader = () => { const pending = deferred(); reads.push(pending); return pending.promise }
+  const render = () => app.render(() => app.useAsync(loader, [], true))
+  render(); app.commit()
+  reads[0].resolve({ revision: 'old' }); await tick()
+  assert.equal(render().data.revision, 'old')
+  render().reload()
+  render().invalidate()
+  assert.equal(render().status, 'loading')
+  assert.equal(render().data, undefined)
+  reads[1].resolve({ revision: 'stale-authorized-session' }); await tick()
+  assert.equal(render().data, undefined, 'an in-flight result from the invalidated session must be ignored')
+  render().reload()
+  reads[2].resolve({ revision: 'new-session' }); await tick()
+  assert.equal(render().status, 'ready')
+  assert.equal(render().data.revision, 'new-session')
+  app.unmount()
+})
+
 test('legacy routes resolve into the five spaces; absent Chinese text stays Chinese', () => {
   const app = mount()
   const old = {
@@ -220,7 +240,7 @@ test('state primitives expose text, severity and indeterminate progress without 
   const error = app.render(app.PageState, { kind: 'error', title: t('atlas.connectionFailed') })
   assert.match(text(alert(error)), /无法读取本地服务/)
   const permission = app.render(app.PageState, { kind: 'permission', title: t('atlas.noPermission') })
-  assert.ok(nodes(permission).some(node => node.props.role === 'status'))
+  assert.ok(nodes(permission).some(node => node.props.role === 'alert'))
   const progress = value => app.render(app.InstallUpdateProgress, { t, value, label: t('atlas.downloading') })
   assert.equal(nodes(progress(undefined)).find(node => node.type === 'progress').props.value, undefined)
   assert.equal(nodes(progress(0)).find(node => node.type === 'progress').props.value, 0)
