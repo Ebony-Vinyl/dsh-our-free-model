@@ -50,5 +50,13 @@
 .native-test-result { margin-top: 16px; padding: 14px; background: var(--surface-hover); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
 .native-test-result pre { max-height: 260px; overflow: auto; font: inherit; line-height: 1.6; }
 .native-usage { font-size: 13px; }
+.native-middleware-status { margin: 0 0 14px; padding: 18px 20px; }
+.native-middleware-status .native-section-heading { margin-bottom: 8px; }
+.native-middleware-status h2 { margin: 0; font-size: 16px; }
+.native-middleware-list { display: grid; gap: 7px; padding: 0; margin: 0; list-style: none; }
+.native-middleware-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+.native-middleware-row > span { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 3px 9px; }
+.native-middleware-row code, .native-middleware-row small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.native-middleware-row small { grid-column: 1 / -1; }
 @media (max-width: 820px) { .native-detail { grid-template-columns: 1fr; } .native-sidebar { display: flex; flex-wrap: wrap; gap: 8px; } .native-sidebar h2, .native-sidebar p, .native-sidebar h3 { width: 100%; margin: 0; } .native-account-link { width: auto; } .native-sidebar > .ui-button { width: auto; margin-top: 0; } }
-@media (max-width: 600px) { .native-section-heading { flex-wrap: wrap; align-items: flex-start; } .native-section-heading > div { flex: 1 1 190px; } }
+@media (max-width: 600px) { .native-section-heading { flex-wrap: wrap; align-items: flex-start; } .native-section-heading > div { flex: 1 1 190px; } .native-middleware-row { align-items: flex-start; } .native-middleware-row > span { grid-template-columns: minmax(0, 1fr); } }
