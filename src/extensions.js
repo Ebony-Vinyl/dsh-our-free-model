@@ -373,6 +373,39 @@ const WORKER_SOURCE = `
 import { parentPort } from 'node:worker_threads'
 import vm from 'node:vm'
 
+/**
+ * Strip the escape hatches off every host value that crosses into the vm.
+ *
+ * A \`vm\` context isolates the *global object*, not the realm of objects handed
+ * to it. A host-realm function's \`.constructor\` is the host \`Function\`, so
+ * \`defineChannel.constructor('return this')()\` used to return the worker's real
+ * global — \`process.getBuiltinModule('node:fs')\` then read any file on disk.
+ * Arrays and plain objects reach the same \`Function\` through
+ * \`[].constructor.constructor\`, so the whole graph is shielded, not just the
+ * callables: null prototype severs the inherited \`.constructor\`/\`__proto__\`
+ * chain, the own \`constructor\` is pinned to undefined, and freezing keeps the
+ * extension from re-introducing a prototype.
+ */
+function shield(value, seen = new Set()) {
+  if (typeof value === 'function') {
+    Object.setPrototypeOf(value, null)
+    try { Object.defineProperty(value, 'constructor', { value: undefined, configurable: false, writable: false }) } catch { /* already non-configurable */ }
+    return Object.freeze(value)
+  }
+  if (value === null || typeof value !== 'object') return value
+  if (seen.has(value)) return value
+  seen.add(value)
+  for (const key of Object.keys(value)) {
+    try {
+      Object.defineProperty(value, key, {
+        value: shield(value[key], seen), writable: false, enumerable: true, configurable: false,
+      })
+    } catch { /* a non-configurable own property keeps its original value */ }
+  }
+  Object.setPrototypeOf(value, null)
+  return Object.freeze(value)
+}
+
 let state = null // { manifest, hooks, config, sdk }
 let rpcId = 0
 const pending = new Map()
@@ -445,15 +478,27 @@ async function handle(message) {
         get: async key => (await bridge('secrets-get', { key })) ?? null,
       },
     }
-    const context = vm.createContext({
-      defineChannel: value => ({ type: 'channel', value }),
-      defineEnhancement: value => ({ type: 'enhancement', value }),
+    // \`defineChannel\`/\`defineEnhancement\` are created *inside* the context.
+    // Handing the context a host closure made \`defineChannel.constructor\` the
+    // host \`Function\` — a complete sandbox escape. Defined here, they are
+    // context-realm functions and carry no host reference.
+    const context = vm.createContext({}, {
+      name: manifest.id,
+      // No eval and no Wasm from source: the scanner already refuses both, and
+      // this makes the refusal structural rather than a text match.
+      codeGeneration: { strings: false, wasm: false },
     })
+    vm.runInContext(
+      'globalThis.defineChannel = function (value) { return { type: "channel", value } };'
+      + 'globalThis.defineEnhancement = function (value) { return { type: "enhancement", value } };'
+      + 'void 0;',
+      context,
+    )
     const module = new vm.SourceTextModule(message.source, { identifier: manifest.main, context })
     const sdkModule = new vm.SyntheticModule(['sdk'], () => {
       // setExport rides the module itself (the evaluate callback's arguments
       // differ across Node lines, so the closure is the portable handle).
-      sdkModule.setExport('sdk', sdk)
+      sdkModule.setExport('sdk', shield(sdk))
     }, { context })
     await module.link(specifier => {
       if (specifier === 'ofm:sdk') return sdkModule
@@ -481,7 +526,10 @@ async function handle(message) {
     if (state === null) throw new Error('the extension is not loaded')
     const hook = state.hooks[message.hook]
     if (typeof hook !== 'function') throw new Error(\`the extension does not implement \${message.hook}\`)
-    const ctx = { manifest: state.manifest, config: state.config, ...state.sdk, ...(message.context ?? {}) }
+    // Shielded like the sdk: this object is built in the worker realm and
+    // handed straight to extension code, so it reaches the host \`Function\` the
+    // same way \`defineChannel\` did.
+    const ctx = shield({ manifest: state.manifest, config: state.config, ...state.sdk, ...(message.context ?? {}) })
     const result = await hook(ctx, ...message.args)
     return JSON.parse(JSON.stringify(result ?? null))
   }

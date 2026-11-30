@@ -25,7 +25,8 @@ x-ofm-signature: hex(HMAC-SHA256(secret, "<ts>\n<METHOD>\n<path>\n<hex(sha256(bo
 
 - `CONCURRENCY_PER_IP=5` —— 单 IP 并发上限（只对对话转发计数，超限 429）。默认 5：一条 LLM 流会占住一个上游连接几十秒到几分钟，免费中继撑不住大户并发冲顶，20 的旧默认让单 IP 就能打满上游连接池、拖垮整机（连面板都登不进去的现场就是它）；
 - `RATE_LIMIT_PER_MINUTE=60` / `RATE_LIMIT_PER_DAY=1000` —— 单 IP 频率与日额度；
-- `TRUST_PROXY_HOPS=1` / `TRUSTED_PROXIES` / `TRUST_CF_CONNECTING_IP=0` —— 反向代理真实 IP 提取规则：默认仅对本机回环反代（或 `TRUSTED_PROXIES` 明确列出的代理 IP）采信转发头，并从 `X-Forwarded-For` **右侧**按 `TRUST_PROXY_HOPS` 取值（单层 Nginx 默认 `1`，Cloudflare + Nginx 两层反代可设为 `2` 或开启 `TRUST_CF_CONNECTING_IP=1`；无反代直连设为 `0`），防止客户端伪造左侧 `X-Forwarded-For` 或 `CF-Connecting-IP` 绕过限流与并发上限；
+- `TRUST_PROXY_HOPS=1` / `TRUSTED_PROXIES` / `TRUST_CF_CONNECTING_IP=0` —— 反向代理真实 IP 提取规则：默认仅对本机回环反代（或 `TRUSTED_PROXIES` 明确列出的代理 IP）采信转发头，并从 `X-Forwarded-For` **右侧**按 `TRUST_PROXY_HOPS` 取值（单层 Nginx 默认 `1`，Cloudflare + Nginx 两层反代可设为 `2` 或开启 `TRUST_CF_CONNECTING_IP=1`；无反代直连设为 `0`），防止客户端伪造左侧 `X-Forwarded-For` 或 `CF-Connecting-IP` 绕过限流与并发上限。
+  **容器部署必读**：网关与反代是两个独立容器时（本仓库的 `docker compose` 形态即如此），网关看到的 TCP 对端是 Docker 网桥地址（如 `172.18.0.x`），**不是** `127.0.0.1`。默认值只信任回环，所以在那种形态下**必须**设 `TRUSTED_PROXIES`，否则转发头一律不采信，所有用户会并进同一个限流桶。取网桥网段前先在反代容器里 `docker network inspect` 确认，不要照抄示例地址；
 - `POOL_PRESSURE_BUSY=30` / `POOL_PRESSURE_OVER=80` —— 全局进行中并发的负载判定阈值（0 关闭）：快照据此向插件设置页的号池面板报告「繁忙/过载」，事件循环平均延迟 ≥100ms/≥300ms 也会强制升级判定。按你服务器的实际承压调；
 - `ADMIN_TOKEN=<随机串>` —— 管理看板令牌。设置后浏览器打开 `https://<网关域名>/eac/stats?t=<ADMIN_TOKEN>`：请求热力图（星期×小时）、72 小时请求曲线、按 IP 与按模型的 Token 消耗扇形图、每 IP 明细表（请求数、频率、Token、拒绝数、并发峰值）。看板 30 秒自动刷新，统计数据落盘 `stats.json`（重启不丢），IP 以盐值哈希存储、非可逆。
 

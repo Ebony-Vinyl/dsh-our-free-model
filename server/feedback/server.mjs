@@ -18,6 +18,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import http from 'node:http'
+import { isIP } from 'node:net'
 
 const PORT = Number(process.env.PORT ?? 4319)
 const HOST = process.env.HOST ?? '127.0.0.1'
@@ -73,6 +74,24 @@ function isLoopbackIp(ip) {
 }
 
 /**
+ * 读取一跳转发地址；不是地址就返回 `''`。
+ *
+ * 裸地址是常见写法，但代理也可能转发 authority（`[v6]:port` / `v4:port`）。
+ * 必须先按地址判定再考虑剥端口：直接对裸 IPv6 字面量剥 `:\d+` 会切进地址本身
+ * （`2001:db8::1` → `2001:db8:`），把一个合法的跳静默丢掉。
+ */
+function parseForwardedHop(raw) {
+  const hop = String(raw ?? '').trim()
+  if (hop === '') return ''
+  const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(hop)?.[1]
+  const candidate = normalizeIp(bracketed ?? hop)
+  if (isIP(candidate) !== 0) return candidate
+  if (bracketed !== undefined) return ''
+  const unbracketed = normalizeIp(hop.replace(/:\d+$/, ''))
+  return unbracketed !== normalizeIp(hop) && isIP(unbracketed) !== 0 ? unbracketed : ''
+}
+
+/**
  * 仅在直连对端属于可信反向代理（默认仅回环地址，或 `TRUSTED_PROXIES` 列出）
  * 且 `TRUST_PROXY_HOPS > 0`（默认 1）时采信转发头，并从 `X-Forwarded-For` 右侧
  * 按跳数取值；`CF-Connecting-IP` 需显式设 `TRUST_CF_CONNECTING_IP=1` 才采信，
@@ -95,15 +114,18 @@ function createClientIpResolver(env = {}) {
     if (trustCf) {
       const cfHeader = req?.headers?.['cf-connecting-ip']
       const cfRaw = Array.isArray(cfHeader) ? cfHeader.join(',') : String(cfHeader ?? '')
-      const cfIp = cfRaw.split(',').map(normalizeIp).filter(Boolean)[0] ?? ''
+      const cfIp = parseForwardedHop(cfRaw.split(',')[0])
       if (cfIp !== '') return cfIp
     }
 
     const xffHeader = req?.headers?.['x-forwarded-for']
     const xffRaw = Array.isArray(xffHeader) ? xffHeader.join(',') : String(xffHeader ?? '')
-    const chain = xffRaw.split(',').map(normalizeIp).filter(Boolean)
+    // 按下标取：跳数指的是代理链写入的位置。若先丢弃解析失败的条目，调用方
+    // 只要在最左侧塞一段垃圾就能改变我们读的是哪一跳。
+    const chain = xffRaw.split(',').filter(hop => hop.trim() !== '')
     if (chain.length === 0) return remoteIp || 'unknown'
-    return chain[Math.max(0, chain.length - hops)]
+    // 选中那一跳不是地址时退回 socket，避免畸形头成为每请求一个的新桶。
+    return parseForwardedHop(chain[Math.max(0, chain.length - hops)]) || remoteIp || 'unknown'
   }
 }
 
@@ -114,21 +136,26 @@ const json = (res, status, payload) => {
   res.end(JSON.stringify(payload))
 }
 
-function readBody(req) {
-  return new Promise((resolve, reject) => {
-    let size = 0
-    const chunks = []
-    req.on('data', chunk => {
-      size += chunk.length
-      if (size > MAX_BODY) { reject(new Error('too-large')); req.destroy(); return }
-      chunks.push(chunk)
-    })
-    req.on('end', () => {
-      try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}) }
-      catch { reject(new Error('bad-json')) }
-    })
-    req.on('error', reject)
-  })
+/**
+ * Read the body, refusing anything over `MAX_BODY`.
+ *
+ * Reading with `for await` and simply returning early on overflow is what lets
+ * the 413 actually reach the caller: an early `req.destroy()` tears down the
+ * socket before `writeHead` can flush, so the caller saw `ECONNRESET` instead of
+ * the documented `413 {"error":"too-large"}`. Node drains (and discards) the
+ * rest of the request itself. The two sibling readers (`src/forward.js`,
+ * `packages/standalone/management.mjs`) already work this way.
+ */
+async function readBody(req) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > MAX_BODY) throw new Error('too-large')
+    chunks.push(chunk)
+  }
+  if (chunks.length === 0) return {}
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { throw new Error('bad-json') }
 }
 
 /** 只放行 GitHub 的 https 接口；device flow 与取用户信息都不该走别的域。 */
@@ -146,6 +173,13 @@ function prune() {
   const now = Date.now()
   for (const [key, value] of sessions) if (value.exp < now) sessions.delete(key)
   for (const [key, value] of issued) if (value.exp < now) issued.delete(key)
+  // Rate-limit buckets expire on their own schedule but were never reaped: a
+  // long-lived process keyed one entry per source address (IPv6 makes that a
+  // very long tail), so both maps only ever grew. An expired row is
+  // indistinguishable from an absent one to `allow()`, so dropping it here
+  // changes no decision.
+  for (const [key, value] of startHits) if (value.reset <= now) startHits.delete(key)
+  for (const [key, value] of submitHits) if (value.reset <= now) submitHits.delete(key)
 }
 
 function store(kind, entry) {

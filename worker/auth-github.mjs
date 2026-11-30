@@ -38,6 +38,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
+import { isIP } from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -113,6 +114,8 @@ const STATE_TTL_MS = 10 * 60_000
 const PENDING_TTL_MS = 15 * 60_000
 /** A "not starred yet" page keeps this ticket so "recheck" needs no new OAuth. */
 const TICKET_TTL_MS = 30 * 60_000
+/** Ceiling on live recheck tickets; each one holds a plaintext GitHub token. */
+const MAX_TICKETS = 200
 const STORE_VERSION = 1
 const AUTH_RATE_PER_MINUTE = 30
 
@@ -134,6 +137,27 @@ function normalizeIp(raw) {
 
 function isLoopbackIp(ip) {
   return ip === '::1' || ip.startsWith('127.')
+}
+
+/**
+ * Read one forwarded hop as an address, or `''` when it is not one.
+ *
+ * A bare address is the normal spelling, but a proxy may instead forward an
+ * authority (`[v6]:port` / `v4:port`) — Docker's embedded DNS and some
+ * ingress controllers do. The address is checked *first*: stripping a `:\d+`
+ * suffix off a bare IPv6 literal would cut into the address itself
+ * (`2001:db8::1` → `2001:db8:`) and silently drop a valid hop.
+ */
+function parseForwardedHop(raw) {
+  const hop = String(raw ?? '').trim()
+  if (hop === '') return ''
+  const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(hop)?.[1]
+  const candidate = bracketed ?? hop
+  const bare = normalizeIp(candidate)
+  if (isIP(bare) !== 0) return bare
+  if (bracketed !== undefined) return ''
+  const unbracketed = normalizeIp(hop.replace(/:\d+$/, ''))
+  return unbracketed !== hop.toLowerCase() && isIP(unbracketed) !== 0 ? unbracketed : ''
 }
 
 /**
@@ -167,15 +191,20 @@ export function createClientIpResolver(env = {}) {
     if (trustCf) {
       const cfHeader = req?.headers?.['cf-connecting-ip']
       const cfRaw = Array.isArray(cfHeader) ? cfHeader.join(',') : String(cfHeader ?? '')
-      const cfIp = cfRaw.split(',').map(normalizeIp).filter(Boolean)[0] ?? ''
+      const cfIp = parseForwardedHop(cfRaw.split(',')[0])
       if (cfIp !== '') return cfIp
     }
 
     const xffHeader = req?.headers?.['x-forwarded-for']
     const xffRaw = Array.isArray(xffHeader) ? xffHeader.join(',') : String(xffHeader ?? '')
-    const chain = xffRaw.split(',').map(normalizeIp).filter(Boolean)
+    // Positional on purpose: the hop index counts the entries as the proxy chain
+    // wrote them. Dropping unparseable entries first would let a caller that
+    // prepends `garbage, ` shift which hop we read.
+    const chain = xffRaw.split(',').filter(hop => hop.trim() !== '')
     if (chain.length === 0) return remoteIp || 'unknown'
-    return chain[Math.max(0, chain.length - hops)]
+    // A hop that does not parse as an address is not a bucket key; fall back to
+    // the socket so a malformed header can never mint a fresh bucket per request.
+    return parseForwardedHop(chain[Math.max(0, chain.length - hops)]) || remoteIp || 'unknown'
   }
 }
 
@@ -442,7 +471,10 @@ export function createAuthGate(env = {}, options = {}) {
     }
   }
 
-  const timer = setInterval(() => { recheckAll().catch(() => {}) }, Math.min(30 * 60_000, Math.max(60_000, Math.floor(recheckMs / 2))))
+  const timer = setInterval(() => {
+    sweepTickets()
+    recheckAll().catch(() => {})
+  }, Math.min(30 * 60_000, Math.max(60_000, Math.floor(recheckMs / 2))))
   timer.unref?.()
 
   // ── per-request verdict ────────────────────────────────────────────────────
@@ -531,6 +563,23 @@ export function createAuthGate(env = {}, options = {}) {
   }
 
   /**
+   * Drop expired "starred now?" tickets.
+   *
+   * The pending-link sweep above only ever touched `store.pending`; these
+   * tickets live in their own in-memory map and each one holds a **plaintext**
+   * GitHub OAuth token (that is what lets the recheck page ask GitHub again
+   * without a second login). A ticket is removed only when its owner comes back
+   * and succeeds — a user who logged in without starring, which is the exact
+   * path that mints one, leaves it behind. Every abandoned login therefore kept
+   * a usable token in memory for the life of the process, and the map had no
+   * ceiling.
+   */
+  function sweepTickets() {
+    const t = now()
+    for (const [id, ticket] of tickets) if ((ticket?.exp ?? 0) < t) tickets.delete(id)
+  }
+
+  /**
    * Record a collectable login result for `link`. The raw per-user token is
    * encrypted at rest like the GitHub token; the plugin collects it by
    * polling, and the entry stays collectable until it expires — a poll whose
@@ -539,6 +588,7 @@ export function createAuthGate(env = {}, options = {}) {
    */
   function rememberPending(link, entry) {
     sweepPending(false)
+    sweepTickets()
     const { token, ...rest } = entry
     store.pending[link] = { ...rest, ...(token === undefined ? {} : { token: encryptGh(token) }), exp: now() + PENDING_TTL_MS }
     save()
@@ -684,6 +734,14 @@ export function createAuthGate(env = {}, options = {}) {
             return page(res, 502, 'GitHub 暂时不可用', `<p>无法确认 star 状态（${escapeHtml(verdict.error)}），请稍后重试。</p>`)
           }
           if (verdict.starred !== true) {
+            // Each ticket pins a plaintext GitHub token in memory until it is
+            // used or expires, so the map gets a ceiling of its own: the sweep
+            // alone would let a burst of un-starred logins outrun it.
+            sweepTickets()
+            if (tickets.size >= MAX_TICKETS) {
+              return page(res, 429, '登录请求过于频繁',
+                '<p>当前待确认的登录过多，请稍几分钟后回到插件设置页重新发起登录。</p>')
+            }
             const ticket = crypto.randomBytes(24).toString('base64url')
             tickets.set(ticket, { link, login: githubUser.login, gh: ghToken, githubId: githubUser.id, avatar: githubUser.avatar, exp: now() + TICKET_TTL_MS })
             rememberPending(link, { status: 'unstarred', login: githubUser.login })

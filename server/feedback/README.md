@@ -30,6 +30,8 @@ PORT=4319 node server.mjs
 
 反向代理部署时默认按本机单层反代（`TRUST_PROXY_HOPS=1`）从 `X-Forwarded-For` 右侧提取客户端 IP 用于限流；若前方有两层代理（如 Cloudflare + Nginx），请配置 `TRUST_PROXY_HOPS=2` 或 `TRUST_CF_CONNECTING_IP=1`；若反向代理不在本机回环，通过 `TRUSTED_PROXIES=<代理IP列表>` 显式放行；无反代直连设 `TRUST_PROXY_HOPS=0`。
 
+**容器部署必读**：反代与服务是两个独立容器时，服务看到的 TCP 对端是 Docker 网桥地址（如 `172.18.0.x`），**不是** `127.0.0.1`。默认只信任回环，所以那种形态下**必须**设 `TRUSTED_PROXIES`，否则转发头一律不采信，所有用户共用同一个限流桶——而这个桶保护的是全体用户共享的 GitHub device-code 配额。
+
 数据按 UTC 日期分目录：`$FEEDBACK_DATA_DIR/2026-11-14/<id>.json`。
 备份就是 `cp -r`。文件权限 0600，目录 0700。
 
