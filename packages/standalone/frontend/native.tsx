@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, Check, CircleAlert, ExternalLink, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react'
 import { Badge, Button, Card, Input } from './components/ui'
@@ -11,7 +11,19 @@ import type { NativeAccount, NativeAction, NativeChannel, NativeMethodAvailabili
 import './native.css'
 import 'ofm-shared-styles.css'
 
-const pagesRequest = (path: string, body?: unknown, signal?: AbortSignal) => management(path, body, signal, { timeoutMs: 35000 })
+const pagesRequest = async (path: string, body?: unknown, signal?: AbortSignal) => {
+  const value = await management<any>(path, body, signal, { timeoutMs: 35000 })
+  if (path.endsWith('/native/status')) {
+    const manager = value?.packagesManager
+    if (manager?.enabled === false) throw new Error('NATIVE_PACKAGE_STATUS_UNAVAILABLE')
+    if (manager?.enabled === true && Array.isArray(manager.packages)) {
+      // The shared page panel filters its legacy runtime-state shape. Derive
+      // that filter input only from the host's authoritative enabled boolean.
+      return { ...value, packages: manager.packages.map((row: { id: string; enabled: boolean }) => ({ id: row.id, state: row.enabled ? 'enabled' : 'disabled' })) }
+    }
+  }
+  return value
+}
 const NativePages = lazy(() => import('ofm-shared-client').then(({ shared }) => ({ default: () => {
   const t = bindT((key: string) => shared.DICT[getLocale()][key] ?? key)
   return <div className="ofm_root"><shared.NativeExtensionPagesPanel t={t} request={pagesRequest} uiBase="/api/management" /></div>
@@ -25,13 +37,13 @@ const middlewarePackages = [
 
 interface NativeHostStatus { packagesManager?: { enabled?: boolean; packages?: Array<{ id: string; version?: string; enabled: boolean }> } }
 
-function NativeMiddlewareStatus() {
+function NativeMiddlewareStatus({ onRefresh }: { onRefresh(): void }) {
   const { data, error, loading, reload } = useManagementResource<NativeHostStatus>('/native/status', true)
   const packageManager = data?.packagesManager
   const packageRows = packageManager?.enabled === true && Array.isArray(packageManager.packages) ? packageManager.packages : undefined
   const middlewareRows = (packageRows ?? []).filter(row => middlewarePackages.some(([id]) => id === row.id))
   return <Card className="native-middleware-status" aria-labelledby="native-middleware-status-title">
-    <div className="native-section-heading"><div><h2 id="native-middleware-status-title">{text('Middleware 页面状态', 'Middleware page status')}</h2><p>{text('状态来自原生宿主；禁用的页面不会出现在下方页面列表中。', 'Status comes from the native host. Disabled pages are omitted from the page list below.')}</p></div><Button variant="outline" disabled={loading} onClick={() => void reload()}><RefreshCw size={14} />{text('刷新状态', 'Refresh status')}</Button></div>
+    <div className="native-section-heading"><div><h2 id="native-middleware-status-title">{text('Middleware 页面状态', 'Middleware page status')}</h2><p>{text('状态来自原生宿主；禁用的页面不会出现在下方页面列表中。', 'Status comes from the native host. Disabled pages are omitted from the page list below.')}</p></div><Button variant="outline" disabled={loading} onClick={() => { void (async () => { await reload(); onRefresh() })() }}><RefreshCw size={14} />{text('刷新状态', 'Refresh status')}</Button></div>
     {loading && !data && <p role="status">{text('正在读取宿主状态…', 'Reading host status…')}</p>}
     {error && <p className="native-error" role="alert"><CircleAlert size={15} />{text('读取 middleware 状态失败：', 'Could not read middleware status: ')}{error}</p>}
     {data && !packageRows && <p className="native-note" role="status">{packageManager?.enabled === false ? text('当前宿主未启用原生包管理器，无法判断这些 middleware 包是否停用。', 'Native package management is disabled on this host, so middleware package enablement cannot be determined.') : text('宿主当前未提供原生包安装状态。', 'The host did not provide native package installation status.')}</p>}
@@ -206,7 +218,7 @@ function NativeLogin({ channel, account, onClose, onChanged }: { channel: Native
   </WorkbenchDialog>
 }
 
-function NativeAccountPanel({ channel, account, host, onChanged, onLogin, onAccountFilter }: { channel: NativeChannel; account: NativeAccount; host: Host; onChanged(): Promise<void>; onLogin(): void; onAccountFilter(value: string): void }) {
+function NativeAccountPanel({ channel, account, host, onChanged, onLogin, onAccountFilter, accountFilterRef }: { channel: NativeChannel; account: NativeAccount; host: Host; onChanged(): Promise<void>; onLogin(): void; onAccountFilter(value: string): void; accountFilterRef: { current: HTMLSelectElement | null } }) {
   const [models, setModels] = useState<NativeModel[]>([]), [usage, setUsage] = useState<NativeUsage>()
   const [mode, setMode] = useState(account.modelAllowlist?.length ? 'selected' : 'all'), [selected, setSelected] = useState(account.modelAllowlist ?? [])
   const [label, setLabel] = useState(account.label), [busy, setBusy] = useState(''), [error, setError] = useState(''), [message, setMessage] = useState('')
@@ -352,6 +364,8 @@ function NativeAccountPanel({ channel, account, host, onChanged, onLogin, onAcco
 
 export function NativeAccounts({ host }: { host: Host }) {
   const [channels, setChannels] = useState<NativeChannel[]>([]), [selected, setSelected] = useState(''), [selectedAccount, setSelectedAccount] = useState('')
+  const [nativePagesRevision, setNativePagesRevision] = useState(0)
+  const accountFilterRef = useRef<HTMLSelectElement>(null), restoreAccountFilterFocus = useRef(false)
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [login, setLogin] = useState<{ account?: NativeAccount }>()
   const live = useRef(true), request = useRef<AbortController | undefined>(undefined), generation = useRef(0)
   const reload = useCallback(async () => {
@@ -365,13 +379,79 @@ export function NativeAccounts({ host }: { host: Host }) {
   const changed = async () => { await reload(); try { await host.refresh() } catch (reason) { if (live.current) setError(text('账户操作已完成，模型总览刷新失败：', 'Account operation completed; model catalog refresh failed: ') + failureMessage(reason)) } }
   const channel = channels.find(row => channelKey(row) === selected)
   const account = channel?.accounts.find(row => accountKey(row.accountRef) === selectedAccount) ?? channel?.accounts[0]
+  const changeAccountFilter = (value: string) => {
+    restoreAccountFilterFocus.current = document.activeElement === accountFilterRef.current
+    setSelectedAccount(value)
+  }
+  useLayoutEffect(() => {
+    if (restoreAccountFilterFocus.current) {
+      restoreAccountFilterFocus.current = false
+      accountFilterRef.current?.focus({ preventScroll: true })
+    }
+  }, [selectedAccount])
   return <div className="native-page" data-testid="native-accounts"><header className="dashboard-heading"><div><div className="heading-eyebrow">WORKSPACE / NATIVE ACCOUNTS</div><h1>{text('原生账户与模型', 'Native accounts and models')}</h1><p>{text('通过 OFM 原生宿主管理登录、账户、模型与渠道操作。', 'Manage sign-in, accounts, models and channel actions through the OFM native host.')}</p></div><Button variant="outline" disabled={loading} onClick={() => void reload()}><RefreshCw size={15} />{text('刷新', 'Refresh')}</Button></header>
     {error && <Card className="native-error" role="alert"><CircleAlert size={17} /><div>{error}<p>{text('若原生宿主尚未启用，请使用已启用原生渠道的产品入口。', 'If the native host is not enabled, use a product entry with native channels enabled.')}</p></div></Card>}
     {loading && channels.length === 0 && <p role="status">{text('正在读取原生渠道…', 'Loading native channels…')}</p>}
     {!loading && !error && channels.length === 0 && <Card><p>{text('尚无已安装的原生渠道。', 'No native channels are installed.')}</p><Button onClick={() => host.navigate('plugins')}>{text('打开扩展市场', 'Open extension marketplace')}</Button></Card>}
-    {channel ? <><Button className="native-back" variant="ghost" onClick={() => { setSelected(''); setSelectedAccount('') }}><ArrowLeft size={15} />{text('全部原生渠道', 'All native channels')}</Button><div className="native-detail"><Card className="native-sidebar"><h2>{channel.name}</h2><p><code>{channel.packageId}</code> · {channel.packageVersion}</p><Badge>{stateName(channel.state)}</Badge><h3>{text('本机账户', 'Local accounts')}</h3>{channel.accounts.map(row => <button className={'native-account-link' + (account && accountKey(row.accountRef) === accountKey(account.accountRef) ? ' active' : '')} key={accountKey(row.accountRef)} onClick={() => setSelectedAccount(accountKey(row.accountRef))}><strong>{row.label}</strong><small>{row.enabled ? stateName(row.state) : stateName('disabled')}</small></button>)}<Button disabled={!channel.authMethods.some(row => row.available) || ['disabled', 'error'].includes(channel.state)} onClick={() => setLogin({})}><KeyRound size={14} />{text('添加账户', 'Add account')}</Button><h3>{text('登录方式', 'Sign-in methods')}</h3><AuthMethodsStatus methods={channel.authMethods} /></Card><div className="native-main">{channel.error && <p className="native-error" role="alert">{channel.error.message}</p>}{account ? <NativeAccountPanel key={accountKey(account.accountRef) + ':' + account.enabled + ':' + account.state} channel={channel} account={account} host={host} onChanged={changed} onLogin={() => setLogin({ account })} onAccountFilter={setSelectedAccount} /> : <Card><h3>{text('先添加一个账户', 'Add an account to begin')}</h3><p>{channel.actions.length ? text('此工具需要先登录并启用账户，之后才会显示可执行操作。', 'Sign in and enable an account to see available tool actions.') : text('完成登录后可读取模型、选择可用范围并测试调用。', 'After signing in, load models, select the allowed set and test a request.')}</p><Button disabled={!channel.authMethods.some(row => row.available) || ['disabled', 'error'].includes(channel.state)} onClick={() => setLogin({})}><KeyRound size={14} />{channel.actions.length ? text('登录工具账户', 'Sign in to use tools') : text('添加账户', 'Add account')}</Button></Card>}</div></div></> : <div className="native-grid">{channels.map(row => <Card className="native-channel" key={channelKey(row)}><div className="native-section-heading"><h2>{row.name}</h2><Badge tone={row.state === 'ready' ? 'success' : 'neutral'}>{stateName(row.state)}</Badge></div><p><code>{row.packageId} / {row.providerId}</code> · {row.packageVersion}</p><p>{row.accounts.length} {text('个本机账户', 'local accounts')} · {row.authMethods.length ? text('登录方式：', 'Sign-in methods: ') + row.authMethods.map(entry => entry.method.label).join(' / ') : text('无可用登录方式', 'No available sign-in method')}</p><AuthMethodsStatus methods={row.authMethods} /><Button variant="outline" onClick={() => setSelected(channelKey(row))}>{text('管理账户与模型', 'Manage accounts and models')}<ArrowRight size={14} /></Button></Card>)}</div>}
-    <NativeMiddlewareStatus />
-    <Suspense fallback={<p role="status">{text('正在读取扩展页面…', 'Loading extension pages…')}</p>}><NativePages /></Suspense>
+    {channel ? (
+      <>
+        <Button className="native-back" variant="ghost" onClick={() => { setSelected(''); setSelectedAccount('') }}>
+          <ArrowLeft size={15} />{text('全部原生渠道', 'All native channels')}
+        </Button>
+        <div className="native-detail">
+          <Card className="native-sidebar">
+            <h2>{channel.name}</h2>
+            <p><code>{channel.packageId}</code> · {channel.packageVersion}</p>
+            <Badge>{stateName(channel.state)}</Badge>
+            <h3>{text('本机账户', 'Local accounts')}</h3>
+            {channel.accounts.map(row => (
+              <button className={'native-account-link' + (account && accountKey(row.accountRef) === accountKey(account.accountRef) ? ' active' : '')} key={accountKey(row.accountRef)} onClick={() => setSelectedAccount(accountKey(row.accountRef))}>
+                <strong>{row.label}</strong>
+                <small>{row.enabled ? stateName(row.state) : stateName('disabled')}</small>
+              </button>
+            ))}
+            <Button disabled={!channel.authMethods.some(row => row.available) || ['disabled', 'error'].includes(channel.state)} onClick={() => setLogin({})}>
+              <KeyRound size={14} />{text('添加账户', 'Add account')}
+            </Button>
+            <h3>{text('登录方式', 'Sign-in methods')}</h3>
+            <AuthMethodsStatus methods={channel.authMethods} />
+          </Card>
+          <div className="native-main">
+            {channel.error && <p className="native-error" role="alert">{channel.error.message}</p>}
+            {account ? (
+              <NativeAccountPanel key={accountKey(account.accountRef) + ':' + account.enabled + ':' + account.state} channel={channel} account={account} host={host} onChanged={changed} onLogin={() => setLogin({ account })} onAccountFilter={changeAccountFilter} accountFilterRef={accountFilterRef} />
+            ) : (
+              <Card>
+                <h3>{text('先添加一个账户', 'Add an account to begin')}</h3>
+                <p>{channel.actions.length || channel.packageId === 'tools-search1api' ? text('此工具需要先登录并启用账户，之后才会显示可执行操作。', 'Sign in and enable an account to see available tools.') : text('完成登录后可读取模型、选择可用范围并测试调用。', 'After signing in, load models, select the allowed set and test a request.')}</p>
+                <Button disabled={!channel.authMethods.some(row => row.available) || ['disabled', 'error'].includes(channel.state)} onClick={() => setLogin({})}>
+                  <KeyRound size={14} />{channel.actions.length || channel.packageId === 'tools-search1api' ? text('登录工具账户', 'Sign in to use tools') : text('添加账户', 'Add account')}
+                </Button>
+              </Card>
+            )}
+          </div>
+        </div>
+      </>
+    ) : (
+      <div className="native-grid">
+        {channels.map(row => (
+          <Card className="native-channel" key={channelKey(row)}>
+            <div className="native-section-heading">
+              <h2>{row.name}</h2>
+              <Badge tone={row.state === 'ready' ? 'success' : 'neutral'}>{stateName(row.state)}</Badge>
+            </div>
+            <p><code>{row.packageId} / {row.providerId}</code> · {row.packageVersion}</p>
+            <p>{row.accounts.length} {text('个本机账户', 'local accounts')} · {row.authMethods.length ? text('登录方式：', 'Sign-in methods: ') + row.authMethods.map(entry => entry.method.label).join(' / ') : text('无可用登录方式', 'No available sign-in method')}</p>
+            <AuthMethodsStatus methods={row.authMethods} />
+            <Button variant="outline" onClick={() => setSelected(channelKey(row))}>
+              {text('管理账户与模型', 'Manage accounts and models')}<ArrowRight size={14} />
+            </Button>
+          </Card>
+        ))}
+      </div>
+    )}
+    <NativeMiddlewareStatus onRefresh={() => setNativePagesRevision(value => value + 1)} />
+    <Suspense fallback={<p role="status">{text('正在读取扩展页面…', 'Loading extension pages…')}</p>}><NativePages key={nativePagesRevision} /></Suspense>
     {channel && login && <NativeLogin key={channelKey(channel)} channel={channel} account={login.account} onClose={() => setLogin(undefined)} onChanged={changed} />}
   </div>
 }
