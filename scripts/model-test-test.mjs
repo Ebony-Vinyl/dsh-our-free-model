@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { measureModelTest, runModelTest, modelAvailability, MODEL_TEST_TIMEOUT_MS } from '../src/model-test.js'
+import { measureModelTest, runModelTest, modelAvailability, perfFrom, MODEL_TEST_TIMEOUT_MS } from '../src/model-test.js'
 import { createRuntimeStores, createModelRuntime, computeMembership } from '../src/core/runtime.js'
 import { createApiRoutes } from '../index.js'
 import { CODE } from '../src/http.js'
@@ -14,6 +14,22 @@ async function* chunks(values) { yield* values }
 const answer = () => chunks([text('OK'), stop, { type: 'usage', usage: { outputTokens: 7 } }])
 
 // Validation and elapsed-time cases are based on PR #491, extended to cover cancellation and durable results.
+test('perfFrom reads a quiet hour as no sample, not as a collapse', () => {
+  const hour = rate => ({ success_rate: rate })
+  // The endpoint reports hours with no traffic as 0, not null. A quiet final
+  // complete hour read as a sample made a 96-point gap and hid the strip.
+  const quiet = perfFrom({ success_rate: 96, recent_success_series: [...Array(21).fill(hour(96)), hour(0), hour(96)] })
+  assert.equal(quiet.settling, undefined, 'a quiet hour must not withhold the performance strip')
+  assert.equal(quiet.rate, 96)
+  // A genuine drop still withholds it.
+  const drop = perfFrom({ success_rate: 96, recent_success_series: [...Array(21).fill(hour(96)), hour(40), hour(96)] })
+  assert.equal(drop.settling, true)
+  assert.equal(drop.newest, 40)
+  // Nothing but quiet hours leaves no reference at all, and no verdict.
+  const allQuiet = perfFrom({ success_rate: 96, recent_success_series: [hour(0), hour(0)] })
+  assert.equal(allQuiet.settling, undefined)
+})
+
 test('text test rejects empty, incomplete, reasoning-only and tool replies', async () => {
   for (const values of [[], [stop], [text('  '), stop],
     [{ type: 'reasoning-delta', text: 'thinking' }, stop], [text('OK')],
