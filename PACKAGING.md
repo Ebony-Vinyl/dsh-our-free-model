@@ -107,6 +107,8 @@ npx tauri android build --ci --apk --target aarch64
 
 `tauri android init` 生成 `src-tauri/gen/android` Gradle 工程；`tauri icon` 会把桌面与移动端图标写入该工程及 `icons/` 目录。`tauri.android.conf.json` 只保存 Tauri 支持的 Android 配置项（例如 `minSdkVersion`），不再使用不受支持的 `bundle.android.icon`/`bundle.android.splash` 字段。
 
+注意：`prepare-desktop.mjs` 会把构建机的 Node 可执行文件打包进应用。Android 构建应在 Termux 中执行并使用 Termux 的 Node（bionic 链接）；桌面 Linux 上 glibc 链接的 Node 无法在 Android 设备上启动内置服务。
+
 Android 构建产物位于：
 
 ```text
