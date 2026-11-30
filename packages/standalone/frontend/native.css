@@ -16,6 +16,8 @@
 .native-auth-method { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-hover); font-size: 12px; }
 .native-auth-method small { grid-column: 1 / -1; color: var(--muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .native-section-heading { display: flex; justify-content: space-between; gap: 14px; align-items: center; margin-bottom: 14px; }
+.native-model-account-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.native-model-account-filter select { min-height: 36px; max-width: min(100%, 220px); padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: inherit; }
 .native-section-heading > .ui-button { flex-shrink: 0; }
 .native-section-heading h2 { font-size: 18px; }
 .native-section-heading h3 { font-size: 15px; }
