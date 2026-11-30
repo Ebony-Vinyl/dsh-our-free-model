@@ -7,7 +7,7 @@ import { management, failureMessage } from './management'
 import { bindT, getLocale } from './i18n.mjs'
 import { accountKey, authPending, channelKey, formInput, importKindFor, inputFields, nativeRpc, parseImportSnapshot, presentationUrl, publicModelId, sessionParams } from './native-data.mjs'
 import type { Host, ModelTestResult } from './types'
-import type { NativeAccount, NativeAction, NativeChannel, NativeModel, NativePresentation, NativeSchema, NativeSession, NativeUsage } from './native-types'
+import type { NativeAccount, NativeAction, NativeChannel, NativeMethodAvailability, NativeModel, NativePresentation, NativeSchema, NativeSession, NativeUsage } from './native-types'
 import './native.css'
 import 'ofm-shared-styles.css'
 
@@ -20,6 +20,25 @@ const NativePages = lazy(() => import('ofm-shared-client').then(({ shared }) => 
 const text = (zh: string, en: string) => getLocale() === 'en' ? en : zh
 const stateName = (state: string) => ({ ready: text('已就绪', 'Ready'), pending: text('等待登录', 'Sign-in needed'), disabled: text('已停用', 'Disabled'), unknown: text('状态未知', 'Unknown'), error: text('发生错误', 'Error'), 'logged-out': text('已退出', 'Signed out'), expired: text('已过期', 'Expired'), waiting: text('等待授权', 'Waiting for authorization'), completed: text('登录完成', 'Signed in'), cancelled: text('已取消', 'Cancelled'), failed: text('操作失败', 'Failed') }[state] ?? state)
 const call = <T,>(scope: NativeChannel | undefined, method: string, params?: object, signal?: AbortSignal): Promise<T> => nativeRpc(management, scope, method, params, signal)
+
+function AuthMethodStatus({ row }: { row: NativeMethodAvailability }) {
+  const reason = row.reason || (row.missingCapabilities.length
+    ? `${text('缺少宿主能力：', 'Missing host capabilities: ')}${row.missingCapabilities.join(', ')}`
+    : '')
+  return <div className="native-auth-method" role="listitem">
+    <span>{row.method.label}</span><Badge tone={row.available ? 'success' : 'warning'}>
+      {row.available ? text('可用', 'Available') : text('不可用', 'Unavailable')}
+    </Badge>
+    {!row.available && <small>{reason || text('当前环境无法使用此登录方式。', 'This sign-in method is unavailable in the current environment.')}</small>}
+  </div>
+}
+
+function AuthMethodsStatus({ methods }: { methods: NativeMethodAvailability[] }) {
+  return <div className="native-auth-methods" role="list" aria-label={text('登录方式可用状态', 'Sign-in method availability')}>
+    {methods.length ? methods.map(row => <AuthMethodStatus key={row.method.id} row={row} />)
+      : <p className="native-note" role="status">{text('此渠道未提供登录方式。', 'This channel does not provide a sign-in method.')}</p>}
+  </div>
+}
 
 interface SnapshotImporter { names: Record<string, string>; kind: 'desktop' | 'cli'; setKind(value: 'desktop' | 'cli'): void; choose(id: string, file: File): Promise<void> }
 function Fields({ schema, values, onChange, disabled, importer }: { schema: NativeSchema; values: Record<string, any>; onChange(value: Record<string, any>): void; disabled: boolean; importer?: SnapshotImporter }) {
@@ -114,8 +133,15 @@ function NativeLogin({ channel, account, onClose, onChanged }: { channel: Native
       {url && <a className="ui-button ui-button-outline" href={url} target="_blank" rel="noopener noreferrer">{text('打开授权页面', 'Open authorization page')}<ExternalLink size={14} /></a>}
       {presentation?.userCode && <p>{text('在授权页面输入：', 'Enter on the authorization page: ')}<code className="native-user-code">{presentation.userCode}</code></p>}
       {(session?.error || error) && <p role="alert" className="native-error">{error || session?.error?.message}</p>}
+      {session && ['expired', 'cancelled', 'failed'].includes(session.state) && <p role={session.state === 'failed' ? 'alert' : 'status'} className={session.state === 'failed' ? 'native-error' : 'native-note'}>
+        {session.state === 'expired' ? text('本次授权已过期，可以重新开始登录。', 'This authorization expired. You can start sign-in again.')
+          : session.state === 'cancelled' ? text('本次授权已取消，可以重新开始登录。', 'This authorization was cancelled. You can start sign-in again.')
+            : text('本次授权未完成，请检查错误提示后重试。', 'This authorization did not complete. Check the error and try again.')}
+      </p>}
       {(!session || active) && <form onSubmit={event => void run(session ? 'step' : 'begin', event)}><Fields schema={schema} values={values} onChange={setValues} disabled={busy} importer={{ names: importNames, kind: importKind, setKind: value => { setImportKind(value); setImportNames({}); setValues(current => { const next = { ...current }; delete next.selection; return next }) }, choose: chooseSnapshot }} /><div className="native-actions"><Button type="submit" busy={busy} disabled={!selectedMethod?.available || inputFields(schema).some((field: any) => !field.supported)}>{session ? text('继续 / 检查授权', 'Continue / check authorization') : text('开始登录', 'Start sign-in')}</Button>{active && !busy && <Button variant="outline" onClick={() => void run('cancel')}>{text('取消登录', 'Cancel sign-in')}</Button>}{busy && <Button variant="outline" onClick={() => { pending.current?.abort(); onClose() }}>{text('取消当前登录', 'Cancel current sign-in')}</Button>}</div></form>}
-      {session && !active && <Button onClick={onClose}>{text('关闭', 'Close')}</Button>}
+      {session && !active && <div className="native-actions">{['expired', 'cancelled', 'failed'].includes(session.state) && <Button variant="outline" onClick={() => {
+        sessionRef.current = undefined; setSession(undefined); setPresentation(undefined); setValues({}); setError('')
+      }}>{text('重新开始登录', 'Start sign-in again')}</Button>}<Button onClick={onClose}>{text('关闭', 'Close')}</Button></div>}
     </div>
   </WorkbenchDialog>
 }
@@ -211,7 +237,7 @@ export function NativeAccounts({ host }: { host: Host }) {
     {error && <Card className="native-error" role="alert"><CircleAlert size={17} /><div>{error}<p>{text('若原生宿主尚未启用，请使用已启用原生渠道的产品入口。', 'If the native host is not enabled, use a product entry with native channels enabled.')}</p></div></Card>}
     {loading && channels.length === 0 && <p role="status">{text('正在读取原生渠道…', 'Loading native channels…')}</p>}
     {!loading && !error && channels.length === 0 && <Card><p>{text('尚无已安装的原生渠道。', 'No native channels are installed.')}</p><Button onClick={() => host.navigate('plugins')}>{text('打开扩展市场', 'Open extension marketplace')}</Button></Card>}
-    {channel ? <><Button className="native-back" variant="ghost" onClick={() => { setSelected(''); setSelectedAccount('') }}><ArrowLeft size={15} />{text('全部原生渠道', 'All native channels')}</Button><div className="native-detail"><Card className="native-sidebar"><h2>{channel.name}</h2><p><code>{channel.packageId}</code> · {channel.packageVersion}</p><Badge>{stateName(channel.state)}</Badge><h3>{text('本机账户', 'Local accounts')}</h3>{channel.accounts.map(row => <button className={'native-account-link' + (account && accountKey(row.accountRef) === accountKey(account.accountRef) ? ' active' : '')} key={accountKey(row.accountRef)} onClick={() => setSelectedAccount(accountKey(row.accountRef))}><strong>{row.label}</strong><small>{row.enabled ? stateName(row.state) : stateName('disabled')}</small></button>)}<Button disabled={!channel.authMethods.some(row => row.available) || ['disabled', 'error'].includes(channel.state)} onClick={() => setLogin({})}><KeyRound size={14} />{text('添加账户', 'Add account')}</Button></Card><div className="native-main">{channel.error && <p className="native-error" role="alert">{channel.error.message}</p>}{account ? <NativeAccountPanel key={accountKey(account.accountRef) + ':' + account.enabled + ':' + account.state} channel={channel} account={account} host={host} onChanged={changed} onLogin={() => setLogin({ account })} /> : <Card><h3>{text('先添加一个账户', 'Add an account to begin')}</h3><p>{text('完成登录后可读取模型、选择可用范围并测试调用。', 'After signing in, load models, select the allowed set and test a request.')}</p></Card>}</div></div></> : <div className="native-grid">{channels.map(row => <Card className="native-channel" key={channelKey(row)}><div className="native-section-heading"><h2>{row.name}</h2><Badge tone={row.state === 'ready' ? 'success' : 'neutral'}>{stateName(row.state)}</Badge></div><p><code>{row.packageId} / {row.providerId}</code> · {row.packageVersion}</p><p>{row.accounts.length} {text('个本机账户', 'local accounts')} · {row.authMethods.map(entry => entry.method.label).join(' / ') || text('无可用登录方式', 'No available sign-in method')}</p><Button variant="outline" onClick={() => setSelected(channelKey(row))}>{text('管理账户与模型', 'Manage accounts and models')}<ArrowRight size={14} /></Button></Card>)}</div>}
+    {channel ? <><Button className="native-back" variant="ghost" onClick={() => { setSelected(''); setSelectedAccount('') }}><ArrowLeft size={15} />{text('全部原生渠道', 'All native channels')}</Button><div className="native-detail"><Card className="native-sidebar"><h2>{channel.name}</h2><p><code>{channel.packageId}</code> · {channel.packageVersion}</p><Badge>{stateName(channel.state)}</Badge><h3>{text('本机账户', 'Local accounts')}</h3>{channel.accounts.map(row => <button className={'native-account-link' + (account && accountKey(row.accountRef) === accountKey(account.accountRef) ? ' active' : '')} key={accountKey(row.accountRef)} onClick={() => setSelectedAccount(accountKey(row.accountRef))}><strong>{row.label}</strong><small>{row.enabled ? stateName(row.state) : stateName('disabled')}</small></button>)}<Button disabled={!channel.authMethods.some(row => row.available) || ['disabled', 'error'].includes(channel.state)} onClick={() => setLogin({})}><KeyRound size={14} />{text('添加账户', 'Add account')}</Button><h3>{text('登录方式', 'Sign-in methods')}</h3><AuthMethodsStatus methods={channel.authMethods} /></Card><div className="native-main">{channel.error && <p className="native-error" role="alert">{channel.error.message}</p>}{account ? <NativeAccountPanel key={accountKey(account.accountRef) + ':' + account.enabled + ':' + account.state} channel={channel} account={account} host={host} onChanged={changed} onLogin={() => setLogin({ account })} /> : <Card><h3>{text('先添加一个账户', 'Add an account to begin')}</h3><p>{channel.actions.length ? text('此工具需要先登录并启用账户，之后才会显示可执行操作。', 'Sign in and enable an account to see available tool actions.') : text('完成登录后可读取模型、选择可用范围并测试调用。', 'After signing in, load models, select the allowed set and test a request.')}</p><Button disabled={!channel.authMethods.some(row => row.available) || ['disabled', 'error'].includes(channel.state)} onClick={() => setLogin({})}><KeyRound size={14} />{channel.actions.length ? text('登录工具账户', 'Sign in to use tools') : text('添加账户', 'Add account')}</Button></Card>}</div></div></> : <div className="native-grid">{channels.map(row => <Card className="native-channel" key={channelKey(row)}><div className="native-section-heading"><h2>{row.name}</h2><Badge tone={row.state === 'ready' ? 'success' : 'neutral'}>{stateName(row.state)}</Badge></div><p><code>{row.packageId} / {row.providerId}</code> · {row.packageVersion}</p><p>{row.accounts.length} {text('个本机账户', 'local accounts')} · {row.authMethods.length ? text('登录方式：', 'Sign-in methods: ') + row.authMethods.map(entry => entry.method.label).join(' / ') : text('无可用登录方式', 'No available sign-in method')}</p><AuthMethodsStatus methods={row.authMethods} /><Button variant="outline" onClick={() => setSelected(channelKey(row))}>{text('管理账户与模型', 'Manage accounts and models')}<ArrowRight size={14} /></Button></Card>)}</div>}
     <Suspense fallback={<p role="status">{text('正在读取扩展页面…', 'Loading extension pages…')}</p>}><NativePages /></Suspense>
     {channel && login && <NativeLogin key={channelKey(channel)} channel={channel} account={login.account} onClose={() => setLogin(undefined)} onChanged={changed} />}
   </div>
