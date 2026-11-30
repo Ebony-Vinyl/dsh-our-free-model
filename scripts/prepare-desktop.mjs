@@ -39,6 +39,13 @@ export async function prepareDesktop({ nodeExecutable = process.execPath, nodeLi
   if (platform !== 'win32' && platform !== 'darwin' && platform !== 'android' && platform !== 'linux') {
     throw new Error('当前桌面安装包只支持 Windows、macOS、Android 和 Linux')
   }
+  // 只清理固定生成目录，绝不触及用户数据目录。
+  fs.rmSync(resourceDirectory, { recursive: true, force: true })
+  stageDesktopService(path.join(resourceDirectory, 'service'))
+  if (platform === 'android') {
+    console.log('Android 资源已生成：仅包含服务文件；Node 由 OFM_NODE_PATH 指定')
+    return
+  }
   const cleanEnv = { ...process.env }
   delete cleanEnv.NODE_OPTIONS
   delete cleanEnv.NODE_PATH
@@ -61,9 +68,6 @@ export async function prepareDesktop({ nodeExecutable = process.execPath, nodeLi
   }
   fs.mkdirSync(path.dirname(cache), { recursive: true })
   fs.writeFileSync(cache, license)
-  // 只清理固定生成目录，绝不触及用户数据目录。
-  fs.rmSync(resourceDirectory, { recursive: true, force: true })
-  stageDesktopService(path.join(resourceDirectory, 'service'))
   fs.mkdirSync(path.join(resourceDirectory, 'runtime'), { recursive: true })
   const runtimeName = process.platform === 'win32' ? 'node.exe' : 'node'
   const runtimePath = path.join(resourceDirectory, 'runtime', runtimeName)

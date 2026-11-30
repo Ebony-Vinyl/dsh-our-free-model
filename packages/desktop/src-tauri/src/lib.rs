@@ -6,7 +6,7 @@ use std::sync::{
     Mutex,
 };
 use tauri::{ipc::CapabilityBuilder, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -35,9 +35,19 @@ fn start_service(app: &tauri::AppHandle) -> Result<String, String> {
     } else {
         app.path().resource_dir().map_err(|_| "无法定位安装资源")?
     };
-    let node = resources.join("runtime").join(if cfg!(windows) { "node.exe" } else { "node" });
+    let node = std::env::var_os("OFM_NODE_PATH")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| resources.join("runtime").join(if cfg!(windows) { "node.exe" } else { "node" }));
     let host = resources.join("service/packages/desktop/service-host.mjs");
-    if !node.is_file() || !host.is_file() {
+    if !node.is_file() {
+        return Err(if cfg!(target_os = "android") {
+            "未找到 Node 运行时：请设置 OFM_NODE_PATH 指向 Termux 的 node"
+        } else {
+            "安装资源不完整，请重新安装桌面程序"
+        }
+        .into());
+    }
+    if !host.is_file() {
         return Err("安装资源不完整，请重新安装桌面程序".into());
     }
     let data_dir = std::env::var_os("OFM_HOME")
@@ -87,13 +97,13 @@ fn show_main(app: &tauri::AppHandle, address: &str) -> tauri::Result<()> {
         capability = capability.permission(permission);
     }
     app.add_capability(capability)?;
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+    let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
         .title("Our Free Model")
         .inner_size(1280.0, 800.0)
-        .min_inner_size(960.0, 600.0)
-        .center()
-        .decorations(false)
-        .initialization_script(titlebar_script(&origin))
+        .min_inner_size(960.0, 600.0);
+    #[cfg(desktop)]
+    let main = main.center().decorations(false);
+    main.initialization_script(titlebar_script(&origin))
         .on_navigation(move |url| url.origin().ascii_serialization() == origin)
         .build()?;
     Ok(())
@@ -104,6 +114,7 @@ fn show_existing(app: &tauri::AppHandle) {
         .get_webview_window("main")
         .or_else(|| app.get_webview_window("splash"))
     {
+        #[cfg(desktop)]
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -113,16 +124,17 @@ fn show_existing(app: &tauri::AppHandle) {
 pub fn run() {
     let builder = tauri::Builder::default();
     // 单实例插件在 Android 上为空实现，桌面端之外不注册。
-    #[cfg(not(target_os = "android"))]
+    #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| show_existing(app)));
     builder
         .setup(|app| {
             app.manage(ServiceState::default());
-            WebviewWindowBuilder::new(app, "splash", WebviewUrl::App("splash.html".into()))
-                .title("Our Free Model").inner_size(400.0, 300.0).center()
-                .resizable(false).decorations(false).always_on_top(true).skip_taskbar(true)
-                .build()?;
-            #[cfg(not(target_os = "android"))]
+            let splash = WebviewWindowBuilder::new(app, "splash", WebviewUrl::App("splash.html".into()))
+                .title("Our Free Model").inner_size(400.0, 300.0).resizable(false);
+            #[cfg(desktop)]
+            let splash = splash.always_on_top(true).skip_taskbar(true).center().decorations(false);
+            splash.build()?;
+            #[cfg(desktop)]
             {
             let show = MenuItem::with_id(app, "show", "打开面板", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
@@ -155,8 +167,11 @@ pub fn run() {
                 if let Err(message) = result {
                     stop_service(&handle);
                     let message = serde_json::to_string(&message).unwrap();
-                    let _ = WebviewWindowBuilder::new(&handle, "main", WebviewUrl::App("error.html".into()))
-                        .title("Our Free Model — 启动失败").inner_size(620.0, 300.0).center()
+                    let error = WebviewWindowBuilder::new(&handle, "main", WebviewUrl::App("error.html".into()))
+                        .title("Our Free Model — 启动失败").inner_size(620.0, 300.0);
+                    #[cfg(desktop)]
+                    let error = error.center();
+                    let _ = error
                         .initialization_script(format!("document.addEventListener('DOMContentLoaded',()=>{{document.getElementById('reason').textContent={message};}})"))
                         .build();
                 }
