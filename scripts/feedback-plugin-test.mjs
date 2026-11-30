@@ -308,10 +308,13 @@ try {
     assert.equal(source.includes('feedbackAuth'), false, '页面不应出现 feedbackAuth')
   })
 
-  await check('中英文两套文案都齐', () => {
+  await check('每种语言的文案都齐', () => {
+    // 语言数量以注册行为准：新增语言时这里跟着变，而不是再改一次数字。
+    const registered = (source.match(/locale\.register\(NS, \{([^}]*)\}\)/) ?? [])[1] ?? ''
+    const languages = registered.split(',').filter(part => part.trim() !== '').length || 2
     for (const key of ['fb.title', 'fb.gateTitle', 'fb.submit', 'fb.stale', 'nav.tab.feedback']) {
       const hits = source.split(`'${key}':`).length - 1
-      assert.equal(hits, 2, `${key} 应在 zh 与 en 各出现一次，实际 ${hits}`)
+      assert.equal(hits, languages, `${key} 应在 ${languages} 种语言中各出现一次，实际 ${hits}`)
     }
   })
 } finally {
