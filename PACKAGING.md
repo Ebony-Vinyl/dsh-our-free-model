@@ -88,9 +88,10 @@ cargo test --manifest-path packages/desktop/src-tauri/Cargo.toml
 
 构建机需要：
 
-- Android SDK Platform 34 以上。
-- Java 17+（OpenJDK 或 Oracle JDK）。
-- Tauri Android CLI 插件已安装（`npm --prefix packages/desktop run tauri android`）。
+- Android SDK Platform 35、Build Tools 35、NDK 27 及对应的 `ANDROID_HOME`/`NDK_HOME`。
+- Java 21+（OpenJDK 或 Oracle JDK）。
+- Rust Android 目标：`rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`。
+- Tauri CLI（根目录 `npm ci` 会安装 `@tauri-apps/cli`）。
 
 在仓库根目录执行：
 
@@ -98,9 +99,13 @@ cargo test --manifest-path packages/desktop/src-tauri/Cargo.toml
 npm ci
 npm --prefix packages/standalone ci
 node scripts/build-standalone-ui.mjs
-npm --prefix packages/desktop run build
-npm --prefix packages/desktop run tauri android build --release
+cd packages/desktop/src-tauri
+npx tauri android init --ci
+npx tauri icon icons/icon.png
+npx tauri android build --ci --apk --target aarch64
 ```
+
+`tauri android init` 生成 `src-tauri/gen/android` Gradle 工程；`tauri icon` 会把桌面与移动端图标写入该工程及 `icons/` 目录。`tauri.android.conf.json` 只保存 Tauri 支持的 Android 配置项（例如 `minSdkVersion`），不再使用不受支持的 `bundle.android.icon`/`bundle.android.splash` 字段。
 
 Android 构建产物位于：
 
@@ -108,7 +113,7 @@ Android 构建产物位于：
 packages/desktop/src-tauri/target/aarch64-linux-android/release/bundle/apk/*.apk
 ```
 
-Android 图标和启动画面已配置在 `icons/android/res/` 中，包含所有密度（mdpi、hdpi、xhdpi、xxhdpi、xxxhdpi）的启动图标和启动画面。
+`icons/android/res/` 保留了所有密度（mdpi、hdpi、xhdpi、xxhdpi、xxxhdpi）的启动图标与启动画面素材，供需要自定义原生启动画面时复制到生成的 Gradle 工程使用。
 
 ## 回退
 
