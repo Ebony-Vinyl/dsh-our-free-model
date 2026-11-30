@@ -78,6 +78,12 @@ function toolResultsOf(message) {
   return out
 }
 
+/** A turn that carries reasoning — either OpenAI's field or a reasoning block. */
+function carriesReasoning(message, blocks) {
+  if (typeof message?.reasoning_content === 'string') return true
+  return blocks.some(block => block?.type === 'reasoning' && typeof block.text === 'string')
+}
+
 /**
  * Drop tool calls that were never answered, and answers with no call.
  *
@@ -131,14 +137,17 @@ export function repairToolPairing(messages) {
     for (const call of calls) keptCalls.add(String(call.id))
     if (calls.length === toolBlocks.length) {
       // Untouched when nothing was dropped, including the all-text case.
-      if (calls.length > 0 || blocks.some(block => block?.type === 'text' && block.text)) out.push(message)
+      // A turn that produced nothing but reasoning keeps its place too: the
+      // same rule toChatMessages enforces (#976), and dropping it here would
+      // erase the reasoning before the projection ever saw it.
+      if (calls.length > 0 || blocks.some(block => block?.type === 'text' && block.text) || carriesReasoning(message, blocks)) out.push(message)
       continue
     }
     if (calls.length === 0) {
       // An assistant turn whose only content was calls that never landed says
       // nothing the model may keep believing. Text does survive — but the dead
       // calls still go, or the wire answers 400 for every later turn too.
-      if (blocks.some(block => block?.type === 'text' && block.text)) {
+      if (blocks.some(block => block?.type === 'text' && block.text) || carriesReasoning(message, blocks)) {
         out.push({ ...message, content: blocks.filter(block => block?.type !== 'tool-call') })
       }
       continue
