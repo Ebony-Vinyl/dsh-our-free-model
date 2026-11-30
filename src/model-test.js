@@ -252,7 +252,11 @@ export function perfFrom(entry) {
   // Everything but the in-progress bucket. With a single bucket there is no
   // complete hour to compare against, so the window rate stands unexamined.
   const complete = ticks.slice(0, -1).filter(value => value !== null)
-  const reference = complete.length > 0 ? complete[complete.length - 1] : null
+  // Zero is this endpoint's "no traffic this hour" sentinel, not a measured
+  // 0% — the docstring above says so and takes a median to avoid it. Read as
+  // a sample it turns a quiet final hour into a 96-point collapse, and the
+  // card hides the whole strip until that model happens to serve again.
+  const reference = complete.filter(value => value > 0).at(-1) ?? null
 
   // A window rate that disagrees violently with the recent complete hour
   // describes a window that spanned a change of upstream, not the model as it
