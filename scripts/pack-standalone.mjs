@@ -55,6 +55,8 @@ const sourceFiles = [
   'src/extensions.js',
   ...['runtime', 'loader', 'scheduler', 'rpc', 'capabilities', 'lifecycle', 'candidate', 'candidate-http', 'candidate-agent', 'candidate-operations', 'candidate-packages', 'candidate-lifecycle', 'provider-state', 'production', 'production-ports', 'production-bundle', 'production-auth', 'production-browser', 'production-process', 'product-models', 'market-stats', 'tools', 'hooks', 'events', 'pages']
     .map(name => `src/plugin-platform/${name}.mjs`),
+  ...['index', 'sse', 'errors', 'http', 'models', 'stream']
+    .map(name => `src/plugin-platform/adapters/${name}.mjs`),
   ...['guards', 'loop'].map(name => `src/agent-runtime/core/${name}.mjs`),
   ...['index', 'common', 'candidate', 'http-port', 'native-events', 'mcp-client'].map(name => `src/agent-runtime/adapters/${name}.mjs`),
   ...['index', 'errors', 'security', 'vault'].map(name => `src/plugin-platform/auth/${name}.mjs`),
