@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mapAdapterError } from '../adapters/errors.mjs'
 import { createHttpAdapter } from '../adapters/http.mjs'
+import { normalizeModels } from '../adapters/models.mjs'
 import { decodeAnthropic, decodeJsonl, decodeOpenAI } from '../adapters/sse.mjs'
 import { productionFactoryOptions } from '../production-ports.mjs'
 
@@ -150,4 +151,24 @@ test('production factory parameters expose the shared kit with manifest-scoped H
   assert.equal(typeof options.adapters.sse.decodeOpenAI, 'function')
   assert.equal(typeof options.adapters.errors.map, 'function')
   assert.equal(typeof options.adapters.http.json, 'function')
+})
+
+test('model normalization deduplicates IDs and retains vendor IDs and account scope', () => {
+  const accountRef = { packageId: 'sample', providerId: 'sample', accountId: 'a1' }
+  const models = normalizeModels({ data: [
+    { id: 'vendor/model-v2', name: 'Model V2', context_length: 8192, operationKinds: ['chat', 'chat', 'invalid'] },
+    { id: 'vendor/model-v2', name: 'Duplicate row' },
+    { id: 'vendor/other', display_name: 'Other' },
+  ] }, { providerId: 'sample', accountRef, idFor: (_row, id) => id.replace('/', ':') })
+  assert.equal(models.length, 2)
+  assert.equal(models[0].id, 'vendor:model-v2')
+  assert.equal(models[0].upstreamId, 'vendor/model-v2')
+  assert.equal(models[0].contextWindow, 8192)
+  assert.deepEqual(models[0].operationKinds, ['chat'])
+  assert.deepEqual(models[0].accountRef, accountRef)
+  assert.deepEqual(models[1].source, { version: '1.0.0', source: 'provider-catalog' })
+})
+
+test('model normalization rejects a catalog without model IDs', () => {
+  assert.throws(() => normalizeModels([{ name: '' }], { providerId: 'sample' }), { code: 'INVALID_RESPONSE' })
 })
