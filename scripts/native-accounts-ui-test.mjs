@@ -112,7 +112,37 @@ test('native account UI runs through actual standalone APIs and persists account
     const edge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
     browser = await playwright.chromium.launch({ headless: true, ...(process.env.OFM_BROWSER_PATH ? { executablePath: process.env.OFM_BROWSER_PATH } : fs.existsSync(edge) ? { executablePath: edge } : {}) })
     const context = await browser.newContext({ viewport: { width: 1280, height: 960 } })
-    const noSponsor = () => { const day = new Date(); localStorage.setItem('ofm.sponsor.last-shown.v1', `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`) }
+    const middlewareIds = ['middleware-nowledge-mem', 'middleware-aelios', 'middleware-respire-memory']
+    let controlledMiddlewareStatus = { packages: middlewareIds.map(id => ({ id, state: 'ready' })), packagesManager: { enabled: false } }
+    const pagesListCalls = []
+    let middlewareStatusCalls = 0, pageCloseCalls = 0, pageViewCounter = 0, pageAssetsRequests = 0, openedPagePackage = ''
+    await context.route('**/api/management/native/status', async route => {
+      middlewareStatusCalls++
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify(controlledMiddlewareStatus) })
+    })
+    await context.route('**/api/management/native/rpc', async route => {
+      let body
+      try { body = route.request().postDataJSON() } catch {}
+      if (body?.method !== 'pages.list') return route.continue()
+      pagesListCalls.push(body.packageId)
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify([{ packageId: body.packageId, id: 'settings', kind: 'pages', descriptor: { title: `${body.packageId} settings`, entry: 'settings.html' } }]) })
+    })
+    await context.route('**/api/management/native/pages/open', async route => {
+      const body = route.request().postDataJSON()
+      openedPagePackage = body.packageId
+      const id = ++pageViewCounter
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ packageId: body.packageId, id: body.id, kind: body.kind, resourceTicket: String(id).padStart(64, 'a'), viewId: `controlled-view-${id}`, token: `controlled-token-${id}`, entry: 'settings.html', rpcMethods: [], expiresAt: Date.now() + 60000 }) })
+    })
+    await context.route('**/api/management/native/pages/close', async route => {
+      pageCloseCalls++
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ closed: true }) })
+    })
+    await context.route('**/api/management/native/pages/assets/**', async route => {
+      pageAssetsRequests++
+      const packageId = JSON.stringify(openedPagePackage)
+      await route.fulfill({ contentType: 'text/html', body: `<!doctype html><script>setTimeout(() => parent.postMessage({type:'ofm:page:ready',packageId:${packageId},pageId:'settings'},'*'),25)</script>` })
+    })
+    const noSponsor = () => { if (window.top !== window) return; const day = new Date(); localStorage.setItem('ofm.sponsor.last-shown.v1', `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`) }
     await context.addInitScript(noSponsor)
     const page = await context.newPage(); page.setDefaultTimeout(10000)
     const errors = []; page.on('pageerror', error => errors.push(error.message))
@@ -123,6 +153,44 @@ test('native account UI runs through actual standalone APIs and persists account
     await page.locator('.ofm-disclaimer-dialog').waitFor({ state: 'hidden' })
     await page.getByRole('button', { name: '原生账户', exact: true }).click()
     await page.getByRole('button', { name: '管理账户与模型' }).click()
+    const pageAction = packageId => page.locator('[data-testid="native-extension-pages"] button').filter({ hasText: packageId })
+    for (const packageId of middlewareIds) await pageAction(packageId).waitFor({ state: 'visible' })
+    assert.equal(middlewareStatusCalls >= 2, true, 'middleware card and page panel must read the controlled status endpoint')
+    const initialPageListCount = pagesListCalls.length
+    assert.ok(initialPageListCount >= middlewareIds.length, 'pages.list must be queried for every middleware entry')
+    for (const packageId of middlewareIds) assert.ok(pagesListCalls.includes(packageId), `pages.list must run while package manager is disabled: ${packageId}`)
+    await pageAction('middleware-nowledge-mem').click()
+    const openedFrame = page.locator('iframe[title="middleware-nowledge-mem / settings"]')
+    await openedFrame.waitFor({ state: 'visible' })
+    const openedFrameSrc = await openedFrame.getAttribute('src')
+    assert.ok(pageAssetsRequests > 0, 'controlled middleware iframe assets route must be used')
+    const sameStateListCount = pagesListCalls.length, beforeSameStateRefresh = middlewareStatusCalls
+    const statusRefresh = page.getByRole('button', { name: '刷新状态', exact: true })
+    await statusRefresh.click()
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (middlewareStatusCalls > beforeSameStateRefresh && !(await statusRefresh.isDisabled())) break
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    await page.waitForFunction(() => { const button = document.querySelector('.native-middleware-status button'); return !!button && !button.disabled })
+    assert.ok(middlewareStatusCalls > beforeSameStateRefresh)
+    assert.equal(pagesListCalls.length, sameStateListCount, 'refreshing an unchanged disabled status must not remount the pages panel')
+    assert.equal(pageCloseCalls, 0, 'refreshing an unchanged status must keep the open middleware page alive')
+    assert.equal(await openedFrame.getAttribute('src'), openedFrameSrc)
+    controlledMiddlewareStatus = { packages: middlewareIds.map(id => ({ id, state: 'ready' })), packagesManager: { enabled: true, packages: [
+      { id: 'middleware-nowledge-mem', enabled: true }, { id: 'middleware-aelios', enabled: false }, { id: 'middleware-respire-memory' },
+    ] } }
+    const beforeChangedStateRefresh = middlewareStatusCalls, beforeChangedStateListCount = pagesListCalls.length
+    await statusRefresh.click()
+    await pageAction('middleware-aelios').waitFor({ state: 'detached' })
+    await pageAction('middleware-nowledge-mem').waitFor({ state: 'visible' })
+    await pageAction('middleware-respire-memory').waitFor({ state: 'visible' })
+    for (let attempt = 0; attempt < 100 && (middlewareStatusCalls <= beforeChangedStateRefresh || pagesListCalls.length < beforeChangedStateListCount + 2); attempt++) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.ok(middlewareStatusCalls > beforeChangedStateRefresh)
+    assert.ok(pagesListCalls.slice(beforeChangedStateListCount).includes('middleware-nowledge-mem'))
+    assert.ok(pagesListCalls.slice(beforeChangedStateListCount).includes('middleware-respire-memory'), 'unknown enabled status must remain queryable and visible')
+    assert.ok(!pagesListCalls.slice(beforeChangedStateListCount).includes('middleware-aelios'), 'only explicit enabled=false may filter a middleware page')
+    assert.ok(pageCloseCalls >= 1, 'changing the explicitly disabled package set must close a page that is no longer available')
+    assert.equal(await page.locator('.native-middleware-row').filter({ hasText: 'middleware-respire-memory' }).getByText('状态未知', { exact: true }).count(), 1)
     const add = async methodId => { await page.getByRole('button', { name: '添加账户', exact: true }).click(); await page.getByRole('combobox', { name: '登录方式' }).selectOption(methodId) }
     await add('blocking')
     await page.getByRole('button', { name: '开始登录', exact: true }).click()

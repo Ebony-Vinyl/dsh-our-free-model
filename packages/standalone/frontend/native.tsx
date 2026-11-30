@@ -15,11 +15,9 @@ const pagesRequest = async (path: string, body?: unknown, signal?: AbortSignal) 
   const value = await management<any>(path, body, signal, { timeoutMs: 35000 })
   if (path.endsWith('/native/status')) {
     const manager = value?.packagesManager
-    if (manager?.enabled === false) throw new Error('NATIVE_PACKAGE_STATUS_UNAVAILABLE')
-    if (manager?.enabled === true && Array.isArray(manager.packages)) {
-      // The shared page panel filters its legacy runtime-state shape. Derive
-      // that filter input only from the host's authoritative enabled boolean.
-      return { ...value, packages: manager.packages.map((row: { id: string; enabled: boolean }) => ({ id: row.id, state: row.enabled ? 'enabled' : 'disabled' })) }
+    if (manager?.enabled === true && Array.isArray(manager.packages) && Array.isArray(value?.packages)) {
+      const disabled = new Set(manager.packages.filter((row: any) => typeof row?.id === 'string' && row.enabled === false).map((row: any) => row.id))
+      if (disabled.size) return { ...value, packages: value.packages.map((row: any) => disabled.has(row.id) ? { ...row, state: 'disabled' } : row) }
     }
   }
   return value
@@ -35,15 +33,23 @@ const middlewarePackages = [
   ['middleware-respire-memory', 'Respire'],
 ] as const
 
-interface NativeHostStatus { packagesManager?: { enabled?: boolean; packages?: Array<{ id: string; version?: string; enabled: boolean }> } }
+interface NativeHostStatus { packages?: Array<{ id: string; state?: string }>; packagesManager?: { enabled?: boolean; packages?: Array<{ id: string; version?: string; enabled?: boolean }> } }
 
-function NativeMiddlewareStatus({ onRefresh }: { onRefresh(): void }) {
+const middlewareVisibilityKey = (status?: NativeHostStatus) => {
+  const manager = status?.packagesManager
+  if (manager?.enabled !== true || !Array.isArray(manager.packages)) return ''
+  return [...new Set(manager.packages.filter(row => row.enabled === false && middlewarePackages.some(([id]) => id === row.id)).map(row => row.id))].sort().join('|')
+}
+
+function NativeMiddlewareStatus({ onVisibilityChange }: { onVisibilityChange(key: string): void }) {
   const { data, error, loading, reload } = useManagementResource<NativeHostStatus>('/native/status', true)
   const packageManager = data?.packagesManager
   const packageRows = packageManager?.enabled === true && Array.isArray(packageManager.packages) ? packageManager.packages : undefined
   const middlewareRows = (packageRows ?? []).filter(row => middlewarePackages.some(([id]) => id === row.id))
+  const visibilityKey = middlewareVisibilityKey(data)
+  useEffect(() => { onVisibilityChange(visibilityKey) }, [onVisibilityChange, visibilityKey])
   return <Card className="native-middleware-status" aria-labelledby="native-middleware-status-title">
-    <div className="native-section-heading"><div><h2 id="native-middleware-status-title">{text('Middleware 页面状态', 'Middleware page status')}</h2><p>{text('状态来自原生宿主；禁用的页面不会出现在下方页面列表中。', 'Status comes from the native host. Disabled pages are omitted from the page list below.')}</p></div><Button variant="outline" disabled={loading} onClick={() => { void (async () => { await reload(); onRefresh() })() }}><RefreshCw size={14} />{text('刷新状态', 'Refresh status')}</Button></div>
+    <div className="native-section-heading"><div><h2 id="native-middleware-status-title">{text('Middleware 页面状态', 'Middleware page status')}</h2><p>{text('状态来自原生宿主；禁用的页面不会出现在下方页面列表中。', 'Status comes from the native host. Disabled pages are omitted from the page list below.')}</p></div><Button variant="outline" disabled={loading} onClick={() => { void reload() }}><RefreshCw size={14} />{text('刷新状态', 'Refresh status')}</Button></div>
     {loading && !data && <p role="status">{text('正在读取宿主状态…', 'Reading host status…')}</p>}
     {error && <p className="native-error" role="alert"><CircleAlert size={15} />{text('读取 middleware 状态失败：', 'Could not read middleware status: ')}{error}</p>}
     {data && !packageRows && <p className="native-note" role="status">{packageManager?.enabled === false ? text('当前宿主未启用原生包管理器，无法判断这些 middleware 包是否停用。', 'Native package management is disabled on this host, so middleware package enablement cannot be determined.') : text('宿主当前未提供原生包安装状态。', 'The host did not provide native package installation status.')}</p>}
@@ -51,7 +57,7 @@ function NativeMiddlewareStatus({ onRefresh }: { onRefresh(): void }) {
     {middlewareRows.length > 0 && <ul className="native-middleware-list">{middlewareRows.map(row => {
       const name = middlewarePackages.find(([id]) => id === row.id)?.[1] ?? row.id
       const disabled = row.enabled === false
-      const state = disabled ? text('已停用', 'Disabled') : text('已启用', 'Enabled')
+      const state = row.enabled === false ? text('已停用', 'Disabled') : row.enabled === true ? text('已启用', 'Enabled') : text('状态未知', 'Unknown')
       return <li className="native-middleware-row" key={row.id}><span><strong>{name}</strong> <code>{row.id}</code>{row.version && <small>{text('版本', 'Version')} {row.version}</small>}</span><Badge tone={disabled ? 'warning' : 'neutral'}>{state}</Badge></li>
     })}</ul>}
   </Card>
@@ -371,7 +377,8 @@ function NativeAccountPanel({ channel, account, host, onChanged, onLogin, onAcco
 
 export function NativeAccounts({ host }: { host: Host }) {
   const [channels, setChannels] = useState<NativeChannel[]>([]), [selected, setSelected] = useState(''), [selectedAccount, setSelectedAccount] = useState('')
-  const [nativePagesRevision, setNativePagesRevision] = useState(0)
+  const [nativePagesKey, setNativePagesKey] = useState('')
+  const updateNativePagesKey = useCallback((key: string) => setNativePagesKey(current => current === key ? current : key), [])
   const accountFilterRef = useRef<HTMLSelectElement>(null), restoreAccountFilterFocus = useRef(false)
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [login, setLogin] = useState<{ account?: NativeAccount }>()
   const live = useRef(true), request = useRef<AbortController | undefined>(undefined), generation = useRef(0)
@@ -457,8 +464,8 @@ export function NativeAccounts({ host }: { host: Host }) {
         ))}
       </div>
     )}
-    <NativeMiddlewareStatus onRefresh={() => setNativePagesRevision(value => value + 1)} />
-    <Suspense fallback={<p role="status">{text('正在读取扩展页面…', 'Loading extension pages…')}</p>}><NativePages key={nativePagesRevision} /></Suspense>
+    <NativeMiddlewareStatus onVisibilityChange={updateNativePagesKey} />
+    <Suspense fallback={<p role="status">{text('正在读取扩展页面…', 'Loading extension pages…')}</p>}><NativePages key={nativePagesKey} /></Suspense>
     {channel && login && <NativeLogin key={channelKey(channel)} channel={channel} account={login.account} onClose={() => setLogin(undefined)} onChanged={changed} />}
   </div>
 }
