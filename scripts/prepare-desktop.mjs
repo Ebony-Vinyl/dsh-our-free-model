@@ -35,9 +35,9 @@ export function stageDesktopService(destination) {
   fs.writeFileSync(path.join(destination, 'package.json'), JSON.stringify({ private: true, type: 'module' }) + '\n')
 }
 
-export async function prepareDesktop({ nodeExecutable = process.execPath, nodeLicense = process.env.OFM_DESKTOP_NODE_LICENSE } = {}) {
-  if (process.platform !== 'win32' && process.platform !== 'darwin') {
-    throw new Error('当前桌面安装包只支持 Windows 和 macOS')
+export async function prepareDesktop({ nodeExecutable = process.execPath, nodeLicense = process.env.OFM_DESKTOP_NODE_LICENSE, platform = process.platform } = {}) {
+  if (platform !== 'win32' && platform !== 'darwin' && platform !== 'android' && platform !== 'linux') {
+    throw new Error('当前桌面安装包只支持 Windows、macOS、Android 和 Linux')
   }
   const cleanEnv = { ...process.env }
   delete cleanEnv.NODE_OPTIONS
