@@ -200,11 +200,40 @@ const outsideTokens = css.slice(0, atlasStart) + css.slice(componentsStart)
 for (const match of outsideTokens.matchAll(/#[0-9a-fA-F]{3,8}\b/g)) {
   if (!legacyBareColors.has(match[0].toLowerCase())) problems.push('new bare color outside token scope: ' + match[0])
 }
-for (const line of css.slice(componentsStart).split('\n')) {
-  const selector = line.match(/^\s*([^{}@]+)\{/)?.[1]
-  if (!selector) continue
-  for (const part of selector.split(',').map(value => value.trim())) {
-    if (/^(?:html|body|:root|\*)(?:$|[.:#\s>+~\[])/.test(part)) problems.push('Atlas component selector leaks globally: ' + part)
+// Walk CSS rule preludes through nested @media/@supports/@container blocks.
+// String contents, functional selectors and query arguments cannot introduce
+// a new rule or split a selector list.
+function* cssSelectors(styles) {
+  const text = styles.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""')
+  const blocks = []
+  let start = 0
+  let enclosed = 0
+  let branches = []
+  for (let index = 0; index < text.length; index++) {
+    const ch = text[index]
+    if (ch === '(' || ch === '[') enclosed++
+    if (ch === ')' || ch === ']') enclosed--
+    if (enclosed !== 0) continue
+    if (ch === ',') {
+      branches.push(text.slice(start, index).trim())
+      start = index + 1
+    } else if (ch === '{' || ch === '}' || ch === ';') {
+      if (ch === '}') blocks.pop()
+      if (ch === '{') {
+        branches.push(text.slice(start, index).trim())
+        const header = branches[0]
+        const inKeyframes = blocks.at(-1) === true || /^@(?:-\w+-)?keyframes\b/.test(header)
+        if (!inKeyframes && !header.startsWith('@')) yield* branches
+        blocks.push(inKeyframes)
+      }
+      start = index + 1
+      branches = []
+    }
+  }
+}
+for (const part of cssSelectors(css.slice(componentsStart))) {
+  if (/^(?:[a-z][\w-]*|\*|:root)(?=$|[.:[#\s>+~])/i.test(part) && !/[\s>+~]\.ofm_[\w-]+/.test(part)) {
+    problems.push('Atlas component selector leaks globally: ' + part)
   }
 }
 if (!/container:ofm\s*\/\s*inline-size/.test(css) || !css.includes('@container ofm (width < 600px)') ||

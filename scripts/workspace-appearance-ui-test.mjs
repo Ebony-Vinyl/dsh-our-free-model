@@ -10,7 +10,7 @@ import { createApiRoutes } from '../index.js'
 import { structuralRejection } from '../src/trust.js'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const output = path.join(root, '.verify/workspace-appearance')
+const output = process.env.OFM_WORKSPACE_SCREENSHOT_DIR ?? path.join(root, '.verify/workspace-appearance')
 fs.mkdirSync(output, { recursive: true })
 const scratch = fs.mkdtempSync(path.join(output, 'run-'))
 const require = createRequire(import.meta.url)
@@ -85,7 +85,7 @@ try {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const origin = `http://127.0.0.1:${server.address().port}`
   const edge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
-  browser = await chromium.launch({ headless: true, ...(fs.existsSync(edge) ? { executablePath: edge } : {}) })
+  browser = await chromium.launch({ headless: true, ...(process.env.OFM_BROWSER_EXECUTABLE || fs.existsSync(edge) ? { executablePath: process.env.OFM_BROWSER_EXECUTABLE ?? edge } : {}) })
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } })
   page.setDefaultTimeout(30000)
   await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
@@ -102,7 +102,7 @@ try {
   assert.deepEqual(await page.locator('.ofm_rail button').allTextContents(), ['观察', '连接', '目录', '扩展', '系统'])
   assert.equal(await page.locator('.ofm_shell').getAttribute('lang'), 'zh-CN')
   assert.equal(await page.locator('#ofm-tab-subscriptions').count(), 0)
-  assert.equal(await page.locator('#ofm-tab-accounts').getAttribute('aria-current'), 'page')
+  assert.equal(await page.locator('.ofm_context [data-ofm-destination=accounts]').getAttribute('aria-current'), 'page')
   assert.equal(await page.evaluate(() => localStorage.getItem('ofm.tab')), 'workspace')
   await page.getByText('尚未导入订阅账号。', { exact: true }).waitFor()
   await page.getByRole('button', { name: '导入账号', exact: true }).click()
@@ -131,9 +131,10 @@ try {
     if (await menu.isVisible()) {
       await menu.click()
       const drawer = page.locator('dialog.ofm_drawer[open]')
-      await drawer.locator(`[data-ofm-destination="${route}"]`).click()
+      await drawer.locator('[data-ofm-drawer-space="' + space + '"]').click()
+      await drawer.locator('[data-ofm-destination="' + route + '"]').click()
       await drawer.waitFor({ state: 'hidden' })
-    } else await page.locator(`#ofm-tab-${route}`).click()
+    } else await page.locator('.ofm_context [data-ofm-destination="' + route + '"]').click()
     assert.equal(await page.locator('.ofm_shell').getAttribute('data-page'), route)
   }
   for (const theme of ['light', 'dark']) {

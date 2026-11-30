@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import { DISCLAIMER } from '../src/disclaimer.js'
 import { loadChromium, loadPlaywright } from './lib/playwright.mjs'
 
 const hostEdge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
@@ -51,7 +52,7 @@ const spaceOrder = ['观察', '连接', '目录', '扩展', '系统']
 const shell = '.ofm_shell'
 const main = '#ofm-workspace'
 const drawer = 'dialog.ofm_drawer[open]'
-const commands = 'dialog:not(.ofm_drawer)[open]'
+const commands = 'dialog.ofm_commanddialog[open]'
 
 const browser = await chromium.launch({ headless: true, executablePath })
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' })
@@ -60,6 +61,7 @@ const errors = []
 page.on('pageerror', error => errors.push(error.message))
 page.setDefaultTimeout(6000)
 let summaryStatus = 200
+let laneAvailable = false
 let applying = false
 let rows = []
 let statsStatus = 200
@@ -72,12 +74,24 @@ let nativeStatus = 200
 let nativeError = ''
 let holdStats = false
 let statsPending = []
+let eacStatus = { available: false, authorized: false }
+let holdEac = false
+let eacPending = []
+let eacRequests = 0
+let disclaimerAck = true
+let disclaimerRequests = 0
+let newsState = { fetchedAt: 0, items: [] }
+let newsReadStatus = 200
+let newsWriteStatus = 200
+let holdNews = false
+let newsPending
+let nativeContentType = 'json'
 let forwardRunning = false
 let nativeItems = 1
 const nativeId = 'plugin:fixture:pages:usage'
 const longTitle = '这是一个需要在三百二十像素宽度连续换行且不遮挡导航的中文扩展页面标题'.repeat(2)
 
-await page.route('**/*', async route => {
+async function serveFixture(route) {
   const url = new URL(route.request().url())
   if (url.origin !== origin) return route.abort()
   if (url.pathname === '/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html })
@@ -90,7 +104,7 @@ await page.route('**/*', async route => {
       await new Promise(resolve => { summaryPending = resolve })
     }
     const snapshot = {
-      catalog: [], laneAvailable: false, extensions: { installed: extensions }, update: { applying },
+      catalog: [], laneAvailable, extensions: { installed: extensions }, update: { applying },
       settings: { forward: { running: forwardRunning, host: '127.0.0.1', actualPort: 4321 } },
     }
     return send(summaryStatus === 200 ? snapshot : { error: 'Private upstream diagnostic' }, summaryStatus)
@@ -103,10 +117,24 @@ await page.route('**/*', async route => {
       grand: { input: 200, output: 31, reasoning: 0 },
     }, statsStatus)
   }
-  if (api === '/eac/status') return send({ available: false, authorized: false })
-  if (api === '/disclaimer') return send({ acknowledged: true })
+  if (api === '/eac/status') {
+    const response = eacStatus
+    eacRequests++
+    if (holdEac) await new Promise(resolve => eacPending.push(resolve))
+    return send(response)
+  }
+  if (api === '/announcements') {
+    if (holdNews) await new Promise(resolve => { newsPending = resolve })
+    return send(newsState, newsReadStatus)
+  }
+  if (api === '/announcements/refresh') return send(newsState, newsWriteStatus)
+  if (api === '/disclaimer') return send({ ...DISCLAIMER, acknowledged: disclaimerAck })
+  if (api === '/disclaimer/ack') { disclaimerRequests++; return send({}) }
+  if (api === '/subscriptions') return send({ accounts: [] })
   if (api === '/native/status') {
-    if (nativeStatus !== 200) return send({ error: nativeError }, nativeStatus)
+    if (nativeStatus !== 200) return nativeContentType === 'text'
+      ? route.fulfill({ status: nativeStatus, contentType: 'text/plain', body: nativeError })
+      : send({ error: nativeError }, nativeStatus)
     return send({ packages: nativeEnabled ? [{ id: 'fixture', state: 'ready' }] : [] })
   }
   if (api === '/native/rpc') return send(Array.from({ length: nativeItems }, (_, index) => ({
@@ -114,14 +142,15 @@ await page.route('**/*', async route => {
     descriptor: { title: index === 0 ? longTitle : '扩展测试页 ' + index, entry: 'index.html' },
   })))
   if (api === '/native/pages/open') return send({
-    packageId: 'fixture', id: 'usage', viewId: 'view', token: 'session-token', rpcMethods: [],
+    packageId: 'fixture', id: route.request().postDataJSON().id, viewId: 'view', token: 'session-token', rpcMethods: [],
     resourceTicket: 'a'.repeat(64), expiresAt: Date.now() + 60_000, entry: 'index.html',
   })
   if (api === '/native/pages/close') { nativeCloses++; return send({}) }
   if (api.startsWith('/native/pages/assets/')) return route.fulfill({ contentType: 'text/html', body: '<title>扩展测试页</title><p>扩展测试页</p>' })
   if (api === '/extensions') return send({ registry: { plugins: [] }, installed: [], updates: [] })
   return send({})
-})
+}
+await page.route('**/*', serveFixture)
 
 async function shape(width, expected) {
   await page.locator('#root').evaluate((root, value) => { root.style.maxWidth = value + 'px' }, width)
@@ -152,15 +181,20 @@ async function keyboardMenu() {
   await dialog.waitFor()
   assert.equal(await page.locator(':focus').textContent(), '管理空间')
   await page.keyboard.press('Shift+Tab')
-  assert.equal(await page.locator(':focus').getAttribute('data-ofm-destination'), 'saver')
+  assert.equal(await page.locator(':focus').textContent(), '快速跳转')
   await page.keyboard.press('Tab')
   assert.equal(await page.locator(':focus').getAttribute('aria-label'), '关闭')
   const targets = await dialog.getByRole('button').evaluateAll(buttons => buttons.filter(button => button.getClientRects().length)
     .map(button => { const size = button.getBoundingClientRect(); return [size.width, size.height] }))
   assert.ok(targets.every(([width, height]) => width >= 40 && height >= 40), JSON.stringify(targets))
   assert.equal(await dialog.locator('[data-ofm-destination=feedback]').count(), 0)
-  const routes = await dialog.locator('[data-ofm-destination]').evaluateAll(nodes => nodes.map(node => node.dataset.ofmDestination))
-  for (const route of legacy) assert.ok(routes.includes(route), 'missing legacy destination ' + route)
+  const routes = new Set()
+  for (const name of spaceOrder) {
+    await dialog.getByRole('button', { name, exact: true }).click()
+    const visible = await dialog.locator('[data-ofm-destination]').evaluateAll(nodes => nodes.map(node => node.dataset.ofmDestination))
+    for (const id of visible) routes.add(id)
+  }
+  for (const route of legacy) assert.ok(routes.has(route), 'missing legacy destination ' + route)
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'hidden' })
   assert.equal(await toggle.evaluate(node => node === document.activeElement), true)
@@ -180,6 +214,476 @@ function releaseStats() {
   for (const resolve of statsPending.splice(0)) resolve()
 }
 
+
+async function remediation() {
+  const failures = []
+  const heading = (name, level = 2) => page.getByRole('heading', { name, level, exact: true })
+  const button = name => page.getByRole('button', { name, exact: true })
+  const command = () => page.getByRole('combobox', { name: '搜索页面或操作' })
+  const routeTo = async (id, width = 1440, height = 900) => {
+    await page.setViewportSize({ width, height })
+    await page.evaluate(value => {
+      localStorage.setItem('ofm.tab', value)
+      localStorage.setItem('ofm.workspace.section', value === 'accounts' ? 'accounts' : 'tools')
+      localStorage.removeItem('ofm.interfaceMotion')
+    }, id)
+    await page.reload()
+    await page.locator(main).locator('h1').waitFor()
+  }
+  const waitForFocus = locator => locator.evaluate(node => node === document.activeElement)
+  const visibleOnFirstScreen = async locator => {
+    const rect = await locator.boundingBox({ timeout: 2400 })
+    assert.ok(rect && rect.height >= 39.99 && rect.y >= 0 &&
+      rect.y + rect.height <= page.viewportSize().height, JSON.stringify(rect))
+  }
+  const run = async (id, test) => {
+    const firstError = errors.length
+    try {
+      await test()
+      assert.deepEqual(errors.slice(firstError), [])
+      console.log('PASS', id)
+    } catch (error) {
+      failures.push(id)
+      console.error('FAIL', id, String(error.message), String(error.stack).split('\n').find(line => line.includes('plugin-nav-layout-ui-test.mjs')) ?? '')
+    } finally {
+      holdNews = holdEac = false
+      newsPending?.()
+      newsPending = undefined
+      for (const resolve of eacPending.splice(0)) resolve()
+      releaseStats()
+      respondToSummary = true
+      summaryPending?.()
+      summaryStatus = 200
+      laneAvailable = false
+      nativeStatus = 200
+      nativeEnabled = false
+      newsReadStatus = newsWriteStatus = 200
+      newsState = { items: [], fetchedAt: 0 }
+      disclaimerAck = true
+      eacStatus = { available: false, authorized: false }
+      rows = []
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+    }
+  }
+  await page.goto(origin)
+  for (const status of [401, 403]) {
+    await run('F-01-' + status, async () => {
+      holdEac = true
+      eacStatus = { available: true, authorized: true, login: 'late-session' }
+      const day = new Date().toISOString().slice(0, 10)
+      rows = [{ day, total: 231 }]
+      await routeTo('free')
+      await page.waitForFunction(() => document.querySelector('.ofm_usagetotal')?.textContent === '231')
+      while (eacPending.length === 0) await new Promise(resolve => setTimeout(resolve, 10))
+      summaryStatus = status
+      await sync()
+      const blocked = status === 401 ? '会话已过期' : '当前会话没有访问权限'
+      await heading(blocked).waitFor()
+      const oldEac = eacPending.shift()
+      oldEac()
+      const before = eacRequests
+      summaryStatus = 200
+      eacStatus = { available: true, authorized: true, login: 'current-session' }
+      rows = [{ day, total: 874 }]
+      holdStats = true
+      const summaryReceived = page.waitForResponse(response => response.url().endsWith('/summary') && response.status() === 200)
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      await summaryReceived
+      await page.waitForTimeout(100)
+      assert.equal(await heading(blocked).isVisible(), true, 'summary alone cleared the authorization verdict')
+      assert.equal(await page.getByText('已授权', { exact: true }).count(), 0, 'late EAC result entered the new generation')
+      releaseStats()
+      await page.waitForTimeout(100)
+      assert.equal(await heading(blocked).isVisible(), true, 'the current EAC check was still pending')
+      assert.ok(eacRequests > before, 'EAC status was not reread')
+      holdEac = false
+      for (const resolve of eacPending.splice(0)) resolve()
+      await page.waitForFunction(() => document.querySelector('.ofm_usagetotal')?.textContent === '874')
+      await page.getByText('已授权', { exact: true }).first().waitFor()
+      assert.equal(await heading(blocked).count(), 0)
+    })
+  }
+
+  await run('F-02-loading', async () => {
+    holdNews = true
+    await routeTo('news', 390, 844)
+    await page.locator('[data-ofm-state=loading]').waitFor({ timeout: 1500 })
+    assert.equal(await heading('尚未检查公告').count(), 0)
+    holdNews = false
+    newsPending()
+    await heading('尚未检查公告').waitFor()
+    assert.equal(await button('检查新公告').count(), 1)
+  })
+  for (const [id, state, status, expected] of [
+    ['transport', { items: [], fetchedAt: 0 }, 503, '无法读取公告'],
+    ['first-error', { items: [], fetchedAt: 0, error: 'fixture failure' }, 200, '无法读取公告'],
+    ['empty', { items: [], fetchedAt: Date.now() }, 200, '暂无公告'],
+    ['stale', { items: [], fetchedAt: Date.now(), error: 'fixture failure' }, 200, '公告检查失败，已保留上次结果'],
+  ]) {
+    await run('F-02-' + id, async () => {
+      newsState = state
+      newsReadStatus = status
+      await routeTo('news', 390, 844)
+      const alert = page.locator(main).getByRole('alert')
+      if (id === 'empty') {
+        await page.locator('[data-ofm-state=empty]').waitFor()
+        assert.equal(await alert.count(), 0)
+        assert.equal(await heading('尚未检查公告').count(), 0)
+      } else {
+        await alert.getByText(expected, { exact: true }).waitFor({ timeout: 1500 })
+        assert.equal(await heading('尚未检查公告').count(), 0)
+        assert.equal(await button('检查新公告').isEnabled(), true)
+      }
+    })
+  }
+  await run('F-02-refresh', async () => {
+    newsState = { items: [], fetchedAt: Date.now() }
+    newsWriteStatus = 503
+    await routeTo('news')
+    await button('检查新公告').click()
+    await page.getByRole('alert').getByText('未能检查新公告', { exact: true }).waitFor({ timeout: 1500 })
+    assert.equal(await button('检查新公告').isEnabled(), true)
+    newsWriteStatus = 200
+    await button('检查新公告').click()
+    await page.getByRole('alert').waitFor({ state: 'detached' })
+  })
+
+  for (const reducedMotion of ['no-preference', 'reduce']) {
+    await run('F-03/V-01-' + reducedMotion, async () => {
+      await page.emulateMedia({ reducedMotion })
+      await routeTo('about', 390, 700)
+      const open = button('阅读完整原文')
+      await open.waitFor()
+      await open.focus()
+      const widthBefore = await page.locator(shell).evaluate(node => node.getBoundingClientRect().width)
+      await page.keyboard.press('Enter')
+      const modal = page.getByRole('dialog', { name: DISCLAIMER.title })
+      const body = modal.locator('.ofm_annbody')
+      await modal.waitFor()
+      assert.equal(await page.locator(shell).evaluate(node => node.getBoundingClientRect().width), widthBefore,
+        'opening a modal does not reserve extra space for overlay scrollbars')
+      assert.equal(await waitForFocus(body), true, 'the reading area needs initial focus')
+      await page.locator('#host-search').evaluate(node => node.focus())
+      assert.equal(await waitForFocus(body), true, 'the host is inert while the document is open')
+      assert.equal(await modal.evaluate(node => node.matches(':modal')), true)
+      const maxSeconds = await modal.evaluate(node => {
+        const style = getComputedStyle(node)
+        return Math.max(...[style.transitionDuration, style.animationDuration].flatMap(value => value.split(',').map(Number.parseFloat)))
+      })
+      assert.ok(reducedMotion === 'reduce' ? maxSeconds === 0 : maxSeconds <= .320, String(maxSeconds))
+      await page.keyboard.press('PageDown')
+      await page.waitForFunction(() => document.querySelector('.ofm_disclaimer .ofm_annbody')?.scrollTop > 0)
+      await page.keyboard.press('End')
+      await page.waitForFunction(() => {
+        const node = document.querySelector('.ofm_disclaimer .ofm_annbody')
+        return node.scrollHeight - node.clientHeight - node.scrollTop <= 2
+      })
+      for (let index = 0; index < 4; index++) {
+        await page.keyboard.press(index % 2 ? 'Shift+Tab' : 'Tab')
+        assert.equal(await modal.evaluate(node => node.contains(document.activeElement)), true)
+      }
+      assert.ok((await modal.getByRole('button', { name: DISCLAIMER.accept }).boundingBox()).height >= 40)
+      await page.keyboard.press('Escape')
+      await modal.waitFor({ state: 'hidden' })
+      assert.equal(await waitForFocus(open), true)
+      disclaimerAck = false
+      await routeTo('free', 390, 700)
+      await modal.waitFor()
+      assert.equal(await waitForFocus(body), true)
+      await page.keyboard.press('Escape')
+      assert.equal(await modal.isVisible(), true)
+      const count = disclaimerRequests
+      await modal.getByRole('button', { name: DISCLAIMER.accept }).click()
+      await modal.waitFor({ state: 'hidden' })
+      assert.equal(disclaimerRequests, count + 1)
+      assert.equal(await waitForFocus(page.locator(main)), true)
+    })
+  }
+
+  for (const width of [390, 600, 1100]) {
+    await run('V-02-' + width, async () => {
+      await routeTo('free', width === 390 ? 390 : 1440, width === 390 ? 844 : 900)
+      await page.locator('#root').evaluate((root, max) => { root.style.maxWidth = max + 'px' }, width)
+      await page.locator(main).focus()
+      await page.keyboard.press('Control+k')
+      const search = command()
+      await search.waitFor()
+      await page.waitForTimeout(260)
+      const measure = () => search.evaluate(input => [input, input.closest('dialog').querySelector('h2'),
+        input.closest('dialog').querySelector('[role=listbox]'), input.closest('dialog').querySelector('.ofm_commandfoot')]
+        .map(node => node.getBoundingClientRect().y))
+      const original = await measure()
+      assert.ok(await page.getByRole('option').count() > 10)
+      await search.fill('运行日志')
+      assert.equal(await page.getByRole('option').count(), 1)
+      for (const [index, y] of (await measure()).entries()) assert.ok(Math.abs(original[index] - y) <= 1, 'one result moved row ' + index)
+      await search.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', isComposing: true })
+      assert.equal(await search.isVisible(), true)
+      await search.fill('未匹配的输入法文字')
+      assert.equal(await page.getByRole('option').count(), 0)
+      for (const [index, y] of (await measure()).entries()) assert.ok(Math.abs(original[index] - y) <= 1, 'zero results moved row ' + index)
+      await page.keyboard.press('Escape')
+      const dialog = page.locator('dialog.ofm_commanddialog')
+      assert.equal(await dialog.getAttribute('data-open'), 'false', 'Escape closes a nonempty search')
+      await page.waitForTimeout(80)
+      await page.keyboard.press('Control+k')
+      await search.waitFor()
+      assert.equal(await dialog.getAttribute('data-open'), 'true')
+      assert.equal(await waitForFocus(search), true)
+      await page.keyboard.press('Escape')
+      await search.waitFor({ state: 'hidden' })
+    })
+  }
+  await run('V-02-reduce', async () => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await routeTo('free', 390, 844)
+    const menu = button('打开导航')
+    await menu.focus()
+    await page.keyboard.press('Enter')
+    await page.locator(drawer).getByRole('button', { name: '快速跳转' }).click()
+    const search = command()
+    await search.fill('运行日志')
+    await page.keyboard.press('Escape')
+    await search.waitFor({ state: 'hidden' })
+    assert.equal(await waitForFocus(menu), true)
+    await page.keyboard.press('Control+k')
+    await search.waitFor()
+    assert.equal(await waitForFocus(search), true)
+    assert.equal(await search.inputValue(), '')
+  })
+  await run('V-03-breakpoints', async () => {
+    await routeTo('free')
+    for (const [before, after, from, to] of [
+      [840, 839, '.ofm_context [aria-current=page]', '.ofm_navtoggle button'],
+      [839, 840, '.ofm_navtoggle button', '.ofm_context [aria-current=page]'],
+      [600, 599, '.ofm_rail [aria-pressed=true]', '.ofm_navtoggle button'],
+      [599, 600, '.ofm_navtoggle button', '.ofm_rail [aria-pressed=true]'],
+    ]) {
+      const resize = size => page.locator('#root').evaluate((root, value) => { root.style.maxWidth = value + 'px' }, size)
+      await resize(before)
+      await page.locator(from).focus()
+      await resize(after)
+      try {
+        await page.waitForFunction(selector => document.activeElement === document.querySelector(selector), to, { timeout: 1000 })
+      } catch (error) {
+        const selected = await page.locator(':focus').evaluateAll(nodes => nodes.map(node => node.outerHTML.slice(0, 250)))
+        throw new Error(before + '→' + after + ' expected ' + to + ', focus ' + JSON.stringify(selected), { cause: error })
+      }
+    }
+  })
+  await run('V-03-drawer', async () => {
+    await routeTo('settings', 390, 700)
+    await page.getByText('界面主题', { exact: true }).first().waitFor()
+    await button('打开导航').focus()
+    await page.evaluate(() => window.scrollTo(0, 390))
+    const before = await page.evaluate(() => scrollY)
+    await page.keyboard.press('Enter')
+    const modal = page.locator(drawer)
+    await modal.waitFor()
+    assert.equal(await page.evaluate(() => scrollY), before, 'opening changed background scroll')
+    for (const name of spaceOrder) {
+      const rect = await modal.getByText(name, { exact: true }).first().boundingBox()
+      assert.ok(rect && rect.y + rect.height <= 700, name + ' is not visible in the initial drawer')
+    }
+    await modal.evaluate(node => { node.scrollTop = node.scrollHeight })
+    await page.mouse.move(210, 560)
+    await page.mouse.wheel(0, 530)
+    await page.waitForTimeout(120)
+    assert.equal(await page.evaluate(() => scrollY), before, 'wheel changed background scroll while the drawer was open')
+    await page.keyboard.press('Escape')
+    await modal.waitFor({ state: 'hidden' })
+    assert.equal(await page.evaluate(() => scrollY), before, 'closing the drawer changed background scroll')
+  })
+  await run('P2-01-detail-return', async () => {
+    nativeEnabled = true
+    nativeItems = 12
+    await routeTo('native-pages', 390, 650)
+    const item = page.getByRole('button', { name: /扩展测试页 5/ }).first()
+    await item.waitFor()
+    await page.locator('#root').evaluate(node => { Object.assign(node.style, { height: '540px', overflowY: 'auto' }) })
+    await item.focus()
+    const saved = await page.locator('#root').evaluate(node => node.scrollTop)
+    assert.ok(saved > 40, 'fixture did not scroll')
+    await page.keyboard.press('Enter')
+    await page.getByRole('button', { name: '关闭设置页', exact: true }).click()
+    await item.waitFor()
+    await page.waitForFunction(() => document.activeElement.textContent.includes('扩展测试页 5'), undefined, { timeout: 1000 })
+    assert.ok(Math.abs(await page.locator('#root').evaluate(node => node.scrollTop) - saved) <= 2)
+  })
+  for (const colorScheme of ['light', 'dark']) {
+    await run('V-04-' + colorScheme, async () => {
+      await routeTo('settings', 320, 768)
+      await page.evaluate(theme => {
+        document.documentElement.style.fontSize = '200%'
+        document.documentElement.dataset.theme = theme
+      }, colorScheme)
+      for (const [label, value] of [['界面语言', '简体中文'], ['界面主题', '跟随宿主']]) {
+        const control = page.getByRole('combobox', { name: label })
+        await control.waitFor()
+        const geometry = await control.evaluate(node => {
+          const c = getComputedStyle(node)
+          const canvas = document.createElement('canvas').getContext('2d')
+          canvas.font = c.font
+          return {
+            value: node.selectedOptions[0].text,
+            width: node.clientWidth - parseFloat(c.paddingInlineStart) - parseFloat(c.paddingInlineEnd) - 4,
+            textWidth: canvas.measureText(node.selectedOptions[0].text).width,
+            top: node.getBoundingClientRect().top,
+            titleTop: node.closest('.ofm_setrow').querySelector('.ofm_setrowlabel').getBoundingClientRect().top,
+            appearance: c.appearance,
+          }
+        })
+        assert.equal(geometry.value, value)
+        assert.ok(geometry.width >= geometry.textWidth && geometry.top > geometry.titleTop && geometry.appearance === 'none', JSON.stringify(geometry))
+      }
+      assert.ok(await page.locator('.ofm_setrowhint').first().evaluate(node => parseFloat(getComputedStyle(node).fontSize)) >= 24)
+      await noOverflow()
+    })
+  }
+  await run('V-05-overview', async () => {
+    await routeTo('free')
+    const empty = heading('还没有用量记录')
+    await empty.waitFor()
+    assert.equal(await page.locator(main).getByRole('button').filter({ hasText: 'API 接入' }).count(), 1)
+    assert.equal(await page.locator('.ofm_overview .ofm_statusband').getByText('EAC 授权', { exact: true }).count(), 0)
+    assert.equal(await page.locator('.ofm_overview .ofm_inspect').getByText('本地服务', { exact: true }).count(), 0)
+    assert.equal(await page.locator('.ofm_overview .ofm_inspect').count(), 1)
+    laneAvailable = true
+    await routeTo('free')
+    await empty.waitFor()
+    assert.equal(await page.locator('.ofm_overview .ofm_inspect').count(), 0, 'there are no inspection rows to justify a column')
+    assert.equal(await page.locator('.ofm_overviewgrid').evaluate(node => getComputedStyle(node).gridTemplateColumns.split(' ').length), 1)
+  })
+  await run('V-06-usage', async () => {
+    await routeTo('ledger', 390, 844)
+    await visibleOnFirstScreen(button('刷新'))
+    await visibleOnFirstScreen(button('今日数据'))
+    await visibleOnFirstScreen(button('全部历史'))
+    assert.equal(await page.locator(main).getByText('Token 用量', { exact: true }).count(), 0)
+  })
+  await run('V-06-market', async () => {
+    await routeTo('extensions', 390, 844)
+    await visibleOnFirstScreen(page.getByPlaceholder('搜索扩展'))
+    await visibleOnFirstScreen(page.getByRole('switch', { name: '自动更新' }))
+    assert.equal(await page.getByRole('button', { name: '返回插件中心' }).count(), 0)
+  })
+  await run('V-07-controls', async () => {
+    await routeTo('logs', 390, 844)
+    for (const n of ['10', '20']) await visibleOnFirstScreen(button(n))
+    await routeTo('extensions', 390, 844)
+    await visibleOnFirstScreen(button('发现'))
+    await routeTo('settings', 390, 844)
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate(value => { document.documentElement.dataset.theme = value }, theme)
+      const sw = page.getByRole('switch', { name: '视觉特效', exact: true })
+      const result = await sw.evaluate(node => {
+        const thumb = node.querySelector('i')
+        const panel = node.closest('.ofm_groupcard')
+        function luminance(color) {
+          const channels = color.match(/[0-9.]+/g).slice(0, 3).map(Number)
+          const rgb = color.startsWith('color(srgb') ? channels : channels.map(value => value / 255)
+          const linear = rgb.map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+          return linear[0] * .2126 + linear[1] * .7152 + linear[2] * .0722
+        }
+        const colors = [getComputedStyle(thumb).borderTopColor, getComputedStyle(panel).backgroundColor].map(luminance)
+        const rect = node.getBoundingClientRect()
+        return { contrast: (Math.max(...colors) + .05) / (Math.min(...colors) + .05), width: rect.width, height: rect.height }
+      })
+      assert.ok(result.width >= 40 && result.height >= 40 && result.contrast >= 3, JSON.stringify(result))
+    }
+  })
+  await run('V-08-recovery-action', async () => {
+    summaryStatus = 403
+    await routeTo('free', 390, 844)
+    await page.getByRole('alert').getByText('当前会话没有访问权限').waitFor()
+    const retry = button('重新检查权限')
+    await retry.waitFor({ timeout: 1500 })
+    await retry.focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('alert').getByText('当前会话没有访问权限').waitFor()
+    assert.equal(await waitForFocus(retry), true)
+  })
+  await run('V-09/P2-08-copy', async () => {
+    await routeTo('upgrade')
+    await page.getByRole('link', { name: '在 GitHub 为项目加星', exact: true }).waitFor({ timeout: 1300 })
+    const copy = await page.evaluate(() => plugin.__test.DICT.zh)
+    for (const key of ['forward.baseUrl', 'gw.relayUrl', 'sub.baseUrl', 'agg.baseUrl']) assert.equal(copy[key], 'API 基础地址')
+    assert.match(copy['atlas.settingsPageHint'], /免费模型|宿主/)
+  })
+  await run('P2-02-inert', async () => {
+    await routeTo('free')
+    const legacy = page.locator('[data-ofm-compat]')
+    assert.equal(await legacy.evaluate(node => node.inert), true)
+    assert.equal(await legacy.getByRole('tab').count(), 0)
+    assert.equal(await page.locator('.ofm_context [aria-current=page]').getAttribute('aria-selected'), null)
+  })
+  for (const [type, code] of [['json', 'ACCESS_DENIED'], ['text', 'Forbidden'], ['json', 'OWNER_SESSION_REQUIRED']]) {
+    await run('P2-03-' + code, async () => {
+      nativeStatus = 403
+      nativeError = code
+      nativeContentType = type
+      await routeTo('native-pages')
+      await heading('当前会话无权查看原生扩展页面').waitFor({ timeout: 1500 })
+      const diagnostic = page.locator('[data-ofm-code]')
+      assert.match(await diagnostic.textContent(), new RegExp(type === 'text' ? '403' : code))
+      assert.equal(await diagnostic.isVisible(), false)
+    })
+  }
+  await run('P2-04-saved-entry', async () => {
+    nativeStatus = 503
+    nativeEnabled = true
+    await routeTo(nativeId)
+    await page.waitForTimeout(170)
+    assert.equal(await page.evaluate(() => localStorage.getItem('ofm.tab')), nativeId)
+    nativeStatus = 200
+    await page.reload()
+    await page.locator('iframe[sandbox]').waitFor()
+    assert.equal(await page.locator(shell).getAttribute('data-page'), nativeId)
+  })
+  await run('P2-05-import-focus', async () => {
+    await routeTo('accounts')
+    const entry = page.getByRole('button', { name: '导入账号', exact: true }).last()
+    await entry.focus()
+    await page.keyboard.press('Enter')
+    assert.equal(await waitForFocus(page.getByRole('combobox', { name: '服务商' })), true)
+  })
+  await run('P2-06-touch-tooltip', async () => {
+    const touch = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true })
+    try {
+      const tab = await touch.newPage()
+      await tab.route('**/*', serveFixture)
+      await tab.goto(origin)
+      const open = tab.getByRole('button', { name: '打开导航', exact: true })
+      assert.equal(await open.locator('.ofm_touchlabel').isVisible(), true)
+      await open.tap()
+      const close = tab.locator(drawer).getByRole('button', { name: '关闭', exact: true })
+      await close.waitFor()
+      assert.equal(await close.locator('.ofm_touchlabel').isVisible(), true)
+      await close.tap()
+      await close.waitFor({ state: 'hidden' })
+    } finally { await touch.close() }
+  })
+  await run('P2-06-reduce-geometry', async () => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await routeTo('settings', 390, 844)
+    const motionButton = button('应用').first()
+    await motionButton.scrollIntoViewIfNeeded()
+    const before = await motionButton.boundingBox()
+    await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
+    await page.mouse.down()
+    try {
+      const pressed = await motionButton.boundingBox()
+      assert.deepEqual(pressed, before)
+    } finally { await page.mouse.up() }
+  })
+  assert.deepEqual(failures, [], 'remediation findings still failing')
+}
+
+if (process.argv.includes('--remediation')) {
+  try { await remediation() } finally { await browser.close() }
+  process.exit()
+}
+
 try {
   await page.addInitScript(() => {
     if (window !== top || localStorage.getItem('ofm.p1-start')) return
@@ -195,7 +699,7 @@ try {
   assert.equal(await page.evaluate(() => localStorage.getItem('ofm.tab')), 'free')
   assert.equal(await page.locator('h1').count(), 1)
   assert.equal(await page.locator('#host-search').evaluate(node => getComputedStyle(node).getPropertyValue('--accent')), '')
-  const primary = page.locator('.ofm_pageheader button[data-variant=primary]')
+  const primary = page.locator('.ofm_usageview button[data-variant=primary]')
   assert.equal(await primary.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(36, 87, 214)')
   assert.deepEqual(await page.locator('.ofm_rail button').allTextContents(), spaceOrder)
   assert.equal(await page.locator('.ofm_tabs:not([hidden])').count(), 0)
@@ -254,7 +758,7 @@ try {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   assert.equal(await page.locator(shell).getAttribute('data-ofm-effects'), 'off')
   assert.equal(await page.locator(shell).getAttribute('data-ofm-motion'), 'on')
-  assert.equal(await page.locator('.ofm_overview').evaluate(node => getComputedStyle(node).animationName), 'ofm_atlas_in',
+  assert.equal(await page.locator('.ofm_overview').evaluate(node => getComputedStyle(node).animationName), 'none',
     'decorative effects off must not suppress Atlas page motion')
   const drawerMotion = async () => {
     await page.getByRole('button', { name: '打开导航' }).click()
@@ -434,6 +938,7 @@ try {
   await search.fill('用量')
   await search.press('Enter')
   await page.getByRole('heading', { level: 1, name: '用量', exact: true }).waitFor()
+  await page.locator('.ofm_usagefold summary').click()
   const modelCell = page.locator('td[data-label]').getByText('用量排版测试模型', { exact: true })
   await modelCell.waitFor()
   assert.equal(await modelCell.evaluate(node => getComputedStyle(node.closest('tr')).display), 'grid')
@@ -444,7 +949,7 @@ try {
   await search.press('Enter')
   await page.getByRole('heading', { level: 1, name: '概览', exact: true }).waitFor()
 
-  for (const [status, expected] of [[403, '当前会话没有访问权限'], [401, '会话已过期'], [503, '无法读取本地服务']]) {
+  for (const [status, expected] of [[403, '当前会话没有访问权限'], [401, '会话已过期']]) {
     summaryStatus = status
     await sync()
     const block = page.getByRole('alert').filter({ hasText: expected })
@@ -453,6 +958,14 @@ try {
     assert.equal(await page.getByText('Private upstream diagnostic').count(), 0)
     assert.equal(await block.count(), 1)
   }
+  summaryStatus = 503
+  await sync()
+  await page.getByRole('alert').getByText('会话已过期', { exact: true }).waitFor()
+  await page.getByRole('status').getByText('未能完成检查。请确认本地服务正在运行，再重试。', { exact: true }).waitFor()
+  assert.equal(await page.locator('.ofm_usageplot').count(), 0)
+  await page.reload()
+  await page.getByRole('alert').getByText('无法读取本地服务', { exact: true }).waitFor()
+  assert.equal(await page.getByText('Private upstream diagnostic').count(), 0)
   summaryStatus = 200
   respondToSummary = false
   await page.getByRole('button', { name: '重新连接' }).click()
@@ -470,7 +983,12 @@ try {
     await page.getByRole('button', { name: '打开导航' }).click()
     return page.locator(drawer)
   }
-  await (await openDrawer()).locator('[data-ofm-destination="plugin:legacy:read"]').click()
+  const openExtensionMenu = async () => {
+    const menu = await openDrawer()
+    await menu.getByRole('button', { name: '扩展', exact: true }).click()
+    return menu
+  }
+  await (await openExtensionMenu()).locator('[data-ofm-destination="plugin:legacy:read"]').click()
   await page.getByRole('heading', { level: 1, name: longTitle }).waitFor()
   await page.setViewportSize({ width: 320, height: 640 })
   await page.locator('html').evaluate(node => { node.style.fontSize = '200%' })
@@ -482,21 +1000,25 @@ try {
   nativeItems = 8
   nativeStatus = 403
   nativeError = 'OWNER_SESSION_REQUIRED'
-  await (await openDrawer()).locator('[data-ofm-destination=native-pages]').click()
+  await (await openExtensionMenu()).locator('[data-ofm-destination=native-pages]').click()
   const permissionTitle = page.getByRole('heading', { level: 2, name: '当前会话无权查看原生扩展页面' })
   await permissionTitle.waitFor()
-  const permission = page.getByRole('alert').filter({ hasText: 'OWNER_SESSION_REQUIRED' })
+  const permission = page.getByRole('alert').filter({ hasText: '当前会话无权查看原生扩展页面' })
   assert.equal(await permission.count(), 1)
   assert.match(await permission.innerText(), /当前会话无权查看原生扩展页面/)
-  await page.getByRole('button', { name: '重新载入会话', exact: true }).waitFor()
+  await page.getByRole('button', { name: '重新检查会话', exact: true }).waitFor()
   await page.getByRole('button', { name: '返回插件中心', exact: true }).waitFor()
   await sync()
-  assert.equal(await page.getByRole('alert').filter({ hasText: 'OWNER_SESSION_REQUIRED' }).count(), 1,
+  const permissionCode = page.locator('[data-ofm-code="OWNER_SESSION_REQUIRED"]')
+  assert.equal(await permissionCode.isVisible(), false)
+  await page.getByText('底层状态', { exact: true }).click()
+  assert.match(await permissionCode.innerText(), /HTTP 403/)
+  assert.equal(await permission.count(), 1,
     'repeated summary polling must not duplicate the native permission block')
   nativeStatus = 503
   nativeError = 'NATIVE_CANDIDATE_NOT_ENABLED'
   await page.getByRole('button', { name: '刷新扩展页面', exact: true }).click()
-  const unsupported = page.getByRole('alert').filter({ hasText: 'NATIVE_CANDIDATE_NOT_ENABLED' })
+  const unsupported = page.getByRole('alert').filter({ hasText: '宿主未开放原生扩展页面' })
   await unsupported.getByRole('heading', { level: 2, name: '宿主未开放原生扩展页面' }).waitFor()
   assert.match(await unsupported.innerText(), /当前 DSH 版本或运行方式不支持此页面/)
   nativeStatus = 200
@@ -553,7 +1075,7 @@ try {
   await emptyState.waitFor()
   assert.equal(await emptyState.locator('.ofm_stateicon').count(), 1)
   assert.equal(await emptyState.getByRole('heading', { level: 2 }).textContent(), '还没有用量记录')
-  assert.ok((await emptyState.getByRole('button').count()) >= 2)
+  assert.equal(await page.locator('.ofm_overview button[data-variant=primary]').count(), 1)
   assert.equal(await page.locator('h1').count(), 1)
   await page.locator('#root').evaluate(root => { root.style.maxWidth = '840px' })
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.ofm_overviewgrid')).gridTemplateColumns.split(' ').length === 1)
