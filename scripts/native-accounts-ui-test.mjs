@@ -114,8 +114,9 @@ test('native account UI runs through actual standalone APIs and persists account
     const context = await browser.newContext({ viewport: { width: 1280, height: 960 } })
     const middlewareIds = ['middleware-nowledge-mem', 'middleware-aelios', 'middleware-respire-memory']
     let controlledMiddlewareStatus = { packages: middlewareIds.map(id => ({ id, state: 'ready' })), packagesManager: { enabled: false } }
+    const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
     const pagesListCalls = []
-    let middlewareStatusCalls = 0, pageCloseCalls = 0, pageViewCounter = 0, pageAssetsRequests = 0, openedPagePackage = ''
+    let middlewareStatusCalls = 0, pageCloseCalls = 0, pageViewCounter = 0, pageAssetsRequests = 0, openedPagePackage = '', delayedPageList, delayedPageOpen
     await context.route('**/api/management/native/status', async route => {
       middlewareStatusCalls++
       await route.fulfill({ contentType: 'application/json', body: JSON.stringify(controlledMiddlewareStatus) })
@@ -125,12 +126,24 @@ test('native account UI runs through actual standalone APIs and persists account
       try { body = route.request().postDataJSON() } catch {}
       if (body?.method !== 'pages.list') return route.continue()
       pagesListCalls.push(body.packageId)
+      if (delayedPageList?.packageId === body.packageId) {
+        const pending = delayedPageList
+        delayedPageList = undefined
+        pending.started.resolve()
+        await pending.release.promise
+      }
       await route.fulfill({ contentType: 'application/json', body: JSON.stringify([{ packageId: body.packageId, id: 'settings', kind: 'pages', descriptor: { title: `${body.packageId} settings`, entry: 'settings.html' } }]) })
     })
     await context.route('**/api/management/native/pages/open', async route => {
       const body = route.request().postDataJSON()
       openedPagePackage = body.packageId
       const id = ++pageViewCounter
+      if (delayedPageOpen?.packageId === body.packageId) {
+        const pending = delayedPageOpen
+        delayedPageOpen = undefined
+        pending.started.resolve()
+        await pending.release.promise
+      }
       await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ packageId: body.packageId, id: body.id, kind: body.kind, resourceTicket: String(id).padStart(64, 'a'), viewId: `controlled-view-${id}`, token: `controlled-token-${id}`, entry: 'settings.html', rpcMethods: [], expiresAt: Date.now() + 60000 }) })
     })
     await context.route('**/api/management/native/pages/close', async route => {
@@ -180,22 +193,36 @@ test('native account UI runs through actual standalone APIs and persists account
     assert.equal(pageCloseCalls, 0, 'refreshing an unchanged status must keep the open middleware page alive')
     assert.equal(await openedFrame.getAttribute('src'), openedFrameSrc)
     assert.equal(await spaceIdInput.inputValue(), 'unsaved-space-id')
+    const pageListRefresh = page.locator('[data-testid="native-extension-pages"]').getByRole('button', { name: '刷新扩展页面', exact: true })
+    const delayedListStarted = deferred(), releaseDelayedList = deferred()
+    const beforeChangedStateRefresh = middlewareStatusCalls, beforeChangedStateListCount = pagesListCalls.length
+    delayedPageList = { packageId: 'middleware-aelios', started: delayedListStarted, release: releaseDelayedList }
+    await pageListRefresh.click()
+    await delayedListStarted.promise
     controlledMiddlewareStatus = { packages: middlewareIds.map(id => ({ id, state: 'ready' })), packagesManager: { enabled: true, packages: [
       { id: 'middleware-nowledge-mem', enabled: true }, { id: 'middleware-aelios', enabled: false }, { id: 'middleware-respire-memory' },
     ] } }
-    const beforeChangedStateRefresh = middlewareStatusCalls, beforeChangedStateListCount = pagesListCalls.length
     await statusRefresh.click()
-    await pageAction('middleware-aelios').waitFor({ state: 'detached' })
-    await pageAction('middleware-nowledge-mem').waitFor({ state: 'visible' })
-    await pageAction('middleware-respire-memory').waitFor({ state: 'visible' })
-    for (let attempt = 0; attempt < 100 && (middlewareStatusCalls <= beforeChangedStateRefresh || pagesListCalls.length < beforeChangedStateListCount + 2); attempt++) await new Promise(resolve => setTimeout(resolve, 20))
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (middlewareStatusCalls > beforeChangedStateRefresh && !(await statusRefresh.isDisabled())) break
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    await page.waitForFunction(() => { const button = document.querySelector('.native-middleware-status button'); return !!button && !button.disabled })
     assert.ok(middlewareStatusCalls > beforeChangedStateRefresh)
-    assert.ok(pagesListCalls.slice(beforeChangedStateListCount).includes('middleware-nowledge-mem'))
-    assert.ok(pagesListCalls.slice(beforeChangedStateListCount).includes('middleware-respire-memory'), 'unknown enabled status must remain queryable and visible')
-    assert.ok(!pagesListCalls.slice(beforeChangedStateListCount).includes('middleware-aelios'), 'only explicit enabled=false may filter a middleware page')
+    await page.locator('.native-middleware-row').filter({ hasText: 'middleware-aelios' }).getByText('已停用', { exact: true }).waitFor()
+    await pageAction('middleware-aelios').waitFor({ state: 'visible' })
     assert.equal(pageCloseCalls, 0, 'disabling Aelios must not close the open Nowledge page')
     assert.equal(await openedFrame.getAttribute('src'), openedFrameSrc)
     assert.equal(await spaceIdInput.inputValue(), 'unsaved-space-id', 'disabling another package must preserve unsaved settings input')
+    releaseDelayedList.resolve()
+    await pageAction('middleware-aelios').waitFor({ state: 'detached' })
+    for (let attempt = 0; attempt < 100 && pagesListCalls.length < beforeChangedStateListCount + 5; attempt++) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(pagesListCalls.length, beforeChangedStateListCount + 5, 'latest status must trigger a queued pages.list after the older loading batch completes')
+    const overlapCalls = pagesListCalls.slice(beforeChangedStateListCount)
+    assert.deepEqual(overlapCalls.slice(0, 2), ['middleware-nowledge-mem', 'middleware-aelios'], 'the delayed response belongs to the stale list batch')
+    assert.deepEqual(overlapCalls.slice(-2), ['middleware-nowledge-mem', 'middleware-respire-memory'], 'the queued latest batch must omit disabled Aelios')
+    await pageAction('middleware-nowledge-mem').waitFor({ state: 'visible' })
+    await pageAction('middleware-respire-memory').waitFor({ state: 'visible' })
     assert.equal(await page.locator('.native-middleware-row').filter({ hasText: 'middleware-respire-memory' }).getByText('状态未知', { exact: true }).count(), 1)
     controlledMiddlewareStatus = { packages: middlewareIds.map(id => ({ id, state: 'ready' })), packagesManager: { enabled: true, packages: [
       { id: 'middleware-nowledge-mem', enabled: false }, { id: 'middleware-aelios', enabled: false }, { id: 'middleware-respire-memory' },
@@ -212,6 +239,36 @@ test('native account UI runs through actual standalone APIs and persists account
     assert.ok(pagesListCalls.slice(beforeCurrentDisabledLists).includes('middleware-respire-memory'))
     assert.ok(!pagesListCalls.slice(beforeCurrentDisabledLists).includes('middleware-nowledge-mem'))
     assert.equal(await openedFrame.count(), 0)
+    const beforeReenableRefresh = middlewareStatusCalls, beforeReenableLists = pagesListCalls.length
+    controlledMiddlewareStatus = { packages: middlewareIds.map(id => ({ id, state: 'ready' })), packagesManager: { enabled: true, packages: [
+      { id: 'middleware-nowledge-mem', enabled: true }, { id: 'middleware-aelios', enabled: false }, { id: 'middleware-respire-memory' },
+    ] } }
+    await statusRefresh.click()
+    await pageAction('middleware-nowledge-mem').waitFor({ state: 'visible' })
+    for (let attempt = 0; attempt < 100 && (middlewareStatusCalls <= beforeReenableRefresh || pagesListCalls.length < beforeReenableLists + 2); attempt++) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.ok(middlewareStatusCalls > beforeReenableRefresh)
+    assert.equal(pagesListCalls.length, beforeReenableLists + 2)
+    const delayedOpenStarted = deferred(), releaseDelayedOpen = deferred()
+    const closeCountBeforeDelayedOpen = pageCloseCalls
+    delayedPageOpen = { packageId: 'middleware-nowledge-mem', started: delayedOpenStarted, release: releaseDelayedOpen }
+    await pageAction('middleware-nowledge-mem').click()
+    await delayedOpenStarted.promise
+    assert.equal(await page.locator('iframe[title="middleware-nowledge-mem / settings"]').count(), 0, 'the delayed open response must not have mounted yet')
+    assert.equal(pageCloseCalls, closeCountBeforeDelayedOpen, 'the delayed open has not produced a close yet')
+    const beforeDisablePendingOpen = middlewareStatusCalls
+    controlledMiddlewareStatus = { packages: middlewareIds.map(id => ({ id, state: 'ready' })), packagesManager: { enabled: true, packages: [
+      { id: 'middleware-nowledge-mem', enabled: false }, { id: 'middleware-aelios', enabled: false }, { id: 'middleware-respire-memory' },
+    ] } }
+    await statusRefresh.click()
+    await pageAction('middleware-nowledge-mem').waitFor({ state: 'detached' })
+    for (let attempt = 0; attempt < 100 && (middlewareStatusCalls <= beforeDisablePendingOpen || (await statusRefresh.isDisabled())); attempt++) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.ok(middlewareStatusCalls > beforeDisablePendingOpen)
+    assert.equal(pageCloseCalls, closeCountBeforeDelayedOpen, 'disabling a package with an unresolved open request must wait for its view DTO')
+    releaseDelayedOpen.resolve()
+    for (let attempt = 0; attempt < 100 && pageCloseCalls < closeCountBeforeDelayedOpen + 1; attempt++) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(pageCloseCalls, closeCountBeforeDelayedOpen + 1, 'the stale successful open response must be closed after it arrives')
+    assert.equal(await page.locator('iframe[title="middleware-nowledge-mem / settings"]').count(), 0, 'a package disabled during pages.open must never mount an iframe')
+    assert.equal(await pageAction('middleware-nowledge-mem').count(), 0)
     const add = async methodId => { await page.getByRole('button', { name: '添加账户', exact: true }).click(); await page.getByRole('combobox', { name: '登录方式' }).selectOption(methodId) }
     await add('blocking')
     await page.getByRole('button', { name: '开始登录', exact: true }).click()

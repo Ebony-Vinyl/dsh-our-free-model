@@ -28,19 +28,56 @@ const NativePages = lazy(() => import('ofm-shared-client').then(({ shared }) => 
   const t = bindT((key: string) => shared.DICT[getLocale()][key] ?? key)
   const root = useRef<HTMLDivElement>(null), handledRevision = useRef(0)
   const disabledKey = disabledPackageIds.join('|'), refreshLabel = t('nativePages.refresh'), closeLabel = t('nativePages.close')
+  const disabledPackages = useRef(new Set<string>()), packageGenerations = useRef(new Map<string, number>())
+  const currentDisabledPackages = useRef(disabledPackageIds), currentRefreshError = useRef(refreshError), latestRefreshRevision = useRef(refreshRevision)
+  currentDisabledPackages.current = disabledPackageIds
+  currentRefreshError.current = refreshError
+  latestRefreshRevision.current = refreshRevision
+  useLayoutEffect(() => {
+    const next = new Set(disabledPackageIds), previous = disabledPackages.current
+    for (const packageId of new Set([...previous, ...next])) if (previous.has(packageId) !== next.has(packageId)) {
+      packageGenerations.current.set(packageId, (packageGenerations.current.get(packageId) ?? 0) + 1)
+    }
+    disabledPackages.current = next
+  }, [disabledKey])
+  const request = useCallback(async (path: string, body?: unknown, signal?: AbortSignal) => {
+    if (!path.endsWith('/native/pages/open')) return pagesRequest(path, body, signal)
+    const packageId = (body as { packageId?: unknown } | undefined)?.packageId
+    if (typeof packageId !== 'string') return pagesRequest(path, body, signal)
+    const generation = packageGenerations.current.get(packageId) ?? 0
+    if (disabledPackages.current.has(packageId)) throw new Error('NATIVE_PAGE_PACKAGE_DISABLED')
+    const opened = await pagesRequest(path, body, signal)
+    const isStale = disabledPackages.current.has(packageId) || (packageGenerations.current.get(packageId) ?? 0) !== generation
+    if (isStale) {
+      if (opened?.viewId && opened?.token) await pagesRequest('/native/pages/close', { viewId: opened.viewId, token: opened.token }).catch(() => {})
+      throw new Error('NATIVE_PAGE_OPEN_STALE')
+    }
+    return opened
+  }, [])
   useEffect(() => {
-    if (refreshRevision <= handledRevision.current) return
-    handledRevision.current = refreshRevision
     const panel = root.current?.querySelector<HTMLElement>('[data-testid="native-extension-pages"]')
     if (!panel) return
-    const frame = panel.querySelector<HTMLIFrameElement>('iframe[title]')
-    const openPackageId = frame?.title.split(' / ')[0]
-    if (!refreshError && openPackageId && disabledPackageIds.includes(openPackageId)) {
-      Array.from(panel.querySelectorAll('button')).find(button => button.textContent?.trim() === closeLabel)?.click()
+    let active = true
+    const applyLatest = () => {
+      if (!active) return
+      const revision = latestRefreshRevision.current
+      if (revision <= handledRevision.current) return
+      const refreshButton = Array.from(panel.querySelectorAll('button')).find(button => button.textContent?.trim() === refreshLabel)
+      if (!refreshButton || refreshButton.disabled) return
+      const frame = panel.querySelector<HTMLIFrameElement>('iframe[title]')
+      const openPackageId = frame?.title.split(' / ')[0]
+      if (!currentRefreshError.current && openPackageId && currentDisabledPackages.current.includes(openPackageId)) {
+        Array.from(panel.querySelectorAll('button')).find(button => button.textContent?.trim() === closeLabel)?.click()
+      }
+      handledRevision.current = revision
+      refreshButton.click()
     }
-    Array.from(panel.querySelectorAll('button')).find(button => button.textContent?.trim() === refreshLabel)?.click()
-  }, [closeLabel, disabledKey, disabledPackageIds, refreshError, refreshLabel, refreshRevision])
-  return <div className="ofm_root" ref={root}><shared.NativeExtensionPagesPanel t={t} request={pagesRequest} uiBase="/api/management" /></div>
+    applyLatest()
+    const observer = new MutationObserver(applyLatest)
+    observer.observe(panel, { attributes: true, subtree: true, attributeFilter: ['disabled'] })
+    return () => { active = false; observer.disconnect() }
+  }, [closeLabel, disabledKey, refreshError, refreshLabel, refreshRevision])
+  return <div className="ofm_root" ref={root}><shared.NativeExtensionPagesPanel t={t} request={request} uiBase="/api/management" /></div>
 } })))
 
 const middlewarePackages = [
