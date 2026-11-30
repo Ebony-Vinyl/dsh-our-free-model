@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mapAdapterError } from '../adapters/errors.mjs'
+import { createHttpAdapter } from '../adapters/http.mjs'
 import { decodeAnthropic, decodeJsonl, decodeOpenAI } from '../adapters/sse.mjs'
 
 async function* chunks(...parts) {
@@ -79,4 +80,62 @@ test('adapter error mapping follows route status and response-code semantics', (
     assert.equal(error.message, expected)
     assert.equal(error.message.includes('private response text'), false)
   }
+})
+
+test('HTTP adapter reads JSON, bytes, and bounded streams through the authorized port', async () => {
+  const calls = []
+  const http = createHttpAdapter({
+    allowedOrigins: ['https://api.example'],
+    fetch: async (url, options) => {
+      calls.push({ url, options })
+      if (url.endsWith('/json')) return { status: 200, headers: { 'content-type': 'application/json' }, body: chunks('{"ok":true}') }
+      if (url.endsWith('/bytes')) return { status: 200, headers: {}, body: chunks('abc') }
+      return { status: 200, headers: {}, body: chunks('one', 'two') }
+    },
+  })
+  assert.deepEqual((await http.json('https://api.example/json')).body, { ok: true })
+  assert.deepEqual([...((await http.bytes('https://api.example/bytes')).body)], [97, 98, 99])
+  const stream = await http.stream('https://api.example/stream', { maxResponseBytes: 8 })
+  const received = []
+  for await (const chunk of stream.body) received.push(Buffer.from(chunk).toString())
+  assert.deepEqual(received, ['one', 'two'])
+  assert.equal(calls.length, 3)
+  assert.ok(calls.every(call => call.options.signal instanceof AbortSignal))
+})
+
+test('HTTP adapter rejects unapproved origins before calling the host fetch port', async () => {
+  let called = false
+  const http = createHttpAdapter({ allowedOrigins: ['https://approved.example'], fetch: async () => { called = true } })
+  await assert.rejects(http.json('https://blocked.example/data'), { code: 'NETWORK_DENIED' })
+  assert.equal(called, false)
+})
+
+test('HTTP adapter maps response failures and enforces the byte cap', async () => {
+  const http = createHttpAdapter({ allowedOrigins: ['https://api.example'], fetch: async url => {
+    if (url.endsWith('/limited')) return { status: 200, headers: {}, body: chunks('123456789') }
+    return { status: 429, headers: {}, body: chunks('{"error":{"code":"rate_limit"}}') }
+  } })
+  await assert.rejects(http.json('https://api.example/rate'), { code: 'RATE_LIMITED' })
+  await assert.rejects(http.bytes('https://api.example/limited', { maxResponseBytes: 4 }), { code: 'INVALID_RESPONSE' })
+})
+
+test('HTTP adapter cancellation reaches the underlying response reader', async () => {
+  let readerCancelled = false
+  const http = createHttpAdapter({ allowedOrigins: ['https://api.example'], fetch: async () => ({
+    status: 200, headers: {}, body: new ReadableStream({ cancel() { readerCancelled = true } }),
+  }) })
+  const response = await http.stream('https://api.example/stream')
+  const pending = response.body.next()
+  await response.cancel()
+  await assert.rejects(pending, { code: 'CANCELLED' })
+  assert.equal(readerCancelled, true)
+})
+
+test('HTTP adapter timeout aborts a fetch port that is still waiting for headers', async () => {
+  let aborted = false
+  const http = createHttpAdapter({ allowedOrigins: ['https://api.example'], fetch: (_url, { signal }) => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => { aborted = true; reject(Object.assign(new Error('aborted'), { code: 'CANCELLED' })) }, { once: true })
+  }) })
+  await assert.rejects(http.json('https://api.example/slow', { timeoutMs: 15 }), { code: 'TIMEOUT' })
+  assert.equal(aborted, true)
 })
