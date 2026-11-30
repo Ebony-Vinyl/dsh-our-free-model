@@ -1,0 +1,92 @@
+import { WireDecoder } from '../transport/wires.mjs'
+import { mapAdapterError } from './errors.mjs'
+import { decodeAnthropic, decodeJsonl, decodeOpenAI } from './sse.mjs'
+
+const record = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+function finishReason(value) {
+  const reason = String(value ?? '').toLowerCase()
+  if (['length', 'max_tokens', 'max_output_tokens', 'max_tokens_reached', 'incomplete'].includes(reason)) return 'max-tokens'
+  if (['tool_calls', 'tool_use', 'function_call'].includes(reason)) return 'tool-calls'
+  return 'stop'
+}
+
+function providerError(payload) {
+  if (!record(payload)) return null
+  if (payload.error !== undefined && payload.error !== null) return payload.error
+  if (['error', 'response.failed'].includes(payload.type) || payload.response?.status === 'failed') return payload
+  return null
+}
+
+function errorCode(error) {
+  if (!record(error)) return undefined
+  return error.code ?? error.type
+}
+
+/** Bridge SSE/JSONL wire frames through the shared transport decoder into ordered ExecuteEvents. */
+export function createStreamAdapter({ now = Date.now } = {}) {
+  async function* bridge(source, {
+    format = 'sse', wire = 'openai-chat', requestId, accountRef, signal, maxBufferBytes,
+  } = {}) {
+    if (typeof requestId !== 'string' || !requestId || !record(accountRef)) throw mapAdapterError(new Error('stream binding invalid'), { code: 'client_error' })
+    if (!['sse', 'jsonl'].includes(format)) throw mapAdapterError(new Error('stream format invalid'), { code: 'client_error' })
+    const decoder = new WireDecoder(wire, structuredClone(accountRef), { now })
+    let sequence = 0
+
+    const emit = function* (events) {
+      for (const event of events) {
+        yield {
+          requestId,
+          sequence: sequence++,
+          ...event,
+          ...(event.type === 'finish' ? { reason: finishReason(event.reason) } : {}),
+        }
+      }
+    }
+
+    try {
+      const frames = format === 'jsonl'
+        ? decodeJsonl(source, { signal, maxBufferBytes })
+        : (wire === 'anthropic-messages' ? decodeAnthropic(source, { signal, maxBufferBytes }) : decodeOpenAI(source, { signal, maxBufferBytes }))
+      for await (const frame of frames) {
+        const raw = format === 'jsonl' ? frame : frame.data
+        if (raw === '[DONE]') {
+          const events = wire === 'openai-chat' ? decoder.feed('[DONE]') : decoder.finish('stop')
+          yield* emit(events)
+          break
+        }
+        let payload
+        try { payload = format === 'jsonl' ? raw : JSON.parse(raw) }
+        catch (error) { throw mapAdapterError(error, { code: 'invalid_response' }) }
+        const upstreamError = providerError(payload)
+        if (upstreamError) {
+          throw mapAdapterError(new Error('provider stream error'), {
+            status: payload.status ?? upstreamError.status,
+            code: errorCode(upstreamError) ?? errorCode(payload),
+            body: payload,
+          })
+        }
+        let events
+        try { events = decoder.feed(payload, format === 'sse' ? frame.event : undefined) }
+        catch (error) {
+          if (error.code === 'TRUNCATED_STREAM') throw error
+          throw mapAdapterError(error, { code: error.code === 'UPSTREAM_ERROR' ? undefined : 'invalid_response' })
+        }
+        yield* emit(events)
+      }
+      try { decoder.end() }
+      catch (error) { throw mapAdapterError(error, { interrupted: error.code === 'TRUNCATED_STREAM' }) }
+    } catch (error) {
+      if (error?.code === 'TRUNCATED_STREAM') throw mapAdapterError(error, { interrupted: true })
+      if (signal?.aborted) throw mapAdapterError(error, { code: 'aborted' })
+      if (typeof error?.code === 'string' && error.code.startsWith('SSE_')) throw mapAdapterError(error, { code: 'invalid_response' })
+      throw mapAdapterError(error)
+    }
+  }
+
+  return Object.freeze({
+    bridge,
+    fromSse: (source, options = {}) => bridge(source, { ...options, format: 'sse' }),
+    fromJsonl: (source, options = {}) => bridge(source, { ...options, format: 'jsonl' }),
+  })
+}

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mapAdapterError } from '../adapters/errors.mjs'
 import { createHttpAdapter } from '../adapters/http.mjs'
 import { normalizeModels } from '../adapters/models.mjs'
+import { createStreamAdapter } from '../adapters/stream.mjs'
 import { decodeAnthropic, decodeJsonl, decodeOpenAI } from '../adapters/sse.mjs'
 import { productionFactoryOptions } from '../production-ports.mjs'
 
@@ -171,4 +172,40 @@ test('model normalization deduplicates IDs and retains vendor IDs and account sc
 
 test('model normalization rejects a catalog without model IDs', () => {
   assert.throws(() => normalizeModels([{ name: '' }], { providerId: 'sample' }), { code: 'INVALID_RESPONSE' })
+})
+
+test('stream adapter emits ordered OpenAI text, normalized usage, and finish events', async () => {
+  const accountRef = { packageId: 'sample', providerId: 'sample', accountId: 'a1' }
+  const wire = [
+    'data: {"choices":[{"delta":{"content":"hello"},"finish_reason":null}]}\n\n',
+    'data: {"choices":[{"delta":{},"finish_reason":"length"}],"usage":{"prompt_tokens":4,"completion_tokens":2}}\n\n',
+    'data: [DONE]\n\n',
+  ].join('')
+  const events = await collect(createStreamAdapter({ now: () => 10 }).fromSse(chunks(wire), { requestId: 'r1', accountRef }))
+  assert.deepEqual(events.map(event => [event.sequence, event.type]), [[0, 'text'], [1, 'usage'], [2, 'finish']])
+  assert.deepEqual(events[0].payload, { text: 'hello', index: 0 })
+  assert.equal(events[1].usage.accountRef.accountId, 'a1')
+  assert.equal(events[1].usage.fetchedAt, 10)
+  assert.equal(events[2].reason, 'max-tokens')
+})
+
+test('stream adapter keeps Anthropic event names and maps provider stop reasons', async () => {
+  const accountRef = { packageId: 'sample', providerId: 'sample', accountId: 'a1' }
+  const wire = [
+    'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":3}}}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"bonjour"}}\n\n',
+    'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n\n',
+    'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+  ].join('')
+  const events = await collect(createStreamAdapter().fromSse(chunks(wire), { wire: 'anthropic-messages', requestId: 'r3', accountRef }))
+  assert.deepEqual(events.map(event => event.type), ['usage', 'text', 'finish'])
+  assert.equal(events[1].payload.text, 'bonjour')
+  assert.equal(events[2].reason, 'stop')
+})
+
+test('stream adapter propagates truncated streams and maps provider error envelopes', async () => {
+  const options = { requestId: 'r2', accountRef: { packageId: 'sample', providerId: 'sample', accountId: 'a1' } }
+  await assert.rejects(collect(createStreamAdapter().fromSse(chunks('data: {"choices":[{"delta":{"content":"partial"}}]}\n\n'), options)), { code: 'STREAM_TRUNCATED' })
+  await assert.rejects(collect(createStreamAdapter().fromSse(chunks('data: {"error":{"code":"rate_limit"}}\n\n'), options)), { code: 'RATE_LIMITED' })
+  await assert.rejects(collect(createStreamAdapter().fromSse(chunks('data: nope\n'), { ...options, maxBufferBytes: 2 })), { code: 'INVALID_RESPONSE' })
 })
