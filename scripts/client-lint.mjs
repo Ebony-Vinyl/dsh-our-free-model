@@ -39,6 +39,7 @@ new Function('window', 'document', 'navigator', source)(globalThis.window, globa
 
 const problems = []
 const record = globalThis.__registered
+let client
 
 if (!source.includes("ReactDOM.createPortal") || !source.includes("data-ofm-announcement-root") || !source.includes('document.body.appendChild(host)')) {
   problems.push('announcement overlay must use a body-level portal host')
@@ -55,6 +56,7 @@ if (record === undefined) {
       if (name === 'react-dom') return { createPortal: (children, container) => ({ type: 'portal', children, container }) }
       throw new Error(`the browser half may only require react or react-dom; it asked for "${name}"`)
     })
+    client = exports.__test
     if (typeof exports.apply !== 'function') problems.push('exports.apply is missing')
     if (!Array.isArray(exports.inject)) problems.push('exports.inject is missing')
     else for (const service of exports.inject) {
@@ -69,6 +71,14 @@ for (const match of source.matchAll(/\bt\(\s*'([A-Za-z][\w.]*)'\s*[,)]/g)) used.
 // `list(t, ['a', 'b'])` renders one row per key, so the keys reach `t` indirectly.
 for (const match of source.matchAll(/\blist\(\s*t\s*,\s*\[([^\]]*)\]/g)) {
   for (const key of match[1].matchAll(/'([A-Za-z][\w.]*)'/g)) used.add(key[1])
+}
+for (const space of client?.SPACES ?? []) {
+  used.add(space.label)
+  for (const page of space.pages) used.add(page.label)
+}
+for (const match of source.matchAll(/\bt\(\w+\s*\?\s*'([A-Za-z][\w.]*)'\s*:\s*'([A-Za-z][\w.]*)'\)/g)) {
+  used.add(match[1])
+  used.add(match[2])
 }
 if (used.size === 0) problems.push('no t(...) call found — the matcher has drifted from the source')
 
@@ -103,7 +113,43 @@ const INDIRECT = new Set([
   'routing.ioExport', 'routing.ioImport', 'routing.ioNote', 'routing.ioInvalid',
   'routing.ioTooBig', 'routing.ioExported', 'routing.ioImported', 'routing.ioConfirm',
   'routing.ioExportFailed', 'routing.ioImportFailed',
+  // The server-side collector is disabled in this bundle.
+  'nav.tab.feedback',
 ])
+
+if (client) {
+  const { DICT, SPACES, pageIdsFor, pluginTranslator } = client
+  const spaces = ['observe', 'connect', 'catalog', 'extend', 'system']
+  const definitions = SPACES.flatMap(space => space.pages)
+  if (JSON.stringify(SPACES.map(space => space.id)) !== JSON.stringify(spaces) ||
+      pageIdsFor().size !== definitions.length || definitions.some(page => typeof page.render !== 'function') ||
+      /\b(?:const|let) TABS\b/.test(source)) {
+    problems.push('navigation must use five spaces and one set of unique, renderable page definitions')
+  }
+  // Keep literal protocol examples, product labels and units. Every other
+  // Chinese value needs Chinese copy, even when its English key exists.
+  const namesAndUnits = new Set([
+    'meta.title', 'nav', 'title', 'tag.eac', 'laneExits.placeholder', 'unit.tokPerSec', 'unit.ms',
+    'visibility.lane.kilo', 'visibility.lane.eac', 'chan.zcode.bigmodel', 'agg.category.oauth',
+    'saver.caveman', 'saver.ponytail', 'routing.channel.kilo',
+  ])
+  for (const [key, value] of Object.entries(DICT.zh)) {
+    if (typeof value !== 'string' || value.trim() === '' || typeof DICT.en[key] !== 'string' || DICT.en[key].trim() === '') {
+      problems.push('empty translation for ' + key)
+    } else if (!namesAndUnits.has(key) && !/\p{Script=Han}/u.test(value)) {
+      problems.push('Chinese translation has no Chinese copy: ' + key)
+    }
+  }
+  const t = pluginTranslator()
+  DICT.en['atlas.lintMissing'] = 'English fallback must not escape'
+  try {
+    if (t.locale !== 'zh' || t('atlas.overview') !== '概览' || t('atlas.lintMissing') !== DICT.zh['atlas.unknown']) {
+      problems.push('Chinese must be the default and must not fall back to English')
+    }
+  } finally {
+    delete DICT.en['atlas.lintMissing']
+  }
+}
 
 for (const language of ['zh', 'en']) {
   for (const key of used) {
@@ -127,6 +173,18 @@ for (const language of ['zh', 'en']) {
 const cssStart = source.indexOf('const CSS = `')
 const css = source.slice(cssStart + 'const CSS = `'.length, source.indexOf('\n`', cssStart))
 if (css.length === 0) problems.push('the stylesheet block was not located')
+const atlasStart = css.indexOf('/* Atlas / Signal Desk · tokens */')
+const componentsStart = css.indexOf('/* Atlas / Signal Desk · components */')
+const tokens = css.slice(atlasStart, componentsStart)
+if (atlasStart < 0 || componentsStart < 0 || !tokens.includes('.ofm_shell,.ofm_portal{') ||
+    !tokens.includes('--accent:light-dark(#2457D6,#8FADFF)') || /:root\b/.test(css.slice(atlasStart)) ||
+    /:\s*#[a-f0-9]{3,8}\b|[,( ]#[a-f0-9]{3,8}\b/i.test(css.slice(componentsStart))) {
+  problems.push('Atlas colors and tokens must be defined only in plugin scope, with no page-level hex colors')
+}
+if (!/container:ofm\s*\/\s*inline-size/.test(css) || !css.includes('@container ofm (width < 600px)') ||
+    !css.includes('@container ofm (width >= 840px)')) {
+  problems.push('Atlas shell breakpoints must be based on the plugin container')
+}
 const switchStyle = css.match(/\.ofm_switch\{([^}]+)\}/)?.[1] ?? ''
 for (const reset of ['appearance:none', 'background:transparent', 'border:0', 'padding:0', 'font:inherit', 'color:inherit']) {
   if (!switchStyle.includes(reset)) problems.push(`switch button must reset ${reset}`)

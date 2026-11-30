@@ -4,13 +4,16 @@ import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { loadChromium } from './lib/playwright.mjs'
+import { loadChromium, loadPlaywright } from './lib/playwright.mjs'
 
-const chromium = loadChromium()
+const edge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+const executablePath = process.env.OFM_BROWSER_EXECUTABLE || (fs.existsSync(edge) ? edge : undefined)
+const chromium = executablePath ? loadPlaywright()?.chromium : loadChromium()
 const require = createRequire(new URL('../packages/standalone/package.json', import.meta.url))
 let esbuild
 try { esbuild = require('esbuild') } catch {}
 if (!chromium || !esbuild) {
+  if (process.env.OFM_PLAYWRIGHT_MODULE || process.env.OFM_BROWSER_EXECUTABLE) throw new Error('Configured client browser dependencies are unavailable')
   test('client async/locale browser regressions', { skip: 'requires Playwright Chromium and standalone esbuild/React dependencies' }, () => {})
 } else {
   const react = await esbuild.build({
@@ -98,8 +101,7 @@ const root = fixtureCreateRoot(document.getElementById('root'));
 fixture.unmount = () => { root.unmount(); fixture.mounted = false; };
 root.render(h(App));
 </script></body></html>`
-  const browser = await chromium.launch({ headless: true,
-    ...(process.env.OFM_BROWSER_EXECUTABLE ? { executablePath: process.env.OFM_BROWSER_EXECUTABLE } : {}) })
+  const browser = await chromium.launch({ headless: true, executablePath })
   const open = async (check, mode, deferStart = false) => {
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } })
     check.after(() => page.close())
@@ -116,7 +118,7 @@ root.render(h(App));
         if (url.pathname === '/react.js') return route.fulfill({ contentType: 'text/javascript', body: react.outputFiles[0].text })
         if (url.pathname === '/client.js') return route.fulfill({ contentType: 'text/javascript', body: client })
         if (url.pathname === '/favicon.ico') return route.fulfill({ status: 204 })
-        if (mode === 'workspace' && url.pathname === '/api/our-free-model/engine/start') {
+        if (mode === 'workspace' && url.pathname === '/api/our-free-model/engine/optional') {
           requests.push(url.pathname)
           startRequested(route)
           if (!deferStart) return failStart(route)
@@ -178,16 +180,18 @@ root.render(h(App));
       await test(`rendered workspace errors translate and release listeners (switch while pending: ${switchWhilePending})`, { timeout: 30000 }, async check => {
         const { page, settle, verify, requests, failStart } = await open(check, 'workspace', switchWhilePending)
         if (switchWhilePending) {
-          await page.getByRole('status').waitFor()
+          await page.locator('.ofm_optionalbody > [role=status]').waitFor()
           await page.evaluate(() => fixture.language('zh')); await settle()
           await failStart()
         }
-        await page.getByRole('alert').waitFor()
-        assert.ok((await page.getByRole('alert').innerText()).includes(switchWhilePending ? '工作台启动失败' : 'Workspace could not start'))
+        const workspaceError = page.locator('#root').getByRole('alert')
+        const failedMessage = language => page.evaluate(value => plugin.__test.DICT[value]['engine.requestFailed'], language)
+        await workspaceError.waitFor()
+        assert.ok((await workspaceError.innerText()).includes(await failedMessage(switchWhilePending ? 'zh' : 'en')))
         for (const language of ['zh', 'en']) {
           await page.evaluate(value => fixture.language(value), language); await settle()
-          assert.ok((await page.getByRole('alert').innerText()).includes(language === 'zh' ? '工作台启动失败' : 'Workspace could not start'))
-          assert.ok((await page.getByRole('alert').innerText()).includes('Synthetic raw diagnostic 原因 <detail>'))
+          assert.ok((await workspaceError.innerText()).includes(await failedMessage(language)))
+          assert.ok((await workspaceError.innerText()).includes('Synthetic raw diagnostic 原因 <detail>'))
         }
         assert.equal(requests.length, 1)
         assert.equal(await page.evaluate(() => fixture.listeners.size), 1)
@@ -233,9 +237,10 @@ root.render(h(App));
       assert.equal(downloads.length, 1)
 
       const chooser = page.locator('input[type=file]')
+      const formError = page.locator('#root').getByRole('alert')
       await chooser.setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{"secret":"do-not-use","combos":"wrong"}') })
-      await page.getByRole('alert').waitFor()
-      assert.match(await page.getByRole('alert').innerText(), /does not match the required shape/)
+      await formError.waitFor()
+      assert.match(await formError.innerText(), /does not match the required shape/)
       assert.equal(await page.evaluate(() => fixture.comboWrites.length), 0)
 
       page.once('dialog', dialog => dialog.dismiss())
@@ -255,7 +260,7 @@ root.render(h(App));
         format: 'ofm-combos/v1', secret: 'must-not-be-sent',
         combos: [{ name: 'Imported', models: ['model-a'], strategy: 'round-robin', stickyLimit: 2, enabled: true }],
       })) })
-      await page.getByText(/Imported 1 chain/).waitFor()
+      await page.locator('.ofm_toastbody').getByText(/Imported 1 chain/).waitFor()
       assert.deepEqual(await page.evaluate(() => fixture.comboWrites[0]), {
         combos: [{ name: 'Imported', models: ['model-a'], strategy: 'round-robin', stickyLimit: 2, enabled: true }],
       })
@@ -266,8 +271,8 @@ root.render(h(App));
       await chooser.setInputFiles({ name: 'server-failure.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
         format: 'ofm-combos/v1', combos: [{ name: 'Rejected', models: ['model-a'], strategy: 'fallback' }],
       })) })
-      await page.getByRole('alert').waitFor()
-      assert.match(await page.getByRole('alert').innerText(), /Synthetic import refusal/)
+      await formError.waitFor()
+      assert.match(await formError.innerText(), /Synthetic import refusal/)
       assert.equal(await page.evaluate(() => fixture.comboWrites.length), 2)
       await verify()
     })

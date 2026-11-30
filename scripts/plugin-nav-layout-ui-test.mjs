@@ -1,96 +1,327 @@
-/** Regression: the plugin's top navigation remains a readable horizontal strip. */
+/** Atlas plugin shell, exercised through the registered DSH settings slot. */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import http from 'node:http'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { loadChromium } from './lib/playwright.mjs'
+import { loadChromium, loadPlaywright } from './lib/playwright.mjs'
 
-const root = fileURLToPath(new URL('../', import.meta.url))
-const standaloneRequire = createRequire(new URL('../packages/standalone/package.json', import.meta.url))
-const chromium = loadChromium()
+const hostEdge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+const executablePath = process.env.OFM_BROWSER_EXECUTABLE || (fs.existsSync(hostEdge) ? hostEdge : undefined)
+const chromium = executablePath ? loadPlaywright()?.chromium : loadChromium()
+const uiRequire = createRequire(new URL('../packages/standalone/package.json', import.meta.url))
 let esbuild
-try { esbuild = standaloneRequire('esbuild') } catch {}
+try { esbuild = uiRequire('esbuild') } catch {}
 if (!chromium || !esbuild) {
-  console.log('skip plugin-nav-layout-ui: requires Playwright Chromium and standalone esbuild/React dependencies')
+  if (process.env.OFM_PLAYWRIGHT_MODULE || process.env.OFM_BROWSER_EXECUTABLE) throw new Error('Configured plugin browser dependencies are unavailable')
+  console.log('skip plugin-nav-layout-ui: requires Playwright and standalone esbuild/React dependencies')
   process.exit(0)
 }
 
 const react = await esbuild.build({
   stdin: {
-    contents: "import * as React from 'react';import * as ReactDOM from 'react-dom';import{createRoot}from'react-dom/client';window.fixtureReact=React;window.fixtureReactDOM=ReactDOM;window.fixtureCreateRoot=createRoot;",
+    contents: "import * as React from 'react';import * as ReactDOM from 'react-dom';import{createRoot}from'react-dom/client';window.React=React;window.ReactDOM=ReactDOM;window.mountReact=createRoot;",
     resolveDir: fileURLToPath(new URL('../packages/standalone/', import.meta.url)),
   },
   bundle: true, write: false, format: 'iife', minify: true,
   define: { 'process.env.NODE_ENV': '"production"' },
 })
-const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
-:root{--dsw-alias-label-primary:#24262c;--dsw-alias-label-secondary:#666975;--dsw-alias-label-tertiary:#8a8d98;--dsw-alias-bg-layer-1:#fff;--dsw-alias-bg-layer-2:#f7f8fa;--dsw-alias-bg-layer-3:#eef1f6;--dsw-alias-border-l1:#e5e7ed;--dsw-alias-border-l2:#d5d9e2;--dsw-alias-state-business-primary:#416fe8;--dsw-alias-state-success-primary:#249972;--dsw-alias-state-error-primary:#d94e62;color-scheme:light}
-body{margin:0;padding:20px;box-sizing:border-box;background:var(--dsw-alias-bg-layer-1);font:14px 'Segoe UI','Microsoft YaHei',sans-serif}#root{max-width:1080px;margin:auto;min-width:0}
-@media(max-width:420px){body{padding:10px}}
-</style></head><body><div id="root"></div><script src="/react.js"></script><script>
-window.__ModuleLoader__={load:r=>window.plugin=r.factory(name=>name==='react-dom'?fixtureReactDOM:fixtureReact)};
+const client = fs.readFileSync(new URL('../client.js', import.meta.url))
+const origin = 'http://ofm-plugin.test'
+const html = `<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>DSH Settings</title>
+<style>body{margin:0}#root{max-width:1100px;margin-inline:auto}</style></head><body>
+<div id="root"></div><input id="host-search" aria-label="Host search">
+<script src="/react.js"></script><script>
+window.__ModuleLoader__ = { load: def => window.plugin = def.factory(name => name === 'react' ? React : ReactDOM) };
 </script><script src="/client.js"></script><script>
-const {CSS,DICT,Shell}=plugin.__test;
-document.head.append(Object.assign(document.createElement('style'),{textContent:CSS}));
-const t=key=>DICT.zh[key]??key;t.locale='zh-CN';
-const data={settings:{},catalog:[]};
-fixtureCreateRoot(document.getElementById('root')).render(fixtureReact.createElement(Shell,{
-  t,data,summary:{data,reload(){}},counts:{},stats:{reload(){}},ctx:{},eacLogin:{}
-}));
+let Section;
+plugin.apply({
+  effect(fn, label) { if (label.endsWith('dictionaries') || label.endsWith('styles')) fn() },
+  locale: { register() {}, getLocale: () => ({ active: 'en' }), bind: () => key => plugin.__test.DICT.en[key] },
+  slots: { inject: (_slot, register) => register(), register(config, View) {
+    if (config.name === 'settings.section') Section = View;
+  } },
+  get() { return null },
+});
+const mount = mountReact(document.getElementById('root'));
+mount.render(React.createElement(Section, { t: key => plugin.__test.DICT.en[key] }));
 </script></body></html>`
+const legacy = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
+const spaceOrder = ['观察', '连接', '目录', '扩展', '系统']
+const shell = '.ofm_shell'
+const main = '#ofm-workspace'
+const drawer = 'dialog.ofm_drawer[open]'
+const commands = 'dialog:not(.ofm_drawer)[open]'
 
-const server = http.createServer((req, res) => {
-  const send = (value, type) => { res.writeHead(200, { 'content-type': type }); res.end(value) }
-  if (req.url === '/') return send(html, 'text/html; charset=utf-8')
-  if (req.url === '/react.js') return send(react.outputFiles[0].text, 'application/javascript')
-  if (req.url === '/client.js') return send(fs.readFileSync(new URL('../client.js', import.meta.url)), 'application/javascript')
-  if (req.url === '/favicon.ico') return send('', 'image/x-icon')
-  res.writeHead(404); res.end()
+const browser = await chromium.launch({ headless: true, executablePath })
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' })
+const page = await context.newPage()
+const errors = []
+page.on('pageerror', error => errors.push(error.message))
+page.setDefaultTimeout(6000)
+let summaryStatus = 200
+let applying = false
+let rows = []
+let statsStatus = 200
+let extensions = []
+let respondToSummary = true
+let summaryPending
+let nativeEnabled = false
+let nativeCloses = 0
+const nativeId = 'plugin:fixture:pages:usage'
+const longTitle = '这是一个需要在三百二十像素宽度连续换行且不遮挡导航的中文扩展页面标题'.repeat(2)
+
+await page.route('**/*', async route => {
+  const url = new URL(route.request().url())
+  if (url.origin !== origin) return route.abort()
+  if (url.pathname === '/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html })
+  if (url.pathname === '/react.js') return route.fulfill({ contentType: 'application/javascript', body: react.outputFiles[0].text })
+  if (url.pathname === '/client.js') return route.fulfill({ contentType: 'application/javascript', body: client })
+  const api = url.pathname.replace('/api/our-free-model', '')
+  const send = (json, status = 200) => route.fulfill({ json, status })
+  if (api === '/summary') {
+    if (!respondToSummary) {
+      await new Promise(resolve => { summaryPending = resolve })
+    }
+    const snapshot = { catalog: [], settings: {}, laneAvailable: false, extensions: { installed: extensions }, update: { applying } }
+    return send(summaryStatus === 200 ? snapshot : { error: 'Private upstream diagnostic' }, summaryStatus)
+  }
+  if (api === '/stats') return send({
+    days: rows, models: rows.length ? [{ model: 'fixture/model', name: '用量排版测试模型', input: 200, output: 31, reasoning: 0, calls: 1 }] : [],
+    grand: { input: 200, output: 31, reasoning: 0 },
+  }, statsStatus)
+  if (api === '/eac/status') return send({ available: false, authorized: false })
+  if (api === '/disclaimer') return send({ acknowledged: true })
+  if (api === '/native/status') return send({ packages: nativeEnabled ? [{ id: 'fixture', state: 'ready' }] : [] })
+  if (api === '/native/rpc') return send([{ packageId: 'fixture', kind: 'pages', id: 'usage', descriptor: { title: longTitle, entry: 'index.html' } }])
+  if (api === '/native/pages/open') return send({
+    packageId: 'fixture', id: 'usage', viewId: 'view', token: 'session-token', rpcMethods: [],
+    resourceTicket: 'a'.repeat(64), expiresAt: Date.now() + 60_000, entry: 'index.html',
+  })
+  if (api === '/native/pages/close') { nativeCloses++; return send({}) }
+  if (api.startsWith('/native/pages/assets/')) return route.fulfill({ contentType: 'text/html', body: '<title>扩展测试页</title><p>扩展测试页</p>' })
+  if (api === '/extensions') return send({ registry: { plugins: [] }, installed: [], updates: [] })
+  return send({})
 })
 
-let browser
-try {
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  browser = await chromium.launch({ headless: true })
-  const page = await browser.newPage({ viewport: { width: 440, height: 900 } })
-  const errors = []
-  page.on('pageerror', error => errors.push(error.message))
-  await page.goto(`http://127.0.0.1:${server.address().port}/`)
-  await page.locator('.ofm_tabs [role=tab]').first().waitFor()
-  assert.equal(await page.locator('.ofm_tabgroup, .ofm_tabgroupname').count(), 0)
-  const layout = await page.locator('.ofm_tabs').evaluate(nav => {
-    const tabs = [...nav.querySelectorAll('[role=tab]')]
+async function shape(width, expected) {
+  await page.locator('#root').evaluate((root, value) => { root.style.maxWidth = value + 'px' }, width)
+  const actual = await page.locator(shell).evaluate(node => {
+    const visibleWidth = selector => node.querySelector(selector).getBoundingClientRect().width
     return {
-      tabCount: tabs.length,
-      tabsText: tabs.map(tab => tab.textContent.trim()),
-      verticalText: tabs.filter(tab => {
-        const style = getComputedStyle(tab)
-        return style.writingMode !== 'horizontal-tb'
-      }).map(tab => tab.textContent.trim()),
-      overflow: nav.scrollWidth > nav.clientWidth + 1,
-      outside: tabs.filter(tab => {
-        const rect = tab.getBoundingClientRect(), box = nav.getBoundingClientRect()
-        return rect.left < box.left - 1 || rect.right > box.right + 1
-      }).map(tab => tab.textContent.trim()),
+      width: node.clientWidth,
+      rail: visibleWidth('.ofm_rail'), context: visibleWidth('.ofm_context'),
+      menu: node.querySelector('.ofm_navtoggle button').getClientRects().length > 0,
     }
   })
-  assert.equal(layout.tabCount, 13)
-  assert.deepEqual(layout.verticalText, [])
-  assert.equal(layout.overflow, false)
-  assert.deepEqual(layout.outside, [])
-  for (const label of ['免费模型', '路由', '省 Token', 'EAC 模型', 'EAC router', '聚合渠道', '工作台', 'OFM 渠道扩展', '网关设置', '推荐项目', '数据看板', '运行日志', '插件升级']) {
-    assert.ok(layout.tabsText.some(text => text.includes(label)), `missing navigation tab: ${label}`)
-  }
-  await page.setViewportSize({ width: 390, height: 900 })
-  const mobile = await page.locator('.ofm_tabs').evaluate(nav => ({
-    overflow: nav.scrollWidth > nav.clientWidth + 1,
-    vertical: [...nav.querySelectorAll('[role=tab]')].some(tab => getComputedStyle(tab).writingMode !== 'horizontal-tb'),
+  assert.deepEqual(actual, { width, ...expected })
+}
+
+async function noOverflow() {
+  const measurements = await page.locator(main).evaluate(node => ({
+    document: document.documentElement.scrollWidth - innerWidth,
+    canvas: node.scrollWidth - node.clientWidth,
   }))
-  assert.deepEqual(mobile, { overflow: false, vertical: false })
+  assert.ok(measurements.document <= 1 && measurements.canvas <= 1, JSON.stringify(measurements))
+}
+
+async function keyboardMenu() {
+  const toggle = page.getByRole('button', { name: '打开导航' })
+  await toggle.focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.locator(drawer)
+  await dialog.waitFor()
+  assert.equal(await page.locator(':focus').textContent(), '管理空间')
+  await page.keyboard.press('Shift+Tab')
+  assert.equal(await page.locator(':focus').getAttribute('data-ofm-destination'), 'saver')
+  await page.keyboard.press('Tab')
+  assert.equal(await page.locator(':focus').getAttribute('aria-label'), '关闭')
+  const targets = await dialog.getByRole('button').evaluateAll(buttons => buttons.filter(button => button.getClientRects().length)
+    .map(button => { const size = button.getBoundingClientRect(); return [size.width, size.height] }))
+  assert.ok(targets.every(([width, height]) => width >= 40 && height >= 40), JSON.stringify(targets))
+  assert.equal(await dialog.locator('[data-ofm-destination=feedback]').count(), 0)
+  const routes = await dialog.locator('[data-ofm-destination]').evaluateAll(nodes => nodes.map(node => node.dataset.ofmDestination))
+  for (const route of legacy) assert.ok(routes.includes(route), 'missing legacy destination ' + route)
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  assert.equal(await toggle.evaluate(node => node === document.activeElement), true)
+}
+
+async function sync() {
+  await page.locator(main).focus()
+  await page.keyboard.press('Control+k')
+  const search = page.getByRole('combobox', { name: '搜索页面或操作' })
+  await search.fill('重新同步')
+  await search.press('Enter')
+  await page.locator(commands).waitFor({ state: 'hidden' })
+}
+
+try {
+  await page.addInitScript(() => { if (window === top) localStorage.setItem('ofm.tab', 'retired-unknown') })
+  await page.goto(origin)
+  await page.getByRole('heading', { level: 2, name: '还没有用量记录' }).waitFor()
+  assert.equal(await page.locator(shell).getAttribute('lang'), 'zh-CN')
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en')
+  assert.equal(await page.locator('title').textContent(), 'DSH Settings')
+  assert.equal(await page.locator(shell).getAttribute('data-page'), 'free')
+  assert.equal(await page.evaluate(() => localStorage.getItem('ofm.tab')), 'free')
+  assert.equal(await page.locator('h1').count(), 1)
+  assert.equal(await page.locator('#host-search').evaluate(node => getComputedStyle(node).getPropertyValue('--accent')), '')
+  const primary = page.locator('.ofm_pageheader button[data-variant=primary]')
+  assert.equal(await primary.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(36, 87, 214)')
+  assert.deepEqual(await page.locator('.ofm_rail button').allTextContents(), spaceOrder)
+  assert.equal(await page.locator('.ofm_tabs').count(), 0)
+
+  for (const width of [599, 600, 839, 840, 1100]) {
+    await shape(width, { rail: width >= 600 ? 56 : 0, context: width >= 840 ? 200 : 0, menu: width < 840 })
+    await noOverflow()
+  }
+  await page.getByRole('button', { name: '观察', exact: true }).focus()
+  await page.keyboard.press('ArrowDown')
+  assert.equal(await page.locator(':focus').textContent(), '连接')
+  assert.equal(await page.locator(shell).getAttribute('data-page'), 'accounts')
+  await page.keyboard.press('End')
+  assert.equal(await page.locator(':focus').textContent(), '系统')
+  assert.equal(await page.locator('.ofm_context [aria-current]').textContent(), '设置')
+  await page.locator('.ofm_context [aria-current]').focus()
+  await page.keyboard.press('End')
+  assert.equal(await page.locator(':focus').textContent(), '省 Token')
+  await page.keyboard.press('Home')
+  assert.equal(await page.locator(':focus').textContent(), '设置')
+  await page.getByLabel('界面语言').selectOption('en')
+  await page.getByRole('heading', { level: 1, name: 'Settings' }).waitFor()
+  assert.equal(await page.locator(shell).getAttribute('lang'), 'en')
+  await page.getByLabel('Interface language').selectOption('zh')
+  await page.getByLabel('界面主题').selectOption('dark')
+  assert.equal(await page.locator(shell).evaluate(node => getComputedStyle(node).colorScheme), 'dark')
+  await page.getByLabel('界面主题').selectOption('auto')
+  assert.equal(await page.locator(shell).evaluate(node => getComputedStyle(node).colorScheme), 'light')
+  await page.getByRole('link', { name: '跳到主内容' }).focus()
+  await page.keyboard.press('Enter')
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'ofm-workspace')
+  await page.locator('#host-search').focus()
+  await page.keyboard.press('Control+k')
+  assert.equal(await page.locator(commands).count(), 0)
+  await page.locator(main).focus()
+  await page.keyboard.press('Meta+k')
+  const search = page.getByRole('combobox', { name: '搜索页面或操作' })
+  await search.waitFor()
+  assert.equal(await search.evaluate(input => document.activeElement === input), true)
+  await search.fill('不存在的页面')
+  await page.getByText('没有匹配的页面或操作').waitFor()
+  await page.getByRole('button', { name: '清除搜索' }).click()
+  await search.fill('概览')
+  await search.press('ArrowDown')
+  await search.press('Enter')
+  await page.locator(commands).waitFor({ state: 'hidden' })
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'ofm-workspace')
+  await page.getByRole('heading', { level: 1, name: '概览' }).waitFor()
+
+  for (const [width, height] of [[390, 844], [1024, 768], [1440, 900]]) {
+    await page.setViewportSize({ width, height })
+    await noOverflow()
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await keyboardMenu()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.getByRole('button', { name: '打开导航' }).click()
+  const motion = await page.locator(drawer).evaluate(node => ({
+    immediate: getComputedStyle(node).transitionDuration.split(',').every(duration => parseFloat(duration) === 0), transform: getComputedStyle(node).transform,
+    animations: node.getAnimations().length,
+  }))
+  assert.deepEqual(motion, { immediate: true, transform: 'none', animations: 0 })
+  await page.keyboard.press('Escape')
+  await page.locator(drawer).waitFor({ state: 'hidden' })
+
+  await page.locator(main).focus()
+  applying = true
+  await sync()
+  const progress = page.getByRole('progressbar', { name: '升级中…' })
+  await progress.waitFor()
+  assert.equal(await progress.getAttribute('value'), null, 'unknown update progress must remain indeterminate')
+  await page.getByText('进度尚未确定').waitFor()
+  applying = false
+  const today = new Date().toLocaleDateString('sv-SE')
+  rows = [{ day: today, total: 231, models: [] }]
+  statsStatus = 200
+  await sync()
+  await page.locator('.ofm_usageplot').getByText('231', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('progressbar').count(), 0)
+  await context.setOffline(true)
+  const notice = page.locator('[data-ofm-notice=offline]')
+  await notice.getByText('当前离线', { exact: true }).waitFor()
+  assert.match(await notice.innerText(), /最后同步.*[0-9]/)
+  assert.equal(await page.locator('.ofm_usageplot').getByText('231', { exact: true }).isVisible(), true)
+  await context.setOffline(false)
+  await notice.waitFor({ state: 'hidden' })
+  statsStatus = 500
+  await sync()
+  await page.getByRole('alert').getByText('无法读取用量').waitFor()
+  assert.equal(await page.locator('.ofm_usageplot').getByText('231', { exact: true }).isVisible(), true)
+  statsStatus = 200
+  await page.locator(main).focus()
+  await page.keyboard.press('Control+k')
+  await search.fill('用量')
+  await search.press('Enter')
+  await page.getByRole('heading', { level: 1, name: '用量', exact: true }).waitFor()
+  const modelCell = page.locator('td[data-label]').getByText('用量排版测试模型', { exact: true })
+  await modelCell.waitFor()
+  assert.equal(await modelCell.evaluate(node => getComputedStyle(node.closest('tr')).display), 'grid')
+  await noOverflow()
+  await page.locator(main).focus()
+  await page.keyboard.press('Control+k')
+  await search.fill('概览')
+  await search.press('Enter')
+  await page.getByRole('heading', { level: 1, name: '概览', exact: true }).waitFor()
+
+  for (const [status, expected] of [[403, '当前会话没有访问权限'], [401, '会话已过期'], [503, '无法读取本地服务']]) {
+    summaryStatus = status
+    await sync()
+    await page.getByRole('heading', { level: 2, name: expected }).waitFor()
+    assert.equal(await page.locator('.ofm_usageplot').count(), 0, 'permission failure cannot retain cached data')
+    assert.equal(await page.getByText('Private upstream diagnostic').count(), 0)
+  }
+  summaryStatus = 200
+  respondToSummary = false
+  await page.getByRole('button', { name: '重新连接' }).click()
+  await page.locator('[data-ofm-state=loading]').getByText('正在连接本地服务').waitFor()
+  respondToSummary = true
+  summaryPending()
+  await page.locator('.ofm_usageplot').waitFor()
+
+  // Summary-backed extension pages and native capabilities have one route
+  // allowlist. The same shell wraps the sandboxed native iframe.
+  extensions = [{ id: 'legacy', enabled: true, pages: [{ id: 'read', title: longTitle }] }]
+  nativeEnabled = true
+  await sync()
+  const openDrawer = async () => {
+    await page.getByRole('button', { name: '打开导航' }).click()
+    return page.locator(drawer)
+  }
+  await (await openDrawer()).locator('[data-ofm-destination="plugin:legacy:read"]').click()
+  await page.getByRole('heading', { level: 1, name: longTitle }).waitFor()
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.locator('html').evaluate(node => { node.style.fontSize = '200%' })
+  await noOverflow()
+  await page.locator('html').evaluate(node => { node.style.fontSize = '' })
+  extensions = []
+  await sync()
+  await page.getByRole('heading', { level: 1, name: '插件中心' }).waitFor()
+  await (await openDrawer()).locator('[data-ofm-destination=native-pages]').click()
+  const native = page.getByRole('button', { name: new RegExp(longTitle) }).first()
+  await native.click()
+  assert.equal(await page.locator(shell).getAttribute('data-page'), nativeId)
+  const iframe = page.locator('iframe[sandbox]')
+  await iframe.waitFor()
+  assert.equal(await iframe.getAttribute('sandbox'), 'allow-scripts allow-forms')
+  assert.match(await iframe.getAttribute('title'), /^扩展页面/)
+  await page.getByRole('button', { name: '关闭设置页', exact: true }).click()
+  await iframe.waitFor({ state: 'detached' })
+  await page.waitForFunction(() => document.querySelector('.ofm_shell').dataset.page === 'native-pages')
+  assert.equal(nativeCloses, 1)
   assert.deepEqual(errors, [])
-  console.log(`plugin-nav-layout-ui: ${layout.tabCount}/13 tabs stay horizontal at 440 px and 390 px`)
+  console.log(`plugin-nav-layout-ui: Edge/Chromium ${browser.version()}, container 599/600/839/840/1100, 390/1024/1440 viewport, Chinese, keyboard, states and native sandbox passed`)
 } finally {
-  await browser?.close()
-  if (server.listening) await new Promise(resolve => server.close(resolve))
+  summaryPending?.()
+  await browser.close()
 }

@@ -172,6 +172,61 @@ test('synchronous loader errors use the same error state', async () => {
   app.unmount()
 })
 
+test('shell snapshots survive transport errors and clear on permission loss', async () => {
+  const app = mount(), reads = []
+  const loader = () => { const pending = deferred(); reads.push(pending); return pending.promise }
+  const render = () => app.render(() => app.useAsync(loader, [], true))
+  render(); app.commit()
+  reads[0].resolve({ settings: { enabled: true } }); await tick()
+  const timestamp = render().syncedAt
+  assert.ok(timestamp > 0)
+  render().reload()
+  reads[1].reject(new TypeError('network failed')); await tick()
+  assert.equal(render().status, 'error')
+  assert.equal(render().data.settings.enabled, true)
+  assert.equal(render().syncedAt, timestamp)
+  render().reload()
+  reads[2].reject(Object.assign(new Error('forbidden'), { status: 403 })); await tick()
+  assert.equal(render().httpStatus, 403)
+  assert.equal(render().data, undefined)
+  assert.equal(render().syncedAt, undefined)
+  app.unmount()
+})
+
+test('legacy routes resolve into the five spaces; absent Chinese text stays Chinese', () => {
+  const app = mount()
+  const old = {
+    free: 'observe', eac: 'connect', channels: 'connect', aggregate: 'connect', workspace: 'observe',
+    extensions: 'extend', saver: 'system', routing: 'connect', ledger: 'observe', logs: 'observe',
+    gateway: 'connect', upgrade: 'system', picks: 'system',
+  }
+  const routes = app.pageIdsFor()
+  for (const [key, expectedSpace] of Object.entries(old)) assert.equal(routes.get(app.migrateRoute(key))?.space.id, expectedSpace)
+  assert.equal(routes.get(app.migrateRoute('subscriptions'))?.page.id, 'accounts')
+  assert.equal(routes.get(app.migrateRoute('workspace', 'accounts'))?.page.id, 'accounts')
+  assert.equal(app.migrateRoute('feedback'), 'free')
+  assert.equal(app.migrateRoute('invalid-entry'), 'free')
+  const zh = app.pluginTranslator()
+  assert.equal(zh.locale, 'zh')
+  assert.equal(zh('atlas.commands'), '快速跳转')
+  assert.equal(app.pluginTranslator('en')('atlas.commands'), 'Quick navigation')
+  app.DICT.en['atlas.missingForTest'] = 'Missing from Chinese'
+  assert.equal(zh('atlas.missingForTest'), '未知')
+})
+
+test('state primitives expose text, severity and indeterminate progress without pretending it is zero', () => {
+  const app = mount()
+  const t = app.pluginTranslator()
+  const error = app.render(app.PageState, { kind: 'error', title: t('atlas.connectionFailed') })
+  assert.match(text(alert(error)), /无法读取本地服务/)
+  const permission = app.render(app.PageState, { kind: 'permission', title: t('atlas.noPermission') })
+  assert.ok(nodes(permission).some(node => node.props.role === 'status'))
+  const progress = value => app.render(app.InstallUpdateProgress, { t, value, label: t('atlas.downloading') })
+  assert.equal(nodes(progress(undefined)).find(node => node.type === 'progress').props.value, undefined)
+  assert.equal(nodes(progress(0)).find(node => node.type === 'progress').props.value, 0)
+  assert.match(text(progress(undefined)), /进度尚未确定/)
+})
+
 function workspaceFixture() {
   const requests = [], app = mount()
   const request = (path, input) => { const next = deferred(); requests.push({ ...next, path, input }); return next.promise }
