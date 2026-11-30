@@ -154,6 +154,19 @@ test('production factory parameters expose the shared kit with manifest-scoped H
   assert.equal(typeof options.adapters.http.json, 'function')
 })
 
+test('HTTP capability is limited to generic adapter factories', () => {
+  const manifest = {
+    permissions: { network: ['https://allowed.example'] },
+    contributes: { agents: [] },
+  }
+  const common = { configuration: {}, authPorts: {}, clock: () => 1 }
+  const optionsFor = packageId => productionFactoryOptions({ packageId, manifest, common })
+  for (const packageId of ['catpaw', 'agent-agy', 'page-agent-console']) {
+    assert.equal(typeof optionsFor(packageId).adapters?.http?.json, 'undefined', `${packageId} must not receive the generic HTTP port`)
+  }
+  assert.equal(typeof optionsFor('fixture-provider').adapters.http.json, 'function')
+})
+
 test('model normalization deduplicates IDs and retains vendor IDs and account scope', () => {
   const accountRef = { packageId: 'sample', providerId: 'sample', accountId: 'a1' }
   const models = normalizeModels({ data: [

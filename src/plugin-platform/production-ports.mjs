@@ -52,7 +52,11 @@ export function productionFactoryOptions({ packageId, manifest, common, director
   // This wrapper receives only the same manifest-scoped fetch capability used
   // by reviewed host ports; adapters cannot add origins to the host grant.
   const adapters = common.adapters ?? createAdapterKit({ fetch: scopedFetch, allowedOrigins: manifest.permissions.network, now: clock })
-  const configured = { ...integrationOptions, adapters }
+  const configured = { ...integrationOptions }
+  // Adapter HTTP is a broad request capability. Only the generic factory path
+  // receives it; specialized factories keep their narrower auth/page/agent
+  // ports and cannot shadow this trusted kit through integration options.
+  delete configured.adapters
   const requestJson = (plan, options) => authPorts.bootstrapJson(plan, options)
   if (STRICT_AUTH.has(packageId)) return { configuration: common.configuration, authPorts, clock, randomId: crypto.randomUUID, ...configured }
   if (packageId.startsWith('agent-')) {
@@ -105,7 +109,7 @@ export function productionFactoryOptions({ packageId, manifest, common, director
   if (packageId === 'sap-aicore') return { authPorts, clock, sapPort: {
     exchange: delegate('sapPort', 'exchange'), discover: delegate('sapPort', 'discover'), requestStream: delegate('sapPort', 'requestStream'),
   }, ...configured }
-  return { ...common, ...configured }
+  return { ...common, ...configured, adapters }
 }
 
 /** Hostless PowerContext uses its reviewed request contract, not a fabricated
