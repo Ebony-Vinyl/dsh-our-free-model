@@ -23,20 +23,23 @@ const middlewarePackages = [
   ['middleware-respire-memory', 'Respire'],
 ] as const
 
-interface NativeHostStatus { packages?: Array<{ id: string; version?: string; state: string }> }
+interface NativeHostStatus { packagesManager?: { enabled?: boolean; packages?: Array<{ id: string; version?: string; enabled: boolean }> } }
 
 function NativeMiddlewareStatus() {
   const { data, error, loading, reload } = useManagementResource<NativeHostStatus>('/native/status', true)
-  const installed = (data?.packages ?? []).filter(row => middlewarePackages.some(([id]) => id === row.id))
+  const packageManager = data?.packagesManager
+  const packageRows = packageManager?.enabled === true && Array.isArray(packageManager.packages) ? packageManager.packages : undefined
+  const middlewareRows = (packageRows ?? []).filter(row => middlewarePackages.some(([id]) => id === row.id))
   return <Card className="native-middleware-status" aria-labelledby="native-middleware-status-title">
     <div className="native-section-heading"><div><h2 id="native-middleware-status-title">{text('Middleware 页面状态', 'Middleware page status')}</h2><p>{text('状态来自原生宿主；禁用的页面不会出现在下方页面列表中。', 'Status comes from the native host. Disabled pages are omitted from the page list below.')}</p></div><Button variant="outline" disabled={loading} onClick={() => void reload()}><RefreshCw size={14} />{text('刷新状态', 'Refresh status')}</Button></div>
     {loading && !data && <p role="status">{text('正在读取宿主状态…', 'Reading host status…')}</p>}
     {error && <p className="native-error" role="alert"><CircleAlert size={15} />{text('读取 middleware 状态失败：', 'Could not read middleware status: ')}{error}</p>}
-    {data && installed.length === 0 && <p className="native-note" role="status">{text('宿主当前未报告 Nowledge、Aelios 或 Respire middleware 包。', 'The host did not report the Nowledge, Aelios or Respire middleware packages.')}</p>}
-    {installed.length > 0 && <ul className="native-middleware-list">{installed.map(row => {
+    {data && !packageRows && <p className="native-note" role="status">{packageManager?.enabled === false ? text('当前宿主未启用原生包管理器，无法判断这些 middleware 包是否停用。', 'Native package management is disabled on this host, so middleware package enablement cannot be determined.') : text('宿主当前未提供原生包安装状态。', 'The host did not provide native package installation status.')}</p>}
+    {packageRows && middlewareRows.length === 0 && <p className="native-note" role="status">{text('安装状态中未列出 Nowledge、Aelios 或 Respire middleware 包。', 'Installation status does not list the Nowledge, Aelios or Respire middleware packages.')}</p>}
+    {middlewareRows.length > 0 && <ul className="native-middleware-list">{middlewareRows.map(row => {
       const name = middlewarePackages.find(([id]) => id === row.id)?.[1] ?? row.id
-      const disabled = row.state === 'disabled'
-      const state = disabled ? text('已停用', 'Disabled') : ['active', 'installed'].includes(row.state) ? text('已启用', 'Enabled') : row.state
+      const disabled = row.enabled === false
+      const state = disabled ? text('已停用', 'Disabled') : text('已启用', 'Enabled')
       return <li className="native-middleware-row" key={row.id}><span><strong>{name}</strong> <code>{row.id}</code>{row.version && <small>{text('版本', 'Version')} {row.version}</small>}</span><Badge tone={disabled ? 'warning' : 'neutral'}>{state}</Badge></li>
     })}</ul>}
   </Card>
