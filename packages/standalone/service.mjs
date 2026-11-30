@@ -18,15 +18,13 @@ import { createChannelRuntime } from './channels/runtime.mjs'
 import { createSubscriptions } from '../../src/subscriptions.js'
 import { createSubscriptionRuntime } from '../../src/subscription-completion.js'
 import { createMagpieEngine, findAgentCli } from '../../src/magpie-engine.js'
-import { createOptionalWorkbench } from '../../src/magpie/product.mjs'
 import { createExtensionRuntime } from '../../src/extensions.js'
-import { CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost } from '../../src/plugin-platform/candidate.mjs'
-import { createProductionNativeCandidate } from '../../src/plugin-platform/production.mjs'
-import { createNativeProductModels } from '../../src/plugin-platform/product-models.mjs'
-import { createUsageReadModel } from '../../src/plugin-platform/usage-read-model.mjs'
+import {
+  CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
+  createNativeProductModels, createUsageReadModel, createOptionalWorkbench, openMarketStats,
+} from '../../src/plugin-platform/dist/host.mjs'
 import { builtinDescriptors } from '../../src/plugins.js'
 import { combineSubscriptionRuntimes, createMagpieModels } from '../../src/magpie-models.js'
-import { openMarketStats } from '../../src/plugin-platform/market-stats.mjs'
 
 const PRODUCT = 'our-free-model-standalone'
 const VERSION = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version

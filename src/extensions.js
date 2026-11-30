@@ -46,9 +46,7 @@ import { Worker } from 'node:worker_threads'
 import { restrictPermissions } from './open-external.js'
 import { buildExtensionCatalog, extensionReplaces } from './catalog.js'
 import { compareVersions } from './semver.js'
-import { createNativeRuntime } from './plugin-platform/runtime.mjs'
-import { requireAdmission } from './plugin-platform/capabilities.mjs'
-import { readIndex } from './plugin-platform/sources/adapters.mjs'
+import { createNativeRuntime, requireAdmission, readIndex } from './plugin-platform/dist/host.mjs'
 import { assertIdentityAllowed } from '../packages/plugin-sdk/src/index.mjs'
 import {
   parsePluginManifest,

@@ -65,14 +65,12 @@ import { createSubscriptions } from './src/subscriptions.js'
 import { createSubscriptionRuntime } from './src/subscription-completion.js'
 import { isSubscriptionEntry } from './src/subscription-adapter.js'
 import { createMagpieEngine, findAgentCli } from './src/magpie-engine.js'
-import { createOptionalWorkbench } from './src/magpie/product.mjs'
-import { workbenchHttpFailure } from './src/magpie/errors.mjs'
 import { createExtensionRuntime } from './src/extensions.js'
-import { CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost } from './src/plugin-platform/candidate.mjs'
-import { createProductionNativeCandidate } from './src/plugin-platform/production.mjs'
-import { createNativeProductModels } from './src/plugin-platform/product-models.mjs'
-import { createUsageReadModel } from './src/plugin-platform/usage-read-model.mjs'
-import { serveCandidateRpc, isCandidatePageResource } from './src/plugin-platform/candidate-http.mjs'
+import {
+  CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
+  createNativeProductModels, createUsageReadModel, createOptionalWorkbench, workbenchHttpFailure,
+  serveCandidateRpc, isCandidatePageResource,
+} from './src/plugin-platform/dist/host.mjs'
 import { builtinDescriptors } from './src/plugins.js'
 import { createMagpieModels, combineSubscriptionRuntimes } from './src/magpie-models.js'
 import { DISCLAIMER, DISCLAIMER_VERSION, disclaimerAcknowledged } from './src/disclaimer.js'

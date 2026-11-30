@@ -7,6 +7,7 @@ import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { stageDesktopService, checkedDesktopResourceDirectory, resourceDirectory } from './prepare-desktop.mjs'
 import { standaloneSourceFiles } from './pack-standalone.mjs'
+import { bundleDirectory, platformAssets } from './release-platform-files.mjs'
 
 // Exercise the real shared source authority and locked native artifact consumer.
 // No official Magpie download, executable, Node license fetch or installer build.
@@ -49,7 +50,6 @@ test('desktop stages the shared source authority, optional notices and consumabl
     assert.deepEqual(fs.readFileSync(path.join(service, relative)), fs.readFileSync(path.join(repositoryRoot, relative)))
   }
   assert.deepEqual(fs.readFileSync(path.join(scratch, 'resources/icon.svg')), fs.readFileSync(path.join(repositoryRoot, 'icon.svg')))
-  assert.ok(sources.filter(file => file.endsWith('.mjs')).length > 100)
   assert.ok(sources.some(file => file.startsWith('packages/plugin-sdk/generated/')))
   assert.ok(sources.some(file => file.startsWith('src/plugin-platform/artifacts/consumer/')))
   assert.ok(sources.some(file => file === 'vendor/ofm-native/active.json'))
@@ -58,13 +58,17 @@ test('desktop stages the shared source authority, optional notices and consumabl
   const staged = treeFiles(service)
   assert.ok(!staged.some(file => /^vendor\/magpie\/(?!LICENSE$|NOTICE\.md$)/.test(file) || /^src\/engine-parts\//.test(file)), 'Magpie executable, manifest and compressed payload must not be bundled')
   assert.ok(!staged.some(file => /(^|\/)(?:node_modules|\.git|settings\.json|channel-credentials\.json|service\.lock|\.env)(\/|$)/.test(file)))
-  for (const relative of ['src/magpie/product.mjs', 'src/magpie/launcher.mjs', 'src/magpie/LICENSE.magpie', 'vendor/magpie/LICENSE', 'vendor/magpie/NOTICE.md', 'vendor/channel-pack/qoder-auth-wasm.wasm', 'vendor/channel-pack/LICENSE', 'vendor/channel-pack/NOTICE.md', 'THIRD_PARTY_NOTICES.txt']) assert.ok(staged.includes(relative), relative)
+  const platformEntries = ['host', 'loader', 'rpc', 'runtime'].map(name => `${bundleDirectory}/${name}.mjs`)
+  for (const relative of [...platformEntries, ...platformAssets, 'vendor/magpie/LICENSE', 'vendor/magpie/NOTICE.md', 'vendor/channel-pack/qoder-auth-wasm.wasm', 'vendor/channel-pack/LICENSE', 'vendor/channel-pack/NOTICE.md', 'THIRD_PARTY_NOTICES.txt']) assert.ok(staged.includes(relative), relative)
+  assert.ok(!staged.includes('src/plugin-platform/production.mjs'))
 
-  const bundleModule = pathToFileURL(path.join(service, 'src/plugin-platform/production-bundle.mjs')).href
+  const bundleModule = pathToFileURL(path.join(service, bundleDirectory, 'host.mjs')).href
   const { bundleDigest } = JSON.parse(fs.readFileSync(path.join(service, 'vendor/ofm-native/active.json')))
   const result = execFileSync(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict'
-    import { readProductionBundle } from ${JSON.stringify(bundleModule)}
+    import { readProductionBundle, createOptionalWorkbench, createWorkbenchLauncher } from ${JSON.stringify(bundleModule)}
+    assert.equal(typeof createOptionalWorkbench, 'function')
+    assert.equal(typeof createWorkbenchLauncher, 'function')
     const bundle = readProductionBundle()
     assert.equal(bundle.digest, ${JSON.stringify(bundleDigest)})
     assert.ok(bundle.packages.length > 0)

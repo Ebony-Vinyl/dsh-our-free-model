@@ -5,8 +5,7 @@ import { buildStats } from '../../src/core/stats.js'
 import { routableModelIds } from '../../src/core/completion.js'
 import { generateKey } from '../../src/forward.js'
 import { structuralRejection } from '../../src/trust.js'
-import { workbenchHttpFailure } from '../../src/magpie/errors.mjs'
-import { serveCandidateRpc, isCandidatePageResource } from '../../src/plugin-platform/candidate-http.mjs'
+import { workbenchHttpFailure, serveCandidateRpc, isCandidatePageResource } from '../../src/plugin-platform/dist/host.mjs'
 import { openLoginTerminal } from './login-terminal.mjs'
 import {
   publicModelVisibility, validateModelVisibility, isModelHiddenByGroup, isModelHiddenByLane,

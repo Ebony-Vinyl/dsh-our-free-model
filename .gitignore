@@ -1,5 +1,6 @@
 node_modules/
 dist/
+!/src/plugin-platform/dist/
 *.log
 *.tgz
 .DS_Store
