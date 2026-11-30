@@ -293,6 +293,9 @@ var WARNING_ROW = /^(?:npm warn|yarn warn|\[WARNING\])/i;
 var DIAGNOSTIC_START = /^error(?:\[|:)/i;
 var WARNING_DIAGNOSTIC_START = /^warning(?:\[|:)/i;
 var DIAGNOSTIC_CONTINUATION = /^\s*(?:-->|\||\d+\s*\||=)/;
+var STACK_FRAME = /^\s*(?:at\s|File\s+"|Caused by:)/;
+var TRACEBACK_START = /^Traceback \(most recent call last\):$/;
+var EXCEPTION_ROW = /^\s*[\w.]+(?:Error|Exception|Failure):/;
 var COMPILING_ROW = /^Compiling\s+\S+/i;
 var DOWNLOAD_ROW = /^(?:Downloading\s+\S+|Fetching\s+)/i;
 var DEPRECATION_SAMPLES = 3;
@@ -307,17 +310,23 @@ function buildOutput(input) {
   let compiled = 0;
   let downloaded = 0;
   let inDiagnostic = false;
+  let pythonTrace = false;
   let offset = 0;
   for (; ; ) {
     const newline = input.indexOf("\n", offset);
     const end = newline < 0 ? input.length : newline;
     const row = input.slice(offset, end);
     const text = row.trim();
-    if (inDiagnostic && text !== "" && DIAGNOSTIC_CONTINUATION.test(row)) {
+    if (inDiagnostic && text !== "" && (DIAGNOSTIC_CONTINUATION.test(row) || STACK_FRAME.test(row) || EXCEPTION_ROW.test(text) || pythonTrace && /^\s{2,}/.test(row))) {
       errors.push(row);
     } else {
       inDiagnostic = false;
-      if (ERROR_ROW.test(text)) {
+      pythonTrace = false;
+      if (TRACEBACK_START.test(text)) {
+        errors.push(row);
+        inDiagnostic = true;
+        pythonTrace = true;
+      } else if (ERROR_ROW.test(text)) {
         errors.push(row);
       } else if (DEPRECATION_ROW.test(text)) {
         deprecationCount += 1;
@@ -326,6 +335,9 @@ function buildOutput(input) {
         warningCount += 1;
         if (warnings.length < WARNING_SAMPLES) warnings.push(row);
       } else if (DIAGNOSTIC_START.test(text) || text.startsWith("error -->")) {
+        errors.push(row);
+        inDiagnostic = true;
+      } else if (EXCEPTION_ROW.test(text)) {
         errors.push(row);
         inDiagnostic = true;
       } else if (WARNING_DIAGNOSTIC_START.test(text) || text.startsWith("warning -->")) {
@@ -343,6 +355,7 @@ function buildOutput(input) {
     if (newline < 0) break;
     offset = newline + 1;
   }
+  if (errors.length === 1 && warningCount === 0 && deprecationCount === 0 && compiled === 0 && downloaded === 0 && summaries.length === 0) return input;
   const head = deprecated.slice();
   if (deprecationCount > DEPRECATION_SAMPLES) {
     head.push(`... +${deprecationCount - DEPRECATION_SAMPLES} more deprecated packages`);

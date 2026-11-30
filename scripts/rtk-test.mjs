@@ -412,6 +412,41 @@ check('buildOutput: cargo log counts crates, keeps errors with their spans', () 
   assert.ok(!out.includes('Compiling serde'), 'per-crate progress dropped')
 })
 
+check('buildOutput: a Node crash keeps its stack frames and cause', () => {
+  const crash = [
+    'Error: spawn gcc ENOENT',
+    '    at ChildProcess.spawn (node:child_process:415:12)',
+    '    at emitTwo (node:events:413:9)',
+    'Caused by: the build toolchain is not installed',
+  ].join('\n')
+  const out = buildOutput(crash)
+  for (const frame of crash.split('\n')) {
+    assert.ok(out.includes(frame), `frame kept: ${frame}`)
+  }
+})
+
+check('buildOutput: a Python traceback keeps frames, source and the raised row', () => {
+  const traceback = [
+    'Traceback (most recent call last):',
+    '  File "/app/run.py", line 42, in main',
+    '    result = conn.execute(q)',
+    'psycopg2.errors.ConnectionFailure: could not connect to server',
+  ].join('\n')
+  const out = buildOutput(traceback)
+  assert.ok(out.includes('Traceback (most recent call last):'))
+  assert.ok(out.includes('File "/app/run.py", line 42, in main'))
+  assert.ok(out.includes('result = conn.execute(q)'), 'indented source row kept inside a traceback')
+  assert.ok(out.includes('psycopg2.errors.ConnectionFailure: could not connect to server'), 'the raised row survives')
+})
+
+check('buildOutput: a lone error the scan barely recognises is left alone (#981)', () => {
+  // The `Error:` opening signal routes any Node-style crash here; rewriting a
+  // blob the filter cannot honestly compact would erase context with no
+  // omission marker. All-or-nothing, like the grep filter.
+  const blob = 'Error: connect ECONNREFUSED 127.0.0.1:5432\nsome wrapper output that matches no category'
+  assert.equal(buildOutput(blob), blob)
+})
+
 check('grep: groups by file with line numbers and a per-file cap marker', () => {
   const out = grep(GREP_SAMPLE)
   assert.ok(out.startsWith('30 matches in 2F:'))
