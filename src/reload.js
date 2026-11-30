@@ -151,14 +151,24 @@ export function selfReload(ctx, options = {}) {
     if (previous === undefined || previous === null) {
       return { ok: false, error: 'no runtime to reload (plugin was not registered the ordinary way)', restored: false }
     }
-    const runtime = registry.get(previous)
-    const fibers = [...(runtime?.fibers ?? [])].map(fiber => {
-      const entry = fiber.entry?.fiber?.uid === fiber.uid ? fiber.entry : undefined
-      const plugin = typeof previous === 'function'
-        ? { apply: previous, inject: { ...fiber.inject }, Config: runtime.Config, name: runtime.name }
-        : previous
-      return { fiber, entry, plugin, config: entry === undefined ? fiber._config : entry.options.config }
-    })
+    let fibers
+    try {
+      const runtime = registry.get(previous)
+      fibers = [...(runtime?.fibers ?? [])].map(fiber => {
+        const entry = fiber.entry?.fiber?.uid === fiber.uid ? fiber.entry : undefined
+        const plugin = typeof previous === 'function'
+          ? { apply: previous, inject: { ...fiber.inject }, Config: runtime.Config, name: runtime.name }
+          : previous
+        return { fiber, entry, plugin, config: entry === undefined ? fiber._config : entry.options.config }
+      })
+    } catch (error) {
+      // Nothing has been touched yet — the caches are purged below — so the
+      // old code is still running and a plain retry is safe. This must stay a
+      // returned shape rather than an escaped rejection: the caller treats a
+      // result without `restored` as "runtime state unknown" and demands a
+      // manual recovery, which would be pure overkill here.
+      return { ok: false, error: `reloading did not start, old code still running (${error?.message ?? error})`, restored: true }
+    }
     if (fibers.length === 0) {
       return { ok: false, error: 'runtime has no live fibers', restored: false }
     }
