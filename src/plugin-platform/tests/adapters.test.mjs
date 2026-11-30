@@ -459,6 +459,45 @@ test('stream adapter rejects content-filter finishes in Chat and Responses', asy
   await assert.rejects(collect(jsonResponse), { code: 'CONTENT_BLOCKED' })
 })
 
+test('Responses event and done content-filter terminals reject without finish and retain other outcomes', async () => {
+  const options = { requestId: 'r-responses-filter-terminals', accountRef: { packageId: 'sample', providerId: 'sample', accountId: 'a1' } }
+  const blocked = { status: 'incomplete', incomplete_details: { reason: 'content_filter' } }
+  const cases = [
+    ['event-only response.incomplete', [
+      'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"partial"}\n\n',
+      `event: response.incomplete\ndata: ${JSON.stringify({ response: blocked })}\n\n`,
+    ]],
+    ['response.done with incomplete status', [
+      'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"partial"}\n\n',
+      `event: response.done\ndata: ${JSON.stringify({ type: 'response.done', response: blocked })}\n\n`,
+    ]],
+  ]
+
+  for (const [name, wire] of cases) {
+    const seen = []
+    let observed
+    try {
+      for await (const event of createStreamAdapter().fromSse(chunks(...wire), { ...options, wire: 'openai-responses' })) seen.push(event)
+    } catch (error) { observed = error }
+    assert.equal(observed?.code, 'CONTENT_BLOCKED', name)
+    assert.equal(observed?.retryable, false, name)
+    assert.equal(seen.some(event => event.type === 'text' && event.payload.text === 'partial'), true, `${name} must preserve text emitted before the terminal`)
+    assert.equal(seen.some(event => event.type === 'finish'), false, `${name} must not emit finish`)
+  }
+
+  const lengthEvents = await collect(createStreamAdapter().fromSse(chunks(
+    `event: response.incomplete\ndata: ${JSON.stringify({ type: 'response.incomplete', response: { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } } })}\n\n`,
+  ), { ...options, wire: 'openai-responses' }))
+  assert.equal(lengthEvents.at(-1).type, 'finish')
+  assert.equal(lengthEvents.at(-1).reason, 'length')
+
+  const completedEvents = await collect(createStreamAdapter().fromSse(chunks(
+    `event: response.done\ndata: ${JSON.stringify({ type: 'response.done', response: { status: 'completed' } })}\n\n`,
+  ), { ...options, wire: 'openai-responses' }))
+  assert.equal(completedEvents.at(-1).type, 'finish')
+  assert.equal(completedEvents.at(-1).reason, 'stop')
+})
+
 test('Responses nested authentication failures retain the route auth verdict', async () => {
   const payload = { type: 'response.failed', response: { status: 'failed', error: { code: 'invalid_api_key', message: 'private provider detail' } } }
   const wire = `event: response.failed\ndata: ${JSON.stringify(payload)}\n\n`

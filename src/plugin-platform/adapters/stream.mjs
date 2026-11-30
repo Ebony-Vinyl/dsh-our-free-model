@@ -19,12 +19,16 @@ function providerError(payload) {
   return null
 }
 
-function contentFilterReason(payload, wire) {
+function contentFilterReason(payload, wire, eventName) {
   if (wire === 'openai-chat') {
     return payload.choices?.some(choice => String(choice?.finish_reason ?? '').toLowerCase() === 'content_filter') === true
   }
   if (wire !== 'openai-responses') return false
-  const response = payload.type === 'response.incomplete' ? payload.response
+  const type = payload.type ?? eventName
+  if (eventName && payload.type && eventName !== payload.type) return false
+  const incompleteEvent = type === 'response.incomplete'
+    || (type === 'response.done' && payload.response?.status === 'incomplete')
+  const response = incompleteEvent ? payload.response
     : payload.object === 'response' && payload.status === 'incomplete' ? payload : null
   return String(response?.incomplete_details?.reason ?? '').toLowerCase() === 'content_filter'
 }
@@ -76,6 +80,7 @@ export function createStreamAdapter({ now = Date.now } = {}) {
         let payload
         try { payload = format === 'jsonl' ? raw : JSON.parse(raw) }
         catch (error) { throw mapAdapterError(error, { code: 'invalid_response' }) }
+        const eventName = format === 'sse' ? frame.event : undefined
         const upstreamError = providerError(payload)
         if (upstreamError) {
           throw mapAdapterError(new Error('provider stream error'), {
@@ -84,11 +89,11 @@ export function createStreamAdapter({ now = Date.now } = {}) {
             body: payload,
           })
         }
-        if (contentFilterReason(payload, wire)) {
+        if (contentFilterReason(payload, wire, eventName)) {
           throw mapAdapterError(new Error('content blocked'), { code: 'content_blocked' })
         }
         let events
-        try { events = decoder.feed(payload, format === 'sse' ? frame.event : undefined) }
+        try { events = decoder.feed(payload, eventName) }
         catch (error) {
           if (error.code === 'TRUNCATED_STREAM') throw error
           throw mapAdapterError(error, { code: error.code === 'UPSTREAM_ERROR' ? undefined : 'invalid_response' })
