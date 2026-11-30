@@ -692,7 +692,25 @@ export async function backupPackage(pkgDir, backupDir) {
     try {
       await renameWithRetry(pending, backupDir)
     } catch (error) {
-      if (movedPrevious) await renameWithRetry(previous, backupDir)
+      if (movedPrevious) {
+        try {
+          await renameWithRetry(previous, backupDir)
+        } catch (restoreError) {
+          // Both hops lost: the only surviving copy of the previous release is
+          // now under a random sibling name, and every recovery path looks for
+          // the fixed one. Record where it is — and keep the original failure
+          // as the cause — or the transaction is stuck until someone finds the
+          // directory by hand.
+          try {
+            fs.writeFileSync(`${backupDir}.orphan.json`, JSON.stringify({
+              previous,
+              at: new Date().toISOString(),
+              restoring: String(restoreError?.message ?? restoreError),
+            }), { mode: 0o600 })
+          } catch { /* best effort: the message below still names the path */ }
+          throw new Error(`could not place the new backup (${error?.message ?? error}); the previous copy could not be restored either (${restoreError?.message ?? restoreError}) and now lives at ${previous}`, { cause: error })
+        }
+      }
       throw error
     }
     // Failure to clean an older copy does not invalidate the new verified copy.
@@ -729,13 +747,33 @@ function verifySnapshot(dir, snapshot) {
   }
 }
 
+/**
+ * A backup whose final rename lost twice lives at a random sibling name and
+ * left a pointer beside the fixed path (see backupPackage). Accept it only
+ * when the pointer names a real sibling of our own naming scheme: a
+ * hand-edited file must not aim the recovery path at an arbitrary tree.
+ */
+function orphanBackupOf(backupDir) {
+  try {
+    const pointer = JSON.parse(fs.readFileSync(`${backupDir}.orphan.json`, 'utf8'))
+    const dir = typeof pointer?.previous === 'string' ? pointer.previous : ''
+    if (dir === '' || path.dirname(dir) !== path.dirname(backupDir)) return ''
+    if (!path.basename(dir).startsWith(`${path.basename(backupDir)}.previous-`)) return ''
+    return listPackageFiles(dir).length > 0 ? dir : ''
+  } catch {
+    return ''
+  }
+}
+
+/** @returns {{dir: string, files: Array<{path: string, size: number, sha256: string}>}} */
 function backupSnapshot(backupDir) {
-  if (listPackageFiles(backupDir).length === 0) {
+  const dir = listPackageFiles(backupDir).length > 0 ? backupDir : orphanBackupOf(backupDir)
+  if (dir === '') {
     throw new Error(`no rollback copy in ${backupDir} — leaving the installed package untouched`)
   }
-  const metadata = path.join(backupDir, '.ofm-backup.json')
+  const metadata = path.join(dir, '.ofm-backup.json')
   // Older releases did not leave a receipt. Keep their complete backups usable.
-  if (!fs.existsSync(metadata)) return packageSnapshot(backupDir)
+  if (!fs.existsSync(metadata)) return { dir, ...packageSnapshot(dir) }
   const snapshot = JSON.parse(fs.readFileSync(metadata, 'utf8'))
   if (!Array.isArray(snapshot?.files) || snapshot.files.length === 0
     || snapshot.files.some(file => file === null || typeof file !== 'object')
@@ -750,8 +788,8 @@ function backupSnapshot(backupDir) {
   // Older development-install receipts also covered standalone products and
   // compiler caches. Keep those bytes retained, but never restore that tree.
   const runtimeSnapshot = { files: snapshot.files.filter(file => file.path.split('/')[0] !== 'packages') }
-  verifySnapshot(backupDir, runtimeSnapshot)
-  return runtimeSnapshot
+  verifySnapshot(dir, runtimeSnapshot)
+  return { dir, files: runtimeSnapshot.files }
 }
 
 /** Put a backed-up copy back in place (used when a swap or reload fails). */
@@ -761,14 +799,14 @@ export function restoreBackup(backupDir, pkgDir) {
   // never applied an update has no rollback copy at all — walking into the
   // delete loop with nothing to put back would empty the package (index.js,
   // client.js, src/*) while the running process keeps going from memory.
-  const snapshot = backupSnapshot(backupDir)
+  const { dir: sourceDir, ...snapshot } = backupSnapshot(backupDir)
   const backup = snapshot.files.map(file => file.path)
   const failures = []
   for (const rel of backup) {
     // Copy loop must survive a locked file: attempting every entry keeps the
     // restore as complete as this machine allows instead of crashing halfway.
     try {
-      copyIntoPackage(path.join(backupDir, ...rel.split('/')), path.join(pkgDir, ...rel.split('/')))
+      copyIntoPackage(path.join(sourceDir, ...rel.split('/')), path.join(pkgDir, ...rel.split('/')))
     } catch (error) { failures.push(`${rel} (${error?.message ?? error})`) }
   }
   // Restore first. Deleting every installed file before copying made a denied
@@ -782,6 +820,8 @@ export function restoreBackup(backupDir, pkgDir) {
     verifySnapshot(pkgDir, snapshot)
   } catch (error) { failures.push(String(error?.message ?? error)) }
   if (failures.length > 0) throw new Error(`rollback incomplete: ${failures.slice(0, 3).join('; ')}${failures.length > 3 ? ` +${failures.length - 3} more` : ''}`)
+  // The pointer was a signpost to this copy; the restore has consumed it.
+  try { fs.rmSync(`${backupDir}.orphan.json`, { force: true }) } catch { /* harmless */ }
 }
 
 function copyIntoPackage(source, target) {
