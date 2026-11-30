@@ -5,11 +5,11 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Mutex,
 };
+use tauri::{ipc::CapabilityBuilder, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+#[cfg(not(target_os = "android"))]
 use tauri::{
-    ipc::CapabilityBuilder,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
 
 #[derive(Default)]
@@ -111,14 +111,19 @@ fn show_existing(app: &tauri::AppHandle) {
 }
 
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_existing(app)))
+    let builder = tauri::Builder::default();
+    // 单实例插件在 Android 上为空实现，桌面端之外不注册。
+    #[cfg(not(target_os = "android"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| show_existing(app)));
+    builder
         .setup(|app| {
             app.manage(ServiceState::default());
             WebviewWindowBuilder::new(app, "splash", WebviewUrl::App("splash.html".into()))
                 .title("Our Free Model").inner_size(400.0, 300.0).center()
                 .resizable(false).decorations(false).always_on_top(true).skip_taskbar(true)
                 .build()?;
+            #[cfg(not(target_os = "android"))]
+            {
             let show = MenuItem::with_id(app, "show", "打开面板", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
@@ -136,6 +141,7 @@ pub fn run() {
                         }
                     }
                 }).build(app)?;
+            }
             // 后端握手放在后台，让启动窗口能继续绘制。
             let handle = app.handle().clone();
             std::thread::spawn(move || {
