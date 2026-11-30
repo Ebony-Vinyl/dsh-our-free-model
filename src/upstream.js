@@ -157,7 +157,11 @@ function rememberSession(seed, id, file) {
   try {
     if (file === undefined) return
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    const temp = `${file}.tmp`
+    // Per-process staging name, like the announcement cache: two instances
+    // (an Electron kernel and a plugin host, two kernels) write this map at
+    // once, and a shared temp path let their writes truncate each other's
+    // half-finished JSON right before it was renamed into place.
+    const temp = `${file}.${process.pid}.tmp`
     fs.writeFileSync(temp, JSON.stringify({ version: 2, at: Date.now(), sessions: Object.fromEntries(sessions) }, undefined, 2))
     fs.renameSync(temp, file)
   } catch { /* non-fatal: the id still works, it just will not survive a restart */ }
