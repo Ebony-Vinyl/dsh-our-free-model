@@ -50,7 +50,15 @@ function createDsmlScrubber() {
     flush() {
       const out = held
       held = ''
-      if (out === '' || DSML_OPENING.startsWith(out) || (out.startsWith(DSML_OPENING) && !out.includes('>'))) return ''
+      // A tail carrying the full opening is a partial DSML tag: nothing can
+      // resolve it any more, and spilling it would leak control markup — drop
+      // it, the trade the module comment calls deliberate. A *prefix* of the
+      // opening ('<', '<｜DS'…) is ordinary text: at close time no future delta
+      // can complete it into a tag either, so dropping it only loses the
+      // user's last characters. Both drop conditions below were a union of
+      // exactly the two states push() can leave held in, which made the spill
+      // branch unreachable and silently ate a trailing '<' (see #983).
+      if (out.startsWith(DSML_OPENING)) return ''
       return out.replace(DSML_TAG, '')
     },
   }
