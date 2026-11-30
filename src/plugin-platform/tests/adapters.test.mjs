@@ -230,6 +230,23 @@ test('HTTP stream cancel returns while pending reader cleanup is still pending',
   assert.equal(unlockedBeforeCleanup, true, 'reader lock must be released before source cleanup settles')
 })
 
+test('stream adapter emits late usage before finish and uses consumer-recognized reasons', async () => {
+  const options = { requestId: 'r-late-usage', accountRef: { packageId: 'sample', providerId: 'sample', accountId: 'a1' } }
+  const lateUsageWire = [
+    'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n',
+    'data: {"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":2}}\n\n',
+    'data: [DONE]\n\n',
+  ].join('')
+  const events = await collect(createStreamAdapter().fromSse(chunks(lateUsageWire), options))
+  assert.deepEqual(events.map(event => event.type), ['usage', 'finish'], 'usage received after provider finish must still precede the public finish event')
+  assert.deepEqual(events.map(event => event.sequence), [0, 1])
+  assert.equal(events.at(-1).reason, 'length')
+
+  const toolWire = 'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n\n'
+  const toolEvents = await collect(createStreamAdapter().fromSse(chunks(toolWire), { ...options, requestId: 'r-tools' }))
+  assert.equal(toolEvents.at(-1).reason, 'tool_calls')
+})
+
 test('model normalization deduplicates IDs and retains vendor IDs and account scope', () => {
   const accountRef = { packageId: 'sample', providerId: 'sample', accountId: 'a1' }
   const models = normalizeModels({ data: [
@@ -262,7 +279,7 @@ test('stream adapter emits ordered OpenAI text, normalized usage, and finish eve
   assert.deepEqual(events[0].payload, { text: 'hello', index: 0 })
   assert.equal(events[1].usage.accountRef.accountId, 'a1')
   assert.equal(events[1].usage.fetchedAt, 10)
-  assert.equal(events[2].reason, 'max-tokens')
+  assert.equal(events[2].reason, 'length')
 })
 
 test('stream adapter keeps Anthropic event names and maps provider stop reasons', async () => {

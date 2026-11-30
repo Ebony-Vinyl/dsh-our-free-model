@@ -6,8 +6,8 @@ const record = value => value !== null && typeof value === 'object' && !Array.is
 
 function finishReason(value) {
   const reason = String(value ?? '').toLowerCase()
-  if (['length', 'max_tokens', 'max_output_tokens', 'max_tokens_reached', 'incomplete'].includes(reason)) return 'max-tokens'
-  if (['tool_calls', 'tool_use', 'function_call'].includes(reason)) return 'tool-calls'
+  if (['length', 'max_tokens', 'max_output_tokens', 'max_tokens_reached', 'incomplete'].includes(reason)) return 'length'
+  if (['tool_calls', 'tool_use', 'function_call'].includes(reason)) return 'tool_calls'
   return 'stop'
 }
 
@@ -32,16 +32,23 @@ export function createStreamAdapter({ now = Date.now } = {}) {
     if (!['sse', 'jsonl'].includes(format)) throw mapAdapterError(new Error('stream format invalid'), { code: 'client_error' })
     const decoder = new WireDecoder(wire, structuredClone(accountRef), { now })
     let sequence = 0
+    const deferredFinishes = []
 
     const emit = function* (events) {
       for (const event of events) {
+        if (event.type === 'finish') { deferredFinishes.push(event); continue }
         yield {
           requestId,
           sequence: sequence++,
           ...event,
-          ...(event.type === 'finish' ? { reason: finishReason(event.reason) } : {}),
         }
       }
+    }
+    const emitFinishes = function* () {
+      for (const event of deferredFinishes) {
+        yield { requestId, sequence: sequence++, ...event, reason: finishReason(event.reason) }
+      }
+      deferredFinishes.length = 0
     }
 
     try {
@@ -76,6 +83,7 @@ export function createStreamAdapter({ now = Date.now } = {}) {
       }
       try { decoder.end() }
       catch (error) { throw mapAdapterError(error, { interrupted: error.code === 'TRUNCATED_STREAM' }) }
+      yield* emitFinishes()
     } catch (error) {
       if (error?.code === 'TRUNCATED_STREAM') throw mapAdapterError(error, { interrupted: true })
       if (signal?.aborted) throw mapAdapterError(error, { code: 'aborted' })
