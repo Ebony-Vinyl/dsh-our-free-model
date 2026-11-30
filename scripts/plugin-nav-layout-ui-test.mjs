@@ -530,6 +530,7 @@ try {
   // falls back to the plugin center instead.
   nativeEnabled = false
   nativeItems = 1
+  rows = []
   await page.evaluate(() => {
     localStorage.setItem('ofm.tab', 'plugin:missing:pages:unknown')
     localStorage.setItem('ofm.workspace.section', 'tools')
@@ -538,6 +539,41 @@ try {
   await page.waitForFunction(() => document.querySelector('.ofm_shell')?.dataset.page === 'free')
   await page.getByRole('heading', { level: 1, name: '概览', exact: true }).waitFor()
   assert.equal(await page.evaluate(() => localStorage.getItem('ofm.tab')), 'free')
+
+  // P1 visual foundation: the 1100 slot gives real inspection content its own
+  // column; 840 falls back to one column; the empty state keeps its icon,
+  // reason and actions; settings rows and controls keep the 8px rhythm and
+  // 40px target.
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.locator('#root').evaluate(root => { root.style.maxWidth = '1100px' })
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.ofm_overviewgrid')).gridTemplateColumns.split(' ').length === 2)
+  const inspection = await page.locator('.ofm_inspect').boundingBox()
+  assert.ok(inspection && inspection.width >= 280 && inspection.width <= 320, JSON.stringify(inspection))
+  const emptyState = page.locator('.ofm_pagestate[data-ofm-state=empty]')
+  await emptyState.waitFor()
+  assert.equal(await emptyState.locator('.ofm_stateicon').count(), 1)
+  assert.equal(await emptyState.getByRole('heading', { level: 2 }).textContent(), '还没有用量记录')
+  assert.ok((await emptyState.getByRole('button').count()) >= 2)
+  assert.equal(await page.locator('h1').count(), 1)
+  await page.locator('#root').evaluate(root => { root.style.maxWidth = '840px' })
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.ofm_overviewgrid')).gridTemplateColumns.split(' ').length === 1)
+
+  await page.locator('#root').evaluate(root => { root.style.maxWidth = '1100px' })
+  await page.locator(main).focus()
+  await page.keyboard.press('Control+k')
+  const settingsJump = page.getByRole('combobox', { name: '搜索页面或操作' })
+  await settingsJump.fill('设置')
+  await settingsJump.press('Enter')
+  await page.getByRole('heading', { level: 1, name: '设置', exact: true }).waitFor()
+  const settingsRows = await page.locator('.ofm_setrow').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height))
+  assert.ok(settingsRows.length >= 6 && settingsRows.every(height => height >= 56), JSON.stringify(settingsRows))
+  const controls = await page.locator('.ofm_setrowtail :is(select,button[role=switch]),.ofm_setrowtail .ofm_switchhit')
+    .evaluateAll(nodes => nodes.filter(node => node.getClientRects().length).map(node => {
+      const rect = node.getBoundingClientRect()
+      return [rect.width, rect.height]
+    }))
+  assert.ok(controls.length >= 4 && controls.every(([width, height]) => width >= 40 && height >= 40), JSON.stringify(controls))
+  assert.match(await page.evaluate(() => getComputedStyle(document.querySelector('.ofm_dialog')).transitionDuration), /0\.24s/)
   assert.deepEqual(errors, [])
   console.log(`plugin-nav-layout-ui: Edge/Chromium ${browser.version()}, container 599/600/839/840/1100, 390/1024/1440 viewport, Chinese, keyboard, states and native sandbox passed`)
 } finally {

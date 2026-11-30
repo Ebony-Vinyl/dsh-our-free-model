@@ -122,6 +122,15 @@ window.__ModuleLoader__.load({
         'atlas.usageFailed': '无法读取用量',
         'atlas.usageLoading': '正在读取用量',
         'atlas.usageRecords': '查看用量',
+        'atlas.inspect': '环境检查',
+        'atlas.inspectHint': '这些状态来自本机，仅用于说明下一步。',
+        'atlas.diagnostics': '技术诊断',
+        'atlas.rangeSeven': '最近 7 天',
+        'atlas.total': '合计',
+        'atlas.settingsPageHint': '外观、动效与插件行为只影响这个面板。',
+        'atlas.commandHint': '↑↓ 选择 · Enter 打开 · Esc 关闭',
+        'atlas.dataUpdated': '数据已同步',
+        'atlas.connectionOk': '本机接口可用',
         'atlas.resourceHint': '可选工作台就绪后，可在其中打开资源库。',
         'atlas.navigationSettings': '面板外观',
         'atlas.language': '界面语言',
@@ -450,7 +459,7 @@ window.__ModuleLoader__.load({
         'ann.openSettings': '打开设置页',
         'disclaimer.version': '免责声明版本 v{n}',
         'disclaimer.saving': '保存中…',
-        'disclaimer.reopen': '使用须知与免责声明',
+        'disclaimer.reopen': '阅读完整原文',
         'ann.p1': '免密：安装即可用，不需要注册、不需要填任何 API Key。',
         'ann.p2': '清单跟随上游：模型集合、上下文长度与能力每次刷新都重新拉取。',
         'ann.p3': '诚实的能力声明：探测不出来的能力不会显示，思考强度档位是真实生效的输出上限。',
@@ -479,8 +488,6 @@ window.__ModuleLoader__.load({
         'news.unread': '{n} 条未读',
         'news.allRead': '全部已读',
         'news.markRead': '标记已读',
-        'news.expand': '展开公告',
-        'news.collapse': '收起公告',
         'news.refresh': '检查新公告',
         'news.refreshing': '检查中…',
         'news.empty': '暂无公告。仓库主人推送的新公告会出现在这里。',
@@ -494,7 +501,12 @@ window.__ModuleLoader__.load({
         'news.holdHint': '为确保读完，{s} 秒后可关闭',
         'news.gotIt': '知道了',
         'news.lastFetch': '最近拉取',
+        'news.expand': '展开公告',
+        'news.collapse': '收起公告',
         'news.fetchFailed': '公告源暂不可达（显示的是缓存）',
+        'news.unchecked': '尚未检查公告',
+        'news.uncheckedHint': '点击“检查新公告”从发布源获取最新内容。',
+        'news.checkedAt': '上次成功检查',
         'level.info': '通知',
         'level.update': '更新',
         'level.warn': '注意',
@@ -719,7 +731,7 @@ window.__ModuleLoader__.load({
         'eac.sub': '桌面端协付渠道：GitHub 登录并 star 本仓库后解锁，与免费车道互不影响。',
         'eac.tankLabel': '协付池压力',
         'chan.title': '账号渠道',
-        'chan.sub': '账号渠道',
+        'chan.sub': '连接、导入或备份本机账号渠道；登录状态与额度都只保存在本机。',
         'chan.backup.title': '账号备份',
         'chan.backup.export': '导出账号备份',
         'chan.backup.import': '导入账号备份',
@@ -930,10 +942,10 @@ window.__ModuleLoader__.load({
         'engine.starting': '正在启动工作台…',
         'engine.failed': '工作台启动失败',
         'engine.title': '模型工作台',
+        'engine.tools': '工作台',
         'engine.refresh': '刷新模型',
         'engine.expand': '展开工作台',
         'engine.close': '收起工作台',
-        'engine.tools': '工作台',
         'engine.settings': '工作台设置',
         'engine.optional': '可选工作台',
         'engine.optionalHint': 'Magpie 按需单独安装；未安装、停用或删除不影响 OFM 原生渠道与扩展市场。',
@@ -941,6 +953,7 @@ window.__ModuleLoader__.load({
         'nativePages.hint': '设置页由隔离窗口运行，只能调用该包声明的操作；凭据保存在宿主中。',
         'nativePages.loading': '正在读取已安装的扩展页面…',
         'nativePages.empty': '当前没有已授权的原生扩展页面。',
+        'nativePages.emptyHint': '在插件中心确认扩展已启用并授予页面权限后，这里会列出可用页面。',
         'nativePages.refresh': '刷新扩展页面',
         'nativePages.open': '打开设置页',
         'nativePages.close': '关闭设置页',
@@ -986,12 +999,14 @@ window.__ModuleLoader__.load({
         'engine.hostMissing': '当前宿主尚未提供可选工作台接口，请更新 OFM 后重试。',
         'engine.requestFailed': '工作台操作失败',
         'sub.title': '订阅账号',
+        'sub.tabAccounts': '账号',
         'sub.add': '导入账号',
         'sub.discover': '查找本机账号',
         'sub.candidates': '本机登录记录',
         'sub.noCandidates': '没有找到可导入的本机登录记录。',
         'sub.review': '选择导入',
         'sub.empty': '尚未导入订阅账号。',
+        'sub.emptyHint': '导入后可以查看额度、启用状态与最近刷新；凭据只保存在本机。',
         'sub.provider': '服务商',
         'sub.label': '账号名称',
         'sub.models': '模型 ID',
@@ -1313,6 +1328,15 @@ window.__ModuleLoader__.load({
         'atlas.usageFailed': 'Could not read usage',
         'atlas.usageLoading': 'Reading usage',
         'atlas.usageRecords': 'View usage',
+        'atlas.inspect': 'Environment check',
+        'atlas.inspectHint': 'These states come from this machine and only explain the next step.',
+        'atlas.diagnostics': 'Technical diagnostics',
+        'atlas.rangeSeven': 'Last 7 days',
+        'atlas.total': 'Total',
+        'atlas.settingsPageHint': 'Appearance, motion, and plugin behavior apply to this panel only.',
+        'atlas.commandHint': '↑↓ select · Enter open · Esc close',
+        'atlas.dataUpdated': 'Data synced',
+        'atlas.connectionOk': 'Local API available',
         'atlas.resourceHint': 'Open the resource library once the optional workspace is ready.',
         'atlas.navigationSettings': 'Panel appearance',
         'atlas.language': 'Interface language',
@@ -1641,7 +1665,7 @@ window.__ModuleLoader__.load({
         'ann.openSettings': 'Open settings',
         'disclaimer.version': 'Disclaimer v{n}',
         'disclaimer.saving': 'Saving…',
-        'disclaimer.reopen': 'Terms & disclaimer',
+        'disclaimer.reopen': 'Read the full text',
         'ann.p1': 'No credentials: install and use it — no sign-up, no API key to paste.',
         'ann.p2': 'The roster follows upstream: models, context lengths and capabilities are re-fetched on every refresh.',
         'ann.p3': 'Honest capability claims: anything a probe cannot confirm stays hidden, and each effort level is a real output budget.',
@@ -1670,8 +1694,6 @@ window.__ModuleLoader__.load({
         'news.unread': '{n} unread',
         'news.allRead': 'Mark all read',
         'news.markRead': 'Mark read',
-        'news.expand': 'Show announcements',
-        'news.collapse': 'Hide announcements',
         'news.refresh': 'Check for new announcements',
         'news.refreshing': 'Checking…',
         'news.empty': 'No announcements yet. Anything the owner pushes will appear here.',
@@ -1685,7 +1707,12 @@ window.__ModuleLoader__.load({
         'news.holdHint': 'Read on — this dialog can close in {s}s',
         'news.gotIt': 'Got it',
         'news.lastFetch': 'Last fetch',
+        'news.expand': 'Show announcements',
+        'news.collapse': 'Hide announcements',
         'news.fetchFailed': 'Feed unreachable right now (showing the cached copy)',
+        'news.unchecked': 'Announcements not checked yet',
+        'news.uncheckedHint': 'Choose “Check for new announcements” to fetch the latest.',
+        'news.checkedAt': 'Last successful check',
         'level.info': 'Notice',
         'level.update': 'Update',
         'level.warn': 'Heads-up',
@@ -1909,7 +1936,7 @@ window.__ModuleLoader__.load({
         'eac.sub': 'The desktop co-paid lane: unlocked by a GitHub login plus a star, independent of the free lane.',
         'eac.tankLabel': 'Co-paid pool pressure',
         'chan.title': 'EAC router',
-        'chan.sub': 'Account channels',
+        'chan.sub': 'Connect, import, or back up local account channels; sign-in state and balances stay on this machine.',
         'chan.backup.title': 'Account backup',
         'chan.backup.export': 'Export account backup',
         'chan.backup.import': 'Import account backup',
@@ -2120,10 +2147,10 @@ window.__ModuleLoader__.load({
         'engine.starting': 'Starting workspace…',
         'engine.failed': 'Workspace could not start',
         'engine.title': 'Model workspace',
+        'engine.tools': 'Workbench',
         'engine.refresh': 'Refresh models',
         'engine.expand': 'Expand workspace',
         'engine.close': 'Collapse workspace',
-        'engine.tools': 'Workbench',
         'engine.settings': 'Workspace settings',
         'engine.optional': 'Optional workbench',
         'engine.optionalHint': 'Install Magpie separately on demand. OFM native channels and the extension market remain available when it is absent, disabled or removed.',
@@ -2131,6 +2158,7 @@ window.__ModuleLoader__.load({
         'nativePages.hint': 'Pages run in an isolated frame and can call only this package’s declared operations. Credentials stay in the host.',
         'nativePages.loading': 'Loading installed extension pages…',
         'nativePages.empty': 'No authorized native extension pages are available.',
+        'nativePages.emptyHint': 'Enable the extension and grant page access in the plugin center; authorized pages will appear here.',
         'nativePages.refresh': 'Refresh extension pages',
         'nativePages.open': 'Open settings page',
         'nativePages.close': 'Close settings page',
@@ -2176,12 +2204,14 @@ window.__ModuleLoader__.load({
         'engine.hostMissing': 'This host does not provide the optional workbench API. Update OFM and try again.',
         'engine.requestFailed': 'Workbench operation failed',
         'sub.title': 'Subscriptions',
+        'sub.tabAccounts': 'Accounts',
         'sub.add': 'Import account',
         'sub.discover': 'Find local accounts',
         'sub.candidates': 'Local sign-ins',
         'sub.noCandidates': 'No local sign-ins available to import.',
         'sub.review': 'Select for import',
         'sub.empty': 'No subscription accounts imported.',
+        'sub.emptyHint': 'Imported accounts show quota, enablement, and the last refresh; credentials stay on this machine.',
         'sub.provider': 'Provider',
         'sub.label': 'Account label',
         'sub.models': 'Model IDs',
@@ -3469,15 +3499,15 @@ window.__ModuleLoader__.load({
 .ofm_workspace{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .ofm_workspace>.ofm_page{min-width:0;width:100%}
 .ofm_modelworkspace{min-width:0;gap:12px}
+.ofm_workspaceview{min-width:0;animation:ofm_workspaceview_in .28s ease}
+.ofm_workspaceview[hidden]{display:none}
 .ofm_workspacetabs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding-bottom:8px;border-bottom:1px solid var(--dsw-alias-border-l1)}
-.ofm_workspacetab{position:relative;font:inherit;font-size:12px;font-weight:600;letter-spacing:0;cursor:pointer;padding:8px 14px;border:1px solid transparent;border-radius:8px;color:var(--dsw-alias-label-secondary);background:transparent;transition:color .18s ease,background-color .18s ease,border-color .18s ease}
+.ofm_workspacetab{position:relative;display:inline-flex;align-items:center;min-block-size:40px;font:inherit;font-size:12px;font-weight:600;letter-spacing:0;cursor:pointer;padding:8px 14px;border:1px solid transparent;border-radius:8px;color:var(--dsw-alias-label-secondary);background:transparent;transition:color .18s ease,background-color .18s ease,border-color .18s ease}
 .ofm_workspacetab::after{content:"";position:absolute;left:14px;right:14px;bottom:-9px;height:2px;border-radius:2px 2px 0 0;background:var(--dsw-alias-state-business-primary);transform:scaleX(0);transform-origin:center;transition:transform .24s cubic-bezier(.3,.7,.3,1)}
 .ofm_workspacetab:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .ofm_workspacetab[aria-selected="true"]{background:var(--dsw-alias-bg-layer-3);border-color:var(--dsw-alias-border-l1);color:var(--dsw-alias-label-primary)}
 .ofm_workspacetab[aria-selected="true"]::after{transform:scaleX(1)}
 .ofm_workspacetab:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
-.ofm_workspaceview{min-width:0;animation:ofm_workspaceview_in .28s ease}
-.ofm_workspaceview[hidden]{display:none}
 @keyframes ofm_workspaceview_in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .ofm_enginebar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;min-height:32px;margin-bottom:0}
 .ofm_enginebar h2{display:flex;align-items:center;gap:9px;margin:0;font-size:18px;font-weight:650}
@@ -3714,7 +3744,7 @@ window.__ModuleLoader__.load({
 .ofm_shell :is(.ofm_card,.ofm_kpi,.ofm_chan,.ofm_provider):hover{box-shadow:none;transform:none}
 .ofm_shell .ofm_two{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
 .ofm_shell :is(.ofm_row,.ofm_enginetools){flex-wrap:wrap;min-width:0}
-.ofm_shell :is(.ofm_btn,.ofm_starbtn,.ofm_switch,.ofm_workspacetab,.ofm_engineicon,.ofm_minibtn,.ofm_perfmore){min-block-size:var(--tap);min-inline-size:var(--tap)}
+.ofm_shell :is(.ofm_btn,.ofm_starbtn,.ofm_switch,.ofm_engineicon,.ofm_minibtn,.ofm_perfmore){min-block-size:var(--tap);min-inline-size:var(--tap)}
 .ofm_shell :is(.ofm_mono,.ofm_id,code){overflow-wrap:anywhere}
 .ofm_shell .ofm_tablewrap{overflow-x:visible}
 .ofm_shell .ofm_table{min-width:0;table-layout:fixed}
@@ -3725,7 +3755,6 @@ window.__ModuleLoader__.load({
 .ofm_pageheader{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:var(--s-4) var(--s-5);margin-block-end:var(--s-6)}
 .ofm_pageheader h1{margin:0;font:var(--type-h1);letter-spacing:-.02em;text-wrap:balance}
 .ofm_pageheader p{max-inline-size:60ch;margin:var(--s-2) 0 0;color:var(--fg-1)}
-.ofm_pageheader .ofm_eyebrow{margin:0 0 var(--s-2);font:var(--type-label);color:var(--fg-2)}
 .ofm_overview{display:grid;gap:var(--s-5);animation:ofm_atlas_in var(--dur-2) var(--ease-ofm)}
 .ofm_overview>.ofm_pageheader{margin-block-end:var(--s-2)}
 @keyframes ofm_atlas_in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
@@ -3747,7 +3776,6 @@ window.__ModuleLoader__.load({
 .ofm_pagestate .ofm_atlasbutton{margin-block-start:var(--s-2)}
 .ofm_skeleton{display:grid;gap:var(--s-4);inline-size:min(100%,560px);margin-block-start:var(--s-2)}
 .ofm_skeleton i{block-size:var(--s-3);border-radius:var(--r-1);background:var(--bg-4)}
-.ofm_skeleton i:nth-child(2){inline-size:68%}
 .ofm_notice{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--s-2) var(--s-3);padding:var(--s-3) var(--s-4);background:var(--notice-bg,var(--bg-3));color:var(--fg-0);border-radius:var(--r-2)}
 .ofm_notice>div{flex:1 1 180px;min-width:0}
 .ofm_notice>svg{color:var(--notice-ink,var(--fg-1));margin-block-start:2px}
@@ -3792,10 +3820,6 @@ window.__ModuleLoader__.load({
   transition:none;
 }
 .ofm_atlascontrol[aria-invalid=true]{border-color:var(--err)}
-.ofm_appearance{display:grid;gap:var(--s-4);max-width:480px;margin-block-end:var(--s-5)}
-.ofm_appearance h2{margin:0;font:var(--type-h2)}
-.ofm_appearance label:has(input[type=checkbox]){display:flex;align-items:center;gap:var(--s-2);min-block-size:var(--tap);cursor:pointer}
-.ofm_appearance input[type=checkbox]{accent-color:var(--accent)}
 .ofm_progress{--ofm-progress-gap:var(--s-2,8px);--ofm-progress-pad:var(--s-4,16px);--ofm-progress-line:12px;
   box-sizing:border-box;display:grid;justify-items:start;gap:var(--ofm-progress-gap);width:100%;min-width:0;
   padding:var(--ofm-progress-pad);border-block:1px solid var(--line-2,currentColor)}
@@ -3880,6 +3904,231 @@ window.__ModuleLoader__.load({
 @media(prefers-reduced-motion:reduce){
   .ofm_shell .ofm_atlasbutton:active .ofm_atlasicon{transform:none}
 }
+/* Atlas / Signal Desk · visual foundation (C09 P1 redo)
+   Structure before decoration: one reading axis per page, inset groups for
+   settings, inspection beside real detail, and no surface without a job. */
+.ofm_shell{background:var(--bg-0)}
+.ofm_shell .ofm_topbar{gap:var(--s-3);padding:var(--s-2) var(--s-4);background:var(--bg-1)}
+.ofm_brand{gap:var(--s-2);font:600 .875rem/1.4 var(--font-ui);letter-spacing:-.01em}
+.ofm_brand svg{box-sizing:border-box;padding:0;background:transparent;color:var(--fg-0);inline-size:18px;block-size:18px}
+.ofm_toptrail{font:var(--type-label);color:var(--fg-2)}
+.ofm_toptrail strong{font-weight:600;color:var(--fg-0)}
+.ofm_toptrail .ofm_atlasicon{inline-size:12px;block-size:12px;opacity:.65}
+.ofm_toptools{gap:var(--s-1)}
+.ofm_connstatus{display:inline-flex;align-items:center;gap:var(--s-2);min-block-size:var(--tap);padding-inline:var(--s-2);font:var(--type-label);color:var(--fg-1);white-space:nowrap}
+.ofm_connstatus i{inline-size:7px;block-size:7px;border-radius:50%;background:var(--fg-2);flex:none}
+.ofm_connstatus[data-tone=ok] i{background:var(--ok)}
+.ofm_connstatus[data-tone=warn] i{background:var(--warn)}
+.ofm_topdivider{inline-size:1px;block-size:20px;background:var(--line-3);margin-inline:var(--s-2);flex:none}
+.ofm_utility{display:inline-flex;align-items:center;gap:var(--s-2);min-block-size:var(--tap);color:var(--fg-2);font:var(--type-label);white-space:nowrap}
+.ofm_shell .ofm_commandbutton{gap:var(--s-2);border:1px solid var(--line-2);background:var(--bg-2);padding-inline:var(--s-2)}
+.ofm_shell .ofm_keycap{border:0;background:transparent;color:var(--fg-2);padding:0}
+.ofm_rail{background:var(--bg-0);border-inline-end:1px solid var(--line-1)}
+.ofm_context{background:var(--bg-0);border-inline-end:1px solid var(--line-1);padding:var(--s-5) var(--s-3)}
+.ofm_shell .ofm_rail .ofm_atlasbutton{inline-size:var(--tap);min-block-size:52px;border-radius:var(--r-2);color:var(--fg-2);font:550 .625rem/1.25 var(--font-ui);letter-spacing:.01em}
+.ofm_shell .ofm_rail .ofm_atlasbutton:hover{background:var(--bg-2);color:var(--fg-0)}
+.ofm_shell .ofm_rail .ofm_atlasbutton[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);box-shadow:inset 2px 0 0 var(--accent)}
+.ofm_contextlabel{margin:0 0 var(--s-2);padding-inline:var(--s-2);font:600 .6875rem/1.4 var(--font-ui);color:var(--fg-2);letter-spacing:.04em}
+.ofm_context .ofm_navlist{gap:2px}
+.ofm_shell .ofm_context .ofm_navitem{position:relative;min-block-size:var(--tap);padding:0 var(--s-2);border-radius:var(--r-2);color:var(--fg-1);font:500 .8125rem/1.4 var(--font-ui)}
+.ofm_shell .ofm_context .ofm_navitem:hover{background:var(--bg-2);color:var(--fg-0)}
+.ofm_context .ofm_navitem[aria-current=page]{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.ofm_navitem[aria-current=page]::after{display:none}
+.ofm_context .ofm_navitem[aria-current=page]::before{content:"";position:absolute;inset-block:10px;inset-inline-start:0;inline-size:2px;border-radius:1px;background:var(--accent)}
+.ofm_workspace{background:var(--bg-1);padding-block:var(--s-5) var(--s-6)}
+.ofm_shell .ofm_page{gap:var(--s-5)}
+.ofm_pageheader{align-items:flex-start;gap:var(--s-4);margin-block-end:var(--s-5)}
+.ofm_pageheader h1{font:var(--type-h1);letter-spacing:-.022em;color:var(--fg-0)}
+.ofm_pageheader p{max-inline-size:56ch;margin:var(--s-1) 0 0;font:var(--type-body);color:var(--fg-2)}
+.ofm_statusband{border-block:1px solid var(--line-2)}
+.ofm_statusband>div{padding:var(--s-4)}
+.ofm_statusband dt{font:var(--type-label);color:var(--fg-2)}
+.ofm_statusband dd{margin:var(--s-1) 0 0;font:600 1.375rem/1.25 var(--font-ui);letter-spacing:-.01em;font-variant-numeric:tabular-nums;color:var(--fg-0)}
+.ofm_statusband>div:last-child dd{font-size:1rem;line-height:1.4}
+.ofm_statusband dd .ofm_badgestate{font:inherit;color:inherit}
+.ofm_badgestate{gap:var(--s-2);font:var(--type-label);color:var(--fg-1)}
+.ofm_statusdot{inline-size:7px;block-size:7px;border-radius:50%;background:currentColor;flex:none}
+.ofm_shell [data-ofm-tone=ok] .ofm_statusdot{color:var(--ok)}
+.ofm_shell [data-ofm-tone=warn] .ofm_statusdot{color:var(--warn)}
+.ofm_shell [data-ofm-tone=err] .ofm_statusdot{color:var(--err)}
+.ofm_overviewgrid{display:grid;gap:var(--s-4);min-width:0;align-items:start}
+.ofm_usageview{gap:var(--s-4);padding:var(--s-4);background:var(--bg-2);border:1px solid var(--line-1);border-radius:var(--r-3);min-width:0}
+.ofm_usageview>header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:var(--s-1) var(--s-3)}
+.ofm_usageview h2{margin:0;font:var(--type-h2);letter-spacing:-.01em}
+.ofm_pagestate h2{margin:0;font:600 1.0625rem/1.4 var(--font-ui);letter-spacing:-.01em}
+.ofm_usageview header p{margin:0;font:var(--type-label);color:var(--fg-2)}
+.ofm_usagemeta{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s-2) var(--s-4);margin:0;color:var(--fg-2);font:var(--type-label)}
+.ofm_usagetotal{color:var(--fg-0);font:600 1.5rem/1.2 var(--font-ui);font-variant-numeric:tabular-nums}
+.ofm_inspect{display:grid;gap:var(--s-3);padding:var(--s-4);background:var(--bg-2);border:1px solid var(--line-1);border-radius:var(--r-3);min-width:0}
+.ofm_inspect>header{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s-2)}
+.ofm_inspect h2{margin:0;font:var(--type-h3);font-weight:600}
+.ofm_inspectlist{margin:0;padding:0}
+.ofm_inspectrow{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--s-1) var(--s-2);padding-block:var(--s-3);border-block-start:1px solid var(--line-1)}
+.ofm_inspectrow:first-child{border-block-start:0;padding-block-start:0}
+.ofm_inspecticon{color:var(--fg-2);margin-block-start:2px}
+.ofm_inspecticon[data-tone=ok]{color:var(--ok)}
+.ofm_inspecticon[data-tone=warn]{color:var(--warn)}
+.ofm_inspecttext{display:grid;gap:2px;min-width:0}
+.ofm_inspectlabel{font:var(--type-label);color:var(--fg-2)}
+.ofm_inspectvalue{font:var(--type-body);font-weight:550;color:var(--fg-0);overflow-wrap:anywhere}
+.ofm_inspectdetail{margin:0;font:var(--type-compact);color:var(--fg-2)}
+.ofm_inspectfoot{display:flex;flex-wrap:wrap;gap:var(--s-2);padding-block-start:var(--s-1)}
+.ofm_inspectfoot .ofm_atlasbutton{flex:1 1 auto}
+.ofm_optionaldiag{min-width:0;color:var(--fg-2);font:var(--type-compact)}
+.ofm_optionaldiag summary{display:flex;align-items:center;min-block-size:var(--tap);cursor:pointer;color:var(--fg-2)}
+.ofm_optionaldiag code{overflow-wrap:anywhere}
+.ofm_pagestate{align-content:start;gap:var(--s-2);min-block-size:0;max-inline-size:560px;padding-block:var(--s-1)}
+.ofm_pagestate>.ofm_stateicon{display:grid;place-items:center;inline-size:40px;block-size:40px;border-radius:var(--r-2);background:var(--bg-3);color:var(--notice-ink,var(--fg-1));margin-block-end:var(--s-2)}
+.ofm_pagestate p{margin:0;font:var(--type-body);color:var(--fg-2);max-inline-size:52ch}
+.ofm_pagestate .ofm_atlasbutton+.ofm_atlasbutton{margin-inline-start:0}
+.ofm_skeleton{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));inline-size:min(100%,560px);gap:var(--s-2);margin-block-start:var(--s-3)}
+.ofm_skeleton i{block-size:56px;border-radius:var(--r-2);background:var(--bg-3)}
+.ofm_skeleton i:last-child{grid-column:1/-1;block-size:88px}
+.ofm_pagebar{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:var(--s-3);padding-block-end:var(--s-3);border-block-end:1px solid var(--line-1)}
+.ofm_pagebar h2{margin:0;font:var(--type-h2);letter-spacing:-.01em}
+.ofm_pagebar p{margin:var(--s-1) 0 0;font:var(--type-compact);color:var(--fg-2);max-inline-size:66ch}
+.ofm_pagebaractions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2)}
+.ofm_settings{display:grid;gap:var(--s-5);max-inline-size:720px;min-width:0}
+.ofm_settingsgroup{display:grid;gap:var(--s-2);min-width:0}
+.ofm_grouplabel{margin:0;padding-inline:var(--s-1);font:600 .75rem/1.5 var(--font-ui);color:var(--fg-2);letter-spacing:.02em}
+.ofm_groupcard{background:var(--bg-2);border:1px solid var(--line-1);border-radius:var(--r-3);overflow:hidden;min-width:0}
+.ofm_settingsbody{display:grid;gap:var(--s-3);padding:var(--s-4);min-width:0}
+.ofm_setrow{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--s-2) var(--s-4);min-block-size:56px;padding:var(--s-2) var(--s-4);border-block-start:1px solid var(--line-1);min-width:0}
+.ofm_setrow:first-child{border-block-start:0}
+.ofm_setrowmain{display:grid;gap:2px;min-width:0}
+.ofm_setrowlabel{font:var(--type-body);font-weight:500;color:var(--fg-0)}
+.ofm_setrowhint{margin:0;font:var(--type-compact);color:var(--fg-2);max-inline-size:52ch}
+.ofm_setrowtail{display:flex;align-items:center;gap:var(--s-2);justify-self:end;min-width:0}
+.ofm_setrowtail .ofm_atlascontrol{inline-size:200px;max-inline-size:44vw}
+.ofm_setrowtail .ofm_switch{justify-content:flex-end}
+.ofm_groupfoot{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4);padding:var(--s-3) var(--s-4);border-block-start:1px solid var(--line-1);font:var(--type-compact);color:var(--fg-2)}
+.ofm_groupfoot .ofm_atlasbutton{margin-inline-start:auto}
+.ofm_commandfoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s-2);margin-block-start:var(--s-4);padding-block-start:var(--s-3);border-block-start:1px solid var(--line-1);font:var(--type-label);color:var(--fg-2)}
+.ofm_newsbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4);padding-block-end:var(--s-3);border-block-end:1px solid var(--line-1)}
+.ofm_newsstate{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4);margin-block-start:var(--s-3)}
+.ofm_newsnotify{margin-block-start:var(--s-4);padding:var(--s-3) var(--s-4);border:1px solid var(--line-1);border-radius:var(--r-3);background:var(--bg-2)}
+.ofm_newsempty{display:grid;align-content:center;min-block-size:clamp(220px,30vh,340px)}
+.ofm_about{display:grid;gap:var(--s-5);max-inline-size:720px;min-width:0}
+.ofm_aboutindex{display:grid;gap:0;margin:0;padding:0;list-style:none;max-inline-size:520px;background:var(--bg-2);border:1px solid var(--line-1);border-radius:var(--r-3);overflow:hidden}
+.ofm_aboutindex li+li a{border-block-start:1px solid var(--line-1)}
+.ofm_aboutindex a{display:flex;min-block-size:var(--tap);align-items:center;justify-content:space-between;gap:var(--s-3);padding:0 var(--s-4);color:var(--fg-1);text-decoration:none}
+.ofm_aboutindex a::after{content:"›";color:var(--fg-2)}
+.ofm_aboutindex a:hover{background:var(--bg-3);color:var(--fg-0)}
+.ofm_aboutsection{display:grid;gap:var(--s-2);padding-block-start:var(--s-4);border-block-start:1px solid var(--line-1);scroll-margin-block-start:var(--s-8)}
+.ofm_aboutsection h2{margin:0;font:var(--type-h2);letter-spacing:-.01em}
+.ofm_aboutsection p{margin:0;color:var(--fg-1);max-inline-size:70ch;line-height:1.7}
+.ofm_aboutmeta{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4);font:var(--type-label);color:var(--fg-2)}
+.ofm_disclaimer{display:grid;grid-template-rows:auto minmax(0,1fr) auto;max-block-size:82dvh;overflow:hidden;padding:0}
+.ofm_portal.ofm_scrim{backdrop-filter:none;-webkit-backdrop-filter:none}
+.ofm_disclaimer .ofm_annhead{padding:var(--s-4) var(--s-5) var(--s-3);border-block-end:1px solid var(--line-1)}
+.ofm_disclaimer .ofm_annbody{padding:var(--s-4) var(--s-5);overflow:auto;scrollbar-gutter:stable}
+.ofm_disclaimer .ofm_annfoot{padding:var(--s-3) var(--s-5);border-block-start:1px solid var(--line-1);background:var(--bg-1)}
+.ofm_annfoot{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-3)}
+.ofm_annfoot .spacer{flex:1 1 auto}
+.ofm_disclaimersec{display:grid;gap:var(--s-1);padding-block:var(--s-3);border-block-start:1px solid var(--line-1)}
+.ofm_disclaimersec:first-of-type{border-block-start:0}
+.ofm_disclaimersec h3{margin:0;font:var(--type-h3);font-weight:600}
+.ofm_disclaimersec p{margin:0;color:var(--fg-1);line-height:1.7}
+:is(.ofm_shell,.ofm_portal) .ofm_atlasbutton{transition:transform var(--dur-1) var(--ease-ofm),opacity var(--dur-1) var(--ease-ofm)}
+:is(.ofm_shell,.ofm_portal) .ofm_atlasbutton:active:not(:disabled){transform:scale(.985)}
+:is(.ofm_shell,.ofm_portal) .ofm_atlasbutton[data-variant=primary]{background:var(--accent);border-color:transparent;color:var(--accent-ink);font-weight:600}
+:is(.ofm_shell,.ofm_portal) .ofm_atlasbutton[data-variant=primary]:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 92%,var(--fg-0))}
+:is(.ofm_shell,.ofm_portal) .ofm_atlasbutton[data-variant=secondary]{background:var(--bg-2);border-color:var(--line-2)}
+:is(.ofm_shell,.ofm_portal) .ofm_atlasbutton:is([aria-current=page],[aria-pressed=true]){background:var(--accent-soft);color:var(--accent)}
+.ofm_shell .ofm_btn{min-block-size:var(--tap);padding:var(--s-2) var(--s-3);border-radius:var(--r-2);border:1px solid var(--line-2);background:var(--bg-2);box-shadow:none;font:550 var(--type-body);font-family:var(--font-ui);color:var(--fg-0)}
+.ofm_shell .ofm_btn:hover:not(:disabled){background:var(--bg-3);border-color:var(--line-3);transform:none;box-shadow:none}
+.ofm_shell .ofm_btn:active:not(:disabled){transform:none}
+.ofm_shell .ofm_btn.primary{background:var(--accent);border-color:transparent;color:var(--accent-ink)}
+.ofm_shell .ofm_btn.primary:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 92%,var(--fg-0));border-color:transparent;box-shadow:none}
+.ofm_shell .ofm_btn.ghost{background:transparent;border-color:transparent;color:var(--fg-1)}
+.ofm_shell .ofm_btn:disabled{opacity:.5}
+.ofm_shell .ofm_switch{min-block-size:var(--tap);gap:var(--s-2);font:var(--type-label);color:var(--fg-1)}
+.ofm_switch i{inline-size:40px;block-size:24px;border-radius:12px;background:var(--bg-4);border:1px solid var(--line-3);box-shadow:none;transition:none}
+.ofm_switch i::after{top:2px;left:2px;inline-size:18px;block-size:18px;background:var(--bg-1);box-shadow:0 1px 2px rgb(0 0 0 / 28%);transition:transform var(--dur-2) var(--ease-ofm)}
+.ofm_switch:active i::after{inline-size:18px}
+.ofm_switch[aria-checked=true] i{background:var(--accent);border-color:var(--accent);box-shadow:none}
+.ofm_switch[aria-checked=true] i::after{transform:translateX(16px);background:var(--accent-ink)}
+.ofm_switch[aria-checked=true]:active i::after{transform:translateX(16px)}
+.ofm_shell label:has(>input[type=checkbox]){min-block-size:var(--tap)}
+.ofm_shell input[type=checkbox],.ofm_shell input[type=radio]{inline-size:18px;block-size:18px;accent-color:var(--accent)}
+.ofm_shell .ofm_setrowtail input[type=checkbox]{appearance:none;inline-size:40px;block-size:24px;border-radius:12px;border:1px solid var(--line-3);background-color:var(--bg-4);background-image:radial-gradient(circle at center,var(--bg-1) 0 9px,transparent 9px);background-size:18px 18px;background-position:3px center;background-repeat:no-repeat;cursor:pointer;accent-color:auto}
+.ofm_shell .ofm_setrowtail input[type=checkbox]:checked{background-color:var(--accent);border-color:var(--accent);background-image:radial-gradient(circle at center,var(--accent-ink) 0 9px,transparent 9px);background-position:19px center}
+.ofm_switchhit{display:grid;place-items:center;inline-size:40px;block-size:40px;cursor:pointer}
+.ofm_shell .ofm_input{min-block-size:var(--tap);padding:var(--s-2) var(--s-3);border-radius:var(--r-2);border:1px solid var(--control-line);background:var(--bg-1);box-shadow:none;font:var(--type-body)}
+.ofm_shell .ofm_input:hover{border-color:var(--line-3)}
+.ofm_shell .ofm_input:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent);box-shadow:none}
+.ofm_shell .ofm_atlascontrol{background:var(--bg-1)}
+.ofm_shell :is(.ofm_hero,.ofm_directoryhero){padding:0 0 var(--s-4);background:transparent;border:0;border-block-end:1px solid var(--line-1);border-radius:0;box-shadow:none;backdrop-filter:none;gap:var(--s-3)}
+.ofm_shell .ofm_pagetitle{gap:var(--s-1)}
+.ofm_shell .ofm_pagetitle h2{font:var(--type-h2);letter-spacing:-.01em;color:var(--fg-0)}
+.ofm_shell .ofm_pagesub{margin:0;font:var(--type-body);color:var(--fg-2)}
+.ofm_shell:is([data-page=eac],[data-page=channels],[data-page=workspace],[data-page=accounts],[data-page=logs],[data-page=saver],[data-page=routing],[data-page=picks],[data-page=upgrade],[data-page=ledger]) .ofm_pagetitle h2{display:none}
+.ofm_shell :is(.ofm_panel,.ofm_card,.ofm_kpi,.ofm_chan,.ofm_provider){background:var(--bg-2);border:1px solid var(--line-1);border-radius:var(--r-3);box-shadow:none;backdrop-filter:none}
+.ofm_shell :is(.ofm_card,.ofm_kpi,.ofm_chan,.ofm_provider):hover{transform:none;box-shadow:none;border-color:var(--line-2)}
+.ofm_shell .ofm_panel{padding:var(--s-4)}
+.ofm_shell .ofm_paneltitle{font:var(--type-label);color:var(--fg-2)}
+.ofm_shell .ofm_sec{gap:var(--s-3)}
+.ofm_shell .ofm_sechead{border:0;padding:0}
+.ofm_shell .ofm_sec_title{font:var(--type-h3);font-weight:600;color:var(--fg-0)}
+.ofm_shell .ofm_sec_hint{font:var(--type-compact);color:var(--fg-2)}
+.ofm_shell .ofm_kpivalue{background:none;-webkit-text-fill-color:currentColor;font:600 1.5rem/1.2 var(--font-ui)}
+.ofm_shell .ofm_kpi:hover .ofm_kpivalue{transform:none}
+.ofm_shell .ofm_modelrow{min-block-size:var(--tap);padding:var(--s-2) var(--s-3);border-radius:var(--r-2);background:transparent;border-block-start:1px solid var(--line-1);font:var(--type-compact)}
+.ofm_shell .ofm_modelrow:first-child{border-block-start:0}
+.ofm_shell .ofm_modelrow:hover{background:var(--bg-3)}
+.ofm_shell .ofm_engineempty{padding:var(--s-3) var(--s-4);border:1px solid var(--line-1);border-radius:var(--r-2);animation:none;gap:0}
+.ofm_shell .ofm_sponsor_banner{grid-template-columns:48px minmax(0,1fr) auto;align-items:start;gap:var(--s-4);padding:var(--s-4);border:1px solid var(--line-1);border-radius:var(--r-3);background:var(--bg-2);color:var(--fg-0);box-shadow:none;overflow:visible}
+.ofm_shell .ofm_sponsor_banner::before,.ofm_shell .ofm_sponsor_banner::after{content:none}
+.ofm_shell .ofm_sponsor_logo{inline-size:48px;block-size:48px;border-radius:var(--r-2);background:var(--bg-1);border:1px solid var(--line-1);box-shadow:none;transform:none;margin-block-start:2px}
+.ofm_shell .ofm_sponsor_kicker{padding:2px var(--s-2);border:1px solid var(--line-2);border-radius:var(--r-1);background:var(--bg-3);color:var(--fg-2);font:var(--type-label);letter-spacing:0}
+.ofm_shell .ofm_sponsor_banner h3{margin:var(--s-1) 0 0;font:var(--type-h2);color:var(--fg-0);letter-spacing:-.01em}
+.ofm_shell .ofm_sponsor_banner p{max-inline-size:70ch;margin:var(--s-1) 0 0;font:var(--type-compact);color:var(--fg-2)}
+.ofm_shell .ofm_sponsor_cta{min-block-size:var(--tap);padding:var(--s-2) var(--s-3);border:1px solid var(--line-2);border-radius:var(--r-2);background:var(--bg-1);color:var(--fg-0);font:var(--type-label);box-shadow:none;white-space:nowrap}
+.ofm_shell .ofm_sponsor_cta:hover{transform:none;filter:none;background:var(--bg-3)}
+.ofm_shell .ofm_starbtn{display:inline-flex;align-items:center;gap:var(--s-2);min-block-size:var(--tap);padding:var(--s-2) var(--s-3);border:1px solid var(--line-2)!important;border-radius:var(--r-2)!important;background:var(--bg-2)!important;color:var(--fg-0)!important;box-shadow:none!important;font:550 .8125rem/1.4 var(--font-ui)}
+.ofm_shell .ofm_starbtn:hover{transform:none!important;box-shadow:none!important;background:var(--bg-3)!important;color:var(--fg-0)!important}
+.ofm_shell .ofm_progress{padding:var(--s-4);border:1px solid var(--line-1);border-radius:var(--r-3);background:var(--bg-2);gap:var(--s-2)}
+.ofm_shell .ofm_progress progress{block-size:6px;min-block-size:6px;border-radius:3px;background:var(--bg-3);color:var(--accent)}
+.ofm_shell .ofm_progress>span{font:var(--type-label);color:var(--fg-2)}
+.ofm_shell .ofm_commandoptions{gap:0;margin-block:var(--s-3) 0;border:1px solid var(--line-1);border-radius:var(--r-2);overflow:auto;max-block-size:min(52vh,396px);padding:0}
+.ofm_shell .ofm_commandoptions .ofm_navitem{min-block-size:44px;border-radius:0;border-block-start:1px solid var(--line-1);padding-inline:var(--s-3);font:var(--type-body);color:var(--fg-1)}
+.ofm_shell .ofm_commandoptions li:first-child.ofm_navitem{border-block-start:0}
+.ofm_shell .ofm_commandoptions .ofm_navitem:hover{background:var(--bg-2);color:var(--fg-0)}
+.ofm_shell .ofm_commandoptions .ofm_navitem[data-focused=true]{background:var(--accent-soft);color:var(--accent)}
+.ofm_shell .ofm_drawergroup{gap:var(--s-2);padding-block:var(--s-3);border-block-start:1px solid var(--line-1)}
+.ofm_shell .ofm_drawergroup h3{font:600 .8125rem/1.4 var(--font-ui);color:var(--fg-1)}
+.ofm_shell .ofm_drawergroup .ofm_navitem{min-block-size:44px;border-radius:var(--r-2);padding-inline:var(--s-2);color:var(--fg-1);font:var(--type-body)}
+.ofm_shell .ofm_drawergroup .ofm_navitem[aria-current=page]{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.ofm_shell .ofm_drawercommand{margin-block-end:var(--s-2)}
+@container ofm (width >= 1000px){
+  .ofm_overviewgrid{grid-template-columns:minmax(0,1fr) 300px;gap:var(--s-5)}
+}
+@container ofm (width < 1000px){
+  .ofm_statusband{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ofm_statusband>div:nth-child(3){border-inline-start:0;padding-inline-start:var(--s-4)}
+  .ofm_statusband>div:nth-child(n+3){border-block-start:1px solid var(--line-1)}
+}
+@container ofm (width < 720px){
+  .ofm_shell .ofm_statusband{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ofm_statusband>div{padding:var(--s-3)}
+  .ofm_statusband dd{font-size:1.125rem}
+}
+@container ofm (width < 600px){
+  .ofm_shell .ofm_pageheader{gap:var(--s-3)}
+  .ofm_shell .ofm_pageheader>.ofm_atlasbutton{inline-size:100%}
+  .ofm_shell .ofm_workspace{padding:var(--s-4) var(--s-4) var(--s-6)}
+  .ofm_shell .ofm_setrow{padding-inline:var(--s-3);gap:var(--s-1) var(--s-2)}
+  .ofm_shell .ofm_setrowtail .ofm_atlascontrol{inline-size:132px}
+  .ofm_shell .ofm_sponsor_banner{grid-template-columns:40px minmax(0,1fr)}
+  .ofm_shell .ofm_sponsor_cta{grid-column:1/-1;justify-content:center}
+  .ofm_shell .ofm_disclaimer .ofm_annhead,.ofm_shell .ofm_disclaimer .ofm_annbody,.ofm_shell .ofm_disclaimer .ofm_annfoot{padding-inline:var(--s-4)}
+  .ofm_shell .ofm_commandfoot{font-size:.6875rem}
+}
+@container ofm (width < 340px){
+  .ofm_shell .ofm_toptrail{display:none}
+  .ofm_shell .ofm_topbar{gap:var(--s-1);padding-inline:var(--s-3)}
+}
+.ofm_portal .ofm_disclaimer{max-block-size:86dvh}
 `
 
     // ── helpers ───────────────────────────────────────────────────────────────
@@ -4402,7 +4651,7 @@ window.__ModuleLoader__.load({
       type: 'button',
       className: 'ofm_switch',
       role: 'switch',
-      'aria-label': props.label,
+      'aria-label': props.ariaLabel ?? props.label,
       'aria-checked': props.checked ? 'true' : 'false',
       // Several call sites already pass `disabled` (the gateway switch does, while
       // its RPC is in flight) and it was silently dropped, so a switch stayed
@@ -4410,7 +4659,7 @@ window.__ModuleLoader__.load({
       // those call sites meant.
       disabled: props.disabled === true,
       onClick: props.onChange,
-    }, h('i'), props.label === undefined ? null : h('span', null, props.label))
+    }, h('i'), props.hideLabel || props.label === undefined ? null : h('span', null, props.label))
 
     const Pill = (props) => h('span', { className: `ofm_pill${props.strong ? ' strong' : ''}` },
       props.tone === undefined ? null : h('span', { className: `ofm_dot ${props.tone}` }),
@@ -5678,7 +5927,7 @@ window.__ModuleLoader__.load({
         if (String(draft?.url ?? '') !== '') patch.url = String(draft.url)
         onApply({ egress: patch })
       }
-      return h(Panel, null,
+      return h('div', { className: 'ofm_settingsbody' },
         h('div', { className: 'ofm_row' }, h(EffectBadge, { t, kind: 'nextConnection' })),
         h('div', { className: 'ofm_row' },
           h(Switch, { checked: draft?.enabled === true, label: t('egress.enabled'), onChange: () => setDraft(c => ({ ...c, enabled: !(c?.enabled === true) })) }),
@@ -5803,7 +6052,7 @@ window.__ModuleLoader__.load({
         return t('laneExits.ok')
       }
 
-      return h(Panel, null,
+      return h('div', { className: 'ofm_settingsbody' },
         h('div', { className: 'ofm_row' }, h(EffectBadge, { t, kind: 'nextConnection' })),
         configured && exits.length > 0
           ? h('div', { className: 'ofm_sec', style: { gap: 6 } },
@@ -5860,30 +6109,55 @@ window.__ModuleLoader__.load({
 
     const field = (label, control) => h('label', { className: 'ofm_field' }, h('span', null, label), control)
 
+    function SettingsRow(props) {
+      return h('div', { className: 'ofm_setrow' },
+        h('div', { className: 'ofm_setrowmain' },
+          h('span', { className: 'ofm_setrowlabel' }, props.title),
+          props.hint ? h('p', { className: 'ofm_setrowhint' }, props.hint) : null),
+        h('div', { className: 'ofm_setrowtail' }, props.children))
+    }
+
+    function SettingsGroup(props) {
+      return h('section', { className: 'ofm_settingsgroup' },
+        h('h2', { className: 'ofm_grouplabel' }, props.label),
+        h('div', { className: 'ofm_groupcard' }, props.children))
+    }
+
     // ── preferences ───────────────────────────────────────────────────────────
     function Preferences(props) {
       const { summary, t, onApply, busy } = props
       const settings = summary.settings
       const [draft, setDraft] = useState(settings)
       useEffect(() => setDraft(settings), [summary])
-      return h(Panel, null,
-        h('div', { className: 'ofm_row', style: { gap: 20 } },
-          h(Switch, { checked: settings.enabled !== false, label: t('pref.enabled'), onChange: () => onApply({ enabled: !(settings.enabled !== false) }) }),
-          h(Switch, { checked: settings.exposeRegionModels !== false, label: t('pref.exposeRegion'), onChange: () => onApply({ exposeRegionModels: !(settings.exposeRegionModels !== false) }) }),
-          h(EffectBadge, { t, kind: 'live' })),
-        h('div', { className: 'ofm_row', style: { gap: 20 } },
-          h(Switch, { checked: settings.hideFreeModels === true, disabled: busy, label: t('pref.hideFreeModels'), onChange: () => onApply({ hideFreeModels: settings.hideFreeModels !== true }) }),
-          h(Switch, { checked: settings.hideEacModels === true, disabled: busy, label: t('pref.hideEacModels'), onChange: () => onApply({ hideEacModels: settings.hideEacModels !== true }) }),
-          h(EffectBadge, { t, kind: 'live' })),
-        h('div', { className: 'ofm_row' },
-          field(t('pref.interval'), h('input', { className: 'ofm_input', style: { maxWidth: 100 }, value: draft?.probeIntervalMinutes ?? 15, onChange: e => setDraft(c => ({ ...c, probeIntervalMinutes: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
-          field(t('pref.maxTokens'), h('input', { className: 'ofm_input', style: { maxWidth: 120 }, value: draft?.defaultMaxTokens ?? 32768, onChange: e => setDraft(c => ({ ...c, defaultMaxTokens: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
-          h(EffectBadge, { t, kind: 'nextCycle' }),
-          h(EffectBadge, { t, kind: 'nextRequest' }),
-          h(Button, { kind: 'primary', disabled: busy, onClick: () => onApply({ probeIntervalMinutes: draft.probeIntervalMinutes, defaultMaxTokens: draft.defaultMaxTokens }) }, t('forward.apply'))),
-        h('div', { className: 'ofm_row', style: { gap: 8 } },
-          h('span', { className: 'ofm_pill' }, `${t('pref.egress')}: ${summary.egress?.ip ?? '—'}${summary.egress?.country ? ` (${summary.egress.country})` : ''}`),
-          h('span', { className: 'ofm_pill' }, `${t('pref.probedAt')}: ${ago(summary.probedAt, t.locale)}`)))
+      const applyDraft = () => onApply({ probeIntervalMinutes: draft.probeIntervalMinutes, defaultMaxTokens: draft.defaultMaxTokens })
+      return h(Fragment, null,
+        h(SettingsRow, { title: t('pref.enabled') },
+          h(Switch, { checked: settings.enabled !== false, label: t('pref.enabled'), hideLabel: true,
+            onChange: () => onApply({ enabled: !(settings.enabled !== false) }) })),
+        h(SettingsRow, { title: t('pref.exposeRegion') },
+          h(Switch, { checked: settings.exposeRegionModels !== false, label: t('pref.exposeRegion'), hideLabel: true,
+            onChange: () => onApply({ exposeRegionModels: !(settings.exposeRegionModels !== false) }) })),
+        h(SettingsRow, { title: t('pref.hideFreeModels') },
+          h(Switch, { checked: settings.hideFreeModels === true, disabled: busy, label: t('pref.hideFreeModels'), hideLabel: true,
+            onChange: () => onApply({ hideFreeModels: settings.hideFreeModels !== true }) })),
+        h(SettingsRow, { title: t('pref.hideEacModels') },
+          h(Switch, { checked: settings.hideEacModels === true, disabled: busy, label: t('pref.hideEacModels'), hideLabel: true,
+            onChange: () => onApply({ hideEacModels: settings.hideEacModels !== true }) })),
+        h(SettingsRow, { title: t('pref.interval') },
+          h('input', { className: 'ofm_input', type: 'number', min: 1, 'aria-label': t('pref.interval'),
+            value: draft?.probeIntervalMinutes ?? 15,
+            onChange: e => setDraft(c => ({ ...c, probeIntervalMinutes: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
+        h(SettingsRow, { title: t('pref.maxTokens') },
+          h('input', { className: 'ofm_input', type: 'number', min: 1, 'aria-label': t('pref.maxTokens'),
+            value: draft?.defaultMaxTokens ?? 32768,
+            onChange: e => setDraft(c => ({ ...c, defaultMaxTokens: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
+        h(SettingsRow, { title: t('pref.egress'), hint: summary.egress?.country ?? undefined },
+          h('span', { className: 'ofm_inspectvalue' }, summary.egress?.ip ?? '—')),
+        h(SettingsRow, { title: t('pref.probedAt') },
+          h('span', { className: 'ofm_inspectvalue' }, ago(summary.probedAt, t.locale))),
+        h('div', { className: 'ofm_groupfoot' },
+          h('span', null, t('section.prefsHint')),
+          h(AtlasButton, { variant: 'secondary', disabled: busy, onClick: applyDraft }, t('forward.apply'))))
     }
 
     // ── announcement center ──────────────────────────────────────────────────
@@ -5894,14 +6168,11 @@ window.__ModuleLoader__.load({
       const news = useAsync(() => api('/announcements'), [])
       const [busy, setBusy] = useState(false)
       const [osError, setOsError] = useState('')
-      // Collapsed by default: the header row carries the status, and the body
-      // opens only while there is something unread to read.
       const [open, setOpen] = useState(false)
       const items = news.data?.items ?? []
       const unread = news.data?.unread ?? 0
-      useEffect(() => {
-        if (unread > 0) setOpen(true)
-      }, [unread])
+      const checked = Number.isFinite(news.data?.fetchedAt) && news.data.fetchedAt > 0
+      useEffect(() => { if (items.length > 0) setOpen(true) }, [items.length])
       // Live refresh: the push subscription broadcasts to window on arrival.
       useEffect(() => {
         const handler = () => news.reload()
@@ -5926,29 +6197,38 @@ window.__ModuleLoader__.load({
         try { await post('/settings', { notifyOs: true }) } catch { /* server state lags; permission is the gate */ }
         news.reload()
       }
-      return h(Panel, null,
-        h('div', { className: 'ofm_row' },
-          unread > 0 ? h('span', { className: 'ofm_pill strong' }, t('news.unread').replace('{n}', String(unread))) : null,
-          news.data?.error ? h('span', { className: 'ofm_pill' }, h('span', { className: 'ofm_dot warn' }), t('news.fetchFailed')) : null,
-          h('span', { className: 'ofm_pill' }, `${t('news.lastFetch')}: ${ago(news.data?.fetchedAt, t.locale)}`),
-          h('span', { className: 'spacer', style: { marginLeft: 'auto' } }),
-          h(Button, { kind: 'ghost', onClick: () => setOpen(value => !value) }, open ? t('news.collapse') : t('news.expand')),
-          h(Button, { disabled: busy || news.status !== 'ready', onClick: refresh }, busy ? t('news.refreshing') : t('news.refresh'))),
-        open ? h(Fragment, null,
-          h('div', { className: 'ofm_row' },
-            notifyOs
-              ? h('span', { className: 'ofm_pill' }, h('span', { className: 'ofm_dot ok' }), t('news.osOn'))
-              : h(Button, { onClick: enableOs }, t('news.osEnable')),
-            osError !== '' ? h('span', { className: 'ofm_note' }, osError)
-              : notifyOs ? null : h('span', { className: 'ofm_pill' }, h('span', { className: 'ofm_dot' }), t('news.osOff')),
-            unread > 0 ? h('span', { style: { marginLeft: 'auto' } }, h(Button, { kind: 'ghost', disabled: busy, onClick: () => ack({ all: true }) }, t('news.allRead'))) : null),
-          news.status === 'loading' && news.data === undefined ? h('p', { className: 'ofm_note' }, t('loading')) : null,
-          news.status === 'error' ? h('p', { className: 'ofm_note' }, news.error) : null,
-          news.status === 'ready' && items.length === 0 ? h('p', { className: 'ofm_note' }, t('news.empty'), ' ', h('span', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, t('news.emptyHint'))) : null,
-          h('div', { className: 'ofm_news' }, items.map(item => h(NewsItem, {
-            key: item.id, item, t, locale: t.locale, busy,
-            onAck: () => ack({ id: item.id }),
-          })))) : null)
+      const refreshAction = (variant = 'secondary') => h(AtlasButton, {
+        variant, icon: 'check', disabled: busy || news.status === 'loading', busy, onClick: refresh,
+      }, busy ? t('news.refreshing') : t('news.refresh'))
+      return h('div', { className: 'ofm_page' },
+        h('div', { className: 'ofm_newsbar' },
+          unread > 0 ? h(Pill, { strong: true }, t('news.unread').replace('{n}', String(unread))) : null,
+          news.data?.error ? h(Pill, { tone: 'warn' }, t('news.fetchFailed')) : null,
+          h('span', { className: 'ofm_note' },
+            `${checked ? t('news.checkedAt') : t('news.lastFetch')} · ${checked ? ago(news.data.fetchedAt, t.locale) : t('atlas.unknown')}`),
+          h('span', { style: { marginInlineStart: 'auto' } }),
+          items.length > 0 ? h(AtlasButton, { onClick: () => setOpen(value => !value) },
+            t(open ? 'news.collapse' : 'news.expand')) : null,
+          checked || busy ? refreshAction() : null),
+        h('div', { className: 'ofm_newsstate' },
+          news.status === 'error' && !news.data
+            ? h('div', { className: 'ofm_newsempty' }, h(PageState, { kind: 'error', title: t('news.fetchFailed'), detail: t('atlas.connectionFailedHint'), action: refreshAction() }))
+            : !checked && items.length === 0
+              ? h('div', { className: 'ofm_newsempty' }, h(PageState, { kind: 'empty', title: t('news.unchecked'), detail: t('news.uncheckedHint'), action: refreshAction() }))
+              : checked && items.length === 0
+                ? h('div', { className: 'ofm_newsempty' }, h(PageState, { kind: 'empty', title: t('news.empty'), detail: t('news.emptyHint') }))
+                : news.status === 'loading' && !news.data
+                  ? h('div', { className: 'ofm_newsempty' }, h(Loading, { t, title: t('loading') }))
+                  : null),
+        open ? h('div', { className: 'ofm_news' }, items.map(item => h(NewsItem, {
+          key: item.id, item, t, locale: t.locale, busy,
+          onAck: () => ack({ id: item.id }),
+        }))) : null,
+        h('div', { className: 'ofm_newsstate ofm_newsnotify' },
+          notifyOs ? h(Pill, { tone: 'ok' }, t('news.osOn')) : h(AtlasButton, { onClick: enableOs }, t('news.osEnable')),
+          notifyOs ? null : h('span', { className: 'ofm_note' }, t('news.osOff')),
+          osError !== '' ? h('span', { className: 'ofm_note', role: 'status' }, osError) : null,
+          unread > 0 ? h(AtlasButton, { disabled: busy, onClick: () => ack({ all: true }) }, t('news.allRead')) : null))
     }
 
     function NewsItem(props) {
@@ -8642,15 +8922,16 @@ window.__ModuleLoader__.load({
         finally { pending.current = false; setBusy('') }
       }
       const accounts = panel.data?.accounts ?? []
+      const empty = panel.status === 'ready' && accounts.length === 0
       return h('div', { className: 'ofm_page ofm_subscriptions' },
         h('header', { className: 'ofm_directoryhero' },
           h('div', { className: 'ofm_pagehead' },
             h('div', { className: 'ofm_pagetitle' }, h('h2', null, t('sub.title'))),
             h(Pill, null, t('sub.accounts').replace('{n}', String(accounts.length)))),
-          h('div', { className: 'ofm_row' },
-            h(Button, { kind: 'primary', disabled: !!busy || panel.status !== 'ready',
+          empty ? null : h('div', { className: 'ofm_row' },
+            h(AtlasButton, { variant: 'primary', disabled: !!busy || panel.status !== 'ready',
               onClick: () => { setEditor({}); setError('') } }, t('sub.add')),
-            h(Button, { disabled: !!busy || panel.status !== 'ready', onClick: discover },
+            h(AtlasButton, { variant: 'secondary', disabled: !!busy || panel.status !== 'ready', busy: busy === 'discover', onClick: discover },
               busy === 'discover' ? t('sub.working') : t('sub.discover')))),
         panel.status === 'loading' ? h(PanelSkeleton) : null,
         panel.error ? h(PanelError, { t, title: t('sub.loadFailed'), message: t('sub.operationFailed'), onRetry: panel.reload }) : null,
@@ -8667,7 +8948,11 @@ window.__ModuleLoader__.load({
               h(Button, { disabled: !!busy, onClick: () => { setEditor({ provider: row.provider }); setError('') } }, t('sub.review'))))) : null,
         panel.status === 'ready' ? accounts.length
           ? accounts.map(account => h(SubscriptionAccount, { key: account.id, t, account, busy, mutate }))
-          : h('p', { className: 'ofm_note' }, t('sub.empty')) : null)
+          : editor ? null : h(PageState, { kind: 'empty', title: t('sub.empty'), detail: t('sub.emptyHint'),
+            action: h('div', { className: 'ofm_pagebaractions' },
+              h(AtlasButton, { variant: 'primary', disabled: !!busy, onClick: () => { setEditor({}); setError('') } }, t('sub.add')),
+              h(AtlasButton, { variant: 'secondary', disabled: !!busy, busy: busy === 'discover', onClick: discover },
+                busy === 'discover' ? t('sub.working') : t('sub.discover'))) }) : null)
     }
 
     /** The segmented level picker the two prompt savers share. */
@@ -9475,7 +9760,10 @@ window.__ModuleLoader__.load({
           onReturn: onNavigate ? () => onNavigate('extensions', true) : undefined,
         }) : null,
         loading ? h('p', { className: 'ofm_note', role: 'status' }, t('nativePages.loading')) : null,
-        !loading && !error && pages.length === 0 ? h('p', { className: 'ofm_note' }, t('nativePages.empty')) : null,
+        !loading && !error && pages.length === 0 ? h(PageState, { kind: 'empty', title: t('nativePages.empty'),
+          detail: t('nativePages.emptyHint'),
+          action: onNavigate ? h(AtlasButton, { variant: 'secondary', onClick: () => onNavigate('extensions', true) }, t('atlas.returnExtensions')) : null,
+        }) : null,
         h('div', { className: 'ofm_row', style: { flexWrap: 'wrap' } }, pages.map(page => h('button', {
           key: nativeRoute(page), type: 'button', className: 'ofm_btn ghost',
           onClick: () => onNavigate ? onNavigate(nativeRoute(page), true) : void openPage(page),
@@ -9687,10 +9975,12 @@ window.__ModuleLoader__.load({
       const controls = h('section', { className: 'ofm_panel ofm_optionalcontrols', 'aria-label': t('engine.optional') },
         h('div', { className: 'ofm_row ofm_optionalstatus', role: 'status', 'aria-label': t('engine.status') },
           h('strong', { className: busy === 'enable' || busy === 'rollback' ? 'ofm_enginestarting' : undefined }, busy === 'enable' || busy === 'rollback' ? t('engine.starting') : ready ? t('engine.ready') : readiness?.bytesReady ? t('engine.bytesOnly') : t('engine.notReady')),
-          status?.state ? h('code', null, status.state) : null),
+          status?.state ? h('details', { className: 'ofm_optionaldiag' },
+            h('summary', null, t('atlas.diagnostics')), h('code', null, status.state)) : null),
         h('p', { className: 'ofm_note' }, t('engine.optionalHint')),
         h('p', { className: 'ofm_note' }, t('engine.source'), ': ', h('a', { href: official, target: '_blank', rel: 'noopener noreferrer' }, official)),
-        readiness?.reason ? h('p', { className: 'ofm_note ofm_optionalreason' }, h('code', null, readiness.reason)) : null,
+        readiness?.reason ? h('details', { className: 'ofm_optionaldiag' },
+          h('summary', null, t('atlas.diagnostics')), h('code', null, readiness.reason)) : null,
         readiness?.reason === 'MAGPIE_SIGNATURE_TRUST_MISSING' ? h('p', { className: 'ofm_note' }, t('engine.trustMissing'))
           : readiness?.reason === 'MAGPIE_LAUNCHER_MISSING' ? h('p', { className: 'ofm_note' }, t('engine.launcherMissing')) : null,
         status?.error && status.error !== readiness?.reason ? h('p', { className: 'ofm_note' }, h('code', null, status.error)) : null,
@@ -9719,7 +10009,10 @@ window.__ModuleLoader__.load({
         versions.length === 0 ? h('div', { className: 'ofm_engineempty' }, h('p', { className: 'ofm_note' }, t('engine.noVersions'))) : h('div', { className: 'ofm_optionalversions' }, versions.map(version => h('article', { className: 'ofm_panel', key: version.id, 'aria-label': version.version },
           h('div', { className: 'ofm_row' }, h('strong', null, version.version), version.id === status.active ? h(Pill, null, t('engine.active')) : null, version.id === status.previous ? h(Pill, null, t('engine.previous')) : null),
           h('p', { className: 'ofm_note' }, version.platform, version.size ? ' · ' + bytes(version.size) : ''),
-          h('p', { className: 'ofm_note ofm_optionalreason' }, version.signature?.state === 'VERIFIED' ? t('engine.trustVerified') : h('code', null, version.error ?? version.signature?.reason ?? version.readiness)),
+          h('div', { className: 'ofm_note ofm_optionalreason' },
+            version.signature?.state === 'VERIFIED' ? t('engine.trustVerified')
+              : h('details', { className: 'ofm_optionaldiag' }, h('summary', null, t('atlas.diagnostics')),
+                h('code', null, version.error ?? version.signature?.reason ?? version.readiness))),
           h('div', { className: 'ofm_row' },
             h(Button, { title: t('engine.start'), disabled: working || version.bytesReady !== true || version.signature?.state !== 'VERIFIED' || readiness?.reason === 'MAGPIE_LAUNCHER_MISSING' || (ready && version.id === status.active), busy: busy === 'enable', onClick: () => void dispatch('enable', { version: version.id }) }, t('engine.enable')),
             version.id === status.previous ? h(Button, { disabled: working || version.bytesReady !== true || version.signature?.state !== 'VERIFIED' || readiness?.reason === 'MAGPIE_LAUNCHER_MISSING', onClick: () => void dispatch('rollback', { version: version.id }) }, t('engine.rollback')) : null,
@@ -9769,7 +10062,7 @@ window.__ModuleLoader__.load({
         writePreference('ofm.workspace.section', section)
         setVisited(previous => previous.has(section) ? previous : new Set([...previous, section]))
       }, [section])
-      const sections = [['tools', t('engine.tools')], ['accounts', t('sub.title')]]
+      const sections = [['tools', t('engine.tools')], ['accounts', t('sub.tabAccounts')]]
       const select = onSelect
       return h('div', { className: 'ofm_page ofm_modelworkspace' },
         page?.id === 'resources' ? h('p', { className: 'ofm_note' }, t('atlas.resourceHint')) : null,
@@ -9784,6 +10077,7 @@ window.__ModuleLoader__.load({
           } },
           sections.map(([id, label]) => h('button', { key: id, type: 'button',
             className: 'ofm_workspacetab', role: 'tab', id: `ofm-workspace-tab-${id}`,
+            'aria-label': id === 'accounts' ? `${t('sub.title')} · ${label}` : undefined,
             'aria-controls': `ofm-workspace-view-${id}`, 'aria-selected': section === id ? 'true' : 'false',
             tabIndex: section === id ? 0 : -1, onClick: () => select(id) }, label))),
         sections.filter(([id]) => section === id || visited.has(id)).map(([id]) => h('div', {
@@ -9943,7 +10237,8 @@ window.__ModuleLoader__.load({
         error ? h('p', { id: errorId, 'data-ofm-tone': 'err' }, error) : null)
     }
     function Badge({ tone, icon = 'check', children }) {
-      return h('span', { className: 'ofm_badgestate', 'data-ofm-tone': tone }, h(AtlasIcon, { name: icon }), children)
+      return h('span', { className: 'ofm_badgestate', 'data-ofm-tone': tone },
+        h('i', { className: 'ofm_statusdot', 'aria-hidden': 'true' }), children)
     }
     function InlineNotice({ tone, icon, title, detail, action, role }) {
       return h('aside', { className: 'ofm_notice', 'data-ofm-tone': tone, 'data-ofm-notice': icon },
@@ -9955,10 +10250,10 @@ window.__ModuleLoader__.load({
       const icon = { loading: 'pulse', empty: 'empty', error: 'alert', permission: 'lock' }[kind]
       const tone = kind === 'error' ? 'err' : kind === 'permission' ? 'warn' : undefined
       return h('section', { className: 'ofm_pagestate', 'data-ofm-state': kind, 'data-ofm-tone': tone },
-        h(AtlasIcon, { name: icon }),
+        h('span', { className: 'ofm_stateicon', 'aria-hidden': 'true' }, h(AtlasIcon, { name: icon })),
         h('div', { role: kind === 'error' || kind === 'permission' ? 'alert' : kind === 'loading' ? 'status' : undefined },
           h('h2', null, title), detail ? h('p', null, detail) : null),
-        kind === 'loading' ? h('span', { className: 'ofm_skeleton', 'aria-hidden': 'true' }, h('i'), h('i')) : null,
+        kind === 'loading' ? h('span', { className: 'ofm_skeleton', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')) : null,
         action)
     }
     function Loading({ t, title, detail }) {
@@ -9980,10 +10275,9 @@ window.__ModuleLoader__.load({
         onCancel && !cancelled ? h(AtlasButton, { onClick: onCancel, busy }, cancelLabel ?? t('atlas.cancel')) : null,
         onRetry ? h(AtlasButton, { variant: 'secondary', onClick: onRetry, busy }, t('retry')) : null)
     }
-    function PageHeader({ space, title, description, action }) {
+    function PageHeader({ title, description, action }) {
       return h('header', { className: 'ofm_pageheader' },
         h('div', null,
-          space ? h('p', { className: 'ofm_eyebrow' }, space) : null,
           h('h1', null, title),
           description ? h('p', null, description) : null),
         action)
@@ -10040,7 +10334,7 @@ window.__ModuleLoader__.load({
         mainRef.current?.focus()
       } }, t('atlas.skip'))
     }
-    function Topbar({ t, space, page, badge, showOverlay, overlay, children }) {
+    function Topbar({ t, space, page, status, showOverlay, overlay, children }) {
       return h('header', { className: 'ofm_topbar' },
         h('div', { className: 'ofm_brand' }, h(AtlasIcon, { name: 'brand' }), 'OFM'),
         h('div', { className: 'ofm_toptrail' },
@@ -10048,7 +10342,8 @@ window.__ModuleLoader__.load({
           h(AtlasIcon, { name: 'chevron' }),
           h('strong', null, pageLabel(t, page))),
         h('div', { className: 'ofm_toptools' },
-          badge,
+          h('span', { className: 'ofm_connstatus', 'data-tone': status.tone }, h('i', { 'aria-hidden': 'true' }), status.label),
+          h('span', { className: 'ofm_topdivider', 'aria-hidden': 'true' }),
           children,
           h(AtlasButton, { className: 'ofm_commandbutton', icon: 'search', 'aria-label': t('atlas.commands'),
             'aria-keyshortcuts': 'Control+K Meta+K', 'aria-haspopup': 'dialog',
@@ -10168,7 +10463,8 @@ window.__ModuleLoader__.load({
           }, h('span', null, label), h('small', null, group)))),
         matches.length === 0 ? h(PageState, { kind: 'empty', title: t('atlas.noMatch'),
           action: h(AtlasButton, { onClick: () => { setQuery(''); setIndex(0); input.current?.focus() } }, t('atlas.clear')),
-        }) : null)
+        }) : null,
+        h('div', { className: 'ofm_commandfoot' }, h('span', null, t('atlas.commandHint'))))
     }
 
     function Shell(props) {
@@ -10360,7 +10656,7 @@ window.__ModuleLoader__.load({
           setCatalogBusy(false)
         }
       }
-      const effectsControl = h('div', { className: 'ofm_effectcontrol', title: t('effects.hint') },
+      const effectsControl = h('div', { className: 'ofm_effectcontrol ofm_utility', title: t('effects.hint') },
         h(Switch, { checked: effects, label: t('effects.enabled'), onChange: toggleEffects }))
 
       const transportLost = offline || Boolean(!authStatus && data && summary.httpStatus !== 401 && summary.httpStatus !== 403 &&
@@ -10387,7 +10683,7 @@ window.__ModuleLoader__.load({
         })
       }
       const layoutProps = {
-        ...props, page, space, navigate, status, synced, disconnected: transportLost, effects, motion, theme, toggleMotion, effectsControl, selectTheme,
+        ...props, page, space, navigate, status, synced, disconnected: transportLost, effects, motion, theme, toggleMotion, toggleEffects, effectsControl, selectTheme,
         catalogBusy, refresh: () => runCatalog('/refresh'), reprobe: () => runCatalog('/reprobe'),
         disclaimer, showDisclaimer: () => setDisclaimerOpen(true), setNativePages, pendingNativeRoute,
       }
@@ -10413,7 +10709,7 @@ window.__ModuleLoader__.load({
         'data-theme': theme === 'light' || theme === 'dark' ? theme : undefined, 'data-ofm-active': active ? 'true' : 'false',
       },
         h(SkipLink, { t, mainRef }),
-        h(Topbar, { t, space, page, badge: h(Badge, status, status.label), showOverlay, overlay },
+        h(Topbar, { t, space, page, status, showOverlay, overlay },
           page.id !== 'settings' ? effectsControl : null),
         transportLost && data && !authStatus ? h(InlineNotice, { icon: 'offline', tone: 'warn', role: 'status', title: status.label,
           detail: `${t(offline ? 'atlas.offlineHint' : 'atlas.localLostHint')} ${t('atlas.synced')} · ${synced}`, action: reconnectAction,
@@ -10428,7 +10724,7 @@ window.__ModuleLoader__.load({
         // mounted while navigation, theme, language and connection state change.
         h('main', { className: 'ofm_workspace', id: MAIN_ID, ref: mainRef, tabIndex: -1, 'aria-label': pageLabel(t, page) },
           data && page.id === 'free' ? content : [
-            h(PageHeader, { key: 'page-title', space: t(space.label), title: pageLabel(t, page) }),
+            h(PageHeader, { key: 'page-title', title: pageLabel(t, page) }),
             h(Fragment, { key: 'page-content' }, content),
           ]),
         h(Dialog, { t, title: t(dialogKind === 'navigation' ? 'atlas.spaces' : 'atlas.commands'),
@@ -10523,11 +10819,27 @@ window.__ModuleLoader__.load({
       const online = status.icon === 'check'
       const authorization = eacAuth ?? data.eacAuth
       const account = authorization?.authorized === true ? t('eac.pillOk')
-        : authorization?.available === true ? t('eac.pillLocked') : t('atlas.unknown')
+        : authorization?.available === true ? t('eac.pillLocked')
+          : authorization?.available === false ? t('state.unavailable') : t('atlas.unknown')
       const catalogCount = Array.isArray(data.catalog) ? data.catalog.length.toLocaleString(languageTag(t)) : t('atlas.unknown')
       const action = h(AtlasButton, { variant: 'primary', icon: 'arrow', onClick: () => navigate('gateway', true) }, t('nav.tab.gateway'))
+      const authorized = authorization?.authorized === true
+      const inspection = [
+        {
+          key: 'service', icon: 'pulse', tone: online ? 'ok' : 'warn', label: t('atlas.service'),
+          value: status.label, detail: online ? t('atlas.connectionOk') : undefined,
+        },
+        {
+          key: 'eac', icon: authorized ? 'check' : 'lock', tone: authorized ? 'ok' : 'warn',
+          label: t('atlas.accountStatus'), value: account,
+          detail: authorized ? undefined : t('atlas.unavailableHint'),
+        },
+        {
+          key: 'sync', icon: 'check', tone: 'ok', label: t('atlas.dataUpdated'), value: synced,
+        },
+      ]
       return h('div', { className: 'ofm_overview' },
-        h(PageHeader, { space: t(space.label), title: t('atlas.overview'), description: t('atlas.overviewHint'), action }),
+        h(PageHeader, { title: t('atlas.overview'), description: t('atlas.overviewHint'), action }),
         h('dl', { className: 'ofm_statusband' },
           [
             [t('atlas.service'), h(Badge, { tone: status.tone, icon: status.icon }, status.label)],
@@ -10535,7 +10847,20 @@ window.__ModuleLoader__.load({
             [t('atlas.accountStatus'), account],
             [t('atlas.synced'), synced],
           ].map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value)))),
-        h(UsageBrief, { t, stats, navigate }),
+        h('div', { className: 'ofm_overviewgrid' },
+          h(UsageBrief, { t, stats, navigate }),
+          h('aside', { className: 'ofm_inspect', 'aria-label': t('atlas.inspect') },
+            h('header', null, h('h2', null, t('atlas.inspect'))),
+            h('div', { className: 'ofm_inspectlist' }, inspection.map(row => h('div', { className: 'ofm_inspectrow', key: row.key },
+              h('span', { className: 'ofm_inspecticon', 'data-tone': row.tone, 'aria-hidden': 'true' }, h(AtlasIcon, { name: row.icon })),
+              h('div', { className: 'ofm_inspecttext' },
+                h('span', { className: 'ofm_inspectlabel' }, row.label),
+                h('strong', { className: 'ofm_inspectvalue' }, row.value),
+                row.detail ? h('p', { className: 'ofm_inspectdetail' }, row.detail) : null)))),
+            h('p', { className: 'ofm_inspectdetail' }, t('atlas.inspectHint')),
+            h('div', { className: 'ofm_inspectfoot' },
+              h(AtlasButton, { variant: 'secondary', icon: 'sliders', onClick: () => navigate('settings', true) }, t('atlas.settings')),
+              h(AtlasButton, { variant: 'secondary', icon: 'link', onClick: () => navigate('eac', true) }, t('nav.tab.eac'))))),
         h(LaneLockBanner, { t, summary, busy }),
         data.settings?.enabled === false ? h(InlineNotice, { icon: 'alert', tone: 'warn', title: t('atlas.paused'),
           action: h(AtlasButton, { onClick: () => navigate('settings', true) }, t('atlas.settings')),
@@ -10553,22 +10878,28 @@ window.__ModuleLoader__.load({
       const days = (stats.data?.days ?? []).filter(row => row.day >= from && row.day <= through && Number.isFinite(row.total))
         .slice().sort((a, b) => a.day.localeCompare(b.day))
       const max = Math.max(1, ...days.map(row => row.total))
+      const total = days.reduce((sum, row) => sum + row.total, 0)
       const openUsage = h(AtlasButton, { icon: 'chevron', onClick: () => navigate('ledger', true) }, t('atlas.usageRecords'))
       return h('section', { className: 'ofm_usageview', 'aria-busy': stats.status === 'loading' || undefined, 'aria-label': t('atlas.usage') },
-        h('header', null, h('h2', null, t('atlas.usage')), h('p', null, t('atlas.usageHint'))),
+        h('header', null, h('h2', null, t('atlas.usage')), h('p', null, t('atlas.rangeSeven'))),
         stats.status === 'error' ? h(InlineNotice, { icon: 'alert', role: 'alert', tone: 'err', title: t('atlas.usageFailed'),
           action: h(AtlasButton, { variant: 'secondary', onClick: stats.reload }, t('retry')),
         }) : null,
         days.length > 0 ? h(Fragment, null,
+          h('p', { className: 'ofm_usagemeta' }, h('span', null, t('atlas.total')),
+            h('strong', { className: 'ofm_usagetotal' }, total.toLocaleString(languageTag(t))),
+            h('span', null, t('atlas.usageHint'))),
           h('ol', { className: 'ofm_usageplot', 'aria-label': t('atlas.usage') }, days.map(row => h('li', { key: row.day },
             h('strong', null, row.total.toLocaleString(languageTag(t))),
             h('i', { 'aria-hidden': 'true', style: { '--ofm-value': row.total / max } }),
             h('time', { dateTime: row.day }, row.day.slice(5))))),
-          h('div', null, openUsage))
+          h('div', { className: 'ofm_pagebaractions' }, openUsage))
           : stats.status === 'loading' && !stats.data ? h(Loading, { t, title: t('atlas.usageLoading') })
             : stats.status === 'error' ? null
               : h(PageState, { kind: 'empty', title: t('atlas.noHistory'), detail: t('atlas.noHistoryHint'),
-                action: h(AtlasButton, { icon: 'chevron', onClick: () => navigate('models', true) }, t('nav.tab.free')),
+                action: h('div', { className: 'ofm_pagebaractions' },
+                  h(AtlasButton, { variant: 'secondary', icon: 'chevron', onClick: () => navigate('models', true) }, t('nav.tab.free')),
+                  h(AtlasButton, { onClick: () => navigate('gateway', true) }, t('nav.tab.gateway'))),
               }))
     }
     function UsagePage({ t, data, stats, ctx }) {
@@ -10588,12 +10919,13 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'ofm_page' },
         h(LaneLockBanner, { t, summary, busy }),
         data.bun === false ? h(InlineNotice, { icon: 'alert', tone: 'warn', title: t('ext.bunMissing'), detail: t('ext.bunHint') }) : null,
-        h('div', { className: 'ofm_row' },
-          h(AtlasButton, { variant: 'primary', disabled: busy, busy: catalogBusy, onClick: refresh }, t('refresh')),
-          h(AtlasButton, { variant: 'secondary', disabled: busy, busy: catalogBusy, onClick: reprobe }, t('reprobe')),
-          catalogBusy || summary.status === 'loading' ? h('span', { role: 'status' }, t('probing')) : null),
-        h(Section, { title: t('section.models'), hint: t('section.modelsHint') },
-          h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'free', onApply: apply, busy })),
+        h('div', { className: 'ofm_pagebar' },
+          h('div', null, h('h2', null, t('section.models')), h('p', null, t('section.modelsHint'))),
+          h('div', { className: 'ofm_pagebaractions' },
+            h(AtlasButton, { variant: 'primary', disabled: busy, busy: catalogBusy, onClick: refresh }, t('refresh')),
+            h(AtlasButton, { variant: 'secondary', disabled: busy, busy: catalogBusy, onClick: reprobe }, t('reprobe')),
+            catalogBusy || summary.status === 'loading' ? h('span', { role: 'status' }, t('probing')) : null)),
+        h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'free', onApply: apply, busy }),
         h('details', { className: 'ofm_catalogpool' },
           h('summary', null, t('free.tankLabel')),
           h('div', { className: 'ofm_tankrow' },
@@ -10615,32 +10947,49 @@ window.__ModuleLoader__.load({
         h(Section, { title: t('section.forward'), hint: t('section.forwardHint') },
           h(Forward, { settings: data.settings, t, onApply: apply, busy })))
     }
-    function AtlasSettings({ t, data, apply, busy, language, selectLanguage, theme, selectTheme, motion, toggleMotion, effectsControl }) {
+    function AtlasSettings({ t, data, apply, busy, language, selectLanguage, theme, selectTheme, motion, toggleMotion, effects, toggleEffects }) {
       return h('div', { className: 'ofm_page' },
-        h('section', { className: 'ofm_appearance' },
-          h('h2', null, t('atlas.navigationSettings')),
-          selectLanguage ? h(Field, { label: t('atlas.language'), hint: t('atlas.languageHint') }, attrs => h(Select, {
-            ...attrs, value: language, onChange: event => selectLanguage(event.target.value),
-          }, h('option', { value: 'zh', lang: 'zh-CN' }, '简体中文'), h('option', { value: 'en', lang: 'en' }, 'English'))) : null,
-          h(Field, { label: t('atlas.theme') }, attrs => h(Select, {
-            ...attrs, value: theme, onChange: event => selectTheme(event.target.value),
-          }, h('option', { value: 'auto' }, t('atlas.themeAuto')), h('option', { value: 'light' }, t('atlas.themeLight')),
-          h('option', { value: 'dark' }, t('atlas.themeDark')))),
-          h('label', null, h('input', { type: 'checkbox', checked: motion, onChange: toggleMotion, 'aria-describedby': 'ofm-motion-hint' }), t('atlas.motion')),
-          h('p', { id: 'ofm-motion-hint', className: 'ofm_note' }, t('atlas.motionHint')),
-          effectsControl),
-        h(Section, { title: t('section.prefs'), hint: t('section.prefsHint') }, h(Preferences, { summary: data, t, onApply: apply, busy })),
-        h(Section, { title: t('section.egress'), hint: t('section.egressHint') }, h(Egress, { settings: data.settings, t, onApply: apply, busy })),
-        h(Section, { title: t('section.laneExits'), hint: t('section.laneExitsHint') }, h(LaneExits, { summary: data, t, onApply: apply, busy })))
+        h('p', { className: 'ofm_note' }, t('atlas.settingsPageHint')),
+        h('div', { className: 'ofm_settings' },
+          h(SettingsGroup, { label: t('atlas.navigationSettings') },
+            selectLanguage ? h(SettingsRow, { title: t('atlas.language'), hint: t('atlas.languageHint') },
+              h(Select, { 'aria-label': t('atlas.language'), value: language, onChange: event => selectLanguage(event.target.value) },
+                h('option', { value: 'zh', lang: 'zh-CN' }, '简体中文'), h('option', { value: 'en', lang: 'en' }, 'English'))) : null,
+            h(SettingsRow, { title: t('atlas.theme') },
+              h(Select, { 'aria-label': t('atlas.theme'), value: theme, onChange: event => selectTheme(event.target.value) },
+                h('option', { value: 'auto' }, t('atlas.themeAuto')), h('option', { value: 'light' }, t('atlas.themeLight')),
+                h('option', { value: 'dark' }, t('atlas.themeDark')))),
+            h(SettingsRow, { title: t('atlas.motion') },
+              h('label', { className: 'ofm_switchhit' },
+                h('input', { type: 'checkbox', checked: motion, onChange: toggleMotion, 'aria-label': t('atlas.motion') }))),
+            h(SettingsRow, { title: t('effects.enabled') },
+              h(Switch, { checked: effects, ariaLabel: t('effects.enabled'), onChange: toggleEffects })),
+            h('div', { className: 'ofm_groupfoot' }, h('span', null, t('atlas.motionHint')))),
+          h(SettingsGroup, { label: t('section.prefs') }, h(Preferences, { summary: data, t, onApply: apply, busy })),
+          h(SettingsGroup, { label: t('section.egress') },
+            h(Egress, { settings: data.settings, t, onApply: apply, busy }),
+            h('div', { className: 'ofm_groupfoot' }, h('span', null, t('section.egressHint')))),
+          h(SettingsGroup, { label: t('section.laneExits') },
+            h(LaneExits, { summary: data, t, onApply: apply, busy }),
+            h('div', { className: 'ofm_groupfoot' }, h('span', null, t('section.laneExitsHint'))))))
     }
     function AboutPage({ t, disclaimer, showDisclaimer }) {
       if (disclaimer.status === 'error') return h(PageState, { kind: 'error', title: t('loadFailed'),
         action: h(AtlasButton, { variant: 'secondary', onClick: disclaimer.reload }, t('retry')),
       })
       if (!disclaimer.data?.sections) return h(Loading, { t })
+      const copy = disclaimer.data
       return h('div', { className: 'ofm_page' },
-        h('p', null, disclaimer.data.intro),
-        h('div', null, h(AtlasButton, { onClick: showDisclaimer, variant: 'secondary' }, t('disclaimer.reopen'))))
+        h('div', { className: 'ofm_about' },
+          h('p', { className: 'ofm_pagesub' }, copy.intro),
+          h('div', { className: 'ofm_aboutmeta' },
+            h('span', null, t('disclaimer.version').replace('{n}', copy.version)),
+            h(AtlasButton, { onClick: showDisclaimer, variant: 'secondary' }, t('disclaimer.reopen'))),
+          h('nav', { className: 'ofm_aboutindex', 'aria-label': copy.title },
+            copy.sections.map(section => h('a', { key: section.id, href: '#disclaimer-' + section.id }, section.heading))),
+          copy.sections.map(section => h('section', { key: section.id, id: 'disclaimer-' + section.id, className: 'ofm_aboutsection' },
+            h('h2', null, section.heading),
+            h('p', null, section.body)))))
     }
     function renderWorkspace(props) {
       return h(WorkspacePage, { ...props,
@@ -11310,7 +11659,7 @@ window.__ModuleLoader__.load({
       useEffect(() => () => {
         if (host.parentNode !== null) host.parentNode.removeChild(host)
       }, [host])
-      return ReactDOM.createPortal(h('div', { className: 'ofm_scrim' },
+      return ReactDOM.createPortal(h('div', { className: 'ofm_scrim ofm_portal', lang: languageTag(t), 'data-theme': portalTheme() },
         h('div', { className: 'ofm_ann ofm_disclaimer', role: 'dialog', 'aria-modal': 'true', 'aria-label': copy.title },
           h('div', { className: 'ofm_annhead' },
             h('h2', { className: 'ofm_anntitle' }, copy.title),
