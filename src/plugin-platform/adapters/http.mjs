@@ -215,7 +215,7 @@ export function createHttpAdapter({ fetch: authorizedFetch, allowedOrigins = [],
           if (text) { try { body = JSON.parse(text) } catch { body = text } }
         } catch (readError) {
           if (timedOut || outerSignal?.aborted) throw readError
-          body = { code: 'invalid_response' }
+          body = null
         }
         throw mapAdapterError(failure('HTTP_STATUS_REJECTED'), {
           status, body, code: errorCodeOf(body), retryAfterMs: retryAfterMs(headers, now),

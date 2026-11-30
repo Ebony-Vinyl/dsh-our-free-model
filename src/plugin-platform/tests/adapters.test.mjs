@@ -85,6 +85,23 @@ test('adapter error mapping follows route status and response-code semantics', (
   }
 })
 
+test('adapter error codes and retry verdicts share normalized route semantics', () => {
+  const cases = [
+    [{ code: 'CANCELLED' }, { code: 'CANCELLED', kind: 'aborted', scope: 'request', retryable: false }],
+    [{ code: 'ETIMEDOUT' }, { code: 'TIMEOUT', kind: 'timeout', scope: 'transient', retryable: true }],
+    [{ code: 'TRUNCATED_STREAM' }, { code: 'STREAM_TRUNCATED', kind: 'upstream', scope: 'transient', retryable: true }],
+    [{ body: { error: { code: 'CANCELLED' } } }, { code: 'CANCELLED', kind: 'aborted', scope: 'request', retryable: false }],
+    [{ body: { error: { code: 'invalid_response' } } }, { code: 'INVALID_RESPONSE', kind: 'invalid_request', scope: 'request', retryable: false }],
+    [{ status: 401 }, { code: 'AUTH_EXPIRED', kind: 'auth', scope: 'account', retryable: false, status: 401 }],
+    [{ status: 429 }, { code: 'RATE_LIMITED', kind: 'rate_limit', scope: 'account', retryable: true, status: 429 }],
+    [{ code: 'content_blocked' }, { code: 'CONTENT_BLOCKED', kind: 'invalid_request', scope: 'request', retryable: false }],
+  ]
+  for (const [input, expected] of cases) {
+    const error = mapAdapterError(new Error('host detail'), input)
+    for (const [key, value] of Object.entries(expected)) assert.equal(error[key], value, `${input.code ?? input.status}: ${key}`)
+  }
+})
+
 test('HTTP adapter reads JSON, bytes, and bounded streams through the authorized port', async () => {
   const calls = []
   const http = createHttpAdapter({
@@ -120,6 +137,14 @@ test('HTTP adapter maps response failures and enforces the byte cap', async () =
   } })
   await assert.rejects(http.json('https://api.example/rate'), { code: 'RATE_LIMITED' })
   await assert.rejects(http.bytes('https://api.example/limited', { maxResponseBytes: 4 }), { code: 'INVALID_RESPONSE' })
+})
+
+test('HTTP error-body overflow preserves 401 and 429 status verdicts', async () => {
+  const http = createHttpAdapter({ allowedOrigins: ['https://api.example'], fetch: url => ({
+    status: Number(new URL(url).pathname.slice(1)), headers: {}, body: chunks('x'.repeat(1024 * 1024 + 1)),
+  }) })
+  await assert.rejects(http.json('https://api.example/401'), error => error.code === 'AUTH_EXPIRED' && error.status === 401 && error.kind === 'auth')
+  await assert.rejects(http.json('https://api.example/429'), error => error.code === 'RATE_LIMITED' && error.status === 429 && error.kind === 'rate_limit' && error.retryable)
 })
 
 test('HTTP adapter cancellation reaches the underlying response reader', async () => {
@@ -294,6 +319,18 @@ test('stream adapter rejects content-filter finishes in Chat and Responses', asy
 
   const jsonResponse = createStreamAdapter().fromJsonl(chunks('{"object":"response","status":"incomplete","incomplete_details":{"reason":"content_filter"}}\n'), { ...options, wire: 'openai-responses' })
   await assert.rejects(collect(jsonResponse), { code: 'CONTENT_BLOCKED' })
+})
+
+test('Responses nested authentication failures retain the route auth verdict', async () => {
+  const payload = { type: 'response.failed', response: { status: 'failed', error: { code: 'invalid_api_key', message: 'private provider detail' } } }
+  const wire = `event: response.failed\ndata: ${JSON.stringify(payload)}\n\n`
+  await assert.rejects(
+    collect(createStreamAdapter().fromSse(chunks(wire), {
+      wire: 'openai-responses', requestId: 'r-auth-failure',
+      accountRef: { packageId: 'sample', providerId: 'sample', accountId: 'a1' },
+    })),
+    error => error.code === 'AUTH_EXPIRED' && error.kind === 'auth' && error.scope === 'account' && error.retryable === false,
+  )
 })
 
 test('model normalization deduplicates IDs and retains vendor IDs and account scope', () => {

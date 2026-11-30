@@ -14,7 +14,8 @@ function finishReason(value) {
 function providerError(payload) {
   if (!record(payload)) return null
   if (payload.error !== undefined && payload.error !== null) return payload.error
-  if (['error', 'response.failed'].includes(payload.type) || payload.response?.status === 'failed') return payload
+  if (payload.type === 'response.failed' || payload.response?.status === 'failed') return payload.response?.error ?? payload
+  if (payload.type === 'error') return payload
   return null
 }
 
