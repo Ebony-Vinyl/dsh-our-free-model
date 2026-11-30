@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { measureModelTest, runModelTest, modelAvailability, readPerf, MODEL_TEST_TIMEOUT_MS } from '../src/model-test.js'
+import { measureModelTest, runModelTest, modelAvailability, perfFrom, readPerf, MODEL_TEST_TIMEOUT_MS } from '../src/model-test.js'
 import { createRuntimeStores, createModelRuntime, computeMembership } from '../src/core/runtime.js'
 import { createApiRoutes } from '../index.js'
 import { CODE } from '../src/http.js'
@@ -12,6 +12,18 @@ const text = value => ({ type: 'text-delta', text: value })
 const stop = { type: 'finish', reason: { kind: 'stop' } }
 async function* chunks(values) { yield* values }
 const answer = () => chunks([text('OK'), stop, { type: 'usage', usage: { outputTokens: 7 } }])
+
+test('perfFrom reads a quiet hour as no sample, not as a collapse', () => {
+  const hour = rate => ({ success_rate: rate })
+  const summary = rates => perfFrom({ success_rate: 96, recent_success_series: rates.map(hour) })
+  const quiet = summary([96, 0, 40])
+  assert.equal(quiet.settling, undefined)
+  assert.deepEqual(quiet.ticks, [96, 0, 40])
+  assert.equal(summary([0, 0]).settling, undefined)
+  const drop = summary([96, 40, null, 0, 96])
+  assert.equal(drop.settling, true)
+  assert.equal(drop.newest, 40)
+})
 
 // Validation and elapsed-time cases are based on PR #491, extended to cover cancellation and durable results.
 test('text test rejects empty, incomplete, reasoning-only and tool replies', async () => {

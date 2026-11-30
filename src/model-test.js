@@ -251,10 +251,9 @@ export function perfFrom(entry) {
 
   const series = Array.isArray(entry.recent_success_series) ? entry.recent_success_series : []
   const ticks = series.map(tickOf)
-  // Everything but the in-progress bucket. With a single bucket there is no
-  // complete hour to compare against, so the window rate stands unexamined.
-  const complete = ticks.slice(0, -1).filter(value => value !== null)
-  const reference = complete.length > 0 ? complete[complete.length - 1] : null
+  // The last hour is incomplete. Zero can also mean no traffic, so keep it
+  // in the chart but don't use it as evidence of a change of upstream.
+  const reference = ticks.slice(0, -1).findLast(value => value !== null && value > 0) ?? null
 
   // A window rate that disagrees violently with the recent complete hour
   // describes a window that spanned a change of upstream, not the model as it
