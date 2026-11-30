@@ -84,6 +84,32 @@ cargo test --manifest-path packages/desktop/src-tauri/Cargo.toml
 
 这些检查不能代替完整 NSIS 安装验收。对外发布前还需在没有系统 Node、使用新的用户数据目录的 Windows 环境安装，检查 WebView2、窗口按钮、托盘退出、重启和卸载；保留实际截图及结果。
 
+## Android 构建
+
+构建机需要：
+
+- Android SDK Platform 34 以上。
+- Java 17+（OpenJDK 或 Oracle JDK）。
+- Tauri Android CLI 插件已安装（`npm --prefix packages/desktop run tauri android`）。
+
+在仓库根目录执行：
+
+```bash
+npm ci
+npm --prefix packages/standalone ci
+node scripts/build-standalone-ui.mjs
+npm --prefix packages/desktop run build
+npm --prefix packages/desktop run tauri android build --release
+```
+
+Android 构建产物位于：
+
+```text
+packages/desktop/src-tauri/target/aarch64-linux-android/release/bundle/apk/*.apk
+```
+
+Android 图标和启动画面已配置在 `icons/android/res/` 中，包含所有密度（mdpi、hdpi、xhdpi、xxhdpi、xxxhdpi）的启动图标和启动画面。
+
 ## 回退
 
 先从托盘退出桌面程序，再安装已验证的旧版完整安装包；用户数据目录保留。也可以恢复使用独立服务 CLI。不要为回退删除数据锁或强杀未知进程，先确认原服务已经停止。

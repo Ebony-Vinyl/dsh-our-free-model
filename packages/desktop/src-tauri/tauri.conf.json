@@ -18,14 +18,21 @@
   "bundle": {
     "active": true,
     "targets": [
-      "nsis"
+      "nsis",
+      "dmg",
+      "zip"
     ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
-      "icons/icon.ico"
+      "icons/icon.ico",
+      "icons/android/res/mipmap-mdpi/ic_launcher.png",
+      "icons/android/res/mipmap-hdpi/ic_launcher.png",
+      "icons/android/res/mipmap-xhdpi/ic_launcher.png",
+      "icons/android/res/mipmap-xxhdpi/ic_launcher.png",
+      "icons/android/res/mipmap-xxxhdpi/ic_launcher.png"
     ],
     "windows": {
       "nsis": {
