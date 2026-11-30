@@ -1503,6 +1503,38 @@ await checkAsync('installStaged + verifyInstalled accept a good stage', async ()
   fs.rmSync(pkg, { recursive: true, force: true })
   fs.rmSync(stage, { recursive: true, force: true })
 })
+// A swap interrupted between copy and rename leaves `<file>.ofm-new` behind,
+// and listPackageFiles hides those names from every sweep — so a leftover for
+// a path the next release no longer writes would stay on disk for good.
+await checkAsync('installStaged sweeps swap leftovers from an interrupted install', async () => {
+  const pkg = makePackage(OLD)
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-stage-'))
+  for (const [rel, body] of Object.entries(newFiles)) {
+    const target = path.join(stage, rel)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, body)
+  }
+  // Remnants of a crash: one beside a file that is being replaced this time,
+  // one for a path this release no longer has at all, one in a subdirectory.
+  fs.writeFileSync(path.join(pkg, 'index.js.ofm-new'), 'half-written copy')
+  fs.writeFileSync(path.join(pkg, 'retired.js.ofm-new'), 'orphaned copy')
+  fs.mkdirSync(path.join(pkg, 'src'), { recursive: true })
+  fs.writeFileSync(path.join(pkg, 'src', 'old.js.ofm-old'), 'older remnant')
+  const manifest = parseManifest(newManifest)
+  await installStaged(stage, pkg, manifest.files.map(file => file.path))
+  const leftovers = []
+  const walk = dir => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) walk(path.join(dir, entry.name))
+      else if (entry.name.endsWith('.ofm-new') || entry.name.endsWith('.ofm-old')) leftovers.push(path.join(dir, entry.name))
+    }
+  }
+  walk(pkg)
+  assert.deepEqual(leftovers, [], 'no crash remnant survives a completed install')
+  verifyInstalled(pkg, manifest)
+  fs.rmSync(pkg, { recursive: true, force: true })
+  fs.rmSync(stage, { recursive: true, force: true })
+})
 
 function fixtureUpdater(pkg, data, runningVersion = OLD, processEpoch) {
   return new PluginUpdater({
