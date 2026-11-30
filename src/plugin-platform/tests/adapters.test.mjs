@@ -278,6 +278,121 @@ test('HTTP stream cancel returns while pending reader cleanup is still pending',
   assert.equal(unlockedBeforeCleanup, true, 'reader lock must be released before source cleanup settles')
 })
 
+test('HTTP stream body.return interrupts a pending read before source cleanup settles', async () => {
+  const cleanup = deferred()
+  const readStarted = deferred()
+  let cancelCalls = 0
+  const input = new ReadableStream({
+    pull() { readStarted.resolve() },
+    cancel() { cancelCalls++; return cleanup.promise },
+  }, { highWaterMark: 0 })
+  const http = createHttpAdapter({ allowedOrigins: ['https://api.example'], fetch: async () => ({ status: 200, headers: {}, body: input }) })
+  const response = await http.stream('https://api.example/stream')
+  const pendingRead = response.body.next()
+  pendingRead.catch(() => {})
+  await readStarted.promise
+  const pendingReturn = response.body.return()
+
+  const returnOutcome = await beforeDeadline(pendingReturn)
+  const readOutcome = await beforeDeadline(pendingRead)
+  const repeatedCloseOutcomes = await Promise.all([
+    beforeDeadline(response.body.return()),
+    beforeDeadline(response.cancel()),
+  ])
+  const unlockedBeforeCleanup = !input.locked
+  const cancelCallsBeforeCleanup = cancelCalls
+  cleanup.resolve()
+  await response.cancel()
+  await Promise.allSettled([pendingReturn, pendingRead])
+
+  assert.equal(returnOutcome.kind, 'resolved', 'body.return() must not wait behind next()')
+  assert.equal(returnOutcome.value.done, true)
+  assert.ok(repeatedCloseOutcomes.every(outcome => outcome.kind === 'resolved'), 'repeated close calls must settle immediately')
+  assert.equal(readOutcome.kind, 'rejected')
+  assert.equal(readOutcome.error.code, 'CANCELLED')
+  assert.equal(unlockedBeforeCleanup, true, 'body.return() must release the reader before source cleanup settles')
+  assert.equal(cancelCallsBeforeCleanup, 1, 'closing the body must start source cleanup exactly once')
+})
+
+test('HTTP stream external abort closes a paused body and releases its reader', async () => {
+  const cleanup = deferred()
+  const cancelStarted = deferred()
+  let cancelCalls = 0
+  const input = new ReadableStream({
+    start(controller) { controller.enqueue(Buffer.from('first')) },
+    cancel() { cancelCalls++; cancelStarted.resolve(); return cleanup.promise },
+  })
+  const controller = new AbortController()
+  const http = createHttpAdapter({ allowedOrigins: ['https://api.example'], fetch: async () => ({ status: 200, headers: {}, body: input }) })
+  const response = await http.stream('https://api.example/stream', { signal: controller.signal })
+  assert.deepEqual(Buffer.from((await response.body.next()).value).toString(), 'first')
+
+  controller.abort()
+  const cleanupOutcome = await beforeDeadline(cancelStarted.promise)
+  const unlockedBeforeCleanup = !input.locked
+  const pendingNext = response.body.next()
+  pendingNext.catch(() => {})
+  const nextOutcome = await beforeDeadline(pendingNext)
+  const returnOutcome = await beforeDeadline(response.body.return())
+  cleanup.resolve()
+  await response.cancel()
+  await pendingNext.catch(() => {})
+
+  assert.equal(nextOutcome.kind, 'rejected')
+  assert.equal(nextOutcome.error.code, 'CANCELLED')
+  assert.equal(cleanupOutcome.kind, 'resolved', 'external abort must start cleanup while the consumer is paused')
+  assert.equal(unlockedBeforeCleanup, true)
+  assert.equal(returnOutcome.kind, 'resolved')
+  assert.equal(returnOutcome.value.done, true)
+  assert.equal(cancelCalls, 1)
+})
+
+test('HTTP stream body.return before its first next still cancels the source', async () => {
+  const cleanup = deferred()
+  const cancelStarted = deferred()
+  let cancelCalls = 0
+  const input = new ReadableStream({ cancel() { cancelCalls++; cancelStarted.resolve(); return cleanup.promise } })
+  const http = createHttpAdapter({ allowedOrigins: ['https://api.example'], fetch: async () => ({ status: 200, headers: {}, body: input }) })
+  const response = await http.stream('https://api.example/stream')
+
+  const returnOutcome = await beforeDeadline(response.body.return())
+  const cleanupOutcome = await beforeDeadline(cancelStarted.promise)
+  const unlockedBeforeCleanup = !input.locked
+  cleanup.resolve()
+  await response.cancel()
+
+  assert.equal(returnOutcome.kind, 'resolved')
+  assert.equal(returnOutcome.value.done, true)
+  assert.equal(cleanupOutcome.kind, 'resolved')
+  assert.equal(unlockedBeforeCleanup, true)
+  assert.equal(cancelCalls, 1)
+})
+
+test('HTTP stream cancellation cleans a response that arrives in the abort race', async () => {
+  const cleanup = deferred()
+  const cancelStarted = deferred()
+  let cancelCalls = 0
+  const input = new ReadableStream({ cancel() { cancelCalls++; cancelStarted.resolve(); return cleanup.promise } })
+  const controller = new AbortController()
+  const http = createHttpAdapter({ allowedOrigins: ['https://api.example'], fetch: () => {
+    queueMicrotask(() => controller.abort())
+    return Promise.resolve({ status: 200, headers: {}, body: input })
+  } })
+
+  const pendingRequest = http.stream('https://api.example/stream', { signal: controller.signal })
+  const requestOutcome = await beforeDeadline(pendingRequest)
+  const cleanupOutcome = await beforeDeadline(cancelStarted.promise)
+  const unlockedBeforeCleanup = !input.locked
+  cleanup.resolve()
+  await pendingRequest.catch(() => {})
+
+  assert.equal(requestOutcome.kind, 'rejected')
+  assert.equal(requestOutcome.error.code, 'CANCELLED')
+  assert.equal(cleanupOutcome.kind, 'resolved', 'the late response must be cleaned up after cancellation wins')
+  assert.equal(unlockedBeforeCleanup, true)
+  assert.equal(cancelCalls, 1)
+})
+
 test('stream adapter emits late usage before finish and uses consumer-recognized reasons', async () => {
   const options = { requestId: 'r-late-usage', accountRef: { packageId: 'sample', providerId: 'sample', accountId: 'a1' } }
   const lateUsageWire = [

@@ -164,7 +164,7 @@ export function createHttpAdapter({ fetch: authorizedFetch, allowedOrigins = [],
     if (!/^[A-Z]{1,16}$/.test(method)) throw mapAdapterError(failure('invalid_request'))
 
     const controller = new AbortController()
-    let timer, timedOut = false, finalized = false, response, responseCleanupStarted = false
+    let timer, timedOut = false, finalized = false, response, responseCleanupStarted = false, stopStream
     const outerSignal = options.signal
     const onAbort = () => controller.abort()
     const cleanup = () => {
@@ -175,13 +175,14 @@ export function createHttpAdapter({ fetch: authorizedFetch, allowedOrigins = [],
       controller.signal.removeEventListener('abort', onControllerAbort)
     }
     const cancelResponse = () => {
+      if (!response) { cleanup(); return }
       if (responseCleanupStarted) { cleanup(); return }
       responseCleanupStarted = true
       try { Promise.resolve(response?.cancel?.()).catch(() => {}) } catch { /* Cancellation is best effort. */ }
       try { Promise.resolve(response?.body?.cancel?.()).catch(() => {}) } catch { /* Cancellation is best effort. */ }
       cleanup()
     }
-    const onControllerAbort = () => cancelResponse()
+    const onControllerAbort = () => { stopStream?.(); cancelResponse() }
     if (outerSignal?.aborted) throw mapAdapterError(failure('aborted'))
     outerSignal?.addEventListener('abort', onAbort, { once: true })
     controller.signal.addEventListener('abort', onControllerAbort, { once: true })
@@ -204,6 +205,7 @@ export function createHttpAdapter({ fetch: authorizedFetch, allowedOrigins = [],
         ])).catch(() => {})
         throw error
       }
+      if (controller.signal.aborted) throw failure(timedOut ? 'timeout' : 'aborted')
       if (!response || !Number.isInteger(response.status)) throw failure('HTTP_RESPONSE_INVALID')
       const status = response.status
       const headers = headersToRecord(response.headers)
@@ -226,8 +228,8 @@ export function createHttpAdapter({ fetch: authorizedFetch, allowedOrigins = [],
       }
 
       if (responseType === 'stream') {
-        let consumed = false
-        const body = (async function* () {
+        let streamFinished = false, closed = false, closing
+        const inner = (async function* () {
           let total = 0
           try {
             for await (const chunk of responseChunks(response.body, controller.signal)) {
@@ -235,20 +237,45 @@ export function createHttpAdapter({ fetch: authorizedFetch, allowedOrigins = [],
               if (total > maxResponseBytes) throw failure('HTTP_RESPONSE_TOO_LARGE')
               yield chunk
             }
-            consumed = true
           } catch (error) {
             if (timedOut) throw mapAdapterError(error, { code: 'timeout' })
             if (outerSignal?.aborted) throw mapAdapterError(error, { code: 'aborted' })
             if (error.code === 'HTTP_RESPONSE_TOO_LARGE') throw mapAdapterError(error, { code: 'invalid_response' })
             throw mapAdapterError(error)
           } finally {
+            streamFinished = true
             await cancelResponse()
           }
         })()
+        const stopInner = () => closing ??= inner.return().catch(() => {})
+        stopStream = stopInner
         const cancel = async () => {
-          if (!consumed) controller.abort()
-          try { await body.return?.() } catch { /* The consumer may already have observed cancellation. */ }
+          const shouldAbort = !closed && !streamFinished
+          closed = true
+          if (shouldAbort) controller.abort()
+          await stopInner()
           cancelResponse()
+        }
+        const abortedError = () => mapAdapterError(failure(timedOut ? 'timeout' : 'aborted'))
+        const body = {
+          [Symbol.asyncIterator]() { return this },
+          async next() {
+            if (closed) return { done: true, value: undefined }
+            try {
+              if (controller.signal.aborted) throw abortedError()
+              const part = await inner.next()
+              if (controller.signal.aborted) throw abortedError()
+              if (part.done) closed = true
+              return part
+            } catch (error) {
+              closed = true
+              throw error
+            }
+          },
+          async return(value) {
+            await cancel()
+            return { done: true, value }
+          },
         }
         return { status, headers, body, cancel }
       }
