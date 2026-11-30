@@ -35,7 +35,7 @@ export function stageDesktopService(destination) {
   fs.writeFileSync(path.join(destination, 'package.json'), JSON.stringify({ private: true, type: 'module' }) + '\n')
 }
 
-export async function prepareDesktop({ nodeExecutable = process.execPath, nodeLicense = process.env.OFM_DESKTOP_NODE_LICENSE, platform = process.platform } = {}) {
+export async function prepareDesktop({ nodeExecutable = process.execPath, nodeLicense = process.env.OFM_DESKTOP_NODE_LICENSE, platform = process.env.TAURI_ENV_PLATFORM === 'android' ? 'android' : process.platform } = {}) {
   if (platform !== 'win32' && platform !== 'darwin' && platform !== 'android' && platform !== 'linux') {
     throw new Error('当前桌面安装包只支持 Windows、macOS、Android 和 Linux')
   }
@@ -43,6 +43,8 @@ export async function prepareDesktop({ nodeExecutable = process.execPath, nodeLi
   fs.rmSync(resourceDirectory, { recursive: true, force: true })
   stageDesktopService(path.join(resourceDirectory, 'service'))
   if (platform === 'android') {
+    // bundle.resources 仍声明了 runtime/，保留空目录避免打包时路径缺失。
+    fs.mkdirSync(path.join(resourceDirectory, 'runtime'), { recursive: true })
     console.log('Android 资源已生成：仅包含服务文件；Node 由 OFM_NODE_PATH 指定')
     return
   }

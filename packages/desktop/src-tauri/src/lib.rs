@@ -109,6 +109,7 @@ fn show_main(app: &tauri::AppHandle, address: &str) -> tauri::Result<()> {
     Ok(())
 }
 
+#[cfg(desktop)]
 fn show_existing(app: &tauri::AppHandle) {
     if let Some(window) = app
         .get_webview_window("main")
@@ -121,6 +122,7 @@ fn show_existing(app: &tauri::AppHandle) {
     }
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
     // 单实例插件在 Android 上为空实现，桌面端之外不注册。

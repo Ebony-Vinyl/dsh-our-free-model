@@ -88,7 +88,7 @@ cargo test --manifest-path packages/desktop/src-tauri/Cargo.toml
 
 构建机需要：
 
-- Android SDK Platform 35、Build Tools 35、NDK 27 及对应的 `ANDROID_HOME`/`NDK_HOME`。
+- Android SDK Platform 37（`android-37.0`）、Build Tools 36+、NDK 27 及对应的 `ANDROID_HOME`/`NDK_HOME`（生成的 Gradle 工程使用 `compileSdk`/`targetSdk` 37）。
 - Java 21+（OpenJDK 或 Oracle JDK）。
 - Rust Android 目标：`rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`。
 - Tauri CLI（根目录 `npm ci` 会安装 `@tauri-apps/cli`）。
@@ -114,7 +114,20 @@ npx tauri android build --ci --apk --target aarch64
 Android 构建产物位于：
 
 ```text
-packages/desktop/src-tauri/target/aarch64-linux-android/release/bundle/apk/*.apk
+packages/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+```
+
+`tauri android build --apk` 生成的是未签名 release APK，安装前需要签名（也可以按 Tauri 文档配置 `keystore.properties` 交给 Gradle 签名）。以调试密钥为例：
+
+```bash
+keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android \
+  -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+  -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+$ANDROID_HOME/build-tools/37.0.0/zipalign -p -f 4 \
+  app-universal-release-unsigned.apk app-aligned.apk
+$ANDROID_HOME/build-tools/37.0.0/apksigner sign \
+  --ks ~/.android/debug.keystore --ks-pass pass:android --key-pass pass:android \
+  --ks-key-alias androiddebugkey --out app-release.apk app-aligned.apk
 ```
 
 `icons/android/res/` 保留了所有密度（mdpi、hdpi、xhdpi、xxhdpi、xxxhdpi）的启动图标与启动画面素材，供需要自定义原生启动画面时复制到生成的 Gradle 工程使用。
