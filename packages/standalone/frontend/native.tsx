@@ -129,22 +129,40 @@ function NativeAccountPanel({ channel, account, host, onChanged, onLogin }: { ch
   const [actionValues, setActionValues] = useState<Record<string, any>>({})
   const live = useRef(true), lock = useRef(false), pending = useRef<AbortController | undefined>(undefined)
   const available = account.enabled && account.state === 'ready'
+  const [modelState, setModelState] = useState<'loading' | 'ready' | 'empty' | 'error' | 'unavailable'>(available ? 'loading' : 'unavailable')
+  const [modelError, setModelError] = useState('')
   useEffect(() => { setLabel(account.label); setSelected(account.modelAllowlist ?? []); setMode(account.modelAllowlist?.length ? 'selected' : 'all') }, [account.revision])
   useEffect(() => {
     const controller = new AbortController(); pending.current = controller
-    if (available) void call<NativeModel[]>(channel, 'models.list', { accountRef: account.accountRef }, controller.signal).then(value => { if (live.current && !controller.signal.aborted) setModels(value) }).catch(reason => { if (live.current && !controller.signal.aborted) setError(failureMessage(reason)) })
+    if (available) {
+      setModelState('loading'); setModelError('')
+      void call<NativeModel[]>(channel, 'models.list', { accountRef: account.accountRef }, controller.signal)
+        .then(value => {
+          if (!Array.isArray(value)) throw new Error('NATIVE_MODELS_RESPONSE_INVALID')
+          if (live.current && !controller.signal.aborted) { setModels(value); setModelState(value.length ? 'ready' : 'empty') }
+        })
+        .catch(reason => { if (live.current && !controller.signal.aborted) { setModelError(failureMessage(reason)); setModelState('error') } })
+    } else setModelState('unavailable')
     return () => { live.current = false; controller.abort(); pending.current?.abort() }
   }, [])
   const run = async (operation: string, job: (signal: AbortSignal) => Promise<any>, options: { changed?: boolean; success?: string } = {}) => {
     if (lock.current) return
     lock.current = true; setBusy(operation); setError(''); setMessage(''); setConfirm(undefined)
+    if (operation === 'models') { setModelError(''); setModelState('loading') }
     const controller = new AbortController(); pending.current = controller
+    let jobCompleted = false
     try {
       await job(controller.signal)
       if (!live.current || controller.signal.aborted) return
+      jobCompleted = true
       setMessage(options.success ?? text('操作完成', 'Operation completed'))
       if (options.changed) await onChanged()
-    } catch (reason) { if (live.current && !controller.signal.aborted) setError(failureMessage(reason)) }
+    } catch (reason) {
+      if (live.current && !controller.signal.aborted) {
+        if (operation === 'models' && !jobCompleted) { setModelError(failureMessage(reason)); setModelState('error') }
+        else setError(failureMessage(reason))
+      }
+    }
     finally { if (live.current) { lock.current = false; setBusy('') } }
   }
   const update = (patch: object) => run('save', signal => call(channel, 'accounts.update', { accountRef: account.accountRef, patch: { expectedRevision: account.revision, ...patch } }, signal), { changed: true })
@@ -154,10 +172,13 @@ function NativeAccountPanel({ channel, account, host, onChanged, onLogin }: { ch
     <div className="native-account-settings"><label className="native-field"><span>{text('账户名称', 'Account name')}</span><Input value={label} maxLength={128} disabled={!!busy} onChange={event => setLabel(event.target.value)} /></label><Button variant="outline" disabled={!!busy || !label.trim() || label === account.label} onClick={() => void update({ label: label.trim() })}>{text('保存名称', 'Save name')}</Button></div>
     <div className="native-actions"><Button variant="outline" disabled={!!busy} onClick={() => void update({ enabled: !account.enabled })}>{account.enabled ? text('停用账户', 'Disable account') : text('启用账户', 'Enable account')}</Button><Button variant="outline" disabled={!!busy || !account.enabled} onClick={onLogin}>{text('重新登录', 'Sign in again')}</Button><Button variant="outline" disabled={!!busy || !account.enabled || account.state === 'logged-out'} onClick={() => void run('refresh', signal => call(channel, 'accounts.refresh', { accountRef: account.accountRef, expectedRevision: account.revision }, signal), { changed: true })}>{text('刷新授权', 'Refresh authorization')}</Button><Button variant="ghost" disabled={!!busy || account.state === 'logged-out'} onClick={() => setConfirm('logout')}>{text('退出登录', 'Sign out')}</Button><Button variant="ghost" disabled={!!busy} onClick={() => setConfirm('remove')}>{text('移除账户', 'Remove account')}</Button></div>
     {confirm && <div className="native-confirm" role="alert"><p>{confirm === 'remove' ? text('从本机移除此账户及其凭据？此操作不能撤销。', 'Remove this account and its credentials from this machine? This cannot be undone.') : text('退出后本机凭据会被撤销，需要重新登录才能调用。', 'Signing out revokes local credentials. Sign in again to make requests.')}</p><Button onClick={() => void run(confirm, signal => call(channel, `accounts.${confirm}`, { accountRef: account.accountRef, expectedRevision: account.revision }, signal), { changed: true })}>{text('确认', 'Confirm')}</Button><Button variant="ghost" onClick={() => setConfirm(undefined)}>{text('取消', 'Cancel')}</Button></div>}
-    <section className="native-models"><div className="native-section-heading"><div><h3>{text('账户模型', 'Account models')}</h3><p>{text('模型列出不代表已通过真实调用。测试经过统一路由，可能选择同渠道的其他就绪账户。', 'A listing does not confirm a live request. Tests use the shared route and may select another ready account in this channel.')}</p></div><Button variant="outline" disabled={!!busy || !available} onClick={() => void run('models', async signal => { const value = await call<NativeModel[]>(channel, 'models.refresh', { accountRef: account.accountRef }, signal); if (!signal.aborted) setModels(value) }, { changed: true })}><RefreshCw size={14} />{text('刷新模型', 'Refresh models')}</Button></div>
+    <section className="native-models" aria-busy={modelState === 'loading'}><div className="native-section-heading"><div><h3>{text('账户模型', 'Account models')}</h3><p>{text('模型列出不代表已通过真实调用。测试经过统一路由，可能选择同渠道的其他就绪账户。', 'A listing does not confirm a live request. Tests use the shared route and may select another ready account in this channel.')}</p></div><Button variant="outline" disabled={!!busy || !available} onClick={() => void run('models', async signal => { const value = await call<NativeModel[]>(channel, 'models.refresh', { accountRef: account.accountRef }, signal); if (!Array.isArray(value)) throw new Error('NATIVE_MODELS_RESPONSE_INVALID'); if (!signal.aborted) { setModels(value); setModelState(value.length ? 'ready' : 'empty') } }, { changed: true })}><RefreshCw size={14} />{text('刷新模型', 'Refresh models')}</Button></div>
       <div className="native-actions"><label><input type="radio" name="native-model-mode" checked={mode === 'all'} disabled={!!busy} onChange={() => setMode('all')} /> {text('全部模型（包括以后新增）', 'All models, including future additions')}</label><label><input type="radio" name="native-model-mode" checked={mode === 'selected'} disabled={!!busy} onChange={() => setMode('selected')} /> {text('仅所选模型', 'Selected models only')}</label></div>
       {mode === 'selected' && selected.length === 0 && <p className="native-note">{text('请至少选择一个模型；如需停用所有模型，请停用账户。', 'Select at least one model; disable the account to stop all requests.')}</p>}
-      {models.length === 0 && <p>{available ? text('尚无模型，请刷新或查看渠道错误。', 'No models yet. Refresh or check the channel error.') : text('账户就绪并启用后可读取模型。', 'Enable a ready account to load its models.')}</p>}
+      {modelState === 'loading' && <p className="native-note" role="status">{text('正在读取此账户的模型…', 'Loading models for this account…')}</p>}
+      {modelState === 'unavailable' && <p className="native-note" role="status">{text('账户就绪并启用后可读取模型。', 'Enable a ready account to load its models.')}</p>}
+      {modelState === 'empty' && <p className="native-note" role="status">{text('此账户当前没有可用模型。可刷新后重试。', 'This account has no available models. Refresh to try again.')}</p>}
+      {modelState === 'error' && <p className="native-error" role="alert"><CircleAlert size={15} />{text('读取此账户的模型失败：', 'Could not load this account’s models: ')}{modelError}</p>}
       {models.map(model => <div className="native-model-row" key={model.id}><label><input type="checkbox" checked={mode === 'all' || selected.includes(model.id) || !!model.upstreamId && selected.includes(model.upstreamId)} disabled={!!busy || mode === 'all'} onChange={event => setSelected(current => event.target.checked ? [...new Set([...current, model.id])] : current.filter(id => id !== model.id && id !== model.upstreamId))} /><span><strong>{model.name ?? model.id}</strong><code>{model.id}</code><small>{model.operationKinds.join(' · ')}{model.contextWindow ? ` · ${model.contextWindow.toLocaleString()} context` : ''}</small></span></label><Button variant="ghost" disabled={!!busy || !available || !model.operationKinds.includes('chat') || !!account.modelAllowlist?.length && !account.modelAllowlist.includes(model.id) && !(model.upstreamId && account.modelAllowlist.includes(model.upstreamId))} onClick={() => void run('test', async signal => { setResult(undefined); const value = await host.testModel(publicModelId(channel, model), signal); if (!signal.aborted) setResult(value) }, { success: text('调用已完成', 'Request completed') })}>{text('测试调用', 'Test request')}</Button></div>)}
       <div className="native-actions"><Button disabled={!!busy || mode === 'selected' && selected.length === 0} onClick={() => void update({ modelAllowlist: mode === 'all' ? [] : selected })}>{text('保存模型选择', 'Save model selection')}</Button><Button variant="ghost" onClick={() => host.navigate('models')}>{text('打开模型总览', 'Open model catalog')}<ArrowRight size={14} /></Button></div>
       {result && <div className="native-test-result" role="status"><strong>{result.ok ? text('调用成功', 'Request succeeded') : text('调用失败', 'Request failed')}</strong><pre>{result.text}</pre><small>{result.latencyMs} ms</small></div>}
