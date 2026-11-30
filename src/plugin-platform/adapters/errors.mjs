@@ -5,6 +5,7 @@ const DIRECT_CODES = new Map([
   ['timeout', 'TIMEOUT'], ['etimedout', 'TIMEOUT'],
   ['stream_cut', 'STREAM_TRUNCATED'], ['stream_truncated', 'STREAM_TRUNCATED'], ['truncated_stream', 'STREAM_TRUNCATED'], ['eof', 'STREAM_TRUNCATED'],
   ['network_denied', 'NETWORK_DENIED'], ['native_network_grant_required', 'NETWORK_DENIED'],
+  ['content_blocked', 'CONTENT_BLOCKED'],
   ['invalid_protocol_frame', 'INVALID_RESPONSE'], ['invalid_response', 'INVALID_RESPONSE'], ['sse_jsonl_invalid', 'INVALID_RESPONSE'],
 ])
 

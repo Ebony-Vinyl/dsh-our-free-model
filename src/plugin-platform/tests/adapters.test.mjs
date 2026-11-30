@@ -247,6 +247,55 @@ test('stream adapter emits late usage before finish and uses consumer-recognized
   assert.equal(toolEvents.at(-1).reason, 'tool_calls')
 })
 
+test('stream adapter rejects cross-wire DONE markers but accepts OpenAI Chat DONE', async () => {
+  const options = { requestId: 'r-done', accountRef: { packageId: 'sample', providerId: 'sample', accountId: 'a1' } }
+  for (const wire of ['anthropic-messages', 'openai-responses']) {
+    const seen = []
+    await assert.rejects((async () => {
+      for await (const event of createStreamAdapter().fromSse(chunks('data: [DONE]\n\n'), { ...options, wire })) seen.push(event)
+    })(), { code: 'INVALID_RESPONSE' })
+    assert.equal(seen.some(event => event.type === 'finish'), false, `${wire} must not accept the OpenAI Chat terminator`)
+  }
+
+  const openAi = await collect(createStreamAdapter().fromSse(chunks(
+    'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n',
+    'data: [DONE]\n\n',
+  ), options))
+  assert.deepEqual(openAi.map(event => event.type), ['text', 'finish'])
+})
+
+test('stream adapter rejects content-filter finishes in Chat and Responses', async () => {
+  const options = { requestId: 'r-filter', accountRef: { packageId: 'sample', providerId: 'sample', accountId: 'a1' } }
+  const cases = [
+    {
+      wire: 'openai-chat',
+      input: chunks(
+        'data: {"choices":[{"delta":{"content":"partial"}}]}\n\n',
+        'data: {"choices":[{"delta":{},"finish_reason":"content_filter"}]}\n\n',
+      ),
+    },
+    {
+      wire: 'openai-responses',
+      input: chunks('event: response.incomplete\ndata: {"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"content_filter"}}}\n\n'),
+    },
+  ]
+  for (const sample of cases) {
+    const seen = []
+    let observed
+    try {
+      for await (const event of createStreamAdapter().fromSse(sample.input, { ...options, wire: sample.wire })) seen.push(event)
+    } catch (error) { observed = error }
+    assert.equal(observed?.code, 'CONTENT_BLOCKED', `${sample.wire} must report content blocking`)
+    assert.equal(observed?.kind, 'invalid_request')
+    assert.equal(observed?.scope, 'request')
+    assert.equal(observed?.retryable, false)
+    assert.equal(seen.some(event => event.type === 'finish'), false)
+  }
+
+  const jsonResponse = createStreamAdapter().fromJsonl(chunks('{"object":"response","status":"incomplete","incomplete_details":{"reason":"content_filter"}}\n'), { ...options, wire: 'openai-responses' })
+  await assert.rejects(collect(jsonResponse), { code: 'CONTENT_BLOCKED' })
+})
+
 test('model normalization deduplicates IDs and retains vendor IDs and account scope', () => {
   const accountRef = { packageId: 'sample', providerId: 'sample', accountId: 'a1' }
   const models = normalizeModels({ data: [

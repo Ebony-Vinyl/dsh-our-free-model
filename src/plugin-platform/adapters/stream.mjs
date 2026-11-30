@@ -18,6 +18,16 @@ function providerError(payload) {
   return null
 }
 
+function contentFilterReason(payload, wire) {
+  if (wire === 'openai-chat') {
+    return payload.choices?.some(choice => String(choice?.finish_reason ?? '').toLowerCase() === 'content_filter') === true
+  }
+  if (wire !== 'openai-responses') return false
+  const response = payload.type === 'response.incomplete' ? payload.response
+    : payload.object === 'response' && payload.status === 'incomplete' ? payload : null
+  return String(response?.incomplete_details?.reason ?? '').toLowerCase() === 'content_filter'
+}
+
 function errorCode(error) {
   if (!record(error)) return undefined
   return error.code ?? error.type
@@ -58,8 +68,8 @@ export function createStreamAdapter({ now = Date.now } = {}) {
       for await (const frame of frames) {
         const raw = format === 'jsonl' ? frame : frame.data
         if (raw === '[DONE]') {
-          const events = wire === 'openai-chat' ? decoder.feed('[DONE]') : decoder.finish('stop')
-          yield* emit(events)
+          if (wire !== 'openai-chat') throw mapAdapterError(new Error('unexpected stream terminator'), { code: 'invalid_response' })
+          yield* emit(decoder.feed('[DONE]'))
           break
         }
         let payload
@@ -72,6 +82,9 @@ export function createStreamAdapter({ now = Date.now } = {}) {
             code: errorCode(upstreamError) ?? errorCode(payload),
             body: payload,
           })
+        }
+        if (contentFilterReason(payload, wire)) {
+          throw mapAdapterError(new Error('content blocked'), { code: 'content_blocked' })
         }
         let events
         try { events = decoder.feed(payload, format === 'sse' ? frame.event : undefined) }
