@@ -210,7 +210,8 @@ export function createHttpAdapter({ fetch: authorizedFetch, allowedOrigins = [],
       const status = response.status
       const headers = headersToRecord(response.headers)
       const declared = Number(headers['content-length'])
-      const exceeds = maximumBytes => Number.isFinite(declared) && declared > maximumBytes
+      const encoding = String(headers['content-encoding'] ?? 'identity').trim().toLowerCase()
+      const exceeds = maximumBytes => encoding === 'identity' && Number.isFinite(declared) && declared > maximumBytes
 
       if (status < 200 || status >= 300) {
         const diagnosticCap = Math.min(maxResponseBytes, 1024 * 1024)

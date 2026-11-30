@@ -35,7 +35,18 @@ async function privateFetch(packageId, origins, url, options = {}, hostNetwork =
  * embedding host, never accepted from package config or an HTTP/RPC body.
  * Optional native applications remain explicitly unavailable until configured;
  * no successful receipt or account is synthesized to make activation succeed. */
-export function productionFactoryOptions({ packageId, manifest, common, directory, integrations = {}, helpers = {} }) {
+export function productionFactoryOptions({ packageId, manifest, common, transportOptions = {}, directory, integrations = {}, helpers = {} }) {
+  const {
+    network: commonNetwork,
+    environment: commonEnvironment,
+    resolveNetwork: commonResolveNetwork,
+    ...packageCommon
+  } = common
+  const hostNetwork = {
+    network: transportOptions.network ?? commonNetwork,
+    environment: transportOptions.environment ?? commonEnvironment,
+    resolveNetwork: transportOptions.resolveNetwork ?? commonResolveNetwork,
+  }
   const integrationOptions = integrations[packageId] ?? {}
   if (!integrationOptions || typeof integrationOptions !== 'object' || Array.isArray(integrationOptions)) fail('NATIVE_HOST_PORTS_INVALID')
   const clock = common.clock, authPorts = common.authPorts
@@ -53,11 +64,7 @@ export function productionFactoryOptions({ packageId, manifest, common, director
   const scopedFetch = async (url, options = {}) => {
     const target = new URL(url)
     if (!manifest.permissions.network.includes(target.origin) || !httpOrigins.includes(target.origin)) fail('NATIVE_NETWORK_GRANT_REQUIRED')
-    return privateFetch(packageId, httpOrigins, target.href, options, {
-      network: common.network,
-      environment: common.environment,
-      resolveNetwork: common.resolveNetwork,
-    })
+    return privateFetch(packageId, httpOrigins, target.href, options, hostNetwork)
   }
   // This wrapper receives only the same manifest-scoped fetch capability used
   // by reviewed host ports; adapters cannot add origins to the host grant.
@@ -119,7 +126,7 @@ export function productionFactoryOptions({ packageId, manifest, common, director
   if (packageId === 'sap-aicore') return { authPorts, clock, sapPort: {
     exchange: delegate('sapPort', 'exchange'), discover: delegate('sapPort', 'discover'), requestStream: delegate('sapPort', 'requestStream'),
   }, ...configured }
-  return { ...common, ...configured, adapters }
+  return { ...packageCommon, ...configured, adapters }
 }
 
 /** Hostless PowerContext uses its reviewed request contract, not a fabricated

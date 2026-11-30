@@ -6,6 +6,7 @@ import net from 'node:net'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { gzipSync } from 'node:zlib'
 import { productionFactoryOptions, powerContextHost } from '../production-ports.mjs'
 import { readProductionBundle, writeProductionBundleArchive, defaultProductionBundleRoot } from '../production-bundle.mjs'
 import * as powercontext from '../../../../ofm-extensions/packages/middleware-powercontext/protocol.mjs'
@@ -64,16 +65,53 @@ test('PowerContext bridge recalls over real loopback HTTP and keeps remote and c
   assert.throws(() => powerContextHost(powercontext, { configuration: { serverUrl: 'https://ungranted.invalid' }, approvedOrigins: [] }), /NATIVE_NETWORK_GRANT_REQUIRED/)
 })
 
+test('production factory options keep private transport configuration out of package options', () => {
+  const network = { tls: { ca: 'private-host-ca' } }
+  const environment = { HTTPS_PROXY: 'http://proxy-user:private-token@proxy.invalid:8080' }
+  const resolveNetwork = async () => ({ resolve: { 'fixture.test': '127.0.0.1' } })
+  const configured = productionFactoryOptions({
+    packageId: 'fixture-provider',
+    manifest: { permissions: { network: ['https://fixture.test'] }, contributes: { agents: [] } },
+    common: { configuration: {}, authPorts: {}, clock: Date.now, network, environment, resolveNetwork },
+    transportOptions: { network, environment, resolveNetwork },
+  })
+
+  for (const key of ['network', 'environment', 'resolveNetwork', 'transportOptions']) {
+    assert.equal(Object.hasOwn(configured, key), false, `package options must not expose ${key}`)
+  }
+  assert.equal(JSON.stringify(configured).includes('private-token'), false)
+})
+
 test('production HTTP adapter carries host TLS, proxy, and resolver settings without widening origins', async t => {
   const cert = fs.readFileSync(new URL('../transport/tests/fixtures/loopback-cert.pem', import.meta.url))
   const key = fs.readFileSync(new URL('../transport/tests/fixtures/loopback-key.pem', import.meta.url))
   const sockets = new Set(), requests = [], tunnels = []
+  const maxJsonBytes = 256 * 1024
+  const makeJson = byteLength => Buffer.from(JSON.stringify({ data: 'x'.repeat(byteLength - 11) }))
+  const exactJson = makeJson(maxJsonBytes), oversizedJson = makeJson(maxJsonBytes + 1)
+  assert.equal(exactJson.length, maxJsonBytes)
+  assert.equal(oversizedJson.length, maxJsonBytes + 1)
+  const gzipBodies = new Map([
+    ['/gzip-exact', gzipSync(exactJson, { level: 0 })],
+    ['/gzip-over', gzipSync(oversizedJson, { level: 0 })],
+  ])
+  assert.ok(gzipBodies.get('/gzip-exact').length > maxJsonBytes, 'fixture wire length must exceed the decoded-byte limit')
   const track = server => server.on('connection', socket => {
     sockets.add(socket)
     socket.once('close', () => sockets.delete(socket))
   })
   const target = https.createServer({ cert, key }, (request, response) => {
-    requests.push(request.headers['x-host-signer'])
+    requests.push({ url: request.url, signer: request.headers['x-host-signer'] })
+    const compressed = gzipBodies.get(request.url)
+    if (compressed) {
+      response.writeHead(200, {
+        'content-type': 'application/json',
+        'content-encoding': 'gzip',
+        'content-length': compressed.length,
+      })
+      response.end(compressed)
+      return
+    }
     response.setHeader('content-type', 'application/json')
     response.end('{"ok":true}')
   })
@@ -117,18 +155,29 @@ test('production HTTP adapter carries host TLS, proxy, and resolver settings wit
   const configured = productionFactoryOptions({
     packageId: 'fixture-provider',
     manifest: { permissions: { network: [origin] }, contributes: { agents: [] } },
-    common: { configuration: {}, authPorts: {}, clock: Date.now, ...auth },
+    common: { configuration: {}, authPorts: {}, clock: Date.now },
+    transportOptions: auth,
   })
   const result = await configured.adapters.http.json(`${origin}/identity`, { headers: { 'x-host-signer': 'fixture-signed' } })
 
   assert.deepEqual(result.body, { ok: true }, 'host-provided CA must allow the synthetic HTTPS certificate')
   assert.equal(resolverCalls, 1, 'the host resolveNetwork callback must be used for the transport request')
   assert.deepEqual(tunnels, [`127.0.0.1:${target.address().port}`], 'the host HTTPS_PROXY setting must route through the configured proxy after host resolution')
-  assert.deepEqual(requests, ['fixture-signed'], 'the host signer must still apply private request headers')
+  assert.equal(requests[0].signer, 'fixture-signed', 'the host signer must still apply private request headers')
 
+  const exact = await configured.adapters.http.json(`${origin}/gzip-exact`, { maxResponseBytes: maxJsonBytes })
+  assert.equal(Buffer.byteLength(JSON.stringify(exact.body)), maxJsonBytes, 'gzip JSON at the decoded-byte limit must be accepted')
+  await assert.rejects(
+    configured.adapters.http.json(`${origin}/gzip-over`, { maxResponseBytes: maxJsonBytes }),
+    error => error.code === 'INVALID_RESPONSE',
+    'gzip JSON one decoded byte over the limit must be rejected',
+  )
+
+  const authorizedRequests = requests.length
+  const authorizedTunnels = tunnels.length
   await assert.rejects(configured.adapters.http.json('https://ungranted.invalid/identity'), error => error.code === 'NETWORK_DENIED')
-  assert.equal(requests.length, 1, 'an origin outside the package manifest must not reach the network')
-  assert.equal(tunnels.length, 1)
+  assert.equal(requests.length, authorizedRequests, 'an origin outside the package manifest must not reach the network')
+  assert.equal(tunnels.length, authorizedTunnels)
 })
 
 test('default bundle expands immutable shipped bytes without a sibling builder', () => {

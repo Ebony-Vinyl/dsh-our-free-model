@@ -249,7 +249,6 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     const processPorts = createProductionProcessPorts({ manager: helpers.manager, profiles: helpers.profiles?.[packageId], packageId, artifactDigest: checked.descriptor.digest, manifest, validateScope: input => validateProcessAccount(credentialAuthority, packageId, input) })
     const defaults = Object.fromEntries((manifest.config ?? []).filter(row => Object.hasOwn(row, 'default')).map(row => [row.key, row.default]))
     const commonPorts = { configuration: { ...defaults, ...(configuration[packageId] ?? {}) }, authPorts,
-      network: auth.network, environment: auth.environment, resolveNetwork: auth.resolveNetwork,
       processPorts, state: sourceState, clock: () => Date.now(), random: randomBytes, hash,
       usageReadModel: { query: (...args) => { if (typeof usageReadModel?.query !== 'function' || !manifest.requires?.includes('usage.read')) throw Object.assign(new Error('USAGE_READ_MODEL_UNAVAILABLE'), { code: 'USAGE_READ_MODEL_UNAVAILABLE' }); return usageReadModel.query(...args) } },
       settings: { read: () => sourceState.read(settingsKey), compareAndSwap: (revision, value) => sourceState.compareAndSwap(settingsKey, revision, value) },
@@ -265,6 +264,7 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
       }, approvedOrigins: [...manifest.permissions.network],
     }
     host = await factory(hostless ? commonPorts : productionFactoryOptions({ packageId, manifest, common: commonPorts,
+      transportOptions: { network: auth.network, environment: auth.environment, resolveNetwork: auth.resolveNetwork },
       directory: path.join(path.dirname(dataDir), `${path.basename(dataDir)}-ports`, packageId), integrations: hostPorts, helpers }))
     initializers.push(async () => {
       await host.initialize?.()
