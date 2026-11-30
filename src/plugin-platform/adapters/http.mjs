@@ -145,7 +145,10 @@ function validateOptions(options) {
 export function createHttpAdapter({ fetch: authorizedFetch, allowedOrigins = [], now = Date.now } = {}) {
   if (typeof authorizedFetch !== 'function') throw failure('HTTP_FETCH_PORT_REQUIRED')
   if (!Array.isArray(allowedOrigins) || allowedOrigins.some(origin => {
-    try { const parsed = new URL(origin); return parsed.origin !== origin || parsed.username || parsed.password }
+    try {
+      const parsed = new URL(origin)
+      return !['http:', 'https:'].includes(parsed.protocol) || parsed.origin !== origin || parsed.username || parsed.password
+    }
     catch { return true }
   })) throw failure('HTTP_ORIGIN_LIST_INVALID')
   const approved = new Set(allowedOrigins)

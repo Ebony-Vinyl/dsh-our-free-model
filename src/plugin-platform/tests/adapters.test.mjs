@@ -130,6 +130,17 @@ test('HTTP adapter rejects unapproved origins before calling the host fetch port
   assert.equal(called, false)
 })
 
+test('HTTP transport accepts only HTTP(S) origins and production filters mixed network grants', async () => {
+  assert.throws(() => createHttpAdapter({ allowedOrigins: ['wss://socket.example'], fetch: async () => ({}) }), { code: 'HTTP_ORIGIN_LIST_INVALID' })
+  const options = productionFactoryOptions({
+    packageId: 'fixture-provider',
+    manifest: { permissions: { network: ['https://allowed.example', 'wss://socket.example'] } },
+    common: { configuration: {}, authPorts: {}, clock: () => 1 },
+  })
+  assert.equal(typeof options.adapters.http.json, 'function')
+  await assert.rejects(options.adapters.http.json('wss://socket.example/data'), { code: 'NETWORK_DENIED' })
+})
+
 test('HTTP adapter normalizes known host error codes without leaking the original message', async () => {
   const hostError = Object.assign(new Error('private-token-value'), { code: 'AUTH_EXPIRED' })
   const http = createHttpAdapter({ allowedOrigins: ['https://api.example'], fetch: async () => { throw hostError } })

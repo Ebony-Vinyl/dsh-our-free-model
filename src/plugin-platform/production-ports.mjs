@@ -39,6 +39,12 @@ export function productionFactoryOptions({ packageId, manifest, common, director
   const integrationOptions = integrations[packageId] ?? {}
   if (!integrationOptions || typeof integrationOptions !== 'object' || Array.isArray(integrationOptions)) fail('NATIVE_HOST_PORTS_INVALID')
   const clock = common.clock, authPorts = common.authPorts
+  const httpOrigins = manifest.permissions.network.filter(origin => {
+    try {
+      const parsed = new URL(origin)
+      return ['http:', 'https:'].includes(parsed.protocol) && parsed.origin === origin && !parsed.username && !parsed.password
+    } catch { return false }
+  })
   const delegate = (group, method) => (...args) => {
     const port = configured[group] ?? integrations[group]
     if (typeof port?.[method] !== 'function') fail(`NATIVE_${group.replace(/[^A-Za-z]/g, '_').toUpperCase()}_NOT_READY`)
@@ -46,12 +52,12 @@ export function productionFactoryOptions({ packageId, manifest, common, director
   }
   const scopedFetch = async (url, options = {}) => {
     const target = new URL(url)
-    if (!manifest.permissions.network.includes(target.origin)) fail('NATIVE_NETWORK_GRANT_REQUIRED')
-    return privateFetch(packageId, manifest.permissions.network, target.href, options)
+    if (!manifest.permissions.network.includes(target.origin) || !httpOrigins.includes(target.origin)) fail('NATIVE_NETWORK_GRANT_REQUIRED')
+    return privateFetch(packageId, httpOrigins, target.href, options)
   }
   // This wrapper receives only the same manifest-scoped fetch capability used
   // by reviewed host ports; adapters cannot add origins to the host grant.
-  const adapters = common.adapters ?? createAdapterKit({ fetch: scopedFetch, allowedOrigins: manifest.permissions.network, now: clock })
+  const adapters = common.adapters ?? createAdapterKit({ fetch: scopedFetch, allowedOrigins: httpOrigins, now: clock })
   const configured = { ...integrationOptions }
   // Adapter HTTP is a broad request capability. Only the generic factory path
   // receives it; specialized factories keep their narrower auth/page/agent
