@@ -840,6 +840,23 @@ export async function installStaged(stageDir, pkgDir, files) {
     if (files.includes(rel)) continue
     fs.rmSync(path.join(pkgDir, ...rel.split('/')), { force: true })
   }
+  // A swap that was interrupted between its copy and its rename leaves the
+  // staging name behind, and listPackageFiles deliberately hides those from
+  // every sweep — so without this they outlive the crash forever, including
+  // the ones whose target path the next release no longer writes.
+  sweepSwapLeftovers(pkgDir)
+}
+
+/** Delete `<file>.ofm-new` / `<file>.ofm-old` remnants of an interrupted swap. */
+function sweepSwapLeftovers(dir) {
+  let entries
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+  for (const entry of entries) {
+    const child = path.join(dir, entry.name)
+    if (entry.isDirectory()) { sweepSwapLeftovers(child); continue }
+    if (!entry.name.endsWith('.ofm-new') && !entry.name.endsWith('.ofm-old')) continue
+    try { fs.rmSync(child, { force: true }) } catch { /* locked by a scanner: next install retries */ }
+  }
 }
 
 /** Read back everything that was just written; one drifted byte aborts the swap. */
