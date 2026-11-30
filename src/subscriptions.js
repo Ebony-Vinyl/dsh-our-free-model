@@ -74,6 +74,18 @@ function models(value = []) {
 
 function expiry(value) {
   if (value === undefined) return null
+  // Claude Code writes `.credentials.json` expiresAt as an ISO 8601 string —
+  // the form every sidecar parser of that file reads. A number is the epoch-ms
+  // form this module's own writes produce. Accept both, but always store the
+  // numeric one: the freshness comparisons below (`expiresAt <= now + …`) are
+  // arithmetic, and a stored string would make them lexicographic lies.
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value)
+    if (Number.isNaN(parsed) || parsed < 0 || parsed > 8.64e15) {
+      throw fail('INVALID_INPUT', 'Invalid credential expiry')
+    }
+    return parsed
+  }
   if (nonnegative(value) === null || value > 8.64e15) throw fail('INVALID_INPUT', 'Invalid credential expiry')
   return value
 }
