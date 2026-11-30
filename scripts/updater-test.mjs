@@ -13,10 +13,10 @@ import http from 'node:http'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import crypto from 'node:crypto'
 import assert from 'node:assert/strict'
-import { parseVersion, compareVersions, parseManifest, fileUrlOf, downloadManifest, parseUploadPackRefs, PluginUpdater, stageRelease, verifyStaged, backupPackage, restoreBackup, installStaged, verifyInstalled, isPackageManagerOwned, profileDirOf, signManifest, verifyManifestSignature, stableStringify, DEFAULT_MANIFEST_SOURCES, PINNED_MANIFEST_PUBLIC_KEY, packageUsesHardLinks, installationIsManaged } from '../src/updater.js'
+import { parseVersion, compareVersions, parseManifest, fileUrlOf, downloadManifest, parseUploadPackRefs, PluginUpdater, stageRelease, verifyStaged, listPackageFiles, backupPackage, restoreBackup, installStaged, verifyInstalled, isPackageManagerOwned, profileDirOf, signManifest, verifyManifestSignature, stableStringify, DEFAULT_MANIFEST_SOURCES, PINNED_MANIFEST_PUBLIC_KEY, packageUsesHardLinks, installationIsManaged } from '../src/updater.js'
 import { entryUrlOf, packageUrlOf, selfReload } from '../src/reload.js'
 import { stageTimeoutFor } from '../src/updater.js'
 const CONTROLLED_DEFAULTS = ['http://127.0.0.1:1/never.json']
@@ -1901,6 +1901,118 @@ await checkAsync('interrupted or unreadable transaction state is blocked rather 
     fs.rmSync(pkg, { recursive: true, force: true })
     fs.rmSync(data, { recursive: true, force: true })
   }
+})
+
+await checkAsync('native bundle and plugin-sdk runtime assets are backed up, restored, and cleaned without sweeping scaffolding', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const backup = path.join(data, 'rollback')
+  const oldBundle = `vendor/ofm-native/bundle-${'a'.repeat(64)}.json.gz`
+  const failedBundle = `vendor/ofm-native/bundle-${'b'.repeat(64)}.json.gz`
+  const nextBundle = `vendor/ofm-native/bundle-${'c'.repeat(64)}.json.gz`
+  const assets = {
+    'vendor/ofm-native/active.json': Buffer.from(`{"format":"ofm-native-active/1","bundleDigest":"${'a'.repeat(64)}"}\n`),
+    [oldBundle]: Buffer.from('old-native-bundle-bytes'),
+    'packages/plugin-sdk/src/index.mjs': Buffer.from('export const sdk = "old";\n'),
+    'packages/plugin-sdk/src/policy.mjs': Buffer.from('export const policy = "old";\n'),
+    'packages/plugin-sdk/generated/contracts.schema.json': Buffer.from('{"version":"old"}\n'),
+  }
+  const scaffolding = {
+    'vendor/ofm-native/bundles/dev/bundle.json': 'expanded dev bundle\n',
+    'packages/plugin-sdk/src/vectors.mjs': 'test vectors\n',
+    'packages/plugin-sdk/tests/contracts.test.mjs': 'sdk test\n',
+    'packages/standalone/service.mjs': 'standalone source\n',
+  }
+  try {
+    for (const [rel, bytes] of Object.entries(assets)) {
+      const file = path.join(pkg, ...rel.split('/'))
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, bytes)
+    }
+    for (const [rel, text] of Object.entries(scaffolding)) {
+      const file = path.join(pkg, ...rel.split('/'))
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, text)
+    }
+    await backupPackage(pkg, backup)
+    for (const [rel, bytes] of Object.entries(assets)) {
+      assert.deepEqual(fs.readFileSync(path.join(backup, ...rel.split('/'))), bytes, `${rel} is backed up byte-for-byte`)
+      fs.writeFileSync(path.join(pkg, ...rel.split('/')), 'broken-candidate-bytes')
+    }
+    for (const rel of Object.keys(scaffolding)) {
+      assert.equal(fs.existsSync(path.join(backup, ...rel.split('/'))), false, `${rel} is not backed up`)
+    }
+    fs.writeFileSync(path.join(pkg, ...failedBundle.split('/')), 'newly-written-failed-bundle')
+    fs.writeFileSync(path.join(pkg, 'packages/plugin-sdk/generated/obsolete.json'), '{"new":true}\n')
+    // A mixed legacy receipt containing desktop cache alongside shipped SDK files
+    // must still restore plugin-sdk while leaving desktop caches untouched.
+    const legacyCacheRel = 'packages/desktop/src-tauri/target/debug/mixed-legacy-cache.pdb'
+    const legacyCacheBytes = Buffer.from('historical-desktop-cache')
+    const legacyBackupFile = path.join(backup, ...legacyCacheRel.split('/'))
+    fs.mkdirSync(path.dirname(legacyBackupFile), { recursive: true })
+    fs.writeFileSync(legacyBackupFile, legacyCacheBytes)
+    const receiptPath = path.join(backup, '.ofm-backup.json')
+    const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'))
+    receipt.files.push({ path: legacyCacheRel, size: legacyCacheBytes.length, sha256: crypto.createHash('sha256').update(legacyCacheBytes).digest('hex') })
+    fs.writeFileSync(receiptPath, JSON.stringify(receipt))
+
+    restoreBackup(backup, pkg)
+    assert.equal(fs.existsSync(path.join(pkg, ...legacyCacheRel.split('/'))), false, 'historical desktop cache is not restored into pkg')
+    assert.deepEqual(fs.readFileSync(legacyBackupFile), legacyCacheBytes, 'historical desktop cache stays retained in backup')
+    for (const [rel, bytes] of Object.entries(assets)) {
+      assert.deepEqual(fs.readFileSync(path.join(pkg, ...rel.split('/'))), bytes, `${rel} is restored byte-for-byte`)
+    }
+    assert.equal(fs.existsSync(path.join(pkg, ...failedBundle.split('/'))), false, 'failed candidate native archive is removed on rollback')
+    assert.equal(fs.existsSync(path.join(pkg, 'packages/plugin-sdk/generated/obsolete.json')), false, 'failed candidate generated schema is removed on rollback')
+    for (const [rel, text] of Object.entries(scaffolding)) {
+      assert.equal(fs.readFileSync(path.join(pkg, ...rel.split('/')), 'utf8'), text, `${rel} survives rollback`)
+    }
+
+    const stage = path.join(data, 'stage-native')
+    const nextFiles = {
+      'package.json': Buffer.from(JSON.stringify({ version: NEW })),
+      'vendor/ofm-native/active.json': Buffer.from(`{"format":"ofm-native-active/1","bundleDigest":"${'c'.repeat(64)}"}\n`),
+      [nextBundle]: Buffer.from('next-native-bundle-bytes'),
+      'packages/plugin-sdk/src/index.mjs': Buffer.from('export const sdk = "new";\n'),
+    }
+    for (const [rel, bytes] of Object.entries(nextFiles)) {
+      const file = path.join(stage, ...rel.split('/'))
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, bytes)
+    }
+    await installStaged(stage, pkg, Object.keys(nextFiles))
+    assert.equal(fs.existsSync(path.join(pkg, ...oldBundle.split('/'))), false, 'superseded native bundle archive is swept')
+    assert.equal(fs.existsSync(path.join(pkg, 'packages/plugin-sdk/src/policy.mjs')), false, 'dropped sdk module is swept')
+    assert.equal(fs.existsSync(path.join(pkg, 'packages/plugin-sdk/generated/contracts.schema.json')), false, 'dropped sdk generated file is swept')
+    assert.deepEqual(fs.readFileSync(path.join(pkg, ...nextBundle.split('/'))), nextFiles[nextBundle])
+    for (const [rel, text] of Object.entries(scaffolding)) {
+      assert.equal(fs.readFileSync(path.join(pkg, ...rel.split('/')), 'utf8'), text, `${rel} survives install sweep`)
+    }
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+check('listPackageFiles covers every shipped file listed in package.json', () => {
+  const repoRoot = fileURLToPath(new URL('..', import.meta.url))
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'))
+  const listed = new Set(listPackageFiles(repoRoot))
+  const missing = []
+  const walk = rel => {
+    const abs = path.join(repoRoot, ...rel.split('/'))
+    const stat = fs.lstatSync(abs)
+    if (stat.isDirectory()) {
+      for (const entry of fs.readdirSync(abs, { withFileTypes: true })) {
+        if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
+        walk(`${rel}/${entry.name}`)
+      }
+    } else if (stat.isFile() && !listed.has(rel)) {
+      missing.push(rel)
+    }
+  }
+  for (const rel of ['package.json', ...(pkgJson.files ?? [])]) walk(rel)
+  assert.deepEqual(missing, [], `listPackageFiles missed shipped runtime files: ${missing.join(', ')}`)
 })
 
 for (const closer of [server, corruptServer, badManifestServer]) closer.close()

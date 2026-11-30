@@ -621,7 +621,24 @@ const VENDOR_RUNTIME_FILES = [
   'vendor/magpie/engine.json',
   'vendor/magpie/LICENSE',
   'vendor/magpie/NOTICE.md',
+  'vendor/ofm-native/active.json',
 ]
+const PLUGIN_SDK_RUNTIME_FILES = [
+  'packages/plugin-sdk/src/index.mjs',
+  'packages/plugin-sdk/src/policy.mjs',
+  'packages/plugin-sdk/src/legacy.mjs',
+  'packages/plugin-sdk/src/legacy-schema.mjs',
+  'packages/plugin-sdk/src/legacy-semver.mjs',
+  'packages/plugin-sdk/src/spec.mjs',
+  'packages/plugin-sdk/src/validate.mjs',
+]
+const PLUGIN_SDK_RUNTIME_SET = new Set(PLUGIN_SDK_RUNTIME_FILES)
+const NATIVE_BUNDLE_ARCHIVE = /^bundle-[0-9a-f]{64}\.json\.gz$/
+const isShippedPackageRuntimeFile = rel => PLUGIN_SDK_RUNTIME_SET.has(rel)
+  || (rel.startsWith('packages/plugin-sdk/generated/')
+    && !rel.slice('packages/plugin-sdk/generated/'.length).includes('/')
+    && !rel.slice('packages/plugin-sdk/generated/'.length).startsWith('.')
+    && !rel.endsWith('.ofm-new') && !rel.endsWith('.ofm-old'))
 
 /**
  * Walk a directory into relative file paths, skipping release scratch files and
@@ -644,7 +661,7 @@ export function listPackageFiles(dir) {
     }
   }
   if (fs.existsSync(dir)) visit(dir, '')
-  for (const rel of VENDOR_RUNTIME_FILES) {
+  for (const rel of [...VENDOR_RUNTIME_FILES, ...PLUGIN_SDK_RUNTIME_FILES]) {
     const target = path.join(dir, ...rel.split('/'))
     if (fs.existsSync(target) && fs.lstatSync(target).isFile()) out.push(rel)
   }
@@ -653,6 +670,22 @@ export function listPackageFiles(dir) {
     for (const entry of fs.readdirSync(engineDir, { withFileTypes: true })) {
       if (entry.isFile() && /^magpie-(?:win32-(?:x64|arm64)\.exe|(?:linux|darwin)-(?:x64|arm64))$/.test(entry.name)) {
         out.push(`vendor/magpie/bin/${entry.name}`)
+      }
+    }
+  }
+  const nativeBundleDir = path.join(dir, 'vendor/ofm-native')
+  if (fs.existsSync(nativeBundleDir) && fs.lstatSync(nativeBundleDir).isDirectory()) {
+    for (const entry of fs.readdirSync(nativeBundleDir, { withFileTypes: true })) {
+      if (entry.isFile() && NATIVE_BUNDLE_ARCHIVE.test(entry.name)) {
+        out.push(`vendor/ofm-native/${entry.name}`)
+      }
+    }
+  }
+  const sdkGeneratedDir = path.join(dir, 'packages/plugin-sdk/generated')
+  if (fs.existsSync(sdkGeneratedDir) && fs.lstatSync(sdkGeneratedDir).isDirectory()) {
+    for (const entry of fs.readdirSync(sdkGeneratedDir, { withFileTypes: true })) {
+      if (entry.isFile() && !entry.name.startsWith('.') && !entry.name.endsWith('.ofm-new') && !entry.name.endsWith('.ofm-old')) {
+        out.push(`packages/plugin-sdk/generated/${entry.name}`)
       }
     }
   }
@@ -748,8 +781,10 @@ function backupSnapshot(backupDir) {
     throw new Error('invalid rollback receipt')
   }
   // Older development-install receipts also covered standalone products and
-  // compiler caches. Keep those bytes retained, but never restore that tree.
-  const runtimeSnapshot = { files: snapshot.files.filter(file => file.path.split('/')[0] !== 'packages') }
+  // compiler caches. Keep those bytes retained, while still restoring shipped plugin-sdk files.
+  const runtimeSnapshot = {
+    files: snapshot.files.filter(file => file.path.split('/')[0] !== 'packages' || isShippedPackageRuntimeFile(file.path)),
+  }
   verifySnapshot(backupDir, runtimeSnapshot)
   return runtimeSnapshot
 }
