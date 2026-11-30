@@ -55,16 +55,28 @@ async function* responseChunks(body, signal) {
 
   if (typeof body.getReader === 'function') {
     const reader = body.getReader()
-    let done = false
+    let done = false, pendingRead
+    let released = false
+    const release = () => {
+      if (released) return
+      try { reader.releaseLock() } catch { /* A read may still be settling. */ }
+      released = true
+    }
     try {
       while (true) {
-        const part = await nextOrAbort({ next: () => reader.read() }, signal)
+        const part = await nextOrAbort({ next: () => {
+          pendingRead = reader.read()
+          return pendingRead
+        } }, signal)
         if (part.done) { done = true; break }
         yield checkedChunk(part.value)
       }
     } finally {
-      if (!done) { try { await reader.cancel() } catch { /* Cancellation is best effort. */ } }
-      try { reader.releaseLock() } catch { /* Ignore an already released reader. */ }
+      if (!done) {
+        try { Promise.resolve(reader.cancel()).catch(() => {}) } catch { /* Cancellation is best effort. */ }
+        if (pendingRead) pendingRead.then(release, release)
+        else release()
+      } else release()
     }
     return
   }
@@ -79,7 +91,9 @@ async function* responseChunks(body, signal) {
       yield checkedChunk(part.value)
     }
   } finally {
-    if (!done) { try { await iterator.return?.() } catch { /* Cancellation is best effort. */ } }
+    if (!done) {
+      try { Promise.resolve(iterator.return?.()).catch(() => {}) } catch { /* Cancellation is best effort. */ }
+    }
   }
 }
 
@@ -147,7 +161,7 @@ export function createHttpAdapter({ fetch: authorizedFetch, allowedOrigins = [],
     if (!/^[A-Z]{1,16}$/.test(method)) throw mapAdapterError(failure('invalid_request'))
 
     const controller = new AbortController()
-    let timer, timedOut = false, finalized = false, response, abortCleanupTask
+    let timer, timedOut = false, finalized = false, response, responseCleanupStarted = false
     const outerSignal = options.signal
     const onAbort = () => controller.abort()
     const cleanup = () => {
@@ -157,24 +171,18 @@ export function createHttpAdapter({ fetch: authorizedFetch, allowedOrigins = [],
       outerSignal?.removeEventListener('abort', onAbort)
       controller.signal.removeEventListener('abort', onControllerAbort)
     }
-    const onControllerAbort = () => {
-      if (!response || abortCleanupTask) return
-      abortCleanupTask = Promise.allSettled([
-        Promise.resolve().then(() => response.cancel?.()),
-        Promise.resolve().then(() => response.body?.cancel?.()),
-      ]).then(cleanup)
+    const cancelResponse = () => {
+      if (responseCleanupStarted) { cleanup(); return }
+      responseCleanupStarted = true
+      try { Promise.resolve(response?.cancel?.()).catch(() => {}) } catch { /* Cancellation is best effort. */ }
+      try { Promise.resolve(response?.body?.cancel?.()).catch(() => {}) } catch { /* Cancellation is best effort. */ }
+      cleanup()
     }
+    const onControllerAbort = () => cancelResponse()
     if (outerSignal?.aborted) throw mapAdapterError(failure('aborted'))
     outerSignal?.addEventListener('abort', onAbort, { once: true })
     controller.signal.addEventListener('abort', onControllerAbort, { once: true })
     timer = setTimeout(() => { timedOut = true; controller.abort() }, timeoutMs)
-
-    const cancelResponse = async () => {
-      if (abortCleanupTask) { await abortCleanupTask; return }
-      try { await response?.cancel?.() } catch { /* Cancellation is best effort. */ }
-      try { await response?.body?.cancel?.() } catch { /* Cancellation is best effort. */ }
-      cleanup()
-    }
 
     try {
       const requestOptions = {
@@ -237,7 +245,7 @@ export function createHttpAdapter({ fetch: authorizedFetch, allowedOrigins = [],
         const cancel = async () => {
           if (!consumed) controller.abort()
           try { await body.return?.() } catch { /* The consumer may already have observed cancellation. */ }
-          await cancelResponse()
+          cancelResponse()
         }
         return { status, headers, body, cancel }
       }

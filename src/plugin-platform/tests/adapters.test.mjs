@@ -167,6 +167,69 @@ test('HTTP capability is limited to generic adapter factories', () => {
   assert.equal(typeof optionsFor('fixture-provider').adapters.http.json, 'function')
 })
 
+function deferred() {
+  let resolve
+  const promise = new Promise(done => { resolve = done })
+  return { promise, resolve }
+}
+
+async function beforeDeadline(promise, milliseconds = 140) {
+  return Promise.race([
+    promise.then(value => ({ kind: 'resolved', value }), error => ({ kind: 'rejected', error })),
+    new Promise(resolve => setTimeout(() => resolve({ kind: 'timeout' }), milliseconds)),
+  ])
+}
+
+test('SSE cancellation returns and releases the reader while source cleanup is still pending', async () => {
+  const cleanup = deferred()
+  const input = new ReadableStream({ cancel: () => cleanup.promise })
+  const controller = new AbortController()
+  const pending = decodeOpenAI(input, { signal: controller.signal }).next()
+  controller.abort()
+
+  const outcome = await beforeDeadline(pending)
+  const unlockedBeforeCleanup = !input.locked
+  cleanup.resolve()
+  await pending.catch(() => {})
+
+  assert.equal(outcome.kind, 'rejected', 'decoder must reject cancellation without waiting for the source cancel hook')
+  assert.equal(outcome.error.code, 'CANCELLED')
+  assert.equal(unlockedBeforeCleanup, true, 'reader lock must be released before source cleanup settles')
+})
+
+test('HTTP timeout returns and releases the reader while source cleanup is still pending', async () => {
+  const cleanup = deferred()
+  const input = new ReadableStream({ cancel: () => cleanup.promise })
+  const http = createHttpAdapter({ allowedOrigins: ['https://api.example'], fetch: async () => ({ status: 200, headers: {}, body: input }) })
+  const pending = http.bytes('https://api.example/slow', { timeoutMs: 20 })
+
+  const outcome = await beforeDeadline(pending)
+  const unlockedBeforeCleanup = !input.locked
+  cleanup.resolve()
+  await pending.catch(() => {})
+
+  assert.equal(outcome.kind, 'rejected', 'timeout must not wait for the source cancel hook')
+  assert.equal(outcome.error.code, 'TIMEOUT')
+  assert.equal(unlockedBeforeCleanup, true, 'reader lock must be released before source cleanup settles')
+})
+
+test('HTTP stream cancel returns while pending reader cleanup is still pending', async () => {
+  const cleanup = deferred()
+  const input = new ReadableStream({ cancel: () => cleanup.promise })
+  const http = createHttpAdapter({ allowedOrigins: ['https://api.example'], fetch: async () => ({ status: 200, headers: {}, body: input }) })
+  const response = await http.stream('https://api.example/stream')
+  const pendingRead = response.body.next()
+  const pendingCancel = response.cancel()
+
+  const outcome = await beforeDeadline(pendingCancel)
+  const unlockedBeforeCleanup = !input.locked
+  cleanup.resolve()
+  await Promise.allSettled([pendingCancel, pendingRead])
+
+  assert.equal(outcome.kind, 'resolved', 'cancel must return without waiting for the source cancel hook')
+  assert.equal(unlockedBeforeCleanup, true, 'reader lock must be released before source cleanup settles')
+})
+
 test('model normalization deduplicates IDs and retains vendor IDs and account scope', () => {
   const accountRef = { packageId: 'sample', providerId: 'sample', accountId: 'a1' }
   const models = normalizeModels({ data: [

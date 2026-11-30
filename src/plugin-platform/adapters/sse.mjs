@@ -17,19 +17,27 @@ function cancelled() {
 function sourceFor(chunks) {
   if (chunks && typeof chunks.getReader === 'function') {
     const reader = chunks.getReader()
-    let released = false
+    let released = false, cancelling = false, pendingRead
+    const release = () => {
+      if (released) return
+      try { reader.releaseLock() } catch { /* A read may still be settling. */ }
+      released = true
+    }
     return {
-      iterator: { next: () => reader.read() },
-      async cancel() {
-        if (released) return
-        try { await reader.cancel() } catch { /* Cancellation is best effort. */ }
-        try { reader.releaseLock() } catch { /* A pending read may still own the lock. */ }
-        released = true
+      iterator: { next: () => {
+        pendingRead = reader.read()
+        if (cancelling) pendingRead.then(release, release)
+        return pendingRead
+      } },
+      cancel() {
+        if (released || cancelling) return
+        cancelling = true
+        try { Promise.resolve(reader.cancel()).catch(() => {}) } catch { /* Cancellation is best effort. */ }
+        if (pendingRead) pendingRead.then(release, release)
+        else release()
       },
       release() {
-        if (released) return
-        try { reader.releaseLock() } catch { /* Ignore an already released reader. */ }
-        released = true
+        release()
       },
     }
   }
@@ -38,8 +46,8 @@ function sourceFor(chunks) {
   if (!iterator || typeof iterator.next !== 'function') throw failure('SSE_SOURCE_INVALID')
   return {
     iterator,
-    async cancel() {
-      try { await iterator.return?.() } catch { /* Cancellation is best effort. */ }
+    cancel() {
+      try { Promise.resolve(iterator.return?.()).catch(() => {}) } catch { /* Cancellation is best effort. */ }
     },
     release() {},
   }
@@ -174,7 +182,7 @@ async function* decodeSse(chunks, options) {
     }
     completed = true
   } finally {
-    if (!naturalEnd || !completed || signal?.aborted) await source.cancel()
+    if (!naturalEnd || !completed || signal?.aborted) source.cancel()
     else source.release()
   }
 }
@@ -256,7 +264,7 @@ export async function* decodeJsonl(chunks, options = {}) {
     }
     completed = true
   } finally {
-    if (!naturalEnd || !completed || signal?.aborted) await source.cancel()
+    if (!naturalEnd || !completed || signal?.aborted) source.cancel()
     else source.release()
   }
 }
