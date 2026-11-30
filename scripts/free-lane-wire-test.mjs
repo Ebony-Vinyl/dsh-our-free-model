@@ -334,6 +334,21 @@ console.log('\n=== 8. 空闲时钟只由真数据上弦，不被 keepalive 注�
   check('…and is dispatched once complete', rawSeen.length, 1)
 }
 
+console.log('\n=== 4. concurrent writers stage the session map under their own pid ===')
+{
+  // Two instances (an Electron kernel and a plugin host, two kernels) write
+  // this map at once. A shared temp name let their writes truncate each
+  // other's half-finished JSON right before it was renamed into place.
+  const originalWrite = fs.writeFileSync
+  const staged = []
+  fs.writeFileSync = (target, ...rest) => { staged.push(String(target)); return originalWrite(target, ...rest) }
+  try { up.sessionForConversation('wire:concurrent') } finally { fs.writeFileSync = originalWrite }
+  const temp = staged.find(name => name.includes('session-map'))
+  check('the staging file is named per process', temp.endsWith(`.${process.pid}.tmp`), true)
+  const saved = JSON.parse(fs.readFileSync(path.join(scratch, 'our-free-model', 'session-map.json'), 'utf8'))
+  check('…and the renamed copy still parses', typeof saved.sessions['wire:concurrent'], 'string')
+}
+
 server.close()
 fs.rmSync(scratch, { recursive: true, force: true })
 console.log(failures === 0 ? '\nall wire checks passed' : `\n${failures} wire check(s) failed`)
