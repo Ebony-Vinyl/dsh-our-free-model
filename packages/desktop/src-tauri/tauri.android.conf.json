@@ -1,22 +1,7 @@
 {
   "bundle": {
     "android": {
-      "icon": [
-        "icons/android/res/mipmap-mdpi/ic_launcher.png",
-        "icons/android/res/mipmap-hdpi/ic_launcher.png",
-        "icons/android/res/mipmap-xhdpi/ic_launcher.png",
-        "icons/android/res/mipmap-xxhdpi/ic_launcher.png",
-        "icons/android/res/mipmap-xxxhdpi/ic_launcher.png"
-      ],
-      "splash": {
-        "src": "icons/android/res/drawable-mdpi/splash.png",
-        "highDensitySrc": [
-          "icons/android/res/drawable-hdpi/splash.png",
-          "icons/android/res/drawable-xhdpi/splash.png",
-          "icons/android/res/drawable-xxhdpi/splash.png",
-          "icons/android/res/drawable-xxxhdpi/splash.png"
-        ]
-      }
+      "minSdkVersion": 24
     }
   }
 }

@@ -19,8 +19,7 @@
     "active": true,
     "targets": [
       "nsis",
-      "dmg",
-      "zip"
+      "dmg"
     ],
     "icon": [
       "icons/32x32.png",
