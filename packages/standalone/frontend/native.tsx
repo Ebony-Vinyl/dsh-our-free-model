@@ -49,6 +49,16 @@ const text = (zh: string, en: string) => getLocale() === 'en' ? en : zh
 const stateName = (state: string) => ({ ready: text('已就绪', 'Ready'), pending: text('等待登录', 'Sign-in needed'), disabled: text('已停用', 'Disabled'), unknown: text('状态未知', 'Unknown'), error: text('发生错误', 'Error'), 'logged-out': text('已退出', 'Signed out'), expired: text('已过期', 'Expired'), waiting: text('等待授权', 'Waiting for authorization'), completed: text('登录完成', 'Signed in'), cancelled: text('已取消', 'Cancelled'), failed: text('操作失败', 'Failed') }[state] ?? state)
 const call = <T,>(scope: NativeChannel | undefined, method: string, params?: object, signal?: AbortSignal): Promise<T> => nativeRpc(management, scope, method, params, signal)
 
+interface NativeTool {
+  name: string
+  packageId: string
+  id: string
+  version: string
+  descriptor: { name: string; description: string; inputSchema: NativeSchema; accountRequired: boolean }
+}
+
+interface NativeToolResult { isError: boolean; result?: unknown; error?: { code?: string; message?: string } }
+
 function AuthMethodStatus({ row }: { row: NativeMethodAvailability }) {
   const reason = row.reason || (row.missingCapabilities.length
     ? `${text('缺少宿主能力：', 'Missing host capabilities: ')}${row.missingCapabilities.join(', ')}`
@@ -69,19 +79,41 @@ function AuthMethodsStatus({ methods }: { methods: NativeMethodAvailability[] })
 }
 
 interface SnapshotImporter { names: Record<string, string>; kind: 'desktop' | 'cli'; setKind(value: 'desktop' | 'cli'): void; choose(id: string, file: File): Promise<void> }
-function Fields({ schema, values, onChange, disabled, importer }: { schema: NativeSchema; values: Record<string, any>; onChange(value: Record<string, any>): void; disabled: boolean; importer?: SnapshotImporter }) {
-  return <>{inputFields(schema).map((field: any) => <label className="native-field" key={field.id}>
-    <span>{field.label}{field.required ? ' *' : ''}</span>
-    {field.id === 'selection' && importer ? <div className="native-snapshot-import">
-      <select aria-label={text('JSON 快照来源', 'JSON snapshot source')} value={importer.kind} disabled={disabled} onChange={event => importer.setKind(event.target.value as 'desktop' | 'cli')}><option value="desktop">{text('桌面账户快照', 'Desktop account snapshot')}</option><option value="cli">{text('CLI 账户快照', 'CLI account snapshot')}</option></select>
-      <input type="file" accept=".json,application/json" aria-label={text('选择 JSON 快照', 'Choose JSON snapshot')} required={field.required && !values[field.id]} disabled={disabled} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importer.choose(field.id, file) }} />
-      <small>{importer.names[field.id] ?? text('尚未选择文件（最大 192 KiB）', 'No file selected (maximum 192 KiB)')}</small>
-      <p className="native-note">{text('导入所选 JSON 快照，桌面账户变化需重新选择。文件内容不会显示或保存在浏览器；所选快照 15 分钟后失效，服务重启后需重新选择。', 'Imports the selected JSON snapshot. Select it again after desktop account changes. File contents are never displayed or saved in the browser. The selection expires after 15 minutes or a service restart.')}</p>
-    </div> : !field.supported ? <span role="alert">{text('此输入类型需要宿主支持：', 'This input type requires host support: ')}{field.type}</span>
-      : field.enum ? <select value={values[field.id] ?? field.default ?? ''} disabled={disabled} required={field.required} onChange={event => onChange({ ...values, [field.id]: event.target.value })}><option value="">{text('请选择', 'Select')}</option>{field.enum.map((value: any) => <option key={String(value)} value={String(value)}>{String(value)}</option>)}</select>
-        : field.type === 'boolean' ? <input type="checkbox" checked={values[field.id] ?? field.default ?? false} disabled={disabled} onChange={event => onChange({ ...values, [field.id]: event.target.checked })} />
-          : <Input type={field.sensitive ? 'password' : field.type === 'string' ? 'text' : 'number'} autoComplete="off" spellCheck={false} value={values[field.id] ?? field.default ?? ''} required={field.required} minLength={field.minLength} maxLength={field.maxLength} min={field.minimum} max={field.maximum} step={field.type === 'integer' ? 1 : 'any'} disabled={disabled} onChange={event => onChange({ ...values, [field.id]: event.target.value })} />}
-  </label>)}</>
+function Fields({ schema, values, onChange, disabled, importer, stringArrays = false }: { schema: NativeSchema; values: Record<string, any>; onChange(value: Record<string, any>): void; disabled: boolean; importer?: SnapshotImporter; stringArrays?: boolean }) {
+  return <>{inputFields(schema).map((field: any) => {
+    const stringArray = stringArrays && field.type === 'array' && field.items?.type === 'string'
+    return <label className="native-field" key={field.id}>
+      <span>{field.label}{field.required ? ' *' : ''}</span>
+      {field.id === 'selection' && importer ? <div className="native-snapshot-import">
+        <select aria-label={text('JSON 快照来源', 'JSON snapshot source')} value={importer.kind} disabled={disabled} onChange={event => importer.setKind(event.target.value as 'desktop' | 'cli')}><option value="desktop">{text('桌面账户快照', 'Desktop account snapshot')}</option><option value="cli">{text('CLI 账户快照', 'CLI account snapshot')}</option></select>
+        <input type="file" accept=".json,application/json" aria-label={text('选择 JSON 快照', 'Choose JSON snapshot')} required={field.required && !values[field.id]} disabled={disabled} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importer.choose(field.id, file) }} />
+        <small>{importer.names[field.id] ?? text('尚未选择文件（最大 192 KiB）', 'No file selected (maximum 192 KiB)')}</small>
+        <p className="native-note">{text('导入所选 JSON 快照，桌面账户变化需重新选择。文件内容不会显示或保存在浏览器；所选快照 15 分钟后失效，服务重启后需重新选择。', 'Imports the selected JSON snapshot. Select it again after desktop account changes. File contents are never displayed or saved in the browser. The selection expires after 15 minutes or a service restart.')}</p>
+      </div> : stringArray ? <><textarea rows={3} value={(values[field.id] ?? field.default ?? []).join('\n')} disabled={disabled} required={field.required} maxLength={field.maxItems ? field.maxItems * (field.items.maxLength ?? 253) + field.maxItems : undefined} onChange={event => onChange({ ...values, [field.id]: event.target.value.split(/[\r\n,]+/).map(value => value.trim()).filter(Boolean) })} /><small>{text('每行一项，也可以用逗号分隔。', 'Enter one item per line or separate items with commas.')}</small></>
+        : !field.supported ? <span role="alert">{text('此输入类型需要宿主支持：', 'This input type requires host support: ')}{field.type}</span>
+          : field.enum ? <select value={values[field.id] ?? field.default ?? ''} disabled={disabled} required={field.required} onChange={event => onChange({ ...values, [field.id]: event.target.value })}><option value="">{text('请选择', 'Select')}</option>{field.enum.map((value: any) => <option key={String(value)} value={String(value)}>{String(value)}</option>)}</select>
+            : field.type === 'boolean' ? <input type="checkbox" checked={values[field.id] ?? field.default ?? false} disabled={disabled} onChange={event => onChange({ ...values, [field.id]: event.target.checked })} />
+              : <Input type={field.sensitive ? 'password' : field.type === 'string' ? 'text' : 'number'} autoComplete="off" spellCheck={false} value={values[field.id] ?? field.default ?? ''} required={field.required} minLength={field.minLength} maxLength={field.maxLength} min={field.minimum} max={field.maximum} step={field.type === 'integer' ? 1 : 'any'} disabled={disabled} onChange={event => onChange({ ...values, [field.id]: event.target.value })} />}
+    </label>
+  })}</>
+}
+
+function toolInput(schema: NativeSchema, values: Record<string, any>) {
+  const result: Record<string, any> = {}, required = new Set(schema.required ?? [])
+  for (const [id, descriptor] of Object.entries(schema.properties ?? {}) as [string, any][]) {
+    if (descriptor.type === 'array' && descriptor.items?.type === 'string') {
+      const items = values[id] ?? descriptor.default
+      if (items === undefined || Array.isArray(items) && items.length === 0) {
+        if (required.has(id)) throw new Error(`INPUT_REQUIRED: ${descriptor.title ?? id}`)
+        continue
+      }
+      if (!Array.isArray(items) || descriptor.minItems !== undefined && items.length < descriptor.minItems || descriptor.maxItems !== undefined && items.length > descriptor.maxItems || items.some((item: unknown) => typeof item !== 'string' || descriptor.items.minLength !== undefined && item.length < descriptor.items.minLength || descriptor.items.maxLength !== undefined && item.length > descriptor.items.maxLength || descriptor.items.enum && !descriptor.items.enum.includes(item))) throw new Error(`INPUT_INVALID: ${descriptor.title ?? id}`)
+      result[id] = items
+    } else {
+      Object.assign(result, formInput({ properties: { [id]: descriptor }, required: required.has(id) ? [id] : [] }, values))
+    }
+  }
+  return result
 }
 
 function NativeLogin({ channel, account, onClose, onChanged }: { channel: NativeChannel; account?: NativeAccount; onClose(): void; onChanged(): Promise<void> }) {
@@ -182,9 +214,15 @@ function NativeAccountPanel({ channel, account, host, onChanged, onLogin, onAcco
   const [actionResult, setActionResult] = useState('')
   const [actionValues, setActionValues] = useState<Record<string, any>>({})
   const live = useRef(true), lock = useRef(false), pending = useRef<AbortController | undefined>(undefined)
+  const toolGeneration = useRef(0), toolPending = useRef<AbortController | undefined>(undefined)
+  const activeAccountKey = accountKey(account.accountRef)
   const available = account.enabled && account.state === 'ready'
+  const isSearch1Api = channel.packageId === 'tools-search1api'
   const [modelState, setModelState] = useState<'loading' | 'ready' | 'empty' | 'error' | 'unavailable'>(available ? 'loading' : 'unavailable')
   const [modelError, setModelError] = useState('')
+  const [tools, setTools] = useState<NativeTool[]>([]), [toolState, setToolState] = useState<'loading' | 'ready' | 'empty' | 'error' | 'unavailable'>(available ? 'loading' : 'unavailable')
+  const [toolError, setToolError] = useState(''), [activeTool, setActiveTool] = useState<NativeTool>()
+  const [toolValues, setToolValues] = useState<Record<string, any>>({}), [toolResult, setToolResult] = useState('')
   useEffect(() => { setLabel(account.label); setSelected(account.modelAllowlist ?? []); setMode(account.modelAllowlist?.length ? 'selected' : 'all') }, [account.revision])
   useEffect(() => {
     const controller = new AbortController(); pending.current = controller
@@ -199,6 +237,32 @@ function NativeAccountPanel({ channel, account, host, onChanged, onLogin, onAcco
     } else setModelState('unavailable')
     return () => { live.current = false; controller.abort(); pending.current?.abort() }
   }, [])
+  const loadTools = useCallback(async () => {
+    if (!isSearch1Api || !available) { setToolState('unavailable'); setTools([]); return }
+    const current = ++toolGeneration.current
+    toolPending.current?.abort()
+    const controller = new AbortController(); toolPending.current = controller
+    setToolState('loading'); setToolError(''); setTools([])
+    try {
+      const value = await call<NativeTool[]>(channel, 'tools.list', { accountRef: account.accountRef }, controller.signal)
+      if (!Array.isArray(value)) throw new Error('NATIVE_TOOLS_RESPONSE_INVALID')
+      if (live.current && !controller.signal.aborted && current === toolGeneration.current) {
+        setTools(value); setToolState(value.length ? 'ready' : 'empty')
+      }
+    } catch (reason) {
+      if (live.current && !controller.signal.aborted && current === toolGeneration.current) {
+        setToolError(failureMessage(reason)); setToolState('error')
+      }
+    } finally {
+      if (toolPending.current === controller) toolPending.current = undefined
+    }
+  }, [activeAccountKey, available, channel.packageId, channel.providerId, isSearch1Api])
+  useEffect(() => {
+    live.current = true
+    if (isSearch1Api && available) void loadTools()
+    else setToolState('unavailable')
+    return () => { toolGeneration.current++; toolPending.current?.abort() }
+  }, [available, isSearch1Api, loadTools])
   const run = async (operation: string, job: (signal: AbortSignal) => Promise<any>, options: { changed?: boolean; success?: string } = {}) => {
     if (lock.current) return
     lock.current = true; setBusy(operation); setError(''); setMessage(''); setConfirm(undefined)
@@ -237,6 +301,20 @@ function NativeAccountPanel({ channel, account, host, onChanged, onLogin, onAcco
       <div className="native-actions"><Button disabled={!!busy || mode === 'selected' && selected.length === 0} onClick={() => void update({ modelAllowlist: mode === 'all' ? [] : selected })}>{text('保存模型选择', 'Save model selection')}</Button><Button variant="ghost" onClick={() => host.navigate('models')}>{text('打开模型总览', 'Open model catalog')}<ArrowRight size={14} /></Button></div>
       {result && <div className="native-test-result" role="status"><strong>{result.ok ? text('调用成功', 'Request succeeded') : text('调用失败', 'Request failed')}</strong><pre>{result.text}</pre><small>{result.latencyMs} ms</small></div>}
     </section>
+    {isSearch1Api && <section className="native-tools" aria-busy={toolState === 'loading'}><div className="native-section-heading"><div><h3>{text('Search1API 工具', 'Search1API tools')}</h3><p>{text('工具列表和输入项来自当前已安装包的宿主接口。', 'Tool names and inputs come from the installed package through the native host.')}</p></div><Button variant="outline" disabled={!!busy || !available || toolState === 'loading'} onClick={() => void loadTools()}><RefreshCw size={14} />{text('刷新工具', 'Refresh tools')}</Button></div>
+      {toolState === 'loading' && <p className="native-note" role="status">{text('正在读取此账户可用的工具…', 'Loading tools available to this account…')}</p>}
+      {toolState === 'unavailable' && <p className="native-note" role="status">{text('账户就绪并启用后可读取工具。', 'Enable a ready account to load its tools.')}</p>}
+      {toolState === 'empty' && <p className="native-note" role="status">{text('宿主返回的工具列表为空。', 'The host returned no tools for this account.')}</p>}
+      {toolState === 'error' && <p className="native-error" role="alert"><CircleAlert size={15} />{text('读取工具失败：', 'Could not load tools: ')}{toolError}</p>}
+      {toolState === 'ready' && <div className="native-tool-list">{tools.map(row => <article className="native-tool-row" key={row.name}><div><h4>{row.descriptor.name}</h4><code>{row.name}</code><p>{row.descriptor.description}</p></div><Button variant="outline" disabled={!!busy || !available} onClick={() => { setActiveTool(row); setToolValues({}); setToolResult(''); setError('') }}>{text('使用工具', 'Use tool')}</Button></article>)}</div>}
+      {activeTool && <form className="native-confirm native-tool-form" onSubmit={event => { event.preventDefault(); void run('tool', async signal => {
+        setToolResult('')
+        const response = await call<NativeToolResult>(channel, 'tools.call', { name: activeTool.name, input: toolInput(activeTool.descriptor.inputSchema, toolValues), accountRef: account.accountRef }, signal)
+        if (response.isError) throw new Error(`${response.error?.code ?? 'TOOL_CALL_FAILED'}: ${response.error?.message ?? text('工具调用失败', 'Tool call failed')}`)
+        if (!signal.aborted) { setToolResult(JSON.stringify(response.result ?? null, null, 2).slice(0, 8192)); setActiveTool(undefined); setToolValues({}) }
+      }, { success: text('工具调用已完成', 'Tool call completed') }) }}><h4>{activeTool.descriptor.name}</h4><p>{activeTool.descriptor.description}</p><Fields schema={activeTool.descriptor.inputSchema} values={toolValues} onChange={setToolValues} disabled={!!busy} stringArrays /><Button type="submit" disabled={!!busy || inputFields(activeTool.descriptor.inputSchema).some((field: any) => !field.supported && !(field.type === 'array' && field.items?.type === 'string'))}>{text('执行工具', 'Run tool')}</Button><Button variant="ghost" disabled={!!busy} onClick={() => setActiveTool(undefined)}>{text('取消', 'Cancel')}</Button></form>}
+      {toolResult && <div className="native-test-result" role="status" aria-label={text('工具调用结果', 'Tool call result')}><pre>{toolResult}</pre></div>}
+    </section>}
     <section><div className="native-section-heading"><h3>{text('额度与账户操作', 'Usage and account actions')}</h3><Button variant="outline" disabled={!!busy || !available} onClick={() => void run('usage', async signal => { const value = await call<NativeUsage>(channel, 'usage.read', { accountRef: account.accountRef }, signal); if (!signal.aborted) setUsage(value) })}>{text('读取额度', 'Read usage')}</Button></div>{usage && <div className="native-usage" role="status"><p>{usage.state === 'known' ? `${text('余额', 'Credits')}: ${usage.credits ?? '—'} · ${text('调用', 'Calls')}: ${usage.calls ?? '—'}` : text('额度未知，请以官方账户页面为准。', 'Usage is unknown. Check the official account page.')}</p>{usage.windows.map(window => <p key={window.id}>{window.id}: {window.state === 'known' ? `${window.remaining ?? '—'} / ${window.limit ?? '—'} ${window.unit}` : text('未知', 'Unknown')}</p>)}</div>}
       <div className="native-actions">{channel.actions.map(row => <Button key={row.id} variant="outline" disabled={!!busy || !available} onClick={() => { setAction(row); setActionValues({}) }}>{row.label}</Button>)}</div>
       {action && <form className="native-confirm" onSubmit={event => { event.preventDefault(); void run('action', async signal => { const id = crypto.randomUUID(); const response = await call<{ state: string; result?: unknown; error?: { message: string } }>(channel, 'actions.invoke', { requestId: id, idempotencyKey: id, actionId: action.id, accountRef: account.accountRef, input: formInput(action.inputSchema, actionValues), state: 'pending' }, signal); if (response.state !== 'succeeded') throw new Error(response.error?.message ?? stateName(response.state)); if (!signal.aborted) { setAction(undefined); setActionValues({}); setActionResult(JSON.stringify(response.result ?? null, null, 2).slice(0, 8192)) } }, { changed: true, success: text('请求已完成，请核对返回结果。', 'Request completed. Check the returned result.') }) }}><h4>{action.label}</h4><p>{text('此操作可能产生以下影响：', 'This action may have these effects: ')}{action.sideEffects.join(' · ') || text('未声明', 'Not declared')}</p><Fields schema={action.inputSchema} values={actionValues} onChange={setActionValues} disabled={!!busy} /><Button type="submit" disabled={!!busy || inputFields(action.inputSchema).some((field: any) => !field.supported)}>{text('确认执行', 'Confirm action')}</Button><Button variant="ghost" disabled={!!busy} onClick={() => setAction(undefined)}>{text('取消', 'Cancel')}</Button></form>}
