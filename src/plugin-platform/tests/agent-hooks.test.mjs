@@ -419,6 +419,43 @@ test('page RPC and resource access both refuse symlink asset aliases even when b
   await assert.rejects(h.pages.rpc({ ...opened, scope: h.scope, method: 'echo', input: {} }), checkCode('PAGE_RESOURCE_DENIED'))
 })
 
+test('page open, resource read and RPC allow ancestor symlinks while still refusing a symlink package root', { timeout: 10000 }, async t => {
+  const h = await harness(t)
+  const space = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-page-ancestor-'))
+  t.after(() => {
+    const absolute = path.resolve(space)
+    assert.equal(path.dirname(absolute), path.resolve(os.tmpdir()))
+    assert.ok(path.basename(absolute).startsWith('ofm-page-ancestor-'))
+    fs.rmSync(absolute, { recursive: true, force: true })
+  })
+  const realParent = path.join(space, 'real-parent')
+  const realPkg = path.join(realParent, 'pkg')
+  fs.cpSync(h.input.root, realPkg, { recursive: true })
+  const linkedParent = path.join(space, 'linked-parent')
+  fs.symlinkSync(realParent, linkedParent, process.platform === 'win32' ? 'junction' : 'dir')
+  const linkedPkg = path.join(linkedParent, 'pkg')
+
+  const installed = h.runtime.describe(h.input.manifest.id)
+  const withRoot = rootPath => ({
+    registry: h.runtime.registry,
+    describe: id => id === installed.manifest.id ? { ...installed, root: rootPath } : h.runtime.describe(id),
+    invoke: input => h.runtime.invoke(input),
+  })
+
+  const ancestorPages = new PageHost({ runtime: withRoot(linkedPkg) })
+  t.after(() => ancestorPages.close())
+  const opened = ancestorPages.open({ packageId: h.input.manifest.id, id: 'first', scope: h.scope })
+  const asset = ancestorPages.readResource({ ...opened, scope: h.scope, resourcePath: 'ui/first.html' })
+  assert.match(asset.bytes.toString(), /Fixture page/)
+  assert.deepEqual(await ancestorPages.rpc({ ...opened, scope: h.scope, method: 'echo', input: { viaAncestor: true } }), { viaAncestor: true })
+
+  const symlinkRoot = path.join(space, 'linked-root')
+  fs.symlinkSync(realPkg, symlinkRoot, process.platform === 'win32' ? 'junction' : 'dir')
+  const symlinkRootPages = new PageHost({ runtime: withRoot(symlinkRoot) })
+  t.after(() => symlinkRootPages.close())
+  assert.throws(() => symlinkRootPages.open({ packageId: h.input.manifest.id, id: 'first', scope: h.scope }), checkCode('PAGE_RESOURCE_DENIED'))
+})
+
 test('uninstall/reinstall and snapshot restore never revive a page capability for identical bytes', { timeout: 15000 }, async t => {
   const h = await harness(t), packageId = h.input.manifest.id
   const open = () => h.pages.open({ packageId, id: 'first', scope: h.scope })
