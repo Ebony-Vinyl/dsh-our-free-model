@@ -170,6 +170,43 @@ test('HTTP error-body overflow preserves 401 and 429 status verdicts', async () 
   await assert.rejects(http.json('https://api.example/429'), error => error.code === 'RATE_LIMITED' && error.status === 429 && error.kind === 'rate_limit' && error.retryable)
 })
 
+test('HTTP error-body overflow preserves 401 and 429 with and without Content-Length', async () => {
+  for (const [status, expected] of [[401, ['AUTH_EXPIRED', 'auth', 'account', false]], [429, ['RATE_LIMITED', 'rate_limit', 'account', true]]]) {
+    for (const withLength of [true, false]) {
+      let readerCalls = 0
+      let cancelCalls = 0
+      const input = new ReadableStream({
+        start(controller) { controller.enqueue(Buffer.from('abcde')) },
+        cancel() { cancelCalls++ },
+      }, { highWaterMark: 0 })
+      const getReader = input.getReader.bind(input)
+      input.getReader = (...args) => { readerCalls++; return getReader(...args) }
+      const headers = withLength ? { 'content-length': '5' } : {}
+      const http = createHttpAdapter({ allowedOrigins: ['https://api.example'], fetch: async () => ({ status, headers, body: input }) })
+      let observed
+      try { await http.json('https://api.example/error', { maxResponseBytes: 4 }) }
+      catch (error) { observed = error }
+
+      assert.equal(observed?.status, status, `${status} must remain authoritative (Content-Length: ${withLength})`)
+      assert.deepEqual([observed?.code, observed?.kind, observed?.scope, observed?.retryable], expected)
+      assert.equal(readerCalls, withLength ? 0 : 1, 'known oversized diagnostics should be skipped; unknown length should be bounded while reading')
+      assert.equal(cancelCalls, 1, 'the error response source must be cancelled once')
+    }
+  }
+
+  let readerCalls = 0
+  const diagnosticBody = new ReadableStream({
+    start(controller) { controller.enqueue(Buffer.from('too large by declared length')) },
+  }, { highWaterMark: 0 })
+  const getReader = diagnosticBody.getReader.bind(diagnosticBody)
+  diagnosticBody.getReader = (...args) => { readerCalls++; return getReader(...args) }
+  const diagnosticHttp = createHttpAdapter({ allowedOrigins: ['https://api.example'], fetch: async () => ({
+    status: 401, headers: { 'content-length': String(1024 * 1024 + 1) }, body: diagnosticBody,
+  }) })
+  await assert.rejects(diagnosticHttp.json('https://api.example/diagnostic-cap', { maxResponseBytes: 2 * 1024 * 1024 }), error => error.code === 'AUTH_EXPIRED' && error.status === 401)
+  assert.equal(readerCalls, 0, 'the 1 MiB diagnostic cap applies even when the request response cap is larger')
+})
+
 test('HTTP adapter cancellation reaches the underlying response reader', async () => {
   let readerCancelled = false
   const http = createHttpAdapter({ allowedOrigins: ['https://api.example'], fetch: async () => ({

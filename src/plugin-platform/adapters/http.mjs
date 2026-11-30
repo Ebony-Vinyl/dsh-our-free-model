@@ -210,22 +210,27 @@ export function createHttpAdapter({ fetch: authorizedFetch, allowedOrigins = [],
       const status = response.status
       const headers = headersToRecord(response.headers)
       const declared = Number(headers['content-length'])
-      if (Number.isFinite(declared) && declared > maxResponseBytes) throw failure('HTTP_RESPONSE_TOO_LARGE')
+      const exceeds = maximumBytes => Number.isFinite(declared) && declared > maximumBytes
 
       if (status < 200 || status >= 300) {
+        const diagnosticCap = Math.min(maxResponseBytes, 1024 * 1024)
         let body = null
-        try {
-          const bytes = await readLimited(response.body, { signal: controller.signal, maximumBytes: Math.min(maxResponseBytes, 1024 * 1024) })
-          const text = decodeText(bytes)
-          if (text) { try { body = JSON.parse(text) } catch { body = text } }
-        } catch (readError) {
-          if (timedOut || outerSignal?.aborted) throw readError
-          body = null
+        if (!exceeds(diagnosticCap)) {
+          try {
+            const bytes = await readLimited(response.body, { signal: controller.signal, maximumBytes: diagnosticCap })
+            const text = decodeText(bytes)
+            if (text) { try { body = JSON.parse(text) } catch { body = text } }
+          } catch (readError) {
+            if (timedOut || outerSignal?.aborted) throw readError
+            body = null
+          }
         }
         throw mapAdapterError(failure('HTTP_STATUS_REJECTED'), {
           status, body, code: errorCodeOf(body), retryAfterMs: retryAfterMs(headers, now),
         })
       }
+
+      if (exceeds(maxResponseBytes)) throw failure('HTTP_RESPONSE_TOO_LARGE')
 
       if (responseType === 'stream') {
         let streamFinished = false, closed = false, closing
