@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mapAdapterError } from '../adapters/errors.mjs'
 import { decodeAnthropic, decodeJsonl, decodeOpenAI } from '../adapters/sse.mjs'
 
 async function* chunks(...parts) {
@@ -59,4 +60,23 @@ test('signal cancellation cancels the underlying reader', async () => {
   await assert.rejects(pending, { code: 'CANCELLED' })
   await iterator.return()
   assert.equal(readerCancelled, true)
+})
+
+test('adapter error mapping follows route status and response-code semantics', () => {
+  const cases = [
+    [{ status: 401 }, 'AUTH_EXPIRED'],
+    [{ status: 429 }, 'RATE_LIMITED'],
+    [{ status: 503 }, 'TEMPORARY_FAILURE'],
+    [{ status: 400 }, 'INVALID_REQUEST'],
+    [{ status: 200, body: { error: { code: 'invalid_api_key', message: 'private response text' } } }, 'AUTH_EXPIRED'],
+    [{ status: 200, body: { error: { code: 'rate_limit' } } }, 'RATE_LIMITED'],
+    [{ code: 'stream_cut', interrupted: true }, 'STREAM_TRUNCATED'],
+    [{ code: 'CANCELLED' }, 'CANCELLED'],
+  ]
+  for (const [input, expected] of cases) {
+    const error = mapAdapterError(input)
+    assert.equal(error.code, expected)
+    assert.equal(error.message, expected)
+    assert.equal(error.message.includes('private response text'), false)
+  }
 })
