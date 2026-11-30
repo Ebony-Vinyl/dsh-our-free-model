@@ -1363,6 +1363,53 @@ await checkAsync('restoreBackup refuses to wipe a package with no rollback copy'
   fs.rmSync(pkg, { recursive: true, force: true })
   fs.rmSync(data, { recursive: true, force: true })
 })
+// Both renames losing leaves the only copy of the previous release under a
+// random sibling name. Without a signpost every recovery path (restoreBackup,
+// reconcileRecovery) looks at the fixed path, finds nothing, and the upgrade
+// transaction stays blocked until someone finds the directory by hand.
+await checkAsync('a backup whose final rename loses twice is still recoverable', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const backupDir = path.join(data, 'rollback')
+  await backupPackage(pkg, backupDir)
+  const originalRename = fs.renameSync
+  fs.renameSync = (from, to) => {
+    // Only the hops that would land on the fixed backup path fail; displacing
+    // the old copy (backupDir -> .previous-*) still succeeds.
+    if (String(to) === backupDir) throw Object.assign(new Error(`EPERM: ${path.basename(String(from))} is locked`), { code: 'EPERM' })
+    return originalRename(from, to)
+  }
+  try {
+    let failure
+    try { await backupPackage(pkg, backupDir) } catch (error) { failure = error }
+    assert.ok(failure, 'the double rename failure must surface')
+    assert.match(failure.message, /could not place the new backup/)
+    assert.match(failure.message, /now lives at .*\.previous-/, 'the message names where the only copy went')
+    const pointer = JSON.parse(fs.readFileSync(`${backupDir}.orphan.json`, 'utf8'))
+    assert.equal(fs.existsSync(pointer.previous), true, 'the signposted copy exists')
+    assert.equal(fs.existsSync(backupDir), false, 'the fixed path is indeed empty')
+  } finally {
+    fs.renameSync = originalRename
+  }
+  fs.writeFileSync(path.join(pkg, 'index.js'), 'broken candidate')
+  restoreBackup(backupDir, pkg)
+  assert.equal(updaterVersion(pkg), OLD, 'recovery found the signposted copy')
+  assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), oldFiles['index.js'])
+  assert.equal(fs.existsSync(`${backupDir}.orphan.json`), false, 'the consumed signpost is cleaned up')
+  fs.rmSync(pkg, { recursive: true, force: true })
+  fs.rmSync(data, { recursive: true, force: true })
+})
+await checkAsync('a signpost outside the backup naming scheme is ignored', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const backupDir = path.join(data, 'rollback')
+  // A hand-written pointer must never aim recovery at an arbitrary tree.
+  fs.writeFileSync(`${backupDir}.orphan.json`, JSON.stringify({ previous: pkg }))
+  assert.throws(() => restoreBackup(backupDir, pkg), /no rollback copy/)
+  assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), oldFiles['index.js'], 'the installed package is untouched')
+  fs.rmSync(pkg, { recursive: true, force: true })
+  fs.rmSync(data, { recursive: true, force: true })
+})
 await checkAsync('channel runtime bytes are backed up and restored without sweeping vendor sources', async () => {
   const pkg = makePackage(OLD)
   const data = makeDataDir()
