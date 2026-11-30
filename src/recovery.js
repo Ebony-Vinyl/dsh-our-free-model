@@ -81,12 +81,25 @@ export function continuationMessages(messages, partialAnswer) {
   return [...history, { role: 'user', content: [{ type: 'text', text: instruction }] }]
 }
 
-/** 文本字节只作保守余量检查，不宣称是模型 tokenizer 的精确计数。 */
+/**
+ * Rough token conversion for the resume fit check below: ASCII text runs
+ * ≈4 UTF-8 bytes per token, dense CJK ≈2–3, so dividing bytes by 2 never
+ * under-counts tokens of either script. contextWindow and the output budget
+ * are token counts; the payload and checkpoint are byte strings — without
+ * this conversion the byte side of the comparison was 3–4× over-conservative
+ * for English and drifted with the payload's script (#982). A margin check,
+ * not a tokenizer: deliberately conservative, cheap to recalibrate.
+ */
+const BYTES_PER_TOKEN = 2
+const tokenEstimate = bytes => Math.ceil(bytes / BYTES_PER_TOKEN)
+
 export function checkpointFits(payload, entry, checkpoint, outputBudget) {
   const context = entry.contextWindow
   if (!Number.isFinite(context) || context <= 0) return true
-  const checkpointBytes = Buffer.byteLength(checkpoint, 'utf8')
-  if (checkpointBytes > Math.max(0, context - outputBudget) / 2) return false
+  // The injected checkpoint itself must stay under half of the room left
+  // after the output budget, so a resume never fills the window with its own
+  // note. Compared in the same token terms as the window.
+  if (tokenEstimate(Buffer.byteLength(checkpoint, 'utf8')) > Math.max(0, context - outputBudget) / 2) return false
   const OMITTED = '[image omitted from text estimate]'
   const textBytes = Buffer.byteLength(JSON.stringify(payload, function (key, value) {
     if (key === 'image_url') {
@@ -97,7 +110,7 @@ export function checkpointFits(payload, entry, checkpoint, outputBudget) {
     if (key === 'data' && this?.type === 'base64' && typeof value === 'string') return OMITTED
     return value
   }), 'utf8')
-  return textBytes + outputBudget < context
+  return tokenEstimate(textBytes) + outputBudget < context
 }
 
 export function addUsage(total, usage, present) {
