@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { createTransport, readJson } from './transport/index.mjs'
+import { createAdapterKit } from './adapters/index.mjs'
 
 const fail = code => { throw Object.assign(new Error(code), { code }) }
 const PAGE_PORTS = Object.freeze({
@@ -35,8 +36,8 @@ async function privateFetch(packageId, origins, url, options = {}) {
  * Optional native applications remain explicitly unavailable until configured;
  * no successful receipt or account is synthesized to make activation succeed. */
 export function productionFactoryOptions({ packageId, manifest, common, directory, integrations = {}, helpers = {} }) {
-  const configured = integrations[packageId] ?? {}
-  if (!configured || typeof configured !== 'object' || Array.isArray(configured)) fail('NATIVE_HOST_PORTS_INVALID')
+  const integrationOptions = integrations[packageId] ?? {}
+  if (!integrationOptions || typeof integrationOptions !== 'object' || Array.isArray(integrationOptions)) fail('NATIVE_HOST_PORTS_INVALID')
   const clock = common.clock, authPorts = common.authPorts
   const delegate = (group, method) => (...args) => {
     const port = configured[group] ?? integrations[group]
@@ -48,6 +49,10 @@ export function productionFactoryOptions({ packageId, manifest, common, director
     if (!manifest.permissions.network.includes(target.origin)) fail('NATIVE_NETWORK_GRANT_REQUIRED')
     return privateFetch(packageId, manifest.permissions.network, target.href, options)
   }
+  // This wrapper receives only the same manifest-scoped fetch capability used
+  // by reviewed host ports; adapters cannot add origins to the host grant.
+  const adapters = common.adapters ?? createAdapterKit({ fetch: scopedFetch, allowedOrigins: manifest.permissions.network, now: clock })
+  const configured = { ...integrationOptions, adapters }
   const requestJson = (plan, options) => authPorts.bootstrapJson(plan, options)
   if (STRICT_AUTH.has(packageId)) return { configuration: common.configuration, authPorts, clock, randomId: crypto.randomUUID, ...configured }
   if (packageId.startsWith('agent-')) {

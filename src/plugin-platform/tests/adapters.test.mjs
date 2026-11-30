@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mapAdapterError } from '../adapters/errors.mjs'
 import { createHttpAdapter } from '../adapters/http.mjs'
 import { decodeAnthropic, decodeJsonl, decodeOpenAI } from '../adapters/sse.mjs'
+import { productionFactoryOptions } from '../production-ports.mjs'
 
 async function* chunks(...parts) {
   for (const part of parts) yield Buffer.from(part, 'utf8')
@@ -138,4 +139,15 @@ test('HTTP adapter timeout aborts a fetch port that is still waiting for headers
   }) })
   await assert.rejects(http.json('https://api.example/slow', { timeoutMs: 15 }), { code: 'TIMEOUT' })
   assert.equal(aborted, true)
+})
+
+test('production factory parameters expose the shared kit with manifest-scoped HTTP access', () => {
+  const options = productionFactoryOptions({
+    packageId: 'fixture-provider',
+    manifest: { permissions: { network: ['https://allowed.example'] } },
+    common: { configuration: {}, authPorts: {}, clock: () => 1 },
+  })
+  assert.equal(typeof options.adapters.sse.decodeOpenAI, 'function')
+  assert.equal(typeof options.adapters.errors.map, 'function')
+  assert.equal(typeof options.adapters.http.json, 'function')
 })
