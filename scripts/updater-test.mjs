@@ -845,6 +845,22 @@ await checkAsync('PluginUpdater.check detects the newer version', async () => {
   fs.rmSync(pkg, { recursive: true, force: true })
   fs.rmSync(data, { recursive: true, force: true })
 })
+// compareVersions falls back to string order for a version it cannot parse,
+// and '2.0.2' sorts *below* 'v2.0.1' ('2' < 'v') — so an install carrying a v
+// prefix would look newer than every release and silently refuse every
+// update, with nothing anywhere saying why.
+for (const broken of ['v2.0.1', '2.0', '2.0.1+build']) {
+  await checkAsync(`an installed version "${broken}" is named as unparsable instead of silently blocking updates`, async () => {
+    const pkg = makePackage(OLD)
+    const data = makeDataDir()
+    const updater = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: broken, settings: () => ({}), fetchImpl: fetch, defaultSources: [`${base}/repo/feed/manifest.json`], manifestPublicKey: TEST_PUBLIC_KEY })
+    await assert.rejects(() => updater.check(), /not a valid semver/, 'the failure must name the malformed version')
+    assert.match(updater.error, /not a valid semver/)
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  })
+}
+
 await checkAsync('PluginUpdater rejects an unparsable manifest', async () => {
   const pkg = makePackage(OLD)
   const data = makeDataDir()
