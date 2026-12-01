@@ -42,7 +42,7 @@ plugin.apply({
   slots: { inject: (_slot, register) => register(), register(config, View) {
     if (config.name === 'settings.section') Section = View;
   } },
-  get() { return null },
+  get(key) { return key === 'connection' ? window.ofmTestConnection ?? null : null },
 });
 const mount = mountReact(document.getElementById('root'));
 mount.render(React.createElement(Section, { t: key => plugin.__test.DICT.en[key] }));
@@ -95,6 +95,9 @@ let newsPending
 let nativeContentType = 'json'
 let forwardRunning = false
 let nativeItems = 1
+let catalogFixture = []
+let marketFixture = []
+let updateFixture
 const nativeId = 'plugin:fixture:pages:usage'
 const longTitle = '这是一个需要在三百二十像素宽度连续换行且不遮挡导航的中文扩展页面标题'.repeat(2)
 
@@ -111,7 +114,7 @@ async function serveFixture(route) {
       await new Promise(resolve => { summaryPending = resolve })
     }
     const snapshot = {
-      catalog: [], laneAvailable, extensions: { installed: extensions }, update: { applying },
+      catalog: catalogFixture, laneAvailable, extensions: { installed: extensions }, update: { applying },
       settings: { forward: { running: forwardRunning, host: '127.0.0.1', actualPort: 4321 } },
     }
     return send(summaryStatus === 200 ? snapshot : { error: 'Private upstream diagnostic' }, summaryStatus)
@@ -161,7 +164,8 @@ async function serveFixture(route) {
   })
   if (api === '/native/pages/close') { nativeCloses++; return send({}) }
   if (api.startsWith('/native/pages/assets/')) return route.fulfill({ contentType: 'text/html', body: '<title>扩展测试页</title><p>扩展测试页</p>' })
-  if (api === '/extensions') return send({ registry: { plugins: [] }, installed: [], updates: [] })
+  if (api === '/extensions') return send({ registry: { plugins: marketFixture }, installed: [], updates: [] })
+  if (api === '/update/status' && updateFixture) return send(updateFixture)
   return send({})
 }
 await page.route('**/*', serveFixture)
@@ -184,7 +188,19 @@ async function noOverflow() {
     document: document.documentElement.scrollWidth - innerWidth,
     canvas: node.scrollWidth - node.clientWidth,
   }))
-  assert.ok(measurements.document <= 1 && measurements.canvas <= 1, JSON.stringify(measurements))
+  if (measurements.document > 1 || measurements.canvas > 1) {
+    const outside = await page.locator(main).evaluate(canvas => {
+      const edge = canvas.getBoundingClientRect().right
+      return Array.from(canvas.querySelectorAll('*'))
+        .filter(element => element.getBoundingClientRect().right > edge + 1)
+        .slice(0, 6).map(element => ({
+          class: element.className, label: element.getAttribute('aria-label') ?? element.closest('label')?.textContent.slice(0, 80),
+          group: element.closest('.ofm_settingsgroup')?.querySelector('h2')?.textContent, right: element.getBoundingClientRect().right,
+          style: element.getAttribute('style'), size: getComputedStyle(element).inlineSize,
+        }))
+    })
+    assert.fail(JSON.stringify({ ...measurements, outside }))
+  }
 }
 
 async function keyboardMenu() {
@@ -380,11 +396,11 @@ async function remediation() {
       await page.locator('#host-search').evaluate(node => node.focus())
       assert.equal(await waitForFocus(body), true, 'the host is inert while the document is open')
       assert.equal(await modal.evaluate(node => node.matches(':modal')), true)
-      const maxSeconds = await modal.evaluate(node => {
-        const style = getComputedStyle(node)
-        return Math.max(...[style.transitionDuration, style.animationDuration].flatMap(value => value.split(',').map(Number.parseFloat)))
-      })
-      assert.ok(reducedMotion === 'reduce' ? maxSeconds === 0 : maxSeconds <= .320, String(maxSeconds))
+      const durations = await modal.evaluate(node => node.getAnimations({ subtree: true })
+        .filter(animation => animation.effect.target.matches('.ofm_dialogscrim,.ofm_dialogslide,.ofm_dialogsurface'))
+        .map(animation => animation.effect.getTiming().duration))
+      assert.ok(reducedMotion === 'reduce' ? durations.length === 0
+        : durations.every(duration => duration >= 120 && duration <= 320), JSON.stringify(durations))
       await page.keyboard.press('PageDown')
       await page.waitForFunction(() => document.querySelector('.ofm_disclaimer .ofm_annbody')?.scrollTop > 0)
       await page.keyboard.press('End')
@@ -958,6 +974,268 @@ async function finalReview() {
   assert.deepEqual(failures, [], 'final review findings still failing')
 }
 
+
+async function visualFinal() {
+  await page.addInitScript(() => {
+    window.ofmTestConnection = { rpc: { call: async (_base, _service, { method }) => {
+      const values = {
+        'usage.tokenLedger': { snapshot: { channels: [], totals: {}, entries: [] } },
+        'usage.tokenLedgerHistory': { history: [], totals: {} },
+        'usage.autoCheckin': { autoCheckin: null },
+        'provider.status': { statuses: {} },
+        'credits.balances': { accounts: [] },
+      }
+      return { ok: true, value: values[method] ?? {} }
+    } } }
+  })
+  await page.goto(origin)
+  const routeTo = async (route, width = 1440, height = 900, theme = 'light', motion = 'on') => {
+    await page.setViewportSize({ width, height })
+    await page.evaluate(([id, color, transition]) => {
+      localStorage.setItem('ofm.tab', id)
+      localStorage.setItem('ofm.workspace.section', 'tools')
+      localStorage.setItem('ofm.panelTheme', color)
+      localStorage.setItem('ofm.interfaceMotion', transition)
+    }, [route, theme, motion])
+    await page.reload()
+    await page.locator(main).locator('h1').waitFor()
+  }
+  const ready = () => page.locator(shell + '[data-ofm-availability=ready]').waitFor()
+  const failures = []
+  const check = async (id, run) => {
+    const errorCount = errors.length
+    try {
+      await run()
+      assert.deepEqual(errors.slice(errorCount), [])
+      console.log('PASS', id)
+    } catch (error) {
+      failures.push(id)
+      console.error('FAIL', id, error.message)
+    } finally {
+      rows = []
+      catalogFixture = []
+      marketFixture = []
+      statsStatus = summaryStatus = 200
+      laneAvailable = false
+      eacStatus = { available: false, authorized: false }
+      updateFixture = undefined
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+    }
+  }
+  const sampleDialog = dialog => dialog.evaluate(node => {
+    const samples = []
+    const start = performance.now()
+    return new Promise(resolve => {
+      const step = () => {
+        const paper = node.querySelector('.ofm_dialogsurface') ?? node
+        const clip = node.querySelector('.ofm_dialogclip') ?? node
+        const scrim = node.querySelector('.ofm_dialogscrim')
+        const style = getComputedStyle(paper)
+        const at = paper.getBoundingClientRect()
+        const frame = clip.getBoundingClientRect()
+        samples.push({ open: node.open, opacity: Number(style.opacity) * (paper === node ? 1 : Number(getComputedStyle(node).opacity)),
+          surface: style.backgroundColor, backdrop: Number(scrim ? getComputedStyle(scrim).opacity : getComputedStyle(node, '::backdrop').opacity),
+          moving: style.transform !== 'none', x: at.x - frame.x, y: at.y - frame.y })
+        if (performance.now() - start >= 265) resolve(samples)
+        else requestAnimationFrame(step)
+      }
+      step()
+    })
+  })
+  const assertOpaque = samples => {
+    const visible = samples.filter(sample => sample.open)
+    assert.ok(visible.length >= 2, JSON.stringify(samples))
+    assert.ok(visible.every(sample => sample.opacity === 1 && /^rgb\(/.test(sample.surface)), JSON.stringify(visible))
+    assert.ok(visible.some(sample => sample.moving && sample.backdrop > 0 && sample.backdrop < 1), 'separate backdrop and solid moving surface never overlapped')
+    assert.ok(visible.every(sample => Math.abs(sample.x) <= 24.5 && Math.abs(sample.y) <= 8.5), JSON.stringify(visible))
+  }
+  await check('A2-01-solid-dialogs-and-reverse', async () => {
+    await routeTo('about', 390, 844, 'light')
+    await ready()
+    const opener = page.getByRole('button', { name: '打开导航', exact: true })
+    await opener.focus()
+    await page.keyboard.press('Enter')
+    assertOpaque(await sampleDialog(page.locator(drawer)))
+    const navigation = page.locator(drawer)
+    await navigation.evaluate(node => { node.dataset.handoffProbe = 'initial' })
+    await navigation.getByRole('button', { name: '快速跳转' }).click()
+    await page.getByRole('combobox', { name: '搜索页面或操作' }).waitFor()
+    assert.equal(await page.locator(commands).getAttribute('data-handoff-probe'), 'initial')
+    await page.keyboard.press('Escape')
+    await page.locator(commands).waitFor({ state: 'hidden' })
+    assert.equal(await opener.evaluate(node => node === document.activeElement), true)
+    await page.keyboard.press('Enter')
+    await sampleDialog(page.locator(drawer))
+    await page.keyboard.press('Escape')
+    assertOpaque(await sampleDialog(page.locator('dialog.ofm_drawer')))
+    await page.waitForFunction(() => !document.querySelector('.ofm_drawer').open && document.activeElement.matches('.ofm_navtoggle button'))
+
+    await page.locator(main).focus()
+    await page.keyboard.press('Control+k')
+    const search = page.getByRole('combobox', { name: '搜索页面或操作' })
+    assertOpaque(await sampleDialog(page.locator(commands)))
+    const anchor = (await search.boundingBox()).y
+    for (const query of ['运行日志', '不存在的页面测试', '']) {
+      await search.fill(query)
+      assert.ok(Math.abs((await search.boundingBox()).y - anchor) <= 1)
+    }
+    const reversal = page.locator(commands).evaluate(node => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))
+      return new Promise(resolve => {
+        const observe = () => {
+          const opacity = Number(getComputedStyle(node.querySelector('.ofm_dialogscrim')).opacity)
+          if (!node.open) return resolve(false)
+          if (opacity >= 1) return requestAnimationFrame(observe)
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))
+          resolve(true)
+        }
+        requestAnimationFrame(observe)
+      })
+    })
+    assert.equal(await reversal, true, 'command surface closed before reversal')
+    await search.waitFor()
+    await page.waitForTimeout(250)
+    assert.equal(await search.evaluate(node => node === document.activeElement), true)
+    await page.keyboard.press('Escape')
+    await page.locator(commands).waitFor({ state: 'hidden' })
+
+    const read = page.locator('.ofm_aboutmeta button')
+    await read.focus()
+    await page.keyboard.press('Enter')
+    const disclaimer = page.locator('dialog.ofm_disclaimer')
+    assertOpaque(await sampleDialog(disclaimer))
+    await page.keyboard.press('Escape')
+    assertOpaque(await sampleDialog(disclaimer))
+    await disclaimer.waitFor({ state: 'hidden' })
+    assert.equal(await read.evaluate(node => node === document.activeElement), true)
+    for (const [preference, site] of [['reduce', 'on'], ['no-preference', 'off']]) {
+      await page.emulateMedia({ reducedMotion: preference })
+      await routeTo('free', 1440, 900, 'dark', site)
+      await ready()
+      await page.locator(main).focus()
+      await page.keyboard.press('Control+k')
+      await page.locator(commands).waitFor()
+      const running = await page.locator(commands).evaluate(node => node.getAnimations({ subtree: true })
+        .filter(animation => animation.effect.target.matches('.ofm_dialogscrim,.ofm_dialogslide,.ofm_dialogsurface')).length)
+      assert.equal(running, 0)
+      await page.keyboard.press('Escape')
+      await page.locator(commands).waitFor({ state: 'hidden' })
+    }
+  })
+  await check('A2-02-seven-dates-units-and-bounded-recovery', async () => {
+    const localDate = offset => {
+      const today = new Date()
+      const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset)
+      return [day.getFullYear(), String(day.getMonth() + 1).padStart(2, '0'), String(day.getDate()).padStart(2, '0')].join('-')
+    }
+    rows = [{ day: localDate(0), total: 231 }, { day: localDate(-2), total: 0 }]
+    await routeTo('free')
+    const usage = page.locator('.ofm_usageview')
+    const plot = usage.locator('.ofm_usageplot')
+    await plot.waitFor()
+    assert.match(await usage.innerText(), /231\s*个\s*Token/i)
+    assert.equal(await plot.locator('time').count(), 7)
+    assert.equal(await plot.locator('[data-recorded=false]').count(), 5)
+    assert.match(await plot.locator('[data-recorded=true]').first().innerText(), /0/)
+    const inspect = page.locator('.ofm_inspect')
+    assert.ok((await inspect.boundingBox()).height < (await usage.boundingBox()).height * .6)
+    for (const status of [403, 503]) {
+      summaryStatus = status
+      await routeTo('free')
+      const problem = page.locator('.ofm_overviewproblem')
+      const action = problem.getByRole('button')
+      await action.waitFor()
+      assert.ok((await problem.boundingBox()).width <= 560)
+      assert.ok((await action.boundingBox()).height >= 40)
+    }
+  })
+  await check('A2-03-empty-and-filtered-states', async () => {
+    await routeTo('models', 390, 844)
+    await page.getByRole('heading', { name: '暂无免费模型', exact: true }).waitFor()
+    await routeTo('extensions', 390, 844)
+    await page.getByRole('heading', { name: '市场暂无扩展', exact: true }).waitFor()
+    const search = page.locator('.ofm_extsearch input')
+    await search.fill('测试未匹配')
+    await page.getByRole('heading', { name: '没有匹配的扩展', exact: true }).waitFor()
+    await page.getByRole('button', { name: '清除筛选', exact: true }).click()
+    assert.equal(await search.inputValue(), '')
+    await page.getByRole('heading', { name: '市场暂无扩展', exact: true }).waitFor()
+    await routeTo('ledger', 390, 844)
+    const empty = page.locator('.ofm_ledgerview [data-ofm-state=empty]')
+    await empty.waitFor()
+    const blank = await page.locator(main).evaluate(node => node.getBoundingClientRect().bottom - node.querySelector('.ofm_ledgermain').getBoundingClientRect().bottom)
+    assert.ok(blank <= 64, 'unused ledger height: ' + blank)
+    await empty.getByRole('button', { name: 'API 接入', exact: true }).click()
+    await page.locator(shell + '[data-page=gateway]').waitFor()
+  })
+  await check('A2-04-settings-and-native-hierarchy', async () => {
+    await routeTo('settings', 1440, 900, 'dark')
+    await ready()
+    const surfaces = await page.locator(shell).evaluate(root => ['.ofm_rail', '.ofm_context', '.ofm_workspace'].map(selector => getComputedStyle(root.querySelector(selector)).backgroundColor))
+    assert.equal(new Set(surfaces).size, 3, JSON.stringify(surfaces))
+    const help = page.locator('.ofm_setrow').filter({ hasText: '界面过渡' }).first().locator('.ofm_setrowhint')
+    assert.match(await help.innerText({ timeout: 1000 }), /切换/)
+    await routeTo('native-pages', 390, 844)
+    await page.locator('[data-testid=native-extension-pages]').waitFor()
+    assert.equal(await page.getByRole('heading', { name: '原生扩展设置页', exact: true }).count(), 0)
+    await noOverflow()
+  })
+  await check('A2-05-eac-action-group-in-chinese', async () => {
+    laneAvailable = true
+    eacStatus = { available: true, authorized: false, required: true }
+    await routeTo('eac', 390, 844)
+    const login = page.getByRole('button', { name: '使用 GitHub 登录', exact: true })
+    await login.first().waitFor()
+    assert.equal(await login.count(), 1)
+    const body = await page.locator(main).innerText()
+    assert.match(body, /为仓库加星/)
+    assert.match(body, /取消加星/)
+    assert.doesNotMatch(body, /\bStar\b/)
+    assert.equal(await page.getByRole('link', { name: '为仓库加星', exact: true }).count(), 1)
+  })
+  await check('A2-06-no-proportion-for-unknown-progress', async () => {
+    updateFixture = { current: '1.0.0', latest: '2.0.0', available: true, applying: true }
+    await routeTo('upgrade', 390, 844)
+    const progress = page.getByRole('progressbar')
+    await progress.waitFor()
+    assert.equal(await progress.getAttribute('value'), null)
+    assert.equal(await progress.getAttribute('aria-valuenow'), null)
+    assert.equal(await progress.getAttribute('aria-valuetext'), '进度尚未确定')
+    assert.equal(await progress.locator('i').count(), 0, 'unknown progress drew a filled segment')
+    assert.match(await page.locator('.ofm_progress').innerText(), /2\.0\.0/)
+    assert.equal(await page.getByRole('heading', { name: '开发热重载', exact: true }).count(), 1)
+  })
+  await check('A2-07-three-executable-channel-actions', async () => {
+    for (const width of [1024, 1440]) {
+      for (const theme of ['dark', 'light']) {
+        const height = width === 1024 ? 768 : 900
+        await routeTo('channels', width, height, theme)
+        const cards = page.locator('.ofm_directory article')
+        await cards.nth(2).waitFor()
+        for (const card of await cards.all().then(list => list.slice(0, 3))) {
+          const action = card.locator('.ofm_directoryactions button')
+          assert.equal(await action.isEnabled(), true)
+          const rect = await action.boundingBox()
+          assert.ok(rect.y + rect.height <= height && rect.height >= 40 && rect.width >= 40, JSON.stringify(rect))
+          const disclosure = card.locator('details > summary')
+          await disclosure.focus()
+          await page.keyboard.press('Enter')
+          assert.equal(await disclosure.evaluate(node => node.parentElement.open), true)
+          assert.ok((await disclosure.boundingBox()).height >= 40)
+          await page.keyboard.press('Enter')
+        }
+        await noOverflow()
+      }
+    }
+  })
+  assert.deepEqual(failures, [], 'Apple round 2 verification')
+}
+
+if (process.argv.includes('--visual-final')) {
+  try { await visualFinal() } finally { await browser.close() }
+  process.exit(0)
+}
+
 if (process.argv.includes('--final-review')) {
   try { await finalReview() } finally { await browser.close() }
   process.exit()
@@ -1049,11 +1327,14 @@ try {
     const dialog = page.locator(drawer)
     await dialog.waitFor()
     const result = await dialog.evaluate(node => {
-      const style = getComputedStyle(node)
+      const layers = node.getAnimations({ subtree: true }).filter(animation =>
+        animation.effect.target.matches('.ofm_dialogscrim,.ofm_dialogslide,.ofm_dialogsurface'))
       return {
-        immediate: style.transitionDuration.split(',').every(duration => parseFloat(duration) === 0),
-        properties: style.transitionProperty,
-        animations: node.getAnimations().length,
+        immediate: layers.length === 0,
+        properties: layers.flatMap(animation => Object.keys(animation.effect.getKeyframes()[0]))
+          .filter(key => key === 'opacity' || key === 'transform').sort(),
+        animations: layers.length,
+        durations: layers.map(animation => animation.effect.getTiming().duration),
       }
     })
     await page.keyboard.press('Escape')
@@ -1062,7 +1343,8 @@ try {
   }
   const normalMotion = await drawerMotion()
   assert.equal(normalMotion.immediate, false, 'default settings retain Atlas interaction transitions')
-  assert.match(normalMotion.properties, /opacity|transform/)
+  assert.deepEqual(normalMotion.properties, ['opacity', 'transform', 'transform'])
+  assert.ok(normalMotion.durations.every(duration => duration >= 120 && duration <= 320))
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const reducedMotion = await drawerMotion()
   assert.equal(reducedMotion.immediate, true)
@@ -1092,10 +1374,12 @@ try {
   const settingsSearch = page.getByRole('combobox', { name: '搜索页面或操作' })
   await settingsSearch.fill('设置')
   await settingsSearch.press('Enter')
-  const transitionToggle = page.getByRole('checkbox', { name: '界面过渡' })
+  const transitionToggle = page.getByRole('switch', { name: '界面过渡' })
   await transitionToggle.waitFor()
   assert.equal(await transitionToggle.isChecked(), true)
-  await transitionToggle.uncheck()
+  assert.equal(await transitionToggle.getAttribute('aria-checked'), 'true')
+  await transitionToggle.click()
+  assert.equal(await transitionToggle.getAttribute('aria-checked'), 'false')
   assert.equal(await page.locator(shell).getAttribute('data-ofm-motion'), 'off')
   await page.locator(main).focus()
   await page.keyboard.press('Control+k')
@@ -1106,7 +1390,8 @@ try {
   await page.keyboard.press('Control+k')
   await settingsSearch.fill('设置')
   await settingsSearch.press('Enter')
-  await page.getByRole('checkbox', { name: '界面过渡' }).check()
+  await transitionToggle.click()
+  assert.equal(await transitionToggle.getAttribute('aria-checked'), 'true')
   await page.locator(main).focus()
   await page.keyboard.press('Control+k')
   await settingsSearch.fill('概览')
@@ -1151,6 +1436,7 @@ try {
     await page.keyboard.press('Control+k')
     const search = page.getByRole('combobox', { name: '搜索页面或操作' })
     await search.fill('复制 API 地址')
+    await page.getByRole('option', { name: /复制 API 地址/ }).waitFor()
     await search.press('Enter')
     await page.locator(commands).waitFor({ state: 'hidden' })
   }
@@ -1346,24 +1632,21 @@ try {
   await page.getByRole('heading', { level: 1, name: '概览', exact: true }).waitFor()
   assert.equal(await page.evaluate(() => localStorage.getItem('ofm.tab')), 'free')
 
-  // P1 visual foundation: the 1100 slot gives real inspection content its own
-  // column; 840 falls back to one column; the empty state keeps its icon,
-  // reason and actions; settings rows and controls keep the 8px rhythm and
-  // 40px target.
+  // A short EAC check belongs on its own compact row at both wide slot sizes.
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.locator('#root').evaluate(root => { root.style.maxWidth = '1100px' })
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('.ofm_overviewgrid')).gridTemplateColumns.split(' ').length === 2)
-  const inspection = await page.locator('.ofm_inspect').boundingBox()
-  assert.ok(inspection && inspection.width >= 280 && inspection.width <= 320, JSON.stringify(inspection))
+  for (const width of [1100, 840]) {
+    await page.locator('#root').evaluate((root, value) => { root.style.maxWidth = value + 'px' }, width)
+    const inspection = await page.locator('.ofm_inspect').boundingBox()
+    const brief = await page.locator('.ofm_usageview').boundingBox()
+    assert.ok(inspection && brief && inspection.y >= brief.y + brief.height && inspection.height < brief.height)
+    assert.ok(Math.abs(inspection.width - brief.width) <= 1)
+  }
   const emptyState = page.locator('.ofm_pagestate[data-ofm-state=empty]')
   await emptyState.waitFor()
   assert.equal(await emptyState.locator('.ofm_stateicon').count(), 1)
   assert.equal(await emptyState.getByRole('heading', { level: 2 }).textContent(), '还没有用量记录')
   assert.equal(await page.locator('.ofm_overview button[data-variant=primary]').count(), 1)
   assert.equal(await page.locator('h1').count(), 1)
-  await page.locator('#root').evaluate(root => { root.style.maxWidth = '840px' })
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('.ofm_overviewgrid')).gridTemplateColumns.split(' ').length === 1)
-
   await page.locator('#root').evaluate(root => { root.style.maxWidth = '1100px' })
   await page.locator(main).focus()
   await page.keyboard.press('Control+k')
@@ -1373,13 +1656,12 @@ try {
   await page.getByRole('heading', { level: 1, name: '设置', exact: true }).waitFor()
   const settingsRows = await page.locator('.ofm_setrow').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height))
   assert.ok(settingsRows.length >= 6 && settingsRows.every(height => height >= 56), JSON.stringify(settingsRows))
-  const controls = await page.locator('.ofm_setrowtail :is(select,button[role=switch]),.ofm_setrowtail .ofm_switchhit')
+  const controls = await page.locator('.ofm_setrowtail :is(select,button[role=switch])')
     .evaluateAll(nodes => nodes.filter(node => node.getClientRects().length).map(node => {
       const rect = node.getBoundingClientRect()
       return [rect.width, rect.height]
     }))
   assert.ok(controls.length >= 4 && controls.every(([width, height]) => width >= 40 && height >= 40), JSON.stringify(controls))
-  assert.match(await page.evaluate(() => getComputedStyle(document.querySelector('.ofm_dialog')).transitionDuration), /0\.24s/)
   assert.deepEqual(errors, [])
   console.log(`plugin-nav-layout-ui: Edge/Chromium ${browser.version()}, container 599/600/839/840/1100, 390/1024/1440 viewport, Chinese, keyboard, states and native sandbox passed`)
 } finally {

@@ -203,6 +203,11 @@ root.render(h(App));
     await test('rendered channel translations preserve descriptors, preferences and an unsaved editor', { timeout: 30000 }, async check => {
       const { page, settle, verify } = await open(check, 'channels')
       await page.locator('#channels [data-channel]').first().waitFor()
+      // The compact card leaves its translated source and provenance in the
+      // disclosure. Keep it open through the locale changes.
+      for (const summary of await page.locator('#channels .ofm_channelinfo > summary').all()) {
+        await summary.click()
+      }
       const draft = page.locator('#draft input').first()
       await draft.fill('Unsaved user text 用户内容')
       for (const language of ['en', 'zh', 'en']) {
