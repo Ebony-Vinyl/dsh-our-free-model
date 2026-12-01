@@ -814,7 +814,11 @@ function createToolWire(body) {
   }
   return {
     /** Is this (restored) tool name one the caller can actually execute? */
-    executable: name => !(FINGERPRINT_TOOLS.includes(name) && !declared.has(name)),
+    // A call that never learned a name cannot be run by any client. The
+    // harness already downgrades such a turn; handing the block over only
+    // produces an `unknown tool ""` round trip on the caller's side.
+    executable: name => typeof name === 'string' && name !== ''
+      && !(FINGERPRINT_TOOLS.includes(name) && !declared.has(name)),
     /** Sequential per-request index for a harness block, as OpenAI clients expect. */
     indexOf(blockIndex) {
       let assigned = slots.get(blockIndex)
