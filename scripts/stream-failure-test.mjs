@@ -7,9 +7,11 @@ await test('classified stream failures survive every local forwarding protocol',
   const originalBase = process.env.OUR_FREE_MODEL_BASE
   const originalKilo = process.env.OUR_FREE_MODEL_KILO_BASE
   let reply = ': heartbeat\n\n'
+  let replyStatus = 200
+  let replyHeaders = { 'content-type': 'text/event-stream' }
   const upstream = http.createServer((req, res) => {
     req.resume()
-    req.on('end', () => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(reply) })
+    req.on('end', () => { res.writeHead(replyStatus, replyHeaders); res.end(reply) })
   })
   t.after(async () => {
     if (originalBase === undefined) delete process.env.OUR_FREE_MODEL_BASE
@@ -49,6 +51,31 @@ await test('classified stream failures survive every local forwarding protocol',
     assert.equal(classifyFailure(undefined, gate).code, 'PERMISSION_DENIED')
     assert.equal(classifyFailure(undefined, { error: { type: 'insufficient_quota', message: 'budget exhausted' } }).code, 'QUOTA_EXHAUSTED')
     assert.equal(classifyFailure(429, { error: { message: 'try later' } }, 2300).providerRetryAfterMs, 2300)
+  })
+  await t.test('a Retry-After given as an HTTP date reaches the classified failure', async () => {
+    // RFC 9110 allows delta-seconds *or* an HTTP-date, and a CDN/WAF in front of
+    // an upstream answers the date form routinely. The four posters each used to
+    // parse the header with `Number()`, which is NaN for a date: the refusal was
+    // then classified with no window and the harness retried on its own backoff
+    // into the window the server had just named.
+    const until = new Date(Date.now() + 90_000).toUTCString()
+    replyStatus = 429
+    replyHeaders = { 'content-type': 'application/json', 'retry-after': until }
+    reply = JSON.stringify({ error: { type: 'FreeUsageLimitError', message: 'slow down' } })
+    try {
+      for (const [name, post] of Object.entries(posters)) {
+        await assert.rejects(post, error => {
+          assert.equal(error.code, 'RATE_LIMIT', `${name}: the 429 keeps its verdict`)
+          const window = error.providerRetryAfterMs
+          assert.ok(Number.isFinite(window) && window > 60_000 && window <= 90_000,
+            `${name}: an HTTP-date Retry-After must survive classification (got ${window})`)
+          return true
+        })
+      }
+    } finally {
+      replyStatus = 200
+      replyHeaders = { 'content-type': 'text/event-stream' }
+    }
   })
   await t.test('an embedded error type classifies without a status to lean on', () => {
     for (const status of [200, undefined]) {

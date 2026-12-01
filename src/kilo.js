@@ -19,7 +19,7 @@
  * @module src/kilo.js
  */
 
-import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, sniffBody, transportCause } from './http.js'
+import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, retryAfterMs, sniffBody, transportCause } from './http.js'
 import { egressFetch } from './egress.js'
 
 const LISTING_TIMEOUT_MS = 15000
@@ -123,10 +123,10 @@ export async function postKiloStreamed({ body, signal, onData, timeoutMs = TURN_
     throw new UpstreamError(`model request failed: ${error?.message ?? error}${transportCause(error)}`, CODE.transport)
   }
 
-  // `Retry-After` is seconds on the wire and milliseconds in the classified
-  // failure — the other lanes' posters convert before classifying, so does this.
-  const retrySeconds = Number(response.headers.get('retry-after'))
-  const setRetry = Number.isFinite(retrySeconds) && retrySeconds > 0 ? Math.trunc(retrySeconds * 1000) : undefined
+  // `Retry-After` is a header and milliseconds in the classified failure — the
+  // other lanes' posters convert before classifying, so does this, through the
+  // same parser (a date form is as legal on this lane as a delta-seconds one).
+  const setRetry = retryAfterMs(response.headers.get('retry-after'))
   if (!response.ok) {
     const text = await response.text().catch(() => '')
     throw classifyKilo(response.status, text, setRetry)
@@ -177,7 +177,7 @@ export async function postKiloStreamed({ body, signal, onData, timeoutMs = TURN_
  * credential store), and an explicit moderation block is the upstream's answer,
  * not a transport fault.
  */
-function classifyKilo(status, text, retryAfterMs) {
+function classifyKilo(status, text, providerRetryAfterMs) {
   let payload
   try { payload = JSON.parse(text) } catch { payload = { error: { message: text.slice(0, 300) || `HTTP ${status}` } } }
   const type = payload?.error_type ?? payload?.error?.code ?? payload?.error?.type
@@ -210,7 +210,7 @@ function classifyKilo(status, text, retryAfterMs) {
   if (typeof type === 'string' && /PAID_MODEL_AUTH_REQUIRED/i.test(type)) {
     return new UpstreamError('this model is not on the free pool: it needs a Kilo account, so it is not served by this channel', CODE.client, { status })
   }
-  const failure = classifyFailure(status, shaped, retryAfterMs)
+  const failure = classifyFailure(status, shaped, providerRetryAfterMs)
   if (typeof failure.message === 'string' && /moderation|flagged|filtered/i.test(failure.message)) {
     return new UpstreamError(failure.message, CODE.client, { status })
   }

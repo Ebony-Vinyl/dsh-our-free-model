@@ -49,7 +49,7 @@
  * @module src/aggregate.js
  */
 
-import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, sniffBody, transportCause } from './http.js'
+import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, retryAfterMs, sniffBody, transportCause } from './http.js'
 import { egressFetch } from './egress.js'
 import { chatEndpoint, defaultHeaders, getProvider, modelsEndpoint, providerModelId } from './providers/index.js'
 import { displayModelName } from './catalog.js'
@@ -343,11 +343,11 @@ function redact(value, apiKey) {
  * The body is redacted before it is truncated: slicing first could cut a key in
  * half and leave the front of it in the snippet.
  */
-function classifyUpstream(status, bodyText, retryAfterMs, apiKey) {
+function classifyUpstream(status, bodyText, providerRetryAfterMs, apiKey) {
   const safe = redact(bodyText, apiKey)
   let payload
   try { payload = JSON.parse(safe) } catch { payload = { error: { message: safe.slice(0, 300) || `HTTP ${status}` } } }
-  const failure = classifyFailure(status, payload, retryAfterMs)
+  const failure = classifyFailure(status, payload, providerRetryAfterMs)
   // The classifier copies the envelope's own strings onto the error (`message`,
   // and the machine-readable `type`), so both are scrubbed: a hostile or merely
   // clumsy provider could echo the credential in either.
@@ -357,11 +357,11 @@ function classifyUpstream(status, bodyText, retryAfterMs, apiKey) {
   return failure
 }
 
-/** `Retry-After` seconds -> milliseconds, the conversion every poster applies. */
-function retryAfterMs(response) {
-  const seconds = Number(response.headers.get('retry-after'))
-  return Number.isFinite(seconds) && seconds > 0 ? Math.trunc(seconds * 1000) : undefined
-}
+/**
+ * `src/http.js` owns the conversion now: one rule for all four posters, so a
+ * header this lane reads (delta-seconds or an HTTP-date) is read identically by
+ * the aggregate lane instead of by a numeric-only copy of the same logic.
+ */
 
 /**
  * Fetch a provider's live model list when it declares a models endpoint;
@@ -440,7 +440,7 @@ export async function testProvider(config, providerId, { signal, timeoutMs = LIS
     })
     const body = await response.text().catch(() => '')
     if (!response.ok) {
-      const failure = classifyUpstream(response.status, body, retryAfterMs(response), resolved.apiKey)
+      const failure = classifyUpstream(response.status, body, retryAfterMs(response.headers.get('retry-after')), resolved.apiKey)
       return { ok: false, status: response.status, message: failure.message }
     }
     let payload
@@ -593,7 +593,7 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
       CODE.transport)
   }
 
-  const setRetry = retryAfterMs(response)
+  const setRetry = retryAfterMs(response.headers.get('retry-after'))
   if (!response.ok) {
     const refusal = await response.text().catch(() => '')
     throw classifyUpstream(response.status, refusal, setRetry, secret)
