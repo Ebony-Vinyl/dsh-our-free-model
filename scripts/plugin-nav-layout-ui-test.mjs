@@ -99,6 +99,7 @@ let forwardRunning = false
 let nativeItems = 1
 let catalogFixture = []
 let marketFixture = []
+let providerFixture = []
 let updateFixture
 const nativeId = 'plugin:fixture:pages:usage'
 const longTitle = '这是一个需要在三百二十像素宽度连续换行且不遮挡导航的中文扩展页面标题'.repeat(2)
@@ -168,6 +169,7 @@ async function serveFixture(route) {
   if (api === '/native/pages/close') { nativeCloses++; return send({}) }
   if (api.startsWith('/native/pages/assets/')) return route.fulfill({ contentType: 'text/html', body: '<title>扩展测试页</title><p>扩展测试页</p>' })
   if (api === '/extensions') return send({ registry: { plugins: marketFixture }, installed: [], updates: [] })
+  if (api === '/providers') return send({ registry: providerFixture, configured: { providers: {} } })
   if (api === '/update/status' && updateFixture) return send(updateFixture)
   return send({})
 }
@@ -894,6 +896,53 @@ async function finalReview() {
     assert.equal(loginPollRequests, requests + 1, 'checking must poll the existing login immediately')
   })
 
+  await run('V-10-provider-detail-and-return', async () => {
+    providerFixture = Array.from({ length: 14 }, (_, index) => ({ id: `provider-${index}`, name: `测试供应商 ${index}`,
+      baseUrl: 'https://provider.test/v1', format: 'openai-chat', authKind: 'apiKey', category: 'free-tier', modelCount: 2 }))
+    try {
+      for (const [width, height, slot, mode] of [[1440, 900, 1100, 'split'], [1024, 768, 984, 'drawer'],
+        [390, 844, 370, 'page'], [320, 768, 300, 'page']]) {
+        await routeTo('aggregate', width, height)
+        const host = page.locator('#root')
+        await host.evaluate((node, size) => { Object.assign(node.style, { maxWidth: `${size}px`, height: '480px', overflow: 'auto' }) }, slot)
+        const layout = page.locator('.ofm_providerlayout')
+        await page.waitForFunction(value => document.querySelector('.ofm_providerlayout')?.dataset.mode === value, mode)
+        const row = layout.locator('button[data-provider=provider-8]')
+        await row.scrollIntoViewIfNeeded()
+        await row.focus()
+        const original = await host.evaluate(node => node.scrollTop)
+        assert.ok(original > 40, `${width}px provider fixture needs an actual scroll position`)
+        await page.keyboard.press('Enter')
+        const title = page.getByRole('heading', { name: '测试供应商 8', exact: true })
+        await title.waitFor()
+        assert.equal(await waitForFocus(title), true, `${width}px provider detail heading focus`)
+        if (mode === 'drawer') await page.keyboard.press('Escape')
+        else await button('返回列表').click()
+        await page.waitForFunction(() => document.activeElement?.dataset.provider === 'provider-8')
+        assert.ok(Math.abs(await host.evaluate(node => node.scrollTop) - original) <= 2, `${width}px provider return scroll`)
+        await noOverflow()
+      }
+    } finally { providerFixture = [] }
+  })
+
+  await run('V-10-settings-discard', async () => {
+    await routeTo('settings', 390, 844)
+    const interval = page.getByRole('spinbutton', { name: '自动刷新间隔（分钟）' })
+    await interval.fill('22')
+    await page.keyboard.press('Control+k')
+    const search = command()
+    await search.fill('概览')
+    await search.press('Enter')
+    const discard = page.getByRole('dialog', { name: '放弃未保存的设置？' })
+    await discard.waitFor()
+    assert.equal(await waitForFocus(discard.getByRole('button', { name: '取消', exact: true })), true)
+    await page.keyboard.press('Escape')
+    await discard.waitFor({ state: 'hidden' })
+    assert.equal(await interval.inputValue(), '22')
+    await button('撤销更改').click()
+    assert.equal(await interval.inputValue(), '15')
+  })
+
   await run('V-07-busy-focus', async () => {
     newsState = { items: [], fetchedAt: Date.now() }
     await routeTo('news', 390, 844)
@@ -1294,7 +1343,7 @@ try {
   assert.equal(await page.evaluate(() => localStorage.getItem('ofm.tab')), 'free')
   assert.equal(await page.locator('h1').count(), 1)
   assert.equal(await page.locator('#host-search').evaluate(node => getComputedStyle(node).getPropertyValue('--accent')), '')
-  const primary = page.locator('.ofm_usageview button[data-variant=primary]')
+  const primary = page.locator('.ofm_overviewaccess button[data-variant=primary]')
   assert.equal(await primary.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(36, 87, 214)')
   assert.deepEqual(await page.locator('.ofm_rail button').allTextContents(), spaceOrder)
   assert.equal(await page.locator('.ofm_tabs:not([hidden])').count(), 0)
