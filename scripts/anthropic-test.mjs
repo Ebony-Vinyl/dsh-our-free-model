@@ -499,6 +499,18 @@ check('anthropicMessage renders thinking first, then text, then parsed tool inpu
   })
 })
 
+check('anthropicMessage drops a nameless call on the non-streaming wire too', () => {
+  // The streaming renderer already refuses to announce a call that never
+  // learned a name; a non-streaming client must not receive one either.
+  const outcome = foldChunks([
+    { type: 'text-delta', index: 0, text: 'Here is the plan. ' },
+    { type: 'block-end', index: 1, block: { type: 'tool-call', id: 'call_c', name: '', arguments: '{"file":"a"}' } },
+  ])
+  const message = anthropicMessage(outcome, { model: 'm', id: 'msg_ns' })
+  assert.deepEqual(message.content, [{ type: 'text', text: 'Here is the plan. ' }])
+  assert.equal(message.stop_reason, 'end_turn', 'a dropped call must not leave a tool_use stop reason')
+})
+
 check('anthropicMessage falls back to {} for unparseable arguments', () => {
   const broken = foldChunks([{ type: 'tool-call-delta', index: 0, id: 'call_a', name: 'read', argumentsDelta: '{"file":' }])
   const message = anthropicMessage(broken, { model: 'm', id: 'msg_2' })
