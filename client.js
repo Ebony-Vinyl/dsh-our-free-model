@@ -253,11 +253,32 @@ window.__ModuleLoader__.load({
         'eac.pillRequired': '已开启强制',
         'eac.pillCompat': '兼容期',
         'eac.pillUnknown': '授权策略未确认',
-        'eac.pollFailed': '领取授权失败（{reason}），正在自动重试；无需重新授权。',
+        'eac.pollFailed': '领取授权失败：{reason}。正在自动重试，无需重新发起。',
         'eac.saveFailed': '授权已完成，但本机无法保存登录记录。请检查 DSH_HOME 目录权限；修复后将自动重试。',
         'eac.cancel': '取消此次登录',
         'eac.cancelFailed': '无法确认取消登录，请稍后重试。',
         'eac.pillUnverified': '网关暂不可达',
+        'eac.stateLoading': '正在读取授权状态…',
+        'eac.stateFailedTitle': '无法读取 EAC 授权状态',
+        'eac.stateFailedDetail': '本地服务没有返回授权状态。请检查连接后重试。',
+        'eac.retryStatus': '重新读取授权状态',
+        'eac.stateUnknown': 'EAC 授权状态未知',
+        'eac.stateUnknownDetail': '授权状态尚未确认。请重新读取后再操作。',
+        'eac.stateUnavailable': '宿主未开放',
+        'eac.startFailedTitle': '无法发起 GitHub 授权',
+        'eac.startFailedNext': '请检查网络或本地服务后重试；仍失败时展开技术信息。',
+        'eac.diagnostics': '技术信息',
+        'eac.reasonEndpointMissing': '授权服务没有提供可用的登录入口',
+        'eac.reasonDenied': '授权服务拒绝了当前请求',
+        'eac.reasonGateway': '授权服务返回异常状态 {code}',
+        'eac.reasonUnreachable': '无法连接授权服务',
+        'eac.reasonMalformed': '授权服务返回了无法识别的结果',
+        'eac.reasonNotWritable': '无法保存本机登录记录',
+        'eac.reasonNoLane': '当前运行环境未提供 EAC 车道',
+        'eac.reasonBadLink': '授权链接无效或已过期',
+        'eac.reasonTimeout': '授权服务响应超时',
+        'eac.reasonCancelled': '登录请求已取消',
+        'eac.reasonUnknown': '授权服务暂时不可用',
         'eac.intro': 'EAC 渠道的对话在服务器侧校验授权：用 GitHub 登录，并给 {repo} 点一个 Star，即可解锁。登录在浏览器里完成，无需复制粘贴；取消 Star 后授权会自动失效。',
         'eac.login': '使用 GitHub 登录',
         'eac.starting': '正在打开浏览器…',
@@ -269,7 +290,6 @@ window.__ModuleLoader__.load({
         'eac.expired': '这次登录等待超时了，请重新发起。',
         'eac.sessionExpired': '登录链接已失效（服务器不再认识它），请重新发起 GitHub 登录。',
         'eac.openManually': '浏览器没有自动打开，请手动访问下面的地址完成授权。',
-        'eac.startFailed': '无法发起登录（{reason}）。',
         'eac.loggedIn': '已授权：@{login} · 上次复查 {when}',
         'eac.recheck': '重新检查',
         'eac.logout': '退出登录',
@@ -1530,6 +1550,27 @@ window.__ModuleLoader__.load({
         'eac.cancel': 'Cancel this sign-in',
         'eac.cancelFailed': 'Could not confirm cancellation. Please try again.',
         'eac.pillUnverified': 'gateway unreachable',
+        'eac.stateLoading': 'Reading authorization status…',
+        'eac.stateFailedTitle': 'Could not read EAC authorization status',
+        'eac.stateFailedDetail': 'The local service did not return a status. Check the connection and try again.',
+        'eac.retryStatus': 'Read status again',
+        'eac.stateUnknown': 'EAC authorization status unknown',
+        'eac.stateUnknownDetail': 'The status is not confirmed yet. Read it again before continuing.',
+        'eac.stateUnavailable': 'Host unavailable',
+        'eac.startFailedTitle': 'Could not start GitHub authorization',
+        'eac.startFailedNext': 'Check the network or local service and retry; expand technical details if it still fails.',
+        'eac.diagnostics': 'Technical details',
+        'eac.reasonEndpointMissing': 'The authorization service has no login endpoint',
+        'eac.reasonDenied': 'The authorization service refused this request',
+        'eac.reasonGateway': 'The authorization service returned abnormal status {code}',
+        'eac.reasonUnreachable': 'Could not reach the authorization service',
+        'eac.reasonMalformed': 'The authorization service returned an unrecognized result',
+        'eac.reasonNotWritable': 'Could not save the local sign-in record',
+        'eac.reasonNoLane': 'This composition provides no EAC lane',
+        'eac.reasonBadLink': 'The authorization link is invalid or expired',
+        'eac.reasonTimeout': 'The authorization service timed out',
+        'eac.reasonCancelled': 'The sign-in request was cancelled',
+        'eac.reasonUnknown': 'The authorization service is temporarily unavailable',
         'eac.intro': 'EAC turns are checked server-side: sign in with GitHub and star {repo} to unlock them. The browser does the work — nothing to paste — and removing the star revokes access automatically.',
         'eac.login': 'Sign in with GitHub',
         'eac.starting': 'Opening the browser…',
@@ -1541,7 +1582,6 @@ window.__ModuleLoader__.load({
         'eac.expired': 'This login attempt timed out; please start again.',
         'eac.sessionExpired': 'The login link is no longer valid (the server does not know it) — please start the GitHub login again.',
         'eac.openManually': 'The browser did not open automatically — visit the address below to finish.',
-        'eac.startFailed': 'Could not start the login ({reason}).',
         'eac.loggedIn': 'Authorized: @{login} · last checked {when}',
         'eac.recheck': 'Check again',
         'eac.logout': 'Sign out',
@@ -3283,7 +3323,7 @@ window.__ModuleLoader__.load({
   outline: 2px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 72%, transparent) !important;
   outline-offset: 2px !important;
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent) !important;
-  transition: box-shadow .18s var(--ease-instrument), outline-color .18s var(--ease-instrument) !important;
+  transition: none !important;
 }
 
 /* ── ⑧【师傅批改①】拉丝纹理增强：金属感要真的能摸到 ─────────────── */
@@ -4031,6 +4071,9 @@ window.__ModuleLoader__.load({
 .ofm_disclaimersec:first-of-type{border-block-start:0}
 .ofm_disclaimersec h3{margin:0;font:var(--type-h3);font-weight:600}
 .ofm_disclaimersec p{margin:0;color:var(--fg-1);line-height:1.7}
+.ofm_stablelabel{display:inline-grid;align-items:center;justify-items:center}
+.ofm_stablelabel>span{grid-area:1/1;white-space:nowrap}
+.ofm_stablelabel>span[data-active=false]{visibility:hidden}
 :is(.ofm_shell,.ofm_portal) .ofm_atlasbutton{transition:transform var(--dur-1) var(--ease-ofm),opacity var(--dur-1) var(--ease-ofm)}
 :is(.ofm_shell,.ofm_portal) .ofm_atlasbutton:active:not(:disabled){box-shadow:inset 0 0 0 1px var(--line-3)}
 :is(.ofm_shell,.ofm_portal) .ofm_atlasbutton[data-variant=primary]{background:var(--accent);border-color:transparent;color:var(--accent-ink);font-weight:600}
@@ -4211,7 +4254,7 @@ window.__ModuleLoader__.load({
 }
 .ofm_overviewgrid{align-items:stretch;gap:var(--s-3)}
 .ofm_usageview,.ofm_inspect{gap:var(--s-2);align-content:start}
-.ofm_usageslot{display:grid;gap:var(--s-2);min-block-size:100px;min-inline-size:0}
+.ofm_usageslot{display:grid;gap:var(--s-2);min-block-size:calc(1.8rem + 9.3125rem + var(--s-2));min-inline-size:0}
 .ofm_usageslot>p,.ofm_ledgerview>p{margin:0}
 .ofm_usageslot>.ofm_usagemeta{min-block-size:1.8rem}
 .ofm_usageslot .ofm_pagestate{margin:0;padding:0;background:none;border:0;gap:var(--s-1)}
@@ -5036,8 +5079,9 @@ window.__ModuleLoader__.load({
           ? h(Fragment, null,
             h('p', { className: 'ofm_note' }, t('eac.lockedNote')),
             eacLogin === undefined ? null : h('div', { className: 'ofm_row' },
-              h(Button, { kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login },
-                eacLogin.busy ? t('eac.starting') : t('eac.login'))))
+              h(Button, { kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login,
+                'aria-label': eacLogin.busy ? t('eac.starting') : t('eac.login') },
+                h(StableButtonLabel, { active: eacLogin.busy, idle: t('eac.login'), busy: t('eac.starting') }))))
           : null,
         listed ? h('p', { className: 'ofm_note' }, t('hint.listed'))
           : manual && m.availability !== 'available' ? h('p', { className: 'ofm_note' }, m.detail || t(stateKey))
@@ -5621,13 +5665,45 @@ window.__ModuleLoader__.load({
       rememberEacLogin(null)
       return null
     }
+    function eacReason(t, code, status) {
+      if (status === 404) return t('eac.reasonEndpointMissing')
+      if (status === 401 || status === 403) return t('eac.reasonDenied')
+      const reason = String(code ?? '')
+      if (/^gateway-http-\d{3}$/.test(reason)) return t('eac.reasonGateway').replace('{code}', reason.slice(-3))
+      return ({
+        unreachable: t('eac.reasonUnreachable'), malformed: t('eac.reasonMalformed'),
+        'not-writable': t('eac.reasonNotWritable'), 'no-lane': t('eac.reasonNoLane'),
+        'bad-link': t('eac.reasonBadLink'), timeout: t('eac.reasonTimeout'),
+        cancelled: t('eac.reasonCancelled'),
+      })[reason] ?? t('eac.reasonUnknown')
+    }
+    function eacDiagnostic(code, status) {
+      const value = String(code ?? '')
+      const safe = /^[a-z][a-z0-9-]{0,48}$/i.test(value) ? value : 'unexpected-response'
+      return [safe, Number.isInteger(status) ? 'HTTP ' + status : ''].filter(Boolean).join(' · ')
+    }
+    function eacStatusView(t, auth, state) {
+      if (state?.status === 'loading') return { kind: 'loading', label: t('eac.stateLoading'), tone: 'warn', icon: 'pulse' }
+      if (state?.status === 'error') return { kind: 'error', label: t('eac.stateFailedTitle'), tone: 'err', icon: 'alert' }
+      if (!auth) return { kind: 'unknown', label: t('eac.stateUnknown'), tone: 'warn', icon: 'alert' }
+      if (auth.available === false) return { kind: 'unavailable', label: t('eac.stateUnavailable'), tone: 'warn', icon: 'lock' }
+      if (auth.authorized === true) return { kind: 'authorized', label: t('eac.pillOk'), tone: 'ok', icon: 'check' }
+      if (auth.available === true) return { kind: 'unauthorized', label: t('eac.pillLocked'), tone: 'warn', icon: 'lock' }
+      return { kind: 'unknown', label: t('eac.stateUnknown'), tone: 'warn', icon: 'alert' }
+    }
+    function StableButtonLabel({ active, idle, busy }) {
+      return h('span', { className: 'ofm_stablelabel' },
+        h('span', { 'aria-hidden': active ? 'true' : undefined, 'data-active': active ? 'false' : 'true' }, idle),
+        h('span', { 'aria-hidden': active ? undefined : 'true', 'data-active': active ? 'true' : 'false' }, busy))
+    }
     function useEacLogin({ t, summary, onAuth, refreshStatus, generation, suspended }) {
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState('')
+      const [actionError, setActionError] = useState(null)
+      const [noticeMeta, setNoticeMeta] = useState(null)
       const [pending, setPending] = useState(restoreEacLogin)
       const [copied, setCopied] = useState(false)
-      const starting = useRef(false)
-      const cancelling = useRef(false)
+      const operation = useRef(null)
       const attempt = useRef(0)
       const pendingRef = useRef(pending)
       const loginGeneration = useRef(generation?.current)
@@ -5637,124 +5713,178 @@ window.__ModuleLoader__.load({
         rememberEacLogin(value)
         setPending(value)
       }
+      const currentEpoch = () => generation?.current
+      const operationCurrent = op => operation.current === op && op.epoch === currentEpoch()
+      const begin = action => {
+        if (operation.current?.epoch !== currentEpoch()) operation.current = null
+        if (operation.current) return null
+        const op = { action, epoch: currentEpoch() }
+        operation.current = op
+        setBusy(true)
+        return op
+      }
+      const finish = op => {
+        if (operation.current !== op) return
+        operation.current = null
+        setBusy(false)
+      }
+      const fail = (error, fallback = 'unreachable') => {
+        const raw = String(error?.message ?? error ?? '').trim()
+        setActionError({ code: raw === '' ? fallback : raw, status: Number.isInteger(error?.status) ? error.status : undefined })
+      }
       const refresh = useCallback(() => {
         if (suspended) return
         if (refreshStatus) { void refreshStatus(); return }
-        api('/eac/status', { timeout: 20_000 }).then(onAuth).catch(() => onAuth({ available: true, authorized: false, login: '', unverified: true }))
+        api('/eac/status', { timeout: 20_000 }).then(onAuth)
+          .catch(() => onAuth({ available: undefined, authorized: undefined, unverified: true }))
       }, [onAuth, refreshStatus, suspended])
       const latest = useRef(summary)
       latest.current = summary
       const latestT = useRef(t)
       latestT.current = t
-
       useEffect(() => {
-        if (loginGeneration.current === generation?.current) return
-        loginGeneration.current = generation?.current
-        if (suspended) { attempt.current++; updatePending(null); setNotice('') }
+        if (loginGeneration.current === currentEpoch()) return
+        loginGeneration.current = currentEpoch()
+        attempt.current += 1
+        operation.current = null
+        setBusy(false)
+        setActionError(null)
+        setNoticeMeta(null)
+        updatePending(null)
+        setNotice('')
       }, [generation?.current, suspended])
-
-      // Schedule only after completion: slow gateway responses must not create
-      // overlapping collectors. The link survives settings-page remounts.
       useEffect(() => {
         if (pending === null || suspended) return undefined
-        const epoch = generation?.current
+        const epoch = currentEpoch()
         let alive = true
         let timer
         const poll = async () => {
           const t = latestT.current
-          if (!alive || cancelling.current) return
+          if (!alive || epoch !== currentEpoch()) return
           if (Date.now() - pending.startedAt >= EAC_LOGIN_TTL) {
-            updatePending(null); setNotice(t('eac.expired')); return
+            updatePending(null); setNoticeMeta(null); setNotice(t('eac.expired')); return
           }
           try {
-            const result = await api(`/eac/login/poll?link=${encodeURIComponent(pending.link)}`, { timeout: 22_000 })
-            if (!alive || epoch !== generation?.current || cancelling.current || pendingRef.current?.link !== pending.link) return
+            const result = await api('/eac/login/poll?link=' + encodeURIComponent(pending.link), { timeout: 22_000 })
+            if (!alive || epoch !== currentEpoch() || pendingRef.current?.link !== pending.link) return
             if (result.status === 'ok') {
               updatePending(null)
+              setActionError(null); setNoticeMeta(null)
               setNotice(t('eac.done').replace('{login}', result.login ?? ''))
               refresh(); latest.current?.reload?.()
               return
             }
             if (result.status === 'expired') {
-              updatePending(null); setNotice(t('eac.sessionExpired')); return
+              updatePending(null); setNoticeMeta(null); setNotice(t('eac.sessionExpired')); return
             }
+            setNoticeMeta(null)
             if (result.status === 'unstarred') setNotice(t('eac.needStar').replace('{login}', result.login ?? ''))
             else setNotice('')
           } catch (error) {
-            if (!alive || epoch !== generation?.current || cancelling.current || pendingRef.current?.link !== pending.link) return
+            if (!alive || epoch !== currentEpoch() || pendingRef.current?.link !== pending.link) return
             const reason = String(error?.message ?? '')
             if (reason === 'cancelled') { updatePending(null); setNotice(''); return }
-            // Never render response HTML, URL or credentials as diagnostics.
-            const safe = /^gateway-http-\d{3}$/.test(reason) ? `HTTP ${reason.slice(-3)}`
+            const safe = /^gateway-http-\d{3}$/.test(reason) ? reason
               : ['unreachable', 'malformed', 'not-writable', 'cancelled', 'no-lane', 'bad-link', 'timeout'].includes(reason) ? reason : 'unreachable'
-            setNotice(reason === 'not-writable' ? t('eac.saveFailed') : t('eac.pollFailed').replace('{reason}', safe))
+            if (reason === 'not-writable') {
+              setNoticeMeta(null)
+              setNotice(t('eac.saveFailed'))
+            } else {
+              setNoticeMeta({ kind: 'pollFailed', code: safe, status: error?.status })
+              setNotice(t('eac.pollFailed').replace('{reason}', /^gateway-http-/.test(safe) ? 'HTTP ' + safe.slice(-3) : safe))
+            }
           }
           if (alive && pendingRef.current?.link === pending.link) timer = setTimeout(poll, 2500)
         }
         timer = setTimeout(poll, 2500)
         return () => { alive = false; clearTimeout(timer) }
-      }, [pending, refresh, suspended, generation])
-
+      }, [pending, refresh, suspended, generation?.current])
       const cancel = async () => {
         const currentPending = pendingRef.current
-        if (currentPending === null || cancelling.current) return
-        cancelling.current = true
-        const epoch = generation?.current
-        attempt.current++; setBusy(true)
+        if (currentPending === null) return
+        const op = begin('cancel')
+        if (op === null) return
+        const request = ++attempt.current
+        const t = latestT.current
+        setActionError(null); setNoticeMeta(null)
         try {
-          const result = await post(`/eac/login/cancel?link=${encodeURIComponent(currentPending.link)}`)
-          if (epoch !== generation?.current) return
-          if (result.ok !== true && result.status !== 'ok') throw new Error('cancellation unconfirmed')
+          const result = await post('/eac/login/cancel?link=' + encodeURIComponent(currentPending.link))
+          if (!operationCurrent(op) || request !== attempt.current) return
+          if (result.ok !== true && result.status !== 'ok') throw new Error('cancelled-unconfirmed')
           updatePending(null)
           if (result.status === 'ok') {
-            setNotice(latestT.current('eac.done').replace('{login}', result.login ?? ''))
+            setNotice(t('eac.done').replace('{login}', result.login ?? ''))
             refresh(); latest.current?.reload?.()
           } else setNotice('')
-        } catch {
-          if (epoch !== generation?.current) return
-          const t = latestT.current
+        } catch (error) {
+          if (!operationCurrent(op) || request !== attempt.current) return
           setNotice(t('eac.cancelFailed'))
-          // A failed cancellation must retain the link and restart the serial
-          // loop. The Host may already have saved it or accepted cancellation.
+          setActionError({ code: String(error?.message ?? 'cancelled-unconfirmed'), status: error?.status })
           updatePending({ ...currentPending })
-        } finally { cancelling.current = false; setBusy(false) }
+        } finally { finish(op) }
       }
       const login = async () => {
-        if (starting.current || cancelling.current || pendingRef.current !== null) return
-        starting.current = true
-        const current = ++attempt.current
-        const epoch = generation?.current
-        setBusy(true); setNotice('')
+        if (pendingRef.current !== null) return
+        const op = begin('login')
+        if (op === null) return
+        const request = ++attempt.current
+        const t = latestT.current
+        setNotice(''); setActionError(null); setNoticeMeta(null)
         try {
           const started = await post('/eac/login/start', undefined, 30_000)
-          if (epoch !== generation?.current || current !== attempt.current) return
-          if (started?.error !== undefined) { setNotice(t('eac.startFailed').replace('{reason}', started.error)); return }
+          if (!operationCurrent(op) || request !== attempt.current) return
+          if (started?.error !== undefined) { setActionError({ code: String(started.error), status: 200 }); return }
+          if (!/^[A-Za-z0-9_-]{16,64}$/.test(started?.link ?? '') || typeof started?.url !== 'string' || !/^https?:\/\//.test(started.url)) {
+            setActionError({ code: 'malformed', status: 200 }); return
+          }
           updatePending({ link: started.link, url: started.url, startedAt: Date.now() })
           if (started.opened !== true) setNotice(t('eac.openManually'))
         } catch (error) {
-          if (epoch === generation?.current && current === attempt.current) setNotice(t('eac.startFailed').replace('{reason}', 'unreachable'))
-        } finally { starting.current = false; setBusy(false) }
+          if (operationCurrent(op) && request === attempt.current) fail(error)
+        } finally { finish(op) }
       }
       const logout = async () => {
-        const epoch = generation?.current
-        attempt.current++; updatePending(null); setBusy(true)
+        const op = begin('logout')
+        if (op === null) return
+        const request = ++attempt.current
+        updatePending(null); setActionError(null); setNoticeMeta(null)
         try {
           await post('/eac/logout')
-          if (epoch === generation?.current) { refresh(); latest.current?.reload?.() }
-        } catch {
-          if (epoch === generation?.current) setNotice(t('eac.startFailed').replace('{reason}', 'unreachable'))
-        } finally { setBusy(false) }
+          if (!operationCurrent(op) || request !== attempt.current) return
+          refresh(); latest.current?.reload?.()
+        } catch (error) {
+          if (operationCurrent(op) && request === attempt.current) fail(error)
+        } finally { finish(op) }
       }
-      return { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel }
+      return { busy, notice, noticeMeta, actionError, pending, copied, setCopied, refresh, login, logout, cancel }
     }
 
     function EacAuth(props) {
-      const { t, auth, eacLogin } = props
-      const { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel } = eacLogin
-
-      if (auth === undefined) return h('p', { className: 'ofm_note' }, t('loading'))
-      if (auth.available !== true) return h('p', { className: 'ofm_note' }, t('eac.noLane'))
+      const { t, auth, state, eacLogin } = props
+      const { busy, notice, noticeMeta, actionError, pending, copied, setCopied, refresh, login, logout, cancel } = eacLogin
+      const view = eacStatusView(t, auth, state)
+      const retry = h(Button, { variant: 'secondary', disabled: state?.status === 'loading', busy: state?.status === 'loading', onClick: refresh },
+        state?.status === 'loading' ? t('eac.stateLoading') : t('eac.retryStatus'))
+      if (view.kind === 'loading') return h('p', { className: 'ofm_note', role: 'status' }, t('eac.stateLoading'))
+      if (view.kind === 'error') {
+        return h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+          h('div', null,
+            h('h3', null, t('eac.stateFailedTitle')),
+            h('p', null, t('eac.stateFailedDetail')),
+            h('div', { className: 'ofm_row' }, retry)))
+      }
+      if (view.kind === 'unknown') {
+        return h('div', { className: 'ofm_callout', role: 'alert' },
+          h('div', null,
+            h('h3', null, t('eac.stateUnknown')),
+            h('p', null, t('eac.stateUnknownDetail')),
+            h('div', { className: 'ofm_row' }, retry)))
+      }
+      if (view.kind === 'unavailable') return h('p', { className: 'ofm_note' }, t('eac.noLane'))
       const repo = auth.repo !== undefined && auth.repo !== '' ? auth.repo : 'Ebony-Vinyl/dsh-our-free-model'
+      const loginButton = h(Button, { kind: 'primary', disabled: busy || pending !== null, onClick: login,
+        'aria-label': busy ? t('eac.starting') : t('eac.login') },
+        h(StableButtonLabel, { active: busy, idle: t('eac.login'), busy: t('eac.starting') }))
       return h(Fragment, null,
         h('div', { className: 'ofm_row' },
           auth.authorized === true
@@ -5768,9 +5898,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'ofm_note' }, t('eac.loggedIn').replace('{login}', auth.login !== '' && auth.login !== undefined ? auth.login : '—').replace('{when}', ago(auth.lastCheck, t.locale))),
             h(Button, { disabled: busy, onClick: refresh }, t('eac.recheck')),
             h(Button, { disabled: busy, onClick: logout }, t('eac.logout')))
-          : h('div', { className: 'ofm_row' },
-            h(Button, { kind: 'primary', disabled: busy || pending !== null, onClick: login }, busy ? t('eac.starting') : t('eac.login')),
-            h(StarButton, { t, repo })),
+          : h('div', { className: 'ofm_row' }, loginButton, h(StarButton, { t, repo })),
         pending !== null
           ? h('div', { className: 'ofm_callout' },
             h('div', null,
@@ -5780,7 +5908,15 @@ window.__ModuleLoader__.load({
                 h('a', { href: pending.url, target: '_blank', rel: 'noreferrer noopener', className: 'ofm_mono', style: { padding: '4px 8px', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, pending.url),
                 h(Button, { kind: 'ghost', onClick: () => copy(pending.url, ok => { if (ok) { setCopied(true); setTimeout(() => setCopied(false), 1600) } }) }, copied ? t('eac.copied') : t('eac.copy')))))
           : null,
-        notice !== '' ? h('p', { className: 'ofm_note' }, notice) : null)
+        actionError !== null ? h('div', { className: 'ofm_callout ofm_error', role: 'alert', 'aria-live': 'assertive' },
+          h('div', null,
+            h('h3', null, t('eac.startFailedTitle')),
+            h('p', null, eacReason(t, actionError.code, actionError.status) + '。' + t('eac.startFailedNext')),
+            h('details', { className: 'ofm_diagnostics' },
+              h('summary', null, t('eac.diagnostics')),
+              h('code', { 'data-ofm-code': eacDiagnostic(actionError.code, actionError.status) }, eacDiagnostic(actionError.code, actionError.status))))) : null,
+        notice !== '' ? h('p', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' },
+          noticeMeta?.kind === 'pollFailed' ? t('eac.pollFailed').replace('{reason}', eacReason(t, noticeMeta.code, noticeMeta.status)) : notice) : null)
     }
 
     function Dashboard(props) {
@@ -6337,7 +6473,7 @@ window.__ModuleLoader__.load({
       useEffect(() => { if (items.length > 0) setOpen(true) }, [items.length])
       // Live refresh: the push subscription broadcasts to window on arrival.
       useEffect(() => {
-        const handler = () => news.reload()
+        const handler = () => { setRefreshError(false); void news.reload() }
         window.addEventListener('ofm:announcements', handler)
         return () => window.removeEventListener('ofm:announcements', handler)
       }, [news.reload])
@@ -6371,9 +6507,11 @@ window.__ModuleLoader__.load({
       const loading = news.status === 'loading' && !news.data
       const problem = refreshError ? t('news.refreshFailed')
         : readError ? t(checked ? 'news.cacheFailed' : 'news.fetchFailed') : null
+      const refreshBusy = busy || news.status === 'loading'
       const refreshAction = h(AtlasButton, {
-        variant: 'secondary', busy: busy || news.status === 'loading', onClick: refresh,
-      }, busy ? t('news.refreshing') : t('news.refresh'))
+        variant: 'secondary', busy: refreshBusy, onClick: refresh,
+        'aria-label': refreshBusy ? t('news.refreshing') : t('news.refresh'),
+      }, h(StableButtonLabel, { active: refreshBusy, idle: t('news.refresh'), busy: t('news.refreshing') }))
       return h('div', { className: 'ofm_page' },
         h('div', { className: 'ofm_newsbar' },
           unread > 0 ? h(Pill, { strong: true }, t('news.unread').replace('{n}', String(unread))) : null,
@@ -9752,7 +9890,8 @@ window.__ModuleLoader__.load({
       const [benches, setBenches] = useState({})
       const { summary, stats, eac, blocked, reconnect, generation } = usePanelSession()
       const disclaimer = useAsync(() => api('/disclaimer'), [])
-      const eacAuth = eac.data ?? (eac.status === 'error' ? { unverified: true } : undefined)
+      const eacAuth = eac.data
+      const eacState = { status: eac.status, httpStatus: eac.httpStatus, reload: eac.reload }
       const eacLogin = useEacLogin({ t, summary, refreshStatus: eac.reload, generation, suspended: Boolean(blocked) })
 
       const apply = async patch => {
@@ -9787,7 +9926,7 @@ window.__ModuleLoader__.load({
       const counts = data ? freePoolView(data).counts : {}
       return h(Shell, {
         t, data, counts, summary, stats, authStatus: blocked?.status, recovering: blocked?.recovering, recoveryFailed: blocked?.failed, reconnect,
-        eacAuth, eacLogin, language, selectLanguage, disclaimer,
+        eacAuth, eacState, eacLogin, language, selectLanguage, disclaimer,
         busy, setBusy, apply, bench, benches, ctx: props.ctx,
       })
     }
@@ -10688,9 +10827,12 @@ window.__ModuleLoader__.load({
           scrollLock.current?.release()
           scrollLock.current = null
           const previous = trigger?.current
-          const target = previous?.isConnected && previous.getClientRects().length ? previous : fallback?.current
-          target?.focus({ preventScroll: true })
-          restorePosition?.()
+          const target = previous?.isConnected && previous.getClientRects().length ? previous
+            : typeof fallback === 'function' ? fallback() : fallback?.current
+          requestAnimationFrame(() => {
+            target?.focus({ preventScroll: true })
+            restorePosition?.()
+          })
         }
         const durations = getComputedStyle(dialog).transitionDuration.split(',').map(value => Number.parseFloat(value) * 1000)
         const duration = Math.max(0, ...durations)
@@ -10889,6 +11031,14 @@ window.__ModuleLoader__.load({
         // workspace. Loading it still migrates to the new accounts route.
         writePreference(TAB_KEY, page.id === 'accounts' ? 'workspace' : page.id)
       }, [data, route, page.id, space.id, pendingNativeRoute])
+      const previousPermission = useRef(null)
+      useEffect(() => {
+        const before = previousPermission.current
+        previousPermission.current = authStatus
+        if (!(before === 401 || before === 403) || authStatus || !data) return
+        const frame = requestAnimationFrame(() => mainRef.current?.focus({ preventScroll: true }))
+        return () => cancelAnimationFrame(frame)
+      }, [authStatus, data])
       const scrollContainer = () => {
         let node = shellRef.current?.parentElement
         while (node && node !== document.body) {
@@ -10969,6 +11119,16 @@ window.__ModuleLoader__.load({
           document.removeEventListener('focusin', track)
           document.removeEventListener('pointerdown', release)
         }
+      }, [])
+      const dialogFallback = useCallback(() => {
+        const root = shellRef.current
+        const contextPage = root?.querySelector('.ofm_context [aria-current=page]')
+        if (contextPage?.getClientRects().length) return contextPage
+        const railPage = root?.querySelector('.ofm_rail [aria-pressed=true]')
+        if (railPage?.getClientRects().length) return railPage
+        const menu = root?.querySelector('.ofm_navtoggle button')
+        if (menu?.getClientRects().length) return menu
+        return mainRef.current
       }, [])
       const showOverlay = (kind, source) => {
         if (overlay === null && !shellRef.current?.querySelector('.ofm_dialog[open]')) trigger.current = source
@@ -11108,7 +11268,7 @@ window.__ModuleLoader__.load({
             h(Fragment, { key: 'page-content' }, content),
           ]),
         h(Dialog, { t, title: t(dialogKind === 'navigation' ? 'atlas.spaces' : 'atlas.commands'),
-          className: dialogKind === 'commands' ? 'ofm_commanddialog' : '', open: overlay !== null, drawer: dialogKind === 'navigation', onClose: () => setOverlay(null), trigger, fallback: mainRef,
+          className: dialogKind === 'commands' ? 'ofm_commanddialog' : '', open: overlay !== null, drawer: dialogKind === 'navigation', onClose: () => setOverlay(null), trigger, fallback: dialogFallback,
         },
           dialogKind === 'navigation' ? h(MobileDrawer, { t, spaces, space, activePage: page.id,
             key: commandInstance + ':' + space.id, onNavigate: id => { navigate(id); setOverlay(null) },
@@ -11208,7 +11368,7 @@ window.__ModuleLoader__.load({
     function OverviewSkeleton({ t }) {
       return h(Fragment, null,
         h(OverviewSummary, { t, loading: true }),
-        h('div', { className: 'ofm_overviewgrid', 'data-checks': true },
+        h('div', { className: 'ofm_overviewgrid', 'data-checks': false },
           h('section', { className: 'ofm_usageview', 'data-ofm-state': 'loading' },
             h('header', null, h('h2', null, t('atlas.usage')), h('p', null, t('atlas.rangeSeven'))),
             h('div', { className: 'ofm_usageslot', role: 'status' },
@@ -11216,19 +11376,19 @@ window.__ModuleLoader__.load({
               h(ChartSkeleton)),
             h('div', { className: 'ofm_pagebaractions' },
               h(AtlasButton, { variant: 'primary', icon: 'arrow', disabled: true }, t('nav.tab.gateway')))),
-          h('aside', { className: 'ofm_inspect', 'aria-hidden': 'true' },
-            h('h2', null, t('atlas.inspect')), h('i', { className: 'ofm_shimmerline' }), h('i', { className: 'ofm_shimmerline' }))))
+))
     }
     function ChartSkeleton() {
       return h('div', { className: 'ofm_chartskeleton', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'))
     }
-    function FreePage({ t, data, summary, stats, eacAuth, status, synced, navigate, busy, disconnected, reconnectAction }) {
+    function FreePage({ t, data, summary, stats, eacAuth, eacState, status, synced, navigate, busy, disconnected, reconnectAction }) {
       const authorization = eacAuth
-      const account = authorization?.authorized === true ? t('eac.pillOk') : t('eac.pillLocked')
+      const authorizationView = eacStatusView(t, authorization, eacState)
+      const account = authorizationView.label
       const laneUnavailable = data.laneAvailable === false
       const disabled = data.settings?.enabled === false
       const inspection = [
-        authorization?.available === true ? { key: 'eac', icon: authorization.authorized ? 'check' : 'lock',
+        authorizationView.kind !== 'unavailable' ? { key: 'eac', icon: authorizationView.icon,
           title: t('atlas.accountStatus'), detail: account, destination: 'eac', action: t('nav.tab.eac') }
           : laneUnavailable ? { key: 'lane', icon: 'lock', title: t('atlas.unavailable'), detail: t('atlas.unavailableHint') } : null,
         disabled ? { key: 'paused', icon: 'alert', title: t('atlas.paused'), destination: 'settings', action: t('atlas.settings') } : null,
@@ -11947,11 +12107,12 @@ window.__ModuleLoader__.load({
     }
 
     function EacPage(props) {
-      const { t, data, summary, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe } = props
+      const { t, data, summary, eacAuth, eacState, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe } = props
       const { pool, poolError } = usePool()
       const reading = pool === undefined || pool === null ? null : poolReading(pool)
       const levelText = reading === null ? '' : reading.level === 'over' ? t('pool.levelOver') : reading.level === 'busy' ? t('pool.levelBusy') : t('pool.levelOk')
       const eacCount = data.catalog.filter(m => m.channel === 'eac').length
+      const authorizationView = eacStatusView(t, eacAuth, eacState)
       const reasonText = pool === null
         ? (({ 'no-lane': t('pool.reasonNoLane'), 'gateway-status': t('pool.reasonGateway'), malformed: t('pool.reasonMalformed'), unreachable: t('pool.reasonUnreachable') })[poolError]
           ?? (poolError !== '' ? poolError : t('pool.reasonUnknown')))
@@ -11963,8 +12124,7 @@ window.__ModuleLoader__.load({
               h('h2', null, t('eac.title')),
               h('p', { className: 'ofm_pagesub' }, t('eac.sub'))),
             h('div', { className: 'ofm_pills' },
-              h(Pill, { strong: true, tone: eacAuth?.authorized === true ? 'ok' : 'warn' },
-                eacAuth?.authorized === true ? t('eac.pillOk') : t('eac.pillLocked')),
+              h(Pill, { strong: true, tone: authorizationView.tone }, authorizationView.label),
               h(Pill, null, `${t('section.models')} ${eacCount}`),
               h(Pill, null, `${t('pref.egress')} ${data.egress?.country ?? data.egress?.ip ?? '—'}`))),
           h('div', { className: 'ofm_tankrow' },
@@ -11980,8 +12140,9 @@ window.__ModuleLoader__.load({
                 // 未授权时把登录入口放到页头：撞到「没授权」的用户第一眼看到的
                 // 位置就该有钥匙，而不是要先找到下方的授权区。
                 eacAuth?.available === true && eacAuth?.authorized !== true
-                  ? h(Button, { kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login },
-                    eacLogin.busy ? t('eac.starting') : t('eac.login'))
+                  ? h(Button, { kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login,
+                    'aria-label': eacLogin.busy ? t('eac.starting') : t('eac.login') },
+                    h(StableButtonLabel, { active: eacLogin.busy, idle: t('eac.login'), busy: t('eac.starting') }))
                   : null,
                 h(StarButton, { t })),
               reading === null ? null : h(Fragment, null,
@@ -11998,7 +12159,7 @@ window.__ModuleLoader__.load({
               h('div', { className: 'ofm_row' },
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
-        h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, eacLogin })),
+        h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, state: eacState, eacLogin })),
         h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', onApply: apply, busy })),
         h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
     }
@@ -12121,6 +12282,16 @@ window.__ModuleLoader__.load({
     }
 
     // ── registration ──────────────────────────────────────────────────────────
+    // Compatibility seam for host locale readers and channel cards.
+    function localeTag(ctx) {
+      try {
+        const snapshot = typeof ctx.locale?.getLocale === 'function' ? ctx.locale.getLocale() : ctx.locale?.getSnapshot?.()
+        const value = snapshot?.active ?? ctx.locale?.locale
+        return typeof value === 'string' ? value : document.documentElement?.lang || 'en'
+      } catch { return 'en' }
+    }
+
+
     /**
      * Decide whether this page announces the last hot reload.
      *

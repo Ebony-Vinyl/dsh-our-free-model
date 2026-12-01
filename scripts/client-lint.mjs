@@ -231,9 +231,23 @@ function* cssSelectors(styles) {
     }
   }
 }
+function startsWithBareElement(selector) {
+  const value = selector.trim()
+  if (/^(?:html|body|button|select|input|textarea|a|summary|label|\*)(?=$|[.:[#\s>+~])/i.test(value)) return true
+  const functional = value.match(/^:(?:is|where)\(([^)]*)\)/i)
+  return Boolean(functional && functional[1].split(',').some(part =>
+    /^(?:html|body|button|select|input|textarea|a|summary|label|\*)(?=$|[.:[#\s>+~])/i.test(part.trim())))
+}
 for (const part of cssSelectors(css.slice(componentsStart))) {
-  if (/^(?:[a-z][\w-]*|\*|:root)(?=$|[.:[#\s>+~])/i.test(part) && !/[\s>+~]\.ofm_[\w-]+/.test(part)) {
+  if (startsWithBareElement(part) && !/[\s>+~]\.ofm_[\w-]+/.test(part)) {
     problems.push('Atlas component selector leaks globally: ' + part)
+  }
+}
+// The legacy stylesheet is allowed existing global table/form element rules,
+// but it must never introduce an unscoped button rule.
+for (const part of cssSelectors(css.slice(0, atlasStart))) {
+  if (/^(?:button|:is\([^)]*\bbutton\b)/i.test(part.trim())) {
+    problems.push('legacy stylesheet leaks a global button selector: ' + part)
   }
 }
 if (!/container:ofm\s*\/\s*inline-size/.test(css) || !css.includes('@container ofm (width < 600px)') ||

@@ -78,6 +78,13 @@ let eacStatus = { available: false, authorized: false }
 let holdEac = false
 let eacPending = []
 let eacRequests = 0
+let eacReadStatus = 200
+let holdLoginStart = false
+let loginPending = []
+let loginStartStatus = 200
+let loginStartBody = null
+let holdNewsWrite = false
+let newsWritePending
 let disclaimerAck = true
 let disclaimerRequests = 0
 let newsState = { fetchedAt: 0, items: [] }
@@ -121,13 +128,20 @@ async function serveFixture(route) {
     const response = eacStatus
     eacRequests++
     if (holdEac) await new Promise(resolve => eacPending.push(resolve))
-    return send(response)
+    return send(response, eacReadStatus)
+  }
+  if (api === '/eac/login/start') {
+    if (holdLoginStart) await new Promise(resolve => loginPending.push(resolve))
+    return send(loginStartBody ?? { link: 'abcdefghijklmnopqrstuvwxyz012345', url: 'https://github.com/login/device', opened: true }, loginStartStatus)
   }
   if (api === '/announcements') {
     if (holdNews) await new Promise(resolve => { newsPending = resolve })
     return send(newsState, newsReadStatus)
   }
-  if (api === '/announcements/refresh') return send(newsState, newsWriteStatus)
+  if (api === '/announcements/refresh') {
+    if (holdNewsWrite) await new Promise(resolve => { newsWritePending = resolve })
+    return send(newsState, newsWriteStatus)
+  }
   if (api === '/disclaimer') return send({ ...DISCLAIMER, acknowledged: disclaimerAck })
   if (api === '/disclaimer/ack') { disclaimerRequests++; return send({}) }
   if (api === '/subscriptions') return send({ accounts: [] })
@@ -677,6 +691,276 @@ async function remediation() {
     } finally { await page.mouse.up() }
   })
   assert.deepEqual(failures, [], 'remediation findings still failing')
+}
+
+
+async function finalReview() {
+  const failures = []
+  const heading = (name, level = 2) => page.getByRole('heading', { name, level, exact: true })
+  const button = name => page.getByRole('button', { name, exact: true })
+  const eacSection = () => page.locator('.ofm_sec').filter({ has: page.locator('.ofm_sec_title', { hasText: 'EAC 渠道授权' }) }).first()
+  const command = () => page.getByRole('combobox', { name: '搜索页面或操作' })
+  const routeTo = async (id, width = 1440, height = 900) => {
+    await page.setViewportSize({ width, height })
+    await page.evaluate(value => {
+      localStorage.setItem('ofm.tab', value)
+      localStorage.setItem('ofm.workspace.section', value === 'accounts' ? 'accounts' : 'tools')
+      localStorage.removeItem('ofm.interfaceMotion')
+    }, id)
+    await page.reload()
+    await page.locator(main).locator('h1').waitFor()
+  }
+  const waitForFocus = locator => locator.evaluate(node => node === document.activeElement)
+  const run = async (id, test) => {
+    const firstError = errors.length
+    try {
+      await test()
+      assert.deepEqual(errors.slice(firstError), [])
+      console.log('PASS', id)
+    } catch (error) {
+      failures.push(id)
+      console.error('FAIL', id, String(error.message))
+    } finally {
+      holdEac = false
+      for (const resolve of eacPending.splice(0)) resolve()
+      holdLoginStart = false
+      for (const resolve of loginPending.splice(0)) resolve()
+      holdNews = false
+      newsPending?.()
+      newsPending = undefined
+      holdNewsWrite = false
+      newsWritePending?.()
+      newsWritePending = undefined
+      holdStats = false
+      for (const resolve of statsPending.splice(0)) resolve()
+      respondToSummary = true
+      summaryPending?.()
+      summaryPending = undefined
+      summaryStatus = 200
+      statsStatus = 200
+      eacReadStatus = 200
+      eacStatus = { available: false, authorized: false }
+      laneAvailable = false
+      nativeStatus = 200
+      nativeEnabled = false
+      newsReadStatus = newsWriteStatus = 200
+      newsState = { items: [], fetchedAt: 0 }
+      rows = []
+      disclaimerAck = true
+      loginStartStatus = 200
+      loginStartBody = null
+      await page.evaluate(() => sessionStorage.clear())
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+    }
+  }
+  await page.goto(origin)
+  await page.locator('.ofm_shell').waitFor()
+  await page.waitForFunction(() => document.querySelector('.ofm_shell')?.dataset.ofmAvailability === 'ready')
+
+  await run('F-01-login-generation', async () => {
+    laneAvailable = true
+    eacStatus = { available: true, authorized: false, login: '' }
+    holdLoginStart = true
+    await routeTo('eac')
+    const section = eacSection()
+    await section.waitFor()
+    const login = section.getByRole('button', { name: '使用 GitHub 登录', exact: true })
+    await login.waitFor()
+    await login.click()
+    await section.getByRole('button', { name: '正在打开浏览器…', exact: true }).waitFor()
+    while (loginPending.length === 0) await new Promise(resolve => setTimeout(resolve, 10))
+    summaryStatus = 401
+    await sync()
+    await heading('会话已过期').waitFor()
+    summaryStatus = 200
+    await button('重新检查会话').click()
+    await eacSection().waitFor()
+    const fresh = eacSection().getByRole('button', { name: '使用 GitHub 登录', exact: true })
+    await fresh.waitFor({ timeout: 2000 })
+    assert.equal(await fresh.isEnabled(), true, 'old login/start still blocks the recovered session')
+    await fresh.click()
+    while (loginPending.length < 2) await new Promise(resolve => setTimeout(resolve, 10))
+    loginPending.shift()()
+    await page.waitForTimeout(120)
+    const secondBusy = eacSection().getByRole('button', { name: '正在打开浏览器…', exact: true })
+    await secondBusy.waitFor()
+    assert.equal(await secondBusy.isDisabled(), true, 'old completion released the new login')
+    loginPending.shift()()
+    await eacSection().getByText('已打开浏览器授权页', { exact: false }).waitFor({ timeout: 2000 })
+  })
+
+  await run('V-08-eac-four-states', async () => {
+    laneAvailable = true
+    eacReadStatus = 503
+    eacStatus = { error: 'Private upstream diagnostic' }
+    await routeTo('eac')
+    let section = eacSection()
+    await section.getByRole('heading', { name: '无法读取 EAC 授权状态', exact: true }).waitFor({ timeout: 2000 })
+    assert.equal(await section.getByText('当前运行环境未解锁 EAC 协付车道，无法进行 GitHub 授权。', { exact: true }).count(), 0)
+    const retry = section.getByRole('button', { name: '重新读取授权状态', exact: true })
+    await retry.waitFor()
+    eacReadStatus = 200
+    eacStatus = { available: false, authorized: false }
+    await retry.click()
+    await section.getByText('当前运行环境未解锁 EAC 协付车道，无法进行 GitHub 授权。', { exact: true }).waitFor()
+    eacStatus = { available: true, authorized: false, login: '' }
+    await routeTo('eac')
+    section = eacSection()
+    await section.getByText('未授权', { exact: true }).waitFor()
+    await section.getByRole('button', { name: '使用 GitHub 登录', exact: true }).waitFor()
+    eacStatus = { available: true, authorized: true, login: 'owner' }
+    await routeTo('eac')
+    section = eacSection()
+    await section.getByText('已授权', { exact: true }).waitFor()
+    assert.equal(await section.getByText('当前运行环境未解锁 EAC 协付车道，无法进行 GitHub 授权。', { exact: true }).count(), 0)
+  })
+
+  for (const [width, height, container] of [[390, 844, undefined], [1440, 900, 1100]]) {
+    await run('V-08-skeleton-' + width, async () => {
+      laneAvailable = true
+      eacStatus = { available: false, authorized: false }
+      rows = []
+      respondToSummary = false
+      await routeTo('free', width, height)
+      if (container) await page.locator('#root').evaluate((root, value) => { root.style.maxWidth = value + 'px' }, container)
+      await page.locator('.ofm_overview[data-overview-state=loading]').waitFor()
+      await page.locator('.ofm_usageview').waitFor()
+      const loading = await page.locator('.ofm_usageview').evaluate(node => {
+        const rect = node.getBoundingClientRect()
+        const grid = node.closest('.ofm_overviewgrid')
+        return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length, inspect: Boolean(node.closest('.ofm_overviewgrid').querySelector('.ofm_inspect')) }
+      })
+      assert.ok(summaryPending)
+      summaryPending()
+      await heading('还没有用量记录').waitFor()
+      const ready = await page.locator('.ofm_usageview').evaluate(node => {
+        const rect = node.getBoundingClientRect()
+        const grid = node.closest('.ofm_overviewgrid')
+        return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length, inspect: Boolean(node.closest('.ofm_overviewgrid').querySelector('.ofm_inspect')) }
+      })
+      for (const edge of ['x', 'y', 'width', 'height']) assert.ok(Math.abs(loading[edge] - ready[edge]) <= 1, edge + ': ' + JSON.stringify({ loading, ready }))
+      assert.equal(loading.columns, ready.columns, JSON.stringify({ loading, ready }))
+      assert.equal(loading.inspect, ready.inspect, JSON.stringify({ loading, ready }))
+      assert.equal(ready.inspect, false)
+    })
+  }
+
+  await run('V-07-busy-focus', async () => {
+    newsState = { items: [], fetchedAt: Date.now() }
+    await routeTo('news', 390, 844)
+    const refresh = button('检查新公告')
+    const idle = await refresh.boundingBox()
+    holdNewsWrite = true
+    await refresh.click()
+    const busy = button('检查中…')
+    await busy.waitFor()
+    const active = await busy.boundingBox()
+    assert.ok(Math.abs(idle.width - active.width) <= .5, JSON.stringify({ idle, active }))
+    assert.ok(newsWritePending)
+    newsWritePending()
+    newsWritePending = undefined
+    await button('检查新公告').waitFor()
+    await routeTo('settings')
+    const select = page.getByRole('combobox', { name: '界面语言' })
+    await select.focus()
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    const selectMotion = await select.evaluate(node => {
+      const style = getComputedStyle(node)
+      return { properties: style.transitionProperty, durations: style.transitionDuration, focusVisible: node.matches(':focus-visible') }
+    })
+    assert.equal(selectMotion.focusVisible, true, JSON.stringify(selectMotion))
+    const pairs = selectMotion.properties.split(',').map((name, index) => [name.trim(), selectMotion.durations.split(',')[index] ?? selectMotion.durations])
+    assert.ok(pairs.every(([name, duration]) => !['box-shadow', 'outline-color', 'outline'].includes(name) || parseFloat(duration) === 0), JSON.stringify(selectMotion))
+    await page.locator(main).focus()
+    await page.keyboard.press('Control+k')
+    const search = command()
+    await search.waitFor()
+    await page.waitForTimeout(80)
+    const inputMotion = await search.evaluate(node => {
+      const style = getComputedStyle(node)
+      return { properties: style.transitionProperty, durations: style.transitionDuration }
+    })
+    const inputPairs = inputMotion.properties.split(',').map((name, index) => [name.trim(), inputMotion.durations.split(',')[index] ?? inputMotion.durations])
+    assert.ok(inputPairs.every(([name, duration]) => !['box-shadow', 'outline-color', 'outline'].includes(name) || parseFloat(duration) === 0), JSON.stringify(inputMotion))
+    await page.keyboard.press('Escape')
+  })
+
+  await run('V-09-eac-error-copy', async () => {
+    laneAvailable = true
+    eacStatus = { available: true, authorized: false, login: '' }
+    loginStartStatus = 404
+    loginStartBody = { error: 'unreachable' }
+    await routeTo('eac')
+    const section = eacSection()
+    await section.getByRole('button', { name: '使用 GitHub 登录', exact: true }).click()
+    const alert = section.getByRole('alert')
+    await alert.getByRole('heading', { name: '无法发起 GitHub 授权', exact: true }).waitFor()
+    const mainText = await alert.innerText()
+    assert.doesNotMatch(mainText, /unreachable/i)
+    assert.match(mainText, /授权服务没有提供可用的登录入口|无法连接授权服务/)
+    assert.match(mainText, /检查网络或本地服务后重试/)
+    assert.equal(await alert.getAttribute('aria-live'), 'assertive')
+    await alert.getByText('技术信息', { exact: true }).click()
+    assert.match(await alert.locator('code').innerText(), /unreachable|404/)
+  })
+
+  await run('P2-news-auto-clear', async () => {
+    const cached = { id: 'cached', title: '缓存公告', body: '保留的公告', html: '<p>保留的公告</p>', level: 'info', acked: true }
+    newsState = { items: [cached], unread: 0, notifyOs: false, fetchedAt: Date.now() - 1000 }
+    newsWriteStatus = 503
+    await routeTo('news', 390, 844)
+    await button('检查新公告').click()
+    await page.getByRole('alert').getByText('未能检查新公告', { exact: true }).waitFor()
+    newsState = { items: [cached], unread: 0, notifyOs: false, fetchedAt: Date.now() + 1000 }
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('ofm:announcements', { detail: {} })))
+    await page.getByRole('alert').waitFor({ state: 'detached', timeout: 2000 })
+  })
+
+  await run('P2-drawer-breakpoint', async () => {
+    await routeTo('free')
+    const resize = width => page.locator('#root').evaluate((root, value) => { root.style.maxWidth = value + 'px' }, width)
+    await resize(839)
+    const menu = button('打开导航')
+    await menu.focus()
+    await page.keyboard.press('Enter')
+    const dialog = page.locator(drawer)
+    await dialog.waitFor()
+    await resize(840)
+    await page.locator('.ofm_context [aria-current=page]').waitFor()
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    try {
+      await page.waitForFunction(() => document.activeElement === document.querySelector('.ofm_context [aria-current=page]'), undefined, { timeout: 1500 })
+    } catch (error) {
+      const focus = await page.evaluate(() => ({
+        active: document.activeElement?.outerHTML.slice(0, 300),
+        context: document.querySelector('.ofm_context [aria-current=page]')?.outerHTML.slice(0, 300),
+        contextDisplay: document.querySelector('.ofm_context') ? getComputedStyle(document.querySelector('.ofm_context')).display : null,
+      }))
+      throw new Error(JSON.stringify(focus), { cause: error })
+    }
+    assert.notEqual(await page.evaluate(() => document.activeElement.id), 'ofm-workspace')
+  })
+
+  await run('P2-recovery-focus', async () => {
+    summaryStatus = 401
+    await routeTo('logs', 390, 844)
+    await heading('会话已过期').waitFor()
+    summaryStatus = 200
+    await button('重新检查会话').click()
+    await page.getByRole('heading', { level: 1, name: '运行日志', exact: true }).waitFor()
+    await page.waitForFunction(() => document.activeElement !== document.body, undefined, { timeout: 1500 })
+    const focus = await page.evaluate(() => ({ inside: document.querySelector('#ofm-workspace').contains(document.activeElement), active: document.activeElement?.outerHTML.slice(0, 300) }))
+    assert.equal(focus.inside, true, JSON.stringify(focus))
+  })
+
+  assert.deepEqual(failures, [], 'final review findings still failing')
+}
+
+if (process.argv.includes('--final-review')) {
+  try { await finalReview() } finally { await browser.close() }
+  process.exit()
 }
 
 if (process.argv.includes('--remediation')) {
