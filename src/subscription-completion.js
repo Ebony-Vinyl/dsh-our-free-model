@@ -143,8 +143,10 @@ function payloadFor(config, request, signatures, resolveImage) {
     return {
       model: config.model, stream: true, store: false,
       instructions: instructions || 'You are a helpful assistant.',
-      input: toResponseInput(config.provider === 'codex'
-        ? messages.filter(row => row.role !== 'system' && row.role !== 'developer') : messages, resolveImage),
+      // `instructions` is the Responses wire's system channel for every
+      // provider. Keeping system/developer rows in `input` as well makes the
+      // model follow the same prompt twice; Codex was already filtered here.
+      input: toResponseInput(messages.filter(row => row.role !== 'system' && row.role !== 'developer'), resolveImage),
       ...(tools.length ? { tools: toToolDefs(tools, 'flat') } : {}), ...choice,
       // Codex's ChatGPT backend rejects max_output_tokens and temperature.
       ...(config.provider === 'codex' || maxTokens === undefined ? {} : { max_output_tokens: maxTokens }),
