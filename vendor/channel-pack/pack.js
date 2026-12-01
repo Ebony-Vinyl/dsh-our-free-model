@@ -49818,6 +49818,16 @@ var ZcodeAdapter = class extends LlmAdapter7 {
         });
         const headersMs = Date.now() - upstreamStartedAt;
         if (response.ok) {
+          const admission = await readZcodeAdmissionAck(response);
+          response = admission.response;
+          if (admission.ack !== void 0) {
+            noteZcodeRequestFailed(activeAccountId);
+            throw new LlmError14(
+              zcodeAdmissionAckErrorMessage(options.model, admission.ack),
+              "PERMISSION",
+              { status: response.status }
+            );
+          }
           noteZcodeRequestOk(activeAccountId, Date.now());
           if (captchaParam === void 0) {
             clearCaptchaRequirement(requirementKey);
@@ -50097,6 +50107,94 @@ function isFastEntitlementMiss(error, elapsedMs) {
 function zcodeEntitlementErrorMessage(model, attemptedAccounts) {
   const tried = attemptedAccounts > 1 ? `\uFF1B\u5DF2\u5C1D\u8BD5 ${attemptedAccounts} \u4E2A\u8D26\u53F7` : "";
   return `zcode: \u8D26\u53F7\u5728\u6A21\u578B "${model}" \u4E0A\u7684\u989D\u5EA6\u5DF2\u7528\u5C3D\u6216\u6CA1\u6709\u53EF\u7528\u6743\u76CA\uFF08\u4E0A\u6E38\u8FD4\u56DE 200 \u4F46\u6CA1\u6709\u4EFB\u4F55\u5185\u5BB9\uFF0C\u8BF7\u6C42\u672A\u9001\u8FBE\u6A21\u578B\uFF09${tried}\u3002\u8BF7\u7B49\u5F85\u514D\u8D39\u989D\u5EA6\u91CD\u7F6E\uFF08\u6309\u81EA\u7136\u65E5\u7ED3\u7B97\uFF09\u3001\u6539\u7528\u5176\u5B83\u6A21\u578B\uFF0C\u6216\u5728 Channel Pack \u7684 ZCode \u9762\u677F\u6DFB\u52A0\u8D26\u53F7\u3002`;
+}
+async function readZcodeAdmissionAck(response) {
+  const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
+  if (response.body === null || !contentType.includes("json") || contentType.includes("event-stream")) {
+    return { response };
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const buffered = [];
+  let prefix = "";
+  let parsed;
+  let finished = false;
+  let failure;
+  try {
+    for (; ; ) {
+      const { done, value } = await reader.read();
+      if (done) {
+        finished = true;
+        prefix += decoder.decode();
+        try {
+          parsed = JSON.parse(prefix);
+        } catch {
+        }
+        break;
+      }
+      buffered.push(value);
+      prefix += decoder.decode(value, { stream: true });
+      const head = prefix.trimStart();
+      if (head.length === 0) continue;
+      if (!head.startsWith("{") || prefix.length > ZCODE_ACK_PEEK_LIMIT) break;
+      try {
+        parsed = JSON.parse(prefix);
+        break;
+      } catch {
+      }
+    }
+  } catch (error) {
+    if (error instanceof ModelQueuedError) throw error;
+    failure = { error };
+  }
+  const ack = zcodeAdmissionAckOf(parsed);
+  if (ack !== void 0) {
+    if (!finished) await reader.cancel().catch(() => {
+    });
+    reader.releaseLock();
+    return { response: new Response(prefix, response), ack };
+  }
+  let replayed = 0;
+  const body = new ReadableStream({
+    async pull(controller) {
+      if (replayed < buffered.length) {
+        controller.enqueue(buffered[replayed++]);
+        return;
+      }
+      if (failure !== void 0) {
+        controller.error(failure.error);
+        return;
+      }
+      if (finished) {
+        controller.close();
+        return;
+      }
+      try {
+        const { done, value } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      } catch (error) {
+        controller.error(error);
+      }
+    },
+    cancel: (reason) => reader.cancel(reason)
+  });
+  return { response: new Response(body, response) };
+}
+var ZCODE_ACK_PEEK_LIMIT = 65536;
+function zcodeAdmissionAckOf(parsed) {
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return void 0;
+  const record = parsed;
+  if (record.code !== 0 || "content" in record || "type" in record) return void 0;
+  return {
+    code: 0,
+    ...typeof record.msg === "string" && record.msg.length > 0 ? { msg: record.msg } : {},
+    ...typeof record.logid === "string" && record.logid.length > 0 ? { logid: record.logid } : {}
+  };
+}
+function zcodeAdmissionAckErrorMessage(model, ack) {
+  const logid = ack.logid === void 0 ? "" : `\uFF0Clogid ${ack.logid}`;
+  return `zcode: \u4E0A\u6E38\u5BF9\u6A21\u578B "${model}" \u53EA\u56DE\u4E86\u4E00\u6761 JSON \u786E\u8BA4\uFF08HTTP 200 {"code":0}${logid}\uFF09\uFF0C\u6CA1\u6709\u8FD4\u56DE\u6A21\u578B\u8F93\u51FA\uFF0C\u8BF7\u6C42\u672A\u88AB\u8F6C\u7ED9\u6A21\u578B\u3002\u8FD9\u4E0D\u662F\u8D26\u53F7\u7684\u95EE\u9898\uFF1A\u6362\u8D26\u53F7\u6216\u7B49\u5230\u6B21\u65E5\u90FD\u4E0D\u4F1A\u6539\u5584\uFF0C\u672C\u6B21\u4E5F\u4E0D\u4F1A\u628A\u8BE5\u6A21\u578B\u6807\u8BB0\u4E3A\u4E0D\u53EF\u7528\u3002\u901A\u5E38\u662F\u4E0A\u6E38\u8C03\u6574\u4E86\u5BF9\u5BA2\u6237\u7AEF\u8BF7\u6C42\u683C\u5F0F\u7684\u6821\u9A8C\uFF1B\u8BF7\u5148\u6539\u7528\u5176\u5B83\u6E20\u9053\u6216\u6A21\u578B\uFF0C\u7B49\u5F85\u63D2\u4EF6\u66F4\u65B0\uFF0C\u671F\u95F4\u4E0D\u8981\u53CD\u590D\u70B9\u300C\u6D4B\u8BD5\u300D\uFF0C\u4EE5\u514D\u89E6\u53D1\u4E0A\u6E38\u7684 3012 \u51B7\u5374\u3002`;
 }
 async function defaultAdapterSleep(ms, signal) {
   if (ms <= 0) return;

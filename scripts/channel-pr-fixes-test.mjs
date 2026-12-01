@@ -27,6 +27,7 @@ export async function verifyChannelPrFixes() {
   await verifyChannelStorageCompatibility()
   await verifySystemPrompts()
   await verifyGatewayTeardown()
+  await verifyZcodeAdmissionAck()
 }
 
 async function verifySystemPrompts() {
@@ -143,4 +144,53 @@ async function verifyGatewayTeardown() {
     }
   }
   console.log('ok  source PR #405: idle/active/incomplete HTTP connections close within 1s, upstream stream aborted, repeated close safe')
+}
+
+async function verifyZcodeAdmissionAck() {
+  const { ZcodeAdapter, readZcodeAdmissionAck } = await import('../vendor/channel-pack/src/zcode-adapter.ts')
+  const { isModelGoneError } = await import('../vendor/channel-pack/src/dead-model-store.ts')
+  const json = body => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+
+  const ack = await readZcodeAdmissionAck(json({ code: 0, msg: '', logid: 'log-1' }))
+  assert.deepEqual(ack.ack, { code: 0, logid: 'log-1' })
+  for (const body of [{ code: 1113, msg: '余额不足' }, { type: 'message', code: 0, content: [] }]) {
+    const other = await readZcodeAdmissionAck(json(body))
+    assert.equal(other.ack, undefined)
+    assert.deepEqual(await other.response.json(), body)
+  }
+  const stream = new Response('event: ping\ndata: {}\n\n', { headers: { 'content-type': 'text/event-stream' } })
+  assert.equal((await readZcodeAdmissionAck(stream)).response, stream)
+
+  const calls = { fetch: 0, rateLimits: [], lookups: 0 }
+  const pool = {
+    async getAvailableAccount() {
+      calls.lookups += 1
+      return { entry: { id: `acc-${calls.lookups}` }, credential: { zcode_jwt: `jwt-${calls.lookups}` } }
+    },
+    async updateModelRateLimit(accountId, model, resetAt) { calls.rateLimits.push({ accountId, model, resetAt }) },
+  }
+  const adapter = new ZcodeAdapter({
+    credentialRef: { kind: 'secret', id: 'zcode' },
+    resolveCredential: async () => ({ zcode_jwt: 'jwt' }),
+    refresh: async () => {},
+    accountPool: pool,
+    currentAccountId: () => 'acc-active',
+    fetchImpl: async () => {
+      calls.fetch += 1
+      return json({ code: 0, msg: '', logid: 'log-2' })
+    },
+  })
+  await assert.rejects(
+    within(collect(adapter.stream({ model: 'glm-5.1', messages: [textMessage('user', 'hi')] })), 'zcode ack'),
+    error => {
+      assert.equal(error.code, 'PERMISSION')
+      assert.match(error.message, /\{"code":0\}/)
+      assert.match(error.message, /log-2/)
+      assert.doesNotMatch(error.message, /额度|权益|频率限制|重置|rate.?limit/i)
+      assert.equal(isModelGoneError(error), false, 'a silent ack must not hide the model as removed')
+      return true
+    },
+  )
+  assert.equal(calls.fetch, 1, 'a silent ack must not be retried on another account')
+  assert.deepEqual(calls.rateLimits, [], 'a silent ack must not park the model until the next day')
 }
