@@ -170,6 +170,9 @@ try {
     assert.equal(body.tools[0].name, 'read')
     assert.deepEqual(body.tool_choice, { type: 'function', name: 'read' })
     assert.ok(body.input.some(row => row.role === 'user'))
+    // `instructions` is the Responses wire's system channel. Sending the same
+    // prompt again as an input message makes the model follow it twice.
+    assert.ok(!body.input.some(row => row.role === 'system'))
   })
   await check('official Claude bearer/OAuth headers and Messages shaping stream reasoning and usage', async () => {
     let body
