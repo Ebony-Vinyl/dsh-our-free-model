@@ -252,6 +252,26 @@ check('a loopback http override stays allowed for local mirrors', () => {
   assert.equal(store.sources()[0], 'http://127.0.0.1:8099/announcements.json')
   fs.rmSync(dir, { recursive: true, force: true })
 })
+check('the whole 127/8 range counts as loopback, not only 127.0.0.1', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-feed-'))
+  for (const name of ['127.0.0.2', '127.9.9.9', 'localhost']) {
+    const store = new AnnouncementFeed({ settings: () => ({ feedUrl: `http://${name}:8099/announcements.json` }), cacheFile: path.join(dir, 'f.json') })
+    assert.equal(store.sources()[0], `http://${name}:8099/announcements.json`, `${name} is loopback`)
+  }
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+check('a hostname that merely starts with 127. is not loopback', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-feed-'))
+  // DNS decides where these point, so a plaintext override aimed at one of them
+  // leaves the machine — the exact thing the https-only rule is for.
+  for (const name of ['127.example.com', '127.0.0.1.mirror.test', '127.9.9.9.nip.io']) {
+    const logs = []
+    const store = new AnnouncementFeed({ settings: () => ({ feedUrl: `http://${name}/feed.json` }), cacheFile: path.join(dir, 'f.json'), log: message => logs.push(message) })
+    assert.deepEqual(store.sources(), DEFAULT_FEED_SOURCES, `${name} is not loopback`)
+    assert.ok(logs.some(message => message.includes('feedUrl')), `${name}: the refusal is said out loud`)
+  }
+  fs.rmSync(dir, { recursive: true, force: true })
+})
 
 check('an announcement that expires while the process runs stops rendering (view recheck)', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-feed-'))
