@@ -33,7 +33,7 @@ import { Readable } from 'node:stream'
 // Web-stream adapter: http.js's readHead/readSse speak getReader(), so the
 // node:http response is converted into a proper WHATWG ReadableStream.
 import { ReadableStream } from 'node:stream/web'
-import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, sniffBody, transportCause } from './http.js'
+import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, retryAfterMs, sniffBody, transportCause } from './http.js'
 import { readEacUser } from './eac-user.js'
 import { openTunnel } from './egress.js'
 
@@ -411,10 +411,10 @@ export async function postSealedStreamed({ credential, body, signal, onData, tim
     throw new UpstreamError(`model request failed: ${error?.message ?? error}${transportCause(error)}`, CODE.transport)
   }
 
-  // `Retry-After` is seconds on the wire and milliseconds in the classified
-  // failure — the free lane's poster converts before classifying, so does this.
-  const retrySeconds = Number(response.headers.get('retry-after'))
-  const setRetry = Number.isFinite(retrySeconds) && retrySeconds > 0 ? Math.trunc(retrySeconds * 1000) : undefined
+  // `Retry-After` is a header and milliseconds in the classified failure — the
+  // free lane's poster converts before classifying, so does this, through the
+  // same parser (a date form is as legal on this lane as a delta-seconds one).
+  const setRetry = retryAfterMs(response.headers.get('retry-after'))
   if (!response.ok) {
     const text = await response.text().catch(() => '')
     let payload
