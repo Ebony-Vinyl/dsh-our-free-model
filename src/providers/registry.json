@@ -1336,7 +1336,7 @@
       {
         "id": "MiniMax-M3",
         "name": "MiniMax-M3",
-        "contextWindow": null,
+        "contextWindow": 1000000,
         "vision": null,
         "reasoning": null
       },
@@ -1382,7 +1382,7 @@
       {
         "id": "MiniMax-M3",
         "name": "MiniMax M3",
-        "contextWindow": null,
+        "contextWindow": 1000000,
         "vision": null,
         "reasoning": null
       },

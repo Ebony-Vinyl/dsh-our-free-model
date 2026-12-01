@@ -75,6 +75,8 @@ const catalogConfig = {
     anthropic: { enabled: true, apiKey: 'k-anthropic' },
     openai_api: { enabled: true, apiKey: 'k-openai-api' },
     baidu: { enabled: true, apiKey: 'k-baidu' },
+    minimax: { enabled: true, apiKey: 'k' },
+    'minimax-cn': { enabled: true, apiKey: 'k' },
     mistral: { enabled: true, apiKey: 'k-mistral', discovered: ['mistral-large-latest'] },
     together: { enabled: true, apiKey: 'k-together', models: ['custom-a', 'custom-b'], discovered: ['live-x'] },
     azure_openai: { enabled: true, apiKey: 'k-azure', models: ['gpt-4o'] },
@@ -108,6 +110,9 @@ check('the registry format rides the row too',
 check('every row is an aggregate row with provider/model identity',
   rows.every(entry => entry.channel === AGGREGATE_CHANNEL && isAggregateEntry(entry)
     && entry.id === `${entry.providerId}/${entry.modelId}`), true)
+check('both direct MiniMax M3 catalogs expose the full context window',
+  [row('minimax/MiniMax-M3').contextWindow, row('minimax-cn/MiniMax-M3').contextWindow],
+  [1000000, 1000000])
 check('every id round-trips through parseProviderModelId', rows.every(entry => {
   const parsed = parseProviderModelId(entry.id)
   return parsed !== null && parsed.providerId === entry.providerId && parsed.modelId === entry.modelId
