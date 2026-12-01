@@ -302,6 +302,15 @@ export async function startChanRelay({ config, log = () => {}, requestBodyLimit 
       delete relayed['keep-alive']
       delete relayed['transfer-encoding']
       res.writeHead(upstream.statusCode ?? 502, relayed)
+      // `pipe` forwards 'end', and an answer that dies mid-body never emits it:
+      // nothing below ended the caller's response, so a gateway that dropped the
+      // socket left the caller parked on a silent open connection with no
+      // deadline on either hop — a turn waiting on it until the harness gave up.
+      // The other two relays in this tree (forward, egress) already end the
+      // client's side on the upstream's error; this one did not.
+      const fail = () => { if (!res.writableEnded) res.destroy() }
+      upstream.once('error', fail)
+      upstream.once('close', () => { if (upstream.complete !== true) fail() })
       upstream.pipe(res)
     })
     target.on('error', error => {
