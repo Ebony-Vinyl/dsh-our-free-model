@@ -228,8 +228,12 @@ export function policyMutation(method, pathname) {
 export function assertEngineMutation(method, pathname, input) {
   const verb = String(method || 'GET').toUpperCase()
   if (verb === 'GET' || verb === 'HEAD' || verb === 'OPTIONS') return
-  const body = input && typeof input === 'object' && !ArrayBuffer.isView(input) ? input : {}
   const refuse = () => { throw Object.assign(new Error(POLICY_REFUSED), { statusCode: 403 }) }
+  // An array has none of the named fields this check reads, so treating it as
+  // an empty object would wave the mutation through. Refuse the wrong shape
+  // outright, the same way `protectInternalKey` refuses arrays.
+  if (Array.isArray(input)) refuse()
+  const body = input && typeof input === 'object' && !ArrayBuffer.isView(input) ? input : {}
   if (PLUGIN_OPS.test(pathname) && deniedText(body.spec)) refuse()
   // Re-enabling is a way in; switching off is the way out and stays allowed.
   if (pathname === '/api/plugins/off' && body.off === false && deniedText(body.spec)) refuse()

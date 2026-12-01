@@ -551,6 +551,18 @@ async function fixtureTests() {
     assert((await outcome) instanceof Error)
     assert.equal(early.status().state, 'closed')
   })
+  await check('an array body cannot slip a denied mutation past the policy', async () => {
+    const owned = engine({ dataDir: await makeFixture('array-body'), binary: process.execPath })
+    const denied = '@magpie-community/opencode-workbuddy-auth'
+    try {
+      await owned.start()
+      const refused = /not offered/
+      await assert.rejects(owned.request('POST', '/api/plugins/add', { body: { spec: denied } }), refused,
+        'the object form is refused')
+      await assert.rejects(owned.request('POST', '/api/plugins/add', { body: JSON.stringify([{ spec: denied }]) }), refused,
+        'the array form must be refused the same way')
+    } finally { await owned.close() }
+  })
   await check('a claude-tui-broken mark from a previous engine is forgotten when the revision changes', async () => {
     const metadata = JSON.parse(await readFile(path.join(root, 'vendor/magpie/engine.json'), 'utf8'))
     const dataDir = await makeFixture('tui-broken')
