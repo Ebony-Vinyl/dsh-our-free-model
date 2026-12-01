@@ -73,6 +73,17 @@ const MAX_HTML_BYTES = 96 * 1024
 const MAX_ITEMS = 100
 
 /**
+ * The byte size of a decoded body.
+ *
+ * Both caps below are named in bytes because that is what the memory they guard
+ * is measured in, and both used to compare `String#length` — UTF-16 code units.
+ * For a Chinese announcement, the product's own first language, that read a body
+ * at a third of its real size: a 40 000-character item is 120 000 bytes and was
+ * accepted against a 96 KiB cap, and a 512 KiB document could arrive as 1.5 MB.
+ */
+const byteLength = text => Buffer.byteLength(text, 'utf8')
+
+/**
  * How long a cached copy may still raise an `urgent` interruption.
  *
  * The cache is a *snapshot of a document*, and a snapshot cannot learn what the
@@ -130,7 +141,7 @@ function parseItem(row, now) {
   const title = typeof row.title === 'string' ? row.title.trim().slice(0, 200) : ''
   if (title === '') return undefined
   const html = typeof row.html === 'string' ? row.html : ''
-  if (html.length > MAX_HTML_BYTES) return undefined
+  if (byteLength(html) > MAX_HTML_BYTES) return undefined
   const createdAt = timestamp(row.createdAt) ?? 0
   const expiresAt = timestamp(row.expiresAt)
   if (expiresAt !== undefined && expiresAt <= now) return undefined
@@ -192,7 +203,7 @@ export async function fetchFeed(sources, { timeoutMs = 15000, fetchImpl = fetch 
       })
       if (!response.ok) { failures.push(`${source} -> HTTP ${response.status}`); continue }
       const text = await response.text()
-      if (text.length > MAX_FEED_BYTES) { failures.push(`${source} -> feed too large`); continue }
+      if (byteLength(text) > MAX_FEED_BYTES) { failures.push(`${source} -> feed too large`); continue }
       const feed = parseFeed(JSON.parse(text))
       return { feed, source }
     } catch (error) {
