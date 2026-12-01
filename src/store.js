@@ -491,6 +491,22 @@ export function isModelHidden(entry, settings, visibility) {
     || isModelHiddenByAllowlist(entry, index)
 }
 
+/**
+ * Is this value a stored row the counters can read?
+ *
+ * The stats file is JSON the plugin wrote, never JSON it re-validates on load,
+ * so a hand edit, a restored backup from another line or a file that was
+ * truncated between two renames can put `null`, a string or an array where a
+ * bucket belongs. `?? {}` covers only the first of those, and `''` spread into
+ * an object produces a bucket with index keys rather than an empty one.
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isStoredRow(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
 export const STATS_INITIAL = {
   version: STATS_VERSION,
   days: {},
@@ -543,9 +559,12 @@ export function recordUsage(stats, record) {
   return stats.edit(state => {
     const day = dayKey(record.at)
     const days = { ...(state.days ?? {}) }
-    const bucket = days[day] ?? { total: 0, models: {} }
-    const perModel = { ...(bucket.models ?? {}) }
-    const previous = perModel[record.model] ?? {
+    // A bucket that is not an object carries no counter worth keeping: reading
+    // it would put `undefined` into the arithmetic below and the day's total,
+    // then every row under it, would be `NaN` for the life of the file.
+    const bucket = isStoredRow(days[day]) ? days[day] : { total: 0, models: {} }
+    const perModel = isStoredRow(bucket.models) ? { ...bucket.models } : {}
+    const previous = isStoredRow(perModel[record.model]) ? perModel[record.model] : {
       input: 0, output: 0, reasoning: 0, cacheRead: 0, calls: 0, failed: 0,
       ttftMs: 0, ttftSamples: 0, decodeMs: 0, decodeTokens: 0,
     }
@@ -566,7 +585,11 @@ export function recordUsage(stats, record) {
       decodeMs: previous.decodeMs + measured.decodeMs,
       decodeTokens: previous.decodeTokens + (measured.measurable ? record.decodeTokens : 0),
     }
-    days[day] = { ...bucket, models: perModel, total: bucket.total + record.input + record.output }
+    days[day] = {
+      ...bucket,
+      models: perModel,
+      total: (Number.isFinite(bucket.total) ? bucket.total : 0) + record.input + record.output,
+    }
     if (record.accountRef && ['packageId', 'providerId', 'accountId'].every(key => typeof record.accountRef[key] === 'string')) {
       const accountRef = Object.fromEntries(['packageId', 'providerId', 'accountId'].map(key => [key, record.accountRef[key]]))
       const key = JSON.stringify(accountRef), accountModels = { ...(bucket.accountModels ?? {}) }, account = accountModels[key] ?? { accountRef, models: {} }, old = account.models[record.model] ?? {}
@@ -700,8 +723,14 @@ export function migrateStats(value) {
   const resetSpeedTotals = version < 2
   const days = {}
   for (const [day, bucket] of Object.entries(value?.days ?? {})) {
+    // A day bucket that is not an object has no counters to migrate, and this
+    // function runs while the stores are being opened: throwing here does not
+    // fail one row, it fails the plugin's whole load, on every start, with the
+    // file left in place. Drop the unreadable bucket and keep the rest.
+    if (!isStoredRow(bucket)) continue
     const models = {}
     for (const [model, row] of Object.entries(bucket.models ?? {})) {
+      if (!isStoredRow(row)) continue
       models[model] = resetSpeedTotals
         ? { ...row, decodeMs: 0, decodeTokens: 0, ttftMs: 0, ttftSamples: 0 }
         : { ...row }
