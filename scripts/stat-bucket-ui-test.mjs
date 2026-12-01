@@ -15,10 +15,10 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
 const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  .replace('exports.__test = {', 'exports.__test = { FreePage,')
+  .replace('exports.__test = {', 'exports.__test = { ModelDirectory,')
 
 /** Mount the client bundle against a stub React and hand back the rendered tree. */
-function mount(counts, catalog) {
+function mount(catalog) {
   let bundle, cursor = 0
   const cells = []
   const window = {
@@ -41,13 +41,12 @@ function mount(counts, catalog) {
     useCallback: fn => fn,
   }
   new Function('window', source)(window)
-  const { FreePage, DICT } = bundle.factory(() => react).__test
+  const { ModelDirectory, DICT } = bundle.factory(() => react).__test
   const t = key => DICT.zh[key]
   t.locale = 'zh-CN'
   const props = {
     t,
     data: { catalog, settings: { enabled: true } },
-    counts,
     summary: { reload() {} },
     stats: { status: 'idle', data: undefined, reload() {} },
     eacAuth: {},
@@ -62,7 +61,7 @@ function mount(counts, catalog) {
     reprobe() {},
   }
   cursor = 0
-  return { tree: FreePage(props), DICT }
+  return { tree: ModelDirectory(props), DICT }
 }
 
 /** Every `ofm_stat` chip in the tree, as its number and its label. */
@@ -110,17 +109,13 @@ const ROSTER = [
   { id: 'l-free', availability: 'throttled' },
   { id: 'm-free', availability: 'throttled' },
 ]
-// The counts the runtime's reduce produces for that roster: the nine throttled
-// models vanish from the three-chip summary, which is what #573 reported.
-const COUNTS = { available: 2, 'region-blocked': 1, unavailable: 1, throttled: 9, unknown: 0 }
-
 check('the summary renders one chip per availability bucket', () => {
-  const rendered = chips(mount(COUNTS, ROSTER).tree)
+  const rendered = chips(mount(ROSTER).tree)
   assert.equal(rendered.length, 5, `expected 5 chips, got ${rendered.length}: ${JSON.stringify(rendered)}`)
 })
 
 check('the chip numbers are the counted buckets', () => {
-  const rendered = chips(mount(COUNTS, ROSTER).tree)
+  const rendered = chips(mount(ROSTER).tree)
   const byLabel = Object.fromEntries(rendered.map(row => [row.label, row.number]))
   assert.equal(byLabel['可用'], '2')
   assert.equal(byLabel['地区受限'], '1')
@@ -130,14 +125,14 @@ check('the chip numbers are the counted buckets', () => {
 })
 
 check('the chips add up to the roster they describe', () => {
-  const rendered = chips(mount(COUNTS, ROSTER).tree)
+  const rendered = chips(mount(ROSTER).tree)
   const sum = rendered.reduce((total, row) => total + Number(row.number), 0)
   assert.equal(sum, ROSTER.length, `chips sum to ${sum}, roster holds ${ROSTER.length}`)
 })
 
 check('an unprobed roster is reported, not silently dropped', () => {
   const roster = [{ id: 'x', availability: 'unknown' }, { id: 'y', availability: 'unknown' }]
-  const rendered = chips(mount({ unknown: 2 }, roster).tree)
+  const rendered = chips(mount(roster).tree)
   const unknown = rendered.find(row => row.label === '未探测')
   assert.ok(unknown !== undefined, 'the unprobed bucket has no chip')
   assert.equal(unknown.number, '2')
@@ -145,13 +140,13 @@ check('an unprobed roster is reported, not silently dropped', () => {
 
 check('throttled and unavailable read differently', () => {
   // Both used to be "暂不可用", so the two chips were indistinguishable.
-  const { DICT } = mount(COUNTS, ROSTER)
+  const { DICT } = mount(ROSTER)
   assert.notEqual(DICT.zh['state.throttled'], DICT.zh['state.unavailable'])
   assert.notEqual(DICT.en['state.throttled'], DICT.en['state.unavailable'])
 })
 
 check('the summary states its own scope', () => {
-  const { DICT } = mount(COUNTS, ROSTER)
+  const { DICT } = mount(ROSTER)
   assert.ok(DICT.zh['free.statHint'].includes('{total}'), 'the zh hint does not name the roster size')
   assert.ok(DICT.en['free.statHint'].includes('{total}'), 'the en hint does not name the roster size')
 })

@@ -69,6 +69,8 @@ let extensions = []
 let respondToSummary = true
 let summaryPending
 let nativeEnabled = false
+let nativeStatusRequests = 0
+let nativePageRequests = 0
 let nativeCloses = 0
 let nativeStatus = 200
 let nativeError = ''
@@ -101,6 +103,11 @@ let catalogFixture = []
 let marketFixture = []
 let providerFixture = []
 let updateFixture
+let settingFixture = {}
+let settingsWrites = []
+let settingsWriteStatus = 200
+let holdSettingsWrite = false
+let releaseSettingsWrite
 const nativeId = 'plugin:fixture:pages:usage'
 const longTitle = '这是一个需要在三百二十像素宽度连续换行且不遮挡导航的中文扩展页面标题'.repeat(2)
 
@@ -118,7 +125,7 @@ async function serveFixture(route) {
     }
     const snapshot = {
       catalog: catalogFixture, laneAvailable, extensions: { installed: extensions }, update: { applying },
-      settings: { forward: { running: forwardRunning, host: '127.0.0.1', actualPort: 4321 } },
+      settings: { forward: { running: forwardRunning, host: '127.0.0.1', actualPort: 4321 }, ...settingFixture },
     }
     return send(summaryStatus === 200 ? snapshot : { error: 'Private upstream diagnostic' }, summaryStatus)
   }
@@ -153,15 +160,19 @@ async function serveFixture(route) {
   if (api === '/disclaimer/ack') { disclaimerRequests++; return send({}) }
   if (api === '/subscriptions') return send({ accounts: [] })
   if (api === '/native/status') {
+    nativeStatusRequests++
     if (nativeStatus !== 200) return nativeContentType === 'text'
       ? route.fulfill({ status: nativeStatus, contentType: 'text/plain', body: nativeError })
       : send({ error: nativeError }, nativeStatus)
     return send({ packages: nativeEnabled ? [{ id: 'fixture', state: 'ready' }] : [] })
   }
-  if (api === '/native/rpc') return send(Array.from({ length: nativeItems }, (_, index) => ({
-    packageId: 'fixture', kind: 'pages', id: index === 0 ? 'usage' : 'usage-' + index,
-    descriptor: { title: index === 0 ? longTitle : '扩展测试页 ' + index, entry: 'index.html' },
-  })))
+  if (api === '/native/rpc') {
+    nativePageRequests++
+    return send(Array.from({ length: nativeItems }, (_, index) => ({
+      packageId: 'fixture', kind: 'pages', id: index === 0 ? 'usage' : 'usage-' + index,
+      descriptor: { title: index === 0 ? longTitle : '扩展测试页 ' + index, entry: 'index.html' },
+    })))
+  }
   if (api === '/native/pages/open') return send({
     packageId: 'fixture', id: route.request().postDataJSON().id, viewId: 'view', token: 'session-token', rpcMethods: [],
     resourceTicket: 'a'.repeat(64), expiresAt: Date.now() + 60_000, entry: 'index.html',
@@ -170,6 +181,14 @@ async function serveFixture(route) {
   if (api.startsWith('/native/pages/assets/')) return route.fulfill({ contentType: 'text/html', body: '<title>扩展测试页</title><p>扩展测试页</p>' })
   if (api === '/extensions') return send({ registry: { plugins: marketFixture }, installed: [], updates: [] })
   if (api === '/providers') return send({ registry: providerFixture, configured: { providers: {} } })
+  if (api === '/settings' && route.request().method() === 'POST') {
+    const patch = route.request().postDataJSON()
+    settingsWrites.push(patch)
+    if (holdSettingsWrite) await new Promise(resolve => { releaseSettingsWrite = resolve })
+    if (settingsWriteStatus !== 200) return send({ error: 'controlled settings failure' }, settingsWriteStatus)
+    settingFixture = { ...settingFixture, ...patch }
+    return send({ ok: true, settings: settingFixture })
+  }
   if (api === '/update/status' && updateFixture) return send(updateFixture)
   return send({})
 }
@@ -941,6 +960,131 @@ async function finalReview() {
     assert.equal(await interval.inputValue(), '22')
     await button('撤销更改').click()
     assert.equal(await interval.inputValue(), '15')
+  })
+
+  await run('V-11-command-cache-and-interrupted-reopen', async () => {
+    nativeEnabled = true
+    const initial = [nativeStatusRequests, nativePageRequests]
+    await routeTo('free', 390, 844)
+    await page.locator(main).focus()
+    await page.keyboard.press('Control+k')
+    const search = command()
+    await search.fill(longTitle.slice(0, 10))
+    await page.getByRole('option', { name: new RegExp(longTitle) }).waitFor()
+    for (let index = 0; index < 4; index++) {
+      await page.keyboard.press('Escape')
+      // Reverse inside the exit transition, before the native dialog releases focus.
+      await page.keyboard.press('Control+k')
+      assert.equal(await search.inputValue(), '', 'the old query leaked into the next opening')
+      assert.equal(await waitForFocus(search), true)
+      await search.fill('观察')
+    }
+    assert.deepEqual([nativeStatusRequests - initial[0], nativePageRequests - initial[1]], [1, 1])
+    await page.keyboard.press('Escape')
+    await page.locator(commands).waitFor({ state: 'hidden' })
+  })
+
+  await run('V-11-settings-draft-refresh-failure-and-concurrent-edit', async () => {
+    settingFixture = { probeIntervalMinutes: 30, defaultMaxTokens: 32768 }
+    settingsWrites = []
+    try {
+      await routeTo('settings', 390, 844)
+      const interval = page.getByRole('spinbutton', { name: '自动刷新间隔（分钟）' })
+      const save = button('保存更改')
+      await interval.fill('37')
+      await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/summary')),
+        page.getByRole('switch', { name: '启用免费模型', exact: true }).click(),
+      ])
+      assert.equal(await interval.inputValue(), '37', 'an unrelated setting refresh overwrote the draft')
+      settingsWriteStatus = 500
+      await save.click()
+      await page.locator('.ofm_preferencesactions [role=status]').getByText('设置未保存').waitFor()
+      assert.equal(await interval.inputValue(), '37')
+      assert.deepEqual(settingsWrites.at(-1), { probeIntervalMinutes: 37 }, 'untouched fields must not be submitted')
+      settingsWriteStatus = 200
+      holdSettingsWrite = true
+      await save.evaluate(node => node.click())
+      await page.locator('.ofm_preferencesactions [role=status]').getByText('正在保存设置').waitFor()
+      await interval.fill('41')
+      assert.equal(typeof releaseSettingsWrite, 'function')
+      holdSettingsWrite = false
+      releaseSettingsWrite()
+      await page.waitForFunction(() => document.querySelector('.ofm_preferencesactions [data-variant=primary]')?.getAttribute('aria-busy') !== 'true')
+      assert.equal(await interval.inputValue(), '41', 'the first save cleared a newer edit')
+      await save.evaluate(node => node.click())
+      await page.locator('.ofm_preferencesactions [role=status]').getByText('设置已保存').waitFor()
+      assert.deepEqual(settingsWrites.at(-1), { probeIntervalMinutes: 41 })
+    } finally {
+      holdSettingsWrite = false
+      releaseSettingsWrite?.()
+      releaseSettingsWrite = undefined
+      settingFixture = {}
+      settingsWriteStatus = 200
+    }
+  })
+
+  await run('V-12-permission-recovery-and-offline-cadence', async () => {
+    summaryStatus = 403
+    await routeTo('free', 390, 844)
+    const denied = page.locator('[data-ofm-state=permission]')
+    const check = denied.getByRole('button')
+    await check.click()
+    await denied.getByText('重新检查后，当前会话仍没有访问权限。').waitFor()
+    summaryStatus = 200
+    statsStatus = 503
+    await check.click()
+    await page.locator(shell + '[data-ofm-availability=ready]').waitFor()
+    await page.locator('.ofm_usageview [role=alert]').waitFor()
+
+    statsStatus = 200
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')))
+    await page.locator('[data-overview-state=offline]').waitFor()
+    respondToSummary = false
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await page.locator('[data-ofm-notice=offline]').getByText('正在重连').waitFor()
+    assert.equal(await page.locator('.ofm_overviewgateway button').isDisabled(), true)
+    respondToSummary = true
+    assert.equal(typeof summaryPending, 'function')
+    summaryPending()
+    await page.locator('[data-overview-state=ready]').waitFor()
+  })
+
+  await run('V-12-provider-resize-retains-edit-and-tab-order', async () => {
+    providerFixture = [{ id: 'fixture-provider', name: '测试供应商', baseUrl: 'https://provider.test/v1',
+      format: 'openai-chat', authKind: 'apiKey', category: 'free-tier', modelCount: 2 }]
+    try {
+      await routeTo('aggregate', 390, 844)
+      await page.locator('[data-provider=fixture-provider]').click()
+      const models = page.locator('.ofm_providerdetail textarea')
+      await models.fill('fixture/unsaved')
+      await page.locator('#root').evaluate(node => { node.style.maxWidth = '984px' })
+      await page.setViewportSize({ width: 1024, height: 768 })
+      const editor = page.locator('dialog.ofm_drawer[open]')
+      await editor.waitFor()
+      const moved = editor.locator('textarea')
+      assert.equal(await moved.inputValue(), 'fixture/unsaved')
+      await moved.focus()
+      await page.keyboard.press('Tab')
+      assert.equal(await editor.getByRole('button', { name: '关闭', exact: true }).evaluate(node => node === document.activeElement), false)
+      await page.keyboard.press('Shift+Tab')
+      assert.equal(await waitForFocus(moved), true)
+    } finally { providerFixture = [] }
+  })
+
+  await run('V-12-320-visible-validation-focus', async () => {
+    await routeTo('settings', 320, 768)
+    const interval = page.getByRole('spinbutton', { name: '自动刷新间隔（分钟）' })
+    await interval.fill('0')
+    await button('保存更改').click()
+    assert.equal(await waitForFocus(interval), true)
+    assert.equal(await interval.getAttribute('aria-invalid'), 'true')
+    const collision = await interval.evaluate(node => {
+      const bottom = document.querySelector('.ofm_settingsactions').getBoundingClientRect().top
+      const bounds = node.getBoundingClientRect()
+      return bounds.top < 0 || bounds.bottom > bottom
+    })
+    assert.equal(collision, false, 'the sticky save bar obscures the invalid field')
   })
 
   await run('V-07-busy-focus', async () => {

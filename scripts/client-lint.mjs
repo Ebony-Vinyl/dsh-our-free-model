@@ -11,6 +11,7 @@
  * Run: node scripts/client-lint.mjs
  */
 import fs from 'node:fs'
+import { gzipSync } from 'node:zlib'
 
 const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 
@@ -314,6 +315,12 @@ for (const run of stringRuns(source)) {
 
 for (const name of referenced) if (!declared.has(name)) problems.push(`.${name} is emitted but never styled`)
 for (const name of declared) if (!referenced.has(name)) problems.push(`.${name} is styled but never emitted`)
+
+// C09 plugin budgets are 110% of the byte sizes in the frozen 2a4581a build.
+for (const [level, limit] of [[6, 241441], [9, 240434]]) {
+  const bytes = gzipSync(source, { level }).length
+  if (bytes > limit) problems.push(`client.js gzip level ${level}: ${bytes} bytes exceeds ${limit}`)
+}
 
 if (problems.length === 0) {
   console.log(`client-lint: OK (${used.size} copy keys used, ${declared.size} style rules)`)

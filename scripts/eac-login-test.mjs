@@ -138,6 +138,7 @@ const firePoll = () => {
 }
 const depsEqual = (left, right) => left?.length === right?.length && left.every((value, index) => value === right[index])
 const react = {
+  useId: () => 'fixture-eac-receipt',
   createElement: (type, props, ...children) => ({ type, props, children }), Fragment: 'fragment',
   useState(initial) {
     const i = active.index++

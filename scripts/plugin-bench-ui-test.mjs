@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 
 const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  .replace('exports.__test = {', 'exports.__test = { SettingsPage, ModelCard, Roster, Tank, useCountUp,')
+  .replace('exports.__test = {', 'exports.__test = { SettingsPage, ModelCard, Roster, Tank, Dialog, useCountUp, freePoolView,')
 const tick = () => new Promise(resolve => setImmediate(resolve))
 let checks = 0
 async function check(name, run) { await run(); checks++; console.log('  ok  ' + name) }
@@ -58,6 +58,7 @@ function boot({ storage = new Map(), failStorage = false, fetchImpl, observeVisi
   }
   const changed = (a, b) => !a || !b || a.length !== b.length || a.some((value, i) => !Object.is(value, b[i]))
   const react = {
+    useId: () => 'fixture-id',
     createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }), Fragment: 'fragment',
     useState(initial) {
       const index = cursor++
@@ -75,6 +76,7 @@ function boot({ storage = new Map(), failStorage = false, fetchImpl, observeVisi
     },
   }
   react.useCallback = (fn, deps) => react.useMemo(() => fn, deps)
+  react.useLayoutEffect = react.useEffect
   vm.runInNewContext(source, {
     window, document, URL, AbortController,
     IntersectionObserver: observeVisibility ? class {
@@ -134,7 +136,7 @@ for (const persisted of [true, false]) {
       ? { ttftMs: 123, tokensPerSecond: 45, reasoningTokens: 6, persisted } : {} })
     const props = { t: app.t }, draw = () => app.draw(app.api.SettingsPage, props)
     draw(); await tick(); let tree = draw()
-    assert.equal(tree.props.counts.available ?? 0, 0, 'listing must not enter the confirmed-available count')
+    assert.equal(app.api.freePoolView(tree.props.data).counts.available, 0, 'listing must not enter the confirmed-available count')
     await tree.props.bench({ id: 'fixture' }); await tick(); tree = draw()
     assert.equal(app.calls.find(call => call.endpoint === '/bench').timeout, 330_000)
     assert.equal(JSON.parse(app.calls.find(call => call.endpoint === '/bench').options.body).model, 'fixture')
@@ -227,7 +229,7 @@ await check('empty or offscreen aquariums pause, filled visible aquariums resume
   app.dispose(); assert.equal(app.observers[1].disconnected, true)
 })
 
-await check('the disclaimer renders both excluded channels and acknowledges through the backend', () => {
+await check('the disclaimer renders both excluded channels and acknowledges through the backend', async () => {
   const app = boot({ fetchImpl: endpoint => endpoint === '/disclaimer'
     ? { version: 1, title: '使用须知与免责声明', subtitle: '关于本插件未提供的渠道',
       intro: '个人学习与技术研究项目', accept: '我已阅读并了解', reopen: '查看免责声明',
@@ -243,7 +245,11 @@ await check('the disclaimer renders both excluded channels and acknowledges thro
   assert.match(text, /WorkBuddy/, 'the excluded channel is named')
   assert.match(text, /Huawei Cloud/, 'the second excluded channel is named')
   assert.match(text, /个人学习/, 'the project states its purpose')
-  assert.ok(flatten(tree).some(node => node?.props?.role === 'dialog'), 'it is a modal dialog')
+  assert.equal(tree.type, app.api.Dialog, 'the disclaimer uses the host-safe dialog')
+  assert.equal(tree.props.open, true)
+  const modal = app.draw(app.api.Dialog, { ...tree.props, open: false, children: tree.children })
+  assert.equal(modal.type, 'dialog')
+  assert.equal(modal.props['aria-modal'], true)
   // The accept button writes the acknowledgement, then closes.
   let closed = false
   const app2 = boot()
@@ -252,8 +258,9 @@ await check('the disclaimer renders both excluded channels and acknowledges thro
   }, onClose() { closed = true } })
   const accept = flatten(tree2).find(node => node?.props?.onClick && node?.props?.disabled === false)
   assert.ok(accept, 'an accept control exists')
-  accept.props.onClick()
+  await accept.props.onClick()
   assert.ok(app2.calls.some(call => call.endpoint === '/disclaimer/ack'), 'acknowledgement is posted')
+  assert.equal(closed, true, 'the notice closes after acknowledgement')
   app.dispose(); app2.dispose()
 })
 
