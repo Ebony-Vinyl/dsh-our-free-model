@@ -1,0 +1,38 @@
+{
+  "name": "dsh-our-free-model",
+  "version": "2.9.2",
+  "description": "Skills for Our Free Model: install the dsh free frontier-model plugin, contribute with offline checks, and run the standalone local service.",
+  "author": {
+    "name": "Ebony-Vinyl",
+    "url": "https://github.com/Ebony-Vinyl"
+  },
+  "homepage": "https://github.com/Ebony-Vinyl/dsh-our-free-model",
+  "repository": "https://github.com/Ebony-Vinyl/dsh-our-free-model",
+  "license": "MIT",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "free-model",
+    "llm-provider",
+    "opencode",
+    "kilo",
+    "standalone",
+    "agent-skills"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Our Free Model",
+    "shortDescription": "Free frontier models for dsh, plus a standalone local gateway",
+    "longDescription": "Agent skills for dsh-our-free-model (Our Free Model): a zero-dependency DeepSeek Harness plugin that adds free-lane frontier models without login or API keys, plus account channels, aggregate providers, a local OpenAI/Anthropic gateway, and an optional standalone service started with npm run start:standalone. Skills cover dsh/npm install (scoped package only), contributor gates (npm run test:contributor, never touch signed catalog/feed), and standalone CLI flags verified against packages/standalone/cli.mjs.",
+    "category": "Coding",
+    "developerName": "Ebony-Vinyl",
+    "websiteURL": "https://github.com/Ebony-Vinyl/dsh-our-free-model",
+    "supportURL": "https://github.com/Ebony-Vinyl/dsh-our-free-model/issues",
+    "logo": "./assets/logo.jpg",
+    "defaultPrompt": [
+      "Install Our Free Model into a dsh web profile from this repository.",
+      "Run the contributor offline checks for a code change in this repo.",
+      "Start the standalone local service and open its management link."
+    ]
+  }
+}
