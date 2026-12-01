@@ -425,6 +425,32 @@ try {
     assert.ok(events.every(event => !event.candidates?.[0]?.finishReason))
   })
 
+  await check('a nameless call is dropped, not turned into a 502 that discards the answer', async () => {
+    // The harness downgrades a turn with a nameless tool block to max-tokens;
+    // the call itself is unexecutable, not "an undeclared function".
+    run = async () => ({
+      text: 'Here is the plan. ',
+      toolCalls: [{ id: 'call_x', name: '', arguments: '{"file":"a"}' }],
+      usage: { prompt_tokens: 2, completion_tokens: 1 },
+    })
+    const jsonResponse = await post(`${path}:generateContent`, { ...prompt, tools: [tool] })
+    assert.equal(jsonResponse.status, 200)
+    const candidate = (await jsonResponse.json()).candidates[0]
+    assert.deepEqual(candidate.content.parts, [{ text: 'Here is the plan. ' }])
+    assert.equal(candidate.finishReason, 'STOP')
+
+    run = async (request, emit) => {
+      emit({ type: 'text-delta', text: 'Here is the plan. ' })
+      emit({ type: 'block-end', index: 0, block: { type: 'tool-call', id: 'call_x', name: '', arguments: '{"file":"a"}' } })
+      return {}
+    }
+    const streamResponse = await post(`${path}:streamGenerateContent?alt=sse`, { ...prompt, tools: [tool] })
+    const events = frames(await streamResponse.text())
+    assert.ok(events.at(-1).error === undefined)
+    assert.deepEqual(events.at(-1).candidates[0].content.parts, [])
+    assert.equal(events.at(-1).candidates[0].finishReason, 'STOP')
+  })
+
   await check('invalid/undeclared output calls fail explicitly; streaming arguments are bounded', async () => {
     for (const call of [{ id: 'bad', name: 'read', arguments: '{' }, { id: 'bad', name: 'not_declared', arguments: '{}' }]) {
       run = async () => ({ toolCalls: [call] })
