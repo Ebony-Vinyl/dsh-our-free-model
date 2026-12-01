@@ -129,16 +129,22 @@ export function repairToolPairing(messages) {
     // one; its result then fails the kept-calls test below and goes with it.
     const calls = toolBlocks.filter(block => answered.has(String(block.id ?? '')) && String(block.name ?? '') !== '')
     for (const call of calls) keptCalls.add(String(call.id))
+    // A turn may carry nothing visible and still say something the model needs:
+    // its own `reasoning_content`. `toChatMessages` deliberately keeps such a
+    // turn (a thinking model whose visible answer was empty would otherwise lose
+    // its chain of thought on every later turn), and this repair runs *before*
+    // that projector — so dropping the turn here silently undid that decision.
+    const carriesReasoning = typeof message.reasoning_content === 'string'
     if (calls.length === toolBlocks.length) {
       // Untouched when nothing was dropped, including the all-text case.
-      if (calls.length > 0 || blocks.some(block => block?.type === 'text' && block.text)) out.push(message)
+      if (calls.length > 0 || carriesReasoning || blocks.some(block => block?.type === 'text' && block.text)) out.push(message)
       continue
     }
     if (calls.length === 0) {
       // An assistant turn whose only content was calls that never landed says
       // nothing the model may keep believing. Text does survive — but the dead
       // calls still go, or the wire answers 400 for every later turn too.
-      if (blocks.some(block => block?.type === 'text' && block.text)) {
+      if (carriesReasoning || blocks.some(block => block?.type === 'text' && block.text)) {
         out.push({ ...message, content: blocks.filter(block => block?.type !== 'tool-call') })
       }
       continue

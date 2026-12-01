@@ -323,6 +323,23 @@ check('internal reasoning blocks are not exposed as Chat text', toChatMessages([
     { role: 'assistant', content: null, reasoning_content: 'thinking...' },
     { role: 'user', content: 'and?' },
   ])
+  // The projection is never reached on its own: every dispatch runs the pairing
+  // repair first, and a repair that drops the turn undoes the guarantee above.
+  const shipped = toChatMessages(repairToolPairing(onlyReasoning), resolveImage, [])
+  check('…and the tool-pairing repair does not delete it first', shipped, projected)
+
+  // Same turn, but it also issued a call that never landed: the dead call must
+  // go, the reasoning it already gave must not.
+  const deadCallReasoning = [
+    { role: 'user', content: [{ type: 'text', text: 'q' }] },
+    { role: 'assistant', reasoning_content: 'thinking...', content: [callBlock('call_gone')] },
+    { role: 'user', content: [{ type: 'text', text: 'and?' }] },
+  ]
+  check('a dead call is stripped without taking the kept reasoning with it', toChatMessages(repairToolPairing(deadCallReasoning), resolveImage, []), [
+    { role: 'user', content: 'q' },
+    { role: 'assistant', content: null, reasoning_content: 'thinking...' },
+    { role: 'user', content: 'and?' },
+  ])
 }
 
 console.log(failures === 0 ? '\nall projection checks passed' : `\n${failures} projection check(s) failed`)
