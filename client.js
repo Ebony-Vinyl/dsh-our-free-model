@@ -3766,7 +3766,7 @@ window.__ModuleLoader__.load({
   --dsw-alias-label-on-accent:var(--accent-ink);--dsw-alias-border-l1:var(--line-1);--dsw-alias-border-l2:var(--line-2);
   --dsw-alias-state-business-primary:var(--accent);--dsw-alias-state-success-primary:var(--ok);
   --dsw-alias-state-warning-primary:var(--warn);--dsw-alias-state-error-primary:var(--err);
-  --font-ui:Inter var,"Segoe UI","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+  --font-ui:"Inter var","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",system-ui,-apple-system,sans-serif;
   --font-mono:ui-monospace,SFMono-Regular,Menlo,monospace;
   --type-display:650 2.125rem/1.1765 var(--font-ui);--type-h1:650 1.75rem/1.2143 var(--font-ui);
   --type-h1-compact:650 1.5rem/1.25 var(--font-ui);--type-h2:620 1.125rem/1.3333 var(--font-ui);
@@ -3779,7 +3779,7 @@ window.__ModuleLoader__.load({
   --z-content:1;--z-sticky:10;--z-overlay:100;--z-dialog:110;--z-toast:120;
   --dur-1:120ms;--dur-2:180ms;--dur-3:240ms;--dur-4:320ms;
   --ease-ofm:cubic-bezier(.2,.75,.25,1);
-  --tap:40px;--rail-size:56px;--context-size:200px;
+  --tap:40px;--focus:2px;--rail-size:56px;--context-size:200px;
   --scrim:rgb(0 0 0 / 48%);--tooltip-delay:300ms;
 }
 .ofm_shell,.ofm_portal{font:var(--type-body);color:var(--fg-0)}
@@ -3787,10 +3787,10 @@ window.__ModuleLoader__.load({
 :is([data-theme=light],.light) :is(.ofm_shell,.ofm_portal):not([data-theme]){color-scheme:light}
 .ofm_shell[data-theme=dark],.ofm_portal[data-theme=dark],
 :is([data-theme=dark],.dark) :is(.ofm_shell,.ofm_portal):not([data-theme]){color-scheme:dark}
-.ofm_shell[data-ofm-motion=off]{--dur-1:0ms;--dur-2:0ms;--dur-3:0ms;--dur-4:0ms}
-.ofm_shell[data-ofm-motion=off] *,
-.ofm_shell[data-ofm-motion=off] *::before,
-.ofm_shell[data-ofm-motion=off] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+:is(.ofm_shell,.ofm_portal)[data-ofm-motion=off]{--dur-1:0ms;--dur-2:0ms;--dur-3:0ms;--dur-4:0ms}
+:is(.ofm_shell,.ofm_portal)[data-ofm-motion=off] *,
+:is(.ofm_shell,.ofm_portal)[data-ofm-motion=off] *::before,
+:is(.ofm_shell,.ofm_portal)[data-ofm-motion=off] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 
 /* Atlas / Signal Desk · components */
 .ofm_root.ofm_shell{
@@ -3800,8 +3800,13 @@ window.__ModuleLoader__.load({
 }
 .ofm_shell::before{content:none}
 .ofm_shell>*{z-index:auto}
-:is(.ofm_shell,.ofm_portal) :focus-visible{outline:2px solid var(--accent);outline-offset:2px;box-shadow:none}
+:is(.ofm_shell,.ofm_portal) :focus-visible{outline:var(--focus) solid var(--accent);outline-offset:var(--focus);box-shadow:none}
 :is(.ofm_shell,.ofm_portal) ::selection{background:var(--accent);color:var(--accent-ink)}
+:is(.ofm_shell,.ofm_portal) :is(input,textarea){caret-color:var(--accent)}
+/* Windows rasterizes these reading anchors in grayscale on their own layer. */
+.ofm_overview :is(h1,h2,h3,strong),.ofm_shell .ofm_pageheader h1,.ofm_dialoghead h2,
+.ofm_commandoptions [role=option]>span{font-synthesis:none;opacity:.999;will-change:opacity}
+.ofm_commandoptions [role=option]>span{font-weight:400;color:var(--fg-0)}
 .ofm_shell .ofm_skip{position:absolute;inset:var(--s-2) auto auto var(--s-2);z-index:var(--z-sticky);min-height:var(--tap);padding:var(--s-2) var(--s-4);background:var(--bg-1);color:var(--accent);opacity:0;pointer-events:none}
 .ofm_shell .ofm_skip:focus{opacity:1;pointer-events:auto}
 .ofm_topbar{
