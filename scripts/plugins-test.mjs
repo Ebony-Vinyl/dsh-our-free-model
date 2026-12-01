@@ -411,6 +411,34 @@ console.log('\n=== 8. a local developer package installs with a warning ===')
   checkTrue('the local package uninstalls cleanly', extensions.pages().every(page => page.id !== 'plugin:fixture-local:local'))
 }
 
+console.log('\n=== 8.5 a symlinked ancestor cannot smuggle a file into a local package ===')
+{
+  // `root` is realpath'd, but only the final path segment was lstat'd. A
+  // directory link in the middle still resolved to a regular file outside
+  // the package, and the textual prefix check could not see it.
+  const outside = path.join(dataDir, 'outside-package')
+  const localDir = path.join(dataDir, 'local-symlink-package')
+  fs.mkdirSync(outside, { recursive: true })
+  fs.mkdirSync(localDir, { recursive: true })
+  fs.writeFileSync(path.join(outside, 'secret.html'), '<!doctype html><html><body>outside</body></html>')
+  fs.symlinkSync(outside, path.join(localDir, 'ui'), 'dir')
+  const manifest = {
+    schemaVersion: 2,
+    id: 'fixture-local-symlink',
+    version: '1.0.0',
+    kind: 'page',
+    apiVersion: '^2',
+    name: 'Symlink Escape',
+    permissions: { network: [], secrets: [], storage: false },
+    files: ['ui/secret.html'],
+    contributes: { pages: [{ id: 'escape', title: 'Escape', entry: 'ui/secret.html', group: '工具', order: 61, icon: 'tool' }] },
+  }
+  fs.writeFileSync(path.join(localDir, 'ofm-plugin.json'), JSON.stringify(manifest))
+  checkTrue('a symlinked ancestor is refused', await extensions.installLocal({ path: localDir, acknowledgeUnsigned: true })
+    .then(() => false, error => /escapes its directory/.test(error.message)))
+  checkTrue('nothing was installed from outside the package', extensions.listInstalled().every(row => row.id !== 'fixture-local-symlink'))
+}
+
 console.log('\n=== 9. uninstall removes the page and the channel together ===')
 {
   await extensions.uninstall('fixture-bundle')
