@@ -110,7 +110,16 @@ export function keyMatches(presented, expected) {
   return crypto.timingSafeEqual(a, b)
 }
 
-function bearerOf(req) {
+/**
+ * The credential a request presents, from either header a client may use.
+ *
+ * The auth scheme is case-insensitive (RFC 9110 §11.1): `Bearer`, `bearer` and
+ * `BEARER` all name the same scheme, and a client that writes it in lower case
+ * is not presenting a different credential. Shared so both relays read the same
+ * header the same way — the channel relay used to compare the literal string
+ * `Bearer `, which refused a caller the local listener had just accepted.
+ */
+export function bearerOf(req) {
   const header = String(req.headers.authorization ?? '')
   if (header.toLowerCase().startsWith('bearer ')) return header.slice(7).trim()
   const key = req.headers['x-api-key']
