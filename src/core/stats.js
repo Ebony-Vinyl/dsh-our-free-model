@@ -1,12 +1,21 @@
-import { MIN_DECODE_MS } from '../store.js'
+import { MIN_DECODE_MS, isStoredRow } from '../store.js'
 import { describeSavingsTotal, emptySavings, savingsPercent } from '../token-saver.js'
+
+/** A stored counter, or zero. A row missing a field must not poison the sum. */
+const count = value => Number.isFinite(value) ? value : 0
 
 export function buildStats(stats, catalog) {
   const days = stats.days ?? {}
-  const series = Object.keys(days).sort().map(day => ({
+  // The panel reads the same unvalidated file the recorder merges into. A day
+  // bucket that is not an object has nothing to draw, and reading through it
+  // threw out of the whole stats response — one bad day blanked the entire
+  // panel, history included.
+  const series = Object.keys(days).sort().filter(day => isStoredRow(days[day])).map(day => ({
     day,
-    total: days[day].total ?? 0,
-    models: Object.entries(days[day].models ?? {}).map(([model, value]) => ({ model, ...value })),
+    total: count(days[day].total),
+    models: Object.entries(isStoredRow(days[day].models) ? days[day].models : {})
+      .filter(([, value]) => isStoredRow(value))
+      .map(([model, value]) => ({ model, ...value })),
   }))
   const totals = {}
   for (const entry of series) for (const row of entry.models) {
@@ -16,15 +25,15 @@ export function buildStats(stats, catalog) {
     }
     totals[row.model] = {
       ...previous,
-      input: previous.input + row.input,
-      output: previous.output + row.output,
-      reasoning: previous.reasoning + row.reasoning,
-      calls: previous.calls + row.calls,
-      failed: previous.failed + row.failed,
-      ttftMs: previous.ttftMs + (row.ttftMs ?? 0),
-      ttftSamples: previous.ttftSamples + (row.ttftSamples ?? 0),
-      decodeMs: previous.decodeMs + (row.decodeMs ?? 0),
-      decodeTokens: previous.decodeTokens + (row.decodeTokens ?? 0),
+      input: previous.input + count(row.input),
+      output: previous.output + count(row.output),
+      reasoning: previous.reasoning + count(row.reasoning),
+      calls: previous.calls + count(row.calls),
+      failed: previous.failed + count(row.failed),
+      ttftMs: previous.ttftMs + count(row.ttftMs),
+      ttftSamples: previous.ttftSamples + count(row.ttftSamples),
+      decodeMs: previous.decodeMs + count(row.decodeMs),
+      decodeTokens: previous.decodeTokens + count(row.decodeTokens),
     }
   }
   const logical = stats.logical ?? {}

@@ -17,7 +17,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-const { decodeWindow, migrateStats, pruneDays, recordTurn, recordUsage, JsonStore, STATS_INITIAL } = await import('../src/store.js')
+const { dayKey, decodeWindow, migrateStats, pruneDays, recordTurn, recordUsage, JsonStore, STATS_INITIAL } = await import('../src/store.js')
 const { windowTokens } = await import('../src/stream.js')
 const { buildStats } = await import('../index.js')
 
@@ -88,6 +88,37 @@ recordTurn(retainedWindow, { at: Date.UTC(2026, 0, 1), model: 'mimo-v2.6-flash-f
 retainedWindow.value = pruneDays(retainedWindow.get(), 1)
 const retainedSummary = buildStats(retainedWindow.get(), [{ id: 'mimo-v2.6-flash-free', name: 'Mimo' }])
 check('model totals remain lifetime when the speed window is pruned', [retainedSummary.days.length, retainedSummary.requests, retainedSummary.turns, retainedSummary.models[0].calls, retainedSummary.models[0].output], [1, 2, 2, 2, 15])
+
+// A day bucket the plugin cannot read must not take the loader down with it.
+// `migrateStats` runs while the stores are being opened, so a throw there fails
+// the plugin's whole load on every start — with the damaged file left in place,
+// so the next start fails identically. `buildStats` reads the same file for the
+// panel, where one bad day used to blank every chart, history included.
+const damagedDays = {
+  '2026-09-29': null,
+  '2026-09-30': 'not a bucket',
+  '2026-10-01': [1, 2],
+  '2026-10-02': { total: 42, models: { broken: null, 'mimo-v2.6-flash-free': { input: 10, output: 5, reasoning: 0, cacheRead: 0, calls: 1, failed: 0 } } },
+}
+// Reported rather than thrown: the failure being guarded against is the call
+// aborting, so a crashing suite would prove it less clearly than three FAILs.
+const survives = (run, fallback) => { try { return run() } catch { return fallback } }
+const repaired = survives(() => migrateStats({ version: 2, days: damagedDays, models: {}, samples: [] }), { days: {} })
+check('an unreadable day bucket is dropped, the readable one survives', Object.keys(repaired.days), ['2026-10-02'])
+check('the surviving day keeps its counters and loses only the broken row',
+  [repaired.days['2026-10-02']?.total, Object.keys(repaired.days['2026-10-02']?.models ?? {}), repaired.days['2026-10-02']?.models['mimo-v2.6-flash-free']?.calls],
+  [42, ['mimo-v2.6-flash-free'], 1])
+const damagedPanel = survives(() => buildStats({ ...structuredClone(STATS_INITIAL), days: damagedDays }, []), { days: [], grand: {} })
+check('the panel draws the days it can read and nothing else',
+  [damagedPanel.days.length, damagedPanel.days[0]?.day, damagedPanel.grand.output], [1, '2026-10-02', 5])
+const partialPanel = buildStats({ ...structuredClone(STATS_INITIAL), days: { '2026-10-02': { total: 0, models: { 'glm-5.3-flash-free': { calls: 2 } } } } }, [])
+check('a row that lost its token fields is not NaN', [partialPanel.models[0].input, partialPanel.models[0].calls], [0, 2])
+
+const poisoned = store({ ...structuredClone(STATS_INITIAL), days: { [dayKey(1)]: 'not a bucket' } })
+recordUsage(poisoned, call({ ok: true, output: 7 }))
+const repairedDay = poisoned.get().days[dayKey(1)]
+check('a call onto an unreadable bucket starts its counters at zero',
+  [repairedDay.total, repairedDay.models['mimo-v2.6-flash-free'].calls, repairedDay.models['mimo-v2.6-flash-free'].output], [107, 1, 7])
 
 const silent = store(structuredClone(STATS_INITIAL))
 recordUsage(silent, call({ model: 'space-bunny-free', ok: true, output: 63, decodeTokens: 3, ttftMs: 2977, decodeMs: 1 }))
