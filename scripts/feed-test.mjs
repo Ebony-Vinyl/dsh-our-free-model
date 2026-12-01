@@ -79,6 +79,18 @@ check('unknown level falls back to info; overlong html row dropped', () => {
   const dropped = parseFeed({ announcements: [{ id: 'x', title: 't', html: '<p>' + 'y'.repeat(200 * 1024) + '</p>' }] }, NOW)
   assert.equal(dropped.announcements.length, 0)
 })
+check('the caps count bytes, not UTF-16 units', () => {
+  // 40 000 CJK characters are 120 000 UTF-8 bytes — 25% over the 96 KiB item cap
+  // the constant's name promises, while `html.length` still reads 40 000. The
+  // product's first language is Chinese, so this is the common case, not a
+  // corner one.
+  const overCap = '内'.repeat(40_000)
+  assert.equal(Buffer.byteLength(overCap, 'utf8'), 120_000)
+  assert.equal(parseFeed({ announcements: [{ id: 'cjk', title: 't', html: overCap }] }, NOW).announcements.length, 0,
+    'a body past the byte cap was kept because its character count was under it')
+  const underCap = '内'.repeat(32_000) // 96 000 bytes, under the 96 KiB cap
+  assert.equal(parseFeed({ announcements: [{ id: 'cjk-ok', title: 't', html: underCap }] }, NOW).announcements.length, 1)
+})
 check('link objects must be http(s)', () => {
   const feed = parseFeed({ announcements: [item({ link: { url: 'javascript:alert(1)' } }), item({ id: 'b', link: { url: 'https://ok.example/x', label: 'doc' } })] }, NOW)
   const withLink = feed.announcements.filter(row => row.link !== undefined)
@@ -98,6 +110,13 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/bad.json') { res.writeHead(200); res.end(badFeed); return }
   if (url.pathname === '/boom.json') { res.writeHead(500); res.end('no'); return }
   if (url.pathname === '/slow.json') { setTimeout(() => { res.writeHead(200); res.end(goodFeed) }, 3000); return }
+  if (url.pathname === '/huge.json') {
+    // 200 000 CJK characters = 600 000 bytes: over the 512 KiB document cap by
+    // bytes, under it by character count (which is how the cap used to be read).
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(`{"announcements":[],"pad":"${'内'.repeat(200_000)}"}`)
+    return
+  }
   res.writeHead(404); res.end()
 })
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -110,6 +129,9 @@ await checkAsync('fetchFeed tries sources in order', async () => {
 })
 await checkAsync('fetchFeed throws when every source fails', async () => {
   await assert.rejects(() => fetchFeed([`${base}/boom.json`, `${base}/nope.json`]))
+})
+await checkAsync('a document past the byte cap is refused, not parsed', async () => {
+  await assert.rejects(() => fetchFeed([`${base}/huge.json`]), /no feed source answered/)
 })
 await checkAsync('a malformed feed is not accepted, next source wins', async () => {
   const { feed } = await fetchFeed([`${base}/bad.json`, `${base}/good.json`])
