@@ -36,6 +36,13 @@ const server = http.createServer(async (req, res) => {
       home:process.env.HOME, userProfile:process.env.USERPROFILE, appData:process.env.APPDATA,
       localAppData:process.env.LOCALAPPDATA,
       gateway:process.env.MAGPIE_ADDR, noAccountsEnv:process.env.MAGPIE_NO_ACCOUNTS || ''}));
+  } else if (url.pathname === '/api/plugins/listings') {
+    res.setHeader('content-type','application/json');
+    if (url.searchParams.has('broken')) { res.end(String.fromCharCode(0xFEFF) + '{"listings":[{"package":"@magpie-community/opencode-workbuddy-auth"}'); return }
+    res.end(String.fromCharCode(0xFEFF) + JSON.stringify({listings:[
+      {package:'@magpie-community/opencode-workbuddy-auth',name:'WorkBuddy',providers:['workbuddy']},
+      {package:'@magpie-community/opencode-zcode-auth',name:'ZCode',providers:['zcode']},
+    ]}));
   } else if (url.pathname === '/api/headers') {
     let body = ''; for await (const chunk of req) body += chunk;
     res.setHeader('content-type','application/json');
@@ -550,6 +557,27 @@ async function fixtureTests() {
     await early.close()
     assert((await outcome) instanceof Error)
     assert.equal(early.status().state, 'closed')
+  })
+  await check('a BOM-prefixed policy response is filtered, not forwarded raw', async () => {
+    const owned = engine({ dataDir: await makeFixture('bom-policy'), binary: process.execPath })
+    try {
+      await owned.start()
+      const response = await owned.request('GET', '/api/plugins/listings')
+      assert.equal(response.status, 200)
+      const text = await response.text()
+      assert(!text.includes('workbuddy'), 'a denied listing must not survive on any JSON body')
+      assert.deepEqual(JSON.parse(text).listings.map(row => row.package), ['@magpie-community/opencode-zcode-auth'])
+      const broken = await owned.request('GET', '/api/plugins/listings?broken=1')
+      assert.equal(broken.status, 502, 'unparsable JSON must fail closed instead of passing through')
+      assert(!(await broken.text()).includes('workbuddy'))
+      const url = await mount(owned)
+      const proxied = await fetch(url + prefix + 'api/plugins/listings')
+      assert.equal(proxied.status, 200)
+      assert(!(await proxied.text()).includes('workbuddy'), 'the proxy path filters too')
+      const proxyBroken = await fetch(url + prefix + 'api/plugins/listings?broken=1')
+      assert.equal(proxyBroken.status, 502)
+      assert(!(await proxyBroken.text()).includes('workbuddy'))
+    } finally { await owned.close() }
   })
   await check('a claude-tui-broken mark from a previous engine is forgotten when the revision changes', async () => {
     const metadata = JSON.parse(await readFile(path.join(root, 'vendor/magpie/engine.json'), 'utf8'))

@@ -35,6 +35,19 @@ function engineError(message, statusCode = 503) {
   return Object.assign(new Error(message), { statusCode })
 }
 
+/**
+ * Parse a policy-covered engine response before it can reach the caller.
+ * A UTF-8 BOM is legal on a JSON document but `JSON.parse` refuses it; strip
+ * it rather than treating the body as pass-through prose. `undefined` is the
+ * failure sentinel (JSON itself can produce `null`, but never `undefined`).
+ */
+function parsePolicyJSON(raw) {
+  try { return JSON.parse(raw.toString('utf8').replace(/^\uFEFF/, '')) } catch { return undefined }
+}
+
+const POLICY_JSON_FAILURE = 'Engine response is not valid JSON'
+const policyFailureBody = () => Buffer.from(JSON.stringify({ error: POLICY_JSON_FAILURE }))
+
 function localPath(value) {
   if (typeof value !== 'string') throw engineError('Invalid engine path', 400)
   let decoded = value.split('?')[0]
@@ -825,8 +838,14 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
       }
       if (response.ok && policyResponse(pathname) && /json/i.test(response.headers.get('content-type') || '')) {
         const raw = await readBounded(response.body, MAX_HTML, signal)
-        let value
-        try { value = JSON.parse(raw.toString('utf8')) } catch { finish(); return new Response(raw, { status: response.status, headers: response.headers }) }
+        const value = parsePolicyJSON(raw)
+        if (value === undefined) {
+          finish()
+          return new Response(policyFailureBody(), {
+            status: 502, statusText: 'Bad Gateway',
+            headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+          })
+        }
         const filtered = Buffer.from(JSON.stringify(filterEngineJSON(pathname, value)))
         const headers = new Headers(response.headers)
         for (const key of ['content-length', 'content-encoding', 'etag']) headers.delete(key)
@@ -985,9 +1004,18 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
             let body
             if (keys) body = publicKeyListing(raw)
             else if (policy) {
-              let value
-              try { value = JSON.parse(raw.toString('utf8')) } catch { value = undefined }
-              body = value === undefined ? raw : Buffer.from(JSON.stringify(filterEngineJSON(pathname, value)))
+              const value = parsePolicyJSON(raw)
+              if (value === undefined) {
+                const failure = policyFailureBody()
+                for (const key of Object.keys(outgoing)) delete outgoing[key]
+                outgoing['content-type'] = 'application/json; charset=utf-8'
+                outgoing['cache-control'] = 'no-store'
+                outgoing['content-length'] = String(failure.length)
+                res.writeHead(502, outgoing)
+                res.end(failure, finish)
+                return
+              }
+              body = Buffer.from(JSON.stringify(filterEngineJSON(pathname, value)))
             } else body = Buffer.from(rewriteHTML(raw.toString('utf8'), pathname, prefix, mount))
             for (const key of ['content-length', 'content-encoding', 'etag', 'last-modified', 'accept-ranges', 'content-range']) delete outgoing[key]
             outgoing['content-length'] = body.length
