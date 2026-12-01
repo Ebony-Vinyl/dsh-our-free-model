@@ -318,6 +318,12 @@ export const SETTINGS_INITIAL = {
   reloadNoticeSeen: 0,
   /** Version installed by the in-app upgrader, for the settings page. */
   installedVersion: '',
+  /**
+   * Standalone only: a management-key login earns a session that is written to
+   * disk and restored after a restart, so the console opens without a new
+   * login. Off by default — a long-lived cookie is a long-lived credential.
+   */
+  permanentSessions: false,
 }
 
 const validHiddenModelId = value => typeof value === 'string' && value.length > 0

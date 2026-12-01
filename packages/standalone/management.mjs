@@ -1,6 +1,8 @@
 import { modelAvailability } from '../../src/model-test.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import path from 'node:path'
+import { restrictPermissions } from '../../src/open-external.js'
 import { buildStats } from '../../src/core/stats.js'
 import { routableModelIds } from '../../src/core/completion.js'
 import { generateKey } from '../../src/forward.js'
@@ -24,6 +26,8 @@ import { pageBridgeSource } from '../../src/plugins.js'
 const PREFIX = '/api/management'
 const BOOTSTRAP_MS = 10 * 60_000
 const SESSION_MS = 8 * 60 * 60_000
+/** A permanent session never expires; `Infinity` is its deadline. */
+const PERMANENT_SESSION = Number.POSITIVE_INFINITY
 const MAX_BODY_BYTES = 16 * 1024
 const ASSETS = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -69,7 +73,7 @@ async function readBody(req, limit = MAX_BODY_BYTES) {
 function validateSettings(patch, lang = 'zh') {
   const m = (zh, en) => lang === 'en' ? en : zh
   const visibility = validateModelVisibility(patch)
-  const booleans = new Set(['enabled', 'exposeRegionModels', 'streamRecovery', 'standaloneProbe', 'standaloneLanEnabled', 'developerPlugins', 'autoUpdateExtensions'])
+  const booleans = new Set(['enabled', 'exposeRegionModels', 'streamRecovery', 'standaloneProbe', 'standaloneLanEnabled', 'developerPlugins', 'autoUpdateExtensions', 'permanentSessions'])
   const numbers = { probeIntervalMinutes: [1, 1440], defaultMaxTokens: [512, 131072], standaloneLanPort: [0, 65535] }
   const result = {}
   for (const [key, value] of Object.entries(patch)) {
@@ -134,6 +138,8 @@ export function managementSettings(value) {
     standaloneProbe: value.standaloneProbe === true,
     standaloneLanEnabled: value.standaloneLanEnabled === true,
     standaloneLanPort: value.standaloneLanPort ?? 0,
+    /** Whether a management-key login earns a session that survives a restart. */
+    permanentSessions: value.permanentSessions === true,
     probeIntervalMinutes: value.probeIntervalMinutes ?? 15,
     defaultMaxTokens: value.defaultMaxTokens ?? 32768,
     developerPlugins: value.developerPlugins === true,
@@ -175,6 +181,69 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
   let bootstrap = { token: crypto.randomBytes(32).toString('base64url'), until: Date.now() + BOOTSTRAP_MS }
   const sessions = new Map()
   const privilegedSessions = new Set()
+  /**
+   * Permanent sessions outlive the process.
+   *
+   * The default session lives in memory for 8 hours, so a restart signs the
+   * console out and the user has to paste the management key again. That is
+   * fine for a desktop app whose key sits in a system tray, but the standalone
+   * service is often reached over a phone tunnel, where the login page is the
+   * first thing the user sees on every visit. When the owner turns
+   * `permanentSessions` on, a session earned with the management key is
+   * written to disk and restored on the next boot, so the console opens
+   * straight into the overview.
+   *
+   * The file is a credential: 0600, and it holds nothing but opaque ids.
+   */
+  const permanentFile = path.join(info().dataDir, 'management-sessions.json')
+  const permanentSessions = new Set()
+  const loadPermanentSessions = () => {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(permanentFile, 'utf8'))
+      const ids = Array.isArray(parsed?.sessions) ? parsed.sessions : []
+      for (const id of ids) {
+        if (typeof id !== 'string' || id === '' || id.length > 128) continue
+        permanentSessions.add(id)
+        sessions.set(id, PERMANENT_SESSION)
+        privilegedSessions.add(id)
+      }
+    } catch { /* no file yet: the owner has not earned a permanent session */ }
+  }
+  const savePermanentSessions = () => {
+    const temp = `${permanentFile}.${process.pid}.${crypto.randomBytes(8).toString('hex')}.tmp`
+    try {
+      fs.writeFileSync(temp, JSON.stringify({ sessions: [...permanentSessions] }, null, 2), { mode: 0o600, flag: 'wx' })
+      restrictPermissions(temp)
+      fs.renameSync(temp, permanentFile)
+    } catch (error) {
+      if (fs.existsSync(temp)) { try { fs.unlinkSync(temp) } catch { /* the temporary file is already gone */ } }
+      throw error
+    }
+  }
+  const forgetPermanentSession = id => {
+    if (!permanentSessions.delete(id)) return
+    try { savePermanentSessions() } catch { /* the in-memory removal still holds for this run */ }
+  }
+  /**
+   * Revoke the permanent sessions — used when the owner turns the setting
+   * off. The point of the switch is "do not keep long-lived credentials
+   * around"; leaving them on disk after it is off would contradict that.
+   *
+   * The session making the request is kept, downgraded to the ordinary 8
+   * hours: turning a setting off should not throw the owner out of the page
+   * they are editing. It just stops being permanent.
+   */
+  const revokePermanentSessions = (keepId = '') => {
+    if (permanentSessions.size === 0) return
+    for (const id of [...permanentSessions]) {
+      if (id === keepId) continue
+      sessions.delete(id)
+      privilegedSessions.delete(id)
+    }
+    permanentSessions.clear()
+    try { savePermanentSessions() } catch { /* the in-memory removal still holds for this run */ }
+  }
+  loadPermanentSessions()
   let cookieName
   let closed = false
   let terminalOpening = false
@@ -208,6 +277,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
     for (const [id, until] of sessions) if (until <= Date.now()) {
       sessions.delete(id)
       privilegedSessions.delete(id)
+      forgetPermanentSession(id)
     }
   }
   /**
@@ -224,6 +294,9 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
     if (typeof id !== 'string' || id === '') return
     const until = sessions.get(id)
     if (until === undefined) return
+    // A permanent session keeps its unbounded deadline; renewing it would
+    // quietly turn it back into an 8-hour one.
+    if (until === PERMANENT_SESSION) return
     const renewed = Date.now() + SESSION_MS
     // Only write when the extension is meaningful, so a busy console does not
     // rewrite the map on every request.
@@ -398,6 +471,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         const previous = cookie(req)
         sessions.delete(previous)
         privilegedSessions.delete(previous)
+        forgetPermanentSession(previous)
       }
       if (sessions.size >= 64) throw fail(429, msg(req, '管理会话过多，请稍后重试', 'Too many management sessions; retry later'))
       // The bootstrap link is deliberately single-use (a test pins that: a
@@ -407,10 +481,24 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       // instead of dying at a fixed 8h mark.
       if (validBootstrap) bootstrap = null
       const id = crypto.randomBytes(32).toString('base64url')
-      sessions.set(id, Date.now() + SESSION_MS)
+      // The forward key is an inference credential, not an owner credential:
+      // it may be handed to a client on another machine, so a session earned
+      // with it stays on the ordinary 8h schedule. Only the management key —
+      // the thing the owner pastes into their own console — earns the
+      // permanent session the standalone product offers.
+      const permanent = stores.settings.get().permanentSessions === true && validManagementKey
+      sessions.set(id, permanent ? PERMANENT_SESSION : Date.now() + SESSION_MS)
       if (validBootstrap || validManagementKey) privilegedSessions.add(id)
-      json(res, 200, { ok: true }, {
-        'set-cookie': `${cookieName}=${id}; Path=${PREFIX}; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MS / 1000}`,
+      if (permanent) {
+        permanentSessions.add(id)
+        try {
+          savePermanentSessions()
+        } catch {
+          // The session still works for this run; only the reboot is lost.
+        }
+      }
+      json(res, 200, { ok: true, permanent }, {
+        'set-cookie': `${cookieName}=${id}; Path=${PREFIX}; HttpOnly; SameSite=Strict${permanent ? '' : `; Max-Age=${SESSION_MS / 1000}`}`,
       })
       return
     }
@@ -648,6 +736,9 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       await readBody(req)
       sessions.delete(cookie(req))
       privilegedSessions.delete(cookie(req))
+      // Signing out has to reach the file too, otherwise a permanent session
+      // would come back after the next restart.
+      forgetPermanentSession(cookie(req))
       json(res, 200, { ok: true }, { 'set-cookie': clearCookie() })
     } else if (pathname === `${PREFIX}/desktop-update` && method === 'GET') {
       json(res, 200, desktopUpdate.status())
@@ -828,7 +919,15 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       json(res, 200, { ok: true, acknowledged: true })
     } else if (method === 'POST' && pathname === `${PREFIX}/settings`) {
       const patch = validateSettings(await readBody(req), langOf(req))
+      const wasPermanent = stores.settings.get().permanentSessions === true
       persist(patch)
+      // Turning the switch off must actually revoke the credentials it created.
+      if (wasPermanent && patch.permanentSessions === false) {
+        const id = cookie(req)
+        revokePermanentSessions(id)
+        // The current session survives, but as an ordinary 8-hour one.
+        if (sessions.get(id) === PERMANENT_SESSION) sessions.set(id, Date.now() + SESSION_MS)
+      }
       await onSettingsChanged()
       json(res, 200, { settings: managementSettings(stores.settings.get()), lan: info().lan })
     } else if (method === 'POST' && pathname === `${PREFIX}/lane/echo`) {
@@ -862,8 +961,14 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       // 仅当前管理会话保留；旧密钥与其他会话立即失效。
       const until = sessions.get(id)
       const privileged = privilegedSessions.has(id)
+      const keepPermanent = permanentSessions.has(id)
       sessions.clear()
       privilegedSessions.clear()
+      // A permanent session that is dropped here must not come back from disk;
+      // the one that survives is written back after the clear.
+      permanentSessions.clear()
+      if (keepPermanent) permanentSessions.add(id)
+      try { savePermanentSessions() } catch { /* the in-memory set still holds */ }
       if (until) sessions.set(id, until)
       if (until && privileged) privilegedSessions.add(id)
       bootstrap = null

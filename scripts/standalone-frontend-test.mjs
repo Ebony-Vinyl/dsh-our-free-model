@@ -176,6 +176,7 @@ const savedSettings = {
   visibilityPolicy: { mode: 'blocklist', hiddenLanes: [], visibleIds: [] },
   defaultMaxTokens: 32768, probeIntervalMinutes: 15,
   freeLane: { maxTries: 3 },
+  permanentSessions: false,
 }
 const cleanDraft = settingsDraft(savedSettings)
 assert.equal(settingsChanged(cleanDraft, savedSettings), false)
@@ -183,6 +184,7 @@ assert.deepEqual(validateSettingsDraft(cleanDraft).patch, {
   enabled: true, exposeRegionModels: true, streamRecovery: true, standaloneProbe: false,
   defaultMaxTokens: 32768, probeIntervalMinutes: 15,
   freeLane: { maxTries: 3 },
+  permanentSessions: false,
 })
 for (const [field, valid, invalid] of [
   ['defaultMaxTokens', ['512', '131072', ' 8192 '], ['', ' ', '511', '131073', '512.5', 'NaN', 'Infinity']],
@@ -221,6 +223,7 @@ assert.deepEqual(savedSettings, {
   visibilityPolicy: { mode: 'blocklist', hiddenLanes: [], visibleIds: [] },
   defaultMaxTokens: 32768, probeIntervalMinutes: 15,
   freeLane: { maxTries: 3 },
+  permanentSessions: false,
 }, '草稿操作不能改动输入配置')
 await verifySettingsHost()
 await verifyModelOperation()
