@@ -48,7 +48,7 @@ import type { LoomyCredential } from './loomy.js'
 import type { RaccoonCredential } from './raccoon.js'
 import { MinimaxAuth } from './minimax-auth.js'
 import { registerMinimaxLlm } from './minimax-adapter.js'
-import { MINIMAX } from './minimax-product.js'
+import { MINIMAX, MINIMAX_INTL } from './minimax-product.js'
 import type { MinimaxCredential } from './minimax.js'
 import { GeminiAuth } from './gemini-auth.js'
 import { registerGeminiLlm } from './gemini-adapter.js'
@@ -995,6 +995,59 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     product: MINIMAX,
   })
 
+  // ===== MiniMax Code（国际版）服务 =====
+  //
+  // 与上方中国版**同一协议**：OAuth 设备码 + PKCE、Anthropic Messages 推理、
+  // 签到 / 积分路径都同形，只换主机、region 与凭据前缀（实测记录见
+  // `minimax-product.ts` 文件头「国际版」一节）。故这里只是第二份产品配置 +
+  // 第二个 auth 实例，不复制任何协议实现。
+  //
+  // ⚠️ 独立 provider（`minimaxintl`）而不是「单 provider 内按账号切站点」：
+  // 适配器在构造时固定 `apiHost`，账号池 / 续期 / 额度 / 模型目录也都按
+  // provider 分区。独立 provider 让两站账号可并存且互不串用凭据
+  //（与 Qoder 国际版 / 中国版同型）。
+  const minimaxIntl = new MinimaxAuth(ctx, { product: MINIMAX_INTL })
+  const minimaxIntlAdapter = registerMinimaxLlm(ctx, {
+    credentialRef: credentialRef(MINIMAX_INTL.defaultCredentialRef),
+    resolveCredential: async (modelId?: string) => {
+      // ⚠️ 只从国际版自己的账号池取账号，回退到 MINIMAXINTL_ACCESS_TOKEN；
+      // 绝不能回退到中国版的 MINIMAX_ACCESS_TOKEN（否则会用错站点的 token）。
+      const available = await pool.getAvailableAccount(MINIMAX_INTL.id, modelId ?? '')
+      if (available) {
+        // Token 账本（第 2 期）：回报「本笔请求解析出的账号」。
+        reportLedgerAccount(MINIMAX_INTL.id, available.entry.id)
+        return available.credential as unknown as MinimaxCredential
+      }
+      const resolved = await ctx.credentials.resolve(credentialRef(MINIMAX_INTL.defaultCredentialRef))
+      if (!resolved) return undefined
+      try {
+        return JSON.parse(resolved.value) as MinimaxCredential
+      } catch {
+        return undefined
+      }
+    },
+    refresh: async (accountId?: string) => {
+      // 同中国版：必须续期「解析凭据时所用的那一个」账号，而不是默认单凭据
+      // ref；并传 pool + entry.id 把新的 expiresAt 写回账号池。
+      const available = await accountForRefresh(MINIMAX_INTL.id, accountId)
+      if (available) {
+        await minimaxIntl.refreshAccountCredential(
+          available.entry.credentialRef, pool, available.entry.id,
+        )
+      } else {
+        await minimaxIntl.refresh()
+      }
+    },
+    // 远端模型目录：委托给 MinimaxAuth.fetchModels（Bearer 头 + 信封解析同中国版）。
+    // 国际版实测目录白名单与国内站不同（M2.7 仅国内站），故必须以远端为准；
+    // 失败时返回兜底表（适配器侧也有兜底）。
+    fetchRemoteModels: () => minimaxIntl.fetchRemoteModelsOnly(pool),
+    // 图片桥接与中国版同口径（裸 base64 的 Anthropic `image.source.base64`）。
+    readImage: makeReadImage(ctx),
+    accountPool: pool,
+    product: MINIMAX_INTL,
+  })
+
   // ===== Gemini（Google Cloud Code Assist 免费线）=====
   //
   // ⚠️ **只做 OAuth**（用户拍板）：API key / AI Studio 两条线不做 —— 免费线
@@ -1421,6 +1474,7 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
     // MiniMax **可续期**（refresh_token 授权，会轮换 refresh_token）。
     // 与 raccoon 同款：只按 refreshable 过滤，不看 enabled。
     ['minimax', (p) => minimax.refreshAll(p)],
+    ['minimaxintl', (p) => minimaxIntl.refreshAll(p)],
     // zcode **不可续期**（凭据是静态的）—— 但这个方法仍做实事：
     // 把各账号 ref 下最新的凭据回写一遍，让用户重新登录后无需重启 DSH。
     // ⚠ 只按 `refreshable` 过滤、**不看 `enabled`**（AGENTS.md 既有约定）。
@@ -1680,6 +1734,7 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
     loomy: pruned(LOOMY.id, loomyAdapter),
     raccoon: pruned(RACCOON.id, raccoonAdapter),
     minimax: pruned(MINIMAX.id, minimaxAdapter),
+    minimaxintl: pruned(MINIMAX_INTL.id, minimaxIntlAdapter),
     gemini: pruned(GEMINI.id, geminiAdapter),
     zcode: pruned(ZCODE.id, zcodeAdapter),
     ...(opencodeAdapter === undefined ? {} : { opencode: pruned(OPENCODE.id, opencodeAdapter) }),
@@ -1690,7 +1745,7 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
   // 丢的却是「下一轮工具调用能不能带上签名」。
   ctx.effect(() => () => { void geminiSigStore.flush().catch(() => {}) })
 
-  registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, modelAdapters, {
+  registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, {
     ...config,
     // ⚠️ 配额等附属查询必须复用同一出口；省略会让 gemini-credits 回落到裸 fetch。
     fetcher: network.fetch,

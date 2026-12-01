@@ -12,7 +12,8 @@ const expected = [
   ['cline', 'Cline', 'Cline', 'Free quota with a Cline account'],
   ['loomy', 'Loomy', 'iFlytek', 'Scan with WeChat, or use an SMS code'],
   ['raccoon', 'Raccoon', 'SenseTime', 'Phone number sign-in'],
-  ['minimax', 'MiniMax Code', 'MiniMax', 'Device code + PKCE, daily check-in'],
+  ['minimax', 'MiniMax Code', 'MiniMax · minimax.cn', 'Mainland endpoint: device code + PKCE, daily check-in'],
+  ['minimaxintl', 'MiniMax Code International', 'MiniMax · minimax.io', 'International endpoint: separate accounts and credits'],
   ['zcode', 'ZCode', 'Zhipu', 'Browser sign-in (requires a local browser)'],
   ['gemini', 'Gemini', 'Google Code Assist', 'Free OAuth lane with a local callback'],
 ]
@@ -24,7 +25,8 @@ const originals = [
   ['Cline', 'Cline', 'Cline 账号免费额度'],
   ['Loomy', '讯飞', '微信扫码，或短信验证码备用'],
   ['Raccoon', '商汤', '手机号登录'],
-  ['MiniMax Code', 'MiniMax', '设备码 + PKCE，每日签到'],
+  ['MiniMax Code', 'MiniMax · minimax.cn', '国内站端点：设备码 + PKCE，每日签到'],
+  ['MiniMax Code 国际版', 'MiniMax · minimax.io', '国际站端点：独立账号与积分'],
   ['ZCode', '智谱', '浏览器登录（需本机可开浏览器）'],
   ['Gemini', 'Google Code Assist', '本地回调 OAuth 免费线'],
 ]
