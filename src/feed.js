@@ -26,9 +26,27 @@
  */
 
 import fs from 'node:fs'
+import net from 'node:net'
 import path from 'node:path'
 
 const REPO = 'Ebony-Vinyl/dsh-our-free-model'
+
+/**
+ * Is this hostname on the loopback interface?
+ *
+ * `127.0.0.0/8` is all loopback, so the whole range is a local mirror. The test
+ * has to be the *address*, not a prefix of the name: `127.example.com` and
+ * `127.0.0.1.mirror.test` also start with `127.`, and DNS decides where those
+ * point — a plaintext override aimed at one of them would leave the machine,
+ * which is the one thing the https-only rule below exists to prevent. `net.isIP`
+ * proves the whole label sequence is an address before the range test means
+ * anything.
+ */
+function isLoopbackHost(host) {
+  const name = String(host ?? '').toLowerCase()
+  if (name === 'localhost' || name === '::1' || name === '[::1]') return true
+  return net.isIP(name) === 4 && name.startsWith('127.')
+}
 
 /**
  * Feed locations, in preference order.
@@ -266,7 +284,7 @@ export class AnnouncementFeed {  /**
     // URL.hostname keeps brackets on IPv6 (`[::1]`); everything loopback never
     // leaves the machine, so plain http stays acceptable there.
     const host = (parsed?.hostname ?? '').toLowerCase()
-    const loopback = host === 'localhost' || host === '[::1]' || host === '::1' || host.startsWith('127.')
+    const loopback = isLoopbackHost(host)
     const acceptable = parsed !== null && parsed.username === '' && parsed.password === ''
       && (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && loopback))
     if (!acceptable) {
