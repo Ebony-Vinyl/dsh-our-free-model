@@ -144,7 +144,7 @@ function readBody(req, limit) {
 }
 
 function openAiError(res, status, code, message, extra = {}) {
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...extra })
+  res.writeHead(status, { ...corsHeaders(), 'content-type': 'application/json; charset=utf-8', ...extra })
   res.end(JSON.stringify({ error: { message, type: code, code } }))
 }
 
@@ -297,7 +297,7 @@ export async function startChanRelay({ config, log = () => {}, requestBodyLimit 
       headers,
     })
     target.on('response', upstream => {
-      const relayed = { ...upstream.headers }
+      const relayed = { ...upstream.headers, ...corsHeaders() }
       delete relayed.connection
       delete relayed['keep-alive']
       delete relayed['transfer-encoding']

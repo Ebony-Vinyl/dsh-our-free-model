@@ -132,6 +132,25 @@ check('a non-model path is 404 before anything is forwarded', response.status, 4
 response = await call('/v1/models', { authorization: 'Bearer relay-key', 'x-ofm-chan-relay-hop': '1' })
 check('a request that already hopped once is refused', response.status, 508)
 
+// ── CORS: the preflight promises it, so the answer has to carry it ──────────
+// A browser cannot put a key on a preflight, which is why OPTIONS is answered
+// unauthenticated here. That only helps if the *real* response carries the
+// header as well: without it the browser discards the answer and reports a
+// bare TypeError, and the 401 whose message is the only clue to what is wrong
+// never reaches the page. The sibling LAN relay in src/forward.js already
+// stamps every one of its answers; this door only did on the preflight.
+const ACAO = 'access-control-allow-origin'
+const preflight = await request(relay.port, { method: 'OPTIONS', route: '/v1/models' })
+check('a preflight advertises cross-origin access', preflight.headers[ACAO], '*')
+response = await call('/v1/models', { authorization: 'Bearer relay-key' })
+check('the forwarded answer carries the cross-origin header', response.headers?.get?.(ACAO), '*')
+response = await call('/v1/models', { authorization: 'Bearer wrong-key' })
+check('a refused key carries it too, so the browser can read why', response.headers?.get?.(ACAO), '*')
+response = await call('/admin/whatever', { authorization: 'Bearer relay-key' })
+check('so does a path refusal', response.headers?.get?.(ACAO), '*')
+response = await request(relay.port, { method: 'GET', route: '/v1/models', headers: { authorization: 'Bearer relay-key' } })
+check('and the raw answer a browser reads', response.headers[ACAO], '*')
+
 // ── the Chat Completions developer-role fold ────────────────────────────────
 const jsonHeaders = { authorization: 'Bearer relay-key', 'content-type': 'application/json' }
 
