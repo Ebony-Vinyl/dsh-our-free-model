@@ -93,12 +93,18 @@ export function scanExtensionSource(source, { manifest } = {}) {
   const text = String(source ?? '')
   if (text.length > MAX_SOURCE_BYTES) violations.push(`source is ${text.length} bytes; the limit is ${MAX_SOURCE_BYTES}`)
   if (text.trim() === '') violations.push('source is empty')
-  // Import specifiers live inside strings, so they are read from the raw
-  // source; the API tripwire runs over the stripped text so a quoted manual
-  // ("never call process") is prose, not a violation.
-  const imports = text.matchAll(/\bimport\b[^'";]*['"]([^'"]+)['"]/g)
-  for (const match of imports) {
-    if (match[1] !== 'ofm:sdk') violations.push(`import of "${match[1]}" — only "ofm:sdk" is available`)
+  // A specifier lives inside a string, so its value has to be read from the
+  // raw source. But the `import` keyword must be a real statement: a comment
+  // saying "do not import 'node:fs'" is prose, not a dependency. Find the
+  // keyword on an offset-preserving code-only view, then read the specifier
+  // from the original text at that position.
+  const code = codeOnlyMask(text)
+  for (const match of code.matchAll(/\bimport\b/g)) {
+    const lineStart = code.lastIndexOf('\n', match.index - 1) + 1
+    if (code.slice(lineStart, match.index).trim() !== '') continue
+    const statement = /^import\b[^'";]*['"]([^'"]+)['"]/.exec(text.slice(match.index))
+    if (statement === null || statement[1] === 'ofm:sdk') continue
+    violations.push(`import of "${statement[1]}" — only "ofm:sdk" is available`)
   }
   const withoutStringsAndComments = stripStringsAndComments(text)
   for (const pattern of BANNED_SOURCE_PATTERNS) {
@@ -218,6 +224,46 @@ export function stripStringsAndComments(source) {
       const end = stringEnd(source, index, char)
       if (end !== -1) {
         out += char + char
+        index = end + 1
+        continue
+      }
+    }
+    out += char
+    index += 1
+  }
+  return out
+}
+
+/**
+ * An offset-preserving view of `source`: comments and string bodies become
+ * spaces, everything else keeps its original position. `stripStringsAndComments`
+ * shortens the text, so it cannot be used when the caller must read the raw
+ * source at a position it found in code.
+ */
+function codeOnlyMask(source) {
+  let out = ''
+  let index = 0
+  while (index < source.length) {
+    const char = source[index]
+    const next = source[index + 1]
+    if (char === '/' && next === '/') {
+      while (index < source.length && source[index] !== '\n') { out += ' '; index += 1 }
+      continue
+    }
+    if (char === '/' && next === '*') {
+      out += '  '
+      index += 2
+      while (index < source.length && !(source[index] === '*' && source[index + 1] === '/')) {
+        out += source[index] === '\n' ? '\n' : ' '
+        index += 1
+      }
+      if (index < source.length) { out += '  '; index += 2 }
+      continue
+    }
+    if (char === '"' || char === "'" || char === '`') {
+      const end = stringEnd(source, index, char)
+      if (end !== -1) {
+        for (let cursor = index; cursor <= end; cursor += 1) out += source[cursor] === '\n' ? '\n' : ' '
         index = end + 1
         continue
       }
