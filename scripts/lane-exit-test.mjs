@@ -59,6 +59,7 @@ const {
   clearLaneExits,
   freeLaneProxyActive,
   egressFetch,
+  envProxyFor,
 } = await import('../src/egress.js')
 
 let passed = 0
@@ -413,6 +414,39 @@ await check('an empty pool consults no exit', async () => {
     assert.equal(decoy.state.dials, 0)
   } finally {
     await decoy.close()
+  }
+})
+
+console.log('\n=== 5. NO_PROXY spellings ===')
+
+await check('every spelling of "do not proxy this host" is honoured', async () => {
+  const saved = { proxy: process.env.HTTPS_PROXY, noProxy: process.env.NO_PROXY }
+  try {
+    process.env.HTTPS_PROXY = 'http://corp.example:3128'
+    // All of these mean the lane exits direct. Comparing the raw text matched
+    // only the plain and dot-prefixed forms, so the rest sent the lane out
+    // through the proxy the user had just excluded.
+    for (const entry of ['opencode.ai', '.opencode.ai', '*.opencode.ai', 'localhost,*,example.org', 'opencode.ai:443']) {
+      process.env.NO_PROXY = entry
+      assert.equal(envProxyFor('opencode.ai'), undefined, `NO_PROXY=${entry}`)
+    }
+    // A port-qualified entry speaks about one port only. The lane hands in the
+    // URL it is about to dial, so the entry's port can be compared at all.
+    process.env.NO_PROXY = 'opencode.ai:8443'
+    assert.equal(envProxyFor(new URL('https://opencode.ai/inference'))?.href, 'http://corp.example:3128/',
+      'a port-qualified entry must not exclude another port')
+    assert.equal(envProxyFor(new URL('https://opencode.ai:8443/inference')), undefined)
+    // An address has no domain boundary: `2.3.4` is not an ancestor of `1.2.3.4`.
+    process.env.NO_PROXY = '2.3.4'
+    assert.equal(envProxyFor('1.2.3.4')?.href, 'http://corp.example:3128/')
+    // Nothing excluded: the environment proxy is used, as before.
+    process.env.NO_PROXY = ''
+    assert.equal(envProxyFor('opencode.ai')?.href, 'http://corp.example:3128/')
+  } finally {
+    for (const [key, value] of [['HTTPS_PROXY', saved.proxy], ['NO_PROXY', saved.noProxy]]) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
   }
 })
 
