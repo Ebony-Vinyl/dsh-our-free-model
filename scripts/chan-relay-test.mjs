@@ -116,6 +116,16 @@ response = await call('/v1/models', { authorization: 'Bearer wrong-key' })
 check('a caller with the wrong key is refused', response.status, 401)
 response = await call('/v1/models', { 'x-api-key': 'relay-key' })
 check('the key is accepted as x-api-key too', response.status, 200)
+// The auth scheme is case-insensitive (RFC 9110 §11.1). Comparing the literal
+// string `Bearer ` refused `bearer`/`BEARER`, which the local listener in
+// src/forward.js accepts — the same key worked through one door and failed at
+// the other, and the 401 blamed the key.
+for (const scheme of ['bearer', 'BEARER', 'bEaReR']) {
+  response = await call('/v1/models', { authorization: `${scheme} relay-key` })
+  check(`the auth scheme is case-insensitive (${scheme})`, response.status, 200)
+}
+response = await call('/v1/models', { authorization: 'bearer wrong-key' })
+check('and the key itself still has to match', response.status, 401)
 response = await call('/v1/models', { authorization: 'Bearer relay-key' })
 check('the relay key reaches the gateway', response.status, 200)
 check('and the gateway saw its own credential, never the relay key', seenAuthorization, 'Bearer gw-secret')
