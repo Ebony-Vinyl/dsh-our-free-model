@@ -410,6 +410,15 @@ check('the two-word table is case-sensitive, like the Python set', () => {
   assert.equal(extractCommandPrefix('Git status'), 'Git')
 })
 
+check('the two-word table still finds an absolute executable', () => {
+  assert.equal(extractCommandPrefix('/usr/bin/git status --short'), '/usr/bin/git status')
+  assert.equal(extractCommandPrefix('/usr/local/bin/npm run build'), '/usr/local/bin/npm run')
+  assert.equal(extractCommandPrefix('/usr/bin/git --version'), '/usr/bin/git')
+  // A flag where the operation would be leaves just the executable, as for the
+  // bare name.
+  assert.equal(extractCommandPrefix('/usr/bin/git -C repo status'), '/usr/bin/git')
+})
+
 // ── extractFilepathsFromCommand ──────────────────────────────────────────────
 const EMPTY = '<filepaths>\n</filepaths>'
 const block = (...paths) => `<filepaths>\n${paths.join('\n')}\n</filepaths>`
