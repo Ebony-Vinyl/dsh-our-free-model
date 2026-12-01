@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { buildCatalog, buildEacCatalog, capabilitiesFor, parseListing, upstreamCapabilities } from '../src/catalog.js'
+import { defaultEffortFor, effortPatchFor } from '../src/effort.js'
 
 let checks = 0
 function test(name, fn) {
@@ -89,6 +90,33 @@ test('MiniMax uses the relay-specific 256K window, not a vendor 1M fallback (#75
     assert.equal(entry.contextWindow, 262144)
     assert.equal(entry.maxOutput, 32768)
   }
+})
+
+test('a listing-declared menu reaches the wire, default rung included', () => {
+  const row = {
+    id: 'mystery-x-free', context_length: 200000, max_output: 64000, reasoning: true,
+    reasoning_efforts: ['none', 'minimal', 'low', 'high'], default_reasoning_effort: 'high',
+  }
+  assert.deepEqual(upstreamCapabilities(row), {
+    contextWindow: 200000, maxOutput: 64000, reasoning: true,
+    efforts: ['disabled', 'minimal', 'low', 'high'], effortDefault: 'high',
+    effortPatch: { reasoning_effort: '$effort' }, effortOffPatch: { reasoning_effort: 'none' },
+  })
+
+  // The catalog row is what the dispatcher reads, so the same three answers are
+  // checked through it: the request actually changes with the level, the off
+  // rung uses the off patch, and the declared default is the one reported.
+  const [entry] = buildCatalog([row])
+  assert.equal(entry.canDisableThinking, true)
+  assert.deepEqual(effortPatchFor('high', entry), { reasoning_effort: 'high' })
+  assert.deepEqual(effortPatchFor('disabled', entry), { reasoning_effort: 'none' })
+  assert.equal(defaultEffortFor(entry), 'high')
+  // No declared default: the first rung stands in, but never the off rung.
+  assert.equal(defaultEffortFor(buildCatalog([{ ...row, id: 'mystery-y-free', default_reasoning_effort: undefined }])[0]), 'minimal')
+
+  // A curated row still outranks the listing's coarser ladder.
+  assert.deepEqual(buildCatalog([{ id: 'deepseek-v4.1-flash-free', reasoning_efforts: ['none', 'high'] }])[0].efforts,
+    ['disabled', 'low', 'high', 'max'])
 })
 
 console.log(`catalog-metadata-test: ${checks}/${checks} passed`)

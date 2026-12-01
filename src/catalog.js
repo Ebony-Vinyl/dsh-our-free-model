@@ -307,8 +307,13 @@ export function upstreamCapabilities(row) {
   if (row === null || typeof row !== 'object' || Array.isArray(row)) return null
   const contextWindow = number(row.context_length) ?? number(row.context_window)
   const maxOutput = number(row.max_output)
+  // The listing spells the off rung `none`; everything downstream — the picker
+  // label, `canDisableThinking`, the off-patch lookup — spells it `disabled`.
+  // Normalising here keeps one spelling inside the catalog.
   const efforts = Array.isArray(row.reasoning_efforts)
-    ? row.reasoning_efforts.filter(level => typeof level === 'string' && level !== '').slice(0, 8)
+    ? [...new Set(row.reasoning_efforts
+      .filter(level => typeof level === 'string' && level !== '')
+      .map(level => level === 'none' ? 'disabled' : level))].slice(0, 8)
     : []
   const inputs = row?.modalities?.input ?? row?.metadata?.input_modalities
   if (contextWindow === undefined && maxOutput === undefined && efforts.length === 0
@@ -319,8 +324,21 @@ export function upstreamCapabilities(row) {
   if (typeof row.reasoning === 'boolean') caps.reasoning = row.reasoning
   if (efforts.length > 0) {
     caps.efforts = efforts
-    // `none` is the wire's off-switch; the listing names it as an effort level.
-    if (efforts.includes('none')) caps.effortOffPatch = { reasoning_effort: 'none' }
+    // A declared menu means the level *is* the control on the wire, exactly as
+    // for the curated rows in `FREE_ID_OVERRIDES`. Without the patch the menu
+    // is decorative: the request body is identical whatever the user picked,
+    // and `hasDeclaredEffortMenu` has already switched the token ladder off.
+    caps.effortPatch = { reasoning_effort: '$effort' }
+    // `none` is the wire's off-switch, and the listing names it as a level.
+    if (efforts.includes('disabled')) caps.effortOffPatch = { reasoning_effort: 'none' }
+    // The listing also names which rung it means as the default; dropping it
+    // made the first level in the list the default instead — and now that the
+    // rung reaches the wire, that would have switched thinking off by default
+    // for a listing that happens to open with its off rung.
+    const declared = row.default_reasoning_effort === 'none' ? 'disabled' : row.default_reasoning_effort
+    const firstRung = efforts.find(level => level !== 'disabled')
+    if (typeof declared === 'string' && efforts.includes(declared)) caps.effortDefault = declared
+    else if (firstRung !== undefined) caps.effortDefault = firstRung
   }
   if (Array.isArray(inputs)) caps.vision = inputs.includes('image')
   return caps
