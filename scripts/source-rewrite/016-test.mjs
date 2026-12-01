@@ -262,6 +262,28 @@ await check('backup export and import reach the core', async () => {
   assert.equal(index.listByProvider('loomy').length, 1)
 })
 
+await check('a malformed row in a hand-edited backup does not fail the restore', async () => {
+  // `assertBackupPayload` can only prove `accounts` is an array. The counters the
+  // import reports used to read fields off every element *after* the destructive
+  // replace, so a `null` in the file threw a TypeError and the caller reported a
+  // restore that had already happened as a failure.
+  const { gateway, index } = harness()
+  await gateway.handle(envelope('account.create', {
+    provider: 'loomy',
+    entry: { id: 'loomy-2', credentialRef: 'LOOMY_ACCOUNT_BBBBBB' },
+  }))
+  const exported = await gateway.handle(envelope('backup.export', {}))
+  const payload = {
+    ...exported.result.payload,
+    accounts: [null, 'loomy-2', ...exported.result.payload.accounts],
+  }
+  const imported = await gateway.handle(envelope('backup.import', { payload }))
+  assert.equal(imported.result.ok, true, 'the restore itself succeeded')
+  assert.equal(imported.result.result.expiredAccounts, 0)
+  assert.equal(imported.result.result.missingCredentials, 0)
+  assert.equal(index.listByProvider('loomy').length, 1, 'the well-formed row is still restored')
+})
+
 // ── 4. shape helpers ───────────────────────────────────────────────────────
 await check('a failure result carries a code and a message', () => {
   const failure = writeFailure(new Error('boom'))
