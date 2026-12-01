@@ -1123,14 +1123,21 @@ async function chatCompletions(req, res, complete, options = {}) {
  * downgraded it, and reporting an unexecutable call alongside `length` is how
  * the truncation loop stays alive).
  */
-function executableCalls(outcome, tools) {
+function executableCallEntries(outcome, tools) {
   let calls = (outcome.toolCalls ?? []).filter(call => tools.executable(call.name))
   if (outcome.truncated === true) {
     calls = calls.filter(call => {
       try { JSON.parse(call.arguments === '' ? '{}' : call.arguments); return true } catch { return false }
     })
   }
-  return calls.map((call, i) => ({ id: call.id || `call_${i}`, name: call.name, arguments: call.arguments }))
+  return calls.map((call, i) => ({
+    slot: call.slot,
+    call: { id: call.id || `call_${i}`, name: call.name, arguments: call.arguments },
+  }))
+}
+
+function executableCalls(outcome, tools) {
+  return executableCallEntries(outcome, tools).map(entry => entry.call)
 }
 
 /**
@@ -1263,6 +1270,11 @@ async function responsesEndpoint(req, res, complete, options = {}) {
     let reasoningText = ''
     const callIndexes = new Map()
     const itemIndexes = new Map()
+    // A stream announces a call by its harness block index; the completed
+    // outcome carries the same index in `slot`. Keep both directions so a
+    // survivor can be matched back to the exact item it was announced as.
+    const slotIndexes = new Map()
+    const announcedArgs = new Map()
     const order = []
     const responseSuffix = id.slice('resp-'.length)
     const itemId = kind => `${kind}_${responseSuffix}_${nextOutputIndex - 1}`
@@ -1322,6 +1334,8 @@ async function responsesEndpoint(req, res, complete, options = {}) {
         if (chunk.type === 'tool-call-delta') {
           const action = tools.admit(chunk)
           if (action.kind === 'drop') return
+          slotIndexes.set(chunk.index, action.openAiIndex)
+          announcedArgs.set(action.openAiIndex, (announcedArgs.get(action.openAiIndex) ?? '') + (action.args ?? ''))
           announceCall(action.openAiIndex, action.name ?? '')
           say('response.function_call_arguments.delta', { item_id: itemIndexes.get(action.openAiIndex).id, output_index: callIndexes.get(action.openAiIndex), delta: action.args })
           return
@@ -1357,33 +1371,38 @@ async function responsesEndpoint(req, res, complete, options = {}) {
       input_tokens_details: { cached_tokens: usage.prompt_tokens_details?.cached_tokens ?? 0 },
       output_tokens_details: { reasoning_tokens: usage.completion_tokens_details?.reasoning_tokens ?? 0 },
     }
-    // The completed output replays the announcement order: the message where
-    // it was announced, then every announced call mapped positionally onto the
-    // calls that survived the decoy and truncation filters (the survivors keep
-    // the lane's fold order, which is the announcement order for every shape
-    // the free lane emits; a call the ceiling cut mid-JSON simply drops out).
-    const finalCalls = executableCalls(outcome, tools)
+    // The completed output replays the announcement order. Each surviving call
+    // is matched to the item it was announced as, by the harness block index —
+    // never by position: a call the ceiling cut mid-JSON drops out of the
+    // executable set, so positional pairing would rename the next survivor's
+    // item and leave one announced item without a `done` at all.
+    const finalEntries = executableCallEntries(outcome, tools)
     if (messageIndex === undefined && outcome.text) {
       announceMessage()
       say('response.output_text.delta', { item_id: itemIndexes.get('message').id, output_index: messageIndex, content_index: 0, delta: outcome.text })
     }
-    const announcedCalls = order.filter(entry => entry !== 'message' && entry !== 'reasoning').length
-    for (let position = announcedCalls; position < finalCalls.length; position++) {
-      const row = finalCalls[position]
-      const openAiIndex = `outcome:${position}`
-      announceCall(openAiIndex, row.name)
-      say('response.function_call_arguments.delta', { item_id: itemIndexes.get(openAiIndex).id, output_index: callIndexes.get(openAiIndex), delta: row.arguments })
+    const survivors = new Map()
+    let unannounced = 0
+    for (const entry of finalEntries) {
+      const announcedIndex = slotIndexes.get(entry.slot)
+      if (announcedIndex !== undefined) {
+        survivors.set(announcedIndex, entry.call)
+        continue
+      }
+      const openAiIndex = `outcome:${entry.slot ?? unannounced++}`
+      announceCall(openAiIndex, entry.call.name)
+      survivors.set(openAiIndex, entry.call)
+      say('response.function_call_arguments.delta', { item_id: itemIndexes.get(openAiIndex).id, output_index: callIndexes.get(openAiIndex), delta: entry.call.arguments })
     }
     const messageRow = outcome.text ? {
       ...itemIndexes.get('message'), status: status(outcome),
       // Tool-bearing assistant text is progress narration; the terminal text
       // is what Codex shows before its "Worked for …" completion footer.
-      phase: finalCalls.length > 0 ? 'commentary' : 'final_answer',
+      phase: finalEntries.length > 0 ? 'commentary' : 'final_answer',
       content: [{ type: 'output_text', text: outcome.text, annotations: [] }],
     } : undefined
     const reasoningRow = reasoningText ? { ...itemIndexes.get('reasoning'), summary: [{ type: 'summary_text', text: reasoningText }] } : undefined
     const output = []
-    let callPos = 0
     for (const entry of order) {
       if (entry === 'message') {
         if (messageRow !== undefined) {
@@ -1403,9 +1422,9 @@ async function responsesEndpoint(req, res, complete, options = {}) {
         }
         continue
       }
-      const row = finalCalls[callPos++]
+      const index = callIndexes.get(entry)
+      const row = survivors.get(entry)
       if (row !== undefined) {
-        const index = callIndexes.get(entry)
         const restored = restoreCall(row.name)
         const item = {
           ...itemIndexes.get(entry), status: 'completed',
@@ -1420,6 +1439,17 @@ async function responsesEndpoint(req, res, complete, options = {}) {
           ...(restored.namespace === undefined ? {} : { namespace: restored.namespace }),
           arguments: row.arguments,
         })
+        say('response.output_item.done', { output_index: index, item })
+      } else {
+        // An item announced before the ceiling cut its arguments cannot be
+        // executed, but leaving it `in_progress` in a strict accumulator hangs
+        // the client forever. Close it as incomplete with exactly the argument
+        // bytes that were streamed, and no arguments.done (they never closed).
+        const item = {
+          ...itemIndexes.get(entry), status: 'incomplete',
+          arguments: announcedArgs.get(entry) ?? '',
+        }
+        output.push(item)
         say('response.output_item.done', { output_index: index, item })
       }
     }

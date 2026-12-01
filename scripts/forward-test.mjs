@@ -928,6 +928,41 @@ await checkAsync('responses streaming gives text and calls distinct output index
   }
 })
 
+await checkAsync('responses streaming closes a truncated call without swapping another call in', async () => {
+  const lane = makeLane()
+  const base = await serve(lane)
+  lane.script = () => ({
+    chunks: [
+      { type: 'tool-call-delta', index: 2, id: 'call_a', name: 'mytool', argumentsDelta: '{"a":1' },
+      { type: 'tool-call-delta', index: 3, id: 'call_b', name: 'mytool', argumentsDelta: '{"b":2}' },
+      { type: 'finish', reason: { kind: 'max-tokens' } },
+    ],
+    outcome: {
+      text: '', truncated: true,
+      toolCalls: [
+        { slot: 2, id: 'call_a', name: 'mytool', arguments: '{"a":1' },
+        { slot: 3, id: 'call_b', name: 'mytool', arguments: '{"b":2}' },
+      ],
+    },
+  })
+  const response = await authFetch(base, '/v1/responses', {
+    model: 'muse-spark-1.3-contributor-free', input: 'hi', stream: true,
+    tools: [{ type: 'function', name: 'mytool', parameters: { type: 'object', properties: {} } }],
+  })
+  assert.equal(response.status, 200)
+  const body = await response.text()
+  const frames = body.split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)))
+  const added = frames.filter(frame => frame.type === 'response.output_item.added' && frame.item.type === 'function_call')
+  const done = frames.filter(frame => frame.type === 'response.output_item.done' && frame.item.type === 'function_call')
+  assert.equal(added.length, 2, 'both calls were announced on the stream')
+  assert.deepEqual(done.map(frame => frame.item.id), added.map(frame => frame.item.id),
+    'every announced call must close with its own id, not a survivor shifted into its slot')
+  const complete = done.find(frame => frame.item.id === added[1].item.id)
+  assert.equal(complete.item.arguments, '{"b":2}', 'the surviving call keeps its own arguments')
+  const cut = done.find(frame => frame.item.id === added[0].item.id)
+  assert.equal(cut.item.status, 'incomplete', 'the cut call is closed as incomplete, not left in progress')
+})
+
 await checkAsync('responses streams reasoning as a summary item and keeps item ids unique across turns', async () => {
   const lane = makeLane()
   const base = await serve(lane)
