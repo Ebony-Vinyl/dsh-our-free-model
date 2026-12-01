@@ -83,6 +83,8 @@ let holdLoginStart = false
 let loginPending = []
 let loginStartStatus = 200
 let loginStartBody = null
+let loginPollResult = { status: 'pending' }
+let loginPollRequests = 0
 let holdNewsWrite = false
 let newsWritePending
 let disclaimerAck = true
@@ -137,6 +139,7 @@ async function serveFixture(route) {
     if (holdLoginStart) await new Promise(resolve => loginPending.push(resolve))
     return send(loginStartBody ?? { link: 'abcdefghijklmnopqrstuvwxyz012345', url: 'https://github.com/login/device', opened: true }, loginStartStatus)
   }
+  if (api === '/eac/login/poll') { loginPollRequests++; return send(loginPollResult) }
   if (api === '/announcements') {
     if (holdNews) await new Promise(resolve => { newsPending = resolve })
     return send(newsState, newsReadStatus)
@@ -775,6 +778,7 @@ async function finalReview() {
       disclaimerAck = true
       loginStartStatus = 200
       loginStartBody = null
+      loginPollResult = { status: 'pending' }
       await page.evaluate(() => sessionStorage.clear())
       await page.emulateMedia({ reducedMotion: 'no-preference' })
     }
@@ -851,6 +855,9 @@ async function finalReview() {
       if (container) await page.locator('#root').evaluate((root, value) => { root.style.maxWidth = value + 'px' }, container)
       await page.locator('.ofm_overview[data-overview-state=loading]').waitFor()
       await page.locator('.ofm_usageview').waitFor()
+      const skeleton = page.locator('.ofm_usageview .ofm_chartskeleton')
+      assert.equal(await skeleton.getAttribute('data-ofm-skeleton'), 'false', 'a fast request should not flash placeholders')
+      await page.locator('.ofm_usageview .ofm_chartskeleton[data-ofm-skeleton=true]').waitFor()
       const loading = await page.locator('.ofm_usageview').evaluate(node => {
         const rect = node.getBoundingClientRect()
         const grid = node.closest('.ofm_overviewgrid')
@@ -870,6 +877,22 @@ async function finalReview() {
       assert.equal(ready.inspect, false)
     })
   }
+
+  await run('V-08-permission-receipt-and-action', async () => {
+    eacStatus = { available: true, authorized: false }
+    loginPollResult = { status: 'unstarred', login: 'fixture' }
+    await routeTo('eac', 390, 844)
+    const section = eacSection()
+    await section.getByRole('button', { name: '使用 GitHub 登录', exact: true }).click()
+    const retry = section.getByRole('button', { name: '我已加星，重新检查', exact: true })
+    await retry.waitFor()
+    const describedBy = await retry.getAttribute('aria-describedby')
+    assert.match(await section.locator(`[id="${describedBy}"]`).textContent(), /仍无模型读取权限/)
+    assert.equal(await section.locator('a[aria-current=step]').getAttribute('data-variant'), 'primary')
+    const requests = loginPollRequests
+    await retry.click()
+    assert.equal(loginPollRequests, requests + 1, 'checking must poll the existing login immediately')
+  })
 
   await run('V-07-busy-focus', async () => {
     newsState = { items: [], fetchedAt: Date.now() }

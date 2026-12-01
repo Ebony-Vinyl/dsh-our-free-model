@@ -116,6 +116,7 @@ window.__ModuleLoader__.load({
         'atlas.localLost': '本地服务连接已中断',
         'atlas.localLostHint': '可以查看上次同步的数据。确认插件已启动后重连。',
         'atlas.reconnect': '重新连接',
+        'atlas.reconnected': '本地服务已重新连接',
         'atlas.retrying': '正在重连',
         'atlas.synced': '最后同步',
         'atlas.unknown': '未知',
@@ -297,7 +298,8 @@ window.__ModuleLoader__.load({
         'eac.copy': '复制链接',
         'eac.copied': '已复制',
         'eac.done': '授权成功：@{login}，现在可以使用 EAC 模型了。',
-        'eac.needStar': '已用 @{login} 登录，但还没有为仓库加星。请先加星，再在授权页选择「我已加星，重新检查」。',
+        'eac.needStar': '已用 @{login} 登录，仍无模型读取权限。请为仓库加星，再选择「我已加星，重新检查」。',
+        'eac.checkAfterStar': '我已加星，重新检查',
         'eac.expired': '这次登录等待超时了，请重新发起。',
         'eac.sessionExpired': '登录链接已失效（服务器不再认识它），请重新发起 GitHub 登录。',
         'eac.openManually': '浏览器没有自动打开，请手动访问下面的地址完成授权。',
@@ -1378,6 +1380,7 @@ window.__ModuleLoader__.load({
         'atlas.localLost': 'Connection to the local service was lost',
         'atlas.localLostHint': 'The last synced data remains available. Start the plugin and reconnect.',
         'atlas.reconnect': 'Reconnect',
+        'atlas.reconnected': 'Local service reconnected',
         'atlas.retrying': 'Reconnecting',
         'atlas.synced': 'Last synced',
         'atlas.unknown': 'Unknown',
@@ -1615,7 +1618,8 @@ window.__ModuleLoader__.load({
         'eac.copy': 'Copy link',
         'eac.copied': 'Copied',
         'eac.done': 'Authorized as @{login} — EAC models are unlocked.',
-        'eac.needStar': 'Signed in as @{login}, but the repository is not starred yet. Star it, then press "I starred it — check again" on the authorization page.',
+        'eac.needStar': 'Signed in as @{login}. Model access is still blocked. Star the repository, then select "I starred it, check again".',
+        'eac.checkAfterStar': 'I starred it, check again',
         'eac.expired': 'This login attempt timed out; please start again.',
         'eac.sessionExpired': 'The login link is no longer valid (the server does not know it) — please start the GitHub login again.',
         'eac.openManually': 'The browser did not open automatically — visit the address below to finish.',
@@ -3881,6 +3885,7 @@ window.__ModuleLoader__.load({
 .ofm_pagestate .ofm_atlasbutton{margin-block-start:var(--s-2)}
 .ofm_skeleton{display:grid;gap:var(--s-4);inline-size:min(100%,560px);margin-block-start:var(--s-2)}
 .ofm_skeleton i{block-size:var(--s-3);border-radius:var(--r-1);background:var(--bg-4)}
+[data-ofm-skeleton=false]{visibility:hidden}
 .ofm_notice{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--s-2) var(--s-3);padding:var(--s-3) var(--s-4);background:var(--notice-bg,var(--bg-3));color:var(--fg-0);border-radius:var(--r-2)}
 .ofm_notice>div{flex:1 1 180px;min-width:0}
 .ofm_notice>svg{color:var(--notice-ink,var(--fg-1));margin-block-start:2px}
@@ -5846,6 +5851,7 @@ window.__ModuleLoader__.load({
       const [pending, setPending] = useState(restoreEacLogin)
       const [copied, setCopied] = useState(false)
       const operation = useRef(null)
+      const pollAgain = useRef(null)
       const attempt = useRef(0)
       const pendingRef = useRef(pending)
       const loginGeneration = useRef(generation?.current)
@@ -5900,12 +5906,15 @@ window.__ModuleLoader__.load({
         const epoch = currentEpoch()
         let alive = true
         let timer
+        let checking = false
         const poll = async () => {
           const t = latestT.current
-          if (!alive || epoch !== currentEpoch()) return
+          if (!alive || checking || epoch !== currentEpoch()) return
           if (Date.now() - pending.startedAt >= EAC_LOGIN_TTL) {
             updatePending(null); setNoticeMeta(null); setNotice(t('eac.expired')); return
           }
+          clearTimeout(timer)
+          checking = true
           try {
             const result = await api('/eac/login/poll?link=' + encodeURIComponent(pending.link), { timeout: 22_000 })
             if (!alive || epoch !== currentEpoch() || pendingRef.current?.link !== pending.link) return
@@ -5919,7 +5928,7 @@ window.__ModuleLoader__.load({
             if (result.status === 'expired') {
               updatePending(null); setNoticeMeta(null); setNotice(t('eac.sessionExpired')); return
             }
-            setNoticeMeta(null)
+            setNoticeMeta(result.status === 'unstarred' ? { kind: 'unstarred' } : null)
             if (result.status === 'unstarred') setNotice(t('eac.needStar').replace('{login}', result.login ?? ''))
             else setNotice('')
           } catch (error) {
@@ -5935,11 +5944,19 @@ window.__ModuleLoader__.load({
               setNoticeMeta({ kind: 'pollFailed', code: safe, status: error?.status })
               setNotice(t('eac.pollFailed').replace('{reason}', /^gateway-http-/.test(safe) ? 'HTTP ' + safe.slice(-3) : safe))
             }
+          } finally {
+            checking = false
+            if (alive && epoch === currentEpoch() && pendingRef.current?.link === pending.link) timer = setTimeout(poll, 2500)
           }
-          if (alive && pendingRef.current?.link === pending.link) timer = setTimeout(poll, 2500)
+        }
+        pollAgain.current = async () => {
+          if (checking) return
+          const op = begin('check')
+          if (!op) return
+          try { await poll() } finally { finish(op) }
         }
         timer = setTimeout(poll, 2500)
-        return () => { alive = false; clearTimeout(timer) }
+        return () => { alive = false; clearTimeout(timer); pollAgain.current = null }
       }, [pending, refresh, suspended, generation?.current])
       const cancel = async () => {
         const currentPending = pendingRef.current
@@ -5998,12 +6015,15 @@ window.__ModuleLoader__.load({
           if (operationCurrent(op) && request === attempt.current) fail(error)
         } finally { finish(op) }
       }
-      return { busy, notice, noticeMeta, actionError, pending, copied, setCopied, refresh, login, logout, cancel }
+      return { busy, notice, noticeMeta, actionError, pending, copied, setCopied, refresh, login, logout, cancel,
+        check: () => pollAgain.current?.() }
     }
 
     function EacAuth(props) {
       const { t, auth, state, eacLogin } = props
-      const { busy, notice, noticeMeta, actionError, pending, copied, setCopied, refresh, login, logout, cancel } = eacLogin
+      const { busy, notice, noticeMeta, actionError, pending, copied, setCopied, refresh, login, logout, cancel, check } = eacLogin
+      const needsStar = pending !== null && noticeMeta?.kind === 'unstarred'
+      const receipt = React.useId()
       const view = eacStatusView(t, auth, state)
       const retry = h(Button, { variant: 'secondary', disabled: state?.status === 'loading', busy: state?.status === 'loading', onClick: refresh },
         state?.status === 'loading' ? t('eac.stateLoading') : t('eac.retryStatus'))
@@ -6040,7 +6060,11 @@ window.__ModuleLoader__.load({
             h('span', { className: 'ofm_note' }, t('eac.loggedIn').replace('{login}', auth.login !== '' && auth.login !== undefined ? auth.login : '—').replace('{when}', ago(auth.lastCheck, t.locale))),
             h(Button, { disabled: busy, onClick: refresh }, t('eac.recheck')),
             h(Button, { disabled: busy, onClick: logout }, t('eac.logout')))
-          : h('div', { className: 'ofm_row ofm_eacsteps' }, loginButton, h(StarButton, { t, repo, label: t('eac.starAction') })),
+          : h('div', { className: 'ofm_row ofm_eacsteps' },
+            needsStar ? h('a', { className: 'ofm_atlasbutton', 'data-variant': 'primary', 'aria-current': 'step',
+              href: 'https://github.com/' + repo.replace(/^https?:\/\/github\.com\//, ''), target: '_blank', rel: 'noreferrer noopener' }, t('eac.starAction')) : loginButton,
+            needsStar ? h(AtlasButton, { variant: 'secondary', busy, onClick: check, 'aria-describedby': receipt }, t('eac.checkAfterStar'))
+              : h(StarButton, { t, repo, label: t('eac.starAction') })),
         pending !== null
           ? h('div', { className: 'ofm_callout' },
             h('div', null,
@@ -6057,7 +6081,7 @@ window.__ModuleLoader__.load({
             h('details', { className: 'ofm_diagnostics' },
               h('summary', null, t('eac.diagnostics')),
               h('code', { 'data-ofm-code': eacDiagnostic(actionError.code, actionError.status) }, eacDiagnostic(actionError.code, actionError.status))))) : null,
-        notice !== '' ? h('p', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' },
+        notice !== '' ? h('p', { id: receipt, className: 'ofm_note', role: 'status' },
           noticeMeta?.kind === 'pollFailed' ? t('eac.pollFailed').replace('{reason}', eacReason(t, noticeMeta.code, noticeMeta.status)) : notice) : null)
     }
 
@@ -10783,24 +10807,29 @@ window.__ModuleLoader__.load({
         h('div', { role }, h('strong', null, title), detail ? h('p', null, detail) : null),
         action)
     }
+    function useSkeletonDelay(pending = true) {
+      const [visible, setVisible] = useState(false)
+      useEffect(() => {
+        if (!pending) { setVisible(false); return }
+        const timer = setTimeout(() => setVisible(true), 300)
+        return () => clearTimeout(timer)
+      }, [pending])
+      return pending && visible
+    }
     function PageState({ kind, title, detail, action, diagnostic, compact = false, symbol }) {
+      const skeleton = useSkeletonDelay(kind === 'loading')
       const icon = symbol ?? { loading: 'pulse', empty: 'empty', error: 'alert', permission: 'lock' }[kind]
       const tone = kind === 'error' ? 'err' : kind === 'permission' ? 'warn' : undefined
-      return h('section', { className: compact ? 'ofm_pagestate ofm_resultstate' : 'ofm_pagestate', 'data-ofm-state': kind, 'data-ofm-tone': tone },
+      return h('section', { className: compact ? 'ofm_pagestate ofm_resultstate' : 'ofm_pagestate',
+        'data-ofm-state': kind, 'data-ofm-tone': tone, 'aria-busy': kind === 'loading' || undefined },
         h('span', { className: 'ofm_stateicon', 'aria-hidden': 'true' }, h(AtlasIcon, { name: icon })),
         h('div', { role: kind === 'error' || kind === 'permission' ? 'alert' : kind === 'loading' ? 'status' : undefined },
           h('h2', null, title), detail ? h('p', null, detail) : null),
-        kind === 'loading' ? h('span', { className: 'ofm_skeleton', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')) : null,
+        kind === 'loading' ? h('span', { className: 'ofm_skeleton', 'aria-hidden': 'true', 'data-ofm-skeleton': skeleton }, h('i'), h('i'), h('i')) : null,
         action, diagnostic)
     }
     function Loading({ t, title, detail }) {
-      const [shown, setShown] = useState(false)
-      useEffect(() => {
-        const timer = setTimeout(() => setShown(true), 150)
-        return () => clearTimeout(timer)
-      }, [])
-      return shown ? h(PageState, { kind: 'loading', title: title ?? t('atlas.connecting'), detail })
-        : h('div', { className: 'ofm_pagestate', 'aria-busy': 'true' })
+      return h(PageState, { kind: 'loading', title: title ?? t('atlas.connecting'), detail })
     }
     function InstallUpdateProgress({ t, label, stage, detail, value, amount, version, onCancel, onRetry, busy, cancelled, cancelLabel }) {
       const known = Number.isFinite(value)
@@ -11469,6 +11498,15 @@ window.__ModuleLoader__.load({
 
       const transportLost = offline || Boolean(!authStatus && data && summary.httpStatus !== 401 && summary.httpStatus !== 403 &&
         (summary.status === 'error' || summary.error))
+      const disconnected = useRef(false)
+      useEffect(() => {
+        if (transportLost) disconnected.current = true
+        else if (authStatus) disconnected.current = false
+        else if (disconnected.current && summary.status === 'ready') {
+          disconnected.current = false
+          showToast({ title: t('atlas.reconnected') })
+        }
+      }, [transportLost, authStatus, summary.status, t])
       const synced = Number.isFinite(summary.syncedAt) ? new Date(summary.syncedAt).toLocaleString(languageTag(t)) : t('atlas.unknown')
       const reconnectAction = h(AtlasButton, { variant: 'secondary', busy: summary.status === 'loading', onClick: reconnect },
         summary.status === 'loading' ? t('atlas.retrying') : t('atlas.reconnect'))
@@ -11648,28 +11686,30 @@ window.__ModuleLoader__.load({
           h('span', null, t('sponsor.bannerCta')), h('span', { 'aria-hidden': 'true' }, '↗')))
     }
 
-    function OverviewSummary({ t, models, synced, loading, disconnected }) {
+    function OverviewSummary({ t, models, synced, loading, skeleton, disconnected }) {
       const metrics = [[t('atlas.models'), models]]
       if (!disconnected) metrics.push([t('atlas.synced'), synced])
       return h('dl', { className: 'ofm_statusband', 'aria-hidden': loading || undefined },
         metrics.map(([label, value]) => h('div', { key: label },
           h('dt', null, label),
-          h('dd', null, loading ? h('i', { className: 'ofm_shimmerline' }) : value))))
+          h('dd', null, loading ? h('i', { className: 'ofm_shimmerline', 'data-ofm-skeleton': skeleton }) : value))))
     }
     function OverviewSkeleton({ t }) {
+      const visible = useSkeletonDelay()
       return h(Fragment, null,
-        h(OverviewSummary, { t, loading: true }),
+        h(OverviewSummary, { t, loading: true, skeleton: visible }),
         h('div', { className: 'ofm_overviewgrid' },
           h('section', { className: 'ofm_usageview', 'data-ofm-state': 'loading' },
             h('header', null, h('h2', null, t('atlas.usage')), h('p', null, t('atlas.rangeSeven'))),
             h('div', { className: 'ofm_usageslot', role: 'status' },
               h('p', { className: 'ofm_usagemeta' }, t('atlas.connecting')),
-              h(ChartSkeleton)),
+              h(ChartSkeleton, { visible })),
             h('div', { className: 'ofm_pagebaractions ofm_usageactionplaceholder', 'aria-hidden': 'true' },
-              h('i', { className: 'ofm_shimmerline' })))))
+              h('i', { className: 'ofm_shimmerline', 'data-ofm-skeleton': visible })))))
     }
-    function ChartSkeleton() {
-      return h('div', { className: 'ofm_chartskeleton', 'aria-hidden': 'true' }, h('i'), h('i'))
+    function ChartSkeleton({ visible }) {
+      const delayed = useSkeletonDelay(visible === undefined)
+      return h('div', { className: 'ofm_chartskeleton', 'aria-hidden': 'true', 'data-ofm-skeleton': visible ?? delayed }, h('i'), h('i'))
     }
     function FreePage({ t, data, summary, stats, eacAuth, eacState, status, synced, navigate, busy, disconnected, reconnectAction }) {
       const authorization = eacAuth
