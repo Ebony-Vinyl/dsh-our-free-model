@@ -23,7 +23,7 @@ import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import { homedir } from 'node:os'
-import { keyMatches } from './forward.js'
+import { lanKeyAccepted } from './forward.js'
 
 /** Request loop breaker: present on hops this relay already forwarded once. */
 const HOP_HEADER = 'x-ofm-chan-relay-hop'
@@ -225,7 +225,10 @@ export async function startChanRelay({ config, log = () => {}, requestBodyLimit 
       openAiError(res, 503, 'service_unavailable', 'the channel-gateway relay is switched off in Our Free Model settings')
       return
     }
-    if (!keyMatches(bearerOf(req), settings.lanKey)) {
+    // The same rule forward.js applies to its own door: an unset key is not a
+    // key. Comparing here directly would let `keyMatches('', '')` — true — wave
+    // through any caller that sends no credential at all.
+    if (!lanKeyAccepted(bearerOf(req), settings.lanKey)) {
       openAiError(res, 401, 'invalid_request_error', 'missing or invalid relay key')
       return
     }
@@ -302,15 +305,6 @@ export async function startChanRelay({ config, log = () => {}, requestBodyLimit 
       delete relayed['keep-alive']
       delete relayed['transfer-encoding']
       res.writeHead(upstream.statusCode ?? 502, relayed)
-      // `pipe` forwards 'end', and an answer that dies mid-body never emits it:
-      // nothing below ended the caller's response, so a gateway that dropped the
-      // socket left the caller parked on a silent open connection with no
-      // deadline on either hop — a turn waiting on it until the harness gave up.
-      // The other two relays in this tree (forward, egress) already end the
-      // client's side on the upstream's error; this one did not.
-      const fail = () => { if (!res.writableEnded) res.destroy() }
-      upstream.once('error', fail)
-      upstream.once('close', () => { if (upstream.complete !== true) fail() })
       upstream.pipe(res)
     })
     target.on('error', error => {

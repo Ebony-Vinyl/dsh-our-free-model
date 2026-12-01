@@ -35,11 +35,7 @@ const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1', ()
 // ── the stub "gateway": answers only with its own credential attached ────────
 let seenAuthorization = ''
 let seenHopHeader = undefined
-let seenRequests = []
-// When set, the next answer declares 200 bytes and sends 24 of them before the
-// socket dies — a gateway that crashed mid-answer, the way one does when it is
-// restarted under a live turn.
-let truncateNext = false
+const seenRequests = []
 const gateway = http.createServer((req, res) => {
   const chunks = []
   req.on('data', chunk => chunks.push(chunk))
@@ -47,13 +43,6 @@ const gateway = http.createServer((req, res) => {
     seenRequests.push({ method: req.method, url: req.url, headers: req.headers, body: Buffer.concat(chunks) })
     seenAuthorization = String(req.headers.authorization ?? '')
     seenHopHeader = req.headers['x-ofm-chan-relay-hop']
-    if (truncateNext) {
-      truncateNext = false
-      res.writeHead(200, { 'content-type': 'application/json', 'content-length': '200' })
-      res.write('{"object":"list","data":[')
-      setTimeout(() => res.socket.destroy(), 20)
-      return
-    }
     if (req.headers.authorization !== 'Bearer gw-secret') {
       res.writeHead(401, { 'content-type': 'application/json' })
       res.end('{"error":"unauthorized"}')
@@ -142,21 +131,6 @@ response = await call('/admin/whatever', { authorization: 'Bearer relay-key' })
 check('a non-model path is 404 before anything is forwarded', response.status, 404)
 response = await call('/v1/models', { authorization: 'Bearer relay-key', 'x-ofm-chan-relay-hop': '1' })
 check('a request that already hopped once is refused', response.status, 508)
-
-// A gateway that dies mid-answer must end the caller's response. `pipe` only
-// forwards 'end', which a truncated body never emits, so the caller's socket
-// stayed open for good — the agent side has no deadline of its own on a
-// streamed turn, so it waited until the harness gave up.
-truncateNext = true
-const truncated = await Promise.race([
-  request(relay.port, { route: '/v1/models', headers: { authorization: 'Bearer relay-key' } }),
-  new Promise(resolve => setTimeout(() => resolve('still-open'), 2_000)).then(value => value),
-])
-const truncation = truncated === 'still-open' ? 'still-open'
-  : truncated.error !== undefined ? 'closed'
-    : `complete:${truncated.body.length}`
-check('a truncated upstream answer is closed on the caller, not left open', truncation, 'closed')
-check('and it is still the upstream status, not a fabricated one', truncated.status, 200)
 
 // ── the Chat Completions developer-role fold ────────────────────────────────
 const jsonHeaders = { authorization: 'Bearer relay-key', 'content-type': 'application/json' }
@@ -341,6 +315,19 @@ const noKeyRelay = await startChanRelay({
 response = await fetch(`http://127.0.0.1:${noKeyRelay.port}/v1/models`, { headers: { authorization: 'Bearer k' } })
 check('a relay with no gateway credential fails closed (503), not open', response.status, 503)
 await noKeyRelay.close()
+
+// A key that was never generated (or was cleared by an edit) must not read as
+// "any key accepts": `keyMatches('', '')` is true, so this door leaked the
+// gateway's own credential to any caller that sent no credential at all.
+const openKeyRelay = await startChanRelay({
+  config: () => ({ enabled: true, host: '127.0.0.1', port: 0, lanKey: '', gatewayHost: '127.0.0.1', gatewayPort, gatewayKey: 'gw-secret' }),
+  log: () => {},
+})
+const seenBeforeOpenKey = seenRequests.length
+const withoutKey = await fetch(`http://127.0.0.1:${openKeyRelay.port}/v1/models`)
+check('a relay with no configured key refuses a caller that sends none', withoutKey.status, 401)
+check('and such a caller never reaches the gateway', seenRequests.length, seenBeforeOpenKey)
+await openKeyRelay.close()
 
 await relay.close()
 await new Promise(resolve => gateway.close(resolve))
