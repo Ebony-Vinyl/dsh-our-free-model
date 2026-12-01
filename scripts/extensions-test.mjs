@@ -451,7 +451,8 @@ console.log('\n=== 7.5 the soak updater: first-sight stamp, window, auto-install
   await extensions.setEnabled('fixture-enhancement', true)
   const lockPath = path.join(runtimeDataDir, 'extensions', 'installed.json')
   const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
-  lock.extensions['fixture-enhancement'].updateSeen = Date.now() - 3 * 60 * 60 * 1000
+  const oldStamp = Date.now() - 3 * 60 * 60 * 1000
+  lock.extensions['fixture-enhancement'].updateSeen = oldStamp
   fs.writeFileSync(lockPath, JSON.stringify(lock, null, 1))
   const done = await extensions.autoUpdate()
   check('a soaked, enabled update installs itself', done.installed, [{ id: 'fixture-enhancement', from: '1.1.0', to: '1.2.0' }])
@@ -461,6 +462,19 @@ console.log('\n=== 7.5 the soak updater: first-sight stamp, window, auto-install
   check('the auto-update is audited', JSON.parse(audit.at(-1)).action, 'auto-update')
   const view = extensions.registryView().plugins.find(plugin => plugin.id === 'fixture-enhancement')
   check('installed at the registry version reads no update pending', view.updateAvailable, false)
+
+  // The stamp belongs to the version it was taken for. The install above
+  // carried `updateSeen` into the 1.2.0 record; a bare timestamp would make a
+  // brand-new 1.3.0 look three hours old and install itself on the very next
+  // registry tick — skipping the supply-chain window entirely.
+  const next = JSON.parse(JSON.stringify(registryPayload))
+  next.plugins.find(plugin => plugin.id === 'fixture-enhancement').version = '1.3.0'
+  registryPayload = next
+  signature = crypto.sign(null, Buffer.from(stableStringify(registryPayload)), privateKey).toString('base64')
+  await extensions.refreshRegistry({ force: true })
+  const nextUpdate = extensions.updatesAvailable().find(update => update.id === 'fixture-enhancement')
+  check('a second release starts a fresh soak', [nextUpdate?.from, nextUpdate?.to, nextUpdate?.ready], ['1.2.0', '1.3.0', false])
+  check('the second release does not inherit the old stamp', nextUpdate?.seenAt > oldStamp + 2 * 60 * 60 * 1000, true)
   await extensions.uninstall('fixture-enhancement')
 }
 

@@ -1790,6 +1790,14 @@ export function createExtensionRuntime({
    * auto-update soak clock. A read here is also the only place the stamp is
    * written: the marketplace page calls this on every load, so a version the
    * user saw in the UI is a version the soak has been counting for.
+   *
+   * The stamp is bound to the version it was taken for (`updateSeenVersion`).
+   * A bare timestamp outlives the update it was counting: the record carried
+   * the stamp into the new version, so the *next* release was already hours
+   * "seen" the moment the registry published it and installed itself with no
+   * soak at all — exactly the window this clock exists to keep open. A record
+   * written before the pairing existed has a stamp no version owns, and is
+   * treated as unseen: a delayed soak is recoverable, a skipped one is not.
    */
   function updatesAvailable() {
     const view = registryCache?.view ?? null
@@ -1806,8 +1814,14 @@ export function createExtensionRuntime({
       // never enters the soak: the badge would promise an install that the
       // gate refuses the moment it fires.
       if (compareVersions(hostVersion, entry.manifest.minHost) < 0 || entry.manifest.apiCompatible === false) continue
-      const seenAt = typeof record.updateSeen === 'number' && record.updateSeen > 0 ? record.updateSeen : now
-      if (seenAt === now) { record.updateSeen = seenAt; stamped = true }
+      const counted = record.updateSeenVersion === entry.manifest.version
+        && typeof record.updateSeen === 'number' && record.updateSeen > 0
+      const seenAt = counted ? record.updateSeen : now
+      if (!counted) {
+        record.updateSeen = seenAt
+        record.updateSeenVersion = entry.manifest.version
+        stamped = true
+      }
       out.push({
         id: entry.manifest.id,
         from: record.manifest.version,
