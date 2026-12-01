@@ -1458,6 +1458,37 @@ await checkAsync('rollback restores a read-only file without deleting the remain
     fs.rmSync(data, { recursive: true, force: true })
   }
 })
+await checkAsync('a denied replace reported as EIO is retried too, not failed', async () => {
+  // macOS answers `copyFile` onto a read-only destination with EIO and the
+  // message "Permission denied (os error 13)" - no errno name in the text - so a
+  // retry list written for Windows and Linux never fired there and a rollback
+  // that only needed one chmod reported "rollback incomplete" instead.
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const backupDir = path.join(data, 'rollback')
+  const target = path.join(pkg, 'index.js')
+  const copy = fs.copyFileSync
+  try {
+    await backupPackage(pkg, backupDir)
+    fs.writeFileSync(target, newFiles['index.js'])
+    fs.chmodSync(target, 0o444)
+    const mode = fs.statSync(target).mode
+    let attempts = 0
+    fs.copyFileSync = (source, destination, ...args) => {
+      if (destination === target && ++attempts === 1) throw Object.assign(new Error('Permission denied (os error 13)'), { code: 'EIO' })
+      return copy(source, destination, ...args)
+    }
+    restoreBackup(backupDir, pkg)
+    assert.equal(attempts, 2, 'the denied replace must be retried once with the write bit set')
+    assert.equal(fs.readFileSync(target, 'utf8'), oldFiles['index.js'])
+    assert.equal(fs.readFileSync(path.join(pkg, 'client.js'), 'utf8'), oldFiles['client.js'])
+    assert.equal(fs.statSync(target).mode, mode, 'the retry puts the original mode back')
+  } finally {
+    fs.copyFileSync = copy
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
 await checkAsync('failed permission retry restores the original file mode and keeps installed bytes', async () => {
   const pkg = makePackage(OLD)
   const data = makeDataDir()

@@ -789,7 +789,14 @@ function copyIntoPackage(source, target) {
   try {
     fs.copyFileSync(source, target)
   } catch (error) {
-    if (!['EPERM', 'EACCES', 'EBUSY'].includes(error?.code)) throw error
+    // A denied replace is not one errno. Windows answers EPERM/EACCES, Linux
+    // EACCES, and macOS `EIO` — its message is the plain "Permission denied
+    // (os error 13)", with no code inside it, so matching on the message would
+    // not have found it either. EIO is generic, but this is a copy onto an
+    // existing regular file: the retry below is cheap, restores the mode it
+    // changes, and is skipped (rethrowing the original) when the target is not
+    // a file at all.
+    if (!['EPERM', 'EACCES', 'EBUSY', 'EIO'].includes(error?.code)) throw error
     const stat = fs.statSync(target, { throwIfNoEntry: false })
     if (!stat?.isFile()) throw error
     try { fs.chmodSync(target, stat.mode | 0o200) } catch { throw error }
