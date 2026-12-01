@@ -526,19 +526,29 @@ async function remediation() {
   })
   await run('P2-01-detail-return', async () => {
     nativeEnabled = true
-    nativeItems = 12
-    await routeTo('native-pages', 390, 650)
-    const item = page.getByRole('button', { name: /扩展测试页 5/ }).first()
-    await item.waitFor()
-    await page.locator('#root').evaluate(node => { Object.assign(node.style, { height: '540px', overflowY: 'auto' }) })
-    await item.focus()
-    const saved = await page.locator('#root').evaluate(node => node.scrollTop)
-    assert.ok(saved > 40, 'fixture did not scroll')
-    await page.keyboard.press('Enter')
-    await page.getByRole('button', { name: '关闭设置页', exact: true }).click()
-    await item.waitFor()
-    await page.waitForFunction(() => document.activeElement.textContent.includes('扩展测试页 5'), undefined, { timeout: 1000 })
-    assert.ok(Math.abs(await page.locator('#root').evaluate(node => node.scrollTop) - saved) <= 2)
+    nativeItems = 20
+    for (const [width, height, slot] of [[1440, 900, 1100], [1024, 768, 984], [390, 844, 370], [320, 768, 300]]) {
+      await routeTo('native-pages', width, height)
+      const root = page.locator('#root')
+      await root.evaluate((node, size) => {
+        Object.assign(node.style, { maxWidth: size + 'px', height: '480px', overflowY: 'auto' })
+      }, slot)
+      const item = page.locator('.ofm_nativelist').getByRole('button', { name: /扩展测试页 9/ })
+      await item.focus()
+      const rowId = await item.getAttribute('data-ofm-native-row')
+      const saved = await root.evaluate(node => node.scrollTop)
+      assert.ok(saved > 40, `${width}px: fixture did not scroll`)
+      await page.keyboard.press('Enter')
+      await page.getByRole('button', { name: '关闭设置页', exact: true }).click()
+      await page.waitForFunction(id => document.activeElement?.dataset.ofmNativeRow === id, rowId)
+      const result = await item.evaluate(node => {
+        const container = node.closest('#root')
+        const row = node.getBoundingClientRect()
+        const bounds = container.getBoundingClientRect()
+        return { top: container.scrollTop, visible: row.top >= bounds.top && row.bottom <= bounds.bottom }
+      })
+      assert.ok(result.visible && Math.abs(result.top - saved) <= 2, JSON.stringify({ width, saved, result }))
+    }
   })
   for (const colorScheme of ['light', 'dark']) {
     await run('V-04-' + colorScheme, async () => {

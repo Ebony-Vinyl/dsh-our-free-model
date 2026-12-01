@@ -3756,6 +3756,8 @@ window.__ModuleLoader__.load({
   --line-1:color-mix(in srgb,var(--line-ink) 7%,transparent);
   --line-2:color-mix(in srgb,var(--line-ink) 16%,transparent);
   --line-3:color-mix(in srgb,var(--line-ink) 28%,transparent);
+  --rail-surface:light-dark(color-mix(in srgb,var(--bg-0) 55%,var(--bg-3)),var(--bg-1));
+  --navigation-surface:light-dark(var(--bg-0),var(--bg-2));
   --accent-soft:color-mix(in srgb,var(--accent) 10%,transparent);
   --ok-soft:color-mix(in srgb,var(--ok) 10%,transparent);
   --warn-soft:color-mix(in srgb,var(--warn) 10%,transparent);
@@ -3822,8 +3824,8 @@ window.__ModuleLoader__.load({
 .ofm_effectcontrol{color:var(--fg-2)}
 .ofm_navtoggle{display:contents}
 .ofm_rail,.ofm_context{grid-row:3;padding-block:var(--s-4);border-inline-end:1px solid var(--line-2)}
-.ofm_rail{grid-column:1;inline-size:var(--rail-size);padding-inline:var(--s-2)}
-.ofm_context{grid-column:2;inline-size:var(--context-size);padding-inline:var(--s-4)}
+.ofm_rail{grid-column:1;inline-size:var(--rail-size);padding-inline:var(--s-2);background:var(--rail-surface)}
+.ofm_context{grid-column:2;inline-size:var(--context-size);padding-inline:var(--s-4);background:var(--navigation-surface)}
 .ofm_navlist{display:grid;gap:var(--s-1);margin:0;padding:0;list-style:none}
 .ofm_contextlabel{margin:0 0 var(--s-3);padding-inline:var(--s-2);font:var(--type-label);color:var(--fg-2)}
 .ofm_shell .ofm_rail .ofm_atlasbutton{display:grid;justify-items:center;inline-size:var(--tap);min-block-size:56px;gap:0;padding:var(--s-1);font:var(--type-label)}
@@ -3999,7 +4001,7 @@ window.__ModuleLoader__.load({
 }
 @container ofm (width < 840px){.ofm_toptools .ofm_effectcontrol{display:none}}
 @container ofm (width < 600px){
-  .ofm_shell .ofm_rail,.ofm_shell>.ofm_topbar .ofm_toptools>.ofm_commandbutton{display:none}
+  .ofm_shell .ofm_rail,.ofm_toptools>.ofm_commandbutton kbd{display:none}
   .ofm_shell .ofm_topbar{gap:var(--s-2)}
   .ofm_toptrail .ofm_atlasicon{display:none}
   .ofm_shell .ofm_pageheader h1{font:var(--type-h1-compact)}
@@ -4235,8 +4237,9 @@ window.__ModuleLoader__.load({
   .ofm_shell .ofm_commandfoot{font-size:.6875rem}
 }
 @container ofm (width < 340px){
-  .ofm_shell .ofm_toptrail{display:none}
-  .ofm_shell .ofm_topbar{gap:var(--s-1);padding-inline:var(--s-3)}
+  .ofm_shell .ofm_topbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s-1);padding-inline:var(--s-3)}
+  .ofm_shell .ofm_toptools{grid-column:2;grid-row:1;gap:0}
+  .ofm_shell .ofm_toptrail{grid-column:1/-1;padding-block:var(--s-1);border-block-start:1px solid var(--line-1)}
 }
 .ofm_portal .ofm_disclaimer{max-block-size:86dvh}
 
@@ -10870,7 +10873,7 @@ window.__ModuleLoader__.load({
         mainRef.current?.focus()
       } }, t('atlas.skip'))
     }
-    function Topbar({ t, space, page, status, showOverlay, overlay, children }) {
+    function Topbar({ t, space, page, status, showOverlay, overlay, overlayId, children }) {
       return h('header', { className: 'ofm_topbar' },
         h('div', { className: 'ofm_brand' }, h(AtlasIcon, { name: 'brand' }), 'OFM'),
         h('div', { className: 'ofm_toptrail' },
@@ -10881,11 +10884,12 @@ window.__ModuleLoader__.load({
           status.hidden ? null : h('span', { className: 'ofm_connstatus', 'data-tone': status.tone }, h('i', { 'aria-hidden': 'true' }), status.label),
           children,
           h(AtlasButton, { className: 'ofm_commandbutton', icon: 'search', 'aria-label': t('atlas.commands'),
-            'aria-keyshortcuts': 'Control+K Meta+K', 'aria-haspopup': 'dialog',
+            'aria-keyshortcuts': 'Control+K Meta+K', 'aria-haspopup': 'dialog', 'aria-controls': overlayId,
+            'aria-expanded': overlay === 'commands',
             onClick: event => showOverlay('commands', event.currentTarget),
           }, h('kbd', { className: 'ofm_keycap', 'aria-hidden': 'true' }, commandShortcut())),
           h('span', { className: 'ofm_navtoggle' },
-            h(IconButton, { label: t('atlas.navigation'), icon: 'menu', 'aria-haspopup': 'dialog',
+            h(IconButton, { label: t('atlas.navigation'), icon: 'menu', 'aria-haspopup': 'dialog', 'aria-controls': overlayId,
               'aria-expanded': overlay === 'navigation', onClick: event => showOverlay('navigation', event.currentTarget) }))))
     }
     function commandShortcut() {
@@ -10976,7 +10980,7 @@ window.__ModuleLoader__.load({
       ]
     }
 
-    function Dialog({ t, title, subtitle, open, onClose, trigger, fallback, drawer, busy, children,
+    function Dialog({ t, id, title, subtitle, open, onClose, trigger, fallback, drawer, busy, children,
       className = '', motion, handoff = false, onHandoff, onExited }) {
       const ref = useRef(null)
       const curtain = useRef(null)
@@ -11115,7 +11119,7 @@ window.__ModuleLoader__.load({
         }
       }
       const titleId = React.useId()
-      return h('dialog', { ref, className: ['ofm_dialog', drawer ? 'ofm_drawer' : '', className].filter(Boolean).join(' '),
+      return h('dialog', { id, ref, className: ['ofm_dialog', drawer ? 'ofm_drawer' : '', className].filter(Boolean).join(' '),
         'aria-modal': true, 'aria-labelledby': titleId,
         'data-open': open, onCancel: dismiss, onKeyDown,
       },
@@ -11208,6 +11212,7 @@ window.__ModuleLoader__.load({
       const [nativePages, setNativePages] = useState(null)
       const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false)
       const [overlay, setOverlay] = useState(null)
+      const overlayId = React.useId()
       const overlayIntent = useRef(null)
       const overlayDestination = useRef(null)
       const [dialogKind, setDialogKind] = useState('navigation')
@@ -11527,7 +11532,7 @@ window.__ModuleLoader__.load({
         'data-theme': theme === 'light' || theme === 'dark' ? theme : undefined, 'data-ofm-active': active ? 'true' : 'false',
       },
         h(SkipLink, { t, mainRef }),
-        h(Topbar, { t, space, page, status, showOverlay, overlay },
+        h(Topbar, { t, space, page, status, showOverlay, overlay, overlayId },
           page.id !== 'settings' ? effectsControl : null),
         transportLost && data && !authStatus && page.id !== 'free' ? h(InlineNotice, { icon: 'offline', tone: 'warn', role: 'status', title: status.label,
           detail: `${t(offline ? 'atlas.offlineHint' : 'atlas.localLostHint')} ${t('atlas.synced')} · ${synced}`, action: reconnectAction,
@@ -11546,7 +11551,7 @@ window.__ModuleLoader__.load({
               description: page.id === 'settings' ? t('atlas.settingsPageHint') : page.id === 'resources' ? t('atlas.resourceHint') : undefined }),
             h(Fragment, { key: 'page-content' }, content),
           ]),
-        h(Dialog, { t, title: t(dialogKind === 'navigation' ? 'atlas.spaces' : 'atlas.commands'),
+        h(Dialog, { t, id: overlayId, title: t(dialogKind === 'navigation' ? 'atlas.spaces' : 'atlas.commands'),
           className: dialogKind === 'commands' ? 'ofm_commanddialog' : '', open: overlay === dialogKind,
           handoff: overlay !== null && overlay !== dialogKind, drawer: dialogKind === 'navigation', motion,
           onClose: () => closeOverlay(), onHandoff: handoffOverlay, onExited: navigateAfterOverlay, trigger, fallback: dialogFallback,
