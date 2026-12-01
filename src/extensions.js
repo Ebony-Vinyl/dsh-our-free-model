@@ -1079,6 +1079,12 @@ export function createExtensionRuntime({
       let stat
       try { stat = fs.lstatSync(source) } catch { throw new Error(`local plugin file "${relPath}" is missing`) }
       if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`local plugin file "${relPath}" must be a regular file`)
+      // `lstat` does not follow a symlinked *ancestor*: `ui/secret.html` can
+      // be a regular file while `ui` itself points outside the package. The
+      // textual prefix check above cannot see that either. Resolve the whole
+      // path and repeat the containment test on the real location.
+      const resolved = fs.realpathSync(source)
+      if (!resolved.startsWith(`${root}${path.sep}`)) throw new Error(`local plugin file "${relPath}" escapes its directory`)
       const max = relPath === manifest.main ? EXTENSION_SOURCE_MAX_BYTES : PAGE_ASSET_MAX_BYTES
       if (stat.size <= 0 || stat.size > max) throw new Error(`local plugin file "${relPath}" is out of range`)
       const bytes = fs.readFileSync(source)
