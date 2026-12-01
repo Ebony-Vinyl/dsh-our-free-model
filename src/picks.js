@@ -119,7 +119,11 @@ export function createPickStats({ repos = PICK_REPOS, fetchImpl = fetch, cacheFi
       }).filter(row => row !== undefined)
       // A cache written for a different roster must not mask the repos the page
       // asks about today, so it only counts when it covers exactly those rows.
-      if (rows.length !== wanted.length || !wanted.every(row => rows.some(cached => cached.id === row.id))) return
+      // The row identity is the pair (id, repo): matching ids alone accepted a
+      // cache written when the id pointed at another repository, and served that
+      // repository's stars — and that repository's name — as fresh for six hours.
+      const covered = row => rows.some(cached => cached.id === row.id && cached.repo === row.repo)
+      if (rows.length !== wanted.length || !wanted.every(covered)) return
       state = { at, ok: rows.some(row => row.stale !== true), repos: rows }
     } catch { /* an unreadable cache is the same as no cache */ }
   }
