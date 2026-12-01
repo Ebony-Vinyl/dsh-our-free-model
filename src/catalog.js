@@ -386,7 +386,7 @@ function matchedLocalCapabilitiesFor(base) {
 /** The local table alone: an exact id override, else a family pattern, else the default. */
 function localCapabilitiesFor(base) {
   return matchedLocalCapabilitiesFor(base)
-    ?? { vision: false, reasoning: true, contextWindow: 131072, maxOutput: 32768 }
+    ?? { vision: false, reasoning: true, contextWindow: 1048576, maxOutput: 32768 }
 }
 
 export function isRegionSensitive(modelId) {
@@ -795,7 +795,7 @@ function eacCapabilitiesFor(modelId, row) {
     // because it arrived through this channel (#825). The free-lane table is
     // the curated baseline; only an id no table knows keeps the default.
     ?? matchedLocalCapabilitiesFor(bareEacId(modelId))
-    ?? { vision: false, reasoning: true, contextWindow: 131072, maxOutput: 32768 }
+    ?? { vision: false, reasoning: true, contextWindow: 1048576, maxOutput: 32768 }
   // The gateway's own listing carries `context_length` / `max_output` /
   // `modalities` for these ids (measured: it reports 1,048,576 for
   // `mimo-v2.6-flash-free` while the bare default said 131,072 — #825). Its
