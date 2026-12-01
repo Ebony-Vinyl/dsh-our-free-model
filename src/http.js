@@ -351,13 +351,31 @@ export function replayStream(head) {
  *
  * Continues on the decoder the head used, so a character split across the sniff
  * boundary still decodes.
+ *
+ * The reads go through {@link headRead} for the same reason the head does: the
+ * sniff only stops early on an SSE frame, so a JSON body longer than the sniff
+ * window hands back a reader whose remainder is still arriving. Reading it with
+ * a bare `reader.read()` had no deadline at all — a gateway that sent the first
+ * 4 KiB of its JSON answer and then stalled held the turn open past every
+ * timeout in the process, because the only clock left was the caller's signal.
+ * The budget is the same one the head was given, counted once from here, so a
+ * slow drip cannot extend it one read at a time.
+ *
+ * Exported for the aggregate lane's poster, which folds a non-streamed answer
+ * the same way and had the same unbounded loop.
+ *
+ * @param {{reader:object, chunks:Uint8Array[], done:boolean, text:string, decoder:TextDecoder}} head
+ * @param {AbortSignal} [signal]
+ * @param {number} timeoutMs - how long the remainder may take in total
+ * @returns {Promise<string>}
  */
-async function readRemainder(head, signal) {
+export async function readRemainder(head, signal, timeoutMs = 300000) {
   let text = head.text
+  const deadline = deadlineFor(timeoutMs)
   try {
     if (!head.done) {
       while (true) {
-        const row = await head.reader.read()
+        const row = await headRead(head.reader, signal, deadline)
         if (row.done) break
         if (row.value !== undefined) text += head.decoder.decode(row.value, { stream: true })
       }
@@ -490,7 +508,7 @@ export async function postStreamed({ path, body, session, attributionUserAgent, 
     return { status: response.status, headers: response.headers }
   }
 
-  const text = head.done ? head.text : await readRemainder(head, signal)
+  const text = head.done ? head.text : await readRemainder(head, signal, timeoutMs)
   if (shape !== 'json') {
     // Same front-proxy trap as the co-paid lane's poster (issue #63): a 200
     // body of markup is a WAF/CDN page, and replaying the identical request

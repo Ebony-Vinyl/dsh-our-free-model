@@ -7,9 +7,15 @@ await test('classified stream failures survive every local forwarding protocol',
   const originalBase = process.env.OUR_FREE_MODEL_BASE
   const originalKilo = process.env.OUR_FREE_MODEL_KILO_BASE
   let reply = ': heartbeat\n\n'
+  // A stalled body: the fixture writes its bytes and then keeps the socket open.
+  let stall = false
   const upstream = http.createServer((req, res) => {
     req.resume()
-    req.on('end', () => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(reply) })
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': stall ? 'application/json' : 'text/event-stream' })
+      if (stall) { res.write(reply); return }
+      res.end(reply)
+    })
   })
   t.after(async () => {
     if (originalBase === undefined) delete process.env.OUR_FREE_MODEL_BASE
@@ -49,6 +55,25 @@ await test('classified stream failures survive every local forwarding protocol',
     assert.equal(classifyFailure(undefined, gate).code, 'PERMISSION_DENIED')
     assert.equal(classifyFailure(undefined, { error: { type: 'insufficient_quota', message: 'budget exhausted' } }).code, 'QUOTA_EXHAUSTED')
     assert.equal(classifyFailure(429, { error: { message: 'try later' } }, 2300).providerRetryAfterMs, 2300)
+  })
+  await t.test('a non-SSE body that stalls past the sniff window ends on its deadline', async () => {
+    // The sniff only stops early on an SSE frame, so a JSON answer longer than the
+    // window hands back a reader whose remainder is still arriving. That loop used
+    // a bare `reader.read()` with no clock: an upstream that sent the first 4 KiB
+    // and then stalled held the turn open past every timeout in the process.
+    stall = true
+    reply = `{"id":"stalled","pad":"${'a'.repeat(6000)}`
+    try {
+      for (const [name, post] of [['anonymous', posters.anonymous], ['aggregate', posters.aggregate]]) {
+        const outcome = await Promise.race([
+          post().then(() => 'resolved', error => error?.code ?? `threw:${error?.message}`),
+          new Promise(resolve => setTimeout(() => resolve('still-waiting'), 4_000).unref()),
+        ])
+        assert.equal(outcome, 'TIMEOUT', `${name}: a body that stops sending must end on its deadline`)
+      }
+    } finally {
+      stall = false
+    }
   })
   await t.test('an embedded error type classifies without a status to lean on', () => {
     for (const status of [200, undefined]) {
