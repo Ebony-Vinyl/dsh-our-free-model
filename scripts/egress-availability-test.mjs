@@ -12,6 +12,7 @@ process.env.OUR_FREE_MODEL_BASE = upstream.base
 const { createRuntimeStores, createModelRuntime } = await import('../src/core/runtime.js')
 const { modelAvailability } = await import('../src/model-test.js')
 const { CODE } = await import('../src/http.js')
+const { detectEgress } = await import('../src/probe.js')
 after(() => upstream.close())
 
 const id = 'mimo-v2.6-flash-free'
@@ -156,4 +157,29 @@ test('新出口的手动探测不合并到旧轮次，旧 HTTP 探测完成后�
     await running
     assert.deepEqual(f.stores.availability.get(), saved)
   } finally { release.resolve(); await running?.catch(() => {}); f.close() }
+})
+
+test('中止后的出口检查不再拨号，也不报告出口', async () => {
+  // The runtime disposes this signal on unload and on hot reload, while a poll
+  // may be mid-flight. Each echo attempt gets its own controller, so a stop that
+  // arrived during the first attempt did not reach the second one: the check
+  // dialed the remaining sources and handed the answer back to a caller that had
+  // already gone.
+  const controller = new AbortController()
+  const dialed = []
+  globalThis.fetch = (url, init) => {
+    dialed.push(new URL(String(url)).hostname)
+    if (dialed.length > 1) return Promise.resolve(Response.json({ ip: '203.0.113.9', country: 'CN' }))
+    return new Promise((_, reject) => {
+      init.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true })
+    })
+  }
+  try {
+    const pending = detectEgress({ signal: controller.signal })
+    controller.abort()
+    assert.equal(await pending, undefined, 'a cancelled check must not report an exit')
+    assert.deepEqual(dialed, ['api.ipify.org'], 'a cancelled check must not dial the remaining echo sources')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
