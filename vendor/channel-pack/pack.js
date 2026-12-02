@@ -35286,6 +35286,26 @@ function readActivityDiscount(entry, nowSec = Math.floor(Date.now() / 1e3)) {
   if (endsAtSec !== void 0 && endsAtSec <= nowSec) return void 0;
   return endsAtSec === void 0 ? { originalRate: before } : { originalRate: before, endsAtSec };
 }
+var TRAE_FREE_IDENTITY = 0;
+function readAccessIdentities(entry) {
+  const raw = entry.display_contact_config ?? entry.DisplayContactConfig;
+  if (typeof raw !== "string" || raw.length === 0) return void 0;
+  const config = parseJsonObject(raw);
+  if (config === void 0) return void 0;
+  const access = config.access ?? config.Access;
+  if (typeof access !== "object" || access === null) return void 0;
+  const accessRecord = access;
+  if (readBooleanField(accessRecord, "enable") === false) return void 0;
+  const data = accessRecord.data ?? accessRecord.Data;
+  if (typeof data !== "object" || data === null) return void 0;
+  const identities = data.identity_list ?? data.IdentityList;
+  if (!Array.isArray(identities)) return void 0;
+  const values = identities.filter((value) => typeof value === "number" && Number.isFinite(value));
+  return values.length > 0 ? values : void 0;
+}
+function isTraePlanRestricted(model) {
+  return model?.accessIdentities !== void 0 && model.accessIdentities.length > 0 && !model.accessIdentities.includes(TRAE_FREE_IDENTITY);
+}
 function parseJsonObject(raw) {
   try {
     const parsed = JSON.parse(raw);
@@ -35315,6 +35335,7 @@ function parseTraeConfigEntry(entry, channel) {
   const reasoningConfig = readReasoningEffortConfig(entry);
   const creditsRate = readConsumptionRate(entry);
   const discount = readActivityDiscount(entry);
+  const accessIdentities = readAccessIdentities(entry);
   return {
     id,
     name: name2,
@@ -35333,7 +35354,8 @@ function parseTraeConfigEntry(entry, channel) {
     ...maxOutputTokens === void 0 ? {} : { maxOutputTokens },
     ...creditsRate === void 0 ? {} : { creditsRate },
     ...discount === void 0 ? {} : { originalCreditsRate: discount.originalRate },
-    ...discount?.endsAtSec === void 0 ? {} : { discountEndsAtSec: discount.endsAtSec }
+    ...discount?.endsAtSec === void 0 ? {} : { discountEndsAtSec: discount.endsAtSec },
+    ...accessIdentities === void 0 ? {} : { accessIdentities }
   };
 }
 function parseTraeBatchModelList(body, channelPriority = TRAE_CHANNELS) {
@@ -35630,7 +35652,7 @@ var QUOTA_EXCEEDED_MARKERS = ["4008", '"code":4008', "quota", "exceeded the quot
 function classifyTraeError(status, body) {
   const lower = body.toLowerCase();
   for (const marker of PLAN_LIMIT_MARKERS) {
-    if (body.includes(marker) && (body.includes("plan") || lower.includes("plan"))) {
+    if (body.includes(marker)) {
       return "hard-plan";
     }
   }
@@ -35653,10 +35675,10 @@ function classifyTraeError(status, body) {
   return "none";
 }
 function shouldRotateTraeAccount(kind) {
-  return kind !== "none";
+  return kind !== "none" && kind !== "hard-plan";
 }
 function recordsTraeRateLimit(kind) {
-  return kind === "hard-plan" || kind === "soft-rate" || kind === "not-found" || kind === "quota-exceeded";
+  return kind === "soft-rate" || kind === "not-found" || kind === "quota-exceeded";
 }
 function isTraeTerminalError(kind) {
   return kind === "session-dead";
@@ -35704,7 +35726,7 @@ var TRAE_RATE_LIMIT_FALLBACK_MS = 36e5;
 var TRAE_MAX_ROTATE = 3;
 var TRAE_ROTATABLE_STREAM_ERROR = "TRAE_ROTATABLE_STREAM_ERROR";
 function isRotatableStreamError(code) {
-  return code === 1005 || code === 4008 || code === 4011;
+  return code === 4008 || code === 4011;
 }
 var TRAE_MACHINE_ID_ROTATE_EVERY = 4;
 function errorMessage3(error) {
@@ -35865,6 +35887,9 @@ function httpErrorCode3(status) {
 }
 function traeStreamErrorMessage(code, message, model) {
   const base = `trae: ${message} (code=${code})`;
+  if (code === 1005) {
+    return base + " \u2014\u2014 \u8BE5\u6A21\u578B\u4E0D\u5728\u5F53\u524D\u8D26\u53F7\u7684\u5957\u9910/\u8EAB\u4EFD\u6743\u76CA\u5185\uFF081005\uFF0C\u4E0E\u79EF\u5206\u4F59\u989D\u65E0\u5173\uFF09\uFF0C\u8BF7\u6362\u7528 glm-5.3-flash / deepseek-v4.1-flash / mimo-v2.6-pro \u7B49\u6A21\u578B\uFF0C\u6216\u5347\u7EA7 TRAE \u5957\u9910";
+  }
   if (code !== 4001) return base;
   return `${base} \u2014\u2014 \u6A21\u578B\u300C${model}\u300D\u4E0D\u88AB\u4E0A\u6E38\u63A5\u53D7\uFF1A\u5B83\u901A\u5E38\u662F\u300C\u4EC5\u53EF\u89C1\u4F46\u4E0D\u53EF\u8C03\u7528\u300D\u7684\u81EA\u5B9A\u4E49\u6A21\u578B\uFF08\u9700\u5148\u5728 TRAE IDE \u5185\u81EA\u884C\u914D\u7F6E\u4F9B\u5E94\u5546\uFF09\uFF0C\u8BF7\u6539\u7528\u6A21\u578B\u5217\u8868\u4E2D\u7684\u5176\u5B83\u6A21\u578B`;
 }
@@ -36101,14 +36126,16 @@ var TraeAdapter = class extends LlmAdapter3 {
    */
   listAllModels() {
     const source = this.remoteModels === void 0 ? this.staticFallbackModels() : this.remoteModels.filter((model) => isTraeModelCallable(model) && model.isHidden !== true);
-    return source.map((model) => ({ id: model.id, name: traeDisplayName(model) }));
+    const mapped = source.map((model) => ({ id: model.id, name: traeDisplayName(model) }));
+    return mapped.sort((a, b) => Number(isTraePlanRestricted(this.remoteMeta.get(a.id))) - Number(isTraePlanRestricted(this.remoteMeta.get(b.id))));
   }
   async listModels(_provider) {
     if (!await providerCatalogVisible(this.options.accountPool, this.product.id)) return [];
     await this.ensureRemoteModels();
     const source = this.listAllModels();
     const disabled = this.options.accountPool?.disabledModelsFor(this.product.id);
-    const listed = disabled === void 0 || disabled.size === 0 ? source : source.filter((model) => !disabled.has(model.id));
+    const disabledFiltered = disabled === void 0 || disabled.size === 0 ? source : source.filter((model) => !disabled.has(model.id));
+    const listed = disabledFiltered.filter((model) => !isTraePlanRestricted(this.remoteMeta.get(model.id)));
     return listed.map((model) => ({
       provider: this.product.id,
       id: model.id,
@@ -36150,7 +36177,10 @@ var TraeAdapter = class extends LlmAdapter3 {
       credential = await this.options.resolveCredential(options.model);
     }
     if (credential === void 0 || credential.access_token.length === 0) {
-      throw new LlmError8("trae: no usable credential; log in first", "MISSING_CREDENTIAL");
+      throw new LlmError8(
+        "trae: \u6CA1\u6709\u53EF\u7528\u4E8E\u8BE5\u6A21\u578B\u7684\u8D26\u53F7\uFF08\u51ED\u636E\u7F3A\u5931/\u8FC7\u671F\uFF0C\u6216\u8BE5\u6A21\u578B\u5728\u8D26\u53F7\u4E0A\u88AB\u9650\u6D41/\u5957\u9910\u4E0D\u542B\uFF09\u2014\u2014 \u8BF7\u68C0\u67E5\u767B\u5F55\u72B6\u6001\uFF0C\u6216\u6362\u7528\u5176\u5B83\u6A21\u578B",
+        "MISSING_CREDENTIAL"
+      );
     }
     let currentAccountId = "";
     if (this.options.accountPool) {
@@ -36277,6 +36307,13 @@ var TraeAdapter = class extends LlmAdapter3 {
         throw new LlmError8(
           `trae: \u6A21\u578B ${options.model} \u6240\u6709\u8D26\u53F7\u5747\u4E0D\u53EF\u7528\uFF08${errorDetail3(errorText)}\uFF09`,
           lastKind === "quota-exceeded" ? "QUOTA_EXCEEDED" : httpErrorCode3(lastStatus),
+          { status: lastStatus }
+        );
+      }
+      if (lastKind === "hard-plan") {
+        throw new LlmError8(
+          `trae: \u6A21\u578B ${options.model} \u4E0D\u5728\u5F53\u524D\u8D26\u53F7\u7684\u5957\u9910/\u8EAB\u4EFD\u6743\u76CA\u5185\uFF081005\uFF0C\u4E0E\u79EF\u5206\u4F59\u989D\u65E0\u5173\uFF09\uFF0C\u8BF7\u6362\u7528\u5176\u5B83\u6A21\u578B\u6216\u5347\u7EA7\u5957\u9910`,
+          "QUOTA_EXCEEDED",
           { status: lastStatus }
         );
       }

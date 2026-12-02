@@ -684,6 +684,15 @@ export interface TraeRemoteModel {
    */
   creditsRate?: number
   /**
+   * 模型级准入身份列表（`display_contact_config.access.data.identity_list`）。
+   *
+   * 上游用它表达「哪些消费身份可以使用该模型」。本账号的免费身份是
+   * {@link TRAE_FREE_IDENTITY}（`0`）；列表非空且不含 0 即「套餐不含」——
+   * 请求会在准入前以流内 `event:error code=1005` 被拒，与积分余额无关。
+   * `undefined` 表示上游未下发该字段（无法判定，保持可见）。
+   */
+  accessIdentities?: readonly number[]
+  /**
    * 活动折扣的原价（`activity_discount.data.current.before_consumption_rate`）。
    *
    * 只有**当前确实生效**时才填充（见 {@link readActivityDiscount} 的三条判据）。
@@ -1029,6 +1038,40 @@ export function readActivityDiscount(
 }
 
 /** 宽松解析 JSON 对象字符串；非对象（数组/标量/非法 JSON）返回 undefined。 */
+/** 免费身份（`display_contact_config.access.data.identity_list` 里的 `0`）。 */
+export const TRAE_FREE_IDENTITY = 0
+
+/**
+ * 读取模型级准入身份列表。
+ *
+ * `display_contact_config` 是一个 JSON 字符串（不是对象），需要二次
+ * `JSON.parse`；`access.enable === false` 视为「上游未启用」，返回 undefined。
+ */
+export function readAccessIdentities(entry: Record<string, unknown>): readonly number[] | undefined {
+  const raw = entry.display_contact_config ?? entry.DisplayContactConfig
+  if (typeof raw !== 'string' || raw.length === 0) return undefined
+  const config = parseJsonObject(raw)
+  if (config === undefined) return undefined
+  const access = config.access ?? config.Access
+  if (typeof access !== 'object' || access === null) return undefined
+  const accessRecord = access as Record<string, unknown>
+  if (readBooleanField(accessRecord, 'enable') === false) return undefined
+  const data = accessRecord.data ?? accessRecord.Data
+  if (typeof data !== 'object' || data === null) return undefined
+  const identities = (data as Record<string, unknown>).identity_list
+    ?? (data as Record<string, unknown>).IdentityList
+  if (!Array.isArray(identities)) return undefined
+  const values = identities.filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+  return values.length > 0 ? values : undefined
+}
+
+/** 该模型是否不在当前消费身份（免费 `0`）的准入集合内（= 上游 1005）。 */
+export function isTraePlanRestricted(model: TraeRemoteModel | undefined): boolean {
+  return model?.accessIdentities !== undefined
+    && model.accessIdentities.length > 0
+    && !model.accessIdentities.includes(TRAE_FREE_IDENTITY)
+}
+
 function parseJsonObject(raw: string): Record<string, unknown> | undefined {
   try {
     const parsed: unknown = JSON.parse(raw)
@@ -1086,6 +1129,8 @@ function parseTraeConfigEntry(
   // 计费：`display_contact_config` 里的倍率与活动折扣（两次 JSON.parse）。
   const creditsRate = readConsumptionRate(entry)
   const discount = readActivityDiscount(entry)
+  // 准入身份（1005 套餐判定）：`display_contact_config` 的第二次 JSON.parse。
+  const accessIdentities = readAccessIdentities(entry)
   return {
     id,
     name,
@@ -1105,6 +1150,7 @@ function parseTraeConfigEntry(
     ...creditsRate === undefined ? {} : { creditsRate },
     ...discount === undefined ? {} : { originalCreditsRate: discount.originalRate },
     ...discount?.endsAtSec === undefined ? {} : { discountEndsAtSec: discount.endsAtSec },
+    ...accessIdentities === undefined ? {} : { accessIdentities },
   }
 }
 
