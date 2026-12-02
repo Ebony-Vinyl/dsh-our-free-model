@@ -199,14 +199,37 @@ root.render(h(App));
           await page.evaluate(() => fixture.language('zh')); await settle()
           await failStart()
         }
-        const workspaceError = page.locator('#root').getByRole('alert')
-        const failedMessage = language => page.evaluate(value => plugin.__test.DICT[value]['engine.requestFailed'], language)
-        await workspaceError.waitFor()
-        assert.ok((await workspaceError.innerText()).includes(await failedMessage(switchWhilePending ? 'zh' : 'en')))
+        const workspace = page.locator('.ofm_optionalmanage')
+        const notice = workspace.locator('.ofm_notice')
+        const workspaceError = notice.getByRole('alert')
+        const diagnostics = workspace.locator('details.ofm_optionaldiag')
+        const diagnostic = diagnostics.locator('code')
+        const raw = 'Synthetic raw diagnostic 原因 <detail>'
+        const verifyLocale = async language => {
+          const copy = await page.evaluate(language => {
+            const dictionary = plugin.__test.DICT[language]
+            return {
+              title: dictionary['engine.readFailed'], hint: dictionary['engine.readFailedHint'],
+              retry: dictionary.retry, diagnostics: dictionary['atlas.diagnostics'],
+            }
+          }, language)
+          await workspaceError.getByText(copy.title, { exact: true }).waitFor()
+          await workspaceError.getByText(copy.hint, { exact: true }).waitFor()
+          assert.equal((await workspaceError.innerText()).includes(raw), false)
+          assert.equal(await notice.getByRole('button', { name: copy.retry, exact: true }).isVisible(), true)
+          const disclosure = diagnostics.locator('summary')
+          assert.equal(await disclosure.innerText(), copy.diagnostics)
+          assert.equal(await diagnostic.isVisible(), false)
+          await disclosure.click()
+          await diagnostic.waitFor()
+          assert.equal(await diagnostic.innerText(), raw)
+          await disclosure.click()
+          await diagnostic.waitFor({ state: 'hidden' })
+        }
+        await verifyLocale(switchWhilePending ? 'zh' : 'en')
         for (const language of ['zh', 'en']) {
           await page.evaluate(value => fixture.language(value), language); await settle()
-          assert.ok((await workspaceError.innerText()).includes(await failedMessage(language)))
-          assert.ok((await workspaceError.innerText()).includes('Synthetic raw diagnostic 原因 <detail>'))
+          await verifyLocale(language)
         }
         assert.equal(requests.length, 1)
         assert.equal(await page.evaluate(() => fixture.listeners.size), 1)
@@ -267,11 +290,15 @@ root.render(h(App));
     await test('rendered combo JSON export and import stay scoped, validated and replace-only', { timeout: 30000 }, async check => {
       const { page, settle, verify, requests, downloads } = await open(check, 'routing')
       await page.getByText('Existing', { exact: true }).waitFor()
-      assert.match(await page.locator('main').innerText(), /contains only chain definitions/)
+      const files = page.locator('details.ofm_catalogpool')
+      const exportButton = files.getByRole('button', { name: 'Export JSON', exact: true })
+      assert.equal(await exportButton.isVisible(), false)
+      await files.getByText('Import and export', { exact: true }).click()
+      assert.match(await files.innerText(), /contains only chain definitions/)
       assert.equal(requests.filter(path => path.endsWith('/combos')).length, 1)
 
       const downloadPromise = page.waitForEvent('download')
-      await page.getByRole('button', { name: 'Export JSON' }).click()
+      await exportButton.click()
       const download = await downloadPromise
       assert.match(download.suggestedFilename(), /^ofm-combos-\d{4}-\d{2}-\d{2}\.json$/)
       const exported = JSON.parse(fs.readFileSync(await download.path(), 'utf8'))
@@ -324,8 +351,12 @@ root.render(h(App));
     await test('rendered bulk visibility supports lane actions and an explicit allowlist', { timeout: 30000 }, async check => {
       const { page, settle, verify } = await open(check, 'bulk')
       await page.getByText('Free fixture', { exact: true }).waitFor()
-      const freeLane = page.locator('.ofm_lane').filter({ hasText: 'Anonymous free' })
-      await freeLane.getByRole('button', { name: 'Hide this lane' }).click()
+      const policy = page.locator('details.ofm_catalogpool')
+      const freeLane = policy.locator('.ofm_lane').filter({ hasText: 'Anonymous free' })
+      const hideLane = freeLane.getByRole('button', { name: 'Hide this lane', exact: true })
+      assert.equal(await hideLane.isVisible(), false)
+      await policy.locator('summary').getByText('Bulk visibility', { exact: true }).click()
+      await hideLane.click()
       await page.waitForFunction(() => fixture.policyWrites.length === 1)
       assert.deepEqual(await page.evaluate(() => fixture.policyWrites[0]), {
         visibilityPolicy: { mode: 'blocklist', hiddenLanes: ['free'], visibleIds: [] },
@@ -336,7 +367,7 @@ root.render(h(App));
         assert.match(dialog.message(), /Show only the 1 models in “Chains”/)
         dialog.accept()
       })
-      const comboLane = page.locator('.ofm_lane').filter({ hasText: 'Chains' })
+      const comboLane = policy.locator('.ofm_lane').filter({ hasText: 'Chains' })
       await comboLane.getByRole('button', { name: 'Only this lane' }).click()
       await page.waitForFunction(() => fixture.policyWrites.length === 2)
       assert.deepEqual(await page.evaluate(() => fixture.policyWrites[1]), {

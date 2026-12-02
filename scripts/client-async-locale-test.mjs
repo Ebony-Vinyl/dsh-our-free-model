@@ -4,7 +4,7 @@ import test from 'node:test'
 import vm from 'node:vm'
 
 const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  .replace('exports.__test = {', 'exports.__test = { OptionalWorkbenchPanel, useAsync,')
+  .replace('exports.__test = {', 'exports.__test = { InlineNotice, OptionalWorkbenchPanel, useAsync,')
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const nodes = tree => Array.isArray(tree) ? tree.flatMap(nodes)
   : tree && typeof tree === 'object' ? [tree, ...nodes(tree.children)] : []
@@ -259,6 +259,24 @@ function workspaceFixture() {
   return { app, requests, render, reloads: () => reloads }
 }
 const readySnapshot = () => ({ status: { ready: true, state: 'ready', enabled: true }, versions: [], readiness: { state: 'READY' } })
+const workbenchNotice = (app, tree) => nodes(tree).find(node => node.type === app.InlineNotice)
+function assertWorkbenchError(app, tree, language, title, diagnostic) {
+  const dictionary = app.DICT[language]
+  const notice = workbenchNotice(app, tree)
+  assert.ok(notice, 'the workbench renders a recovery notice')
+  const message = alert(app.InlineNotice(notice.props))
+  assert.ok(message, 'the recovery message is announced as an alert')
+  assert.ok(text(message).includes(dictionary[title]))
+  assert.ok(!text(message).includes(diagnostic), 'raw diagnostics stay out of the alert')
+
+  const details = nodes(tree).find(node => node.type === 'details' && node.props.className === 'ofm_optionaldiag'
+    && node.children.some(child => child.type === 'code' && text(child) === diagnostic))
+  assert.ok(details, 'the diagnostic disclosure preserves the raw reason verbatim')
+  assert.equal(text(details.children.find(child => child.type === 'summary')), dictionary['atlas.diagnostics'])
+  assert.ok(!details.props.open, 'technical diagnostics start collapsed')
+  assert.equal(text(notice.props.action), dictionary.retry)
+  return notice.props
+}
 for (const pending of [false, true]) test(`workbench status errors translate on render (pending: ${pending})`, async () => {
   const { app, requests, render } = workspaceFixture()
   try {
@@ -267,8 +285,8 @@ for (const pending of [false, true]) test(`workbench status errors translate on 
     requests[0].reject(new Error('synthetic raw diagnostic')); await tick()
     for (const language of ['zh', 'en']) {
       const tree = render(language); app.commit()
-      assert.ok(text(alert(tree)).includes(app.DICT[language]['engine.requestFailed']))
-      assert.ok(text(alert(tree)).includes('synthetic raw diagnostic'))
+      const notice = assertWorkbenchError(app, tree, language, 'engine.readFailed', 'synthetic raw diagnostic')
+      assert.equal(notice.detail, app.DICT[language]['engine.readFailedHint'])
     }
     assert.equal(requests.length, 1)
     assert.equal(app.storageWrites(), 0)
@@ -283,9 +301,8 @@ test('workbench refresh errors retranslate and preserve raw HTTP diagnostics', a
     assert.equal(requests[1].path, '/engine/refresh')
     requests[1].reject(new Error('raw server 原因 <detail>')); await tick()
     for (const language of ['en', 'zh']) {
-      const failure = text(alert(render(language))); app.commit()
-      assert.ok(failure.includes(app.DICT[language]['engine.failed']))
-      assert.ok(failure.includes('raw server 原因 <detail>'))
+      const failure = render(language); app.commit()
+      assertWorkbenchError(app, failure, language, 'engine.failed', 'raw server 原因 <detail>')
     }
   } finally { app.unmount() }
 })
@@ -294,10 +311,13 @@ test('workbench status retry clears error and restores the ready frame', async (
   try {
     requests[0].reject(new Error('first attempt')); await tick()
     const failed = render('zh'); app.commit()
-    nodes(failed).find(node => node.children.includes(app.DICT.zh['engine.refreshStatus'])).props.onClick()
+    const { action } = assertWorkbenchError(app, failed, 'zh', 'engine.readFailed', 'first attempt')
+    action.props.onClick()
+    assert.equal(requests.length, 2)
+    assert.equal(requests[1].path, '/engine/optional')
     requests[1].resolve(readySnapshot()); await tick()
     const tree = render('zh'); app.commit()
-    assert.equal(alert(tree), undefined)
+    assert.equal(workbenchNotice(app, tree), undefined)
     assert.ok(nodes(tree).some(node => node.type === 'iframe'))
     assert.equal(app.storageWrites(), 0)
   } finally { app.unmount() }
