@@ -1,9 +1,12 @@
 /** Atlas plugin shell, exercised through the registered DSH settings slot. */
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
+import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { DISCLAIMER } from '../src/disclaimer.js'
+import { readProductionBundle } from '../src/plugin-platform/production-bundle.mjs'
 import { loadChromium, loadPlaywright } from './lib/playwright.mjs'
 
 const hostEdge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
@@ -109,6 +112,21 @@ let settingsWriteStatus = 200
 let holdSettingsWrite = false
 let releaseSettingsWrite
 const nativeId = 'plugin:fixture:pages:usage'
+const middlewareIds = ['middleware-nowledge-mem', 'middleware-aelios', 'middleware-respire-memory']
+const nativeScope = { packageId: 'provider-qoder', providerId: 'qoder' }
+const nativeAccount = { accountRef: { ...nativeScope, accountId: 'synthetic' }, label: '测试账户', state: 'ready', enabled: true, revision: 1 }
+const nativeSession = { transactionId: 'synthetic-auth', nonce: 'test-nonce-00000000', expiresAt: Date.now() + 600_000 }
+let connectionFixture = false
+let nativeProviderState = 'ready'
+let nativeAuthChannels
+let openMiddlewarePackage
+let releaseMiddlewareOpen
+const middlewareOpenRequests = []
+let denyPresentation = false
+let poolFixture, poolStatus = 200, poolReads = 0, accountStatus = 200
+let nativeQuota = { state: 'unknown', credits: null, windows: [] }
+let middlewareFailure = middlewareIds[1]
+const connectionCalls = []
 const longTitle = '这是一个需要在三百二十像素宽度连续换行且不遮挡导航的中文扩展页面标题'.repeat(2)
 
 async function serveFixture(route) {
@@ -143,6 +161,10 @@ async function serveFixture(route) {
     if (holdEac) await new Promise(resolve => eacPending.push(resolve))
     return send(response, eacReadStatus)
   }
+  if (api === '/pool' && connectionFixture) {
+    poolReads++
+    return send(poolStatus === 200 ? poolFixture : { error: 'pool unavailable (gateway-status)' }, poolStatus)
+  }
   if (api === '/eac/login/start') {
     if (holdLoginStart) await new Promise(resolve => loginPending.push(resolve))
     return send(loginStartBody ?? { link: 'abcdefghijklmnopqrstuvwxyz012345', url: 'https://github.com/login/device', opened: true }, loginStartStatus)
@@ -164,19 +186,48 @@ async function serveFixture(route) {
     if (nativeStatus !== 200) return nativeContentType === 'text'
       ? route.fulfill({ status: nativeStatus, contentType: 'text/plain', body: nativeError })
       : send({ error: nativeError }, nativeStatus)
+    if (connectionFixture) return send({ packages: middlewareIds.map((id, index) => ({
+      id, state: ['installed', 'active', 'disabled'][index], version: '1.0.0',
+    })) })
     return send({ packages: nativeEnabled ? [{ id: 'fixture', state: 'ready' }] : [] })
   }
   if (api === '/native/rpc') {
+    if (connectionFixture) {
+      const call = route.request().postDataJSON()
+      connectionCalls.push(call)
+      if (call.method === 'channels.list') return accountStatus === 200 ? send({ channels: nativeAuthChannels ?? [{
+        ...nativeScope, name: 'Qoder', packageVersion: '1.0.0', state: nativeProviderState, accounts: [nativeAccount],
+        authMethods: [{ available: true, method: { id: 'browser', label: '浏览器授权', inputSchema: { properties: { token: { type: 'string', title: '测试字段' } }, required: ['token'] } } }],
+      }] }) : send({ error: 'PRIVATE_ERROR_DO_NOT_SHOW' }, accountStatus)
+      if (call.method === 'usage.read') return send(nativeQuota)
+      if (call.method === 'accounts.logout') return send({ ...nativeAccount, state: 'logged-out' })
+      if (call.method === 'auth.begin') return send({ ...nativeSession, state: 'waiting' })
+      if (call.method === 'auth.get') return send({ ...nativeSession, state: 'waiting' })
+      if (call.method === 'auth.presentation') return denyPresentation ? send({ error: 'PRIVATE_PRESENTATION_FAILED' }, 503)
+        : send({ url: 'https://example.invalid/authorize',
+          inputSchema: { properties: { code: { type: 'string', title: '验证码' } }, required: ['code'] } })
+      if (call.method === 'auth.cancel') return send({ ...nativeSession, state: 'cancelled' })
+      if (call.method === 'pages.list') return call.packageId === middlewareFailure ? send({ error: 'PAGE_NETWORK_FAILED' }, 503)
+        : send([{ packageId: call.packageId, kind: 'pages', id: 'settings', descriptor: { title: '中间件设置', entry: 'index.html' } }])
+    }
     nativePageRequests++
     return send(Array.from({ length: nativeItems }, (_, index) => ({
       packageId: 'fixture', kind: 'pages', id: index === 0 ? 'usage' : 'usage-' + index,
       descriptor: { title: index === 0 ? longTitle : '扩展测试页 ' + index, entry: 'index.html' },
     })))
   }
-  if (api === '/native/pages/open') return send({
-    packageId: 'fixture', id: route.request().postDataJSON().id, viewId: 'view', token: 'session-token', rpcMethods: [],
-    resourceTicket: 'a'.repeat(64), expiresAt: Date.now() + 60_000, entry: 'index.html',
-  })
+  if (api === '/native/pages/open') {
+    const { packageId, id } = route.request().postDataJSON()
+    if (packageId === openMiddlewarePackage) {
+      middlewareOpenRequests.push(id)
+      await new Promise(resolve => { releaseMiddlewareOpen = resolve })
+      return send({ error: 'PAGE_REQUEST_FAILED' }, 503)
+    }
+    return send({
+      packageId, id, viewId: 'view', token: 'session-token', rpcMethods: [],
+      resourceTicket: 'a'.repeat(64), expiresAt: Date.now() + 60_000, entry: 'index.html',
+    })
+  }
   if (api === '/native/pages/close') { nativeCloses++; return send({}) }
   if (api.startsWith('/native/pages/assets/')) return route.fulfill({ contentType: 'text/html', body: '<title>扩展测试页</title><p>扩展测试页</p>' })
   if (api === '/extensions') return send({ registry: { plugins: marketFixture }, installed: [], updates: [] })
@@ -1209,6 +1260,7 @@ async function visualFinal() {
         'usage.tokenLedgerHistory': { history: [], totals: {} },
         'usage.autoCheckin': { autoCheckin: null },
         'provider.status': { statuses: {} },
+        'account.list': { accounts: [] },
         'credits.balances': { accounts: [] },
       }
       return { ok: true, value: values[method] ?? {} }
@@ -1436,25 +1488,592 @@ async function visualFinal() {
       for (const theme of ['dark', 'light']) {
         const height = width === 1024 ? 768 : 900
         await routeTo('channels', width, height, theme)
-        const cards = page.locator('.ofm_directory article')
-        await cards.nth(2).waitFor()
-        for (const card of await cards.all().then(list => list.slice(0, 3))) {
-          const action = card.locator('.ofm_directoryactions button')
-          assert.equal(await action.isEnabled(), true)
-          const rect = await action.boundingBox()
+        const rows = page.locator('[data-ofm-connection-row]')
+        await rows.nth(2).waitFor()
+        for (const row of await rows.all().then(list => list.slice(0, 3))) {
+          assert.equal(await row.isEnabled(), true)
+          const rect = await row.boundingBox()
           assert.ok(rect.y + rect.height <= height && rect.height >= 40 && rect.width >= 40, JSON.stringify(rect))
-          const disclosure = card.locator('details > summary')
-          await disclosure.focus()
+          await row.focus()
           await page.keyboard.press('Enter')
-          assert.equal(await disclosure.evaluate(node => node.parentElement.open), true)
-          assert.ok((await disclosure.boundingBox()).height >= 40)
-          await page.keyboard.press('Enter')
+          const detail = page.locator('.ofm_connectdetail')
+          await detail.waitFor()
+          const add = detail.getByRole('button', { name: '添加账号', exact: true })
+          await add.click({ trial: true })
+          assert.equal(await add.isEnabled(), true)
+          const targetSize = await add.evaluate(async node => {
+            const slide = node.closest('dialog')?.querySelector('.ofm_dialogslide')
+            await Promise.all((slide?.getAnimations() ?? []).map(animation => animation.finished.catch(() => {})))
+            const { width, height } = node.getBoundingClientRect()
+            return { width, height }
+          })
+          // Fractional coordinates can put an exact 40px height just below 40 in the DOM rectangle.
+          assert.ok(targetSize.height >= 39.99 && targetSize.height < 40.01 && targetSize.width >= 40,
+            JSON.stringify({ viewport: width, theme, ...targetSize }))
+          if (width === 1024) await page.keyboard.press('Escape')
+          else await page.getByRole('button', { name: '返回列表', exact: true }).click()
+          await detail.waitFor({ state: 'hidden' })
+          assert.equal(await row.evaluate(node => node === document.activeElement), true)
         }
         await noOverflow()
       }
     }
   })
   assert.deepEqual(failures, [], 'Apple round 2 verification')
+}
+
+async function connectionFocused() {
+  connectionFixture = true
+  const locked = readProductionBundle()
+  const loginFixtures = [
+    ['v0', 'v0', 'api-key', 'key', 'API 密钥'],
+    ['qoder', 'qoder', 'qoder-pat', 'pat', '使用个人访问令牌登录'],
+    ['grok', 'grok', 'session-json', 'session', '导入会话 JSON'],
+    ['qoder', 'qoder-cn', 'qoder-cn-pat', 'pat', '使用个人访问令牌登录', 'instance'],
+  ].map(([packageId, providerId, methodId, secret, label, publicName]) => {
+    const { manifest } = locked.packages.find(row => row.id === packageId).checked.runtime
+    const provider = manifest.contributes.providers.find(row => row.id === providerId)
+    const method = provider.authMethods.find(row => row.id === methodId)
+    assert.equal(method.inputSchema.properties[secret].type, 'string', methodId)
+    return { channel: { packageId, providerId, name: provider.name, packageVersion: manifest.version, state: 'pending', accounts: [],
+      authMethods: provider.authMethods.map(method => ({ method, available: true, missingCapabilities: [] })) },
+    methodId, secret, label, publicName }
+  })
+  const evidence = process.env.OFM_S2_EVIDENCE_OUT
+  const images = []
+  if (evidence) fs.mkdirSync(evidence, { recursive: true })
+  const picture = async name => {
+    if (!evidence) return
+    const file = 'synthetic-fixture-' + name + '.png'
+    const bytes = await page.screenshot({ path: path.join(evidence, file), animations: 'disabled', caret: 'hide' })
+    const rasterRegions = await page.evaluate(() => {
+      const targets = {
+        title: '.ofm_connectpage h1', description: '.ofm_connectpage>.ofm_pageheader p',
+        row: '.ofm_connectlist .ofm_providerrow strong', metadata: '.ofm_connectlist .ofm_providerrow small',
+        heading: '.ofm_connectpage :is(h2,h3), .ofm_connectdialog :is(h2,h3)',
+        label: '.ofm_connectdetail .ofm_atlasfield label', value: '.ofm_connectgroup dd',
+        notice: '.ofm_connectgroup .ofm_notice strong',
+      }
+      const regions = []
+      const modal = document.querySelector('dialog:modal')
+      for (const [role, selector] of Object.entries(targets)) for (const item of document.querySelectorAll(selector)) {
+        if (regions.filter(region => region.role === role).length >= 4) break
+        if (modal && !modal.contains(item) || !item.checkVisibility({ checkVisibilityCSS: true })) continue
+        const foreground = getComputedStyle(item).color.match(/^rgb\((\d+), (\d+), (\d+)\)$/)?.slice(1).map(Number)
+        if (!foreground) continue
+        const text = item.textContent.trim()
+        if (!text) continue
+        const range = document.createRange()
+        range.selectNodeContents(item)
+        for (const rect of range.getClientRects()) {
+          if (!rect.width || !rect.height || rect.left < 0 || rect.right > innerWidth || rect.top < 56 || rect.bottom > innerHeight) continue
+          regions.push({ role, text, foreground, box: [Math.floor(rect.left), Math.floor(rect.top), Math.ceil(rect.right), Math.ceil(rect.bottom)] })
+        }
+      }
+      return regions
+    })
+    images.push({ file, candidate: file, scene: 'connection', sha256: createHash('sha256').update(bytes).digest('hex'), rasterRegions })
+  }
+  await page.addInitScript(() => {
+    const failures = { read: true, write: true }
+    const calls = []
+    const originalInterval = window.setInterval
+    window.setInterval = (callback, delay, ...args) => {
+      if (delay === 45_000) window.refreshProviderStatus = callback
+      if (delay === 500) return originalInterval(() => {
+        if (!window.pauseChannelPoll) callback(...args)
+      }, delay)
+      return originalInterval(callback, delay, ...args)
+    }
+    window.providerReplies = []
+    window.checkinFaults = failures
+    window.checkinRequests = calls
+    window.open = () => null
+    window.ofmTestConnection = { rpc: { call: async (_base, _service, { method, payload }) => {
+      if (method === 'provider.status') {
+        const status = failures.provider ?? 200
+        window.providerReplies.push(status)
+        return status === 200 ? { ok: true, value: { statuses: { qoder: { accounts: { enabled: 1, total: 1 } } } } }
+          : { ok: false, error: { status, code: 'SYNTHETIC_PROVIDER_RESPONSE' } }
+      }
+      if (method === 'account.list') {
+        if (failures.holdAccounts) await new Promise((resolve, reject) => {
+          window.releaseAccountRead = resolve
+          window.rejectAccountRead = status => reject(Object.assign(new Error('SYNTHETIC_CHANNEL_REJECTION'), { status }))
+        })
+        return failures.accounts ? { ok: false, error: { status: failures.accounts, code: 'ACCOUNT_NOT_AUTHORIZED' } }
+          : { ok: true, value: { accounts: payload.provider === 'qoder' ? [{ id: 'synthetic', nickname: '测试账号', enabled: true }] : [] } }
+      }
+      if (method === 'credits.balances') return { ok: true, value: { accounts: [] } }
+      if (method === 'account.create') return { ok: true, value: { accountId: 'synthetic', loginUrl: 'https://example.invalid/login' } }
+      if (method === 'usage.autoCheckin') {
+        const writing = typeof payload.enabled === 'boolean'
+        calls.push(payload)
+        if (writing && failures.holdWrite) {
+          await new Promise(resolve => { window.releaseOldCheckin = resolve })
+          window.oldCheckinReply = payload.enabled
+        }
+        if (writing ? failures.write : failures.read) return { ok: false, error: { message: 'PRIVATE_FAILURE' } }
+        return { ok: true, value: { autoCheckin: { enabled: writing ? payload.enabled : false } } }
+      }
+      return { ok: true, value: {} }
+    } } }
+  })
+  await page.goto(origin)
+  await page.locator(shell + '[data-ofm-availability=ready]').waitFor()
+  const go = async (id, width, height, theme) => {
+    await page.setViewportSize({ width, height })
+    await page.evaluate(([route, color]) => {
+      localStorage.setItem('ofm.tab', route)
+      localStorage.setItem('ofm.panelTheme', color)
+    }, [id, theme])
+    await page.reload()
+    await page.locator(shell + '[data-page=' + id + ']').waitFor()
+  }
+  const list = () => page.locator('.ofm_providerlayout')
+  const detail = () => page.locator('.ofm_connectdetail').first()
+  const channel = () => page.locator('[data-ofm-connection-row=qoder]')
+  const nativeRow = () => page.locator('[data-ofm-connection-row="provider-qoder:qoder"]')
+  const group = label => page.getByRole('region', { name: label, exact: true })
+  const focusOn = locator => locator.evaluate(node => node === document.activeElement)
+  const modes = [[1440, 900, 'split'], [1024, 768, 'drawer'], [390, 844, 'page'], [320, 768, 'page']]
+
+  for (const [width, height, mode] of modes) {
+    for (const theme of ['dark', 'light']) {
+      await go('channels', width, height, theme)
+      await page.locator('.ofm_providerlayout[data-mode=' + mode + ']').waitFor()
+      assert.equal(await page.locator(main + ' h1').count(), 1)
+      await channel().getByText('已连接').waitFor()
+      assert.equal(await page.locator('[data-ofm-connection-row=trae]').getByText('未知', { exact: true }).count(), 1)
+      if (width === 1440 || width === 390 && theme === 'dark') await picture('channels-list-' + theme + '-' + width)
+      await channel().focus()
+      await page.keyboard.press('Enter')
+      await detail().getByText('测试账号', { exact: true }).waitFor()
+      const modal = page.locator('dialog.ofm_connectdialog[open]')
+      if (mode === 'drawer') {
+        await modal.waitFor()
+        const focusable = modal.locator('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),summary')
+        const visible = focusable.filter({ visible: true })
+        await visible.first().focus()
+        await page.keyboard.press('Shift+Tab')
+        assert.equal(await focusOn(visible.last()), true, 'drawer traps reverse Tab')
+        await page.keyboard.press('Tab')
+        assert.equal(await focusOn(visible.first()), true, 'drawer traps forward Tab')
+        await page.keyboard.press('Escape')
+      } else {
+        if (mode === 'page') assert.equal(await channel().isVisible(), false)
+        await page.getByRole('button', { name: '返回列表', exact: true }).click()
+      }
+      await modal.waitFor({ state: 'hidden' })
+      await page.locator('.ofm_providerlayout[data-selected=false]').waitFor()
+      assert.equal(await focusOn(channel()), true, 'detail restores focus to the launching row')
+      const size = await channel().boundingBox()
+      assert.ok(size.width >= 40 && size.height >= 40, 'channel rows are at least 40×40')
+      await noOverflow()
+    }
+  }
+  await go('channels', 1024, 768, 'dark')
+  await channel().click()
+  await detail().getByText('测试账号', { exact: true }).waitFor()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.locator('.ofm_providerlayout[data-mode=page]').waitFor()
+  await detail().getByText('测试账号', { exact: true }).waitFor()
+  await picture('channels-detail-dark-390')
+  await page.getByRole('button', { name: '返回列表', exact: true }).click()
+  assert.equal(await focusOn(channel()), true, 'drawer → narrow page still returns to its channel')
+
+  nativeAuthChannels = loginFixtures.map(row => row.channel)
+  await go('native-accounts', 390, 844, 'light')
+  for (const { channel: source, methodId, secret, label, publicName } of loginFixtures) {
+    await page.locator('[data-ofm-connection-row="' + source.packageId + ':' + source.providerId + '"]').click()
+    const method = detail().getByLabel('登录方式', { exact: true })
+    await method.selectOption(methodId)
+    assert.equal(await method.locator('option:checked').textContent(), label, methodId)
+    const input = detail().locator('input[name="' + secret + '"]')
+    assert.equal(await input.getAttribute('type'), 'password', methodId)
+    const synthetic = 'test-only-' + methodId
+    await input.fill(synthetic)
+    assert.equal((await detail().innerText()).includes(synthetic), false, methodId)
+    if (publicName) {
+      const field = detail().locator('input[name="' + publicName + '"]')
+      assert.equal(await field.getAttribute('type'), 'text', publicName)
+      await field.fill('https://test-only.invalid')
+      assert.equal(await field.inputValue(), 'https://test-only.invalid')
+    }
+    await detail().getByRole('button', { name: '开始登录', exact: true }).click()
+    await detail().getByText(/正在等待授权/).waitFor()
+    const begin = connectionCalls.findLast(row => row.method === 'auth.begin')
+    assert.ok(begin?.params.input[secret] === synthetic && begin.params.methodId === methodId, 'synthetic input reaches the bound method')
+    await detail().getByRole('button', { name: '取消', exact: true }).click()
+    await detail().getByText('本次授权已取消', { exact: true }).waitFor()
+    await page.getByRole('button', { name: '返回列表', exact: true }).click()
+  }
+  nativeAuthChannels = undefined
+  console.log('ok  credentials: locked v0/Qoder/Grok schemas masked, Qoder CN public instance visible')
+
+  await go('channels', 390, 844, 'dark')
+  const checkin = group('每日自动签到')
+  await checkin.getByRole('alert').getByText('无法读取自动签到状态').waitFor()
+  assert.equal(await checkin.getByRole('switch').isDisabled(), true)
+  assert.equal(await checkin.getByText('PRIVATE_FAILURE').count(), 0)
+  if (evidence) await checkin.getByRole('alert').scrollIntoViewIfNeeded()
+  await picture('channels-checkin-read-error-dark-390')
+  await page.evaluate(() => { window.checkinFaults.read = false })
+  await checkin.getByRole('button', { name: '重读状态' }).click()
+  await checkin.getByRole('alert').waitFor({ state: 'hidden' })
+  await checkin.getByRole('switch').click()
+  await checkin.getByRole('alert').getByText('自动签到设置未确认').waitFor()
+  assert.equal(await checkin.getByRole('switch').getAttribute('aria-checked'), 'false')
+  await page.evaluate(() => { window.checkinFaults.write = false })
+  await checkin.getByRole('button', { name: '重试保存' }).click()
+  await checkin.getByRole('switch', { checked: true }).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.checkinRequests), [{}, {}, { enabled: true }, { enabled: true }])
+  await checkin.getByRole('switch', { checked: true }).click()
+  await checkin.getByRole('switch', { checked: false }).click({ trial: true })
+  await page.evaluate(() => { window.checkinFaults.holdWrite = true })
+  await checkin.getByRole('switch').click()
+  await checkin.getByRole('status').getByText('正在保存设置', { exact: true }).waitFor()
+  await page.evaluate(() => {
+    window.ofmTestConnection = { rpc: { call: async (_base, _service, { method }) => ({ ok: true,
+      value: method === 'provider.status' ? { statuses: {} } : { autoCheckin: { enabled: false } },
+    }) } }
+  })
+  await checkin.getByRole('switch', { checked: false }).waitFor()
+  await page.waitForFunction(() => document.querySelector('[aria-label="每日自动签到"] [role=switch]')?.disabled === false)
+  await page.evaluate(() => window.releaseOldCheckin())
+  await page.waitForFunction(() => window.oldCheckinReply === true)
+  await channel().getByText('未知', { exact: true }).waitFor()
+  assert.equal(await checkin.getByRole('switch').getAttribute('aria-checked'), 'false', 'the previous transport cannot overwrite the replacement value')
+
+  await go('channels', 1440, 900, 'light')
+  await channel().click()
+  await detail().getByText('测试账号', { exact: true }).waitFor()
+  await page.evaluate(() => {
+    window.checkinFaults.accounts = 403
+    window.dispatchEvent(new CustomEvent('ofm:channels'))
+  })
+  await detail().getByText('当前会话没有访问权限', { exact: true }).waitFor()
+  assert.equal(await detail().getByText('测试账号', { exact: true }).count(), 0)
+  const addAccount = detail().getByRole('button', { name: '添加账号', exact: true })
+  const retryAccountRead = detail().getByRole('button', { name: '重试', exact: true })
+  assert.equal(await addAccount.isDisabled(), true)
+  await page.evaluate(() => { window.checkinFaults.holdAccounts = true })
+  await retryAccountRead.click()
+  await page.waitForFunction(() => typeof window.releaseAccountRead === 'function')
+  assert.equal(await retryAccountRead.getAttribute('aria-busy'), 'true')
+  assert.equal(await addAccount.isDisabled(), true, 'starting a retry never reopens account writes')
+  assert.equal(await detail().locator('.ofm_credittotal').count(), 0, 'no cached credit is visible during reauthorization')
+  await page.evaluate(() => {
+    window.checkinFaults.holdAccounts = false
+    window.checkinFaults.accounts = 503
+    window.releaseAccountRead()
+  })
+  await retryAccountRead.click({ trial: true })
+  assert.equal(await addAccount.isDisabled(), true, 'a temporary error also cannot restore access')
+  await page.evaluate(() => { window.checkinFaults.accounts = 0 })
+  await retryAccountRead.click()
+  await detail().getByText('测试账号', { exact: true }).waitFor()
+  assert.equal(await addAccount.isEnabled(), true)
+
+  await go('channels', 1440, 900, 'light')
+  const backup = page.getByRole('button', { name: '导入账号备份', exact: true })
+  await backup.click({ trial: true })
+  await page.evaluate(() => {
+    window.checkinFaults.provider = 403
+    window.refreshProviderStatus()
+  })
+  const denied = page.getByRole('heading', { name: '当前会话没有访问权限', exact: true })
+  await denied.waitFor()
+  assert.equal(await backup.isDisabled(), true)
+  await page.evaluate(() => { window.checkinFaults.provider = 503 })
+  await page.getByRole('button', { name: '重试', exact: true }).click()
+  await page.waitForFunction(() => window.providerReplies.at(-1) === 503)
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  assert.equal(await denied.isVisible(), true)
+  assert.equal(await backup.isDisabled(), true, 'a failed recheck cannot authorize backup import')
+  await page.evaluate(() => { window.checkinFaults.provider = 200 })
+  await page.getByRole('button', { name: '重试', exact: true }).click()
+  await backup.click({ trial: true })
+  assert.deepEqual(await page.evaluate(() => window.providerReplies), [200, 403, 503, 200])
+
+  await channel().click()
+  await detail().getByText('测试账号', { exact: true }).waitFor()
+  assert.equal(await detail().getByRole('button', { name: '移除', exact: true }).isEnabled(), true)
+  await page.evaluate(() => {
+    window.checkinFaults.holdAccounts = true
+    window.dispatchEvent(new CustomEvent('ofm:channels'))
+  })
+  await page.waitForFunction(() => typeof window.rejectAccountRead === 'function')
+  await page.evaluate(() => {
+    // Keep the old detail mounted until its transport rejection has reached the panel.
+    window.pauseChannelPoll = true
+    window.nextConnectionReads = []
+    window.ofmTestConnection = { rpc: { call: async (_base, _service, { method }) => {
+      window.nextConnectionReads.push(method)
+      if (method === 'provider.status') {
+        await new Promise(resolve => { window.releaseProviderStatus = resolve })
+        return { ok: true, value: { statuses: { qoder: { accounts: { enabled: 0, total: 0 } } } } }
+      }
+      if (method === 'account.list') {
+        if (window.denyCurrentAccountRead) throw Object.assign(new Error('SYNTHETIC_CHANNEL_REJECTION'), { status: 401 })
+        await new Promise(resolve => { window.releaseNewAccountRead = resolve })
+        return { ok: true, value: { accounts: [] } }
+      }
+      return { ok: true, value: { accounts: [], autoCheckin: { enabled: false } } }
+    } } }
+    window.rejectAccountRead(401)
+    return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
+  const expired = page.getByRole('heading', { name: '会话已过期', exact: true })
+  assert.equal(await page.locator(shell).getAttribute('data-ofm-availability'), 'ready', 'a late 401 must not lock the replacement session')
+  assert.equal(await expired.count(), 0, 'the stale rejection does not prompt for login')
+  assert.deepEqual(await page.evaluate(() => window.nextConnectionReads), [], 'the old rejection arrives before the transport poll')
+  await page.evaluate(() => { window.pauseChannelPoll = false })
+  await page.waitForFunction(() => typeof window.releaseProviderStatus === 'function')
+  await detail().getByText('测试账号', { exact: true }).waitFor({ state: 'hidden' })
+  assert.equal(await detail().getByRole('button', { name: '移除', exact: true }).count(), 0)
+  assert.equal(await backup.count(), 0, 'selected detail replaces the list-level tools')
+  assert.deepEqual(await page.evaluate(() => window.nextConnectionReads), ['provider.status'])
+  await page.evaluate(() => window.releaseProviderStatus())
+  await page.waitForFunction(() => typeof window.releaseNewAccountRead === 'function')
+  assert.equal(await detail().getByRole('button', { name: '添加账号', exact: true }).isDisabled(), true)
+  await page.evaluate(() => window.releaseNewAccountRead())
+  await detail().getByRole('button', { name: '添加账号', exact: true }).click({ trial: true })
+  assert.equal(await detail().getByText('测试账号', { exact: true }).count(), 0)
+  assert.equal(await page.locator(shell).getAttribute('data-ofm-availability'), 'ready')
+  assert.ok((await page.evaluate(() => window.nextConnectionReads)).includes('account.list'), 'the replacement transport can read its accounts')
+  await page.evaluate(() => { window.denyCurrentAccountRead = true })
+  await detail().getByRole('button', { name: '账号 (0)', exact: true }).click()
+  await expired.waitFor()
+  assert.equal(await page.locator(shell).getAttribute('data-ofm-availability'), 'blocked', 'the current transport can still report an expired session')
+  console.log('ok  connection: denial persists across a 503, late 401 is scoped to its transport')
+
+  await go('channels', 1024, 768, 'light')
+  await page.locator('[data-ofm-connection-row=gemini]').click()
+  const join = detail().getByRole('button', { name: '添加账号', exact: true })
+  await join.click()
+  const manual = detail().getByLabel('提交回调链接', { exact: true })
+  await manual.waitFor()
+  await manual.press('Escape')
+  await manual.waitFor({ state: 'detached' })
+  assert.equal(await page.locator('dialog.ofm_connectdialog[open]').isVisible(), true, 'cancelling sign-in keeps the channel detail open')
+  await page.waitForFunction(() => document.activeElement?.textContent === '添加账号')
+  assert.equal(await focusOn(join), true, 'cancelling sign-in restores the launch button')
+
+  const sampleTime = Date.now() - 300_000
+  poolFixture = { pool: 0, inflight: 0, active24h: 0, ts: sampleTime }
+  eacStatus = { available: true, authorized: true, login: 'synthetic', required: true }
+  await go('eac', 390, 844, 'light')
+  const pool = group('协付号池')
+  await pool.getByText('进行中', { exact: true }).waitFor()
+  assert.match(await pool.innerText(), /进行中\s*0/)
+  assert.match(await pool.innerText(), /号池容量\s*0/)
+  assert.doesNotMatch(await pool.innerText(), /%/)
+  assert.ok(await page.getByText('已授权', { exact: true }).count())
+  assert.equal(await page.locator(main + ' h1').count(), 1)
+  const poolRead = pool.getByRole('button', { name: '重读状态', exact: true })
+  const received = pool.getByText(/接收时间 · [0-9]/)
+  const recent = pool.getByText('最近读数', { exact: true })
+  await received.waitFor()
+  assert.equal(await recent.getAttribute('data-ofm-tone'), null)
+  await pool.getByText('畅通', { exact: true }).waitFor()
+  assert.doesNotMatch(await pool.innerText(), /实时|采样时间/)
+  const authRequestsBeforePoolRefresh = eacRequests
+  const previousPoolReads = poolReads
+  // The Host can return the same 200 body for a live read and for cached data.
+  await poolRead.click()
+  await recent.waitFor()
+  assert.ok(poolReads > previousPoolReads)
+  assert.doesNotMatch(await pool.innerText(), /实时|采样时间/)
+  const recentLevel = pool.getByText('最近读数等级', { exact: true })
+  await recentLevel.waitFor()
+  assert.match(await pool.locator('dl').ariaSnapshot(), /最近读数 · 负载等级[\s\S]*畅通/)
+  for (const [level, inflight, label, tone] of [
+    [undefined, 30, '繁忙', 'warn'], [undefined, 80, '过载', 'err'],
+    ['ok', 80, '畅通', 'ok'], ['busy', 0, '繁忙', 'warn'], ['over', 0, '过载', 'err'],
+  ]) {
+    poolFixture = { ...poolFixture, level, inflight }
+    await poolRead.click()
+    await recent.waitFor()
+    const grade = pool.getByText(label, { exact: true })
+    await grade.waitFor()
+    assert.equal(await grade.getAttribute('data-ofm-tone'), tone)
+    assert.ok((await pool.ariaSnapshot()).includes(label), `${label} is exposed to assistive technology`)
+  }
+  assert.equal(eacRequests, authRequestsBeforePoolRefresh)
+  const lastReceipt = await received.textContent()
+  const eacBefore = eacRequests
+  poolStatus = 404
+  await pool.getByRole('button', { name: '重读状态' }).click()
+  await pool.getByRole('alert').getByText(/网关应答异常/).waitFor()
+  assert.equal(await focusOn(pool.getByRole('button', { name: '重读状态' })), true)
+  const cachedReading = pool.getByText('上次读数', { exact: true })
+  assert.equal(await cachedReading.getAttribute('data-ofm-tone'), null, 'a cached reading has no live severity color')
+  const cachedGrade = pool.getByText('过载', { exact: true })
+  assert.equal(await cachedGrade.isVisible(), true, 'the last snapshot keeps its load grade')
+  assert.equal(await cachedGrade.getAttribute('data-ofm-tone'), null)
+  await pool.getByText('上次读数等级', { exact: true }).waitFor()
+  assert.equal(await recentLevel.count(), 0)
+  const cachedLevels = await pool.locator('dl').ariaSnapshot()
+  assert.match(cachedLevels, /上次读数 · 负载等级[\s\S]*过载/)
+  assert.doesNotMatch(cachedLevels, /最近读数 · 负载等级/)
+  assert.equal(await received.textContent(), lastReceipt, 'explicit failure keeps the time of the last response')
+  assert.match(await pool.innerText(), /进行中\s*0/)
+  assert.equal(eacRequests, eacBefore, 'pool retry does not refresh authorization')
+  await picture('eac-pool-stale-light-390')
+  poolStatus = 403
+  await pool.getByRole('button', { name: '重读状态' }).click()
+  await pool.getByRole('alert').getByText('当前会话没有访问权限', { exact: true }).waitFor()
+  assert.equal(await pool.locator('dl').count(), 0, 'forbidden pool data is removed')
+  assert.ok(await page.getByText('已授权', { exact: true }).count())
+  poolStatus = 200
+
+  for (const [width, height, mode] of modes) {
+    await go('native-accounts', width, height, width % 2 ? 'light' : 'dark')
+    await page.locator('.ofm_providerlayout[data-mode=' + mode + ']').waitFor()
+    await nativeRow().click()
+    await detail().getByRole('button', { name: '读取额度', exact: true }).waitFor()
+    await noOverflow()
+    if (width === 1440 || width === 390) await picture('native-detail-dark-' + width)
+  }
+  await detail().getByRole('button', { name: '读取额度', exact: true }).click()
+  await detail().getByText('额度未知', { exact: true }).waitFor()
+  nativeQuota = { state: 'known', credits: 0, windows: [], fetchedAt: Date.now() }
+  await detail().getByRole('button', { name: '读取额度', exact: true }).click()
+  await detail().getByText('账户额度 · 0', { exact: true }).waitFor()
+  const signIn = detail().getByRole('button', { name: '开始登录', exact: true })
+  await detail().getByLabel('测试字段', { exact: true }).fill('synthetic-token')
+  await signIn.click()
+  await detail().getByText(/正在等待授权/).waitFor()
+  await detail().getByLabel('验证码', { exact: true }).waitFor()
+  assert.equal(await detail().getByLabel('测试字段', { exact: true }).count(), 0, 'initial secret field is cleared when stage changes')
+  assert.equal(await detail().getByRole('link', { name: '打开授权页面', exact: true }).getAttribute('href'), 'https://example.invalid/authorize')
+  await picture('native-auth-wait-dark-320')
+  await detail().getByRole('button', { name: '取消', exact: true }).click()
+  await detail().getByText('本次授权已取消', { exact: true }).waitFor()
+  const cancel = connectionCalls.findLast(call => call.method === 'auth.cancel' && call.packageId === nativeScope.packageId)
+  assert.deepEqual(cancel, { ...nativeScope, method: 'auth.cancel', params: { transactionId: nativeSession.transactionId, nonce: nativeSession.nonce } })
+  await detail().getByRole('combobox', { name: '账号', exact: true }).selectOption('')
+  await detail().getByLabel('测试字段', { exact: true }).fill('synthetic-new-account')
+  denyPresentation = true
+  await signIn.click()
+  await detail().getByText(/正在等待授权/).waitFor()
+  const latestBegin = connectionCalls.findLast(call => call.method === 'auth.begin')
+  assert.equal(latestBegin.params.accountRef, undefined, 'adding an account does not reauthorize the previously selected account')
+  await detail().getByRole('alert').waitFor()
+  assert.equal(await detail().getByRole('link', { name: '打开授权页面', exact: true }).count(), 0)
+  denyPresentation = false
+  const presentationRetry = connectionCalls.length
+  await detail().getByRole('button', { name: '重读状态', exact: true }).click()
+  await detail().getByRole('link', { name: '打开授权页面', exact: true }).waitFor()
+  assert.deepEqual(connectionCalls.slice(presentationRetry).map(call => call.method), ['auth.presentation'], 'recovery reads the active transaction instead of starting a new one')
+  assert.equal(await focusOn(detail().getByRole('button', { name: '继续或检查授权', exact: true })), true)
+  await detail().getByRole('button', { name: '取消', exact: true }).click()
+  await detail().getByText('本次授权已取消', { exact: true }).waitFor()
+  await page.getByRole('button', { name: '返回列表', exact: true }).click()
+  assert.equal(await focusOn(nativeRow()), true)
+
+  const failed = page.locator('[data-ofm-middleware=' + middlewareIds[1] + ']')
+  const retry = failed.getByRole('button', { name: '重新检查', exact: true })
+  await failed.getByRole('alert').waitFor()
+  assert.equal(await page.locator('[data-ofm-middleware=' + middlewareIds[0] + '] .ofm_nativerow').count(), 1)
+  for (const [index, label] of ['已安装', '运行中', '已关闭'].entries()) {
+    await page.locator('[data-ofm-middleware=' + middlewareIds[index] + '] .ofm_badgestate').getByText(label, { exact: true }).waitFor()
+  }
+  assert.equal(connectionCalls.some(call => call.method === 'pages.list' && call.packageId === middlewareIds[2]), false)
+  const started = connectionCalls.length
+  await failed.scrollIntoViewIfNeeded()
+  const neighbor = page.locator('[data-ofm-middleware=' + middlewareIds[2] + ']')
+  const position = () => neighbor.evaluate(node => node.getBoundingClientRect().top + window.scrollY)
+  const previousPosition = await position()
+  await picture('middleware-partial-dark-320')
+  middlewareFailure = ''
+  await retry.click()
+  await failed.locator('.ofm_nativerow').waitFor()
+  assert.deepEqual(connectionCalls.slice(started).filter(call => call.method === 'pages.list').map(call => call.packageId), [middlewareIds[1]])
+  assert.equal(await focusOn(retry), true, 'a package retry retains keyboard focus')
+  assert.ok(Math.abs((await position()) - previousPosition) <= 1, 'retry keeps the neighboring package in place')
+  openMiddlewarePackage = middlewareIds[1]
+  const pageRow = failed.locator('.ofm_nativerow')
+  const opening = page.waitForRequest(request => request.url().endsWith('/native/pages/open'))
+  await pageRow.click()
+  await opening
+  assert.equal(await pageRow.getAttribute('aria-busy'), 'true')
+  assert.equal(await pageRow.isDisabled(), true)
+  await pageRow.press('Enter')
+  assert.deepEqual(middlewareOpenRequests, ['settings'])
+  assert.equal(await page.locator('[data-ofm-middleware=' + middlewareIds[0] + '] .ofm_nativerow').isEnabled(), true)
+  releaseMiddlewareOpen()
+  await failed.getByRole('alert').waitFor()
+  openMiddlewarePackage = undefined
+
+  nativeProviderState = 'disabled'
+  await go('native-accounts', 390, 844, 'light')
+  await nativeRow().click()
+  await detail().getByText('提供方已停用。启用后可查询额度、模型或续期。', { exact: true }).waitFor()
+  const blockedOps = ['读取额度', '模型', '续期']
+  const beforeDisabledOps = connectionCalls.length
+  for (const label of blockedOps) {
+    const button = detail().getByRole('button', { name: label, exact: true })
+    assert.equal(await button.isDisabled(), true, label)
+    assert.ok(await button.getAttribute('aria-describedby'), label)
+  }
+  const logout = detail().getByRole('button', { name: '退出登录', exact: true })
+  const didLogout = page.waitForResponse(response => response.url().endsWith('/native/rpc')
+    && response.request().postDataJSON()?.method === 'accounts.logout')
+  await logout.click()
+  await didLogout
+  assert.deepEqual(connectionCalls.slice(beforeDisabledOps).filter(call => call.packageId === nativeScope.packageId && call.method !== 'channels.list')
+    .map(call => call.method), ['accounts.logout'])
+  nativeProviderState = 'ready'
+
+  accountStatus = 403
+  await go('native-accounts', 390, 844, 'light')
+  await page.getByText('当前会话没有访问权限', { exact: true }).waitFor()
+  assert.equal(await nativeRow().count(), 0)
+  assert.equal(await page.getByText('PRIVATE_ERROR_DO_NOT_SHOW').count(), 0)
+  await picture('native-forbidden-light-390')
+  accountStatus = 401
+  await go('native-accounts', 390, 844, 'light')
+  await page.getByRole('heading', { name: '会话已过期', exact: true }).waitFor()
+  assert.equal(await nativeRow().count(), 0)
+
+  accountStatus = 200
+  await go('free', 390, 844, 'dark')
+  await page.evaluate(() => localStorage.setItem('ofm.interfaceMotion', 'off'))
+  await page.reload()
+  const menu = page.getByRole('button', { name: '打开导航', exact: true })
+  const destinations = new Map()
+  const navigation = page.locator(drawer)
+  await menu.click()
+  for (const space of spaceOrder) {
+    await navigation.getByRole('button', { name: space, exact: true }).click()
+    const ids = await navigation.locator('[data-ofm-destination]').evaluateAll(nodes => nodes.map(node => node.dataset.ofmDestination))
+    ids.forEach(id => destinations.set(id, space))
+  }
+  await page.keyboard.press('Escape')
+  await navigation.waitFor({ state: 'hidden' })
+  for (const id of legacy) {
+    const space = destinations.get(id)
+    assert.ok(space, 'a current navigation group must contain ' + id)
+    await menu.click()
+    await navigation.getByRole('button', { name: space, exact: true }).click()
+    await navigation.locator('[data-ofm-destination="' + id + '"]').click()
+    await page.locator(shell + '[data-page=' + id + ']').waitFor()
+    await navigation.waitFor({ state: 'hidden' })
+  }
+  assert.deepEqual(errors, [], 'the mounted plugin reports no browser errors')
+  assert.ok(poolReads >= 3)
+  if (evidence) fs.writeFileSync(path.join(evidence, 'raster-geometry.json'), JSON.stringify({ incremental: true, images }, null, 2) + '\n')
+  console.log('plugin-nav-layout-ui: S2 connection passed (four widths, two themes, list return, localized check-in, partial pool retry, native login/usage and per-package retry)')
+}
+
+if (process.argv.includes('--connection')) {
+  try { await connectionFocused() } catch (error) {
+    console.error('S2 page context:', await page.locator(shell).getAttribute('data-page', { timeout: 500 }).catch(() => null), errors)
+    throw error
+  } finally { await browser.close() }
+  process.exit(0)
 }
 
 if (process.argv.includes('--visual-final')) {
@@ -1491,7 +2110,21 @@ try {
   assert.equal(await primary.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(36, 87, 214)')
   assert.deepEqual(await page.locator('.ofm_rail button').allTextContents(), spaceOrder)
   assert.equal(await page.locator('.ofm_tabs:not([hidden])').count(), 0)
-  assert.equal(await page.locator('.ofm_tabs[hidden] [role="tab"]').count(), 13)
+  const legacyTabs = page.locator('.ofm_tabs[hidden] [role="tab"]')
+  assert.equal(await legacyTabs.count(), legacy.length)
+  assert.equal(await page.getByRole('tab').count(), 0, 'legacy tabs are absent from the accessibility tree')
+  await page.locator('#ofm-tab-workspace').evaluate(button => button.click())
+  await page.locator(shell + '[data-page=workspace]').waitFor()
+  assert.equal(await page.locator('#ofm-tab-workspace').getAttribute('aria-selected'), 'true')
+  assert.ok(await legacyTabs.evaluateAll(tabs => tabs.every(tab => tab.tabIndex === -1 && !tab.disabled && !tab.closest('[inert]'))))
+  const lastDestination = page.locator('.ofm_context [data-ofm-destination]').last()
+  await lastDestination.focus()
+  await page.keyboard.press('Tab')
+  assert.equal(await page.locator(':focus').evaluate(node => node.closest('[data-ofm-compat]') === null), true)
+  await page.keyboard.press('Shift+Tab')
+  assert.equal(await lastDestination.evaluate(node => node === document.activeElement), true)
+  await page.locator('#ofm-tab-free').evaluate(button => button.click())
+  await page.locator(shell + '[data-page=free]').waitFor()
 
   for (const width of [599, 600, 839, 840, 1100]) {
     await shape(width, { rail: width >= 600 ? 56 : 0, context: width >= 840 ? 200 : 0, menu: width < 840 })

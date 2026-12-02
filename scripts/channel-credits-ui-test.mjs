@@ -8,6 +8,7 @@ export async function verifyChannelCreditsUi() {
   const settle = () => new Promise(resolve => setImmediate(resolve))
   function mount(provider, rpcImpl, storage = new Map()) {
     let bundle, cursor = 0, effects = []
+    let cleanedUp = false, lateWrites = 0
     const cells = [], calls = [], errors = [], events = new Map()
     const window = {
       __ModuleLoader__: { load: value => { bundle = value } },
@@ -21,7 +22,10 @@ export async function verifyChannelCreditsUi() {
       useState(initial) {
         const index = cursor++
         if (!(index in cells)) cells[index] = typeof initial === 'function' ? initial() : initial
-        return [cells[index], value => { cells[index] = typeof value === 'function' ? value(cells[index]) : value }]
+        return [cells[index], value => {
+          if (cleanedUp) lateWrites++
+          cells[index] = typeof value === 'function' ? value(cells[index]) : value
+        }]
       },
       useRef(initial) { return cells[cursor++] ??= { current: initial } },
       useEffect(fn) { effects.push(fn) },
@@ -59,9 +63,12 @@ export async function verifyChannelCreditsUi() {
     const text = () => JSON.stringify(render())
     render()
     const load = effects[0], subscribe = effects[2]
-    const cleanup = load()
+    const disposeBalance = load()
     subscribe()
-    return { calls, errors, cells, button, text, cleanup, events, nodes: () => nodes(render()) }
+    return { calls, errors, button, text, events, nodes: () => nodes(render()),
+      cleanup() { cleanedUp = true; disposeBalance() },
+      get lateWrites() { return lateWrites },
+    }
   }
   const claimable = new Set(['lobsterai', 'qoder', 'qodercn', 'trae', 'loomy', 'minimax', 'zcode'])
   for (const provider of [...claimable, 'cline', 'raccoon', 'gemini']) {
@@ -151,10 +158,17 @@ export async function verifyChannelCreditsUi() {
 
   let resolveUnmount
   const unmounted = mount('qoder', async () => new Promise(resolve => { resolveUnmount = resolve }))
+  const summaryBalance = () => {
+    const total = unmounted.nodes().find(node => node.props.className?.split(' ').includes('ofm_credittotal'))
+    return total?.children.find(node => node?.type === 'b')?.children.join('')
+  }
+  assert.equal(unmounted.calls[0].method, 'credits.balances')
+  assert.equal(summaryBalance(), '…', '余额请求发出后仍在等待')
   unmounted.cleanup()
   resolveUnmount({ accounts: [{ accountId: 'one', balance: { total: 999 } }] })
   await settle()
-  assert.equal(unmounted.cells[4], undefined, '卸载后不回写余额')
+  assert.equal(summaryBalance(), '…', '迟到响应不能更新卸载前的余额读数')
+  assert.equal(unmounted.lateWrites, 0, '卸载后不回写余额状态')
 
   const quota = mount('gemini', async method => method === 'account.list'
     ? { accounts: [accountRows[0]] }

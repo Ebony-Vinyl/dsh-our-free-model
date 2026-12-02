@@ -63,6 +63,50 @@ window.__ModuleLoader__.load({
         'atlas.system': '系统',
         'atlas.overview': '概览',
         'atlas.accounts': '订阅账号',
+        'connect.native': '原生账户',
+        'connect.nativeHint': '管理此设备上已安装渠道的登录与额度。',
+        'connect.noAccounts': '还没有本机原生账户',
+        'connect.noChannels': '此设备未安装原生渠道',
+        'connect.signIn': '开始登录',
+        'connect.methods': '登录方式',
+        'connect.pat': '使用个人访问令牌登录',
+        'connect.sessionJson': '导入会话 JSON',
+        'connect.signInFile': '从文件导入登录信息',
+        'connect.manualLogin': '导入登录凭据',
+        'connect.browserLogin': '浏览器授权',
+        'connect.deviceLogin': '设备授权',
+        'connect.smsLogin': '短信验证码登录',
+        'connect.visitorLogin': '访客访问',
+        'connect.planKey': '套餐密钥',
+        'connect.defaultKey': '默认密钥',
+        'connect.enterpriseLogin': '企业账户',
+        'connect.personalLogin': '个人账户',
+        'connect.authentication': '登录与授权',
+        'connect.noMethod': '当前渠道没有可用的登录方式。',
+        'connect.authorize': '打开授权页面',
+        'connect.verify': '继续或检查授权',
+        'connect.pending': '正在等待授权',
+        'connect.complete': '登录完成',
+        'connect.expired': '账号或授权已过期',
+        'connect.cancelled': '本次授权已取消',
+        'connect.inputInvalid': '请检查授权表单与必填内容。',
+        'connect.importInvalid': '请选择不超过 192 KiB 的非空 JSON 对象文件。',
+        'connect.quota': '账户额度',
+        'connect.readQuota': '读取额度',
+        'connect.quotaUnknown': '额度未知',
+        'connect.providerDisabled': '提供方已停用。启用后可查询额度、模型或续期。',
+        'connect.middleware': '中间件状态',
+        'connect.middlewareEmpty': '此设备尚未安装中间件。',
+        'connect.sectionError': '读取失败',
+        'connect.actionError': '操作未完成',
+        'connect.readCheckinError': '无法读取自动签到状态',
+        'connect.writeCheckinError': '自动签到设置未确认',
+        'connect.retryRead': '重读状态',
+        'connect.retryWrite': '重试保存',
+        'connect.pool': '协付号池',
+        'connect.lastReading': '上次读数',
+        'connect.poolReading': '最近读数',
+        'connect.poolReceived': '接收时间',
         'atlas.resources': '资源库与可选工作台',
         'atlas.nativePages': '原生扩展页面',
         'atlas.nativePermissionTitle': '当前会话无权查看原生扩展页面',
@@ -259,10 +303,13 @@ window.__ModuleLoader__.load({
         'section.models': '模型清单',
         'section.modelsHint': '名称与能力来自上游清单与公开能力表，可用性由本机出口实测得出。',
         'section.dash': '用量看板',
+        'pool.level': '负载等级',
+        'pool.levelRecent': '最近读数等级',
+        'pool.levelLast': '上次读数等级',
         'pool.levelOk': '畅通',
         'pool.levelBusy': '繁忙',
-        'pool.capacity': '号池容量',
         'pool.levelOver': '过载',
+        'pool.capacity': '号池容量',
         'pool.reach': '容量占用',
         'pool.formula': '星标数 {stars} × 1.5',
         'pool.configured': '按实际配号数',
@@ -1345,6 +1392,50 @@ window.__ModuleLoader__.load({
         'atlas.system': 'System',
         'atlas.overview': 'Overview',
         'atlas.accounts': 'Subscription accounts',
+        'connect.native': 'Native accounts',
+        'connect.nativeHint': 'Manage sign-in and usage for channels installed on this device.',
+        'connect.noAccounts': 'No local native accounts yet',
+        'connect.noChannels': 'No native channels are installed',
+        'connect.signIn': 'Start sign-in',
+        'connect.methods': 'Sign-in method',
+        'connect.pat': 'Sign in with a personal access token',
+        'connect.sessionJson': 'Import session JSON',
+        'connect.signInFile': 'Import sign-in from a file',
+        'connect.manualLogin': 'Import sign-in credentials',
+        'connect.browserLogin': 'Browser authorization',
+        'connect.deviceLogin': 'Device authorization',
+        'connect.smsLogin': 'Sign in with an SMS code',
+        'connect.visitorLogin': 'Guest access',
+        'connect.planKey': 'Plan key',
+        'connect.defaultKey': 'Default key',
+        'connect.enterpriseLogin': 'Enterprise account',
+        'connect.personalLogin': 'Personal account',
+        'connect.authentication': 'Sign-in and authorization',
+        'connect.noMethod': 'No sign-in method is available for this channel.',
+        'connect.authorize': 'Open authorization page',
+        'connect.verify': 'Continue or check authorization',
+        'connect.pending': 'Waiting for authorization',
+        'connect.complete': 'Signed in',
+        'connect.expired': 'Account or authorization expired',
+        'connect.cancelled': 'Authorization cancelled',
+        'connect.inputInvalid': 'Check the authorization form and required fields.',
+        'connect.importInvalid': 'Choose a nonempty JSON object file up to 192 KiB.',
+        'connect.quota': 'Account usage',
+        'connect.readQuota': 'Read usage',
+        'connect.quotaUnknown': 'Usage unknown',
+        'connect.providerDisabled': 'Enable the provider to read usage, list models or renew an account.',
+        'connect.middleware': 'Middleware status',
+        'connect.middlewareEmpty': 'No middleware is installed on this device.',
+        'connect.sectionError': 'Could not read data',
+        'connect.actionError': 'The action did not complete',
+        'connect.readCheckinError': 'Could not read the auto check-in status',
+        'connect.writeCheckinError': 'Auto check-in setting was not confirmed',
+        'connect.retryRead': 'Read status again',
+        'connect.retryWrite': 'Retry save',
+        'connect.pool': 'Co-paid pool',
+        'connect.lastReading': 'Last reading',
+        'connect.poolReading': 'Recent reading',
+        'connect.poolReceived': 'Received at',
         'atlas.resources': 'Library and optional workspace',
         'atlas.nativePages': 'Native extension pages',
         'atlas.nativePermissionTitle': 'This session cannot view native extension pages',
@@ -1597,10 +1688,13 @@ window.__ModuleLoader__.load({
         'egress.error': 'The outlet failed to start: {message}',
         'section.prefs': 'Plugin settings',
         'section.prefsHint': 'Changes take full effect on the next load.',
+        'pool.level': 'Load level',
+        'pool.levelRecent': 'Recent reading level',
+        'pool.levelLast': 'Last reading level',
         'pool.levelOk': 'Healthy',
         'pool.levelBusy': 'Busy',
-        'pool.capacity': 'Pool capacity',
         'pool.levelOver': 'Overloaded',
+        'pool.capacity': 'Pool capacity',
         'pool.reach': 'Capacity in use',
         'pool.formula': '{stars} stars × 1.5',
         'pool.configured': 'configured count',
@@ -2628,9 +2722,8 @@ window.__ModuleLoader__.load({
 .ofm_root{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--dsw-alias-label-tertiary) 32%,transparent) transparent}
 
 .ofm_root ::selection{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 24%,transparent)}
-/* ── 键盘可达性：只给键盘聚焦画聚焦环，鼠标点击不出现 ─────────────────── */
+/* 键盘焦点环只在 focus-visible 时显示。 */
 .ofm_root :focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-state-business-primary) 78%,transparent);outline-offset:2px;box-shadow:0 0 0 4px color-mix(in srgb,var(--dsw-alias-state-business-primary) 13%,transparent)}
-/* ══ 页头 hero ═════════════════════════════════════════════════════════ */
 .ofm_hero{position:relative;display:flex;flex-direction:column;gap:14px;padding:22px 24px;border-radius:20px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 78%,transparent);background:linear-gradient(165deg,color-mix(in srgb,var(--dsw-alias-bg-layer-3) 88%,transparent),color-mix(in srgb,var(--dsw-alias-bg-layer-1) 82%,transparent));overflow:hidden}
 .ofm_hero::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 150% at 12% -20%,color-mix(in srgb,var(--dsw-alias-state-business-primary) 13%,transparent),transparent 58%),radial-gradient(90% 120% at 88% 130%,color-mix(in srgb,var(--dsw-alias-state-success-primary) 7%,transparent),transparent 60%)}
 .ofm_hero>*{position:relative}
@@ -2647,13 +2740,11 @@ window.__ModuleLoader__.load({
 .ofm_dot.ok{background:var(--dsw-alias-state-success-primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-success-primary) 18%,transparent);animation:ofm-dot-breathe 2.6s ease-in-out infinite}
 .ofm_dot.warn{background:var(--dsw-alias-state-warning-primary,#f0a441);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-warning-primary,#f0a441) 18%,transparent)}
 .ofm_dot.err{background:var(--dsw-alias-state-error-primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-error-primary) 18%,transparent)}
-/* ══ 区块与分节 ════════════════════════════════════════════════════════ */
 .ofm_sec{display:flex;flex-direction:column;gap:10px}
 .ofm_sechead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding-bottom:6px;border-bottom:1px solid var(--dsw-alias-border-l1)}
 .ofm_sec_title{font-size:14px;font-weight:680;letter-spacing:-.2px}
 .ofm_sec_hint{font-size:11.5px;color:var(--dsw-alias-label-tertiary);margin-left:auto}
 .ofm_grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(252px,1fr));gap:10px;align-items:start}
-/* ══ 卡片（双层 bezel：hairline 边框 + 顶部内高光 + 柔和外阴影） ═══════ */
 .ofm_card{position:relative;display:flex;flex-direction:column;gap:8px;padding:12px 13px;border-radius:13px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) 80%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 6%),0 1px 2px color-mix(in srgb,var(--dsw-alias-state-business-primary) 7%,transparent),0 3px 10px color-mix(in srgb,var(--dsw-alias-state-business-primary) 4%,transparent);transition:transform .2s cubic-bezier(.32,.72,0,1),box-shadow .24s ease,border-color .18s ease}
 .ofm_card:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 66%,var(--dsw-alias-border-l2));box-shadow:inset 0 1px 0 rgb(255 255 255 / 9%),0 16px 34px color-mix(in srgb,var(--dsw-alias-state-business-primary) 12%,transparent)}
 .ofm_card.dim{opacity:.68}
@@ -2673,7 +2764,6 @@ window.__ModuleLoader__.load({
 .ofm_tag.cap{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 38%,transparent);color:var(--dsw-alias-state-business-primary);font-weight:600}
 .ofm_tag.cap.fast{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 12%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 38%,transparent);color:var(--dsw-alias-state-success-primary)}
 .ofm_chantag{font-size:10px;font-weight:650;padding:2px 8px;border-radius:999px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-business-primary) 50%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 9%,transparent);color:var(--dsw-alias-state-business-primary);white-space:nowrap}
-/* ══ 新品/热门徽标与高速标签（置顶的 opencode 免费模型） ═════════════════ */
 .ofm_newtag{flex:none;font-size:9.5px;font-weight:750;letter-spacing:.4px;padding:2px 7px;border-radius:999px;color:#fff;background:var(--dsw-alias-state-error-primary);box-shadow:0 1px 4px color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);white-space:nowrap;text-transform:uppercase}
 .ofm_hottag{flex:none;font-size:10px;font-weight:700;line-height:1;padding:2px 6px;border-radius:999px;color:#fff;background:var(--dsw-alias-state-error-primary);box-shadow:0 1px 4px color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);white-space:nowrap}
 .ofm_tag.fast{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 10%,transparent);font-weight:650}
@@ -2681,7 +2771,6 @@ window.__ModuleLoader__.load({
 .ofm_card.pinned:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 62%,var(--dsw-alias-border-l2))}
 .ofm_metrics{display:flex;gap:12px;font-size:11px;color:var(--dsw-alias-label-tertiary);flex-wrap:wrap}
 .ofm_metrics b{color:var(--dsw-alias-label-secondary);font-weight:600;font-variant-numeric:tabular-nums}
-/* ══ 性能条（复刻站点模型广场：成功率柱 + 延迟 + 吞吐 + 详情） ═════════ */
 /* The site's strip is designed for a 317px card; the roster's grid is 252px.
    Two rows here rather than one: the three metrics keep the site's own gaps and
    type sizes, and the 详情 button drops beneath them instead of crushing the
@@ -2719,7 +2808,6 @@ window.__ModuleLoader__.load({
 .ofm_perfmore:hover{background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 70%,transparent);border-color:var(--dsw-alias-border-l2)}
 .ofm_perfchev{font-size:9px;color:var(--dsw-alias-label-tertiary);line-height:1}
 .ofm_perfnote{flex-basis:100%;margin:0;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary)}
-/* ══ 趋势图（详情展开：延迟趋势 + 可用率，站点同款） ═══════════════════ */
 .ofm_charts{flex-basis:100%;display:flex;flex-direction:column;gap:12px;margin-top:2px}
 .ofm_chartblock{display:flex;flex-direction:column;gap:4px}
 .ofm_charthead{display:flex;flex-direction:column;gap:1px}
@@ -2730,12 +2818,10 @@ window.__ModuleLoader__.load({
 .ofm_chartaxis{font-size:6.4px;fill:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
 .ofm_chartdot{stroke:#fff;stroke-width:.6}
 .ofm_note{font-size:11px;color:var(--dsw-alias-label-tertiary);line-height:1.5}
-/* ══ 面板 ══════════════════════════════════════════════════════════════ */
 .ofm_panel{padding:16px;border-radius:16px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 82%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 5%),0 2px 6px rgb(0 0 0 / 4%);display:flex;flex-direction:column;gap:12px}
 .ofm_paneltitle{font-size:12px;font-weight:680;letter-spacing:.2px;color:var(--dsw-alias-label-secondary);display:flex;align-items:center;gap:8px}
 .ofm_paneltitle .ofm_sec_hint{font-weight:400;letter-spacing:0}
 .ofm_row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-/* ══ 请求热度图 ════════════════════════════════════════════════════════ */
 .ofm_heat{display:grid;grid-auto-flow:column;grid-auto-columns:12px;grid-template-rows:repeat(7,12px);justify-content:start;gap:2px;overflow-x:auto;padding:2px 0 6px}
 .ofm_cell{width:12px;height:12px;border-radius:3.5px;background:var(--dsw-alias-bg-layer-1);outline:1px solid var(--dsw-alias-border-l1);outline-offset:-1px;transition:transform .14s ease,background .3s ease}
 .ofm_cell:hover{transform:scale(1.25)}
@@ -2745,19 +2831,16 @@ window.__ModuleLoader__.load({
 .ofm_cell.l4{background:var(--dsw-alias-state-business-primary);outline-color:transparent}
 .ofm_scale{display:flex;align-items:center;gap:4px;font-size:10.5px;color:var(--dsw-alias-label-tertiary);margin-left:auto}
 .ofm_scale .ofm_cell{width:10px;height:10px}
-/* ══ 分段选择器 ════════════════════════════════════════════════════════ */
 .ofm_seg{display:inline-flex;padding:3px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);gap:2px;box-shadow:inset 0 1px 2px rgb(0 0 0 / 5%)}
 .ofm_seg button{border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;font-weight:550;padding:3px 11px;border-radius:8px;cursor:pointer;transition:color .16s ease,background .16s ease,box-shadow .16s ease}
 .ofm_seg button:hover{color:var(--dsw-alias-label-primary)}
 .ofm_seg button[aria-pressed="true"]{background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);box-shadow:0 1px 3px rgb(0 0 0 / 12%),inset 0 1px 0 rgb(255 255 255 / 6%)}
 .ofm_svg{display:block;width:100%;height:auto;overflow:visible}
-/* ══ 筛选 chips ════════════════════════════════════════════════════════ */
 .ofm_chips{display:flex;gap:6px;flex-wrap:wrap}
 .ofm_chip{display:inline-flex;align-items:center;gap:6px;font-size:11px;padding:3px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 72%,transparent);cursor:pointer;color:var(--dsw-alias-label-secondary);transition:border-color .16s ease,color .16s ease,background .16s ease}
 .ofm_chip:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2)}
 .ofm_chip[aria-pressed="true"]{border-color:color-mix(in srgb,currentColor 55%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 70%,transparent)}
 .ofm_swatch{width:8px;height:8px;border-radius:3px;flex:none}
-/* ══ 数据表格 ══════════════════════════════════════════════════════════ */
 .ofm_table{width:100%;min-width:760px;border-collapse:collapse;font-size:11.5px}
 .ofm_tablewrap{overflow-x:auto;max-width:100%}
 .ofm_table th{text-align:left;font-weight:560;font-size:10.5px;letter-spacing:.4px;text-transform:uppercase;color:var(--dsw-alias-label-tertiary);padding:0 10px 8px;border-bottom:1px solid var(--dsw-alias-border-l1);white-space:nowrap}
@@ -2767,7 +2850,6 @@ window.__ModuleLoader__.load({
 .ofm_table tbody tr:hover td{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 5%,transparent)}
 .ofm_table tr:last-child td{border-bottom:0}
 .ofm_num{text-align:right}
-/* ══ 按钮（分层状态） ══════════════════════════════════════════════════ */
 .ofm_btn{font:inherit;font-size:12px;font-weight:580;padding:6px 14px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) 84%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 5%),0 1px 2px rgb(0 0 0 / 6%);color:var(--dsw-alias-label-primary);cursor:pointer;transition:transform .18s var(--ease-instrument),border-color .2s var(--ease-instrument),background .2s var(--ease-instrument),box-shadow .22s var(--ease-instrument),opacity .16s ease}
 .ofm_btn:hover:not(:disabled){border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 62%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 7%,var(--dsw-alias-bg-layer-3));transform:translateY(-1px);box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 3px 8px rgb(0 0 0 / 9%)}
 .ofm_btn:active:not(:disabled){transform:scale(.985);transition-duration:.1s;box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%)}
@@ -2781,14 +2863,12 @@ window.__ModuleLoader__.load({
 .ofm_minibtn:active:not(:disabled){transform:scale(.96)}
 .ofm_minibtn:disabled{opacity:.45;cursor:default;transform:none}
 .ofm_minibtn.danger:hover:not(:disabled){border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 60%,transparent);color:var(--dsw-alias-state-error-primary);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 7%,transparent)}
-/* ══ 表单 ══════════════════════════════════════════════════════════════ */
 .ofm_field{display:flex;flex-direction:column;gap:4px;min-width:120px}
 .ofm_field>span{font-size:11px;color:var(--dsw-alias-label-tertiary)}
 .ofm_input{font:inherit;font-size:12px;padding:6px 10px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);box-shadow:inset 0 1px 2px rgb(0 0 0 / 5%);color:var(--dsw-alias-label-primary);min-width:0;width:100%;transition:border-color .16s ease,box-shadow .16s ease}
 .ofm_input::placeholder{color:var(--dsw-alias-label-tertiary)}
 .ofm_input:hover{border-color:color-mix(in srgb,var(--dsw-alias-border-l2) 60%,var(--dsw-alias-label-tertiary))}
 .ofm_input:focus{outline:none;border-color:var(--dsw-alias-state-business-primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-business-primary) 20%,transparent)}
-/* ══ 开关（spring 滑块） ═══════════════════════════════════════════════ */
 .ofm_switch{display:inline-flex;align-items:center;gap:9px;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent;appearance:none;background:transparent;border:0;padding:0;font:inherit;color:inherit}
 .ofm_switch i{width:36px;height:20px;border-radius:999px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);box-shadow:inset 0 1px 3px rgb(0 0 0 / 8%);position:relative;transition:background .2s ease,border-color .2s ease,box-shadow .2s ease;flex:none}
 .ofm_switch:hover i{filter:brightness(1.05)}
@@ -2800,15 +2880,12 @@ window.__ModuleLoader__.load({
 .ofm_switch[aria-checked="true"]:active i::after{transform:translateX(13px)}
 .ofm_switch:focus-visible i{box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-business-primary) 22%,transparent)}
 .ofm_mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;padding:7px 10px;border-radius:9px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);overflow-x:auto;white-space:pre;color:var(--dsw-alias-label-secondary)}
-/* ══ 提示条 ════════════════════════════════════════════════════════════ */
 .ofm_callout{display:flex;gap:9px;padding:10px 12px;border-radius:11px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warning-primary,#f0a441) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-warning-primary,#f0a441) 9%,transparent);font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-primary)}
 .ofm_error{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 9%,transparent)}
-/* ══ 小组件统计 ════════════════════════════════════════════════════════ */
 .ofm_stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px}
 .ofm_stat{padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 78%,transparent);border:1px solid var(--dsw-alias-border-l1);box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%)}
 .ofm_stat b{display:block;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.3px}
 .ofm_stat span{font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
-/* ══ 公告（首次引导） ══════════════════════════════════════════════════ */
     /* The onboarding slot is mounted inside the shell, but Announcement portals its
        scrim into document.body so third-party sidebar stacking contexts cannot trap
        the fixed overlay. Mask colour, blur and z-index mirror the Modal layer of the
@@ -2827,11 +2904,11 @@ window.__ModuleLoader__.load({
 .ofm_annbody h3{margin:0;font-size:13.5px;font-weight:660}
 .ofm_annbody p,.ofm_annbody li{font-size:12.5px;line-height:1.72;color:var(--dsw-alias-label-secondary);margin:0}
 .ofm_annbody ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px}
-.ofm_annfoot{display:flex;align-items:center;gap:10px;padding:13px 22px;border-top:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 72%,transparent)}
+.ofm_annfoot{gap:10px;padding:13px 22px;border-top:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 72%,transparent)}
 .ofm_annfoot .spacer{margin-left:auto}
 .ofm_disclaimersec{display:flex;flex-direction:column;gap:4px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l1)}
 .ofm_disclaimersec:first-of-type{border-top:0;padding-top:0}
-.ofm_disclaimersec h3{margin:0;font-size:13px;font-weight:660;color:var(--dsw-alias-label-primary)}
+.ofm_disclaimersec h3{font-size:13px;font-weight:660;color:var(--dsw-alias-label-primary)}
 .ofm_disclaimer{width:min(640px,92vw)}
 .ofm_linkbtn{appearance:none;background:none;border:0;padding:2px 6px;font:inherit;font-size:11.5px;color:var(--dsw-alias-label-tertiary);cursor:pointer;border-radius:6px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,currentColor 40%,transparent)}
 .ofm_linkbtn:hover{color:var(--dsw-alias-label-secondary)}
@@ -2840,7 +2917,6 @@ window.__ModuleLoader__.load({
 .ofm_kvc b{font-size:12.5px;font-variant-numeric:tabular-nums}
 .ofm_kvc span{font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
 .ofm_two{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
-/* ══ 公告中心 ══════════════════════════════════════════════════════════ */
 .ofm_news{display:flex;flex-direction:column;gap:10px}
 .ofm_newsitem{display:flex;flex-direction:column;gap:7px;padding:13px 15px;border-radius:13px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) 80%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%);position:relative;transition:border-color .18s ease,transform .2s cubic-bezier(.32,.72,0,1),box-shadow .22s ease}
 .ofm_newsitem:hover{transform:translateY(-1px);box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 8px 22px rgb(0 0 0 / 10%)}
@@ -2871,7 +2947,6 @@ window.__ModuleLoader__.load({
 .ofm_newsbody hr{border:0;border-top:1px solid var(--dsw-alias-border-l1);margin:8px 0}
 .ofm_newsbody mark{background:color-mix(in srgb,var(--dsw-alias-state-warning-primary,#f0a441) 30%,transparent);border-radius:2px;padding:0 2px}
 .ofm_upnotes{max-height:220px;overflow:auto;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
-/* ══ Toast（fixed 到视口，浮在所有层之上） ════════════════════════════ */
 .ofm_toasts{position:fixed;right:18px;bottom:18px;z-index:1200;display:flex;flex-direction:column;gap:10px;max-width:min(380px,calc(100vw - 36px));font-family:inherit}
 .ofm_toast{position:relative;display:flex;flex-direction:column;gap:6px;padding:12px 14px 12px 16px;border-radius:13px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 94%,transparent);backdrop-filter:blur(14px) saturate(150%);-webkit-backdrop-filter:blur(14px) saturate(150%);box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 14px 40px rgb(0 0 0 / 26%);font-size:12.5px;line-height:1.5;color:var(--dsw-alias-label-primary);animation:ofm-toast-rise .32s cubic-bezier(.16,1,.3,1);overflow:hidden}
 .ofm_toast{transform-origin:bottom right;will-change:transform}
@@ -2891,14 +2966,13 @@ window.__ModuleLoader__.load({
 .ofm_toastclose{margin-left:auto;background:transparent;border:0;color:var(--dsw-alias-label-tertiary);cursor:pointer;font:inherit;font-size:13px;padding:0 2px;transition:color .14s ease}
 .ofm_toastclose:hover{color:var(--dsw-alias-label-primary)}
 @keyframes ofm-toast-rise{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
-/* ══ 模态 ══════════════════════════════════════════════════════════════ */
 .ofm_modal{width:min(520px,92vw);max-height:min(80vh,600px);border-radius:18px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 95%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 8%),0 28px 80px rgb(0 0 0 / 42%);display:flex;flex-direction:column;overflow:hidden;animation:ofm-popin .34s cubic-bezier(.16,1,.3,1)}
 .ofm_modalhead{padding:17px 20px 11px;display:flex;align-items:center;gap:10px;font-size:15px;font-weight:720;letter-spacing:-.2px}
 .ofm_modalbody{padding:4px 20px 16px;overflow:auto;font-size:12.5px;line-height:1.7;color:var(--dsw-alias-label-secondary)}
 .ofm_modalbody p{margin:0 0 6px}
 .ofm_modalfoot{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 72%,transparent)}
 @media (max-width:720px){.ofm_sec_hint{margin-left:0;width:100%}.ofm_pills{margin-left:0;width:100%}}
-/* ══ 北辰 API 赞助横幅：免费模型页首屏入口，与桌面端保持独立 ═══════ */
+/* 北辰 API 赞助横幅与桌面端分开布局。 */
 .ofm_sponsor_banner{position:relative;display:grid;grid-template-columns:56px minmax(0,1fr) auto;align-items:center;gap:14px;padding:13px 16px;border:1px solid rgb(121 151 204 / 42%);border-radius:14px;overflow:hidden;background:linear-gradient(115deg,#0b1425 0%,#17253d 54%,#263654 100%);color:#f3f7ff;box-shadow:0 9px 20px rgb(12 24 49 / 20%),inset 0 1px 0 rgb(255 255 255 / 13%)}
 .ofm_sponsor_banner::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.36;background-image:linear-gradient(rgb(126 164 225 / 15%) 1px,transparent 1px),linear-gradient(90deg,rgb(126 164 225 / 15%) 1px,transparent 1px);background-size:32px 32px;mask-image:linear-gradient(90deg,black,transparent 85%)}
 .ofm_sponsor_banner::after{content:"";position:absolute;inset:auto -12% -80% 35%;height:180%;pointer-events:none;background:radial-gradient(ellipse,rgb(96 137 222 / 22%),transparent 68%);transform:rotate(-7deg)}
@@ -2913,7 +2987,6 @@ window.__ModuleLoader__.load({
 .ofm_sponsor_cta{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:92px;padding:8px 12px;border:1px solid rgb(255 255 255 / 72%);border-radius:10px;background:linear-gradient(180deg,#f9fbff,#dfe8f7);box-shadow:0 4px 10px rgb(0 0 0 / 18%),inset 0 1px 0 #fff;color:#253651;font-size:11px;font-weight:750;text-decoration:none;white-space:nowrap;transition:transform .18s var(--ease-instrument),box-shadow .18s ease,filter .18s ease}
 .ofm_sponsor_cta:hover{transform:translateY(-2px);filter:brightness(1.04);box-shadow:0 9px 20px rgb(0 0 0 / 24%),inset 0 1px 0 #fff}
 .ofm_sponsor_cta:active{transform:translateY(0)}
-/* ══ GitHub star 按钮 ══════════════════════════════════════════════════ */
 .ofm_starbtn{position:relative;display:inline-flex;gap:7px;align-items:center;padding:7px 15px;border-radius:999px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-business-primary) 55%,transparent);background:linear-gradient(140deg,color-mix(in srgb,var(--dsw-alias-state-business-primary) 16%,transparent),transparent 70%);color:var(--dsw-alias-state-business-primary);text-decoration:none;font-weight:650;font-size:12.5px;transition:transform .18s ease,box-shadow .22s ease,color .22s ease,background .22s ease;white-space:nowrap;overflow:hidden}
 .ofm_starbtn svg{transition:transform .5s cubic-bezier(.34,1.56,.64,1)}
 .ofm_starbtn:hover svg{transform:rotate(72deg) scale(1.12)}
@@ -2926,7 +2999,6 @@ window.__ModuleLoader__.load({
 .ofm_starbtn::after{content:"";position:absolute;top:0;bottom:0;width:38%;left:-45%;background:linear-gradient(100deg,transparent,rgb(255 255 255 / 34%),transparent);transform:skewX(-18deg);transition:left .55s ease}
 .ofm_starbtn:hover::after{left:112%}
 .ofm_starlink{display:inline-flex;align-items:center;gap:6px;text-decoration:none}
-/* ══ 鱼缸（品牌装饰：玻璃缸 + 水位 + 波光 + 鱼群） ════════════════════ */
 .ofm_tank{position:relative;width:206px;height:128px;border-radius:16px;overflow:hidden;flex:none;background:linear-gradient(180deg,rgba(127,166,255,.10),rgba(127,166,255,.03));box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1)}
 .ofm_tankwater{position:absolute;left:0;right:0;bottom:0;height:var(--lvl,0%);transition:height 1.4s cubic-bezier(.22,.61,.36,1)}
 .ofm_tank.ok .ofm_tankwater{background:linear-gradient(180deg,color-mix(in srgb,var(--dsw-alias-state-business-primary) 72%,transparent),var(--dsw-alias-state-business-primary))}
@@ -2973,15 +3045,13 @@ window.__ModuleLoader__.load({
 .ofm_laneactions{display:flex;gap:5px;grid-column:1/-1}
 .ofm_page{display:flex;flex-direction:column;gap:20px;animation:ofmpagein .4s cubic-bezier(.16,1,.3,1)}
 @keyframes ofmpagein{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
-/* ── 毛玻璃表面：只给大块面用 backdrop-filter，小卡片用半透明叠层，滚动更顺 */
+/* 仅大块面使用背景模糊，小卡片使用半透明叠层。 */
 .ofm_glass{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 68%,transparent);backdrop-filter:blur(16px) saturate(150%);-webkit-backdrop-filter:blur(16px) saturate(150%);border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 78%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 6%),0 12px 34px rgb(0 0 0 / 9%)}
 .ofm_root .ofm_hero,.ofm_root .ofm_panel,.ofm_root .ofm_ann,.ofm_root .ofm_modal{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 70%,transparent);backdrop-filter:blur(18px) saturate(155%);-webkit-backdrop-filter:blur(18px) saturate(155%);box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 14px 40px rgb(0 0 0 / 10%)}
-/* ══ 鱼缸加大版（页头） ════════════════════════════════════════════════ */
 .ofm_tankrow{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
 .ofm_tankside{flex:1;min-width:236px;display:flex;flex-direction:column;gap:11px;justify-content:center}
 .ofm_tank.xl{width:264px;height:148px;border-radius:20px;box-shadow:inset 0 0 0 1px rgb(255 255 255 / 12%),0 16px 40px rgb(0 0 0 / 14%)}
 .ofm_tank.xl .ofm_tankglass{border-radius:20px}
-/* ══ 渠道接入页 ════════════════════════════════════════════════════════ */
 .ofm_chan{position:relative;display:flex;flex-direction:column;gap:12px;padding:16px 17px 15px;border-radius:16px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) 78%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 5%),0 1px 2px rgb(0 0 0 / 5%);overflow:hidden;transition:transform .22s cubic-bezier(.32,.72,0,1),box-shadow .24s ease,border-color .2s ease}
 .ofm_chan::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:linear-gradient(90deg,var(--chan-accent,var(--dsw-alias-state-business-primary)),transparent 78%);opacity:.95}
 .ofm_chan:hover{transform:translateY(-3px);box-shadow:inset 0 1px 0 rgb(255 255 255 / 8%),0 18px 40px rgb(0 0 0 / 15%);border-color:color-mix(in srgb,var(--chan-accent,var(--dsw-alias-state-business-primary)) 55%,transparent)}
@@ -3062,20 +3132,17 @@ window.__ModuleLoader__.load({
 .ofm_submodels li{max-width:100%;overflow-wrap:anywhere}
 .ofm_submodels li+li::before{content:"/";padding-right:5px;color:var(--dsw-alias-label-tertiary)}
 .ofm_subcandidates{padding:10px 0;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--dsw-alias-border-l1)}
-/* ══ 骨架屏 ════════════════════════════════════════════════════════════ */
 .ofm_skel{position:relative;overflow:hidden;border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 60%,transparent);border:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 60%,transparent);min-height:96px;animation:ofmpulse 1.8s ease-in-out infinite}
 .ofm_skel::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--dsw-alias-bg-layer-1) 55%,transparent) 50%,transparent 70%);transform:translateX(-100%);animation:ofm-skel-shine 1.8s ease-in-out infinite}
 @keyframes ofm-skel-shine{0%{transform:translateX(-100%)}60%,100%{transform:translateX(100%)}}
 .ofm_skel::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent,rgb(255 255 255 / 8%) 42%,transparent 74%);animation:ofmshine 1.5s ease-in-out infinite}
 @keyframes ofmshine{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
 @keyframes ofmpulse{0%,100%{opacity:1}50%{opacity:.55}}
-/* ══ 登录引导 ══════════════════════════════════════════════════════════ */
 .ofm_loginbody{display:flex;flex-direction:column;gap:14px}
 .ofm_loginstep{display:flex;gap:11px;align-items:flex-start;font-size:12.5px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
 .ofm_loginstep b{flex:none;width:21px;height:21px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:650;background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 14%,transparent);border:1px solid color-mix(in srgb,var(--dsw-alias-state-business-primary) 35%,transparent);color:var(--dsw-alias-state-business-primary)}
 .ofm_scanline{animation:ofmscan 2.2s ease-in-out infinite}
 @keyframes ofmscan{0%,100%{opacity:.35}50%{opacity:.85}}
-/* ══ 数据看板 KPI ══════════════════════════════════════════════════════ */
 .ofm_kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
 .ofm_kpi{display:flex;flex-direction:column;gap:6px;padding:15px 17px;border-radius:16px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) 78%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 5%),0 1px 2px rgb(0 0 0 / 5%);transition:transform .22s cubic-bezier(.32,.72,0,1),box-shadow .24s ease,border-color .2s ease}
 .ofm_kpi:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,var(--dsw-alias-border-l2));box-shadow:inset 0 1px 0 rgb(255 255 255 / 8%),0 16px 36px rgb(0 0 0 / 13%)}
@@ -3086,28 +3153,12 @@ window.__ModuleLoader__.load({
 .ofm_kpisub{font-size:11px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
 .ofm_kpi.warn .ofm_kpivalue{-webkit-text-fill-color:var(--dsw-alias-state-warning-primary,#f0a441);background:none}
 .ofm_logfailed td{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 5%,transparent)}
-/* ══ 真实图标与积分展示 ════════════════════════════════════════════════ */
-.ofm_chanlogo img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
 .ofm_chanlogo{padding:0;overflow:hidden}
 .ofm_credittotal b{color:var(--dsw-alias-state-success-primary);font-variant-numeric:tabular-nums}
 .ofm_creditbadge{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:600;padding:2px 9px;border-radius:999px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warning-primary,#f0a441) 50%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-warning-primary,#f0a441) 9%,transparent);color:var(--dsw-alias-state-warning-primary,#f0a441);white-space:nowrap}
 .ofm_creditbadge.strong{max-width:100%;white-space:normal;overflow-wrap:anywhere;color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 50%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 9%,transparent)}
-/* ══ 账号池状态 ════════════════════════════════════════════════════════ */
-.ofm_pooltop{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.ofm_poolbadge{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 72%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%);font-size:12.5px;font-weight:650;white-space:nowrap}
-.ofm_pooldot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--dsw-alias-label-tertiary)}
-.ofm_poolbadge.ok{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 40%,transparent)}
-.ofm_poolbadge.ok .ofm_pooldot{background:var(--dsw-alias-state-success-primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-success-primary) 18%,transparent)}
-.ofm_poolbadge.busy{color:var(--dsw-alias-state-warning-primary,#f0a441);border-color:color-mix(in srgb,var(--dsw-alias-state-warning-primary,#f0a441) 40%,transparent)}
-.ofm_poolbadge.busy .ofm_pooldot{background:var(--dsw-alias-state-warning-primary,#f0a441);animation:ofmpulse 1.4s ease-in-out infinite}
-.ofm_poolbadge.over{color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 40%,transparent)}
-.ofm_poolbadge.over .ofm_pooldot{background:var(--dsw-alias-state-error-primary);animation:ofmpulse .8s ease-in-out infinite}
-.ofm_poolstats{display:flex;gap:22px;flex-wrap:wrap}
-.ofm_poolstats .ofm_stat b{font-size:19px}
-.ofm_poolstats .ofm_stat.hot b{color:var(--dsw-alias-state-error-primary)}
-.ofm_poolmeta{display:flex;gap:8px 18px;align-items:baseline;flex-wrap:wrap;justify-content:space-between}
 @media (max-width:760px){.ofm_tank.xl{width:100%;max-width:340px}}
-/* ══ 动效降级：用户系统开启"减少动态效果"时全部收敛 ═══════════════════ */
+/* 跟随系统减少动态效果设置。 */
 /* —— 交互锚点增强：激活态 / 状态色 / 加载态（additive，不改既有规则） —— */
 /* 渠道卡：随接入状态着色顶部 hairline 与外发光（已接入=品牌色、关闭=灰、待接入=琥珀弱化） */
 .ofm_chan[data-state="on"]::before{background:linear-gradient(90deg,var(--chan-accent,var(--dsw-alias-state-business-primary)),color-mix(in srgb,var(--chan-accent,var(--dsw-alias-state-business-primary)) 30%,transparent));opacity:1}
@@ -3119,7 +3170,6 @@ window.__ModuleLoader__.load({
 .ofm_btn[aria-busy="true"]::after{content:"";position:absolute;left:50%;top:50%;width:13px;height:13px;margin:-6.5px 0 0 -6.5px;border-radius:50%;border:2px solid color-mix(in srgb,currentColor 30%,var(--dsw-alias-label-secondary));border-top-color:var(--dsw-alias-label-primary);animation:ofm-btn-spin .7s linear infinite}
 @keyframes ofm-btn-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.ofm_root *,.ofm_root *::before,.ofm_root *::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important}}
-/* ═══ 精密仪器精修层（世界观：原厂仪器手感）：颜色听宿主，质感在阻尼。曲线 --ease-instrument 冲得快落得稳，--ease-settle 极轻过冲。退场比进场快。 ═══ */
 .ofm_glass{transition:border-color .22s var(--ease-instrument),box-shadow .26s var(--ease-instrument),transform .22s var(--ease-instrument),background .22s var(--ease-instrument)}
 .ofm_glass:hover{border-color:color-mix(in srgb,var(--dsw-alias-border-l2) 92%,var(--dsw-alias-state-business-primary));box-shadow:0 1px 2px rgb(0 0 0 / 5%),0 10px 28px -14px color-mix(in srgb,var(--dsw-alias-state-business-primary) 18%,transparent)}
 .ofm_kpi{transition:border-color .22s var(--ease-instrument),transform .22s var(--ease-instrument),box-shadow .26s var(--ease-instrument)}
@@ -3133,12 +3183,10 @@ window.__ModuleLoader__.load({
 .ofm_root input,.ofm_root select,.ofm_root textarea{transition:border-color .18s var(--ease-instrument),box-shadow .2s var(--ease-instrument),background .18s var(--ease-instrument)}
 @media (prefers-reduced-motion:reduce){.ofm_glass,.ofm_kpi,.ofm_kpivalue,.ofm_minibtn{transition:none!important}.ofm_kpi:hover,.ofm_kpi:hover .ofm_kpivalue{transform:none}}
 
-/* ==== V5 INSTRUMENT START ==== */
-/* 精密仪器·样板间覆盖层：1px细边+内高光，无外投影；颜色全部听宿主 var(--dsw-alias-*)。
-   夜(暗)高光更刃、纹理更显；昼(亮)高光收敛、纹理近乎哑。reduced-motion 去位移留状态。 */
+/* 旧版控件使用宿主令牌，预留暗色和亮色的不同对比度。 */
 
-/* ── ① 面板卡片 .ofm_panel / .ofm_card ─────────────────────────── */
-/* 双基底：拉丝细纹(repeating-linear-gradient)垫底，实体色覆盖在上，从边缘隐约透出拉丝感 */
+/* 面板和卡片的边缘纹理。 */
+
 .ofm_root .ofm_panel{
   background:
     repeating-linear-gradient(115deg, rgb(255 255 255 / 4.5%) 0 1px, transparent 1px 2.5px) padding-box,
@@ -3153,15 +3201,15 @@ window.__ModuleLoader__.load({
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%), inset 0 -12px 24px -16px rgb(0 0 0 / 14%) !important;
   transition: transform .22s var(--ease-instrument), box-shadow .26s var(--ease-instrument), border-color .2s var(--ease-instrument) !important;
 }
-/* hover：kinetic tension —— 位移压浅(-1px)，去掉外投影，靠边色提亮+高光增强传递"浮起" */
+
 .ofm_root .ofm_card:hover{
   transform: translateY(-1px) !important;
   border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 58%, var(--dsw-alias-border-l2)) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 11%), inset 0 -12px 24px -16px rgb(0 0 0 / 10%) !important;
 }
 
-/* ── ② 按钮 .ofm_btn ─────────────────────────── */
-/* kinetic tension：外壳 active 陷落(scale .985)，内部 ::after 扫光条反向滑过形成"外陷内顶" */
+/* 按钮按下快于释放。 */
+
 .ofm_root .ofm_btn{
   position: relative !important;
   overflow: hidden !important;
@@ -3178,7 +3226,7 @@ window.__ModuleLoader__.load({
   transition: left .5s var(--ease-instrument) !important;
   pointer-events: none !important;
 }
-/* hover：扫光滑过（exit slower than press）；去掉原外投影，仅留顶部高光 */
+
 .ofm_root .ofm_btn:hover:not(:disabled){
   transform: translateY(-1px) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%) !important;
@@ -3186,13 +3234,13 @@ window.__ModuleLoader__.load({
 .ofm_root .ofm_btn:hover:not(:disabled)::after{
   left: 118% !important;
 }
-/* active：快速陷落(.09s) + 内阴影加深=物理按压；松开靠 --ease-settle 回弹 */
+
 .ofm_root .ofm_btn:active:not(:disabled){
   transform: scale(.985) !important;
   transition-duration: .09s !important;
   box-shadow: inset 0 2px 5px rgb(0 0 0 / 14%), inset 0 1px 0 rgb(255 255 255 / 3%) !important;
 }
-/* primary 按钮保留主色渐变，仅把外投影换成更克制的内高光+轻凹槽 */
+
 .ofm_root .ofm_btn.primary{
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%), inset 0 -10px 18px -12px rgb(0 0 0 / 24%) !important;
 }
@@ -3200,8 +3248,8 @@ window.__ModuleLoader__.load({
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 26%), inset 0 -10px 18px -12px rgb(0 0 0 / 18%) !important;
 }
 
-/* ── ③ 表格行 hover .ofm_table tbody tr ─────────────────────────── */
-/* 行首 2px 主色竖条用 transform:scaleY 展开(不触发布局)；exit(.12s) 比 entrance(.16s) 快 */
+/* 仅数据表格展示行首状态线。 */
+
 .ofm_root .ofm_table tbody tr{
   transition: background .16s var(--ease-instrument) !important;
 }
@@ -3224,11 +3272,11 @@ window.__ModuleLoader__.load({
   transform: scaleY(1) !important;
   opacity: 1 !important;
 }
-/* 数字列表针走格感：tabular-nums + pl5-tick 机械顿挫(steps) */
+/* 表格数字采用等宽数字，避免数值变化时跳动。 */
 .ofm_root .ofm_table td{
   font-variant-numeric: tabular-nums !important;
 }
-/* 表针走格：离散百分比快照模拟 steps 顿挫——同值连帧=停格，瞬间跳格=机械感；@keyframes 里用不了 steps() 函数，用帧堆出来 */
+/* 离散关键帧模拟分步变化。 */
 @keyframes pl5-tick{
   0%,24%{ transform: translateY(0); }
   25%,54%{ transform: translateY(-1.5px); }
@@ -3236,7 +3284,7 @@ window.__ModuleLoader__.load({
   80%,100%{ transform: translateY(0); }
 }
 
-/* ── 昼(not-dark)收敛：高光更哑、拉丝更隐、回弹更小 ─────────────── */
+/* 亮色模式减弱高光。 */
 @media not (prefers-color-scheme: dark){
   .ofm_root .ofm_panel,
   .ofm_root .ofm_card{
@@ -3266,9 +3314,9 @@ window.__ModuleLoader__.load({
   }
 }
 
-/* ── reduced-motion 降级：去位移/回弹/扫光/顿挫，保留颜色与不透明度反馈 ── */
+/* 减少动态效果时保留状态反馈。 */
 @media (prefers-reduced-motion: reduce){
-  /* 统一过渡降级：所有交互件只留颜色/不透明度反馈，去位移 */
+
   .ofm_root .ofm_card,
   .ofm_root .ofm_panel,
   .ofm_root .ofm_btn,
@@ -3284,7 +3332,7 @@ window.__ModuleLoader__.load({
   .ofm_root .ofm_chanlogo{
     transition: border-color .12s ease, background .12s ease, box-shadow .12s ease, opacity .12s ease, color .12s ease !important;
   }
-  /* 去位移/回弹/陷落 */
+
   .ofm_root .ofm_card:hover,
   .ofm_root .ofm_btn:hover:not(:disabled),
   .ofm_root .ofm_btn:active:not(:disabled),
@@ -3295,29 +3343,29 @@ window.__ModuleLoader__.load({
   .ofm_root .ofm_chan:hover .ofm_chanlogo{
     transform: none !important;
   }
-  /* 开关捏扁还原 */
+
   .ofm_root .ofm_switch:active i::after{
     width: 14px !important;
   }
-  /* 扫光条砍掉 */
+
   .ofm_root .ofm_btn::after,
   .ofm_root .ofm_starbtn::after{
     content: none !important;
   }
-  /* 呼吸灯停跳，但保留颜色状态 */
+
   .ofm_root .ofm_dot.ok{
     animation: none !important;
     opacity: 1 !important;
   }
-  /* 表针走格动画停走，但保留数字本身 */
+
   .ofm_root .ofm_kpi:hover .ofm_kpivalue,
   .ofm_root .ofm_stat:hover b{
     animation: none !important;
   }
 }
 
-/* ── ④ 输入框 .ofm_input：仪器凹槽手感 ─────────────────────────── */
-/* 常态凹槽(inset 顶高光+底内阴影)；focus 时凹槽不动，只换边色+外发光，像仪器被点亮 */
+/* 输入控件与状态徽章。 */
+
 .ofm_root .ofm_input{
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 6%), inset 0 2px 6px -2px rgb(0 0 0 / 10%) !important;
   transition: border-color .18s var(--ease-instrument), box-shadow .2s var(--ease-instrument), background .18s var(--ease-instrument) !important;
@@ -3330,8 +3378,6 @@ window.__ModuleLoader__.load({
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 6%), inset 0 2px 6px -2px rgb(0 0 0 / 8%), 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent) !important;
 }
 
-/* ── ⑤ 开关 .ofm_switch：spring 滑块阻尼 ─────────────────────────── */
-/* 滑块用 --ease-settle 带回弹；按下时滑块变宽=被"捏扁"，松开回弹归位 */
 .ofm_root .ofm_switch i{
   box-shadow: inset 0 1px 3px rgb(0 0 0 / 10%), inset 0 -1px 0 rgb(255 255 255 / 4%) !important;
   transition: background .22s var(--ease-instrument), border-color .22s var(--ease-instrument), box-shadow .22s var(--ease-instrument) !important;
@@ -3351,8 +3397,6 @@ window.__ModuleLoader__.load({
   width: 17px !important;
 }
 
-/* ── ⑥ 徽章/药丸/标签 .ofm_badge/.ofm_pill/.ofm_tag/.ofm_chantag/.ofm_chip ── */
-/* 统一加顶部发丝高光；状态色只用 color-mix 调透明度，不换色相 */
 .ofm_root .ofm_pill,
 .ofm_root .ofm_tag,
 .ofm_root .ofm_chip,
@@ -3364,7 +3408,7 @@ window.__ModuleLoader__.load({
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 6%) !important;
   transition: border-color .2s var(--ease-instrument), color .2s var(--ease-instrument), background .2s var(--ease-instrument) !important;
 }
-/* 状态点呼吸灯保留，但改成 pl5- 前缀、机械顿挫更明显的两拍节奏 */
+
 @keyframes pl5-dot-breathe{
   0%,100%{ opacity:1; }
   50%{ opacity:.45; }
@@ -3372,7 +3416,7 @@ window.__ModuleLoader__.load({
 .ofm_root .ofm_dot.ok{
   animation: pl5-dot-breathe 2.4s cubic-bezier(.4,0,.6,1) infinite !important;
 }
-/* 分段控件选中块：加顶部高光，按下时微微陷落 */
+
 .ofm_root .ofm_seg button[aria-pressed="true"]{
   box-shadow: 0 1px 3px rgb(0 0 0 / 10%), inset 0 1px 0 rgb(255 255 255 / 8%) !important;
   transition: color .18s var(--ease-instrument), background .18s var(--ease-instrument), box-shadow .2s var(--ease-settle) !important;
@@ -3381,8 +3425,8 @@ window.__ModuleLoader__.load({
   transform: scale(.97) !important;
 }
 
-/* ── ⑦ 原生件接管：滚动条 / selection / caret / 聚焦环 ─────────────── */
-/* 滚动条：仪器滑轨——thumb 加顶部高光与底部凹槽，hover 时轻微增亮 */
+/* 原生滚动条、选区、光标和焦点。 */
+
 .ofm_root ::-webkit-scrollbar-thumb{
   background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 30%, transparent) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%), inset 0 -1px 0 rgb(0 0 0 / 10%) !important;
@@ -3391,15 +3435,15 @@ window.__ModuleLoader__.load({
 .ofm_root ::-webkit-scrollbar-thumb:hover{
   background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 48%, transparent) !important;
 }
-/* 文本选择：主色薄涂，昼模式再淡一点避免刺眼 */
+
 .ofm_root ::selection{
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 20%, transparent) !important;
 }
-/* 光标：跟随主色 */
+
 .ofm_root input, .ofm_root textarea{
   caret-color: var(--dsw-alias-state-business-primary) !important;
 }
-/* 聚焦环：仪器刻度环——细环+外晕，用 --ease-instrument 淡入 */
+
 .ofm_root :focus-visible{
   outline: 2px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 72%, transparent) !important;
   outline-offset: 2px !important;
@@ -3407,8 +3451,8 @@ window.__ModuleLoader__.load({
   transition: none !important;
 }
 
-/* ── ⑧【师傅批改①】拉丝纹理增强：金属感要真的能摸到 ─────────────── */
-/* 夜模式 3% → 4.5%，昼模式 1.5% → 2.8%，纹理间隔收紧让拉丝更密 */
+/* 面板纹理与亮色高光。 */
+
 .ofm_root .ofm_panel{
   background:
     repeating-linear-gradient(115deg, rgb(255 255 255 / 4.5%) 0 1px, transparent 1px 2.5px) padding-box,
@@ -3433,7 +3477,6 @@ window.__ModuleLoader__.load({
   }
 }
 
-/* ── ⑧【师傅批改②】昼模式高光压暗：45-62% → 30-38%，更克制 ─────────── */
 @media not (prefers-color-scheme: dark){
   .ofm_root .ofm_panel{
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 34%), inset 0 -14px 28px -18px rgb(0 0 0 / 6%) !important;
@@ -3462,9 +3505,7 @@ window.__ModuleLoader__.load({
   }
 }
 
-/* ── ⑧【师傅批改③】表格竖条语言统一：所有表格行 hover 都带主色竖条 ── */
-/* .ofm_newsbody table 是内容型表格，保持朴素；仅给数据表 .ofm_table 统一竖条。
-   同时把 .ofm_kvc / .ofm_stat 等"类表格"卡片也纳入 hover 微提亮，保持语言一致 */
+/* 只装饰数据表，不影响公告正文中的表格。 */
 .ofm_root .ofm_stat,
 .ofm_root .ofm_kvc{
   transition: border-color .2s var(--ease-instrument), box-shadow .22s var(--ease-instrument), transform .2s var(--ease-settle) !important;
@@ -3476,7 +3517,7 @@ window.__ModuleLoader__.load({
   transform: translateY(-1px) !important;
 }
 
-/* ── ⑩【返工·收编租界】星按钮/导航标/渠道标 全部听宿主变量 ─────────────── */
+/* 独立按钮和渠道标记沿用宿主色。 */
 .ofm_root .ofm_starbtn{
   transition: transform .16s var(--ease-settle), box-shadow .2s var(--ease-instrument), color .2s var(--ease-instrument), background .2s var(--ease-instrument) !important;
 }
@@ -3488,11 +3529,11 @@ window.__ModuleLoader__.load({
 .ofm_root .ofm_starbtn:active{
   transform: scale(.97) !important;
 }
-/* 扫光条改走 --ease-instrument，与 .ofm_btn 同语言 */
+
 .ofm_root .ofm_starbtn::after{
   transition: left .5s var(--ease-instrument) !important;
 }
-/* 渠道标：--chan-accent 兜底本来就是宿主变量，收编写死的 #fff / #101828，外投影换内高光 */
+
 .ofm_root .ofm_chanlogo{
   color: var(--dsw-alias-label-on-accent, #fff) !important;
   background: linear-gradient(150deg, var(--chan-accent, var(--dsw-alias-state-business-primary)), color-mix(in srgb, var(--chan-accent, var(--dsw-alias-state-business-primary)) 52%, var(--dsw-alias-bg-layer-3))) !important;
@@ -3503,21 +3544,19 @@ window.__ModuleLoader__.load({
   transform: scale(1.05) rotate(-2deg) !important;
 }
 
-/* ── ⑩【返工·收编 SEASON 落地件】色板/选中 chip/渠道卡顶条 ─────────────── */
-/* SEASON 数组在 JS(L1663) 里、靠内联 style 注入，CSS 改不了值；
-   收编它落地的元素，让质感听宿主：色板加高光、chip 选中不再花、渠道卡顶条收敛 */
+/* 色板由 SEASON 写入，选中态在此覆盖。 */
 .ofm_root .ofm_swatch{
   border-radius: 3px !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 30%), inset 0 -1px 0 rgb(0 0 0 / 16%) !important;
 }
-/* chip 选中态：JS 注入彩色背景，这里压回宿主语言——主色薄涂+主色边，去掉杂色 */
+
 .ofm_root .ofm_chip[aria-pressed="true"]{
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent) !important;
   border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 55%, transparent) !important;
   color: var(--dsw-alias-state-business-primary) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%) !important;
 }
-/* 渠道卡顶条(::before 用 --chan-accent)：收敛高度与发光，听宿主凹槽语言 */
+
 .ofm_root .ofm_chan::before{
   height: 2px !important;
   box-shadow: 0 1px 0 rgb(255 255 255 / 6%) !important;
@@ -3527,8 +3566,8 @@ window.__ModuleLoader__.load({
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 7%) !important;
 }
 
-/* ── ⑩【返工·接上 pl5-tick】KPI/统计数字获得表针走格感 ─────────────── */
-/* 挂到 KPI 大数字与统计卡数字：hover 时数字以机械顿挫走一格，模拟仪表指针跳动 */
+/* KPI 和统计值复用数字动画。 */
+
 .ofm_root .ofm_kpivalue,
 .ofm_root .ofm_stat b{
   display: inline-block !important;
@@ -3537,7 +3576,6 @@ window.__ModuleLoader__.load({
 .ofm_root .ofm_stat:hover b{
   animation: pl5-tick .34s var(--ease-instrument) 1 !important;
 }
-/* ==== V5 INSTRUMENT END ==== */
 /* ── 聚合渠道 / 省 Token / 路由：新页面的表面 ─────────────────────────────
    动效一律走 150–250ms 的短过渡，不弹跳；reduced-motion 下由文件末尾的
    媒体查询整体关掉。ofm_rise 用 backwards 而不是 both：动画结束后元素回到
@@ -3633,9 +3671,7 @@ window.__ModuleLoader__.load({
  .ofm_root *,.ofm_root *::before,.ofm_root *::after{animation:none!important;transition:none!important}
 }
 
-.ofm_root.ofm_shell{width:100%;min-width:0;letter-spacing:0}
-.ofm_workspace{min-width:0;max-width:100%;overflow-wrap:anywhere}
-.ofm_workspace>.ofm_page{min-width:0;width:100%}
+.ofm_root.ofm_shell{letter-spacing:0}
 .ofm_modelworkspace{min-width:0;gap:12px}
 .ofm_workspaceview{min-width:0;animation:ofm_workspaceview_in .28s ease}
 .ofm_workspaceview[hidden]{display:none}
@@ -3697,7 +3733,7 @@ window.__ModuleLoader__.load({
 .ofm_subwindow progress{transition:opacity .3s ease}
 .ofm_shell .ofm_grid{grid-template-columns:repeat(auto-fill,minmax(min(252px,100%),1fr))}
 .ofm_shell :is(input,textarea,select){max-width:100%}
-/* ── 扩展市场卡片与详情抽屉（2.8.1 新增页签，其余样式全部复用既有令牌） ── */
+/* 扩展市场复用宿主主题令牌。 */
 .ofm_extcard{gap:10px;padding-left:17px}
 .ofm_extcard::before{content:"";position:absolute;left:6px;top:13px;bottom:13px;width:3px;border-radius:999px;background:var(--dsw-alias-state-business-primary);opacity:.75;transition:opacity .2s var(--ease-instrument)}
 .ofm_extcard.channel::before{background:linear-gradient(180deg,var(--dsw-alias-state-business-primary),color-mix(in srgb,var(--dsw-alias-state-business-primary) 30%,transparent))}
@@ -3758,7 +3794,6 @@ window.__ModuleLoader__.load({
 /* 封面淡入：字节到位前不占住卡片顶部的视觉重量 */
 .ofm_extcover img{opacity:0;transition:opacity .45s var(--ease-instrument)}
 .ofm_extcover img.ofm_loaded{opacity:1}
-/* ── 反馈与许愿 ──────────────────────────────────────────────────────────── */
 /* 设备码：等宽大字号 + 字距，用户要照着念到另一个窗口里 */
 .ofm_fbcode{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .ofm_fbcodeval{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:26px;font-weight:700;letter-spacing:.16em;line-height:1.2;padding:10px 16px;border-radius:12px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 70%,transparent);color:var(--dsw-alias-label-primary);user-select:all}
@@ -3855,10 +3890,9 @@ window.__ModuleLoader__.load({
   padding:var(--s-2) var(--s-4);background:var(--bg-1);border-block-end:1px solid var(--line-2);
   border-radius:var(--r-3) var(--r-3) 0 0;position:sticky;inset-block-start:0;z-index:var(--z-sticky);
 }
-.ofm_brand{display:inline-flex;align-items:center;gap:var(--s-2);font:var(--type-h3)}
+.ofm_brand{display:inline-flex;align-items:center;font:var(--type-h3)}
 .ofm_brand svg{box-sizing:content-box;padding:var(--s-1);border-radius:var(--r-2);background:var(--accent-soft);color:var(--accent)}
 .ofm_toptrail{min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--s-2);color:var(--fg-2);font:var(--type-compact);overflow-wrap:anywhere}
-.ofm_toptrail strong{color:var(--fg-0);font-weight:550}
 .ofm_toptools{display:flex;align-items:center;gap:var(--s-2);margin-inline-start:auto}
 .ofm_effectcontrol{color:var(--fg-2)}
 .ofm_navtoggle{display:contents}
@@ -3885,7 +3919,6 @@ window.__ModuleLoader__.load({
 .ofm_shell .ofm_hero::before{content:none}
 .ofm_shell .ofm_pagetitle h2{background:none;-webkit-text-fill-color:currentColor;color:var(--fg-0);font:var(--type-h2)}
 .ofm_shell :is(.ofm_card,.ofm_kpi,.ofm_chan){box-shadow:none}
-.ofm_shell :is(.ofm_card,.ofm_kpi,.ofm_chan):hover{box-shadow:none;transform:none}
 .ofm_shell .ofm_two{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
 .ofm_shell :is(.ofm_row,.ofm_enginetools){flex-wrap:wrap;min-width:0}
 .ofm_shell :is(.ofm_btn,.ofm_starbtn,.ofm_switch,.ofm_engineicon,.ofm_minibtn,.ofm_perfmore){min-block-size:var(--tap);min-inline-size:var(--tap)}
@@ -3905,7 +3938,6 @@ window.__ModuleLoader__.load({
 .ofm_statusband{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0;border-block:1px solid var(--line-2)}
 .ofm_statusband>div{min-width:0;padding:var(--s-4);border-inline-start:1px solid var(--line-1)}
 .ofm_statusband>div:first-child{border-inline-start:0;padding-inline-start:0}
-.ofm_statusband dt{font:var(--type-label);color:var(--fg-2)}
 .ofm_statusband dd{margin:var(--s-1) 0 0;font:var(--type-h3);font-variant-numeric:tabular-nums}
 .ofm_usageview{display:grid;gap:var(--s-5);padding:var(--s-5);background:var(--bg-2);border:1px solid var(--line-2);border-radius:var(--r-3)}
 .ofm_usageview h2,.ofm_pagestate h2{margin:0;font:var(--type-h2)}
@@ -4521,19 +4553,38 @@ window.__ModuleLoader__.load({
 .ofm_nativerow + .ofm_nativerow{border-block-start:1px solid var(--line-1)}
 .ofm_nativerow small{grid-column:1;color:var(--fg-2);font:var(--type-label)}
 .ofm_nativerow svg{grid-column:2;grid-row:1 / span 2;color:var(--fg-2)}
-.ofm_shell[data-page=channels] .ofm_directory{
-  grid-template-columns:repeat(auto-fit,minmax(min(212px,100%),1fr));gap:var(--s-3);
-}
 .ofm_shell .ofm_recogrid{grid-template-columns:repeat(auto-fit,minmax(min(272px,100%),1fr));gap:var(--s-3)}
-.ofm_shell[data-page=channels] .ofm_directory{align-items:start}
-.ofm_shell[data-page=channels] .ofm_directoryhero{gap:var(--s-2);padding-block-end:var(--s-3)}
-.ofm_shell[data-page=channels] .ofm_workspace>.ofm_page{gap:var(--s-3)}
-.ofm_shell[data-page=channels] .ofm_directory .ofm_chan.compact{padding:var(--s-3);gap:var(--s-2)}
-.ofm_shell[data-page=channels] .ofm_chanhead{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--s-1) var(--s-2)}
-.ofm_shell[data-page=channels] .ofm_chanlogo{grid-row:1 / span 2;inline-size:var(--s-6);block-size:var(--s-6);align-self:center}
-.ofm_shell[data-page=channels] .ofm_chanid b{font:var(--type-h3);letter-spacing:-.01em}
-.ofm_shell[data-page=channels] .ofm_chanstate{grid-column:2;justify-self:start;margin:0;font:var(--type-label)}
-.ofm_shell[data-page=channels] .ofm_chan .ofm_note{margin:0;font:var(--type-compact)}
+.ofm_connectlist,.ofm_connectdetail,.ofm_connectgroup{min-inline-size:0;display:grid;gap:var(--s-3)}
+.ofm_connectlist .ofm_providerrow{padding-inline:var(--s-2)}
+.ofm_connectlist .ofm_providerrow strong{font-weight:600}
+.ofm_connectlist .ofm_providerrow .ofm_atlasicon{color:var(--fg-2)}
+.ofm_connectpage :is(h2,h3,.ofm_pageheader p,.ofm_directorycount,.ofm_providerrow strong,.ofm_providerrow small,.ofm_providertag,dt,dd,.ofm_note,.ofm_notice strong),
+:is(.ofm_connectpage,.ofm_connectdialog) :is(.ofm_atlasfield label,.ofm_atlasbutton,.ofm_atlascontrol,.ofm_btn,.ofm_notice p),
+.ofm_connectdialog :is(h2,h3,.ofm_chanfold b){font-synthesis:none;opacity:.999;will-change:opacity}
+.ofm_connectpage>.ofm_pageheader{margin-block-end:0;padding-block-end:var(--s-3);border-block-end:1px solid var(--line-2)}
+.ofm_providerlayout[data-mode=split][data-tools=true]{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr)}
+.ofm_connectsummary{min-inline-size:0;display:grid;gap:var(--s-4)}
+.ofm_connectsummary[hidden]{display:none}
+.ofm_providerlayout[data-mode=split] .ofm_connectsummary{padding-inline-start:var(--s-4);border-inline-start:1px solid var(--line-2)}
+.ofm_connectlist .ofm_providerrow:focus-visible{outline-offset:-4px}
+.ofm_providerlayout[data-mode=page][data-selected=true]>.ofm_connectlist,
+.ofm_connectpage:has(.ofm_providerlayout[data-mode=page][data-selected=true])>.ofm_connectgroup{display:none}
+.ofm_connectdetail>div{inline-size:100%;min-inline-size:0}
+.ofm_connectdetail .ofm_chan{padding:0;background:none;border:0;border-radius:0;box-shadow:none}
+.ofm_connectdetail .ofm_chan::before{content:none}
+.ofm_connectdetail :is(.ofm_btn,.ofm_minibtn,.ofm_foldtoggle,summary),.ofm_connectgroup :is(.ofm_btn,.ofm_switch){min-block-size:40px;min-inline-size:40px}
+.ofm_connectdetail .ofm_chanmeta{flex-wrap:wrap}
+.ofm_connectdetail h2,.ofm_connectgroup h2,.ofm_connectgroup h3{font:var(--type-h2);margin:0;overflow-wrap:anywhere}
+.ofm_connectdialog .ofm_connectdetail{padding:0 var(--s-4) var(--s-4);overflow:auto;overscroll-behavior:contain}
+.ofm_connectgroup{border-block-start:1px solid var(--line-2);padding-block-start:var(--s-3)}
+.ofm_connectgroup form.ofm_connectgroup{border:0;padding-block-start:0}
+.ofm_connectgroup .ofm_note{margin:0;overflow-wrap:anywhere}
+.ofm_connectgroup .ofm_atlascontrol{max-inline-size:100%}
+.ofm_connectgroup dl{display:flex;flex-wrap:wrap;gap:var(--s-3) var(--s-5);margin:0;font-variant-numeric:tabular-nums}
+.ofm_connectgroup dt{color:var(--fg-2);font:var(--type-label)}
+.ofm_connectgroup dd{margin:var(--s-1) 0 0;font:var(--type-h2)}
+.ofm_connectgroup .ofm_notice{min-block-size:40px}
+.ofm_packagestate{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s-2);align-items:center;min-block-size:64px}
 .ofm_shell .ofm_channelinfo{border-block-start:1px solid var(--line-1);color:var(--fg-2)}
 .ofm_shell .ofm_channelinfo>summary{padding-inline:var(--s-1);color:var(--fg-1)}
 .ofm_shell .ofm_channelinfofacts{display:grid;gap:var(--s-2);padding-block-end:var(--s-2)}
@@ -5794,39 +5845,17 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ofm_tankglass' }))
     }
 
-    /**
-     * The co-paid pool snapshot, shared by the EAC page's tank and its detail
-     * panel. One hook so the page and the panel never disagree: both read the
-     * same 30-second poll. `pool === undefined` means "still loading", `null`
-     * means "the host has no lane or the gateway is dark" — the caller decides
-     * whether that is a muted line or nothing at all.
-     */
-    function usePool() {
-      const [pool, setPool] = useState(undefined)
-      const [poolError, setPoolError] = useState('')
+    function usePool(keepSnapshot = false) {
+      const read = useAsync(() => api('/pool', { timeout: 25_000 }), [], true)
       useEffect(() => {
-        let alive = true
-        // The gateway can be slow under exactly the load this panel reports;
-        // the 8s api() default would abort while the backend is still waiting.
-        const load = () => api('/pool', { timeout: 25_000 })
-          .then(data => {
-            if (!alive) return
-            setPool(data?.pool != null ? data : null)
-            setPoolError('')
-          })
-          .catch(error => {
-            if (!alive) return
-            setPool(null)
-            // The backend tags the failure with a fixed reason code; map it to
-            // readable text instead of hiding the panel in silence.
-            const code = /\(([^)]+)\)\s*$/.exec(String(error?.message ?? ''))?.[1] ?? ''
-            setPoolError(code)
-          })
-        load()
-        const timer = setInterval(load, 30_000)
-        return () => { alive = false; clearInterval(timer) }
-      }, [])
-      return { pool, poolError }
+        const timer = setInterval(read.reload, 30_000)
+        return () => clearInterval(timer)
+      }, [read.reload])
+      const hasCounts = read.data?.pool != null || keepSnapshot && [read.data?.inflight, read.data?.active24h].some(Number.isFinite)
+      const pool = read.status === 'error' && !keepSnapshot ? null
+        : hasCounts ? read.data : read.status === 'loading' ? undefined : null
+      const poolError = /\(([^)]+)\)\s*$/.exec(read.error)?.[1] ?? ''
+      return { pool, poolError, read }
     }
 
     /** The pool's load verdict and the numbers behind it, from one snapshot. */
@@ -5901,7 +5930,8 @@ window.__ModuleLoader__.load({
     }
     function eacReason(t, code, status) {
       if (status === 404) return t('eac.reasonEndpointMissing')
-      if (status === 401 || status === 403) return t('eac.reasonDenied')
+      if (status === 401) return t('atlas.sessionHint')
+      if (status === 403) return t('eac.reasonDenied')
       const reason = String(code ?? '')
       if (/^gateway-http-\d{3}$/.test(reason)) return t('eac.reasonGateway').replace('{code}', reason.slice(-3))
       return ({
@@ -5965,7 +5995,8 @@ window.__ModuleLoader__.load({
       }
       const fail = (error, fallback = 'unreachable') => {
         const raw = String(error?.message ?? error ?? '').trim()
-        setActionError({ code: raw === '' ? fallback : raw, status: Number.isInteger(error?.status) ? error.status : undefined })
+        setActionError({ code: raw === '' ? fallback : raw, status: Number.isInteger(error?.status) ? error.status : undefined,
+          logout: operation.current?.action === 'logout' })
       }
       const refresh = useCallback(() => {
         if (suspended) return
@@ -6065,7 +6096,7 @@ window.__ModuleLoader__.load({
         } catch (error) {
           if (!operationCurrent(op) || request !== attempt.current) return
           setNotice(t('eac.cancelFailed'))
-          setActionError({ code: String(error?.message ?? 'cancelled-unconfirmed'), status: error?.status })
+          setActionError({ code: String(error?.message ?? 'cancelled-unconfirmed'), status: error?.status, cancelled: true })
           updatePending({ ...currentPending })
         } finally { finish(op) }
       }
@@ -6107,12 +6138,12 @@ window.__ModuleLoader__.load({
     }
 
     function EacAuth(props) {
-      const { t, auth, state, eacLogin } = props
+      const { t, auth, state, eacLogin, disconnected } = props
       const { busy, notice, noticeMeta, actionError, pending, copied, setCopied, refresh, login, logout, cancel, check } = eacLogin
       const needsStar = pending !== null && noticeMeta?.kind === 'unstarred'
       const receipt = React.useId()
       const view = eacStatusView(t, auth, state)
-      const retry = h(Button, { variant: 'secondary', disabled: state?.status === 'loading', busy: state?.status === 'loading', onClick: refresh },
+      const retry = h(Button, { disabled: disconnected || state?.status === 'loading', busy: state?.status === 'loading', onClick: refresh },
         state?.status === 'loading' ? t('eac.stateLoading') : t('eac.retryStatus'))
       if (view.kind === 'loading') return h('p', { className: 'ofm_note', role: 'status' }, t('eac.stateLoading'))
       if (view.kind === 'error') {
@@ -6131,7 +6162,7 @@ window.__ModuleLoader__.load({
       }
       if (view.kind === 'unavailable') return h('p', { className: 'ofm_note' }, t('eac.noLane'))
       const repo = auth.repo !== undefined && auth.repo !== '' ? auth.repo : 'Ebony-Vinyl/dsh-our-free-model'
-      const loginButton = h(Button, { kind: 'primary', disabled: busy || pending !== null, onClick: login,
+      const loginButton = h(Button, { kind: 'primary', disabled: disconnected || busy || pending !== null, onClick: login,
         'aria-label': busy ? t('eac.starting') : t('eac.login') },
         h(StableButtonLabel, { active: busy, idle: t('eac.login'), busy: t('eac.starting') }))
       return h(Fragment, null,
@@ -6145,30 +6176,30 @@ window.__ModuleLoader__.load({
         auth.authorized === true
           ? h('div', { className: 'ofm_row' },
             h('span', { className: 'ofm_note' }, t('eac.loggedIn').replace('{login}', auth.login !== '' && auth.login !== undefined ? auth.login : '—').replace('{when}', ago(auth.lastCheck, t.locale))),
-            h(Button, { disabled: busy, onClick: refresh }, t('eac.recheck')),
-            h(Button, { disabled: busy, onClick: logout }, t('eac.logout')))
+            h(Button, { disabled: disconnected || busy, onClick: refresh }, t('eac.recheck')),
+            h(Button, { disabled: disconnected || busy, onClick: logout }, t('eac.logout')))
           : h('div', { className: 'ofm_row ofm_eacsteps' },
             needsStar ? h('a', { className: 'ofm_atlasbutton', 'data-variant': 'primary', 'aria-current': 'step',
               href: 'https://github.com/' + repo.replace(/^https?:\/\/github\.com\//, ''), target: '_blank', rel: 'noreferrer noopener' }, t('eac.starAction')) : loginButton,
-            needsStar ? h(AtlasButton, { variant: 'secondary', busy, onClick: check, 'aria-describedby': receipt }, t('eac.checkAfterStar'))
+            needsStar ? h(AtlasButton, { variant: 'secondary', busy, disabled: disconnected, onClick: check, 'aria-describedby': receipt }, t('eac.checkAfterStar'))
               : h(StarButton, { t, repo, label: t('eac.starAction') })),
         pending !== null
           ? h('div', { className: 'ofm_callout' },
             h('div', null,
               h('div', null, t('eac.waiting')),
-              h(Button, { kind: 'ghost', disabled: busy, onClick: cancel }, t('eac.cancel')),
+              h(Button, { kind: 'ghost', disabled: disconnected || busy, onClick: cancel }, t('eac.cancel')),
               h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 } },
                 h('a', { href: pending.url, target: '_blank', rel: 'noreferrer noopener', className: 'ofm_mono', style: { padding: '4px 8px', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, pending.url),
                 h(Button, { kind: 'ghost', onClick: () => copy(pending.url, ok => { if (ok) { setCopied(true); setTimeout(() => setCopied(false), 1600) } }) }, copied ? t('eac.copied') : t('eac.copy')))))
           : null,
         actionError !== null ? h('div', { className: 'ofm_callout ofm_error', role: 'alert', 'aria-live': 'assertive' },
           h('div', null,
-            h('h3', null, t('eac.startFailedTitle')),
-            h('p', null, eacReason(t, actionError.code, actionError.status) + '。' + t('eac.startFailedNext')),
+            h('h3', null, actionError.cancelled ? t('eac.cancelFailed') : actionError.logout ? t('connect.actionError') : t('eac.startFailedTitle')),
+            h('p', null, eacReason(t, actionError.code, actionError.status) + (actionError.cancelled || actionError.logout ? '' : '。' + t('eac.startFailedNext'))),
             h('details', { className: 'ofm_diagnostics' },
               h('summary', null, t('eac.diagnostics')),
               h('code', { 'data-ofm-code': eacDiagnostic(actionError.code, actionError.status) }, eacDiagnostic(actionError.code, actionError.status))))) : null,
-        notice !== '' ? h('p', { id: receipt, className: 'ofm_note', role: 'status' },
+        notice !== '' && !actionError?.cancelled ? h('p', { id: receipt, className: 'ofm_note', role: 'status' },
           noticeMeta?.kind === 'pollFailed' ? t('eac.pollFailed').replace('{reason}', eacReason(t, noticeMeta.code, noticeMeta.status)) : notice) : null)
     }
 
@@ -7368,13 +7399,6 @@ window.__ModuleLoader__.load({
     // vendor/channel-pack/NOTICE.md) — the same artwork users know from those
     // products, embedded so no network fetch is involved. Channels without an
     // entry fall back to their two-letter tile.
-    const CHANNEL_ICONS = {
-      'qodercn': 'data:image/webp;base64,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',
-      'qoder': 'data:image/webp;base64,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',
-      'cline': 'data:image/webp;base64,UklGRuQIAABXRUJQVlA4TNgIAAAvL8ALEA04aCPJkVR197H6+ROOECL6PwH89zzhxTg4lmIHBSUVQL5L/XDftNsbb1FNmgBtcvK23tS2dsjXA1e1bavKQmLQPxEBNr7Hc39X3h9WgSDbpjnB/AmPQSBpY/+UD3JG/ycA/vX57i4KL2gAgI4ixhcIGFNhAExBwBQEYMIYgArxMWA2AI6YKwsdHbBxAgACCYAOIeCj6Fjo6GICdwCgiEjTIcMgcKcB4IxxunQx0FEAAFChkoQQUuDtV48lZtsUSXIisjILBpbMzMy+MsPVPjHbJ4YT35lOzIxX5tMyMzPvdrenZqoqMyNM2b23vb4rc0VJYYZQOY0DdShzyQrJ3GU5zHaXmdmlMTNLBJI2rn/nX5Jk26Ztjbn2OefZft+2VfSv/h6wQ78FvxO27ZJt2+fdu/dekGttW9TcEeIJDqspIdYAHcySGuLudbBkmSWHNmiAEuKyxWUmQCDgROTDbXdW9VqHJTlVWmxT0ao4kcqChAcdEoFOKqCDAnn0qlwnyyJkIhYRJnV5IPHfkN8eboET5hk25g8y5XRWW7Ml765BrKEDHk2SIw0QQy8HSCBNkEGS2iGSBs231NPL5Jdnfjy/sOfY4ECj6dHvaR9ed70MxJABkEAKUAniyAMk4SuCwG+n9ig5PoQfHoOrQ2prfHEBX9zbpNMDjLTaFGYCID6yBHjdu/EdP1HTywouJlmwmP9kBBOiuxmqZleygKoVaVN4yO6hhE7A4ryFGMyhXtrSZS9wGlWtzmK+M5guuQCCEXciAHSkcJ9ya1c5nddDTcnfz/HXioz65cOhR5CXn8Pf89dStYick0TcPqDI2T5PHV73nwRMgDCqHSGVw2Pv7Ycq8/NZYfWVkvyW35KD4Pg5QO43ydS422p6VKe4PeCm32xGsKY/pimkxESJButoJ9PpTLl+iPJ0Hg+HB7l97wZUyMvfmSdBct7CUb+jTZ7G/LqTYfSQ4X5KR7rDYq0frPvtVwAFTTQf7qOitt61FLuAI02SZxkjNMz6Tsng2D/C8tq8XHFEx/c1nOkjTtYokIJNdYlU4rsPohILG/9fdBwlOcWAOLLAYG+PbeuS7VwCSLD7+aUs+5W53S+SCE4TQArOaI6zWQYc0PtoUXuxEpPf/t2N/9PN32Tq5GLcciX4+Vu20OblJ3XzzKngCjKA1bC96POnM9P5vpUI8fFyFQYR03qsFK3KN6fTj5McGZnpG03q3C242xUEN3CEnHhywU0qOYIP7njRjb7NsTDbN8v1+/gUJk2+WaTPKhhBvJnxgrt8q2xen2aRvPmDGzjHS3uvOe/HyxUuxz1BMOMdC+Ci59UiJUVgcVaJWKZVpyy/yGTwaSeCc4D3KPBjfaSCUwX+R9dYQqsQFXV4MFIcuJGjW/5FkujyB8dLebo6eK84n2cqFy+PURQiAuMMQVHGA+fo4sAvlpKMxm4tPYdfO/Fecb7UF8/ESeKsGeQIirKQK5T216/LIZegk78sykzQ3M6fcFQ1kQR1eUP4+VH/b5dXxLOuYkqV0Qk5k6uoBz/GROQrRR0FLPSbvjvQbZzjo96gkq99+smf8OjjltvlhW8Iv14Kc59wy+92p8/3lPdzS3/54Fm53x7ANUGAsZaUKXo5QMd/O9gnU7t+G12k+VqgC0YyOZCMWnC0hqAviojj6De1YXSgNu51QyE7c+ZW/ZTLduDaBVYAKFmRliWij4mgJNs5oO2XKzTDVa3XDPrBYMnKOytAXoJKhmECsPhxzbVeuQRc3V4t2bYqFbWNyEQ8KvpKKkgL2N0dc364gOimcD5Yo41S0IzIybnB/wZDcYSy7CI4vApLKskUVmlz0X47TLA3WSPrVLARtAVFPwQJq/3FqRVShdW1yZS04DtMpExejE6WdFBc6bGU6lDMx8fyiZTsV7C7ThVi4UtFMYFwTots56qnkqe8MNRMCOIiOWcCgTyUPU/Pl8OheBKJnvvKQ41LBOe3EBAfRQkBs1K3C1huR7c9kswy68LrnDgiGZLkRAc52ZDnSkz35eVQ30WS3ck9TfKfC5lvU32AJFdUl8SSDRNO+/n2d8XuHXFfLxzoj3XDj0akrWk72Fxwaq3ymzyx8RGp3eo7zKidrxHTMs+85ujX7vZIMueyxWk/x1QnH5pULkVSyDJBloGcO03rnNoydkc/GX1ohnNWuGxYqaJVpkOiowbRG+aqba5HE96wKO/2FH3utJY6rVXSkHFOJwLilBVVKEMQBKeBFUYwMqVgXpdWSLQwvx4Cn64AcyQP+qJyfmzfYde+28BJRTEWGGsdgCYKBKOZ1+WMwTLpgg19cTf0GEzfYKnKi6LkmjiL6TsQx/DjUoBj4ryzBk26ED4+VADWWGMGMSZFDWGw8S8umO5fyIgfSoEgk7VMHPBSwSyaORiMo7s+H+372jUoqlX8dwLGfbS3wgC2Z2JNyRNVaQAyUBjwiSQRbcVR02dVPzj66/zyyv+izeKtwuc5xViR42RmW6bNvuQuxw7+qlayAtYyocukC+jwoZbsBf7bl1mpU12347zU7VkbyfMV9FV0V3scrujliC0xvDw5juuLHe3T8ofiPAuVZNzQ6fw2+Mg/+9aYCu93eqeIWQteUhwaEkIKNlM7yn2zPtNcIIKh5MAacD4QMZvqd0qzxUopSSDAKNHs3Nx987j/z+Xly6vKDTXSCmuDCPFlOgkS4uNLRIdMvLpAIvoxEN/lpC+OSe3oQL/++LOFj92Dwjw4NhrtYlXJYZgCySUNFvPbqaVykAdL8ujHYN6QJjYLtp0QY1mrPrqW45jvnW1QF5MjqJXJ4T8xtmcx1vUNE6yh5zDWW4CYlvXH5DnA/C8NO2tJZ6l9vFx/uQWMBTABZ+zaHtZMwI42ffpp1Dx6rg1Y8JOM5w/RdtpEM5V221IsIS0bi6OXVADrGFsDOFtX6deEeRL9htSp9rd7FTdwQj7NuFNhbTaS5lVpxqbAqkL0swSBuDgN41EYoe/0lVWQ6Vh8q4HBsvhfFm87m+5qTjtcAyceAQ==',
-      'raccoon': 'data:image/webp;base64,UklGRvIEAABXRUJQVlA4TOUEAAAvL8ALEBWDgrZtmIQ/7ErdQRARE0AvqBitNVD5QZqhGEbtqNo2VemfF73yoiPMj6wnAxaCJRHukj0d3K3EBGBFEDJoJAFBkf+jEUjauP6df7etra3N/1v6jQO49QjMDLV7ql16DYZgl3XSJZNEqZjFwG0jRe4x89wb5NjWdmzPVP78iFPZtW2bnVHatu1kCJ7Cb8e2+YTP+yYDSZXKGoLuLuiNNxiDvyFE7X316ZzqrTIB3lHH3k4mwG99DNy2jaP9/7G9kqbHGjtsI0mReujpYJn38g/zndS2rVqP670A/L767vvvSWMmSkIB8MyhyG3bht3z5Ff4DkoVIN6eOm43CQxEUEENS9jsVeCkwNGkpLVtHoMCu7sKLCB+tSKFgx1c4e+QyfRoPVcFergEx2yhOJkpMFcggnN+aZVGYMI7COQBukERCMcgEjjkgUYQBqGAbzST8jf+osBNF5TKW8Y7TWCqFREo45OKAqV0CpwrANU8/VMFXhq/fHGvm3tZ3Mvm8H5m+XyeITgcvmk0CtxLBlRzQH5VM1oCQIkZzQeWb0vJGQHudRklplHgXQZTzQGVAn/NAiBGm1A2vC0nB/4fne6h0/3ZuLHn/RknxjwO0fMeOp2fjRs3Dvzf5n9kS9kIKFqb5kM0q4rgqghcxSlGUyGcPbMhhWdCAICYbcSbQe8jVpsAAI5CHp36Vn4FyaxiXfRxzU/V9/84OQuS3xMAgEfZALiXFQDEvT4A5PNs+8m+780QrYUNb7+nn1kAItQNIBEiIK9n29ngaTNLJLcXIEsS9MGjbu7lIRaRiwjW6a0AKI9lM2EGkeOWyetyWwESq0wECz5SazkklHRUYanuJRuVgGqt24a1AJDbspkQfXth5szlhSVCUsCzqWJlZkCUdDSfFMDjYMlGQ7RzqkhBz9zLAzYcuTxx6gsjZy7LbAFIIIRH4ySYmX8ltQ44LbYFwJHTkxkQ0y4CLfU8p2ckYosIgOSjmSB20jlL4HR+Gy+WvDe22LZYlhCyezJDxHTxgp/nsAwiIh5lWSaVFRPFuPiM3NrD5VY3t7at5IPJrbPFtiwQAdm8mA4xf1ZlOUSiFSCNFZPEmJusCwBXo31hvpJqNCIiQhbBVXU55kpGRGKQ3orJYszMnc8hcp0RqS2dzoGZeSIsyRhEnxBKTs88J/fi9skgkxdTYayVybBJMF6m0z55lk1ELFsEcdoUmopflIObnpPgNPHaoElp1XQRNi/tzuE05fIsrVVa9yroGeZVmqjwF8wckip+G0TkTtnw2FyrfRHK69m6ChEtE7cNwc/wUk9VFFzLYUia+H0QEc+69Tpfpprtm4WCHm3vc3+86kNE4vXhqHmuysL1HIam+i+C013PwUTjfRH3uhWayake9+BVFksQv3ehKZjZbDEHlP2gJCxFgt4RXB5lRcfzY1B3O0RFPZoD6XJOvwF6e401CvxKjlRz+efwCmqGSNQIp2J4eyuGUym8YSk0AWn27m24b3OBESku7N1bcTq3hqRgnQLvGEwtE/NAmgWhKPAoFdC/Y1IUuOilC5ZSYOG1gC0FLF2uIOxl3HNAryctAR4S4A68N0WB5ri7OaSWOqhADWdXGSTW8pzCwpS5gBOM71bKewwCVYGZAksFVgpsoTWneRQKrFcrMIEyFv2VOJ38yfeweAA=',
-      'zcode': 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAgklEQVR42u3XsRGAIAyF4UxgYe0g7j+FpZtgRwN36stLAhruqP+v4ICIdNaybsViy92yCj+CeMW7CO94gwgFRMUrIgFTAPbzgPe/Aa5nAInTAGicAtDE1QBtXAVgxGEAeuIpAFYYArDj81xEoQDLd+A1ID8k3wTkXDDEaDbEcBo1nl/XXoK4yMqvMgAAAABJRU5ErkJggg==',
-    }
 
     /** The plugin's own brand mark (user-supplied artwork, 128px JPEG). */
 
@@ -7438,6 +7462,8 @@ window.__ModuleLoader__.load({
      * does not offer it still renders the free and EAC pages, with this one
      * explaining itself instead of breaking.
      */
+    const CHANNEL_CONNECTION_CHANGED = 'CHANNEL_CONNECTION_CHANGED'
+
     function sameChannelTransport(left, right) {
       return left === right || (left !== null && right !== null
         && typeof left === 'object' && typeof right === 'object'
@@ -7476,17 +7502,27 @@ window.__ModuleLoader__.load({
         return () => { alive = false; clearInterval(timer) }
       }, [readTransport])
       // Context wrappers do not invalidate readers; actual transport replacement does.
-      const rpc = useCallback(async (method, payload, timeoutMs = 60_000) => {
+      const rpc = useCallback(async (method, payload, timeoutMs = 60_000, expectedTransport) => {
         const latest = readTransport()
+        const checkTransport = (actual = expectedTransport && readTransport()) => {
+          if (expectedTransport && !sameChannelTransport(expectedTransport, actual)) throw new Error(CHANNEL_CONNECTION_CHANGED)
+        }
+        checkTransport(latest)
         if (latest === null) throw new Error('no-connection')
         const controller = new AbortController()
         const timer = setTimeout(() => controller.abort(), timeoutMs)
+        let result
         try {
-          const result = await latest.call.call(latest.connection.rpc, '/api', 'channel-pack', { method, payload }, controller.signal)
-          if (result?.ok === true) return result.value
-          if (result?.ok === false) throw new Error(result.error?.message ?? result.error?.code ?? 'rpc-failed')
-          return result
+          result = await latest.call.call(latest.connection.rpc, '/api', 'channel-pack', { method, payload }, controller.signal)
+        } catch (error) {
+          checkTransport()
+          throw error
         } finally { clearTimeout(timer) }
+        checkTransport()
+        if (result?.ok === true) return result.value
+        if (result?.ok === false) throw Object.assign(new Error(result.error?.message ?? result.error?.code ?? 'rpc-failed'),
+          { status: result.error?.status, code: result.error?.code })
+        return result
       }, [readTransport, transport])
       rpc.transport = readTransport
       return { available: transport !== null, rpc }
@@ -7504,11 +7540,17 @@ window.__ModuleLoader__.load({
     }
 
     function ChannelCard(props) {
-      const { channel, status, rpc, t, onError, onChanged, compact = false, pending = false } = props
+      const { channel, status, rpc, t, onError, onChanged, compact = false, pending = false, connectionDetail, onSessionExpired } = props
       const display = channelDisplay(channel, t)
-      const [open, setOpen] = useState(null)
+      const [open, setOpen] = useState(connectionDetail && status?.accounts?.total > 0 ? 'accounts' : null)
       const [accounts, setAccounts] = useState(undefined)
       const [models, setModels] = useState(undefined)
+      const [accountError, setAccountError] = useState(null)
+      const [accountReading, setAccountReading] = useState(false)
+      const [modelError, setModelError] = useState(null)
+      const accountDenied = connectionDenied(accountError)
+      const accountLocked = Boolean(connectionDetail) && (accounts === undefined || accountDenied)
+      const accountRequest = useRef(0)
       const [credits, setCredits] = useState(undefined)
       // 实时积分：每个账号的剩余余额（credits.balances），卡片汇总 + 账号行
       // 逐条展示；随账号列表与领积分动作刷新，另有一个慢轮询兜底。
@@ -7516,6 +7558,7 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState('')
       const [notice, setNotice] = useState('')
       const [login, setLogin] = useState(null)
+      const loginHeading = useRef(null), loginTrigger = useRef(null), returnFromLogin = useRef(false)
       const [manualUrl, setManualUrl] = useState('')
       const [manualBusy, setManualBusy] = useState(false)
       const [manualError, setManualError] = useState('')
@@ -7558,23 +7601,52 @@ window.__ModuleLoader__.load({
       const stateText = pending ? t('chan.state.loading') : status?.closed === true ? t('chan.state.closed') : connected ? t('chan.state.on') : t('chan.state.off')
 
       const loadAccounts = useCallback(async () => {
+        const request = ++accountRequest.current
+        const current = () => request === accountRequest.current && rpc?.isCurrent?.() !== false
+        if (connectionDetail) setAccountReading(true)
+        setAccountError(previous => connectionDenied(previous) ? previous : null)
         try {
           const value = await rpc('account.list', { provider: channel.id })
+          if (!current()) return
+          if (connectionDetail && !Array.isArray(value?.accounts)) throw new Error('CHANNEL_SNAPSHOT_INVALID')
           setAccounts(value?.accounts ?? [])
-        } catch (error) { setAccounts([]); onError(channel, error) }
-      }, [rpc, channel.id, onError])
+          setAccountError(null)
+        } catch (error) {
+          if (!current() || error?.message === CHANNEL_CONNECTION_CHANGED) return
+          if (connectionDetail) {
+            if (connectionDenied(error)) {
+              setAccounts(undefined)
+              if (error.status === 401) onSessionExpired?.(401)
+            }
+            // A retry cannot restore access until the host accepts the read.
+            setAccountError(previous => connectionDenied(previous) && !connectionDenied(error) ? previous : error)
+          } else { setAccounts([]); onError(channel, error) }
+        } finally {
+          if (connectionDetail && current()) setAccountReading(false)
+        }
+      }, [rpc, channel.id, onError, connectionDetail, onSessionExpired])
       const loadModels = useCallback(async () => {
         const owner = modelRequest.current
         if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
         const generation = ++owner.generation
-        const current = () => modelRequest.current === owner && owner.generation === generation
+        const current = () => modelRequest.current === owner && owner.generation === generation && rpc?.isCurrent?.() !== false
+        setModelError(null)
         try {
           const value = await rpc('model.list', { provider: channel.id })
           if (!current()) return
           setModels(value?.models ?? [])
           setModelCatalog({ provider: channel.id, value: value?.catalog })
-        } catch (error) { if (current()) { setModels([]); onError(channel, error) } }
-      }, [rpc, channel.id, onError])
+        } catch (error) {
+          if (!current() || error?.message === CHANNEL_CONNECTION_CHANGED) return
+          if (connectionDetail) {
+            if (connectionDenied(error)) {
+              setModels(undefined); setModelCatalog(undefined)
+              if (error.status === 401) onSessionExpired?.(401)
+            }
+            setModelError(error)
+          } else { setModels([]); onError(channel, error) }
+        }
+      }, [rpc, channel.id, onError, connectionDetail, onSessionExpired])
       const loadCredits = useCallback(async () => {
         if (!CHANNEL_CREDITS[channel.id]?.status) return
         try {
@@ -7615,10 +7687,10 @@ window.__ModuleLoader__.load({
       // balances move whenever a model is used elsewhere, and a stale credit
       // count reads as "I have more quota than I do".
       useEffect(() => {
-        if (!CHANNEL_CREDITS[channel.id]) return undefined
+        if (!rpc || !CHANNEL_CREDITS[channel.id]) return undefined
         const timer = setInterval(() => { void loadBalances() }, 90_000)
         return () => clearInterval(timer)
-      }, [channel.id, loadBalances])
+      }, [rpc, channel.id, loadBalances])
       const balanceOf = accountId => {
         const row = (balances ?? []).find(entry => entry.accountId === accountId)
         return row?.balance === null || row?.balance === undefined ? null : row.balance
@@ -7631,6 +7703,7 @@ window.__ModuleLoader__.load({
       // channel: an account added in another tab, a completed background login,
       // a claim that moved the numbers.
       useEffect(() => {
+        if (!rpc) return
         const onEvent = () => {
           if (open === 'accounts') { void loadAccounts(); void loadCredits() }
           if (open === 'models') void loadModels()
@@ -7638,7 +7711,11 @@ window.__ModuleLoader__.load({
         }
         window.addEventListener('ofm:channels', onEvent)
         return () => window.removeEventListener('ofm:channels', onEvent)
-      }, [open, loadAccounts, loadModels, loadCredits, loadBalances])
+      }, [rpc, open, loadAccounts, loadModels, loadCredits, loadBalances])
+      useEffect(() => {
+        if (connectionDetail && rpc) { void loadAccounts(); void loadCredits() }
+        return () => { accountRequest.current++ }
+      }, [rpc, connectionDetail, loadAccounts, loadCredits])
       useEffect(() => {
         const owner = modelRequest.current ??= { provider: channel.id, rpc, generation: 0 }
         return () => { if (modelRequest.current === owner) modelRequest.current = null }
@@ -7727,6 +7804,21 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const launchLogin = event => {
+        loginTrigger.current = event?.currentTarget
+        return startLogin()
+      }
+      useEffect(() => {
+        if (!connectionDetail) return
+        if (login) {
+          returnFromLogin.current = true
+          loginHeading.current?.focus()
+        } else if (returnFromLogin.current) {
+          returnFromLogin.current = false
+          loginTrigger.current?.focus()
+        }
+      }, [connectionDetail, Boolean(login)])
+
       const submitManualCallback = async () => {
         if (channel.id !== 'gemini' || !rpc || login === null || manualUrl.trim() === '' || manualPending.current) return
         const owner = manualOwner.current
@@ -7753,7 +7845,7 @@ window.__ModuleLoader__.load({
         const accountId = login?.accountId
         manualOwner.current = null; manualPending.current = null
         setManualUrl(''); setLogin(null)
-        if (channel.id === 'gemini' && accountId) void rpc('account.delete', { accountId }).catch(() => {})
+        if (rpc && channel.id === 'gemini' && accountId) void rpc('account.delete', { accountId }).catch(() => {})
       }
 
       // Poll the placeholder until its credential lands. Ten minutes matches the
@@ -7854,15 +7946,21 @@ window.__ModuleLoader__.load({
         return () => { window.removeEventListener('ofm:credits-display', sync); window.removeEventListener('storage', sync) }
       }, [])
 
+      const readIssue = (error, retry, reading) => {
+        const issue = connectionIssue(t, error)
+        return h(InlineNotice, { title: issue.title, detail: issue.detail, icon: issue.kind === 'permission' ? 'lock' : 'alert', tone: 'err', role: 'alert',
+          action: h(AtlasButton, { onClick: retry, busy: reading, disabled: !rpc }, t('retry')) })
+      }
+
       const facts = h(Fragment, null,
         compact ? h('p', { className: 'ofm_note' }, display.org, ' · ', channel.id) : null,
         h('p', { className: 'ofm_note' }, display.note),
         snapshotDate ? h('p', { className: 'ofm_note', 'data-model-catalog': 'static-snapshot' },
           t('chan.model.snapshot').replace('{date}', snapshotDate)) : null,
         h('div', { className: 'ofm_chanmeta' },
-          h('span', null, `${t('chan.meta.accounts')} `, h('b', null, `${enabledCount}/${accountsCount}`)),
+          h('span', null, `${t('chan.meta.accounts')} `, h('b', null, status ? `${enabledCount}/${accountsCount}` : t('atlas.unknown'))),
           h('span', null, `${t('chan.meta.models')} `, h('b', null, modelsTotal === 0 ? '—' : `${modelsTotal - modelsOff}/${modelsTotal}`)),
-          creditCapability ? h('span', { className: 'ofm_credittotal' },
+          creditCapability && !accountDenied ? h('span', { className: 'ofm_credittotal' },
             `${balanceLabel} `,
             h('b', null, balanceLoading ? '…' : balancesKnown
               ? creditCapability.quota ? t('chan.credits.loaded').replace('{count}', String((balances ?? []).filter(row => Number.isFinite(row.balance?.total)).length)) : balanceText(balancesTotal, creditCapability, t.locale, fullBalances)
@@ -7876,11 +7974,9 @@ window.__ModuleLoader__.load({
         'data-channel': channel.id,
         style: { '--chan-accent': channel.accent },
       },
-        h('div', { className: 'ofm_chanhead' },
+        connectionDetail ? null : h('div', { className: 'ofm_chanhead' },
           h('span', { className: 'ofm_chanlogo', 'aria-hidden': 'true' },
-            CHANNEL_ICONS[channel.id] !== undefined
-              ? h('img', { src: CHANNEL_ICONS[channel.id], alt: '' })
-              : display.name.slice(0, 2).toUpperCase()),
+            display.name.slice(0, 2).toUpperCase()),
           h('span', { className: 'ofm_chanid' },
             h('b', null, display.name),
             compact ? null : h('span', null, display.org)),
@@ -7917,9 +8013,9 @@ window.__ModuleLoader__.load({
               'aria-pressed': zcodeProvider === 'zai',
               onClick: () => chooseZcodeProvider('zai'),
             }, t('chan.zcode.zai'))) : null,
-          h('button', { type: 'button', className: 'ofm_btn', disabled: busy !== '' || !rpc, 'aria-busy': busy === 'add' ? 'true' : undefined, onClick: startLogin }, busy === 'add' ? '…' : t('chan.act.add')),
+          h('button', { type: 'button', className: 'ofm_btn', disabled: busy !== '' || !rpc || accountLocked, 'aria-busy': busy === 'add' ? 'true' : undefined, onClick: launchLogin }, busy === 'add' ? '…' : t('chan.act.add')),
           accountsCount > 0 ? h('button', {
-            type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc, 'aria-busy': busy === 'refreshAll' ? 'true' : undefined,
+            type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc || accountLocked, 'aria-busy': busy === 'refreshAll' ? 'true' : undefined,
             onClick: () => accountAction('refreshAll', '', async () => {
               for (const row of accounts ?? await rpc('account.list', { provider: channel.id }).then(v => v?.accounts ?? [])) {
                 try { await rpc('account.refresh', { accountId: row.id }, 90_000) } catch (error) { onError(channel, error) }
@@ -7928,11 +8024,11 @@ window.__ModuleLoader__.load({
             }),
           }, busy === 'refreshAll' ? '…' : t('chan.act.refresh')) : null,
           creditCapability ? h('button', {
-            type: 'button', className: 'ofm_btn ghost', disabled: balanceLoading || busy !== '' || !rpc,
+            type: 'button', className: 'ofm_btn ghost', disabled: balanceLoading || busy !== '' || !rpc || accountLocked,
             'aria-busy': balanceLoading ? 'true' : undefined, onClick: () => void loadBalances(true),
           }, balanceLoading ? t('chan.credits.loading') : t('chan.credits.refresh')) : null,
           creditCapability?.claim ? h('button', {
-            type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc, 'aria-busy': busy === 'claim' ? 'true' : undefined,
+            type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc || accountLocked, 'aria-busy': busy === 'claim' ? 'true' : undefined,
             onClick: claim,
           }, busy === 'claim' ? '…' : t('chan.act.claim')) : null,
           h('button', { type: 'button', className: 'ofm_foldtoggle', disabled: !rpc, 'data-open': open === 'accounts' ? 'true' : 'false', onClick: () => void toggle('accounts') },
@@ -7941,13 +8037,14 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'ofm_foldtoggle', disabled: !rpc, 'data-open': open === 'models' ? 'true' : 'false', onClick: () => void toggle('models') },
             h('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' }, h('path', { d: 'M3 1.5l6 4.5-6 4.5z' })),
             t('chan.fold.models'), models === undefined ? null : ` (${models.length})`)),
-        notice !== '' ? h('p', { className: 'ofm_note' }, notice) : null,
-        balanceError !== '' ? h('p', { className: 'ofm_balanceerror', role: 'alert' },
+        notice !== '' && !accountDenied ? h('p', { className: 'ofm_note' }, notice) : null,
+        accountDenied ? null : balanceError !== '' ? h('p', { className: 'ofm_balanceerror', role: 'alert' },
           t('chan.credits.failed').replace('{reason}', balanceError))
           : balanceFailures > 0 ? h('p', { className: 'ofm_balanceerror', role: 'status' },
             t('chan.credits.partial').replace('{count}', String(balanceFailures))) : null,
+        accountError ? readIssue(accountError, loadAccounts, accountReading) : null,
         open === 'accounts' ? h('div', { className: 'ofm_chanfold' },
-          accounts === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 44 } })
+          accounts === undefined ? accountError ? null : h('div', { className: 'ofm_skel', 'aria-label': t('loading'), 'aria-busy': 'true', style: { minHeight: 44 } })
             : accounts.length === 0 ? h('p', { className: 'ofm_note' }, t('chan.noAccount'))
               : h('div', { className: 'ofm_acctlist' }, accounts.map((row, index) => {
                 const credit = creditFor(row.id)
@@ -8032,7 +8129,8 @@ window.__ModuleLoader__.load({
               }))) : null,
         open === 'models' ? h('div', { className: 'ofm_chanfold' },
           snapshotDate ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable')) : null,
-          models === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 44 } })
+          modelError ? readIssue(modelError, loadModels) : null,
+          models === undefined ? modelError ? null : h('div', { className: 'ofm_skel', 'aria-label': t('loading'), 'aria-busy': 'true', style: { minHeight: 44 } })
             : models.length === 0 ? h('p', { className: 'ofm_note' }, '—')
               : h(Fragment, null,
                 h('div', { className: 'ofm_row' },
@@ -8068,10 +8166,8 @@ window.__ModuleLoader__.load({
                   }),
                 }, model.dead === true ? t('chan.model.restore') : model.disabled === true ? t('chan.model.on') : t('chan.model.off'))))))) : null) : null)
 
-      const modal = login === null ? null : h('div', { className: 'ofm_scrim' },
-        h('div', { className: 'ofm_modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('chan.login.title').replace('{name}', display.name) },
-          h('div', { className: 'ofm_modalhead' }, t('chan.login.title').replace('{name}', display.name)),
-          h('div', { className: 'ofm_modalbody ofm_loginbody' },
+      const loginTitle = t('chan.login.title').replace('{name}', display.name)
+      const loginBody = login && h('div', { className: connectionDetail ? 'ofm_connectlist' : 'ofm_modalbody ofm_loginbody' },
             h('div', { className: 'ofm_loginstep' }, h('b', null, '1'), h('span', null, t('chan.login.step1'))),
             h('div', { className: 'ofm_loginstep' }, h('b', null, '2'), h('span', null, t('chan.login.step2'))),
             channel.id === 'gemini' ? h('div', { style: { display: 'grid', gap: 8, margin: '4px 0 10px' } },
@@ -8094,12 +8190,22 @@ window.__ModuleLoader__.load({
               manualError === '' ? null : h('p', { className: 'ofm_note', role: 'alert' }, manualError),
             ) : null,
             login.url === '' ? null : h('code', { className: 'ofm_mono', style: { wordBreak: 'break-all', whiteSpace: 'pre-wrap' } }, login.url),
-            h('p', { className: 'ofm_note ofm_scanline' }, t('chan.login.waiting'))),
-          h('div', { className: 'ofm_modalfoot' },
+            h('p', { className: 'ofm_note ofm_scanline', role: 'status' }, t('chan.login.waiting')))
+      const loginActions = login && h('div', { className: connectionDetail ? 'ofm_row' : 'ofm_modalfoot' },
             login.url === '' ? null : h('a', { className: 'ofm_btn primary', href: login.url, target: '_blank', rel: 'noreferrer noopener' }, t('chan.login.open')),
-            h('button', { type: 'button', className: 'ofm_btn ghost', onClick: cancelLogin }, t('chan.login.cancel')))))
-
-      return h(Fragment, null, card, modal)
+            h('button', { type: 'button', className: 'ofm_btn ghost', onClick: cancelLogin }, t('chan.login.cancel')))
+      return h(Fragment, null,
+        connectionDetail && login ? h('section', { className: 'ofm_connectgroup', 'aria-label': loginTitle,
+          onKeyDown: event => {
+            if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
+            event.stopPropagation()
+            event.preventDefault()
+            cancelLogin()
+          },
+        }, h('h3', { tabIndex: -1, ref: loginHeading }, loginTitle), loginBody, loginActions) : null,
+        card, !connectionDetail && login ? h('div', { className: 'ofm_scrim' },
+          h('div', { className: 'ofm_modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': loginTitle },
+            h('div', { className: 'ofm_modalhead' }, loginTitle), loginBody, loginActions)) : null)
     }
 
     const CHANNEL_BACKUP_MAX_BYTES = 8 * 1024 * 1024
@@ -8184,6 +8290,7 @@ window.__ModuleLoader__.load({
         : notice?.key === 'chan.backup.imported' && (notice.values.expired + notice.values.missing + notice.values.skipped) > 0
           ? Object.entries(notice.values).reduce((text, [key, value]) => text.replace(`{${key}}`, String(value)), t('chan.backup.importWarnings')) : ''
       return h('section', { 'aria-label': t('chan.backup.title') },
+        h('h2', null, t('chan.backup.title')),
         h('div', { className: 'ofm_row' },
           h('button', {
             type: 'button', className: 'ofm_btn ghost', disabled: !enabled || busy !== '',
@@ -8199,25 +8306,74 @@ window.__ModuleLoader__.load({
         notice ? h('p', { className: 'ofm_note', role: notice.error ? 'alert' : 'status' }, message, warning ? ` ${warning}` : '') : null)
     }
 
+    function ChannelCheckin({ t, rpc, disabled }) {
+      const read = async (payload = {}, timeout = 30_000) => {
+        const value = await rpc('usage.autoCheckin', payload, timeout)
+        if (typeof value?.autoCheckin?.enabled !== 'boolean') throw new Error('CHECKIN_SNAPSHOT_INVALID')
+        return value.autoCheckin
+      }
+      const auto = useAsync(async () => ({ rpc, value: await read() }), [rpc], true)
+      const [write, setWrite] = useState(null)
+      const pending = useRef(null)
+      useEffect(() => {
+        setWrite(null)
+        return () => { pending.current = null }
+      }, [rpc])
+      const save = async enabled => {
+        if (pending.current || disabled) return
+        const transport = channelTransport(rpc)
+        const request = { enabled }
+        pending.current = request
+        setWrite(request)
+        const current = () => pending.current === request && sameChannelTransport(transport, channelTransport(rpc))
+        try {
+          const result = await read({ enabled }, 60_000)
+          if (result.enabled !== enabled) throw new Error('CHECKIN_WRITE_UNCONFIRMED')
+          if (current()) { auto.patch(() => ({ rpc, value: result })); setWrite(null) }
+        } catch (error) { if (current()) setWrite({ enabled, error }) }
+        finally { if (pending.current === request) pending.current = null }
+      }
+      const data = auto.data?.rpc === rpc ? auto.data.value : undefined
+      const busy = write !== null && !write.error
+      const reading = auto.status === 'loading'
+      const readIssue = connectionIssue(t, { status: auto.httpStatus }, t('connect.readCheckinError'))
+      const writeIssue = connectionIssue(t, write?.error, t('connect.writeCheckinError'))
+      return h('section', { className: 'ofm_connectgroup', 'aria-label': t('chan.auto.title') },
+        h('h2', null, t('chan.auto.title')),
+        h('div', { className: 'ofm_row', 'aria-busy': busy || reading || undefined },
+          h(Switch, { checked: data?.enabled === true, label: t('chan.auto.title'), hideLabel: true, disabled: disabled || !data || reading || busy || Boolean(write?.error),
+            onChange: () => void save(!data.enabled) }),
+          busy || reading ? h('span', { role: 'status', className: 'ofm_note' }, t(busy ? 'atlas.saving' : 'loading'))
+            : data ? h(Badge, { tone: data.ranToday ? 'ok' : undefined }, data.running === true ? t('chan.auto.running')
+              : data.ranToday === true ? t('chan.auto.ran') : t('chan.auto.off')) : null),
+        auto.status === 'error' ? h(InlineNotice, { ...readIssue, icon: 'alert', tone: 'err', role: 'alert',
+          action: h(AtlasButton, { onClick: auto.reload, disabled }, t('connect.retryRead')) }) : null,
+        write?.error ? h(InlineNotice, { ...writeIssue, icon: 'alert', tone: 'err', role: 'alert',
+          action: h(AtlasButton, { onClick: () => void save(write.enabled), disabled }, t('connect.retryWrite')) }) : null,
+        typeof data?.lastResult === 'string' && data.lastResult ? h('p', { className: 'ofm_note' }, t('chan.auto.last').replace('{result}', data.lastResult.slice(0, 120))) : null)
+    }
+
     function ChannelsPage(props) {
-      const { t, ctx, summary } = props
+      const { t, ctx, summary, motion, scrollContainer, disconnected, onSessionExpired } = props
       const { available, rpc } = useChannelRpc(ctx)
       const [query, setQuery] = useState('')
       const [filter, setFilter] = useState('')
-      // The pack runs a daily auto check-in engine across the credit channels;
-      // this page is where it is switched and watched (usage.autoCheckin).
-      const [auto, setAuto] = useState(undefined)
-      const loadAuto = useCallback(async () => {
-        if (!available) return
-        try { const value = await rpc('usage.autoCheckin', {}, 30_000); setAuto(value?.autoCheckin ?? null) } catch { setAuto(null) }
-      }, [available, rpc])
-      useEffect(() => { void loadAuto() }, [loadAuto])
-      const toggleAuto = async () => {
-        try { const value = await rpc('usage.autoCheckin', { enabled: auto?.enabled !== true }, 60_000); setAuto(value?.autoCheckin ?? null) } catch { /* the status refresh tells */ }
-      }
-      const [statuses, setStatuses] = useState(undefined)
-      const [error, setError] = useState('')
-      const pack = summary?.channels ?? { state: 'pending', error: '' }
+      const control = useConnectionSelection(scrollContainer)
+      const [snapshot, setSnapshot] = useState(null)
+      const liveTransport = channelTransport(rpc)
+      const currentSnapshot = snapshot && sameChannelTransport(snapshot.transport, liveTransport)
+      const readable = snapshot && (!liveTransport || currentSnapshot)
+      const verifiedTransport = snapshot?.transport
+      const scopedRpc = useMemo(() => {
+        const call = (method, payload, timeout) => rpc(method, payload, timeout, verifiedTransport)
+        call.transport = rpc.transport
+        call.isCurrent = () => sameChannelTransport(verifiedTransport, channelTransport(rpc))
+        return call
+      }, [rpc, verifiedTransport])
+      const statuses = readable ? snapshot.statuses : undefined
+      const syncedAt = readable ? snapshot.syncedAt : 0
+      const [error, setError] = useState(null)
+      const pack = props.data?.channels ?? summary?.channels ?? { state: 'pending', error: '' }
       // The pack is what answers this page's RPC, so *the RPC answering* is the
       // readiness signal — the summary's `channels` bit can be a step behind:
       // it is read when the page mounts, while the pack's dynamic import may
@@ -8232,7 +8388,7 @@ window.__ModuleLoader__.load({
       const statusApplied = useRef(0)
       const loadStatus = useCallback(async (attempt = 0, generation = statusGeneration.current) => {
         if (attempt === 0) { clearTimeout(statusRetry.current); statusRetry.current = null }
-        if (!available) return
+        if (!available || disconnected) return
         const request = ++statusRequest.current
         const transport = channelTransport(rpc)
         const current = () => generation === statusGeneration.current && request >= statusApplied.current
@@ -8240,22 +8396,30 @@ window.__ModuleLoader__.load({
         try {
           const value = await rpc('provider.status', { providers: CHANNEL_PROVIDERS.map(row => row.id) })
           if (!current()) return
+          if (!value?.statuses || typeof value.statuses !== 'object') throw new Error('CHANNEL_SNAPSHOT_INVALID')
           statusApplied.current = request
-          setStatuses(value?.statuses ?? {})
+          setSnapshot(previous => {
+            const owner = sameChannelTransport(previous?.transport, transport) ? previous : null
+            return { statuses: value.statuses, syncedAt: Date.now(), transport: owner?.transport ?? transport, revision: owner?.revision ?? request }
+          })
           setReady(true)
-          setError('')
+          setError(null)
         } catch (err) {
           if (!current()) return
           // The pack imports asynchronously on a cold start; retry a bounded
           // few times before believing the failure and surfacing the reason.
-          if (attempt < 4) {
+          if (err.status === 401) onSessionExpired?.(401)
+          const denied = connectionDenied(err)
+          if (!denied && statusApplied.current === 0 && pack.state !== 'ready' && attempt < 4) {
             clearTimeout(statusRetry.current)
             statusRetry.current = setTimeout(() => { if (current()) void loadStatus(attempt + 1, generation) }, 4000)
             return
           }
-          setError(String(err?.message ?? err))
+          statusApplied.current = request
+          if (denied) setSnapshot(null)
+          setError(previous => !denied && connectionDenied(previous) ? previous : err)
         }
-      }, [available, rpc])
+      }, [available, rpc, disconnected, onSessionExpired, pack.state])
 
       useEffect(() => {
         void loadStatus()
@@ -8276,69 +8440,73 @@ window.__ModuleLoader__.load({
       }, [loadStatus])
 
       const onError = useCallback((channel, err) => {
+        if (err?.message === CHANNEL_CONNECTION_CHANGED) return
         const reason = String(err?.message ?? err)
         showToast({ title: t('chan.error').replace('{reason}', reason).slice(0, 120), body: channelDisplay(channel, t).name, tone: 'warn' })
       }, [t])
 
-      const stateOf = channel => !available ? 'disconnected' : statuses?.[channel.id]?.closed === true ? 'closed'
-        : (statuses?.[channel.id]?.accounts?.enabled ?? 0) > 0 ? 'connected' : 'disconnected'
+      const stateOf = channel => !statuses?.[channel.id] ? 'unknown' : statuses[channel.id].closed === true ? 'closed'
+        : statuses[channel.id].accounts?.enabled > 0 ? 'connected' : 'disconnected'
+      const stateLabel = { connected: t('chan.state.on'), disconnected: t('chan.state.off'), closed: t('chan.state.closed'), unknown: t('atlas.unknown') }
       const connected = CHANNEL_PROVIDERS.filter(row => stateOf(row) === 'connected').length
       const needle = query.trim().toLowerCase()
       const rows = CHANNEL_PROVIDERS.filter(channel => {
         const display = channelDisplay(channel, t)
-        return (filter === '' || (statuses !== undefined || !available) && stateOf(channel) === filter)
+        return (filter === '' || stateOf(channel) === filter)
           && (needle === '' || `${channel.id} ${channel.name} ${channel.org} ${display.name} ${display.org}`.toLowerCase().includes(needle))
       })
         .sort((left, right) => Number(stateOf(right) === 'connected') - Number(stateOf(left) === 'connected'))
       const failed = !ready && pack.state === 'failed'
+      const denied = connectionDenied(error)
+      const reachable = available && Boolean(liveTransport) && !disconnected
+      const online = reachable && !denied
+      const writable = online && Boolean(currentSnapshot)
+      const selected = rows.find(channel => channel.id === control.selection)
+      const issue = connectionIssue(t, error)
+      const retry = h(AtlasButton, { variant: 'secondary', onClick: () => void loadStatus(), disabled: !reachable }, t('retry'))
 
-      return h('div', { className: 'ofm_page' },
-        h('header', { className: 'ofm_directoryhero' },
-          h('div', { className: 'ofm_pagehead' },
-            h('div', { className: 'ofm_pagetitle' },
-              h('h2', null, t('chan.title')),
-              h('p', { className: 'ofm_pagesub' }, t('chan.sub'))),
-            h('div', { className: 'ofm_pills' },
-            h(EffectBadge, { t, kind: 'live' }),
-              h(Pill, { strong: true, tone: ready ? 'ok' : failed ? 'err' : 'warn' },
-                ready ? `${connected}/${CHANNEL_PROVIDERS.length} ${t('chan.state.on')}` : t('chan.state.off')),
-              h(Pill, null, `${t('chan.meta.accounts')} ${statuses === undefined ? '—' : CHANNEL_PROVIDERS.reduce((sum, row) => sum + (statuses[row.id]?.accounts?.enabled ?? 0), 0)}`))),
-          auto == null ? null : h('div', { className: 'ofm_row' },
-            h(Switch, { checked: auto.enabled === true, label: t('chan.auto.title'), onChange: () => void toggleAuto() }),
-            h(Pill, { tone: auto.running === true ? 'warn' : auto.ranToday === true ? 'ok' : '' },
-              auto.running === true ? t('chan.auto.running') : auto.ranToday === true ? t('chan.auto.ran') : t('chan.auto.off')),
-            typeof auto.lastResult === 'string' && auto.lastResult !== '' ? h('span', { className: 'ofm_note', title: auto.lastResult }, t('chan.auto.last').replace('{result}', auto.lastResult.length > 60 ? `${auto.lastResult.slice(0, 60)}…` : auto.lastResult)) : null),
-          h(ChannelBackupTools, { t, rpc, enabled: available && ready, onChanged })),
-        failed ? h('div', { className: 'ofm_callout ofm_error' },
-          h('div', null, t('chan.pack.failed').replace('{reason}', pack.error ?? ''), h('div', { className: 'ofm_note' }, t('chan.pack.hint')))) : null,
-        !available ? h('div', { className: 'ofm_callout' }, h('div', null, t('chan.rpc.unavailable'))) : null,
+      const toolbar = h(Fragment, null,
         h('div', { className: 'ofm_directorytools' },
           h('label', null, t('chan.search'),
             h('input', {
-              className: 'ofm_input', type: 'search', value: query, placeholder: t('chan.search'),
+              className: 'ofm_atlascontrol', type: 'search', value: query,
               onChange: event => setQuery(event.target.value),
             })),
           h('label', null, t('chan.filterStatus'),
-            h('select', { className: 'ofm_input', 'aria-label': t('chan.filterStatus'), value: filter, onChange: event => setFilter(event.target.value) },
+            h('select', { className: 'ofm_atlascontrol', value: filter, onChange: event => setFilter(event.target.value) },
               h('option', { value: '' }, t('chan.filterAll')),
-              h('option', { value: 'connected' }, t('chan.state.on')),
-              h('option', { value: 'disconnected' }, t('chan.state.off')),
-              h('option', { value: 'closed' }, t('chan.state.closed'))))),
+              Object.entries(stateLabel).map(([id, label]) => h('option', { key: id, value: id }, label))))),
         h('div', { className: 'ofm_directorycount', role: 'status' },
-          t('chan.showing').replace('{shown}', String(rows.length)).replace('{total}', String(CHANNEL_PROVIDERS.length))),
-        rows.length === 0 ? h('p', { className: 'ofm_note' }, t('chan.filterEmpty')) : null,
-        h('div', { className: 'ofm_directory' }, rows.map(channel => h(ChannelCard, {
-          key: channel.id,
-          channel,
-          status: available ? statuses?.[channel.id] : undefined,
-          rpc: available && ready ? rpc : null,
-          compact: true,
-          pending: available && statuses === undefined && !failed && error === '',
-          t,
-          onError,
-          onChanged,
-        }))),
-        error !== '' && !failed ? h('p', { className: 'ofm_note' }, `${t('chan.error').replace('{reason}', error)}`) : null)
+          t('chan.showing').replace('{shown}', String(rows.length)).replace('{total}', String(CHANNEL_PROVIDERS.length)),
+          statuses ? ` · ${connected} ${stateLabel.connected}` : '', syncedAt && (!online || error) ? ` · ${connectionTime(syncedAt, t)}` : ''),
+        rows.length === 0 ? h(PageState, { kind: 'empty', compact: true, title: t('chan.filterEmpty'),
+          action: h(AtlasButton, { onClick: () => { setFilter(''); setQuery('') } }, t('chan.filterAll')) }) : null)
+      const tools = h(Fragment, null, writable ? h(ChannelCheckin, { t, rpc: scopedRpc }) : null,
+        h('div', { className: 'ofm_connectgroup' }, h(ChannelBackupTools, { key: snapshot?.revision, t, rpc: scopedRpc, enabled: writable, onChanged })))
+      return h('div', { className: 'ofm_page ofm_connectpage' },
+        h(PageHeader, { title: t('chan.title'), description: t('chan.sub') }),
+        failed ? h(PageState, { kind: 'error', compact: true, title: t('chan.pack.failed').replace('{reason}', t('atlas.unknown')), detail: t('chan.pack.hint'), action: retry })
+          : error ? h(PageState, { ...issue, compact: true, action: retry })
+            : !available ? h(PageState, { kind: 'permission', compact: true, title: t('chan.rpc.unavailable') })
+              : !statuses && online ? h(PageState, { kind: 'loading', compact: true, title: t('chan.state.loading') }) : null,
+        scrollContainer ? h(ConnectionList, { t, motion, control, toolbar, tools, title: selected ? channelDisplay(selected, t).name : '',
+          detail: selected && !denied ? readable ? h(ChannelCard, { key: selected.id + ':' + snapshot.revision,
+            channel: selected, status: statuses?.[selected.id], rpc: writable ? scopedRpc : null,
+            t, onError, onChanged, connectionDetail: true, onSessionExpired })
+            : h(PageState, { ...error ? issue : { kind: 'loading', title: t('chan.state.loading') },
+              compact: true, action: error ? retry : null }) : null,
+        }, rows.map(channel => {
+          const display = channelDisplay(channel, t)
+          const count = statuses?.[channel.id]?.accounts?.total
+          return h(ConnectionRow, { key: channel.id, id: channel.id, title: display.name,
+            subtitle: Number.isInteger(count) ? display.org + ' · ' + t('chan.meta.accounts') + ' ' + count : display.org,
+            status: stateLabel[stateOf(channel)], selected: control.selection === channel.id, onSelect: control.choose })
+        }))
+          : h(Fragment, null, toolbar, h('div', { className: 'ofm_directory' }, rows.map(channel => h(ChannelCard, {
+            key: channel.id + ':' + (readable ? snapshot.revision : ''), channel, t, status: statuses?.[channel.id],
+            rpc: writable ? scopedRpc : null,
+            onError, onChanged, compact: true, pending: online && !statuses && !error,
+          }))), tools))
     }
 
     // ── 数据看板 / 运行日志 / 网关设置 ────────────────────────────────────────
@@ -10221,7 +10389,7 @@ window.__ModuleLoader__.load({
       const reloadEac = useCallback(() => permission.current ? false : eac.reload(), [eac.reload])
       return {
         summary: { ...summary, reload: reloadSummary }, stats: { ...stats, reload: reloadStats },
-        eac: { ...eac, reload: reloadEac }, blocked, reconnect, generation,
+        eac: { ...eac, reload: reloadEac }, blocked, reconnect, generation, block,
       }
     }
 
@@ -10234,7 +10402,7 @@ window.__ModuleLoader__.load({
       }
       const [busy, setBusy] = useState(false)
       const [benches, setBenches] = useState({})
-      const { summary, stats, eac, blocked, reconnect, generation } = usePanelSession()
+      const { summary, stats, eac, blocked, reconnect, generation, block } = usePanelSession()
       const disclaimer = useAsync(() => api('/disclaimer'), [])
       const eacAuth = eac.data
       const eacState = { status: eac.status, httpStatus: eac.httpStatus, reload: eac.reload }
@@ -10282,7 +10450,7 @@ window.__ModuleLoader__.load({
       return h(Shell, {
         t, data, summary, stats, generation, authStatus: blocked?.status, recovering: blocked?.recovering,
         recoveryFailed: blocked?.failed, recoveryDenied: blocked?.denied, reconnect,
-        eacAuth, eacState, eacLogin, language, selectLanguage, disclaimer,
+        eacAuth, eacState, eacLogin, language, selectLanguage, disclaimer, onSessionExpired: block,
         busy, setBusy, apply, bench, benches, ctx: props.ctx,
       })
     }
@@ -10331,8 +10499,8 @@ window.__ModuleLoader__.load({
       ? api(path, { timeout, cache: 'no-store' }) : post(path, body, timeout)
 
     const nativePageFailure = reason => /^[A-Z][A-Z0-9_]{1,100}$/.test(reason?.message) ? reason.message : 'PAGE_REQUEST_FAILED'
-    const nativePagesRequest = async (path, body, signal) => {
-      const timeout = AbortSignal.timeout(35_000)
+    const nativePagesRequest = async (path, body, signal, timeoutMs = 35_000) => {
+      const timeout = AbortSignal.timeout(timeoutMs)
       const response = await fetch(API + path, { method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
         ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
@@ -10351,8 +10519,367 @@ window.__ModuleLoader__.load({
       return value
     }
 
+    const nativeOpen = session => ['pending', 'waiting'].includes(session?.state)
+    const nativeSession = ({ transactionId, nonce, callbackUri }) => ({ transactionId, nonce, ...callbackUri ? { callbackUri } : {} })
+    const nativeKey = row => row.packageId + ':' + row.providerId
+    const nativeCall = (channel, method, params = {}, signal) => nativePagesRequest('/native/rpc', {
+      ...channel ? { packageId: channel.packageId, providerId: channel.providerId } : {}, method, params,
+    }, signal, method === 'auth.begin' || method === 'auth.step' ? 660_000 : 60_000)
+
+    function nativeState(t, state) {
+      return ({
+        ready: t('chan.state.on'), disabled: t('chan.state.closed'), 'logged-out': t('chan.state.off'),
+        pending: t('chan.state.off'), waiting: t('connect.pending'), expired: t('connect.expired'),
+        completed: t('connect.complete'), cancelled: t('connect.cancelled'), failed: t('connect.actionError'),
+      })[state] ?? t('atlas.unknown')
+    }
+
+    function nativeMethodName(t, { id, kind, label, inputSchema }) {
+      if (t.locale?.startsWith('en') || /[\u3400-\u9fff]/.test(label)) return label
+      if (id.endsWith('-pat')) return t('connect.pat')
+      if (id === 'api-key' || kind === 'api-key') return t('agg.auth.apiKey')
+      if (id === 'session-json') return t('connect.sessionJson')
+      if (inputSchema?.properties?.selection) return t('connect.signInFile')
+      if (id === 'sms') return t('connect.smsLogin')
+      if (id === 'public' || id === 'visitor') return t('connect.visitorLogin')
+      if (kind === 'device-code') return t('connect.deviceLogin')
+      if (kind === 'browser' || kind === 'oauth-pkce') {
+        const profile = {
+          __proto__: null,
+          'browser-plan': t('connect.planKey'),
+          'browser-default': t('connect.defaultKey'),
+          'browser-enterprise': t('connect.enterpriseLogin'),
+          'google-oauth': 'Google',
+          'zai-oauth': 'z.ai',
+          'builder-id': 'AWS Builder ID',
+          'identity-center': 'IAM Identity Center',
+          portal: 'Google / GitHub',
+        }[id] ?? (id.endsWith('-enterprise-browser') ? t('connect.enterpriseLogin') : /^trae-.+-browser$/.test(id) ? t('connect.personalLogin') : '')
+        return profile ? t('connect.browserLogin') + ' · ' + profile : t('connect.browserLogin')
+      }
+      return t('connect.manualLogin')
+    }
+
+    function nativeSecretField(methodId, id, field) {
+      const name = id.replace(/[^a-z0-9]/gi, '').toLowerCase()
+      return field.type === 'string' && (field.writeOnly === true ||
+        /^(password|secret|token|credential)$/i.test(field.format ?? '') ||
+        /^(key|apikey|accesskey|privatekey|ptkey|pat|psid(ts)?|devicerefresh|session(json|id)?|authorization|code|otp|pin|verificationcode|authorizationcode|oauthcode)$/.test(name) ||
+        /(password|passphrase|secret|token|cookie|credential)$/.test(name) ||
+        name === 'value' && methodId === 'manual-callback-or-token')
+    }
+
+    function nativeInput(methodId, fields, form) {
+      const input = {}
+      for (const [id, field] of fields) {
+        const value = form.get(id)
+        if (id === 'selection') continue
+        if (field.type === 'string' && value) input[id] = value
+        else if (field.type === 'boolean' && value) input[id] = value === 'true'
+        else if (['number', 'integer'].includes(field.type) && value) {
+          const number = Number(value)
+          if (!Number.isFinite(number) || field.type === 'integer' && !Number.isInteger(number)) throw new Error('INPUT_INVALID')
+          input[id] = number
+        } else if (field.default !== undefined && !nativeSecretField(methodId, id, field)) input[id] = field.default
+      }
+      return input
+    }
+
+    function NativeSignIn({ t, channel, account, disabled, onChanged, onDenied }) {
+      const methods = channel.authMethods ?? []
+      const [methodId, setMethodId] = useState(() => methods.find(row => row.available)?.method.id ?? '')
+      const [session, setSession] = useState(null)
+      const [presentation, setPresentation] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const [problem, setProblem] = useState(null)
+      const ticket = useRef(null), request = useRef(null), form = useRef(null)
+      const active = nativeOpen(session)
+      const method = methods.find(row => row.method.id === methodId && row.available)?.method
+      const schema = session ? presentation?.inputSchema : method?.inputSchema
+      const fields = Object.entries(schema?.properties ?? {})
+      const unsupported = fields.some(([, field]) => !['string', 'boolean', 'integer', 'number'].includes(field.type))
+      const latestDenied = useRef(onDenied)
+      latestDenied.current = onDenied
+      const cancelSession = value => nativeCall(channel, 'auth.cancel', nativeSession(value)).catch(() => {})
+      useEffect(() => () => {
+        request.current?.abort()
+        request.current = null
+        if (nativeOpen(ticket.current)) void cancelSession(ticket.current)
+      }, [])
+
+      const run = async (op, input = {}) => {
+        if (disabled || request.current || op === 'begin' && !method || op !== 'begin' && !nativeOpen(ticket.current)) return
+        const controller = new AbortController()
+        request.current = controller
+        setBusy(true); setProblem(null)
+        const current = () => request.current === controller && !controller.signal.aborted
+        try {
+          const params = op === 'begin'
+            ? { methodId, input, ...account ? { accountRef: account.accountRef, expectedRevision: account.revision } : {} }
+            : { ...nativeSession(ticket.current), ...op === 'step' ? { input } : {} }
+          const next = op === 'presentation' ? ticket.current : await nativeCall(channel, 'auth.' + op, params, controller.signal)
+          if (!current()) { if (nativeOpen(next)) void cancelSession(next); return }
+          ticket.current = next
+          setSession(next)
+          setPresentation(null)
+          if (nativeOpen(next)) {
+            const value = await nativeCall(channel, 'auth.presentation', nativeSession(next), controller.signal)
+            if (current()) setPresentation(value)
+          } else if (next.state === 'completed') onChanged()
+        } catch (error) {
+          if (!current()) return
+          setProblem(connectionIssue(t, error, t('connect.actionError')))
+          if (error.status === 401) { latestDenied.current(error); return }
+          if (!nativeOpen(ticket.current)) return
+          try {
+            const actual = await nativeCall(channel, 'auth.get', nativeSession(ticket.current), controller.signal)
+            if (current() && !nativeOpen(actual)) {
+              ticket.current = actual; setSession(actual); setPresentation(null)
+              if (actual.state === 'completed') { setProblem(null); onChanged() }
+            }
+          } catch { /* Keep the authorization error visible. */ }
+        } finally {
+          if (current()) { request.current = null; setBusy(false) }
+        }
+      }
+      useEffect(() => {
+        if (disabled || !active || busy || problem || !presentation?.pollIntervalMs || schema?.required?.length) return
+        const timer = setTimeout(() => void run('step'), Math.max(1000, Math.min(presentation.pollIntervalMs, 30_000)))
+        return () => clearTimeout(timer)
+      }, [session, busy, problem, presentation, disabled])
+
+      const submit = async event => {
+        event.preventDefault()
+        if (request.current || unsupported || disabled) return
+        if (active && !presentation) { void run('presentation'); return }
+        const formData = new FormData(event.currentTarget)
+        const selection = formData.get('selection')
+        let input
+        try { input = nativeInput(methodId, fields, formData) }
+        catch { setProblem({ title: t('connect.inputInvalid') }); return }
+        event.currentTarget.reset()
+        if (selection instanceof File && selection.size > 0) {
+          const controller = new AbortController()
+          request.current = controller; setBusy(true); setProblem(null)
+          try {
+            if (selection.size > 192 * 1024) throw new Error('IMPORT_SIZE')
+            const value = JSON.parse(await selection.text())
+            if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('IMPORT_SCHEMA')
+            if (controller.signal.aborted) return
+            const kind = (schema?.properties?.selection?.['x-ofm-importKind'] ?? method?.extensions?.importKind) === 'cli' ? 'cli' : 'desktop'
+            const result = await nativeCall(channel, 'imports.select', { kind, value }, controller.signal)
+            if (request.current !== controller) return
+            if (typeof result?.selection !== 'string' || !result.selection) throw new Error('IMPORT_SELECTION')
+            input.selection = result.selection
+          } catch (error) {
+            if (!controller.signal.aborted) {
+              if (error.status === 401) latestDenied.current(error)
+              setProblem(error.status ? connectionIssue(t, error, t('connect.actionError')) : { title: t('connect.importInvalid') })
+            }
+            return
+          } finally {
+            if (request.current === controller) { request.current = null; setBusy(false) }
+          }
+        }
+        void run(active ? 'step' : 'begin', input)
+      }
+
+      const cancel = () => {
+        request.current?.abort()
+        request.current = null
+        form.current?.reset()
+        if (nativeOpen(ticket.current)) { void run('cancel'); return }
+        setBusy(false); setSession({ state: 'cancelled' }); setProblem(null)
+      }
+      const restart = () => { ticket.current = null; setSession(null); setPresentation(null); setProblem(null) }
+      let url
+      try {
+        const parsed = new URL(presentation?.url)
+        if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) url = parsed.href
+      } catch { /* The current stage may have no link. */ }
+      return h('section', { className: 'ofm_connectgroup', 'aria-busy': busy || undefined },
+        h('h3', null, t('connect.authentication')),
+        !methods.some(row => row.available) ? h('p', { className: 'ofm_note' }, t('connect.noMethod')) : null,
+        session ? h('p', { className: 'ofm_note', role: session.state === 'failed' ? 'alert' : 'status' },
+          nativeState(t, session.state), active && Number.isFinite(session.expiresAt) ? ' · ' + until(session.expiresAt, t.locale) : '') : null,
+        problem ? h(InlineNotice, { ...problem, icon: 'alert', tone: 'err', role: 'alert' }) : null,
+        url ? h('a', { className: 'ofm_atlasbutton', 'data-variant': 'secondary', href: url, target: '_blank', rel: 'noreferrer noopener' }, t('connect.authorize')) : null,
+        presentation?.userCode ? h('code', { className: 'ofm_mono' }, presentation.userCode) : null,
+        !session || active ? h('form', { key: session ? 'step' : methodId, ref: form, className: 'ofm_connectgroup', onSubmit: submit },
+          !session && methods.length ? h(Field, { label: t('connect.methods') }, attrs => h(Select, {
+            ...attrs, value: methodId, disabled: busy || disabled, onChange: event => { setMethodId(event.target.value); setProblem(null) },
+          }, !methodId ? h('option', { value: '', disabled: true }, t('atlas.unknown')) : null,
+          methods.map(row => h('option', { key: row.method.id, value: row.method.id, disabled: !row.available }, nativeMethodName(t, row.method))))) : null,
+          fields.map(([id, field]) => {
+            const required = schema.required?.includes(id)
+            const secret = nativeSecretField(methodId, id, field)
+            const props = { name: id, required, disabled: busy || disabled, defaultValue: secret ? '' : field.default ?? '' }
+            const select = secret ? null : field.enum ?? (field.type === 'boolean' ? [true, false] : null)
+            return h(Field, { key: id, label: field.title ?? id }, attrs =>
+              select ? h(Select, { ...props, ...attrs },
+                h('option', { value: '' }, t('atlas.unknown')),
+                select.map(value => h('option', { key: String(value), value }, typeof value === 'boolean' ? value ? t('chan.act.enable') : t('chan.act.disable') : value)))
+                : h(Input, { ...props, ...attrs,
+                  defaultValue: id === 'selection' ? undefined : props.defaultValue,
+                  accept: id === 'selection' ? '.json,application/json' : undefined,
+                  autoComplete: 'off', spellCheck: secret ? false : undefined,
+                  min: field.minimum, max: field.maximum, maxLength: field.maxLength, step: field.type === 'number' ? 'any' : undefined,
+                  type: id === 'selection' ? 'file' : secret ? 'password'
+                    : ['number', 'integer'].includes(field.type) ? 'number' : 'text',
+                }))
+          }),
+          h('div', { className: 'ofm_row' },
+            h('button', { type: 'submit', className: 'ofm_atlasbutton', 'data-variant': 'primary',
+              disabled: disabled || unsupported || !method, 'aria-disabled': busy || undefined },
+              busy ? t('loading') : !active ? t('connect.signIn') : presentation ? t('connect.verify') : t('connect.retryRead')),
+            active || busy ? h(AtlasButton, { onClick: cancel, disabled }, t('atlas.cancel')) : null))
+          : h(AtlasButton, { onClick: restart, disabled }, t('connect.signIn')))
+    }
+
+    function NativeUsage({ t, channel, account, disabled, onChanged, onDenied }) {
+      const [snapshot, setSnapshot] = useState(null)
+      const [models, setModels] = useState(null)
+      const [busy, setBusy] = useState('')
+      const [issue, setIssue] = useState(null)
+      const request = useRef(null)
+      const reasonId = React.useId()
+      const providerDisabled = channel.state === 'disabled'
+      const needsProvider = method => method !== 'accounts.logout' && !(method === 'accounts.update' && account.enabled)
+      useEffect(() => () => { request.current?.abort(); request.current = null }, [])
+      const run = async method => {
+        if (request.current || disabled || providerDisabled && needsProvider(method)) return
+        const controller = new AbortController()
+        request.current = controller
+        setBusy(method); setIssue(null)
+        try {
+          const { accountRef, revision: expectedRevision } = account
+          const params = { accountRef, ...method.startsWith('accounts.') ? { expectedRevision } : {} }
+          if (method === 'accounts.update') params.patch = { expectedRevision, enabled: !account.enabled }
+          const value = await nativeCall(channel, method, params, controller.signal)
+          if (controller.signal.aborted) return
+          if (method === 'usage.read') setSnapshot(value)
+          else if (method === 'models.list') setModels(value)
+          else if (method !== 'accounts.update') { setSnapshot(null); setModels(null); onChanged() }
+          else onChanged()
+        } catch (error) {
+          if (!controller.signal.aborted) {
+            if (error.status === 401) onDenied(error)
+            if (error.status === 401 || error.status === 403) {
+              if (method === 'usage.read') setSnapshot(null)
+              if (method === 'models.list') setModels(null)
+            }
+            setIssue({ method, ...connectionIssue(t, error) })
+          }
+        } finally { if (request.current === controller) { request.current = null; setBusy('') } }
+      }
+      const readOnly = disabled || !account.enabled || account.state !== 'ready'
+      const action = (method, label, inactive = disabled) => {
+        const blocked = providerDisabled && needsProvider(method)
+        return h(AtlasButton, { variant: 'secondary', disabled: blocked || inactive || Boolean(busy && busy !== method),
+          busy: busy === method, 'aria-describedby': blocked ? reasonId : undefined, onClick: () => void run(method) }, label)
+      }
+      const known = snapshot?.state === 'known'
+      const measure = value => Number.isFinite(value) ? String(value) : t('atlas.unknown')
+      return h('section', { className: 'ofm_connectgroup' },
+        h('h3', null, t('connect.quota')),
+        providerDisabled ? h('p', { id: reasonId, className: 'ofm_note' }, t('connect.providerDisabled')) : null,
+        h('div', { className: 'ofm_row' }, action('usage.read', t('connect.readQuota'), readOnly),
+          action('models.list', t('chan.fold.models'), readOnly)),
+        snapshot ? h('div', { role: 'status' },
+          h('p', { className: 'ofm_note' }, known ? t('connect.quota') + ' · ' + measure(snapshot.credits)
+            : snapshot.state === 'error' ? t('connect.sectionError') : t('connect.quotaUnknown')),
+          (snapshot.windows ?? []).map(row => h('p', { key: row.id, className: 'ofm_note' },
+            row.id, ' · ', row.state === 'known' ? measure(row.remaining) + ' / ' + measure(row.limit) + ' ' + row.unit
+              : row.state === 'error' ? t('connect.sectionError') : t('atlas.unknown'))),
+          Number.isFinite(snapshot.fetchedAt) ? h('p', { className: 'ofm_note' }, connectionTime(snapshot.fetchedAt, t)) : null) : null,
+        models ? h('ul', null, models.map(model => h('li', { key: model.id }, model.name ?? model.id))) : null,
+        issue ? h(InlineNotice, { ...issue, icon: 'alert', tone: 'err', role: 'alert', action: action(issue.method, t('retry')) }) : null,
+        h('div', { className: 'ofm_row' }, action('accounts.refresh', t('chan.act.refresh'), disabled || !account.enabled),
+          action('accounts.update', account.enabled ? t('chan.act.disable') : t('chan.act.enable')),
+          action('accounts.logout', t('eac.logout'))))
+    }
+
+    function NativeAccountDetail({ t, channel, disabled, onChanged, onDenied }) {
+      const [selected, select] = useState(null)
+      const account = selected === '' ? undefined : channel.accounts.find(row => row.accountRef.accountId === selected) ?? channel.accounts[0]
+      const accountId = account?.accountRef.accountId ?? ''
+      const blocked = disabled || channel.state === 'disabled'
+      return h('div', { className: 'ofm_connectdetail' },
+        h('p', { className: 'ofm_note' }, channel.packageId, ' · ', channel.packageVersion, ' · ', nativeState(t, channel.state)),
+        channel.accounts.length ? h(Field, { label: t('chan.meta.accounts') }, attrs => h(Select, { ...attrs, value: accountId,
+          onChange: event => select(event.target.value) },
+        h('option', { value: '' }, t('chan.act.add')),
+        channel.accounts.map(row => h('option', { key: row.accountRef.accountId, value: row.accountRef.accountId },
+          row.label, ' · ', nativeState(t, row.state))))) : h('p', { className: 'ofm_note' }, t('connect.noAccounts')),
+        h(NativeSignIn, { key: 'sign-in:' + accountId, t, channel, account, disabled: blocked, onChanged, onDenied }),
+        account ? h(NativeUsage, { key: 'usage:' + accountId + ':' + account.revision, t, channel, account, disabled, onChanged, onDenied }) : null)
+    }
+
+    function NativeAccounts({ t, motion, scrollContainer, navigate, disconnected, onSessionExpired }) {
+      const onDenied = () => onSessionExpired(401)
+      const directory = useAsync(async () => {
+        const value = await nativeCall(null, 'channels.list')
+        if (!Array.isArray(value?.channels)) throw new Error('PAGE_RESPONSE_INVALID')
+        return value.channels
+      }, [], true)
+      useEffect(() => { if (directory.httpStatus === 401) onDenied() }, [directory.httpStatus])
+      const control = useConnectionSelection(scrollContainer)
+      const rows = directory.data ?? []
+      const selected = rows.find(row => nativeKey(row) === control.selection)
+      const issue = directory.error === 'NATIVE_CANDIDATE_NOT_ENABLED' ? {
+        kind: 'permission', title: t('atlas.nativeUnsupportedTitle'), detail: t('atlas.nativeUnsupportedHint'),
+      } : connectionIssue(t, { status: directory.httpStatus })
+      return h('div', { className: 'ofm_page ofm_connectpage' },
+        h(PageHeader, { title: t('connect.native'), description: t('connect.nativeHint'),
+          action: h(AtlasButton, { variant: 'secondary', onClick: directory.reload, busy: directory.status === 'loading', disabled: disconnected }, t('refresh')) }),
+        directory.status === 'error' && directory.data === undefined ? h(PageState, { ...issue, compact: true,
+          action: h(AtlasButton, { variant: 'secondary', onClick: directory.reload, disabled: disconnected }, t('retry')) }) : null,
+        directory.status === 'error' && directory.data !== undefined ? h(InlineNotice, { title: t('connect.sectionError'),
+          detail: connectionTime(directory.syncedAt, t), icon: 'alert', tone: 'warn', role: 'alert' }) : null,
+        directory.status === 'loading' && directory.data === undefined ? h(Loading, { t }) : null,
+        directory.status === 'ready' && !rows.length ? h(PageState, { kind: 'empty', compact: true, title: t('connect.noChannels'),
+          action: h(AtlasButton, { onClick: () => navigate('extensions', true) }, t('atlas.returnExtensions')) }) : null,
+        rows.length ? h(ConnectionList, { t, motion, control, title: selected?.name,
+          detail: selected ? h(NativeAccountDetail, { key: nativeKey(selected), t, channel: selected,
+            disabled: disconnected, onChanged: directory.reload, onDenied }) : null,
+        }, rows.map(row => h(ConnectionRow, { key: nativeKey(row), id: nativeKey(row), title: row.name,
+          subtitle: row.packageVersion, status: nativeState(t, row.state),
+          selected: control.selection === nativeKey(row), onSelect: control.choose }))) : null,
+        h(NativeMiddlewareStatus, { t, disconnected, navigate, onDenied }))
+    }
+
+    function NativeMiddlewareStatus({ t, disconnected, navigate, onDenied }) {
+      const host = useAsync(async () => {
+        const value = await nativePagesRequest('/native/status')
+        if (!Array.isArray(value?.packages)) throw new Error('PAGE_RESPONSE_INVALID')
+        return value
+      }, [], true)
+      useEffect(() => { if (host.httpStatus === 401) onDenied() }, [host.httpStatus])
+      const managed = host.data?.packagesManager
+      const rows = (host.data?.packages ?? []).filter(row => row.id.startsWith('middleware-'))
+      return h('section', { className: 'ofm_connectgroup', 'aria-label': t('connect.middleware') },
+        h('div', { className: 'ofm_row' }, h('h2', null, t('connect.middleware')),
+          h(AtlasButton, { onClick: host.reload, busy: host.status === 'loading', disabled: disconnected }, t('connect.retryRead'))),
+        host.status === 'error' ? h(InlineNotice, { ...connectionIssue(t, { status: host.httpStatus }),
+          detail: host.syncedAt ? connectionTime(host.syncedAt, t) : undefined, icon: 'alert', tone: 'warn', role: 'alert' }) : null,
+        host.status === 'loading' && host.data === undefined ? h(Loading, { t }) : null,
+        host.status === 'ready' && !rows.length ? h(PageState, { kind: 'empty', compact: true, title: t('connect.middlewareEmpty'),
+          action: h(AtlasButton, { onClick: () => navigate('extensions', true) }, t('atlas.returnExtensions')) }) : null,
+        rows.map(row => {
+          const record = managed?.enabled ? managed.packages?.find(pkg => pkg.id === row.id) : null
+          const disabled = row.state === 'disabled' || record?.enabled === false
+          const state = disabled ? 'chan.state.closed' : row.state === 'active' ? 'gw.running'
+            : row.state === 'installed' || record?.enabled === true ? 'ext.installed' : 'atlas.unknown'
+          return h('section', { key: row.id, className: 'ofm_connectgroup', 'data-ofm-middleware': row.id },
+            h('div', { className: 'ofm_row' }, h('h3', null, row.id), h('span', { className: 'ofm_note' }, record?.version ?? row.version),
+              h(Badge, { tone: disabled ? 'warn' : row.state === 'active' ? 'ok' : undefined }, t(state))),
+            !disabled ? h(NativeExtensionPagesPanel, { t, packageId: row.id, disconnected, onDenied }) : null)
+        }))
+    }
+
     function nativePageProblem({ code, status }, t) {
-      if (status === 401 || status === 403 || /OWNER_|SESSION|UNAUTHORIZED|FORBIDDEN|PERMISSION/.test(code)) {
+      if (status === 401) return { kind: 'permission', title: t('atlas.sessionExpired'), detail: t('atlas.sessionHint'), retry: t('atlas.sessionReload') }
+      if (status === 403 || /OWNER_|SESSION|UNAUTHORIZED|FORBIDDEN|PERMISSION/.test(code)) {
         return { kind: 'permission', title: t('atlas.nativePermissionTitle'), detail: t('atlas.nativePermissionHint'), retry: t('atlas.nativeSessionReload') }
       }
       if (/NATIVE_CANDIDATE|NOT_ENABLED|UNAVAILABLE|UNSUPPORTED|HOST_MISSING/.test(code)) {
@@ -10376,34 +10903,36 @@ window.__ModuleLoader__.load({
       })
     }
 
+    async function discoverNativePackagePages(request, packageId, signal, accountRef) {
+      const ref = accountRef?.packageId === packageId ? accountRef : undefined
+      const rows = await request('/native/rpc', { packageId, method: 'pages.list', params: ref ? { accountRef: ref } : {} }, signal)
+      if (!Array.isArray(rows)) throw new Error('PAGE_RESPONSE_INVALID')
+      return rows.filter(row => ['pages', 'panels'].includes(row.kind) && row.packageId === packageId && row.descriptor?.entry && typeof row.descriptor.title === 'string')
+        .map(row => ref ? { ...row, accountRef: ref } : row)
+    }
+
     async function discoverNativePages(request, signal, accountRef) {
       const status = await request('/native/status', undefined, signal)
       if (!Array.isArray(status?.packages)) throw new Error('PAGE_RESPONSE_INVALID')
       const found = []
-      for (const pkg of status.packages.filter(row => row.state !== 'disabled')) {
-        const ref = accountRef?.packageId === pkg.id ? accountRef : undefined
-        const rows = await request('/native/rpc', { packageId: pkg.id, method: 'pages.list', params: ref ? { accountRef: ref } : {} }, signal)
-        if (!Array.isArray(rows)) throw new Error('PAGE_RESPONSE_INVALID')
-        for (const row of rows) {
-          if (['pages', 'panels'].includes(row.kind) && row.packageId === pkg.id && row.descriptor?.entry && typeof row.descriptor.title === 'string') {
-            found.push(ref ? { ...row, accountRef: ref } : row)
-          }
-        }
-      }
+      for (const pkg of status.packages.filter(row => row.state !== 'disabled'))
+        found.push(...await discoverNativePackagePages(request, pkg.id, signal, accountRef))
       return found
     }
 
     /** One shared owner controller. Only the private MessagePort crosses the
      * opaque frame boundary; view tokens never enter iframe URLs or messages. */
-    function NativeExtensionPagesPanel({ t, active = true, request = nativePagesRequest, uiBase = API, accountRef, onPages, route, onNavigate }) {
+    function NativeExtensionPagesPanel({ t, active = true, request = nativePagesRequest, uiBase = API, accountRef, onPages, route, onNavigate, packageId, disconnected, onDenied }) {
       const [pages, setPages] = useState([]), [loading, setLoading] = useState(true), [error, setError] = useState('')
       const [discovered, setDiscovered] = useState(false)
       const [view, setView] = useState(null), [connecting, setConnecting] = useState(false), [expired, setExpired] = useState(false), [selected, setSelected] = useState(null)
       const frame = useRef(null), owned = useRef(null), alive = useRef(false), discovery = useRef(null), opening = useRef(null), serial = useRef(0)
+      const pageTrigger = useRef(null)
       const requested = useRef(request); requested.current = request
+      const denied = useRef(onDenied); denied.current = onDenied
       const referenceKey = JSON.stringify(accountRef ?? null)
       const drop = useCallback(() => {
-        serial.current++; opening.current?.abort(); opening.current = null
+        serial.current++; opening.current?.controller.abort(); opening.current = null
         const current = owned.current; owned.current = null
         if (!current) return
         current.controller.abort(); clearTimeout(current.timer); current.port?.close()
@@ -10413,13 +10942,24 @@ window.__ModuleLoader__.load({
         discovery.current?.abort(); const controller = new AbortController(); discovery.current = controller
         setLoading(true); setError('')
         try {
-          const found = await discoverNativePages(requested.current, controller.signal, accountRef)
+          const found = packageId ? await discoverNativePackagePages(requested.current, packageId, controller.signal, accountRef)
+            : await discoverNativePages(requested.current, controller.signal, accountRef)
           if (alive.current && !controller.signal.aborted) { setPages(found); setDiscovered(true); onPages?.(found) }
-        } catch (reason) { if (alive.current && !controller.signal.aborted) setError({ code: nativePageFailure(reason), status: reason?.status }) }
+        } catch (reason) {
+          if (alive.current && !controller.signal.aborted) {
+            if (reason?.status === 401) denied.current?.()
+            if (reason?.status === 401 || reason?.status === 403) { drop(); setView(null); setPages([]); setSelected(null); setConnecting(false) }
+            setError({ code: nativePageFailure(reason), status: reason?.status })
+          }
+        }
         finally { if (alive.current && !controller.signal.aborted) setLoading(false) }
-      }, [referenceKey, onPages])
+      }, [referenceKey, onPages, packageId, drop])
       const openPage = useCallback(async page => {
-        drop(); const generation = serial.current, controller = new AbortController(); opening.current = controller
+        const id = nativeRoute(page)
+        if (opening.current?.id === id) return
+        drop()
+        const generation = serial.current, controller = new AbortController()
+        opening.current = { id, controller }
         setView(null); setSelected(page); setConnecting(true); setExpired(false); setError('')
         let opened
         try {
@@ -10427,10 +10967,15 @@ window.__ModuleLoader__.load({
           if (!opened || opened.packageId !== page.packageId || opened.id !== page.id || !/^[a-f0-9]{64}$/.test(opened.resourceTicket) || typeof opened.viewId !== 'string' || typeof opened.token !== 'string' || !Array.isArray(opened.rpcMethods) || !Number.isSafeInteger(opened.expiresAt) || opened.expiresAt <= Date.now() || !/^[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*$/.test(opened.entry) || opened.entry.split('/').some(part => part === '.' || part === '..')) throw new Error('PAGE_RESPONSE_INVALID')
           if (!alive.current || controller.signal.aborted || serial.current !== generation) { void requested.current('/native/pages/close', { viewId: opened.viewId, token: opened.token }).catch(() => {}); return }
           const current = { view: opened, controller, port: null, pending: new Set(), timer: null }
-          owned.current = current; opening.current = null
+          owned.current = current
           current.timer = setTimeout(() => { if (owned.current !== current) return; drop(); if (alive.current) { setView(null); setConnecting(false); setExpired(true) } }, opened.expiresAt - Date.now())
           setView(opened)
-        } catch (reason) { if (alive.current && !controller.signal.aborted && serial.current === generation) { setError({ code: nativePageFailure(reason), status: reason?.status }); setConnecting(false) } }
+        } catch (reason) {
+          if (alive.current && !controller.signal.aborted && serial.current === generation) {
+            opening.current = null
+            setError({ code: nativePageFailure(reason), status: reason?.status }); setConnecting(false)
+          }
+        }
       }, [drop])
       useEffect(() => {
         if (!active || !onNavigate) return
@@ -10464,35 +11009,42 @@ window.__ModuleLoader__.load({
           }
           channel.port1.start()
           event.source.postMessage({ type: 'ofm:page:connect' }, '*', [channel.port2])
+          opening.current = null
           if (alive.current) setConnecting(false)
         }
         window.addEventListener('message', connect)
         return () => window.removeEventListener('message', connect)
       }, [])
       if (!active) return null
+      const list = !route && pages.length ? h('div', { className: 'ofm_nativelist' }, pages.map(page => h(AtlasButton, {
+        key: nativeRoute(page), className: 'ofm_nativerow', 'data-ofm-native-row': nativeRoute(page),
+        'aria-label': t('nativePages.open') + ' · ' + page.descriptor.title + ' · ' + page.packageId,
+        busy: connecting && nativeRoute(selected ?? {}) === nativeRoute(page), disabled: disconnected,
+        onClick: event => { pageTrigger.current = event.currentTarget; if (onNavigate) onNavigate(nativeRoute(page), true); else void openPage(page) },
+      }, h('span', null, page.descriptor.title), packageId ? null : h('small', null, page.packageId), h(AtlasIcon, { name: 'chevron' })))) : null
       return h('section', { className: 'ofm_nativework', 'aria-label': t('nativePages.title'), 'data-testid': 'native-extension-pages' },
-        h('header', { className: 'ofm_nativehead' },
+        packageId ? h('div', { className: 'ofm_packagestate', 'aria-busy': loading || undefined },
+          error ? h('p', { className: 'ofm_note', role: 'alert' }, nativePageProblem(error, t).title)
+            : list ?? h('p', { className: 'ofm_note', role: loading ? 'status' : undefined }, loading ? t('nativePages.loading') : t('nativePages.empty')),
+          h(AtlasButton, { busy: loading, disabled: disconnected, onClick: error && selected ? () => openPage(selected) : reload }, t('atlas.nativeRetry')))
+          : h('header', { className: 'ofm_nativehead' },
           h('div', null, onNavigate ? null : h('h2', null, t('nativePages.title')),
             h('p', { className: 'ofm_note' }, t('nativePages.hint'))),
           h(AtlasButton, { variant: 'secondary', busy: loading, onClick: reload }, t('nativePages.refresh'))),
-        error ? h(NativePageFailure, { t, failure: error,
-          onRetry: () => {
+        !packageId && error ? h(NativePageFailure, { t, failure: error,
+          onRetry: disconnected ? undefined : () => {
             const known = route ? pages.find(page => nativeRoute(page) === route) : null
             if (known) void openPage(known)
             else void reload()
           },
           onReturn: onNavigate ? () => onNavigate('extensions', true) : undefined,
         }) : null,
-        loading ? h('p', { className: 'ofm_note', role: 'status' }, t('nativePages.loading')) : null,
-        !loading && !error && pages.length === 0 && !route ? h(PageState, { kind: 'empty', compact: true, symbol: 'puzzle', title: t('nativePages.empty'),
+        !packageId && loading ? h('p', { className: 'ofm_note', role: 'status' }, t('nativePages.loading')) : null,
+        !packageId && !loading && !error && pages.length === 0 && !route ? h(PageState, { kind: 'empty', compact: true, symbol: 'puzzle', title: t('nativePages.empty'),
           detail: t('nativePages.emptyHint'),
           action: onNavigate ? h(AtlasButton, { variant: 'secondary', onClick: () => onNavigate('extensions', true) }, t('atlas.returnExtensions')) : null,
         }) : null,
-        !route && pages.length ? h('div', { className: 'ofm_nativelist' }, pages.map(page => h(AtlasButton, {
-          key: nativeRoute(page), className: 'ofm_nativerow', 'data-ofm-native-row': nativeRoute(page),
-          'aria-label': t('nativePages.open') + ' · ' + page.descriptor.title + ' · ' + page.packageId,
-          onClick: () => onNavigate ? onNavigate(nativeRoute(page), true) : void openPage(page),
-        }, h('span', null, page.descriptor.title), h('small', null, page.packageId), h(AtlasIcon, { name: 'chevron' })))) : null,
+        packageId ? null : list,
         route && discovered && !loading && !pages.some(page => nativeRoute(page) === route) ? h(PageState, {
           kind: 'permission', title: t('atlas.nativePageGone'),
           action: h(AtlasButton, { onClick: () => onNavigate?.('extensions', true) }, t('atlas.returnExtensions')),
@@ -10502,8 +11054,10 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => {
               if (route && onNavigate) { onNavigate('native-pages', true); return }
               drop(); setView(null); setConnecting(false); setSelected(null)
+              pageTrigger.current?.focus({ preventScroll: true })
             } }, t('nativePages.close'))),
           h('iframe', { key: view.viewId, ref: frame, className: 'ofm_engineframe',
+            'data-ofm-native-package': view.packageId,
             title: t('atlas.nativePageFrame').replace('{name}', selected?.descriptor?.title ?? view.id),
             sandbox: 'allow-scripts allow-forms', referrerPolicy: 'no-referrer', src: `${uiBase}/native/pages/assets/${view.resourceTicket}/${view.entry}` })) : null,
         expired ? h('p', { className: 'ofm_note', role: 'alert' }, t('nativePages.expired')) : null,
@@ -10852,6 +11406,7 @@ window.__ModuleLoader__.load({
       ] },
       { id: 'connect', label: 'atlas.connect', icon: 'link', pages: [
         { id: 'accounts', label: 'atlas.accounts', render: renderWorkspace },
+        { id: 'native-accounts', label: 'connect.native', render: props => h(NativeAccounts, props) },
         { id: 'channels', label: 'nav.tab.channels', render: props => h(ChannelsPage, props) },
         { id: 'aggregate', label: 'nav.tab.aggregate', render: props => h(AggregatePage, props) },
         { id: 'routing', label: 'nav.tab.routing', render: props => h(RoutingPage, props) },
@@ -11015,6 +11570,90 @@ window.__ModuleLoader__.load({
         action)
     }
 
+    const connectionDenied = error => error?.status === 401 || error?.status === 403
+
+    function connectionIssue(t, error, title = t('connect.sectionError')) {
+      const session = error?.status === 401
+      const denied = error?.status === 403
+      return {
+        kind: session || denied ? 'permission' : 'error',
+        title: session ? t('atlas.sessionExpired') : denied ? t('atlas.noPermission') : title,
+        detail: session || denied ? t(session ? 'atlas.sessionHint' : 'atlas.permissionHint') : undefined,
+      }
+    }
+    const connectionTime = (time, t, label = t('atlas.synced')) => `${label} · ${new Date(time).toLocaleTimeString(t.locale, { hour: '2-digit', minute: '2-digit' })}`
+
+    function ConnectionRow({ id, title, subtitle, status, selected, onSelect }) {
+      return h(AtlasButton, { className: 'ofm_providerrow', 'data-ofm-connection-row': id,
+        'aria-pressed': selected, onClick: () => onSelect(id) },
+        h(AtlasIcon, { name: 'link' }), h('span', null, h('strong', null, title), subtitle ? h('small', null, subtitle) : null),
+        h('span', { className: 'ofm_providertag' }, status), h(AtlasIcon, { name: 'chevron' }))
+    }
+
+    function useConnectionSelection(scrollContainer) {
+      const [selection, setSelection] = useState(null)
+      const position = useRef(null)
+      const choose = id => {
+        if (id === selection) return
+        const container = scrollContainer?.()
+        position.current = { id, container, top: container?.scrollTop }
+        setSelection(id)
+      }
+      return { selection, choose, clear: () => setSelection(null), position }
+    }
+
+    function ConnectionList({ t, motion, control, title, toolbar, children, detail, tools }) {
+      const { selection, clear, position } = control
+      const [mode, setMode] = useState('page')
+      const [leaving, setLeaving] = useState(false)
+      const [body] = useState(() => document.createElement('div'))
+      const root = useRef(null), inline = useRef(null), overlay = useRef(null), heading = useRef(null)
+      const active = selection !== null && Boolean(title)
+      useLayoutEffect(() => {
+        const node = root.current
+        const shell = node.closest('.ofm_shell') ?? node
+        const resize = () => setMode(shell.clientWidth < 600 ? 'page' : node.clientWidth < 760 ? 'drawer' : 'split')
+        resize()
+        if (typeof ResizeObserver !== 'function') return
+        const observer = new ResizeObserver(resize)
+        observer.observe(node)
+        if (node !== shell) observer.observe(shell)
+        return () => observer.disconnect()
+      }, [])
+      const finish = () => { setLeaving(false); clear(); return true }
+      useLayoutEffect(() => {
+        if (leaving && mode !== 'drawer') { finish(); return }
+        if (active) {
+          const host = (mode === 'drawer' ? overlay : inline).current
+          if (host && body.parentElement !== host) host.append(body)
+          if (mode !== 'drawer') heading.current?.focus()
+          if (position.current?.mode === undefined && position.current) position.current.mode = mode
+        } else if (position.current) {
+          const { id, container, top, mode: previous } = position.current
+          position.current = null
+          if (selection !== null) clear()
+          const row = Array.from(root.current.querySelectorAll('[data-ofm-connection-row]')).find(node => node.dataset.ofmConnectionRow === id)
+            ?? root.current.querySelector('input, .ofm_providerrow')
+          if (previous === mode) container?.scrollTo({ top, behavior: 'instant' })
+          else row?.scrollIntoView({ block: 'center', behavior: 'instant' })
+          row?.focus({ preventScroll: true })
+        }
+      }, [selection, active, mode, leaving])
+      return h('div', { className: 'ofm_providerlayout', ref: root, 'data-mode': mode, 'data-selected': active, 'data-tools': Boolean(tools) },
+        h('div', { className: 'ofm_connectlist' }, toolbar,
+          h('div', { className: 'ofm_providerlist' }, children)),
+        active ? mode === 'drawer' ? h(Dialog, { t, title, drawer: true, open: !leaving, motion, className: 'ofm_connectdialog',
+          onClose: () => setLeaving(true), onExited: finish }, h('div', { ref: overlay, className: 'ofm_connectdetail' }))
+          : h('aside', { className: 'ofm_providerdetail ofm_connectdetail' },
+            h(AtlasButton, { onClick: finish }, t('atlas.returnList')),
+            h('h2', { tabIndex: -1, ref: heading }, title), h('div', { ref: inline })) : null,
+        active ? ReactDOM.createPortal(h('div', { onKeyDown: event => {
+          const dialog = event.currentTarget.closest('dialog:modal')
+          if (dialog) dialogKeys(event, dialog, () => setLeaving(true))
+        } }, detail), body) : null,
+        tools ? h('aside', { className: 'ofm_connectsummary', hidden: active && mode !== 'drawer' }, tools) : null)
+    }
+
     function navKeys(event, selector, select) {
       const buttons = Array.from(event.currentTarget.querySelectorAll(selector))
       const current = buttons.indexOf(event.target.closest(selector))
@@ -11046,17 +11685,17 @@ window.__ModuleLoader__.load({
             onClick: () => onNavigate(page.id),
           }, pageLabel(t, page))))))
     }
-    function LegacyRouteCompatibility({ t, activePage }) {
+    function LegacyRouteCompatibility({ t, activePage, onNavigate }) {
       const definitions = pageIdsFor()
-      return h('div', { className: 'ofm_tabs', hidden: true, ref: node => { if (node) node.inert = true },
+      return h('div', { className: 'ofm_tabs', hidden: true,
         'aria-hidden': 'true', 'data-ofm-compat': 'legacy-routes' },
         LEGACY_ROUTE_IDS.map(id => {
           const found = definitions.get(id)
           const selected = id === activePage || id === 'workspace' && activePage === 'accounts'
-          return h('button', { key: id, type: 'button', role: 'tab', tabIndex: -1, disabled: true,
+          return h('button', { key: id, type: 'button', role: 'tab', tabIndex: -1,
             id: 'ofm-tab-' + id,
             'aria-selected': selected ? 'true' : 'false',
-            'data-ofm-legacy-route': id }, found ? pageLabel(t, found.page) : id)
+            'data-ofm-legacy-route': id, onClick: () => onNavigate(id) }, found ? pageLabel(t, found.page) : id)
         }))
     }
     function SkipLink({ t, mainRef }) {
@@ -11170,6 +11809,24 @@ window.__ModuleLoader__.load({
         getComputedStyle(slide).transform,
         getComputedStyle(surface).transform,
       ]
+    }
+
+    function dialogKeys(event, dialog, dismiss) {
+      if (event.key === 'Escape') {
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+        event.preventDefault()
+        dismiss(event)
+        return
+      }
+      if (event.key !== 'Tab') return
+      const nodes = Array.from(dialog.querySelectorAll('button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]'))
+        .filter(node => node.tabIndex >= 0 && node.getClientRects().length && !node.closest('[inert]'))
+      if (nodes.length === 0) { event.preventDefault(); return }
+      const index = nodes.indexOf(document.activeElement)
+      if (index < 0 || (event.shiftKey ? index === 0 : index === nodes.length - 1)) {
+        event.preventDefault()
+        nodes[event.shiftKey ? nodes.length - 1 : 0].focus()
+      }
     }
 
     function Dialog({ t, id, title, subtitle, open, onClose, trigger, fallback, drawer, busy, children,
@@ -11292,24 +11949,10 @@ window.__ModuleLoader__.load({
         event?.preventDefault()
         if (!busy && open) onClose?.()
       }
-      const onKeyDown = event => {
-        if (event.key === 'Escape') {
-          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
-          event.preventDefault()
-          if (!busy && handoff) onClose?.()
-          else dismiss(event)
-          return
-        }
-        if (event.key !== 'Tab') return
-        const nodes = Array.from(event.currentTarget.querySelectorAll('button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]'))
-          .filter(node => node.tabIndex >= 0 && node.getClientRects().length && !node.closest('[inert]'))
-        if (nodes.length === 0) { event.preventDefault(); return }
-        const currentIndex = nodes.indexOf(document.activeElement)
-        if (currentIndex < 0 || (event.shiftKey ? currentIndex === 0 : currentIndex === nodes.length - 1)) {
-          event.preventDefault()
-          nodes[event.shiftKey ? nodes.length - 1 : 0].focus()
-        }
-      }
+      const onKeyDown = event => dialogKeys(event, event.currentTarget, () => {
+        if (!busy && handoff) onClose?.()
+        else dismiss(event)
+      })
       const titleId = React.useId()
       return h('dialog', { id, ref, className: ['ofm_dialog', drawer ? 'ofm_drawer' : '', className].filter(Boolean).join(' '),
         'aria-modal': true, 'aria-labelledby': titleId,
@@ -11774,6 +12417,7 @@ window.__ModuleLoader__.load({
       }
 
       const ready = Boolean(data && !authStatus)
+      const ownHeader = page.id === 'free' || ready && ['channels', 'eac', 'native-accounts'].includes(page.id)
       if (page.id === 'free' && !ready) {
         const waiting = !authStatus && !offline && summary.status === 'loading'
         content = h('div', { className: 'ofm_overview', 'data-overview-state': waiting ? 'loading' : 'blocked' },
@@ -11798,11 +12442,11 @@ window.__ModuleLoader__.load({
           navigate(pages.has(last) ? last : next.pages[0].id)
         } }),
         h(ContextNav, { t, space, activePage: page.id, onNavigate: navigate }),
-        h(LegacyRouteCompatibility, { t, activePage: page.id }),
+        h(LegacyRouteCompatibility, { t, activePage: page.id, onNavigate: navigate }),
         // Overview owns its header. Keep the canvas and the shared workspace
         // mounted while navigation, theme, language and connection state change.
         h('main', { className: 'ofm_workspace', id: MAIN_ID, ref: mainRef, tabIndex: -1, 'aria-label': pageLabel(t, page) },
-          page.id === 'free' ? content : [
+          ownHeader ? content : [
             h(PageHeader, { key: 'page-title', title: pageLabel(t, page),
               description: page.id === 'settings' ? t('atlas.settingsPageHint') : page.id === 'resources' ? t('atlas.resourceHint') : undefined }),
             h(Fragment, { key: 'page-content' }, content),
@@ -12750,49 +13394,45 @@ window.__ModuleLoader__.load({
     }
 
     function EacPage(props) {
-      const { t, data, summary, eacAuth, eacState, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe } = props
-      const { pool, poolError } = usePool()
-      const reading = pool === undefined || pool === null ? null : poolReading(pool)
-      const levelText = reading === null ? '' : reading.level === 'over' ? t('pool.levelOver') : reading.level === 'busy' ? t('pool.levelBusy') : t('pool.levelOk')
-      const eacCount = data.catalog.filter(m => m.channel === 'eac').length
-      const reasonText = pool === null
-        ? (({ 'no-lane': t('pool.reasonNoLane'), 'gateway-status': t('pool.reasonGateway'), malformed: t('pool.reasonMalformed'), unreachable: t('pool.reasonUnreachable') })[poolError]
-          ?? (poolError !== '' ? poolError : t('pool.reasonUnknown')))
-        : ''
-      return h('div', { className: 'ofm_page' },
-        h('div', { className: 'ofm_eacauth' },
-          h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, state: eacState, eacLogin }))),
-        h('section', { className: 'ofm_hero ofm_glass', 'aria-label': t('eac.title') },
-          h('div', { className: 'ofm_pagehead' },
-            h('p', { className: 'ofm_pagesub' }, t('eac.sub')),
-            h('div', { className: 'ofm_pills' },
-              h(Pill, null, `${t('section.models')} ${eacCount}`),
-              h(Pill, null, `${t('pref.egress')} ${data.egress?.country ?? data.egress?.ip ?? '—'}`))),
-          h('div', { className: 'ofm_tankrow' },
-            h(Tank, { pct: reading?.pct ?? null, level: reading?.level ?? 'ok', size: 'xl', label: `${t('eac.tankLabel')} ${reading?.rawPct ?? '—'}%` }),
-            h('div', { className: 'ofm_tankside' },
-              h('div', { className: 'ofm_pooltop' },
-                reading === null
-                  ? h('span', { className: 'ofm_poolbadge' }, h('span', { className: 'ofm_pooldot' }),
-                    pool === undefined ? t('loading') : t('pool.unavailable').replace('{reason}', reasonText))
-                  : h('span', { className: `ofm_poolbadge ${reading.level}` },
-                    h('span', { className: 'ofm_pooldot' }),
-                    `${levelText} · ${t('pool.live')} ${pool.inflight}`)),
-              reading === null ? null : h(Fragment, null,
-                h('div', { className: 'ofm_poolstats' },
-                  h('div', { className: `ofm_stat${reading.level === 'over' ? ' hot' : ''}` },
-                    h('b', null, String(pool.inflight)), h('span', null, t('pool.live'))),
-                  h('div', { className: 'ofm_stat' },
-                    h('b', null, reading.active === null ? '—' : String(reading.active)), h('span', null, t('pool.active'))),
-                  h('div', { className: 'ofm_stat' },
-                    h('b', null, reading.capacityKnown ? String(pool.pool) : '—'), h('span', null, t('pool.capacity')))),
-                h('div', { className: 'ofm_poolmeta' },
-                  h('span', { className: 'ofm_note' }, `${t('pool.reach')} ${reading.rawPct ?? '—'}%`),
-                  h('span', { className: 'ofm_note' }, capacityText(pool, t)))),
-              h('div', { className: 'ofm_row' },
-                h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
-                h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
-        h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, only: 'eac', onApply: apply, busy })),
+      const { t, data, eacAuth, eacState, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, disconnected } = props
+      const { pool, poolError, read } = usePool(true)
+      const reading = pool ? poolReading(pool) : null
+      const [levelText, levelTone] = reading?.level === 'over' ? [t('pool.levelOver'), 'err']
+        : reading?.level === 'busy' ? [t('pool.levelBusy'), 'warn'] : [t('pool.levelOk'), 'ok']
+      const reasons = { 'no-lane': t('pool.reasonNoLane'), 'gateway-status': t('pool.reasonGateway'), malformed: t('pool.reasonMalformed'), unreachable: t('pool.reasonUnreachable') }
+      const problem = connectionIssue(t, { status: read.httpStatus }, t('pool.unavailable').replace('{reason}', reasons[poolError] ?? t('pool.reasonUnknown')))
+      const refreshing = read.status === 'loading'
+      const lastReading = read.status !== 'ready' || disconnected
+      const readingLabel = lastReading ? t('connect.lastReading') : t('connect.poolReading')
+      const refreshPool = h(AtlasButton, { variant: 'secondary', onClick: read.reload, busy: refreshing, disabled: disconnected }, t('connect.retryRead'))
+      return h('div', { className: 'ofm_page ofm_connectpage' },
+        h(PageHeader, { title: t('eac.title'), description: t('eac.sub') }),
+        h('div', { className: 'ofm_eacauth ofm_connectgroup' },
+          h(Section, { title: t('section.eac'), hint: !eacAuth?.available ? t('section.eacHint') : undefined },
+            h(EacAuth, { t, auth: eacAuth, state: eacState, eacLogin, disconnected }))),
+        h('section', { className: 'ofm_connectgroup', 'aria-label': t('connect.pool'), 'aria-busy': refreshing || undefined },
+          h('div', { className: 'ofm_row' }, h('h2', null, t('connect.pool')),
+            reading ? h(Badge, null, readingLabel) : null,
+            h('span', { className: 'ofm_note' }, t('pref.egress'), ' · ', data.egress?.country ?? data.egress?.ip ?? t('atlas.unknown')), refreshPool),
+          reading ? h('dl', { 'aria-label': t('eac.tankLabel') }, [
+            [t('pool.live'), pool.inflight], [t('pool.active'), reading.active], [t('pool.capacity'), Number.isFinite(pool.pool) ? pool.pool : null],
+          ].map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value ?? t('atlas.unknown')))),
+          h('div', null,
+            h('dt', null,
+              h('span', { 'aria-hidden': 'true' }, lastReading ? t('pool.levelLast') : t('pool.levelRecent')),
+              h('span', { className: 'ofm_live' }, `${readingLabel} · ${t('pool.level')}`)),
+            h('dd', null, h(Badge, { tone: lastReading ? undefined : levelTone }, levelText)))) : null,
+          reading ? h('p', { className: 'ofm_note' },
+            reading.rawPct !== null ? t('pool.reach') + ' ' + reading.rawPct + '% · ' : '', capacityText(pool, t)) : null,
+          reading ? h('p', { className: 'ofm_note' }, connectionTime(read.syncedAt, t, t('connect.poolReceived'))) : null,
+          refreshing && !reading ? h(Loading, { t, title: t('loading') }) : null,
+          read.status === 'error' || !refreshing && !reading ? h(InlineNotice, { ...problem, icon: problem.kind === 'permission' ? 'lock' : 'alert',
+            tone: 'warn', role: 'alert' }) : null),
+        h(Section, { title: t('section.models'), hint: t('section.modelsHint') },
+          h('div', { className: 'ofm_row' },
+            h(AtlasButton, { disabled: busy || disconnected, busy: catalogBusy, onClick: refresh }, t('refresh')),
+            h(AtlasButton, { disabled: busy || disconnected, busy: catalogBusy, onClick: reprobe }, t('reprobe'))),
+          h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, only: 'eac', onApply: apply, busy: busy || disconnected })),
         h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
     }
 

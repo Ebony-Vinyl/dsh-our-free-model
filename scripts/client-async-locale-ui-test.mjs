@@ -29,9 +29,14 @@ if (!chromium || !esbuild) {
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><div id="root"></div>
 <script src="/react.js"></script><script>
 const React = window.fixtureReact, h = React.createElement;
-window.fixture = { mounted: true, writesAfterUnmount: 0, pending: [], intervals: new Set(), listeners: new Set(), comboWrites: [], comboMode: 'ok', policyWrites: [] };
+window.fixture = { mounted: true, writesAfterUnmount: 0, pending: [], intervals: new Map(), channelReads: [],
+  listeners: new Set(), comboWrites: [], comboMode: 'ok', policyWrites: [] };
 const setIntervalOriginal = window.setInterval, clearIntervalOriginal = window.clearInterval;
-window.setInterval = (...args) => { const id = setIntervalOriginal(...args); fixture.intervals.add(id); return id; };
+window.setInterval = (callback, delay, ...args) => {
+  const id = setIntervalOriginal(callback, delay, ...args);
+  fixture.intervals.set(id, () => callback(...args));
+  return id;
+};
 window.clearInterval = id => { fixture.intervals.delete(id); clearIntervalOriginal(id); };
 const add = window.addEventListener, remove = window.removeEventListener;
 window.addEventListener = function(type, fn, ...args) { if (type === 'message') fixture.listeners.add(fn); return add.call(this, type, fn, ...args); };
@@ -85,16 +90,26 @@ function BulkVisibility({ t }) {
     },
   });
 }
+const readChannel = async (method, { provider }) => {
+  fixture.channelReads.push({ method, provider });
+  return { accounts: [] };
+};
 function App() {
   const [language, setLanguage] = React.useState('en');
+  const [showChannels, setShowChannels] = React.useState(true);
+  const [channelConnected, setChannelConnected] = React.useState(false);
   fixture.language = setLanguage;
+  fixture.showChannels = setShowChannels;
+  fixture.channelConnected = setChannelConnected;
   const t = Object.assign(key => DICT[language][key], { locale: language });
   return h('main', { className: 'ofm_root' },
     mode === 'async' ? h(AsyncView) : mode === 'workspace' ? h(ModelWorkspace, { t, summary })
       : mode === 'routing' ? h(RoutingPage, { t })
       : mode === 'bulk' ? h(BulkVisibility, { t })
       : h(React.Fragment, null,
-        h('section', { id: 'channels' }, CHANNEL_PROVIDERS.map(channel => h(ChannelCard, { key: channel.id, channel, t, compact: true, rpc: null }))),
+        showChannels ? h('section', { id: 'channels' }, CHANNEL_PROVIDERS.map(channel => h(ChannelCard, {
+          key: channel.id, channel, t, compact: true, rpc: channelConnected && channel.id === 'qoder' ? readChannel : null,
+        }))) : null,
         h('section', { id: 'draft' }, h(ChainEditor, { t, chain, models, onSave() {}, onCancel() {} }))));
 }
 const root = fixtureCreateRoot(document.getElementById('root'));
@@ -200,9 +215,17 @@ root.render(h(App));
         await verify()
       })
     }
-    await test('rendered channel translations preserve descriptors, preferences and an unsaved editor', { timeout: 30000 }, async check => {
+    await test('rendered channels preserve translations, drafts and connected balance polling', { timeout: 30000 }, async check => {
       const { page, settle, verify } = await open(check, 'channels')
-      await page.locator('#channels [data-channel]').first().waitFor()
+      const cards = page.locator('#channels [data-channel]')
+      const polling = () => page.evaluate(() => ({ timers: fixture.intervals.size, reads: fixture.channelReads.length }))
+      // Run one interval tick without waiting for the 90-second poll delay.
+      const tick = () => page.evaluate(() => fixture.intervals.forEach(run => run()))
+      await cards.first().waitFor()
+      await settle()
+      assert.deepEqual(await polling(), { timers: 0, reads: 0 }, 'disconnected cards never start a balance poll')
+      await page.evaluate(() => fixture.channelConnected(true)); await settle()
+      assert.deepEqual(await polling(), { timers: 1, reads: 1 }, 'the connected card starts one poll and one initial read')
       // The compact card leaves its translated source and provenance in the
       // disclosure. Keep it open through the locale changes.
       for (const summary of await page.locator('#channels .ofm_channelinfo > summary').all()) {
@@ -216,12 +239,29 @@ root.render(h(App));
         const channels = await page.locator('#channels').innerText()
         for (const label of language === 'en' ? ['Youdao', 'Alibaba', 'ByteDance', 'iFlytek', 'SenseTime', 'Zhipu', 'Qoder China']
           : ['有道', '阿里系', '字节', '讯飞', '商汤', '智谱', 'Qoder 中国版']) assert.ok(channels.includes(label), label)
-        assert.equal(await page.locator('#channels [data-channel]').count(), 10)
+        assert.equal(await cards.count(), 10)
       }
       assert.equal(await page.evaluate(() => JSON.stringify(plugin.__test.CHANNEL_PROVIDERS)), await page.evaluate(() => fixture.recordsBefore))
-      assert.ok(await page.evaluate(() => fixture.intervals.size > 0))
-      await page.evaluate(() => fixture.unmount())
-      assert.equal(await page.evaluate(() => fixture.intervals.size), 0)
+      assert.deepEqual(await polling(), { timers: 1, reads: 1 }, 'locale changes neither duplicate the timer nor refetch')
+      await tick(); await settle()
+      assert.deepEqual(await polling(), { timers: 1, reads: 2 }, 'one connected poll issues one balance read')
+
+      await page.evaluate(() => fixture.showChannels(false))
+      await cards.first().waitFor({ state: 'detached' })
+      await settle()
+      await tick(); await settle()
+      assert.deepEqual(await polling(), { timers: 0, reads: 2 }, 'leaving channels clears polling and stops requests')
+
+      await page.evaluate(() => fixture.showChannels(true))
+      await cards.first().waitFor()
+      await settle()
+      assert.deepEqual(await polling(), { timers: 1, reads: 3 }, 'returning starts exactly one poll and one read')
+      await page.evaluate(() => fixture.unmount()); await settle()
+      await tick(); await settle()
+      assert.deepEqual(await polling(), { timers: 0, reads: 3 }, 'unmount clears polling and stops requests')
+      assert.deepEqual(await page.evaluate(() => fixture.channelReads), Array.from({ length: 3 }, () => ({
+        method: 'credits.balances', provider: 'qoder',
+      })))
       await verify()
     })
     await test('rendered combo JSON export and import stay scoped, validated and replace-only', { timeout: 30000 }, async check => {
