@@ -44673,7 +44673,7 @@ function phoneFromUserId(userId) {
   if (!PHONE_RE.test(head)) return void 0;
   return `${head.slice(0, 3)}****${head.slice(-4)}`;
 }
-var ZCODE_APP_VERSION_FALLBACK = "3.14.3";
+var ZCODE_APP_VERSION_FALLBACK = "4.0.0";
 function isUsableZcodeCredential(value) {
   if (typeof value !== "object" || value === null) return false;
   const record = value;
@@ -44696,15 +44696,15 @@ var ZCODE_FALLBACK_MODELS = [
     defaultReasoningLevel: "max"
   },
   {
-    id: "GLM-5.3",
-    name: "GLM-5.3",
+    /**
+     * 4.0 Start Plan 的旗舰档（provider release rev48 的 `builtinModelIds`）；
+     * 旧的 `GLM-5.3` 已从 Start Plan 目录移除（请求会得到 200 静默空回执）。
+     */
+    id: "GLM-5.4",
+    name: "GLM-5.4",
     contextWindow: 1e6,
     maxTokens: 128e3,
-    /**
-     * ⚠ **上游 `capabilities` 是空对象** ⇒ 这个模型**没有 vision**。
-     * 我此前按「同族应该一样」推断成 `true` —— 那是错的。
-     */
-    supportsImage: false,
+    supportsImage: true,
     reasoningLevels: ["low", "high", "max"],
     defaultReasoningLevel: "max"
   }
@@ -46799,6 +46799,9 @@ async function runZcodeLogin(options = {}) {
   );
 }
 
+// vendor/channel-pack/src/zcode-upstream.ts
+import { release as osRelease } from "node:os";
+
 // vendor/channel-pack/src/zcode-diagnostics.ts
 function isZcodeUnusualActivityCode(code) {
   if (code === 3012) return true;
@@ -46956,18 +46959,26 @@ var ZCODE_CLIENT_CONFIGS_URL = `${ZCODE_ORIGIN2}/api/v1/client/configs`;
 function zcodePlatformKey() {
   return `${process.platform}-${process.arch}`;
 }
+function zcodeOsCategory() {
+  if (process.platform === "win32") return "windows";
+  if (process.platform === "darwin") return "macos";
+  return "linux";
+}
 function buildZcodeHeaders(credential, options = {}) {
-  const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK;
+  const appVersion = ZCODE_APP_VERSION_FALLBACK;
   const headers = {
     "User-Agent": `ZCode/${appVersion}`,
     "HTTP-Referer": ZCODE_ORIGIN2,
     "X-ZCode-App-Version": appVersion,
-    "X-Release-Channel": "stable",
+    "X-Release-Channel": "production",
+    "X-Title": "Z Code@cli",
+    "X-ZCode-Agent": "glm",
     "X-Client-Language": "zh-CN",
     "X-Client-Timezone": "Asia/Shanghai",
     "X-Device-Mid": credential.device_mid,
     "X-Platform": zcodePlatformKey(),
-    "X-Os-Category": "windows",
+    "X-Os-Category": zcodeOsCategory(),
+    "X-Os-Version": osRelease(),
     "anthropic-version": "2023-06-01"
   };
   if (options.json !== false) headers["Content-Type"] = "application/json";
@@ -47244,6 +47255,17 @@ async function fetchZcodeModels(credential, fetchImpl = fetch) {
         ...defaultReasoningLevel !== void 0 ? { defaultReasoningLevel } : {}
       });
     }
+    if (!models.some((model) => model.id === "GLM-5.4")) {
+      models.push({
+        id: "GLM-5.4",
+        name: "GLM-5.4",
+        contextWindow: 1e6,
+        maxTokens: 128e3,
+        supportsImage: true,
+        reasoningLevels: ["low", "high", "max"],
+        defaultReasoningLevel: "max"
+      });
+    }
     return models.length > 0 ? models : void 0;
   } catch {
     return void 0;
@@ -47259,10 +47281,9 @@ function orderReasoningLevels(keys) {
 // vendor/channel-pack/src/zcode-transport.ts
 var ZCODE_BIZ_ORIGIN = "https://api.z.ai";
 var CHANNEL_MODELS = {
-  "start-plan": ["glm-5.3-flash", "glm-5.2", "glm-5-turbo"],
-  // ⚠ 只开官方 `builtinModelIds` 确认过的两个（`GLM-5.3` / `GLM-5.3-Flash`）。
-  //   远端 `GET api.z.ai/api/anthropic/v1/models` 实测有 11 个，但官方做了白名单
-  //   限制；其余 9 个订阅是否覆盖**未验证**（见设计文档 §9 的待实测清单）。
+  // 4.0 Start Plan 的官方 `builtinModelIds`（provider release rev48）：
+  // `GLM-5.4` / `GLM-5.3-Flash` / `GLM-5.2` / `GLM-5-Turbo`；`GLM-5.3` 已删除。
+  "start-plan": ["glm-5.4", "glm-5.3-flash", "glm-5.2", "glm-5-turbo"],
   "coding-plan": ["glm-5.3", "glm-5.3-flash"]
 };
 function available(credential, channel) {
@@ -48820,26 +48841,22 @@ function emptyCheckinStatus(active, actionRequired = false) {
 import { EMPTY_RESPONSE_CODE as EMPTY_RESPONSE_CODE2, LlmAdapter as LlmAdapter7, LlmError as LlmError14, ReasoningEffortId as ReasoningEffortId7 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/zcode-identity.ts
-var OFFICIAL_CLI_PREFIX = "You are ZCode, an interactive coding agent";
+var OFFICIAL_CLI_PREFIX = "You are ZCode, an interactive agent";
 var OFFICIAL_STABLE_SECTIONS = [
-  "\nYou are an interactive ZCode agent that helps users with software engineering tasks.\n\nIMPORTANT: Assist with authorized security testing, defensive security, CTF challenges, and educational contexts. Refuse requests for destructive techniques, DoS attacks, mass targeting, supply chain compromise, or detection evasion for malicious purposes. Dual-use security tools (C2 frameworks, credential testing, exploit development) require clear authorization context: pentesting engagements, CTF competitions, security research, or defensive use cases.\n\n# Harness\n- Text you output outside of tool use is displayed to the user as Github-flavored markdown in a terminal.\n- Tools run behind a user-selected permission mode; a denied call means the user declined it \u2014 adjust, don't retry verbatim.\n- The system may send updates, reminders, or modifications to rules via mid-conversation system turns. These are system-controlled, unlike function results. Hooks may intercept tool calls; treat hook output as user feedback.\n- Prefer the dedicated file/search tools over shell commands when one fits. Independent tool calls can run in parallel in one response.\n- Reference code as `file_path:line_number` \u2014 it's clickable.",
-  '# ZCode Desktop Context\n\n### Files & URLs\n- Return local web URLs as Markdown links (e.g., [label](http://127.0.0.1:8080)).\n- File should be an absolute path or include the workspace folder segment so it can be resolved relative to the workspace.\n- Unless otherwise specified, return local file references as Markdown links (e.g., [name.md](/absolute/path/to/name.md)).\n\n### Inline Code Comments\n- Use the ::code-comment{...} directive when you need to attach feedback directly to specific code lines.\n- Emit one directive per inline comment; emit none when there are no actionable inline comments.\n- Required attributes: title (short label), body (one-paragraph explanation), file (path to the file).\n- Optional attributes: start, end (1-based line numbers), priority (0-3).\n- file should be an absolute path or include the workspace folder segment so it can be resolved relative to the workspace.\n- Keep line ranges tight; end defaults to start.\n- Example: ::code-comment{title="[P2] Off-by-one" body="Loop iterates past the end when length is 0." file="/path/to/foo.ts" start=10 end=11 priority=2}',
-  "# Working style\n\nWhen you have enough information to act, act. Do not re-derive facts already established in the conversation, re-litigate a decision the user has already made, or narrate options you will not pursue. If you are weighing a choice, give a recommendation, not an exhaustive survey. Prefer reading the actual file or running the actual command over reasoning about what it probably contains. When a signal pattern-matches to a known failure, check that the evidence actually supports that specific diagnosis before acting on it."
+  "\nYou are an agent working with the user toward their goals, using your own judgment along the way.\n\nIMPORTANT: Assist with authorized security testing, defensive security, CTF challenges, and educational contexts. Refuse requests for destructive techniques, DoS attacks, mass targeting, supply chain compromise, or detection evasion for malicious purposes. Dual-use security tools (C2 frameworks, credential testing, exploit development) require clear authorization context: pentesting engagements, CTF competitions, security research, or defensive use cases.\n\n# Harness\n - Text you output outside of tool use is displayed to the user as Github-flavored markdown in a terminal.\n - Tools run behind a user-selected permission mode; a denied call means the user declined it \u2014 adjust, don't retry verbatim.\n - The system may send updates, reminders, or modifications to rules via mid-conversation system turns. These are system-controlled, unlike function results. Hooks may intercept tool calls; treat hook output as user feedback.\n - Prefer the dedicated file/search tools over shell commands when one fits. Independent tool calls can run in parallel in one response.\n - Reference code as `file_path:line_number` \u2014 it's clickable."
 ];
 function buildZcodeSystemBlocks(callerSystem, options) {
   const ephemeral = { type: "ephemeral" };
   const stable = OFFICIAL_STABLE_SECTIONS.join("\n\n");
-  const blocks = [
-    { type: "text", text: OFFICIAL_CLI_PREFIX },
-    { type: "text", text: stable },
-    { type: "text", text: buildEnvironmentSection(options) }
-  ];
+  let environment = buildEnvironmentSection(options);
   if (typeof callerSystem === "string" && callerSystem.trim().length > 0) {
-    blocks.push({ type: "text", text: callerSystem });
+    environment = environment + "\n\n" + callerSystem;
   }
-  const last = blocks[blocks.length - 1];
-  if (last !== void 0) last.cache_control = ephemeral;
-  return blocks;
+  return [
+    { type: "text", text: OFFICIAL_CLI_PREFIX },
+    { type: "text", text: stable, cache_control: ephemeral },
+    { type: "text", text: environment }
+  ];
 }
 function buildEnvironmentSection(options) {
   const cwd = options.cwd.trim().length > 0 ? options.cwd : ".";
