@@ -130,10 +130,10 @@ try {
     const menu = page.getByRole('button', { name: '打开导航' })
     if (await menu.isVisible()) {
       await menu.click()
-      const drawer = page.locator('dialog.ofm_drawer[open]')
-      await drawer.locator('[data-ofm-drawer-space="' + space + '"]').click()
-      await drawer.locator('[data-ofm-destination="' + route + '"]').click()
-      await drawer.waitFor({ state: 'hidden' })
+      const navigation = page.locator('.ofm_compactnav:not([hidden])')
+      await navigation.locator('[data-ofm-drawer-space="' + space + '"]').click()
+      await navigation.locator('[data-ofm-destination="' + route + '"]').click()
+      await navigation.waitFor({ state: 'hidden' })
     } else await page.locator('.ofm_context [data-ofm-destination="' + route + '"]').click()
     assert.equal(await page.locator('.ofm_shell').getAttribute('data-page'), route)
   }
@@ -149,19 +149,19 @@ try {
       await page.setViewportSize({ width, height: 1000 })
       if (width === 390) {
         await page.getByRole('button', { name: '打开导航', exact: true }).click()
-        const drawerClose = page.locator('dialog.ofm_drawer[open]').getByRole('button', { name: '关闭', exact: true })
-        const tooltipRelation = await drawerClose.evaluate(button => {
+        const collapse = page.getByRole('button', { name: '收起导航', exact: true })
+        const tooltipRelation = await collapse.evaluate(button => {
           const id = button.getAttribute('aria-describedby')
           const tooltip = id ? document.getElementById(id) : null
           return { id, role: tooltip?.getAttribute('role'), hidden: tooltip?.getAttribute('aria-hidden'), text: tooltip?.textContent.trim() }
         })
-        assert.match(tooltipRelation.id ?? '', /.+/, 'the drawer close button points at its tooltip')
-        assert.deepEqual(tooltipRelation, { id: tooltipRelation.id, role: 'tooltip', hidden: null, text: '关闭' })
-        await drawerClose.focus()
-        assert.equal(await page.getByRole('tooltip', { name: '关闭', exact: true }).evaluate(node => getComputedStyle(node).visibility), 'visible',
-          'keyboard focus exposes the drawer tooltip and keeps it associated with the button')
+        assert.match(tooltipRelation.id ?? '', /.+/, 'the navigation toggle points at its tooltip')
+        assert.deepEqual(tooltipRelation, { id: tooltipRelation.id, role: 'tooltip', hidden: null, text: '收起导航' })
+        await collapse.focus()
+        assert.equal(await page.getByRole('tooltip', { name: '收起导航', exact: true }).evaluate(node => getComputedStyle(node).visibility), 'visible',
+          'keyboard focus exposes the navigation tooltip and keeps it associated with the button')
         await page.keyboard.press('Escape')
-        await page.locator('dialog.ofm_drawer[open]').waitFor({ state: 'hidden' })
+        await page.locator('.ofm_compactnav:not([hidden])').waitFor({ state: 'hidden' })
       }
       assert.equal(await page.locator('.ofm_engineoverlay').count(), 0, 'narrow layout must remain in the unified workspace')
       const rail = page.locator('.ofm_rail')

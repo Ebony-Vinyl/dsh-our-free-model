@@ -867,7 +867,7 @@ await shoot({
       // The enhancement detail: the declared hooks render as chips.
       tab: 'extensions', label: 'extensions+detail+hooks', file: 'extensions-detail-hooks.png',
       before: async page => {
-        await page.locator('.ofm_extcard').filter({ hasText: 'model-filter' }).getByRole('button', { name: '详情', exact: true }).click()
+        await page.locator('[data-ofm-extension-id=model-filter] [aria-haspopup=dialog]').click()
       },
       after: async page => { await page.keyboard.press('Escape') },
     },
@@ -875,7 +875,7 @@ await shoot({
       // The lane-takeover badge, in the drawer that decides the install.
       tab: 'extensions', label: 'extensions+detail+replaces', file: 'extensions-detail-kilo.png',
       before: async page => {
-        await page.locator('.ofm_extcard').filter({ hasText: 'kilo-free' }).getByRole('button', { name: '详情', exact: true }).click()
+        await page.locator('[data-ofm-extension-id=kilo-free] [aria-haspopup=dialog]').click()
       },
       after: async page => { await page.keyboard.press('Escape') },
     },

@@ -313,10 +313,10 @@ async function openPluginPage(space, destination) {
   const target = '[data-ofm-destination="' + destination + '"]'
   if (await menu.isVisible()) {
     await menu.click()
-    const drawer = page.locator('dialog.ofm_drawer[open]')
-    await drawer.locator('[data-ofm-drawer-space="' + space + '"]').click()
-    await drawer.locator(target).click()
-    await drawer.waitFor({ state: 'hidden' })
+    const navigation = panel.locator('.ofm_compactnav:not([hidden])')
+    await navigation.locator('[data-ofm-drawer-space="' + space + '"]').click()
+    await navigation.locator(target).click()
+    await navigation.waitFor({ state: 'hidden' })
   } else {
     await panel.locator('.ofm_rail [data-ofm-space="' + space + '"]').click()
     await panel.locator('.ofm_context ' + target).click()
