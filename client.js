@@ -3826,7 +3826,8 @@ window.__ModuleLoader__.load({
 .ofm_commandoptions [role=option]>span{font-weight:400;color:var(--fg-0)}
 .ofm_toptrail :is(span,strong),.ofm_connstatus,.ofm_contextlabel,
 .ofm_workspace :is(h1,h2,h3,summary),.ofm_extcard :is(.ofm_extname,.ofm_extmeta,.ofm_extblurb),
-.ofm_logwork :is(strong,time,p){transform:translateZ(0)}
+.ofm_logwork :is(strong,time,p),.ofm_logtools .ofm_stablelabel>span,
+.ofm_marketnav .ofm_atlasbutton>span,.ofm_extfoot>[role=status]{transform:translateZ(0)}
 .ofm_shell .ofm_skip{position:absolute;inset:var(--s-2) auto auto var(--s-2);z-index:var(--z-sticky);min-height:var(--tap);padding:var(--s-2) var(--s-4);background:var(--bg-1);color:var(--accent);opacity:0;pointer-events:none}
 .ofm_shell .ofm_skip:focus{opacity:1;pointer-events:auto}
 .ofm_shellhead{grid-area:1 / 1 / 2 / -1;min-width:0;position:sticky;inset-block-start:0;z-index:calc(var(--z-sticky) + 1)}
@@ -4380,6 +4381,7 @@ window.__ModuleLoader__.load({
 .ofm_logentry strong{display:block;overflow-wrap:anywhere;font:var(--type-h3)}
 .ofm_logentry time,.ofm_logentry .ofm_note{color:var(--fg-2);font:var(--type-label);font-variant-numeric:tabular-nums}
 .ofm_logentry>summary .ofm_note{text-align:end;white-space:nowrap}
+.ofm_logoutcome{display:block;color:var(--err)}
 .ofm_logentry>summary svg{transition:transform var(--dur-2) var(--ease-ofm)}
 .ofm_logentry[open]>summary svg{transform:rotate(90deg)}
 .ofm_logentry dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:var(--s-3);margin:0;padding:var(--s-3) var(--s-2)}
@@ -4597,25 +4599,15 @@ window.__ModuleLoader__.load({
 `
 
     // ── helpers ───────────────────────────────────────────────────────────────
-    // 用页面 base 解析，而不是 origin-absolute 的「/api/...」：DSH 挂在反向代理
-    // 子路径下（https://<host>/<prefix>/）时，前导斜杠会把 <prefix> 丢掉，请求
-    // 直接打到站点根被前置网关 404，设置面板报「无法连接插件后端」（#54）。
-    // 相对路径随页面 base 走，根路径部署下与原值完全一致。解析不了（无 document
-    // 的宿主、非常规 base）就退回根路径原值——行为不比修复前差。
+    // Resolve against the page base to preserve reverse-proxy prefixes (#54).
     const API = (() => {
       try { return new URL('api/our-free-model', document.baseURI).pathname } catch { return '/api/our-free-model' }
     })()
     const SEASON = ['#4C8DFF', '#3ECFA0', '#F2A65A', '#E36AA6', '#8B7BF0', '#39B8C4', '#D9743E', '#7BB24A']
 
     async function api(path, options) {
-      // 8 秒超时兜底：后端路由未注册/挂起时 fetch 不再永久挂起——此前全部 api 调用
-      // （onboarding /announcement、设置页 /announcements /update/status、面板 /summary /stats
-      // /forward/key 等）无任何超时，一个不响应端点即可阻塞 settings.onboarding 协调流程
-      // 并长期占用同源连接池。超时按 AbortError 抛给调用方，走各自 .catch 降级路径。
-      // 慢路由按需放宽（options.timeout，毫秒）：/bench 要等一整段真实生成（本车道
-      // 首帧动辄数十秒），/update/apply 要下载+校验+安装整包，/refresh /reprobe 要
-      // 跑完一整轮探测——8 秒兜底套在它们身上只会“前端报失败、后端继续烧”，
-      // 测速按钮因此几乎必失败而配额照付。
+      // Abort stalled requests so they cannot block onboarding.
+      // Benchmarks, upgrades and probes can override the default timeout.
       const { timeout = 8000, ...fetchOptions } = options ?? {}
       const ctrl = new AbortController()
       const timer = setTimeout(() => ctrl.abort(), timeout)
@@ -6374,13 +6366,7 @@ window.__ModuleLoader__.load({
         return () => { alive = false }
       }, [lan?.running])
       const lanPort = lan?.actualPort ?? lan?.port ?? 0
-      // Which address a peer should dial is a property of this machine's
-      // interfaces, and they move under the panel: a laptop that changed networks,
-      // woke from sleep, or brought a VPN up holds a different set than it did a
-      // minute ago — and the stale one is exactly the one the user copies to the
-      // other machine. So while the relay is on this polls the addresses
-      // themselves, at the same 15 s cadence the outlet's node reading uses,
-      // instead of trusting the snapshot that shipped with the settings.
+      // Refresh LAN addresses while the relay runs so copied URLs follow network changes.
       const lanLive = useAsync(() => api('/forward/lan/addresses'), [lan?.running])
       const reloadLanAddresses = lanLive.reload
       useEffect(() => {
@@ -6445,12 +6431,8 @@ window.__ModuleLoader__.load({
     }
 
     // ── egress outlet ─────────────────────────────────────────────────────────
-    // Two ways out: a Clash subscription load-balanced by a spawned mihomo, or
-    // one hand-written http/https/socks5 URL. Until this is on AND started,
-    // egressFetch sends every request direct — nothing here is load-bearing for
-    // plain use. The address is a credential, so it never rides along in the
-    // settings payload: this panel shows the masked host and pulls the value
-    // itself (`/egress/url`) only when the owner asks to see or copy it.
+    // Requests stay direct until the egress listener starts.
+    // Fetch the secret URL only on reveal or copy. Settings carry the masked host.
     function Egress(props) {
       const { settings, t, onApply, busy } = props
       const [draft, setDraft] = useState(settings.egress ?? {})
@@ -8797,7 +8779,9 @@ window.__ModuleLoader__.load({
       return h('details', { className: 'ofm_logentry' + (entry.error ? ' ofm_logfailed' : '') },
         h('summary', null,
           h('span', null, h('strong', null, entry.model), h('time', null, h('span', { className: 'ofm_live' }, t('log.time')), stamp)),
-          h('span', { className: 'ofm_note' }, h('span', { className: 'ofm_live' }, t('log.duration')), fmtMs(entry.durationMs)),
+          h('span', { className: 'ofm_note' },
+            entry.error ? h('span', { className: 'ofm_logoutcome' }, t('log.failed')) : null,
+            h('span', { className: 'ofm_live' }, t('log.duration')), fmtMs(entry.durationMs)),
           h('span', { className: 'ofm_note' }, total, ' ', t('atlas.tokenUnit')),
           h(AtlasIcon, { name: 'chevron' })),
         h('dl', null, fields.map(([name, value]) => h('div', { key: name }, h('dt', null, name), h('dd', null, value)))),
@@ -10595,6 +10579,7 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false)
       const [problem, setProblem] = useState(null)
       const ticket = useRef(null), request = useRef(null), form = useRef(null)
+      const authSection = useRef(null), focusIntent = useRef(null)
       const active = nativeOpen(session)
       const method = methods.find(row => row.method.id === methodId && row.available)?.method
       const schema = session ? presentation?.inputSchema : method?.inputSchema
@@ -10603,10 +10588,20 @@ window.__ModuleLoader__.load({
       const latestDenied = useRef(onDenied)
       latestDenied.current = onDenied
       const cancelSession = value => nativeCall(channel, 'auth.cancel', nativeSession(value)).catch(() => {})
-      useEffect(() => () => {
-        request.current?.abort()
-        request.current = null
-        if (nativeOpen(ticket.current)) void cancelSession(ticket.current)
+      useEffect(() => {
+        const releaseFocus = event => {
+          if (event.type === 'focusin' && event.target === document.body) return
+          if (!focusIntent.current?.origin.contains(event.target)) focusIntent.current = null
+        }
+        document.addEventListener('focusin', releaseFocus)
+        document.addEventListener('pointerdown', releaseFocus, true)
+        return () => {
+          document.removeEventListener('focusin', releaseFocus)
+          document.removeEventListener('pointerdown', releaseFocus, true)
+          request.current?.abort()
+          request.current = null
+          if (nativeOpen(ticket.current)) void cancelSession(ticket.current)
+        }
       }, [])
 
       const run = async (op, input = {}) => {
@@ -10659,6 +10654,9 @@ window.__ModuleLoader__.load({
         let input
         try { input = nativeInput(methodId, fields, formData) }
         catch { setProblem({ title: t('connect.inputInvalid') }); return }
+        if (!active && form.current?.contains(document.activeElement)) {
+          focusIntent.current = { origin: document.activeElement, stage: 'authorize' }
+        }
         event.currentTarget.reset()
         if (selection instanceof File && selection.size > 0) {
           const controller = new AbortController()
@@ -10686,7 +10684,9 @@ window.__ModuleLoader__.load({
         void run(active ? 'step' : 'begin', input)
       }
 
-      const cancel = () => {
+      const cancel = event => {
+        const origin = event.currentTarget
+        focusIntent.current = document.activeElement === origin ? { origin, stage: 'restart' } : null
         request.current?.abort()
         request.current = null
         form.current?.reset()
@@ -10699,13 +10699,25 @@ window.__ModuleLoader__.load({
         const parsed = new URL(presentation?.url)
         if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) url = parsed.href
       } catch { /* The current stage may have no link. */ }
-      return h('section', { className: 'ofm_connectgroup', 'aria-busy': busy || undefined },
+      useLayoutEffect(() => {
+        const intent = focusIntent.current
+        if (!intent) return
+        const ready = intent.stage === 'authorize' ? Boolean(url) : session?.state === 'cancelled'
+        const target = ready && authSection.current?.querySelector('[data-ofm-auth-focus="' + intent.stage + '"]')
+        if (!disabled && !target && (busy || !session && !problem)) return
+        focusIntent.current = null
+        const focused = document.activeElement
+        // Replacing the form can leave focus on the body before the next control mounts.
+        if (!disabled && target && (focused === intent.origin || focused === document.body)) target.focus()
+      }, [busy, disabled, problem, session, url])
+      return h('section', { ref: authSection, className: 'ofm_connectgroup', 'aria-busy': busy || undefined },
         h('h3', null, t('connect.authentication')),
         !methods.some(row => row.available) ? h('p', { className: 'ofm_note' }, t('connect.noMethod')) : null,
         session ? h('p', { className: 'ofm_note', role: session.state === 'failed' ? 'alert' : 'status' },
           nativeState(t, session.state), active && Number.isFinite(session.expiresAt) ? ' · ' + until(session.expiresAt, t.locale) : '') : null,
         problem ? h(InlineNotice, { ...problem, icon: 'alert', tone: 'err', role: 'alert' }) : null,
-        url ? h('a', { className: 'ofm_atlasbutton', 'data-variant': 'secondary', href: url, target: '_blank', rel: 'noreferrer noopener' }, t('connect.authorize')) : null,
+        url ? h('a', { className: 'ofm_atlasbutton', 'data-variant': 'secondary', 'data-ofm-auth-focus': 'authorize',
+          href: url, target: '_blank', rel: 'noreferrer noopener' }, t('connect.authorize')) : null,
         presentation?.userCode ? h('code', { className: 'ofm_mono' }, presentation.userCode) : null,
         !session || active ? h('form', { key: session ? 'step' : methodId, ref: form, className: 'ofm_connectgroup', onSubmit: submit },
           !session && methods.length ? h(Field, { label: t('connect.methods') }, attrs => h(Select, {
@@ -10735,7 +10747,7 @@ window.__ModuleLoader__.load({
               disabled: disabled || unsupported || !method, 'aria-disabled': busy || undefined },
               busy ? t('loading') : !active ? t('connect.signIn') : presentation ? t('connect.verify') : t('connect.retryRead')),
             active || busy ? h(AtlasButton, { onClick: cancel, disabled }, t('atlas.cancel')) : null))
-          : h(AtlasButton, { onClick: restart, disabled }, t('connect.signIn')))
+          : h(AtlasButton, { onClick: restart, disabled, 'data-ofm-auth-focus': 'restart' }, t('connect.signIn')))
     }
 
     function NativeUsage({ t, channel, account, disabled, onChanged, onDenied }) {
@@ -12176,6 +12188,7 @@ window.__ModuleLoader__.load({
       const focusCanvas = useRef(false)
       const nativeReturn = useRef(null)
       const pendingScroll = useRef(null)
+      const settingsPosition = useRef(null)
       const disclaimerTrigger = useRef(null)
       const mountedRoute = useRef(false)
       const initialPluginRoute = useRef(route.startsWith('plugin:') ? route : null)
@@ -12281,11 +12294,11 @@ window.__ModuleLoader__.load({
             ? Array.from(mainRef.current?.querySelectorAll('[data-ofm-native-row],[data-ofm-return]') ?? [])
               .find(button => (button.dataset.ofmNativeRow ?? button.dataset.ofmReturn) === destination.route)
             : null
-          if (destination && (Math.abs(scroller.scrollTop - top) > 2 || !row) && attempt++ < 8) {
+          if (destination && (Math.abs(scroller.scrollTop - top) > 2 || destination.route && !row) && attempt++ < 8) {
             frame = requestAnimationFrame(restore)
             return
           }
-          if (focusCanvas.current || destination) {
+          if (focusCanvas.current || destination?.route) {
             focusCanvas.current = false
             const target = row ?? mainRef.current
             target?.focus({ preventScroll: true })
@@ -12302,6 +12315,10 @@ window.__ModuleLoader__.load({
         setNavigationOpen(false)
         navigationTrigger()?.focus({ preventScroll: true })
       }
+      const rememberSettings = () => {
+        const container = scrollContainer()
+        settingsPosition.current = { container, top: container.scrollTop }
+      }
       const navigate = (id, focus = false) => {
         if (!pages.has(id)) return
         if (id === route) {
@@ -12316,6 +12333,8 @@ window.__ModuleLoader__.load({
           showOverlay('discard', document.activeElement)
           return
         }
+        if (route === 'settings' && !navigationOpen) rememberSettings()
+        if (id === 'settings') pendingScroll.current = settingsPosition.current
         if (page.id === 'native-pages' && id.startsWith('plugin:') && focus) {
           const container = scrollContainer()
           nativeReturn.current = { container, top: container.scrollTop, route: id }
@@ -12538,7 +12557,11 @@ window.__ModuleLoader__.load({
         h('span', { className: 'ofm_live', role: 'status' }, reconnectReceipt && !authStatus ? t('atlas.reconnected') : ''),
         h('div', { className: 'ofm_shellhead' },
           h(Topbar, { t, space, page, status, showOverlay, overlay, overlayId, navigationId, navigationOpen,
-            onNavigation: () => setNavigationOpen(open => !open) },
+            onNavigation: () => {
+              // The inline menu can shift the host scroll position as it opens.
+              if (!navigationOpen && route === 'settings') rememberSettings()
+              setNavigationOpen(!navigationOpen)
+            } },
             page.id !== 'settings' ? effectsControl : null),
           h('div', { className: 'ofm_compactnav', id: navigationId, hidden: !navigationOpen, inert: navigationOpen ? undefined : '' },
             h(CompactNavigation, { t, spaces, space, activePage: page.id, open: navigationOpen,
@@ -13295,7 +13318,8 @@ window.__ModuleLoader__.load({
               h('span', { className: 'ofm_inlinehint', title: t('ext.autoUpdateHint').replace('{h}', String(state.registryMeta?.soakHours ?? 2)) },
                 h(Switch, { label: t('ext.autoUpdate'), checked: state.autoUpdate === true, disabled: autoUpdateBusy,
                   onChange: () => { void toggleAutoUpdate() } })),
-              h(AtlasButton, { variant: 'secondary', disabled: busyId !== '' && !indexRefreshing, busy: indexRefreshing, onClick: refreshIndex }, t('ext.refresh'))))),
+              h(AtlasButton, { variant: 'secondary', disabled: busyId !== '' && !indexRefreshing, busy: indexRefreshing, onClick: refreshIndex },
+                h('span', null, t('ext.refresh')))))),
         state.status === 'error' ? h(PageState, {
           kind: 'error', compact: true, title: t('ext.marketError'), detail: t('ext.marketErrorHint'),
           action: h(AtlasButton, { variant: 'secondary', onClick: load }, t('retry')),

@@ -141,6 +141,7 @@ let updateReadStatus = 200
 let providersReadStatus = 200
 let holdProvidersRead = false, releaseProvidersRead
 let holdAccountList = false, releaseAccountList
+let heldNativeAuth
 const privateReadFault = { error: 'POLISH_PRIVATE_RESPONSE' }
 let settingFixture = {}
 let settingsWrites = []
@@ -232,6 +233,7 @@ async function serveFixture(route) {
     if (connectionFixture) {
       const call = route.request().postDataJSON()
       connectionCalls.push(call)
+      if (call.method === heldNativeAuth?.method) await heldNativeAuth.reply
       if (call.method === 'channels.list') {
         if (holdAccountList) await new Promise(resolve => { releaseAccountList = resolve })
         return accountStatus === 200 ? send({ channels: nativeAuthChannels ?? [{
@@ -449,6 +451,7 @@ async function verifyHostNavigation() {
         if (compact && !await panel.isVisible()) await selectSpace()
         await menu.locator(destination(id)).click()
         await assertBody(id)
+        if (id === 'settings') assert.equal(await host.evaluate(node => node.scrollTop), 0, 'initial settings entry starts at the top')
         if (compact) await panel.waitFor({ state: 'hidden' })
         assert.equal(await page.locator('dialog:modal').count(), 0)
         visited++
@@ -464,9 +467,10 @@ async function verifyHostNavigation() {
     await page.locator(shell + '[data-page=settings]').waitFor()
     await page.getByLabel('界面主题').waitFor()
     const scroll = () => host.evaluate(node => node.scrollTop)
-    await host.evaluate(node => { node.scrollTop = 420 })
+    const targetScroll = compact ? 420 : width === 840 ? 560 : 930
+    await host.evaluate((node, top) => { node.scrollTop = top }, targetScroll)
     const priorScroll = await scroll()
-    assert.ok(priorScroll >= 300, 'settings must have a nontrivial scroll position')
+    assert.equal(priorScroll, targetScroll, 'settings must reach the tested reading position')
     if (compact) {
       await toggle.click()
       await panel.waitFor()
@@ -495,6 +499,14 @@ async function verifyHostNavigation() {
     await palette.waitFor({ state: 'hidden' })
     assert.ok(Math.abs(await scroll() - priorScroll) <= 1, 'closing quick navigation lost the host scroll position')
     assert.equal(await quickNavigation.evaluate(node => node === document.activeElement), true)
+    if (compact) await toggle.click()
+    await systemNavigation.locator(destination('news')).click()
+    await assertBody('news')
+    await page.waitForFunction(() => document.getElementById('root').scrollTop === 0)
+    if (compact) await toggle.click()
+    await systemNavigation.locator(destination('settings')).click()
+    await assertBody('settings')
+    await page.waitForFunction(top => Math.abs(document.getElementById('root').scrollTop - top) <= 1, priorScroll)
     if (width < 1100) {
       await page.locator('#ofm-tab-channels').evaluate(node => node.click())
       const launcher = body.locator('[data-ofm-connection-row=qoder]')
@@ -512,6 +524,7 @@ async function verifyHostNavigation() {
         window.ofmLogEntries = Array.from({ length: 3 }, (_, index) => ({
           ts: 1780000000000 - index * 5000, model: 'qoder/deepseek-coding-2026-05', provider: 'Qoder', accountId: 'synthetic',
           durationMs: 1520, ttftMs: 124, tps: 27, inputTokens: 1000, outputTokens: 405,
+          ...(index === 1 ? { error: 'synthetic failed request' } : {}),
         }))
       })
       await page.locator('#ofm-tab-logs').evaluate(node => node.click())
@@ -520,7 +533,12 @@ async function verifyHostNavigation() {
       const trigger = row.locator('summary')
       await trigger.waitFor()
       assert.equal(await rows.count(), 3)
-      assert.ok((await row.boundingBox()).height <= (compact ? 88 : 72), 'log rows stay scannable at ' + width)
+      const rowHeight = (await row.boundingBox()).height
+      assert.ok(rowHeight <= (compact ? 88 : 72), 'log rows stay scannable at ' + width)
+      const failed = rows.nth(1)
+      assert.equal(await failed.getAttribute('open'), null)
+      assert.equal(await failed.locator('summary').getByText('失败', { exact: true }).isVisible(), true)
+      assert.ok(Math.abs((await failed.boundingBox()).height - rowHeight) < 0.02, 'failure text preserves folded row height')
       assert.match(await trigger.innerText(), /qoder\/deepseek-coding-2026-05[\s\S]+1\.52 s[\s\S]+1,405/)
       await trigger.press('Enter')
       assert.equal(await row.getAttribute('open'), '')
@@ -2317,18 +2335,24 @@ async function connectionFocused() {
   await detail().getByRole('button', { name: '读取额度', exact: true }).click()
   await detail().getByText('账户额度 · 0', { exact: true }).waitFor()
   const signIn = detail().getByRole('button', { name: '开始登录', exact: true })
+  const authorize = detail().getByRole('link', { name: '打开授权页面', exact: true })
+  const cancelSignIn = detail().getByRole('button', { name: '取消', exact: true })
+  const cancelled = detail().getByText('本次授权已取消', { exact: true })
   await detail().getByLabel('测试字段', { exact: true }).fill('synthetic-token')
-  await signIn.click()
+  await signIn.press('Enter')
   await detail().getByText(/正在等待授权/).waitFor()
   await detail().getByLabel('验证码', { exact: true }).waitFor()
   assert.equal(await detail().getByLabel('测试字段', { exact: true }).count(), 0, 'initial secret field is cleared when stage changes')
-  assert.equal(await detail().getByRole('link', { name: '打开授权页面', exact: true }).getAttribute('href'), 'https://example.invalid/authorize')
+  assert.equal(await authorize.getAttribute('href'), 'https://example.invalid/authorize')
+  assert.equal(await focusOn(authorize), true, 'keyboard login hands off focus to the authorization link')
   await picture('native-auth-wait-dark-320')
-  await detail().getByRole('button', { name: '取消', exact: true }).click()
-  await detail().getByText('本次授权已取消', { exact: true }).waitFor()
+  await cancelSignIn.press('Enter')
+  await cancelled.waitFor()
+  assert.equal(await focusOn(signIn), true, 'keyboard cancellation returns focus to the sign-in button')
   const cancel = connectionCalls.findLast(call => call.method === 'auth.cancel' && call.packageId === nativeScope.packageId)
   assert.deepEqual(cancel, { ...nativeScope, method: 'auth.cancel', params: { transactionId: nativeSession.transactionId, nonce: nativeSession.nonce } })
-  await detail().getByRole('combobox', { name: '账号', exact: true }).selectOption('')
+  const accountPicker = detail().getByRole('combobox', { name: '账号', exact: true })
+  await accountPicker.selectOption('')
   await detail().getByLabel('测试字段', { exact: true }).fill('synthetic-new-account')
   denyPresentation = true
   await signIn.click()
@@ -2336,15 +2360,36 @@ async function connectionFocused() {
   const latestBegin = connectionCalls.findLast(call => call.method === 'auth.begin')
   assert.equal(latestBegin.params.accountRef, undefined, 'adding an account does not reauthorize the previously selected account')
   await detail().getByRole('alert').waitFor()
-  assert.equal(await detail().getByRole('link', { name: '打开授权页面', exact: true }).count(), 0)
+  assert.equal(await authorize.count(), 0)
   denyPresentation = false
   const presentationRetry = connectionCalls.length
   await detail().getByRole('button', { name: '重读状态', exact: true }).click()
-  await detail().getByRole('link', { name: '打开授权页面', exact: true }).waitFor()
+  await authorize.waitFor()
   assert.deepEqual(connectionCalls.slice(presentationRetry).map(call => call.method), ['auth.presentation'], 'recovery reads the active transaction instead of starting a new one')
   assert.equal(await focusOn(detail().getByRole('button', { name: '继续或检查授权', exact: true })), true)
-  await detail().getByRole('button', { name: '取消', exact: true }).click()
-  await detail().getByText('本次授权已取消', { exact: true }).waitFor()
+  const holdAuth = method => {
+    let resume
+    const reply = new Promise(resolve => { resume = resolve })
+    heldNativeAuth = { method, reply }
+    return () => { heldNativeAuth = null; resume() }
+  }
+  const finishCancel = holdAuth('auth.cancel')
+  await cancelSignIn.press('Enter')
+  await accountPicker.focus()
+  finishCancel()
+  await cancelled.waitFor()
+  assert.equal(await focusOn(accountPicker), true, 'cancellation respects a deliberate focus change while pending')
+  await signIn.press('Enter')
+  await detail().getByLabel('测试字段', { exact: true }).fill('synthetic-focus')
+  const showAuthorization = holdAuth('auth.presentation')
+  await signIn.press('Enter')
+  await detail().getByText(/正在等待授权/).waitFor()
+  await accountPicker.focus()
+  showAuthorization()
+  await authorize.waitFor()
+  assert.equal(await focusOn(accountPicker), true, 'authorization respects a deliberate focus change while pending')
+  await cancelSignIn.click()
+  await cancelled.waitFor()
   await page.getByRole('button', { name: '返回列表', exact: true }).click()
   assert.equal(await focusOn(nativeRow()), true)
 
