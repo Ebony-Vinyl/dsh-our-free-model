@@ -929,6 +929,13 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   //
   // 服务名由 MinimaxAuth 依 product.id 派生，注册为 ctx.minimaxAuth。
   // 不注册斜杠命令：入口在 Channel Pack 的 MiniMax 面板。
+  /**
+   * 每个 MiniMax provider 本次**实际使用**的账号 id（402 时用于标记并换号）。
+   *
+   * ⚠️ 必须记「实际解析出的账号」而不是池里的默认账号：池可能已因限流/换号
+   * 切到别的账号，按默认账号标记会把无辜账号标成余额不足。
+   */
+  const activeMinimaxAccountId = new Map<string, string | undefined>()
   const minimax = new MinimaxAuth(ctx)
   const minimaxAdapter = registerMinimaxLlm(ctx, {
     credentialRef: credentialRef(MINIMAX.defaultCredentialRef),
@@ -942,10 +949,12 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
       // 联合（历史遗留），与 `MinimaxCredential` 无充分重叠，故经 `unknown` 转换。
       // 运行时安全性由 provider 过滤保证：查询用 `MINIMAX.id`，取到的必是 minimax 凭据。
       if (available) {
+        activeMinimaxAccountId.set(MINIMAX.id, available.entry.id)
         // Token 账本（第 2 期）：回报「本笔请求解析出的账号」。
         reportLedgerAccount(MINIMAX.id, available.entry.id)
         return available.credential as unknown as MinimaxCredential
       }
+      activeMinimaxAccountId.set(MINIMAX.id, undefined)
       const resolved = await ctx.credentials.resolve(credentialRef(MINIMAX.defaultCredentialRef))
       if (!resolved) return undefined
       try {
@@ -992,6 +1001,8 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     // 不凭猜测加一层（Qoder/Raccoon 是**实测撞了体积限制**才接的）。
     readImage: makeReadImage(ctx),
     accountPool: pool,
+    // 402 余额不足时标记「本次使用的账号」并换号（见 MinimaxAdapter.switchAccountOnQuota）。
+    currentAccountId: () => activeMinimaxAccountId.get(MINIMAX.id),
     product: MINIMAX,
   })
 
@@ -1014,10 +1025,12 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
       // 绝不能回退到中国版的 MINIMAX_ACCESS_TOKEN（否则会用错站点的 token）。
       const available = await pool.getAvailableAccount(MINIMAX_INTL.id, modelId ?? '')
       if (available) {
+        activeMinimaxAccountId.set(MINIMAX_INTL.id, available.entry.id)
         // Token 账本（第 2 期）：回报「本笔请求解析出的账号」。
         reportLedgerAccount(MINIMAX_INTL.id, available.entry.id)
         return available.credential as unknown as MinimaxCredential
       }
+      activeMinimaxAccountId.set(MINIMAX_INTL.id, undefined)
       const resolved = await ctx.credentials.resolve(credentialRef(MINIMAX_INTL.defaultCredentialRef))
       if (!resolved) return undefined
       try {
@@ -1045,6 +1058,8 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     // 图片桥接与中国版同口径（裸 base64 的 Anthropic `image.source.base64`）。
     readImage: makeReadImage(ctx),
     accountPool: pool,
+    // 402 余额不足时标记「本次使用的账号」并换号（见 MinimaxAdapter.switchAccountOnQuota）。
+    currentAccountId: () => activeMinimaxAccountId.get(MINIMAX_INTL.id),
     product: MINIMAX_INTL,
   })
 

@@ -60209,25 +60209,62 @@ var MinimaxAdapter = class extends LlmAdapter9 {
       requiresAdaptiveThinking,
       ...images === void 0 ? {} : { images }
     });
-    const response = await fetch(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
-      method: "POST",
-      headers: minimaxInferHeaders(credential),
-      body: JSON.stringify(payload),
-      signal: options.signal
-    }).then(checkQueuedResponse);
-    if (!response.ok) {
-      const text = await response.text().catch(() => "");
-      const code = response.status === 402 ? "QUOTA_EXCEEDED" : httpErrorCode2(response.status);
-      throw new LlmError19(
-        `minimax: HTTP ${response.status}${text === "" ? "" : ` \u2014 ${text.slice(0, 500)}`}`,
-        code,
-        { status: response.status }
-      );
+    const triedAccounts = /* @__PURE__ */ new Set();
+    let activeAccountId = this.options.currentAccountId?.();
+    if (typeof activeAccountId === "string" && activeAccountId.length > 0) triedAccounts.add(activeAccountId);
+    for (; ; ) {
+      const response = await fetch(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
+        method: "POST",
+        headers: minimaxInferHeaders(credential),
+        body: JSON.stringify(payload),
+        signal: options.signal
+      }).then(checkQueuedResponse);
+      if (!response.ok) {
+        const text = await response.text().catch(() => "");
+        if (response.status === 402) {
+          const switched = await this.switchAccountOnQuota(options, triedAccounts, activeAccountId);
+          if (switched !== void 0) {
+            credential = switched.credential;
+            activeAccountId = switched.accountId;
+            continue;
+          }
+        }
+        const code = response.status === 402 ? "QUOTA_EXCEEDED" : httpErrorCode2(response.status);
+        throw new LlmError19(
+          `minimax: HTTP ${response.status}${text === "" ? "" : ` \u2014 ${text.slice(0, 500)}`}${triedAccounts.size > 1 ? `\uFF08\u5DF2\u5C1D\u8BD5 ${triedAccounts.size} \u4E2A\u8D26\u53F7\uFF09` : ""}`,
+          code,
+          { status: response.status }
+        );
+      }
+      if (response.body === null) {
+        throw new LlmError19("minimax: \u54CD\u5E94\u7F3A\u5C11 body", "EMPTY_RESPONSE");
+      }
+      yield* consumeMinimaxSse({ body: response.body, signal: options.signal });
+      return;
     }
-    if (response.body === null) {
-      throw new LlmError19("minimax: \u54CD\u5E94\u7F3A\u5C11 body", "EMPTY_RESPONSE");
+  }
+  /**
+   * 402（余额不足）时：**标记当前账号该模型受限到 UTC+8 当日 24:00，然后切下一个账号**。
+   *
+   * 与 Qoder 的 `switchAccountOnQuota` 同口径：
+   * - 只标记「账号 + 模型」：面板的「重置」按模型清除，账号在别的模型上仍可试；
+   * - 用调用方传入的 `activeAccountId`（本次**实际使用**的账号），不用
+   *   `this.options.currentAccountId()` —— 切到下一个账号后回调不会跟着变，
+   *   否则会反复标记第一个账号、在 A/B 之间空转；
+   * - 必须传 `tried`，否则池会再次选中刚失败的账号；
+   * - 无可切换账号时返回 `undefined`，由调用方抛原始 402 错误。
+   */
+  async switchAccountOnQuota(options, tried, activeAccountId) {
+    const pool = this.options.accountPool;
+    if (pool === void 0) return void 0;
+    if (activeAccountId !== void 0 && activeAccountId.length > 0) {
+      await pool.updateModelRateLimit(activeAccountId, options.model, nextUtc8DayStartMs());
+      tried.add(activeAccountId);
     }
-    yield* consumeMinimaxSse({ body: response.body, signal: options.signal });
+    const next = await pool.getAvailableAccount(this.product.id, options.model, tried);
+    if (next === null || tried.has(next.entry.id)) return void 0;
+    tried.add(next.entry.id);
+    return { credential: next.credential, accountId: next.entry.id };
   }
 };
 function registerMinimaxLlm(ctx, options) {
@@ -62460,15 +62497,18 @@ function apply(ctx, config = {}) {
     accountPool: pool,
     product: RACCOON
   });
+  const activeMinimaxAccountId = /* @__PURE__ */ new Map();
   const minimax = new MinimaxAuth(ctx);
   const minimaxAdapter = registerMinimaxLlm(ctx, {
     credentialRef: credentialRef14(MINIMAX.defaultCredentialRef),
     resolveCredential: async (modelId) => {
       const available2 = await pool.getAvailableAccount(MINIMAX.id, modelId ?? "");
       if (available2) {
+        activeMinimaxAccountId.set(MINIMAX.id, available2.entry.id);
         reportLedgerAccount(MINIMAX.id, available2.entry.id);
         return available2.credential;
       }
+      activeMinimaxAccountId.set(MINIMAX.id, void 0);
       const resolved = await ctx.credentials.resolve(credentialRef14(MINIMAX.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
@@ -62504,6 +62544,8 @@ function apply(ctx, config = {}) {
     // 不凭猜测加一层（Qoder/Raccoon 是**实测撞了体积限制**才接的）。
     readImage: makeReadImage(ctx),
     accountPool: pool,
+    // 402 余额不足时标记「本次使用的账号」并换号（见 MinimaxAdapter.switchAccountOnQuota）。
+    currentAccountId: () => activeMinimaxAccountId.get(MINIMAX.id),
     product: MINIMAX
   });
   const minimaxIntl = new MinimaxAuth(ctx, { product: MINIMAX_INTL });
@@ -62512,9 +62554,11 @@ function apply(ctx, config = {}) {
     resolveCredential: async (modelId) => {
       const available2 = await pool.getAvailableAccount(MINIMAX_INTL.id, modelId ?? "");
       if (available2) {
+        activeMinimaxAccountId.set(MINIMAX_INTL.id, available2.entry.id);
         reportLedgerAccount(MINIMAX_INTL.id, available2.entry.id);
         return available2.credential;
       }
+      activeMinimaxAccountId.set(MINIMAX_INTL.id, void 0);
       const resolved = await ctx.credentials.resolve(credentialRef14(MINIMAX_INTL.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
@@ -62542,6 +62586,8 @@ function apply(ctx, config = {}) {
     // 图片桥接与中国版同口径（裸 base64 的 Anthropic `image.source.base64`）。
     readImage: makeReadImage(ctx),
     accountPool: pool,
+    // 402 余额不足时标记「本次使用的账号」并换号（见 MinimaxAdapter.switchAccountOnQuota）。
+    currentAccountId: () => activeMinimaxAccountId.get(MINIMAX_INTL.id),
     product: MINIMAX_INTL
   });
   const gemini = new GeminiAuth(ctx, { fetchImpl: network.fetch });
