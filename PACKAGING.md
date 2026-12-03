@@ -107,6 +107,8 @@ npx tauri android build --ci --apk --target aarch64
 
 `tauri android init` 生成 `src-tauri/gen/android` Gradle 工程；`tauri icon` 会把桌面与移动端图标写入该工程及 `icons/` 目录。`tauri.android.conf.json` 只保存 Tauri 支持的 Android 配置项（例如 `minSdkVersion`），不再使用不受支持的 `bundle.android.icon`/`bundle.android.splash` 字段。
 
+Android 清单引用 `res/xml/network_security_config.xml`：release 构建保持 `usesCleartextTraffic=false`，只对回环地址 `127.0.0.1` 和 `localhost` 放行明文，供 WebView 连接本地管理服务；debug 构建额外允许局域网或模拟器上的明文开发服务器。
+
 注意：Android 包不再内置 Node。`prepare-desktop.mjs` 在 `platform=android` 时只打包服务文件，不复制构建机的 Node、`runtime/LICENSE` 和 `version.json`；桌面 Linux 上 glibc 链接的 Node 无法在 Android 设备上启动内置服务。启动应用时需用 `OFM_NODE_PATH` 指定 Termux 的 Node（例如 `/data/data/com.termux/files/usr/bin/node`），该环境变量只在从 Termux 或以显式环境启动应用时可用，从桌面启动器打开时不会自动设置。
 
 应用会先校验 `OFM_NODE_PATH` 指向的文件存在；若缺失或无法启动，主窗口会显示明确错误，不会自动回退到其它路径。Android 10+ 限制应用从自身数据目录执行二进制（W^X），且访问 Termux 私有目录需要设备上的相应权限，因此服务在真实设备上能否启动仍需实测；本仓库的 `cargo check --target aarch64-linux-android` 只验证代码可为 Android 目标编译。
