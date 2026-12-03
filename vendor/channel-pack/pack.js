@@ -51316,11 +51316,51 @@ function quotaRejectionHint(text) {
 
 // vendor/channel-pack/src/qoder-machine.ts
 import { execFileSync, spawn as spawn3 } from "node:child_process";
-import { existsSync as existsSync5, readFileSync as readFileSync5, readdirSync } from "node:fs";
+import { existsSync as existsSync5, readFileSync as readFileSync5, readdirSync, statSync } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { join as join5 } from "node:path";
 var RUNTIME_INFO_TIMEOUT_MS = 2e4;
 var cached;
+function umidCachePaths() {
+  const override = process.env.QODER_UMID_CACHE_PATH;
+  if (override !== void 0 && override.length > 0) return [override];
+  const paths = [];
+  const home = homedir3();
+  for (const dir of QODER_DATA_DIR_NAMES) paths.push(join5(home, dir, "umid-cache.json"));
+  const appData = process.env.APPDATA;
+  if (appData !== void 0 && appData.length > 0) {
+    for (const dir of ["Qoder", "Qoder CN", ...QODER_DATA_DIR_NAMES]) {
+      paths.push(join5(appData, dir, "umid-cache.json"));
+    }
+  }
+  for (const dir of ["Qoder", "Qoder CN"]) {
+    paths.push(join5(home, ".config", dir, "umid-cache.json"));
+  }
+  return paths;
+}
+function parseUmidCacheFile(path2) {
+  let raw;
+  try {
+    raw = readFileSync5(path2, "utf8");
+  } catch {
+    return void 0;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return void 0;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return void 0;
+  const info = parsed.info;
+  if (typeof info !== "object" || info === null || Array.isArray(info)) return void 0;
+  const record = info;
+  const token = record.machineToken;
+  const type = record.machineType;
+  if (typeof token !== "string" || token.length === 0) return void 0;
+  if (typeof type !== "string" || type.length === 0) return void 0;
+  return { token, type };
+}
 function candidatePaths() {
   const override = process.env.QODER_MACHINE_TOKEN_PATH;
   if (override !== void 0 && override.length > 0) return [override];
@@ -51366,6 +51406,13 @@ async function resolveQoderMachineIdentityAsync(forceExecutable) {
     cached = live;
     return live;
   }
+  for (const path2 of umidCachePaths()) {
+    const identity = parseUmidCacheFile(path2);
+    if (identity !== void 0) {
+      cached = identity;
+      return identity;
+    }
+  }
   for (const path2 of candidatePaths()) {
     const identity = parseFile(path2);
     if (identity !== void 0) {
@@ -51379,6 +51426,13 @@ async function resolveQoderMachineIdentityAsync(forceExecutable) {
 var QODER_DATA_DIR_NAMES = [".qoder", ".qoder-cn"];
 function findRuntimeInfoExecutable(home, dataDirNames = QODER_DATA_DIR_NAMES) {
   const exeName = process.platform === "win32" ? "runtime-info.exe" : "runtime-info";
+  const isRegularFile = (candidate) => {
+    try {
+      return existsSync5(candidate) && statSync(candidate).isFile();
+    } catch {
+      return false;
+    }
+  };
   for (const dirName of dataDirNames) {
     const binDir = join5(home, dirName, ".bin");
     let entries;
@@ -51387,10 +51441,15 @@ function findRuntimeInfoExecutable(home, dataDirNames = QODER_DATA_DIR_NAMES) {
     } catch {
       continue;
     }
+    const direct = entries.find((name2) => name2 === exeName || name2.startsWith(`${exeName}-`));
+    if (direct !== void 0) {
+      const exe2 = join5(binDir, direct);
+      if (isRegularFile(exe2)) return exe2;
+    }
     const dir = entries.find((name2) => name2.startsWith("umid-"));
     if (dir === void 0) continue;
     const exe = join5(binDir, dir, exeName);
-    if (existsSync5(exe)) return exe;
+    if (isRegularFile(exe)) return exe;
   }
   return void 0;
 }
