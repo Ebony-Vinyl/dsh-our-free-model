@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createEacLoginPoller } from '../src/eac-login.js'
+import { createStandaloneEac } from '../packages/standalone/eac.mjs'
 import { readEacUser, writeEacUser } from '../src/eac-user.js'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-login-'))
@@ -16,6 +17,30 @@ const ok = (extra = {}) => new Response(JSON.stringify({ status: 'ok', token, lo
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
 const flush = () => new Promise(resolve => setImmediate(resolve))
 try {
+  for (const mount of ['', '/eac', '/services/ofm']) {
+    const seen = []
+    const standalone = createStandaloneEac({
+      dataDir: scratch, credentialOf: () => ({ mode: 'worker', base: `https://gateway.invalid${mount}/v1/` }),
+      fetch: async (input, init) => {
+        const url = new URL(input)
+        seen.push(url.pathname)
+        if (url.pathname.endsWith('/start')) return new Response(null, { status: 302 })
+        if (url.pathname.endsWith('/poll')) return ok({ ackRequired: true })
+        return Response.json({ authorized: true })
+      },
+      openExternal: async () => true,
+    })
+    try {
+      const started = await standalone.start()
+      assert.equal(new URL(started.url).pathname, `${mount}/auth/github/start`)
+      await standalone.poll(started.link)
+      await standalone.status()
+      await standalone.logout()
+      assert.deepEqual(seen, ['github/start', 'poll', 'ack', 'status', 'logout'].map(route => `${mount}/auth/${route}`))
+    } finally { standalone.dispose() }
+  }
+  console.log('ok  Worker root, mounted and nested auth routes agree across registration, browser, poll, ACK and status')
+
   let polls = 0, acks = 0, writes = 0
   const held = deferred()
   const host = createEacLoginPoller({ credentialOf: () => credential, readUser: readEacUser,
@@ -326,7 +351,8 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
     // our own registration hop keeps https and the embedded root.
     assert.match(started.json.url, /^http:\/\//, 'the system browser gets the http first hop')
     assert.match(registrationUrls[0], /^https:\/\//, 'the Host still registers over https with the embedded CA')
-    assert.equal(new URL(started.json.url).pathname, new URL(registrationUrls[0]).pathname, 'both hops address the same gateway path')
+    assert.equal(new URL(registrationUrls[0]).pathname, '/eac/auth/github/start', 'the release gateway is mounted at /eac')
+    assert.equal(new URL(started.json.url).pathname, '/eac/auth/github/start', 'the browser uses the same official mount')
     assert.equal(new URL(started.json.url).host, new URL(registrationUrls[0]).host, 'and the same host')
     const actualLink = started.json.link
     const collecting = callRoute(handler, 'GET', `/api/our-free-model/eac/login/poll?link=${actualLink}`)
