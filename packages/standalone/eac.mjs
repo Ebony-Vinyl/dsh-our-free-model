@@ -51,7 +51,7 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       try {
         const response = await hop(`${eacGatewayRoot(lane)}/auth/status`, { headers: { accept: 'application/json', ...user ? { 'x-ofm-user': user.token } : {} } })
         const data = await response.json()
-        if (!response.ok || !data || typeof data !== 'object') throw new Error('bad answer')
+        if (!response.ok || typeof data?.authorized !== 'boolean') throw new Error('bad answer')
         if (closed || started !== generation) return cached
         cached = {
           ...base, configured: data.configured === true, required: data.required === true,

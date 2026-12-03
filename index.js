@@ -319,7 +319,7 @@ export function apply(ctx, config) {
         signal: AbortSignal.timeout(15_000),
       })
       const data = await response.json().catch(() => null)
-      if (!response.ok || data === null) throw new Error('bad answer')
+      if (!response.ok || typeof data?.authorized !== 'boolean') throw new Error('bad answer')
       const result = {
         ...base,
         configured: data.configured === true,
