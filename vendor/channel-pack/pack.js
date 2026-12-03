@@ -32858,7 +32858,7 @@ async function createGlue() {
     }
     return cachedView;
   };
-  const readString6 = (ptr, len) => decoder.decode(heap().subarray(ptr >>> 0, (ptr >>> 0) + len));
+  const readString7 = (ptr, len) => decoder.decode(heap().subarray(ptr >>> 0, (ptr >>> 0) + len));
   const objects = new Array(1024).fill(void 0);
   objects.push(void 0, null, true, false);
   let firstFree = objects.length;
@@ -32906,7 +32906,7 @@ async function createGlue() {
       len = v.getInt32(stack + 4, true);
       const isError = v.getInt32(stack + 12, true);
       if (isError) throw takeObject(v.getInt32(stack + 8, true));
-      return readString6(ptr, len);
+      return readString7(ptr, len);
     } finally {
       exports.__wbindgen_add_to_stack_pointer(16);
       if (ptr) exports.__wbindgen_export4(ptr, len, 1);
@@ -32936,7 +32936,7 @@ async function createGlue() {
     __wbindgen_object_drop_ref: (a) => takeObject(a),
     __wbindgen_object_clone_ref: (a) => pushObject(heapObject(a)),
     __wbindgen_cast_0000000000000001: (a, e) => pushObject(heap().subarray(a >>> 0, (a >>> 0) + e)),
-    __wbindgen_cast_0000000000000002: (a, e) => pushObject(readString6(a, e)),
+    __wbindgen_cast_0000000000000002: (a, e) => pushObject(readString7(a, e)),
     __wbg_set_08463b1df38a7e29: (a, e, t) => pushObject(heapObject(a).set(heapObject(e), heapObject(t))),
     // ⚠️ 这两个签名**方向相反**：一个写 wasm 内存，一个调 JS 对象。
     // 写反会得到 Rust panic `unreachable`。
@@ -32974,9 +32974,9 @@ async function createGlue() {
     __wbg_static_accessor_SELF_24f78b6d23f286ea: () => globalThis.self === void 0 ? 0 : pushObject(globalThis.self),
     __wbg_static_accessor_WINDOW_59fd959c540fe405: () => globalThis.window === void 0 ? 0 : pushObject(globalThis.window),
     __wbg___wbindgen_throw_81fc77679af83bc6: (p, l) => {
-      throw new Error(readString6(p, l));
+      throw new Error(readString7(p, l));
     },
-    __wbg_Error_2e59b1b37a9a34c3: (p, l) => pushObject(new Error(readString6(p, l))),
+    __wbg_Error_2e59b1b37a9a34c3: (p, l) => pushObject(new Error(readString7(p, l))),
     __wbg___wbindgen_is_object_40c5a80572e8f9d3: (id) => {
       const v = heapObject(id);
       return typeof v === "object" && v !== null;
@@ -32991,7 +32991,7 @@ async function createGlue() {
     exports,
     heap,
     view,
-    readString: readString6,
+    readString: readString7,
     writeString,
     withStrings,
     lastLength: () => lastLength,
@@ -33073,6 +33073,80 @@ var QoderEncryptedInfer = class _QoderEncryptedInfer {
         );
       })
     );
+    return this.readRequestResult(result);
+  }
+  /**
+   * 构造**已签名**的普通 HTTP 请求（官方 SDK 的 `withWasmSigning()` 契约）。
+   *
+   * 官方 worker 里的模型列表就是这条路径（`qoder-worker-runtime.obf.mjs`）：
+   *
+   * ```js
+   * function mbA(A, e) {  // e = 'auth'（普通鉴权签名）；推理走 prepareInferRequest
+   *   const t = gbA(t => t.prepareRequest(A.endpoint, A.path, A.method, e, A.body,
+   *     A.headers ? JSON.stringify(A.headers) : undefined))
+   *   return { url: t.url, headers: X7e(t.headers), ...(t.body !== undefined ? { body: t.body } : {}) }
+   * }
+   * function qys(A) { return mbA(A, 'auth') }
+   * ```
+   *
+   * ⚠️ 返回的 `headers` **必须原样透传**（含 `Authorization: Bearer COSY.…`
+   * 与 `Cosy-Key`/`Cosy-Date` 等签名头）；用普通 Bearer 覆盖会得到
+   * `403 {"code":"101","message":"Signature invalid"}`。
+   *
+   * ⚠️ `endpoint` 是**带 scheme 的 origin**（如
+   * `https://gateway.qoder.com.cn`），`path` 以 `/` 开头；官方 SDK 由
+   * `endpoint(Ls)` 解析后再拼接，二者必须分开传入（合在一起会把
+   * scheme/host 当成签名载荷的一部分）。
+   */
+  prepareAuthRequest(input) {
+    const g = this.g;
+    const headersJson = input.headers === void 0 ? void 0 : JSON.stringify(input.headers);
+    const result = g.withStrings(
+      [input.endpoint, input.path, input.method, "auth"],
+      ([endpoint, path2, method, kind], [endpointLen, pathLen, methodLen, kindLen]) => {
+        let bodyPtr = 0;
+        let bodyLen = 0;
+        let headersPtr = 0;
+        let headersLen = 0;
+        if (input.body !== void 0) {
+          bodyPtr = g.writeString(input.body);
+          bodyLen = g.lastLength();
+        }
+        if (headersJson !== void 0) {
+          headersPtr = g.writeString(headersJson);
+          headersLen = g.lastLength();
+        }
+        return g.callPointer((stack) => {
+          g.exports.qodercontext_prepareRequest(
+            stack,
+            this.context,
+            endpoint,
+            endpointLen,
+            path2,
+            pathLen,
+            method,
+            methodLen,
+            kind,
+            kindLen,
+            bodyPtr,
+            bodyLen,
+            headersPtr,
+            headersLen
+          );
+        });
+      }
+    );
+    return this.readRequestResult(result);
+  }
+  /**
+   * 把 wasm `RequestResult` 读成 `{ url, headers, body }` 并释放。
+   *
+   * `prepareInfer` / `prepareAuthRequest` 共用；返回的 url/body 缓冲区由
+   * wasm 分配、JS 负责释放（否则每次请求泄漏一次，见 #826），
+   * `RequestResult` 本身也必须在 finally 里 free。
+   */
+  readRequestResult(result) {
+    const g = this.g;
     const readResultString = (invoke) => {
       let out = "";
       let outPtr = 0;
@@ -33239,6 +33313,14 @@ function qoderCatalogInfo(product) {
     pricing: "reference-only",
     refreshSupported: false,
     refreshUnavailableReason: "missing-authorized-catalog-contract"
+  };
+}
+function qoderLiveCatalogInfo(refreshedAt) {
+  return {
+    source: "live",
+    refreshedAt,
+    pricing: "reference-only",
+    refreshSupported: true
   };
 }
 var QODER_FALLBACK_MODELS = [
@@ -33547,6 +33629,158 @@ var QODER_CN = {
 var ALL_QODER_PRODUCTS = [QODER, QODER_CN];
 function qoderProductById(id) {
   return ALL_QODER_PRODUCTS.find((product) => product.id === id);
+}
+
+// vendor/channel-pack/src/qoder-catalog.ts
+var QODER_CATALOG_PATH = "/algo/api/v2/model/list";
+var QODER_CATALOG_SCENE = "chat";
+var QODER_CATALOG_TIMEOUT_MS = 15e3;
+var DEFAULT_CONTEXT_WINDOW = 2e5;
+function asRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : void 0;
+}
+function readString2(source, key) {
+  const value = source[key];
+  return typeof value === "string" && value.length > 0 ? value : void 0;
+}
+function readNumber(source, key) {
+  const value = source[key];
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim().length > 0) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return void 0;
+}
+function readContextWindow(entry) {
+  const tiers = asRecord(entry.context_config);
+  let max = 0;
+  if (tiers !== void 0) {
+    for (const tier of Object.values(tiers)) {
+      const record = asRecord(tier);
+      if (record === void 0) continue;
+      const tokens = readNumber(record, "token_count");
+      if (tokens !== void 0 && tokens > max) max = tokens;
+    }
+  }
+  if (max > 0) return max;
+  const maxInput = readNumber(entry, "max_input_tokens");
+  return maxInput !== void 0 && maxInput > 0 ? maxInput : DEFAULT_CONTEXT_WINDOW;
+}
+function readThinking(entry) {
+  const thinking = asRecord(entry.thinking_config);
+  if (thinking === void 0) return {};
+  const enabled = asRecord(thinking.enabled);
+  const effortsRaw = enabled === void 0 ? void 0 : asRecord(enabled.efforts);
+  const efforts = effortsRaw === void 0 ? [] : Object.keys(effortsRaw);
+  let defaultEffort;
+  if (effortsRaw !== void 0) {
+    for (const key of Object.keys(effortsRaw)) {
+      const record = asRecord(effortsRaw[key]);
+      if (record?.is_default === true) {
+        defaultEffort = key;
+        break;
+      }
+    }
+  }
+  return {
+    ...efforts.length > 0 ? { efforts } : {},
+    ...defaultEffort !== void 0 ? { defaultEffort } : {},
+    ...thinking.disabled !== void 0 ? { supportsDisable: true } : {}
+  };
+}
+function readPromotion(entry) {
+  const promotion = asRecord(entry.promotion);
+  if (promotion === void 0) return void 0;
+  const active = promotion.active === true;
+  const discountFactor = readNumber(promotion, "discount_factor");
+  const beforePromotionPriceFactor = readNumber(promotion, "before_promotion_price_factor");
+  const windowStart = readString2(promotion, "window_start");
+  const windowEnd = readString2(promotion, "window_end");
+  const badge = asRecord(promotion.badge);
+  const badgeZh = badge === void 0 ? void 0 : readString2(badge, "zh");
+  return {
+    active,
+    ...discountFactor !== void 0 ? { discountFactor } : {},
+    ...beforePromotionPriceFactor !== void 0 ? { beforePromotionPriceFactor } : {},
+    ...windowStart !== void 0 ? { windowStart } : {},
+    ...windowEnd !== void 0 ? { windowEnd } : {},
+    ...badgeZh !== void 0 ? { badgeZh } : {}
+  };
+}
+function mapCatalogEntry(raw) {
+  const entry = asRecord(raw);
+  if (entry === void 0) return void 0;
+  if (entry.enable === false) return void 0;
+  const id = readString2(entry, "key");
+  const name2 = readString2(entry, "display_name");
+  if (id === void 0 || name2 === void 0) return void 0;
+  const priceFactor = readNumber(entry, "price_factor");
+  const originalPriceFactor = readNumber(entry, "original_price_factor") ?? readNumber(entry, "before_promotion_price_factor");
+  const promotion = readPromotion(entry);
+  const isFree = entry.is_free === true ? true : void 0;
+  return {
+    id,
+    name: name2,
+    contextWindow: readContextWindow(entry),
+    ...entry.is_vl === void 0 ? {} : { supportsImage: entry.is_vl === true },
+    ...entry.is_reasoning === void 0 ? {} : { supportsThinking: entry.is_reasoning === true },
+    ...isFree === void 0 ? {} : { isFree },
+    ...priceFactor === void 0 ? {} : { priceFactor },
+    ...originalPriceFactor === void 0 ? {} : { originalPriceFactor },
+    ...promotion === void 0 ? {} : { promotion },
+    ...readThinking(entry)
+  };
+}
+function parseQoderCatalog(body) {
+  const root = asRecord(body);
+  if (root === void 0) return [];
+  const scene = root[QODER_CATALOG_SCENE];
+  if (!Array.isArray(scene)) return [];
+  const seen = /* @__PURE__ */ new Set();
+  const models = [];
+  for (const raw of scene) {
+    const model = mapCatalogEntry(raw);
+    if (model === void 0 || seen.has(model.id)) continue;
+    seen.add(model.id);
+    models.push(model);
+  }
+  return models;
+}
+async function fetchQoderLiveCatalog(credential, product, fetchImpl = fetch, now = Date.now) {
+  if (credential === void 0) return void 0;
+  const token = credential.security_oauth_token ?? credential.access_token;
+  const machineId = credential.machine_id;
+  if (typeof token !== "string" || token.length === 0) return void 0;
+  if (typeof machineId !== "string" || machineId.length === 0) return void 0;
+  if (typeof credential.uid !== "string" || credential.uid.length === 0) return void 0;
+  let client;
+  try {
+    client = await QoderEncryptedInfer.create({
+      user: { uid: credential.uid, securityOauthToken: token },
+      machineId,
+      metadata: { ...product.clientMetadata },
+      host: product.encryptedInferBase
+    });
+    const request = client.prepareAuthRequest({
+      endpoint: product.encryptedInferBase,
+      path: QODER_CATALOG_PATH,
+      method: "GET"
+    });
+    const response = await fetchImpl(request.url, {
+      method: "GET",
+      headers: request.headers,
+      signal: AbortSignal.timeout(QODER_CATALOG_TIMEOUT_MS)
+    });
+    if (!response.ok) return void 0;
+    const models = parseQoderCatalog(await response.json());
+    if (models.length === 0) return void 0;
+    return { models, refreshedAt: now() };
+  } catch {
+    return void 0;
+  } finally {
+    client?.dispose();
+  }
 }
 
 // vendor/channel-pack/src/reasoning-ladder.ts
@@ -34117,6 +34351,8 @@ async function* consumeOpenAiSse(response, options, config) {
 }
 
 // vendor/channel-pack/src/qoder-adapter.ts
+var QODER_CATALOG_TTL_MS = 30 * 6e4;
+var QODER_CATALOG_RETRY_MS = 6e4;
 var parseQoderQueueError = parseQueueError;
 var qoderQueueDelayMs = queueDelayMs;
 function isQuotaExceededError(error) {
@@ -34257,6 +34493,90 @@ var QoderAdapter = class extends LlmAdapter2 {
   fetchImpl;
   /** 产品级兜底模型索引（`product.fallbackModels` 的 id → 条目）。 */
   fallbackIndex;
+  /** 实时目录（官方 `models.list`，WASM 签名）；`undefined` 表示尚未成功拉取。 */
+  liveCatalog;
+  /** 实时目录的 id → 条目索引（懒建，随每次刷新重置）。 */
+  liveIndex;
+  /** 正在进行的目录刷新；并发调用共享同一个 Promise，避免重复建 WASM 上下文。 */
+  catalogRefresh;
+  /** 上次目录拉取尝试时刻（毫秒），用于失败退避。 */
+  catalogAttemptedAt = 0;
+  /** 上次拉取是否可重试；失败后按 `QODER_CATALOG_RETRY_MS` 退避。 */
+  catalogRecoverable = true;
+  /**
+   * 实时目录缓存有效期（毫秒）。
+   *
+   * 默认 30 分钟：模型目录由服务端按发布批次更新，远低于对话频率；每次
+   * `listModels` 都建 WASM 上下文 + 打一次网关是浪费。环境变量可覆盖
+   * （测试用 `0` 强制每轮刷新）。
+   */
+  catalogTtlMs() {
+    const raw = Number(process.env.DSH_QODER_CATALOG_TTL_MS);
+    return Number.isFinite(raw) && raw >= 0 ? raw : QODER_CATALOG_TTL_MS;
+  }
+  /** 当前生效的模型目录：实时优先，失败/未登录回退产品兜底表。 */
+  currentModels() {
+    return this.liveCatalog?.models ?? this.product.fallbackModels;
+  }
+  /** 当前生效目录的 id → 条目索引。 */
+  currentModelIndex() {
+    if (this.liveCatalog === void 0) return this.fallbackIndex;
+    return this.liveIndex ??= new Map(this.liveCatalog.models.map((model) => [model.id, model]));
+  }
+  /** 模型展示名：实时目录不标“快照”，但仍如实拼出参考倍率。 */
+  displayName(model) {
+    if (this.liveCatalog === void 0) return qoderDisplayName(model, this.product.catalogSnapshotDate);
+    const price = model.priceFactor;
+    return `${model.name}${price === void 0 ? "" : ` \xB7 x${price}`}`;
+  }
+  /**
+   * 保证实时目录已加载（或至少尝试过）。
+   *
+   * 失败语义：**永不抛出、永不阻塞列表显示** —— 拉不到就回退兜底表。
+   * 已成功拉过一次后，后续刷新失败会保留上一次的实时目录（比回退到
+   * 更旧的本地快照更接近真实），只在 `refreshedAt` 上如实反映时刻。
+   */
+  async ensureLiveCatalog() {
+    const now = this.now();
+    if (this.liveCatalog !== void 0 && now - this.liveCatalog.refreshedAt < this.catalogTtlMs()) return;
+    const inflight = this.catalogRefresh;
+    if (inflight !== void 0) {
+      await inflight;
+      return;
+    }
+    if (!this.catalogRecoverable && now - this.catalogAttemptedAt < QODER_CATALOG_RETRY_MS) return;
+    this.catalogAttemptedAt = now;
+    const task = (async () => {
+      try {
+        let credential = await this.options.resolveCredential(void 0);
+        if (credential !== void 0 && credential.uid === void 0 && this.options.resolveUid !== void 0) {
+          credential = await this.options.resolveUid(credential) ?? credential;
+        }
+        const live = await fetchQoderLiveCatalog(credential, this.product, this.fetchImpl, () => this.now());
+        if (live === void 0) {
+          this.catalogRecoverable = false;
+          return;
+        }
+        this.liveCatalog = live;
+        this.liveIndex = void 0;
+        this.catalogRecoverable = true;
+      } catch {
+        this.catalogRecoverable = false;
+      } finally {
+        this.catalogRefresh = void 0;
+      }
+    })();
+    this.catalogRefresh = task;
+    await task;
+  }
+  /**
+   * 目录来源信息（供 `model.list` RPC 透传）：实时目录可用时报告 `live`
+   * 与本次拉取时刻；否则沿用静态快照口径。
+   */
+  catalogInfo() {
+    if (this.liveCatalog === void 0) return qoderCatalogInfo(this.product);
+    return qoderLiveCatalogInfo(new Date(this.liveCatalog.refreshedAt).toISOString());
+  }
   /**
    * 可中止的休眠；信号中止时立即 resolve（不抛错，由调用方检查 signal）。
    *
@@ -34306,39 +34626,38 @@ var QoderAdapter = class extends LlmAdapter2 {
    * ⚠️ 兜底表是本地估计值，不是远端权威数据 —— 见 `qoder-product.ts` 的说明。
    */
   inputModalitiesFor(model) {
-    return this.fallbackIndex.get(model)?.supportsImage === true ? ["text", "image"] : ["text"];
+    return this.currentModelIndex().get(model)?.supportsImage === true ? ["text", "image"] : ["text"];
   }
-  /**
-   * 模型目录。
-   *
-   * **不发任何网络请求**：Qoder 的模型列表端点需要 WASM 签名
-   * （`qoder_auth_wasm`），本插件不实现，故恒用产品兜底表。
-   * 见设计文档 §2.6 与 `qoder-product.ts` 的 `fallbackModels` 说明。
-   */
   /**
    * 完整模型目录（**不应用用户黑名单**），含最终展示名（倍率/免费标记）。
    *
    * 设置页必须渲染被关闭的模型（否则用户无法重新打开），而 `listModels` 会按
    * 黑名单过滤掉它们 —— RPC 层只能凭裸 id 补回，展示名与倍率随之丢失
    * （用户报障：「关闭的就没有显示倍率」）。详见 `model.list` 端点的注释。
+   *
+   * ⚠️ 本方法是**同步**的（RPC / 客户端按同步接口调用）；实时目录的首次
+   * 拉取发生在 `listModels`（async）里，RPC 的 `model.list` 先 await 它再
+   * 读这里，因此设置页拿到的也是同一份实时目录。拉取尚未完成/失败时
+   * 自然回退兜底表，不会出现“空列表”。
    */
   listAllModels() {
-    return this.product.fallbackModels.map((model) => ({
+    return this.currentModels().map((model) => ({
       id: model.id,
-      name: qoderDisplayName(model, this.product.catalogSnapshotDate)
+      name: this.displayName(model)
     }));
   }
   async listModels(_provider) {
     if (!await providerCatalogVisible(this.options.accountPool, this.product.id)) return [];
+    await this.ensureLiveCatalog();
     const disabled = this.options.accountPool?.disabledModelsFor(this.product.id);
-    const source = this.product.fallbackModels;
+    const source = this.currentModels();
     const listed = disabled === void 0 || disabled.size === 0 ? source : source.filter((model) => !disabled.has(model.id));
     return listed.map((model) => ({
       provider: this.product.id,
       id: model.id,
       // 倍率拼进 `name`（**不是** `description`）：composer 的模型切换菜单
       // 只渲染 name，description 仅用于 /model 弹窗。见 qoderDisplayName。
-      name: qoderDisplayName(model, this.product.catalogSnapshotDate),
+      name: this.displayName(model),
       description: this.catalogDescription(),
       inputModalities: this.inputModalitiesFor(model.id)
     }));
@@ -34353,11 +34672,12 @@ var QoderAdapter = class extends LlmAdapter2 {
    * 我们应该按照他的设置给出可设置的档位选择」）。
    */
   async resolveModel(provider, model, _signal) {
-    const entry = this.fallbackIndex.get(model);
+    await this.ensureLiveCatalog();
+    const entry = this.currentModelIndex().get(model);
     const resolved = {
       provider,
       id: model,
-      name: entry === void 0 ? model : qoderDisplayName(entry, this.product.catalogSnapshotDate),
+      name: entry === void 0 ? model : this.displayName(entry),
       description: this.catalogDescription(),
       inputModalities: this.inputModalitiesFor(model)
     };
@@ -34381,6 +34701,9 @@ var QoderAdapter = class extends LlmAdapter2 {
     return resolved;
   }
   catalogDescription() {
+    if (this.liveCatalog !== void 0) {
+      return "Qoder \u5B9E\u65F6\u6A21\u578B\u76EE\u5F55\uFF08\u5B98\u65B9 models.list \u63A5\u53E3\uFF09\u3002\u500D\u7387\u4E3A\u8BE5\u6B21\u76EE\u5F55\u4E0B\u53D1\u65F6\u523B\u7684\u53C2\u8003\u503C\uFF0C\u4EC5\u4F9B\u53C2\u8003\uFF0C\u4E0D\u4EE3\u8868\u5F53\u524D\u4EF7\u683C\u6216\u5B9E\u9645\u6263\u8D39\u3002";
+    }
     return `Qoder \u9759\u6001\u76EE\u5F55\u5FEB\u7167\uFF08${this.product.catalogSnapshotDate}\uFF09\u3002\u6A21\u578B\u3001\u500D\u7387\u53CA\u514D\u8D39\u72B6\u6001\u53EF\u80FD\u5DF2\u8FC7\u671F\uFF0C\u4EC5\u4F9B\u53C2\u8003\uFF0C\u4E0D\u4EE3\u8868\u5F53\u524D\u4EF7\u683C\u6216\u5B9E\u9645\u6263\u8D39\u3002\u5F53\u524D\u4E0D\u652F\u6301\u8FDC\u7AEF\u76EE\u5F55\u5237\u65B0\uFF1B\u5237\u65B0\u8D26\u53F7\u3001\u4F59\u989D\u6216\u7B7E\u5230\u4E0D\u4F1A\u66F4\u65B0\u6A21\u578B\u5FEB\u7167\u3002`;
   }
   async prepareCall(provider, model, signal) {
@@ -34435,7 +34758,7 @@ var QoderAdapter = class extends LlmAdapter2 {
     const userText = typeof lastUser?.content === "string" ? lastUser.content : Array.isArray(lastUser?.content) ? lastUser.content.filter((block) => block.type === "text").map((block) => String(block.text ?? "")).join("") : "";
     const history2 = buildQoderHistory(messages);
     const tools = buildQoderTools(options.tools);
-    const fallback = this.fallbackIndex.get(options.model);
+    const fallback = this.currentModelIndex().get(options.model);
     const buildRequest = async (c) => {
       const client = await QoderEncryptedInfer.create({
         user: {
@@ -36783,7 +37106,7 @@ function clineExhaustedAdvice(status, hint, resetAtMs) {
 }
 
 // vendor/channel-pack/src/cline.ts
-function readString2(source, keys) {
+function readString3(source, keys) {
   for (const key of keys) {
     const value = source[key];
     if (typeof value === "string" && value.trim().length > 0) return value.trim();
@@ -36806,14 +37129,14 @@ function parseClineTokenPayload(value) {
   }
   const envelope = value;
   const inner = typeof envelope.data === "object" && envelope.data !== null && !Array.isArray(envelope.data) ? envelope.data : envelope;
-  const accessToken = readString2(inner, ["accessToken", "access_token"]) ?? "";
-  const refreshToken = readString2(inner, ["refreshToken", "refresh_token"]);
+  const accessToken = readString3(inner, ["accessToken", "access_token"]) ?? "";
+  const refreshToken = readString3(inner, ["refreshToken", "refresh_token"]);
   const expiresAt = parseClineTimestamp(inner.expiresAt ?? inner.expires_at ?? inner.expire_time);
   const userInfo = typeof inner.userInfo === "object" && inner.userInfo !== null && !Array.isArray(inner.userInfo) ? inner.userInfo : void 0;
-  const accountId = userInfo === void 0 ? readString2(inner, ["accountId", "account_id"]) : readString2(userInfo, ["clineUserId", "accountId"]) ?? readString2(inner, ["accountId", "account_id"]);
-  const email = userInfo === void 0 ? readString2(inner, ["email"]) : readString2(userInfo, ["email"]) ?? readString2(inner, ["email"]);
-  const firstName = userInfo === void 0 ? void 0 : readString2(userInfo, ["firstName"]);
-  const lastName = userInfo === void 0 ? void 0 : readString2(userInfo, ["lastName"]);
+  const accountId = userInfo === void 0 ? readString3(inner, ["accountId", "account_id"]) : readString3(userInfo, ["clineUserId", "accountId"]) ?? readString3(inner, ["accountId", "account_id"]);
+  const email = userInfo === void 0 ? readString3(inner, ["email"]) : readString3(userInfo, ["email"]) ?? readString3(inner, ["email"]);
+  const firstName = userInfo === void 0 ? void 0 : readString3(userInfo, ["firstName"]);
+  const lastName = userInfo === void 0 ? void 0 : readString3(userInfo, ["lastName"]);
   const displayName = [firstName, lastName].filter((part) => part !== void 0).join(" ").trim();
   return {
     accessToken,
@@ -38706,7 +39029,7 @@ async function tryRequestLoomy(credential, product, path2, init, fetcher) {
   }
   return { ok: true, data: envelope.data };
 }
-function readNumber(value) {
+function readNumber2(value) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : void 0;
 }
@@ -38719,17 +39042,17 @@ async function fetchLoomyCreditDetail(credential, product, fetcher = fetch) {
     fetcher
   );
   if (!result.ok) return null;
-  const permanent = readNumber(result.data?.balance);
-  const daily = readNumber(result.data?.dailyBalance);
-  const available2 = readNumber(result.data?.availableBalance);
+  const permanent = readNumber2(result.data?.balance);
+  const daily = readNumber2(result.data?.dailyBalance);
+  const available2 = readNumber2(result.data?.availableBalance);
   if (permanent === void 0) return null;
   const total = available2 ?? permanent + (daily ?? 0);
   return {
     permanent,
     daily: daily ?? 0,
     total,
-    dailyQuota: readNumber(result.data?.dailyQuota),
-    dailyConsumed: readNumber(result.data?.dailyConsumed),
+    dailyQuota: readNumber2(result.data?.dailyQuota),
+    dailyConsumed: readNumber2(result.data?.dailyConsumed),
     dailyCycleDate: typeof result.data?.dailyCycleDate === "string" ? result.data.dailyCycleDate : void 0
   };
 }
@@ -38770,8 +39093,8 @@ async function claimLoomyDailyQuota(credential, product, fetcher = fetch) {
   if (!result.ok) {
     return { kind: "failed", code: -1, message: result.message };
   }
-  const dailyQuota = readNumber(result.data?.dailyQuota);
-  const dailyBalance = readNumber(result.data?.dailyBalance);
+  const dailyQuota = readNumber2(result.data?.dailyQuota);
+  const dailyBalance = readNumber2(result.data?.dailyBalance);
   const alreadyProcessed = result.data?.alreadyProcessed === true;
   if (alreadyProcessed) {
     return {
@@ -38779,7 +39102,7 @@ async function claimLoomyDailyQuota(credential, product, fetcher = fetch) {
       message: dailyQuota === void 0 ? "\u4ECA\u65E5\u989D\u5EA6\u5DF2\u521D\u59CB\u5316" : `\u4ECA\u65E5\u989D\u5EA6\u5DF2\u521D\u59CB\u5316\uFF08\u6BCF\u65E5 ${dailyBalance ?? 0}/${dailyQuota}\uFF09`
     };
   }
-  const dailyConsumed = readNumber(result.data?.dailyConsumed);
+  const dailyConsumed = readNumber2(result.data?.dailyConsumed);
   const granted = dailyQuota !== void 0 && dailyConsumed !== void 0 ? Math.max(0, dailyQuota - dailyConsumed) : dailyQuota ?? 0;
   return { kind: "claimed", credit: granted, streakDays: 0, isStreakDay: false };
 }
@@ -43019,7 +43342,7 @@ function parseEnvelope(payload, status) {
   const data = typeof record.data === "object" && record.data !== null && !Array.isArray(record.data) ? record.data : void 0;
   return { ok: code === 0, code, message, data };
 }
-function readNumber2(value) {
+function readNumber3(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : void 0;
 }
 async function requestJson(url, credential, product, init, fetcher) {
@@ -43066,13 +43389,13 @@ async function fetchRaccoonCreditBalance(product, credential, fetcher = fetch) {
     fetcher
   );
   if (!envelope.ok || envelope.data === void 0) return null;
-  const available2 = readNumber2(envelope.data.available_points);
+  const available2 = readNumber3(envelope.data.available_points);
   if (available2 === void 0) return null;
   const packages = [];
-  const reward = readNumber2(envelope.data.reward_points);
-  const daily = readNumber2(envelope.data.daily_points);
-  const topup = readNumber2(envelope.data.topup_points);
-  const monthly = readNumber2(envelope.data.monthly_points);
+  const reward = readNumber3(envelope.data.reward_points);
+  const daily = readNumber3(envelope.data.daily_points);
+  const topup = readNumber3(envelope.data.topup_points);
+  const monthly = readNumber3(envelope.data.monthly_points);
   if (reward !== void 0) packages.push(makePackage2("\u5956\u52B1\u79EF\u5206", reward));
   if (daily !== void 0) packages.push(makePackage2("\u6BCF\u65E5\u79EF\u5206", daily));
   if (monthly !== void 0 && monthly > 0) packages.push(makePackage2("\u4F1A\u5458\u79EF\u5206", monthly));
@@ -43106,7 +43429,7 @@ async function claimRaccoonLoginReward(product, credential, fetcher = fetch) {
     };
   }
   const popup = typeof envelope.data.popup === "object" && envelope.data.popup !== null ? envelope.data.popup : void 0;
-  const points = readNumber2(popup?.points) ?? RACCOON_LOGIN_REWARD_POINTS;
+  const points = readNumber3(popup?.points) ?? RACCOON_LOGIN_REWARD_POINTS;
   return { kind: "claimed", credit: points, streakDays: 0, isStreakDay: false };
 }
 async function fetchRaccoonOnboardingStatus(product, credential, fetcher = fetch) {
@@ -43129,7 +43452,7 @@ async function fetchRaccoonOnboardingStatus(product, credential, fetcher = fetch
     if (item.biz_type !== "reward_grant") continue;
     if (item.event_name !== RACCOON_LOGIN_REWARD_EVENT_NAME) continue;
     claimed = true;
-    const billPoints = readNumber2(item.points);
+    const billPoints = readNumber3(item.points);
     if (billPoints !== void 0 && billPoints > 0) points = billPoints;
     break;
   }
@@ -51520,7 +51843,7 @@ async function creditsHeaders(credential, product) {
     "User-Agent": "Qoder"
   });
 }
-function readNumber3(source, key) {
+function readNumber4(source, key) {
   if (typeof source !== "object" || source === null) return void 0;
   const value = source[key];
   if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -51530,16 +51853,16 @@ function readNumber3(source, key) {
   }
   return void 0;
 }
-function readString3(source, key) {
+function readString4(source, key) {
   if (typeof source !== "object" || source === null) return void 0;
   const value = source[key];
   return typeof value === "string" && value.length > 0 ? value : void 0;
 }
 var QODER_PLAN_PACKAGE = "\u5957\u9910\u989D\u5EA6";
 function toPackage(name2, quota, options = {}) {
-  const total = readNumber3(quota, "total");
-  const used = readNumber3(quota, "used");
-  const remainingRaw = readNumber3(quota, "remaining");
+  const total = readNumber4(quota, "total");
+  const used = readNumber4(quota, "used");
+  const remainingRaw = readNumber4(quota, "remaining");
   if (total === void 0 && used === void 0 && remainingRaw === void 0) return void 0;
   const totalValue = Math.max(0, total ?? 0);
   const usedValue = Math.max(0, used ?? 0);
@@ -51547,7 +51870,7 @@ function toPackage(name2, quota, options = {}) {
   const expMs = options.expiredTime && options.expiredTime.length > 0 ? Date.parse(options.expiredTime.replace(" ", "T")) : Number.NaN;
   return {
     name: name2,
-    unit: readString3(quota, "unit") ?? "credits",
+    unit: readString4(quota, "unit") ?? "credits",
     remaining,
     total: totalValue,
     used: usedValue,
@@ -51590,9 +51913,9 @@ async function fetchQoderCreditBalance(credential, product, fetcher = fetch) {
   if (Array.isArray(dedicated)) {
     for (const item of dedicated) {
       const pkg = toPackage(
-        readString3(item, "name") ?? readString3(item, "id") ?? "\u4E13\u7528\u8D44\u6E90\u5305",
+        readString4(item, "name") ?? readString4(item, "id") ?? "\u4E13\u7528\u8D44\u6E90\u5305",
         item,
-        { expiredTime: readString3(item, "expiresAt") ?? readString3(item, "expires_at") ?? "" }
+        { expiredTime: readString4(item, "expiresAt") ?? readString4(item, "expires_at") ?? "" }
       );
       if (pkg !== void 0) packages.push(pkg);
     }
@@ -51608,13 +51931,13 @@ function parseQoderCampaigns(body) {
   const campaigns = [];
   if (Array.isArray(raw)) {
     for (const item of raw) {
-      const id = readString3(item, "campaignId");
+      const id = readString4(item, "campaignId");
       if (id === void 0) continue;
       campaigns.push({
         campaignId: id,
-        ...readString3(item, "campaignKey") !== void 0 ? { campaignKey: readString3(item, "campaignKey") } : {},
-        ...readString3(item, "actionType") !== void 0 ? { actionType: readString3(item, "actionType") } : {},
-        ...readString3(item, "claimStatus") !== void 0 ? { claimStatus: readString3(item, "claimStatus") } : {},
+        ...readString4(item, "campaignKey") !== void 0 ? { campaignKey: readString4(item, "campaignKey") } : {},
+        ...readString4(item, "actionType") !== void 0 ? { actionType: readString4(item, "actionType") } : {},
+        ...readString4(item, "claimStatus") !== void 0 ? { claimStatus: readString4(item, "claimStatus") } : {},
         ...benefitAmount(item) !== void 0 ? { amount: benefitAmount(item) } : {}
       });
     }
@@ -51627,7 +51950,7 @@ function parseQoderCampaigns(body) {
 }
 function benefitAmount(item) {
   if (typeof item !== "object" || item === null) return void 0;
-  return readNumber3(item.benefit, "amount");
+  return readNumber4(item.benefit, "amount");
 }
 async function loadCampaigns(credential, product, fetcher) {
   let response;
@@ -51658,7 +51981,7 @@ function parseClaimResult(body) {
   if (typeof body !== "object" || body === null || Array.isArray(body)) return {};
   const root = body;
   return {
-    ...readString3(root, "status") !== void 0 ? { status: readString3(root, "status") } : {},
+    ...readString4(root, "status") !== void 0 ? { status: readString4(root, "status") } : {},
     ...typeof root.replayed === "boolean" ? { replayed: root.replayed } : {},
     ...benefitAmount(root) !== void 0 ? { amount: benefitAmount(root) } : {}
   };
@@ -51737,7 +52060,7 @@ async function claimQoderDailyCheckin(credential, product, fetcher = fetch, nowM
 // vendor/channel-pack/src/cline-credits.ts
 var CLINE_CREDITS_TIMEOUT_MS = 3e4;
 var CLINE_BALANCE_SCALE = 1e5;
-function readNumber4(source, key) {
+function readNumber5(source, key) {
   const value = source[key];
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string" && value.trim().length > 0) {
@@ -51772,7 +52095,7 @@ function parseClineBalanceResponse(value) {
   }
   const data = typeof record.data === "object" && record.data !== null && !Array.isArray(record.data) ? record.data : void 0;
   if (data === void 0) return { error: "\u54CD\u5E94\u7F3A\u5C11 data \u5B57\u6BB5" };
-  const rawBalance = readNumber4(data, "balance");
+  const rawBalance = readNumber5(data, "balance");
   if (rawBalance === void 0) return { error: "\u54CD\u5E94\u7F3A\u5C11 balance \u5B57\u6BB5" };
   return { rawBalance };
 }
@@ -51818,7 +52141,7 @@ async function fetchClineCreditBalance(credential, product, fetcher = fetch, opt
 // vendor/channel-pack/src/cline-quota.ts
 var CLINE_QUOTA_TIMEOUT_MS = 3e4;
 var CLINE_USAGE_LIMITS_PATH = "/api/v1/users/me/plan/usage-limits";
-function readNumber5(source, key) {
+function readNumber6(source, key) {
   const value = source[key];
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string" && value.trim().length > 0) {
@@ -51827,7 +52150,7 @@ function readNumber5(source, key) {
   }
   return void 0;
 }
-function readString4(source, key) {
+function readString5(source, key) {
   const value = source[key];
   if (typeof value !== "string") return void 0;
   const trimmed = value.trim();
@@ -51871,15 +52194,15 @@ function parseClineUsageLimits(value) {
   for (const item of raw) {
     if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
     const entry = item;
-    const type = readString4(entry, "type");
+    const type = readString5(entry, "type");
     if (type === void 0) continue;
     windows.push({
       type,
-      percentUsed: readNumber5(entry, "percentUsed") ?? 0,
+      percentUsed: readNumber6(entry, "percentUsed") ?? 0,
       // ⚠️ `resetsAt` 是 ISO 字符串。若网关某天回数字时间戳，也不要在这里
       // 猜单位（秒/毫秒），原样转成字符串交由展示层判定 —— 猜错会显示
       // 1970 年或 5 万年后的时间，比不显示更难排查。
-      resetsAt: readString4(entry, "resetsAt") ?? ""
+      resetsAt: readString5(entry, "resetsAt") ?? ""
     });
   }
   return { windows, error: serverError === "" ? void 0 : serverError };
@@ -51970,7 +52293,7 @@ function describeNonJsonResponse(status, text) {
 function readBool(source, key) {
   return source[key] === true;
 }
-function readNumber6(source, key) {
+function readNumber7(source, key) {
   const value = source[key];
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value.trim())) return Number(value);
@@ -52002,7 +52325,7 @@ async function fetchLobsteraiActivitySlot(credential, product, clientVersion, fe
   return {
     slotState: typeof envelope.data.slotState === "string" ? envelope.data.slotState : "",
     activityCode,
-    configRevision: readNumber6(activity, "configRevision")
+    configRevision: readNumber7(activity, "configRevision")
   };
 }
 async function fetchLobsteraiActivityContext(credential, product, slot2, fetcher = fetch) {
@@ -52080,7 +52403,7 @@ async function fetchLobsteraiCreditBalance(credential, product, fetcher = fetch)
     for (const item of items) {
       if (typeof item !== "object" || item === null) continue;
       const record = item;
-      const remaining = readNumber6(record, "creditsRemaining");
+      const remaining = readNumber7(record, "creditsRemaining");
       const type = typeof record.type === "string" ? record.type : "";
       const label = typeof record.label === "string" ? record.label : "";
       const expiresAt = typeof record.expiresAt === "string" ? record.expiresAt : "";
@@ -52120,7 +52443,7 @@ async function fetchLobsteraiCreditBalance(credential, product, fetcher = fetch)
       if (pkg.used <= 0) pkg.used = roundCredits2(Math.max(0, face - pkg.remaining));
     }
   }
-  const total = roundCredits2(Math.max(0, readNumber6(envelope.data, "totalCreditsRemaining")));
+  const total = roundCredits2(Math.max(0, readNumber7(envelope.data, "totalCreditsRemaining")));
   if (total === 0 && packages.length === 0) return null;
   const expiredTotal = roundCredits2(
     packages.reduce((sum, pkg) => sum + (pkg.active ? 0 : Math.max(0, pkg.remaining)), 0)
@@ -52156,11 +52479,11 @@ function classifyTraeCheckinError(httpStatus, code) {
   }
   return { type: "Unknown", cooldownSecs: 0 };
 }
-function readNumber7(source, key) {
+function readNumber8(source, key) {
   const value = source[key];
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
-function readString5(source, key) {
+function readString6(source, key) {
   const value = source[key];
   return typeof value === "string" ? value : "";
 }
@@ -52211,11 +52534,11 @@ async function fetchTraeCheckinStatus(credential, _product, fetcher = fetch) {
   return {
     active: body.enable === true,
     todayCheckedIn: body.checked_in === true,
-    streakDays: readNumber7(body, "streak_days") || 0,
-    dailyCredit: readNumber7(body, "credits") || 0,
+    streakDays: readNumber8(body, "streak_days") || 0,
+    dailyCredit: readNumber8(body, "credits") || 0,
     todayCredit: 0,
     isStreakDay: false,
-    totalCredits: readNumber7(body, "total_credits") || 0,
+    totalCredits: readNumber8(body, "total_credits") || 0,
     checkinDates: [],
     activityName: "",
     themeName: "",
@@ -52252,12 +52575,12 @@ async function claimTraeDailyCheckin(credential, product, fetcher = fetch, gener
     return {
       kind: "failed",
       code: 9074,
-      message: readString5(body, "message") || readString5(body, "msg") || "\u7B7E\u5230\u4EBA\u6570\u8FC7\u591A\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5",
+      message: readString6(body, "message") || readString6(body, "msg") || "\u7B7E\u5230\u4EBA\u6570\u8FC7\u591A\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5",
       errorType: "BusinessError",
       cooldownSecs: 300
     };
   }
-  const msg = readString5(body, "message") || readString5(body, "msg") || "";
+  const msg = readString6(body, "message") || readString6(body, "msg") || "";
   if (code === 0) {
     const status = await fetchTraeCheckinStatus(credential, product, fetcher);
     return {
@@ -52298,16 +52621,16 @@ async function fetchTraeCreditBalance(credential, _product, fetcher = fetch) {
     if (typeof base !== "object" || base === null) continue;
     const quota = base.quota;
     if (typeof quota !== "object" || quota === null) continue;
-    const creditsLimit = readNumber7(quota, "credits_limit");
+    const creditsLimit = readNumber8(quota, "credits_limit");
     if (creditsLimit <= 0) continue;
     const usage = entry.usage;
-    const used = typeof usage === "object" && usage !== null ? readNumber7(usage, "credits_amount") : 0;
-    const expireSec = readNumber7(entry, "expire_time");
+    const used = typeof usage === "object" && usage !== null ? readNumber8(usage, "credits_amount") : 0;
+    const expireSec = readNumber8(entry, "expire_time");
     const deductionEndMs = expireSec > 0 ? expireSec * 1e3 : void 0;
     const pkg = {
       // ⚠️ 包名用 `display_desc`（实测"每月登录赠送"/"签到奖励"/"免费"），
       // 不是 `base.name` —— 后者实测为 undefined，旧代码全部回退成了"资源包"。
-      name: readString5(base, "display_desc") || readString5(entry, "display_desc") || "\u8D44\u6E90\u5305",
+      name: readString6(base, "display_desc") || readString6(entry, "display_desc") || "\u8D44\u6E90\u5305",
       unit: "credits",
       remaining: creditsLimit - used,
       total: creditsLimit,
@@ -56307,8 +56630,9 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
             if (!known.has(id)) catalog.push({ id, name: id });
           }
         }
+        const catalogInfo = catalogSource?.catalogInfo;
         const value = {
-          ...isQoderFamily(req.provider) ? { catalog: qoderCatalogInfo(requireQoderFamily(req.provider).product) } : {},
+          ...isQoderFamily(req.provider) ? { catalog: catalogInfo?.() ?? qoderCatalogInfo(requireQoderFamily(req.provider).product) } : {},
           models: catalog.map((model) => ({
             id: model.id,
             name: model.name,

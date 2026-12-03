@@ -608,8 +608,8 @@ export async function generateRuntimeAuthFields(user: QoderWasmUserInfo): Promis
  * 这个报错看起来像「密文损坏」，实际是缺参数。
  * 该值由本插件生成并随凭据持久化（`QoderCredential.machine_id`）。
  *
- * 仅用于离线读取本机缓存做核对/排查；线上模型列表仍走兜底表
- * （目录端点需 WASM 签名，见 `qoder-adapter.ts` 的 `listModels`）。
+ * 仅用于离线读取本机缓存做核对/排查。线上模型列表走 `prepareAuthRequest`
+ * 的 `auth` 签名契约（见 `qoder-catalog.ts`）；本函数不是那条路径的一部分。
  */
 export async function decryptModelCatalog(encrypted: string, machineId: string): Promise<unknown> {
   const g = await getGlue()
@@ -697,6 +697,77 @@ export class QoderEncryptedInfer {
       }),
     )
 
+    return this.readRequestResult(result)
+  }
+
+  /**
+   * 构造**已签名**的普通 HTTP 请求（官方 SDK 的 `withWasmSigning()` 契约）。
+   *
+   * 官方 worker 里的模型列表就是这条路径（`qoder-worker-runtime.obf.mjs`）：
+   *
+   * ```js
+   * function mbA(A, e) {  // e = 'auth'（普通鉴权签名）；推理走 prepareInferRequest
+   *   const t = gbA(t => t.prepareRequest(A.endpoint, A.path, A.method, e, A.body,
+   *     A.headers ? JSON.stringify(A.headers) : undefined))
+   *   return { url: t.url, headers: X7e(t.headers), ...(t.body !== undefined ? { body: t.body } : {}) }
+   * }
+   * function qys(A) { return mbA(A, 'auth') }
+   * ```
+   *
+   * ⚠️ 返回的 `headers` **必须原样透传**（含 `Authorization: Bearer COSY.…`
+   * 与 `Cosy-Key`/`Cosy-Date` 等签名头）；用普通 Bearer 覆盖会得到
+   * `403 {"code":"101","message":"Signature invalid"}`。
+   *
+   * ⚠️ `endpoint` 是**带 scheme 的 origin**（如
+   * `https://gateway.qoder.com.cn`），`path` 以 `/` 开头；官方 SDK 由
+   * `endpoint(Ls)` 解析后再拼接，二者必须分开传入（合在一起会把
+   * scheme/host 当成签名载荷的一部分）。
+   */
+  prepareAuthRequest(input: {
+    endpoint: string
+    path: string
+    method: string
+    body?: string
+    headers?: Record<string, string>
+  }): QoderInferRequest {
+    const g = this.g
+    const headersJson = input.headers === undefined ? undefined : JSON.stringify(input.headers)
+    const result = g.withStrings(
+      [input.endpoint, input.path, input.method, 'auth'],
+      ([endpoint, path, method, kind], [endpointLen, pathLen, methodLen, kindLen]) => {
+        let bodyPtr = 0
+        let bodyLen = 0
+        let headersPtr = 0
+        let headersLen = 0
+        if (input.body !== undefined) {
+          bodyPtr = g.writeString(input.body)
+          bodyLen = g.lastLength()
+        }
+        if (headersJson !== undefined) {
+          headersPtr = g.writeString(headersJson)
+          headersLen = g.lastLength()
+        }
+        return g.callPointer((stack) => {
+          g.exports.qodercontext_prepareRequest!(
+            stack, this.context,
+            endpoint, endpointLen, path, pathLen, method, methodLen, kind, kindLen,
+            bodyPtr, bodyLen, headersPtr, headersLen,
+          )
+        })
+      },
+    )
+    return this.readRequestResult(result)
+  }
+
+  /**
+   * 把 wasm `RequestResult` 读成 `{ url, headers, body }` 并释放。
+   *
+   * `prepareInfer` / `prepareAuthRequest` 共用；返回的 url/body 缓冲区由
+   * wasm 分配、JS 负责释放（否则每次请求泄漏一次，见 #826），
+   * `RequestResult` 本身也必须在 finally 里 free。
+   */
+  private readRequestResult(result: number): QoderInferRequest {
+    const g = this.g
     const readResultString = (invoke: (stack: number, ptr: number) => void): string => {
       let out = ''
       let outPtr = 0

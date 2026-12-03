@@ -788,14 +788,31 @@ export interface RpcModelListEntry {
 /** RPC: 列出某 provider 的模型响应 */
 export interface RpcModelListResponse {
   models: RpcModelListEntry[]
-  /** 来源日期不是页面刷新日期；重读静态表不能称作远端目录刷新成功。 */
-  catalog?: {
-    source: 'static-snapshot'
-    snapshotDate: string
-    pricing: 'reference-only'
-    refreshSupported: false
-    refreshUnavailableReason: 'missing-authorized-catalog-contract'
-  }
+  /**
+   * 目录来源。
+   *
+   * - `static-snapshot`：本地采集的兜底表（旧行为；刷新需要授权目录契约，
+   *   当时未实现）。`snapshotDate` 是**采集日期**，不是页面刷新时间。
+   * - `live`：已经通过官方 `models.list` 的 WASM 签名契约实时拉取。
+   *   `refreshedAt` 是**本次拉取完成时刻**（ISO 8601），可如实展示。
+   *
+   * `pricing: 'reference-only'` 两态一致：目录里的 price_factor 仍只是
+   * 下发时刻的参考倍率，不代表实际扣费。
+   */
+  catalog?:
+    | {
+      source: 'static-snapshot'
+      snapshotDate: string
+      pricing: 'reference-only'
+      refreshSupported: false
+      refreshUnavailableReason: 'missing-authorized-catalog-contract'
+    }
+    | {
+      source: 'live'
+      refreshedAt: string
+      pricing: 'reference-only'
+      refreshSupported: true
+    }
 }
 
 /** RPC: 打开/关闭某个模型请求 */

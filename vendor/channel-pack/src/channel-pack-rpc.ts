@@ -3194,9 +3194,17 @@ if (provider === LOBSTERAI.id) {
             if (!known.has(id)) catalog.push({ id, name: id })
           }
         }
+        // Qoder 的目录来源由适配器自己决定：实时签名目录（官方
+        // `/algo/api/v2/model/list`，WASM `prepareRequest(..., 'auth')`）
+        // 成功时报告 `source:'live'` + 拉取时刻；拉取未完成/失败时沿用
+        // 静态快照口径。`catalogSource` 是适配器实例（可能被失效模型
+        // 剔除 Proxy 包装，未拦截的属性会透传），故可直接读它。
+        const catalogInfo = (catalogSource as {
+          catalogInfo?: () => NonNullable<RpcModelListResponse['catalog']>
+        } | undefined)?.catalogInfo
         const value: RpcModelListResponse = {
           ...isQoderFamily(req.provider)
-            ? { catalog: qoderCatalogInfo(requireQoderFamily(req.provider).product) }
+            ? { catalog: catalogInfo?.() ?? qoderCatalogInfo(requireQoderFamily(req.provider).product) }
             : {},
           models: catalog.map((model) => ({
             id: model.id,

@@ -269,7 +269,11 @@ export interface QoderProduct {
    */
   imageMaxBytes?: number
   /**
-   * 模型列表不可用时的兜底模型目录（本插件不发远端请求，恒用它）。
+   * 模型列表不可用时的兜底模型目录。
+   *
+   * 实时目录走官方 `GET /algo/api/v2/model/list`（WASM `auth` 签名，
+   * 见 `qoder-catalog.ts`）；本表只在**未登录 / 刷新失败 / 尚未完成首次
+   * 拉取**时作为回退，保证模型选择器永不空。
    *
    * ⚠️ **只有模型列表需要 WASM 签名**，不要据此推断其它端点：
    * 推理（`model/v1/chat/completions`）、用户信息（`api/v1/userinfo`）、
@@ -282,14 +286,38 @@ export interface QoderProduct {
   catalogSnapshotDate: string
 }
 
-/** 缓存解密能力不构成远端目录请求/签名契约；当前仅有本地采集快照。 */
-export function qoderCatalogInfo(product: QoderProduct): NonNullable<RpcModelListResponse['catalog']> {
+/** `model.list` 的目录来源信息（静态快照 / 实时目录共用同一份字段约定）。 */
+export type QoderCatalogInfo = NonNullable<RpcModelListResponse['catalog']>
+
+/**
+ * 静态快照来源：目录内容来自本地采集的兜底表。
+ *
+ * 仅在**实时目录不可用**时展示（未登录、签名失败、网络失败等），
+ * 此时 `refreshSupported: false` 的说明仍然准确。
+ */
+export function qoderCatalogInfo(product: QoderProduct): QoderCatalogInfo {
   return {
     source: 'static-snapshot',
     snapshotDate: product.catalogSnapshotDate,
     pricing: 'reference-only',
     refreshSupported: false,
     refreshUnavailableReason: 'missing-authorized-catalog-contract',
+  }
+}
+
+/**
+ * 实时目录来源：已通过官方 `GET /algo/api/v2/model/list`（WASM
+ * `prepareRequest(..., 'auth', ...)` 签名）成功拉取。
+ *
+ * `refreshedAt` 是**拉取完成时刻**（ISO 8601），与静态快照的
+ * `snapshotDate`（采集日期）语义不同，展示层必须区分，不能互相顶替。
+ */
+export function qoderLiveCatalogInfo(refreshedAt: string): QoderCatalogInfo {
+  return {
+    source: 'live',
+    refreshedAt,
+    pricing: 'reference-only',
+    refreshSupported: true,
   }
 }
 
