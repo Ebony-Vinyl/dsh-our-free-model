@@ -83,6 +83,16 @@ const suites = [
   ['chan-relay', 'chan-relay-test.mjs', []],
   ['channel-pack', 'channel-pack-test.mjs', []],
   ['channel-pack-gate', 'channel-pack-gate-test.mjs', []],
+  // The other half of the same chain: `pack.js` is itself generated from
+  // `vendor/channel-pack/src`. A check rather than a build, so CI fails instead
+  // of rewriting a tracked artifact.
+  ['channel-pack-build', 'build-channel-pack.mjs', ['--check']],
+  // `packages/standalone/channels/business.mjs` is generated from `pack.js`. When
+  // it goes stale the desktop app and the standalone service keep running the
+  // previous bundle's logic while every source-level suite passes — that is
+  // exactly how the Qoder WASM double free (#895) survived a fix in `pack.js`:
+  // `business.mjs` stayed at the pre-fix bytes.
+  ['standalone-channels-build', 'build-standalone-channels.mjs', ['--check']],
   ['auto-checkin-tick', 'auto-checkin-tick-test.mjs', []],
   ['channel-source', 'channel-pack-test.mjs', ['--source', '--channels-only']],
   ['channel-network', 'channel-network-test.mjs', []],
