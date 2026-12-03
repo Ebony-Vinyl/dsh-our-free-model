@@ -19,6 +19,14 @@
 </div>
 
 <div align="center">
+  <img src="docs/images/qq-group-1049452906.jpg" alt="OFM技术交流[19]入群二维码（群号：1049452906）" width="220">
+  <br>
+  <b>QQ 群：1049452906（OFM技术交流[19]）</b>
+  <br>
+  扫码加入群聊，交流插件使用心得、反馈问题与分享玩法。
+</div>
+
+<div align="center">
 
 > 在 dsh 里装上插件即可使用免费车道，无需登录、注册或填写 API Key。
 >
@@ -244,14 +252,6 @@ node scripts/host-selftest.mjs
 各组件的来源与致谢记录见[致谢与来源记录](docs/acknowledgements.md)。
 
 ## 社区与支持
-
-<div align="center">
-  <img src="docs/images/qq-group-1049452906.jpg" alt="OFM技术交流[19]入群二维码（群号：1049452906）" width="300">
-  <br>
-  <b>QQ 群：1049452906（OFM技术交流[19]）</b>
-  <br>
-  扫码加入群聊，交流插件使用心得、反馈问题与分享玩法。
-</div>
 
 遇到问题请先看[安装说明](docs/install.md)与[已知边界](#已知边界)，再在仓库开 issue。安全相关问题不要开公开 issue，按[贡献指南](CONTRIBUTING.md#安全问题)的说明私下联系维护者。
 

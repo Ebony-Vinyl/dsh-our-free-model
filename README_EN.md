@@ -19,6 +19,14 @@
 </div>
 
 <div align="center">
+  <img src="docs/images/qq-group-1049452906.jpg" alt="QR code for OFM技术交流[19] (QQ group: 1049452906)" width="220">
+  <br>
+  <b>QQ group: 1049452906 (OFM技术交流[19])</b>
+  <br>
+  Scan the QR code to join, discuss the plugin, report issues and share tips.
+</div>
+
+<div align="center">
 
 > Install the plugin in dsh to use the free lane without signing in, creating an
 > account, or entering an API key.
@@ -243,14 +251,6 @@ This project is an independent plugin with no affiliation, endorsement or sponso
 Per-component provenance and credit records are in [acknowledgements](docs/acknowledgements.md).
 
 ## Community and support
-
-<div align="center">
-  <img src="docs/images/qq-group-1049452906.jpg" alt="QR code for OFM技术交流[19] (QQ group: 1049452906)" width="300">
-  <br>
-  <b>QQ group: 1049452906 (OFM技术交流[19])</b>
-  <br>
-  Scan the QR code to join, discuss the plugin, report issues and share tips.
-</div>
 
 Check the [install notes](docs/install.md) and [known limitations](#known-limitations) before opening an issue. For security reports, do not open a public issue; follow [CONTRIBUTING.md](CONTRIBUTING.md#安全问题) and contact the maintainers privately.
 
