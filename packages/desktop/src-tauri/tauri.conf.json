@@ -5,8 +5,14 @@
   "identifier": "com.ourfreemodel.desktop",
   "build": {
     "frontendDist": "../splash",
-    "beforeBuildCommand": "node ../../scripts/prepare-desktop.mjs",
-    "beforeDevCommand": "node ../../scripts/prepare-desktop.mjs"
+    "beforeBuildCommand": {
+      "script": "node ../../scripts/prepare-desktop.mjs",
+      "cwd": ".."
+    },
+    "beforeDevCommand": {
+      "script": "node ../../scripts/prepare-desktop.mjs",
+      "cwd": ".."
+    }
   },
   "app": {
     "windows": [],

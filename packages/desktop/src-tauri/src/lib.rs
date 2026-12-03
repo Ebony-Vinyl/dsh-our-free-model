@@ -5,12 +5,16 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Mutex,
 };
-use tauri::{ipc::CapabilityBuilder, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+#[cfg(desktop)]
+use tauri::ipc::CapabilityBuilder;
+#[cfg(desktop)]
+use tauri::WindowEvent;
 #[cfg(desktop)]
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 #[derive(Default)]
 struct ServiceState {
@@ -18,6 +22,7 @@ struct ServiceState {
     stopping: AtomicBool,
 }
 
+#[cfg(desktop)]
 fn titlebar_script(origin: &str) -> String {
     let css = include_str!("../../ui/titlebar.css");
     let js = include_str!("../../ui/titlebar.js");
@@ -37,7 +42,11 @@ fn start_service(app: &tauri::AppHandle) -> Result<String, String> {
     };
     let node = std::env::var_os("OFM_NODE_PATH")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| resources.join("runtime").join(if cfg!(windows) { "node.exe" } else { "node" }));
+        .unwrap_or_else(|| {
+            resources
+                .join("runtime")
+                .join(if cfg!(windows) { "node.exe" } else { "node" })
+        });
     let host = resources.join("service/packages/desktop/service-host.mjs");
     if !node.is_file() {
         return Err(if cfg!(target_os = "android") {
@@ -79,6 +88,17 @@ fn stop_service(app: &tauri::AppHandle) {
     }
 }
 
+#[cfg(mobile)]
+fn show_main(app: &tauri::AppHandle, address: &str) -> tauri::Result<()> {
+    let url: tauri::Url = address.parse().expect("服务握手已校验 URL");
+    // 移动端每个 Activity 只有一个 webview，复用启动页窗口导航到服务地址。
+    let window = app
+        .get_webview_window("main")
+        .ok_or(tauri::Error::WindowNotFound)?;
+    window.navigate(url)
+}
+
+#[cfg(desktop)]
 fn show_main(app: &tauri::AppHandle, address: &str) -> tauri::Result<()> {
     let url: tauri::Url = address.parse().expect("服务握手已校验 URL");
     let origin = url.origin().ascii_serialization();
@@ -97,16 +117,29 @@ fn show_main(app: &tauri::AppHandle, address: &str) -> tauri::Result<()> {
         capability = capability.permission(permission);
     }
     app.add_capability(capability)?;
-    let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
         .title("Our Free Model")
         .inner_size(1280.0, 800.0)
-        .min_inner_size(960.0, 600.0);
-    #[cfg(desktop)]
-    let main = main.center().decorations(false);
-    main.initialization_script(titlebar_script(&origin))
+        .min_inner_size(960.0, 600.0)
+        .center()
+        .decorations(false)
+        .initialization_script(titlebar_script(&origin))
         .on_navigation(move |url| url.origin().ascii_serialization() == origin)
         .build()?;
     Ok(())
+}
+
+#[cfg(mobile)]
+fn show_mobile_error(app: &tauri::AppHandle, message: &str) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let Ok(base) = window.url() else { return };
+    let Ok(mut target) = base.join("error.html") else {
+        return;
+    };
+    target.set_fragment(Some(message));
+    let _ = window.navigate(target);
 }
 
 #[cfg(desktop)]
@@ -127,17 +160,18 @@ pub fn run() {
     let builder = tauri::Builder::default();
     // 单实例插件在 Android 上为空实现，桌面端之外不注册。
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| show_existing(app)));
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        show_existing(app)
+    }));
     builder
         .setup(|app| {
             app.manage(ServiceState::default());
-            let splash = WebviewWindowBuilder::new(app, "splash", WebviewUrl::App("splash.html".into()))
-                .title("Our Free Model").inner_size(400.0, 300.0).resizable(false);
-            #[cfg(desktop)]
-            let splash = splash.always_on_top(true).skip_taskbar(true).center().decorations(false);
-            splash.build()?;
             #[cfg(desktop)]
             {
+            let splash = WebviewWindowBuilder::new(app, "splash", WebviewUrl::App("splash.html".into()))
+                .title("Our Free Model").inner_size(400.0, 300.0).resizable(false)
+                .always_on_top(true).skip_taskbar(true).center().decorations(false);
+            splash.build()?;
             let show = MenuItem::with_id(app, "show", "打开面板", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
@@ -156,6 +190,14 @@ pub fn run() {
                     }
                 }).build(app)?;
             }
+            #[cfg(mobile)]
+            {
+            // 移动端每次 Activity 只能挂一个 webview：先用主窗口显示启动页，
+            // 服务就绪后 show_main 会把同一个窗口导航到管理页。
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("splash.html".into()))
+                .title("Our Free Model")
+                .build()?;
+            }
             // 后端握手放在后台，让启动窗口能继续绘制。
             let handle = app.handle().clone();
             std::thread::spawn(move || {
@@ -168,24 +210,32 @@ pub fn run() {
                 let result = result.and_then(|address| show_main(&handle, &address).map_err(|_| "无法打开管理窗口".into()));
                 if let Err(message) = result {
                     stop_service(&handle);
+                    #[cfg(desktop)]
+                    {
                     let message = serde_json::to_string(&message).unwrap();
                     let error = WebviewWindowBuilder::new(&handle, "main", WebviewUrl::App("error.html".into()))
-                        .title("Our Free Model — 启动失败").inner_size(620.0, 300.0);
-                    #[cfg(desktop)]
-                    let error = error.center();
+                        .title("Our Free Model — 启动失败").inner_size(620.0, 300.0)
+                        .center();
                     let _ = error
                         .initialization_script(format!("document.addEventListener('DOMContentLoaded',()=>{{document.getElementById('reason').textContent={message};}})"))
                         .build();
+                    }
+                    #[cfg(mobile)]
+                    show_mobile_error(&handle, &message);
                 }
+                #[cfg(desktop)]
                 if let Some(splash) = handle.get_webview_window("splash") { let _ = splash.close(); }
                 });
             });
             Ok(())
         })
         .on_window_event(|window, event| {
+            #[cfg(desktop)]
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" { api.prevent_close(); let _ = window.hide(); }
             }
+            #[cfg(mobile)]
+            let _ = (window, event);
         })
         .build(tauri::generate_context!()).expect("无法构建桌面应用")
         .run(|app, event| {
