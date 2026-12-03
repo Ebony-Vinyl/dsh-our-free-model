@@ -87,7 +87,7 @@ export function Settings({ summary, host, active }: { summary: Summary; host: Ho
   }
   const timing = (label: string, help: string) =>
     <span className="settings-timing" title={help}>{label}</span>
-  const toggle = (name: 'enabled' | 'exposeRegionModels' | 'streamRecovery' | 'standaloneProbe', label: string, help: string, disabled = false, effect?: string, effectHelp?: string) =>
+  const toggle = (name: 'enabled' | 'exposeRegionModels' | 'streamRecovery' | 'standaloneProbe' | 'permanentSessions', label: string, help: string, disabled = false, effect?: string, effectHelp?: string) =>
     <label className="settings-field" key={name}>
       <span><strong>{label}{effect && timing(effect, effectHelp ?? '')}</strong><small>{help}</small></span>
       <input type="checkbox" role="switch" name={name} className="settings-toggle" disabled={disabled}
@@ -148,6 +148,9 @@ export function Settings({ summary, host, active }: { summary: Summary; host: Ho
             </Button>
           </div>
           {exitNote && <p className="settings-hint" role="status">{exitNote}</p>}
+        </Card>
+        <Card className="settings-card"><div className="settings-card-heading"><ShieldCheck size={16} /><div><h2>{t('cfg.accessTitle')}</h2><p>{t('cfg.accessSub')}</p></div></div>
+          {toggle('permanentSessions', t('cfg.permanentSessions'), t('cfg.permanentSessionsHelp'))}
         </Card>
         <div className="settings-footer"><span role="status" aria-live="polite" className={statusClass}><span className="settings-status-dot" aria-hidden="true" />{saving ? t('cfg.saving') : dirty ? t('cfg.unsaved') : message || t('cfg.synced')}</span>
           <div className="settings-actions"><Button variant="outline" disabled={!dirty || saving} onClick={() => {

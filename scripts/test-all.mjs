@@ -110,6 +110,7 @@ const suites = [
   ['standalone-desktop-regression', 'standalone-desktop-regression-test.mjs', []],
   ['standalone-page-lifecycle', 'standalone-page-lifecycle-test.mjs', []],
   ['standalone-management', 'standalone-management-test.mjs', []],
+  ['standalone-permanent-session', 'standalone-permanent-session-test.mjs', []],
   ['standalone-lan', 'standalone-lan-test.mjs', []],
   ['standalone-frontend', 'standalone-frontend-test.mjs', []],
   ['standalone-visibility-ui', 'standalone-visibility-ui-test.mjs', []],

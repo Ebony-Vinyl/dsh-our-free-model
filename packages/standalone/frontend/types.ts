@@ -45,6 +45,12 @@ export interface ServiceSettings {
   developerPlugins: boolean
   autoUpdateExtensions: boolean
   /**
+   * Whether a management-key login earns a session that is stored on disk and
+   * restored after a restart. Turning it off does not sign the current browser
+   * out; it only stops new logins from being permanent.
+   */
+  permanentSessions?: boolean
+  /**
    * The OpenCode free lane's exit pool. `proxies` holds masked labels (protocol,
    * host and port only) — the addresses themselves never ride in a routine
    * payload, because a proxy URL routinely carries credentials in its userinfo.

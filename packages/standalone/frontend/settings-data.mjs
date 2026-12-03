@@ -7,6 +7,7 @@ export function settingsDraft(settings) {
     exposeRegionModels: settings.exposeRegionModels,
     streamRecovery: settings.streamRecovery,
     standaloneProbe: settings.standaloneProbe,
+    permanentSessions: settings.permanentSessions === true,
     defaultMaxTokens: String(settings.defaultMaxTokens),
     probeIntervalMinutes: String(settings.probeIntervalMinutes),
     // The free lane's exit pool. The server sends masked labels only, so the
@@ -58,6 +59,7 @@ export function validateSettingsDraft(draft) {
     patch: Object.keys(errors).length ? null : {
       enabled: draft.enabled, exposeRegionModels: draft.exposeRegionModels,
       streamRecovery: draft.streamRecovery, standaloneProbe: draft.standaloneProbe,
+      permanentSessions: draft.permanentSessions,
       defaultMaxTokens: Number(draft.defaultMaxTokens), probeIntervalMinutes: Number(draft.probeIntervalMinutes),
       freeLane,
     },
