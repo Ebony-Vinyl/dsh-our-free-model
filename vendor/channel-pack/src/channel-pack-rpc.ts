@@ -7,6 +7,7 @@
  * 端点方法：account.list / account.create / account.update / account.delete /
  *           account.reorder / account.refresh / account.retest / account.retestAll /
  *           account.test / account.reset / account.resetAll / login.poll /
+ *           login.cancel /
  *           credits.status / credits.claimAll / credits.balances /
  *           model.list / model.setDisabled /
  *           captcha.demand / captcha.carrierUrl / captcha.contribute（内部载体，
@@ -61,6 +62,10 @@ import type { GeminiCredential } from './gemini.js'
 import type { GeminiAuth, StartedGeminiLoginFlow } from './gemini-auth.js'
 import { fetchGeminiCreditBalance } from './gemini-credits.js'
 import { LOOMY_TASK_POINTS, LOOMY_TASK_TITLES } from './loomy-onboarding.js'
+import { DOUBAO } from './doubao-product.js'
+import { DoubaoLoginCancelledError, type DoubaoAuth } from './doubao-auth.js'
+import { doubaoBalanceOf, doubaoPlanLabel, fetchDoubaoQuota } from './doubao-credits.js'
+import { parseDoubaoCredential } from './doubao-protocol.js'
 import { LOBSTERAI } from './lobsterai-product.js'
 import { QODER, QODER_CN, qoderCatalogInfo, type QoderProduct } from './qoder-product.js'
 import { TRAE } from './trae-product.js'
@@ -136,6 +141,8 @@ import type {
   RpcCreateAccountResponse,
   RpcPollLoginRequest,
   RpcPollLoginResponse,
+  RpcCancelLoginRequest,
+  RpcCancelLoginResponse,
   RpcUpdateAccountRequest,
   RpcDeleteAccountRequest,
   RpcReorderAccountsRequest,
@@ -769,6 +776,13 @@ export function registerChannelPackRpc(
    */
   gemini: GeminiAuth,
   /**
+   * 豆包（Doubao）实例：cookie 会话 + 本机浏览器扫码登录。
+   *
+   * ⚠ 与 `gemini` 同规则：新 provider **追加在末尾**、`modelAdapters` 之前。
+   * 位置传参已因插队错位复发多次（见上方注释），这里不再重复理由。
+   */
+  doubao: DoubaoAuth,
+  /**
    * provider → 适配器实例（可选）。
    *
    * 用于「显示列表」拿到**不受用户黑名单影响**的全量目录（`listAllModels`），
@@ -781,7 +795,7 @@ export function registerChannelPackRpc(
   ctx.inject(['connection'], (connectionCtx) => {
     registerChannelPackEndpoints(
       connectionCtx as Context, pool, lobsterai,
-      qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, modelAdapters, config,
+      qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, doubao, modelAdapters, config,
     )
   })
 }
@@ -891,6 +905,7 @@ function registerChannelPackEndpoints(
   minimax: MinimaxAuth,
   zcode: ZcodeAuth,
   gemini: GeminiAuth,
+  doubao: DoubaoAuth,
   modelAdapters?: Readonly<Record<string, ModelCatalogSource>>,
   config: ChannelPackRpcConfig = {},
 ): void {
@@ -1768,6 +1783,55 @@ if (provider === LOBSTERAI.id) {
           })
 
           return { ok: true, value: { accountId: id, loginUrl: geminiStarted.loginUrl } }
+        } else if (provider === DOUBAO.id) {
+          /**
+           * 豆包：**本机浏览器扫码**登录（cookie 会话，无 refresh token）。
+           *
+           * `startLogin` 会自己把凭据写进 `refName`（它必须在拿到 cookie 的那一刻
+           * 写，否则窗口关掉后 cookie 就没了），这里只负责占位条目与展示字段。
+           * 浏览器窗口由插件拉起；用户扫码完成后窗口自动关闭。
+           */
+          const started = await doubao.startLogin({ refName })
+          await pool.addAccount({
+            id,
+            provider: DOUBAO.id,
+            nickname: id,
+            enabled: true,
+            credentialRef: refName,
+            // cookie 会话无 refresh 端点：恒 false，避免续期调度器空转。
+            refreshable: false,
+            createdAt: Date.now(),
+          })
+          pendingLoginFailures.delete(id)
+          started.result.then(async (loginResult) => {
+            // 凭据已经落盘，这一步失败只影响昵称展示，**不能**因此删掉账号：
+            // 否则用户扫码成功、刷新一下列表却什么都没有。
+            try {
+              const parsed = parseDoubaoCredential(loginResult.access)
+              await pool.updateAccount(id, {
+                // 昵称来自 `/passport/account/info/v2/`；取不到就沿用池 id。
+                nickname: parsed.credential?.nickname ?? id,
+                refreshable: false,
+              })
+              pendingLoginFailures.delete(id)
+            } catch (error) {
+              ctx.logger.warn(`[channel-pack] ${DOUBAO.id} account ${id} signed in but metadata update failed: ${error instanceof Error ? error.message : String(error)}`)
+              pendingLoginFailures.delete(id)
+            }
+          }).catch((error: unknown) => {
+            if (error instanceof DoubaoLoginCancelledError) {
+              // 用户取消不是登录失败：不写 pendingLoginFailures，也不重复报错。
+              pendingLoginFailures.delete(id)
+              void pool.removeAccount(id).catch(() => {})
+              return
+            }
+            const reason = error instanceof Error ? error.message : String(error)
+            ctx.logger.warn(`[channel-pack] background ${DOUBAO.id} login failed for ${id}: ${reason}`)
+            pendingLoginFailures.set(id, reason.slice(0, 500))
+            // 登录失败：移除占位条目，避免留下无凭据的幽灵账号
+            void pool.removeAccount(id).catch(() => {})
+          })
+          return { ok: true, value: { accountId: id, loginUrl: started.loginUrl } }
         } else {
           return { ok: false, error: { code: 'bad-request', message: `unknown provider: ${provider}` } }
         }
@@ -1895,6 +1959,12 @@ if (provider === LOBSTERAI.id) {
               // ⚠️ Google 会**轮换 refresh_token**，`GeminiAuth` 内部已回写新值。
               await gemini.refreshAccountCredential(entry.credentialRef, pool, entry.id)
               break
+            case DOUBAO.id:
+              // 豆包 **不可续期**：会话就是 cookie，没有 refresh_token。
+              // `refreshAccountCredential` 会把 `refreshable` 置 false 后抛终态错误
+              //（name 为 `RefreshTokenExpiredError`），前端据此显示「需重新登录」。
+              await doubao.refreshAccountCredential(entry.credentialRef, pool, entry.id)
+              break
             default:
               throw new Error(`Unknown provider: ${entry.provider}`)
           }
@@ -1999,6 +2069,38 @@ if (provider === LOBSTERAI.id) {
           if (!isUsableZcodeCredential(parsed)) return { ok: true, value: { done: false } }
         }
         return { ok: true, value: { done: true, success: true } }
+      }
+
+      /**
+       * 取消在途登录（目前只有豆包）。
+       *
+       * ⚠️ 不能只让前端 `setLogin(null)`：豆包登录是插件拉起的独立 Chromium，
+       * 不通知后端的话窗口会一直留到 5 分钟超时。这里同时：
+       * 1. 中止该 ref 的浏览器轮询并杀掉进程；
+       * 2. 删除还没有凭据的占位账号，避免列表里留下幽灵条目。
+       */
+      case 'login.cancel': {
+        const req = payload as RpcCancelLoginRequest
+        if (req.provider !== DOUBAO.id) {
+          return { ok: true, value: { outcome: 'none' } satisfies RpcCancelLoginResponse }
+        }
+        const accounts = await pool.listAllAccounts()
+        const entry = accounts.find((a) => a.id === req.accountId)
+        if (!entry) return { ok: true, value: { outcome: 'none' } satisfies RpcCancelLoginResponse }
+
+        // 关键：把「是否已提交」的判断放进认证层的 ref 锁里，而不是先查凭据
+        // 再删账号。否则登录恰好在这两次异步读之间落盘，就会删账号但留下凭据。
+        const outcome = await doubao.cancelLogin(entry.credentialRef)
+        if (outcome === 'committed') {
+          // 扫码已经完成：必须保留刚拿到凭据的账号。
+          return { ok: true, value: { outcome } satisfies RpcCancelLoginResponse }
+        }
+
+        pendingLoginFailures.delete(entry.id)
+        await pool.removeAccount(entry.id).catch((error: unknown) => {
+          ctx.logger.warn(`[channel-pack] ${DOUBAO.id} cancel cleanup failed: ${error instanceof Error ? error.message : String(error)}`)
+        })
+        return { ok: true, value: { outcome } satisfies RpcCancelLoginResponse }
       }
 
       /**
@@ -2261,7 +2363,7 @@ if (provider === LOBSTERAI.id) {
       // 重测发一次最小对话请求：正常返回才清除标记，仍受限则保留并回报原因。
       case 'account.retest': {
         const req = payload as RpcRetestAccountRequest
-        const account = await retestAccount(pool, req.accountId)
+        const account = await retestAccount(pool, req.accountId, { fetcher: config.fetcher })
         return {
           ok: true,
           value: { accounts: [account], clearedCount: account.cleared.length },
@@ -2272,7 +2374,7 @@ if (provider === LOBSTERAI.id) {
       // 停用账号也能重测（停用只影响自动选择，不影响手动排查）。
       case 'account.retestAll': {
         const req = payload as RpcRetestAllRequest
-        const value = await retestAllAccounts(pool, req.provider)
+        const value = await retestAllAccounts(pool, req.provider, { fetcher: config.fetcher })
         return { ok: true, value }
       }
 
@@ -2327,7 +2429,7 @@ if (provider === LOBSTERAI.id) {
           }
         }
 
-        const value: RpcTestAccountResponse = await testAccountCandidates(pool, accountId, candidates)
+        const value: RpcTestAccountResponse = await testAccountCandidates(pool, accountId, candidates, { fetcher: config.fetcher })
         return { ok: true, value }
       }
 
@@ -2350,6 +2452,17 @@ if (provider === LOBSTERAI.id) {
       // 各渠道显式分派协议，未知或退役渠道不调用任何默认端点。
       case 'credits.status': {
         const req = payload as RpcCreditsStatusRequest
+        if (req.provider === DOUBAO.id) {
+          // 豆包没有签到端点（额度按自然月重置，无需打卡）—— 如实返回 null，
+          // 而不是臆造一份 `checked_in: false` 让 UI 长出「一键领取」按钮。
+          const accounts = await pool.listAccounts(req.provider)
+          return {
+            ok: true,
+            value: {
+              accounts: accounts.map((entry) => ({ accountId: entry.id, nickname: entry.nickname, status: null })),
+            } satisfies RpcCreditsStatusResponse,
+          }
+        }
         if (req.provider === LOBSTERAI.id) {
           // LobsterAI 没有独立的「签到状态」端点：活动状态要经
 
@@ -2424,6 +2537,15 @@ if (provider === LOBSTERAI.id) {
       case 'credits.claimAll': {
         const req = payload as RpcCreditsClaimAllRequest
         const accounts = await pool.listAccounts(req.provider)
+        if (req.provider === DOUBAO.id) {
+          // 豆包没有「每日签到」：会员额度按自然月重置，活动额度按活动规则发。
+          // 显式返回可读错误，避免落到泛化的 `unsupported provider` 文案
+          //（那会让排查者以为 provider 没注册）。
+          return {
+            ok: false,
+            error: { code: 'bad-request', message: '豆包没有每日签到：额度按自然月重置，活动赠送额度按活动规则发放' },
+          }
+        }
         if (isQoderFamily(req.provider)) {
           const { product } = requireQoderFamily(req.provider)
           // Qoder 的领取流程**自带活动列表查询**（loadCampaigns → 逐个 claim），
@@ -2635,6 +2757,35 @@ if (provider === LOBSTERAI.id) {
       case 'credits.balances': {
         const req = payload as RpcCreditsBalancesRequest
         const accounts = await pool.listAccounts(req.provider)
+        if (req.provider === DOUBAO.id) {
+          // 额度 = 月度 / 活动赠送两个**百分比窗口**（`quota/summary`）。
+          // 每个账号一次 POST；失败把原因写进 `error`（`balance: null` 与
+          // 「额度为 0」严格区分，见 `RpcCreditsBalanceAccount` 的约定）。
+          const values: RpcCreditsBalancesResponse['accounts'] = []
+          for (const account of accounts) {
+            const resolved = await ctx.credentials.resolve(credentialRef(account.credentialRef))
+            if (!resolved) {
+              values.push({ accountId: account.id, nickname: account.nickname, balance: null, error: '凭据未配置' })
+              continue
+            }
+            const parsed = parseDoubaoCredential(resolved.value)
+            if (parsed.credential === undefined) {
+              values.push({ accountId: account.id, nickname: account.nickname, balance: null, error: parsed.reason ?? '凭据解析失败' })
+              continue
+            }
+            const quota = await fetchDoubaoQuota(parsed.credential, config.fetcher ?? fetch)
+            const balance = doubaoBalanceOf(quota)
+            const plan = doubaoPlanLabel(quota)
+            values.push({
+              accountId: account.id,
+              nickname: account.nickname,
+              balance,
+              ...quota.error === undefined ? {} : { error: quota.error },
+              ...plan === undefined ? {} : { extra: { accountTier: { label: plan, title: plan } } },
+            })
+          }
+          return { ok: true, value: { accounts: values } satisfies RpcCreditsBalancesResponse }
+        }
         if (req.provider === LOBSTERAI.id) {
           const values = await collectCreditBalances<LobsteraiCredential, typeof LOBSTERAI>(accounts, LOBSTERAI, {
             resolve: (ref) => ctx.credentials.resolve(ref),

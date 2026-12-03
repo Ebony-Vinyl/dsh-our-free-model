@@ -357,6 +357,9 @@ const REF_PREFIX_TO_PROVIDER: ReadonlyArray<readonly [string, string]> = [
   // `tests/unit/channel-pack-store.spec.ts` 的「恢复表覆盖客户端 PROVIDERS 的全部
   // provider（从真实清单派生）」用例锁死 —— 合并新增 provider 前**先跑它**。
   ['GEMINI', 'gemini'],
+  // 第 15 个 provider（豆包，2026-11-27）：cookie 会话 + 浏览器扫码登录。
+  // 与上面三次同款坑：漏加 = `DOUBAO_ACCOUNT_*` 在 `state.json` 缺失时静默消失。
+  ['DOUBAO', 'doubao'],
 ]
 
 /** 已实现渠道的统一判定，拒绝未知渠道且不依赖旧产品黑名单。 */

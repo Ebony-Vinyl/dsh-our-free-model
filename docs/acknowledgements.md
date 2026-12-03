@@ -4,7 +4,7 @@ README 首页只保留许可证。这份文件承接来源与致谢记录，供�
 
 ## 感谢
 
-渠道包来自 Jet（iJetLi）的 [dsh-providers-hub](https://github.com/iJetLi/dsh-providers-hub)（MIT）。十个内置账号渠道的登录、账号池与本地网关都在 `vendor/channel-pack/`，条款见该目录的 LICENSE 与 NOTICE.md。
+渠道包来自 Jet（iJetLi）的 [dsh-providers-hub](https://github.com/iJetLi/dsh-providers-hub)（MIT）。十个内置账号渠道的登录、账号池与本地网关都在 `vendor/channel-pack/`，条款见该目录的 LICENSE 与 NOTICE.md。豆包渠道是在该包内新写的第十一个，不属于这份上游来源。
 
 另外三个：
 

@@ -6073,6 +6073,9 @@ window.__ModuleLoader__.load({
       { id: 'minimax', name: 'MiniMax Code', org: 'MiniMax', accent: '#E4007F', note: '设备码 + PKCE，每日签到', login: 'browser' },
       { id: 'zcode', name: 'ZCode', org: '智谱', accent: '#3B6EF6', note: '浏览器登录（需本机可开浏览器）', login: 'browser' },
       { id: 'gemini', name: 'Gemini', org: 'Google Code Assist', accent: '#4285F4', note: '本地回调 OAuth 免费线', login: 'browser' },
+      // 豆包的「登录」是本机 Chrome/Edge 打开一次扫码页：cookie 会话不落浏览器
+      // 就拿不到真实身份（见 doubao-product.ts 文件头），故不能做成纯 HTTP 轮询。
+      { id: 'doubao', name: '豆包', org: '字节', accent: '#2E6BE6', note: '浏览器扫码，会员额度按月重置', login: 'browser' },
     ]
 
     // Keep the shared provider records unchanged; translate only their display copy.
@@ -6104,6 +6107,8 @@ window.__ModuleLoader__.load({
       minimax: { claim: true, status: true },
       zcode: { claim: true, unit: 'tokens' },
       gemini: { unit: 'quota', quota: true },
+      // 豆包给的是「按月重置的百分比窗口」，不是积分包；标签用「剩余配额」。
+      doubao: { unit: 'quota', quota: true },
     }
 
     /**
@@ -6431,7 +6436,11 @@ window.__ModuleLoader__.load({
         const accountId = login?.accountId
         manualOwner.current = null; manualPending.current = null
         setManualUrl(''); setLogin(null)
-        if (channel.id === 'gemini' && accountId) void rpc('account.delete', { accountId }).catch(() => {})
+        if (accountId) {
+          if (channel.id === 'gemini') void rpc('account.delete', { accountId }).catch(() => {})
+          // 豆包登录会拉起独立 Chromium，必须通知后端一起收掉窗口并删除占位账号。
+          else void rpc('login.cancel', { accountId, provider: channel.id }).catch(() => {})
+        }
       }
 
       // Poll the placeholder until its credential lands. Ten minutes matches the
@@ -6441,7 +6450,13 @@ window.__ModuleLoader__.load({
         let alive = true
         const timer = setInterval(async () => {
           if (Date.now() - login.startedAt > 10 * 60_000) {
-            if (alive) { setLogin(null); setNotice(t('chan.login.expired')) }
+            if (alive) {
+              setLogin(null)
+              setNotice(t('chan.login.expired'))
+              // 豆包登录会拉起独立 Chromium；超时不能只关弹窗，否则窗口
+              // 会一直留到后端 5 分钟超时。后端按 outcome 决定是否删除占位账号。
+              void rpc('login.cancel', { accountId: login.accountId, provider: channel.id }).catch(() => {})
+            }
             return
           }
           try {

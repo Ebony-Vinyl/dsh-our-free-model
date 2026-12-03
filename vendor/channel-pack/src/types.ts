@@ -196,6 +196,24 @@ export interface RpcPollLoginResponse {
   error?: string
 }
 
+/**
+ * RPC: 取消一个尚未完成的登录。
+ *
+ * 目前只有豆包实现：它会拉起一个真实的 Chromium 窗口，前端关闭登录弹窗或
+ * 等待超时时必须让后端把浏览器一起收掉，否则窗口会在后台一直留到 5 分钟超时。
+ * 其它 provider 的登录流程没有可中止的浏览器/轮询句柄，返回 `outcome: 'none'`。
+ *
+ * `outcome` 必须是显式三态：`committed` 表示扫码已经完成、凭据已落盘，
+ * **不能**删除占位账号；只有 `cancelled` / `none` 才允许删除。
+ */
+export interface RpcCancelLoginRequest {
+  accountId: string
+  provider: string
+}
+export interface RpcCancelLoginResponse {
+  outcome: 'cancelled' | 'committed' | 'none'
+}
+
 export interface RpcUpdateAccountRequest {
   accountId: string
   patch: Partial<Pick<ProviderAccountEntry, 'nickname' | 'enabled'>>

@@ -38,6 +38,9 @@ import { qoderProductById } from './qoder-product.js'
 import { clineProductById } from './cline-product.js'
 import { zcodeProductById } from './zcode-product.js'
 import { GeminiAdapter } from './gemini-adapter.js'
+import { DoubaoAdapter } from './doubao-adapter.js'
+import { DOUBAO } from './doubao-product.js'
+import { parseDoubaoCredential, type DoubaoCredential } from './doubao-protocol.js'
 import { LoomyAdapter } from './loomy-adapter.js'
 import { GEMINI, GEMINI_DEFAULT_PROJECT, GEMINI_SESSION_LANE_SMOKE } from './gemini.js'
 import { LOOMY } from './loomy-product.js'
@@ -75,6 +78,7 @@ type ProbeCredential =
   | ZcodeCredential
   | TraeCredential
   | GeminiCredential
+  | DoubaoCredential
 
 /** 探测请求的提示语（与 e2e 探针保持一致，最大化可比性）。 */
 const PROBE_PROMPT = '只回答两个字：收到'
@@ -140,6 +144,8 @@ export interface ProbeDeps {
   probe?: (entry: ProviderAccountEntry, modelId: string) => Promise<ProbeModelResult>
   /** 单次探测超时；默认 {@link PROBE_TIMEOUT_MS}。 */
   timeoutMs?: number
+  /** 渠道出网实现；豆包等适配器必须复用插件出口，不能回落裸 fetch。 */
+  fetcher?: typeof fetch
 }
 
 /**
@@ -165,6 +171,7 @@ async function probeWithAdapter(
   credential: ProbeCredential,
   modelId: string,
   timeoutMs: number,
+  fetcher?: typeof fetch,
 ): Promise<ProbeModelResult> {
   if (!isSupportedProvider(entry.provider)) throw new Error('provider-unsupported: 不支持此渠道')
   // 客户端要显示耗时，而它此前一直读 `value.ms` —— 服务端从没返回过这个字段，
@@ -230,6 +237,7 @@ async function probeWithAdapter(
     | TraeAdapter
     | GeminiAdapter
     | LoomyAdapter
+    | DoubaoAdapter
   if (lobsteraiProduct !== undefined) {
     adapter = new LobsteraiAdapter({
       credentialRef: ref,
@@ -328,6 +336,19 @@ async function probeWithAdapter(
       project: GEMINI_DEFAULT_PROJECT,
       product: GEMINI,
     })
+  } else if (entry.provider === DOUBAO.id) {
+    // 豆包 → DoubaoAdapter。探测 = 一次最小纯文本对话，不涉及图片/工具。
+    // 凭据必须先过 `parseDoubaoCredential`：cookie 缺失时直接给出可读原因，
+    // 而不是发一条必然 401 的请求（那会被 UI 读成「账号失效」）。
+    const parsed = parseDoubaoCredential(credential)
+    if (parsed.credential === undefined) throw new Error(`豆包凭据无效：${parsed.reason ?? '解析失败'}`)
+    adapter = new DoubaoAdapter({
+      credentialRef: ref,
+      resolveCredential: async () => parsed.credential,
+      refresh: async () => {},
+      ...fetcher === undefined ? {} : { fetchImpl: fetcher },
+      product: DOUBAO,
+    })
   } else {
     throw new Error(`Unsupported probe adapter: ${entry.provider}`)
   }
@@ -371,13 +392,13 @@ async function probeWithAdapter(
 }
 
 /** 默认探测实现：解析该账号凭据后用真实适配器发请求。 */
-function makeDefaultProbe(pool: ProbePool, timeoutMs: number) {
+function makeDefaultProbe(pool: ProbePool, timeoutMs: number, fetcher?: typeof fetch) {
   return async (entry: ProviderAccountEntry, modelId: string): Promise<ProbeModelResult> => {
     const credential = await pool.resolveCredentialForAccount(entry.id)
     if (credential === undefined) {
       return { modelId, ok: false, message: '无法确认：凭据不可用' }
     }
-    return probeWithAdapter(entry, credential, modelId, timeoutMs)
+    return probeWithAdapter(entry, credential, modelId, timeoutMs, fetcher)
   }
 }
 
@@ -405,7 +426,7 @@ export async function retestAccount(
   }
   if (modelIds.length === 0) return result
 
-  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS)
+  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS, deps.fetcher)
   for (const modelId of modelIds) {
     const outcome = await probe(entry, modelId)
     if (outcome.ok) result.cleared.push(modelId)
@@ -573,7 +594,7 @@ export async function testAccount(
     return { accountId, modelId, ok: false, message: `账号 ${accountId} 不存在` }
   }
 
-  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS)
+  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS, deps.fetcher)
   let outcome: ProbeModelResult
   try {
     outcome = await probe(entry, modelId)

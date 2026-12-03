@@ -8,6 +8,7 @@
 | :--- | :--- |
 | [功能详解](features.md) | 每条车道的完整说明、实测数字与边界 |
 | [安装说明](install.md) | 四种安装方式、四类常见报错、macOS 社区包放行 |
+| [豆包渠道](doubao-channel.md) | 登录、协议、限流与验收边界 |
 | [网络与隐私边界](privacy-and-network.md) | 出网类别、触发条件、本机凭据发现路径 |
 | [独立服务快速上手](standalone-quickstart-zh.md) | 不装 dsh 的独立服务：启动、参数、验证 |
 | [独立服务说明](../packages/standalone/README.md) | 独立服务的数据目录、鉴权与局域网推理 |
