@@ -83,6 +83,9 @@ const suites = [
   ['chan-relay', 'chan-relay-test.mjs', []],
   ['channel-pack', 'channel-pack-test.mjs', []],
   ['channel-pack-gate', 'channel-pack-gate-test.mjs', []],
+  // 共享网关只从 tool-call-delta 读工具名；MiniMax 曾把它只写在 block-end 上，
+  // 结果调用方收到的 tool_call 没有名字，一条工具都执行不了。
+  ['minimax-tool-name', 'minimax-tool-name-test.mjs', []],
   ['auto-checkin-tick', 'auto-checkin-tick-test.mjs', []],
   ['channel-source', 'channel-pack-test.mjs', ['--source', '--channels-only']],
   ['channel-network', 'channel-network-test.mjs', []],
