@@ -110,6 +110,7 @@ const INDIRECT = new Set([
   // at render time, so an in-flight result follows the current language.
   'chan.backup.tooBig', 'chan.backup.invalidJson',
   'chan.backup.exportFailed', 'chan.backup.importFailed',
+  'chan.backup.oldHost', 'chan.backup.invalidAccount', 'chan.backup.busy', 'chan.backup.preserved', 'chan.backup.recovery', 'chan.backup.unlinked',
   'chan.backup.exported', 'chan.backup.imported',
   'routing.ioExport', 'routing.ioImport', 'routing.ioNote', 'routing.ioInvalid',
   'routing.ioTooBig', 'routing.ioExported', 'routing.ioImported', 'routing.ioConfirm',

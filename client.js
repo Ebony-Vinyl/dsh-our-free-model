@@ -115,6 +115,12 @@ window.__ModuleLoader__.load({
         'atlas.nativeUnsupportedHint': '当前 DSH 版本或运行方式不支持此页面。可返回插件中心查看扩展状态。',
         'atlas.nativeDisabledTitle': '宿主未启用原生运行环境',
         'atlas.nativeDisabledHint': '请在 DSH 的 OFM 插件配置中设置 nativeCandidate: auto，重启 DSH 后重试。',
+        'atlas.nativeSetup': '查看启用步骤并复制配置',
+        'atlas.nativeCopy': '复制配置',
+        'atlas.nativeConfigSteps': '退出 DSH 后，打开桌面配置目录下的 cordis.patch.yml。已有标识为 our-free-model 的条目时，在其 config 下添加这一行并保留其他字段。没有条目时，把下方配置加入列表。根目录的同名配置如果覆盖此插件，也要在最终生效的条目中启用。',
+        'atlas.catalogUnconfirmed': '宿主未返回模型源校验结果',
+        'atlas.catalogFailed': '模型源刷新失败',
+        'atlas.catalogLast': '当前显示上次读数。免费目录最近成功时间 {time}。',
         'atlas.nativeRequestFailedTitle': '无法打开原生扩展页面',
         'atlas.nativeRequestFailedHint': '宿主没有返回可用页面。可以重试，或返回插件中心查看扩展状态。',
         'atlas.nativeRetry': '重新检查',
@@ -883,6 +889,12 @@ window.__ModuleLoader__.load({
         'chan.backup.invalidJson': '无法读取备份 JSON，请检查文件内容和格式。',
         'chan.backup.exportFailed': '账号备份导出失败，请检查渠道连接后重试。',
         'chan.backup.importFailed': '账号备份导入失败，请检查备份格式、版本和渠道连接后重试。',
+        'chan.backup.oldHost': '当前宿主不支持安全导入。请更新 OFM 插件后重试，仍可导出备份。',
+        'chan.backup.invalidAccount': '备份第 {line} 个账号无效或重复，原账号和设置已保留。',
+        'chan.backup.busy': '另一个备份操作正在进行，请稍后重试。',
+        'chan.backup.unlinked': '备份含未关联账号的旧凭据。请使用包含相应账号的备份文件。',
+        'chan.backup.preserved': '宿主写入失败，原账号和设置已保留。',
+        'chan.backup.recovery': '宿主存储恢复失败，请检查存储状态后再导入。',
         'chan.backup.exported': '已开始下载账号备份。',
         'chan.backup.exportWarnings': '{count} 条凭据未能导出，对应账号可能需要重新登录。',
         'chan.backup.imported': '已导入 {accounts} 个账号、{credentials} 条凭据。',
@@ -956,6 +968,7 @@ window.__ModuleLoader__.load({
         'chan.test.failed': '测试失败：{reason}',
         'chan.claim.result': '已领取 {count} 个账号，共 {credit} 积分。',
         'chan.claim.none': '今天没有可领取的积分。',
+        'chan.claim.already': '{count} 个账号今天已签到。',
         'chan.credit.today': '今日已领 {credit}',
         'chan.model.free': '免费额度',
         'chan.model.dead': '已下架',
@@ -1024,11 +1037,11 @@ window.__ModuleLoader__.load({
         'log.share': '用量占比',
         'log.modelMix': '调用的模型分布',
         'log.unattributed': '未归属',
-        'logs.title': '运行日志',
-        'logs.sub': '查看模型请求。展开一行可查看渠道、结果和 Token 明细。',
+        'logs.title': '渠道请求日志',
+        'logs.sub': '此处记录账号渠道的请求。免费车道的用量可在概览查看。',
         'logs.auto': '每 10 秒自动刷新',
         'logs.count': '共 {total} 条 · 本页 {shown} 条',
-        'logs.empty': '还没有请求记录',
+        'logs.empty': '还没有渠道请求记录',
         'logs.emptyHint': "模型请求到达后，可在这里查看运行结果和明细。",
         'logs.loadFailed': "无法读取运行日志",
         'logs.pageSize': "每页条数",
@@ -1470,6 +1483,12 @@ window.__ModuleLoader__.load({
         'atlas.nativeUnsupportedHint': 'This DSH version or runtime does not support the page. Return to the plugin center to inspect the extension.',
         'atlas.nativeDisabledTitle': 'Native runtime is disabled on this host',
         'atlas.nativeDisabledHint': 'Set nativeCandidate: auto in the OFM plugin configuration in DSH, then restart DSH and retry.',
+        'atlas.nativeSetup': 'Show setup steps and copy configuration',
+        'atlas.nativeCopy': 'Copy configuration',
+        'atlas.nativeConfigSteps': 'Exit DSH and open cordis.patch.yml in the desktop profile. Add the line to config under the existing our-free-model entry and keep its other fields. Add the entry below if it is missing. If the root patch overrides this plugin, enable it in the effective entry too.',
+        'atlas.catalogUnconfirmed': 'The host returned no model-source verdict',
+        'atlas.catalogFailed': 'Could not refresh model sources',
+        'atlas.catalogLast': 'Showing the last reading. Last successful free catalog refresh {time}.',
         'atlas.nativeRequestFailedTitle': 'Could not open the native extension page',
         'atlas.nativeRequestFailedHint': 'The host did not return a usable page. Retry, or return to the plugin center to inspect the extension.',
         'atlas.nativeRetry': 'Check again',
@@ -2237,6 +2256,12 @@ window.__ModuleLoader__.load({
         'chan.backup.invalidJson': 'Unable to read the backup JSON. Check the file contents and format.',
         'chan.backup.exportFailed': 'Account backup export failed. Check the channel connection and try again.',
         'chan.backup.importFailed': 'Account backup import failed. Check the backup format, version and channel connection, then try again.',
+        'chan.backup.oldHost': 'This host cannot import safely. Update the OFM plugin to import. Export is available.',
+        'chan.backup.invalidAccount': 'Backup account {line} is invalid or duplicated. Existing accounts and settings were kept.',
+        'chan.backup.busy': 'Another backup operation is running. Try again shortly.',
+        'chan.backup.unlinked': 'This backup contains credentials without an account. Use a backup that includes those accounts.',
+        'chan.backup.preserved': 'The host could not save the backup. Existing accounts and settings were kept.',
+        'chan.backup.recovery': 'Host storage recovery failed. Check storage before retrying the import.',
         'chan.backup.exported': 'Account backup download started.',
         'chan.backup.exportWarnings': '{count} credential(s) could not be exported; the affected accounts may need to sign in again.',
         'chan.backup.imported': 'Imported {accounts} account(s) and {credentials} credential(s).',
@@ -2310,6 +2335,7 @@ window.__ModuleLoader__.load({
         'chan.test.failed': 'Test failed: {reason}',
         'chan.claim.result': 'Claimed for {count} account(s), {credit} credits in total.',
         'chan.claim.none': 'Nothing to claim today.',
+        'chan.claim.already': '{count} account(s) already checked in today.',
         'chan.credit.today': '{credit} claimed today',
         'chan.model.free': 'Free quota',
         'chan.model.dead': 'Retired',
@@ -2378,11 +2404,11 @@ window.__ModuleLoader__.load({
         'log.share': 'Share',
         'log.modelMix': 'Model mix',
         'log.unattributed': 'Unattributed',
-        'logs.title': 'Request log',
-        'logs.sub': 'Review model requests. Expand a row for the channel, outcome and token breakdown.',
+        'logs.title': 'Channel request log',
+        'logs.sub': 'Requests from account channels appear here. See Overview for free-lane usage.',
         'logs.auto': 'Refresh every 10 s',
         'logs.count': '{total} entries · {shown} on this page',
-        'logs.empty': 'No request records yet',
+        'logs.empty': 'No channel requests yet',
         'logs.emptyHint': "Request results and details will appear here once a model request arrives.",
         'logs.loadFailed': "Could not read request logs",
         'logs.pageSize': "Entries per page",
@@ -5432,15 +5458,7 @@ window.__ModuleLoader__.load({
           bench?.result === undefined ? null : h('span', { className: 'ofm_note' }, bench.result)))
     }
 
-    /**
-     * The site's own per-model performance figures, for the roster's capsules.
-     *
-     * One read per roster mount, keyed by catalog id. It is best-effort by
-     * design: a failure leaves the map empty and every card renders exactly as
-     * it did before this feature — a card must never fail to draw because a
-     * metrics endpoint was slow. The server hop exists because the site's
-     * endpoint sends no CORS headers (see index.js `/perf`).
-     */
+    // Read optional performance data through the host because the upstream lacks CORS.
     function usePerfFigures() {
       const [figures, setFigures] = useState({})
       useEffect(() => {
@@ -5512,16 +5530,7 @@ window.__ModuleLoader__.load({
       return state
     }
 
-    /**
-     * The site's two trend charts, drawn as SVG.
-     *
-     * The site renders them to a canvas; SVG is used here so the lines stay
-     * crisp at any density and the theme's own text colours apply. The shape
-     * matches: 60px of Y-axis labels, horizontal gridlines, a line with a dot
-     * per sample, and hour labels along the bottom. The availability chart
-     * marks the samples that fell below the healthy band in the error colour,
-     * which is how the site shows an incident at a glance.
-     */
+    // SVG keeps the trend charts readable at each device scale and theme.
     function PerfTrendChart(props) {
       const { points, pick, min, max, unit, color, t, tone } = props
       const W = 300
@@ -5819,14 +5828,7 @@ window.__ModuleLoader__.load({
     const POOL_REPO_URL = 'https://github.com/Ebony-Vinyl/dsh-our-free-model'
     const FISH_PATH = 'M1 7c2.5-3.5 7-5 11-3.2L18.5 1v12L12 10.2C8 12 3.5 10.5 1 7zm16.4 0l5.1-3.4v6.8L17.4 7zM8.4 5.6a1 1 0 11-2 0 1 1 0 012 0z'
 
-    /**
-     * The aquarium itself: water level, waves, bubbles, three fish and a glass
-     * frame. It is deliberately a *pure* visual — every page that shows one
-     * decides what the level means (free lane: share of models reachable;
-     * EAC lane: the co-paid pool's 24h pressure), because a tank whose meaning
-     * changes with the caller is the only way to put the same object at the top
-     * of two pages without either one lying about its numbers.
-     */
+    // The caller supplies the metric and its label for this visualization.
     function Tank(props) {
       const { pct, level = 'ok', size, label } = props
       const filled = Number(pct) > 0
@@ -5915,14 +5917,7 @@ window.__ModuleLoader__.load({
     }
 
     // ── EAC 渠道授权（GitHub 登录 + Star） ────────────────────────────────────
-    // 闸门在服务器：网关拒绝没有用户令牌的对话，而这个面板是取得令牌的唯一入口。
-    // 三种状态如实呈现——未登录 / 已登录但未 star / 已授权——并且登录全程无需
-    // 复制粘贴：后端把授权页交给系统浏览器，前端轮询网关领取令牌。令牌本身从不
-    // 到达浏览器，这里只显示登录名与判定结果。
-    //
-    // 登录流（发起、轮询、busy/notice）住在 SettingsPage 级的 hook 里：页头的
-    // 未授权按钮、上锁模型卡的「去授权」和这个面板必须共享同一个进行中的会话，
-    // 各挂一份轮询会互相抢令牌的领取权。
+    // 授权入口共用一次轮询；宿主保管令牌，页面只接收授权结果。
     const EAC_LOGIN_TTL = 10 * 60_000
     const EAC_LOGIN_KEY = `ofm.eac.pending:${API}`
     function rememberEacLogin(pending) {
@@ -6676,14 +6671,7 @@ window.__ModuleLoader__.load({
           h('span', { className: 'ofm_note' }, t('laneExits.maxTriesHint'))),
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'primary', disabled: locked || lines().length === 0, onClick: apply }, t('laneExits.apply')),
-          // Enabled when there is an exit to cool down OR a breaker to release.
-          // The old condition was `exits.every(exit => exit.coolingMs === 0)`,
-          // and `[].every(…)` is `true`: with no lane exits configured — the
-          // default, and the state the user in front of a locked lane is in —
-          // the only control that clears the lock was permanently greyed out.
-          // `/lane/clear` clears both, so the button's own name is the only
-          // thing the exit list should govern. `summary` is the `useAsync`
-          // wrapper, so the gate lives under `.data` (same bug as the banner).
+          // The breaker can be active even with an empty exit list.
           h(Button, {
             kind: 'ghost',
             disabled: locked || (exits.every(exit => exit.coolingMs === 0) && (summary?.data ?? summary)?.laneGate?.ok !== false),
@@ -7459,16 +7447,7 @@ window.__ModuleLoader__.load({
       gemini: { unit: 'quota', quota: true },
     }
 
-    /**
-     * The host RPC the pack registered at `/api/channel-pack`.
-     *
-     * The pack's own browser half used the shell's connection service; this page
-     * does the same instead of proxying through our JSON API, so channel traffic
-     * keeps the connection's admission and the credential store stays the only
-     * place a token exists. `connection` is read opportunistically: a shell that
-     * does not offer it still renders the free and EAC pages, with this one
-     * explaining itself instead of breaking.
-     */
+    // The connection service owns admission for the channel pack RPC.
     const CHANNEL_CONNECTION_CHANGED = 'CHANNEL_CONNECTION_CHANGED'
 
     function sameChannelTransport(left, right) {
@@ -7605,7 +7584,8 @@ window.__ModuleLoader__.load({
       const modelsOff = status?.models?.disabled ?? 0
       const connected = status?.closed !== true && enabledCount > 0
       const chanState = status?.closed === true ? 'off' : connected ? 'on' : 'idle'
-      const stateText = pending ? t('chan.state.loading') : status?.closed === true ? t('chan.state.closed') : connected ? t('chan.state.on') : t('chan.state.off')
+      const stateText = pending ? t('chan.state.loading') : status?.closed === true ? t('chan.state.closed')
+        : connected ? t('chan.state.on') : status?.accounts?.pending > 0 ? t('connect.pending') : t('chan.state.off')
 
       const loadAccounts = useCallback(async () => {
         const request = ++accountRequest.current
@@ -7923,12 +7903,13 @@ window.__ModuleLoader__.load({
           const value = await rpc('credits.claimAll', { provider: channel.id }, 180_000)
           const summary = value?.summary ?? value
           const claimed = Number(summary?.claimed ?? 0)
+          const already = Number(summary?.alreadyClaimed ?? 0)
           const credit = Number(summary?.totalCredit ?? 0)
           const failed = (value?.results ?? []).filter(row => row.outcome?.kind === 'failed')
           const successText = t('chan.claim.result').replace('{count}', String(claimed)).replace('{credit}', String(credit))
           const failureText = t('chan.claim.failed').replace('{reason}', failed.map(row => row.outcome.message).join('；'))
-          setNotice(failed.length > 0 ? claimed > 0 ? `${successText}；${failureText}` : failureText
-            : claimed > 0 ? successText : t('chan.claim.none'))
+          setNotice([claimed > 0 && successText, already > 0 && t('chan.claim.already').replace('{count}', String(already)),
+            failed.length > 0 && failureText].filter(Boolean).join(' ') || t('chan.claim.none'))
           void loadCredits(); void loadBalances(true)
         } catch (error) { onError(channel, error) } finally { claimPending.current = false; setBusy('') }
       }
@@ -8104,12 +8085,7 @@ window.__ModuleLoader__.load({
                       type: 'button', className: 'ofm_minibtn', disabled: busy !== '' || !rpc,
                       onClick: () => accountAction('test:' + row.id, row.id, async () => {
                         const value = await rpc('account.test', { accountId: row.id }, 90_000)
-                        // The RPC envelope is `ok: true` here even when the probe
-                        // failed — `account.test` reports the outcome *inside*
-                        // `value`, so a failed probe lands on this branch with its
-                        // reason in `value.message`. Reading `value.error` (which
-                        // the server never sets) printed an empty reason: the
-                        // user saw "测试失败：" and nothing else (#681).
+                        // The probe reports its own outcome inside the RPC value.
                         setNotice(value?.ok === false
                           ? t('chan.test.failed').replace('{reason}', value?.error ?? value?.message ?? '')
                           : t('chan.test.ok').replace('{ms}', String(value?.ms ?? value?.latencyMs ?? '—')))
@@ -8244,8 +8220,12 @@ window.__ModuleLoader__.load({
         const report = (key, values = {}, error = false) => {
           if (current()) setNotice({ key, values, error })
         }
-        try { await action({ current, report }) }
-        catch { report(`chan.backup.${kind}Failed`, {}, true) }
+        try { await action({ current, report, transport: request.transport }) }
+        catch (error) {
+          const issues = { 'backup-recovery-needed': 'chan.backup.recovery', 'backup-busy': 'chan.backup.busy',
+            'backup-write-failed': 'chan.backup.preserved', 'backup-unlinked-credential': 'chan.backup.unlinked' }
+          report(issues[error?.code] ?? `chan.backup.${kind}Failed`, {}, true)
+        }
         finally {
           if (pending.current === request) {
             pending.current = null
@@ -8274,13 +8254,31 @@ window.__ModuleLoader__.load({
         const selected = event.target.files?.[0]
         event.target.value = ''
         if (!selected) return
-        return run('import', async ({ current, report }) => {
+        return run('import', async ({ current, report, transport }) => {
           if (selected.size > CHANNEL_BACKUP_MAX_BYTES) { report('chan.backup.tooBig', {}, true); return }
           let payload
           try { payload = JSON.parse(await selected.text()) }
           catch { report('chan.backup.invalidJson', {}, true); return }
+          const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+          if (!object(payload) || typeof payload.format !== 'string' || !/^[a-z][a-z0-9-]*\/backup$/i.test(payload.format)
+            || payload.version !== 1 || typeof payload.exportedAt !== 'string' || !Array.isArray(payload.accounts)
+            || !object(payload.credentials) || !object(payload.disabledModels)) {
+            report('chan.backup.importFailed', {}, true); return
+          }
+          const ids = new Set()
+          const invalid = payload.accounts.findIndex(row => {
+            if (!object(row) || ![row.id, row.provider, row.credentialRef].every(value => typeof value === 'string' && value.trim())
+              || ids.has(row.id) || row.expiresAt != null && !Number.isFinite(row.expiresAt)
+              || ['enabled', 'refreshable'].some(key => row[key] !== undefined && typeof row[key] !== 'boolean')) return true
+            ids.add(row.id)
+            return false
+          })
+          if (invalid >= 0) { report('chan.backup.invalidAccount', { line: invalid + 1 }, true); return }
           if (!current() || !window.confirm(t('chan.backup.confirm'))) return
-          const value = await rpc('backup.import', { payload })
+          const capabilities = await rpc('backup.status', {}, 30_000, transport)
+          if (!current()) return
+          if (capabilities?.atomicImport !== true) { report('chan.backup.oldHost', {}, true); return }
+          const value = await rpc('backup.import', { payload }, 60_000, transport)
           if (!current()) return
           const count = value => Number.isInteger(value) && value >= 0 ? value : 0
           report('chan.backup.imported', {
@@ -8381,12 +8379,7 @@ window.__ModuleLoader__.load({
       const syncedAt = readable ? snapshot.syncedAt : 0
       const [error, setError] = useState(null)
       const pack = props.data?.channels ?? summary?.channels ?? { state: 'pending', error: '' }
-      // The pack is what answers this page's RPC, so *the RPC answering* is the
-      // readiness signal — the summary's `channels` bit can be a step behind:
-      // it is read when the page mounts, while the pack's dynamic import may
-      // still be in flight, and a page that trusted it would show an empty grid
-      // for as long as that stale read lasted. The summary state is then only
-      // the failure *reason* when the probes never come back.
+      // A channel-pack reply determines readiness after the initial summary.
       const [ready, setReady] = useState(pack.state === 'ready')
 
       const statusGeneration = useRef(0)
@@ -8401,9 +8394,22 @@ window.__ModuleLoader__.load({
         const current = () => generation === statusGeneration.current && request >= statusApplied.current
           && sameChannelTransport(transport, channelTransport(rpc))
         try {
-          const value = await rpc('provider.status', { providers: CHANNEL_PROVIDERS.map(row => row.id) })
+          const value = await rpc('provider.status', { providers: CHANNEL_PROVIDERS.map(row => row.id) }, 60_000, transport)
           if (!current()) return
           if (!value?.statuses || typeof value.statuses !== 'object') throw new Error('CHANNEL_SNAPSHOT_INVALID')
+          const gemini = value.statuses.gemini
+          if (gemini?.accounts?.enabled > 0 && gemini.accounts.pending === undefined) {
+            try {
+              const result = await rpc('account.list', { provider: 'gemini' }, 30_000, transport)
+              if (!Array.isArray(result?.accounts)) throw new Error('CHANNEL_SNAPSHOT_INVALID')
+              const enabled = result.accounts.filter(account => account.enabled !== false && account.source && account.source !== 'missing').length
+              value.statuses.gemini = { ...gemini, accounts: { ...gemini.accounts, enabled, pending: Math.max(0, gemini.accounts.enabled - enabled) } }
+            } catch (reason) {
+              if (connectionDenied(reason)) throw reason
+              delete value.statuses.gemini
+            }
+            if (!current()) return
+          }
           statusApplied.current = request
           setSnapshot(previous => {
             const owner = sameChannelTransport(previous?.transport, transport) ? previous : null
@@ -8453,8 +8459,9 @@ window.__ModuleLoader__.load({
       }, [t])
 
       const stateOf = channel => !statuses?.[channel.id] ? 'unknown' : statuses[channel.id].closed === true ? 'closed'
-        : statuses[channel.id].accounts?.enabled > 0 ? 'connected' : 'disconnected'
-      const stateLabel = { connected: t('chan.state.on'), disconnected: t('chan.state.off'), closed: t('chan.state.closed'), unknown: t('atlas.unknown') }
+        : statuses[channel.id].accounts?.enabled > 0 ? 'connected' : statuses[channel.id].accounts?.pending > 0 ? 'pending' : 'disconnected'
+      const stateLabel = { connected: t('chan.state.on'), pending: t('connect.pending'), disconnected: t('chan.state.off'),
+        closed: t('chan.state.closed'), unknown: t('atlas.unknown') }
       const connected = CHANNEL_PROVIDERS.filter(row => stateOf(row) === 'connected').length
       const needle = query.trim().toLowerCase()
       const rows = CHANNEL_PROVIDERS.filter(channel => {
@@ -8518,11 +8525,7 @@ window.__ModuleLoader__.load({
     }
 
     // ── 数据看板 / 运行日志 / 网关设置 ────────────────────────────────────────
-    // The absorbed pack keeps a per-request token ledger (channel → provider →
-    // account → model trees, plus a ring of individual requests). These three
-    // pages are its reading surface, modelled on the standalone gateway
-    // consoles users already know: KPI cards, an account pivot, a model
-    // performance table, a paginated request log and the gateway's switches.
+    // The channel pack supplies both the aggregate ledger and recent requests.
     const LEDGER_EMPTY = () => ({ requests: 0, reportedRequests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, errors: 0 })
 
     /** Weighted merge of tree rows: averages are re-weighted by request count
@@ -9048,17 +9051,7 @@ window.__ModuleLoader__.load({
     }
 
     // ── 聚合渠道 / 省 Token / 路由 ─────────────────────────────────────────────
-    /**
-     * One panel fetch per page, plus the merge for what a write answers with.
-     *
-     * `useAsync` above re-reads the whole payload after a write. These three
-     * pages must not do that: every control's POST already answers with the state
-     * the host stored, and a re-read would either double the round trips or open a
-     * window where a switch shows what was *clicked* rather than what was saved.
-     * So the payload lives here and the caller merges the POST answer in through
-     * `patch`. The shimmer is for the first answer only — a reload after a write
-     * keeps the current panel on screen instead of collapsing it back.
-     */
+    // Patch the host's write receipt into the panel and retain it during later reads.
     function usePanel(loader, deps) {
       const [state, setState] = useState({ status: 'loading', data: undefined, error: '' })
       const run = useCallback(() => {
@@ -9087,14 +9080,6 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ofm_skel' }), h('div', { className: 'ofm_skel' }), h('div', { className: 'ofm_skel' }))
     }
 
-    /**
-     * A load failure that names what failed and offers the retry.
-     *
-     * The older pages render nothing at all when a route refuses, which reads as
-     * "this plugin has no such feature". Each of the three new pages passes its
-     * own title, because "cannot read the provider registry" and "cannot read the
-     * chain settings" are different sentences to act on.
-     */
     function PanelError(props) {
       const { t, title, message, onRetry } = props
       return h('div', { className: 'ofm_callout ofm_error ofm_rise' },
@@ -9106,7 +9091,7 @@ window.__ModuleLoader__.load({
 
     /** Copy-to-clipboard that answers the click, so a copy is never silent. */
     function CopyButton(props) {
-      const { t, text } = props
+      const { t, text, label } = props
       const [done, setDone] = useState(false)
       useEffect(() => {
         if (!done) return
@@ -9116,7 +9101,7 @@ window.__ModuleLoader__.load({
       return h(Button, {
         kind: 'ghost',
         onClick: () => copy(text, ok => { if (ok) setDone(true) }),
-      }, done ? t('eac.copied') : t('eac.copy'))
+      }, done ? t('eac.copied') : label ?? t('eac.copy'))
     }
 
     /** A switch with its one-line explanation underneath. */
@@ -9171,15 +9156,7 @@ window.__ModuleLoader__.load({
       extension: t('visibility.lane.extension'),
     })
 
-    /**
-     * Auth kinds this lane cannot drive.
-     *
-     * `oauth` needs an interactive login and `adc` a cloud-side credential, so
-     * the aggregate lane skips them when it builds the catalog. Offering one in
-     * the picker would be offering a provider whose key field can never work, so
-     * they are shown and marked instead of hidden — "this exists and this lane
-     * will not call it" is the honest sentence.
-     */
+    // OAuth and ADC require a credential flow outside this provider editor.
     const AGG_UNUSABLE = new Set(['oauth', 'adc'])
 
     /** `a, b` / `a\nb` -> `['a','b']`, the shape POST /providers stores. */
@@ -9198,14 +9175,6 @@ window.__ModuleLoader__.load({
       onClick,
     }, label)
 
-    /**
-     * The add-provider picker: the whole registry, filtered.
-     *
-     * Every row carries what the decision needs — category, wire format, auth
-     * kind, how many models ship with it, where to get a key and the free-tier
-     * note — because "which of these 76 is worth a key" is the actual question.
-     * Rows are capped; the counts say how many matched.
-     */
     function ProviderPicker(props) {
       const { t, registry, onPick } = props
       const [query, setQuery] = useState('')
@@ -9270,14 +9239,7 @@ window.__ModuleLoader__.load({
           })))
     }
 
-    /**
-     * One provider's editor, shared by "configure" and "add".
-     *
-     * The key box starts empty on purpose and an empty box means *keep*: the host
-     * distinguishes an absent field from an empty string, and conflating them is
-     * what silently kept a key the user believed they had deleted. Deleting one
-     * is therefore its own button, and it says what it does.
-     */
+    // A blank key field retains the saved key; removal has its own action.
     function ProviderEditor(props) {
       const { t, provider, state, contributions, onSaved, onRemoved, onChanged, draftRef } = props
       const fresh = state === undefined
@@ -10875,7 +10837,8 @@ window.__ModuleLoader__.load({
         h(PageHeader, { title: t('connect.native'), description: t('connect.nativeHint'),
           action: h(AtlasButton, { variant: 'secondary', onClick: directory.reload, busy: directory.status === 'loading', disabled: disconnected }, t('refresh')) }),
         directory.status === 'error' && (disabled || directory.data === undefined) ? h(PageState, { ...issue, compact: true,
-          action: h(AtlasButton, { variant: 'secondary', onClick: directory.reload, disabled: disconnected }, t('retry')) }) : null,
+          action: h(Fragment, null, h(AtlasButton, { variant: 'secondary', onClick: directory.reload, disabled: disconnected }, t('retry')),
+            disabled ? h(NativeSetup, { t }) : null) }) : null,
         directory.status === 'error' && !disabled && directory.data !== undefined ? h(InlineNotice, { title: t('connect.sectionError'),
           detail: connectionTime(directory.syncedAt, t), icon: 'alert', tone: 'warn', role: 'alert' }) : null,
         directory.status === 'loading' && directory.data === undefined
@@ -10908,6 +10871,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ofm_row' }, h('h2', null, t('connect.middleware')),
           h(AtlasButton, { onClick: host.reload, busy: host.status === 'loading', disabled: disconnected }, t('connect.retryRead'))),
         host.status === 'error' ? h(InlineNotice, { ...problem, icon: 'alert', tone: 'warn', role: 'alert' }) : null,
+        disabled ? h(NativeSetup, { t }) : null,
         host.status === 'loading' && host.data === undefined ? h(DirectoryLoading, { title: t('nativePages.loading') }) : null,
         host.status === 'ready' && !rows.length ? h(PageState, { kind: 'empty', compact: true, title: t('connect.middlewareEmpty'),
           action: h(AtlasButton, { onClick: () => navigate('extensions', true) }, t('atlas.returnExtensions')) }) : null,
@@ -10937,6 +10901,14 @@ window.__ModuleLoader__.load({
       return { kind: 'error', title: t('atlas.nativeRequestFailedTitle'), detail: t('atlas.nativeRequestFailedHint'), retry: t('atlas.nativeRetry') }
     }
 
+    function NativeSetup({ t }) {
+      const config = '- id: our-free-model\n  name: dsh-our-free-model\n  config:\n    nativeCandidate: auto'
+      return h('details', { className: 'ofm_diagnostics' }, h('summary', null, t('atlas.nativeSetup')),
+        h('p', null, t('atlas.nativeConfigSteps')),
+        h('code', null, '%USERPROFILE%\\.dsh\\profiles\\desktop\\cordis.patch.yml'),
+        h('pre', null, config), h(CopyButton, { text: config, label: t('atlas.nativeCopy'), t }))
+    }
+
     function NativePageFailure({ t, failure, onRetry, onReturn }) {
       const problem = nativePageProblem(failure, t)
       const { code, status } = failure
@@ -10948,7 +10920,8 @@ window.__ModuleLoader__.load({
           h('code', { className: 'ofm_mono', 'data-ofm-code': code }, [status ? 'HTTP ' + status : '', code].filter(Boolean).join(' · '))),
         action: h('div', { className: 'ofm_row' },
           problem.retry ? h(AtlasButton, { variant: 'secondary', onClick: onRetry }, problem.retry) : null,
-          onReturn ? h(AtlasButton, { onClick: onReturn }, t('atlas.returnExtensions')) : null),
+          onReturn ? h(AtlasButton, { onClick: onReturn }, t('atlas.returnExtensions')) : null,
+          code === 'NATIVE_CANDIDATE_NOT_ENABLED' ? h(NativeSetup, { t }) : null),
       })
     }
 
@@ -12214,6 +12187,7 @@ window.__ModuleLoader__.load({
       const [commandInstance, setCommandInstance] = useState(0)
       const [active, setActive] = useState(true)
       const [catalogBusy, setCatalogBusy] = useState(false)
+      const [catalogIssue, setCatalogIssue] = useState(null)
       const catalogPending = useRef(false)
       const shellRef = useRef(null)
       const mainRef = useRef(null)
@@ -12543,12 +12517,22 @@ window.__ModuleLoader__.load({
       const runCatalog = async path => {
         if (catalogPending.current) return
         catalogPending.current = true
+        const refresh = path === '/refresh'
+        const epoch = props.generation?.current
         setCatalogBusy(true)
         try {
-          await post(path, undefined, 600_000)
+          const result = await post(path, undefined, 600_000)
+          if (epoch !== props.generation?.current) return
+          if (refresh) {
+            const sources = result?.sources
+            const failed = ['free', 'sealed', 'kilo'].filter(id => sources?.[id]?.ok === false && sources[id].skipped !== true)
+            setCatalogIssue(failed.length ? { failed } : typeof sources?.free?.ok === 'boolean' ? null : { unconfirmed: true })
+          }
           reconnect()
         } catch (error) {
-          showToast({ title: t('settings.failed'), body: String(error?.message ?? error), tone: 'warn' })
+          if (epoch !== props.generation?.current) return
+          if (refresh) setCatalogIssue({ failed: [] })
+          else showToast({ title: t('settings.failed'), body: String(error?.message ?? error), tone: 'warn' })
         } finally {
           catalogPending.current = false
           setCatalogBusy(false)
@@ -12594,7 +12578,7 @@ window.__ModuleLoader__.load({
       }
       const layoutProps = {
         ...props, page, space, navigate, status, synced, disconnected: transportLost, effects, motion, theme, toggleMotion, toggleEffects, effectsControl, selectTheme,
-        catalogBusy, reconnectAction, refresh: () => runCatalog('/refresh'), reprobe: () => runCatalog('/reprobe'),
+        catalogBusy, catalogIssue, reconnectAction, refresh: () => runCatalog('/refresh'), reprobe: () => runCatalog('/reprobe'),
         onExtensionsChanged: () => { invalidateNativePages(); summary.reload() },
         dirtyPreferences, scrollContainer, disclaimer, showDisclaimer: event => {
           disclaimerTrigger.current = event.currentTarget
@@ -12883,7 +12867,18 @@ window.__ModuleLoader__.load({
         h(AtlasButton, { icon: 'chevron', onClick: () => navigate('free', true) }, t('atlas.returnOverview')),
         h(LedgerPage, { t, ctx, stats, navigate }))
     }
-    function ModelDirectory({ t, data, summary, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, disconnected }) {
+    function CatalogRefreshNotice({ t, data, catalogIssue, catalogBusy, refresh }) {
+      if (!catalogIssue) return null
+      const names = { free: t('free.title'), sealed: 'EAC', kilo: 'Kilo' }
+      const title = catalogIssue.unconfirmed ? t('atlas.catalogUnconfirmed')
+        : [t('atlas.catalogFailed'), ...catalogIssue.failed.map(id => names[id])].join(' · ')
+      const at = data.catalogSyncedAt
+      return h(InlineNotice, { icon: 'alert', tone: 'warn', role: 'alert', title,
+        detail: data.catalog?.length ? t('atlas.catalogLast').replace('{time}', at > 0 ? new Date(at).toLocaleString(languageTag(t)) : t('atlas.unknown')) : undefined,
+        action: h(AtlasButton, { busy: catalogBusy, onClick: refresh }, t('retry')) })
+    }
+    function ModelDirectory(props) {
+      const { t, data, summary, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, disconnected } = props
       const { total, selectable, anonymous, kilo: kiloCount, counts } = freePoolView(data)
       const unknown = counts.unknown ?? 0
       const known = Math.max(0, total - unknown)
@@ -12897,6 +12892,7 @@ window.__ModuleLoader__.load({
             h(AtlasButton, { variant: total ? 'primary' : 'secondary', disabled: busy, busy: catalogBusy, onClick: refresh }, t('refresh')),
             h(AtlasButton, { variant: 'secondary', disabled: busy, busy: catalogBusy, onClick: reprobe }, t('reprobe')),
             catalogBusy || summary.status === 'loading' ? h('span', { role: 'status' }, t('probing')) : null)),
+        h(CatalogRefreshNotice, props),
         total === 0 ? h(PageState, {
           kind: disconnected ? 'error' : catalogBusy ? 'loading' : 'empty', compact: true, symbol: 'books',
           title: disconnected ? t('atlas.modelsUnknown') : catalogBusy ? t('atlas.modelsReading') : t('atlas.modelsEmpty'),
@@ -13154,8 +13150,9 @@ window.__ModuleLoader__.load({
       const indexRefreshing = busyId === refreshPath
       const refreshIndex = () => { void act(refreshPath) }
       const bundledIndex = state.registryMeta?.source === 'bundled'
+      const indexReadAt = state.registryMeta?.fetchedAt
       const signatureFailed = /failed its signature check|REGISTRY_SIGNATURE_(?:INVALID|FAILED)/i.test(state.registryError ?? '')
-      const indexIssue = state.registryError || bundledIndex
+      const indexIssue = state.registryError || bundledIndex || indexReadAt > 0 && Date.now() - indexReadAt >= 6 * 60 * 60_000
       const channelCount = indexRows.filter(plugin => plugin.type === 'channel').length
       const updates = installed.filter(record => registryById.get(record.id)?.updateAvailable === true)
       const installedSorted = [...installed].sort((a, b) => {
@@ -13390,7 +13387,7 @@ window.__ModuleLoader__.load({
         }) : null,
         indexIssue ? h(InlineNotice, { icon: 'alert', tone: 'warn', role: 'alert',
           title: t(signatureFailed ? 'ext.indexSignature' : 'ext.indexUnconfirmed'),
-          detail: bundledIndex ? t('ext.indexBundled') : registry ? t('ext.indexCached') : t('ext.indexHint'),
+          detail: bundledIndex ? t('ext.indexBundled') : registry ? t('ext.indexCached') + (indexReadAt > 0 ? ' ' + connectionTime(indexReadAt, t) : '') : t('ext.indexHint'),
           action: h(AtlasButton, { disabled: busyId !== '' && !indexRefreshing, busy: indexRefreshing, onClick: refreshIndex }, t('retry')),
         }) : null,
         tab === 'discover' ? h(Fragment, null,
@@ -13602,6 +13599,7 @@ window.__ModuleLoader__.load({
               h('div', { className: 'ofm_pagebaractions' },
                 h(AtlasButton, { disabled: busy || disconnected, busy: catalogBusy, onClick: refresh }, t('refresh')),
                 h(AtlasButton, { disabled: busy || disconnected, busy: catalogBusy, onClick: reprobe }, t('reprobe')))),
+            h(CatalogRefreshNotice, props),
             h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, only: 'eac', onApply: apply,
               busy: busy || disconnected, onAccess: () => access.current?.focus() })),
           h('section', { className: 'ofm_eacpool ofm_connectgroup', 'aria-label': t('connect.pool'), 'aria-busy': refreshing || undefined },

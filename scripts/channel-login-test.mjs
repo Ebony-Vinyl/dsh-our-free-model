@@ -489,34 +489,53 @@ console.log('ok  slow same-transport status requests still publish while polling
 {
   const pending = deferred(), app = harness()
   let registry
+  let geminiSource = 'missing'
   const context = { connection: { rpc: { async call(_path, _pack, request) {
     if (request.method === 'provider.status') {
       registry = request.payload.providers
-      return { ok: true, value: await pending.promise }
+      const statuses = await pending.promise
+      return { ok: true, value: { statuses: { ...statuses } } }
+    }
+    if (request.method === 'account.list') {
+      assert.equal(request.payload.provider, 'gemini')
+      return { ok: true, value: { accounts: [{ enabled: true, source: geminiSource }] } }
     }
     return { ok: true, value: { autoCheckin: { enabled: false } } }
   } } } }
   const directory = channelDirectory(app, context)
   directory.assertWaiting('initial loading reserves the result area without publishing rows')
   assert.ok(Array.isArray(registry) && registry.length > 3)
-  const connected = registry.slice(-2)
-  pending.resolve({ statuses: {
+  assert.ok(registry.includes('gemini'))
+  const connected = registry.filter(id => id !== 'gemini').slice(-2)
+  const connectedWithGemini = registry.filter(id => id === 'gemini' || connected.includes(id))
+  const assertOrder = active => assert.deepEqual(directory.ids(), [...active, ...registry.filter(id => !active.includes(id))],
+    'connected rows lead while each group keeps registry order (#535)')
+  pending.resolve({
     [connected[0]]: { accounts: { total: 1, enabled: 1 } },
     [connected[1]]: { accounts: { total: 2, enabled: 2 } },
     [registry[0]]: { closed: true, accounts: { total: 1, enabled: 1 } },
-  } })
+    // Older hosts count the enabled Gemini placeholder before a credential exists.
+    gemini: { accounts: { total: 1, enabled: 1 } },
+  })
   await settle()
-  assert.deepEqual(directory.ids(), [...connected, ...registry.filter(id => !connected.includes(id))], 'connected rows lead while each group keeps registry order (#535)')
+  assertOrder(connected)
   const list = nodes(directory.render()).find(node => node.type === app.api.ConnectionList)
   const label = nodes(list?.props.toolbar).find(node => node.type === 'label'
     && node.children.includes(app.api.DICT.en['chan.filterStatus']))
   const filter = nodes(label).find(node => node.type === 'select')
   assert.ok(filter, 'channel status filter is in the list toolbar')
   filter.props.onChange({ target: { value: 'connected' } })
-  assert.deepEqual(directory.ids(), connected, 'filtering retains connected order')
+  assert.deepEqual(directory.ids(), connected, 'the connected filter preserves order and excludes the Gemini placeholder')
+
+  geminiSource = 'local'
+  app.advance(45_000)
+  await settle()
+  assert.deepEqual(directory.ids(), connectedWithGemini, 'Gemini joins the connected filter in registry order once its credential exists')
+  filter.props.onChange({ target: { value: '' } })
+  assertOrder(connectedWithGemini)
   app.unmount()
 }
-console.log('ok  connected-first channel ordering stays stable through loading and filtering')
+console.log('ok  connected-first channel ordering survives filtering and a Gemini placeholder becoming credential-ready')
 
 for (const ending of ['cancel', 'unmount']) {
   const pending = deferred(), tab = makePopup()

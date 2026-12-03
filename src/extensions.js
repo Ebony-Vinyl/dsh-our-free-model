@@ -1380,7 +1380,7 @@ export function createExtensionRuntime({
         new Promise(resolve => { const timer = setTimeout(resolve, waitMs); timer.unref?.() }),
       ])
     }
-    return { registry: registryView(), error: registryCache === null ? registryFailure : '' }
+    return { registry: registryView(), error: registryFailure }
   }
 
   // ── covers ───────────────────────────────────────────────────────────────

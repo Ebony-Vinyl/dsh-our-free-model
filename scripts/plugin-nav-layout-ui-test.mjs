@@ -761,6 +761,7 @@ async function verifyMarketRows() {
 
 async function verifyHostRecovery() {
   const routes = []
+  const previousCatalog = catalogFixture
   const mock = async (pattern, handler) => {
     await page.route(pattern, handler)
     routes.push([pattern, handler])
@@ -774,8 +775,12 @@ async function verifyHostRecovery() {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto(origin)
     const disabled = { status: 503, json: { error: 'NATIVE_CANDIDATE_NOT_ENABLED' } }
-    await mock('**/native/status', route => route.fulfill(disabled))
-    await mock('**/native/rpc', route => route.fulfill(disabled))
+    let nativeStarted = false
+    const provider = { packageId: 'provider-test', providerId: 'test', name: '隔离原生渠道', state: 'pending', accounts: [] }
+    await mock('**/native/status', route => route.fulfill(nativeStarted
+      ? { json: { packages: [{ id: 'middleware-test', state: 'active', version: '1.0.0' }] } } : disabled))
+    await mock('**/native/rpc', route => route.fulfill(nativeStarted
+      ? { json: route.request().postDataJSON().method === 'channels.list' ? { channels: [provider] } : [] } : disabled))
     await go('connect', 'native-accounts')
     const middleware = page.getByRole('region', { name: '中间件状态', exact: true })
     const accountSetup = page.locator('.ofm_connectpage > .ofm_pagestate').getByRole('alert')
@@ -786,9 +791,24 @@ async function verifyHostRecovery() {
       assert.match(text, /重启 DSH/)
     }
     assert.equal(await page.getByText('NATIVE_CANDIDATE_NOT_ENABLED', { exact: true }).count(), 0)
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { async writeText(text) { window.ofmCopied = text } } })
+    })
+    for (const scope of [page.locator('.ofm_connectpage > .ofm_pagestate'), middleware]) {
+      await scope.getByText('查看启用步骤并复制配置', { exact: true }).click()
+      await scope.getByText(/profiles\\desktop\\cordis.patch.yml/).waitFor()
+      await scope.getByRole('button', { name: '复制配置' }).click()
+      assert.equal(await page.evaluate(() => window.ofmCopied), '- id: our-free-model\n  name: dsh-our-free-model\n  config:\n    nativeCandidate: auto')
+    }
+    nativeStarted = true
+    await page.locator('.ofm_connectpage > .ofm_pagestate').getByRole('button', { name: '重试' }).click()
+    await page.getByText('隔离原生渠道', { exact: true }).waitFor()
+    await middleware.getByRole('button', { name: '重读状态' }).click()
+    await middleware.getByRole('heading', { name: 'middleware-test' }).waitFor()
+    assert.equal(await page.getByText('宿主未启用原生运行环境', { exact: true }).count(), 0)
 
     const old = { id: 'cache-fixture', type: 'enhancement', name: '缓存里的扩展', version: '1.0.0' }
-    let reads = 0, retries = 0, registryError = '', fetchedAt = 1700000000000
+    let reads = 0, retries = 0, registryError = '', fetchedAt = Date.now() - 7 * 60 * 60_000
     await mock('**/extensions', route => {
       reads++
       return route.fulfill({ json: {
@@ -799,17 +819,19 @@ async function verifyHostRecovery() {
     await mock('**/extensions/registry/refresh', route => {
       retries++
       if (retries === 2) registryError = 'example.invalid: the registry failed its signature check'
-      if (retries === 3) { registryError = ''; fetchedAt++ }
+      if (retries === 3) { registryError = ''; fetchedAt = Date.now() }
       return route.fulfill({ json: { ok: true, registry: { plugins: [old] }, installed: [] } })
     })
     await go('extend', 'extensions')
     const card = page.locator('[data-ofm-extension-id=cache-fixture]')
     await card.waitFor()
+    const unconfirmed = page.getByRole('alert').filter({ hasText: '未能确认索引校验结果' })
+    await unconfirmed.waitFor()
+    assert.match(await unconfirmed.innerText(), /使用旧缓存/)
     const before = reads
     // The host warms a newer cache in the background before this refresh fails.
     fetchedAt++
     await page.getByRole('button', { name: '刷新索引', exact: true }).click()
-    const unconfirmed = page.getByRole('alert').filter({ hasText: '未能确认索引校验结果' })
     await unconfirmed.waitFor()
     assert.match(await unconfirmed.innerText(), /使用旧缓存/)
     assert.equal(await card.isVisible(), true)
@@ -824,8 +846,56 @@ async function verifyHostRecovery() {
     assert.equal(await card.isVisible(), true)
     assert.equal(retries, 3)
     assert.equal(reads - before, 6)
-    console.log('ok  host recovery: Chinese native setup guidance, stale index warning, explicit signature failure, verified retry')
+
+    let modelRefreshes = 0
+    catalogFixture = [{ id: 'fixture/stored-model', name: '隔离缓存模型', availability: 'unknown' }]
+    await mock('**/refresh', route => {
+      modelRefreshes++
+      const sources = modelRefreshes === 1 ? undefined : { free: { ok: modelRefreshes === 3, count: 1 }, kilo: { ok: true, count: 0 } }
+      return route.fulfill({ json: { ok: true, sources, catalog: catalogFixture } })
+    })
+    await go('catalog', 'models')
+    await sync()
+    await page.getByText('隔离缓存模型', { exact: true }).first().waitFor()
+    await page.getByRole('button', { name: '刷新清单', exact: true }).click()
+    const noVerdict = page.locator('aside').filter({ hasText: '宿主未返回模型源校验结果' })
+    await noVerdict.waitFor()
+    assert.match(await noVerdict.innerText(), /上次读数/)
+    await noVerdict.getByRole('button', { name: '重试', exact: true }).click()
+    const sourceFailure = page.locator('aside').filter({ hasText: '模型源刷新失败' })
+    await sourceFailure.waitFor()
+    assert.match(await sourceFailure.innerText(), /免费模型/)
+    assert.equal(await page.getByText('隔离缓存模型', { exact: true }).first().isVisible(), true)
+    await sourceFailure.getByRole('button', { name: '重试', exact: true }).click()
+    await sourceFailure.waitFor({ state: 'hidden' })
+    assert.equal(modelRefreshes, 3)
+
+    await page.evaluate(() => {
+      window.ofmTestConnection = { rpc: { async call(_path, _pack, { method }) {
+        const readings = {
+          'provider.status': { statuses: { gemini: { accounts: { enabled: 1, total: 1 } } } },
+          'account.list': { accounts: [{ id: 'gemini-fixture', enabled: true, source: window.ofmGeminiReady ? 'file' : undefined }] },
+          'usage.tokenLedger': { snapshot: { entries: [], totals: {}, channels: [] } },
+          'usage.tokenLedgerHistory': { history: [] },
+          'usage.autoCheckin': { autoCheckin: { enabled: false } },
+        }
+        return { ok: true, value: readings[method] ?? {} }
+      } } }
+    })
+    await go('connect', 'channels')
+    const gemini = page.locator('[data-ofm-connection-row=gemini]')
+    await gemini.getByText('正在等待授权', { exact: true }).waitFor()
+    assert.equal(await gemini.getByText('已连接', { exact: true }).count(), 0)
+    await page.evaluate(() => { window.ofmGeminiReady = true })
+    await go('observe', 'logs')
+    const log = page.getByRole('region', { name: '渠道请求日志', exact: true })
+    await log.getByRole('heading', { name: '还没有渠道请求记录' }).waitFor()
+    assert.match(await log.innerText(), /免费车道的用量可在概览查看/)
+    await go('connect', 'channels')
+    await gemini.getByText('已连接', { exact: true }).waitFor()
+    console.log('ok  host recovery: native setup and recovery, stale and invalid indexes, model refresh, Gemini waiting and channel log scope')
   } finally {
+    catalogFixture = previousCatalog
     for (const [pattern, handler] of routes) await page.unroute(pattern, handler)
   }
 }

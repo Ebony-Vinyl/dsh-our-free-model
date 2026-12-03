@@ -85,6 +85,7 @@ export async function verifyChannelCreditsUi() {
   }
 
   let fail = false
+  let claimFails = true
   const accountRows = [{ id: 'one', nickname: '账号一', enabled: true }, { id: 'two', nickname: '账号二', enabled: true }]
   let balances = [
     { accountId: 'one', balance: { total: 0 } },
@@ -97,7 +98,8 @@ export async function verifyChannelCreditsUi() {
       if (fail) throw new Error('网络暂时断开')
       return { accounts: balances }
     }
-    if (method === 'credits.claimAll') return { summary: { claimed: 0 }, results: [{ accountId: 'two', outcome: { kind: 'failed', message: '签到凭据过期' } }] }
+    if (method === 'credits.claimAll') return { summary: { claimed: 0, alreadyClaimed: 1 },
+      results: claimFails ? [{ accountId: 'two', outcome: { kind: 'failed', message: '签到凭据过期' } }] : [] }
     throw new Error(`意外的 RPC ${method}`)
   })
   await settle()
@@ -126,6 +128,12 @@ export async function verifyChannelCreditsUi() {
   app.button('一键领取').props.onClick()
   await settle()
   assert.ok(app.text().includes('领取失败：签到凭据过期'), '后端领取失败不能伪装成无可领积分')
+  assert.ok(app.text().includes('1 个账号今天已签到。'), '部分失败仍保留其他账号的已签到结果')
+  claimFails = false
+  app.button('一键领取').props.onClick()
+  await settle()
+  assert.ok(app.text().includes('1 个账号今天已签到。'))
+  assert.ok(!app.text().includes('今天没有可领取的积分。'))
   app.cleanup()
 
   let resolveOld, resolveNew, readCount = 0
