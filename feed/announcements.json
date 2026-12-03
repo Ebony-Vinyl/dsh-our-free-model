@@ -2,6 +2,17 @@
   "$schema": "./announcements.schema.md",
   "announcements": [
     {
+      "id": "2026-12-03-v2.9.3-release",
+      "title": "v2.9.3 修复 EAC GitHub 授权",
+      "level": "update",
+      "createdAt": "2026-12-03T15:20:42Z",
+      "link": {
+        "url": "https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v2.9.3",
+        "label": "查看 v2.9.3"
+      },
+      "html": "<p>统一 EAC GitHub 登录路径。授权状态暂时无法核验时，保留上一次确认的状态。网关避免重复提交一次性授权码，并在 GitHub 限流时提示等待和重试方式。</p>"
+    },
+    {
       "id": "2026-11-22-v2.9.0-release",
       "title": "v2.9.0：免费车道换出口池、429 窗口封顶与官方工具名收紧",
       "level": "update",
