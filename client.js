@@ -113,6 +113,8 @@ window.__ModuleLoader__.load({
         'atlas.nativePermissionHint': '请在宿主应用切换到有权限的账号，再检查会话。也可返回插件中心。',
         'atlas.nativeUnsupportedTitle': '宿主未开放原生扩展页面',
         'atlas.nativeUnsupportedHint': '当前 DSH 版本或运行方式不支持此页面。可返回插件中心查看扩展状态。',
+        'atlas.nativeDisabledTitle': '宿主未启用原生运行环境',
+        'atlas.nativeDisabledHint': '请在 DSH 的 OFM 插件配置中设置 nativeCandidate: auto，重启 DSH 后重试。',
         'atlas.nativeRequestFailedTitle': '无法打开原生扩展页面',
         'atlas.nativeRequestFailedHint': '宿主没有返回可用页面。可以重试，或返回插件中心查看扩展状态。',
         'atlas.nativeRetry': '重新检查',
@@ -781,6 +783,10 @@ window.__ModuleLoader__.load({
         'ext.refresh': '刷新索引',
         'ext.empty': '暂时无法读取扩展索引',
         'ext.indexHint': '请刷新索引以重新检查。',
+        'ext.indexSignature': '索引签名校验失败',
+        'ext.indexUnconfirmed': '未能确认索引校验结果',
+        'ext.indexCached': '当前使用旧缓存。',
+        'ext.indexBundled': '当前使用随包缓存。',
         'ext.failed': '操作失败',
         'ext.security': '安全模型',
         'ext.securityBody': '扩展是可执行代码——只安装这份签名索引里的扩展。安装时会校验 Ed25519 签名与 SHA-256 摘要，做静态扫描（拒绝 node:*、process、eval、动态 import 与压缩产物）；运行在独立 Worker 的 VM 沙箱里，唯一的 import 是受控的 ofm:sdk；网络只能访问 manifest 里声明过的域名，密钥只进不出，每个 hook 都有超时熔断。',
@@ -1462,6 +1468,8 @@ window.__ModuleLoader__.load({
         'atlas.nativePermissionHint': 'Reload a host session with access, or return to the plugin center to manage the extension.',
         'atlas.nativeUnsupportedTitle': 'Native extension pages are unavailable on this host',
         'atlas.nativeUnsupportedHint': 'This DSH version or runtime does not support the page. Return to the plugin center to inspect the extension.',
+        'atlas.nativeDisabledTitle': 'Native runtime is disabled on this host',
+        'atlas.nativeDisabledHint': 'Set nativeCandidate: auto in the OFM plugin configuration in DSH, then restart DSH and retry.',
         'atlas.nativeRequestFailedTitle': 'Could not open the native extension page',
         'atlas.nativeRequestFailedHint': 'The host did not return a usable page. Retry, or return to the plugin center to inspect the extension.',
         'atlas.nativeRetry': 'Check again',
@@ -2129,6 +2137,10 @@ window.__ModuleLoader__.load({
         'ext.refresh': 'Refresh index',
         'ext.empty': 'The extension index is unavailable',
         'ext.indexHint': 'Refresh the index to check again.',
+        'ext.indexSignature': 'Index signature verification failed',
+        'ext.indexUnconfirmed': 'Index verification could not be confirmed',
+        'ext.indexCached': 'Showing the previously cached index.',
+        'ext.indexBundled': 'Showing the index shipped with the plugin.',
         'ext.failed': 'The action failed',
         'ext.security': 'The safety model',
         'ext.securityBody': 'Extensions are executable code — install only what this signed index carries. An install verifies the Ed25519 signature and the SHA-256 digest and runs a static scan (node:*, process, eval, dynamic import and minified bundles are refused); the code runs inside a Worker VM sandbox whose only import is the controlled ofm:sdk; the network is limited to the domains the manifest declares, secrets go in and never come out, and every hook has a timeout breaker.',
@@ -10855,17 +10867,16 @@ window.__ModuleLoader__.load({
       }, [], true)
       useEffect(() => { if (directory.httpStatus === 401) onDenied() }, [directory.httpStatus])
       const control = useConnectionSelection(scrollContainer)
-      const rows = directory.data ?? []
+      const disabled = directory.error === 'NATIVE_CANDIDATE_NOT_ENABLED'
+      const rows = disabled ? [] : directory.data ?? []
       const selected = rows.find(row => nativeKey(row) === control.selection)
-      const issue = directory.error === 'NATIVE_CANDIDATE_NOT_ENABLED' ? {
-        kind: 'permission', title: t('atlas.nativeUnsupportedTitle'), detail: t('atlas.nativeUnsupportedHint'),
-      } : connectionIssue(t, { status: directory.httpStatus })
+      const issue = disabled ? nativePageProblem({ code: directory.error }, t) : connectionIssue(t, { status: directory.httpStatus })
       return h('div', { className: 'ofm_page ofm_connectpage' },
         h(PageHeader, { title: t('connect.native'), description: t('connect.nativeHint'),
           action: h(AtlasButton, { variant: 'secondary', onClick: directory.reload, busy: directory.status === 'loading', disabled: disconnected }, t('refresh')) }),
-        directory.status === 'error' && directory.data === undefined ? h(PageState, { ...issue, compact: true,
+        directory.status === 'error' && (disabled || directory.data === undefined) ? h(PageState, { ...issue, compact: true,
           action: h(AtlasButton, { variant: 'secondary', onClick: directory.reload, disabled: disconnected }, t('retry')) }) : null,
-        directory.status === 'error' && directory.data !== undefined ? h(InlineNotice, { title: t('connect.sectionError'),
+        directory.status === 'error' && !disabled && directory.data !== undefined ? h(InlineNotice, { title: t('connect.sectionError'),
           detail: connectionTime(directory.syncedAt, t), icon: 'alert', tone: 'warn', role: 'alert' }) : null,
         directory.status === 'loading' && directory.data === undefined
           ? h('div', { className: 'ofm_providerlist' }, h(DirectoryLoading, { title: `${t('connect.native')} · ${t('loading')}` })) : null,
@@ -10888,12 +10899,15 @@ window.__ModuleLoader__.load({
       }, [], true)
       useEffect(() => { if (host.httpStatus === 401) onDenied() }, [host.httpStatus])
       const managed = host.data?.packagesManager
-      const rows = (host.data?.packages ?? []).filter(row => row.id.startsWith('middleware-'))
+      const disabled = host.error === 'NATIVE_CANDIDATE_NOT_ENABLED'
+      const rows = disabled ? [] : (host.data?.packages ?? []).filter(row => row.id.startsWith('middleware-'))
+      const problem = disabled ? nativePageProblem({ code: host.error }, t) : {
+        ...connectionIssue(t, { status: host.httpStatus }), detail: host.syncedAt ? connectionTime(host.syncedAt, t) : undefined,
+      }
       return h('section', { className: 'ofm_connectgroup ofm_middlewaregroup', 'aria-label': t('connect.middleware') },
         h('div', { className: 'ofm_row' }, h('h2', null, t('connect.middleware')),
           h(AtlasButton, { onClick: host.reload, busy: host.status === 'loading', disabled: disconnected }, t('connect.retryRead'))),
-        host.status === 'error' ? h(InlineNotice, { ...connectionIssue(t, { status: host.httpStatus }),
-          detail: host.syncedAt ? connectionTime(host.syncedAt, t) : undefined, icon: 'alert', tone: 'warn', role: 'alert' }) : null,
+        host.status === 'error' ? h(InlineNotice, { ...problem, icon: 'alert', tone: 'warn', role: 'alert' }) : null,
         host.status === 'loading' && host.data === undefined ? h(DirectoryLoading, { title: t('nativePages.loading') }) : null,
         host.status === 'ready' && !rows.length ? h(PageState, { kind: 'empty', compact: true, title: t('connect.middlewareEmpty'),
           action: h(AtlasButton, { onClick: () => navigate('extensions', true) }, t('atlas.returnExtensions')) }) : null,
@@ -10913,6 +10927,9 @@ window.__ModuleLoader__.load({
       if (status === 401) return { kind: 'permission', title: t('atlas.sessionExpired'), detail: t('atlas.sessionHint'), retry: t('atlas.sessionReload') }
       if (status === 403 || /OWNER_|SESSION|UNAUTHORIZED|FORBIDDEN|PERMISSION/.test(code)) {
         return { kind: 'permission', title: t('atlas.nativePermissionTitle'), detail: t('atlas.nativePermissionHint'), retry: t('atlas.nativeSessionReload') }
+      }
+      if (code === 'NATIVE_CANDIDATE_NOT_ENABLED') {
+        return { kind: 'permission', title: t('atlas.nativeDisabledTitle'), detail: t('atlas.nativeDisabledHint'), retry: t('atlas.nativeRetry') }
       }
       if (/NATIVE_CANDIDATE|NOT_ENABLED|UNAVAILABLE|UNSUPPORTED|HOST_MISSING/.test(code)) {
         return { kind: 'permission', title: t('atlas.nativeUnsupportedTitle'), detail: t('atlas.nativeUnsupportedHint') }
@@ -13004,11 +13021,13 @@ window.__ModuleLoader__.load({
       })
     }
 
-    /** The extension marketplace: discover, installed, and the safety contract. */
+    const readExtensionIndex = () => api('/extensions', { timeout: 20_000, cache: 'no-store' })
+
     function ExtensionsPage({ t, onChanged, motion }) {
       const [state, setState] = useState({ status: 'loading' })
       const [busyId, setBusyId] = useState('')
       const busyAction = useRef(null)
+      const indexRead = useRef(0)
       const [installIssues, setInstallIssues] = useState({})
       const [detail, setDetail] = useState(undefined)
       const [detailOpen, setDetailOpen] = useState(false)
@@ -13031,28 +13050,28 @@ window.__ModuleLoader__.load({
       const [typeFilter, setTypeFilter] = useState('all')
       const [sortKey, setSortKey] = useState('curated')
       const [updatingAll, setUpdatingAll] = useState(false)
-      /* 2.10 增补：自动更新开关与它的 soak 提示、索引来源、最近操作。
-         `updates` 由后端在每次索引读取时算好（seenAt 记第一次看到新版本），
-         页面只读；写开关走既有 /settings 路由。 */
       const [autoUpdateBusy, setAutoUpdateBusy] = useState(false)
-      /* Tag browsing (magpie's category gesture): click a tag chip, the grid
-         narrows to it. `updateProgress` counts a running 全部更新; `selfTests`
-         keeps each card's latest selfTest verdict. */
       const [tagFilter, setTagFilter] = useState('')
       const [updateProgress, setUpdateProgress] = useState(null)
       const [selfTests, setSelfTests] = useState({})
       const searchRef = useRef(null)
-      const load = useCallback(() => {
-        /* Re-reads keep the previous payload so a refresh (or the read after an
-           install) does not blank the page out mid-flight. */
+      const refreshPath = '/extensions/registry/refresh'
+      const load = useCallback(async refresh => {
+        const read = ++indexRead.current
+        // Keep the displayed index while reading its replacement.
         setState(current => ({ ...current, status: 'loading' }))
-        api('/extensions', { timeout: 20_000 })
-          .then(payload => setState({ status: 'ready', ...payload }))
-          .catch(error => setState(current => ({ ...current, status: 'error', error: String(error?.message ?? error) })))
+        try {
+          const payload = await readExtensionIndex()
+          if (read !== indexRead.current) return
+          // Older hosts can return 200 after falling back to a previously verified index.
+          const unconfirmed = refresh && !(payload.registryMeta?.fetchedAt > refresh.fetchedAt)
+          const registryError = refresh?.error || payload.registryError || (unconfirmed ? 'REGISTRY_REFRESH_UNCONFIRMED' : '')
+          setState({ ...payload, status: 'ready', registryError })
+        } catch (error) {
+          if (read === indexRead.current) setState(current => ({ ...current, status: 'error', error: String(error?.message ?? error) }))
+        }
       }, [])
-      useEffect(() => { load() }, [load])
-      /* `/` focuses the search box — the marketplace's first gesture is search,
-         and the pointer should not be required for it. */
+      useEffect(() => { void load(); return () => { indexRead.current++ } }, [load])
       useEffect(() => {
         const onKey = event => {
           if (event.key !== '/' || event.defaultPrevented === true) return
@@ -13067,15 +13086,13 @@ window.__ModuleLoader__.load({
         window.addEventListener('keydown', onKey)
         return () => window.removeEventListener('keydown', onKey)
       }, [])
-      /* A mutation's response refreshes `installed`, but each registry row also
-         carries its own installed/update/enabled copy — left alone, a card keeps
-         its stale "update ready" tag (or stays on Install) until a full reload. */
+      // Registry rows duplicate the install and update state from the installed list.
       const patchRegistryRow = (id, patch) => setState(current => {
         const registry = current.registry
         if (registry === null || registry === undefined) return current
         return { ...current, registry: { ...registry, plugins: registry.plugins.map(row => row.id === id ? { ...row, ...patch } : row) } }
       })
-      const act = async (path, body, refresh = true) => {
+      const act = async (path, body) => {
         if (busyAction.current) return null
         busyAction.current = path
         setBusyId(body?.id ?? path)
@@ -13084,10 +13101,16 @@ window.__ModuleLoader__.load({
           setInstallIssues(current => ({ ...current, [body.id]: null }))
         }
         try {
+          // A background read may have advanced the host's cache since the last render.
+          const before = path === refreshPath ? await readExtensionIndex().catch(() => null) : null
           const payload = await post(path, body, 120_000)
           if (path === '/extensions/install' && payload?.record?.id !== body.id) throw new Error('EXT_NO_INSTALL_RECORD')
-          if (refresh) setState(current => ({ ...current, ...payload, status: 'ready' }))
-          else load()
+          if (path === refreshPath) {
+            await load({ fetchedAt: before?.registryMeta?.fetchedAt, error: payload.registryError })
+          } else {
+            indexRead.current++
+            setState(current => ({ ...current, ...payload, status: 'ready' }))
+          }
           if (path === '/extensions/install' && payload?.record !== undefined) {
             patchRegistryRow(payload.record.id, {
               installed: true, installedVersion: payload.record.version, updateAvailable: false,
@@ -13098,13 +13121,14 @@ window.__ModuleLoader__.load({
           } else if (path === '/extensions/toggle' && payload?.record !== undefined) {
             patchRegistryRow(payload.record.id, { enabled: payload.record.enabled === true, state: payload.record.state })
           }
-          /* The nav badge and the free-page roster read the summary — refresh it
-             so an install/uninstall is reflected everywhere, not just here. */
           onChanged?.()
           return payload
         } catch (error) {
           if (path === '/extensions/install') setInstallIssues(current => ({ ...current, [body.id]: extensionInstallIssue(t, error) }))
-          else showToast({ title: t('ext.failed'), body: String(error?.message ?? error), tone: 'warn' })
+          else if (path === refreshPath) {
+            indexRead.current++
+            setState(current => ({ ...current, status: 'ready', registryError: String(error?.message ?? error) }))
+          } else showToast({ title: t('ext.failed'), body: String(error?.message ?? error), tone: 'warn' })
           return null
         } finally { busyAction.current = null; setBusyId('') }
       }
@@ -13115,8 +13139,6 @@ window.__ModuleLoader__.load({
       const needle = query.trim().toLowerCase()
       const discover = (registry?.plugins ?? []).filter(plugin => {
         if (typeFilter !== 'all' && plugin.type !== typeFilter) return false
-        /* Tags ride the haystack: "kilo" should find the entry that is tagged kilo
-           even when its name never says it. */
         if (needle !== '' && !`${extensionName(t, plugin)} ${plugin.name} ${plugin.id} ${extensionSummary(t, plugin)} ${(plugin.tags ?? []).join(' ')}`.toLowerCase().includes(needle)) return false
         if (tagFilter !== '' && !(plugin.tags ?? []).includes(tagFilter)) return false
         return true
@@ -13129,11 +13151,12 @@ window.__ModuleLoader__.load({
         setQuery(''); setTypeFilter('all'); setTagFilter('')
         searchRef.current?.focus()
       }
-      const indexRefreshing = busyId === '/extensions/registry/refresh'
-      const refreshIndex = () => { void act('/extensions/registry/refresh', undefined, false) }
+      const indexRefreshing = busyId === refreshPath
+      const refreshIndex = () => { void act(refreshPath) }
+      const bundledIndex = state.registryMeta?.source === 'bundled'
+      const signatureFailed = /failed its signature check|REGISTRY_SIGNATURE_(?:INVALID|FAILED)/i.test(state.registryError ?? '')
+      const indexIssue = state.registryError || bundledIndex
       const channelCount = indexRows.filter(plugin => plugin.type === 'channel').length
-      /* magpie's Installed tab: what is outdated floats to the top with a count
-         and an "update all" beside it, so a stale shelf never hides. */
       const updates = installed.filter(record => registryById.get(record.id)?.updateAvailable === true)
       const installedSorted = [...installed].sort((a, b) => {
         const ua = registryById.get(a.id)?.updateAvailable === true ? 0 : 1
@@ -13141,7 +13164,6 @@ window.__ModuleLoader__.load({
         if (ua !== ub) return ua - ub
         return String(b.installedAt ?? '').localeCompare(String(a.installedAt ?? ''))
       })
-      /* soak 状态：updates[] 由后端在索引读取时算好，id 对齐。 */
       const updatesById = new Map((state.updates ?? []).map(update => [update.id, update]))
       const soakHint = plugin => {
         const update = updatesById.get(plugin.id)
@@ -13170,7 +13192,6 @@ window.__ModuleLoader__.load({
           }
         } finally { setUpdatingAll(false); setUpdateProgress(null) }
       }
-      /* 自动更新开关：写回 /settings 的持久位；页面值以响应的 settings 为准。 */
       const toggleAutoUpdate = async () => {
         if (autoUpdateBusy === true) return
         setAutoUpdateBusy(true)
@@ -13182,7 +13203,7 @@ window.__ModuleLoader__.load({
           showToast({ title: t('ext.failed'), body: String(error?.message ?? error), tone: 'warn' })
         } finally { setAutoUpdateBusy(false) }
       }
-      /* 迁移助手：导出已安装清单（id、版本、启停、配置；密钥永不导出）。 */
+      // Saved configuration values exclude secrets.
       const exportShelf = () => {
         const rows = state.installed ?? []
         if (rows.length === 0) return
@@ -13199,7 +13220,6 @@ window.__ModuleLoader__.load({
         URL.revokeObjectURL(url)
         showToast({ title: t('ext.exportDone'), holdMs: 6000 })
       }
-      /* 迁移助手：按清单逐个重装并恢复配置与启停；一个失败不拖累其余。 */
       const importShelf = async file => {
         let shelf
         try { shelf = JSON.parse(await file.text()) } catch { shelf = null }
@@ -13223,8 +13243,6 @@ window.__ModuleLoader__.load({
         showToast({ title: t('ext.importDone').replace('{ok}', String(restored)).replace('{fail}', failed > 0 ? t('ext.importFail').replace('{n}', String(failed)) : ''), tone: failed > 0 ? 'warn' : undefined, holdMs: 8000 })
       }
 
-      /* The manifest's optional selfTest(ctx), run from the card. The verdict is
-         data, not a toast: a failed hook paints ✗ + its reason on the card. */
       const runSelfTest = async id => {
         setSelfTests(current => ({ ...current, [id]: { busy: true } }))
         try {
@@ -13366,9 +13384,14 @@ window.__ModuleLoader__.load({
                 h('span', null, t('ext.refresh')))))),
         state.status === 'error' ? h(PageState, {
           kind: 'error', compact: true, title: t('ext.marketError'), detail: t('ext.marketErrorHint'),
-          action: h(AtlasButton, { variant: 'secondary', onClick: load }, t('retry')),
+          action: h(AtlasButton, { variant: 'secondary', onClick: () => load() }, t('retry')),
           diagnostic: state.error ? h('details', { className: 'ofm_diagnostics' },
             h('summary', null, t('atlas.diagnostics')), h('code', null, state.error)) : null,
+        }) : null,
+        indexIssue ? h(InlineNotice, { icon: 'alert', tone: 'warn', role: 'alert',
+          title: t(signatureFailed ? 'ext.indexSignature' : 'ext.indexUnconfirmed'),
+          detail: bundledIndex ? t('ext.indexBundled') : registry ? t('ext.indexCached') : t('ext.indexHint'),
+          action: h(AtlasButton, { disabled: busyId !== '' && !indexRefreshing, busy: indexRefreshing, onClick: refreshIndex }, t('retry')),
         }) : null,
         tab === 'discover' ? h(Fragment, null,
           h('div', { className: 'ofm_marketwork' },
@@ -13390,12 +13413,10 @@ window.__ModuleLoader__.load({
               h(AtlasButton, { onClick: () => setTagFilter('') }, t('ext.clearSearch'))) : null),
           state.status === 'loading' && !registry ? h(Loading, { t, title: t('loading') }) : null,
           discover.length ? h('div', { className: 'ofm_grid ofm_extgrid' }, discover.map(cardFor)) : null,
-          state.status === 'ready' && discover.length === 0 ? (!registry || state.registryError
+          state.status === 'ready' && discover.length === 0 && (!indexIssue || filtered && registry) ? (!registry
             ? h(PageState, {
               kind: 'error', compact: true, title: t('ext.empty'), detail: t('ext.indexHint'),
-              action: h(AtlasButton, { variant: 'secondary', disabled: indexRefreshing, busy: indexRefreshing, onClick: refreshIndex }, t('ext.refresh')),
-              diagnostic: state.registryError ? h('details', { className: 'ofm_diagnostics' },
-                h('summary', null, t('atlas.diagnostics')), h('code', null, state.registryError)) : null,
+              action: h(AtlasButton, { variant: 'secondary', busy: indexRefreshing, onClick: refreshIndex }, t('ext.refresh')),
             })
             : h(PageState, {
               kind: 'empty', compact: true, symbol: 'puzzle',

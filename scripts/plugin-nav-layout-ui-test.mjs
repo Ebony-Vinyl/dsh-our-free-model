@@ -528,6 +528,8 @@ async function verifyHostNavigation() {
     await systemNavigation.locator(destination('settings')).click()
     await page.locator(shell + '[data-page=settings]').waitFor()
     await page.getByLabel('界面主题').waitFor()
+    // Let the route's queued scroll restoration complete before scrolling the host.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     const scroll = () => host.evaluate(node => node.scrollTop)
     const targetScroll = compact ? 420 : width === 840 ? 560 : 930
     await host.evaluate((node, top) => { node.scrollTop = top }, targetScroll)
@@ -754,6 +756,77 @@ async function verifyMarketRows() {
     }, previousTheme)
     marketFixture = []
     marketInstalled = []
+  }
+}
+
+async function verifyHostRecovery() {
+  const routes = []
+  const mock = async (pattern, handler) => {
+    await page.route(pattern, handler)
+    routes.push([pattern, handler])
+  }
+  const go = async (space, id) => {
+    await page.locator(`.ofm_rail [data-ofm-space="${space}"]`).click()
+    await page.locator(`.ofm_context [data-ofm-destination="${id}"]`).click()
+    await page.locator(`${shell}[data-page="${id}"]`).waitFor()
+  }
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(origin)
+    const disabled = { status: 503, json: { error: 'NATIVE_CANDIDATE_NOT_ENABLED' } }
+    await mock('**/native/status', route => route.fulfill(disabled))
+    await mock('**/native/rpc', route => route.fulfill(disabled))
+    await go('connect', 'native-accounts')
+    const middleware = page.getByRole('region', { name: '中间件状态', exact: true })
+    const accountSetup = page.locator('.ofm_connectpage > .ofm_pagestate').getByRole('alert')
+    for (const region of [accountSetup, middleware.getByRole('alert')]) {
+      const text = await region.innerText()
+      assert.match(text, /宿主未启用原生运行环境/)
+      assert.match(text, /nativeCandidate: auto/)
+      assert.match(text, /重启 DSH/)
+    }
+    assert.equal(await page.getByText('NATIVE_CANDIDATE_NOT_ENABLED', { exact: true }).count(), 0)
+
+    const old = { id: 'cache-fixture', type: 'enhancement', name: '缓存里的扩展', version: '1.0.0' }
+    let reads = 0, retries = 0, registryError = '', fetchedAt = 1700000000000
+    await mock('**/extensions', route => {
+      reads++
+      return route.fulfill({ json: {
+        installed: [], registry: { plugins: [old] }, registryError,
+        registryMeta: { source: 'https://registry.example.invalid/index.json', fetchedAt },
+      } })
+    })
+    await mock('**/extensions/registry/refresh', route => {
+      retries++
+      if (retries === 2) registryError = 'example.invalid: the registry failed its signature check'
+      if (retries === 3) { registryError = ''; fetchedAt++ }
+      return route.fulfill({ json: { ok: true, registry: { plugins: [old] }, installed: [] } })
+    })
+    await go('extend', 'extensions')
+    const card = page.locator('[data-ofm-extension-id=cache-fixture]')
+    await card.waitFor()
+    const before = reads
+    // The host warms a newer cache in the background before this refresh fails.
+    fetchedAt++
+    await page.getByRole('button', { name: '刷新索引', exact: true }).click()
+    const unconfirmed = page.getByRole('alert').filter({ hasText: '未能确认索引校验结果' })
+    await unconfirmed.waitFor()
+    assert.match(await unconfirmed.innerText(), /使用旧缓存/)
+    assert.equal(await card.isVisible(), true)
+    await page.locator('aside').filter({ has: unconfirmed }).getByRole('button', { name: '重试', exact: true }).click()
+    const badSignature = page.getByRole('alert').filter({ hasText: '索引签名校验失败' })
+    await badSignature.waitFor()
+    assert.match(await badSignature.innerText(), /使用旧缓存/)
+    assert.equal(await card.isVisible(), true)
+    await page.locator('aside').filter({ has: badSignature }).getByRole('button', { name: '重试', exact: true }).click()
+    await badSignature.waitFor({ state: 'hidden' })
+    assert.equal(await unconfirmed.count(), 0)
+    assert.equal(await card.isVisible(), true)
+    assert.equal(retries, 3)
+    assert.equal(reads - before, 6)
+    console.log('ok  host recovery: Chinese native setup guidance, stale index warning, explicit signature failure, verified retry')
+  } finally {
+    for (const [pattern, handler] of routes) await page.unroute(pattern, handler)
   }
 }
 
@@ -2671,6 +2744,11 @@ if (process.argv.includes('--connection')) {
   process.exit(0)
 }
 
+if (process.argv.includes('--host-recovery')) {
+  try { await verifyHostRecovery(); assert.deepEqual(errors, []) } finally { await browser.close() }
+  process.exit(0)
+}
+
 if (process.argv.includes('--visual-final')) {
   try { await visualFinal() } finally { await browser.close() }
   process.exit(0)
@@ -3042,9 +3120,9 @@ try {
   nativeStatus = 503
   nativeError = 'NATIVE_CANDIDATE_NOT_ENABLED'
   await page.getByRole('button', { name: '刷新扩展页面', exact: true }).click()
-  const unsupported = page.getByRole('alert').filter({ hasText: '宿主未开放原生扩展页面' })
-  await unsupported.getByRole('heading', { level: 2, name: '宿主未开放原生扩展页面' }).waitFor()
-  assert.match(await unsupported.innerText(), /当前 DSH 版本或运行方式不支持此页面/)
+  const unsupported = page.getByRole('alert').filter({ hasText: '宿主未启用原生运行环境' })
+  await unsupported.getByRole('heading', { level: 2, name: '宿主未启用原生运行环境' }).waitFor()
+  assert.match(await unsupported.innerText(), /nativeCandidate: auto/)
   nativeStatus = 200
   nativeError = ''
   await page.getByRole('button', { name: '刷新扩展页面', exact: true }).click()
@@ -3116,6 +3194,7 @@ try {
       return [rect.width, rect.height]
     }))
   assert.ok(controls.length >= 4 && controls.every(([width, height]) => width >= 40 && height >= 40), JSON.stringify(controls))
+  await verifyHostRecovery()
   await verifyHostNavigation()
   await verifyMarketRows()
   assert.deepEqual(errors, [])
