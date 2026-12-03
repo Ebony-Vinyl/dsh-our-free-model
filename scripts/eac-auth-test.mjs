@@ -358,7 +358,7 @@ try {
   const authorize = async link => {
     const start = await get(`${retained.base}/auth/github/start?link=${link}`)
     const state = new URL(start.headers.get('location')).searchParams.get('state')
-    await get(`${retained.base}/auth/github/callback?code=retained&state=${encodeURIComponent(state)}`)
+    await get(`${retained.base}/auth/github/callback?code=${crypto.randomUUID()}&state=${encodeURIComponent(state)}`)
     return (await get(`${retained.base}/auth/poll?link=${link}&retain=1`)).json()
   }
   try {
@@ -653,5 +653,6 @@ try {
 
 resetAnalytics()
 await new Promise(resolve => relay.server.close(resolve))
+await import('./eac-callback-test.mjs')
 console.log(failures === 0 ? '\neac-auth-test: all checks passed' : `\neac-auth-test: ${failures} check(s) FAILED`)
 process.exit(failures === 0 ? 0 : 1)

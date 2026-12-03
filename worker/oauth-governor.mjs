@@ -10,6 +10,17 @@ export class OAuthDeferred extends Error {
   }
 }
 
+/** Only a throttled response starts a cooldown. Other 403s are ordinary denials. */
+export function githubRetryAt(response, now) {
+  const after = response.headers?.get?.('retry-after')
+  const exhausted = response.headers?.get?.('x-ratelimit-remaining') === '0'
+  if (response.status !== 429 && !(response.status === 403 && (after || exhausted))) return null
+  const deadline = /^\d+$/.test(after ?? '') ? now + Number(after) * 1000 : Date.parse(after ?? '')
+  const reset = exhausted ? Number(response.headers?.get?.('x-ratelimit-reset')) * 1000 : 0
+  const advertised = Math.max(Number.isFinite(deadline) ? deadline : 0, Number.isFinite(reset) ? reset : 0)
+  return advertised > 0 ? Math.max(now + 1000, advertised) : now + 60_000
+}
+
 export class OAuthGovernor {
   constructor({ now = Date.now, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), statePath = '', spacingMs = 2500, refreshSpacingMs = 6000, maxWaitMs = 20000 } = {}) {
     Object.assign(this, { now, wait, statePath, spacingMs, refreshSpacingMs, maxWaitMs })
@@ -39,15 +50,10 @@ export class OAuthGovernor {
     } catch {} finally { try { fs.unlinkSync(temp) } catch {} }
   }
   defer(at, reason) { this.denied++; throw new OAuthDeferred(at, reason) }
-  limit(response) {
-    const now = this.now()
-    const header = response.headers?.get?.('retry-after')
-    let delay = /^\d+$/.test(header ?? '') ? Number(header) * 1000 : Date.parse(header ?? '') - now
-    const reset = Number(response.headers?.get?.('x-ratelimit-reset')) * 1000
-    if (response.headers?.get?.('x-ratelimit-remaining') === '0' && Number.isFinite(reset)) delay = Math.max(delay || 0, reset - now)
+  limit(retryAt) {
     this.strikes++
-    delay = Math.max(Number.isFinite(delay) ? delay : 0, Math.min(900000, 60000 * 2 ** Math.min(this.strikes - 1, 4)))
-    this.until = Math.max(this.until, now + delay)
+    const backoff = Math.min(900000, 60000 * 2 ** Math.min(this.strikes - 1, 4))
+    this.until = Math.max(this.until, this.now() + backoff, retryAt)
     this.persist()
     return this.until
   }
@@ -72,9 +78,8 @@ export class OAuthGovernor {
       this.sent++
       try {
         const response = await task()
-        if (response.status === 429 || (response.status === 403 && (response.headers?.get?.('retry-after') || response.headers?.get?.('x-ratelimit-remaining') === '0'))) {
-          return this.defer(this.limit(response), 'rate_limited')
-        }
+        const retryAt = githubRetryAt(response, this.now())
+        if (retryAt !== null) return this.defer(this.limit(retryAt), 'rate_limited')
         // A non-throttled invalid-code response also proves the endpoint recovered.
         if (response.status < 500 && this.strikes) { this.strikes = 0; this.until = 0; this.persist() }
         return response

@@ -40,7 +40,7 @@ import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { OAuthGovernor, OAuthDeferred } from './oauth-governor.mjs'
+import { OAuthGovernor, OAuthDeferred, githubRetryAt } from './oauth-governor.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -227,7 +227,7 @@ export function createAuthGate(env = {}, options = {}) {
   const now = options.now ?? (() => Date.now())
   const storePath = options.storePath ?? env.USER_STORE_PATH ?? path.join(here, 'users.json')
   const oauth = options.oauthGovernor ?? new OAuthGovernor({ now, statePath: `${storePath}.oauth-backoff.json` })
-  const callbackFlights = new Map()
+  const callbackFlights = new Map() // one active callback per login link
   const prefix = String(env.MOUNT_PREFIX ?? '').replace(/\/+$/, '')
   const clientId = String(env.GITHUB_CLIENT_ID ?? '').trim()
   const clientSecret = String(env.GITHUB_CLIENT_SECRET ?? '').trim()
@@ -247,7 +247,7 @@ export function createAuthGate(env = {}, options = {}) {
   const stateKey = crypto.createHash('sha256').update(`ofm-eac-auth-state\0${keyMaterial}`, 'utf8').digest()
 
   /** @type {{version: number, users: Record<string, object>, pending: Record<string, object>}} */
-  let store = { version: STORE_VERSION, users: {}, pending: {}, tickets: {} }
+  let store = { version: STORE_VERSION, users: {}, pending: {}, tickets: {}, callbacks: {} }
   /** token sha256 → github id; rebuilt on load and on every mutation. */
   let tokenIndex = new Map()
   // A single process owns the store. Flights are shared by refresh-token hash;
@@ -281,7 +281,7 @@ export function createAuthGate(env = {}, options = {}) {
       if (!isRecord(user)) return false
       if (user.tokens !== undefined && (!isRecord(user.tokens) || !Object.values(user.tokens).every(isRecord))) return false
     }
-    for (const section of ['pending', 'tickets']) {
+    for (const section of ['pending', 'tickets', 'callbacks']) {
       if (parsed[section] === undefined) continue // Legacy files omit these.
       if (!isRecord(parsed[section])) return false
       for (const row of Object.values(parsed[section])) {
@@ -295,7 +295,7 @@ export function createAuthGate(env = {}, options = {}) {
     try {
       const parsed = JSON.parse(fs.readFileSync(storePath, 'utf8'))
       if (!validStore(parsed)) throw new Error('invalid user store structure')
-      store = { version: STORE_VERSION, users: parsed.users, pending: parsed.pending ?? {}, tickets: parsed.tickets ?? {} }
+      store = { version: STORE_VERSION, users: parsed.users, pending: parsed.pending ?? {}, tickets: parsed.tickets ?? {}, callbacks: parsed.callbacks ?? {} }
     } catch (error) {
       // Only a missing file is a normal first boot. Never replace unreadable,
       // malformed, or structurally corrupt input with an empty database.
@@ -405,20 +405,23 @@ export function createAuthGate(env = {}, options = {}) {
     'x-github-api-version': '2022-11-28',
   })
 
-  async function githubRequest(url, options, interactive = false) {
+  async function githubRequest(url, options, interactive = false, beforeSend) {
     if (closed) throw new Error('authorization gate closed')
     const controller = new AbortController()
     let timeout
     requests.add(controller)
     const send = () => {
+      beforeSend?.()
       timeout = setTimeout(() => controller.abort(), 30_000)
       timeout.unref?.()
       return impl(url, { ...options, signal: controller.signal })
     }
     try {
-      return url === GITHUB_TOKEN_URL
-        ? await oauth.run(send, { interactive, signal: controller.signal })
-        : await send()
+      if (url === GITHUB_TOKEN_URL) return await oauth.run(send, { interactive, signal: controller.signal })
+      const response = await send()
+      const retryAt = githubRetryAt(response, now())
+      if (retryAt !== null) throw new OAuthDeferred(retryAt)
+      return response
     }
     finally { clearTimeout(timeout); requests.delete(controller) }
   }
@@ -448,7 +451,7 @@ export function createAuthGate(env = {}, options = {}) {
     if (closed || !isCurrent()) return stopped()
     if (dirty && !save()) return unavailable('github authorization storage unavailable')
     if (row.oauthInvalid) return invalid()
-    if ((row.oauthRetryAt ?? 0) > now()) return unavailable('github authorization retry deferred')
+    if ((row.oauthRetryAt ?? 0) > now()) return unavailable('github authorization retry deferred', row.oauthRetryAt)
     const refresh = decryptGh(row.ghRefreshToken)
     if (row.ghRefreshToken != null && refresh === null) return unreadable()
     if (refresh === null || (Number.isFinite(row.ghRefreshExpiresAt) && row.ghRefreshExpiresAt <= now())) {
@@ -503,7 +506,7 @@ export function createAuthGate(env = {}, options = {}) {
     if (closed || !isCurrent()) return stopped()
     if (dirty && !save()) return unavailable('github authorization storage unavailable')
     if (row.oauthInvalid) return invalid()
-    if ((row.oauthRetryAt ?? 0) > now()) return unavailable('github authorization retry deferred')
+    if ((row.oauthRetryAt ?? 0) > now()) return unavailable('github authorization retry deferred', row.oauthRetryAt)
     let token = decryptGh(row.ghToken)
     if (token === null) return unreadable()
     let rotated = false
@@ -540,33 +543,26 @@ export function createAuthGate(env = {}, options = {}) {
     return flight
   }
 
-  async function exchangeCode(code, redirectUri) {
+  async function exchangeCode(code, redirectUri, beforeSend) {
     const startedAt = now()
-    let response = null
-    let lastError = null
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        response = await githubRequest(GITHUB_TOKEN_URL, {
+    const response = await githubRequest(GITHUB_TOKEN_URL, {
       method: 'POST',
       headers: { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'eac-gateway' },
-          body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, code, redirect_uri: redirectUri }),
-        }, true)
-        break
-      } catch (error) {
-        lastError = error
-        response = null
-      }
-    }
-    if (response === null) throw lastError ?? new Error('github code exchange failed: transport')
+      body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, code, redirect_uri: redirectUri }),
+    }, true, beforeSend)
     const body = await response.json().catch(() => null)
     const fields = tokenFields(body, startedAt)
-    if (!response.ok || body?.error || fields === null) throw new Error('github code exchange failed: http=' + response.status + ' err=' + String(body?.error ?? 'none') + ' desc=' + String(body?.error_description ?? '').slice(0, 80))
+    if (!response.ok || body?.error || fields === null) {
+      const reason = ['bad_verification_code', 'incorrect_client_credentials', 'redirect_uri_mismatch'].includes(body?.error)
+        ? body.error : 'exchange_failed'
+      throw Object.assign(new Error(reason), { reason, upstreamStatus: response.status })
+    }
     return fields
   }
 
   async function fetchGithubUser(token) {
     const response = await githubRequest(`${GITHUB_API}/user`, { headers: githubHeaders(token) })
-    if (!response.ok) throw new Error(`github user lookup failed (HTTP ${response.status})`)
+    if (!response.ok) throw Object.assign(new Error('github user lookup failed'), { reason: 'user_lookup_failed', upstreamStatus: response.status })
     const body = await response.json()
     if (!Number.isFinite(body?.id)) throw new Error('github user lookup returned no id')
     return { id: String(body.id), login: String(body.login ?? ''), avatar: String(body.avatar_url ?? '') }
@@ -581,9 +577,9 @@ export function createAuthGate(env = {}, options = {}) {
       if (response.status === 204) return { starred: true }
       if (response.status === 404) return { starred: false }
       if (response.status === 401) return { fatal: true, error: 'github authorization is no longer valid' }
-      return { error: `github answered HTTP ${response.status}` }
+      return { error: `github answered HTTP ${response.status}`, upstreamStatus: response.status }
     } catch (error) {
-      return { error: 'github temporarily unreachable' }
+      return error instanceof OAuthDeferred ? unavailable('github rate limit', error.retryAt) : unavailable('github temporarily unreachable')
     }
   }
 
@@ -756,8 +752,15 @@ export function createAuthGate(env = {}, options = {}) {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
     res.end(JSON.stringify(payload))
   }
+  const reference = () => `EAC-${crypto.randomBytes(8).toString('hex')}`
   const page = (res, status, title, body, headers = {}) => {
-    res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...headers })
+    if (status >= 400) {
+      const ref = headers['x-ofm-request-id'] ?? reference()
+      log(JSON.stringify({ lane: 'eac-auth', fault: 'authorization page failed', status, reference: ref }))
+      headers = { ...headers, 'x-ofm-request-id': ref }
+      body += `<p>关联编号 <code>${ref}</code></p>`
+    }
+    res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', ...headers })
     res.end(htmlPage(title, body))
   }
 
@@ -790,11 +793,10 @@ export function createAuthGate(env = {}, options = {}) {
   function sweepPending(persist = true) {
     const t = now()
     let dropped = false
-    for (const [link, entry] of Object.entries(store.pending)) {
-      if ((entry?.exp ?? 0) < t) { delete store.pending[link]; dropped = true }
-    }
-    for (const [id, entry] of Object.entries(store.tickets)) {
-      if ((entry?.exp ?? 0) < t) { delete store.tickets[id]; dropped = true }
+    for (const section of [store.pending, store.tickets, store.callbacks]) {
+      for (const [id, entry] of Object.entries(section)) {
+        if (entry.exp < t) { delete section[id]; dropped = true }
+      }
     }
     if (dropped && persist) save()
     return dropped
@@ -844,6 +846,97 @@ export function createAuthGate(env = {}, options = {}) {
     const token = mintToken(githubUser.id, user)
     if (!rememberPending(link, { status: 'ok', token, login: githubUser.login, avatar: githubUser.avatar })) throw new Error('authorization storage unavailable')
     return token
+  }
+
+  const completedPage = { status: 200, title: '✅ 授权成功，请返回应用', body: '<p>本次授权已完成，请返回插件查看状态。</p>' }
+  const restartPage = { status: 502, title: '请重新发起登录', body: '<p>请回到插件设置页重新发起 GitHub 登录，以取得新的授权码。</p>' }
+
+  function retryPage(retryAt, canResume) {
+    const seconds = Math.max(1, Math.ceil((retryAt - now()) / 1000))
+    const action = canResume ? '然后刷新本页继续核验。' : '然后回到插件设置页重新发起登录。'
+    return { status: 503, title: 'GitHub 暂时繁忙，请稍后重试', headers: { 'retry-after': String(seconds) },
+      body: `<p>请等待 ${seconds} 秒，${action}</p>` }
+  }
+
+  function starPage(ticket, login) {
+    return { status: 200, title: '还差一步：给仓库点个 Star', body:
+      `<p>已用 GitHub 账号 <code>${escapeHtml(login)}</code> 登录。给仓库点 Star 后，回到本页重新检查。</p>
+       <a class="btn" href="${starLink()}" target="_blank" rel="noreferrer">⭐ 去 Star</a>
+       <a class="btn alt" href="${prefix}/auth/github/recheck?t=${encodeURIComponent(ticket)}">我已 star，重新检查</a>` }
+  }
+
+  async function finishCallback(record, code, redirectUri) {
+    const { link } = record
+    let stage = 'exchange'
+    try {
+      if (dirty && !save()) throw new Error('storage unavailable')
+      const pending = pendingEntry(link)
+      if (record.done || pending?.status === 'ok') return completedPage
+      if (record.restart) return record.retryAt > now() ? retryPage(record.retryAt, false) : restartPage
+      if (!pending || (pending.status === 'unstarred' && !record.ticket)) return { ...restartPage, status: 400 }
+      if (record.ticket) {
+        const ticket = decryptGh(record.ticket)
+        return ticket && store.tickets[sha256hex(ticket)] ? starPage(ticket, pending.login) : { ...restartPage, status: 400 }
+      }
+      const canResume = !record.attempted || !!record.credentials
+      if (record.retryAt > now()) return retryPage(record.retryAt, canResume && record.retryAt < record.exp)
+      if (!canResume) {
+        // A restart after dispatch and before saving the reply has the same
+        // ambiguity as losing that reply in transit.
+        throw new Error('exchange outcome unknown')
+      }
+      if (!record.credentials) {
+        record.credentials = await exchangeCode(code, redirectUri, () => {
+          // Persist before dispatch. A lost response or a process restart leaves
+          // an ambiguous exchange terminal even if GitHub consumed the code.
+          record.attempted = true
+          if (!save()) throw new Error('storage unavailable')
+        })
+        if (!save()) throw new Error('storage unavailable')
+      }
+      if (closed) return restartPage
+      stage = 'user'
+      const token = decryptGh(record.credentials.ghToken)
+      if (!token) throw new Error('stored authorization unavailable')
+      const user = record.user ?? await fetchGithubUser(token)
+      record.user = user
+      stage = 'star'
+      const verdict = await checkStar(token)
+      if (verdict.retryAt) throw new OAuthDeferred(verdict.retryAt)
+      if (verdict.error) throw Object.assign(new Error('star check failed'), { upstreamStatus: verdict.upstreamStatus })
+      if (closed) return restartPage
+      stage = 'storage'
+      const fields = record.credentials
+      delete record.credentials
+      delete record.user
+      if (!verdict.starred) {
+        const ticket = crypto.randomBytes(24).toString('base64url')
+        record.ticket = encryptGh(ticket)
+        store.tickets[sha256hex(ticket)] = { link, login: user.login, ...fields, githubId: user.id, avatar: user.avatar, exp: now() + TICKET_TTL_MS }
+        if (!rememberPending(link, { status: 'unstarred', login: user.login })) throw new Error('storage unavailable')
+        return starPage(ticket, user.login)
+      }
+      record.done = true
+      grant(link, user, fields)
+      return completedPage
+    } catch (error) {
+      const deferred = error instanceof OAuthDeferred
+      if (deferred) record.retryAt = error.retryAt
+      const resume = deferred && (!record.attempted || !!record.credentials) && record.retryAt < record.exp
+      if (!resume) {
+        record.restart = true
+        delete record.credentials
+        delete record.user
+        // Let the host's next poll retire this link so a fresh login is available.
+        if (store.pending[link]?.status === 'waiting') delete store.pending[link]
+      }
+      if (!closed) save()
+      const safeReasons = ['bad_verification_code', 'incorrect_client_credentials', 'redirect_uri_mismatch', 'user_lookup_failed']
+      const reason = deferred || safeReasons.includes(error?.reason) ? error.reason : 'request_failed'
+      log(JSON.stringify({ lane: 'eac-auth', fault: deferred ? 'oauth callback deferred' : 'oauth callback failed',
+        reference: record.ref, stage, reason, upstreamStatus: Number.isInteger(error?.upstreamStatus) ? error.upstreamStatus : undefined }))
+      return deferred ? retryPage(record.retryAt, resume) : restartPage
+    }
   }
 
   /**
@@ -932,7 +1025,9 @@ export function createAuthGate(env = {}, options = {}) {
       // "callback not there yet".
       // Host pre-registers this link before opening the browser. Reopening the
       // URL must not erase a completed callback or extend the pending window.
-      if (pendingEntry(link) === undefined) rememberPending(link, { status: 'waiting' })
+      if ((dirty && !save()) || (pendingEntry(link) === undefined && !rememberPending(link, { status: 'waiting' }))) {
+        return page(res, 503, '登录服务暂时不可用', '<p>请稍后从插件重新发起登录。</p>'), true
+      }
       const state = signState({ link, exp: now() + STATE_TTL_MS })
       const authorize = new URL(GITHUB_AUTHORIZE)
       authorize.searchParams.set('client_id', clientId)
@@ -951,50 +1046,33 @@ export function createAuthGate(env = {}, options = {}) {
       }
       const link = String(state.link ?? '')
       if (!LINK_PATTERN.test(link)) return page(res, 400, '链接无效', '<p>登录链接格式不正确，请重新发起登录。</p>'), true
-      const completed = pendingEntry(link)
-      if (completed?.status === 'ok') return page(res, 200, '✅ 授权成功，请返回应用', '<p>本次授权已完成，请返回插件，无需重复登录。</p>'), true
-      const flightKey = sha256hex(`${link}\0${code}`)
-      let flight = callbackFlights.get(flightKey)
-      if (flight === undefined) {
-        if (callbackFlights.size >= 256) return page(res, 503, '登录请求较多', '<p>请稍后从插件重新发起登录，现有授权不受影响。</p>', { 'retry-after': '30' }), true
-        flight = (async () => {
-          let stage = 'exchange'
-          try {
-            const ghToken = await exchangeCode(code, callbackUrl(req))
-            stage = 'user'
-            const githubUser = await fetchGithubUser(decryptGh(ghToken.ghToken))
-            stage = 'star'
-            const verdict = await checkStar(decryptGh(ghToken.ghToken))
-            if (closed) return { status: 503, title: '授权失败', body: '<p>授权服务已关闭，请重新登录。</p>' }
-            if (verdict.fatal) throw new Error('github authorization is no longer valid')
-            if (verdict.error !== undefined) return { status: 502, title: 'GitHub 暂时不可用', body: '<p>暂时无法确认 Star 状态，请稍后重新发起登录。</p>' }
-            stage = 'storage'
-            if (verdict.starred !== true) {
-              const ticket = crypto.randomBytes(24).toString('base64url')
-              store.tickets[sha256hex(ticket)] = { link, login: githubUser.login, ...ghToken, githubId: githubUser.id, avatar: githubUser.avatar, exp: now() + TICKET_TTL_MS }
-              if (!rememberPending(link, { status: 'unstarred', login: githubUser.login })) throw new Error('authorization storage unavailable')
-              return { status: 200, title: '还差一步：给仓库点个 Star', body:
-                `<p>已用 GitHub 账号 <code>${escapeHtml(githubUser.login)}</code> 登录成功，但还没有 star 仓库。</p>
-                 <a class="btn" href="${starLink()}" target="_blank" rel="noreferrer">⭐ 去 Star</a>
-                 <a class="btn alt" href="${prefix}/auth/github/recheck?t=${ticket}">我已 star，重新检查</a>` }
-            }
-            grant(link, githubUser, ghToken)
-            return { status: 200, title: '✅ 授权成功，请返回应用', body:
-              `<p>GitHub 账号 <code>${escapeHtml(githubUser.login)}</code> 已登录，且已 star 仓库。</p><p>插件会在几秒内自动完成授权，现在可以关闭这个页面并回到应用。</p>` }
-          } catch (error) {
-            const deferred = error instanceof OAuthDeferred
-            const seconds = deferred ? Math.max(1, Math.ceil((error.retryAt - now()) / 1000)) : null
-            log(JSON.stringify({ lane: 'eac-auth', fault: deferred ? 'oauth callback deferred' : 'oauth callback failed', stage, detail: String(error?.message ?? '').slice(0, 160), reason: deferred ? error.reason : 'upstream_or_storage', ...(seconds ? { retryAfterSeconds: seconds } : {}) }))
-            return { status: deferred ? 503 : 502, title: deferred ? 'GitHub 授权暂时繁忙' : '授权失败', body: deferred
-              ? `<p>GitHub 暂时限制了登录请求，现有用户授权不受影响。</p><p>请等待约 ${seconds} 秒后再试；若登录链接过期，请从插件重新发起登录。</p><a class="btn" href="${escapeHtml(url.pathname + url.search)}">等待后重试本次授权</a>`
-              : '<p>授权服务暂时不可用，请回到插件设置页重新发起登录。</p>', ...(seconds ? { headers: { 'retry-after': String(seconds) } } : {}) }
-          }
-        })()
-        callbackFlights.set(flightKey, flight)
-        const release = () => { if (callbackFlights.get(flightKey) === flight) callbackFlights.delete(flightKey) }
-        void flight.then(release, release)
+      const key = sha256hex(code)
+      let record = store.callbacks[key]
+      if (record && record.link !== link) return page(res, 400, restartPage.title, restartPage.body), true
+      const pending = pendingEntry(link)
+      if (!record && pending?.status === 'ok') return page(res, completedPage.status, completedPage.title, completedPage.body), true
+      if (!record && (pending?.status !== 'waiting' || (pending.callbackKey && pending.callbackKey !== key))) {
+        return page(res, 400, '请重新发起登录', restartPage.body), true
       }
-      void flight.then(result => { if (!res.destroyed) page(res, result.status, result.title, result.body, result.headers) })
+      let flight = callbackFlights.get(link)
+      if (flight && flight.key !== key) return page(res, 409, '此登录正在处理', '<p>请等待当前授权完成；要切换账号请从插件重新发起登录。</p>'), true
+      if (!flight) {
+        if (callbackFlights.size >= 256) return page(res, 503, '登录请求较多', '<p>请稍后重试。</p>', { 'retry-after': '30' }), true
+        if (!record) {
+          pending.callbackKey = key
+          record = { link, ref: reference(), exp: state.exp }
+          store.callbacks[key] = record
+        }
+        const result = finishCallback(record, code, callbackUrl(req))
+        flight = { key, result }
+        callbackFlights.set(link, flight)
+        const release = () => { if (callbackFlights.get(link) === flight) callbackFlights.delete(link) }
+        void result.then(release, release)
+      }
+      void flight.result.then(result => {
+        if (!res.destroyed) page(res, result.status, result.title, result.body,
+          result.status < 400 ? result.headers : { ...result.headers, 'x-ofm-request-id': record.ref })
+      })
       return true
     }
 
@@ -1013,6 +1091,12 @@ export function createAuthGate(env = {}, options = {}) {
           delete store.pending[ticket.link]
           save()
           return page(res, 401, '授权已过期', '<p>请回到插件设置页重新发起登录。</p>')
+        }
+        if (verdict.retryAt > now()) {
+          ticket.oauthRetryAt = verdict.retryAt
+          save()
+          const busy = retryPage(verdict.retryAt, verdict.retryAt < ticket.exp)
+          return page(res, busy.status, busy.title, busy.body, busy.headers)
         }
         if (verdict.error !== undefined && verdict.fatal !== true) {
           return page(res, 502, 'GitHub 暂时不可用', `<p>无法确认 star 状态（${escapeHtml(verdict.error)}），请稍后再试。</p>`)
