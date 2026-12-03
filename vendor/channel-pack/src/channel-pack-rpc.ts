@@ -72,10 +72,12 @@ import {
 } from './lobsterai.js'
 import type { LobsteraiCredential } from './lobsterai.js'
 import {
+  fetchQoderUserIdentity,
   fetchQoderUserNickname,
   isQoderRefreshable,
   qoderCredentialExpiresAtMs,
   withQoderNickname,
+  withQoderUid,
 } from './qoder.js'
 import type { QoderCredential } from './qoder.js'
 import { claimQoderDailyCheckin, fetchQoderCreditBalance } from './qoder-credits.js'
@@ -1363,6 +1365,23 @@ if (provider === LOBSTERAI.id) {
               if (nickname !== undefined && loginResult.access.length > 0) {
                 const updated = withQoderNickname(credential, nickname)
                 await ctx.credentials.set(credentialRef(refName), JSON.stringify(updated))
+              }
+            }
+            // ⚠️ 登录时就补齐 `uid`（加密推理必需），不要留到第一次发言。
+            // 缺失时适配器每次发言都要多打一次 userinfo；更糟的是旧凭据
+            // （早于 uid 字段的登录）根本没有回填路径，导致「全部模型无法调用」。
+            // 与昵称同一原则：失败不阻塞登录，适配器侧还有 `resolveUid` 兜底。
+            if (credential !== undefined && (credential.uid === undefined || credential.uid.length === 0)) {
+              const identity = await fetchQoderUserIdentity(credential, product)
+              if (identity?.uid !== undefined && loginResult.access.length > 0) {
+                const withUid = withQoderUid(
+                  identity.nickname === undefined ? credential : withQoderNickname(credential, identity.nickname),
+                  identity.uid,
+                )
+                await ctx.credentials.set(credentialRef(refName), JSON.stringify(withUid))
+                if ((nickname === undefined || nickname.length === 0) && identity.nickname !== undefined) {
+                  nickname = identity.nickname
+                }
               }
             }
             await pool.updateAccount(id, {

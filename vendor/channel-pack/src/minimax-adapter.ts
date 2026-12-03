@@ -160,11 +160,20 @@ export interface MinimaxAdapterOptions {
   /** 解析当前可用凭据。 */
   resolveCredential: (modelId?: string) => Promise<MinimaxCredential | undefined>
   /** 凭据失效时的处理。 */
-  refresh: () => Promise<void>
+  refresh: (accountId?: string, reason?: 'auth') => Promise<void>
   /** 拉取远端模型目录；失败时适配器回退兜底表。 */
   fetchRemoteModels?: () => Promise<readonly MinimaxModelEntry[]>
   /** 账号池（目录门控与黑名单）。 */
   accountPool?: AccountPool
+  /**
+   * 按凭据内容反查「本次实际使用的账号 id」。
+   *
+   * ⚠️ 续期必须刷到**这一份**凭据所属的账号，而不是账号池此刻的默认账号。
+   * 排队换号时 `withQueueAccountRotation` 会把已试账号排除，若续期时再问一次
+   * 池，问到的很可能是**另一个**账号 —— 续的是 B、用的是 A，表现为
+   * 「刚续期成功却仍然认证失败」。
+   */
+  accountIdForCredential?: (credential: MinimaxCredential) => Promise<string | undefined>
   /**
    * 内联一张图片为**裸 base64**（由调用方桥接 `ctx.attachments.readImage`）。
    *
@@ -172,6 +181,14 @@ export interface MinimaxAdapterOptions {
    * 图片被模型看到了（与 cline / lobsterai 的既有契约一致）。
    */
   readImage?: (attachment: unknown) => Promise<{ data: Uint8Array; mediaType: string } | undefined>
+  /**
+   * 注入的 fetch（出网层）。
+   *
+   * ⚠️ 原先本适配器硬编码全局 `fetch`，是 issue #910 B 那批漏点的其中一处：
+   * 需要代理的机器上插件的出口 / 环境代理 / Windows 手动代理**全部失效**，
+   * 用户只看到一句 `minimax: transport error: fetch failed`。
+   */
+  fetchImpl?: typeof fetch
   /** 产品配置；默认 {@link MINIMAX}。 */
   product?: MinimaxProduct
 }
@@ -179,6 +196,7 @@ export interface MinimaxAdapterOptions {
 /** MiniMax Code 模型适配器。 */
 export class MinimaxAdapter extends LlmAdapter {
   private readonly product: MinimaxProduct
+  private readonly fetchImpl: typeof fetch
   private remoteModels: readonly MinimaxModelEntry[] | undefined
   /** 目录加载闸门：并发去重 + 失败/空结果冷却（见 `remote-catalog-gate.ts`）。 */
   private readonly catalogGate = new RemoteCatalogGate()
@@ -186,6 +204,23 @@ export class MinimaxAdapter extends LlmAdapter {
   constructor(private readonly options: MinimaxAdapterOptions) {
     super()
     this.product = options.product ?? MINIMAX
+    this.fetchImpl = options.fetchImpl ?? fetch
+  }
+
+  /**
+   * 反查「这份凭据属于哪个账号」。
+   *
+   * 走注入的钩子（由宿主用账号池实现），未提供时返回 `undefined`，
+   * 续期便退化为「刷新池里的默认账号」—— 那是旧行为，不是新错误。
+   */
+  private async accountIdFor(credential: MinimaxCredential): Promise<string | undefined> {
+    if (this.options.accountIdForCredential === undefined) return undefined
+    try {
+      const id = await this.options.accountIdForCredential(credential)
+      return typeof id === 'string' && id.length > 0 ? id : undefined
+    } catch {
+      return undefined
+    }
   }
 
   providerInfo(provider: string): LlmProviderInfo {
@@ -333,9 +368,14 @@ export class MinimaxAdapter extends LlmAdapter {
    */
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     let credential = await this.options.resolveCredential(options.model)
+    // The ref is resolved once from the credential actually in hand: every
+    // renewal below must target that account, never whatever the pool would
+    // pick now (a queued rotation has already moved the pool on).
+    let accountId = credential === undefined ? undefined : await this.accountIdFor(credential)
     if (credential === undefined || isMinimaxExpired(credential)) {
-      await this.options.refresh()
+      await this.options.refresh(accountId).catch(() => {})
       credential = await this.options.resolveCredential(options.model)
+      if (accountId === undefined && credential !== undefined) accountId = await this.accountIdFor(credential)
     }
     if (credential === undefined || credential.access_token === '') {
       throw new LlmError('minimax: no usable credential; log in first', 'MISSING_CREDENTIAL')
@@ -410,12 +450,34 @@ export class MinimaxAdapter extends LlmAdapter {
       ...images === undefined ? {} : { images },
     })
 
-    const response = await fetch(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
+    // ⚠️ 401/403 先静默续期**一次**再重发（与其余九个适配器同款）。
+    // 只靠定时器不够：令牌被服务端提前作废时，定时器最长要等 30 分钟，
+    // 这期间的每一次发言都直接失败，用户看到的是「刚登录就不能用了」。
+    // 续期失败不阻断本次错误归类 —— 该 401 仍要如实抛给调用方。
+    let refreshedOnce = false
+    let response = await this.fetchImpl(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
       method: 'POST',
       headers: minimaxInferHeaders(credential),
       body: JSON.stringify(payload),
       signal: options.signal,
     }).then(checkQueuedResponse)
+    while (!response.ok && (response.status === 401 || response.status === 403)) {
+      // Drain the refusal so its socket is reusable and nothing leaks.
+      await response.text().catch(() => '')
+      if (refreshedOnce) break
+      refreshedOnce = true
+      await this.options.refresh(accountId, 'auth').catch(() => {})
+      const renewed = await this.options.resolveCredential(options.model)
+      if (renewed === undefined || renewed.access_token === '') break
+      if (accountId === undefined) accountId = await this.accountIdFor(renewed)
+      credential = renewed
+      response = await this.fetchImpl(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
+        method: 'POST',
+        headers: minimaxInferHeaders(credential),
+        body: JSON.stringify(payload),
+        signal: options.signal,
+      }).then(checkQueuedResponse)
+    }
     if (!response.ok) {
       const text = await response.text().catch(() => '')
       // ⚠️ 402 是**余额不足**，必须原样透出 —— 它是最常见的真实失败，

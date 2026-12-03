@@ -222,6 +222,10 @@ try {
   }
   await verifyChannelCreditsRpc({ ctx, call, creds, adapters, outletState })
   console.log('ok  实际渠道 RPC：七渠道仅账号池凭据即可查余额，ZCode 账号池回退及缺凭据反馈')
+  // issue #910 (B): three channels were never wired into the egress layer and
+  // silently used the global `fetch`, so the plugin's proxy outlet was bypassed.
+  const { verifyChannelFetcherWiring } = await import('./channel-fetcher-wiring-test.mjs')
+  await verifyChannelFetcherWiring({ ctx, adapters, outletState })
 
   // A failed browser callback must become a terminal, readable poll result.
   // Before this regression check, the Gemini placeholder was removed and
