@@ -40,6 +40,7 @@ import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { OAuthGovernor, OAuthDeferred } from './oauth-governor.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -115,6 +116,8 @@ const PENDING_TTL_MS = 15 * 60_000
 const TICKET_TTL_MS = 30 * 60_000
 const STORE_VERSION = 1
 const AUTH_RATE_PER_MINUTE = 30
+const REFRESH_SKEW_MS = 5 * 60_000
+const OAUTH_RETRY_MS = 60_000
 
 function timingSafeEqual(a, b) {
   if (a.length !== b.length) return false
@@ -214,7 +217,7 @@ function htmlPage(title, body) {
  * `stats` (counts for the dashboard) and `close`.
  *
  * @param {object} env - gateway environment (see worker/README.md)
- * @param {{fetchImpl?: Function, log?: Function, storePath?: string, now?: () => number}} [options]
+ * @param {{fetchImpl?: Function, log?: Function, storePath?: string, now?: () => number, setIntervalImpl?: Function, clearIntervalImpl?: Function}} [options]
  */
 export function createAuthGate(env = {}, options = {}) {
   const log = options.log ?? (message => console.log(message))
@@ -223,6 +226,8 @@ export function createAuthGate(env = {}, options = {}) {
   const impl = options.fetchImpl ?? nodeFetch
   const now = options.now ?? (() => Date.now())
   const storePath = options.storePath ?? env.USER_STORE_PATH ?? path.join(here, 'users.json')
+  const oauth = options.oauthGovernor ?? new OAuthGovernor({ now, statePath: `${storePath}.oauth-backoff.json` })
+  const callbackFlights = new Map()
   const prefix = String(env.MOUNT_PREFIX ?? '').replace(/\/+$/, '')
   const clientId = String(env.GITHUB_CLIENT_ID ?? '').trim()
   const clientSecret = String(env.GITHUB_CLIENT_SECRET ?? '').trim()
@@ -242,11 +247,22 @@ export function createAuthGate(env = {}, options = {}) {
   const stateKey = crypto.createHash('sha256').update(`ofm-eac-auth-state\0${keyMaterial}`, 'utf8').digest()
 
   /** @type {{version: number, users: Record<string, object>, pending: Record<string, object>}} */
-  let store = { version: STORE_VERSION, users: {}, pending: {} }
+  let store = { version: STORE_VERSION, users: {}, pending: {}, tickets: {} }
   /** token sha256 → github id; rebuilt on load and on every mutation. */
   let tokenIndex = new Map()
-  /** ticket id → {link, login, gh, exp} for the "starred now?" recheck page. */
-  const tickets = new Map()
+  // A single process owns the store. Flights are shared by refresh-token hash;
+  // plaintext credentials never become map keys, logs, or persisted fields.
+  const refreshFlights = new Map()
+  const checkFlights = new WeakMap()
+  // Share the entire verdict update, not only its GitHub request.
+  const recheckFlights = new WeakMap()
+  let recheckSweep = null
+  let maintenanceDirty = false
+  let maintenanceTimer = null
+  const requests = new Set()
+  let closed = false
+  let dirty = false
+  let storeFault = false
   /** Fixed-window limiter for the auth surface (per IP). */
   const authHits = new Map()
 
@@ -257,32 +273,85 @@ export function createAuthGate(env = {}, options = {}) {
     }
   }
 
+  const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+  function validStore(parsed) {
+    if (!isRecord(parsed) || !isRecord(parsed.users)) return false
+    for (const user of Object.values(parsed.users)) {
+      if (!isRecord(user)) return false
+      if (user.tokens !== undefined && (!isRecord(user.tokens) || !Object.values(user.tokens).every(isRecord))) return false
+    }
+    for (const section of ['pending', 'tickets']) {
+      if (parsed[section] === undefined) continue // Legacy files omit these.
+      if (!isRecord(parsed[section])) return false
+      for (const row of Object.values(parsed[section])) {
+        if (!isRecord(row) || !Number.isFinite(row.exp)) return false
+      }
+    }
+    return true
+  }
+
   function load() {
     try {
       const parsed = JSON.parse(fs.readFileSync(storePath, 'utf8'))
-      if (parsed !== null && typeof parsed === 'object' && parsed.users !== null && typeof parsed.users === 'object') {
-        store = {
-          version: STORE_VERSION,
-          users: parsed.users,
-          // Pre-2026-10 stores have no pending section; a lost poll window from
-          // that era simply answers "expired" and the user logs in again.
-          pending: parsed.pending !== null && typeof parsed.pending === 'object' && !Array.isArray(parsed.pending) ? parsed.pending : {},
-        }
+      if (!validStore(parsed)) throw new Error('invalid user store structure')
+      store = { version: STORE_VERSION, users: parsed.users, pending: parsed.pending ?? {}, tickets: parsed.tickets ?? {} }
+    } catch (error) {
+      // Only a missing file is a normal first boot. Never replace unreadable,
+      // malformed, or structurally corrupt input with an empty database.
+      if (error?.code !== 'ENOENT') {
+        storeFault = true
+        log(JSON.stringify({ lane: 'eac-auth', fault: 'user store unavailable; authorization disabled; original file preserved' }))
+        return
       }
-    } catch { /* absent is the normal first boot; unreadable keeps the empty store */ }
+    }
     sweepPending(false)
     rebuildIndex()
   }
 
   function save() {
+    if (closed || storeFault) return false
+    const temp = `${storePath}.${process.pid}.${crypto.randomBytes(8).toString('hex')}.tmp`
+    let fd
     try {
       fs.mkdirSync(path.dirname(storePath), { recursive: true })
-      const temp = `${storePath}.${process.pid}.tmp`
-      fs.writeFileSync(temp, JSON.stringify(store, undefined, 2), { mode: 0o600 })
+      fd = fs.openSync(temp, 'wx', 0o600)
+      fs.writeFileSync(fd, JSON.stringify(store, undefined, 2))
+      fs.fsyncSync(fd)
+      fs.closeSync(fd)
+      fd = undefined
       fs.renameSync(temp, storePath)
-    } catch (error) {
-      log(JSON.stringify({ lane: 'eac-auth', fault: `user store write failed: ${String(error?.message ?? error).slice(0, 120)}` }))
+      // POSIX directory fsync makes the rename durable across a host crash.
+      if (process.platform !== 'win32') {
+        const dir = fs.openSync(path.dirname(storePath), 'r')
+        try { fs.fsyncSync(dir) } finally { fs.closeSync(dir) }
+      }
+      dirty = false
+      maintenanceDirty = false
+      if (maintenanceTimer !== null) clearTimeout(maintenanceTimer)
+      maintenanceTimer = null
+      return true
+    } catch {
+      dirty = true
+      log(JSON.stringify({ lane: 'eac-auth', fault: 'user store write failed' }))
+      return false
+    } finally {
+      if (fd !== undefined) { try { fs.closeSync(fd) } catch {} }
+      try { fs.unlinkSync(temp) } catch {}
     }
+  }
+
+  // Routine check timestamps/errors can be coalesced. Credentials, pending
+  // delivery, logout and changed access verdicts still use durable save().
+  function scheduleMaintenanceSave() {
+    if (closed || storeFault) return
+    maintenanceDirty = true
+    if (maintenanceTimer !== null) return
+    maintenanceTimer = setTimeout(() => {
+      maintenanceTimer = null
+      if (!closed && maintenanceDirty && !save()) scheduleMaintenanceSave()
+    }, 5000)
+    maintenanceTimer.unref?.()
   }
 
   // ── GitHub token at rest ────────────────────────────────────────────────────
@@ -336,22 +405,167 @@ export function createAuthGate(env = {}, options = {}) {
     'x-github-api-version': '2022-11-28',
   })
 
+  async function githubRequest(url, options, interactive = false) {
+    if (closed) throw new Error('authorization gate closed')
+    const controller = new AbortController()
+    let timeout
+    requests.add(controller)
+    const send = () => {
+      timeout = setTimeout(() => controller.abort(), 30_000)
+      timeout.unref?.()
+      return impl(url, { ...options, signal: controller.signal })
+    }
+    try {
+      return url === GITHUB_TOKEN_URL
+        ? await oauth.run(send, { interactive, signal: controller.signal })
+        : await send()
+    }
+    finally { clearTimeout(timeout); requests.delete(controller) }
+  }
+
+  function tokenFields(body, startedAt, requireRefresh = false) {
+    if (typeof body?.access_token !== 'string' || body.access_token === '') return null
+    const seconds = value => Number.isSafeInteger(value) && value > 0 && value <= Math.floor((Number.MAX_SAFE_INTEGER - startedAt) / 1000)
+    const hasRefresh = typeof body.refresh_token === 'string' && body.refresh_token !== ''
+    if ((requireRefresh || hasRefresh) && (!hasRefresh || !seconds(body.expires_in) || !seconds(body.refresh_token_expires_in))) return null
+    if (body.expires_in !== undefined && !seconds(body.expires_in)) return null
+    return {
+      ghToken: encryptGh(body.access_token),
+      ghRefreshToken: hasRefresh ? encryptGh(body.refresh_token) : null,
+      ghExpiresAt: seconds(body.expires_in) ? startedAt + body.expires_in * 1000 : null,
+      ghRefreshExpiresAt: hasRefresh ? startedAt + body.refresh_token_expires_in * 1000 : null,
+      oauthInvalid: false,
+      oauthRetryAt: 0,
+    }
+  }
+
+  const stopped = () => ({ cancelled: true, error: 'authorization operation cancelled' })
+  const unavailable = (message, retryAt) => ({ error: message, ...(Number.isFinite(retryAt) ? { retryAt } : {}) })
+  const invalid = () => ({ fatal: true, error: 'github authorization is no longer valid' })
+  const unreadable = () => ({ localFault: true, error: 'stored github authorization is unreadable' })
+
+  async function rotate(row, isCurrent) {
+    if (closed || !isCurrent()) return stopped()
+    if (dirty && !save()) return unavailable('github authorization storage unavailable')
+    if (row.oauthInvalid) return invalid()
+    if ((row.oauthRetryAt ?? 0) > now()) return unavailable('github authorization retry deferred')
+    const refresh = decryptGh(row.ghRefreshToken)
+    if (row.ghRefreshToken != null && refresh === null) return unreadable()
+    if (refresh === null || (Number.isFinite(row.ghRefreshExpiresAt) && row.ghRefreshExpiresAt <= now())) {
+      row.oauthInvalid = true
+      save()
+      return invalid()
+    }
+    const flightKey = sha256hex(refresh)
+    let flight = refreshFlights.get(flightKey)
+    if (flight === undefined) {
+      flight = (async () => {
+        const startedAt = now()
+        try {
+          const response = await githubRequest(GITHUB_TOKEN_URL, {
+            method: 'POST',
+            headers: { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'eac-gateway' },
+            body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, grant_type: 'refresh_token', refresh_token: refresh }),
+          })
+          const body = await response.json().catch(() => null)
+          // Transport/server/rate errors outrank an untrusted body. Client
+          // configuration errors are operational failures, not user revocation.
+          if (response.status === 408 || response.status === 429 || response.status >= 500) return unavailable('github refresh temporarily unavailable')
+          if (['bad_refresh_token', 'invalid_grant', 'expired_token'].includes(body?.error)) return invalid()
+          if (!response.ok || body?.error) return unavailable('github refresh rejected; check service configuration')
+          const fields = tokenFields(body, startedAt, true)
+          return fields === null ? unavailable('github refresh returned an invalid response') : { fields }
+        } catch (error) {
+          return unavailable(error instanceof OAuthDeferred ? 'github refresh temporarily deferred' : 'github refresh temporarily unreachable', error.retryAt)
+        }
+      })()
+      refreshFlights.set(flightKey, flight)
+      // Delete only this flight, never a successor.
+      void flight.finally(() => { if (refreshFlights.get(flightKey) === flight) refreshFlights.delete(flightKey) })
+    }
+    const result = await flight
+    if (closed || !isCurrent()) return stopped()
+    if (result.fields) {
+      Object.assign(row, result.fields)
+      // Keep the newly rotated pair in memory on write failure. Do not repeat
+      // the spent refresh token; a later operation retries persistence first.
+      if (!save()) return unavailable('github authorization storage unavailable')
+      return { token: decryptGh(row.ghToken) }
+    }
+    if (result.fatal) row.oauthInvalid = true
+    else row.oauthRetryAt = Math.max(now() + OAUTH_RETRY_MS, result.retryAt ?? 0)
+    if (result.fatal) save()
+    else scheduleMaintenanceSave()
+    return result
+  }
+
+  async function authorizedStar(row, isCurrent) {
+    if (closed || !isCurrent()) return stopped()
+    if (dirty && !save()) return unavailable('github authorization storage unavailable')
+    if (row.oauthInvalid) return invalid()
+    if ((row.oauthRetryAt ?? 0) > now()) return unavailable('github authorization retry deferred')
+    let token = decryptGh(row.ghToken)
+    if (token === null) return unreadable()
+    let rotated = false
+    if (Number.isFinite(row.ghExpiresAt) && row.ghExpiresAt <= now() + REFRESH_SKEW_MS) {
+      // Older expiring rows may have no refresh token. A still-valid access
+      // token remains usable; expiry or a 401 then requires a new login.
+      if (row.ghRefreshToken || row.ghExpiresAt <= now()) {
+        const result = await rotate(row, isCurrent)
+        if (!result.token) return result
+        token = result.token
+        rotated = true
+      }
+    }
+    let verdict = await checkStar(token)
+    if (closed || !isCurrent()) return stopped()
+    if (verdict.fatal && !rotated && row.ghRefreshToken) {
+      const result = await rotate(row, isCurrent)
+      if (!result.token) return result
+      verdict = await checkStar(result.token)
+      if (closed || !isCurrent()) return stopped()
+    }
+    // One initial request, at most one rotation and one replay; never recurse.
+    if (verdict.fatal) { row.oauthInvalid = true; save() }
+    return verdict
+  }
+
+  function starSingleFlight(row, isCurrent) {
+    let flight = checkFlights.get(row)
+    if (flight === undefined) {
+      flight = authorizedStar(row, isCurrent)
+      checkFlights.set(row, flight)
+      void flight.finally(() => { if (checkFlights.get(row) === flight) checkFlights.delete(row) })
+    }
+    return flight
+  }
+
   async function exchangeCode(code, redirectUri) {
-    const response = await impl(GITHUB_TOKEN_URL, {
+    const startedAt = now()
+    let response = null
+    let lastError = null
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        response = await githubRequest(GITHUB_TOKEN_URL, {
       method: 'POST',
       headers: { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'eac-gateway' },
-      body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, code, redirect_uri: redirectUri }),
-      signal: AbortSignal.timeout(10_000),
-    })
-    const body = await response.json().catch(() => null)
-    if (!response.ok || typeof body?.access_token !== 'string' || body.access_token === '') {
-      throw new Error(`github code exchange failed (HTTP ${response.status}${body?.error ? `: ${body.error}` : ''})`)
+          body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, code, redirect_uri: redirectUri }),
+        }, true)
+        break
+      } catch (error) {
+        lastError = error
+        response = null
+      }
     }
-    return body.access_token
+    if (response === null) throw lastError ?? new Error('github code exchange failed: transport')
+    const body = await response.json().catch(() => null)
+    const fields = tokenFields(body, startedAt)
+    if (!response.ok || body?.error || fields === null) throw new Error('github code exchange failed: http=' + response.status + ' err=' + String(body?.error ?? 'none') + ' desc=' + String(body?.error_description ?? '').slice(0, 80))
+    return fields
   }
 
   async function fetchGithubUser(token) {
-    const response = await impl(`${GITHUB_API}/user`, { headers: githubHeaders(token), signal: AbortSignal.timeout(10_000) })
+    const response = await githubRequest(`${GITHUB_API}/user`, { headers: githubHeaders(token) })
     if (!response.ok) throw new Error(`github user lookup failed (HTTP ${response.status})`)
     const body = await response.json()
     if (!Number.isFinite(body?.id)) throw new Error('github user lookup returned no id')
@@ -363,13 +577,13 @@ export function createAuthGate(env = {}, options = {}) {
    * take access away from a user who may well still be starred. */
   async function checkStar(token) {
     try {
-      const response = await impl(`${GITHUB_API}/user/starred/${starRepo}`, { headers: githubHeaders(token), signal: AbortSignal.timeout(10_000) })
+      const response = await githubRequest(`${GITHUB_API}/user/starred/${starRepo}`, { headers: githubHeaders(token) })
       if (response.status === 204) return { starred: true }
       if (response.status === 404) return { starred: false }
       if (response.status === 401) return { fatal: true, error: 'github authorization is no longer valid' }
       return { error: `github answered HTTP ${response.status}` }
     } catch (error) {
-      return { error: `github unreachable: ${String(error?.message ?? error).slice(0, 100)}` }
+      return { error: 'github temporarily unreachable' }
     }
   }
 
@@ -380,7 +594,6 @@ export function createAuthGate(env = {}, options = {}) {
     user.tokens = { ...(user.tokens ?? {}), [hash]: { created: now(), lastSeen: now() } }
     store.users[githubId] = user
     rebuildIndex()
-    save()
     return token
   }
 
@@ -404,21 +617,48 @@ export function createAuthGate(env = {}, options = {}) {
     return true
   }
 
-  async function recheckUser(githubId, user, { force = false } = {}) {
-    if (!force && now() - (user.lastCheck ?? 0) < recheckMs) return
-    const gh = decryptGh(user.ghToken)
-    if (gh === null) {
-      user.lastCheckError = 'stored github authorization is unreadable'
-      save()
+  function recheckDue(user) {
+    if ((user.oauthRetryAt ?? 0) > 0) return now() >= user.oauthRetryAt
+    return now() - (user.lastCheck ?? 0) >= recheckMs
+  }
+
+  function recheckUser(githubId, user, options = {}) {
+    if (user === undefined) return Promise.resolve()
+    const existing = recheckFlights.get(user)
+    if (existing !== undefined) return existing
+    const flight = runUserRecheck(githubId, user, options)
+    recheckFlights.set(user, flight)
+    const release = () => { if (recheckFlights.get(user) === flight) recheckFlights.delete(user) }
+    void flight.then(release, release)
+    return flight
+  }
+
+  async function runUserRecheck(githubId, user, { force = false } = {}) {
+    if (closed || storeFault || user === undefined || store.users[githubId] !== user) return
+    // Durability recovery must not wait for the network retry cooldown.
+    if (dirty && !save()) return
+    // Even forced calls cannot extend or bypass an existing retry deadline.
+    if ((user.oauthRetryAt ?? 0) > now()) return
+    if (!force && !recheckDue(user)) return
+    const isCurrent = () => store.users[githubId] === user
+    const previousStarred = user.starred
+    const verdict = await starSingleFlight(user, isCurrent)
+    if (closed || !isCurrent() || verdict.cancelled) return
+    if (verdict.localFault) {
+      // Match baseline: local ciphertext/key trouble is not a GitHub verdict.
+      user.lastCheckError = verdict.error
+      user.oauthRetryAt = now() + OAUTH_RETRY_MS
+      scheduleMaintenanceSave()
       return
     }
-    const verdict = await checkStar(gh)
     user.lastCheck = now()
+    // lastCheck records the attempt; retry eligibility is independently driven
+    // by oauthRetryAt in check(), the sweep, and this non-forced entry point.
+    user.oauthRetryAt = verdict.error !== undefined && !verdict.fatal && !verdict.localFault
+      ? Math.max(now() + OAUTH_RETRY_MS, verdict.retryAt ?? 0) : 0
     if (verdict.error !== undefined) {
       user.lastCheckError = verdict.error
       if (verdict.fatal === true) {
-        // The user revoked the app on GitHub's side: we can never verify the
-        // star again, so access ends until they sign in again.
         user.starred = false
         user.revokedReason = 'github authorization revoked'
       }
@@ -428,21 +668,44 @@ export function createAuthGate(env = {}, options = {}) {
       if (user.starred) delete user.revokedReason
       else user.revokedReason = 'star removed'
     }
-    save()
+    if (user.starred !== previousStarred || verdict.fatal) save()
+    else scheduleMaintenanceSave()
   }
 
   /** One sweep over users whose verdict is older than the window. Sequential
    * with a small gap — a handful of users per cycle, well inside the API's
    * authenticated quota, and never a burst that looks like abuse. */
-  async function recheckAll() {
+  function recheckAll() {
+    if (recheckSweep !== null) return recheckSweep
+    const flight = runRecheckSweep()
+    recheckSweep = flight
+    const release = () => { if (recheckSweep === flight) recheckSweep = null }
+    void flight.then(release, release)
+    return flight
+  }
+
+  async function runRecheckSweep() {
+    if (closed || storeFault) return
+    sweepPending()
     for (const [id, user] of Object.entries(store.users)) {
-      if (now() - (user.lastCheck ?? 0) < recheckMs) continue
+      if (closed) break
+      // Do not spend scarce token exchanges refreshing expired, idle accounts.
+      // A returning user's first request still triggers the normal recheck.
+      if (Number.isFinite(user.ghExpiresAt) && user.ghExpiresAt <= now() + REFRESH_SKEW_MS
+        && !Object.values(user.tokens ?? {}).some(token => (token.lastSeen ?? 0) > now() - 3_600_000)) continue
+      if (oauth.snapshot().retryAt > now()) break
+      if (!recheckDue(user)) continue
       await recheckUser(id, user)
-      await new Promise(resolve => { const t = setTimeout(resolve, 250); t.unref?.() })
+      await new Promise(resolve => setTimeout(resolve, 250))
     }
   }
 
-  const timer = setInterval(() => { recheckAll().catch(() => {}) }, Math.min(30 * 60_000, Math.max(60_000, Math.floor(recheckMs / 2))))
+  // The sweep checks eligibility only; healthy users retain their normal
+  // recheck interval. Idle users with transient failures retry on the next
+  // minute tick after cooldown, rather than waiting another 12 hours.
+  const scheduleInterval = options.setIntervalImpl ?? setInterval
+  const cancelInterval = options.clearIntervalImpl ?? clearInterval
+  const timer = scheduleInterval(() => recheckAll().catch(() => {}), OAUTH_RETRY_MS)
   timer.unref?.()
 
   // ── per-request verdict ────────────────────────────────────────────────────
@@ -451,6 +714,8 @@ export function createAuthGate(env = {}, options = {}) {
    * @returns {{ok: boolean, required: boolean, reason?: string, login?: string, user?: object}}
    */
   function check(rawToken) {
+    if (closed) return { ok: false, required: enforcement, reason: 'closed', githubId: null }
+    if (storeFault) return { ok: false, required: true, reason: 'store_unavailable', githubId: null }
     if (!enforcement) {
       // Compatibility window: nothing is refused, but a presented token is
       // still resolved so the dashboard can tell who is already onboard.
@@ -466,7 +731,7 @@ export function createAuthGate(env = {}, options = {}) {
     }
     // Decide on the stored verdict; a stale one triggers a background refresh
     // rather than a wait, and a failed refresh never takes access away.
-    if (now() - (user.lastCheck ?? 0) > recheckMs) void recheckUser(found.githubId, user).catch(() => {})
+    if (recheckDue(user)) void recheckUser(found.githubId, user).catch(() => {})
     return { ok: true, required: true, user, login: user.login, githubId: found.githubId }
   }
 
@@ -475,12 +740,14 @@ export function createAuthGate(env = {}, options = {}) {
     return {
       authorized: users.filter(u => u.starred === true).length,
       known: users.length,
+      storageHealthy: !storeFault,
       unstarred: users.filter(u => u.starred !== true).length,
       pending: Object.keys(store.pending).length,
       required: enforcement,
       configured,
       repo: starRepo,
       recheckHours,
+      oauth: oauth.snapshot(),
     }
   }
 
@@ -489,8 +756,8 @@ export function createAuthGate(env = {}, options = {}) {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
     res.end(JSON.stringify(payload))
   }
-  const page = (res, status, title, body) => {
-    res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+  const page = (res, status, title, body, headers = {}) => {
+    res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...headers })
     res.end(htmlPage(title, body))
   }
 
@@ -526,6 +793,9 @@ export function createAuthGate(env = {}, options = {}) {
     for (const [link, entry] of Object.entries(store.pending)) {
       if ((entry?.exp ?? 0) < t) { delete store.pending[link]; dropped = true }
     }
+    for (const [id, entry] of Object.entries(store.tickets)) {
+      if ((entry?.exp ?? 0) < t) { delete store.tickets[id]; dropped = true }
+    }
     if (dropped && persist) save()
     return dropped
   }
@@ -541,7 +811,7 @@ export function createAuthGate(env = {}, options = {}) {
     sweepPending(false)
     const { token, ...rest } = entry
     store.pending[link] = { ...rest, ...(token === undefined ? {} : { token: encryptGh(token) }), exp: now() + PENDING_TTL_MS }
-    save()
+    return save()
   }
 
   function pendingEntry(link) {
@@ -560,16 +830,19 @@ export function createAuthGate(env = {}, options = {}) {
   }
 
   function grant(link, githubUser, ghToken) {
-    const user = store.users[githubUser.id] ?? { created: now(), tokens: {} }
+    if (closed) throw new Error('authorization gate closed')
+    // Replace the row so an older in-flight recheck cannot overwrite this login.
+    const previous = store.users[githubUser.id]
+    const user = { ...(previous ?? { created: now(), tokens: {} }), tokens: { ...(previous?.tokens ?? {}) } }
     user.login = githubUser.login
     user.avatar = githubUser.avatar
-    user.ghToken = encryptGh(ghToken)
+    Object.assign(user, ghToken)
     user.starred = true
     user.lastCheck = now()
     user.lastCheckError = null
     delete user.revokedReason
     const token = mintToken(githubUser.id, user)
-    rememberPending(link, { status: 'ok', token, login: githubUser.login, avatar: githubUser.avatar })
+    if (!rememberPending(link, { status: 'ok', token, login: githubUser.login, avatar: githubUser.avatar })) throw new Error('authorization storage unavailable')
     return token
   }
 
@@ -582,11 +855,14 @@ export function createAuthGate(env = {}, options = {}) {
   function handle(req, res, url) {
     const route = url.pathname.startsWith(prefix + '/auth') ? url.pathname.slice(prefix.length) : url.pathname
     if (!route.startsWith('/auth/')) return false
+    if (closed) return json(res, 503, { error: { message: 'authorization gate closed' } }), true
+    if (storeFault) return json(res, 503, { error: { message: 'authorization storage unavailable' } }), true
     if (rateLimited(req)) { json(res, 429, { error: { message: 'too many authorization attempts; retry later' } }); return true }
 
     if (req.method === 'GET' && route === '/auth/poll') {
       const link = url.searchParams.get('link') ?? ''
       if (!LINK_PATTERN.test(link)) return json(res, 400, { error: { message: 'bad link code' } }), true
+      if (dirty && !save()) return json(res, 503, { error: { message: 'authorization storage unavailable' } }), true
       const entry = pendingEntry(link)
       // Unknown or swept: the link was never opened, or its window has passed.
       // Telling the plugin apart from "not finished yet" lets it stop polling
@@ -661,7 +937,7 @@ export function createAuthGate(env = {}, options = {}) {
       const authorize = new URL(GITHUB_AUTHORIZE)
       authorize.searchParams.set('client_id', clientId)
       authorize.searchParams.set('redirect_uri', callbackUrl(req))
-      authorize.searchParams.set('scope', 'read:user')
+      authorize.searchParams.set('scope', 'read:user offline_access')
       authorize.searchParams.set('state', state)
       res.writeHead(302, { location: authorize.toString(), 'cache-control': 'no-store' })
       return res.end(), true
@@ -675,41 +951,69 @@ export function createAuthGate(env = {}, options = {}) {
       }
       const link = String(state.link ?? '')
       if (!LINK_PATTERN.test(link)) return page(res, 400, '链接无效', '<p>登录链接格式不正确，请重新发起登录。</p>'), true
-      return void (async () => {
-        try {
-          const ghToken = await exchangeCode(code, callbackUrl(req))
-          const githubUser = await fetchGithubUser(ghToken)
-          const verdict = await checkStar(ghToken)
-          if (verdict.error !== undefined && verdict.fatal !== true) {
-            return page(res, 502, 'GitHub 暂时不可用', `<p>无法确认 star 状态（${escapeHtml(verdict.error)}），请稍后重试。</p>`)
+      const completed = pendingEntry(link)
+      if (completed?.status === 'ok') return page(res, 200, '✅ 授权成功，请返回应用', '<p>本次授权已完成，请返回插件，无需重复登录。</p>'), true
+      const flightKey = sha256hex(`${link}\0${code}`)
+      let flight = callbackFlights.get(flightKey)
+      if (flight === undefined) {
+        if (callbackFlights.size >= 256) return page(res, 503, '登录请求较多', '<p>请稍后从插件重新发起登录，现有授权不受影响。</p>', { 'retry-after': '30' }), true
+        flight = (async () => {
+          let stage = 'exchange'
+          try {
+            const ghToken = await exchangeCode(code, callbackUrl(req))
+            stage = 'user'
+            const githubUser = await fetchGithubUser(decryptGh(ghToken.ghToken))
+            stage = 'star'
+            const verdict = await checkStar(decryptGh(ghToken.ghToken))
+            if (closed) return { status: 503, title: '授权失败', body: '<p>授权服务已关闭，请重新登录。</p>' }
+            if (verdict.fatal) throw new Error('github authorization is no longer valid')
+            if (verdict.error !== undefined) return { status: 502, title: 'GitHub 暂时不可用', body: '<p>暂时无法确认 Star 状态，请稍后重新发起登录。</p>' }
+            stage = 'storage'
+            if (verdict.starred !== true) {
+              const ticket = crypto.randomBytes(24).toString('base64url')
+              store.tickets[sha256hex(ticket)] = { link, login: githubUser.login, ...ghToken, githubId: githubUser.id, avatar: githubUser.avatar, exp: now() + TICKET_TTL_MS }
+              if (!rememberPending(link, { status: 'unstarred', login: githubUser.login })) throw new Error('authorization storage unavailable')
+              return { status: 200, title: '还差一步：给仓库点个 Star', body:
+                `<p>已用 GitHub 账号 <code>${escapeHtml(githubUser.login)}</code> 登录成功，但还没有 star 仓库。</p>
+                 <a class="btn" href="${starLink()}" target="_blank" rel="noreferrer">⭐ 去 Star</a>
+                 <a class="btn alt" href="${prefix}/auth/github/recheck?t=${ticket}">我已 star，重新检查</a>` }
+            }
+            grant(link, githubUser, ghToken)
+            return { status: 200, title: '✅ 授权成功，请返回应用', body:
+              `<p>GitHub 账号 <code>${escapeHtml(githubUser.login)}</code> 已登录，且已 star 仓库。</p><p>插件会在几秒内自动完成授权，现在可以关闭这个页面并回到应用。</p>` }
+          } catch (error) {
+            const deferred = error instanceof OAuthDeferred
+            const seconds = deferred ? Math.max(1, Math.ceil((error.retryAt - now()) / 1000)) : null
+            log(JSON.stringify({ lane: 'eac-auth', fault: deferred ? 'oauth callback deferred' : 'oauth callback failed', stage, detail: String(error?.message ?? '').slice(0, 160), reason: deferred ? error.reason : 'upstream_or_storage', ...(seconds ? { retryAfterSeconds: seconds } : {}) }))
+            return { status: deferred ? 503 : 502, title: deferred ? 'GitHub 授权暂时繁忙' : '授权失败', body: deferred
+              ? `<p>GitHub 暂时限制了登录请求，现有用户授权不受影响。</p><p>请等待约 ${seconds} 秒后再试；若登录链接过期，请从插件重新发起登录。</p><a class="btn" href="${escapeHtml(url.pathname + url.search)}">等待后重试本次授权</a>`
+              : '<p>授权服务暂时不可用，请回到插件设置页重新发起登录。</p>', ...(seconds ? { headers: { 'retry-after': String(seconds) } } : {}) }
           }
-          if (verdict.starred !== true) {
-            const ticket = crypto.randomBytes(24).toString('base64url')
-            tickets.set(ticket, { link, login: githubUser.login, gh: ghToken, githubId: githubUser.id, avatar: githubUser.avatar, exp: now() + TICKET_TTL_MS })
-            rememberPending(link, { status: 'unstarred', login: githubUser.login })
-            return page(res, 200, '还差一步：给仓库点个 Star',
-              `<p>已用 GitHub 账号 <code>${escapeHtml(githubUser.login)}</code> 登录成功，但还没有 star 仓库。</p>
-               <p>请先点下面的按钮去 star，然后回来点「我已 star，重新检查」——不需要重新登录。</p>
-               <a class="btn" href="${starLink()}" target="_blank" rel="noreferrer">⭐ 去 Star</a>
-               <a class="btn alt" href="${prefix}/auth/github/recheck?t=${ticket}">我已 star，重新检查</a>`)
-          }
-          grant(link, githubUser, ghToken)
-          return page(res, 200, '✅ 授权成功，请返回应用',
-            `<p>GitHub 账号 <code>${escapeHtml(githubUser.login)}</code> 已登录，且已 star 仓库。</p>
-             <p>插件会在几秒内自动完成授权，现在可以关闭这个页面并回到应用。</p>`)
-        } catch (error) {
-          return page(res, 502, '授权失败', `<p>${escapeHtml(String(error?.message ?? error).slice(0, 200))}</p><p>请回到插件设置页重新发起登录。</p>`)
-        }
-      })(), true
+        })()
+        callbackFlights.set(flightKey, flight)
+        const release = () => { if (callbackFlights.get(flightKey) === flight) callbackFlights.delete(flightKey) }
+        void flight.then(release, release)
+      }
+      void flight.then(result => { if (!res.destroyed) page(res, result.status, result.title, result.body, result.headers) })
+      return true
     }
 
     if (req.method === 'GET' && route === '/auth/github/recheck') {
-      const ticket = tickets.get(url.searchParams.get('t') ?? '')
+      const ticketId = sha256hex(url.searchParams.get('t') ?? '')
+      const ticket = store.tickets[ticketId]
       if (ticket === undefined || ticket.exp < now()) {
         return page(res, 400, '检查链接已过期', '<p>请回到插件设置页重新发起登录。</p>'), true
       }
       return void (async () => {
-        const verdict = await checkStar(ticket.gh)
+        const isCurrent = () => store.tickets[ticketId] === ticket && ticket.exp >= now()
+        const verdict = await starSingleFlight(ticket, isCurrent)
+        if (closed || !isCurrent() || verdict.cancelled) return page(res, 400, '检查链接已过期', '<p>请回到插件设置页重新发起登录。</p>')
+        if (verdict.fatal) {
+          delete store.tickets[ticketId]
+          delete store.pending[ticket.link]
+          save()
+          return page(res, 401, '授权已过期', '<p>请回到插件设置页重新发起登录。</p>')
+        }
         if (verdict.error !== undefined && verdict.fatal !== true) {
           return page(res, 502, 'GitHub 暂时不可用', `<p>无法确认 star 状态（${escapeHtml(verdict.error)}），请稍后再试。</p>`)
         }
@@ -719,11 +1023,11 @@ export function createAuthGate(env = {}, options = {}) {
              <a class="btn" href="${starLink()}" target="_blank" rel="noreferrer">⭐ 去 Star</a>
              <a class="btn alt" href="${prefix}/auth/github/recheck?t=${url.searchParams.get('t')}">再检查一次</a>`)
         }
-        tickets.delete(url.searchParams.get('t'))
-        grant(ticket.link, { id: ticket.githubId, login: ticket.login, avatar: ticket.avatar }, ticket.gh)
+        delete store.tickets[ticketId]
+        grant(ticket.link, { id: ticket.githubId, login: ticket.login, avatar: ticket.avatar }, { ghToken: ticket.ghToken, ghRefreshToken: ticket.ghRefreshToken, ghExpiresAt: ticket.ghExpiresAt, ghRefreshExpiresAt: ticket.ghRefreshExpiresAt, oauthInvalid: false, oauthRetryAt: 0 })
         return page(res, 200, '✅ 已确认 Star，授权成功',
           `<p>账号 <code>${escapeHtml(ticket.login)}</code> 已 star 仓库，插件会在几秒内自动完成授权，可以关闭这个页面了。</p>`)
-      })(), true
+      })().catch(() => page(res, 503, '授权失败', '<p>授权服务暂时不可用，请稍后再试。</p>')), true
     }
 
     return json(res, 404, { error: { message: 'not found' } }), true
@@ -748,6 +1052,16 @@ export function createAuthGate(env = {}, options = {}) {
     recheckUser: (githubId, force = true) => recheckUser(githubId, store.users[githubId], { force }),
     /** Test seam: inspect the store without touching the file. */
     snapshot: () => JSON.parse(JSON.stringify(store)),
-    close() { clearInterval(timer) },
+    close() {
+      if (closed) return
+      // Best effort final persistence; callers must await ongoing operations
+      // before a graceful replacement to avoid losing a GitHub rotation reply.
+      if (dirty || maintenanceDirty) save()
+      if (maintenanceTimer !== null) clearTimeout(maintenanceTimer)
+      maintenanceTimer = null
+      closed = true
+      cancelInterval(timer)
+      for (const controller of requests) controller.abort()
+    },
   }
 }
