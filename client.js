@@ -148,7 +148,7 @@ window.__ModuleLoader__.load({
         'eac.saveFailed': '授权已完成，但本机无法保存登录记录。请检查 DSH_HOME 目录权限；修复后将自动重试。',
         'eac.cancel': '取消此次登录',
         'eac.cancelFailed': '无法确认取消登录，请稍后重试。',
-        'eac.pillUnverified': '网关暂不可达',
+        'eac.pillUnverified': '暂时无法核验',
         'eac.intro': 'EAC 渠道的对话在服务器侧校验授权：用 GitHub 登录，并给 {repo} 点一个 Star，即可解锁。登录在浏览器里完成，无需复制粘贴；取消 Star 后授权会自动失效。',
         'eac.login': '使用 GitHub 登录',
         'eac.starting': '正在打开浏览器…',
@@ -1304,7 +1304,7 @@ window.__ModuleLoader__.load({
         'eac.saveFailed': 'Authorization completed, but this machine could not save it. Check DSH_HOME permissions; collection will retry automatically.',
         'eac.cancel': 'Cancel this sign-in',
         'eac.cancelFailed': 'Could not confirm cancellation. Please try again.',
-        'eac.pillUnverified': 'gateway unreachable',
+        'eac.pillUnverified': 'Temporarily unable to verify',
         'eac.intro': 'EAC turns are checked server-side: sign in with GitHub and star {repo} to unlock them. The browser does the work — nothing to paste — and removing the star revokes access automatically.',
         'eac.login': 'Sign in with GitHub',
         'eac.starting': 'Opening the browser…',
@@ -4544,8 +4544,8 @@ window.__ModuleLoader__.load({
         })
       }
       // 只有拿到过明确判定（网关答过 /eac/status）且未授权时才上锁：状态未知
-      // 不该显示一把凭空的锁，网关不可达时本地记录仍算已授权。
-      const locked = auth !== undefined && auth.available === true && auth.authorized !== true
+      // 不该显示一把凭空的锁；核验失败时沿用上次明确判定。
+      const locked = auth?.available === true && auth.authorized === false
       const group = (title, list, hint) => list.length === 0 ? null
         : h('div', { className: 'ofm_sec', style: { gap: 8 } },
           h('div', { className: 'ofm_row' }, h('span', { className: 'ofm_sec_title', style: { fontSize: 12.5 } }, title),
@@ -4781,13 +4781,30 @@ window.__ModuleLoader__.load({
         rememberEacLogin(value)
         setPending(value)
       }
-      const refresh = useCallback(() => {
-        api('/eac/status', { timeout: 20_000 }).then(onAuth).catch(() => onAuth({ available: true, authorized: false, login: '', unverified: true }))
+      const statusRequest = useRef(0)
+      const refresh = useCallback(async () => {
+        const request = ++statusRequest.current
+        let data
+        try { data = await api('/eac/status', { timeout: 20_000 }) } catch { /* keep the last verdict */ }
+        if (request !== statusRequest.current) return
+        if (typeof data?.authorized === 'boolean' && !data.unverified) onAuth(data)
+        else onAuth(previous => ({ ...data, ...previous, authorized: previous?.authorized, unverified: true }))
       }, [onAuth])
+      useEffect(() => {
+        void refresh()
+        const timer = setInterval(refresh, 60_000)
+        return () => { statusRequest.current++; clearInterval(timer) }
+      }, [refresh])
       const latest = useRef(summary)
       latest.current = summary
       const latestT = useRef(t)
       latestT.current = t
+
+      const loginSaved = result => {
+        onAuth({ available: true, authorized: true, local: true, login: result.login ?? '' })
+        void refresh()
+        latest.current?.reload?.()
+      }
 
       // Schedule only after completion: slow gateway responses must not create
       // overlapping collectors. The link survives settings-page remounts.
@@ -4807,7 +4824,7 @@ window.__ModuleLoader__.load({
             if (result.status === 'ok') {
               updatePending(null)
               setNotice(t('eac.done').replace('{login}', result.login ?? ''))
-              refresh(); latest.current?.reload?.()
+              loginSaved(result)
               return
             }
             if (result.status === 'expired') {
@@ -4841,7 +4858,7 @@ window.__ModuleLoader__.load({
           updatePending(null)
           if (result.status === 'ok') {
             setNotice(latestT.current('eac.done').replace('{login}', result.login ?? ''))
-            refresh(); latest.current?.reload?.()
+            loginSaved(result)
           } else setNotice('')
         } catch {
           const t = latestT.current
@@ -4869,11 +4886,23 @@ window.__ModuleLoader__.load({
       const logout = async () => {
         attempt.current++; updatePending(null); setBusy(true)
         try {
-          await post('/eac/logout')
-          refresh(); latest.current?.reload?.()
+          const result = await post('/eac/logout')
+          if (result.ok !== true) throw new Error('logout unconfirmed')
+          onAuth({ available: true, authorized: false, local: false, login: '' })
+          void refresh()
+          latest.current?.reload?.()
         } catch { setNotice(t('eac.startFailed').replace('{reason}', 'unreachable')) } finally { setBusy(false) }
       }
       return { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel }
+    }
+
+    function eacStatusBadges(auth, t) {
+      if (auth === undefined) return h(Pill, null, t('loading'))
+      return h(Fragment, null,
+        typeof auth.authorized === 'boolean'
+          ? h(Pill, { strong: true, tone: auth.authorized ? 'ok' : 'warn' }, auth.authorized ? t('eac.pillOk') : t('eac.pillLocked'))
+          : null,
+        auth.unverified === true ? h(Pill, { tone: 'warn' }, t('eac.pillUnverified')) : null)
     }
 
     function EacAuth(props) {
@@ -4881,15 +4910,12 @@ window.__ModuleLoader__.load({
       const { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel } = eacLogin
 
       if (auth === undefined) return h('p', { className: 'ofm_note' }, t('loading'))
-      if (auth.available !== true) return h('p', { className: 'ofm_note' }, t('eac.noLane'))
+      if (auth.available === false && !auth.unverified) return h('p', { className: 'ofm_note' }, t('eac.noLane'))
       const repo = auth.repo !== undefined && auth.repo !== '' ? auth.repo : 'Ebony-Vinyl/dsh-our-free-model'
       return h(Fragment, null,
         h('div', { className: 'ofm_row' },
-          auth.authorized === true
-            ? h(Pill, { strong: true, tone: 'ok' }, t('eac.pillOk'))
-            : h(Pill, { strong: true, tone: 'warn' }, t('eac.pillLocked')),
-          auth.required === true ? h(Pill, { tone: 'err' }, t('eac.pillRequired')) : h(Pill, null, auth.required === false ? t('eac.pillCompat') : t('eac.pillUnknown')),
-          auth.unverified === true ? h(Pill, { tone: 'warn' }, t('eac.pillUnverified')) : null),
+          eacStatusBadges(auth, t),
+          auth.required === true ? h(Pill, { tone: 'err' }, t('eac.pillRequired')) : h(Pill, null, auth.required === false ? t('eac.pillCompat') : t('eac.pillUnknown'))),
         h('p', { className: 'ofm_note' }, t('eac.intro').replace('{repo}', repo)),
         auth.authorized === true
           ? h('div', { className: 'ofm_row' },
@@ -4897,7 +4923,8 @@ window.__ModuleLoader__.load({
             h(Button, { disabled: busy, onClick: refresh }, t('eac.recheck')),
             h(Button, { disabled: busy, onClick: logout }, t('eac.logout')))
           : h('div', { className: 'ofm_row' },
-            h(Button, { kind: 'primary', disabled: busy || pending !== null, onClick: login }, busy ? t('eac.starting') : t('eac.login')),
+            auth.unverified ? h(Button, { disabled: busy, onClick: refresh }, t('eac.recheck')) : null,
+            auth.available === true ? h(Button, { kind: 'primary', disabled: busy || pending !== null, onClick: login }, busy ? t('eac.starting') : t('eac.login')) : null,
             h(StarButton, { t, repo })),
         pending !== null
           ? h('div', { className: 'ofm_callout' },
@@ -8760,15 +8787,6 @@ window.__ModuleLoader__.load({
       // GitHub 授权状态由这一层持有：模型卡的锁标记与 EAC 面板必须看到同一个
       // 判定，登录 / 退出后两边同时更新；60 秒轮询兜住别处（另一台机器）的变动。
       const [eacAuth, setEacAuth] = useState(undefined)
-      useEffect(() => {
-        let alive = true
-        const load = () => api('/eac/status', { timeout: 20_000 })
-          .then(data => { if (alive) setEacAuth(data) })
-          .catch(() => { if (alive) setEacAuth({ available: false, authorized: false, login: '' }) })
-        load()
-        const timer = setInterval(load, 60_000)
-        return () => { alive = false; clearInterval(timer) }
-      }, [])
       // 登录流只有这一份：EAC 面板、页头的未授权按钮、上锁模型卡的「去授权」
       // 共享同一个进行中的会话（同一轮询、同一条提示），见 useEacLogin。
       const eacLogin = useEacLogin({ t, summary, onAuth: setEacAuth })
@@ -10130,8 +10148,7 @@ window.__ModuleLoader__.load({
               h('h2', null, t('eac.title')),
               h('p', { className: 'ofm_pagesub' }, t('eac.sub'))),
             h('div', { className: 'ofm_pills' },
-              h(Pill, { strong: true, tone: eacAuth?.authorized === true ? 'ok' : 'warn' },
-                eacAuth?.authorized === true ? t('eac.pillOk') : t('eac.pillLocked')),
+              eacStatusBadges(eacAuth, t),
               h(Pill, null, `${t('section.models')} ${eacCount}`),
               h(Pill, null, `${t('pref.egress')} ${data.egress?.country ?? data.egress?.ip ?? '—'}`))),
           h('div', { className: 'ofm_tankrow' },
@@ -10146,7 +10163,7 @@ window.__ModuleLoader__.load({
                     `${levelText} · ${t('pool.live')} ${pool.inflight}`),
                 // 未授权时把登录入口放到页头：撞到「没授权」的用户第一眼看到的
                 // 位置就该有钥匙，而不是要先找到下方的授权区。
-                eacAuth?.available === true && eacAuth?.authorized !== true
+                eacAuth?.available === true && eacAuth?.authorized === false
                   ? h(Button, { kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login },
                     eacLogin.busy ? t('eac.starting') : t('eac.login'))
                   : null,

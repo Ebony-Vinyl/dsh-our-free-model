@@ -3,6 +3,17 @@ import crypto from 'node:crypto'
 
 const LINK = /^[A-Za-z0-9_-]{16,64}$/
 
+/** Worker API bases end in /v1; the auth and pool routes share its parent mount. */
+export function eacGatewayRoot(credential) {
+  return credential.base.replace(/\/v1\/*$/, '')
+}
+
+export function eacLoginStartUrl(credential, link, { browser = false } = {}) {
+  const root = eacGatewayRoot(credential)
+  // The system browser lacks the gateway's private CA. Only its first hop uses HTTP.
+  return `${browser ? root.replace(/^https:/, 'http:') : root}/auth/github/start?link=${encodeURIComponent(link)}`
+}
+
 /**
  * A thrown request has a cause worth naming. The wire reason stays one of the
  * known buckets - the client validates it - but the transport code travels
@@ -33,7 +44,7 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
     const cancelled = () => startedGeneration !== generation || controller.signal.aborted || sessions.get(link)?.cancelled === true
     let response, data
     try {
-      const root = credential.base.replace(/\/v1\/?$/, '')
+      const root = eacGatewayRoot(credential)
       response = await fetch(`${root}/auth/poll?link=${encodeURIComponent(link)}&retain=1`, {
         headers: { accept: 'application/json' }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
       })
@@ -55,7 +66,7 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
     // not invalidate the credential already safely stored on this machine.
     if (data.ackRequired === true) {
       try {
-        await fetch(`${credential.base.replace(/\/v1\/?$/, '')}/auth/ack?link=${encodeURIComponent(link)}`, {
+        await fetch(`${eacGatewayRoot(credential)}/auth/ack?link=${encodeURIComponent(link)}`, {
           method: 'POST', headers: { accept: 'application/json', 'x-ofm-user': saved.token },
           signal: AbortSignal.timeout(3000),
         })
@@ -79,7 +90,7 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
         // fetch follows redirects by default, so without redirect: 'manual'
         // the 302 becomes a 200 from GitHub and the 302 check below never
         // fires - the host would report gateway-http-200 instead of success.
-        const response = await fetch(`${credential.base.replace(/\/v1\/?$/, '')}/auth/github/start?link=${encodeURIComponent(link)}`, {
+        const response = await fetch(eacLoginStartUrl(credential, link), {
           redirect: 'manual',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
         })
