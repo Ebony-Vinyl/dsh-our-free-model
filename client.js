@@ -756,10 +756,12 @@ window.__ModuleLoader__.load({
         'ext.tabSecurity': '安全',
         'ext.install': '安装',
         'ext.installing': '安装中…',
+        'ext.updating': '更新中…',
         'ext.marketModelFilter': '模型筛选',
         'ext.marketModelFilterSummary': '按模型名称或 ID 的关键词筛选目录。',
         'ext.marketOutputCleanerSummary': '清理工具输出中的 ANSI 控制字符。',
-        'ext.marketNoSummary': '暂无中文说明。可在详情查看用途和权限。',
+        'ext.marketSearchSummary': '搜索网页和新闻，并抓取网页内容。',
+        'ext.marketNoSummary': '暂无中文简介，可在详情核对权限。',
         'ext.marketMaintainers': 'OFM 扩展维护团队',
         'ext.installReadFailure': '未收到安装结果。请重试。',
         'ext.installVerifyFailure': '安装包完整性校验失败，请刷新索引后重试。',
@@ -2102,10 +2104,12 @@ window.__ModuleLoader__.load({
         'ext.tabSecurity': 'Safety',
         'ext.install': 'Install',
         'ext.installing': 'Installing…',
+        'ext.updating': 'Updating…',
         'ext.marketModelFilter': 'Model Filter',
         'ext.marketModelFilterSummary': 'Filter the catalog by keywords in model names or IDs.',
         'ext.marketOutputCleanerSummary': 'Remove ANSI control characters from tool output.',
-        'ext.marketNoSummary': 'No description is available. See details for capabilities and permissions.',
+        'ext.marketSearchSummary': 'Search the web and news, and retrieve page content.',
+        'ext.marketNoSummary': 'No description is available. See details for permissions.',
         'ext.marketMaintainers': 'OFM Extensions maintainers',
         'ext.installReadFailure': 'Installation did not complete. Try again.',
         'ext.installVerifyFailure': 'Package integrity verification failed. Refresh the index and try again.',
@@ -3154,7 +3158,6 @@ window.__ModuleLoader__.load({
 .ofm_kpi:hover .ofm_kpivalue{transition:transform .3s cubic-bezier(.34,1.56,.64,1)}
 .ofm_kpisub{font-size:11px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
 .ofm_kpi.warn .ofm_kpivalue{-webkit-text-fill-color:var(--dsw-alias-state-warning-primary,#f0a441);background:none}
-.ofm_logfailed>summary strong{color:var(--err)}
 .ofm_chanlogo{padding:0;overflow:hidden}
 .ofm_credittotal b{color:var(--dsw-alias-state-success-primary);font-variant-numeric:tabular-nums}
 .ofm_creditbadge{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:600;padding:2px 9px;border-radius:999px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warning-primary,#f0a441) 50%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-warning-primary,#f0a441) 9%,transparent);color:var(--dsw-alias-state-warning-primary,#f0a441);white-space:nowrap}
@@ -3696,13 +3699,19 @@ window.__ModuleLoader__.load({
 .ofm_shell :is(input,textarea,select){max-width:100%}
 /* 扩展市场复用宿主主题令牌。 */
 .ofm_shell .ofm_grid.ofm_extgrid{grid-template-columns:minmax(0,1fr);gap:var(--s-2)}
-.ofm_extcard{border:1px solid var(--line-1);border-radius:var(--r-3);background:var(--bg-2);padding:var(--s-2) var(--s-3)}
+.ofm_extcard{border:1px solid var(--line-1);border-radius:var(--r-3);background:var(--bg-2);padding:var(--s-1) var(--s-3)}
 .ofm_exthead{display:flex;align-items:center;gap:var(--s-3);min-width:0}
+.ofm_extcard .ofm_exthead{display:grid;grid-template-columns:2rem minmax(0,1fr) 6rem}
 .ofm_exttitle{flex:1;min-width:0}
-.ofm_exttitle .ofm_cardhead{justify-content:start;flex-wrap:wrap;column-gap:var(--s-2);row-gap:0}
+.ofm_exttitle .ofm_cardhead{display:grid;grid-template-columns:minmax(0,1fr) 7rem;gap:0 var(--s-2)}
 .ofm_extavatar{flex:none;display:grid;place-items:center;inline-size:32px;block-size:32px;border-radius:var(--r-2);background:var(--bg-3);color:var(--fg-1)}
-.ofm_shell .ofm_extcard .ofm_extname{justify-content:start;min-inline-size:0;padding:0 var(--s-1);margin-inline-start:calc(-1 * var(--s-1));font:var(--type-h3);text-align:start}
-.ofm_extcard .ofm_extblurb{margin:0;color:var(--fg-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ofm_shell .ofm_extcard .ofm_extname{justify-self:start;min-inline-size:0;max-inline-size:100%;padding:0 var(--s-1);margin-inline-start:calc(-1 * var(--s-1));font:var(--type-h3);text-align:start}
+.ofm_extcard :is(.ofm_extname>span,.ofm_extmeta,.ofm_extblurb){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ofm_extcard .ofm_extblurb{margin:0;color:var(--fg-1)}
+@container ofm (width < 560px){
+  .ofm_extcard .ofm_exthead{gap:var(--s-2)}
+  .ofm_exttitle .ofm_cardhead{grid-template-columns:minmax(0,1fr)}
+}
 .ofm_extdetail .ofm_annbody{max-height:none;padding-inline:0}
 .ofm_extdetail .ofm_dialogsurface{scroll-padding-block:var(--s-3)}
 .ofm_extfoot{display:grid;justify-items:end;gap:var(--s-1);flex:none;text-align:end;font:var(--type-label)}
@@ -4273,15 +4282,15 @@ window.__ModuleLoader__.load({
 .ofm_commandempty{display:grid;align-content:center;justify-items:start;gap:var(--s-2);padding:var(--s-4)}
 .ofm_commandempty p{margin:0;font:var(--type-body);color:var(--fg-2)}
 .ofm_shell .ofm_commandfoot{margin:0;padding-block-start:var(--s-2);font:var(--type-label);color:var(--fg-2)}
-.ofm_compactnav{
+.ofm_compactnav{overflow:clip}
+.ofm_compactinner{
   min-inline-size:0;display:grid;gap:var(--s-1);padding:var(--s-2) var(--s-4);
   background:var(--navigation-surface);border-block-end:1px solid var(--line-2);
 }
-.ofm_compactnav{
-  transition:opacity var(--dur-2) var(--ease-ofm),transform var(--dur-2) var(--ease-ofm),display var(--dur-2) allow-discrete
+.ofm_compactnav[hidden]{display:none;position:absolute;inset:100% 0 auto;pointer-events:none}
+@container ofm (width < 840px){
+  .ofm_compactnav[hidden][data-ofm-closing]{display:block}
 }
-.ofm_compactnav[hidden]{display:none;position:absolute;inset:100% 0 auto;opacity:0;transform:translateY(-4px);pointer-events:none}
-@starting-style{.ofm_compactnav:not([hidden]){opacity:0;transform:translateY(-4px)}}
 .ofm_compactspaces{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--s-1)}
 .ofm_shell .ofm_compactspaces button{min-inline-size:0;padding-inline:var(--s-1);gap:var(--s-1);font:var(--type-label);scroll-margin-block-start:var(--s-8)}
 .ofm_compactpages .ofm_navlist{
@@ -4342,6 +4351,9 @@ window.__ModuleLoader__.load({
 .ofm_shell :is(.ofm_atlascontrol,.ofm_input):active:not(:disabled){border-color:var(--accent)}
 .ofm_shell :is(.ofm_atlascontrol,.ofm_input):disabled{cursor:default;opacity:.6}
 .ofm_shell .ofm_atlasbutton[aria-busy=true]{opacity:.75}
+.ofm_shell :is(.ofm_extfoot,.ofm_extdetail) .ofm_atlasbutton[data-variant=primary][aria-busy=true]{
+  background:var(--bg-3);color:var(--fg-0);opacity:1
+}
 .ofm_shell .ofm_seg button:hover:not(:disabled):not([aria-pressed=true]){background:var(--bg-2);color:var(--fg-0)}
 .ofm_shell .ofm_seg button:disabled{cursor:default;opacity:.6}
 .ofm_shell .ofm_setrow .ofm_setrowhint{font:var(--type-compact)}
@@ -4367,9 +4379,9 @@ window.__ModuleLoader__.load({
 .ofm_shell .ofm_nativehead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s-3)}
 .ofm_shell .ofm_nativehead>div{flex:1 1 224px}
 .ofm_shell :is(.ofm_nativehead,.ofm_loghead) p{max-inline-size:60ch;margin:0}
-.ofm_shell .ofm_loghead{display:grid;gap:var(--s-3)}
+.ofm_shell .ofm_loghead,.ofm_shell .ofm_logrecords{display:grid;gap:var(--s-2)}
+.ofm_logintro{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--s-1) var(--s-3)}
 .ofm_shell .ofm_logtools{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2)}
-.ofm_shell .ofm_logrecords{display:grid;gap:var(--s-3);padding-block-start:var(--s-3);border-block-start:1px solid var(--line-2)}
 .ofm_loglist{border-block-start:1px solid var(--line-1)}
 .ofm_logentry{border-block-end:1px solid var(--line-1)}
 .ofm_logentry>summary{
@@ -4381,7 +4393,8 @@ window.__ModuleLoader__.load({
 .ofm_logentry strong{display:block;overflow-wrap:anywhere;font:var(--type-h3)}
 .ofm_logentry time,.ofm_logentry .ofm_note{color:var(--fg-2);font:var(--type-label);font-variant-numeric:tabular-nums}
 .ofm_logentry>summary .ofm_note{text-align:end;white-space:nowrap}
-.ofm_logoutcome{display:block;color:var(--err)}
+.ofm_logoutcome{display:block}
+.ofm_logfailed .ofm_logoutcome{color:var(--err)}
 .ofm_logentry>summary svg{transition:transform var(--dur-2) var(--ease-ofm)}
 .ofm_logentry[open]>summary svg{transform:rotate(90deg)}
 .ofm_logentry dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:var(--s-3);margin:0;padding:var(--s-3) var(--s-2)}
@@ -4504,7 +4517,7 @@ window.__ModuleLoader__.load({
 .ofm_overviewproblem .ofm_pagestate .ofm_atlasbutton,.ofm_resultstate :is(button,a){grid-column:2;margin-block-start:0}
 .ofm_shell .ofm_resultstate>.ofm_diagnostics{grid-column:2}
 .ofm_accesscheck{display:block;margin-block-start:var(--s-1);color:var(--fg-2);font:var(--type-compact)}
-.ofm_ledgermain,.ofm_marketwork{
+.ofm_ledgermain{
   display:grid;gap:var(--s-3);min-inline-size:0;padding:var(--s-3);
   border:1px solid var(--line-2);border-radius:var(--r-3);background:var(--bg-2);
 }
@@ -4515,7 +4528,8 @@ window.__ModuleLoader__.load({
 .ofm_usagefold:not([open]) > :not(summary){display:none}
 .ofm_usagefold[open] > :not(summary){margin-block-end:var(--s-3)}
 .ofm_markettools{display:grid;gap:var(--s-2)}
-.ofm_markettools p{margin:0}
+.ofm_shell[data-page=extensions] .ofm_page:has(>.ofm_markettools){gap:var(--s-3)}
+.ofm_marketwork{display:grid;gap:var(--s-2);min-inline-size:0}
 .ofm_marketwork .ofm_exttoolbar{margin:0;gap:var(--s-2)}
 .ofm_marketwork .ofm_extsearch{flex:1 1 200px;min-inline-size:0}
 .ofm_marketwork select.ofm_atlascontrol{width:auto;max-inline-size:100%}
@@ -8768,10 +8782,11 @@ window.__ModuleLoader__.load({
       const stamp = Number.isFinite(time.getTime()) ? time.toLocaleString(languageTag(t)) : t('atlas.unknown')
       const scalar = (key, value) => [t(key), value]
       const total = fmtInt(entry.inputTokens + entry.outputTokens)
+      const outcome = entry.error ? t('log.failed') : t('log.ok')
       const fields = [
         scalar('chan.titleSingle', entry.provider), scalar('log.account', entry.accountId || '—'),
         [t('log.via'), entry.channel === 'gateway' ? t('log.viaGateway') : t('log.viaDirect')],
-        [t('log.result'), entry.error ? t('log.failed') : t('log.ok')],
+        [t('log.result'), outcome],
         scalar('log.ttft', fmtMs(entry.ttftMs)), scalar('log.speed', fmtTps(entry.tps)),
         scalar('log.input', fmtInt(entry.inputTokens)), scalar('log.output', fmtInt(entry.outputTokens)),
         scalar('log.reasoning', fmtInt(entry.reasoningTokens)), scalar('log.cache', fmtInt(entry.cacheReadTokens)),
@@ -8780,7 +8795,7 @@ window.__ModuleLoader__.load({
         h('summary', null,
           h('span', null, h('strong', null, entry.model), h('time', null, h('span', { className: 'ofm_live' }, t('log.time')), stamp)),
           h('span', { className: 'ofm_note' },
-            entry.error ? h('span', { className: 'ofm_logoutcome' }, t('log.failed')) : null,
+            h('span', { className: 'ofm_logoutcome' }, outcome),
             h('span', { className: 'ofm_live' }, t('log.duration')), fmtMs(entry.durationMs)),
           h('span', { className: 'ofm_note' }, total, ' ', t('atlas.tokenUnit')),
           h(AtlasIcon, { name: 'chevron' })),
@@ -8818,7 +8833,10 @@ window.__ModuleLoader__.load({
       const rows = entries.slice((safePage - 1) * pageSize, safePage * pageSize)
       return h('section', { className: 'ofm_logwork', 'aria-label': t('logs.title'), 'aria-busy': refreshing || undefined },
         h('header', { className: 'ofm_loghead' },
-          h('p', { className: 'ofm_note' }, t('logs.sub')),
+          h('div', { className: 'ofm_logintro' },
+            h('p', { className: 'ofm_note' }, t('logs.sub')),
+            ledger.status === 'ready' && entries.length ? h('p', { className: 'ofm_note' },
+              t('logs.count').replace('{shown}', String(rows.length)).replace('{total}', String(entries.length))) : null),
           h('div', { className: 'ofm_logtools' },
             h('span', { className: 'ofm_note', 'aria-hidden': 'true' }, t('logs.pageSize')),
             h('div', { className: 'ofm_seg', role: 'group', 'aria-label': t('logs.pageSize') }, [10, 20, 50, 100].map(size => h('button', {
@@ -8836,8 +8854,7 @@ window.__ModuleLoader__.load({
         ledger.status === 'loading' ? h(Loading, { t, title: t('loading') }) : null,
         ledger.status === 'ready' ? h('div', { className: 'ofm_logrecords' },
           entries.length === 0 ? h(PageState, { kind: 'empty', compact: true, symbol: 'list', title: t('logs.empty'), detail: t('logs.emptyHint'),
-            action: h(AtlasButton, { variant: 'secondary', onClick: () => navigate('gateway', true) }, t('nav.tab.gateway')) })
-            : h('p', { className: 'ofm_note' }, t('logs.count').replace('{shown}', String(rows.length)).replace('{total}', String(entries.length))),
+            action: h(AtlasButton, { variant: 'secondary', onClick: () => navigate('gateway', true) }, t('nav.tab.gateway')) }) : null,
           rows.length ? h(LogEntries, { t, rows }) : null,
           pages > 1 ? h('div', { className: 'ofm_row' },
             h(Button, { kind: 'ghost', disabled: safePage <= 1, onClick: () => setPage(value => Math.max(1, value - 1)) }, '‹'),
@@ -12183,6 +12200,7 @@ window.__ModuleLoader__.load({
       const catalogPending = useRef(false)
       const shellRef = useRef(null)
       const mainRef = useRef(null)
+      const compactRef = useRef(null), navFrom = useRef(null), endNavMotion = useRef(null)
       const trigger = useRef(null)
       const lastBySpace = useRef({})
       const focusCanvas = useRef(false)
@@ -12307,12 +12325,59 @@ window.__ModuleLoader__.load({
         frame = requestAnimationFrame(restore)
         return () => cancelAnimationFrame(frame)
       }, [route])
+      const moveNavigation = open => {
+        const panel = compactRef.current
+        navFrom.current = {
+          top: mainRef.current.getBoundingClientRect().top,
+          shown: panel.firstElementChild.getBoundingClientRect().bottom - panel.getBoundingClientRect().top,
+        }
+        setNavigationOpen(open)
+      }
+      useLayoutEffect(() => {
+        const from = navFrom.current
+        navFrom.current = null
+        endNavMotion.current?.()
+        const panel = compactRef.current, main = mainRef.current
+        if (!from || !motion || !main.animate) return
+        const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
+        if (preference.matches) return
+        if (!navigationOpen) panel.dataset.ofmClosing = ''
+        const menu = panel.firstElementChild
+        const height = menu.getBoundingClientRect().height
+        const style = getComputedStyle(panel)
+        const duration = parseFloat(style.getPropertyValue('--dur-2'))
+        if (!height || !duration) { delete panel.dataset.ofmClosing; return }
+
+        // Both surfaces share the same motion so the clipped menu ends at the content edge.
+        const shift = from.top - main.getBoundingClientRect().top
+        const options = { duration, easing: style.getPropertyValue('--ease-ofm').trim(), fill: 'both' }
+        const slide = (node, a, b) => node.animate([{ transform: 'translateY(' + a + 'px)' }, { transform: 'translateY(' + b + 'px)' }], options)
+        const animations = [slide(menu, Math.min(height, Math.max(0, from.shown)) - height, navigationOpen ? 0 : -height)]
+        if (shift) {
+          animations.push(slide(main, shift, 0))
+          const notice = shellRef.current.querySelector(':scope > [data-ofm-notice=offline]')
+          if (notice) animations.push(slide(notice, shift, 0))
+        }
+        const onPreference = () => { if (preference.matches) settle() }
+        const settle = () => {
+          endNavMotion.current = null
+          delete panel.dataset.ofmClosing
+          preference.removeEventListener('change', onPreference)
+          animations.forEach(animation => animation.cancel())
+        }
+        endNavMotion.current = settle
+        preference.addEventListener('change', onPreference)
+        void Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
+          if (endNavMotion.current === settle) settle()
+        })
+      }, [navigationOpen, route, motion])
+      useLayoutEffect(() => () => endNavMotion.current?.(), [])
       const navigationTrigger = () => shellRef.current?.querySelector('.ofm_navtoggle button')
       const navigationKeys = event => {
         if (!navigationOpen || event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || overlay) return
         event.preventDefault()
         event.stopPropagation()
-        setNavigationOpen(false)
+        moveNavigation(false)
         navigationTrigger()?.focus({ preventScroll: true })
       }
       const rememberSettings = () => {
@@ -12323,7 +12388,7 @@ window.__ModuleLoader__.load({
         if (!pages.has(id)) return
         if (id === route) {
           if (navigationOpen) {
-            setNavigationOpen(false)
+            moveNavigation(false)
             if (focus) mainRef.current?.focus({ preventScroll: true })
           }
           return
@@ -12560,12 +12625,14 @@ window.__ModuleLoader__.load({
             onNavigation: () => {
               // The inline menu can shift the host scroll position as it opens.
               if (!navigationOpen && route === 'settings') rememberSettings()
-              setNavigationOpen(!navigationOpen)
+              if (navigationOpen) navigationTrigger()?.focus({ preventScroll: true })
+              moveNavigation(!navigationOpen)
             } },
             page.id !== 'settings' ? effectsControl : null),
-          h('div', { className: 'ofm_compactnav', id: navigationId, hidden: !navigationOpen, inert: navigationOpen ? undefined : '' },
-            h(CompactNavigation, { t, spaces, space, activePage: page.id, open: navigationOpen,
-              onNavigate: id => navigate(id, true) }))),
+          h('div', { ref: compactRef, className: 'ofm_compactnav', id: navigationId, hidden: !navigationOpen, inert: !navigationOpen },
+            h('div', { className: 'ofm_compactinner' },
+              h(CompactNavigation, { t, spaces, space, activePage: page.id, open: navigationOpen,
+                onNavigate: id => navigate(id, true) })))),
         transportLost && data && !authStatus && page.id !== 'free' ? h(InlineNotice, { icon: 'offline', tone: 'warn', role: 'status', title: status.label,
           detail: `${t(offline ? 'atlas.offlineHint' : 'atlas.localLostHint')} ${t('atlas.synced')} · ${synced}`, action: reconnectAction,
         }) : null,
@@ -12607,44 +12674,20 @@ window.__ModuleLoader__.load({
             onClose: () => setDisclaimerOpen(null) }) : null)
     }
 
-    /**
-     * The breaker's own banner, and the way out of it.
-     *
-     * The free lane refuses locally while a recorded window is open, and that
-     * refusal is the plugin's idea rather than an error the upstream sent — so
-     * the page has to say so, and has to offer the one action that clears it.
-     * It sits above everything else on this page because a user whose turns all
-     * fail reads the top of the page first, and the previous affordance was
-     * buried in the exits panel and disabled whenever no exit was configured
-     * (`[].every(...)` is `true`), which is exactly the case in which nobody
-     * can clear it.
-     *
-     * `gate.ok !== false` renders nothing: an expired or absent verdict is not
-     * news. The countdown is not a timer that ticks — the page re-reads
-     * `/summary` on the same cadence as the rest of the page, and the release
-     * button reloads it.
-     */
+    /** Surface an active local lane lock and its release action even without a configured exit.
+     * The countdown follows summary refreshes. */
     function LaneLockBanner(props) {
       const { t, summary, busy } = props
-      // `summary` here is the `useAsync` wrapper (`{status, data, error,
-      // reload}`), not the response body — `FreePage` receives both, and the
-      // payload lives under `.data`. Reading `summary.laneGate` therefore always
-      // saw `undefined` and the banner never rendered, which is exactly the
-      // report this fixes: a locked lane with no way to see or clear it.
-      // Accept a bare payload too, so the component is not hostage to its caller.
+      // Accept the useAsync result or a raw summary payload.
       const payload = summary?.data ?? summary
       const gate = payload?.laneGate
       const [pending, setPending] = useState(false)
       const [note, setNote] = useState('')
       if (gate === undefined || gate.ok !== false) return null
-      // Relative wording, deliberately: an absolute clock time invites the user
-      // to compare it against their own clock and timezone, and the interesting
-      // fact is "that was N minutes ago, and it lifts in M minutes".
+      // Show elapsed and remaining time relative to the current read.
       const since = Number.isFinite(gate.since) ? ago(gate.since, t.locale) : '—'
       const until = Number.isFinite(gate.retryAt) ? ago(gate.retryAt, t.locale) : '—'
-      // The upstream's own words, when the verdict recorded any. They are the
-      // only evidence the user has about *why* this exit was refused, and the
-      // summary sentence above is the plugin's paraphrase of it.
+      // Preserve the upstream reason beside the local summary.
       const said = typeof gate.message === 'string' && gate.message.trim() !== '' ? gate.message.trim() : ''
       const release = async () => {
         setPending(true)
@@ -13196,11 +13239,12 @@ window.__ModuleLoader__.load({
         const pending = busyId === plugin.id && busyAction.current === '/extensions/install'
         const issue = installIssues[plugin.id]
         const update = record !== undefined && plugin.updateAvailable === true
+        const waiting = pending ? update ? t('ext.updating') : t('ext.installing') : ''
         const hostHint = plugin.installable === false ? t('ext.requiresHost').replace('{v}', plugin.minHost ?? '') : ''
         const canInstall = hostHint === '' && (record === undefined || update)
         const state = pending ? 'pending' : issue ? 'failed' : update ? 'update' : record ? 'installed' : 'available'
-        const status = pending ? t('ext.installing') : issue ? t('ext.failed') : hostHint || (update ? t('ext.updateAvailable')
-          : record ? record.enabled && record.state !== 'ready' ? t('ext.notRunning') : t('ext.installed') : t('ext.uninstalled'))
+        const status = waiting || (issue ? t('ext.failed') : hostHint || (update ? t('ext.updateAvailable')
+          : record ? record.enabled && record.state !== 'ready' ? t('ext.notRunning') : t('ext.installed') : t('ext.uninstalled')))
         const name = extensionName(t, plugin)
         const summary = extensionSummary(t, plugin)
         const row = h('div', { className: 'ofm_exthead' },
@@ -13208,7 +13252,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ofm_exttitle' },
             h('div', { className: 'ofm_cardhead' },
               h(AtlasButton, { className: 'ofm_extname', title: name, 'aria-label': name + ' · ' + t('ext.detail'), 'aria-haspopup': 'dialog',
-                onClick: event => { detailTrigger.current = event.currentTarget; setDetail(plugin); setDetailOpen(true) } }, name),
+                onClick: event => { detailTrigger.current = event.currentTarget; setDetail(plugin); setDetailOpen(true) } }, h('span', null, name)),
               h('p', { className: 'ofm_extmeta' }, (record ?? plugin).version, ' · ',
                 plugin.type === 'channel' ? t('ext.channel') : t('ext.enhancement'))),
             h('p', { className: 'ofm_note ofm_extblurb', title: summary }, summary)),
@@ -13217,8 +13261,8 @@ window.__ModuleLoader__.load({
               role: 'status', 'data-tone': issue ? 'err' : undefined }, status),
             canInstall ? h(AtlasButton, { variant: 'primary', busy: pending,
               disabled: busyId !== '' && !pending || updatingAll && !pending,
-              onClick: () => void act('/extensions/install', { id: plugin.id }) }, pending ? t('ext.installing')
-              : issue ? t('retry') : update ? t('ext.update') : t('ext.install')) : null))
+              onClick: () => void act('/extensions/install', { id: plugin.id }) },
+              waiting || (issue ? t('retry') : update ? t('ext.update') : t('ext.install'))) : null))
         const shell = {
           key: plugin.id, className: 'ofm_extcard', 'data-ofm-extension-id': plugin.id,
           'data-ofm-install-state': state, 'aria-busy': pending || undefined,
@@ -13420,6 +13464,7 @@ window.__ModuleLoader__.load({
     function extensionSummary(t, plugin) {
       if (plugin.id === 'model-filter') return t('ext.marketModelFilterSummary')
       if (plugin.id === 'output-cleaner') return t('ext.marketOutputCleanerSummary')
+      if (plugin.id === 'tools-search1api') return t('ext.marketSearchSummary')
       return [plugin.summary, plugin.description].find(text => typeof text === 'string' && text.trim() &&
         (t.locale === 'en' || /\p{Script=Han}/u.test(text))) ?? t('ext.marketNoSummary')
     }
@@ -13449,6 +13494,8 @@ window.__ModuleLoader__.load({
         ...(repositoryHost !== '' ? [[t('ext.repository'), repositoryHost]] : []),
       ]
       const canAcquire = (detail.installed !== true || detail.updateAvailable === true) && detail.installable !== false
+      const action = busy ? detail.installed ? t('ext.updating') : t('ext.installing')
+        : issue ? t('retry') : detail.installed ? t('ext.update') : t('ext.install')
       const author = detail.author === 'OFM Extensions maintainers' ? t('ext.marketMaintainers') : detail.author
       return h('div', { 'data-ofm-extension-detail-root': 'true', style: { display: 'contents' } },
         h(Dialog, { t, title: extensionName(t, detail), className: 'ofm_extdetail', motion, trigger, open, onClose, onExited, busy },
@@ -13495,7 +13542,7 @@ window.__ModuleLoader__.load({
             detail.repository && detail.repository !== detail.homepage ? h('a', { className: 'ofm_linkbtn', href: detail.repository, target: '_blank', rel: 'noopener noreferrer' }, t('ext.openRepository')) : null,
             issue ? h('p', { role: 'alert' }, issue) : null,
             canAcquire ? h(AtlasButton, { variant: 'primary', busy, onClick: () => onInstall(detail.id) },
-              busy ? t('ext.installing') : issue ? t('retry') : detail.installed ? t('ext.update') : t('ext.install')) : null,
+              action) : null,
             h(AtlasButton, { onClick: onClose }, t('ext.close')))))
     }
 

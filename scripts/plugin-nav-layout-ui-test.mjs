@@ -340,7 +340,7 @@ async function keyboardMenu() {
   await navigation.locator('[data-ofm-destination]').last().focus()
   await page.keyboard.press('Tab')
   assert.equal(await page.locator(':focus').evaluate(node => !node.closest('.ofm_compactnav')), true)
-  await navigation.evaluate(node => Promise.allSettled(node.getAnimations().map(animation => animation.finished)))
+  await navigation.evaluate(node => Promise.allSettled(node.getAnimations({ subtree: true }).map(animation => animation.finished)))
   const targets = await navigation.getByRole('button').evaluateAll(buttons => buttons.filter(button => button.getClientRects().length)
     .map(button => { const size = button.getBoundingClientRect(); return [size.width, size.height] }))
   assert.ok(targets.every(([width, height]) => width >= 40 && height >= 40), JSON.stringify(targets))
@@ -355,6 +355,66 @@ async function keyboardMenu() {
   await page.keyboard.press('Escape')
   await navigation.waitFor({ state: 'hidden' })
   assert.equal(await toggle.evaluate(node => node === document.activeElement), true)
+}
+
+async function verifyCompactFold() {
+  const sample = (open, leaveHalfway = false, currentPage = false) => page.evaluate(async ({ open, leaveHalfway, currentPage }) => {
+    const toggle = document.querySelector('.ofm_navtoggle button')
+    const panel = document.querySelector('.ofm_compactnav')
+    const menu = panel.firstElementChild
+    const workspace = document.querySelector('#ofm-workspace')
+    const before = workspace.getBoundingClientRect().top
+    if (open) toggle.click()
+    else if (currentPage) panel.querySelector('[aria-current=page]').click()
+    else document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await new Promise(requestAnimationFrame)
+    const animations = [...menu.getAnimations(), ...workspace.getAnimations()]
+    const readFrame = progress => {
+      for (const animation of animations) {
+        animation.pause()
+        animation.currentTime = animation.effect.getComputedTiming().duration * progress
+      }
+      const box = panel.getBoundingClientRect()
+      const content = workspace.getBoundingClientRect().top
+      const menuEdge = Math.max(box.top, Math.min(box.bottom, menu.getBoundingClientRect().bottom))
+      return { content, overlap: menuEdge - content }
+    }
+    const frames = [0, 0.5, leaveHalfway ? 0.5 : 1].map(readFrame)
+    const focusedToggle = document.activeElement === toggle
+    const focusedWorkspace = document.activeElement === workspace
+    if (!leaveHalfway) for (const animation of animations) animation.finish()
+    return { before, frames, animated: animations.length, focusedToggle, focusedWorkspace, inert: panel.inert }
+  }, { open, leaveHalfway, currentPage })
+
+  const start = await sample(true)
+  const end = await sample(false)
+  const expectedDistance = start.frames[2].content - start.before
+  assert.ok(expectedDistance >= 80, 'inline menu reserves room for both navigation levels')
+  for (const [label, fold, direction] of [['open', start, 1], ['close', end, -1]]) {
+    assert.equal(fold.animated, 2)
+    assert.ok(Math.abs(fold.frames[0].content - fold.before) <= 1, label + ' jumped at the first frame')
+    assert.ok(fold.frames.every(frame => frame.overlap <= 1), label + ' covered the page')
+    assert.ok(direction * (fold.frames[1].content - fold.frames[0].content) > 1)
+    assert.ok(direction * (fold.frames[2].content - fold.frames[1].content) > 1)
+  }
+  assert.equal(end.inert, true)
+  assert.equal(end.focusedToggle, true)
+  const halfway = await sample(true, true)
+  const reverse = await sample(false)
+  assert.ok(Math.abs(halfway.frames[1].content - reverse.frames[0].content) <= 1, 'reversing restarts from the rendered position')
+  assert.equal(reverse.focusedToggle, true)
+  await sample(true)
+  const current = await sample(false, false, true)
+  assert.equal(current.animated, 2)
+  assert.ok(Math.abs(current.frames[0].content - current.before) <= 1, 'selecting the current page closes in place')
+  assert.equal(current.focusedWorkspace, true)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  try {
+    assert.equal((await sample(true)).animated, 0)
+    assert.equal((await sample(false)).animated, 0)
+  } finally {
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+  }
 }
 
 async function verifyHostNavigation() {
@@ -425,6 +485,7 @@ async function verifyHostNavigation() {
     const compact = width < 840
     assert.equal(await toggle.isVisible(), compact)
     assert.equal(await page.locator('.ofm_rail').isVisible(), !compact)
+    if (compact) await verifyCompactFold()
     let visited = 0
     for (const [space, expected] of Object.entries(groups)) {
       const menu = compact ? panel : page.locator('.ofm_context')
@@ -436,6 +497,7 @@ async function verifyHostNavigation() {
       }
       await selectSpace()
       if (compact) {
+        await panel.evaluate(node => Promise.allSettled(node.getAnimations({ subtree: true }).map(animation => animation.finished)))
         const navRect = await panel.boundingBox()
         const bodyRect = await body.boundingBox()
         assert.ok(navRect.height <= 180 && navRect.y + navRect.height <= bodyRect.y + 1, 'inline navigation must leave content uncovered')
@@ -538,6 +600,8 @@ async function verifyHostNavigation() {
       const failed = rows.nth(1)
       assert.equal(await failed.getAttribute('open'), null)
       assert.equal(await failed.locator('summary').getByText('失败', { exact: true }).isVisible(), true)
+      assert.equal(await row.getAttribute('open'), null)
+      assert.equal(await trigger.getByText('成功', { exact: true }).isVisible(), true)
       assert.ok(Math.abs((await failed.boundingBox()).height - rowHeight) < 0.02, 'failure text preserves folded row height')
       assert.match(await trigger.innerText(), /qoder\/deepseek-coding-2026-05[\s\S]+1\.52 s[\s\S]+1,405/)
       await trigger.press('Enter')
@@ -560,25 +624,59 @@ async function verifyMarketRows() {
   const initial = { id: 'model-filter', name: 'Model Filter', version: '1.0.0', type: 'enhancement',
     author: 'OFM Extensions maintainers', description: 'Filters catalog rows', tags: ['catalog', 'filter', 'models'] }
   const current = { id: 'updateable', name: '测试更新', version: '2.0.0', type: 'enhancement', updateAvailable: true }
+  const search = { id: 'tools-search1api', name: 'Search1API 搜索', version: '1.4.0', type: 'enhancement',
+    description: 'Search the web and news before retrieving page content.' }
   const record = item => ({ ...item, enabled: true, state: 'ready', config: [], secrets: [], permissions: { secrets: [] } })
   marketInstalled = [record({ ...current, version: '1.0.0' })]
-  marketFixture = [initial, current, ...[1, 2, 3, 4, 5].map(number => ({
+  marketFixture = [initial, current, search, ...[1, 2, 3, 4, 5].map(number => ({
     id: 'fixture-' + number, name: '测试渠道 ' + number, version: '1.0.0', type: 'channel',
     description: '测试渠道的中文说明。', tags: ['channel', 'community'],
   }))]
-  let release, calls = 0
+  let releaseInstall, releaseUpdate, calls = 0
+  const installResponse = new Promise(resolve => { releaseInstall = resolve })
+  const updateResponse = new Promise(resolve => { releaseUpdate = resolve })
   const reply = async route => {
     const { id } = route.request().postDataJSON()
     assert.ok([initial.id, current.id].includes(id))
     if (++calls === 1) {
-      await new Promise(resolve => { release = resolve })
+      await installResponse
       return route.fulfill({ status: 400, json: { error: 'fixture sha256 mismatch' } })
     }
+    if (id === current.id) await updateResponse
     const installed = record(id === initial.id ? initial : current)
     marketInstalled = [...marketInstalled.filter(row => row.id !== id), installed]
     return route.fulfill({ json: { ok: true, record: installed, installed: marketInstalled } })
   }
+  const pendingAction = async (row, label) => {
+    const action = row.getByRole('button', { name: label, exact: true })
+    await action.hover()
+    assert.equal(await row.getByRole('status').textContent(), label)
+    const contrast = await action.evaluate(button => {
+      const style = getComputedStyle(button)
+      const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+      const luminance = color => {
+        canvas.clearRect(0, 0, 1, 1)
+        canvas.fillStyle = color
+        canvas.fillRect(0, 0, 1, 1)
+        const [red, green, blue, alpha] = canvas.getImageData(0, 0, 1, 1).data
+        if (alpha !== 255) throw new Error('Expected an opaque waiting control color')
+        const linear = [red, green, blue].map(value => (value /= 255) <= 0.04045
+          ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+      }
+      const tones = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => b - a)
+      return { ratio: (tones[0] + 0.05) / (tones[1] + 0.05), opacity: style.opacity }
+    })
+    assert.equal(contrast.opacity, '1', label)
+    assert.ok(contrast.ratio >= 4.5, label + ' has insufficient contrast under the pointer')
+    return contrast.ratio.toFixed(2)
+  }
   await page.route('**/extensions/install', reply)
+  const previousTheme = await page.evaluate(() => {
+    const previous = localStorage.getItem('ofm.panelTheme')
+    localStorage.setItem('ofm.panelTheme', 'dark')
+    return previous
+  })
   try {
     await page.reload()
     await page.locator(shell + '[data-ofm-availability=ready]').waitFor()
@@ -586,21 +684,29 @@ async function verifyMarketRows() {
     const rows = page.locator('.ofm_extcard')
     await page.locator('#ofm-tab-extensions').evaluate(button => button.click())
     await rows.first().waitFor()
-    for (const width of [600, 840, 1100]) {
+    for (const width of [320, 600, 840, 1100]) {
       await host.evaluate((node, width) => Object.assign(node.style, { width: width + 'px', height: '760px', overflowY: 'auto' }), width)
-      const full = await rows.evaluateAll(nodes => {
+      const geometry = await rows.evaluateAll(nodes => {
         const clip = nodes[0].closest('#root').getBoundingClientRect()
-        return nodes.filter(node => {
-          const card = node.getBoundingClientRect()
-          return card.top >= clip.top && card.bottom <= clip.bottom
-        }).length
+        const cards = nodes.map(node => node.getBoundingClientRect())
+        return {
+          full: cards.filter(card => card.top >= clip.top && card.bottom <= clip.bottom).length,
+          top: cards[0].top - clip.top,
+          height: cards[0].height,
+          versions: nodes.map(node => node.querySelector('.ofm_extmeta').getBoundingClientRect().left),
+        }
       })
-      assert.ok(full >= 3, 'market must show three complete rows at width ' + width)
+      await noOverflow()
+      if (width >= 600) {
+        assert.ok(geometry.full >= 5 && geometry.top <= 270 && geometry.height <= 76, JSON.stringify({ width, ...geometry }))
+        assert.ok(Math.max(...geometry.versions) - Math.min(...geometry.versions) <= 1, 'version alignment at width ' + width)
+      }
     }
     const first = rows.filter({ hasText: '模型筛选' })
     assert.match(await first.innerText(), /按模型名称或 ID 的关键词筛选目录/)
     assert.doesNotMatch(await first.innerText(), /Filters catalog rows|OFM Extensions maintainers|catalog|community/)
     assert.equal(await first.locator('img').count(), 0)
+    await rows.filter({ hasText: search.name }).getByText('搜索网页和新闻，并抓取网页内容。', { exact: true }).waitFor()
     const detail = first.getByRole('button', { name: '模型筛选 · 详情' })
     await detail.press('Enter')
     const dialog = page.getByRole('dialog', { name: '模型筛选' })
@@ -611,13 +717,16 @@ async function verifyMarketRows() {
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
     assert.equal(await detail.evaluate(node => document.activeElement === node), true)
+    await host.evaluate(node => { node.style.width = '600px' })
+    assert.equal(await page.locator(shell).evaluate(node => getComputedStyle(node).colorScheme), 'dark')
     const install = first.getByRole('button', { name: '安装', exact: true })
     await install.press('Enter')
     await first.locator('[aria-busy=true]').waitFor()
     assert.equal(await first.getAttribute('data-ofm-install-state'), 'pending')
+    const installContrast = await pendingAction(first, '安装中…')
     await first.locator('[aria-busy=true]').evaluate(node => node.click())
     assert.equal(calls, 1)
-    release()
+    releaseInstall()
     await first.getByRole('alert').getByText('安装包完整性校验失败，请刷新索引后重试。').waitFor()
     assert.equal(await first.getAttribute('data-ofm-install-state'), 'failed')
     await first.getByRole('button', { name: '重试', exact: true }).press('Enter')
@@ -627,15 +736,22 @@ async function verifyMarketRows() {
     const update = rows.filter({ hasText: current.name })
     assert.equal(await update.getAttribute('data-ofm-install-state'), 'update')
     await update.getByRole('button', { name: '更新', exact: true }).press('Enter')
+    const updateContrast = await pendingAction(update, '更新中…')
+    releaseUpdate()
     await page.locator('[data-ofm-extension-id=updateable][data-ofm-install-state=installed]').waitFor()
     assert.equal(await update.getByRole('status').innerText(), '已安装')
     assert.match(await update.innerText(), /2\.0\.0/)
     assert.equal(calls, 3)
     await noOverflow()
-    console.log('ok  DSH market: density at 600/840/1100, localized details, focus and install/update/failure states')
+    console.log(`ok  DSH market: aligned rows at 600/840/1100, localized search tools, focus, dark hover contrast install ${installContrast}:1 / update ${updateContrast}:1`)
   } finally {
-    release?.()
+    releaseInstall()
+    releaseUpdate()
     await page.unroute('**/extensions/install', reply)
+    await page.evaluate(value => {
+      if (value === null) localStorage.removeItem('ofm.panelTheme')
+      else localStorage.setItem('ofm.panelTheme', value)
+    }, previousTheme)
     marketFixture = []
     marketInstalled = []
   }
