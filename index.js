@@ -44,7 +44,7 @@ import { CODE, UpstreamError } from './src/http.js'
 import { egressActive, egressFetch, outletLabel, readOutletSelection, startEgressRelay, normalizeSubscriptionInterval, setFreeLaneProxies, setFreeLaneMaxTries, freeLaneProxyActive, freeLaneExitSnapshot, clearLaneExits, laneProxyEcho } from './src/egress.js'
 import { directFetch } from './src/eac.js'
 import { clearEacUser, readEacUser, writeEacUser } from './src/eac-user.js'
-import { createEacLoginPoller } from './src/eac-login.js'
+import { createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl } from './src/eac-login.js'
 import { unlockSealedLane } from './src/vault.js'
 import { DEFAULT_LEVEL, budgetLadder, hasDeclaredEffortMenu } from './src/effort.js'
 import { readPerf, readSeries, siteRootFor, modelAvailability } from './src/model-test.js'
@@ -267,7 +267,7 @@ export function apply(ctx, config) {
     if (poolCache.data !== null && Date.now() - poolCache.at < 30_000) return poolCache.data
     const credential = sealedCredentialOf()
     if (credential === null || credential.mode !== 'worker') throw poolError('no-lane')
-    const gatewayRoot = credential.base.replace(/\/v1\/?$/, '')
+    const gatewayRoot = eacGatewayRoot(credential)
     const controller = new AbortController()
     // The gateway may be genuinely slow when it is saturated (that is what the
     // verdict is about); twenty seconds is the patience this hop gets.
@@ -299,13 +299,6 @@ export function apply(ctx, config) {
   // sees a login name and a verdict, the file and the signed wire keep the
   // credential. `cached` is the sync bit /summary can carry.
   const eacAuthCache = { at: 0, data: { available: false, authorized: false, login: '' } }
-  const eacAuthRootOf = credential => credential.base.replace(/\/v1\/?$/, '')
-  // Only the URL handed to the system browser drops to http. The gateway's
-  // leaf certificate comes from Caddy's private CA, trusted here by the
-  // embedded root in src/eac.js but absent from the browser's store, so an
-  // https first hop dies on ERR_CERT_AUTHORITY_INVALID before OAuth starts.
-  // Our own hops (status/prepare/poll/logout) keep https and that CA.
-  const browserOriginOf = credential => eacAuthRootOf(credential).replace(/^https:/, 'http:')
   async function eacAuthStatus() {
     const credential = sealedCredentialOf()
     if (credential === null || credential.mode !== 'worker') {
@@ -321,12 +314,12 @@ export function apply(ctx, config) {
       savedAt: local?.savedAt ?? 0,
     }
     try {
-      const response = await directFetch(`${eacAuthRootOf(credential)}/auth/status`, {
+      const response = await directFetch(`${eacGatewayRoot(credential)}/auth/status`, {
         headers: { accept: 'application/json', ...(local === null ? {} : { 'x-ofm-user': local.token }) },
         signal: AbortSignal.timeout(15_000),
       })
       const data = await response.json().catch(() => null)
-      if (!response.ok || data === null) throw new Error('bad answer')
+      if (!response.ok || typeof data?.authorized !== 'boolean') throw new Error('bad answer')
       const result = {
         ...base,
         configured: data.configured === true,
@@ -369,7 +362,7 @@ export function apply(ctx, config) {
       const credential = sealedCredentialOf()
       if (credential === null || credential.mode !== 'worker') return { error: 'no-lane' }
       const link = crypto.randomBytes(24).toString('base64url')
-      const url = `${browserOriginOf(credential)}/auth/github/start?link=${link}`
+      const url = eacLoginStartUrl(credential, link, { browser: true })
       const prepared = await eacLoginPoller.prepare(link)
       if (prepared.error !== undefined) return prepared
       return { url, link, opened: await openExternal(url) }
@@ -386,7 +379,7 @@ export function apply(ctx, config) {
       const local = readEacUser()
       if (local !== null && credential !== null && credential.mode === 'worker') {
         try {
-          await directFetch(`${eacAuthRootOf(credential)}/auth/logout`, {
+          await directFetch(`${eacGatewayRoot(credential)}/auth/logout`, {
             method: 'POST',
             headers: { accept: 'application/json', 'x-ofm-user': local.token },
             signal: AbortSignal.timeout(8000),
