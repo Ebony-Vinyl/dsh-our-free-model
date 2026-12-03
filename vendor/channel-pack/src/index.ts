@@ -1039,6 +1039,16 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
         reportLedgerAccount(GEMINI.id, available.entry.id)
         return available.credential as unknown as GeminiCredential
       }
+      // ⚠️ 该模型已无空闲账号时（例如全部被 `modelRateLimits` 标记），仍应能用
+      // **任意一个启用账号**发一次请求，而不是直接回落到
+      // `GEMINI.defaultCredentialRef`（`GEMINI_ACCESS_TOKEN`）—— 本插件按账号
+      // 存储凭据（`GEMINI_ACCOUNT_*`），那个 ref 名并不存在，回落必然得到
+      // `undefined`，用户看到的却是 "no usable credential; log in first"。
+      const anyAccount = await pool.getAvailableAccount(GEMINI.id, '')
+      if (anyAccount) {
+        reportLedgerAccount(GEMINI.id, anyAccount.entry.id)
+        return anyAccount.credential as unknown as GeminiCredential
+      }
       const resolved = await ctx.credentials.resolve(credentialRef(GEMINI.defaultCredentialRef))
       if (!resolved) return undefined
       try {

@@ -188,10 +188,13 @@ export function hasPricingHintText(text: string): boolean {
 /**
  * 单次排队等待的**封顶**（毫秒）。
  *
- * 用户要求：服务端给的排队时间 **< 10 秒按它的值**，**≥ 10 秒按 10 秒** ——
- * 避免一次阻塞 30 秒让 UI 长期停在「运行中」且无法区分「排队」与「卡死」。
+ * ⚠️ 上限必须**高于上游真实给出的排队时长**，否则客户端会在轮到自己之前
+ * 就重试，从而丢掉队位、重新排队：Qoder 在模型繁忙时回
+ * `code 10605 / subCode RESOURCE_LIMIT / isQueued: true / retryAfterSeconds: 60`，
+ * 而旧的 10 秒封顶会让 180 次重试（约 30 分钟）全部空转、一次都没被服务，
+ * 界面表现为一直转圈、零输出。90 秒既能覆盖上游的 60 秒，又仍能挡住异常值。
  */
-export const QUEUE_MAX_DELAY_MS = 10_000
+export const QUEUE_MAX_DELAY_MS = 90_000
 
 export const QUEUE_MAX_ATTEMPTS = 180
 
