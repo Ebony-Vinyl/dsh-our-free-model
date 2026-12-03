@@ -1029,6 +1029,18 @@ export class ZcodeAdapter extends LlmAdapter {
          */
         const headersMs = Date.now() - upstreamStartedAt
         if (response.ok) {
+          const admission = await readZcodeAdmissionAck(response)
+          response = admission.response
+          if (admission.ack !== undefined) {
+            // Not a quota signal: switching accounts or parking the model until the next day
+            // only burns good accounts (#994), so this bypasses switchAccountOnQuota entirely.
+            noteZcodeRequestFailed(activeAccountId)
+            throw new LlmError(
+              zcodeAdmissionAckErrorMessage(options.model, admission.ack),
+              'PERMISSION',
+              { status: response.status },
+            )
+          }
           noteZcodeRequestOk(activeAccountId, Date.now())
           if (captchaParam === undefined) {
             // 不带也成功 ⇒ 上游当前不要验证，清掉记忆回到最省路径。
@@ -1572,6 +1584,131 @@ export function zcodeEntitlementErrorMessage(model: string, attemptedAccounts: n
     `（上游返回 200 但没有任何内容，请求未送达模型）${tried}。` +
     '请等待免费额度重置（按自然日结算）、改用其它模型，' +
     '或在 Channel Pack 的 ZCode 面板添加账号。'
+  )
+}
+
+/** What the upstream put in a bare JSON acknowledgement instead of a model stream. */
+export interface ZcodeAdmissionAck {
+  code: number
+  msg?: string
+  logid?: string
+}
+
+/**
+ * Detect the "silent ack": HTTP 200 with `application/json` `{"code":0,...}` and no
+ * event stream (#959, #994). The upstream authenticated the request but never routed it to
+ * a model, with plenty of quota left on the account.
+ *
+ * It used to fall through to the SSE reader, come out as a fast `EMPTY_RESPONSE` and be read
+ * as an entitlement miss: the account was parked on that model until the next UTC+8 day,
+ * every other account in the pool was burned the same way, and the user was told to wait for
+ * a quota reset that would change nothing.
+ *
+ * Only `code === 0` with no message content counts. Anything else is handed back as a
+ * `Response` that replays the peeked bytes and then the rest of the original body, with
+ * cancellation forwarded, so the existing paths still see it unchanged.
+ */
+export async function readZcodeAdmissionAck(
+  response: Response,
+): Promise<{ response: Response; ack?: ZcodeAdmissionAck }> {
+  const contentType = (response.headers.get('content-type') ?? '').toLowerCase()
+  if (response.body === null || !contentType.includes('json') || contentType.includes('event-stream')) {
+    return { response }
+  }
+  // Peek only until the prefix is decided: a mislabeled event stream behind a JSON content
+  // type may never end, so the body must not be read to completion here.
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  const buffered: Uint8Array[] = []
+  let prefix = ''
+  let parsed: unknown
+  let finished = false
+  let failure: { error: unknown } | undefined
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) {
+        finished = true
+        prefix += decoder.decode()
+        try { parsed = JSON.parse(prefix) } catch { /* not a JSON document */ }
+        break
+      }
+      buffered.push(value)
+      prefix += decoder.decode(value, { stream: true })
+      const head = prefix.trimStart()
+      if (head.length === 0) continue
+      if (!head.startsWith('{') || prefix.length > ZCODE_ACK_PEEK_LIMIT) break
+      try {
+        parsed = JSON.parse(prefix)
+        break
+      } catch { /* the document may span chunks */ }
+    }
+  } catch (error) {
+    // A queued-model rejection surfaces while the body is read; the queue rotation owns it.
+    if (error instanceof ModelQueuedError) throw error
+    failure = { error }
+  }
+
+  const ack = zcodeAdmissionAckOf(parsed)
+  if (ack !== undefined) {
+    if (!finished) await reader.cancel().catch(() => {})
+    reader.releaseLock()
+    return { response: new Response(prefix, response), ack }
+  }
+  let replayed = 0
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (replayed < buffered.length) {
+        controller.enqueue(buffered[replayed++]!)
+        return
+      }
+      if (failure !== undefined) {
+        controller.error(failure.error)
+        return
+      }
+      if (finished) {
+        controller.close()
+        return
+      }
+      try {
+        const { done, value } = await reader.read()
+        if (done) controller.close()
+        else controller.enqueue(value)
+      } catch (error) {
+        controller.error(error)
+      }
+    },
+    cancel: reason => reader.cancel(reason),
+  })
+  return { response: new Response(body, response) }
+}
+
+const ZCODE_ACK_PEEK_LIMIT = 65_536
+
+function zcodeAdmissionAckOf(parsed: unknown): ZcodeAdmissionAck | undefined {
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined
+  const record = parsed as Record<string, unknown>
+  if (record.code !== 0 || 'content' in record || 'type' in record) return undefined
+  return {
+    code: 0,
+    ...(typeof record.msg === 'string' && record.msg.length > 0 ? { msg: record.msg } : {}),
+    ...(typeof record.logid === 'string' && record.logid.length > 0 ? { logid: record.logid } : {}),
+  }
+}
+
+/**
+ * The message for a silent ack. It must not name quota or entitlement (the account has both)
+ * and must not match the probe's rate-limit wording, so "test" reports "cannot confirm"
+ * instead of "still limited" and keeps no new marker.
+ */
+export function zcodeAdmissionAckErrorMessage(model: string, ack: ZcodeAdmissionAck): string {
+  const logid = ack.logid === undefined ? '' : `，logid ${ack.logid}`
+  return (
+    `zcode: 上游对模型 "${model}" 只回了一条 JSON 确认（HTTP 200 {"code":0}${logid}），` +
+    '没有返回模型输出，请求未被转给模型。' +
+    '这不是账号的问题：换账号或等到次日都不会改善，本次也不会把该模型标记为不可用。' +
+    '通常是上游调整了对客户端请求格式的校验；请先改用其它渠道或模型，等待插件更新，' +
+    '期间不要反复点「测试」，以免触发上游的 3012 冷却。'
   )
 }
 
