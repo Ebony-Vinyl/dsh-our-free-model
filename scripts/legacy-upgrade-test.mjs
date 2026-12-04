@@ -16,10 +16,26 @@ const production = process.argv.includes('--production')
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 const files = new Map()
+/** Gitignored paths are not shipped, so they must not be counted here either.
+ *  A checkout can carry runtime state under a listed directory —
+ *  `vendor/ofm-native/bundles/` is written by the native runtime and ignored by
+ *  git — and counting it would make this guard disagree with the real builder
+ *  (scripts/build-manifest.mjs) about the size of the release. */
+const isIgnored = rel => {
+  try {
+    execFileSync('git', ['check-ignore', '--quiet', '--', rel.split(path.sep).join('/')], { cwd: root, stdio: 'ignore' })
+    return true
+  } catch (error) { return error?.status === 0 }
+}
 function collect(rel) {
   const absolute = path.join(root, rel)
   if (fs.statSync(absolute).isDirectory()) {
-    for (const name of fs.readdirSync(absolute)) if (!name.startsWith('.') && name !== 'node_modules') collect(`${rel}/${name}`)
+    for (const name of fs.readdirSync(absolute)) {
+      if (name.startsWith('.') || name === 'node_modules') continue
+      const child = `${rel}/${name}`
+      if (isIgnored(child)) continue
+      collect(child)
+    }
   } else {
     assert(!files.has(rel), `重复发布文件：${rel}`)
     files.set(rel, publishedBytes(fs.readFileSync(absolute)))
