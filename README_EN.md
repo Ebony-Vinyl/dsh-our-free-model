@@ -19,6 +19,14 @@
 </div>
 
 <div align="center">
+  <img src="docs/images/qq-group-1070120658.jpg" alt="QR code for OFM技术交流[20] (QQ group: 1070120658)" width="220">
+  <br>
+  <b>QQ group: 1070120658 (OFM技术交流[20])</b>
+  <br>
+  Scan the QR code to join, discuss the plugin, report issues and share tips.
+</div>
+
+<div align="center">
 
 > Install the plugin in dsh to use the free lane without signing in, creating an
 > account, or entering an API key.
@@ -79,6 +87,7 @@ Beyond the free lane, the same picker can also carry models from your own accoun
 | Control how much thinking costs | Models with an effort menu get their own level sent as `reasoning_effort`; the rest use a budget ladder that sends a real token ceiling |
 | Reuse the models from other tools | The local gateway speaks Chat Completions, Responses and Anthropic Messages |
 | Spend fewer tokens on tool output | `tool_result` is rewritten in place before the request leaves; a 40 KB `git diff` can shed about nine tenths of its bytes |
+| Compress a whole transcript | Optionally hand the transcript to a local `headroom` proxy (default `http://localhost:8787`); off by default |
 | Fall back automatically | Several models become one `combo:<name>` chain; failures before any content switch silently to the next link |
 | See what you used | A local dashboard: token heatmap, total curves, output speed and first-token latency |
 | Install community plugins | The plugin centre manages channel, enhancement and page plugins behind a signed index and a Worker sandbox |
@@ -113,7 +122,7 @@ The bare name `dsh-our-free-model` on npm is packaged by a third party and does 
 When the host restricts `link:` dependencies or junctions, install a tarball built from audited source into the profile: put the package in `<DSH_HOME>/profiles/<profile>/vendor/`, point the profile's `package.json` dependencies at it, and append `dsh-our-free-model` to `dsh.profile.bundles`.
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-2.9.2.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-2.9.3.tgz"
 ```
 
 The filename version follows this repository's `package.json`; do not substitute a same-named npm registry version. Full steps and caveats are in the [install notes](docs/install.md#手工安装本地-tarball).
@@ -157,7 +166,7 @@ Settings → Our Free Model, thirteen pages:
 | :--- | :--- |
 | Free models | Free-lane roster; the tank level is the share of reachable models |
 | Routing | Fallback chain editor |
-| Token savers | Compaction switches, two prompt families, five local answers, savings stats |
+| Token savers | Compaction switches (including Headroom), two prompt families, five local answers, savings stats |
 | EAC models | EAC authorisation and models; the level is pool load |
 | EAC router | Ten channel cards: login, accounts, model switches, one-click credit claims |
 | Aggregate | Provider registry, keys, tests, model discovery, base URL overrides |
@@ -243,14 +252,6 @@ This project is an independent plugin with no affiliation, endorsement or sponso
 Per-component provenance and credit records are in [acknowledgements](docs/acknowledgements.md).
 
 ## Community and support
-
-<div align="center">
-  <img src="docs/images/qq-group-1049452906.jpg" alt="QR code for OFM技术交流[19] (QQ group: 1049452906)" width="300">
-  <br>
-  <b>QQ group: 1049452906 (OFM技术交流[19])</b>
-  <br>
-  Scan the QR code to join, discuss the plugin, report issues and share tips.
-</div>
 
 Check the [install notes](docs/install.md) and [known limitations](#known-limitations) before opening an issue. For security reports, do not open a public issue; follow [CONTRIBUTING.md](CONTRIBUTING.md#安全问题) and contact the maintainers privately.
 

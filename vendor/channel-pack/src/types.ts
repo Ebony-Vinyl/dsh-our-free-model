@@ -909,7 +909,7 @@ export interface ProviderStatus {
   /** 模型计数：total 为**不套黑名单**的全量目录条数，disabled 为其中已关闭的条数。 */
   models: { total: number; disabled: number }
   /** 账号计数：enabled 为其中处于启用状态的条数。 */
-  accounts: { total: number; enabled: number }
+  accounts: { total: number; enabled: number; pending?: number }
   /**
    * 该供应商是否**已关闭**。
    *
@@ -1204,6 +1204,8 @@ export interface RpcBackupImportResponse {
  * `expiresAt`。该数字用于导入前提示「有 N 个自动恢复的账号将被覆盖」。
  */
 export interface RpcBackupStatusResponse {
+  /** This host validates and stages all writes before publishing a replacement. */
+  atomicImport: true
   /** 当前账号池的账号总数。 */
   accounts: number
   /** 缺 `expiresAt` 的账号条目数（疑似自动恢复产物）。 */

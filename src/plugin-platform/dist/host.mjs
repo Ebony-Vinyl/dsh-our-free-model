@@ -48,7 +48,8 @@ import { assertContract as assertContract12, assertIdentityAllowed, accountKey a
 // src/plugin-platform/auth/index.mjs
 import { createHash, randomBytes as randomBytes2, randomUUID as randomUUID2, timingSafeEqual } from "node:crypto";
 import { inspect } from "node:util";
-import { accountKey as accountKey2, assertContract as assertContract2 } from "../../../packages/plugin-sdk/src/index.mjs";
+import { accountKey as accountKey2, assertContract as assertContract2, validateSchema } from "../../../packages/plugin-sdk/src/index.mjs";
+import { CONTRACT_SCHEMAS } from "../../../packages/plugin-sdk/src/spec.mjs";
 
 // src/plugin-platform/auth/vault.mjs
 import * as fs2 from "node:fs/promises";
@@ -979,6 +980,17 @@ var AuthAuthority = class {
     const { provider, method } = this.#registration(input, input.methodId);
     if (["api-key", "manual", "form"].includes(method.kind)) this.#checkPolicy({ packageId: input.packageId, providerId: input.providerId }, "import");
     privateJson(input.input ?? null);
+    const provided = input.input ?? null;
+    const schema = method.inputSchema;
+    if (schema && typeof schema === "object" && !Array.isArray(schema)) {
+      const required = Array.isArray(schema.required) ? schema.required : [];
+      if (provided === null) {
+        if (required.length) fail2("AUTH_INVALID_INPUT");
+      } else {
+        const definitions = schema.$defs ? { ...CONTRACT_SCHEMAS, ...schema.$defs } : CONTRACT_SCHEMAS;
+        if (validateSchema(schema, provided, { definitions, path: "$.input" }).length) fail2("AUTH_INVALID_INPUT");
+      }
+    }
     if (input.callbackUri !== void 0 && !provider.callbacks.includes(checkCallback(input.callbackUri))) fail2("AUTH_CORRELATION_FAILED");
     if (method.kind === "oauth-pkce" && !input.callbackUri) fail2("AUTH_CORRELATION_FAILED");
     if (input.accountRef) {

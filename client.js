@@ -148,7 +148,7 @@ window.__ModuleLoader__.load({
         'eac.saveFailed': '授权已完成，但本机无法保存登录记录。请检查 DSH_HOME 目录权限；修复后将自动重试。',
         'eac.cancel': '取消此次登录',
         'eac.cancelFailed': '无法确认取消登录，请稍后重试。',
-        'eac.pillUnverified': '网关暂不可达',
+        'eac.pillUnverified': '暂时无法核验',
         'eac.intro': 'EAC 渠道的对话在服务器侧校验授权：用 GitHub 登录，并给 {repo} 点一个 Star，即可解锁。登录在浏览器里完成，无需复制粘贴；取消 Star 后授权会自动失效。',
         'eac.login': '使用 GitHub 登录',
         'eac.starting': '正在打开浏览器…',
@@ -1032,6 +1032,20 @@ window.__ModuleLoader__.load({
         'saver.rtk': 'RTK 工具输出压缩',
         'saver.rtkWhat': '压缩的是工具结果：git diff / status / log、grep、find、ls、tree、构建日志、带行号的文件转储，以及重复的日志行。',
         'saver.rtkSafety': '安全边界：报错的工具结果原样保留，小体积内容不碰，替换只在新文本更小且非空时发生——压缩结果永远不会比原文更大。',
+        'saver.headroomTitle': '压缩上下文（Headroom）',
+        'saver.headroomWhat': '把整段上下文交给外部 headroom 服务重编码，默认 http://localhost:8787。本插件不内置该服务，默认关闭；服务不可达、超时或返回不符时整体放行，请求照发，理由写入诊断。',
+        'saver.headroom': '启用 Headroom',
+        'saver.headroomTest': '连接测试',
+        'saver.headroomTesting': '测试中…',
+        'saver.headroomUntested': '未连接',
+        'saver.headroomOk': '已连接',
+        'saver.headroomFailed': '连接失败',
+        'saver.headroomUrl': '服务地址',
+        'saver.headroomUrlPlaceholder': 'http://localhost:8787',
+        'saver.headroomTimeout': '超时（毫秒）',
+        'saver.headroomUsers': '压缩用户消息',
+        'saver.headroomUsersHint': '开启后，用户轮次也会参与压缩；默认只压工具输出一侧。',
+        'saver.headroomProbed': '已探测，结果见状态。',
         'saver.promptTitle': '提示词压缩',
         'saver.promptHint': '在系统提示里追加一条写作指令。这是唯一能减少输出 Token 的压缩，因为它改变的是模型怎么写。',
         'saver.caveman': 'Caveman',
@@ -1306,7 +1320,7 @@ window.__ModuleLoader__.load({
         'eac.saveFailed': 'Authorization completed, but this machine could not save it. Check DSH_HOME permissions; collection will retry automatically.',
         'eac.cancel': 'Cancel this sign-in',
         'eac.cancelFailed': 'Could not confirm cancellation. Please try again.',
-        'eac.pillUnverified': 'gateway unreachable',
+        'eac.pillUnverified': 'Temporarily unable to verify',
         'eac.intro': 'EAC turns are checked server-side: sign in with GitHub and star {repo} to unlock them. The browser does the work — nothing to paste — and removing the star revokes access automatically.',
         'eac.login': 'Sign in with GitHub',
         'eac.starting': 'Opening the browser…',
@@ -2133,6 +2147,20 @@ window.__ModuleLoader__.load({
         'saver.rtk': 'RTK tool-output compaction',
         'saver.rtkWhat': 'What it compacts: tool results — git diff / status / log, grep, find, ls, tree, build logs, numbered file dumps and duplicate log lines.',
         'saver.rtkSafety': 'Safety rules: an error result is left untouched, small bodies are not touched, and a blob is replaced only when the new text is non-empty and strictly smaller — a compacted result is never larger than the original.',
+        'saver.headroomTitle': 'Compress context (Headroom)',
+        'saver.headroomWhat': 'Hands the whole transcript to an external headroom service for re-encoding, default http://localhost:8787. This plugin does not bundle it and ships it off; an unreachable, slow or malformed service is bypassed and the request goes out as written, with the reason recorded in the diagnostics.',
+        'saver.headroom': 'Enable Headroom',
+        'saver.headroomTest': 'Test connection',
+        'saver.headroomTesting': 'Testing…',
+        'saver.headroomUntested': 'Not connected',
+        'saver.headroomOk': 'Connected',
+        'saver.headroomFailed': 'Failed',
+        'saver.headroomUrl': 'Service URL',
+        'saver.headroomUrlPlaceholder': 'http://localhost:8787',
+        'saver.headroomTimeout': 'Timeout (ms)',
+        'saver.headroomUsers': 'Compress user messages',
+        'saver.headroomUsersHint': 'When on, user turns are compressed too; by default only the tool-output side is.',
+        'saver.headroomProbed': 'Probed; see the status.',
         'saver.promptTitle': 'Prompt shaping',
         'saver.promptHint': 'Appends a writing instruction to the system prompt. It is the only saver that can cut output tokens, because it changes what the model writes.',
         'saver.caveman': 'Caveman',
@@ -4548,8 +4576,8 @@ window.__ModuleLoader__.load({
         })
       }
       // 只有拿到过明确判定（网关答过 /eac/status）且未授权时才上锁：状态未知
-      // 不该显示一把凭空的锁，网关不可达时本地记录仍算已授权。
-      const locked = auth !== undefined && auth.available === true && auth.authorized !== true
+      // 不该显示一把凭空的锁；核验失败时沿用上次明确判定。
+      const locked = auth?.available === true && auth.authorized === false
       const group = (title, list, hint) => list.length === 0 ? null
         : h('div', { className: 'ofm_sec', style: { gap: 8 } },
           h('div', { className: 'ofm_row' }, h('span', { className: 'ofm_sec_title', style: { fontSize: 12.5 } }, title),
@@ -4785,13 +4813,30 @@ window.__ModuleLoader__.load({
         rememberEacLogin(value)
         setPending(value)
       }
-      const refresh = useCallback(() => {
-        api('/eac/status', { timeout: 20_000 }).then(onAuth).catch(() => onAuth({ available: true, authorized: false, login: '', unverified: true }))
+      const statusRequest = useRef(0)
+      const refresh = useCallback(async () => {
+        const request = ++statusRequest.current
+        let data
+        try { data = await api('/eac/status', { timeout: 20_000 }) } catch { /* keep the last verdict */ }
+        if (request !== statusRequest.current) return
+        if (typeof data?.authorized === 'boolean' && !data.unverified) onAuth(data)
+        else onAuth(previous => ({ ...data, ...previous, authorized: previous?.authorized, unverified: true }))
       }, [onAuth])
+      useEffect(() => {
+        void refresh()
+        const timer = setInterval(refresh, 60_000)
+        return () => { statusRequest.current++; clearInterval(timer) }
+      }, [refresh])
       const latest = useRef(summary)
       latest.current = summary
       const latestT = useRef(t)
       latestT.current = t
+
+      const loginSaved = result => {
+        onAuth({ available: true, authorized: true, local: true, login: result.login ?? '' })
+        void refresh()
+        latest.current?.reload?.()
+      }
 
       // Schedule only after completion: slow gateway responses must not create
       // overlapping collectors. The link survives settings-page remounts.
@@ -4811,7 +4856,7 @@ window.__ModuleLoader__.load({
             if (result.status === 'ok') {
               updatePending(null)
               setNotice(t('eac.done').replace('{login}', result.login ?? ''))
-              refresh(); latest.current?.reload?.()
+              loginSaved(result)
               return
             }
             if (result.status === 'expired') {
@@ -4845,7 +4890,7 @@ window.__ModuleLoader__.load({
           updatePending(null)
           if (result.status === 'ok') {
             setNotice(latestT.current('eac.done').replace('{login}', result.login ?? ''))
-            refresh(); latest.current?.reload?.()
+            loginSaved(result)
           } else setNotice('')
         } catch {
           const t = latestT.current
@@ -4873,11 +4918,23 @@ window.__ModuleLoader__.load({
       const logout = async () => {
         attempt.current++; updatePending(null); setBusy(true)
         try {
-          await post('/eac/logout')
-          refresh(); latest.current?.reload?.()
+          const result = await post('/eac/logout')
+          if (result.ok !== true) throw new Error('logout unconfirmed')
+          onAuth({ available: true, authorized: false, local: false, login: '' })
+          void refresh()
+          latest.current?.reload?.()
         } catch { setNotice(t('eac.startFailed').replace('{reason}', 'unreachable')) } finally { setBusy(false) }
       }
       return { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel }
+    }
+
+    function eacStatusBadges(auth, t) {
+      if (auth === undefined) return h(Pill, null, t('loading'))
+      return h(Fragment, null,
+        typeof auth.authorized === 'boolean'
+          ? h(Pill, { strong: true, tone: auth.authorized ? 'ok' : 'warn' }, auth.authorized ? t('eac.pillOk') : t('eac.pillLocked'))
+          : null,
+        auth.unverified === true ? h(Pill, { tone: 'warn' }, t('eac.pillUnverified')) : null)
     }
 
     function EacAuth(props) {
@@ -4885,15 +4942,12 @@ window.__ModuleLoader__.load({
       const { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel } = eacLogin
 
       if (auth === undefined) return h('p', { className: 'ofm_note' }, t('loading'))
-      if (auth.available !== true) return h('p', { className: 'ofm_note' }, t('eac.noLane'))
+      if (auth.available === false && !auth.unverified) return h('p', { className: 'ofm_note' }, t('eac.noLane'))
       const repo = auth.repo !== undefined && auth.repo !== '' ? auth.repo : 'Ebony-Vinyl/dsh-our-free-model'
       return h(Fragment, null,
         h('div', { className: 'ofm_row' },
-          auth.authorized === true
-            ? h(Pill, { strong: true, tone: 'ok' }, t('eac.pillOk'))
-            : h(Pill, { strong: true, tone: 'warn' }, t('eac.pillLocked')),
-          auth.required === true ? h(Pill, { tone: 'err' }, t('eac.pillRequired')) : h(Pill, null, auth.required === false ? t('eac.pillCompat') : t('eac.pillUnknown')),
-          auth.unverified === true ? h(Pill, { tone: 'warn' }, t('eac.pillUnverified')) : null),
+          eacStatusBadges(auth, t),
+          auth.required === true ? h(Pill, { tone: 'err' }, t('eac.pillRequired')) : h(Pill, null, auth.required === false ? t('eac.pillCompat') : t('eac.pillUnknown'))),
         h('p', { className: 'ofm_note' }, t('eac.intro').replace('{repo}', repo)),
         auth.authorized === true
           ? h('div', { className: 'ofm_row' },
@@ -4901,7 +4955,8 @@ window.__ModuleLoader__.load({
             h(Button, { disabled: busy, onClick: refresh }, t('eac.recheck')),
             h(Button, { disabled: busy, onClick: logout }, t('eac.logout')))
           : h('div', { className: 'ofm_row' },
-            h(Button, { kind: 'primary', disabled: busy || pending !== null, onClick: login }, busy ? t('eac.starting') : t('eac.login')),
+            auth.unverified ? h(Button, { disabled: busy, onClick: refresh }, t('eac.recheck')) : null,
+            auth.available === true ? h(Button, { kind: 'primary', disabled: busy || pending !== null, onClick: login }, busy ? t('eac.starting') : t('eac.login')) : null,
             h(StarButton, { t, repo })),
         pending !== null
           ? h('div', { className: 'ofm_callout' },
@@ -8279,6 +8334,29 @@ window.__ModuleLoader__.load({
       const saver = panel.data?.saver
       const local = panel.data?.local
       const savings = saver?.savings ?? null
+      // The URL and timeout are edited as a pair and committed on blur, so the
+      // inputs bind to a draft instead of the stored answer: posting per
+      // keystroke would save half a URL. The draft re-syncs whenever the host's
+      // answer changes, which keeps a second tab from leaving stale text behind.
+      const storedHeadroom = saver?.headroom ?? {}
+      const [headroomDraft, setHeadroomDraft] = useState({ url: '', timeoutMs: 3000 })
+      useEffect(() => {
+        setHeadroomDraft({ url: storedHeadroom.url ?? '', timeoutMs: storedHeadroom.timeoutMs ?? 3000 })
+      }, [storedHeadroom.url, storedHeadroom.timeoutMs])
+      const [probe, setProbe] = useState(null)
+      const [probing, setProbing] = useState(false)
+      const testHeadroom = async () => {
+        setProbing(true)
+        try {
+          // The URL on the form, not the stored one: the page is asking whether
+          // *this* address answers, and the stored value may not exist yet.
+          const answer = await post('/token-saver/headroom-test', { url: headroomDraft.url })
+          setProbe(answer)
+          showToast({ title: t('saver.headroomTest'), body: t('saver.headroomProbed'), holdMs: 2800 })
+        } catch (failure) {
+          setProbe({ ok: false, message: String(failure?.message ?? failure) })
+        } finally { setProbing(false) }
+      }
 
       const write = async (kind, action) => {
         setBusy(kind)
@@ -8369,6 +8447,51 @@ window.__ModuleLoader__.load({
                     onChange: () => { if (busy === '') saveSaver({ rtk: saver.rtk !== true }) },
                   })),
                 h('p', { className: 'ofm_note' }, t('saver.rtkSafety')))),
+            h(Section, { title: t('saver.headroomTitle'), hint: t('saver.headroomWhat') },
+              h('div', { className: 'ofm_panel ofm_rise' },
+                h('div', { className: 'ofm_row' },
+                  h(Switch, {
+                    checked: saver.headroom?.enabled === true, label: t('saver.headroom'), disabled: busy !== '',
+                    onChange: () => { if (busy === '') saveSaver({ headroom: { enabled: saver.headroom?.enabled !== true } }) },
+                  }),
+                  h('span', { className: 'ofm_pill' },
+                    h('span', { className: 'ofm_dot ' + (probe === null ? '' : probe.ok === true ? 'ok' : 'err') }),
+                    probing === true ? t('saver.headroomTesting')
+                      : probe === null ? t('saver.headroomUntested')
+                        : probe.ok === true ? t('saver.headroomOk') : t('saver.headroomFailed')),
+                  h(Button, { kind: 'ghost', disabled: busy !== '' || probing === true, onClick: testHeadroom }, t('saver.headroomTest'))),
+                probe !== null && typeof probe.message === 'string' && probe.message !== ''
+                  ? h('p', { className: 'ofm_note' }, probe.message)
+                  : null,
+                h('div', { className: 'ofm_duo' },
+                  h('div', { className: 'ofm_field' },
+                    h('span', null, t('saver.headroomUrl')),
+                    h('input', {
+                      className: 'ofm_input', placeholder: t('saver.headroomUrlPlaceholder'), value: headroomDraft.url,
+                      onChange: event => setHeadroomDraft(current => ({ ...current, url: event.target.value })),
+                      onBlur: () => {
+                        if (busy === '' && headroomDraft.url !== (saver.headroom?.url ?? '')) {
+                          saveSaver({ headroom: { url: headroomDraft.url } })
+                        }
+                      },
+                    })),
+                  h('div', { className: 'ofm_field' },
+                    h('span', null, t('saver.headroomTimeout')),
+                    h('input', {
+                      className: 'ofm_input', inputMode: 'numeric', value: String(headroomDraft.timeoutMs),
+                      onChange: event => setHeadroomDraft(current => ({ ...current, timeoutMs: Number(event.target.value.replace(/\D/g, '')) || 0 })),
+                      onBlur: () => {
+                        if (busy === '' && headroomDraft.timeoutMs !== (saver.headroom?.timeoutMs ?? 3000)) {
+                          saveSaver({ headroom: { timeoutMs: headroomDraft.timeoutMs } })
+                        }
+                      },
+                    }))),
+                h('div', { className: 'ofm_field' },
+                  h(Switch, {
+                    checked: saver.headroom?.compressUserMessages === true, label: t('saver.headroomUsers'), disabled: busy !== '',
+                    onChange: () => { if (busy === '') saveSaver({ headroom: { compressUserMessages: saver.headroom?.compressUserMessages !== true } }) },
+                  }),
+                  h('span', null, t('saver.headroomUsersHint'))))),
             h(Section, { title: t('saver.localTitle'), hint: t('saver.localHint') },
               h('div', { className: 'ofm_panel ofm_rise' },
                 h('div', { className: 'ofm_row' },
@@ -8773,15 +8896,6 @@ window.__ModuleLoader__.load({
       // GitHub 授权状态由这一层持有：模型卡的锁标记与 EAC 面板必须看到同一个
       // 判定，登录 / 退出后两边同时更新；60 秒轮询兜住别处（另一台机器）的变动。
       const [eacAuth, setEacAuth] = useState(undefined)
-      useEffect(() => {
-        let alive = true
-        const load = () => api('/eac/status', { timeout: 20_000 })
-          .then(data => { if (alive) setEacAuth(data) })
-          .catch(() => { if (alive) setEacAuth({ available: false, authorized: false, login: '' }) })
-        load()
-        const timer = setInterval(load, 60_000)
-        return () => { alive = false; clearInterval(timer) }
-      }, [])
       // 登录流只有这一份：EAC 面板、页头的未授权按钮、上锁模型卡的「去授权」
       // 共享同一个进行中的会话（同一轮询、同一条提示），见 useEacLogin。
       const eacLogin = useEacLogin({ t, summary, onAuth: setEacAuth })
@@ -10143,8 +10257,7 @@ window.__ModuleLoader__.load({
               h('h2', null, t('eac.title')),
               h('p', { className: 'ofm_pagesub' }, t('eac.sub'))),
             h('div', { className: 'ofm_pills' },
-              h(Pill, { strong: true, tone: eacAuth?.authorized === true ? 'ok' : 'warn' },
-                eacAuth?.authorized === true ? t('eac.pillOk') : t('eac.pillLocked')),
+              eacStatusBadges(eacAuth, t),
               h(Pill, null, `${t('section.models')} ${eacCount}`),
               h(Pill, null, `${t('pref.egress')} ${data.egress?.country ?? data.egress?.ip ?? '—'}`))),
           h('div', { className: 'ofm_tankrow' },
@@ -10159,7 +10272,7 @@ window.__ModuleLoader__.load({
                     `${levelText} · ${t('pool.live')} ${pool.inflight}`),
                 // 未授权时把登录入口放到页头：撞到「没授权」的用户第一眼看到的
                 // 位置就该有钥匙，而不是要先找到下方的授权区。
-                eacAuth?.available === true && eacAuth?.authorized !== true
+                eacAuth?.available === true && eacAuth?.authorized === false
                   ? h(Button, { kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login },
                     eacLogin.busy ? t('eac.starting') : t('eac.login'))
                   : null,
