@@ -567,6 +567,14 @@ window.__ModuleLoader__.load({
         'bench.running': '测量中…',
         'bench.notSaved': '结果未能保存，请检查数据目录；刷新后可能丢失。',
         'bench.result': '文本响应通过 · 首帧 {ttft}ms · 输出 {tps} tok/s · 推理 {reasoning} tok',
+        'bench.failed': '测速没有完成',
+        'bench.diagnostic': '技术诊断',
+        'bench.reason.bun': '本机未安装 Bun，无法发起测速。',
+        'bench.reason.network': '无法连接上游服务，请检查本机网络或代理设置。',
+        'bench.reason.timeout': '测速超时，请稍后重试。',
+        'bench.reason.model': '模型不存在或已下线，请刷新清单后重试。',
+        'bench.reason.rate': '上游限流，请稍后重试。',
+        'bench.reason.generic': '测速失败，请稍后重试。',
         'ann.preamble': '前言',
         'ann.models': '模型清单',
         'ann.newlane': '新模型上线',
@@ -688,6 +696,8 @@ window.__ModuleLoader__.load({
         'nav.tab.feedback': '反馈与许愿',
         'fb.title': '反馈与许愿',
         'fb.sub': '报告一个问题，或告诉我们你想要什么功能',
+        'fb.disabledTitle': '反馈功能当前未启用',
+        'fb.disabledHint': '此构建关闭了反馈提交。页面不会请求 GitHub 授权，也不会发送任何内容；你仍可通过项目仓库的 Issue 反馈问题。',
         'fb.signIn': '使用 GitHub 登录',
         'fb.signOut': '退出 {login}',
         'fb.gateTitle': '先登录再提交',
@@ -1331,6 +1341,7 @@ window.__ModuleLoader__.load({
         'saver.saved': '已保存',
         'saver.savedBody': 'Token 压缩设置已保存。',
         'saver.failed': '保存失败',
+        'saver.localUnconfirmed': '本地应答保存结果未知，当前仍显示上次读取的设置。',
         'saver.loadFailed': '无法读取 Token 压缩设置',
         'saver.level.off': '关闭',
         'saver.level.lite': '轻',
@@ -1935,6 +1946,14 @@ window.__ModuleLoader__.load({
         'bench.running': 'Measuring…',
         'bench.notSaved': 'The result could not be saved. Check the data directory; it may be lost after refresh.',
         'bench.result': 'Text response passed · first frame {ttft}ms · {tps} tok/s · {reasoning} reasoning tokens',
+        'bench.failed': 'The benchmark did not finish',
+        'bench.diagnostic': 'Technical details',
+        'bench.reason.bun': 'Bun is not installed, so the benchmark cannot run.',
+        'bench.reason.network': "Cannot reach the upstream service. Check this machine's network or proxy settings.",
+        'bench.reason.timeout': 'The benchmark timed out. Try again later.',
+        'bench.reason.model': 'The model is missing or retired. Refresh the roster and retry.',
+        'bench.reason.rate': 'The upstream is rate limiting requests. Try again later.',
+        'bench.reason.generic': 'The benchmark failed. Try again later.',
         'ann.preamble': 'Preamble',
         'ann.models': 'Model roster',
         'ann.newlane': 'New models',
@@ -2055,6 +2074,8 @@ window.__ModuleLoader__.load({
         'nav.tab.feedback': 'Feedback',
         'fb.title': 'Feedback & wishes',
         'fb.sub': 'Report a problem, or tell us what you want to see',
+        'fb.disabledTitle': 'Feedback is not enabled in this build',
+        'fb.disabledHint': 'This build has feedback submission turned off. The page will not request GitHub authorization or send anything; use the project repository issues to report a problem.',
         'fb.signIn': 'Sign in with GitHub',
         'fb.signOut': 'Sign out {login}',
         'fb.gateTitle': 'Sign in to submit',
@@ -2698,6 +2719,7 @@ window.__ModuleLoader__.load({
         'saver.saved': 'Saved',
         'saver.savedBody': 'The token-saver settings are saved.',
         'saver.failed': 'Not saved',
+        'saver.localUnconfirmed': 'The local answer settings could not be confirmed. The last known settings are shown.',
         'saver.loadFailed': 'Cannot read the token-saver settings',
         'saver.level.off': 'Off',
         'saver.level.lite': 'Lite',
@@ -2865,6 +2887,10 @@ window.__ModuleLoader__.load({
 .ofm_perfbar.none{background:color-mix(in srgb,var(--dsw-alias-border-l1) 70%,transparent)}
 .ofm_perfmore{display:inline-flex;align-items:center;gap:4px;flex:none;height:26px;padding:0 10px;border-radius:13px;border:1px solid var(--dsw-alias-border-l1);background:transparent;font:inherit;font-size:12px;font-weight:500;color:var(--dsw-alias-label-primary);cursor:pointer;transition:background .15s ease,border-color .15s ease;margin-left:auto}
 .ofm_perfmore:hover{background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 70%,transparent);border-color:var(--dsw-alias-border-l2)}
+.ofm_benchfailure{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s-1) var(--s-2);min-width:0;max-width:100%}
+.ofm_benchfailure>summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s-1) var(--s-2);min-width:0;cursor:pointer}
+.ofm_benchfailure .ofm_benchmore{color:var(--fg-2);font:var(--type-label)}
+.ofm_benchfailure>p{flex-basis:100%;margin:var(--s-1) 0 0;overflow-wrap:anywhere;color:var(--fg-2);font:var(--type-label)}
 .ofm_perfchev{font-size:9px;color:var(--dsw-alias-label-tertiary);line-height:1}
 .ofm_perfnote{flex-basis:100%;margin:0;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary)}
 .ofm_charts{flex-basis:100%;display:flex;flex-direction:column;gap:12px;margin-top:2px}
@@ -4047,7 +4073,7 @@ window.__ModuleLoader__.load({
 .ofm_live{position:absolute!important;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @container ofm (width < 840px){.ofm_shell :is(.ofm_rail,.ofm_context){display:none}}
 @container ofm (width >= 840px){
-  .ofm_shell :is(.ofm_navtoggle,.ofm_compactnav){display:none}
+  .ofm_shell :is(.ofm_navtoggle,.ofm_compactclip){display:none}
   .ofm_shell .ofm_workspace{--gutter:var(--s-5)}
 .ofm_tabs[hidden]{display:none}
 }
@@ -4320,14 +4346,15 @@ window.__ModuleLoader__.load({
 .ofm_commandempty{display:grid;align-content:center;justify-items:start;gap:var(--s-2);padding:var(--s-4)}
 .ofm_commandempty p{margin:0;font:var(--type-body);color:var(--fg-2)}
 .ofm_shell .ofm_commandfoot{margin:0;padding-block-start:var(--s-2);font:var(--type-label);color:var(--fg-2)}
-.ofm_compactnav{overflow:clip}
+.ofm_compactclip{overflow:clip}
 .ofm_compactinner{
   min-inline-size:0;display:grid;gap:var(--s-1);padding:var(--s-2) var(--s-4);
   background:var(--navigation-surface);border-block-end:1px solid var(--line-2);
 }
-.ofm_compactnav[hidden]{display:none;position:absolute;inset:100% 0 auto;pointer-events:none}
+.ofm_compactnav[hidden]{display:none}
 @container ofm (width < 840px){
-  .ofm_compactnav[hidden][data-ofm-closing]{display:block}
+  .ofm_compactclip[data-ofm-closing]{position:absolute;inset:100% 0 auto;pointer-events:none}
+  .ofm_compactclip[data-ofm-closing]>.ofm_compactnav[hidden]{display:block}
 }
 .ofm_compactspaces{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--s-1)}
 .ofm_shell .ofm_compactspaces button{min-inline-size:0;padding-inline:var(--s-1);gap:var(--s-1);font:var(--type-label);scroll-margin-block-start:var(--s-8)}
@@ -5455,7 +5482,12 @@ window.__ModuleLoader__.load({
           m.hiddenByUser === true && (m.visibleIds ?? []).length > 0 ? h('p', { className: 'ofm_note' }, t('visibility.selectedBlocked')) : null),
         onBench === undefined ? null : h('div', { className: 'ofm_row' },
           h(Button, { disabled: bench?.running === true, onClick: () => onBench(m) }, bench?.running === true ? t('bench.running') : t('bench.run')),
-          bench?.result === undefined ? null : h('span', { className: 'ofm_note' }, bench.result)))
+          bench?.failure ? h('details', { className: 'ofm_benchfailure' },
+            h('summary', null,
+              h('span', { role: 'status' }, `${t('bench.failed')} · ${bench.failure.reason}`),
+              h('span', { className: 'ofm_benchmore' }, t('bench.diagnostic'))),
+            h('p', { className: 'ofm_note' }, bench.failure.detail))
+            : bench?.result === undefined ? null : h('span', { className: 'ofm_note' }, bench.result)))
     }
 
     // Read optional performance data through the host because the upstream lacks CORS.
@@ -5756,7 +5788,9 @@ window.__ModuleLoader__.load({
             key: m.id, model: m, t, onBench, locked: m.channel === 'eac' && locked, eacLogin,
             onVisibility: toggleModel, busy, groupedAccess: only === 'eac',
             perf: perfFigures[m.id],
-            bench: { running: benches[m.id]?.running === true, ...benches[m.id]?.result === undefined ? {} : { result: benches[m.id].result } },
+            bench: { running: benches[m.id]?.running === true,
+              ...benches[m.id]?.result === undefined ? {} : { result: benches[m.id].result },
+              ...benches[m.id]?.failure === undefined ? {} : { failure: benches[m.id].failure } },
           }))))
       // The lane closed at the gate is the one "no EAC models" case the page can
       // explain without a log (issue #60): on a host the kernel gave no profile,
@@ -7230,6 +7264,11 @@ window.__ModuleLoader__.load({
      * and answer only `{signedIn, login}`. So even a script injected into the
      * page cannot steal a credential that submits as the user.
      */
+    function FeedbackUnavailable({ t }) {
+      return h('div', { className: 'ofm_page' },
+        h(PageState, { kind: 'empty', title: t('fb.disabledTitle'), detail: t('fb.disabledHint') }))
+    }
+
     function FeedbackPage(props) {
       const { t } = props
       const [auth, setAuth] = useState({ signedIn: false, login: '' })
@@ -7526,7 +7565,7 @@ window.__ModuleLoader__.load({
     }
 
     function ChannelCard(props) {
-      const { channel, status, rpc, t, onError, onChanged, compact = false, pending = false, connectionDetail, onSessionExpired } = props
+      const { channel, status, rpc, t, onError, onChanged, compact = false, pending = false, connectionDetail } = props
       const display = channelDisplay(channel, t)
       const [open, setOpen] = useState(connectionDetail && status?.accounts?.total > 0 ? 'accounts' : null)
       const [accounts, setAccounts] = useState(undefined)
@@ -7603,7 +7642,6 @@ window.__ModuleLoader__.load({
           if (connectionDetail) {
             if (connectionDenied(error)) {
               setAccounts(undefined)
-              if (error.status === 401) onSessionExpired?.(401)
             }
             // A retry cannot restore access until the host accepts the read.
             setAccountError(previous => connectionDenied(previous) && !connectionDenied(error) ? previous : error)
@@ -7611,7 +7649,7 @@ window.__ModuleLoader__.load({
         } finally {
           if (connectionDetail && current()) setAccountReading(false)
         }
-      }, [rpc, channel.id, onError, connectionDetail, onSessionExpired])
+      }, [rpc, channel.id, onError, connectionDetail])
       const loadModels = useCallback(async () => {
         const owner = modelRequest.current
         if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
@@ -7628,12 +7666,11 @@ window.__ModuleLoader__.load({
           if (connectionDetail) {
             if (connectionDenied(error)) {
               setModels(undefined); setModelCatalog(undefined)
-              if (error.status === 401) onSessionExpired?.(401)
             }
             setModelError(error)
           } else { setModels([]); onError(channel, error) }
         }
-      }, [rpc, channel.id, onError, connectionDetail, onSessionExpired])
+      }, [rpc, channel.id, onError, connectionDetail])
       const loadCredits = useCallback(async () => {
         if (!CHANNEL_CREDITS[channel.id]?.status) return
         try {
@@ -8375,6 +8412,24 @@ window.__ModuleLoader__.load({
         call.isCurrent = () => sameChannelTransport(verifiedTransport, channelTransport(rpc))
         return call
       }, [rpc, verifiedTransport])
+      // A channel RPC that answers 401 means the host session itself is gone.
+      // Escalate once per mounted page so status, accounts, models, credits,
+      // backup and check-in all reach the same recovery screen instead of
+      // leaving a local "could not read" notice behind.
+      const sessionEscalated = useRef(false)
+      const guardSession = useCallback(error => {
+        if (error?.status !== 401 || sessionEscalated.current) return error
+        if (typeof rpc?.isCurrent === 'function' && rpc.isCurrent() === false) return error
+        sessionEscalated.current = true
+        onSessionExpired?.(401)
+        return error
+      }, [rpc, onSessionExpired])
+      const guardedRpc = useMemo(() => {
+        const call = (method, payload, timeout) => scopedRpc(method, payload, timeout).catch(error => { throw guardSession(error) })
+        call.transport = scopedRpc.transport
+        call.isCurrent = scopedRpc.isCurrent
+        return call
+      }, [scopedRpc, guardSession])
       const statuses = readable ? snapshot.statuses : undefined
       const syncedAt = readable ? snapshot.syncedAt : 0
       const [error, setError] = useState(null)
@@ -8421,7 +8476,7 @@ window.__ModuleLoader__.load({
           if (!current()) return
           // The pack imports asynchronously on a cold start; retry a bounded
           // few times before believing the failure and surfacing the reason.
-          if (err.status === 401) onSessionExpired?.(401)
+          guardSession(err)
           const denied = connectionDenied(err)
           if (!denied && statusApplied.current === 0 && pack.state !== 'ready' && attempt < 4) {
             clearTimeout(statusRetry.current)
@@ -8432,7 +8487,7 @@ window.__ModuleLoader__.load({
           if (denied) setSnapshot(null)
           setError(previous => !denied && connectionDenied(previous) ? previous : err)
         }
-      }, [available, rpc, disconnected, onSessionExpired, pack.state])
+      }, [available, rpc, disconnected, guardSession, pack.state])
 
       useEffect(() => {
         void loadStatus()
@@ -8500,14 +8555,14 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ofm_directorycount', role: 'status' },
           t('chan.showing').replace('{shown}', String(rows.length)).replace('{total}', String(CHANNEL_PROVIDERS.length)),
           statuses ? ` · ${connected} ${stateLabel.connected}` : '', syncedAt && (!online || error) ? ` · ${connectionTime(syncedAt, t)}` : ''))
-      const tools = h(Fragment, null, writable ? h(ChannelCheckin, { t, rpc: scopedRpc }) : null,
-        h('div', { className: 'ofm_connectgroup' }, h(ChannelBackupTools, { key: snapshot?.revision, t, rpc: scopedRpc, enabled: writable, onChanged })))
+      const tools = h(Fragment, null, writable ? h(ChannelCheckin, { t, rpc: guardedRpc }) : null,
+        h('div', { className: 'ofm_connectgroup' }, h(ChannelBackupTools, { key: snapshot?.revision, t, rpc: guardedRpc, enabled: writable, onChanged })))
       return h('div', { className: 'ofm_page ofm_connectpage' },
         h(PageHeader, { title: t('chan.title'), description: t('chan.sub') }),
         scrollContainer ? h(ConnectionList, { t, motion, control, toolbar, tools, title: selected ? channelDisplay(selected, t).name : '',
           detail: selected && !denied ? readable ? h(ChannelCard, { key: selected.id + ':' + snapshot.revision,
-            channel: selected, status: statuses?.[selected.id], rpc: writable ? scopedRpc : null,
-            t, onError, onChanged, connectionDetail: true, onSessionExpired })
+            channel: selected, status: statuses?.[selected.id], rpc: writable ? guardedRpc : null,
+            t, onError, onChanged, connectionDetail: true })
             : h(PageState, { ...error ? issue : { kind: 'loading', title: t('chan.state.loading') },
               compact: true, action: error ? retry : null }) : null,
         }, resultState, !loading && rows.map(channel => {
@@ -8519,7 +8574,7 @@ window.__ModuleLoader__.load({
         }))
           : h(Fragment, null, toolbar, resultState, h('div', { className: 'ofm_directory' }, !loading && rows.map(channel => h(ChannelCard, {
             key: channel.id + ':' + (readable ? snapshot.revision : ''), channel, t, status: statuses?.[channel.id],
-            rpc: writable ? scopedRpc : null,
+            rpc: writable ? guardedRpc : null,
             onError, onChanged, compact: true, pending: online && !statuses && !error,
           }))), tools))
     }
@@ -9824,6 +9879,7 @@ window.__ModuleLoader__.load({
         .then(([saver, local]) => ({ saver, local })), [])
       const [busy, setBusy] = useState('')
       const [error, setError] = useState('')
+      const [localUnconfirmed, setLocalUnconfirmed] = useState(false)
       const saver = panel.data?.saver
       const local = panel.data?.local
       const savings = saver?.savings ?? null
@@ -9846,8 +9902,16 @@ window.__ModuleLoader__.load({
         showToast({ title: t('saver.saved'), body: t('saver.savedBody'), holdMs: 3200 })
       })
       const saveLocal = patch => write('local', async () => {
+        setLocalUnconfirmed(false)
         const answer = await post('/local-optimize', patch)
-        panel.patch(current => ({ ...current, local: answer.localOptimize }))
+        const next = answer?.localOptimize
+        const switches = ['enabled', 'quota', 'prefix', 'title', 'suggestion', 'filepath']
+        if (answer?.ok !== true || switches.some(key => typeof next?.[key] !== 'boolean')
+          || Object.entries(patch).some(([key, value]) => next[key] !== value)) {
+          setLocalUnconfirmed(true)
+          return
+        }
+        panel.patch({ local: next })
         showToast({ title: t('saver.saved'), body: t('saver.savedBody'), holdMs: 3200 })
       })
 
@@ -9918,6 +9982,7 @@ window.__ModuleLoader__.load({
                   })),
                 h('p', { className: 'ofm_note' }, t('saver.rtkSafety')))),
             h(Section, { title: t('saver.localTitle'), hint: t('saver.localHint') },
+              localUnconfirmed ? h('p', { className: 'ofm_note', role: 'status' }, t('saver.localUnconfirmed')) : null,
               h('div', { className: 'ofm_panel ofm_rise' },
                 h('div', { className: 'ofm_row' },
                   h(Switch, {
@@ -10418,7 +10483,15 @@ window.__ModuleLoader__.load({
           setBenches(current => ({ ...current, [model.id]: { running: false, result: t('bench.result').replace('{ttft}', result.ttftMs).replace('{tps}', result.tokensPerSecond ?? '—').replace('{reasoning}', result.reasoningTokens ?? '—') + (result.persisted === false ? ' · ' + t('bench.notSaved') : '') } }))
           summary.reload()
         } catch (error) {
-          setBenches(current => ({ ...current, [model.id]: { running: false, result: String(error?.message ?? error) } }))
+          const detail = String(error?.message ?? error)
+          const status = Number(error?.status)
+          const reason = summary.data?.bun === false ? t('bench.reason.bun')
+            : status === 429 ? t('bench.reason.rate')
+              : status === 404 || /unknown model/i.test(detail) ? t('bench.reason.model')
+                : /timeout|timed out|abort/i.test(detail) ? t('bench.reason.timeout')
+                  : /fetch failed|econn|enotfound|eai_again|network|socket|connect/i.test(detail) ? t('bench.reason.network')
+                    : t('bench.reason.generic')
+          setBenches(current => ({ ...current, [model.id]: { running: false, failure: { reason, detail } } }))
           summary.reload()
         }
       }
@@ -11461,7 +11534,8 @@ window.__ModuleLoader__.load({
         { id: 'sponsor', label: 'atlas.sponsor', render: props => h(SponsorBanner, props) },
         { id: 'about', label: 'atlas.license', render: props => h(AboutPage, props) },
         { id: 'saver', label: 'nav.tab.saver', render: props => h(SaverPage, props) },
-        ...(FEEDBACK_ENABLED ? [{ id: 'feedback', label: 'nav.tab.feedback', render: props => h(FeedbackPage, { ...props, version: props.data.version }) }] : []),
+        { id: 'feedback', label: 'nav.tab.feedback', navHidden: !FEEDBACK_ENABLED,
+          render: props => FEEDBACK_ENABLED ? h(FeedbackPage, { ...props, version: props.data.version }) : h(FeedbackUnavailable, props) },
       ] },
     ]
     const LEGACY_ROUTE_IDS = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
@@ -11722,7 +11796,7 @@ window.__ModuleLoader__.load({
           tabIndex: current.id === space.id ? 0 : -1, onClick: () => onSelect(space) }, h('span', null, t(space.label)))))))
     }
     function ContextNav({ t, space, activePage, onNavigate, compact = false }) {
-      const list = h('ul', { className: 'ofm_navlist' }, space.pages.map(page => h('li', { key: page.id },
+      const list = h('ul', { className: 'ofm_navlist' }, space.pages.filter(page => page.navHidden !== true).map(page => h('li', { key: page.id },
         h(AtlasButton, { className: 'ofm_navitem', 'data-ofm-destination': page.id,
           'aria-current': activePage === page.id ? 'page' : undefined,
           onClick: () => onNavigate(page.id),
@@ -12320,7 +12394,7 @@ window.__ModuleLoader__.load({
         const panel = compactRef.current
         navFrom.current = {
           top: mainRef.current.getBoundingClientRect().top,
-          shown: panel.firstElementChild.getBoundingClientRect().bottom - panel.getBoundingClientRect().top,
+          shown: panel.getBoundingClientRect().bottom - panel.parentElement.getBoundingClientRect().top,
         }
         setNavigationOpen(open)
       }
@@ -12329,21 +12403,21 @@ window.__ModuleLoader__.load({
         navFrom.current = null
         endNavMotion.current?.()
         const panel = compactRef.current, main = mainRef.current
-        if (!from || !motion || !main.animate) return
+        if (!from || !motion || !panel.animate) return
         const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
         if (preference.matches) return
-        if (!navigationOpen) panel.dataset.ofmClosing = ''
-        const menu = panel.firstElementChild
-        const height = menu.getBoundingClientRect().height
+        const clip = panel.parentElement
+        if (!navigationOpen) clip.dataset.ofmClosing = ''
+        const height = panel.getBoundingClientRect().height
         const style = getComputedStyle(panel)
         const duration = parseFloat(style.getPropertyValue('--dur-2'))
-        if (!height || !duration) { delete panel.dataset.ofmClosing; return }
+        if (!height || !duration) { delete clip.dataset.ofmClosing; return }
 
-        // Both surfaces share the same motion so the clipped menu ends at the content edge.
+        // Slide the navigation box itself so its bounds end at the moving content edge.
         const shift = from.top - main.getBoundingClientRect().top
         const options = { duration, easing: style.getPropertyValue('--ease-ofm').trim(), fill: 'both' }
         const slide = (node, a, b) => node.animate([{ transform: 'translateY(' + a + 'px)' }, { transform: 'translateY(' + b + 'px)' }], options)
-        const animations = [slide(menu, Math.min(height, Math.max(0, from.shown)) - height, navigationOpen ? 0 : -height)]
+        const animations = [slide(panel, Math.min(height, Math.max(0, from.shown)) - height, navigationOpen ? 0 : -height)]
         if (shift) {
           animations.push(slide(main, shift, 0))
           const notice = shellRef.current.querySelector(':scope > [data-ofm-notice=offline]')
@@ -12352,7 +12426,7 @@ window.__ModuleLoader__.load({
         const onPreference = () => { if (preference.matches) settle() }
         const settle = () => {
           endNavMotion.current = null
-          delete panel.dataset.ofmClosing
+          delete clip.dataset.ofmClosing
           preference.removeEventListener('change', onPreference)
           animations.forEach(animation => animation.cancel())
         }
@@ -12562,7 +12636,7 @@ window.__ModuleLoader__.load({
         icon: offline || transportLost ? 'offline' : data && !authStatus ? 'check' : 'pulse',
         hidden: page.id === 'free' && Boolean(authStatus || transportLost || !data),
       }
-      const commands = Array.from(pages.values(), ({ page: dest, space: group }) => ({
+      const commands = Array.from(pages.values()).filter(({ page: dest }) => dest.navHidden !== true).map(({ page: dest, space: group }) => ({
         id: dest.id, label: dest.navName ?? pageLabel(t, dest), group: t(group.label), icon: group.icon, destination: dest.id,
         keywords: ({ logs: '请求 request', eac: '协付 GitHub 授权', 'native-accounts': '账号 account' })[dest.id],
       }))
@@ -12630,10 +12704,11 @@ window.__ModuleLoader__.load({
               moveNavigation(!navigationOpen)
             } },
             page.id !== 'settings' ? effectsControl : null),
-          h('div', { ref: compactRef, className: 'ofm_compactnav', id: navigationId, hidden: !navigationOpen, inert: !navigationOpen },
-            h('div', { className: 'ofm_compactinner' },
-              h(CompactNavigation, { t, spaces, space, activePage: page.id, open: navigationOpen,
-                onNavigate: id => navigate(id, true) })))),
+          h('div', { className: 'ofm_compactclip' },
+            h('div', { ref: compactRef, className: 'ofm_compactnav', id: navigationId, hidden: !navigationOpen, inert: !navigationOpen },
+              h('div', { className: 'ofm_compactinner' },
+                h(CompactNavigation, { t, spaces, space, activePage: page.id, open: navigationOpen,
+                  onNavigate: id => navigate(id, true) }))))),
         transportLost && data && !authStatus && page.id !== 'free' ? h(InlineNotice, { icon: 'offline', tone: 'warn', role: 'status', title: status.label,
           detail: `${t(offline ? 'atlas.offlineHint' : 'atlas.localLostHint')} ${t('atlas.synced')} · ${synced}`, action: reconnectAction,
         }) : null,

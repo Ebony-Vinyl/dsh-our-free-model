@@ -361,23 +361,20 @@ async function verifyCompactFold() {
   const sample = (open, leaveHalfway = false, currentPage = false) => page.evaluate(async ({ open, leaveHalfway, currentPage }) => {
     const toggle = document.querySelector('.ofm_navtoggle button')
     const panel = document.querySelector('.ofm_compactnav')
-    const menu = panel.firstElementChild
     const workspace = document.querySelector('#ofm-workspace')
     const before = workspace.getBoundingClientRect().top
     if (open) toggle.click()
     else if (currentPage) panel.querySelector('[aria-current=page]').click()
     else document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await new Promise(requestAnimationFrame)
-    const animations = [...menu.getAnimations(), ...workspace.getAnimations()]
+    const animations = [...panel.getAnimations({ subtree: true }), ...workspace.getAnimations()]
     const readFrame = progress => {
       for (const animation of animations) {
         animation.pause()
         animation.currentTime = animation.effect.getComputedTiming().duration * progress
       }
-      const box = panel.getBoundingClientRect()
       const content = workspace.getBoundingClientRect().top
-      const menuEdge = Math.max(box.top, Math.min(box.bottom, menu.getBoundingClientRect().bottom))
-      return { content, overlap: menuEdge - content }
+      return { content, overlap: panel.getBoundingClientRect().bottom - content }
     }
     const frames = [0, 0.5, leaveHalfway ? 0.5 : 1].map(readFrame)
     const focusedToggle = document.activeElement === toggle
@@ -538,6 +535,7 @@ async function verifyHostNavigation() {
     if (compact) {
       await toggle.click()
       await panel.waitFor()
+      await panel.evaluate(node => Promise.allSettled(node.getAnimations({ subtree: true }).map(animation => animation.finished)))
       const [window, nav] = await Promise.all([host.boundingBox(), panel.boundingBox()])
       assert.ok(nav.y >= window.y && nav.y + nav.height <= window.y + window.height,
         'the compact navigation should open where the user is')
@@ -1183,9 +1181,12 @@ async function remediation() {
     await button('打开导航').click()
     const navigation = page.locator(compactNav)
     await navigation.waitFor()
-    const bounds = await navigation.boundingBox()
-    const content = await page.locator(main).boundingBox()
-    assert.ok(bounds.y + bounds.height <= content.y + 1 && bounds.height <= 180)
+    const geometry = await navigation.evaluate((node, selector) => {
+      const { bottom, height } = node.getBoundingClientRect()
+      return { bottom, height, contentTop: document.querySelector(selector).getBoundingClientRect().top }
+    }, main)
+    assert.ok(geometry.bottom <= geometry.contentTop + 1 && geometry.height <= 180, JSON.stringify(geometry))
+    console.log('600px inline navigation geometry:', JSON.stringify(geometry))
     assert.equal(await page.locator('dialog:modal').count(), 0)
     assert.equal(await host.evaluate(node => getComputedStyle(node).overflowY), 'auto')
     assert.deepEqual(await host.boundingBox(), before)
@@ -1196,6 +1197,13 @@ async function remediation() {
     await page.keyboard.press('Escape')
     await navigation.waitFor({ state: 'hidden' })
     assert.equal(await waitForFocus(button('打开导航')), true)
+  })
+  await run('feedback-disabled-route', async () => {
+    await routeTo('feedback', 390, 844)
+    await heading('反馈与许愿', 1).waitFor()
+    await page.getByText('反馈功能当前未启用', { exact: true }).waitFor()
+    assert.equal(await page.locator('[data-ofm-destination=feedback]').count(), 0, 'the disabled page stays out of the visible navigation')
+    assert.equal(await page.locator('#ofm-workspace').count(), 1, 'the direct legacy route renders a real page body')
   })
   await run('P2-01-detail-return', async () => {
     nativeEnabled = true
@@ -1493,7 +1501,58 @@ async function finalReview() {
     await secondBusy.waitFor()
     assert.equal(await secondBusy.isDisabled(), true, 'old completion released the new login')
     loginPending.shift()()
-    await eacSection().getByText('已打开浏览器授权页', { exact: false }).waitFor({ timeout: 2000 })
+    await eacSection().getByText('浏览器正在等待授权，完成后本页会自动确认。', { exact: true }).waitFor({ timeout: 2000 })
+  })
+
+  await run('saver-local-write-confirmation', async () => {
+    const switches = [
+      ['enabled', '启用本地应答'], ['quota', '额度探测'], ['prefix', '命令前缀'],
+      ['title', '会话标题'], ['suggestion', '建议模式'], ['filepath', '文件路径提取'],
+    ]
+    const before = { enabled: true, quota: false, prefix: true, title: false, suggestion: true, filepath: false }
+    const endpoint = origin + '/api/our-free-model/local-optimize'
+    const writes = []
+    let response = {}
+    const handle = route => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: before })
+      writes.push(route.request().postDataJSON())
+      return route.fulfill({ json: response })
+    }
+    await page.route(endpoint, handle)
+    try {
+      await routeTo('saver')
+      const surface = page.locator(main)
+      const toggle = label => surface.getByRole('switch', { name: label, exact: true })
+      const unknown = surface.getByRole('status').filter({ hasText: '本地应答保存结果未知' })
+      const saved = page.getByText('Token 压缩设置已保存。', { exact: true })
+      const assertSwitches = async expected => {
+        for (const [key, label] of switches) {
+          assert.equal(await toggle(label).getAttribute('aria-checked'), String(expected[key]), label)
+        }
+      }
+      for (const [key, label] of switches) {
+        await toggle(label).click()
+        await unknown.waitFor()
+        assert.deepEqual(writes.at(-1), { [key]: !before[key] })
+        assert.equal(await saved.count(), 0, label)
+      }
+      await assertSwitches(before)
+
+      response = { ok: true, localOptimize: { title: true } }
+      await toggle('会话标题').click()
+      await unknown.waitFor()
+      await assertSwitches(before)
+      assert.equal(await saved.count(), 0)
+
+      const after = { ...before, title: true }
+      response = { ok: true, localOptimize: after }
+      await toggle('会话标题').click()
+      await saved.waitFor()
+      await unknown.waitFor({ state: 'hidden' })
+      await assertSwitches(after)
+    } finally {
+      await page.unroute(endpoint, handle)
+    }
   })
 
   await run('V-08-eac-four-states', async () => {
@@ -2425,6 +2484,22 @@ async function connectionFocused() {
   await page.getByRole('button', { name: '重试', exact: true }).click()
   await backup.click({ trial: true })
   assert.deepEqual(await page.evaluate(() => window.providerReplies), [200, 403, 503, 200])
+
+  // A channel RPC that answers 401 means the host session itself expired. It
+  // must reach the same recovery screen as an expired summary, not stay on a
+  // local "could not read" notice with a generic retry.
+  await page.evaluate(() => {
+    window.checkinFaults.provider = 401
+    window.refreshProviderStatus()
+  })
+  await page.waitForFunction(() => window.providerReplies.at(-1) === 401)
+  const expiredSession = page.getByRole('heading', { name: '会话已过期', exact: true })
+  await expiredSession.waitFor()
+  assert.equal(await page.locator(shell).getAttribute('data-ofm-availability'), 'blocked', 'a channel 401 blocks the session')
+  await page.evaluate(() => { window.checkinFaults.provider = 200 })
+  await page.getByRole('button', { name: '重新检查会话', exact: true }).click()
+  await page.locator(shell + '[data-ofm-availability=ready]').waitFor()
+  await page.getByRole('heading', { level: 1, name: '账号渠道', exact: true }).waitFor()
 
   await channel().click()
   await detail().getByText('测试账号', { exact: true }).waitFor()

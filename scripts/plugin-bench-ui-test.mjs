@@ -92,7 +92,7 @@ function boot({ storage = new Map(), failStorage = false, fetchImpl, observeVisi
       const endpoint = new URL(url, document.baseURI).pathname.replace('/api/our-free-model', '')
       calls.push({ endpoint, options, timeout: timers.at(-1)?.delay })
       const value = await fetchImpl?.(endpoint, options) ?? {}
-      return { ok: value.httpOk !== false, text: async () => JSON.stringify(value.httpOk === false ? { error: value.error } : value) }
+      return { ok: value.httpOk !== false, status: value.status, text: async () => JSON.stringify(value.httpOk === false ? { error: value.error } : value) }
     },
   })
   const plugin = bundle.factory(name => name === 'react' ? react : { createPortal: (children, host) => ({ children, host }) })
@@ -148,14 +148,45 @@ for (const persisted of [true, false]) {
     app.dispose()
   })
 }
-await check('a failed benchmark releases its busy state, keeps the error and refreshes persisted status', async () => {
+await check('a failed benchmark releases its busy state, localizes the reason and keeps the backend text behind a disclosure', async () => {
   const app = boot({ fetchImpl: endpoint => endpoint === '/summary' ? { catalog: [], settings: {} }
-    : endpoint === '/bench' ? { httpOk: false, error: 'No visible text' } : {} })
+    : endpoint === '/bench' ? { httpOk: false, status: 502, error: 'transport-unavailable' } : {} })
   const draw = () => app.draw(app.api.SettingsPage, { t: app.t })
   draw(); await tick(); const tree = draw(); await tree.props.bench({ id: 'fixture' }); await tick()
   const result = draw().props.benches.fixture
-  assert.equal(result.running, false); assert.equal(result.result, 'No visible text')
+  assert.equal(result.running, false)
+  assert.equal(result.failure.reason, app.t('bench.reason.generic'))
+  assert.equal(result.failure.detail, 'transport-unavailable')
+  const model = { id: 'fixture', name: 'Fixture', route: 'our-free-model', availability: 'available', availabilitySource: 'listing' }
+  const roster = flatten(app.api.Roster({ summary: { catalog: [model], settings: {} }, benches: { fixture: result }, t: app.t, onBench() {} }))
+  const cardNode = roster.find(node => node?.type === app.api.ModelCard)
+  assert.ok(cardNode, 'Roster renders the benchmarked model')
+  assert.deepEqual(cardNode.props.bench.failure, result.failure)
+  const card = flatten(app.api.ModelCard(cardNode.props))
+  const disclosure = card.find(node => node?.type === 'details' && node.props?.className === 'ofm_benchfailure')
+  assert.ok(disclosure, 'the model card renders the failure disclosure')
+  assert.ok(!disclosure.props.open, 'the technical detail is collapsed by default')
+  assert.ok(flatten(disclosure).includes(app.t('bench.failed') + ' · ' + app.t('bench.reason.generic')))
+  assert.ok(flatten(disclosure).includes(app.t('bench.diagnostic')))
+  assert.ok(flatten(disclosure).includes('transport-unavailable'))
   assert.ok(app.calls.filter(call => call.endpoint === '/summary').length >= 2); app.dispose()
+})
+
+await check('a connection failure reads as a Chinese network reason while the raw error stays available', async () => {
+  const raw = 'our-free-model: upstream request failed: fetch failed — connect ECONNREFUSED 127.0.0.1:1'
+  const app = boot({ fetchImpl: endpoint => endpoint === '/summary' ? { catalog: [], settings: {} }
+    : endpoint === '/bench' ? { httpOk: false, error: raw } : {} })
+  const draw = () => app.draw(app.api.SettingsPage, { t: app.t })
+  draw(); await tick(); const tree = draw(); await tree.props.bench({ id: 'fixture' }); await tick()
+  const result = draw().props.benches.fixture
+  assert.equal(result.failure.reason, app.t('bench.reason.network'))
+  assert.equal(result.failure.detail, raw)
+  const card = flatten(app.api.ModelCard({ model: { id: 'fixture', name: 'Fixture' }, t: app.t, bench: result, onBench() {} }))
+  assert.ok(card.includes(app.t('bench.failed') + ' · ' + app.t('bench.reason.network')))
+  const disclosure = card.find(node => node?.type === 'details')
+  assert.ok(disclosure && !disclosure.props.open, 'the raw error stays collapsed by default')
+  assert.ok(flatten(disclosure).includes(raw), 'the raw error remains available inside the disclosure')
+  app.dispose()
 })
 
 const shellProps = app => ({ t: app.t, data: { catalog: [], settings: {} }, counts: {}, summary: {}, stats: {} })
