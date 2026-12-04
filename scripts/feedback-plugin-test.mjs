@@ -296,11 +296,12 @@ try {
 
   // 这个白名单决定"上次停留的标签页能不能恢复"。反馈入口撤下后 feedback 必须
   // 同时离开白名单，否则旧书签会恢复到一个没有导航入口的孤儿页面。
-  await check('页面白名单不再包含 feedback，旧书签回落到 free', () => {
+  await check('页面白名单保留隐藏的 feedback 目的地，旧书签仍解析到禁用页', () => {
     const { pageIdsFor, migrateRoute } = mountClient(source)
     const pages = pageIdsFor()
-    assert.equal(pages.has('feedback'), false)
-    assert.equal(migrateRoute('feedback'), 'free')
+    assert.equal(pages.has('feedback'), true)
+    assert.equal(pages.get('feedback').page.navHidden, true)
+    assert.equal(migrateRoute('feedback'), 'feedback')
     for (const id of ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']) {
       assert.ok(pages.has(id), `页面白名单缺少 ${id}，刷新后会弹回 free`)
       assert.equal(migrateRoute(id), id)
