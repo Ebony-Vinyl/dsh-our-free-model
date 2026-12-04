@@ -133,6 +133,69 @@ git 执行 `git ls-remote`。若本机 git 配置了 `insteadOf` 重写（常见
   `git ls-remote https://github.com/Ebony-Vinyl/dsh-our-free-model.git` 能成功；
 - 改用本地安装：从 Releases 下载发布包解压后 `dsh plugin add <解压目录>`，绕开 git 解析。
 
+### `ARTIFACT_VERIFIER_FILE_UNSAFE`（插件装上了却永远不加载）
+
+现象是插件在列表里可见、`installed` 与 `enabled` 都是 true，但条目始终不激活，
+模型选择器里没有免费车道，`~/.dsh/our-free-model/` 也从未被创建；重启无效。
+日志（`~/.dsh/logs/desktop-next-*.jsonl`）里只有一行：
+
+```
+our-free-model (dsh-our-free-model): failed to import: Error: ARTIFACT_VERIFIER_FILE_UNSAFE
+    at read (…/dsh-our-free-model/src/plugin-platform/dist/chunk-*.mjs:625:3)
+    at verifyConsumer (…/chunk-*.mjs:631:27)
+```
+
+根因在安装方式与产物校验的冲突，不在版本兼容：插件的产物校验器在 `import` 阶段
+（`apply` 之前）校验受保护文件，判据之一是
+
+```js
+requireValue(stat.isFile() && stat.nlink === 1 && stat.size <= 4 * 1024 * 1024, 'ARTIFACT_VERIFIER_FILE_UNSAFE')
+```
+
+而 dsh 的 profile 由 pnpm 安装（`nodeLinker: hoisted`），pnpm 默认从全局 store
+**硬链接**落盘，于是 `nlink >= 2`，校验必然失败。受影响的目录是
+`src/plugin-platform/artifacts/consumer/` 与 `packages/plugin-sdk/`（2.9.3 版本这两棵
+目录下共 35 个文件，全部带锁校验或目录遍历）。
+
+确认方法（Windows，PowerShell）：
+
+```
+fsutil hardlink list "<DSH_HOME>\profiles\<profile>\node_modules\dsh-our-free-model\src\plugin-platform\artifacts\consumer\consumer.lock.json"
+```
+
+输出多行即命中。两种处理方式任选：
+
+1. **让 pnpm 改为复制落盘**（推荐，一次设置对后续安装与升级都生效）。关闭 dsh，在
+   `<DSH_HOME>/profiles/<profile>/pnpm-workspace.yaml` 追加一行，然后重新安装插件：
+
+   ```yaml
+   packageImportMethod: copy
+   ```
+
+   注意 `.npmrc` 里的 `package-import-method` 在 pnpm 10+ 已不生效，设置必须写在
+   `pnpm-workspace.yaml`。若 profile 是桌面端（Electron）独占的，重新安装仍须在桌面端
+   的插件管理器里完成。
+
+2. **就地断开已有硬链接**。关闭 dsh，对上述两棵目录下的每个文件读出字节后写回
+   （先读后删再写，保留原内容），使 `nlink` 回到 1：
+
+   ```powershell
+   $pkg = "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\dsh-our-free-model"
+   foreach ($tree in "$pkg\src\plugin-platform\artifacts\consumer", "$pkg\packages\plugin-sdk") {
+     Get-ChildItem $tree -Recurse -File | ForEach-Object {
+       $bytes = [System.IO.File]::ReadAllBytes($_.FullName)
+       [System.IO.File]::Delete($_.FullName)
+       [System.IO.File]::WriteAllBytes($_.FullName, $bytes)
+     }
+   }
+   ```
+
+   改完不需要重装：插件热重载会重新 import，日志应出现 `plugin.recovered`。这种方法
+   在下次升级后可能复发，复发时再执行一次即可。
+
+背景与是否去掉该判据的讨论见
+[#1029](https://github.com/Ebony-Vinyl/dsh-our-free-model/issues/1029)。
+
 ### `profile "desktop"` 被 Electron 独占
 
 这是宿主自身的保护，不是插件问题：桌面端（Electron）的 profile 只允许桌面应用自己管理，

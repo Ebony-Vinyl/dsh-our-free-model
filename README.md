@@ -141,7 +141,7 @@ npm run start:standalone
 
 ### 安装遇到问题
 
-`PROFILE_UPGRADE_REQUIRED`、`ERR_PNPM_VIRTUAL_STORE_DIR_MAX_LENGTH_DIFF`、`git ls-remote` 失败、profile 被 Electron 独占，这四种报错的原因与处理方式见[安装说明](docs/install.md)。
+`PROFILE_UPGRADE_REQUIRED`、`ERR_PNPM_VIRTUAL_STORE_DIR_MAX_LENGTH_DIFF`、`git ls-remote` 失败、profile 被 Electron 独占、`ARTIFACT_VERIFIER_FILE_UNSAFE`（pnpm 硬链接安装导致插件永不加载），这五种报错的原因与处理方式见[安装说明](docs/install.md)。
 
 ## 模型从哪里来
 
