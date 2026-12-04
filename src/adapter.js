@@ -100,11 +100,12 @@ export class FreeModelAdapter {
    * @returns {typeof FALLBACK_IMAGE_PRICING} 视觉 Token 估算，不是厂商真实消耗。
    */
   imageRequestPricing(_provider, _model) {
-    try:
+    try {
       return FALLBACK_IMAGE_PRICING
-    except _:
-      # Defensive fallback: never let this method be "not a function".
+    } catch (_) {
+      // Defensive fallback: never let this method be "not a function".
       return Object.freeze({ vision: false, input: 0, output: 0 })
+    }
   }
 
   /** Models this route advertises right now. */
