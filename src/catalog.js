@@ -140,6 +140,29 @@ const FREE_ID_OVERRIDES = {
   // models.dev: 200000/32000, no reasoning_options. The lane accepted a
   // 265360-token prompt, so the window is the served one.
   'big-pickle': { vision: true, contextWindow: 262144, maxOutput: 131072 },
+  // models.dev: 1M window, 131K output, full effort menu.
+  'seaglass-alpha-free': {
+    vision: false, contextWindow: 1048576, maxOutput: 131072,
+    efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], effortDefault: 'high',
+    effortPatch: { reasoning_effort: '$effort' },
+  },
+  // models.dev: 1M window, 65K output, effort none|high.
+  'hy4-flash-free': {
+    vision: true, contextWindow: 1048576, maxOutput: 65536,
+    efforts: ['disabled', 'none', 'high'], effortDefault: 'high',
+    effortPatch: { reasoning_effort: '$effort' },
+    effortOffPatch: { reasoning_effort: 'none' },
+  },
+  // models.dev: 262144 window, 65K output, effort low..max.
+  'flint-40b-free': {
+    vision: false, contextWindow: 262144, maxOutput: 65536,
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefault: 'high',
+    effortPatch: { reasoning_effort: '$effort' },
+  },
+  // models.dev: 262144 window, 131K output, no reasoning.
+  'iceman-free': {
+    vision: false, contextWindow: 262144, maxOutput: 131072,
+  },
 }
 
 /** Human-facing display names, so a raw upstream id never reaches the picker. */
@@ -382,6 +405,93 @@ const EAC_CAPABILITIES = [
   {
     match: /^nvidia\/nemotron-3/,
     vision: false, reasoning: true, contextWindow: 1048576, maxOutput: 65536,
+    efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], effortDefault: 'high',
+    effortPatch: { reasoning_effort: '$effort' },
+  },
+  // Additional NVIDIA models from sealIds
+  {
+    match: /^nvidia\/ising-calibration/,
+    vision: true, reasoning: false, contextWindow: 262144, maxOutput: 32768,
+    efforts: ['none', 'low', 'medium', 'high'], effortDefault: 'high',
+    effortPatch: { reasoning_effort: '$effort' },
+  },
+  {
+    match: /^nvidia\/riva-translate/,
+    vision: false, reasoning: false, contextWindow: 8192, maxOutput: 4096,
+  },
+  // Poolside / Laguna
+  {
+    match: /^poolside\/laguna/,
+    vision: false, reasoning: true, contextWindow: 262144, maxOutput: 32768,
+    efforts: ['disabled', 'low', 'medium', 'high'], effortDefault: 'high',
+    effortPatch: { reasoning_effort: '$effort' },
+  },
+  // MiniMax
+  {
+    match: /^minimaxai\/minimax-m3/,
+    vision: true, reasoning: true, contextWindow: 1048576, maxOutput: 524288,
+    efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], effortDefault: 'high',
+    effortPatch: { reasoning_effort: '$effort' },
+  },
+  // StepFun
+  {
+    match: /^stepfun-ai\/step-5/,
+    vision: true, reasoning: true, contextWindow: 1048576, maxOutput: 65536,
+    efforts: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], effortDefault: 'high',
+    effortPatch: { reasoning_effort: '$effort' },
+  },
+  // Opencode free models that were missing explicit entries
+  {
+    match: /^opencode\/nemotron-3\.5-lightning/,
+    vision: false, reasoning: false, contextWindow: 262144, maxOutput: 262144,
+  },
+  {
+    match: /^opencode\/beam/,
+    vision: false, reasoning: true, contextWindow: 1048576, maxOutput: 131072,
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefault: 'high',
+    effortPatch: { reasoning_effort: '$effort' },
+  },
+  {
+    match: /^opencode\/longcat/,
+    vision: true, reasoning: true, contextWindow: 1048576, maxOutput: 262144,
+    efforts: ['disabled', 'low', 'medium', 'high', 'xhigh', 'max'], effortDefault: 'high',
+    effortPatch: { reasoning_effort: '$effort' },
+    effortOffPatch: { reasoning: { enabled: false } },
+  },
+  {
+    match: /^opencode\/hy4-flash/,
+    vision: true, reasoning: true, contextWindow: 1048576, maxOutput: 65536,
+    efforts: ['none', 'high'], effortDefault: 'high',
+    effortPatch: { reasoning_effort: '$effort' },
+    effortOffPatch: { reasoning_effort: 'none' },
+  },
+  {
+    match: /^opencode\/nemotron-3\.5-super-vl/,
+    vision: true, reasoning: true, contextWindow: 1048576, maxOutput: 131072,
+    efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], effortDefault: 'high',
+    effortPatch: { reasoning_effort: '$effort' },
+  },
+  {
+    match: /^opencode\/tidepool/,
+    vision: false, reasoning: true, contextWindow: 1048576, maxOutput: 131072,
+    efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], effortDefault: 'high',
+    effortPatch: { reasoning_effort: '$effort' },
+  },
+  {
+    match: /^opencode\/iceman/,
+    vision: false, reasoning: false, contextWindow: 262144, maxOutput: 131072,
+  },
+  {
+    match: /^opencode\/flint/,
+    vision: false, reasoning: false, contextWindow: 262144, maxOutput: 131072,
+  },
+  {
+    match: /^opencode\/big-pickle/,
+    vision: true, reasoning: false, contextWindow: 200000, maxOutput: 32000,
+  },
+  {
+    match: /^opencode\/mimo-v2\.6/,
+    vision: true, reasoning: true, contextWindow: 1048576, maxOutput: 131072,
     efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], effortDefault: 'high',
     effortPatch: { reasoning_effort: '$effort' },
   },
