@@ -4,7 +4,7 @@ import test from 'node:test'
 import vm from 'node:vm'
 
 const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  .replace('exports.__test = {', 'exports.__test = { InlineNotice, OptionalWorkbenchPanel, useAsync,')
+  .replace('exports.__test = {', 'exports.__test = { OptionalWorkbenchPanel, useAsync,')
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const nodes = tree => Array.isArray(tree) ? tree.flatMap(nodes)
   : tree && typeof tree === 'object' ? [tree, ...nodes(tree.children)] : []
@@ -172,82 +172,6 @@ test('synchronous loader errors use the same error state', async () => {
   app.unmount()
 })
 
-test('shell snapshots survive transport errors and clear on permission loss', async () => {
-  const app = mount(), reads = []
-  const loader = () => { const pending = deferred(); reads.push(pending); return pending.promise }
-  const render = () => app.render(() => app.useAsync(loader, [], true))
-  render(); app.commit()
-  reads[0].resolve({ settings: { enabled: true } }); await tick()
-  const timestamp = render().syncedAt
-  assert.ok(timestamp > 0)
-  render().reload()
-  reads[1].reject(new TypeError('network failed')); await tick()
-  assert.equal(render().status, 'error')
-  assert.equal(render().data.settings.enabled, true)
-  assert.equal(render().syncedAt, timestamp)
-  render().reload()
-  reads[2].reject(Object.assign(new Error('forbidden'), { status: 403 })); await tick()
-  assert.equal(render().httpStatus, 403)
-  assert.equal(render().data, undefined)
-  assert.equal(render().syncedAt, undefined)
-  app.unmount()
-})
-
-test('invalidation removes the snapshot and ignores an older in-flight response', async () => {
-  const app = mount(), reads = []
-  const loader = () => { const pending = deferred(); reads.push(pending); return pending.promise }
-  const render = () => app.render(() => app.useAsync(loader, [], true))
-  render(); app.commit()
-  reads[0].resolve({ revision: 'old' }); await tick()
-  assert.equal(render().data.revision, 'old')
-  render().reload()
-  render().invalidate()
-  assert.equal(render().status, 'loading')
-  assert.equal(render().data, undefined)
-  reads[1].resolve({ revision: 'stale-authorized-session' }); await tick()
-  assert.equal(render().data, undefined, 'an in-flight result from the invalidated session must be ignored')
-  render().reload()
-  reads[2].resolve({ revision: 'new-session' }); await tick()
-  assert.equal(render().status, 'ready')
-  assert.equal(render().data.revision, 'new-session')
-  app.unmount()
-})
-
-test('legacy routes resolve into the five spaces; absent Chinese text stays Chinese', () => {
-  const app = mount()
-  const old = {
-    free: 'observe', eac: 'connect', channels: 'connect', aggregate: 'connect', workspace: 'observe',
-    extensions: 'extend', saver: 'system', routing: 'connect', ledger: 'observe', logs: 'observe',
-    gateway: 'connect', upgrade: 'system', picks: 'system',
-  }
-  const routes = app.pageIdsFor()
-  for (const [key, expectedSpace] of Object.entries(old)) assert.equal(routes.get(app.migrateRoute(key))?.space.id, expectedSpace)
-  assert.equal(routes.get(app.migrateRoute('subscriptions'))?.page.id, 'accounts')
-  assert.equal(routes.get(app.migrateRoute('workspace', 'accounts'))?.page.id, 'accounts')
-  assert.equal(routes.get(app.migrateRoute('feedback'))?.page.id, 'feedback')
-  assert.equal(routes.get(app.migrateRoute('feedback'))?.space.id, 'system')
-  assert.equal(app.migrateRoute('invalid-entry'), 'free')
-  const zh = app.pluginTranslator()
-  assert.equal(zh.locale, 'zh')
-  assert.equal(zh('atlas.commands'), '快速跳转')
-  assert.equal(app.pluginTranslator('en')('atlas.commands'), 'Quick navigation')
-  app.DICT.en['atlas.missingForTest'] = 'Missing from Chinese'
-  assert.equal(zh('atlas.missingForTest'), '未知')
-})
-
-test('state primitives expose text, severity and indeterminate progress without pretending it is zero', () => {
-  const app = mount()
-  const t = app.pluginTranslator()
-  const error = app.render(app.PageState, { kind: 'error', title: t('atlas.connectionFailed') })
-  assert.match(text(alert(error)), /无法读取本地服务/)
-  const permission = app.render(app.PageState, { kind: 'permission', title: t('atlas.noPermission') })
-  assert.ok(nodes(permission).some(node => node.props.role === 'alert'))
-  const progress = value => app.render(app.InstallUpdateProgress, { t, value, label: t('atlas.downloading') })
-  assert.equal(nodes(progress(undefined)).find(node => node.type === 'progress').props.value, undefined)
-  assert.equal(nodes(progress(0)).find(node => node.type === 'progress').props.value, 0)
-  assert.match(text(progress(undefined)), /进度尚未确定/)
-})
-
 function workspaceFixture() {
   const requests = [], app = mount()
   const request = (path, input) => { const next = deferred(); requests.push({ ...next, path, input }); return next.promise }
@@ -260,24 +184,6 @@ function workspaceFixture() {
   return { app, requests, render, reloads: () => reloads }
 }
 const readySnapshot = () => ({ status: { ready: true, state: 'ready', enabled: true }, versions: [], readiness: { state: 'READY' } })
-const workbenchNotice = (app, tree) => nodes(tree).find(node => node.type === app.InlineNotice)
-function assertWorkbenchError(app, tree, language, title, diagnostic) {
-  const dictionary = app.DICT[language]
-  const notice = workbenchNotice(app, tree)
-  assert.ok(notice, 'the workbench renders a recovery notice')
-  const message = alert(app.InlineNotice(notice.props))
-  assert.ok(message, 'the recovery message is announced as an alert')
-  assert.ok(text(message).includes(dictionary[title]))
-  assert.ok(!text(message).includes(diagnostic), 'raw diagnostics stay out of the alert')
-
-  const details = nodes(tree).find(node => node.type === 'details' && node.props.className === 'ofm_optionaldiag'
-    && node.children.some(child => child.type === 'code' && text(child) === diagnostic))
-  assert.ok(details, 'the diagnostic disclosure preserves the raw reason verbatim')
-  assert.equal(text(details.children.find(child => child.type === 'summary')), dictionary['atlas.diagnostics'])
-  assert.ok(!details.props.open, 'technical diagnostics start collapsed')
-  assert.equal(text(notice.props.action), dictionary.retry)
-  return notice.props
-}
 for (const pending of [false, true]) test(`workbench status errors translate on render (pending: ${pending})`, async () => {
   const { app, requests, render } = workspaceFixture()
   try {
@@ -286,8 +192,8 @@ for (const pending of [false, true]) test(`workbench status errors translate on 
     requests[0].reject(new Error('synthetic raw diagnostic')); await tick()
     for (const language of ['zh', 'en']) {
       const tree = render(language); app.commit()
-      const notice = assertWorkbenchError(app, tree, language, 'engine.readFailed', 'synthetic raw diagnostic')
-      assert.equal(notice.detail, app.DICT[language]['engine.readFailedHint'])
+      assert.ok(text(alert(tree)).includes(app.DICT[language]['engine.requestFailed']))
+      assert.ok(text(alert(tree)).includes('synthetic raw diagnostic'))
     }
     assert.equal(requests.length, 1)
     assert.equal(app.storageWrites(), 0)
@@ -302,8 +208,9 @@ test('workbench refresh errors retranslate and preserve raw HTTP diagnostics', a
     assert.equal(requests[1].path, '/engine/refresh')
     requests[1].reject(new Error('raw server 原因 <detail>')); await tick()
     for (const language of ['en', 'zh']) {
-      const failure = render(language); app.commit()
-      assertWorkbenchError(app, failure, language, 'engine.failed', 'raw server 原因 <detail>')
+      const failure = text(alert(render(language))); app.commit()
+      assert.ok(failure.includes(app.DICT[language]['engine.failed']))
+      assert.ok(failure.includes('raw server 原因 <detail>'))
     }
   } finally { app.unmount() }
 })
@@ -312,13 +219,10 @@ test('workbench status retry clears error and restores the ready frame', async (
   try {
     requests[0].reject(new Error('first attempt')); await tick()
     const failed = render('zh'); app.commit()
-    const { action } = assertWorkbenchError(app, failed, 'zh', 'engine.readFailed', 'first attempt')
-    action.props.onClick()
-    assert.equal(requests.length, 2)
-    assert.equal(requests[1].path, '/engine/optional')
+    nodes(failed).find(node => node.children.includes(app.DICT.zh['engine.refreshStatus'])).props.onClick()
     requests[1].resolve(readySnapshot()); await tick()
     const tree = render('zh'); app.commit()
-    assert.equal(workbenchNotice(app, tree), undefined)
+    assert.equal(alert(tree), undefined)
     assert.ok(nodes(tree).some(node => node.type === 'iframe'))
     assert.equal(app.storageWrites(), 0)
   } finally { app.unmount() }

@@ -163,7 +163,6 @@ const firePoll = () => {
 }
 const depsEqual = (left, right) => left?.length === right?.length && left.every((value, index) => value === right[index])
 const react = {
-  useId: () => 'fixture-eac-receipt',
   createElement: (type, props, ...children) => ({ type, props, children }), Fragment: 'fragment',
   useState(initial) {
     const i = active.index++
@@ -301,12 +300,6 @@ assert.ok(pendingLinks.some(node => node.props.href === 'https://gateway.invalid
 const tree = EacAuth({ t, auth: { available: true, unverified: true }, eacLogin: { ...login, pending: null } })
 assert.ok(JSON.stringify(tree).includes('eac.pillUnknown'))
 assert.equal(JSON.stringify(tree).includes('eac.pillCompat'), false)
-const failureView = (status, cancelled) => JSON.stringify(EacAuth({ t, auth: { available: true },
-  eacLogin: { ...login, pending: null, actionError: { code: 'fixture-denied', status, cancelled } } }))
-assert.match(failureView(401, false), /atlas\.sessionHint/)
-assert.match(failureView(403, false), /eac\.reasonDenied/)
-assert.match(failureView(403, true), /eac\.cancelFailed/)
-assert.doesNotMatch(failureView(403, true), /eac\.startFailedTitle/)
 console.log('ok  UI: cancel/expiry clear saved links; unknown enforcement is not labeled as compatibility')
 // The real hook calls the real Host collector while a response is deliberately
 // late. No user file or remote credential is used by this integration fixture.

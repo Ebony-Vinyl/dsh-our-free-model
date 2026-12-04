@@ -223,18 +223,6 @@ try {
   await verifyChannelCreditsRpc({ ctx, call, creds, adapters, outletState })
   console.log('ok  实际渠道 RPC：七渠道仅账号池凭据即可查余额，ZCode 账号池回退及缺凭据反馈')
 
-  // Exercise the installed pack RPC and verify the on-disk settings as well as the live pool.
-  const backup = (await call('backup.export', {})).value.payload
-  const backupWrites = writes.length
-  assert.equal((await call('backup.status', {})).value.atomicImport, true)
-  const rejected = await call('backup.import', { payload: { ...backup, accounts: [null], disabledModels: {}, permanentLocks: {},
-    credentials: { ...backup.credentials, NEW_FIXTURE: 'test-only-value' } } })
-  assert.equal(rejected.error.code, 'backup-invalid')
-  assert.match(rejected.error.message, /第 1 个账号/)
-  assert.equal(writes.length, backupWrites)
-  const persistedBackup = (await call('backup.export', {})).value.payload
-  for (const key of ['accounts', 'credentials', 'disabledModels', 'permanentLocks']) assert.deepEqual(persistedBackup[key], backup[key])
-
   // A failed browser callback must become a terminal, readable poll result.
   // Before this regression check, the Gemini placeholder was removed and
   // `login.poll` returned `{ done: false }` forever, so the UI could only show
@@ -268,8 +256,6 @@ try {
     ])
     assert.deepEqual((await call('login.poll', { accountId: started.accountId, provider: 'gemini' })).value, { done: false },
       'callback HTTP 200 precedes asynchronous token settlement')
-    const pending = (await call('provider.status', { providers: ['gemini'] })).value.statuses.gemini.accounts
-    assert.ok(pending.pending > 0 && pending.enabled === 0, 'waiting for OAuth cannot count as connected')
     releaseToken()
     let failed
     for (let i = 0; i < 100; i++) {

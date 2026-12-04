@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
 const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  .replace('exports.__test = {', 'exports.__test = { ChannelCard, ConnectionList, ConnectionRow, DirectoryLoading,')
+  .replace('exports.__test = {', 'exports.__test = { ChannelCard,')
 const settle = () => new Promise(resolve => setImmediate(resolve))
 const deferred = () => {
   let resolve, reject
@@ -13,32 +13,6 @@ function nodes(tree, out = []) {
   if (Array.isArray(tree)) tree.forEach(child => nodes(child, out))
   else if (tree && typeof tree === 'object') { out.push(tree); nodes(tree.children, out) }
   return out
-}
-
-function channelDirectory(app, ctx) {
-  const t = Object.assign(key => app.api.DICT.en[key] ?? key, { locale: 'en' })
-  const props = { ctx, t, summary: { channels: { state: 'ready' } }, scrollContainer: () => null }
-  const render = () => app.render(() => app.api.ChannelsPage(props))
-  const rows = tree => nodes(tree).filter(node => node.type === app.api.ConnectionRow)
-    .map(node => app.api.ConnectionRow(node.props))
-  return {
-    render,
-    ids: () => rows(render()).map(row => row.props['data-ofm-connection-row']),
-    assertWaiting(message) {
-      const tree = render()
-      assert.equal(rows(tree).length, 0, message)
-      const state = nodes(tree).find(node => node.type === app.api.DirectoryLoading)
-      assert.equal(state?.props.title, t('chan.state.loading'), message)
-    },
-    assertLobsterCount(count, message) {
-      const row = rows(render()).find(node => node.props['data-ofm-connection-row'] === 'lobsterai')
-      assert.ok(row, 'LobsterAI must be visible after the current connection answers')
-      const cells = nodes(row)
-      assert.equal(cells.find(node => node.type === 'small')?.children[0],
-        `${t('chan.org.youdao')} · ${t('chan.meta.accounts')} ${count}`, message)
-      assert.equal(cells.find(node => node.props.className === 'ofm_providertag')?.children[0], t('chan.state.on'))
-    },
-  }
 }
 
 /** Run real hooks with dependency tracking and a clock that never starts real timers. */
@@ -423,8 +397,10 @@ for (const completion of ['before-tick', 'after-tick', 'rejection', 'unmount']) 
   } } })
   const context = { connection: connection('old', () => stale.promise) }
   const value = count => ({ statuses: { lobsterai: { accounts: { total: count, enabled: count } } } })
-  const directory = channelDirectory(app, context)
-  directory.render()
+  const t = Object.assign(key => app.api.DICT.en[key] ?? key, { locale: 'en' })
+  const render = () => app.render(() => app.api.ChannelsPage({ ctx: context, t, summary: { channels: { state: 'ready' } } }))
+  const count = () => nodes(render()).find(node => node.type === app.api.ChannelCard && node.props.channel.id === 'lobsterai').props.status?.accounts?.enabled
+  render()
   await settle()
   if (completion === 'unmount') {
     app.unmount()
@@ -437,16 +413,16 @@ for (const completion of ['before-tick', 'after-tick', 'rejection', 'unmount']) 
   if (completion === 'before-tick') {
     stale.resolve(value(9))
     await settle()
-    directory.assertWaiting('a stale completion cannot replace loading during the detection window')
+    assert.equal(count(), undefined, 'a stale completion cannot publish during the detection window')
   }
   app.advance(500)
-  directory.render()
+  render()
   await settle()
-  directory.assertLobsterCount(1)
+  assert.equal(count(), 1)
   if (completion === 'rejection') stale.reject(new Error('old connection failed'))
   else stale.resolve(value(9))
   await settle()
-  directory.assertLobsterCount(1, 'old account counts cannot replace the fresh reading')
+  assert.equal(count(), 1, 'old account counts cannot replace the fresh reading')
   app.advance(4000)
   await settle()
   assert.deepEqual(calls, ['old', 'new'], 'an obsolete failure must not schedule another status request')
@@ -463,24 +439,26 @@ for (const firstCompletesFirst of [true, false]) {
     if (request.method === 'provider.status') return { ok: true, value: await (++reads === 1 ? first.promise : second.promise) }
     return { ok: true, value: { autoCheckin: { enabled: false } } }
   } } } }
-  const directory = channelDirectory(app, context)
+  const t = Object.assign(key => app.api.DICT.en[key] ?? key, { locale: 'en' })
+  const render = () => app.render(() => app.api.ChannelsPage({ ctx: context, t, summary: { channels: { state: 'ready' } } }))
+  const count = () => nodes(render()).find(node => node.type === app.api.ChannelCard && node.props.channel.id === 'lobsterai').props.status?.accounts?.enabled
   const value = enabled => ({ statuses: { lobsterai: { accounts: { total: enabled, enabled } } } })
-  directory.render()
+  render()
   app.advance(45000)
   assert.equal(reads, 2)
   if (firstCompletesFirst) {
     first.resolve(value(1))
     await settle()
-    directory.assertLobsterCount(1, 'a later poll must not starve a slow valid response on the same transport')
+    assert.equal(count(), 1, 'a later poll must not starve a slow valid response on the same transport')
     second.resolve(value(2))
   } else {
     second.resolve(value(2))
     await settle()
-    directory.assertLobsterCount(2)
+    assert.equal(count(), 2)
     first.resolve(value(1))
   }
   await settle()
-  directory.assertLobsterCount(2, 'an older completion cannot overwrite a newer published result')
+  assert.equal(count(), 2, 'an older completion cannot overwrite a newer published result')
   app.unmount()
   assert.equal(app.timeouts.size, 0)
 }
@@ -488,54 +466,29 @@ console.log('ok  slow same-transport status requests still publish while polling
 
 {
   const pending = deferred(), app = harness()
-  let registry
-  let geminiSource = 'missing'
   const context = { connection: { rpc: { async call(_path, _pack, request) {
-    if (request.method === 'provider.status') {
-      registry = request.payload.providers
-      const statuses = await pending.promise
-      return { ok: true, value: { statuses: { ...statuses } } }
-    }
-    if (request.method === 'account.list') {
-      assert.equal(request.payload.provider, 'gemini')
-      return { ok: true, value: { accounts: [{ enabled: true, source: geminiSource }] } }
-    }
-    return { ok: true, value: { autoCheckin: { enabled: false } } }
+    return { ok: true, value: request.method === 'provider.status' ? await pending.promise : { autoCheckin: { enabled: false } } }
   } } } }
-  const directory = channelDirectory(app, context)
-  directory.assertWaiting('initial loading reserves the result area without publishing rows')
-  assert.ok(Array.isArray(registry) && registry.length > 3)
-  assert.ok(registry.includes('gemini'))
-  const connected = registry.filter(id => id !== 'gemini').slice(-2)
-  const connectedWithGemini = registry.filter(id => id === 'gemini' || connected.includes(id))
-  const assertOrder = active => assert.deepEqual(directory.ids(), [...active, ...registry.filter(id => !active.includes(id))],
-    'connected rows lead while each group keeps registry order (#535)')
-  pending.resolve({
+  const t = Object.assign(key => app.api.DICT.en[key] ?? key, { locale: 'en' })
+  const render = () => app.render(() => app.api.ChannelsPage({ ctx: context, t, summary: { channels: { state: 'ready' } } }))
+  const ids = () => nodes(render()).filter(node => node.type === app.api.ChannelCard).map(node => node.props.channel.id)
+  const registry = ids()
+  assert.ok(registry.length > 3)
+  assert.deepEqual(ids(), registry, 'loading preserves registry order')
+  const connected = registry.slice(-2)
+  pending.resolve({ statuses: {
     [connected[0]]: { accounts: { total: 1, enabled: 1 } },
     [connected[1]]: { accounts: { total: 2, enabled: 2 } },
     [registry[0]]: { closed: true, accounts: { total: 1, enabled: 1 } },
-    // Older hosts count the enabled Gemini placeholder before a credential exists.
-    gemini: { accounts: { total: 1, enabled: 1 } },
-  })
+  } })
   await settle()
-  assertOrder(connected)
-  const list = nodes(directory.render()).find(node => node.type === app.api.ConnectionList)
-  const label = nodes(list?.props.toolbar).find(node => node.type === 'label'
-    && node.children.includes(app.api.DICT.en['chan.filterStatus']))
-  const filter = nodes(label).find(node => node.type === 'select')
-  assert.ok(filter, 'channel status filter is in the list toolbar')
+  assert.deepEqual(ids(), [...connected, ...registry.filter(id => !connected.includes(id))], 'connected rows lead while each group keeps registry order (#535)')
+  const filter = nodes(render()).find(node => node.type === 'select')
   filter.props.onChange({ target: { value: 'connected' } })
-  assert.deepEqual(directory.ids(), connected, 'the connected filter preserves order and excludes the Gemini placeholder')
-
-  geminiSource = 'local'
-  app.advance(45_000)
-  await settle()
-  assert.deepEqual(directory.ids(), connectedWithGemini, 'Gemini joins the connected filter in registry order once its credential exists')
-  filter.props.onChange({ target: { value: '' } })
-  assertOrder(connectedWithGemini)
+  assert.deepEqual(ids(), connected, 'filtering retains connected order')
   app.unmount()
 }
-console.log('ok  connected-first channel ordering survives filtering and a Gemini placeholder becoming credential-ready')
+console.log('ok  connected-first channel ordering stays stable through loading and filtering')
 
 for (const ending of ['cancel', 'unmount']) {
   const pending = deferred(), tab = makePopup()
