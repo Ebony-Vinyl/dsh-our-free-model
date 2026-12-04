@@ -19,9 +19,9 @@
 </div>
 
 <div align="center">
-  <img src="docs/images/qq-group-1049452906.jpg" alt="OFM技术交流[19]入群二维码（群号：1049452906）" width="220">
+  <img src="docs/images/qq-group-1070120658.jpg" alt="OFM技术交流[20]入群二维码（群号：1070120658）" width="220">
   <br>
-  <b>QQ 群：1049452906（OFM技术交流[19]）</b>
+  <b>QQ 群：1070120658（OFM技术交流[20]）</b>
   <br>
   扫码加入群聊，交流插件使用心得、反馈问题与分享玩法。
 </div>
