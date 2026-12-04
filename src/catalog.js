@@ -358,6 +358,33 @@ const EAC_CAPABILITIES = [
     efforts: ['low', 'medium', 'high'], effortDefault: 'medium',
     effortPatch: { reasoning_effort: '$effort' },
   },
+  // Meta models (EAC channel) — 1M window per models.dev
+  {
+    match: /^meta\/muse-glimmer/,
+    vision: false, reasoning: true, contextWindow: 1048576, maxOutput: 131072,
+    efforts: ['low', 'high', 'max'], effortDefault: 'high',
+    effortPatch: { reasoning_effort: '$effort' },
+  },
+  // Mistral models (EAC channel) — 1M window per models.dev
+  {
+    match: /^mistralai\/mistral-large/,
+    vision: true, reasoning: true, contextWindow: 1048576, maxOutput: 262144,
+    efforts: ['none', 'high'], effortDefault: 'high',
+    effortPatch: { reasoning_effort: '$effort' },
+  },
+  // NVIDIA Nemotron models (EAC channel) — 1M window per models.dev
+  {
+    match: /^nvidia\/nemotron-3\.5-super-vl/,
+    vision: true, reasoning: true, contextWindow: 1048576, maxOutput: 131072,
+    efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], effortDefault: 'high',
+    effortPatch: { reasoning_effort: '$effort' },
+  },
+  {
+    match: /^nvidia\/nemotron-3/,
+    vision: false, reasoning: true, contextWindow: 1048576, maxOutput: 65536,
+    efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], effortDefault: 'high',
+    effortPatch: { reasoning_effort: '$effort' },
+  },
 ]
 
 /**
