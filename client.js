@@ -1338,6 +1338,21 @@ window.__ModuleLoader__.load({
         'saver.promptCalls': '提示词注入',
         'saver.noData': '还没有可统计的请求。发起一次对话后，这里显示的是真实压缩字节数，不是估算。',
         'saver.report': '统计口径',
+        'saver.headroomTitle': '压缩上下文',
+        'saver.headroomHint': '把整段上下文交给外部服务整体重编码。这是四个节省器里唯一不在本机跑的一个。',
+        'saver.headroom': '启用 Headroom',
+        'saver.headroomWhat': '上下文整体压缩走外部服务（headroom，默认 http://localhost:8787）；本插件不内置它，默认关闭；服务不可用时自动放行，不影响请求。',
+        'saver.headroomTest': '连接测试',
+        'saver.headroomTesting': '测试中…',
+        'saver.headroomUntested': '未连接',
+        'saver.headroomOk': '已连接',
+        'saver.headroomFailed': '连接失败',
+        'saver.headroomUrl': '服务地址',
+        'saver.headroomUrlPlaceholder': 'http://localhost:8787',
+        'saver.headroomTimeout': '超时（毫秒）',
+        'saver.headroomUsers': '压缩用户消息',
+        'saver.headroomUsersHint': '开启后，用户轮次也会参与压缩；默认只压工具输出一侧。',
+        'saver.headroomProbed': '已探测，结果见状态。',
         'saver.saved': '已保存',
         'saver.savedBody': 'Token 压缩设置已保存。',
         'saver.failed': '保存失败',
@@ -2716,6 +2731,21 @@ window.__ModuleLoader__.load({
         'saver.promptCalls': 'Prompts shaped',
         'saver.noData': 'No request measured yet. One conversation later, this shows real compacted bytes rather than an estimate.',
         'saver.report': 'Reported as',
+        'saver.headroomTitle': 'Compress context',
+        'saver.headroomHint': 'Hands the whole transcript to an external service for re-encoding. The one saver of the four that does not run in-process.',
+        'saver.headroom': 'Enable Headroom',
+        'saver.headroomWhat': 'Context-wide compression through an external service (headroom, default http://localhost:8787); this plugin does not bundle it, it ships off, and an unavailable proxy is bypassed without affecting the request.',
+        'saver.headroomTest': 'Test connection',
+        'saver.headroomTesting': 'Testing…',
+        'saver.headroomUntested': 'Not connected',
+        'saver.headroomOk': 'Connected',
+        'saver.headroomFailed': 'Failed',
+        'saver.headroomUrl': 'Service URL',
+        'saver.headroomUrlPlaceholder': 'http://localhost:8787',
+        'saver.headroomTimeout': 'Timeout (ms)',
+        'saver.headroomUsers': 'Compress user messages',
+        'saver.headroomUsersHint': 'When on, user turns are compressed too; by default only the tool-output side is.',
+        'saver.headroomProbed': 'Probed; see the status.',
         'saver.saved': 'Saved',
         'saver.savedBody': 'The token-saver settings are saved.',
         'saver.failed': 'Not saved',
@@ -2916,7 +2946,7 @@ window.__ModuleLoader__.load({
 .ofm_cell.l4{background:var(--dsw-alias-state-business-primary);outline-color:transparent}
 .ofm_scale{display:flex;align-items:center;gap:4px;font-size:10.5px;color:var(--dsw-alias-label-tertiary);margin-left:auto}
 .ofm_scale .ofm_cell{width:10px;height:10px}
-.ofm_seg{display:inline-flex;padding:3px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);gap:2px;box-shadow:inset 0 1px 2px rgb(0 0 0 / 5%)}
+.ofm_seg{display:inline-flex;flex-wrap:wrap;max-width:100%;padding:3px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);gap:2px;box-shadow:inset 0 1px 2px rgb(0 0 0 / 5%)}
 .ofm_seg button{border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;font-weight:550;padding:3px 11px;border-radius:8px;cursor:pointer;transition:color .16s ease,background .16s ease,box-shadow .16s ease}
 .ofm_seg button:hover{color:var(--dsw-alias-label-primary)}
 .ofm_seg button[aria-pressed="true"]{background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);box-shadow:0 1px 3px rgb(0 0 0 / 12%),inset 0 1px 0 rgb(255 255 255 / 6%)}
@@ -9896,6 +9926,89 @@ window.__ModuleLoader__.load({
      * an empty meter is not a claim that nothing was saved, it is the absence of a
      * measurement.
      */
+    /**
+     * 压缩上下文 (Headroom) — the one saver backed by an external service.
+     *
+     * Draft state on purpose: the URL and timeout are edited as a pair and
+     * committed by one save, so inputs bound straight to the panel would fire a
+     * POST per keystroke. The draft re-syncs whenever the server's answer
+     * changes, which keeps a second tab from leaving stale text in the field.
+     */
+    function HeadroomCard({ t, saver, busy, onBusy, onError, onSaved }) {
+      const stored = saver?.headroom ?? {}
+      const fallback = { enabled: stored.enabled === true, url: stored.url ?? '', compressUserMessages: stored.compressUserMessages === true, timeoutMs: stored.timeoutMs ?? 3000 }
+      const [draft, setDraft] = useState(null)
+      useEffect(() => { setDraft({ ...fallback }) }, [stored.enabled, stored.url, stored.compressUserMessages, stored.timeoutMs])
+      const value = draft ?? fallback
+      const [probe, setProbe] = useState(null)
+      const [probing, setProbing] = useState(false)
+
+      const save = async patch => {
+        onBusy('headroom')
+        onError('')
+        try {
+          const answer = await post('/token-saver', patch)
+          onSaved(answer.tokenSaver)
+        } catch (failure) {
+          onError(String(failure?.message ?? failure))
+          showToast({ title: t('saver.failed'), body: String(failure?.message ?? failure), tone: 'warn', holdMs: 6000 })
+        } finally { onBusy('') }
+      }
+
+      const test = async () => {
+        setProbing(true)
+        try {
+          // The URL on the form, not the stored one: the page is asking whether
+          // *this* address answers, and the stored value may not exist yet.
+          const answer = await post('/token-saver/headroom-test', { url: value.url })
+          setProbe(answer)
+          showToast({ title: t('saver.headroomTest'), body: t('saver.headroomProbed'), holdMs: 2800 })
+        } catch (failure) {
+          setProbe({ ok: false, message: String(failure?.message ?? failure) })
+        } finally { setProbing(false) }
+      }
+
+      const tone = probe === null ? '' : probe.ok === true ? 'ok' : 'err'
+      const badge = probe === null ? t('saver.headroomUntested')
+        : probe.ok === true ? t('saver.headroomOk') : t('saver.headroomFailed')
+
+      return h('div', { className: 'ofm_panel ofm_rise' },
+        h('div', { className: 'ofm_row' },
+          h(Switch, {
+            checked: value.enabled, label: t('saver.headroom'), disabled: busy !== '',
+            onChange: () => { if (busy === '') { setDraft(current => ({ ...current, enabled: !current.enabled })); save({ headroom: { enabled: !value.enabled } }) } },
+          }),
+          h('span', { className: 'ofm_pill' },
+            h('span', { className: 'ofm_dot ' + tone }),
+            probe !== null && probing === true ? t('saver.headroomTesting') : badge),
+          h(Button, { kind: 'ghost', disabled: busy !== '' || probing === true, onClick: test }, t('saver.headroomTest'))),
+        h('p', { className: 'ofm_note' }, t('saver.headroomWhat')),
+        probe !== null && typeof probe.message === 'string' && probe.message !== ''
+          ? h('p', { className: 'ofm_note' }, probe.message)
+          : null,
+        h('div', { className: 'ofm_duo' },
+          h('div', { className: 'ofm_field' },
+            h('span', null, t('saver.headroomUrl')),
+            h('input', {
+              className: 'ofm_input', placeholder: t('saver.headroomUrlPlaceholder'), value: value.url,
+              onChange: e => setDraft(current => ({ ...current, url: e.target.value })),
+              onBlur: () => { if (busy === '' && value.url !== (stored.url ?? '')) save({ headroom: { url: value.url } }) },
+            })),
+          h('div', { className: 'ofm_field' },
+            h('span', null, t('saver.headroomTimeout')),
+            h('input', {
+              className: 'ofm_input', inputMode: 'numeric', value: String(value.timeoutMs ?? 3000),
+              onChange: e => setDraft(current => ({ ...current, timeoutMs: Number(e.target.value.replace(/\D/g, '')) || 0 })),
+              onBlur: () => { if (busy === '' && value.timeoutMs !== (stored.timeoutMs ?? 3000)) save({ headroom: { timeoutMs: value.timeoutMs } }) },
+            }))),
+        h('div', { className: 'ofm_field' },
+          h(Switch, {
+            checked: value.compressUserMessages, label: t('saver.headroomUsers'), disabled: busy !== '',
+            onChange: () => { if (busy === '') { setDraft(current => ({ ...current, compressUserMessages: !current.compressUserMessages })); save({ headroom: { compressUserMessages: !value.compressUserMessages } }) } },
+          }),
+          h('span', null, t('saver.headroomUsersHint'))))
+    }
+
     function SaverPage(props) {
       const { t } = props
       const panel = usePanel(() => Promise.all([api('/token-saver'), api('/local-optimize')])
@@ -10004,6 +10117,13 @@ window.__ModuleLoader__.load({
                     onChange: () => { if (busy === '') saveSaver({ rtk: saver.rtk !== true }) },
                   })),
                 h('p', { className: 'ofm_note' }, t('saver.rtkSafety')))),
+            h(Section, { title: t('saver.headroomTitle'), hint: t('saver.headroomHint') },
+              h(HeadroomCard, { t, saver, busy, onBusy: setBusy, onError: setError, onSaved: patched => {
+                // The POST answer carries the stored switches; the measurement is
+                // the GET's alone, exactly like the sibling saves.
+                panel.patch(current => ({ ...current, saver: { ...patched, savings: current.saver?.savings } }))
+                showToast({ title: t('saver.saved'), body: t('saver.savedBody'), holdMs: 3200 })
+              } })),
             h(Section, { title: t('saver.localTitle'), hint: t('saver.localHint') },
               localUnconfirmed ? h('p', { className: 'ofm_note', role: 'status' }, t('saver.localUnconfirmed')) : null,
               h('div', { className: 'ofm_panel ofm_rise' },

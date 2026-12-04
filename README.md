@@ -86,6 +86,7 @@ dsh-our-free-model 是 DeepSeek Harness（dsh）的一个模型 provider 插件�
 | 控制思考花多少 | 有档位菜单的模型按原值下发 `reasoning_effort`，其余模型走预算阶梯，下发真实 token 上限 |
 | 让本机其它工具复用 | 本地网关提供 Chat Completions、Responses 与 Anthropic Messages 三种线协议 |
 | 省工具输出的 token | 请求发出前就地重写 `tool_result`，40 KB 的 `git diff` 可去掉约九成字节 |
+| 压缩整段上下文 | 可选接入本机 `headroom` 代理（默认 `http://localhost:8787`）重编码整段对话，默认关闭 |
 | 一条链里自动降级 | 多个模型串成 `combo:<name>`，正文之前的失败静默换到下一环 |
 | 看自己用了多少 | 本机看板：Token 热力图、总量曲线、输出速度与首字延迟 |
 | 装社区插件 | 插件中心统一管理渠道、增强与页面插件，签名索引加 Worker 沙箱 |
@@ -164,7 +165,7 @@ npm run start:standalone
 | :--- | :--- |
 | 免费模型 | 免费车道清单，鱼缸水位是可用模型占比 |
 | 路由 | 降级链编辑器 |
-| 省 Token | 压缩开关、两族提示词档位、五个本地应答、节省统计 |
+| 省 Token | 压缩开关（含 Headroom）、两族提示词档位、五个本地应答、节省统计 |
 | EAC 模型 | EAC 授权与模型，水位是资源池负载 |
 | EAC router | 十张渠道卡：登录、账号、模型开关、一键领取积分 |
 | 聚合渠道 | 提供商注册表、Key、测试、发现模型、Base URL 覆盖 |

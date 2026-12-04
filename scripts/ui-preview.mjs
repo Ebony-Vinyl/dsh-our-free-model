@@ -166,6 +166,24 @@ say(`free lane stub at ${freeLane.base}`)
 // aggregate lane that pings it must not reach the internet from a preview run. A
 // local listing stands in, which also makes 「测试」 and 「发现模型」 safe to click.
 const aggregateRequests = []
+const headroomServer = http.createServer((req, res) => {
+  const chunks = []
+  req.on('data', row => chunks.push(row))
+  req.on('end', () => {
+    let body = {}
+    try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') } catch { /* scripted */ }
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({
+      messages: (body.messages ?? []).map(message => ({ ...message, content: `${message.content ?? ''} [headroom]` })),
+      stats: { tokens_before: 1800, tokens_after: 700, tokens_saved: 1100 },
+    }))
+  })
+})
+await new Promise(resolve => headroomServer.listen(0, '127.0.0.1', resolve))
+headroomServer.unref()
+const headroomBase = `http://127.0.0.1:${headroomServer.address().port}`
+say(`headroom stub at ${headroomBase}`)
+
 const aggregateServer = http.createServer((req, res) => {
   const url = String(req.url ?? '')
   if (req.method === 'GET' && url.endsWith('/models')) {
@@ -224,7 +242,12 @@ fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({
   forward: { enabled: true, host: '127.0.0.1', port: forwardPort, lan: { enabled: false, port: 0 } },
   // Both savers on, at levels that are not the shipped default ('off' for the
   // prompt families) — the segmented picker has to show a real selection.
-  tokenSaver: { enabled: true, rtk: true, prompts: { caveman: 'wenyan', ponytail: 'lite' } },
+  tokenSaver: {
+    enabled: true,
+    rtk: true,
+    prompts: { caveman: 'wenyan', ponytail: 'lite' },
+    headroom: { enabled: true, url: headroomBase, compressUserMessages: false, timeoutMs: 4000 },
+  },
   aggregate: {
     enabled: true,
     providers: {
@@ -894,6 +917,7 @@ await shoot({
   shots: [
     { tab: 'aggregate', label: 'aggregate cards', file: 'aggregate-cards.png', selector: '.ofm_sec >> nth=0' },
     { tab: 'saver', label: 'saver prompt savers', file: 'saver-savers.png', selector: '.ofm_sec >> nth=1' },
+    { tab: 'saver', label: 'saver headroom', file: 'saver-headroom.png', selector: '.ofm_sec >> nth=3' },
     { tab: 'routing', label: 'routing chains', file: 'routing-cards.png', selector: '.ofm_sec >> nth=0' },
     { tab: 'gateway', label: 'gateway clients', file: 'gateway-clients.png', selector: '.ofm_sec >> nth=2' },
   ],
@@ -967,6 +991,10 @@ if (process.env.OFM_PREVIEW_HOLD === '1') {
   await new Promise(() => {})
 }
 await browser.close()
+if (process.argv.includes('--hold')) {
+  say(`holding the preview open at ${origin} (--hold)`)
+  await new Promise(() => {})
+}
 server.close()
 for (const dispose of ctx.__disposers ?? []) { try { dispose() } catch { /* teardown is best effort */ } }
 freeLane.close()
