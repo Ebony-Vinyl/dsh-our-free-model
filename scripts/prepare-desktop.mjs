@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { prepareAndroidNode } from './prepare-android-node.mjs'
 
 export const repositoryRoot = fileURLToPath(new URL('..', import.meta.url))
 export const resourceDirectory = path.join(repositoryRoot, 'packages/desktop/src-tauri/resources')
@@ -43,9 +44,10 @@ export async function prepareDesktop({ nodeExecutable = process.execPath, nodeLi
   fs.rmSync(resourceDirectory, { recursive: true, force: true })
   stageDesktopService(path.join(resourceDirectory, 'service'))
   if (platform === 'android') {
-    // bundle.resources 仍声明了 runtime/，保留空目录避免打包时路径缺失。
+    // bundle.resources 仍声明了 runtime/，保留目录避免打包时路径缺失。
     fs.mkdirSync(path.join(resourceDirectory, 'runtime'), { recursive: true })
-    console.log('Android 资源已生成：仅包含服务文件；Node 由 OFM_NODE_PATH 指定')
+    await prepareAndroidNode({ destination: resourceDirectory })
+    console.log('Android 资源已生成：服务文件、内置 Node 运行时和 arm64 共享库')
     return
   }
   const cleanEnv = { ...process.env }

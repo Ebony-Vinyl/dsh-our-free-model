@@ -1,9 +1,15 @@
+#[cfg(target_os = "android")]
+mod android_service;
 mod service;
 
 use service::ServiceProcess;
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Mutex,
+use std::{
+    path::PathBuf,
+    process::Stdio,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
 };
 #[cfg(desktop)]
 use tauri::ipc::CapabilityBuilder;
@@ -34,14 +40,53 @@ fn titlebar_script(origin: &str) -> String {
     )
 }
 
-fn start_service(app: &tauri::AppHandle) -> Result<String, String> {
+struct ServiceLaunch {
+    node: PathBuf,
+    host: PathBuf,
+    data_dir: PathBuf,
+    environment: Vec<(&'static str, PathBuf)>,
+    stderr: Stdio,
+    log: Option<PathBuf>,
+}
+
+#[cfg(target_os = "android")]
+fn service_launch(app: &tauri::AppHandle) -> Result<ServiceLaunch, String> {
+    let prepared = android_service::prepare(app)?;
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(&prepared.log)
+        .map_err(|_| "无法创建 Android 服务日志")?;
+    let library = prepared
+        .node
+        .parent()
+        .ok_or("Node 运行时路径无效")?
+        .to_path_buf();
+    Ok(ServiceLaunch {
+        node: prepared.node,
+        host: prepared.host,
+        data_dir: prepared.data_dir,
+        environment: vec![
+            ("LD_LIBRARY_PATH", library),
+            ("SSL_CERT_FILE", prepared.certificate),
+            ("HOME", prepared.home),
+            ("TMPDIR", prepared.tmp),
+        ],
+        stderr: Stdio::from(log),
+        log: Some(prepared.log),
+    })
+}
+
+#[cfg(not(target_os = "android"))]
+fn service_launch(app: &tauri::AppHandle) -> Result<ServiceLaunch, String> {
     let resources = if cfg!(debug_assertions) {
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources")
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources")
     } else {
         app.path().resource_dir().map_err(|_| "无法定位安装资源")?
     };
     let node = std::env::var_os("OFM_NODE_PATH")
-        .map(std::path::PathBuf::from)
+        .map(PathBuf::from)
         .unwrap_or_else(|| {
             resources
                 .join("runtime")
@@ -49,27 +94,70 @@ fn start_service(app: &tauri::AppHandle) -> Result<String, String> {
         });
     let host = resources.join("service/packages/desktop/service-host.mjs");
     if !node.is_file() {
-        return Err(if cfg!(target_os = "android") {
-            "未找到 Node 运行时：请设置 OFM_NODE_PATH 指向 Termux 的 node"
-        } else {
-            "安装资源不完整，请重新安装桌面程序"
-        }
-        .into());
+        return Err("安装资源不完整，请重新安装桌面程序".into());
     }
     if !host.is_file() {
         return Err("安装资源不完整，请重新安装桌面程序".into());
     }
     let data_dir = std::env::var_os("OFM_HOME")
-        .map(std::path::PathBuf::from)
+        .map(PathBuf::from)
         .or_else(|| dirs::home_dir().map(|home| home.join(".our-free-model")))
         .ok_or("无法确定服务数据目录")?;
+    Ok(ServiceLaunch {
+        node,
+        host,
+        data_dir,
+        environment: Vec::new(),
+        stderr: Stdio::null(),
+        log: None,
+    })
+}
+
+fn diagnostics(log: &Option<PathBuf>) -> Option<String> {
+    let bytes = std::fs::read(log.as_ref()?).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let tail = if text.len() > 1800 {
+        let start = text.len() - 1800;
+        let start = text
+            .char_indices()
+            .find(|(index, _)| *index >= start)
+            .map(|(index, _)| index)
+            .unwrap_or(text.len());
+        &text[start..]
+    } else {
+        text
+    };
+    Some(tail.to_owned())
+}
+
+fn start_service(app: &tauri::AppHandle) -> Result<String, String> {
+    let ServiceLaunch {
+        node,
+        host,
+        data_dir,
+        environment,
+        stderr,
+        log,
+    } = service_launch(app)?;
     let state = app.state::<ServiceState>();
     // 与退出共用锁：退出必须等正在启动的子进程完成交接后再清理。
     let mut guard = state.process.lock().map_err(|_| "服务状态不可用")?;
     if state.stopping.load(Ordering::SeqCst) {
         return Err("应用正在退出".into());
     }
-    let process = ServiceProcess::start(&node, &host, &data_dir)?;
+    let process = ServiceProcess::start_with(&node, &host, &data_dir, stderr, |command| {
+        for (key, value) in &environment {
+            command.env(key, value);
+        }
+    })
+    .map_err(|error| match diagnostics(&log) {
+        Some(tail) => format!("{error}\n\n服务日志：\n{tail}"),
+        None => error,
+    })?;
     if state.stopping.load(Ordering::SeqCst) {
         return Err("应用正在退出".into());
     }

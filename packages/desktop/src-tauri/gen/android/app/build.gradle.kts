@@ -57,6 +57,14 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    packaging {
+        jniLibs {
+            // 内置 Node 以 libnode.so 形式随 APK 分发，必须解压到 nativeLibraryDir
+            // 才能由子进程执行；否则 AGP 默认把原生库留在 APK 内并禁止提取。
+            useLegacyPackaging = true
+            keepDebugSymbols.add("**/libnode.so")
+        }
+    }
 }
 
 kotlin {

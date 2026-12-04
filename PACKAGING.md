@@ -109,9 +109,11 @@ npx tauri android build --ci --apk --target aarch64
 
 Android 清单引用 `res/xml/network_security_config.xml`：release 构建保持 `usesCleartextTraffic=false`，只对回环地址 `127.0.0.1` 和 `localhost` 放行明文，供 WebView 连接本地管理服务；debug 构建额外允许局域网或模拟器上的明文开发服务器。
 
-注意：Android 包不再内置 Node。`prepare-desktop.mjs` 在 `platform=android` 时只打包服务文件，不复制构建机的 Node、`runtime/LICENSE` 和 `version.json`；桌面 Linux 上 glibc 链接的 Node 无法在 Android 设备上启动内置服务。启动应用时需用 `OFM_NODE_PATH` 指定 Termux 的 Node（例如 `/data/data/com.termux/files/usr/bin/node`），该环境变量只在从 Termux 或以显式环境启动应用时可用，从桌面启动器打开时不会自动设置。
+Android 包内置 Android 兼容的 Node 运行时。`prepare-desktop.mjs` 在 `platform=android` 时调用 `prepare-android-node.mjs`，从 Termux 仓库下载固定版本的 `nodejs-lts 24.22.3` 及其共享库依赖，校验 SHA256 后把 `libnode.so` 和 `libc++_shared.so`、`libcares.so`、`libcrypto.so`、`libssl.so`、`libicu*.so`、`libsqlite3.so`、`libz.so` 放进 `gen/android/app/src/main/jniLibs/arm64-v8a/`。脚本同时把 `libcrypto.so.3` 等 soname 和 `/data/data/com.termux/files/usr/lib` RUNPATH 就地改为无版本名和 `$ORIGIN`，并复制 CA 证书与各软件包许可证到 `resources/service/`。下载缓存位于 `packages/desktop/src-tauri/.android-node-cache/`，不提交到 Git。
 
-应用会先校验 `OFM_NODE_PATH` 指向的文件存在；若缺失或无法启动，主窗口会显示明确错误，不会自动回退到其它路径。Android 10+ 限制应用从自身数据目录执行二进制（W^X），且访问 Termux 私有目录需要设备上的相应权限，因此服务在真实设备上能否启动仍需实测；本仓库的 `cargo check --target aarch64-linux-android` 只验证代码可为 Android 目标编译。
+`app/build.gradle.kts` 设置 `packaging.jniLibs.useLegacyPackaging = true`，让安装器把原生库解压到 `nativeLibraryDir`；Android 12 上从 APK 内直接执行原生库不可靠。应用首次启动时把嵌入 `libofm_desktop_lib.so` 的服务文件解压到 `app_data_dir`，从 `/proc/self/maps` 定位 `nativeLibraryDir`，以 `libnode.so` 启动服务，并设置 `LD_LIBRARY_PATH`、`SSL_CERT_FILE`、`HOME`、`TMPDIR`。服务 stderr 写入 `service.log`，启动失败时错误页会显示日志末尾，便于在设备上排查。`OFM_NODE_PATH` 仅保留给桌面端覆盖，Android 启动器不再需要它。
+
+Android 包因此明显变大（Node 与 ICU 数据约 90 MB，未压缩）。首次构建需要访问 `packages.termux.dev`；构建机需有 `dpkg-deb`，或 `ar` 与支持 xz 的 `tar` 作为回退。若设备仍因 SELinux/W^X 拒绝执行 `libnode.so`，错误页会显示 `无法启动内置 Node 服务：Permission denied`，此时需要改用进程内 `nodejs-mobile` 方案。
 
 Android 构建产物位于：
 
