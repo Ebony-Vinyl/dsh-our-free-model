@@ -19,6 +19,14 @@
 </div>
 
 <div align="center">
+  <img src="docs/images/qq-group-1049452906.jpg" alt="QR code for OFM技术交流[19] (QQ group: 1049452906)" width="220">
+  <br>
+  <b>QQ group: 1049452906 (OFM技术交流[19])</b>
+  <br>
+  Scan the QR code to join, discuss the plugin, report issues and share tips.
+</div>
+
+<div align="center">
 
 > Install the plugin in dsh to use the free lane without signing in, creating an
 > account, or entering an API key.
@@ -113,7 +121,7 @@ The bare name `dsh-our-free-model` on npm is packaged by a third party and does 
 When the host restricts `link:` dependencies or junctions, install a tarball built from audited source into the profile: put the package in `<DSH_HOME>/profiles/<profile>/vendor/`, point the profile's `package.json` dependencies at it, and append `dsh-our-free-model` to `dsh.profile.bundles`.
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-2.9.2.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-2.9.3.tgz"
 ```
 
 The filename version follows this repository's `package.json`; do not substitute a same-named npm registry version. Full steps and caveats are in the [install notes](docs/install.md#手工安装本地-tarball).
@@ -243,14 +251,6 @@ This project is an independent plugin with no affiliation, endorsement or sponso
 Per-component provenance and credit records are in [acknowledgements](docs/acknowledgements.md).
 
 ## Community and support
-
-<div align="center">
-  <img src="docs/images/qq-group-1049452906.jpg" alt="QR code for OFM技术交流[19] (QQ group: 1049452906)" width="300">
-  <br>
-  <b>QQ group: 1049452906 (OFM技术交流[19])</b>
-  <br>
-  Scan the QR code to join, discuss the plugin, report issues and share tips.
-</div>
 
 Check the [install notes](docs/install.md) and [known limitations](#known-limitations) before opening an issue. For security reports, do not open a public issue; follow [CONTRIBUTING.md](CONTRIBUTING.md#安全问题) and contact the maintainers privately.
 

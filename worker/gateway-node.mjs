@@ -303,7 +303,7 @@ const ENTRY_JS = () => {
  * offline suite can drive the exact process a deployment would run.
  *
  * @param {object} hostEnv - the environment (see the module note)
- * @param {{authFetch?: Function}} [options] - `authFetch` is the test seam for
+ * @param {{authFetch?: Function, authNow?: Function}} [options] - `authFetch` is the test seam for
  *   the GitHub calls the authorization gate makes; production leaves it unset
  *   and the gate uses the global fetch.
  * @returns {http.Server}
@@ -332,7 +332,7 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
   // The gate is the lane's real door (see auth-github.mjs); the ceilings below
   // bound one account however many IPs a shared token travels from.
   const clientIpOf = createClientIpResolver(env)
-  const auth = createAuthGate(env, { storePath: env.USER_STORE_PATH || path.join(here, 'users.json'), fetchImpl: options.authFetch, clientIpOf })
+  const auth = createAuthGate(env, { storePath: env.USER_STORE_PATH || path.join(here, 'users.json'), fetchImpl: options.authFetch, now: options.authNow, clientIpOf })
   const tokenMinute = buildRateLimiter(Number.parseInt(env.TOKEN_RATE_LIMIT_PER_MINUTE ?? String(perMinute), 10), 60_000)
   const tokenDay = buildRateLimiter(Number.parseInt(env.TOKEN_RATE_LIMIT_PER_DAY ?? String(perDay), 10), DAY_MS)
   const tokenConcLimit = (() => { const n = Number.parseInt(env.TOKEN_CONCURRENCY_PER_USER ?? String(concLimit), 10); return Number.isFinite(n) ? n : concLimit })()

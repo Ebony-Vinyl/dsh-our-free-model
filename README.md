@@ -19,6 +19,14 @@
 </div>
 
 <div align="center">
+  <img src="docs/images/qq-group-1049452906.jpg" alt="OFM技术交流[19]入群二维码（群号：1049452906）" width="220">
+  <br>
+  <b>QQ 群：1049452906（OFM技术交流[19]）</b>
+  <br>
+  扫码加入群聊，交流插件使用心得、反馈问题与分享玩法。
+</div>
+
+<div align="center">
 
 > 在 dsh 里装上插件即可使用免费车道，无需登录、注册或填写 API Key。
 >
@@ -116,7 +124,7 @@ Windows 版随 Release 发布。macOS 版是社区构建，未做 Apple 签名�
 宿主限制 `link:` 依赖或 junction 时，用可信源码打出的 tarball 装进 profile：把包放进 `<DSH_HOME>/profiles/<profile>/vendor/`，在 profile 的 `package.json` dependencies 里指向它，再把 `dsh-our-free-model` 追加到 `dsh.profile.bundles`。
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-2.9.2.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-2.9.3.tgz"
 ```
 
 文件名版本跟随仓库 `package.json`，不要换成同名 npm 注册表版本。完整步骤与注意事项见[安装说明](docs/install.md#手工安装本地-tarball)。
@@ -212,7 +220,7 @@ npm run start:standalone
 - **本插件是一个客户端，不是模型服务方。** 所有模型响应均由上述第三方上游（OpenCode 免密网关、Kilo AI 公共网关、以及你自己部署的 EAC 网关）生成并传输。插件不托管、不修改、不过滤任何模型输出，模型可能产出错误、过时或有偏颇的内容。
 - **免费不等于无限，也不等于私有。** 免费额度由上游单方面提供，随时可能限流、收费或下线。Kilo 免费池明确声明 prompt 可能被上游记录并用于改进服务。**请勿通过免费车道发送密码、密钥、个人身份信息、商业机密或任何你不愿第三方处理的内容**；生产与敏感场景请使用你自己的付费 API。
 - **上游条款由你遵守。** 使用各渠道即表示你同意对应上游的服务条款与用量政策；因违反上游政策导致的限流、封禁或其它后果由使用者自行承担。
-- **EAC 渠道仅限通过 GitHub 授权的用户使用。** 网关由项目维护者部署，登录 GitHub 并给本仓库点 Star 即可解锁，无需付费。
+- **EAC 渠道仅限通过 GitHub 授权的用户使用。** 网关由项目维护者部署，登录 GitHub 并给本仓库点 Star 即可解锁，无需付费。核验暂时失败时，设置页保留上次授权结果并提示“暂时无法核验”。
 - **本插件与上述任何上游厂商无隶属或背书关系。** 各厂商名称与商标归其各自所有者所有，仅在说明来源时引用。
 
 ## 开发与贡献
@@ -244,14 +252,6 @@ node scripts/host-selftest.mjs
 各组件的来源与致谢记录见[致谢与来源记录](docs/acknowledgements.md)。
 
 ## 社区与支持
-
-<div align="center">
-  <img src="docs/images/qq-group-1049452906.jpg" alt="OFM技术交流[19]入群二维码（群号：1049452906）" width="300">
-  <br>
-  <b>QQ 群：1049452906（OFM技术交流[19]）</b>
-  <br>
-  扫码加入群聊，交流插件使用心得、反馈问题与分享玩法。
-</div>
 
 遇到问题请先看[安装说明](docs/install.md)与[已知边界](#已知边界)，再在仓库开 issue。安全相关问题不要开公开 issue，按[贡献指南](CONTRIBUTING.md#安全问题)的说明私下联系维护者。
 

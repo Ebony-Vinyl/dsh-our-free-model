@@ -344,7 +344,7 @@ window.__ModuleLoader__.load({
         'eac.cancel': '取消此次登录',
         'eac.cancelled': '已取消此次登录',
         'eac.cancelFailed': '无法确认取消登录，请稍后重试。',
-        'eac.pillUnverified': '网关暂不可达',
+        'eac.pillUnverified': '暂时无法核验',
         'eac.stateLoading': '正在读取授权状态…',
         'eac.stateFailedTitle': '无法读取 EAC 授权状态',
         'eac.stateFailedDetail': '本地服务没有返回授权状态。请检查连接后重试。',
@@ -366,7 +366,7 @@ window.__ModuleLoader__.load({
         'eac.reasonTimeout': '授权服务响应超时',
         'eac.reasonCancelled': '登录请求已取消',
         'eac.reasonUnknown': '授权服务暂时不可用',
-        'eac.intro': '在浏览器中使用 GitHub 登录，并为仓库加星（{repo}），即可解锁此渠道。取消加星后，授权会自动失效。',
+        'eac.intro': 'EAC 渠道的对话在服务器侧校验授权：用 GitHub 登录，并给 {repo} 点一个 Star，即可解锁。登录在浏览器里完成，无需复制粘贴；取消 Star 后授权会自动失效。',
         'eac.login': '使用 GitHub 登录',
         'eac.starting': '正在打开浏览器…',
         'eac.waiting': '浏览器正在等待授权，完成后本页会自动确认。',
@@ -1779,7 +1779,7 @@ window.__ModuleLoader__.load({
         'eac.cancel': 'Cancel this sign-in',
         'eac.cancelled': 'Sign-in cancelled',
         'eac.cancelFailed': 'Could not confirm cancellation. Please try again.',
-        'eac.pillUnverified': 'gateway unreachable',
+        'eac.pillUnverified': 'Temporarily unable to verify',
         'eac.stateLoading': 'Reading authorization status…',
         'eac.stateFailedTitle': 'Could not read EAC authorization status',
         'eac.stateFailedDetail': 'The local service did not return a status. Check the connection and try again.',
@@ -5779,7 +5779,7 @@ window.__ModuleLoader__.load({
       }
       // 只有拿到过明确判定（网关答过 /eac/status）且未授权时才上锁：状态未知
       // 不该显示一把凭空的锁，网关不可达时本地记录仍算已授权。
-      const locked = auth !== undefined && auth.available === true && auth.authorized !== true
+      const locked = auth?.available === true && auth.authorized === false
       const group = (title, list, hint) => list.length === 0 ? null
         : h('div', { className: 'ofm_sec', style: { gap: 8 } },
           h('div', { className: 'ofm_row' }, h('span', { className: 'ofm_sec_title', style: { fontSize: 12.5 } }, title),
@@ -5993,9 +5993,9 @@ window.__ModuleLoader__.load({
       if (state?.status === 'loading') return { kind: 'loading', label: t('eac.stateLoading'), tone: 'warn', icon: 'pulse' }
       if (state?.status === 'error') return { kind: 'error', label: t('eac.stateFailedTitle'), tone: 'err', icon: 'alert' }
       if (!auth) return { kind: 'unknown', label: t('eac.stateUnknown'), tone: 'warn', icon: 'alert' }
-      if (auth.available === false) return { kind: 'unavailable', label: t('eac.stateUnavailable'), tone: 'warn', icon: 'lock' }
+      if (auth.available === false && auth.unverified !== true) return { kind: 'unavailable', label: t('eac.stateUnavailable'), tone: 'warn', icon: 'lock' }
       if (auth.authorized === true) return { kind: 'authorized', label: t('eac.pillOk'), tone: 'ok', icon: 'check' }
-      if (auth.available === true) return { kind: 'unauthorized', label: t('eac.pillLocked'), tone: 'warn', icon: 'lock' }
+      if (auth.available === true || auth.unverified === true) return { kind: 'unauthorized', label: t('eac.pillLocked'), tone: 'warn', icon: 'lock' }
       return { kind: 'unknown', label: t('eac.stateUnknown'), tone: 'warn', icon: 'alert' }
     }
     function StableButtonLabel({ active, idle, busy }) {
@@ -6041,16 +6041,33 @@ window.__ModuleLoader__.load({
         setActionError({ code: raw === '' ? fallback : raw, status: Number.isInteger(error?.status) ? error.status : undefined,
           logout: operation.current?.action === 'logout' })
       }
-      const refresh = useCallback(() => {
+      const statusRequest = useRef(0)
+      const refresh = useCallback(async () => {
         if (suspended) return
         if (refreshStatus) { void refreshStatus(); return }
-        api('/eac/status', { timeout: 20_000 }).then(onAuth)
-          .catch(() => onAuth({ available: undefined, authorized: undefined, unverified: true }))
+        if (typeof onAuth !== 'function') return
+        const request = ++statusRequest.current
+        let data
+        try { data = await api('/eac/status', { timeout: 20_000 }) } catch { /* keep the last verdict */ }
+        if (request !== statusRequest.current || suspended) return
+        if (typeof data?.authorized === 'boolean' && !data.unverified) onAuth(data)
+        else onAuth(previous => ({ ...data, ...previous, authorized: previous?.authorized, unverified: true }))
       }, [onAuth, refreshStatus, suspended])
+      useEffect(() => {
+        if (refreshStatus || typeof onAuth !== 'function') return undefined
+        void refresh()
+        const timer = setInterval(refresh, 60_000)
+        return () => { statusRequest.current++; clearInterval(timer) }
+      }, [onAuth, refresh, refreshStatus])
       const latest = useRef(summary)
       latest.current = summary
       const latestT = useRef(t)
       latestT.current = t
+      const loginSaved = result => {
+        onAuth?.({ available: true, authorized: true, local: true, login: result.login ?? '' })
+        void refresh()
+        latest.current?.reload?.()
+      }
       useEffect(() => {
         if (loginGeneration.current === currentEpoch()) return
         loginGeneration.current = currentEpoch()
@@ -6083,7 +6100,7 @@ window.__ModuleLoader__.load({
               updatePending(null)
               setActionError(null); setNoticeMeta(null)
               setNotice(t('eac.done').replace('{login}', result.login ?? ''))
-              refresh(); latest.current?.reload?.()
+              loginSaved(result)
               return
             }
             if (result.status === 'expired') {
@@ -6134,7 +6151,7 @@ window.__ModuleLoader__.load({
           updatePending(null)
           if (result.status === 'ok') {
             setNotice(t('eac.done').replace('{login}', result.login ?? ''))
-            refresh(); latest.current?.reload?.()
+            loginSaved(result)
           } else setNotice(t('eac.cancelled'))
         } catch (error) {
           if (!operationCurrent(op) || request !== attempt.current) return
@@ -6169,9 +6186,12 @@ window.__ModuleLoader__.load({
         const request = ++attempt.current
         updatePending(null); setActionError(null); setNoticeMeta(null)
         try {
-          await post('/eac/logout')
+          const result = await post('/eac/logout')
           if (!operationCurrent(op) || request !== attempt.current) return
-          refresh(); latest.current?.reload?.()
+          if (result.ok !== true) throw new Error('logout unconfirmed')
+          onAuth?.({ available: true, authorized: false, local: false, login: '' })
+          void refresh()
+          latest.current?.reload?.()
         } catch (error) {
           if (operationCurrent(op) && request === attempt.current) fail(error)
         } finally { finish(op) }
@@ -6210,9 +6230,11 @@ window.__ModuleLoader__.load({
         h(StableButtonLabel, { active: busy, idle: t('eac.login'), busy: t('eac.starting') }))
       return h(Fragment, null,
         h('div', { className: 'ofm_row' },
-          auth.authorized === true
-            ? h(Pill, { strong: true, tone: 'ok' }, t('eac.pillOk'))
-            : h(Pill, { strong: true, tone: 'warn' }, t('eac.pillLocked')),
+          typeof auth.authorized === 'boolean'
+            ? auth.authorized === true
+              ? h(Pill, { strong: true, tone: 'ok' }, t('eac.pillOk'))
+              : h(Pill, { strong: true, tone: 'warn' }, t('eac.pillLocked'))
+            : null,
           auth.required === true ? h(Pill, { tone: 'err' }, t('eac.pillRequired')) : h(Pill, null, auth.required === false ? t('eac.pillCompat') : t('eac.pillUnknown')),
           auth.unverified === true ? h(Pill, { tone: 'warn' }, t('eac.pillUnverified')) : null),
         auth.authorized === true
@@ -6222,7 +6244,8 @@ window.__ModuleLoader__.load({
             h(Button, { disabled: disconnected || busy, onClick: logout }, t('eac.logout')))
           : h('div', { className: 'ofm_row ofm_eacsteps' },
             needsStar ? h('a', { className: 'ofm_atlasbutton', 'data-variant': 'primary', 'aria-current': 'step',
-              href: 'https://github.com/' + repo.replace(/^https?:\/\/github\.com\//, ''), target: '_blank', rel: 'noreferrer noopener' }, t('eac.starAction')) : pending === null ? loginButton : null,
+              href: 'https://github.com/' + repo.replace(/^https?:\/\/github\.com\//, ''), target: '_blank', rel: 'noreferrer noopener' }, t('eac.starAction')) : auth.available === true && pending === null ? loginButton : null,
+            auth.unverified === true ? h(Button, { disabled: disconnected || busy, onClick: refresh }, t('eac.recheck')) : null,
             needsStar ? h(AtlasButton, { variant: 'secondary', busy, disabled: disconnected, onClick: check, 'aria-describedby': receipt }, t('eac.checkAfterStar'))
               : null),
         pending !== null
