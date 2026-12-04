@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { prepareAndroidNode } from './prepare-android-node.mjs'
 
 export const repositoryRoot = fileURLToPath(new URL('..', import.meta.url))
 export const resourceDirectory = path.join(repositoryRoot, 'packages/desktop/src-tauri/resources')
@@ -35,9 +36,19 @@ export function stageDesktopService(destination) {
   fs.writeFileSync(path.join(destination, 'package.json'), JSON.stringify({ private: true, type: 'module' }) + '\n')
 }
 
-export async function prepareDesktop({ nodeExecutable = process.execPath, nodeLicense = process.env.OFM_DESKTOP_NODE_LICENSE } = {}) {
-  if (process.platform !== 'win32' && process.platform !== 'darwin') {
-    throw new Error('当前桌面安装包只支持 Windows 和 macOS')
+export async function prepareDesktop({ nodeExecutable = process.execPath, nodeLicense = process.env.OFM_DESKTOP_NODE_LICENSE, platform = process.env.TAURI_ENV_PLATFORM === 'android' ? 'android' : process.platform } = {}) {
+  if (platform !== 'win32' && platform !== 'darwin' && platform !== 'android' && platform !== 'linux') {
+    throw new Error('当前桌面安装包只支持 Windows、macOS、Android 和 Linux')
+  }
+  // 只清理固定生成目录，绝不触及用户数据目录。
+  fs.rmSync(resourceDirectory, { recursive: true, force: true })
+  stageDesktopService(path.join(resourceDirectory, 'service'))
+  if (platform === 'android') {
+    // bundle.resources 仍声明了 runtime/，保留目录避免打包时路径缺失。
+    fs.mkdirSync(path.join(resourceDirectory, 'runtime'), { recursive: true })
+    await prepareAndroidNode({ destination: resourceDirectory })
+    console.log('Android 资源已生成：服务文件、内置 Node 运行时和 arm64 共享库')
+    return
   }
   const cleanEnv = { ...process.env }
   delete cleanEnv.NODE_OPTIONS
@@ -61,9 +72,6 @@ export async function prepareDesktop({ nodeExecutable = process.execPath, nodeLi
   }
   fs.mkdirSync(path.dirname(cache), { recursive: true })
   fs.writeFileSync(cache, license)
-  // 只清理固定生成目录，绝不触及用户数据目录。
-  fs.rmSync(resourceDirectory, { recursive: true, force: true })
-  stageDesktopService(path.join(resourceDirectory, 'service'))
   fs.mkdirSync(path.join(resourceDirectory, 'runtime'), { recursive: true })
   const runtimeName = process.platform === 'win32' ? 'node.exe' : 'node'
   const runtimePath = path.join(resourceDirectory, 'runtime', runtimeName)

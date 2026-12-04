@@ -11,6 +11,82 @@ import { createChannelRuntime } from './channels/runtime.mjs'
 const PRODUCT = 'our-free-model-standalone'
 const VERSION = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
 
+function processAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error?.code === 'EPERM'
+  }
+}
+
+// Android 上应用进程被系统杀掉后，子进程可能被 init 收养并留下锁文件。
+// 只有确认是本产品孤儿服务（父进程已消失）时才回收，活动服务锁绝不删除。
+function processOwnerInfo(pid) {
+  if (process.platform !== 'android') return null
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/)
+    const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ').trim()
+    return { ppid: Number(fields[1]), cmdline }
+  } catch {
+    return null
+  }
+}
+
+function readLockOwner(lockFile) {
+  let bytes
+  try {
+    bytes = fs.readFileSync(lockFile)
+  } catch (error) {
+    if (error?.code === 'ENOENT') return null
+    throw error
+  }
+  try {
+    const value = JSON.parse(bytes.toString('utf8'))
+    return {
+      pid: Number.isInteger(value?.pid) && value.pid > 0 ? value.pid : null,
+      product: typeof value?.product === 'string' ? value.product : null,
+    }
+  } catch {
+    return { pid: null, product: null }
+  }
+}
+
+function reclaimable(owner, dataDir) {
+  if (!owner) return true
+  // 没有有效 PID 的锁无法证明有活动所有者，按残留处理。
+  if (owner.pid === null) return true
+  if (!processAlive(owner.pid)) return true
+  if (owner.product !== PRODUCT) return false
+  const info = processOwnerInfo(owner.pid)
+  if (!info || info.ppid !== 1) return false
+  return info.cmdline.includes('service-host.mjs') && info.cmdline.includes(dataDir)
+}
+
+function acquireServiceLock(dataDir) {
+  const lockFile = path.join(dataDir, 'service.lock')
+  let lastError
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return { lockFile, lock: fs.openSync(lockFile, 'wx', 0o600) }
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error
+      lastError = error
+      const owner = readLockOwner(lockFile)
+      if (!reclaimable(owner, dataDir)) throw error
+      if (owner?.pid !== null && processAlive(owner.pid)) {
+        try { process.kill(owner.pid, 'SIGTERM') } catch {}
+      }
+      try { fs.unlinkSync(lockFile) } catch (removeError) {
+        if (removeError?.code !== 'ENOENT') throw removeError
+      }
+    }
+  }
+  throw lastError ?? Object.assign(new Error('data directory in use'), { code: 'EEXIST' })
+}
+
 export function resolveStandaloneDataDir(env = process.env, home = os.homedir()) {
   const configured = typeof env.OFM_HOME === 'string' ? env.OFM_HOME.trim() : ''
   return configured === '' ? path.join(home, '.our-free-model') : path.resolve(configured)
@@ -27,8 +103,7 @@ export async function startStandalone({
     throw new TypeError('port must be an integer between 0 and 65535')
   }
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 })
-  const lockFile = path.join(dataDir, 'service.lock')
-  const lock = fs.openSync(lockFile, 'wx', 0o600)
+  const { lockFile, lock } = acquireServiceLock(dataDir)
   let stores
   let runtime
   let listener
@@ -40,8 +115,17 @@ export async function startStandalone({
   let closing
   let stopped = false
   const releaseLock = () => {
-    fs.closeSync(lock)
-    fs.unlinkSync(lockFile)
+    // 残留锁被回收后，旧进程可能仍在退出流程中；只删除仍然属于自己的锁。
+    try {
+      const owner = readLockOwner(lockFile)
+      if (owner?.pid !== process.pid || owner.product !== PRODUCT) return
+    } catch {
+      return
+    }
+    try { fs.closeSync(lock) } catch {}
+    try { fs.unlinkSync(lockFile) } catch (error) {
+      if (error?.code !== 'ENOENT') throw error
+    }
   }
   try {
     fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, product: PRODUCT }))

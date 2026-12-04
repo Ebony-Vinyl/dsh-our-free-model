@@ -19,7 +19,7 @@ pub struct ServiceProcess {
 fn ready_address(value: &serde_json::Value, pid: u32) -> Result<String, String> {
     if value["protocol"] == "ofm-desktop-error/v1" {
         return Err(if value["code"] == "DATA_DIRECTORY_IN_USE" {
-            "数据目录已被服务占用，请先停止已有独立服务；不会删除它的锁文件"
+            "数据目录仍被正在运行的服务占用；请完全退出应用或停止已有独立服务后重试"
         } else {
             "后端服务启动失败，请检查安装资源和数据目录权限"
         }
@@ -55,7 +55,16 @@ fn ready_address(value: &serde_json::Value, pid: u32) -> Result<String, String> 
 }
 
 impl ServiceProcess {
-    pub fn start(node: &Path, host: &Path, data_dir: &Path) -> Result<Self, String> {
+    pub fn start_with<F>(
+        node: &Path,
+        host: &Path,
+        data_dir: &Path,
+        stderr: Stdio,
+        configure: F,
+    ) -> Result<Self, String>
+    where
+        F: FnOnce(&mut Command),
+    {
         let data_dir = if data_dir.is_absolute() {
             data_dir.to_owned()
         } else {
@@ -75,10 +84,13 @@ impl ServiceProcess {
             .env_remove("NODE_PATH")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(stderr);
+        configure(&mut command);
         #[cfg(windows)]
         command.creation_flags(0x08000000);
-        let child = command.spawn().map_err(|_| "无法启动内置 Node 服务")?;
+        let child = command
+            .spawn()
+            .map_err(|error| format!("无法启动内置 Node 服务：{error}"))?;
         let mut process = Self {
             child,
             data_dir: data_dir.to_owned(),
@@ -215,10 +227,12 @@ mod tests {
             .join("resources/runtime/node.exe")
             .canonicalize()
             .unwrap();
-        let result = ServiceProcess::start(
+        let result = ServiceProcess::start_with(
             &node,
             &host.canonicalize().unwrap(),
             &directory.join("data"),
+            Stdio::null(),
+            |_| {},
         );
         let success = result.is_ok();
         drop(result);

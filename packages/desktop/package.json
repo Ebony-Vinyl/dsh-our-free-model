@@ -3,6 +3,7 @@
   "version": "2.3.0",
   "description": "Our Free Model 独立服务的 Windows/macOS 桌面壳",
   "scripts": {
+    "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",
     "prepare": "node ../../scripts/prepare-desktop.mjs",
