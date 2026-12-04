@@ -6210,7 +6210,7 @@ window.__ModuleLoader__.load({
     }
 
     function ChannelCard(props) {
-      const { channel, status, rpc, t, onError, onChanged, compact = false, pending = false } = props
+      const { channel, status, rpc, t, onError, onChanged, compact = false, pending = false, orderMove } = props
       const display = channelDisplay(channel, t)
       const [open, setOpen] = useState(null)
       const [accounts, setAccounts] = useState(undefined)
@@ -6575,6 +6575,17 @@ window.__ModuleLoader__.load({
             h('b', null, display.name),
             h('span', null, display.org)),
           h('span', { className: 'ofm_chanstate' },
+            orderMove === undefined ? null : h(Fragment, null,
+              orderMove.canUp ? h('button', {
+                type: 'button', className: 'ofm_minibtn', disabled: orderMove.busy,
+                title: t('chan.act.moveUpHint'), 'aria-label': t('chan.act.moveUpHint'),
+                onClick: () => orderMove.move(-1),
+              }, t('chan.act.moveUp')) : null,
+              orderMove.canDown ? h('button', {
+                type: 'button', className: 'ofm_minibtn', disabled: orderMove.busy,
+                title: t('chan.act.moveDownHint'), 'aria-label': t('chan.act.moveDownHint'),
+                onClick: () => orderMove.move(1),
+              }, t('chan.act.moveDown')) : null),
             h('span', { className: `ofm_dot ${connected ? 'ok' : status?.closed === true ? 'err' : ''}` }),
             stateText)),
         h('p', { className: 'ofm_note' }, display.note),
@@ -6919,6 +6930,19 @@ window.__ModuleLoader__.load({
       }
       const [statuses, setStatuses] = useState(undefined)
       const [error, setError] = useState('')
+      // 供应商显示顺序（自定义过才非空；空 = 按声明顺序）。
+      const [order, setOrder] = useState([])
+      const [busyOrder, setBusyOrder] = useState('')
+      // 读一次已保存的供应商顺序；失败就静默退化为声明顺序（排序是纯展示偏好，
+      // 读不到不值得打扰用户）。
+      const loadOrder = useCallback(async () => {
+        if (!available || !rpc) return
+        try {
+          const value = await rpc('provider.getOrder', {})
+          setOrder(Array.isArray(value?.order) ? value.order : [])
+        } catch { /* keep declaration order */ }
+      }, [available, rpc])
+      useEffect(() => { void loadOrder() }, [loadOrder])
       const pack = summary?.channels ?? { state: 'pending', error: '' }
       // The pack is what answers this page's RPC, so *the RPC answering* is the
       // readiness signal — the summary's `channels` bit can be a step behind:
@@ -6986,13 +7010,61 @@ window.__ModuleLoader__.load({
         : (statuses?.[channel.id]?.accounts?.enabled ?? 0) > 0 ? 'connected' : 'disconnected'
       const connected = CHANNEL_PROVIDERS.filter(row => stateOf(row) === 'connected').length
       const needle = query.trim().toLowerCase()
+      // 供应商自定义显示顺序（`provider.getOrder` / `provider.setOrder`）。后端一直
+      // 存在，但面板此前没有入口 —— 前端从未调用过这两个 RPC，order 只能通过别的
+      // 客户端或手改 state.json 设定。
+      //
+      // ⚠️ 这个顺序**只影响显示**，不参与选号或请求路由 —— 与账号顺序不是一回事
+      // （那个真的决定用谁发请求，见 account-pool.ts 的 reorderAccounts）。
+      //
+      // 与「已连接优先」的关系：自定义顺序是**第一关键字**，连接状态是**第二关键字**。
+      // 反过来（连接状态优先）会让用户刚调好的顺序被下一次连接状态变化抹掉 ——
+      // 用户明确表达过的偏好不该被自动排序覆盖。
+      const rank = new Map(order.map((id, index) => [id, index]))
+      const positionOf = channel => rank.has(channel.id) ? rank.get(channel.id) : CHANNEL_PROVIDERS.length + CHANNEL_PROVIDERS.indexOf(channel)
       const rows = CHANNEL_PROVIDERS.filter(channel => {
         const display = channelDisplay(channel, t)
         return (filter === '' || (statuses !== undefined || !available) && stateOf(channel) === filter)
           && (needle === '' || `${channel.id} ${channel.name} ${channel.org} ${display.name} ${display.org}`.toLowerCase().includes(needle))
       })
-        .sort((left, right) => Number(stateOf(right) === 'connected') - Number(stateOf(left) === 'connected'))
+        .sort((left, right) => Number(stateOf(right) === 'connected') - Number(stateOf(left) === 'connected')
+          || positionOf(left) - positionOf(right))
       const failed = !ready && pack.state === 'failed'
+
+      /**
+       * 把某渠道在**当前显示列表**里的位置移动一格。
+       *
+       * 筛选/搜索下 `rows` 只是完整列表的子集，所以不能简单地交换相邻数组元素：
+       * 那样会把「跨过被隐藏的渠道」这件事丢掉。这里在完整顺序上找目标渠道另一侧
+       * 最近一个**可见**邻居，把自己插到它前面/后面 —— 隐藏的渠道因此保持它们之间
+       * 的相对位置，视觉上就是「跟上一个/下一个可见项换位」。
+       */
+      const moveChannel = async (channel, direction) => {
+        if (busyOrder !== '' || !rpc) return
+        // 移动发生在「当前显示顺序」里，所以基准是 rows 的顺序展开成完整 id 表：
+        // 可见项按当前视觉顺序排，隐藏项留在原位（用一个稳定的基准顺序承载它们）。
+        const visible = new Set(rows.map(row => row.id))
+        const showIds = rows.map(row => row.id)
+        const fullIds = [...showIds, ...CHANNEL_PROVIDERS.map(row => row.id).filter(id => !visible.has(id))]
+        const from = fullIds.indexOf(channel.id)
+        if (from < 0) return
+        let to = -1
+        for (let at = from + direction; at >= 0 && at < fullIds.length; at += direction) {
+          if (visible.has(fullIds[at])) { to = at; break }
+        }
+        if (to < 0) return
+        const next = [...fullIds]
+        next.splice(to, 0, next.splice(from, 1)[0])
+        setBusyOrder(channel.id)
+        try {
+          await rpc('provider.setOrder', { order: next })
+          setOrder(next)
+        } catch (failure) {
+          onError(channel, failure)
+        } finally {
+          setBusyOrder('')
+        }
+      }
 
       return h('div', { className: 'ofm_page' },
         h('header', { className: 'ofm_directoryhero' },
@@ -7029,9 +7101,15 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ofm_directorycount', role: 'status' },
           t('chan.showing').replace('{shown}', String(rows.length)).replace('{total}', String(CHANNEL_PROVIDERS.length))),
         rows.length === 0 ? h('p', { className: 'ofm_note' }, t('chan.filterEmpty')) : null,
-        h('div', { className: 'ofm_directory' }, rows.map(channel => h(ChannelCard, {
+        h('div', { className: 'ofm_directory' }, rows.map((channel, index) => h(ChannelCard, {
           key: channel.id,
           channel,
+          orderMove: {
+            canUp: index > 0,
+            canDown: index < rows.length - 1,
+            busy: busyOrder !== '' || !rpc,
+            move: direction => void moveChannel(channel, direction),
+          },
           status: available ? statuses?.[channel.id] : undefined,
           rpc: available && ready ? rpc : null,
           compact: true,
