@@ -1030,6 +1030,20 @@ window.__ModuleLoader__.load({
         'saver.rtk': 'RTK 工具输出压缩',
         'saver.rtkWhat': '压缩的是工具结果：git diff / status / log、grep、find、ls、tree、构建日志、带行号的文件转储，以及重复的日志行。',
         'saver.rtkSafety': '安全边界：报错的工具结果原样保留，小体积内容不碰，替换只在新文本更小且非空时发生——压缩结果永远不会比原文更大。',
+        'saver.headroomTitle': '压缩上下文（Headroom）',
+        'saver.headroomWhat': '把整段上下文交给外部 headroom 服务重编码，默认 http://localhost:8787。本插件不内置该服务，默认关闭；服务不可达、超时或返回不符时整体放行，请求照发，理由写入诊断。',
+        'saver.headroom': '启用 Headroom',
+        'saver.headroomTest': '连接测试',
+        'saver.headroomTesting': '测试中…',
+        'saver.headroomUntested': '未连接',
+        'saver.headroomOk': '已连接',
+        'saver.headroomFailed': '连接失败',
+        'saver.headroomUrl': '服务地址',
+        'saver.headroomUrlPlaceholder': 'http://localhost:8787',
+        'saver.headroomTimeout': '超时（毫秒）',
+        'saver.headroomUsers': '压缩用户消息',
+        'saver.headroomUsersHint': '开启后，用户轮次也会参与压缩；默认只压工具输出一侧。',
+        'saver.headroomProbed': '已探测，结果见状态。',
         'saver.promptTitle': '提示词压缩',
         'saver.promptHint': '在系统提示里追加一条写作指令。这是唯一能减少输出 Token 的压缩，因为它改变的是模型怎么写。',
         'saver.caveman': 'Caveman',
@@ -2129,6 +2143,20 @@ window.__ModuleLoader__.load({
         'saver.rtk': 'RTK tool-output compaction',
         'saver.rtkWhat': 'What it compacts: tool results — git diff / status / log, grep, find, ls, tree, build logs, numbered file dumps and duplicate log lines.',
         'saver.rtkSafety': 'Safety rules: an error result is left untouched, small bodies are not touched, and a blob is replaced only when the new text is non-empty and strictly smaller — a compacted result is never larger than the original.',
+        'saver.headroomTitle': 'Compress context (Headroom)',
+        'saver.headroomWhat': 'Hands the whole transcript to an external headroom service for re-encoding, default http://localhost:8787. This plugin does not bundle it and ships it off; an unreachable, slow or malformed service is bypassed and the request goes out as written, with the reason recorded in the diagnostics.',
+        'saver.headroom': 'Enable Headroom',
+        'saver.headroomTest': 'Test connection',
+        'saver.headroomTesting': 'Testing…',
+        'saver.headroomUntested': 'Not connected',
+        'saver.headroomOk': 'Connected',
+        'saver.headroomFailed': 'Failed',
+        'saver.headroomUrl': 'Service URL',
+        'saver.headroomUrlPlaceholder': 'http://localhost:8787',
+        'saver.headroomTimeout': 'Timeout (ms)',
+        'saver.headroomUsers': 'Compress user messages',
+        'saver.headroomUsersHint': 'When on, user turns are compressed too; by default only the tool-output side is.',
+        'saver.headroomProbed': 'Probed; see the status.',
         'saver.promptTitle': 'Prompt shaping',
         'saver.promptHint': 'Appends a writing instruction to the system prompt. It is the only saver that can cut output tokens, because it changes what the model writes.',
         'saver.caveman': 'Caveman',
@@ -8293,6 +8321,29 @@ window.__ModuleLoader__.load({
       const saver = panel.data?.saver
       const local = panel.data?.local
       const savings = saver?.savings ?? null
+      // The URL and timeout are edited as a pair and committed on blur, so the
+      // inputs bind to a draft instead of the stored answer: posting per
+      // keystroke would save half a URL. The draft re-syncs whenever the host's
+      // answer changes, which keeps a second tab from leaving stale text behind.
+      const storedHeadroom = saver?.headroom ?? {}
+      const [headroomDraft, setHeadroomDraft] = useState({ url: '', timeoutMs: 3000 })
+      useEffect(() => {
+        setHeadroomDraft({ url: storedHeadroom.url ?? '', timeoutMs: storedHeadroom.timeoutMs ?? 3000 })
+      }, [storedHeadroom.url, storedHeadroom.timeoutMs])
+      const [probe, setProbe] = useState(null)
+      const [probing, setProbing] = useState(false)
+      const testHeadroom = async () => {
+        setProbing(true)
+        try {
+          // The URL on the form, not the stored one: the page is asking whether
+          // *this* address answers, and the stored value may not exist yet.
+          const answer = await post('/token-saver/headroom-test', { url: headroomDraft.url })
+          setProbe(answer)
+          showToast({ title: t('saver.headroomTest'), body: t('saver.headroomProbed'), holdMs: 2800 })
+        } catch (failure) {
+          setProbe({ ok: false, message: String(failure?.message ?? failure) })
+        } finally { setProbing(false) }
+      }
 
       const write = async (kind, action) => {
         setBusy(kind)
@@ -8383,6 +8434,51 @@ window.__ModuleLoader__.load({
                     onChange: () => { if (busy === '') saveSaver({ rtk: saver.rtk !== true }) },
                   })),
                 h('p', { className: 'ofm_note' }, t('saver.rtkSafety')))),
+            h(Section, { title: t('saver.headroomTitle'), hint: t('saver.headroomWhat') },
+              h('div', { className: 'ofm_panel ofm_rise' },
+                h('div', { className: 'ofm_row' },
+                  h(Switch, {
+                    checked: saver.headroom?.enabled === true, label: t('saver.headroom'), disabled: busy !== '',
+                    onChange: () => { if (busy === '') saveSaver({ headroom: { enabled: saver.headroom?.enabled !== true } }) },
+                  }),
+                  h('span', { className: 'ofm_pill' },
+                    h('span', { className: 'ofm_dot ' + (probe === null ? '' : probe.ok === true ? 'ok' : 'err') }),
+                    probing === true ? t('saver.headroomTesting')
+                      : probe === null ? t('saver.headroomUntested')
+                        : probe.ok === true ? t('saver.headroomOk') : t('saver.headroomFailed')),
+                  h(Button, { kind: 'ghost', disabled: busy !== '' || probing === true, onClick: testHeadroom }, t('saver.headroomTest'))),
+                probe !== null && typeof probe.message === 'string' && probe.message !== ''
+                  ? h('p', { className: 'ofm_note' }, probe.message)
+                  : null,
+                h('div', { className: 'ofm_duo' },
+                  h('div', { className: 'ofm_field' },
+                    h('span', null, t('saver.headroomUrl')),
+                    h('input', {
+                      className: 'ofm_input', placeholder: t('saver.headroomUrlPlaceholder'), value: headroomDraft.url,
+                      onChange: event => setHeadroomDraft(current => ({ ...current, url: event.target.value })),
+                      onBlur: () => {
+                        if (busy === '' && headroomDraft.url !== (saver.headroom?.url ?? '')) {
+                          saveSaver({ headroom: { url: headroomDraft.url } })
+                        }
+                      },
+                    })),
+                  h('div', { className: 'ofm_field' },
+                    h('span', null, t('saver.headroomTimeout')),
+                    h('input', {
+                      className: 'ofm_input', inputMode: 'numeric', value: String(headroomDraft.timeoutMs),
+                      onChange: event => setHeadroomDraft(current => ({ ...current, timeoutMs: Number(event.target.value.replace(/\D/g, '')) || 0 })),
+                      onBlur: () => {
+                        if (busy === '' && headroomDraft.timeoutMs !== (saver.headroom?.timeoutMs ?? 3000)) {
+                          saveSaver({ headroom: { timeoutMs: headroomDraft.timeoutMs } })
+                        }
+                      },
+                    }))),
+                h('div', { className: 'ofm_field' },
+                  h(Switch, {
+                    checked: saver.headroom?.compressUserMessages === true, label: t('saver.headroomUsers'), disabled: busy !== '',
+                    onChange: () => { if (busy === '') saveSaver({ headroom: { compressUserMessages: saver.headroom?.compressUserMessages !== true } }) },
+                  }),
+                  h('span', null, t('saver.headroomUsersHint'))))),
             h(Section, { title: t('saver.localTitle'), hint: t('saver.localHint') },
               h('div', { className: 'ofm_panel ofm_rise' },
                 h('div', { className: 'ofm_row' },
