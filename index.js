@@ -59,6 +59,7 @@ import { buildComboCatalog, COMBO_STRATEGIES, isComboEntry, normalizeCombos, pru
 import { getProvider, listProviders } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
 import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from './src/token-saver.js'
+import { probeHeadroom } from './src/token-saver/headroom.js'
 import { OPTIMIZATIONS } from './src/local-optimize.js'
 import { createModelRuntime, createRuntimeStores } from './src/core.js'
 import { createSubscriptions } from './src/subscriptions.js'
@@ -1370,9 +1371,29 @@ export function apply(ctx, config) {
             prompts.ponytail = level
           }
         }
+        let headroom
+        if (patch.headroom !== null && typeof patch.headroom === 'object') {
+          const previous = saverConfig({ tokenSaver: current }).headroom
+          headroom = { ...previous }
+          if (patch.headroom.enabled !== undefined) headroom.enabled = patch.headroom.enabled === true
+          if (patch.headroom.compressUserMessages !== undefined) headroom.compressUserMessages = patch.headroom.compressUserMessages === true
+          if (patch.headroom.url !== undefined) {
+            const url = String(patch.headroom.url ?? '').trim()
+            // An empty URL is legal — it is how the section is switched off —
+            // but anything set must be a URL this module would actually dial.
+            if (url !== '' && !/^https?:\/\//i.test(url)) throw httpError(400, 'the Headroom URL must be an http(s) address')
+            headroom.url = url.slice(0, 512)
+          }
+          if (patch.headroom.timeoutMs !== undefined) {
+            const timeout = Number(patch.headroom.timeoutMs)
+            if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 60000) throw httpError(400, 'the Headroom timeout must be between 1 and 60000 ms')
+            headroom.timeoutMs = Math.trunc(timeout)
+          }
+        }
         settings.update({ tokenSaver: {
           ...current,
           prompts,
+          ...headroom === undefined ? {} : { headroom },
           ...patch.enabled === undefined ? {} : { enabled: patch.enabled === true },
           ...patch.rtk === undefined ? {} : { rtk: patch.rtk === true },
         } })
@@ -2122,6 +2143,17 @@ export function createApiRoutes(deps) {
         const body = await readJson(req)
         return send(200, { ok: true, tokenSaver: await deps.tokenSaver.set(body) })
       }
+      if (method === 'POST' && routePath === '/token-saver/headroom-test') {
+        const body = await readJson(req).catch(() => ({}))
+        // The URL to test is the one on the form, which may not be saved yet —
+        // testing the stored value here would answer a question the page is not
+        // asking. Fall back to the stored one when the body carries nothing.
+        const url = typeof body?.url === 'string' && body.url.trim() !== ''
+          ? body.url.trim()
+          : deps.settings.get().tokenSaver?.headroom?.url ?? ''
+        const result = await probeHeadroom(url, { timeoutMs: 5000 })
+        return send(200, result)
+      }
       // ── the five local answers ─────────────────────────────────────────────
       if (method === 'GET' && routePath === '/local-optimize') {
         return send(200, deps.localOptimize.get())
@@ -2660,6 +2692,10 @@ function publicTokenSaver(section) {
     prompts: { caveman: config.caveman, ponytail: config.ponytail },
     cavemanLevels: CAVEMAN_LEVELS,
     ponytailLevels: PONYTAIL_LEVELS,
+    // The URL is not a credential in the key sense, but it is user input that
+    // can carry one in its path — so it is echoed as configured, and the probe
+    // route is what reports whether anything answers it.
+    headroom: config.headroom,
   }
 }
 

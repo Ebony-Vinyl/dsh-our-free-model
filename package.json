@@ -103,6 +103,7 @@
     "src/vault-data.js",
     "src/vault.js",
     "src/token-saver.js",
+    "src/token-saver",
     "src/core.js",
     "src/providers",
     "src/route",

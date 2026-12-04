@@ -87,6 +87,7 @@ Beyond the free lane, the same picker can also carry models from your own accoun
 | Control how much thinking costs | Models with an effort menu get their own level sent as `reasoning_effort`; the rest use a budget ladder that sends a real token ceiling |
 | Reuse the models from other tools | The local gateway speaks Chat Completions, Responses and Anthropic Messages |
 | Spend fewer tokens on tool output | `tool_result` is rewritten in place before the request leaves; a 40 KB `git diff` can shed about nine tenths of its bytes |
+| Compress a whole transcript | Optionally hand the transcript to a local `headroom` proxy (default `http://localhost:8787`); off by default |
 | Fall back automatically | Several models become one `combo:<name>` chain; failures before any content switch silently to the next link |
 | See what you used | A local dashboard: token heatmap, total curves, output speed and first-token latency |
 | Install community plugins | The plugin centre manages channel, enhancement and page plugins behind a signed index and a Worker sandbox |
@@ -165,7 +166,7 @@ Settings → Our Free Model, thirteen pages:
 | :--- | :--- |
 | Free models | Free-lane roster; the tank level is the share of reachable models |
 | Routing | Fallback chain editor |
-| Token savers | Compaction switches, two prompt families, five local answers, savings stats |
+| Token savers | Compaction switches (including Headroom), two prompt families, five local answers, savings stats |
 | EAC models | EAC authorisation and models; the level is pool load |
 | EAC router | Ten channel cards: login, accounts, model switches, one-click credit claims |
 | Aggregate | Provider registry, keys, tests, model discovery, base URL overrides |
