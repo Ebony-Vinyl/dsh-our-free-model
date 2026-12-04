@@ -634,7 +634,11 @@ export class FreeModelAdapter {
     // 一次逻辑回合的丢弃内容告警只由首个 payload 收集。检查点估算和续写段都要另建
     // 一份 payload，共用同一个数组会让 `image-dropped` 按 build 次数重复累积，还会
     // 让已经交出去的首段样本跟着后面的 build 一起变长。
-    const payloadFor = (input, ceiling, sink, savingsSink) => {
+    // Async on purpose: Headroom, the one saver that talks to a compression
+    // proxy, can only be awaited from here — which is also what lets it tell
+    // a real dispatch from a size estimate (`dispatch` below) and skip the
+    // network for the latter.
+    const payloadFor = async (input, ceiling, recovering, sink, savingsSink) => {
       const payload = buildPayload(wire, entry.id, input, options, ceiling, resolveImage, sink)
       if (declared.length > 0) payload.tools = declared
       if (typeof options.temperature === 'number' && Number.isFinite(options.temperature)) payload.temperature = options.temperature
@@ -658,7 +662,11 @@ export class FreeModelAdapter {
       // they report and the fingerprint's rename map both describe the body that
       // actually ships. Applied on estimation builds too — the checkpoint size
       // gate has to measure the payload it is gating, not a fatter draft of it.
-      const savings = applyTokenSavers(payload, wire, saverConfig(settings))
+      const savings = await applyTokenSavers(payload, wire, saverConfig(settings), {
+        dispatch: savingsSink !== undefined,
+        signal: options.signal,
+        model: entry.id,
+      })
       if (savingsSink !== undefined) savingsSink.report = savings
       return payload
     }
@@ -673,7 +681,7 @@ export class FreeModelAdapter {
       const attemptStarted = Date.now()
       const recovering = attempt === 1
       const savingsSink = {}
-      let payload = payloadFor(attemptMessages, attemptBudget, recovering ? [] : warnings, savingsSink)
+      let payload = await payloadFor(attemptMessages, attemptBudget, recovering, recovering ? [] : warnings, savingsSink)
       attemptSavings = savingsSink.report ?? null
       // Enhancement extensions see the harness body after every lane's own
       // shaping but before the free lane's fingerprint — they rewrite the
@@ -848,7 +856,7 @@ export class FreeModelAdapter {
             ? continuationMessages(messages, outcome.answerText)
             : recoveryMessages(messages, outcome.reasoningText)
           if (continuationBudget >= MIN_BUDGET
-            && checkpointFits(payloadFor(nextMessages, continuationBudget, []), entry, maxTokensCut ? outcome.answerText : outcome.reasoningText, continuationBudget)) {
+            && checkpointFits(await payloadFor(nextMessages, continuationBudget, true, []), entry, maxTokensCut ? outcome.answerText : outcome.reasoningText, continuationBudget)) {
             record(false, outcome, { truncated: true, recoveryScheduled: true })
             this.deps.warn?.(maxTokensCut
               ? 'our-free-model: the answer hit the output token ceiling; continuing once from where it stopped'
@@ -1230,7 +1238,8 @@ function savingsFields(report) {
   if (report === null || report === undefined) return {}
   const saved = Number(report.saved) || 0
   const promptInjected = report.prompt?.injected === true
-  if (saved === 0 && promptInjected !== true) return {}
+  const headroomApplied = report.headroom?.applied === true
+  if (saved === 0 && promptInjected !== true && headroomApplied !== true) return {}
   return {
     savings: {
       saved,
@@ -1241,6 +1250,15 @@ function savingsFields(report) {
       bytesAfter: Number(report.bytesAfter) || 0,
       blocks: Array.isArray(report.rtk?.hits) ? report.rtk.hits.length : 0,
       ...promptInjected ? { prompt: report.prompt.families ?? [] } : {},
+      // In the proxy's own unit (tokens), never folded into the byte counters.
+      // `applied` rides along because the accumulator counts calls from it —
+      // without it the savings total grew while the call count stayed at zero,
+      // and "1,200 tokens saved over 0 calls" is a number nobody can audit.
+      ...report.headroom?.applied === true ? { headroom: {
+        applied: true,
+        saved: Number(report.headroom.saved) || 0,
+        ...report.headroom.phantom === true ? { phantom: true } : {},
+      } } : {},
     },
   }
 }

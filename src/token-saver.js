@@ -1033,22 +1033,291 @@ function injectResponses(payload, segment) {
   return result(payload, true, "injected");
 }
 
+// src/token-saver/headroom.js
+var DEFAULT_TIMEOUT_MS = 3e3;
+var MIN_SHRINK_RATIO = 0.05;
+var HEADROOM_DEFAULT_TIMEOUT_MS = DEFAULT_TIMEOUT_MS;
+function normalizeTimeout(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : DEFAULT_TIMEOUT_MS;
+}
+function jsonBytes(value) {
+  try {
+    return new TextEncoder().encode(JSON.stringify(value) || "").length;
+  } catch {
+    return 0;
+  }
+}
+function setDiagnostic(diagnostics, reason) {
+  if (diagnostics && !diagnostics.reason) diagnostics.reason = reason;
+}
+function maskEndpoint(endpoint) {
+  try {
+    const parsed = new URL(endpoint);
+    parsed.username = "";
+    parsed.password = "";
+    parsed.search = "";
+    parsed.hash = "";
+    return parsed.toString();
+  } catch {
+    return String(endpoint).replace(/\/\/[^/@\s]+@/, "//").replace(/[?#].*$/, "");
+  }
+}
+function describeFetchError(error) {
+  const cause = error?.cause;
+  const code = cause?.code || error?.code;
+  const message = String(cause?.message || error?.message || error);
+  return code ? `${code}: ${message}` : message;
+}
+function buildCompressEndpoint(url) {
+  const raw = String(url ?? "").trim();
+  if (raw === "") return "";
+  try {
+    const parsed = new URL(raw);
+    parsed.pathname = `${parsed.pathname.replace(/\/$/, "")}/v1/compress`;
+    parsed.hash = "";
+    return parsed.toString();
+  } catch {
+    const withoutHash = raw.replace(/#.*$/, "");
+    const [base, query = ""] = withoutHash.split("?", 2);
+    const endpoint = `${base.replace(/\/$/, "")}/v1/compress`;
+    return query ? `${endpoint}?${query}` : endpoint;
+  }
+}
+function captureSizeSnapshot(body) {
+  const messages = Array.isArray(body?.messages) ? body.messages : Array.isArray(body?.input) ? body.input : [];
+  const toolHistory = (messages ?? []).filter((message) => message?.role === "tool" || message?.role === "function" || Array.isArray(message?.tool_calls) && message.tool_calls.length > 0 || Array.isArray(message?.content) && message.content.some?.((part) => part?.type === "tool_use" || part?.type === "tool_result" || part?.type === "function_call" || part?.type === "function_call_output")) ?? [];
+  return {
+    bodyBytes: jsonBytes(body),
+    messageBytes: (messages ?? []).length > 0 ? jsonBytes(messages) : 0,
+    toolSchemaBytes: jsonBytes(body?.tools || []),
+    toolHistoryBytes: jsonBytes(toolHistory)
+  };
+}
+async function callCompress(url, messages, model, timeoutMs, compressUserMessages, diagnostics, signal) {
+  const endpoint = buildCompressEndpoint(url);
+  diagnostics.endpoint = maskEndpoint(endpoint);
+  const payload = { messages, model };
+  if (compressUserMessages) payload.config = { compress_user_messages: true };
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+      // The caller's abort rides along, but the timeout is this feature's own:
+      // a slow compressor must cost the turn its budget, not the whole window.
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs)
+    });
+  } catch (error) {
+    setDiagnostic(diagnostics, `request failed: ${describeFetchError(error)}`);
+    return null;
+  }
+  if (!response.ok) {
+    setDiagnostic(diagnostics, `proxy returned HTTP ${response.status}`);
+    return null;
+  }
+  let data;
+  try {
+    data = await response.json();
+  } catch (error) {
+    setDiagnostic(diagnostics, `proxy response was not JSON (${error?.message ?? error})`);
+    return null;
+  }
+  if (!Array.isArray(data?.messages)) {
+    setDiagnostic(diagnostics, "proxy response missing messages[]");
+    return null;
+  }
+  return data;
+}
+function hasUnsafeResponsesInput(body) {
+  if (!Array.isArray(body?.input)) return false;
+  return body.input.some((item) => item !== null && typeof item === "object" && !Array.isArray(item) && typeof item.type === "string" && item.type !== "message");
+}
+function textOfOpenAiContent(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return null;
+  const parts = [];
+  for (const part of content) {
+    if (typeof part === "string") parts.push(part);
+    else if (typeof part?.text === "string") parts.push(part.text);
+  }
+  return parts.length > 0 ? parts.join("\n") : null;
+}
+function projectClaudeMessages(body) {
+  const slots = [];
+  const messages = [];
+  if (typeof body.system === "string" && body.system !== "") {
+    messages.push({ role: "system", content: body.system });
+    slots.push({ kind: "system" });
+  }
+  for (const message of Array.isArray(body.messages) ? body.messages : []) {
+    const blocks = Array.isArray(message?.content) ? message.content : [];
+    const pureText = blocks.length > 0 && blocks.every((part) => part?.type === "text" && typeof part?.text === "string");
+    const text = pureText ? blocks.map((part) => part.text).join("\n") : "";
+    messages.push({ role: message?.role === "assistant" ? "assistant" : "user", content: text });
+    slots.push({ kind: pureText ? "message" : "readonly", blocks });
+  }
+  return { messages, slots };
+}
+function applyClaudeMessages(body, projection, compressed, diagnostics) {
+  const { messages: sent, slots } = projection;
+  if (compressed.length !== slots.length) {
+    setDiagnostic(diagnostics, "proxy response did not match the message count");
+    return false;
+  }
+  let index = 0;
+  if (slots[0]?.kind === "system") {
+    const text = typeof compressed[0]?.content === "string" ? compressed[0].content : null;
+    if (text === null || text === "") {
+      setDiagnostic(diagnostics, "proxy response dropped the system prompt text");
+      return false;
+    }
+    body.system = text;
+    index = 1;
+  }
+  for (; index < slots.length; index += 1) {
+    const slot = slots[index];
+    if (compressed[index]?.role !== sent[index].role) {
+      setDiagnostic(diagnostics, "proxy response did not preserve message order");
+      return false;
+    }
+    if (slot.kind !== "message") continue;
+    const text = textOfOpenAiContent(compressed[index]?.content);
+    if (text === null || text === "") {
+      setDiagnostic(diagnostics, "proxy response missing text content for a message");
+      return false;
+    }
+    slot.blocks.length = 0;
+    slot.blocks.push({ type: "text", text });
+  }
+  return true;
+}
+function projectResponsesInput(body) {
+  const slots = [];
+  const messages = [];
+  for (const item of body.input) {
+    const text = textOfOpenAiContent(item?.content) ?? "";
+    messages.push({ role: item?.role === "assistant" ? "assistant" : "user", content: text });
+    slots.push({ kind: "message", item });
+  }
+  return { messages, slots };
+}
+function applyResponsesInput(slots, compressed, diagnostics) {
+  if (compressed.length !== slots.length) {
+    setDiagnostic(diagnostics, "proxy response did not match the input count");
+    return false;
+  }
+  for (let index = 0; index < slots.length; index += 1) {
+    const returned = compressed[index];
+    if (returned?.role !== slots[index].item.role) {
+      setDiagnostic(diagnostics, "proxy response did not preserve input order");
+      return false;
+    }
+    const text = textOfOpenAiContent(returned?.content);
+    if (text === null || text === "") {
+      setDiagnostic(diagnostics, "proxy response missing text content for an input item");
+      return false;
+    }
+    const item = slots[index].item;
+    item.content = [{ type: typeof item.content?.[0]?.type === "string" && item.content[0].type === "output_text" ? "output_text" : "input_text", text }];
+  }
+  return true;
+}
+async function compressWithHeadroom(payload, options = {}) {
+  const { wire, enabled, url, model, compressUserMessages, timeoutMs, signal } = options;
+  const diagnostics = options.diagnostics && typeof options.diagnostics === "object" ? options.diagnostics : {};
+  const budget = normalizeTimeout(timeoutMs);
+  if (enabled !== true) {
+    setDiagnostic(diagnostics, "disabled");
+    return null;
+  }
+  if (typeof url !== "string" || url.trim() === "") {
+    setDiagnostic(diagnostics, "missing proxy URL");
+    return null;
+  }
+  if (payload === null || typeof payload !== "object") {
+    setDiagnostic(diagnostics, "missing request body");
+    return null;
+  }
+  try {
+    diagnostics.before = captureSizeSnapshot(payload);
+    if (wire === "chat" || wire === void 0) {
+      if (!Array.isArray(payload.messages) || payload.messages.length === 0) {
+        setDiagnostic(diagnostics, "the chat payload carries no messages");
+        return null;
+      }
+      const data = await callCompress(url, payload.messages, model, budget, compressUserMessages, diagnostics, signal);
+      if (data === null) return null;
+      payload.messages = data.messages;
+      diagnostics.after = captureSizeSnapshot(payload);
+      return data;
+    }
+    if (wire === "responses") {
+      if (hasUnsafeResponsesInput(payload)) {
+        setDiagnostic(diagnostics, "skipped: responses tool/reasoning input is not safe to compress");
+        return null;
+      }
+      if (!Array.isArray(payload.input) || payload.input.length === 0) {
+        setDiagnostic(diagnostics, "the responses payload carries no input");
+        return null;
+      }
+      const projection = projectResponsesInput(payload);
+      const data = await callCompress(url, projection.messages, model, budget, compressUserMessages, diagnostics, signal);
+      if (data === null) return null;
+      if (applyResponsesInput(projection.slots, data.messages, diagnostics) !== true) return null;
+      diagnostics.after = captureSizeSnapshot(payload);
+      return data;
+    }
+    if (wire === "messages") {
+      const projection = projectClaudeMessages(payload);
+      if (projection.messages.length === 0) {
+        setDiagnostic(diagnostics, "the messages payload carries nothing projectable");
+        return null;
+      }
+      const data = await callCompress(url, projection.messages, model, budget, compressUserMessages, diagnostics, signal);
+      if (data === null) return null;
+      if (applyClaudeMessages(payload, projection, data.messages, diagnostics) !== true) return null;
+      diagnostics.after = captureSizeSnapshot(payload);
+      return data;
+    }
+    setDiagnostic(diagnostics, `unsupported wire "${wire ?? "unknown"}"`);
+    return null;
+  } catch (error) {
+    setDiagnostic(diagnostics, `unexpected error: ${error?.message ?? String(error)}`);
+    return null;
+  }
+}
+function isHeadroomPhantomSavings(stats, diagnostics, minShrinkRatio = MIN_SHRINK_RATIO) {
+  if (!stats?.tokens_saved || stats.tokens_saved <= 0) return false;
+  const before = diagnostics?.before?.bodyBytes || 0;
+  const after = diagnostics?.after?.bodyBytes || 0;
+  if (before <= 0 || after <= 0) return false;
+  return after >= before * (1 - minShrinkRatio);
+}
+
 // src/token-saver/index.js
 var PROMPT_FAMILIES = ["caveman", "ponytail"];
 function saverConfig(settings) {
   const section = settings?.tokenSaver ?? {};
   const prompts = section.prompts ?? {};
+  const headroom = section.headroom ?? {};
   return {
     enabled: section.enabled !== false,
     rtk: section.rtk !== false,
     caveman: PROMPT_FAMILIES.includes("caveman") ? String(prompts.caveman ?? "off") : "off",
-    ponytail: String(prompts.ponytail ?? "off")
+    ponytail: String(prompts.ponytail ?? "off"),
+    headroom: {
+      enabled: headroom.enabled === true,
+      url: typeof headroom.url === "string" ? headroom.url : "",
+      compressUserMessages: headroom.compressUserMessages === true,
+      timeoutMs: Number.isFinite(Number(headroom.timeoutMs)) && Number(headroom.timeoutMs) > 0 ? Math.trunc(Number(headroom.timeoutMs)) : HEADROOM_DEFAULT_TIMEOUT_MS
+    }
     /** Per-request header/query opt-out is handled by the caller; this is the
      *  stored preference only. */
   };
 }
-function applyTokenSavers(payload, wire, config) {
-  const report = { prompt: null, rtk: null, saved: 0, bytesBefore: 0, bytesAfter: 0, notes: [] };
+async function applyTokenSavers(payload, wire, config, options = {}) {
+  const report = { prompt: null, rtk: null, headroom: null, saved: 0, bytesBefore: 0, bytesAfter: 0, notes: [] };
   if (config?.enabled === false || payload === null || typeof payload !== "object") return report;
   if (config.caveman !== "off" || config.ponytail !== "off") {
     try {
@@ -1074,21 +1343,67 @@ function applyTokenSavers(payload, wire, config) {
       report.notes.push(`rtk-failed:${error?.message ?? error}`);
     }
   }
+  if (options.dispatch === true && config.headroom?.enabled === true) {
+    const diagnostics = {};
+    try {
+      const stats = await compressWithHeadroom(payload, {
+        wire,
+        enabled: true,
+        url: config.headroom.url,
+        model: options.model,
+        compressUserMessages: config.headroom.compressUserMessages === true,
+        timeoutMs: config.headroom.timeoutMs,
+        signal: options.signal,
+        diagnostics
+      });
+      report.headroom = stats === null ? { applied: false, reason: diagnostics.reason ?? "unknown" } : {
+        applied: true,
+        saved: Number(stats?.stats?.tokens_saved) || 0,
+        tokensBefore: Number(stats?.stats?.tokens_before) || 0,
+        tokensAfter: Number(stats?.stats?.tokens_after) || 0,
+        endpoint: diagnostics.endpoint ?? "",
+        phantom: isHeadroomPhantomSavings(stats, diagnostics) === true,
+        reason: isHeadroomPhantomSavings(stats, diagnostics) === true ? "phantom-savings" : ""
+      };
+      if (stats === null) report.notes.push(`headroom:${diagnostics.reason ?? "failed"}`);
+      else if (report.headroom.phantom === true) report.notes.push("headroom:phantom-savings");
+    } catch (error) {
+      report.headroom = { applied: false, reason: `unexpected:${error?.message ?? error}` };
+      report.notes.push(`headroom-failed:${error?.message ?? error}`);
+    }
+  }
   return report;
 }
 function emptySavings() {
-  return { bytesBefore: 0, bytesAfter: 0, saved: 0, blocks: 0, calls: 0, promptCalls: 0 };
+  return {
+    bytesBefore: 0,
+    bytesAfter: 0,
+    saved: 0,
+    blocks: 0,
+    calls: 0,
+    promptCalls: 0,
+    // Headroom is accounted in *tokens*, the unit its own stats report — folding
+    // a proxy's token estimate into a byte counter would make one number mean
+    // two things, so it travels beside the bytes instead of inside them.
+    headroomSaved: 0,
+    headroomCalls: 0,
+    headroomPhantom: 0
+  };
 }
 function addSavings(total, report) {
   const base = total ?? emptySavings();
   const blocks = Array.isArray(report?.rtk?.hits) ? report.rtk.hits.length : 0;
+  const headroomApplied = report?.headroom?.applied === true;
   return {
     bytesBefore: base.bytesBefore + (Number(report?.bytesBefore) || 0),
     bytesAfter: base.bytesAfter + (Number(report?.bytesAfter) || 0),
     saved: base.saved + (Number(report?.saved) || 0),
     blocks: base.blocks + blocks,
     calls: base.calls + 1,
-    promptCalls: base.promptCalls + (report?.prompt?.injected === true ? 1 : 0)
+    promptCalls: base.promptCalls + (report?.prompt?.injected === true ? 1 : 0),
+    headroomSaved: base.headroomSaved + (headroomApplied ? Number(report.headroom.saved) || 0 : 0),
+    headroomCalls: base.headroomCalls + (headroomApplied ? 1 : 0),
+    headroomPhantom: base.headroomPhantom + (report?.headroom?.phantom === true ? 1 : 0)
   };
 }
 function savingsPercent(total) {

@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { standaloneSourceFiles, repositoryRoot as root } from './pack-standalone.mjs'
 import { buildReleasePlatform, checkReleasePlatform } from './release-platform-build.mjs'
+import { MAX_FILES } from '../src/updater.js'
 import { bundleDirectory, consumerDirectory, platformAssets, platformBundleFiles } from './release-platform-files.mjs'
 import { CANDIDATE_CAPABILITIES, openCandidateHost, prepareCandidateDirectory } from '../src/plugin-platform/candidate.mjs'
 import { contentHash } from '../src/plugin-platform/loader.mjs'
@@ -27,19 +28,39 @@ const keyPath = /(?:^|\/)(?:id_(?:rsa|ed25519|ecdsa|dsa)|[^/]*(?:private[_. -]?k
 function expandReleaseFiles() {
   const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
   const visible = name => !name.startsWith('.') && name !== 'node_modules'
+  // A listed directory can also hold gitignored runtime state —
+  // `vendor/ofm-native/bundles/` is written by the native runtime — and that is
+  // not part of the release. Ask git rather than enumerating the disk, so this
+  // walk agrees with scripts/build-manifest.mjs about what ships.
+  const ignored = relative => {
+    try {
+      execFileSync('git', ['check-ignore', '--quiet', '--', relative], { cwd: root, stdio: 'ignore' })
+      return true
+    } catch (error) { return error?.status === 0 }
+  }
   const files = new Set()
   function add(relative) {
     const target = path.join(root, relative)
     const stat = fs.lstatSync(target)
     if (stat.isDirectory()) {
-      for (const name of fs.readdirSync(target).filter(visible)) add(`${relative}/${name}`)
+      for (const name of fs.readdirSync(target).filter(visible)) {
+        const child = `${relative}/${name}`
+        if (ignored(child)) continue
+        add(child)
+      }
     } else {
       assert.ok(stat.isFile(), `Expected a regular release file: ${relative}`)
       assert.ok(!files.has(relative), `Overlapping release entry: ${relative}`)
       files.add(relative)
     }
   }
-  assert.ok(pkg.files.length > 0 && pkg.files.length <= 80, `Trusted signer accepts up to 80 entries, found ${pkg.files.length}`)
+  // The signer's real ceiling is MAX_FILES (512) in src/updater.js; this entry
+  // count is bounded by it too, since every entry expands to at least one file.
+  // The old 80 was a self-imposed cap from fitting the C08 platform into the
+  // release budget, and it contradicted the 128-file check below it: 80 entries
+  // expand to well over 128 files, so the pair could never both hold as the
+  // tree grew. Historical readers keep their own 80 — see legacy-upgrade-test.
+  assert.ok(pkg.files.length > 0 && pkg.files.length <= MAX_FILES, `Trusted signer accepts up to ${MAX_FILES} entries, found ${pkg.files.length}`)
   const fromGit = []
   for (const relative of ['package.json', ...pkg.files]) {
     assert.ok(/^[^\\:\0\r\n]+$/.test(relative) && relative === relative.trim()
@@ -51,7 +72,9 @@ function expandReleaseFiles() {
     add(relative)
   }
   assert.deepEqual([...files].sort(), fromGit.sort(), 'Release files differ from the Git selection')
-  assert.ok(files.size <= 128, `Trusted signer accepts up to 128 files, found ${files.size}`)
+  // Same ceiling as the signer: MAX_FILES (512). The old 128 came from the same
+  // self-imposed budget as the entry cap above and is not a product constraint.
+  assert.ok(files.size <= MAX_FILES, `Trusted signer accepts up to ${MAX_FILES} files, found ${files.size}`)
   return files
 }
 

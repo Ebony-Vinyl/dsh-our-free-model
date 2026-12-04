@@ -26,6 +26,7 @@
 import { compressRequest } from './compact/index.js'
 import { activePrompts } from './prompts.js'
 import { injectSystem } from './inject.js'
+import { compressWithHeadroom, HEADROOM_DEFAULT_TIMEOUT_MS, isHeadroomPhantomSavings } from './headroom.js'
 
 /** Prompt families this pipeline knows, for the settings schema and the UI. */
 export const PROMPT_FAMILIES = ['caveman', 'ponytail']
@@ -42,11 +43,20 @@ export const PROMPT_FAMILIES = ['caveman', 'ponytail']
 export function saverConfig(settings) {
   const section = settings?.tokenSaver ?? {}
   const prompts = section.prompts ?? {}
+  const headroom = section.headroom ?? {}
   return {
     enabled: section.enabled !== false,
     rtk: section.rtk !== false,
     caveman: PROMPT_FAMILIES.includes('caveman') ? String(prompts.caveman ?? 'off') : 'off',
     ponytail: String(prompts.ponytail ?? 'off'),
+    headroom: {
+      enabled: headroom.enabled === true,
+      url: typeof headroom.url === 'string' ? headroom.url : '',
+      compressUserMessages: headroom.compressUserMessages === true,
+      timeoutMs: Number.isFinite(Number(headroom.timeoutMs)) && Number(headroom.timeoutMs) > 0
+        ? Math.trunc(Number(headroom.timeoutMs))
+        : HEADROOM_DEFAULT_TIMEOUT_MS,
+    },
     /** Per-request header/query opt-out is handled by the caller; this is the
      *  stored preference only. */
   }
@@ -61,13 +71,24 @@ export function saverConfig(settings) {
  * the fingerprint's rename map and the payload disagree about which object is
  * on the wire.
  *
+ * The savers run in the upstream router's order — rules (RTK) first, then the
+ * external compressor — and with one deliberate asymmetry: RTK and the prompt
+ * injection run on *every* build including the size estimates, while Headroom
+ * runs only on dispatch builds. A size estimate is a synchronous question about
+ * a hypothetical payload; putting a network round trip inside one would double
+ * the latency of every continuation check and bill a proxy for bytes that are
+ * never sent. The estimate is therefore computed pre-Headroom, which can only
+ * overestimate — the safe direction for a size gate.
+ *
  * @param {object} payload - the request body, already fingerprinted
  * @param {'chat'|'messages'|'responses'} wire
  * @param {object} config - from `saverConfig()`
- * @returns {{prompt: object|null, rtk: object|null, saved: number, bytesBefore: number, bytesAfter: number, notes: string[]}}
+ * @param {object} [options] - `{ dispatch: boolean, signal: AbortSignal, model: string }`;
+ *   Headroom runs only when `dispatch` is true
+ * @returns {Promise<{prompt: object|null, rtk: object|null, headroom: object|null, saved: number, bytesBefore: number, bytesAfter: number, notes: string[]}>}
  */
-export function applyTokenSavers(payload, wire, config) {
-  const report = { prompt: null, rtk: null, saved: 0, bytesBefore: 0, bytesAfter: 0, notes: [] }
+export async function applyTokenSavers(payload, wire, config, options = {}) {
+  const report = { prompt: null, rtk: null, headroom: null, saved: 0, bytesBefore: 0, bytesAfter: 0, notes: [] }
   if (config?.enabled === false || payload === null || typeof payload !== 'object') return report
 
   // Prompt shaping first: the injected text is a system instruction, never a
@@ -98,12 +119,53 @@ export function applyTokenSavers(payload, wire, config) {
       report.notes.push(`rtk-failed:${error?.message ?? error}`)
     }
   }
+
+  // Last, on dispatch builds only — see the docblock for why the estimates skip it.
+  if (options.dispatch === true && config.headroom?.enabled === true) {
+    const diagnostics = {}
+    try {
+      const stats = await compressWithHeadroom(payload, {
+        wire,
+        enabled: true,
+        url: config.headroom.url,
+        model: options.model,
+        compressUserMessages: config.headroom.compressUserMessages === true,
+        timeoutMs: config.headroom.timeoutMs,
+        signal: options.signal,
+        diagnostics,
+      })
+      report.headroom = stats === null
+        ? { applied: false, reason: diagnostics.reason ?? 'unknown' }
+        : {
+            applied: true,
+            saved: Number(stats?.stats?.tokens_saved) || 0,
+            tokensBefore: Number(stats?.stats?.tokens_before) || 0,
+            tokensAfter: Number(stats?.stats?.tokens_after) || 0,
+            endpoint: diagnostics.endpoint ?? '',
+            phantom: isHeadroomPhantomSavings(stats, diagnostics) === true,
+            reason: isHeadroomPhantomSavings(stats, diagnostics) === true ? 'phantom-savings' : '',
+          }
+      if (stats === null) report.notes.push(`headroom:${diagnostics.reason ?? 'failed'}`)
+      else if (report.headroom.phantom === true) report.notes.push('headroom:phantom-savings')
+    } catch (error) {
+      // Fail-open, twice over: compressWithHeadroom already catches its own I/O,
+      // so reaching here means something outside that contract broke.
+      report.headroom = { applied: false, reason: `unexpected:${error?.message ?? error}` }
+      report.notes.push(`headroom-failed:${error?.message ?? error}`)
+    }
+  }
   return report
 }
 
 /** A zeroed lifetime accumulator, so the stats document has a stable shape. */
 export function emptySavings() {
-  return { bytesBefore: 0, bytesAfter: 0, saved: 0, blocks: 0, calls: 0, promptCalls: 0 }
+  return {
+    bytesBefore: 0, bytesAfter: 0, saved: 0, blocks: 0, calls: 0, promptCalls: 0,
+    // Headroom is accounted in *tokens*, the unit its own stats report — folding
+    // a proxy's token estimate into a byte counter would make one number mean
+    // two things, so it travels beside the bytes instead of inside them.
+    headroomSaved: 0, headroomCalls: 0, headroomPhantom: 0,
+  }
 }
 
 /**
@@ -112,11 +174,13 @@ export function emptySavings() {
  * `calls` counts every request the pipeline ran on — including the ones where
  * nothing was compressible — because "0 bytes saved over 400 calls" and "0
  * bytes saved over 0 calls" are different facts, and only one of them means the
- * saver is working.
+ * saver is working. `headroomCalls` counts only the dispatch builds that
+ * actually asked the proxy, since the estimates never do.
  */
 export function addSavings(total, report) {
   const base = total ?? emptySavings()
   const blocks = Array.isArray(report?.rtk?.hits) ? report.rtk.hits.length : 0
+  const headroomApplied = report?.headroom?.applied === true
   return {
     bytesBefore: base.bytesBefore + (Number(report?.bytesBefore) || 0),
     bytesAfter: base.bytesAfter + (Number(report?.bytesAfter) || 0),
@@ -124,6 +188,9 @@ export function addSavings(total, report) {
     blocks: base.blocks + blocks,
     calls: base.calls + 1,
     promptCalls: base.promptCalls + (report?.prompt?.injected === true ? 1 : 0),
+    headroomSaved: base.headroomSaved + (headroomApplied ? Number(report.headroom.saved) || 0 : 0),
+    headroomCalls: base.headroomCalls + (headroomApplied ? 1 : 0),
+    headroomPhantom: base.headroomPhantom + (report?.headroom?.phantom === true ? 1 : 0),
   }
 }
 

@@ -44,7 +44,7 @@ import { CODE, UpstreamError } from './src/http.js'
 import { egressActive, egressFetch, outletLabel, readOutletSelection, startEgressRelay, normalizeSubscriptionInterval, setFreeLaneProxies, setFreeLaneMaxTries, freeLaneProxyActive, freeLaneExitSnapshot, clearLaneExits, laneProxyEcho } from './src/egress.js'
 import { directFetch } from './src/eac.js'
 import { clearEacUser, readEacUser, writeEacUser } from './src/eac-user.js'
-import { createEacLoginPoller } from './src/eac-login.js'
+import { createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl } from './src/eac-login.js'
 import { unlockSealedLane } from './src/vault.js'
 import { DEFAULT_LEVEL, budgetLadder, hasDeclaredEffortMenu } from './src/effort.js'
 import { readPerf, readSeries, siteRootFor, modelAvailability } from './src/model-test.js'
@@ -59,6 +59,7 @@ import { buildComboCatalog, COMBO_STRATEGIES, isComboEntry, normalizeCombos, pru
 import { getProvider, listProviders } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
 import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from './src/token-saver.js'
+import { probeHeadroom } from './src/token-saver/headroom.js'
 import { OPTIMIZATIONS } from './src/local-optimize.js'
 import { createModelRuntime, createRuntimeStores } from './src/core.js'
 import { createSubscriptions } from './src/subscriptions.js'
@@ -267,7 +268,7 @@ export function apply(ctx, config) {
     if (poolCache.data !== null && Date.now() - poolCache.at < 30_000) return poolCache.data
     const credential = sealedCredentialOf()
     if (credential === null || credential.mode !== 'worker') throw poolError('no-lane')
-    const gatewayRoot = credential.base.replace(/\/v1\/?$/, '')
+    const gatewayRoot = eacGatewayRoot(credential)
     const controller = new AbortController()
     // The gateway may be genuinely slow when it is saturated (that is what the
     // verdict is about); twenty seconds is the patience this hop gets.
@@ -299,13 +300,6 @@ export function apply(ctx, config) {
   // sees a login name and a verdict, the file and the signed wire keep the
   // credential. `cached` is the sync bit /summary can carry.
   const eacAuthCache = { at: 0, data: { available: false, authorized: false, login: '' } }
-  const eacAuthRootOf = credential => credential.base.replace(/\/v1\/?$/, '')
-  // Only the URL handed to the system browser drops to http. The gateway's
-  // leaf certificate comes from Caddy's private CA, trusted here by the
-  // embedded root in src/eac.js but absent from the browser's store, so an
-  // https first hop dies on ERR_CERT_AUTHORITY_INVALID before OAuth starts.
-  // Our own hops (status/prepare/poll/logout) keep https and that CA.
-  const browserOriginOf = credential => eacAuthRootOf(credential).replace(/^https:/, 'http:')
   async function eacAuthStatus() {
     const credential = sealedCredentialOf()
     if (credential === null || credential.mode !== 'worker') {
@@ -321,12 +315,12 @@ export function apply(ctx, config) {
       savedAt: local?.savedAt ?? 0,
     }
     try {
-      const response = await directFetch(`${eacAuthRootOf(credential)}/auth/status`, {
+      const response = await directFetch(`${eacGatewayRoot(credential)}/auth/status`, {
         headers: { accept: 'application/json', ...(local === null ? {} : { 'x-ofm-user': local.token }) },
         signal: AbortSignal.timeout(15_000),
       })
       const data = await response.json().catch(() => null)
-      if (!response.ok || data === null) throw new Error('bad answer')
+      if (!response.ok || typeof data?.authorized !== 'boolean') throw new Error('bad answer')
       const result = {
         ...base,
         configured: data.configured === true,
@@ -369,7 +363,7 @@ export function apply(ctx, config) {
       const credential = sealedCredentialOf()
       if (credential === null || credential.mode !== 'worker') return { error: 'no-lane' }
       const link = crypto.randomBytes(24).toString('base64url')
-      const url = `${browserOriginOf(credential)}/auth/github/start?link=${link}`
+      const url = eacLoginStartUrl(credential, link, { browser: true })
       const prepared = await eacLoginPoller.prepare(link)
       if (prepared.error !== undefined) return prepared
       return { url, link, opened: await openExternal(url) }
@@ -386,7 +380,7 @@ export function apply(ctx, config) {
       const local = readEacUser()
       if (local !== null && credential !== null && credential.mode === 'worker') {
         try {
-          await directFetch(`${eacAuthRootOf(credential)}/auth/logout`, {
+          await directFetch(`${eacGatewayRoot(credential)}/auth/logout`, {
             method: 'POST',
             headers: { accept: 'application/json', 'x-ofm-user': local.token },
             signal: AbortSignal.timeout(8000),
@@ -1377,9 +1371,29 @@ export function apply(ctx, config) {
             prompts.ponytail = level
           }
         }
+        let headroom
+        if (patch.headroom !== null && typeof patch.headroom === 'object') {
+          const previous = saverConfig({ tokenSaver: current }).headroom
+          headroom = { ...previous }
+          if (patch.headroom.enabled !== undefined) headroom.enabled = patch.headroom.enabled === true
+          if (patch.headroom.compressUserMessages !== undefined) headroom.compressUserMessages = patch.headroom.compressUserMessages === true
+          if (patch.headroom.url !== undefined) {
+            const url = String(patch.headroom.url ?? '').trim()
+            // An empty URL is legal — it is how the section is switched off —
+            // but anything set must be a URL this module would actually dial.
+            if (url !== '' && !/^https?:\/\//i.test(url)) throw httpError(400, 'the Headroom URL must be an http(s) address')
+            headroom.url = url.slice(0, 512)
+          }
+          if (patch.headroom.timeoutMs !== undefined) {
+            const timeout = Number(patch.headroom.timeoutMs)
+            if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 60000) throw httpError(400, 'the Headroom timeout must be between 1 and 60000 ms')
+            headroom.timeoutMs = Math.trunc(timeout)
+          }
+        }
         settings.update({ tokenSaver: {
           ...current,
           prompts,
+          ...headroom === undefined ? {} : { headroom },
           ...patch.enabled === undefined ? {} : { enabled: patch.enabled === true },
           ...patch.rtk === undefined ? {} : { rtk: patch.rtk === true },
         } })
@@ -2129,6 +2143,17 @@ export function createApiRoutes(deps) {
         const body = await readJson(req)
         return send(200, { ok: true, tokenSaver: await deps.tokenSaver.set(body) })
       }
+      if (method === 'POST' && routePath === '/token-saver/headroom-test') {
+        const body = await readJson(req).catch(() => ({}))
+        // The URL to test is the one on the form, which may not be saved yet —
+        // testing the stored value here would answer a question the page is not
+        // asking. Fall back to the stored one when the body carries nothing.
+        const url = typeof body?.url === 'string' && body.url.trim() !== ''
+          ? body.url.trim()
+          : deps.settings.get().tokenSaver?.headroom?.url ?? ''
+        const result = await probeHeadroom(url, { timeoutMs: 5000 })
+        return send(200, result)
+      }
       // ── the five local answers ─────────────────────────────────────────────
       if (method === 'GET' && routePath === '/local-optimize') {
         return send(200, deps.localOptimize.get())
@@ -2379,8 +2404,8 @@ export function createApiRoutes(deps) {
       }
       if (method === 'POST' && routePath === '/refresh') {
         // A listing refresh must not turn into a probe round; only /reprobe does.
-        await deps.refreshCatalog({ probe: false, force: true })
-        return send(200, { ok: true, ...buildSummary(deps) })
+        const { sources } = await deps.refreshCatalog({ probe: false, force: true, report: true }) ?? {}
+        return send(200, { ok: true, ...buildSummary(deps), sources })
       }
       if (method === 'POST' && routePath === '/reprobe') {
         // One probe, one model: the caller's pick, or the roster head. The
@@ -2453,7 +2478,9 @@ export function createApiRoutes(deps) {
         if (method === 'POST' && routePath === '/extensions/registry/refresh') {
           try {
             await extensions.refreshRegistry({ force: true })
-            return send(200, { ok: true, installed: extensions.listInstalled().filter(record => record.builtin !== true), registry: extensions.registryView() })
+            const status = await extensions.registryStatusSoon()
+            return send(200, { ok: true, installed: extensions.listInstalled().filter(record => record.builtin !== true),
+              registry: status.registry, registryError: status.error })
           } catch (error) {
             return send(502, { error: String(error?.message ?? error), installed: extensions.listInstalled().filter(record => record.builtin !== true) })
           }
@@ -2665,6 +2692,10 @@ function publicTokenSaver(section) {
     prompts: { caveman: config.caveman, ponytail: config.ponytail },
     cavemanLevels: CAVEMAN_LEVELS,
     ponytailLevels: PONYTAIL_LEVELS,
+    // The URL is not a credential in the key sense, but it is user input that
+    // can carry one in its path — so it is echoed as configured, and the probe
+    // route is what reports whether anything answers it.
+    headroom: config.headroom,
   }
 }
 
@@ -2993,6 +3024,7 @@ function buildSummary(deps) {
     // turn. Re-probed on each summary read (see `bunReady` above), so the pill
     // disappears as soon as the executable is installed.
     bun: bunReady,
+    catalogSyncedAt: deps.settings.get().catalogSyncedAt ?? 0,
     probedAt: snapshot.at ?? 0,
     announcementVersion: ANNOUNCEMENT_VERSION,
     disclaimerVersion: DISCLAIMER_VERSION,

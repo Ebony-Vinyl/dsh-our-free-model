@@ -245,6 +245,11 @@ export const SETTINGS_INITIAL = {
     enabled: true,
     rtk: true,
     prompts: { caveman: 'off', ponytail: 'off' },
+    /** Headroom compresses the whole transcript through an external service
+     *  (`headroom`, default http://localhost:8787) — the one saver this plugin
+     *  does not carry in-process, so it ships off and fails open: a proxy that
+     *  is down, slow or malformed costs the request nothing but its savings. */
+    headroom: { enabled: false, url: '', compressUserMessages: false, timeoutMs: 3000 },
   },
   /** The aggregate lane: third-party providers reached with the user's own key.
    *  Keys live in this 0600 file, never in a shared settings document, and the
@@ -500,8 +505,14 @@ export const STATS_INITIAL = {
   samples: [],
   logical: { turns: 0, failed: 0, recovered: 0, models: {} },
   /** Lifetime token-saver totals; `calls` counts every request the pipeline ran
-   *  on, including the ones where nothing was compressible. */
-  savings: { bytesBefore: 0, bytesAfter: 0, saved: 0, blocks: 0, calls: 0, promptCalls: 0 },
+   *  on, including the ones where nothing was compressible. `headroomSaved` is
+   *  the external compressor's own token estimate, in its unit, and phantom
+   *  rounds (a reported saving the body does not show) are counted but not
+   *  credited. */
+  savings: {
+    bytesBefore: 0, bytesAfter: 0, saved: 0, blocks: 0, calls: 0, promptCalls: 0,
+    headroomSaved: 0, headroomCalls: 0, headroomPhantom: 0,
+  },
 }
 
 /**
@@ -641,7 +652,10 @@ export function recordUsage(stats, record) {
  * having to guess between `undefined` and zero.
  */
 export function accumulateSavings(total, savings) {
-  const base = total ?? { bytesBefore: 0, bytesAfter: 0, saved: 0, blocks: 0, calls: 0, promptCalls: 0 }
+  const base = total ?? {
+    bytesBefore: 0, bytesAfter: 0, saved: 0, blocks: 0, calls: 0, promptCalls: 0,
+    headroomSaved: 0, headroomCalls: 0, headroomPhantom: 0,
+  }
   const saved = Number(savings?.saved) || 0
   return {
     bytesBefore: (Number(base.bytesBefore) || 0) + (Number(savings?.bytesBefore) || 0),
@@ -650,6 +664,14 @@ export function accumulateSavings(total, savings) {
     blocks: (Number(base.blocks) || 0) + (Number(savings?.blocks) || 0),
     calls: (Number(base.calls) || 0) + 1,
     promptCalls: (Number(base.promptCalls) || 0) + (Array.isArray(savings?.prompt) && savings.prompt.length > 0 ? 1 : 0),
+    // Headroom's numbers are the proxy's own token estimate, so they are summed
+    // in their own unit and never merged into the byte counters above. Phantom
+    // rounds are counted separately: the panel shows them as measured-but-not-
+    // credited rather than silently dropping the call.
+    headroomSaved: (Number(base.headroomSaved) || 0)
+      + (savings?.headroom?.phantom === true ? 0 : Number(savings?.headroom?.saved) || 0),
+    headroomCalls: (Number(base.headroomCalls) || 0) + (savings?.headroom?.applied === true ? 1 : 0),
+    headroomPhantom: (Number(base.headroomPhantom) || 0) + (savings?.headroom?.phantom === true ? 1 : 0),
   }
 }
 
@@ -743,7 +765,10 @@ export function migrateStats(value) {
     // history at all. Zeroes are the honest reading: those calls really did ship
     // uncompressed bodies, so back-filling a number would invent a saving that
     // never happened.
-    savings: value?.savings ?? { bytesBefore: 0, bytesAfter: 0, saved: 0, blocks: 0, calls: 0, promptCalls: 0 },
+    savings: value?.savings ?? {
+      bytesBefore: 0, bytesAfter: 0, saved: 0, blocks: 0, calls: 0, promptCalls: 0,
+      headroomSaved: 0, headroomCalls: 0, headroomPhantom: 0,
+    },
     failedRequests: version >= 3 && Number.isSafeInteger(value?.failedRequests) ? value.failedRequests : failedRequests,
     failedRequestsEstimated: version >= 3 && Number.isSafeInteger(value?.failedRequests) ? value.failedRequestsEstimated === true : true,
     logical: version >= 3 && value?.logical !== undefined ? value.logical : {

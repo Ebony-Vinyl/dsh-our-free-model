@@ -28834,7 +28834,11 @@ import {
 import { ToolCallId } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/account-pool.ts
+import { credentialRef as credentialRef2 } from "@deepseek-ai/dsh-credentials";
+
+// vendor/channel-pack/src/backup.ts
 import { credentialRef } from "@deepseek-ai/dsh-credentials";
+import { randomUUID } from "node:crypto";
 
 // vendor/channel-pack/src/channel-pack-store.ts
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -29153,6 +29157,175 @@ function createChannelPackStore(ctx) {
   return new FileStore(home, join(home, "channel-pack", "state.json"), ctx.logger);
 }
 
+// vendor/channel-pack/src/types.ts
+var BACKUP_FORMAT = "channel-pack/backup";
+var BACKUP_VERSION = 1;
+
+// vendor/channel-pack/src/backup.ts
+var BackupFormatError = class extends Error {
+};
+var BackupRecoveryError = class extends Error {
+};
+var BackupBusyError = class extends Error {
+};
+var BackupUnlinkedCredentialError = class extends Error {
+};
+var activeBackups = /* @__PURE__ */ new WeakSet();
+async function withBackupOperation(pool, apply2) {
+  if (activeBackups.has(pool)) throw new BackupBusyError("\u53E6\u4E00\u4E2A\u8D26\u53F7\u5907\u4EFD\u64CD\u4F5C\u6B63\u5728\u8FDB\u884C\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+  activeBackups.add(pool);
+  try {
+    return await apply2();
+  } finally {
+    activeBackups.delete(pool);
+  }
+}
+var isBackupRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function validRef(value) {
+  if (typeof value !== "string" || value === "") return false;
+  try {
+    credentialRef(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function exportBackup(pool, credentials) {
+  return withBackupOperation(pool, () => readBackup(pool, credentials));
+}
+async function readBackup(pool, credentials) {
+  const state = pool.getStateSnapshot();
+  const exported = {};
+  const warnings = [];
+  for (const entry of state.accounts) {
+    try {
+      const resolved = await credentials.resolve(credentialRef(entry.credentialRef));
+      if (resolved === void 0) {
+        warnings.push(`${entry.id}: \u51ED\u636E\u672A\u914D\u7F6E`);
+      } else {
+        exported[entry.credentialRef] = resolved.value;
+      }
+    } catch (error) {
+      warnings.push(`${entry.id}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  const locks = sanitizePermanentLocks(pool.permanentLocksSnapshot());
+  return {
+    payload: {
+      format: BACKUP_FORMAT,
+      version: BACKUP_VERSION,
+      exportedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      credentials: exported,
+      accounts: state.accounts,
+      disabledModels: state.disabledModels,
+      // 权威表 + Loomy 兼容字段**同源**（老版本只读后者，缺了会看到
+      // 「锁定悄悄失效」，而失效的后果是真把永久积分烧掉了）。
+      permanentLocks: locks,
+      loomyPermanentLocked: locks.loomy === true
+    },
+    warnings
+  };
+}
+function assertBackupPayload(value) {
+  if (!isBackupRecord(value)) {
+    throw new BackupFormatError("\u5907\u4EFD\u5185\u5BB9\u4E0D\u662F\u5BF9\u8C61");
+  }
+  if (typeof value.format !== "string" || !/^[a-z][a-z0-9-]*\/backup$/i.test(value.format)) {
+    throw new BackupFormatError("\u4E0D\u662F\u53EF\u8BC6\u522B\u7684\u6E20\u9053\u8D26\u53F7\u5907\u4EFD");
+  }
+  if (value.version !== BACKUP_VERSION) {
+    throw new BackupFormatError(`\u4EC5\u652F\u6301 v${BACKUP_VERSION} \u7684\u6E20\u9053\u8D26\u53F7\u5907\u4EFD`);
+  }
+  if (typeof value.exportedAt !== "string") {
+    throw new BackupFormatError("\u5907\u4EFD\u7F3A\u5C11 exportedAt \u5B57\u6BB5");
+  }
+  if (!isBackupRecord(value.credentials) || Object.entries(value.credentials).some(([name2, data]) => !validRef(name2) || typeof data !== "string" || !data.trim())) {
+    throw new BackupFormatError("\u5907\u4EFD\u4E2D\u6709\u65E0\u6548\u7684\u51ED\u636E\u6761\u76EE");
+  }
+  if (!Array.isArray(value.accounts)) throw new BackupFormatError("\u5907\u4EFD\u7F3A\u5C11\u8D26\u53F7\u5217\u8868");
+  const ids = /* @__PURE__ */ new Set();
+  for (const [index, account] of value.accounts.entries()) {
+    if (!isBackupRecord(account) || typeof account.id !== "string" || !account.id.trim() || ids.has(account.id) || typeof account.provider !== "string" || !account.provider.trim() || !validRef(account.credentialRef) || ["enabled", "refreshable"].some((key) => account[key] !== void 0 && typeof account[key] !== "boolean") || ["nickname", "opencodeProxy"].some((key) => account[key] !== void 0 && typeof account[key] !== "string") || ["createdAt", "suspendedUntil"].some((key) => account[key] !== void 0 && !Number.isFinite(account[key])) || ["traeCheckinDeviceGeneration", "opencodeFingerprintGeneration"].some((key) => account[key] !== void 0 && !Number.isSafeInteger(account[key])) || account.expiresAt != null && !Number.isFinite(account.expiresAt) || account.modelRateLimits !== void 0 && (!isBackupRecord(account.modelRateLimits) || !Object.values(account.modelRateLimits).every(Number.isFinite))) {
+      throw new BackupFormatError(`\u5907\u4EFD\u4E2D\u7684\u7B2C ${index + 1} \u4E2A\u8D26\u53F7\u65E0\u6548\u6216\u91CD\u590D`);
+    }
+    ids.add(account.id);
+  }
+  const flags = (item) => isBackupRecord(item) && Object.values(item).every((flag) => typeof flag === "boolean");
+  if (!isBackupRecord(value.disabledModels) || !Object.values(value.disabledModels).every(flags)) {
+    throw new BackupFormatError("\u5907\u4EFD\u4E2D\u7684\u6A21\u578B\u7981\u7528\u8BBE\u7F6E\u65E0\u6548");
+  }
+  if (value.permanentLocks !== void 0 && !flags(value.permanentLocks) || value.loomyPermanentLocked !== void 0 && typeof value.loomyPermanentLocked !== "boolean") {
+    throw new BackupFormatError("\u5907\u4EFD\u4E2D\u7684\u6C38\u4E45\u79EF\u5206\u9501\u5B9A\u8BBE\u7F6E\u65E0\u6548");
+  }
+}
+function locksFromPayload(payload) {
+  if (payload.permanentLocks !== void 0) {
+    const locks = sanitizePermanentLocks(payload.permanentLocks);
+    if (locks.loomy === void 0 && payload.loomyPermanentLocked === true) locks.loomy = true;
+    return locks;
+  }
+  if (typeof payload.loomyPermanentLocked === "boolean") {
+    return payload.loomyPermanentLocked ? { loomy: true } : {};
+  }
+  return void 0;
+}
+async function importBackup(credentials, pool, raw) {
+  assertBackupPayload(raw);
+  const accounts = sanitizeAccounts(raw.accounts);
+  const disabled = sanitizeDisabledModels(raw.disabledModels);
+  const locks = locksFromPayload(raw);
+  const linked = new Set(accounts.map((account) => account.credentialRef));
+  const entries = Object.entries(raw.credentials);
+  const now = Date.now();
+  const expiredAccounts = accounts.filter(
+    (entry) => typeof entry.expiresAt === "number" && Number.isFinite(entry.expiresAt) && entry.expiresAt <= now
+  ).length;
+  const missingCredentials = accounts.filter((entry) => !Object.hasOwn(raw.credentials, entry.credentialRef)).length;
+  const apply2 = async () => {
+    const refs = /* @__PURE__ */ new Map();
+    const staged = [];
+    for (const [name2, value] of entries) {
+      const original = credentialRef(name2);
+      const unchanged = (await credentials.resolve(original))?.value === value;
+      if (!linked.has(name2)) {
+        if (!unchanged) throw new BackupUnlinkedCredentialError("\u5907\u4EFD\u542B\u672A\u5173\u8054\u8D26\u53F7\u7684\u51ED\u636E\uFF0C\u65E0\u6CD5\u5B89\u5168\u5BFC\u5165");
+        continue;
+      }
+      if (unchanged) refs.set(name2, original);
+      else {
+        const ref = credentialRef("OFM_RESTORE_" + randomUUID().replaceAll("-", "").toUpperCase());
+        refs.set(name2, ref);
+        staged.push({ ref, value });
+      }
+    }
+    const nextAccounts = accounts.map((account) => {
+      const ref = refs.get(account.credentialRef);
+      return ref && ref !== account.credentialRef ? { ...account, credentialRef: ref } : account;
+    });
+    const attempted = [];
+    try {
+      for (const entry of staged) {
+        attempted.push(entry.ref);
+        await credentials.set(entry.ref, entry.value);
+      }
+      await pool.replaceAll(nextAccounts, disabled, locks);
+      return { credentialsImported: refs.size, accountsImported: accounts.length, skipped: [], expiredAccounts, missingCredentials };
+    } catch (error) {
+      let failed = false;
+      for (const ref of attempted) {
+        try {
+          await credentials.unset(ref);
+        } catch {
+          failed = true;
+        }
+      }
+      if (failed) throw new BackupRecoveryError("\u90E8\u5206\u5907\u4EFD\u5199\u5165\u65E0\u6CD5\u6062\u590D\uFF0C\u8BF7\u68C0\u67E5\u5BBF\u4E3B\u5B58\u50A8");
+      throw error;
+    }
+  };
+  return withBackupOperation(pool, () => pool.withBackupWrite ? pool.withBackupWrite(apply2) : apply2());
+}
+
 // vendor/channel-pack/src/permanent-lock-store.ts
 import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync2, renameSync as renameSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { join as join2 } from "node:path";
@@ -29284,6 +29457,9 @@ var AccountPool = class {
    * `store.save()` 本身是异步的，两个写者的 `save` 可以乱序完成。
    */
   storeChain = Promise.resolve();
+  lockSaveChain = Promise.resolve();
+  backupWriteActive = false;
+  activeRemovals = 0;
   /** 锁定表的独立后端（权威落盘点）。 */
   lockStore;
   /** 首次访问时从后端载入账号列表、黑名单与锁定表。 */
@@ -29388,6 +29564,7 @@ var AccountPool = class {
    * 只写 `{ accounts }` 会把同一文档里的 `disabledModels` 抹掉。
    */
   async writeAccounts(accounts) {
+    this.assertWritable();
     this.cache = accounts;
     this.loaded = true;
     if (this.store.kind === "memory") {
@@ -29438,6 +29615,7 @@ var AccountPool = class {
    * 看似没生效的样子。
    */
   async setGatewayEnabled(enabled) {
+    this.assertWritable();
     this.ensureLoaded();
     if (this.gatewayEnabledCache === enabled) return;
     this.gatewayEnabledCache = enabled;
@@ -29466,6 +29644,7 @@ var AccountPool = class {
    * store 层 `sanitizeProviderOrder` 去重/剔除非字符串。
    */
   async setProviderOrder(order) {
+    this.assertWritable();
     this.ensureLoaded();
     const next = Array.isArray(order) ? [...order] : [];
     if (this.providerOrderCache.length === next.length && this.providerOrderCache.every((id, index) => id === next[index])) return;
@@ -29613,6 +29792,7 @@ var AccountPool = class {
   }
   /** 持久化模型黑名单（同时更新进程内权威副本）。 */
   async writeModels(disabledModels) {
+    this.assertWritable();
     this.modelCache = disabledModels;
     this.loaded = true;
     if (this.store.kind === "memory") {
@@ -29653,6 +29833,7 @@ var AccountPool = class {
    * 「键存在且为 true 即锁定」。
    */
   async setPermanentLocked(provider, locked) {
+    this.assertWritable();
     if (provider.length === 0) return;
     this.ensureLoaded();
     const next = { ...this.permanentLockCache };
@@ -29677,7 +29858,11 @@ var AccountPool = class {
     if (this.lockStore.kind === "memory") {
       this.ctx.logger?.warn?.("[channel-pack] \u65E0\u6CD5\u5B9A\u4F4D DSH home\uFF0C\u6C38\u4E45\u79EF\u5206\u9501\u5B9A\u4EC5\u5B58\u5728\u4E8E\u5185\u5B58\u4E2D");
     } else {
-      await this.lockStore.save({ ...this.permanentLockCache });
+      const locks = { ...this.permanentLockCache };
+      const saved = this.lockSaveChain.then(() => this.lockStore.save(locks));
+      this.lockSaveChain = saved.catch(() => {
+      });
+      await saved;
     }
     if (this.store.kind === "memory") return;
     await this.queueStoreSave().catch((error) => {
@@ -29703,7 +29888,7 @@ var AccountPool = class {
     for (const entry of filtered) {
       const status = { ...entry };
       try {
-        const info = await this.ctx.credentials.describe(credentialRef(entry.credentialRef));
+        const info = await this.ctx.credentials.describe(credentialRef2(entry.credentialRef));
         status.source = info.source;
       } catch {
       }
@@ -29731,13 +29916,17 @@ var AccountPool = class {
   }
   /** 删除账号（同时清理凭据） */
   async removeAccount(id) {
+    this.assertWritable();
     const entry = this.readAccounts().find((a) => a.id === id);
     if (!entry) return;
+    this.activeRemovals++;
     try {
-      await this.ctx.credentials.unset(credentialRef(entry.credentialRef));
-    } catch {
+      await this.ctx.credentials.unset(credentialRef2(entry.credentialRef)).catch(() => {
+      });
+      await this.writeAccounts(this.readAccounts().filter((a) => a.id !== id));
+    } finally {
+      this.activeRemovals--;
     }
-    await this.writeAccounts(this.readAccounts().filter((a) => a.id !== id));
   }
   /**
    * 重排某 provider 下账号的顺序（Channel Pack 拖拽排序）。
@@ -29810,7 +29999,7 @@ var AccountPool = class {
   /** 解析某个 credentialRef 下的凭据 JSON；不可用时返回 undefined。 */
   async resolveCredentialByRef(refName) {
     try {
-      const resolved = await this.ctx.credentials.resolve(credentialRef(refName));
+      const resolved = await this.ctx.credentials.resolve(credentialRef2(refName));
       if (!resolved) return void 0;
       const parsed = JSON.parse(resolved.value);
       return typeof parsed === "object" && parsed !== null ? parsed : void 0;
@@ -29971,7 +30160,7 @@ var AccountPool = class {
     for (const entry of candidates) {
       let resolved;
       try {
-        resolved = await this.ctx.credentials.resolve(credentialRef(entry.credentialRef));
+        resolved = await this.ctx.credentials.resolve(credentialRef2(entry.credentialRef));
       } catch (error) {
         failures.push(`${entry.id}: \u8BFB\u53D6\u51ED\u636E\u5931\u8D25 (${String(error)})`);
         continue;
@@ -30189,27 +30378,51 @@ var AccountPool = class {
       ...this.lockFields()
     };
   }
-  /**
-   * 整体替换账号列表与模型黑名单（备份导入用）。
-   *
-   * 与 {@link writeAccounts} / {@link writeModels} 的约定一致：整体写入时
-   * 必须同时携带账号与黑名单，否则会把另一份数据抹掉。这里一次落盘完成
-   * 两件事，避免中间态。
-   *
-   * ⚠️ 导入数据来自用户提供的备份文件（可能被手工编辑），因此先经
-   * `sanitizeAccounts` / `sanitizeDisabledModels` 归一化：只保留可用的
-   * 账号条目与显式 `true` 的黑名单项，坏条目直接丢弃而不是写进池里
-   * 反复触发选号失败。
-   */
-  async replaceAll(accounts, disabledModels, permanentLocks) {
-    const next = sanitizeAccounts(accounts);
-    this.cache = next;
-    this.modelCache = sanitizeDisabledModels(disabledModels);
-    if (permanentLocks !== void 0) {
-      this.permanentLockCache = sanitizePermanentLocks(permanentLocks);
+  assertWritable() {
+    if (this.backupWriteActive) throw new Error("\u6B63\u5728\u5BFC\u5165\u8D26\u53F7\u5907\u4EFD\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+  }
+  async withBackupWrite(apply2) {
+    this.assertWritable();
+    if (this.activeRemovals > 0) throw new Error("\u6B63\u5728\u79FB\u9664\u8D26\u53F7\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u5BFC\u5165");
+    this.ensureLoaded();
+    this.backupWriteActive = true;
+    try {
+      await this.lockSaveChain;
+      await this.storeChain;
+      return await apply2();
+    } finally {
+      this.backupWriteActive = false;
     }
-    this.loaded = true;
-    await this.persistLocks();
+  }
+  /** Publish the replacement only after the stores accept the full snapshot. */
+  async replaceAll(accounts, disabledModels, permanentLocks) {
+    if (!this.backupWriteActive) throw new Error("\u5907\u4EFD\u5199\u5165\u5FC5\u987B\u4F7F\u7528\u8D26\u53F7\u6C60\u4E8B\u52A1");
+    const previousLocks = this.permanentLockCache;
+    const nextLocks = permanentLocks ?? previousLocks;
+    const next = {
+      accounts: [...accounts],
+      disabledModels,
+      loomyPermanentLocked: nextLocks.loomy === true,
+      gatewayEnabled: this.gatewayEnabledCache,
+      providerOrder: this.providerOrderCache
+    };
+    const persistLocks = permanentLocks !== void 0 && this.lockStore.kind !== "memory";
+    if (persistLocks) await this.lockStore.save(nextLocks);
+    try {
+      await this.store.save(next);
+    } catch (error) {
+      if (persistLocks) {
+        try {
+          await this.lockStore.save(previousLocks);
+        } catch {
+          throw new BackupRecoveryError("\u65E0\u6CD5\u6062\u590D\u6C38\u4E45\u79EF\u5206\u9501\u5B9A\u8BBE\u7F6E");
+        }
+      }
+      throw error;
+    }
+    this.cache = next.accounts;
+    this.modelCache = next.disabledModels;
+    this.permanentLockCache = nextLocks;
   }
 };
 async function providerCatalogVisible(accountPool, provider) {
@@ -32568,7 +32781,7 @@ function buildLobsteraiModelsUrl(product, credential, clientVersion) {
 import { LlmAdapter as LlmAdapter2, LlmError as LlmError7, ReasoningEffortId as ReasoningEffortId2 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/qoder.ts
-import { createHash as createHash3, randomUUID, randomBytes as randomBytes3 } from "node:crypto";
+import { createHash as createHash3, randomUUID as randomUUID2, randomBytes as randomBytes3 } from "node:crypto";
 var QODER_REQUEST_TIMEOUT_MS = 3e4;
 var QODER_LOGIN_TIMEOUT_MS = 3e5;
 var QODER_POLL_INTERVAL_MS = 1e3;
@@ -32591,8 +32804,8 @@ function createQoderPkce() {
 function createQoderDeviceSession(machineId) {
   return {
     pkce: createQoderPkce(),
-    nonce: randomUUID(),
-    machineId: machineId ?? randomUUID()
+    nonce: randomUUID2(),
+    machineId: machineId ?? randomUUID2()
   };
 }
 function buildQoderAuthUrl(session, product) {
@@ -38043,13 +38256,13 @@ var LOOMY = {
 // vendor/channel-pack/src/loomy-auth.ts
 import { Service } from "@deepseek-ai/cordis";
 import { LlmError as LlmError10 } from "@deepseek-ai/dsh-llm";
-import { credentialRef as credentialRef2 } from "@deepseek-ai/dsh-credentials";
+import { credentialRef as credentialRef3 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/loomy-oauth.ts
-import { randomUUID as randomUUID3 } from "node:crypto";
+import { randomUUID as randomUUID4 } from "node:crypto";
 
 // vendor/channel-pack/src/loomy-sign.ts
-import { createHash as createHash5, createHmac, randomUUID as randomUUID2 } from "node:crypto";
+import { createHash as createHash5, createHmac, randomUUID as randomUUID3 } from "node:crypto";
 function loomyContentMd5(body) {
   if (body.length === 0) return "";
   return createHash5("md5").update(body, "utf8").digest("base64");
@@ -38091,7 +38304,7 @@ function buildLoomySigningString(options) {
 }
 function loomyAuthHeaders(options) {
   const date = (/* @__PURE__ */ new Date()).toUTCString();
-  const nonce = randomUUID2();
+  const nonce = randomUUID3();
   const contentType = options.contentType ?? "application/json";
   const body = options.body ?? "";
   const stringToSign = buildLoomySigningString({ ...options, contentType, body, date, nonce });
@@ -38119,7 +38332,7 @@ function buildLoomyAccountBody(product, param) {
       devid: "web",
       // ⚠️ 硬编码 macOS：客户端在 Windows 上发的也是这个值，照抄不要改。
       ua: "Loomy|Desktop|Electron|macOS",
-      traceid: randomUUID3().replace(/-/g, "")
+      traceid: randomUUID4().replace(/-/g, "")
     },
     param
   };
@@ -38252,7 +38465,7 @@ async function bindLoomySkip(rcode, product, fetcher = fetch) {
 
 // vendor/channel-pack/src/loomy-wechat-login.ts
 import { createServer } from "node:http";
-import { randomUUID as randomUUID4 } from "node:crypto";
+import { randomUUID as randomUUID5 } from "node:crypto";
 
 // vendor/channel-pack/src/loomy-wechat.ts
 var LOOMY_WECHAT_APP_ID = "wx18d60be432287cf8";
@@ -38406,7 +38619,7 @@ async function startLoomyWechatLoginFlow(options) {
     settled = true;
     rejectResult(error);
   };
-  state.uuid = await fetchLoomyWechatUuid(randomUUID4(), fetcher);
+  state.uuid = await fetchLoomyWechatUuid(randomUUID5(), fetcher);
   const server = createServer((request, response) => {
     void handleRequest(request, response, {
       state,
@@ -39215,7 +39428,7 @@ var LoomyAuth = class extends Service {
       login.nickname
     );
     const refName = flowOptions.refName ?? this.credentialRefName;
-    const ref = credentialRef2(refName);
+    const ref = credentialRef3(refName);
     await this.ctx.credentials.set(ref, JSON.stringify(credential));
     this.lastRefreshError = void 0;
     try {
@@ -39242,7 +39455,7 @@ var LoomyAuth = class extends Service {
     const result = await loginLoomyBySmsCode(phone, code, msgid, this.product, this.fetchImpl);
     const credential = this.buildCredential(result.session, result.userid, phone);
     const refName = flowOptions.refName ?? this.credentialRefName;
-    const ref = credentialRef2(refName);
+    const ref = credentialRef3(refName);
     await this.ctx.credentials.set(ref, JSON.stringify(credential));
     this.lastRefreshError = void 0;
     try {
@@ -39277,7 +39490,7 @@ var LoomyAuth = class extends Service {
   }
   /** 解析当前单凭据（默认 ref）。 */
   async resolveDefaultCredential() {
-    const resolved = await this.ctx.credentials.resolve(credentialRef2(this.credentialRefName));
+    const resolved = await this.ctx.credentials.resolve(credentialRef3(this.credentialRefName));
     return resolved === void 0 ? void 0 : parseCredential(resolved.value);
   }
   /** 只读登录状态。 */
@@ -39333,7 +39546,7 @@ var LoomyAuth = class extends Service {
    *   账号池有效期，避免把“没验证到”伪装成“已验证”。
    */
   async refreshAccountCredential(refName, pool, accountId, signal) {
-    const ref = credentialRef2(refName);
+    const ref = credentialRef3(refName);
     const resolved = await this.ctx.credentials.resolve(ref);
     if (!resolved) throw new Error("\u51ED\u636E\u672A\u914D\u7F6E");
     const credential = parseCredential(resolved.value);
@@ -39485,7 +39698,7 @@ var LoomyAuth = class extends Service {
   async refreshAll(pool) {
     const accounts = await pool.listAccounts(this.product.id);
     for (const entry of accounts) {
-      const ref = credentialRef2(entry.credentialRef);
+      const ref = credentialRef3(entry.credentialRef);
       let credential;
       try {
         const resolved = await this.ctx.credentials.resolve(ref);
@@ -39530,7 +39743,7 @@ var LoomyAuth = class extends Service {
   /** 登出：清除默认单凭据。 */
   async logout() {
     this.active = false;
-    await this.ctx.credentials.unset(credentialRef2(this.credentialRefName));
+    await this.ctx.credentials.unset(credentialRef3(this.credentialRefName));
     this.lastRefreshError = void 0;
   }
   /**
@@ -40458,13 +40671,13 @@ function registerRaccoonLlm(ctx, options) {
 
 // vendor/channel-pack/src/lobsterai-auth.ts
 import { Service as Service2 } from "@deepseek-ai/cordis";
-import { credentialRef as credentialRef3 } from "@deepseek-ai/dsh-credentials";
+import { credentialRef as credentialRef4 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/lobsterai-oauth.ts
 import { createServer as createServer2 } from "node:http";
-import { randomUUID as randomUUID5 } from "node:crypto";
+import { randomUUID as randomUUID6 } from "node:crypto";
 function createLobsteraiLoginSession(nowMs = Date.now()) {
-  return { uuid: randomUUID5(), firstKeyfrom: String(nowMs) };
+  return { uuid: randomUUID6(), firstKeyfrom: String(nowMs) };
 }
 function buildLobsteraiLoginUrl(port, state, product) {
   const redirectUri = `http://127.0.0.1:${port}${LOBSTERAI_CALLBACK_PATH}`;
@@ -40532,7 +40745,7 @@ async function startLobsteraiLoginFlow(options) {
   const fetcher = options.fetcher ?? fetch;
   const { product, clientVersion } = options;
   const session = createLobsteraiLoginSession();
-  const state = randomUUID5();
+  const state = randomUUID6();
   let resolveResult;
   let rejectResult;
   const result = new Promise((resolve2, reject) => {
@@ -40726,7 +40939,7 @@ var LobsteraiAuth = class extends Service2 {
    * 两条路径的差别只在「何时返回 loginUrl」，落库逻辑必须完全一致。
    */
   async persistLogin(flow, flowOptions = {}) {
-    const ref = flowOptions.refName ? credentialRef3(flowOptions.refName) : credentialRef3(this.credentialRefName);
+    const ref = flowOptions.refName ? credentialRef4(flowOptions.refName) : credentialRef4(this.credentialRefName);
     await this.ctx.credentials.set(ref, flow.access);
     this.refreshTokenInvalid = false;
     this.lastRefreshError = void 0;
@@ -40762,7 +40975,7 @@ var LobsteraiAuth = class extends Service2 {
    */
   async loginWithCode(code, session, options = {}) {
     this.active = true;
-    const ref = options.refName ? credentialRef3(options.refName) : credentialRef3(this.credentialRefName);
+    const ref = options.refName ? credentialRef4(options.refName) : credentialRef4(this.credentialRefName);
     const clientVersion = await this.resolveClientVersion();
     const credential = await exchangeLobsteraiAuthCode(
       code,
@@ -40799,7 +41012,7 @@ var LobsteraiAuth = class extends Service2 {
   }
   /** 报告凭据是否已配置、过期时间、是否可刷新以及最近刷新错误。 */
   async status() {
-    const ref = credentialRef3(this.credentialRefName);
+    const ref = credentialRef4(this.credentialRefName);
     const info = await this.ctx.credentials.describe(ref);
     if (!info.configured) return { configured: false, refreshable: false };
     let expiresAt;
@@ -40829,7 +41042,7 @@ var LobsteraiAuth = class extends Service2 {
    * - 其余错误（网络抖动、5xx、429）→ 抛普通 Error，走调度器的可重试路径。
    */
   async refresh() {
-    const ref = credentialRef3(this.credentialRefName);
+    const ref = credentialRef4(this.credentialRefName);
     const resolved = await this.ctx.credentials.resolve(ref);
     if (!resolved) throw new Error("\u672A\u914D\u7F6E\u51ED\u636E\uFF0C\u8BF7\u5148\u767B\u5F55");
     const credential = parseCredential2(resolved.value);
@@ -40866,7 +41079,7 @@ var LobsteraiAuth = class extends Service2 {
    *   否则只能按凭据内容反查（代价高，且反查会跳过已停用账号）。
    */
   async refreshAccountCredential(refName, pool, accountId) {
-    const ref = credentialRef3(refName);
+    const ref = credentialRef4(refName);
     const resolved = await this.ctx.credentials.resolve(ref);
     if (!resolved) throw new Error("\u51ED\u636E\u672A\u914D\u7F6E");
     const credential = parseCredential2(resolved.value);
@@ -40920,7 +41133,7 @@ var LobsteraiAuth = class extends Service2 {
     }
     for (const entry of entries) {
       try {
-        const resolved = await this.ctx.credentials.resolve(credentialRef3(entry.credentialRef));
+        const resolved = await this.ctx.credentials.resolve(credentialRef4(entry.credentialRef));
         if (!resolved) continue;
         const credential = parseCredential2(resolved.value);
         if (credential === void 0) continue;
@@ -40992,7 +41205,7 @@ var LobsteraiAuth = class extends Service2 {
     for (const entry of accounts) {
       if (!entry.refreshable) continue;
       try {
-        const ref = credentialRef3(entry.credentialRef);
+        const ref = credentialRef4(entry.credentialRef);
         const resolved = await this.ctx.credentials.resolve(ref);
         if (!resolved) {
           await pool.updateAccount(entry.id, { refreshable: false });
@@ -41036,7 +41249,7 @@ var LobsteraiAuth = class extends Service2 {
   async logout() {
     this.active = false;
     this.scheduler.stop();
-    await this.ctx.credentials.unset(credentialRef3(this.credentialRefName));
+    await this.ctx.credentials.unset(credentialRef4(this.credentialRefName));
   }
   /** 停止刷新调度（不清理凭据）。 */
   stop() {
@@ -41045,7 +41258,7 @@ var LobsteraiAuth = class extends Service2 {
   }
   /** 启动时若已有可刷新凭据则安排续期（由 apply 调用）。 */
   scheduleRefresh() {
-    void this.ctx.credentials.resolve(credentialRef3(this.credentialRefName)).then((resolved) => {
+    void this.ctx.credentials.resolve(credentialRef4(this.credentialRefName)).then((resolved) => {
       if (!resolved) return;
       const credential = parseCredential2(resolved.value);
       if (!credential || !isLobsteraiRefreshable(credential)) return;
@@ -41055,7 +41268,7 @@ var LobsteraiAuth = class extends Service2 {
   }
   /** 从存储重载凭据，返回是否已过期（供 UI 判断是否需要提示重新登录）。 */
   async checkExpired() {
-    const resolved = await this.ctx.credentials.resolve(credentialRef3(this.credentialRefName));
+    const resolved = await this.ctx.credentials.resolve(credentialRef4(this.credentialRefName));
     if (!resolved) return true;
     const credential = parseCredential2(resolved.value);
     return credential === void 0 ? true : isLobsteraiExpired(credential);
@@ -41067,7 +41280,7 @@ var LobsteraiAuth = class extends Service2 {
    * 按账号 id 解析，不受 `enabled` 限制）。
    */
   async resolveStoredCredential() {
-    const resolved = await this.ctx.credentials.resolve(credentialRef3(this.credentialRefName));
+    const resolved = await this.ctx.credentials.resolve(credentialRef4(this.credentialRefName));
     if (!resolved) return void 0;
     return parseCredential2(resolved.value);
   }
@@ -41106,7 +41319,7 @@ var LobsteraiAuth = class extends Service2 {
 
 // vendor/channel-pack/src/qoder-auth.ts
 import { Service as Service3 } from "@deepseek-ai/cordis";
-import { credentialRef as credentialRef4 } from "@deepseek-ai/dsh-credentials";
+import { credentialRef as credentialRef5 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/qoder-oauth.ts
 function sleep(ms, signal) {
@@ -41313,7 +41526,7 @@ var QoderAuth = class extends Service3 {
    * 两条路径的差别只在「何时返回 loginUrl」，落库逻辑必须完全一致。
    */
   async persistLogin(flow, flowOptions = {}) {
-    const ref = flowOptions.refName ? credentialRef4(flowOptions.refName) : credentialRef4(this.credentialRefName);
+    const ref = flowOptions.refName ? credentialRef5(flowOptions.refName) : credentialRef5(this.credentialRefName);
     await this.ctx.credentials.set(ref, flow.access);
     this.refreshTokenInvalid = false;
     this.lastRefreshError = void 0;
@@ -41341,7 +41554,7 @@ var QoderAuth = class extends Service3 {
   }
   /** 报告凭据是否已配置、过期时间、是否可刷新以及最近刷新错误。 */
   async status() {
-    const ref = credentialRef4(this.credentialRefName);
+    const ref = credentialRef5(this.credentialRefName);
     const info = await this.ctx.credentials.describe(ref);
     if (!info.configured) return { configured: false, refreshable: false };
     let expiresAt;
@@ -41371,7 +41584,7 @@ var QoderAuth = class extends Service3 {
    * - 其余错误（网络抖动、5xx、429）→ 抛普通 Error，走调度器的可重试路径。
    */
   async refresh() {
-    const ref = credentialRef4(this.credentialRefName);
+    const ref = credentialRef5(this.credentialRefName);
     const resolved = await this.ctx.credentials.resolve(ref);
     if (!resolved) throw new Error("\u672A\u914D\u7F6E\u51ED\u636E\uFF0C\u8BF7\u5148\u767B\u5F55");
     const credential = parseCredential3(resolved.value);
@@ -41408,7 +41621,7 @@ var QoderAuth = class extends Service3 {
    *   否则只能按凭据内容反查（代价高，且反查会跳过已停用账号）。
    */
   async refreshAccountCredential(refName, pool, accountId) {
-    const ref = credentialRef4(refName);
+    const ref = credentialRef5(refName);
     const resolved = await this.ctx.credentials.resolve(ref);
     if (!resolved) throw new Error("\u51ED\u636E\u672A\u914D\u7F6E");
     const credential = parseCredential3(resolved.value);
@@ -41483,7 +41696,7 @@ var QoderAuth = class extends Service3 {
     for (const entry of accounts) {
       if (!entry.refreshable) continue;
       try {
-        const ref = credentialRef4(entry.credentialRef);
+        const ref = credentialRef5(entry.credentialRef);
         const resolved = await this.ctx.credentials.resolve(ref);
         if (!resolved) {
           await pool.updateAccount(entry.id, { refreshable: false });
@@ -41528,7 +41741,7 @@ var QoderAuth = class extends Service3 {
   async logout() {
     this.active = false;
     this.scheduler.stop();
-    await this.ctx.credentials.unset(credentialRef4(this.credentialRefName));
+    await this.ctx.credentials.unset(credentialRef5(this.credentialRefName));
   }
   /** 停止刷新调度（不清理凭据）。 */
   stop() {
@@ -41537,7 +41750,7 @@ var QoderAuth = class extends Service3 {
   }
   /** 启动时若已有可刷新凭据则安排续期（由 apply 调用）。 */
   scheduleRefresh() {
-    void this.ctx.credentials.resolve(credentialRef4(this.credentialRefName)).then((resolved) => {
+    void this.ctx.credentials.resolve(credentialRef5(this.credentialRefName)).then((resolved) => {
       if (!resolved) return;
       const credential = parseCredential3(resolved.value);
       if (!credential || !isQoderRefreshable(credential)) return;
@@ -41547,7 +41760,7 @@ var QoderAuth = class extends Service3 {
   }
   /** 从存储重载凭据，返回是否已过期（供 UI 判断是否需要提示重新登录）。 */
   async checkExpired() {
-    const resolved = await this.ctx.credentials.resolve(credentialRef4(this.credentialRefName));
+    const resolved = await this.ctx.credentials.resolve(credentialRef5(this.credentialRefName));
     if (!resolved) return true;
     const credential = parseCredential3(resolved.value);
     return credential === void 0 ? true : isQoderExpired(credential);
@@ -41558,7 +41771,7 @@ var QoderAuth = class extends Service3 {
    * 供 e2e 探针与 `account-probe` 使用。
    */
   async resolveStoredCredential() {
-    const resolved = await this.ctx.credentials.resolve(credentialRef4(this.credentialRefName));
+    const resolved = await this.ctx.credentials.resolve(credentialRef5(this.credentialRefName));
     if (!resolved) return void 0;
     return parseCredential3(resolved.value);
   }
@@ -41566,7 +41779,7 @@ var QoderAuth = class extends Service3 {
 
 // vendor/channel-pack/src/trae-auth.ts
 import { Service as Service4 } from "@deepseek-ai/cordis";
-import { credentialRef as credentialRef5 } from "@deepseek-ai/dsh-credentials";
+import { credentialRef as credentialRef6 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/trae-oauth.ts
 import { createServer as createServer3 } from "node:http";
@@ -42050,7 +42263,7 @@ var TraeAuth = class _TraeAuth extends Service4 {
    * 持久化一次登录结果。
    */
   async persistLogin(flow, flowOptions = {}) {
-    const ref = flowOptions.refName ? credentialRef5(flowOptions.refName) : credentialRef5(this.credentialRefName);
+    const ref = flowOptions.refName ? credentialRef6(flowOptions.refName) : credentialRef6(this.credentialRefName);
     await this.ctx.credentials.set(ref, flow.access);
     this.refreshTokenInvalid = false;
     this.lastRefreshError = void 0;
@@ -42082,7 +42295,7 @@ var TraeAuth = class _TraeAuth extends Service4 {
   }
   /** 报告凭据状态。 */
   async status() {
-    const ref = credentialRef5(this.credentialRefName);
+    const ref = credentialRef6(this.credentialRefName);
     const info = await this.ctx.credentials.describe(ref);
     if (!info.configured) return { configured: false, refreshable: false };
     let expiresAt;
@@ -42111,7 +42324,7 @@ var TraeAuth = class _TraeAuth extends Service4 {
    * - 其余错误（网络抖动、5xx、429）→ 抛普通 Error，走可重试路径
    */
   async refresh() {
-    const ref = credentialRef5(this.credentialRefName);
+    const ref = credentialRef6(this.credentialRefName);
     const resolved = await this.ctx.credentials.resolve(ref);
     if (!resolved) throw new Error("\u672A\u914D\u7F6E\u51ED\u636E\uFF0C\u8BF7\u5148\u767B\u5F55");
     const credential = parseCredential4(resolved.value);
@@ -42149,7 +42362,7 @@ var TraeAuth = class _TraeAuth extends Service4 {
    *   否则只能按凭据内容反查（代价高，且反查会跳过已停用账号）。
    */
   async refreshAccountCredential(refName, pool, accountId) {
-    const ref = credentialRef5(refName);
+    const ref = credentialRef6(refName);
     const resolved = await this.ctx.credentials.resolve(ref);
     if (!resolved) throw new Error("\u51ED\u636E\u672A\u914D\u7F6E");
     const credential = parseCredential4(resolved.value);
@@ -42228,7 +42441,7 @@ var TraeAuth = class _TraeAuth extends Service4 {
     for (const entry of accounts) {
       if (!entry.refreshable) continue;
       try {
-        const ref = credentialRef5(entry.credentialRef);
+        const ref = credentialRef6(entry.credentialRef);
         const resolved = await this.ctx.credentials.resolve(ref);
         if (!resolved) {
           await pool.updateAccount(entry.id, { refreshable: false });
@@ -42301,7 +42514,7 @@ var TraeAuth = class _TraeAuth extends Service4 {
     }
     for (const entry of entries) {
       try {
-        const ref = credentialRef5(entry.credentialRef);
+        const ref = credentialRef6(entry.credentialRef);
         const resolved = await this.ctx.credentials.resolve(ref);
         if (!resolved) continue;
         let credential = parseCredential4(resolved.value);
@@ -42358,7 +42571,7 @@ var TraeAuth = class _TraeAuth extends Service4 {
   async logout() {
     this.active = false;
     this.scheduler.stop();
-    await this.ctx.credentials.unset(credentialRef5(this.credentialRefName));
+    await this.ctx.credentials.unset(credentialRef6(this.credentialRefName));
     this.modelsCache = void 0;
   }
   /** 停止刷新调度（不清理凭据）。 */
@@ -42368,7 +42581,7 @@ var TraeAuth = class _TraeAuth extends Service4 {
   }
   /** 启动时若已有可刷新凭据则安排续期。 */
   scheduleRefresh() {
-    void this.ctx.credentials.resolve(credentialRef5(this.credentialRefName)).then((resolved) => {
+    void this.ctx.credentials.resolve(credentialRef6(this.credentialRefName)).then((resolved) => {
       if (!resolved) return;
       const credential = parseCredential4(resolved.value);
       if (!credential || !isTraeRefreshable(credential)) return;
@@ -42378,7 +42591,7 @@ var TraeAuth = class _TraeAuth extends Service4 {
   }
   /** 从存储重载凭据，返回是否已过期。 */
   async checkExpired() {
-    const resolved = await this.ctx.credentials.resolve(credentialRef5(this.credentialRefName));
+    const resolved = await this.ctx.credentials.resolve(credentialRef6(this.credentialRefName));
     if (!resolved) return true;
     const credential = parseCredential4(resolved.value);
     return credential === void 0 ? true : isTraeExpired(credential);
@@ -42415,7 +42628,7 @@ var TraeAuth = class _TraeAuth extends Service4 {
       if (available2) credential = available2.credential;
     }
     if (credential === void 0) {
-      const resolved = await this.ctx.credentials.resolve(credentialRef5(this.credentialRefName));
+      const resolved = await this.ctx.credentials.resolve(credentialRef6(this.credentialRefName));
       if (!resolved) return [];
       credential = parseCredential4(resolved.value);
       if (credential === void 0) return [];
@@ -42480,7 +42693,7 @@ var TraeAuth = class _TraeAuth extends Service4 {
 
 // vendor/channel-pack/src/cline-auth.ts
 import { Service as Service5 } from "@deepseek-ai/cordis";
-import { credentialRef as credentialRef6 } from "@deepseek-ai/dsh-credentials";
+import { credentialRef as credentialRef7 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/cline-oauth.ts
 var CLINE_HTTP_TIMEOUT_MS = 3e4;
@@ -42785,7 +42998,7 @@ var ClineAuth = class extends Service5 {
    * 两条路径的差别只在「何时返回 loginUrl」，落库逻辑必须完全一致。
    */
   async persistLogin(flow, flowOptions = {}) {
-    const ref = flowOptions.refName ? credentialRef6(flowOptions.refName) : credentialRef6(this.credentialRefName);
+    const ref = flowOptions.refName ? credentialRef7(flowOptions.refName) : credentialRef7(this.credentialRefName);
     await this.ctx.credentials.set(ref, flow.access);
     this.refreshTokenInvalid = false;
     this.lastRefreshError = void 0;
@@ -42814,7 +43027,7 @@ var ClineAuth = class extends Service5 {
   }
   /** 报告凭据是否已配置、过期时间、是否可刷新以及最近刷新错误。 */
   async status() {
-    const ref = credentialRef6(this.credentialRefName);
+    const ref = credentialRef7(this.credentialRefName);
     const info = await this.ctx.credentials.describe(ref);
     if (!info.configured) return { configured: false, refreshable: false };
     let expiresAt;
@@ -42844,7 +43057,7 @@ var ClineAuth = class extends Service5 {
    * - 其余错误（网络抖动、5xx、429）→ 抛普通 Error，走调度器的可重试路径。
    */
   async refresh() {
-    const ref = credentialRef6(this.credentialRefName);
+    const ref = credentialRef7(this.credentialRefName);
     const resolved = await this.ctx.credentials.resolve(ref);
     if (!resolved) throw new Error("\u672A\u914D\u7F6E\u51ED\u636E\uFF0C\u8BF7\u5148\u767B\u5F55");
     const credential = parseCredential5(resolved.value);
@@ -42886,7 +43099,7 @@ var ClineAuth = class extends Service5 {
    *   否则只能按凭据内容反查（代价高，且反查会跳过已停用账号）。
    */
   async refreshAccountCredential(refName, pool, accountId) {
-    const ref = credentialRef6(refName);
+    const ref = credentialRef7(refName);
     const resolved = await this.ctx.credentials.resolve(ref);
     if (!resolved) throw new Error("\u51ED\u636E\u672A\u914D\u7F6E");
     const credential = parseCredential5(resolved.value);
@@ -42962,7 +43175,7 @@ var ClineAuth = class extends Service5 {
     for (const entry of accounts) {
       if (!entry.refreshable) continue;
       try {
-        const ref = credentialRef6(entry.credentialRef);
+        const ref = credentialRef7(entry.credentialRef);
         const resolved = await this.ctx.credentials.resolve(ref);
         if (!resolved) {
           await pool.updateAccount(entry.id, { refreshable: false });
@@ -43006,7 +43219,7 @@ var ClineAuth = class extends Service5 {
   async logout() {
     this.active = false;
     this.scheduler.stop();
-    await this.ctx.credentials.unset(credentialRef6(this.credentialRefName));
+    await this.ctx.credentials.unset(credentialRef7(this.credentialRefName));
   }
   /** 停止刷新调度（不清理凭据）。 */
   stop() {
@@ -43015,7 +43228,7 @@ var ClineAuth = class extends Service5 {
   }
   /** 启动时若已有可刷新凭据则安排续期（由 apply 调用）。 */
   scheduleRefresh() {
-    void this.ctx.credentials.resolve(credentialRef6(this.credentialRefName)).then((resolved) => {
+    void this.ctx.credentials.resolve(credentialRef7(this.credentialRefName)).then((resolved) => {
       if (!resolved) return;
       const credential = parseCredential5(resolved.value);
       if (!credential || !isClineRefreshable(credential)) return;
@@ -43025,7 +43238,7 @@ var ClineAuth = class extends Service5 {
   }
   /** 从存储重载凭据，返回是否已过期（供 UI 判断是否需要提示重新登录）。 */
   async checkExpired() {
-    const resolved = await this.ctx.credentials.resolve(credentialRef6(this.credentialRefName));
+    const resolved = await this.ctx.credentials.resolve(credentialRef7(this.credentialRefName));
     if (!resolved) return true;
     const credential = parseCredential5(resolved.value);
     return credential === void 0 ? true : isClineExpired(credential);
@@ -43036,7 +43249,7 @@ var ClineAuth = class extends Service5 {
    * 供 e2e 探针与 `account-probe` 使用。
    */
   async resolveStoredCredential() {
-    const resolved = await this.ctx.credentials.resolve(credentialRef6(this.credentialRefName));
+    const resolved = await this.ctx.credentials.resolve(credentialRef7(this.credentialRefName));
     if (!resolved) return void 0;
     return parseCredential5(resolved.value);
   }
@@ -43044,7 +43257,7 @@ var ClineAuth = class extends Service5 {
 
 // vendor/channel-pack/src/raccoon-auth.ts
 import { Service as Service6 } from "@deepseek-ai/cordis";
-import { credentialRef as credentialRef7 } from "@deepseek-ai/dsh-credentials";
+import { credentialRef as credentialRef8 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/raccoon-credits.ts
 var RACCOON_LOGIN_REWARD_POINTS = 3e3;
@@ -44244,7 +44457,7 @@ var RaccoonAuth = class extends Service6 {
         ...info.phone !== void 0 && credential.phone === void 0 ? { phone: info.phone } : {}
       };
     }
-    const ref = credentialRef7(refName);
+    const ref = credentialRef8(refName);
     await this.ctx.credentials.set(ref, JSON.stringify(enriched));
     this.lastRefreshError = void 0;
     try {
@@ -44277,7 +44490,7 @@ var RaccoonAuth = class extends Service6 {
   /** 解析默认 ref 的凭据。 */
   async resolveDefaultCredential() {
     try {
-      const resolved = await this.ctx.credentials.resolve(credentialRef7(this.credentialRefName));
+      const resolved = await this.ctx.credentials.resolve(credentialRef8(this.credentialRefName));
       return resolved === void 0 ? void 0 : parseRaccoonCredential(resolved.value);
     } catch {
       return void 0;
@@ -44296,7 +44509,7 @@ var RaccoonAuth = class extends Service6 {
     }
     try {
       const next = await refreshRaccoonCredential(this.product, credential, this.fetchImpl);
-      await this.ctx.credentials.set(credentialRef7(this.credentialRefName), JSON.stringify(next));
+      await this.ctx.credentials.set(credentialRef8(this.credentialRefName), JSON.stringify(next));
       this.lastRefreshError = void 0;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -44325,7 +44538,7 @@ var RaccoonAuth = class extends Service6 {
    *   逐个解析凭据比对，代价高且需要账号池具备凭据访问能力）。
    */
   async refreshAccountCredential(refName, pool, accountId) {
-    const ref = credentialRef7(refName);
+    const ref = credentialRef8(refName);
     const resolved = await this.ctx.credentials.resolve(ref);
     if (!resolved) throw new Error("\u51ED\u636E\u672A\u914D\u7F6E");
     const credential = parseRaccoonCredential(resolved.value);
@@ -44371,7 +44584,7 @@ var RaccoonAuth = class extends Service6 {
     const accounts = await pool.listAccounts(this.product.id);
     for (const entry of accounts) {
       if (!entry.refreshable) continue;
-      const resolved = await this.ctx.credentials.resolve(credentialRef7(entry.credentialRef));
+      const resolved = await this.ctx.credentials.resolve(credentialRef8(entry.credentialRef));
       if (!resolved) continue;
       const credential = parseRaccoonCredential(resolved.value);
       if (credential === void 0) continue;
@@ -44406,7 +44619,7 @@ var RaccoonAuth = class extends Service6 {
   }
   /** 登出：清除默认单凭据。 */
   async logout() {
-    await this.ctx.credentials.unset(credentialRef7(this.credentialRefName));
+    await this.ctx.credentials.unset(credentialRef8(this.credentialRefName));
     this.lastRefreshError = void 0;
   }
   /**
@@ -44500,7 +44713,7 @@ var RaccoonAuth = class extends Service6 {
     }
     for (const entry of entries) {
       try {
-        const ref = credentialRef7(entry.credentialRef);
+        const ref = credentialRef8(entry.credentialRef);
         const resolved = await this.ctx.credentials.resolve(ref);
         if (!resolved) continue;
         const credential = parseRaccoonCredential(resolved.value);
@@ -46656,7 +46869,7 @@ var SerialQueue = class {
 };
 
 // vendor/channel-pack/src/zcode-login.ts
-import { randomBytes as randomBytes6, randomUUID as randomUUID6 } from "node:crypto";
+import { randomBytes as randomBytes6, randomUUID as randomUUID7 } from "node:crypto";
 var ZCODE_ORIGIN = "https://zcode.z.ai";
 var ZCODE_OAUTH_CLI_INIT_URL = `${ZCODE_ORIGIN}/api/v1/oauth/cli/init`;
 var zcodeOauthCliPollUrl = (flowId) => `${ZCODE_ORIGIN}/api/v1/oauth/cli/poll/${encodeURIComponent(flowId)}`;
@@ -46672,7 +46885,7 @@ function generateFlowSecret() {
   return randomBytes6(32).toString("hex");
 }
 function generateDeviceMid() {
-  return randomUUID6();
+  return randomUUID7();
 }
 async function startZcodeLogin(fetchImpl = fetch, options = {}) {
   const flowSecret = generateFlowSecret();
@@ -51983,7 +52196,7 @@ async function fetchClineUsageLimits(credential, product, fetcher = fetch, optio
 }
 
 // vendor/channel-pack/src/lobsterai-credits.ts
-import { randomUUID as randomUUID7 } from "node:crypto";
+import { randomUUID as randomUUID8 } from "node:crypto";
 var LOBSTERAI_ACTIVITY_SLOT_PATH = "/api/client-activities/slot";
 var LOBSTERAI_ACTIVITY_CONTEXT_PATH = "/api/client-activities";
 var LOBSTERAI_PROFILE_SUMMARY_PATH = "/api/user/profile-summary";
@@ -52096,7 +52309,7 @@ async function claimLobsteraiDailyCheckin(credential, product, clientVersion, fe
     body: JSON.stringify({
       configRevision: slot2.configRevision,
       // 客户端幂等键（对齐 sigin.py:63 的 uuid4）：服务端据此去重。
-      idempotencyKey: randomUUID7(),
+      idempotencyKey: randomUUID8(),
       payload: {}
     })
   });
@@ -52379,7 +52592,7 @@ async function fetchTraeCreditBalance(credential, _product, fetcher = fetch) {
 }
 
 // vendor/channel-pack/src/account-probe.ts
-import { credentialRef as credentialRef8 } from "@deepseek-ai/dsh-credentials";
+import { credentialRef as credentialRef9 } from "@deepseek-ai/dsh-credentials";
 import { createUserMessage, LlmError as LlmError17 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/gemini-adapter.ts
@@ -53270,7 +53483,7 @@ async function probeWithAdapter(entry, credential, modelId, timeoutMs) {
   if (!isSupportedProvider(entry.provider)) throw new Error("provider-unsupported: \u4E0D\u652F\u6301\u6B64\u6E20\u9053");
   const startedAt = Date.now();
   const signal = AbortSignal.timeout(timeoutMs);
-  const ref = credentialRef8(entry.credentialRef);
+  const ref = credentialRef9(entry.credentialRef);
   const lobsteraiProduct = lobsteraiProductById(entry.provider);
   const qoderProduct = qoderProductById(entry.provider);
   const clineProduct = clineProductById(entry.provider);
@@ -53487,122 +53700,6 @@ async function resetAllAccounts(pool, provider) {
     }
   }
   return { clearedCount, accountCount };
-}
-
-// vendor/channel-pack/src/backup.ts
-import { credentialRef as credentialRef9 } from "@deepseek-ai/dsh-credentials";
-
-// vendor/channel-pack/src/types.ts
-var BACKUP_FORMAT = "channel-pack/backup";
-var BACKUP_VERSION = 1;
-
-// vendor/channel-pack/src/backup.ts
-var BackupFormatError = class extends Error {
-};
-async function exportBackup(pool, credentials) {
-  const state = pool.getStateSnapshot();
-  const exported = {};
-  const warnings = [];
-  for (const entry of state.accounts) {
-    try {
-      const resolved = await credentials.resolve(credentialRef9(entry.credentialRef));
-      if (resolved === void 0) {
-        warnings.push(`${entry.id}: \u51ED\u636E\u672A\u914D\u7F6E`);
-      } else {
-        exported[entry.credentialRef] = resolved.value;
-      }
-    } catch (error) {
-      warnings.push(`${entry.id}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-  const locks = sanitizePermanentLocks(pool.permanentLocksSnapshot());
-  return {
-    payload: {
-      format: BACKUP_FORMAT,
-      version: BACKUP_VERSION,
-      exportedAt: (/* @__PURE__ */ new Date()).toISOString(),
-      credentials: exported,
-      accounts: state.accounts,
-      disabledModels: state.disabledModels,
-      // 权威表 + Loomy 兼容字段**同源**（老版本只读后者，缺了会看到
-      // 「锁定悄悄失效」，而失效的后果是真把永久积分烧掉了）。
-      permanentLocks: locks,
-      loomyPermanentLocked: locks.loomy === true
-    },
-    warnings
-  };
-}
-function assertBackupPayload(value) {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new BackupFormatError("\u5907\u4EFD\u5185\u5BB9\u4E0D\u662F\u5BF9\u8C61");
-  }
-  const record = value;
-  if (typeof record.format !== "string" || !/^[a-z][a-z0-9-]*\/backup$/i.test(record.format)) {
-    throw new BackupFormatError(`\u4E0D\u662F ${BACKUP_FORMAT} \u5907\u4EFD\u6587\u4EF6\uFF08format=${String(record.format)}\uFF09`);
-  }
-  if (record.version !== BACKUP_VERSION) {
-    throw new BackupFormatError(`\u4E0D\u652F\u6301\u7684\u5907\u4EFD\u7248\u672C\uFF1A${String(record.version)}\uFF08\u5F53\u524D\u652F\u6301 v${BACKUP_VERSION}\uFF09`);
-  }
-  if (typeof record.exportedAt !== "string") {
-    throw new BackupFormatError("\u5907\u4EFD\u7F3A\u5C11 exportedAt \u5B57\u6BB5");
-  }
-  if (typeof record.credentials !== "object" || record.credentials === null || Array.isArray(record.credentials)) {
-    throw new BackupFormatError("\u5907\u4EFD credentials \u5B57\u6BB5\u65E0\u6548");
-  }
-  if (!Array.isArray(record.accounts)) {
-    throw new BackupFormatError("\u5907\u4EFD accounts \u5B57\u6BB5\u65E0\u6548");
-  }
-  if (typeof record.disabledModels !== "object" || record.disabledModels === null || Array.isArray(record.disabledModels)) {
-    throw new BackupFormatError("\u5907\u4EFD disabledModels \u5B57\u6BB5\u65E0\u6548");
-  }
-  if (record.permanentLocks !== void 0 && (typeof record.permanentLocks !== "object" || Array.isArray(record.permanentLocks))) {
-    throw new BackupFormatError("\u5907\u4EFD permanentLocks \u5B57\u6BB5\u65E0\u6548");
-  }
-}
-function locksFromPayload(payload) {
-  if (payload.permanentLocks !== void 0) {
-    const locks = sanitizePermanentLocks(payload.permanentLocks);
-    if (locks.loomy === void 0 && payload.loomyPermanentLocked === true) locks.loomy = true;
-    return locks;
-  }
-  if (typeof payload.loomyPermanentLocked === "boolean") {
-    return payload.loomyPermanentLocked ? { loomy: true } : {};
-  }
-  return void 0;
-}
-async function importBackup(credentials, pool, raw) {
-  assertBackupPayload(raw);
-  const payload = raw;
-  const skipped = [];
-  let credentialsImported = 0;
-  for (const [refName, value] of Object.entries(payload.credentials)) {
-    if (typeof value !== "string") {
-      skipped.push(refName);
-      continue;
-    }
-    try {
-      await credentials.set(credentialRef9(refName), value);
-      credentialsImported++;
-    } catch (error) {
-      skipped.push(refName);
-    }
-  }
-  await pool.replaceAll(payload.accounts, payload.disabledModels, locksFromPayload(payload));
-  const now = Date.now();
-  const expiredAccounts = payload.accounts.filter(
-    (entry) => typeof entry.expiresAt === "number" && Number.isFinite(entry.expiresAt) && entry.expiresAt <= now
-  ).length;
-  const skippedSet = new Set(skipped);
-  const missingCredentials = payload.accounts.filter(
-    (entry) => !Object.prototype.hasOwnProperty.call(payload.credentials, entry.credentialRef) || skippedSet.has(entry.credentialRef)
-  ).length;
-  return {
-    credentialsImported,
-    accountsImported: payload.accounts.length,
-    skipped,
-    expiredAccounts,
-    missingCredentials
-  };
 }
 
 // vendor/channel-pack/src/opencode-rpc.ts
@@ -56527,9 +56624,8 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
        *   在冷缓存时会**后台**补拉，但不阻塞本次返回）；
        * - 账号用 `pool.listAccountsByProvider()`（同步读内存）。
        *
-       * ⚠️ **不得**改用 `pool.listAccounts()` —— 那个方法会对每个账号调
-       * `credentials.describe()`（异步 IO），8 个供应商逐个解析凭据会明显
-       * 拖慢设置页首屏，而我们**只需要计数**，不需要凭据状态。
+       * Gemini reserves an account before OAuth finishes. Check credentials only
+       * for Gemini so an authorization placeholder cannot count as connected.
        *
        * 适配器缺失（外部/旧适配器）时 `total = 0`、`closed = false`：
        * 保守判为「未关闭」，让用户可以尝试操作，而不是误报成已关闭。
@@ -56552,13 +56648,14 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
             }
           }
           const entries = pool.listAccountsByProvider(provider);
+          const enabledEntries = entries.filter((entry) => entry.enabled !== false);
+          const geminiReady = provider === GEMINI.id ? (await Promise.all(enabledEntries.map((entry) => pool.resolveCredentialForAccount(entry.id)))).filter((credential) => typeof credential?.access_token === "string" && credential.access_token.length > 0).length : void 0;
           statuses[provider] = {
             models: { total, disabled },
             accounts: {
               total: entries.length,
-              // 与适配器一致的判据：`enabled !== false` 视为启用
-              //（老文档可能缺该字段，缺省语义等同启用）。
-              enabled: entries.filter((entry) => entry.enabled !== false).length
+              enabled: geminiReady ?? enabledEntries.length,
+              ...geminiReady === void 0 ? {} : { pending: enabledEntries.length - geminiReady }
             },
             closed: total > 0 && disabled === total
           };
@@ -56800,19 +56897,31 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
       // 安全约定：加密在浏览器侧完成（PBKDF2 + AES-GCM），RPC 只接收/返回
       // 明文载荷；明文 JSON 不经过本层持久化与日志。
       case "backup.export": {
-        const result = await exportBackup(pool, ctx.credentials);
+        let result;
+        try {
+          result = await exportBackup(pool, ctx.credentials);
+        } catch (error) {
+          if (error instanceof BackupBusyError) return { ok: false, error: { code: "backup-busy", message: error.message } };
+          throw error;
+        }
         const value = {
           payload: result.payload,
           warnings: result.warnings
         };
         return { ok: true, value };
       }
-      // 导入 = 整体替换（还原快照，不是合并）。写入顺序刻意「先凭据、后账号池」：
-      // 账号池整体替换成功后，门控（hasLoggedInAccount）与黑名单立即反映新状态；
-      // 若凭据写入中途失败（非法 ref 等），只跳过该条、不中断整体。
       case "backup.import": {
         const req = payload;
-        const result = await importBackup(ctx.credentials, pool, req.payload);
+        let result;
+        try {
+          result = await importBackup(ctx.credentials, pool, req.payload);
+        } catch (error) {
+          if (error instanceof BackupBusyError) return { ok: false, error: { code: "backup-busy", message: error.message } };
+          if (error instanceof BackupFormatError) return { ok: false, error: { code: "backup-invalid", message: error.message } };
+          if (error instanceof BackupUnlinkedCredentialError) return { ok: false, error: { code: "backup-unlinked-credential", message: error.message } };
+          if (error instanceof BackupRecoveryError) return { ok: false, error: { code: "backup-recovery-needed", message: error.message } };
+          return { ok: false, error: { code: "backup-write-failed", message: "\u65E0\u6CD5\u5199\u5165\u5907\u4EFD\uFF0C\u539F\u8D26\u53F7\u548C\u8BBE\u7F6E\u5DF2\u4FDD\u7559" } };
+        }
         broadcastCatalogChanged(ctx);
         const value = {
           credentialsImported: result.credentialsImported,
@@ -56829,6 +56938,7 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
       case "backup.status": {
         const state = pool.getStateSnapshot();
         const value = {
+          atomicImport: true,
           accounts: state.accounts.length,
           withoutExpiry: state.accounts.filter((entry) => entry.expiresAt === void 0).length
         };
@@ -56984,7 +57094,7 @@ function reply(rpcId, result) {
 
 // vendor/channel-pack/src/openai-gateway/server.ts
 import { createServer as createServer6 } from "node:http";
-import { randomUUID as randomUUID11 } from "node:crypto";
+import { randomUUID as randomUUID12 } from "node:crypto";
 import { homedir as homedir4 } from "node:os";
 import { join as join9 } from "node:path";
 
@@ -57027,7 +57137,7 @@ function loadOrCreateApiKey(home, env = process.env) {
 }
 
 // vendor/channel-pack/src/openai-gateway/messages.ts
-import { randomUUID as randomUUID8 } from "node:crypto";
+import { randomUUID as randomUUID9 } from "node:crypto";
 import { createToolResultMessage, ReasoningEffortId as ReasoningEffortId10 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/images.ts
@@ -57216,7 +57326,7 @@ function gatewaySource() {
   return { kind: "plugin:dsh-openai-gateway" };
 }
 function createGatewayMessage(role, content, source) {
-  return { id: randomUUID8(), role, content, source };
+  return { id: randomUUID9(), role, content, source };
 }
 function createGatewayToolMessage(toolCallId, content, isError) {
   return createToolResultMessage({
@@ -57390,11 +57500,11 @@ function findCaseInsensitiveSuggestion(requested, catalog) {
 }
 
 // vendor/channel-pack/src/openai-gateway/responses.ts
-import { createHash as createHash6, randomUUID as randomUUID10 } from "node:crypto";
+import { createHash as createHash6, randomUUID as randomUUID11 } from "node:crypto";
 import { ReasoningEffortId as ReasoningEffortId11 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/stream.ts
-import { randomUUID as randomUUID9 } from "node:crypto";
+import { randomUUID as randomUUID10 } from "node:crypto";
 
 // vendor/channel-pack/src/openai-gateway/usage.ts
 function count(value) {
@@ -57540,7 +57650,7 @@ function consumeChunk(state, chunk) {
       return void 0;
   }
 }
-async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID9()}`, model, suggest) {
+async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID10()}`, model, suggest) {
   const state = { content: "", reasoning: "", tools: /* @__PURE__ */ new Map(), nextToolIndex: 0 };
   try {
     for await (const chunk of chunks) {
@@ -57594,7 +57704,7 @@ async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID9()}`, mod
     yield "data: [DONE]\n\n";
   }
 }
-async function collectOpenAiCompletion(chunks, requestId = `chatcmpl-${randomUUID9()}`, model, suggest) {
+async function collectOpenAiCompletion(chunks, requestId = `chatcmpl-${randomUUID10()}`, model, suggest) {
   const state = { content: "", reasoning: "", tools: /* @__PURE__ */ new Map(), nextToolIndex: 0 };
   try {
     for await (const chunk of chunks) {
@@ -57927,7 +58037,7 @@ async function toResponsesGenerateOptions(body, signal, reasoningEffortOverride,
   };
 }
 function hexId() {
-  return randomUUID10().replaceAll("-", "");
+  return randomUUID11().replaceAll("-", "");
 }
 function itemId(kind) {
   if (kind === "reasoning") return `rs_${hexId()}`;
@@ -58604,7 +58714,7 @@ function createOpenAiGateway(options) {
       });
       const stream = options.llm.stream(markGatewayChannel(generate));
       const fullId = `${route.provider}/${route.model}`;
-      const responseId = `resp_${randomUUID11().replaceAll("-", "")}`;
+      const responseId = `resp_${randomUUID12().replaceAll("-", "")}`;
       if (body.stream === true) {
         writeSseHead(response);
         for await (const event of toResponsesSse(stream, responseId, fullId, body, makeSuggestion(fullId))) {

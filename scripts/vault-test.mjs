@@ -114,7 +114,7 @@ if (process.argv[2] === '--body-limit-child') {
 } else {
 const bodyLimitDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-body-limit-'))
 try {
-  for (const name of ['worker.js', 'gateway-node.mjs', 'auth-github.mjs']) {
+  for (const name of ['worker.js', 'gateway-node.mjs', 'auth-github.mjs', 'oauth-governor.mjs']) {
     fs.copyFileSync(path.join(repo, 'worker', name), path.join(bodyLimitDirectory, name))
   }
   fs.writeFileSync(path.join(bodyLimitDirectory, 'package.json'), JSON.stringify({ type: 'module' }))

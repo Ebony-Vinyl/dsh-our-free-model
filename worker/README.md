@@ -65,6 +65,10 @@ New API 面板本身不按 IP 记账，这些视图由网关提供。Cloudflare 
 - **GitHub 出网走 `node:https`，不是全局 fetch**——实测本机部署的服务器上 undici（全局 fetch）对 GitHub 一律 `UND_ERR_CONNECT_TIMEOUT`，而同一台机器 `node:https` 毫秒级拿到应答（403/404 都是 GitHub 的真实回复）。`auth-github.mjs` 里的 `nodeFetch` 就是为此存在，换服务器也不需要改配置；离线套件用注入的桩，不受影响。
 - 看板 `/stats-data` 的 `auth` 字段报告已授权 / 已知 / 待领取数量与强制开关状态。
 
+授权码每次只提交一次。网关在请求 GitHub 前把领取记录写入用户存储。换码结果不确定时，页面会提示从插件重新发起登录；已换码后，用户信息或 Star 查询遇到 GitHub 限流时，网关按 `Retry-After` 和剩余额度重置时间返回等待秒数。在登录链接有效期内刷新可继续查询，重启后也可恢复。错误页上的 `EAC-…` 关联编号对应网关日志里的 `reference`，排查时提供编号即可。
+
+部署 Node 网关时，`auth-github.mjs` 和 `oauth-governor.mjs` 需要一并更新，保留现有 `users.json`、存储密钥和单实例配置。旧用户表在首次写入时增加短期回调记录；GitHub 访问令牌和续期令牌均加密存储。
+
 新版插件使用 `/auth/poll?link=...&retain=1` 领取，确认本机已保存后以 `x-ofm-user` 调用 `POST /auth/ack?link=...`。网关在确认前保留令牌最多 15 分钟，响应丢失可以重领；旧插件继续幂等领取，新插件也兼容没有 ACK 的网关。待领取令牌沿用上游实现加密保存在 users.json 中，同一存储与密钥下重启仍可领取；旧版一次领取且不持久化的网关不能保证重领。升级请避开正在授权的会话，并保持以下单实例配置。
 
 ## ⚠️ 只能单实例运行（cluster / instances>1 会直接坏）
@@ -130,7 +134,7 @@ New API 面板本身不按 IP 记账，这些视图由网关提供。Cloudflare 
 前提：服务器装了宝塔面板（Linux 版），有一个能解析到这台服务器的域名（比如在 DNS 服务商给 `eac.你的域名` 加一条 A 记录指向服务器 IP）。
 
 1. **装 Node**：宝塔 → 软件商店 → 搜索「Node.js版本管理器」→ 安装，再在其中安装 Node 20 或 22（LTS）。
-2. **上传文件**：宝塔 → 文件 → 新建目录 `/www/eac-gateway/`，把本目录的 **三个文件** 上传进去：`worker.js`、`gateway-node.mjs`、`auth-github.mjs`（必须同目录）。
+2. **上传文件**：宝塔 → 文件 → 新建目录 `/www/eac-gateway/`，将 `worker.js`、`gateway-node.mjs`、`auth-github.mjs` 和 `oauth-governor.mjs` 上传到同一目录。
 3. **写配置**：在 `/www/eac-gateway/` 新建文件 `.env`，内容（三个真实值取自 `D:\our free model\eac-channel.private.json`：`base`→UPSTREAM_URL、`apiKey`→UPSTREAM_API_KEY、`signingSecret`→SIGNING_SECRETS）：
    ```ini
    UPSTREAM_URL=https://<中继地址>/v1（必须以 /v1 结尾——网关按它拼 /models 与 /chat/completions）

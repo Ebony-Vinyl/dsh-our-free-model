@@ -14,7 +14,7 @@ import { verifyPrivatePaths } from '../security.mjs'
 const execute = promisify(execFile)
 const childScript = fileURLToPath(new URL('./fixtures/authority-child.mjs', import.meta.url))
 const scope = { packageId: 'fixture-package', providerId: 'fixture-provider' }
-const method = (kind = 'api-key', extra = {}) => ({ id: kind, label: `Fixture ${kind}`, kind, inputSchema: { type: 'object', properties: { arbitraryName: { type: 'string' } }, required: ['arbitraryName'] }, resumable: true, ...extra })
+const method = (kind = 'api-key', extra = {}) => ({ id: kind, label: `Fixture ${kind}`, kind, inputSchema: { type: 'object', properties: { arbitraryName: { type: 'string' } } }, resumable: true, ...extra })
 const credential = (tag = randomUUID(), extra = {}) => ({ secrets: { unusualName: `fixture-private-${tag}`, secondUnusualName: `fixture-private-second-${tag}` }, ...extra })
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const defer = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
@@ -75,6 +75,19 @@ test('shared authentication adapters receive the registered package and provider
   }
   assert.deepEqual(seen.map(({ stage, packageId, providerId }) => ({ stage, packageId, providerId })), ['fixture-cn', 'fixture-global'].flatMap(providerId => ['begin', 'step'].map(stage => ({ stage, packageId: scope.packageId, providerId }))))
   assert.equal(seen[0].accountRef, undefined)
+})
+
+test('auth.begin rejects a missing required input field before the adapter runs', async t => {
+  const f = await fixture(t), seen = []
+  const methods = [method('form', { inputSchema: { type: 'object', properties: { userId: { type: 'string' } }, required: ['userId'] } })]
+  register(f.a, { begin: async ({ input }) => { seen.push(input); return { state: 'waiting', privateState: null } } }, { methods })
+  await assert.rejects(f.a.auth.begin({ ...scope, methodId: 'form', input: {} }), errorCode('AUTH_INVALID_INPUT'))
+  await assert.rejects(f.a.auth.begin({ ...scope, methodId: 'form' }), errorCode('AUTH_INVALID_INPUT'))
+  await assert.rejects(f.a.auth.begin({ ...scope, methodId: 'form', input: { userId: 7 } }), errorCode('AUTH_INVALID_INPUT'))
+  assert.deepEqual(seen, [])
+  const session = await f.a.auth.begin({ ...scope, methodId: 'form', input: { userId: 'fixture-user' } })
+  assert.equal(session.state, 'waiting')
+  assert.deepEqual(seen, [{ userId: 'fixture-user' }])
 })
 
 test('waiting adapter sessions release private resources on cancel, expiry and authority close', async t => {

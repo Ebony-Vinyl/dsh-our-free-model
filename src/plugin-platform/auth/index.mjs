@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { inspect } from 'node:util'
-import { accountKey, assertContract } from '../../../packages/plugin-sdk/src/index.mjs'
+import { accountKey, assertContract, validateSchema } from '../../../packages/plugin-sdk/src/index.mjs'
+import { CONTRACT_SCHEMAS } from '../../../packages/plugin-sdk/src/spec.mjs'
 import { openVault, validateCredential } from './vault.mjs'
 import { AuthError, contractError, fail, safeError } from './errors.mjs'
 
@@ -470,6 +471,19 @@ class AuthAuthority {
     const { provider, method } = this.#registration(input, input.methodId)
     if (['api-key', 'manual', 'form'].includes(method.kind)) this.#checkPolicy({ packageId: input.packageId, providerId: input.providerId }, 'import')
     privateJson(input.input ?? null)
+    // Validate the declared form before an adapter sees it: a missing required
+    // field is the caller's input error (HTTP 400), not an adapter failure.
+    const provided = input.input ?? null
+    const schema = method.inputSchema
+    if (schema && typeof schema === 'object' && !Array.isArray(schema)) {
+      const required = Array.isArray(schema.required) ? schema.required : []
+      if (provided === null) {
+        if (required.length) fail('AUTH_INVALID_INPUT')
+      } else {
+        const definitions = schema.$defs ? { ...CONTRACT_SCHEMAS, ...schema.$defs } : CONTRACT_SCHEMAS
+        if (validateSchema(schema, provided, { definitions, path: '$.input' }).length) fail('AUTH_INVALID_INPUT')
+      }
+    }
     if (input.callbackUri !== undefined && !provider.callbacks.includes(checkCallback(input.callbackUri))) fail('AUTH_CORRELATION_FAILED')
     if (method.kind === 'oauth-pkce' && !input.callbackUri) fail('AUTH_CORRELATION_FAILED')
     if (input.accountRef) {
