@@ -2372,8 +2372,8 @@ export function createApiRoutes(deps) {
       }
       if (method === 'POST' && routePath === '/refresh') {
         // A listing refresh must not turn into a probe round; only /reprobe does.
-        await deps.refreshCatalog({ probe: false, force: true })
-        return send(200, { ok: true, ...buildSummary(deps) })
+        const { sources } = await deps.refreshCatalog({ probe: false, force: true, report: true }) ?? {}
+        return send(200, { ok: true, ...buildSummary(deps), sources })
       }
       if (method === 'POST' && routePath === '/reprobe') {
         // One probe, one model: the caller's pick, or the roster head. The
@@ -2446,7 +2446,9 @@ export function createApiRoutes(deps) {
         if (method === 'POST' && routePath === '/extensions/registry/refresh') {
           try {
             await extensions.refreshRegistry({ force: true })
-            return send(200, { ok: true, installed: extensions.listInstalled().filter(record => record.builtin !== true), registry: extensions.registryView() })
+            const status = await extensions.registryStatusSoon()
+            return send(200, { ok: true, installed: extensions.listInstalled().filter(record => record.builtin !== true),
+              registry: status.registry, registryError: status.error })
           } catch (error) {
             return send(502, { error: String(error?.message ?? error), installed: extensions.listInstalled().filter(record => record.builtin !== true) })
           }
@@ -2986,6 +2988,7 @@ function buildSummary(deps) {
     // turn. Re-probed on each summary read (see `bunReady` above), so the pill
     // disappears as soon as the executable is installed.
     bun: bunReady,
+    catalogSyncedAt: deps.settings.get().catalogSyncedAt ?? 0,
     probedAt: snapshot.at ?? 0,
     announcementVersion: ANNOUNCEMENT_VERSION,
     disclaimerVersion: DISCLAIMER_VERSION,

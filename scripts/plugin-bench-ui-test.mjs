@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 
 const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  .replace('exports.__test = {', 'exports.__test = { SettingsPage, ModelCard, Roster, Tank, useCountUp,')
+  .replace('exports.__test = {', 'exports.__test = { SettingsPage, ModelCard, Roster, Tank, Dialog, useCountUp, freePoolView,')
 const tick = () => new Promise(resolve => setImmediate(resolve))
 let checks = 0
 async function check(name, run) { await run(); checks++; console.log('  ok  ' + name) }
@@ -58,6 +58,7 @@ function boot({ storage = new Map(), failStorage = false, fetchImpl, observeVisi
   }
   const changed = (a, b) => !a || !b || a.length !== b.length || a.some((value, i) => !Object.is(value, b[i]))
   const react = {
+    useId: () => 'fixture-id',
     createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }), Fragment: 'fragment',
     useState(initial) {
       const index = cursor++
@@ -75,6 +76,7 @@ function boot({ storage = new Map(), failStorage = false, fetchImpl, observeVisi
     },
   }
   react.useCallback = (fn, deps) => react.useMemo(() => fn, deps)
+  react.useLayoutEffect = react.useEffect
   vm.runInNewContext(source, {
     window, document, URL, AbortController,
     IntersectionObserver: observeVisibility ? class {
@@ -90,7 +92,7 @@ function boot({ storage = new Map(), failStorage = false, fetchImpl, observeVisi
       const endpoint = new URL(url, document.baseURI).pathname.replace('/api/our-free-model', '')
       calls.push({ endpoint, options, timeout: timers.at(-1)?.delay })
       const value = await fetchImpl?.(endpoint, options) ?? {}
-      return { ok: value.httpOk !== false, text: async () => JSON.stringify(value.httpOk === false ? { error: value.error } : value) }
+      return { ok: value.httpOk !== false, status: value.status, text: async () => JSON.stringify(value.httpOk === false ? { error: value.error } : value) }
     },
   })
   const plugin = bundle.factory(name => name === 'react' ? react : { createPortal: (children, host) => ({ children, host }) })
@@ -134,7 +136,7 @@ for (const persisted of [true, false]) {
       ? { ttftMs: 123, tokensPerSecond: 45, reasoningTokens: 6, persisted } : {} })
     const props = { t: app.t }, draw = () => app.draw(app.api.SettingsPage, props)
     draw(); await tick(); let tree = draw()
-    assert.equal(tree.props.counts.available ?? 0, 0, 'listing must not enter the confirmed-available count')
+    assert.equal(app.api.freePoolView(tree.props.data).counts.available, 0, 'listing must not enter the confirmed-available count')
     await tree.props.bench({ id: 'fixture' }); await tick(); tree = draw()
     assert.equal(app.calls.find(call => call.endpoint === '/bench').timeout, 330_000)
     assert.equal(JSON.parse(app.calls.find(call => call.endpoint === '/bench').options.body).model, 'fixture')
@@ -146,14 +148,45 @@ for (const persisted of [true, false]) {
     app.dispose()
   })
 }
-await check('a failed benchmark releases its busy state, keeps the error and refreshes persisted status', async () => {
+await check('a failed benchmark releases its busy state, localizes the reason and keeps the backend text behind a disclosure', async () => {
   const app = boot({ fetchImpl: endpoint => endpoint === '/summary' ? { catalog: [], settings: {} }
-    : endpoint === '/bench' ? { httpOk: false, error: 'No visible text' } : {} })
+    : endpoint === '/bench' ? { httpOk: false, status: 502, error: 'transport-unavailable' } : {} })
   const draw = () => app.draw(app.api.SettingsPage, { t: app.t })
   draw(); await tick(); const tree = draw(); await tree.props.bench({ id: 'fixture' }); await tick()
   const result = draw().props.benches.fixture
-  assert.equal(result.running, false); assert.equal(result.result, 'No visible text')
+  assert.equal(result.running, false)
+  assert.equal(result.failure.reason, app.t('bench.reason.generic'))
+  assert.equal(result.failure.detail, 'transport-unavailable')
+  const model = { id: 'fixture', name: 'Fixture', route: 'our-free-model', availability: 'available', availabilitySource: 'listing' }
+  const roster = flatten(app.api.Roster({ summary: { catalog: [model], settings: {} }, benches: { fixture: result }, t: app.t, onBench() {} }))
+  const cardNode = roster.find(node => node?.type === app.api.ModelCard)
+  assert.ok(cardNode, 'Roster renders the benchmarked model')
+  assert.deepEqual(cardNode.props.bench.failure, result.failure)
+  const card = flatten(app.api.ModelCard(cardNode.props))
+  const disclosure = card.find(node => node?.type === 'details' && node.props?.className === 'ofm_benchfailure')
+  assert.ok(disclosure, 'the model card renders the failure disclosure')
+  assert.ok(!disclosure.props.open, 'the technical detail is collapsed by default')
+  assert.ok(flatten(disclosure).includes(app.t('bench.failed') + ' · ' + app.t('bench.reason.generic')))
+  assert.ok(flatten(disclosure).includes(app.t('bench.diagnostic')))
+  assert.ok(flatten(disclosure).includes('transport-unavailable'))
   assert.ok(app.calls.filter(call => call.endpoint === '/summary').length >= 2); app.dispose()
+})
+
+await check('a connection failure reads as a Chinese network reason while the raw error stays available', async () => {
+  const raw = 'our-free-model: upstream request failed: fetch failed — connect ECONNREFUSED 127.0.0.1:1'
+  const app = boot({ fetchImpl: endpoint => endpoint === '/summary' ? { catalog: [], settings: {} }
+    : endpoint === '/bench' ? { httpOk: false, error: raw } : {} })
+  const draw = () => app.draw(app.api.SettingsPage, { t: app.t })
+  draw(); await tick(); const tree = draw(); await tree.props.bench({ id: 'fixture' }); await tick()
+  const result = draw().props.benches.fixture
+  assert.equal(result.failure.reason, app.t('bench.reason.network'))
+  assert.equal(result.failure.detail, raw)
+  const card = flatten(app.api.ModelCard({ model: { id: 'fixture', name: 'Fixture' }, t: app.t, bench: result, onBench() {} }))
+  assert.ok(card.includes(app.t('bench.failed') + ' · ' + app.t('bench.reason.network')))
+  const disclosure = card.find(node => node?.type === 'details')
+  assert.ok(disclosure && !disclosure.props.open, 'the raw error stays collapsed by default')
+  assert.ok(flatten(disclosure).includes(raw), 'the raw error remains available inside the disclosure')
+  app.dispose()
 })
 
 const shellProps = app => ({ t: app.t, data: { catalog: [], settings: {} }, counts: {}, summary: {}, stats: {} })
@@ -227,7 +260,7 @@ await check('empty or offscreen aquariums pause, filled visible aquariums resume
   app.dispose(); assert.equal(app.observers[1].disconnected, true)
 })
 
-await check('the disclaimer renders both excluded channels and acknowledges through the backend', () => {
+await check('the disclaimer renders both excluded channels and acknowledges through the backend', async () => {
   const app = boot({ fetchImpl: endpoint => endpoint === '/disclaimer'
     ? { version: 1, title: '使用须知与免责声明', subtitle: '关于本插件未提供的渠道',
       intro: '个人学习与技术研究项目', accept: '我已阅读并了解', reopen: '查看免责声明',
@@ -243,7 +276,11 @@ await check('the disclaimer renders both excluded channels and acknowledges thro
   assert.match(text, /WorkBuddy/, 'the excluded channel is named')
   assert.match(text, /Huawei Cloud/, 'the second excluded channel is named')
   assert.match(text, /个人学习/, 'the project states its purpose')
-  assert.ok(flatten(tree).some(node => node?.props?.role === 'dialog'), 'it is a modal dialog')
+  assert.equal(tree.type, app.api.Dialog, 'the disclaimer uses the host-safe dialog')
+  assert.equal(tree.props.open, true)
+  const modal = app.draw(app.api.Dialog, { ...tree.props, open: false, children: tree.children })
+  assert.equal(modal.type, 'dialog')
+  assert.equal(modal.props['aria-modal'], true)
   // The accept button writes the acknowledgement, then closes.
   let closed = false
   const app2 = boot()
@@ -252,8 +289,9 @@ await check('the disclaimer renders both excluded channels and acknowledges thro
   }, onClose() { closed = true } })
   const accept = flatten(tree2).find(node => node?.props?.onClick && node?.props?.disabled === false)
   assert.ok(accept, 'an accept control exists')
-  accept.props.onClick()
+  await accept.props.onClick()
   assert.ok(app2.calls.some(call => call.endpoint === '/disclaimer/ack'), 'acknowledgement is posted')
+  assert.equal(closed, true, 'the notice closes after acknowledgement')
   app.dispose(); app2.dispose()
 })
 

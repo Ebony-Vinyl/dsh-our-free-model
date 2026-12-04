@@ -14,8 +14,8 @@
     },
     {
       "path": "client.js",
-      "size": 762152,
-      "sha256": "9e72aefa6f683c88a1ebb8a6642f78390c2ca0fd3f496da04a7fc998831b4c8f"
+      "size": 948983,
+      "sha256": "e3bf6092a3f0363c544449e5fa8f055deafecc30c42e65c9d89e4bd0656baf29"
     },
     {
       "path": "cordis.patch.yml",
@@ -29,8 +29,8 @@
     },
     {
       "path": "index.js",
-      "size": 158370,
-      "sha256": "906321fe410df46ddfa9673a134defda20be371cc4e80765a959772e6d14b5b5"
+      "size": 158580,
+      "sha256": "870003a9a4d9c3bb1dc01ca82ced938bc555101e5806cb48f4a3bb2bc664bdcb"
     },
     {
       "path": "LICENSE",
@@ -209,8 +209,8 @@
     },
     {
       "path": "src/extensions.js",
-      "size": 100697,
-      "sha256": "a6eb39cefd8822bdece291e98777e742b7d05603f2d31f1ed6245ebd498580f6"
+      "size": 100667,
+      "sha256": "850e882ecac0cd6a6684add36eb1bb84f4d24d39a782b594a24c4b4c6da57fef"
     },
     {
       "path": "src/feed.js",
@@ -429,8 +429,8 @@
     },
     {
       "path": "src/plugin-platform/dist/host.mjs",
-      "size": 562799,
-      "sha256": "44d03d20b2b02d386d2e9f602d6a6bc0c4179543eef8865bf1cc887e01e50f2e"
+      "size": 563464,
+      "sha256": "b0f4a574559948f8476099f8217f5a28cf317c2f4f39d9b94156371bb18caf3e"
     },
     {
       "path": "src/plugin-platform/dist/loader.mjs",
@@ -574,8 +574,8 @@
     },
     {
       "path": "vendor/channel-pack/pack.js",
-      "size": 2654540,
-      "sha256": "b797fba8e03bd29beeb47891fa1806f8fe26b6db403c6cc39b53c06031278c7b"
+      "size": 2660298,
+      "sha256": "f7785608fd67d470e35f03d7fd827e34eac9c22b5e2dda29e14dc20fe12c6acc"
     },
     {
       "path": "vendor/channel-pack/qoder-auth-wasm.wasm",

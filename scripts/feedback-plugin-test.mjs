@@ -278,23 +278,33 @@ try {
   // 这一半不需要浏览器：只要标签页、组件、文案和样式都在源码里且互相对得上，
   // 真正点得动由 scripts/feedback-plugin-ui-test.mjs 在真浏览器里跑。
   const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  function mountClient(code) {
+    let entry
+    const host = { __ModuleLoader__: { load: value => { entry = value } } }
+    new Function('window', code)(host)
+    const react = { createElement: (type, props, ...children) => ({ type, props, children }) }
+    return entry.factory(() => react).__test
+  }
 
   await check('反馈标签页已从导航撤下，页面实现保留在开关后面', () => {
     assert.match(source, /const FEEDBACK_ENABLED = false/)
-    const navLine = source.split('\n').find(line => line.includes("t('nav.tab.feedback')"))
-    assert.ok(navLine !== undefined, '导航里的反馈文案引用消失，无法确认开关仍在原位')
-    assert.ok(navLine.includes('FEEDBACK_ENABLED'), '反馈标签页没有被 FEEDBACK_ENABLED 包住')
-    assert.match(source, /tab === 'feedback' && FEEDBACK_ENABLED\s*\?\s*h\(FeedbackPage/)
+    const active = mountClient(source.replace('const FEEDBACK_ENABLED = false', 'const FEEDBACK_ENABLED = true'))
+    const entry = active.pageIdsFor().get('feedback')?.page
+    assert.equal(entry?.label, 'nav.tab.feedback')
+    assert.equal(entry.render({ data: { version: 'test' } }).type, active.FeedbackPage)
   })
 
   // 这个白名单决定"上次停留的标签页能不能恢复"。反馈入口撤下后 feedback 必须
   // 同时离开白名单，否则旧书签会恢复到一个没有导航入口的孤儿页面。
-  await check('TABS 白名单不再包含 feedback，旧书签回落到 free', () => {
-    const tabs = source.match(/const TABS = \[([^\]]+)\]/)
-    assert.ok(tabs !== null, 'TABS 白名单未找到')
-    assert.equal(tabs[1].includes("'feedback'"), false, 'TABS 仍包含 feedback，旧书签会打开已撤下的页面')
+  await check('页面白名单保留隐藏的 feedback 目的地，旧书签仍解析到禁用页', () => {
+    const { pageIdsFor, migrateRoute } = mountClient(source)
+    const pages = pageIdsFor()
+    assert.equal(pages.has('feedback'), true)
+    assert.equal(pages.get('feedback').page.navHidden, true)
+    assert.equal(migrateRoute('feedback'), 'feedback')
     for (const id of ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']) {
-      assert.ok(tabs[1].includes(`'${id}'`), `TABS 缺少 ${id}，刷新后会弹回 free`)
+      assert.ok(pages.has(id), `页面白名单缺少 ${id}，刷新后会弹回 free`)
+      assert.equal(migrateRoute(id), id)
     }
   })
 

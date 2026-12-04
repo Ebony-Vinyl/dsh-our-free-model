@@ -39,23 +39,26 @@ const limit = 8 * 1024 * 1024
 const token = JSON.stringify({ access_token: 'synthetic-backup-secret', custom_field: 'preserved' })
 const initial = () => ({
   accounts: [{ id: 'fixture', provider: 'lobsterai', nickname: 'fixture', enabled: true,
-    credentialRef: 'LOBSTERAI_ACCOUNT_FIXTURE', createdAt: 1, expiresAt: 1 }],
+    refreshable: false, credentialRef: 'LOBSTERAI_ACCOUNT_FIXTURE', createdAt: 1, expiresAt: 1 }],
   disabledModels: { loomy: { 'fixture-model': true } }, permanentLocks: { loomy: true },
 })
 
-function backend({ failCredential = false } = {}) {
+function backend({ failValue, legacy = false, failReplacement = false, beforeReplace, beforeUnset } = {}) {
   let state = initial(), writes = 0
   const credentials = new Map([['LOBSTERAI_ACCOUNT_FIXTURE', token]])
   const credentialStore = {
     resolve: async ref => credentials.has(ref) ? { value: credentials.get(ref) } : undefined,
     set: async (ref, value) => {
-      if (failCredential) throw new Error(token)
+      if (value === failValue) throw new Error(token)
       writes++; credentials.set(ref, value)
     },
+    unset: async ref => { await beforeUnset?.(ref); credentials.delete(ref) },
   }
   const pool = {
     getStateSnapshot: () => structuredClone(state), permanentLocksSnapshot: () => ({ ...state.permanentLocks }),
     async replaceAll(accounts, disabledModels, permanentLocks) {
+      await beforeReplace?.()
+      if (failReplacement) throw new Error('controlled settings write failure')
       state = structuredClone({ accounts, disabledModels, permanentLocks: permanentLocks ?? state.permanentLocks })
     },
   }
@@ -63,6 +66,7 @@ function backend({ failCredential = false } = {}) {
     get state() { return structuredClone(state) }, get writes() { return writes }, credentials,
     async rpc(method, payload) {
       if (method === 'backup.export') return exportBackup(pool, credentialStore)
+      if (method === 'backup.status') return legacy ? { accounts: state.accounts.length } : { atomicImport: true }
       assert.equal(method, 'backup.import')
       return importBackup(credentialStore, pool, payload.payload)
     },
@@ -181,8 +185,11 @@ try {
     assert.equal(app.changed, 0, 'export is read-only')
     data.clear()
     await app.change(app.file(JSON.stringify(payload)))
-    assert.deepEqual(data.state, before, 'actual exported file restores accounts, models and credit locks')
-    assert.equal(data.credentials.get('LOBSTERAI_ACCOUNT_FIXTURE'), token, 'credential custom fields survive the round trip')
+    const restored = data.state.accounts[0].credentialRef
+    assert.match(restored, /^OFM_RESTORE_[A-F0-9]{32}$/)
+    assert.deepEqual(data.state, { ...before, accounts: [{ ...before.accounts[0], credentialRef: restored }] })
+    assert.equal(data.credentials.has('LOBSTERAI_ACCOUNT_FIXTURE'), false)
+    assert.equal(data.credentials.get(restored), token, 'credential custom fields survive the round trip')
     assert.equal(app.changed, 1, 'only a successful import refreshes cards and channel status')
     assert.match(app.text(), /Imported 1 account\(s\) and 1 credential\(s\)/)
     assert.match(app.text(), /Expired accounts: 1/)
@@ -207,6 +214,15 @@ try {
     assert.doesNotMatch(app.text(), /synthetic-backup-secret/)
     assert.deepEqual(data.state, before)
     const payload = (await data.rpc('backup.export')).payload
+    for (const row of [null, { ...payload.accounts[0], id: 'second', enabled: 'false' }]) {
+      const invalidRow = { ...payload, accounts: [payload.accounts[0], row], disabledModels: {}, permanentLocks: {} }
+      await assert.rejects(data.rpc('backup.import', { payload: invalidRow }), /第 2 个账号/)
+      assert.deepEqual(data.state, before, 'a bad row cannot replace accounts, model settings, or permanent locks')
+      assert.equal(data.writes, 0, 'the entire backup is validated before touching the credential store')
+      await app.change(app.file(JSON.stringify(invalidRow)))
+      assert.match(app.text(), /Backup account 2 is invalid/)
+    }
+    assert.equal(app.calls.length, 0, 'older hosts must not receive malformed imports')
     for (const invalid of [{ ...payload, format: 'foreign-data' }, { ...payload, version: 999 }, { ...payload, accounts: null }]) {
       await app.change(app.file(JSON.stringify(invalid)))
       assert.match(app.text(), /Account backup import failed/)
@@ -296,18 +312,23 @@ try {
   console.log('ok plugin backup: file-read guard, cancel, sanitized RPC/download errors and export size limit')
 
   {
-    const data = backend({ failCredential: true }), payload = (await data.rpc('backup.export')).payload
-    data.clear()
-    const partial = mount({ handle: data.rpc })
-    await partial.change(partial.file(JSON.stringify(payload)))
-    assert.equal(data.state.accounts.length, 1, 'retain the existing RPC semantics: skipped credential writes do not stop account restore')
-    assert.equal(data.credentials.size, 0)
-    assert.equal(partial.changed, 1)
-    assert.match(partial.text(), /Imported 1 account\(s\) and 0 credential\(s\)/)
-    assert.match(partial.text(), /accounts missing credentials: 1; skipped credentials: 1/)
-    assert.match(partial.text(), /need to sign in again/)
-    assert.doesNotMatch(partial.text(), /LOBSTERAI_ACCOUNT_FIXTURE|synthetic-backup-secret/)
-    partial.unmount()
+    for (const options of [{ failValue: 'new-test-value' }, { failReplacement: true }, { legacy: true }]) {
+      const data = backend(options), payload = (await data.rpc('backup.export')).payload, before = data.state
+      payload.accounts.push({ ...payload.accounts[0], id: 'second', credentialRef: 'OTHER_FIXTURE' })
+      payload.disabledModels = {}
+      payload.permanentLocks = {}
+      payload.credentials.LOBSTERAI_ACCOUNT_FIXTURE = 'replacement-test-value'
+      payload.credentials.OTHER_FIXTURE = 'new-test-value'
+      const app = mount({ handle: data.rpc })
+      await app.change(app.file(JSON.stringify(payload)))
+      assert.deepEqual(data.state, before)
+      assert.deepEqual([...data.credentials], [['LOBSTERAI_ACCOUNT_FIXTURE', token]])
+      assert.equal(app.changed, 0)
+      assert.match(app.text(), options.legacy ? /This host cannot import safely/ : /Account backup import failed/)
+      assert.doesNotMatch(app.text(), /LOBSTERAI_ACCOUNT_FIXTURE|synthetic-backup-secret/)
+      assert.deepEqual(app.calls.map(call => call.method), options.legacy ? ['backup.status'] : ['backup.status', 'backup.import'])
+      app.unmount()
+    }
     const incomplete = backend()
     incomplete.dropCredentials()
     const warned = mount({ handle: incomplete.rpc })
@@ -316,7 +337,42 @@ try {
     assert.doesNotMatch(warned.text(), /LOBSTERAI_ACCOUNT_FIXTURE/)
     warned.unmount()
   }
-  console.log('ok plugin backup: actual skipped credential writes and missing export credentials remain explicit and count-only')
+  console.log('ok plugin backup: credential or settings failure rolls back and older hosts cannot import')
+
+  {
+    const reached = defer(), resume = defer(), cleaning = defer(), finishCleanup = defer()
+    const data = backend({ beforeReplace: () => { reached.resolve(); return resume.promise }, failReplacement: true,
+      beforeUnset: ref => { cleaning.resolve(ref); return finishCleanup.promise } })
+    const before = data.state, payload = (await data.rpc('backup.export')).payload
+    payload.credentials.LOBSTERAI_ACCOUNT_FIXTURE = 'uncommitted-test-write'
+    const importing = assert.rejects(data.rpc('backup.import', { payload }))
+    await reached.promise
+    try {
+      await assert.rejects(data.rpc('backup.export'), /另一个账号备份操作正在进行/)
+      assert.equal(data.credentials.get('LOBSTERAI_ACCOUNT_FIXTURE'), token, 'staging never updates the original reference')
+      resume.resolve()
+      assert.match(await cleaning.promise, /^OFM_RESTORE_/, 'rollback only removes a fresh staging reference')
+      data.credentials.set('LOBSTERAI_ACCOUNT_FIXTURE', 'later-test-rotation')
+    } finally { resume.resolve(); finishCleanup.resolve(); await importing }
+    assert.deepEqual(data.state, before)
+    assert.equal(data.credentials.get('LOBSTERAI_ACCOUNT_FIXTURE'), 'later-test-rotation')
+  }
+  {
+    const data = backend(), payload = (await data.rpc('backup.export')).payload
+    payload.accounts.push({ ...payload.accounts[0], id: 'shared' })
+    payload.credentials.LOBSTERAI_ACCOUNT_FIXTURE = 'different-test-value'
+    payload.credentials.LEGACY_DEFAULT = 'test-value'
+    await assert.rejects(data.rpc('backup.import', { payload }), /未关联账号/)
+    assert.equal(data.writes, 0)
+    data.credentials.set('LEGACY_DEFAULT', payload.credentials.LEGACY_DEFAULT)
+    await data.rpc('backup.import', { payload })
+    const [first, second] = data.state.accounts
+    assert.equal(first.credentialRef, second.credentialRef)
+    assert.equal(data.writes, 1, 'a shared backup ref stages only one credential')
+    assert.equal(data.credentials.get(first.credentialRef), 'different-test-value')
+    assert.equal(data.credentials.get('LOBSTERAI_ACCOUNT_FIXTURE'), token)
+  }
+  console.log('ok plugin backup: export guard, staged rollback preserves concurrent rotation, and shared and legacy references')
 
   for (const ending of ['unmount', 'transport-before-render', 'replace-rpc']) {
     const waiting = defer(), data = backend(), app = mount({ handle: () => waiting.promise })
