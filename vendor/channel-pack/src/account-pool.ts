@@ -1,5 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import { BackupRecoveryError } from './backup.js'
 import type { StoredTokenCredential } from './credential-expiry.js'
 import { createChannelPackStore, mergeLegacyLoomyLock, sanitizeAccounts, sanitizeDisabledModels, sanitizePermanentLocks } from './channel-pack-store.js'
 import type { ChannelPackStore, ChannelPackState, ModelDisableMap, PermanentLockMap } from './channel-pack-store.js'
@@ -144,6 +145,9 @@ export class AccountPool {
    * `store.save()` 本身是异步的，两个写者的 `save` 可以乱序完成。
    */
   private storeChain: Promise<void> = Promise.resolve()
+  private lockSaveChain: Promise<void> = Promise.resolve()
+  private backupWriteActive = false
+  private activeRemovals = 0
   /** 锁定表的独立后端（权威落盘点）。 */
   private readonly lockStore: PermanentLockStore
 
@@ -265,6 +269,7 @@ export class AccountPool {
    * 只写 `{ accounts }` 会把同一文档里的 `disabledModels` 抹掉。
    */
   private async writeAccounts(accounts: ProviderAccountEntry[]): Promise<void> {
+    this.assertWritable()
     this.cache = accounts
     this.loaded = true
     if (this.store.kind === 'memory') {
@@ -319,6 +324,7 @@ export class AccountPool {
    * 看似没生效的样子。
    */
   async setGatewayEnabled(enabled: boolean): Promise<void> {
+    this.assertWritable()
     this.ensureLoaded()
     if (this.gatewayEnabledCache === enabled) return
     this.gatewayEnabledCache = enabled
@@ -349,6 +355,7 @@ export class AccountPool {
    * store 层 `sanitizeProviderOrder` 去重/剔除非字符串。
    */
   async setProviderOrder(order: string[]): Promise<void> {
+    this.assertWritable()
     this.ensureLoaded()
     const next = Array.isArray(order) ? [...order] : []
     if (this.providerOrderCache.length === next.length
@@ -520,6 +527,7 @@ export class AccountPool {
 
   /** 持久化模型黑名单（同时更新进程内权威副本）。 */
   private async writeModels(disabledModels: ModelDisableMap): Promise<void> {
+    this.assertWritable()
     this.modelCache = disabledModels
     this.loaded = true
     if (this.store.kind === 'memory') {
@@ -565,6 +573,7 @@ export class AccountPool {
    * 「键存在且为 true 即锁定」。
    */
   async setPermanentLocked(provider: string, locked: boolean): Promise<void> {
+    this.assertWritable()
     if (provider.length === 0) return
     this.ensureLoaded()
     const next: PermanentLockMap = { ...this.permanentLockCache }
@@ -590,7 +599,10 @@ export class AccountPool {
     if (this.lockStore.kind === 'memory') {
       this.ctx.logger?.warn?.('[channel-pack] 无法定位 DSH home，永久积分锁定仅存在于内存中')
     } else {
-      await this.lockStore.save({ ...this.permanentLockCache })
+      const locks = { ...this.permanentLockCache }
+      const saved = this.lockSaveChain.then(() => this.lockStore.save(locks))
+      this.lockSaveChain = saved.catch(() => {})
+      await saved
     }
     if (this.store.kind === 'memory') return
     // 走同一条写队列，避免与账号/黑名单的写乱序覆盖（见 {@link queueStoreSave}）。
@@ -658,17 +670,15 @@ export class AccountPool {
 
   /** 删除账号（同时清理凭据） */
   async removeAccount(id: string): Promise<void> {
+    this.assertWritable()
     const entry = this.readAccounts().find(a => a.id === id)
     if (!entry) return
+    this.activeRemovals++
     try {
-      await this.ctx.credentials.unset(credentialRef(entry.credentialRef))
-    } catch { /* 凭据可能已被删除 */ }
-    // ⚠ **必须重新读一次**（真实缺陷，审查发现）：`credentials.unset` 会挂起若干
-    // 微任务/IO，期间并发的 `addAccount` 已经把新条目写进 `this.cache` 与磁盘。
-    // 若此时拿 `await` **之前**的快照做 filter 再整体写回，那个新账号会被静默丢失
-    // —— 而 `account.create`（登录成功即 addAccount）与 `account.delete` 天然可并发。
-    // 重新读之后到 `writeAccounts` 之间没有 `await`，因而这一段是原子的。
-    await this.writeAccounts(this.readAccounts().filter(a => a.id !== id))
+      await this.ctx.credentials.unset(credentialRef(entry.credentialRef)).catch(() => {})
+      // Other account writes may finish while the credential is removed.
+      await this.writeAccounts(this.readAccounts().filter(a => a.id !== id))
+    } finally { this.activeRemovals-- }
   }
 
   /**
@@ -1186,36 +1196,47 @@ export class AccountPool {
     }
   }
 
-  /**
-   * 整体替换账号列表与模型黑名单（备份导入用）。
-   *
-   * 与 {@link writeAccounts} / {@link writeModels} 的约定一致：整体写入时
-   * 必须同时携带账号与黑名单，否则会把另一份数据抹掉。这里一次落盘完成
-   * 两件事，避免中间态。
-   *
-   * ⚠️ 导入数据来自用户提供的备份文件（可能被手工编辑），因此先经
-   * `sanitizeAccounts` / `sanitizeDisabledModels` 归一化：只保留可用的
-   * 账号条目与显式 `true` 的黑名单项，坏条目直接丢弃而不是写进池里
-   * 反复触发选号失败。
-   */
+  private assertWritable(): void {
+    if (this.backupWriteActive) throw new Error('正在导入账号备份，请稍后重试')
+  }
+
+  async withBackupWrite<T>(apply: () => Promise<T>): Promise<T> {
+    this.assertWritable()
+    if (this.activeRemovals > 0) throw new Error('正在移除账号，请稍后重试导入')
+    this.ensureLoaded()
+    this.backupWriteActive = true
+    try {
+      await this.lockSaveChain
+      await this.storeChain
+      return await apply()
+    } finally { this.backupWriteActive = false }
+  }
+
+  /** Publish the replacement only after the stores accept the full snapshot. */
   async replaceAll(
     accounts: readonly ProviderAccountEntry[],
     disabledModels: ModelDisableMap,
     permanentLocks?: PermanentLockMap,
   ): Promise<void> {
-    const next = sanitizeAccounts(accounts)
-    this.cache = next
-    this.modelCache = sanitizeDisabledModels(disabledModels)
-    // 备份文件可能来自不含该字段的旧版本：`undefined` 时**保持当前值**，
-    // 而不是重置为空表 —— 否则导入一份老备份会静默解锁用户的永久积分。
-    // 给出表时**整体替换**（备份就是完整状态快照），并同样过滤脏值。
-    if (permanentLocks !== undefined) {
-      this.permanentLockCache = sanitizePermanentLocks(permanentLocks)
+    if (!this.backupWriteActive) throw new Error('备份写入必须使用账号池事务')
+    const previousLocks = this.permanentLockCache
+    const nextLocks = permanentLocks ?? previousLocks
+    const next = { accounts: [...accounts], disabledModels, loomyPermanentLocked: nextLocks.loomy === true,
+      gatewayEnabled: this.gatewayEnabledCache, providerOrder: this.providerOrderCache }
+    const persistLocks = permanentLocks !== undefined && this.lockStore.kind !== 'memory'
+    if (persistLocks) await this.lockStore.save(nextLocks)
+    try {
+      await this.store.save(next)
+    } catch (error) {
+      if (persistLocks) {
+        try { await this.lockStore.save(previousLocks) }
+        catch { throw new BackupRecoveryError('无法恢复永久积分锁定设置') }
+      }
+      throw error
     }
-    this.loaded = true
-    // 一次落盘三件事：锁定表进**独立文档**，账号与黑名单进 state.json，
-    // 同时把 Loomy 的镜像字段同步过去（persistLocks 内部就是这套顺序）。
-    await this.persistLocks()
+    this.cache = next.accounts
+    this.modelCache = next.disabledModels
+    this.permanentLockCache = nextLocks
   }
 }
 

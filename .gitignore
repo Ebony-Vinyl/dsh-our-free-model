@@ -21,6 +21,8 @@ scripts/eac-vault-mint.mjs
 
 # Gateway deployment secrets (self-hosted form) never get committed.
 worker/.env
+worker/users.json
+worker/users.json.*
 c3099.txt
 stats.json
 

@@ -26,6 +26,7 @@ const effects = []
 const react = {
   createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
   Fragment: 'fragment',
+  useId: () => 'fixture-id',
   useState(initial) {
     const at = cursor++
     if (!(at in cells)) cells[at] = typeof initial === 'function' ? initial() : initial
@@ -33,6 +34,7 @@ const react = {
   },
   useRef(initial) { const at = cursor++; return cells[at] ??= { current: initial } },
   useEffect(effect) { if (captureEffects) effects.push(effect) },
+  useLayoutEffect(effect) { if (captureEffects) effects.push(effect) },
   useMemo: callback => callback(),
   useCallback: callback => callback,
 }

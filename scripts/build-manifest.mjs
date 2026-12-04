@@ -37,6 +37,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { parseManifest, signManifest, verifyManifestSignature, PINNED_MANIFEST_PUBLIC_KEY, MAX_FILES } from '../src/updater.js'
 import { publishedBytes } from './lib/published-bytes.mjs'
@@ -110,13 +111,39 @@ for (const rel of shipped) {
   else if (stat.isFile()) addFile(rel)
 }
 
-/** Every file under a listed directory, however deep. */
+/** Every file under a listed directory, however deep.
+ *
+ * Gitignored paths are skipped: a listed directory may also hold runtime state
+ * the checkout happens to carry — `vendor/ofm-native/bundles/`, `_journals/`
+ * and `_staging/` are written by the native runtime and ignored by git, and
+ * shipping them would both inflate the manifest past the updater's file cap and
+ * push one machine's runtime state to every user. Git is the authority on what
+ * belongs to the tree, so the walk asks it rather than guessing at names. */
 function walkDirectory(dir) {
   for (const entry of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
     if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue
     const rel = path.join(dir, entry.name)
-    if (entry.isDirectory()) walkDirectory(rel)
-    else if (entry.isFile()) addFile(rel)
+    if (entry.isDirectory()) {
+      if (isGitIgnored(rel)) continue
+      walkDirectory(rel)
+    } else if (entry.isFile()) {
+      if (isGitIgnored(rel)) continue
+      addFile(rel)
+    }
+  }
+}
+
+/** True when git ignores this path. Outside a work tree git cannot answer, so
+ *  the walk falls back to shipping the file: a manifest built from an export
+ *  tarball has no ignore rules to consult and no runtime state to exclude. */
+function isGitIgnored(rel) {
+  try {
+    execFileSync('git', ['check-ignore', '--quiet', '--', rel.replace(/\\/g, '/')], { cwd: root, stdio: 'ignore' })
+    return true
+  } catch (error) {
+    // Exit 1 means "not ignored"; anything else (no git, not a repo) means the
+    // question cannot be answered, and shipping is the safer default.
+    return error?.status === 0
   }
 }
 

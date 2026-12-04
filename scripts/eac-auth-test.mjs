@@ -105,7 +105,7 @@ function makeGithubStub() {
 async function startGateway(github, patch = {}, upstreamPort = relay.port) {
   // `__dir` reuses a previous instance's directory (same users.json): that is
   // how the restart-persistence contract further down is tested.
-  const { __dir: reuseDir, ...rest } = patch
+  const { __dir: reuseDir, __now: authNow, ...rest } = patch
   const dir = reuseDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'eac-auth-'))
   const env = {
     UPSTREAM_URL: `http://127.0.0.1:${upstreamPort}/v1`,
@@ -127,7 +127,7 @@ async function startGateway(github, patch = {}, upstreamPort = relay.port) {
     LOG_SALT: 'auth-test-salt',
     ...rest,
   }
-  const server = createGatewayServer(env, { authFetch: github.impl })
+  const server = createGatewayServer(env, { authFetch: github.impl, authNow })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   return { server, dir, base: `http://127.0.0.1:${server.address().port}/eac` }
 }
@@ -227,13 +227,14 @@ relay.port = relay.server.address().port
 
 // ── 1. the OAuth surface ─────────────────────────────────────────────────────
 const github = makeGithubStub()
-const primary = await startGateway(github, { REQUIRE_USER_TOKEN: '1' })
+let clockOffset = 0
+const primary = await startGateway(github, { REQUIRE_USER_TOKEN: '1', __now: () => Date.now() + clockOffset })
 try {
   const started = await get(`${primary.base}/auth/github/start?link=${'a'.repeat(32)}`)
   const location = started.headers.get('location') ?? ''
   const authorize = new URL(location)
   check('start redirects to GitHub', [started.status, authorize.origin + authorize.pathname], [302, 'https://github.com/login/oauth/authorize'])
-  check('with the configured client id and scope', [authorize.searchParams.get('client_id'), authorize.searchParams.get('scope')], ['client-test-id', 'read:user'])
+  check('with the configured client id and scope', [authorize.searchParams.get('client_id'), authorize.searchParams.get('scope')], ['client-test-id', 'read:user offline_access'])
   check('and the exact registered callback', authorize.searchParams.get('redirect_uri'), 'https://gateway.example/eac/auth/github/callback')
   check('and a state that is not the link itself', authorize.searchParams.get('state') !== 'a'.repeat(32) && authorize.searchParams.get('state').includes('.'), true)
 
@@ -339,6 +340,9 @@ try {
   github.state.fail = null
   github.state.fatal = true
   await primary.server.authGate.recheckUser('4242', true)
+  check('transient recheck cooldown preserves the previous verdict', primary.server.authGate.check(token2).ok, true)
+  clockOffset += 61_000
+  await primary.server.authGate.recheckUser('4242', true)
   const afterFatal = await post(`${primary.base}/v1/chat/completions`, { ...signedHeaders('POST', chatPath, chatBody), 'x-ofm-user': token2 }, chatBody)
   check('a revoked GitHub authorization ends access', [afterFatal.status, (await afterFatal.json()).error?.reason], [401, 'unstarred'])
 } finally {
@@ -354,7 +358,7 @@ try {
   const authorize = async link => {
     const start = await get(`${retained.base}/auth/github/start?link=${link}`)
     const state = new URL(start.headers.get('location')).searchParams.get('state')
-    await get(`${retained.base}/auth/github/callback?code=retained&state=${encodeURIComponent(state)}`)
+    await get(`${retained.base}/auth/github/callback?code=${crypto.randomUUID()}&state=${encodeURIComponent(state)}`)
     return (await get(`${retained.base}/auth/poll?link=${link}&retain=1`)).json()
   }
   try {
@@ -649,5 +653,6 @@ try {
 
 resetAnalytics()
 await new Promise(resolve => relay.server.close(resolve))
+await import('./eac-callback-test.mjs')
 console.log(failures === 0 ? '\neac-auth-test: all checks passed' : `\neac-auth-test: ${failures} check(s) FAILED`)
 process.exit(failures === 0 ? 0 : 1)
