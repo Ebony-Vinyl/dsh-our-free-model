@@ -789,13 +789,20 @@ export interface RpcModelListEntry {
 export interface RpcModelListResponse {
   models: RpcModelListEntry[]
   /** 来源日期不是页面刷新日期；重读静态表不能称作远端目录刷新成功。 */
-  catalog?: {
-    source: 'static-snapshot'
-    snapshotDate: string
-    pricing: 'reference-only'
-    refreshSupported: false
-    refreshUnavailableReason: 'missing-authorized-catalog-contract'
-  }
+  catalog?:
+    | {
+      source: 'static-snapshot'
+      snapshotDate: string
+      pricing: 'reference-only'
+      refreshSupported: false
+      refreshUnavailableReason: 'missing-authorized-catalog-contract'
+    }
+    | {
+      source: 'live'
+      refreshedAt: string
+      pricing: 'reference-only'
+      refreshSupported: true
+    }
 }
 
 /** RPC: 打开/关闭某个模型请求 */

@@ -31,7 +31,16 @@ import { AccountPool, providerCatalogVisible } from './account-pool.js'
 import { isQoderExpired, type QoderCredential } from './qoder.js'
 import { QoderEncryptedInfer, type QoderInferMessage, type QoderInferRequest, type QoderInferTool, type QoderInferToolCall } from './qoder-wasm.js'
 import { unwrapQoderEnvelopeStream } from './qoder-envelope.js'
-import { QODER, type QoderFallbackModel, type QoderModelPromotion, type QoderProduct } from './qoder-product.js'
+import {
+  QODER,
+  qoderCatalogInfo,
+  qoderLiveCatalogInfo,
+  type QoderCatalogInfo,
+  type QoderFallbackModel,
+  type QoderModelPromotion,
+  type QoderProduct,
+} from './qoder-product.js'
+import { fetchQoderLiveCatalog } from './qoder-catalog.js'
 import { reasoningRankOf } from './reasoning-ladder.js'
 import { projectRequestImage, type ImageRequestTarget } from './image-budget.js'
 import {
@@ -69,6 +78,8 @@ import { retryAfterMsFromResponse } from './retry-after.js'
  * }` **不会**在模块内建立可用的名字 —— 那只对导入方生效）。
  */
 type QoderQueueInfo = QueueInfo
+const QODER_CATALOG_TTL_MS = 30 * 60_000
+const QODER_CATALOG_RETRY_MS = 60_000
 const parseQoderQueueError = parseQueueError
 const qoderQueueDelayMs = queueDelayMs
 
@@ -528,6 +539,11 @@ export class QoderAdapter extends LlmAdapter {
   private readonly fetchImpl: typeof fetch
   /** 产品级兜底模型索引（`product.fallbackModels` 的 id → 条目）。 */
   private readonly fallbackIndex: ReadonlyMap<string, QoderFallbackModel>
+  private liveCatalog: { models: readonly QoderFallbackModel[]; refreshedAt: number } | undefined
+  private liveIndex: ReadonlyMap<string, QoderFallbackModel> | undefined
+  private catalogRefresh: Promise<void> | undefined
+  private catalogAttemptedAt = 0
+  private catalogRecoverable = true
 
   constructor(private readonly options: QoderAdapterOptions) {
     super()
@@ -536,6 +552,65 @@ export class QoderAdapter extends LlmAdapter {
     this.fallbackIndex = new Map(
       (this.product.fallbackModels ?? []).map((model) => [model.id, model]),
     )
+  }
+
+  private catalogTtlMs(): number {
+    const raw = Number(process.env.DSH_QODER_CATALOG_TTL_MS)
+    return Number.isFinite(raw) && raw >= 0 ? raw : QODER_CATALOG_TTL_MS
+  }
+
+  private currentModels(): readonly QoderFallbackModel[] {
+    return this.liveCatalog?.models ?? this.product.fallbackModels
+  }
+
+  private currentModelIndex(): ReadonlyMap<string, QoderFallbackModel> {
+    if (this.liveCatalog === undefined) return this.fallbackIndex
+    return this.liveIndex ??= new Map(this.liveCatalog.models.map((model) => [model.id, model]))
+  }
+
+  private displayName(model: QoderFallbackModel): string {
+    if (this.liveCatalog === undefined) return qoderDisplayName(model, this.product.catalogSnapshotDate)
+    const price = model.priceFactor
+    return `${model.name}${price === undefined ? '' : ` · x${price}`}`
+  }
+
+  private async ensureLiveCatalog(): Promise<void> {
+    const now = this.now()
+    if (this.liveCatalog !== undefined && now - this.liveCatalog.refreshedAt < this.catalogTtlMs()) return
+    const inflight = this.catalogRefresh
+    if (inflight !== undefined) {
+      await inflight
+      return
+    }
+    if (!this.catalogRecoverable && now - this.catalogAttemptedAt < QODER_CATALOG_RETRY_MS) return
+    this.catalogAttemptedAt = now
+    const task = (async (): Promise<void> => {
+      try {
+        let credential = await this.options.resolveCredential(undefined)
+        if (credential !== undefined && credential.uid === undefined && this.options.resolveUid !== undefined) {
+          credential = await this.options.resolveUid(credential) ?? credential
+        }
+        const live = await fetchQoderLiveCatalog(credential, this.product, this.fetchImpl, () => this.now())
+        if (live === undefined) {
+          this.catalogRecoverable = false
+          return
+        }
+        this.liveCatalog = live
+        this.liveIndex = undefined
+        this.catalogRecoverable = true
+      } catch {
+        this.catalogRecoverable = false
+      } finally {
+        this.catalogRefresh = undefined
+      }
+    })()
+    this.catalogRefresh = task
+    await task
+  }
+
+  catalogInfo(): QoderCatalogInfo {
+    if (this.liveCatalog === undefined) return qoderCatalogInfo(this.product)
+    return qoderLiveCatalogInfo(new Date(this.liveCatalog.refreshedAt).toISOString())
   }
 
   /**
@@ -587,16 +662,9 @@ export class QoderAdapter extends LlmAdapter {
    * ⚠️ 兜底表是本地估计值，不是远端权威数据 —— 见 `qoder-product.ts` 的说明。
    */
   private inputModalitiesFor(model: string): readonly ('text' | 'image')[] {
-    return this.fallbackIndex.get(model)?.supportsImage === true ? ['text', 'image'] : ['text']
+    return this.currentModelIndex().get(model)?.supportsImage === true ? ['text', 'image'] : ['text']
   }
 
-  /**
-   * 模型目录。
-   *
-   * **不发任何网络请求**：Qoder 的模型列表端点需要 WASM 签名
-   * （`qoder_auth_wasm`），本插件不实现，故恒用产品兜底表。
-   * 见设计文档 §2.6 与 `qoder-product.ts` 的 `fallbackModels` 说明。
-   */
   /**
    * 完整模型目录（**不应用用户黑名单**），含最终展示名（倍率/免费标记）。
    *
@@ -605,8 +673,8 @@ export class QoderAdapter extends LlmAdapter {
    * （用户报障：「关闭的就没有显示倍率」）。详见 `model.list` 端点的注释。
    */
   listAllModels(): readonly { id: string; name: string }[] {
-    return this.product.fallbackModels.map((model) => ({
-      id: model.id, name: qoderDisplayName(model, this.product.catalogSnapshotDate),
+    return this.currentModels().map((model) => ({
+      id: model.id, name: this.displayName(model),
     }))
   }
 
@@ -616,9 +684,10 @@ export class QoderAdapter extends LlmAdapter {
     // ⚠️ 必须返回 `[]` 而**不能抛错**（抛错会被归入 catalog 的 `failures`，
     // 界面上反而多出一条 provider 报错）。
     if (!await providerCatalogVisible(this.options.accountPool, this.product.id)) return []
+    await this.ensureLiveCatalog()
     // 用户在 Channel Pack 关闭的模型（黑名单制：不在表里即默认打开）。
     const disabled = this.options.accountPool?.disabledModelsFor(this.product.id)
-    const source = this.product.fallbackModels
+    const source = this.currentModels()
     const listed = disabled === undefined || disabled.size === 0
       ? source
       : source.filter((model) => !disabled.has(model.id))
@@ -627,7 +696,7 @@ export class QoderAdapter extends LlmAdapter {
       id: model.id,
       // 倍率拼进 `name`（**不是** `description`）：composer 的模型切换菜单
       // 只渲染 name，description 仅用于 /model 弹窗。见 qoderDisplayName。
-      name: qoderDisplayName(model, this.product.catalogSnapshotDate),
+      name: this.displayName(model),
       description: this.catalogDescription(),
       inputModalities: this.inputModalitiesFor(model.id),
     }))
@@ -643,11 +712,12 @@ export class QoderAdapter extends LlmAdapter {
    * 我们应该按照他的设置给出可设置的档位选择」）。
    */
   async resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
-    const entry = this.fallbackIndex.get(model)
+    await this.ensureLiveCatalog()
+    const entry = this.currentModelIndex().get(model)
     const resolved: LlmResolvedModelInfo = {
       provider,
       id: model,
-      name: entry === undefined ? model : qoderDisplayName(entry, this.product.catalogSnapshotDate),
+      name: entry === undefined ? model : this.displayName(entry),
       description: this.catalogDescription(),
       inputModalities: this.inputModalitiesFor(model),
     }
@@ -677,6 +747,10 @@ export class QoderAdapter extends LlmAdapter {
   }
 
   private catalogDescription(): string {
+    if (this.liveCatalog !== undefined) {
+      return 'Qoder 实时模型目录（官方 models.list 接口）。'
+        + '倍率为该次目录下发时刻的参考值，仅供参考，不代表当前价格或实际扣费。'
+    }
     return `Qoder 静态目录快照（${this.product.catalogSnapshotDate}）。`
       + '模型、倍率及免费状态可能已过期，仅供参考，不代表当前价格或实际扣费。'
       + '当前不支持远端目录刷新；刷新账号、余额或签到不会更新模型快照。'
@@ -780,7 +854,7 @@ export class QoderAdapter extends LlmAdapter {
     // （用户报障「qwen3.8-flash 执行任务出现任务调用 xml 泄露任务终止」）。
     const tools = buildQoderTools(options.tools)
 
-    const fallback = this.fallbackIndex.get(options.model)
+    const fallback = this.currentModelIndex().get(options.model)
 
     /** 用给定凭据构造一次加密请求（首次与 401 重试共用，避免两处漂移）。 */
     const buildRequest = async (c: QoderCredential): Promise<QoderInferRequest> => {
