@@ -20,6 +20,20 @@ const digest = value => crypto.createHash('sha256').update(canonical(value)).dig
 const idPattern = /^[a-z][a-z0-9-]{1,63}$/
 const trustedJsonFailurePolicy = 'trusted-json-error-classifier'
 
+function validateReadResult(method, result, providerId, ref) {
+  if (method === 'usage.read') {
+    assertContract('UsageSnapshot', result)
+    if (accountKey(result.accountRef) !== accountKey(ref)) throw platformError('CANDIDATE_ACCOUNT_SCOPE_DENIED')
+    return result
+  }
+  if (!Array.isArray(result)) throw platformError('CANDIDATE_INVALID_MODELS')
+  for (const model of result) {
+    assertContract('ModelDescriptor', model)
+    if (model.providerId !== providerId || model.accountRef && accountKey(model.accountRef) !== accountKey(ref)) throw platformError('CANDIDATE_ACCOUNT_SCOPE_DENIED')
+  }
+  return result
+}
+
 function endpointProfile(registration, endpointId) {
   const profiles = registration?.requestProfiles
   if (!profiles || typeof profiles !== 'object' || Array.isArray(profiles)) throw platformError('CANDIDATE_ENDPOINT_PROFILE_NOT_READY')
@@ -550,16 +564,10 @@ export async function openCandidateHost({ directory, options, extensions, ready,
         const summary = await prepareAccount(ref, signal, method), context = serviceContext(ref, summary, signal)
         const services = registrations.get(JSON.stringify([packageId, providerId]))?.services
         const serviceMethod = services?.services?.read?.methods?.[method]
-        if (context && typeof serviceMethod === 'function') {
-          const result = await serviceMethod(params, context)
-          if (method === 'usage.read') assertContract('UsageSnapshot', result)
-          else if (!Array.isArray(result)) throw platformError('CANDIDATE_INVALID_MODELS')
-          return result
-        }
-        const result = await runtime.invoke({ packageId, kind, id: providerId, method, input: params, accountRef: ref, signal })
-        if (method === 'usage.read') { assertContract('UsageSnapshot', result); if (accountKey(result.accountRef) !== accountKey(ref)) throw platformError('CANDIDATE_ACCOUNT_SCOPE_DENIED') }
-        else { if (!Array.isArray(result)) throw platformError('CANDIDATE_INVALID_MODELS'); for (const model of result) { assertContract('ModelDescriptor', model); if (model.providerId !== providerId || model.accountRef && accountKey(model.accountRef) !== accountKey(ref)) throw platformError('CANDIDATE_ACCOUNT_SCOPE_DENIED') } }
-        return result
+        const result = context && typeof serviceMethod === 'function'
+          ? await serviceMethod(params, context)
+          : await runtime.invoke({ packageId, kind, id: providerId, method, input: params, accountRef: ref, signal })
+        return validateReadResult(method, result, providerId, ref)
       }
       throw platformError('CANDIDATE_METHOD_NOT_READY')
     }
