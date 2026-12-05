@@ -500,17 +500,19 @@ export function createZcodeAdapter(deps) {
         const id = typeof row?.id === 'string' ? row.id : row?.name
         if (typeof id !== 'string' || id.length === 0) return undefined
         const curated = FALLBACK_MODELS.find(model => model.id === id)
+        const contextWindow = row.limit?.context ?? curated?.contextWindow
+        const maxTokens = row.limit?.output ?? curated?.maxTokens
         return {
           id,
           name: typeof row.display_name === 'string' ? row.display_name : (curated?.name ?? id),
-          contextWindow: typeof row.limit?.context === 'number' ? row.limit.context : (curated?.contextWindow ?? 200_000),
-          maxTokens: typeof row.limit?.output === 'number' ? row.limit.output : (curated?.maxTokens ?? 32_768),
+          ...(Number.isSafeInteger(contextWindow) && contextWindow > 0 ? { contextWindow } : {}),
+          ...(Number.isSafeInteger(maxTokens) && maxTokens > 0 ? { maxTokens } : {}),
           supportsImage: Array.isArray(row.modalities?.input)
             ? row.modalities.input.includes('image')
             : curated?.supportsImage === true,
           ...(Array.isArray(row.reasoning_levels) && row.reasoning_levels.length > 0
             ? { reasoningLevels: sortLevels(row.reasoning_levels), defaultReasoningLevel: row.default_reasoning_level ?? 'max' }
-            : curated === undefined ? {} : { reasoningLevels: [...curated.reasoningLevels], defaultReasoningLevel: curated.defaultReasoningLevel }),
+            : curated?.reasoningLevels === undefined ? {} : { reasoningLevels: [...curated.reasoningLevels], defaultReasoningLevel: curated.defaultReasoningLevel }),
         }
       }).filter(row => row !== undefined)
     } catch (error) {

@@ -631,6 +631,8 @@ export function applyTraeRefresh(
 
 /** TRAE 远端模型条目。 */
 export interface TraeRemoteModel {
+  accessIdentities?: readonly number[]
+  requiredPlan?: 'pro-plus'
   id: string
   name: string
   /**
@@ -1028,6 +1030,32 @@ export function readActivityDiscount(
   return endsAtSec === undefined ? { originalRate: before } : { originalRate: before, endsAtSec }
 }
 
+export const TRAE_FREE_IDENTITY = 0
+
+export function readAccessIdentities(entry: Record<string, unknown>): readonly number[] | undefined {
+  const raw = entry.display_contact_config ?? entry.DisplayContactConfig
+  if (typeof raw !== 'string' || raw.length === 0) return undefined
+  const config = parseJsonObject(raw)
+  const access = config?.access ?? config?.Access
+  if (typeof access !== 'object' || access === null) return undefined
+  const accessRecord = access as Record<string, unknown>
+  if (readBooleanField(accessRecord, 'enable') === false) return undefined
+  const data = accessRecord.data ?? accessRecord.Data
+  if (typeof data !== 'object' || data === null) return undefined
+  const identities = (data as Record<string, unknown>).identity_list
+    ?? (data as Record<string, unknown>).IdentityList
+  if (!Array.isArray(identities)) return undefined
+  const values = identities.filter((value): value is number => typeof value === 'number' && Number.isSafeInteger(value))
+  return values.length > 0 ? values : undefined
+}
+
+export function isTraePlanRestricted(model: Pick<TraeRemoteModel, 'accessIdentities' | 'requiredPlan'> | undefined): boolean {
+  if (model?.accessIdentities !== undefined && model.accessIdentities.length > 0) {
+    return !model.accessIdentities.includes(TRAE_FREE_IDENTITY)
+  }
+  return model?.requiredPlan === 'pro-plus'
+}
+
 /** 宽松解析 JSON 对象字符串；非对象（数组/标量/非法 JSON）返回 undefined。 */
 function parseJsonObject(raw: string): Record<string, unknown> | undefined {
   try {
@@ -1086,6 +1114,9 @@ function parseTraeConfigEntry(
   // 计费：`display_contact_config` 里的倍率与活动折扣（两次 JSON.parse）。
   const creditsRate = readConsumptionRate(entry)
   const discount = readActivityDiscount(entry)
+  const accessIdentities = readAccessIdentities(entry)
+  const requiredPlan = /^(?:qwen[-_ ]?4[-_ ]?max)$/i.test(id) || /^qwen[-_ ]?4[-_ ]?max(?: \(Pro\+\))?$/i.test(name)
+    ? 'pro-plus' as const : undefined
   return {
     id,
     name,
@@ -1105,6 +1136,8 @@ function parseTraeConfigEntry(
     ...creditsRate === undefined ? {} : { creditsRate },
     ...discount === undefined ? {} : { originalCreditsRate: discount.originalRate },
     ...discount?.endsAtSec === undefined ? {} : { discountEndsAtSec: discount.endsAtSec },
+    ...accessIdentities === undefined ? {} : { accessIdentities },
+    ...requiredPlan === undefined ? {} : { requiredPlan },
   }
 }
 

@@ -50,6 +50,13 @@ export const FAST_EMPTY_MS = 3_000
 /** The static catalog. */
 export const FALLBACK_MODELS = Object.freeze([
   {
+    id: 'GLM-5.4',
+    name: 'GLM-5.4',
+    contextWindow: 1_000_000,
+    maxTokens: 131_072,
+    supportsImage: true,
+  },
+  {
     id: 'GLM-5.3-Flash',
     name: 'GLM-5.3-Flash',
     contextWindow: 1_000_000,

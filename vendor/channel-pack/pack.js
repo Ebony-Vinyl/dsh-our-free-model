@@ -35075,6 +35075,22 @@ var TRAE_UG_HOST = "https://api.trae.cn";
 var TRAE_OAUTH_HOST = "https://api.trae.com.cn";
 var TRAE_CONSOLE_HOST = "https://www.trae.cn";
 var TRAE_FALLBACK_MODELS = [
+  { id: "qwen4-max", name: "Qwen4-Max (Pro+)", requiredPlan: "pro-plus" },
+  { id: "qwen3.8-max", name: "Qwen3.8-Max" },
+  { id: "glm-5.4", name: "GLM-5.4" },
+  { id: "glm-5.3-flashx", name: "GLM-5.3-FlashX" },
+  { id: "glm-5.3", name: "GLM-5.3" },
+  { id: "glm-5.3-flash", name: "GLM-5.3-Flash" },
+  { id: "kimi-k3.1-pro", name: "Kimi-K3.1-Pro" },
+  { id: "kimi-k3.1-highspeed", name: "Kimi-K3.1-Highspeed" },
+  { id: "kimi-k2.8-preview", name: "Kimi-K2.8-Preview" },
+  { id: "mimo-v2.6-pro", name: "MiMo-V2.6-Pro" },
+  { id: "mimo-v2.6-flash", name: "MiMo-V2.6-Flash" },
+  { id: "minimax-m3.1-flash", name: "MiniMax-M3.1-Flash" },
+  { id: "step-5", name: "Step-5" },
+  { id: "step-5-preview", name: "Step-5-Preview" },
+  { id: "DeepSeek-V4.1-Flash-1017", name: "DeepSeek-V4.1-Flash-1017" },
+  { id: "DeepSeek-V4.1-Flash", name: "DeepSeek-V4.1-Flash" },
   { id: "DeepSeek-V4-Flash-Official", name: "DeepSeek V4 Flash Official", contextWindow: 2e5 },
   { id: "Doubao-Seed-2.1-Pro", name: "Doubao Seed 2.1 Pro", contextWindow: 2e5 },
   { id: "seed-code-pro-0430", name: "Seed Code Pro 0430", contextWindow: 2e5 },
@@ -35516,6 +35532,28 @@ function readActivityDiscount(entry, nowSec = Math.floor(Date.now() / 1e3)) {
   if (endsAtSec !== void 0 && endsAtSec <= nowSec) return void 0;
   return endsAtSec === void 0 ? { originalRate: before } : { originalRate: before, endsAtSec };
 }
+var TRAE_FREE_IDENTITY = 0;
+function readAccessIdentities(entry) {
+  const raw = entry.display_contact_config ?? entry.DisplayContactConfig;
+  if (typeof raw !== "string" || raw.length === 0) return void 0;
+  const config = parseJsonObject(raw);
+  const access = config?.access ?? config?.Access;
+  if (typeof access !== "object" || access === null) return void 0;
+  const accessRecord = access;
+  if (readBooleanField(accessRecord, "enable") === false) return void 0;
+  const data = accessRecord.data ?? accessRecord.Data;
+  if (typeof data !== "object" || data === null) return void 0;
+  const identities = data.identity_list ?? data.IdentityList;
+  if (!Array.isArray(identities)) return void 0;
+  const values = identities.filter((value) => typeof value === "number" && Number.isSafeInteger(value));
+  return values.length > 0 ? values : void 0;
+}
+function isTraePlanRestricted(model) {
+  if (model?.accessIdentities !== void 0 && model.accessIdentities.length > 0) {
+    return !model.accessIdentities.includes(TRAE_FREE_IDENTITY);
+  }
+  return model?.requiredPlan === "pro-plus";
+}
 function parseJsonObject(raw) {
   try {
     const parsed = JSON.parse(raw);
@@ -35545,6 +35583,8 @@ function parseTraeConfigEntry(entry, channel) {
   const reasoningConfig = readReasoningEffortConfig(entry);
   const creditsRate = readConsumptionRate(entry);
   const discount = readActivityDiscount(entry);
+  const accessIdentities = readAccessIdentities(entry);
+  const requiredPlan = /^(?:qwen[-_ ]?4[-_ ]?max)$/i.test(id) || /^qwen[-_ ]?4[-_ ]?max(?: \(Pro\+\))?$/i.test(name2) ? "pro-plus" : void 0;
   return {
     id,
     name: name2,
@@ -35563,7 +35603,9 @@ function parseTraeConfigEntry(entry, channel) {
     ...maxOutputTokens === void 0 ? {} : { maxOutputTokens },
     ...creditsRate === void 0 ? {} : { creditsRate },
     ...discount === void 0 ? {} : { originalCreditsRate: discount.originalRate },
-    ...discount?.endsAtSec === void 0 ? {} : { discountEndsAtSec: discount.endsAtSec }
+    ...discount?.endsAtSec === void 0 ? {} : { discountEndsAtSec: discount.endsAtSec },
+    ...accessIdentities === void 0 ? {} : { accessIdentities },
+    ...requiredPlan === void 0 ? {} : { requiredPlan }
   };
 }
 function parseTraeBatchModelList(body, channelPriority = TRAE_CHANNELS) {
@@ -35866,7 +35908,7 @@ function classifyTraeError(status, body) {
   const lower = body.toLowerCase();
   if (status < 500 && (status === 413 || traeEmbeddedClientStatus(body) === 413)) return "body-too-large";
   for (const marker of PLAN_LIMIT_MARKERS) {
-    if (body.includes(marker) && (body.includes("plan") || lower.includes("plan"))) {
+    if (body.includes(marker)) {
       return "hard-plan";
     }
   }
@@ -35889,10 +35931,10 @@ function classifyTraeError(status, body) {
   return "none";
 }
 function shouldRotateTraeAccount(kind) {
-  return kind !== "none" && kind !== "body-too-large";
+  return kind !== "none" && kind !== "hard-plan" && kind !== "body-too-large";
 }
 function recordsTraeRateLimit(kind) {
-  return kind === "hard-plan" || kind === "soft-rate" || kind === "not-found" || kind === "quota-exceeded";
+  return kind === "soft-rate" || kind === "not-found" || kind === "quota-exceeded";
 }
 function isTraeTerminalError(kind) {
   return kind === "session-dead";
@@ -35940,7 +35982,7 @@ var TRAE_RATE_LIMIT_FALLBACK_MS = 36e5;
 var TRAE_MAX_ROTATE = 3;
 var TRAE_ROTATABLE_STREAM_ERROR = "TRAE_ROTATABLE_STREAM_ERROR";
 function isRotatableStreamError(code) {
-  return code === 1005 || code === 4008 || code === 4011;
+  return code === 4008 || code === 4011;
 }
 var TRAE_MACHINE_ID_ROTATE_EVERY = 4;
 function errorMessage3(error) {
@@ -36238,7 +36280,7 @@ var TraeAdapter = class extends LlmAdapter3 {
   contextWindowFor(model) {
     const meta = this.remoteMeta.get(model);
     const declared = this.maxModeFor(model) ? meta?.maxContextWindow : meta?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow;
-    return Math.min(declared ?? TRAE_MAX_CONTEXT_TOKENS, TRAE_MAX_CONTEXT_TOKENS);
+    return declared === void 0 ? void 0 : Math.min(declared, TRAE_MAX_CONTEXT_TOKENS);
   }
   /**
    * 该模型本次是否启用 Max 路由；预算仍受保守总窗口约束。
@@ -36298,7 +36340,8 @@ var TraeAdapter = class extends LlmAdapter3 {
    */
   maxOutputTokensFor(model) {
     const meta = this.remoteMeta.get(model);
-    const declared = this.maxModeFor(model) && meta?.maxModeOutputTokens !== void 0 ? meta.maxModeOutputTokens : meta?.maxOutputTokens ?? this.product.fallbackMaxOutputTokens ?? 32e3;
+    const declared = this.maxModeFor(model) && meta?.maxModeOutputTokens !== void 0 ? meta.maxModeOutputTokens : meta !== void 0 ? meta.maxOutputTokens : this.fallbackIndex.get(model)?.contextWindow === void 0 ? void 0 : this.product.fallbackMaxOutputTokens;
+    if (declared === void 0) return void 0;
     return Math.min(clampTraeMaxTokens(declared) ?? 32e3, this.contextWindowFor(model) ?? TRAE_MAX_CONTEXT_TOKENS);
   }
   /**
@@ -36335,7 +36378,10 @@ var TraeAdapter = class extends LlmAdapter3 {
     await this.ensureRemoteModels();
     const source = this.listAllModels();
     const disabled = this.options.accountPool?.disabledModelsFor(this.product.id);
-    const listed = disabled === void 0 || disabled.size === 0 ? source : source.filter((model) => !disabled.has(model.id));
+    const disabledFiltered = disabled === void 0 || disabled.size === 0 ? source : source.filter((model) => !disabled.has(model.id));
+    const listed = disabledFiltered.filter((model) => !isTraePlanRestricted(
+      { ...this.fallbackIndex.get(model.id), ...this.remoteMeta.get(model.id) }
+    ));
     return listed.map((model) => ({
       provider: this.product.id,
       id: model.id,
@@ -36513,6 +36559,9 @@ var TraeAdapter = class extends LlmAdapter3 {
       }
       if (lastKind === "quota-exceeded") {
         throw new LlmError8(`trae: \u79EF\u5206\u4E0D\u8DB3\uFF08${errorDetail3(errorText)}\uFF09`, "QUOTA_EXCEEDED", { status: lastStatus });
+      }
+      if (lastKind === "hard-plan") {
+        throw new LlmError8(`trae: \u5F53\u524D\u5957\u9910\u4E0D\u542B\u8BE5\u6A21\u578B\uFF08${errorDetail3(errorText)}\uFF09`, "PERMISSION_DENIED", { status: lastStatus });
       }
       throw new LlmError8(`trae: ${errorDetail3(errorText)}`, httpErrorCode3(lastStatus), { status: lastStatus });
     }
@@ -36815,7 +36864,7 @@ var TraeAdapter = class extends LlmAdapter3 {
                     }
                     throw new LlmError8(
                       message,
-                      embeddedStatus !== void 0 ? "INVALID_REQUEST" : ev.errorCode === 1005 || ev.errorCode === 4008 ? "QUOTA_EXCEEDED" : "SERVER",
+                      embeddedStatus !== void 0 ? "INVALID_REQUEST" : ev.errorCode === 1005 ? "PERMISSION_DENIED" : ev.errorCode === 4008 ? "QUOTA_EXCEEDED" : "SERVER",
                       embeddedStatus === void 0 ? void 0 : { status: embeddedStatus }
                     );
                   }
@@ -44916,6 +44965,13 @@ function isUsableZcodeCredential(value) {
 // vendor/channel-pack/src/zcode-product.ts
 var ZCODE_FALLBACK_MODELS = [
   {
+    id: "GLM-5.4",
+    name: "GLM-5.4",
+    contextWindow: 1e6,
+    maxTokens: 131072,
+    supportsImage: true
+  },
+  {
     id: "GLM-5.3-Flash",
     name: "GLM-5.3-Flash",
     // 上游值（client/configs 的 builtinModels）。
@@ -47469,9 +47525,8 @@ async function fetchZcodeModels(credential, fetchImpl = fetch) {
       models.push({
         id,
         name: typeof record.name === "string" && record.name.length > 0 ? record.name : id,
-        // 缺字段时给保守值（0 会让 DSH 认为无窗口）。
-        contextWindow: contextWindow !== void 0 && contextWindow > 0 ? contextWindow : 2e5,
-        maxTokens: maxCompletionTokens !== void 0 && maxCompletionTokens > 0 ? maxCompletionTokens : 32768,
+        ...contextWindow !== void 0 && Number.isSafeInteger(contextWindow) && contextWindow > 0 ? { contextWindow } : {},
+        ...maxCompletionTokens !== void 0 && Number.isSafeInteger(maxCompletionTokens) && maxCompletionTokens > 0 ? { maxTokens: maxCompletionTokens } : {},
         supportsImage: vision,
         ...reasoningLevels !== void 0 ? { reasoningLevels } : {},
         ...defaultReasoningLevel !== void 0 ? { defaultReasoningLevel } : {}
@@ -47492,7 +47547,7 @@ function orderReasoningLevels(keys) {
 // vendor/channel-pack/src/zcode-transport.ts
 var ZCODE_BIZ_ORIGIN = "https://api.z.ai";
 var CHANNEL_MODELS = {
-  "start-plan": ["glm-5.3-flash", "glm-5.2", "glm-5-turbo"],
+  "start-plan": ["glm-5.4", "glm-5.3-flash", "glm-5.2", "glm-5-turbo"],
   // ⚠ 只开官方 `builtinModelIds` 确认过的两个（`GLM-5.3` / `GLM-5.3-Flash`）。
   //   远端 `GET api.z.ai/api/anthropic/v1/models` 实测有 11 个，但官方做了白名单
   //   限制；其余 9 个订阅是否覆盖**未验证**（见设计文档 §9 的待实测清单）。

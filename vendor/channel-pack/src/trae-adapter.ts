@@ -30,6 +30,7 @@ import {
   readStringField,
   readNumberField,
   isTraeModelCallable,
+  isTraePlanRestricted,
   traeMaxModeFields,
   traeSOLOHeaders,
   transformToSOLOBody,
@@ -187,12 +188,12 @@ const TRAE_ROTATABLE_STREAM_ERROR = 'TRAE_ROTATABLE_STREAM_ERROR'
  * 而逐渐分叉 —— 这正是本次缺陷的成因（流内分支当年自己写了一套「一律
  * 不可重试」的判据）。
  *
- * 对齐既有类别：`hard-plan`(1005) / `soft-rate`(4011/429) /
- * `quota-exceeded`(4008) 都换号；`4001`（模型不可调用）换号无意义
+ * `soft-rate`(4011/429) / `quota-exceeded`(4008) 换号；
+ * `1005`（套餐不含）和 `4001`（模型不可调用）换号无意义
  * —— 换账号也是同一个模型被拒，故**不换号**，直接如实报错。
  */
 function isRotatableStreamError(code: number): boolean {
-  return code === 1005 || code === 4008 || code === 4011
+  return code === 4008 || code === 4011
 }
 
 /**
@@ -730,7 +731,7 @@ export class TraeAdapter extends LlmAdapter {
   private contextWindowFor(model: string): number | undefined {
     const meta = this.remoteMeta.get(model)
     const declared = this.maxModeFor(model) ? meta?.maxContextWindow : meta?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow
-    return Math.min(declared ?? TRAE_MAX_CONTEXT_TOKENS, TRAE_MAX_CONTEXT_TOKENS)
+    return declared === undefined ? undefined : Math.min(declared, TRAE_MAX_CONTEXT_TOKENS)
   }
 
   /**
@@ -802,7 +803,10 @@ export class TraeAdapter extends LlmAdapter {
     // Max 模式下 `model_detail_list` 的 `__max` 那条声明的输出上限才是准的
     // （实测 `custom_model_1M__max` 384000 vs `__dev` 64000）。
     const declared = this.maxModeFor(model) && meta?.maxModeOutputTokens !== undefined
-      ? meta.maxModeOutputTokens : meta?.maxOutputTokens ?? this.product.fallbackMaxOutputTokens ?? 32_000
+      ? meta.maxModeOutputTokens
+      : meta !== undefined ? meta.maxOutputTokens
+        : this.fallbackIndex.get(model)?.contextWindow === undefined ? undefined : this.product.fallbackMaxOutputTokens
+    if (declared === undefined) return undefined
     return Math.min(clampTraeMaxTokens(declared) ?? 32_000, this.contextWindowFor(model) ?? TRAE_MAX_CONTEXT_TOKENS)
   }
 
@@ -870,9 +874,12 @@ export class TraeAdapter extends LlmAdapter {
     // 要求目录与官方 Auto Mode 选择器一致，隐藏模型不在目录中展示。
     const source = this.listAllModels()
     const disabled = this.options.accountPool?.disabledModelsFor(this.product.id)
-    const listed = disabled === undefined || disabled.size === 0
+    const disabledFiltered = disabled === undefined || disabled.size === 0
       ? source
       : source.filter((model) => !disabled.has(model.id))
+    const listed = disabledFiltered.filter((model) => !isTraePlanRestricted(
+      { ...this.fallbackIndex.get(model.id), ...this.remoteMeta.get(model.id) },
+    ))
     return listed.map((model) => ({
       provider: this.product.id,
       id: model.id,
@@ -1136,6 +1143,9 @@ export class TraeAdapter extends LlmAdapter {
       if (lastKind === 'quota-exceeded') {
         throw new LlmError(`trae: 积分不足（${errorDetail(errorText)}）`, 'QUOTA_EXCEEDED', { status: lastStatus })
       }
+      if (lastKind === 'hard-plan') {
+        throw new LlmError(`trae: 当前套餐不含该模型（${errorDetail(errorText)}）`, 'PERMISSION_DENIED', { status: lastStatus })
+      }
       throw new LlmError(`trae: ${errorDetail(errorText)}`, httpErrorCode(lastStatus), { status: lastStatus })
     }
 
@@ -1144,7 +1154,7 @@ export class TraeAdapter extends LlmAdapter {
     // ## 两条重试路径，共用同一个循环
     //
     // ① **空响应**（HTTP 200 但一个事件都没发）→ 重试一次（同账号）；
-    // ② **流内可换号错误**（`event:error` 1005/4008/4011，见
+    // ② **流内可换号错误**（`event:error` 4008/4011，见
     //    {@link TRAE_ROTATABLE_STREAM_ERROR}）→ **换号重发**。
     //
     // 两者都**只在尚未产出任何 chunk 时**才允许：`consumeSse` 保证空响应
@@ -1608,7 +1618,7 @@ export class TraeAdapter extends LlmAdapter {
                     // 4001（模型不可调用）不换号：换账号也是同一模型被拒。
                     throw new LlmError(
                       message,
-                      embeddedStatus !== undefined ? 'INVALID_REQUEST' : ev.errorCode === 1005 || ev.errorCode === 4008 ? 'QUOTA_EXCEEDED' : 'SERVER',
+                      embeddedStatus !== undefined ? 'INVALID_REQUEST' : ev.errorCode === 1005 ? 'PERMISSION_DENIED' : ev.errorCode === 4008 ? 'QUOTA_EXCEEDED' : 'SERVER',
                       embeddedStatus === undefined ? undefined : { status: embeddedStatus },
                     )
                   }

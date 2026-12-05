@@ -28,7 +28,9 @@
 export interface TraeFallbackModel {
   id: string
   name: string
-  contextWindow: number
+  contextWindow?: number
+  requiredPlan?: 'pro-plus'
+  accessIdentities?: readonly number[]
   /** 已知的上游内部/隐藏条目（远端不可用时也不该出现在目录里）。 */
   isHidden?: boolean
 }
@@ -172,6 +174,22 @@ export const TRAE_CONSOLE_HOST = 'https://www.trae.cn'
  * 顺序照抄 Go 端，不重排。远端可用时完全采信远端，本表只在远端整体失败时顶替。
  */
 const TRAE_FALLBACK_MODELS: readonly TraeFallbackModel[] = [
+  { id: 'qwen4-max', name: 'Qwen4-Max (Pro+)', requiredPlan: 'pro-plus' },
+  { id: 'qwen3.8-max', name: 'Qwen3.8-Max' },
+  { id: 'glm-5.4', name: 'GLM-5.4' },
+  { id: 'glm-5.3-flashx', name: 'GLM-5.3-FlashX' },
+  { id: 'glm-5.3', name: 'GLM-5.3' },
+  { id: 'glm-5.3-flash', name: 'GLM-5.3-Flash' },
+  { id: 'kimi-k3.1-pro', name: 'Kimi-K3.1-Pro' },
+  { id: 'kimi-k3.1-highspeed', name: 'Kimi-K3.1-Highspeed' },
+  { id: 'kimi-k2.8-preview', name: 'Kimi-K2.8-Preview' },
+  { id: 'mimo-v2.6-pro', name: 'MiMo-V2.6-Pro' },
+  { id: 'mimo-v2.6-flash', name: 'MiMo-V2.6-Flash' },
+  { id: 'minimax-m3.1-flash', name: 'MiniMax-M3.1-Flash' },
+  { id: 'step-5', name: 'Step-5' },
+  { id: 'step-5-preview', name: 'Step-5-Preview' },
+  { id: 'DeepSeek-V4.1-Flash-1017', name: 'DeepSeek-V4.1-Flash-1017' },
+  { id: 'DeepSeek-V4.1-Flash', name: 'DeepSeek-V4.1-Flash' },
   { id: 'DeepSeek-V4-Flash-Official', name: 'DeepSeek V4 Flash Official', contextWindow: 200_000 },
   { id: 'Doubao-Seed-2.1-Pro', name: 'Doubao Seed 2.1 Pro', contextWindow: 200_000 },
   { id: 'seed-code-pro-0430', name: 'Seed Code Pro 0430', contextWindow: 200_000 },

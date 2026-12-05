@@ -39,6 +39,7 @@ import {
   FALLBACK_MODELS,
   embeddedClientStatus,
   HOSTS,
+  isTraePlanRestricted,
   MAX_ATTEMPTS,
   MAX_COMPLETION_TOKENS,
   MAX_CONTEXT_TOKENS,
@@ -286,7 +287,7 @@ export function createTraeAdapter(deps) {
         if (!delivered && context.canRotateInBand && verdict.rotatable) {
           throw new AccountError(`${PROVIDER_ID}: in-band error (${verdict.kind})`, ACCOUNT_ERROR_CODES.QUEUE, { status: 200 })
         }
-        const message = payload?.message ?? payload?.error?.message ?? 'in-band error'
+        const message = payload?.message || payload?.error?.message || (verdict.kind === 'hard-plan' ? 'current plan does not include this model' : 'in-band error')
         throw new AccountError(`${PROVIDER_ID}: ${message}`, mapErrorCode(200, message, verdict.kind), { status: embeddedClientStatus(message) ?? 200 })
       }
 
@@ -369,7 +370,7 @@ export function createTraeAdapter(deps) {
    *
    * @param {{ signal?: AbortSignal }} [options]
    */
-  async function listModels({ signal } = {}) {
+  async function loadModels({ signal } = {}) {
     let token
     try {
       if (accountPool !== undefined) {
@@ -416,7 +417,16 @@ export function createTraeAdapter(deps) {
     return deriveCheckinDeviceId(base, generation)
   }
 
-  return { provider: PROVIDER_ID, stream, listModels, refresh, checkinDeviceId }
+  let modelCatalog = FALLBACK_MODELS
+  async function listModels(options) {
+    modelCatalog = await loadModels(options)
+    return modelCatalog.filter(model => !isTraePlanRestricted(model))
+  }
+  function listAllModels() {
+    return modelCatalog.map(model => ({ ...model }))
+  }
+
+  return { provider: PROVIDER_ID, stream, listModels, listAllModels, refresh, checkinDeviceId }
 }
 
 /** @param {unknown} content */
