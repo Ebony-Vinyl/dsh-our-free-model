@@ -1,5 +1,16 @@
 # OFM 项目状态记忆
 
+## 2026-12-05 issue/PR 修复批次（本地）
+
+本批在 `release/fixes-20261205` 上按修复组 cherry-pick，基于 main `8ff3402f`；未包含 UI roster 大改（留在本地 `fix-ui-models-20261205`）。
+
+- 安装/加载：#1094/#1077/#1096/#1029 硬链接、#1080 LobsterAI 命名空间、#728 import 退避、#987 scoped 身份。
+- 更新/签到：#1083 update cadence + auto-checkin fail-closed；#1082 uninstall 清理。
+- 渠道：#990 30 分钟排队、#959/#994 ZCode 空 ack、#1055 TRAE 413/200K、#716 needsReauth、#1092 MiniMax tool name、#783/#849 Qoder 动态目录、Gemini 404/并发。
+- 模型：#1104 官方 GLM-5.4/Gemini 4 Carbon-Argon/Qwen4-Max；TRAE plan identity。
+- 安全：#947 部分（disclaimer v3、显式凭据发现、EAC 正文告知、隐私文档）；运营方政策/签名仍待。
+- 测试：全量 148/151；scoped-publish 已由 helper 修复、standalone-package 单跑通过、workbench-management 在干净 main 同样失败（Windows 引擎启动，既有）；关键套件与实机 standalone/desktop 通过。
+
 ## EAC GitHub 授权（2026-12-03，本地分支）
 
 修复 #1031、#1032、#1033、#1079 涉及的挂载路径、一次性换码和界面状态。贡献者套件 144/144 通过；本机 DSH 隔离 profile 配合本地 GitHub 替身验证了授权、限流恢复、换码响应丢失及状态核验失败。生产网关仍待部署。
