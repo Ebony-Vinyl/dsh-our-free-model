@@ -116,7 +116,8 @@ async function boot(name, failures, state) {
 test('the host retries the real dynamic import and mounts once after a transient missing package', async () => {
   const { ctx, summary } = await boot('recover', 1, 'ready')
   assert.equal(ctx.__packMounts, 1)
-  assert.deepEqual(summary.channels, { state: 'ready', error: '' })
+  assert.equal(summary.channels.state, 'ready')
+  assert.equal(summary.channels.error, '')
   assert.equal(requested.length, 2)
   assert.notEqual(requested[0], requested[1], 'a retry uses a fresh module URL after a rejected import')
   assert.equal(ctx.__logs.some(line => line.includes('free-channel pack unavailable')), false)
