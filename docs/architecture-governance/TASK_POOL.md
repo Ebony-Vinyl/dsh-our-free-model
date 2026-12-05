@@ -41,3 +41,6 @@
 | 23 | Gemini OAuth / gemini-web / 静态 API | 三个不同产品；禁止同名合并 |
 | 24 | 市场默认 registry 仍 legacy | native index 已签；切换是产品决策，`46e06d10` 只统一 locator |
 | 25 | 发布 manifest 未重签 | 治理分支改动 shipped 文件；发布批次需签名授权 |
+| 26 | 版本历史/回滚存在 legacy 与 native 两套语义；native `installation` 未接线 | Agent 实测确认：`production.mjs` 未提供 `installation`，`candidate.mjs` 因此不开 F08；默认入口只有 legacy。需要产品决策：是否切 native、如何让 F08 成为唯一恢复/安装入口 |
+| 27 | 渠道开关没有持久实体 | Agent 实测确认：`store` 的 `hiddenModelIds`/`visibilityPolicy` 是广告展示；candidate 只看 installed.enabled/账号。需要 `(packageId,providerId)` 级策略 + generation 防晚返回 |
+| 28 | expired 自动刷新依赖渠道 hook/adapter | 产品准入已修，但缺 hook 的渠道仍会在最终检查失败；需按渠道核验锁定制品的 `beforeRequest`/`refresh` 接线，不能宣称全部渠道可用 |

@@ -55,6 +55,9 @@
 | 浏览器半端共享页面 | `client.js`（生成物）与 `client/`（源码分片） | 独立端通过 `scripts/lib/standalone-shared-ui.mjs` 装配；禁止再复制一份页面实现 |
 | 旧渠道登录/额度 | `vendor/channel-pack/src/` | 与扩展仓 API3 包不是等价副本；同名不代表同协议 |
 | 市场 registry 默认地址 | `src/extensions.js` 与 `src/plugin-platform/sources/config.mjs` | 同一静态 locator 数据，只保留一个来源（迁移中） |
+| 查看市场版本历史 / 回滚 | legacy：`src/extensions.js` 的 `installedHistory`/`rollback`；native：`sources.versions` + `src/plugin-platform/install/index.mjs` 的 `history`/`rollback` | 两个协议域；页面只做投影适配，不复制安装状态；native 默认未接线 |
+| 渠道启用/停用 | 待产品确认（当前 `store` 的 `hiddenModelIds`/`visibilityPolicy` 是广告展示，不是渠道开关） | 需要 `(packageId, providerId)` 级持久策略 + 单一写入口；不得在 UI 另存一份 |
+| 过期账号自动刷新 | `product-models` 的 `canPrepareAccount` → `candidate` 的 `beforeRequest` → 渠道 `adapter.refresh` | 产品准入已修；能否刷新取决于渠道 hook/adapter 是否接通 |
 
 ## 不可合并的语义边界
 
