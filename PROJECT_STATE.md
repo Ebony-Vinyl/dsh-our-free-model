@@ -1,5 +1,11 @@
 # OFM 项目状态记忆
 
+## 2026-12-06 独立端前端产物一致性修复（待合并）
+
+- 使用现有 `node scripts/build-standalone-ui.mjs` 同步当前源码对应的 web 产物：删除 4 个过期分包、新增 2 个当前分包、同步 `app.js` 和 `assets.json`。业务源码、构建脚本、依赖锁文件、锁定 bundle、版本号和发布签名记录均未改动。
+- 本地验证：先复现 `build-standalone-ui.mjs --check` 的 4 个旧资源失败，生成后同一检查通过；`npm run typecheck:standalone` 及 9 个当前资源的清单、引用/依赖完整性检查通过，构建输入 Git blob 未改变。上游 CI 以本修复 PR 的 Checks 为准。
+- 验证范围为前端类型和构建产物一致性；真实浏览器业务操作未在本轮执行。
+
 ## 2026-12-05 issue/PR 修复批次（本地）
 
 本批在 `release/fixes-20261205` 上按修复组 cherry-pick，基于 main `8ff3402f`；未包含 UI roster 大改（留在本地 `fix-ui-models-20261205`）。
