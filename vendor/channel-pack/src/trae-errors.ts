@@ -37,6 +37,14 @@ export type TraeErrorKind =
   | 'server'
   /** 其他 4xx / 业务错误。 */
   | 'client'
+  | 'body-too-large'
+
+export function traeEmbeddedClientStatus(message: string): number | undefined {
+  if (/\bEntryTooBig\b|request entity too large|payload too large/i.test(message)) return 413
+  const match = /\b(?:http(?:\s+error)?|(?:error|status)\s*(?:code)?)\s*[:=]?\s*(4\d\d)\b/i.exec(message)
+  const status = Number(match?.[1])
+  return status >= 400 && status < 500 && status !== 408 && status !== 425 ? status : undefined
+}
 
 /**
  * 会话死亡标记。
@@ -79,6 +87,7 @@ const QUOTA_EXCEEDED_MARKERS: readonly string[] = ['4008', '"code":4008', 'quota
  */
 export function classifyTraeError(status: number, body: string): TraeErrorKind {
   const lower = body.toLowerCase()
+  if (status < 500 && (status === 413 || traeEmbeddedClientStatus(body) === 413)) return 'body-too-large'
 
   // 1. Plan 权益不足
   for (const marker of PLAN_LIMIT_MARKERS) {
@@ -131,7 +140,7 @@ export function classifyTraeError(status: number, body: string): TraeErrorKind {
  * 除 `none` 外的每一类都换号，对齐 Go 端 handler 的每个分支都以 `continue` 结尾。
  */
 export function shouldRotateTraeAccount(kind: TraeErrorKind): boolean {
-  return kind !== 'none'
+  return kind !== 'none' && kind !== 'body-too-large'
 }
 
 /**

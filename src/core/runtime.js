@@ -641,6 +641,7 @@ export function computeMembership(catalog, availabilitySnapshot, settings, visib
   const main = []
   const region = []
   for (const entry of usable) {
+    if (entry.needsReauth === true) continue
     if (isModelHidden(entry, settings, visibilityIndex)) continue
     const verdict = verdictOf(entry)
     if (verdict !== STATE.regionBlocked) main.push(entry.id)

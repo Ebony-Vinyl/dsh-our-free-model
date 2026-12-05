@@ -549,7 +549,7 @@ export function apply(ctx, config) {
   extensionHookRuntime = extensions
   const accountChannelRuntime = createAccountChannelBridge(ctx.llm, () => {
     if (!disposed) modelRuntime.syncAggregateCatalog()
-  })
+  }, () => ctx.accountPool?.listAllAccounts?.() ?? [])
   const modelRuntime = createModelRuntime({
     ...stores,
     logger,
@@ -1448,7 +1448,7 @@ export function apply(ctx, config) {
     }),
     // The absorbed channel pack's liveness, for the 白嫖接入 page: the page
     // renders its channel grid from this bit plus the pack's own RPC.
-    channels: () => channelPack,
+    channels: () => ({ ...channelPack, ...accountChannelRuntime.state() }),
     chanRelay: {
       status: chanRelayStatus,
       apply: async patch => {

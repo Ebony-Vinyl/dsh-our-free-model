@@ -374,6 +374,7 @@ export async function startStandalone({
       const main = []
       const region = []
       for (const entry of usable) {
+        if (entry.needsReauth === true) continue
         if (isModelHidden(entry, settings, visibility)) continue
         if (verdictOf(entry) !== STATE.regionBlocked) main.push(entry)
         else if (expose) region.push(entry)

@@ -124,18 +124,8 @@ export interface TraeProduct {
    */
   fallbackMaxOutputTokens?: number
   /**
-   * 是否启用 **Max 模式**（1M 上下文）。**默认开启**，显式设 `DSH_TRAE_MAX_MODE=0` 关闭。
-   *
-   * 默认开的原因（用户要求）：上下文应当用**最大的那一档**。开启后只有远端
-   * `display_config.max_mode === true` 的模型才会走 1M —— 未标记的模型即便
-   * 开关为开也仍走常规 `dev`(200K)，见 `TraeAdapter.maxModeFor`，所以开启
-   * 不会让任何模型失败。
-   *
-   * ⚠️ Max 会话向 1M 窗口里塞入远超常规的上下文，**计费倍率与常规会话不同**
-   * （远端按 `strategy=max` 单独计价）。需要省额度时设 `DSH_TRAE_MAX_MODE=0`。
-   *
-   * 与 `Trae2api-cn` 的 `TRAE_REMOTE_MAX_MODE` 同名（但那边默认 `0`，本插件
-   * 按用户要求改为默认开）。
+   * 是否启用 Max 路由。默认关闭，显式设 `DSH_TRAE_MAX_MODE=1` 开启；
+   * 开启后仍按 200K 总窗口与 32K 输出预算收敛。
    */
   maxMode?: boolean
   /**
@@ -273,15 +263,10 @@ function isTruthyFlag(raw: string | undefined): boolean {
 }
 
 /**
- * 解析 `DSH_TRAE_MAX_MODE`；**默认开启**（用户要求「上下文用最大的那一档」）。
- *
- * 只有显式假值（`0` / `false` / `no` / `off`）才关闭 —— 与
- * `isTruthyFlag` 的「默认关」语义相反，故单列一个函数，不要混用。
+ * 解析 `DSH_TRAE_MAX_MODE`；只有显式真值才启用 Max 路由。
  */
 function resolveMaxModeFlag(raw: string | undefined): boolean {
-  if (raw === undefined) return true
-  const value = raw.trim().toLowerCase()
-  return !(value === '0' || value === 'false' || value === 'no' || value === 'off')
+  return isTruthyFlag(raw)
 }
 
 /**

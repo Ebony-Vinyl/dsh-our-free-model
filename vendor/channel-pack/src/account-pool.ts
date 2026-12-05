@@ -666,6 +666,9 @@ export class AccountPool {
     const next = [...accounts]
     next[idx] = { ...next[idx], ...patch }
     await this.writeAccounts(next)
+    if (accounts[idx]?.refreshable !== next[idx]?.refreshable || accounts[idx]?.enabled !== next[idx]?.enabled) {
+      try { this.ctx.emit('llm/adapters-updated') } catch {}
+    }
   }
 
   /** 删除账号（同时清理凭据） */

@@ -49,8 +49,16 @@ export const DEFAULT_CREDENTIAL_REF = 'TRAE_ACCESS_TOKEN'
 /** The routing field default when a model declares no `function`. */
 export const DEFAULT_FUNCTION = 'solo_work_lite'
 
-/** The provider's hard output ceiling. */
-export const MAX_COMPLETION_TOKENS = 64_000
+/** Conservative output budget. */
+export const MAX_COMPLETION_TOKENS = 32_000
+export const MAX_CONTEXT_TOKENS = 200_000
+
+export function embeddedClientStatus(message) {
+  if (/\bEntryTooBig\b|request entity too large|payload too large/i.test(message)) return 413
+  const match = /\b(?:http(?:\s+error)?|(?:error|status)\s*(?:code)?)\s*[:=]?\s*(4\d\d)\b/i.exec(message)
+  const status = Number(match?.[1])
+  return status >= 400 && status < 500 && status !== 408 && status !== 425 ? status : undefined
+}
 
 /** Cooldown used for every limited kind. */
 export const COOLDOWN_FALLBACK_MS = 3_600_000
@@ -141,6 +149,7 @@ const SESSION_MARKERS = Object.freeze(['40100', '40101', 'token rejected', 'sess
  */
 export function classifyHttp(status, body) {
   const lower = body.toLowerCase()
+  if (status < 500 && (status === 413 || embeddedClientStatus(body) === 413)) return 'body-too-large'
   // 1. Plan entitlement: needs the word "plan" alongside the code, because `1005` alone is
   //    used for the allowance case too.
   for (const marker of PLAN_MARKERS) {
@@ -192,6 +201,8 @@ export function classifyInBandFrame(frame) {
   const code = frame?.code
   const message = frame?.message
   if (code === undefined || typeof message !== 'string' || message.length === 0) return undefined
+  const status = embeddedClientStatus(message)
+  if (status !== undefined) return { kind: status === 413 ? 'body-too-large' : 'client', rotatable: false }
   const numeric = typeof code === 'number' ? code : Number(code)
   const rotatable = Number.isFinite(numeric) && isRotatableStreamCode(numeric)
   if (numeric === 1005 || numeric === 4008) return { kind: 'quota-exceeded', rotatable }
@@ -206,7 +217,7 @@ export function classifyInBandFrame(frame) {
  * request, and returning early leaves other accounts idle.
  */
 export function shouldRotate(kind) {
-  return kind !== 'none'
+  return kind !== 'none' && kind !== 'body-too-large'
 }
 
 /** Only the kinds that mean "limited" cool down. */
@@ -215,6 +226,7 @@ export function recordsCooldown(kind) {
 }
 
 export function mapErrorCode(status, body, kind) {
+  if (kind === 'body-too-large' || (status < 500 && embeddedClientStatus(body) !== undefined)) return ACCOUNT_ERROR_CODES.INVALID_REQUEST
   if (kind === 'quota-exceeded' || kind === 'hard-plan' || kind === 'soft-rate') return ACCOUNT_ERROR_CODES.QUOTA_EXCEEDED
   if (kind === 'session-dead') return ACCOUNT_ERROR_CODES.AUTH
   if (status >= 500 || kind === 'server') return ACCOUNT_ERROR_CODES.SERVER
@@ -305,7 +317,7 @@ export function parseBatchModels(payload, { channels = DEFAULT_CHANNELS } = {}) 
       byId.set(id, {
         id,
         name: typeof row.display_name === 'string' ? row.display_name : id,
-        contextWindow: typeof row.context_window === 'number' ? row.context_window : 200_000,
+        contextWindow: typeof row.context_window === 'number' && row.context_window > 0 ? Math.min(row.context_window, MAX_CONTEXT_TOKENS) : MAX_CONTEXT_TOKENS,
         ...(typeof fn === 'string' ? { function: fn } : {}),
       })
     }

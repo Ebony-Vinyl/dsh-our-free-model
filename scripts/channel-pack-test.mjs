@@ -224,7 +224,7 @@ try {
     const { verifyGeminiManualRpc } = await import('./gemini-manual-rpc-test.mjs')
     await verifyGeminiManualRpc(call)
     const { verifyChannelCompatibility } = await import('./channel-compatibility-test.mjs')
-    await verifyChannelCompatibility({ adapters, outletState })
+    await verifyChannelCompatibility({ adapters, outletState, ctx })
     await verifySourceRegressions({ ctx, adapters, call, creds })
   }
   await verifyChannelCreditsRpc({ ctx, call, creds, adapters, outletState })

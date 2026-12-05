@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { ACCOUNT_CHANNEL_PROVIDERS, accountChannelCatalog, createAccountChannelBridge } from '../src/adapter.js'
+import { ACCOUNT_CHANNEL_PROVIDERS, accountChannelAuthState as channelAuthSnapshot, accountChannelCatalog, createAccountChannelBridge } from '../src/adapter.js'
 import { createModelRuntime, createRuntimeStores } from '../src/core/runtime.js'
 import { startForwardServer } from '../src/forward.js'
 
@@ -57,6 +57,26 @@ try {
   assert.equal(ACCOUNT_CHANNEL_PROVIDERS.length, 10)
   console.log('ok account metadata is whitelisted, capability-preserving and credential-free')
 
+  const expiredAccounts = [
+    { id: 'a', provider: 'trae', enabled: true, refreshable: false, credentialRef: 'private-reference', access_token: 'private-token' },
+    { id: 'b', provider: 'trae', enabled: true, refreshable: false },
+    ...['loomy', 'opencode', 'cline'].map(provider => ({ id: provider, provider, enabled: true, refreshable: false })),
+  ]
+  const dead = channelAuthSnapshot(expiredAccounts)
+  assert.deepEqual([...dead.needsReauth], ['trae'])
+  assert.deepEqual(Object.keys(dead.accounts[0]).sort(), ['enabled', 'id', 'needsReauth', 'provider'])
+  assert.ok(dead.accounts.filter(row => row.provider !== 'trae').every(row => row.needsReauth === false))
+  const authFixture = setup(async () => { throw new Error('unusable lane must not dispatch') })
+  authFixture.setRows([{ id: 'trae/model', needsReauth: dead.needsReauth.has('trae') }])
+  assert.equal(authFixture.runtime.catalog.find(row => row.id === 'account:trae/model').needsReauth, true)
+  assert.ok(!Object.values(authFixture.runtime.state().membership).flat().includes('account:trae/model'))
+  const partialAuth = channelAuthSnapshot(expiredAccounts.map(row => row.id === 'b' ? { ...row, refreshable: true } : row))
+  assert.equal(partialAuth.needsReauth.has('trae'), false)
+  authFixture.setRows([{ id: 'trae/model', needsReauth: partialAuth.needsReauth.has('trae') }])
+  assert.ok(Object.values(authFixture.runtime.state().membership).flat().includes('account:trae/model'))
+  assert.equal(channelAuthSnapshot(expiredAccounts.map(row => row.id === 'b' ? { ...row, enabled: false, refreshable: true } : row)).needsReauth.has('trae'), true)
+  console.log('ok #716: lane-wide OAuth reauth excludes dead accounts, keeps partial lanes and access-only channels routable')
+
   let listed = [], dispatched
   const host = createAccountChannelBridge({
     listModels: async provider => { listed.push(provider); return provider === 'qoder' ? [{ id: 'model-a', name: 'A', inputModalities: ['text', 'image'] }] : [] },
@@ -80,6 +100,25 @@ try {
   host.dispose()
   assert.equal(host.catalog().length, 0)
   console.log('ok host bridge dispatches the native provider exactly once without recursive OFM routing')
+
+  let oauthAccounts = [{ id: 'qoder-a', provider: 'qoder', enabled: true, refreshable: false }]
+  const oauthHost = createAccountChannelBridge({ listModels: async provider => provider === 'qoder' ? [{ id: 'model' }] : [] }, () => {}, () => oauthAccounts)
+  await oauthHost.refresh()
+  assert.equal(oauthHost.state().providers.qoder.needsReauth, true)
+  assert.equal(oauthHost.catalog()[0].needsReauth, true)
+  oauthAccounts = [...oauthAccounts, { id: 'qoder-b', provider: 'qoder', enabled: true, refreshable: true }]
+  await oauthHost.refresh()
+  assert.equal(oauthHost.catalog()[0].needsReauth, false)
+  oauthHost.dispose()
+  const refreshingHost = createAccountChannelBridge({ listModels: async provider => {
+    if (provider !== 'qoder') return []
+    oauthAccounts = [{ id: 'qoder-a', provider: 'qoder', enabled: true, refreshable: false }]
+    return [{ id: 'model' }]
+  } }, () => {}, () => oauthAccounts)
+  await refreshingHost.refresh()
+  assert.equal(refreshingHost.catalog()[0].needsReauth, true)
+  refreshingHost.dispose()
+  console.log('ok #716: DSH host bridge reads the account pool and clears lane reauth when one account recovers')
 
   const requests = []
   const fixture = setup(async (request, emit) => {
