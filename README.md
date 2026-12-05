@@ -192,7 +192,7 @@ npm run start:standalone
 - [路由](docs/features.md#路由)
 - [本地网关](docs/features.md#本地网关)
 - [插件中心](docs/features.md#插件中心)
-- [公告与升级](docs/features.md#公告与升级)
+- [公告与升级](docs/features.md#公告与升级)：自管安装默认每 6 小时检查更新一次，公告单独轮询。
 - [看板与界面](docs/features.md#看板与界面)
 
 ## 已知边界

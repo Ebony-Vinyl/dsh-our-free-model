@@ -1545,6 +1545,7 @@ export function apply(ctx, config) {
         pushUpdate(true)
         return result
       },
+      reschedule: syncAutomaticUpdateCheck,
       apply: applyUpgrade,
     },
     hotReload: () => {
@@ -1751,11 +1752,7 @@ export function apply(ctx, config) {
   }
 
   if (!managed) {
-    every(() => {
-      void feed.poll()
-      const hours = settings.get().updateCheckHours ?? 6
-      if (hours > 0) void updater.check().then(() => pushUpdate(false)).catch(() => {})
-    }, () => positiveOr(settings.get().feedPollMinutes, 30, 5) * 60_000)
+    every(() => { void feed.poll() }, () => positiveOr(settings.get().feedPollMinutes, 30, 5) * 60_000)
   }
   // Automatic availability probing is disabled by owner policy. This loop only
   // refreshes the listing and reads the egress; the interval keeps its setting
@@ -1786,19 +1783,34 @@ export function apply(ctx, config) {
         egressWarned = true
       })
   }, 120_000)
-  // The first update check waits for the boot refresh to settle, then runs once
-  // even when the periodic poll is disabled (hours === 0 means opt out fully).
-  // Managed installs check nothing — the pack that installed them decides.
+  // The first update check waits for boot. Later checks follow their own
+  // interval, measured from the last automatic attempt.
+  const firstUpdateCheckAt = performance.now() + 40_000
+  let lastAutomaticUpdateCheckAt
+  let automaticUpdateTimer
+  function syncAutomaticUpdateCheck() {
+    clearTimeout(automaticUpdateTimer)
+    const hours = settings.get().updateCheckHours ?? 6
+    if (managed || disposed || Number(hours) <= 0) return
+    const dueAt = lastAutomaticUpdateCheckAt === undefined ? firstUpdateCheckAt
+      : lastAutomaticUpdateCheckAt + positiveOr(hours, 6) * 3_600_000
+    // Node turns delays above its limit into a one-millisecond timer.
+    const delay = Math.min(0x7fffffff, Math.max(1, dueAt - performance.now()))
+    automaticUpdateTimer = setTimeout(() => {
+      if (disposed) return
+      const now = performance.now()
+      if (now >= dueAt) {
+        lastAutomaticUpdateCheckAt = now
+        void updater.check().then(() => pushUpdate(false)).catch(() => {})
+      }
+      syncAutomaticUpdateCheck()
+    }, delay)
+    automaticUpdateTimer.unref?.()
+  }
   ctx.effect(() => {
-    if (managed) return
-    const first = setTimeout(() => {
-      const hours = settings.get().updateCheckHours ?? 6
-      if (hours <= 0) return
-      void updater.check().then(() => pushUpdate(false)).catch(() => {})
-    }, 40_000)
-    first.unref?.()
-    return () => clearTimeout(first)
-  }, 'our-free-model: first update check')
+    syncAutomaticUpdateCheck()
+    return () => clearTimeout(automaticUpdateTimer)
+  }, 'our-free-model: automatic update check')
 
   // Keep the module-level "notified" marker in sync with the stored one so a
   // reload does not re-toast the same version.
@@ -2396,6 +2408,7 @@ export function createApiRoutes(deps) {
           deps.settings.value = current
           return send(500, { error: 'could not persist settings' })
         }
+        if (next.updateCheckHours !== current.updateCheckHours) deps.update?.reschedule?.()
         if (Object.keys(visibility).length > 0) deps.onVisibilityChanged?.()
         await deps.syncForward()
         await deps.syncRelay()
