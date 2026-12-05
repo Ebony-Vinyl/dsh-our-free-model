@@ -165,13 +165,23 @@ function statePort(file) {
   let values = new Map()
   try {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8'))
-    for (const [key, value] of Object.entries(raw.values ?? {})) values.set(key, value)
-  } catch { /* first boot */ }
-  const persist = () => {
+    if (!record(raw) || raw.version !== 1 || !record(raw.values)) throw new Error('invalid production state document')
+    for (const [key, row] of Object.entries(raw.values)) {
+      if (!record(row) || !Number.isSafeInteger(row.revision) || row.revision < 1 || !Object.hasOwn(row, 'value')) throw new Error('invalid production state row')
+      values.set(key, row)
+    }
+  } catch (cause) {
+    if (cause.code !== 'ENOENT') throw Object.assign(new Error('HOST_STATE_CORRUPT', { cause }), { code: 'HOST_STATE_CORRUPT' })
+  }
+  const persist = draft => {
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    const next = { version: 1, values: Object.fromEntries(values) }
+    const next = { version: 1, values: Object.fromEntries(draft) }
     const temp = `${file}.tmp`
-    fs.writeFileSync(temp, JSON.stringify(next), { mode: 0o600 }); fs.renameSync(temp, file)
+    try {
+      fs.writeFileSync(temp, JSON.stringify(next), { mode: 0o600 }); fs.renameSync(temp, file)
+    } finally {
+      try { fs.unlinkSync(temp) } catch {}
+    }
   }
   const leases = new Map()
   return {
@@ -179,7 +189,8 @@ function statePort(file) {
     async compareAndSwap(key, revision, value) {
       const id = String(key), row = values.get(id), current = row?.revision ?? 0
       if (current !== revision) { const error = new Error('HOST_STATE_REVISION_CONFLICT'); error.code = 'HOST_STATE_REVISION_CONFLICT'; throw error }
-      const next = { revision: current + 1, value: clone(value) }; values.set(id, next); persist(); return clone(next)
+      const next = { revision: current + 1, value: clone(value) }, draft = new Map(values)
+      draft.set(id, next); persist(draft); values = draft; return clone(next)
     },
     async withActionLease(key, operation) {
       const id = String(key); while (leases.has(id)) await leases.get(id)
