@@ -49072,9 +49072,9 @@ function buildEnvironmentSection(options) {
 }
 function isGitRepo(cwd) {
   try {
-    const { existsSync: existsSync11 } = __require("node:fs");
+    const { existsSync: existsSync10 } = __require("node:fs");
     const { join: join13 } = __require("node:path");
-    return existsSync11(join13(cwd, ".git"));
+    return existsSync10(join13(cwd, ".git"));
   } catch {
     return false;
   }
@@ -54171,7 +54171,7 @@ function isAllFailed(snapshot) {
 }
 
 // vendor/channel-pack/src/auto-checkin.ts
-import { existsSync as existsSync7, mkdirSync as mkdirSync5, readFileSync as readFileSync7, renameSync as renameSync5, writeFileSync as writeFileSync6 } from "node:fs";
+import { mkdirSync as mkdirSync5, readFileSync as readFileSync7, renameSync as renameSync5, writeFileSync as writeFileSync6 } from "node:fs";
 import { join as join7 } from "node:path";
 var AUTO_CHECKIN_FILE = "auto-checkin.json";
 var SCHEMA4 = "channel-pack/auto-checkin/v1";
@@ -54252,11 +54252,15 @@ var FileAutoCheckinStore = class {
   kind = "file";
   load() {
     try {
-      if (!existsSync7(this.path)) return { ...DEFAULT_AUTO_CHECKIN };
-      return sanitizeAutoCheckin(JSON.parse(readFileSync7(this.path, "utf-8")));
+      const raw = JSON.parse(readFileSync7(this.path, "utf-8"));
+      if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+        throw new Error("\u81EA\u52A8\u7B7E\u5230\u914D\u7F6E\u5FC5\u987B\u662F\u5BF9\u8C61");
+      }
+      return sanitizeAutoCheckin(raw);
     } catch (error) {
-      this.logger?.warn(`[channel-pack] \u8BFB\u53D6 ${this.path} \u5931\u8D25\uFF0C\u81EA\u52A8\u7B7E\u5230\u6309\u9ED8\u8BA4\u8BBE\u7F6E\uFF08\u5F00\u542F\uFF09\u5904\u7406: ${String(error)}`);
-      return { ...DEFAULT_AUTO_CHECKIN };
+      if (error?.code === "ENOENT") return { ...DEFAULT_AUTO_CHECKIN };
+      this.logger?.warn(`[channel-pack] \u8BFB\u53D6 ${this.path} \u5931\u8D25\uFF0C\u81EA\u52A8\u7B7E\u5230\u5DF2\u5173\u95ED: ${String(error)}`);
+      return { ...DEFAULT_AUTO_CHECKIN, enabled: false };
     }
   }
   async save(doc) {
@@ -57045,7 +57049,7 @@ import { homedir as homedir4 } from "node:os";
 import { join as join9 } from "node:path";
 
 // vendor/channel-pack/src/openai-gateway/auth.ts
-import { mkdirSync as mkdirSync6, readFileSync as readFileSync8, renameSync as renameSync6, writeFileSync as writeFileSync7, existsSync as existsSync8 } from "node:fs";
+import { mkdirSync as mkdirSync6, readFileSync as readFileSync8, renameSync as renameSync6, writeFileSync as writeFileSync7, existsSync as existsSync7 } from "node:fs";
 import { randomBytes as randomBytes9 } from "node:crypto";
 import { join as join8 } from "node:path";
 var KEY_FILE = "api-key";
@@ -57073,7 +57077,7 @@ function loadOrCreateApiKey(home, env = process.env) {
   try {
     renameSync6(temporary, path2);
   } catch (error) {
-    if (existsSync8(path2)) {
+    if (existsSync7(path2)) {
       const existing = readFileSync8(path2, "utf8").trim();
       if (KEY_PATTERN2.test(existing)) return { value: existing, fromEnv: false, path: path2 };
     }
@@ -58988,7 +58992,7 @@ function installLoopResume(ctx) {
 }
 
 // vendor/channel-pack/src/token-ledger-store.ts
-import { existsSync as existsSync9, mkdirSync as mkdirSync7, readFileSync as readFileSync9, renameSync as renameSync7, writeFileSync as writeFileSync8 } from "node:fs";
+import { existsSync as existsSync8, mkdirSync as mkdirSync7, readFileSync as readFileSync9, renameSync as renameSync7, writeFileSync as writeFileSync8 } from "node:fs";
 import { join as join10 } from "node:path";
 var TOKEN_LEDGER_FILE = "token-ledger.json";
 var TOKEN_LEDGER_DAYS = 90;
@@ -59038,7 +59042,7 @@ var FileLedgerStore = class {
   readFile() {
     const out = /* @__PURE__ */ new Map();
     try {
-      if (!existsSync9(this.path)) return out;
+      if (!existsSync8(this.path)) return out;
       const parsed = JSON.parse(readFileSync9(this.path, "utf-8"));
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return out;
       const record = parsed;
@@ -61170,7 +61174,7 @@ var GeminiAuth = class extends Service9 {
 
 // vendor/channel-pack/src/gemini-sigstore.ts
 import { createHash as createHash8 } from "node:crypto";
-import { existsSync as existsSync10, mkdirSync as mkdirSync8, readFileSync as readFileSync10, renameSync as renameSync8, writeFileSync as writeFileSync9 } from "node:fs";
+import { existsSync as existsSync9, mkdirSync as mkdirSync8, readFileSync as readFileSync10, renameSync as renameSync8, writeFileSync as writeFileSync9 } from "node:fs";
 import { dirname as dirname2, join as join11 } from "node:path";
 var GEMINI_SIG_FILE = "gemini-sigs.json";
 var GEMINI_SIG_MAX_ENTRIES = 2e3;
@@ -61293,7 +61297,7 @@ var GeminiSigStore = class {
     const out = /* @__PURE__ */ new Map();
     if (this.path === void 0) return out;
     try {
-      if (!existsSync10(this.path)) return out;
+      if (!existsSync9(this.path)) return out;
       const parsed = JSON.parse(readFileSync10(this.path, "utf-8"));
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return out;
       for (const [key, value] of Object.entries(parsed)) {
