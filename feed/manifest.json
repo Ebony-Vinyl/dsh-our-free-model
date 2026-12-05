@@ -1,7 +1,7 @@
 {
   "version": "2.9.3",
   "base": "../",
-  "publishedAt": "2026-12-05T09:10:11.051Z",
+  "publishedAt": "2026-12-05T13:06:04.178Z",
   "notes": "",
   "files": [
     {
@@ -16,8 +16,8 @@
     },
     {
       "path": "client.js",
-      "size": 888043,
-      "sha256": "48c6d10bae9e576ebceef30406d2aef2992ca6fcdfbf8dc164ff9ceadfb858f0"
+      "size": 936181,
+      "sha256": "5523671e1b8bf25050efd6144350e904fc4b2b2ab0bd5eb9a48acb0a8c86edf6"
     },
     {
       "path": "cordis.patch.yml",
@@ -216,8 +216,8 @@
     },
     {
       "path": "src/feed.js",
-      "size": 28013,
-      "sha256": "ff966c93f47c5c88d24dabfe4658ac22fcb5c6b824cd53b16a1002e7c1449c76"
+      "size": 30230,
+      "sha256": "9d8e6ca299606ac6093ac923ed62a0107a9227d6c05d0e3e640087c204d1faf8"
     },
     {
       "path": "src/forward.js",
@@ -651,8 +651,8 @@
     },
     {
       "path": "src/updater.js",
-      "size": 66077,
-      "sha256": "fd8a99a49c00055923656de2d9648eb7adcf6132fd7cf45f35ec0a76db7debf4"
+      "size": 66414,
+      "sha256": "b97865dcdc40975c34ed2b8a2489f38883391ee7a833e9d62a62ec20b8fe93b3"
     },
     {
       "path": "src/upstream.js",
@@ -715,5 +715,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "1OrEYjHKB/9lHj5d15qrZNL+aSc8ODUg0CcMH98gkquz811Sb5U4nBHDWsws+bw8dFFpTzZAvvG7JgCHxKhFAw=="
+  "signature": "uWFsAQMqnFFXeonlRzeESVw563UBeot+cR5ifLBnJ9Jh2U7pcQknbPHsoKgb5wybVFE45y8FNHJKl0N6oybWCw=="
 }
