@@ -51251,6 +51251,13 @@ function newGeminiRequestId(nowMs = Date.now()) {
   return `agent/${nowMs}/${randomBytes7(4).toString("hex")}`;
 }
 var GEMINI_UPSTREAM_FLASH = "gemini-3.8-flash";
+var GEMINI_WIRE_TIER = "tiered";
+var GEMINI_ALTERNATE_MODEL_IDS = [
+  "gemini-3-flash",
+  "gemini-2.5-flash",
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash-lite"
+];
 var GEMINI_BUDGET_LOW = 1e3;
 var GEMINI_BUDGET_MEDIUM = 4e3;
 var GEMINI_BUDGET_HIGH = 1e4;
@@ -51298,9 +51305,10 @@ function geminiCanonicalModelId(modelId) {
   return modelId;
 }
 function geminiModelSpec(modelId, effort) {
-  if (geminiCanonicalModelId(modelId) !== GEMINI_UPSTREAM_FLASH) {
+  const canonical = geminiCanonicalModelId(modelId);
+  if (canonical !== GEMINI_UPSTREAM_FLASH && !GEMINI_ALTERNATE_MODEL_IDS.includes(canonical)) {
     throw new LlmError15(
-      `gemini: \u6A21\u578B "${modelId}" \u4E0D\u5728\u672C provider \u76EE\u5F55\u4E2D\uFF08\u4EC5\u652F\u6301 ${GEMINI_UPSTREAM_FLASH}\uFF09`,
+      `gemini: \u6A21\u578B "${modelId}" \u4E0D\u5728\u672C provider \u76EE\u5F55\u4E2D\uFF08\u652F\u6301 ${GEMINI_UPSTREAM_FLASH}\u3001${GEMINI_ALTERNATE_MODEL_IDS.join("\u3001")}\uFF09`,
       "INVALID_REQUEST",
       // ⚠️ `status` 只落在 `LlmError.failure`（不是顶层属性），且网关的
       // `failureToOpenAiError` 两处都要读 —— 见 `openai-gateway/stream.ts`。
@@ -51309,7 +51317,7 @@ function geminiModelSpec(modelId, effort) {
   }
   const tier = geminiEffortToTier(effort);
   return {
-    upstream: `${GEMINI_UPSTREAM_FLASH}-${tier}`,
+    upstream: canonical === GEMINI_UPSTREAM_FLASH ? `${canonical}-${GEMINI_WIRE_TIER}` : canonical,
     tier,
     thinkingBudget: geminiThinkingBudget(tier),
     includeThoughts: true
@@ -53069,6 +53077,112 @@ async function persistGeminiProject(options) {
   }
 }
 
+// vendor/channel-pack/src/gemini-gate.ts
+var GEMINI_DEFAULT_MAX_CONCURRENT = 2;
+var GEMINI_MAX_CONCURRENT_ENV = "DSH_GEMINI_MAX_CONCURRENT";
+function resolveLimit() {
+  const raw = process.env[GEMINI_MAX_CONCURRENT_ENV];
+  const parsed = raw === void 0 || raw.trim() === "" ? Number.NaN : Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed >= 1 ? Math.trunc(parsed) : GEMINI_DEFAULT_MAX_CONCURRENT;
+}
+var StreamGate = class {
+  limit;
+  active = 0;
+  waiting = [];
+  constructor(limit = resolveLimit()) {
+    this.limit = Number.isFinite(limit) ? Math.max(1, Math.trunc(limit)) : GEMINI_DEFAULT_MAX_CONCURRENT;
+  }
+  get capacity() {
+    return this.limit;
+  }
+  get inFlight() {
+    return this.active;
+  }
+  async acquire(signal) {
+    signal?.throwIfAborted();
+    if (this.active < this.limit) {
+      this.active += 1;
+      return this.makeRelease();
+    }
+    await new Promise((resolve2, reject) => {
+      const waiter = () => {
+        signal?.removeEventListener("abort", abort);
+        resolve2();
+      };
+      const abort = () => {
+        const index = this.waiting.indexOf(waiter);
+        if (index >= 0) this.waiting.splice(index, 1);
+        signal?.removeEventListener("abort", abort);
+        reject(signal?.reason ?? new DOMException("gemini: stream aborted while queued", "AbortError"));
+      };
+      this.waiting.push(waiter);
+      signal?.addEventListener("abort", abort, { once: true });
+      if (signal?.aborted) abort();
+    });
+    return this.makeRelease();
+  }
+  makeRelease() {
+    let used = false;
+    return () => {
+      if (used) return;
+      used = true;
+      this.active -= 1;
+      const next = this.waiting.shift();
+      if (next !== void 0) {
+        this.active += 1;
+        next();
+      }
+    };
+  }
+};
+var geminiStreamGate = new StreamGate();
+
+// vendor/channel-pack/src/gemini-models.ts
+var GEMINI_FALLBACK_MODEL_IDS = GEMINI_ALTERNATE_MODEL_IDS;
+var GEMINI_MODEL_CHAIN_ENV = "DSH_GEMINI_MODEL_CHAIN";
+var GEMINI_MODEL_COOLDOWN_MS = 45e3;
+function isModelUnavailable(status, text) {
+  if (status === 404) return false;
+  if (status === 429 || status === 503) return true;
+  const lower = text.toLowerCase();
+  return lower.includes("no capacity available") || lower.includes("resource_exhausted");
+}
+var GeminiModelHealth = class {
+  constructor(cooldownMs = GEMINI_MODEL_COOLDOWN_MS) {
+    this.cooldownMs = cooldownMs;
+  }
+  until = /* @__PURE__ */ new Map();
+  penalise(id, now = Date.now()) {
+    this.until.set(id, now + this.cooldownMs);
+  }
+  clear(id) {
+    this.until.delete(id);
+  }
+  isCoolingDown(id, now = Date.now()) {
+    const at = this.until.get(id);
+    if (at === void 0) return false;
+    if (now >= at) {
+      this.until.delete(id);
+      return false;
+    }
+    return true;
+  }
+  cooling() {
+    const now = Date.now();
+    return [...this.until.entries()].filter(([, at]) => at > now).map(([id]) => id);
+  }
+};
+var geminiModelHealth = new GeminiModelHealth();
+function buildModelChain(preferred, health = geminiModelHealth, extra = []) {
+  const override = process.env[GEMINI_MODEL_CHAIN_ENV];
+  const chain = override !== void 0 && override.trim() !== "" ? override.split(",").map((id) => id.trim()).filter((id) => id !== "") : [...GEMINI_FALLBACK_MODEL_IDS];
+  const ordered = [...new Set([preferred, ...chain, ...extra].map(geminiCanonicalModelId).filter((id) => id !== ""))];
+  return [
+    ...ordered.filter((id) => !health.isCoolingDown(id)),
+    ...ordered.filter((id) => health.isCoolingDown(id))
+  ];
+}
+
 // vendor/channel-pack/src/gemini-adapter.ts
 var GEMINI_MAX_ROTATE = 3;
 var GEMINI_RATE_LIMIT_COOLDOWN_MS = 6e4;
@@ -53254,7 +53368,8 @@ var GeminiAdapter = class extends LlmAdapter8 {
     }
     let credential = await this.options.resolveCredential(options.model);
     if (credential === void 0 || isGeminiExpired(credential)) {
-      await this.options.refresh();
+      const refreshAccountId = credential !== void 0 && this.options.accountPool !== void 0 ? await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token).catch(() => "") : "";
+      await this.options.refresh(refreshAccountId === "" ? void 0 : refreshAccountId);
       credential = await this.options.resolveCredential(options.model);
     }
     if (credential === void 0 || credential.access_token === "") {
@@ -53263,7 +53378,10 @@ var GeminiAdapter = class extends LlmAdapter8 {
     const requested = options.reasoningEffort === void 0 ? void 0 : String(options.reasoningEffort);
     const declared = entry === void 0 ? void 0 : geminiReasoningInfo(entry);
     const effort = requested !== void 0 && declared?.efforts.some((item) => String(item.id) === requested) === true ? requested : void 0;
-    const spec = geminiModelSpec(options.model, effort);
+    const modelChain = buildModelChain(options.model, geminiModelHealth);
+    let modelCursor = 0;
+    let activeModel = modelChain[modelCursor] ?? geminiCanonicalModelId(options.model);
+    let spec = geminiModelSpec(activeModel, effort);
     const images = await this.collectInlineImages(options.messages, entry, options.model);
     const sessionLane = this.options.sessionLane ?? GEMINI_SESSION_LANE_INFER;
     const sigStore = this.options.sigStore;
@@ -53288,6 +53406,7 @@ var GeminiAdapter = class extends LlmAdapter8 {
       lastBaseSessionId = base;
       return sessionBumps.get(base) ?? 0;
     };
+    const releaseGate = await geminiStreamGate.acquire(options.signal);
     try {
       while (true) {
         let project = this.options.project;
@@ -53363,6 +53482,7 @@ var GeminiAdapter = class extends LlmAdapter8 {
         }
         response = await checkQueuedResponse(response);
         if (response.ok) {
+          geminiModelHealth.clear(activeModel);
           if (response.body === null) {
             throw new LlmError16("gemini: \u54CD\u5E94\u7F3A\u5C11 body", "EMPTY_RESPONSE");
           }
@@ -53383,6 +53503,14 @@ var GeminiAdapter = class extends LlmAdapter8 {
         const text = await response.text().catch(() => "");
         lastFailure = { status: response.status, text };
         const status = response.status;
+        if (status === 404) {
+          if (!endpointSwitched) {
+            endpointSwitched = true;
+            endpointIdx = endpointIdx === 0 ? 1 : 0;
+            continue;
+          }
+          throw this.classifyFailure(status, text);
+        }
         if (isGeminiSignatureError(text) && !droppedSignatures) {
           droppedSignatures = true;
           continue;
@@ -53394,10 +53522,25 @@ var GeminiAdapter = class extends LlmAdapter8 {
             continue;
           }
         }
-        const endpointFirst = status === 403 || status === 404 || status === 400 && isGeminiSwitchableText(text);
+        const endpointFirst = status === 403 || status === 400 && isGeminiSwitchableText(text);
         const quotaLike = status === 429 || status === 400 && isGeminiQuotaText(text);
         if (status === 400 && isGeminiContextOverflow(text)) {
           throw this.classifyFailure(status, text);
+        }
+        if (isModelUnavailable(status, text)) {
+          geminiModelHealth.penalise(activeModel);
+          if (modelCursor < modelChain.length - 1) {
+            modelCursor += 1;
+            activeModel = modelChain[modelCursor];
+            spec = geminiModelSpec(activeModel, effort);
+            endpointIdx = 0;
+            endpointSwitched = false;
+            droppedSignatures = false;
+            this.options.logger?.warn?.(
+              `gemini: ${status} on ${modelChain[modelCursor - 1]}, retrying with ${activeModel}`
+            );
+            continue;
+          }
         }
         if ((endpointFirst || status === 429) && !endpointSwitched) {
           endpointSwitched = true;
@@ -53428,6 +53571,9 @@ var GeminiAdapter = class extends LlmAdapter8 {
               tried.add(next.entry.id);
               currentAccountId = next.entry.id;
               credential = next.credential;
+              modelCursor = 0;
+              activeModel = modelChain[modelCursor];
+              spec = geminiModelSpec(activeModel, effort);
               endpointIdx = 0;
               endpointSwitched = false;
               droppedSignatures = false;
@@ -53446,6 +53592,7 @@ var GeminiAdapter = class extends LlmAdapter8 {
     } finally {
       await sigStore?.flush().catch(() => {
       });
+      releaseGate();
       void lastFailure;
     }
   }
@@ -62662,6 +62809,11 @@ function apply(ctx, config = {}) {
       if (available2) {
         reportLedgerAccount(GEMINI.id, available2.entry.id);
         return available2.credential;
+      }
+      const anyAccount = await pool.getAvailableAccount(GEMINI.id, "");
+      if (anyAccount) {
+        reportLedgerAccount(GEMINI.id, anyAccount.entry.id);
+        return anyAccount.credential;
       }
       const resolved = await ctx.credentials.resolve(credentialRef14(GEMINI.defaultCredentialRef));
       if (!resolved) return void 0;

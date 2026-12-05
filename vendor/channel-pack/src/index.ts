@@ -1045,6 +1045,11 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
         reportLedgerAccount(GEMINI.id, available.entry.id)
         return available.credential as unknown as GeminiCredential
       }
+      const anyAccount = await pool.getAvailableAccount(GEMINI.id, '')
+      if (anyAccount) {
+        reportLedgerAccount(GEMINI.id, anyAccount.entry.id)
+        return anyAccount.credential as unknown as GeminiCredential
+      }
       const resolved = await ctx.credentials.resolve(credentialRef(GEMINI.defaultCredentialRef))
       if (!resolved) return undefined
       try {
