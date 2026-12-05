@@ -46,6 +46,7 @@ import { Worker } from 'node:worker_threads'
 import { restrictPermissions } from './open-external.js'
 import { buildExtensionCatalog, extensionReplaces } from './catalog.js'
 import { compareVersions } from './semver.js'
+import { DEFAULT_EXTENSIONS_REPO, registryMirrors } from './registry-locators.js'
 import { createNativeRuntime, requireAdmission, readIndex } from './plugin-platform/dist/host.mjs'
 import { assertIdentityAllowed } from '../packages/plugin-sdk/src/index.mjs'
 import {
@@ -115,7 +116,7 @@ const HOOK_TIMEOUT_MS = {
 const AUTO_UPDATE_SOAK_MS = 2 * 60 * 60 * 1000
 
 /** The registry repo, and the only hosts an extension's code may download from. */
-const EXTENSIONS_REPO = process.env.OFM_EXTENSIONS_REPO ?? 'Ebony-Vinyl/ofm-extensions'
+const EXTENSIONS_REPO = process.env.OFM_EXTENSIONS_REPO ?? DEFAULT_EXTENSIONS_REPO
 const REGISTRY_HOSTS = new Set(['raw.githubusercontent.com', 'cdn.jsdelivr.net', 'gcore.jsdelivr.net', 'gh-proxy.com'])
 
 /**
@@ -136,12 +137,7 @@ export const PINNED_EXTENSIONS_PUBLIC_KEY = process.env.OFM_EXTENSIONS_PUBLIC_KE
 export function registrySources() {
   const override = process.env.OFM_EXTENSIONS_REGISTRY
   if (override !== undefined && override !== '') return [String(override)]
-  return [
-    `https://raw.githubusercontent.com/${EXTENSIONS_REPO}/main/registry.json`,
-    `https://cdn.jsdelivr.net/gh/${EXTENSIONS_REPO}@main/registry.json`,
-    `https://gcore.jsdelivr.net/gh/${EXTENSIONS_REPO}@main/registry.json`,
-    `https://gh-proxy.com/https://raw.githubusercontent.com/${EXTENSIONS_REPO}/main/registry.json`,
-  ]
+  return registryMirrors(EXTENSIONS_REPO).map(mirror => mirror.indexUrl)
 }
 
 /** The sibling `.sig` URL for one registry URL. */

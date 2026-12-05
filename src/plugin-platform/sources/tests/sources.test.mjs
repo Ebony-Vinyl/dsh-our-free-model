@@ -9,6 +9,8 @@ import crypto from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { openSources, officialSources, officialTrust, stableStringify } from '../index.mjs'
 import { sha256 } from '../security.mjs'
+import { parseSources } from '../config.mjs'
+import { DEFAULT_REGISTRY_URL, OFFICIAL_REGISTRY_MIRRORS } from '../../../registry-locators.js'
 import { minimalManifest } from '../../../../packages/plugin-sdk/src/vectors.mjs'
 
 const extensionsRoot = path.resolve(import.meta.dirname, '../../../../../ofm-extensions')
@@ -64,9 +66,44 @@ const codes = result => result.sources.flatMap(source => source.attempts.map(row
 test('default configuration uses official pinned Ed25519 authority and explicit legacy mirrors without environment bypass', { timeout: 10000 }, () => {
   assert.equal(officialSources()[0].id, 'official'); assert.equal(officialSources()[0].format, 'legacy')
   assert.equal(officialSources()[0].mirrors.length, 4)
+  assert.equal(officialSources()[0].mirrors[0].indexUrl, DEFAULT_REGISTRY_URL)
+  assert.deepEqual(officialSources()[0].mirrors.map(({ id, allowedUrls, ...mirror }) => mirror), OFFICIAL_REGISTRY_MIRRORS)
+  for (const mirror of officialSources()[0].mirrors) {
+    assert.deepEqual(mirror.allowedUrls, OFFICIAL_REGISTRY_MIRRORS.map(locator => locator.artifactBaseUrl))
+    assert.equal(mirror.signatureUrl, mirror.indexUrl.replace(/\.json$/, '.sig'))
+  }
   assert.equal(officialTrust().authorities[0].keys[0].spki, 'MCowBQYDK2VwAyEA7jxuBMdejAlGd9EnkxEpqKpAnxT8vr3sdVBFHxssy/U=')
   const value = { z: null, a: [1, { c: true, a: 'Chinese 汉字' }] }
   assert.equal(stableStringify(value), signingStringify(value))
+})
+
+test('legacy environment overrides cannot rewrite source defaults, signing authority or URL grants', () => {
+  const sources = officialSources(), trust = officialTrust()
+  const overrides = { OFM_EXTENSIONS_REGISTRY: 'https://unknown.example/registry.json', OFM_EXTENSIONS_REPO: 'unknown/registry', OFM_EXTENSIONS_PUBLIC_KEY: 'untrusted-key', OFM_EXTENSIONS_ALLOW_UNSIGNED: '1' }
+  const saved = Object.fromEntries(Object.keys(overrides).map(key => [key, process.env[key]]))
+  try {
+    Object.assign(process.env, overrides)
+    assert.deepEqual(officialSources(), sources)
+    assert.deepEqual(officialTrust(), trust)
+    const changed = officialSources()
+    changed[0].mirrors[0].indexUrl = overrides.OFM_EXTENSIONS_REGISTRY
+    assert.throws(() => parseSources(changed), checkCode('SOURCE_URL_DENIED'))
+    changed[0].mirrors[0].indexUrl = 'https://raw.githubusercontent.com/unknown/registry/main/registry.json'
+    assert.throws(() => parseSources(changed), checkCode('SOURCE_URL_DENIED'))
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  }
+})
+
+test('explicit source configuration cannot inherit the implicit official host grant', { timeout: 15000 }, async t => {
+  const h = await fixture(t)
+  const source = { ...h.source, id: 'official', authority: 'ofm-official' }
+  const catalog = await h.open({ sources: [source], grants: [], trust: officialTrust() })
+  assert.ok(codes(await catalog.refresh()).includes('SOURCE_NOT_APPROVED'))
+  assert.equal(h.hits.length, 0)
 })
 
 test('signed F06 native index resolves exact version and yields complete immutable bytes accepted by the real F06 verifier', { timeout: 15000 }, async t => {

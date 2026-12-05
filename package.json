@@ -82,6 +82,7 @@
     "src/recovery.js",
     "src/reload.js",
     "src/semver.js",
+    "src/registry-locators.js",
     "src/store.js",
     "src/extensions.js",
     "src/plugins.js",
