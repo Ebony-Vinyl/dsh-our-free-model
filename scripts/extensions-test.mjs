@@ -425,9 +425,18 @@ console.log('\n=== 7. disable and uninstall tear the lane down cleanly ===')
   check('the audit log names every action', audit.length >= 8, true)
   check('the audit lines are json', JSON.parse(audit.at(-1)).action, 'set-enabled')
   await extensions.uninstall('fixture-kilo')
+  // The same id may be reinstalled later; its stale config, secret and local
+  // storage must not survive the uninstall (docs/plugin-platform.md, §2).
+  const extensionRoot = path.join(runtimeDataDir, 'extensions')
+  const storageDir = path.join(extensionRoot, 'storage')
+  fs.mkdirSync(storageDir, { recursive: true })
+  fs.writeFileSync(path.join(storageDir, 'fixture-channel.json'), JSON.stringify({ probe: true }))
   await extensions.uninstall('fixture-channel')
   modelRuntime.syncExtensionCatalog()
   check('uninstall clears the lane', modelRuntime.catalog.some(row => row.channel === 'extension'), false)
+  check('uninstall clears the plugin config entry', JSON.parse(fs.readFileSync(path.join(extensionRoot, 'config.json'), 'utf8')).values['fixture-channel'], undefined)
+  check('uninstall clears the plugin secrets entry', JSON.parse(fs.readFileSync(path.join(extensionRoot, 'secrets.json'), 'utf8')).values['fixture-channel'], undefined)
+  check('uninstall deletes the plugin storage file', fs.existsSync(path.join(storageDir, 'fixture-channel.json')), false)
   check('the seeded kilo lane is back', modelRuntime.catalog.filter(row => row.channel === 'kilo').length, 1)
 }
 

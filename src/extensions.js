@@ -1130,6 +1130,14 @@ export function createExtensionRuntime({
     writeLock(lock)
     invalidatePageTokens(id)
     fs.rmSync(installDir(id), { recursive: true, force: true })
+    // Config and secrets live in shared stores keyed by plugin id; dropping
+    // only the package directory would let a reinstall read back old values
+    // (and old secrets) that the uninstall dialog promised to remove.
+    const configStore = readConfigStore()
+    if (configStore.values && delete configStore.values[id]) writeJson(configPath, configStore)
+    const secretStore = readSecrets()
+    if (secretStore.values && delete secretStore.values[id]) writeJson(secretsPath, secretStore)
+    fs.rmSync(storagePathFor(id), { force: true })
     audit('uninstall', id)
     await remount()
     onCatalogChanged()
