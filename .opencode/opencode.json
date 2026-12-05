@@ -1,0 +1,61 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "xingchiapi": {
+      "name": "xingchiapi",
+      "env": [
+        "XINGCHI_API_KEY"
+      ],
+      "package": "@opencode/ai/providers/openai/responses",
+      "settings": {
+        "baseURL": "https://api.xingchiapi.com/v1",
+        "apiKey": "{env:XINGCHI_API_KEY}",
+        "encoding": "none"
+      },
+      "models": {
+        "gpt-6.1-sol": {
+          "name": "GPT-6.1 Sol"
+        }
+      }
+    }
+  },
+  "agents": {
+    "github-review": {
+      "description": "Read-only Chinese PR reviewer for GitHub Actions",
+      "mode": "primary",
+      "system": "用中文检查当前仓库，只读取仓库文件并回答问题。不要修改文件、运行命令或访问外部网络。不要读取密钥、环境变量或 .git 内容。说明结论对应的文件，并明确区分代码检查与实际执行测试。",
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "read",
+          "resource": ".git/*",
+          "effect": "deny"
+        },
+        {
+          "action": "external_directory",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ]
+    }
+  }
+}

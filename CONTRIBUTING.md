@@ -62,6 +62,8 @@ CI 的首次运行可能需要维护者批准，`gh pr checks` 显示 no checks 
 
 ## CI 检查项
 
+PR 中文自动审查的启用、模型密钥、完整分析报告和验证方式见 [OpenCode PR 自动审查](docs/opencode-pr-review.md)。它只维护一条机器人评论，不能代替下面的代码检查和人工审查。
+
 | 检查 | 跑什么 | 谁负责 |
 | :--- | :--- | :--- |
 | `offline` | `test:contributor` | 贡献者 |

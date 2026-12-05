@@ -1,5 +1,11 @@
 # OFM 项目状态记忆
 
+## 2026-12-06 PR 自动审查配置（待上游启用）
+
+- 本轮范围仅为 GitHub PR 中文静态审查：完整文本差异分批分析、完整报告附件、同一 PR 更新机器人自己的单条评论；不改产品入口、锁定 bundle 或发布记录。
+- 实现位于 `.github/workflows/opencode-pr-review.yml`、`.github/scripts/opencode-pr-review*.mjs` 和 `.opencode/opencode.json`；离线测试已接入 `scripts/test-all.mjs` 的 `opencode-pr-review` 套件。
+- 本地验证：`node scripts/test-all.mjs --mode contributor --only opencode-pr-review` 的 21 项测试及工作流 `actionlint` 通过；无效 UTF-8 的新增回归已确认在修复前失败。真实模型调用、报告上传及 PR 评论仍待上游合并和配置 `XINGCHI_API_KEY` 后验证；密钥可由贡献者提供，须由上游 Secrets 管理员录入，详见 [启用说明](docs/opencode-pr-review.md)。
+
 ## 2026-12-05 issue/PR 修复批次（本地）
 
 本批在 `release/fixes-20261205` 上按修复组 cherry-pick，基于 main `8ff3402f`；未包含 UI roster 大改（留在本地 `fix-ui-models-20261205`）。

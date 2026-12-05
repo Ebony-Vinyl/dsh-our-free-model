@@ -34,6 +34,7 @@ const { mode, only } = options
 const releaseSuites = new Set(['manifest', 'legacy-payload', 'release', 'catalog', 'legacy-upgrade', 'engine-payload', 'desktop'])
 
 const suites = [
+  ['opencode-pr-review', '../.github/scripts/opencode-pr-review.test.mjs', []],
   ['manifest', 'build-manifest.mjs', ['--check']],
   // The shipped bundles (token-saver, o2a, core) and the engine parts must
   // match their sources; a stale src/o2a.js would make every suite below test
