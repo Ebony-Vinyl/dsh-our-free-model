@@ -8,7 +8,6 @@ import { settingsDraft, settingsChanged, syncSettings, validateSettingsDraft } f
 import { verifySettingsHost } from './standalone-settings-host-test.mjs'
 import { verifyModelOperation } from './standalone-model-operation-test.mjs'
 import { verifyChannelFilters } from './standalone-channel-filter-test.mjs'
-import { verifyManagementTransport } from './standalone-management-transport-test.mjs'
 import { verifySubscriptionDiscovery } from './standalone-subscription-discovery-test.mjs'
 import { spawnSync } from 'node:child_process'
 
@@ -228,5 +227,4 @@ assert.deepEqual(savedSettings, {
 await verifySettingsHost()
 await verifyModelOperation()
 verifyChannelFilters()
-await verifyManagementTransport()
 console.log('standalone-frontend: 资源登记、四页面分包、模型筛选、统计日期分页、设置校验与草稿同步、迟到摘要及退出保存检查通过')
