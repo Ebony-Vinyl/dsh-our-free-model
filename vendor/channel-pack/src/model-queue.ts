@@ -188,10 +188,10 @@ export function hasPricingHintText(text: string): boolean {
 /**
  * 单次排队等待的**封顶**（毫秒）。
  *
- * 保留上游常见的 60 秒 Retry-After；90 秒只用于限制异常大的单次等待。
+ * 尊重上游 Retry-After，单次等待最多 30 分钟。
  * 总等待预算和取消信号仍由调用方约束，排队状态由等待回调透出。
  */
-export const QUEUE_MAX_DELAY_MS = 90_000
+export const QUEUE_MAX_DELAY_MS = 30 * 60_000
 
 export const QUEUE_MAX_ATTEMPTS = 180
 

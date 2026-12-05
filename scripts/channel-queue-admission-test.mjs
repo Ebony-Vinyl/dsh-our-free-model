@@ -9,40 +9,54 @@ const collect = async iterable => {
 }
 
 async function verifyQueueWaits({ label, wrap, QueuedError, checkResponse, delay }) {
-  assert.equal(delay({ isQueued: true, retryAfterSeconds: 60 }), 60_000)
-  assert.equal(delay({ isQueued: true, retryAfterSeconds: 120 }), 90_000)
-  for (const prepared of [false, true]) {
-    for (const status of [200, 403]) {
-      let now = 0
-      let attempts = 0
-      const sleeps = []
-      const states = []
-      const adapter = wrap({ onQueueWait: state => states.push(state) }, () => {
-        const stream = async function* () {
-          if (++attempts === 1) {
-            const checked = await checkResponse(Response.json({ code: '10605', message: JSON.stringify({ isQueued: true }) }, {
-              status, headers: { 'retry-after': '60' },
-            }))
-            await checked.text()
-            assert.fail('queue response was accepted')
+  const deadlineMs = 30 * 60_000
+  for (const seconds of [60, 180, 1799, 1801]) {
+    const expectedWaitMs = Math.min(seconds * 1000, deadlineMs)
+    assert.equal(delay({ isQueued: true, retryAfterSeconds: seconds }), expectedWaitMs)
+    for (const field of ['retry_after_ms', 'retryAfterMs']) {
+      assert.equal(delay({ isQueued: true, [field]: seconds * 1000 }), expectedWaitMs)
+    }
+    for (const prepared of [false, true]) {
+      for (const status of [200, 403]) {
+        let now = 0
+        let attempts = 0
+        const sleeps = []
+        const states = []
+        const adapter = wrap({ onQueueWait: state => states.push(state) }, () => {
+          const stream = async function* () {
+            if (++attempts === 1) {
+              const checked = await checkResponse(Response.json({ code: '10605', message: JSON.stringify({ isQueued: true }) }, {
+                status, headers: { 'retry-after': String(seconds) },
+              }))
+              await checked.text()
+              assert.fail('queue response was accepted')
+            }
+            yield { type: 'text-delta', text: 'ok' }
           }
-          yield { type: 'text-delta', text: 'ok' }
+          return { stream, prepareCall: async () => ({ stream }) }
+        }, {
+          now: () => now,
+          sleep: async milliseconds => {
+            assert.equal(states.at(-1).retryAfterMs, milliseconds)
+            sleeps.push(milliseconds)
+            now += milliseconds
+          },
+        })
+        const call = prepared ? await adapter.prepareCall() : adapter
+        const result = collect(call.stream({ model: 'fixture-model' }))
+        if (seconds * 1000 >= deadlineMs) {
+          await assert.rejects(result, error => error.code === 'QUEUE')
+          assert.equal(attempts, 1)
+        } else {
+          assert.equal((await result)[0].text, 'ok')
+          assert.equal(attempts, 2)
         }
-        return { stream, prepareCall: async () => ({ stream }) }
-      }, {
-        now: () => now,
-        sleep: async milliseconds => {
-          assert.equal(states.at(-1).retryAfterMs, milliseconds)
-          sleeps.push(milliseconds)
-          now += milliseconds
-        },
-      })
-      const call = prepared ? await adapter.prepareCall() : adapter
-      assert.equal((await collect(call.stream({ model: 'fixture-model' })))[0].text, 'ok')
-      assert.deepEqual(sleeps, [60_000])
-      assert.equal(attempts, 2)
-      assert.equal(states[0].model, 'fixture-model')
-      assert.equal(states[0].attempt, 1)
+        assert.deepEqual(sleeps, [expectedWaitMs])
+        assert.equal(now, expectedWaitMs)
+        assert.equal(states[0].model, 'fixture-model')
+        assert.equal(states[0].attempt, 1)
+        assert.equal(states[0].queueInfo.isQueued, true)
+      }
     }
   }
   const controller = new AbortController()
@@ -50,26 +64,28 @@ async function verifyQueueWaits({ label, wrap, QueuedError, checkResponse, delay
   const cancelled = wrap({ onQueueWait: () => controller.abort(new Error('fixture queue cancelled')) }, () => ({
     async *stream() {
       cancelledAttempts++
-      throw new QueuedError('queued', { queueInfo: { isQueued: true }, retryAfterMs: 60_000 })
+      throw new QueuedError('queued', { queueInfo: { isQueued: true }, retryAfterMs: 180_000 })
     },
   }))
   await assert.rejects(collect(cancelled.stream({ model: 'fixture', signal: controller.signal })))
   assert.equal(cancelledAttempts, 1)
   let elapsed = 0
   let timeoutAttempts = 0
+  const waits = []
   const timed = wrap({}, () => ({
     async *stream() {
       timeoutAttempts++
-      throw new QueuedError('queued', { queueInfo: { isQueued: true }, retryAfterMs: 120_000 })
+      throw new QueuedError('queued', { queueInfo: { isQueued: true }, retryAfterMs: 181_000 })
     },
   }), { now: () => elapsed, sleep: async milliseconds => {
-    assert.equal(milliseconds, 90_000)
+    waits.push(milliseconds)
     elapsed += milliseconds
   } })
   await assert.rejects(collect(timed.stream({ model: 'fixture' })), error => error.code === 'QUEUE')
-  assert.equal(elapsed, 30 * 60_000)
-  assert.equal(timeoutAttempts, 20)
-  console.log(`ok  ${label}: Retry-After 60s, 90s cap, visible wait state, direct/prepared, cancellation and deadline`)
+  assert.equal(elapsed, deadlineMs)
+  assert.deepEqual(waits, [...Array(9).fill(181_000), 171_000])
+  assert.equal(timeoutAttempts, 10)
+  console.log(`ok  ${label}: Retry-After 60s/180s/near 30min, 30min cap, visible wait state, direct/prepared, cancellation and deadline`)
 }
 
 const anthropicResponse = (ack = false) => new Response([
@@ -175,27 +191,30 @@ export async function verifyNativeQueueAdmission() {
     wrap: (options, create, timing) => queue.withQueueRotation({ provider: 'fixture', options, create, timing }),
     QueuedError: errors.ModelQueuedError, checkResponse: signals.checkQueuedResponse, delay: signals.queueDelayMs,
   })
-  for (const header of [false, true]) {
-    const sleeps = []
-    const failure = new Error('fixture second dispatch')
-    let sent = 0
-    const adapter = qoder.createQoderAdapter({
-      fetch: async () => {
-        if (++sent > 1) throw failure
-        return Response.json({ code: '10605', message: JSON.stringify({ isQueued: true, ...(header ? {} : { retryAfterSeconds: 60 }) }) }, {
-          status: 403, headers: header ? { 'retry-after': '60' } : {},
-        })
-      },
-      credentials: { resolve: async () => ({ value: '{"access_token":"fixture"}' }) }, credentialRef: ref => ref,
-      encrypt: async () => ({ url: 'fixture:', headers: {}, body: '{}' }), sleep: async milliseconds => sleeps.push(milliseconds),
-    })
-    const iterator = adapter.stream({ model: 'qfmodel', messages: [] })
-    assert.deepEqual((await iterator.next()).value, { type: 'queue-wait', delayMs: 60_000 })
-    assert.deepEqual(sleeps, [], 'the queue state must be visible before waiting')
-    await assert.rejects(iterator.next(), error => error.cause === failure)
-    assert.deepEqual(sleeps, [60_000])
+  for (const seconds of [60, 180, 1799, 1801]) {
+    const expectedWaitMs = Math.min(seconds * 1000, 30 * 60_000)
+    for (const header of [false, true]) {
+      const sleeps = []
+      const failure = new Error('fixture second dispatch')
+      let sent = 0
+      const adapter = qoder.createQoderAdapter({
+        fetch: async () => {
+          if (++sent > 1) throw failure
+          return Response.json({ code: '10605', message: JSON.stringify({ isQueued: true, ...(header ? {} : { retryAfterSeconds: seconds }) }) }, {
+            status: 403, headers: header ? { 'retry-after': String(seconds) } : {},
+          })
+        },
+        credentials: { resolve: async () => ({ value: '{"access_token":"fixture"}' }) }, credentialRef: ref => ref,
+        encrypt: async () => ({ url: 'fixture:', headers: {}, body: '{}' }), sleep: async milliseconds => sleeps.push(milliseconds),
+      })
+      const iterator = adapter.stream({ model: 'qfmodel', messages: [] })
+      assert.deepEqual((await iterator.next()).value, { type: 'queue-wait', delayMs: expectedWaitMs })
+      assert.deepEqual(sleeps, [], 'the queue state must be visible before waiting')
+      await assert.rejects(iterator.next(), error => error.cause === failure)
+      assert.deepEqual(sleeps, [expectedWaitMs])
+    }
   }
-  console.log('ok  native Qoder HTTP: body/header Retry-After 60s, queue status before sleep, second dispatch after wait')
+  console.log('ok  native Qoder HTTP: body/header Retry-After 60s/180s/near 30min, 30min cap, queue status before sleep, second dispatch after wait')
   await verifyZcodeAdmission({
     label: 'native ZCode', isAcknowledgment: zcodeProduct.isEmptyAcknowledgment,
     create: ({ response, sent, marked }) => zcode.createZcodeAdapter({

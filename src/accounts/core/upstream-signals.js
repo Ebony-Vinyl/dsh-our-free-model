@@ -34,8 +34,8 @@ export const QUEUE_BUSINESS_CODES = Object.freeze(['10605'])
 /** Business codes that mean "allowance spent". `112` is the CN variant. */
 export const BILLING_BUSINESS_CODES = Object.freeze(['110', '112'])
 
-/** Honour a 60s Retry-After; cap anomalous single waits at 90s within the turn deadline. */
-export const QUEUE_MAX_DELAY_MS = 90_000
+/** Honour Retry-After up to 30 minutes within the turn deadline. */
+export const QUEUE_MAX_DELAY_MS = 30 * 60_000
 
 /** @param {unknown} code @returns {boolean} */
 export function isQueueCode(code) {
