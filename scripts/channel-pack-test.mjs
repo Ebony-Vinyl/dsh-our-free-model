@@ -98,6 +98,7 @@ const adapters = new Map()
 const writes = []
 const creds = new Map([['OPENCODE_ACCOUNT_EXISTING', { value: '{"api_key":"test-existing-key"}' }]])
 const services = {
+  lobsteraiAuth: Object.freeze({ plugin: 'dsh-codearts' }),
   profileContext: { home: scratch },
   credentials: {
     resolve: async ref => creds.get(ref),
@@ -140,8 +141,14 @@ fs.writeFileSync(path.join(scratch, 'channel-pack/state.json'), JSON.stringify(s
 try {
   const pack = await import(sourceMode ? '../vendor/channel-pack/src/index.ts' : '../vendor/channel-pack/pack.js')
   const { apply } = pack
+  const otherLobsteraiAuth = services.lobsteraiAuth
   apply(ctx, { disableOpencode: true, outlet })
   await new Promise(resolve => setImmediate(resolve))
+  assert.equal(services.lobsteraiAuth, otherLobsteraiAuth, 'OFM never replaces the other plugin\'s bare LobsterAI service')
+  assert.ok(services['our-free-model:lobsteraiAuth'], 'OFM registers its own namespaced LobsterAI service')
+  assert.notEqual(services['our-free-model:lobsteraiAuth'], otherLobsteraiAuth)
+  assert.equal(services['our-free-model:lobsteraiAuth'].product.id, 'lobsterai')
+  console.log('ok  #1080: OFM and another plugin retain separate LobsterAI authentication services')
   assert.equal(adapters.has('opencode'), false, 'disabled account provider is not registered')
   assert.equal(adapters.size, 10, 'all other account providers remain registered')
   verifyChannelImagePricing(adapters)

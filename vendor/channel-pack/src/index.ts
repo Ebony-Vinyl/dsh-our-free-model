@@ -356,7 +356,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // ===== LobsterAI (有道龙虾) 服务 =====
 
   // 而是本地回调 + authCode 换 token（见 src/lobsterai-oauth.ts）。
-  // 服务名由 LobsteraiAuth 依 product.id 派生，注册为 ctx.lobsteraiAuth。
+  // 服务名由 LobsteraiAuth 依 product.id 派生，注册为 ctx['our-free-model:lobsteraiAuth']。
   // 与其他 provider 一样不注册斜杠命令：入口在 Channel Pack 的 LobsterAI 面板。
   const lobsterai = new LobsteraiAuth(ctx)
   const lobsteraiAdapter = registerLobsteraiLlm(ctx, {
