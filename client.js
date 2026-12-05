@@ -150,6 +150,10 @@ window.__ModuleLoader__.load({
         'eac.cancelFailed': '无法确认取消登录，请稍后重试。',
         'eac.pillUnverified': '暂时无法核验',
         'eac.intro': 'EAC 渠道的对话在服务器侧校验授权：用 GitHub 登录，并给 {repo} 点一个 Star，即可解锁。登录在浏览器里完成，无需复制粘贴；取消 Star 后授权会自动失效。',
+        'eac.requestBodyNotice': '使用 EAC 协付渠道时，整形后的完整请求体会发送到 EAC 网关，包含提示词、上下文、工具结果与附件。网关运营方可以看到请求正文；其留存、训练使用和删除政策仍待运营方说明。',
+        'eac.requestBodyAck': '我理解 EAC 会看到请求正文',
+        'eac.requestBodyRecorded': '已在此浏览器记录知悉；此记录不会发送到网关。',
+        'eac.requestBodySaveFailed': '浏览器无法保存知悉记录，可稍后重试。',
         'eac.login': '使用 GitHub 登录',
         'eac.starting': '正在打开浏览器…',
         'eac.waiting': '已打开浏览器授权页；若没有自动打开，请手动访问下面的地址完成授权。完成后本页会自动确认。',
@@ -1320,6 +1324,10 @@ window.__ModuleLoader__.load({
         'eac.cancelFailed': 'Could not confirm cancellation. Please try again.',
         'eac.pillUnverified': 'Temporarily unable to verify',
         'eac.intro': 'EAC turns are checked server-side: sign in with GitHub and star {repo} to unlock them. The browser does the work — nothing to paste — and removing the star revokes access automatically.',
+        'eac.requestBodyNotice': 'The EAC shared lane sends the complete shaped request body to the EAC gateway, including prompts, context, tool results and attachments. The gateway operator can see the request body. Its retention, training-use and deletion policies still require an operator statement.',
+        'eac.requestBodyAck': 'I understand EAC can see the request body',
+        'eac.requestBodyRecorded': 'Acknowledged in this browser. This record is not sent to the gateway.',
+        'eac.requestBodySaveFailed': 'This browser could not save the acknowledgement. Please retry later.',
         'eac.login': 'Sign in with GitHub',
         'eac.starting': 'Opening the browser…',
         'eac.waiting': 'The authorization page is open; if the browser did not come up, visit the address below to finish. This page confirms automatically.',
@@ -5962,6 +5970,17 @@ window.__ModuleLoader__.load({
     function EacAuth(props) {
       const { t, auth, eacLogin } = props
       const { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel } = eacLogin
+      const bodyAckKey = `ofm.eac.body-ack:v1:${API}`
+      const [bodyAcknowledged, setBodyAcknowledged] = useState(() => {
+        try { return Number(localStorage.getItem(bodyAckKey)) > 0 } catch { return false }
+      })
+      const [bodyAckFailed, setBodyAckFailed] = useState(false)
+      const acknowledgeBody = () => {
+        try {
+          localStorage.setItem(bodyAckKey, String(Date.now()))
+          setBodyAcknowledged(true); setBodyAckFailed(false)
+        } catch { setBodyAckFailed(true) }
+      }
 
       if (auth === undefined) return h('p', { className: 'ofm_note' }, t('loading'))
       if (auth.available === false && !auth.unverified) return h('p', { className: 'ofm_note' }, t('eac.noLane'))
@@ -5971,6 +5990,12 @@ window.__ModuleLoader__.load({
           eacStatusBadges(auth, t),
           auth.required === true ? h(Pill, { tone: 'err' }, t('eac.pillRequired')) : h(Pill, null, auth.required === false ? t('eac.pillCompat') : t('eac.pillUnknown'))),
         h('p', { className: 'ofm_note' }, t('eac.intro').replace('{repo}', repo)),
+        h('div', { className: 'ofm_callout' },
+          h('p', { className: 'ofm_note' }, t('eac.requestBodyNotice')),
+          bodyAcknowledged
+            ? h('p', { className: 'ofm_note', role: 'status' }, t('eac.requestBodyRecorded'))
+            : h(Button, { kind: 'ghost', onClick: acknowledgeBody }, t('eac.requestBodyAck')),
+          bodyAckFailed ? h('p', { className: 'ofm_note', role: 'alert' }, t('eac.requestBodySaveFailed')) : null),
         auth.authorized === true
           ? h('div', { className: 'ofm_row' },
             h('span', { className: 'ofm_note' }, t('eac.loggedIn').replace('{login}', auth.login !== '' && auth.login !== undefined ? auth.login : '—').replace('{when}', ago(auth.lastCheck, t.locale))),

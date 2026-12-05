@@ -20,7 +20,7 @@ export const DISCLAIMER_EN = Object.freeze({
     {
       id: 'accounts',
       heading: 'You are responsible for your accounts and credentials',
-      body: 'This plugin stores only the credentials you actively import, on your own machine, and never uploads them to any server. Make sure your use of these accounts complies with the corresponding provider\'s terms and your local laws; any bans, charges, data risks, or other losses arising from that use are borne by you.',
+      body: 'Credential files are stored only on your machine. Calling models, checking quotas, or refreshing tokens sends authentication material to the corresponding provider you selected. Make sure your use of these accounts complies with the corresponding provider\'s terms and your local laws; any bans, charges, data risks, or other losses arising from that use are borne by you.',
     },
     {
       id: 'no-warranty',

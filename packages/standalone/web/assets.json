@@ -1,4 +1,5 @@
 [
+<<<<<<< HEAD
   "_ofm-shared-client-H23NIxBK.js",
   "app.css",
   "app.js",
@@ -7,5 +8,15 @@
   "settings-D0nW9QVx.js",
   "sliders-horizontal-CZBTlEU1.js",
   "usage-2txhEFJn.js",
+=======
+  "_ofm-shared-client-CrcA8Bs3.js",
+  "app.css",
+  "app.js",
+  "channels-CdhPtf24.js",
+  "models-C9PnwkVn.js",
+  "settings-CQs_NfWj.js",
+  "sliders-horizontal-VDz47Pta.js",
+  "usage-CAAHeKZx.js",
+>>>>>>> 3ec10003 (fix: clarify privacy boundaries and require explicit credential discovery)
   "visibility-data-BYDZhxet.js"
 ]

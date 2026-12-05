@@ -48,6 +48,12 @@ const persist = patch => { settings = { ...settings, ...patch } }
 const feedback = createFeedback({ settings: () => settings, persist })
 
 try {
+  await check('默认无收集器时本地拒绝登录，不发送请求', async () => {
+    const before = received.length
+    const disabled = createFeedback({ settings: () => ({}), persist() {} })
+    await assert.rejects(() => disabled.start(), error => error.statusCode === 503 && /反馈服务已关闭/.test(error.message))
+    assert.equal(received.length, before)
+  })
   await check('未登录时状态为未登录', () => {
     assert.deepEqual(feedback.status(), { signedIn: false, login: '' })
   })
@@ -122,12 +128,13 @@ try {
 
   await check('提交时把令牌放在 Authorization 头里', async () => {
     received.length = 0
-    const value = await feedback.submit({ kind: 'bug', title: '标题', detail: '正文', version: '2.8.2', platform: 'Win32', page: 'feedback' })
+    const value = await feedback.submit({ kind: 'bug', title: '标题', detail: '正文', version: '2.8.2', platform: 'Win32', page: 'feedback', credentials: { token: 'must-not-submit' }, logs: ['private-log'] })
     assert.equal(value.id, 'fb-1')
     const call = received.find(row => row.route === '/api/feedback')
     assert.equal(call.headers.authorization, 'Bearer local-token')
-    assert.equal(call.body.kind, 'bug')
-    assert.equal(call.body.title, '标题')
+    assert.deepEqual(call.body, { kind: 'bug', title: '标题', detail: '正文', version: '2.8.2', platform: 'Win32', page: 'feedback' })
+    assert.equal(JSON.stringify(call.body).includes('local-token'), false)
+    assert.equal(JSON.stringify(value).includes('local-token'), false)
   })
 
   await check('类型必须是 bug 或 wish', async () => {
