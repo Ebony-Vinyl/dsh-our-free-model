@@ -188,10 +188,9 @@ export function hasPricingHintText(text: string): boolean {
 /**
  * 单次排队等待的**封顶**（毫秒）。
  *
- * 用户要求：服务端给的排队时间 **< 10 秒按它的值**，**≥ 10 秒按 10 秒** ——
- * 避免一次阻塞 30 秒让 UI 长期停在「运行中」且无法区分「排队」与「卡死」。
+ * 遵守上游建议的等待时间（如 Qoder 的 60 秒），仅用 90 秒上限防止异常长的单次等待。
  */
-export const QUEUE_MAX_DELAY_MS = 10_000
+export const QUEUE_MAX_DELAY_MS = 90_000
 
 export const QUEUE_MAX_ATTEMPTS = 180
 
@@ -366,7 +365,7 @@ export async function checkQueuedResponse(response: Response): Promise<Response>
  * 算出本次排队该等多久（毫秒）；无法判定时返回 undefined（交调用方退避）。
  *
  * 取值优先序：`retry_after_ms` → `retryAfterMs` → `retryAfterSeconds × 1000`，
- * 命中即用并**封顶** {@link QUEUE_MAX_DELAY_MS}。
+ * 遵守命中的上游等待时间，超出 {@link QUEUE_MAX_DELAY_MS} 时按 90 秒计。
  *
  * ⚠️ **非法值一律忽略而不是当 0**：客户端 `W7c()` 对非有限/负值直接判 fail。
  * 当 0 会变成「立即重试」的忙循环，把机会瞬间烧掉。

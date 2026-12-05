@@ -514,8 +514,7 @@ export interface QoderAdapterOptions {
   /**
    * 注入的休眠实现（**测试用**）。
    *
-   * 排队重试要真等（最长 10s × 180 次），单测不能真睡 —— 注入后即可断言
-   * 「等了几次、每次多久」，并在毫秒级完成。
+   * 注入休眠后，单测可在毫秒级断言等待次数和时长，并覆盖单次等待上限与总期限。
    */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
 }

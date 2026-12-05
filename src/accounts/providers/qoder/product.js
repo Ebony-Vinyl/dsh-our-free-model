@@ -70,8 +70,8 @@ export const BILLING_CODES = Object.freeze(['110', '112'])
 /** How many queue attempts one turn may make. */
 export const QUEUE_MAX_ATTEMPTS = 180
 
-/** Cap on a single queue wait. */
-export const QUEUE_MAX_DELAY_MS = 10_000
+/** Honour upstream retry-after values such as Qoder's 60s; cap abnormally long waits. */
+export const QUEUE_MAX_DELAY_MS = 90_000
 
 /** Total time one turn may spend queueing. */
 export const QUEUE_DEADLINE_MS = 30 * 60_000

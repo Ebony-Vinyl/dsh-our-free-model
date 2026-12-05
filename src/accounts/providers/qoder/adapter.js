@@ -36,6 +36,7 @@ import {
   queueDelayMs,
   QUEUE_DEADLINE_MS,
   QUEUE_MAX_ATTEMPTS,
+  QUEUE_MAX_DELAY_MS,
   resolveEffort,
 } from './product.js'
 
@@ -283,7 +284,7 @@ export function createQoderAdapter(deps) {
    */
   async function* waitForQueue({ delayMs, signal }) {
     void 0
-    const wait = Math.min(delayMs ?? 1_000, 10_000)
+    const wait = Math.min(delayMs ?? 1_000, QUEUE_MAX_DELAY_MS)
     await sleep(wait, signal)
     // The caller's loop owns the counters; this generator exists so the wait is expressed in
     // the same stream-shaped flow as the rest of the turn.
