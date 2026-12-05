@@ -1,89 +1,45 @@
 name: build-windows
 
-# Windows 桌面壳的 NSIS 安装包：与 build-macos.yml 对等的官方 CI 构建。
-# 打 v* 标签时自动构建并发布到该标签对应的正式 Release（windows 端的
-# "最新产物"由此保证）；也可手动触发，填 releaseTag 即发布到指定 Release，
-# 留空则只出构件用于验证。安装包进入 Release 时同步改写 SHA256SUMS 里
-# 安装包那一行——桌面应用内更新以 SHA256SUMS 校验安装包。
-#
-# 与 build-macos 不同：仓库 vendor/magpie/engine.json 只记录 win32-x64，
-# Windows runner 直接使用随树分发的引擎二进制，无需构建 darwin 引擎。
-
+# Build only. release.yml owns release creation, checksums and publication.
 on:
   workflow_dispatch:
+  workflow_call:
     inputs:
-      releaseTag:
-        description: 发布安装包到哪个 Release（留空仅构建构件）
-        required: false
+      source_sha:
+        required: true
         type: string
-  push:
-    tags:
-      - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install dependencies
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: 安装锁定依赖并检查已提交的界面资源
         run: |
-          npm install
-          npm --prefix packages/standalone ci
-          node scripts/build-standalone-ui.mjs
+          npm ci --ignore-scripts
+          npm --prefix packages/standalone ci --ignore-scripts
+          node scripts/build-standalone-ui.mjs --check
           npm --prefix packages/desktop ci --ignore-scripts
-      - name: Build Windows NSIS installer
+      - name: 构建 Windows NSIS 安装包
         env:
           CI: true
         run: npm --prefix packages/desktop run build
-      - name: Upload installer artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - name: 按更新器要求整理安装包名称
+        shell: bash
+        run: node scripts/release-automation.mjs stage windows packages/desktop/src-tauri/target/release/bundle/nsis "$RUNNER_TEMP/ofm-windows"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ofm-desktop-windows
-          path: packages/desktop/src-tauri/target/release/bundle/nsis/*.exe
+          path: ${{ runner.temp }}/ofm-windows/*
           if-no-files-found: error
           retention-days: 7
-      - name: Publish installer as a release asset (tag builds or dispatched releaseTag)
-        if: startsWith(github.ref, 'refs/tags/') || inputs.releaseTag != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.releaseTag }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          exe=$(ls packages/desktop/src-tauri/target/release/bundle/nsis/*.exe | head -1)
-          version=$(node -p "require('./packages/desktop/package.json').version")
-          asset="Our.Free.Model_${version}_x64-setup.exe"
-          cp "$exe" "$asset"
-          sha=$(sha256sum "$asset" | awk '{print $1}')
-
-          # The bare plugin tarball is what README's manual install path points
-          # at (`file:./vendor/dsh-our-free-model-<version>.tgz`), so every tag
-          # build must ship it beside the installer. v2.9.1 and v2.9.2 went out
-          # without it because only the installer was uploaded here; the gap is
-          # invisible until someone follows the README on a fresh machine.
-          # `npm pack` on this tree produces the bare name with private:true —
-          # the scoped npm-channel artifact is a separate rename (publish-scoped).
-          tarball="dsh-our-free-model-${version}.tgz"
-          npm pack --silent --pack-destination . >/dev/null
-          test -f "$tarball"
-          tarball_sha=$(sha256sum "$tarball" | awk '{print $1}')
-
-          # 改写 SHA256SUMS：只替换安装包与 tarball 那两行，其余资产的哈希保持原样。
-          gh release download "$RELEASE_TAG" -p SHA256SUMS -O SHA256SUMS.prev || true
-          if [ -f SHA256SUMS.prev ]; then
-            grep -vE 'setup\.exe|dsh-our-free-model-.*\.tgz' SHA256SUMS.prev > SHA256SUMS || true
-            rm SHA256SUMS.prev
-          else
-            : > SHA256SUMS
-          fi
-          echo "$tarball_sha *$tarball" >> SHA256SUMS
-          echo "$sha *$asset" >> SHA256SUMS
-          gh release upload "$RELEASE_TAG" "$asset" "$tarball" SHA256SUMS --clobber
-          echo "published $asset ($sha) and $tarball ($tarball_sha) to $RELEASE_TAG"

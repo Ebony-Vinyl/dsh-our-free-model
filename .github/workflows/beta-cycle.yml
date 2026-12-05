@@ -1,0 +1,72 @@
+name: beta-cycle
+run-name: Beta 每日发行与稳定性投票检查
+
+on:
+  schedule:
+    - cron: '0 0 * * *' # 北京时间每天08:00准备一个beta
+    - cron: '15 * * * *' # 满24小时的投票，每小时复查
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 每日beta或投票晋升检查
+        required: true
+        type: choice
+        default: hourly
+        options: [daily, hourly]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-publication
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      action: ${{ steps.plan.outputs.action }}
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: 检查每日版本与实际稳定票比例
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BETA_CYCLE_MODE: ${{ inputs.mode || (github.event.schedule == '0 0 * * *' && 'daily' || 'hourly') }}
+        run: node scripts/beta-release.mjs plan
+
+  prepare:
+    needs: plan
+    if: needs.plan.outputs.action != 'none'
+    runs-on: ubuntu-latest
+    environment: release-signing
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: 用可信main脚本准备版本、签名并派发现有发行流程
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BETA_PLAN: ${{ needs.plan.outputs.plan }}
+          OFM_RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_MANIFEST_PRIVATE_KEY }}
+          OFM_RELEASE_PUSH_TOKEN: ${{ secrets.OFM_RELEASE_PUSH_TOKEN }}
+        run: node scripts/beta-release.mjs execute
