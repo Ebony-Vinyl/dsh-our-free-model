@@ -39,6 +39,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { compareVersions } from '../src/semver.js'
 import { parseManifest, signManifest, verifyManifestSignature, PINNED_MANIFEST_PUBLIC_KEY, MAX_FILES } from '../src/updater.js'
 import { publishedBytes } from './lib/published-bytes.mjs'
 
@@ -169,20 +170,7 @@ try { previous = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) } catch { /* 
 let previousIntegrity
 try { previousIntegrity = JSON.parse(fs.readFileSync(integrityPath, 'utf8')) } catch { /* first run */ }
 if (previous?.version !== undefined && !process.argv.includes('--force')) {
-  const rank = value => String(value).split(/[.\-]/).map(part => Number.isNaN(Number(part)) ? part : Number(part))
-  const after = (left, right) => {
-    // Compared segment by segment. The previous version of this test stringified
-    // the two arrays and compared the strings, which read 1.9.0 as newer than
-    // 1.10.0 and would have the release script refuse the day it needs it.
-    for (let index = 0; index < Math.max(left.length, right.length); index++) {
-      const a = left[index] ?? 0
-      const b = right[index] ?? 0
-      if (a === b) continue
-      return typeof a === 'number' && typeof b === 'number' ? a > b : String(a) > String(b)
-    }
-    return false
-  }
-  if (after(rank(previous.version), rank(pkg.version))) {
+  if (compareVersions(previous.version, pkg.version) > 0) {
     console.error(`refusing to downgrade the manifest from ${previous.version} to ${pkg.version} (use --force)`)
     process.exit(1)
   }
