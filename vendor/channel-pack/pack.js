@@ -27902,7 +27902,7 @@ function hasPricingHint(value) {
 function hasPricingHintText(text) {
   return /"pricing[_-]?url"\s*:/i.test(text);
 }
-var QUEUE_MAX_DELAY_MS = 1e4;
+var QUEUE_MAX_DELAY_MS = 9e4;
 var QUEUE_MAX_ATTEMPTS = 180;
 function readFiniteNumber(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : void 0;
@@ -28802,7 +28802,12 @@ function withQueueAccountRotation(provider, options, create, timing = {}) {
             }
           }
         }
-        await sleep4(Math.min(Math.max(100, error.retryAfterMs ?? 1e3), QUEUE_MAX_DELAY_MS, deadline - now()), signal);
+        const waitMs = Math.min(Math.max(100, error.retryAfterMs ?? 1e3), QUEUE_MAX_DELAY_MS, deadline - now());
+        try {
+          options.onQueueWait?.({ provider, model, attempt: attempts, retryAfterMs: waitMs, queueInfo: error.queueInfo });
+        } catch {
+        }
+        await sleep4(waitMs, signal);
       } finally {
         await requests.run(request, () => iterator.return?.());
       }
@@ -34784,6 +34789,7 @@ var QoderAdapter = class extends LlmAdapter2 {
           errorBody = void 0;
         }
         if (queueInfo !== void 0) {
+          if (qoderQueueDelayMs(queueInfo) === void 0) queueInfo.retry_after_ms = retryAfterMsFromResponse(response.headers);
           await retryQueuedRequest(queueInfo);
           continue;
         }
@@ -34838,7 +34844,9 @@ var QoderAdapter = class extends LlmAdapter2 {
         } catch (error) {
           if (error instanceof ModelQueuedError) {
             if (emittedAnyChunk) throw error;
-            await retryQueuedRequest(queueInfoOf(error));
+            const queueInfo = { ...queueInfoOf(error) };
+            if (qoderQueueDelayMs(queueInfo) === void 0) queueInfo.retry_after_ms = retryAfterMsFromResponse(response.headers);
+            await retryQueuedRequest(queueInfo);
             queued = true;
             break;
           }
@@ -34944,7 +34952,12 @@ var QoderAdapter = class extends LlmAdapter2 {
     const waitMs = qoderQueueDelayMs(queueInfo);
     const requestedWaitMs = Math.max(100, waitMs ?? 1e3);
     const remainingMs = Math.max(0, deadline - this.now());
-    await this.sleep(Math.min(requestedWaitMs, remainingMs), options.signal);
+    const delayMs = Math.min(requestedWaitMs, remainingMs);
+    try {
+      this.options.onQueueWait?.({ provider: this.product.id, model: options.model, attempt: attempts, retryAfterMs: delayMs, queueInfo: { ...queueInfo } });
+    } catch {
+    }
+    await this.sleep(delayMs, options.signal);
     if (isAborted(options.signal)) {
       throw new LlmError7("qoder: \u6392\u961F\u7B49\u5F85\u671F\u95F4\u8BF7\u6C42\u5DF2\u53D6\u6D88", "QUEUE");
     }
@@ -49266,7 +49279,7 @@ async function* iterateSseFrames(body, options = {}) {
         if (frame !== void 0) yield frame;
       }
     }
-    const tail = parseFrame(buffer);
+    const tail = parseFrame(buffer) ?? (options.allowJsonResponse && buffer.trimStart().startsWith("{") ? { data: buffer } : void 0);
     if (tail !== void 0) yield tail;
   } finally {
     signal?.removeEventListener("abort", onAbort);
@@ -49335,7 +49348,8 @@ async function* consumeAnthropicSse(body, options) {
   for await (const frame of iterateSseFrames(body, {
     signal: options.signal,
     ...options.idleTimeoutMs === void 0 ? {} : { idleTimeoutMs: options.idleTimeoutMs },
-    label: options.label
+    label: options.label,
+    allowJsonResponse: options.allowJsonResponse
   })) {
     const eventName = frame.event;
     if (frame.data.length === 0) continue;
@@ -49345,6 +49359,7 @@ async function* consumeAnthropicSse(body, options) {
     } catch {
       continue;
     }
+    options.onPayload?.(payload);
     throwIfModelQueued(payload);
     if (eventName === "error" || payload.type === "error") {
       const error = payload.error;
@@ -50121,46 +50136,29 @@ var ZcodeAdapter = class extends LlmAdapter7 {
         throw new LlmError14("zcode: \u4E0A\u6E38\u8BF7\u6C42\u672A\u53D1\u51FA\uFF08\u5185\u90E8\u72B6\u6001\u5F02\u5E38\uFF09", "SERVER");
       }
       if (response.body === null) {
-        if (quotaRound < this.product.quotaSwitchMax) {
-          const switched = await this.switchAccountOnQuota(options, tried, activeAccountId);
-          if (switched !== void 0) {
-            credential = switched.credential;
-            activeAccountId = switched.accountId;
-            continue;
-          }
-        }
-        throw new LlmError14(
-          zcodeEntitlementErrorMessage(options.model, tried.size),
-          "QUOTA_EXCEEDED"
-        );
+        throw new LlmError14("zcode: \u4E0A\u6E38\u6CA1\u6709\u8FD4\u56DE\u54CD\u5E94\u5185\u5BB9", EMPTY_RESPONSE_CODE2);
       }
-      let emitted = false;
-      const consumeStartedAt = Date.now();
+      let emptyAcknowledgment = false;
       try {
         for await (const chunk of consumeAnthropicSse(response.body, {
           label: "zcode",
           model: options.model,
           signal: controller.signal,
-          idleTimeoutMs: resolveStreamIdleTimeoutMs(this.product, quotaRound)
+          idleTimeoutMs: resolveStreamIdleTimeoutMs(this.product, quotaRound),
+          allowJsonResponse: true,
+          onPayload: (payload) => {
+            emptyAcknowledgment ||= isZcodeEmptyAcknowledgment(response.status, payload);
+          }
         })) {
-          emitted = true;
           yield chunk;
         }
       } catch (error) {
         if (timedOut()) throw timeoutError(error);
-        if (!emitted && isFastEntitlementMiss(error, Date.now() - consumeStartedAt)) {
-          if (quotaRound < this.product.quotaSwitchMax) {
-            const switched = await this.switchAccountOnQuota(options, tried, activeAccountId);
-            if (switched !== void 0) {
-              credential = switched.credential;
-              activeAccountId = switched.accountId;
-              continue;
-            }
-          }
+        if (emptyAcknowledgment && error instanceof LlmError14 && error.code === EMPTY_RESPONSE_CODE2) {
           throw new LlmError14(
-            zcodeEntitlementErrorMessage(options.model, tried.size),
+            `zcode: \u6A21\u578B "${options.model}" \u7684\u51C6\u5165\u672A\u5B8C\u6210\uFF08\u4E0A\u6E38\u4EC5\u8FD4\u56DE code:0 \u63A5\u6536\u786E\u8BA4\uFF0C\u6CA1\u6709\u6A21\u578B\u5185\u5BB9\u6216\u8DEF\u7531\u7ED3\u679C\uFF09\u3002\u8BF7\u68C0\u67E5\u6A21\u578B\u6743\u76CA\u6216\u6539\u7528\u5176\u5B83\u6A21\u578B\u3002`,
             "QUOTA_EXCEEDED",
-            { cause: error }
+            { status: response.status, cause: error }
           );
         }
         throw error;
@@ -50302,14 +50300,23 @@ var ZcodeAdapter = class extends LlmAdapter7 {
     this.captchaBrowser = void 0;
   }
 };
-function isFastEntitlementMiss(error, elapsedMs) {
-  if (!(error instanceof LlmError14)) return false;
-  if (error.code !== EMPTY_RESPONSE_CODE2) return false;
-  return elapsedMs < ZCODE_FAST_EMPTY_MS;
-}
-function zcodeEntitlementErrorMessage(model, attemptedAccounts) {
-  const tried = attemptedAccounts > 1 ? `\uFF1B\u5DF2\u5C1D\u8BD5 ${attemptedAccounts} \u4E2A\u8D26\u53F7` : "";
-  return `zcode: \u8D26\u53F7\u5728\u6A21\u578B "${model}" \u4E0A\u7684\u989D\u5EA6\u5DF2\u7528\u5C3D\u6216\u6CA1\u6709\u53EF\u7528\u6743\u76CA\uFF08\u4E0A\u6E38\u8FD4\u56DE 200 \u4F46\u6CA1\u6709\u4EFB\u4F55\u5185\u5BB9\uFF0C\u8BF7\u6C42\u672A\u9001\u8FBE\u6A21\u578B\uFF09${tried}\u3002\u8BF7\u7B49\u5F85\u514D\u8D39\u989D\u5EA6\u91CD\u7F6E\uFF08\u6309\u81EA\u7136\u65E5\u7ED3\u7B97\uFF09\u3001\u6539\u7528\u5176\u5B83\u6A21\u578B\uFF0C\u6216\u5728 Channel Pack \u7684 ZCode \u9762\u677F\u6DFB\u52A0\u8D26\u53F7\u3002`;
+function isZcodeEmptyAcknowledgment(status, body) {
+  if (status !== 200 || body === null || typeof body !== "object" || Array.isArray(body)) return false;
+  const record = body;
+  if (record.code !== 0 && record.code !== "0") return false;
+  const hasResult = (value) => {
+    if (value === null || value === void 0 || value === "") return false;
+    if (Array.isArray(value)) return value.some(hasResult);
+    if (typeof value === "object") {
+      return Object.entries(value).some(([key, child]) => {
+        if (["code", "status", "success", "request_id", "requestId", "trace_id", "traceId", "timestamp"].includes(key)) return false;
+        if (["msg", "message"].includes(key) && typeof child === "string") return false;
+        return hasResult(child);
+      });
+    }
+    return typeof value !== "string" || value.trim().length > 0;
+  };
+  return !hasResult(record);
 }
 async function defaultAdapterSleep(ms, signal) {
   if (ms <= 0) return;
@@ -50331,7 +50338,6 @@ async function defaultAdapterSleep(ms, signal) {
   });
 }
 var ZCODE_CONCURRENCY_CODE = "3009";
-var ZCODE_FAST_EMPTY_MS = 3e3;
 function isZcodeConcurrencyLimited(status, body) {
   if (status !== 429) {
     if (!body.includes(ZCODE_CONCURRENCY_CODE)) return false;
@@ -62261,6 +62267,9 @@ function apply(ctx, config = {}) {
     onQueueAccountSwitch: () => {
       ctx.logger?.info?.(`[channel-pack] ${QODER.displayName} \u6392\u961F\u65F6\u5DF2\u5C1D\u8BD5\u5207\u6362\u8D26\u53F7`);
     },
+    onQueueWait: (state) => {
+      ctx.logger?.info?.(`[channel-pack] ${QODER.displayName} \u6A21\u578B\u6392\u961F\u4E2D\uFF0C\u5C06\u7B49\u5F85 ${Math.ceil(state.retryAfterMs / 1e3)} \u79D2\u540E\u91CD\u8BD5\uFF08\u7B2C ${state.attempt} \u6B21\uFF09`);
+    },
     onQueueRotationFailure: (reason) => {
       ctx.logger?.warn?.(`[channel-pack] ${QODER.displayName} \u6392\u961F\u6362\u53F7\u5931\u8D25\uFF0C\u5C06\u7EE7\u7EED\u7B49\u5F85\u5E76\u91CD\u8BD5`);
       if (reason !== void 0) ctx.logger?.debug?.(`[channel-pack] ${QODER.id} queue rotation detail: ${String(reason)}`);
@@ -62308,6 +62317,9 @@ function apply(ctx, config = {}) {
     },
     onQueueAccountSwitch: () => {
       ctx.logger?.info?.(`[channel-pack] ${QODER_CN.displayName} \u6392\u961F\u65F6\u5DF2\u5C1D\u8BD5\u5207\u6362\u8D26\u53F7`);
+    },
+    onQueueWait: (state) => {
+      ctx.logger?.info?.(`[channel-pack] ${QODER_CN.displayName} \u6A21\u578B\u6392\u961F\u4E2D\uFF0C\u5C06\u7B49\u5F85 ${Math.ceil(state.retryAfterMs / 1e3)} \u79D2\u540E\u91CD\u8BD5\uFF08\u7B2C ${state.attempt} \u6B21\uFF09`);
     },
     onQueueRotationFailure: (reason) => {
       ctx.logger?.warn?.(`[channel-pack] ${QODER_CN.displayName} \u6392\u961F\u6362\u53F7\u5931\u8D25\uFF0C\u5C06\u7EE7\u7EED\u7B49\u5F85\u5E76\u91CD\u8BD5`);

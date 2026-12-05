@@ -21,6 +21,7 @@
 
 import { AccountError, ACCOUNT_ERROR_CODES } from '../../core/errors.js'
 import { CHUNK, flattenText, normalizeMessages, readSse, settleStream } from '../../core/wire.js'
+import { retryAfterMsFromHeaders } from '../../core/upstream-signals.js'
 import {
   buildInferPayload,
   classifyHttp,
@@ -36,6 +37,7 @@ import {
   queueDelayMs,
   QUEUE_DEADLINE_MS,
   QUEUE_MAX_ATTEMPTS,
+  QUEUE_MAX_DELAY_MS,
   resolveEffort,
 } from './product.js'
 
@@ -225,7 +227,7 @@ export function createQoderAdapter(deps) {
 
         if (kind === 'queue') {
           // Wait it out rather than surfacing it; the wrapper owns the budget.
-          yield* waitForQueue({ delayMs: queueDelayMs(body), signal })
+          yield* waitForQueue({ delayMs: queueDelayMs(body) ?? retryAfterMsFromHeaders(response.headers), signal })
           continue
         }
 
@@ -282,12 +284,11 @@ export function createQoderAdapter(deps) {
    * queue failure, so the user sees "still queued" rather than a hang.
    */
   async function* waitForQueue({ delayMs, signal }) {
-    void 0
-    const wait = Math.min(delayMs ?? 1_000, 10_000)
-    await sleep(wait, signal)
+    const wait = Math.min(Math.max(100, delayMs ?? 1_000), QUEUE_MAX_DELAY_MS)
     // The caller's loop owns the counters; this generator exists so the wait is expressed in
     // the same stream-shaped flow as the rest of the turn.
     yield { type: 'queue-wait', delayMs: wait }
+    await sleep(wait, signal)
   }
 
   /** Consume the decrypted stream. */

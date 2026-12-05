@@ -116,6 +116,24 @@ export function isQuotaExhausted(status, body) {
   return /exceed quota limit|quota (has been )?exhausted/i.test(body)
 }
 
+export function isEmptyAcknowledgment(status, body) {
+  if (status !== 200 || body === null || typeof body !== 'object' || Array.isArray(body)) return false
+  if (body.code !== 0 && body.code !== '0') return false
+  const hasResult = value => {
+    if (value === null || value === undefined || value === '') return false
+    if (Array.isArray(value)) return value.some(hasResult)
+    if (typeof value === 'object') {
+      return Object.entries(value).some(([key, child]) => {
+        if (['code', 'status', 'success', 'request_id', 'requestId', 'trace_id', 'traceId', 'timestamp'].includes(key)) return false
+        if (['msg', 'message'].includes(key) && typeof child === 'string') return false
+        return hasResult(child)
+      })
+    }
+    return typeof value !== 'string' || value.trim().length > 0
+  }
+  return !hasResult(body)
+}
+
 /**
  * Is this a captcha rejection?
  *

@@ -490,6 +490,9 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     onQueueAccountSwitch: () => {
       ctx.logger?.info?.(`[channel-pack] ${QODER.displayName} 排队时已尝试切换账号`)
     },
+    onQueueWait: state => {
+      ctx.logger?.info?.(`[channel-pack] ${QODER.displayName} 模型排队中，将等待 ${Math.ceil(state.retryAfterMs / 1000)} 秒后重试（第 ${state.attempt} 次）`)
+    },
     onQueueRotationFailure: reason => {
       ctx.logger?.warn?.(`[channel-pack] ${QODER.displayName} 排队换号失败，将继续等待并重试`)
       if (reason !== undefined) ctx.logger?.debug?.(`[channel-pack] ${QODER.id} queue rotation detail: ${String(reason)}`)
@@ -555,6 +558,9 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     },
     onQueueAccountSwitch: () => {
       ctx.logger?.info?.(`[channel-pack] ${QODER_CN.displayName} 排队时已尝试切换账号`)
+    },
+    onQueueWait: state => {
+      ctx.logger?.info?.(`[channel-pack] ${QODER_CN.displayName} 模型排队中，将等待 ${Math.ceil(state.retryAfterMs / 1000)} 秒后重试（第 ${state.attempt} 次）`)
     },
     onQueueRotationFailure: reason => {
       ctx.logger?.warn?.(`[channel-pack] ${QODER_CN.displayName} 排队换号失败，将继续等待并重试`)

@@ -62,6 +62,7 @@ import {
   queueDelayMs,
   type QueueInfo,
 } from './model-queue.js'
+import { retryAfterMsFromResponse } from './retry-after.js'
 
 /**
  * 本模块内使用的别名（`export { … as …
@@ -509,12 +510,13 @@ export interface QoderAdapterOptions {
   onQueueAccountSwitch?: () => void
   /** 排队换号失败时供宿主记录诊断日志。 */
   onQueueRotationFailure?: (reason: unknown) => void
+  onQueueWait?: (state: { provider: string; model: string; attempt: number; retryAfterMs: number; queueInfo: Readonly<Record<string, unknown>> }) => void
   /** 注入时钟，仅用于让超时/排队边界测试不必真实等待。 */
   now?: () => number
   /**
    * 注入的休眠实现（**测试用**）。
    *
-   * 排队重试要真等（最长 10s × 180 次），单测不能真睡 —— 注入后即可断言
+   * 排队重试要真等（单次最多 90s，另受总预算约束），单测不能真睡 —— 注入后即可断言
    * 「等了几次、每次多久」，并在毫秒级完成。
    */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
@@ -955,6 +957,7 @@ export class QoderAdapter extends LlmAdapter {
         try { errorBody = JSON.parse(errorText) } catch { errorBody = undefined }
 
         if (queueInfo !== undefined) {
+          if (qoderQueueDelayMs(queueInfo) === undefined) queueInfo.retry_after_ms = retryAfterMsFromResponse(response.headers)
           await retryQueuedRequest(queueInfo)
           continue
         }
@@ -1030,7 +1033,9 @@ export class QoderAdapter extends LlmAdapter {
           if (error instanceof ModelQueuedError) {
             // 已向下游发出片段后不能重放排队请求，避免重复正文或工具调用。
             if (emittedAnyChunk) throw error
-            await retryQueuedRequest(queueInfoOf(error))
+            const queueInfo = { ...queueInfoOf(error) }
+            if (qoderQueueDelayMs(queueInfo) === undefined) queueInfo.retry_after_ms = retryAfterMsFromResponse(response.headers)
+            await retryQueuedRequest(queueInfo)
             queued = true
             break
           }
@@ -1199,7 +1204,11 @@ export class QoderAdapter extends LlmAdapter {
     // 服务端给出 0 时保留极短间隔，避免不同机器上出现无间隔的忙循环。
     const requestedWaitMs = Math.max(100, waitMs ?? 1_000)
     const remainingMs = Math.max(0, deadline - this.now())
-    await this.sleep(Math.min(requestedWaitMs, remainingMs), options.signal)
+    const delayMs = Math.min(requestedWaitMs, remainingMs)
+    try {
+      this.options.onQueueWait?.({ provider: this.product.id, model: options.model, attempt: attempts, retryAfterMs: delayMs, queueInfo: { ...queueInfo } })
+    } catch {}
+    await this.sleep(delayMs, options.signal)
     // ⚠️ 这次检查**不是**上一次的重复：它检测的是「**等待期间**被中止」。
     // `AbortSignal.aborted` 是随时间的可变状态，但 TS 会静态窄化成字面量
     // `false` 而报「无重叠」—— 故经**不透明函数**读取，避免静态收窄掩盖

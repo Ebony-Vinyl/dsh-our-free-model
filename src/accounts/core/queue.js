@@ -29,12 +29,12 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { ACCOUNT_ERROR_CODES, AccountError, ModelQueuedError, SlotAbortedError } from './errors.js'
+import { QUEUE_MAX_DELAY_MS } from './upstream-signals.js'
 
 /** How many queue retries one turn may make before giving up. */
 export const QUEUE_MAX_ATTEMPTS = 180
 
-/** Cap on a single queue wait, so the UI cannot sit in "running" indefinitely. */
-export const QUEUE_MAX_DELAY_MS = 10_000
+export { QUEUE_MAX_DELAY_MS }
 
 /** Total time one turn may spend waiting in queues. */
 export const QUEUE_DEADLINE_MS = 30 * 60_000
@@ -461,6 +461,9 @@ export function withQueueRotation({ provider, options, create, timing = {} }) {
           QUEUE_MAX_DELAY_MS,
           deadline - now(),
         )
+        try {
+          options.onQueueWait?.({ provider, model, attempt: attempts, retryAfterMs: waitMs, queueInfo: error.queueInfo })
+        } catch {}
         await sleep(waitMs, signal)
       } finally {
         await turnStorage.run(turn, () => iterator.return?.())
