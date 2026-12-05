@@ -15,6 +15,7 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { testEnvironment } from './test-environment.mjs'
 
 const scriptsDir = fileURLToPath(new URL('.', import.meta.url))
 const options = { mode: 'all', only: null }
@@ -34,6 +35,7 @@ const { mode, only } = options
 const releaseSuites = new Set(['manifest', 'legacy-payload', 'release', 'catalog', 'legacy-upgrade', 'engine-payload', 'desktop'])
 
 const suites = [
+  ['runner-environment', 'test-runner-environment-test.mjs', []],
   ['manifest', 'build-manifest.mjs', ['--check']],
   // The shipped bundles (token-saver, o2a, core) and the engine parts must
   // match their sources; a stale src/o2a.js would make every suite below test
@@ -233,7 +235,7 @@ function runSuite(script, args, timeoutMs = SUITE_TIMEOUT_MS) {
       stdio: ['ignore', 'pipe', 'pipe'],
       // Offline suites mock Node fetch. The Bun protocol has its own loopback
       // tests; never let an existing mock accidentally send a live request.
-      env: { ...process.env, OUR_FREE_MODEL_FREE_TRANSPORT: 'node' },
+      env: testEnvironment(),
     })
     let stdout = ''
     let stderr = ''
