@@ -156,6 +156,8 @@ It defaults to `~/.our-free-model` and port 18900, has its own API key, and neve
 | Aggregate lane | The official endpoints of 77 providers | Your own API key |
 | Fallback chains | Any combination of the lanes above | Nothing extra |
 
+For the Qoder / Qoder CN account channels the model list is fetched live from the official `models.list` endpoint (30-minute cache, falling back to the bundled snapshot on failure), so newly published models appear without waiting for a plugin release.
+
 Free quota is granted unilaterally by upstream and can be rate-limited, priced or withdrawn. Kilo's free pool states on its model cards that prompts may be logged by the upstream provider and used to improve their services, so do not send sensitive content. The full destination list, triggers and local credential discovery paths are in [network and privacy boundaries](docs/privacy-and-network.md).
 
 ## Interface
