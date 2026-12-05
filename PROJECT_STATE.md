@@ -1,5 +1,13 @@
 # OFM 项目状态记忆
 
+## 架构治理基线（2026-12-06，本地隔离 worktree）
+
+- 基线：`origin/main` = `5a441a83`（2026-12-05）。
+- 本轮开发分支：`arch/dev-baseline-20261206`，worktree `D:\our free model\.ofm-arch-dev`；扩展仓基线 `568d634`，分支 `arch/ext-dev-baseline-20261206`，worktree `D:\our free model\.ofm-ext-dev`。
+- 基线验证：`node scripts/test-all.mjs --mode contributor` = 149/151；失败项 `workbench-management`（engine/start 500）与 `standalone-package`（Windows ACL 启动预算超时），均为基线既有问题。
+- 历史治理分支 `refactor/ofm-architecture-entropy`（`cbd7c917`）与 main 双向分叉，只作实现参考；其 PASS 不自动适用于本基线。
+- 治理入口与任务池见 [docs/architecture-governance](docs/architecture-governance/README.md)；本目录所有提交仅保留在本地，未 push。
+
 ## 2026-12-05 issue/PR 修复批次（本地）
 
 本批在 `release/fixes-20261205` 上按修复组 cherry-pick，基于 main `8ff3402f`；未包含 UI roster 大改（留在本地 `fix-ui-models-20261205`）。
