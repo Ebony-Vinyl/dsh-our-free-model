@@ -73,7 +73,7 @@ export class FreeModelAdapter {
   providerRetryPolicy() {
     return Object.freeze({
       mode: 'normal',
-      maxRetries: 2,
+      maxRetries: 1,
       // A regional refusal is a property of the egress, not a transient fault;
       // retrying it only spends quota. It is deliberately absent here. So is
       // RATE_LIMIT: this lane's 429 carries a *growing* retry-after, and the two
@@ -100,12 +100,7 @@ export class FreeModelAdapter {
    * @returns {typeof FALLBACK_IMAGE_PRICING} 视觉 Token 估算，不是厂商真实消耗。
    */
   imageRequestPricing(_provider, _model) {
-    try {
-      return FALLBACK_IMAGE_PRICING
-    } catch (_) {
-      // Defensive fallback: never let this method be "not a function".
-      return Object.freeze({ vision: false, input: 0, output: 0 })
-    }
+    return FALLBACK_IMAGE_PRICING
   }
 
   /** Models this route advertises right now. */
@@ -131,7 +126,7 @@ export class FreeModelAdapter {
         provider,
         id: baseModelId(model),
         name: baseModelId(model),
-        context: { contextWindow: 131072 },
+        context: { contextWindow: 1048576 },
         defaultMaxTokens: 8192,
       }
     }
