@@ -1511,7 +1511,11 @@ function fixtureUpdater(pkg, data, runningVersion = OLD, processEpoch) {
   })
 }
 
-await checkAsync('a verified same-version content update is available and installs after safe restart-required activation (issue #602)', async () => {
+await checkAsync('a re-signed same-version manifest is not an update offer and cannot be applied', async () => {
+  /* The repo's main branch is the live update source, so "same version, new
+     hashes" used to mean every push silently shipped to every self-managed
+     install. Availability is version order only now, and apply() refuses an
+     equal version so a direct API call cannot bypass that. */
   const pkg = makePackage(OLD)
   const data = makeDataDir()
   const files = { ...newFiles, 'package.json': JSON.stringify({ name: 'fake', version: OLD }), 'index.js': "export const v = 'same-version content update'\n" }
@@ -1520,18 +1524,14 @@ await checkAsync('a verified same-version content update is available and instal
   const fixture = snapshotFetch({ manifest, files })
   const updater = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}), fetchImpl: fixture.fetchImpl, defaultSources: [rawSnapshot], manifestPublicKey: TEST_PUBLIC_KEY })
   try {
-    assert.equal((await updater.check()).available, true)
-    assert.equal(updater.status().available, true)
-    const result = await updater.apply({ activate: async () => ({ ok: false, restored: true, restartRequired: true, error: 'safe restart' }) })
-    assert.equal(result.restartRequired, true)
-    assert.equal(result.activated, false)
-    assert.equal(updaterVersion(pkg), OLD, 'version remains stable while bytes advance')
-    assert.match(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), /same-version content update/)
-    assert.equal(updater.status().restartRequired, true)
+    assert.equal((await updater.check()).available, false, 'same version is never offered as an update')
     assert.equal(updater.status().available, false)
-    const restarted = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, processEpoch: 'next-process', settings: () => ({}), fetchImpl: fixture.fetchImpl, defaultSources: [rawSnapshot], manifestPublicKey: TEST_PUBLIC_KEY })
-    const activeAfterRestart = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, processEpoch: 'next-process', settings: () => ({}), fetchImpl: fixture.fetchImpl, defaultSources: [rawSnapshot], manifestPublicKey: TEST_PUBLIC_KEY })
-    assert.equal(activeAfterRestart.status().restartRequired, false, 'a new host process makes the installed bytes current')
+    await assert.rejects(
+      () => updater.apply({ activate: async () => ({ ok: true, version: OLD }) }),
+      /already installed; bump the version/,
+    )
+    assert.equal(updaterVersion(pkg), OLD)
+    assert.doesNotMatch(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), /same-version content update/)
   } finally { fs.rmSync(pkg, { recursive: true, force: true }); fs.rmSync(data, { recursive: true, force: true }) }
 })
 

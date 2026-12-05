@@ -452,6 +452,12 @@ window.__ModuleLoader__.load({
         'nav.tab.eac': 'EAC 模型',
         'nav.tab.channels': 'EAC router',
         'nav.tab.picks': '推荐项目',
+        'nav.group.models': '模型',
+        'nav.group.channels': '渠道',
+        'nav.group.tuning': '调优',
+        'nav.group.ops': '运维',
+        'nav.group.about': '关于',
+        'nav.menu': '导航',
         'star.cta': '点个 Star',
         'star.title': '在 GitHub 上给本仓库点 Star',
         'picks.title': '推荐项目',
@@ -812,6 +818,7 @@ window.__ModuleLoader__.load({
         'gw.portNote': '端口可用环境变量 DSH_OPENAI_GATEWAY_PORT 调整。',
         'gw.relayTitle': '局域网转发（本插件中继）',
         'gw.relayHint': '把网关再暴露到一个可选的地址与端口：调用方用下面的中继密钥，网关自身只监听本机。',
+        'gw.relayUnavailable': '当前宿主没有提供转发接口（/chan-gateway），局域网转发暂不可配置。',
         'gw.relaySwitch': '启用局域网转发',
         'gw.relayBind': '监听地址',
         'gw.bindLocal': '仅本机（127.0.0.1）',
@@ -1572,6 +1579,12 @@ window.__ModuleLoader__.load({
         'nav.tab.eac': 'EAC models',
         'nav.tab.channels': 'EAC router',
         'nav.tab.picks': 'Picks',
+        'nav.group.models': 'Models',
+        'nav.group.channels': 'Channels',
+        'nav.group.tuning': 'Tuning',
+        'nav.group.ops': 'Operations',
+        'nav.group.about': 'About',
+        'nav.menu': 'Navigation',
         'star.cta': 'Star',
         'star.title': 'Star this repository on GitHub',
         'picks.title': 'Recommended projects',
@@ -1931,6 +1944,7 @@ window.__ModuleLoader__.load({
         'gw.portNote': 'The port can be moved with the DSH_OPENAI_GATEWAY_PORT environment variable.',
         'gw.relayTitle': 'LAN relay (this plugin\'s)',
         'gw.relayHint': 'Re-expose the gateway on an address and port you choose: callers use the relay key below, and the gateway itself stays on the loopback.',
+        'gw.relayUnavailable': 'This host does not expose the relay route (/chan-gateway), so the LAN relay cannot be configured here.',
         'gw.relaySwitch': 'Enable LAN relay',
         'gw.relayBind': 'Bind address',
         'gw.bindLocal': 'This machine only (127.0.0.1)',
@@ -2685,6 +2699,12 @@ window.__ModuleLoader__.load({
         'toast.annTitle': 'Новое объявление',
         'toast.updateTitle': 'Доступно обновление плагина',
         'toast.updateBody': 'Вышла версия {latest} (установлена {current}). Обновление — на странице настроек.',
+        'nav.menu': 'Разделы',
+        'nav.group.models': 'Модели',
+        'nav.group.channels': 'Каналы',
+        'nav.group.tuning': 'Настройка',
+        'nav.group.ops': 'Эксплуатация',
+        'nav.group.about': 'О плагине',
         'nav.tab.free': 'Бесплатные модели',
         'nav.tab.eac': 'Модели EAC',
         'nav.tab.channels': 'Каналы EAC',
@@ -3048,6 +3068,7 @@ window.__ModuleLoader__.load({
         'gw.portNote': 'Порт можно изменить переменной окружения DSH_OPENAI_GATEWAY_PORT.',
         'gw.relayTitle': 'LAN-релей (этого плагина)',
         'gw.relayHint': 'Открыть шлюз заново на выбранном адресе и порту: клиенты используют ключ релея ниже, а сам шлюз остаётся на loopback.',
+        'gw.relayUnavailable': 'Этот хост не предоставляет маршрут релея (/chan-gateway), поэтому LAN-релей здесь настроить нельзя.',
         'gw.relaySwitch': 'Включить LAN-релей',
         'gw.relayBind': 'Адрес привязки',
         'gw.bindLocal': 'Только эта машина (127.0.0.1)',
@@ -3981,7 +4002,7 @@ window.__ModuleLoader__.load({
 /* hover：kinetic tension —— 位移压浅(-1px)，去掉外投影，靠边色提亮+高光增强传递"浮起" */
 .ofm_root .ofm_card:hover{
   transform: translateY(-1px) !important;
-  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 58%, var(--dsw-alias-border-l2)) !important;
+  border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 40%, var(--dsw-alias-border-l2)) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 11%), inset 0 -12px 24px -16px rgb(0 0 0 / 10%) !important;
 }
 
@@ -4296,7 +4317,7 @@ window.__ModuleLoader__.load({
 }
 .ofm_root .ofm_stat:hover,
 .ofm_root .ofm_kvc:hover{
-  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 38%, var(--dsw-alias-border-l1)) !important;
+  border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 30%, var(--dsw-alias-border-l1)) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 7%) !important;
   transform: translateY(-1px) !important;
 }
@@ -4446,7 +4467,6 @@ window.__ModuleLoader__.load({
 @media (prefers-reduced-motion:reduce){.ofm_recocard,.ofm_recostar,.ofm_recogo,.ofm_recochip,.ofm_recomark{animation:none;transition:border-color .12s ease,background .12s ease,box-shadow .12s ease,opacity .12s ease,color .12s ease}.ofm_recocard:hover,.ofm_recostar:hover,.ofm_recostar:active,.ofm_recogo:hover,.ofm_recochip:hover,.ofm_recocard:hover .ofm_recomark{transform:none}.ofm_recostar::after,.ofm_recostarring,.ofm_recoglow{display:none}}
 
 /* 装饰特效默认关闭；鱼缸独立保留。布局用的 transform 不受影响。 */
-.ofm_navtools{grid-column:2;grid-row:1;display:flex;align-items:center;justify-self:end;gap:12px;flex-wrap:wrap}
 .ofm_root[data-ofm-effects="off"]::before{content:none}
 .ofm_root[data-ofm-effects="off"],
 .ofm_root[data-ofm-effects="off"] :not(.ofm_tank):not(.ofm_tank *){
@@ -4501,7 +4521,7 @@ window.__ModuleLoader__.load({
 .ofm_engineicon:hover svg{transform:rotate(12deg)}
 .ofm_engineframe{display:block;width:100%;height:min(65dvh,clamp(420px,calc(100dvh - 340px),900px));border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);color-scheme:normal;animation:ofm_engineframe_in .4s ease}
 @keyframes ofm_engineframe_in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.ofm_engineempty{display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:34px 26px;border:1px dashed var(--dsw-alias-border-l2);border-radius:10px;animation:ofm_workspaceview_in .3s ease}
+.ofm_engineempty{display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:var(--ofm-s5) var(--ofm-s4);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--ofm-r-l);background:var(--dsw-alias-bg-layer-2);box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%);animation:ofm_workspaceview_in .3s ease}
 .ofm_enginestarting{display:inline-flex;align-items:center;gap:9px}
 .ofm_enginestarting::before{content:"";width:13px;height:13px;border-radius:50%;flex:none;border:2px solid color-mix(in srgb,var(--dsw-alias-state-business-primary) 32%,transparent);border-top-color:var(--dsw-alias-state-business-primary);animation:ofm_engine_spin .9s linear infinite}
 @keyframes ofm_engine_spin{to{transform:rotate(360deg)}}
@@ -4541,9 +4561,6 @@ window.__ModuleLoader__.load({
 .ofm_shell :is(input,textarea,select){max-width:100%}
 @media(max-width:420px){
  .ofm_shell .ofm_nav{gap:8px;padding:8px}
- .ofm_shell .ofm_navtools{gap:8px}
- .ofm_shell .ofm_navtools .ofm_switch span{display:none}
- .ofm_shell .ofm_navtools .ofm_starbtn{font-size:0;padding:6px;gap:0}
 }
 /* ── 扩展市场卡片与详情抽屉（2.8.1 新增页签，其余样式全部复用既有令牌） ── */
 .ofm_extcard{gap:10px;padding-left:17px}
@@ -4552,9 +4569,11 @@ window.__ModuleLoader__.load({
 .ofm_extcard.enhancement::before{background:linear-gradient(180deg,var(--dsw-alias-state-success-primary),color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,transparent))}
 .ofm_extcard:hover::before{opacity:1}
 .ofm_extgrid>.ofm_extcard{animation:ofmrisein .4s var(--ease-instrument) backwards;animation-delay:calc(var(--i,0)*45ms)}
-.ofm_extskel{position:relative;overflow:hidden;border-radius:13px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) 80%,transparent);min-height:150px;padding:13px;display:flex;flex-direction:column;gap:9px;justify-content:center;animation:ofmrisein .4s var(--ease-instrument) backwards;animation-delay:calc(var(--i,0)*45ms)}
+/* 骨架与真实卡片同高同节奏：加载完成时网格不跳动 */
+.ofm_extskel{position:relative;overflow:hidden;border-radius:13px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) 80%,transparent);min-height:172px;padding:16px 16px 14px 17px;display:flex;flex-direction:column;gap:9px;animation:ofmrisein .4s var(--ease-instrument) backwards;animation-delay:calc(var(--i,0)*45ms)}
 .ofm_extskel::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--dsw-alias-bg-layer-1) 55%,transparent) 50%,transparent 70%);transform:translateX(-100%);animation:ofm-skel-shine 1.8s ease-in-out infinite}
 .ofm_extskel i{display:block;height:11px;border-radius:6px;background:color-mix(in srgb,var(--dsw-alias-label-secondary) 14%,transparent);animation:ofmpulse 1.8s ease-in-out infinite}
+.ofm_extskel i:first-child{height:34px;width:34px !important;border-radius:10px}
 .ofm_extdetail{width:min(560px,92vw)}
 .ofm_extdetail:focus{outline:none}
 .ofm_extcard .ofm_id{white-space:normal;text-overflow:clip;line-height:1.5}
@@ -4565,7 +4584,8 @@ window.__ModuleLoader__.load({
 .ofm_extavatar.enhancement{background:linear-gradient(135deg,var(--dsw-alias-state-success-primary),color-mix(in srgb,var(--dsw-alias-state-success-primary) 55%,#000));box-shadow:inset 0 1px 0 rgb(255 255 255 / 22%),0 2px 6px color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,transparent)}
 .ofm_extcard:hover .ofm_extavatar{transform:scale(1.06)}
 .ofm_extcard .ofm_cardhead{gap:6px}
-.ofm_extblurb{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:0}
+/* 简介固定两行：等高网格里所有卡片的标签行落在同一水平线 */
+.ofm_extblurb{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:0;height:2.9em;font-size:11.5px;line-height:1.45}
 .ofm_extfoot{display:flex;gap:8px;align-items:center;padding-top:9px;margin-top:auto;border-top:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 72%,transparent)}
 .ofm_extfoot .ofm_btn+.ofm_btn,.ofm_extfoot .ofm_badge{margin-left:auto}
 /* 工具行：搜索框内嵌 / 快捷键角标 */
@@ -4573,8 +4593,15 @@ window.__ModuleLoader__.load({
 .ofm_extsearch{position:relative;display:inline-flex;align-items:center}
 .ofm_extsearch .ofm_input{padding-right:30px}
 .ofm_kbd{position:absolute;right:9px;pointer-events:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;line-height:1;padding:3px 6px;border-radius:6px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-1);box-shadow:inset 0 -1px 0 var(--dsw-alias-border-l1)}
-/* 空态与详情弹层 */
-.ofm_extempty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:34px 12px;border:1px dashed var(--dsw-alias-border-l2);border-radius:14px}
+/* 空态：与页面同语言的中性卡，不再是一圈虚线 */
+.ofm_extempty{
+  display:flex;flex-direction:column;align-items:center;gap:var(--ofm-s3);
+  padding:var(--ofm-s6) var(--ofm-s4);
+  border:1px solid var(--dsw-alias-border-l1);border-radius:var(--ofm-r-l);
+  background:var(--dsw-alias-bg-layer-2);
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%);
+}
+.ofm_extempty .ofm_note{margin:0;text-align:center;max-width:44ch}
 .ofm_extorigins{display:flex;flex-wrap:wrap;gap:6px}
 .ofm_extorigins code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;padding:3px 8px;border-radius:7px;border:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 74%,transparent);color:var(--dsw-alias-label-secondary)}
 .ofm_extdetail .ofm_anntitle{font-size:16.5px}
@@ -4629,6 +4656,610 @@ window.__ModuleLoader__.load({
 .ofm_fbseg:hover:not(:disabled){color:var(--dsw-alias-label-primary)}
 .ofm_fbseg:disabled{cursor:default;opacity:.6}
 .ofm_fbseg:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   黑白设计系统（2026-12-05 重做）
+   思路：层级靠「三层表面 + 描边 + 顶部内高光 + 投影」读出来，不靠彩色堆叠。
+   品牌蓝只出现在交互强调位（主按钮、选中态、链接、渠道卡顶线）；
+   状态色（绿/橙/红）只留给可用性徽章；其余走中性灰阶。
+   这里的规则写在样式表最末尾，是最后一条覆盖层：上面几千行历史样式
+   仍然生效，但凡与下述令牌冲突的，一律以这里为准。
+   ═══════════════════════════════════════════════════════════════════════ */
+.ofm_root{
+  /* 中性色阶：--ofm-ink 随宿主明暗翻转，--ofm-paper 永远是它的反面 */
+  --ofm-ink:var(--dsw-alias-label-primary);
+  --ofm-ink-2:var(--dsw-alias-label-secondary);
+  --ofm-ink-3:var(--dsw-alias-label-tertiary);
+  --ofm-paper:var(--dsw-alias-bg-layer-1);
+  --ofm-well:var(--dsw-alias-bg-layer-2);
+  --ofm-hair:var(--dsw-alias-border-l1);
+  --ofm-line:var(--dsw-alias-border-l2);
+  /* 状态色：只给可用性徽章 */
+  --ofm-ok:var(--dsw-alias-state-success-primary);
+  --ofm-warn:var(--dsw-alias-state-warning-primary,#f0a441);
+  --ofm-bad:var(--dsw-alias-state-error-primary);
+  /* 强调色：主按钮 / 选中态 / 链接。默认取宿主品牌蓝，宿主没给就退到中性墨色 */
+  --ofm-accent:var(--dsw-alias-state-business-primary,var(--dsw-alias-label-primary));
+  --ofm-accent-soft:color-mix(in srgb,var(--ofm-accent) 12%,transparent);
+  --ofm-accent-line:color-mix(in srgb,var(--ofm-accent) 42%,transparent);
+  /* 间距与圆角节奏：4 的倍数，卡片内边距全站统一 */
+  --ofm-s1:4px;--ofm-s2:8px;--ofm-s3:12px;--ofm-s4:16px;--ofm-s5:20px;--ofm-s6:24px;
+  --ofm-r-s:8px;--ofm-r-m:12px;--ofm-r-l:16px;--ofm-r-xl:20px;
+  /* 动效：进场快、收场慢；位移只用 1–2px，靠缓动曲线给质感 */
+  --ofm-out:cubic-bezier(.16,1,.3,1);
+  --ofm-spring:cubic-bezier(.34,1.4,.4,1);
+  --ofm-t-fast:140ms;--ofm-t:220ms;--ofm-t-slow:320ms;
+  /* 三档投影：贴地 / 悬停升起 / 浮层。带一点品牌色偏，暗色下也不发灰 */
+  --ofm-shadow-1:0 1px 2px rgb(0 0 0 / 6%),0 2px 6px -2px color-mix(in srgb,var(--ofm-accent) 10%,transparent);
+  --ofm-shadow-2:0 10px 28px -14px rgb(0 0 0 / 26%),0 2px 6px -2px color-mix(in srgb,var(--ofm-accent) 16%,transparent);
+  --ofm-shadow-3:0 24px 56px -20px rgb(0 0 0 / 38%),0 4px 12px -4px color-mix(in srgb,var(--ofm-accent) 14%,transparent);
+  /* 顶部内高光：让平色块读出「被光打到」，是层次感的主要来源 */
+  --ofm-sheen:inset 0 1px 0 rgb(255 255 255 / 7%);
+  gap:calc(var(--ofm-s4)*1.25);
+}
+/* 页：整页淡入上移 6px；卡片网格错峰进场 */
+.ofm_page{gap:var(--ofm-s5);animation:ofmpagein .38s var(--ofm-out) both}
+@keyframes ofmpagein{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes ofmrisein{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
+
+/* ── 表面：面板 / 卡片 / 浮层 ─────────────────────────────────────────
+   统一 1px 描边 + 顶部内高光 + 贴地投影；hover 时描边转深、阴影升起、位移 1px。
+   面板比卡片「更高一层」：面板带毛玻璃，卡片是实底。 */
+.ofm_root .ofm_panel,
+.ofm_root .ofm_card,
+.ofm_root .ofm_chan,
+.ofm_root .ofm_provider{
+  border:1px solid var(--ofm-line);
+  border-radius:var(--ofm-r-l);
+  background:var(--ofm-paper)!important;
+  box-shadow:var(--ofm-shadow-1),var(--ofm-sheen)!important;
+  transition:border-color var(--ofm-t) var(--ofm-out),box-shadow var(--ofm-t-slow) var(--ofm-out),transform var(--ofm-t) var(--ofm-out)!important;
+}
+.ofm_root .ofm_panel{
+  background:color-mix(in srgb,var(--ofm-paper) 84%,transparent)!important;
+  backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);
+}
+.ofm_root .ofm_card,
+.ofm_root .ofm_chan,
+.ofm_root .ofm_provider{border-radius:var(--ofm-r-m)}
+.ofm_root :is(.ofm_card,.ofm_chan,.ofm_provider):hover{
+  border-color:color-mix(in srgb,var(--ofm-accent) 46%,var(--ofm-line))!important;
+  box-shadow:var(--ofm-shadow-2),var(--ofm-sheen)!important;
+  transform:translateY(-1px)!important;
+}
+/* 渠道卡顶部那条品牌渐变线：类型一眼可辨，也是整页唯一的大面积强调 */
+.ofm_root .ofm_chan::before{
+  background:linear-gradient(90deg,var(--ofm-accent),color-mix(in srgb,var(--ofm-accent) 24%,transparent));
+  opacity:.85;height:2px;
+}
+.ofm_root .ofm_chan:hover::before{opacity:1}
+.ofm_root .ofm_chanlogo{
+  background:var(--ofm-accent);color:#fff;
+  box-shadow:0 1px 2px color-mix(in srgb,var(--ofm-accent) 40%,transparent);border-radius:var(--ofm-r-s);
+}
+.ofm_root .ofm_chan:hover .ofm_chanlogo{transform:none}
+.ofm_root .ofm_chanstate{border-color:var(--ofm-hair);background:var(--ofm-well)}
+.ofm_root .ofm_extcard::before{background:var(--ofm-accent);opacity:.5}
+.ofm_root .ofm_extcard:hover::before{opacity:1}
+.ofm_root .ofm_extavatar{background:var(--ofm-accent);color:#fff;box-shadow:0 1px 2px color-mix(in srgb,var(--ofm-accent) 36%,transparent)}
+.ofm_root .ofm_extavatar.enhancement{
+  background:var(--ofm-well);color:var(--ofm-ink-2);
+  border:1px solid var(--ofm-line);box-shadow:none;
+}
+/* 面板标题：小字 + 字距，读作标签而不是标题 */
+.ofm_root .ofm_paneltitle{font-size:11px;font-weight:650;letter-spacing:.6px;text-transform:uppercase;color:var(--ofm-ink-3)}
+.ofm_root .ofm_sec{gap:var(--ofm-s3)}
+.ofm_root .ofm_sechead{padding-bottom:var(--ofm-s2);border-bottom:1px solid var(--ofm-hair);gap:var(--ofm-s2) var(--ofm-s3)}
+.ofm_root .ofm_sec_title{font-size:13px;font-weight:680;letter-spacing:-.1px;color:var(--ofm-ink)}
+.ofm_root .ofm_sec_hint{font-size:11.5px;color:var(--ofm-ink-3)}
+
+/* ── 页头 hero：克制的径向光晕 + 毛玻璃，比 11 月那版淡一档 ─────────── */
+.ofm_root .ofm_hero{
+  position:relative;overflow:hidden;
+  border:1px solid var(--ofm-line);border-radius:var(--ofm-r-xl);
+  background:linear-gradient(165deg,color-mix(in srgb,var(--ofm-well) 86%,transparent),color-mix(in srgb,var(--ofm-paper) 90%,transparent))!important;
+  box-shadow:var(--ofm-shadow-1),var(--ofm-sheen)!important;
+  backdrop-filter:blur(16px) saturate(1.35);-webkit-backdrop-filter:blur(16px) saturate(1.35);
+  padding:var(--ofm-s5);gap:var(--ofm-s4);
+}
+.ofm_root .ofm_hero::before{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:
+    radial-gradient(120% 150% at 10% -24%,color-mix(in srgb,var(--ofm-accent) 15%,transparent),transparent 58%),
+    radial-gradient(90% 120% at 92% 128%,color-mix(in srgb,var(--ofm-ok) 8%,transparent),transparent 60%);
+}
+.ofm_root .ofm_hero>*{position:relative}
+.ofm_root .ofm_pagetitle h2{
+  font-size:20px;font-weight:700;letter-spacing:-.4px;
+  color:var(--ofm-ink);
+}
+.ofm_root .ofm_pagesub{font-size:12px;color:var(--ofm-ink-2);max-width:64ch}
+.ofm_root .ofm_glass{
+  background:color-mix(in srgb,var(--ofm-well) 74%,transparent);
+  backdrop-filter:blur(16px) saturate(1.5);-webkit-backdrop-filter:blur(16px) saturate(1.5);
+  border-color:var(--ofm-line);
+}
+
+/* ── 卡片内部节奏：统一内边距、统一头/身/脚 ─────────────────────────── */
+.ofm_root .ofm_card{gap:var(--ofm-s2);padding:var(--ofm-s4) var(--ofm-s4) var(--ofm-s3)}
+.ofm_root .ofm_cardhead{gap:6px;min-height:20px}
+.ofm_root .ofm_cardname{font-size:13.5px;font-weight:660;letter-spacing:-.15px;color:var(--ofm-ink)}
+.ofm_root .ofm_id{font-size:10.5px;color:var(--ofm-ink-3)}
+.ofm_root .ofm_tags{gap:4px}
+.ofm_root .ofm_metrics{font-size:10.5px;color:var(--ofm-ink-3);gap:var(--ofm-s3)}
+/* 卡片脚（开关/按钮行）贴底，等高网格里自然对齐 */
+.ofm_root .ofm_card>.ofm_row:last-child,
+.ofm_root .ofm_card>.ofm_sec:last-child{margin-top:auto;padding-top:var(--ofm-s2)}
+
+/* ── 网格：等高列，卡片不再大小不均 ─────────────────────────────────── */
+.ofm_root .ofm_grid{grid-template-columns:repeat(auto-fill,minmax(min(268px,100%),1fr));gap:var(--ofm-s3);align-items:stretch}
+.ofm_root .ofm_grid>.ofm_card{height:100%}
+.ofm_root .ofm_chanwrap{grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:var(--ofm-s3);align-items:stretch}
+.ofm_root .ofm_chanwrap>.ofm_chan{height:100%}
+.ofm_root .ofm_extgrid{align-items:stretch}
+
+/* ── 徽章/标签：默认中性；只有状态徽章带色 ─────────────────────────── */
+.ofm_root :is(.ofm_tag,.ofm_chip,.ofm_pill,.ofm_chantag,.ofm_badge){
+  font-size:10.5px;font-weight:560;line-height:1;
+  padding:4px 8px;border-radius:999px;
+  border:1px solid var(--ofm-hair);background:var(--ofm-well);color:var(--ofm-ink-2);
+  box-shadow:none;
+}
+.ofm_root .ofm_tag.cap,
+.ofm_root .ofm_tag.cap.fast,
+.ofm_root .ofm_chantag{
+  border-color:var(--ofm-line);background:transparent;color:var(--ofm-ink);
+  font-weight:620;
+}
+.ofm_root .ofm_tag.fast{color:var(--ofm-ok);border-color:color-mix(in srgb,var(--ofm-ok) 40%,transparent);background:color-mix(in srgb,var(--ofm-ok) 10%,transparent)}
+.ofm_root .ofm_badge{font-weight:620}
+.ofm_root .ofm_badge.available{color:var(--ofm-ok);border-color:color-mix(in srgb,var(--ofm-ok) 40%,transparent);background:color-mix(in srgb,var(--ofm-ok) 10%,transparent)}
+.ofm_root .ofm_badge.region-blocked{color:var(--ofm-warn);border-color:color-mix(in srgb,var(--ofm-warn) 40%,transparent);background:color-mix(in srgb,var(--ofm-warn) 10%,transparent)}
+.ofm_root .ofm_badge.throttled,
+.ofm_root .ofm_badge.unavailable{color:var(--ofm-bad);border-color:color-mix(in srgb,var(--ofm-bad) 40%,transparent);background:color-mix(in srgb,var(--ofm-bad) 10%,transparent)}
+.ofm_root .ofm_badge.unknown{color:var(--ofm-ink-3);border-color:var(--ofm-hair);background:var(--ofm-well)}
+.ofm_root :is(.ofm_newtag,.ofm_hottag){
+  background:var(--ofm-ink);color:var(--ofm-paper);box-shadow:none;
+  font-size:9.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;padding:3px 7px;
+}
+.ofm_root .ofm_caplabel{font-size:10px;color:var(--ofm-ink-3);letter-spacing:.3px}
+
+/* ── 按钮：黑底主按钮 / 描边次按钮 / 无框幽灵按钮 ────────────────────── */
+.ofm_root .ofm_btn{
+  font-size:12px;font-weight:600;padding:7px 14px;border-radius:var(--ofm-r-s);
+  border:1px solid var(--ofm-line);background:var(--ofm-paper);color:var(--ofm-ink);
+  box-shadow:var(--ofm-shadow-1);overflow:hidden;position:relative;
+  transition:transform var(--ofm-t-fast) var(--ofm-out),border-color var(--ofm-t) var(--ofm-out),background var(--ofm-t) var(--ofm-out),color var(--ofm-t) var(--ofm-out),box-shadow var(--ofm-t) var(--ofm-out),opacity var(--ofm-t-fast) ease!important;
+}
+.ofm_root .ofm_btn:hover:not(:disabled){
+  border-color:color-mix(in srgb,var(--ofm-ink) 46%,var(--ofm-line));
+  background:color-mix(in srgb,var(--ofm-ink) 5%,var(--ofm-paper));
+  transform:translateY(-1px);box-shadow:var(--ofm-shadow-2);
+}
+.ofm_root .ofm_btn:active:not(:disabled){transform:scale(.97);transition-duration:80ms;box-shadow:none}
+.ofm_root .ofm_btn:focus-visible{outline:2px solid var(--ofm-ink);outline-offset:2px;box-shadow:0 0 0 4px color-mix(in srgb,var(--ofm-ink) 12%,transparent)}
+.ofm_root .ofm_btn.primary{
+  background:var(--ofm-accent);border-color:var(--ofm-accent);color:#fff;
+  box-shadow:0 1px 2px color-mix(in srgb,var(--ofm-accent) 38%,transparent);
+}
+.ofm_root .ofm_btn.primary:hover:not(:disabled){
+  background:color-mix(in srgb,var(--ofm-accent) 88%,#000);
+  border-color:color-mix(in srgb,var(--ofm-accent) 88%,#000);
+  box-shadow:0 6px 18px -8px color-mix(in srgb,var(--ofm-accent) 62%,transparent);
+}
+.ofm_root .ofm_btn.ghost{background:transparent;border-color:transparent;box-shadow:none;color:var(--ofm-ink-2)}
+.ofm_root .ofm_btn.ghost:hover:not(:disabled){background:var(--ofm-well);border-color:var(--ofm-hair);color:var(--ofm-ink);box-shadow:none}
+.ofm_root .ofm_btn:disabled{opacity:.38;cursor:default;box-shadow:none;transform:none}
+/* 「连接」等渠道主动作在无 connection 时是 disabled：保持主按钮形状、只降透明度，
+   免得它变成一块看不出是按钮的灰块。 */
+.ofm_root .ofm_chan .ofm_btn.primary:disabled{opacity:.5}
+/* 按钮扫光条：原来的斜向高光在浅底上会显脏，去掉 */
+.ofm_root .ofm_btn::after{content:none!important}
+
+/* ── 输入框 ─────────────────────────────────────────────────────────── */
+.ofm_root .ofm_input{
+  font-size:12px;padding:7px 10px;border-radius:var(--ofm-r-s);
+  border:1px solid var(--ofm-line);background:var(--ofm-well);color:var(--ofm-ink);
+  box-shadow:inset 0 1px 2px rgb(0 0 0 / 4%);
+  transition:border-color var(--ofm-t-fast) var(--ofm-out),background var(--ofm-t-fast) var(--ofm-out),box-shadow var(--ofm-t) var(--ofm-out);
+}
+.ofm_root .ofm_input:hover{border-color:color-mix(in srgb,var(--ofm-accent) 34%,var(--ofm-line))}
+.ofm_root .ofm_input:focus{
+  outline:none;background:var(--ofm-paper);border-color:var(--ofm-accent);
+  box-shadow:0 0 0 3px var(--ofm-accent-soft);
+}
+.ofm_root :is(input,select,textarea):focus-visible{outline:2px solid var(--ofm-accent);outline-offset:1px}
+
+/* ── 开关：选中态走品牌色，切换带一点回弹 ───────────────────────────── */
+.ofm_root .ofm_switch{font-size:12px;color:var(--ofm-ink-2);gap:var(--ofm-s2)}
+.ofm_root .ofm_switch i{width:34px;height:20px;background:var(--ofm-well);border:1px solid var(--ofm-line);box-shadow:inset 0 1px 2px rgb(0 0 0 / 6%);transition:background var(--ofm-t) var(--ofm-out),border-color var(--ofm-t) var(--ofm-out)}
+.ofm_root .ofm_switch i::after{background:var(--ofm-ink-3);box-shadow:0 1px 2px rgb(0 0 0 / 26%);transition:transform var(--ofm-t) var(--ofm-spring),background var(--ofm-t) var(--ofm-out)}
+.ofm_root .ofm_switch[aria-checked="true"] i{background:var(--ofm-accent);border-color:var(--ofm-accent)}
+.ofm_root .ofm_switch[aria-checked="true"] i::after{background:#fff;transform:translateX(14px)}
+.ofm_root .ofm_switch[aria-checked="true"]:active i::after{transform:translateX(11px)}
+.ofm_root .ofm_switch:focus-visible i{box-shadow:0 0 0 3px var(--ofm-accent-soft)}
+.ofm_root .ofm_switch:hover:not(:disabled) i{border-color:color-mix(in srgb,var(--ofm-accent) 46%,var(--ofm-line))}
+
+/* ── 统计块 / 键值卡 / 表格 ─────────────────────────────────────────── */
+.ofm_root :is(.ofm_stat,.ofm_kvc){
+  border:1px solid var(--ofm-hair);border-radius:var(--ofm-r-m);background:var(--ofm-well);
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%);padding:var(--ofm-s3);
+  transition:border-color var(--ofm-t) var(--ofm-out),transform var(--ofm-t) var(--ofm-out),box-shadow var(--ofm-t) var(--ofm-out);
+}
+.ofm_root :is(.ofm_stat,.ofm_kvc):hover{
+  border-color:color-mix(in srgb,var(--ofm-accent) 32%,var(--ofm-line));
+  transform:translateY(-1px);box-shadow:var(--ofm-shadow-1);
+}
+.ofm_root .ofm_stat b{font-size:17px;font-weight:680;letter-spacing:-.4px;color:var(--ofm-ink)}
+.ofm_root .ofm_stat span{font-size:10.5px;color:var(--ofm-ink-3);letter-spacing:.2px}
+.ofm_root .ofm_table th{color:var(--ofm-ink-3);border-bottom:1px solid var(--ofm-line);letter-spacing:.5px}
+.ofm_root .ofm_table td{border-bottom:1px solid var(--ofm-hair)}
+.ofm_root .ofm_table tbody tr:hover td{background:var(--ofm-accent-soft)}
+.ofm_root .ofm_table tbody tr td:first-child::before{background:var(--ofm-accent)}
+
+/* ── 浮层（弹窗/公告/详情抽屉）：更深阴影 + 毛玻璃 ──────────────────── */
+.ofm_root .ofm_scrim{background:color-mix(in srgb,var(--ofm-ink) 42%,transparent);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.ofm_root :is(.ofm_ann,.ofm_modal){
+  border:1px solid var(--ofm-line);border-radius:var(--ofm-r-xl);
+  background:color-mix(in srgb,var(--ofm-paper) 92%,transparent)!important;
+  box-shadow:var(--ofm-shadow-3),var(--ofm-sheen)!important;
+  backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4);
+}
+.ofm_root .ofm_annhead{background:transparent;border-bottom:1px solid var(--ofm-hair)}
+.ofm_root .ofm_annfoot{background:var(--ofm-well);border-top:1px solid var(--ofm-hair)}
+.ofm_root .ofm_anntitle{font-size:17px;font-weight:700;letter-spacing:-.3px}
+
+/* ── 赞助横幅：品牌浅底 + 极淡光晕，不再是中性灰块 ───────────────────── */
+.ofm_root .ofm_sponsor_banner{
+  border:1px solid var(--ofm-line);border-radius:var(--ofm-r-l);
+  background:linear-gradient(150deg,color-mix(in srgb,var(--ofm-accent) 7%,var(--ofm-well)),var(--ofm-paper));
+  color:var(--ofm-ink);
+  box-shadow:var(--ofm-shadow-1),var(--ofm-sheen);
+}
+.ofm_root .ofm_sponsor_banner::before,
+.ofm_root .ofm_sponsor_banner::after{content:none}
+.ofm_root .ofm_sponsor_logo{background:var(--ofm-paper);color:var(--ofm-ink);box-shadow:none;transform:none;border-radius:var(--ofm-r-m);border:1px solid var(--ofm-hair)}
+.ofm_root .ofm_sponsor_kicker{border-color:var(--ofm-line);background:transparent;color:var(--ofm-ink-2)}
+.ofm_root .ofm_sponsor_banner h3{color:var(--ofm-ink)}
+.ofm_root .ofm_sponsor_banner p{color:var(--ofm-ink-2)}
+.ofm_root .ofm_sponsor_cta{
+  background:var(--ofm-accent);border-color:var(--ofm-accent);color:#fff;
+  box-shadow:0 2px 6px color-mix(in srgb,var(--ofm-accent) 34%,transparent);
+}
+.ofm_root .ofm_sponsor_cta:hover{
+  background:color-mix(in srgb,var(--ofm-accent) 88%,#000);
+  box-shadow:0 6px 16px -8px color-mix(in srgb,var(--ofm-accent) 56%,transparent);
+  filter:none;transform:translateY(-1px);
+}
+
+/* ── Star 按钮：描边 + 品牌色图标，hover 才铺品牌底 ────────────────── */
+.ofm_root .ofm_starbtn{
+  border:1px solid color-mix(in srgb,var(--ofm-accent) 40%,var(--ofm-line));
+  background:transparent;color:var(--ofm-accent);
+  box-shadow:none;font-size:12px;font-weight:620;padding:6px 13px;
+}
+.ofm_root .ofm_starbtn:hover{
+  background:var(--ofm-accent-soft);color:var(--ofm-accent);
+  box-shadow:0 6px 16px -8px color-mix(in srgb,var(--ofm-accent) 52%,transparent);transform:translateY(-1px);
+}
+.ofm_root .ofm_starbtn:focus-visible{outline:2px solid var(--ofm-accent);outline-offset:2px}
+
+/* ── 分段控件 / 筛选 chip：选中态用品牌浅底，不铺整块实色 ───────────── */
+.ofm_root .ofm_seg{border:1px solid var(--ofm-hair);background:var(--ofm-well);box-shadow:inset 0 1px 2px rgb(0 0 0 / 4%);border-radius:var(--ofm-r-s);padding:3px}
+.ofm_root .ofm_seg button{border-radius:6px;font-weight:600;color:var(--ofm-ink-2)}
+.ofm_root .ofm_seg button[aria-pressed="true"]{
+  background:var(--ofm-paper);color:var(--ofm-accent);
+  box-shadow:0 1px 2px rgb(0 0 0 / 8%),inset 0 0 0 1px var(--ofm-accent-line);
+}
+.ofm_root .ofm_chip[aria-pressed="true"]{
+  border-color:var(--ofm-accent-line);background:var(--ofm-accent-soft);color:var(--ofm-accent);
+}
+.ofm_root .ofm_fbsegments{border:1px solid var(--ofm-hair);background:var(--ofm-well)}
+.ofm_root .ofm_fbseg[data-on="true"]{background:var(--ofm-paper);color:var(--ofm-accent);box-shadow:inset 0 0 0 1px var(--ofm-accent-line)}
+
+/* ── 骨架屏 / 加载 ─────────────────────────────────────────────────── */
+.ofm_root .ofm_skel{border-radius:var(--ofm-r-m);border-color:var(--ofm-hair);background:var(--ofm-well)}
+
+/* ── 鱼缸：水位是功能读数，水体恢复品牌蓝 / 橙 / 红三档 ─────────────── */
+.ofm_root .ofm_tank{
+  background:linear-gradient(180deg,color-mix(in srgb,var(--ofm-accent) 8%,var(--ofm-well)),var(--ofm-well));
+  box-shadow:inset 0 0 0 1px var(--ofm-hair),inset 0 -14px 28px rgb(0 0 0 / 5%);
+}
+.ofm_root .ofm_tank.ok .ofm_tankwater{
+  background:linear-gradient(180deg,color-mix(in srgb,var(--ofm-accent) 62%,transparent),var(--ofm-accent));
+}
+.ofm_root .ofm_tank.busy .ofm_tankwater{
+  background:linear-gradient(180deg,color-mix(in srgb,var(--ofm-warn) 66%,transparent),var(--ofm-warn));
+}
+.ofm_root .ofm_tank.over .ofm_tankwater{
+  background:linear-gradient(180deg,color-mix(in srgb,var(--ofm-bad) 66%,transparent),var(--ofm-bad));
+}
+.ofm_root .ofm_wave{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 8' preserveAspectRatio='none'%3E%3Cpath d='M0 4 Q15 0 30 4 T60 4 T90 4 T120 4 V8 H0Z' fill='rgba(255,255,255,.55)'/%3E%3C/svg%3E") repeat-x;background-size:60px 7px}
+.ofm_root .ofm_bubble{background:color-mix(in srgb,var(--ofm-paper) 70%,transparent)}
+.ofm_root .ofm_fish svg{fill:color-mix(in srgb,var(--ofm-paper) 86%,transparent)}
+.ofm_root .ofm_tankglass{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ofm-ink) 12%,transparent),inset 0 18px 32px rgb(255 255 255 / 5%),inset 0 -12px 24px rgb(0 0 0 / 6%)}
+.ofm_root .ofm_tankrays{background:repeating-linear-gradient(104deg,color-mix(in srgb,var(--ofm-paper) 8%) 0 9px,transparent 9px 30px);mix-blend-mode:normal}
+.ofm_root .ofm_tankshine{background:linear-gradient(196deg,color-mix(in srgb,var(--ofm-paper) 12%) 0%,transparent 32%)}
+/* 水位徽章：档位仍用颜色，但底色收敛成描边 */
+.ofm_root .ofm_poolbadge{border-color:var(--ofm-line);background:var(--ofm-paper);box-shadow:none;font-size:12px}
+.ofm_root .ofm_poolbadge.ok{color:var(--ofm-ok);border-color:color-mix(in srgb,var(--ofm-ok) 40%,transparent)}
+.ofm_root .ofm_poolbadge.busy{color:var(--ofm-warn);border-color:color-mix(in srgb,var(--ofm-warn) 40%,transparent)}
+.ofm_root .ofm_poolbadge.over{color:var(--ofm-bad);border-color:color-mix(in srgb,var(--ofm-bad) 40%,transparent)}
+.ofm_root .ofm_pooldot{background:currentColor}
+.ofm_root .ofm_poolstats{gap:var(--ofm-s2)}
+.ofm_root .ofm_poolstats .ofm_stat{flex:1 1 84px;min-width:0;padding:var(--ofm-s2) var(--ofm-s3)}
+.ofm_root .ofm_poolstats .ofm_stat b{font-size:16px}
+
+/* ── 小按钮（.ofm_minibtn）：次级动作 ─────────────────────────────────── */
+.ofm_root .ofm_minibtn{
+  font-size:11px;font-weight:600;padding:4px 10px;border-radius:7px;
+  border:1px solid var(--ofm-line);background:var(--ofm-paper);color:var(--ofm-ink-2);
+  box-shadow:var(--ofm-shadow-1);
+  transition:transform var(--ofm-t-fast) var(--ofm-out),border-color var(--ofm-t) var(--ofm-out),color var(--ofm-t) var(--ofm-out),background var(--ofm-t) var(--ofm-out),box-shadow var(--ofm-t) var(--ofm-out);
+}
+.ofm_root .ofm_minibtn:hover:not(:disabled){
+  border-color:color-mix(in srgb,var(--ofm-accent) 46%,var(--ofm-line));
+  color:var(--ofm-ink);background:var(--ofm-well);transform:translateY(-1px);box-shadow:var(--ofm-shadow-1);
+}
+.ofm_root .ofm_minibtn:active:not(:disabled){transform:scale(.96)}
+.ofm_root .ofm_minibtn.danger:hover:not(:disabled){border-color:color-mix(in srgb,var(--ofm-bad) 50%,transparent);color:var(--ofm-bad);background:color-mix(in srgb,var(--ofm-bad) 8%,transparent)}
+/* 渠道卡里的「连接」是主动作，和全站 primary 一致 */
+.ofm_root .ofm_chan .ofm_btn.primary{background:var(--ofm-accent);border-color:var(--ofm-accent);color:#fff}
+.ofm_root .ofm_chan .ofm_btn.primary:hover:not(:disabled){background:color-mix(in srgb,var(--ofm-accent) 88%,#000);border-color:color-mix(in srgb,var(--ofm-accent) 88%,#000)}
+
+/* ── 卡片内部：等高网格里把「内容」和「动作」分成两段 ──────────────────
+   卡片高度不一的根因是每张卡的内容量不同（有的有状态说明、有的有性能条、
+   有的只有一个开关）。做法：网格拉伸成等高，卡片自身 flex 纵向铺满，
+   最后一行动作组用 margin-top:auto 钉在底部，于是同一行卡片的开关和按钮
+   永远落在同一条基线上。
+   单列布局（窄窗）里没有「同一行」这回事，钉底只会在内容与按钮之间留出
+   一片死空间 —— 所以在单列断点把 margin-top 收回去，让内容自然流动。 */
+.ofm_root .ofm_grid>.ofm_card,
+.ofm_root .ofm_chanwrap>.ofm_chan,
+.ofm_root .ofm_extgrid>.ofm_extcard{height:100%;min-width:0}
+.ofm_root .ofm_card{display:flex;flex-direction:column;gap:var(--ofm-s2);padding:var(--ofm-s4)}
+.ofm_root .ofm_card>.ofm_row:last-child,
+.ofm_root .ofm_card>.ofm_sec:last-child,
+.ofm_root .ofm_card>.ofm_perf:last-child{margin-top:auto;padding-top:var(--ofm-s3)}
+/* 卡片头：徽章靠右、名称独占一行，名称永远不被徽章挤掉 */
+.ofm_root .ofm_cardhead{gap:5px;row-gap:4px}
+.ofm_root .ofm_cardname{font-size:14px;font-weight:660;letter-spacing:-.2px;line-height:1.3;white-space:normal;overflow:visible;text-overflow:clip}
+.ofm_root .ofm_card .ofm_id{margin-top:-2px}
+/* 标签区：规格标签（灰）与能力标签（描边）分成两块，不再糊成一坨 */
+.ofm_root .ofm_card .ofm_tags{gap:4px}
+.ofm_root .ofm_card .ofm_captags{margin-top:0;padding-top:var(--ofm-s2);border-top:1px solid var(--ofm-hair)}
+.ofm_root .ofm_card .ofm_caplabel{flex-basis:100%;margin-bottom:-1px}
+/* 性能条：卡片里的次要信息，降一档字重与颜色 */
+.ofm_root .ofm_card .ofm_perf{border-top:1px solid var(--ofm-hair);padding-top:var(--ofm-s3);gap:6px 10px}
+.ofm_root .ofm_card .ofm_perfstats{gap:6px 12px;font-size:11px}
+.ofm_root .ofm_card .ofm_perflabel{font-size:10px;color:var(--ofm-ink-3)}
+.ofm_root .ofm_card .ofm_perfnum{font-size:12px;font-weight:650;color:var(--ofm-ink)}
+.ofm_root .ofm_card .ofm_perfnum.wide{font-size:12px}
+.ofm_root .ofm_card .ofm_perfbars{gap:1px}
+.ofm_root .ofm_card .ofm_perfbar{width:3px;border-radius:1px}
+.ofm_root .ofm_card .ofm_perfmore{font-size:10.5px;font-weight:600;color:var(--ofm-ink-2);padding:3px 8px;border-radius:6px;border:1px solid var(--ofm-hair);background:transparent}
+.ofm_root .ofm_card .ofm_perfmore:hover{background:var(--ofm-well);color:var(--ofm-ink)}
+.ofm_root .ofm_card .ofm_perfnote{font-size:10px;color:var(--ofm-ink-3);margin:0}
+/* 状态说明（为什么不可用）比正文更轻 */
+.ofm_root .ofm_card>.ofm_note{font-size:11px;line-height:1.5;color:var(--ofm-ink-3);margin:0}
+/* 开关行：标签与控件对齐 */
+.ofm_root .ofm_card .ofm_sec{gap:var(--ofm-s2)}
+.ofm_root .ofm_card .ofm_switch{font-size:11.5px;color:var(--ofm-ink-2)}
+
+/* ── 渠道卡：等高 + 底部动作组对齐 ───────────────────────────────────── */
+.ofm_root .ofm_chan{display:flex;flex-direction:column;gap:var(--ofm-s3);padding:var(--ofm-s4)}
+.ofm_root .ofm_chan>.ofm_chanacts:last-child{margin-top:auto;padding-top:var(--ofm-s2)}
+.ofm_root .ofm_chanhead{gap:var(--ofm-s3)}
+.ofm_root .ofm_chanid b{font-size:14px;font-weight:680;letter-spacing:-.2px;color:var(--ofm-ink)}
+.ofm_root .ofm_chanid span{font-size:11px;color:var(--ofm-ink-3)}
+.ofm_root .ofm_chanmeta{gap:var(--ofm-s3);font-size:11px;color:var(--ofm-ink-3)}
+.ofm_root .ofm_chanmeta b{color:var(--ofm-ink-2);font-weight:620}
+.ofm_root .ofm_chanstate{font-size:10.5px;font-weight:600;padding:3px 9px;border-radius:999px;border:1px solid var(--ofm-hair);background:var(--ofm-well);color:var(--ofm-ink-2)}
+.ofm_root .ofm_acct{border-color:var(--ofm-hair);background:var(--ofm-well);border-radius:var(--ofm-r-s);padding:8px 10px}
+.ofm_root .ofm_acct:hover{border-color:var(--ofm-accent-line);background:color-mix(in srgb,var(--ofm-accent) 5%,var(--ofm-well))}
+.ofm_root .ofm_modelrow{background:transparent;border:1px solid var(--ofm-hair);border-radius:var(--ofm-r-s);padding:6px 9px}
+.ofm_root .ofm_modelrow:hover{background:var(--ofm-well);border-color:var(--ofm-line)}
+
+/* ── 列表行与可选卡：hover 过渡统一走同一条缓动，按压给一点回弹 ────────── */
+.ofm_root :is(.ofm_pickrow,.ofm_member,.ofm_lane,.ofm_subaccount){
+  transition:border-color var(--ofm-t) var(--ofm-out),background var(--ofm-t) var(--ofm-out),
+    transform var(--ofm-t-fast) var(--ofm-out),box-shadow var(--ofm-t) var(--ofm-out);
+}
+.ofm_root .ofm_pickrow:hover:not(:disabled){
+  border-color:var(--ofm-accent-line);background:color-mix(in srgb,var(--ofm-accent) 5%,var(--ofm-paper));
+  transform:translateY(-1px);box-shadow:var(--ofm-shadow-1);
+}
+.ofm_root .ofm_pickrow[aria-pressed="true"]{
+  border-color:var(--ofm-accent-line);background:var(--ofm-accent-soft);
+}
+.ofm_root .ofm_pickrow:active:not(:disabled){transform:scale(.995)}
+.ofm_root .ofm_audrow{padding:2px 0;transition:background var(--ofm-t) var(--ofm-out)}
+.ofm_root .ofm_audrow:hover{background:color-mix(in srgb,var(--ofm-accent) 4%,transparent)}
+
+/* ── 页面骨架：区块之间统一间距；标题与副标题的层级拉开 ───────────────── */
+.ofm_root .ofm_page{gap:var(--ofm-s5)}
+.ofm_root .ofm_sechead{padding-bottom:var(--ofm-s2);margin-bottom:0}
+.ofm_root .ofm_sec_title{font-size:13px;font-weight:680}
+.ofm_root .ofm_sec_hint{font-size:11px}
+.ofm_root .ofm_row{gap:var(--ofm-s2)}
+/* 面板：统一内边距与间距 */
+.ofm_root .ofm_panel{padding:var(--ofm-s4);gap:var(--ofm-s3);border-radius:var(--ofm-r-l)}
+.ofm_root .ofm_paneltitle{font-size:11px;font-weight:650;letter-spacing:.6px;text-transform:uppercase;color:var(--ofm-ink-3)}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   窄窗错落（2026-12-05 重做）
+   DSH 插件窗常驻 360–440px。这里的每条规则都对应一个实测出来的「挤在一起」：
+   · 5 个 KPI 用 flex 换行 → 3+2，第二行只剩两格、右侧空一块
+   · 扩展市场的搜索 / 类型 / 排序 / 自动更新 → 四条各自左对齐的散行
+   · 单列网格里卡片把动作行钉底 → 内容和按钮之间留一片死空间
+   · 导航五个分组挤到换行 → 顶部撑成三行
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── KPI：恒定一行、等分，永不产生孤儿行 ─────────────────────────────── */
+.ofm_root .ofm_poolstats{
+  display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);
+  gap:var(--ofm-s2);align-items:stretch;
+}
+.ofm_root .ofm_poolstats .ofm_stat{
+  flex:none;min-width:0;padding:var(--ofm-s2) var(--ofm-s3);
+  display:flex;flex-direction:column;justify-content:center;gap:2px;
+}
+.ofm_root .ofm_poolstats .ofm_stat b{font-size:16px;line-height:1.1}
+.ofm_root .ofm_poolstats .ofm_stat span{
+  font-size:10px;line-height:1.2;letter-spacing:0;
+  white-space:normal;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+
+/* ── 扩展市场工具栏：窄窗改单列，每个控件铺满整行 ───────────────────── */
+.ofm_root .ofm_exttoolbar{gap:var(--ofm-s2);align-items:center}
+.ofm_root .ofm_extsearch{flex:1 1 200px;min-width:0}
+.ofm_root .ofm_extsearch .ofm_input{width:100%}
+
+@media (max-width:560px){
+  /* 单列网格：没有「同一行」可比，钉底只留死空间 —— 收回 margin-top */
+  .ofm_root .ofm_grid>.ofm_card>.ofm_row:last-child,
+  .ofm_root .ofm_grid>.ofm_card>.ofm_sec:last-child,
+  .ofm_root .ofm_grid>.ofm_card>.ofm_perf:last-child,
+  .ofm_root .ofm_extgrid>.ofm_extcard>.ofm_row:last-child{margin-top:0;padding-top:var(--ofm-s2)}
+
+  .ofm_root .ofm_exttoolbar{display:grid;grid-template-columns:minmax(0,1fr);width:100%}
+  .ofm_root .ofm_exttoolbar>.ofm_extsearch,
+  .ofm_root .ofm_exttoolbar>.ofm_seg,
+  .ofm_root .ofm_exttoolbar>.ofm_btn{width:100%}
+  .ofm_root .ofm_exttoolbar .ofm_seg{display:flex;justify-content:stretch}
+  .ofm_root .ofm_exttoolbar .ofm_seg>button{flex:1 1 0;min-width:0;justify-content:center;text-align:center;padding-left:6px;padding-right:6px}
+  /* 来源 / 标签筛选这类元信息不再和开关抢一行，也不拉满整行 */
+  .ofm_root .ofm_exttoolbar>.ofm_extsource{width:auto;justify-self:start;white-space:normal}
+  .ofm_root .ofm_exttoolbar>.ofm_inlinehint{width:100%}
+
+  /* hero：标题区与 pills 各自整行，pills 左对齐不再被 margin-left:auto 甩到右边 */
+  .ofm_root .ofm_pagehead{flex-direction:column;align-items:stretch;gap:var(--ofm-s3)}
+  .ofm_root .ofm_pills{margin-left:0;width:100%}
+  /* 直接挂在 pagehead 上的动作按钮与开关不该被拉满整行 */
+  .ofm_root .ofm_pagehead>.ofm_btn,
+  .ofm_root .ofm_pagehead>.ofm_switch{align-self:flex-start}
+  .ofm_root .ofm_hero{padding:var(--ofm-s4)}
+  .ofm_root .ofm_pagetitle h2{font-size:18px}
+
+  /* 赞助卡：56px 图标 + 正文 + CTA 三列在窄窗里把正文挤成六行 —— 图标与正文同排，CTA 独占一行 */
+  .ofm_root .ofm_sponsor_banner{
+    grid-template-columns:48px minmax(0,1fr);grid-auto-rows:auto;
+    align-items:start;gap:var(--ofm-s2) var(--ofm-s3);padding:var(--ofm-s3);
+  }
+  .ofm_root .ofm_sponsor_logo{width:48px;height:48px;border-radius:12px}
+  .ofm_root .ofm_sponsor_bannerbody{grid-column:2;grid-row:1}
+  .ofm_root .ofm_sponsor_cta{grid-column:1 / -1;grid-row:2;width:100%;justify-content:center}
+
+  .ofm_root .ofm_page{gap:var(--ofm-s4)}
+  .ofm_root .ofm_card,
+  .ofm_root .ofm_chan{padding:var(--ofm-s3);gap:var(--ofm-s2)}
+  .ofm_root .ofm_panel{padding:var(--ofm-s3)}
+  .ofm_root .ofm_grid{gap:var(--ofm-s2)}
+  /* 设置面板里的开关行：标签收一档字号，让「开关 + 说明徽章」留在同一行，
+     而不是把徽章挤成一行孤儿 */
+  .ofm_root .ofm_panel .ofm_switch{font-size:11px}
+  .ofm_root .ofm_panel .ofm_row>.ofm_effect{margin-left:auto}
+}
+
+/* ── 更窄（DSH 插件窗实测 360px）：导航分组收一档，保持一行 ──────────── */
+@media (max-width:440px){
+  .ofm_root .ofm_navgroup{padding:6px 8px;font-size:11.5px}
+  .ofm_root .ofm_navgroupcount{margin-left:4px;font-size:10.5px}
+  .ofm_root .ofm_nav .ofm_tab{padding:6px 10px;font-size:11.5px}
+  .ofm_root .ofm_poolstats{gap:4px}
+  .ofm_root .ofm_poolstats .ofm_stat{padding:var(--ofm-s2) 3px;align-items:center;text-align:center}
+  .ofm_root .ofm_poolstats .ofm_stat b{font-size:15px}
+  .ofm_root .ofm_poolstats .ofm_stat span{
+    font-size:9px;letter-spacing:-.15px;white-space:nowrap;
+    -webkit-line-clamp:1;overflow:hidden;
+  }
+}
+
+/* ── 焦点环统一走品牌色 ─────────────────────────────────────────────── */
+.ofm_root :focus-visible{outline:2px solid var(--ofm-accent);outline-offset:2px;box-shadow:0 0 0 4px var(--ofm-accent-soft)}
+.ofm_root ::selection{background:color-mix(in srgb,var(--ofm-accent) 20%,transparent)}
+.ofm_root ::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--ofm-ink-3) 38%,transparent)}
+.ofm_root ::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--ofm-ink-3) 62%,transparent)}
+
+/* ── 动效降级：系统要求减少动态时全部收敛 ───────────────────────────── */
+@media (prefers-reduced-motion:reduce){
+  .ofm_root *,
+  .ofm_root *::before,
+  .ofm_root *::after{
+    animation-duration:.01ms!important;animation-iteration-count:1!important;
+    transition-duration:.01ms!important;
+  }
+  .ofm_root :is(.ofm_card,.ofm_chan,.ofm_extcard):hover{transform:none!important}
+}
+
+
+/* ── 暗色：页面底色比卡片更深，卡片改用 layer-2 才读得出「浮起来」 ─────
+   投影在暗底上几乎不可见，所以暗色里靠「更亮的表面 + 更明显的内高光 +
+   更亮的描边」表达层级，而不是靠阴影。 */
+@media (prefers-color-scheme: dark){
+  .ofm_root{
+    --ofm-paper:var(--dsw-alias-bg-layer-2);
+    --ofm-well:color-mix(in srgb,var(--dsw-alias-bg-layer-3) 72%,transparent);
+    --ofm-sheen:inset 0 1px 0 rgb(255 255 255 / 9%);
+    --ofm-line:color-mix(in srgb,var(--dsw-alias-border-l2) 88%,transparent);
+  }
+  .ofm_root .ofm_panel{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 88%,transparent)!important}
+  .ofm_root .ofm_hero{
+    background:linear-gradient(165deg,color-mix(in srgb,var(--dsw-alias-bg-layer-3) 82%,transparent),color-mix(in srgb,var(--dsw-alias-bg-layer-2) 90%,transparent))!important;
+  }
+  .ofm_root :is(.ofm_ann,.ofm_modal){background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 96%,transparent)!important}
+  .ofm_root .ofm_extskel{background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) 74%,transparent)}
+  .ofm_root .ofm_extempty{background:var(--dsw-alias-bg-layer-2)}
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   双行导航（2026-12-05）
+   外观完全沿用上面的毛玻璃导航语言——同一套圆角、同一层 backdrop-filter、
+   同一个滑片——只改结构：第一行是分组，第二行是该分组下的全部页面。
+   原来的 14 个页签平铺在窄窗口里会折成三行，现在恒定两行。
+   ═══════════════════════════════════════════════════════════════════════ */
+.ofm_navgroups{
+  position:relative;grid-column:1 / -1;display:flex;flex-wrap:wrap;justify-content:center;gap:2px;padding:3px;
+  border-radius:13px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 80%,transparent);
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 62%,transparent);
+  box-shadow:inset 0 1px 2px rgb(0 0 0 / 4%);
+}
+.ofm_navgroup{
+  position:relative;z-index:1;font:inherit;font-size:12px;font-weight:600;
+  padding:6px 13px;border-radius:10px;border:0;background:transparent;
+  color:var(--dsw-alias-label-secondary);cursor:pointer;white-space:nowrap;
+  transition:color .2s ease;
+}
+.ofm_navgroup:hover{color:var(--dsw-alias-label-primary)}
+.ofm_navgroup[data-on="true"]{color:var(--dsw-alias-label-primary)}
+.ofm_navgroupcount{
+  font-variant-numeric:tabular-nums;font-weight:600;font-size:11px;
+  color:var(--dsw-alias-label-tertiary);margin-left:6px;
+}
+.ofm_groupglider{
+  position:absolute;top:0;left:0;border-radius:10px;
+  background:linear-gradient(150deg,color-mix(in srgb,var(--dsw-alias-bg-layer-3) 92%,transparent),color-mix(in srgb,var(--dsw-alias-bg-layer-2) 88%,transparent));
+  box-shadow:0 3px 10px rgb(0 0 0 / 14%),inset 0 1px 0 rgb(255 255 255 / 9%);
+  transition:transform .34s cubic-bezier(.22,.61,.36,1),width .34s cubic-bezier(.22,.61,.36,1),height .34s cubic-bezier(.22,.61,.36,1);
+  pointer-events:none;
+}
+/* 导航居中：品牌行、分组行、页签行三行都以容器中线对齐。
+   .ofm_nav 原来是 1fr/auto 两列（品牌靠左、工具靠右）；工具搬走后收成单列。
+   卡片宽度跟着内容走（fit-content + max-width:100%）：之前卡片和页面等宽、
+   内容只占中间一半，两侧那片空白读起来像排版失误，而不是留白。 */
+.ofm_nav{
+  grid-template-columns:1fr;justify-items:center;
+  width:fit-content;max-width:100%;margin-inline:auto;
+  padding:10px;
+}
+.ofm_navbrand{justify-self:center}
+.ofm_nav .ofm_tabs{justify-content:safe center;max-width:100%;min-width:0}
+.ofm_navgroups{justify-content:safe center;max-width:100%;min-width:0}
+/* 第二行不再折行：一行放不下就横向滚动，而不是把导航撑成三行 */
+.ofm_nav .ofm_tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.ofm_nav .ofm_tabs::-webkit-scrollbar{display:none}
+.ofm_nav .ofm_tab{flex:0 0 auto}
 `
 
     // ── helpers ───────────────────────────────────────────────────────────────
@@ -6622,7 +7253,7 @@ window.__ModuleLoader__.load({
 
     // ── preferences ───────────────────────────────────────────────────────────
     function Preferences(props) {
-      const { summary, t, onApply, busy } = props
+      const { summary, t, onApply, busy, effects, toggleEffects } = props
       const settings = summary.settings
       const [draft, setDraft] = useState(settings)
       useEffect(() => setDraft(settings), [summary])
@@ -6635,6 +7266,12 @@ window.__ModuleLoader__.load({
           h(Switch, { checked: settings.hideFreeModels === true, disabled: busy, label: t('pref.hideFreeModels'), onChange: () => onApply({ hideFreeModels: settings.hideFreeModels !== true }) }),
           h(Switch, { checked: settings.hideEacModels === true, disabled: busy, label: t('pref.hideEacModels'), onChange: () => onApply({ hideEacModels: settings.hideEacModels !== true }) }),
           h(EffectBadge, { t, kind: 'live' })),
+        /* 视觉特效开关原先在导航右上角；它只影响本机观感，属于「插件设置」
+           而不是页面导航，放到这里和其余开关排在一起。 */
+        toggleEffects === undefined ? null : h('div', { className: 'ofm_row', style: { gap: 20 } },
+          h('span', { title: t('effects.hint') },
+            h(Switch, { checked: effects === true, label: t('effects.enabled'), onChange: toggleEffects })),
+          h('span', { className: 'ofm_note', style: { flex: '1 1 220px', minWidth: 0 } }, t('effects.hint'))),
         h('div', { className: 'ofm_row' },
           field(t('pref.interval'), h('input', { className: 'ofm_input', style: { maxWidth: 100 }, value: draft?.probeIntervalMinutes ?? 15, onChange: e => setDraft(c => ({ ...c, probeIntervalMinutes: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
           field(t('pref.maxTokens'), h('input', { className: 'ofm_input', style: { maxWidth: 120 }, value: draft?.defaultMaxTokens ?? 32768, onChange: e => setDraft(c => ({ ...c, defaultMaxTokens: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
@@ -8616,7 +9253,12 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'ofm_note' }, `${t('gw.models')} ${models.length}`),
                 h('span', { className: 'ofm_note' }, t('gw.portNote'))))),
         h(Section, { title: t('gw.relayTitle'), hint: t('gw.relayHint') },
-          relay === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 96 } })
+          /* `loadRelay` records a failed read as `null`, not `undefined` — an
+             older host without /chan-gateway used to crash the whole page on
+             `relay.relay`. Null means "the host does not expose it", which is a
+             sentence, not a skeleton and not a dereference. */
+          relay === null ? h('p', { className: 'ofm_note' }, t('gw.relayUnavailable'))
+            : relay === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 96 } })
             : h('div', { className: 'ofm_panel' },
               h('div', { className: 'ofm_row' },
                 h(Pill, { strong: true, tone: relay.relay?.running === true ? 'ok' : 'warn' }, relay.relay?.running === true ? t('gw.running') : t('gw.stopped')),
@@ -10105,11 +10747,11 @@ window.__ModuleLoader__.load({
     // upgrader triggers — comes back to the page the user was reading.
     const EFFECTS_KEY = 'ofm.visualEffects'
     const TAB_KEY = 'ofm.tab'
-    // The replacement gateway does not run the feedback collector, and the old
-    // Beichen host is being retired. Keep the page implementation for a future
-    // self-hosted collector, but do not advertise an entry that can only fail:
-    // the server half still honours an explicit `settings.feedbackUrl`.
-    const FEEDBACK_ENABLED = false
+    // The collector now runs on the replacement gateway host and its
+    // certificate is pinned by the server half, so the page can be advertised
+    // again. Keep the switch: a build without a reachable collector should be
+    // able to hide the entry without deleting the implementation.
+    const FEEDBACK_ENABLED = true
     const TABS = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
     if (FEEDBACK_ENABLED) TABS.push('feedback')
     const WORKSPACE_CSS = `
@@ -10580,7 +11222,9 @@ window.__ModuleLoader__.load({
         return () => { document.removeEventListener?.('visibilitychange', update); observer?.disconnect() }
       }, [])
       const tabRefs = useRef({})
+      const groupRefs = useRef({})
       const [glider, setGlider] = useState({ left: 0, top: 0, width: 0, height: 0 })
+      const [groupGlider, setGroupGlider] = useState({ left: 0, top: 0, width: 0, height: 0 })
       const [catalogBusy, setCatalogBusy] = useState(false)
       const catalogPending = useRef(false)
       useEffect(() => {
@@ -10596,6 +11240,7 @@ window.__ModuleLoader__.load({
         window.addEventListener('resize', measure)
         return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
       }, [tab, t.locale])
+
 
       const runCatalog = async path => {
         if (catalogPending.current) return
@@ -10630,32 +11275,106 @@ window.__ModuleLoader__.load({
         ['picks', t('nav.tab.picks'), null],
         ...(FEEDBACK_ENABLED ? [['feedback', t('nav.tab.feedback'), null]] : []),
       ]
+      /* Five groups, each holding the pages a user reaches together. The first
+         group is the models themselves; the rest are the machinery behind them.
+         A group is drawn only when it has at least one visible page, so the
+         feedback switch never leaves an empty heading behind. */
+      const tabGroups = [
+        ['models', t('nav.group.models'), ['free', 'eac', 'workspace']],
+        ['channels', t('nav.group.channels'), ['channels', 'aggregate', 'extensions']],
+        ['tuning', t('nav.group.tuning'), ['saver', 'routing']],
+        ['ops', t('nav.group.ops'), ['ledger', 'logs', 'gateway', 'upgrade']],
+        ['about', t('nav.group.about'), ['picks', 'feedback']],
+      ]
+      const tabCount = Object.fromEntries(tabs.map(([id, , num]) => [id, num]))
+      const tabLabel = Object.fromEntries(tabs.map(([id, label]) => [id, label]))
+      const groups = tabGroups
+        .map(([gid, title, ids]) => ({
+          gid, title,
+          items: ids.filter(id => TABS.includes(id) && tabLabel[id] !== undefined),
+        }))
+        .filter(group => group.items.length > 0)
+      const flatIds = groups.flatMap(group => group.items)
+      /* Two rows. The top row is the five groups; the bottom row is every page
+         of the group the user is in. `groupId` is its own piece of state, so
+         the top row can move independently of the page — it only follows `tab`
+         when the page itself lands in a different group. */
+      const groupOf = id => groups.find(entry => entry.items.includes(id)) ?? groups[0]
+      const [groupId, setGroupId] = useState(() => groupOf(tab).gid)
+      const activeGroup = groups.find(entry => entry.gid === groupId) ?? groupOf(tab)
+      useEffect(() => { setGroupId(groupOf(tab).gid) }, [tab])
+
+      /* Row 1's glider follows the selected group, not the page, so browsing a
+         group's pages leaves the top row still. */
+      useEffect(() => {
+        const measure = () => {
+          const node = groupRefs.current[groupId]
+          if (node) setGroupGlider({ left: node.offsetLeft, top: node.offsetTop, width: node.offsetWidth, height: node.offsetHeight })
+        }
+        measure()
+        const node = groupRefs.current[groupId]
+        const observer = typeof ResizeObserver === 'function' && node?.parentElement ? new ResizeObserver(measure) : null
+        if (observer) observer.observe(node.parentElement)
+        window.addEventListener('resize', measure)
+        return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
+      }, [groupId, t.locale])
+      const stripIds = activeGroup.items
+      const step = direction => {
+        const index = flatIds.indexOf(tab)
+        const next = flatIds[(index + direction + flatIds.length) % flatIds.length]
+        setTab(next)
+        tabRefs.current[next]?.focus?.()
+      }
       const nav = h('nav', { className: 'ofm_nav' },
         h('span', { className: 'ofm_navbrand' },
           h('span', { className: 'ofm_navmark', 'aria-hidden': 'true' },
             h('img', { src: BRAND_ICON, alt: '' })),
           t('title')),
-        h('div', { className: 'ofm_tabs', role: 'tablist', 'aria-label': t('title'), onKeyDown: event => {
-          const steps = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }
-          if (!Object.hasOwn(steps, event.key) && event.key !== 'Home' && event.key !== 'End') return
+        /* Row 1 — the groups. Selecting one only changes what row 2 lists; it
+           switches page too when the current page is not in that group, so a
+           click always lands somewhere instead of looking inert. */
+        h('div', { className: 'ofm_navgroups', role: 'tablist', 'aria-label': t('nav.menu'), onKeyDown: event => {
+          if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
           event.preventDefault()
-          const index = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
-            : (tabs.findIndex(([id]) => id === tab) + steps[event.key] + tabs.length) % tabs.length
-          setTab(tabs[index][0])
-          event.currentTarget.querySelectorAll('[role="tab"]')[index]?.focus()
+          const index = groups.findIndex(entry => entry.gid === activeGroup.gid)
+          const next = event.key === 'Home' ? groups[0] : event.key === 'End' ? groups.at(-1)
+            : groups[(index + (event.key === 'ArrowRight' ? 1 : -1) + groups.length) % groups.length]
+          setGroupId(next.gid)
+          if (!next.items.includes(tab)) setTab(next.items[0])
+          groupRefs.current[next.gid]?.focus?.()
+        } },
+          h('span', { className: 'ofm_groupglider', 'aria-hidden': 'true',
+            style: { transform: `translate(${groupGlider.left}px, ${groupGlider.top}px)`, width: `${groupGlider.width}px`, height: `${groupGlider.height}px` } }),
+          groups.map(group => h('button', {
+            key: group.gid, type: 'button', role: 'tab', className: 'ofm_navgroup',
+            'aria-selected': group.gid === activeGroup.gid ? 'true' : 'false',
+            'data-on': group.gid === activeGroup.gid ? 'true' : 'false',
+            'data-current': group.items.includes(tab) ? 'true' : 'false',
+            /* The pages this group lists, so a driver can find a page's group
+               without clicking through all five. */
+            'data-pages': group.items.join(','),
+            tabIndex: group.gid === activeGroup.gid ? 0 : -1,
+            ref: node => { groupRefs.current[group.gid] = node },
+            id: `ofm-group-${group.gid}`,
+            onClick: () => { setGroupId(group.gid); if (!group.items.includes(tab)) setTab(group.items[0]) },
+          }, group.title, h('span', { className: 'ofm_navgroupcount' }, String(group.items.length))))),
+        /* Row 2 — every page of the selected group, all of them, on one line. */
+        h('div', { className: 'ofm_tabs', role: 'tablist', 'aria-label': t('title'), onKeyDown: event => {
+          if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); return step(1) }
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); return step(-1) }
+          if (event.key === 'Home') { event.preventDefault(); setTab(flatIds[0]); tabRefs.current[flatIds[0]]?.focus?.(); return }
+          if (event.key === 'End') { event.preventDefault(); setTab(flatIds.at(-1)); tabRefs.current[flatIds.at(-1)]?.focus?.() }
         } },
           h('span', { className: 'ofm_tabglider', 'aria-hidden': 'true',
             style: { transform: `translate(${glider.left}px, ${glider.top}px)`, width: `${glider.width}px`, height: `${glider.height}px` } }),
-          tabs.map(([id, label, num]) => h('button', {
+          stripIds.map(id => h('button', {
             key: id, type: 'button', role: 'tab', 'aria-selected': tab === id ? 'true' : 'false', className: 'ofm_tab', 'data-on': tab === id ? 'true' : 'false',
             tabIndex: tab === id ? 0 : -1,
             ref: node => { tabRefs.current[id] = node },
             id: `ofm-tab-${id}`, 'aria-controls': 'ofm-workspace',
             onClick: () => setTab(id),
-          }, label, num === null ? null : h('span', { className: 'ofm_tabnum' }, String(num))))),
-        h('div', { className: 'ofm_navtools', title: t('effects.hint') },
-          h(Switch, { checked: effects, label: t('effects.enabled'), onChange: toggleEffects }),
-          h(StarButton, { t })))
+          }, tabLabel[id], tabCount[id] === null || tabCount[id] === undefined ? null : h('span', { className: 'ofm_tabnum' }, String(tabCount[id]))))))
+
 
       const page = tab === 'workspace'
         ? h(WorkspacePage, { t, summary, section: workspaceSection, onSelect: setWorkspaceSection })        : tab === 'extensions'
@@ -10682,7 +11401,7 @@ window.__ModuleLoader__.load({
                       ? h(FeedbackPage, { t, version: data.version })
                     : tab === 'eac'
                       ? h(EacPage, { t, data, counts, summary, stats, eacAuth, setEacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe })
-                      : h(FreePage, { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe })
+                      : h(FreePage, { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, effects, toggleEffects })
 
       return h('div', { className: 'ofm_root ofm_shell', ref: shellRef, 'data-ofm-effects': effects ? 'on' : 'off', 'data-ofm-active': active ? 'true' : 'false' },
         nav,
@@ -10775,7 +11494,7 @@ window.__ModuleLoader__.load({
     }
 
     function FreePage(props) {
-      const { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe } = props
+      const { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, effects, toggleEffects } = props
       const { total, selectable, anonymous, kilo: kiloCount } = freePoolView(data)
       const ok = counts.available ?? 0
       const pct = total > 0 ? Math.max(0, Math.min(100, Math.round(100 * selectable / total))) : null
@@ -10830,7 +11549,7 @@ window.__ModuleLoader__.load({
         h(Section, { title: t('section.forward'), hint: t('section.forwardHint') }, h(Forward, { settings: data.settings, t, onApply: apply, busy })),
         h(Section, { title: t('section.egress'), hint: t('section.egressHint') }, h(Egress, { settings: data.settings, t, onApply: apply, busy })),
         h(Section, { title: t('section.laneExits'), hint: t('section.laneExitsHint') }, h(LaneExits, { summary: data, t, onApply: apply, busy })),
-        h(Section, { title: t('section.prefs'), hint: t('section.prefsHint') }, h(Preferences, { summary: data, t, onApply: apply, busy })),
+        h(Section, { title: t('section.prefs'), hint: t('section.prefsHint') }, h(Preferences, { summary: data, t, onApply: apply, busy, effects, toggleEffects })),
         h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
     }
 
