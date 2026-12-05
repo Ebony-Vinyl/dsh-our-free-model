@@ -479,8 +479,8 @@
     },
     {
       "path": "src/providers/registry.json",
-      "size": 139112,
-      "sha256": "b8ac7e8a256db368c98d99f1ccbebc1797bdb2ddb7eec928eec3d9c07b8e187d"
+      "size": 139118,
+      "sha256": "b42853ee6f4dc0d27dc0be44c426f84c844a4e61e30feb886111d7eb45994b86"
     },
     {
       "path": "src/recovery.js",
