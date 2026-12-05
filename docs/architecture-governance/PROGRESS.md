@@ -39,11 +39,21 @@
 | 批次 | 范围 | 提交 | 验证 | 状态 |
 | --- | --- | --- | --- | --- |
 | B0 | 基线、worktree、依赖、149/151 基线 | — | contributor 全量 | 完成 |
-| B1 | candidate 读校验统一 | 待合并 | 待记录 | 实施中 |
-| B2 | 未知用量 `noUsage` | 待合并 | 待记录 | 实施中 |
-| B3 | production 状态持久化边界 | 待合并 | 待记录 | 实施中 |
-| B4 | manifest 版本比较 | 待合并 | 待记录 | 实施中 |
-| B5 | 流终态语义 | 待合并 | 待记录 | 实施中 |
-| B6 | expired 账号准入 | 待合并 | 待记录 | 实施中 |
+| B1 | candidate 读校验统一 | `33e99274` | candidate-product 7/7；product-models+production-auth 19/19 | 已合并 |
+| B2 | 未知用量 `noUsage` | `4345eb8a` | subscription-completion 32/32；usage-sanitize 23/23；turn-accounting 8/8 | 已合并 |
+| B3 | production 状态持久化边界 | `9661a874` | production-state 9/9；装配前三项两树均 3/3 | 已合并 |
+| B4 | manifest 版本比较 | `41588e98` | updater 123/123；update-cadence 5/5 | 已合并 |
+| B5 | 流终态语义 | `6c615313` | stream-terminals 10/10；adapters 36/36 | 已合并 |
+| B6 | expired 账号准入 | `19ad4a36` | product-models 31/31 | 已合并 |
 | B7 | client.js 分片构建 | 待合并 | 待记录 | 实施中 |
 | B8 | 扩展包 Windows 字节契约 | 待合并 | 待记录 | 实施中 |
+| B9 | Retry-After 统一 | 待合并 | 待记录 | 实施中 |
+| B11 | workbench `/engine/start` 错误投影 | 待合并 | 待记录 | 实施中 |
+| B12 | registry locator 单一来源 | 待合并 | 待记录 | 实施中 |
+| B13 | 安装/升级热重绑 | 待合并 | 待记录 | 实施中 |
+| B14 | 签名材料最小隔离 | 待合并 | 待记录 | 实施中 |
+
+## 已知门禁边界
+
+- `feed/manifest.json` 是发布门：本治理分支改动了 shipped 文件且未获签名/发布授权，因此 `node scripts/build-manifest.mjs --check` 预期失败；`--mode contributor` 不包含该门。发布批次必须重新生成并签名。
+- `node scripts/build-standalone-ui.mjs --check` 在基线上会报告已提交的 `packages/standalone/web` 资产陈旧（存在旧 chunk）；这是生成物陈旧，不是代码失败，需在客户端构建批次后统一重建。
