@@ -7,6 +7,7 @@ import { assertContract } from '../../packages/plugin-sdk/src/index.mjs'
 const prefix = 'subscription:native:'
 const keyOf = ref => JSON.stringify([ref.packageId, ref.providerId, ref.accountId])
 const publicId = (scope, modelId) => prefix + [scope.packageId, scope.providerId, modelId].map(encodeURIComponent).join(':')
+const canPrepareAccount = row => row.enabled && ['ready', 'expired'].includes(row.state)
 
 /** Reuse the product's completion seam; credentials and protocols remain in the native host. */
 export function createNativeProductModels({ candidate, snapshot, stats, onChanged = () => {}, logger = console } = {}) {
@@ -20,7 +21,7 @@ export function createNativeProductModels({ candidate, snapshot, stats, onChange
       const models = new Map()
       for (const scope of scopes) {
         const accounts = await call(scope, 'accounts.list')
-        for (const account of accounts.filter(row => row.enabled && row.state === 'ready').sort((a, b) => a.order - b.order)) {
+        for (const account of accounts.filter(canPrepareAccount).sort((a, b) => a.order - b.order)) {
           try {
             const rows = await call(scope, 'models.list', { accountRef: account.accountRef })
             for (const model of rows) {
@@ -51,7 +52,7 @@ export function createNativeProductModels({ candidate, snapshot, stats, onChange
       let binding = bindings.get(request.model)
       if (!binding) throw Object.assign(new Error('Native model not found'), { code: 'NOT_FOUND', statusCode: 404 })
       const current = await call(binding.scope, 'accounts.list')
-      const availableFor = selected => new Set(current.filter(row => row.enabled && row.state === 'ready' && (!row.modelAllowlist?.length || row.modelAllowlist.includes(selected.model.id) || row.modelAllowlist.includes(selected.model.upstreamId))).map(row => keyOf(row.accountRef)))
+      const availableFor = selected => new Set(current.filter(row => canPrepareAccount(row) && (!row.modelAllowlist?.length || row.modelAllowlist.includes(selected.model.id) || row.modelAllowlist.includes(selected.model.upstreamId))).map(row => keyOf(row.accountRef)))
       let accountRef = binding.accounts.find(ref => availableFor(binding).has(keyOf(ref)))
       if (!accountRef) throw Object.assign(new Error('Native account unavailable'), { code: 'AUTH_REQUIRED', statusCode: 401 })
       const warnings = []
