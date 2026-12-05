@@ -1,3 +1,4 @@
+// governance: not-registered Requires loopback HTTP/TLS, proxy/resolver host configuration and immutable bundle integration.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'

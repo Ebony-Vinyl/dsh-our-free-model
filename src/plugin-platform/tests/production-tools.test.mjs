@@ -1,3 +1,4 @@
+// governance: not-registered Requires sibling extension sources and a real standalone owner session with native RPC.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

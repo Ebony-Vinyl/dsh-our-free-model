@@ -1,3 +1,4 @@
+// governance: not-registered Native product/catalog host seam; run explicitly pending contributor timing and stability qualification.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createNativeProductModels } from '../product-models.mjs'

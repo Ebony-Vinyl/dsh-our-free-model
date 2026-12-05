@@ -50,6 +50,7 @@ const suites = [
   // ships a package whose two halves mount under different names (#725/#835).
   ['scoped-publish', 'scoped-publish-test.mjs', []],
   ['client-build', 'build-client.mjs', ['--check']],
+  ['architecture-governance', 'architecture-governance-test.mjs', []],
   ['client-source', '../client/source-test.mjs', []],
   ['client-lint', 'client-lint.mjs', []],
   ['sponsor', 'sponsor-test.mjs', []],
@@ -159,6 +160,7 @@ const suites = [
   ['sniff', 'sniff-test.mjs', []],
   ['stream-failure', 'stream-failure-test.mjs', []],
   ['native-stream-terminals', '../src/plugin-platform/tests/stream-terminals.test.mjs', []],
+  ['native-production-state', '../src/plugin-platform/tests/production-state.test.mjs', []],
   ['stream-toolcall', 'stream-toolcall-test.mjs', []],
   ['truncation', 'truncation-test.mjs', []],
   ['recovery-estimate', 'recovery-estimate-test.mjs', []],

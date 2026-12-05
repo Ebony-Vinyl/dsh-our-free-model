@@ -1,3 +1,4 @@
+// governance: not-registered Requires the sibling extension builder plus native worker, vault and loopback HTTP host integration.
 // Real native artifact, vault, worker and HTTP; synthetic provider only.
 import test from 'node:test'
 import assert from 'node:assert/strict'

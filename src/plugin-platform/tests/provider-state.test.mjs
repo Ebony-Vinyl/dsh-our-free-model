@@ -1,3 +1,4 @@
+// governance: not-registered File-lock and private-directory permission cases are ACL-sensitive on Windows; run in the dedicated platform suite.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

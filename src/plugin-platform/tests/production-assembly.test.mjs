@@ -1,3 +1,4 @@
+// governance: not-registered Slow full-package assembly requires sibling extension sources and real standalone owner startup.
 // Offline composition acceptance: actual source artifacts, actual host factories,
 // real owner startup. No external application/configuration or account is used.
 import test from 'node:test'

@@ -1,3 +1,4 @@
+// governance: not-registered Cross-repository fixture requires the sibling extension artifact and registry builders.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

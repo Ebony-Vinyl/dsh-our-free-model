@@ -1,3 +1,4 @@
+// governance: not-registered Slow worker scheduling, crash, timeout and junction matrix; requires a dedicated VM/Windows host run.
 import test from 'node:test'
 import './extensions-integration.test.mjs'
 import './admission.test.mjs'

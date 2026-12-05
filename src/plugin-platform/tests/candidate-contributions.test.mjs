@@ -1,3 +1,4 @@
+// governance: not-registered Requires sibling extension artifacts, native workers and encrypted-vault host integration.
 // Actual immutable package, native runtime, owner page capability and encrypted
 // vault. No external memory server or real account is contacted by this check.
 import test from 'node:test'

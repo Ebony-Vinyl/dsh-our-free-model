@@ -1,3 +1,4 @@
+// governance: not-registered Native worker, page and agent-loop integration; needs a dedicated host run with VM modules enabled.
 // F05 mechanism fixtures only. No upstream provider or external CLI acceptance.
 import test from 'node:test'
 import assert from 'node:assert/strict'
