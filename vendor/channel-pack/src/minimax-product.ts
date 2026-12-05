@@ -1,5 +1,5 @@
 /**
- * MiniMax Code（**中国版**）产品配置。
+ * MiniMax Code 产品配置：**中国版**（`minimax.cn`）与**国际版**（`minimax.io`）。
  *
  * ## 为什么新建 `MinimaxProduct` 而不复用既有类型
  *
@@ -10,6 +10,21 @@
  * - `clientId` / `scope` / `audience`：`~/.minimax/auth/prod/cn/mcode-public/auth.json`
  *   与 asar `contracts.js`
  * - 兜底模型表：2026-09-28 实测 `GET /mavis/api/v1/models?region=cn&buildEnv=prod`
+ *
+ * ## 国际版（2026-12-01 实测）
+ *
+ * 两站是**同一套 OAuth 与推理协议**，只有主机不同。国际版按 `minimax.cn` 的
+ * 同一组常量与端点路径实测通过：
+ * - `POST https://account.minimax.io/oauth2/device/code` 接受同一个
+ *   `client_id=mcode-public` / `audience=agent-backend` / `scope=agent.default`，
+ *   返回的 `verification_uri_complete` 指向 `account.minimax.io`；
+ * - `GET https://agent.minimax.io/mavis/api/v1/models` 返回同一 schema 的目录，
+ *   且 `region` 查询参数当前被服务端忽略（`cn` / `intl` / `global` 三次结果一致）；
+ * - `agent.minimax.io` 的推理与签到 / 积分路径存在（无有效凭据时分别回 401
+ *   `auth failed` / `invalid access token`）。
+ *
+ * 国际版目录的白名单实测**不含** `M2.7*`（中国版含），故兜底表沿用中国版全表
+ * 只在远端目录拉取失败时生效 —— 正常路径以远端目录为准。
  */
 
 /**
@@ -111,13 +126,20 @@ const MINIMAX_FALLBACK_MODELS: readonly MinimaxFallbackModel[] = [
   },
 ]
 
-/** MiniMax Code 产品配置。 */
+/** MiniMax Code 产品配置（中国版 / 国际版共用同一形状）。 */
 export interface MinimaxProduct {
-  /** provider 标识：注册到 `ctx.llm` 的路由名，也是账号列表的 provider 字段值。 */
-  id: 'minimax'
+  /**
+   * provider 标识：注册到 `ctx.llm` 的路由名，也是账号列表的 provider 字段值。
+   *
+   * 两国站点各自一个 provider：`minimax`（`minimax.cn`）与 `minimaxintl`
+   * （`minimax.io`）。用独立 provider 而不是在产品内切主机，理由与 Qoder
+   * 中国版一致：适配器在构造时固定 `apiHost`，账号池 / 续期 / 额度 / 模型目录
+   * 也都按 provider 分区；独立 provider 让两站账号可并存且互不串用凭据。
+   */
+  id: 'minimax' | 'minimaxintl'
   /** 设置页 / 模型选择器展示名。 */
   displayName: string
-  /** 账号与 OAuth 主机（`account.minimax.cn`）。 */
+  /** 账号与 OAuth 主机（`account.minimax.cn` / `account.minimax.io`）。 */
   accountHost: string
   /** API 主机（目录 / 签到 / 积分）。 */
   apiHost: string
@@ -158,8 +180,31 @@ export const MINIMAX: MinimaxProduct = {
   maxRequestBodyBytes: 64 * 1024 * 1024,
 }
 
-/** 产品注册表（供 `productById` 风格查找；本轮只有一个）。 */
-export const ALL_MINIMAX_PRODUCTS: readonly MinimaxProduct[] = [MINIMAX]
+/**
+ * MiniMax Code 国际版 provider 配置（`minimax.io`）。
+ *
+ * 与 {@link MINIMAX} 是同一协议的另一站点：OAuth 常量、端点路径、请求头全部
+ * 同形，只换 `accountHost` / `apiHost` / `region`。两站实测记录见文件头
+ * 「国际版」一节。
+ */
+export const MINIMAX_INTL: MinimaxProduct = {
+  id: 'minimaxintl',
+  displayName: 'MiniMax Code 国际版',
+  accountHost: 'https://account.minimax.io',
+  apiHost: 'https://agent.minimax.io',
+  region: 'intl',
+  buildEnv: 'prod',
+  clientId: 'mcode-public',
+  audience: 'agent-backend',
+  scope: 'agent.default',
+  defaultCredentialRef: 'MINIMAXINTL_ACCESS_TOKEN',
+  fallbackModels: MINIMAX_FALLBACK_MODELS,
+  maxImageBytesInline: 10 * 1024 * 1024,
+  maxRequestBodyBytes: 64 * 1024 * 1024,
+}
+
+/** 产品注册表（RPC 侧按 provider id 取产品配置；两国站点各一项）。 */
+export const ALL_MINIMAX_PRODUCTS: readonly MinimaxProduct[] = [MINIMAX, MINIMAX_INTL]
 
 /** 按 id 查产品配置。 */
 export function minimaxProductById(id: string): MinimaxProduct | undefined {

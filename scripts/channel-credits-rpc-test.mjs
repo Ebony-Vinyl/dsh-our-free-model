@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 /** 使用实际已打包 RPC，只提供账号池 ref，禁止真实网络与旧单凭据回退。 */
 export async function verifyChannelCreditsRpc({ ctx, call, creds, adapters, outletState }) {
   const originalFetch = globalThis.fetch
-  const providers = ['qoder', 'qodercn', 'loomy', 'minimax', 'lobsterai', 'zcode', 'gemini']
+  const providers = ['qoder', 'qodercn', 'loomy', 'minimax', 'minimaxintl', 'lobsterai', 'zcode', 'gemini']
   let quotaRequests = 0, quotaFailed = true
   const originalResolve = ctx.credentials.resolve
   const resolvedRefs = []
@@ -158,7 +158,7 @@ async function verifyGeminiQuotaUsesChannelFetcher({ call, outletState }) {
 async function verifyRefreshDispatch({ ctx, call }) {
   const providers = [
     'lobsterai', 'qoder', 'qodercn', 'trae',
-    'cline', 'loomy', 'raccoon', 'minimax', 'zcode', 'gemini',
+    'cline', 'loomy', 'raccoon', 'minimax', 'minimaxintl', 'zcode', 'gemini',
   ]
   for (const provider of providers) {
     const service = ctx[`${provider}Auth`]
@@ -185,5 +185,5 @@ async function verifyRefreshDispatch({ ctx, call }) {
       await ctx.accountPool.removeAccount(accountId)
     }
   }
-  console.log('ok  refresh RPC: all 10 providers pass exact ref/pool/id; disabled accounts refresh; failures return ok:false')
+  console.log('ok  refresh RPC: all 11 providers pass exact ref/pool/id; disabled accounts refresh; failures return ok:false')
 }

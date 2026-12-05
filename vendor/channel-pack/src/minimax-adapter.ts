@@ -45,6 +45,7 @@ import { providerCatalogVisible } from './account-pool.js'
 import { RemoteCatalogGate } from './remote-catalog-gate.js'
 import type { AccountPool } from './account-pool.js'
 import { httpErrorCode, collectImages } from './openai-compat.js'
+import { nextUtc8DayStartMs } from './model-queue.js'
 import { MINIMAX, MINIMAX_INFER_PATH, type MinimaxProduct } from './minimax-product.js'
 import { minimaxInferHeaders } from './minimax.js'
 import {
@@ -165,6 +166,14 @@ export interface MinimaxAdapterOptions {
   fetchRemoteModels?: () => Promise<readonly MinimaxModelEntry[]>
   /** 账号池（目录门控与黑名单）。 */
   accountPool?: AccountPool
+  /**
+   * 当前生效账号的 id（402 余额不足时用于**标记该账号**并换号）。
+   *
+   * ⚠️ 做成**回调**而不是构造期常量：账号会在 `refreshAll` / 换号 /
+   * Channel Pack 手动启停后变化，构造期快照会标记到**已经不再使用**的账号上。
+   * 未提供时跳过标记（仍会尝试切号），不会因此崩。
+   */
+  currentAccountId?: () => string | undefined
   /**
    * 内联一张图片为**裸 base64**（由调用方桥接 `ctx.attachments.readImage`）。
    *
@@ -410,28 +419,72 @@ export class MinimaxAdapter extends LlmAdapter {
       ...images === undefined ? {} : { images },
     })
 
-    const response = await fetch(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
-      method: 'POST',
-      headers: minimaxInferHeaders(credential),
-      body: JSON.stringify(payload),
-      signal: options.signal,
-    }).then(checkQueuedResponse)
-    if (!response.ok) {
-      const text = await response.text().catch(() => '')
-      // ⚠️ 402 是**余额不足**，必须原样透出 —— 它是最常见的真实失败，
-      // 归成 SERVER/AUTH 会让用户看不到「去充值」这个唯一有效动作。
-      const code = response.status === 402 ? 'QUOTA_EXCEEDED' : httpErrorCode(response.status)
-      throw new LlmError(
-        `minimax: HTTP ${response.status}${text === '' ? '' : ` — ${text.slice(0, 500)}`}`,
-        code,
-        { status: response.status },
-      )
-    }
-    if (response.body === null) {
-      throw new LlmError('minimax: 响应缺少 body', 'EMPTY_RESPONSE')
-    }
+    const triedAccounts = new Set<string>()
+    let activeAccountId = this.options.currentAccountId?.()
+    if (typeof activeAccountId === 'string' && activeAccountId.length > 0) triedAccounts.add(activeAccountId)
+    for (;;) {
+      const response = await fetch(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
+        method: 'POST',
+        headers: minimaxInferHeaders(credential),
+        body: JSON.stringify(payload),
+        signal: options.signal,
+      }).then(checkQueuedResponse)
+      if (!response.ok) {
+        const text = await response.text().catch(() => '')
+        // ⚠️ 402 是**余额不足**：先标记本账号该模型并换下一个账号重试，
+        // 全部账号都无余额时才把原始错误透出（详见 `switchAccountOnQuota`）。
+        if (response.status === 402) {
+          const switched = await this.switchAccountOnQuota(options, triedAccounts, activeAccountId)
+          if (switched !== undefined) {
+            credential = switched.credential
+            activeAccountId = switched.accountId
+            continue
+          }
+        }
+        // ⚠️ 402 是**余额不足**，必须原样透出 —— 它是最常见的真实失败，
+        // 归成 SERVER/AUTH 会让用户看不到「去充值」这个唯一有效动作。
+        const code = response.status === 402 ? 'QUOTA_EXCEEDED' : httpErrorCode(response.status)
+        throw new LlmError(
+          `minimax: HTTP ${response.status}${text === '' ? '' : ` — ${text.slice(0, 500)}`}${triedAccounts.size > 1 ? `（已尝试 ${triedAccounts.size} 个账号）` : ''}`,
+          code,
+          { status: response.status },
+        )
+      }
+      if (response.body === null) {
+        throw new LlmError('minimax: 响应缺少 body', 'EMPTY_RESPONSE')
+      }
 
-    yield* consumeMinimaxSse({ body: response.body, signal: options.signal })
+      yield* consumeMinimaxSse({ body: response.body, signal: options.signal })
+      return
+    }
+  }
+
+  /**
+   * 402（余额不足）时：**标记当前账号该模型受限到 UTC+8 当日 24:00，然后切下一个账号**。
+   *
+   * 与 Qoder 的 `switchAccountOnQuota` 同口径：
+   * - 只标记「账号 + 模型」：面板的「重置」按模型清除，账号在别的模型上仍可试；
+   * - 用调用方传入的 `activeAccountId`（本次**实际使用**的账号），不用
+   *   `this.options.currentAccountId()` —— 切到下一个账号后回调不会跟着变，
+   *   否则会反复标记第一个账号、在 A/B 之间空转；
+   * - 必须传 `tried`，否则池会再次选中刚失败的账号；
+   * - 无可切换账号时返回 `undefined`，由调用方抛原始 402 错误。
+   */
+  private async switchAccountOnQuota(
+    options: GenerateOptions,
+    tried: Set<string>,
+    activeAccountId: string | undefined,
+  ): Promise<{ credential: MinimaxCredential; accountId: string } | undefined> {
+    const pool = this.options.accountPool
+    if (pool === undefined) return undefined
+    if (activeAccountId !== undefined && activeAccountId.length > 0) {
+      await pool.updateModelRateLimit(activeAccountId, options.model, nextUtc8DayStartMs())
+      tried.add(activeAccountId)
+    }
+    const next = await pool.getAvailableAccount(this.product.id, options.model, tried)
+    if (next === null || tried.has(next.entry.id)) return undefined
+    tried.add(next.entry.id)
+    return { credential: next.credential as unknown as MinimaxCredential, accountId: next.entry.id }
   }
 }
 

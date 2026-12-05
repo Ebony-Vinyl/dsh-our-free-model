@@ -656,7 +656,9 @@ window.__ModuleLoader__.load({
         'chan.note.cline': 'Cline 账号免费额度',
         'chan.note.loomy': '微信扫码，或短信验证码备用',
         'chan.note.raccoon': '手机号登录',
-        'chan.note.minimax': '设备码 + PKCE，每日签到',
+        'chan.note.minimax': '国内站端点：设备码 + PKCE，每日签到',
+        'chan.name.minimaxintl': 'MiniMax Code 国际版',
+        'chan.note.minimaxintl': '国际站端点：独立账号与积分',
         'chan.note.zcode': '浏览器登录（需本机可开浏览器）',
         'chan.note.gemini': '本地回调 OAuth 免费线',
         'chan.search': '搜索渠道、厂商或 ID',
@@ -1769,7 +1771,9 @@ window.__ModuleLoader__.load({
         'chan.note.cline': 'Free quota with a Cline account',
         'chan.note.loomy': 'Scan with WeChat, or use an SMS code',
         'chan.note.raccoon': 'Phone number sign-in',
-        'chan.note.minimax': 'Device code + PKCE, daily check-in',
+        'chan.note.minimax': 'Mainland endpoint: device code + PKCE, daily check-in',
+        'chan.name.minimaxintl': 'MiniMax Code International',
+        'chan.note.minimaxintl': 'International endpoint: separate accounts and credits',
         'chan.note.zcode': 'Browser sign-in (requires a local browser)',
         'chan.note.gemini': 'Free OAuth lane with a local callback',
         'chan.search': 'Search channel, vendor or ID',
@@ -6098,7 +6102,8 @@ window.__ModuleLoader__.load({
       { id: 'cline', name: 'Cline', org: 'Cline', accent: '#5B5BD6', note: 'Cline 账号免费额度', login: 'browser' },
       { id: 'loomy', name: 'Loomy', org: '讯飞', accent: '#2F6BFF', note: '微信扫码，或短信验证码备用', login: 'browser+sms' },
       { id: 'raccoon', name: 'Raccoon', org: '商汤', accent: '#00A6A6', note: '手机号登录', login: 'browser' },
-      { id: 'minimax', name: 'MiniMax Code', org: 'MiniMax', accent: '#E4007F', note: '设备码 + PKCE，每日签到', login: 'browser' },
+      { id: 'minimax', name: 'MiniMax Code', org: 'MiniMax · minimax.cn', accent: '#E4007F', note: '设备码 + PKCE，每日签到', login: 'browser' },
+      { id: 'minimaxintl', name: 'MiniMax Code 国际版', org: 'MiniMax · minimax.io', accent: '#C13584', note: '国际站端点：独立账号与积分', login: 'browser' },
       { id: 'zcode', name: 'ZCode', org: '智谱', accent: '#3B6EF6', note: '浏览器登录（需本机可开浏览器）', login: 'browser' },
       { id: 'gemini', name: 'Gemini', org: 'Google Code Assist', accent: '#4285F4', note: '本地回调 OAuth 免费线', login: 'browser' },
     ]
@@ -6114,6 +6119,7 @@ window.__ModuleLoader__.load({
         case 'loomy': return { ...channel, org: t('chan.org.iflytek'), note: t('chan.note.loomy') }
         case 'raccoon': return { ...channel, org: t('chan.org.sensetime'), note: t('chan.note.raccoon') }
         case 'minimax': return { ...channel, note: t('chan.note.minimax') }
+        case 'minimaxintl': return { ...channel, name: t('chan.name.minimaxintl'), note: t('chan.note.minimaxintl') }
         case 'zcode': return { ...channel, org: t('chan.org.zhipu'), note: t('chan.note.zcode') }
         case 'gemini': return { ...channel, note: t('chan.note.gemini') }
         default: return channel
@@ -6130,6 +6136,7 @@ window.__ModuleLoader__.load({
       loomy: { claim: true },
       raccoon: {},
       minimax: { claim: true, status: true },
+      minimaxintl: { claim: true, status: true },
       zcode: { claim: true, unit: 'tokens' },
       gemini: { unit: 'quota', quota: true },
     }

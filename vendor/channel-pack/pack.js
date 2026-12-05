@@ -28991,6 +28991,9 @@ var REF_PREFIX_TO_PROVIDER = [
   ["LOOMY", "loomy"],
   ["RACCOON", "raccoon"],
   // ⚠️ 第 12 个 provider（上游 2026-10-02 合并）—— 曾漏加，见上方注释 ②。
+  // 国际版是国家站之外**另一个 provider**（`minimaxintl`），前缀必须排在
+  // `MINIMAX` 之前按长度降序匹配（正则本身按长度排序，这里保持成对出现）。
+  ["MINIMAXINTL", "minimaxintl"],
   ["MINIMAX", "minimax"],
   ["ZCODE", "zcode"],
   // ⚠️ 第 13 个 provider（opencode，2026-10-01）—— 与上面 minimax 同款坑：
@@ -50677,6 +50680,21 @@ var MINIMAX = {
   maxImageBytesInline: 10 * 1024 * 1024,
   maxRequestBodyBytes: 64 * 1024 * 1024
 };
+var MINIMAX_INTL = {
+  id: "minimaxintl",
+  displayName: "MiniMax Code \u56FD\u9645\u7248",
+  accountHost: "https://account.minimax.io",
+  apiHost: "https://agent.minimax.io",
+  region: "intl",
+  buildEnv: "prod",
+  clientId: "mcode-public",
+  audience: "agent-backend",
+  scope: "agent.default",
+  defaultCredentialRef: "MINIMAXINTL_ACCESS_TOKEN",
+  fallbackModels: MINIMAX_FALLBACK_MODELS,
+  maxImageBytesInline: 10 * 1024 * 1024,
+  maxRequestBodyBytes: 64 * 1024 * 1024
+};
 var MINIMAX_DEVICE_CODE_PATH = "/oauth2/device/code";
 var MINIMAX_TOKEN_PATH = "/oauth2/token";
 var MINIMAX_MODELS_PATH = "/mavis/api/v1/models";
@@ -54737,7 +54755,7 @@ function providerIdsOf(llm, modelAdapters) {
   const keys = Object.keys(modelAdapters ?? {});
   return keys.length > 0 ? keys.map((id) => ({ id })) : void 0;
 }
-function registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, modelAdapters, config = {}) {
+function registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, config = {}) {
   ctx.inject(["connection"], (connectionCtx) => {
     registerChannelPackEndpoints(
       connectionCtx,
@@ -54752,6 +54770,7 @@ function registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, clin
       minimax,
       zcode,
       gemini,
+      minimaxIntl,
       modelAdapters,
       config
     );
@@ -54794,7 +54813,7 @@ async function fullCatalogIds(ctx, modelAdapters, provider) {
     return { error: `\u8BFB\u53D6\u6A21\u578B\u5217\u8868\u5931\u8D25\uFF1A${reason}` };
   }
 }
-function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, modelAdapters, config = {}) {
+function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, config = {}) {
   const connection = ctx.connection ?? ctx.get("connection");
   if (!connection || typeof connection.fetch?.register !== "function") {
     ctx.logger.warn("[channel-pack] connection.fetch not available, RPC endpoints not registered");
@@ -54808,6 +54827,16 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
   const requireQoderFamily = (provider) => {
     const member = qoderFamily.find((item) => item.product.id === provider);
     if (member === void 0) throw new Error(`Unknown Qoder family provider: ${provider}`);
+    return member;
+  };
+  const minimaxFamily = [
+    { product: MINIMAX, auth: minimax },
+    { product: MINIMAX_INTL, auth: minimaxIntl }
+  ];
+  const isMinimaxFamily = (provider) => minimaxFamily.some((member) => member.product.id === provider);
+  const requireMinimaxFamily = (provider) => {
+    const member = minimaxFamily.find((item) => item.product.id === provider);
+    if (member === void 0) throw new Error(`Unknown MiniMax family provider: ${provider}`);
     return member;
   };
   const pendingSmsMsgid = /* @__PURE__ */ new Map();
@@ -55184,10 +55213,13 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
             });
           });
           return { ok: true, value: { accountId: id, loginUrl: raccoonStarted.loginUrl } };
-        } else if (provider === MINIMAX.id) {
+        } else if (isMinimaxFamily(provider)) {
+          const member = requireMinimaxFamily(provider);
+          const minimaxProduct = member.product;
+          const minimaxAuth = member.auth;
           await pool.addAccount({
             id,
-            provider: MINIMAX.id,
+            provider: minimaxProduct.id,
             nickname: id,
             enabled: true,
             credentialRef: refName,
@@ -55196,22 +55228,22 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
           });
           let minimaxStarted;
           try {
-            minimaxStarted = await minimax.startLogin();
+            minimaxStarted = await minimaxAuth.startLogin();
           } catch (error) {
             void pool.removeAccount(id).catch(() => {
             });
             const reason = error instanceof Error ? error.message : String(error);
-            throw new Error(`\u65E0\u6CD5\u542F\u52A8 MiniMax \u767B\u5F55\uFF08\u8BBE\u5907\u7801\u7533\u8BF7\u5931\u8D25\uFF09\uFF1A${reason}`);
+            throw new Error(`\u65E0\u6CD5\u542F\u52A8 ${minimaxProduct.displayName} \u767B\u5F55\uFF08\u8BBE\u5907\u7801\u7533\u8BF7\u5931\u8D25\uFF09\uFF1A${reason}`);
           }
           minimaxStarted.result.then(async (credential) => {
-            const result = await minimax.persistLogin(credential, { refName });
+            const result = await minimaxAuth.persistLogin(credential, { refName });
             await pool.updateAccount(id, {
               // ⚠️ `persistLogin` 的 `accountId` 对真实凭据**恒为 `undefined`** ——
               // MiniMax 的 `access_token` **不是 JWT**（`mmoat_` 前缀、60 字符、
               // 0 个点），故 `decodeJwtSub` 恒不命中、`account_id` 不会被写入。
               // 这是**预期行为**（账号 id 由本层生成），不是缺陷：此时退化为 `id`。
               // 一旦上游改发 JWT，这里会自动用上服务端的 account_id。
-              nickname: result.accountId === void 0 ? id : `MiniMax ${result.accountId.slice(0, 8)}`,
+              nickname: result.accountId === void 0 ? id : `${minimaxProduct.id === MINIMAX_INTL.id ? "MiniMax Intl" : "MiniMax"} ${result.accountId.slice(0, 8)}`,
               // ⚠️ **必须用 `minimaxCredentialExpiresAtMs`**（优先 `expires_at`，
               // 它由 OAuth 响应的 `expires_in` 自算）—— 不能指望从 token 解 JWT，
               // 那样会得到 `undefined`，UI 永远显示「未知」。
@@ -55220,7 +55252,7 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
               refreshable: isMinimaxRefreshable(credential)
             });
           }).catch((error) => {
-            ctx.logger.warn(`[channel-pack] background ${MINIMAX.id} login failed for ${id}: ${String(error)}`);
+            ctx.logger.warn(`[channel-pack] background ${minimaxProduct.id} login failed for ${id}: ${String(error)}`);
             void pool.removeAccount(id).catch(() => {
             });
           });
@@ -55390,7 +55422,12 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
               await raccoon.refreshAccountCredential(entry.credentialRef, pool, entry.id);
               break;
             case MINIMAX.id:
-              await minimax.refreshAccountCredential(entry.credentialRef, pool, entry.id);
+            case MINIMAX_INTL.id:
+              await requireMinimaxFamily(entry.provider).auth.refreshAccountCredential(
+                entry.credentialRef,
+                pool,
+                entry.id
+              );
               break;
             case ZCODE.id:
               await zcode.refreshAccountCredential(entry.credentialRef, pool, entry.id);
@@ -55789,14 +55826,14 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
             }
           };
         }
-        if (req.provider === MINIMAX.id) {
+        if (isMinimaxFamily(req.provider)) {
           const minimaxStatusAccounts = await pool.listAccounts(req.provider);
           const value = await collectCreditsStatus(
             minimaxStatusAccounts,
-            void 0,
+            requireMinimaxFamily(req.provider).product,
             {
               resolve: (ref) => ctx.credentials.resolve(ref),
-              fetchStatus: (credential) => fetchMinimaxSigninStatus(credential),
+              fetchStatus: (credential, product) => fetchMinimaxSigninStatus(credential, void 0, product),
               warn: (msg) => ctx.logger?.warn?.(msg)
             }
           );
@@ -55904,13 +55941,17 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
             }
           };
         }
-        if (req.provider === MINIMAX.id) {
-          const value = await collectClaimResults(accounts, void 0, {
-            resolve: (ref) => ctx.credentials.resolve(ref),
-            fetchStatus: (credential) => fetchMinimaxSigninStatus(credential),
-            claim: (credential) => claimMinimaxDailyCheckin(credential),
-            warn: (msg) => ctx.logger?.warn?.(msg)
-          });
+        if (isMinimaxFamily(req.provider)) {
+          const value = await collectClaimResults(
+            accounts,
+            requireMinimaxFamily(req.provider).product,
+            {
+              resolve: (ref) => ctx.credentials.resolve(ref),
+              fetchStatus: (credential, product) => fetchMinimaxSigninStatus(credential, void 0, product),
+              claim: (credential, product) => claimMinimaxDailyCheckin(credential, void 0, product),
+              warn: (msg) => ctx.logger?.warn?.(msg)
+            }
+          );
           return { ok: true, value };
         }
         if (req.provider === ZCODE.id) {
@@ -56052,12 +56093,16 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
             }
           };
         }
-        if (req.provider === MINIMAX.id) {
-          const values = await collectCreditBalances(accounts, void 0, {
-            resolve: (ref) => ctx.credentials.resolve(ref),
-            fetchBalance: (credential) => fetchMinimaxCreditBalance(credential),
-            warn: (msg) => ctx.logger?.warn?.(msg)
-          });
+        if (isMinimaxFamily(req.provider)) {
+          const values = await collectCreditBalances(
+            accounts,
+            requireMinimaxFamily(req.provider).product,
+            {
+              resolve: (ref) => ctx.credentials.resolve(ref),
+              fetchBalance: (credential, product) => fetchMinimaxCreditBalance(credential, void 0, product),
+              warn: (msg) => ctx.logger?.warn?.(msg)
+            }
+          );
           return { ok: true, value: { accounts: values } };
         }
         if (req.provider === GEMINI.id) {
@@ -60274,25 +60319,62 @@ var MinimaxAdapter = class extends LlmAdapter9 {
       requiresAdaptiveThinking,
       ...images === void 0 ? {} : { images }
     });
-    const response = await fetch(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
-      method: "POST",
-      headers: minimaxInferHeaders(credential),
-      body: JSON.stringify(payload),
-      signal: options.signal
-    }).then(checkQueuedResponse);
-    if (!response.ok) {
-      const text = await response.text().catch(() => "");
-      const code = response.status === 402 ? "QUOTA_EXCEEDED" : httpErrorCode2(response.status);
-      throw new LlmError19(
-        `minimax: HTTP ${response.status}${text === "" ? "" : ` \u2014 ${text.slice(0, 500)}`}`,
-        code,
-        { status: response.status }
-      );
+    const triedAccounts = /* @__PURE__ */ new Set();
+    let activeAccountId = this.options.currentAccountId?.();
+    if (typeof activeAccountId === "string" && activeAccountId.length > 0) triedAccounts.add(activeAccountId);
+    for (; ; ) {
+      const response = await fetch(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
+        method: "POST",
+        headers: minimaxInferHeaders(credential),
+        body: JSON.stringify(payload),
+        signal: options.signal
+      }).then(checkQueuedResponse);
+      if (!response.ok) {
+        const text = await response.text().catch(() => "");
+        if (response.status === 402) {
+          const switched = await this.switchAccountOnQuota(options, triedAccounts, activeAccountId);
+          if (switched !== void 0) {
+            credential = switched.credential;
+            activeAccountId = switched.accountId;
+            continue;
+          }
+        }
+        const code = response.status === 402 ? "QUOTA_EXCEEDED" : httpErrorCode2(response.status);
+        throw new LlmError19(
+          `minimax: HTTP ${response.status}${text === "" ? "" : ` \u2014 ${text.slice(0, 500)}`}${triedAccounts.size > 1 ? `\uFF08\u5DF2\u5C1D\u8BD5 ${triedAccounts.size} \u4E2A\u8D26\u53F7\uFF09` : ""}`,
+          code,
+          { status: response.status }
+        );
+      }
+      if (response.body === null) {
+        throw new LlmError19("minimax: \u54CD\u5E94\u7F3A\u5C11 body", "EMPTY_RESPONSE");
+      }
+      yield* consumeMinimaxSse({ body: response.body, signal: options.signal });
+      return;
     }
-    if (response.body === null) {
-      throw new LlmError19("minimax: \u54CD\u5E94\u7F3A\u5C11 body", "EMPTY_RESPONSE");
+  }
+  /**
+   * 402（余额不足）时：**标记当前账号该模型受限到 UTC+8 当日 24:00，然后切下一个账号**。
+   *
+   * 与 Qoder 的 `switchAccountOnQuota` 同口径：
+   * - 只标记「账号 + 模型」：面板的「重置」按模型清除，账号在别的模型上仍可试；
+   * - 用调用方传入的 `activeAccountId`（本次**实际使用**的账号），不用
+   *   `this.options.currentAccountId()` —— 切到下一个账号后回调不会跟着变，
+   *   否则会反复标记第一个账号、在 A/B 之间空转；
+   * - 必须传 `tried`，否则池会再次选中刚失败的账号；
+   * - 无可切换账号时返回 `undefined`，由调用方抛原始 402 错误。
+   */
+  async switchAccountOnQuota(options, tried, activeAccountId) {
+    const pool = this.options.accountPool;
+    if (pool === void 0) return void 0;
+    if (activeAccountId !== void 0 && activeAccountId.length > 0) {
+      await pool.updateModelRateLimit(activeAccountId, options.model, nextUtc8DayStartMs());
+      tried.add(activeAccountId);
     }
-    yield* consumeMinimaxSse({ body: response.body, signal: options.signal });
+    const next = await pool.getAvailableAccount(this.product.id, options.model, tried);
+    if (next === null || tried.has(next.entry.id)) return void 0;
+    tried.add(next.entry.id);
+    return { credential: next.credential, accountId: next.entry.id };
   }
 };
 function registerMinimaxLlm(ctx, options) {
@@ -62525,15 +62607,18 @@ function apply(ctx, config = {}) {
     accountPool: pool,
     product: RACCOON
   });
+  const activeMinimaxAccountId = /* @__PURE__ */ new Map();
   const minimax = new MinimaxAuth(ctx);
   const minimaxAdapter = registerMinimaxLlm(ctx, {
     credentialRef: credentialRef14(MINIMAX.defaultCredentialRef),
     resolveCredential: async (modelId) => {
       const available2 = await pool.getAvailableAccount(MINIMAX.id, modelId ?? "");
       if (available2) {
+        activeMinimaxAccountId.set(MINIMAX.id, available2.entry.id);
         reportLedgerAccount(MINIMAX.id, available2.entry.id);
         return available2.credential;
       }
+      activeMinimaxAccountId.set(MINIMAX.id, void 0);
       const resolved = await ctx.credentials.resolve(credentialRef14(MINIMAX.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
@@ -62569,7 +62654,51 @@ function apply(ctx, config = {}) {
     // 不凭猜测加一层（Qoder/Raccoon 是**实测撞了体积限制**才接的）。
     readImage: makeReadImage(ctx),
     accountPool: pool,
+    // 402 余额不足时标记「本次使用的账号」并换号（见 MinimaxAdapter.switchAccountOnQuota）。
+    currentAccountId: () => activeMinimaxAccountId.get(MINIMAX.id),
     product: MINIMAX
+  });
+  const minimaxIntl = new MinimaxAuth(ctx, { product: MINIMAX_INTL });
+  const minimaxIntlAdapter = registerMinimaxLlm(ctx, {
+    credentialRef: credentialRef14(MINIMAX_INTL.defaultCredentialRef),
+    resolveCredential: async (modelId) => {
+      const available2 = await pool.getAvailableAccount(MINIMAX_INTL.id, modelId ?? "");
+      if (available2) {
+        activeMinimaxAccountId.set(MINIMAX_INTL.id, available2.entry.id);
+        reportLedgerAccount(MINIMAX_INTL.id, available2.entry.id);
+        return available2.credential;
+      }
+      activeMinimaxAccountId.set(MINIMAX_INTL.id, void 0);
+      const resolved = await ctx.credentials.resolve(credentialRef14(MINIMAX_INTL.defaultCredentialRef));
+      if (!resolved) return void 0;
+      try {
+        return JSON.parse(resolved.value);
+      } catch {
+        return void 0;
+      }
+    },
+    refresh: async (accountId) => {
+      const available2 = await accountForRefresh(MINIMAX_INTL.id, accountId);
+      if (available2) {
+        await minimaxIntl.refreshAccountCredential(
+          available2.entry.credentialRef,
+          pool,
+          available2.entry.id
+        );
+      } else {
+        await minimaxIntl.refresh();
+      }
+    },
+    // 远端模型目录：委托给 MinimaxAuth.fetchModels（Bearer 头 + 信封解析同中国版）。
+    // 国际版实测目录白名单与国内站不同（M2.7 仅国内站），故必须以远端为准；
+    // 失败时返回兜底表（适配器侧也有兜底）。
+    fetchRemoteModels: () => minimaxIntl.fetchRemoteModelsOnly(pool),
+    // 图片桥接与中国版同口径（裸 base64 的 Anthropic `image.source.base64`）。
+    readImage: makeReadImage(ctx),
+    accountPool: pool,
+    // 402 余额不足时标记「本次使用的账号」并换号（见 MinimaxAdapter.switchAccountOnQuota）。
+    currentAccountId: () => activeMinimaxAccountId.get(MINIMAX_INTL.id),
+    product: MINIMAX_INTL
   });
   const gemini = new GeminiAuth(ctx, { fetchImpl: network.fetch });
   const geminiSigStore = createGeminiSigStore(ctx);
@@ -62802,6 +62931,7 @@ function apply(ctx, config = {}) {
     // MiniMax **可续期**（refresh_token 授权，会轮换 refresh_token）。
     // 与 raccoon 同款：只按 refreshable 过滤，不看 enabled。
     ["minimax", (p) => minimax.refreshAll(p)],
+    ["minimaxintl", (p) => minimaxIntl.refreshAll(p)],
     // zcode **不可续期**（凭据是静态的）—— 但这个方法仍做实事：
     // 把各账号 ref 下最新的凭据回写一遍，让用户重新登录后无需重启 DSH。
     // ⚠ 只按 `refreshable` 过滤、**不看 `enabled`**（AGENTS.md 既有约定）。
@@ -62954,6 +63084,7 @@ function apply(ctx, config = {}) {
     loomy: pruned(LOOMY.id, loomyAdapter),
     raccoon: pruned(RACCOON.id, raccoonAdapter),
     minimax: pruned(MINIMAX.id, minimaxAdapter),
+    minimaxintl: pruned(MINIMAX_INTL.id, minimaxIntlAdapter),
     gemini: pruned(GEMINI.id, geminiAdapter),
     zcode: pruned(ZCODE.id, zcodeAdapter),
     ...opencodeAdapter === void 0 ? {} : { opencode: pruned(OPENCODE.id, opencodeAdapter) }
@@ -62962,7 +63093,7 @@ function apply(ctx, config = {}) {
     void geminiSigStore.flush().catch(() => {
     });
   });
-  registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, modelAdapters, {
+  registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, {
     ...config,
     // ⚠️ 配额等附属查询必须复用同一出口；省略会让 gemini-credits 回落到裸 fetch。
     fetcher: network.fetch
