@@ -1121,15 +1121,36 @@ export function createExtensionRuntime({
     for (const [token, value] of pageTokens) if (value.pluginId === id) pageTokens.delete(token)
   }
 
+  function removeStoredValues(file, id) {
+    let source
+    try { source = fs.readFileSync(file, 'utf8') } catch (error) {
+      if (error?.code === 'ENOENT') return
+      throw error
+    }
+    let store
+    try { store = JSON.parse(source) } catch { throw new Error(`invalid extension values store "${file}"`) }
+    if (store === null || typeof store !== 'object' || Array.isArray(store)
+      || store.values === null || typeof store.values !== 'object' || Array.isArray(store.values)) {
+      throw new Error(`invalid extension values store "${file}"`)
+    }
+    if (!Object.hasOwn(store.values, id)) return
+    delete store.values[id]
+    if (Object.keys(store.values).length === 0) fs.rmSync(file, { force: true })
+    else writeJson(file, store)
+  }
+
   async function uninstall(id) {
     if (builtins.has(id)) throw new Error(`builtin plugin "${id}" cannot be uninstalled`)
     const lock = readLock()
     if (lock.extensions[id] === undefined) throw new Error(`extension "${id}" is not installed`)
     await stopExtension(id)
+    invalidatePageTokens(id)
+    removeStoredValues(configPath, id)
+    removeStoredValues(secretsPath, id)
+    fs.rmSync(storagePathFor(id), { force: true })
+    fs.rmSync(installDir(id), { recursive: true, force: true })
     delete lock.extensions[id]
     writeLock(lock)
-    invalidatePageTokens(id)
-    fs.rmSync(installDir(id), { recursive: true, force: true })
     audit('uninstall', id)
     await remount()
     onCatalogChanged()

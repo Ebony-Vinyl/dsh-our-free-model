@@ -150,6 +150,10 @@ window.__ModuleLoader__.load({
         'eac.cancelFailed': '无法确认取消登录，请稍后重试。',
         'eac.pillUnverified': '暂时无法核验',
         'eac.intro': 'EAC 渠道的对话在服务器侧校验授权：用 GitHub 登录，并给 {repo} 点一个 Star，即可解锁。登录在浏览器里完成，无需复制粘贴；取消 Star 后授权会自动失效。',
+        'eac.requestBodyNotice': '使用 EAC 协付渠道时，整形后的完整请求体会发送到 EAC 网关，包含提示词、上下文、工具结果与附件。网关运营方可以看到请求正文；其留存、训练使用和删除政策仍待运营方说明。',
+        'eac.requestBodyAck': '我理解 EAC 会看到请求正文',
+        'eac.requestBodyRecorded': '已在此浏览器记录知悉；此记录不会发送到网关。',
+        'eac.requestBodySaveFailed': '浏览器无法保存知悉记录，可稍后重试。',
         'eac.login': '使用 GitHub 登录',
         'eac.starting': '正在打开浏览器…',
         'eac.waiting': '已打开浏览器授权页；若没有自动打开，请手动访问下面的地址完成授权。完成后本页会自动确认。',
@@ -724,6 +728,8 @@ window.__ModuleLoader__.load({
         'chan.model.snapshot': '模型来源：静态目录快照（{date}）。模型、倍率及免费状态可能已过期，仅供参考，不代表当前价格或实际扣费。',
         'chan.model.refreshUnavailable': '远端目录刷新暂不可用：尚无已验证且获授权的目录请求契约。刷新账号、余额或签到不会更新此快照。请在 Qoder 官方客户端核对当前模型和价格。',
         'chan.model.snapshotPrice': '快照参考：{name}',
+        'chan.model.live': '模型来源：官方实时目录（{time} 拉取）。模型与倍率仅代表该次目录下发时刻，仅供参考，不代表当前价格或实际扣费。',
+        'chan.model.liveNote': '目录已通过官方 models.list 实时接口刷新；重新打开模型页会按需更新。',
         'chan.error': '操作失败：{reason}',
         'chan.confirm.delete': '移除账号 {name}？该账号的凭据会一并删除。',
         'chan.rpc.unavailable': '宿主未提供 connection 服务，渠道操作暂不可用。',
@@ -1320,6 +1326,10 @@ window.__ModuleLoader__.load({
         'eac.cancelFailed': 'Could not confirm cancellation. Please try again.',
         'eac.pillUnverified': 'Temporarily unable to verify',
         'eac.intro': 'EAC turns are checked server-side: sign in with GitHub and star {repo} to unlock them. The browser does the work — nothing to paste — and removing the star revokes access automatically.',
+        'eac.requestBodyNotice': 'The EAC shared lane sends the complete shaped request body to the EAC gateway, including prompts, context, tool results and attachments. The gateway operator can see the request body. Its retention, training-use and deletion policies still require an operator statement.',
+        'eac.requestBodyAck': 'I understand EAC can see the request body',
+        'eac.requestBodyRecorded': 'Acknowledged in this browser. This record is not sent to the gateway.',
+        'eac.requestBodySaveFailed': 'This browser could not save the acknowledgement. Please retry later.',
         'eac.login': 'Sign in with GitHub',
         'eac.starting': 'Opening the browser…',
         'eac.waiting': 'The authorization page is open; if the browser did not come up, visit the address below to finish. This page confirms automatically.',
@@ -1837,6 +1847,8 @@ window.__ModuleLoader__.load({
         'chan.model.snapshot': 'Model source: static catalog snapshot ({date}). Models, multipliers and free status may be outdated; reference only, not current prices or actual charges.',
         'chan.model.refreshUnavailable': 'Remote catalog refresh is unavailable: a verified, authorized catalog request contract is missing. Refreshing accounts, balances or check-in does not update this snapshot. Check current models and prices in the official Qoder client.',
         'chan.model.snapshotPrice': 'Snapshot reference: {name}',
+        'chan.model.live': 'Model source: live official catalog (fetched {time}). Models and multipliers reflect that fetch only; reference only, not current prices or actual charges.',
+        'chan.model.liveNote': 'The catalog was refreshed from the official models.list endpoint; reopening the model tab refreshes it as needed.',
         'chan.error': 'Action failed: {reason}',
         'chan.confirm.delete': 'Remove account {name}? Its credential is deleted with it.',
         'chan.rpc.unavailable': 'This host exposes no connection service, so channel actions are unavailable.',
@@ -2431,6 +2443,10 @@ window.__ModuleLoader__.load({
         'eac.cancelFailed': 'Не удалось подтвердить отмену. Попробуйте ещё раз.',
         'eac.pillUnverified': 'шлюз недоступен',
         'eac.intro': 'Запросы EAC проверяются на сервере: чтобы их разблокировать, войдите через GitHub и поставьте звезду {repo}. Всё делает браузер — ничего вставлять не нужно; снятие звезды автоматически отзывает доступ.',
+        'eac.requestBodyNotice': 'Канал EAC с совместной оплатой отправляет в шлюз EAC полное тело запроса после обработки, включая промпты, контекст, результаты инструментов и вложения. Оператор шлюза может видеть тело запроса. Его правила хранения, использования для обучения и удаления данных ещё требуют разъяснения со стороны оператора.',
+        'eac.requestBodyAck': 'Я понимаю, что EAC видит тело запроса',
+        'eac.requestBodyRecorded': 'Подтверждение сохранено в этом браузере. Эта запись не отправляется в шлюз.',
+        'eac.requestBodySaveFailed': 'Браузер не смог сохранить подтверждение. Попробуйте позже.',
         'eac.login': 'Войти через GitHub',
         'eac.starting': 'Открываем браузер…',
         'eac.waiting': 'Страница авторизации открыта; если браузер не открылся, перейдите по адресу ниже, чтобы завершить. Эта страница подтвердит всё автоматически.',
@@ -2527,6 +2543,42 @@ window.__ModuleLoader__.load({
         'visibility.unlisted': 'Модели вне списка',
         'visibility.groupHidden': 'Эта группа скрыта. Сначала нужно выключить переключатель группы выше.',
         'visibility.hint': 'Скрытие влияет только на выбор модели и список в шлюзе. Существующие сессии продолжат работать; вернуть видимость можно здесь.',
+        'visibility.policyTitle': 'Массовая настройка видимости',
+        'visibility.policySummary': 'Скрыто каналов: {hidden}; в режиме белого списка показываются только выбранные модели.',
+        'visibility.blocklist': 'Показывать всё, кроме скрытого',
+        'visibility.allowlist': 'Показывать только выбранные модели',
+        'visibility.allowlistConfirm': 'Добавить в белый список все видимые сейчас модели ({n})? Новые найденные модели останутся скрытыми, пока вы не выберете их в карточках.',
+        'visibility.allowlistOn': 'Белый список включён. В него добавлены все видимые сейчас модели ({n}).',
+        'visibility.allowlistLimit': 'В текущем каталоге больше 1000 записей, поэтому безопасно создать полный белый список нельзя. Сначала скройте часть каналов, чтобы сократить список.',
+        'visibility.onlyLane': 'Только этот канал',
+        'visibility.onlyLaneConfirm': 'Показать только модели канала «{lane}» ({n}) и скрыть остальные каналы? Модели, скрытые по отдельности, останутся скрытыми.',
+        'visibility.hideLane': 'Скрыть этот канал',
+        'visibility.showLane': 'Показать этот канал',
+        'visibility.laneHidden': 'Скрыто вместе с каналом',
+        'visibility.notSelected': 'Нет в белом списке',
+        'visibility.selectedBlocked': 'Модель добавлена в белый список, но всё ещё скрыта отдельным или групповым правилом.',
+        'visibility.lane.free': 'Без входа · бесплатно',
+        'visibility.lane.kilo': 'Kilo',
+        'visibility.lane.eac': 'EAC',
+        'visibility.lane.aggregate': 'Агрегаторы',
+        'visibility.lane.subscription': 'Подписки',
+        'visibility.lane.combo': 'Цепочки',
+        'visibility.lane.account': 'Аккаунты каналов',
+        'visibility.lane.extension': 'Расширения',
+        'effect.live': 'Сразу',
+        'effect.live.hint': 'После сохранения каталог и список выбора моделей обновляются сразу.',
+        'effect.nextRequest': 'Со следующего запроса',
+        'effect.nextRequest.hint': 'Новое значение применяется со следующей генерации или проверки; уже выполняющиеся запросы используют прежнее.',
+        'effect.nextCycle': 'Со следующего цикла',
+        'effect.nextCycle.hint': 'Действующий таймер прочитает новое значение при следующем запуске.',
+        'effect.reconnect': 'Нужно переподключение',
+        'effect.reconnect.hint': 'После сохранения сервер прослушивания перезапускается; подключённым клиентам может потребоваться переподключение.',
+        'effect.nextConnection': 'Для новых соединений',
+        'effect.nextConnection.hint': 'Новые соединения используют новый маршрут; уже открытые потоки не переносятся.',
+        'effect.futureAction': 'Для следующих действий',
+        'effect.futureAction.hint': 'Влияет на последующие установки, проверки и автоматические действия; уже запущенное продолжает работать без изменений.',
+        'effect.hostDefined': 'Зависит от хоста',
+        'effect.hostDefined.hint': 'Хост сообщает, можно ли применить обновление без перезапуска или нужен перезапуск; следуйте текущей подсказке.',
         'routing.capacity': 'Пересечение возможностей цепочки',
         'routing.capacityUnavailable': 'Не удалось загрузить возможности цепочки. Повторите попытку.',
         'pref.interval': 'Интервал автообновления (мин)',
@@ -2912,6 +2964,8 @@ window.__ModuleLoader__.load({
         'chan.model.snapshot': 'Источник моделей: статический снимок каталога ({date}). Модели, множители и бесплатный статус могли устареть — это справка, а не текущие цены и не фактические списания.',
         'chan.model.refreshUnavailable': 'Удалённое обновление каталога недоступно: нет проверенного и разрешённого контракта запроса каталога. Обновление аккаунтов, балансов и отметок этот снимок не меняет. Актуальные модели и цены смотрите в официальном клиенте Qoder.',
         'chan.model.snapshotPrice': 'Справка из снимка: {name}',
+        'chan.model.live': 'Источник моделей: актуальный официальный каталог (получен {time}). Модели и множители отражают только момент загрузки каталога; это справка, а не текущие цены или фактические списания.',
+        'chan.model.liveNote': 'Каталог обновлён через официальный интерфейс models.list; при повторном открытии вкладки моделей он обновится по мере необходимости.',
         'chan.error': 'Действие не удалось: {reason}',
         'chan.confirm.delete': 'Удалить аккаунт {name}? Вместе с ним удалится его ключ доступа.',
         'chan.rpc.unavailable': 'Этот хост не предоставляет сервис подключений, поэтому действия с каналами недоступны.',
@@ -3032,6 +3086,56 @@ window.__ModuleLoader__.load({
         'engine.close': 'Свернуть рабочую область',
         'engine.tools': 'Инструменты',
         'engine.settings': 'Настройки рабочей области',
+        'engine.optional': 'Дополнительная рабочая область',
+        'engine.optionalHint': 'Magpie устанавливается отдельно по желанию. Встроенные каналы OFM и рынок расширений остаются доступны, если Magpie не установлен, отключён или удалён.',
+        'nativePages.title': 'Настройки встроенных расширений',
+        'nativePages.hint': 'Страницы работают в изолированном фрейме и могут вызывать только операции, объявленные этим пакетом. Учётные данные остаются на хосте.',
+        'nativePages.loading': 'Загрузка страниц установленных расширений…',
+        'nativePages.empty': 'Нет доступных страниц встроенных расширений с разрешённым доступом.',
+        'nativePages.refresh': 'Обновить страницы расширений',
+        'nativePages.open': 'Открыть страницу настроек',
+        'nativePages.close': 'Закрыть страницу настроек',
+        'nativePages.connecting': 'Подключение изолированной страницы настроек…',
+        'nativePages.connected': 'Изолированная страница настроек подключена.',
+        'nativePages.expired': 'Срок разрешения на редактирование истёк. Откройте страницу настроек заново. Несохранённые изменения не отправляются автоматически.',
+        'nativePages.reopen': 'Открыть страницу настроек заново',
+        'engine.loading': 'Чтение состояния локальной рабочей области…',
+        'engine.status': 'Состояние рабочей области',
+        'engine.check': 'Проверить официальный стабильный выпуск',
+        'engine.checkHint': 'Проверка только получает сведения об официальном выпуске, без скачивания и запуска рабочей области.',
+        'engine.source': 'Официальный источник',
+        'engine.plan': 'План скачивания',
+        'engine.version': 'Версия',
+        'engine.platform': 'Платформа',
+        'engine.size': 'Объём скачивания по плану',
+        'engine.signaturePresent': 'В официальном выпуске указаны файлы контрольных сумм и подписи. Они будут проверены после скачивания; сейчас проверка ещё не выполнена.',
+        'engine.signatureMissing': 'В официальном выпуске нет полного файла контрольных сумм или подписи. Скачанные файлы нельзя запустить.',
+        'engine.confirmDownload': 'Подтвердить скачивание',
+        'engine.dismissPlan': 'Отменить план скачивания',
+        'engine.retryDownload': 'Повторить скачивание',
+        'engine.cancelOperation': 'Отменить текущую операцию',
+        'engine.downloaded': 'Скачано',
+        'engine.versions': 'Установленные версии',
+        'engine.noVersions': 'Рабочая область не установлена.',
+        'engine.enable': 'Запустить эту версию',
+        'engine.disable': 'Отключить рабочую область',
+        'engine.rollback': 'Откатиться к этой версии',
+        'engine.remove': 'Удалить версию',
+        'engine.removeHint': 'Удалить эту версию? По умолчанию данные её рабочей области сохраняются.',
+        'engine.purgeData': 'Также удалить данные рабочей области этой версии (необратимо)',
+        'engine.confirmRemove': 'Подтвердить удаление',
+        'engine.cancel': 'Отмена',
+        'engine.refreshStatus': 'Обновить состояние',
+        'engine.active': 'Текущая версия',
+        'engine.previous': 'Версия для отката',
+        'engine.trustVerified': 'Подпись проверена доверенным ключом',
+        'engine.trustMissing': 'На этом хосте не настроен проверенный официальный ключ подписи. Скачанные файлы не будут запущены.',
+        'engine.launcherMissing': 'На этом хосте не настроено проверенное средство запуска рабочей области, поэтому запустить её пока нельзя.',
+        'engine.notReady': 'Рабочая область не готова к запуску',
+        'engine.bytesOnly': 'Файлы установлены; рабочая область не запущена',
+        'engine.ready': 'Рабочая область запущена',
+        'engine.hostMissing': 'Этот хост не предоставляет интерфейс дополнительной рабочей области. Обновите OFM и попробуйте снова.',
+        'engine.requestFailed': 'Не удалось выполнить операцию с рабочей областью',
         'sub.title': 'Подписки',
         'sub.add': 'Импорт аккаунта',
         'sub.discover': 'Найти локальные аккаунты',
@@ -3081,10 +3185,6 @@ window.__ModuleLoader__.load({
         'sub.accounts': '{n} аккаунтов',
         'nav.tab.saver': 'Экономия токенов',
         'nav.tab.routing': 'Маршрутизация',
-        'nav.group.daily': 'Ежедневно',
-        'nav.group.lanes': 'Каналы моделей',
-        'nav.group.external': 'Внешние инструменты',
-        'nav.group.ops': 'Операции',
         'agg.title': 'Провайдеры-агрегаторы',
         'agg.sub': 'Сторонние провайдеры',
         'agg.registryCount': 'В реестре: {n}',
@@ -3172,6 +3272,20 @@ window.__ModuleLoader__.load({
         'saver.rtk': 'Сжатие вывода инструментов RTK',
         'saver.rtkWhat': 'Что сжимается: результаты инструментов — git diff / status / log, grep, find, ls, tree, логи сборки, нумерованные дампы файлов и повторяющиеся строки логов.',
         'saver.rtkSafety': 'Правила безопасности: результат с ошибкой не изменяется, небольшие тела не затрагиваются, а блок заменяется только когда новый текст непустой и строго короче — сжатый результат никогда не больше исходного.',
+        'saver.headroomTitle': 'Сжатие контекста (Headroom)',
+        'saver.headroomWhat': 'Передаёт всю историю диалога внешнему сервису headroom для перекодирования; адрес по умолчанию — http://localhost:8787. Этот сервис не входит в плагин, а функция по умолчанию выключена. Если сервис недоступен, не отвечает вовремя или возвращает некорректный результат, сжатие пропускается и запрос отправляется как есть; причина записывается в диагностику.',
+        'saver.headroom': 'Включить Headroom',
+        'saver.headroomTest': 'Проверить соединение',
+        'saver.headroomTesting': 'Проверка…',
+        'saver.headroomUntested': 'Нет соединения',
+        'saver.headroomOk': 'Подключено',
+        'saver.headroomFailed': 'Ошибка соединения',
+        'saver.headroomUrl': 'Адрес сервиса',
+        'saver.headroomUrlPlaceholder': 'http://localhost:8787',
+        'saver.headroomTimeout': 'Таймаут (мс)',
+        'saver.headroomUsers': 'Сжимать сообщения пользователя',
+        'saver.headroomUsersHint': 'Если включено, сообщения пользователя тоже сжимаются; по умолчанию сжимается только вывод инструментов.',
+        'saver.headroomProbed': 'Проверка завершена; результат указан в состоянии.',
         'saver.promptTitle': 'Формирование промпта',
         'saver.promptHint': 'Дописывает в системный промпт инструкцию по стилю ответа. Это единственный механизм сжатия, который может сократить выходные токены, потому что меняет то, что пишет модель.',
         'saver.caveman': 'Caveman',
@@ -5962,6 +6076,17 @@ window.__ModuleLoader__.load({
     function EacAuth(props) {
       const { t, auth, eacLogin } = props
       const { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel } = eacLogin
+      const bodyAckKey = `ofm.eac.body-ack:v1:${API}`
+      const [bodyAcknowledged, setBodyAcknowledged] = useState(() => {
+        try { return Number(localStorage.getItem(bodyAckKey)) > 0 } catch { return false }
+      })
+      const [bodyAckFailed, setBodyAckFailed] = useState(false)
+      const acknowledgeBody = () => {
+        try {
+          localStorage.setItem(bodyAckKey, String(Date.now()))
+          setBodyAcknowledged(true); setBodyAckFailed(false)
+        } catch { setBodyAckFailed(true) }
+      }
 
       if (auth === undefined) return h('p', { className: 'ofm_note' }, t('loading'))
       if (auth.available === false && !auth.unverified) return h('p', { className: 'ofm_note' }, t('eac.noLane'))
@@ -5971,6 +6096,12 @@ window.__ModuleLoader__.load({
           eacStatusBadges(auth, t),
           auth.required === true ? h(Pill, { tone: 'err' }, t('eac.pillRequired')) : h(Pill, null, auth.required === false ? t('eac.pillCompat') : t('eac.pillUnknown'))),
         h('p', { className: 'ofm_note' }, t('eac.intro').replace('{repo}', repo)),
+        h('div', { className: 'ofm_callout' },
+          h('p', { className: 'ofm_note' }, t('eac.requestBodyNotice')),
+          bodyAcknowledged
+            ? h('p', { className: 'ofm_note', role: 'status' }, t('eac.requestBodyRecorded'))
+            : h(Button, { kind: 'ghost', onClick: acknowledgeBody }, t('eac.requestBodyAck')),
+          bodyAckFailed ? h('p', { className: 'ofm_note', role: 'alert' }, t('eac.requestBodySaveFailed')) : null),
         auth.authorized === true
           ? h('div', { className: 'ofm_row' },
             h('span', { className: 'ofm_note' }, t('eac.loggedIn').replace('{login}', auth.login !== '' && auth.login !== undefined ? auth.login : '—').replace('{when}', ago(auth.lastCheck, t.locale))),
@@ -7259,9 +7390,12 @@ window.__ModuleLoader__.load({
       }
       // These dates also cover an older backend without catalog provenance.
       // They are collection dates, never the time a panel was opened/refreshed.
-      const snapshotDate = modelCatalog?.provider === channel.id && modelCatalog.value?.source === 'static-snapshot'
-        ? modelCatalog.value.snapshotDate
-        : ({ qoder: '2026-09-21', qodercn: '2026-09-27' })[channel.id]
+      const catalogValue = modelCatalog?.provider === channel.id ? modelCatalog.value : undefined
+      const liveCatalog = catalogValue?.source === 'live' ? catalogValue : undefined
+      const liveCatalogTime = liveCatalog === undefined ? '' : new Date(liveCatalog.refreshedAt).toLocaleString()
+      const snapshotDate = catalogValue?.source === 'static-snapshot'
+        ? catalogValue.snapshotDate
+        : liveCatalog !== undefined ? undefined : ({ qoder: '2026-09-21', qodercn: '2026-09-27' })[channel.id]
       const [balanceError, setBalanceError] = useState('')
       const [balanceLoading, setBalanceLoading] = useState(false)
       const balancePending = useRef(null)
@@ -7606,6 +7740,8 @@ window.__ModuleLoader__.load({
         h('p', { className: 'ofm_note' }, display.note),
         snapshotDate ? h('p', { className: 'ofm_note', 'data-model-catalog': 'static-snapshot' },
           t('chan.model.snapshot').replace('{date}', snapshotDate)) : null,
+        liveCatalog ? h('p', { className: 'ofm_note', 'data-model-catalog': 'live' },
+          t('chan.model.live').replace('{time}', liveCatalogTime)) : null,
         h('div', { className: 'ofm_chanmeta' },
           h('span', null, `${t('chan.meta.accounts')} `, h('b', null, `${enabledCount}/${accountsCount}`)),
           h('span', null, `${t('chan.meta.models')} `, h('b', null, modelsTotal === 0 ? '—' : `${modelsTotal - modelsOff}/${modelsTotal}`)),
@@ -7759,7 +7895,9 @@ window.__ModuleLoader__.load({
                     }, t('chan.act.delete'))))
               }))) : null,
         open === 'models' ? h('div', { className: 'ofm_chanfold' },
-          snapshotDate ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable')) : null,
+          snapshotDate ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable'))
+            : liveCatalog ? h('p', { className: 'ofm_note', role: 'status', 'data-model-catalog': 'live' }, t('chan.model.liveNote'))
+              : null,
           models === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 44 } })
             : models.length === 0 ? h('p', { className: 'ofm_note' }, '—')
               : h(Fragment, null,

@@ -139,8 +139,12 @@ const activeAccounts = ['cline', 'loomy'].map(provider => ({
   id: `${provider}-fixture`, provider, nickname: '本机替身账号', enabled: true, refreshable: false,
   createdAt: Date.now(), expiresAt: Date.now() + 86400000, credentialRef: `${provider.toUpperCase()}_ACCOUNT_FIXTURE`,
 }))
+const reauthAccounts = ['a', 'b'].map(id => ({
+  id: `trae-${id}`, provider: 'trae', nickname: `TRAE ${id}`, enabled: true, refreshable: false,
+  createdAt: Date.now(), credentialRef: `TRAE_ACCOUNT_${id.toUpperCase()}`,
+}))
 fs.writeFileSync(path.join(dataDir, 'channel-pack', 'state.json'), JSON.stringify({
-  accounts: [...unsupportedAccounts, ...activeAccounts], disabledModels: {},
+  accounts: [...unsupportedAccounts, ...activeAccounts, ...reauthAccounts], disabledModels: {},
 }))
 const unsupportedCredentials = Object.fromEntries(unsupportedAccounts.map(account => [account.credentialRef,
   JSON.stringify(token(account.provider === 'unsupported-alpha' ? 'unsupported.invalid' : 'unsupported-beta.invalid'))]))
@@ -148,6 +152,10 @@ const seed = createCredentials(dataDir)
 for (const [ref, value] of Object.entries(unsupportedCredentials)) await seed.set(ref, value)
 await seed.set('CLINE_ACCOUNT_FIXTURE', JSON.stringify({ access_token: 'workos:fixture-cline', expire_time: Date.now() + 86400000, account_id: 'fixture-user' }))
 await seed.set('LOOMY_ACCOUNT_FIXTURE', JSON.stringify({ access_token: 'fixture-loomy', userid: 'fixture-user', phone: '13000000000', expires_at: String(Date.now() + 86400000) }))
+for (const account of reauthAccounts) await seed.set(account.credentialRef, JSON.stringify({
+  access_token: `fixture-${account.id}`, refresh_token: 'fixture-trae-refresh', uid: account.id, machine_id: 'fixture', device_id: 'fixture',
+  expires_at: String(Date.now() + 86400000),
+}))
 seed.dispose()
 const assertUnsupportedDataPreserved = () => {
   const state = JSON.parse(fs.readFileSync(path.join(dataDir, 'channel-pack/state.json'), 'utf8'))
@@ -221,6 +229,31 @@ try {
     assert.equal(fs.readFileSync(path.join(dshHome, '.credentials.yaml'), 'utf8'), 'SENTINEL_DO_NOT_READ')
     assert.equal(fs.existsSync(path.join(dshHome, 'channel-pack')), false)
     assert.equal((await api('/api/management/eac/status')).value.local, false)
+  })
+  await check('OAuth 全部失效公开 needsReauth 且退出路由，部分可用恢复路由 (#716)', async () => {
+    const read = async () => {
+      await service.channels.refresh()
+      return (await api('/api/management/summary')).value
+    }
+    let summary = await read()
+    const traeRows = summary.catalog.filter(row => row.channel === 'trae')
+    assert.ok(traeRows.length > 0)
+    assert.ok(traeRows.every(row => row.needsReauth === true && row.routable === false))
+    assert.equal(summary.channels.providers.trae.needsReauth, true)
+    assert.equal(summary.channels.accounts.filter(row => row.provider === 'trae').length, 2)
+    assert.ok(summary.channels.accounts.every(row => JSON.stringify(Object.keys(row).sort()) === JSON.stringify(['enabled', 'id', 'needsReauth', 'provider'])))
+    for (const provider of ['cline', 'loomy']) {
+      assert.equal(summary.channels.accounts.find(row => row.provider === provider).needsReauth, false)
+      assert.ok(summary.catalog.some(row => row.channel === provider && row.routable && !row.needsReauth))
+    }
+    assert.equal((await api('/v1/models')).value.data.some(row => row.owned_by === 'trae'), false)
+    await rpc('account.update', { accountId: 'trae-b', patch: { refreshable: true } })
+    summary = await read()
+    assert.equal(summary.channels.providers.trae.needsReauth, false)
+    assert.ok(summary.catalog.some(row => row.channel === 'trae' && !row.needsReauth && row.routable))
+    assert.ok((await api('/v1/models')).value.data.some(row => row.owned_by === 'trae'))
+    await rpc('account.update', { accountId: 'trae-b', patch: { refreshable: false } })
+    await service.channels.refresh()
   })
   await check('routing save reaches the real channel worker, with exact tool constraints and one accounting owner', async () => {
     const login = await fetch(service.url + '/api/management/session', {

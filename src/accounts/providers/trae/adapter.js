@@ -37,9 +37,12 @@ import {
   DEFAULT_FUNCTION,
   deriveCheckinDeviceId,
   FALLBACK_MODELS,
+  embeddedClientStatus,
   HOSTS,
+  isTraePlanRestricted,
   MAX_ATTEMPTS,
   MAX_COMPLETION_TOKENS,
+  MAX_CONTEXT_TOKENS,
   mapErrorCode,
   parseBatchModels,
   PATHS,
@@ -178,7 +181,9 @@ export function createTraeAdapter(deps) {
         ],
         stream: true,
         ...(tools === undefined ? {} : { tools }),
-        ...(input.maxTokens === undefined ? {} : { max_tokens: Math.min(input.maxTokens, MAX_COMPLETION_TOKENS) }),
+        max_tokens: Math.min(input.maxTokens ?? MAX_COMPLETION_TOKENS, MAX_COMPLETION_TOKENS),
+        context_window_size: MAX_CONTEXT_TOKENS,
+        prompt_max_tokens: MAX_CONTEXT_TOKENS - Math.min(input.maxTokens ?? MAX_COMPLETION_TOKENS, MAX_COMPLETION_TOKENS),
         ...(input.temperature === undefined ? {} : { temperature: input.temperature }),
         ...(input.stop === undefined ? {} : { stop: input.stop }),
         ...(input.reasoningEffort === undefined ? {} : { reasoning_effort: input.reasoningEffort }),
@@ -282,7 +287,8 @@ export function createTraeAdapter(deps) {
         if (!delivered && context.canRotateInBand && verdict.rotatable) {
           throw new AccountError(`${PROVIDER_ID}: in-band error (${verdict.kind})`, ACCOUNT_ERROR_CODES.QUEUE, { status: 200 })
         }
-        throw new AccountError(`${PROVIDER_ID}: ${payload?.message ?? 'in-band error'}`, mapErrorCode(200, '', verdict.kind), { status: 200 })
+        const message = payload?.message || payload?.error?.message || (verdict.kind === 'hard-plan' ? 'current plan does not include this model' : 'in-band error')
+        throw new AccountError(`${PROVIDER_ID}: ${message}`, mapErrorCode(200, message, verdict.kind), { status: embeddedClientStatus(message) ?? 200 })
       }
 
       if (frame.event === 'done') {
@@ -364,7 +370,7 @@ export function createTraeAdapter(deps) {
    *
    * @param {{ signal?: AbortSignal }} [options]
    */
-  async function listModels({ signal } = {}) {
+  async function loadModels({ signal } = {}) {
     let token
     try {
       if (accountPool !== undefined) {
@@ -411,7 +417,16 @@ export function createTraeAdapter(deps) {
     return deriveCheckinDeviceId(base, generation)
   }
 
-  return { provider: PROVIDER_ID, stream, listModels, refresh, checkinDeviceId }
+  let modelCatalog = FALLBACK_MODELS
+  async function listModels(options) {
+    modelCatalog = await loadModels(options)
+    return modelCatalog.filter(model => !isTraePlanRestricted(model))
+  }
+  function listAllModels() {
+    return modelCatalog.map(model => ({ ...model }))
+  }
+
+  return { provider: PROVIDER_ID, stream, listModels, listAllModels, refresh, checkinDeviceId }
 }
 
 /** @param {unknown} content */

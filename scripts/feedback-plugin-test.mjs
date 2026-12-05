@@ -148,13 +148,14 @@ try {
 
   await check('提交带上 Bearer 令牌与完整字段', async () => {
     submitReply = { status: 200, body: { id: 'fb-1' } }
-    const value = await feedback.submit({ kind: 'wish', title: '想要深色', detail: '细节如下', version: '2.8.4', platform: 'Win32' })
+    const value = await feedback.submit({ kind: 'wish', title: '想要深色', detail: '细节如下', version: '2.8.4', platform: 'Win32', page: 'feedback', credentials: { token: 'must-not-submit' }, logs: ['private-log'] })
     assert.deepEqual(value, { id: 'fb-1' })
     const call = received.filter(row => row.forwarded === '/api/feedback').at(-1)
     assert.equal(call.url, '/feedback/api/feedback')
     assert.equal(call.headers.authorization, 'Bearer local-token')
-    assert.equal(call.body.kind, 'wish')
-    assert.equal(call.body.version, '2.8.4')
+    assert.deepEqual(call.body, { kind: 'wish', title: '想要深色', detail: '细节如下', version: '2.8.4', platform: 'Win32', page: 'feedback' })
+    assert.equal(JSON.stringify(call.body).includes('local-token'), false)
+    assert.equal(JSON.stringify(value).includes('local-token'), false)
   })
 
   await check('字段校验：类型、标题、正文与长度上限', async () => {

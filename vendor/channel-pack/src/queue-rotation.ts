@@ -12,6 +12,7 @@ interface QueueOptions {
   currentAccountId?: () => string | undefined
   nextAccount?: (model: string, tried: ReadonlySet<string>) => Promise<{ accountId: string; credential: unknown } | undefined>
   identitySlots?: (model?: string) => Promise<readonly IdentitySlot[]>
+  onQueueWait?: (state: { provider: string; model: string; attempt: number; retryAfterMs: number; queueInfo: Readonly<Record<string, unknown>> }) => void
 }
 
 type Account = NonNullable<Awaited<ReturnType<AccountPool['getAvailableAccount']>>>
@@ -209,7 +210,11 @@ export function withQueueAccountRotation<O extends QueueOptions, A extends objec
             }
           }
         }
-        await sleep(Math.min(Math.max(100, error.retryAfterMs ?? 1_000), QUEUE_MAX_DELAY_MS, deadline - now()), signal)
+        const waitMs = Math.min(Math.max(100, error.retryAfterMs ?? 1_000), QUEUE_MAX_DELAY_MS, deadline - now())
+        try {
+          options.onQueueWait?.({ provider, model, attempt: attempts, retryAfterMs: waitMs, queueInfo: error.queueInfo })
+        } catch {}
+        await sleep(waitMs, signal)
       } finally {
         await requests.run(request, () => iterator.return?.())
       }

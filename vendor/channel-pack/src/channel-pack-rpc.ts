@@ -3194,9 +3194,12 @@ if (provider === LOBSTERAI.id) {
             if (!known.has(id)) catalog.push({ id, name: id })
           }
         }
+        const catalogInfo = (catalogSource as {
+          catalogInfo?: () => NonNullable<RpcModelListResponse['catalog']>
+        } | undefined)?.catalogInfo
         const value: RpcModelListResponse = {
           ...isQoderFamily(req.provider)
-            ? { catalog: qoderCatalogInfo(requireQoderFamily(req.provider).product) }
+            ? { catalog: catalogInfo?.() ?? qoderCatalogInfo(requireQoderFamily(req.provider).product) }
             : {},
           models: catalog.map((model) => ({
             id: model.id,

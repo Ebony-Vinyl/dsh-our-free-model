@@ -100,6 +100,29 @@ function readPackageVersion() {
 // after a failed reload must not pick up the new package.json still on disk.
 export const version = readPackageVersion()
 
+export async function loadChannelPack({
+  importPack = attempt => import(new URL(`./vendor/channel-pack/pack.js${attempt === 1 ? '' : `?ofm-retry=${attempt}`}`, import.meta.url)),
+  isStopped = () => false,
+  wait = delay => new Promise(resolve => setTimeout(resolve, delay)),
+} = {}) {
+  let failure
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    if (isStopped()) return
+    try {
+      return await importPack(attempt)
+    } catch (error) {
+      failure = error
+      if (isStopped()) return
+      if (attempt < 3) await wait(150 * attempt)
+    }
+  }
+  const message = String(failure?.message ?? failure)
+  const missingHost = message.match(/Cannot find (?:package|module) ['"](@deepseek-ai\/[^/'"\s]+)/)?.[1]
+  throw new Error(`Channel pack import failed after 3 attempts${missingHost
+    ? `; missing host package "${missingHost}". Update or repair DeepSeek Harness.`
+    : `: ${message}`}`, { cause: failure })
+}
+
 /**
  * `llm` is what the plugin exists for, so it is the only hard requirement of the
  * plugin itself.
@@ -526,7 +549,7 @@ export function apply(ctx, config) {
   extensionHookRuntime = extensions
   const accountChannelRuntime = createAccountChannelBridge(ctx.llm, () => {
     if (!disposed) modelRuntime.syncAggregateCatalog()
-  })
+  }, () => ctx.accountPool?.listAllAccounts?.() ?? [])
   const modelRuntime = createModelRuntime({
     ...stores,
     logger,
@@ -1199,7 +1222,7 @@ export function apply(ctx, config) {
     // load this plugin's free lane. `pack.js` is the bundled form of the
     // vendored tree (see scripts/build-channel-pack.mjs) — one file, so the
     // release manifest stays inside its file cap.
-    void import('./vendor/channel-pack/pack.js').then(pack => {
+    void loadChannelPack({ isStopped: () => stopped }).then(pack => {
       if (stopped) return
       pack.apply(scoped, {
         disableOpencode: true,
@@ -1211,7 +1234,7 @@ export function apply(ctx, config) {
     }).catch(error => {
       if (stopped) return
       channelPack = { state: 'failed', error: String(error?.message ?? error).slice(0, 300) }
-      logger.warn?.(`our-free-model: free-channel pack unavailable (${channelPack.error})`)
+      logger.error?.(`our-free-model: free-channel pack unavailable (${channelPack.error})`)
     })
   })
 
@@ -1425,7 +1448,7 @@ export function apply(ctx, config) {
     }),
     // The absorbed channel pack's liveness, for the 白嫖接入 page: the page
     // renders its channel grid from this bit plus the pack's own RPC.
-    channels: () => channelPack,
+    channels: () => ({ ...channelPack, ...accountChannelRuntime.state() }),
     chanRelay: {
       status: chanRelayStatus,
       apply: async patch => {

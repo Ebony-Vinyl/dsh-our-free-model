@@ -28,7 +28,9 @@
 export interface TraeFallbackModel {
   id: string
   name: string
-  contextWindow: number
+  contextWindow?: number
+  requiredPlan?: 'pro-plus'
+  accessIdentities?: readonly number[]
   /** 已知的上游内部/隐藏条目（远端不可用时也不该出现在目录里）。 */
   isHidden?: boolean
 }
@@ -124,18 +126,8 @@ export interface TraeProduct {
    */
   fallbackMaxOutputTokens?: number
   /**
-   * 是否启用 **Max 模式**（1M 上下文）。**默认开启**，显式设 `DSH_TRAE_MAX_MODE=0` 关闭。
-   *
-   * 默认开的原因（用户要求）：上下文应当用**最大的那一档**。开启后只有远端
-   * `display_config.max_mode === true` 的模型才会走 1M —— 未标记的模型即便
-   * 开关为开也仍走常规 `dev`(200K)，见 `TraeAdapter.maxModeFor`，所以开启
-   * 不会让任何模型失败。
-   *
-   * ⚠️ Max 会话向 1M 窗口里塞入远超常规的上下文，**计费倍率与常规会话不同**
-   * （远端按 `strategy=max` 单独计价）。需要省额度时设 `DSH_TRAE_MAX_MODE=0`。
-   *
-   * 与 `Trae2api-cn` 的 `TRAE_REMOTE_MAX_MODE` 同名（但那边默认 `0`，本插件
-   * 按用户要求改为默认开）。
+   * 是否启用 Max 路由。默认关闭，显式设 `DSH_TRAE_MAX_MODE=1` 开启；
+   * 开启后仍按 200K 总窗口与 32K 输出预算收敛。
    */
   maxMode?: boolean
   /**
@@ -182,6 +174,22 @@ export const TRAE_CONSOLE_HOST = 'https://www.trae.cn'
  * 顺序照抄 Go 端，不重排。远端可用时完全采信远端，本表只在远端整体失败时顶替。
  */
 const TRAE_FALLBACK_MODELS: readonly TraeFallbackModel[] = [
+  { id: 'qwen4-max', name: 'Qwen4-Max (Pro+)', requiredPlan: 'pro-plus' },
+  { id: 'qwen3.8-max', name: 'Qwen3.8-Max' },
+  { id: 'glm-5.4', name: 'GLM-5.4' },
+  { id: 'glm-5.3-flashx', name: 'GLM-5.3-FlashX' },
+  { id: 'glm-5.3', name: 'GLM-5.3' },
+  { id: 'glm-5.3-flash', name: 'GLM-5.3-Flash' },
+  { id: 'kimi-k3.1-pro', name: 'Kimi-K3.1-Pro' },
+  { id: 'kimi-k3.1-highspeed', name: 'Kimi-K3.1-Highspeed' },
+  { id: 'kimi-k2.8-preview', name: 'Kimi-K2.8-Preview' },
+  { id: 'mimo-v2.6-pro', name: 'MiMo-V2.6-Pro' },
+  { id: 'mimo-v2.6-flash', name: 'MiMo-V2.6-Flash' },
+  { id: 'minimax-m3.1-flash', name: 'MiniMax-M3.1-Flash' },
+  { id: 'step-5', name: 'Step-5' },
+  { id: 'step-5-preview', name: 'Step-5-Preview' },
+  { id: 'DeepSeek-V4.1-Flash-1017', name: 'DeepSeek-V4.1-Flash-1017' },
+  { id: 'DeepSeek-V4.1-Flash', name: 'DeepSeek-V4.1-Flash' },
   { id: 'DeepSeek-V4-Flash-Official', name: 'DeepSeek V4 Flash Official', contextWindow: 200_000 },
   { id: 'Doubao-Seed-2.1-Pro', name: 'Doubao Seed 2.1 Pro', contextWindow: 200_000 },
   { id: 'seed-code-pro-0430', name: 'Seed Code Pro 0430', contextWindow: 200_000 },
@@ -273,15 +281,10 @@ function isTruthyFlag(raw: string | undefined): boolean {
 }
 
 /**
- * 解析 `DSH_TRAE_MAX_MODE`；**默认开启**（用户要求「上下文用最大的那一档」）。
- *
- * 只有显式假值（`0` / `false` / `no` / `off`）才关闭 —— 与
- * `isTruthyFlag` 的「默认关」语义相反，故单列一个函数，不要混用。
+ * 解析 `DSH_TRAE_MAX_MODE`；只有显式真值才启用 Max 路由。
  */
 function resolveMaxModeFlag(raw: string | undefined): boolean {
-  if (raw === undefined) return true
-  const value = raw.trim().toLowerCase()
-  return !(value === '0' || value === 'false' || value === 'no' || value === 'off')
+  return isTruthyFlag(raw)
 }
 
 /**

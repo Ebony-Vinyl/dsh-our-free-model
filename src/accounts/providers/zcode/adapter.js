@@ -39,6 +39,7 @@ import {
   HOSTS,
   isCaptchaRejected,
   isConcurrencyLimited,
+  isEmptyAcknowledgment,
   isQuotaExhausted,
   mapErrorCode,
   mapStopReason,
@@ -153,8 +154,9 @@ export function createZcodeAdapter(deps) {
       throw new AccountError(`${PROVIDER_ID}: model "${model}" does not accept image input`, 'UNSUPPORTED_CONTENT')
     }
 
-    const resolved = await resolve(model)
-    const accountId = resolved.entry?.id ?? 'default'
+    let resolved = await resolve(model)
+    let accountId = resolved.entry?.id ?? 'default'
+    const tried = new Set(resolved.entry === undefined ? [] : [resolved.entry.id])
     const deadline = now() + (input.requestTimeoutMs ?? TUNING.requestTimeoutMs)
 
     let concurrencyAttempt = 0
@@ -239,16 +241,21 @@ export function createZcodeAdapter(deps) {
         }
 
         const kind = classifyHttp(response.status, text)
-        if (kind === 'quota-exceeded') {
+        if (kind === 'quota-exceeded' || isQuotaExhausted(response.status, text)) {
           if (accountPool !== undefined && resolved.entry !== undefined) {
             await accountPool.updateModelRateLimit(resolved.entry.id, model, now() + 86_400_000)
           }
           quotaRound += 1
           if (accountPool !== undefined && quotaRound <= TUNING.quotaSwitchMax) {
-            const next = await accountPool.getAvailableAccount(PROVIDER_ID, model, new Set([resolved.entry?.id]))
-            if (next !== null && next !== undefined) {
-              yield* stream({ ...input, __accountOverride: next })
-              return
+            const next = await accountPool.getAvailableAccount(PROVIDER_ID, model, tried)
+            if (next !== null && next !== undefined && !tried.has(next.entry.id)) {
+              resolved = next
+              accountId = next.entry.id
+              tried.add(next.entry.id)
+              probeRejected = false
+              captchaAttempt = 0
+              concurrencyAttempt = 0
+              continue
             }
           }
           throw new AccountError(`${PROVIDER_ID}: allowance exhausted for ${model}`, ACCOUNT_ERROR_CODES.QUOTA_EXCEEDED, { status: response.status })
@@ -266,6 +273,11 @@ export function createZcodeAdapter(deps) {
       const contentType = response.headers.get('content-type') ?? ''
       if (!contentType.includes('text/event-stream')) {
         const text = await response.text().catch(() => '')
+        let payload
+        try { payload = JSON.parse(text) } catch {}
+        if (isEmptyAcknowledgment(response.status, payload)) {
+          throw new AccountError(`${PROVIDER_ID}: admission incomplete for "${model}" (code:0 acknowledgment without model content or routing result); check model access or choose another model`, ACCOUNT_ERROR_CODES.QUOTA_EXCEEDED, { status: response.status })
+        }
         if (now() - startedAt < FAST_EMPTY_MS && text.trim().length === 0) {
           throw new AccountError(`${PROVIDER_ID}: the provider answered empty`, ACCOUNT_ERROR_CODES.QUOTA_EXCEEDED, { status: response.status })
         }
@@ -303,6 +315,7 @@ export function createZcodeAdapter(deps) {
     let usageEmitted = false
     let terminated = false
     let succeededWithoutCaptcha = false
+    let emptyAcknowledgment = false
 
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
@@ -343,6 +356,10 @@ export function createZcodeAdapter(deps) {
       try { reader.releaseLock() } catch { /* already released */ }
     }
 
+    if (!sawContent && !sawToolUse && emptyAcknowledgment) {
+      throw new AccountError(`${PROVIDER_ID}: admission incomplete for "${context.model}" (code:0 acknowledgment without model content or routing result); check model access or choose another model`, ACCOUNT_ERROR_CODES.QUOTA_EXCEEDED, { status: response.status })
+    }
+
     function handleFrame(raw, ctx) {
       const lines = raw.split(/\r?\n/)
       let event = ''
@@ -355,13 +372,14 @@ export function createZcodeAdapter(deps) {
         if (field === 'event') event = value
         else if (field === 'data') data.push(value)
       }
-      if (data.length === 0) return []
+      if (data.length === 0 && !raw.trimStart().startsWith('{')) return []
       let payload
       try {
-        payload = JSON.parse(data.join('\n'))
+        payload = JSON.parse(data.length > 0 ? data.join('\n') : raw)
       } catch {
         return []
       }
+      emptyAcknowledgment ||= isEmptyAcknowledgment(response.status, payload)
 
       if (event === 'error' || payload?.type === 'error') {
         const kind = payload?.error?.type === 'overloaded_error' ? 'soft-rate' : 'server'
@@ -482,17 +500,19 @@ export function createZcodeAdapter(deps) {
         const id = typeof row?.id === 'string' ? row.id : row?.name
         if (typeof id !== 'string' || id.length === 0) return undefined
         const curated = FALLBACK_MODELS.find(model => model.id === id)
+        const contextWindow = row.limit?.context ?? curated?.contextWindow
+        const maxTokens = row.limit?.output ?? curated?.maxTokens
         return {
           id,
           name: typeof row.display_name === 'string' ? row.display_name : (curated?.name ?? id),
-          contextWindow: typeof row.limit?.context === 'number' ? row.limit.context : (curated?.contextWindow ?? 200_000),
-          maxTokens: typeof row.limit?.output === 'number' ? row.limit.output : (curated?.maxTokens ?? 32_768),
+          ...(Number.isSafeInteger(contextWindow) && contextWindow > 0 ? { contextWindow } : {}),
+          ...(Number.isSafeInteger(maxTokens) && maxTokens > 0 ? { maxTokens } : {}),
           supportsImage: Array.isArray(row.modalities?.input)
             ? row.modalities.input.includes('image')
             : curated?.supportsImage === true,
           ...(Array.isArray(row.reasoning_levels) && row.reasoning_levels.length > 0
             ? { reasoningLevels: sortLevels(row.reasoning_levels), defaultReasoningLevel: row.default_reasoning_level ?? 'max' }
-            : curated === undefined ? {} : { reasoningLevels: [...curated.reasoningLevels], defaultReasoningLevel: curated.defaultReasoningLevel }),
+            : curated?.reasoningLevels === undefined ? {} : { reasoningLevels: [...curated.reasoningLevels], defaultReasoningLevel: curated.defaultReasoningLevel }),
         }
       }).filter(row => row !== undefined)
     } catch (error) {

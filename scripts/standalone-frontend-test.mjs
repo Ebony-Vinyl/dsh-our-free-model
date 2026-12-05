@@ -8,9 +8,11 @@ import { settingsDraft, settingsChanged, syncSettings, validateSettingsDraft } f
 import { verifySettingsHost } from './standalone-settings-host-test.mjs'
 import { verifyModelOperation } from './standalone-model-operation-test.mjs'
 import { verifyChannelFilters } from './standalone-channel-filter-test.mjs'
+import { verifySubscriptionDiscovery } from './standalone-subscription-discovery-test.mjs'
 import { spawnSync } from 'node:child_process'
 
 const web = new URL('../packages/standalone/web/', import.meta.url)
+await verifySubscriptionDiscovery()
 const assets = JSON.parse(fs.readFileSync(new URL('assets.json', web), 'utf8'))
 assert.equal(new Set(assets).size, assets.length)
 assert.ok(assets.includes('app.js') && assets.includes('app.css'))

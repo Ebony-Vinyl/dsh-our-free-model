@@ -90,6 +90,20 @@ await test('classified stream failures survive every local forwarding protocol',
       assert.equal(classifyFailure(500, { error: { type, message: 'fixture refusal' } }).code, 'SERVER', `500 ${type} keeps its retryable reading`)
     }
   })
+  await t.test('TRAE embedded 4xx and body-size errors stay outside server retries (#1055)', () => {
+    for (const status of [undefined, null, 200]) {
+      for (const message of ['Error code: 413', 'EntryTooBig', 'Request Entity Too Large', 'Payload Too Large']) {
+        const error = classifyFailure(status, { error: { code: 3003, message } })
+        assert.equal(error.code, 'CLIENT_ERROR')
+        assert.equal(error.status, 413)
+      }
+      assert.equal(classifyFailure(status, { code: 3003, message: 'Error code: 422 invalid body' }).code, 'CLIENT_ERROR')
+      for (const message of ['Error code: 503', 'Error code: 408', 'code=3003 temporary failure']) {
+        assert.equal(classifyFailure(status, { message }).code, 'SERVER')
+      }
+    }
+    assert.equal(classifyFailure(503, { message: 'EntryTooBig' }).code, 'SERVER')
+  })
   await t.test('fragmented UTF-8, BOM, CRLF and multiline data retain complete payloads', async () => {
     const frames = []
     const payload = '\uFEFF: heartbeat\r\n\r\ndata: {"text":\r\ndata: "你好"}\r\n\r\ndata: [DONE]\r\n\r\n'

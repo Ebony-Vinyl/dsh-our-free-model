@@ -91,7 +91,9 @@ export default {
     }
   },
   async selfTest(ctx) {
-    return { ok: true, message: 'fixture self-test' }
+    const previousRegion = await ctx.storage.get('region')
+    await ctx.storage.set('region', ctx.config.region ?? 'us')
+    return { ok: true, message: previousRegion ?? 'fixture self-test' }
   },
 }
 `
@@ -156,7 +158,8 @@ function makeRegistry() {
     schemaVersion: 1, id: 'fixture-kilo', version: '2.0.0', type: 'channel',
     name: 'Fixture Kilo', description: 'takes the kilo lane over', author: 'test', license: 'MIT',
     replaces: 'kilo',
-    permissions: { network: [upstreamOrigin], secrets: [], storage: false },
+    permissions: { network: [upstreamOrigin], secrets: ['apiKey'], storage: false },
+    config: [{ key: 'region', type: 'text', label: 'Region', default: 'us' }],
     models: [{ id: 'kilo-auto/free', name: 'Kilo Auto Free', contextWindow: 256000, maxOutput: 32768 }],
   }
   const enhancementManifest = {
@@ -424,7 +427,46 @@ console.log('\n=== 7. disable and uninstall tear the lane down cleanly ===')
   const audit = fs.readFileSync(path.join(runtimeDataDir, 'extensions', 'audit.jsonl'), 'utf8').trim().split('\n')
   check('the audit log names every action', audit.length >= 8, true)
   check('the audit lines are json', JSON.parse(audit.at(-1)).action, 'set-enabled')
+  const extensionDir = path.join(runtimeDataDir, 'extensions')
+  const configFile = path.join(extensionDir, 'config.json')
+  const secretsFile = path.join(extensionDir, 'secrets.json')
+  const storageFile = path.join(extensionDir, 'storage', 'fixture-channel.json')
+  const packageDir = path.join(extensionDir, 'packages', 'fixture-channel')
+  check('the plugin persisted its local storage', JSON.parse(fs.readFileSync(storageFile, 'utf8')), { region: 'us' })
+  await extensions.saveConfig('fixture-kilo', { region: 'peer' })
+  await extensions.saveSecret('fixture-kilo', 'apiKey', 'peer-only-value')
+  const savedSecrets = fs.readFileSync(secretsFile, 'utf8')
+  const corruptSecrets = '{"values":sensitive-fixture}'
+  fs.writeFileSync(secretsFile, corruptSecrets)
+  try {
+    await assert.rejects(() => extensions.uninstall('fixture-channel'), error =>
+      /invalid extension values store/.test(error.message) && !error.message.includes('sensitive-fixture'))
+    check('unreadable secrets are preserved for recovery', fs.readFileSync(secretsFile, 'utf8'), corruptSecrets)
+  } finally {
+    fs.writeFileSync(secretsFile, savedSecrets)
+  }
+  const removeFile = fs.rmSync
+  fs.rmSync = (file, options) => {
+    if (file === storageFile) throw Object.assign(new Error('EACCES: fixture storage removal denied'), { code: 'EACCES' })
+    return removeFile(file, options)
+  }
+  try {
+    await assert.rejects(() => extensions.uninstall('fixture-channel'), error => error.code === 'EACCES')
+  } finally {
+    fs.rmSync = removeFile
+  }
+  check('a cleanup failure keeps the install record available for retry', extensions.listInstalled().some(row => row.id === 'fixture-channel'), true)
+  check('a cleanup failure keeps the package available for retry', fs.existsSync(packageDir), true)
+  await extensions.uninstall('fixture-channel')
+  check('uninstall removes the plugin storage and package', [fs.existsSync(storageFile), fs.existsSync(packageDir)], [false, false])
+  check('uninstall preserves another plugin configuration', JSON.parse(fs.readFileSync(configFile, 'utf8')).values, { 'fixture-kilo': { region: 'peer' } })
+  check('uninstall preserves another plugin secrets', JSON.parse(fs.readFileSync(secretsFile, 'utf8')).values, { 'fixture-kilo': { apiKey: 'peer-only-value' } })
   await extensions.uninstall('fixture-kilo')
+  check('uninstall removes empty configuration and secrets files', [fs.existsSync(configFile), fs.existsSync(secretsFile), fs.existsSync(storageFile)], [false, false, false])
+  const reinstalled = await extensions.install('fixture-channel')
+  check('reinstall does not recover the old configuration', reinstalled.values, {})
+  check('reinstall does not recover the old secret', reinstalled.secrets[0].hasValue, false)
+  check('reinstall does not recover old local storage', await extensions.runSelfTest('fixture-channel'), { ok: true, message: 'fixture self-test' })
   await extensions.uninstall('fixture-channel')
   modelRuntime.syncExtensionCatalog()
   check('uninstall clears the lane', modelRuntime.catalog.some(row => row.channel === 'extension'), false)

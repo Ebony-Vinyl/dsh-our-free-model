@@ -294,6 +294,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         const measured = modelAvailability(entry.id, available, Boolean(entry.channel))
         return ({
         id: entry.id, name: entry.name, channel: entry.channel ?? 'anonymous',
+        needsReauth: entry.needsReauth === true,
         vision: entry.vision === true, reasoning: entry.reasoning === true || (entry.reasoning !== null && typeof entry.reasoning === 'object'),
         contextWindow: entry.contextWindow ?? entry.context_window, maxOutput: entry.maxOutput ?? entry.max_tokens,
         routable: routableRows === undefined ? routableIds.has(entry.id) : routableRows.has(entry),
