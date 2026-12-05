@@ -411,6 +411,32 @@ export type GeminiTier = 'low' | 'medium' | 'high' | 'tiered'
 /** 主模型上游名（**不带**档位后缀，后缀由 {@link geminiModelSpec} 拼）。 */
 export const GEMINI_UPSTREAM_FLASH = 'gemini-3.8-flash'
 
+/**
+ * 实际下发的档位后缀。
+ *
+ * ⚠️ 与「用户选的思考档位」是**两个概念**：思考档位决定
+ * `thinkingBudget`，而本常量决定模型名后缀。上游
+ * `v1internal:fetchAvailableModels` 对当前账号只列出
+ * `gemini-3.8-flash-tiered` 一个 3.8 变体；`-low/-medium/-high` 均返回
+ * 404 `Requested entity was not found`。
+ */
+export const GEMINI_WIRE_TIER: GeminiTier = 'tiered'
+
+/**
+ * 可作为回退目标的**裸名**模型（不带档位后缀）。
+ *
+ * 依据 2026-12-03 对免费层账号的实测：`gemini-3.8-flash-tiered` 因被上游定位为
+ * `flash`/`pro` 两档的唯一代表（见 `fetchAvailableModels.tieredModelIds`），
+ * 所有请求都压向它，容量最易被占满；同一分钟里下列模型仍返回 200。
+ * 顺序按「能力优先」：3-flash 是仍然支持 thinking 的最新非 tiered 变体。
+ */
+export const GEMINI_ALTERNATE_MODEL_IDS: readonly string[] = [
+  'gemini-3-flash',
+  'gemini-2.5-flash',
+  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
+]
+
 export const GEMINI_BUDGET_LOW = 1_000
 export const GEMINI_BUDGET_MEDIUM = 4_000
 export const GEMINI_BUDGET_HIGH = 10_000
@@ -520,24 +546,26 @@ export function geminiCanonicalModelId(modelId: string): string {
 /**
  * 由「模型 id + 用户选的档位」得出上游模型规格。
  *
- * ⚠️ 模型名必须带档位后缀 —— 它是上游的准入钥匙（见文件头实测）。
+ * ⚠️ 上游的准入钥匙是**具体模型名**，且不同模型对档位后缀的支持不同：
+ * `gemini-3.8-flash` 只提供 `-tiered` 一个变体（`-low/-medium/-high` 一律
+ * 404 `Requested entity was not found`），而 `gemini-3-flash`、`gemini-2.5-flash`
+ * 等**裸名**才有效。
  *
- * ⚠️ **`modelId` 严格校验**：静态表（{@link GEMINI_FALLBACK_MODELS}）只暴露
- * `gemini-3.8-flash` 一个模型，upstream 恒为 `gemini-3.8-flash-<tier>`。
- * 曾经「任何 id 都放行」是有意的宽容（网关实测 `gemini/gemini-9.9-fake`、
- * `gemini/totally-bogus` 均 200 并正常作答 —— 名字根本没参与上游请求），
- * 但宽容的代价是**用户写错模型名时静默跑出 3.8 的答案且无任何征兆**
- * （不报错、不降级、答案就是不对，极难排查），故改为拒绝：未知 id 直接抛
- * `INVALID_REQUEST`，不发上游请求。带档位的 3.8 名（`gemini-3.8-flash-high`
- * 等，来自限流标记 / 探测链路）经 {@link geminiCanonicalModelId} 归一化后
- * 放行。
- * **加第二个模型时必须先用 `modelId` 选 upstream** —— 否则表里两个模型会撞车
- * （用户选 A、实际跑 B），症状与上述宽容完全相同。
+ * ⚠️ **不再把 id 归一成单一常量**：容量按单个模型瞬时缺失，实测同一分钟里
+ * `gemini-3.8-flash-tiered` 返 503 而 `gemini-3-flash` 正常，所以调用方需要
+ * 在候选链里逐个尝试（见 `gemini-models.ts` 与适配器的轮换逻辑）。
+ * 校验只挡「表里完全没有的 id」，不再挡具体是哪一个可用模型。
+ *
+ * **加新模型时必须让它走同一条 upstream 规则** —— 否则表里两个模型会撞车
+ * （用户选 A、实际跑 B），症状与「静默回退到 3.8」完全相同。
  */
 export function geminiModelSpec(modelId: string, effort?: string): GeminiModelSpec {
-  if (geminiCanonicalModelId(modelId) !== GEMINI_UPSTREAM_FLASH) {
+  const canonical = geminiCanonicalModelId(modelId)
+  const known = canonical === GEMINI_UPSTREAM_FLASH
+    || GEMINI_ALTERNATE_MODEL_IDS.includes(canonical)
+  if (!known) {
     throw new LlmError(
-      `gemini: 模型 "${modelId}" 不在本 provider 目录中（仅支持 ${GEMINI_UPSTREAM_FLASH}）`,
+      `gemini: 模型 "${modelId}" 不在本 provider 目录中（支持 ${GEMINI_UPSTREAM_FLASH}、${GEMINI_ALTERNATE_MODEL_IDS.join('、')}）`,
       'INVALID_REQUEST',
       // ⚠️ `status` 只落在 `LlmError.failure`（不是顶层属性），且网关的
       // `failureToOpenAiError` 两处都要读 —— 见 `openai-gateway/stream.ts`。
@@ -545,8 +573,10 @@ export function geminiModelSpec(modelId: string, effort?: string): GeminiModelSp
     )
   }
   const tier = geminiEffortToTier(effort)
+  // 只有 3.8 那个变体带 `-tiered` 后缀；其余模型用裸名。
+  const tierSuffix = canonical === GEMINI_UPSTREAM_FLASH ? `-${GEMINI_WIRE_TIER}` : ''
   return {
-    upstream: `${GEMINI_UPSTREAM_FLASH}-${tier}`,
+    upstream: `${canonical}${tierSuffix}`,
     tier,
     thinkingBudget: geminiThinkingBudget(tier),
     includeThoughts: true,

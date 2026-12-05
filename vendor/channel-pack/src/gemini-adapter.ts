@@ -67,6 +67,8 @@ import {
 import { consumeGeminiSse, translateGeminiRequest } from './gemini-messages.js'
 import { persistGeminiProject, resolveGeminiProject } from './gemini-project.js'
 import type { GeminiSigStore } from './gemini-sigstore.js'
+import { geminiStreamGate } from './gemini-gate.js'
+import { buildModelChain, geminiModelHealth, isModelUnavailable } from './gemini-models.js'
 
 /** 最多换几个账号（含起始账号）。 */
 const GEMINI_MAX_ROTATE = 3
@@ -465,7 +467,17 @@ export class GeminiAdapter extends LlmAdapter {
 
     let credential = await this.options.resolveCredential(options.model)
     if (credential === undefined || isGeminiExpired(credential)) {
-      await this.options.refresh()
+      // ⚠️ 续期必须**指名账号**：不传 `accountId` 时下游会回落到
+      // `GEMINI.defaultCredentialRef`（`GEMINI_ACCESS_TOKEN`），而按账号存储的
+      // 凭据 ref 是 `GEMINI_ACCOUNT_*` —— 名字对不上就续不到，随后
+      // `resolveCredential` 仍返回 `undefined`，最终误报
+      // "no usable credential; log in first"（看起来像凭据失效，实际是回落错了）。
+      const refreshAccountId = credential !== undefined && this.options.accountPool !== undefined
+        ? await this.options.accountPool
+          .findAccountIdByCredential(this.product.id, credential.access_token)
+          .catch(() => '')
+        : ''
+      await this.options.refresh(refreshAccountId === '' ? undefined : refreshAccountId)
       credential = await this.options.resolveCredential(options.model)
     }
     if (credential === undefined || credential.access_token === '') {
@@ -482,7 +494,16 @@ export class GeminiAdapter extends LlmAdapter {
       && declared?.efforts.some((item) => String(item.id) === requested) === true
       ? requested
       : undefined
-    const spec = geminiModelSpec(options.model, effort)
+
+    // 模型轮换链：上游容量按**单个模型**瞬时缺失（同一分钟里 tiered 503 而
+    // 3-flash 200，几十秒后互换），`quotaInfo.remainingFraction` 却始终报 1，
+    // 所以唯一可靠的可用性信号是「实际打一次」。把模型名当作候选链，在一次
+    // 请求内逐个尝试，遇到容量拒绝就换下一个；失败者记入短期冷却，
+    // 让后续轮次优先避开它。见 `gemini-models.ts` 的实测记录。
+    const modelChain = buildModelChain(options.model, geminiModelHealth)
+    let modelCursor = 0
+    let activeModel = modelChain[0] ?? options.model
+    let spec = geminiModelSpec(activeModel, effort)
 
     const images = await this.collectInlineImages(options.messages, entry, options.model)
 
@@ -524,6 +545,14 @@ export class GeminiAdapter extends LlmAdapter {
       lastBaseSessionId = base
       return sessionBumps.get(base) ?? 0
     }
+
+    // 并发闸门：整条 stream（含换端点/换号重试）只占一个槽位。
+    //
+    // 上游按并发数计费式地拒绝：同一账号同时 4 个请求即出现 429，而顺序请求
+    // 全部成功且响应 1.5s（远快于真实生成的 4-5s），属快速拒绝而非额度耗尽。
+    // DSH 会把主对话与会话标题并发发出，而 429 后的换端点重试**不等待**，
+    // 一次 429 立刻变成第二个在飞请求 —— 故槽位必须覆盖整个 stream。
+    const releaseGate = await geminiStreamGate.acquire()
 
     try {
       while (true) {
@@ -630,6 +659,8 @@ export class GeminiAdapter extends LlmAdapter {
 
         response = await checkQueuedResponse(response)
         if (response.ok) {
+          // 这个模型刚刚证明有容量：清掉它的冷却，让后续轮次回到首选顺序。
+          geminiModelHealth.clear(activeModel)
           if (response.body === null) {
             throw new LlmError('gemini: 响应缺少 body', 'EMPTY_RESPONSE')
           }
@@ -675,6 +706,10 @@ export class GeminiAdapter extends LlmAdapter {
           // 升过代仍报同一条：不再兜圈子，如实透传（见 GEMINI_MAX_SESSION_BUMPS）。
         }
 
+        // 404 = 该模型/项目在上游**不存在**，与额度无关：同一账号换号也拿不到
+        // 同一个模型名，换号只会把每个账号都写进 `modelRateLimits`，最后误报
+        // 「所有账号均不可用（限流或额度耗尽）」，把模型名写错的情况伪装成配额问题。
+        const geminiNotFound = status === 404
         const endpointFirst = status === 403
           || status === 404
           || (status === 400 && isGeminiSwitchableText(text))
@@ -689,6 +724,31 @@ export class GeminiAdapter extends LlmAdapter {
         // 归 `CONTEXT_WINDOW_EXCEEDED` 才能触发 `dsh-compaction-basic` 压缩重试。
         if (status === 400 && isGeminiContextOverflow(text)) {
           throw this.classifyFailure(status, text)
+        }
+
+        // 3. 模型级容量缺失 → 换下一个候选模型（优先于换端点/换号）。
+        //
+        // 上游按**单个模型**报 `503 No capacity available for model ...`（或
+        // 只在某个模型上返 429），实测同一分钟里一个模型 503 而另一个 200，
+        // 而 `quotaInfo.remainingFraction` 始终是 1 —— 换号救不了，因为每个
+        // 账号看到的都是同一个模型池。换模型才是真正的救命动作。
+        if (isModelUnavailable(status, text) && modelCursor < modelChain.length - 1) {
+          geminiModelHealth.penalise(activeModel)
+          modelCursor += 1
+          activeModel = modelChain[modelCursor] as string
+          spec = geminiModelSpec(activeModel, effort)
+          // 换模型后端点回到首选：新模型在新端点上的可用性尚未观测过。
+          endpointIdx = 0
+          endpointSwitched = false
+          droppedSignatures = false
+          this.options.logger?.warn?.(
+            `gemini: ${status} on ${modelChain[modelCursor - 1]}, retrying with ${activeModel}`,
+          )
+          continue
+        }
+        // 整个候选链都试过且都不可用：如实报，并把最后一个也标记冷却。
+        if (isModelUnavailable(status, text)) {
+          geminiModelHealth.penalise(activeModel)
         }
 
         // 2. 先换端点（廉价兜底，一次）。
@@ -709,7 +769,9 @@ export class GeminiAdapter extends LlmAdapter {
           }
         }
 
-        const rotatable = quotaLike || status === 401 || endpointFirst
+        // 404 不进换号集合：见上方 `geminiNotFound` 的说明。让它落到
+        // `classifyFailure`，把上游原文如实透出，而不是伪装成配额耗尽。
+        const rotatable = quotaLike || status === 401 || (endpointFirst && !geminiNotFound)
         if (rotatable && pool !== undefined) {
           // 记限流/失效冷却：`getAvailableAccount` 会据此跳过该账号。
           if (currentAccountId !== '') {
@@ -748,6 +810,9 @@ export class GeminiAdapter extends LlmAdapter {
     } finally {
       // 中途异常也要落盘：签名缓存是「下次能命中」的唯一来源。
       await sigStore?.flush().catch(() => {})
+      // 释放并发槽位。放在 finally：消费方提前结束迭代时必须归还，
+      // 否则闸门会被永久占满（后续请求全部排队直到超时）。
+      releaseGate()
       void lastFailure
     }
   }
