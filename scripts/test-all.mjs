@@ -47,6 +47,7 @@ const suites = [
   // The npm channel is a rename of this tree; a missed registration literal
   // ships a package whose two halves mount under different names (#725/#835).
   ['scoped-publish', 'scoped-publish-test.mjs', []],
+  ['client-build', 'build-client.mjs', ['--check']],
   ['client-lint', 'client-lint.mjs', []],
   ['sponsor', 'sponsor-test.mjs', []],
   ['heatmap', 'heatmap-test.mjs', []],

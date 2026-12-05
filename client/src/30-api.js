@@ -1,0 +1,67 @@
+    // ── helpers ───────────────────────────────────────────────────────────────
+    // 用页面 base 解析，而不是 origin-absolute 的「/api/...」：DSH 挂在反向代理
+    // 子路径下（https://<host>/<prefix>/）时，前导斜杠会把 <prefix> 丢掉，请求
+    // 直接打到站点根被前置网关 404，设置面板报「无法连接插件后端」（#54）。
+    // 相对路径随页面 base 走，根路径部署下与原值完全一致。解析不了（无 document
+    // 的宿主、非常规 base）就退回根路径原值——行为不比修复前差。
+    const API = (() => {
+      try { return new URL('api/our-free-model', document.baseURI).pathname } catch { return '/api/our-free-model' }
+    })()
+    const SEASON = ['#4C8DFF', '#3ECFA0', '#F2A65A', '#E36AA6', '#8B7BF0', '#39B8C4', '#D9743E', '#7BB24A']
+
+    async function api(path, options) {
+      // 8 秒超时兜底：后端路由未注册/挂起时 fetch 不再永久挂起——此前全部 api 调用
+      // （onboarding /announcement、设置页 /announcements /update/status、面板 /summary /stats
+      // /forward/key 等）无任何超时，一个不响应端点即可阻塞 settings.onboarding 协调流程
+      // 并长期占用同源连接池。超时按 AbortError 抛给调用方，走各自 .catch 降级路径。
+      // 慢路由按需放宽（options.timeout，毫秒）：/bench 要等一整段真实生成（本车道
+      // 首帧动辄数十秒），/update/apply 要下载+校验+安装整包，/refresh /reprobe 要
+      // 跑完一整轮探测——8 秒兜底套在它们身上只会“前端报失败、后端继续烧”，
+      // 测速按钮因此几乎必失败而配额照付。
+      const { timeout = 8000, ...fetchOptions } = options ?? {}
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), timeout)
+      try {
+        const response = await fetch(`${API}${path}`, { ...fetchOptions, redirect: 'error', signal: ctrl.signal })
+        const text = await response.text()
+        let payload
+        try { payload = text === '' ? {} : JSON.parse(text) } catch { payload = { error: text.slice(0, 200) } }
+        if (!response.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
+        return payload
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+
+    const post = (path, body, timeout) => api(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      ...body === undefined ? {} : { body: JSON.stringify(body) },
+      ...timeout === undefined ? {} : { timeout },
+    })
+
+    function useAsync(loader, deps) {
+      const [state, setState] = useState({ status: 'loading', data: undefined, error: '' })
+      const owner = useRef(null)
+      const latest = useRef(null)
+      const run = useCallback(async () => {
+        if (owner.current !== run) return
+        const request = {}
+        latest.current = request
+        setState(current => ({ ...current, status: 'loading' }))
+        try {
+          const data = await loader()
+          if (latest.current === request) setState({ status: 'ready', data, error: '' })
+        } catch (error) {
+          if (latest.current === request) setState({ status: 'error', data: undefined, error: String(error?.message ?? error) })
+        }
+      }, deps)
+      useEffect(() => {
+        owner.current = run
+        void run()
+        // Cleanup owns manual reloads too, including callbacks retained by an old dependency set.
+        return () => { owner.current = null; latest.current = null }
+      }, [run])
+      return { ...state, reload: run }
+    }
+
