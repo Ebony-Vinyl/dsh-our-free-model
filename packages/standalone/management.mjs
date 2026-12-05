@@ -937,7 +937,9 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         }
       } else {
         try { await route(req, res, pathname) } catch (error) {
-          if (pathname === `${PREFIX}/engine/optional` || pathname.startsWith(`${PREFIX}/engine/optional/`) || optionalWorkbench && pathname.startsWith(`${PREFIX}/engine/ui`)) {
+          if (pathname === `${PREFIX}/engine/optional` || pathname.startsWith(`${PREFIX}/engine/optional/`) || optionalWorkbench && (
+            pathname === `${PREFIX}/engine/start` || pathname === `${PREFIX}/engine/refresh` || pathname.startsWith(`${PREFIX}/engine/ui`)
+          )) {
             if (!res.destroyed && !res.headersSent) { const failure = workbenchHttpFailure(error); json(res, failure.status, { error: failure.error }) }
             return true
           }

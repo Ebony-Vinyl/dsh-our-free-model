@@ -2659,7 +2659,9 @@ export function createApiRoutes(deps) {
       }
       return send(404, { error: 'not found' })
     } catch (error) {
-      if (routePath === '/engine/optional' || routePath.startsWith('/engine/optional/') || deps.optionalWorkbench && routePath.startsWith('/engine/ui')) {
+      if (routePath === '/engine/optional' || routePath.startsWith('/engine/optional/') || deps.optionalWorkbench && (
+        routePath === '/engine/start' || routePath === '/engine/refresh' || routePath.startsWith('/engine/ui')
+      )) {
         const failure = workbenchHttpFailure(error)
         return send(failure.status, { error: failure.error })
       }

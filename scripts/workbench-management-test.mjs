@@ -4,10 +4,14 @@ import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import { once } from 'node:events'
+import { createApiRoutes } from '../index.js'
+import { createManagement } from '../packages/standalone/management.mjs'
 import { startStandalone } from '../packages/standalone/service.mjs'
-import { pinnedEngineEntry } from './lib/engine-binary.mjs'
+import { createOptionalWorkbench } from '../src/plugin-platform/dist/host.mjs'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-workbench-http-'))
+const previousRegistry = process.env.OFM_EXTENSIONS_REGISTRY
+process.env.OFM_EXTENSIONS_REGISTRY = 'http://127.0.0.1:9/registry.json'
 const upstream = http.createServer(async (req, res) => {
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
@@ -20,6 +24,52 @@ const upstream = http.createServer(async (req, res) => {
 let service
 let checks = 0
 const check = async (name, action) => { await action(); checks++; console.log(`ok ${name}`) }
+async function aliasHost(kind, optionalWorkbench) {
+  const managementKey = 'isolated-alias-management-key'
+  const management = kind === 'standalone' ? createManagement({
+    stores: { settings: { get: () => ({ forwardKey: 'isolated-alias-forward-key', managementKey }) } },
+    optionalWorkbench, info: () => ({ dataDir: scratch, version: 'fixture' }),
+  }) : null
+  const route = management?.handleRequest ?? createApiRoutes({ optionalWorkbench })
+  const server = http.createServer((req, res) => {
+    void route(req, res, { principal: { kind: 'owner' }, signal: new AbortController().signal }).catch(() => {
+      if (!res.headersSent && !res.destroyed) res.writeHead(500).end()
+    })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${server.address().port}`
+  const prefix = kind === 'standalone' ? '/api/management' : '/api/our-free-model'
+  const headers = { 'content-type': 'application/json' }
+  try {
+    if (management) {
+      management.setPort(server.address().port)
+      const session = await fetch(origin + prefix + '/session', {
+        method: 'POST', headers, body: JSON.stringify({ key: managementKey }),
+      })
+      assert.equal(session.status, 200)
+      headers.cookie = session.headers.get('set-cookie').split(';')[0]
+    }
+  } catch (error) {
+    management?.dispose()
+    server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+    throw error
+  }
+  return {
+    async call(alias) {
+      const response = await fetch(origin + prefix + '/engine/' + alias, {
+        method: 'POST', headers, body: '{}',
+      })
+      return { status: response.status, body: await response.json() }
+    },
+    async close() {
+      management?.dispose()
+      server.closeAllConnections()
+      await new Promise(resolve => server.close(resolve))
+    },
+  }
+}
 try {
   upstream.listen(0, '127.0.0.1')
   await once(upstream, 'listening')
@@ -157,46 +207,69 @@ try {
     assert.equal((await api('/routing/remove', { id: group.id })).status, 200)
     assert.ok(!(await call('/v1/models')).body.data.some(row => row.id === group.id))
   })
-  await check('the model workspace starts the real engine and serves its UI from this console', async () => {
-    // The workspace is an integration check against the pinned engine binary,
-    // which only exists for the platforms that were built. A runner without one
-    // has nothing to start, so this group reports that instead of failing.
-    if (pinnedEngineEntry() === null) {
-      console.log(`  ok  skipped: no pinned engine binary for ${process.platform}-${process.arch}`)
-      return
-    }
-    // The desktop console carries the same embedded workspace as the plugin. It
-    // must start the pinned engine, proxy the page under its own mount, and keep
-    // that mount out of reach for anyone without a session.
-    const page = async (route, method = 'GET', authorized = true) => {
-      const response = await fetch(service.url + route, {
-        method, headers: { ...(authorized ? { cookie: managementCookie } : {}) },
-      })
-      return { status: response.status, headers: response.headers, text: await response.text() }
-    }
+  await check('the model workspace diagnoses an empty optional store without starting the legacy engine', async () => {
     const before = await api('/engine/status')
     assert.equal(before.status, 200)
     assert.equal(before.body.state, 'stopped')
-    assert.equal((await api('/engine/start', {})).status, 200)
-    const started = await api('/engine/status')
-    assert.equal(started.body.state, 'ready', JSON.stringify(started.body))
-    const html = await page('/api/management/engine/ui/')
-    assert.equal(html.status, 200)
-    assert.match(html.headers.get('content-type'), /text\/html/)
-    assert.match(html.text, /<html|<!doctype html/i)
-    // Rewritten for this mount, not the plugin's: the page must load its own
-    // assets from the console's prefix.
-    assert.match(html.text, /\/api\/management\/engine\/ui\//)
-    assert.ok(!html.text.includes('/api/our-free-model/engine/ui/'), 'the plugin mount must not leak into this console')
-    const providers = await page('/api/management/engine/ui/api/providers')
-    assert.equal(providers.status, 200)
-    const presets = JSON.parse(providers.text)
-    assert.ok(Array.isArray(presets.presets), 'the workspace reaches the engine API')
-    assert.ok(!JSON.stringify(presets).toLowerCase().includes('huawei'), 'the excluded channel stays out here too')
-    // Same session fence as every other workspace route.
+    for (const [alias, status] of [['start', 400], ['refresh', 200]]) {
+      const response = await api('/engine/' + alias, {})
+      assert.equal(response.status, status, alias)
+      if (alias === 'start') assert.deepEqual(response.body, { error: 'MAGPIE_NOT_INSTALLED' })
+      else {
+        assert.deepEqual(response.body.versions, [])
+        assert.equal(response.body.readiness.reason, 'MAGPIE_NOT_INSTALLED')
+      }
+      assert.equal((await api('/engine/' + alias, {}, false)).status, 401)
+    }
+    assert.equal((await api('/engine/status')).body.state, 'stopped')
     assert.equal((await api('/engine/status', undefined, false)).status, 401)
-    assert.equal((await page('/api/management/engine/ui/', 'GET', false)).status, 401)
-    assert.equal((await api('/engine/start', {}, false)).status, 401)
+    assert.equal((await api('/engine/ui/', undefined, false)).status, 401)
+  })
+  await check('both owner surfaces project engine alias failures and retain installed success payloads', async () => {
+    const empty = createOptionalWorkbench({ dataDir: path.join(scratch, 'alias-store') })
+    try {
+      let expectedFailure
+      try { await empty.dispatch('enable') } catch (error) { expectedFailure = error }
+      assert.equal(expectedFailure?.code, 'MAGPIE_NOT_INSTALLED')
+      const installed = { status: { state: 'ready', installed: 1, enabled: true, ready: true },
+        versions: [{ id: 'fixture-version' }], readiness: { state: 'READY', reason: null } }
+      const unexpectedFailure = new Error('private-workbench-failure-marker')
+      const scenarios = [
+        { name: 'uninstalled', manager: empty, start: 400, refresh: 200 },
+        { name: 'installed', manager: {
+          async dispatch(action) { assert.equal(action, 'enable'); return installed },
+          async snapshot() { return installed },
+        }, start: 200, refresh: 200 },
+        { name: 'expected failure', manager: {
+          async dispatch() { throw expectedFailure }, async snapshot() { throw expectedFailure },
+        }, start: 400, refresh: 400 },
+        { name: 'unexpected failure', manager: {
+          async dispatch() { throw unexpectedFailure }, async snapshot() { throw unexpectedFailure },
+        }, start: 500, refresh: 500 },
+      ]
+      let aliasChecks = 0
+      for (const kind of ['dsh', 'standalone']) for (const scenario of scenarios) {
+        const host = await aliasHost(kind, scenario.manager)
+        try {
+          for (const alias of ['start', 'refresh']) {
+            const response = await host.call(alias)
+            const label = `${kind} ${scenario.name} ${alias}`
+            assert.equal(response.status, scenario[alias], label)
+            if (response.status >= 400) assert.deepEqual(response.body, {
+              error: response.status === 500 ? 'MAGPIE_FAILED' : 'MAGPIE_NOT_INSTALLED',
+            }, label)
+            else if (scenario.name === 'installed') assert.deepEqual(response.body, alias === 'start' ? installed.status : installed, label)
+            else {
+              assert.deepEqual(response.body.versions, [], label)
+              assert.equal(response.body.readiness.reason, 'MAGPIE_NOT_INSTALLED', label)
+            }
+            aliasChecks++
+          }
+        } finally { await host.close() }
+      }
+      assert.equal(aliasChecks, 16)
+      console.log(`  ok ${aliasChecks} owner-surface engine alias cases`)
+    } finally { await empty.close() }
   })
 } finally {
   await service?.close()
@@ -204,5 +277,7 @@ try {
   await new Promise(resolve => upstream.close(resolve))
   assert.ok(fs.realpathSync(scratch).startsWith(fs.realpathSync(os.tmpdir()) + path.sep))
   fs.rmSync(scratch, { recursive: true, force: true })
+  if (previousRegistry === undefined) delete process.env.OFM_EXTENSIONS_REGISTRY
+  else process.env.OFM_EXTENSIONS_REGISTRY = previousRegistry
 }
 console.log(`workbench management: ${checks} HTTP integration groups passed`)
