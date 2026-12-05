@@ -11,7 +11,30 @@ export function officialSources() {
     'https://gcore.jsdelivr.net/gh/Ebony-Vinyl/ofm-extensions@main/',
     'https://gh-proxy.com/https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/',
   ]
-  return [{ id: 'official', authority: OFFICIAL_AUTHORITY, priority: 100, kind: 'url', format: 'legacy', mirrors: bases.map((base, index) => ({ id: `mirror-${index}`, indexUrl: `${base}registry.json`, signatureUrl: `${base}registry.sig`, artifactBaseUrl: base, allowedUrls: bases })) }]
+  // The native index first: it is the artifact-bound catalogue, so every entry
+  // carries its own file digests, runtime digest and SDK lock, and an install
+  // is planned against bytes this host verifies rather than against a single
+  // document-level signature. The legacy registry stays as a second source so a
+  // host that meets an un-regenerated repository still resolves a shelf.
+  // Mirror ids must satisfy `ID` (first character a letter), so the ordinal
+  // cannot lead: `0-native` is rejected by parseSources at construction time.
+  //
+  // The two formats carry their file locations differently and therefore cannot
+  // share an artifact base. A legacy row holds absolute per-file `url`s, so its
+  // base is only the index's own directory. A native row holds `artifactPath`
+  // values relative to the artifacts root (`<id>/<version>/files/...`), so its
+  // base has to be `<repo>/artifacts/`. Pointing the native source at the repo
+  // root makes every artifact request a 404 that the installer reports as a bare
+  // ARTIFACT_UNAVAILABLE.
+  const mirror = (base, index, name, indexName, artifactBase = base) => ({
+    id: `mirror-${name}-${index}`, indexUrl: `${base}${indexName}.json`, signatureUrl: `${base}${indexName}.sig`, artifactBaseUrl: artifactBase, allowedUrls: bases,
+  })
+  return [
+    { id: 'official', authority: OFFICIAL_AUTHORITY, priority: 100, kind: 'url', format: 'native',
+      mirrors: bases.map((base, index) => mirror(base, index, 'native', 'native-registry', `${base}artifacts/`)) },
+    { id: 'official-legacy', authority: OFFICIAL_AUTHORITY, priority: 90, kind: 'url', format: 'legacy',
+      mirrors: bases.map((base, index) => mirror(base, index, 'legacy', 'registry')) },
+  ]
 }
 export function parseTrust(input = officialTrust()) {
   exact(input, ['authorities']); need(Array.isArray(input.authorities) && input.authorities.length <= 64, 'INVALID_TRUST')

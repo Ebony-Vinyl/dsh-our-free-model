@@ -8,9 +8,19 @@ const prefix = 'subscription:native:'
 const keyOf = ref => JSON.stringify([ref.packageId, ref.providerId, ref.accountId])
 const publicId = (scope, modelId) => prefix + [scope.packageId, scope.providerId, modelId].map(encodeURIComponent).join(':')
 
-/** Reuse the product's completion seam; credentials and protocols remain in the native host. */
-export function createNativeProductModels({ candidate, snapshot, stats, onChanged = () => {}, logger = console } = {}) {
-  const scopes = (snapshot?.packages ?? []).flatMap(item => (item.manifest.contributes.providers ?? []).map(provider => ({ packageId: item.manifest.id, providerId: provider.id })))
+/**
+ * Reuse the product's completion seam; credentials and protocols remain in the
+ * native host.
+ *
+ * `scopesOf` is read on every refresh rather than captured once: the product host
+ * now owns its packages through the installation store, so installing, disabling
+ * or uninstalling a package changes the provider set while the process is up.
+ * `snapshot` stays supported for the mechanism fixtures, which restore a fixed
+ * set before the host opens.
+ */
+export function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onChanged = () => {}, logger = console } = {}) {
+  const fixed = (snapshot?.packages ?? []).flatMap(item => (item.manifest.contributes.providers ?? []).map(provider => ({ packageId: item.manifest.id, providerId: provider.id })))
+  const currentScopes = () => (typeof scopesOf === 'function' ? scopesOf() : fixed)
   let catalog = [], bindings = new Map(), pending, closed = false
   const call = (scope, method, params = {}, signal) => candidate.dispatch({ ...scope, method, params }, { signal })
   async function refresh() {
@@ -18,7 +28,7 @@ export function createNativeProductModels({ candidate, snapshot, stats, onChange
     if (pending) return pending
     pending = (async () => {
       const models = new Map()
-      for (const scope of scopes) {
+      for (const scope of currentScopes()) {
         const accounts = await call(scope, 'accounts.list')
         for (const account of accounts.filter(row => row.enabled && row.state === 'ready').sort((a, b) => a.order - b.order)) {
           try {
