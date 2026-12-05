@@ -117,6 +117,15 @@ try {
     assert.throws(() => prepare(base, '--help', 'bad-sha'), /full lowercase commit SHAs/)
     assert.throws(() => prepare(metadata, base, 'bad-base'))
   })
+  check('the current 81-entry package layout is allowed within the updater file budget', () => {
+    const entries = Array.from({ length: 81 }, (_, index) => `many/file-${index}.txt`)
+    for (const file of entries) write(file, 'fixture\n')
+    write('package.json', { ...pkg, files: entries })
+    const expanded = commit('81 package entries')
+    assert.equal(prepare(base, expanded, 'many-entries').files, 82)
+    write('package.json', pkg)
+    commit('restore package entries')
+  })
   write('package.json', { ...pkg, version: '1.0.0' })
   const downgrade = commit('downgrade')
   check('release version downgrade is rejected', () =>

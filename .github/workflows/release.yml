@@ -1,0 +1,136 @@
+name: release
+run-name: 发行 ${{ inputs.tag || github.ref_name }}
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths: ['.github/workflows/release.yml']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 要发布或重试的既有标签（vX.Y.Z 或 vX.Y.Z-beta.N）
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Only one publisher may update the latest stable release at a time.
+concurrency:
+  group: release-publication
+  cancel-in-progress: false
+
+jobs:
+  register:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo '发行工作流已登记；实际发行仅从版本标签运行。'
+
+  validate:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.release.outputs.sha }}
+      tag: ${{ steps.release.outputs.tag }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: 校验标签、来源分支与各入口版本
+        id: release
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/tags/$RELEASE_TAG" ]; then
+            echo '::error::请从目标版本标签运行工作流，并将 tag 输入设为同一标签。'
+            exit 1
+          fi
+          node scripts/release-automation.mjs check
+      - run: npm ci --ignore-scripts
+      - name: 验证代码与已签名的发布记录
+        run: npm test
+      - name: 校验类型与已提交的前端资源
+        run: |
+          npm run typecheck
+          npm --prefix packages/standalone ci --ignore-scripts
+          npm run typecheck:standalone
+          node scripts/build-standalone-ui.mjs --check
+      - name: 打包两种插件安装包
+        run: |
+          mkdir -p "$RUNNER_TEMP/ofm-packages"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/ofm-packages"
+          npm run pack:scoped -- "$RUNNER_TEMP/ofm-packages"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ofm-plugin-packages
+          path: ${{ runner.temp }}/ofm-packages/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    needs: validate
+    uses: ./.github/workflows/build-windows.yml
+    with:
+      source_sha: ${{ needs.validate.outputs.sha }}
+
+  macos:
+    needs: validate
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      source_sha: ${{ needs.validate.outputs.sha }}
+
+  publish:
+    needs: [validate, windows, macos]
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ needs.validate.outputs.prerelease == 'true' && 'prerelease' || 'release' }}
+      url: ${{ format('{0}/{1}/releases/tag/{2}', github.server_url, github.repository, needs.validate.outputs.tag) }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: ofm-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/ofm-release-assets
+      - name: 生成中文说明、核对上传文件并公开完整发行版
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          RELEASE_ASSETS: ${{ runner.temp }}/ofm-release-assets
+        run: node scripts/release-automation.mjs publish
+      - name: 记录中文发行摘要
+        env:
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          RELEASE_CHANNEL: ${{ needs.validate.outputs.prerelease == 'true' && '预发行版' || '正式版' }}
+          SOURCE_SHA: ${{ needs.validate.outputs.sha }}
+        run: |
+          release_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$RELEASE_TAG"
+          community_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/macos-${RELEASE_TAG}-unofficial"
+          if [[ "$RELEASE_TAG" == *-beta.* ]]; then
+            community_url="$release_url"
+          fi
+          {
+            printf '## 发行完成\n\n'
+            printf -- '- 版本：`%s`（%s）\n' "$RELEASE_TAG" "$RELEASE_CHANNEL"
+            printf -- '- 源码提交：[`%s`](%s/%s/commit/%s)\n' "$SOURCE_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$SOURCE_SHA"
+            printf -- '- 主发行页：[%s](%s)\n' "$RELEASE_TAG" "$release_url"
+            printf -- '- macOS 社区构建：[下载与校验](%s)\n' "$community_url"
+            printf '\n所有发行文件已通过文件名、大小和 SHA-256 校验，校验清单见各发行页的 SHA256SUMS。\n'
+          } >> "$GITHUB_STEP_SUMMARY"

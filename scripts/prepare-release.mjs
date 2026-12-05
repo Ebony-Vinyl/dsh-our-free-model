@@ -13,7 +13,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import {
   compareVersions, parseManifest, parseVersion, signManifest,
-  verifyManifestSignature, PINNED_MANIFEST_PUBLIC_KEY,
+  verifyManifestSignature, PINNED_MANIFEST_PUBLIC_KEY, MAX_FILES,
 } from '../src/updater.js'
 import { publishedBytes } from './lib/published-bytes.mjs'
 
@@ -65,7 +65,7 @@ export function prepareRelease({ repo, base, candidate, signingKey, output, veri
     throw new Error('candidate package has no valid version')
   }
   if (compareVersions(pkg.version, previous.version) < 0) throw new Error('refusing a release version downgrade')
-  if (!Array.isArray(pkg.files) || pkg.files.length === 0 || pkg.files.length > 80) throw new Error('invalid package files list')
+  if (!Array.isArray(pkg.files) || pkg.files.length === 0 || pkg.files.length > MAX_FILES) throw new Error('invalid package files list')
   const shipped = ['package.json', ...pkg.files]
   const selected = new Set()
   for (const rel of shipped) {

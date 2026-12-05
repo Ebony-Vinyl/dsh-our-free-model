@@ -1,0 +1,7 @@
+changelog:
+  exclude:
+    labels:
+      - skip-changelog
+    authors:
+      - github-actions[bot]
+      - dependabot[bot]
