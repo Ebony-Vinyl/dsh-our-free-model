@@ -40,19 +40,15 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 
 // src/plugin-platform/sources/config.mjs
+import { OFFICIAL_REGISTRY_MIRRORS } from "../../registry-locators.js";
 var OFFICIAL_AUTHORITY = "ofm-official";
 var OFFICIAL_PUBLIC_KEY = "MCowBQYDK2VwAyEA7jxuBMdejAlGd9EnkxEpqKpAnxT8vr3sdVBFHxssy/U=";
 function officialTrust() {
   return { authorities: [{ id: OFFICIAL_AUTHORITY, keys: [{ id: "registry-ed25519-1", spki: OFFICIAL_PUBLIC_KEY }] }] };
 }
 function officialSources() {
-  const bases = [
-    "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/",
-    "https://cdn.jsdelivr.net/gh/Ebony-Vinyl/ofm-extensions@main/",
-    "https://gcore.jsdelivr.net/gh/Ebony-Vinyl/ofm-extensions@main/",
-    "https://gh-proxy.com/https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/"
-  ];
-  return [{ id: "official", authority: OFFICIAL_AUTHORITY, priority: 100, kind: "url", format: "legacy", mirrors: bases.map((base, index) => ({ id: `mirror-${index}`, indexUrl: `${base}registry.json`, signatureUrl: `${base}registry.sig`, artifactBaseUrl: base, allowedUrls: bases })) }];
+  const bases = OFFICIAL_REGISTRY_MIRRORS.map((mirror) => mirror.artifactBaseUrl);
+  return [{ id: "official", authority: OFFICIAL_AUTHORITY, priority: 100, kind: "url", format: "legacy", mirrors: OFFICIAL_REGISTRY_MIRRORS.map((mirror, index) => ({ id: `mirror-${index}`, ...mirror, allowedUrls: bases })) }];
 }
 function parseTrust(input = officialTrust()) {
   exact(input, ["authorities"]);
