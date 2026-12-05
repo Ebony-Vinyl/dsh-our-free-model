@@ -208,6 +208,7 @@ The measured basis for each of these is in the [feature guide](docs/features.md#
 - **The source is plain JavaScript.** A local plugin has to be. Anyone who can read that directory can read the gateway logic; obfuscation does not solve it.
 - **The upgrade trust root is an Ed25519 public key pinned in the plugin.** A manifest must carry the release signature to install, so a poisoned mirror only makes the upgrade fail. Whoever holds the release key can push arbitrary code, which is equivalent to "can push to the repository" in this trust model.
 - **Authorisation level depends on the composition.** With a connection service mounted it matches the kernel's `/api`; a minimal composition falls back to a structural fence, and other local processes can still reach it.
+- **ZCode and TRAE availability depends on the official client contract and the account plan.** ZCode must match the official 4.0 client request shape (the old 3.x shape is silently rejected); TRAE hides models the current plan cannot use, and plan-limited errors are not misreported as account expiry or turned into account rotation / cooldowns.
 
 ## Network and privacy
 

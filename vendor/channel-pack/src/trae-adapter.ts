@@ -30,6 +30,7 @@ import {
   readStringField,
   readNumberField,
   isTraeModelCallable,
+  isTraePlanRestricted,
   traeMaxModeFields,
   traeSOLOHeaders,
   transformToSOLOBody,
@@ -187,12 +188,15 @@ const TRAE_ROTATABLE_STREAM_ERROR = 'TRAE_ROTATABLE_STREAM_ERROR'
  * 而逐渐分叉 —— 这正是本次缺陷的成因（流内分支当年自己写了一套「一律
  * 不可重试」的判据）。
  *
- * 对齐既有类别：`hard-plan`(1005) / `soft-rate`(4011/429) /
- * `quota-exceeded`(4008) 都换号；`4001`（模型不可调用）换号无意义
- * —— 换账号也是同一个模型被拒，故**不换号**，直接如实报错。
+ * 对齐既有类别：`soft-rate`(4011/429) / `quota-exceeded`(4008) 换号；
+ * `hard-plan`(1005，模型不在本账号套餐/身份内) 与 `4001`（模型不可调用）
+ * 换号无意义 —— 换账号也是同一个模型被拒，故**不换号**，直接如实报错；
+ * 1005 也不写 1h 冷却（否则单账号下一次请求会误报「重新登录」）。
  */
 function isRotatableStreamError(code: number): boolean {
-  return code === 1005 || code === 4008 || code === 4011
+  // 4008（积分耗尽）与 4011（频率超限）换号有意义；1005 是账号套餐不含该模型，
+  // 换号无意义且会让单账号被写 1h 冷却（下一次请求误报「重新登录」）。
+  return code === 4008 || code === 4011
 }
 
 /**
@@ -539,6 +543,10 @@ function httpErrorCode(status: number): string {
  */
 function traeStreamErrorMessage(code: number, message: string, model: string): string {
   const base = `trae: ${message} (code=${code})`
+  if (code === 1005) {
+    return base + ' —— 该模型不在当前账号的套餐/身份权益内（1005，与积分余额无关），'
+      + '请换用 glm-5.3-flash / deepseek-v4.1-flash / mimo-v2.6-pro 等模型，或升级 TRAE 套餐'
+  }
   if (code !== 4001) return base
   return `${base} —— 模型「${model}」不被上游接受：它通常是「仅可见但不可调用」的`
     + '自定义模型（需先在 TRAE IDE 内自行配置供应商），请改用模型列表中的其它模型'
@@ -850,7 +858,11 @@ export class TraeAdapter extends LlmAdapter {
     const source = this.remoteModels === undefined
       ? this.staticFallbackModels()
       : this.remoteModels.filter((model) => isTraeModelCallable(model) && model.isHidden !== true)
-    return source.map((model) => ({ id: model.id, name: traeDisplayName(model) }))
+    const mapped = source.map((model) => ({ id: model.id, name: traeDisplayName(model) }))
+    // 可用模型排前面：account.test 的候选链取自本列表，避免「测试」先命中
+    // 套餐不含的模型而把好账号误报成不可用。
+    return mapped.sort((a, b) => Number(isTraePlanRestricted(this.remoteMeta.get(a.id)))
+      - Number(isTraePlanRestricted(this.remoteMeta.get(b.id))))
   }
 
   async listModels(_provider: string): Promise<readonly LlmModelInfo[]> {
@@ -879,9 +891,12 @@ export class TraeAdapter extends LlmAdapter {
     // 要求目录与官方 Auto Mode 选择器一致，隐藏模型不在目录中展示。
     const source = this.listAllModels()
     const disabled = this.options.accountPool?.disabledModelsFor(this.product.id)
-    const listed = disabled === undefined || disabled.size === 0
+    const disabledFiltered = disabled === undefined || disabled.size === 0
       ? source
       : source.filter((model) => !disabled.has(model.id))
+    // 第三层：套餐不含（identity_list 不含免费身份 0）的模型不进对话选择器；
+    // 设置页仍通过 `listAllModels` 展示并保留开关。
+    const listed = disabledFiltered.filter((model) => !isTraePlanRestricted(this.remoteMeta.get(model.id)))
     return listed.map((model) => ({
       provider: this.product.id,
       id: model.id,
@@ -942,7 +957,11 @@ export class TraeAdapter extends LlmAdapter {
       credential = await this.options.resolveCredential(options.model)
     }
     if (credential === undefined || credential.access_token.length === 0) {
-      throw new LlmError('trae: no usable credential; log in first', 'MISSING_CREDENTIAL')
+      throw new LlmError(
+        'trae: 没有可用于该模型的账号（凭据缺失/过期，或该模型在账号上被限流/套餐不含）'
+          + '—— 请检查登录状态，或换用其它模型',
+        'MISSING_CREDENTIAL',
+      )
     }
 
     // 2. 记录当前账号
@@ -1140,6 +1159,14 @@ export class TraeAdapter extends LlmAdapter {
         )
       }
 
+      if (lastKind === 'hard-plan') {
+        throw new LlmError(
+          `trae: 模型 ${options.model} 不在当前账号的套餐/身份权益内（1005，与积分余额无关），`
+            + '请换用其它模型或升级套餐',
+          'QUOTA_EXCEEDED',
+          { status: lastStatus },
+        )
+      }
       if (lastKind === 'quota-exceeded') {
         throw new LlmError(`trae: 积分不足（${errorDetail(errorText)}）`, 'QUOTA_EXCEEDED', { status: lastStatus })
       }

@@ -5,13 +5,16 @@
  *
  * ## 数据来源（全部实测，非推测）
  *
- * - 模型池：`GET /api/v1/client/configs` 的 `offPeak.allowed_models`
- *   与 `startPlanPreview.entitlements`；另经真实推理验证。
- * - 上游清单里有 4 个（`GLM-5-Turbo` / `GLM-5.2` / `GLM-5.3` /
- *   `GLM-5.3-Flash`），但**前两个在 Start Plan 下返回空响应**
- *   （实测 0/3 正确，而 GLM-5.3 是 3/3），故**只暴露后两个**
+ * - 模型池：4.0 官方客户端运行时下载的 provider release（rev48）里，
+ *   Start Plan 的 `builtinModelIds` 是 `GLM-5.4` / `GLM-5.3-Flash` /
+ *   `GLM-5.2` / `GLM-5-Turbo`；旧的 `GLM-5.3` 已删除。billing 的
+ *   entitlement 也对应 `model:glm-5.4` + `model:glm-5.3-flash`。
+ * - Start Plan 下 `GLM-5.2` / `GLM-5-Turbo` 实测返回空响应
+ *   （0/3 正确），故**只暴露 `GLM-5.4` / `GLM-5.3-Flash`**
  *   —— 列一个用不了的模型比不列更糟。
- * - `GLM-5.3-Flash` 实测可用（本机账号 1 亿 token 额度，端到端 200）。
+ * - `GLM-5.3-Flash` 实测可用（本机账号 1 亿 token 额度，端到端 200）；
+ *   `GLM-5.4` 需要 4.0 客户端形态（身份块 + 请求头）才可调用，见
+ *   `zcode-identity.ts` 与 `zcode-upstream.ts`。
  */
 
 import type { ZcodeCredential } from './zcode.js'
@@ -217,15 +220,15 @@ const ZCODE_FALLBACK_MODELS: readonly ZcodeFallbackModel[] = [
     defaultReasoningLevel: 'max',
   },
   {
-    id: 'GLM-5.3',
-    name: 'GLM-5.3',
+    /**
+     * 4.0 Start Plan 的旗舰档（provider release rev48 的 `builtinModelIds`）；
+     * 旧的 `GLM-5.3` 已从 Start Plan 目录移除（请求会得到 200 静默空回执）。
+     */
+    id: 'GLM-5.4',
+    name: 'GLM-5.4',
     contextWindow: 1_000_000,
     maxTokens: 128_000,
-    /**
-     * ⚠ **上游 `capabilities` 是空对象** ⇒ 这个模型**没有 vision**。
-     * 我此前按「同族应该一样」推断成 `true` —— 那是错的。
-     */
-    supportsImage: false,
+    supportsImage: true,
     reasoningLevels: ['low', 'high', 'max'],
     defaultReasoningLevel: 'max',
   },

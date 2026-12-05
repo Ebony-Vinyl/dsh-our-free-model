@@ -13,8 +13,10 @@
  *
  * ## 限流标记的落点
  *
- * 换号循环中，调用方本模块外处理，在发现 `hard-plan` / `soft-rate` 时
- * 调用 `accountPool.updateModelRateLimit(...)` 写入限流标记。
+ * 换号循环中，调用方本模块外处理：只有 `soft-rate` / `not-found` /
+ * `quota-exceeded` 会调用 `accountPool.updateModelRateLimit(...)` 写限流标记。
+ * `hard-plan`（1005，模型不在本账号套餐/身份内）换号与冷却都没有意义 ——
+ * 同一套餐的其它账号也会被同一 `identity_list` 规则拒绝。
  */
 
 /**
@@ -23,7 +25,7 @@
 export type TraeErrorKind =
   /** 成功（HTTP < 400）。 */
   | 'none'
-  /** Plan 权益不足（1005） → 长冷却（12h）。 */
+  /** Plan 权益不足（1005）→ 不换号、不写冷却（同套餐账号一样被拒）。 */
   | 'hard-plan'
   /** 429 软限流或频率超限（4011） → 短冷却（60s）。 */
   | 'soft-rate'
@@ -64,7 +66,8 @@ const QUOTA_EXCEEDED_MARKERS: readonly string[] = ['4008', '"code":4008', 'quota
  *
  * 判定顺序（对齐 Go 端 `Classify` + `SOLOStreamError.Kind`）：
  *
- * 1. body 含 1005 + plan → hard-plan
+ * 1. body 含 1005 → hard-plan（流内 `event:error` 的 message 常为空，
+ *    不能要求同时出现 plan 关键词）
  * 2. body 含 4008 → quota-exceeded（**先于 4011**，见实现处说明）
  * 3. body 含 4011 → soft-rate（频率超限）
  * 4. HTTP 401 + body 含 session-dead 标记 → session-dead（或直接 401）
@@ -81,8 +84,13 @@ export function classifyTraeError(status: number, body: string): TraeErrorKind {
   const lower = body.toLowerCase()
 
   // 1. Plan 权益不足
+  //
+  // ⚠️ 实测流内 `event:error` 的 message 常为空、正文不一定带 `plan` 字样，
+  // 只有 `code=1005`。故这里对 1005 无条件判定 —— 不能因为缺 plan 关键词
+  // 就漏判成 client/server（那会触发换号 + 写 1h 冷却，单账号场景下一次请求
+  // 还会误报 `no usable credential; log in first`）。
   for (const marker of PLAN_LIMIT_MARKERS) {
-    if (body.includes(marker) && (body.includes('plan') || lower.includes('plan'))) {
+    if (body.includes(marker)) {
       return 'hard-plan'
     }
   }
@@ -128,17 +136,19 @@ export function classifyTraeError(status: number, body: string): TraeErrorKind {
 /**
  * 该类别是否应当触发「换下一个账号」。
  *
- * 除 `none` 外的每一类都换号，对齐 Go 端 handler 的每个分支都以 `continue` 结尾。
+ * 除 `none` 与 `hard-plan` 外的类别都换号。
+ * `hard-plan` 是账号级套餐/身份拒绝，换号没有意义。
  */
 export function shouldRotateTraeAccount(kind: TraeErrorKind): boolean {
-  return kind !== 'none'
+  // hard-plan 是「本账号套餐不含此模型」，换号没有意义：同一套餐的其它账号
+  // 也会被同一 identity 规则拒绝。直接如实报错。
+  return kind !== 'none' && kind !== 'hard-plan'
 }
 
 /**
  * 该类别的失败是否应记为该模型的限流标记。
  *
  * 只包含真正需要冷却的类别：
- * - `hard-plan`：权益不足（可视为限流）
  * - `soft-rate`：短冷却
  * - `not-found`：短冷却
  * - `quota-exceeded`：配额超限（长冷却）
@@ -146,7 +156,7 @@ export function shouldRotateTraeAccount(kind: TraeErrorKind): boolean {
  * `session-dead` 与 `server` / `client` 不记限流标记——它们不是限流。
  */
 export function recordsTraeRateLimit(kind: TraeErrorKind): boolean {
-  return kind === 'hard-plan' || kind === 'soft-rate' || kind === 'not-found' || kind === 'quota-exceeded'
+  return kind === 'soft-rate' || kind === 'not-found' || kind === 'quota-exceeded'
 }
 
 /**
