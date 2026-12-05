@@ -1,3 +1,4 @@
+// GENERATED from client/parts.json; edit client/src/ and run node scripts/build-client.mjs.
 /**
  * Our Free Model — browser half.
  *
@@ -14,7 +15,7 @@
  * rather than a typed Remote binding, because those routes are served by the same
  * host process on every kernel line this plugin targets.
  *
- * Hand-written ModuleLoader bundle: no build step, no dependency beyond the
+ * Generated ModuleLoader bundle: no runtime dependency beyond the
  * `react` the shell already provides. All colour comes from theme variables so
  * the page survives a scheme switch.
  */

@@ -1,13 +1,17 @@
 /** 从独立端源码生成全部本地资源；检查模式不写文件。 */
-import './build-sponsor.mjs'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import { pathToFileURL, fileURLToPath } from 'node:url'
+import { checkClientBuild } from './build-client.mjs'
+import { buildSponsor } from './build-sponsor.mjs'
+
+checkClientBuild()
+buildSponsor({ check: true })
 
 const require = createRequire(import.meta.url)
 const project = fileURLToPath(new URL('../packages/standalone/', import.meta.url))
 const { build } = await import(pathToFileURL(require.resolve('vite', { paths: [project] })).href)
-const result = await build({ configFile: `${project}/vite.config.mjs`, logLevel: 'warn' })
+const result = await build({ configFile: `${project}/vite.config.mjs`, configLoader: 'native', logLevel: 'warn' })
 const output = Array.isArray(result) ? result.flatMap(value => value.output) : result.output
 const files = new Map(output.map(file => [file.fileName, file.type === 'chunk' ? file.code : file.source]))
 const assets = [...files.keys()].filter(name => name !== 'index.html').sort()

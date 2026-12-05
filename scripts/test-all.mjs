@@ -48,6 +48,7 @@ const suites = [
   // ships a package whose two halves mount under different names (#725/#835).
   ['scoped-publish', 'scoped-publish-test.mjs', []],
   ['client-build', 'build-client.mjs', ['--check']],
+  ['client-source', '../client/source-test.mjs', []],
   ['client-lint', 'client-lint.mjs', []],
   ['sponsor', 'sponsor-test.mjs', []],
   ['heatmap', 'heatmap-test.mjs', []],

@@ -10,9 +10,19 @@
  *
  * Run: node scripts/client-lint.mjs
  */
-import fs from 'node:fs'
+import vm from 'node:vm'
+import { checkClientBuild, clientLocation } from './build-client.mjs'
 
-const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+const client = checkClientBuild()
+const source = client.bytes.toString('utf8')
+const location = offset => clientLocation(client, Buffer.byteLength(source.slice(0, offset)))
+try {
+  new vm.Script(source, { filename: 'client.js' })
+} catch (error) {
+  const line = Number(error.stack?.match(/^client\.js:(\d+)/)?.[1])
+  const offset = line > 0 ? source.split('\n').slice(0, line - 1).join('\n').length + (line > 1 ? 1 : 0) : 0
+  throw new SyntaxError(`${location(offset)}: ${error.message}`, { cause: error })
+}
 
 globalThis.window = { __ModuleLoader__: { load: record => { globalThis.__registered = record } } }
 globalThis.document = {
@@ -195,9 +205,13 @@ for (const name of referenced) if (!declared.has(name)) problems.push(`.${name} 
 for (const name of declared) if (!referenced.has(name)) problems.push(`.${name} is styled but never emitted`)
 
 if (problems.length === 0) {
-  console.log(`client-lint: OK (${used.size} copy keys used, ${declared.size} style rules)`)
+  console.log(`client-lint: OK (${used.size} copy keys used, ${declared.size} style rules, ${client.parts.length} source fragments)`)
 } else {
   console.log(`client-lint: ${problems.length} problem(s)`)
-  for (const problem of problems) console.log(`  - ${problem}`)
+  for (const problem of problems) {
+    const token = problem.match(/t\('([^']+)'\)/)?.[1] ?? problem.match(/'([^']+)'/)?.[1] ?? problem.match(/\.(ofm_\w+)/)?.[1]
+    const offset = token ? source.indexOf(token) : -1
+    console.log(`  - ${problem}${offset < 0 ? '' : ` (${location(offset)})`}`)
+  }
   process.exit(1)
 }
