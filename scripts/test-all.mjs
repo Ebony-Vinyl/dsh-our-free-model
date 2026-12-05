@@ -126,7 +126,9 @@ const suites = [
   ['standalone-model-operation', 'standalone-model-operation-test.mjs', []],
   ['standalone-settings-host', 'standalone-settings-host-test.mjs', []],
   ['standalone-login-terminal', 'standalone-login-terminal-test.mjs', []],
-  ['standalone-package', 'standalone-package-test.mjs', ['--sources-only']],
+  // Twelve Windows ACL checks measured ~49s; the child budget is 150s on Windows,
+  // so the suite deadline must sit above it rather than below.
+  ['standalone-package', 'standalone-package-test.mjs', ['--sources-only'], process.platform === 'win32' ? 180_000 : 120_000],
   ['feedback-server', 'feedback-server-test.mjs', []],
   ['feedback-proxy', 'feedback-proxy-test.mjs', []],
   ['feedback-e2e', 'feedback-e2e-test.mjs', []],
@@ -225,7 +227,7 @@ const SUITE_TIMEOUT_MS = 120_000
  * live is important here: a timeout kills the child before a buffered pipe can
  * be read, which used to erase the last check printed by recovery-test.mjs.
  */
-function runSuite(script, args) {
+function runSuite(script, args, timeoutMs = SUITE_TIMEOUT_MS) {
   return new Promise(resolve => {
     const child = spawn(process.execPath, [path.join(scriptsDir, script), ...args], {
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -251,29 +253,29 @@ function runSuite(script, args) {
       timedOut = true
       child.kill()
       forceKillTimer = setTimeout(() => child.kill('SIGKILL'), 500)
-    }, SUITE_TIMEOUT_MS)
+    }, timeoutMs)
     child.once('error', error => {
       spawnError = error
     })
     child.once('close', (status, signal) => {
       clearTimeout(deadline)
       if (forceKillTimer !== undefined) clearTimeout(forceKillTimer)
-      resolve({ error: spawnError, signal, status, stdout, stderr, ms: Date.now() - started, timedOut })
+      resolve({ error: spawnError, signal, status, stdout, stderr, ms: Date.now() - started, timeoutMs, timedOut })
     })
   })
 }
 
 const results = []
 console.log(`test mode: ${mode}${mode === 'contributor' ? ' — code checks only; release readiness is checked separately' : ''}`)
-for (const [name, script, args] of suites) {
-  const run = await runSuite(script, args)
+for (const [name, script, args, timeoutMs] of suites) {
+  const run = await runSuite(script, args, timeoutMs)
   const output = `${run.stdout}${run.stderr}`.trimEnd().split('\n')
   const hung = run.timedOut || run.error !== null || run.signal !== null
   const ok = !hung && run.status === 0
   results.push({ name, ok, ms: run.ms, output })
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name.padEnd(14)} ${String(run.ms).padStart(5)} ms`)
   if (!ok) {
-    if (run.timedOut) console.log(`       killed at the ${SUITE_TIMEOUT_MS / 1000}s deadline — the live output above is the last diagnostic from the suite`)
+    if (run.timedOut) console.log(`       killed at the ${run.timeoutMs / 1000}s deadline — the live output above is the last diagnostic from the suite`)
     else if (hung) console.log(`       never finished (${run.error?.message ?? `signal ${run.signal}`})`)
     const detail = output.filter(line => /^(FAIL|✗|Error|error:)/.test(line.trim())).slice(0, 6)
     for (const line of (detail.length > 0 ? detail : output.slice(-12))) console.log(`       ${line}`)
