@@ -603,6 +603,7 @@ import fs3 from "node:fs";
 import path2 from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath as fileURLToPath2, pathToFileURL } from "node:url";
+var packageRoot = fileURLToPath2(new URL("../../../", new URL("../artifacts/index.mjs", import.meta.url).href));
 var root = fileURLToPath2(new URL("./consumer/", new URL("../artifacts/index.mjs", import.meta.url).href));
 var sdkAuthority = fileURLToPath2(new URL("../../../packages/plugin-sdk/", new URL("../artifacts/index.mjs", import.meta.url).href));
 var hash = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
@@ -613,28 +614,40 @@ function requireValue(value, code) {
     throw error;
   }
 }
-function read(base, relative) {
-  requireValue(/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(relative) && relative.split("/").every((part) => ![".", ".."].includes(part)), "ARTIFACT_VERIFIER_PATH_UNSAFE");
-  const file = path2.resolve(base, relative), anchor = path2.parse(file).root;
-  let cursor = anchor;
-  for (const part of path2.relative(anchor, file).split(path2.sep).filter(Boolean)) {
+function resolvePackageBase(base) {
+  const realPkg = fs3.realpathSync(packageRoot);
+  const relative = path2.relative(path2.resolve(packageRoot), path2.resolve(base));
+  requireValue(relative && !relative.startsWith("..") && !path2.isAbsolute(relative), "ARTIFACT_VERIFIER_PATH_UNSAFE");
+  let cursor = realPkg;
+  for (const part of relative.split(path2.sep).filter(Boolean)) {
     cursor = path2.join(cursor, part);
     requireValue(!fs3.lstatSync(cursor).isSymbolicLink(), "ARTIFACT_VERIFIER_SYMLINK");
   }
-  const stat = fs3.lstatSync(file);
-  requireValue(stat.isFile() && stat.nlink === 1 && stat.size <= 4 * 1024 * 1024, "ARTIFACT_VERIFIER_FILE_UNSAFE");
-  const bytes = fs3.readFileSync(file);
+  requireValue(fs3.lstatSync(cursor).isDirectory(), "ARTIFACT_VERIFIER_PATH_UNSAFE");
+  return cursor;
+}
+function read(safeBase, relative) {
+  requireValue(/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(relative) && relative.split("/").every((part) => ![".", ".."].includes(part)), "ARTIFACT_VERIFIER_PATH_UNSAFE");
+  let cursor = safeBase;
+  for (const part of relative.split("/")) {
+    cursor = path2.join(cursor, part);
+    requireValue(!fs3.lstatSync(cursor).isSymbolicLink(), "ARTIFACT_VERIFIER_SYMLINK");
+  }
+  const stat = fs3.lstatSync(cursor);
+  requireValue(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 4 * 1024 * 1024, "ARTIFACT_VERIFIER_FILE_UNSAFE");
+  const bytes = fs3.readFileSync(cursor);
   requireValue(bytes.length === stat.size, "ARTIFACT_VERIFIER_FILE_CHANGED");
   return bytes;
 }
-function verifyConsumer() {
-  const lock = JSON.parse(read(root, "consumer.lock.json")), { digest, ...core } = lock;
+function verifyConsumerState() {
+  const consumerRoot = resolvePackageBase(root), sdkRoot = resolvePackageBase(sdkAuthority);
+  const lock = JSON.parse(read(consumerRoot, "consumer.lock.json")), { digest, ...core } = lock;
   requireValue(core.format === "ofm-artifact-verifier/1" && hash(JSON.stringify(core)) === digest && Array.isArray(core.files) && core.files.length > 0 && core.files.length <= 128, "ARTIFACT_VERIFIER_LOCK_INVALID");
   const expected = /* @__PURE__ */ new Set(["consumer.lock.json"]);
   for (const row of lock.files) {
     requireValue(!expected.has(row.path), "ARTIFACT_VERIFIER_DUPLICATE_FILE");
     expected.add(row.path);
-    const bytes = read(root, row.path);
+    const bytes = read(consumerRoot, row.path);
     requireValue(bytes.length === row.bytes && hash(bytes) === row.sha256, "ARTIFACT_VERIFIER_BYTES_MISMATCH");
   }
   const visit = (directory, prefix = "") => {
@@ -645,19 +658,22 @@ function verifyConsumer() {
       else requireValue(expected.delete(relative), "ARTIFACT_VERIFIER_UNLOCKED_FILE");
     }
   };
-  visit(root);
+  visit(consumerRoot);
   requireValue(expected.size === 0, "ARTIFACT_VERIFIER_MISSING_FILE");
-  const sdkLock = JSON.parse(read(root, "sdk/sdk.lock.json"));
+  const sdkLock = JSON.parse(read(consumerRoot, "sdk/sdk.lock.json"));
   requireValue(sdkLock.artifactDigest === lock.sdkArtifactDigest && sdkLock.artifactDigest === hash(JSON.stringify(sdkLock.files)), "ARTIFACT_VERIFIER_SDK_LOCK_MISMATCH");
   for (const row of sdkLock.files) {
     requireValue(/^artifact\/(?:src|generated)\/[A-Za-z0-9.-]+$/.test(row.path), "ARTIFACT_VERIFIER_SDK_LOCK_MISMATCH");
-    const bytes = read(sdkAuthority, row.path.slice("artifact/".length));
+    const bytes = read(sdkRoot, row.path.slice("artifact/".length));
     requireValue(bytes.length === row.bytes && hash(bytes) === row.sha256, "ARTIFACT_VERIFIER_SDK_AUTHORITY_DRIFT");
   }
-  return { digest: lock.digest, sdkArtifactDigest: lock.sdkArtifactDigest, files: lock.files.length };
+  return { consumerRoot, summary: { digest: lock.digest, sdkArtifactDigest: lock.sdkArtifactDigest, files: lock.files.length } };
 }
-verifyConsumer();
-var api = await import(pathToFileURL(path2.join(root, "scripts/artifact-lib/index.mjs")).href);
+function verifyConsumer() {
+  return verifyConsumerState().summary;
+}
+var initial = verifyConsumerState();
+var api = await import(pathToFileURL(path2.join(initial.consumerRoot, "scripts/artifact-lib/index.mjs")).href);
 function verifyArtifact(directory, { expectedDigest } = {}) {
   verifyConsumer();
   return api.verifyArtifact(directory, { expectedDigest, expectedSdk: api.sdkBinding() });

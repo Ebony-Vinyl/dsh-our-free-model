@@ -15,7 +15,7 @@ import {
   validateNetwork,
   verifyArtifact,
   waitFor
-} from "./chunk-5MEGDD5J.mjs";
+} from "./chunk-PCMV6UXF.mjs";
 import {
   bounded,
   canonical,
@@ -2407,15 +2407,16 @@ var PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src
 var headers2 = () => ({ "Content-Security-Policy": PAGE_CSP, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" });
 var digest = (value) => createHash2("sha256").update(value).digest();
 var mime = (file) => ({ ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2" })[path4.extname(file).toLowerCase()] ?? "application/octet-stream";
+function resolvePackageRoot(root) {
+  requireThat(typeof root === "string" && path4.isAbsolute(root), "PAGE_RESOURCE_DENIED");
+  const stat2 = fs4.lstatSync(root);
+  requireThat(stat2.isDirectory() && !stat2.isSymbolicLink(), "PAGE_RESOURCE_DENIED");
+  return fs4.realpathSync(root);
+}
 function checkedPackage(installed) {
-  const anchor = path4.parse(installed.root).root;
-  let ancestor = anchor;
-  for (const part of path4.relative(anchor, installed.root).split(path4.sep).filter(Boolean)) {
-    ancestor = path4.join(ancestor, part);
-    requireThat(!fs4.lstatSync(ancestor).isSymbolicLink(), "PAGE_RESOURCE_DENIED");
-  }
+  const realRoot = resolvePackageRoot(installed.root);
   for (const file of Object.keys(installed.files)) {
-    let cursor = installed.root;
+    let cursor = realRoot;
     for (const part of file.split("/")) {
       cursor = path4.join(cursor, part);
       requireThat(!fs4.lstatSync(cursor).isSymbolicLink(), "PAGE_RESOURCE_DENIED");
@@ -2476,15 +2477,14 @@ var PageHost = class {
   readResource({ viewId, token, scope, resourcePath } = {}) {
     const { view, installed } = this.#validate({ viewId, token, scope });
     requireThat(typeof resourcePath === "string" && view.allowed.includes(resourcePath), "PAGE_RESOURCE_DENIED");
-    const file = path4.resolve(installed.root, resourcePath);
-    let cursor = installed.root;
-    requireThat(!fs4.lstatSync(cursor).isSymbolicLink(), "PAGE_RESOURCE_DENIED");
+    const realRoot = resolvePackageRoot(installed.root);
+    let cursor = realRoot;
     for (const part of resourcePath.split("/")) {
       cursor = path4.join(cursor, part);
       requireThat(!fs4.lstatSync(cursor).isSymbolicLink(), "PAGE_RESOURCE_DENIED");
     }
-    const real = fs4.realpathSync(file), relative = path4.relative(installed.root, real);
-    requireThat(relative && !relative.startsWith("..") && !path4.isAbsolute(relative), "PAGE_RESOURCE_DENIED");
+    const real = fs4.realpathSync(cursor), relative = path4.relative(realRoot, real);
+    requireThat(relative && relative !== ".." && !relative.startsWith(`..${path4.sep}`) && !path4.isAbsolute(relative) && fs4.lstatSync(real).isFile(), "PAGE_RESOURCE_DENIED");
     const bytes2 = fs4.readFileSync(real);
     requireThat(contentHash(bytes2) === installed.files[resourcePath], "PAGE_RESOURCE_CHANGED");
     return { bytes: bytes2, mimeType: mime(resourcePath), headers: headers2() };
@@ -4636,7 +4636,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-TIZW6MMC.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-GQMTGFGK.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
@@ -6440,7 +6440,7 @@ function materializeArchive(root, active) {
   const compressed = bytes(root, archiveName(active.bundleDigest));
   const document = JSON.parse(zlib.gunzipSync(compressed, { maxOutputLength: 64 * 1024 * 1024 }));
   need(document.format === "ofm-native-archive/1" && document.bundleDigest === active.bundleDigest && Array.isArray(document.files) && document.files.length > 0 && document.files.length <= 4096, "NATIVE_BUNDLE_ARCHIVE_INVALID");
-  const directory = fs10.mkdtempSync(path11.join(os2.tmpdir(), "ofm-native-archive-")), seen = /* @__PURE__ */ new Set();
+  const directory = fs10.realpathSync(fs10.mkdtempSync(path11.join(os2.tmpdir(), "ofm-native-archive-"))), seen = /* @__PURE__ */ new Set();
   try {
     let total = 0;
     for (const row of document.files) {
@@ -6469,30 +6469,37 @@ function materializeArchive(root, active) {
     throw error;
   }
 }
+function normalizeRoot(root) {
+  need(typeof root === "string" && path11.isAbsolute(root), "NATIVE_BUNDLE_ROOT_INVALID");
+  const resolved = path11.resolve(root), stat2 = fs10.lstatSync(resolved);
+  need(stat2.isDirectory() && !stat2.isSymbolicLink(), "NATIVE_BUNDLE_PATH_UNSAFE");
+  return fs10.realpathSync(resolved);
+}
 function member(root, relative) {
   need(typeof relative === "string" && /^[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*$/.test(relative) && relative.split("/").every((part) => ![".", ".."].includes(part)), "NATIVE_BUNDLE_PATH_UNSAFE");
-  const target = path11.resolve(root, ...relative.split("/"));
-  let cursor = path11.parse(target).root;
-  for (const part of path11.relative(cursor, target).split(path11.sep)) {
+  let cursor = root;
+  for (const part of relative.split("/")) {
     cursor = path11.join(cursor, part);
     need(!fs10.lstatSync(cursor).isSymbolicLink(), "NATIVE_BUNDLE_PATH_UNSAFE");
   }
-  return target;
+  return cursor;
 }
 function bytes(root, relative) {
   const target = member(root, relative), stat2 = fs10.lstatSync(target);
-  need(stat2.isFile() && stat2.nlink === 1 && stat2.size <= 4 * 1024 * 1024, "NATIVE_BUNDLE_FILE_UNSAFE");
-  return fs10.readFileSync(target);
+  need(stat2.isFile() && !stat2.isSymbolicLink() && stat2.size <= 4 * 1024 * 1024, "NATIVE_BUNDLE_FILE_UNSAFE");
+  const content = fs10.readFileSync(target);
+  need(content.length === stat2.size, "NATIVE_BUNDLE_FILE_UNSAFE");
+  return content;
 }
 function readProductionBundle(root = defaultProductionBundleRoot()) {
-  need(typeof root === "string" && path11.isAbsolute(root), "NATIVE_BUNDLE_ROOT_INVALID");
-  const active = JSON.parse(bytes(root, "active.json"));
+  const bundleRoot = normalizeRoot(root);
+  const active = JSON.parse(bytes(bundleRoot, "active.json"));
   need(active.format === "ofm-native-active/1" && /^[a-f0-9]{64}$/.test(active.bundleDigest ?? ""), "NATIVE_BUNDLE_ACTIVE_INVALID");
-  if (!fs10.existsSync(path11.join(root, "bundles", active.bundleDigest)) && fs10.existsSync(path11.join(root, archiveName(active.bundleDigest)))) {
-    const loaded = materializeArchive(root, active);
+  if (!fs10.existsSync(path11.join(bundleRoot, "bundles", active.bundleDigest)) && fs10.existsSync(path11.join(bundleRoot, archiveName(active.bundleDigest)))) {
+    const loaded = materializeArchive(bundleRoot, active);
     return { ...loaded, files: ["active.json", archiveName(active.bundleDigest)] };
   }
-  const prefix2 = `bundles/${active.bundleDigest}`, directory = member(root, prefix2);
+  const prefix2 = `bundles/${active.bundleDigest}`, directory = member(bundleRoot, prefix2);
   const bundle = JSON.parse(bytes(directory, "bundle.json")), { digest: digest4, ...core } = bundle;
   need(core.format === "ofm-builtin-bundle/1" && core.fixture === false && digest4 === active.bundleDigest && sha256(canonical3(core)) === digest4, "NATIVE_BUNDLE_DIGEST_MISMATCH");
   const profileBytes = bytes(directory, "builtin-profile.json"), lockBytes = bytes(directory, "ofm-packages.lock.json");
