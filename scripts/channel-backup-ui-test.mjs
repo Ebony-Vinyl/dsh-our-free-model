@@ -43,24 +43,28 @@ const initial = () => ({
   disabledModels: { loomy: { 'fixture-model': true } }, permanentLocks: { loomy: true },
 })
 
-function backend({ failCredential = false } = {}) {
+function backend({ failCredential = false, failWriteAt = 0, failReplacement = false } = {}) {
   let state = initial(), writes = 0
+  const writtenRefs = [], removedRefs = []
   const credentials = new Map([['LOBSTERAI_ACCOUNT_FIXTURE', token]])
   const credentialStore = {
     resolve: async ref => credentials.has(ref) ? { value: credentials.get(ref) } : undefined,
     set: async (ref, value) => {
-      if (failCredential) throw new Error(token)
-      writes++; credentials.set(ref, value)
+      writes++; writtenRefs.push(ref); credentials.set(ref, value)
+      if (failCredential || writes === failWriteAt) throw new Error(token)
     },
+    unset: async ref => { removedRefs.push(ref); credentials.delete(ref) },
   }
   const pool = {
     getStateSnapshot: () => structuredClone(state), permanentLocksSnapshot: () => ({ ...state.permanentLocks }),
     async replaceAll(accounts, disabledModels, permanentLocks) {
+      if (failReplacement) throw new Error('controlled settings write failure')
       state = structuredClone({ accounts, disabledModels, permanentLocks: permanentLocks ?? state.permanentLocks })
     },
   }
   return {
     get state() { return structuredClone(state) }, get writes() { return writes }, credentials,
+    get writtenRefs() { return [...writtenRefs] }, get removedRefs() { return [...removedRefs] },
     async rpc(method, payload) {
       if (method === 'backup.export') return exportBackup(pool, credentialStore)
       assert.equal(method, 'backup.import')
@@ -181,8 +185,14 @@ try {
     assert.equal(app.changed, 0, 'export is read-only')
     data.clear()
     await app.change(app.file(JSON.stringify(payload)))
-    assert.deepEqual(data.state, before, 'actual exported file restores accounts, models and credit locks')
-    assert.equal(data.credentials.get('LOBSTERAI_ACCOUNT_FIXTURE'), token, 'credential custom fields survive the round trip')
+    const restored = data.state.accounts[0].credentialRef
+    // backup.ts stages changed or absent credentials outside the legacy discovery namespace, then commits that ref.
+    assert.match(restored, /^OFM_RESTORE_[A-F0-9]{32}$/)
+    // backup.ts uses sanitizeAccounts: omitted refreshable becomes true while all snapshot fields survive.
+    assert.deepEqual(data.state, { ...before, accounts: [{ ...before.accounts[0], credentialRef: restored, refreshable: true }] },
+      'actual exported file restores the normalized account, models and credit locks')
+    // backup.ts commits the staged ref as the account's usable credential; it does not recreate the legacy ref.
+    assert.deepEqual([...data.credentials], [[restored, token]], 'credential custom fields survive under the committed reference')
     assert.equal(app.changed, 1, 'only a successful import refreshes cards and channel status')
     assert.match(app.text(), /Imported 1 account\(s\) and 1 credential\(s\)/)
     assert.match(app.text(), /Expired accounts: 1/)
@@ -298,16 +308,48 @@ try {
   {
     const data = backend({ failCredential: true }), payload = (await data.rpc('backup.export')).payload
     data.clear()
-    const partial = mount({ handle: data.rpc })
-    await partial.change(partial.file(JSON.stringify(payload)))
-    assert.equal(data.state.accounts.length, 1, 'retain the existing RPC semantics: skipped credential writes do not stop account restore')
+    const before = data.state, failed = mount({ handle: data.rpc })
+    await failed.change(failed.file(JSON.stringify(payload)))
+    // backup.ts rejects credential writes before replaceAll; channel-pack-rpc.ts reports backup-write-failed.
+    assert.deepEqual(data.state, before, 'a failed credential write cannot restore account rows or settings')
+    // backup.ts removes every attempted staging ref, including a set that writes before rejecting.
     assert.equal(data.credentials.size, 0)
-    assert.equal(partial.changed, 1)
-    assert.match(partial.text(), /Imported 1 account\(s\) and 0 credential\(s\)/)
-    assert.match(partial.text(), /accounts missing credentials: 1; skipped credentials: 1/)
-    assert.match(partial.text(), /need to sign in again/)
-    assert.doesNotMatch(partial.text(), /LOBSTERAI_ACCOUNT_FIXTURE|synthetic-backup-secret/)
-    partial.unmount()
+    // channel-pack-rpc.ts rejects the import, so the UI cannot refresh or report a partial success.
+    assert.equal(failed.changed, 0)
+    // channel-pack-rpc.ts reports a failed import instead of a success receipt with skipped credentials.
+    assert.match(failed.text(), /Account backup import failed/)
+    // The UI exposes the generic import failure without the raw credential error from backup.ts.
+    assert.doesNotMatch(failed.text(), /Imported 1 account|LOBSTERAI_ACCOUNT_FIXTURE|synthetic-backup-secret/)
+    failed.unmount()
+
+    for (const options of [{ failWriteAt: 2 }, { failReplacement: true }]) {
+      const data = backend(options), before = data.state, payload = (await data.rpc('backup.export')).payload
+      payload.accounts.push({ ...payload.accounts[0], id: 'second', credentialRef: 'OTHER_FIXTURE' })
+      payload.credentials.LOBSTERAI_ACCOUNT_FIXTURE = 'replacement-test-value'
+      payload.credentials.OTHER_FIXTURE = 'new-test-value'
+      payload.disabledModels = {}
+      payload.permanentLocks = {}
+      const failed = mount({ handle: data.rpc })
+      await failed.change(failed.file(JSON.stringify(payload)))
+      // backup.ts and AccountPool.replaceAll preserve original accounts, disabled models and locks on either write failure.
+      assert.deepEqual(data.state, before, 'credential or settings failure preserves the previous snapshot')
+      // backup.ts stages replacements without overwriting the original credential reference.
+      assert.deepEqual([...data.credentials], [['LOBSTERAI_ACCOUNT_FIXTURE', token]])
+      // Both cases reach two writes: one rejects after staging; the other rejects after all staging at replaceAll.
+      assert.equal(data.writes, 2)
+      // backup.ts rolls back exactly the attempted staged refs, never a pre-existing credential.
+      assert.deepEqual(data.removedRefs, data.writtenRefs)
+      // backup.ts generates a fresh UUID reference for every staged credential being rolled back.
+      for (const ref of data.removedRefs) assert.match(ref, /^OFM_RESTORE_[A-F0-9]{32}$/)
+      // channel-pack-rpc.ts emits no successful import or catalog refresh when the transaction rejects.
+      assert.equal(failed.changed, 0)
+      // channel-pack-rpc.ts converts either write failure to a rejected import, not a skipped-credential receipt.
+      assert.match(failed.text(), /Account backup import failed/)
+      // The UI sanitizes both raw credential failures and rejected settings writes.
+      assert.doesNotMatch(failed.text(), /Imported 2 account|LOBSTERAI_ACCOUNT_FIXTURE|synthetic-backup-secret|controlled settings write failure/)
+      failed.unmount()
+    }
+
     const incomplete = backend()
     incomplete.dropCredentials()
     const warned = mount({ handle: incomplete.rpc })
@@ -316,7 +358,7 @@ try {
     assert.doesNotMatch(warned.text(), /LOBSTERAI_ACCOUNT_FIXTURE/)
     warned.unmount()
   }
-  console.log('ok plugin backup: actual skipped credential writes and missing export credentials remain explicit and count-only')
+  console.log('ok plugin backup: credential and settings failures preserve state, remove staged refs and expose only safe errors')
 
   for (const ending of ['unmount', 'transport-before-render', 'replace-rpc']) {
     const waiting = defer(), data = backend(), app = mount({ handle: () => waiting.promise })
