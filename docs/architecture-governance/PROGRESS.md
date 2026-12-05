@@ -45,15 +45,29 @@
 | B4 | manifest 版本比较 | `41588e98` | updater 123/123；update-cadence 5/5 | 已合并 |
 | B5 | 流终态语义 | `6c615313` | stream-terminals 10/10；adapters 36/36 | 已合并 |
 | B6 | expired 账号准入 | `19ad4a36` | product-models 31/31 | 已合并 |
-| B7 | client.js 分片构建 | 待合并 | 待记录 | 实施中 |
-| B8 | 扩展包 Windows 字节契约 | 待合并 | 待记录 | 实施中 |
-| B9 | Retry-After 统一 | 待合并 | 待记录 | 实施中 |
-| B11 | workbench `/engine/start` 错误投影 | 待合并 | 待记录 | 实施中 |
-| B12 | registry locator 单一来源 | 待合并 | 待记录 | 实施中 |
-| B13 | 安装/升级热重绑 | 待合并 | 待记录 | 实施中 |
-| B14 | 签名材料最小隔离 | 待合并 | 待记录 | 实施中 |
+| B7 | client.js 分片构建 | `8c0968a2`、`bc51b158` | client-build 35 片段通过；client 6/6 suites；两树 8/8 chunk 同 hash | 已合并 |
+| B8 | 扩展包 Windows 字节契约 | 扩展仓 `4f9948e8` | 4/4 边界测试；Trae 14/14 制品一致；106 个 LF 包严格通过 | 已合并（扩展仓） |
+| B9 | Retry-After 统一 | `ebd49940` | retry-after 301/301；egress 110/110；retry-safety 8+5 | 已合并 |
+| B11 | workbench engine alias 错误投影 | `e56257da` | workbench-management 10 组/1 suite；standalone-management 23/23 | 已合并 |
+| B12 | registry locator 单一来源 | `46e06d10` | extensions 81 checks；sources 27/27 | 已合并 |
+| B13 | 安装/升级热重绑 | `7a5be1df`（只复现+设计） | rebind probe PASS（REPRODUCED） | 记录待确认 |
+| B14 | 签名材料最小隔离 | `c8fdea74` | YAML 解析 + 精确 diff 断言 | 已合并 |
+| B15 | 治理防回归门 | `86d6cbad` | 12/12 + deletion control | 已合并 |
+| B16 | 测试 runner 环境白名单 | `08143732` | 6/6 自检；12 套件 11/12（manifest 为已知发布门） | 已合并 |
+| B17 | 基线绿：Windows ACL 预算 + ACL 复检 | `8c732631` | standalone-package 1/1（76.5s）；ACL 单测 1/1 | 已合并 |
+| B18 | 平台 bundle 重建 | `3f2da145` | `release-platform-build --check` exit 0 | 已合并 |
 
 ## 已知门禁边界
 
 - `feed/manifest.json` 是发布门：本治理分支改动了 shipped 文件且未获签名/发布授权，因此 `node scripts/build-manifest.mjs --check` 预期失败；`--mode contributor` 不包含该门。发布批次必须重新生成并签名。
-- `node scripts/build-standalone-ui.mjs --check` 在基线上会报告已提交的 `packages/standalone/web` 资产陈旧（存在旧 chunk）；这是生成物陈旧，不是代码失败，需在客户端构建批次后统一重建。
+- `packages/standalone/web` 的旧 chunk 已随客户端构建批次重建（`78710365`）。
+- `build-standalone-ui --check` 通过（exit 0）。
+
+## 待确认 / 阻塞（需要产品决策）
+
+| 项 | 事实 | 需要的决定 |
+| --- | --- | --- |
+| 安装/升级热重绑 | 已用 probe 稳定复现：新装/升级后 auth=PROVIDER_UNKNOWN/POLICY_DENIED，模型目录仍用启动 snapshot | 采用 candidate close/reopen authority，还是给 auth 增加 `replaceProvider`；会话取消与持久化语义见 `records/REBIND-DESIGN.md` |
+| 扩展仓 31 个历史 CRLF 制品 | 55 个文件已提交 CRLF；新构建规范化为 LF 后 digest 不同 | 是否授权一次性重签迁移（当前禁止执行） |
+| 市场默认 registry | native index 已签，但主仓默认仍 legacy `registry.json` | 是否切换默认；需要真实分发验证与回滚方案 |
+| 发布 manifest | 本分支改动 shipped 文件，`feed/manifest.json` 未重新签名 | 发布批次需要签名密钥与授权 |

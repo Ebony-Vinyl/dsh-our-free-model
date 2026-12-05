@@ -12,8 +12,13 @@
 | manifest 降级判断 | 私有 rank 比较器 | 复用 `src/semver.js`（`41588e98`） | `updater-test.mjs` 123/123 | 预发布升正式不再被误判降级 |
 | 流终态 | finish 后仍可 error | finish 延迟到完整读取成功（`6c615313`） | `stream-terminals.test.mjs` 10/10；adapters 36/36 | 尾帧失败只产生 error 终态 |
 | expired 账号准入 | 产品层只认 ready | 统一 `canPrepareAccount`（`19ad4a36`） | `product-models.test.mjs` 31/31 | 唯一过期账号可自动刷新 |
-| 客户端源码 | 12.5K 行单文件 | 待批次 B7 | 待记录 | 待记录 |
-| 扩展制品字节 | Windows CRLF 导致 digest 漂移 | 待批次 B8 | 待记录 | 待记录 |
+| 客户端源码 | 12.5K 行单文件，构建隐式改写源 | 35 个有序片段 + `build-client --check` + GENERATED 头（`8c0968a2`/`bc51b158`） | `client-build` suite；`architecture-governance` 门 | 改一个页面只改对应片段；手改 client.js 会被拦 |
+| 跨 worktree hash 漂移 | 未解释的 Vite chunk hash 差异 | 两树/两种 loader 各构建两次，8/8 chunk 同名同 hash；旧 web 制品确认为陈旧 | `verify-determinism` 证据 + 门 | 历史漂移未复现；已重建 web 资产 |
+| 扩展制品字节 | Windows CRLF 导致 digest 漂移 | 构建侧规范化 + `.gitattributes` + 锁定 vendor 例外（扩展仓 `4f9948e8`） | 4/4 边界测试；106 包严格通过 | 新构建跨平台稳定；31 个旧制品待重签 |
+| 测试 runner 环境 | 子进程继承完整 `process.env` | 白名单 `testEnvironment()`（`08143732`） | runner 自检 6/6 | 代理/凭据不再进入离线套件 |
+| 治理规范 | 文档约定无法自动执行 | `architecture-governance-test.mjs`（`86d6cbad`） | 12/12 + deletion control | 生成物、权威 import、测试注册可被机器拦截 |
+| workbench 错误投影 | `/engine/start` 空库返回 500 | 4xx + 稳定错误码（`e56257da`） | 10 组/23 组双宿主 | 面板显示可诊断错误 |
+| Retry-After | 4 份解析走样 | 单一 `src/retry-after.js`（`ebd49940`） | 301 向量 + 既有套件 | 同一头在 HTTP/出口/账号路径语义一致 |
 
 ## 发现的 bug 清单
 
@@ -30,6 +35,9 @@
 | 7 | 安装/升级后 authBindings 不重绑 | 安装成功但无法认证/调用 | 安装新包后立即调用 | 待排期 | 待确认 |
 | 8 | Windows 扩展源码 CRLF 导致 builder digest 冲突 | 同版本重建失败 | Windows 上构建 `--check` | 批次 B8 | 待合并 |
 | 9 | workbench `/engine/start` 错误未投影为 4xx | 面板显示 500，无可用提示 | 空 optional workbench | 待排期 | 待确认 |
+| 10 | 安装/升级后 authBindings/模型 scopes 不重绑 | 安装成功但无法认证/调用/发现模型 | probe `scripts/probes/rebind-probe.mjs` | 记录待确认 | 已复现 |
+| 11 | 测试 runner 继承完整环境 | 代理/凭据可能进入子进程 | 子进程 env 观测 | `08143732` | 已修复（本地） |
+| 12 | 签名 PEM 与 release suite 同 runner | 恶意测试可读取签名材料 | release-sign.yml 审查 | `c8fdea74` | 已缓解（完整 job 分离待做） |
 
 ## 权威实现表
 
