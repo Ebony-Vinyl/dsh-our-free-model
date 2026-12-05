@@ -73,7 +73,7 @@ for (const match of source.matchAll(/\blist\(\s*t\s*,\s*\[([^\]]*)\]/g)) {
 if (used.size === 0) problems.push('no t(...) call found — the matcher has drifted from the source')
 
 const KEYS = {}
-for (const language of ['zh', 'en']) {
+for (const language of ['zh', 'en', 'ru']) {
   const start = source.indexOf(`      ${language}: {`)
   if (start === -1) { problems.push(`${language} dictionary block not found`); continue }
   const end = source.indexOf('\n      },', start)
@@ -105,7 +105,7 @@ const INDIRECT = new Set([
   'routing.ioExportFailed', 'routing.ioImportFailed',
 ])
 
-for (const language of ['zh', 'en']) {
+for (const language of ['zh', 'en', 'ru']) {
   for (const key of used) {
     if (!KEYS[language]?.has(key)) problems.push(`t('${key}') has no ${language} entry`)
   }
@@ -116,7 +116,13 @@ for (const key of KEYS.zh ?? []) {
 for (const key of KEYS.en ?? []) {
   if (!KEYS.zh?.has(key)) problems.push(`'${key}' exists in en but not zh`)
 }
-for (const language of ['zh', 'en']) {
+for (const key of KEYS.zh ?? []) {
+  if (!KEYS.ru?.has(key)) problems.push(`'${key}' exists in zh but not ru`)
+}
+for (const key of KEYS.ru ?? []) {
+  if (!KEYS.zh?.has(key)) problems.push(`'${key}' exists in ru but not zh`)
+}
+for (const language of ['zh', 'en', 'ru']) {
   for (const key of KEYS[language] ?? []) {
     if (used.has(key) || INDIRECT.has(key) || key.startsWith('meta.')) continue
     problems.push(`${language} key '${key}' is never used`)
