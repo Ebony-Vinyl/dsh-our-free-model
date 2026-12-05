@@ -1,7 +1,7 @@
 {
   "version": "2.9.4",
   "base": "../",
-  "publishedAt": "2026-12-05T23:04:11.910Z",
+  "publishedAt": "2026-12-05T23:12:11.216Z",
   "notes": "",
   "files": [
     {
@@ -715,5 +715,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "fRMBC4ZOy64pMwNCGS/srqC2OEyWMnnl8h3hZXQwLJVAmP4YXrMm4Ol3hAR3jDIJn18LFrEgg8+AEvFWI1oXCA=="
+  "signature": "KWhlvh8DUyTzQpYGFCoui8mThWAme1+VRHPMIVD6Qp8dSDBvYWaogKOtY8d71hdOv0Wpl4oxw7XtG1ckEyCrBQ=="
 }
