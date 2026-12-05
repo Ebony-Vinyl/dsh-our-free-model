@@ -530,7 +530,7 @@ export function apply(ctx, config) {
     dataDir,
     logger,
     hostVersion: packageVersion,
-    ...(nativeCandidateOptions ? { nativeHost: CANDIDATE_CAPABILITIES, nativeSnapshot: nativeCandidateOptions.snapshot } : {}),
+    ...(nativeCandidateOptions ? { nativeHost: CANDIDATE_CAPABILITIES, ...(nativeCandidateOptions.snapshot ? { nativeSnapshot: nativeCandidateOptions.snapshot } : {}) } : {}),
     onCatalogChanged: () => {
       if (disposed) return
       try { modelRuntime.syncExtensionCatalog() } catch { /* the runtime may not exist yet during boot */ }
@@ -543,7 +543,10 @@ export function apply(ctx, config) {
   const nativeCandidateReady = nativeCandidateOptions ? openCandidateHost({ directory: nativeCandidateOptions.dataDir, options: nativeCandidateOptions, extensions, ready: extensions.init(), hostVersion: packageVersion }) : undefined
   nativeCandidateReady?.then(async candidate => {
     if (nativeCandidateOptions.purpose !== 'product' || disposed) return
-    nativeModels = createNativeProductModels({ candidate, snapshot: nativeCandidateOptions.snapshot, stats: stores.stats, logger, onChanged: () => { if (!disposed) modelRuntime.syncAggregateCatalog() } })
+    // Scopes come from the live runtime, not a boot-time snapshot: installing or
+    // disabling a package through the store changes the provider set while the
+    // process is up, and the catalog has to follow.
+    nativeModels = createNativeProductModels({ candidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => { if (!disposed) modelRuntime.syncAggregateCatalog() } })
     await nativeModels.refresh()
   }).catch(error => logger.warn?.(`our-free-model: isolated native candidate unavailable (${error.code ?? 'CANDIDATE_FAILED'})`))
   extensionHookRuntime = extensions

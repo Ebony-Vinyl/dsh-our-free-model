@@ -10,6 +10,7 @@ import { CANDIDATE_CAPABILITIES } from './candidate.mjs'
 import { createProductionAuthPorts } from './production-auth.mjs'
 import { openExternal } from '../open-external.js'
 import { readProductionBundle } from './production-bundle.mjs'
+import { builtinCatalog } from './builtin-catalog.mjs'
 import { createProductionProcessPorts, validateProcessAccount } from './production-process.mjs'
 import { productionFactoryOptions, powerContextHost } from './production-ports.mjs'
 
@@ -206,7 +207,7 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
   // provider state live beside it, never inside that marker directory.
   const artifactsRoot = path.join(path.dirname(dataDir), `${path.basename(dataDir)}-artifacts`)
   const sourceState = statePort(path.join(path.dirname(dataDir), `${path.basename(dataDir)}-state.json`))
-  let selected
+  let selected, builtinSource
   if (extensionsRoot) {
     const root = path.resolve(extensionsRoot)
     const { buildPackage, verifyArtifact } = await import(pathToFileURL(path.join(root, 'scripts', 'artifact-lib', 'index.mjs')).href)
@@ -216,9 +217,15 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
       return { id, root: built.path, checked: verifyArtifact(built.path) }
     })
   } else {
-    const bundle = readProductionBundle(bundleRoot)
-    selected = packageIds ? bundle.packages.filter(row => packageIds.includes(row.id)) : bundle.packages
-    if (packageIds?.some(id => !selected.some(row => row.id === id))) throw new Error('NATIVE_BUNDLE_PACKAGE_NOT_FOUND')
+    // The shipped bundle is an install source, not just a file tree to read. The
+    // store installs the built-ins from it and keeps owning them afterwards, so
+    // update/rollback/uninstall work on the same records as a market install.
+    // The staged tree sits beside the candidate directory: the candidate root
+    // itself must stay empty until the host writes its binding marker.
+    builtinSource = builtinCatalog({ bundleRoot, directory: `${artifactsRoot}-builtin` })
+    const wanted = packageIds ? new Set(packageIds) : undefined
+    selected = builtinSource.packages.filter(row => !wanted || wanted.has(row.id))
+    if (wanted && wanted.size !== selected.length) throw new Error('NATIVE_BUNDLE_PACKAGE_NOT_FOUND')
   }
   const snapshotPackages = [], trustedProviders = [], trustedPackages = [], trustedOperations = [], permissionGrants = {}, cleanups = [], initializers = [], importSelections = new Map()
   let credentialAuthority
@@ -285,14 +292,24 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
       if (host.operations) trustedOperations.push({ packageId, providerId, artifactDigest: checked.descriptor.digest, ...host.operations })
     }
   }
-  if (snapshotPackages.length === 0) throw new Error('NATIVE_PRODUCTION_PACKAGES_EMPTY')
+  if (snapshotPackages.length === 0 && !builtinSource) throw new Error('NATIVE_PRODUCTION_PACKAGES_EMPTY')
   } catch (error) { for (const close of cleanups.reverse()) await close().catch(() => {}); throw error }
-  logger.info?.(`our-free-model: prepared ${snapshotPackages.length} native production package(s)`)
+  logger.info?.(`our-free-model: prepared ${(builtinSource?.packages ?? snapshotPackages).length} native production package(s)`)
   return {
     id: `production-${process.platform}-${process.arch}`,
     purpose: 'product',
     environment: {},
-    snapshot: { contract: 'ofm-native-mechanism/1', packages: snapshotPackages },
+    // Built-ins from the shipped bundle are installed by the store, so the same
+    // `packages.*` surface that installs market packages also owns them. A host
+    // that supplies `extensionsRoot` builds from source instead and keeps the
+    // snapshot path: those artifacts are not published anywhere to install from.
+    ...(builtinSource
+      ? { installation: {
+        catalog: builtinSource.catalog,
+        initialRequests: builtinSource.initialRequests,
+        authorize: () => true,
+      } }
+      : { snapshot: { contract: 'ofm-native-mechanism/1', packages: snapshotPackages } }),
     trustedProviders,
     trustedOperations,
     trustedPackages, permissionGrants,
