@@ -59909,7 +59909,7 @@ async function* consumeMinimaxSse(options) {
           type: "tool-call-delta",
           index,
           id: ToolCallId6(state?.toolId ?? ""),
-          ...(state?.toolName ? { name: state.toolName } : {}),
+          ...state?.toolName !== void 0 ? { name: state.toolName } : {},
           argumentsDelta: d.partial_json
         };
       }
