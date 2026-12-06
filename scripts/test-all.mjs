@@ -163,6 +163,7 @@ const suites = [
   ['native-stream-terminals', '../src/plugin-platform/tests/stream-terminals.test.mjs', []],
   ['native-production-config', '../src/plugin-platform/tests/production-config.test.mjs', []],
   ['native-production-state', '../src/plugin-platform/tests/production-state.test.mjs', []],
+  ['native-candidate-installation', '../src/plugin-platform/tests/candidate-installation.test.mjs', []],
   ['stream-toolcall', 'stream-toolcall-test.mjs', []],
   ['truncation', 'truncation-test.mjs', []],
   ['recovery-estimate', 'recovery-estimate-test.mjs', []],
