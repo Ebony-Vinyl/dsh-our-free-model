@@ -42,11 +42,34 @@
 
 ---
 
+## 🙏 赞助商
+
+<table>
+<tr>
+<td width="25%" align="center" valign="middle">
+  <a href="https://beichenapi.com/register?aff=DL49WAC2DQNG">
+    <img src="docs/images/sponsor-beichen-logo.png" alt="北辰 API — 稳定、开放、高性价比的大模型 API 中转服务" width="100">
+    <br><br>
+    <strong>北辰 API</strong>
+  </a>
+</td>
+<td width="75%" valign="middle">
+
+感谢 [**北辰 API**](https://beichenapi.com/register?aff=DL49WAC2DQNG) 赞助本项目！北辰 API 是 OFM 官方合作中转站，面向开发者与团队提供稳定、开放、高性价比的多模型 API 聚合服务，支持 Claude、ChatGPT、Grok、Gemini、智谱 GLM、Kimi、DeepSeek 等主流模型，适合在 Codex、Gemini CLI、Claude Code 及其他开发工具中统一配置使用。
+
+🎁 **通过[专属邀请链接](https://beichenapi.com/register?aff=DL49WAC2DQNG)注册，邀请好友可享 10% 返现，同时支持 OFM 免费服务的持续运维。**
+
+</td>
+</tr>
+</table>
+
+---
+
 ## 目录
 
 | 开始使用 | 功能 | 开发与社区 |
 | :--- | :--- | :--- |
-| [下载](#下载)<br />[这是什么](#这是什么)<br />[核心能力](#核心能力)<br />[快速开始](#快速开始)<br />[模型从哪里来](#模型从哪里来) | [界面](#界面)<br />[功能详解](docs/features.md)<br />[已知边界](#已知边界)<br />[网络与隐私](#网络与隐私) | [开发与贡献](#开发与贡献)<br />[贡献者](#贡献者)<br />[文档索引](docs/README.md)<br />[许可证](#许可证)<br />[致谢](docs/acknowledgements.md)<br />[Star 趋势](#star-趋势) |
+| [赞助商](#-赞助商)<br />[下载](#下载)<br />[这是什么](#这是什么)<br />[核心能力](#核心能力)<br />[快速开始](#快速开始)<br />[模型从哪里来](#模型从哪里来) | [界面](#界面)<br />[功能详解](docs/features.md)<br />[已知边界](#已知边界)<br />[网络与隐私](#网络与隐私) | [开发与贡献](#开发与贡献)<br />[贡献者](#贡献者)<br />[文档索引](docs/README.md)<br />[许可证](#许可证)<br />[致谢](docs/acknowledgements.md)<br />[Star 趋势](#star-趋势) |
 
 ## 下载
 

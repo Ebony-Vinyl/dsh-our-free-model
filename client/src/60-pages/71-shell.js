@@ -127,11 +127,62 @@
          when the page itself lands in a different group. */
       const groupOf = id => groups.find(entry => entry.items.includes(id)) ?? groups[0]
       const [groupId, setGroupId] = useState(() => groupOf(tab).gid)
+      const [dockOpen, setDockOpen] = useState(false)
+      const [cmdOpen, setCmdOpen] = useState(false)
+      const [cmdQuery, setCmdQuery] = useState('')
+      const [cmdIndex, setCmdIndex] = useState(0)
+      const navRef = useRef(null)
+      const closeTimer = useRef(null)
+      const cmdInputRef = useRef(null)
       const activeGroup = groups.find(entry => entry.gid === groupId) ?? groupOf(tab)
+      const cancelDockClose = () => {
+        if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null }
+      }
+      const scheduleDockClose = () => {
+        cancelDockClose()
+        closeTimer.current = setTimeout(() => {
+          closeTimer.current = null
+          setDockOpen(false)
+          setGroupId(groupOf(tab).gid)
+        }, 180)
+      }
+      useEffect(() => () => cancelDockClose(), [])
       useEffect(() => { setGroupId(groupOf(tab).gid) }, [tab])
 
-      /* Row 1's glider follows the selected group, not the page, so browsing a
-         group's pages leaves the top row still. */
+      /* Global ⌘K / Ctrl+K shortcut for quick-jump palette + Escape to dismiss dock */
+      useEffect(() => {
+        const onKeyDown = event => {
+          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+            event.preventDefault()
+            setDockOpen(false)
+            setCmdOpen(open => !open)
+            return
+          }
+          if (event.key === 'Escape') {
+            if (cmdOpen) { event.preventDefault(); setCmdOpen(false) }
+            else if (dockOpen) { setDockOpen(false); setGroupId(groupOf(tab).gid) }
+          }
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+      }, [cmdOpen, dockOpen, tab])
+      useEffect(() => {
+        if (!cmdOpen) { setCmdQuery(''); setCmdIndex(0); return }
+        requestAnimationFrame(() => cmdInputRef.current?.focus?.())
+      }, [cmdOpen])
+      useEffect(() => {
+        if (!dockOpen) return
+        const onPointerDown = event => {
+          if (navRef.current && !navRef.current.contains(event.target)) {
+            setDockOpen(false)
+            setGroupId(groupOf(tab).gid)
+          }
+        }
+        document.addEventListener('pointerdown', onPointerDown)
+        return () => document.removeEventListener('pointerdown', onPointerDown)
+      }, [dockOpen, tab])
+
+      /* Row 1's glider follows the hovered/selected group inside the island. */
       useEffect(() => {
         const measure = () => {
           const node = groupRefs.current[groupId]
@@ -144,62 +195,219 @@
         window.addEventListener('resize', measure)
         return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
       }, [groupId, t.locale])
+      /* Re-measure the sub-tab glider whenever the dock switches group or opens. */
+      useEffect(() => {
+        const node = tabRefs.current[tab]
+        if (node) setGlider({ left: node.offsetLeft, top: node.offsetTop, width: node.offsetWidth, height: node.offsetHeight })
+        else setGlider({ left: 0, top: 0, width: 0, height: 0 })
+      }, [groupId, dockOpen, tab, t.locale])
+
       const stripIds = activeGroup.items
+      const activeTabInStrip = stripIds.includes(tab)
+      const isMac = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || '')
+      const cmdEntries = useMemo(() => {
+        const q = cmdQuery.trim().toLowerCase()
+        const all = groups.flatMap(group => group.items.map(id => ({
+          id,
+          label: tabLabel[id],
+          count: tabCount[id],
+          groupId: group.gid,
+          groupTitle: group.title,
+        })))
+        if (!q) return all
+        return all.filter(item =>
+          item.label.toLowerCase().includes(q)
+          || item.groupTitle.toLowerCase().includes(q)
+          || item.id.toLowerCase().includes(q))
+      }, [cmdQuery, groups, tabLabel, tabCount])
+      useEffect(() => { setCmdIndex(0) }, [cmdQuery, cmdOpen])
+      const jumpTo = id => {
+        setTab(id)
+        setGroupId(groupOf(id).gid)
+        setDockOpen(false)
+        setCmdOpen(false)
+      }
       const step = direction => {
         const index = flatIds.indexOf(tab)
         const next = flatIds[(index + direction + flatIds.length) % flatIds.length]
         setTab(next)
         tabRefs.current[next]?.focus?.()
       }
-      const nav = h('nav', { className: 'ofm_nav' },
-        h('span', { className: 'ofm_navbrand' },
-          h('span', { className: 'ofm_navmark', 'aria-hidden': 'true' },
-            h('img', { src: BRAND_ICON, alt: '' })),
-          t('title')),
-        /* Row 1 — the groups. Selecting one only changes what row 2 lists; it
-           switches page too when the current page is not in that group, so a
-           click always lands somewhere instead of looking inert. */
-        h('div', { className: 'ofm_navgroups', role: 'tablist', 'aria-label': t('nav.menu'), onKeyDown: event => {
-          if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
-          event.preventDefault()
-          const index = groups.findIndex(entry => entry.gid === activeGroup.gid)
-          const next = event.key === 'Home' ? groups[0] : event.key === 'End' ? groups.at(-1)
-            : groups[(index + (event.key === 'ArrowRight' ? 1 : -1) + groups.length) % groups.length]
-          setGroupId(next.gid)
-          if (!next.items.includes(tab)) setTab(next.items[0])
-          groupRefs.current[next.gid]?.focus?.()
-        } },
-          h('span', { className: 'ofm_groupglider', 'aria-hidden': 'true',
-            style: { transform: `translate(${groupGlider.left}px, ${groupGlider.top}px)`, width: `${groupGlider.width}px`, height: `${groupGlider.height}px` } }),
-          groups.map(group => h('button', {
-            key: group.gid, type: 'button', role: 'tab', className: 'ofm_navgroup',
-            'aria-selected': group.gid === activeGroup.gid ? 'true' : 'false',
-            'data-on': group.gid === activeGroup.gid ? 'true' : 'false',
-            'data-current': group.items.includes(tab) ? 'true' : 'false',
-            /* The pages this group lists, so a driver can find a page's group
-               without clicking through all five. */
-            'data-pages': group.items.join(','),
-            tabIndex: group.gid === activeGroup.gid ? 0 : -1,
-            ref: node => { groupRefs.current[group.gid] = node },
-            id: `ofm-group-${group.gid}`,
-            onClick: () => { setGroupId(group.gid); if (!group.items.includes(tab)) setTab(group.items[0]) },
-          }, group.title, h('span', { className: 'ofm_navgroupcount' }, String(group.items.length))))),
-        /* Row 2 — every page of the selected group, all of them, on one line. */
-        h('div', { className: 'ofm_tabs', role: 'tablist', 'aria-label': t('title'), onKeyDown: event => {
-          if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); return step(1) }
-          if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); return step(-1) }
-          if (event.key === 'Home') { event.preventDefault(); setTab(flatIds[0]); tabRefs.current[flatIds[0]]?.focus?.(); return }
-          if (event.key === 'End') { event.preventDefault(); setTab(flatIds.at(-1)); tabRefs.current[flatIds.at(-1)]?.focus?.() }
-        } },
-          h('span', { className: 'ofm_tabglider', 'aria-hidden': 'true',
-            style: { transform: `translate(${glider.left}px, ${glider.top}px)`, width: `${glider.width}px`, height: `${glider.height}px` } }),
-          stripIds.map(id => h('button', {
-            key: id, type: 'button', role: 'tab', 'aria-selected': tab === id ? 'true' : 'false', className: 'ofm_tab', 'data-on': tab === id ? 'true' : 'false',
-            tabIndex: tab === id ? 0 : -1,
-            ref: node => { tabRefs.current[id] = node },
-            id: `ofm-tab-${id}`, 'aria-controls': 'ofm-workspace',
-            onClick: () => setTab(id),
-          }, tabLabel[id], tabCount[id] === null || tabCount[id] === undefined ? null : h('span', { className: 'ofm_tabnum' }, String(tabCount[id]))))))
+      const searchIcon = h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: '1.7', strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+        h('circle', { cx: '7', cy: '7', r: '4.6' }),
+        h('path', { d: 'M10.5 10.5L13.8 13.8' }))
+      const nav = h('nav', {
+        className: 'ofm_nav',
+        ref: navRef,
+        'data-dock': dockOpen ? 'open' : 'closed',
+        onMouseEnter: cancelDockClose,
+        onMouseLeave: scheduleDockClose,
+      },
+        /* Floating Dynamic Island capsule: brand+active page | 5 primary groups | ⌘K quick jump */
+        h('div', {
+          className: 'ofm_island',
+          onMouseMove: event => {
+            const rect = event.currentTarget.getBoundingClientRect()
+            event.currentTarget.style.setProperty('--ofm-mx', `${Math.round(event.clientX - rect.left)}px`)
+            event.currentTarget.style.setProperty('--ofm-my', `${Math.round(event.clientY - rect.top)}px`)
+          },
+        },
+          h('button', {
+            type: 'button',
+            className: 'ofm_navbrand',
+            title: `${t('title')} · ${tabLabel[tab] ?? ''}`,
+            onClick: () => {
+              cancelDockClose()
+              setGroupId(groupOf(tab).gid)
+              setDockOpen(open => !open)
+            },
+          },
+            h('span', { className: 'ofm_navmark', 'aria-hidden': 'true' },
+              h('img', { src: BRAND_ICON, alt: '' })),
+            h('span', { className: 'ofm_navhere' },
+              h('span', { className: 'ofm_navdot', 'aria-hidden': 'true' }),
+              tabLabel[tab] ?? t('title'))),
+          h('span', { className: 'ofm_navsep', 'aria-hidden': 'true' }),
+          h('div', { className: 'ofm_navgroups', role: 'tablist', 'aria-label': t('nav.menu'), onKeyDown: event => {
+            if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
+            event.preventDefault()
+            const index = groups.findIndex(entry => entry.gid === activeGroup.gid)
+            const next = event.key === 'Home' ? groups[0] : event.key === 'End' ? groups.at(-1)
+              : groups[(index + (event.key === 'ArrowRight' ? 1 : -1) + groups.length) % groups.length]
+            setGroupId(next.gid)
+            setDockOpen(true)
+            if (!next.items.includes(tab)) setTab(next.items[0])
+            groupRefs.current[next.gid]?.focus?.()
+          } },
+            h('span', { className: 'ofm_groupglider', 'aria-hidden': 'true',
+              style: { transform: `translate(${groupGlider.left}px, ${groupGlider.top}px)`, width: `${groupGlider.width}px`, height: `${groupGlider.height}px` } }),
+            groups.map(group => h('button', {
+              key: group.gid, type: 'button', role: 'tab', className: 'ofm_navgroup',
+              'aria-selected': group.gid === activeGroup.gid ? 'true' : 'false',
+              'data-on': group.gid === activeGroup.gid ? 'true' : 'false',
+              'data-current': group.items.includes(tab) ? 'true' : 'false',
+              /* The pages this group lists, so a driver can find a page's group
+                 without clicking through all five. */
+              'data-pages': group.items.join(','),
+              tabIndex: group.gid === activeGroup.gid ? 0 : -1,
+              ref: node => { groupRefs.current[group.gid] = node },
+              id: `ofm-group-${group.gid}`,
+              onMouseEnter: () => { cancelDockClose(); setGroupId(group.gid); setDockOpen(true) },
+              onFocus: () => { cancelDockClose(); setGroupId(group.gid); setDockOpen(true) },
+              onClick: () => {
+                cancelDockClose()
+                const same = group.gid === activeGroup.gid
+                setGroupId(group.gid)
+                if (!group.items.includes(tab)) {
+                  setTab(group.items[0])
+                  setDockOpen(true)
+                } else {
+                  setDockOpen(same ? !dockOpen : true)
+                }
+              },
+            }, group.title))),
+          h('span', { className: 'ofm_navsep', 'aria-hidden': 'true' }),
+          h('button', {
+            type: 'button',
+            className: 'ofm_cmdbtn',
+            'aria-label': t('nav.cmdOpen'),
+            title: `${t('nav.cmdOpen')} (${isMac ? '⌘K' : 'Ctrl+K'})`,
+            onClick: () => { setDockOpen(false); setCmdOpen(true) },
+          },
+            searchIcon,
+            h('kbd', { className: 'ofm_cmdkbd' }, isMac ? '⌘K' : 'Ctrl+K'))),
+        /* Floating sub-tab bubble dock beneath the island (zero layout shift). */
+        h('div', { className: 'ofm_navdock', onMouseEnter: cancelDockClose, onMouseLeave: scheduleDockClose },
+          h('div', { className: 'ofm_tabs', role: 'tablist', 'aria-label': t('title'), onKeyDown: event => {
+            if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); return step(1) }
+            if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); return step(-1) }
+            if (event.key === 'Home') { event.preventDefault(); setTab(flatIds[0]); tabRefs.current[flatIds[0]]?.focus?.(); return }
+            if (event.key === 'End') { event.preventDefault(); setTab(flatIds.at(-1)); tabRefs.current[flatIds.at(-1)]?.focus?.() }
+          } },
+            h('span', { className: 'ofm_tabglider', 'aria-hidden': 'true',
+              style: {
+                transform: `translate(${glider.left}px, ${glider.top}px)`,
+                width: `${glider.width}px`,
+                height: `${glider.height}px`,
+                opacity: activeTabInStrip && glider.width > 0 ? 1 : 0,
+              } }),
+            stripIds.map((id, index) => h('button', {
+              key: `${activeGroup.gid}-${id}`, type: 'button', role: 'tab', 'aria-selected': tab === id ? 'true' : 'false', className: 'ofm_tab', 'data-on': tab === id ? 'true' : 'false',
+              style: { '--ti': index },
+              tabIndex: tab === id ? 0 : -1,
+              ref: node => { tabRefs.current[id] = node },
+              id: `ofm-tab-${id}`, 'aria-controls': 'ofm-workspace',
+              onClick: () => jumpTo(id),
+            }, tabLabel[id], tabCount[id] === null || tabCount[id] === undefined ? null : h('span', { className: 'ofm_tabnum' }, String(tabCount[id])))))))
+
+      const cmdPalette = cmdOpen ? h('div', {
+        className: 'ofm_cmdscrim',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': t('nav.cmdOpen'),
+        onMouseDown: event => { if (event.target === event.currentTarget) setCmdOpen(false) },
+      },
+        h('div', { className: 'ofm_cmdbox' },
+          h('div', { className: 'ofm_cmdhead' },
+            searchIcon,
+            h('input', {
+              ref: cmdInputRef,
+              type: 'text',
+              className: 'ofm_cmdinput',
+              value: cmdQuery,
+              placeholder: t('nav.cmdPlaceholder'),
+              onChange: event => setCmdQuery(event.target.value),
+              onKeyDown: event => {
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault()
+                  if (cmdEntries.length) setCmdIndex(i => (i + 1) % cmdEntries.length)
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault()
+                  if (cmdEntries.length) setCmdIndex(i => (i - 1 + cmdEntries.length) % cmdEntries.length)
+                } else if (event.key === 'Enter') {
+                  event.preventDefault()
+                  const picked = cmdEntries[cmdIndex] ?? cmdEntries[0]
+                  if (picked) jumpTo(picked.id)
+                } else if (event.key === 'Escape') {
+                  event.preventDefault()
+                  setCmdOpen(false)
+                }
+              },
+            }),
+            h('kbd', { className: 'ofm_cmdkbd' }, 'ESC')),
+          h('div', { className: 'ofm_cmdlist', role: 'listbox' },
+            cmdEntries.length === 0
+              ? h('div', { className: 'ofm_cmdempty' }, t('nav.cmdEmpty'))
+              : (() => {
+                  const nodes = []
+                  let lastGroup = null
+                  cmdEntries.forEach((item, index) => {
+                    if (item.groupId !== lastGroup) {
+                      lastGroup = item.groupId
+                      nodes.push(h('div', { key: `sec-${item.groupId}`, className: 'ofm_cmdsec' }, item.groupTitle))
+                    }
+                    nodes.push(h('button', {
+                      key: item.id,
+                      type: 'button',
+                      role: 'option',
+                      className: 'ofm_cmditem',
+                      'aria-selected': index === cmdIndex ? 'true' : 'false',
+                      'data-active': index === cmdIndex ? 'true' : 'false',
+                      'data-current': item.id === tab ? 'true' : 'false',
+                      onMouseEnter: () => setCmdIndex(index),
+                      onClick: () => jumpTo(item.id),
+                    },
+                      h('span', { className: 'ofm_cmditem_left' },
+                        h('span', { className: 'ofm_cmditem_dot', 'aria-hidden': 'true' }),
+                        item.label),
+                      h('span', { className: 'ofm_cmditem_meta' },
+                        item.count === null || item.count === undefined ? null : h('span', { className: 'ofm_cmdbadge' }, String(item.count)))))
+                  })
+                  return nodes
+                })()),
+          h('div', { className: 'ofm_cmdfoot' },
+            h('span', null, t('nav.cmdHint')),
+            h('span', null, `${cmdEntries.length} / ${flatIds.length}`)))) : null
 
 
       const page = tab === 'workspace'
@@ -237,6 +445,7 @@
             type: 'button', className: 'ofm_linkbtn',
             onClick: () => setDisclaimerOpen(true),
           }, t('disclaimer.reopen'))),
+        cmdPalette,
         disclaimerOpen && disclaimer !== undefined
           ? h(Disclaimer, { t, copy: disclaimer, onClose: () => setDisclaimerOpen(false) })
           : null)
