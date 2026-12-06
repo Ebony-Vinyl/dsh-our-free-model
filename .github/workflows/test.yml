@@ -66,3 +66,28 @@ jobs:
       - run: npm run typecheck:standalone
       - run: node scripts/build-standalone-ui.mjs --check
       - run: node scripts/build-legacy-payload.mjs --check
+
+  # 桌面壳的 Rust 代码只在打包流水线里编译，PR 上没有任何检查会捕获
+  # 编译错误或单元测试失败。这里单独做一次编译与测试，避免到发版才发现。
+  desktop-shell:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install dependencies
+        run: |
+          npm install
+          npm --prefix packages/standalone ci
+          node scripts/build-standalone-ui.mjs
+          npm --prefix packages/desktop ci --ignore-scripts
+      # 桌面壳的 Windows 测试会用 resources/runtime/node.exe 启动真实服务，
+      # 所以先按打包流程生成一次资源目录。
+      - name: Stage desktop resources
+        env:
+          CI: true
+        run: npm --prefix packages/desktop run prepare
+      - name: Compile and test the desktop shell
+        run: cargo test --manifest-path packages/desktop/src-tauri/Cargo.toml
