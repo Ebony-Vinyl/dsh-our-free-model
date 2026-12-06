@@ -57,6 +57,384 @@ check('performance fragments retain units, zero readings, and invalid-value hand
   }
 })
 
+const marketSource = fs.readFileSync(new URL('src/features/market-state.js', import.meta.url), 'utf8')
+const { createMarketRequestOwner, applyMarketMutation } = new Function(`${marketSource}\nreturn { createMarketRequestOwner, applyMarketMutation }`)()
+const deferred = () => {
+  let resolve, reject
+  const promise = new Promise((done, fail) => { resolve = done; reject = fail })
+  return { promise, resolve, reject }
+}
+const tick = () => new Promise(resolve => setImmediate(resolve))
+const checkAsync = async (name, run) => { await run(); checks += 1; console.log(`ok ${name}`) }
+
+check('market mutations invalidate older GETs without invalidating sibling mutations', () => {
+  const owner = createMarketRequestOwner({ clock: () => 42 })
+  const read = owner.beginGet()
+  const first = owner.beginMutation()
+  const second = owner.beginMutation()
+  assert.equal(read.isCurrent(), false)
+  assert.equal(first.isCurrent(), true)
+  assert.equal(second.isCurrent(), true)
+  assert.ok(second.token.generation > first.token.generation)
+  assert.equal(first.token.startedAt, 42)
+})
+
+check('the latest market GET wins even when the injected clock goes backwards', () => {
+  let now = 20
+  const owner = createMarketRequestOwner({ clock: () => now-- })
+  const older = owner.beginGet()
+  const newer = owner.beginGet()
+  assert.equal(older.isCurrent(), false)
+  assert.equal(newer.isCurrent(), true)
+  assert.ok(newer.token.sequence > older.token.sequence)
+  assert.ok(newer.token.startedAt < older.token.startedAt)
+})
+
+check('market disposal invalidates GETs, mutations, and tokens issued afterwards', () => {
+  const owner = createMarketRequestOwner()
+  const mutation = owner.beginMutation()
+  const read = owner.beginGet()
+  owner.dispose()
+  owner.dispose()
+  assert.equal(owner.isActive(), false)
+  assert.equal(read.isCurrent(), false)
+  assert.equal(mutation.isCurrent(), false)
+  assert.equal(owner.beginGet().isCurrent(), false)
+  assert.equal(owner.beginMutation().isCurrent(), false)
+})
+
+check('group reconciliation invalidates intervening GETs and preserves the final refresh', () => {
+  const owner = createMarketRequestOwner()
+  const first = owner.beginMutation()
+  const second = owner.beginMutation()
+  const intermediate = owner.beginGet()
+  assert.equal(first.finish(), true)
+  assert.equal(intermediate.isCurrent(), false)
+  assert.equal(second.isCurrent(), true)
+  const refresh = owner.beginGet()
+  assert.equal(second.finish(), true)
+  assert.equal(refresh.isCurrent(), false)
+  const finalRefresh = owner.beginGet()
+  assert.equal(first.finish(), false)
+  assert.equal(second.finish(), false)
+  assert.equal(finalRefresh.isCurrent(), true)
+})
+
+await checkAsync('market GET uses injected IO and a completed read needs no reconciliation', async () => {
+  let calls = 0
+  const payload = { installed: [] }
+  const owner = createMarketRequestOwner({ fetch: () => { calls += 1; return payload } })
+  const read = owner.get()
+  assert.equal(calls, 1)
+  assert.equal(await read.promise, payload)
+  assert.equal(read.isCurrent(), true)
+  assert.equal(owner.beginMutation().finish(), false)
+})
+
+await checkAsync('market GET retains synchronous and asynchronous fetch failures', async () => {
+  const error = new Error('registry unavailable')
+  for (const fetch of [() => { throw error }, () => Promise.reject(error)]) {
+    const owner = createMarketRequestOwner({ fetch })
+    await assert.rejects(owner.get().promise, failure => failure === error)
+    assert.equal(owner.beginMutation().finish(), false)
+  }
+})
+
+const marketFixture = () => ({
+  status: 'ready', autoUpdate: false, audit: [{ action: 'config' }],
+  installed: [], registry: { generatedAt: '2026-12-06', plugins: [
+    { id: 'first', name: 'First', version: '2', installed: false, updateAvailable: true },
+    { id: 'peer', name: 'Peer', installed: true, updateAvailable: true, enabled: true },
+  ] },
+})
+
+check('market install reconciliation preserves peer rows, metadata, and its input', () => {
+  const current = marketFixture()
+  const original = structuredClone(current)
+  const record = { id: 'first', version: '2', enabled: true, state: 'ready' }
+  const installed = [record]
+  const next = applyMarketMutation(current, '/extensions/install', { id: 'first' }, { installed, record })
+  assert.equal(next.installed, installed)
+  assert.deepEqual(next.registry.plugins[0], { ...current.registry.plugins[0], installed: true, installedVersion: '2', updateAvailable: false, enabled: true, state: 'ready' })
+  assert.equal(next.registry.plugins[1], current.registry.plugins[1])
+  assert.equal(next.registry.generatedAt, current.registry.generatedAt)
+  assert.equal(next.audit, current.audit)
+  assert.deepEqual(current, original)
+})
+
+check('market toggle, uninstall, and group-only refresh retain their response contracts', () => {
+  const current = marketFixture()
+  const toggled = applyMarketMutation(current, '/extensions/toggle', {}, { record: { id: 'peer', enabled: false, state: 'stopped' } })
+  assert.equal(toggled.registry.plugins[1].enabled, false)
+  assert.equal(toggled.registry.plugins[1].updateAvailable, true)
+  const removed = applyMarketMutation(toggled, '/extensions/uninstall', { id: 'peer' }, { installed: [] })
+  assert.equal(removed.registry.plugins[1].installed, false)
+  assert.equal(removed.registry.plugins[1].state, 'stopped')
+  assert.equal(removed.registry.plugins[0], current.registry.plugins[0])
+  assert.equal(applyMarketMutation(current, '/extensions/registry/refresh', undefined, { registry: null }, false), current)
+  assert.deepEqual(applyMarketMutation({ registry: null }, '/extensions/config', {}, { audit: [] }), { registry: null, audit: [], status: 'ready' })
+})
+
+function marketPageHarness(pageSource = fs.readFileSync(new URL('src/60-pages/73-extensions.js', import.meta.url), 'utf8')) {
+  const marker = "      return h('div', { className: 'ofm_page' },"
+  assert.ok(pageSource.includes(marker))
+  const exposed = pageSource.replace(marker, `      return { load, act, updateAll, toggleAutoUpdate, importShelf, runSelfTest, selfTests }\n${marker}`)
+  const cells = [], effects = [], reads = [], writes = [], toasts = []
+  let cursor = 0
+  let stateWrites = 0
+  let changed = 0
+  const useState = initial => {
+    const index = cursor++
+    cells[index] ??= { value: initial }
+    return [cells[index].value, next => { stateWrites += 1; cells[index].value = typeof next === 'function' ? next(cells[index].value) : next }]
+  }
+  const useRef = initial => cells[cursor++] ??= { current: initial }
+  const useCallback = (callback, dependencies) => {
+    const index = cursor++
+    if (!cells[index] || dependencies.some((value, offset) => !Object.is(value, cells[index].dependencies[offset]))) cells[index] = { callback, dependencies }
+    return cells[index].callback
+  }
+  const useEffect = (setup, dependencies) => {
+    const index = cursor++
+    if (!cells[index] || dependencies.some((value, offset) => !Object.is(value, cells[index].dependencies[offset]))) {
+      cells[index] = { setup, dependencies }
+      effects.push(() => { cells[index].cleanup = setup() })
+    }
+  }
+  const enqueue = (queue, parameters) => {
+    const request = deferred()
+    queue.push({ ...request, parameters })
+    return request.promise
+  }
+  const Page = new Function('useState', 'useRef', 'useCallback', 'useEffect', 'api', 'post', 'showToast', 'window',
+    `${marketSource}\n${exposed}\nreturn ExtensionsPage`)(
+    useState, useRef, useCallback, useEffect,
+    (...parameters) => enqueue(reads, parameters), (...parameters) => enqueue(writes, parameters),
+    toast => toasts.push(toast), { addEventListener() {}, removeEventListener() {} })
+  const draw = () => {
+    cursor = 0
+    return Page({ t: key => key, onChanged: () => { changed += 1 } })
+  }
+  const page = draw()
+  for (const effect of effects.splice(0)) effect()
+  return {
+    page, draw, reads, writes, toasts,
+    get state() { return cells[0].value },
+    get stateWrites() { return stateWrites },
+    get changed() { return changed },
+    dispose() { for (const cell of cells) cell.cleanup?.() },
+    replayEffects() { for (const cell of cells) if (cell.setup) { cell.cleanup?.(); cell.cleanup = cell.setup() } },
+  }
+}
+
+await checkAsync('market page fixes the baseline late GET overwrite after a successful install', async () => {
+  const view = marketPageHarness()
+  view.reads[0].resolve(marketFixture())
+  await tick()
+  const older = view.page.load()
+  const action = view.page.act('/extensions/install', { id: 'first' })
+  const record = { id: 'first', version: '2', enabled: true, state: 'ready' }
+  view.writes[0].resolve({ installed: [record], record })
+  await action
+  const committed = structuredClone(view.state)
+  view.reads[1].resolve(marketFixture())
+  await older
+  assert.deepEqual(view.state, committed)
+  assert.equal(view.state.registry.plugins[0].installed, true)
+  assert.equal(view.changed, 1)
+  assert.deepEqual(view.writes[0].parameters, ['/extensions/install', { id: 'first' }, 120_000])
+  view.reads[2].resolve({ ...marketFixture(), installed: [record] })
+  await tick()
+  assert.equal(view.state.status, 'ready')
+  view.dispose()
+})
+
+await checkAsync('market page ignores a superseded GET failure and accepts the latest success', async () => {
+  const view = marketPageHarness()
+  const newer = view.page.load()
+  view.reads[1].resolve({ ...marketFixture(), autoUpdate: true })
+  await newer
+  view.reads[0].reject(new Error('late registry failure'))
+  await tick()
+  assert.equal(view.state.autoUpdate, true)
+  assert.equal(view.state.status, 'ready')
+  assert.deepEqual(view.reads[1].parameters, ['/extensions', { timeout: 20_000 }])
+  view.dispose()
+})
+
+await checkAsync('market page preserves a current GET error and its previous shelf', async () => {
+  const view = marketPageHarness()
+  view.reads[0].resolve(marketFixture())
+  await tick()
+  const reload = view.page.load()
+  view.reads[1].reject(new Error('registry unavailable'))
+  await reload
+  assert.equal(view.state.status, 'error')
+  assert.equal(view.state.error, 'registry unavailable')
+  assert.equal(view.state.registry.plugins.length, 2)
+  view.dispose()
+})
+
+await checkAsync('market page reconciles a failed mutation and preserves its failure toast', async () => {
+  const view = marketPageHarness()
+  const error = new Error('installation refused')
+  const action = view.page.act('/extensions/install', { id: 'first' })
+  const rejected = assert.rejects(action, failure => failure === error)
+  view.writes[0].reject(error)
+  await rejected
+  view.reads[0].resolve({ ...marketFixture(), autoUpdate: true })
+  await tick()
+  view.reads[1].resolve(marketFixture())
+  await tick()
+  assert.equal(view.state.autoUpdate, false)
+  assert.equal(view.state.status, 'ready')
+  assert.deepEqual(view.toasts, [{ title: 'ext.failed', body: 'installation refused', tone: 'warn' }])
+  assert.equal(view.changed, 0)
+  view.dispose()
+})
+
+await checkAsync('market page group refresh survives both concurrent mutation completions', async () => {
+  const view = marketPageHarness()
+  const first = view.page.act('/extensions/registry/refresh', undefined, false)
+  const second = view.page.act('/extensions/registry/refresh', undefined, false)
+  view.writes[0].resolve({ registry: null })
+  await first
+  view.writes[1].resolve({ registry: null })
+  await second
+  view.reads[2].resolve({ ...marketFixture(), autoUpdate: true })
+  await tick()
+  view.reads[0].resolve(marketFixture())
+  view.reads[1].resolve(marketFixture())
+  await tick()
+  assert.equal(view.state.autoUpdate, true)
+  assert.equal(view.state.registry.plugins.length, 2)
+  assert.equal(view.changed, 2)
+  view.dispose()
+})
+
+await checkAsync('market page disposal suppresses late GET, mutation, and toast writes', async () => {
+  const view = marketPageHarness()
+  const action = view.page.act('/extensions/install', { id: 'first' })
+  view.dispose()
+  const writes = view.stateWrites
+  view.reads[0].resolve(marketFixture())
+  view.writes[0].resolve({ installed: [{ id: 'first' }] })
+  await action
+  await tick()
+  await view.page.load()
+  assert.equal(view.stateWrites, writes)
+  assert.equal(view.changed, 0)
+  assert.equal(view.reads.length, 1)
+  assert.deepEqual(view.toasts, [])
+})
+
+await checkAsync('market effect replay creates a fresh owner and invalidates the previous mount', async () => {
+  const view = marketPageHarness()
+  view.replayEffects()
+  assert.equal(view.reads.length, 2)
+  view.reads[1].resolve({ ...marketFixture(), autoUpdate: true })
+  await tick()
+  view.reads[0].resolve(marketFixture())
+  await tick()
+  assert.equal(view.state.autoUpdate, true)
+  view.dispose()
+})
+
+await checkAsync('market automatic-update settings survive an older GET and reconcile once', async () => {
+  const view = marketPageHarness()
+  const action = view.page.toggleAutoUpdate()
+  view.writes[0].resolve({})
+  await action
+  view.reads[0].resolve(marketFixture())
+  await tick()
+  assert.equal(view.state.autoUpdate, true)
+  assert.deepEqual(view.writes[0].parameters, ['/settings', { autoUpdateExtensions: true }, 15_000])
+  assert.equal(view.reads.length, 2)
+  view.reads[1].resolve({ ...marketFixture(), autoUpdate: true })
+  await tick()
+  assert.equal(view.state.autoUpdate, true)
+  view.dispose()
+})
+
+await checkAsync('market update-all keeps later installs after one refusal and releases its group state', async () => {
+  const view = marketPageHarness()
+  const fixture = marketFixture()
+  fixture.installed = [{ id: 'first' }, { id: 'peer' }]
+  view.reads[0].resolve(fixture)
+  await tick()
+  const action = view.draw().updateAll()
+  view.writes[0].reject(new Error('first refused'))
+  await tick()
+  assert.deepEqual(view.writes[1].parameters, ['/extensions/install', { id: 'peer' }, 120_000])
+  view.writes[1].resolve({ installed: fixture.installed, record: { id: 'peer', version: '2', enabled: true, state: 'ready' } })
+  await action
+  assert.equal(view.state.registry.plugins[1].updateAvailable, false)
+  assert.equal(view.changed, 1)
+  assert.equal(view.toasts.length, 1)
+  view.dispose()
+})
+
+await checkAsync('market import uses one group refresh and continues after an entry fails', async () => {
+  const view = marketPageHarness()
+  const action = view.page.importShelf({ text: async () => JSON.stringify({ plugins: [
+    { id: 'first' }, { id: 'peer', config: { selected: true }, enabled: true },
+  ] }) })
+  await tick()
+  view.writes[0].reject(new Error('first refused'))
+  await tick()
+  view.writes[1].resolve({})
+  await tick()
+  assert.deepEqual(view.writes[2].parameters, ['/extensions/config', { id: 'peer', values: { selected: true } }, 30_000])
+  view.writes[2].resolve({})
+  await tick()
+  assert.deepEqual(view.writes[3].parameters, ['/extensions/toggle', { id: 'peer', enabled: true }, 60_000])
+  view.writes[3].resolve({})
+  await action
+  assert.equal(view.reads.length, 2)
+  assert.equal(view.toasts[0].tone, 'warn')
+  view.reads[1].resolve({ ...marketFixture(), autoUpdate: true })
+  await tick()
+  view.reads[0].resolve(marketFixture())
+  await tick()
+  assert.equal(view.state.autoUpdate, true)
+  view.dispose()
+})
+
+await checkAsync('market import stops posting subsequent entries after owner disposal', async () => {
+  const view = marketPageHarness()
+  const action = view.page.importShelf({ text: async () => JSON.stringify({ plugins: [
+    { id: 'first', config: { selected: true }, enabled: true }, { id: 'peer' },
+  ] }) })
+  await tick()
+  view.dispose()
+  const writes = view.stateWrites
+  view.writes[0].resolve({})
+  await action
+  view.reads[0].resolve(marketFixture())
+  await tick()
+  assert.equal(view.writes.length, 1)
+  assert.equal(view.reads.length, 1)
+  assert.equal(view.stateWrites, writes)
+  assert.deepEqual(view.toasts, [])
+})
+
+await checkAsync('market self-test keeps its card verdict and refreshes an interrupted GET', async () => {
+  const view = marketPageHarness()
+  const action = view.page.runSelfTest('first')
+  view.writes[0].resolve({ ok: false, message: 'hook refused' })
+  await action
+  assert.deepEqual(view.draw().selfTests.first, { ok: false, message: 'hook refused' })
+  assert.deepEqual(view.writes[0].parameters, ['/extensions/self-test', { id: 'first' }, 20_000])
+  assert.equal(view.reads.length, 2)
+  view.reads[1].resolve({ ...marketFixture(), autoUpdate: true })
+  await tick()
+  view.reads[0].reject(new Error('late failure'))
+  await tick()
+  assert.equal(view.state.autoUpdate, true)
+  assert.deepEqual(view.toasts, [])
+  view.dispose()
+})
+
 const originalWrite = fs.writeFileSync
 const originalRead = fs.readFileSync
 fs.writeFileSync = () => { throw new Error('sponsor import/check must never write files') }

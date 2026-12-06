@@ -18,15 +18,28 @@
       const [updateProgress, setUpdateProgress] = useState(null)
       const [selfTests, setSelfTests] = useState({})
       const searchRef = useRef(null)
+      const requestOwner = useRef(null)
       const load = useCallback(() => {
+        const owner = requestOwner.current
+        if (owner === null || !owner.isActive()) return
+        const request = owner.get()
         /* Re-reads keep the previous payload so a refresh (or the read after an
            install) does not blank the page out mid-flight. */
         setState(current => ({ ...current, status: 'loading' }))
-        api('/extensions', { timeout: 20_000 })
-          .then(payload => setState({ status: 'ready', ...payload }))
-          .catch(error => setState(current => ({ ...current, status: 'error', error: String(error?.message ?? error) })))
+        return request.promise
+          .then(payload => {
+            if (request.isCurrent()) setState(current => request.isCurrent() ? { status: 'ready', ...payload } : current)
+          })
+          .catch(error => {
+            if (request.isCurrent()) setState(current => request.isCurrent() ? { ...current, status: 'error', error: String(error?.message ?? error) } : current)
+          })
       }, [])
-      useEffect(() => { load() }, [load])
+      useEffect(() => {
+        const owner = createMarketRequestOwner({ fetch: () => api('/extensions', { timeout: 20_000 }) })
+        requestOwner.current = owner
+        void load()
+        return () => { owner.dispose(); if (requestOwner.current === owner) requestOwner.current = null }
+      }, [load])
       /* `/` focuses the search box — the marketplace's first gesture is search,
          and the pointer should not be required for it. */
       useEffect(() => {
@@ -46,38 +59,32 @@
       /* A mutation's response refreshes `installed`, but each registry row also
          carries its own installed/update/enabled copy — left alone, a card keeps
          its stale "update ready" tag (or stays on Install) until a full reload. */
-      const patchRegistryRow = (id, patch) => setState(current => {
-        const registry = current.registry
-        if (registry === null || registry === undefined) return current
-        return { ...current, registry: { ...registry, plugins: registry.plugins.map(row => row.id === id ? { ...row, ...patch } : row) } }
-      })
       const act = async (path, body, refresh = true) => {
+        const owner = requestOwner.current
+        if (owner === null || !owner.isActive()) return
+        const mutation = owner.beginMutation()
         setBusyId(body?.id ?? path)
         try {
           const payload = await post(path, body, 120_000)
-          if (refresh) setState(current => ({ ...current, ...payload, status: 'ready' }))
-          else load()
-          if (path === '/extensions/install' && payload?.record !== undefined) {
-            patchRegistryRow(payload.record.id, {
-              installed: true, installedVersion: payload.record.version, updateAvailable: false,
-              enabled: payload.record.enabled === true, state: payload.record.state,
-            })
-          } else if (path === '/extensions/uninstall' && typeof body?.id === 'string') {
-            patchRegistryRow(body.id, { installed: false, enabled: false, updateAvailable: false, state: 'stopped' })
-          } else if (path === '/extensions/toggle' && payload?.record !== undefined) {
-            patchRegistryRow(payload.record.id, { enabled: payload.record.enabled === true, state: payload.record.state })
-          }
+          if (!mutation.isCurrent()) return payload
+          const reconcile = mutation.finish()
+          setState(current => mutation.isCurrent() ? applyMarketMutation(current, path, body, payload, refresh) : current)
+          if (!refresh || reconcile) void load()
           /* The nav badge and the free-page roster read the summary — refresh it
              so an install/uninstall is reflected everywhere, not just here. */
           onChanged?.()
           return payload
         } catch (error) {
-          showToast({ title: t('ext.failed'), body: String(error?.message ?? error), tone: 'warn' })
+          if (mutation.isCurrent()) {
+            if (mutation.finish()) void load()
+            showToast({ title: t('ext.failed'), body: String(error?.message ?? error), tone: 'warn' })
+          }
           throw error
-        } finally { setBusyId('') }
+        } finally { if (mutation.isCurrent()) setBusyId('') }
       }
       const installFromDetail = async id => {
-        try { await act('/extensions/install', { id }); setDetail(undefined) } catch { /* the toast already said why */ }
+        const owner = requestOwner.current
+        try { await act('/extensions/install', { id }); if (owner?.isActive()) setDetail(undefined) } catch { /* the toast already said why */ }
       }
       const installed = state.installed ?? []
       const registry = state.registry
@@ -122,28 +129,41 @@
 
       const updateAll = async () => {
         if (updatingAll === true || updates.length === 0) return
+        const owner = requestOwner.current
+        if (owner === null || !owner.isActive()) return
         setUpdatingAll(true)
         setUpdateProgress({ done: 0, total: updates.length })
         try {
           let done = 0
           for (const record of updates) {
+            if (!owner.isActive()) return
             try { await act('/extensions/install', { id: record.id }) } catch { /* one refusal must not strand the rest */ }
+            if (!owner.isActive()) return
             done += 1
             setUpdateProgress({ done, total: updates.length })
           }
-        } finally { setUpdatingAll(false); setUpdateProgress(null) }
+        } finally { if (owner.isActive()) { setUpdatingAll(false); setUpdateProgress(null) } }
       }
       /* 自动更新开关：写回 /settings 的持久位；页面值以响应的 settings 为准。 */
       const toggleAutoUpdate = async () => {
         if (autoUpdateBusy === true) return
+        const owner = requestOwner.current
+        if (owner === null || !owner.isActive()) return
+        const mutation = owner.beginMutation()
         setAutoUpdateBusy(true)
         try {
           const next = state.autoUpdate !== true
           await post('/settings', { autoUpdateExtensions: next }, 15_000)
-          setState(current => ({ ...current, autoUpdate: next }))
+          if (!mutation.isCurrent()) return
+          const reconcile = mutation.finish()
+          setState(current => mutation.isCurrent() ? { ...current, autoUpdate: next } : current)
+          if (reconcile) void load()
         } catch (error) {
-          showToast({ title: t('ext.failed'), body: String(error?.message ?? error), tone: 'warn' })
-        } finally { setAutoUpdateBusy(false) }
+          if (mutation.isCurrent()) {
+            if (mutation.finish()) void load()
+            showToast({ title: t('ext.failed'), body: String(error?.message ?? error), tone: 'warn' })
+          }
+        } finally { if (mutation.isCurrent()) setAutoUpdateBusy(false) }
       }
       /* 迁移助手：导出已安装清单（id、版本、启停、配置；密钥永不导出）。 */
       const exportShelf = () => {
@@ -164,38 +184,50 @@
       }
       /* 迁移助手：按清单逐个重装并恢复配置与启停；一个失败不拖累其余。 */
       const importShelf = async file => {
+        const owner = requestOwner.current
+        if (owner === null || !owner.isActive()) return
         let shelf
         try { shelf = JSON.parse(await file.text()) } catch { shelf = null }
+        if (!owner.isActive()) return
         const entries = shelf !== null && typeof shelf === 'object' && Array.isArray(shelf?.plugins)
           ? shelf.plugins.filter(row => row !== null && typeof row === 'object' && typeof row.id === 'string')
           : []
         if (entries.length === 0) { showToast({ title: t('ext.importInvalid'), tone: 'warn' }); return }
+        const mutation = owner.beginMutation()
         let restored = 0
         let failed = 0
         for (const entry of entries) {
           try {
             await post('/extensions/install', { id: entry.id }, 120_000)
+            if (!mutation.isCurrent()) return
             if (entry.config !== null && typeof entry.config === 'object' && !Array.isArray(entry.config)) {
               await post('/extensions/config', { id: entry.id, values: entry.config }, 30_000)
+              if (!mutation.isCurrent()) return
             }
             if (entry.enabled === true) await post('/extensions/toggle', { id: entry.id, enabled: true }, 60_000)
+            if (!mutation.isCurrent()) return
             restored += 1
           } catch { failed += 1 }
+          if (!mutation.isCurrent()) return
         }
-        await load()
+        mutation.finish()
+        void load()
         showToast({ title: t('ext.importDone').replace('{ok}', String(restored)).replace('{fail}', failed > 0 ? t('ext.importFail').replace('{n}', String(failed)) : ''), tone: failed > 0 ? 'warn' : undefined, holdMs: 8000 })
       }
 
       /* The manifest's optional selfTest(ctx), run from the card. The verdict is
          data, not a toast: a failed hook paints ✗ + its reason on the card. */
       const runSelfTest = async id => {
+        const owner = requestOwner.current
+        if (owner === null || !owner.isActive()) return
+        const mutation = owner.beginMutation()
         setSelfTests(current => ({ ...current, [id]: { busy: true } }))
         try {
           const verdict = await post('/extensions/self-test', { id }, 20_000)
-          setSelfTests(current => ({ ...current, [id]: { ok: verdict?.ok === true, message: verdict?.message ?? '' } }))
+          if (mutation.isCurrent()) setSelfTests(current => ({ ...current, [id]: { ok: verdict?.ok === true, message: verdict?.message ?? '' } }))
         } catch (error) {
-          setSelfTests(current => ({ ...current, [id]: { ok: false, message: String(error?.message ?? error) } }))
-        }
+          if (mutation.isCurrent()) setSelfTests(current => ({ ...current, [id]: { ok: false, message: String(error?.message ?? error) } }))
+        } finally { if (mutation.isCurrent() && mutation.finish()) void load() }
       }
       const cardFor = (plugin, index = 0, filterable = false) => {
         const record = installed.find(row => row.id === plugin.id)
