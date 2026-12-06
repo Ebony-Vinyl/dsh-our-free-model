@@ -621,7 +621,80 @@ const VENDOR_RUNTIME_FILES = [
   'vendor/magpie/engine.json',
   'vendor/magpie/LICENSE',
   'vendor/magpie/NOTICE.md',
+  'vendor/ofm-native/active.json',
 ]
+const PLUGIN_SDK_RUNTIME_FILES = [
+  'packages/plugin-sdk/src/index.mjs',
+  'packages/plugin-sdk/src/policy.mjs',
+  'packages/plugin-sdk/src/legacy.mjs',
+  'packages/plugin-sdk/src/legacy-schema.mjs',
+  'packages/plugin-sdk/src/legacy-semver.mjs',
+  'packages/plugin-sdk/src/spec.mjs',
+  'packages/plugin-sdk/src/validate.mjs',
+]
+const PLUGIN_SDK_RUNTIME_SET = new Set(PLUGIN_SDK_RUNTIME_FILES)
+const ENGINE_BINARY_NAME = /^magpie-(?:win32-(?:x64|arm64)\.exe|(?:linux|darwin)-(?:x64|arm64))$/
+const NATIVE_BUNDLE_ARCHIVE = /^bundle-[0-9a-f]{64}\.json\.gz$/
+const isShippedPackageRuntimeFile = rel => PLUGIN_SDK_RUNTIME_SET.has(rel)
+  || (rel.startsWith('packages/plugin-sdk/generated/')
+    && !rel.slice('packages/plugin-sdk/generated/'.length).includes('/')
+    && !rel.slice('packages/plugin-sdk/generated/'.length).startsWith('.')
+    && !rel.endsWith('.ofm-new') && !rel.endsWith('.ofm-old'))
+
+function isWithinRoot(realRoot, candidate) {
+  const rel = path.relative(realRoot, candidate)
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
+}
+
+/**
+ * Walk every existing path segment beneath `realRoot` for an explicit package
+ * relative path, refusing any symlink/junction ancestor or realpath escape.
+ * Returns `{ path, stat }` when the full path exists, or `null` when absent.
+ */
+function inspectPackagePath(realRoot, rel, { requireDirectoryAncestors = false } = {}) {
+  const parts = rel.split('/')
+  if (parts.length === 0 || parts.some(part => part === '' || part === '.' || part === '..')) {
+    throw new Error(`unsafe package path "${rel}": invalid relative path`)
+  }
+  let cursor = realRoot
+  for (let i = 0; i < parts.length; i += 1) {
+    cursor = path.join(cursor, parts[i])
+    const stat = fs.lstatSync(cursor, { throwIfNoEntry: false })
+    if (stat === undefined) return null
+    if (stat.isSymbolicLink()) {
+      throw new Error(`unsafe package path "${rel}": symlink or junction at "${parts.slice(0, i + 1).join('/')}"`)
+    }
+    const resolved = fs.realpathSync(cursor)
+    if (!isWithinRoot(realRoot, resolved)) {
+      throw new Error(`unsafe package path "${rel}": escapes package root at "${parts.slice(0, i + 1).join('/')}"`)
+    }
+    if (i < parts.length - 1 && !stat.isDirectory()) {
+      if (requireDirectoryAncestors) {
+        throw new Error(`unsafe package path "${rel}": non-directory ancestor at "${parts.slice(0, i + 1).join('/')}"`)
+      }
+      return null
+    }
+    if (i === parts.length - 1) return { path: resolved, stat }
+  }
+  return null
+}
+
+function assertSafePackageTarget(realRoot, rel) {
+  inspectPackagePath(realRoot, rel, { requireDirectoryAncestors: true })
+}
+
+function listContainedRuntimeDir(realRoot, dirRel, matchName) {
+  const found = inspectPackagePath(realRoot, dirRel)
+  if (!found?.stat.isDirectory()) return []
+  const out = []
+  for (const entry of fs.readdirSync(found.path, { withFileTypes: true })) {
+    if (!matchName(entry.name)) continue
+    const rel = `${dirRel}/${entry.name}`
+    const child = inspectPackagePath(realRoot, rel)
+    if (child?.stat.isFile()) out.push(rel)
+  }
+  return out
+}
 
 /**
  * Walk a directory into relative file paths, skipping release scratch files and
@@ -633,6 +706,8 @@ const VENDOR_RUNTIME_FILES = [
  */
 export function listPackageFiles(dir) {
   const out = []
+  if (!fs.existsSync(dir)) return out
+  const realRoot = fs.realpathSync(dir)
   const visit = (current, rel) => {
     for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
       if (entry.name.endsWith('.ofm-new') || entry.name.endsWith('.ofm-old')) continue
@@ -643,19 +718,15 @@ export function listPackageFiles(dir) {
       else if (entry.isFile()) out.push(childRel)
     }
   }
-  if (fs.existsSync(dir)) visit(dir, '')
-  for (const rel of VENDOR_RUNTIME_FILES) {
-    const target = path.join(dir, ...rel.split('/'))
-    if (fs.existsSync(target) && fs.lstatSync(target).isFile()) out.push(rel)
+  visit(dir, '')
+  for (const rel of [...VENDOR_RUNTIME_FILES, ...PLUGIN_SDK_RUNTIME_FILES]) {
+    const found = inspectPackagePath(realRoot, rel)
+    if (found?.stat.isFile()) out.push(rel)
   }
-  const engineDir = path.join(dir, 'vendor/magpie/bin')
-  if (fs.existsSync(engineDir) && fs.lstatSync(engineDir).isDirectory()) {
-    for (const entry of fs.readdirSync(engineDir, { withFileTypes: true })) {
-      if (entry.isFile() && /^magpie-(?:win32-(?:x64|arm64)\.exe|(?:linux|darwin)-(?:x64|arm64))$/.test(entry.name)) {
-        out.push(`vendor/magpie/bin/${entry.name}`)
-      }
-    }
-  }
+  out.push(...listContainedRuntimeDir(realRoot, 'vendor/magpie/bin', name => ENGINE_BINARY_NAME.test(name)))
+  out.push(...listContainedRuntimeDir(realRoot, 'vendor/ofm-native', name => NATIVE_BUNDLE_ARCHIVE.test(name)))
+  out.push(...listContainedRuntimeDir(realRoot, 'packages/plugin-sdk/generated',
+    name => !name.startsWith('.') && !name.endsWith('.ofm-new') && !name.endsWith('.ofm-old')))
   return out
 }
 
@@ -748,8 +819,10 @@ function backupSnapshot(backupDir) {
     throw new Error('invalid rollback receipt')
   }
   // Older development-install receipts also covered standalone products and
-  // compiler caches. Keep those bytes retained, but never restore that tree.
-  const runtimeSnapshot = { files: snapshot.files.filter(file => file.path.split('/')[0] !== 'packages') }
+  // compiler caches. Keep those bytes retained, while still restoring shipped plugin-sdk files.
+  const runtimeSnapshot = {
+    files: snapshot.files.filter(file => file.path.split('/')[0] !== 'packages' || isShippedPackageRuntimeFile(file.path)),
+  }
   verifySnapshot(backupDir, runtimeSnapshot)
   return runtimeSnapshot
 }
@@ -763,6 +836,11 @@ export function restoreBackup(backupDir, pkgDir) {
   // client.js, src/*) while the running process keeps going from memory.
   const snapshot = backupSnapshot(backupDir)
   const backup = snapshot.files.map(file => file.path)
+  if (fs.existsSync(pkgDir)) {
+    const realPkgRoot = fs.realpathSync(pkgDir)
+    for (const rel of backup) assertSafePackageTarget(realPkgRoot, rel)
+    listPackageFiles(pkgDir)
+  }
   const failures = []
   for (const rel of backup) {
     // Copy loop must survive a locked file: attempting every entry keeps the
@@ -774,9 +852,13 @@ export function restoreBackup(backupDir, pkgDir) {
   // Restore first. Deleting every installed file before copying made a denied
   // copy destroy files that could otherwise still have been used for recovery.
   try {
+    const realPkgRoot = fs.realpathSync(pkgDir)
     for (const rel of listPackageFiles(pkgDir)) {
       if (backup.includes(rel)) continue
-      try { fs.rmSync(path.join(pkgDir, ...rel.split('/')), { force: true }) }
+      try {
+        assertSafePackageTarget(realPkgRoot, rel)
+        fs.rmSync(path.join(pkgDir, ...rel.split('/')), { force: true })
+      }
       catch (error) { failures.push(`${rel} (${error?.message ?? error})`) }
     }
     verifySnapshot(pkgDir, snapshot)
@@ -826,6 +908,10 @@ async function renameWithRetry(from, to) {
  * hop is a same-volume rename; the running module graph is unaffected.
  */
 export async function installStaged(stageDir, pkgDir, files) {
+  fs.mkdirSync(pkgDir, { recursive: true })
+  const realPkgRoot = fs.realpathSync(pkgDir)
+  for (const rel of files) assertSafePackageTarget(realPkgRoot, rel)
+  listPackageFiles(pkgDir)
   for (const rel of files) {
     const parts = rel.split('/')
     const source = path.join(stageDir, ...parts)
@@ -838,13 +924,16 @@ export async function installStaged(stageDir, pkgDir, files) {
   // A file the new release dropped must not linger from the old one.
   for (const rel of listPackageFiles(pkgDir)) {
     if (files.includes(rel)) continue
+    assertSafePackageTarget(realPkgRoot, rel)
     fs.rmSync(path.join(pkgDir, ...rel.split('/')), { force: true })
   }
 }
 
 /** Read back everything that was just written; one drifted byte aborts the swap. */
 export function verifyInstalled(pkgDir, manifest) {
+  const realPkgRoot = fs.realpathSync(pkgDir)
   for (const file of manifest.files) {
+    assertSafePackageTarget(realPkgRoot, file.path)
     const target = path.join(pkgDir, ...file.path.split('/'))
     if (!fs.existsSync(target)) throw new Error(`installed file missing: ${file.path}`)
     if (sha256File(target) !== file.sha256) throw new Error(`installed hash drift for ${file.path}`)
