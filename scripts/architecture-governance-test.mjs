@@ -99,6 +99,69 @@ export function checkNativeTestRegistration(repositoryRoot) {
   return { total: files.length, registered: files.length - exemptions, exemptions }
 }
 
+const forbiddenFrontendModules = new Set(['fs', 'child_process', 'net', 'http', 'https', 'tls', 'path'])
+const frontendStorageKeys = new Set(['ofm-lang', 'ofm-theme', 'ofm-motion'])
+
+function visitFrontend(repositoryRoot, inspect) {
+  let files = 0
+  function scan(directory) {
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      const file = path.join(directory, entry.name)
+      if (entry.isDirectory()) scan(file)
+      else if (entry.isFile() && /\.(?:ts|tsx|mjs)$/.test(entry.name)) {
+        const relative = path.relative(repositoryRoot, file).split(path.sep).join('/')
+        const kind = entry.name.endsWith('.tsx') ? ts.ScriptKind.TSX : entry.name.endsWith('.ts') ? ts.ScriptKind.TS : ts.ScriptKind.JS
+        const source = ts.createSourceFile(relative, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, kind)
+        assert.equal(source.parseDiagnostics.length, 0, `${relative} must parse`)
+        function visit(node) {
+          inspect(node, source)
+          ts.forEachChild(node, visit)
+        }
+        visit(source)
+        files += 1
+      }
+    }
+  }
+  scan(path.join(repositoryRoot, 'packages/standalone/frontend'))
+  assert.ok(files > 0, 'standalone frontend source directory must not be empty')
+  return files
+}
+
+function frontendLocation(node, source) {
+  const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source))
+  return `${source.fileName}:${line + 1}:${character + 1}`
+}
+
+export function checkFrontendRuntimeDependencies(repositoryRoot) {
+  return visitFrontend(repositoryRoot, (node, source) => {
+    let specifier
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) specifier = node.moduleSpecifier
+    else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) specifier = node.moduleReference.expression
+    else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword
+      || ts.isIdentifier(node.expression) && node.expression.text === 'require')) specifier = node.arguments[0]
+    if (!specifier || !ts.isStringLiteralLike(specifier)) return
+    const module = specifier.text.replace(/^node:/, '').split('/')[0]
+    assert.ok(!forbiddenFrontendModules.has(module), `${frontendLocation(node, source)} must not import Node runtime module ${specifier.text}`)
+  })
+}
+
+function memberName(node) {
+  if (ts.isPropertyAccessExpression(node)) return node.name.text
+  if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) return node.argumentExpression.text
+}
+
+export function checkFrontendStorageKeys(repositoryRoot) {
+  return visitFrontend(repositoryRoot, (node, source) => {
+    if (!ts.isCallExpression(node) || !['getItem', 'setItem'].includes(memberName(node.expression))) return
+    const storage = node.expression.expression
+    const localStorage = ts.isIdentifier(storage) && storage.text === 'localStorage'
+      || memberName(storage) === 'localStorage' && ts.isIdentifier(storage.expression) && ['window', 'globalThis'].includes(storage.expression.text)
+    const key = node.arguments[0]
+    if (!localStorage || !key || !ts.isStringLiteralLike(key)) return
+    assert.ok(frontendStorageKeys.has(key.text), `${frontendLocation(node, source)} localStorage key ${JSON.stringify(key.text)} is not an approved UI preference; update the whitelist and architecture ADR/README for new keys`)
+  })
+}
+
 async function checkGenerator(script, context) {
   try {
     await execute(process.execPath, [path.join(root, 'scripts', script), '--check'], {
@@ -157,6 +220,54 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     })
     await context.test('every native test is registered or has an explicit reason', child => {
       child.diagnostic(JSON.stringify(checkNativeTestRegistration(root)))
+    })
+    await context.test('standalone frontend has no Node runtime dependencies', child => {
+      child.diagnostic(`${checkFrontendRuntimeDependencies(root)} frontend source files checked`)
+    })
+    await context.test('standalone localStorage literals use only approved UI preferences', child => {
+      child.diagnostic(`${checkFrontendStorageKeys(root)} frontend source files checked; allowed keys: ${[...frontendStorageKeys].join(', ')}`)
+    })
+    await context.test('deletion control: frontend Node imports fail while command text passes', child => {
+      const directory = temporaryRepository(child)
+      const frontend = path.join(directory, 'packages/standalone/frontend')
+      fs.mkdirSync(frontend, { recursive: true })
+      const fixture = path.join(frontend, 'boundary.tsx')
+      for (const module of forbiddenFrontendModules) {
+        for (const dependency of [
+          `import dependency from 'node:${module}'`,
+          `import 'node:${module}'`,
+          `export { dependency } from 'node:${module}'`,
+          `const dependency = import('node:${module}')`,
+          `const dependency = require('${module}')`,
+        ]) {
+          fs.writeFileSync(fixture, dependency)
+          assert.throws(() => checkFrontendRuntimeDependencies(directory), /boundary\.tsx:1:\d+ must not import Node runtime module/)
+        }
+      }
+      fs.writeFileSync(fixture, "import fs from 'node:fs/promises'\n")
+      assert.throws(() => checkFrontendRuntimeDependencies(directory), /must not import Node runtime module node:fs\/promises/)
+      fs.writeFileSync(fixture, "const command = `node -e 'require(\"node:fs\")'`\n// import fs from 'node:fs'\nimport { useState } from 'react'\nexport const view = <div>{command}</div>\n")
+      assert.equal(checkFrontendRuntimeDependencies(directory), 1)
+      child.diagnostic('node:fs and all 7 forbidden runtime modules were rejected; command text, comments and browser imports passed')
+    })
+    await context.test('deletion control: business localStorage keys fail while UI preferences pass', child => {
+      const directory = temporaryRepository(child)
+      const frontend = path.join(directory, 'packages/standalone/frontend')
+      fs.mkdirSync(frontend, { recursive: true })
+      const fixture = path.join(frontend, 'storage.tsx')
+      for (const operation of [
+        "localStorage.setItem('installed-state', '{}')",
+        "localStorage.getItem('installed-state')",
+        "window.localStorage?.setItem('installed-state', '{}')",
+        "globalThis.localStorage['getItem']('installed-state')",
+      ]) {
+        fs.writeFileSync(fixture, operation)
+        assert.throws(() => checkFrontendStorageKeys(directory), /localStorage key "installed-state" is not an approved UI preference/)
+      }
+      fs.writeFileSync(fixture, [...frontendStorageKeys].map(key => `localStorage.setItem('${key}', 'on'); window.localStorage?.getItem('${key}')`).join('\n'))
+      assert.equal(checkFrontendStorageKeys(directory), 1)
+      assert.equal(checkFrontendRuntimeDependencies(directory), 1)
+      child.diagnostic('installed-state reads and writes were rejected; ofm-lang, ofm-theme and ofm-motion passed both frontend checkers')
     })
     await context.test('deletion control: corrupt client header fails in a separate process', child => {
       const directory = temporaryRepository(child)
