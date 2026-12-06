@@ -46,3 +46,11 @@
 | 28 | expired 自动刷新依赖渠道 hook/adapter | 产品准入已修，但缺 hook 的渠道仍会在最终检查失败；需按渠道核验锁定制品的 `beforeRequest`/`refresh` 接线，不能宣称全部渠道可用 |
 | 29 | 缺「平行状态存储 / UI 直接持久化」边界 lint | Agent 实测确认：现有治理门查生成物、semver 比较器、测试注册，但无法阻止新增 `*store*.json` 或前端直接写文件。建议加 AST/静态检查：`packages/standalone/frontend/**` 禁止 `fs.*`/`localStorage` 写账本，状态写入只允许 owner 模块 |
 | 30 | 扩展包模板一致性 | 已加只读校验器：153 包 critical 0 / inventory 53（16 legacy 例外、37 文件集合真子集）；扩展仓 `e9ea28c` |
+| 31 | 签名 stableStringify 三份合一 | `src/canonical-json.js` 唯一实现；`c4204c8d` |
+| 32 | UI 数字格式化三份合一 | `packages/standalone/frontend/format.mjs`；`48295c1a` |
+| 33 | 工厂/profile/builtin 契约校验 | `scripts/factory-contract-test.mjs`；`151f1c70` |
+| 34 | 市场异步请求 owner（ARCH-012 未合入） | 旧 GET 晚返回会清空 installed；已修复并抽 `client/src/features/market-state.js`；`b372ab32` |
+| 35 | 管理请求传输（ARCH-013 未合入） | `frontend/management-transport.ts`；`a0bd64f7` |
+| 36 | 池生命周期控制器（ARCH-015 未合入） | `client/src/features/pool-controller.js`；`095e50ba` |
+| 37 | artifact consumer 写前预检（ARCH-017 未合入） | `preflightOutputs`；`4ed05303` |
+| 38 | 客户端确定性 CI 门 | release-only `client-determinism`；`e0da485a` |

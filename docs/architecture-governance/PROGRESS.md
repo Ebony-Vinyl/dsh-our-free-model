@@ -60,6 +60,15 @@
 | B20 | 离线套件全域 loopback 守卫 | `8ae979bc` | offline-guard 8/8；standalone-package/workbench/native-stream 全过 | 已合并 |
 | B21 | 扩展包模板校验 | 扩展仓 `e9ea28c` | 153 包 critical 0 / inventory 53；15/15 测试 | 已合并（扩展仓） |
 | B22 | 前端边界 lint | `8ac65ceb` | 治理门 16/16；deletion control 覆盖 node:fs 与 localStorage 违规 | 已合并 |
+| C1 | 签名 stableStringify 三份合一 | `c4204c8d` | canonical 33/33；三份旧实现 96/96 向量一致 | 已合并 |
+| C2 | UI 数字格式化三份合一 | `48295c1a` | standalone-format 79/79；typecheck | 已合并 |
+| C3 | 工厂/profile/builtin 契约门 | `151f1c70` | 真实 critical 0；deletion control 2 类 | 已合并 |
+| C4 | native 测试注册补全 | `a0520ad5` | 新增 6 套 90/90；native 10/10 套 151/151 | 已合并 |
+| C5 | 市场请求 owner（ARCH-012 缺失） | `b372ab32` | source 27/27；修复旧 GET 覆盖 installed | 已合并 |
+| D1 | 管理请求传输合一（ARCH-013） | `a0bd64f7` | transport 14/14；management 23/23；workbench 10 组 | 已合并 |
+| D2 | 池生命周期控制器（ARCH-015） | `095e50ba` | pool-controller 15/15；standalone-channels 22/22 | 已合并 |
+| D3 | artifact 写前预检（ARCH-017） | `4ed05303` | artifact-consumer 23 pass/2 skip；sync --check | 已合并 |
+| D4 | 客户端确定性/渠道/DICT 门 | `e0da485a` | client-determinism 11.4s；DICT 三语言值不变 | 已合并 |
 
 ## 里程碑验证（2026-12-06）
 

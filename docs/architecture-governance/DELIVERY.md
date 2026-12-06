@@ -21,6 +21,14 @@
 | Retry-After | 4 份解析走样 | 单一 `src/retry-after.js`（`ebd49940`） | 301 向量 + 既有套件 | 同一头在 HTTP/出口/账号路径语义一致 |
 | 原生 production 配置 | 2 个入口各写一套 env 判断 | 单一 `resolveProductionMode`（`637690f2`） | 39/39 + 2 suites | 两宿主启用条件一致 |
 | 扩展包模板 | 153 包字段写法不一、无统一校验 | 只读校验器 + critical/inventory（扩展仓 `e9ea28c`） | 15/15；critical 0 | 缺字段/缺资源可被机器发现 |
+| 签名 stableStringify | 3 份（updater/extensions/sources） | `src/canonical-json.js` 唯一实现（`c4204c8d`） | 33 向量 + 三份旧实现 96/96 对照 | 同一签名字节只维护一处 |
+| UI 数字格式化 | 3 份（overview/usage/models 尾零规则不同） | `frontend/format.mjs`（`48295c1a`） | 79/79 | 三页格式一致且各自可见行为保留 |
+| 工厂/profile/builtin | 3 个集合无契约校验 | `factory-contract-test.mjs`（`151f1c70`） | critical 0 + deletion control | 漏登记/重复键可被拦 |
+| 市场异步状态 | 无 GET 序列/mutation 代际（ARCH-012 未合入） | `client/src/features/market-state.js`（`b372ab32`） | source 27/27 + 旧 GET 覆盖复现 | 过期响应不再覆盖 installed |
+| 管理请求传输 | 3 套 request 包装 | `management-transport.ts`（`a0bd64f7`） | transport 14/14；management 23/23 | 错误/超时/401/脱敏统一 |
+| 池生命周期 | 双端各自轮询 | `client/src/features/pool-controller.js`（`095e50ba`） | 15/15；standalone-channels 22/22 | 30s/25s/dispose 一致 |
+| artifact 写入 | 无全量写前预检 | `preflightOutputs`（`4ed05303`） | 23 pass/2 skip | 目标类型/闭包不安全则不写 |
+| 客户端确定性 | 只做过实验，无 CI 门 | release-only `client-determinism`（`e0da485a`） | 同树双构建 11.4s | 每次 release 自动校验 chunk hash |
 
 ## 发现的 bug 清单
 
