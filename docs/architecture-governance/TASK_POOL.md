@@ -54,3 +54,4 @@
 | 36 | 池生命周期控制器（ARCH-015 未合入） | `client/src/features/pool-controller.js`；`095e50ba` |
 | 37 | artifact consumer 写前预检（ARCH-017 未合入） | `preflightOutputs`；`4ed05303` |
 | 38 | 客户端确定性 CI 门 | release-only `client-determinism`；`e0da485a` |
+| 39 | 首次启动 ACL/内置包预算 | 30s ACL 上限；bootstrap plan/apply 300s；公开 RPC 60s 不变；ADR-0003；`23d8420e` |

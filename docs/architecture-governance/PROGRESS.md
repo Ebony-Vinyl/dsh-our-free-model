@@ -69,6 +69,7 @@
 | D2 | 池生命周期控制器（ARCH-015） | `095e50ba` | pool-controller 15/15；standalone-channels 22/22 | 已合并 |
 | D3 | artifact 写前预检（ARCH-017） | `4ed05303` | artifact-consumer 23 pass/2 skip；sync --check | 已合并 |
 | D4 | 客户端确定性/渠道/DICT 门 | `e0da485a` | client-determinism 11.4s；DICT 三语言值不变 | 已合并 |
+| E1 | 首次启动 ACL/内置包预算 | `23d8420e`、`6a50c893` | ACL 单测 1/1；standalone-package 直跑通过 | 已合并 |
 
 ## 里程碑验证（2026-12-06）
 

@@ -48,6 +48,8 @@
 | 10 | 安装/升级后 authBindings/模型 scopes 不重绑 | 安装成功但无法认证/调用/发现模型 | probe `scripts/probes/rebind-probe.mjs` | 记录待确认 | 已复现 |
 | 11 | 测试 runner 继承完整环境 | 代理/凭据可能进入子进程 | 子进程 env 观测 | `08143732` | 已修复（本地） |
 | 12 | 签名 PEM 与 release suite 同 runner | 恶意测试可读取签名材料 | release-sign.yml 审查 | `c8fdea74` | 已缓解（完整 job 分离待做） |
+| 13 | ACL 检查 10s 超时在慢 Windows 上误报 `AUTH_STORAGE_UNSAFE` | 合法机器无法启动/认证 | 负载下 `Get-Acl` > 10s | `23d8420e`（30s 上限） | 已修复（本地） |
+| 14 | 内置 22 包首次安装 60s 超时误报 `INSTALL_CANCELLED` | 首次启动直接失败 | 慢磁盘/杀毒扫描 | `23d8420e`（bootstrap 300s） | 已修复（本地） |
 
 ## 权威实现表
 
