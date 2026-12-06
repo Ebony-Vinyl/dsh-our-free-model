@@ -43,11 +43,34 @@
 
 ---
 
+## 🙏 Sponsors
+
+<table>
+<tr>
+<td width="25%" align="center" valign="middle">
+  <a href="https://beichenapi.com/register?aff=DL49WAC2DQNG">
+    <img src="docs/images/sponsor-beichen-logo.png" alt="Beichen API — stable, open and cost-effective multi-model API relay" width="100">
+    <br><br>
+    <strong>Beichen API</strong>
+  </a>
+</td>
+<td width="75%" valign="middle">
+
+Thanks to [**Beichen API**](https://beichenapi.com/register?aff=DL49WAC2DQNG) for sponsoring this project! As OFM’s official relay partner, Beichen API provides stable, open and cost-effective multi-model API access across Claude, ChatGPT, Grok, Gemini, GLM, Kimi and DeepSeek — ready for one consistent setup in Codex, Gemini CLI, Claude Code and other developer tools.
+
+🎁 **Sign up via our [partner registration link](https://beichenapi.com/register?aff=DL49WAC2DQNG) to get 10% referral cashback while helping keep OFM’s free service running.**
+
+</td>
+</tr>
+</table>
+
+---
+
 ## Contents
 
 | Getting started | Features | Development and community |
 | :--- | :--- | :--- |
-| [Download](#download)<br />[What this is](#what-this-is)<br />[Core capabilities](#core-capabilities)<br />[Quick start](#quick-start)<br />[Where the models come from](#where-the-models-come-from) | [Interface](#interface)<br />[Feature guide](docs/features.md)<br />[Known limitations](#known-limitations)<br />[Network and privacy](#network-and-privacy) | [Development and contributing](#development-and-contributing)<br />[Contributors](#contributors)<br />[Documentation index](docs/README.md)<br />[License](#license)<br />[Thanks](docs/acknowledgements.md)<br />[Star history](#star-history) |
+| [Sponsors](#-sponsors)<br />[Download](#download)<br />[What this is](#what-this-is)<br />[Core capabilities](#core-capabilities)<br />[Quick start](#quick-start)<br />[Where the models come from](#where-the-models-come-from) | [Interface](#interface)<br />[Feature guide](docs/features.md)<br />[Known limitations](#known-limitations)<br />[Network and privacy](#network-and-privacy) | [Development and contributing](#development-and-contributing)<br />[Contributors](#contributors)<br />[Documentation index](docs/README.md)<br />[License](#license)<br />[Thanks](docs/acknowledgements.md)<br />[Star history](#star-history) |
 
 ## Download
 
