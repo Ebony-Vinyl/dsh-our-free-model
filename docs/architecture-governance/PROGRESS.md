@@ -63,7 +63,7 @@
 
 ## 里程碑验证（2026-12-06）
 
-- `node scripts/test-all.mjs --mode contributor` → **159/159 suites passed**（最终批次）。
+- `node scripts/test-all.mjs --mode contributor` → **160/160 suites passed**（3.0.0 合入后的最终批次；含 `native-candidate-installation`）。
 - `node scripts/build-client.mjs --check` → OK（35 fragments，936,181 bytes）。
 - `node scripts/build-standalone-ui.mjs --check` → exit 0。
 - `node scripts/release-platform-build.mjs --check` → exit 0。
@@ -76,6 +76,7 @@
 - 已在 `arch/dev-merged-20261206` 合入 `04976f4c`；冲突只在 `sources/config.mjs`（3.0.0 改成 native-first）与对应测试、以及生成物 `dist/`。解决方式：扩展 `registry-locators` 同时导出 base 列表；native/legacy 两种 source 共享同一组 base；dist 由生成器重建。
 - 合入后发现并修复：`candidate-installation.test.mjs` 未注册（治理门按设计拦下，已加注册）；`release-package` 的 dist 与 Git 选择不一致（重建后通过）。
 - 3.0.0 的 `packages/standalone/web` chunk 名与本轮客户端构建产物一致，说明客户端确定性构建与发布产物对齐。
+- 全量首跑出现 `tui`/`headroom` 两个并行时序偶发失败，单跑均 1/1 通过；重跑全量 **160/160**。这类固定端口/时序 flake 已记录为已知测试基础设施风险，不计入产品回归。
 
 ## 已知门禁边界
 
