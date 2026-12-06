@@ -242,7 +242,10 @@ if (only !== null && suites.length === 0) {
  * detail" because buffered child output was unavailable. The deadline is well
  * above the slowest suite, and live output now identifies the last check seen.
  */
-const SUITE_TIMEOUT_MS = 120_000
+// Windows suites include real PowerShell/ACL and process-tree work. A loaded
+// host can double those timings; keep a per-suite ceiling that still kills a
+// genuine hang but does not turn a slow machine into a false failure.
+const SUITE_TIMEOUT_MS = process.platform === 'win32' ? 180_000 : 120_000
 
 /**
  * Run a suite while forwarding its output as it arrives. Keeping the output
