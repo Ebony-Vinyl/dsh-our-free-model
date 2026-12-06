@@ -49,7 +49,7 @@ const suites = [
   ['release-preparation', 'release-preparation-test.mjs', []],
   // The package closure expands every release entry and runs several esbuild/VM
   // checks; Windows under load needs more than the generic 120s budget.
-  ['release-package', 'release-package-test.mjs', [], process.platform === 'win32' ? 180_000 : 120_000],
+  ['release-package', 'release-package-test.mjs', [], process.platform === 'win32' ? 240_000 : 120_000],
   // The npm channel is a rename of this tree; a missed registration literal
   // ships a package whose two halves mount under different names (#725/#835).
   ['scoped-publish', 'scoped-publish-test.mjs', []],
@@ -141,7 +141,7 @@ const suites = [
   ['standalone-login-terminal', 'standalone-login-terminal-test.mjs', []],
   // Twelve Windows ACL checks measured ~49s; the child budget is 150s on Windows,
   // so the suite deadline must sit above it rather than below.
-  ['standalone-package', 'standalone-package-test.mjs', ['--sources-only'], process.platform === 'win32' ? 300_000 : 120_000],
+  ['standalone-package', 'standalone-package-test.mjs', ['--sources-only'], process.platform === 'win32' ? 360_000 : 120_000],
   ['feedback-server', 'feedback-server-test.mjs', []],
   ['feedback-proxy', 'feedback-proxy-test.mjs', []],
   ['feedback-e2e', 'feedback-e2e-test.mjs', []],

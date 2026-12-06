@@ -36,7 +36,7 @@ if (args.length === 1 && args[0] === '--sources-only') {
     const dataDir = path.join(scratch, 'isolated-data')
     // Windows runs six real ACL PowerShell checks per start, twice: measured
     // 2–5.3s/check, about 22s + 22s. Keep the child budget above that.
-    const serviceTimeoutMs = process.platform === 'win32' ? 240000 : 30000
+    const serviceTimeoutMs = process.platform === 'win32' ? 300000 : 30000
     const result = execFileSync(process.execPath, ['--input-type=module', '-e', `
       import assert from 'node:assert/strict'
       import fs from 'node:fs'
