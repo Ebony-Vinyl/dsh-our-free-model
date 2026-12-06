@@ -58,7 +58,9 @@ if (process.env.OFM_TEST_ALLOW_NETWORK !== '1') {
     if (!['http:', 'https:'].includes(target.protocol) || !isAllowedHost(target.hostname)) throw blocked()
     // Follow redirects ourselves: the target of every hop must stay loopback.
     // `redirect: 'error'` would also reject legitimate same-origin 3xx probes.
-    let current = input instanceof Request ? input.url : input
+    // Keep the original Request object for the first hop: converting it to a
+    // URL string would silently drop its method, headers and body.
+    let current = input
     let options = { ...init, redirect: 'manual' }
     const requestedRedirect = init?.redirect ?? 'follow'
     for (let hop = 0; hop <= 5; hop += 1) {

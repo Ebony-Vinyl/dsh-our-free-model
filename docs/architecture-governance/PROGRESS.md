@@ -63,7 +63,7 @@
 
 ## 里程碑验证（2026-12-06）
 
-- `node scripts/test-all.mjs --mode contributor` → **157/157 suites passed**（里程碑批次时点）；后续新增 production-config/offline-guard 等套件后需重跑最终值。
+- `node scripts/test-all.mjs --mode contributor` → **159/159 suites passed**（最终批次）。
 - `node scripts/build-client.mjs --check` → OK（35 fragments，936,181 bytes）。
 - `node scripts/build-standalone-ui.mjs --check` → exit 0。
 - `node scripts/release-platform-build.mjs --check` → exit 0。
@@ -72,7 +72,7 @@
 
 ## 已知门禁边界
 
-- B20 后续修正：`redirect:'error'` 会误伤合法同源 302，已改为手动跟随且每跳校验；`net`/`dns` 进程内拦截会误伤 TUI LAN relay，已收窄为 `fetch` + `http(s)` 守卫（LAN/RFC1918 与 RFC2606 保留域名放行）。最终套件以全量 contributor 结果为准。
+- B20 后续修正：`redirect:'error'` 会误伤合法同源 302，已改为手动跟随且每跳校验；`Request` 对象必须原样传入否则会丢失 method/headers/body；`net`/`dns` 进程内拦截会误伤 TUI LAN relay，已收窄为 `fetch` + `http(s)` 守卫（LAN/RFC1918 与 RFC2606 保留域名放行）。最终 **159/159**。
 
 - `feed/manifest.json` 是发布门：本治理分支改动了 shipped 文件且未获签名/发布授权，因此 `node scripts/build-manifest.mjs --check` 预期失败；`--mode contributor` 不包含该门。发布批次必须重新生成并签名。
 - `packages/standalone/web` 的旧 chunk 已随客户端构建批次重建（`78710365`）。
