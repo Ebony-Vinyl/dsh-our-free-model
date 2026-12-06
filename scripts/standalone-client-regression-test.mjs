@@ -11,6 +11,7 @@ import { subscriptionCatalog } from '../src/subscription-adapter.js'
 import { filterModels } from '../packages/standalone/frontend/models-data.mjs'
 import { visibilityCopy } from '../packages/standalone/frontend/visibility-data.mjs'
 import { t as consoleT, numLocale, providerText } from '../packages/standalone/frontend/i18n.mjs'
+import { formatNumber, formatCompact } from '../packages/standalone/frontend/format.mjs'
 
 const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   .replace('exports.__test = {', 'exports.__test = { Shell, FreePage, ChannelCard, DICT, Roster, ModelCard, Preferences, ModelPicker, ChainEditor, ChainCard, ChainCapacity, RoutingPage,')
@@ -641,7 +642,7 @@ const recalculateVisibility = () => {
 }
 recalculateVisibility()
 const context = {
-  ...react, h: react.createElement, Fragment: 'fragment', providers: [], filterModels, visibilityCopy, t: consoleT, numLocale, providerText,
+  ...react, h: react.createElement, Fragment: 'fragment', providers: [], filterModels, visibilityCopy, t: consoleT, numLocale, formatNumber, formatCompact, providerText,
   document: { documentElement: { lang: 'en' } },
   window: { confirm: () => true },
   defaultRangeExtractor: () => [],

@@ -106,6 +106,7 @@ function host(kind, read) {
       'ofm-shared-client': { shared: { ...shared, useEacLogin: () => ({ refresh() {} }) } },
       './components/channel-browser': {},
       './i18n.mjs': { bindT: () => translate, getLocale: () => 'zh', providerText: row => row.id },
+      './management-transport': { managementTransport: async () => ({}) },
       'ofm-shared-styles.css': {},
     }, globals)
     mount = () => api.show('eac', {})
