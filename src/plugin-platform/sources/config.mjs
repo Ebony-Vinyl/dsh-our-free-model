@@ -32,6 +32,7 @@ export function officialSources() {
       mirrors: bases.map((base, index) => mirror(base, index, 'legacy', 'registry')) },
   ]
 }
+
 export function parseTrust(input = officialTrust()) {
   exact(input, ['authorities']); need(Array.isArray(input.authorities) && input.authorities.length <= 64, 'INVALID_TRUST')
   const result = new Map()

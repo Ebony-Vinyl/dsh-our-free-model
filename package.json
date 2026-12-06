@@ -77,6 +77,7 @@
     "src/magpie-policy.js",
     "src/messages.js",
     "src/model-test.js",
+    "src/native-market.js",
     "src/open-external.js",
     "src/picks.js",
     "src/probe.js",

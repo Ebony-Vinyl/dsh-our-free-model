@@ -7,7 +7,7 @@ import { readBytes, authorize } from './transport.mjs'
 import { compareVersions, exact, fail, HASH, ID, json, need, objectHash, safeAbsolute, sha256, stableStringify, verifyIndex } from './security.mjs'
 
 export { officialSources, officialTrust, stableStringify }
-export const DEFAULT_LIMITS = Object.freeze({ maxIndexBytes: 16 * 1024 * 1024, maxCacheBytes: 64 * 1024 * 1024, maxHistoryRecords: 64, maxPackages: 10000, maxVersions: 256, maxFiles: 128, maxFileBytes: 4 * 1024 * 1024, maxArtifactBytes: 64 * 1024 * 1024, timeoutMs: 10000, ttlMs: 6 * 60 * 60 * 1000, maxStaleMs: 30 * 24 * 60 * 60 * 1000, maxLocks: 1024 })
+export const DEFAULT_LIMITS = Object.freeze({ maxIndexBytes: 16 * 1024 * 1024, maxCacheBytes: 64 * 1024 * 1024, maxHistoryRecords: 64, maxPackages: 10000, maxVersions: 256, maxFiles: 128, maxFileBytes: 4 * 1024 * 1024, maxArtifactBytes: 64 * 1024 * 1024, timeoutMs: 10000, indexTimeoutMs: 30000, ttlMs: 6 * 60 * 60 * 1000, maxStaleMs: 30 * 24 * 60 * 60 * 1000, maxLocks: 1024 })
 const copy = value => structuredClone(value)
 const errorCode = error => typeof error?.code === 'string' && /^[A-Z0-9_]+$/.test(error.code) ? error.code : 'SOURCE_FAILED'
 function atomic(file, bytes) {
@@ -23,6 +23,12 @@ class SourceCatalog {
   constructor({ directory, sources, trust, grants = [], network = {}, environment = process.env, limits = {}, clock = () => Date.now(), identityPolicy = {} } = {}) {
     this.directory = safeAbsolute(directory); fs.mkdirSync(this.directory, { recursive: true }); safeAbsolute(this.directory)
     exact(limits, Object.keys(DEFAULT_LIMITS)); this.limits = { ...DEFAULT_LIMITS, ...limits }
+    // The index read gets a larger budget than an artifact because it is the one
+    // payload measured in megabytes. It follows an explicit `timeoutMs` instead
+    // of overriding it: a caller that shrank the budget (a test against a dead
+    // server, a host with a tighter deadline) must shrink the index read too, or
+    // its own timeout silently stops applying.
+    if (limits.indexTimeoutMs === undefined) this.limits.indexTimeoutMs = Math.min(DEFAULT_LIMITS.indexTimeoutMs, this.limits.timeoutMs * 3)
     for (const [key, value] of Object.entries(this.limits)) need(Number.isSafeInteger(value) && value > 0 && value <= DEFAULT_LIMITS[key], 'INVALID_SOURCE_LIMIT')
     this.clock = clock; this.network = copy(network); this.environment = { ...environment }; this.identityPolicy = copy(identityPolicy)
     this.#sources = parseSources(sources); this.#trust = parseTrust(trust)
@@ -84,42 +90,87 @@ class SourceCatalog {
       this.#access(source)
       if (cached && (offline || !force && this.clock() - cached.fetchedAt < this.limits.ttlMs)) return { source, snapshot: cached, state: offline || this.clock() - cached.fetchedAt >= this.limits.ttlMs ? 'stale' : 'cached', attempts }
       need(!offline, 'OFFLINE_CACHE_UNAVAILABLE')
-      for (const mirror of source.mirrors) {
-        if (signal?.aborted) fail('CANCELLED')
-        try {
-          this.#access(source)
-          const common = { source, mirror, signal, timeoutMs: this.limits.timeoutMs, network: this.network, environment: this.environment }
-          const indexRead = await readBytes(mirror.indexUrl, { ...common, maximum: this.limits.maxIndexBytes })
-          const document = json(indexRead.bytes, this.limits.maxIndexBytes)
-          const signature = mirror.signatureUrl ? (await readBytes(mirror.signatureUrl, { ...common, maximum: 1024 })).bytes.toString('utf8').trim() : ''
-          const record = { sourceFingerprint: source.fingerprint, mirrorId: mirror.id, fetchedAt: this.clock(), document, signature, indexDigest: objectHash(document) }
-          let checked = this.#verify(source, record)
-          if (cached) {
-            need(Date.parse(checked.generatedAt) >= Date.parse(cached.generatedAt), 'INDEX_ROLLBACK_DENIED')
-            need(checked.generatedAt !== cached.generatedAt || checked.indexDigest === cached.indexDigest, 'INDEX_TIMESTAMP_CONFLICT')
-            for (const row of checked.rows) {
-              const prior = cached.knownVersions.get(`${row.id}/${row.version}`)
-              if (prior) need(prior === (row.artifactDigest ?? row.legacyDigest), 'IMMUTABLE_VERSION_CONFLICT')
-            }
-            const currentIds = new Set(checked.rows.map(row => `${row.id}/${row.version}`))
-            const historicalIds = new Set(cached.historyRecords.flatMap(item => item.rows.map(row => `${row.id}/${row.version}`)))
-            const history = [...(cached.history ?? [])]
-            if (cached.rows.some(row => !currentIds.has(`${row.id}/${row.version}`) && !historicalIds.has(`${row.id}/${row.version}`))) {
-              history.push(Object.fromEntries(['sourceFingerprint', 'mirrorId', 'fetchedAt', 'document', 'signature', 'indexDigest'].map(key => [key, cached[key]])))
-            }
-            record.history = history.filter(saved => {
-              const parsed = readIndex(saved.document, { source, mirror: source.mirrors.find(row => row.id === saved.mirrorId), limits: this.limits, policy: this.identityPolicy })
-              return parsed.rows.some(row => !currentIds.has(`${row.id}/${row.version}`))
-            })
-            checked = this.#verify(source, record)
+      // The mirrors are raced, not walked. Three of the four official mirrors
+      // are unreachable from this network, and walking them costs their full
+      // timeouts before the one that works is even asked — measured at 53 s for
+      // an index a race answers in ~9. First success wins, and a mirror that is
+      // slow to fail no longer delays the answer.
+      const attemptMirror = async mirror => {
+        this.#access(source)
+        // The index is the one read that is megabytes rather than kilobytes,
+        // and it carries its own budget: at the artifact timeout a slow-but-
+        // working mirror loses the race to a 2.3 MB uncompressed download and
+        // the whole shelf reports PACKAGE_NOT_FOUND. Compression is requested
+        // here too — the transport already decodes it, and the digest is taken
+        // over the decoded bytes either way.
+        const common = { source, mirror, signal, timeoutMs: this.limits.indexTimeoutMs ?? this.limits.timeoutMs, network: this.network, environment: this.environment, acceptEncoding: 'gzip' }
+        const indexRead = await readBytes(mirror.indexUrl, { ...common, maximum: this.limits.maxIndexBytes })
+        const document = json(indexRead.bytes, this.limits.maxIndexBytes)
+        const signature = mirror.signatureUrl ? (await readBytes(mirror.signatureUrl, { ...common, acceptEncoding: 'identity', maximum: 1024 })).bytes.toString('utf8').trim() : ''
+        const record = { sourceFingerprint: source.fingerprint, mirrorId: mirror.id, fetchedAt: this.clock(), document, signature, indexDigest: objectHash(document) }
+        let checked = this.#verify(source, record)
+        if (cached) {
+          need(Date.parse(checked.generatedAt) >= Date.parse(cached.generatedAt), 'INDEX_ROLLBACK_DENIED')
+          need(checked.generatedAt !== cached.generatedAt || checked.indexDigest === cached.indexDigest, 'INDEX_TIMESTAMP_CONFLICT')
+          for (const row of checked.rows) {
+            const prior = cached.knownVersions.get(`${row.id}/${row.version}`)
+            if (prior) need(prior === (row.artifactDigest ?? row.legacyDigest), 'IMMUTABLE_VERSION_CONFLICT')
           }
-          const cacheBytes = Buffer.from(JSON.stringify(record)); need(cacheBytes.length <= this.limits.maxCacheBytes, 'CACHE_HISTORY_LIMIT')
-          atomic(this.#cachePath(source), cacheBytes)
-          return { source, snapshot: checked, state: 'fresh', attempts: [...attempts, { stage: 'index', mirrorId: mirror.id, code: 'OK', redirects: indexRead.redirects }] }
-        } catch (error) {
-          if (signal?.aborted || error.code === 'CANCELLED') throw error
-          attempts.push({ stage: 'index', mirrorId: mirror.id, code: errorCode(error) })
+          const currentIds = new Set(checked.rows.map(row => `${row.id}/${row.version}`))
+          const historicalIds = new Set(cached.historyRecords.flatMap(item => item.rows.map(row => `${row.id}/${row.version}`)))
+          const history = [...(cached.history ?? [])]
+          if (cached.rows.some(row => !currentIds.has(`${row.id}/${row.version}`) && !historicalIds.has(`${row.id}/${row.version}`))) {
+            history.push(Object.fromEntries(['sourceFingerprint', 'mirrorId', 'fetchedAt', 'document', 'signature', 'indexDigest'].map(key => [key, cached[key]])))
+          }
+          record.history = history.filter(saved => {
+            const parsed = readIndex(saved.document, { source, mirror: source.mirrors.find(row => row.id === saved.mirrorId), limits: this.limits, policy: this.identityPolicy })
+            return parsed.rows.some(row => !currentIds.has(`${row.id}/${row.version}`))
+          })
+          checked = this.#verify(source, record)
         }
+        return { mirror, record, checked, redirects: indexRead.redirects }
+      }
+      // Only the winning mirror is persisted; a loser that finishes later must
+      // not overwrite the winner's cache with a document read microseconds
+      // apart. `Promise.any` gives the first success, and every attempt lands in
+      // `attempts` as it settles — that array is what `status()` reports.
+      const pending = new Set(source.mirrors.map(mirror => mirror.id))
+      const racers = source.mirrors.map(mirror => attemptMirror(mirror).then(value => {
+        pending.delete(mirror.id)
+        return value
+      }, error => {
+        if (signal?.aborted || error.code === 'CANCELLED') throw error
+        pending.delete(mirror.id)
+        attempts.push({ stage: 'index', mirrorId: mirror.id, code: errorCode(error) })
+        throw error
+      }))
+      let won
+      try {
+        won = await Promise.any(racers)
+      } catch {
+        // Every mirror failed (or the caller aborted). The abort is the
+        // caller's answer, not the shelf's; anything else falls through to the
+        // cached snapshot below.
+        if (signal?.aborted) fail('CANCELLED')
+      }
+      /* The winner is in hand while the losers are still running. Their failures
+         are the page's only explanation for a source that felt slow, so give
+         them a bounded moment rather than dropping them silently. A mirror that
+         would burn its whole index budget is reported as abandoned instead of
+         holding a refresh another mirror already answered — and if it does come
+         back later, its own verdict still lands in `attempts`. */
+      if (pending.size > 0) {
+        let timer
+        await Promise.race([Promise.allSettled(racers), new Promise(resolve => { timer = setTimeout(resolve, 1_500); timer.unref?.() })])
+        clearTimeout(timer)
+        for (const id of [...pending]) attempts.push({ stage: 'index', mirrorId: id, code: 'SOURCE_ABANDONED' })
+        pending.clear()
+      }
+      if (won !== undefined) {
+        const cacheBytes = Buffer.from(JSON.stringify(won.record)); need(cacheBytes.length <= this.limits.maxCacheBytes, 'CACHE_HISTORY_LIMIT')
+        atomic(this.#cachePath(source), cacheBytes)
+        attempts.push({ stage: 'index', mirrorId: won.mirror.id, code: 'OK', redirects: won.redirects })
+        return { source, snapshot: won.checked, state: 'fresh', attempts }
       }
       if (cached) { this.#verify(source, cached); return { source, snapshot: cached, state: 'stale', attempts } }
       fail('SOURCE_UNAVAILABLE')
@@ -128,26 +179,36 @@ class SourceCatalog {
       return { source, snapshot: null, state: 'unavailable', attempts: [...attempts, { stage: 'source', code: errorCode(error) }] }
     }
   }
-  async refresh({ force = false, offline = false, signal } = {}) {
+  async refresh({ force = false, offline = false, signal, sourceIds } = {}) {
     need(!this.#closed, 'SOURCES_CLOSED'); need(!this.#refreshing, 'SOURCE_REFRESH_BUSY'); need(typeof force === 'boolean' && typeof offline === 'boolean', 'INVALID_REFRESH_OPTIONS')
+    // A caller that knows which source it needs must not wait on every other
+    // source. The product installs its built-ins from a local bundle at boot; if
+    // that waited for the official index over a slow or blocked network, a host
+    // with no internet would fail to install packages it already has on disk.
+    need(sourceIds === undefined || (Array.isArray(sourceIds) && sourceIds.length > 0 && sourceIds.every(id => typeof id === 'string' && ID.test(id))), 'INVALID_REFRESH_OPTIONS')
     if (signal?.aborted) fail('CANCELLED')
+    const scope = sourceIds === undefined ? this.#sources : this.#sources.filter(source => sourceIds.includes(source.id))
+    need(scope.length > 0, 'INVALID_REFRESH_OPTIONS')
     this.#refreshing = true
     try {
       const staged = new Map(); let next = 0
-      const workers = await Promise.allSettled(Array.from({ length: Math.min(4, this.#sources.length) }, async () => {
-        while (next < this.#sources.length) { const source = this.#sources[next++]; staged.set(source.id, await this.#refreshOne(source, { force, offline, signal })) }
+      const workers = await Promise.allSettled(Array.from({ length: Math.min(4, scope.length) }, async () => {
+        while (next < scope.length) { const source = scope[next++]; staged.set(source.id, await this.#refreshOne(source, { force, offline, signal })) }
       }))
       const failed = workers.find(result => result.status === 'rejected'); if (failed) throw failed.reason
       if (signal?.aborted) fail('CANCELLED')
       need(!this.#closed, 'SOURCES_CLOSED')
-      // Same authority may have multiple transports, but immutable identities cannot disagree.
+      // Sources outside the scope keep whatever state they already had; a scoped
+      // refresh must not silently drop them from the catalogue.
+      const merged = new Map(this.#states)
+      for (const [id, state] of staged) merged.set(id, state)
       const identities = new Map()
-      for (const state of staged.values()) for (const row of state.snapshot?.rows ?? []) {
+      for (const state of merged.values()) for (const row of state.snapshot?.rows ?? []) {
         const name = `${state.source.authority}/${row.id}/${row.version}`, digest = row.artifactDigest ?? row.legacyDigest
         const matches = identities.get(name) ?? []; matches.push({ state, digest }); identities.set(name, matches)
       }
       for (const matches of identities.values()) if (new Set(matches.map(item => item.digest)).size > 1) for (const { state } of matches) { state.state = 'unavailable'; state.snapshot = null; state.attempts.push({ stage: 'authority', code: 'IMMUTABLE_VERSION_CONFLICT' }) }
-      this.#states = staged; this.#generation++
+      this.#states = merged; this.#generation++
       return this.status()
     } finally { this.#refreshing = false }
   }
@@ -185,7 +246,10 @@ class SourceCatalog {
   }
   #public(item) { const { row, source, snapshot } = item; return { qualifiedId: `${source.id}:${row.id}`, id: row.id, version: row.version, format: row.format, nativeSupported: row.nativeSupported, compatibility: row.compatibility, manifest: copy(row.manifest), artifactDigest: row.artifactDigest, ...(row.legacyDigest ? { legacyDigest: row.legacyDigest } : {}), provenance: this.#binding(source, snapshot) } }
   async versions({ id, sourceId, ...options } = {}) {
-    need(typeof id === 'string' && ID.test(id) && (sourceId === undefined || typeof sourceId === 'string' && ID.test(sourceId)), 'INVALID_PACKAGE_ID'); await this.refresh(options)
+    need(typeof id === 'string' && ID.test(id) && (sourceId === undefined || typeof sourceId === 'string' && ID.test(sourceId)), 'INVALID_PACKAGE_ID')
+    // A caller that already knows the source does not need the rest refreshed:
+    // it would only add their latency to the wait.
+    await this.refresh(sourceId === undefined ? options : { ...options, sourceIds: [sourceId] })
     return { items: this.#entries().filter(item => item.row.id === id && (!sourceId || item.source.id === sourceId)).sort((a, b) => b.source.priority - a.source.priority || compareVersions(b.row.version, a.row.version)).map(item => this.#public(item)), ...this.status() }
   }
   async resolve({ id, version, sourceId, artifactDigest, ...options } = {}) {
@@ -210,28 +274,66 @@ class SourceCatalog {
     this.#verify(source, snapshot)
     need(row.format === 'native' && row.nativeSupported, 'UNSUPPORTED_NATIVE_LEGACY_ADAPTER_REQUIRED')
     const mirrors = [...source.mirrors].sort((a, b) => (a.id === snapshot.mirrorId ? -1 : b.id === snapshot.mirrorId ? 1 : 0))
-    let total = 0
-    for (const file of row.files) {
-      if (signal?.aborted) fail('CANCELLED'); this.#stillAuthorized(source, snapshot)
-      const cacheFile = path.join(this.directory, 'artifacts', source.id, row.artifactDigest, ...file.path.split('/'))
-      let bytes, attempts = []
-      try { bytes = readFile(cacheFile, file.bytes); need(bytes.length === file.bytes && sha256(bytes) === file.sha256, 'ARTIFACT_CACHE_DIGEST_MISMATCH') }
-      catch (error) { if (error.code !== 'ENOENT') attempts.push({ stage: 'artifact-cache', code: errorCode(error) }); bytes = null }
-      if (!bytes && !offline) for (const mirror of mirrors) {
+    // An artifact is 9–19 small files and one distant mirror takes seconds per
+    // answer, so walking them one at a time spent ~46s on a 42 KB package — on
+    // the market that is a button that looks stuck. Read a bounded window ahead
+    // instead: the consumer still receives files in index order, and each file
+    // still tries the mirrors in order with the same trace, but the waits
+    // overlap.
+    const controller = new AbortController(), abort = () => controller.abort()
+    if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, { once: true })
+    const active = controller.signal
+    const cachePath = file => path.join(this.directory, 'artifacts', source.id, row.artifactDigest, ...file.path.split('/'))
+    const load = async file => {
+      const attempts = []
+      try { const bytes = readFile(cachePath(file), file.bytes); need(bytes.length === file.bytes && sha256(bytes) === file.sha256, 'ARTIFACT_CACHE_DIGEST_MISMATCH'); return { bytes, attempts } }
+      catch (error) { if (error.code !== 'ENOENT') attempts.push({ stage: 'artifact-cache', code: errorCode(error) }) }
+      if (offline) return { bytes: null, attempts }
+      for (const mirror of mirrors) {
         try {
           this.#stillAuthorized(source, snapshot)
           const url = new URL(file.remotePath, mirror.artifactBaseUrl).href; authorize(url, mirror, source)
-          const fetched = await readBytes(url, { source, mirror, signal, timeoutMs: this.limits.timeoutMs, maximum: file.bytes, network: this.network, environment: this.environment })
+          const fetched = await readBytes(url, { source, mirror, signal: active, timeoutMs: this.limits.timeoutMs, maximum: file.bytes, network: this.network, environment: this.environment })
           need(fetched.bytes.length === file.bytes && sha256(fetched.bytes) === file.sha256, 'ARTIFACT_RESOURCE_DIGEST_MISMATCH')
-          bytes = fetched.bytes; attempts.push({ stage: 'artifact', mirrorId: mirror.id, code: 'OK', redirects: fetched.redirects }); break
-        } catch (error) { if (signal?.aborted || error.code === 'CANCELLED') throw error; attempts.push({ stage: 'artifact', mirrorId: mirror.id, code: errorCode(error) }) }
+          attempts.push({ stage: 'artifact', mirrorId: mirror.id, code: 'OK', redirects: fetched.redirects })
+          return { bytes: fetched.bytes, attempts }
+        } catch (error) {
+          if (active.aborted || error.code === 'CANCELLED') fail('CANCELLED')
+          attempts.push({ stage: 'artifact', mirrorId: mirror.id, code: errorCode(error) })
+        }
       }
-      if (!bytes) { const error = new Error(offline ? 'OFFLINE_ARTIFACT_UNAVAILABLE' : 'ARTIFACT_UNAVAILABLE'); error.code = error.message; error.attempts = attempts; throw error }
-      this.#stillAuthorized(source, snapshot)
-      if (file.path === 'artifact.json') need(stableStringify(json(bytes, this.limits.maxFileBytes)) === stableStringify(row.descriptor), 'ARTIFACT_DESCRIPTOR_LOCK_MISMATCH')
-      total += bytes.length; need(total <= this.limits.maxArtifactBytes, 'ARTIFACT_TOTAL_LIMIT')
-      atomic(cacheFile, bytes)
-      yield { path: file.path, bytes, sha256: file.sha256, expectedBytes: file.bytes, provenance: { ...this.#binding(source, snapshot), attempts } }
+      return { bytes: null, attempts }
+    }
+    /* Prefetch settles instead of rejecting: a window read that nobody consumes
+       because the consumer stopped must not surface as an unhandled rejection. */
+    const ahead = new Map()
+    const start = index => {
+      if (index >= row.files.length || ahead.has(index)) return
+      ahead.set(index, load(row.files[index]).then(value => ({ value }), error => ({ error })))
+    }
+    const lookahead = Math.min(16, row.files.length)
+    for (let index = 0; index < lookahead; index++) start(index)
+    try {
+      let total = 0
+      for (let index = 0; index < row.files.length; index++) {
+        if (active.aborted) fail('CANCELLED')
+        this.#stillAuthorized(source, snapshot)
+        start(index + lookahead)
+        const settled = await ahead.get(index)
+        ahead.delete(index)
+        if (settled.error !== undefined) throw settled.error
+        const { bytes, attempts } = settled.value
+        if (!bytes) { const error = new Error(offline ? 'OFFLINE_ARTIFACT_UNAVAILABLE' : 'ARTIFACT_UNAVAILABLE'); error.code = error.message; error.attempts = attempts; throw error }
+        const file = row.files[index]
+        if (file.path === 'artifact.json') need(stableStringify(json(bytes, this.limits.maxFileBytes)) === stableStringify(row.descriptor), 'ARTIFACT_DESCRIPTOR_LOCK_MISMATCH')
+        total += bytes.length; need(total <= this.limits.maxArtifactBytes, 'ARTIFACT_TOTAL_LIMIT')
+        atomic(cachePath(file), bytes)
+        yield { path: file.path, bytes, sha256: file.sha256, expectedBytes: file.bytes, provenance: { ...this.#binding(source, snapshot), attempts } }
+      }
+    } finally {
+      abort(); signal?.removeEventListener('abort', abort)
+      await Promise.allSettled([...ahead.values()])
+      ahead.clear()
     }
   }
   setGrant(grant) { const checked = parseGrant(grant); need(this.#sources.some(source => source.id === checked.sourceId), 'SOURCE_NOT_FOUND'); this.#grants.set(checked.sourceId, checked); this.#generation++; return this.status() }

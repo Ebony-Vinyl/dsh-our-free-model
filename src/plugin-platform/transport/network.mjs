@@ -118,7 +118,7 @@ export async function openResponse(target, { method, headers, body, network, env
       session.on('error', () => {})
       responseHeaders = await new Promise((resolve, reject) => {
         session.once('error', reject)
-        outgoing = session.request({ ...headers, ':method': method, ':path': `${target.pathname}${target.search}`, ':authority': target.host, 'accept-encoding': 'identity' })
+        outgoing = session.request({ ...headers, ':method': method, ':path': `${target.pathname}${target.search}`, ':authority': target.host, 'accept-encoding': headers['accept-encoding'] ?? 'identity' })
         outgoing.once('response', resolve); outgoing.once('error', reject)
         outgoing.once('close', () => reject(new Error('HTTP2_CLOSED_BEFORE_HEADERS')))
         if (signal.aborted) { outgoing.destroy(safeError(null, signal)); return }
@@ -130,7 +130,7 @@ export async function openResponse(target, { method, headers, body, network, env
     } else {
       agent = new http.Agent({ keepAlive: false }); agent.createConnection = () => socket
     incoming = await new Promise((resolve, reject) => {
-      outgoing = http.request({ method, path: `${target.pathname}${target.search}`, headers: { ...headers, host: target.host, 'accept-encoding': 'identity' }, agent })
+      outgoing = http.request({ method, path: `${target.pathname}${target.search}`, headers: { ...headers, host: target.host, 'accept-encoding': headers['accept-encoding'] ?? 'identity' }, agent })
       outgoing.once('response', resolve); outgoing.once('error', reject)
       if (signal.aborted) { outgoing.destroy(safeError(null, signal)); return }
       outgoing.end(body)

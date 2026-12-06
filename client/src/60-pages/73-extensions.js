@@ -1,6 +1,9 @@
     function ExtensionsPage({ t, onChanged }) {
       const [state, setState] = useState({ status: 'loading' })
       const [busyId, setBusyId] = useState('')
+      /* 安装是一次下载：只转圈的按钮说不清是在干活还是卡住了，所以把已经等了
+         多久说出来。只有真的有操作在跑时才起这个每秒一次的计时。 */
+      const [busySeconds, setBusySeconds] = useState(0)
       const [detail, setDetail] = useState(undefined)
       const [tab, setTab] = useState('discover')
       const [query, setQuery] = useState('')
@@ -19,13 +22,15 @@
       const [selfTests, setSelfTests] = useState({})
       const searchRef = useRef(null)
       const requestOwner = useRef(null)
-      const load = useCallback(() => {
+      const load = useCallback(({ silent = false } = {}) => {
         const owner = requestOwner.current
         if (owner === null || !owner.isActive()) return
         const request = owner.get()
         /* Re-reads keep the previous payload so a refresh (or the read after an
-           install) does not blank the page out mid-flight. */
-        setState(current => ({ ...current, status: 'loading' }))
+           install) does not blank the page out mid-flight. A poll does not even
+           mark the page busy: it re-reads behind a store that is still opening,
+           and the shelf already on screen stays there. */
+        if (!silent) setState(current => ({ ...current, status: 'loading' }))
         return request.promise
           .then(payload => {
             if (request.isCurrent()) setState(current => request.isCurrent() ? { status: 'ready', ...payload } : current)
@@ -40,6 +45,26 @@
         void load()
         return () => { owner.dispose(); if (requestOwner.current === owner) requestOwner.current = null }
       }, [load])
+      /* The store builds its built-ins on first boot, and `/extensions` answers
+         `native.starting` while that runs. A page that only re-read on a manual
+         click sat on "启动中，请稍后刷新" forever — the shelf never told it to
+         look again. Poll while the store says it is starting, quietly, and stop
+         the moment it answers.
+         The window is three minutes, not one: a cold boot was measured at 33s
+         on the reporting machine and a slower one pays more, and giving up at
+         60s is exactly how the page came to sit on "启动中" until a reload. */
+      const nativePoll = useRef(0)
+      useEffect(() => {
+        if (state.native?.starting !== true) { nativePoll.current = 0; return }
+        if (nativePoll.current >= 90) return
+        const timer = setTimeout(() => {
+          nativePoll.current += 1
+          void load({ silent: true })
+        }, 2_000)
+        return () => clearTimeout(timer)
+        /* `state` identity is the re-run trigger: a silent read replaces the
+           object, so the next poll is scheduled only after this one landed. */
+      }, [state, load])
       /* `/` focuses the search box — the marketplace's first gesture is search,
          and the pointer should not be required for it. */
       useEffect(() => {
@@ -82,6 +107,14 @@
           throw error
         } finally { if (mutation.isCurrent()) setBusyId('') }
       }
+      /* A write that is allowed to take a minute has to say so; the install
+         label reads the elapsed seconds this counter publishes. */
+      useEffect(() => {
+        if (busyId === '') { setBusySeconds(0); return }
+        const started = Date.now()
+        const timer = setInterval(() => setBusySeconds(Math.floor((Date.now() - started) / 1_000)), 1_000)
+        return () => clearInterval(timer)
+      }, [busyId])
       const installFromDetail = async id => {
         const owner = requestOwner.current
         try { await act('/extensions/install', { id }); if (owner?.isActive()) setDetail(undefined) } catch { /* the toast already said why */ }
@@ -89,6 +122,24 @@
       const installed = state.installed ?? []
       const registry = state.registry
       const registryById = new Map((registry?.plugins ?? []).map(plugin => [plugin.id, plugin]))
+      /* The native installation store's roster, as `/extensions` reports it.
+         `undefined` when the server did not send one (older host, or a failed
+         read) — never default it to an empty list, or a mounted store would look
+         like an unmounted one and every native card would grey out. */
+      const nativeStore = state.native
+      /* A native install lands in the store, not the VM lock, so the Installed
+         tab — which reads that lock — never listed one. Merge the store's roster
+         in: a package the user just installed has to appear where they look for
+         it. The registry row supplies the display fields the lock would have
+         carried; the store supplies the version and enabled bit it owns. */
+      const nativeInstalledRows = nativeStore?.available === true
+        ? (nativeStore.packages ?? []).filter(row => !installed.some(record => record.id === row.id)).map(row => ({
+          ...(registryById.get(row.id) ?? { id: row.id, name: row.id, description: '' }),
+          id: row.id, version: row.version, enabled: row.enabled === true,
+          installedAt: '', nativeOwned: true,
+        }))
+        : []
+      const installedWithNative = [...installed, ...nativeInstalledRows]
       const needle = query.trim().toLowerCase()
       const discover = (registry?.plugins ?? []).filter(plugin => {
         if (typeFilter !== 'all' && plugin.type !== typeFilter) return false
@@ -104,8 +155,8 @@
       const channelCount = indexRows.filter(plugin => plugin.type === 'channel').length
       /* magpie's Installed tab: what is outdated floats to the top with a count
          and an "update all" beside it, so a stale shelf never hides. */
-      const updates = installed.filter(record => registryById.get(record.id)?.updateAvailable === true)
-      const installedSorted = [...installed].sort((a, b) => {
+      const updates = installedWithNative.filter(record => registryById.get(record.id)?.updateAvailable === true)
+      const installedSorted = [...installedWithNative].sort((a, b) => {
         const ua = registryById.get(a.id)?.updateAvailable === true ? 0 : 1
         const ub = registryById.get(b.id)?.updateAvailable === true ? 0 : 1
         if (ua !== ub) return ua - ub
@@ -230,7 +281,14 @@
         } finally { if (mutation.isCurrent() && mutation.finish()) void load() }
       }
       const cardFor = (plugin, index = 0, filterable = false) => {
-        const record = installed.find(row => row.id === plugin.id)
+        /* A native row's installed state lives in the store roster, not the VM
+           install lock — reading only the lock left every native card offering
+           安装 after it had installed. `undefined` when no store is mounted,
+           which is a different thing from "not installed". */
+        const nativeInstalled = nativeStore?.available === true
+          ? nativeStore.packages?.find(row => row.id === plugin.id)
+          : undefined
+        const record = installed.find(row => row.id === plugin.id) ?? nativeInstalled
         const busy = busyId === plugin.id
         const modelCount = plugin.models?.length ?? plugin.modelCount
         const hasCover = plugin.cover !== null && plugin.cover !== undefined
@@ -243,8 +301,28 @@
               plugin.updateAvailable === true ? h('span', { className: 'ofm_hottag' }, t('ext.updateAvailable')) : null),
             h('div', { className: 'ofm_id' }, `${plugin.id} · v${plugin.version} · ${plugin.author || '—'}`)))
         const blurb = h('p', { className: 'ofm_note ofm_extblurb' }, plugin.summary || plugin.description || '')
-        const hostGate = plugin.installable === false
-        const hostHint = t('ext.requiresHost').replace('{v}', plugin.minHost ?? '')
+        /* Two install paths, one button: a native row installs through the
+           plugin-platform store, so the button may only be offered once that
+           store is actually mounted. Without one every call returns
+           NATIVE_CANDIDATE_NOT_ENABLED, and offering the button would be the same
+           lie as before.
+
+           "The store is not ready" and "this package is not installed" are two
+           different facts: an uninstalled native row is absent from the roster
+           by design, so gating on the package's absence greyed out every native
+           card forever. Gate on the store, and only say "starting" while it says
+           so. */
+        const nativeRow = plugin.nativeArtifact !== undefined
+        const nativeStoreReady = nativeStore?.available === true
+        const nativeStoreStarting = nativeRow && !nativeStoreReady && nativeStore?.starting === true
+        const nativeStoreBroken = nativeRow && !nativeStoreReady && !nativeStoreStarting
+        const nativePending = nativeStoreStarting
+        const hostGate = plugin.installable === false || nativePending || nativeStoreBroken
+        const hostHint = nativeStoreStarting
+          ? t('ext.nativeInstallPending')
+          : nativeStoreBroken
+            ? t('ext.nativeStoreUnavailable').replace('{code}', nativeStore?.error ?? 'NATIVE_STATUS_UNAVAILABLE')
+            : t('ext.requiresHost').replace('{v}', plugin.minHost ?? '')
         const tagRow = h('div', { className: 'ofm_tags' },
           h('span', { className: 'ofm_chantag' }, plugin.type === 'channel' ? t('ext.channel') : t('ext.enhancement')),
           /* A silent lane takeover (kilo-free → the built-in Kilo) must be visible
@@ -258,7 +336,7 @@
           kind: 'primary', disabled: busy || hostGate, busy,
           title: hostGate ? hostHint : undefined,
           onClick: () => act('/extensions/install', { id: plugin.id }),
-        }, busy ? t('ext.installing') : label)
+        }, busy ? (busySeconds > 0 ? t('ext.installingFor').replace('{n}', String(busySeconds)) : t('ext.installing')) : label)
         const action = record === undefined
           ? hostGate
             ? h('span', { className: 'ofm_badge throttled', title: hostHint }, hostHint)
@@ -276,7 +354,11 @@
           }, h(ExtensionCover, { plugin }), head, blurb, tagRow, actions)
         }
         const fields = []
-        for (const field of record.config) {
+        /* A native store record carries only `{id, version, enabled}` — the
+           configuration form is the VM installer's surface and the store has no
+           equivalent yet. Reading `.config` off it threw, and the throw took the
+           whole page down with it (a blank panel, not a missing form). */
+        for (const field of record.config ?? []) {
           if (field.type === 'toggle') {
             fields.push(h('div', { className: 'ofm_row', key: field.key, style: { gap: 8 } },
               h('span', { className: 'ofm_note', style: { minWidth: 90 } }, field.label),
@@ -315,8 +397,8 @@
               })))
           }
         }
-        for (const key of record.permissions.secrets) {
-          const hint = record.secrets.find(row => row.key === key)?.hint ?? ''
+        for (const key of record.permissions?.secrets ?? []) {
+          const hint = (record.secrets ?? []).find(row => row.key === key)?.hint ?? ''
           fields.push(h('div', { className: 'ofm_row', key, style: { gap: 8 } },
             h('span', { className: 'ofm_note', style: { minWidth: 90 } }, key),
             h('input', {
@@ -441,7 +523,10 @@
                 onChange: event => { const file = event.target.files?.[0]; if (file !== undefined) void importShelf(file); event.target.value = '' },
               }),
               h(Button, { disabled: busyId !== '' }, t('ext.importShelf')))),
-          installed.length === 0 ? h('p', { className: 'ofm_note' }, t('ext.installedEmpty'))
+          /* The grid maps the merged roster, so the empty state has to read the
+             same list: a store-owned package is installed even though the VM
+             lock is empty, and "nothing installed yet" beside it would be a lie. */
+          installedWithNative.length === 0 ? h('p', { className: 'ofm_note' }, t('ext.installedEmpty'))
             : h('div', { className: 'ofm_grid ofm_extgrid' }, installedSorted.map((record, index) => cardFor({
               ...record, summary: record.description,
               tags: registryById.get(record.id)?.tags ?? [],
@@ -470,7 +555,7 @@
             : null,
           h('div', { className: 'ofm_row' },
             h('a', { className: 'ofm_linkbtn', href: `https://github.com/${'Ebony-Vinyl'}/ofm-extensions`, target: '_blank', rel: 'noopener noreferrer' }, t('ext.openRepo')))),
-        detail !== undefined ? h(ExtensionDetail, { t, detail, busy: busyId === detail.id, onInstall: installFromDetail, onClose: () => setDetail(undefined) }) : null)
+        detail !== undefined ? h(ExtensionDetail, { t, detail, busy: busyId === detail.id, busySeconds, onInstall: installFromDetail, onClose: () => setDetail(undefined) }) : null)
     }
 
     /* A type-tinted letter avatar stands in for the manifest's (still optional)
@@ -504,7 +589,7 @@
        announcement modals: page containers are z-index:1 stacking contexts
        while the nav card is z-index:30, so an inline fixed scrim would slide
        under the nav card and get clipped in the desktop host. */
-    function ExtensionDetail({ t, detail, busy, onInstall, onClose }) {
+    function ExtensionDetail({ t, detail, busy, busySeconds = 0, onInstall, onClose }) {
       const host = useMemo(() => {
         const node = document.createElement('div')
         node.setAttribute('data-ofm-extension-detail-root', 'true')
@@ -581,7 +666,7 @@
             canAcquire ? h(Button, {
               kind: 'primary', disabled: busy === true, busy: busy === true,
               onClick: () => onInstall?.(detail.id),
-            }, busy === true ? t('ext.installing') : detail.installed === true ? t('ext.update') : t('ext.install')) : null,
+            }, busy === true ? (busySeconds > 0 ? t('ext.installingFor').replace('{n}', String(busySeconds)) : t('ext.installing')) : detail.installed === true ? t('ext.update') : t('ext.install')) : null,
             h(Button, { onClick: onClose }, t('ext.close'))))), host)
     }
 

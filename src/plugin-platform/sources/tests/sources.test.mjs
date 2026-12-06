@@ -162,6 +162,43 @@ test('a mirror that accepts TCP but stalls the TLS handshake costs one timeout, 
   assert.ok(Date.now() - started < 10000, 'the stalled mirror must not hold the refresh open')
 })
 
+test('artifact files are read a window ahead instead of one request after another', { timeout: 20000 }, async t => {
+  const h = await fixture(t)
+  /* One file per request, and every request waits until the window is as full
+     as it will get. A reader that went file by file would only ever hold one
+     request open, so `peak` is the whole assertion — and a 1.5s safety release
+     keeps the wrong implementation failing loudly instead of hanging. */
+  let open = 0, peak = 0, released = false
+  const waiters = []
+  const release = () => { released = true; for (const done of waiters.splice(0)) done() }
+  const safety = setTimeout(release, 1500); safety.unref()
+  const server = http.createServer(async (request, response) => {
+    const url = new URL(request.url, 'http://fixture.invalid')
+    if (url.pathname === '/window/index.json') { response.end(Buffer.from(JSON.stringify(h.document))); return }
+    if (url.pathname === '/window/index.sig') { response.end(Buffer.from(h.sign(h.document))); return }
+    const match = /^\/window\/artifacts\/(.+)$/.exec(url.pathname)
+    if (match !== null) {
+      open += 1; peak = Math.max(peak, open)
+      await new Promise(done => { if (released) { done(); return } waiters.push(done); if (open >= 4) release() })
+      open -= 1
+      const file = path.resolve(h.artifactsRoot, ...match[1].split('/')), relative = path.relative(h.artifactsRoot, file)
+      if (relative && !relative.startsWith('..') && !path.isAbsolute(relative) && fs.existsSync(file) && fs.statSync(file).isFile()) { response.end(fs.readFileSync(file)); return }
+    }
+    response.writeHead(404); response.end()
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve) }))
+  const base = `http://127.0.0.1:${server.address().port}`
+  const mirror = { id: 'mirror-one', indexUrl: `${base}/window/index.json`, signatureUrl: `${base}/window/index.sig`, artifactBaseUrl: `${base}/window/artifacts/`, allowedUrls: [`${base}/window/`] }
+  const catalog = await openSources({ directory: path.join(h.root, 'window-cache'), sources: [{ ...h.source, mirrors: [mirror] }], trust: h.trust, grants: h.grants, network: { proxy: null }, environment: {}, limits: { timeoutMs: 5000 } })
+  t.after(() => catalog.close())
+  const files = await collect(catalog, await catalog.resolve({ id: 'fixture-package' }))
+  clearTimeout(safety)
+  const expected = h.document.packages[0].versions[0].artifactDescriptor.files?.length
+  assert.ok(files.length > 4, `fixture should describe more than four files, saw ${files.length}`)
+  assert.ok(peak >= 4, `artifact reads never overlapped (peak ${peak} of ${files.length}${expected === undefined ? '' : `/${expected}`})`)
+})
+
 test('independent source failures are isolated and same package names require source-qualified selection', { timeout: 15000 }, async t => {
   const h = await fixture(t), second = { ...h.source, id: 'other-source', authority: 'other-authority', priority: 50, mirrors: [h.mirror('two')] }
   const dead = { ...h.source, id: 'dead-source', authority: 'dead-authority' }

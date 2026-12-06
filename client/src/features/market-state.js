@@ -59,9 +59,25 @@
         id = payload.record.id
         patch = { enabled: payload.record.enabled === true, state: payload.record.state }
       }
-      if (patch === undefined || next.registry === null || next.registry === undefined) return next
+      /* A native row's card is built from the store roster, not from the VM
+         install lock this patch writes. Without the roster update a card keeps
+         offering 安装 after install, and keeps reading 已安装 after uninstall,
+         until the next full read lands. */
+      let updated = next
+      if (payload?.nativeInstall === true && payload?.record !== undefined) {
+        const packages = next.native?.available === true ? (next.native.packages ?? []) : []
+        const row = { id: payload.record.id, version: payload.record.version, enabled: payload.record.enabled === true }
+        updated = { ...next, native: { ...next.native, available: true, packages: packages.some(item => item.id === row.id)
+          ? packages.map(item => item.id === row.id ? row : item)
+          : [...packages, row] } }
+      } else if (payload?.nativeUninstall === true && typeof id === 'string' && next.native?.available === true) {
+        updated = { ...next, native: { ...next.native, packages: (next.native.packages ?? []).filter(row => row.id !== id) } }
+      } else if (payload?.nativeToggle === true && payload?.record !== undefined && next.native?.available === true) {
+        updated = { ...next, native: { ...next.native, packages: (next.native.packages ?? []).map(row => row.id === payload.record.id ? { ...row, enabled: payload.record.enabled === true } : row) } }
+      }
+      if (patch === undefined || updated.registry === null || updated.registry === undefined) return updated
       return {
-        ...next,
-        registry: { ...next.registry, plugins: next.registry.plugins.map(row => row.id === id ? { ...row, ...patch } : row) },
+        ...updated,
+        registry: { ...updated.registry, plugins: updated.registry.plugins.map(row => row.id === id ? { ...row, ...patch } : row) },
       }
     }

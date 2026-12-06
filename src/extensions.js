@@ -171,7 +171,7 @@ export function verifyRegistrySignature(registry, signatureBase64, publicKeyBase
 }
 
 /** Validate the registry document's entries; drops malformed ones silently. */
-export function parseRegistry(payload, { registryUrl = process.env.OFM_EXTENSIONS_REGISTRY ?? registrySources()[0], artifactBaseUrl = new URL('./artifacts/', registryUrl).href } = {}) {
+export function parseRegistry(payload, { registryUrl = process.env.OFM_EXTENSIONS_REGISTRY ?? registrySources()[0], artifactBaseUrl = new URL('./artifacts/', registryUrl).href, host = {} } = {}) {
   if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('registry document must be a JSON object')
   if (payload.format === 'ofm-native-registry/1') {
     // Use the native source authority's descriptor/runtime/SDK digest checks.
@@ -186,7 +186,11 @@ export function parseRegistry(payload, { registryUrl = process.env.OFM_EXTENSION
         if (!url || !hostAllowed(url)) throw new Error('native artifact URL is not an accepted mirror')
         return { path: file.path.replace(/^files\//, ''), url, size: file.bytes, sha256: file.sha256 }
       })
-      const manifest = parsePluginManifest(row.manifest)
+      // The host capabilities decide `apiCompatible`, which is what the market's
+      // install button gates on. Parsing without them negotiated against an empty
+      // host, so every native row came back apiCompatible:false and the whole
+      // shelf was visible but uninstallable.
+      const manifest = parsePluginManifest(row.manifest, { source: 'registry', host })
       const primary = files.find(file => file.path === manifest.main) ?? files[0]
       const version = { version: row.version, manifest, files, url: primary.url, size: row.totalBytes, sha256: row.artifactDigest,
         artifactDigest: row.artifactDigest, runtimeContentSha256: row.runtimeContentSha256, publishedAt: '' }
@@ -1300,7 +1304,7 @@ export function createExtensionRuntime({
     if (bundledRegistry !== undefined) return bundledRegistry
     try {
       const payload = REGISTRY_FALLBACK
-      bundledRegistry = { payload, view: parseRegistry(payload) }
+      bundledRegistry = { payload, view: parseRegistry(payload, { host: { hostVersion, ...(nativeHost ?? {}) } }) }
     } catch {
       bundledRegistry = null
     }
@@ -1326,31 +1330,39 @@ export function createExtensionRuntime({
   /** One pass over the mirror list, first alive wins. */
   async function readRegistry(cached) {
     const errors = []
-    for (const source of registrySources()) {
-      try {
-        const [registryResponse, signatureResponse] = await Promise.all([
-          fetch(source, { redirect: 'error', signal: AbortSignal.timeout(10_000) }),
-          fetch(signatureUrlFor(source), { redirect: 'error', signal: AbortSignal.timeout(10_000) }),
-        ])
-        if (!registryResponse.ok) throw new Error(`HTTP ${registryResponse.status}`)
-        const text = await registryResponse.text()
-        if (text.length > REGISTRY_MAX_BYTES) throw new Error(`the registry is ${text.length} bytes; the limit is ${REGISTRY_MAX_BYTES}`)
-        const payload = JSON.parse(text)
-        const signature = (await signatureResponse.text()).trim()
-        const publicKey = process.env.OFM_EXTENSIONS_PUBLIC_KEY ?? PINNED_EXTENSIONS_PUBLIC_KEY
-        const allowUnsigned = process.env.OFM_EXTENSIONS_ALLOW_UNSIGNED === '1' && process.env.OFM_EXTENSIONS_REGISTRY !== undefined
-        if (!allowUnsigned && !verifyRegistrySignature(payload, signature, publicKey)) {
-          throw new Error('the registry failed its signature check')
-        }
-        const view = parseRegistry(payload, { registryUrl: source })
-        if (view.plugins.length === 0) throw new Error('the registry carries no readable entries')
-        registryCache = { fetchedAt: Date.now(), source, registry: payload, signature, view }
-        writeJson(registryCachePath, registryCache)
-        registryFailure = ''
-        return view
-      } catch (error) {
-        errors.push(`${new URL(source).hostname}: ${String(error?.message ?? error).slice(0, 120)}`)
+    // The mirrors are raced, not walked. Eight serial attempts at a ten-second
+    // timeout is eighty seconds of a page that has nothing to show, and a
+    // blocked network makes every one of them time out. Racing them costs the
+    // slowest attempt at most, and the first success is the answer either way.
+    const attempt = async source => {
+      const [registryResponse, signatureResponse] = await Promise.all([
+        fetch(source, { redirect: 'error', signal: AbortSignal.timeout(10_000) }),
+        fetch(signatureUrlFor(source), { redirect: 'error', signal: AbortSignal.timeout(10_000) }),
+      ])
+      if (!registryResponse.ok) throw new Error(`HTTP ${registryResponse.status}`)
+      const text = await registryResponse.text()
+      if (text.length > REGISTRY_MAX_BYTES) throw new Error(`the registry is ${text.length} bytes; the limit is ${REGISTRY_MAX_BYTES}`)
+      const payload = JSON.parse(text)
+      const signature = (await signatureResponse.text()).trim()
+      const publicKey = process.env.OFM_EXTENSIONS_PUBLIC_KEY ?? PINNED_EXTENSIONS_PUBLIC_KEY
+      const allowUnsigned = process.env.OFM_EXTENSIONS_ALLOW_UNSIGNED === '1' && process.env.OFM_EXTENSIONS_REGISTRY !== undefined
+      if (!allowUnsigned && !verifyRegistrySignature(payload, signature, publicKey)) {
+        throw new Error('the registry failed its signature check')
       }
+      const view = parseRegistry(payload, { registryUrl: source, host: { hostVersion, ...(nativeHost ?? {}) } })
+      if (view.plugins.length === 0) throw new Error('the registry carries no readable entries')
+      return { source, payload, signature, view }
+    }
+    const settled = await Promise.allSettled(registrySources().map(source => attempt(source).then(
+      result => result,
+      error => { errors.push(`${new URL(source).hostname}: ${String(error?.message ?? error).slice(0, 120)}`); throw error },
+    )))
+    const won = settled.find(result => result.status === 'fulfilled')
+    if (won !== undefined) {
+      registryCache = { fetchedAt: Date.now(), source: won.value.source, registry: won.value.payload, signature: won.value.signature, view: won.value.view }
+      writeJson(registryCachePath, registryCache)
+      registryFailure = ''
+      return won.value.view
     }
     registryFailure = errors.join('; ')
     if (cached !== null && (Array.isArray(cached.registry?.plugins) || cached.registry?.format === 'ofm-native-registry/1')) {
@@ -1948,6 +1960,15 @@ export function createExtensionRuntime({
           updateAvailable: installed !== undefined && !installed.pinnedVersion && compareVersions(installed.manifest.version, entry.manifest.version) < 0,
           pinnedVersion: installed?.pinnedVersion,
           versions: signedVersions(entry),
+          // Native rows install through the plugin-platform store, not the
+          // legacy VM installer. The page has to be able to tell the two apart,
+          // or it sends a native row to `/extensions/install`, which rejects its
+          // relative imports with "only ofm:sdk is available". `nativeArtifact`
+          // is that marker; `artifactDigest` is what `packages.plan` pins the
+          // install to, so the store installs exactly the bytes the signed index
+          // described.
+          nativeArtifact: entry.nativeArtifact,
+          artifactDigest: entry.artifactDigest,
           // The install button's gate: host floor and plugin API range.
           installable: compareVersions(hostVersion, entry.manifest.minHost) >= 0 && entry.manifest.apiCompatible !== false,
           state: pending.get(entry.manifest.id) !== undefined ? 'pending' : (processes.get(entry.manifest.id)?.state ?? 'stopped'),

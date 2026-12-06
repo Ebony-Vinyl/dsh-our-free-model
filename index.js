@@ -68,6 +68,7 @@ import { isSubscriptionEntry } from './src/subscription-adapter.js'
 import { createMagpieEngine, findAgentCli } from './src/magpie-engine.js'
 import { createExtensionRuntime } from './src/extensions.js'
 import { resolveProductionMode } from './src/plugin-platform/production-config.mjs'
+import { nativeMarketStatus, nativeMarketRow, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from './src/native-market.js'
 import {
   CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
   createNativeProductModels, createUsageReadModel, createOptionalWorkbench, workbenchHttpFailure,
@@ -179,13 +180,34 @@ export function apply(ctx, config) {
   const home = resolveDshHome()
   const nativeCandidateOptions = config?.nativeCandidate
   const productionMode = resolveProductionMode({ nativeCandidate: nativeCandidateOptions, env: process.env })
+  // `auto` builds the candidate from the shipped bundle. That build reads and
+  // verifies every built-in artifact: seconds on a warm cache, tens of seconds
+  // cold, and it can fail outright. Returning it made the whole plugin wait for
+  // it — no routes existed during that window, so every settings call read the
+  // host's `not found`, and a failed build took the entire plugin down with it.
+  // The candidate therefore resolves in the background: `deps.nativeCandidate`
+  // is already a promise every caller awaits (`nativeMarketStatus` reports
+  // `starting` until it lands), so only the store's own consumers wait.
+  //
+  // A source build still resolves before mounting: its candidate carries a
+  // snapshot the extension runtime has to restore during construction, so it
+  // cannot be handed over later. Only the shipped-bundle path — the one every
+  // install takes — is deferred.
   if (productionMode.enabled) {
-    const productDataDir = path.resolve(home, DATA_DIR_NAME), nativeDirectory = path.join(productDataDir, 'native-product')
-    return createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger }).then(candidate => apply(ctx, { ...config, nativeCandidate: { ...candidate, dataDir: nativeDirectory }, nativeProductDataDir: productDataDir }))
+    // A source build resolves before mounting: its candidate carries a snapshot
+    // the extension runtime restores during construction, so it cannot be
+    // handed over later. Only the shipped bundle is deferred below.
+    if (productionMode.candidateOptions.extensionsRoot !== undefined) {
+      const productDataDir = path.resolve(home, DATA_DIR_NAME), nativeDirectory = path.join(productDataDir, 'native-product')
+      return createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger }).then(candidate => apply(ctx, { ...config, nativeCandidate: { ...candidate, dataDir: nativeDirectory }, nativeProductDataDir: productDataDir }))
+    }
   }
-  if (nativeCandidateOptions && (typeof nativeCandidateOptions.dataDir !== 'string' || !path.isAbsolute(nativeCandidateOptions.dataDir))) throw new TypeError('native candidate requires an absolute isolated dataDir')
-  const dataDir = config?.nativeProductDataDir ?? (nativeCandidateOptions ? nativeCandidateOptions.dataDir : path.resolve(home, DATA_DIR_NAME))
-  if (nativeCandidateOptions) prepareCandidateDirectory(nativeCandidateOptions.dataDir, nativeCandidateOptions)
+  const explicitCandidate = productionMode.enabled ? undefined : nativeCandidateOptions
+  if (explicitCandidate && (typeof explicitCandidate.dataDir !== 'string' || !path.isAbsolute(explicitCandidate.dataDir))) throw new TypeError('native candidate requires an absolute isolated dataDir')
+  const productDataDir = productionMode.enabled ? path.resolve(home, DATA_DIR_NAME) : undefined
+  const nativeDirectory = productionMode.enabled ? path.join(productDataDir, 'native-product') : explicitCandidate?.dataDir
+  const dataDir = config?.nativeProductDataDir ?? (productionMode.enabled ? productDataDir : (explicitCandidate ? explicitCandidate.dataDir : path.resolve(home, DATA_DIR_NAME)))
+  if (explicitCandidate) prepareCandidateDirectory(explicitCandidate.dataDir, explicitCandidate)
   fs.mkdirSync(dataDir, { recursive: true })
   const packageVersion = version
 
@@ -207,7 +229,14 @@ export function apply(ctx, config) {
   globalThis[Symbol.for('our-free-model.generation')] = generation
 
   const stores = createRuntimeStores({ dataDir, logger })
-  nativeCandidateOptions?.bindUsageReadModel?.(createUsageReadModel({ stats: stores.stats, catalog: () => modelRuntime.catalog }))
+  // The candidate's own options, resolved off the boot path for `auto`: the
+  // shipped bundle has to be read and every built-in verified before the store
+  // can open, and doing that inline kept the plugin's routes unregistered for
+  // the whole build. An explicit candidate arrives already resolved.
+  const candidateOptions = productionMode.enabled
+    ? createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger })
+      .then(options => { prepareCandidateDirectory(nativeDirectory, options); return { ...options, dataDir: nativeDirectory } })
+    : (explicitCandidate !== undefined ? Promise.resolve(explicitCandidate) : undefined)
   const { settings, stats, availability } = stores
 
   // Manual and package-manager installs bypass the in-app upgrade callback.
@@ -532,7 +561,7 @@ export function apply(ctx, config) {
     dataDir,
     logger,
     hostVersion: packageVersion,
-    ...(nativeCandidateOptions ? { nativeHost: CANDIDATE_CAPABILITIES, ...(nativeCandidateOptions.snapshot ? { nativeSnapshot: nativeCandidateOptions.snapshot } : {}) } : {}),
+    ...(candidateOptions !== undefined ? { nativeHost: CANDIDATE_CAPABILITIES, ...(explicitCandidate?.snapshot ? { nativeSnapshot: explicitCandidate.snapshot } : {}) } : {}),
     onCatalogChanged: () => {
       if (disposed) return
       try { modelRuntime.syncExtensionCatalog() } catch { /* the runtime may not exist yet during boot */ }
@@ -542,9 +571,21 @@ export function apply(ctx, config) {
   // client renders channel/enhancement contributions; page contributions are
   // a desktop-console surface.
   for (const descriptor of builtinDescriptors()) extensions.registerBuiltin(descriptor)
-  const nativeCandidateReady = nativeCandidateOptions ? openCandidateHost({ directory: nativeCandidateOptions.dataDir, options: nativeCandidateOptions, extensions, ready: extensions.init(), hostVersion: packageVersion }) : undefined
+  // One init for both the store and the extension mount: `openCandidateHost`
+  // awaits it before touching the runtime, and the mount loop below starts the
+  // installed plugins from the same promise. Calling `extensions.init()` twice
+  // would remount every worker.
+  const extensionsReady = extensions.init()
+  let candidatePurpose
+  const nativeCandidateReady = candidateOptions === undefined ? undefined : candidateOptions.then(options => {
+    candidatePurpose = options.purpose
+    // Bound before the store opens: its provider surfaces read usage through
+    // this port from their first request.
+    options.bindUsageReadModel?.(createUsageReadModel({ stats: stores.stats, catalog: () => modelRuntime.catalog }))
+    return openCandidateHost({ directory: options.dataDir, options, extensions, ready: extensionsReady, hostVersion: packageVersion })
+  })
   nativeCandidateReady?.then(async candidate => {
-    if (nativeCandidateOptions.purpose !== 'product' || disposed) return
+    if (candidatePurpose !== 'product' || disposed) return
     // Scopes come from the live runtime, not a boot-time snapshot: installing or
     // disabling a package through the store changes the provider set while the
     // process is up, and the catalog has to follow.
@@ -1634,7 +1675,7 @@ export function apply(ctx, config) {
   // ── boot + background loop ──────────────────────────────────────────────────
   ctx.effect(() => () => {
     nativeModels?.close()
-    const nativeClosing = nativeCandidateReady?.then(candidate => candidate.close()).catch(() => {}).finally(() => nativeCandidateOptions?.close?.())
+    const nativeClosing = nativeCandidateReady?.then(candidate => candidate.close()).catch(() => {}).finally(() => candidateOptions?.then(options => options.close?.()).catch(() => {}))
     const extensionsClosing = Promise.resolve(nativeClosing).then(() => extensions.dispose())
     magpieModels.close()
     const closing = magpieEngine.close()
@@ -1663,7 +1704,7 @@ export function apply(ctx, config) {
     // catalog lands through onCatalogChanged → syncExtensionCatalog), then
     // warm the marketplace cache in the background — a cold registry only
     // means an empty Discover tab, never a blocked lane.
-    void (nativeCandidateReady ?? extensions.init()).catch(error => {
+    void (nativeCandidateReady ?? extensionsReady).catch(error => {
       logger.warn?.(`our-free-model: extension mount failed (${error?.message ?? error})`)
     })
     void extensions.refreshRegistry().catch(() => {})
@@ -2506,8 +2547,16 @@ export function createApiRoutes(deps) {
           // `updates` feeds the soak countdown on the Installed tab; `audit`
           // gives the page its own 最近操作 trail; the settings bit lets the
           // toolbar's auto-update switch render the value it will write.
+          // Native rows in the market install through the plugin-platform store,
+          // not `/extensions/install`. The page has to know two things before it
+          // can offer that action: whether a store is mounted at all (without
+          // one every `/native/rpc` call is 503 NATIVE_CANDIDATE_NOT_ENABLED),
+          // and which package ids the store already owns, so an installed native
+          // row reads 已安装 instead of offering 安装 forever.
+          const nativeStatus = await nativeMarketStatus(deps.nativeCandidate)
           return send(200, {
             installed: extensions.listInstalled().filter(record => record.builtin !== true),
+            native: nativeStatus,
             registry: status.registry,
             registryError: status.error,
             updates: extensions.updatesAvailable(),
@@ -2529,8 +2578,22 @@ export function createApiRoutes(deps) {
         if (method === 'POST' && routePath === '/extensions/install') {
           const body = await readJson(req)
           try {
-            const record = await extensions.install(String(body?.id ?? ''), { version: typeof body?.version === 'string' ? body.version : undefined })
-            return send(200, { ok: true, record, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
+            const id = String(body?.id ?? '')
+            // A native row cannot go through `extensions.install`: that path is
+            // the legacy VM installer, whose static scan admits only `ofm:sdk`
+            // imports and rejects a native package's relative ones. Route it to
+            // the installation store instead, which plans against the digest the
+            // signed index published and verifies the bytes before mounting.
+            const nativeRow = nativeMarketRow(extensions, id)
+            if (nativeRow !== undefined) {
+              const record = await installNativeMarketRow(deps.nativeCandidate, nativeRow, { version: typeof body?.version === 'string' ? body.version : undefined })
+              // The marker is `nativeInstall`, not `native`: the page spreads
+              // this response over its state, and `native` is the store roster
+              // block — reusing that key would replace the roster with `true`.
+              return send(200, { ok: true, record, nativeInstall: true, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
+            }
+            const record = await extensions.install(id, { version: typeof body?.version === 'string' ? body.version : undefined })
+            return send(200, { ok: true, record, nativeInstall: false, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
           } catch (error) {
             return send(400, { error: String(error?.message ?? error) })
           }
@@ -2558,7 +2621,14 @@ export function createApiRoutes(deps) {
         if (method === 'POST' && routePath === '/extensions/uninstall') {
           const body = await readJson(req)
           try {
-            await extensions.uninstall(String(body?.id ?? ''))
+            const id = String(body?.id ?? '')
+            // Same split as install: a native package lives in the store, so the
+            // VM installer's "extension is not installed" is not its answer.
+            if (nativeMarketRow(extensions, id) !== undefined) {
+              const result = await uninstallNativeMarketRow(deps.nativeCandidate, id)
+              return send(200, { ok: true, nativeUninstall: true, ...result, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
+            }
+            await extensions.uninstall(id)
             return send(200, { ok: true, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
           } catch (error) {
             return send(400, { error: String(error?.message ?? error) })
@@ -2567,7 +2637,15 @@ export function createApiRoutes(deps) {
         if (method === 'POST' && routePath === '/extensions/toggle') {
           const body = await readJson(req)
           try {
-            const record = await extensions.setEnabled(String(body?.id ?? ''), body?.enabled === true)
+            const id = String(body?.id ?? ''), enabled = body?.enabled === true
+            // The enabled bit for a store package belongs to the store; the VM
+            // lock has never heard of the package, so its switch stays the only
+            // one that can move it.
+            if (nativeMarketRow(extensions, id) !== undefined) {
+              const result = await setNativeMarketEnabled(deps.nativeCandidate, id, enabled)
+              return send(200, { ok: true, nativeToggle: true, record: { ...result, state: result.enabled ? 'running' : 'stopped' }, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
+            }
+            const record = await extensions.setEnabled(id, enabled)
             return send(200, { ok: true, record, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
           } catch (error) {
             return send(400, { error: String(error?.message ?? error) })

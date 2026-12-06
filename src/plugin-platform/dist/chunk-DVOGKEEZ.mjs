@@ -321,7 +321,7 @@ async function openResponse(target, { method, headers, body, network, environmen
       });
       responseHeaders = await new Promise((resolve, reject) => {
         session.once("error", reject);
-        outgoing = session.request({ ...headers, ":method": method, ":path": `${target.pathname}${target.search}`, ":authority": target.host, "accept-encoding": "identity" });
+        outgoing = session.request({ ...headers, ":method": method, ":path": `${target.pathname}${target.search}`, ":authority": target.host, "accept-encoding": headers["accept-encoding"] ?? "identity" });
         outgoing.once("response", resolve);
         outgoing.once("error", reject);
         outgoing.once("close", () => reject(new Error("HTTP2_CLOSED_BEFORE_HEADERS")));
@@ -338,7 +338,7 @@ async function openResponse(target, { method, headers, body, network, environmen
       agent = new http.Agent({ keepAlive: false });
       agent.createConnection = () => socket;
       incoming = await new Promise((resolve, reject) => {
-        outgoing = http.request({ method, path: `${target.pathname}${target.search}`, headers: { ...headers, host: target.host, "accept-encoding": "identity" }, agent });
+        outgoing = http.request({ method, path: `${target.pathname}${target.search}`, headers: { ...headers, host: target.host, "accept-encoding": headers["accept-encoding"] ?? "identity" }, agent });
         outgoing.once("response", resolve);
         outgoing.once("error", reject);
         if (signal.aborted) {
@@ -394,7 +394,7 @@ function authorize(value, mirror, source) {
   need(mirror.allowedUrls.some((prefix) => url.origin === prefix.origin && url.protocol === prefix.protocol && url.host === prefix.host && (url.pathname === prefix.pathname || prefix.pathname.endsWith("/") && url.pathname.startsWith(prefix.pathname))), "SOURCE_URL_DENIED");
   return url;
 }
-async function readBytes(value, { source, mirror, signal, timeoutMs, maximum, network, environment, maxRedirects = 4 }) {
+async function readBytes(value, { source, mirror, signal, timeoutMs, maximum, network, environment, maxRedirects = 4, acceptEncoding = "identity" }) {
   need(Number.isSafeInteger(maximum) && maximum >= 0, "INVALID_BYTE_LIMIT");
   const controller = new AbortController(), abort = () => controller.abort();
   if (signal?.aborted) fail("CANCELLED");
@@ -422,7 +422,7 @@ async function readBytes(value, { source, mirror, signal, timeoutMs, maximum, ne
         }
         return { bytes: Buffer.concat(chunks2), redirects, finalUrl: url.href };
       }
-      response = await openResponse(url, { method: "GET", headers: { accept: "*/*" }, body: void 0, network: validateNetwork(structuredClone(network)), environment, signal: active });
+      response = await openResponse(url, { method: "GET", headers: { accept: "*/*", ...acceptEncoding === "identity" ? {} : { "accept-encoding": acceptEncoding } }, body: void 0, network: validateNetwork(structuredClone(network)), environment, signal: active });
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         need(redirects < maxRedirects, "SOURCE_REDIRECT_LIMIT");
         need(typeof response.headers.location === "string", "INVALID_SOURCE_REDIRECT");
