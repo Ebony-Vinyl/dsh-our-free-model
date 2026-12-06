@@ -74,7 +74,8 @@
 
 ## 里程碑验证（2026-12-06）
 
-- `node scripts/test-all.mjs --mode contributor` → **160/160 suites passed**（3.0.0 合入后的最终批次；含 `native-candidate-installation`）。
+- `node scripts/test-all.mjs --mode contributor` → **171/171 suites passed**（本轮最终验证：3.0.0 基线 + 第二批治理 + 慢机预算修正）。
+- 中间批次曾出现 169/171 的随机 2 套件失败；失败套件单独运行均通过，最终无并发干扰的全量运行为 171/171。
 - `node scripts/build-client.mjs --check` → OK（35 fragments，936,181 bytes）。
 - `node scripts/build-standalone-ui.mjs --check` → exit 0。
 - `node scripts/release-platform-build.mjs --check` → exit 0。
