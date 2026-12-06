@@ -1,4 +1,3 @@
-// governance: not-registered HTTP/stream cancellation and timing matrix; run explicitly outside the fast contributor set.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mapAdapterError } from '../adapters/errors.mjs'

@@ -1,4 +1,3 @@
-// governance: not-registered Native worker installation and restore integration; needs a dedicated host run with VM modules enabled.
 // Mechanism and actual extension-entry policy checks, using explicit local fixtures.
 import test from 'node:test'
 import assert from 'node:assert/strict'

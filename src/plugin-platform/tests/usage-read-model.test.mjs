@@ -1,4 +1,3 @@
-// governance: not-registered Native usage-ledger host seam; run explicitly pending contributor timing and stability qualification.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createUsageReadModel } from '../usage-read-model.mjs'

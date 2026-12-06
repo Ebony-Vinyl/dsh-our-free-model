@@ -1,4 +1,4 @@
-// governance: not-registered Cross-repository fixture requires the sibling extension artifact and registry builders.
+// governance: not-registered Imports sibling ofm-extensions artifact/registry builders and builds that checkout's tools-calc source package.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

@@ -1,4 +1,4 @@
-// governance: not-registered File-lock and private-directory permission cases are ACL-sensitive on Windows; run in the dedicated platform suite.
+// governance: not-registered Real private-directory ACL and authority-lock checks measured 61.9s on Windows, exceeding the 15s contributor budget.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

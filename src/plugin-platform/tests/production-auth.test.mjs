@@ -1,4 +1,3 @@
-// governance: not-registered Loopback callback listeners and browser-port lifecycle need a dedicated host integration run.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'

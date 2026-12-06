@@ -1,4 +1,4 @@
-// governance: not-registered Requires sibling extension sources and a real standalone owner session with native RPC.
+// governance: not-registered Builds sibling ofm-extensions/packages/tools-calc and starts a standalone owner session to evaluate through native RPC.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

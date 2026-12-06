@@ -1,4 +1,3 @@
-// governance: not-registered Worker lifecycle integration through the real extension entry; run explicitly with VM modules enabled.
 // Mechanism fixtures through the module used by both actual OFM hosts.
 // This does not assert real provider behavior or final installer acceptance.
 import test from 'node:test'

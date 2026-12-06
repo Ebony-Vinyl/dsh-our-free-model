@@ -1,4 +1,4 @@
-// governance: not-registered Requires the sibling extension builder plus native worker, vault and loopback HTTP host integration.
+// governance: not-registered Imports buildPackage and verifyArtifact from sibling ofm-extensions/scripts/artifact-lib/index.mjs for worker/vault fixtures.
 // Real native artifact, vault, worker and HTTP; synthetic provider only.
 import test from 'node:test'
 import assert from 'node:assert/strict'
