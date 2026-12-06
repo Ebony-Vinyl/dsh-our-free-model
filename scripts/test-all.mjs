@@ -13,11 +13,13 @@
  * (issue #1), and nothing else fails when that happens.
  */
 import { spawn } from 'node:child_process'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { testEnvironment } from './test-environment.mjs'
 
 const scriptsDir = fileURLToPath(new URL('.', import.meta.url))
+const failureLogDir = path.join(scriptsDir, '..', '.verify', 'test-all')
 const options = { mode: 'all', only: null }
 for (let index = 2; index < process.argv.length; index += 1) {
   const flag = process.argv[index]
@@ -298,6 +300,13 @@ for (const [name, script, args, timeoutMs] of suites) {
   const hung = run.timedOut || run.error !== null || run.signal !== null
   const ok = !hung && run.status === 0
   results.push({ name, ok, ms: run.ms, output })
+  // Keep the complete live output of a failed suite; the console only prints a
+  // short tail, which is not enough to tell a port/timing flake from a real
+  // regression. This directory is gitignored.
+  if (!ok) {
+    fs.mkdirSync(failureLogDir, { recursive: true })
+    fs.writeFileSync(path.join(failureLogDir, `${name}.log`), `${output.join('\n')}\n`)
+  }
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name.padEnd(14)} ${String(run.ms).padStart(5)} ms`)
   if (!ok) {
     if (run.timedOut) console.log(`       killed at the ${run.timeoutMs / 1000}s deadline — the live output above is the last diagnostic from the suite`)
