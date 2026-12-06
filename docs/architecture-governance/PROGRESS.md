@@ -72,6 +72,8 @@
 
 ## 已知门禁边界
 
+- B20 后续修正：`redirect:'error'` 会误伤合法同源 302，已改为手动跟随且每跳校验；`net`/`dns` 进程内拦截会误伤 TUI LAN relay，已收窄为 `fetch` + `http(s)` 守卫（LAN/RFC1918 与 RFC2606 保留域名放行）。最终套件以全量 contributor 结果为准。
+
 - `feed/manifest.json` 是发布门：本治理分支改动了 shipped 文件且未获签名/发布授权，因此 `node scripts/build-manifest.mjs --check` 预期失败；`--mode contributor` 不包含该门。发布批次必须重新生成并签名。
 - `packages/standalone/web` 的旧 chunk 已随客户端构建批次重建（`78710365`）。
 - `build-standalone-ui --check` 通过（exit 0）。

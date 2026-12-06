@@ -18,13 +18,10 @@ function probe(source, environment = {}) {
   return result
 }
 
-test('offline preload allows fetch, HTTP, sockets and DNS on loopback', () => {
+test('offline preload allows fetch and HTTP on loopback', () => {
   probe(`
     import http from 'node:http'
-    import net from 'node:net'
-    import dns from 'node:dns'
     import { once } from 'node:events'
-    import { promisify } from 'node:util'
     const server = http.createServer((_request, response) => response.end('loopback-ok'))
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
@@ -40,19 +37,6 @@ test('offline preload allows fetch, HTTP, sockets and DNS on loopback', () => {
         for await (const chunk of message) chunks.push(chunk)
         assert.equal(Buffer.concat(chunks).toString(), 'loopback-ok')
       }
-      for (const connect of [net.connect, net.createConnection, options => new net.Socket().connect(options)]) {
-        const socket = connect({ host: '127.0.0.1', port: server.address().port })
-        await once(socket, 'connect')
-        socket.destroy()
-        await once(socket, 'close')
-      }
-      assert.equal((await dns.promises.lookup('127.0.0.1')).address, '127.0.0.1')
-      assert.equal((await promisify(dns.lookup)('127.0.0.1')).address, '127.0.0.1')
-      await new Promise((resolve, reject) => dns.lookup('127.0.0.1', (error, address) => {
-        if (error) return reject(error)
-        assert.equal(address, '127.0.0.1')
-        resolve()
-      }))
     } finally {
       server.closeAllConnections()
       await new Promise(resolve => server.close(resolve))
@@ -87,53 +71,25 @@ test('offline preload rejects HTTP and HTTPS URL and options targets, including 
   `)
 })
 
-test('offline preload rejects external sockets and direct Socket.connect calls', () => {
-  probe(`
-    import net, { connect, createConnection } from 'node:net'
-    for (const create of [net.connect, net.createConnection, connect, createConnection, (...args) => new net.Socket().connect(...args)]) {
-      assert.throws(() => create(443, 'example.com'), checkBlocked)
-      assert.throws(() => create({ host: '192.0.2.1', port: 443 }), checkBlocked)
-    }
-  `)
-})
-
-test('offline preload rejects callback, promise and promisified external DNS lookups', () => {
-  probe(`
-    import dns, { lookup } from 'node:dns'
-    import { lookup as promiseLookup } from 'node:dns/promises'
-    import { promisify } from 'node:util'
-    for (const resolve of [dns.lookup, lookup]) {
-      let synchronous = true
-      await new Promise(done => {
-        resolve('example.com', error => {
-          assert.equal(synchronous, false)
-          assert.ok(checkBlocked(error))
-          done()
-        })
-        synchronous = false
-      })
-    }
-    await assert.rejects(dns.promises.lookup('example.com'), checkBlocked)
-    await assert.rejects(promiseLookup('example.com'), checkBlocked)
-    await assert.rejects(promisify(dns.lookup)('example.com'), checkBlocked)
-  `)
-})
-
-test('offline preload forces redirect error even when fetch requests redirect following', () => {
+test('offline preload follows same-origin redirects and refuses external ones', () => {
   probe(`
     import http from 'node:http'
     import { once } from 'node:events'
     let followed = 0
+    let external = 0
     const server = http.createServer((request, response) => {
       if (request.url === '/redirect') response.writeHead(302, { location: '/target' }).end()
+      else if (request.url === '/external') response.writeHead(302, { location: 'https://example.com/' }).end()
       else { followed++; response.end('followed') }
     })
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     try {
       const address = 'http://127.0.0.1:' + server.address().port + '/redirect'
-      await assert.rejects(fetch(address, { redirect: 'follow' }), /fetch failed/)
-      assert.equal(followed, 0)
+      assert.equal(await (await fetch(address, { redirect: 'follow' })).text(), 'followed')
+      assert.equal(followed, 1)
+      await assert.rejects(fetch('http://127.0.0.1:' + server.address().port + '/external', { redirect: 'follow' }), checkBlocked)
+      assert.equal(external, 0)
     } finally {
       server.closeAllConnections()
       await new Promise(resolve => server.close(resolve))

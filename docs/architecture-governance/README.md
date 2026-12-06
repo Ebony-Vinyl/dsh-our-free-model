@@ -79,6 +79,7 @@
 - **UI 边界**：UI 不得直接持久化业务状态；独立端前端的 `localStorage` 只允许 `ofm-lang`、`ofm-theme`、`ofm-motion` 三个 UI 偏好键，新增键必须显式更新治理门白名单与 ADR/README。前端禁止导入 Node 的 `fs`、`child_process`、`net`、`http`、`https`、`tls`、`path` 运行时模块（含 `node:` 前缀与子路径）；用户命令文案中的模块名不算依赖。
 - **测试先行**：热点模块没有行为基线时，先补测试再重构。
 - **禁止无价值搬迁**：不合并语义不同的概念，不为形式统一搬目录。
+- **离线测试出网**：`scripts/test-all.mjs` 默认注入 `scripts/lib/offline-preload.mjs`，拦截 `fetch` 与 `http(s).request/get` 的非 loopback 目标，并向 Node 后代进程强制注入；原始 `net`/`dns` 调用不在进程内拦截范围，涉及 LAN/代理的套件必须保持 loopback/RFC1918 目标。
 
 ## 子代理并发与安全
 
