@@ -52,6 +52,7 @@ const suites = [
   ['scoped-publish', 'scoped-publish-test.mjs', []],
   ['client-build', 'build-client.mjs', ['--check']],
   ['architecture-governance', 'architecture-governance-test.mjs', []],
+  ['factory-contract', 'factory-contract-test.mjs', []],
   ['client-source', '../client/source-test.mjs', []],
   ['client-lint', 'client-lint.mjs', []],
   ['sponsor', 'sponsor-test.mjs', []],
