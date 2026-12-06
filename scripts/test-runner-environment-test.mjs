@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { testEnvironment } from './test-environment.mjs'
 
 const scriptsDir = fileURLToPath(new URL('.', import.meta.url))
@@ -48,6 +48,8 @@ try {
   for (const filename of ['test-all.mjs', 'test-environment.mjs']) {
     fs.copyFileSync(path.join(scriptsDir, filename), path.join(scratch, filename))
   }
+  fs.mkdirSync(path.join(scratch, 'lib'))
+  fs.copyFileSync(path.join(scriptsDir, 'lib/offline-preload.mjs'), path.join(scratch, 'lib/offline-preload.mjs'))
   fs.writeFileSync(path.join(scratch, 'test-runner-environment-test.mjs'), `
 const visible = {}
 for (const name of ${JSON.stringify(probeKeys)}) {
@@ -85,8 +87,11 @@ console.log(${JSON.stringify(probePrefix)} + JSON.stringify(visible))
   check('proxy and credential variables do not reach the child', () => {
     for (const name of sensitiveKeys) assert.equal(Object.hasOwn(visible, name), false, name)
   })
-  check('private product configuration and Node options do not reach the child', () => {
-    for (const name of Object.keys(privateEnvironment)) assert.equal(Object.hasOwn(visible, name), false, name)
+  check('private product configuration and injected Node options do not reach the child', () => {
+    for (const name of Object.keys(privateEnvironment).filter(name => name !== 'NODE_OPTIONS')) assert.equal(Object.hasOwn(visible, name), false, name)
+    const localPreload = `--import "${pathToFileURL(path.join(scratch, 'lib/offline-preload.mjs')).href}"`
+    const inheritedPreload = `--import "${pathToFileURL(path.join(scriptsDir, 'lib/offline-preload.mjs')).href}"`
+    assert.equal(visible.NODE_OPTIONS, [localPreload, ...(process.env.NODE_OPTIONS?.includes(inheritedPreload) ? [inheritedPreload] : [])].join(' '))
   })
   check('offline suites always use the Node transport', () => {
     assert.equal(visible.OUR_FREE_MODEL_FREE_TRANSPORT, 'node')

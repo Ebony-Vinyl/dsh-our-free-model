@@ -36,6 +36,7 @@ const releaseSuites = new Set(['manifest', 'legacy-payload', 'release', 'catalog
 
 const suites = [
   ['runner-environment', 'test-runner-environment-test.mjs', []],
+  ['offline-guard', 'offline-guard-test.mjs', []],
   ['manifest', 'build-manifest.mjs', ['--check']],
   // The shipped bundles (token-saver, o2a, core) and the engine parts must
   // match their sources; a stale src/o2a.js would make every suite below test
@@ -238,7 +239,7 @@ function runSuite(script, args, timeoutMs = SUITE_TIMEOUT_MS) {
       stdio: ['ignore', 'pipe', 'pipe'],
       // Offline suites mock Node fetch. The Bun protocol has its own loopback
       // tests; never let an existing mock accidentally send a live request.
-      env: testEnvironment(),
+      env: { ...testEnvironment(), NODE_OPTIONS: `--import "${new URL('./lib/offline-preload.mjs', import.meta.url).href}"` },
     })
     let stdout = ''
     let stderr = ''
