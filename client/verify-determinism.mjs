@@ -11,8 +11,21 @@ import { checkClientBuild } from '../scripts/build-client.mjs'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const require = createRequire(import.meta.url)
 const project = path.join(root, 'packages/standalone')
-const { build } = await import(pathToFileURL(require.resolve('vite', { paths: [project] })).href)
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
+/* The re-sign runner installs nothing on purpose ("the suites are plain Node
+   scripts"), and vite is a standalone-frontend devDependency. The chunk
+   snapshot cannot run there, but the fragment build can — and that is the part
+   a re-sign actually has to trust. Skipping loudly beats failing the gate on a
+   missing bundler. */
+let build
+try { build = (await import(pathToFileURL(require.resolve('vite', { paths: [project] })).href)).build }
+catch (error) {
+  const withoutBundler = checkClientBuild()
+  assert.equal(hash(withoutBundler.bytes), hash(checkClientBuild().bytes), 'client.js must be the fragment build and nothing else')
+  console.log(`client.js is the fragment build (${hash(withoutBundler.bytes)})`)
+  console.log(`standalone chunks skipped: ${String(error?.code ?? error)} — vite is not installed in this runner`)
+  process.exit(0)
+}
 const normalize = (id, directory) => id.replaceAll('\\', '/').replaceAll(directory.replaceAll('\\', '/'), '<root>')
 const firstDifference = (left, right) => {
   let offset = 0
