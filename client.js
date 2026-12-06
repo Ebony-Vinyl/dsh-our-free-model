@@ -6417,6 +6417,36 @@ window.__ModuleLoader__.load({
     // saturation, so the panel and the server can never disagree about the
     // color. The panel renders nothing at all when the host has no lane or the
     // gateway is dark — a gauge that lies would be worse than no gauge.
+    function createPoolController({ readPool, publish, setInterval, clearInterval }) {
+      let started = false
+      let disposed = false
+      let timer
+      const load = async () => {
+        if (disposed) return
+        let snapshot
+        try {
+          const data = await readPool()
+          snapshot = { pool: data?.pool != null ? data : null, poolError: '' }
+        } catch (error) {
+          const code = /\(([^)]+)\)\s*$/.exec(String(error?.message ?? ''))?.[1] ?? ''
+          snapshot = { pool: null, poolError: code }
+        }
+        if (!disposed) publish(snapshot)
+      }
+      return {
+        start() {
+          if (started || disposed) return
+          started = true
+          void load()
+          if (!disposed) timer = setInterval(load, 30_000)
+        },
+        dispose() {
+          if (disposed) return
+          disposed = true
+          if (timer !== undefined) clearInterval(timer)
+        },
+      }
+    }
     const POOL_REPO_URL = 'https://github.com/Ebony-Vinyl/dsh-our-free-model'
     const FISH_PATH = 'M1 7c2.5-3.5 7-5 11-3.2L18.5 1v12L12 10.2C8 12 3.5 10.5 1 7zm16.4 0l5.1-3.4v6.8L17.4 7zM8.4 5.6a1 1 0 11-2 0 1 1 0 012 0z'
 
@@ -6471,26 +6501,13 @@ window.__ModuleLoader__.load({
       const [pool, setPool] = useState(undefined)
       const [poolError, setPoolError] = useState('')
       useEffect(() => {
-        let alive = true
-        // The gateway can be slow under exactly the load this panel reports;
-        // the 8s api() default would abort while the backend is still waiting.
-        const load = () => api('/pool', { timeout: 25_000 })
-          .then(data => {
-            if (!alive) return
-            setPool(data?.pool != null ? data : null)
-            setPoolError('')
-          })
-          .catch(error => {
-            if (!alive) return
-            setPool(null)
-            // The backend tags the failure with a fixed reason code; map it to
-            // readable text instead of hiding the panel in silence.
-            const code = /\(([^)]+)\)\s*$/.exec(String(error?.message ?? ''))?.[1] ?? ''
-            setPoolError(code)
-          })
-        load()
-        const timer = setInterval(load, 30_000)
-        return () => { alive = false; clearInterval(timer) }
+        const controller = createPoolController({
+          readPool: () => api('/pool', { timeout: 25_000 }),
+          publish: snapshot => { setPool(snapshot.pool); setPoolError(snapshot.poolError) },
+          setInterval, clearInterval,
+        })
+        controller.start()
+        return () => controller.dispose()
       }, [])
       return { pool, poolError }
     }

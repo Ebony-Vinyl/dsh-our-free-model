@@ -52,26 +52,13 @@
       const [pool, setPool] = useState(undefined)
       const [poolError, setPoolError] = useState('')
       useEffect(() => {
-        let alive = true
-        // The gateway can be slow under exactly the load this panel reports;
-        // the 8s api() default would abort while the backend is still waiting.
-        const load = () => api('/pool', { timeout: 25_000 })
-          .then(data => {
-            if (!alive) return
-            setPool(data?.pool != null ? data : null)
-            setPoolError('')
-          })
-          .catch(error => {
-            if (!alive) return
-            setPool(null)
-            // The backend tags the failure with a fixed reason code; map it to
-            // readable text instead of hiding the panel in silence.
-            const code = /\(([^)]+)\)\s*$/.exec(String(error?.message ?? ''))?.[1] ?? ''
-            setPoolError(code)
-          })
-        load()
-        const timer = setInterval(load, 30_000)
-        return () => { alive = false; clearInterval(timer) }
+        const controller = createPoolController({
+          readPool: () => api('/pool', { timeout: 25_000 }),
+          publish: snapshot => { setPool(snapshot.pool); setPoolError(snapshot.poolError) },
+          setInterval, clearInterval,
+        })
+        controller.start()
+        return () => controller.dispose()
       }, [])
       return { pool, poolError }
     }

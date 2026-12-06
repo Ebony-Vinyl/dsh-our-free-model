@@ -9,6 +9,7 @@
   "src/60-pages/00-models.js",
   "src/format/performance.js",
   "src/60-pages/01-roster.js",
+  "src/features/pool-controller.js",
   "src/60-pages/10-dashboard.js",
   "src/60-pages/20-forward.js",
   "src/60-pages/21-egress.js",

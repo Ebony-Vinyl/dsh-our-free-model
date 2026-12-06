@@ -54,6 +54,7 @@ const suites = [
   ['architecture-governance', 'architecture-governance-test.mjs', []],
   ['factory-contract', 'factory-contract-test.mjs', []],
   ['client-source', '../client/source-test.mjs', []],
+  ['pool-controller', 'pool-controller-test.mjs', []],
   ['client-lint', 'client-lint.mjs', []],
   ['sponsor', 'sponsor-test.mjs', []],
   ['heatmap', 'heatmap-test.mjs', []],
