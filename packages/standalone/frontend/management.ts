@@ -1,21 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { t, getLocale } from './i18n.mjs'
-
-function redact(value: string, body: unknown): string {
-  const secrets: string[] = []
-  const collect = (entry: unknown) => {
-    if (typeof entry === 'string' && entry) secrets.push(entry)
-    else if (entry && typeof entry === 'object') Object.values(entry).forEach(collect)
-  }
-  if (body && typeof body === 'object') {
-    const record = body as Record<string, unknown>
-    collect(record.credentials)
-    collect(record.apiKey)
-  }
-  const marker = t('manage.redacted')
-  return secrets.reduce((text, secret) => text.split(secret).join(marker), value)
-    .replace(/\b(?:sk-|AIza|Bearer\s+)[\w.-]{8,}/gi, marker)
-}
+import { managementTransport } from './management-transport'
 
 /**
  * 请求管理接口。
@@ -25,25 +10,10 @@ function redact(value: string, body: unknown): string {
  * 让用户丢掉已经写好的反馈正文，而重连 GitHub 本来只需要在页面里点一下。
  */
 export async function management<T>(path: string, body?: unknown, signal?: AbortSignal, options?: { signOutOn401?: boolean; timeoutMs?: number }): Promise<T> {
-  const timeout = AbortSignal.timeout(options?.timeoutMs ?? 30000)
-  const response = await fetch(`/api/management${path}`, {
-    method: body === undefined ? 'GET' : 'POST',
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers: { 'x-ofm-lang': getLocale(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  return managementTransport<T>(`/api/management${path}`, {
+    ...options, body, signal, locale: getLocale(), t,
+    onUnauthorized: () => window.dispatchEvent(new CustomEvent('ofm:unauthorized')),
   })
-  if (response.status === 401 && options?.signOutOn401 !== false) window.dispatchEvent(new CustomEvent('ofm:unauthorized'))
-  const value = await response.json().catch(() => { throw new Error(t.format('manage.invalidResponse', { status: response.status })) })
-  if (!response.ok || value?.ok === false) {
-    const reason = value?.error?.message ?? value?.error ?? value?.message
-    throw Object.assign(
-      new Error(redact(typeof reason === 'string' ? reason : t.format('manage.requestFailed', { status: response.status }), body)),
-      { status: response.status },
-    )
-  }
-  return value as T
 }
 
 export const failureMessage = (error: unknown) => error instanceof Error
