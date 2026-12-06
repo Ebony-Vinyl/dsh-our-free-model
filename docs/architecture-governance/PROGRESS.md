@@ -70,6 +70,13 @@
 - `node scripts/architecture-governance-test.mjs` → 12/12，含 deletion control。
 - `node scripts/retry-after-test.mjs` → 301/301。
 
+## 3.0.0 并发发布后的基线重放（2026-12-06）
+
+- 治理过程中检测到同一工作区出现 3.0.0 发布记录；重新 fetch 后 `origin/main` 从 `5a441a83` 前进到 `04976f4c`（4 个提交，含 `release: 3.0.0` 与 `feat(extensions): install the published market through the store (2.9.4)`）。
+- 已在 `arch/dev-merged-20261206` 合入 `04976f4c`；冲突只在 `sources/config.mjs`（3.0.0 改成 native-first）与对应测试、以及生成物 `dist/`。解决方式：扩展 `registry-locators` 同时导出 base 列表；native/legacy 两种 source 共享同一组 base；dist 由生成器重建。
+- 合入后发现并修复：`candidate-installation.test.mjs` 未注册（治理门按设计拦下，已加注册）；`release-package` 的 dist 与 Git 选择不一致（重建后通过）。
+- 3.0.0 的 `packages/standalone/web` chunk 名与本轮客户端构建产物一致，说明客户端确定性构建与发布产物对齐。
+
 ## 已知门禁边界
 
 - B20 后续修正：`redirect:'error'` 会误伤合法同源 302，已改为手动跟随且每跳校验；`Request` 对象必须原样传入否则会丢失 method/headers/body；`net`/`dns` 进程内拦截会误伤 TUI LAN relay，已收窄为 `fetch` + `http(s)` 守卫（LAN/RFC1918 与 RFC2606 保留域名放行）。最终 **159/159**。

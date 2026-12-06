@@ -6,12 +6,13 @@
 
 | 项 | 事实 |
 | --- | --- |
-| 主仓基线 | `origin/main` = `5a441a83`（2026-12-05，`catalog: re-sign the manifest over 1fbbaf0`） |
-| 本轮开发分支 | `arch/dev-baseline-20261206`（本地，未 push） |
+| 主仓基线 | `origin/main` = `04976f4c`（2026-12-05，3.0.0 发布后重签） |
+| 本轮开发分支 | `arch/dev-merged-20261206`（起始于 `5a441a83`，已合入 3.0.0 / `04976f4c`；本地，未 push） |
 | 隔离 worktree | `D:\our free model\.ofm-arch-dev` |
 | 扩展仓基线 | `origin/main` = `568d634`（2026-12-05，`chore: rebuild and sign the extension registries`） |
 | 扩展仓开发分支 | `arch/ext-dev-baseline-20261206`（本地，未 push） |
 | 历史治理分支 | `refactor/ofm-architecture-entropy`（`cbd7c917`）：**归档参考**，其本地 PASS 结果不自动适用于本基线 |
+| 起始基线 | `5a441a83`（本轮开始时 `origin/main`）；`arch/dev-baseline-20261206` 保留为 3.0.0 之前的检查点 |
 
 ### 为什么历史 PASS 不能直接复用
 
