@@ -133,6 +133,47 @@ git 执行 `git ls-remote`。若本机 git 配置了 `insteadOf` 重写（常见
   `git ls-remote https://github.com/Ebony-Vinyl/dsh-our-free-model.git` 能成功；
 - 改用本地安装：从 Releases 下载发布包解压后 `dsh plugin add <解压目录>`，绕开 git 解析。
 
+### `ARTIFACT_VERIFIER_FILE_UNSAFE`（2.9.3 及更早版本）
+
+> **已修复。** 升级到含 [#1034](https://github.com/Ebony-Vinyl/dsh-our-free-model/pull/1034)
+> 的版本即不再出现，无需任何手工处理。本节保留给仍在旧版本上的用户。
+
+旧版本的症状是插件在列表里可见、`installed` 与 `enabled` 都是 true，但条目始终不激活，
+模型选择器里没有免费车道，`~/.dsh/our-free-model/` 也从未被创建；重启无效。日志
+（`~/.dsh/logs/desktop-next-*.jsonl`）里只有一行：
+
+```
+our-free-model (dsh-our-free-model): failed to import: Error: ARTIFACT_VERIFIER_FILE_UNSAFE
+    at read (…/dsh-our-free-model/src/plugin-platform/dist/chunk-*.mjs:625:3)
+    at verifyConsumer (…/chunk-*.mjs:631:27)
+```
+
+原因是旧版产物校验器把「文件安全」判成物理链接数：
+
+```js
+requireValue(stat.isFile() && stat.nlink === 1 && stat.size <= 4 * 1024 * 1024, 'ARTIFACT_VERIFIER_FILE_UNSAFE')
+```
+
+而 dsh 的 profile 由 pnpm 安装（`nodeLinker: hoisted`），pnpm 默认从全局 store **硬链接**
+落盘，`nlink >= 2` 必然成立。校验在模块顶层同步执行，所以失败发生在 `import` 阶段，
+`apply()` 根本没机会跑——这也是「装上了却永远不加载」而不是报错弹窗的原因。
+
+硬链接本身不是问题：内容完整性由 `consumer.lock.json` / `sdk.lock.json` 里的 SHA-256
+承诺逐字节校验。#1034 移除了这个链接数判据（保留常规文件、非符号链接、4 MiB 上限与
+哈希校验），并让祖先符号链接（如 macOS `/var` → `/private/var`、Windows 目录 junction）
+不再误判。
+
+升级方式：桌面端在插件管理器里升级，或用设置页的「立即升级」（profile 被 Electron 独占，
+命令行写不进去）；纯 web profile 用 `dsh plugin --profile web add dsh-our-free-model` 重新
+解析到最新版本。升级后热重载会重新 import，日志应出现 `plugin.recovered`。
+
+已设为 `distribution: managed` 的托管安装不跟随应用内升级，需要由安装方（整合包或包管理器）
+更新字节，见[安装归属](install-ownership.md)。
+
+暂时无法升级时，可让 pnpm 改为复制落盘后重装：关闭 dsh，在
+`<DSH_HOME>/profiles/<profile>/pnpm-workspace.yaml` 追加 `packageImportMethod: copy`。
+注意 `.npmrc` 里的 `package-import-method` 在 pnpm 10+ 已不生效，设置必须写在这里。
+
 ### `profile "desktop"` 被 Electron 独占
 
 这是宿主自身的保护，不是插件问题：桌面端（Electron）的 profile 只允许桌面应用自己管理，
