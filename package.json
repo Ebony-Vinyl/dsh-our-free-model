@@ -53,6 +53,7 @@
     "src/aggregate.js",
     "src/anthropic.js",
     "src/bun-fetch.js",
+    "src/canonical-json.js",
     "src/catalog.js",
     "src/chan-relay.js",
     "src/channel.js",

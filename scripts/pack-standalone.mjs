@@ -52,6 +52,7 @@ const sourceFiles = [
   'src/o2a.js',
   // The extension platform the standalone service mounts like the plugin does
   'src/extensions.js',
+  'src/canonical-json.js',
   'src/registry-locators.js',
   'src/plugin-platform/production-config.mjs',
   ...platformAssets,

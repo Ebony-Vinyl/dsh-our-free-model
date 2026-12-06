@@ -105,6 +105,7 @@ check('build-manifest downgrade guard uses semver precedence in a read-only CLI 
       'scripts/build-manifest.mjs',
       'scripts/lib/published-bytes.mjs',
       'src/updater.js',
+      'src/canonical-json.js',
       'src/semver.js',
       'src/open-external.js',
     ]) {
