@@ -14,7 +14,15 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createExtensionRuntime } from '../../extensions.js'
 import { CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost } from '../candidate.mjs'
-import { buildPackage } from '../../../../ofm-extensions/scripts/artifact-lib/index.mjs'
+/* The artifact builders live in the sibling ofm-extensions checkout. A main-only
+   clone (CI) does not have it, so the suite skips with the reason instead of
+   failing to resolve an import. */
+const artifactLib = fileURLToPath(new URL('../../../../ofm-extensions/scripts/artifact-lib/index.mjs', import.meta.url))
+if (!fs.existsSync(artifactLib)) {
+  console.log('skip native-candidate-installation: ofm-extensions is not checked out beside this repository')
+  process.exit(0)
+}
+const { buildPackage } = await import(pathToFileURL(artifactLib).href)
 
 const extensionsRoot = fileURLToPath(new URL('../../../../ofm-extensions/', import.meta.url))
 

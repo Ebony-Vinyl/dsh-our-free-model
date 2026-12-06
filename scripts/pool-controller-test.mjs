@@ -10,6 +10,13 @@ import { standaloneSharedUi } from './lib/standalone-shared-ui.mjs'
 const source = checkClientBuild().bytes.toString('utf8')
 const channelsSource = fs.readFileSync(new URL('../packages/standalone/frontend/channels.mjs', import.meta.url), 'utf8')
 const require = createRequire(new URL('../packages/standalone/package.json', import.meta.url))
+/* This exercises the standalone frontend's TSX through esbuild, so it needs that
+   package's dependencies. The offline CI job installs the root ones only; skip
+   there instead of reporting a bundler resolution error as a product failure. */
+try { require.resolve('react') } catch {
+  console.log('skip pool-controller: packages/standalone dependencies are not installed')
+  process.exit(0)
+}
 const { build, transformSync } = require('esbuild')
 const adapter = standaloneSharedUi()
 const baseline = process.argv.includes('--baseline')
