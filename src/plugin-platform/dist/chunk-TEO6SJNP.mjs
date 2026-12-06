@@ -696,18 +696,14 @@ function verifyArtifact(directory, { expectedDigest } = {}) {
 var artifactVerifierBinding = () => ({ ...verifyConsumer(), sdk: api.sdkBinding() });
 
 // src/plugin-platform/sources/config.mjs
+import { OFFICIAL_REGISTRY_BASES } from "../../registry-locators.js";
 var OFFICIAL_AUTHORITY = "ofm-official";
 var OFFICIAL_PUBLIC_KEY = "MCowBQYDK2VwAyEA7jxuBMdejAlGd9EnkxEpqKpAnxT8vr3sdVBFHxssy/U=";
 function officialTrust() {
   return { authorities: [{ id: OFFICIAL_AUTHORITY, keys: [{ id: "registry-ed25519-1", spki: OFFICIAL_PUBLIC_KEY }] }] };
 }
 function officialSources() {
-  const bases = [
-    "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/",
-    "https://cdn.jsdelivr.net/gh/Ebony-Vinyl/ofm-extensions@main/",
-    "https://gcore.jsdelivr.net/gh/Ebony-Vinyl/ofm-extensions@main/",
-    "https://gh-proxy.com/https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/"
-  ];
+  const bases = OFFICIAL_REGISTRY_BASES;
   const mirror = (base, index, name, indexName, artifactBase = base) => ({
     id: `mirror-${name}-${index}`,
     indexUrl: `${base}${indexName}.json`,

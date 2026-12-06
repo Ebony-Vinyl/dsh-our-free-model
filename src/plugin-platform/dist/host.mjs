@@ -17,7 +17,7 @@ import {
   validateNetwork,
   verifyArtifact,
   waitFor
-} from "./chunk-SYQNDTZ7.mjs";
+} from "./chunk-TEO6SJNP.mjs";
 import {
   bounded,
   canonical,
@@ -1507,6 +1507,29 @@ var WireDecoder = class {
   }
 };
 
+// src/plugin-platform/stream-terminal.mjs
+function record(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function normalizeFinishReason(value) {
+  const reason = String(value ?? "").toLowerCase();
+  if (["length", "max_tokens", "max_output_tokens", "max_tokens_reached", "incomplete"].includes(reason)) return "length";
+  if (["tool_calls", "tool_use", "function_call"].includes(reason)) return "tool_calls";
+  return "stop";
+}
+function isContentFilterTerminal(payload, wire, eventName) {
+  if (!record(payload)) return false;
+  if (wire === "openai-chat") {
+    return Array.isArray(payload.choices) && payload.choices.some((choice) => String(choice?.finish_reason ?? "").toLowerCase() === "content_filter");
+  }
+  if (wire !== "openai-responses") return false;
+  const type = payload.type ?? eventName;
+  if (eventName && payload.type && eventName !== payload.type) return false;
+  const incompleteEvent = type === "response.incomplete" || type === "response.done" && payload.response?.status === "incomplete";
+  const response = incompleteEvent ? payload.response : payload.object === "response" && payload.status === "incomplete" ? payload : null;
+  return String(response?.incomplete_details?.reason ?? "").toLowerCase() === "content_filter";
+}
+
 // src/plugin-platform/transport/index.mjs
 var redirects = /* @__PURE__ */ new Set([301, 302, 303, 307, 308]);
 var forbiddenHeaders = /* @__PURE__ */ new Set(["host", "connection", "keep-alive", "transfer-encoding", "content-length", "proxy-authorization", "proxy-connection", "upgrade", "te", "trailer"]);
@@ -1927,6 +1950,7 @@ var NativeTransport = class {
         scope = lifetime(options.signal, options.timeoutMs ?? transport.timeoutMs);
         for (let attempt = 1; ; attempt++) {
           const decoder = new WireDecoder(wire, options.accountRef);
+          const deferredFinishes = [];
           try {
             active = await transport.request(plan, { ...options, signal: scope.signal, retry: { ...options.retry, maxAttempts: 1 } });
             const trusted = options.trustedResponseTransform;
@@ -1936,7 +1960,12 @@ var NativeTransport = class {
             })();
             for await (const frame of source) {
               const payload = plan.transport === "sse" ? frame.data === "[DONE]" ? frame.data : parseJson(frame.data) : frame;
+              if (isContentFilterTerminal(payload, wire, frame.event)) fail("CONTENT_BLOCKED");
               for (const event of decoder.feed(payload, frame.event)) {
+                if (event.type === "finish") {
+                  deferredFinishes.push(event);
+                  continue;
+                }
                 const safe4 = event.type === "usage" ? event : { ...event, ...event.payload === void 0 ? {} : { payload: redact(event.payload, transport.#secrets.get(active)) }, ...event.reason === void 0 ? {} : { reason: redact(event.reason, transport.#secrets.get(active)) } };
                 if (!visible) {
                   visible = true;
@@ -1947,6 +1976,16 @@ var NativeTransport = class {
             }
             await active.completion;
             decoder.end();
+            for (const event of deferredFinishes) {
+              const reason = wire === "openai-chat" ? normalizeFinishReason(event.reason) : event.reason;
+              const normalized = { ...event, reason };
+              const safe4 = { ...normalized, reason: redact(normalized.reason, transport.#secrets.get(active)) };
+              if (!visible) {
+                visible = true;
+                yield emit({ type: "start", payload: { transport: plan.transport, wire } });
+              }
+              yield emit(safe4);
+            }
             return;
           } catch (error) {
             const safe4 = safeError(error, scope.signal);
@@ -2383,16 +2422,16 @@ var HostEvents = class {
     const event = { eventId: randomUUID3(), sessionId, type, occurredAt: this.clock(), payload };
     for (const [key, value] of Object.entries({ turnId, toolId, accountRef })) if (value !== void 0) event[key] = value;
     assertContract7("HostEvent", event);
-    const record5 = { eventId: event.eventId, sessionId, type, occurredAt: event.occurredAt, ...turnId ? { turnId } : {}, ...toolId ? { toolId } : {}, status: "dispatching" };
-    this.#records.push(record5);
+    const record6 = { eventId: event.eventId, sessionId, type, occurredAt: event.occurredAt, ...turnId ? { turnId } : {}, ...toolId ? { toolId } : {}, status: "dispatching" };
+    this.#records.push(record6);
     if (this.#records.length > this.maxRecords) this.#records.shift();
     try {
       const result = await this.hooks.dispatch(event, options);
-      record5.status = result.cancelled ? "cancelled" : "delivered";
+      record6.status = result.cancelled ? "cancelled" : "delivered";
       return result;
     } catch (error) {
-      record5.status = "failed";
-      record5.code = error.code ?? "EVENT_FAILED";
+      record6.status = "failed";
+      record6.code = error.code ?? "EVENT_FAILED";
       throw error;
     }
   }
@@ -3277,15 +3316,15 @@ var ResourceStore = class {
     }
   }
   async metadata(id, { scope, allowExpired = false, action = "resource.read" } = {}) {
-    let record5;
+    let record6;
     try {
-      record5 = await this.store.read("resources", id);
+      record6 = await this.store.read("resources", id);
     } catch (error) {
       if (error.code === "ENOENT") fail4("RESOURCE_NOT_FOUND");
       throw error;
     }
-    if (record5.schemaVersion !== 1) fail4("RESOURCE_VERSION_NOT_READY");
-    const resource = assertDto("ResourceRef", record5.resource);
+    if (record6.schemaVersion !== 1) fail4("RESOURCE_VERSION_NOT_READY");
+    const resource = assertDto("ResourceRef", record6.resource);
     if (resource.id !== id || resource.download.kind !== "host" || resource.download.resourceId !== id || !sameAccount(resource.accountRef, { ...resource.accountRef, packageId: resource.source.packageId, providerId: resource.source.providerId })) fail4("CORRUPT_STORE");
     await this.authorize(resource, scope, action, allowExpired);
     if (!allowExpired && resource.expiresAt !== null && resource.expiresAt <= this.now()) fail4("RESOURCE_EXPIRED");
@@ -3388,9 +3427,9 @@ var NativeOperations = class {
     this.#store = new DiskStore(directory);
     Object.assign(this, { now, timeoutMs, pollMs, ttlMs, maxJobs, maxActive });
     this.resources = new ResourceStore({ store: this.#store, transport, now, timeoutMs, maxBytes: maxResourceBytes, maxStoreBytes, maxResources, authorize: (resource, scope, action = "resource.read", allowExpired = false) => {
-      const record5 = this.#lookup(resource.source.operationId);
-      this.#check(record5, scope, action, allowExpired);
-      if (!sameAccount(record5.request.accountRef, resource.accountRef) || !record5.handle.resources?.some((ref2) => ref2.id === resource.id)) fail4("FORBIDDEN");
+      const record6 = this.#lookup(resource.source.operationId);
+      this.#check(record6, scope, action, allowExpired);
+      if (!sameAccount(record6.request.accountRef, resource.accountRef) || !record6.handle.resources?.some((ref2) => ref2.id === resource.id)) fail4("FORBIDDEN");
     } });
     this.authorize = authorize;
   }
@@ -3401,22 +3440,22 @@ var NativeOperations = class {
       const ids = await this.#store.ids("jobs");
       if (ids.length > this.maxJobs) fail4("OPERATION_LIMIT");
       for (const id of ids) {
-        const record5 = await this.#store.read("jobs", id);
-        if (record5.schemaVersion !== 1) fail4("OPERATION_VERSION_NOT_READY");
-        assertDto("RequestEnvelope", record5.request);
-        assertDto("OperationHandle", record5.handle);
-        if (record5.handle.jobId !== id || !sameAccount(record5.request.accountRef, record5.handle.accountRef) || record5.request.kind !== record5.handle.kind || record5.handle.providerId !== record5.request.accountRef.providerId || typeof record5.adapterVersion !== "string") fail4("CORRUPT_STORE");
-        if (record5.result) {
-          assertDto("OperationResult", record5.result);
-          if (!sameAccount(record5.result.accountRef, record5.request.accountRef) || record5.result.kind !== record5.request.kind || record5.result.requestId !== record5.request.requestId) fail4("CORRUPT_STORE");
+        const record6 = await this.#store.read("jobs", id);
+        if (record6.schemaVersion !== 1) fail4("OPERATION_VERSION_NOT_READY");
+        assertDto("RequestEnvelope", record6.request);
+        assertDto("OperationHandle", record6.handle);
+        if (record6.handle.jobId !== id || !sameAccount(record6.request.accountRef, record6.handle.accountRef) || record6.request.kind !== record6.handle.kind || record6.handle.providerId !== record6.request.accountRef.providerId || typeof record6.adapterVersion !== "string") fail4("CORRUPT_STORE");
+        if (record6.result) {
+          assertDto("OperationResult", record6.result);
+          if (!sameAccount(record6.result.accountRef, record6.request.accountRef) || record6.result.kind !== record6.request.kind || record6.result.requestId !== record6.request.requestId) fail4("CORRUPT_STORE");
         }
-        if (record5.submitting && !terminal2.has(record5.handle.state)) {
-          record5.submitting = false;
-          record5.handle.state = "failed";
-          record5.handle.error = contractError2(new OperationError("SUBMISSION_INTERRUPTED"), record5.request.requestId);
-          await this.#store.write("jobs", id, record5);
+        if (record6.submitting && !terminal2.has(record6.handle.state)) {
+          record6.submitting = false;
+          record6.handle.state = "failed";
+          record6.handle.error = contractError2(new OperationError("SUBMISSION_INTERRUPTED"), record6.request.requestId);
+          await this.#store.write("jobs", id, record6);
         }
-        this.#jobs.set(id, record5);
+        this.#jobs.set(id, record6);
       }
       return this;
     } catch (error) {
@@ -3439,23 +3478,23 @@ var NativeOperations = class {
   #lookup(id) {
     if (this.#closed) fail4("OPERATIONS_CLOSED");
     if (!localId2(id)) fail4("INVALID_ID");
-    const record5 = this.#jobs.get(id);
-    if (!record5) fail4("OPERATION_NOT_FOUND");
-    return record5;
+    const record6 = this.#jobs.get(id);
+    if (!record6) fail4("OPERATION_NOT_FOUND");
+    return record6;
   }
-  #adapter(record5) {
-    const registered = this.#adapters.get(adapterKey(record5.request.accountRef));
+  #adapter(record6) {
+    const registered = this.#adapters.get(adapterKey(record6.request.accountRef));
     if (!registered) fail4("ADAPTER_NOT_READY");
-    if (registered.version !== record5.adapterVersion) fail4("ADAPTER_VERSION_MISMATCH");
-    if (!registered.kinds.has(record5.request.kind)) fail4("OPERATION_KIND_NOT_READY");
+    if (registered.version !== record6.adapterVersion) fail4("ADAPTER_VERSION_MISMATCH");
+    if (!registered.kinds.has(record6.request.kind)) fail4("OPERATION_KIND_NOT_READY");
     return registered.adapter;
   }
-  #check(record5, scope, action, allowExpired = false) {
+  #check(record6, scope, action, allowExpired = false) {
     if (this.#closed) fail4("OPERATIONS_CLOSED");
-    if (!scope || !Array.isArray(scope.packageIds) || !scope.packageIds.includes(record5.request.accountRef.packageId) || scope.accountRef && !sameAccount(scope.accountRef, record5.request.accountRef)) fail4("FORBIDDEN");
-    if (this.authorize({ action, accountRef: clone4(record5.request.accountRef), kind: record5.request.kind, jobId: record5.handle.jobId }, scope) !== true) fail4("FORBIDDEN");
-    if (action !== "resource.remove") this.#adapter(record5);
-    if (!allowExpired && record5.handle.expiresAt !== null && record5.handle.expiresAt <= this.now()) fail4("OPERATION_EXPIRED");
+    if (!scope || !Array.isArray(scope.packageIds) || !scope.packageIds.includes(record6.request.accountRef.packageId) || scope.accountRef && !sameAccount(scope.accountRef, record6.request.accountRef)) fail4("FORBIDDEN");
+    if (this.authorize({ action, accountRef: clone4(record6.request.accountRef), kind: record6.request.kind, jobId: record6.handle.jobId }, scope) !== true) fail4("FORBIDDEN");
+    if (action !== "resource.remove") this.#adapter(record6);
+    if (!allowExpired && record6.handle.expiresAt !== null && record6.handle.expiresAt <= this.now()) fail4("OPERATION_EXPIRED");
   }
   #serial(id, fn) {
     const previous = this.#queues.get(id) ?? Promise.resolve();
@@ -3468,79 +3507,79 @@ var NativeOperations = class {
     });
     return operation;
   }
-  async #invoke(record5, method, options) {
-    this.#check(record5, options.scope, `operation.${method}`);
+  async #invoke(record6, method, options) {
+    this.#check(record6, options.scope, `operation.${method}`);
     if (this.#active.size >= this.maxActive) fail4("OPERATION_LIMIT");
-    const adapter = this.#adapter(record5);
+    const adapter = this.#adapter(record6);
     if (typeof adapter[method] !== "function") fail4("OPERATION_METHOD_NOT_READY");
-    const scope = deadline(options.signal, options.timeoutMs ?? record5.request.timeoutMs ?? this.timeoutMs);
-    this.#active.set(record5.handle.jobId, scope);
+    const scope = deadline(options.signal, options.timeoutMs ?? record6.request.timeoutMs ?? this.timeoutMs);
+    this.#active.set(record6.handle.jobId, scope);
     const context = Object.freeze({
       signal: scope.signal,
-      accountRef: clone4(record5.request.accountRef),
-      upstreamJobId: record5.upstreamJobId,
-      handle: clone4(record5.handle),
+      accountRef: clone4(record6.request.accountRef),
+      upstreamJobId: record6.upstreamJobId,
+      handle: clone4(record6.handle),
       download: async (spec) => {
-        this.#check(record5, options.scope, "resource.create");
-        const resource = await this.resources.import(record5.handle, spec, scope.signal);
+        this.#check(record6, options.scope, "resource.create");
+        const resource = await this.resources.import(record6.handle, spec, scope.signal);
         if (scope.signal.aborted) throw safe(null, scope.signal);
-        record5.handle.resources ??= [];
-        record5.handle.resources.push(resource);
-        await this.#store.write("jobs", record5.handle.jobId, record5);
+        record6.handle.resources ??= [];
+        record6.handle.resources.push(resource);
+        await this.#store.write("jobs", record6.handle.jobId, record6);
         return clone4(resource);
       }
     });
     try {
-      const result = await waitFor3(adapter[method](method === "create" ? clone4(record5.request) : clone4(record5.handle), context), scope.signal);
-      this.#check(record5, options.scope, `operation.${method}`);
+      const result = await waitFor3(adapter[method](method === "create" ? clone4(record6.request) : clone4(record6.handle), context), scope.signal);
+      this.#check(record6, options.scope, `operation.${method}`);
       return result;
     } catch (error) {
       throw safe(error, scope.signal);
     } finally {
-      if (this.#active.get(record5.handle.jobId) === scope) this.#active.delete(record5.handle.jobId);
+      if (this.#active.get(record6.handle.jobId) === scope) this.#active.delete(record6.handle.jobId);
       scope.close();
     }
   }
   async #apply(original, update) {
-    const record5 = clone4(original);
+    const record6 = clone4(original);
     if (!update || typeof update !== "object" || Array.isArray(update) || Object.keys(update).some((key) => !["state", "upstreamJobId", "progress", "expiresAt", "output", "usage", "resources", "error", "extensions"].includes(key))) fail4("INVALID_ADAPTER_RESULT");
-    const previous = record5.handle.state, state = update.state ?? previous;
+    const previous = record6.handle.state, state = update.state ?? previous;
     if (!["queued", "running", "succeeded", "failed", "cancelled", "expired"].includes(state) || terminal2.has(previous) && state !== previous || previous === "running" && state === "queued") fail4("INVALID_OPERATION_TRANSITION");
     if (update.upstreamJobId !== void 0) {
-      if (typeof update.upstreamJobId !== "string" || !update.upstreamJobId || update.upstreamJobId.length > 2048 || record5.upstreamJobId && record5.upstreamJobId !== update.upstreamJobId) fail4("UPSTREAM_JOB_MISMATCH");
-      record5.upstreamJobId = update.upstreamJobId;
+      if (typeof update.upstreamJobId !== "string" || !update.upstreamJobId || update.upstreamJobId.length > 2048 || record6.upstreamJobId && record6.upstreamJobId !== update.upstreamJobId) fail4("UPSTREAM_JOB_MISMATCH");
+      record6.upstreamJobId = update.upstreamJobId;
     }
-    if (["queued", "running"].includes(state) && !record5.upstreamJobId) fail4("UPSTREAM_JOB_ID_REQUIRED");
+    if (["queued", "running"].includes(state) && !record6.upstreamJobId) fail4("UPSTREAM_JOB_ID_REQUIRED");
     if (update.progress !== void 0) {
       if (update.progress !== null && (typeof update.progress !== "number" || !Number.isFinite(update.progress) || update.progress < 0 || update.progress > 1)) fail4("INVALID_PROGRESS");
-      record5.handle.progress = update.progress;
+      record6.handle.progress = update.progress;
     }
     if (update.expiresAt !== void 0) {
       if (update.expiresAt !== null && (!Number.isSafeInteger(update.expiresAt) || update.expiresAt <= this.now())) fail4("OPERATION_EXPIRED");
-      if (record5.handle.expiresAt !== null && (update.expiresAt === null || update.expiresAt > record5.handle.expiresAt)) fail4("EXPIRY_EXTENSION_DENIED");
-      record5.handle.expiresAt = update.expiresAt;
+      if (record6.handle.expiresAt !== null && (update.expiresAt === null || update.expiresAt > record6.handle.expiresAt)) fail4("EXPIRY_EXTENSION_DENIED");
+      record6.handle.expiresAt = update.expiresAt;
     }
-    if (update.extensions !== void 0) record5.handle.extensions = publicJson(update.extensions);
+    if (update.extensions !== void 0) record6.handle.extensions = publicJson(update.extensions);
     if (update.resources !== void 0) {
       if (!Array.isArray(update.resources)) fail4("INVALID_RESOURCE_REF");
-      for (const ref2 of update.resources) if (!record5.handle.resources?.some((owned) => owned.id === ref2.id && JSON.stringify(owned) === JSON.stringify(ref2))) fail4("RESOURCE_NOT_OWNED");
+      for (const ref2 of update.resources) if (!record6.handle.resources?.some((owned) => owned.id === ref2.id && JSON.stringify(owned) === JSON.stringify(ref2))) fail4("RESOURCE_NOT_OWNED");
     }
     if (update.output !== void 0) {
-      const result = { requestId: record5.request.requestId, kind: record5.request.kind, accountRef: record5.request.accountRef, output: validateOutput(record5.request.kind, update.output, record5.request.input), resources: record5.handle.resources ?? [] };
-      if (["image", "video", "audio"].includes(record5.request.kind) && result.resources.length === 0) fail4("MEDIA_RESOURCE_REQUIRED");
+      const result = { requestId: record6.request.requestId, kind: record6.request.kind, accountRef: record6.request.accountRef, output: validateOutput(record6.request.kind, update.output, record6.request.input), resources: record6.handle.resources ?? [] };
+      if (["image", "video", "audio"].includes(record6.request.kind) && result.resources.length === 0) fail4("MEDIA_RESOURCE_REQUIRED");
       if (update.usage !== void 0) {
         assertDto("UsageSnapshot", update.usage);
-        if (!sameAccount(update.usage.accountRef, record5.request.accountRef)) fail4("ACCOUNT_MISMATCH");
+        if (!sameAccount(update.usage.accountRef, record6.request.accountRef)) fail4("ACCOUNT_MISMATCH");
         result.usage = update.usage;
       }
-      record5.result = assertDto("OperationResult", result);
+      record6.result = assertDto("OperationResult", result);
     }
-    if (state === "succeeded" && record5.result === void 0 && typeof this.#adapter(record5).result !== "function") fail4("RESULT_REQUIRED");
-    if (state === "failed") record5.handle.error = contractError2(new OperationError(["CONTENT_BLOCKED", "QUOTA_EXCEEDED", "UNSUPPORTED_INPUT", "UPSTREAM_CANCELLED", "UPSTREAM_EXPIRED"].includes(update.error?.code) ? update.error.code : "UPSTREAM_FAILED"), record5.request.requestId);
-    record5.handle.state = state;
-    assertDto("OperationHandle", record5.handle);
-    await this.#store.write("jobs", record5.handle.jobId, record5);
-    Object.assign(original, record5);
+    if (state === "succeeded" && record6.result === void 0 && typeof this.#adapter(record6).result !== "function") fail4("RESULT_REQUIRED");
+    if (state === "failed") record6.handle.error = contractError2(new OperationError(["CONTENT_BLOCKED", "QUOTA_EXCEEDED", "UNSUPPORTED_INPUT", "UPSTREAM_CANCELLED", "UPSTREAM_EXPIRED"].includes(update.error?.code) ? update.error.code : "UPSTREAM_FAILED"), record6.request.requestId);
+    record6.handle.state = state;
+    assertDto("OperationHandle", record6.handle);
+    await this.#store.write("jobs", record6.handle.jobId, record6);
+    Object.assign(original, record6);
   }
   async create(raw, options = {}) {
     if (this.#closed) fail4("OPERATIONS_CLOSED");
@@ -3548,49 +3587,49 @@ var NativeOperations = class {
     const request = clone4(assertDto("RequestEnvelope", raw)), registration = this.#adapters.get(adapterKey(request.accountRef));
     if (Buffer.byteLength(JSON.stringify(request)) > 1024 * 1024) fail4("REQUEST_TOO_LARGE");
     if (!registration) fail4("ADAPTER_NOT_READY");
-    const now = this.now(), jobId = randomUUID9(), record5 = {
+    const now = this.now(), jobId = randomUUID9(), record6 = {
       schemaVersion: 1,
       request,
       adapterVersion: registration.version,
       submitting: true,
       handle: { jobId, providerId: request.accountRef.providerId, accountRef: request.accountRef, kind: request.kind, state: "queued", createdAt: now, expiresAt: now + this.ttlMs, progress: null, resources: [] }
     };
-    this.#check(record5, options.scope, "operation.create");
-    this.#jobs.set(jobId, record5);
+    this.#check(record6, options.scope, "operation.create");
+    this.#jobs.set(jobId, record6);
     return this.#serial(jobId, async () => {
       try {
-        this.#check(record5, options.scope, "operation.create");
-        await this.#store.write("jobs", jobId, record5);
+        this.#check(record6, options.scope, "operation.create");
+        await this.#store.write("jobs", jobId, record6);
       } catch (error) {
         this.#jobs.delete(jobId);
         throw safe(error);
       }
       try {
-        await this.#apply(record5, await this.#invoke(record5, "create", options));
-        return clone4(record5.handle);
+        await this.#apply(record6, await this.#invoke(record6, "create", options));
+        return clone4(record6.handle);
       } catch (error) {
-        record5.handle.state = "failed";
-        record5.handle.error = contractError2(safe(error), request.requestId);
-        await this.#store.write("jobs", jobId, record5);
+        record6.handle.state = "failed";
+        record6.handle.error = contractError2(safe(error), request.requestId);
+        await this.#store.write("jobs", jobId, record6);
         throw safe(error);
       } finally {
-        record5.submitting = false;
-        await this.#store.write("jobs", jobId, record5);
+        record6.submitting = false;
+        await this.#store.write("jobs", jobId, record6);
       }
     });
   }
   async get(jobId, options = {}) {
-    const record5 = this.#lookup(jobId);
-    this.#check(record5, options.scope, "operation.get", true);
+    const record6 = this.#lookup(jobId);
+    this.#check(record6, options.scope, "operation.get", true);
     return this.#serial(jobId, async () => {
-      this.#check(record5, options.scope, "operation.get", true);
-      if (record5.handle.expiresAt !== null && record5.handle.expiresAt <= this.now()) {
-        record5.handle.state = "expired";
-        await this.#store.write("jobs", jobId, record5);
-        return clone4(record5.handle);
+      this.#check(record6, options.scope, "operation.get", true);
+      if (record6.handle.expiresAt !== null && record6.handle.expiresAt <= this.now()) {
+        record6.handle.state = "expired";
+        await this.#store.write("jobs", jobId, record6);
+        return clone4(record6.handle);
       }
-      if (!terminal2.has(record5.handle.state) && options.refresh !== false) await this.#apply(record5, await this.#invoke(record5, "get", options));
-      return clone4(record5.handle);
+      if (!terminal2.has(record6.handle.state) && options.refresh !== false) await this.#apply(record6, await this.#invoke(record6, "get", options));
+      return clone4(record6.handle);
     });
   }
   watch(jobId, options = {}) {
@@ -3624,27 +3663,27 @@ var NativeOperations = class {
     }, cancel: () => controller.abort() };
   }
   async cancel(jobId, options = {}) {
-    const record5 = this.#lookup(jobId);
-    this.#check(record5, options.scope, "operation.cancel");
+    const record6 = this.#lookup(jobId);
+    this.#check(record6, options.scope, "operation.cancel");
     this.#active.get(jobId)?.controller.abort(new OperationError("CANCELLED"));
     return this.#serial(jobId, async () => {
-      this.#check(record5, options.scope, "operation.cancel");
-      if (terminal2.has(record5.handle.state)) return clone4(record5.handle);
-      record5.cancelRequested = true;
-      await this.#store.write("jobs", jobId, record5);
-      await this.#apply(record5, await this.#invoke(record5, "cancel", options));
-      return clone4(record5.handle);
+      this.#check(record6, options.scope, "operation.cancel");
+      if (terminal2.has(record6.handle.state)) return clone4(record6.handle);
+      record6.cancelRequested = true;
+      await this.#store.write("jobs", jobId, record6);
+      await this.#apply(record6, await this.#invoke(record6, "cancel", options));
+      return clone4(record6.handle);
     });
   }
   async result(jobId, options = {}) {
-    const record5 = this.#lookup(jobId);
-    this.#check(record5, options.scope, "operation.result");
+    const record6 = this.#lookup(jobId);
+    this.#check(record6, options.scope, "operation.result");
     return this.#serial(jobId, async () => {
-      this.#check(record5, options.scope, "operation.result");
-      if (record5.handle.state !== "succeeded") fail4("RESULT_NOT_READY");
-      if (!record5.result) await this.#apply(record5, { ...await this.#invoke(record5, "result", options), state: "succeeded" });
-      if (!record5.result) fail4("RESULT_NOT_READY");
-      return clone4(record5.result);
+      this.#check(record6, options.scope, "operation.result");
+      if (record6.handle.state !== "succeeded") fail4("RESULT_NOT_READY");
+      if (!record6.result) await this.#apply(record6, { ...await this.#invoke(record6, "result", options), state: "succeeded" });
+      if (!record6.result) fail4("RESULT_NOT_READY");
+      return clone4(record6.result);
     });
   }
   execute(request, options = {}) {
@@ -4480,6 +4519,19 @@ var canonical2 = (value) => Array.isArray(value) ? `[${value.map(canonical2).joi
 var digest2 = (value) => crypto.createHash("sha256").update(canonical2(value)).digest("hex");
 var idPattern = /^[a-z][a-z0-9-]{1,63}$/;
 var trustedJsonFailurePolicy = "trusted-json-error-classifier";
+function validateReadResult(method, result, providerId, ref2) {
+  if (method === "usage.read") {
+    assertContract12("UsageSnapshot", result);
+    if (accountKey5(result.accountRef) !== accountKey5(ref2)) throw platformError("CANDIDATE_ACCOUNT_SCOPE_DENIED");
+    return result;
+  }
+  if (!Array.isArray(result)) throw platformError("CANDIDATE_INVALID_MODELS");
+  for (const model of result) {
+    assertContract12("ModelDescriptor", model);
+    if (model.providerId !== providerId || model.accountRef && accountKey5(model.accountRef) !== accountKey5(ref2)) throw platformError("CANDIDATE_ACCOUNT_SCOPE_DENIED");
+  }
+  return result;
+}
 function endpointProfile(registration, endpointId) {
   const profiles = registration?.requestProfiles;
   if (!profiles || typeof profiles !== "object" || Array.isArray(profiles)) throw platformError("CANDIDATE_ENDPOINT_PROFILE_NOT_READY");
@@ -4637,7 +4689,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-AGVF7X43.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-S56TDCUX.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
@@ -5097,24 +5149,8 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
         const summary = await prepareAccount(ref2, signal, method), context = serviceContext(ref2, summary, signal);
         const services = registrations.get(JSON.stringify([packageId, providerId]))?.services;
         const serviceMethod = services?.services?.read?.methods?.[method];
-        if (context && typeof serviceMethod === "function") {
-          const result2 = await serviceMethod(params, context);
-          if (method === "usage.read") assertContract12("UsageSnapshot", result2);
-          else if (!Array.isArray(result2)) throw platformError("CANDIDATE_INVALID_MODELS");
-          return result2;
-        }
-        const result = await runtime.invoke({ packageId, kind, id: providerId, method, input: params, accountRef: ref2, signal });
-        if (method === "usage.read") {
-          assertContract12("UsageSnapshot", result);
-          if (accountKey5(result.accountRef) !== accountKey5(ref2)) throw platformError("CANDIDATE_ACCOUNT_SCOPE_DENIED");
-        } else {
-          if (!Array.isArray(result)) throw platformError("CANDIDATE_INVALID_MODELS");
-          for (const model of result) {
-            assertContract12("ModelDescriptor", model);
-            if (model.providerId !== providerId || model.accountRef && accountKey5(model.accountRef) !== accountKey5(ref2)) throw platformError("CANDIDATE_ACCOUNT_SCOPE_DENIED");
-          }
-        }
-        return result;
+        const result = context && typeof serviceMethod === "function" ? await serviceMethod(params, context) : await runtime.invoke({ packageId, kind, id: providerId, method, input: params, accountRef: ref2, signal });
+        return validateReadResult(method, result, providerId, ref2);
       }
       throw platformError("CANDIDATE_METHOD_NOT_READY");
     }
@@ -5727,6 +5763,7 @@ import { assertContract as assertContract13 } from "../../../packages/plugin-sdk
 var prefix = "subscription:native:";
 var keyOf3 = (ref2) => JSON.stringify([ref2.packageId, ref2.providerId, ref2.accountId]);
 var publicId = (scope, modelId2) => prefix + [scope.packageId, scope.providerId, modelId2].map(encodeURIComponent).join(":");
+var canPrepareAccount = (row) => row.enabled && ["ready", "expired"].includes(row.state);
 function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onChanged = () => {
 }, logger = console } = {}) {
   const fixed = (snapshot?.packages ?? []).flatMap((item) => (item.manifest.contributes.providers ?? []).map((provider) => ({ packageId: item.manifest.id, providerId: provider.id })));
@@ -5740,7 +5777,7 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
       const models = /* @__PURE__ */ new Map();
       for (const scope of currentScopes()) {
         const accounts = await call(scope, "accounts.list");
-        for (const account of accounts.filter((row) => row.enabled && row.state === "ready").sort((a, b) => a.order - b.order)) {
+        for (const account of accounts.filter(canPrepareAccount).sort((a, b) => a.order - b.order)) {
           try {
             const rows = await call(scope, "models.list", { accountRef: account.accountRef });
             for (const model of rows) {
@@ -5779,7 +5816,7 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
       let binding = bindings.get(request.model);
       if (!binding) throw Object.assign(new Error("Native model not found"), { code: "NOT_FOUND", statusCode: 404 });
       const current = await call(binding.scope, "accounts.list");
-      const availableFor = (selected) => new Set(current.filter((row) => row.enabled && row.state === "ready" && (!row.modelAllowlist?.length || row.modelAllowlist.includes(selected.model.id) || row.modelAllowlist.includes(selected.model.upstreamId))).map((row) => keyOf3(row.accountRef)));
+      const availableFor = (selected) => new Set(current.filter((row) => canPrepareAccount(row) && (!row.modelAllowlist?.length || row.modelAllowlist.includes(selected.model.id) || row.modelAllowlist.includes(selected.model.upstreamId))).map((row) => keyOf3(row.accountRef)));
       let accountRef = binding.accounts.find((ref2) => availableFor(binding).has(keyOf3(ref2)));
       if (!accountRef) throw Object.assign(new Error("Native account unavailable"), { code: "AUTH_REQUIRED", statusCode: 401 });
       const warnings = [];
@@ -6049,7 +6086,7 @@ async function authorizeBrowserSession(input, { executable, signal = input.signa
 var fail6 = (code2) => {
   throw Object.assign(new Error(code2), { code: code2 });
 };
-var record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+var record2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var same = (a, b) => typeof a === "string" && typeof b === "string" && Buffer.byteLength(a) === Buffer.byteLength(b) && crypto4.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 function createProductionAuthPorts({ packageId, manifest, host, environment = process.env, network, resolveNetwork, browser = openExternal, browserSession = authorizeBrowserSession, browserExecutable: browserExecutable2, withCredential, refreshAccount, selectedImports = {}, timeoutMs = 18e4 } = {}) {
   const sessions = /* @__PURE__ */ new Map(), controllers = /* @__PURE__ */ new Set(), browserJobs = /* @__PURE__ */ new Set();
@@ -6140,7 +6177,7 @@ function createProductionAuthPorts({ packageId, manifest, host, environment = pr
     if (raw.body !== void 0 && ["GET", "HEAD"].includes(profile.method)) fail6("NATIVE_AUTH_BODY_DENIED");
     const bindings = Array.isArray(profile.credentialBindings) ? profile.credentialBindings : profile.credentialBinding ? [service.credentialBindings?.[profile.credentialBinding]].filter(Boolean) : [];
     if (options.credentialBindings && JSON.stringify(options.credentialBindings) !== JSON.stringify(bindings)) fail6("NATIVE_AUTH_CREDENTIAL_BINDING_DENIED");
-    if (bindings.length && !record(options.credential?.secrets)) fail6("NATIVE_AUTH_CREDENTIAL_REQUIRED");
+    if (bindings.length && !record2(options.credential?.secrets)) fail6("NATIVE_AUTH_CREDENTIAL_REQUIRED");
     const providerId = profile.providerId ?? endpointId.split(".")[0];
     const accountRef = { packageId, providerId: manifest.contributes.providers?.some((item) => item.id === providerId) ? providerId : manifest.contributes.providers?.[0]?.id ?? packageId, accountId: "bootstrap" };
     const credentialRef = { id: "bootstrap-credential", revision: 1 };
@@ -6200,7 +6237,7 @@ function createProductionAuthPorts({ packageId, manifest, host, environment = pr
     }) || callbackMethod === "POST" && !allowedOrigins.length) fail6("NATIVE_AUTH_CALLBACK_INVALID");
     if (!Array.isArray(fields2) || !fields2.length || fields2.length > 16 || new Set(fields2).size !== fields2.length || fields2.some((key2) => typeof key2 !== "string" || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(key2)) || !Array.isArray(required) || !required.length || required.some((key2) => !fields2.includes(key2))) fail6("NATIVE_AUTH_CALLBACK_INVALID");
     const providerProof = correlation?.providerProof === true && typeof correlation.verify === "function";
-    if (custom && (!record(correlation) || Object.keys(correlation).some((key2) => !["field", "value", "pathNonce", "providerProof", "verify"].includes(key2)) || !providerProof && (typeof correlation.pathNonce === "string" ? !/^[A-Za-z0-9_-]{32,128}$/.test(correlation.pathNonce) || !input.callbackPath.includes(correlation.pathNonce) : typeof correlation.field !== "string" || !fields2.includes(correlation.field) || typeof correlation.value !== "string" || !/^[A-Za-z0-9_-]{16,256}$/.test(correlation.value)))) fail6("NATIVE_AUTH_CALLBACK_CORRELATION_REQUIRED");
+    if (custom && (!record2(correlation) || Object.keys(correlation).some((key2) => !["field", "value", "pathNonce", "providerProof", "verify"].includes(key2)) || !providerProof && (typeof correlation.pathNonce === "string" ? !/^[A-Za-z0-9_-]{32,128}$/.test(correlation.pathNonce) || !input.callbackPath.includes(correlation.pathNonce) : typeof correlation.field !== "string" || !fields2.includes(correlation.field) || typeof correlation.value !== "string" || !/^[A-Za-z0-9_-]{16,256}$/.test(correlation.value)))) fail6("NATIVE_AUTH_CALLBACK_CORRELATION_REQUIRED");
     let resolve, reject2, timer, expectedState, armed = false, verifying = false, finished = false;
     const result = new Promise((done, failed) => {
       resolve = done;
@@ -6249,7 +6286,7 @@ function createProductionAuthPorts({ packageId, manifest, host, environment = pr
           if (bodyEncoding === "form") params = new URLSearchParams(text);
           else {
             const value = JSON.parse(text);
-            if (!record(value) || Object.values(value).some((item) => typeof item !== "string")) throw Error();
+            if (!record2(value) || Object.values(value).some((item) => typeof item !== "string")) throw Error();
             params = new URLSearchParams(value);
           }
         } catch {
@@ -6381,7 +6418,7 @@ function createProductionAuthPorts({ packageId, manifest, host, environment = pr
       browserJobs.add(task);
       const result = await task;
       open6(controller.signal);
-      if (!record(result) || typeof result.token !== "string" || !result.token.trim() || result.token.length > 65536 || /[\u0000-\u001f\u007f]/.test(result.token)) fail6("NATIVE_AUTH_BROWSER_INVALID_RESULT");
+      if (!record2(result) || typeof result.token !== "string" || !result.token.trim() || result.token.length > 65536 || /[\u0000-\u001f\u007f]/.test(result.token)) fail6("NATIVE_AUTH_BROWSER_INVALID_RESULT");
       return { token: result.token };
     } finally {
       browserJobs.delete(task);
@@ -7037,7 +7074,7 @@ var ROUTE_CODE_ALIASES = /* @__PURE__ */ new Map([
 ]);
 var INVALID_RESPONSE_CODES = /* @__PURE__ */ new Set(["invalid_response", "invalid_protocol_frame", "invalid_json", "invalid_utf8", "sse_jsonl_invalid", "sse_invalid_utf8"]);
 var NETWORK_DENIED_CODES = /* @__PURE__ */ new Set(["network_denied", "native_network_grant_required"]);
-function record2(value) {
+function record3(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function parseBody(body) {
@@ -7055,21 +7092,21 @@ function normalizeCode(value) {
 }
 function normalizeBody(body) {
   const parsed = parseBody(body);
-  if (!record2(parsed)) return parsed;
+  if (!record3(parsed)) return parsed;
   const copy2 = { ...parsed };
   for (const key of ["code", "type"]) {
     const normalized = normalizeCode(copy2[key]);
     if (normalized) copy2[key] = normalized;
   }
   for (const key of ["error"]) {
-    if (!record2(copy2[key])) continue;
+    if (!record3(copy2[key])) continue;
     copy2[key] = { ...copy2[key] };
     for (const field of ["code", "type"]) {
       const normalized = normalizeCode(copy2[key][field]);
       if (normalized) copy2[key][field] = normalized;
     }
   }
-  if (record2(copy2.response) && record2(copy2.response.error)) {
+  if (record3(copy2.response) && record3(copy2.response.error)) {
     copy2.response = { ...copy2.response, error: { ...copy2.response.error } };
     for (const field of ["code", "type"]) {
       const normalized = normalizeCode(copy2.response.error[field]);
@@ -7079,7 +7116,7 @@ function normalizeBody(body) {
   return copy2;
 }
 function bodyFailureCode(body) {
-  if (!record2(body)) return void 0;
+  if (!record3(body)) return void 0;
   return body.code ?? body.error?.code ?? body.response?.error?.code ?? body.type ?? body.error?.type ?? body.response?.error?.type;
 }
 function stableCode(normalizedCode, rawCode, verdict) {
@@ -7591,33 +7628,16 @@ function normalizeModels(input, {
 }
 
 // src/plugin-platform/adapters/stream.mjs
-var record3 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-function finishReason(value) {
-  const reason = String(value ?? "").toLowerCase();
-  if (["length", "max_tokens", "max_output_tokens", "max_tokens_reached", "incomplete"].includes(reason)) return "length";
-  if (["tool_calls", "tool_use", "function_call"].includes(reason)) return "tool_calls";
-  return "stop";
-}
+var record4 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 function providerError(payload) {
-  if (!record3(payload)) return null;
+  if (!record4(payload)) return null;
   if (payload.error !== void 0 && payload.error !== null) return payload.error;
   if (payload.type === "response.failed" || payload.response?.status === "failed") return payload.response?.error ?? payload;
   if (payload.type === "error") return payload;
   return null;
 }
-function contentFilterReason(payload, wire, eventName) {
-  if (wire === "openai-chat") {
-    return payload.choices?.some((choice) => String(choice?.finish_reason ?? "").toLowerCase() === "content_filter") === true;
-  }
-  if (wire !== "openai-responses") return false;
-  const type = payload.type ?? eventName;
-  if (eventName && payload.type && eventName !== payload.type) return false;
-  const incompleteEvent = type === "response.incomplete" || type === "response.done" && payload.response?.status === "incomplete";
-  const response = incompleteEvent ? payload.response : payload.object === "response" && payload.status === "incomplete" ? payload : null;
-  return String(response?.incomplete_details?.reason ?? "").toLowerCase() === "content_filter";
-}
 function errorCode(error) {
-  if (!record3(error)) return void 0;
+  if (!record4(error)) return void 0;
   return error.code ?? error.type;
 }
 function createStreamAdapter({ now = Date.now } = {}) {
@@ -7629,7 +7649,7 @@ function createStreamAdapter({ now = Date.now } = {}) {
     signal,
     maxBufferBytes
   } = {}) {
-    if (typeof requestId !== "string" || !requestId || !record3(accountRef)) throw mapAdapterError(new Error("stream binding invalid"), { code: "client_error" });
+    if (typeof requestId !== "string" || !requestId || !record4(accountRef)) throw mapAdapterError(new Error("stream binding invalid"), { code: "client_error" });
     if (!["sse", "jsonl"].includes(format)) throw mapAdapterError(new Error("stream format invalid"), { code: "client_error" });
     const decoder = new WireDecoder(wire, structuredClone(accountRef), { now });
     let sequence = 0;
@@ -7649,7 +7669,7 @@ function createStreamAdapter({ now = Date.now } = {}) {
     };
     const emitFinishes = function* () {
       for (const event of deferredFinishes) {
-        yield { requestId, sequence: sequence++, ...event, reason: finishReason(event.reason) };
+        yield { requestId, sequence: sequence++, ...event, reason: normalizeFinishReason(event.reason) };
       }
       deferredFinishes.length = 0;
     };
@@ -7677,7 +7697,7 @@ function createStreamAdapter({ now = Date.now } = {}) {
             body: payload
           });
         }
-        if (contentFilterReason(payload, wire, eventName)) {
+        if (isContentFilterTerminal(payload, wire, eventName)) {
           throw mapAdapterError(new Error("content blocked"), { code: "content_blocked" });
         }
         let events;
@@ -8063,7 +8083,7 @@ var PACKAGE_FACTORIES = Object.freeze({
   "xfyun-maas": "createXfyunMaasHostServices"
 });
 var PRODUCTION_HOSTLESS_PACKAGES = Object.freeze(["middleware-powercontext"]);
-var record4 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+var record5 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var clone5 = (value) => structuredClone(value);
 function defaultExtensionsRoot() {
   return path14.resolve(path14.dirname(fileURLToPath2(new URL("../production.mjs", import.meta.url).href)), "..", "..", "..", "ofm-extensions");
@@ -8072,15 +8092,27 @@ function statePort(file) {
   let values = /* @__PURE__ */ new Map();
   try {
     const raw = JSON.parse(fs13.readFileSync(file, "utf8"));
-    for (const [key, value] of Object.entries(raw.values ?? {})) values.set(key, value);
-  } catch {
+    if (!record5(raw) || raw.version !== 1 || !record5(raw.values)) throw new Error("invalid production state document");
+    for (const [key, row] of Object.entries(raw.values)) {
+      if (!record5(row) || !Number.isSafeInteger(row.revision) || row.revision < 1 || !Object.hasOwn(row, "value")) throw new Error("invalid production state row");
+      values.set(key, row);
+    }
+  } catch (cause) {
+    if (cause.code !== "ENOENT") throw Object.assign(new Error("HOST_STATE_CORRUPT", { cause }), { code: "HOST_STATE_CORRUPT" });
   }
-  const persist = () => {
+  const persist = (draft) => {
     fs13.mkdirSync(path14.dirname(file), { recursive: true });
-    const next = { version: 1, values: Object.fromEntries(values) };
+    const next = { version: 1, values: Object.fromEntries(draft) };
     const temp = `${file}.tmp`;
-    fs13.writeFileSync(temp, JSON.stringify(next), { mode: 384 });
-    fs13.renameSync(temp, file);
+    try {
+      fs13.writeFileSync(temp, JSON.stringify(next), { mode: 384 });
+      fs13.renameSync(temp, file);
+    } finally {
+      try {
+        fs13.unlinkSync(temp);
+      } catch {
+      }
+    }
   };
   const leases = /* @__PURE__ */ new Map();
   return {
@@ -8095,9 +8127,10 @@ function statePort(file) {
         error.code = "HOST_STATE_REVISION_CONFLICT";
         throw error;
       }
-      const next = { revision: current + 1, value: clone5(value) };
-      values.set(id, next);
-      persist();
+      const next = { revision: current + 1, value: clone5(value) }, draft = new Map(values);
+      draft.set(id, next);
+      persist(draft);
+      values = draft;
       return clone5(next);
     },
     async withActionLease(key, operation) {
@@ -8127,8 +8160,8 @@ function hash(value, { algorithm = "sha256" } = {}) {
 async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dataDir, packageIds, configuration = {}, networkGrants = {}, auth = {}, helpers = {}, hostPorts = {}, requestOrigin = "unknown", usageReadModel, logger = console } = {}) {
   if (extensionsRoot !== void 0 && (typeof extensionsRoot !== "string" || !path14.isAbsolute(extensionsRoot))) throw new TypeError("extensionsRoot must be absolute");
   if (typeof dataDir !== "string" || !path14.isAbsolute(dataDir)) throw new TypeError("dataDir must be absolute");
-  if (!record4(hostPorts)) throw new TypeError("hostPorts must be a trusted host integration object");
-  if (!record4(networkGrants) || Object.entries(networkGrants).some(([id, values]) => !Object.hasOwn(PACKAGE_FACTORIES, id) && !PRODUCTION_HOSTLESS_PACKAGES.includes(id) || !Array.isArray(values) || values.length > 64 || values.some((value) => {
+  if (!record5(hostPorts)) throw new TypeError("hostPorts must be a trusted host integration object");
+  if (!record5(networkGrants) || Object.entries(networkGrants).some(([id, values]) => !Object.hasOwn(PACKAGE_FACTORIES, id) && !PRODUCTION_HOSTLESS_PACKAGES.includes(id) || !Array.isArray(values) || values.length > 64 || values.some((value) => {
     try {
       const url = new URL(value);
       return url.protocol !== "https:" || url.origin !== value;
@@ -8279,7 +8312,7 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
     },
     selectImport({ packageId, kind, value }) {
       const selected2 = importSelections.get(packageId)?.[kind];
-      if (!selected2 || !record4(value) || Buffer.byteLength(JSON.stringify(value)) > 192 * 1024) throw Object.assign(new Error("NATIVE_IMPORT_SELECTION_INVALID"), { code: "NATIVE_IMPORT_SELECTION_INVALID" });
+      if (!selected2 || !record5(value) || Buffer.byteLength(JSON.stringify(value)) > 192 * 1024) throw Object.assign(new Error("NATIVE_IMPORT_SELECTION_INVALID"), { code: "NATIVE_IMPORT_SELECTION_INVALID" });
       const now = Date.now();
       for (const [key, read2] of Object.entries(selected2)) if (read2.expiresAt && read2.expiresAt <= now) delete selected2[key];
       if (Object.keys(selected2).length >= 16) throw Object.assign(new Error("NATIVE_IMPORT_SELECTION_LIMIT"), { code: "NATIVE_IMPORT_SELECTION_LIMIT" });
@@ -9448,7 +9481,7 @@ var HelperManager = class {
     return this.#lock.closure(ref2).map((entry) => ({ ...structuredClone(entry.descriptor), platform: entry.platform, purpose: entry.purpose, permissions: structuredClone(entry.permissions), requires: structuredClone(entry.requires), ...entry.rpc ? { rpc: { methods: [...entry.rpc.methods], hostOperations: [...entry.rpc.hostOperations], maxFrameBytes: entry.rpc.maxFrameBytes, maxPending: entry.rpc.maxPending } } : {}, state: this.#records.get(dependencyKey(refOf2(entry)))?.state ?? "missing" }));
   }
   snapshot() {
-    return { version: 1, platform: this.#platform, closed: this.#closed, dependencies: [...this.#records.values()].map((record5) => structuredClone(record5)), sessions: [...this.#sessions.values()].map((record5) => record5.handle?.status() ?? { packageId: record5.scope.packageId, sessionId: record5.scope.sessionId, state: "starting" }) };
+    return { version: 1, platform: this.#platform, closed: this.#closed, dependencies: [...this.#records.values()].map((record6) => structuredClone(record6)), sessions: [...this.#sessions.values()].map((record6) => record6.handle?.status() ?? { packageId: record6.scope.packageId, sessionId: record6.scope.sessionId, state: "starting" }) };
   }
   async describe(ref2) {
     this.#assertOpen();
@@ -9459,7 +9492,7 @@ var HelperManager = class {
       ready &&= valid;
       if (!["preparing", "removing"].includes(this.#records.get(dependencyKey(refOf2(entry)))?.state)) this.#set(entry, valid ? "ready" : "missing");
     }
-    return { ...structuredClone(this.#lock.resolve(ref2).descriptor), state: ready ? "ready" : "NOT_READY", processRunnable: ready && !!this.#lock.resolve(ref2).launch, processConnected: [...this.#sessions.values()].some((record5) => dependencyKey(record5.scope.dependency) === dependencyKey(ref2) && record5.handle?.status().state === "ready") };
+    return { ...structuredClone(this.#lock.resolve(ref2).descriptor), state: ready ? "ready" : "NOT_READY", processRunnable: ready && !!this.#lock.resolve(ref2).launch, processConnected: [...this.#sessions.values()].some((record6) => dependencyKey(record6.scope.dependency) === dependencyKey(ref2) && record6.handle?.status().state === "ready") };
   }
   #queue(entry, operation) {
     const key = dependencyKey(refOf2(entry)), tail = this.#queues.get(key) ?? Promise.resolve();
@@ -9605,35 +9638,35 @@ var HelperManager = class {
     const entry = this.#lock.resolve(dependency), closure = this.#lock.closure(dependency);
     this.#checkScope(scope, entry);
     if (!entry.launch || !entry.rpc) fail11("HELPER_NOT_READY");
-    if (this.#sessions.size >= this.#maxSessions || [...this.#sessions.values()].filter((record6) => record6.scope.packageId === scope.packageId).length >= this.#perPackage) fail11("HELPER_BUSY");
+    if (this.#sessions.size >= this.#maxSessions || [...this.#sessions.values()].filter((record7) => record7.scope.packageId === scope.packageId).length >= this.#perPackage) fail11("HELPER_BUSY");
     const handleId = randomUUID13(), controller = new AbortController(), abort = () => controller.abort();
     options.signal?.addEventListener("abort", abort, { once: true });
-    const record5 = { handle: null, controller, startPromise: null, scope: { ...structuredClone(scope), handleId, dependency: refOf2(entry) }, closure: closure.map(refOf2), directory: contained(this.#root, path18.join(this.#root, "sessions", handleId)) };
-    this.#sessions.set(handleId, record5);
+    const record6 = { handle: null, controller, startPromise: null, scope: { ...structuredClone(scope), handleId, dependency: refOf2(entry) }, closure: closure.map(refOf2), directory: contained(this.#root, path18.join(this.#root, "sessions", handleId)) };
+    this.#sessions.set(handleId, record6);
     try {
       return await this.#withEntries(closure, async () => {
         for (const current of closure) if (!await this.#valid(current)) fail11("HELPER_NOT_READY");
         this.#assertOpen();
         this.#checkScope(scope, entry);
         throwIfAborted(controller.signal);
-        await fs16.mkdir(record5.directory, { mode: 448 });
+        await fs16.mkdir(record6.directory, { mode: 448 });
         const runtime = entry.launch.runtime ? this.#lock.resolve(entry.launch.runtime) : entry;
         const executableArtifact = runtime.files.find((file) => file.path === entry.launch.executable);
         if (!executableArtifact?.executable) fail11("HELPER_NOT_READY");
         const executable = await boundary(this.#directory(runtime), entry.launch.executable);
         const args = await Promise.all(entry.launch.args.map((arg) => typeof arg === "string" ? arg : boundary(this.#directory(entry), arg.file)));
-        record5.startPromise = startProcess({ entry, scope: record5.scope, directory: record5.directory, executable, args, authPort: this.#authPort, policy: this.#policy, signal: controller.signal, readyTimeoutMs: options.readyTimeoutMs, lifetimeMs: options.lifetimeMs, onClose: async () => {
+        record6.startPromise = startProcess({ entry, scope: record6.scope, directory: record6.directory, executable, args, authPort: this.#authPort, policy: this.#policy, signal: controller.signal, readyTimeoutMs: options.readyTimeoutMs, lifetimeMs: options.lifetimeMs, onClose: async () => {
           options.signal?.removeEventListener("abort", abort);
           this.#sessions.delete(handleId);
-          await removeOwned(this.#root, record5.directory);
+          await removeOwned(this.#root, record6.directory);
         } });
-        record5.handle = await record5.startPromise;
-        return record5.handle;
+        record6.handle = await record6.startPromise;
+        return record6.handle;
       });
     } catch (error) {
       options.signal?.removeEventListener("abort", abort);
       this.#sessions.delete(handleId);
-      await removeOwned(this.#root, record5.directory).catch(() => {
+      await removeOwned(this.#root, record6.directory).catch(() => {
       });
       throw safeError3(error);
     }
@@ -9648,16 +9681,16 @@ var HelperManager = class {
     this.#checkScope(scope, entry);
     if (!entry.launch || !/^[a-f0-9]{64}$/.test(artifactDigest ?? "") || !/^[A-Za-z0-9_-]{1,128}$/.test(homeId ?? "") || !scope.accountRef) fail11("HELPER_INVALID_INPUT");
     if (!Array.isArray(privateFiles) || privateFiles.length > 32 || privateFiles.some((file) => !file || !["home", "workspace"].includes(file.root) || typeof file.text !== "string" || Buffer.byteLength(file.text) > 1024 * 1024) || privateFiles.reduce((n, file) => n + Buffer.byteLength(file.text), 0) > 4 * 1024 * 1024) fail11("HELPER_INVALID_INPUT");
-    if (this.#sessions.size >= this.#maxSessions || [...this.#sessions.values()].filter((record6) => record6.scope.packageId === scope.packageId).length >= this.#perPackage) fail11("HELPER_BUSY");
+    if (this.#sessions.size >= this.#maxSessions || [...this.#sessions.values()].filter((record7) => record7.scope.packageId === scope.packageId).length >= this.#perPackage) fail11("HELPER_BUSY");
     const handleId = randomUUID13(), controller = new AbortController(), abort = () => controller.abort();
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) abort();
-    const record5 = { handle: null, controller, startPromise: null, scope: { ...structuredClone(scope), handleId, dependency: refOf2(entry) }, closure: closure.map(refOf2), directory: contained(this.#root, path18.join(this.#root, "sessions", handleId)) };
-    this.#sessions.set(handleId, record5);
+    const record6 = { handle: null, controller, startPromise: null, scope: { ...structuredClone(scope), handleId, dependency: refOf2(entry) }, closure: closure.map(refOf2), directory: contained(this.#root, path18.join(this.#root, "sessions", handleId)) };
+    this.#sessions.set(handleId, record6);
     const cleanup = async () => {
       signal?.removeEventListener("abort", abort);
       this.#sessions.delete(handleId);
-      await removeOwned(this.#root, record5.directory);
+      await removeOwned(this.#root, record6.directory);
     };
     const live = async () => {
       this.#assertOpen();
@@ -9676,9 +9709,9 @@ var HelperManager = class {
           if (error.code !== "EEXIST") throw error;
         });
         await plain(home, { directory: true });
-        await fs16.mkdir(record5.directory, { mode: 448 });
+        await fs16.mkdir(record6.directory, { mode: 448 });
         for (const file of privateFiles) {
-          const target = await boundary(file.root === "home" ? home : record5.directory, file.path, { createParents: true });
+          const target = await boundary(file.root === "home" ? home : record6.directory, file.path, { createParents: true });
           if (await plain(target, { missing: true })) continue;
           await fs16.writeFile(target, file.text, { flag: "wx", mode: 384 });
         }
@@ -9686,10 +9719,10 @@ var HelperManager = class {
         if (!runtime.files.some((file) => file.path === entry.launch.executable && file.executable)) fail11("HELPER_NOT_READY");
         const executable = await boundary(this.#directory(runtime), entry.launch.executable);
         const args = await Promise.all(entry.launch.args.map((arg) => typeof arg === "string" ? arg : boundary(this.#directory(entry), arg.file)));
-        record5.startPromise = startByteProcess({ entry, directory: record5.directory, home, executable, args, environment, homeEnvironment, validate: live, signal: controller.signal, lifetimeMs, onClose: cleanup });
-        record5.handle = await record5.startPromise;
-        record5.handle.stop = record5.handle.close;
-        return record5.handle;
+        record6.startPromise = startByteProcess({ entry, directory: record6.directory, home, executable, args, environment, homeEnvironment, validate: live, signal: controller.signal, lifetimeMs, onClose: cleanup });
+        record6.handle = await record6.startPromise;
+        record6.handle.stop = record6.handle.close;
+        return record6.handle;
       });
     } catch (error) {
       await cleanup().catch(() => {
@@ -9702,9 +9735,9 @@ var HelperManager = class {
     const entry = this.#lock.resolve(ref2), key = dependencyKey(ref2);
     return this.#queue(entry, async () => {
       for (const other of this.#lock.entries.values()) if (dependencyKey(refOf2(other)) !== key && other.requires.some((child) => dependencyKey(child) === key) && await this.#valid(other)) fail11("HELPER_IN_USE");
-      for (const record5 of [...this.#sessions.values()]) if (record5.closure.some((child) => dependencyKey(child) === key)) {
-        if (!record5.handle) fail11("HELPER_BUSY");
-        await record5.handle.stop();
+      for (const record6 of [...this.#sessions.values()]) if (record6.closure.some((child) => dependencyKey(child) === key)) {
+        if (!record6.handle) fail11("HELPER_BUSY");
+        await record6.handle.stop();
       }
       this.#set(entry, "removing");
       await this.#save();
@@ -9718,13 +9751,13 @@ var HelperManager = class {
     if (this.#closePromise) return this.#closePromise;
     this.#closing = true;
     for (const operation of this.#operations) operation.controller.abort();
-    for (const record5 of this.#sessions.values()) record5.controller.abort();
+    for (const record6 of this.#sessions.values()) record6.controller.abort();
     this.#closePromise = (async () => {
       await Promise.allSettled([...this.#operations].map((operation) => operation.promise));
-      await Promise.allSettled([...this.#sessions.values()].map(async (record5) => {
-        await record5.startPromise?.catch(() => {
+      await Promise.allSettled([...this.#sessions.values()].map(async (record6) => {
+        await record6.startPromise?.catch(() => {
         });
-        await record5.handle?.stop();
+        await record6.handle?.stop();
       }));
       await Promise.all([...this.#queues.values()]);
       this.#closed = true;
@@ -10212,10 +10245,10 @@ var EngineStore = class {
     if (state.format !== "ofm-magpie-store/1" || !Array.isArray(state.records) || state.records.length > this.#limits.maxVersions || state.active !== null && !ID.test(state.active) || state.previous !== null && !ID.test(state.previous)) fail10("MAGPIE_STORE_CORRUPT");
     if (state.lastError !== null && (typeof state.lastError !== "string" || !/^MAGPIE_[A-Z_]{1,80}$/.test(state.lastError))) fail10("MAGPIE_STORE_CORRUPT");
     const seen = /* @__PURE__ */ new Set();
-    for (const record5 of state.records) {
-      validatePlan(record5.plan);
-      if (record5.id !== slotId(record5.plan) || seen.has(record5.id) || typeof record5.installedAt !== "string") fail10("MAGPIE_STORE_CORRUPT");
-      seen.add(record5.id);
+    for (const record6 of state.records) {
+      validatePlan(record6.plan);
+      if (record6.id !== slotId(record6.plan) || seen.has(record6.id) || typeof record6.installedAt !== "string") fail10("MAGPIE_STORE_CORRUPT");
+      seen.add(record6.id);
     }
     if (state.active && !seen.has(state.active) || state.previous && !seen.has(state.previous)) fail10("MAGPIE_STORE_CORRUPT");
     if (state.journal) {
@@ -10240,7 +10273,7 @@ var EngineStore = class {
   }
   record(id) {
     this.#assert();
-    return structuredClone(this.#state.records.find((record5) => record5.id === id) ?? null);
+    return structuredClone(this.#state.records.find((record6) => record6.id === id) ?? null);
   }
   resolve(version) {
     this.#assert();
@@ -10325,11 +10358,11 @@ var EngineStore = class {
     this.#assert();
     const directory = this.#stage(stage2), name = plan.platform.startsWith("win32-") ? "magpie.exe" : "magpie";
     await fs18.rename(path20.join(directory, "engine"), path20.join(directory, name));
-    const record5 = { id: plan.planId, plan: structuredClone(plan), installedAt: (/* @__PURE__ */ new Date()).toISOString() };
-    await writeAtomic(directory, "install.json", record5);
+    const record6 = { id: plan.planId, plan: structuredClone(plan), installedAt: (/* @__PURE__ */ new Date()).toISOString() };
+    await writeAtomic(directory, "install.json", record6);
     await fs18.rename(directory, this.#under("versions", plan.planId));
     const before = structuredClone(this.#state);
-    this.#state.records.push(record5);
+    this.#state.records.push(record6);
     this.#state.journal = null;
     this.#state.lastError = null;
     try {
@@ -10338,7 +10371,7 @@ var EngineStore = class {
       this.#state = before;
       throw error;
     }
-    return structuredClone(record5);
+    return structuredClone(record6);
   }
   async abortInstall(stage2, code2) {
     this.#assert();
@@ -10351,25 +10384,25 @@ var EngineStore = class {
   }
   async inspect(id, trustedKeys) {
     this.#assert();
-    const record5 = this.record(id);
-    if (!record5) fail10("MAGPIE_VERSION_UNAVAILABLE");
-    const directory = this.#under("versions", id), name = record5.plan.platform.startsWith("win32-") ? "magpie.exe" : "magpie";
+    const record6 = this.record(id);
+    if (!record6) fail10("MAGPIE_VERSION_UNAVAILABLE");
+    const directory = this.#under("versions", id), name = record6.plan.platform.startsWith("win32-") ? "magpie.exe" : "magpie";
     await plain(directory, { directory: true });
-    const expected = ["install.json", name, ...record5.plan.checksum ? ["SHA256SUMS"] : [], ...record5.plan.signature ? ["SHA256SUMS.sig"] : []].sort();
+    const expected = ["install.json", name, ...record6.plan.checksum ? ["SHA256SUMS"] : [], ...record6.plan.signature ? ["SHA256SUMS.sig"] : []].sort();
     if (JSON.stringify((await fs18.readdir(directory)).sort()) !== JSON.stringify(expected)) fail10("MAGPIE_STORE_CORRUPT");
     const marker = await json2(path20.join(directory, "install.json"));
-    if (JSON.stringify(marker) !== JSON.stringify(record5)) fail10("MAGPIE_STORE_CORRUPT");
+    if (JSON.stringify(marker) !== JSON.stringify(record6)) fail10("MAGPIE_STORE_CORRUPT");
     const executable = path20.join(directory, name), actual = await hashFile(executable, { executable: true });
-    if (actual.size !== record5.plan.asset.size || actual.sha256 !== record5.plan.asset.sha256) fail10("MAGPIE_CHECKSUM_MISMATCH");
+    if (actual.size !== record6.plan.asset.size || actual.sha256 !== record6.plan.asset.sha256) fail10("MAGPIE_CHECKSUM_MISMATCH");
     const readArtifact = async (entry, name2) => {
       if (!entry) return null;
       const file = path20.join(directory, name2), stat2 = await plain(file);
       if (stat2.size !== entry.size || stat2.size > 1024 * 1024) fail10("MAGPIE_SIZE_MISMATCH");
       return fs18.readFile(file);
     };
-    const sums = await readArtifact(record5.plan.checksum, "SHA256SUMS"), signature = await readArtifact(record5.plan.signature, "SHA256SUMS.sig");
-    const verification = verifyReleaseSignature(record5.plan, sums, signature, trustedKeys);
-    return { record: record5, executable, verification, bytesReady: true };
+    const sums = await readArtifact(record6.plan.checksum, "SHA256SUMS"), signature = await readArtifact(record6.plan.signature, "SHA256SUMS.sig");
+    const verification = verifyReleaseSignature(record6.plan, sums, signature, trustedKeys);
+    return { record: record6, executable, verification, bytesReady: true };
   }
   async dataDirectory(id) {
     this.#assert();
@@ -10725,20 +10758,20 @@ var WorkbenchDownload = class {
   }
   async readiness({ version } = {}) {
     this.#assert();
-    let record5;
+    let record6;
     try {
-      record5 = this.#store.resolve(version);
+      record6 = this.#store.resolve(version);
     } catch (error) {
       return { state: "NOT_READY", bytesReady: false, processRunnable: false, processConnected: false, reason: safe2(error).code };
     }
-    if (!record5) return { state: "NOT_READY", bytesReady: false, processRunnable: false, processConnected: false, reason: "MAGPIE_NOT_INSTALLED" };
+    if (!record6) return { state: "NOT_READY", bytesReady: false, processRunnable: false, processConnected: false, reason: "MAGPIE_NOT_INSTALLED" };
     try {
-      const checked2 = await this.#store.inspect(record5.id, this.#options.trustedKeys);
+      const checked2 = await this.#store.inspect(record6.id, this.#options.trustedKeys);
       const trusted = checked2.verification.state === "VERIFIED", runnable = trusted && !!this.#options.launcher;
-      const connected = record5.id === this.#session?.id && this.#runtimeReady();
-      return { state: connected ? "READY" : "READY_BYTES_ONLY", version: record5.plan.tag, id: record5.id, bytesReady: true, signature: checked2.verification, processRunnable: runnable, processConnected: connected, reason: connected ? null : !trusted ? checked2.verification.reason : !this.#options.launcher ? "MAGPIE_LAUNCHER_MISSING" : record5.id === this.#session?.id && this.#enabled ? "MAGPIE_PROCESS_EXITED" : "MAGPIE_DISABLED" };
+      const connected = record6.id === this.#session?.id && this.#runtimeReady();
+      return { state: connected ? "READY" : "READY_BYTES_ONLY", version: record6.plan.tag, id: record6.id, bytesReady: true, signature: checked2.verification, processRunnable: runnable, processConnected: connected, reason: connected ? null : !trusted ? checked2.verification.reason : !this.#options.launcher ? "MAGPIE_LAUNCHER_MISSING" : record6.id === this.#session?.id && this.#enabled ? "MAGPIE_PROCESS_EXITED" : "MAGPIE_DISABLED" };
     } catch (error) {
-      return { state: "NOT_READY", version: record5.plan.tag, id: record5.id, bytesReady: false, processRunnable: false, processConnected: false, reason: safe2(error).code };
+      return { state: "NOT_READY", version: record6.plan.tag, id: record6.id, bytesReady: false, processRunnable: false, processConnected: false, reason: safe2(error).code };
     }
   }
   async #stop() {
@@ -10788,29 +10821,29 @@ var WorkbenchDownload = class {
   }
   #activate(version, state, options) {
     return this.#run(state, async (current) => {
-      const record5 = this.#store.resolve(version);
-      if (!record5) fail10("MAGPIE_NOT_INSTALLED");
-      if (record5.plan.platform !== this.#options.platform) fail10("MAGPIE_PLATFORM_UNAVAILABLE");
-      const checked2 = await this.#store.inspect(record5.id, this.#options.trustedKeys);
+      const record6 = this.#store.resolve(version);
+      if (!record6) fail10("MAGPIE_NOT_INSTALLED");
+      if (record6.plan.platform !== this.#options.platform) fail10("MAGPIE_PLATFORM_UNAVAILABLE");
+      const checked2 = await this.#store.inspect(record6.id, this.#options.trustedKeys);
       if (checked2.verification.state !== "VERIFIED") fail10(checked2.verification.reason);
       if (!this.#options.launcher) fail10("MAGPIE_LAUNCHER_MISSING");
       aborted2(current);
-      if (this.#session?.id === record5.id && this.#runtimeReady()) {
+      if (this.#session?.id === record6.id && this.#runtimeReady()) {
         this.#state = "ready";
-        return this.readiness({ version: record5.id });
+        return this.readiness({ version: record6.id });
       }
       await this.#stop();
       aborted2(current);
       const selection = this.#store.snapshot();
-      await this.#store.beginActivation(record5.id);
+      await this.#store.beginActivation(record6.id);
       let handle, committed = false, readyTimer;
       try {
         const readyController = new AbortController();
         readyTimer = setTimeout(() => readyController.abort(), this.#options.readyTimeoutMs);
         readyTimer.unref();
         const readySignal = AbortSignal.any([current, readyController.signal]);
-        const dataDir = await this.#store.dataDirectory(record5.id);
-        const pending = Promise.resolve().then(() => this.#options.launcher.start({ executable: checked2.executable, dataDir, version: record5.plan.tag, platform: record5.plan.platform, sha256: record5.plan.asset.sha256, args: ["web"], signal: readySignal }));
+        const dataDir = await this.#store.dataDirectory(record6.id);
+        const pending = Promise.resolve().then(() => this.#options.launcher.start({ executable: checked2.executable, dataDir, version: record6.plan.tag, platform: record6.plan.platform, sha256: record6.plan.asset.sha256, args: ["web"], signal: readySignal }));
         pending.then((late) => {
           if (readySignal.aborted && late && late !== handle) Promise.resolve(late.stop?.()).catch(() => {
           });
@@ -10824,24 +10857,24 @@ var WorkbenchDownload = class {
         const actual = handle.status();
         if (actual?.state !== "ready" || actual.owned !== true) fail10("MAGPIE_NOT_READY");
         clearTimeout(readyTimer);
-        await this.#store.finishActivation(record5.id, true);
+        await this.#store.finishActivation(record6.id, true);
         committed = true;
         aborted2(current);
-        this.#session = { id: record5.id, handle };
+        this.#session = { id: record6.id, handle };
         this.#enabled = true;
         this.#state = "ready";
-        return this.readiness({ version: record5.id });
+        return this.readiness({ version: record6.id });
       } catch (error) {
         this.#enabled = false;
         let stopFailed = false;
         if (handle?.stop) {
           const result = await waitFor4(Promise.resolve().then(() => handle.stop()), AbortSignal.timeout(this.#options.stopTimeoutMs)).catch(() => null);
           if (result?.stopped !== true) {
-            this.#session = { id: record5.id, handle };
+            this.#session = { id: record6.id, handle };
             stopFailed = true;
           }
         }
-        if (!committed) await this.#store.finishActivation(record5.id, false);
+        if (!committed) await this.#store.finishActivation(record6.id, false);
         else await this.#store.restoreSelection(selection);
         if (stopFailed) fail10("MAGPIE_STOP_FAILED");
         throw current.aborted ? new WorkbenchError("MAGPIE_CANCELLED") : safe2(error, "MAGPIE_LAUNCH_FAILED");
@@ -10853,11 +10886,11 @@ var WorkbenchDownload = class {
   async remove({ version, purgeData = false } = {}) {
     this.#assert();
     if (typeof purgeData !== "boolean") fail10("MAGPIE_INVALID_INPUT");
-    const record5 = this.#store.resolve(version);
-    if (!record5) fail10("MAGPIE_NOT_INSTALLED");
-    if (this.#session && (!this.#enabled || this.#session.id === record5.id) || this.#operation || this.#disabling) await this.disable();
+    const record6 = this.#store.resolve(version);
+    if (!record6) fail10("MAGPIE_NOT_INSTALLED");
+    if (this.#session && (!this.#enabled || this.#session.id === record6.id) || this.#operation || this.#disabling) await this.disable();
     return this.#run("stopping", async () => {
-      const result = await this.#store.remove(record5.id, { purgeData });
+      const result = await this.#store.remove(record6.id, { purgeData });
       this.#state = this.#runtimeReady() ? "ready" : this.#store.snapshot().records.length ? "installed" : "uninstalled";
       return result;
     });
