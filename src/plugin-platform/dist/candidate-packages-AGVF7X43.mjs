@@ -2,17 +2,17 @@
 import {
   HASH,
   ID,
-  VERSION,
   artifactVerifierBinding,
   authorize,
-  checkedUrl,
   compareVersions,
   exact,
   fail2 as fail,
   json,
   need,
   objectHash,
-  publicKey,
+  parseGrant,
+  parseSources,
+  parseTrust,
   readBytes,
   readIndex,
   safeAbsolute,
@@ -20,7 +20,7 @@ import {
   stableStringify,
   verifyArtifact,
   verifyIndex
-} from "./chunk-PCMV6UXF.mjs";
+} from "./chunk-SYQNDTZ7.mjs";
 import {
   exactObject,
   requireThat
@@ -38,6 +38,7 @@ import path4 from "node:path";
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+<<<<<<<< HEAD:src/plugin-platform/dist/candidate-packages-NTMJ263G.mjs
 
 // src/plugin-platform/sources/config.mjs
 import { OFFICIAL_REGISTRY_MIRRORS } from "../../registry-locators.js";
@@ -114,6 +115,8 @@ function parseSources(input = officialSources()) {
 }
 
 // src/plugin-platform/sources/index.mjs
+========
+>>>>>>>> origin/main:src/plugin-platform/dist/candidate-packages-AGVF7X43.mjs
 var DEFAULT_LIMITS = Object.freeze({ maxIndexBytes: 16 * 1024 * 1024, maxCacheBytes: 64 * 1024 * 1024, maxHistoryRecords: 64, maxPackages: 1e4, maxVersions: 256, maxFiles: 128, maxFileBytes: 4 * 1024 * 1024, maxArtifactBytes: 64 * 1024 * 1024, timeoutMs: 1e4, ttlMs: 6 * 60 * 60 * 1e3, maxStaleMs: 30 * 24 * 60 * 60 * 1e3, maxLocks: 1024 });
 var copy = (value) => structuredClone(value);
 var errorCode = (error) => typeof error?.code === "string" && /^[A-Z0-9_]+$/.test(error.code) ? error.code : "SOURCE_FAILED";
@@ -169,7 +172,7 @@ var SourceCatalog = class {
       need(!this.#grants.has(row.sourceId), "DUPLICATE_SOURCE_GRANT");
       this.#grants.set(row.sourceId, row);
     }
-    if (sources === void 0) this.#grants.set("official", { sourceId: "official", enabled: true });
+    if (sources === void 0) for (const source of this.#sources) this.#grants.set(source.id, { sourceId: source.id, enabled: true });
   }
   #access(source) {
     need(!this.#closed, "SOURCES_CLOSED");
@@ -511,7 +514,11 @@ var InstallError = class extends Error {
 var fail2 = (code) => {
   throw new InstallError(code);
 };
-var safeError = (error, fallback = "INSTALL_FAILED") => new InstallError(error instanceof InstallError ? error.code : fallback);
+var safeError = (error, fallback = "INSTALL_FAILED") => {
+  const wrapped = new InstallError(error instanceof InstallError ? error.code : fallback);
+  if (!(error instanceof InstallError)) Object.defineProperty(wrapped, "cause", { value: error, enumerable: false, configurable: true, writable: true });
+  return wrapped;
+};
 function checkAbort(signal) {
   if (signal?.aborted) fail2("INSTALL_CANCELLED");
 }

@@ -261,7 +261,11 @@ console.log('=== 0. shared registry defaults preserve legacy environment overrid
       'https://gh-proxy.com/https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/registry.json',
     ]
     check('legacy defaults retain the original registry.json mirror order', defaults.registrySources(), expected)
-    check('both registry callers use the same default mirror list', defaults.registrySources(), officialSources()[0].mirrors.map(mirror => mirror.indexUrl))
+    const official = officialSources()
+    const legacy = official.find(source => source.format === 'legacy')
+    const native = official.find(source => source.format === 'native')
+    check('legacy registry callers use the same default mirror list', defaults.registrySources(), legacy.mirrors.map(mirror => mirror.indexUrl))
+    check('native and legacy defaults share the same base list', native.mirrors.map(mirror => mirror.artifactBaseUrl.replace(/artifacts\/$/, '')), legacy.mirrors.map(mirror => mirror.artifactBaseUrl))
     check('the shared default URL is the first legacy registry mirror', DEFAULT_REGISTRY_URL, expected[0])
     check('shared locator records cannot be mutated', Object.isFrozen(OFFICIAL_REGISTRY_MIRRORS) && OFFICIAL_REGISTRY_MIRRORS.every(Object.isFrozen), true)
     process.env.OFM_EXTENSIONS_REGISTRY = ''

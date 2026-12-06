@@ -28,7 +28,10 @@ class SourceCatalog {
     this.#sources = parseSources(sources); this.#trust = parseTrust(trust)
     need(Array.isArray(grants) && grants.length <= 64, 'INVALID_SOURCE_GRANTS'); this.#grants = new Map()
     for (const grant of grants) { const row = parseGrant(grant); need(this.#sources.some(source => source.id === row.sourceId), 'SOURCE_NOT_FOUND'); need(!this.#grants.has(row.sourceId), 'DUPLICATE_SOURCE_GRANT'); this.#grants.set(row.sourceId, row) }
-    if (sources === undefined) this.#grants.set('official', { sourceId: 'official', enabled: true })
+    // With no explicit grants, every built-in source is approved: the default
+    // set is the official native index plus its legacy fallback, and approving
+    // only the first would make the fallback unreachable by construction.
+    if (sources === undefined) for (const source of this.#sources) this.#grants.set(source.id, { sourceId: source.id, enabled: true })
   }
   #access(source) {
     need(!this.#closed, 'SOURCES_CLOSED')

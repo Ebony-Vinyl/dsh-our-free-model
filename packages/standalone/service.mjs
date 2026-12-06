@@ -323,7 +323,9 @@ export async function startStandalone({
     // the sandboxed channel host, and the lane they contribute.
     extensions = createExtensionRuntime({
       dataDir, logger, hostVersion: VERSION,
-      ...(nativeCandidate ? { nativeHost: CANDIDATE_CAPABILITIES, nativeSnapshot: nativeCandidate.snapshot } : {}),
+      // A product candidate installs its built-ins through the store and carries
+      // no snapshot; only a source-built candidate still restores one.
+      ...(nativeCandidate ? { nativeHost: CANDIDATE_CAPABILITIES, ...(nativeCandidate.snapshot ? { nativeSnapshot: nativeCandidate.snapshot } : {}) } : {}),
       onCatalogChanged: () => { try { runtime?.syncExtensionCatalog?.() } catch { /* boot ordering */ } },
     })
     extensionHookRuntime = extensions
@@ -333,7 +335,9 @@ export async function startStandalone({
       nativeCandidateReady = openCandidateHost({ directory: nativeDirectory, options: nativeCandidate, extensions, ready: extensions.init(), hostVersion: VERSION })
       const candidate = await nativeCandidateReady
       if (nativeCandidate.purpose === 'product') {
-        nativeModels = createNativeProductModels({ candidate, snapshot: nativeCandidate.snapshot, stats: stores.stats, logger, onChanged: () => runtime?.syncAggregateCatalog?.() })
+        // Scopes come from the live runtime: a store install or disable changes
+        // the provider set while the service is up.
+        nativeModels = createNativeProductModels({ candidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => runtime?.syncAggregateCatalog?.() })
         await nativeModels.refresh()
       }
     }

@@ -68,15 +68,34 @@ async function dial(target, network, proxy, signal, tracked, httpVersion) {
     socket = await new Promise((resolve, reject) => {
       const secured = tls.connect({ socket, ...(net.isIP(originalHost) ? { host: originalHost } : { servername: originalHost }), ALPNProtocols: [httpVersion === '2' ? 'h2' : 'http/1.1'], ...(options.ca === undefined ? {} : { ca: options.ca }) })
       capture(secured)
-      secured.once('error', reject)
+      // A handshake against a blackholed mirror is the common case for a
+      // censored network: the TCP connect succeeds, then the peer never sends
+      // ServerHello. `tls.connect` emits neither 'error' nor 'close' for that —
+      // it sits in the handshake forever — so aborting the request left this
+      // promise unsettled, `readBytes` never returned, and the per-request
+      // timeout only aborted a promise nobody was awaiting: one dead mirror hung
+      // the whole refresh instead of costing one timeout. Settle on the abort
+      // signal and on socket teardown.
+      let settled = false
+      const settle = (error, value) => {
+        if (settled) return
+        settled = true
+        signal.removeEventListener('abort', onAbort)
+        if (error) reject(error); else resolve(value)
+      }
+      const onAbort = () => { secured.destroy(); settle(safeError(null, signal)) }
+      if (signal.aborted) return onAbort()
+      signal.addEventListener('abort', onAbort, { once: true })
+      secured.once('error', error => settle(error))
+      secured.once('close', () => settle(Object.assign(new Error('TLS_HANDSHAKE_CLOSED'), { code: 'TLS_HANDSHAKE_CLOSED' })))
       secured.once('secureConnect', () => {
         try {
           if (httpVersion === '2' && secured.alpnProtocol !== 'h2') fail('HTTP2_REQUIRED')
           const raw = secured.getPeerCertificate().raw
           if (options.pinSha256 && createHash('sha256').update(raw).digest('hex') !== options.pinSha256.toLowerCase()) fail('TLS_PIN_MISMATCH')
           if (options.spkiSha256 && createHash('sha256').update(new X509Certificate(raw).publicKey.export({ type: 'spki', format: 'der' })).digest('base64') !== options.spkiSha256) fail('TLS_PIN_MISMATCH')
-          resolve(secured)
-        } catch (error) { secured.destroy(); reject(error) }
+          settle(null, secured)
+        } catch (error) { secured.destroy(); settle(error) }
       })
     })
   } else if (network.tls?.ca !== undefined || network.tls?.pinSha256 || network.tls?.spkiSha256) {

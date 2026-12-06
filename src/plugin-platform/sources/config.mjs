@@ -1,13 +1,36 @@
 import { checkedUrl, authorize } from './transport.mjs'
 import { exact, ID, VERSION, HASH, need, objectHash, publicKey } from './security.mjs'
-import { OFFICIAL_REGISTRY_MIRRORS } from '../../registry-locators.js'
+import { OFFICIAL_REGISTRY_BASES } from '../../registry-locators.js'
 
 export const OFFICIAL_AUTHORITY = 'ofm-official'
 export const OFFICIAL_PUBLIC_KEY = 'MCowBQYDK2VwAyEA7jxuBMdejAlGd9EnkxEpqKpAnxT8vr3sdVBFHxssy/U='
 export function officialTrust() { return { authorities: [{ id: OFFICIAL_AUTHORITY, keys: [{ id: 'registry-ed25519-1', spki: OFFICIAL_PUBLIC_KEY }] }] } }
 export function officialSources() {
-  const bases = OFFICIAL_REGISTRY_MIRRORS.map(mirror => mirror.artifactBaseUrl)
-  return [{ id: 'official', authority: OFFICIAL_AUTHORITY, priority: 100, kind: 'url', format: 'legacy', mirrors: OFFICIAL_REGISTRY_MIRRORS.map((mirror, index) => ({ id: `mirror-${index}`, ...mirror, allowedUrls: bases })) }]
+  const bases = OFFICIAL_REGISTRY_BASES
+  // The native index first: it is the artifact-bound catalogue, so every entry
+  // carries its own file digests, runtime digest and SDK lock, and an install
+  // is planned against bytes this host verifies rather than against a single
+  // document-level signature. The legacy registry stays as a second source so a
+  // host that meets an un-regenerated repository still resolves a shelf.
+  // Mirror ids must satisfy `ID` (first character a letter), so the ordinal
+  // cannot lead: `0-native` is rejected by parseSources at construction time.
+  //
+  // The two formats carry their file locations differently and therefore cannot
+  // share an artifact base. A legacy row holds absolute per-file `url`s, so its
+  // base is only the index's own directory. A native row holds `artifactPath`
+  // values relative to the artifacts root (`<id>/<version>/files/...`), so its
+  // base has to be `<repo>/artifacts/`. Pointing the native source at the repo
+  // root makes every artifact request a 404 that the installer reports as a bare
+  // ARTIFACT_UNAVAILABLE.
+  const mirror = (base, index, name, indexName, artifactBase = base) => ({
+    id: `mirror-${name}-${index}`, indexUrl: `${base}${indexName}.json`, signatureUrl: `${base}${indexName}.sig`, artifactBaseUrl: artifactBase, allowedUrls: bases,
+  })
+  return [
+    { id: 'official', authority: OFFICIAL_AUTHORITY, priority: 100, kind: 'url', format: 'native',
+      mirrors: bases.map((base, index) => mirror(base, index, 'native', 'native-registry', `${base}artifacts/`)) },
+    { id: 'official-legacy', authority: OFFICIAL_AUTHORITY, priority: 90, kind: 'url', format: 'legacy',
+      mirrors: bases.map((base, index) => mirror(base, index, 'legacy', 'registry')) },
+  ]
 }
 export function parseTrust(input = officialTrust()) {
   exact(input, ['authorities']); need(Array.isArray(input.authorities) && input.authorities.length <= 64, 'INVALID_TRUST')

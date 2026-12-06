@@ -1,5 +1,5 @@
 {
-  "version": "2.9.3",
+  "version": "3.0.0",
   "algorithm": "sha256",
   "files": [
     {
@@ -29,8 +29,8 @@
     },
     {
       "path": "index.js",
-      "size": 162514,
-      "sha256": "964d2f2302937cbefadd4f02421ca54ccc09e2e09dc96f42a16863ab199c3b9a"
+      "size": 162778,
+      "sha256": "dabecdc6936401def9e6af5014e1a80aaf1b94244cb266a192e15c6455e27b16"
     },
     {
       "path": "LICENSE",
@@ -50,7 +50,7 @@
     {
       "path": "package.json",
       "size": 6055,
-      "sha256": "55b18693c6a1aac4b42fca3a561ba16c6d3bc648c41e0a94c68236e2188637f2"
+      "sha256": "1912d4199ea973a0a7887282e936201d0f6b7afd5ff95a2de722da4e91e25c2a"
     },
     {
       "path": "packages/plugin-sdk/generated/all-manifests.schema.json",
@@ -398,9 +398,9 @@
       "sha256": "503782bc02fd334f54d4d8a44408a4e5ecdca2aa35a1aeb0938ee53843cfb433"
     },
     {
-      "path": "src/plugin-platform/dist/candidate-packages-GQMTGFGK.mjs",
-      "size": 89560,
-      "sha256": "8ad22de0b985240bbdfb6ee2800b3ce64d1ae03ef88b41dcbfe2695b74560a72"
+      "path": "src/plugin-platform/dist/candidate-packages-AGVF7X43.mjs",
+      "size": 84387,
+      "sha256": "752b14cc7891c5fcaa4506ddb7fd197a13fbd240255d38614caca7ba264cdb2d"
     },
     {
       "path": "src/plugin-platform/dist/chunk-M2J53CXY.mjs",
@@ -413,14 +413,14 @@
       "sha256": "9855f2d7f8d90fd3b80f4fe3081a32f1955bf0c455767b21d1fce99bb183ef55"
     },
     {
-      "path": "src/plugin-platform/dist/chunk-PCMV6UXF.mjs",
-      "size": 35506,
-      "sha256": "d7d54f1bcbaebb49004d941dbc3ead19bd0e2f8498bd27849bbf054724cf4a54"
-    },
-    {
       "path": "src/plugin-platform/dist/chunk-QXX5RG3P.mjs",
       "size": 7385,
       "sha256": "88f412cddc6470137ddcb3520255c6cec0543daa7d8cb6f4000ea94c7d1a5b1a"
+    },
+    {
+      "path": "src/plugin-platform/dist/chunk-SYQNDTZ7.mjs",
+      "size": 41991,
+      "sha256": "cca3cf9fb243313fe8d40b3849a079434d364a78a3bb4ee7776568c5ea470360"
     },
     {
       "path": "src/plugin-platform/dist/chunk-UBS7ZLLK.mjs",
@@ -429,8 +429,8 @@
     },
     {
       "path": "src/plugin-platform/dist/host.mjs",
-      "size": 563773,
-      "sha256": "ddbc7a5eb84b1d87e23161a5a731a707e4a998190ca0c31fc03ffa75068a62ca"
+      "size": 570624,
+      "sha256": "0c08570d7afaf73023c942f87add150e65a6cdf6223066dfcdd815fdfc24224d"
     },
     {
       "path": "src/plugin-platform/dist/loader.mjs",
