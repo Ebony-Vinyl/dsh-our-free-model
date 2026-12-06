@@ -19,6 +19,7 @@ import { createSubscriptions } from '../../src/subscriptions.js'
 import { createSubscriptionRuntime } from '../../src/subscription-completion.js'
 import { createMagpieEngine, findAgentCli } from '../../src/magpie-engine.js'
 import { createExtensionRuntime } from '../../src/extensions.js'
+import { resolveProductionMode } from '../../src/plugin-platform/production-config.mjs'
 import {
   CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
   createNativeProductModels, createUsageReadModel, createOptionalWorkbench, openMarketStats,
@@ -137,9 +138,10 @@ export async function startStandalone({
   // `auto` is an explicit opt-in for the sibling extension checkout. It keeps
   // the native product path independent from the optional Magpie workspace.
   let nativeDirectory = dataDir
-  if (nativeCandidate === 'auto' || (nativeCandidate === undefined && process.env.OFM_NATIVE_PRODUCTION === '1')) {
+  const productionMode = resolveProductionMode({ nativeCandidate, env: process.env })
+  if (productionMode.enabled) {
     nativeDirectory = path.join(dataDir, 'native-product')
-    nativeCandidate = await createProductionNativeCandidate({ ...(process.env.OFM_EXTENSIONS_ROOT ? { extensionsRoot: process.env.OFM_EXTENSIONS_ROOT } : {}), ...(process.env.OFM_NATIVE_BUNDLE_ROOT ? { bundleRoot: process.env.OFM_NATIVE_BUNDLE_ROOT } : {}), dataDir: nativeDirectory, logger })
+    nativeCandidate = await createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger })
   }
   if (nativeCandidate?.purpose === 'product') nativeDirectory = path.join(dataDir, 'native-product')
   if (nativeCandidate) prepareCandidateDirectory(nativeDirectory, nativeCandidate)

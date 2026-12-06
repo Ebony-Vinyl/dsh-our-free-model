@@ -67,6 +67,7 @@ import { createSubscriptionRuntime } from './src/subscription-completion.js'
 import { isSubscriptionEntry } from './src/subscription-adapter.js'
 import { createMagpieEngine, findAgentCli } from './src/magpie-engine.js'
 import { createExtensionRuntime } from './src/extensions.js'
+import { resolveProductionMode } from './src/plugin-platform/production-config.mjs'
 import {
   CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
   createNativeProductModels, createUsageReadModel, createOptionalWorkbench, workbenchHttpFailure,
@@ -177,9 +178,10 @@ export function apply(ctx, config) {
   const logger = ctx.logger ?? console
   const home = resolveDshHome()
   const nativeCandidateOptions = config?.nativeCandidate
-  if (nativeCandidateOptions === 'auto' || (nativeCandidateOptions === undefined && process.env.OFM_NATIVE_PRODUCTION === '1')) {
+  const productionMode = resolveProductionMode({ nativeCandidate: nativeCandidateOptions, env: process.env })
+  if (productionMode.enabled) {
     const productDataDir = path.resolve(home, DATA_DIR_NAME), nativeDirectory = path.join(productDataDir, 'native-product')
-    return createProductionNativeCandidate({ ...(process.env.OFM_EXTENSIONS_ROOT ? { extensionsRoot: process.env.OFM_EXTENSIONS_ROOT } : {}), ...(process.env.OFM_NATIVE_BUNDLE_ROOT ? { bundleRoot: process.env.OFM_NATIVE_BUNDLE_ROOT } : {}), dataDir: nativeDirectory, logger }).then(candidate => apply(ctx, { ...config, nativeCandidate: { ...candidate, dataDir: nativeDirectory }, nativeProductDataDir: productDataDir }))
+    return createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger }).then(candidate => apply(ctx, { ...config, nativeCandidate: { ...candidate, dataDir: nativeDirectory }, nativeProductDataDir: productDataDir }))
   }
   if (nativeCandidateOptions && (typeof nativeCandidateOptions.dataDir !== 'string' || !path.isAbsolute(nativeCandidateOptions.dataDir))) throw new TypeError('native candidate requires an absolute isolated dataDir')
   const dataDir = config?.nativeProductDataDir ?? (nativeCandidateOptions ? nativeCandidateOptions.dataDir : path.resolve(home, DATA_DIR_NAME))

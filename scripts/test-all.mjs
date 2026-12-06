@@ -160,6 +160,7 @@ const suites = [
   ['sniff', 'sniff-test.mjs', []],
   ['stream-failure', 'stream-failure-test.mjs', []],
   ['native-stream-terminals', '../src/plugin-platform/tests/stream-terminals.test.mjs', []],
+  ['native-production-config', '../src/plugin-platform/tests/production-config.test.mjs', []],
   ['native-production-state', '../src/plugin-platform/tests/production-state.test.mjs', []],
   ['stream-toolcall', 'stream-toolcall-test.mjs', []],
   ['truncation', 'truncation-test.mjs', []],

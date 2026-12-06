@@ -122,6 +122,7 @@
     "vendor/magpie/LICENSE",
     "vendor/magpie/NOTICE.md",
     "src/plugin-platform/dist",
+    "src/plugin-platform/production-config.mjs",
     "src/plugin-platform/artifacts/consumer",
     "src/plugin-platform/helpers/posix-supervisor.mjs",
     "src/plugin-platform/helpers/windows-job.cs",
