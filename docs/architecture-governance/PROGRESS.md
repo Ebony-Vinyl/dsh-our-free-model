@@ -56,6 +56,19 @@
 | B16 | 测试 runner 环境白名单 | `08143732` | 6/6 自检；12 套件 11/12（manifest 为已知发布门） | 已合并 |
 | B17 | 基线绿：Windows ACL 预算 + ACL 复检 | `8c732631` | standalone-package 1/1（76.5s）；ACL 单测 1/1 | 已合并 |
 | B18 | 平台 bundle 重建 | `3f2da145` | `release-platform-build --check` exit 0 | 已合并 |
+| B19 | 原生 production 配置统一 | `637690f2` | production-config 39/39；native-product 2/2 suites/48 tests | 已合并 |
+| B20 | 离线套件全域 loopback 守卫 | `8ae979bc` | offline-guard 8/8；standalone-package/workbench/native-stream 全过 | 已合并 |
+| B21 | 扩展包模板校验 | 扩展仓 `e9ea28c` | 153 包 critical 0 / inventory 53；15/15 测试 | 已合并（扩展仓） |
+| B22 | 前端边界 lint | `8ac65ceb` | 治理门 16/16；deletion control 覆盖 node:fs 与 localStorage 违规 | 已合并 |
+
+## 里程碑验证（2026-12-06）
+
+- `node scripts/test-all.mjs --mode contributor` → **157/157 suites passed**（里程碑批次时点）；后续新增 production-config/offline-guard 等套件后需重跑最终值。
+- `node scripts/build-client.mjs --check` → OK（35 fragments，936,181 bytes）。
+- `node scripts/build-standalone-ui.mjs --check` → exit 0。
+- `node scripts/release-platform-build.mjs --check` → exit 0。
+- `node scripts/architecture-governance-test.mjs` → 12/12，含 deletion control。
+- `node scripts/retry-after-test.mjs` → 301/301。
 
 ## 已知门禁边界
 

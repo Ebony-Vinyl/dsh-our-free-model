@@ -19,6 +19,10 @@
 | 治理规范 | 文档约定无法自动执行 | `architecture-governance-test.mjs`（`86d6cbad`） | 12/12 + deletion control | 生成物、权威 import、测试注册可被机器拦截 |
 | workbench 错误投影 | `/engine/start` 空库返回 500 | 4xx + 稳定错误码（`e56257da`） | 10 组/23 组双宿主 | 面板显示可诊断错误 |
 | Retry-After | 4 份解析走样 | 单一 `src/retry-after.js`（`ebd49940`） | 301 向量 + 既有套件 | 同一头在 HTTP/出口/账号路径语义一致 |
+| 原生 production 配置 | 两个入口各写一套 env 判断 | 单一 `resolveProductionMode`（`637690f2`） | 39/39 + 2 suites | 两宿主启用条件一致 |
+| 离线测试出网 | 套件可真实访问 registry/代理 | 全域 loopback guard + 孙进程强制注入（`8ae979bc`） | offline-guard 8/8 | 非 loopback 一律 `OFM_TEST_NETWORK_BLOCKED` |
+| 扩展包模板 | 153 包字段写法不一 | 只读校验器 + critical/inventory（扩展仓 `e9ea28c`） | 15/15；critical 0 | 缺字段/缺资源可被机器发现 |
+| 前端边界 | UI 可 import Node/任意 localStorage | AST 边界 lint（`8ac65ceb`） | 治理门 16/16 | 前端只能 import 浏览器依赖与 3 个 UI 偏好键 |
 
 ## 发现的 bug 清单
 
@@ -45,4 +49,19 @@
 
 ## Agent 实测
 
-待治理批次合并后，从最近需求中选 3 个典型场景，新会话只出方案不提交，检查是否引用本目录的权威实现、违规时是否被检查拦住。
+2026-12-06 用 3 个新会话（只读、只出方案、未提交代码）验证：
+
+| 场景 | 是否引用权威实现 | 是否发现真实缺口 | 是否引入平行实现 | 结论 |
+| --- | --- | --- | --- | --- |
+| 独立端市场「版本历史与回滚」 | 是：复用了 `plugins.tsx` 现有历史/回滚入口、`management.mjs` 路由、`extensions.js` legacy 链路与 native `sources/install` 链路 | 是：legacy 与 native 两套语义并存；`production.mjs` 未提供 `installation`，candidate 默认不开 F08 | 否；明确不复制安装状态、不建 rollback.json | 通过；缺口记为任务池 #26 |
+| 设置页「关闭渠道后模型立即消失」 | 是：识别 `store.hiddenModelIds/visibilityPolicy` 是广告展示，不可复用；提出单一 `(packageId,providerId)` 策略 + `product-models` 唯一投影 + candidate 强制准入 | 是：当前没有渠道级持久开关；`product-models` scopes 固化于启动 snapshot，refresh pending 可能吞掉后续状态 | 否；明确不写 UI 本地状态、不改 providerState/statePort | 通过；缺口记为任务池 #27 |
+| 「token 过期自动刷新」 | 是：确认 `canPrepareAccount`（`product-models.mjs:10/24/55/83`）与 candidate `beforeRequest`→`checkAccount` 链路 | 是：产品准入已修，但是否能刷新取决于各渠道 hook/adapter；缺 hook 仍失败 | 否；没有新增 token 管理器，保留 prepare/授权/UI 状态边界 | 通过；残余按渠道验证记为任务池 #28 |
+
+### 违规能否被拦住
+
+| 违规类型 | 当前是否机器拦截 | 证据 |
+| --- | --- | --- |
+| 手改 `client.js` / 生成物 | 是 | `architecture-governance-test.mjs` 的 GENERATED 头 + `client-build --check` |
+| 在 `build-manifest.mjs` 重新引入私有版本比较 | 是 | AST 检查 `compareVersions` import 且禁止 `rank/after` |
+| 新增测试但不注册 | 是（必须有豁免注释或注册） | 测试注册检查 + deletion control |
+| 新增平行状态存储 / UI 直接持久化 | **否** | 记录为任务池 #29；需要后续边界 lint |

@@ -22,13 +22,13 @@
 | --- | --- | --- | --- | --- | --- |
 | 10 | `client.js` 12.5K 行单文件 | 60 天 109 次改动 | 分片源码 + 确定性构建 + `--check`；消除隐式写源 | `client-build`、`client-lint`、UI 套件 | **PASS** `8c0968a2`/`bc51b158` |
 | 11 | 跨 worktree Vite chunk hash 漂移 | `standalone-shared-ui.mjs` 注入 factory 文本 | 构建输入稳定 + 两次/两 worktree sha256 对照 | 8/8 chunk 同 hash | **未复现 / 已重建 web** `78710365` |
-| 12 | 测试环境隔离未落到 main runner | `scripts/test-all.mjs` 继承完整 env | 环境白名单 | runner 自检 6/6 | **PASS（env）** `08143732`；出网拦截待排期 |
+| 12 | 测试环境隔离未落到 main runner | `scripts/test-all.mjs` 继承完整 env | 环境白名单 + loopback 守卫（含孙进程） | runner 自检 6/6；offline-guard 8/8 | **PASS** `08143732`、`8ae979bc` |
 | 13 | 注册套件零断言 / 未注册测试 | 6 个脚本只 export helper；部分测试未注册 | 治理门校验注册/豁免 | 12/12 + deletion control | **PASS** `86d6cbad` |
 | 14 | 签名材料与候选代码同 runner | `release-sign.yml` 临时 PEM 未清理后跑全套件 | 新 runner 固定 signer；测试与签名分离 | CI 配置审查 | 待确认（涉及发布流程） |
 | 15 | 市场默认 registry 双份地址 | `src/extensions.js:118/136`、`sources/config.mjs:7` | 单一静态 locator | 单元测试 + 默认入口实测 | 待排期 |
 | 16 | 队列/账号身份政策双维护 | `src/accounts/core/queue.js` 与 `vendor/channel-pack/src/queue-rotation.ts` | 先统一纯解析与向量，再复用驱动 | 真实 adapter 上的 30min/cancel/归属合同 | 待排期（高风险） |
 | 17 | 工厂表 136 项手工白名单 | `src/plugin-platform/production.mjs` | 构建期生成登记 + 跨集合契约校验（短期加校验） | profile/锁/工厂/providerIds 对账 | 待排期（产品决策） |
-| 18 | 双宿主配置解析重复 | `index.js:180`、`packages/standalone/service.mjs:140` | 公共 production env 解析器 | 两入口一致行为测试 | 待排期 |
+| 18 | 双宿主配置解析重复 | `index.js:180`、`packages/standalone/service.mjs:140` | 公共 production env 解析器 | production-config 39/39 | **PASS** `637690f2` |
 
 ## P2：记录 / 观察 / 暂不动
 
@@ -44,3 +44,5 @@
 | 26 | 版本历史/回滚存在 legacy 与 native 两套语义；native `installation` 未接线 | Agent 实测确认：`production.mjs` 未提供 `installation`，`candidate.mjs` 因此不开 F08；默认入口只有 legacy。需要产品决策：是否切 native、如何让 F08 成为唯一恢复/安装入口 |
 | 27 | 渠道开关没有持久实体 | Agent 实测确认：`store` 的 `hiddenModelIds`/`visibilityPolicy` 是广告展示；candidate 只看 installed.enabled/账号。需要 `(packageId,providerId)` 级策略 + generation 防晚返回 |
 | 28 | expired 自动刷新依赖渠道 hook/adapter | 产品准入已修，但缺 hook 的渠道仍会在最终检查失败；需按渠道核验锁定制品的 `beforeRequest`/`refresh` 接线，不能宣称全部渠道可用 |
+| 29 | 缺「平行状态存储 / UI 直接持久化」边界 lint | Agent 实测确认：现有治理门查生成物、semver 比较器、测试注册，但无法阻止新增 `*store*.json` 或前端直接写文件。建议加 AST/静态检查：`packages/standalone/frontend/**` 禁止 `fs.*`/`localStorage` 写账本，状态写入只允许 owner 模块 |
+| 30 | 扩展包模板一致性 | 已加只读校验器：153 包 critical 0 / inventory 53（16 legacy 例外、37 文件集合真子集）；扩展仓 `e9ea28c` |
