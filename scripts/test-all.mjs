@@ -32,7 +32,8 @@ if (!['all', 'contributor', 'release'].includes(options.mode)) {
   process.exit(1)
 }
 const { mode, only } = options
-const releaseSuites = new Set(['manifest', 'legacy-payload', 'release', 'catalog', 'legacy-upgrade', 'engine-payload', 'desktop'])
+const releaseSuites = new Set(['manifest', 'legacy-payload', 'release', 'catalog', 'legacy-upgrade', 'engine-payload', 'desktop', 'client-determinism'])
+const contributorExcluded = new Set(['manifest', 'release', 'client-determinism'])
 
 const suites = [
   ['runner-environment', 'test-runner-environment-test.mjs', []],
@@ -51,6 +52,7 @@ const suites = [
   // ships a package whose two halves mount under different names (#725/#835).
   ['scoped-publish', 'scoped-publish-test.mjs', []],
   ['client-build', 'build-client.mjs', ['--check']],
+  ['client-determinism', '../client/verify-determinism.mjs', []],
   ['architecture-governance', 'architecture-governance-test.mjs', []],
   ['factory-contract', 'factory-contract-test.mjs', []],
   ['client-source', '../client/source-test.mjs', []],
@@ -220,7 +222,7 @@ const suites = [
   ['gateway-disconnect', 'gateway-disconnect-test.mjs', []],
   ['standalone-nav', 'standalone-nav-test.mjs', []],
   ['headroom', 'headroom-test.mjs', []],
-].filter(([name]) => (mode === 'contributor' ? !['manifest', 'release'].includes(name)
+].filter(([name]) => (mode === 'contributor' ? !contributorExcluded.has(name)
   : mode === 'release' ? releaseSuites.has(name) : true)
   && (only === null || name.startsWith(only)))
 

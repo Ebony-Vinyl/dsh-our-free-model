@@ -11,6 +11,7 @@
  * Run: node scripts/client-lint.mjs
  */
 import vm from 'node:vm'
+import ts from 'typescript'
 import { checkClientBuild, clientLocation } from './build-client.mjs'
 
 const client = checkClientBuild()
@@ -83,16 +84,27 @@ for (const match of source.matchAll(/\blist\(\s*t\s*,\s*\[([^\]]*)\]/g)) {
 if (used.size === 0) problems.push('no t(...) call found — the matcher has drifted from the source')
 
 const KEYS = {}
+const copy = client.parts.find(part => part.name === 'client/src/10-copy.js')
+const copySource = ts.createSourceFile(copy.name, copy.bytes.toString('utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS)
+const dictionary = copySource.statements.flatMap(statement => ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : [])
+  .find(declaration => ts.isIdentifier(declaration.name) && declaration.name.text === 'DICT')?.initializer
 for (const language of ['zh', 'en', 'ru']) {
-  const start = source.indexOf(`      ${language}: {`)
-  if (start === -1) { problems.push(`${language} dictionary block not found`); continue }
-  const end = source.indexOf('\n      },', start)
-  const block = source.slice(start, end)
-  // A key is either a bare identifier or a quoted string; dotted keys must be quoted.
-  const found = new Set()
-  for (const match of block.matchAll(/^\s*'([A-Za-z][\w.]*)'\s*:/gm)) found.add(match[1])
-  for (const match of block.matchAll(/^\s*([A-Za-z][A-Za-z0-9]*)\s*:\s*(?=[^{\s])/gm)) found.add(match[1])
-  KEYS[language] = found
+  const block = dictionary && ts.isObjectLiteralExpression(dictionary)
+    ? dictionary.properties.find(property => ts.isPropertyAssignment(property) && property.name.text === language)?.initializer : undefined
+  if (!block || !ts.isObjectLiteralExpression(block)) { problems.push(`${language} dictionary block not found`); continue }
+  const found = new Map()
+  for (const property of block.properties) {
+    const position = copySource.getLineAndCharacterOfPosition(property.getStart(copySource))
+    const keyLocation = `${copy.name}:${position.line + 1}:${position.character + 1}`
+    if (!ts.isPropertyAssignment(property) || !(ts.isIdentifier(property.name) || ts.isStringLiteralLike(property.name) || ts.isNumericLiteral(property.name))) {
+      problems.push(`${keyLocation}: ${language} dictionary keys must be static properties`)
+      continue
+    }
+    const key = property.name.text
+    if (found.has(key)) problems.push(`${keyLocation}: ${language} duplicate key '${key}' (first defined at ${found.get(key)})`)
+    else found.set(key, keyLocation)
+  }
+  KEYS[language] = new Set(found.keys())
 }
 
 /** Keys reached through a template or a table rather than a `t('literal')`. */
@@ -210,7 +222,7 @@ if (problems.length === 0) {
   console.log(`client-lint: ${problems.length} problem(s)`)
   for (const problem of problems) {
     const token = problem.match(/t\('([^']+)'\)/)?.[1] ?? problem.match(/'([^']+)'/)?.[1] ?? problem.match(/\.(ofm_\w+)/)?.[1]
-    const offset = token ? source.indexOf(token) : -1
+    const offset = token && !problem.startsWith('client/') ? source.indexOf(token) : -1
     console.log(`  - ${problem}${offset < 0 ? '' : ` (${location(offset)})`}`)
   }
   process.exit(1)

@@ -196,6 +196,9 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     await context.test('standalone business retains its generator banner', () => {
       checkGeneratedHeader(root, 'packages/standalone/channels/business.mjs', '// 由 scripts/build-standalone-channels.mjs 生成，请勿手改。')
     })
+    await context.test('standalone channels are current', async child => {
+      await checkGenerator('build-standalone-channels.mjs', child)
+    })
     await context.test('standalone assets.json and generated UI are current', async child => {
       const assets = JSON.parse(read(root, 'packages/standalone/web/assets.json'))
       assert.ok(Array.isArray(assets) && assets.length > 0)
@@ -282,6 +285,34 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
       assert.equal(result.status, 1)
       assert.match(result.stderr, /client\.js first line must contain GENERATED/)
       child.diagnostic('corrupted temporary client.js: exit 1; client.js first line must contain GENERATED')
+    })
+    await context.test('deletion control: duplicate dictionary keys fail on an in-memory source copy', () => {
+      const original = read(root, 'scripts/client-lint.mjs')
+      const fixture = original
+        .replace("from './build-client.mjs'", `from ${JSON.stringify(pathToFileURL(path.join(root, 'scripts/build-client.mjs')).href)}`)
+        .replace('const client = checkClientBuild()', `const client = checkClientBuild()
+const fixtureCopy = client.parts.find(part => part.name === 'client/src/10-copy.js')
+fixtureCopy.bytes = Buffer.from(fixtureCopy.bytes.toString('utf8').replace(/^(      (?:zh|en|ru): \\{)$/gm, "$1\\n        'tag.fast': '__duplicate__',"))
+let startByte = 0
+let startLine = 1
+for (const part of client.parts) {
+  part.startByte = startByte
+  part.startLine = startLine
+  startByte += part.bytes.length
+  startLine += part.bytes.toString('utf8').split('\\n').length - 1
+}
+client.bytes = Buffer.concat(client.parts.map(part => part.bytes))`)
+      assert.notEqual(fixture, original)
+      const result = spawnSync(process.execPath, ['--input-type=module'], {
+        input: fixture, encoding: 'utf8', windowsHide: true, timeout: 10_000,
+      })
+      assert.ifError(result.error)
+      assert.equal(result.signal, null)
+      assert.equal(result.status, 1, `${result.stdout}${result.stderr}`)
+      assert.match(result.stdout, /client-lint: 3 problem\(s\)/, result.stderr)
+      for (const language of ['zh', 'en', 'ru']) {
+        assert.match(result.stdout, new RegExp(`client/src/10-copy\\.js:\\d+:\\d+: ${language} duplicate key 'tag\\.fast' \\(first defined at client/src/10-copy\\.js:\\d+:\\d+\\)`))
+      }
     })
     await context.test('deletion control: an added unregistered test and an empty exemption fail', child => {
       const directory = temporaryRepository(child)
