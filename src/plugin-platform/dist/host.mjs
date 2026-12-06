@@ -120,7 +120,7 @@ function contractError(code2) {
 
 // src/plugin-platform/auth/security.mjs
 var execute = promisify(execFile);
-var processOptions = { timeout: 1e4, windowsHide: true, maxBuffer: 64 * 1024 };
+var processOptions = { timeout: 3e4, windowsHide: true, maxBuffer: 64 * 1024 };
 var sidPromise;
 function systemCommand(name) {
   const root = process.env.SystemRoot;
@@ -4689,7 +4689,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-DTO6LHYY.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-W22SJSMA.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
@@ -8704,7 +8704,7 @@ import { promisify as promisify2 } from "node:util";
 var execute2 = promisify2(execFile2);
 var windowsSystem = (name) => path16.join(process.env.SystemRoot ?? "C:\\Windows", "System32", name);
 var powershell = () => windowsSystem("WindowsPowerShell/v1.0/powershell.exe");
-var processOptions2 = { timeout: 1e4, windowsHide: true, maxBuffer: 64 * 1024 };
+var processOptions2 = { timeout: 3e4, windowsHide: true, maxBuffer: 64 * 1024 };
 var sidPromise2;
 async function sid() {
   sidPromise2 ??= execute2(windowsSystem("whoami.exe"), ["/user", "/fo", "csv", "/nh"], processOptions2).then(({ stdout }) => {

@@ -506,7 +506,7 @@ function relativeFile(value) {
 var execute = promisify(execFile);
 var windowsSystem = (name) => path2.join(process.env.SystemRoot ?? "C:\\Windows", "System32", name);
 var powershell = () => windowsSystem("WindowsPowerShell/v1.0/powershell.exe");
-var processOptions = { timeout: 1e4, windowsHide: true, maxBuffer: 64 * 1024 };
+var processOptions = { timeout: 3e4, windowsHide: true, maxBuffer: 64 * 1024 };
 var sidPromise;
 async function sid() {
   sidPromise ??= execute(windowsSystem("whoami.exe"), ["/user", "/fo", "csv", "/nh"], processOptions).then(({ stdout }) => {
@@ -1510,7 +1510,10 @@ async function openCandidatePackages({ directory, runtime, configuration, identi
       onPhase: configuration.onPhase
     });
     if (store.snapshot().revision === 0 && configuration.initialRequests?.length) {
-      await store.apply(await store.plan(configuration.initialRequests));
+      await store.apply(
+        await store.plan(configuration.initialRequests, { timeoutMs: 3e5 }),
+        { timeoutMs: 3e5 }
+      );
     }
     const view = (row) => ({
       id: row.id,
