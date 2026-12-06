@@ -458,6 +458,10 @@ window.__ModuleLoader__.load({
         'nav.group.ops': '运维',
         'nav.group.about': '关于',
         'nav.menu': '导航',
+        'nav.cmdPlaceholder': '搜索页面或分组…',
+        'nav.cmdEmpty': '没有匹配的页面',
+        'nav.cmdHint': '↑↓ 选择 · ↵ 跳转 · Esc 关闭',
+        'nav.cmdOpen': '快捷跳转',
         'star.cta': '点个 Star',
         'star.title': '在 GitHub 上给本仓库点 Star',
         'picks.title': '推荐项目',
@@ -1585,6 +1589,10 @@ window.__ModuleLoader__.load({
         'nav.group.ops': 'Operations',
         'nav.group.about': 'About',
         'nav.menu': 'Navigation',
+        'nav.cmdPlaceholder': 'Jump to a page or group…',
+        'nav.cmdEmpty': 'No matching page',
+        'nav.cmdHint': '↑↓ Select · ↵ Open · Esc Close',
+        'nav.cmdOpen': 'Quick jump',
         'star.cta': 'Star',
         'star.title': 'Star this repository on GitHub',
         'picks.title': 'Recommended projects',
@@ -2700,6 +2708,10 @@ window.__ModuleLoader__.load({
         'toast.updateTitle': 'Доступно обновление плагина',
         'toast.updateBody': 'Вышла версия {latest} (установлена {current}). Обновление — на странице настроек.',
         'nav.menu': 'Разделы',
+        'nav.cmdPlaceholder': 'Поиск страницы или раздела…',
+        'nav.cmdEmpty': 'Ничего не найдено',
+        'nav.cmdHint': '↑↓ Выбор · ↵ Открыть · Esc Закрыть',
+        'nav.cmdOpen': 'Быстрый переход',
         'nav.group.models': 'Модели',
         'nav.group.channels': 'Каналы',
         'nav.group.tuning': 'Настройка',
@@ -5165,7 +5177,6 @@ window.__ModuleLoader__.load({
 /* ── 更窄（DSH 插件窗实测 360px）：导航分组收一档，保持一行 ──────────── */
 @media (max-width:440px){
   .ofm_root .ofm_navgroup{padding:6px 8px;font-size:11.5px}
-  .ofm_root .ofm_navgroupcount{margin-left:4px;font-size:10.5px}
   .ofm_root .ofm_nav .ofm_tab{padding:6px 10px;font-size:11.5px}
   .ofm_root .ofm_poolstats{gap:4px}
   .ofm_root .ofm_poolstats .ofm_stat{padding:var(--ofm-s2) 3px;align-items:center;text-align:center}
@@ -5214,52 +5225,349 @@ window.__ModuleLoader__.load({
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
-   双行导航（2026-12-05）
-   外观完全沿用上面的毛玻璃导航语言——同一套圆角、同一层 backdrop-filter、
-   同一个滑片——只改结构：第一行是分组，第二行是该分组下的全部页面。
-   原来的 14 个页签平铺在窄窗口里会折成三行，现在恒定两行。
+   灵动胶囊导航 + ⌘K 快捷跳页（Dynamic Island Capsule）
+   平时仅占单行悬浮胶囊（~46px）：左品牌+当前页指示、中 5 大主分组、右 ⌘K 按钮；
+   鼠标悬停或点击分组时，下方居中丝滑弹射出该分组的子页签气泡条（不占文档流高度）；
+   交互动效（滑片、呼吸点、气泡弹簧展开、按钮微缩放、光晕追随）独立保留，
+   即使默认 data-ofm-effects="off" 也不被杀掉（仅跟随系统 prefers-reduced-motion）。
    ═══════════════════════════════════════════════════════════════════════ */
-.ofm_navgroups{
-  position:relative;grid-column:1 / -1;display:flex;flex-wrap:wrap;justify-content:center;gap:2px;padding:3px;
-  border-radius:13px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 80%,transparent);
-  background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 62%,transparent);
-  box-shadow:inset 0 1px 2px rgb(0 0 0 / 4%);
+@keyframes ofm-island-pulse{
+  0%,100%{transform:scale(1);box-shadow:0 0 0 0 color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 60%,transparent)}
+  50%{transform:scale(1.18);box-shadow:0 0 0 4px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 0%,transparent)}
 }
-.ofm_navgroup{
-  position:relative;z-index:1;font:inherit;font-size:12px;font-weight:600;
-  padding:6px 13px;border-radius:10px;border:0;background:transparent;
+@keyframes ofm-tab-stagger{
+  from{opacity:0;transform:translateY(-4px) scale(.95)}
+  to{opacity:1;transform:none}
+}
+@keyframes ofm-cmd-pop{
+  from{opacity:0;transform:translateY(-10px) scale(.96)}
+  to{opacity:1;transform:none}
+}
+@keyframes ofm-cmd-scrim{
+  from{opacity:0}
+  to{opacity:1}
+}
+@keyframes ofm-sheen-sweep{
+  0%{transform:translateX(-140%) skewX(-22deg)}
+  100%{transform:translateX(260%) skewX(-22deg)}
+}
+.ofm_root .ofm_nav{
+  position:sticky;top:6px;z-index:40;
+  container-type:inline-size;container-name:ofm-nav;
+  display:flex;flex-direction:column;align-items:center;gap:0;
+  width:100%;max-width:100%;margin-inline:0;
+  padding:0;border:0;border-radius:0;
+  background:transparent!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  box-shadow:none!important;overflow:visible;
+}
+.ofm_root .ofm_island{
+  position:relative;z-index:2;
+  display:inline-flex;align-items:center;gap:6px;
+  max-width:100%;min-width:0;padding:5px 7px 5px 9px;
+  border-radius:999px;overflow:hidden;
+  border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 86%,transparent);
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 86%,transparent)!important;
+  backdrop-filter:blur(24px) saturate(180%)!important;-webkit-backdrop-filter:blur(24px) saturate(180%)!important;
+  box-shadow:
+    0 10px 30px -10px rgb(0 0 0 / 28%),
+    0 2px 8px -2px rgb(0 0 0 / 12%),
+    inset 0 1px 0 rgb(255 255 255 / 13%);
+  transition:border-color .24s cubic-bezier(.16,1,.3,1),box-shadow .28s cubic-bezier(.16,1,.3,1),transform .28s cubic-bezier(.34,1.56,.64,1)!important;
+}
+/* 指针追随柔光 */
+.ofm_root .ofm_island::before{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:radial-gradient(160px circle at var(--ofm-mx,50%) var(--ofm-my,50%),color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,transparent),transparent 70%);
+  opacity:0;
+  transition:opacity .28s ease!important;
+}
+.ofm_root .ofm_island:hover::before,
+.ofm_root .ofm_nav[data-dock="open"] .ofm_island::before{opacity:1}
+/* 胶囊顶部流光扫影 */
+.ofm_root .ofm_island::after{
+  content:"";position:absolute;top:0;bottom:0;left:0;width:36%;pointer-events:none;
+  background:linear-gradient(90deg,transparent,rgb(255 255 255 / 8%),transparent);
+  transform:translateX(-140%) skewX(-22deg);
+}
+.ofm_root .ofm_nav[data-dock="open"] .ofm_island::after{
+  animation:ofm-sheen-sweep .75s cubic-bezier(.16,1,.3,1) 1!important;
+}
+.ofm_root .ofm_nav[data-dock="open"] .ofm_island,
+.ofm_root .ofm_island:hover{
+  border-color:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 44%,var(--dsw-alias-border-l2));
+  box-shadow:
+    0 14px 38px -10px rgb(0 0 0 / 34%),
+    0 0 0 1px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 16%,transparent),
+    inset 0 1px 0 rgb(255 255 255 / 16%);
+}
+.ofm_root .ofm_navbrand{
+  position:relative;z-index:1;
+  display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;min-width:0;
+  padding:3px 9px 3px 3px;border:0;border-radius:999px;background:transparent;
+  color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;font-weight:660;
+  cursor:pointer;white-space:nowrap;
+  transition:background .18s ease,transform .18s cubic-bezier(.34,1.56,.64,1)!important;
+}
+.ofm_root .ofm_navbrand:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent)}
+.ofm_root .ofm_navbrand:active{transform:scale(.96)!important}
+.ofm_root .ofm_navmark{
+  width:24px;height:24px;border-radius:999px;flex:none;
+  transition:transform .32s cubic-bezier(.34,1.56,.64,1)!important;
+}
+.ofm_root .ofm_navbrand:hover .ofm_navmark{transform:rotate(-8deg) scale(1.08)!important}
+.ofm_root .ofm_navhere{
+  display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:132px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:12px;font-weight:620;color:var(--dsw-alias-label-primary);
+}
+.ofm_root .ofm_navdot{
+  width:6px;height:6px;border-radius:999px;flex:none;
+  background:var(--ofm-accent,var(--dsw-alias-state-business-primary));
+  animation:ofm-island-pulse 2.4s ease-in-out infinite!important;
+}
+.ofm_root .ofm_navsep{
+  position:relative;z-index:1;width:1px;height:16px;flex:none;
+  background:color-mix(in srgb,var(--dsw-alias-border-l2) 78%,transparent);
+}
+.ofm_root .ofm_navgroups{
+  position:relative;z-index:1;display:flex;flex-wrap:nowrap;align-items:center;gap:2px;
+  padding:2px;max-width:100%;min-width:0;overflow-x:auto;scrollbar-width:none;
+  border:0;border-radius:999px;background:transparent;box-shadow:none;
+}
+.ofm_root .ofm_navgroups::-webkit-scrollbar{display:none}
+.ofm_root .ofm_navgroup{
+  position:relative;z-index:1;flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;
+  font:inherit;font-size:12px;font-weight:600;
+  padding:6px 12px;border-radius:999px;border:0;background:transparent;
   color:var(--dsw-alias-label-secondary);cursor:pointer;white-space:nowrap;
-  transition:color .2s ease;
+  transition:color .2s ease,transform .16s cubic-bezier(.34,1.56,.64,1)!important;
 }
-.ofm_navgroup:hover{color:var(--dsw-alias-label-primary)}
-.ofm_navgroup[data-on="true"]{color:var(--dsw-alias-label-primary)}
-.ofm_navgroupcount{
-  font-variant-numeric:tabular-nums;font-weight:600;font-size:11px;
-  color:var(--dsw-alias-label-tertiary);margin-left:6px;
+.ofm_root .ofm_navgroup:hover{color:var(--dsw-alias-label-primary)}
+.ofm_root .ofm_navgroup:active{transform:scale(.95)!important}
+.ofm_root .ofm_navgroup[data-on="true"]{color:var(--dsw-alias-label-primary)}
+.ofm_root .ofm_navgroup[data-current="true"]::before{
+  content:"";width:4px;height:4px;border-radius:999px;
+  background:var(--ofm-accent,var(--dsw-alias-state-business-primary));
+  box-shadow:0 0 6px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 80%,transparent);
 }
-.ofm_groupglider{
-  position:absolute;top:0;left:0;border-radius:10px;
-  background:linear-gradient(150deg,color-mix(in srgb,var(--dsw-alias-bg-layer-3) 92%,transparent),color-mix(in srgb,var(--dsw-alias-bg-layer-2) 88%,transparent));
-  box-shadow:0 3px 10px rgb(0 0 0 / 14%),inset 0 1px 0 rgb(255 255 255 / 9%);
-  transition:transform .34s cubic-bezier(.22,.61,.36,1),width .34s cubic-bezier(.22,.61,.36,1),height .34s cubic-bezier(.22,.61,.36,1);
+.ofm_root .ofm_groupglider{
+  position:absolute;top:0;left:0;border-radius:999px;box-sizing:border-box;
+  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,var(--dsw-alias-bg-layer-3));
+  border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 40%,transparent);
+  box-shadow:0 2px 12px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,rgb(0 0 0 / 18%)),inset 0 1px 0 rgb(255 255 255 / 16%);
+  transition:transform .36s cubic-bezier(.34,1.42,.56,1),width .34s cubic-bezier(.34,1.42,.56,1),height .34s cubic-bezier(.34,1.42,.56,1)!important;
   pointer-events:none;
 }
-/* 导航居中：品牌行、分组行、页签行三行都以容器中线对齐。
-   .ofm_nav 原来是 1fr/auto 两列（品牌靠左、工具靠右）；工具搬走后收成单列。
-   卡片宽度跟着内容走（fit-content + max-width:100%）：之前卡片和页面等宽、
-   内容只占中间一半，两侧那片空白读起来像排版失误，而不是留白。 */
-.ofm_nav{
-  grid-template-columns:1fr;justify-items:center;
-  width:fit-content;max-width:100%;margin-inline:auto;
-  padding:10px;
+.ofm_root .ofm_cmdbtn{
+  position:relative;z-index:1;
+  display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;
+  height:30px;padding:0 10px;border-radius:999px;
+  border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 72%,transparent);
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 66%,transparent);
+  color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;font-weight:600;
+  cursor:pointer;white-space:nowrap;
+  transition:color .2s ease,border-color .2s ease,background .2s ease,transform .18s cubic-bezier(.34,1.56,.64,1)!important;
 }
-.ofm_navbrand{justify-self:center}
-.ofm_nav .ofm_tabs{justify-content:safe center;max-width:100%;min-width:0}
-.ofm_navgroups{justify-content:safe center;max-width:100%;min-width:0}
-/* 第二行不再折行：一行放不下就横向滚动，而不是把导航撑成三行 */
-.ofm_nav .ofm_tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
-.ofm_nav .ofm_tabs::-webkit-scrollbar{display:none}
-.ofm_nav .ofm_tab{flex:0 0 auto}
+.ofm_root .ofm_cmdbtn:hover{
+  color:var(--dsw-alias-label-primary);
+  border-color:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 52%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 12%,var(--dsw-alias-bg-layer-2));
+  transform:translateY(-1px)!important;
+}
+.ofm_root .ofm_cmdbtn:active{transform:scale(.94)!important}
+.ofm_root .ofm_cmdbtn svg{width:13px;height:13px;flex:none;opacity:.85;transition:transform .24s cubic-bezier(.34,1.56,.64,1)!important}
+.ofm_root .ofm_cmdbtn:hover svg{transform:scale(1.12) rotate(-8deg)!important}
+.ofm_root .ofm_cmdkbd{
+  font-family:ui-monospace,'Cascadia Mono',Consolas,SFMono-Regular,Menlo,monospace;
+  font-size:10.5px;font-weight:650;
+  padding:1px 5px;border-radius:5px;
+  background:color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent);
+  color:var(--dsw-alias-label-secondary);letter-spacing:.15px;
+}
+/* 悬停/点击时从胶囊正下方居中弹簧展开的子页签气泡条
+   关键：不用 translateX(-50%) 居中（避免与 hover transform:none 冲突导致右跳）；
+   用全宽 flex 居中定位 + 内部气泡做 scale/translateY 弹簧动效！ */
+.ofm_root .ofm_navdock{
+  position:absolute;top:100%;left:0;right:0;z-index:1;
+  display:flex;justify-content:center;
+  padding-top:10px;
+  pointer-events:none;
+}
+.ofm_root .ofm_nav .ofm_tabs{
+  position:relative;display:inline-flex;flex-wrap:nowrap;justify-content:flex-start;align-items:center;
+  gap:2px;width:fit-content;max-width:100%;min-width:0;padding:4px;
+  border-radius:999px;
+  border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 26%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 92%,transparent)!important;
+  backdrop-filter:blur(26px) saturate(190%)!important;-webkit-backdrop-filter:blur(26px) saturate(190%)!important;
+  box-shadow:
+    0 18px 42px -10px rgb(0 0 0 / 38%),
+    0 4px 14px -4px rgb(0 0 0 / 18%),
+    inset 0 1px 0 rgb(255 255 255 / 14%);
+  overflow-x:auto;scrollbar-width:none;
+  transform:translateY(-10px) scale(.94);
+  transform-origin:top center;
+  opacity:0;pointer-events:none;
+  transition:opacity .2s cubic-bezier(.16,1,.3,1),transform .34s cubic-bezier(.34,1.45,.64,1)!important;
+}
+.ofm_root .ofm_nav[data-dock="open"] .ofm_navdock{
+  pointer-events:auto;
+}
+.ofm_root .ofm_nav[data-dock="open"] .ofm_tabs{
+  transform:translateY(0) scale(1)!important;
+  opacity:1;pointer-events:auto;
+}
+.ofm_root .ofm_nav .ofm_tabs::-webkit-scrollbar{display:none}
+.ofm_root .ofm_nav .ofm_tab{
+  flex:0 0 auto;padding:6px 13px;border-radius:999px;
+  font-size:12px;font-weight:560;
+  color:var(--dsw-alias-label-secondary);
+  transition:color .18s ease,background .18s ease,transform .16s cubic-bezier(.34,1.56,.64,1)!important;
+}
+.ofm_root .ofm_nav[data-dock="open"] .ofm_tab{
+  animation:ofm-tab-stagger .26s cubic-bezier(.16,1,.3,1) backwards!important;
+  animation-delay:calc(var(--ti,0) * 28ms)!important;
+}
+.ofm_root .ofm_nav .ofm_tab:hover{
+  color:var(--dsw-alias-label-primary);
+  background:color-mix(in srgb,var(--dsw-alias-label-primary) 6%,transparent);
+}
+.ofm_root .ofm_nav .ofm_tab:active{transform:scale(.95)!important}
+.ofm_root .ofm_nav .ofm_tab[data-on="true"]{color:var(--dsw-alias-label-primary);font-weight:650;background:transparent}
+.ofm_root .ofm_nav .ofm_tab[aria-selected="true"]::after{content:none}
+.ofm_root .ofm_nav .ofm_tab .ofm_tabnum{
+  margin-left:5px;font-size:10.5px;font-weight:620;
+  padding:1px 6px;border-radius:999px;
+  background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent);
+  color:var(--dsw-alias-label-tertiary);
+  transition:background .2s ease,color .2s ease!important;
+}
+.ofm_root .ofm_nav .ofm_tab[data-on="true"] .ofm_tabnum{
+  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,transparent);
+  color:var(--dsw-alias-label-primary);
+}
+.ofm_root .ofm_nav .ofm_tabglider{
+  position:absolute;top:0;left:0;border-radius:999px;box-sizing:border-box;
+  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 18%,var(--dsw-alias-bg-layer-3));
+  border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 36%,transparent);
+  box-shadow:0 2px 10px rgb(0 0 0 / 16%),inset 0 1px 0 rgb(255 255 255 / 14%);
+  transition:transform .34s cubic-bezier(.34,1.42,.56,1),width .32s cubic-bezier(.34,1.42,.56,1),height .32s cubic-bezier(.34,1.42,.56,1),opacity .18s ease!important;
+  pointer-events:none;
+}
+/* ⌘K 命令面板（全站 14 页毛玻璃快捷跳页） */
+.ofm_root .ofm_cmdscrim{
+  position:fixed;inset:0;z-index:1600;
+  display:flex;align-items:flex-start;justify-content:center;
+  padding:min(14vh,96px) 16px 24px;box-sizing:border-box;
+  background:rgb(0 0 0 / 42%);
+  backdrop-filter:blur(8px)!important;-webkit-backdrop-filter:blur(8px)!important;
+  animation:ofm-cmd-scrim .16s ease!important;
+}
+.ofm_root .ofm_cmdbox{
+  width:min(520px,100%);max-height:min(70vh,520px);
+  display:flex;flex-direction:column;overflow:hidden;
+  border-radius:18px;
+  border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 28%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 92%,transparent)!important;
+  backdrop-filter:blur(28px) saturate(185%)!important;-webkit-backdrop-filter:blur(28px) saturate(185%)!important;
+  box-shadow:0 28px 70px -16px rgb(0 0 0 / 50%),inset 0 1px 0 rgb(255 255 255 / 14%);
+  animation:ofm-cmd-pop .24s cubic-bezier(.34,1.36,.64,1)!important;
+}
+.ofm_root .ofm_cmdhead{
+  display:flex;align-items:center;gap:10px;
+  padding:13px 16px;
+  border-bottom:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 82%,transparent);
+}
+.ofm_root .ofm_cmdhead svg{width:16px;height:16px;flex:none;color:var(--dsw-alias-label-tertiary)}
+.ofm_root .ofm_cmdinput{
+  flex:1;min-width:0;border:0;outline:none;background:transparent;
+  color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;
+}
+.ofm_root .ofm_cmdinput::placeholder{color:var(--dsw-alias-label-tertiary)}
+.ofm_root .ofm_cmdlist{
+  flex:1;min-height:0;overflow-y:auto;padding:8px;
+  display:flex;flex-direction:column;gap:2px;
+}
+.ofm_root .ofm_cmdsec{
+  font-size:10.5px;font-weight:650;letter-spacing:.4px;
+  color:var(--dsw-alias-label-tertiary);
+  padding:8px 10px 4px;
+}
+.ofm_root .ofm_cmditem{
+  width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:9px 11px;border:0;border-radius:10px;background:transparent;
+  color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;font-weight:560;
+  text-align:left;cursor:pointer;
+  transition:background .14s ease,color .14s ease,transform .16s cubic-bezier(.34,1.56,.64,1)!important;
+}
+.ofm_root .ofm_cmditem:hover,
+.ofm_root .ofm_cmditem[data-active="true"]{
+  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 16%,transparent);
+  color:var(--dsw-alias-label-primary);
+  transform:translateX(2px)!important;
+}
+.ofm_root .ofm_cmditem_left{display:flex;align-items:center;gap:9px;min-width:0}
+.ofm_root .ofm_cmditem_dot{
+  width:6px;height:6px;border-radius:999px;flex:none;
+  background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 45%,transparent);
+  transition:transform .2s cubic-bezier(.34,1.56,.64,1),background .2s ease!important;
+}
+.ofm_root .ofm_cmditem[data-current="true"] .ofm_cmditem_dot{
+  background:var(--ofm-accent,var(--dsw-alias-state-business-primary));
+  box-shadow:0 0 8px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 75%,transparent);
+}
+.ofm_root .ofm_cmditem[data-active="true"] .ofm_cmditem_dot{transform:scale(1.3)!important}
+.ofm_root .ofm_cmditem_meta{display:flex;align-items:center;gap:6px;flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.ofm_root .ofm_cmdbadge{
+  font-variant-numeric:tabular-nums;padding:1px 6px;border-radius:999px;
+  background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent);
+}
+.ofm_root .ofm_cmdempty{padding:28px 16px;text-align:center;font-size:12.5px;color:var(--dsw-alias-label-tertiary)}
+.ofm_root .ofm_cmdfoot{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:8px 14px;font-size:11px;color:var(--dsw-alias-label-tertiary);
+  border-top:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 75%,transparent);
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 45%,transparent);
+}
+/* 窄窗/容器自适应：按导航容器真实宽度收敛（兼容 Windows 125%/150% DPI 缩放及侧栏窄窗） */
+@container ofm-nav (max-width:640px){
+  .ofm_root .ofm_navhere,.ofm_root .ofm_navsep{display:none}
+  .ofm_root .ofm_navbrand{padding:3px}
+  .ofm_root .ofm_island{gap:4px;padding:4px 6px}
+  .ofm_root .ofm_navgroup{padding:5px 10px}
+  .ofm_root .ofm_cmdbtn{padding:0 8px}
+}
+@container ofm-nav (max-width:460px){
+  .ofm_root .ofm_navgroup{padding:5px 8px;font-size:11.5px}
+  .ofm_root .ofm_nav .ofm_tab{padding:5px 10px;font-size:11.5px}
+  .ofm_root .ofm_cmdkbd{display:none}
+}
+@media (max-width:680px){
+  .ofm_root .ofm_navhere,.ofm_root .ofm_navsep{display:none}
+  .ofm_root .ofm_navbrand{padding:3px}
+  .ofm_root .ofm_island{gap:4px;padding:4px 6px}
+  .ofm_root .ofm_cmdbtn{padding:0 8px}
+}
+@media (max-width:440px){
+  .ofm_root .ofm_navgroup{padding:5px 8px;font-size:11.5px}
+  .ofm_root .ofm_nav .ofm_tab{padding:5px 10px;font-size:11.5px}
+  .ofm_root .ofm_cmdkbd{display:none}
+}
+/* Windows 关闭透明效果或无 backdrop-filter 支持时提高不透明度，保证清晰可读 */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .ofm_root .ofm_island,
+  .ofm_root .ofm_nav .ofm_tabs,
+  .ofm_root .ofm_cmdbox{
+    background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 97%,transparent)!important;
+  }
+}
+@media (prefers-reduced-motion:reduce){
+  .ofm_root .ofm_nav *,.ofm_root .ofm_nav *::before,.ofm_root .ofm_nav *::after,
+  .ofm_root .ofm_cmdscrim,.ofm_root .ofm_cmdscrim *{
+    animation:none!important;transition:none!important;
+  }
+}
 `
 
     // ── helpers ───────────────────────────────────────────────────────────────
@@ -11301,11 +11609,62 @@ window.__ModuleLoader__.load({
          when the page itself lands in a different group. */
       const groupOf = id => groups.find(entry => entry.items.includes(id)) ?? groups[0]
       const [groupId, setGroupId] = useState(() => groupOf(tab).gid)
+      const [dockOpen, setDockOpen] = useState(false)
+      const [cmdOpen, setCmdOpen] = useState(false)
+      const [cmdQuery, setCmdQuery] = useState('')
+      const [cmdIndex, setCmdIndex] = useState(0)
+      const navRef = useRef(null)
+      const closeTimer = useRef(null)
+      const cmdInputRef = useRef(null)
       const activeGroup = groups.find(entry => entry.gid === groupId) ?? groupOf(tab)
+      const cancelDockClose = () => {
+        if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null }
+      }
+      const scheduleDockClose = () => {
+        cancelDockClose()
+        closeTimer.current = setTimeout(() => {
+          closeTimer.current = null
+          setDockOpen(false)
+          setGroupId(groupOf(tab).gid)
+        }, 180)
+      }
+      useEffect(() => () => cancelDockClose(), [])
       useEffect(() => { setGroupId(groupOf(tab).gid) }, [tab])
 
-      /* Row 1's glider follows the selected group, not the page, so browsing a
-         group's pages leaves the top row still. */
+      /* Global ⌘K / Ctrl+K shortcut for quick-jump palette + Escape to dismiss dock */
+      useEffect(() => {
+        const onKeyDown = event => {
+          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+            event.preventDefault()
+            setDockOpen(false)
+            setCmdOpen(open => !open)
+            return
+          }
+          if (event.key === 'Escape') {
+            if (cmdOpen) { event.preventDefault(); setCmdOpen(false) }
+            else if (dockOpen) { setDockOpen(false); setGroupId(groupOf(tab).gid) }
+          }
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+      }, [cmdOpen, dockOpen, tab])
+      useEffect(() => {
+        if (!cmdOpen) { setCmdQuery(''); setCmdIndex(0); return }
+        requestAnimationFrame(() => cmdInputRef.current?.focus?.())
+      }, [cmdOpen])
+      useEffect(() => {
+        if (!dockOpen) return
+        const onPointerDown = event => {
+          if (navRef.current && !navRef.current.contains(event.target)) {
+            setDockOpen(false)
+            setGroupId(groupOf(tab).gid)
+          }
+        }
+        document.addEventListener('pointerdown', onPointerDown)
+        return () => document.removeEventListener('pointerdown', onPointerDown)
+      }, [dockOpen, tab])
+
+      /* Row 1's glider follows the hovered/selected group inside the island. */
       useEffect(() => {
         const measure = () => {
           const node = groupRefs.current[groupId]
@@ -11318,62 +11677,219 @@ window.__ModuleLoader__.load({
         window.addEventListener('resize', measure)
         return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
       }, [groupId, t.locale])
+      /* Re-measure the sub-tab glider whenever the dock switches group or opens. */
+      useEffect(() => {
+        const node = tabRefs.current[tab]
+        if (node) setGlider({ left: node.offsetLeft, top: node.offsetTop, width: node.offsetWidth, height: node.offsetHeight })
+        else setGlider({ left: 0, top: 0, width: 0, height: 0 })
+      }, [groupId, dockOpen, tab, t.locale])
+
       const stripIds = activeGroup.items
+      const activeTabInStrip = stripIds.includes(tab)
+      const isMac = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || '')
+      const cmdEntries = useMemo(() => {
+        const q = cmdQuery.trim().toLowerCase()
+        const all = groups.flatMap(group => group.items.map(id => ({
+          id,
+          label: tabLabel[id],
+          count: tabCount[id],
+          groupId: group.gid,
+          groupTitle: group.title,
+        })))
+        if (!q) return all
+        return all.filter(item =>
+          item.label.toLowerCase().includes(q)
+          || item.groupTitle.toLowerCase().includes(q)
+          || item.id.toLowerCase().includes(q))
+      }, [cmdQuery, groups, tabLabel, tabCount])
+      useEffect(() => { setCmdIndex(0) }, [cmdQuery, cmdOpen])
+      const jumpTo = id => {
+        setTab(id)
+        setGroupId(groupOf(id).gid)
+        setDockOpen(false)
+        setCmdOpen(false)
+      }
       const step = direction => {
         const index = flatIds.indexOf(tab)
         const next = flatIds[(index + direction + flatIds.length) % flatIds.length]
         setTab(next)
         tabRefs.current[next]?.focus?.()
       }
-      const nav = h('nav', { className: 'ofm_nav' },
-        h('span', { className: 'ofm_navbrand' },
-          h('span', { className: 'ofm_navmark', 'aria-hidden': 'true' },
-            h('img', { src: BRAND_ICON, alt: '' })),
-          t('title')),
-        /* Row 1 — the groups. Selecting one only changes what row 2 lists; it
-           switches page too when the current page is not in that group, so a
-           click always lands somewhere instead of looking inert. */
-        h('div', { className: 'ofm_navgroups', role: 'tablist', 'aria-label': t('nav.menu'), onKeyDown: event => {
-          if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
-          event.preventDefault()
-          const index = groups.findIndex(entry => entry.gid === activeGroup.gid)
-          const next = event.key === 'Home' ? groups[0] : event.key === 'End' ? groups.at(-1)
-            : groups[(index + (event.key === 'ArrowRight' ? 1 : -1) + groups.length) % groups.length]
-          setGroupId(next.gid)
-          if (!next.items.includes(tab)) setTab(next.items[0])
-          groupRefs.current[next.gid]?.focus?.()
-        } },
-          h('span', { className: 'ofm_groupglider', 'aria-hidden': 'true',
-            style: { transform: `translate(${groupGlider.left}px, ${groupGlider.top}px)`, width: `${groupGlider.width}px`, height: `${groupGlider.height}px` } }),
-          groups.map(group => h('button', {
-            key: group.gid, type: 'button', role: 'tab', className: 'ofm_navgroup',
-            'aria-selected': group.gid === activeGroup.gid ? 'true' : 'false',
-            'data-on': group.gid === activeGroup.gid ? 'true' : 'false',
-            'data-current': group.items.includes(tab) ? 'true' : 'false',
-            /* The pages this group lists, so a driver can find a page's group
-               without clicking through all five. */
-            'data-pages': group.items.join(','),
-            tabIndex: group.gid === activeGroup.gid ? 0 : -1,
-            ref: node => { groupRefs.current[group.gid] = node },
-            id: `ofm-group-${group.gid}`,
-            onClick: () => { setGroupId(group.gid); if (!group.items.includes(tab)) setTab(group.items[0]) },
-          }, group.title, h('span', { className: 'ofm_navgroupcount' }, String(group.items.length))))),
-        /* Row 2 — every page of the selected group, all of them, on one line. */
-        h('div', { className: 'ofm_tabs', role: 'tablist', 'aria-label': t('title'), onKeyDown: event => {
-          if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); return step(1) }
-          if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); return step(-1) }
-          if (event.key === 'Home') { event.preventDefault(); setTab(flatIds[0]); tabRefs.current[flatIds[0]]?.focus?.(); return }
-          if (event.key === 'End') { event.preventDefault(); setTab(flatIds.at(-1)); tabRefs.current[flatIds.at(-1)]?.focus?.() }
-        } },
-          h('span', { className: 'ofm_tabglider', 'aria-hidden': 'true',
-            style: { transform: `translate(${glider.left}px, ${glider.top}px)`, width: `${glider.width}px`, height: `${glider.height}px` } }),
-          stripIds.map(id => h('button', {
-            key: id, type: 'button', role: 'tab', 'aria-selected': tab === id ? 'true' : 'false', className: 'ofm_tab', 'data-on': tab === id ? 'true' : 'false',
-            tabIndex: tab === id ? 0 : -1,
-            ref: node => { tabRefs.current[id] = node },
-            id: `ofm-tab-${id}`, 'aria-controls': 'ofm-workspace',
-            onClick: () => setTab(id),
-          }, tabLabel[id], tabCount[id] === null || tabCount[id] === undefined ? null : h('span', { className: 'ofm_tabnum' }, String(tabCount[id]))))))
+      const searchIcon = h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: '1.7', strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+        h('circle', { cx: '7', cy: '7', r: '4.6' }),
+        h('path', { d: 'M10.5 10.5L13.8 13.8' }))
+      const nav = h('nav', {
+        className: 'ofm_nav',
+        ref: navRef,
+        'data-dock': dockOpen ? 'open' : 'closed',
+        onMouseEnter: cancelDockClose,
+        onMouseLeave: scheduleDockClose,
+      },
+        /* Floating Dynamic Island capsule: brand+active page | 5 primary groups | ⌘K quick jump */
+        h('div', {
+          className: 'ofm_island',
+          onMouseMove: event => {
+            const rect = event.currentTarget.getBoundingClientRect()
+            event.currentTarget.style.setProperty('--ofm-mx', `${Math.round(event.clientX - rect.left)}px`)
+            event.currentTarget.style.setProperty('--ofm-my', `${Math.round(event.clientY - rect.top)}px`)
+          },
+        },
+          h('button', {
+            type: 'button',
+            className: 'ofm_navbrand',
+            title: `${t('title')} · ${tabLabel[tab] ?? ''}`,
+            onClick: () => {
+              cancelDockClose()
+              setGroupId(groupOf(tab).gid)
+              setDockOpen(open => !open)
+            },
+          },
+            h('span', { className: 'ofm_navmark', 'aria-hidden': 'true' },
+              h('img', { src: BRAND_ICON, alt: '' })),
+            h('span', { className: 'ofm_navhere' },
+              h('span', { className: 'ofm_navdot', 'aria-hidden': 'true' }),
+              tabLabel[tab] ?? t('title'))),
+          h('span', { className: 'ofm_navsep', 'aria-hidden': 'true' }),
+          h('div', { className: 'ofm_navgroups', role: 'tablist', 'aria-label': t('nav.menu'), onKeyDown: event => {
+            if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
+            event.preventDefault()
+            const index = groups.findIndex(entry => entry.gid === activeGroup.gid)
+            const next = event.key === 'Home' ? groups[0] : event.key === 'End' ? groups.at(-1)
+              : groups[(index + (event.key === 'ArrowRight' ? 1 : -1) + groups.length) % groups.length]
+            setGroupId(next.gid)
+            setDockOpen(true)
+            if (!next.items.includes(tab)) setTab(next.items[0])
+            groupRefs.current[next.gid]?.focus?.()
+          } },
+            h('span', { className: 'ofm_groupglider', 'aria-hidden': 'true',
+              style: { transform: `translate(${groupGlider.left}px, ${groupGlider.top}px)`, width: `${groupGlider.width}px`, height: `${groupGlider.height}px` } }),
+            groups.map(group => h('button', {
+              key: group.gid, type: 'button', role: 'tab', className: 'ofm_navgroup',
+              'aria-selected': group.gid === activeGroup.gid ? 'true' : 'false',
+              'data-on': group.gid === activeGroup.gid ? 'true' : 'false',
+              'data-current': group.items.includes(tab) ? 'true' : 'false',
+              /* The pages this group lists, so a driver can find a page's group
+                 without clicking through all five. */
+              'data-pages': group.items.join(','),
+              tabIndex: group.gid === activeGroup.gid ? 0 : -1,
+              ref: node => { groupRefs.current[group.gid] = node },
+              id: `ofm-group-${group.gid}`,
+              onMouseEnter: () => { cancelDockClose(); setGroupId(group.gid); setDockOpen(true) },
+              onFocus: () => { cancelDockClose(); setGroupId(group.gid); setDockOpen(true) },
+              onClick: () => {
+                cancelDockClose()
+                const same = group.gid === activeGroup.gid
+                setGroupId(group.gid)
+                if (!group.items.includes(tab)) {
+                  setTab(group.items[0])
+                  setDockOpen(true)
+                } else {
+                  setDockOpen(same ? !dockOpen : true)
+                }
+              },
+            }, group.title))),
+          h('span', { className: 'ofm_navsep', 'aria-hidden': 'true' }),
+          h('button', {
+            type: 'button',
+            className: 'ofm_cmdbtn',
+            'aria-label': t('nav.cmdOpen'),
+            title: `${t('nav.cmdOpen')} (${isMac ? '⌘K' : 'Ctrl+K'})`,
+            onClick: () => { setDockOpen(false); setCmdOpen(true) },
+          },
+            searchIcon,
+            h('kbd', { className: 'ofm_cmdkbd' }, isMac ? '⌘K' : 'Ctrl+K'))),
+        /* Floating sub-tab bubble dock beneath the island (zero layout shift). */
+        h('div', { className: 'ofm_navdock', onMouseEnter: cancelDockClose, onMouseLeave: scheduleDockClose },
+          h('div', { className: 'ofm_tabs', role: 'tablist', 'aria-label': t('title'), onKeyDown: event => {
+            if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); return step(1) }
+            if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); return step(-1) }
+            if (event.key === 'Home') { event.preventDefault(); setTab(flatIds[0]); tabRefs.current[flatIds[0]]?.focus?.(); return }
+            if (event.key === 'End') { event.preventDefault(); setTab(flatIds.at(-1)); tabRefs.current[flatIds.at(-1)]?.focus?.() }
+          } },
+            h('span', { className: 'ofm_tabglider', 'aria-hidden': 'true',
+              style: {
+                transform: `translate(${glider.left}px, ${glider.top}px)`,
+                width: `${glider.width}px`,
+                height: `${glider.height}px`,
+                opacity: activeTabInStrip && glider.width > 0 ? 1 : 0,
+              } }),
+            stripIds.map((id, index) => h('button', {
+              key: `${activeGroup.gid}-${id}`, type: 'button', role: 'tab', 'aria-selected': tab === id ? 'true' : 'false', className: 'ofm_tab', 'data-on': tab === id ? 'true' : 'false',
+              style: { '--ti': index },
+              tabIndex: tab === id ? 0 : -1,
+              ref: node => { tabRefs.current[id] = node },
+              id: `ofm-tab-${id}`, 'aria-controls': 'ofm-workspace',
+              onClick: () => jumpTo(id),
+            }, tabLabel[id], tabCount[id] === null || tabCount[id] === undefined ? null : h('span', { className: 'ofm_tabnum' }, String(tabCount[id])))))))
+
+      const cmdPalette = cmdOpen ? h('div', {
+        className: 'ofm_cmdscrim',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': t('nav.cmdOpen'),
+        onMouseDown: event => { if (event.target === event.currentTarget) setCmdOpen(false) },
+      },
+        h('div', { className: 'ofm_cmdbox' },
+          h('div', { className: 'ofm_cmdhead' },
+            searchIcon,
+            h('input', {
+              ref: cmdInputRef,
+              type: 'text',
+              className: 'ofm_cmdinput',
+              value: cmdQuery,
+              placeholder: t('nav.cmdPlaceholder'),
+              onChange: event => setCmdQuery(event.target.value),
+              onKeyDown: event => {
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault()
+                  if (cmdEntries.length) setCmdIndex(i => (i + 1) % cmdEntries.length)
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault()
+                  if (cmdEntries.length) setCmdIndex(i => (i - 1 + cmdEntries.length) % cmdEntries.length)
+                } else if (event.key === 'Enter') {
+                  event.preventDefault()
+                  const picked = cmdEntries[cmdIndex] ?? cmdEntries[0]
+                  if (picked) jumpTo(picked.id)
+                } else if (event.key === 'Escape') {
+                  event.preventDefault()
+                  setCmdOpen(false)
+                }
+              },
+            }),
+            h('kbd', { className: 'ofm_cmdkbd' }, 'ESC')),
+          h('div', { className: 'ofm_cmdlist', role: 'listbox' },
+            cmdEntries.length === 0
+              ? h('div', { className: 'ofm_cmdempty' }, t('nav.cmdEmpty'))
+              : (() => {
+                  const nodes = []
+                  let lastGroup = null
+                  cmdEntries.forEach((item, index) => {
+                    if (item.groupId !== lastGroup) {
+                      lastGroup = item.groupId
+                      nodes.push(h('div', { key: `sec-${item.groupId}`, className: 'ofm_cmdsec' }, item.groupTitle))
+                    }
+                    nodes.push(h('button', {
+                      key: item.id,
+                      type: 'button',
+                      role: 'option',
+                      className: 'ofm_cmditem',
+                      'aria-selected': index === cmdIndex ? 'true' : 'false',
+                      'data-active': index === cmdIndex ? 'true' : 'false',
+                      'data-current': item.id === tab ? 'true' : 'false',
+                      onMouseEnter: () => setCmdIndex(index),
+                      onClick: () => jumpTo(item.id),
+                    },
+                      h('span', { className: 'ofm_cmditem_left' },
+                        h('span', { className: 'ofm_cmditem_dot', 'aria-hidden': 'true' }),
+                        item.label),
+                      h('span', { className: 'ofm_cmditem_meta' },
+                        item.count === null || item.count === undefined ? null : h('span', { className: 'ofm_cmdbadge' }, String(item.count)))))
+                  })
+                  return nodes
+                })()),
+          h('div', { className: 'ofm_cmdfoot' },
+            h('span', null, t('nav.cmdHint')),
+            h('span', null, `${cmdEntries.length} / ${flatIds.length}`)))) : null
 
 
       const page = tab === 'workspace'
@@ -11411,6 +11927,7 @@ window.__ModuleLoader__.load({
             type: 'button', className: 'ofm_linkbtn',
             onClick: () => setDisclaimerOpen(true),
           }, t('disclaimer.reopen'))),
+        cmdPalette,
         disclaimerOpen && disclaimer !== undefined
           ? h(Disclaimer, { t, copy: disclaimer, onClose: () => setDisclaimerOpen(false) })
           : null)
