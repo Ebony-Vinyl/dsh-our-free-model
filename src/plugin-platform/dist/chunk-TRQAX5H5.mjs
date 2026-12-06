@@ -7,6 +7,7 @@ import { normalizeManifestV3, parseLegacyManifest, assessManifestAdmission } fro
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, createPublicKey, verify } from "node:crypto";
+import { stableStringify } from "../../canonical-json.js";
 var ID = /^[a-z][a-z0-9-]{1,47}$/;
 var VERSION = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/;
 var HASH = /^[a-f0-9]{64}$/;
@@ -19,11 +20,6 @@ var need = (value, code) => {
   if (!value) fail(code);
 };
 var sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
-function stableStringify(value) {
-  if (Array.isArray(value)) return `[${value.map((row) => stableStringify(row ?? null)).join(",")}]`;
-  if (value !== null && typeof value === "object") return `{${Object.keys(value).filter((key) => value[key] !== void 0).sort().map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(",")}}`;
-  return JSON.stringify(value ?? null);
-}
 var objectHash = (value) => sha256(stableStringify(value));
 var exact = (value, keys, code = "INVALID_SOURCE_CONFIG") => {
   need(value && Object.getPrototypeOf(value) === Object.prototype && Object.keys(value).every((key) => keys.includes(key)), code);
@@ -803,12 +799,12 @@ export {
   waitFor,
   validateNetwork,
   openResponse,
+  stableStringify,
   ID,
   HASH,
   fail as fail2,
   need,
   sha256,
-  stableStringify,
   objectHash,
   exact,
   json,
