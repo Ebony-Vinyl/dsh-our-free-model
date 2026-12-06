@@ -55,3 +55,4 @@
 | 37 | artifact consumer 写前预检（ARCH-017 未合入） | `preflightOutputs`；`4ed05303` |
 | 38 | 客户端确定性 CI 门 | release-only `client-determinism`；`e0da485a` |
 | 39 | 首次启动 ACL/内置包预算 | 30s ACL 上限；bootstrap plan/apply 300s；公开 RPC 60s 不变；ADR-0003；`23d8420e` |
+| 40 | Windows 慢机测试稳定性 | suite 默认 180s；release-package 240s；standalone-package 360s / 子进程 300s；bun body timeout 改为首块后计时；`d7d2e439` |
