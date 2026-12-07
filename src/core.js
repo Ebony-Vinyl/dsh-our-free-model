@@ -189,7 +189,7 @@ function foldForwardOutcome(outcome, chunk) {
 import fs from "node:fs";
 import path from "node:path";
 import { FreeModelAdapter, ROUTE_MAIN as ROUTE_MAIN2, ROUTE_REGION as ROUTE_REGION2, accountChannelCatalog } from "./adapter.js";
-import { buildCatalog, buildEacCatalog, buildKiloCatalog, catalogFamilyKeys, isEacEntry, isKiloEntry, parseListing, reviveKiloCatalog } from "./catalog.js";
+import { buildCatalog, buildEacCatalog, buildKiloCatalog, catalogFamilyKeys, freeListingRows, isEacEntry, isKiloEntry, parseListing, reviveKiloCatalog } from "./catalog.js";
 import { buildAggregateCatalog, isAggregateEntry } from "./aggregate.js";
 import { buildComboCatalog, isComboEntry, normalizeCombos, pruneRotation } from "./combos.js";
 import { JsonStore, SETTINGS_INITIAL, STATS_INITIAL, STATS_VERSION, buildModelVisibility, migrateStats, pruneDays, recordTurn, recordUsage, isModelHidden } from "./store.js";
@@ -457,7 +457,8 @@ function createModelRuntime({
     const sources = {};
     let ids = [];
     if (throttleListing === true && !force && Date.now() - lastListingAt < LISTING_MIN_INTERVAL_MS && freeCatalog.length > 0) {
-      ids = freeCatalog.map((entry) => entry.id);
+      const cached = catalogStore.get().entries;
+      ids = Array.isArray(cached) && cached.length > 0 ? cached : freeCatalog.map((entry) => entry.id);
       sources.free = { ok: true, count: freeCatalog.length, skipped: "recent" };
     } else {
       try {
@@ -470,7 +471,7 @@ function createModelRuntime({
     if (disposed) return { catalog, sources };
     if (ids.length > 0) {
       freeCatalog = buildCatalog(ids);
-      catalogStore.update({ at: Date.now(), entries: freeCatalog.map((entry) => entry.id) });
+      catalogStore.update({ at: Date.now(), entries: freeListingRows(ids) });
       catalogStore.flush();
       settings.update({ catalogSyncedAt: Date.now() });
     } else {

@@ -11,7 +11,7 @@
  * @module src/catalog.js
  */
 
-import { baseModelId, isResponsesModel } from './upstream.js'
+import { baseModelId, isResponsesModel, wireFor } from './upstream.js'
 
 /** Ids that are free-tier without carrying the `-free` suffix. */
 /** Free-tier ids the listing does not mark with a `-free` suffix. `big-pickle`
@@ -294,22 +294,36 @@ export function isFreeLane(modelId) {
   return /(?:^|[-_])free(?:$|[-_.])/.test(base)
 }
 
+/** A models.dev effort level usable as a menu id and a wire value. */
+const EFFORT_LEVEL_TOKEN = /^[a-z0-9][a-z0-9_-]*$/
+
 /**
  * Capacities the upstream listing itself publishes for one row.
  *
- * The gateway's `/v1/models` answers with `context_length`, `max_output`,
- * `reasoning_efforts`, `reasoning` and modality hints — the serving platform's
- * own numbers, which is the only source that keeps up with a roster that
- * churns weekly. Returns `null` for a bare id (an older listing, or a row that
- * carries none of these fields) so the caller falls back to the local table.
+ * The free lane's `/v1/models` speaks models.dev's vocabulary:
+ * `limit.context`, `limit.output`, `capabilities.reasoning.effort` and
+ * `modalities.input`. Older listings (and the EAC rows) use the flat
+ * `context_length` / `context_window`, `max_output` and `reasoning_efforts`
+ * names, which stay as fallbacks. These are the serving platform's own
+ * numbers, the only source that keeps up with a roster that churns weekly.
+ * Returns `null` for a bare id (an older listing, or a row that carries none
+ * of these fields) so the caller falls back to the local table.
  */
-export function upstreamCapabilities(row) {
+export function upstreamCapabilities(row, { wire } = {}) {
   if (row === null || typeof row !== 'object' || Array.isArray(row)) return null
-  const contextWindow = number(row.context_length) ?? number(row.context_window)
-  const maxOutput = number(row.max_output)
-  const efforts = Array.isArray(row.reasoning_efforts)
-    ? row.reasoning_efforts.filter(level => typeof level === 'string' && level !== '').slice(0, 8)
+  // Reading only the flat names left every free row on the 131072 / 32768
+  // defaults and dropped its declared effort menu (#1122).
+  const contextWindow = number(row.limit?.context) ?? number(row.context_length) ?? number(row.context_window)
+  const maxOutput = number(row.limit?.output) ?? number(row.max_output)
+  const levelsOf = list => Array.isArray(list)
+    ? list.filter(level => typeof level === 'string' && level !== '').slice(0, 8)
     : []
+  // models.dev levels become wire values and menu ids, so only plain level
+  // tokens are taken (no blanks, padding or punctuation).
+  const listedLadder = Array.isArray(row.capabilities?.reasoning?.effort)
+    ? row.capabilities.reasoning.effort.filter(level => typeof level === 'string' && EFFORT_LEVEL_TOKEN.test(level))
+    : []
+  const efforts = listedLadder.length > 0 ? listedLadder : levelsOf(row.reasoning_efforts)
   const inputs = row?.modalities?.input ?? row?.metadata?.input_modalities
   if (contextWindow === undefined && maxOutput === undefined && efforts.length === 0
     && typeof row.reasoning !== 'boolean' && !Array.isArray(inputs)) return null
@@ -317,7 +331,35 @@ export function upstreamCapabilities(row) {
   if (contextWindow !== undefined) caps.contextWindow = contextWindow
   if (maxOutput !== undefined) caps.maxOutput = maxOutput
   if (typeof row.reasoning === 'boolean') caps.reasoning = row.reasoning
-  if (efforts.length > 0) {
+  // models.dev ladder (the free lane): `none` is the Off rung (`disabled`).
+  // De-duplicate before capping, so repeats cannot crowd out real choices.
+  const listedMenu = [...new Set(listedLadder.map(level => level === 'none' ? 'disabled' : level))].slice(0, 8)
+  // The patch below is a top-level Chat Completions field; the Responses and
+  // Messages wires carry effort in their own shapes, so their rows keep the
+  // token ladder. Callers that already know their lane's wire (such as EAC,
+  // which always speaks Chat) pass it explicitly.
+  const chatWire = wire !== undefined
+    ? wire === 'chat'
+    : (typeof row.id !== 'string' || wireFor(row.id) === 'chat')
+  // A ladder with fewer than two choices is no menu: an off-switch alone would
+  // default every turn to Off, and a single level offers nothing to pick —
+  // the live gateway even rejects tinsel-alpha-free's lone `max` when it is
+  // forwarded. Such a row keeps the token ladder and sends no effort.
+  if (chatWire && listedMenu.length >= 2) {
+    // A declared menu replaces the token ladder (see `hasDeclaredEffortMenu`),
+    // so it is completed the way the local table completes these ids: the Off
+    // rung is carried by the off patch, and the selected level travels as
+    // `reasoning_effort` — otherwise picking a level would send nothing.
+    caps.efforts = listedMenu
+    caps.effortPatch = { reasoning_effort: '$effort' }
+    // Default to `high` when offered; never let the Off rung become the
+    // default just by being listed first (the menu falls back to its first id).
+    if (listedMenu.includes('high')) caps.effortDefault = 'high'
+    else if (listedMenu[0] === 'disabled') caps.effortDefault = listedMenu[1]
+    // The wire's off-switch is `none`, whichever spelling the listing used.
+    if (listedMenu.includes('disabled')) caps.effortOffPatch = { reasoning_effort: 'none' }
+  } else if (listedLadder.length === 0 && efforts.length > 0) {
+    // Flat `reasoning_efforts` (older listings, EAC rows): unchanged here.
     caps.efforts = efforts
     // `none` is the wire's off-switch; the listing names it as an effort level.
     if (efforts.includes('none')) caps.effortOffPatch = { reasoning_effort: 'none' }
@@ -350,7 +392,7 @@ function isImageModality(input) {
  */
 export function capabilitiesFor(modelId, row) {
   const base = baseModelId(modelId)
-  const fromWire = upstreamCapabilities(row)
+  const fromWire = upstreamCapabilities(row, { wire: wireFor(base) })
   const local = localCapabilitiesFor(base)
   if (fromWire === null) return local
   const merged = { ...local, ...fromWire }
@@ -467,6 +509,81 @@ export function buildCatalog(ids) {
 
 function number(value) {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.trunc(value) : undefined
+}
+
+const MAX_CACHED_MODALITIES = 64
+const MAX_CACHED_TOKEN_LENGTH = 128
+
+function compactInputModalities(list) {
+  const items = list.filter(item => typeof item === 'string' && item.length <= MAX_CACHED_TOKEN_LENGTH)
+  if (items.length <= MAX_CACHED_MODALITIES) return items
+  const head = items.slice(0, MAX_CACHED_MODALITIES)
+  if (!head.some(isImageModality)) {
+    const image = items.find(isImageModality)
+    if (image !== undefined) head[MAX_CACHED_MODALITIES - 1] = image
+  }
+  return head
+}
+
+/**
+ * Filter and project a raw `/v1/models` listing down to the deduplicated
+ * free-lane rows and bounded capability fields `buildCatalog` reads.
+ *
+ * Persisting raw rows would write paid models, duplicate ids and large unused
+ * fields (`description`, `cost`, `api`, …) into `catalog.json`.
+ */
+export function freeListingRows(rows) {
+  const seen = new Set()
+  const kept = []
+  for (const raw of Array.isArray(rows) ? rows : []) {
+    const row = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : null
+    const id = String((row === null ? raw : row.id) ?? '').trim()
+    if (id === '' || !isFreeLane(id)) continue
+    const base = baseModelId(id)
+    if (seen.has(base)) continue
+    seen.add(base)
+    if (row === null) { kept.push(id); continue }
+    const entry = { id }
+    const limit = {}
+    const limitContext = number(row.limit?.context)
+    const limitOutput = number(row.limit?.output)
+    if (limitContext !== undefined) limit.context = limitContext
+    if (limitOutput !== undefined) limit.output = limitOutput
+    if (Object.keys(limit).length > 0) entry.limit = limit
+    const contextLength = number(row.context_length)
+    const contextWindow = number(row.context_window)
+    const maxOutput = number(row.max_output)
+    if (contextLength !== undefined) entry.context_length = contextLength
+    if (contextWindow !== undefined) entry.context_window = contextWindow
+    if (maxOutput !== undefined) entry.max_output = maxOutput
+    if (Array.isArray(row.capabilities?.reasoning?.effort)) {
+      const effort = []
+      const seenLevels = new Set()
+      for (const level of row.capabilities.reasoning.effort) {
+        if (typeof level !== 'string' || level.length > MAX_CACHED_TOKEN_LENGTH || !EFFORT_LEVEL_TOKEN.test(level)) continue
+        const key = level === 'none' ? 'disabled' : level
+        if (seenLevels.has(key)) continue
+        seenLevels.add(key)
+        effort.push(level)
+        if (effort.length >= 8) break
+      }
+      if (effort.length > 0) entry.capabilities = { reasoning: { effort } }
+    }
+    if (Array.isArray(row.reasoning_efforts)) {
+      const flat = row.reasoning_efforts
+        .filter(level => typeof level === 'string' && level !== '' && level.length <= MAX_CACHED_TOKEN_LENGTH)
+        .slice(0, 8)
+      if (flat.length > 0) entry.reasoning_efforts = flat
+    }
+    if (typeof row.reasoning === 'boolean') entry.reasoning = row.reasoning
+    if (row.modalities?.input !== undefined && row.modalities?.input !== null) {
+      if (Array.isArray(row.modalities.input)) entry.modalities = { input: compactInputModalities(row.modalities.input) }
+    } else if (Array.isArray(row.metadata?.input_modalities)) {
+      entry.metadata = { input_modalities: compactInputModalities(row.metadata.input_modalities) }
+    }
+    kept.push(entry)
+  }
+  return kept
 }
 
 /**
@@ -810,7 +927,7 @@ function eacCapabilitiesFor(modelId, row) {
   // `mimo-v2.6-flash-free` while the bare default said 131,072 — #825). Its
   // numbers win where they exist; a curated menu still outranks the listing's
   // coarser ladder, exactly like `capabilitiesFor`.
-  const fromWire = upstreamCapabilities(row)
+  const fromWire = upstreamCapabilities(row, { wire: 'chat' })
   if (fromWire === null) return base
   const merged = { ...base, ...fromWire }
   if (modelId === 'minimaxai/minimax-m3.1-flash') {

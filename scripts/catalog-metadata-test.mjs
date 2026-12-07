@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { buildCatalog, buildEacCatalog, capabilitiesFor, parseListing, upstreamCapabilities } from '../src/catalog.js'
+import { defaultEffortFor, effortPatchFor, effortsFor } from '../src/effort.js'
 
 let checks = 0
 function test(name, fn) {
@@ -82,6 +83,118 @@ test('image input listed as MIME types counts as vision (#1121)', () => {
   assert.equal(entry.vision, true)
   assert.equal(buildCatalog([{ id: 'deepseek-v4.1-flash-free', modalities: { input: ['text'] } }])[0].vision, false)
   assert.equal(buildCatalog([{ id: 'big-pickle', modalities: { input: ['image', 'text'] } }])[0].vision, true)
+})
+
+test('models.dev-shaped limit and capabilities fields are read (#1122)', () => {
+  // Trimmed from a live /inference/v1/models row (2026-12-05).
+  const row = {
+    id: 'subq-savant-1.4-free',
+    limit: { context: 4194304, output: 4194304 },
+    capabilities: { reasoning: { supported: true, effort: ['low', 'high', 'max'] } },
+    modalities: { input: ['text', 'image/png', 'image/jpeg', 'image/webp', 'application/pdf'] },
+  }
+  const [entry] = buildCatalog([row])
+  assert.equal(entry.contextWindow, 4194304)
+  assert.equal(entry.maxOutput, 4194304)
+  assert.deepEqual(entry.efforts, ['low', 'high', 'max'])
+  assert.equal(entry.effortDefault, 'high')
+  // The menu replaces the token ladder, so the level must reach the wire.
+  assert.deepEqual(entry.effortPatch, { reasoning_effort: '$effort' })
+  assert.equal(entry.vision, true)
+
+  // `none` becomes the menu's Off rung, as in the local table, and travels
+  // through the off patch.
+  const [offable] = buildCatalog([{ id: 'hy4-flash-free', capabilities: { reasoning: { effort: ['none', 'high'] } } }])
+  assert.deepEqual(offable.efforts, ['disabled', 'high'])
+  assert.equal(offable.canDisableThinking, true)
+  assert.deepEqual(effortPatchFor('disabled', offable), { reasoning_effort: 'none' })
+  assert.deepEqual(effortPatchFor('high', offable), { reasoning_effort: 'high' })
+  const pair = upstreamCapabilities({ capabilities: { reasoning: { effort: ['low', 'max'] } } })
+  assert.equal(pair.effortDefault, undefined, 'no invented default when high is not offered')
+  // Without `high`, the Off rung is still never the default turn.
+  const [offFirst] = buildCatalog([{ id: 'hy4-flash-free', capabilities: { reasoning: { effort: ['none', 'low', 'max'] } } }])
+  assert.equal(defaultEffortFor(offFirst), 'low')
+  // A listing that spells the off-switch `disabled` still sends `none`.
+  const [spelledOff] = buildCatalog([{ id: 'hy4-flash-free', capabilities: { reasoning: { effort: ['disabled', 'high'] } } }])
+  assert.deepEqual(effortPatchFor('disabled', spelledOff), { reasoning_effort: 'none' })
+  // A lone level is nothing to choose, and the live gateway rejects
+  // tinsel-alpha-free's `max` when it is forwarded: no menu, nothing sent.
+  const [single] = buildCatalog([{ id: 'tinsel-alpha-free', limit: { context: 1048576 }, capabilities: { reasoning: { effort: ['max'] } } }])
+  assert.equal(single.contextWindow, 1048576)
+  assert.equal(single.efforts, undefined)
+  assert.equal(single.effortPatch, undefined)
+  assert.equal(effortPatchFor('max', single), null)
+
+  // `none` and `disabled` together are one Off rung, still sent as `none`.
+  const both = upstreamCapabilities({ capabilities: { reasoning: { effort: ['none', 'disabled', 'high'] } } })
+  assert.deepEqual(both.efforts, ['disabled', 'high'])
+  assert.deepEqual(both.effortOffPatch, { reasoning_effort: 'none' })
+  // An off-switch alone is no menu: the row keeps the token ladder rather
+  // than defaulting every turn to Off.
+  const [offOnly] = buildCatalog([{ id: 'hy4-flash-free', capabilities: { reasoning: { effort: ['none'] } } }])
+  assert.equal(offOnly.efforts, undefined)
+  assert.equal(offOnly.effortPatch, undefined)
+
+  // An empty models.dev ladder does not hide a non-empty flat one.
+  assert.deepEqual(upstreamCapabilities({ capabilities: { reasoning: { effort: [] } }, reasoning_efforts: ['low'] }).efforts, ['low'])
+
+  // Levels become wire values: blanks and padding are dropped, and repeats
+  // are folded before the eight-level cap so they cannot crowd out choices.
+  assert.deepEqual(upstreamCapabilities({ capabilities: { reasoning: { effort: ['  ', ' low', 'low', 'high'] } } }).efforts, ['low', 'high'])
+  assert.deepEqual(upstreamCapabilities({ capabilities: { reasoning: { effort: [...Array(8).fill('low'), 'high'] } } }).efforts, ['low', 'high'])
+  assert.deepEqual(upstreamCapabilities({ capabilities: { reasoning: { effort: [...Array(8).fill('none'), 'high'] } } }).efforts, ['disabled', 'high'])
+  // A prototype member name is still only a label, never a display function.
+  const [odd] = buildCatalog([{ id: 'hy4-flash-free', capabilities: { reasoning: { effort: ['constructor', 'high'] } } }])
+  assert.ok(effortsFor(odd).every(level => typeof level.name === 'string'))
+  // The patch is a Chat Completions field: a Responses-wire row keeps the token ladder.
+  const [responses] = buildCatalog([{ id: 'muse-spark-1.3-contributor-free', capabilities: { reasoning: { effort: ['low', 'high'] } } }])
+  assert.equal(responses.efforts, undefined)
+  assert.equal(responses.effortPatch, undefined)
+  // EAC always speaks Chat, so an EAC id whose suffix resembles a free-lane
+  // Responses model is not misclassified as Responses.
+  const [eacMixed] = buildEacCatalog([{
+    id: 'fixture/muse-spark',
+    capabilities: { reasoning: { effort: ['none', 'high'] } },
+    reasoning_efforts: ['low', 'high'],
+  }])
+  assert.deepEqual(eacMixed.efforts, ['disabled', 'high'])
+  assert.deepEqual(eacMixed.effortPatch, { reasoning_effort: '$effort' })
+  assert.deepEqual(eacMixed.effortOffPatch, { reasoning_effort: 'none' })
+
+  // The new names win over the flat ones when a row carries both.
+  assert.equal(upstreamCapabilities({ limit: { context: 64000 }, context_length: 1 }).contextWindow, 64000)
+  assert.equal(upstreamCapabilities({ limit: { output: 4096 }, max_output: 8192 }).maxOutput, 4096)
+  // Malformed values are ignored rather than read as zero.
+  assert.equal(upstreamCapabilities({ limit: { context: -1, output: 'big' } }), null)
+})
+
+test('the local table keeps its precedence over models.dev-shaped rows (#744, #1122)', () => {
+  // A larger local window is kept; the listing only fills what the table lacks.
+  assert.equal(buildCatalog([{ id: 'big-pickle', limit: { context: 200000, output: 32000 } }])[0].contextWindow, 262144)
+  assert.equal(buildCatalog([{ id: 'mimo-v2.6-flash-free', limit: { context: 200000 } }])[0].contextWindow, 1048576)
+  // The free DeepSeek/GLM serving ceilings still cannot be inflated.
+  for (const id of ['deepseek-v4.1-flash-free', 'glm-5.3-flash-free']) {
+    const [entry] = buildCatalog([{ id, limit: { context: 1048576, output: 393216 } }])
+    assert.equal(entry.contextWindow, 200000)
+    assert.equal(entry.maxOutput, 32000)
+  }
+  // A curated local menu outranks the listing's own ladder.
+  const [glm] = buildCatalog([{ id: 'glm-5.3-flash-free', capabilities: { reasoning: { effort: ['none', 'low', 'high', 'max'] } } }])
+  assert.deepEqual(glm.efforts, ['low', 'high', 'max'])
+  assert.equal(glm.effortOffPatch, undefined)
+})
+
+test('a flat reasoning_efforts ladder is left as it was (EAC rows)', () => {
+  // Only the models.dev ladder is completed with a patch and a default; the
+  // flat EAC field keeps its previous shape, so no new field reaches the wire.
+  const caps = upstreamCapabilities({ reasoning_efforts: ['none', 'low', 'high'] })
+  assert.deepEqual(caps.efforts, ['none', 'low', 'high'])
+  assert.equal(caps.effortPatch, undefined)
+  assert.equal(caps.effortDefault, undefined)
+  const [entry] = buildEacCatalog([{ id: 'unknown/flat-effort-model', reasoning_efforts: ['low', 'high'] }])
+  assert.deepEqual(entry.efforts, ['low', 'high'])
+  assert.equal(entry.effortPatch, undefined)
+  assert.equal(effortPatchFor('high', entry), null)
 })
 
 test('wire fields override known EAC capacities and curated effort menus stay intact', () => {
