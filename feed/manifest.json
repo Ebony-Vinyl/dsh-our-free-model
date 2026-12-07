@@ -1,7 +1,7 @@
 {
-  "version": "3.0.0",
+  "version": "3.0.1",
   "base": "../",
-  "publishedAt": "2026-12-07T08:19:23.132Z",
+  "publishedAt": "2026-12-07T08:54:28.614Z",
   "notes": "",
   "files": [
     {
@@ -52,7 +52,7 @@
     {
       "path": "package.json",
       "size": 6246,
-      "sha256": "28dd121addb738b1cc45824b507370bc9bb22f12402e47045c2d2a667302c40c"
+      "sha256": "95361f356c258d417721e7aa14dcdfc90db50f115e0af014f2777c7c110add2e"
     },
     {
       "path": "packages/plugin-sdk/generated/all-manifests.schema.json",
@@ -735,5 +735,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "EHc1HRndfQKMBJJ7JKePq4j38W+3OowwNF39QuWnBflAmYL3+W9IX145+vEjPjx64MQIPgfmwBnUK9bo01keAw=="
+  "signature": "FtzPVb9fXfkGgzubgxm9ZiAw/r2FBSQbsQy7RO6vRcVI31a4DBphT4cgVw4G913kjU/Sik+S+O8+FB6kWJlXCQ=="
 }
