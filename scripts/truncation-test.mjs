@@ -133,6 +133,9 @@ const finishFrame = token => `data: ${JSON.stringify({ choices: [{ index: 0, del
   check('the empty failure survives the durable log round trip',
     JSON.stringify(failure) != null && JSON.parse(JSON.stringify(failure ?? {})).code, 'EMPTY_RESPONSE')
   check('an empty stop counts as a failed call', records.map(record => record.ok), [false])
+  // Issue #747: the stats sample is built from this record, so it must carry the
+  // same failure the turn finished with — not just `ok: false`.
+  check('…and its usage record carries the failure it finished with', records.map(record => record.failure), [failure])
 }
 
 // 6. Reasoning-only output is not empty — the user saw something.
@@ -177,6 +180,8 @@ const RETRYABLE = ['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPO
   check('a cut that delivered no token at all stays retryable',
     [silentFinish?.reason?.failure?.code, RETRYABLE.includes(silentFinish?.reason?.failure?.code)], ['TRANSPORT', true])
   check('…and is still a failed, truncated row', silent.records.map(record => [record.ok, record.truncated]), [[false, true]])
+  check('both cut rows name the code their turn finished with (issue #747)',
+    [...records, ...silent.records].map(record => record.failure?.code), [finish?.reason?.failure?.code, 'TRANSPORT'])
 }
 
 // 9. A finish token with no usage frame stays a success, but says so.

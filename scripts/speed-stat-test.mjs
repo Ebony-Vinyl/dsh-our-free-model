@@ -131,6 +131,58 @@ const retained = store(structuredClone(STATS_INITIAL))
 for (let index = 0; index < 405; index += 1) recordUsage(retained, call({ at: index + 1, ok: true }))
 check('physical samples retain a bounded audit window', retained.get().samples.length, 400)
 
+// ── why a failed call failed (issue #747) ────────────────────────────────────
+// A failed sample keeps code, status and the upstream's words: one line,
+// credentials redacted, 200 characters.
+const classified = store(structuredClone(STATS_INITIAL))
+const sampleOf = record => { recordUsage(classified, call(record)); return classified.get().samples.at(-1) }
+const failureKeys = sample => ['code', 'status', 'detail'].filter(key => Object.hasOwn(sample, key))
+const refused = sampleOf({ ok: false, output: 0, failure: {
+  code: 'REGION_BLOCKED', status: 403,
+  message: 'This model is not available in your country.\n  Authorization: Bearer sk-or-v1-0123456789abcdef0123456789abcdef\tCookie: session=abc; cf_clearance=xyz',
+} })
+check('a failed sample names its classified code and upstream status', [refused.code, refused.status], ['REGION_BLOCKED', 403])
+check('the upstream message lands as one line with credential shapes redacted', refused.detail,
+  'This model is not available in your country. Authorization: [redacted] Cookie: [redacted]')
+check('a labelled secret inside JSON is redacted, a token count beside it is not',
+  sampleOf({ ok: false, failure: { code: 'CLIENT_ERROR', message: '{"client_secret": "s3cr3t-value", "max_tokens": 8192}' } }).detail,
+  '{"client_secret": "[redacted]", "max_tokens": 8192}')
+// Shapes relays and gateways echo with no `name: value` separator, or as a bare
+// query parameter — each once got through verbatim.
+check('query-string keys, prose-worded keys and bare sessions are redacted',
+  ['GET https://api.example.com/v1/models?key=abc123def456&alt=sse failed',
+    'Incorrect API key provided: 0123456789abcdef0123456789abcdef.AbCdEfGhIjKlMnOp',
+    'api key abcd1234efgh5678ijkl9012mnop3456 invalid',
+    'session=abcdef123456 expired; please login']
+    .map(message => sampleOf({ ok: false, failure: { code: 'AUTH', message } }).detail),
+  ['GET https://api.example.com/v1/models?key=[redacted]&alt=sse failed',
+    'Incorrect API key provided: [redacted]',
+    'api key [redacted] invalid',
+    'session=[redacted] expired; please login'])
+check('the prose around those shapes stays readable',
+  ['API key is invalid', 'Basic authentication required', 'monkey=banana', 'max_tokens: 8192']
+    .map(message => sampleOf({ ok: false, failure: { code: 'AUTH', message } }).detail),
+  ['API key is invalid', 'Basic authentication required', 'monkey=banana', 'max_tokens: 8192'])
+const wordy = sampleOf({ ok: false, failure: { code: 'SERVER', status: 503, message: `upstream said: ${'the provider is overloaded, '.repeat(20)}` } })
+check('a long message is cut to 200 characters', [wordy.detail?.length, wordy.detail?.startsWith('upstream said: the provider is overloaded,')], [200, true])
+// Cutting first would leave `sk-` plus 14 characters at the boundary — too short
+// to look like a key any more, and 14 characters of one all the same.
+const straddling = sampleOf({ ok: false, failure: { code: 'SERVER', message: `${'word '.repeat(36)}id sk-0123456789abcdefghijklmnopqrstuv` } })
+check('the message is scrubbed before it is cut, so a key on the boundary leaves nothing',
+  [straddling.detail?.endsWith('id [redacted]'), straddling.detail?.includes('0123456789')], [true, false])
+check('a failure without a classification keeps the old shape', failureKeys(sampleOf({ ok: false })), [])
+check('malformed failure fields are dropped, not stored degraded',
+  failureKeys(sampleOf({ ok: false, failure: { code: 'not a code!', status: '403', message: ' \n\t ' } })), [])
+check('a status outside HTTP range is dropped', failureKeys(sampleOf({ ok: false, failure: { code: 'TRANSPORT', status: 0 } })), ['code'])
+check('a successful sample gains no failure fields, even when handed some',
+  failureKeys(sampleOf({ ok: true, failure: { code: 'REGION_BLOCKED', status: 403, message: 'x' } })), [])
+check('the stats payload (the /stats route) serves the fields as stored',
+  buildStats(classified.get(), []).samples.filter(row => row.code === 'REGION_BLOCKED').map(row => [row.status, row.detail]),
+  [[403, refused.detail]])
+check('an older file migrates with the failure fields intact',
+  migrateStats({ version: 2, samples: [{ at: 1, model: 'm', ok: false, code: 'REGION_BLOCKED', status: 403, detail: 'refused' }] }).samples[0],
+  { at: 1, model: 'm', ok: false, code: 'REGION_BLOCKED', status: 403, detail: 'refused' })
+
 const persistedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-stats-'))
 const persistedPath = path.join(persistedDir, 'stats.json')
 const persisted = new JsonStore(persistedPath, structuredClone(STATS_INITIAL))

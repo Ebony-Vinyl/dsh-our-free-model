@@ -624,6 +624,9 @@ export function recordUsage(stats, record) {
       ...record.recoveryScheduled === true ? { recoveryScheduled: true } : {},
       ...record.recovered === true ? { recovered: true } : {},
       ...record.aborted === true ? { aborted: true } : {},
+      // Why a failed call failed (#747): the buckets only count failures, so an
+      // intermittent refusal window was undiagnosable once it closed.
+      ...failureSample(record),
       ...savingsSample(record.savings),
     }].slice(-400)
     return {
@@ -673,6 +676,46 @@ export function accumulateSavings(total, savings) {
     headroomCalls: (Number(base.headroomCalls) || 0) + (savings?.headroom?.applied === true ? 1 : 0),
     headroomPhantom: (Number(base.headroomPhantom) || 0) + (savings?.headroom?.phantom === true ? 1 : 0),
   }
+}
+
+/**
+ * `code`, `status` and `detail` for a failed call's sample, from the
+ * `{ code, status?, message }` it finished with. Optional fields on failed rows
+ * only, so successful samples and older readers are unaffected. `detail` is the
+ * upstream's own words and this file is served by /stats, so it is scrubbed
+ * before it is cut (a cut must not leave half a key behind).
+ */
+function failureSample(record) {
+  const failure = record.ok === true ? undefined : record.failure
+  if (failure === null || typeof failure !== 'object') return {}
+  const { code, status, message } = failure
+  const detail = typeof message === 'string' ? scrubDetail(message).slice(0, 200) : ''
+  return {
+    ...typeof code === 'string' && /^[\w.:-]{1,64}$/.test(code) ? { code } : {},
+    ...Number.isInteger(status) && status >= 100 && status <= 599 ? { status } : {},
+    ...detail === '' ? {} : { detail },
+  }
+}
+
+/** Credential shapes an upstream message may echo; labelled forms first. */
+const SECRET_SHAPES = [
+  [/\b((?:set-)?cookie)\s*[:=].*$/i, '$1: [redacted]'],
+  // `name: value`, `name=value`, `"name": "value"`; `max_tokens: 8192` survives.
+  [/(?<![A-Za-z0-9])(authorization|x-api-key|api[-_ ]?key|key|(?:access|refresh|id)?[-_]?token|secret|password|session(?:[-_]?id)?)(["']?\s*[:=]\s*["']?)(?:(?:Bearer|Basic)\s+)?[^\s"',;&]+/gi, '$1$2[redacted]'],
+  // Prose echoes such as `Incorrect API key provided: <key>`; needs a digit, so `API key is invalid` stays.
+  [/\b(api[-_ ]?key(?:\s+provided)?:?\s+)(?=[^\s"',;&]*\d)[^\s"',;&]{8,}/gi, '$1[redacted]'],
+  [/\b(Bearer)\s+[\w.~+/=-]{8,}/gi, '$1 [redacted]'],
+  // Known key prefixes and JWTs, wherever they sit.
+  [/\b(?:(?:sk|pk|rk)-[\w-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|AIza[\w-]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}|eyJ[\w-]+\.[\w-]+\.[\w-]*)/g, '[redacted]'],
+  // Anything long and opaque; ids with hyphens, dots or slashes stay readable.
+  [/[\w+=]{40,}/g, '[redacted]'],
+]
+
+/** One line, no control characters, no credential-shaped substrings. */
+function scrubDetail(text) {
+  let line = text.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim()
+  for (const [pattern, replacement] of SECRET_SHAPES) line = line.replace(pattern, replacement)
+  return line
 }
 
 /** The per-sample marker, present only when a call actually saved something. */

@@ -850,10 +850,11 @@ export class FreeModelAdapter {
         outcome = collectUsage(outcome)
         usageAdded = true
         if (options.signal?.aborted === true) {
-          record(false, outcome, { aborted: true })
+          const failure = { message: 'request aborted', code: CODE.aborted }
+          record(false, outcome, { aborted: true, failure })
           finishTurn(false, false, attempt + 1)
           yield { type: 'usage', usage: totalUsage }
-          yield { type: 'finish', reason: { kind: 'aborted', failure: { message: 'request aborted', code: CODE.aborted } } }
+          yield { type: 'finish', reason: { kind: 'aborted', failure } }
           return { advance: false, verdict: null, ok: false }
         }
         const reason = outcome.brokenToolCall === true ? { kind: 'max-tokens' } : finishReason(outcome.finish)
@@ -904,17 +905,18 @@ export class FreeModelAdapter {
             : delivered || outcome.sawToolCall === true
               ? `our free model closed the stream after ${seconds}s, before its finish token; automatic recovery was not safe`
               : 'our free model closed the stream before its finish token, without answering; retrying'
-          record(false, outcome, { truncated: true })
+          record(false, outcome, { truncated: true, failure: { message, code } })
           finishTurn(false, false, attempt + 1)
           yield { type: 'usage', usage: totalUsage }
           yield { type: 'finish', reason: { kind: 'error', failure: { message, code } } }
           return { ok: false, ...advanceVerdict(code, message, undefined) }
         }
         if (outcome.sawText !== true && outcome.sawToolCall !== true && outcome.sawReasoning !== true && reason.kind === 'stop') {
-          record(false, outcome)
+          const failure = { message: 'our free model returned an empty response', code: CODE.empty }
+          record(false, outcome, { failure })
           finishTurn(false, false, attempt + 1)
           yield { type: 'usage', usage: totalUsage }
-          yield { type: 'finish', reason: { kind: 'error', failure: { message: 'our free model returned an empty response', code: CODE.empty } } }
+          yield { type: 'finish', reason: { kind: 'error', failure } }
           return { ok: false, ...advanceVerdict(CODE.empty, 'empty response') }
         }
         record(true, outcome, recovering ? { recovered: reason.kind === 'stop' } : {})
@@ -947,7 +949,7 @@ export class FreeModelAdapter {
               : `our free model continuation failed: ${failure.message}` }
         }
         if (!usageAdded) partialOutcome = collectUsage(partialOutcome)
-        record(false, partialOutcome, { ...(recovering || expired) ? { truncated: true } : {}, ...aborted ? { aborted: true } : {} })
+        record(false, partialOutcome, { ...(recovering || expired) ? { truncated: true } : {}, ...aborted ? { aborted: true } : {}, failure })
         finishTurn(false, false, attempt + 1)
         for (const chunk of blocks.close()) yield chunk
         if (recovering || partialOutcome?.sawUsage === true) yield { type: 'usage', usage: totalUsage }
@@ -979,6 +981,7 @@ export class FreeModelAdapter {
     let ok = false
     let dispatched = false
     let stream
+    let failure
     const blocks = createBlockTracker()
     try {
       const runtime = this.deps.accountChannelRuntime
@@ -1017,7 +1020,7 @@ export class FreeModelAdapter {
       return { ok: true, advance: false, verdict: null, recovered: false }
     } catch (error) {
       const aborted = options.signal?.aborted === true || error?.code === CODE.aborted
-      let failure = toFailure({ ...error, message: error?.message, code: error?.code, status: error?.status ?? error?.statusCode })
+      failure = toFailure({ ...error, message: error?.message, code: error?.code, status: error?.status ?? error?.statusCode })
       // A host retry must not replay already delivered tool/text output.
       if (answered && this.providerRetryPolicy().retryableCodes.includes(failure.code)) failure = { ...failure, code: 'STREAM_CUT' }
       const verdict = aborted ? null : classifyFailure(failure)
@@ -1035,6 +1038,7 @@ export class FreeModelAdapter {
         decodeMs: first === undefined ? 0 : Date.now() - first,
         decodeTokens: ok ? windowTokens(usage, false) : 0,
         noUsage: usage === undefined, aborted: options.signal?.aborted === true,
+        ...failure === undefined ? {} : { failure },
       })
       if (plan.recordTurn !== false) this.deps.recordTurn?.({
         at: started, model: plan.turnModel ?? entry.id, ok, recovered: false, attempts: 1, origin: 'harness',

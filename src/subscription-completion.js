@@ -481,6 +481,12 @@ export function createSubscriptionRuntime({
         cacheRead: usage?.cacheReadTokens ?? 0, reasoning: usage?.reasoningTokens ?? 0,
         ...(streamState?.sawUsage ? {} : { noUsage: true }),
         ...(firstDelta === undefined ? {} : { ttftMs: firstDelta - started }),
+        // For the stats sample (#747): the sanitized message, and the provider's
+        // own status only when it refused.
+        ...(thrown ? { failure: {
+          code: thrown.code, message: thrown.message,
+          ...(response?.ok === false ? { status: response.status } : {}),
+        } } : {}),
       }
       try {
         // Physical usage always belongs to the model that served the call. The
