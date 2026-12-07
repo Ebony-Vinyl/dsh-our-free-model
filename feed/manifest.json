@@ -1,7 +1,7 @@
 {
   "version": "3.0.1",
   "base": "../",
-  "publishedAt": "2026-12-07T08:54:28.614Z",
+  "publishedAt": "2026-12-07T15:55:12.477Z",
   "notes": "",
   "files": [
     {
@@ -31,8 +31,8 @@
     },
     {
       "path": "index.js",
-      "size": 168263,
-      "sha256": "52f7f1e493dad88a41aaa2f98a91c435c6e6cf92b3e987331520bd9be48f8009"
+      "size": 168879,
+      "sha256": "67851410716600ac15da87dc432c9ef9e5c6846bbd5dca616e797e363788a3c4"
     },
     {
       "path": "LICENSE",
@@ -256,8 +256,8 @@
     },
     {
       "path": "src/magpie-engine.js",
-      "size": 52990,
-      "sha256": "edc53c1162cc4389ee68c6a9a16644bdf433fe4daf6ea2dae998fb0ad7d9d88c"
+      "size": 54445,
+      "sha256": "b827167a4c72db86e811ddb8afa762c4660f00df5dedde918c2fd0241efecf4c"
     },
     {
       "path": "src/magpie-models.js",
@@ -671,8 +671,8 @@
     },
     {
       "path": "src/updater.js",
-      "size": 65776,
-      "sha256": "fffa6ebc1bb51c13daa4bf7ba44c13323e3e0b64778ca6cda58af9f8eccbcf15"
+      "size": 67946,
+      "sha256": "e979ee2188c696eff23a2c3e4248551ce2a1287fad97a82860e1aa057fcc114e"
     },
     {
       "path": "src/upstream.js",
@@ -735,5 +735,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "FtzPVb9fXfkGgzubgxm9ZiAw/r2FBSQbsQy7RO6vRcVI31a4DBphT4cgVw4G913kjU/Sik+S+O8+FB6kWJlXCQ=="
+  "signature": "koVPsY+7iC/XOVGDj9XcEbKpHQVxSwND3BE9jNRID8sHVO42I19DnJ8KWPq/Dn+1AGdEimUntqzn880tKefSBg=="
 }
