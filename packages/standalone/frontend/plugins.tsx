@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import { AlertCircle, Boxes, Check, Download, ExternalLink, Eye, Loader2, Lock, Network, Puzzle, RefreshCw, Search, ShieldAlert, ShieldCheck, Trash2, Upload, X } from 'lucide-react'
 import { Button } from './components/ui'
 import { marketConnection, marketFreshness, withMarketStat } from './market-stats-data.mjs'
@@ -251,6 +252,16 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   }
 
   const managedRecord = versionTarget === undefined ? undefined : data?.installed.find(record => record.id === versionTarget.id)
+  useEffect(() => {
+    if (versionTarget === undefined && installTarget === undefined) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || busy !== '') return
+      if (installTarget !== undefined) setInstallTarget(undefined)
+      else if (versionTarget !== undefined) setVersionTarget(undefined)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [versionTarget, installTarget, busy])
   useEffect(() => {
     if (versionTarget === undefined) return
     let cancelled = false
@@ -827,7 +838,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
         <li key={`${entry.at}-${index}`}><span>{new Date(entry.at).toLocaleString()}</span><strong>{AUDIT_LABEL[entry.action] ?? entry.action}</strong><code>{entry.id}</code>{entry.version && <span>v{entry.version}</span>}{entry.enabled !== undefined && <span>{entry.enabled ? '启用' : '停用'}</span>}</li>)}</ul>}
     </section>
 
-    {versionTarget !== undefined && <div className="plugin-modal-backdrop" role="presentation" onClick={() => { if (busy === '') setVersionTarget(undefined) }}>
+    {versionTarget !== undefined && createPortal(<div className="plugin-modal-backdrop" role="presentation" onClick={() => { if (busy === '') setVersionTarget(undefined) }}>
       <div className="plugin-modal" role="dialog" aria-modal="true" aria-label="版本管理" data-testid="plugin-version-dialog" aria-busy={busy !== '' || history === undefined && !historyError} onClick={event => event.stopPropagation()}>
         <header><h2>版本管理 · {versionTarget.name}</h2><button className="text-button" onClick={() => setVersionTarget(undefined)} disabled={busy !== ''} aria-label="关闭版本管理"><X size={16} /></button></header>
         {managedRecord === undefined ? <p className="plugin-error" role="alert">插件已卸载，请关闭此窗口并刷新列表。</p> : <>
@@ -857,9 +868,9 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
         </>}
         <div className="plugin-actions"><Button variant="ghost" onClick={() => setVersionTarget(undefined)} disabled={busy !== ''}>关闭</Button></div>
       </div>
-    </div>}
+    </div>, document.body)}
 
-    {installTarget !== undefined && <div className="plugin-modal-backdrop" role="presentation" onClick={() => { if (busy === '') setInstallTarget(undefined) }}>
+    {installTarget !== undefined && createPortal(<div className="plugin-modal-backdrop" role="presentation" onClick={() => { if (busy === '') setInstallTarget(undefined) }}>
       <div className="plugin-modal" role="dialog" aria-modal="true" aria-label="安装插件" onClick={event => event.stopPropagation()}>
         <header><h2>{installTarget.installed ? '更新' : '安装'} {installTarget.name}</h2><button className="text-button" onClick={() => setInstallTarget(undefined)} disabled={busy !== ''} aria-label="关闭"><X size={16} /></button></header>
         {installError && <p className="plugin-error" role="alert">{installError}</p>}
@@ -920,6 +931,6 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
           {busy.startsWith('install:') ? <Loader2 className="spin" size={14} /> : <Download size={14} />}{installTarget.installed ? '确认更新' : '确认安装'}
         </Button><Button variant="ghost" onClick={() => setInstallTarget(undefined)} disabled={busy !== ''}>取消</Button></div>
       </div>
-    </div>}
+    </div>, document.body)}
   </section>
 }
