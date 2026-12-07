@@ -158,6 +158,15 @@ check('plugin settings and types are part of the console contract', () => {
   assert.match(management, /developerPlugins: value\.developerPlugins === true/)
 })
 
+check('plugin modals portal to document.body and page-stage releases fixed containing blocks', () => {
+  assert.match(plugins, /from 'react-dom'/)
+  assert.equal(plugins.match(/createPortal\(<div className="plugin-modal-backdrop"/g)?.length, 2)
+  assert.match(plugins, /document\.body\)/)
+  const motion = read('packages/standalone/frontend/system/motion.css')
+  assert.match(motion, /\.page-stage\s*\{[^}]*animation:\s*m-page-in[^;]*backwards/)
+  assert.doesNotMatch(motion, /\.page-stage\s*\{[^}]*animation:\s*m-page-in[^;]*(both|forwards)/)
+})
+
 check('the built plugin carries the new styles and strings', () => {
   assert.ok(web.includes('app.css') && web.includes('app.js'))
   assert.match(css, /\.plugins-page/)
