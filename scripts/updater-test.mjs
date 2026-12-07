@@ -1985,6 +1985,119 @@ await checkAsync('interrupted or unreadable transaction state is blocked rather 
   }
 })
 
+await checkAsync('beforeInstall runs after the verified backup and before the first installed byte changes', async () => {
+  /* The vendored engine image is a file a later release stops shipping. It has
+     to be released while the verified backup still describes the running
+     install, and before the state file claims the swap has started — otherwise
+     a failure in between is indistinguishable from a half-applied package. */
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const observed = []
+  const updater = new PluginUpdater({
+    pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}),
+    defaultSources: [`${base}/repo/feed/manifest.json`], manifestPublicKey: TEST_PUBLIC_KEY,
+    beforeInstall: () => {
+      const stateFile = path.join(data, 'upgrade-state.json')
+      const phase = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')).phase : undefined
+      observed.push({
+        backupNonEmpty: fs.readdirSync(path.join(data, 'rollback')).length > 0,
+        version: updaterVersion(pkg),
+        installing: phase === 'installing',
+      })
+    },
+  })
+  try {
+    await updater.apply({ activate: async () => ({ ok: true, version: NEW }) })
+    assert.deepEqual(observed, [{ backupNonEmpty: true, version: OLD, installing: false }])
+    assert.equal(updaterVersion(pkg), NEW)
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('a beforeInstall failure leaves the installed package untouched', async () => {
+  /* Refusing to release the file must abort the release, not half-install it:
+     no installed byte changes and no recovery state is left behind. */
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const updater = new PluginUpdater({
+    pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}),
+    defaultSources: [`${base}/repo/feed/manifest.json`], manifestPublicKey: TEST_PUBLIC_KEY,
+    beforeInstall: () => { throw new Error('engine is still running') },
+  })
+  try {
+    await assert.rejects(
+      () => updater.apply({ activate: async () => ({ ok: true, version: NEW }) }),
+      error => /engine is still running/.test(error.message) && !/previous files restored/.test(error.message),
+    )
+    assert.equal(updaterVersion(pkg), OLD)
+    assert.doesNotMatch(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), /1\.1\.0/)
+    assert.equal(updater.status().recoveryRequired, false)
+    assert.equal(updater.status().lastApplied.ok, false)
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('a locked file the new release drops is retained instead of failing the swap', async () => {
+  /* Windows cannot unlink a running image. The manifest already dropped it, so
+     the delete is housekeeping, not installation: report it and finish. */
+  const pkg = makePackage(OLD)
+  const legacy = path.join(pkg, 'vendor', 'magpie', 'bin', 'magpie-win32-x64.exe')
+  fs.mkdirSync(path.dirname(legacy), { recursive: true })
+  fs.writeFileSync(legacy, 'running engine image')
+  const data = makeDataDir()
+  const original = fs.rmSync
+  fs.rmSync = (target, options) => {
+    if (String(target).endsWith('magpie-win32-x64.exe')) {
+      throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+    }
+    return original(target, options)
+  }
+  try {
+    const updater = fixtureUpdater(pkg, data, OLD)
+    const result = await updater.apply({ activate: async () => ({ ok: true, version: NEW }) })
+    const retained = [{ path: 'vendor/magpie/bin/magpie-win32-x64.exe', code: 'EBUSY' }]
+    assert.deepEqual(result.retained, retained)
+    assert.equal(fs.existsSync(legacy), true, 'the locked leftover stays on disk')
+    assert.equal(updaterVersion(pkg), NEW)
+    assert.deepEqual(updater.status().lastApplied.retained, retained)
+  } finally {
+    fs.rmSync = original
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('a locked file the new release replaces names the file and the holder', async () => {
+  /* A locked file that IS part of the new release cannot be skipped — the swap
+     must fail — but the error has to say which file and why, and the previous
+     package has to come back. */
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const original = fs.renameSync
+  fs.renameSync = (from, to) => {
+    if (String(to) === path.join(pkg, 'index.js')) {
+      throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+    }
+    return original(from, to)
+  }
+  try {
+    const updater = fixtureUpdater(pkg, data, OLD)
+    await assert.rejects(
+      () => updater.apply({ activate: async () => ({ ok: true, version: NEW }) }),
+      /cannot replace index\.js: another process is holding it open \(EBUSY\)/,
+    )
+    assert.equal(updaterVersion(pkg), OLD, 'the previous files are restored')
+  } finally {
+    fs.renameSync = original
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
 for (const closer of [server, corruptServer, badManifestServer]) closer.close()
 if (failures === 0) console.log('updater-test: OK')
 else { console.error(`updater-test: ${failures} failure(s)`); process.exit(1) }

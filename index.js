@@ -501,6 +501,12 @@ export function apply(ctx, config) {
     settings: () => settings.get(),
     log: message => logger.info?.(message),
     runningVersion: packageVersion,
+    // The vendored engine image is a file a later release may stop shipping.
+    // Windows refuses to unlink a running one, and the failed swap's rollback
+    // then copies back over the same locked path, which is what strands an
+    // install in recovery-required. Release it while the verified backup of the
+    // old package already exists. Resolved lazily: the engine is created below.
+    beforeInstall: () => magpieEngine.close(),
   })
   /** Update versions we have already pushed a notification for. */
   let updateNotifiedFor = typeof settings.get().updateNotifiedFor === 'string' ? settings.get().updateNotifiedFor : ''
@@ -1179,6 +1185,10 @@ export function apply(ctx, config) {
       return { ...result, reloaded: result.restartRequired !== true }
     } finally {
       if (globalThis[pendingKey] === pending) globalThis[pendingKey] = undefined
+      // beforeInstall released the engine image for the swap. Start it again on
+      // whatever bytes are installed now, so neither a completed upgrade nor a
+      // rolled-back one leaves the workbench closed.
+      void magpieEngine.start().catch(error => logger.warn?.(`our-free-model: workbench restart after upgrade failed (${error?.message ?? error})`))
     }
   }
 

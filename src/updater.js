@@ -139,6 +139,9 @@ const MAX_FILE_BYTES = 4 * 1024 * 1024
 const MAX_ENGINE_BYTES = 128 * 1024 * 1024
 export const MAX_FILES = 512
 const ENGINE_BINARY = /^vendor\/magpie\/bin\/magpie-(?:win32-(?:x64|arm64)\.exe|(?:linux|darwin)-(?:x64|arm64))$/
+// Windows refuses to unlink or replace a file another process has open; the
+// same codes come back from rename and copyfile against a running image.
+const LOCKED_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
 const SHA_RE = /^[0-9a-f]{64}$/
 const RESTART_MARKER = Symbol.for('our-free-model.restart-required-versions')
 const PROCESS_EPOCH = Symbol.for('our-free-model.process-epoch')
@@ -812,6 +815,12 @@ async function renameWithRetry(from, to) {
  * Move a verified staging directory into the installed package location.
  * Every file goes through a same-directory `<name>.ofm-new` so the final
  * hop is a same-volume rename; the running module graph is unaffected.
+ *
+ * Returns the manifest-absent files that could not be removed because a
+ * running process still holds them. That case is not a swap failure: every
+ * manifest file is already in place and verified, and the alternative is a
+ * failed swap whose rollback copies back over the same locked path — which is
+ * how one busy file used to strand an install in `recovery-required`.
  */
 export async function installStaged(stageDir, pkgDir, files) {
   for (const rel of files) {
@@ -821,13 +830,28 @@ export async function installStaged(stageDir, pkgDir, files) {
     const pending = `${target}.ofm-new`
     fs.mkdirSync(path.dirname(target), { recursive: true })
     fs.copyFileSync(source, pending)
-    await renameWithRetry(pending, target)
+    try {
+      await renameWithRetry(pending, target)
+    } catch (error) {
+      try { fs.rmSync(pending, { force: true }) } catch { /* staging copy is disposable */ }
+      if (!LOCKED_CODES.has(error?.code)) throw error
+      throw new Error(`cannot replace ${rel}: another process is holding it open (${error.code}); close it and retry`)
+    }
   }
-  // A file the new release dropped must not linger from the old one.
+  // A file the new release dropped must not linger from the old one, but a
+  // locked leftover is reported instead of aborting the whole transaction.
+  const retained = []
   for (const rel of listPackageFiles(pkgDir)) {
     if (files.includes(rel)) continue
-    fs.rmSync(path.join(pkgDir, ...rel.split('/')), { force: true })
+    const target = path.join(pkgDir, ...rel.split('/'))
+    try {
+      fs.rmSync(target, { force: true })
+    } catch (error) {
+      if (!LOCKED_CODES.has(error?.code)) throw error
+      retained.push({ path: rel, code: error.code })
+    }
   }
+  return { retained }
 }
 
 /** Read back everything that was just written; one drifted byte aborts the swap. */
@@ -1005,9 +1029,10 @@ export class PluginUpdater {
    * @param {string} [deps.manifestPublicKey] - SPKI base64; tests substitute a
    *   throwaway keypair here, installs pin the release key
    * @param {string} [deps.runningVersion] - version captured by the running module
+   * @param {function(): (void|Promise<void>)} [deps.beforeInstall] - awaited after the backup and before the swap, so a running engine can release the files this release drops
    */
-  constructor({ pkgDir, dataDir, settings, log = () => {}, fetchImpl = fetch, defaultSources = DEFAULT_MANIFEST_SOURCES, manifestPublicKey = PINNED_MANIFEST_PUBLIC_KEY, runningVersion, processEpoch: epoch = processEpoch }) {
-    this.deps = { pkgDir, dataDir, settings, log, fetchImpl, defaultSources, manifestPublicKey, runningVersion, processEpoch: epoch }
+  constructor({ pkgDir, dataDir, settings, log = () => {}, fetchImpl = fetch, defaultSources = DEFAULT_MANIFEST_SOURCES, manifestPublicKey = PINNED_MANIFEST_PUBLIC_KEY, runningVersion, beforeInstall = null, processEpoch: epoch = processEpoch }) {
+    this.deps = { pkgDir, dataDir, settings, log, fetchImpl, defaultSources, manifestPublicKey, runningVersion, beforeInstall, processEpoch: epoch }
     this.latest = undefined
     this.checkedAt = 0
     this.error = ''
@@ -1216,13 +1241,24 @@ export class PluginUpdater {
 
       onProgress({ phase: 'install' })
       const backedUp = await backupPackage(this.deps.pkgDir, this.backupDir)
+      // Let the host release files this release drops (a running engine image,
+      // a locked cache) while the verified backup already exists. A throw here
+      // leaves the installed package byte-for-byte untouched.
+      if (typeof this.deps.beforeInstall === 'function') await this.deps.beforeInstall()
       state = { from: previous, to: manifest.version, at: Date.now(), phase: 'installing' }
       // Persist the intent before the first installed byte changes.
       this.saveUpgradeState(state)
       const result = { version: manifest.version, previous, files: manifest.files.length, bytes: staged.bytes }
       try {
         installed = true
-        await installStaged(this.stageDir, this.deps.pkgDir, manifest.files.map(file => file.path))
+        const swap = await installStaged(this.stageDir, this.deps.pkgDir, manifest.files.map(file => file.path))
+        if (swap.retained.length > 0) {
+          // The new files are all in place; these leftovers belong to no
+          // manifest entry and are only kept because their process still holds
+          // them. Surface them instead of failing a completed swap.
+          result.retained = swap.retained
+          this.deps.log(`upgrade kept ${swap.retained.length} locked leftover file(s) in place: ${swap.retained.map(item => item.path).join(', ')}`)
+        }
         verifyInstalled(this.deps.pkgDir, manifest)
         if (activate !== undefined) {
           state = { ...state, phase: 'activating' }
@@ -1279,7 +1315,7 @@ export class PluginUpdater {
       this.saveUpgradeState({ ...state, phase: 'complete', activated, restartRequired })
       if (restartRequired) restartRequiredVersions.set(this.deps.pkgDir, { version: manifest.version, epoch: this.deps.processEpoch })
       try { fs.rmSync(this.stageDir, { recursive: true, force: true }) } catch (error) { this.deps.log?.(`our-free-model: staging cleanup failed (${error?.message ?? error})`) }
-      const record = { from: previous, to: manifest.version, at: Date.now(), ok: true, files: manifest.files.length, bytes: staged.bytes, backedUp, activated, restartRequired, reused: staged.reused }
+      const record = { from: previous, to: manifest.version, at: Date.now(), ok: true, files: manifest.files.length, bytes: staged.bytes, backedUp, activated, restartRequired, retained: result.retained, reused: staged.reused }
       this.recordHistory(record)
       this.checkedAt = Date.now()
       this.deps.log?.(`our-free-model: upgraded ${previous} -> ${manifest.version} (${manifest.files.length} files)`)
