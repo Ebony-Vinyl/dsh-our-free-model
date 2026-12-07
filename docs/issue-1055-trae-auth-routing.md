@@ -4,7 +4,9 @@ The TRAE fixes for #1055 classify `code=3003` stream errors containing `Error co
 
 TRAE now advertises at most 200,000 tokens for the total context window and 32,000 tokens for output. Request payloads carry the same limits, with the prompt budget reduced to reserve the chosen output budget. The default is 168,000 prompt tokens plus 32,000 output tokens. Smaller upstream limits and smaller requested outputs are preserved. Max routing is disabled by default; explicitly setting `DSH_TRAE_MAX_MODE=1` enables eligible Max routes with the same conservative token limits.
 
-This does **not** implement an image byte budget, image compression, or a local context compaction entry point. Base64 image bytes and serialized request overhead can still exceed an upstream body-size limit below the token window. These are remaining items; the current fix makes their refusal terminal and visible instead of retrying the same body.
+TRAE images now use the same request-image projection as the other body-limited lanes: at most 640,000 px with a 1 MiB per-image target (a 1080×2340 screenshot becomes 543×1177). The original is still sent when the host cannot project, so older hosts keep working.
+
+This does **not** implement a total request byte budget or a local context compaction entry point: many images can still exceed an upstream body-size limit below the token window. These are remaining items; the current fix makes their refusal terminal and visible instead of retrying the same body.
 
 For #716, DSH and standalone read authentication metadata from the existing account pool. Public account state contains only `id`, `provider`, `enabled`, and `needsReauth`. `refreshable:false` requires reauthentication for the configured renewable OAuth providers: LobsterAI, Qoder, QoderCN, TRAE, MiniMax, and Gemini. The rule does not infer authentication failure for Loomy, OpenCode, Cline access-only credentials, or other providers without that requirement.
 

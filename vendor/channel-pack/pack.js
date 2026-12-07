@@ -35447,6 +35447,10 @@ var TRAE = {
   pluginVersion: "2.3.62834",
   defaultCredentialRef: "TRAE_ACCESS_TOKEN",
   userAgent: "Trae/0.1.52",
+  // 网关按请求体体积设限（≈30 MB 回流内 413 EntryTooBig，#1055），原图截图会很快
+  // 填满；按体积受限车道的档位缩图。只限单张大小，请求总量仍由宿主负责。
+  imagePixelBudget: DEFAULT_IMAGE_PIXEL_BUDGET,
+  imageMaxBytes: DEFAULT_BODY_LIMITED_IMAGE_MAX_BYTES,
   fallbackModels: TRAE_FALLBACK_MODELS
 };
 
@@ -36716,8 +36720,14 @@ var TraeAdapter = class extends LlmAdapter3 {
         );
       }
       imageUrls = /* @__PURE__ */ new Map();
+      const readImage = this.options.readImage;
       for (const [id, ref] of imageRefs) {
-        const image = await this.options.readImage(ref);
+        const projected = await projectRequestImage(ref, {
+          readImageRequest: this.options.readImageRequest,
+          pixelBudget: this.product.imagePixelBudget,
+          maxBytes: this.product.imageMaxBytes
+        });
+        const image = projected ?? await readImage(ref);
         if (image === void 0) continue;
         imageUrls.set(id, `data:${image.mediaType};base64,${Buffer.from(image.data).toString("base64")}`);
       }
@@ -62825,6 +62835,8 @@ function apply(ctx, config = {}) {
     // 图片字节桥接：TRAE 上游**支持图片**（见 Issue #IKHDKC 的实测记录），
     // 但模态按模型判定（远端 `display_config.multimodal`），故这里只负责读字节。
     readImage: makeReadImage(ctx),
+    // 图片缩放桥接，与其他按体积设限的渠道一致（#1055）。
+    readImageRequest: makeReadImageRequest(ctx),
     accountPool: pool,
     product: TRAE
   });
