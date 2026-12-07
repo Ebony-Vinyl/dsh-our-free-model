@@ -1,5 +1,6 @@
 /** Offline regressions for the Host delivery path and actual login hook. */
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -16,14 +17,15 @@ const credential = { mode: 'worker', base: 'https://gateway.invalid/eac/v1' }
 const ok = (extra = {}) => new Response(JSON.stringify({ status: 'ok', token, login: 'octocat', ...extra }))
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
 const flush = () => new Promise(resolve => setImmediate(resolve))
+const challengeOf = verifier => crypto.createHash('sha256').update(verifier ?? '').digest('base64url')
 try {
   for (const mount of ['', '/eac', '/services/ofm']) {
-    const seen = []
+    const seen = [], sent = []
     const standalone = createStandaloneEac({
       dataDir: scratch, credentialOf: () => ({ mode: 'worker', base: `https://gateway.invalid${mount}/v1/` }),
       fetch: async (input, init) => {
         const url = new URL(input)
-        seen.push(url.pathname)
+        seen.push(url.pathname); sent.push({ ...init?.headers })
         if (url.pathname.endsWith('/start')) return new Response(null, { status: 302 })
         if (url.pathname.endsWith('/poll')) return ok({ ackRequired: true })
         return Response.json({})
@@ -34,6 +36,10 @@ try {
       const started = await standalone.start()
       assert.equal(new URL(started.url).pathname, `${mount}/auth/github/start`)
       await standalone.poll(started.link)
+      const [registration, polled, acked] = sent
+      assert.equal(challengeOf(polled['x-ofm-login-verifier']), registration['x-ofm-login-challenge'], 'standalone binds registration to its poll (#1115)')
+      assert.equal(acked['x-ofm-login-verifier'], polled['x-ofm-login-verifier'], 'and to its ACK')
+      assert.equal(JSON.stringify(started).includes(polled['x-ofm-login-verifier']), false, 'the page and browser URL never carry the verifier')
       assert.equal((await standalone.status()).unverified, true, 'a malformed 200 is not a verified denial')
       await standalone.logout()
       assert.deepEqual(seen, ['github/start', 'poll', 'ack', 'status', 'logout'].map(route => `${mount}/auth/${route}`))
@@ -144,6 +150,67 @@ try {
     assert.deepEqual(await unreachable.poll('p'.repeat(32)), { error: 'unreachable', detail })
   }
   console.log('ok  Host: transport codes are useful and arbitrary private text is never returned or logged')
+
+  // PKCE-style redemption binding (#1115). The link travels in a plaintext
+  // browser hop and a readable OAuth state, so it cannot be what redeems the
+  // token: each prepared link gets a verifier that stays in this process, its
+  // hash rides the pinned registration, and only poll/ACK headers carry it.
+  {
+    let clock = 1_000_000, local = null, startStatus = 302
+    let pollReply = () => ok({ ackRequired: true })
+    const requests = []
+    const bound = createEacLoginPoller({ credentialOf: () => credential, now: () => clock,
+      readUser: () => local, writeUser: value => (local = { ...value }), onSaved() {},
+      fetch: async (url, init = {}) => {
+        requests.push({ url, headers: { ...init.headers } })
+        if (url.includes('/auth/github/start?')) return new Response(null, { status: startStatus })
+        if (url.includes('/auth/ack?')) return new Response('{}')
+        return pollReply()
+      },
+    })
+    const last = route => requests.filter(request => request.url.includes(route)).at(-1)?.headers ?? {}
+    assert.deepEqual(await bound.prepare(link), { ok: true })
+    const challenge = last('/auth/github/start?')['x-ofm-login-challenge']
+    assert.match(challenge ?? '', /^[A-Za-z0-9_-]{43}$/, 'the pinned registration carries an S256 challenge')
+    assert.equal(last('/auth/github/start?')['x-ofm-login-verifier'], undefined, 'registration never sends the verifier itself')
+    assert.deepEqual(await bound.poll(link), { status: 'ok', login: 'octocat' })
+    const verifier = last('/auth/poll?')['x-ofm-login-verifier']
+    assert.match(verifier ?? '', /^[A-Za-z0-9_-]{43}$/, 'the verifier is 32 random bytes as base64url')
+    assert.equal(challengeOf(verifier), challenge, 'the poll proves the registered challenge')
+    assert.deepEqual([last('/auth/ack?')['x-ofm-login-verifier'], last('/auth/ack?')['x-ofm-user']], [verifier, token], 'and so does the ACK')
+    assert.equal(requests.some(request => request.url.includes(verifier) || request.url.includes(challenge)), false, 'neither value ever enters a URL')
+    local = { token: 'replaced-locally' } // the receipt no longer matches, so the Host collects again
+    await bound.poll(link)
+    assert.equal(last('/auth/poll?')['x-ofm-login-verifier'], undefined, 'a redeemed link forgets its verifier')
+
+    const other = 'o'.repeat(32)
+    assert.deepEqual(await bound.prepare(other), { ok: true })
+    assert.notEqual(last('/auth/github/start?')['x-ofm-login-challenge'], challenge, 'every link gets its own verifier')
+    pollReply = () => new Response('{"status":"pending"}')
+    clock += 10 * 60_000; await bound.poll(other)
+    clock += 10 * 60_000; await bound.poll(other)
+    assert.equal(challengeOf(last('/auth/poll?')['x-ofm-login-verifier']), last('/auth/github/start?')['x-ofm-login-challenge'], 'an active login keeps its verifier past one window')
+    clock += 15 * 60_000 + 1; await bound.poll(other)
+    assert.equal(last('/auth/poll?')['x-ofm-login-verifier'], undefined, 'an abandoned link drops its verifier')
+
+    const failed = 'f'.repeat(32)
+    startStatus = 503
+    assert.deepEqual(await bound.prepare(failed), { error: 'gateway-http-503' })
+    await bound.poll(failed)
+    assert.equal(last('/auth/poll?')['x-ofm-login-verifier'], undefined, 'a failed registration keeps no secret')
+
+    // A link this process never prepared (an older Host, or this one restarted
+    // mid-login) cannot prove itself to a bound gateway: start over, do not
+    // "retry automatically" forever. Holding the verifier, a 403 (say a WAF)
+    // stays an ordinary retryable gateway error.
+    pollReply = () => Response.json({ error: { message: 'login verifier required' } }, { status: 403 })
+    assert.deepEqual(await bound.poll('u'.repeat(32)), { status: 'expired' })
+    startStatus = 302
+    const held = 'h'.repeat(32)
+    assert.deepEqual(await bound.prepare(held), { ok: true })
+    assert.deepEqual(await bound.poll(held), { error: 'gateway-http-403' })
+  }
+  console.log('ok  Host: per-link verifier stays in memory; its S256 challenge rides registration, the verifier only poll/ACK headers')
 } finally {
   if (previousHome === undefined) delete process.env.DSH_HOME
   else process.env.DSH_HOME = previousHome
@@ -407,10 +474,10 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
     return new EventEmitter()
   }
   syncBuiltinESMExports()
-  const registrationUrls = []
-  lane.fetch = async url => {
-    if (url.includes('/auth/github/start?')) { order.push('registered'); registrationUrls.push(url); return new Response(null, { status: 302 }) }
-    if (url.includes('/auth/poll?')) { await routeDelivery.promise; return ok({ ackRequired: true }) }
+  const registrationUrls = [], registrationHeaders = [], pollHeaders = []
+  lane.fetch = async (url, init) => {
+    if (url.includes('/auth/github/start?')) { order.push('registered'); registrationUrls.push(url); registrationHeaders.push({ ...init?.headers }); return new Response(null, { status: 302 }) }
+    if (url.includes('/auth/poll?')) { pollHeaders.push({ ...init?.headers }); await routeDelivery.promise; return ok({ ackRequired: true }) }
     return new Response('{"data":[]}')
   }
   try {
@@ -440,6 +507,9 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
     assert.deepEqual(cancelled, { status: 200, json: { ok: true } })
     routeDelivery.resolve()
     assert.deepEqual(await collecting, { status: 502, json: { error: 'cancelled' } })
+    const verifier = pollHeaders[0]?.['x-ofm-login-verifier']
+    assert.equal(challengeOf(verifier), registrationHeaders[0]['x-ofm-login-challenge'], 'the Host binds its registration to its poll (#1115)')
+    assert.equal(JSON.stringify(started.json).includes(verifier), false, 'the page and the browser URL never carry the verifier')
     assert.equal(readEacUser(), null, 'the actual Host cancel route prevents local persistence')
     assert.equal((await callRoute(handler, 'POST', '/api/our-free-model/eac/login/cancel?link=bad')).status, 400)
     console.log('ok  Host routes: pre-registration precedes browser launch; real cancellation endpoint blocks a late token')
