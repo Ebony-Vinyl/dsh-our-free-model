@@ -29,8 +29,8 @@
     },
     {
       "path": "index.js",
-      "size": 168543,
-      "sha256": "afe5481720ade16bfac5f971590e800bbdbe87bcce538d16e470490bcbd26ea3"
+      "size": 168263,
+      "sha256": "52f7f1e493dad88a41aaa2f98a91c435c6e6cf92b3e987331520bd9be48f8009"
     },
     {
       "path": "LICENSE",
@@ -214,8 +214,8 @@
     },
     {
       "path": "src/extensions.js",
-      "size": 102215,
-      "sha256": "a28dddd2a3f467d5d070c2f2476044c7cb9b307b636df2cb3ae1f2a7735933ed"
+      "size": 104133,
+      "sha256": "6c5efcda96003f0670806226a3f7200b94c8c358653b90a13a420607695131c1"
     },
     {
       "path": "src/feed.js",
@@ -289,8 +289,8 @@
     },
     {
       "path": "src/native-market.js",
-      "size": 7246,
-      "sha256": "3bae20671c793378e6f8507ac622df8acc54d7f3ad71f9613f9aacbc3a7fcd51"
+      "size": 7766,
+      "sha256": "e252c6d7d36f9da87eb5385a220bafa1e5adcee573c8bec588d7f8a5628d5a4f"
     },
     {
       "path": "src/o2a.js",
@@ -504,8 +504,8 @@
     },
     {
       "path": "src/registry-locators.js",
-      "size": 871,
-      "sha256": "2a6782bf30ed14ee5ed81e2f4d1ab50e955f633f3487440eb24717e1189bd054"
+      "size": 1848,
+      "sha256": "d61343a9270c1a2fe35b5c0201787d25d1a8d798acc0d4462a24ef31b2363bfe"
     },
     {
       "path": "src/reload.js",

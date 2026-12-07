@@ -111,6 +111,9 @@ export interface PluginRecord {
   pageCount: number
   fileCount: number
   modelCount?: number
+  /** A row whose record is the native installation store's roster entry, not
+   *  the legacy VM lock. Such a package has no config/secret/self-test surface. */
+  nativeOwned?: boolean
 }
 export interface PluginRegistryEntry extends Omit<PluginRecord, 'enabled' | 'installedAt' | 'state' | 'error' | 'secrets' | 'values' | 'pageCount' | 'fileCount' | 'modelCount' | 'source' | 'verified' | 'builtin' | 'essential'> {
   summary?: string
@@ -137,6 +140,10 @@ export interface PluginRegistryEntry extends Omit<PluginRecord, 'enabled' | 'ins
   installable: boolean
   state: string
   fileCount: number
+  /** Present only on a row from an ofm-native-registry/1 index. It marks the
+   *  install route: the plugin-platform store, not the legacy VM installer. */
+  nativeArtifact?: unknown
+  artifactDigest?: string
 }
 export interface PluginVersion {
   version: string
@@ -187,6 +194,8 @@ export interface PluginUpdate {
 
 export interface RegistryMeta {
   source: string
+  /** Every signed document that contributed to the shelf: native first. */
+  sources?: string[]
   fetchedAt: number
   generatedAt: string
   soakHours: number

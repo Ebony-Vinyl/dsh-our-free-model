@@ -1,13 +1,11 @@
-// The market's native install path, shared by both hosts.
+// The market's native package operations, shared by both hosts.
 //
-// Two install paths exist and only one of them is wired to the market's 安装
-// button. A row carrying `nativeArtifact` came from an `ofm-native-registry/1`
-// document and installs through the plugin-platform store; a legacy row goes to
-// the VM installer. Sending a native row to the VM installer fails its static
-// scan with "only ofm:sdk is available", because a native package uses relative
-// imports.
+// For a new install, a row carrying `nativeArtifact` goes to the native
+// store and a legacy row goes to the VM installer. For an installed package,
+// the local records still determine where to send operations if the market
+// index is offline or changes.
 //
-// Both the desktop plugin host (`index.js`, `/api/our-free-model`) and the
+// Both the plugin host (`index.js`, `/api/our-free-model`) and the
 // standalone console (`packages/standalone/management.mjs`, `/api/management`)
 // serve this market, so the decision lives here rather than in either router.
 
@@ -63,6 +61,19 @@ export function nativeMarketRow(extensions, id) {
   if (typeof id !== 'string' || id === '') return undefined
   const row = extensions.registryView()?.plugins?.find(plugin => plugin.id === id)
   return row !== undefined && row.nativeArtifact !== undefined ? row : undefined
+}
+
+/** Find which local store should handle an installed card's mutation. */
+export async function isNativeMarketInstallation(extensions, candidatePromise, id) {
+  // Both clients show the legacy card if both stores have the same ID. Keep
+  // its actions on that record so one card cannot remove the other install.
+  if (extensions.hasLegacyInstallation(id)) return false
+
+  const status = await nativeMarketStatus(candidatePromise)
+  if (status.available) return status.packages.some(record => record.id === id)
+
+  const code = status.error ?? (status.starting ? 'NATIVE_CANDIDATE_STARTING' : 'NATIVE_CANDIDATE_NOT_ENABLED')
+  throw Object.assign(new Error(code), { code })
 }
 
 /**

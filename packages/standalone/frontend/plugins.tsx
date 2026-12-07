@@ -7,6 +7,9 @@ import type { Host, PluginMarketStat, PluginMarketStats, PluginPage, PluginRecor
 
 interface Marketplace {
   installed: PluginRecord[]
+  /** The native installation store's own roster. Missing on a host that did not
+   *  send one; never treat that as an empty store. */
+  native?: { available: boolean; starting?: boolean; error?: string; packages: { id: string; version: string; enabled: boolean }[] }
   registry: { generatedAt: string; plugins: PluginRegistryEntry[] } | null
   registryError: string
   marketStats?: PluginMarketStats
@@ -195,6 +198,14 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   }
 
   useEffect(() => { if (active) void load() }, [active])
+  // A native store installs the shipped built-ins on first boot; that is
+  // minutes, not milliseconds. Keep asking while it says starting, or the page
+  // would leave every native card disabled forever after one early look.
+  useEffect(() => {
+    if (!active || data?.native?.starting !== true) return
+    const timer = window.setTimeout(() => { void load(true) }, 3000)
+    return () => window.clearTimeout(timer)
+  }, [active, data?.native?.starting, data])
   useEffect(() => { if (notice === '') return; const timer = window.setTimeout(() => setNotice(''), 5000); return () => window.clearTimeout(timer) }, [notice])
 
   const act = async (path: string, body: unknown, key: string, inlineError?: (message: string) => void): Promise<boolean> => {
@@ -283,9 +294,36 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
     needle === '' || [record.name, record.id, record.description, record.summary, record.author, ...(record.tags ?? [])]
       .some(value => String(value ?? '').toLowerCase().includes(needle))
 
-  const installed = useMemo(() => (data?.installed ?? []).filter(record => record.builtin !== true && matches(record)), [data, needle])
+  /* A native install lands in the store, not the VM lock, so the Installed tab —
+     which reads that lock — would never list it. Merge the store's roster in. */
+  const nativeStore = data?.native
+  const nativeById = useMemo(() => new Map((nativeStore?.packages ?? []).map(row => [row.id, row])), [nativeStore])
+  const vmInstalled = useMemo(() => (data?.installed ?? []).filter(record => record.builtin !== true), [data])
+  const nativeInstalledRows = useMemo<PluginRecord[]>(() => (nativeStore?.packages ?? [])
+    .filter(row => !vmInstalled.some(record => record.id === row.id))
+    .map(row => {
+      const entry = data?.registry?.plugins.find(item => item.id === row.id)
+      return {
+        id: row.id, name: entry?.name ?? row.id, version: row.version, pinnedVersion: undefined,
+        kind: entry?.kind ?? 'channel', kinds: entry?.kinds ?? [], type: entry?.type ?? entry?.kind ?? 'channel',
+        description: entry?.description ?? '', author: entry?.author ?? '', license: entry?.license ?? '',
+        homepage: entry?.homepage ?? '', repository: entry?.repository ?? '', icon: entry?.icon ?? '',
+        permissions: entry?.permissions ?? { network: [], secrets: [], storage: false },
+        config: entry?.config ?? [], hooks: entry?.hooks ?? [], enabled: row.enabled === true,
+        builtin: false, essential: false, source: 'native', verified: true, installedAt: '',
+        state: row.enabled === true ? 'running' : 'stopped', error: '', apiVersion: entry?.apiVersion ?? '3',
+        requires: entry?.requires ?? [], provides: entry?.provides ?? [], selfTestAvailable: false,
+        secrets: [], values: {}, pages: entry?.pages ?? [], pageCount: entry?.pages?.length ?? 0,
+        fileCount: entry?.fileCount ?? 0, modelCount: entry?.models?.length, nativeOwned: true,
+      }
+    }), [nativeStore, vmInstalled, data?.registry])
+  const installedAll = useMemo(() => [...vmInstalled, ...nativeInstalledRows], [vmInstalled, nativeInstalledRows])
+  const installed = useMemo(() => installedAll.filter(matches), [installedAll, needle])
   const builtins = useMemo(() => (data?.installed ?? []).filter(record => record.builtin === true && matches(record)), [data, needle])
-  const registryRows = data?.registry?.plugins ?? []
+  const registryRows = useMemo(() => (data?.registry?.plugins ?? []).map(entry => {
+    const owned = nativeById.get(entry.id)
+    return owned === undefined ? entry : { ...entry, installed: true, installedVersion: owned.version, enabled: owned.enabled === true }
+  }), [data, nativeById])
   const kindCounts = useMemo(() => {
     const counts: Record<KindFilter, number> = { all: registryRows.length, channel: 0, enhancement: 0, page: 0 }
     for (const entry of registryRows) counts[kindOf(entry)] += 1
@@ -309,7 +347,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const updatesById = useMemo(() => new Map((data?.updates ?? []).map(update => [update.id, update])), [data])
   const registryMeta = data?.registryMeta
   const updateCandidates = useMemo(() => (data?.installed ?? [])
-    .filter(record => record.builtin !== true && !record.pinnedVersion)
+    .filter(record => record.builtin !== true && record.nativeOwned !== true && !record.pinnedVersion)
     .filter(record => {
       const entry = registryRows.find(item => item.id === record.id)
       return entry !== undefined && !entry.pinnedVersion && entry.installed && entry.updateAvailable && entry.installable
@@ -319,7 +357,12 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
     ...(installTarget.versions ?? []),
   ].map(candidate => [candidate.version, candidate])).values()]
   const installSelection = installChoices.find(candidate => candidate.version === installVersion)
+  const installIsNative = installTarget?.nativeArtifact !== undefined
+  const nativeStoreReady = nativeStore?.available === true
+  const nativeStoreStarting = installIsNative && !nativeStoreReady && nativeStore?.starting === true
+  const nativeStoreBroken = installIsNative && !nativeStoreReady && !nativeStoreStarting
   const selectedInstallable = installSelection?.installable === true && !installTarget?.pinnedVersion
+    && !nativeStoreStarting && !nativeStoreBroken
   const installDisclosure = installSelection ?? {}
 
   const openPluginPage = (record: PluginRecord, page: PluginRecord['pages'][number]) => {
@@ -585,14 +628,15 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
         {!record.builtin && <Button variant={record.enabled ? 'ghost' : 'default'} onClick={() => { void act('/plugins/toggle', { id: record.id, enabled: !record.enabled }, `toggle:${record.id}`) }} disabled={busy !== ''}>
           {record.enabled ? '停用' : '启用'}
         </Button>}
-        {record.config.length > 0 && <Button variant="ghost" onClick={() => setOpenConfig(openConfig === record.id ? '' : record.id)}>{openConfig === record.id ? '收起配置' : '配置'}</Button>}
-        {record.selfTestAvailable && <Button variant="ghost" onClick={() => { void selfTest(record) }} disabled={busy !== ''}>{busy === `self:${record.id}` ? '自检中…' : '自检'}</Button>}
-        {!record.builtin && <Button variant="ghost" onClick={() => openVersions(record)} disabled={busy !== ''}>版本管理</Button>}
-        {!record.builtin && <Button variant="ghost" onClick={() => void pinVersion(record)} disabled={busy !== ''}>{busy === `pin:${record.id}` ? '保存中…' : record.pinnedVersion ? '取消固定' : '固定当前版本'}</Button>}
+        {record.nativeOwned !== true && record.config.length > 0 && <Button variant="ghost" onClick={() => setOpenConfig(openConfig === record.id ? '' : record.id)}>{openConfig === record.id ? '收起配置' : '配置'}</Button>}
+        {record.nativeOwned !== true && record.selfTestAvailable && <Button variant="ghost" onClick={() => { void selfTest(record) }} disabled={busy !== ''}>{busy === `self:${record.id}` ? '自检中…' : '自检'}</Button>}
+        {record.nativeOwned !== true && !record.builtin && <Button variant="ghost" onClick={() => openVersions(record)} disabled={busy !== ''}>版本管理</Button>}
+        {record.nativeOwned !== true && !record.builtin && <Button variant="ghost" onClick={() => void pinVersion(record)} disabled={busy !== ''}>{busy === `pin:${record.id}` ? '保存中…' : record.pinnedVersion ? '取消固定' : '固定当前版本'}</Button>}
         {!record.pinnedVersion && update?.updateAvailable && update.installable && <Button onClick={() => openInstall(update)} disabled={busy !== ''}>更新到 v{update.version}</Button>}
         {record.pinnedVersion ? <p className="plugin-soak">已固定，单独、批量与自动更新均跳过；取消固定后才能更新。</p>
           : update?.updateAvailable && <p className="plugin-soak">{(update.changelog ?? [])[0] ?? ''}{(update.changelog ?? []).length > 0 ? ' · ' : ''}{soakHint(updatesById.get(record.id))}</p>}
-        {!record.builtin && <Button variant="ghost" className="danger" onClick={() => { if (window.confirm(`卸载 ${record.name}？它的配置、密钥与本地存储会一起删除。`)) void act('/plugins/uninstall', { id: record.id }, `uninstall:${record.id}`) }} disabled={busy !== ''}>
+        {record.nativeOwned === true && <p className="plugin-soak">原生包由本地安装库管理；启停与卸载直接作用于安装库，卸载会保留已保存的数据。</p>}
+        {!record.builtin && <Button variant="ghost" className="danger" onClick={() => { if (window.confirm(record.nativeOwned === true ? `卸载 ${record.name}？已保存的数据会保留，重新安装后可继续使用。` : `卸载 ${record.name}？它的配置、密钥与本地存储会一起删除。`)) void act('/plugins/uninstall', { id: record.id }, `uninstall:${record.id}`) }} disabled={busy !== ''}>
           <Trash2 size={14} />卸载
         </Button>}
       </div>
@@ -604,6 +648,20 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const renderRegistryCard = (entry: PluginRegistryEntry, index: number) => {
     const kind = kindOf(entry)
     const marketStat = statsById.get(entry.id)
+    /* A native card may only offer the install once the store that owns it is
+       mounted. "Not ready" is not "not installed": an uninstalled native row is
+       absent from the roster by design. */
+    const nativeRow = entry.nativeArtifact !== undefined
+    const storeReady = nativeStore?.available === true
+    const storeStarting = nativeRow && !storeReady && nativeStore?.starting === true
+    const storeBroken = nativeRow && !storeReady && !storeStarting
+    const blocked = entry.installable === false || storeStarting || storeBroken
+    const blockedLabel = storeStarting ? '原生安装库启动中' : storeBroken ? '原生安装库不可用' : '当前版本不兼容'
+    const blockedHint = storeStarting
+      ? '原生安装库首次启动要校验随包的 22 个内置包，通常需要几十秒到几分钟'
+      : storeBroken
+        ? `原生安装库没有就绪：${nativeStore?.error ?? 'NATIVE_STATUS_UNAVAILABLE'}`
+        : '当前主机不满足这个插件的版本或插件 API 要求'
     return <article className={`plugin-card kind-${kind}`} key={entry.id} style={{ '--i': String(index) } as CSSProperties}>
       {entry.cover !== undefined && <PluginCover id={entry.id} kind={kind} />}
       <header>
@@ -626,11 +684,11 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
       </div>
       {renderMarketStats(entry.id, marketStat)}
       <div className="plugin-actions">
-        {!entry.installed && <Button onClick={() => openInstall(entry)} disabled={!entry.installable || busy !== ''}>{entry.installable ? <><Download size={14} />安装</> : '当前版本不兼容'}</Button>}
-        {entry.installed && !entry.pinnedVersion && entry.updateAvailable && <Button onClick={() => openInstall(entry)} disabled={!entry.installable || busy !== ''}>更新到 v{entry.version}</Button>}
+        {!entry.installed && <Button onClick={() => openInstall(entry)} disabled={blocked || busy !== ''} title={blocked ? blockedHint : undefined}>{blocked ? blockedLabel : <><Download size={14} />安装</>}</Button>}
+        {entry.installed && !entry.pinnedVersion && entry.updateAvailable && <Button onClick={() => openInstall(entry)} disabled={blocked || busy !== ''} title={blocked ? blockedHint : undefined}>更新到 v{entry.version}</Button>}
         {entry.installed && entry.pinnedVersion ? <span className="plugin-muted"><Lock size={14} />已固定 v{entry.pinnedVersion}，更新已暂停</span>
           : entry.installed && !entry.updateAvailable && <span className="plugin-muted"><Check size={14} />已是最新</span>}
-        {entry.installed && <Button variant="ghost" onClick={() => { const record = data?.installed.find(item => item.id === entry.id); if (record) openVersions(record) }} disabled={busy !== ''}>版本管理</Button>}
+        {entry.installed && !nativeRow && <Button variant="ghost" onClick={() => { const record = installedAll.find(item => item.id === entry.id); if (record) openVersions(record) }} disabled={busy !== ''}>版本管理</Button>}
       </div>
     </article>
   }
@@ -702,6 +760,9 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
     {error && <div className="notice error-notice" role="alert"><AlertCircle size={16} /><span>{error}</span></div>}
     {notice && <div className="notice" role="status">{notice}<button className="text-button" onClick={() => setNotice('')}>关闭</button></div>}
     {data?.registryError && <div className="notice" role="status"><ShieldAlert size={16} /><span>市场暂不可用，正在显示本地缓存：{data.registryError}</span></div>}
+    {data?.native?.starting === true && <div className="notice" role="status"><Loader2 className="spin" size={16} /><span>原生安装库首次启动中：正在校验随包内置包，完成后原生插件即可安装。</span></div>}
+    {data?.native?.available === false && data?.native?.starting !== true && data?.native?.error
+      && <div className="notice error-notice" role="status"><AlertCircle size={16} /><span>原生安装库不可用（{data.native.error}），原生包暂时装不了；旧版插件市场仍可使用。</span></div>}
 
     {data && <div className="plugin-market-connection" role="status" data-state={statsConnection.state}><strong>{statsConnection.title}</strong><span>{statsConnection.detail}</span></div>}
 
@@ -845,6 +906,11 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
           <ul>{installTarget.changelog?.map((row, index) => <li key={index} className={index === 0 ? 'latest' : ''}>{row}</li>)}</ul>
         </div>}
         <p className="plugin-muted">安装前会校验签名市场给出的文件大小与 SHA-256，并在写入前做静态扫描。</p>
+        {installIsNative && (nativeStoreReady
+          ? <p className="plugin-muted">这是原生包：由本地安装库按签名索引的制品摘要安装，不走旧的 VM 插件安装器。</p>
+          : <p className="plugin-error" role="status">{nativeStoreStarting
+            ? '原生安装库正在首次启动（校验随包内置包），完成后这里会自动可以安装。'
+            : `原生安装库不可用，暂时装不了这个原生包：${nativeStore?.error ?? 'NATIVE_STATUS_UNAVAILABLE'}`}</p>)}
         {(installTarget.homepage || installTarget.repository || installTarget.sourceUrl) && <div className="plugin-actions">
           {installTarget.sourceUrl && <a className="plugin-link" href={installTarget.sourceUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />查看源码</a>}
           {installTarget.homepage && <a className="plugin-link" href={installTarget.homepage} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />主页</a>}

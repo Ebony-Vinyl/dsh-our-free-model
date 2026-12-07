@@ -68,7 +68,7 @@ import { isSubscriptionEntry } from './src/subscription-adapter.js'
 import { createMagpieEngine, findAgentCli } from './src/magpie-engine.js'
 import { createExtensionRuntime } from './src/extensions.js'
 import { resolveProductionMode } from './src/plugin-platform/production-config.mjs'
-import { nativeMarketStatus, nativeMarketRow, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from './src/native-market.js'
+import { nativeMarketStatus, nativeMarketRow, isNativeMarketInstallation, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from './src/native-market.js'
 import {
   CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
   createNativeProductModels, createUsageReadModel, createOptionalWorkbench, workbenchHttpFailure,
@@ -2622,9 +2622,7 @@ export function createApiRoutes(deps) {
           const body = await readJson(req)
           try {
             const id = String(body?.id ?? '')
-            // Same split as install: a native package lives in the store, so the
-            // VM installer's "extension is not installed" is not its answer.
-            if (nativeMarketRow(extensions, id) !== undefined) {
+            if (await isNativeMarketInstallation(extensions, deps.nativeCandidate, id)) {
               const result = await uninstallNativeMarketRow(deps.nativeCandidate, id)
               return send(200, { ok: true, nativeUninstall: true, ...result, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
             }
@@ -2638,10 +2636,7 @@ export function createApiRoutes(deps) {
           const body = await readJson(req)
           try {
             const id = String(body?.id ?? ''), enabled = body?.enabled === true
-            // The enabled bit for a store package belongs to the store; the VM
-            // lock has never heard of the package, so its switch stays the only
-            // one that can move it.
-            if (nativeMarketRow(extensions, id) !== undefined) {
+            if (await isNativeMarketInstallation(extensions, deps.nativeCandidate, id)) {
               const result = await setNativeMarketEnabled(deps.nativeCandidate, id, enabled)
               return send(200, { ok: true, nativeToggle: true, record: { ...result, state: result.enabled ? 'running' : 'stopped' }, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
             }
