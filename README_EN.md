@@ -189,7 +189,7 @@ Settings → Our Free Model, thirteen pages:
 | :--- | :--- |
 | Free models | Free-lane roster; the tank level is the share of reachable models |
 | Routing | Fallback chain editor |
-| Token savers | Compaction switches (including Headroom), two prompt families, five local answers, savings stats |
+| Token savers | Compaction switches (including Headroom), two prompt families, five local answers (suggestion mode checks only the last user message), savings stats |
 | EAC models | EAC authorisation and models; the level is pool load |
 | EAC router | Ten channel cards: login, accounts, model switches, one-click credit claims |
 | Aggregate | Provider registry, keys, tests, model discovery, base URL overrides |
