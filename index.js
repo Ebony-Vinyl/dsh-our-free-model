@@ -501,12 +501,6 @@ export function apply(ctx, config) {
     settings: () => settings.get(),
     log: message => logger.info?.(message),
     runningVersion: packageVersion,
-    // The vendored engine image is a file a later release may stop shipping.
-    // Windows refuses to unlink a running one, and the failed swap's rollback
-    // then copies back over the same locked path, which is what strands an
-    // install in recovery-required. Release it while the verified backup of the
-    // old package already exists. Resolved lazily: the engine is created below.
-    beforeInstall: () => magpieEngine.close(),
   })
   /** Update versions we have already pushed a notification for. */
   let updateNotifiedFor = typeof settings.get().updateNotifiedFor === 'string' ? settings.get().updateNotifiedFor : ''
@@ -1162,9 +1156,13 @@ export function apply(ctx, config) {
     if (updater.status().restartRequired) throw new Error('the installed version is ready; restart the host before applying another update')
     const pendingKey = Symbol.for('our-free-model.pending-upgrade')
     let pending
+    let resumeEngine
     try {
       const result = await updater.apply({
         version,
+        // The optional workbench has its own data-directory executable and can
+        // keep using the proxy while the owned legacy process releases its image.
+        beforeInstall: async () => { resumeEngine = await magpieEngine.pauseForUpgrade() },
         activate: async installed => {
           if (!canSafelyHotReload(ctx.loader, PKG_URL.href)) {
             return { ok: false, error: 'safe hot reload is unavailable in this host; restart the host to load installed files', restored: true, restartRequired: true }
@@ -1185,10 +1183,11 @@ export function apply(ctx, config) {
       return { ...result, reloaded: result.restartRequired !== true }
     } finally {
       if (globalThis[pendingKey] === pending) globalThis[pendingKey] = undefined
-      // beforeInstall released the engine image for the swap. Start it again on
-      // whatever bytes are installed now, so neither a completed upgrade nor a
-      // rolled-back one leaves the workbench closed.
-      void magpieEngine.start().catch(error => logger.warn?.(`our-free-model: workbench restart after upgrade failed (${error?.message ?? error})`))
+      if (resumeEngine && !disposed) {
+        void resumeEngine({ restart: !updater.status().recoveryRequired })
+          .then(status => status?.state === 'ready' ? magpieModels.refresh() : undefined)
+          .catch(error => logger.warn?.(`our-free-model: workbench restart after upgrade failed (${error?.message ?? error})`))
+      }
     }
   }
 

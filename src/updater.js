@@ -139,8 +139,7 @@ const MAX_FILE_BYTES = 4 * 1024 * 1024
 const MAX_ENGINE_BYTES = 128 * 1024 * 1024
 export const MAX_FILES = 512
 const ENGINE_BINARY = /^vendor\/magpie\/bin\/magpie-(?:win32-(?:x64|arm64)\.exe|(?:linux|darwin)-(?:x64|arm64))$/
-// Windows refuses to unlink or replace a file another process has open; the
-// same codes come back from rename and copyfile against a running image.
+// Windows can report these for a file in use or a permissions failure.
 const LOCKED_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
 const SHA_RE = /^[0-9a-f]{64}$/
 const RESTART_MARKER = Symbol.for('our-free-model.restart-required-versions')
@@ -755,12 +754,19 @@ export function restoreBackup(backupDir, pkgDir) {
   const snapshot = backupSnapshot(backupDir)
   const backup = snapshot.files.map(file => file.path)
   const failures = []
-  for (const rel of backup) {
-    // Copy loop must survive a locked file: attempting every entry keeps the
-    // restore as complete as this machine allows instead of crashing halfway.
+  for (const file of snapshot.files) {
+    const parts = file.path.split('/')
+    const target = path.join(pkgDir, ...parts)
+    // A denied replacement can leave the original file intact and locked.
+    // The verified receipt lets us avoid writing it again during rollback.
     try {
-      copyIntoPackage(path.join(backupDir, ...rel.split('/')), path.join(pkgDir, ...rel.split('/')))
-    } catch (error) { failures.push(`${rel} (${error?.message ?? error})`) }
+      const stat = fs.lstatSync(target, { throwIfNoEntry: false })
+      if (stat?.isFile() && stat.size === file.size && sha256File(target) === file.sha256) continue
+    } catch { /* Try restoring a target that could not be verified. */ }
+    // Attempt every entry even when a previous file could not be restored.
+    try {
+      copyIntoPackage(path.join(backupDir, ...parts), target)
+    } catch (error) { failures.push(`${file.path} (${error?.message ?? error})`) }
   }
   // Restore first. Deleting every installed file before copying made a denied
   // copy destroy files that could otherwise still have been used for recovery.
@@ -780,7 +786,7 @@ function copyIntoPackage(source, target) {
   try {
     fs.copyFileSync(source, target)
   } catch (error) {
-    if (!['EPERM', 'EACCES', 'EBUSY'].includes(error?.code)) throw error
+    if (!LOCKED_CODES.has(error?.code)) throw error
     const stat = fs.statSync(target, { throwIfNoEntry: false })
     if (!stat?.isFile()) throw error
     try { fs.chmodSync(target, stat.mode | 0o200) } catch { throw error }
@@ -804,7 +810,7 @@ async function renameWithRetry(from, to) {
       fs.renameSync(from, to)
       return
     } catch (error) {
-      if (attempt >= 4 || !['EPERM', 'EACCES', 'ENOENT'].includes(error?.code)) throw error
+      if (attempt >= 4 || (!LOCKED_CODES.has(error?.code) && error?.code !== 'ENOENT')) throw error
       await new Promise(resolve => setTimeout(resolve, delay))
       delay *= 4
     }
@@ -816,11 +822,8 @@ async function renameWithRetry(from, to) {
  * Every file goes through a same-directory `<name>.ofm-new` so the final
  * hop is a same-volume rename; the running module graph is unaffected.
  *
- * Returns the manifest-absent files that could not be removed because a
- * running process still holds them. That case is not a swap failure: every
- * manifest file is already in place and verified, and the alternative is a
- * failed swap whose rollback copies back over the same locked path — which is
- * how one busy file used to strand an install in `recovery-required`.
+ * Reports obsolete files that could not be removed because they may be in
+ * use or inaccessible. The caller still verifies all installed manifest files.
  */
 export async function installStaged(stageDir, pkgDir, files) {
   for (const rel of files) {
@@ -828,18 +831,17 @@ export async function installStaged(stageDir, pkgDir, files) {
     const source = path.join(stageDir, ...parts)
     const target = path.join(pkgDir, ...parts)
     const pending = `${target}.ofm-new`
-    fs.mkdirSync(path.dirname(target), { recursive: true })
-    fs.copyFileSync(source, pending)
     try {
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.copyFileSync(source, pending)
       await renameWithRetry(pending, target)
     } catch (error) {
-      try { fs.rmSync(pending, { force: true }) } catch { /* staging copy is disposable */ }
+      try { fs.rmSync(pending, { force: true }) } catch { /* Preserve the original failure. */ }
       if (!LOCKED_CODES.has(error?.code)) throw error
-      throw new Error(`cannot replace ${rel}: another process is holding it open (${error.code}); close it and retry`)
+      throw new Error(`cannot replace ${rel} (${error.code}): the file or its directory may be in use or access may be denied; close any process using it or check permissions, then retry`, { cause: error })
     }
   }
-  // A file the new release dropped must not linger from the old one, but a
-  // locked leftover is reported instead of aborting the whole transaction.
+  // Report obsolete files that cannot be removed with the current access.
   const retained = []
   for (const rel of listPackageFiles(pkgDir)) {
     if (files.includes(rel)) continue
@@ -1184,10 +1186,10 @@ export class PluginUpdater {
 
   /**
    * Download, verify and install one manifest. Idempotent for the same version.
-   * @param {{version?: string, onProgress?: (progress: object) => void, activate?: (result: object) => Promise<object>}} [options]
+   * @param {{version?: string, onProgress?: (progress: object) => void, activate?: (result: object) => Promise<object>, beforeInstall?: () => (void|Promise<void>)}} [options]
    * @returns {Promise<{version: string, files: number, bytes: number, previous: string}>}
    */
-  async apply({ version, onProgress = () => {}, activate } = {}) {
+  async apply({ version, onProgress = () => {}, activate, beforeInstall = this.deps.beforeInstall } = {}) {
     if (this.status().restartRequired) throw new Error('the installed version is ready; restart the host before applying another update')
     if (upgradeLocks.has(this.deps.pkgDir)) throw new Error('an upgrade is already running')
     // A package-manager-owned copy is refused before any transaction state is
@@ -1244,7 +1246,7 @@ export class PluginUpdater {
       // Let the host release files this release drops (a running engine image,
       // a locked cache) while the verified backup already exists. A throw here
       // leaves the installed package byte-for-byte untouched.
-      if (typeof this.deps.beforeInstall === 'function') await this.deps.beforeInstall()
+      if (typeof beforeInstall === 'function') await beforeInstall()
       state = { from: previous, to: manifest.version, at: Date.now(), phase: 'installing' }
       // Persist the intent before the first installed byte changes.
       this.saveUpgradeState(state)
@@ -1253,11 +1255,8 @@ export class PluginUpdater {
         installed = true
         const swap = await installStaged(this.stageDir, this.deps.pkgDir, manifest.files.map(file => file.path))
         if (swap.retained.length > 0) {
-          // The new files are all in place; these leftovers belong to no
-          // manifest entry and are only kept because their process still holds
-          // them. Surface them instead of failing a completed swap.
           result.retained = swap.retained
-          this.deps.log(`upgrade kept ${swap.retained.length} locked leftover file(s) in place: ${swap.retained.map(item => item.path).join(', ')}`)
+          this.deps.log(`upgrade could not remove ${swap.retained.length} obsolete file(s): ${swap.retained.map(item => `${item.path} (${item.code})`).join(', ')}`)
         }
         verifyInstalled(this.deps.pkgDir, manifest)
         if (activate !== undefined) {

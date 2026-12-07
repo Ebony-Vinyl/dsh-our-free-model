@@ -1797,12 +1797,13 @@ for (const denyRollback of [false, true]) {
       fs.copyFileSync = (from, to, ...args) => {
         if (to === path.join(pkg, 'client.js.ofm-new')
           || (denyRollback && to === path.join(pkg, 'package.json') && String(from).startsWith(updater.backupDir + path.sep))) {
-          throw Object.assign(new Error('EPERM: injected file refusal'), { code: 'EPERM' })
+          throw Object.assign(new Error('EBUSY: injected file refusal'), { code: 'EBUSY' })
         }
         return original(from, to, ...args)
       }
       await assert.rejects(() => updater.apply(), denyRollback ? /rollback also failed/ : /previous files restored/)
       assert.equal(updaterVersion(pkg), denyRollback ? NEW : OLD)
+      assert.equal(updater.status().phase, denyRollback ? 'recovery-required' : 'rolled-back')
       assert.equal(updater.status().recoveryRequired, denyRollback)
       assert.equal(updater.status().lastApplied.ok, false)
       assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), oldFiles['index.js'])
@@ -1825,7 +1826,9 @@ await checkAsync('failed backup creation preserves the existing verified backup 
       if (String(to).includes('rollback.pending-') && String(to).endsWith('client.js')) throw new Error('backup copy refused')
       return original(from, to, ...args)
     }
-    await assert.rejects(() => updater.apply(), /backup copy refused/)
+    let hookCalls = 0
+    await assert.rejects(() => updater.apply({ beforeInstall: async () => { hookCalls++ } }), /backup copy refused/)
+    assert.equal(hookCalls, 0)
     assert.equal(updaterVersion(pkg), OLD)
     assert.equal(updaterVersion(updater.backupDir), OLD)
     assert.equal(fs.readFileSync(path.join(updater.backupDir, 'client.js'), 'utf8'), oldFiles['client.js'])
@@ -1985,32 +1988,36 @@ await checkAsync('interrupted or unreadable transaction state is blocked rather 
   }
 })
 
-await checkAsync('beforeInstall runs after the verified backup and before the first installed byte changes', async () => {
-  /* The vendored engine image is a file a later release stops shipping. It has
-     to be released while the verified backup still describes the running
-     install, and before the state file claims the swap has started — otherwise
-     a failure in between is indistinguishable from a half-applied package. */
+await checkAsync('beforeInstall awaits the host after the verified backup and before changing installed bytes', async () => {
   const pkg = makePackage(OLD)
   const data = makeDataDir()
-  const observed = []
+  const { promise: entered, resolve: enter } = Promise.withResolvers()
+  const { promise: released, resolve: release } = Promise.withResolvers()
   const updater = new PluginUpdater({
     pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}),
     defaultSources: [`${base}/repo/feed/manifest.json`], manifestPublicKey: TEST_PUBLIC_KEY,
-    beforeInstall: () => {
-      const stateFile = path.join(data, 'upgrade-state.json')
-      const phase = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')).phase : undefined
-      observed.push({
-        backupNonEmpty: fs.readdirSync(path.join(data, 'rollback')).length > 0,
-        version: updaterVersion(pkg),
-        installing: phase === 'installing',
-      })
+    beforeInstall: async () => {
+      enter()
+      await released
     },
   })
+  const upgrade = updater.apply({ activate: async () => ({ ok: true, version: NEW }) })
   try {
-    await updater.apply({ activate: async () => ({ ok: true, version: NEW }) })
-    assert.deepEqual(observed, [{ backupNonEmpty: true, version: OLD, installing: false }])
+    await Promise.race([entered, upgrade.then(() => assert.fail('installed before entering beforeInstall'))])
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(fs.existsSync(updater.stateFile), false, 'no install intent while the hook is pending')
+    for (const [rel, contents] of Object.entries(oldFiles)) {
+      assert.equal(fs.readFileSync(path.join(pkg, rel), 'utf8'), contents)
+      assert.equal(fs.readFileSync(path.join(updater.backupDir, rel), 'utf8'), contents)
+    }
+    const receipt = JSON.parse(fs.readFileSync(path.join(updater.backupDir, '.ofm-backup.json'), 'utf8'))
+    assert.equal(receipt.files.length, Object.keys(oldFiles).length)
+    release()
+    await upgrade
     assert.equal(updaterVersion(pkg), NEW)
   } finally {
+    release()
+    await upgrade.catch(() => {})
     fs.rmSync(pkg, { recursive: true, force: true })
     fs.rmSync(data, { recursive: true, force: true })
   }
@@ -2071,32 +2078,77 @@ await checkAsync('a locked file the new release drops is retained instead of fai
   }
 })
 
-await checkAsync('a locked file the new release replaces names the file and the holder', async () => {
-  /* A locked file that IS part of the new release cannot be skipped — the swap
-     must fail — but the error has to say which file and why, and the previous
-     package has to come back. */
+await checkAsync('a persistently locked manifest file is named and its intact original needs no rollback write', async () => {
   const pkg = makePackage(OLD)
   const data = makeDataDir()
-  const original = fs.renameSync
+  const updater = fixtureUpdater(pkg, data, OLD)
+  const entry = path.join(pkg, 'index.js')
+  const rename = fs.renameSync
+  const copy = fs.copyFileSync
+  let renameAttempts = 0
+  let deniedRollbackWrites = 0
   fs.renameSync = (from, to) => {
-    if (String(to) === path.join(pkg, 'index.js')) {
-      throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+    if (to === entry) {
+      renameAttempts++
+      throw Object.assign(new Error('fixture: rename denied'), { code: 'EBUSY' })
     }
-    return original(from, to)
+    return rename(from, to)
+  }
+  fs.copyFileSync = (from, to, ...args) => {
+    if (to === entry && from === path.join(updater.backupDir, 'index.js')) {
+      deniedRollbackWrites++
+      throw Object.assign(new Error('fixture: rollback write denied'), { code: 'EBUSY' })
+    }
+    return copy(from, to, ...args)
   }
   try {
-    const updater = fixtureUpdater(pkg, data, OLD)
-    await assert.rejects(
-      () => updater.apply({ activate: async () => ({ ok: true, version: NEW }) }),
-      /cannot replace index\.js: another process is holding it open \(EBUSY\)/,
-    )
-    assert.equal(updaterVersion(pkg), OLD, 'the previous files are restored')
+    await assert.rejects(() => updater.apply(), /cannot replace index\.js \(EBUSY\).*in use.*access may be denied/)
+    assert(renameAttempts > 1, 'the busy rename was retried')
+    assert.equal(deniedRollbackWrites, 0, 'an intact file was verified without rewriting it')
+    assert.equal(updater.status().phase, 'rolled-back')
+    assert.equal(updater.status().recoveryRequired, false)
+    assert.equal(fs.existsSync(entry + '.ofm-new'), false)
+    for (const [rel, contents] of Object.entries(oldFiles)) {
+      assert.equal(fs.readFileSync(path.join(pkg, rel), 'utf8'), contents)
+    }
   } finally {
-    fs.renameSync = original
+    fs.renameSync = rename
+    fs.copyFileSync = copy
     fs.rmSync(pkg, { recursive: true, force: true })
     fs.rmSync(data, { recursive: true, force: true })
   }
 })
+
+for (const code of ['EACCES', 'EBUSY']) {
+  await checkAsync(`a failed staging copy names the installed path and removes partial bytes (${code})`, async () => {
+    const pkg = makePackage(OLD)
+    const data = makeDataDir()
+    const pending = path.join(pkg, 'client.js.ofm-new')
+    const copy = fs.copyFileSync
+    fs.copyFileSync = (from, to, ...args) => {
+      if (to === pending) {
+        fs.writeFileSync(pending, 'partial staging copy')
+        throw Object.assign(new Error('fixture: staging copy denied'), { code })
+      }
+      return copy(from, to, ...args)
+    }
+    try {
+      const updater = fixtureUpdater(pkg, data, OLD)
+      await assert.rejects(() => updater.apply(), error => {
+        assert(error.message.includes(`cannot replace client.js (${code})`))
+        assert.match(error.message, /in use.*access may be denied/)
+        return true
+      })
+      assert.equal(fs.existsSync(pending), false)
+      assert.equal(updater.status().phase, 'rolled-back')
+      assert.equal(updaterVersion(pkg), OLD)
+    } finally {
+      fs.copyFileSync = copy
+      fs.rmSync(pkg, { recursive: true, force: true })
+      fs.rmSync(data, { recursive: true, force: true })
+    }
+  })
+}
 
 for (const closer of [server, corruptServer, badManifestServer]) closer.close()
 if (failures === 0) console.log('updater-test: OK')
