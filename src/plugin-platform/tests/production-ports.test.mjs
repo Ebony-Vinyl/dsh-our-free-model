@@ -1,3 +1,4 @@
+// governance: not-registered Imports sibling ofm-extensions/packages/middleware-powercontext/protocol.mjs and requires absent transport/tests/fixtures/loopback-cert.pem and loopback-key.pem.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'

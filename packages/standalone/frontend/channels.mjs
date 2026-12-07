@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { shared } from 'ofm-shared-client'
 import { ChannelBrowser } from './components/channel-browser'
 import { bindT, getLocale, providerText } from './i18n.mjs'
+import { managementTransport } from './management-transport'
 import 'ofm-shared-styles.css'
 
 const { EacAuth, useEacLogin, DICT, Tank, usePool, poolReading, capacityText, CHANNEL_PROVIDERS, LedgerPage, LogsPage } = shared
@@ -13,16 +14,11 @@ let requestLifetime = new AbortController()
 const ctx = {
   connection: { rpc: {
     async call(_base, _method, payload, signal) {
-      const lifetime = requestLifetime.signal
-      const response = await fetch('/api/management/channels/rpc', {
-        method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload), signal: AbortSignal.any([signal, lifetime]), credentials: 'same-origin',
+      return managementTransport('/api/management/channels/rpc', {
+        body: payload, signal: AbortSignal.any([signal, requestLifetime.signal]),
+        timeoutMs: 180000, locale: getLocale(), t, rejectBusinessEnvelope: false,
+        onUnauthorized: () => window.dispatchEvent(new CustomEvent('ofm:unauthorized')),
       })
-      const result = await response.json()
-      lifetime.throwIfAborted()
-      if (response.status === 401) window.dispatchEvent(new CustomEvent('ofm:unauthorized'))
-      if (!response.ok) throw new Error(result.error ?? t('ct.rpcError'))
-      return result
     },
   } },
 }

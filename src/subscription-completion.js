@@ -479,6 +479,7 @@ export function createSubscriptionRuntime({
         ok: !thrown, elapsedMs: Date.now() - started,
         input: usage?.inputTokens ?? 0, output: usage?.outputTokens ?? 0,
         cacheRead: usage?.cacheReadTokens ?? 0, reasoning: usage?.reasoningTokens ?? 0,
+        ...(streamState?.sawUsage ? {} : { noUsage: true }),
         ...(firstDelta === undefined ? {} : { ttftMs: firstDelta - started }),
       }
       try {

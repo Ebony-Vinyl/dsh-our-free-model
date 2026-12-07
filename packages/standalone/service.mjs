@@ -19,6 +19,7 @@ import { createSubscriptions } from '../../src/subscriptions.js'
 import { createSubscriptionRuntime } from '../../src/subscription-completion.js'
 import { createMagpieEngine, findAgentCli } from '../../src/magpie-engine.js'
 import { createExtensionRuntime } from '../../src/extensions.js'
+import { resolveProductionMode } from '../../src/plugin-platform/production-config.mjs'
 import {
   CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
   createNativeProductModels, createUsageReadModel, createOptionalWorkbench, openMarketStats,
@@ -137,9 +138,10 @@ export async function startStandalone({
   // `auto` is an explicit opt-in for the sibling extension checkout. It keeps
   // the native product path independent from the optional Magpie workspace.
   let nativeDirectory = dataDir
-  if (nativeCandidate === 'auto' || (nativeCandidate === undefined && process.env.OFM_NATIVE_PRODUCTION === '1')) {
+  const productionMode = resolveProductionMode({ nativeCandidate, env: process.env })
+  if (productionMode.enabled) {
     nativeDirectory = path.join(dataDir, 'native-product')
-    nativeCandidate = await createProductionNativeCandidate({ ...(process.env.OFM_EXTENSIONS_ROOT ? { extensionsRoot: process.env.OFM_EXTENSIONS_ROOT } : {}), ...(process.env.OFM_NATIVE_BUNDLE_ROOT ? { bundleRoot: process.env.OFM_NATIVE_BUNDLE_ROOT } : {}), dataDir: nativeDirectory, logger })
+    nativeCandidate = await createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger })
   }
   if (nativeCandidate?.purpose === 'product') nativeDirectory = path.join(dataDir, 'native-product')
   if (nativeCandidate) prepareCandidateDirectory(nativeDirectory, nativeCandidate)
@@ -321,7 +323,9 @@ export async function startStandalone({
     // the sandboxed channel host, and the lane they contribute.
     extensions = createExtensionRuntime({
       dataDir, logger, hostVersion: VERSION,
-      ...(nativeCandidate ? { nativeHost: CANDIDATE_CAPABILITIES, nativeSnapshot: nativeCandidate.snapshot } : {}),
+      // A product candidate installs its built-ins through the store and carries
+      // no snapshot; only a source-built candidate still restores one.
+      ...(nativeCandidate ? { nativeHost: CANDIDATE_CAPABILITIES, ...(nativeCandidate.snapshot ? { nativeSnapshot: nativeCandidate.snapshot } : {}) } : {}),
       onCatalogChanged: () => { try { runtime?.syncExtensionCatalog?.() } catch { /* boot ordering */ } },
     })
     extensionHookRuntime = extensions
@@ -331,7 +335,9 @@ export async function startStandalone({
       nativeCandidateReady = openCandidateHost({ directory: nativeDirectory, options: nativeCandidate, extensions, ready: extensions.init(), hostVersion: VERSION })
       const candidate = await nativeCandidateReady
       if (nativeCandidate.purpose === 'product') {
-        nativeModels = createNativeProductModels({ candidate, snapshot: nativeCandidate.snapshot, stats: stores.stats, logger, onChanged: () => runtime?.syncAggregateCatalog?.() })
+        // Scopes come from the live runtime: a store install or disable changes
+        // the provider set while the service is up.
+        nativeModels = createNativeProductModels({ candidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => runtime?.syncAggregateCatalog?.() })
         await nativeModels.refresh()
       }
     }
@@ -374,6 +380,7 @@ export async function startStandalone({
       const main = []
       const region = []
       for (const entry of usable) {
+        if (entry.needsReauth === true) continue
         if (isModelHidden(entry, settings, visibility)) continue
         if (verdictOf(entry) !== STATE.regionBlocked) main.push(entry)
         else if (expose) region.push(entry)

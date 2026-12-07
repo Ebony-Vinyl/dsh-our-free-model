@@ -62,9 +62,9 @@ const persist = patch => { settings = { ...settings, ...patch } }
 const feedback = createFeedback({ settings: () => settings, persist })
 
 try {
-  await check('未配置 feedbackUrl 时反馈服务关闭，不再回退已停用的旧域名', () => {
-    assert.throws(() => feedbackBaseOf(() => ({ feedbackUrl: '' })), /反馈服务已关闭/)
-    assert.throws(() => feedbackBaseOf(() => ({})), /反馈服务已关闭/)
+  await check('未配置 feedbackUrl 时回落到新网关上的收集器', () => {
+    assert.equal(feedbackBaseOf(() => ({ feedbackUrl: '' })), 'https://202.189.51.40/feedback')
+    assert.equal(feedbackBaseOf(() => ({})), 'https://202.189.51.40/feedback')
   })
 
   await check('自定义基址保留路径，只削掉结尾斜杠', () => {
@@ -279,20 +279,20 @@ try {
   // 真正点得动由 scripts/feedback-plugin-ui-test.mjs 在真浏览器里跑。
   const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 
-  await check('反馈标签页已从导航撤下，页面实现保留在开关后面', () => {
-    assert.match(source, /const FEEDBACK_ENABLED = false/)
+  await check('反馈标签页已重新打开，页面实现保留在开关后面', () => {
+    assert.match(source, /const FEEDBACK_ENABLED = true/)
     const navLine = source.split('\n').find(line => line.includes("t('nav.tab.feedback')"))
     assert.ok(navLine !== undefined, '导航里的反馈文案引用消失，无法确认开关仍在原位')
     assert.ok(navLine.includes('FEEDBACK_ENABLED'), '反馈标签页没有被 FEEDBACK_ENABLED 包住')
     assert.match(source, /tab === 'feedback' && FEEDBACK_ENABLED\s*\?\s*h\(FeedbackPage/)
   })
 
-  // 这个白名单决定"上次停留的标签页能不能恢复"。反馈入口撤下后 feedback 必须
-  // 同时离开白名单，否则旧书签会恢复到一个没有导航入口的孤儿页面。
-  await check('TABS 白名单不再包含 feedback，旧书签回落到 free', () => {
+  // 这个白名单决定"上次停留的标签页能不能恢复"。开关打开时 feedback 必须
+  // 重新进入白名单，否则旧书签刷新会弹回 free。
+  await check('TABS 白名单在开关打开时恢复 feedback', () => {
     const tabs = source.match(/const TABS = \[([^\]]+)\]/)
     assert.ok(tabs !== null, 'TABS 白名单未找到')
-    assert.equal(tabs[1].includes("'feedback'"), false, 'TABS 仍包含 feedback，旧书签会打开已撤下的页面')
+    assert.match(source, /if \(FEEDBACK_ENABLED\) TABS\.push\('feedback'\)/)
     for (const id of ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']) {
       assert.ok(tabs[1].includes(`'${id}'`), `TABS 缺少 ${id}，刷新后会弹回 free`)
     }
@@ -309,7 +309,8 @@ try {
   })
 
   await check('每种语言的文案都齐', () => {
-    // 语言数量以注册行为准：新增语言时这里跟着变，而不是再改一次数字。
+    // The language count comes from the registration call, so adding a locale
+    // updates this check instead of leaving a hard-coded 2 behind.
     const registered = (source.match(/locale\.register\(NS, \{([^}]*)\}\)/) ?? [])[1] ?? ''
     const languages = registered.split(',').filter(part => part.trim() !== '').length || 2
     for (const key of ['fb.title', 'fb.gateTitle', 'fb.submit', 'fb.stale', 'nav.tab.feedback']) {

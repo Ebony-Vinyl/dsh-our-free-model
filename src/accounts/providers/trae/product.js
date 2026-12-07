@@ -49,8 +49,16 @@ export const DEFAULT_CREDENTIAL_REF = 'TRAE_ACCESS_TOKEN'
 /** The routing field default when a model declares no `function`. */
 export const DEFAULT_FUNCTION = 'solo_work_lite'
 
-/** The provider's hard output ceiling. */
-export const MAX_COMPLETION_TOKENS = 64_000
+/** Conservative output budget. */
+export const MAX_COMPLETION_TOKENS = 32_000
+export const MAX_CONTEXT_TOKENS = 200_000
+
+export function embeddedClientStatus(message) {
+  if (/\bEntryTooBig\b|request entity too large|payload too large/i.test(message)) return 413
+  const match = /\b(?:http(?:\s+error)?|(?:error|status)\s*(?:code)?)\s*[:=]?\s*(4\d\d)\b/i.exec(message)
+  const status = Number(match?.[1])
+  return status >= 400 && status < 500 && status !== 408 && status !== 425 ? status : undefined
+}
 
 /** Cooldown used for every limited kind. */
 export const COOLDOWN_FALLBACK_MS = 3_600_000
@@ -74,6 +82,22 @@ export const DEFAULT_CHANNELS = Object.freeze([
  * picker should not show, but that must stay resolvable because a saved session may name one.
  */
 export const FALLBACK_MODELS = Object.freeze([
+  { id: 'qwen4-max', name: 'Qwen4-Max (Pro+)', requiredPlan: 'pro-plus' },
+  { id: 'qwen3.8-max', name: 'Qwen3.8-Max' },
+  { id: 'glm-5.4', name: 'GLM-5.4' },
+  { id: 'glm-5.3-flashx', name: 'GLM-5.3-FlashX' },
+  { id: 'glm-5.3', name: 'GLM-5.3' },
+  { id: 'glm-5.3-flash', name: 'GLM-5.3-Flash' },
+  { id: 'kimi-k3.1-pro', name: 'Kimi-K3.1-Pro' },
+  { id: 'kimi-k3.1-highspeed', name: 'Kimi-K3.1-Highspeed' },
+  { id: 'kimi-k2.8-preview', name: 'Kimi-K2.8-Preview' },
+  { id: 'mimo-v2.6-pro', name: 'MiMo-V2.6-Pro' },
+  { id: 'mimo-v2.6-flash', name: 'MiMo-V2.6-Flash' },
+  { id: 'minimax-m3.1-flash', name: 'MiniMax-M3.1-Flash' },
+  { id: 'step-5', name: 'Step-5' },
+  { id: 'step-5-preview', name: 'Step-5-Preview' },
+  { id: 'DeepSeek-V4.1-Flash-1017', name: 'DeepSeek-V4.1-Flash-1017' },
+  { id: 'DeepSeek-V4.1-Flash', name: 'DeepSeek-V4.1-Flash' },
   { id: 'DeepSeek-V4-Flash-Official', name: 'DeepSeek V4 Flash Official', contextWindow: 200_000 },
   { id: 'Doubao-Seed-2.1-Pro', name: 'Doubao Seed 2.1 Pro', contextWindow: 200_000 },
   { id: 'seed-code-pro-0430', name: 'Seed Code Pro 0430', contextWindow: 200_000 },
@@ -119,16 +143,6 @@ const PLAN_MARKERS = Object.freeze(['"code":1005', '1005'])
 /** Markers that mean the model's allowance is spent. */
 const QUOTA_MARKERS = Object.freeze(['4008', '"code":4008', 'quota', 'exceeded the quota'])
 
-/**
- * The bare allowance code, with no wording to disambiguate it.
- *
- * `1005` means "allowance exhausted" on its own; it only means "plan entitlement" when the
- * body also says "plan". So after the plan branch has had its chance, a remaining `1005` is
- * the allowance case — treating it as unrecognised would surface it as a server error and
- * the harness would retry an account that cannot succeed today.
- */
-const BARE_PLAN_CODE = '1005'
-
 /** Markers that mean the session is gone. */
 const SESSION_MARKERS = Object.freeze(['40100', '40101', 'token rejected', 'session expired'])
 
@@ -141,18 +155,15 @@ const SESSION_MARKERS = Object.freeze(['40100', '40101', 'token rejected', 'sess
  */
 export function classifyHttp(status, body) {
   const lower = body.toLowerCase()
-  // 1. Plan entitlement: needs the word "plan" alongside the code, because `1005` alone is
-  //    used for the allowance case too.
+  if (status < 500 && (status === 413 || embeddedClientStatus(body) === 413)) return 'body-too-large'
   for (const marker of PLAN_MARKERS) {
-    if (body.includes(marker) && lower.includes('plan')) return 'hard-plan'
+    if (body.includes(marker)) return 'hard-plan'
   }
   // 2. Exhausted allowance before rate limiting: one body can carry both codes, and the
   //    heavier class must win so the longer cooldown applies.
   for (const marker of QUOTA_MARKERS) {
     if (body.includes(marker)) return 'quota-exceeded'
   }
-  // 2b. A bare 1005 with no "plan" wording is the allowance case (see BARE_PLAN_CODE).
-  if (body.includes(BARE_PLAN_CODE)) return 'quota-exceeded'
   // 3. Rate limit.
   if (body.includes('4011') || body.includes('"code":4011')) return 'soft-rate'
   // 4. Dead session.
@@ -176,7 +187,7 @@ export function classifyHttp(status, body) {
  * @returns {boolean}
  */
 export function isRotatableStreamCode(code) {
-  return code === 1005 || code === 4008 || code === 4011
+  return code === 4008 || code === 4011
 }
 
 /**
@@ -191,31 +202,37 @@ export function isRotatableStreamCode(code) {
 export function classifyInBandFrame(frame) {
   const code = frame?.code
   const message = frame?.message
-  if (code === undefined || typeof message !== 'string' || message.length === 0) return undefined
+  if (code === undefined) return undefined
+  const status = typeof message === 'string' ? embeddedClientStatus(message) : undefined
+  if (status !== undefined) return { kind: status === 413 ? 'body-too-large' : 'client', rotatable: false }
   const numeric = typeof code === 'number' ? code : Number(code)
+  if (numeric === 1005) return { kind: 'hard-plan', rotatable: false }
+  if (typeof message !== 'string' || message.length === 0) return undefined
   const rotatable = Number.isFinite(numeric) && isRotatableStreamCode(numeric)
-  if (numeric === 1005 || numeric === 4008) return { kind: 'quota-exceeded', rotatable }
+  if (numeric === 4008) return { kind: 'quota-exceeded', rotatable }
   if (numeric === 4011) return { kind: 'soft-rate', rotatable }
   return { kind: 'server', rotatable: false }
 }
 
 /**
- * Every non-clean HTTP kind rotates.
+ * Every non-clean HTTP kind except a plan rejection rotates.
  *
  * Including `client`: this provider's 400s are frequently about the account rather than the
  * request, and returning early leaves other accounts idle.
  */
 export function shouldRotate(kind) {
-  return kind !== 'none'
+  return kind !== 'none' && kind !== 'hard-plan' && kind !== 'body-too-large'
 }
 
 /** Only the kinds that mean "limited" cool down. */
 export function recordsCooldown(kind) {
-  return kind === 'hard-plan' || kind === 'soft-rate' || kind === 'not-found' || kind === 'quota-exceeded'
+  return kind === 'soft-rate' || kind === 'not-found' || kind === 'quota-exceeded'
 }
 
 export function mapErrorCode(status, body, kind) {
-  if (kind === 'quota-exceeded' || kind === 'hard-plan' || kind === 'soft-rate') return ACCOUNT_ERROR_CODES.QUOTA_EXCEEDED
+  if (kind === 'body-too-large' || (status < 500 && embeddedClientStatus(body) !== undefined)) return ACCOUNT_ERROR_CODES.INVALID_REQUEST
+  if (kind === 'hard-plan') return 'PERMISSION_DENIED'
+  if (kind === 'quota-exceeded' || kind === 'soft-rate') return ACCOUNT_ERROR_CODES.QUOTA_EXCEEDED
   if (kind === 'session-dead') return ACCOUNT_ERROR_CODES.AUTH
   if (status >= 500 || kind === 'server') return ACCOUNT_ERROR_CODES.SERVER
   return ACCOUNT_ERROR_CODES.INVALID_REQUEST
@@ -287,6 +304,32 @@ export function toSoloBody(body, routing = {}) {
  * @param {{ channels?: readonly string[] }} [options]
  * @returns {Array<Record<string, any>>}
  */
+export const TRAE_FREE_IDENTITY = 0
+
+export function readAccessIdentities(entry) {
+  const raw = entry?.display_contact_config ?? entry?.DisplayContactConfig
+  if (typeof raw !== 'string' || raw.length === 0) return undefined
+  try {
+    const config = JSON.parse(raw)
+    const access = config?.access ?? config?.Access
+    if (access?.enable === false || access?.Enable === false) return undefined
+    const data = access?.data ?? access?.Data
+    const identities = data?.identity_list ?? data?.IdentityList
+    if (!Array.isArray(identities)) return undefined
+    const values = identities.filter(value => typeof value === 'number' && Number.isSafeInteger(value))
+    return values.length > 0 ? values : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function isTraePlanRestricted(model) {
+  if (model?.accessIdentities !== undefined && model.accessIdentities.length > 0) {
+    return !model.accessIdentities.includes(TRAE_FREE_IDENTITY)
+  }
+  return model?.requiredPlan === 'pro-plus'
+}
+
 export function parseBatchModels(payload, { channels = DEFAULT_CHANNELS } = {}) {
   const allowed = new Set(channels)
   const groups = Array.isArray(payload?.data) ? payload.data : Array.isArray(payload) ? payload : []
@@ -302,10 +345,15 @@ export function parseBatchModels(payload, { channels = DEFAULT_CHANNELS } = {}) 
       if (row?.config_switch === false) continue
       if (row?.is_invisible_to_user === true) continue
       if (byId.has(id)) continue
+      const accessIdentities = readAccessIdentities(row)
+      const requiredPlan = FALLBACK_MODELS.find(model => model.id === id)?.requiredPlan
+        ?? (/^qwen[-_ ]?4[-_ ]?max$/i.test(row.display_name ?? '') ? 'pro-plus' : undefined)
       byId.set(id, {
         id,
         name: typeof row.display_name === 'string' ? row.display_name : id,
-        contextWindow: typeof row.context_window === 'number' ? row.context_window : 200_000,
+        ...(Number.isSafeInteger(row.context_window) && row.context_window > 0 ? { contextWindow: Math.min(row.context_window, MAX_CONTEXT_TOKENS) } : {}),
+        ...(accessIdentities === undefined ? {} : { accessIdentities }),
+        ...(requiredPlan === undefined ? {} : { requiredPlan }),
         ...(typeof fn === 'string' ? { function: fn } : {}),
       })
     }

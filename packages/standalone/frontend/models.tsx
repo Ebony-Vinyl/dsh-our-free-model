@@ -4,6 +4,7 @@ import { Boxes, Check, CircleAlert, CircleCheck, Copy, Eye, EyeOff, LoaderCircle
 import { providers } from 'ofm-provider-list'
 import { Badge, Button, Input } from './components/ui'
 import { t, numLocale, providerText } from './i18n.mjs'
+import { formatNumber, formatCompact } from './format.mjs'
 import { filterModels } from './models-data.mjs'
 import { visibilityCopy } from './visibility-data.mjs'
 import type { Host, Model, ModelTestResult, ServiceSettings, Summary, VisibilityLane, VisibilityPolicy } from './types'
@@ -19,9 +20,9 @@ const channelName = (id: string) => {
   const provider = providers.find(row => row.id === id)
   return provider ? providerText(provider, 'name') : id
 }
-const number = (value: number) => new Intl.NumberFormat(numLocale()).format(value)
+const number = (value: number) => formatNumber(value, numLocale())
 const capacity = (value?: number) => value && Number.isFinite(value) && value > 0
-  ? value >= 1000 ? `${Number((value / 1000).toFixed(1))}K` : number(value) : t('mdl.unknown')
+  ? formatCompact(value, numLocale(), { maxUnit: 'K' }) : t('mdl.unknown')
 const VISIBILITY_LANES: VisibilityLane[] = ['free', 'kilo', 'eac', 'aggregate', 'subscription', 'combo', 'account', 'extension']
 const emptyPolicy: VisibilityPolicy = { mode: 'blocklist', hiddenLanes: [], visibleIds: [] }
 const initialFilters = { search: '', channel: 'all', capability: 'all', availability: 'all', access: 'all' }

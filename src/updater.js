@@ -28,7 +28,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { stableStringify } from './canonical-json.js'
 import { restrictPermissions } from './open-external.js'
+
+export { stableStringify }
 
 const REPO = 'Ebony-Vinyl/dsh-our-free-model'
 /** This package's own name, as a package manager records it in the profile. */
@@ -81,21 +84,6 @@ export const PINNED_MANIFEST_PUBLIC_KEY = 'MCowBQYDK2VwAyEAeLdSVwYFyazc2PIBC0oLs
 
 /** The manifest fields a signature covers, in canonical (sorted-key) JSON. */
 const SIGNED_FIELDS = ['version', 'base', 'publishedAt', 'notes', 'files', 'minSupported']
-
-/**
- * Deterministic JSON: sorted keys, no whitespace, `undefined` dropped (object
- * fields) or nulled (array slots) — the same rules JSON.stringify applies, plus
- * key order. Both signer and verifier reduce the manifest to this form, so the
- * signature is over meaning, not byte layout.
- */
-export function stableStringify(value) {
-  if (Array.isArray(value)) return `[${value.map(row => stableStringify(row ?? null)).join(',')}]`
-  if (value !== null && typeof value === 'object') {
-    const keys = Object.keys(value).filter(key => value[key] !== undefined).sort()
-    return `{${keys.map(key => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`
-  }
-  return JSON.stringify(value ?? null)
-}
 
 /** Reduce a manifest to exactly the fields a signature covers. */
 function signaturePayload(payload) {
@@ -1021,7 +1009,6 @@ export class PluginUpdater {
   constructor({ pkgDir, dataDir, settings, log = () => {}, fetchImpl = fetch, defaultSources = DEFAULT_MANIFEST_SOURCES, manifestPublicKey = PINNED_MANIFEST_PUBLIC_KEY, runningVersion, processEpoch: epoch = processEpoch }) {
     this.deps = { pkgDir, dataDir, settings, log, fetchImpl, defaultSources, manifestPublicKey, runningVersion, processEpoch: epoch }
     this.latest = undefined
-    this.latestContentDrift = false
     this.checkedAt = 0
     this.error = ''
     this.applying = false
@@ -1110,9 +1097,12 @@ export class PluginUpdater {
     const recoveryRequired = state?.phase === 'recovery-required' || (unfinished && !active)
     const restartMarker = restartRequiredVersions.get(this.deps.pkgDir)
     const restartRequired = restartMarker?.epoch === this.deps.processEpoch && restartMarker.version === installedVersion
+    /* Availability is version order alone. A manifest that re-signs different
+       bytes under the same version number is NOT an update offer: the repo's
+       main branch is the live source, so "same version, new hashes" would turn
+       every push into a silent release to every self-managed install. */
     const versionOrder = this.latest === undefined ? -1 : compareVersions(this.latest.version, current)
-    const available = !restartRequired && this.latest !== undefined
-      && (versionOrder > 0 || (versionOrder === 0 && this.latestContentDrift))
+    const available = !restartRequired && this.latest !== undefined && versionOrder > 0
     this.history = this.loadHistory()
     return {
       current,
@@ -1156,24 +1146,14 @@ export class PluginUpdater {
         throw new Error(`update path requires at least ${manifest.minSupported}; ${current} is installed`)
       }
       this.latest = manifest
-      this.latestContentDrift = compareVersions(manifest.version, current) === 0 && !this.installedMatches(manifest)
       this.manifestUrl = source
       this.checkedAt = Date.now()
       this.error = ''
       this.deps.log?.(`our-free-model: update check via ${source} -> ${manifest.version} (installed ${current})`)
-      return { available: compareVersions(manifest.version, current) > 0 || this.latestContentDrift, current, latest: manifest.version }
+      return { available: compareVersions(manifest.version, current) > 0, current, latest: manifest.version }
     } catch (error) {
       this.error = String(error?.message ?? error)
       throw error
-    }
-  }
-
-  installedMatches(manifest) {
-    try {
-      verifyInstalled(this.deps.pkgDir, manifest)
-      return true
-    } catch {
-      return false
     }
   }
 
@@ -1215,6 +1195,11 @@ export class PluginUpdater {
       targetVersion = manifest.version
       if (version !== undefined && manifest.version !== version) throw new Error(`manifest offers ${manifest.version}, not ${version}`)
       if (compareVersions(manifest.version, previous) < 0) throw new Error(`installed ${previous} is newer than ${manifest.version}`)
+      /* Equal version is refused too. The only way a same-version manifest can
+         differ is that its files were re-signed, and honouring that made every
+         push to main a release in disguise (see status()). An owner who really
+         needs to replace bytes bumps the version. */
+      if (compareVersions(manifest.version, previous) === 0) throw new Error(`${manifest.version} is already installed; bump the version to publish a new build`)
 
       onProgress({ phase: 'download' })
       // `check` above only accepts signed manifests, but this guard is cheap and
@@ -1293,7 +1278,6 @@ export class PluginUpdater {
       }
       this.saveUpgradeState({ ...state, phase: 'complete', activated, restartRequired })
       if (restartRequired) restartRequiredVersions.set(this.deps.pkgDir, { version: manifest.version, epoch: this.deps.processEpoch })
-      this.latestContentDrift = false
       try { fs.rmSync(this.stageDir, { recursive: true, force: true }) } catch (error) { this.deps.log?.(`our-free-model: staging cleanup failed (${error?.message ?? error})`) }
       const record = { from: previous, to: manifest.version, at: Date.now(), ok: true, files: manifest.files.length, bytes: staged.bytes, backedUp, activated, restartRequired, reused: staged.reused }
       this.recordHistory(record)

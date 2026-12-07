@@ -9,12 +9,15 @@ const neutral = 'You are an AI assistant.'
 const answer = () => new Response('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-export async function verifyChannelCompatibility({ adapters, outletState }) {
+export async function verifyChannelCompatibility({ adapters, outletState, ctx }) {
   const { QoderAdapter } = await import('../vendor/channel-pack/src/qoder-adapter.ts')
   const { QoderEncryptedInfer, buildQoderInferPayload } = await import('../vendor/channel-pack/src/qoder-wasm.ts')
   const { QODER_CN } = await import('../vendor/channel-pack/src/qoder-product.ts')
   const { GeminiAdapter } = await import('../vendor/channel-pack/src/gemini-adapter.ts')
   const { compatibleHarnessPromptMessage } = await import('../vendor/channel-pack/src/harness-identity.ts')
+  const { TraeAdapter } = await import('../vendor/channel-pack/src/trae-adapter.ts')
+  const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
+  const { traeMaxModeFields } = await import('../vendor/channel-pack/src/trae.ts')
   const create = QoderEncryptedInfer.create
   const headersTimeout = process.env.DSH_QODER_HEADERS_TIMEOUT_MS
   const previousOutlet = { active: outletState.active, respond: outletState.respond }
@@ -132,6 +135,59 @@ export async function verifyChannelCompatibility({ adapters, outletState }) {
     })
     await assert.rejects(collect(disconnected.stream(options)), error => error.code === 'TRANSPORT')
     console.log('ok  #951: actual tool envelope works; provider errors stay distinct from transport and do not loop internally')
+
+    const catalogEvents = []
+    const emit = ctx.emit
+    ctx.emit = event => catalogEvents.push(event)
+    const pool = ctx.accountPool
+    await pool.addAccount({ id: 'auth-state-event-fixture', provider: 'trae', enabled: true, refreshable: true, nickname: 'fixture', credentialRef: 'UNUSED', createdAt: 1 })
+    try {
+      await pool.updateAccount('auth-state-event-fixture', { refreshable: false })
+      assert.deepEqual(catalogEvents, ['llm/adapters-updated'])
+      await pool.updateAccount('auth-state-event-fixture', { refreshable: false, expiresAt: 2 })
+      assert.equal(catalogEvents.length, 1)
+    } finally { await pool.removeAccount('auth-state-event-fixture'); ctx.emit = emit }
+    console.log('ok  #716: background refreshability changes announce catalog updates once')
+
+    for (const message of ['Error code: 413', 'EntryTooBig', 'Request Entity Too Large', 'Error code: 422 invalid body', 'Error code: 503 unavailable']) {
+      let requests = 0, refreshes = 0, rotations = 0
+      const trae = new TraeAdapter({ credentialRef: 'FIXTURE',
+        resolveCredential: async () => ({ access_token: 'fixture', machine_id: 'fixture', device_id: 'fixture', uid: 'fixture', refresh_token: '' }), refresh: async () => { refreshes++ },
+        accountPool: { findAccountIdByCredential: async () => 'fixture', getAvailableAccount: async () => { rotations++; return undefined } },
+        fetchImpl: async () => {
+          requests++
+          return new Response(`event: error\ndata: ${JSON.stringify({ code: 3003, message })}\n\n`)
+        },
+      })
+      await assert.rejects(collect(trae.stream({ provider: 'trae', model: 'glm-5', messages: [text('user', 'hello')] })), error =>
+        error.code === (message.includes('503') ? 'SERVER' : 'INVALID_REQUEST'))
+      assert.equal(requests, 1)
+      assert.equal(refreshes, 0)
+      assert.equal(rotations, 0)
+    }
+    for (const maxMode of [false, true]) {
+      let sent
+      const model = { id: 'fixture', name: 'fixture', contextWindow: 1_000_000, maxContextWindow: 1_000_000, maxMode: true, maxModeOutputTokens: 384000, maxOutputTokens: 64000 }
+      const trae = new TraeAdapter({ credentialRef: 'FIXTURE', product: { ...TRAE, maxMode },
+        resolveCredential: async () => ({ access_token: 'fixture', machine_id: 'fixture', device_id: 'fixture', uid: 'fixture', refresh_token: '' }), refresh: async () => {}, fetchRemoteModels: async () => [model],
+        fetchImpl: async (_url, init) => { sent = JSON.parse(init.body); return new Response('event: done\ndata: {"finish_reason":"stop"}\n\n') },
+      })
+      const resolved = await trae.resolveModel('trae', 'fixture')
+      assert.equal(resolved.context.contextWindow, 200000)
+      assert.equal(resolved.defaultMaxTokens, 32000)
+      await collect(trae.stream({ provider: 'trae', model: 'fixture', messages: [text('user', 'hello')], maxTokens: 500 }))
+      assert.equal(sent.context_window_size, 200000)
+      assert.equal(sent.max_tokens, 500)
+      assert.equal(sent.prompt_max_tokens + sent.max_tokens, sent.context_window_size)
+    }
+    const maxFields = traeMaxModeFields(1_000_000, 384000)
+    assert.equal(maxFields.context_window_size, 200000)
+    assert.equal(maxFields.prompt_max_tokens, 168000)
+    assert.equal(maxFields.max_tokens, 32000)
+    const narrowFields = traeMaxModeFields(16000, 384000)
+    assert.equal(narrowFields.prompt_max_tokens + narrowFields.max_tokens, 16000)
+    assert.equal(narrowFields.max_tokens, 16000)
+    console.log('ok  #1055: TRAE embedded 413/EntryTooBig never rotate; 200K budgets reach metadata and wire')
 
     process.env.DSH_QODER_HEADERS_TIMEOUT_MS = '20'
     const make = fetchImpl => new QoderAdapter({ credentialRef: 'FIXTURE', resolveCredential: async () => credential,

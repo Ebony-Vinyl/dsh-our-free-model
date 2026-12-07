@@ -6,6 +6,7 @@ import { Sidebar, Topbar, pageIdsFor, FEEDBACK_ENABLED } from './components/shel
 import { Overview } from './components/overview'
 import { Connection } from './connection'
 import { t, getLocale as locale, switchLocale } from './i18n.mjs'
+import { managementTransport } from './management-transport'
 import { Agents } from './agents'
 import { Providers } from './providers'
 import { NativeAccounts } from './native'
@@ -71,7 +72,15 @@ function App() {
   const [disclaimerOpen, setDisclaimerOpen] = useState(false)
   const generation = useRef(0), loading = useRef<Promise<void> | undefined>(undefined), authenticated = useRef(false), settingsRevision = useRef(0)
   const enterLogin = (reason = '') => { generation.current++; loading.current = undefined; authenticated.current = false; setSnapshot(undefined); setVisited([]); setPage('overview'); setError(reason); setNotice(''); setMode('login') }
-  const request: Request = async (path, body, timeoutMs = 10000, signal) => { const current = generation.current; const response = await fetch(API + path, { method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', cache: 'no-store', headers: { ...body === undefined ? {} : { 'content-type': 'application/json' }, 'x-ofm-lang': locale() }, body: body === undefined ? undefined : JSON.stringify(body), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) }); const value = await response.json(); if (!response.ok) { const reason = Object.assign(new Error(value.error ?? t.format('err.requestFailedStatus', { status: response.status })), { status: response.status }); if (current === generation.current && response.status === 401 && path !== '/session') enterLogin(reason.message); throw reason } if (current !== generation.current) throw new Error(t('err.sessionChanged')); return value }
+  const request: Request = async <T,>(path: string, body?: unknown, timeoutMs = 10000, signal?: AbortSignal) => {
+    const current = generation.current
+    const value = await managementTransport<T>(API + path, {
+      body, timeoutMs, signal, locale: locale(), t, signOutOn401: path !== '/session',
+      onUnauthorized: reason => { if (current === generation.current) enterLogin(reason.message) },
+    })
+    if (current !== generation.current) throw new Error(t('err.sessionChanged'))
+    return value
+  }
   const loadData = async () => { if (loading.current) return loading.current; const current = generation.current, revision = settingsRevision.current; const pending = Promise.all([request('/summary'), request('/stats')]).then(([summary, stats]) => { if (current !== generation.current) return; setSnapshot(previous => ({ summary: revision !== settingsRevision.current && previous ? { ...summary, settings: previous.summary.settings } : summary, stats })); authenticated.current = true; setMode('ready'); setError('') }).finally(() => { if (loading.current === pending) loading.current = undefined }); loading.current = pending; return pending }
   const host = useMemo<Host>(() => ({ navigate: next => { if (pageIds.includes(next)) { setPage(next); setVisited(previous => previous.includes(next) ? previous : [...previous, next]); setError(''); setNotice('') } }, refresh: async () => { await loadData() }, copy: async value => { await navigator.clipboard.writeText(value); setNotice(t('notice.copied')) }, getApiKey: async () => (await request<{ key: string }>('/key')).key, rotateKey: async () => (await request<{ key: string }>('/key/rotate', { confirm: true })).key, logout: async () => { await request('/logout', {}); enterLogin(t('notice.signedOut')) }, error: reason => setError(messageOf(reason)), testModel: (model, signal) => request('/models/test', { model }, 330000, signal), refreshModels: async (probe, signal) => { await request('/models/refresh', { probe }, 300000, signal); if (!signal.aborted) await loadData() }, saveSettings: async (settings: Partial<ServiceSettings>) => { const value = await request<{ settings: ServiceSettings }>('/settings', settings); settingsRevision.current++; setSnapshot(previous => previous ? { ...previous, summary: { ...previous.summary, settings: value.settings } } : previous); return value.settings }, clearLaneExits: async () => { const value = await request<{ exits: number }>('/lane/clear', {}); return Number(value?.exits) || 0 }, request: (path, body, timeoutMs) => request(path, body, timeoutMs) }), [pageIds])
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }) }, [page])

@@ -6,7 +6,7 @@ import http from 'node:http'
 import { once } from 'node:events'
 import { createSubscriptions } from '../src/subscriptions.js'
 import { createSubscriptionRuntime } from '../src/subscription-completion.js'
-import { STATS_INITIAL } from '../src/store.js'
+import { STATS_INITIAL, recordUsage } from '../src/store.js'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-subscription-completion-'))
 let checks = 0
@@ -602,7 +602,59 @@ try {
     assert.equal(bucket.calls, 1)
     assert.equal(bucket.input, 10)
     assert.equal(bucket.output, 3)
+    assert.equal(bucket.unknownTokenCalls, 0)
     assertClean(state)
+  })
+  await check('subscription usage distinguishes missing, known zero and measured tokens in records and stats', async () => {
+    const records = []
+    const responses = [
+      sse([{ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 0, completion_tokens: 0 } }]),
+      sse([{ choices: [{ delta: { content: 'unmetered success' } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }]),
+      sse([{ choices: [{ delta: { content: 'unmetered partial' } }] }]),
+      sse(chatEvents()),
+    ]
+    const { runtime, model } = setup('api', {
+      stats: { recordUsage: record => records.push(record), recordTurn() {} },
+      fetchImpl: async () => responses.shift(),
+    })
+    await runtime.complete(request(model))
+    await runtime.complete(request(model))
+    await assert.rejects(runtime.complete(request(model)), errorCode('TRUNCATED_STREAM'))
+    await runtime.complete(request(model))
+
+    assert.equal(records.length, 4)
+    for (const index of [0, 3]) {
+      assert.equal(Object.hasOwn(records[index], 'noUsage'), false, 'present usage keeps the existing record shape')
+      assert.equal(records[index].ok, true)
+    }
+    for (const index of [1, 2]) {
+      assert.equal(records[index].noUsage, true, 'calls without usage are explicitly unknown')
+      assert.equal(records[index].input, 0)
+      assert.equal(records[index].output, 0)
+    }
+    assert.equal(records[0].input, 0)
+    assert.equal(records[0].output, 0)
+    assert.equal(records[1].ok, true)
+    assert.equal(records[2].ok, false)
+    assert.equal(records[3].input, 10)
+    assert.equal(records[3].output, 3)
+
+    let state = structuredClone(STATS_INITIAL)
+    const stats = { edit: mutate => { state = mutate(state) } }
+    const unknownCalls = [0, 1, 2, 2]
+    for (const [index, record] of records.entries()) {
+      recordUsage(stats, record)
+      const day = Object.values(state.days)[0]
+      const bucket = day.models[model]
+      assert.equal(bucket.calls, index + 1)
+      assert.equal(bucket.failed, index < 2 ? 0 : 1)
+      assert.equal(bucket.unknownTokenCalls, unknownCalls[index])
+      assert.equal(bucket.input, index === 3 ? 10 : 0)
+      assert.equal(bucket.output, index === 3 ? 3 : 0)
+      assert.equal(day.total, index === 3 ? 13 : 0)
+      assert.equal(Object.hasOwn(state.samples[index], 'noUsage'), index === 1 || index === 2)
+    }
+    assertClean({ records, state })
   })
   await check('subscription credential resolution timeouts keep their sanitized status', async () => {
     const runtime = createSubscriptionRuntime({

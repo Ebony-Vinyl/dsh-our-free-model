@@ -3,12 +3,13 @@ import { providers } from 'ofm-provider-list'
 import { Activity, ArrowRight, ArrowUpRight, Boxes, Check, CircleCheck, Copy, Handshake, Layers3, Network, RefreshCw, Terminal, Zap } from 'lucide-react'
 import { Badge, Button, Card } from './ui'
 import { t, numLocale } from '../i18n.mjs'
+import { formatNumber, formatCompact } from '../format.mjs'
 import '../usage.css'
 import { useCountUp, useReveal, useSpotlight, useTilt } from '../motion/hooks'
 import type { Host, Snapshot } from '../types'
 
-const number = (value: number) => new Intl.NumberFormat(numLocale()).format(value)
-const compact = (value: number) => value >= 1e6 ? `${(value / 1e6).toFixed(1)}M` : value >= 1e3 ? `${(value / 1e3).toFixed(1)}K` : number(value)
+const number = (value: number) => formatNumber(value, numLocale())
+const compact = (value: number) => formatCompact(value, numLocale(), { trimTrailingZero: false })
 
 /** 把一串数字压成一条通栏趋势带（viewBox 宽 100 高 26，preserveAspectRatio=none 拉伸）。 */
 function sparkGeometry(values: number[]): { line: string; area: string } | undefined {

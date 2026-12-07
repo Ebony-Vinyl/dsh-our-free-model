@@ -1,5 +1,12 @@
 # Project Workflow
 
+## Architecture governance
+
+- 新实现前先读 [架构治理入口](docs/architecture-governance/README.md) 的「做什么用哪个」、[任务池](docs/architecture-governance/TASK_POOL.md) 与 [ADR](docs/architecture-governance/adr/)；协议域和源码所有权以该目录为准。
+- 名称相似的 canonical/semver/state 实现不得直接合并，先证明契约等价并记录迁移决定。
+- 同一语义只保留一份权威实现；迁移完成后删除旧实现，或在该目录登记保留原因。
+- 生成物（`client.js`、`src/core.js`、`src/token-saver.js`、`src/plugin-platform/dist/**`、`packages/standalone/web/**`、`packages/standalone/channels/business.mjs`）只允许由生成器重建，并必须存在 `--check` 门。
+
 ## Task scope and code-backed status
 
 - 先按当前用户指示区分文档整理、产品实现与发布。历史实施授权、计划中的下一步及可复制提示词不自动将本轮文档整理扩大为业务开发；文档整理完成可以结项，但不表示产品交付完成。用户要求继续开发时，接续已有实现，不把历史“仅规划”当永久禁令。

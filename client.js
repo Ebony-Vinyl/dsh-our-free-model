@@ -1,3 +1,4 @@
+// GENERATED from client/parts.json; edit client/src/ and run node scripts/build-client.mjs.
 /**
  * Our Free Model — browser half.
  *
@@ -14,7 +15,7 @@
  * rather than a typed Remote binding, because those routes are served by the same
  * host process on every kernel line this plugin targets.
  *
- * Hand-written ModuleLoader bundle: no build step, no dependency beyond the
+ * Generated ModuleLoader bundle: no runtime dependency beyond the
  * `react` the shell already provides. All colour comes from theme variables so
  * the page survives a scheme switch.
  */
@@ -77,8 +78,6 @@ window.__ModuleLoader__.load({
         'tag.longOutputTitle': '单次最长输出 ≥ 64K：适合整文件重写与长文生成。',
         'tag.thinkingLevels': '多档思考',
         'tag.thinkingLevelsTitle': '声明了 4 档以上思考强度，可以在延迟与深度之间按请求切换。',
-        'tag.fast': '快',
-        'tag.fastTitle': '实测首字与吞吐明显优于同类。',
         'tag.eac': 'EAC',
         'tag.eacTitle': '走 EAC 协付车道。',
         'tag.capabilities': '擅长',
@@ -150,6 +149,10 @@ window.__ModuleLoader__.load({
         'eac.cancelFailed': '无法确认取消登录，请稍后重试。',
         'eac.pillUnverified': '暂时无法核验',
         'eac.intro': 'EAC 渠道的对话在服务器侧校验授权：用 GitHub 登录，并给 {repo} 点一个 Star，即可解锁。登录在浏览器里完成，无需复制粘贴；取消 Star 后授权会自动失效。',
+        'eac.requestBodyNotice': '使用 EAC 协付渠道时，整形后的完整请求体会发送到 EAC 网关，包含提示词、上下文、工具结果与附件。网关运营方可以看到请求正文；其留存、训练使用和删除政策仍待运营方说明。',
+        'eac.requestBodyAck': '我理解 EAC 会看到请求正文',
+        'eac.requestBodyRecorded': '已在此浏览器记录知悉；此记录不会发送到网关。',
+        'eac.requestBodySaveFailed': '浏览器无法保存知悉记录，可稍后重试。',
         'eac.login': '使用 GitHub 登录',
         'eac.starting': '正在打开浏览器…',
         'eac.waiting': '已打开浏览器授权页；若没有自动打开，请手动访问下面的地址完成授权。完成后本页会自动确认。',
@@ -448,6 +451,16 @@ window.__ModuleLoader__.load({
         'nav.tab.eac': 'EAC 模型',
         'nav.tab.channels': 'EAC router',
         'nav.tab.picks': '推荐项目',
+        'nav.group.models': '模型',
+        'nav.group.channels': '渠道',
+        'nav.group.tuning': '调优',
+        'nav.group.ops': '运维',
+        'nav.group.about': '关于',
+        'nav.menu': '导航',
+        'nav.cmdPlaceholder': '搜索页面或分组…',
+        'nav.cmdEmpty': '没有匹配的页面',
+        'nav.cmdHint': '↑↓ 选择 · ↵ 跳转 · Esc 关闭',
+        'nav.cmdOpen': '快捷跳转',
         'star.cta': '点个 Star',
         'star.title': '在 GitHub 上给本仓库点 Star',
         'picks.title': '推荐项目',
@@ -533,6 +546,7 @@ window.__ModuleLoader__.load({
         'ext.tabSecurity': '安全',
         'ext.install': '安装',
         'ext.installing': '安装中…',
+        'ext.installingFor': '安装中… {n} 秒',
         'ext.installed': '已安装',
         'ext.update': '更新',
         'ext.updateAvailable': '有更新',
@@ -575,6 +589,8 @@ window.__ModuleLoader__.load({
         'ext.updateCount': '{n} 个可更新',
         'ext.modelCount': '模型 {n}',
         'ext.requiresHost': '需宿主 ≥ {v}',
+        'ext.nativeInstallPending': '原生包安装通道启动中，本页会自动刷新',
+        'ext.nativeStoreUnavailable': '原生安装库不可用（{code}）',
         'ext.selfTest': '自检',
         'ext.selfTestOk': '自检通过',
         'ext.selfTestFail': '自检失败',
@@ -724,6 +740,8 @@ window.__ModuleLoader__.load({
         'chan.model.snapshot': '模型来源：静态目录快照（{date}）。模型、倍率及免费状态可能已过期，仅供参考，不代表当前价格或实际扣费。',
         'chan.model.refreshUnavailable': '远端目录刷新暂不可用：尚无已验证且获授权的目录请求契约。刷新账号、余额或签到不会更新此快照。请在 Qoder 官方客户端核对当前模型和价格。',
         'chan.model.snapshotPrice': '快照参考：{name}',
+        'chan.model.live': '模型来源：官方实时目录（{time} 拉取）。模型与倍率仅代表该次目录下发时刻，仅供参考，不代表当前价格或实际扣费。',
+        'chan.model.liveNote': '目录已通过官方 models.list 实时接口刷新；重新打开模型页会按需更新。',
         'chan.error': '操作失败：{reason}',
         'chan.confirm.delete': '移除账号 {name}？该账号的凭据会一并删除。',
         'chan.rpc.unavailable': '宿主未提供 connection 服务，渠道操作暂不可用。',
@@ -806,6 +824,7 @@ window.__ModuleLoader__.load({
         'gw.portNote': '端口可用环境变量 DSH_OPENAI_GATEWAY_PORT 调整。',
         'gw.relayTitle': '局域网转发（本插件中继）',
         'gw.relayHint': '把网关再暴露到一个可选的地址与端口：调用方用下面的中继密钥，网关自身只监听本机。',
+        'gw.relayUnavailable': '当前宿主没有提供转发接口（/chan-gateway），局域网转发暂不可配置。',
         'gw.relaySwitch': '启用局域网转发',
         'gw.relayBind': '监听地址',
         'gw.bindLocal': '仅本机（127.0.0.1）',
@@ -1191,8 +1210,6 @@ window.__ModuleLoader__.load({
         'tag.longOutputTitle': 'A per-call output ceiling of 64K or more: suits whole-file rewrites and long-form generation.',
         'tag.thinkingLevels': 'Multi-level thinking',
         'tag.thinkingLevelsTitle': 'Declares four or more thinking levels, so a request can trade latency for depth.',
-        'tag.fast': 'Fast',
-        'tag.fastTitle': 'Measured time-to-first-token and throughput are clearly better than its peers.',
         'tag.eac': 'EAC',
         'tag.eacTitle': 'Served through the EAC co-paid lane.',
         'tag.capabilities': 'Good at',
@@ -1320,6 +1337,10 @@ window.__ModuleLoader__.load({
         'eac.cancelFailed': 'Could not confirm cancellation. Please try again.',
         'eac.pillUnverified': 'Temporarily unable to verify',
         'eac.intro': 'EAC turns are checked server-side: sign in with GitHub and star {repo} to unlock them. The browser does the work — nothing to paste — and removing the star revokes access automatically.',
+        'eac.requestBodyNotice': 'The EAC shared lane sends the complete shaped request body to the EAC gateway, including prompts, context, tool results and attachments. The gateway operator can see the request body. Its retention, training-use and deletion policies still require an operator statement.',
+        'eac.requestBodyAck': 'I understand EAC can see the request body',
+        'eac.requestBodyRecorded': 'Acknowledged in this browser. This record is not sent to the gateway.',
+        'eac.requestBodySaveFailed': 'This browser could not save the acknowledgement. Please retry later.',
         'eac.login': 'Sign in with GitHub',
         'eac.starting': 'Opening the browser…',
         'eac.waiting': 'The authorization page is open; if the browser did not come up, visit the address below to finish. This page confirms automatically.',
@@ -1562,6 +1583,16 @@ window.__ModuleLoader__.load({
         'nav.tab.eac': 'EAC models',
         'nav.tab.channels': 'EAC router',
         'nav.tab.picks': 'Picks',
+        'nav.group.models': 'Models',
+        'nav.group.channels': 'Channels',
+        'nav.group.tuning': 'Tuning',
+        'nav.group.ops': 'Operations',
+        'nav.group.about': 'About',
+        'nav.menu': 'Navigation',
+        'nav.cmdPlaceholder': 'Jump to a page or group…',
+        'nav.cmdEmpty': 'No matching page',
+        'nav.cmdHint': '↑↓ Select · ↵ Open · Esc Close',
+        'nav.cmdOpen': 'Quick jump',
         'star.cta': 'Star',
         'star.title': 'Star this repository on GitHub',
         'picks.title': 'Recommended projects',
@@ -1646,6 +1677,7 @@ window.__ModuleLoader__.load({
         'ext.tabSecurity': 'Safety',
         'ext.install': 'Install',
         'ext.installing': 'Installing…',
+        'ext.installingFor': 'Installing… {n}s',
         'ext.installed': 'Installed',
         'ext.update': 'Update',
         'ext.updateAvailable': 'Update ready',
@@ -1688,6 +1720,8 @@ window.__ModuleLoader__.load({
         'ext.updateCount': '{n} update(s) ready',
         'ext.modelCount': '{n} models',
         'ext.requiresHost': 'needs host ≥ {v}',
+        'ext.nativeInstallPending': 'The native install store is still starting — this page refreshes on its own',
+        'ext.nativeStoreUnavailable': 'Native install store unavailable ({code})',
         'ext.selfTest': 'Self-test',
         'ext.selfTestOk': 'Self-test passed',
         'ext.selfTestFail': 'Self-test failed',
@@ -1837,6 +1871,8 @@ window.__ModuleLoader__.load({
         'chan.model.snapshot': 'Model source: static catalog snapshot ({date}). Models, multipliers and free status may be outdated; reference only, not current prices or actual charges.',
         'chan.model.refreshUnavailable': 'Remote catalog refresh is unavailable: a verified, authorized catalog request contract is missing. Refreshing accounts, balances or check-in does not update this snapshot. Check current models and prices in the official Qoder client.',
         'chan.model.snapshotPrice': 'Snapshot reference: {name}',
+        'chan.model.live': 'Model source: live official catalog (fetched {time}). Models and multipliers reflect that fetch only; reference only, not current prices or actual charges.',
+        'chan.model.liveNote': 'The catalog was refreshed from the official models.list endpoint; reopening the model tab refreshes it as needed.',
         'chan.error': 'Action failed: {reason}',
         'chan.confirm.delete': 'Remove account {name}? Its credential is deleted with it.',
         'chan.rpc.unavailable': 'This host exposes no connection service, so channel actions are unavailable.',
@@ -1919,6 +1955,7 @@ window.__ModuleLoader__.load({
         'gw.portNote': 'The port can be moved with the DSH_OPENAI_GATEWAY_PORT environment variable.',
         'gw.relayTitle': 'LAN relay (this plugin\'s)',
         'gw.relayHint': 'Re-expose the gateway on an address and port you choose: callers use the relay key below, and the gateway itself stays on the loopback.',
+        'gw.relayUnavailable': 'This host does not expose the relay route (/chan-gateway), so the LAN relay cannot be configured here.',
         'gw.relaySwitch': 'Enable LAN relay',
         'gw.relayBind': 'Bind address',
         'gw.bindLocal': 'This machine only (127.0.0.1)',
@@ -2431,6 +2468,10 @@ window.__ModuleLoader__.load({
         'eac.cancelFailed': 'Не удалось подтвердить отмену. Попробуйте ещё раз.',
         'eac.pillUnverified': 'шлюз недоступен',
         'eac.intro': 'Запросы EAC проверяются на сервере: чтобы их разблокировать, войдите через GitHub и поставьте звезду {repo}. Всё делает браузер — ничего вставлять не нужно; снятие звезды автоматически отзывает доступ.',
+        'eac.requestBodyNotice': 'Канал EAC с совместной оплатой отправляет в шлюз EAC полное тело запроса после обработки, включая промпты, контекст, результаты инструментов и вложения. Оператор шлюза может видеть тело запроса. Его правила хранения, использования для обучения и удаления данных ещё требуют разъяснения со стороны оператора.',
+        'eac.requestBodyAck': 'Я понимаю, что EAC видит тело запроса',
+        'eac.requestBodyRecorded': 'Подтверждение сохранено в этом браузере. Эта запись не отправляется в шлюз.',
+        'eac.requestBodySaveFailed': 'Браузер не смог сохранить подтверждение. Попробуйте позже.',
         'eac.login': 'Войти через GitHub',
         'eac.starting': 'Открываем браузер…',
         'eac.waiting': 'Страница авторизации открыта; если браузер не открылся, перейдите по адресу ниже, чтобы завершить. Эта страница подтвердит всё автоматически.',
@@ -2527,6 +2568,42 @@ window.__ModuleLoader__.load({
         'visibility.unlisted': 'Модели вне списка',
         'visibility.groupHidden': 'Эта группа скрыта. Сначала нужно выключить переключатель группы выше.',
         'visibility.hint': 'Скрытие влияет только на выбор модели и список в шлюзе. Существующие сессии продолжат работать; вернуть видимость можно здесь.',
+        'visibility.policyTitle': 'Массовая настройка видимости',
+        'visibility.policySummary': 'Скрыто каналов: {hidden}; в режиме белого списка показываются только выбранные модели.',
+        'visibility.blocklist': 'Показывать всё, кроме скрытого',
+        'visibility.allowlist': 'Показывать только выбранные модели',
+        'visibility.allowlistConfirm': 'Добавить в белый список все видимые сейчас модели ({n})? Новые найденные модели останутся скрытыми, пока вы не выберете их в карточках.',
+        'visibility.allowlistOn': 'Белый список включён. В него добавлены все видимые сейчас модели ({n}).',
+        'visibility.allowlistLimit': 'В текущем каталоге больше 1000 записей, поэтому безопасно создать полный белый список нельзя. Сначала скройте часть каналов, чтобы сократить список.',
+        'visibility.onlyLane': 'Только этот канал',
+        'visibility.onlyLaneConfirm': 'Показать только модели канала «{lane}» ({n}) и скрыть остальные каналы? Модели, скрытые по отдельности, останутся скрытыми.',
+        'visibility.hideLane': 'Скрыть этот канал',
+        'visibility.showLane': 'Показать этот канал',
+        'visibility.laneHidden': 'Скрыто вместе с каналом',
+        'visibility.notSelected': 'Нет в белом списке',
+        'visibility.selectedBlocked': 'Модель добавлена в белый список, но всё ещё скрыта отдельным или групповым правилом.',
+        'visibility.lane.free': 'Без входа · бесплатно',
+        'visibility.lane.kilo': 'Kilo',
+        'visibility.lane.eac': 'EAC',
+        'visibility.lane.aggregate': 'Агрегаторы',
+        'visibility.lane.subscription': 'Подписки',
+        'visibility.lane.combo': 'Цепочки',
+        'visibility.lane.account': 'Аккаунты каналов',
+        'visibility.lane.extension': 'Расширения',
+        'effect.live': 'Сразу',
+        'effect.live.hint': 'После сохранения каталог и список выбора моделей обновляются сразу.',
+        'effect.nextRequest': 'Со следующего запроса',
+        'effect.nextRequest.hint': 'Новое значение применяется со следующей генерации или проверки; уже выполняющиеся запросы используют прежнее.',
+        'effect.nextCycle': 'Со следующего цикла',
+        'effect.nextCycle.hint': 'Действующий таймер прочитает новое значение при следующем запуске.',
+        'effect.reconnect': 'Нужно переподключение',
+        'effect.reconnect.hint': 'После сохранения сервер прослушивания перезапускается; подключённым клиентам может потребоваться переподключение.',
+        'effect.nextConnection': 'Для новых соединений',
+        'effect.nextConnection.hint': 'Новые соединения используют новый маршрут; уже открытые потоки не переносятся.',
+        'effect.futureAction': 'Для следующих действий',
+        'effect.futureAction.hint': 'Влияет на последующие установки, проверки и автоматические действия; уже запущенное продолжает работать без изменений.',
+        'effect.hostDefined': 'Зависит от хоста',
+        'effect.hostDefined.hint': 'Хост сообщает, можно ли применить обновление без перезапуска или нужен перезапуск; следуйте текущей подсказке.',
         'routing.capacity': 'Пересечение возможностей цепочки',
         'routing.capacityUnavailable': 'Не удалось загрузить возможности цепочки. Повторите попытку.',
         'pref.interval': 'Интервал автообновления (мин)',
@@ -2633,6 +2710,16 @@ window.__ModuleLoader__.load({
         'toast.annTitle': 'Новое объявление',
         'toast.updateTitle': 'Доступно обновление плагина',
         'toast.updateBody': 'Вышла версия {latest} (установлена {current}). Обновление — на странице настроек.',
+        'nav.menu': 'Разделы',
+        'nav.cmdPlaceholder': 'Поиск страницы или раздела…',
+        'nav.cmdEmpty': 'Ничего не найдено',
+        'nav.cmdHint': '↑↓ Выбор · ↵ Открыть · Esc Закрыть',
+        'nav.cmdOpen': 'Быстрый переход',
+        'nav.group.models': 'Модели',
+        'nav.group.channels': 'Каналы',
+        'nav.group.tuning': 'Настройка',
+        'nav.group.ops': 'Эксплуатация',
+        'nav.group.about': 'О плагине',
         'nav.tab.free': 'Бесплатные модели',
         'nav.tab.eac': 'Модели EAC',
         'nav.tab.channels': 'Каналы EAC',
@@ -2721,6 +2808,7 @@ window.__ModuleLoader__.load({
         'ext.tabSecurity': 'Безопасность',
         'ext.install': 'Установить',
         'ext.installing': 'Установка…',
+        'ext.installingFor': 'Установка… {n} с',
         'ext.installed': 'Установлено',
         'ext.update': 'Обновить',
         'ext.updateAvailable': 'Доступно обновление',
@@ -2763,6 +2851,8 @@ window.__ModuleLoader__.load({
         'ext.updateCount': '{n} обновлений готово',
         'ext.modelCount': '{n} моделей',
         'ext.requiresHost': 'требуется хост ≥ {v}',
+        'ext.nativeInstallPending': 'Хранилище нативных установок запускается — страница обновится сама',
+        'ext.nativeStoreUnavailable': 'Хранилище нативных установок недоступно ({code})',
         'ext.selfTest': 'Самопроверка',
         'ext.selfTestOk': 'Самопроверка пройдена',
         'ext.selfTestFail': 'Самопроверка не пройдена',
@@ -2912,6 +3002,8 @@ window.__ModuleLoader__.load({
         'chan.model.snapshot': 'Источник моделей: статический снимок каталога ({date}). Модели, множители и бесплатный статус могли устареть — это справка, а не текущие цены и не фактические списания.',
         'chan.model.refreshUnavailable': 'Удалённое обновление каталога недоступно: нет проверенного и разрешённого контракта запроса каталога. Обновление аккаунтов, балансов и отметок этот снимок не меняет. Актуальные модели и цены смотрите в официальном клиенте Qoder.',
         'chan.model.snapshotPrice': 'Справка из снимка: {name}',
+        'chan.model.live': 'Источник моделей: актуальный официальный каталог (получен {time}). Модели и множители отражают только момент загрузки каталога; это справка, а не текущие цены или фактические списания.',
+        'chan.model.liveNote': 'Каталог обновлён через официальный интерфейс models.list; при повторном открытии вкладки моделей он обновится по мере необходимости.',
         'chan.error': 'Действие не удалось: {reason}',
         'chan.confirm.delete': 'Удалить аккаунт {name}? Вместе с ним удалится его ключ доступа.',
         'chan.rpc.unavailable': 'Этот хост не предоставляет сервис подключений, поэтому действия с каналами недоступны.',
@@ -2994,6 +3086,7 @@ window.__ModuleLoader__.load({
         'gw.portNote': 'Порт можно изменить переменной окружения DSH_OPENAI_GATEWAY_PORT.',
         'gw.relayTitle': 'LAN-релей (этого плагина)',
         'gw.relayHint': 'Открыть шлюз заново на выбранном адресе и порту: клиенты используют ключ релея ниже, а сам шлюз остаётся на loopback.',
+        'gw.relayUnavailable': 'Этот хост не предоставляет маршрут релея (/chan-gateway), поэтому LAN-релей здесь настроить нельзя.',
         'gw.relaySwitch': 'Включить LAN-релей',
         'gw.relayBind': 'Адрес привязки',
         'gw.bindLocal': 'Только эта машина (127.0.0.1)',
@@ -3032,6 +3125,56 @@ window.__ModuleLoader__.load({
         'engine.close': 'Свернуть рабочую область',
         'engine.tools': 'Инструменты',
         'engine.settings': 'Настройки рабочей области',
+        'engine.optional': 'Дополнительная рабочая область',
+        'engine.optionalHint': 'Magpie устанавливается отдельно по желанию. Встроенные каналы OFM и рынок расширений остаются доступны, если Magpie не установлен, отключён или удалён.',
+        'nativePages.title': 'Настройки встроенных расширений',
+        'nativePages.hint': 'Страницы работают в изолированном фрейме и могут вызывать только операции, объявленные этим пакетом. Учётные данные остаются на хосте.',
+        'nativePages.loading': 'Загрузка страниц установленных расширений…',
+        'nativePages.empty': 'Нет доступных страниц встроенных расширений с разрешённым доступом.',
+        'nativePages.refresh': 'Обновить страницы расширений',
+        'nativePages.open': 'Открыть страницу настроек',
+        'nativePages.close': 'Закрыть страницу настроек',
+        'nativePages.connecting': 'Подключение изолированной страницы настроек…',
+        'nativePages.connected': 'Изолированная страница настроек подключена.',
+        'nativePages.expired': 'Срок разрешения на редактирование истёк. Откройте страницу настроек заново. Несохранённые изменения не отправляются автоматически.',
+        'nativePages.reopen': 'Открыть страницу настроек заново',
+        'engine.loading': 'Чтение состояния локальной рабочей области…',
+        'engine.status': 'Состояние рабочей области',
+        'engine.check': 'Проверить официальный стабильный выпуск',
+        'engine.checkHint': 'Проверка только получает сведения об официальном выпуске, без скачивания и запуска рабочей области.',
+        'engine.source': 'Официальный источник',
+        'engine.plan': 'План скачивания',
+        'engine.version': 'Версия',
+        'engine.platform': 'Платформа',
+        'engine.size': 'Объём скачивания по плану',
+        'engine.signaturePresent': 'В официальном выпуске указаны файлы контрольных сумм и подписи. Они будут проверены после скачивания; сейчас проверка ещё не выполнена.',
+        'engine.signatureMissing': 'В официальном выпуске нет полного файла контрольных сумм или подписи. Скачанные файлы нельзя запустить.',
+        'engine.confirmDownload': 'Подтвердить скачивание',
+        'engine.dismissPlan': 'Отменить план скачивания',
+        'engine.retryDownload': 'Повторить скачивание',
+        'engine.cancelOperation': 'Отменить текущую операцию',
+        'engine.downloaded': 'Скачано',
+        'engine.versions': 'Установленные версии',
+        'engine.noVersions': 'Рабочая область не установлена.',
+        'engine.enable': 'Запустить эту версию',
+        'engine.disable': 'Отключить рабочую область',
+        'engine.rollback': 'Откатиться к этой версии',
+        'engine.remove': 'Удалить версию',
+        'engine.removeHint': 'Удалить эту версию? По умолчанию данные её рабочей области сохраняются.',
+        'engine.purgeData': 'Также удалить данные рабочей области этой версии (необратимо)',
+        'engine.confirmRemove': 'Подтвердить удаление',
+        'engine.cancel': 'Отмена',
+        'engine.refreshStatus': 'Обновить состояние',
+        'engine.active': 'Текущая версия',
+        'engine.previous': 'Версия для отката',
+        'engine.trustVerified': 'Подпись проверена доверенным ключом',
+        'engine.trustMissing': 'На этом хосте не настроен проверенный официальный ключ подписи. Скачанные файлы не будут запущены.',
+        'engine.launcherMissing': 'На этом хосте не настроено проверенное средство запуска рабочей области, поэтому запустить её пока нельзя.',
+        'engine.notReady': 'Рабочая область не готова к запуску',
+        'engine.bytesOnly': 'Файлы установлены; рабочая область не запущена',
+        'engine.ready': 'Рабочая область запущена',
+        'engine.hostMissing': 'Этот хост не предоставляет интерфейс дополнительной рабочей области. Обновите OFM и попробуйте снова.',
+        'engine.requestFailed': 'Не удалось выполнить операцию с рабочей областью',
         'sub.title': 'Подписки',
         'sub.add': 'Импорт аккаунта',
         'sub.discover': 'Найти локальные аккаунты',
@@ -3081,10 +3224,6 @@ window.__ModuleLoader__.load({
         'sub.accounts': '{n} аккаунтов',
         'nav.tab.saver': 'Экономия токенов',
         'nav.tab.routing': 'Маршрутизация',
-        'nav.group.daily': 'Ежедневно',
-        'nav.group.lanes': 'Каналы моделей',
-        'nav.group.external': 'Внешние инструменты',
-        'nav.group.ops': 'Операции',
         'agg.title': 'Провайдеры-агрегаторы',
         'agg.sub': 'Сторонние провайдеры',
         'agg.registryCount': 'В реестре: {n}',
@@ -3172,6 +3311,20 @@ window.__ModuleLoader__.load({
         'saver.rtk': 'Сжатие вывода инструментов RTK',
         'saver.rtkWhat': 'Что сжимается: результаты инструментов — git diff / status / log, grep, find, ls, tree, логи сборки, нумерованные дампы файлов и повторяющиеся строки логов.',
         'saver.rtkSafety': 'Правила безопасности: результат с ошибкой не изменяется, небольшие тела не затрагиваются, а блок заменяется только когда новый текст непустой и строго короче — сжатый результат никогда не больше исходного.',
+        'saver.headroomTitle': 'Сжатие контекста (Headroom)',
+        'saver.headroomWhat': 'Передаёт всю историю диалога внешнему сервису headroom для перекодирования; адрес по умолчанию — http://localhost:8787. Этот сервис не входит в плагин, а функция по умолчанию выключена. Если сервис недоступен, не отвечает вовремя или возвращает некорректный результат, сжатие пропускается и запрос отправляется как есть; причина записывается в диагностику.',
+        'saver.headroom': 'Включить Headroom',
+        'saver.headroomTest': 'Проверить соединение',
+        'saver.headroomTesting': 'Проверка…',
+        'saver.headroomUntested': 'Нет соединения',
+        'saver.headroomOk': 'Подключено',
+        'saver.headroomFailed': 'Ошибка соединения',
+        'saver.headroomUrl': 'Адрес сервиса',
+        'saver.headroomUrlPlaceholder': 'http://localhost:8787',
+        'saver.headroomTimeout': 'Таймаут (мс)',
+        'saver.headroomUsers': 'Сжимать сообщения пользователя',
+        'saver.headroomUsersHint': 'Если включено, сообщения пользователя тоже сжимаются; по умолчанию сжимается только вывод инструментов.',
+        'saver.headroomProbed': 'Проверка завершена; результат указан в состоянии.',
         'saver.promptTitle': 'Формирование промпта',
         'saver.promptHint': 'Дописывает в системный промпт инструкцию по стилю ответа. Это единственный механизм сжатия, который может сократить выходные токены, потому что меняет то, что пишет модель.',
         'saver.caveman': 'Caveman',
@@ -3867,7 +4020,7 @@ window.__ModuleLoader__.load({
 /* hover：kinetic tension —— 位移压浅(-1px)，去掉外投影，靠边色提亮+高光增强传递"浮起" */
 .ofm_root .ofm_card:hover{
   transform: translateY(-1px) !important;
-  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 58%, var(--dsw-alias-border-l2)) !important;
+  border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 40%, var(--dsw-alias-border-l2)) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 11%), inset 0 -12px 24px -16px rgb(0 0 0 / 10%) !important;
 }
 
@@ -4182,7 +4335,7 @@ window.__ModuleLoader__.load({
 }
 .ofm_root .ofm_stat:hover,
 .ofm_root .ofm_kvc:hover{
-  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 38%, var(--dsw-alias-border-l1)) !important;
+  border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 30%, var(--dsw-alias-border-l1)) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 7%) !important;
   transform: translateY(-1px) !important;
 }
@@ -4332,7 +4485,6 @@ window.__ModuleLoader__.load({
 @media (prefers-reduced-motion:reduce){.ofm_recocard,.ofm_recostar,.ofm_recogo,.ofm_recochip,.ofm_recomark{animation:none;transition:border-color .12s ease,background .12s ease,box-shadow .12s ease,opacity .12s ease,color .12s ease}.ofm_recocard:hover,.ofm_recostar:hover,.ofm_recostar:active,.ofm_recogo:hover,.ofm_recochip:hover,.ofm_recocard:hover .ofm_recomark{transform:none}.ofm_recostar::after,.ofm_recostarring,.ofm_recoglow{display:none}}
 
 /* 装饰特效默认关闭；鱼缸独立保留。布局用的 transform 不受影响。 */
-.ofm_navtools{grid-column:2;grid-row:1;display:flex;align-items:center;justify-self:end;gap:12px;flex-wrap:wrap}
 .ofm_root[data-ofm-effects="off"]::before{content:none}
 .ofm_root[data-ofm-effects="off"],
 .ofm_root[data-ofm-effects="off"] :not(.ofm_tank):not(.ofm_tank *){
@@ -4387,7 +4539,7 @@ window.__ModuleLoader__.load({
 .ofm_engineicon:hover svg{transform:rotate(12deg)}
 .ofm_engineframe{display:block;width:100%;height:min(65dvh,clamp(420px,calc(100dvh - 340px),900px));border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);color-scheme:normal;animation:ofm_engineframe_in .4s ease}
 @keyframes ofm_engineframe_in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.ofm_engineempty{display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:34px 26px;border:1px dashed var(--dsw-alias-border-l2);border-radius:10px;animation:ofm_workspaceview_in .3s ease}
+.ofm_engineempty{display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:var(--ofm-s5) var(--ofm-s4);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--ofm-r-l);background:var(--dsw-alias-bg-layer-2);box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%);animation:ofm_workspaceview_in .3s ease}
 .ofm_enginestarting{display:inline-flex;align-items:center;gap:9px}
 .ofm_enginestarting::before{content:"";width:13px;height:13px;border-radius:50%;flex:none;border:2px solid color-mix(in srgb,var(--dsw-alias-state-business-primary) 32%,transparent);border-top-color:var(--dsw-alias-state-business-primary);animation:ofm_engine_spin .9s linear infinite}
 @keyframes ofm_engine_spin{to{transform:rotate(360deg)}}
@@ -4427,9 +4579,6 @@ window.__ModuleLoader__.load({
 .ofm_shell :is(input,textarea,select){max-width:100%}
 @media(max-width:420px){
  .ofm_shell .ofm_nav{gap:8px;padding:8px}
- .ofm_shell .ofm_navtools{gap:8px}
- .ofm_shell .ofm_navtools .ofm_switch span{display:none}
- .ofm_shell .ofm_navtools .ofm_starbtn{font-size:0;padding:6px;gap:0}
 }
 /* ── 扩展市场卡片与详情抽屉（2.8.1 新增页签，其余样式全部复用既有令牌） ── */
 .ofm_extcard{gap:10px;padding-left:17px}
@@ -4438,9 +4587,11 @@ window.__ModuleLoader__.load({
 .ofm_extcard.enhancement::before{background:linear-gradient(180deg,var(--dsw-alias-state-success-primary),color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,transparent))}
 .ofm_extcard:hover::before{opacity:1}
 .ofm_extgrid>.ofm_extcard{animation:ofmrisein .4s var(--ease-instrument) backwards;animation-delay:calc(var(--i,0)*45ms)}
-.ofm_extskel{position:relative;overflow:hidden;border-radius:13px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) 80%,transparent);min-height:150px;padding:13px;display:flex;flex-direction:column;gap:9px;justify-content:center;animation:ofmrisein .4s var(--ease-instrument) backwards;animation-delay:calc(var(--i,0)*45ms)}
+/* 骨架与真实卡片同高同节奏：加载完成时网格不跳动 */
+.ofm_extskel{position:relative;overflow:hidden;border-radius:13px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) 80%,transparent);min-height:172px;padding:16px 16px 14px 17px;display:flex;flex-direction:column;gap:9px;animation:ofmrisein .4s var(--ease-instrument) backwards;animation-delay:calc(var(--i,0)*45ms)}
 .ofm_extskel::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--dsw-alias-bg-layer-1) 55%,transparent) 50%,transparent 70%);transform:translateX(-100%);animation:ofm-skel-shine 1.8s ease-in-out infinite}
 .ofm_extskel i{display:block;height:11px;border-radius:6px;background:color-mix(in srgb,var(--dsw-alias-label-secondary) 14%,transparent);animation:ofmpulse 1.8s ease-in-out infinite}
+.ofm_extskel i:first-child{height:34px;width:34px !important;border-radius:10px}
 .ofm_extdetail{width:min(560px,92vw)}
 .ofm_extdetail:focus{outline:none}
 .ofm_extcard .ofm_id{white-space:normal;text-overflow:clip;line-height:1.5}
@@ -4451,7 +4602,8 @@ window.__ModuleLoader__.load({
 .ofm_extavatar.enhancement{background:linear-gradient(135deg,var(--dsw-alias-state-success-primary),color-mix(in srgb,var(--dsw-alias-state-success-primary) 55%,#000));box-shadow:inset 0 1px 0 rgb(255 255 255 / 22%),0 2px 6px color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,transparent)}
 .ofm_extcard:hover .ofm_extavatar{transform:scale(1.06)}
 .ofm_extcard .ofm_cardhead{gap:6px}
-.ofm_extblurb{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:0}
+/* 简介固定两行：等高网格里所有卡片的标签行落在同一水平线 */
+.ofm_extblurb{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:0;height:2.9em;font-size:11.5px;line-height:1.45}
 .ofm_extfoot{display:flex;gap:8px;align-items:center;padding-top:9px;margin-top:auto;border-top:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 72%,transparent)}
 .ofm_extfoot .ofm_btn+.ofm_btn,.ofm_extfoot .ofm_badge{margin-left:auto}
 /* 工具行：搜索框内嵌 / 快捷键角标 */
@@ -4459,8 +4611,15 @@ window.__ModuleLoader__.load({
 .ofm_extsearch{position:relative;display:inline-flex;align-items:center}
 .ofm_extsearch .ofm_input{padding-right:30px}
 .ofm_kbd{position:absolute;right:9px;pointer-events:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;line-height:1;padding:3px 6px;border-radius:6px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-1);box-shadow:inset 0 -1px 0 var(--dsw-alias-border-l1)}
-/* 空态与详情弹层 */
-.ofm_extempty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:34px 12px;border:1px dashed var(--dsw-alias-border-l2);border-radius:14px}
+/* 空态：与页面同语言的中性卡，不再是一圈虚线 */
+.ofm_extempty{
+  display:flex;flex-direction:column;align-items:center;gap:var(--ofm-s3);
+  padding:var(--ofm-s6) var(--ofm-s4);
+  border:1px solid var(--dsw-alias-border-l1);border-radius:var(--ofm-r-l);
+  background:var(--dsw-alias-bg-layer-2);
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%);
+}
+.ofm_extempty .ofm_note{margin:0;text-align:center;max-width:44ch}
 .ofm_extorigins{display:flex;flex-wrap:wrap;gap:6px}
 .ofm_extorigins code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;padding:3px 8px;border-radius:7px;border:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 74%,transparent);color:var(--dsw-alias-label-secondary)}
 .ofm_extdetail .ofm_anntitle{font-size:16.5px}
@@ -4515,6 +4674,906 @@ window.__ModuleLoader__.load({
 .ofm_fbseg:hover:not(:disabled){color:var(--dsw-alias-label-primary)}
 .ofm_fbseg:disabled{cursor:default;opacity:.6}
 .ofm_fbseg:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   黑白设计系统（2026-12-05 重做）
+   思路：层级靠「三层表面 + 描边 + 顶部内高光 + 投影」读出来，不靠彩色堆叠。
+   品牌蓝只出现在交互强调位（主按钮、选中态、链接、渠道卡顶线）；
+   状态色（绿/橙/红）只留给可用性徽章；其余走中性灰阶。
+   这里的规则写在样式表最末尾，是最后一条覆盖层：上面几千行历史样式
+   仍然生效，但凡与下述令牌冲突的，一律以这里为准。
+   ═══════════════════════════════════════════════════════════════════════ */
+.ofm_root{
+  /* 中性色阶：--ofm-ink 随宿主明暗翻转，--ofm-paper 永远是它的反面 */
+  --ofm-ink:var(--dsw-alias-label-primary);
+  --ofm-ink-2:var(--dsw-alias-label-secondary);
+  --ofm-ink-3:var(--dsw-alias-label-tertiary);
+  --ofm-paper:var(--dsw-alias-bg-layer-1);
+  --ofm-well:var(--dsw-alias-bg-layer-2);
+  --ofm-hair:var(--dsw-alias-border-l1);
+  --ofm-line:var(--dsw-alias-border-l2);
+  /* 状态色：只给可用性徽章 */
+  --ofm-ok:var(--dsw-alias-state-success-primary);
+  --ofm-warn:var(--dsw-alias-state-warning-primary,#f0a441);
+  --ofm-bad:var(--dsw-alias-state-error-primary);
+  /* 强调色：主按钮 / 选中态 / 链接。默认取宿主品牌蓝，宿主没给就退到中性墨色 */
+  --ofm-accent:var(--dsw-alias-state-business-primary,var(--dsw-alias-label-primary));
+  --ofm-accent-soft:color-mix(in srgb,var(--ofm-accent) 12%,transparent);
+  --ofm-accent-line:color-mix(in srgb,var(--ofm-accent) 42%,transparent);
+  /* 间距与圆角节奏：4 的倍数，卡片内边距全站统一 */
+  --ofm-s1:4px;--ofm-s2:8px;--ofm-s3:12px;--ofm-s4:16px;--ofm-s5:20px;--ofm-s6:24px;
+  --ofm-r-s:8px;--ofm-r-m:12px;--ofm-r-l:16px;--ofm-r-xl:20px;
+  /* 动效：进场快、收场慢；位移只用 1–2px，靠缓动曲线给质感 */
+  --ofm-out:cubic-bezier(.16,1,.3,1);
+  --ofm-spring:cubic-bezier(.34,1.4,.4,1);
+  --ofm-t-fast:140ms;--ofm-t:220ms;--ofm-t-slow:320ms;
+  /* 三档投影：贴地 / 悬停升起 / 浮层。带一点品牌色偏，暗色下也不发灰 */
+  --ofm-shadow-1:0 1px 2px rgb(0 0 0 / 6%),0 2px 6px -2px color-mix(in srgb,var(--ofm-accent) 10%,transparent);
+  --ofm-shadow-2:0 10px 28px -14px rgb(0 0 0 / 26%),0 2px 6px -2px color-mix(in srgb,var(--ofm-accent) 16%,transparent);
+  --ofm-shadow-3:0 24px 56px -20px rgb(0 0 0 / 38%),0 4px 12px -4px color-mix(in srgb,var(--ofm-accent) 14%,transparent);
+  /* 顶部内高光：让平色块读出「被光打到」，是层次感的主要来源 */
+  --ofm-sheen:inset 0 1px 0 rgb(255 255 255 / 7%);
+  gap:calc(var(--ofm-s4)*1.25);
+}
+/* 页：整页淡入上移 6px；卡片网格错峰进场 */
+.ofm_page{gap:var(--ofm-s5);animation:ofmpagein .38s var(--ofm-out) both}
+@keyframes ofmpagein{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes ofmrisein{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
+
+/* ── 表面：面板 / 卡片 / 浮层 ─────────────────────────────────────────
+   统一 1px 描边 + 顶部内高光 + 贴地投影；hover 时描边转深、阴影升起、位移 1px。
+   面板比卡片「更高一层」：面板带毛玻璃，卡片是实底。 */
+.ofm_root .ofm_panel,
+.ofm_root .ofm_card,
+.ofm_root .ofm_chan,
+.ofm_root .ofm_provider{
+  border:1px solid var(--ofm-line);
+  border-radius:var(--ofm-r-l);
+  background:var(--ofm-paper)!important;
+  box-shadow:var(--ofm-shadow-1),var(--ofm-sheen)!important;
+  transition:border-color var(--ofm-t) var(--ofm-out),box-shadow var(--ofm-t-slow) var(--ofm-out),transform var(--ofm-t) var(--ofm-out)!important;
+}
+.ofm_root .ofm_panel{
+  background:color-mix(in srgb,var(--ofm-paper) 84%,transparent)!important;
+  backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);
+}
+.ofm_root .ofm_card,
+.ofm_root .ofm_chan,
+.ofm_root .ofm_provider{border-radius:var(--ofm-r-m)}
+.ofm_root :is(.ofm_card,.ofm_chan,.ofm_provider):hover{
+  border-color:color-mix(in srgb,var(--ofm-accent) 46%,var(--ofm-line))!important;
+  box-shadow:var(--ofm-shadow-2),var(--ofm-sheen)!important;
+  transform:translateY(-1px)!important;
+}
+/* 渠道卡顶部那条品牌渐变线：类型一眼可辨，也是整页唯一的大面积强调 */
+.ofm_root .ofm_chan::before{
+  background:linear-gradient(90deg,var(--ofm-accent),color-mix(in srgb,var(--ofm-accent) 24%,transparent));
+  opacity:.85;height:2px;
+}
+.ofm_root .ofm_chan:hover::before{opacity:1}
+.ofm_root .ofm_chanlogo{
+  background:var(--ofm-accent);color:#fff;
+  box-shadow:0 1px 2px color-mix(in srgb,var(--ofm-accent) 40%,transparent);border-radius:var(--ofm-r-s);
+}
+.ofm_root .ofm_chan:hover .ofm_chanlogo{transform:none}
+.ofm_root .ofm_chanstate{border-color:var(--ofm-hair);background:var(--ofm-well)}
+.ofm_root .ofm_extcard::before{background:var(--ofm-accent);opacity:.5}
+.ofm_root .ofm_extcard:hover::before{opacity:1}
+.ofm_root .ofm_extavatar{background:var(--ofm-accent);color:#fff;box-shadow:0 1px 2px color-mix(in srgb,var(--ofm-accent) 36%,transparent)}
+.ofm_root .ofm_extavatar.enhancement{
+  background:var(--ofm-well);color:var(--ofm-ink-2);
+  border:1px solid var(--ofm-line);box-shadow:none;
+}
+/* 面板标题：小字 + 字距，读作标签而不是标题 */
+.ofm_root .ofm_paneltitle{font-size:11px;font-weight:650;letter-spacing:.6px;text-transform:uppercase;color:var(--ofm-ink-3)}
+.ofm_root .ofm_sec{gap:var(--ofm-s3)}
+.ofm_root .ofm_sechead{padding-bottom:var(--ofm-s2);border-bottom:1px solid var(--ofm-hair);gap:var(--ofm-s2) var(--ofm-s3)}
+.ofm_root .ofm_sec_title{font-size:13px;font-weight:680;letter-spacing:-.1px;color:var(--ofm-ink)}
+.ofm_root .ofm_sec_hint{font-size:11.5px;color:var(--ofm-ink-3)}
+
+/* ── 页头 hero：克制的径向光晕 + 毛玻璃，比 11 月那版淡一档 ─────────── */
+.ofm_root .ofm_hero{
+  position:relative;overflow:hidden;
+  border:1px solid var(--ofm-line);border-radius:var(--ofm-r-xl);
+  background:linear-gradient(165deg,color-mix(in srgb,var(--ofm-well) 86%,transparent),color-mix(in srgb,var(--ofm-paper) 90%,transparent))!important;
+  box-shadow:var(--ofm-shadow-1),var(--ofm-sheen)!important;
+  backdrop-filter:blur(16px) saturate(1.35);-webkit-backdrop-filter:blur(16px) saturate(1.35);
+  padding:var(--ofm-s5);gap:var(--ofm-s4);
+}
+.ofm_root .ofm_hero::before{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:
+    radial-gradient(120% 150% at 10% -24%,color-mix(in srgb,var(--ofm-accent) 15%,transparent),transparent 58%),
+    radial-gradient(90% 120% at 92% 128%,color-mix(in srgb,var(--ofm-ok) 8%,transparent),transparent 60%);
+}
+.ofm_root .ofm_hero>*{position:relative}
+.ofm_root .ofm_pagetitle h2{
+  font-size:20px;font-weight:700;letter-spacing:-.4px;
+  color:var(--ofm-ink);
+}
+.ofm_root .ofm_pagesub{font-size:12px;color:var(--ofm-ink-2);max-width:64ch}
+.ofm_root .ofm_glass{
+  background:color-mix(in srgb,var(--ofm-well) 74%,transparent);
+  backdrop-filter:blur(16px) saturate(1.5);-webkit-backdrop-filter:blur(16px) saturate(1.5);
+  border-color:var(--ofm-line);
+}
+
+/* ── 卡片内部节奏：统一内边距、统一头/身/脚 ─────────────────────────── */
+.ofm_root .ofm_card{gap:var(--ofm-s2);padding:var(--ofm-s4) var(--ofm-s4) var(--ofm-s3)}
+.ofm_root .ofm_cardhead{gap:6px;min-height:20px}
+.ofm_root .ofm_cardname{font-size:13.5px;font-weight:660;letter-spacing:-.15px;color:var(--ofm-ink)}
+.ofm_root .ofm_id{font-size:10.5px;color:var(--ofm-ink-3)}
+.ofm_root .ofm_tags{gap:4px}
+.ofm_root .ofm_metrics{font-size:10.5px;color:var(--ofm-ink-3);gap:var(--ofm-s3)}
+/* 卡片脚（开关/按钮行）贴底，等高网格里自然对齐 */
+.ofm_root .ofm_card>.ofm_row:last-child,
+.ofm_root .ofm_card>.ofm_sec:last-child{margin-top:auto;padding-top:var(--ofm-s2)}
+
+/* ── 网格：等高列，卡片不再大小不均 ─────────────────────────────────── */
+.ofm_root .ofm_grid{grid-template-columns:repeat(auto-fill,minmax(min(268px,100%),1fr));gap:var(--ofm-s3);align-items:stretch}
+.ofm_root .ofm_grid>.ofm_card{height:100%}
+.ofm_root .ofm_chanwrap{grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:var(--ofm-s3);align-items:stretch}
+.ofm_root .ofm_chanwrap>.ofm_chan{height:100%}
+.ofm_root .ofm_extgrid{align-items:stretch}
+
+/* ── 徽章/标签：默认中性；只有状态徽章带色 ─────────────────────────── */
+.ofm_root :is(.ofm_tag,.ofm_chip,.ofm_pill,.ofm_chantag,.ofm_badge){
+  font-size:10.5px;font-weight:560;line-height:1;
+  padding:4px 8px;border-radius:999px;
+  border:1px solid var(--ofm-hair);background:var(--ofm-well);color:var(--ofm-ink-2);
+  box-shadow:none;
+}
+.ofm_root .ofm_tag.cap,
+.ofm_root .ofm_tag.cap.fast,
+.ofm_root .ofm_chantag{
+  border-color:var(--ofm-line);background:transparent;color:var(--ofm-ink);
+  font-weight:620;
+}
+.ofm_root .ofm_tag.fast{color:var(--ofm-ok);border-color:color-mix(in srgb,var(--ofm-ok) 40%,transparent);background:color-mix(in srgb,var(--ofm-ok) 10%,transparent)}
+.ofm_root .ofm_badge{font-weight:620}
+.ofm_root .ofm_badge.available{color:var(--ofm-ok);border-color:color-mix(in srgb,var(--ofm-ok) 40%,transparent);background:color-mix(in srgb,var(--ofm-ok) 10%,transparent)}
+.ofm_root .ofm_badge.region-blocked{color:var(--ofm-warn);border-color:color-mix(in srgb,var(--ofm-warn) 40%,transparent);background:color-mix(in srgb,var(--ofm-warn) 10%,transparent)}
+.ofm_root .ofm_badge.throttled,
+.ofm_root .ofm_badge.unavailable{color:var(--ofm-bad);border-color:color-mix(in srgb,var(--ofm-bad) 40%,transparent);background:color-mix(in srgb,var(--ofm-bad) 10%,transparent)}
+.ofm_root .ofm_badge.unknown{color:var(--ofm-ink-3);border-color:var(--ofm-hair);background:var(--ofm-well)}
+.ofm_root :is(.ofm_newtag,.ofm_hottag){
+  background:var(--ofm-ink);color:var(--ofm-paper);box-shadow:none;
+  font-size:9.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;padding:3px 7px;
+}
+.ofm_root .ofm_caplabel{font-size:10px;color:var(--ofm-ink-3);letter-spacing:.3px}
+
+/* ── 按钮：黑底主按钮 / 描边次按钮 / 无框幽灵按钮 ────────────────────── */
+.ofm_root .ofm_btn{
+  font-size:12px;font-weight:600;padding:7px 14px;border-radius:var(--ofm-r-s);
+  border:1px solid var(--ofm-line);background:var(--ofm-paper);color:var(--ofm-ink);
+  box-shadow:var(--ofm-shadow-1);overflow:hidden;position:relative;
+  transition:transform var(--ofm-t-fast) var(--ofm-out),border-color var(--ofm-t) var(--ofm-out),background var(--ofm-t) var(--ofm-out),color var(--ofm-t) var(--ofm-out),box-shadow var(--ofm-t) var(--ofm-out),opacity var(--ofm-t-fast) ease!important;
+}
+.ofm_root .ofm_btn:hover:not(:disabled){
+  border-color:color-mix(in srgb,var(--ofm-ink) 46%,var(--ofm-line));
+  background:color-mix(in srgb,var(--ofm-ink) 5%,var(--ofm-paper));
+  transform:translateY(-1px);box-shadow:var(--ofm-shadow-2);
+}
+.ofm_root .ofm_btn:active:not(:disabled){transform:scale(.97);transition-duration:80ms;box-shadow:none}
+.ofm_root .ofm_btn:focus-visible{outline:2px solid var(--ofm-ink);outline-offset:2px;box-shadow:0 0 0 4px color-mix(in srgb,var(--ofm-ink) 12%,transparent)}
+.ofm_root .ofm_btn.primary{
+  background:var(--ofm-accent);border-color:var(--ofm-accent);color:#fff;
+  box-shadow:0 1px 2px color-mix(in srgb,var(--ofm-accent) 38%,transparent);
+}
+.ofm_root .ofm_btn.primary:hover:not(:disabled){
+  background:color-mix(in srgb,var(--ofm-accent) 88%,#000);
+  border-color:color-mix(in srgb,var(--ofm-accent) 88%,#000);
+  box-shadow:0 6px 18px -8px color-mix(in srgb,var(--ofm-accent) 62%,transparent);
+}
+.ofm_root .ofm_btn.ghost{background:transparent;border-color:transparent;box-shadow:none;color:var(--ofm-ink-2)}
+.ofm_root .ofm_btn.ghost:hover:not(:disabled){background:var(--ofm-well);border-color:var(--ofm-hair);color:var(--ofm-ink);box-shadow:none}
+.ofm_root .ofm_btn:disabled{opacity:.38;cursor:default;box-shadow:none;transform:none}
+/* 「连接」等渠道主动作在无 connection 时是 disabled：保持主按钮形状、只降透明度，
+   免得它变成一块看不出是按钮的灰块。 */
+.ofm_root .ofm_chan .ofm_btn.primary:disabled{opacity:.5}
+/* 按钮扫光条：原来的斜向高光在浅底上会显脏，去掉 */
+.ofm_root .ofm_btn::after{content:none!important}
+
+/* ── 输入框 ─────────────────────────────────────────────────────────── */
+.ofm_root .ofm_input{
+  font-size:12px;padding:7px 10px;border-radius:var(--ofm-r-s);
+  border:1px solid var(--ofm-line);background:var(--ofm-well);color:var(--ofm-ink);
+  box-shadow:inset 0 1px 2px rgb(0 0 0 / 4%);
+  transition:border-color var(--ofm-t-fast) var(--ofm-out),background var(--ofm-t-fast) var(--ofm-out),box-shadow var(--ofm-t) var(--ofm-out);
+}
+.ofm_root .ofm_input:hover{border-color:color-mix(in srgb,var(--ofm-accent) 34%,var(--ofm-line))}
+.ofm_root .ofm_input:focus{
+  outline:none;background:var(--ofm-paper);border-color:var(--ofm-accent);
+  box-shadow:0 0 0 3px var(--ofm-accent-soft);
+}
+.ofm_root :is(input,select,textarea):focus-visible{outline:2px solid var(--ofm-accent);outline-offset:1px}
+
+/* ── 开关：选中态走品牌色，切换带一点回弹 ───────────────────────────── */
+.ofm_root .ofm_switch{font-size:12px;color:var(--ofm-ink-2);gap:var(--ofm-s2)}
+.ofm_root .ofm_switch i{width:34px;height:20px;background:var(--ofm-well);border:1px solid var(--ofm-line);box-shadow:inset 0 1px 2px rgb(0 0 0 / 6%);transition:background var(--ofm-t) var(--ofm-out),border-color var(--ofm-t) var(--ofm-out)}
+.ofm_root .ofm_switch i::after{background:var(--ofm-ink-3);box-shadow:0 1px 2px rgb(0 0 0 / 26%);transition:transform var(--ofm-t) var(--ofm-spring),background var(--ofm-t) var(--ofm-out)}
+.ofm_root .ofm_switch[aria-checked="true"] i{background:var(--ofm-accent);border-color:var(--ofm-accent)}
+.ofm_root .ofm_switch[aria-checked="true"] i::after{background:#fff;transform:translateX(14px)}
+.ofm_root .ofm_switch[aria-checked="true"]:active i::after{transform:translateX(11px)}
+.ofm_root .ofm_switch:focus-visible i{box-shadow:0 0 0 3px var(--ofm-accent-soft)}
+.ofm_root .ofm_switch:hover:not(:disabled) i{border-color:color-mix(in srgb,var(--ofm-accent) 46%,var(--ofm-line))}
+
+/* ── 统计块 / 键值卡 / 表格 ─────────────────────────────────────────── */
+.ofm_root :is(.ofm_stat,.ofm_kvc){
+  border:1px solid var(--ofm-hair);border-radius:var(--ofm-r-m);background:var(--ofm-well);
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%);padding:var(--ofm-s3);
+  transition:border-color var(--ofm-t) var(--ofm-out),transform var(--ofm-t) var(--ofm-out),box-shadow var(--ofm-t) var(--ofm-out);
+}
+.ofm_root :is(.ofm_stat,.ofm_kvc):hover{
+  border-color:color-mix(in srgb,var(--ofm-accent) 32%,var(--ofm-line));
+  transform:translateY(-1px);box-shadow:var(--ofm-shadow-1);
+}
+.ofm_root .ofm_stat b{font-size:17px;font-weight:680;letter-spacing:-.4px;color:var(--ofm-ink)}
+.ofm_root .ofm_stat span{font-size:10.5px;color:var(--ofm-ink-3);letter-spacing:.2px}
+.ofm_root .ofm_table th{color:var(--ofm-ink-3);border-bottom:1px solid var(--ofm-line);letter-spacing:.5px}
+.ofm_root .ofm_table td{border-bottom:1px solid var(--ofm-hair)}
+.ofm_root .ofm_table tbody tr:hover td{background:var(--ofm-accent-soft)}
+.ofm_root .ofm_table tbody tr td:first-child::before{background:var(--ofm-accent)}
+
+/* ── 浮层（弹窗/公告/详情抽屉）：更深阴影 + 毛玻璃 ──────────────────── */
+.ofm_root .ofm_scrim{background:color-mix(in srgb,var(--ofm-ink) 42%,transparent);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.ofm_root :is(.ofm_ann,.ofm_modal){
+  border:1px solid var(--ofm-line);border-radius:var(--ofm-r-xl);
+  background:color-mix(in srgb,var(--ofm-paper) 92%,transparent)!important;
+  box-shadow:var(--ofm-shadow-3),var(--ofm-sheen)!important;
+  backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4);
+}
+.ofm_root .ofm_annhead{background:transparent;border-bottom:1px solid var(--ofm-hair)}
+.ofm_root .ofm_annfoot{background:var(--ofm-well);border-top:1px solid var(--ofm-hair)}
+.ofm_root .ofm_anntitle{font-size:17px;font-weight:700;letter-spacing:-.3px}
+
+/* ── 赞助横幅：品牌浅底 + 极淡光晕，不再是中性灰块 ───────────────────── */
+.ofm_root .ofm_sponsor_banner{
+  border:1px solid var(--ofm-line);border-radius:var(--ofm-r-l);
+  background:linear-gradient(150deg,color-mix(in srgb,var(--ofm-accent) 7%,var(--ofm-well)),var(--ofm-paper));
+  color:var(--ofm-ink);
+  box-shadow:var(--ofm-shadow-1),var(--ofm-sheen);
+}
+.ofm_root .ofm_sponsor_banner::before,
+.ofm_root .ofm_sponsor_banner::after{content:none}
+.ofm_root .ofm_sponsor_logo{background:var(--ofm-paper);color:var(--ofm-ink);box-shadow:none;transform:none;border-radius:var(--ofm-r-m);border:1px solid var(--ofm-hair)}
+.ofm_root .ofm_sponsor_kicker{border-color:var(--ofm-line);background:transparent;color:var(--ofm-ink-2)}
+.ofm_root .ofm_sponsor_banner h3{color:var(--ofm-ink)}
+.ofm_root .ofm_sponsor_banner p{color:var(--ofm-ink-2)}
+.ofm_root .ofm_sponsor_cta{
+  background:var(--ofm-accent);border-color:var(--ofm-accent);color:#fff;
+  box-shadow:0 2px 6px color-mix(in srgb,var(--ofm-accent) 34%,transparent);
+}
+.ofm_root .ofm_sponsor_cta:hover{
+  background:color-mix(in srgb,var(--ofm-accent) 88%,#000);
+  box-shadow:0 6px 16px -8px color-mix(in srgb,var(--ofm-accent) 56%,transparent);
+  filter:none;transform:translateY(-1px);
+}
+
+/* ── Star 按钮：描边 + 品牌色图标，hover 才铺品牌底 ────────────────── */
+.ofm_root .ofm_starbtn{
+  border:1px solid color-mix(in srgb,var(--ofm-accent) 40%,var(--ofm-line));
+  background:transparent;color:var(--ofm-accent);
+  box-shadow:none;font-size:12px;font-weight:620;padding:6px 13px;
+}
+.ofm_root .ofm_starbtn:hover{
+  background:var(--ofm-accent-soft);color:var(--ofm-accent);
+  box-shadow:0 6px 16px -8px color-mix(in srgb,var(--ofm-accent) 52%,transparent);transform:translateY(-1px);
+}
+.ofm_root .ofm_starbtn:focus-visible{outline:2px solid var(--ofm-accent);outline-offset:2px}
+
+/* ── 分段控件 / 筛选 chip：选中态用品牌浅底，不铺整块实色 ───────────── */
+.ofm_root .ofm_seg{border:1px solid var(--ofm-hair);background:var(--ofm-well);box-shadow:inset 0 1px 2px rgb(0 0 0 / 4%);border-radius:var(--ofm-r-s);padding:3px}
+.ofm_root .ofm_seg button{border-radius:6px;font-weight:600;color:var(--ofm-ink-2)}
+.ofm_root .ofm_seg button[aria-pressed="true"]{
+  background:var(--ofm-paper);color:var(--ofm-accent);
+  box-shadow:0 1px 2px rgb(0 0 0 / 8%),inset 0 0 0 1px var(--ofm-accent-line);
+}
+.ofm_root .ofm_chip[aria-pressed="true"]{
+  border-color:var(--ofm-accent-line);background:var(--ofm-accent-soft);color:var(--ofm-accent);
+}
+.ofm_root .ofm_fbsegments{border:1px solid var(--ofm-hair);background:var(--ofm-well)}
+.ofm_root .ofm_fbseg[data-on="true"]{background:var(--ofm-paper);color:var(--ofm-accent);box-shadow:inset 0 0 0 1px var(--ofm-accent-line)}
+
+/* ── 骨架屏 / 加载 ─────────────────────────────────────────────────── */
+.ofm_root .ofm_skel{border-radius:var(--ofm-r-m);border-color:var(--ofm-hair);background:var(--ofm-well)}
+
+/* ── 鱼缸：水位是功能读数，水体恢复品牌蓝 / 橙 / 红三档 ─────────────── */
+.ofm_root .ofm_tank{
+  background:linear-gradient(180deg,color-mix(in srgb,var(--ofm-accent) 8%,var(--ofm-well)),var(--ofm-well));
+  box-shadow:inset 0 0 0 1px var(--ofm-hair),inset 0 -14px 28px rgb(0 0 0 / 5%);
+}
+.ofm_root .ofm_tank.ok .ofm_tankwater{
+  background:linear-gradient(180deg,color-mix(in srgb,var(--ofm-accent) 62%,transparent),var(--ofm-accent));
+}
+.ofm_root .ofm_tank.busy .ofm_tankwater{
+  background:linear-gradient(180deg,color-mix(in srgb,var(--ofm-warn) 66%,transparent),var(--ofm-warn));
+}
+.ofm_root .ofm_tank.over .ofm_tankwater{
+  background:linear-gradient(180deg,color-mix(in srgb,var(--ofm-bad) 66%,transparent),var(--ofm-bad));
+}
+.ofm_root .ofm_wave{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 8' preserveAspectRatio='none'%3E%3Cpath d='M0 4 Q15 0 30 4 T60 4 T90 4 T120 4 V8 H0Z' fill='rgba(255,255,255,.55)'/%3E%3C/svg%3E") repeat-x;background-size:60px 7px}
+.ofm_root .ofm_bubble{background:color-mix(in srgb,var(--ofm-paper) 70%,transparent)}
+.ofm_root .ofm_fish svg{fill:color-mix(in srgb,var(--ofm-paper) 86%,transparent)}
+.ofm_root .ofm_tankglass{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ofm-ink) 12%,transparent),inset 0 18px 32px rgb(255 255 255 / 5%),inset 0 -12px 24px rgb(0 0 0 / 6%)}
+.ofm_root .ofm_tankrays{background:repeating-linear-gradient(104deg,color-mix(in srgb,var(--ofm-paper) 8%) 0 9px,transparent 9px 30px);mix-blend-mode:normal}
+.ofm_root .ofm_tankshine{background:linear-gradient(196deg,color-mix(in srgb,var(--ofm-paper) 12%) 0%,transparent 32%)}
+/* 水位徽章：档位仍用颜色，但底色收敛成描边 */
+.ofm_root .ofm_poolbadge{border-color:var(--ofm-line);background:var(--ofm-paper);box-shadow:none;font-size:12px}
+.ofm_root .ofm_poolbadge.ok{color:var(--ofm-ok);border-color:color-mix(in srgb,var(--ofm-ok) 40%,transparent)}
+.ofm_root .ofm_poolbadge.busy{color:var(--ofm-warn);border-color:color-mix(in srgb,var(--ofm-warn) 40%,transparent)}
+.ofm_root .ofm_poolbadge.over{color:var(--ofm-bad);border-color:color-mix(in srgb,var(--ofm-bad) 40%,transparent)}
+.ofm_root .ofm_pooldot{background:currentColor}
+.ofm_root .ofm_poolstats{gap:var(--ofm-s2)}
+.ofm_root .ofm_poolstats .ofm_stat{flex:1 1 84px;min-width:0;padding:var(--ofm-s2) var(--ofm-s3)}
+.ofm_root .ofm_poolstats .ofm_stat b{font-size:16px}
+
+/* ── 小按钮（.ofm_minibtn）：次级动作 ─────────────────────────────────── */
+.ofm_root .ofm_minibtn{
+  font-size:11px;font-weight:600;padding:4px 10px;border-radius:7px;
+  border:1px solid var(--ofm-line);background:var(--ofm-paper);color:var(--ofm-ink-2);
+  box-shadow:var(--ofm-shadow-1);
+  transition:transform var(--ofm-t-fast) var(--ofm-out),border-color var(--ofm-t) var(--ofm-out),color var(--ofm-t) var(--ofm-out),background var(--ofm-t) var(--ofm-out),box-shadow var(--ofm-t) var(--ofm-out);
+}
+.ofm_root .ofm_minibtn:hover:not(:disabled){
+  border-color:color-mix(in srgb,var(--ofm-accent) 46%,var(--ofm-line));
+  color:var(--ofm-ink);background:var(--ofm-well);transform:translateY(-1px);box-shadow:var(--ofm-shadow-1);
+}
+.ofm_root .ofm_minibtn:active:not(:disabled){transform:scale(.96)}
+.ofm_root .ofm_minibtn.danger:hover:not(:disabled){border-color:color-mix(in srgb,var(--ofm-bad) 50%,transparent);color:var(--ofm-bad);background:color-mix(in srgb,var(--ofm-bad) 8%,transparent)}
+/* 渠道卡里的「连接」是主动作，和全站 primary 一致 */
+.ofm_root .ofm_chan .ofm_btn.primary{background:var(--ofm-accent);border-color:var(--ofm-accent);color:#fff}
+.ofm_root .ofm_chan .ofm_btn.primary:hover:not(:disabled){background:color-mix(in srgb,var(--ofm-accent) 88%,#000);border-color:color-mix(in srgb,var(--ofm-accent) 88%,#000)}
+
+/* ── 卡片内部：等高网格里把「内容」和「动作」分成两段 ──────────────────
+   卡片高度不一的根因是每张卡的内容量不同（有的有状态说明、有的有性能条、
+   有的只有一个开关）。做法：网格拉伸成等高，卡片自身 flex 纵向铺满，
+   最后一行动作组用 margin-top:auto 钉在底部，于是同一行卡片的开关和按钮
+   永远落在同一条基线上。
+   单列布局（窄窗）里没有「同一行」这回事，钉底只会在内容与按钮之间留出
+   一片死空间 —— 所以在单列断点把 margin-top 收回去，让内容自然流动。 */
+.ofm_root .ofm_grid>.ofm_card,
+.ofm_root .ofm_chanwrap>.ofm_chan,
+.ofm_root .ofm_extgrid>.ofm_extcard{height:100%;min-width:0}
+.ofm_root .ofm_card{display:flex;flex-direction:column;gap:var(--ofm-s2);padding:var(--ofm-s4)}
+.ofm_root .ofm_card>.ofm_row:last-child,
+.ofm_root .ofm_card>.ofm_sec:last-child,
+.ofm_root .ofm_card>.ofm_perf:last-child{margin-top:auto;padding-top:var(--ofm-s3)}
+/* 卡片头：徽章靠右、名称独占一行，名称永远不被徽章挤掉 */
+.ofm_root .ofm_cardhead{gap:5px;row-gap:4px}
+.ofm_root .ofm_cardname{font-size:14px;font-weight:660;letter-spacing:-.2px;line-height:1.3;white-space:normal;overflow:visible;text-overflow:clip}
+.ofm_root .ofm_card .ofm_id{margin-top:-2px}
+/* 标签区：规格标签（灰）与能力标签（描边）分成两块，不再糊成一坨 */
+.ofm_root .ofm_card .ofm_tags{gap:4px}
+.ofm_root .ofm_card .ofm_captags{margin-top:0;padding-top:var(--ofm-s2);border-top:1px solid var(--ofm-hair)}
+.ofm_root .ofm_card .ofm_caplabel{flex-basis:100%;margin-bottom:-1px}
+/* 性能条：卡片里的次要信息，降一档字重与颜色 */
+.ofm_root .ofm_card .ofm_perf{border-top:1px solid var(--ofm-hair);padding-top:var(--ofm-s3);gap:6px 10px}
+.ofm_root .ofm_card .ofm_perfstats{gap:6px 12px;font-size:11px}
+.ofm_root .ofm_card .ofm_perflabel{font-size:10px;color:var(--ofm-ink-3)}
+.ofm_root .ofm_card .ofm_perfnum{font-size:12px;font-weight:650;color:var(--ofm-ink)}
+.ofm_root .ofm_card .ofm_perfnum.wide{font-size:12px}
+.ofm_root .ofm_card .ofm_perfbars{gap:1px}
+.ofm_root .ofm_card .ofm_perfbar{width:3px;border-radius:1px}
+.ofm_root .ofm_card .ofm_perfmore{font-size:10.5px;font-weight:600;color:var(--ofm-ink-2);padding:3px 8px;border-radius:6px;border:1px solid var(--ofm-hair);background:transparent}
+.ofm_root .ofm_card .ofm_perfmore:hover{background:var(--ofm-well);color:var(--ofm-ink)}
+.ofm_root .ofm_card .ofm_perfnote{font-size:10px;color:var(--ofm-ink-3);margin:0}
+/* 状态说明（为什么不可用）比正文更轻 */
+.ofm_root .ofm_card>.ofm_note{font-size:11px;line-height:1.5;color:var(--ofm-ink-3);margin:0}
+/* 开关行：标签与控件对齐 */
+.ofm_root .ofm_card .ofm_sec{gap:var(--ofm-s2)}
+.ofm_root .ofm_card .ofm_switch{font-size:11.5px;color:var(--ofm-ink-2)}
+
+/* ── 渠道卡：等高 + 底部动作组对齐 ───────────────────────────────────── */
+.ofm_root .ofm_chan{display:flex;flex-direction:column;gap:var(--ofm-s3);padding:var(--ofm-s4)}
+.ofm_root .ofm_chan>.ofm_chanacts:last-child{margin-top:auto;padding-top:var(--ofm-s2)}
+.ofm_root .ofm_chanhead{gap:var(--ofm-s3)}
+.ofm_root .ofm_chanid b{font-size:14px;font-weight:680;letter-spacing:-.2px;color:var(--ofm-ink)}
+.ofm_root .ofm_chanid span{font-size:11px;color:var(--ofm-ink-3)}
+.ofm_root .ofm_chanmeta{gap:var(--ofm-s3);font-size:11px;color:var(--ofm-ink-3)}
+.ofm_root .ofm_chanmeta b{color:var(--ofm-ink-2);font-weight:620}
+.ofm_root .ofm_chanstate{font-size:10.5px;font-weight:600;padding:3px 9px;border-radius:999px;border:1px solid var(--ofm-hair);background:var(--ofm-well);color:var(--ofm-ink-2)}
+.ofm_root .ofm_acct{border-color:var(--ofm-hair);background:var(--ofm-well);border-radius:var(--ofm-r-s);padding:8px 10px}
+.ofm_root .ofm_acct:hover{border-color:var(--ofm-accent-line);background:color-mix(in srgb,var(--ofm-accent) 5%,var(--ofm-well))}
+.ofm_root .ofm_modelrow{background:transparent;border:1px solid var(--ofm-hair);border-radius:var(--ofm-r-s);padding:6px 9px}
+.ofm_root .ofm_modelrow:hover{background:var(--ofm-well);border-color:var(--ofm-line)}
+
+/* ── 列表行与可选卡：hover 过渡统一走同一条缓动，按压给一点回弹 ────────── */
+.ofm_root :is(.ofm_pickrow,.ofm_member,.ofm_lane,.ofm_subaccount){
+  transition:border-color var(--ofm-t) var(--ofm-out),background var(--ofm-t) var(--ofm-out),
+    transform var(--ofm-t-fast) var(--ofm-out),box-shadow var(--ofm-t) var(--ofm-out);
+}
+.ofm_root .ofm_pickrow:hover:not(:disabled){
+  border-color:var(--ofm-accent-line);background:color-mix(in srgb,var(--ofm-accent) 5%,var(--ofm-paper));
+  transform:translateY(-1px);box-shadow:var(--ofm-shadow-1);
+}
+.ofm_root .ofm_pickrow[aria-pressed="true"]{
+  border-color:var(--ofm-accent-line);background:var(--ofm-accent-soft);
+}
+.ofm_root .ofm_pickrow:active:not(:disabled){transform:scale(.995)}
+.ofm_root .ofm_audrow{padding:2px 0;transition:background var(--ofm-t) var(--ofm-out)}
+.ofm_root .ofm_audrow:hover{background:color-mix(in srgb,var(--ofm-accent) 4%,transparent)}
+
+/* ── 页面骨架：区块之间统一间距；标题与副标题的层级拉开 ───────────────── */
+.ofm_root .ofm_page{gap:var(--ofm-s5)}
+.ofm_root .ofm_sechead{padding-bottom:var(--ofm-s2);margin-bottom:0}
+.ofm_root .ofm_sec_title{font-size:13px;font-weight:680}
+.ofm_root .ofm_sec_hint{font-size:11px}
+.ofm_root .ofm_row{gap:var(--ofm-s2)}
+/* 面板：统一内边距与间距 */
+.ofm_root .ofm_panel{padding:var(--ofm-s4);gap:var(--ofm-s3);border-radius:var(--ofm-r-l)}
+.ofm_root .ofm_paneltitle{font-size:11px;font-weight:650;letter-spacing:.6px;text-transform:uppercase;color:var(--ofm-ink-3)}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   窄窗错落（2026-12-05 重做）
+   DSH 插件窗常驻 360–440px。这里的每条规则都对应一个实测出来的「挤在一起」：
+   · 5 个 KPI 用 flex 换行 → 3+2，第二行只剩两格、右侧空一块
+   · 扩展市场的搜索 / 类型 / 排序 / 自动更新 → 四条各自左对齐的散行
+   · 单列网格里卡片把动作行钉底 → 内容和按钮之间留一片死空间
+   · 导航五个分组挤到换行 → 顶部撑成三行
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── KPI：恒定一行、等分，永不产生孤儿行 ─────────────────────────────── */
+.ofm_root .ofm_poolstats{
+  display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);
+  gap:var(--ofm-s2);align-items:stretch;
+}
+.ofm_root .ofm_poolstats .ofm_stat{
+  flex:none;min-width:0;padding:var(--ofm-s2) var(--ofm-s3);
+  display:flex;flex-direction:column;justify-content:center;gap:2px;
+}
+.ofm_root .ofm_poolstats .ofm_stat b{font-size:16px;line-height:1.1}
+.ofm_root .ofm_poolstats .ofm_stat span{
+  font-size:10px;line-height:1.2;letter-spacing:0;
+  white-space:normal;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+
+/* ── 扩展市场工具栏：窄窗改单列，每个控件铺满整行 ───────────────────── */
+.ofm_root .ofm_exttoolbar{gap:var(--ofm-s2);align-items:center}
+.ofm_root .ofm_extsearch{flex:1 1 200px;min-width:0}
+.ofm_root .ofm_extsearch .ofm_input{width:100%}
+
+@media (max-width:560px){
+  /* 单列网格：没有「同一行」可比，钉底只留死空间 —— 收回 margin-top */
+  .ofm_root .ofm_grid>.ofm_card>.ofm_row:last-child,
+  .ofm_root .ofm_grid>.ofm_card>.ofm_sec:last-child,
+  .ofm_root .ofm_grid>.ofm_card>.ofm_perf:last-child,
+  .ofm_root .ofm_extgrid>.ofm_extcard>.ofm_row:last-child{margin-top:0;padding-top:var(--ofm-s2)}
+
+  .ofm_root .ofm_exttoolbar{display:grid;grid-template-columns:minmax(0,1fr);width:100%}
+  .ofm_root .ofm_exttoolbar>.ofm_extsearch,
+  .ofm_root .ofm_exttoolbar>.ofm_seg,
+  .ofm_root .ofm_exttoolbar>.ofm_btn{width:100%}
+  .ofm_root .ofm_exttoolbar .ofm_seg{display:flex;justify-content:stretch}
+  .ofm_root .ofm_exttoolbar .ofm_seg>button{flex:1 1 0;min-width:0;justify-content:center;text-align:center;padding-left:6px;padding-right:6px}
+  /* 来源 / 标签筛选这类元信息不再和开关抢一行，也不拉满整行 */
+  .ofm_root .ofm_exttoolbar>.ofm_extsource{width:auto;justify-self:start;white-space:normal}
+  .ofm_root .ofm_exttoolbar>.ofm_inlinehint{width:100%}
+
+  /* hero：标题区与 pills 各自整行，pills 左对齐不再被 margin-left:auto 甩到右边 */
+  .ofm_root .ofm_pagehead{flex-direction:column;align-items:stretch;gap:var(--ofm-s3)}
+  .ofm_root .ofm_pills{margin-left:0;width:100%}
+  /* 直接挂在 pagehead 上的动作按钮与开关不该被拉满整行 */
+  .ofm_root .ofm_pagehead>.ofm_btn,
+  .ofm_root .ofm_pagehead>.ofm_switch{align-self:flex-start}
+  .ofm_root .ofm_hero{padding:var(--ofm-s4)}
+  .ofm_root .ofm_pagetitle h2{font-size:18px}
+
+  /* 赞助卡：56px 图标 + 正文 + CTA 三列在窄窗里把正文挤成六行 —— 图标与正文同排，CTA 独占一行 */
+  .ofm_root .ofm_sponsor_banner{
+    grid-template-columns:48px minmax(0,1fr);grid-auto-rows:auto;
+    align-items:start;gap:var(--ofm-s2) var(--ofm-s3);padding:var(--ofm-s3);
+  }
+  .ofm_root .ofm_sponsor_logo{width:48px;height:48px;border-radius:12px}
+  .ofm_root .ofm_sponsor_bannerbody{grid-column:2;grid-row:1}
+  .ofm_root .ofm_sponsor_cta{grid-column:1 / -1;grid-row:2;width:100%;justify-content:center}
+
+  .ofm_root .ofm_page{gap:var(--ofm-s4)}
+  .ofm_root .ofm_card,
+  .ofm_root .ofm_chan{padding:var(--ofm-s3);gap:var(--ofm-s2)}
+  .ofm_root .ofm_panel{padding:var(--ofm-s3)}
+  .ofm_root .ofm_grid{gap:var(--ofm-s2)}
+  /* 设置面板里的开关行：标签收一档字号，让「开关 + 说明徽章」留在同一行，
+     而不是把徽章挤成一行孤儿 */
+  .ofm_root .ofm_panel .ofm_switch{font-size:11px}
+  .ofm_root .ofm_panel .ofm_row>.ofm_effect{margin-left:auto}
+}
+
+/* ── 更窄（DSH 插件窗实测 360px）：导航分组收一档，保持一行 ──────────── */
+@media (max-width:440px){
+  .ofm_root .ofm_navgroup{padding:6px 8px;font-size:11.5px}
+  .ofm_root .ofm_nav .ofm_tab{padding:6px 10px;font-size:11.5px}
+  .ofm_root .ofm_poolstats{gap:4px}
+  .ofm_root .ofm_poolstats .ofm_stat{padding:var(--ofm-s2) 3px;align-items:center;text-align:center}
+  .ofm_root .ofm_poolstats .ofm_stat b{font-size:15px}
+  .ofm_root .ofm_poolstats .ofm_stat span{
+    font-size:9px;letter-spacing:-.15px;white-space:nowrap;
+    -webkit-line-clamp:1;overflow:hidden;
+  }
+}
+
+/* ── 焦点环统一走品牌色 ─────────────────────────────────────────────── */
+.ofm_root :focus-visible{outline:2px solid var(--ofm-accent);outline-offset:2px;box-shadow:0 0 0 4px var(--ofm-accent-soft)}
+.ofm_root ::selection{background:color-mix(in srgb,var(--ofm-accent) 20%,transparent)}
+.ofm_root ::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--ofm-ink-3) 38%,transparent)}
+.ofm_root ::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--ofm-ink-3) 62%,transparent)}
+
+/* ── 动效降级：系统要求减少动态时全部收敛 ───────────────────────────── */
+@media (prefers-reduced-motion:reduce){
+  .ofm_root *,
+  .ofm_root *::before,
+  .ofm_root *::after{
+    animation-duration:.01ms!important;animation-iteration-count:1!important;
+    transition-duration:.01ms!important;
+  }
+  .ofm_root :is(.ofm_card,.ofm_chan,.ofm_extcard):hover{transform:none!important}
+}
+
+
+/* ── 暗色：页面底色比卡片更深，卡片改用 layer-2 才读得出「浮起来」 ─────
+   投影在暗底上几乎不可见，所以暗色里靠「更亮的表面 + 更明显的内高光 +
+   更亮的描边」表达层级，而不是靠阴影。 */
+@media (prefers-color-scheme: dark){
+  .ofm_root{
+    --ofm-paper:var(--dsw-alias-bg-layer-2);
+    --ofm-well:color-mix(in srgb,var(--dsw-alias-bg-layer-3) 72%,transparent);
+    --ofm-sheen:inset 0 1px 0 rgb(255 255 255 / 9%);
+    --ofm-line:color-mix(in srgb,var(--dsw-alias-border-l2) 88%,transparent);
+  }
+  .ofm_root .ofm_panel{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 88%,transparent)!important}
+  .ofm_root .ofm_hero{
+    background:linear-gradient(165deg,color-mix(in srgb,var(--dsw-alias-bg-layer-3) 82%,transparent),color-mix(in srgb,var(--dsw-alias-bg-layer-2) 90%,transparent))!important;
+  }
+  .ofm_root :is(.ofm_ann,.ofm_modal){background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 96%,transparent)!important}
+  .ofm_root .ofm_extskel{background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) 74%,transparent)}
+  .ofm_root .ofm_extempty{background:var(--dsw-alias-bg-layer-2)}
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   灵动胶囊导航 + ⌘K 快捷跳页（Dynamic Island Capsule）
+   平时仅占单行悬浮胶囊（~46px）：左品牌+当前页指示、中 5 大主分组、右 ⌘K 按钮；
+   鼠标悬停或点击分组时，下方居中丝滑弹射出该分组的子页签气泡条（不占文档流高度）；
+   交互动效（滑片、呼吸点、气泡弹簧展开、按钮微缩放、光晕追随）独立保留，
+   即使默认 data-ofm-effects="off" 也不被杀掉（仅跟随系统 prefers-reduced-motion）。
+   ═══════════════════════════════════════════════════════════════════════ */
+@keyframes ofm-island-pulse{
+  0%,100%{transform:scale(1);box-shadow:0 0 0 0 color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 60%,transparent)}
+  50%{transform:scale(1.18);box-shadow:0 0 0 4px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 0%,transparent)}
+}
+@keyframes ofm-tab-stagger{
+  from{opacity:0;transform:translateY(-4px) scale(.95)}
+  to{opacity:1;transform:none}
+}
+@keyframes ofm-cmd-pop{
+  from{opacity:0;transform:translateY(-10px) scale(.96)}
+  to{opacity:1;transform:none}
+}
+@keyframes ofm-cmd-scrim{
+  from{opacity:0}
+  to{opacity:1}
+}
+@keyframes ofm-sheen-sweep{
+  0%{transform:translateX(-140%) skewX(-22deg)}
+  100%{transform:translateX(260%) skewX(-22deg)}
+}
+.ofm_root .ofm_nav{
+  position:sticky;top:6px;z-index:40;
+  container-type:inline-size;container-name:ofm-nav;
+  display:flex;flex-direction:column;align-items:center;gap:0;
+  width:100%;max-width:100%;margin-inline:0;
+  padding:0;border:0;border-radius:0;
+  background:transparent!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  box-shadow:none!important;overflow:visible;
+}
+.ofm_root .ofm_island{
+  position:relative;z-index:2;
+  display:inline-flex;align-items:center;gap:6px;
+  max-width:100%;min-width:0;padding:5px 7px 5px 9px;
+  border-radius:999px;overflow:hidden;
+  border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 86%,transparent);
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 86%,transparent)!important;
+  backdrop-filter:blur(24px) saturate(180%)!important;-webkit-backdrop-filter:blur(24px) saturate(180%)!important;
+  box-shadow:
+    0 10px 30px -10px rgb(0 0 0 / 28%),
+    0 2px 8px -2px rgb(0 0 0 / 12%),
+    inset 0 1px 0 rgb(255 255 255 / 13%);
+  transition:border-color .24s cubic-bezier(.16,1,.3,1),box-shadow .28s cubic-bezier(.16,1,.3,1),transform .28s cubic-bezier(.34,1.56,.64,1)!important;
+}
+/* 指针追随柔光 */
+.ofm_root .ofm_island::before{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:radial-gradient(160px circle at var(--ofm-mx,50%) var(--ofm-my,50%),color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,transparent),transparent 70%);
+  opacity:0;
+  transition:opacity .28s ease!important;
+}
+.ofm_root .ofm_island:hover::before,
+.ofm_root .ofm_nav[data-dock="open"] .ofm_island::before{opacity:1}
+/* 胶囊顶部流光扫影 */
+.ofm_root .ofm_island::after{
+  content:"";position:absolute;top:0;bottom:0;left:0;width:36%;pointer-events:none;
+  background:linear-gradient(90deg,transparent,rgb(255 255 255 / 8%),transparent);
+  transform:translateX(-140%) skewX(-22deg);
+}
+.ofm_root .ofm_nav[data-dock="open"] .ofm_island::after{
+  animation:ofm-sheen-sweep .75s cubic-bezier(.16,1,.3,1) 1!important;
+}
+.ofm_root .ofm_nav[data-dock="open"] .ofm_island,
+.ofm_root .ofm_island:hover{
+  border-color:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 44%,var(--dsw-alias-border-l2));
+  box-shadow:
+    0 14px 38px -10px rgb(0 0 0 / 34%),
+    0 0 0 1px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 16%,transparent),
+    inset 0 1px 0 rgb(255 255 255 / 16%);
+}
+.ofm_root .ofm_navbrand{
+  position:relative;z-index:1;
+  display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;min-width:0;
+  padding:3px 9px 3px 3px;border:0;border-radius:999px;background:transparent;
+  color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;font-weight:660;
+  cursor:pointer;white-space:nowrap;
+  transition:background .18s ease,transform .18s cubic-bezier(.34,1.56,.64,1)!important;
+}
+.ofm_root .ofm_navbrand:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent)}
+.ofm_root .ofm_navbrand:active{transform:scale(.96)!important}
+.ofm_root .ofm_navmark{
+  width:24px;height:24px;border-radius:999px;flex:none;
+  transition:transform .32s cubic-bezier(.34,1.56,.64,1)!important;
+}
+.ofm_root .ofm_navbrand:hover .ofm_navmark{transform:rotate(-8deg) scale(1.08)!important}
+.ofm_root .ofm_navhere{
+  display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:132px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:12px;font-weight:620;color:var(--dsw-alias-label-primary);
+}
+.ofm_root .ofm_navdot{
+  width:6px;height:6px;border-radius:999px;flex:none;
+  background:var(--ofm-accent,var(--dsw-alias-state-business-primary));
+  animation:ofm-island-pulse 2.4s ease-in-out infinite!important;
+}
+.ofm_root .ofm_navsep{
+  position:relative;z-index:1;width:1px;height:16px;flex:none;
+  background:color-mix(in srgb,var(--dsw-alias-border-l2) 78%,transparent);
+}
+.ofm_root .ofm_navgroups{
+  position:relative;z-index:1;display:flex;flex-wrap:nowrap;align-items:center;gap:2px;
+  padding:2px;max-width:100%;min-width:0;overflow-x:auto;scrollbar-width:none;
+  border:0;border-radius:999px;background:transparent;box-shadow:none;
+}
+.ofm_root .ofm_navgroups::-webkit-scrollbar{display:none}
+.ofm_root .ofm_navgroup{
+  position:relative;z-index:1;flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;
+  font:inherit;font-size:12px;font-weight:600;
+  padding:6px 12px;border-radius:999px;border:0;background:transparent;
+  color:var(--dsw-alias-label-secondary);cursor:pointer;white-space:nowrap;
+  transition:color .2s ease,transform .16s cubic-bezier(.34,1.56,.64,1)!important;
+}
+.ofm_root .ofm_navgroup:hover{color:var(--dsw-alias-label-primary)}
+.ofm_root .ofm_navgroup:active{transform:scale(.95)!important}
+.ofm_root .ofm_navgroup[data-on="true"]{color:var(--dsw-alias-label-primary)}
+.ofm_root .ofm_navgroup[data-current="true"]::before{
+  content:"";width:4px;height:4px;border-radius:999px;
+  background:var(--ofm-accent,var(--dsw-alias-state-business-primary));
+  box-shadow:0 0 6px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 80%,transparent);
+}
+.ofm_root .ofm_groupglider{
+  position:absolute;top:0;left:0;border-radius:999px;box-sizing:border-box;
+  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,var(--dsw-alias-bg-layer-3));
+  border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 40%,transparent);
+  box-shadow:0 2px 12px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,rgb(0 0 0 / 18%)),inset 0 1px 0 rgb(255 255 255 / 16%);
+  transition:transform .36s cubic-bezier(.34,1.42,.56,1),width .34s cubic-bezier(.34,1.42,.56,1),height .34s cubic-bezier(.34,1.42,.56,1)!important;
+  pointer-events:none;
+}
+.ofm_root .ofm_cmdbtn{
+  position:relative;z-index:1;
+  display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;
+  height:30px;padding:0 10px;border-radius:999px;
+  border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 72%,transparent);
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 66%,transparent);
+  color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;font-weight:600;
+  cursor:pointer;white-space:nowrap;
+  transition:color .2s ease,border-color .2s ease,background .2s ease,transform .18s cubic-bezier(.34,1.56,.64,1)!important;
+}
+.ofm_root .ofm_cmdbtn:hover{
+  color:var(--dsw-alias-label-primary);
+  border-color:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 52%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 12%,var(--dsw-alias-bg-layer-2));
+  transform:translateY(-1px)!important;
+}
+.ofm_root .ofm_cmdbtn:active{transform:scale(.94)!important}
+.ofm_root .ofm_cmdbtn svg{width:13px;height:13px;flex:none;opacity:.85;transition:transform .24s cubic-bezier(.34,1.56,.64,1)!important}
+.ofm_root .ofm_cmdbtn:hover svg{transform:scale(1.12) rotate(-8deg)!important}
+.ofm_root .ofm_cmdkbd{
+  font-family:ui-monospace,'Cascadia Mono',Consolas,SFMono-Regular,Menlo,monospace;
+  font-size:10.5px;font-weight:650;
+  padding:1px 5px;border-radius:5px;
+  background:color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent);
+  color:var(--dsw-alias-label-secondary);letter-spacing:.15px;
+}
+/* 悬停/点击时从胶囊正下方居中弹簧展开的子页签气泡条
+   关键：不用 translateX(-50%) 居中（避免与 hover transform:none 冲突导致右跳）；
+   用全宽 flex 居中定位 + 内部气泡做 scale/translateY 弹簧动效！ */
+.ofm_root .ofm_navdock{
+  position:absolute;top:100%;left:0;right:0;z-index:1;
+  display:flex;justify-content:center;
+  padding-top:10px;
+  pointer-events:none;
+}
+.ofm_root .ofm_nav .ofm_tabs{
+  position:relative;display:inline-flex;flex-wrap:nowrap;justify-content:flex-start;align-items:center;
+  gap:2px;width:fit-content;max-width:100%;min-width:0;padding:4px;
+  border-radius:999px;
+  border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 26%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 92%,transparent)!important;
+  backdrop-filter:blur(26px) saturate(190%)!important;-webkit-backdrop-filter:blur(26px) saturate(190%)!important;
+  box-shadow:
+    0 18px 42px -10px rgb(0 0 0 / 38%),
+    0 4px 14px -4px rgb(0 0 0 / 18%),
+    inset 0 1px 0 rgb(255 255 255 / 14%);
+  overflow-x:auto;scrollbar-width:none;
+  transform:translateY(-10px) scale(.94);
+  transform-origin:top center;
+  opacity:0;pointer-events:none;
+  transition:opacity .2s cubic-bezier(.16,1,.3,1),transform .34s cubic-bezier(.34,1.45,.64,1)!important;
+}
+.ofm_root .ofm_nav[data-dock="open"] .ofm_navdock{
+  pointer-events:auto;
+}
+.ofm_root .ofm_nav[data-dock="open"] .ofm_tabs{
+  transform:translateY(0) scale(1)!important;
+  opacity:1;pointer-events:auto;
+}
+.ofm_root .ofm_nav .ofm_tabs::-webkit-scrollbar{display:none}
+.ofm_root .ofm_nav .ofm_tab{
+  flex:0 0 auto;padding:6px 13px;border-radius:999px;
+  font-size:12px;font-weight:560;
+  color:var(--dsw-alias-label-secondary);
+  transition:color .18s ease,background .18s ease,transform .16s cubic-bezier(.34,1.56,.64,1)!important;
+}
+.ofm_root .ofm_nav[data-dock="open"] .ofm_tab{
+  animation:ofm-tab-stagger .26s cubic-bezier(.16,1,.3,1) backwards!important;
+  animation-delay:calc(var(--ti,0) * 28ms)!important;
+}
+.ofm_root .ofm_nav .ofm_tab:hover{
+  color:var(--dsw-alias-label-primary);
+  background:color-mix(in srgb,var(--dsw-alias-label-primary) 6%,transparent);
+}
+.ofm_root .ofm_nav .ofm_tab:active{transform:scale(.95)!important}
+.ofm_root .ofm_nav .ofm_tab[data-on="true"]{color:var(--dsw-alias-label-primary);font-weight:650;background:transparent}
+.ofm_root .ofm_nav .ofm_tab[aria-selected="true"]::after{content:none}
+.ofm_root .ofm_nav .ofm_tab .ofm_tabnum{
+  margin-left:5px;font-size:10.5px;font-weight:620;
+  padding:1px 6px;border-radius:999px;
+  background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent);
+  color:var(--dsw-alias-label-tertiary);
+  transition:background .2s ease,color .2s ease!important;
+}
+.ofm_root .ofm_nav .ofm_tab[data-on="true"] .ofm_tabnum{
+  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,transparent);
+  color:var(--dsw-alias-label-primary);
+}
+.ofm_root .ofm_nav .ofm_tabglider{
+  position:absolute;top:0;left:0;border-radius:999px;box-sizing:border-box;
+  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 18%,var(--dsw-alias-bg-layer-3));
+  border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 36%,transparent);
+  box-shadow:0 2px 10px rgb(0 0 0 / 16%),inset 0 1px 0 rgb(255 255 255 / 14%);
+  transition:transform .34s cubic-bezier(.34,1.42,.56,1),width .32s cubic-bezier(.34,1.42,.56,1),height .32s cubic-bezier(.34,1.42,.56,1),opacity .18s ease!important;
+  pointer-events:none;
+}
+/* ⌘K 命令面板（全站 14 页毛玻璃快捷跳页） */
+.ofm_root .ofm_cmdscrim{
+  position:fixed;inset:0;z-index:1600;
+  display:flex;align-items:flex-start;justify-content:center;
+  padding:min(14vh,96px) 16px 24px;box-sizing:border-box;
+  background:rgb(0 0 0 / 42%);
+  backdrop-filter:blur(8px)!important;-webkit-backdrop-filter:blur(8px)!important;
+  animation:ofm-cmd-scrim .16s ease!important;
+}
+.ofm_root .ofm_cmdbox{
+  width:min(520px,100%);max-height:min(70vh,520px);
+  display:flex;flex-direction:column;overflow:hidden;
+  border-radius:18px;
+  border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 28%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 92%,transparent)!important;
+  backdrop-filter:blur(28px) saturate(185%)!important;-webkit-backdrop-filter:blur(28px) saturate(185%)!important;
+  box-shadow:0 28px 70px -16px rgb(0 0 0 / 50%),inset 0 1px 0 rgb(255 255 255 / 14%);
+  animation:ofm-cmd-pop .24s cubic-bezier(.34,1.36,.64,1)!important;
+}
+.ofm_root .ofm_cmdhead{
+  display:flex;align-items:center;gap:10px;
+  padding:13px 16px;
+  border-bottom:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 82%,transparent);
+}
+.ofm_root .ofm_cmdhead svg{width:16px;height:16px;flex:none;color:var(--dsw-alias-label-tertiary)}
+.ofm_root .ofm_cmdinput{
+  flex:1;min-width:0;border:0;outline:none;background:transparent;
+  color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;
+}
+.ofm_root .ofm_cmdinput::placeholder{color:var(--dsw-alias-label-tertiary)}
+.ofm_root .ofm_cmdlist{
+  flex:1;min-height:0;overflow-y:auto;padding:8px;
+  display:flex;flex-direction:column;gap:2px;
+}
+.ofm_root .ofm_cmdsec{
+  font-size:10.5px;font-weight:650;letter-spacing:.4px;
+  color:var(--dsw-alias-label-tertiary);
+  padding:8px 10px 4px;
+}
+.ofm_root .ofm_cmditem{
+  width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:9px 11px;border:0;border-radius:10px;background:transparent;
+  color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;font-weight:560;
+  text-align:left;cursor:pointer;
+  transition:background .14s ease,color .14s ease,transform .16s cubic-bezier(.34,1.56,.64,1)!important;
+}
+.ofm_root .ofm_cmditem:hover,
+.ofm_root .ofm_cmditem[data-active="true"]{
+  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 16%,transparent);
+  color:var(--dsw-alias-label-primary);
+  transform:translateX(2px)!important;
+}
+.ofm_root .ofm_cmditem_left{display:flex;align-items:center;gap:9px;min-width:0}
+.ofm_root .ofm_cmditem_dot{
+  width:6px;height:6px;border-radius:999px;flex:none;
+  background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 45%,transparent);
+  transition:transform .2s cubic-bezier(.34,1.56,.64,1),background .2s ease!important;
+}
+.ofm_root .ofm_cmditem[data-current="true"] .ofm_cmditem_dot{
+  background:var(--ofm-accent,var(--dsw-alias-state-business-primary));
+  box-shadow:0 0 8px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 75%,transparent);
+}
+.ofm_root .ofm_cmditem[data-active="true"] .ofm_cmditem_dot{transform:scale(1.3)!important}
+.ofm_root .ofm_cmditem_meta{display:flex;align-items:center;gap:6px;flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.ofm_root .ofm_cmdbadge{
+  font-variant-numeric:tabular-nums;padding:1px 6px;border-radius:999px;
+  background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent);
+}
+.ofm_root .ofm_cmdempty{padding:28px 16px;text-align:center;font-size:12.5px;color:var(--dsw-alias-label-tertiary)}
+.ofm_root .ofm_cmdfoot{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:8px 14px;font-size:11px;color:var(--dsw-alias-label-tertiary);
+  border-top:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 75%,transparent);
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 45%,transparent);
+}
+/* 窄窗/容器自适应：按导航容器真实宽度收敛（兼容 Windows 125%/150% DPI 缩放及侧栏窄窗） */
+@container ofm-nav (max-width:640px){
+  .ofm_root .ofm_navhere,.ofm_root .ofm_navsep{display:none}
+  .ofm_root .ofm_navbrand{padding:3px}
+  .ofm_root .ofm_island{gap:4px;padding:4px 6px}
+  .ofm_root .ofm_navgroup{padding:5px 10px}
+  .ofm_root .ofm_cmdbtn{padding:0 8px}
+}
+@container ofm-nav (max-width:460px){
+  .ofm_root .ofm_navgroup{padding:5px 8px;font-size:11.5px}
+  .ofm_root .ofm_nav .ofm_tab{padding:5px 10px;font-size:11.5px}
+  .ofm_root .ofm_cmdkbd{display:none}
+}
+@media (max-width:680px){
+  .ofm_root .ofm_navhere,.ofm_root .ofm_navsep{display:none}
+  .ofm_root .ofm_navbrand{padding:3px}
+  .ofm_root .ofm_island{gap:4px;padding:4px 6px}
+  .ofm_root .ofm_cmdbtn{padding:0 8px}
+}
+@media (max-width:440px){
+  .ofm_root .ofm_navgroup{padding:5px 8px;font-size:11.5px}
+  .ofm_root .ofm_nav .ofm_tab{padding:5px 10px;font-size:11.5px}
+  .ofm_root .ofm_cmdkbd{display:none}
+}
+/* Windows 关闭透明效果或无 backdrop-filter 支持时提高不透明度，保证清晰可读 */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .ofm_root .ofm_island,
+  .ofm_root .ofm_nav .ofm_tabs,
+  .ofm_root .ofm_cmdbox{
+    background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 97%,transparent)!important;
+  }
+}
+@media (prefers-reduced-motion:reduce){
+  .ofm_root .ofm_nav *,.ofm_root .ofm_nav *::before,.ofm_root .ofm_nav *::after,
+  .ofm_root .ofm_cmdscrim,.ofm_root .ofm_cmdscrim *{
+    animation:none!important;transition:none!important;
+  }
+}
 `
 
     // ── helpers ───────────────────────────────────────────────────────────────
@@ -5671,6 +6730,36 @@ window.__ModuleLoader__.load({
     // saturation, so the panel and the server can never disagree about the
     // color. The panel renders nothing at all when the host has no lane or the
     // gateway is dark — a gauge that lies would be worse than no gauge.
+    function createPoolController({ readPool, publish, setInterval, clearInterval }) {
+      let started = false
+      let disposed = false
+      let timer
+      const load = async () => {
+        if (disposed) return
+        let snapshot
+        try {
+          const data = await readPool()
+          snapshot = { pool: data?.pool != null ? data : null, poolError: '' }
+        } catch (error) {
+          const code = /\(([^)]+)\)\s*$/.exec(String(error?.message ?? ''))?.[1] ?? ''
+          snapshot = { pool: null, poolError: code }
+        }
+        if (!disposed) publish(snapshot)
+      }
+      return {
+        start() {
+          if (started || disposed) return
+          started = true
+          void load()
+          if (!disposed) timer = setInterval(load, 30_000)
+        },
+        dispose() {
+          if (disposed) return
+          disposed = true
+          if (timer !== undefined) clearInterval(timer)
+        },
+      }
+    }
     const POOL_REPO_URL = 'https://github.com/Ebony-Vinyl/dsh-our-free-model'
     const FISH_PATH = 'M1 7c2.5-3.5 7-5 11-3.2L18.5 1v12L12 10.2C8 12 3.5 10.5 1 7zm16.4 0l5.1-3.4v6.8L17.4 7zM8.4 5.6a1 1 0 11-2 0 1 1 0 012 0z'
 
@@ -5725,26 +6814,13 @@ window.__ModuleLoader__.load({
       const [pool, setPool] = useState(undefined)
       const [poolError, setPoolError] = useState('')
       useEffect(() => {
-        let alive = true
-        // The gateway can be slow under exactly the load this panel reports;
-        // the 8s api() default would abort while the backend is still waiting.
-        const load = () => api('/pool', { timeout: 25_000 })
-          .then(data => {
-            if (!alive) return
-            setPool(data?.pool != null ? data : null)
-            setPoolError('')
-          })
-          .catch(error => {
-            if (!alive) return
-            setPool(null)
-            // The backend tags the failure with a fixed reason code; map it to
-            // readable text instead of hiding the panel in silence.
-            const code = /\(([^)]+)\)\s*$/.exec(String(error?.message ?? ''))?.[1] ?? ''
-            setPoolError(code)
-          })
-        load()
-        const timer = setInterval(load, 30_000)
-        return () => { alive = false; clearInterval(timer) }
+        const controller = createPoolController({
+          readPool: () => api('/pool', { timeout: 25_000 }),
+          publish: snapshot => { setPool(snapshot.pool); setPoolError(snapshot.poolError) },
+          setInterval, clearInterval,
+        })
+        controller.start()
+        return () => controller.dispose()
       }, [])
       return { pool, poolError }
     }
@@ -5962,6 +7038,17 @@ window.__ModuleLoader__.load({
     function EacAuth(props) {
       const { t, auth, eacLogin } = props
       const { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel } = eacLogin
+      const bodyAckKey = `ofm.eac.body-ack:v1:${API}`
+      const [bodyAcknowledged, setBodyAcknowledged] = useState(() => {
+        try { return Number(localStorage.getItem(bodyAckKey)) > 0 } catch { return false }
+      })
+      const [bodyAckFailed, setBodyAckFailed] = useState(false)
+      const acknowledgeBody = () => {
+        try {
+          localStorage.setItem(bodyAckKey, String(Date.now()))
+          setBodyAcknowledged(true); setBodyAckFailed(false)
+        } catch { setBodyAckFailed(true) }
+      }
 
       if (auth === undefined) return h('p', { className: 'ofm_note' }, t('loading'))
       if (auth.available === false && !auth.unverified) return h('p', { className: 'ofm_note' }, t('eac.noLane'))
@@ -5971,6 +7058,12 @@ window.__ModuleLoader__.load({
           eacStatusBadges(auth, t),
           auth.required === true ? h(Pill, { tone: 'err' }, t('eac.pillRequired')) : h(Pill, null, auth.required === false ? t('eac.pillCompat') : t('eac.pillUnknown'))),
         h('p', { className: 'ofm_note' }, t('eac.intro').replace('{repo}', repo)),
+        h('div', { className: 'ofm_callout' },
+          h('p', { className: 'ofm_note' }, t('eac.requestBodyNotice')),
+          bodyAcknowledged
+            ? h('p', { className: 'ofm_note', role: 'status' }, t('eac.requestBodyRecorded'))
+            : h(Button, { kind: 'ghost', onClick: acknowledgeBody }, t('eac.requestBodyAck')),
+          bodyAckFailed ? h('p', { className: 'ofm_note', role: 'alert' }, t('eac.requestBodySaveFailed')) : null),
         auth.authorized === true
           ? h('div', { className: 'ofm_row' },
             h('span', { className: 'ofm_note' }, t('eac.loggedIn').replace('{login}', auth.login !== '' && auth.login !== undefined ? auth.login : '—').replace('{when}', ago(auth.lastCheck, t.locale))),
@@ -6491,7 +7584,7 @@ window.__ModuleLoader__.load({
 
     // ── preferences ───────────────────────────────────────────────────────────
     function Preferences(props) {
-      const { summary, t, onApply, busy } = props
+      const { summary, t, onApply, busy, effects, toggleEffects } = props
       const settings = summary.settings
       const [draft, setDraft] = useState(settings)
       useEffect(() => setDraft(settings), [summary])
@@ -6504,6 +7597,12 @@ window.__ModuleLoader__.load({
           h(Switch, { checked: settings.hideFreeModels === true, disabled: busy, label: t('pref.hideFreeModels'), onChange: () => onApply({ hideFreeModels: settings.hideFreeModels !== true }) }),
           h(Switch, { checked: settings.hideEacModels === true, disabled: busy, label: t('pref.hideEacModels'), onChange: () => onApply({ hideEacModels: settings.hideEacModels !== true }) }),
           h(EffectBadge, { t, kind: 'live' })),
+        /* 视觉特效开关原先在导航右上角；它只影响本机观感，属于「插件设置」
+           而不是页面导航，放到这里和其余开关排在一起。 */
+        toggleEffects === undefined ? null : h('div', { className: 'ofm_row', style: { gap: 20 } },
+          h('span', { title: t('effects.hint') },
+            h(Switch, { checked: effects === true, label: t('effects.enabled'), onChange: toggleEffects })),
+          h('span', { className: 'ofm_note', style: { flex: '1 1 220px', minWidth: 0 } }, t('effects.hint'))),
         h('div', { className: 'ofm_row' },
           field(t('pref.interval'), h('input', { className: 'ofm_input', style: { maxWidth: 100 }, value: draft?.probeIntervalMinutes ?? 15, onChange: e => setDraft(c => ({ ...c, probeIntervalMinutes: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
           field(t('pref.maxTokens'), h('input', { className: 'ofm_input', style: { maxWidth: 120 }, value: draft?.defaultMaxTokens ?? 32768, onChange: e => setDraft(c => ({ ...c, defaultMaxTokens: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
@@ -7259,9 +8358,12 @@ window.__ModuleLoader__.load({
       }
       // These dates also cover an older backend without catalog provenance.
       // They are collection dates, never the time a panel was opened/refreshed.
-      const snapshotDate = modelCatalog?.provider === channel.id && modelCatalog.value?.source === 'static-snapshot'
-        ? modelCatalog.value.snapshotDate
-        : ({ qoder: '2026-09-21', qodercn: '2026-09-27' })[channel.id]
+      const catalogValue = modelCatalog?.provider === channel.id ? modelCatalog.value : undefined
+      const liveCatalog = catalogValue?.source === 'live' ? catalogValue : undefined
+      const liveCatalogTime = liveCatalog === undefined ? '' : new Date(liveCatalog.refreshedAt).toLocaleString()
+      const snapshotDate = catalogValue?.source === 'static-snapshot'
+        ? catalogValue.snapshotDate
+        : liveCatalog !== undefined ? undefined : ({ qoder: '2026-09-21', qodercn: '2026-09-27' })[channel.id]
       const [balanceError, setBalanceError] = useState('')
       const [balanceLoading, setBalanceLoading] = useState(false)
       const balancePending = useRef(null)
@@ -7606,6 +8708,8 @@ window.__ModuleLoader__.load({
         h('p', { className: 'ofm_note' }, display.note),
         snapshotDate ? h('p', { className: 'ofm_note', 'data-model-catalog': 'static-snapshot' },
           t('chan.model.snapshot').replace('{date}', snapshotDate)) : null,
+        liveCatalog ? h('p', { className: 'ofm_note', 'data-model-catalog': 'live' },
+          t('chan.model.live').replace('{time}', liveCatalogTime)) : null,
         h('div', { className: 'ofm_chanmeta' },
           h('span', null, `${t('chan.meta.accounts')} `, h('b', null, `${enabledCount}/${accountsCount}`)),
           h('span', null, `${t('chan.meta.models')} `, h('b', null, modelsTotal === 0 ? '—' : `${modelsTotal - modelsOff}/${modelsTotal}`)),
@@ -7759,7 +8863,9 @@ window.__ModuleLoader__.load({
                     }, t('chan.act.delete'))))
               }))) : null,
         open === 'models' ? h('div', { className: 'ofm_chanfold' },
-          snapshotDate ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable')) : null,
+          snapshotDate ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable'))
+            : liveCatalog ? h('p', { className: 'ofm_note', role: 'status', 'data-model-catalog': 'live' }, t('chan.model.liveNote'))
+              : null,
           models === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 44 } })
             : models.length === 0 ? h('p', { className: 'ofm_note' }, '—')
               : h(Fragment, null,
@@ -8478,7 +9584,12 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'ofm_note' }, `${t('gw.models')} ${models.length}`),
                 h('span', { className: 'ofm_note' }, t('gw.portNote'))))),
         h(Section, { title: t('gw.relayTitle'), hint: t('gw.relayHint') },
-          relay === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 96 } })
+          /* `loadRelay` records a failed read as `null`, not `undefined` — an
+             older host without /chan-gateway used to crash the whole page on
+             `relay.relay`. Null means "the host does not expose it", which is a
+             sentence, not a skeleton and not a dereference. */
+          relay === null ? h('p', { className: 'ofm_note' }, t('gw.relayUnavailable'))
+            : relay === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 96 } })
             : h('div', { className: 'ofm_panel' },
               h('div', { className: 'ofm_row' },
                 h(Pill, { strong: true, tone: relay.relay?.running === true ? 'ok' : 'warn' }, relay.relay?.running === true ? t('gw.running') : t('gw.stopped')),
@@ -9967,11 +11078,11 @@ window.__ModuleLoader__.load({
     // upgrader triggers — comes back to the page the user was reading.
     const EFFECTS_KEY = 'ofm.visualEffects'
     const TAB_KEY = 'ofm.tab'
-    // The replacement gateway does not run the feedback collector, and the old
-    // Beichen host is being retired. Keep the page implementation for a future
-    // self-hosted collector, but do not advertise an entry that can only fail:
-    // the server half still honours an explicit `settings.feedbackUrl`.
-    const FEEDBACK_ENABLED = false
+    // The collector now runs on the replacement gateway host and its
+    // certificate is pinned by the server half, so the page can be advertised
+    // again. Keep the switch: a build without a reachable collector should be
+    // able to hide the entry without deleting the implementation.
+    const FEEDBACK_ENABLED = true
     const TABS = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
     if (FEEDBACK_ENABLED) TABS.push('feedback')
     const WORKSPACE_CSS = `
@@ -10442,7 +11553,9 @@ window.__ModuleLoader__.load({
         return () => { document.removeEventListener?.('visibilitychange', update); observer?.disconnect() }
       }, [])
       const tabRefs = useRef({})
+      const groupRefs = useRef({})
       const [glider, setGlider] = useState({ left: 0, top: 0, width: 0, height: 0 })
+      const [groupGlider, setGroupGlider] = useState({ left: 0, top: 0, width: 0, height: 0 })
       const [catalogBusy, setCatalogBusy] = useState(false)
       const catalogPending = useRef(false)
       useEffect(() => {
@@ -10458,6 +11571,7 @@ window.__ModuleLoader__.load({
         window.addEventListener('resize', measure)
         return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
       }, [tab, t.locale])
+
 
       const runCatalog = async path => {
         if (catalogPending.current) return
@@ -10492,32 +11606,314 @@ window.__ModuleLoader__.load({
         ['picks', t('nav.tab.picks'), null],
         ...(FEEDBACK_ENABLED ? [['feedback', t('nav.tab.feedback'), null]] : []),
       ]
-      const nav = h('nav', { className: 'ofm_nav' },
-        h('span', { className: 'ofm_navbrand' },
-          h('span', { className: 'ofm_navmark', 'aria-hidden': 'true' },
-            h('img', { src: BRAND_ICON, alt: '' })),
-          t('title')),
-        h('div', { className: 'ofm_tabs', role: 'tablist', 'aria-label': t('title'), onKeyDown: event => {
-          const steps = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }
-          if (!Object.hasOwn(steps, event.key) && event.key !== 'Home' && event.key !== 'End') return
-          event.preventDefault()
-          const index = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
-            : (tabs.findIndex(([id]) => id === tab) + steps[event.key] + tabs.length) % tabs.length
-          setTab(tabs[index][0])
-          event.currentTarget.querySelectorAll('[role="tab"]')[index]?.focus()
-        } },
-          h('span', { className: 'ofm_tabglider', 'aria-hidden': 'true',
-            style: { transform: `translate(${glider.left}px, ${glider.top}px)`, width: `${glider.width}px`, height: `${glider.height}px` } }),
-          tabs.map(([id, label, num]) => h('button', {
-            key: id, type: 'button', role: 'tab', 'aria-selected': tab === id ? 'true' : 'false', className: 'ofm_tab', 'data-on': tab === id ? 'true' : 'false',
-            tabIndex: tab === id ? 0 : -1,
-            ref: node => { tabRefs.current[id] = node },
-            id: `ofm-tab-${id}`, 'aria-controls': 'ofm-workspace',
-            onClick: () => setTab(id),
-          }, label, num === null ? null : h('span', { className: 'ofm_tabnum' }, String(num))))),
-        h('div', { className: 'ofm_navtools', title: t('effects.hint') },
-          h(Switch, { checked: effects, label: t('effects.enabled'), onChange: toggleEffects }),
-          h(StarButton, { t })))
+      /* Five groups, each holding the pages a user reaches together. The first
+         group is the models themselves; the rest are the machinery behind them.
+         A group is drawn only when it has at least one visible page, so the
+         feedback switch never leaves an empty heading behind. */
+      const tabGroups = [
+        ['models', t('nav.group.models'), ['free', 'eac', 'workspace']],
+        ['channels', t('nav.group.channels'), ['channels', 'aggregate', 'extensions']],
+        ['tuning', t('nav.group.tuning'), ['saver', 'routing']],
+        ['ops', t('nav.group.ops'), ['ledger', 'logs', 'gateway', 'upgrade']],
+        ['about', t('nav.group.about'), ['picks', 'feedback']],
+      ]
+      const tabCount = Object.fromEntries(tabs.map(([id, , num]) => [id, num]))
+      const tabLabel = Object.fromEntries(tabs.map(([id, label]) => [id, label]))
+      const groups = tabGroups
+        .map(([gid, title, ids]) => ({
+          gid, title,
+          items: ids.filter(id => TABS.includes(id) && tabLabel[id] !== undefined),
+        }))
+        .filter(group => group.items.length > 0)
+      const flatIds = groups.flatMap(group => group.items)
+      /* Two rows. The top row is the five groups; the bottom row is every page
+         of the group the user is in. `groupId` is its own piece of state, so
+         the top row can move independently of the page — it only follows `tab`
+         when the page itself lands in a different group. */
+      const groupOf = id => groups.find(entry => entry.items.includes(id)) ?? groups[0]
+      const [groupId, setGroupId] = useState(() => groupOf(tab).gid)
+      const [dockOpen, setDockOpen] = useState(false)
+      const [cmdOpen, setCmdOpen] = useState(false)
+      const [cmdQuery, setCmdQuery] = useState('')
+      const [cmdIndex, setCmdIndex] = useState(0)
+      const navRef = useRef(null)
+      const closeTimer = useRef(null)
+      const cmdInputRef = useRef(null)
+      const activeGroup = groups.find(entry => entry.gid === groupId) ?? groupOf(tab)
+      const cancelDockClose = () => {
+        if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null }
+      }
+      const scheduleDockClose = () => {
+        cancelDockClose()
+        closeTimer.current = setTimeout(() => {
+          closeTimer.current = null
+          setDockOpen(false)
+          setGroupId(groupOf(tab).gid)
+        }, 180)
+      }
+      useEffect(() => () => cancelDockClose(), [])
+      useEffect(() => { setGroupId(groupOf(tab).gid) }, [tab])
+
+      /* Global ⌘K / Ctrl+K shortcut for quick-jump palette + Escape to dismiss dock */
+      useEffect(() => {
+        const onKeyDown = event => {
+          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+            event.preventDefault()
+            setDockOpen(false)
+            setCmdOpen(open => !open)
+            return
+          }
+          if (event.key === 'Escape') {
+            if (cmdOpen) { event.preventDefault(); setCmdOpen(false) }
+            else if (dockOpen) { setDockOpen(false); setGroupId(groupOf(tab).gid) }
+          }
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+      }, [cmdOpen, dockOpen, tab])
+      useEffect(() => {
+        if (!cmdOpen) { setCmdQuery(''); setCmdIndex(0); return }
+        requestAnimationFrame(() => cmdInputRef.current?.focus?.())
+      }, [cmdOpen])
+      useEffect(() => {
+        if (!dockOpen) return
+        const onPointerDown = event => {
+          if (navRef.current && !navRef.current.contains(event.target)) {
+            setDockOpen(false)
+            setGroupId(groupOf(tab).gid)
+          }
+        }
+        document.addEventListener('pointerdown', onPointerDown)
+        return () => document.removeEventListener('pointerdown', onPointerDown)
+      }, [dockOpen, tab])
+
+      /* Row 1's glider follows the hovered/selected group inside the island. */
+      useEffect(() => {
+        const measure = () => {
+          const node = groupRefs.current[groupId]
+          if (node) setGroupGlider({ left: node.offsetLeft, top: node.offsetTop, width: node.offsetWidth, height: node.offsetHeight })
+        }
+        measure()
+        const node = groupRefs.current[groupId]
+        const observer = typeof ResizeObserver === 'function' && node?.parentElement ? new ResizeObserver(measure) : null
+        if (observer) observer.observe(node.parentElement)
+        window.addEventListener('resize', measure)
+        return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
+      }, [groupId, t.locale])
+      /* Re-measure the sub-tab glider whenever the dock switches group or opens. */
+      useEffect(() => {
+        const node = tabRefs.current[tab]
+        if (node) setGlider({ left: node.offsetLeft, top: node.offsetTop, width: node.offsetWidth, height: node.offsetHeight })
+        else setGlider({ left: 0, top: 0, width: 0, height: 0 })
+      }, [groupId, dockOpen, tab, t.locale])
+
+      const stripIds = activeGroup.items
+      const activeTabInStrip = stripIds.includes(tab)
+      const isMac = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || '')
+      const cmdEntries = useMemo(() => {
+        const q = cmdQuery.trim().toLowerCase()
+        const all = groups.flatMap(group => group.items.map(id => ({
+          id,
+          label: tabLabel[id],
+          count: tabCount[id],
+          groupId: group.gid,
+          groupTitle: group.title,
+        })))
+        if (!q) return all
+        return all.filter(item =>
+          item.label.toLowerCase().includes(q)
+          || item.groupTitle.toLowerCase().includes(q)
+          || item.id.toLowerCase().includes(q))
+      }, [cmdQuery, groups, tabLabel, tabCount])
+      useEffect(() => { setCmdIndex(0) }, [cmdQuery, cmdOpen])
+      const jumpTo = id => {
+        setTab(id)
+        setGroupId(groupOf(id).gid)
+        setDockOpen(false)
+        setCmdOpen(false)
+      }
+      const step = direction => {
+        const index = flatIds.indexOf(tab)
+        const next = flatIds[(index + direction + flatIds.length) % flatIds.length]
+        setTab(next)
+        tabRefs.current[next]?.focus?.()
+      }
+      const searchIcon = h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: '1.7', strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+        h('circle', { cx: '7', cy: '7', r: '4.6' }),
+        h('path', { d: 'M10.5 10.5L13.8 13.8' }))
+      const nav = h('nav', {
+        className: 'ofm_nav',
+        ref: navRef,
+        'data-dock': dockOpen ? 'open' : 'closed',
+        onMouseEnter: cancelDockClose,
+        onMouseLeave: scheduleDockClose,
+      },
+        /* Floating Dynamic Island capsule: brand+active page | 5 primary groups | ⌘K quick jump */
+        h('div', {
+          className: 'ofm_island',
+          onMouseMove: event => {
+            const rect = event.currentTarget.getBoundingClientRect()
+            event.currentTarget.style.setProperty('--ofm-mx', `${Math.round(event.clientX - rect.left)}px`)
+            event.currentTarget.style.setProperty('--ofm-my', `${Math.round(event.clientY - rect.top)}px`)
+          },
+        },
+          h('button', {
+            type: 'button',
+            className: 'ofm_navbrand',
+            title: `${t('title')} · ${tabLabel[tab] ?? ''}`,
+            onClick: () => {
+              cancelDockClose()
+              setGroupId(groupOf(tab).gid)
+              setDockOpen(open => !open)
+            },
+          },
+            h('span', { className: 'ofm_navmark', 'aria-hidden': 'true' },
+              h('img', { src: BRAND_ICON, alt: '' })),
+            h('span', { className: 'ofm_navhere' },
+              h('span', { className: 'ofm_navdot', 'aria-hidden': 'true' }),
+              tabLabel[tab] ?? t('title'))),
+          h('span', { className: 'ofm_navsep', 'aria-hidden': 'true' }),
+          h('div', { className: 'ofm_navgroups', role: 'tablist', 'aria-label': t('nav.menu'), onKeyDown: event => {
+            if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
+            event.preventDefault()
+            const index = groups.findIndex(entry => entry.gid === activeGroup.gid)
+            const next = event.key === 'Home' ? groups[0] : event.key === 'End' ? groups.at(-1)
+              : groups[(index + (event.key === 'ArrowRight' ? 1 : -1) + groups.length) % groups.length]
+            setGroupId(next.gid)
+            setDockOpen(true)
+            if (!next.items.includes(tab)) setTab(next.items[0])
+            groupRefs.current[next.gid]?.focus?.()
+          } },
+            h('span', { className: 'ofm_groupglider', 'aria-hidden': 'true',
+              style: { transform: `translate(${groupGlider.left}px, ${groupGlider.top}px)`, width: `${groupGlider.width}px`, height: `${groupGlider.height}px` } }),
+            groups.map(group => h('button', {
+              key: group.gid, type: 'button', role: 'tab', className: 'ofm_navgroup',
+              'aria-selected': group.gid === activeGroup.gid ? 'true' : 'false',
+              'data-on': group.gid === activeGroup.gid ? 'true' : 'false',
+              'data-current': group.items.includes(tab) ? 'true' : 'false',
+              /* The pages this group lists, so a driver can find a page's group
+                 without clicking through all five. */
+              'data-pages': group.items.join(','),
+              tabIndex: group.gid === activeGroup.gid ? 0 : -1,
+              ref: node => { groupRefs.current[group.gid] = node },
+              id: `ofm-group-${group.gid}`,
+              onMouseEnter: () => { cancelDockClose(); setGroupId(group.gid); setDockOpen(true) },
+              onFocus: () => { cancelDockClose(); setGroupId(group.gid); setDockOpen(true) },
+              onClick: () => {
+                cancelDockClose()
+                const same = group.gid === activeGroup.gid
+                setGroupId(group.gid)
+                if (!group.items.includes(tab)) {
+                  setTab(group.items[0])
+                  setDockOpen(true)
+                } else {
+                  setDockOpen(same ? !dockOpen : true)
+                }
+              },
+            }, group.title))),
+          h('span', { className: 'ofm_navsep', 'aria-hidden': 'true' }),
+          h('button', {
+            type: 'button',
+            className: 'ofm_cmdbtn',
+            'aria-label': t('nav.cmdOpen'),
+            title: `${t('nav.cmdOpen')} (${isMac ? '⌘K' : 'Ctrl+K'})`,
+            onClick: () => { setDockOpen(false); setCmdOpen(true) },
+          },
+            searchIcon,
+            h('kbd', { className: 'ofm_cmdkbd' }, isMac ? '⌘K' : 'Ctrl+K'))),
+        /* Floating sub-tab bubble dock beneath the island (zero layout shift). */
+        h('div', { className: 'ofm_navdock', onMouseEnter: cancelDockClose, onMouseLeave: scheduleDockClose },
+          h('div', { className: 'ofm_tabs', role: 'tablist', 'aria-label': t('title'), onKeyDown: event => {
+            if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); return step(1) }
+            if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); return step(-1) }
+            if (event.key === 'Home') { event.preventDefault(); setTab(flatIds[0]); tabRefs.current[flatIds[0]]?.focus?.(); return }
+            if (event.key === 'End') { event.preventDefault(); setTab(flatIds.at(-1)); tabRefs.current[flatIds.at(-1)]?.focus?.() }
+          } },
+            h('span', { className: 'ofm_tabglider', 'aria-hidden': 'true',
+              style: {
+                transform: `translate(${glider.left}px, ${glider.top}px)`,
+                width: `${glider.width}px`,
+                height: `${glider.height}px`,
+                opacity: activeTabInStrip && glider.width > 0 ? 1 : 0,
+              } }),
+            stripIds.map((id, index) => h('button', {
+              key: `${activeGroup.gid}-${id}`, type: 'button', role: 'tab', 'aria-selected': tab === id ? 'true' : 'false', className: 'ofm_tab', 'data-on': tab === id ? 'true' : 'false',
+              style: { '--ti': index },
+              tabIndex: tab === id ? 0 : -1,
+              ref: node => { tabRefs.current[id] = node },
+              id: `ofm-tab-${id}`, 'aria-controls': 'ofm-workspace',
+              onClick: () => jumpTo(id),
+            }, tabLabel[id], tabCount[id] === null || tabCount[id] === undefined ? null : h('span', { className: 'ofm_tabnum' }, String(tabCount[id])))))))
+
+      const cmdPalette = cmdOpen ? h('div', {
+        className: 'ofm_cmdscrim',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': t('nav.cmdOpen'),
+        onMouseDown: event => { if (event.target === event.currentTarget) setCmdOpen(false) },
+      },
+        h('div', { className: 'ofm_cmdbox' },
+          h('div', { className: 'ofm_cmdhead' },
+            searchIcon,
+            h('input', {
+              ref: cmdInputRef,
+              type: 'text',
+              className: 'ofm_cmdinput',
+              value: cmdQuery,
+              placeholder: t('nav.cmdPlaceholder'),
+              onChange: event => setCmdQuery(event.target.value),
+              onKeyDown: event => {
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault()
+                  if (cmdEntries.length) setCmdIndex(i => (i + 1) % cmdEntries.length)
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault()
+                  if (cmdEntries.length) setCmdIndex(i => (i - 1 + cmdEntries.length) % cmdEntries.length)
+                } else if (event.key === 'Enter') {
+                  event.preventDefault()
+                  const picked = cmdEntries[cmdIndex] ?? cmdEntries[0]
+                  if (picked) jumpTo(picked.id)
+                } else if (event.key === 'Escape') {
+                  event.preventDefault()
+                  setCmdOpen(false)
+                }
+              },
+            }),
+            h('kbd', { className: 'ofm_cmdkbd' }, 'ESC')),
+          h('div', { className: 'ofm_cmdlist', role: 'listbox' },
+            cmdEntries.length === 0
+              ? h('div', { className: 'ofm_cmdempty' }, t('nav.cmdEmpty'))
+              : (() => {
+                  const nodes = []
+                  let lastGroup = null
+                  cmdEntries.forEach((item, index) => {
+                    if (item.groupId !== lastGroup) {
+                      lastGroup = item.groupId
+                      nodes.push(h('div', { key: `sec-${item.groupId}`, className: 'ofm_cmdsec' }, item.groupTitle))
+                    }
+                    nodes.push(h('button', {
+                      key: item.id,
+                      type: 'button',
+                      role: 'option',
+                      className: 'ofm_cmditem',
+                      'aria-selected': index === cmdIndex ? 'true' : 'false',
+                      'data-active': index === cmdIndex ? 'true' : 'false',
+                      'data-current': item.id === tab ? 'true' : 'false',
+                      onMouseEnter: () => setCmdIndex(index),
+                      onClick: () => jumpTo(item.id),
+                    },
+                      h('span', { className: 'ofm_cmditem_left' },
+                        h('span', { className: 'ofm_cmditem_dot', 'aria-hidden': 'true' }),
+                        item.label),
+                      h('span', { className: 'ofm_cmditem_meta' },
+                        item.count === null || item.count === undefined ? null : h('span', { className: 'ofm_cmdbadge' }, String(item.count)))))
+                  })
+                  return nodes
+                })()),
+          h('div', { className: 'ofm_cmdfoot' },
+            h('span', null, t('nav.cmdHint')),
+            h('span', null, `${cmdEntries.length} / ${flatIds.length}`)))) : null
+
 
       const page = tab === 'workspace'
         ? h(WorkspacePage, { t, summary, section: workspaceSection, onSelect: setWorkspaceSection })        : tab === 'extensions'
@@ -10544,7 +11940,7 @@ window.__ModuleLoader__.load({
                       ? h(FeedbackPage, { t, version: data.version })
                     : tab === 'eac'
                       ? h(EacPage, { t, data, counts, summary, stats, eacAuth, setEacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe })
-                      : h(FreePage, { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe })
+                      : h(FreePage, { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, effects, toggleEffects })
 
       return h('div', { className: 'ofm_root ofm_shell', ref: shellRef, 'data-ofm-effects': effects ? 'on' : 'off', 'data-ofm-active': active ? 'true' : 'false' },
         nav,
@@ -10554,6 +11950,7 @@ window.__ModuleLoader__.load({
             type: 'button', className: 'ofm_linkbtn',
             onClick: () => setDisclaimerOpen(true),
           }, t('disclaimer.reopen'))),
+        cmdPalette,
         disclaimerOpen && disclaimer !== undefined
           ? h(Disclaimer, { t, copy: disclaimer, onClose: () => setDisclaimerOpen(false) })
           : null)
@@ -10637,7 +12034,7 @@ window.__ModuleLoader__.load({
     }
 
     function FreePage(props) {
-      const { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe } = props
+      const { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, effects, toggleEffects } = props
       const { total, selectable, anonymous, kilo: kiloCount } = freePoolView(data)
       const ok = counts.available ?? 0
       const pct = total > 0 ? Math.max(0, Math.min(100, Math.round(100 * selectable / total))) : null
@@ -10692,14 +12089,100 @@ window.__ModuleLoader__.load({
         h(Section, { title: t('section.forward'), hint: t('section.forwardHint') }, h(Forward, { settings: data.settings, t, onApply: apply, busy })),
         h(Section, { title: t('section.egress'), hint: t('section.egressHint') }, h(Egress, { settings: data.settings, t, onApply: apply, busy })),
         h(Section, { title: t('section.laneExits'), hint: t('section.laneExitsHint') }, h(LaneExits, { summary: data, t, onApply: apply, busy })),
-        h(Section, { title: t('section.prefs'), hint: t('section.prefsHint') }, h(Preferences, { summary: data, t, onApply: apply, busy })),
+        h(Section, { title: t('section.prefs'), hint: t('section.prefsHint') }, h(Preferences, { summary: data, t, onApply: apply, busy, effects, toggleEffects })),
         h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
     }
 
     /** The extension marketplace: discover, installed, and the safety contract. */
+    function createMarketRequestOwner({ fetch: fetchMarket, clock = Date.now } = {}) {
+      let disposed = false
+      let sequence = 0
+      let generation = 0
+      let pendingGet = null
+      const isActive = () => !disposed
+      const beginGet = () => {
+        const token = Object.freeze({ sequence: ++sequence, generation, startedAt: clock() })
+        pendingGet = token
+        return { token, isCurrent: () => !disposed && token.sequence === sequence && token.generation === generation }
+      }
+      const beginMutation = () => {
+        const interruptedGet = pendingGet !== null
+        generation += 1
+        pendingGet = null
+        let finished = false
+        return {
+          token: Object.freeze({ generation, startedAt: clock() }),
+          isCurrent: isActive,
+          finish() {
+            if (finished || disposed) return false
+            finished = true
+            const reconcile = interruptedGet || pendingGet !== null
+            generation += 1
+            pendingGet = null
+            return reconcile
+          },
+        }
+      }
+      return {
+        isActive, beginGet, beginMutation,
+        get() {
+          const request = beginGet()
+          let promise
+          try { promise = Promise.resolve(fetchMarket()) } catch (error) { promise = Promise.reject(error) }
+          return {
+            ...request,
+            promise: promise.finally(() => { if (pendingGet === request.token) pendingGet = null }),
+          }
+        },
+        dispose() { disposed = true; pendingGet = null },
+      }
+    }
+
+    function applyMarketMutation(current, path, body, payload, refresh = true) {
+      const next = refresh ? { ...current, ...payload, status: 'ready' } : current
+      let id
+      let patch
+      if (path === '/extensions/install' && payload?.record !== undefined) {
+        id = payload.record.id
+        patch = {
+          installed: true, installedVersion: payload.record.version, updateAvailable: false,
+          enabled: payload.record.enabled === true, state: payload.record.state,
+        }
+      } else if (path === '/extensions/uninstall' && typeof body?.id === 'string') {
+        id = body.id
+        patch = { installed: false, enabled: false, updateAvailable: false, state: 'stopped' }
+      } else if (path === '/extensions/toggle' && payload?.record !== undefined) {
+        id = payload.record.id
+        patch = { enabled: payload.record.enabled === true, state: payload.record.state }
+      }
+      /* A native row's card is built from the store roster, not from the VM
+         install lock this patch writes. Without the roster update a card keeps
+         offering 安装 after install, and keeps reading 已安装 after uninstall,
+         until the next full read lands. */
+      let updated = next
+      if (payload?.nativeInstall === true && payload?.record !== undefined) {
+        const packages = next.native?.available === true ? (next.native.packages ?? []) : []
+        const row = { id: payload.record.id, version: payload.record.version, enabled: payload.record.enabled === true }
+        updated = { ...next, native: { ...next.native, available: true, packages: packages.some(item => item.id === row.id)
+          ? packages.map(item => item.id === row.id ? row : item)
+          : [...packages, row] } }
+      } else if (payload?.nativeUninstall === true && typeof id === 'string' && next.native?.available === true) {
+        updated = { ...next, native: { ...next.native, packages: (next.native.packages ?? []).filter(row => row.id !== id) } }
+      } else if (payload?.nativeToggle === true && payload?.record !== undefined && next.native?.available === true) {
+        updated = { ...next, native: { ...next.native, packages: (next.native.packages ?? []).map(row => row.id === payload.record.id ? { ...row, enabled: payload.record.enabled === true } : row) } }
+      }
+      if (patch === undefined || updated.registry === null || updated.registry === undefined) return updated
+      return {
+        ...updated,
+        registry: { ...updated.registry, plugins: updated.registry.plugins.map(row => row.id === id ? { ...row, ...patch } : row) },
+      }
+    }
     function ExtensionsPage({ t, onChanged }) {
       const [state, setState] = useState({ status: 'loading' })
       const [busyId, setBusyId] = useState('')
+      /* 安装是一次下载：只转圈的按钮说不清是在干活还是卡住了，所以把已经等了
+         多久说出来。只有真的有操作在跑时才起这个每秒一次的计时。 */
+      const [busySeconds, setBusySeconds] = useState(0)
       const [detail, setDetail] = useState(undefined)
       const [tab, setTab] = useState('discover')
       const [query, setQuery] = useState('')
@@ -10717,15 +12200,50 @@ window.__ModuleLoader__.load({
       const [updateProgress, setUpdateProgress] = useState(null)
       const [selfTests, setSelfTests] = useState({})
       const searchRef = useRef(null)
-      const load = useCallback(() => {
+      const requestOwner = useRef(null)
+      const load = useCallback(({ silent = false } = {}) => {
+        const owner = requestOwner.current
+        if (owner === null || !owner.isActive()) return
+        const request = owner.get()
         /* Re-reads keep the previous payload so a refresh (or the read after an
-           install) does not blank the page out mid-flight. */
-        setState(current => ({ ...current, status: 'loading' }))
-        api('/extensions', { timeout: 20_000 })
-          .then(payload => setState({ status: 'ready', ...payload }))
-          .catch(error => setState(current => ({ ...current, status: 'error', error: String(error?.message ?? error) })))
+           install) does not blank the page out mid-flight. A poll does not even
+           mark the page busy: it re-reads behind a store that is still opening,
+           and the shelf already on screen stays there. */
+        if (!silent) setState(current => ({ ...current, status: 'loading' }))
+        return request.promise
+          .then(payload => {
+            if (request.isCurrent()) setState(current => request.isCurrent() ? { status: 'ready', ...payload } : current)
+          })
+          .catch(error => {
+            if (request.isCurrent()) setState(current => request.isCurrent() ? { ...current, status: 'error', error: String(error?.message ?? error) } : current)
+          })
       }, [])
-      useEffect(() => { load() }, [load])
+      useEffect(() => {
+        const owner = createMarketRequestOwner({ fetch: () => api('/extensions', { timeout: 20_000 }) })
+        requestOwner.current = owner
+        void load()
+        return () => { owner.dispose(); if (requestOwner.current === owner) requestOwner.current = null }
+      }, [load])
+      /* The store builds its built-ins on first boot, and `/extensions` answers
+         `native.starting` while that runs. A page that only re-read on a manual
+         click sat on "启动中，请稍后刷新" forever — the shelf never told it to
+         look again. Poll while the store says it is starting, quietly, and stop
+         the moment it answers.
+         The window is three minutes, not one: a cold boot was measured at 33s
+         on the reporting machine and a slower one pays more, and giving up at
+         60s is exactly how the page came to sit on "启动中" until a reload. */
+      const nativePoll = useRef(0)
+      useEffect(() => {
+        if (state.native?.starting !== true) { nativePoll.current = 0; return }
+        if (nativePoll.current >= 90) return
+        const timer = setTimeout(() => {
+          nativePoll.current += 1
+          void load({ silent: true })
+        }, 2_000)
+        return () => clearTimeout(timer)
+        /* `state` identity is the re-run trigger: a silent read replaces the
+           object, so the next poll is scheduled only after this one landed. */
+      }, [state, load])
       /* `/` focuses the search box — the marketplace's first gesture is search,
          and the pointer should not be required for it. */
       useEffect(() => {
@@ -10745,42 +12263,62 @@ window.__ModuleLoader__.load({
       /* A mutation's response refreshes `installed`, but each registry row also
          carries its own installed/update/enabled copy — left alone, a card keeps
          its stale "update ready" tag (or stays on Install) until a full reload. */
-      const patchRegistryRow = (id, patch) => setState(current => {
-        const registry = current.registry
-        if (registry === null || registry === undefined) return current
-        return { ...current, registry: { ...registry, plugins: registry.plugins.map(row => row.id === id ? { ...row, ...patch } : row) } }
-      })
       const act = async (path, body, refresh = true) => {
+        const owner = requestOwner.current
+        if (owner === null || !owner.isActive()) return
+        const mutation = owner.beginMutation()
         setBusyId(body?.id ?? path)
         try {
           const payload = await post(path, body, 120_000)
-          if (refresh) setState(current => ({ ...current, ...payload, status: 'ready' }))
-          else load()
-          if (path === '/extensions/install' && payload?.record !== undefined) {
-            patchRegistryRow(payload.record.id, {
-              installed: true, installedVersion: payload.record.version, updateAvailable: false,
-              enabled: payload.record.enabled === true, state: payload.record.state,
-            })
-          } else if (path === '/extensions/uninstall' && typeof body?.id === 'string') {
-            patchRegistryRow(body.id, { installed: false, enabled: false, updateAvailable: false, state: 'stopped' })
-          } else if (path === '/extensions/toggle' && payload?.record !== undefined) {
-            patchRegistryRow(payload.record.id, { enabled: payload.record.enabled === true, state: payload.record.state })
-          }
+          if (!mutation.isCurrent()) return payload
+          const reconcile = mutation.finish()
+          setState(current => mutation.isCurrent() ? applyMarketMutation(current, path, body, payload, refresh) : current)
+          if (!refresh || reconcile) void load()
           /* The nav badge and the free-page roster read the summary — refresh it
              so an install/uninstall is reflected everywhere, not just here. */
           onChanged?.()
           return payload
         } catch (error) {
-          showToast({ title: t('ext.failed'), body: String(error?.message ?? error), tone: 'warn' })
+          if (mutation.isCurrent()) {
+            if (mutation.finish()) void load()
+            showToast({ title: t('ext.failed'), body: String(error?.message ?? error), tone: 'warn' })
+          }
           throw error
-        } finally { setBusyId('') }
+        } finally { if (mutation.isCurrent()) setBusyId('') }
       }
+      /* A write that is allowed to take a minute has to say so; the install
+         label reads the elapsed seconds this counter publishes. */
+      useEffect(() => {
+        if (busyId === '') { setBusySeconds(0); return }
+        const started = Date.now()
+        const timer = setInterval(() => setBusySeconds(Math.floor((Date.now() - started) / 1_000)), 1_000)
+        return () => clearInterval(timer)
+      }, [busyId])
       const installFromDetail = async id => {
-        try { await act('/extensions/install', { id }); setDetail(undefined) } catch { /* the toast already said why */ }
+        const owner = requestOwner.current
+        try { await act('/extensions/install', { id }); if (owner?.isActive()) setDetail(undefined) } catch { /* the toast already said why */ }
       }
       const installed = state.installed ?? []
       const registry = state.registry
       const registryById = new Map((registry?.plugins ?? []).map(plugin => [plugin.id, plugin]))
+      /* The native installation store's roster, as `/extensions` reports it.
+         `undefined` when the server did not send one (older host, or a failed
+         read) — never default it to an empty list, or a mounted store would look
+         like an unmounted one and every native card would grey out. */
+      const nativeStore = state.native
+      /* A native install lands in the store, not the VM lock, so the Installed
+         tab — which reads that lock — never listed one. Merge the store's roster
+         in: a package the user just installed has to appear where they look for
+         it. The registry row supplies the display fields the lock would have
+         carried; the store supplies the version and enabled bit it owns. */
+      const nativeInstalledRows = nativeStore?.available === true
+        ? (nativeStore.packages ?? []).filter(row => !installed.some(record => record.id === row.id)).map(row => ({
+          ...(registryById.get(row.id) ?? { id: row.id, name: row.id, description: '' }),
+          id: row.id, version: row.version, enabled: row.enabled === true,
+          installedAt: '', nativeOwned: true,
+        }))
+        : []
+      const installedWithNative = [...installed, ...nativeInstalledRows]
       const needle = query.trim().toLowerCase()
       const discover = (registry?.plugins ?? []).filter(plugin => {
         if (typeFilter !== 'all' && plugin.type !== typeFilter) return false
@@ -10796,8 +12334,8 @@ window.__ModuleLoader__.load({
       const channelCount = indexRows.filter(plugin => plugin.type === 'channel').length
       /* magpie's Installed tab: what is outdated floats to the top with a count
          and an "update all" beside it, so a stale shelf never hides. */
-      const updates = installed.filter(record => registryById.get(record.id)?.updateAvailable === true)
-      const installedSorted = [...installed].sort((a, b) => {
+      const updates = installedWithNative.filter(record => registryById.get(record.id)?.updateAvailable === true)
+      const installedSorted = [...installedWithNative].sort((a, b) => {
         const ua = registryById.get(a.id)?.updateAvailable === true ? 0 : 1
         const ub = registryById.get(b.id)?.updateAvailable === true ? 0 : 1
         if (ua !== ub) return ua - ub
@@ -10821,28 +12359,41 @@ window.__ModuleLoader__.load({
 
       const updateAll = async () => {
         if (updatingAll === true || updates.length === 0) return
+        const owner = requestOwner.current
+        if (owner === null || !owner.isActive()) return
         setUpdatingAll(true)
         setUpdateProgress({ done: 0, total: updates.length })
         try {
           let done = 0
           for (const record of updates) {
+            if (!owner.isActive()) return
             try { await act('/extensions/install', { id: record.id }) } catch { /* one refusal must not strand the rest */ }
+            if (!owner.isActive()) return
             done += 1
             setUpdateProgress({ done, total: updates.length })
           }
-        } finally { setUpdatingAll(false); setUpdateProgress(null) }
+        } finally { if (owner.isActive()) { setUpdatingAll(false); setUpdateProgress(null) } }
       }
       /* 自动更新开关：写回 /settings 的持久位；页面值以响应的 settings 为准。 */
       const toggleAutoUpdate = async () => {
         if (autoUpdateBusy === true) return
+        const owner = requestOwner.current
+        if (owner === null || !owner.isActive()) return
+        const mutation = owner.beginMutation()
         setAutoUpdateBusy(true)
         try {
           const next = state.autoUpdate !== true
           await post('/settings', { autoUpdateExtensions: next }, 15_000)
-          setState(current => ({ ...current, autoUpdate: next }))
+          if (!mutation.isCurrent()) return
+          const reconcile = mutation.finish()
+          setState(current => mutation.isCurrent() ? { ...current, autoUpdate: next } : current)
+          if (reconcile) void load()
         } catch (error) {
-          showToast({ title: t('ext.failed'), body: String(error?.message ?? error), tone: 'warn' })
-        } finally { setAutoUpdateBusy(false) }
+          if (mutation.isCurrent()) {
+            if (mutation.finish()) void load()
+            showToast({ title: t('ext.failed'), body: String(error?.message ?? error), tone: 'warn' })
+          }
+        } finally { if (mutation.isCurrent()) setAutoUpdateBusy(false) }
       }
       /* 迁移助手：导出已安装清单（id、版本、启停、配置；密钥永不导出）。 */
       const exportShelf = () => {
@@ -10863,41 +12414,60 @@ window.__ModuleLoader__.load({
       }
       /* 迁移助手：按清单逐个重装并恢复配置与启停；一个失败不拖累其余。 */
       const importShelf = async file => {
+        const owner = requestOwner.current
+        if (owner === null || !owner.isActive()) return
         let shelf
         try { shelf = JSON.parse(await file.text()) } catch { shelf = null }
+        if (!owner.isActive()) return
         const entries = shelf !== null && typeof shelf === 'object' && Array.isArray(shelf?.plugins)
           ? shelf.plugins.filter(row => row !== null && typeof row === 'object' && typeof row.id === 'string')
           : []
         if (entries.length === 0) { showToast({ title: t('ext.importInvalid'), tone: 'warn' }); return }
+        const mutation = owner.beginMutation()
         let restored = 0
         let failed = 0
         for (const entry of entries) {
           try {
             await post('/extensions/install', { id: entry.id }, 120_000)
+            if (!mutation.isCurrent()) return
             if (entry.config !== null && typeof entry.config === 'object' && !Array.isArray(entry.config)) {
               await post('/extensions/config', { id: entry.id, values: entry.config }, 30_000)
+              if (!mutation.isCurrent()) return
             }
             if (entry.enabled === true) await post('/extensions/toggle', { id: entry.id, enabled: true }, 60_000)
+            if (!mutation.isCurrent()) return
             restored += 1
           } catch { failed += 1 }
+          if (!mutation.isCurrent()) return
         }
-        await load()
+        mutation.finish()
+        void load()
         showToast({ title: t('ext.importDone').replace('{ok}', String(restored)).replace('{fail}', failed > 0 ? t('ext.importFail').replace('{n}', String(failed)) : ''), tone: failed > 0 ? 'warn' : undefined, holdMs: 8000 })
       }
 
       /* The manifest's optional selfTest(ctx), run from the card. The verdict is
          data, not a toast: a failed hook paints ✗ + its reason on the card. */
       const runSelfTest = async id => {
+        const owner = requestOwner.current
+        if (owner === null || !owner.isActive()) return
+        const mutation = owner.beginMutation()
         setSelfTests(current => ({ ...current, [id]: { busy: true } }))
         try {
           const verdict = await post('/extensions/self-test', { id }, 20_000)
-          setSelfTests(current => ({ ...current, [id]: { ok: verdict?.ok === true, message: verdict?.message ?? '' } }))
+          if (mutation.isCurrent()) setSelfTests(current => ({ ...current, [id]: { ok: verdict?.ok === true, message: verdict?.message ?? '' } }))
         } catch (error) {
-          setSelfTests(current => ({ ...current, [id]: { ok: false, message: String(error?.message ?? error) } }))
-        }
+          if (mutation.isCurrent()) setSelfTests(current => ({ ...current, [id]: { ok: false, message: String(error?.message ?? error) } }))
+        } finally { if (mutation.isCurrent() && mutation.finish()) void load() }
       }
       const cardFor = (plugin, index = 0, filterable = false) => {
-        const record = installed.find(row => row.id === plugin.id)
+        /* A native row's installed state lives in the store roster, not the VM
+           install lock — reading only the lock left every native card offering
+           安装 after it had installed. `undefined` when no store is mounted,
+           which is a different thing from "not installed". */
+        const nativeInstalled = nativeStore?.available === true
+          ? nativeStore.packages?.find(row => row.id === plugin.id)
+          : undefined
+        const record = installed.find(row => row.id === plugin.id) ?? nativeInstalled
         const busy = busyId === plugin.id
         const modelCount = plugin.models?.length ?? plugin.modelCount
         const hasCover = plugin.cover !== null && plugin.cover !== undefined
@@ -10910,8 +12480,28 @@ window.__ModuleLoader__.load({
               plugin.updateAvailable === true ? h('span', { className: 'ofm_hottag' }, t('ext.updateAvailable')) : null),
             h('div', { className: 'ofm_id' }, `${plugin.id} · v${plugin.version} · ${plugin.author || '—'}`)))
         const blurb = h('p', { className: 'ofm_note ofm_extblurb' }, plugin.summary || plugin.description || '')
-        const hostGate = plugin.installable === false
-        const hostHint = t('ext.requiresHost').replace('{v}', plugin.minHost ?? '')
+        /* Two install paths, one button: a native row installs through the
+           plugin-platform store, so the button may only be offered once that
+           store is actually mounted. Without one every call returns
+           NATIVE_CANDIDATE_NOT_ENABLED, and offering the button would be the same
+           lie as before.
+
+           "The store is not ready" and "this package is not installed" are two
+           different facts: an uninstalled native row is absent from the roster
+           by design, so gating on the package's absence greyed out every native
+           card forever. Gate on the store, and only say "starting" while it says
+           so. */
+        const nativeRow = plugin.nativeArtifact !== undefined
+        const nativeStoreReady = nativeStore?.available === true
+        const nativeStoreStarting = nativeRow && !nativeStoreReady && nativeStore?.starting === true
+        const nativeStoreBroken = nativeRow && !nativeStoreReady && !nativeStoreStarting
+        const nativePending = nativeStoreStarting
+        const hostGate = plugin.installable === false || nativePending || nativeStoreBroken
+        const hostHint = nativeStoreStarting
+          ? t('ext.nativeInstallPending')
+          : nativeStoreBroken
+            ? t('ext.nativeStoreUnavailable').replace('{code}', nativeStore?.error ?? 'NATIVE_STATUS_UNAVAILABLE')
+            : t('ext.requiresHost').replace('{v}', plugin.minHost ?? '')
         const tagRow = h('div', { className: 'ofm_tags' },
           h('span', { className: 'ofm_chantag' }, plugin.type === 'channel' ? t('ext.channel') : t('ext.enhancement')),
           /* A silent lane takeover (kilo-free → the built-in Kilo) must be visible
@@ -10925,7 +12515,7 @@ window.__ModuleLoader__.load({
           kind: 'primary', disabled: busy || hostGate, busy,
           title: hostGate ? hostHint : undefined,
           onClick: () => act('/extensions/install', { id: plugin.id }),
-        }, busy ? t('ext.installing') : label)
+        }, busy ? (busySeconds > 0 ? t('ext.installingFor').replace('{n}', String(busySeconds)) : t('ext.installing')) : label)
         const action = record === undefined
           ? hostGate
             ? h('span', { className: 'ofm_badge throttled', title: hostHint }, hostHint)
@@ -10943,7 +12533,11 @@ window.__ModuleLoader__.load({
           }, h(ExtensionCover, { plugin }), head, blurb, tagRow, actions)
         }
         const fields = []
-        for (const field of record.config) {
+        /* A native store record carries only `{id, version, enabled}` — the
+           configuration form is the VM installer's surface and the store has no
+           equivalent yet. Reading `.config` off it threw, and the throw took the
+           whole page down with it (a blank panel, not a missing form). */
+        for (const field of record.config ?? []) {
           if (field.type === 'toggle') {
             fields.push(h('div', { className: 'ofm_row', key: field.key, style: { gap: 8 } },
               h('span', { className: 'ofm_note', style: { minWidth: 90 } }, field.label),
@@ -10982,8 +12576,8 @@ window.__ModuleLoader__.load({
               })))
           }
         }
-        for (const key of record.permissions.secrets) {
-          const hint = record.secrets.find(row => row.key === key)?.hint ?? ''
+        for (const key of record.permissions?.secrets ?? []) {
+          const hint = (record.secrets ?? []).find(row => row.key === key)?.hint ?? ''
           fields.push(h('div', { className: 'ofm_row', key, style: { gap: 8 } },
             h('span', { className: 'ofm_note', style: { minWidth: 90 } }, key),
             h('input', {
@@ -11108,7 +12702,10 @@ window.__ModuleLoader__.load({
                 onChange: event => { const file = event.target.files?.[0]; if (file !== undefined) void importShelf(file); event.target.value = '' },
               }),
               h(Button, { disabled: busyId !== '' }, t('ext.importShelf')))),
-          installed.length === 0 ? h('p', { className: 'ofm_note' }, t('ext.installedEmpty'))
+          /* The grid maps the merged roster, so the empty state has to read the
+             same list: a store-owned package is installed even though the VM
+             lock is empty, and "nothing installed yet" beside it would be a lie. */
+          installedWithNative.length === 0 ? h('p', { className: 'ofm_note' }, t('ext.installedEmpty'))
             : h('div', { className: 'ofm_grid ofm_extgrid' }, installedSorted.map((record, index) => cardFor({
               ...record, summary: record.description,
               tags: registryById.get(record.id)?.tags ?? [],
@@ -11137,7 +12734,7 @@ window.__ModuleLoader__.load({
             : null,
           h('div', { className: 'ofm_row' },
             h('a', { className: 'ofm_linkbtn', href: `https://github.com/${'Ebony-Vinyl'}/ofm-extensions`, target: '_blank', rel: 'noopener noreferrer' }, t('ext.openRepo')))),
-        detail !== undefined ? h(ExtensionDetail, { t, detail, busy: busyId === detail.id, onInstall: installFromDetail, onClose: () => setDetail(undefined) }) : null)
+        detail !== undefined ? h(ExtensionDetail, { t, detail, busy: busyId === detail.id, busySeconds, onInstall: installFromDetail, onClose: () => setDetail(undefined) }) : null)
     }
 
     /* A type-tinted letter avatar stands in for the manifest's (still optional)
@@ -11171,7 +12768,7 @@ window.__ModuleLoader__.load({
        announcement modals: page containers are z-index:1 stacking contexts
        while the nav card is z-index:30, so an inline fixed scrim would slide
        under the nav card and get clipped in the desktop host. */
-    function ExtensionDetail({ t, detail, busy, onInstall, onClose }) {
+    function ExtensionDetail({ t, detail, busy, busySeconds = 0, onInstall, onClose }) {
       const host = useMemo(() => {
         const node = document.createElement('div')
         node.setAttribute('data-ofm-extension-detail-root', 'true')
@@ -11248,7 +12845,7 @@ window.__ModuleLoader__.load({
             canAcquire ? h(Button, {
               kind: 'primary', disabled: busy === true, busy: busy === true,
               onClick: () => onInstall?.(detail.id),
-            }, busy === true ? t('ext.installing') : detail.installed === true ? t('ext.update') : t('ext.install')) : null,
+            }, busy === true ? (busySeconds > 0 ? t('ext.installingFor').replace('{n}', String(busySeconds)) : t('ext.installing')) : detail.installed === true ? t('ext.update') : t('ext.install')) : null,
             h(Button, { onClick: onClose }, t('ext.close'))))), host)
     }
 

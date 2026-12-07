@@ -42,11 +42,34 @@
 
 ---
 
+## 🙏 赞助商
+
+<table>
+<tr>
+<td width="25%" align="center" valign="middle">
+  <a href="https://beichenapi.com/register?aff=DL49WAC2DQNG">
+    <img src="docs/images/sponsor-beichen-logo.png" alt="北辰 API — 稳定、开放、高性价比的大模型 API 中转服务" width="100">
+    <br><br>
+    <strong>北辰 API</strong>
+  </a>
+</td>
+<td width="75%" valign="middle">
+
+感谢 [**北辰 API**](https://beichenapi.com/register?aff=DL49WAC2DQNG) 赞助本项目！北辰 API 是 OFM 官方合作中转站，面向开发者与团队提供稳定、开放、高性价比的多模型 API 聚合服务，支持 Claude、ChatGPT、Grok、Gemini、智谱 GLM、Kimi、DeepSeek 等主流模型，适合在 Codex、Gemini CLI、Claude Code 及其他开发工具中统一配置使用。
+
+🎁 **通过[专属邀请链接](https://beichenapi.com/register?aff=DL49WAC2DQNG)注册，邀请好友可享 10% 返现，同时支持 OFM 免费服务的持续运维。**
+
+</td>
+</tr>
+</table>
+
+---
+
 ## 目录
 
 | 开始使用 | 功能 | 开发与社区 |
 | :--- | :--- | :--- |
-| [下载](#下载)<br />[这是什么](#这是什么)<br />[核心能力](#核心能力)<br />[快速开始](#快速开始)<br />[模型从哪里来](#模型从哪里来) | [界面](#界面)<br />[功能详解](docs/features.md)<br />[已知边界](#已知边界)<br />[网络与隐私](#网络与隐私) | [开发与贡献](#开发与贡献)<br />[贡献者](#贡献者)<br />[文档索引](docs/README.md)<br />[许可证](#许可证)<br />[致谢](docs/acknowledgements.md)<br />[Star 趋势](#star-趋势) |
+| [赞助商](#-赞助商)<br />[下载](#下载)<br />[这是什么](#这是什么)<br />[核心能力](#核心能力)<br />[快速开始](#快速开始)<br />[模型从哪里来](#模型从哪里来) | [界面](#界面)<br />[功能详解](docs/features.md)<br />[已知边界](#已知边界)<br />[网络与隐私](#网络与隐私) | [开发与贡献](#开发与贡献)<br />[贡献者](#贡献者)<br />[文档索引](docs/README.md)<br />[许可证](#许可证)<br />[致谢](docs/acknowledgements.md)<br />[Star 趋势](#star-趋势) |
 
 ## 下载
 
@@ -125,7 +148,7 @@ Windows 版随 Release 发布。macOS 版是社区构建，未做 Apple 签名�
 宿主限制 `link:` 依赖或 junction 时，用可信源码打出的 tarball 装进 profile：把包放进 `<DSH_HOME>/profiles/<profile>/vendor/`，在 profile 的 `package.json` dependencies 里指向它，再把 `dsh-our-free-model` 追加到 `dsh.profile.bundles`。
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-2.9.3.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.0.0.tgz"
 ```
 
 文件名版本跟随仓库 `package.json`，不要换成同名 npm 注册表版本。完整步骤与注意事项见[安装说明](docs/install.md#手工安装本地-tarball)。
@@ -159,7 +182,7 @@ npm run start:standalone
 
 ## 界面
 
-设置 → Our Free Model，十三个页面：
+设置 → Our Free Model，十四个页面：
 
 | 页面 | 用途 |
 | :--- | :--- |
@@ -176,8 +199,9 @@ npm run start:standalone
 | 数据看板 | 今日与累计 Token、平均速度、缓存命中率、成功率 |
 | 运行日志 | 逐请求明细：结果、耗时、首字、速度、Token 细分 |
 | 插件升级 | 版本检查、一键升级与热重载 |
+| 反馈与许愿 | GitHub 登录后提交问题或功能建议，收集端在新网关主机 |
 
-页面切换与卡片入场是 150–250 ms 短动效，`prefers-reduced-motion` 下整体关闭。每页都有直达仓库的 Star 按钮。顶部「视觉特效」开关默认关闭，鱼缸与业务功能不受影响。
+页面切换与卡片入场是 150–250 ms 短动效，`prefers-reduced-motion` 下整体关闭。每页都有直达仓库的 Star 按钮。插件设置里的「视觉特效」开关默认关闭，鱼缸与业务功能不受影响。
 
 模型选择器、设置页各分区的逐项说明见[你会看到什么](docs/features.md#你会看到什么)。
 
@@ -211,6 +235,10 @@ npm run start:standalone
 ## 网络与隐私
 
 插件自己的用量、设置与转发密钥保存在 `DSH_HOME/our-free-model/`。启用功能所需的请求参数与认证信息会发送至对应服务。
+
+EAC 协付渠道会把整形后的完整请求体（提示词、上下文、工具结果与附件）发往 EAC 网关，运营方可以看到正文；授权页提供本机知悉确认记录。凭据文件只存本机，调用模型、查询额度或刷新 token 时会向所选服务商发送认证材料。本机订阅发现默认不扫描，需先查看路径说明再点击读取。
+
+反馈页默认开启，但只有在用户主动用 GitHub 登录并提交后，才向收集器发送反馈类型、标题、详情、版本、平台与页面信息；令牌只留在宿主进程里，页面永远读不到。自建收集器可用 `feedbackUrl` 覆盖默认地址。EAC 运营方的留存、训练和删除政策、正式制品签名证据仍未闭合，#947 需运营方输入才能关闭。
 
 本地转发只绑回环地址，默认 `127.0.0.1:18899`，无 Key 请求一律拒绝。改绑可路由地址会被直接拒绝。跨机器使用需要显式开启局域网中继，它绑定可路由地址，每个请求都要带独立的局域网 Key，且只放行五条模型接口路径。
 

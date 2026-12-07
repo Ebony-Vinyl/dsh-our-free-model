@@ -90,6 +90,20 @@ export const ROUTE_REGION = 'our-free-model-region'
 export const ACCOUNT_CHANNEL_PROVIDERS = Object.freeze([
   'lobsterai', 'qoder', 'qodercn', 'trae', 'cline', 'loomy', 'raccoon', 'minimax', 'zcode', 'gemini',
 ])
+const RENEWABLE_ACCOUNT_PROVIDERS = new Set(['lobsterai', 'qoder', 'qodercn', 'trae', 'minimax', 'gemini'])
+
+export function accountChannelAuthState(accounts = []) {
+  const publicAccounts = accounts.filter(account => typeof account?.id === 'string' && typeof account.provider === 'string').map(account => ({
+    id: account.id, provider: account.provider, enabled: account.enabled !== false,
+    needsReauth: RENEWABLE_ACCOUNT_PROVIDERS.has(account.provider) && account.refreshable === false,
+  }))
+  const needsReauth = new Set()
+  for (const provider of RENEWABLE_ACCOUNT_PROVIDERS) {
+    const enabled = publicAccounts.filter(account => account.provider === provider && account.enabled)
+    if (enabled.length > 0 && enabled.every(account => account.needsReauth)) needsReauth.add(provider)
+  }
+  return { accounts: publicAccounts, needsReauth }
+}
 const isAccountChannelEntry = entry => entry?.accountChannel === true
   && ACCOUNT_CHANNEL_PROVIDERS.includes(entry.accountProvider)
 
@@ -118,6 +132,7 @@ export function accountChannelCatalog(runtime) {
     return [{
       id: `account:${row.id}`, name: typeof row.name === 'string' && row.name !== '' ? row.name : row.id,
       channel: provider, accountChannel: true, accountProvider: provider, accountModel: model, accountModelId: row.id,
+      needsReauth: row.needsReauth === true,
       contextWindow: capacity(row.contextWindow ?? row.context_window, 131072),
       maxOutput: capacity(row.maxOutput ?? row.max_tokens, 8192),
       vision: row.vision === true || row.inputModalities?.includes('image') === true || row.input?.includes('image') === true,
@@ -128,12 +143,17 @@ export function accountChannelCatalog(runtime) {
 }
 
 /** Host seam: call existing provider registrations directly, never our own route. */
-export function createAccountChannelBridge(llm, onCatalogChanged = () => {}) {
+export function createAccountChannelBridge(llm, onCatalogChanged = () => {}, accounts = () => []) {
   let rows = []
+  let auth = accountChannelAuthState()
   let refreshing
   let stopped = false
   return {
     catalog: () => rows,
+    state: () => ({
+      accounts: auth.accounts,
+      providers: Object.fromEntries(ACCOUNT_CHANNEL_PROVIDERS.map(provider => [provider, { needsReauth: auth.needsReauth.has(provider) }])),
+    }),
     async refresh() {
       if (stopped || typeof llm?.listModels !== 'function') return rows
       if (refreshing) return refreshing
@@ -154,7 +174,9 @@ export function createAccountChannelBridge(llm, onCatalogChanged = () => {}) {
             }))
           } catch { return [] } // A removed/unmounted provider contributes no rows.
         }))
-        const next = groups.flat()
+        const nextAuth = accountChannelAuthState(await accounts())
+        const next = groups.flat().map(row => ({ ...row, needsReauth: nextAuth.needsReauth.has(row.id.split('/')[0]) }))
+        if (!stopped) auth = nextAuth
         if (!stopped && JSON.stringify(next) !== JSON.stringify(rows)) {
           rows = next
           onCatalogChanged()

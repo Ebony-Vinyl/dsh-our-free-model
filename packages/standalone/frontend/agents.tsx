@@ -207,7 +207,7 @@ function ImportSubscription({ candidates, onClose, onSaved }: { candidates: Cand
       await management('/subscriptions/import', payload)
       if (!live.current) return
       clear(); await onSaved(); onClose()
-    } catch (reason) { if (live.current) setError(failureMessage(reason)) }
+    } catch { if (live.current) setError(t('ag.importFailed')) }
     finally { if (live.current) setBusy(false) }
   }
   return <WorkbenchDialog title={t('ag.importSub')} onClose={() => { clear(); onClose() }} busy={busy}>
@@ -233,7 +233,11 @@ function ImportSubscription({ candidates, onClose, onSaved }: { candidates: Cand
 export function Agents({ summary, active, host }: { summary: Summary; active: boolean; host: Host }) {
   const workbench = useManagementResource<Workbench>('/workbench', active)
   const subscriptions = useManagementResource<{ accounts: Account[] }>('/subscriptions', active)
-  const discovery = useManagementResource<{ candidates: Candidate[] }>('/subscriptions/discover', active)
+  const [candidates, setCandidates] = useState<Candidate[]>([])
+  const [discoveryLoading, setDiscoveryLoading] = useState(false)
+  const [discoveryError, setDiscoveryError] = useState('')
+  const [discovered, setDiscovered] = useState(false)
+  const discoveryController = useRef<AbortController | undefined>(undefined)
   const [importing, setImporting] = useState(false)
   const [local, setLocal] = useState(false)
   const [busy, setBusy] = useState('')
@@ -244,8 +248,22 @@ export function Agents({ summary, active, host }: { summary: Summary; active: bo
   const live = useRef(true)
   const lock = useRef(false)
   useEffect(() => () => { live.current = false }, [])
+  useEffect(() => () => { discoveryController.current?.abort() }, [active])
   const accounts = subscriptions.data?.accounts ?? workbench.data?.accounts ?? []
-  const candidates = discovery.data?.candidates ?? []
+  const discover = async () => {
+    if (!active || discoveryController.current) return
+    const controller = new AbortController()
+    discoveryController.current = controller
+    setDiscoveryLoading(true); setDiscoveryError('')
+    try {
+      const result = await management<{ candidates: Candidate[] }>('/subscriptions/discover', undefined, controller.signal)
+      if (!controller.signal.aborted && live.current) { setCandidates(result.candidates); setDiscovered(true) }
+    } catch { if (!controller.signal.aborted && live.current) setDiscoveryError(t('ag.discoveryFailed')) }
+    finally {
+      discoveryController.current = undefined
+      if (live.current) setDiscoveryLoading(false)
+    }
+  }
   const refresh = async () => { await Promise.all([workbench.reload(), subscriptions.reload(), host.refresh()]) }
   const run = async (path: string, body: Record<string, unknown>, key: string) => {
     if (lock.current) return
@@ -256,7 +274,7 @@ export function Agents({ summary, active, host }: { summary: Summary; active: bo
       setStatus(path.endsWith('/quota') ? t('ag.quotaDone') : path.endsWith('/import-local') ? t('ag.localImported') : t('ag.settingsUpdated'))
       setRemoving(''); await subscriptions.reload()
       if (!path.endsWith('/quota')) await host.refresh()
-    } catch (reason) { if (live.current) setError(failureMessage(reason)) }
+    } catch (reason) { if (live.current) setError(path.endsWith('/import-local') ? t('ag.localImportFailed') : failureMessage(reason)) }
     finally { lock.current = false; if (live.current) setBusy('') }
   }
   // 两个列表各自入场：容器进视口后逐项错峰升起
@@ -277,10 +295,13 @@ export function Agents({ summary, active, host }: { summary: Summary; active: bo
     <div className="wb-section-heading wb-subscription-heading"><h2><Clock3 size={17} />{t('ag.subsQuota')} <small>{accounts.length}</small></h2>
       <div><Button variant="outline" aria-expanded={local} onClick={() => setLocal(!local)}><FolderSearch size={15} />{t('ag.discoverLocal')}</Button><Button onClick={() => setImporting(true)}><Plus size={15} />{t('ag.importSub')}</Button></div></div>
     {local && <section className="wb-discovery" aria-label={t('ag.localSubs')}>
-      <div className="wb-discovery-heading"><strong>{t('ag.localSubs')}</strong><Button variant="ghost" aria-label={t('ag.rediscover')} title={t('ag.rediscover')} disabled={discovery.loading || !!busy} busy={discovery.loading} onClick={() => void discovery.reload()}><RefreshCw size={15} /></Button></div>
-      {discovery.error && <p role="alert" className="wb-error">{discovery.error}</p>}
+      <div className="wb-discovery-heading"><strong>{t('ag.localSubs')}</strong><Button variant="outline" disabled={discoveryLoading || !!busy} busy={discoveryLoading} onClick={() => void discover()}><FolderSearch size={15} />{discovered ? t('ag.rediscover') : t('ag.scanLocal')}</Button></div>
+      <p>{t('ag.discoveryNotice')}</p>
+      <ul><li>Codex: <code>~/.codex/auth.json</code></li><li>Claude Code: <code>~/.claude/.credentials.json</code></li><li>Gemini CLI: <code>~/.gemini/oauth_creds.json</code></li></ul>
+      <p>{t('ag.discoveryUse')}</p>
+      {discoveryError && <p role="alert" className="wb-error">{discoveryError}</p>}
       {candidates.map(candidate => <div className="wb-candidate" key={candidate.provider}><span><strong>{candidate.label}</strong><small>{candidate.provider}</small></span><Badge tone={candidate.available ? 'blue' : 'neutral'}>{candidate.available ? t('ag.importable') : t('ag.notFound')}</Badge><Button variant="outline" disabled={!candidate.available || !!busy} busy={busy === `local:${candidate.provider}`} onClick={() => void run('/subscriptions/import-local', { provider: candidate.provider }, `local:${candidate.provider}`)}><Upload size={14} />{t('ag.import')}</Button></div>)}
-      {!discovery.loading && !candidates.length && !discovery.error && <p className="wb-discovery-empty">{t('ag.noLocalSubs')}</p>}
+      {discovered && !discoveryLoading && !candidates.length && !discoveryError && <p className="wb-discovery-empty">{t('ag.noLocalSubs')}</p>}
     </section>}
     <div className="wb-toolbar"><label className="wb-search"><Search size={16} /><Input aria-label={t('ag.searchSubs')} placeholder={t('ag.searchSubsPlaceholder')} value={search} onChange={event => setSearch(event.target.value)} /></label><span className="wb-toolbar-meta">{t('ag.quotaWindows')}</span></div>
     {(error || subscriptions.error) && <div className="wb-feedback wb-error" role="alert"><CircleAlert size={16} /><span>{error || subscriptions.error}</span><Button variant="outline" disabled={!!busy} onClick={() => { setError(''); void subscriptions.reload() }}>{t('action.retry')}</Button></div>}

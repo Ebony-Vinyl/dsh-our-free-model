@@ -22,7 +22,15 @@ export async function openCandidatePackages({ directory, runtime, configuration,
       authorize: configuration.authorize, preflight: configuration.preflight, migrations: configuration.migrations, onPhase: configuration.onPhase,
     })
     if (store.snapshot().revision === 0 && configuration.initialRequests?.length) {
-      await store.apply(await store.plan(configuration.initialRequests))
+      // First-run bootstrap installs the whole built-in bundle (22 packages,
+      // digest + SDK verification each). The public RPC keeps the 60s default;
+      // this trusted, one-time bootstrap gets the store's full 300s ceiling so
+      // a slow disk or antivirus scan cannot turn a valid install into
+      // INSTALL_CANCELLED before the product can boot.
+      await store.apply(
+        await store.plan(configuration.initialRequests, { timeoutMs: 300_000 }),
+        { timeoutMs: 300_000 },
+      )
     }
     const view = row => ({ id: row.id, version: row.version, enabled: row.enabled, origin: row.origin, artifactDigest: row.artifactDigest, runtimeContentSha256: row.runtimeContentSha256,
       dataVersion: row.dataVersion, sourceId: row.provenance.sourceId, authority: row.provenance.authority, trust: row.provenance.trust })

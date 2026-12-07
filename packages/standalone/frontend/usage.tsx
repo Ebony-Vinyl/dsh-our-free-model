@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { Activity, ArrowDownToLine, ArrowUpFromLine, ChevronLeft, ChevronRight, CircleAlert, Layers3, RefreshCw, Search, RotateCcw, X } from 'lucide-react'
 import { Badge, Button, Card, Input } from './components/ui'
 import { t, numLocale } from './i18n.mjs'
+import { formatNumber, formatCompact } from './format.mjs'
 import { useCountUp } from './motion/hooks'
 import { usageDays, usageModels } from './usage-data.mjs'
 import type { Host, Stats, UsageModel } from './types'
 import './usage.css'
 
-const number = (value: number) => new Intl.NumberFormat(numLocale()).format(value)
-const compact = (value: number) => value >= 1e6 ? `${Number((value / 1e6).toFixed(1))}M`
-  : value >= 1e3 ? `${Number((value / 1e3).toFixed(1))}K` : number(value)
+const number = (value: number) => formatNumber(value, numLocale())
+const compact = (value: number) => formatCompact(value, numLocale())
 const measured = (value?: number | null) => value != null && Number.isFinite(value) ? number(value) : '—'
 
 /**

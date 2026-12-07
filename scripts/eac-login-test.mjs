@@ -153,7 +153,8 @@ try {
 // Small stateful React/timer stand-in: execute the real hook and effects, with
 // controllable completion of HTTP calls. No real browser or external network.
 let clock = 100_000, nextTimer = 0, bundle, active
-const timers = new Map(), storage = new Map()
+const timers = new Map(), storage = new Map(), privacyStorage = new Map()
+let privacyStorageFails = false
 const setTimer = (callback, delay) => { const id = ++nextTimer; timers.set(id, { callback, delay }); return id }
 const clearTimer = id => timers.delete(id)
 const firePoll = () => {
@@ -200,9 +201,10 @@ const fetch = async url => {
   return statusResult()
 }
 class ClockDate extends Date { static now() { return clock } }
-new Function('window', 'document', 'fetch', 'sessionStorage', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8'))(
+new Function('window', 'document', 'fetch', 'sessionStorage', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'localStorage', fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8'))(
   { __ModuleLoader__: { load: record => { bundle = record } } }, { baseURI: 'http://localhost/' }, fetch,
-  { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) }, setTimer, clearTimer, every, id => intervals.delete(id), ClockDate)
+  { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) }, setTimer, clearTimer, every, id => intervals.delete(id), ClockDate,
+  { getItem: key => privacyStorage.get(key) ?? null, setItem(key, value) { if (privacyStorageFails) throw new Error('storage unavailable'); privacyStorage.set(key, value) } })
 const { useEacLogin, EacAuth } = bundle.factory(() => react).__test
 let authState
 const onAuth = update => { authState = typeof update === 'function' ? update(authState) : update }
@@ -301,6 +303,34 @@ const tree = EacAuth({ t, auth: { available: true, unverified: true }, eacLogin:
 assert.ok(JSON.stringify(tree).includes('eac.pillUnknown'))
 assert.equal(JSON.stringify(tree).includes('eac.pillCompat'), false)
 console.log('ok  UI: cancel/expiry clear saved links; unknown enforcement is not labeled as compatibility')
+{
+  let owner = { slots: [], index: 0 }
+  const renderNotice = () => {
+    active = owner; owner.index = 0
+    return EacAuth({ t, auth: { available: true, authorized: false }, eacLogin: { ...login, busy: false, pending: null } })
+  }
+  const nodes = node => Array.isArray(node) ? node.flatMap(nodes)
+    : node && typeof node === 'object' ? [node, ...nodes(node.children ?? [])] : []
+  const button = (tree, text) => nodes(tree).find(node => node.children?.includes(text))
+  let noticeTree = renderNotice()
+  assert.ok(JSON.stringify(noticeTree).includes('eac.requestBodyNotice'))
+  assert.equal(button(noticeTree, 'eac.login').props.disabled, false)
+  const requestsBefore = startCalls + pollCalls + cancelCalls
+  button(noticeTree, 'eac.requestBodyAck').props.onClick()
+  noticeTree = renderNotice()
+  assert.ok(JSON.stringify(noticeTree).includes('eac.requestBodyRecorded'))
+  assert.equal(Number(privacyStorage.get('ofm.eac.body-ack:v1:/api/our-free-model')), clock)
+  assert.equal(startCalls + pollCalls + cancelCalls, requestsBefore, 'acknowledgement stays in the browser')
+  owner = { slots: [], index: 0 }
+  assert.ok(JSON.stringify(renderNotice()).includes('eac.requestBodyRecorded'), 'the record survives a remount')
+  privacyStorage.clear(); privacyStorageFails = true; owner = { slots: [], index: 0 }
+  button(renderNotice(), 'eac.requestBodyAck').props.onClick()
+  noticeTree = renderNotice()
+  assert.ok(JSON.stringify(noticeTree).includes('eac.requestBodySaveFailed'))
+  assert.equal(button(noticeTree, 'eac.login').props.disabled, false, 'storage failure must not block EAC')
+  privacyStorageFails = false
+  console.log('ok  UI: EAC body notice records explicit local acknowledgement without a request or login gate')
+}
 // The real hook calls the real Host collector while a response is deliberately
 // late. No user file or remote credential is used by this integration fixture.
 let localLogin = null, lateAcks = 0

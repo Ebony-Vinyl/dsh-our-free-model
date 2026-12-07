@@ -13,7 +13,8 @@ import http from 'node:http'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import assert from 'node:assert/strict'
 import { parseVersion, compareVersions, parseManifest, fileUrlOf, downloadManifest, parseUploadPackRefs, PluginUpdater, stageRelease, verifyStaged, backupPackage, restoreBackup, installStaged, verifyInstalled, isPackageManagerOwned, profileDirOf, signManifest, verifyManifestSignature, stableStringify, DEFAULT_MANIFEST_SOURCES, PINNED_MANIFEST_PUBLIC_KEY, packageUsesHardLinks, installationIsManaged } from '../src/updater.js'
@@ -79,6 +80,9 @@ check('parseVersion accepts semver and pre-release', () => {
 })
 check('compareVersions ordering', () => {
   assert.equal(compareVersions('1.0.0', '1.0.0'), 0)
+  assert.equal(compareVersions('1.2.3', '1.2.3'), 0)
+  assert.equal(compareVersions('1.0.0-alpha', '1.0.0'), -1)
+  assert.equal(compareVersions('1.0.0', '1.0.0-beta'), 1)
   assert.equal(compareVersions('1.1.0', '1.0.9'), 1)
   assert.equal(compareVersions('1.0.0-rc.1', '1.0.0'), -1)
   assert.equal(compareVersions('1.0.0-rc.2', '1.0.0-rc.1'), 1)
@@ -86,6 +90,84 @@ check('compareVersions ordering', () => {
   assert.equal(compareVersions('1.0.0-rc-1', '1.0.0'), -1, 'hyphenated pre still sorts before its release')
   assert.equal(compareVersions('1.0.0-alpha-1', '1.0.0-alpha-2'), -1)
   assert.equal(compareVersions('2.0.0', '1.9.9'), 1)
+})
+check('build-manifest downgrade guard uses semver precedence in a read-only CLI fixture', () => {
+  const sourceRoot = fileURLToPath(new URL('..', import.meta.url))
+  const temporaryRoot = fs.realpathSync(os.tmpdir())
+  const root = fs.mkdtempSync(path.join(temporaryRoot, 'ofm-build-manifest-'))
+  const writeJson = (relativePath, value) => {
+    const target = path.join(root, relativePath)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, `${JSON.stringify(value)}\n`)
+  }
+  try {
+    for (const relativePath of [
+      'scripts/build-manifest.mjs',
+      'scripts/lib/published-bytes.mjs',
+      'src/updater.js',
+      'src/canonical-json.js',
+      'src/semver.js',
+      'src/open-external.js',
+    ]) {
+      const target = path.join(root, relativePath)
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.copyFileSync(path.join(sourceRoot, relativePath), target)
+    }
+
+    const run = (previousVersion, currentVersion, args = []) => {
+      writeJson('package.json', { version: currentVersion, type: 'module', files: [] })
+      writeJson('packages/desktop/package.json', { version: currentVersion })
+      writeJson('packages/desktop/src-tauri/tauri.conf.json', { version: currentVersion })
+      writeJson('packages/standalone/package.json', { version: currentVersion })
+      writeJson('packages/standalone/package-lock.json', {
+        version: currentVersion,
+        packages: { '': { version: currentVersion } },
+      })
+      fs.writeFileSync(path.join(root, 'packages/desktop/src-tauri/Cargo.toml'), `version = "${currentVersion}"\n`)
+      fs.writeFileSync(path.join(root, 'packages/desktop/src-tauri/Cargo.lock'), `[[package]]\nname = "ofm-desktop"\nversion = "${currentVersion}"\n`)
+      writeJson('feed/manifest.json', { version: previousVersion })
+      const manifestPath = path.join(root, 'feed/manifest.json')
+      const before = fs.readFileSync(manifestPath, 'utf8')
+      const result = spawnSync(process.execPath, [path.join(root, 'scripts/build-manifest.mjs'), '--check', ...args], {
+        cwd: root,
+        encoding: 'utf8',
+        env: { SystemRoot: process.env.SystemRoot },
+      })
+      assert.equal(result.error, undefined, result.error?.message)
+      assert.equal(result.status, 1, 'the incomplete fixture must fail the downgrade guard or drift check')
+      assert.equal(fs.readFileSync(manifestPath, 'utf8'), before, '--check leaves the manifest untouched')
+      assert.equal(fs.existsSync(path.join(root, 'catalog/integrity.json')), false, '--check creates no integrity record')
+      return `${result.stdout ?? ''}${result.stderr ?? ''}`
+    }
+
+    for (const [previousVersion, currentVersion] of [
+      ['1.0.0', '1.0.0-beta'],
+      ['1.1.0', '1.0.9'],
+    ]) {
+      const output = run(previousVersion, currentVersion)
+      assert.ok(output.includes(`refusing to downgrade the manifest from ${previousVersion} to ${currentVersion}`), output)
+      assert.doesNotMatch(output, /the committed digests do not describe the files on disk/)
+    }
+
+    for (const [previousVersion, currentVersion] of [
+      ['1.0.0-alpha', '1.0.0'],
+      ['1.0.0-rc.1', '1.0.0-rc.2'],
+      ['1.0.0', '1.0.1'],
+      ['1.9.0', '1.10.0'],
+      ['1.2.3', '1.2.3'],
+    ]) {
+      const output = run(previousVersion, currentVersion)
+      assert.match(output, /the committed digests do not describe the files on disk/)
+      assert.doesNotMatch(output, /refusing to downgrade/)
+    }
+
+    const forcedDowngrade = run('1.1.0', '1.0.9', ['--force'])
+    assert.match(forcedDowngrade, /the committed digests do not describe the files on disk/)
+    assert.doesNotMatch(forcedDowngrade, /refusing to downgrade/)
+  } finally {
+    assert.equal(path.dirname(path.resolve(root)), temporaryRoot)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })
 await checkAsync('package-manager hard links are treated as managed installations', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-hardlink-'))
@@ -1511,7 +1593,11 @@ function fixtureUpdater(pkg, data, runningVersion = OLD, processEpoch) {
   })
 }
 
-await checkAsync('a verified same-version content update is available and installs after safe restart-required activation (issue #602)', async () => {
+await checkAsync('a re-signed same-version manifest is not an update offer and cannot be applied', async () => {
+  /* The repo's main branch is the live update source, so "same version, new
+     hashes" used to mean every push silently shipped to every self-managed
+     install. Availability is version order only now, and apply() refuses an
+     equal version so a direct API call cannot bypass that. */
   const pkg = makePackage(OLD)
   const data = makeDataDir()
   const files = { ...newFiles, 'package.json': JSON.stringify({ name: 'fake', version: OLD }), 'index.js': "export const v = 'same-version content update'\n" }
@@ -1520,18 +1606,14 @@ await checkAsync('a verified same-version content update is available and instal
   const fixture = snapshotFetch({ manifest, files })
   const updater = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}), fetchImpl: fixture.fetchImpl, defaultSources: [rawSnapshot], manifestPublicKey: TEST_PUBLIC_KEY })
   try {
-    assert.equal((await updater.check()).available, true)
-    assert.equal(updater.status().available, true)
-    const result = await updater.apply({ activate: async () => ({ ok: false, restored: true, restartRequired: true, error: 'safe restart' }) })
-    assert.equal(result.restartRequired, true)
-    assert.equal(result.activated, false)
-    assert.equal(updaterVersion(pkg), OLD, 'version remains stable while bytes advance')
-    assert.match(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), /same-version content update/)
-    assert.equal(updater.status().restartRequired, true)
+    assert.equal((await updater.check()).available, false, 'same version is never offered as an update')
     assert.equal(updater.status().available, false)
-    const restarted = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, processEpoch: 'next-process', settings: () => ({}), fetchImpl: fixture.fetchImpl, defaultSources: [rawSnapshot], manifestPublicKey: TEST_PUBLIC_KEY })
-    const activeAfterRestart = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, processEpoch: 'next-process', settings: () => ({}), fetchImpl: fixture.fetchImpl, defaultSources: [rawSnapshot], manifestPublicKey: TEST_PUBLIC_KEY })
-    assert.equal(activeAfterRestart.status().restartRequired, false, 'a new host process makes the installed bytes current')
+    await assert.rejects(
+      () => updater.apply({ activate: async () => ({ ok: true, version: OLD }) }),
+      /already installed; bump the version/,
+    )
+    assert.equal(updaterVersion(pkg), OLD)
+    assert.doesNotMatch(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), /same-version content update/)
   } finally { fs.rmSync(pkg, { recursive: true, force: true }); fs.rmSync(data, { recursive: true, force: true }) }
 })
 
