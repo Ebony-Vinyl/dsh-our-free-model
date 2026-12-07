@@ -32,6 +32,7 @@ export async function verifyChannelModelActions() {
   const calls = [], errors = []
   let fail = false, release
   let hold = false
+  let failMany = null
   const props = {
     channel: { id: 'lobsterai', name: 'LobsterAI', org: '测试', accent: '#C7000B' },
     status: { accounts: { total: 0, enabled: 0 }, models: { total: 2, disabled: 1 } },
@@ -40,6 +41,11 @@ export async function verifyChannelModelActions() {
     onError: (_channel, error) => errors.push(error.message),
     rpc: async (method, payload) => {
       calls.push({ method, payload })
+      if (method === 'model.setDisabledMany') {
+        if (failMany === payload.disabled) throw new Error('分组更新失败')
+        rows = rows.map(row => payload.modelIds.includes(row.id) ? { ...row, disabled: payload.disabled } : row)
+        return {}
+      }
       if (method === 'model.setAllDisabled') {
         if (hold) await new Promise(resolve => { release = resolve })
         if (fail) throw new Error('批量更新失败')
@@ -102,4 +108,32 @@ export async function verifyChannelModelActions() {
   assert.equal(button('全部开启'), undefined, '加载中不能批量修改')
   cells[2] = []
   assert.equal(button('全部关闭'), undefined, '空目录不能批量修改')
+
+  // #123：一键只保留免费模型；无免费或全免费时不出现按钮。
+  fail = false
+  rows = [{ id: 'free', isFree: true, disabled: true }, { id: 'paid', disabled: false }, { id: 'paid2', disabled: true }]
+  cells[2] = rows
+  assert.equal(button('仅开启免费').props.disabled, false)
+  calls.length = 0
+  button('仅开启免费').props.onClick()
+  await settle()
+  assert.deepEqual(calls.slice(0, 2), [
+    { method: 'model.setDisabledMany', payload: { provider: 'lobsterai', modelIds: ['free'], disabled: false } },
+    { method: 'model.setDisabledMany', payload: { provider: 'lobsterai', modelIds: ['paid', 'paid2'], disabled: true } },
+  ], '先开免费再关收费，中途失败也不会全部关掉')
+  assert.deepEqual(cells[2].map(row => row.disabled), [false, true, true])
+  assert.equal(changed, 3)
+  rows = [{ id: 'free', isFree: true, disabled: true }, { id: 'paid', disabled: false }]
+  cells[2] = rows
+  failMany = true
+  button('仅开启免费').props.onClick()
+  await settle()
+  assert.equal(errors.at(-1), '分组更新失败')
+  assert.deepEqual(cells[2].map(row => row.disabled), [false, false], '半途失败后按实际状态重新加载')
+  assert.equal(button('仅开启免费').props.disabled, false, '失败后恢复操作能力')
+  failMany = null
+  cells[2] = [{ id: 'paid', disabled: false }]
+  assert.equal(button('仅开启免费'), undefined, '没有免费模型时不显示')
+  cells[2] = [{ id: 'free', isFree: true, disabled: false }]
+  assert.equal(button('仅开启免费'), undefined, '全是免费模型时无需此按钮')
 }

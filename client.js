@@ -735,6 +735,8 @@ window.__ModuleLoader__.load({
         'chan.model.on': '开启',
         'chan.model.enableAll': '全部开启',
         'chan.model.disableAll': '全部关闭',
+        'chan.model.freeOnly': '仅开启免费',
+        'chan.model.freeOnlyHint': '只在对话模型选择中保留标有免费额度的模型，其余模型关闭',
         'chan.model.enabledCount': '已开启 {enabled}/{total}',
         'chan.model.allScope': '仅操作当前渠道的全部模型',
         'chan.model.snapshot': '模型来源：静态目录快照（{date}）。模型、倍率及免费状态可能已过期，仅供参考，不代表当前价格或实际扣费。',
@@ -1866,6 +1868,8 @@ window.__ModuleLoader__.load({
         'chan.model.on': 'Show',
         'chan.model.enableAll': 'Show all',
         'chan.model.disableAll': 'Hide all',
+        'chan.model.freeOnly': 'Free only',
+        'chan.model.freeOnlyHint': 'Show only the models marked free quota in the chat model picker and hide the rest',
         'chan.model.enabledCount': 'Shown {enabled}/{total}',
         'chan.model.allScope': 'Apply to all models in this channel only',
         'chan.model.snapshot': 'Model source: static catalog snapshot ({date}). Models, multipliers and free status may be outdated; reference only, not current prices or actual charges.',
@@ -2997,6 +3001,8 @@ window.__ModuleLoader__.load({
         'chan.model.on': 'Показать',
         'chan.model.enableAll': 'Показать все',
         'chan.model.disableAll': 'Скрыть все',
+        'chan.model.freeOnly': 'Только бесплатные',
+        'chan.model.freeOnlyHint': 'Оставить в выборе моделей чата только модели с бесплатной квотой, остальные скрыть',
         'chan.model.enabledCount': 'Показано {enabled}/{total}',
         'chan.model.allScope': 'Применить ко всем моделям этого канала',
         'chan.model.snapshot': 'Источник моделей: статический снимок каталога ({date}). Модели, множители и бесплатный статус могли устареть — это справка, а не текущие цены и не фактические списания.',
@@ -8628,17 +8634,29 @@ window.__ModuleLoader__.load({
         try { await fn() } catch (error) { onError(channel, error) } finally { setBusy('') }
       }
 
-      const setAllModels = async disabled => {
+      const batchModels = async (key, write) => {
         if (busy !== '' || modelBatchPending.current || !rpc || !models?.length) return
         modelBatchPending.current = true
         try {
-          await accountAction(disabled ? 'models:hide' : 'models:show', '', async () => {
-            await rpc('model.setAllDisabled', { provider: channel.id, disabled })
+          await accountAction(key, '', async () => {
+            await write()
             await loadModels()
             onChanged()
           })
         } finally { modelBatchPending.current = false }
       }
+      const setAllModels = disabled => batchModels(disabled ? 'models:hide' : 'models:show',
+        () => rpc('model.setAllDisabled', { provider: channel.id, disabled }))
+      // #123: keep only the free-quota models in the picker. Show the free set
+      // first, so a failure halfway never leaves the channel with nothing shown.
+      const freeModelIds = snapshotDate || !models ? [] : models.filter(model => model.isFree === true).map(model => model.id)
+      const paidModelIds = freeModelIds.length === 0 ? [] : models.filter(model => model.isFree !== true).map(model => model.id)
+      const showFreeOnly = () => batchModels('models:free', async () => {
+        try {
+          await rpc('model.setDisabledMany', { provider: channel.id, modelIds: freeModelIds, disabled: false })
+          await rpc('model.setDisabledMany', { provider: channel.id, modelIds: paidModelIds, disabled: true })
+        } catch (error) { await loadModels(); throw error }
+      })
 
       const removeAccount = async accountId => {
         const entry = (accounts ?? []).find(row => row.id === accountId)
@@ -8882,7 +8900,12 @@ window.__ModuleLoader__.load({
                     type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
                     title: t('chan.model.allScope'), 'aria-busy': busy === 'models:hide' ? 'true' : undefined,
                     onClick: () => void setAllModels(true),
-                  }, t('chan.model.disableAll'))),
+                  }, t('chan.model.disableAll')),
+                  paidModelIds.length > 0 ? h('button', {
+                    type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
+                    title: t('chan.model.freeOnlyHint'), 'aria-busy': busy === 'models:free' ? 'true' : undefined,
+                    onClick: () => void showFreeOnly(),
+                  }, t('chan.model.freeOnly')) : null),
                 h('div', { className: 'ofm_modellist' }, models.map(model => h('div', {
                 className: 'ofm_modelrow' + (model.disabled === true ? ' off' : ''),
                 key: model.id,
