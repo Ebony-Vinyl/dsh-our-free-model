@@ -66,6 +66,24 @@ test('modality-only and reasoning-only metadata are not discarded', () => {
   assert.equal(upstreamCapabilities('old-id'), null)
 })
 
+test('image input listed as MIME types counts as vision (#1121)', () => {
+  const mime = ['text', 'image/jpeg', 'image/png', 'image/gif', 'image/webp']
+  assert.equal(upstreamCapabilities({ modalities: { input: mime } }).vision, true)
+  assert.equal(upstreamCapabilities({ modalities: { input: ['text', 'application/pdf'] } }).vision, false)
+  assert.equal(upstreamCapabilities({ modalities: { input: ['text', 'imagery'] } }).vision, false)
+  // A MIME type needs a subtype; case does not matter, and vendor subtypes may use `_` / `+` / `.`.
+  assert.equal(upstreamCapabilities({ modalities: { input: ['text', 'image/', 'image/  '] } }).vision, false)
+  assert.equal(upstreamCapabilities({ modalities: { input: ['text', 'IMAGE/PNG'] } }).vision, true)
+  assert.equal(upstreamCapabilities({ modalities: { input: ['text', 'image/svg+xml'] } }).vision, true)
+  assert.equal(upstreamCapabilities({ modalities: { input: ['text', 'image/vnd.vendor_profile'] } }).vision, true)
+  // The wire row outranks the local table, so a misread `false` used to
+  // overwrite the override's own `vision: true`.
+  const [entry] = buildCatalog([{ id: 'deepseek-v4.1-flash-free', modalities: { input: mime, output: ['text'] } }])
+  assert.equal(entry.vision, true)
+  assert.equal(buildCatalog([{ id: 'deepseek-v4.1-flash-free', modalities: { input: ['text'] } }])[0].vision, false)
+  assert.equal(buildCatalog([{ id: 'big-pickle', modalities: { input: ['image', 'text'] } }])[0].vision, true)
+})
+
 test('wire fields override known EAC capacities and curated effort menus stay intact', () => {
   const [entry] = buildEacCatalog([{
     id: 'deepseek-ai/deepseek-v4.1-flash', context_window: 262144, max_output: 8192,

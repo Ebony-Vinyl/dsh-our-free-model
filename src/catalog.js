@@ -322,8 +322,17 @@ export function upstreamCapabilities(row) {
     // `none` is the wire's off-switch; the listing names it as an effort level.
     if (efforts.includes('none')) caps.effortOffPatch = { reasoning_effort: 'none' }
   }
-  if (Array.isArray(inputs)) caps.vision = inputs.includes('image')
+  // Image input is spelled either as the bare `image` family marker or as
+  // concrete MIME types (`image/png`, `image/jpeg`, …); the live free roster
+  // uses the latter. Reading only the bare marker turned every such row into
+  // `vision: false`, which then outranked the local table's own `true` (#1121).
+  if (Array.isArray(inputs)) caps.vision = inputs.some(isImageModality)
   return caps
+}
+
+/** Is one listed input modality an image input (`image` or `image/<subtype>`)? */
+function isImageModality(input) {
+  return typeof input === 'string' && /^image(?:\/[a-z0-9][a-z0-9._+-]*)?$/i.test(input.trim())
 }
 
 /**
