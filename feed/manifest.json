@@ -1,7 +1,7 @@
 {
   "version": "3.0.1",
   "base": "../",
-  "publishedAt": "2026-12-08T08:36:11.156Z",
+  "publishedAt": "2026-12-08T13:07:37.673Z",
   "notes": "",
   "files": [
     {
@@ -156,8 +156,8 @@
     },
     {
       "path": "src/catalog.js",
-      "size": 58277,
-      "sha256": "975b07f7bc2688b0bcbd54909ea2a23963ee035c8433c0016c9970a71273358c"
+      "size": 63741,
+      "sha256": "d385ece0176654931f0d2f6695df5ee4a25295f34da948ac8e80e3ff3a950fd5"
     },
     {
       "path": "src/chan-relay.js",
@@ -176,8 +176,8 @@
     },
     {
       "path": "src/core.js",
-      "size": 38221,
-      "sha256": "913560c65a3158d972ed8f11489ed510498de8d5f801936a11206e51321aaff0"
+      "size": 38271,
+      "sha256": "284a3e03c3886034e3227ca861b87bb0113420b655ab4d140d1f5d8a5a6d6b2d"
     },
     {
       "path": "src/disclaimer.js",
@@ -201,8 +201,8 @@
     },
     {
       "path": "src/effort.js",
-      "size": 12839,
-      "sha256": "3a2adb0f6fab1ba0a6be225f64d01b1ec4b9d7d2bfe4973150c4502cd5b7fb9b"
+      "size": 13016,
+      "sha256": "c72e9cdd82e90468b7315dc6cd4e0111290241d4cba1704ede6dd51a0eef2faa"
     },
     {
       "path": "src/egress.js",
@@ -735,5 +735,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "lTxEtt8U/WdGvT8dexB/KO+9WhHUwf/sb6R4WTJ5NC16pH+oWRKFj9J5lFcpFI72UcWbBB/Yr4jMoSXBd7vKDA=="
+  "signature": "vWmV46MofRrPtoqCgxAxjm5YnB/+X1mY6kYLOA0SjAb4dSp5vgVlqrpXrN7eaYtU2iVr40e46+2TScCDJneIAg=="
 }
