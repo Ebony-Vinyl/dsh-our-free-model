@@ -286,17 +286,19 @@ const react = {
   },
   useMemo: factory => factory(),
 }
-const messages = { 'eac.pollFailed': 'retry {reason}', 'eac.saveFailed': 'check DSH_HOME permissions', 'eac.done': 'done @{login}' }
+const messages = { 'eac.bindingUnavailable': 'check the login gateway version', 'eac.startFailed': 'start failed: {reason}', 'eac.pollFailed': 'retry {reason}', 'eac.saveFailed': 'check DSH_HOME permissions', 'eac.done': 'done @{login}' }
 const t = key => messages[key] ?? key
 let pollCalls = 0, startCalls = 0, reloads = 0, cancelCalls = 0, opened = true
 let pollResult = () => new Response('{"error":"gateway-http-520"}', { status: 502 })
 let cancelResult = () => new Response('{"ok":true}')
+const successfulStart = () => new Response(JSON.stringify({ link, url: `https://gateway.invalid/eac/auth/github/start?link=${link}`, opened }))
+let startResult = successfulStart
 const confirmed = { available: true, authorized: true, required: true, login: 'octocat' }
 let statusResult = () => Response.json(confirmed)
 const intervals = new Map()
 const every = (callback, delay) => { const id = ++nextTimer; intervals.set(id, { callback, delay }); return id }
 const fetch = async url => {
-  if (url.includes('/login/start')) { startCalls++; return new Response(JSON.stringify({ link, url: `https://gateway.invalid/eac/auth/github/start?link=${link}`, opened })) }
+  if (url.includes('/login/start')) { startCalls++; return startResult() }
   if (url.includes('/login/cancel')) { cancelCalls++; return cancelResult() }
   if (url.includes('/login/poll')) { pollCalls++; return pollResult() }
   if (url.includes('/eac/logout')) return Response.json({ ok: true })
@@ -356,6 +358,23 @@ const mount = () => {
   reloads = 0
   statusResult = () => Response.json(confirmed)
   console.log('ok  UI: initial, manual and periodic status failures, logout and stale responses keep the correct verdict')
+}
+
+{
+  const panel = mount()
+  startResult = () => Response.json({ error: 'binding-unavailable' }, { status: 404 })
+  await panel.render().login()
+  assert.equal(panel.render().notice, 'check the login gateway version')
+  assert.equal(panel.render().pending, null)
+  assert.equal(panel.render().busy, false)
+  assert.equal(storage.size, 0)
+  startResult = () => { throw new Error('no connection') }
+  await panel.render().login()
+  assert.equal(panel.render().notice, 'start failed: unreachable')
+  startResult = successfulStart
+  startCalls = 0
+  panel.unmount()
+  console.log('ok  UI: non-2xx binding rejection shows gateway instructions, not a network error')
 }
 
 let page = mount(), login = page.render()
