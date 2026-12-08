@@ -2,12 +2,16 @@
  * Host reload checks below run against an isolated copy; no real account/network.
  */
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
+import http from 'node:http'
+import { registerHooks } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { pathToFileURL } from 'node:url'
 import { callRoute, fakeContext, until } from './lib/fake-kernel.mjs'
+import { parseManifest, signManifest } from '../src/updater.js'
 
 const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 const baseline = {
@@ -313,4 +317,189 @@ try {
   }
   fs.rmSync(root, { recursive: true, force: true })
 }
+// Exercise the installed index.js and its HTTP routes with a signed fixture
+// release and a ready optional process connection supplied over loopback.
+async function upgradeFixture(outcome) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-upgrade-workbench-'))
+  const pkg = path.join(folder, 'package')
+  const entry = pathToFileURL(path.join(pkg, 'index.js')).href
+  const nextVersion = '1.4.6'
+  const copyFile = fs.copyFileSync
+  const previousHome = process.env.DSH_HOME
+  const key = Symbol.for('ofm.upgrade-workbench-test')
+  const calls = { start: 0, pause: 0, resume: 0, optionalClose: 0 }
+  const entered = defer(), release = defer()
+  const servers = []
+  let ctx, upgrade, imports
+  let installed = false
+  const disposeHost = async () => {
+    for (const dispose of ctx?.__disposers.splice(0).reverse() ?? []) await dispose()
+  }
+  async function listen(handler) {
+    const server = http.createServer(handler)
+    servers.push(server)
+    await new Promise((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(0, '127.0.0.1', resolve)
+    })
+    return `http://127.0.0.1:${server.address().port}`
+  }
+
+  try {
+    fs.mkdirSync(pkg)
+    for (const rel of ['index.js', 'src', 'adapter', 'package.json', 'packages/plugin-sdk']) {
+      fs.cpSync(new URL(`../${rel}`, import.meta.url), path.join(pkg, rel), { recursive: true })
+    }
+    const packageFile = path.join(pkg, 'package.json')
+    const metadata = JSON.parse(fs.readFileSync(packageFile, 'utf8'))
+    fs.writeFileSync(packageFile, JSON.stringify({ ...metadata, version: '1.4.5' }))
+    process.env.DSH_HOME = path.join(folder, 'home')
+    globalThis.fetch = async () => { throw new Error('external network disabled in upgrade fixture') }
+
+    const files = new Map([
+      ['package.json', JSON.stringify({ ...metadata, version: nextVersion })],
+      ['index.js', `export const version = '${nextVersion}'\n`],
+    ])
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519')
+    const manifest = {
+      version: nextVersion, base: '../', publishedAt: '2026-01-01T00:00:00.000Z',
+      files: [...files].map(([file, contents]) => ({
+        path: file, size: Buffer.byteLength(contents), sha256: crypto.createHash('sha256').update(contents).digest('hex'),
+      })),
+    }
+    manifest.signature = signManifest(parseManifest(manifest), privateKey)
+    const optionalOrigin = await listen((_req, res) => res.writeHead(200).end('optional workbench fixture'))
+    const fixture = {
+      updater: {
+        defaultSources: ['http://127.0.0.1:1/feed/manifest.json'],
+        manifestPublicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
+        fetchImpl: async url => {
+          const file = new URL(url).pathname.slice(1)
+          if (file === 'feed/manifest.json') return Response.json(manifest)
+          return files.has(file) ? new Response(files.get(file)) : new Response(null, { status: 404 })
+        },
+      },
+      workbench: {
+        withConnection: async run => run({ origin: optionalOrigin, headersFor: () => ({}) }),
+        close: async () => { calls.optionalClose++ },
+      },
+      observe(engine) {
+        return {
+          ...engine,
+          start: () => { calls.start++; return engine.start() },
+          pauseForUpgrade: async () => {
+            const resume = await engine.pauseForUpgrade()
+            calls.pause++
+            entered.resolve()
+            if (outcome === 'restart') await release.promise
+            return options => { calls.resume++; return resume(options) }
+          },
+        }
+      },
+    }
+    globalThis[key] = fixture
+    const fixtureBinding = "const fixture = globalThis[Symbol.for('ofm.upgrade-workbench-test')];"
+    const replacements = {
+      './src/updater.js': "export class PluginUpdater extends original.PluginUpdater { constructor(options) { super({ ...options, ...fixture.updater }) } }",
+      './src/magpie-engine.js': "export const createMagpieEngine = options => fixture.observe(original.createMagpieEngine(options));",
+      './src/plugin-platform/dist/host.mjs': "export const createOptionalWorkbench = () => fixture.workbench;",
+    }
+    imports = registerHooks({
+      resolve(specifier, context, next) {
+        if (context.parentURL !== entry || !Object.hasOwn(replacements, specifier)) return next(specifier, context)
+        const url = JSON.stringify(new URL(specifier, entry).href)
+        const shim = `import * as original from ${url}; export * from ${url}; ${fixtureBinding} ${replacements[specifier]}`
+        return { url: 'data:text/javascript;base64,' + Buffer.from(shim).toString('base64'), shortCircuit: true }
+      },
+    })
+    const plugin = await import(entry)
+    ctx = fakeContext({ inject: plugin.inject, mounted: ['llm', 'webServer'] })
+    if (outcome === 'reload') {
+      const successor = { version: nextVersion, apply() {} }
+      ctx.fiber.runtime = { callback: plugin }
+      ctx.fiber.await = disposeHost
+      ctx.fiber.parent = { registry: { plugin: replacement => {
+        assert.equal(replacement, successor)
+        installed = true
+        return { ctx: { fiber: { await: async () => {} } } }
+      } } }
+      ctx.registry = { get: () => ({ fibers: [ctx.fiber] }), delete() {} }
+      ctx.loader = { internal: { loadCache: new Map([[entry, {}]]) }, unwrapExports: value => value, import: async () => successor }
+    }
+    plugin.apply(ctx, {})
+    await until(() => ctx.__captured.serverRoutes.some(route => route.kind === 'prefix'), { timeoutMs: 5000 })
+    const api = ctx.__captured.serverRoutes.find(route => route.kind === 'prefix').handler
+    const origin = await listen((req, res) => api(req, res, { principal: { kind: 'owner' }, signal: new AbortController().signal }))
+    const request = (endpoint, version) => originalFetch(origin + '/api/our-free-model' + endpoint, {
+      signal: AbortSignal.timeout(12000),
+      ...(version && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version }) }),
+    })
+    const readProxy = async () => {
+      const page = await request('/engine/ui/')
+      assert.equal(page.status, 200, await page.text())
+    }
+    await readProxy()
+
+    if (outcome === 'rollback') {
+      fs.copyFileSync = (from, to, ...args) => {
+        if (to === path.join(pkg, 'index.js.ofm-new')) throw Object.assign(new Error('fixture: copy denied'), { code: 'EBUSY' })
+        return copyFile(from, to, ...args)
+      }
+    }
+    upgrade = request('/update/apply', outcome === 'early refusal' ? '1.4.7' : nextVersion)
+    if (outcome === 'restart') {
+      await Promise.race([entered.promise, upgrade.then(() => assert.fail('the upgrade finished before the pause'))])
+      const refused = await request('/update/apply', nextVersion)
+      assert.equal(refused.status, 500)
+      assert.match((await refused.json()).error, /already running/)
+      assert.equal(calls.resume, 0)
+      await readProxy()
+      release.resolve()
+    }
+
+    const response = await upgrade
+    const result = await response.json()
+    if (outcome === 'reload') {
+      assert.equal(response.status, 200, JSON.stringify(result))
+      assert.equal(result.reloaded, true)
+      assert.equal(installed, true)
+      assert.deepEqual(calls, { start: 0, pause: 1, resume: 0, optionalClose: 1 })
+      return
+    }
+    await readProxy()
+    const engineStatus = await request('/engine/status').then(value => value.json())
+    assert.equal(engineStatus.state, 'stopped')
+    if (outcome === 'restart') {
+      assert.equal(response.status, 200, JSON.stringify(result))
+      assert.equal(result.restartRequired, true)
+    } else {
+      assert.equal(response.status, 500)
+      const status = await request('/update/status').then(value => value.json())
+      assert.equal(status.phase, outcome === 'rollback' ? 'rolled-back' : 'idle')
+    }
+    const paused = outcome === 'early refusal' ? 0 : 1
+    assert.deepEqual(calls, { start: 0, pause: paused, resume: paused, optionalClose: 0 })
+  } finally {
+    release.resolve()
+    await upgrade?.catch(() => {})
+    fs.copyFileSync = copyFile
+    imports?.deregister()
+    await disposeHost()
+    delete globalThis[key]
+    globalThis.fetch = originalFetch
+    if (previousHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previousHome
+    for (const server of servers.reverse()) {
+      server.closeAllConnections()
+      await new Promise(resolve => server.close(resolve))
+    }
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+}
+
+await check('optional proxy stays ready through a restart-required upgrade and a concurrent refusal', () => upgradeFixture('restart'))
+await check('optional proxy stays ready after a rolled-back upgrade', () => upgradeFixture('rollback'))
+await check('an upgrade refused before installation does not pause or start the engine', () => upgradeFixture('early refusal'))
+await check('successful hot reload disposes the old workbench without resuming its engine', () => upgradeFixture('reload'))
+
 console.log(`${checks} upgrade UI and Host checks passed`)
