@@ -191,7 +191,9 @@ function declaredEffortsFor(model) {
   const names = { disabled: 'Off', low: 'Low', medium: 'Medium', high: 'High', max: 'Max' }
   return levels.map(id => ({
     id,
-    name: names[id] ?? id,
+    // Own keys only: a listed level such as `constructor` must not read a
+    // prototype member as its display name (the host rejects non-strings).
+    name: Object.hasOwn(names, id) ? names[id] : id,
     description: id === 'disabled'
       ? 'thinking switched off for this turn; the answer alone'
       : `thinking level "${id}", sent to the gateway as this model's own effort field`,

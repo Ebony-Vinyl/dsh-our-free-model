@@ -201,6 +201,7 @@ const suites = [
   ['eac-abort', 'eac-abort-test.mjs', []],
   ['eac-login', 'eac-login-test.mjs', []],
   ['eac-runtime-metadata', 'eac-runtime-metadata-test.mjs', []],
+  ['free-runtime-metadata', 'free-runtime-metadata-test.mjs', []],
   ['catalog-metadata', 'catalog-metadata-test.mjs', []],
   ['eac-model-catalog', 'eac-model-catalog-test.mjs', []],
   ['kilo', 'kilo-test.mjs', []],

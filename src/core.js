@@ -189,7 +189,7 @@ function foldForwardOutcome(outcome, chunk) {
 import fs from "node:fs";
 import path from "node:path";
 import { FreeModelAdapter, ROUTE_MAIN as ROUTE_MAIN2, ROUTE_REGION as ROUTE_REGION2, accountChannelCatalog } from "./adapter.js";
-import { buildCatalog, buildEacCatalog, buildKiloCatalog, catalogFamilyKeys, isEacEntry, isKiloEntry, parseListing, reviveKiloCatalog } from "./catalog.js";
+import { buildCatalog, buildEacCatalog, buildKiloCatalog, catalogFamilyKeys, freeListingRows, isEacEntry, isKiloEntry, parseListing, reviveKiloCatalog } from "./catalog.js";
 import { buildAggregateCatalog, isAggregateEntry } from "./aggregate.js";
 import { buildComboCatalog, isComboEntry, normalizeCombos, pruneRotation } from "./combos.js";
 import { JsonStore, SETTINGS_INITIAL, STATS_INITIAL, STATS_VERSION, buildModelVisibility, migrateStats, pruneDays, recordTurn, recordUsage, isModelHidden } from "./store.js";
@@ -455,28 +455,29 @@ function createModelRuntime({
   let lastListingAt = 0;
   async function refreshCatalogOnce({ probe, force, throttleListing }) {
     const sources = {};
-    let ids = [];
+    let rows = null;
     if (throttleListing === true && !force && Date.now() - lastListingAt < LISTING_MIN_INTERVAL_MS && freeCatalog.length > 0) {
-      ids = freeCatalog.map((entry) => entry.id);
       sources.free = { ok: true, count: freeCatalog.length, skipped: "recent" };
     } else {
       try {
-        ids = parseListing(await fetchListing());
+        const listing = parseListing(await fetchListing());
+        if (listing.length > 0) rows = freeListingRows(listing);
         lastListingAt = Date.now();
       } catch (error) {
         if (!disposed) logger.warn?.(`our-free-model: model listing refresh failed (${error?.message ?? error}); keeping the cached catalog`);
       }
     }
     if (disposed) return { catalog, sources };
-    if (ids.length > 0) {
-      freeCatalog = buildCatalog(ids);
-      catalogStore.update({ at: Date.now(), entries: freeCatalog.map((entry) => entry.id) });
+    if (rows !== null) {
+      freeCatalog = buildCatalog(rows);
+      const at = Date.now();
+      catalogStore.update({ at, entries: rows });
       catalogStore.flush();
-      settings.update({ catalogSyncedAt: Date.now() });
-    } else {
+      settings.update({ catalogSyncedAt: at });
+    } else if (sources.free === void 0) {
       freeCatalog = materializeCatalog(catalogStore.get().entries ?? []);
     }
-    if (sources.free === void 0) sources.free = { ok: ids.length > 0, count: freeCatalog.length };
+    if (sources.free === void 0) sources.free = { ok: rows !== null, count: freeCatalog.length };
     sources.sealed = await refreshSealedRoster();
     if (disposed) return { catalog, sources };
     sources.kilo = { ok: await refreshKiloRoster(), count: kiloCatalog.length };
