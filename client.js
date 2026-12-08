@@ -148,6 +148,8 @@ window.__ModuleLoader__.load({
         'eac.cancel': '取消此次登录',
         'eac.cancelFailed': '无法确认取消登录，请稍后重试。',
         'eac.pillUnverified': '暂时无法核验',
+        'eac.pillUnreachable': '网关不可达',
+        'eac.regionUnavailable': '本地区不可用',
         'eac.intro': 'EAC 渠道的对话在服务器侧校验授权：用 GitHub 登录，并给 {repo} 点一个 Star，即可解锁。登录在浏览器里完成，无需复制粘贴；取消 Star 后授权会自动失效。',
         'eac.requestBodyNotice': '使用 EAC 协付渠道时，整形后的完整请求体会发送到 EAC 网关，包含提示词、上下文、工具结果与附件。网关运营方可以看到请求正文；其留存、训练使用和删除政策仍待运营方说明。',
         'eac.requestBodyAck': '我理解 EAC 会看到请求正文',
@@ -1339,6 +1341,8 @@ window.__ModuleLoader__.load({
         'eac.cancel': 'Cancel this sign-in',
         'eac.cancelFailed': 'Could not confirm cancellation. Please try again.',
         'eac.pillUnverified': 'Temporarily unable to verify',
+        'eac.pillUnreachable': 'Gateway unreachable',
+        'eac.regionUnavailable': 'Unavailable in this region',
         'eac.intro': 'EAC turns are checked server-side: sign in with GitHub and star {repo} to unlock them. The browser does the work — nothing to paste — and removing the star revokes access automatically.',
         'eac.requestBodyNotice': 'The EAC shared lane sends the complete shaped request body to the EAC gateway, including prompts, context, tool results and attachments. The gateway operator can see the request body. Its retention, training-use and deletion policies still require an operator statement.',
         'eac.requestBodyAck': 'I understand EAC can see the request body',
@@ -2472,7 +2476,9 @@ window.__ModuleLoader__.load({
         'eac.saveFailed': 'Авторизация пройдена, но эта машина не смогла её сохранить. Проверьте права на DSH_HOME; получение повторится автоматически.',
         'eac.cancel': 'Отменить этот вход',
         'eac.cancelFailed': 'Не удалось подтвердить отмену. Попробуйте ещё раз.',
-        'eac.pillUnverified': 'шлюз недоступен',
+        'eac.pillUnverified': 'Временно не удалось проверить',
+        'eac.pillUnreachable': 'Шлюз недоступен',
+        'eac.regionUnavailable': 'Недоступно в этом регионе',
         'eac.intro': 'Запросы EAC проверяются на сервере: чтобы их разблокировать, войдите через GitHub и поставьте звезду {repo}. Всё делает браузер — ничего вставлять не нужно; снятие звезды автоматически отзывает доступ.',
         'eac.requestBodyNotice': 'Канал EAC с совместной оплатой отправляет в шлюз EAC полное тело запроса после обработки, включая промпты, контекст, результаты инструментов и вложения. Оператор шлюза может видеть тело запроса. Его правила хранения, использования для обучения и удаления данных ещё требуют разъяснения со стороны оператора.',
         'eac.requestBodyAck': 'Я понимаю, что EAC видит тело запроса',
@@ -6218,7 +6224,7 @@ window.__ModuleLoader__.load({
 
     // ── model roster ──────────────────────────────────────────────────────────
     function ModelCard(props) {
-      const { model: m, t, onBench, bench, locked, eacLogin, onVisibility, busy, perf } = props
+      const { model: m, t, onBench, bench, locked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable } = props
       const [perfOpen, setPerfOpen] = useState(false)
       const listed = m.availabilitySource === 'listing'
       const manual = m.availabilitySource === 'manual'
@@ -6271,7 +6277,9 @@ window.__ModuleLoader__.load({
           m.channel === 'kilo' ? h('span', { className: 'ofm_chantag', title: t('tag.kiloChannel') }, 'Kilo') : null,
           m.isNew === true ? h('span', { className: 'ofm_newtag', title: t('tag.newTitle') }, t('tag.new')) : null,
           m.hot === true ? h('span', { className: 'ofm_hottag', title: t('tag.hotTitle') }, t('tag.hot')) : null,
-          h('span', { className: 'ofm_badge ' + (listed ? 'unknown' : m.availability), title: listed ? t('hint.listed') : undefined }, listed ? t('state.listed') : t(stateKey))),
+          eacRegionUnavailable
+            ? h('span', { className: 'ofm_badge region-blocked', title: t('eac.pillUnreachable') }, t('eac.regionUnavailable'))
+            : h('span', { className: 'ofm_badge ' + (listed ? 'unknown' : m.availability), title: listed ? t('hint.listed') : undefined }, listed ? t('state.listed') : t(stateKey))),
         h('div', { className: 'ofm_cardname', title: m.name }, m.name),
         h('div', { className: 'ofm_id', title: m.id }, m.label ?? m.id),
         h('div', { className: 'ofm_tags' },
@@ -6674,6 +6682,7 @@ window.__ModuleLoader__.load({
             hint === undefined ? null : h('span', { className: 'ofm_sec_hint' }, hint)),
           h('div', { className: 'ofm_grid' }, list.map(m => h(ModelCard, {
             key: m.id, model: m, t, onBench, locked: m.channel === 'eac' && locked, eacLogin,
+            eacRegionUnavailable: m.channel === 'eac' && auth?.regionUnavailable === true,
             onVisibility: toggleModel, busy,
             perf: perfFigures[m.id],
             bench: { running: benches[m.id]?.running === true, ...benches[m.id]?.result === undefined ? {} : { result: benches[m.id].result } },
@@ -6927,7 +6936,13 @@ window.__ModuleLoader__.load({
         try { data = await api('/eac/status', { timeout: 20_000 }) } catch { /* keep the last verdict */ }
         if (request !== statusRequest.current) return
         if (typeof data?.authorized === 'boolean' && !data.unverified) onAuth(data)
-        else onAuth(previous => ({ ...data, ...previous, authorized: previous?.authorized, unverified: true }))
+        else onAuth(previous => ({
+          ...data, ...previous, authorized: previous?.authorized, unverified: true,
+          ...(data?.unverified === true ? {
+            verificationFailure: data.verificationFailure,
+            regionUnavailable: data.regionUnavailable === true,
+          } : {}),
+        }))
       }, [onAuth])
       useEffect(() => {
         void refresh()
@@ -7044,7 +7059,8 @@ window.__ModuleLoader__.load({
         typeof auth.authorized === 'boolean'
           ? h(Pill, { strong: true, tone: auth.authorized ? 'ok' : 'warn' }, auth.authorized ? t('eac.pillOk') : t('eac.pillLocked'))
           : null,
-        auth.unverified === true ? h(Pill, { tone: 'warn' }, t('eac.pillUnverified')) : null)
+        auth.unverified === true ? h(Pill, { tone: 'warn' }, auth.verificationFailure === 'gateway-unreachable'
+          ? t('eac.pillUnreachable') : t('eac.pillUnverified')) : null)
     }
 
     function EacAuth(props) {
