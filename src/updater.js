@@ -598,7 +598,7 @@ export function verifyStaged(stageDir, manifest) {
  * the new release dropped" would delete the pack's readiness records out from
  * under the harness's bundle validation on the first in-app upgrade.
  */
-const REPOSITORY_SCAFFOLDING = ['feed', 'scripts', 'docs', 'promo', 'node_modules', 'catalog', 'worker', 'vendor', 'packages', 'tsconfig.json']
+const REPOSITORY_SCAFFOLDING = ['feed', 'scripts', 'tests', 'docs', 'promo', 'node_modules', 'catalog', 'worker', 'vendor', 'packages', 'tsconfig.json']
 // Actual published runtime assets must participate in backup and rollback,
 // including when an upgrade crosses the 1.x/2.x boundary. Keep vendor source
 // trees protected; package.json is overwritten during installation, so it
@@ -611,7 +611,96 @@ const VENDOR_RUNTIME_FILES = [
   'vendor/magpie/engine.json',
   'vendor/magpie/LICENSE',
   'vendor/magpie/NOTICE.md',
+  'vendor/ofm-native/active.json',
 ]
+const PLUGIN_SDK_RUNTIME_FILES = [
+  'packages/plugin-sdk/src/index.mjs',
+  'packages/plugin-sdk/src/policy.mjs',
+  'packages/plugin-sdk/src/legacy.mjs',
+  'packages/plugin-sdk/src/legacy-schema.mjs',
+  'packages/plugin-sdk/src/legacy-semver.mjs',
+  'packages/plugin-sdk/src/spec.mjs',
+  'packages/plugin-sdk/src/validate.mjs',
+]
+const PLUGIN_SDK_RUNTIME_SET = new Set(PLUGIN_SDK_RUNTIME_FILES)
+const PLUGIN_SDK_GENERATED = 'packages/plugin-sdk/generated'
+const NATIVE_BUNDLE_ARCHIVE = /^bundle-[0-9a-f]{64}\.json\.gz$/
+const isGeneratedSdkFile = name => name !== '' && !name.includes('/') && !name.startsWith('.')
+  && !name.endsWith('.ofm-new') && !name.endsWith('.ofm-old')
+const isShippedPackageRuntimeFile = rel => PLUGIN_SDK_RUNTIME_SET.has(rel)
+  || (rel.startsWith(`${PLUGIN_SDK_GENERATED}/`) && isGeneratedSdkFile(rel.slice(PLUGIN_SDK_GENERATED.length + 1)))
+
+// Resolve the chosen package directory once. Links outside that directory
+// are normal on macOS and on Windows profiles redirected through a junction.
+function existingPackageRoot(dir) {
+  return fs.lstatSync(dir, { throwIfNoEntry: false }) === undefined ? null : fs.realpathSync(dir)
+}
+
+function createPackageRoot(dir) {
+  fs.mkdirSync(dir, { recursive: true })
+  return fs.realpathSync(dir)
+}
+
+function packagePathParts(rel) {
+  if (typeof rel !== 'string' || rel.includes('\\') || rel.includes(':')) return null
+  const parts = rel.split('/')
+  return parts.some(part => part === '' || part === '.' || part === '..') ? null : parts
+}
+
+function isWithinRoot(realRoot, candidate) {
+  const rel = path.relative(realRoot, candidate)
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
+}
+
+/**
+ * Walk every existing path segment beneath `realRoot` for an explicit package
+ * relative path, refusing any symlink/junction ancestor or realpath escape.
+ * Returns `{ path, stat }` when the full path exists, or `null` when absent.
+ */
+function inspectPackagePath(realRoot, rel, { requireDirectoryAncestors = false } = {}) {
+  const parts = packagePathParts(rel)
+  if (parts === null) {
+    throw new Error(`unsafe package path "${rel}": invalid relative path`)
+  }
+  let cursor = realRoot
+  for (let i = 0; i < parts.length; i += 1) {
+    cursor = path.join(cursor, parts[i])
+    const stat = fs.lstatSync(cursor, { throwIfNoEntry: false })
+    if (stat === undefined) return null
+    if (stat.isSymbolicLink()) {
+      throw new Error(`unsafe package path "${rel}": symlink or junction at "${parts.slice(0, i + 1).join('/')}"`)
+    }
+    const resolved = fs.realpathSync(cursor)
+    if (!isWithinRoot(realRoot, resolved)) {
+      throw new Error(`unsafe package path "${rel}": escapes package root at "${parts.slice(0, i + 1).join('/')}"`)
+    }
+    if (i < parts.length - 1 && !stat.isDirectory()) {
+      if (requireDirectoryAncestors) {
+        throw new Error(`unsafe package path "${rel}": non-directory ancestor at "${parts.slice(0, i + 1).join('/')}"`)
+      }
+      return null
+    }
+    if (i === parts.length - 1) return { path: resolved, stat }
+  }
+  return null
+}
+
+function assertSafePackageTarget(realRoot, rel) {
+  return inspectPackagePath(realRoot, rel, { requireDirectoryAncestors: true })
+}
+
+function listContainedRuntimeDir(realRoot, dirRel, matchName) {
+  const found = inspectPackagePath(realRoot, dirRel)
+  if (!found?.stat.isDirectory()) return []
+  const out = []
+  for (const entry of fs.readdirSync(found.path, { withFileTypes: true })) {
+    if (!matchName(entry.name)) continue
+    const rel = `${dirRel}/${entry.name}`
+    const child = inspectPackagePath(realRoot, rel)
+    if (child?.stat.isFile()) out.push(rel)
+  }
+  return out
+}
 
 /**
  * Walk a directory into relative file paths, skipping release scratch files and
@@ -623,6 +712,8 @@ const VENDOR_RUNTIME_FILES = [
  */
 export function listPackageFiles(dir) {
   const out = []
+  const realRoot = existingPackageRoot(dir)
+  if (realRoot === null) return out
   const visit = (current, rel) => {
     for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
       if (entry.name.endsWith('.ofm-new') || entry.name.endsWith('.ofm-old')) continue
@@ -633,20 +724,22 @@ export function listPackageFiles(dir) {
       else if (entry.isFile()) out.push(childRel)
     }
   }
-  if (fs.existsSync(dir)) visit(dir, '')
-  for (const rel of VENDOR_RUNTIME_FILES) {
-    const target = path.join(dir, ...rel.split('/'))
-    if (fs.existsSync(target) && fs.lstatSync(target).isFile()) out.push(rel)
+  visit(realRoot, '')
+  for (const rel of [...VENDOR_RUNTIME_FILES, ...PLUGIN_SDK_RUNTIME_FILES]) {
+    const found = inspectPackagePath(realRoot, rel)
+    if (found?.stat.isFile()) out.push(rel)
   }
-  const engineDir = path.join(dir, 'vendor/magpie/bin')
-  if (fs.existsSync(engineDir) && fs.lstatSync(engineDir).isDirectory()) {
-    for (const entry of fs.readdirSync(engineDir, { withFileTypes: true })) {
-      if (entry.isFile() && /^magpie-(?:win32-(?:x64|arm64)\.exe|(?:linux|darwin)-(?:x64|arm64))$/.test(entry.name)) {
-        out.push(`vendor/magpie/bin/${entry.name}`)
-      }
-    }
-  }
+  out.push(...listContainedRuntimeDir(realRoot, 'vendor/magpie/bin', name => ENGINE_BINARY.test(`vendor/magpie/bin/${name}`)))
+  out.push(...listContainedRuntimeDir(realRoot, 'vendor/ofm-native', name => NATIVE_BUNDLE_ARCHIVE.test(name)))
+  out.push(...listContainedRuntimeDir(realRoot, PLUGIN_SDK_GENERATED, isGeneratedSdkFile))
   return out
+}
+
+function obsoletePackageFiles(realRoot, kept) {
+  if (realRoot === null) return []
+  const obsolete = listPackageFiles(realRoot).filter(rel => !kept.has(rel))
+  for (const rel of obsolete) assertSafePackageTarget(realRoot, rel)
+  return obsolete
 }
 
 /**
@@ -659,7 +752,8 @@ export function listPackageFiles(dir) {
  * @returns {Promise<number>} files backed up
  */
 export async function backupPackage(pkgDir, backupDir) {
-  const snapshot = packageSnapshot(pkgDir)
+  const realPkgRoot = existingPackageRoot(pkgDir) ?? pkgDir
+  const snapshot = packageSnapshot(realPkgRoot)
   const pending = `${backupDir}.pending-${crypto.randomUUID()}`
   const previous = `${backupDir}.previous-${crypto.randomUUID()}`
   let movedPrevious = false
@@ -668,12 +762,12 @@ export async function backupPackage(pkgDir, backupDir) {
     for (const file of snapshot.files) {
       const target = path.join(pending, ...file.path.split('/'))
       fs.mkdirSync(path.dirname(target), { recursive: true })
-      fs.copyFileSync(path.join(pkgDir, ...file.path.split('/')), target)
+      fs.copyFileSync(path.join(realPkgRoot, ...file.path.split('/')), target)
     }
     verifySnapshot(pending, snapshot)
     // Detect edits during backup too: the copy must describe the preimage
     // that is actually about to be replaced.
-    verifySnapshot(pkgDir, snapshot)
+    verifySnapshot(realPkgRoot, snapshot)
     fs.writeFileSync(path.join(pending, '.ofm-backup.json'), JSON.stringify(snapshot))
     if (fs.existsSync(backupDir)) {
       await renameWithRetry(backupDir, previous)
@@ -697,8 +791,9 @@ export async function backupPackage(pkgDir, backupDir) {
 
 function packageSnapshot(dir) {
   const files = listPackageFiles(dir).sort().map(rel => {
-    const file = path.join(dir, ...rel.split('/'))
-    return { path: rel, size: fs.statSync(file).size, sha256: sha256File(file) }
+    const found = assertSafePackageTarget(dir, rel)
+    if (!found?.stat.isFile()) throw new Error(`rollback file missing: ${rel}`)
+    return { path: rel, size: found.stat.size, sha256: sha256File(found.path) }
   })
   if (!files.some(file => file.path === 'package.json') || !files.some(file => file.path === 'index.js')) {
     throw new Error(`no complete rollback copy in ${dir} — package.json and index.js are required`)
@@ -707,13 +802,14 @@ function packageSnapshot(dir) {
 }
 
 function verifySnapshot(dir, snapshot) {
-  const paths = listPackageFiles(dir).sort()
+  const realRoot = existingPackageRoot(dir)
+  const paths = realRoot === null ? [] : listPackageFiles(realRoot).sort()
   if (paths.join('\n') !== snapshot.files.map(file => file.path).sort().join('\n')) {
     throw new Error('rollback file set mismatch')
   }
   for (const file of snapshot.files) {
-    const target = path.join(dir, ...file.path.split('/'))
-    if (fs.statSync(target).size !== file.size || sha256File(target) !== file.sha256) {
+    const found = assertSafePackageTarget(realRoot, file.path)
+    if (!found?.stat.isFile() || found.stat.size !== file.size || sha256File(found.path) !== file.sha256) {
       throw new Error(`rollback hash drift for ${file.path}`)
     }
   }
@@ -723,23 +819,28 @@ function backupSnapshot(backupDir) {
   if (listPackageFiles(backupDir).length === 0) {
     throw new Error(`no rollback copy in ${backupDir} — leaving the installed package untouched`)
   }
-  const metadata = path.join(backupDir, '.ofm-backup.json')
+  const metadata = assertSafePackageTarget(backupDir, '.ofm-backup.json')
   // Older releases did not leave a receipt. Keep their complete backups usable.
-  if (!fs.existsSync(metadata)) return packageSnapshot(backupDir)
-  const snapshot = JSON.parse(fs.readFileSync(metadata, 'utf8'))
+  if (metadata === null) return packageSnapshot(backupDir)
+  if (!metadata.stat.isFile()) throw new Error('invalid rollback receipt')
+  const snapshot = JSON.parse(fs.readFileSync(metadata.path, 'utf8'))
   if (!Array.isArray(snapshot?.files) || snapshot.files.length === 0
     || snapshot.files.some(file => file === null || typeof file !== 'object')
     || !snapshot.files.some(file => file.path === 'package.json')
     || !snapshot.files.some(file => file.path === 'index.js')
-    || snapshot.files.some(file => typeof file.path !== 'string' || file.path.startsWith('/')
-      || file.path.includes('\\') || file.path.split('/').some(part => part === '' || part === '.' || part === '..')
-      || /:/.test(file.path) || !SHA_RE.test(file.sha256) || !Number.isInteger(file.size) || file.size < 0)
+    || snapshot.files.some(file => packagePathParts(file.path) === null
+      || !SHA_RE.test(file.sha256) || !Number.isInteger(file.size) || file.size < 0)
     || new Set(snapshot.files.map(file => file.path)).size !== snapshot.files.length) {
     throw new Error('invalid rollback receipt')
   }
-  // Older development-install receipts also covered standalone products and
-  // compiler caches. Keep those bytes retained, but never restore that tree.
-  const runtimeSnapshot = { files: snapshot.files.filter(file => file.path.split('/')[0] !== 'packages') }
+  // Older development-install receipts can include local tools and caches.
+  // Keep the shipped SDK entries and leave those development bytes in place.
+  const runtimeSnapshot = {
+    files: snapshot.files.filter(file => {
+      const top = file.path.split('/', 1)[0]
+      return top !== 'scripts' && top !== 'tests' && (top !== 'packages' || isShippedPackageRuntimeFile(file.path))
+    }),
+  }
   verifySnapshot(backupDir, runtimeSnapshot)
   return runtimeSnapshot
 }
@@ -751,12 +852,17 @@ export function restoreBackup(backupDir, pkgDir) {
   // never applied an update has no rollback copy at all — walking into the
   // delete loop with nothing to put back would empty the package (index.js,
   // client.js, src/*) while the running process keeps going from memory.
-  const snapshot = backupSnapshot(backupDir)
-  const backup = snapshot.files.map(file => file.path)
+  const realBackupRoot = existingPackageRoot(backupDir) ?? backupDir
+  const snapshot = backupSnapshot(realBackupRoot)
+  const kept = new Set(snapshot.files.map(file => file.path))
+  let realPkgRoot = existingPackageRoot(pkgDir)
+  if (realPkgRoot !== null) for (const rel of kept) assertSafePackageTarget(realPkgRoot, rel)
+  const obsolete = obsoletePackageFiles(realPkgRoot, kept)
+  realPkgRoot ??= createPackageRoot(pkgDir)
   const failures = []
   for (const file of snapshot.files) {
     const parts = file.path.split('/')
-    const target = path.join(pkgDir, ...parts)
+    const target = path.join(realPkgRoot, ...parts)
     // A denied replacement can leave the original file intact and locked.
     // The verified receipt lets us avoid writing it again during rollback.
     try {
@@ -765,18 +871,20 @@ export function restoreBackup(backupDir, pkgDir) {
     } catch { /* Try restoring a target that could not be verified. */ }
     // Attempt every entry even when a previous file could not be restored.
     try {
-      copyIntoPackage(path.join(backupDir, ...parts), target)
+      copyIntoPackage(path.join(realBackupRoot, ...parts), target)
     } catch (error) { failures.push(`${file.path} (${error?.message ?? error})`) }
   }
   // Restore first. Deleting every installed file before copying made a denied
   // copy destroy files that could otherwise still have been used for recovery.
   try {
-    for (const rel of listPackageFiles(pkgDir)) {
-      if (backup.includes(rel)) continue
-      try { fs.rmSync(path.join(pkgDir, ...rel.split('/')), { force: true }) }
+    for (const rel of obsolete) {
+      try {
+        assertSafePackageTarget(realPkgRoot, rel)
+        fs.rmSync(path.join(realPkgRoot, ...rel.split('/')), { force: true })
+      }
       catch (error) { failures.push(`${rel} (${error?.message ?? error})`) }
     }
-    verifySnapshot(pkgDir, snapshot)
+    verifySnapshot(realPkgRoot, snapshot)
   } catch (error) { failures.push(String(error?.message ?? error)) }
   if (failures.length > 0) throw new Error(`rollback incomplete: ${failures.slice(0, 3).join('; ')}${failures.length > 3 ? ` +${failures.length - 3} more` : ''}`)
 }
@@ -803,9 +911,10 @@ function copyIntoPackage(source, target) {
 }
 
 /** Windows can transiently refuse a rename while a file is scanned; retry briefly. */
-async function renameWithRetry(from, to) {
+async function renameWithRetry(from, to, beforeRename) {
   let delay = 60
   for (let attempt = 0; ; attempt += 1) {
+    beforeRename?.()
     try {
       fs.renameSync(from, to)
       return
@@ -826,26 +935,71 @@ async function renameWithRetry(from, to) {
  * use or inaccessible. The caller still verifies all installed manifest files.
  */
 export async function installStaged(stageDir, pkgDir, files) {
+  return installStagedFiles(stageDir, pkgDir, files)
+}
+
+function pendingInstallFile(realRoot, rel) {
+  const pending = assertSafePackageTarget(realRoot, rel)
+  if (pending !== null && !pending.stat.isFile()) {
+    throw new Error(`unsafe package path "${rel}": installation scratch must be a regular file`)
+  }
+  return pending
+}
+
+async function installStagedFiles(stageDir, pkgDir, files, onStart) {
+  const realStageRoot = fs.realpathSync(stageDir)
+  let realPkgRoot = existingPackageRoot(pkgDir)
+  for (const rel of files) {
+    if (!assertSafePackageTarget(realStageRoot, rel)?.stat.isFile()) throw new Error(`staged file missing: ${rel}`)
+    if (realPkgRoot !== null) {
+      assertSafePackageTarget(realPkgRoot, rel)
+      pendingInstallFile(realPkgRoot, `${rel}.ofm-new`)
+    }
+  }
+  const obsolete = obsoletePackageFiles(realPkgRoot, new Set(files))
+  // The caller records the transaction only after the read-only preflight.
+  onStart?.()
+  realPkgRoot ??= createPackageRoot(pkgDir)
   for (const rel of files) {
     const parts = rel.split('/')
-    const source = path.join(stageDir, ...parts)
-    const target = path.join(pkgDir, ...parts)
+    const source = path.join(realStageRoot, ...parts)
+    const target = path.join(realPkgRoot, ...parts)
+    const pendingRel = `${rel}.ofm-new`
     const pending = `${target}.ofm-new`
+    let cleanPending = false
     try {
+      assertSafePackageTarget(realPkgRoot, rel)
+      const stale = pendingInstallFile(realPkgRoot, pendingRel)
       fs.mkdirSync(path.dirname(target), { recursive: true })
-      fs.copyFileSync(source, pending)
-      await renameWithRetry(pending, target)
+      if (stale !== null) fs.rmSync(stale.path, { force: true })
+      try {
+        fs.copyFileSync(source, pending, fs.constants.COPYFILE_EXCL)
+        cleanPending = true
+      } catch (error) {
+        // EEXIST means the exclusive copy did not own the path.
+        cleanPending = error?.code !== 'EEXIST'
+        throw error
+      }
+      await renameWithRetry(pending, target, () => {
+        pendingInstallFile(realPkgRoot, pendingRel)
+        assertSafePackageTarget(realPkgRoot, rel)
+      })
     } catch (error) {
-      try { fs.rmSync(pending, { force: true }) } catch { /* Preserve the original failure. */ }
+      if (cleanPending) {
+        try {
+          const partial = pendingInstallFile(realPkgRoot, pendingRel)
+          if (partial !== null) fs.rmSync(partial.path, { force: true })
+        } catch { /* Preserve the original failure. */ }
+      }
       if (!LOCKED_CODES.has(error?.code)) throw error
       throw new Error(`cannot replace ${rel} (${error.code}): the file or its directory may be in use or access may be denied; close any process using it or check permissions, then retry`, { cause: error })
     }
   }
   // Report obsolete files that cannot be removed with the current access.
   const retained = []
-  for (const rel of listPackageFiles(pkgDir)) {
-    if (files.includes(rel)) continue
-    const target = path.join(pkgDir, ...rel.split('/'))
+  for (const rel of obsolete) {
+    assertSafePackageTarget(realPkgRoot, rel)
+    const target = path.join(realPkgRoot, ...rel.split('/'))
     try {
       fs.rmSync(target, { force: true })
     } catch (error) {
@@ -858,10 +1012,11 @@ export async function installStaged(stageDir, pkgDir, files) {
 
 /** Read back everything that was just written; one drifted byte aborts the swap. */
 export function verifyInstalled(pkgDir, manifest) {
+  const realPkgRoot = fs.realpathSync(pkgDir)
   for (const file of manifest.files) {
-    const target = path.join(pkgDir, ...file.path.split('/'))
-    if (!fs.existsSync(target)) throw new Error(`installed file missing: ${file.path}`)
-    if (sha256File(target) !== file.sha256) throw new Error(`installed hash drift for ${file.path}`)
+    const target = assertSafePackageTarget(realPkgRoot, file.path)
+    if (!target?.stat.isFile()) throw new Error(`installed file missing: ${file.path}`)
+    if (sha256File(target.path) !== file.sha256) throw new Error(`installed hash drift for ${file.path}`)
   }
 }
 
@@ -1242,23 +1397,25 @@ export class PluginUpdater {
       verifyStaged(this.stageDir, manifest)
 
       onProgress({ phase: 'install' })
-      const backedUp = await backupPackage(this.deps.pkgDir, this.backupDir)
+      const pkgRoot = existingPackageRoot(this.deps.pkgDir) ?? this.deps.pkgDir
+      const backedUp = await backupPackage(pkgRoot, this.backupDir)
       // Let the host release files this release drops (a running engine image,
       // a locked cache) while the verified backup already exists. A throw here
       // leaves the installed package byte-for-byte untouched.
       if (typeof beforeInstall === 'function') await beforeInstall()
-      state = { from: previous, to: manifest.version, at: Date.now(), phase: 'installing' }
-      // Persist the intent before the first installed byte changes.
-      this.saveUpgradeState(state)
       const result = { version: manifest.version, previous, files: manifest.files.length, bytes: staged.bytes }
       try {
-        installed = true
-        const swap = await installStaged(this.stageDir, this.deps.pkgDir, manifest.files.map(file => file.path))
+        const swap = await installStagedFiles(this.stageDir, pkgRoot, manifest.files.map(file => file.path), () => {
+          state = { from: previous, to: manifest.version, at: Date.now(), phase: 'installing' }
+          // Persist the intent before the first installed byte changes.
+          this.saveUpgradeState(state)
+          installed = true
+        })
         if (swap.retained.length > 0) {
           result.retained = swap.retained
           this.deps.log(`upgrade could not remove ${swap.retained.length} obsolete file(s): ${swap.retained.map(item => `${item.path} (${item.code})`).join(', ')}`)
         }
-        verifyInstalled(this.deps.pkgDir, manifest)
+        verifyInstalled(pkgRoot, manifest)
         if (activate !== undefined) {
           state = { ...state, phase: 'activating' }
           this.saveUpgradeState(state)
@@ -1285,6 +1442,7 @@ export class PluginUpdater {
           }
         }
       } catch (error) {
+        if (!installed) throw error
         // The installed copy is now in an unknown state: put the old one back
         // before surfacing the failure, so the next boot still works. A failed
         // restore must not mask the install failure that caused it, and the
@@ -1292,7 +1450,7 @@ export class PluginUpdater {
         const safeToKeepInstalled = state.phase === 'activating' && error.runtimeRestored === true
         let restoreError = null
         if (!safeToKeepInstalled) {
-          try { restoreBackup(this.backupDir, this.deps.pkgDir) } catch (rollbackError) { restoreError = rollbackError }
+          try { restoreBackup(this.backupDir, pkgRoot) } catch (rollbackError) { restoreError = rollbackError }
         } else {
           restartRequired = true
         }
