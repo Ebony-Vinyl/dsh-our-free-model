@@ -130,7 +130,6 @@ function EacPage({ summary }) {
   const login = useEacLogin({ t, summary, onAuth })
   const { pool } = usePool()
   const reading = pool == null ? null : poolReading(pool)
-  React.useEffect(() => { login.refresh() }, [login.refresh])
   return h(React.Fragment, null,
     h('header', { className: 'dashboard-heading' },
       h('div', null, h('div', { className: 'heading-eyebrow' }, 'WORKSPACE / EAC'),

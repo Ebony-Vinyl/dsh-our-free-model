@@ -21,7 +21,44 @@ const boundOk = (extra = {}) => ok(extra, bindingHeaders)
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
 const flush = () => new Promise(resolve => setImmediate(resolve))
 const challengeOf = verifier => crypto.createHash('sha256').update(verifier ?? '').digest('base64url')
+const verifyStatusFailures = async (read, setAnswer) => {
+  const networkError = (code) => () => {
+    const cause = Object.assign(new Error('fixture detail should not reach the public API'), { code })
+    throw new TypeError('fetch failed', { cause })
+  }
+  for (const [answer, reason, region] of [
+    [networkError('ECONNREFUSED'), 'gateway-unreachable', false],
+    [networkError('ETIMEDOUT'), 'gateway-unreachable', true],
+    [() => Response.json({}, { status: 503 }), 'temporary', false],
+    [networkError('ECONNREFUSED'), 'gateway-unreachable', false],
+    [() => new Response('invalid JSON'), 'temporary', false],
+    [networkError('ENETUNREACH'), 'gateway-unreachable', false],
+    [networkError('UND_ERR_CONNECT_TIMEOUT'), 'gateway-unreachable', true],
+  ]) {
+    setAnswer(answer)
+    const status = await read()
+    assert.equal(status.unverified, true)
+    assert.equal(status.verificationFailure, reason)
+    assert.equal(status.regionUnavailable === true, region)
+    assert.ok(!JSON.stringify(status).includes('fixture detail'))
+  }
+  setAnswer(() => Response.json({ authorized: true }))
+  const recovered = await read()
+  assert.equal(recovered.authorized, true)
+  assert.equal(recovered.regionUnavailable, undefined)
+  assert.equal(recovered.verificationFailure, undefined)
+}
+
 try {
+  let statusProbeAnswer
+  const standaloneStatus = createStandaloneEac({
+    dataDir: scratch, credentialOf: () => credential, fetch: async () => statusProbeAnswer(),
+  })
+  try {
+    await verifyStatusFailures(() => standaloneStatus.status(), next => { statusProbeAnswer = next })
+  } finally { standaloneStatus.dispose() }
+  console.log('ok  standalone EAC distinguishes reachability from temporary verification errors and clears a recovered outage')
+
   for (const mount of ['', '/eac', '/services/ofm']) {
     const seen = [], sent = []
     const standalone = createStandaloneEac({
@@ -340,6 +377,15 @@ const mount = () => {
   await interval.callback()
   assert.ok(badges().includes('eac.pillOk') && badges().includes('eac.pillUnverified'))
   assert.equal(authState.login, 'octocat')
+  statusResult = () => Response.json({ unverified: true, authorized: false, verificationFailure: 'gateway-unreachable', regionUnavailable: true })
+  await interval.callback()
+  assert.equal(authState.regionUnavailable, true)
+  assert.ok(badges().includes('eac.pillOk') && badges().includes('eac.pillUnreachable'))
+  assert.ok(!badges().includes('eac.pillUnverified'))
+  statusResult = () => Response.json({ unverified: true, authorized: false, verificationFailure: 'temporary', regionUnavailable: false })
+  await actions.refresh()
+  assert.equal(authState.regionUnavailable, false)
+  assert.ok(badges().includes('eac.pillUnverified'))
   const late = deferred()
   statusResult = () => late.promise
   const old = actions.refresh()
@@ -529,7 +575,9 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
   }
   syncBuiltinESMExports()
   const registrationUrls = [], registrationHeaders = [], pollHeaders = []
+  let statusAnswer = () => Response.json({})
   lane.fetch = async (url, init) => {
+    if (url.endsWith('/auth/status')) return statusAnswer()
     if (url.includes('/auth/github/start?')) { order.push('registered'); registrationUrls.push(url); registrationHeaders.push({ ...init?.headers }); return registeredReply() }
     if (url.includes('/auth/poll?')) { pollHeaders.push({ ...init?.headers }); await routeDelivery.promise; return boundOk({ ackRequired: true }) }
     return new Response('{"data":[]}')
@@ -543,6 +591,8 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
     const handler = routes.find(route => route.kind === 'prefix').handler
     const status = await callRoute(handler, 'GET', '/api/our-free-model/eac/status')
     assert.equal(status.json.unverified, true, 'an incomplete gateway status is not a denial')
+    await verifyStatusFailures(async () => (await callRoute(handler, 'GET', '/api/our-free-model/eac/status')).json,
+      next => { statusAnswer = next })
     const started = await callRoute(handler, 'POST', '/api/our-free-model/eac/login/start')
     assert.equal(started.status, 200); assert.equal(started.json.opened, true)
     assert.deepEqual(order, ['registered', 'browser'], 'Host registers the link before launching the system browser')

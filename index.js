@@ -41,7 +41,7 @@ import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from
 import { chanGatewayCredential, chanGatewayEnabled, chanGatewayPort, startChanRelay } from './src/chan-relay.js'
 import { CODE, UpstreamError } from './src/http.js'
 import { egressActive, egressFetch, outletLabel, readOutletSelection, startEgressRelay, normalizeSubscriptionInterval, setFreeLaneProxies, setFreeLaneMaxTries, freeLaneProxyActive, freeLaneExitSnapshot, clearLaneExits, laneProxyEcho } from './src/egress.js'
-import { directFetch } from './src/eac.js'
+import { directFetch, eacStatusFailure } from './src/eac.js'
 import { clearEacUser, readEacUser, writeEacUser } from './src/eac-user.js'
 import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl } from './src/eac-login.js'
 import { unlockSealedLane } from './src/vault.js'
@@ -367,11 +367,15 @@ export function apply(ctx, config) {
       avatar: local?.avatar ?? '',
       savedAt: local?.savedAt ?? 0,
     }
+    const previous = eacAuthCache.data
+    const signal = AbortSignal.timeout(15_000)
+    let receivedResponse = false
     try {
       const response = await directFetch(`${eacGatewayRoot(credential)}/auth/status`, {
         headers: { accept: 'application/json', ...(local === null ? {} : { 'x-ofm-user': local.token }) },
-        signal: AbortSignal.timeout(15_000),
+        signal,
       })
+      receivedResponse = true
       const data = await response.json().catch(() => null)
       if (!response.ok || typeof data?.authorized !== 'boolean') throw new Error('bad answer')
       const result = {
@@ -390,10 +394,11 @@ export function apply(ctx, config) {
       eacAuthCache.at = Date.now()
       eacAuthCache.data = result
       return result
-    } catch {
-      // The gateway did not answer: report what this machine holds, marked
-      // unverified, rather than claiming an authorization nobody confirmed.
-      const fallback = { ...base, authorized: local !== null, unverified: true, checkedAt: Date.now() }
+    } catch (error) {
+      const fallback = {
+        ...base, authorized: local !== null, checkedAt: Date.now(),
+        ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, previous }),
+      }
       eacAuthCache.at = Date.now()
       eacAuthCache.data = fallback
       return fallback

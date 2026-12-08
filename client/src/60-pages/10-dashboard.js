@@ -156,7 +156,13 @@
         try { data = await api('/eac/status', { timeout: 20_000 }) } catch { /* keep the last verdict */ }
         if (request !== statusRequest.current) return
         if (typeof data?.authorized === 'boolean' && !data.unverified) onAuth(data)
-        else onAuth(previous => ({ ...data, ...previous, authorized: previous?.authorized, unverified: true }))
+        else onAuth(previous => ({
+          ...data, ...previous, authorized: previous?.authorized, unverified: true,
+          ...(data?.unverified === true ? {
+            verificationFailure: data.verificationFailure,
+            regionUnavailable: data.regionUnavailable === true,
+          } : {}),
+        }))
       }, [onAuth])
       useEffect(() => {
         void refresh()
@@ -273,7 +279,8 @@
         typeof auth.authorized === 'boolean'
           ? h(Pill, { strong: true, tone: auth.authorized ? 'ok' : 'warn' }, auth.authorized ? t('eac.pillOk') : t('eac.pillLocked'))
           : null,
-        auth.unverified === true ? h(Pill, { tone: 'warn' }, t('eac.pillUnverified')) : null)
+        auth.unverified === true ? h(Pill, { tone: 'warn' }, auth.verificationFailure === 'gateway-unreachable'
+          ? t('eac.pillUnreachable') : t('eac.pillUnverified')) : null)
     }
 
     function EacAuth(props) {

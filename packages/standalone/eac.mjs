@@ -2,7 +2,7 @@ import path from 'node:path'
 import { openSeal } from '../../src/vault.js'
 import { readEacUser, writeEacUser, clearEacUser, EAC_USER_FILE } from '../../src/eac-user.js'
 import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl } from '../../src/eac-login.js'
-import { directFetch } from '../../src/eac.js'
+import { directFetch, eacStatusFailure } from '../../src/eac.js'
 import { openExternal as openSystemBrowser } from './open-external.mjs'
 
 /** 独立产品自己的 EAC 入口；插件仍走 unlockSealedLane 的宿主判定。 */
@@ -47,8 +47,15 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       const user = readUser()
       const started = generation
       const base = { available: true, mode: 'worker', local: user !== null, login: user?.login ?? '', avatar: user?.avatar ?? '', savedAt: user?.savedAt ?? 0 }
+      const previous = cached
+      const signal = AbortSignal.timeout(15_000)
+      let receivedResponse = false
       try {
-        const response = await hop(`${eacGatewayRoot(lane)}/auth/status`, { headers: { accept: 'application/json', ...user ? { 'x-ofm-user': user.token } : {} } })
+        const response = await hop(`${eacGatewayRoot(lane)}/auth/status`, {
+          headers: { accept: 'application/json', ...user ? { 'x-ofm-user': user.token } : {} },
+          signal,
+        })
+        receivedResponse = true
         const data = await response.json()
         if (!response.ok || typeof data?.authorized !== 'boolean') throw new Error('bad answer')
         if (closed || started !== generation) return cached
@@ -61,9 +68,12 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
           reason: typeof data.reason === 'string' ? data.reason : null,
           repo: typeof data.repo === 'string' ? data.repo : '', checkedAt: Date.now(),
         }
-      } catch {
+      } catch (error) {
         if (closed || started !== generation) return cached
-        cached = { ...base, authorized: user !== null, unverified: true, checkedAt: Date.now() }
+        cached = {
+          ...base, authorized: user !== null, checkedAt: Date.now(),
+          ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, previous }),
+        }
       }
       return cached
     },
