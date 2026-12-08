@@ -1,8 +1,7 @@
 import path from 'node:path'
-import crypto from 'node:crypto'
 import { openSeal } from '../../src/vault.js'
 import { readEacUser, writeEacUser, clearEacUser, EAC_USER_FILE } from '../../src/eac-user.js'
-import { createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl } from '../../src/eac-login.js'
+import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl } from '../../src/eac-login.js'
 import { directFetch } from '../../src/eac.js'
 import { openExternal as openSystemBrowser } from './open-external.mjs'
 
@@ -71,7 +70,7 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
     async start() {
       const lane = credential()
       if (lane?.mode !== 'worker') return { error: 'no-lane' }
-      const link = crypto.randomBytes(24).toString('base64url')
+      const link = createEacLoginLink()
       const prepared = await poller.prepare(link)
       if (prepared.error) return prepared
       const url = eacLoginStartUrl(lane, link, { browser: true })

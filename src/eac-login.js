@@ -1,7 +1,19 @@
 /** Host-only login delivery. Tokens never appear in the browser response. */
 import crypto from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 
 const LINK = /^[A-Za-z0-9_-]{16,64}$/
+const BOUND_LINK = /^s256_[A-Za-z0-9_-]{32}$/
+const BINDING_HEADER = 'x-ofm-login-binding'
+const BINDING_SCHEME = 's256'
+
+export function createEacLoginLink() {
+  return 's256_' + crypto.randomBytes(24).toString('base64url')
+}
+
+// Keep the local session ID compatible with existing browser storage. On the
+// wire the dot puts bound links outside the old worker's accepted alphabet.
+const gatewayLink = link => BOUND_LINK.test(link) ? 's256.' + link.slice(5) : link
 
 /** Worker API bases end in /v1; the auth and pool routes share its parent mount. */
 export function eacGatewayRoot(credential) {
@@ -11,7 +23,7 @@ export function eacGatewayRoot(credential) {
 export function eacLoginStartUrl(credential, link, { browser = false } = {}) {
   const root = eacGatewayRoot(credential)
   // The system browser lacks the gateway's private CA. Only its first hop uses HTTP.
-  return `${browser ? root.replace(/^https:/, 'http:') : root}/auth/github/start?link=${encodeURIComponent(link)}`
+  return `${browser ? root.replace(/^https:/, 'http:') : root}/auth/github/start?link=${encodeURIComponent(gatewayLink(link))}`
 }
 
 /**
@@ -54,24 +66,45 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
     return sessions.get(link)
   }
 
+  async function acknowledge(root, query, token, proof, signal) {
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(3000)])
+    for (let attempt = 0; attempt < 3 && !deadline.aborted; attempt++) {
+      if (attempt > 0) {
+        try { await delay(attempt * 100, undefined, { signal: deadline }) } catch { return }
+      }
+      try {
+        const response = await fetch(`${root}/auth/ack?link=${query}`, {
+          method: 'POST', headers: { accept: 'application/json', 'x-ofm-user': token, ...proof },
+          signal: deadline,
+        })
+        void response.body?.cancel().catch(() => {})
+        if (response.status < 500) return
+      } catch { /* Retry transport errors within the same deadline. */ }
+    }
+  }
+
   async function collect(link, credential, startedGeneration, controller) {
     const cancelled = () => startedGeneration !== generation || controller.signal.aborted || sessions.get(link)?.cancelled === true
+    const bound = BOUND_LINK.test(link)
+    const root = eacGatewayRoot(credential)
+    const query = encodeURIComponent(gatewayLink(link))
     let response, data
-    // Old gateways ignore the header; unprepared links poll without it.
     const verifier = verifierOf(link)
+    if (bound && verifier === undefined) return { status: 'expired' }
     const proof = verifier === undefined ? {} : { 'x-ofm-login-verifier': verifier }
     try {
-      const root = eacGatewayRoot(credential)
-      response = await fetch(`${root}/auth/poll?link=${encodeURIComponent(link)}&retain=1`, {
+      response = await fetch(`${root}/auth/poll?link=${query}&retain=1`, {
         headers: { accept: 'application/json', ...proof }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
       })
-      // Bound, and we hold no verifier: no retry can succeed, so ask for a new login.
-      if (response.status === 403 && verifier === undefined) return { status: 'expired' }
-      if (!response.ok) return { error: `gateway-http-${response.status}` }
-      data = await response.json().catch(() => null)
+      if (response.ok) data = await response.json().catch(() => null)
     } catch (error) { return { error: cancelled() ? 'cancelled' : 'unreachable', detail: describeError(error) } }
     if (cancelled()) return { error: 'cancelled' }
-    if (data?.status === 'expired') { verifiers.delete(link); return { status: 'expired' } }
+    if (data?.status === 'expired' || (bound && (response.status === 400
+      || (response.ok && response.headers.get(BINDING_HEADER) !== BINDING_SCHEME)))) {
+      verifiers.delete(link)
+      return { status: 'expired' }
+    }
+    if (!response.ok) return { error: `gateway-http-${response.status}` }
     if (data?.status === 'pending') return { status: 'pending' }
     if (data?.status === 'unstarred') return { status: 'unstarred', login: typeof data.login === 'string' ? data.login : '', repo: typeof data.repo === 'string' ? data.repo : '' }
     if (data?.status !== 'ok' || typeof data.token !== 'string' || data.token === '') return { error: 'malformed' }
@@ -81,15 +114,10 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
     onSaved(saved)
     const result = { status: 'ok', login: saved.login }
     receipts.set(link, { hash: digest(saved.token), result, exp: now() + RECEIPT_TTL })
-    // Old gateways ignore retain and omit ackRequired. An ACK failure does
-    // not invalidate the credential already safely stored on this machine.
+    // The local save is the commit point. Exhausting ACK retries leaves the
+    // gateway's delivery available only until its original expiry.
     if (data.ackRequired === true) {
-      try {
-        await fetch(`${eacGatewayRoot(credential)}/auth/ack?link=${encodeURIComponent(link)}`, {
-          method: 'POST', headers: { accept: 'application/json', 'x-ofm-user': saved.token, ...proof },
-          signal: AbortSignal.timeout(3000),
-        })
-      } catch { /* bounded pending TTL handles an unreachable confirmation */ }
+      await acknowledge(root, query, saved.token, proof, controller.signal)
     }
     // Redeemed: the receipt answers any retry from here, so the secret goes.
     verifiers.delete(link)
@@ -98,7 +126,7 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
 
   return {
     async prepare(link) {
-      if (typeof link !== 'string' || !LINK.test(link)) return { error: 'bad-link' }
+      if (typeof link !== 'string' || !BOUND_LINK.test(link)) return { error: 'bad-link' }
       if (sessionFor(link).cancelled) return { error: 'cancelled' }
       const credential = credentialOf()
       if (credential === null || credential.mode !== 'worker') return { error: 'no-lane' }
@@ -122,8 +150,9 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
         })
         await response.text().catch(() => {})
         if (startedGeneration !== generation || sessionFor(link).cancelled) return { error: 'cancelled' }
-        registered = response.status === 302
-        return registered ? { ok: true } : { error: `gateway-http-${response.status}` }
+        if (response.status !== 302 && response.status !== 400) return { error: `gateway-http-${response.status}` }
+        registered = response.status === 302 && response.headers.get(BINDING_HEADER) === BINDING_SCHEME
+        return registered ? { ok: true } : { error: 'binding-unavailable' }
       } catch (error) { return { error: controller.signal.aborted ? 'cancelled' : 'unreachable', detail: describeError(error) } }
       finally {
         if (controllers.get(link) === controller) controllers.delete(link)
