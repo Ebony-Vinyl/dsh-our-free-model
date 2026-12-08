@@ -736,8 +736,8 @@ window.__ModuleLoader__.load({
         'chan.model.on': '开启',
         'chan.model.enableAll': '全部开启',
         'chan.model.disableAll': '全部关闭',
-        'chan.model.freeOnly': '仅开启免费',
-        'chan.model.freeOnlyHint': '只在对话模型选择中保留标有免费额度的模型，其余模型关闭',
+        'chan.model.freeOnly': '开启免费，关闭收费',
+        'chan.model.freeOnlyHint': '在对话模型选择中开启标有免费额度的模型，关闭已知收费模型，保留计费未知模型的原有设置',
         'chan.model.enabledCount': '已开启 {enabled}/{total}',
         'chan.model.allScope': '仅操作当前渠道的全部模型',
         'chan.model.snapshot': '模型来源：静态目录快照（{date}）。模型、倍率及免费状态可能已过期，仅供参考，不代表当前价格或实际扣费。',
@@ -1870,8 +1870,8 @@ window.__ModuleLoader__.load({
         'chan.model.on': 'Show',
         'chan.model.enableAll': 'Show all',
         'chan.model.disableAll': 'Hide all',
-        'chan.model.freeOnly': 'Free only',
-        'chan.model.freeOnlyHint': 'Show only the models marked free quota in the chat model picker and hide the rest',
+        'chan.model.freeOnly': 'Show free, hide paid',
+        'chan.model.freeOnlyHint': 'Show models marked as having a free quota in the chat model picker. Hide confirmed paid models and preserve the settings for models with unknown pricing.',
         'chan.model.enabledCount': 'Shown {enabled}/{total}',
         'chan.model.allScope': 'Apply to all models in this channel only',
         'chan.model.snapshot': 'Model source: static catalog snapshot ({date}). Models, multipliers and free status may be outdated; reference only, not current prices or actual charges.',
@@ -3004,8 +3004,8 @@ window.__ModuleLoader__.load({
         'chan.model.on': 'Показать',
         'chan.model.enableAll': 'Показать все',
         'chan.model.disableAll': 'Скрыть все',
-        'chan.model.freeOnly': 'Только бесплатные',
-        'chan.model.freeOnlyHint': 'Оставить в выборе моделей чата только модели с бесплатной квотой, остальные скрыть',
+        'chan.model.freeOnly': 'Показать бесплатные, скрыть платные',
+        'chan.model.freeOnlyHint': 'Показать в списке моделей чата модели с бесплатной квотой, скрыть модели с подтверждённой платной тарификацией и сохранить настройки моделей с неизвестной стоимостью.',
         'chan.model.enabledCount': 'Показано {enabled}/{total}',
         'chan.model.allScope': 'Применить ко всем моделям этого канала',
         'chan.model.snapshot': 'Источник моделей: статический снимок каталога ({date}). Модели, множители и бесплатный статус могли устареть — это справка, а не текущие цены и не фактические списания.',
@@ -8653,19 +8653,19 @@ window.__ModuleLoader__.load({
       }
       const setAllModels = disabled => batchModels(disabled ? 'models:hide' : 'models:show',
         () => rpc('model.setAllDisabled', { provider: channel.id, disabled }))
-      // #123: keep only the free-quota models in the picker. Show the free set
-      // first, so a failure halfway never leaves the channel with nothing shown.
       const freeModelIds = snapshotDate || !models ? [] : models.filter(model => model.isFree === true).map(model => model.id)
-      // The catalog may retain a dead model only by ID, without its free flag.
-      // Leave those rows alone so recovery still restores their prior visibility.
-      const paidModelIds = freeModelIds.length === 0 ? [] : models
-        .filter(model => model.isFree !== true && (model.dead !== true || model.isFree === false))
-        .map(model => model.id)
+      const paidModelIds = freeModelIds.length === 0 ? [] : models.filter(model => model.isFree === false).map(model => model.id)
       const showFreeOnly = () => batchModels('models:free', async () => {
         try {
+          // Open the free group first. On second-step failure, the paid group stays
+          // unchanged only if the request failed before applying any changes.
           await rpc('model.setDisabledMany', { provider: channel.id, modelIds: freeModelIds, disabled: false })
           await rpc('model.setDisabledMany', { provider: channel.id, modelIds: paidModelIds, disabled: true })
-        } catch (error) { await loadModels(); throw error }
+        } catch (error) {
+          await loadModels()
+          onChanged()
+          throw error
+        }
       })
 
       const removeAccount = async accountId => {
