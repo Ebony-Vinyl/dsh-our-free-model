@@ -2169,6 +2169,10 @@ await checkAsync('native bundle and plugin-sdk runtime assets are backed up, res
     'packages/plugin-sdk/src/vectors.mjs': 'test vectors\n',
     'packages/plugin-sdk/tests/contracts.test.mjs': 'sdk test\n',
     'packages/standalone/service.mjs': 'standalone source\n',
+    'packages/desktop/dev.txt': 'desktop source',
+    'packages/plugin-sdk/scripts/local.mjs': 'sdk build script',
+    'tests/local-fixture.txt': 'local test',
+    'scripts/local-fixture.mjs': 'local script',
   }
   try {
     for (const [rel, bytes] of Object.entries(assets)) {
@@ -2191,21 +2195,25 @@ await checkAsync('native bundle and plugin-sdk runtime assets are backed up, res
     }
     fs.writeFileSync(path.join(pkg, ...failedBundle.split('/')), 'newly-written-failed-bundle')
     fs.writeFileSync(path.join(pkg, 'packages/plugin-sdk/generated/obsolete.json'), '{"new":true}\n')
-    // A mixed legacy receipt containing desktop cache alongside shipped SDK files
-    // must still restore plugin-sdk while leaving desktop caches untouched.
-    const legacyCacheRel = 'packages/desktop/src-tauri/target/debug/mixed-legacy-cache.pdb'
-    const legacyCacheBytes = Buffer.from('historical-desktop-cache')
-    const legacyBackupFile = path.join(backup, ...legacyCacheRel.split('/'))
-    fs.mkdirSync(path.dirname(legacyBackupFile), { recursive: true })
-    fs.writeFileSync(legacyBackupFile, legacyCacheBytes)
+    // A legacy receipt can include local development files alongside the SDK.
+    const legacyCacheBytes = Buffer.from('historical-development-cache')
+    const legacyCacheRels = ['packages/desktop/src-tauri/target/debug/mixed-legacy-cache.pdb',
+      'packages/standalone/dev-cache.txt', 'tests/legacy-cache.txt', 'scripts/legacy-cache.txt']
     const receiptPath = path.join(backup, '.ofm-backup.json')
     const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'))
-    receipt.files.push({ path: legacyCacheRel, size: legacyCacheBytes.length, sha256: crypto.createHash('sha256').update(legacyCacheBytes).digest('hex') })
+    for (const rel of legacyCacheRels) {
+      const legacyBackupFile = path.join(backup, ...rel.split('/'))
+      fs.mkdirSync(path.dirname(legacyBackupFile), { recursive: true })
+      fs.writeFileSync(legacyBackupFile, legacyCacheBytes)
+      receipt.files.push({ path: rel, size: legacyCacheBytes.length, sha256: crypto.createHash('sha256').update(legacyCacheBytes).digest('hex') })
+    }
     fs.writeFileSync(receiptPath, JSON.stringify(receipt))
 
     restoreBackup(backup, pkg)
-    assert.equal(fs.existsSync(path.join(pkg, ...legacyCacheRel.split('/'))), false, 'historical desktop cache is not restored into pkg')
-    assert.deepEqual(fs.readFileSync(legacyBackupFile), legacyCacheBytes, 'historical desktop cache stays retained in backup')
+    for (const rel of legacyCacheRels) {
+      assert.equal(fs.existsSync(path.join(pkg, ...rel.split('/'))), false, `${rel} is not restored into pkg`)
+      assert.deepEqual(fs.readFileSync(path.join(backup, ...rel.split('/'))), legacyCacheBytes, `${rel} stays retained in backup`)
+    }
     for (const [rel, bytes] of Object.entries(assets)) {
       assert.deepEqual(fs.readFileSync(path.join(pkg, ...rel.split('/'))), bytes, `${rel} is restored byte-for-byte`)
     }
@@ -2333,7 +2341,10 @@ await checkAsync('explicit runtime paths fail closed on ancestor junctions witho
       fs.writeFileSync(writeTarget, 'overwritten-through-junction')
       await assert.rejects(() => installStaged(stageWrite, pkg, [item.writeRel]), /unsafe package path/, `${item.label}: installStaged write fails closed`)
 
+      const entry = path.join(pkg, 'index.js')
+      fs.writeFileSync(entry, 'candidate entry before rollback')
       assert.throws(() => restoreBackup(cleanBackup, pkg), /unsafe package path/, `${item.label}: restoreBackup fails closed`)
+      assert.equal(fs.readFileSync(entry, 'utf8'), 'candidate entry before rollback', `${item.label}: refused rollback leaves the current package untouched`)
 
       for (const [rel, text] of Object.entries(item.outsideFiles)) {
         const file = path.join(outside, ...rel.split('/'))
@@ -2437,6 +2448,31 @@ check('listPackageFiles covers every shipped file listed in package.json', () =>
   }
   for (const rel of ['package.json', ...(pkgJson.files ?? [])]) walk(rel)
   assert.deepEqual(missing, [], `listPackageFiles missed shipped runtime files: ${missing.join(', ')}`)
+})
+
+await checkAsync('a non-file installation scratch path is refused before writes and transaction state', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const copy = fs.copyFileSync
+  let packageWrites = 0
+  try {
+    fs.mkdirSync(path.join(pkg, 'client.js.ofm-new'))
+    fs.copyFileSync = (source, target, ...args) => {
+      if (target.startsWith(pkg + path.sep)) packageWrites++
+      return copy(source, target, ...args)
+    }
+    const updater = fixtureUpdater(pkg, data, OLD)
+    await assert.rejects(() => updater.apply(), /unsafe package path.*client\.js\.ofm-new.*regular file/)
+    assert.equal(packageWrites, 0)
+    assert.equal(updater.status().phase, 'idle')
+    assert.equal(updater.status().recoveryRequired, false)
+    assert.equal(updaterVersion(pkg), OLD)
+    assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), oldFiles['index.js'])
+  } finally {
+    fs.copyFileSync = copy
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
 })
 
 for (const closer of [server, corruptServer, badManifestServer]) closer.close()
