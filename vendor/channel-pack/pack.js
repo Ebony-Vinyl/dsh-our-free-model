@@ -39533,6 +39533,36 @@ function contentToText4(content) {
   return content.filter((block) => typeof block === "object" && block !== null && block.type === "text").map((block) => String(block.text)).join("");
 }
 var TOOL_RESULT_IMAGE_TEXT3 = "Attached image(s) from tool result:";
+var TRAE_MAX_REQUEST_BYTES = 28e6;
+function serializeTraeRequestBody(body) {
+  const original = JSON.stringify(body);
+  let bytes = Buffer.byteLength(original, "utf8");
+  if (bytes <= TRAE_MAX_REQUEST_BYTES) return original;
+  const placeholder = { type: "text", text: "[image omitted: TRAE request size limit]" };
+  const placeholderBytes = Buffer.byteLength(JSON.stringify(placeholder), "utf8");
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  for (const message of messages) {
+    const parts = message.content;
+    if (!Array.isArray(parts)) continue;
+    for (const [index, part] of parts.entries()) {
+      if (part?.type !== "image_url" || typeof part.image_url?.url !== "string" || !part.image_url.url.startsWith("data:image/")) continue;
+      const saved = Buffer.byteLength(JSON.stringify(part), "utf8") - placeholderBytes;
+      if (saved <= 0) continue;
+      parts[index] = placeholder;
+      bytes -= saved;
+      if (bytes <= TRAE_MAX_REQUEST_BYTES) {
+        const trimmed = JSON.stringify(body);
+        bytes = Buffer.byteLength(trimmed, "utf8");
+        if (bytes <= TRAE_MAX_REQUEST_BYTES) return trimmed;
+      }
+    }
+  }
+  throw new LlmError8(
+    "trae: request exceeds the limit of 28,000,000 bytes. Shorten the text or tool output, or use another model to compact this conversation.",
+    "CLIENT",
+    { status: 413 }
+  );
+}
 function userContentParts3(content, imageUrls) {
   const parts = [];
   let hasImage = false;
@@ -40045,7 +40075,7 @@ var TraeAdapter = class extends LlmAdapter3 {
       ];
     }
     const bodyObj = transformToSOLOBody(openaiBody, void 0, this.channelFor(options.model));
-    const body = JSON.stringify(bodyObj);
+    const body = serializeTraeRequestBody(bodyObj);
     let response = await this.send(credential, body, options);
     if (!response.ok && (response.status === 401 || response.status === 403)) {
       await this.options.refresh(void 0, "auth");
