@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -20,6 +21,11 @@ let checks = 0, failures = 0
 let hold
 let cancelled = false
 let loginReady = true
+let legacyEacWorker = false
+const eacBindings = new Map()
+const bindingHeaders = { 'x-ofm-login-binding': 's256' }
+const matchesVerifier = (link, verifier) => typeof verifier === 'string'
+  && eacBindings.get(link) === createHash('sha256').update(verifier).digest('base64url')
 const check = async (name, body) => {
   checks++
   try { await body(); console.log(`ok   ${name}`) }
@@ -43,11 +49,13 @@ const token = domain => ({
 const upstream = http.createServer(async (req, res) => {
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
-  const pathname = new URL(req.url, 'http://localhost').pathname
+  const url = new URL(req.url, 'http://localhost')
+  const { pathname } = url
+  const link = url.searchParams.get('link')
   const raw = Buffer.concat(chunks).toString()
   const body = raw ? req.headers['content-type']?.includes('application/x-www-form-urlencoded')
     ? Object.fromEntries(new URLSearchParams(raw)) : JSON.parse(raw) : {}
-  requests.push({ pathname, body, headers: req.headers })
+  requests.push({ pathname, link, body, headers: req.headers })
   const signed = typeof req.headers['x-ofm-signature'] === 'string'
   if (signed) {
     const expected = signSealedRequest(openSeal().signingSecret, { method: req.method, path: pathname.replace(/^\/remote/, ''), body: raw }, Number(req.headers['x-ofm-timestamp']))
@@ -56,10 +64,24 @@ const upstream = http.createServer(async (req, res) => {
   if (pathname.endsWith('/auth/status')) {
     json(res, { configured: true, required: true, authorized: req.headers['x-ofm-user'] === 'fixture-eac-user', starred: true, login: 'fixture-github', repo: 'Ebony-Vinyl/dsh-our-free-model' })
   } else if (pathname.endsWith('/auth/github/start')) {
-    res.writeHead(302, { location: 'https://github.com/login/oauth/authorize' }); res.end()
+    if (legacyEacWorker) return json(res, { error: 'bad link code' }, 400)
+    const challenge = req.headers['x-ofm-login-challenge']
+    if (!/^s256\.[A-Za-z0-9_-]{32}$/.test(link ?? '') || !/^[A-Za-z0-9_-]{43}$/.test(challenge ?? '')) {
+      return json(res, { error: 'invalid bound registration' }, 400)
+    }
+    eacBindings.set(link, challenge)
+    res.writeHead(302, { location: 'https://github.com/login/oauth/authorize', ...bindingHeaders }); res.end()
   } else if (pathname.endsWith('/auth/poll')) {
+    if (!matchesVerifier(link, req.headers['x-ofm-login-verifier'])) return json(res, { error: 'login verifier required' }, 403)
+    res.setHeader('x-ofm-login-binding', bindingHeaders['x-ofm-login-binding'])
     json(res, { status: 'ok', token: 'fixture-eac-user', login: 'fixture-github', avatar: '', ackRequired: true })
-  } else if (pathname.endsWith('/auth/logout') || pathname.endsWith('/auth/ack')) {
+  } else if (pathname.endsWith('/auth/ack')) {
+    if (req.headers['x-ofm-user'] !== 'fixture-eac-user' || !matchesVerifier(link, req.headers['x-ofm-login-verifier'])) {
+      return json(res, { error: 'invalid delivery confirmation' }, 401)
+    }
+    eacBindings.delete(link)
+    json(res, { ok: true })
+  } else if (pathname.endsWith('/auth/logout')) {
     json(res, { ok: true })
   } else if (pathname.endsWith('/pool')) {
     json(res, { ok: true, inflight: 3, pool: 100, active24h: 5, poolSource: 'configured' })
@@ -569,14 +591,31 @@ try {
     assert.equal(Object.keys(restored.disabledModels.cline ?? {}).length, 0)
     assert.equal((await rpc('credits.permanentLock', { provider: 'loomy' })).locked, true)
   })
-  await check('EAC 原 GitHub 登录、签名、用户 token、清单及退出链路可用', async () => {
+  await check('EAC 旧网关明确拒绝新版登录，升级后原登录、签名、清单及退出链路可用', async () => {
+    legacyEacWorker = true
+    try {
+      const old = await api('/api/management/eac/login/start', {})
+      assert.equal(old.response.status, 502)
+      assert.deepEqual(old.value, { error: 'binding-unavailable' })
+      assert.equal(eacBindings.size, 0)
+      assert.equal(fs.existsSync(path.join(dataDir, 'eac-user.json')), false)
+    } finally {
+      legacyEacWorker = false
+    }
+    const before = requests.length
     const start = await api('/api/management/eac/login/start', {})
     assert.equal(start.response.status, 200)
-    assert.match(start.value.link, /^[\w-]{32}$/)
+    assert.match(start.value.link, /^s256_[A-Za-z0-9_-]{32}$/)
     assert.equal(start.value.opened, false)
     const poll = await api(`/api/management/eac/login/poll?link=${start.value.link}`)
+    assert.equal(poll.response.status, 200)
     assert.equal(poll.value.status, 'ok')
     assert.equal(JSON.stringify(poll.value).includes('fixture-eac-user'), false)
+    const wireLink = new URL(start.value.url).searchParams.get('link')
+    assert.equal(wireLink, 's256.' + start.value.link.slice(5))
+    const login = requests.slice(before).filter(row => row.link === wireLink)
+    assert.deepEqual(login.map(row => row.pathname.split('/').at(-1)), ['start', 'poll', 'ack'])
+    assert.equal(eacBindings.has(wireLink), false, '匹配 verifier 和 token 的 ACK 必须消费交付')
     await service.runtime.refreshCatalog()
     assert.ok(service.runtime.catalog.some(row => row.channel === 'eac'))
     const model = service.runtime.catalog.find(row => row.channel === 'eac').id
@@ -698,7 +737,12 @@ try {
     let opened = null
     const eac = createStandaloneEac({
       dataDir: dir, credentialOf: () => ({ mode: 'worker', base: 'https://202.189.51.40/eac/v1', signingSecret: 's'.repeat(32) }),
-      fetch: async url => { seen.push(url); return new Response(null, { status: 302 }) },
+      fetch: async (url, { headers, redirect }) => {
+        assert.equal(redirect, 'manual')
+        assert.match(headers['x-ofm-login-challenge'], /^[A-Za-z0-9_-]{43}$/)
+        seen.push(url)
+        return new Response(null, { status: 302, headers: bindingHeaders })
+      },
       openExternal: async url => { opened = url; return true },
     })
     const started = await eac.start()
@@ -709,6 +753,7 @@ try {
     assert.match(seen[0], /^https:\/\//, '独立端自己登记仍走 https')
     assert.equal(new URL(opened).host, new URL(seen[0]).host, '两跳指向同一网关')
     assert.equal(new URL(opened).pathname, new URL(seen[0]).pathname, '且同一路径')
+    assert.equal(new URL(opened).searchParams.get('link'), new URL(seen[0]).searchParams.get('link'), '浏览器使用登记过的同一会话')
     assert.equal(started.url, opened)
     eac.dispose()
   })

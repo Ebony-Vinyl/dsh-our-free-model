@@ -624,6 +624,9 @@ export function recordUsage(stats, record) {
       ...record.recoveryScheduled === true ? { recoveryScheduled: true } : {},
       ...record.recovered === true ? { recovered: true } : {},
       ...record.aborted === true ? { aborted: true } : {},
+      // Why a failed call failed (#747): the buckets only count failures, so an
+      // intermittent refusal window was undiagnosable once it closed.
+      ...failureSample(record),
       ...savingsSample(record.savings),
     }].slice(-400)
     return {
@@ -672,6 +675,56 @@ export function accumulateSavings(total, savings) {
       + (savings?.headroom?.phantom === true ? 0 : Number(savings?.headroom?.saved) || 0),
     headroomCalls: (Number(base.headroomCalls) || 0) + (savings?.headroom?.applied === true ? 1 : 0),
     headroomPhantom: (Number(base.headroomPhantom) || 0) + (savings?.headroom?.phantom === true ? 1 : 0),
+  }
+}
+
+/** The durable stats vocabulary is independent of the HTTP module's import order. */
+const FAILURE_DETAILS = Object.freeze({
+  REGION_BLOCKED: 'The model is unavailable in this region.',
+  RATE_LIMIT: 'The provider rate limit was reached.',
+  INVALID_CREDENTIAL: 'The provider credential was rejected.',
+  AUTHORIZATION_REQUIRED: 'The EAC account requires authorization.',
+  LANE_LOCKED: 'The provider rejected access to this lane.',
+  PERMISSION_DENIED: 'The provider denied permission.',
+  QUOTA_EXHAUSTED: 'The provider quota was exhausted.',
+  TRANSPORT: 'The request could not complete over the network.',
+  TIMEOUT: 'The request timed out.',
+  SERVER: 'The upstream service failed.',
+  CLIENT_ERROR: 'The upstream service rejected the request.',
+  EMPTY_RESPONSE: 'The provider returned no usable answer.',
+  ABORTED: 'The request was cancelled.',
+  STREAM_CUT: 'The stream ended before the answer was complete.',
+  OUTPUT_LIMIT: 'The response reached its output token limit.',
+  EAC_UPSTREAM_FAILED: 'The EAC upstream service failed.',
+  AUTH_REQUIRED: 'The subscription account requires authorization.',
+  CONTENT_BLOCKED: 'The provider blocked the completion.',
+  DISABLED: 'The subscription account is disabled.',
+  INVALID_INPUT: 'The subscription request was invalid.',
+  INVALID_RESPONSE: 'The subscription provider returned an invalid response.',
+  NETWORK_ERROR: 'The subscription request failed over the network.',
+  NOT_FOUND: 'The subscription model was not found.',
+  PROVIDER_ERROR: 'The subscription provider rejected the completion.',
+  STORAGE_ERROR: 'The subscription data could not be saved.',
+  TRUNCATED_STREAM: 'The subscription stream ended before completion.',
+  UNKNOWN: 'The request failed without a recognized classification.',
+})
+
+function knownFailureCode(code) {
+  return typeof code === 'string' && Object.hasOwn(FAILURE_DETAILS, code)
+}
+
+/** Failure metadata is optional and added only when writing a new sample. */
+function failureSample(record) {
+  const failure = record.ok === true ? undefined : record.failure
+  if (failure === null || typeof failure !== 'object') return {}
+  const { code: inputCode, status } = failure
+  const code = knownFailureCode(inputCode) ? inputCode : 'UNKNOWN'
+  const { upstreamCode } = record
+  return {
+    code,
+    ...knownFailureCode(upstreamCode) && upstreamCode !== 'UNKNOWN' && upstreamCode !== code ? { upstreamCode } : {},
+    ...Number.isInteger(status) && status >= 100 && status <= 599 ? { status } : {},
+    detail: FAILURE_DETAILS[code],
   }
 }
 

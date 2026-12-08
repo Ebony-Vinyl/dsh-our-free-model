@@ -164,6 +164,7 @@ window.__ModuleLoader__.load({
         'eac.sessionExpired': '登录链接已失效（服务器不再认识它），请重新发起 GitHub 登录。',
         'eac.openManually': '浏览器没有自动打开，请手动访问下面的地址完成授权。',
         'eac.startFailed': '无法发起登录（{reason}）。',
+        'eac.bindingUnavailable': '登录网关不支持或未确认安全绑定。请让管理员先升级网关；若已升级，请检查反向代理是否保留绑定响应头。',
         'eac.loggedIn': '已授权：@{login} · 上次复查 {when}',
         'eac.recheck': '重新检查',
         'eac.logout': '退出登录',
@@ -1354,6 +1355,7 @@ window.__ModuleLoader__.load({
         'eac.sessionExpired': 'The login link is no longer valid (the server does not know it) — please start the GitHub login again.',
         'eac.openManually': 'The browser did not open automatically — visit the address below to finish.',
         'eac.startFailed': 'Could not start the login ({reason}).',
+        'eac.bindingUnavailable': 'The login gateway did not confirm secure binding. Ask the administrator to upgrade the gateway first or, if already upgraded, check that the reverse proxy preserves the binding response header.',
         'eac.loggedIn': 'Authorized: @{login} · last checked {when}',
         'eac.recheck': 'Check again',
         'eac.logout': 'Sign out',
@@ -2487,6 +2489,7 @@ window.__ModuleLoader__.load({
         'eac.sessionExpired': 'Ссылка для входа больше не действительна (сервер её не знает) — начните вход через GitHub заново.',
         'eac.openManually': 'Браузер не открылся автоматически — перейдите по адресу ниже, чтобы завершить.',
         'eac.startFailed': 'Не удалось начать вход ({reason}).',
+        'eac.bindingUnavailable': 'Шлюз входа не подтвердил безопасную привязку. Попросите администратора обновить шлюз или, если он уже обновлён, проверить, передаёт ли обратный прокси заголовок привязки в ответе.',
         'eac.loggedIn': 'Авторизовано: @{login} · последняя проверка {when}',
         'eac.recheck': 'Проверить снова',
         'eac.logout': 'Выйти',
@@ -7004,6 +7007,9 @@ window.__ModuleLoader__.load({
           updatePending({ ...currentPending })
         } finally { cancelling.current = false; setBusy(false) }
       }
+      const loginStartNotice = reason => reason === 'binding-unavailable'
+        ? t('eac.bindingUnavailable')
+        : t('eac.startFailed').replace('{reason}', reason)
       const login = async () => {
         if (starting.current || cancelling.current || pendingRef.current !== null) return
         starting.current = true
@@ -7012,11 +7018,11 @@ window.__ModuleLoader__.load({
         try {
           const started = await post('/eac/login/start', undefined, 30_000)
           if (current !== attempt.current) return
-          if (started?.error !== undefined) { setNotice(t('eac.startFailed').replace('{reason}', started.error)); return }
+          if (started?.error !== undefined) { setNotice(loginStartNotice(started.error)); return }
           updatePending({ link: started.link, url: started.url, startedAt: Date.now() })
           if (started.opened !== true) setNotice(t('eac.openManually'))
         } catch (error) {
-          if (current === attempt.current) setNotice(t('eac.startFailed').replace('{reason}', 'unreachable'))
+          if (current === attempt.current) setNotice(loginStartNotice(error?.message === 'binding-unavailable' ? error.message : 'unreachable'))
         } finally { starting.current = false; setBusy(false) }
       }
       const logout = async () => {

@@ -18,12 +18,21 @@ assert.equal(script, `Start-Process -FilePath '${new URL(address).href.replaceAl
 console.log('ok  系统浏览器只接受 HTTP(S)，特殊字符不进入命令语法')
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-desktop-regression-'))
+const confirmedRegistration = () => new Response(null, { status: 302, headers: { 'x-ofm-login-binding': 's256' } })
 try {
   const order = []
+  let registeredLink
   const eac = createStandaloneEac({
     dataDir: directory,
     credentialOf: () => ({ mode: 'worker', base: 'https://gateway.invalid/eac/v1' }),
-    fetch: async url => { assert.match(url, /\/auth\/github\/start\?link=/); order.push('registered'); return new Response(null, { status: 302 }) },
+    fetch: async (url, { headers, redirect }) => {
+      assert.match(url, /^https:\/\/gateway\.invalid\/eac\/auth\/github\/start\?link=/)
+      assert.equal(redirect, 'manual')
+      assert.match(headers['x-ofm-login-challenge'], /^[A-Za-z0-9_-]{43}$/)
+      registeredLink = new URL(url).searchParams.get('link')
+      order.push('registered')
+      return confirmedRegistration()
+    },
     // The browser gets the http first hop (issue #965: it does not hold the
     // gateway's private CA); the registration hop above stays https.
     openExternal: async url => { order.push('opened'); assert.match(url, /^http:\/\/gateway\.invalid\/eac\/auth\/github\/start\?link=/); return true },
@@ -31,14 +40,16 @@ try {
   const started = await eac.start()
   assert.equal(started.opened, true, '独立端应在注册会话后自动打开系统浏览器')
   assert.deepEqual(order, ['registered', 'opened'])
-  assert.match(started.link, /^[A-Za-z0-9_-]{32}$/)
+  assert.match(started.link, /^s256_[A-Za-z0-9_-]{32}$/)
+  assert.equal(registeredLink, 's256.' + started.link.slice(5))
+  assert.equal(new URL(started.url).searchParams.get('link'), registeredLink)
   eac.dispose()
   console.log('ok  EAC 注册完成后才打开浏览器，返回实际打开状态')
 
   const fallback = createStandaloneEac({
     dataDir: directory,
     credentialOf: () => ({ mode: 'worker', base: 'https://gateway.invalid/v1' }),
-    fetch: async () => new Response(null, { status: 302 }),
+    fetch: async () => confirmedRegistration(),
     openExternal: async () => { throw new Error('no default browser') },
   })
   const manual = await fallback.start()

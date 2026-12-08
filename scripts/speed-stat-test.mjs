@@ -16,6 +16,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
 
 const { decodeWindow, migrateStats, pruneDays, recordTurn, recordUsage, JsonStore, STATS_INITIAL } = await import('../src/store.js')
 const { windowTokens } = await import('../src/stream.js')
@@ -26,6 +27,16 @@ const check = (name, actual, expected) => {
   const ok = JSON.stringify(actual) === JSON.stringify(expected)
   if (!ok) failures++
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ` — got ${JSON.stringify(actual)}, want ${JSON.stringify(expected)}`}`)
+}
+
+// Each import order must start in a fresh module graph. In the HTTP-first
+// order the storage module used to read an uninitialized export from HTTP.
+for (const [first, second] of [['store', 'http'], ['http', 'store']]) {
+  const imports = [first, second].map(name =>
+    `await import(${JSON.stringify(new URL(`../src/${name}.js`, import.meta.url).href)})`).join('\n')
+  const child = spawnSync(process.execPath, ['--input-type=module', '--eval', imports], { encoding: 'utf8' })
+  check(`a fresh process imports ${first}.js before ${second}.js`,
+    child.status === 0 ? 'loaded' : child.error?.message ?? (child.stderr.trim() || child.signal), 'loaded')
 }
 
 /** The smallest thing recordUsage needs: a get/edit pair over a plain object. */
@@ -131,14 +142,66 @@ const retained = store(structuredClone(STATS_INITIAL))
 for (let index = 0; index < 405; index += 1) recordUsage(retained, call({ at: index + 1, ok: true }))
 check('physical samples retain a bounded audit window', retained.get().samples.length, 400)
 
+// ── why a failed call failed (issue #747) ────────────────────────────────────
+const classified = store(structuredClone(STATS_INITIAL))
+const sampleOf = record => { recordUsage(classified, call(record)); return classified.get().samples.at(-1) }
+const failureKeys = sample => ['code', 'status', 'detail', 'upstreamCode'].filter(key => Object.hasOwn(sample, key))
+const providerText = 'Private fixture context supplied by a provider'
+const unlistedCode = 'UNLISTED_PROVIDER_REASON'
+const refused = sampleOf({ ok: false, output: 0, failure: {
+  code: 'REGION_BLOCKED', status: 403, message: providerText,
+} })
+check('a failed sample has a controlled classification and fixed detail',
+  [refused.code, refused.status, refused.detail], ['REGION_BLOCKED', 403, 'The model is unavailable in this region.'])
+check('different provider prose never changes the fixed description',
+  sampleOf({ ok: false, failure: { code: 'REGION_BLOCKED', message: 'Another fixture response' } }).detail, refused.detail)
+for (const code of [unlistedCode, 'constructor', 'bad code!', undefined]) {
+  const sample = sampleOf({ ok: false, failure: { code, status: '403', message: providerText } })
+  check('an unknown or missing code is classified as UNKNOWN, with no invalid status',
+    [sample.code, sample.status, sample.detail], ['UNKNOWN', undefined, 'The request failed without a recognized classification.'])
+}
+check('a failure without a classification keeps the old shape', failureKeys(sampleOf({ ok: false })), [])
+check('a status outside HTTP range is dropped', failureKeys(sampleOf({ ok: false, failure: { code: 'TRANSPORT', status: 0 } })), ['code', 'detail'])
+check('a successful sample gains no failure fields, even when handed some',
+  failureKeys(sampleOf({ ok: true, failure: { code: 'REGION_BLOCKED', status: 403, message: providerText }, upstreamCode: 'RATE_LIMIT' })), [])
+const continued = sampleOf({ ok: false, failure: { code: 'STREAM_CUT', status: 429, message: providerText }, upstreamCode: 'RATE_LIMIT' })
+check('the fixed terminal explanation and useful upstream classification coexist',
+  [continued.code, continued.status, continued.detail, continued.upstreamCode],
+  ['STREAM_CUT', 429, 'The stream ended before the answer was complete.', 'RATE_LIMIT'])
+for (const upstreamCode of [unlistedCode, 'constructor', 'STREAM_CUT', 'UNKNOWN', undefined]) {
+  check('an unlisted, repeated, or unknown upstream classification is omitted',
+    Object.hasOwn(sampleOf({ ok: false, failure: { code: 'STREAM_CUT' }, upstreamCode }), 'upstreamCode'), false)
+}
+check('the stats payload retains a known upstream code',
+  buildStats(classified.get(), []).samples.find(row => row.status === 429)?.upstreamCode, 'RATE_LIMIT')
+check('the stats payload (the /stats route) serves the controlled classification',
+  buildStats(classified.get(), []).samples.filter(row => row.status === 403).map(row => [row.code, row.detail]),
+  [['REGION_BLOCKED', refused.detail]])
+check('an older file migrates with the failure fields intact',
+  migrateStats({ version: 2, samples: [{ at: 1, model: 'm', ok: false, code: 'REGION_BLOCKED', status: 403, detail: 'historical text' }] }).samples[0],
+  { at: 1, model: 'm', ok: false, code: 'REGION_BLOCKED', status: 403, detail: 'historical text' })
+
 const persistedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-stats-'))
 const persistedPath = path.join(persistedDir, 'stats.json')
+const historicalSamples = [
+  { at: 1, model: 'm', ok: false },
+  { at: 2, model: 'm', ok: false, code: 'HISTORICAL', status: 503, detail: 'historical text' },
+]
+fs.writeFileSync(persistedPath, JSON.stringify({ ...STATS_INITIAL, samples: historicalSamples }))
 const persisted = new JsonStore(persistedPath, structuredClone(STATS_INITIAL))
-recordUsage(persisted, call({ ok: false }))
+recordUsage(persisted, call({ ok: false, failure: { code: unlistedCode, status: 503, message: providerText } }))
 recordTurn(persisted, { at: 1, model: 'mimo-v2.6-flash-free', ok: false })
 persisted.flush()
 const reloaded = new JsonStore(persistedPath, structuredClone(STATS_INITIAL))
 check('physical and logical counters survive reload', [reloaded.get().requests, reloaded.get().failedRequests, reloaded.get().logical.turns, reloaded.get().logical.failed], [1, 1, 1, 1])
+check('old v3 rows round-trip as written, with or without optional failure fields',
+  reloaded.get().samples.slice(0, 2), historicalSamples)
+const newSample = reloaded.get().samples[2]
+check('only the controlled classification, numeric status and fixed detail reach disk',
+  [newSample.code, newSample.status, newSample.detail], ['UNKNOWN', 503, 'The request failed without a recognized classification.'])
+const storedText = fs.readFileSync(persistedPath, 'utf8')
+check('disk contains none of the newly supplied unlisted code or provider detail',
+  [storedText.includes(unlistedCode), storedText.includes(providerText)], [false, false])
 persisted.dispose()
 reloaded.dispose()
 fs.rmSync(persistedDir, { recursive: true, force: true })
