@@ -12,6 +12,13 @@ const row = {
   capabilities: { reasoning: { effort: ['low', 'high', 'max'] } },
   modalities: { input: ['text', 'image/png'] },
 }
+const cachedRow = {
+  id: row.id,
+  context_length: 4194304,
+  max_output: 4194304,
+  capabilities: row.capabilities,
+  modalities: { input: ['image'] },
+}
 // Unused fields on a free row, duplicate free rows, and paid rows must not bloat the cache.
 const bloatedFree = { ...row, description: 'x'.repeat(4096), cost: { text: { input: { price: 0 } } } }
 const duplicateFree = { ...row, limit: { context: 999, output: 999 } }
@@ -60,12 +67,15 @@ async function lifecycle(label, { createRuntimeStores, createModelRuntime }) {
     runtime = createModelRuntime({ ...stores, logger, sealedCredential: () => null })
     await runtime.refreshCatalog({ force: true })
     assertListed('fresh listing')
-    assert.deepEqual(stores.catalogStore.get().entries, [row], `${label}: the cache keeps only compact, deduplicated free rows`)
+    const persisted = JSON.parse(fs.readFileSync(path.join(directory, 'catalog.json'), 'utf8'))
+    assert.deepEqual(persisted.entries, [cachedRow], `${label}: the cache keeps only compact, deduplicated free rows`)
 
     // The periodic refresh skips a recent listing; it must not rebuild from bare ids.
+    const previousEntries = stores.catalogStore.get().entries
     const throttled = await runtime.refreshCatalog({ throttleListing: true, report: true })
     assert.equal(throttled.sources.free.skipped, 'recent')
     assert.equal(listingGets, 1)
+    assert.equal(stores.catalogStore.get().entries, previousEntries, `${label}: the throttle does not replace cached rows`)
     assertListed('throttled refresh')
 
     // A failed listing keeps the cached catalog, capabilities included.

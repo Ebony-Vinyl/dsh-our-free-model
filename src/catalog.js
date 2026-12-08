@@ -4,9 +4,9 @@
  * Two sources, deliberately layered so no single one can break the plugin:
  *
  * 1. the upstream listing itself (`/inference/v1/models`) — the authoritative set
- *    of ids the gateway will currently name;
- * 2. a vetted local capability table (context window / vision / reasoning),
- *    because the upstream listing discloses an id and nothing else.
+ *    of ids the gateway will currently name, with optional capability metadata;
+ * 2. a vetted local capability table for older listings, measured overrides
+ *    and serving-lane safety limits.
  *
  * @module src/catalog.js
  */
@@ -137,8 +137,8 @@ export const CAPABILITIES = [
  *
  * ## Where these numbers come from (the 9router / models.dev convention)
  *
- * The gateway's listing discloses an id and nothing else, and this lane's own
- * probes are expensive and rate-limited. 9router answers the same question by
+ * The gateway's listing can omit capabilities, and this lane's own probes are
+ * expensive and rate-limited. 9router answers the same question by
  * reading models.dev's `opencode` entry for every id it serves — the same
  * source the official CLI uses (`packages/core/src/models-dev.ts`) — and so
  * does this plugin's channel-pack side (`vendor/channel-pack/src/
@@ -233,14 +233,16 @@ const FREE_ID_OVERRIDES = {
   // is gone), so both spellings are kept: the old one still answers from cached
   // catalogs, and a rename upstream must not drop the row to the default.
   'longcat-2.5-preview-free': {
-    vision: false, contextWindow: 1048576, maxOutput: 131072,
+    vision: false, measuredVision: true, contextWindow: 1048576, maxOutput: 131072,
   },
   'longcat-2.5-free': {
-    vision: false, contextWindow: 1048576, maxOutput: 262144,
+    vision: false, measuredVision: true, contextWindow: 1048576, maxOutput: 262144,
   },
   // models.dev: 200000/32000, no reasoning_options. The lane accepted a
   // 265360-token prompt, so the window is the served one.
-  'big-pickle': { vision: true, contextWindow: 262144, maxOutput: 131072 },
+  // The listing still says text only. The free lane accepted images in the
+  // direct probe documented in vendor/channel-pack/src/opencode-capability.ts.
+  'big-pickle': { vision: true, measuredVision: true, contextWindow: 262144, maxOutput: 131072 },
   // The four ids below were absent from this table while the lane already
   // served them, so they fell through to 131072/32768 — the 32768 output cap
   // is what made a ~37k-token conversation fail to compact. Numbers are the
@@ -296,6 +298,34 @@ export function isFreeLane(modelId) {
 
 /** A models.dev effort level usable as a menu id and a wire value. */
 const EFFORT_LEVEL_TOKEN = /^[a-z0-9][a-z0-9_-]*$/
+const MAX_EFFORT_LEVEL_LENGTH = 128
+const MAX_EFFORT_LEVELS = 8
+
+function listedLimits(row) {
+  return {
+    contextWindow: number(row.limit?.context) ?? number(row.context_length) ?? number(row.context_window),
+    maxOutput: number(row.limit?.output) ?? number(row.max_output),
+  }
+}
+
+function listedEffortLevels(row) {
+  const levels = row.capabilities?.reasoning?.effort
+  if (!Array.isArray(levels)) return []
+  const menu = new Set()
+  for (const level of levels) {
+    if (typeof level !== 'string' || level.length > MAX_EFFORT_LEVEL_LENGTH || !EFFORT_LEVEL_TOKEN.test(level)) continue
+    menu.add(level === 'none' ? 'disabled' : level)
+    if (menu.size === MAX_EFFORT_LEVELS) break
+  }
+  return [...menu]
+}
+
+function legacyEffortLevels(row, maxLength = Infinity) {
+  return Array.isArray(row.reasoning_efforts)
+    ? row.reasoning_efforts.filter(level => typeof level === 'string' && level !== '' && level.length <= maxLength)
+      .slice(0, MAX_EFFORT_LEVELS)
+    : []
+}
 
 /**
  * Capacities the upstream listing itself publishes for one row.
@@ -309,31 +339,19 @@ const EFFORT_LEVEL_TOKEN = /^[a-z0-9][a-z0-9_-]*$/
  * Returns `null` for a bare id (an older listing, or a row that carries none
  * of these fields) so the caller falls back to the local table.
  */
-export function upstreamCapabilities(row, { wire } = {}) {
+export function upstreamCapabilities(row, { wire, allowListedOff = true } = {}) {
   if (row === null || typeof row !== 'object' || Array.isArray(row)) return null
-  // Reading only the flat names left every free row on the 131072 / 32768
-  // defaults and dropped its declared effort menu (#1122).
-  const contextWindow = number(row.limit?.context) ?? number(row.context_length) ?? number(row.context_window)
-  const maxOutput = number(row.limit?.output) ?? number(row.max_output)
-  const levelsOf = list => Array.isArray(list)
-    ? list.filter(level => typeof level === 'string' && level !== '').slice(0, 8)
-    : []
-  // models.dev levels become wire values and menu ids, so only plain level
-  // tokens are taken (no blanks, padding or punctuation).
-  const listedLadder = Array.isArray(row.capabilities?.reasoning?.effort)
-    ? row.capabilities.reasoning.effort.filter(level => typeof level === 'string' && EFFORT_LEVEL_TOKEN.test(level))
-    : []
-  const efforts = listedLadder.length > 0 ? listedLadder : levelsOf(row.reasoning_efforts)
-  const inputs = row?.modalities?.input ?? row?.metadata?.input_modalities
-  if (contextWindow === undefined && maxOutput === undefined && efforts.length === 0
-    && typeof row.reasoning !== 'boolean' && !Array.isArray(inputs)) return null
+  const { contextWindow, maxOutput } = listedLimits(row)
+  const listedLadder = listedEffortLevels(row)
+  const legacyEfforts = listedLadder.length === 0 ? legacyEffortLevels(row) : []
+  const vision = listedVision(row)
+  if (contextWindow === undefined && maxOutput === undefined && listedLadder.length === 0
+    && legacyEfforts.length === 0 && typeof row.reasoning !== 'boolean' && vision === undefined) return null
   const caps = {}
   if (contextWindow !== undefined) caps.contextWindow = contextWindow
   if (maxOutput !== undefined) caps.maxOutput = maxOutput
   if (typeof row.reasoning === 'boolean') caps.reasoning = row.reasoning
-  // models.dev ladder (the free lane): `none` is the Off rung (`disabled`).
-  // De-duplicate before capping, so repeats cannot crowd out real choices.
-  const listedMenu = [...new Set(listedLadder.map(level => level === 'none' ? 'disabled' : level))].slice(0, 8)
+  const listedMenu = allowListedOff ? listedLadder : listedLadder.filter(level => level !== 'disabled')
   // The patch below is a top-level Chat Completions field; the Responses and
   // Messages wires carry effort in their own shapes, so their rows keep the
   // token ladder. Callers that already know their lane's wire (such as EAC,
@@ -358,18 +376,24 @@ export function upstreamCapabilities(row, { wire } = {}) {
     else if (listedMenu[0] === 'disabled') caps.effortDefault = listedMenu[1]
     // The wire's off-switch is `none`, whichever spelling the listing used.
     if (listedMenu.includes('disabled')) caps.effortOffPatch = { reasoning_effort: 'none' }
-  } else if (listedLadder.length === 0 && efforts.length > 0) {
+  } else if (legacyEfforts.length > 0) {
     // Flat `reasoning_efforts` (older listings, EAC rows): unchanged here.
-    caps.efforts = efforts
+    caps.efforts = legacyEfforts
     // `none` is the wire's off-switch; the listing names it as an effort level.
-    if (efforts.includes('none')) caps.effortOffPatch = { reasoning_effort: 'none' }
+    if (legacyEfforts.includes('none')) caps.effortOffPatch = { reasoning_effort: 'none' }
   }
   // Image input is spelled either as the bare `image` family marker or as
   // concrete MIME types (`image/png`, `image/jpeg`, …); the live free roster
   // uses the latter. Reading only the bare marker turned every such row into
   // `vision: false`, which then outranked the local table's own `true` (#1121).
-  if (Array.isArray(inputs)) caps.vision = inputs.some(isImageModality)
+  if (vision !== undefined) caps.vision = vision
   return caps
+}
+
+function listedVision(row) {
+  const inputs = row.modalities?.input ?? row.metadata?.input_modalities
+  if (!Array.isArray(inputs) || !inputs.some(input => typeof input === 'string' && input.trim() !== '')) return undefined
+  return inputs.some(isImageModality)
 }
 
 /** Is one listed input modality an image input (`image` or `image/<subtype>`)? */
@@ -380,32 +404,25 @@ function isImageModality(input) {
 /**
  * Look up the baseline capacities for one model id.
  *
- * Resolution order, highest first:
- *  1. the upstream listing's own numbers (`upstreamCapabilities`)
- *  2. an exact id override for a model the lane serves today
- *  3. the family-wide pattern
- *  4. the conservative default
- *
- * Most local capacities retain the existing measured-window policy. The two
- * free DeepSeek/GLM ids have explicit continuity ceilings (#744): a larger
- * listing value must not defer the host's compaction beyond their safe limit.
+ * Use listing values for unknown models and fill missing fields from the local
+ * table. Known models retain their curated floors, measured vision exceptions
+ * and effort menus. The free DeepSeek/GLM ids have continuity ceilings (#744).
  */
 export function capabilitiesFor(modelId, row) {
   const base = baseModelId(modelId)
-  const fromWire = upstreamCapabilities(row, { wire: wireFor(base) })
-  const local = localCapabilitiesFor(base)
+  const matched = matchedLocalCapabilitiesFor(base)
+  const local = matched ?? { vision: false, reasoning: true, contextWindow: 131072, maxOutput: 32768 }
+  const fromWire = upstreamCapabilities(row, { wire: wireFor(base), allowListedOff: local.canDisableThinking !== false })
   if (fromWire === null) return local
   const merged = { ...local, ...fromWire }
-  if (fromWire.contextWindow !== undefined && local.contextWindow !== undefined) {
-    merged.contextWindow = Math.max(fromWire.contextWindow, local.contextWindow)
-  }
-  if (fromWire.maxOutput !== undefined && local.maxOutput !== undefined) {
-    merged.maxOutput = Math.max(fromWire.maxOutput, local.maxOutput)
-  }
   if (base === 'deepseek-v4.1-flash-free' || base === 'glm-5.3-flash-free') {
     merged.contextWindow = Math.min(local.contextWindow, fromWire.contextWindow ?? local.contextWindow)
     merged.maxOutput = Math.min(local.maxOutput, fromWire.maxOutput ?? local.maxOutput)
+  } else if (matched !== null) {
+    merged.contextWindow = Math.max(local.contextWindow, merged.contextWindow)
+    merged.maxOutput = Math.max(local.maxOutput, merged.maxOutput)
   }
+  if (local.measuredVision === true) merged.vision = local.vision
   // A local menu is curated against the model's real behaviour (a rung the
   // model refuses, an off-switch it ignores), so it outranks the listing's
   // coarser ladder when one is declared.
@@ -432,12 +449,6 @@ function matchedLocalCapabilitiesFor(base) {
     return entry
   }
   return null
-}
-
-/** The local table alone: an exact id override, else a family pattern, else the default. */
-function localCapabilitiesFor(base) {
-  return matchedLocalCapabilitiesFor(base)
-    ?? { vision: false, reasoning: true, contextWindow: 131072, maxOutput: 32768 }
 }
 
 export function isRegionSensitive(modelId) {
@@ -508,26 +519,16 @@ export function buildCatalog(ids) {
 }
 
 function number(value) {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.trunc(value) : undefined
-}
-
-const MAX_CACHED_MODALITIES = 64
-const MAX_CACHED_TOKEN_LENGTH = 128
-
-function compactInputModalities(list) {
-  const items = list.filter(item => typeof item === 'string' && item.length <= MAX_CACHED_TOKEN_LENGTH)
-  if (items.length <= MAX_CACHED_MODALITIES) return items
-  const head = items.slice(0, MAX_CACHED_MODALITIES)
-  if (!head.some(isImageModality)) {
-    const image = items.find(isImageModality)
-    if (image !== undefined) head[MAX_CACHED_MODALITIES - 1] = image
-  }
-  return head
+  if (typeof value !== 'number') return undefined
+  const tokens = Math.trunc(value)
+  return Number.isSafeInteger(tokens) && tokens > 0 ? tokens : undefined
 }
 
 /**
  * Filter and project a raw `/v1/models` listing down to the deduplicated
- * free-lane rows and bounded capability fields `buildCatalog` reads.
+ * free-lane rows and bounded capability fields `buildCatalog` reads. Cache
+ * limits in their flat form and collapse modalities to the text/image marker
+ * so older versions can still read the capacity and vision fields they know.
  *
  * Persisting raw rows would write paid models, duplicate ids and large unused
  * fields (`description`, `cost`, `api`, …) into `catalog.json`.
@@ -544,43 +545,17 @@ export function freeListingRows(rows) {
     seen.add(base)
     if (row === null) { kept.push(id); continue }
     const entry = { id }
-    const limit = {}
-    const limitContext = number(row.limit?.context)
-    const limitOutput = number(row.limit?.output)
-    if (limitContext !== undefined) limit.context = limitContext
-    if (limitOutput !== undefined) limit.output = limitOutput
-    if (Object.keys(limit).length > 0) entry.limit = limit
-    const contextLength = number(row.context_length)
-    const contextWindow = number(row.context_window)
-    const maxOutput = number(row.max_output)
-    if (contextLength !== undefined) entry.context_length = contextLength
-    if (contextWindow !== undefined) entry.context_window = contextWindow
+    const { contextWindow, maxOutput } = listedLimits(row)
+    if (contextWindow !== undefined) entry.context_length = contextWindow
     if (maxOutput !== undefined) entry.max_output = maxOutput
-    if (Array.isArray(row.capabilities?.reasoning?.effort)) {
-      const effort = []
-      const seenLevels = new Set()
-      for (const level of row.capabilities.reasoning.effort) {
-        if (typeof level !== 'string' || level.length > MAX_CACHED_TOKEN_LENGTH || !EFFORT_LEVEL_TOKEN.test(level)) continue
-        const key = level === 'none' ? 'disabled' : level
-        if (seenLevels.has(key)) continue
-        seenLevels.add(key)
-        effort.push(level)
-        if (effort.length >= 8) break
-      }
-      if (effort.length > 0) entry.capabilities = { reasoning: { effort } }
-    }
-    if (Array.isArray(row.reasoning_efforts)) {
-      const flat = row.reasoning_efforts
-        .filter(level => typeof level === 'string' && level !== '' && level.length <= MAX_CACHED_TOKEN_LENGTH)
-        .slice(0, 8)
-      if (flat.length > 0) entry.reasoning_efforts = flat
-    }
+    const effort = listedEffortLevels(row)
+    if (effort.length > 0) entry.capabilities = { reasoning: { effort } }
+    const flat = legacyEffortLevels(row, MAX_EFFORT_LEVEL_LENGTH)
+    if (flat.length > 0) entry.reasoning_efforts = flat
     if (typeof row.reasoning === 'boolean') entry.reasoning = row.reasoning
-    if (row.modalities?.input !== undefined && row.modalities?.input !== null) {
-      if (Array.isArray(row.modalities.input)) entry.modalities = { input: compactInputModalities(row.modalities.input) }
-    } else if (Array.isArray(row.metadata?.input_modalities)) {
-      entry.metadata = { input_modalities: compactInputModalities(row.metadata.input_modalities) }
-    }
+    const local = FREE_ID_OVERRIDES[base]
+    const vision = local?.measuredVision === true ? local.vision : listedVision(row)
+    if (vision !== undefined) entry.modalities = { input: [vision ? 'image' : 'text'] }
     kept.push(entry)
   }
   return kept
@@ -590,7 +565,7 @@ export function freeListingRows(rows) {
  * Parse the gateway's `{"data":[{"id":…}]}` listing.
  *
  * Rows are kept whole by default rather than reduced to ids: `buildCatalog`
- * reads each row's own `context_length`/`max_output`/`reasoning_efforts`, which
+ * reads each row's limits, modalities and effort levels, which
  * is what keeps the picker's numbers in step with the roster without a release.
  * Pass `{ idsOnly: true }` for a lane whose builder wants bare ids.
  */

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { buildCatalog, buildEacCatalog, capabilitiesFor, parseListing, upstreamCapabilities } from '../src/catalog.js'
+import { buildCatalog, buildEacCatalog, capabilitiesFor, freeListingRows, parseListing, upstreamCapabilities } from '../src/catalog.js'
 import { defaultEffortFor, effortPatchFor, effortsFor } from '../src/effort.js'
 
 let checks = 0
@@ -182,6 +182,43 @@ test('the local table keeps its precedence over models.dev-shaped rows (#744, #1
   const [glm] = buildCatalog([{ id: 'glm-5.3-flash-free', capabilities: { reasoning: { effort: ['none', 'low', 'high', 'max'] } } }])
   assert.deepEqual(glm.efforts, ['low', 'high', 'max'])
   assert.equal(glm.effortOffPatch, undefined)
+})
+
+test('a listing preserves measured free capabilities and uses real smaller limits for new ids', () => {
+  const [pickle, mimo, longcat, unknown, deepseek] = buildCatalog([
+    { id: 'big-pickle', modalities: { input: ['text'] } },
+    { id: 'mimo-v2.6-flash-free', capabilities: { reasoning: { effort: ['none', 'low', 'high'] } } },
+    { id: 'longcat-2.5-preview-free', modalities: { input: ['text', 'image/png'] } },
+    { id: 'small-new-free', limit: { context: 64000, output: 4096 } },
+    { id: 'deepseek-v4.1-flash-free', limit: { context: 0.5 }, context_length: 64000, modalities: { input: [null, ''] } },
+  ])
+  assert.equal(pickle.vision, true)
+  assert.deepEqual(mimo.efforts, ['low', 'high'])
+  assert.equal(mimo.canDisableThinking, false)
+  assert.equal(longcat.vision, false)
+  assert.equal(unknown.contextWindow, 64000)
+  assert.equal(unknown.maxOutput, 4096)
+  assert.equal(deepseek.contextWindow, 64000, 'a token count that would truncate to zero cannot mask a valid fallback')
+  assert.equal(deepseek.vision, true, 'an unusable modality list does not assert text-only')
+})
+
+test('cache rows keep the effective catalog and modalities readable by the older parser', () => {
+  const rows = [
+    { id: 'fixture-vl-free', limit: { context: 4194304, output: 131072 },
+      modalities: { input: ['text', 'image/' + 'a'.repeat(127)] },
+      capabilities: { reasoning: { effort: ['a'.repeat(129), 'none', 'high'] } },
+      description: 'x'.repeat(4096) },
+    { id: 'big-pickle', modalities: { input: ['text'] } },
+    { id: 'fixture-paid', limit: { context: 65536 } },
+  ]
+  const cache = JSON.parse(JSON.stringify(freeListingRows(rows)))
+  assert.deepEqual(cache, [
+    { id: 'fixture-vl-free', context_length: 4194304, max_output: 131072,
+      modalities: { input: ['image'] }, capabilities: { reasoning: { effort: ['disabled', 'high'] } } },
+    { id: 'big-pickle', modalities: { input: ['image'] } },
+  ])
+  assert.deepEqual(buildCatalog(cache), buildCatalog(rows))
+  assert.deepEqual(freeListingRows(cache), cache, 'projecting an already cached row preserves its exact fields')
 })
 
 test('a flat reasoning_efforts ladder is left as it was (EAC rows)', () => {

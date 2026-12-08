@@ -339,35 +339,31 @@ export function createModelRuntime({
   let lastListingAt = 0
   async function refreshCatalogOnce({ probe, force, throttleListing }) {
     const sources = {}
-    let ids = []
+    let rows = null
     if (throttleListing === true && !force && Date.now() - lastListingAt < LISTING_MIN_INTERVAL_MS && freeCatalog.length > 0) {
-      // Rebuild from the rows last listed, capability fields included: bare
-      // ids would drop the listed windows, vision and effort menus.
-      const cached = catalogStore.get().entries
-      ids = Array.isArray(cached) && cached.length > 0 ? cached : freeCatalog.map(entry => entry.id)
       sources.free = { ok: true, count: freeCatalog.length, skipped: 'recent' }
     } else {
       try {
-        ids = parseListing(await fetchListing())
+        const listing = parseListing(await fetchListing())
+        if (listing.length > 0) rows = freeListingRows(listing)
         lastListingAt = Date.now()
       } catch (error) {
         if (!disposed) logger.warn?.(`our-free-model: model listing refresh failed (${error?.message ?? error}); keeping the cached catalog`)
       }
     }
     if (disposed) return { catalog, sources }
-    if (ids.length > 0) {
-      freeCatalog = buildCatalog(ids)
-      // Persist the listing's free-lane rows (projected to capability fields
-      // only, deduplicated), not just their ids, so a failed listing or a
-      // restart keeps the capabilities the listing published without storing
-      // paid rows or unused blobs. Older caches of bare ids still load.
-      catalogStore.update({ at: Date.now(), entries: freeListingRows(ids) })
+    if (rows !== null) {
+      // Use the same bounded rows for the live view and the persisted cache.
+      // A throttled refresh keeps the existing in-memory view and sync time.
+      freeCatalog = buildCatalog(rows)
+      const at = Date.now()
+      catalogStore.update({ at, entries: rows })
       catalogStore.flush()
-      settings.update({ catalogSyncedAt: Date.now() })
-    } else {
+      settings.update({ catalogSyncedAt: at })
+    } else if (sources.free === undefined) {
       freeCatalog = materializeCatalog(catalogStore.get().entries ?? [])
     }
-    if (sources.free === undefined) sources.free = { ok: ids.length > 0, count: freeCatalog.length }
+    if (sources.free === undefined) sources.free = { ok: rows !== null, count: freeCatalog.length }
     sources.sealed = await refreshSealedRoster()
     if (disposed) return { catalog, sources }
     sources.kilo = { ok: await refreshKiloRoster(), count: kiloCatalog.length }
