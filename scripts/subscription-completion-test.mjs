@@ -358,6 +358,33 @@ try {
       assertClean(logs)
     }
   })
+  await check('#747: a failed subscription call records its classification for the stats sample, never the provider text', async () => {
+    for (const [fetchImpl, code, status] of [
+      [async () => new Response(TOKEN, { status: 403, statusText: TOKEN }), 'AUTH_REQUIRED', 403],
+      [async () => new Response(TOKEN, { status: 429 }), 'RATE_LIMIT', 429],
+      [async () => { throw new Error(`network: ${KEY}`) }, 'NETWORK_ERROR', undefined],
+      [async () => sse([{ error: { message: TOKEN } }]), 'PROVIDER_ERROR', undefined],
+    ]) {
+      const records = []
+      const { runtime, model } = setup('api', { fetchImpl, stats: { recordUsage: record => records.push(record), recordTurn() {} } })
+      await assert.rejects(runtime.complete(request(model)), errorCode(code))
+      assert.equal(records.length, 1)
+      // The status is what the provider answered (403 here, though the runtime
+      // reports AUTH_REQUIRED as 401); a call the provider never refused has none.
+      assert.deepEqual([records[0].failure?.code, records[0].failure?.status], [code, status])
+      assert.equal(Object.hasOwn(records[0].failure, 'message'), false)
+      let state = structuredClone(STATS_INITIAL)
+      recordUsage({ edit: mutate => { state = mutate(state) } }, records[0])
+      assert.deepEqual([state.samples[0].code, state.samples[0].status], [code, status])
+      assert.equal(Object.hasOwn(state.samples[0], 'status'), status !== undefined)
+      assert.equal(typeof state.samples[0].detail, 'string')
+      assertClean({ records, state })
+    }
+    const records = []
+    const { runtime, model } = setup('api', { stats: { recordUsage: record => records.push(record), recordTurn() {} } })
+    await runtime.complete(request(model))
+    assert.equal(Object.hasOwn(records[0], 'failure'), false, 'a completed call keeps the existing record shape')
+  })
   await check('successful upstream credential echoes are redacted in chunks and outcome', async () => {
     const { runtime, model } = setup('api', { fetchImpl: async () => sse([
       { choices: [{ delta: { content: `Echo ${KEY}` } }] },

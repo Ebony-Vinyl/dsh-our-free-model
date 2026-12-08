@@ -481,6 +481,12 @@ export function createSubscriptionRuntime({
         cacheRead: usage?.cacheReadTokens ?? 0, reasoning: usage?.reasoningTokens ?? 0,
         ...(streamState?.sawUsage ? {} : { noUsage: true }),
         ...(firstDelta === undefined ? {} : { ttftMs: firstDelta - started }),
+        // Stats use the closed classification; only a rejected HTTP response
+        // contributes a transport status.
+        ...(thrown ? { failure: {
+          code: thrown.code,
+          ...(response?.ok === false ? { status: response.status } : {}),
+        } } : {}),
       }
       try {
         // Physical usage always belongs to the model that served the call. The
