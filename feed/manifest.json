@@ -1,7 +1,7 @@
 {
   "version": "3.0.1",
   "base": "../",
-  "publishedAt": "2026-12-08T02:17:33.649Z",
+  "publishedAt": "2026-12-08T03:04:29.940Z",
   "notes": "",
   "files": [
     {
@@ -706,8 +706,8 @@
     },
     {
       "path": "vendor/channel-pack/pack.js",
-      "size": 2685801,
-      "sha256": "09b386b146223eb3199c820490a6eccb12f262a8d619e97fea49fd03c7012221"
+      "size": 2686530,
+      "sha256": "140d1191d7d6bd89c0e754a587f178c80977eb4a862bf775d7c90ebf93314015"
     },
     {
       "path": "vendor/channel-pack/qoder-auth-wasm.wasm",
@@ -735,5 +735,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "E+Ap0EZ2FNisJnaYlu4vM9DCQioRZLrlZx7pPxnzTedWOOhuD60CcpcCOlFXNkF/7lRlSLxTmQLLhu9byHI/Bw=="
+  "signature": "R02pIPpcTuDF8KkkCBdmABoif9Z4CcVmolkTKobtEZZ0o9a6D0xNwCBupmv9ycdTM0eCHDd5uz7898xn9LOJCg=="
 }
