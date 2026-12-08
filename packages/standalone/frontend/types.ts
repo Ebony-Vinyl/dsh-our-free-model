@@ -217,7 +217,7 @@ export interface Summary {
   catalogSyncedAt: number
   settings: ServiceSettings
   channels: { state: string; error?: string }
-  eacAuth?: { local?: boolean; authorized?: boolean; login?: string }
+  eacAuth?: { available?: boolean; local?: boolean; authorized?: boolean; login?: string; regionUnavailable?: boolean }
   catalog: Model[]
   plugins?: PluginsSummary | null
 }
