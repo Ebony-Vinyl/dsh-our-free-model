@@ -47,7 +47,7 @@ import { stableStringify } from './canonical-json.js'
 import { restrictPermissions } from './open-external.js'
 import { buildExtensionCatalog, extensionReplaces } from './catalog.js'
 import { compareVersions } from './semver.js'
-import { DEFAULT_EXTENSIONS_REPO, registryMirrors } from './registry-locators.js'
+import { DEFAULT_EXTENSIONS_REPO, marketRegistryMirrors, registryMirrors } from './registry-locators.js'
 import { createNativeRuntime, requireAdmission, readIndex } from './plugin-platform/dist/host.mjs'
 import { assertIdentityAllowed } from '../packages/plugin-sdk/src/index.mjs'
 import {
@@ -122,6 +122,20 @@ export function registrySources() {
   const override = process.env.OFM_EXTENSIONS_REGISTRY
   if (override !== undefined && override !== '') return [String(override)]
   return registryMirrors(EXTENSIONS_REPO).map(mirror => mirror.indexUrl)
+}
+
+/**
+ * What the marketplace reads: the native index first, the legacy shelf second.
+ *
+ * `registrySources()` stays legacy-only because it is also the default for
+ * callers that speak the old single-document format; the market needs both, and
+ * the native document is the one whose rows carry their own artifact digests.
+ * An explicit override still means exactly one document, as before.
+ */
+export function marketRegistrySources() {
+  const override = process.env.OFM_EXTENSIONS_REGISTRY
+  if (override !== undefined && override !== '') return [String(override)]
+  return marketRegistryMirrors(EXTENSIONS_REPO).map(mirror => mirror.indexUrl)
 }
 
 /** The sibling `.sig` URL for one registry URL. */
@@ -1311,9 +1325,33 @@ export function createExtensionRuntime({
     return bundledRegistry
   }
 
+  /**
+   * Native rows first, then the legacy shelf. A package present in both is one
+   * card: the native row wins because its install is pinned to a published
+   * artifact digest, while the legacy row points at loose files.
+   */
+  function mergeRegistryViews(views) {
+    const seen = new Set()
+    const plugins = []
+    let generatedAt = ''
+    for (const view of views) {
+      if (typeof view.generatedAt === 'string' && view.generatedAt > generatedAt) generatedAt = view.generatedAt
+      for (const entry of view.plugins) {
+        const id = entry.manifest.id
+        if (seen.has(id)) continue
+        seen.add(id)
+        plugins.push(entry)
+      }
+    }
+    return { schemaVersion: 3, generatedAt, plugins }
+  }
+
   async function refreshRegistry({ force = false } = {}) {
     const cached = readJson(registryCachePath, null)
-    if (cached !== null && !force && Date.now() - (cached.fetchedAt ?? 0) < REGISTRY_TTL_MS && (Array.isArray(cached.registry?.plugins) || cached.registry?.format === 'ofm-native-registry/1')) {
+    // Version 1 caches hold the legacy-only shelf. Reuse them for a first paint
+    // only after a refresh attempt, never as a fresh answer: otherwise an
+    // upgraded host would keep showing 17 rows for the whole six-hour TTL.
+    if (cached !== null && !force && cached.cacheVersion === 2 && Date.now() - (cached.fetchedAt ?? 0) < REGISTRY_TTL_MS && Array.isArray(cached.view?.plugins)) {
       registryCache = cached
       return cached.view
     }
@@ -1353,19 +1391,28 @@ export function createExtensionRuntime({
       if (view.plugins.length === 0) throw new Error('the registry carries no readable entries')
       return { source, payload, signature, view }
     }
-    const settled = await Promise.allSettled(registrySources().map(source => attempt(source).then(
+    const settled = await Promise.allSettled(marketRegistrySources().map(source => attempt(source).then(
       result => result,
       error => { errors.push(`${new URL(source).hostname}: ${String(error?.message ?? error).slice(0, 120)}`); throw error },
     )))
-    const won = settled.find(result => result.status === 'fulfilled')
-    if (won !== undefined) {
-      registryCache = { fetchedAt: Date.now(), source: won.value.source, registry: won.value.payload, signature: won.value.signature, view: won.value.view }
+    const wins = settled.filter(result => result.status === 'fulfilled').map(result => result.value)
+    if (wins.length > 0) {
+      const view = mergeRegistryViews(wins.map(win => win.view))
+      registryCache = {
+        cacheVersion: 2,
+        fetchedAt: Date.now(),
+        source: wins[0].source,
+        sources: wins.map(win => win.source),
+        registry: wins[0].payload,
+        signature: wins[0].signature,
+        view,
+      }
       writeJson(registryCachePath, registryCache)
       registryFailure = ''
-      return won.value.view
+      return view
     }
     registryFailure = errors.join('; ')
-    if (cached !== null && (Array.isArray(cached.registry?.plugins) || cached.registry?.format === 'ofm-native-registry/1')) {
+    if (cached !== null && Array.isArray(cached.view?.plugins)) {
       logger?.warn?.(`our-free-model: the extension registry could not be refreshed (${errors.join('; ')}); serving the cache from ${new Date(cached.fetchedAt).toISOString()}`)
       registryCache = cached
       return cached.view
@@ -2046,6 +2093,7 @@ export function createExtensionRuntime({
   function registryMeta() {
     return {
       source: registryCache?.source ?? '',
+      sources: registryCache?.sources ?? (registryCache?.source ? [registryCache.source] : []),
       fetchedAt: typeof registryCache?.fetchedAt === 'number' ? registryCache.fetchedAt : 0,
       generatedAt: registryCache?.view?.generatedAt ?? '',
       soakHours: AUTO_UPDATE_SOAK_MS / 3_600_000,
@@ -2083,6 +2131,7 @@ export function createExtensionRuntime({
     },
     install, installLocal, uninstall, setEnabled, installedHistory, setPinnedVersion, rollback, saveConfig, saveSecret, runSelfTest,
     refreshRegistry, registryStatusSoon, coverImage, updatesAvailable, autoUpdate, registryMeta,
+    hasLegacyInstallation: id => builtins.has(id) || Object.hasOwn(readLock().extensions, id),
     listInstalled, registryView, installedVersions,
     registerBuiltin, contributions, pages, pageAsset, pageRpc, auditTail, startWatching,
     // The lane surface.

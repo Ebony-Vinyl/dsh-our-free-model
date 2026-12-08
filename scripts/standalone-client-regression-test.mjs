@@ -10,7 +10,7 @@ import { buildComboCatalog, normalizeCombos } from '../src/combos.js'
 import { subscriptionCatalog } from '../src/subscription-adapter.js'
 import { filterModels } from '../packages/standalone/frontend/models-data.mjs'
 import { visibilityCopy } from '../packages/standalone/frontend/visibility-data.mjs'
-import { t as consoleT, numLocale, providerText } from '../packages/standalone/frontend/i18n.mjs'
+import { DICT as consoleDict, t as consoleT, numLocale, providerText } from '../packages/standalone/frontend/i18n.mjs'
 import { formatNumber, formatCompact } from '../packages/standalone/frontend/format.mjs'
 
 const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
@@ -464,6 +464,25 @@ verifyCorrection('restoring EAC keeps only the two-layer aggregate record',
 
 const sharedFree = buildCatalog(['shared-model-free'])[0]
 const sharedEac = buildEacCatalog(['shared-model-free'])[0]
+const eacUnreachableLabels = {
+  zh: '此网络连不上 EAC 网关',
+  en: 'Gateway unreachable from this network',
+  ru: 'Шлюз недоступен из этой сети',
+}
+for (const [locale, label] of Object.entries(eacUnreachableLabels)) {
+  cells.length = 0
+  const card = render(ModelCard, {
+    model: { ...sharedEac, availabilitySource: 'listing' },
+    t: key => DICT[locale][key],
+    eacRegionUnavailable: true,
+  })
+  const badge = nodes(card).find(node => node.props.className === 'ofm_badge region-blocked')
+  assert.equal(badge?.children[0], label, `the ${locale} EAC card reports a connection failure without inferring its cause`)
+}
+for (const locale of ['zh', 'en']) {
+  assert.equal(consoleDict[locale]['mdl.status.eacRegionUnavailable'], eacUnreachableLabels[locale])
+}
+cells.length = 0
 const sharedCandidates = [sharedFree, sharedEac]
 const sharedMap = catalogFamilyKeys(sharedCandidates)
 verifyCorrection('two eligible lanes may share one full id and retain family matching',
@@ -708,6 +727,14 @@ rowAction(standaloneTree, 'beam-free', 'Show model').props.onClick()
 await new Promise(resolve => setImmediate(resolve))
 verifyCorrection('the standalone source restore preserves foreign saved ids', savedPatches.pop(),
   { hiddenModelIds: foreignSaved })
+cells.length = 0
+const eacList = render(context.Page, { ...standaloneProps, summary: {
+  settings: standaloneSummary.settings,
+  eacAuth: { regionUnavailable: true },
+  catalog: [{ ...sharedEac, channel: 'eac', routable: true }],
+} })
+const eacBadge = nodes(eacList).find(node => node.type === 'Badge' && node.children.includes(eacUnreachableLabels.zh))
+assert.equal(eacBadge?.props.style?.whiteSpace, 'normal', 'the gateway status can wrap in the narrow standalone state column')
 console.log('ok  standalone visibility policy, lane bulk actions, combo independence and account controls save preferences')
 } else {
   console.log('ok  standalone TSX visibility controls skipped: esbuild is not installed')

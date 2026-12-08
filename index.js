@@ -26,7 +26,6 @@
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
-import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { externalUrl, openExternal } from './src/open-external.js'
 import { findBunExecutable } from './src/bun-fetch.js'
@@ -42,9 +41,9 @@ import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from
 import { chanGatewayCredential, chanGatewayEnabled, chanGatewayPort, startChanRelay } from './src/chan-relay.js'
 import { CODE, UpstreamError } from './src/http.js'
 import { egressActive, egressFetch, outletLabel, readOutletSelection, startEgressRelay, normalizeSubscriptionInterval, setFreeLaneProxies, setFreeLaneMaxTries, freeLaneProxyActive, freeLaneExitSnapshot, clearLaneExits, laneProxyEcho } from './src/egress.js'
-import { directFetch } from './src/eac.js'
+import { directFetch, eacStatusFailure } from './src/eac.js'
 import { clearEacUser, readEacUser, writeEacUser } from './src/eac-user.js'
-import { createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl } from './src/eac-login.js'
+import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl } from './src/eac-login.js'
 import { unlockSealedLane } from './src/vault.js'
 import { DEFAULT_LEVEL, budgetLadder, hasDeclaredEffortMenu } from './src/effort.js'
 import { readPerf, readSeries, siteRootFor, modelAvailability } from './src/model-test.js'
@@ -68,7 +67,7 @@ import { isSubscriptionEntry } from './src/subscription-adapter.js'
 import { createMagpieEngine, findAgentCli } from './src/magpie-engine.js'
 import { createExtensionRuntime } from './src/extensions.js'
 import { resolveProductionMode } from './src/plugin-platform/production-config.mjs'
-import { nativeMarketStatus, nativeMarketRow, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from './src/native-market.js'
+import { nativeMarketStatus, nativeMarketRow, isNativeMarketInstallation, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from './src/native-market.js'
 import {
   CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
   createNativeProductModels, createUsageReadModel, createOptionalWorkbench, workbenchHttpFailure,
@@ -368,11 +367,15 @@ export function apply(ctx, config) {
       avatar: local?.avatar ?? '',
       savedAt: local?.savedAt ?? 0,
     }
+    const previous = eacAuthCache.data
+    const signal = AbortSignal.timeout(15_000)
+    let receivedResponse = false
     try {
       const response = await directFetch(`${eacGatewayRoot(credential)}/auth/status`, {
         headers: { accept: 'application/json', ...(local === null ? {} : { 'x-ofm-user': local.token }) },
-        signal: AbortSignal.timeout(15_000),
+        signal,
       })
+      receivedResponse = true
       const data = await response.json().catch(() => null)
       if (!response.ok || typeof data?.authorized !== 'boolean') throw new Error('bad answer')
       const result = {
@@ -391,10 +394,11 @@ export function apply(ctx, config) {
       eacAuthCache.at = Date.now()
       eacAuthCache.data = result
       return result
-    } catch {
-      // The gateway did not answer: report what this machine holds, marked
-      // unverified, rather than claiming an authorization nobody confirmed.
-      const fallback = { ...base, authorized: local !== null, unverified: true, checkedAt: Date.now() }
+    } catch (error) {
+      const fallback = {
+        ...base, authorized: local !== null, checkedAt: Date.now(),
+        ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, previous }),
+      }
       eacAuthCache.at = Date.now()
       eacAuthCache.data = fallback
       return fallback
@@ -416,7 +420,7 @@ export function apply(ctx, config) {
     async start() {
       const credential = sealedCredentialOf()
       if (credential === null || credential.mode !== 'worker') return { error: 'no-lane' }
-      const link = crypto.randomBytes(24).toString('base64url')
+      const link = createEacLoginLink()
       const url = eacLoginStartUrl(credential, link, { browser: true })
       const prepared = await eacLoginPoller.prepare(link)
       if (prepared.error !== undefined) return prepared
@@ -1156,9 +1160,13 @@ export function apply(ctx, config) {
     if (updater.status().restartRequired) throw new Error('the installed version is ready; restart the host before applying another update')
     const pendingKey = Symbol.for('our-free-model.pending-upgrade')
     let pending
+    let resumeEngine
     try {
       const result = await updater.apply({
         version,
+        // The optional workbench has its own data-directory executable and can
+        // keep using the proxy while the owned legacy process releases its image.
+        beforeInstall: async () => { resumeEngine = await magpieEngine.pauseForUpgrade() },
         activate: async installed => {
           if (!canSafelyHotReload(ctx.loader, PKG_URL.href)) {
             return { ok: false, error: 'safe hot reload is unavailable in this host; restart the host to load installed files', restored: true, restartRequired: true }
@@ -1179,6 +1187,11 @@ export function apply(ctx, config) {
       return { ...result, reloaded: result.restartRequired !== true }
     } finally {
       if (globalThis[pendingKey] === pending) globalThis[pendingKey] = undefined
+      if (resumeEngine && !disposed) {
+        void resumeEngine({ restart: !updater.status().recoveryRequired })
+          .then(status => status?.state === 'ready' ? magpieModels.refresh() : undefined)
+          .catch(error => logger.warn?.(`our-free-model: workbench restart after upgrade failed (${error?.message ?? error})`))
+      }
     }
   }
 
@@ -2622,9 +2635,7 @@ export function createApiRoutes(deps) {
           const body = await readJson(req)
           try {
             const id = String(body?.id ?? '')
-            // Same split as install: a native package lives in the store, so the
-            // VM installer's "extension is not installed" is not its answer.
-            if (nativeMarketRow(extensions, id) !== undefined) {
+            if (await isNativeMarketInstallation(extensions, deps.nativeCandidate, id)) {
               const result = await uninstallNativeMarketRow(deps.nativeCandidate, id)
               return send(200, { ok: true, nativeUninstall: true, ...result, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
             }
@@ -2638,10 +2649,7 @@ export function createApiRoutes(deps) {
           const body = await readJson(req)
           try {
             const id = String(body?.id ?? ''), enabled = body?.enabled === true
-            // The enabled bit for a store package belongs to the store; the VM
-            // lock has never heard of the package, so its switch stays the only
-            // one that can move it.
-            if (nativeMarketRow(extensions, id) !== undefined) {
+            if (await isNativeMarketInstallation(extensions, deps.nativeCandidate, id)) {
               const result = await setNativeMarketEnabled(deps.nativeCandidate, id, enabled)
               return send(200, { ok: true, nativeToggle: true, record: { ...result, state: result.enabled ? 'running' : 'stopped' }, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
             }

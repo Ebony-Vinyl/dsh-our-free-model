@@ -145,7 +145,7 @@ The bare name `dsh-our-free-model` on npm is packaged by a third party and does 
 When the host restricts `link:` dependencies or junctions, install a tarball built from audited source into the profile: put the package in `<DSH_HOME>/profiles/<profile>/vendor/`, point the profile's `package.json` dependencies at it, and append `dsh-our-free-model` to `dsh.profile.bundles`.
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.0.0.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.0.1.tgz"
 ```
 
 The filename version follows this repository's `package.json`; do not substitute a same-named npm registry version. Full steps and caveats are in the [install notes](docs/install.md#手工安装本地-tarball).
@@ -189,7 +189,7 @@ Settings → Our Free Model, thirteen pages:
 | :--- | :--- |
 | Free models | Free-lane roster; the tank level is the share of reachable models |
 | Routing | Fallback chain editor |
-| Token savers | Compaction switches (including Headroom), two prompt families, five local answers, savings stats |
+| Token savers | Compaction switches (including Headroom), two prompt families, five local answers (suggestion mode checks only the last user message), savings stats |
 | EAC models | EAC authorisation and models; the level is pool load |
 | EAC router | Ten channel cards: login, accounts, model switches, one-click credit claims |
 | Aggregate | Provider registry, keys, tests, model discovery, base URL overrides |

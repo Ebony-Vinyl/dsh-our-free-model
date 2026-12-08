@@ -324,7 +324,7 @@ main,
 
 /* ── 工具类：页面转场 ─────────────────────────────────────────────────────── */
 .page-stage {
-  animation: m-page-in var(--dur-page) var(--ease-out-expo) both;
+  animation: m-page-in var(--dur-page) var(--ease-out-expo) backwards;
   min-width: 0;
 }
 

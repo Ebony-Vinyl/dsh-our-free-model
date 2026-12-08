@@ -156,7 +156,13 @@
         try { data = await api('/eac/status', { timeout: 20_000 }) } catch { /* keep the last verdict */ }
         if (request !== statusRequest.current) return
         if (typeof data?.authorized === 'boolean' && !data.unverified) onAuth(data)
-        else onAuth(previous => ({ ...data, ...previous, authorized: previous?.authorized, unverified: true }))
+        else onAuth(previous => ({
+          ...data, ...previous, authorized: previous?.authorized, unverified: true,
+          ...(data?.unverified === true ? {
+            verificationFailure: data.verificationFailure,
+            regionUnavailable: data.regionUnavailable === true,
+          } : {}),
+        }))
       }, [onAuth])
       useEffect(() => {
         void refresh()
@@ -236,6 +242,9 @@
           updatePending({ ...currentPending })
         } finally { cancelling.current = false; setBusy(false) }
       }
+      const loginStartNotice = reason => reason === 'binding-unavailable'
+        ? t('eac.bindingUnavailable')
+        : t('eac.startFailed').replace('{reason}', reason)
       const login = async () => {
         if (starting.current || cancelling.current || pendingRef.current !== null) return
         starting.current = true
@@ -244,11 +253,11 @@
         try {
           const started = await post('/eac/login/start', undefined, 30_000)
           if (current !== attempt.current) return
-          if (started?.error !== undefined) { setNotice(t('eac.startFailed').replace('{reason}', started.error)); return }
+          if (started?.error !== undefined) { setNotice(loginStartNotice(started.error)); return }
           updatePending({ link: started.link, url: started.url, startedAt: Date.now() })
           if (started.opened !== true) setNotice(t('eac.openManually'))
         } catch (error) {
-          if (current === attempt.current) setNotice(t('eac.startFailed').replace('{reason}', 'unreachable'))
+          if (current === attempt.current) setNotice(loginStartNotice(error?.message === 'binding-unavailable' ? error.message : 'unreachable'))
         } finally { starting.current = false; setBusy(false) }
       }
       const logout = async () => {
@@ -270,7 +279,8 @@
         typeof auth.authorized === 'boolean'
           ? h(Pill, { strong: true, tone: auth.authorized ? 'ok' : 'warn' }, auth.authorized ? t('eac.pillOk') : t('eac.pillLocked'))
           : null,
-        auth.unverified === true ? h(Pill, { tone: 'warn' }, t('eac.pillUnverified')) : null)
+        auth.unverified === true ? h(Pill, { tone: 'warn' }, auth.verificationFailure === 'gateway-unreachable'
+          ? t('eac.pillUnreachable') : t('eac.pillUnverified')) : null)
     }
 
     function EacAuth(props) {

@@ -44,6 +44,16 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
   const pending = useRef<AbortController | undefined>(undefined)
   const activeRef = useRef(active)
   activeRef.current = active
+  const hasEac = summary.eacAuth?.available === true && summary.catalog.some(model => model.channel === 'eac')
+  useEffect(() => {
+    if (!active || !hasEac) return
+    const checkEac = () => {
+      if (!document.hidden) void host.request('/eac/status', undefined, 20_000).then(() => host.refresh()).catch(() => {})
+    }
+    checkEac()
+    const timer = window.setInterval(checkEac, 60_000)
+    return () => window.clearInterval(timer)
+  }, [active, hasEac, host])
   const models = useMemo<Model[]>(() => filterModels(summary.catalog, filters), [summary.catalog, filters])
   const policy = summary.settings.visibilityPolicy ?? emptyPolicy
   const laneRows = useMemo(() => Object.fromEntries(VISIBILITY_LANES.map(lane => [
@@ -359,10 +369,13 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
         <div className="model-virtual-content" style={{ height: virtual.getTotalSize() }}>
           {virtual.getVirtualItems().map(item => {
             const model = models[item.index]
-            const state = model.availabilitySource === 'listing' ? 'listed' : model.availability ?? 'unknown'
-            const manual = model.availabilitySource === 'manual'
+            const eacRegionUnavailable = model.channel === 'eac' && summary.eacAuth?.regionUnavailable === true
+            const state = eacRegionUnavailable ? 'region-blocked'
+              : model.availabilitySource === 'listing' ? 'listed' : model.availability ?? 'unknown'
+            const manual = !eacRegionUnavailable && model.availabilitySource === 'manual'
             const failed = manual && state === 'unknown'
-            const availabilityName = failed ? t('mdl.status.manualFailed') : manual && state === 'available' ? t('mdl.status.manualOk') : availabilityNames[state] ?? t('mdl.status.unknownState')
+            const availabilityName = eacRegionUnavailable ? t('mdl.status.eacRegionUnavailable')
+              : failed ? t('mdl.status.manualFailed') : manual && state === 'available' ? t('mdl.status.manualOk') : availabilityNames[state] ?? t('mdl.status.unknownState')
             const hiddenForDisplay = model.hiddenByUser || model.hiddenByGroup || model.hiddenByLane || model.hiddenByAllowlist
             const selectedBlocked = knownPolicy.mode === 'allowlist' && model.hiddenByUser === true
               && (model.visibleIds?.some(id => knownPolicy.visibleIds.includes(id)) || knownPolicy.visibleIds.includes(model.id))
@@ -382,8 +395,9 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
                 <Badge>{model.vision ? t('mdl.badgeVision') : t('mdl.badgeText')}</Badge>{model.reasoning && <Badge tone="blue">{t('mdl.badgeThinking')}</Badge>}</div></div>
               <div role="cell" className="model-limits"><span title={model.contextWindow ? `${model.contextWindow} Token` : undefined}>{capacity(model.contextWindow)} <small>{t('mdl.context')}</small></span>
                 <span title={model.maxOutput ? `${model.maxOutput} Token` : undefined}>{capacity(model.maxOutput)} <small>{t('mdl.output')}</small></span></div>
-              <div role="cell" className="model-state"><Badge tone={state === 'available' ? 'success' : failed || ['unavailable', 'throttled', 'region-blocked'].includes(state) ? 'warning' : 'neutral'}>
-                {availabilityName}</Badge>
+              <div role="cell" className="model-state">
+                <Badge tone={state === 'available' ? 'success' : failed || ['unavailable', 'throttled', 'region-blocked'].includes(state) ? 'warning' : 'neutral'}
+                  style={eacRegionUnavailable ? { whiteSpace: 'normal' } : undefined}>{availabilityName}</Badge>
                 {manual && state !== 'available' && model.detail && <small title={model.detail}
                   style={{ maxWidth: '100%', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{model.detail}</small>}
                 {!model.routable && <small>{visibilityReason || t('mdl.accessHidden')}</small>}

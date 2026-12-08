@@ -428,17 +428,33 @@
         try { await fn() } catch (error) { onError(channel, error) } finally { setBusy('') }
       }
 
-      const setAllModels = async disabled => {
+      const batchModels = async (key, write) => {
         if (busy !== '' || modelBatchPending.current || !rpc || !models?.length) return
         modelBatchPending.current = true
         try {
-          await accountAction(disabled ? 'models:hide' : 'models:show', '', async () => {
-            await rpc('model.setAllDisabled', { provider: channel.id, disabled })
+          await accountAction(key, '', async () => {
+            await write()
             await loadModels()
             onChanged()
           })
         } finally { modelBatchPending.current = false }
       }
+      const setAllModels = disabled => batchModels(disabled ? 'models:hide' : 'models:show',
+        () => rpc('model.setAllDisabled', { provider: channel.id, disabled }))
+      const freeModelIds = snapshotDate || !models ? [] : models.filter(model => model.isFree === true).map(model => model.id)
+      const paidModelIds = freeModelIds.length === 0 ? [] : models.filter(model => model.isFree === false).map(model => model.id)
+      const showFreeOnly = () => batchModels('models:free', async () => {
+        try {
+          // Open the free group first. On second-step failure, the paid group stays
+          // unchanged only if the request failed before applying any changes.
+          await rpc('model.setDisabledMany', { provider: channel.id, modelIds: freeModelIds, disabled: false })
+          await rpc('model.setDisabledMany', { provider: channel.id, modelIds: paidModelIds, disabled: true })
+        } catch (error) {
+          await loadModels()
+          onChanged()
+          throw error
+        }
+      })
 
       const removeAccount = async accountId => {
         const entry = (accounts ?? []).find(row => row.id === accountId)
@@ -682,7 +698,12 @@
                     type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
                     title: t('chan.model.allScope'), 'aria-busy': busy === 'models:hide' ? 'true' : undefined,
                     onClick: () => void setAllModels(true),
-                  }, t('chan.model.disableAll'))),
+                  }, t('chan.model.disableAll')),
+                  paidModelIds.length > 0 ? h('button', {
+                    type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
+                    title: t('chan.model.freeOnlyHint'), 'aria-busy': busy === 'models:free' ? 'true' : undefined,
+                    onClick: () => void showFreeOnly(),
+                  }, t('chan.model.freeOnly')) : null),
                 h('div', { className: 'ofm_modellist' }, models.map(model => h('div', {
                 className: 'ofm_modelrow' + (model.disabled === true ? ' off' : ''),
                 key: model.id,

@@ -177,6 +177,8 @@ const suites = [
   ['native-production-state', '../src/plugin-platform/tests/production-state.test.mjs', []],
   ['native-candidate-installation', '../src/plugin-platform/tests/candidate-installation.test.mjs', []],
   ['native-market-route', 'native-market-route-test.mjs', []],
+  ['native-market-registry', 'native-market-registry-test.mjs', []],
+  ['native-market-standalone', 'native-market-standalone-test.mjs', []],
   ['native-adapters', '../src/plugin-platform/tests/adapters.test.mjs', []],
   ['native-admission', '../src/plugin-platform/tests/admission.test.mjs', []],
   ['native-extensions-integration', '../src/plugin-platform/tests/extensions-integration.test.mjs', []],

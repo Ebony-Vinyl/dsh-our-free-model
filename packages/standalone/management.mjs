@@ -20,6 +20,7 @@ import { createDesktopUpdater } from './desktop-update.mjs'
 import { createFeedback } from './feedback.mjs'
 import { DISCLAIMER, DISCLAIMER_VERSION, disclaimerAcknowledged } from '../../src/disclaimer.js'
 import { pageBridgeSource } from '../../src/plugins.js'
+import { nativeMarketStatus, nativeMarketRow, isNativeMarketInstallation, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from '../../src/native-market.js'
 
 const PREFIX = '/api/management'
 const BOOTSTRAP_MS = 10 * 60_000
@@ -463,9 +464,15 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         // failed, rather than being told the index is unreadable when it is
         // simply still downloading.
         const status = await extensions.registryStatusSoon()
+        // Native rows install through the plugin-platform store, not the VM
+        // installer. The page needs the store's roster before it can turn a
+        // native card's 安装 button into a real install, and it needs to know
+        // whether the store is still booting versus absent.
+        const nativeStatus = await nativeMarketStatus(nativeCandidate)
         const marketItemIds = [...new Set([
           ...(status.registry?.plugins ?? []).map(entry => entry.id),
           ...extensions.listInstalled().map(entry => entry.id),
+          ...(nativeStatus.packages ?? []).map(entry => entry.id),
         ])]
         const marketStatsChunks = marketStatsClient === undefined ? [] : await Promise.all(
           Array.from({ length: Math.ceil(marketItemIds.length / 100) }, (_, index) =>
@@ -478,6 +485,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         })))
         return reply(200, {
           installed: extensions.listInstalled(),
+          native: nativeStatus,
           registry: status.registry,
           registryError: status.error,
           marketStats: {
@@ -548,12 +556,26 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         try {
           const body = await readJsonBody()
           const id = String(body?.id ?? '')
+          // A native row cannot go through extensions.install: that path is the
+          // legacy VM installer, whose static scan admits only ofm:sdk imports
+          // and rejects a native package's relative ones. Route it to the
+          // installation store, which plans against the digest the signed index
+          // published and verifies the bytes before mounting.
+          const nativeRow = nativeMarketRow(extensions, id)
+          if (nativeRow !== undefined) {
+            const record = await installNativeMarketRow(nativeCandidate, nativeRow, { version: typeof body?.version === 'string' ? body.version : undefined })
+            if (typeof marketStatsClient?.signal === 'function') {
+              void marketStatsClient.signal(id, 'download', `install-${crypto.randomUUID()}`)
+                .catch(error => { /* metrics stay outside the package install transaction */ })
+            }
+            return reply(200, { ok: true, record, nativeInstall: true, installed: extensions.listInstalled(), pages: extensions.pages() })
+          }
           const record = await extensions.install(id, { version: typeof body?.version === 'string' ? body.version : undefined })
           if (typeof marketStatsClient?.signal === 'function') {
             void marketStatsClient.signal(id, 'download', `install-${crypto.randomUUID()}`)
               .catch(error => { /* metrics stay outside the package install transaction */ })
           }
-          return reply(200, { ok: true, record, installed: extensions.listInstalled(), pages: extensions.pages() })
+          return reply(200, { ok: true, record, nativeInstall: false, installed: extensions.listInstalled(), pages: extensions.pages() })
         } catch (error) {
           return reply(400, { error: String(error?.message ?? error) })
         }
@@ -588,7 +610,12 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       if (method === 'POST' && suffix === '/uninstall') {
         try {
           const body = await readJsonBody()
-          await extensions.uninstall(String(body?.id ?? ''))
+          const id = String(body?.id ?? '')
+          if (await isNativeMarketInstallation(extensions, nativeCandidate, id)) {
+            const result = await uninstallNativeMarketRow(nativeCandidate, id)
+            return reply(200, { ok: true, nativeUninstall: true, ...result, installed: extensions.listInstalled(), pages: extensions.pages() })
+          }
+          await extensions.uninstall(id)
           return reply(200, { ok: true, installed: extensions.listInstalled(), pages: extensions.pages() })
         } catch (error) {
           return reply(400, { error: String(error?.message ?? error) })
@@ -597,7 +624,12 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       if (method === 'POST' && suffix === '/toggle') {
         try {
           const body = await readJsonBody()
-          const record = await extensions.setEnabled(String(body?.id ?? ''), body?.enabled === true)
+          const id = String(body?.id ?? ''), enabled = body?.enabled === true
+          if (await isNativeMarketInstallation(extensions, nativeCandidate, id)) {
+            const result = await setNativeMarketEnabled(nativeCandidate, id, enabled)
+            return reply(200, { ok: true, nativeToggle: true, record: { ...result, state: result.enabled ? 'running' : 'stopped' }, installed: extensions.listInstalled(), pages: extensions.pages() })
+          }
+          const record = await extensions.setEnabled(id, enabled)
           return reply(200, { ok: true, record, installed: extensions.listInstalled(), pages: extensions.pages() })
         } catch (error) {
           return reply(400, { error: String(error?.message ?? error) })

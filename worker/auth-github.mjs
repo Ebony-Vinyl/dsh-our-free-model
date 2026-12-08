@@ -27,6 +27,13 @@
  * login survives a gateway restart: the plugin collects the token by polling,
  * and a restart between callback and poll must not strand the flow.
  *
+ * The link is not a secret (#1115): it travels in the browser's plain-http
+ * first hop and in the callback's readable `state`. So the plugin's pinned
+ * HTTPS pre-registration may bind it to `x-ofm-login-challenge` =
+ * base64url(sha256(verifier)), and poll/ack must then present
+ * `x-ofm-login-verifier`. Links registered without one (older plugins) keep
+ * link-only collection.
+ *
  * Enforcement is `REQUIRE_USER_TOKEN=1`. With the flag off the gate is a
  * compatibility window: tokens are accepted and tracked, nothing is refused.
  * Flipping the flag is the whole cutover — no code change, one restart.
@@ -107,23 +114,32 @@ export function nodeFetch(url, { method = 'GET', headers = {}, body = undefined,
   })
 }
 
-/** The plugin mints the link code; this is the shape it must arrive in. */
-const LINK_PATTERN = /^[A-Za-z0-9_-]{16,64}$/
+/** The versioned link is deliberately outside the older worker's link grammar. */
+const LEGACY_LINK_PATTERN = /^[A-Za-z0-9_-]{16,64}$/
+const BOUND_LINK_PATTERN = /^s256\.[A-Za-z0-9_-]{32}$/
+const validLink = link => LEGACY_LINK_PATTERN.test(link) || BOUND_LINK_PATTERN.test(link)
+const LEGACY_BINDING = Object.freeze({ required: false })
+const BINDING_HEADER = 'x-ofm-login-binding'
+const BINDING_SCHEME = 's256'
 const STATE_TTL_MS = 10 * 60_000
 /** How long a completed (or refused) login stays collectable by the plugin. */
 const PENDING_TTL_MS = 15 * 60_000
 /** A "not starred yet" page keeps this ticket so "recheck" needs no new OAuth. */
 const TICKET_TTL_MS = 30 * 60_000
+/** base64url(sha256(verifier)) per RFC 7636 S256, and the verifier alphabet. */
+const CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43}$/
+const VERIFIER_PATTERN = /^[A-Za-z0-9._~-]{43,128}$/
+/** Absolute lifetime of the challenge, including reopened callbacks and tickets. */
+const BINDING_TTL_MS = 2 * 60 * 60_000
 const STORE_VERSION = 1
 const AUTH_RATE_PER_MINUTE = 30
 const REFRESH_SKEW_MS = 5 * 60_000
 const OAUTH_RETRY_MS = 60_000
 
-function timingSafeEqual(a, b) {
-  if (a.length !== b.length) return false
-  let diff = 0
-  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
-  return diff === 0
+function sha256Bytes(value) {
+  if (typeof value !== 'string' || !CHALLENGE_PATTERN.test(value)) return null
+  const bytes = Buffer.from(value, 'base64url')
+  return bytes.length === 32 && bytes.toString('base64url') === value ? bytes : null
 }
 
 const sha256hex = text => crypto.createHash('sha256').update(text, 'utf8').digest('hex')
@@ -247,7 +263,7 @@ export function createAuthGate(env = {}, options = {}) {
   const stateKey = crypto.createHash('sha256').update(`ofm-eac-auth-state\0${keyMaterial}`, 'utf8').digest()
 
   /** @type {{version: number, users: Record<string, object>, pending: Record<string, object>}} */
-  let store = { version: STORE_VERSION, users: {}, pending: {}, tickets: {}, callbacks: {} }
+  let store = { version: STORE_VERSION, users: {}, pending: {}, tickets: {}, callbacks: {}, bindings: {} }
   /** token sha256 → github id; rebuilt on load and on every mutation. */
   let tokenIndex = new Map()
   // A single process owns the store. Flights are shared by refresh-token hash;
@@ -281,7 +297,7 @@ export function createAuthGate(env = {}, options = {}) {
       if (!isRecord(user)) return false
       if (user.tokens !== undefined && (!isRecord(user.tokens) || !Object.values(user.tokens).every(isRecord))) return false
     }
-    for (const section of ['pending', 'tickets', 'callbacks']) {
+    for (const section of ['pending', 'tickets', 'callbacks', 'bindings']) {
       if (parsed[section] === undefined) continue // Legacy files omit these.
       if (!isRecord(parsed[section])) return false
       for (const row of Object.values(parsed[section])) {
@@ -295,7 +311,7 @@ export function createAuthGate(env = {}, options = {}) {
     try {
       const parsed = JSON.parse(fs.readFileSync(storePath, 'utf8'))
       if (!validStore(parsed)) throw new Error('invalid user store structure')
-      store = { version: STORE_VERSION, users: parsed.users, pending: parsed.pending ?? {}, tickets: parsed.tickets ?? {}, callbacks: parsed.callbacks ?? {} }
+      store = { version: STORE_VERSION, users: parsed.users, pending: parsed.pending ?? {}, tickets: parsed.tickets ?? {}, callbacks: parsed.callbacks ?? {}, bindings: parsed.bindings ?? {} }
     } catch (error) {
       // Only a missing file is a normal first boot. Never replace unreadable,
       // malformed, or structurally corrupt input with an empty database.
@@ -385,9 +401,10 @@ export function createAuthGate(env = {}, options = {}) {
 
   function verifyState(text) {
     const [body, mac] = String(text ?? '').split('.')
-    if (!body || !mac) return null
-    const expected = crypto.createHmac('sha256', stateKey).update(body).digest('base64url')
-    if (!timingSafeEqual(mac, expected)) return null
+    const bytes = sha256Bytes(mac)
+    if (!body || bytes === null) return null
+    const expected = crypto.createHmac('sha256', stateKey).update(body).digest()
+    if (!crypto.timingSafeEqual(bytes, expected)) return null
     try {
       const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'))
       if (typeof payload?.exp !== 'number' || payload.exp < now()) return null
@@ -793,7 +810,7 @@ export function createAuthGate(env = {}, options = {}) {
   function sweepPending(persist = true) {
     const t = now()
     let dropped = false
-    for (const section of [store.pending, store.tickets, store.callbacks]) {
+    for (const section of [store.pending, store.tickets, store.callbacks, store.bindings]) {
       for (const [id, entry] of Object.entries(section)) {
         if (entry.exp < t) { delete section[id]; dropped = true }
       }
@@ -809,11 +826,37 @@ export function createAuthGate(env = {}, options = {}) {
    * response dies mid-flight (origin restart, proxy reset) is retried by the
    * plugin's existing loop instead of stranding a completed login.
    */
-  function rememberPending(link, entry) {
+  function rememberPending(link, binding, entry) {
     sweepPending(false)
+    if (binding.required) store.bindings[link] = binding
     const { token, ...rest } = entry
-    store.pending[link] = { ...rest, ...(token === undefined ? {} : { token: encryptGh(token) }), exp: now() + PENDING_TTL_MS }
+    store.pending[link] = { ...rest, ...(token === undefined ? {} : { token: encryptGh(token) }),
+      binding, exp: loginDeadline(binding, PENDING_TTL_MS) }
     return save()
+  }
+
+  function loginDeadline(binding, ttl) {
+    return Math.min(now() + ttl, binding.exp ?? Infinity)
+  }
+
+  function bindingActive(link, binding) {
+    if (typeof link !== 'string' || !validLink(link) || !isRecord(binding)) return false
+    if (!BOUND_LINK_PATTERN.test(link)) return binding.required === false && binding.challenge === undefined && binding.exp === undefined
+    return binding.required === true && Number.isSafeInteger(binding.exp) && binding.exp > now()
+      && sha256Bytes(binding.challenge) !== null
+  }
+
+  function sameBinding(a, b) {
+    return a?.required === b?.required && a?.challenge === b?.challenge && a?.exp === b?.exp
+  }
+
+  /** Callers check transaction validity before testing proof. */
+  function verifierAccepted(binding, req) {
+    if (binding.required === false) return true
+    const verifier = req.headers['x-ofm-login-verifier']
+    if (typeof verifier !== 'string' || !VERIFIER_PATTERN.test(verifier)) return false
+    const challenge = sha256Bytes(binding.challenge)
+    return challenge !== null && crypto.timingSafeEqual(crypto.createHash('sha256').update(verifier, 'utf8').digest(), challenge)
   }
 
   function pendingEntry(link) {
@@ -831,8 +874,9 @@ export function createAuthGate(env = {}, options = {}) {
     return decryptGh(entry.token) ?? (typeof entry.token === 'string' && !entry.token.startsWith('v1.') ? entry.token : '')
   }
 
-  function grant(link, githubUser, ghToken) {
+  function grant(link, binding, githubUser, ghToken) {
     if (closed) throw new Error('authorization gate closed')
+    if (!bindingActive(link, binding)) throw new Error('login transaction expired')
     // Replace the row so an older in-flight recheck cannot overwrite this login.
     const previous = store.users[githubUser.id]
     const user = { ...(previous ?? { created: now(), tokens: {} }), tokens: { ...(previous?.tokens ?? {}) } }
@@ -844,7 +888,7 @@ export function createAuthGate(env = {}, options = {}) {
     user.lastCheckError = null
     delete user.revokedReason
     const token = mintToken(githubUser.id, user)
-    if (!rememberPending(link, { status: 'ok', token, login: githubUser.login, avatar: githubUser.avatar })) throw new Error('authorization storage unavailable')
+    if (!rememberPending(link, binding, { status: 'ok', token, login: githubUser.login, avatar: githubUser.avatar })) throw new Error('authorization storage unavailable')
     return token
   }
 
@@ -866,7 +910,7 @@ export function createAuthGate(env = {}, options = {}) {
   }
 
   async function finishCallback(record, code, redirectUri) {
-    const { link } = record
+    const { link, binding } = record
     let stage = 'exchange'
     try {
       if (dirty && !save()) throw new Error('storage unavailable')
@@ -905,6 +949,7 @@ export function createAuthGate(env = {}, options = {}) {
       if (verdict.retryAt) throw new OAuthDeferred(verdict.retryAt)
       if (verdict.error) throw Object.assign(new Error('star check failed'), { upstreamStatus: verdict.upstreamStatus })
       if (closed) return restartPage
+      if (!bindingActive(link, binding)) return { ...restartPage, status: 400 }
       stage = 'storage'
       const fields = record.credentials
       delete record.credentials
@@ -912,12 +957,13 @@ export function createAuthGate(env = {}, options = {}) {
       if (!verdict.starred) {
         const ticket = crypto.randomBytes(24).toString('base64url')
         record.ticket = encryptGh(ticket)
-        store.tickets[sha256hex(ticket)] = { link, login: user.login, ...fields, githubId: user.id, avatar: user.avatar, exp: now() + TICKET_TTL_MS }
-        if (!rememberPending(link, { status: 'unstarred', login: user.login })) throw new Error('storage unavailable')
+        store.tickets[sha256hex(ticket)] = { link, login: user.login, ...fields, githubId: user.id, avatar: user.avatar,
+          binding, exp: loginDeadline(binding, TICKET_TTL_MS) }
+        if (!rememberPending(link, binding, { status: 'unstarred', login: user.login })) throw new Error('storage unavailable')
         return starPage(ticket, user.login)
       }
       record.done = true
-      grant(link, user, fields)
+      grant(link, binding, user, fields)
       return completedPage
     } catch (error) {
       const deferred = error instanceof OAuthDeferred
@@ -928,7 +974,7 @@ export function createAuthGate(env = {}, options = {}) {
         delete record.credentials
         delete record.user
         // Let the host's next poll retire this link so a fresh login is available.
-        if (store.pending[link]?.status === 'waiting') delete store.pending[link]
+        if (store.pending[link]?.status === 'waiting' && sameBinding(store.pending[link].binding, binding)) delete store.pending[link]
       }
       if (!closed) save()
       const safeReasons = ['bad_verification_code', 'incorrect_client_credentials', 'redirect_uri_mismatch', 'user_lookup_failed']
@@ -954,13 +1000,15 @@ export function createAuthGate(env = {}, options = {}) {
 
     if (req.method === 'GET' && route === '/auth/poll') {
       const link = url.searchParams.get('link') ?? ''
-      if (!LINK_PATTERN.test(link)) return json(res, 400, { error: { message: 'bad link code' } }), true
+      if (!validLink(link)) return json(res, 400, { error: { message: 'bad link code' } }), true
       if (dirty && !save()) return json(res, 503, { error: { message: 'authorization storage unavailable' } }), true
       const entry = pendingEntry(link)
       // Unknown or swept: the link was never opened, or its window has passed.
       // Telling the plugin apart from "not finished yet" lets it stop polling
       // instead of waiting out its full timeout on a dead link.
-      if (entry === undefined) return json(res, 200, { status: 'expired' }), true
+      if (entry === undefined || !bindingActive(link, entry.binding)) return json(res, 200, { status: 'expired' }), true
+      if (!verifierAccepted(entry.binding, req)) return json(res, 403, { error: { message: 'login verifier required' } }), true
+      if (entry.binding.required) res.setHeader(BINDING_HEADER, BINDING_SCHEME)
       if (entry.status === 'waiting') return json(res, 200, { status: 'pending' }), true
       if (entry.status === 'unstarred') return json(res, 200, { status: 'unstarred', login: entry.login, repo: starRepo }), true
       const token = pendingToken(entry)
@@ -978,15 +1026,26 @@ export function createAuthGate(env = {}, options = {}) {
 
     if (req.method === 'POST' && route === '/auth/ack') {
       const link = url.searchParams.get('link') ?? ''
-      if (!LINK_PATTERN.test(link)) return json(res, 400, { error: { message: 'bad link code' } }), true
+      if (!validLink(link)) return json(res, 400, { error: { message: 'bad link code' } }), true
+      if (dirty && !save()) return json(res, 503, { error: { message: 'authorization storage unavailable' } }), true
       const token = String(req.headers['x-ofm-user'] ?? '')
       const found = lookup(token)
       const entry = pendingEntry(link)
-      if (found === null || found.user.starred !== true || (entry !== undefined && pendingToken(entry) !== token)) {
+      const binding = entry === undefined ? store.bindings[link] : entry.binding
+      const needsProof = entry !== undefined || BOUND_LINK_PATTERN.test(link)
+      if (found === null || found.user.starred !== true || (entry !== undefined && pendingToken(entry) !== token)
+        || (needsProof && (!bindingActive(link, binding) || !verifierAccepted(binding, req)))) {
         return json(res, 401, { error: { message: 'invalid delivery confirmation' } }), true
       }
       // Idempotent after the matching delivery has already been removed.
-      if (entry !== undefined) { delete store.pending[link]; save() }
+      if (entry !== undefined) {
+        if (binding.required) store.bindings[link] = binding
+        delete store.pending[link]
+        if (!save()) {
+          store.pending[link] = entry
+          return json(res, 503, { error: { message: 'authorization storage unavailable' } }), true
+        }
+      }
       return json(res, 200, { ok: true }), true
     }
 
@@ -1019,22 +1078,33 @@ export function createAuthGate(env = {}, options = {}) {
           `<p>服务器尚未配置 GitHub OAuth（GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET），请稍后再试或联系维护者。</p>`), true
       }
       const link = url.searchParams.get('link') ?? ''
-      if (!LINK_PATTERN.test(link)) return page(res, 400, '链接无效', '<p>登录链接缺少或格式不正确，请回到插件设置页重新发起登录。</p>'), true
-      // Open the collectable window now: the plugin polls from the moment it
-      // opens the browser, and an unknown link must be distinguishable from
-      // "callback not there yet".
-      // Host pre-registers this link before opening the browser. Reopening the
-      // URL must not erase a completed callback or extend the pending window.
-      if ((dirty && !save()) || (pendingEntry(link) === undefined && !rememberPending(link, { status: 'waiting' }))) {
-        return page(res, 503, '登录服务暂时不可用', '<p>请稍后从插件重新发起登录。</p>'), true
+      if (!validLink(link)) return page(res, 400, '链接无效', '<p>登录链接缺少或格式不正确，请回到插件设置页重新发起登录。</p>'), true
+      // Live rows carry their own binding. The index also remembers the
+      // original challenge when a browser URL is reopened after delivery.
+      const challenge = req.headers['x-ofm-login-challenge']
+      const bound = BOUND_LINK_PATTERN.test(link)
+      if (challenge !== undefined && (!bound || sha256Bytes(challenge) === null)) {
+        return page(res, 400, '链接无效', '<p>登录校验参数格式不正确，请回到插件设置页重新发起登录。</p>'), true
       }
-      const state = signState({ link, exp: now() + STATE_TTL_MS })
+      const pending = pendingEntry(link)
+      let binding = pending === undefined ? store.bindings[link] : pending.binding
+      if (pending === undefined && binding === undefined) {
+        if (!bound) binding = LEGACY_BINDING
+        else if (challenge !== undefined) binding = { required: true, challenge, exp: now() + BINDING_TTL_MS }
+      }
+      if (!bindingActive(link, binding)) return page(res, 400, restartPage.title, restartPage.body), true
+      const ready = pending === undefined ? rememberPending(link, binding, { status: 'waiting' }) : !dirty || save()
+      if (!ready) return page(res, 503, '登录服务暂时不可用', '<p>请稍后从插件重新发起登录。</p>'), true
+      // OAuth state is visible to the browser. Sign the protocol and deadline
+      // while keeping the challenge on the gateway.
+      const state = signState({ link, bindingExpiresAt: binding.exp ?? null, exp: loginDeadline(binding, STATE_TTL_MS) })
       const authorize = new URL(GITHUB_AUTHORIZE)
       authorize.searchParams.set('client_id', clientId)
       authorize.searchParams.set('redirect_uri', callbackUrl(req))
       authorize.searchParams.set('scope', 'read:user offline_access')
       authorize.searchParams.set('state', state)
-      res.writeHead(302, { location: authorize.toString(), 'cache-control': 'no-store' })
+      res.writeHead(302, { location: authorize.toString(), 'cache-control': 'no-store',
+        ...(binding.required && challenge === binding.challenge ? { [BINDING_HEADER]: BINDING_SCHEME } : {}) })
       return res.end(), true
     }
 
@@ -1045,11 +1115,16 @@ export function createAuthGate(env = {}, options = {}) {
         return page(res, 400, '授权已过期', '<p>这次登录请求已过期或校验失败，请回到插件设置页重新发起登录。</p>'), true
       }
       const link = String(state.link ?? '')
-      if (!LINK_PATTERN.test(link)) return page(res, 400, '链接无效', '<p>登录链接格式不正确，请重新发起登录。</p>'), true
+      if (!validLink(link)) return page(res, 400, '链接无效', '<p>登录链接格式不正确，请重新发起登录。</p>'), true
       const key = sha256hex(code)
       let record = store.callbacks[key]
       if (record && record.link !== link) return page(res, 400, restartPage.title, restartPage.body), true
       const pending = pendingEntry(link)
+      const binding = record === undefined ? pending?.binding : record.binding
+      if (!bindingActive(link, binding) || state.bindingExpiresAt !== (binding.exp ?? null)
+        || (record && pending && !sameBinding(pending.binding, binding))) {
+        return page(res, 400, restartPage.title, restartPage.body), true
+      }
       if (!record && pending?.status === 'ok') return page(res, completedPage.status, completedPage.title, completedPage.body), true
       if (!record && (pending?.status !== 'waiting' || (pending.callbackKey && pending.callbackKey !== key))) {
         return page(res, 400, '请重新发起登录', restartPage.body), true
@@ -1060,7 +1135,7 @@ export function createAuthGate(env = {}, options = {}) {
         if (callbackFlights.size >= 256) return page(res, 503, '登录请求较多', '<p>请稍后重试。</p>', { 'retry-after': '30' }), true
         if (!record) {
           pending.callbackKey = key
-          record = { link, ref: reference(), exp: state.exp }
+          record = { link, binding, ref: reference(), exp: state.exp }
           store.callbacks[key] = record
         }
         const result = finishCallback(record, code, callbackUrl(req))
@@ -1079,11 +1154,11 @@ export function createAuthGate(env = {}, options = {}) {
     if (req.method === 'GET' && route === '/auth/github/recheck') {
       const ticketId = sha256hex(url.searchParams.get('t') ?? '')
       const ticket = store.tickets[ticketId]
-      if (ticket === undefined || ticket.exp < now()) {
+      if (ticket === undefined || ticket.exp < now() || !bindingActive(ticket.link, ticket.binding)) {
         return page(res, 400, '检查链接已过期', '<p>请回到插件设置页重新发起登录。</p>'), true
       }
       return void (async () => {
-        const isCurrent = () => store.tickets[ticketId] === ticket && ticket.exp >= now()
+        const isCurrent = () => store.tickets[ticketId] === ticket && ticket.exp >= now() && bindingActive(ticket.link, ticket.binding)
         const verdict = await starSingleFlight(ticket, isCurrent)
         if (closed || !isCurrent() || verdict.cancelled) return page(res, 400, '检查链接已过期', '<p>请回到插件设置页重新发起登录。</p>')
         if (verdict.fatal) {
@@ -1108,7 +1183,7 @@ export function createAuthGate(env = {}, options = {}) {
              <a class="btn alt" href="${prefix}/auth/github/recheck?t=${url.searchParams.get('t')}">再检查一次</a>`)
         }
         delete store.tickets[ticketId]
-        grant(ticket.link, { id: ticket.githubId, login: ticket.login, avatar: ticket.avatar }, { ghToken: ticket.ghToken, ghRefreshToken: ticket.ghRefreshToken, ghExpiresAt: ticket.ghExpiresAt, ghRefreshExpiresAt: ticket.ghRefreshExpiresAt, oauthInvalid: false, oauthRetryAt: 0 })
+        grant(ticket.link, ticket.binding, { id: ticket.githubId, login: ticket.login, avatar: ticket.avatar }, { ghToken: ticket.ghToken, ghRefreshToken: ticket.ghRefreshToken, ghExpiresAt: ticket.ghExpiresAt, ghRefreshExpiresAt: ticket.ghRefreshExpiresAt, oauthInvalid: false, oauthRetryAt: 0 })
         return page(res, 200, '✅ 已确认 Star，授权成功',
           `<p>账号 <code>${escapeHtml(ticket.login)}</code> 已 star 仓库，插件会在几秒内自动完成授权，可以关闭这个页面了。</p>`)
       })().catch(() => page(res, 503, '授权失败', '<p>授权服务暂时不可用，请稍后再试。</p>')), true

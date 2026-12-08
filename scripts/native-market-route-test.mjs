@@ -35,7 +35,7 @@ function fakeCandidate({ applied = [] } = {}) {
     dispatch: async ({ method, params }) => {
       calls.push({ method, params })
       if (method === 'packages.status') {
-        return { enabled: true, revision: installed.length, packages: installed.map(row => ({ id: row.id, version: row.version, enabled: true })) }
+        return { enabled: true, revision: installed.length, packages: installed.map(row => ({ id: row.id, version: row.version, enabled: row.enabled ?? true })) }
       }
       if (method === 'packages.plan') {
         // The digest the market published must reach the plan verbatim: it is
@@ -60,7 +60,8 @@ function fakeCandidate({ applied = [] } = {}) {
       }
       if (method === 'packages.enable' || method === 'packages.disable') {
         const enabled = method === 'packages.enable'
-        return { enabled: true, revision: installed.length, packages: installed.map(row => ({ id: row.id, version: row.version, enabled })) }
+        for (const row of installed) if (row.id === params.id) row.enabled = enabled
+        return { enabled: true, revision: installed.length, packages: installed.map(row => ({ ...row })) }
       }
       throw Object.assign(new Error('unexpected method'), { code: 'CANDIDATE_METHOD_NOT_READY' })
     },
@@ -70,32 +71,39 @@ function fakeCandidate({ applied = [] } = {}) {
 /** Minimal extension runtime: one native row and one legacy row in the market. */
 function fakeExtensions({ installed = [] } = {}) {
   const installs = []
+  const legacyRow = { id: LEGACY_ID, version: '2.0.0', versions: [] }
+  const registry = {
+    generatedAt: '2026-01-01T00:00:00.000Z',
+    plugins: [
+      { id: NATIVE_ID, version: '1.0.0', nativeArtifact: { format: 'ofm-artifact/1' }, artifactDigest: NATIVE_DIGEST, versions: [] },
+      legacyRow,
+    ],
+  }
+  const requireLegacy = id => {
+    if (!installed.some(row => row.id === id)) throw new Error(`extension "${id}" is not installed`)
+  }
   return {
     installs,
-    registryStatusSoon: async () => ({
-      registry: {
-        generatedAt: '2026-01-01T00:00:00.000Z',
-        plugins: [
-          { id: NATIVE_ID, version: '1.0.0', nativeArtifact: { format: 'ofm-artifact/1' }, artifactDigest: NATIVE_DIGEST, versions: [] },
-          { id: LEGACY_ID, version: '2.0.0', versions: [] },
-        ],
-      },
-      error: '',
-    }),
-    registryView: () => ({
-      generatedAt: '2026-01-01T00:00:00.000Z',
-      plugins: [
-        { id: NATIVE_ID, version: '1.0.0', nativeArtifact: { format: 'ofm-artifact/1' }, artifactDigest: NATIVE_DIGEST, versions: [] },
-        { id: LEGACY_ID, version: '2.0.0', versions: [] },
-      ],
-    }),
+    registryStatusSoon: async () => ({ registry, error: '' }),
+    registryView: () => registry,
+    refreshRegistry: async ({ force }) => {
+      assert.equal(force, true)
+      // The native mirrors stopped answering. The legacy mirror also carries
+      // an older row with this ID, but the package is installed in the store.
+      registry.plugins = [legacyRow, { id: NATIVE_ID, version: '0.9.0', versions: [] }]
+    },
+    hasLegacyInstallation: id => installed.some(row => row.id === id),
     listInstalled: () => installed,
     updatesAvailable: () => [],
     registryMeta: () => ({}),
     auditTail: () => [],
     install: async (id, options) => { installs.push({ id, options }); return { id, version: '2.0.0', enabled: true, state: 'running' } },
-    uninstall: async id => { installs.push({ id, uninstall: true }) },
-    setEnabled: async (id, enabled) => { installs.push({ id, enabled }); return { id, version: '1.0.0', enabled, state: enabled ? 'running' : 'stopped' } },
+    uninstall: async id => { requireLegacy(id); installs.push({ id, uninstall: true }) },
+    setEnabled: async (id, enabled) => {
+      requireLegacy(id)
+      installs.push({ id, enabled })
+      return { id, version: '1.0.0', enabled, state: enabled ? 'running' : 'stopped' }
+    },
   }
 }
 
@@ -209,7 +217,7 @@ await check('a native market row uninstalls through the store', async () => {
   assert.equal(answer.body.nativeUninstall, true)
   assert.equal(answer.body.removed, true)
   assert.equal(extensions.installs.length, 0, 'the VM installer must not be asked to remove a store package')
-  assert.deepEqual(candidate.calls.map(call => call.method), ['packages.uninstall'])
+  assert.deepEqual(candidate.calls.map(call => call.method), ['packages.status', 'packages.uninstall'])
 })
 
 await check('a native market row toggles through the store', async () => {
@@ -222,7 +230,52 @@ await check('a native market row toggles through the store', async () => {
   assert.equal(answer.body.nativeToggle, true)
   assert.equal(answer.body.record.enabled, false)
   assert.equal(extensions.installs.length, 0, 'the VM lock has never heard of a store package')
-  assert.deepEqual(candidate.calls.map(call => call.method), ['packages.disable'])
+  assert.deepEqual(candidate.calls.map(call => call.method), ['packages.status', 'packages.disable'])
+})
+
+await check('an installed native package can be disabled and removed after the plugin market falls back', async () => {
+  const candidate = fakeCandidate()
+  const extensions = fakeExtensions()
+  const handler = createApiRoutes({ settings: { get: () => ({}) }, extensions, nativeCandidate: Promise.resolve(candidate) })
+  const route = '/api/our-free-model/extensions'
+  const post = (suffix, body) => request(handler, { method: 'POST', path: route + suffix, body })
+  const market = async () => (await request(handler, { path: route })).body
+
+  const install = await post('/install', { id: NATIVE_ID })
+  assert.equal(install.body.nativeInstall, true)
+  const fallback = await post('/registry/refresh', {})
+  assert.equal(fallback.status, 200)
+  assert.equal(fallback.body.registry.plugins.some(row => row.nativeArtifact !== undefined), false)
+  assert.equal(fallback.body.registry.plugins.find(row => row.id === NATIVE_ID)?.version, '0.9.0')
+  assert.equal((await market()).native.packages.find(row => row.id === NATIVE_ID)?.enabled, true)
+
+  const toggle = await post('/toggle', { id: NATIVE_ID, enabled: false })
+  const disabled = (await market()).native.packages.find(row => row.id === NATIVE_ID)
+  const uninstall = await post('/uninstall', { id: NATIVE_ID })
+  const removed = !(await market()).native.packages.some(row => row.id === NATIVE_ID)
+  const outcome = {
+    toggleStatus: toggle.status, nativeToggle: toggle.body.nativeToggle, storeEnabled: disabled?.enabled,
+    uninstallStatus: uninstall.status, nativeUninstall: uninstall.body.nativeUninstall, removed,
+  }
+  console.log(`  plugin fallback: ${JSON.stringify(outcome)}`)
+  assert.deepEqual(outcome, {
+    toggleStatus: 200, nativeToggle: true, storeEnabled: false, uninstallStatus: 200, nativeUninstall: true, removed: true,
+  })
+  assert.deepEqual(extensions.installs, [])
+})
+
+await check('when both stores have the same ID the visible legacy card acts on its own record', async () => {
+  const candidate = fakeCandidate()
+  candidate.installed.push({ id: NATIVE_ID, version: '1.0.0', enabled: true })
+  const extensions = fakeExtensions({ installed: [{ id: NATIVE_ID, version: '0.9.0' }] })
+  const handler = createApiRoutes({ settings: { get: () => ({}) }, extensions, nativeCandidate: Promise.resolve(candidate) })
+  const route = '/api/our-free-model/extensions'
+  const toggle = await request(handler, { method: 'POST', path: route + '/toggle', body: { id: NATIVE_ID, enabled: false } })
+  const uninstall = await request(handler, { method: 'POST', path: route + '/uninstall', body: { id: NATIVE_ID } })
+  assert.equal(toggle.status, 200)
+  assert.equal(uninstall.status, 200)
+  assert.deepEqual(extensions.installs, [{ id: NATIVE_ID, enabled: false }, { id: NATIVE_ID, uninstall: true }])
+  assert.deepEqual(candidate.installed, [{ id: NATIVE_ID, version: '1.0.0', enabled: true }])
 })
 
 if (failures.length > 0) {
