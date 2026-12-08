@@ -111,7 +111,12 @@ export async function verifyChannelModelActions() {
 
   // #123：一键只保留免费模型；无免费或全免费时不出现按钮。
   fail = false
-  rows = [{ id: 'free', isFree: true, disabled: true }, { id: 'paid', disabled: false }, { id: 'paid2', disabled: true }]
+  rows = [
+    { id: 'free', isFree: true, disabled: true },
+    { id: 'paid', disabled: false },
+    { id: 'paid2', disabled: true },
+    { id: 'unknown-dead', dead: true, disabled: false },
+  ]
   cells[2] = rows
   assert.equal(button('仅开启免费').props.disabled, false)
   calls.length = 0
@@ -121,7 +126,8 @@ export async function verifyChannelModelActions() {
     { method: 'model.setDisabledMany', payload: { provider: 'lobsterai', modelIds: ['free'], disabled: false } },
     { method: 'model.setDisabledMany', payload: { provider: 'lobsterai', modelIds: ['paid', 'paid2'], disabled: true } },
   ], '先开免费再关收费，中途失败也不会全部关掉')
-  assert.deepEqual(cells[2].map(row => row.disabled), [false, true, true])
+  assert.deepEqual(cells[2].map(row => row.disabled), [false, true, true, false],
+    '缺少价格信息的失效目录占位项不能被写入持久关闭列表')
   assert.equal(changed, 3)
   rows = [{ id: 'free', isFree: true, disabled: true }, { id: 'paid', disabled: false }]
   cells[2] = rows
@@ -136,4 +142,6 @@ export async function verifyChannelModelActions() {
   assert.equal(button('仅开启免费'), undefined, '没有免费模型时不显示')
   cells[2] = [{ id: 'free', isFree: true, disabled: false }]
   assert.equal(button('仅开启免费'), undefined, '全是免费模型时无需此按钮')
+  cells[2].push({ id: 'unknown-dead', dead: true, disabled: false })
+  assert.equal(button('仅开启免费'), undefined, '失效占位项不能单独触发免费筛选')
 }

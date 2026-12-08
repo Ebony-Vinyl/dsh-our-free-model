@@ -444,7 +444,11 @@
       // #123: keep only the free-quota models in the picker. Show the free set
       // first, so a failure halfway never leaves the channel with nothing shown.
       const freeModelIds = snapshotDate || !models ? [] : models.filter(model => model.isFree === true).map(model => model.id)
-      const paidModelIds = freeModelIds.length === 0 ? [] : models.filter(model => model.isFree !== true).map(model => model.id)
+      // The catalog may retain a dead model only by ID, without its free flag.
+      // Leave those rows alone so recovery still restores their prior visibility.
+      const paidModelIds = freeModelIds.length === 0 ? [] : models
+        .filter(model => model.isFree !== true && (model.dead !== true || model.isFree === false))
+        .map(model => model.id)
       const showFreeOnly = () => batchModels('models:free', async () => {
         try {
           await rpc('model.setDisabledMany', { provider: channel.id, modelIds: freeModelIds, disabled: false })
