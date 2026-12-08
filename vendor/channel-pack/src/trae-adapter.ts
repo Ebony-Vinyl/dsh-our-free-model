@@ -228,6 +228,7 @@ export interface TraeAdapterOptions {
   /** 动态拉取远端模型列表；失败时回退到 `product.fallbackModels`。 */
   fetchRemoteModels?: () => Promise<TraeRemoteModel[]>
   fetchImpl?: typeof fetch
+  logger?: { warn(message: string): void }
   /** 多账号池（用于限流时切换账号）。 */
   accountPool?: AccountPool
   /**
@@ -272,17 +273,23 @@ const TOOL_RESULT_IMAGE_TEXT = 'Attached image(s) from tool result:'
 const TRAE_MAX_REQUEST_BYTES = 28_000_000
 
 /** Final SOLO wire budget, shared by ordinary turns and compaction requests. */
-function serializeTraeRequestBody(body: Record<string, unknown>): string {
-  const original = JSON.stringify(body)
-  let bytes = Buffer.byteLength(original, 'utf8')
-  if (bytes <= TRAE_MAX_REQUEST_BYTES) return original
+function serializeTraeRequestBody(
+  body: Record<string, unknown>,
+  purpose: GenerateOptions['purpose'],
+  logger?: TraeAdapterOptions['logger'],
+): string {
+  let serialized = JSON.stringify(body)
+  const bytesBefore = Buffer.byteLength(serialized, 'utf8')
+  if (bytesBefore <= TRAE_MAX_REQUEST_BYTES) return serialized
 
+  let bytes = bytesBefore
+  let removedImages = 0
   const placeholder = { type: 'text', text: '[image omitted: TRAE request size limit]' }
   const placeholderBytes = Buffer.byteLength(JSON.stringify(placeholder), 'utf8')
   const messages = Array.isArray(body.messages) ? body.messages : []
   // Wire messages are in chronological order. Replacing the part in place keeps
   // the surrounding JSON delimiters and the assistant/tool message pairing.
-  for (const message of messages) {
+  trimImages: for (const message of messages) {
     const parts = message.content
     if (!Array.isArray(parts)) continue
     for (const [index, part] of parts.entries()) {
@@ -291,14 +298,24 @@ function serializeTraeRequestBody(body: Record<string, unknown>): string {
       const saved = Buffer.byteLength(JSON.stringify(part), 'utf8') - placeholderBytes
       if (saved <= 0) continue
       parts[index] = placeholder
+      removedImages++
       bytes -= saved
       if (bytes <= TRAE_MAX_REQUEST_BYTES) {
-        const trimmed = JSON.stringify(body)
-        bytes = Buffer.byteLength(trimmed, 'utf8')
-        if (bytes <= TRAE_MAX_REQUEST_BYTES) return trimmed
+        serialized = JSON.stringify(body)
+        bytes = Buffer.byteLength(serialized, 'utf8')
+        if (bytes <= TRAE_MAX_REQUEST_BYTES) break trimImages
       }
     }
   }
+
+  if (removedImages > 0) {
+    const requestPurpose = purpose === 'compaction' || purpose === 'session-title' ? purpose : 'generation'
+    logger?.warn?.(
+      `[channel-pack] TRAE 出站字节预算替换图片 purpose=${requestPurpose}`
+      + ` removed_images=${removedImages} bytes_before=${bytesBefore} bytes_after=${bytes}`,
+    )
+  }
+  if (bytes <= TRAE_MAX_REQUEST_BYTES) return serialized
 
   throw new LlmError(
     'trae: request exceeds the limit of 28,000,000 bytes. Shorten the text or tool output, '
@@ -1135,7 +1152,7 @@ export class TraeAdapter extends LlmAdapter {
     const bodyObj = transformToSOLOBody(openaiBody, undefined, this.channelFor(options.model))
 
     // #1055 用实际 SOLO JSON 的字节限额。文本历史仍由宿主压缩，出站这里只卸载图片。
-    const body = serializeTraeRequestBody(bodyObj)
+    const body = serializeTraeRequestBody(bodyObj, options.purpose, this.options.logger)
 
     // 4. 发送请求（401/403 时刷新一次凭据后重试）
     let response = await this.send(credential, body, options)
@@ -1917,7 +1934,18 @@ export class TraeAdapter extends LlmAdapter {
 }
 
 /**
- * ⚠️ TRAE **没有**本地历史闸门（2026-10-04 删除）。改动本文件前请先读完这段。
+ * ⚠️ 改动 TRAE 体积限制前请先读完这段。
+ *
+ * ## 出站总字节预算（#1055）
+ *
+ * #1055 实测正文 29.83 MB 成功、31.15 MB 返回 413。普通和摘要请求共用
+ * `serializeTraeRequestBody`，按最终 SOLO JSON 的 UTF-8 字节设置 28,000,000 字节上限。
+ * 超限时按从旧到新的顺序把内联图片替换为可见的文字占位，保留文本消息和工具调用配对，
+ * DSH 仍按自身的压缩点管理历史。每次发生替换记一条日志，只包含请求类型、图片张数
+ * 和裁剪前后的字节数。替换旧图会改变请求前缀，触发时上游前缀缓存可能失效。
+ * 图片用尽后仍超限的请求会在本地返回 413。
+ *
+ * ## 已删除的字符预算历史闸门（2026-10-04）
  *
  * 这里原先有一道「请求体字符预算」裁剪：超预算就从最早的非系统消息开始整轮丢弃
  * （`trimTraeHistory` + `resolveMaxHistoryChars` + `TRAE_MAX_CHARS_PER_TOKEN`，
@@ -1963,15 +1991,15 @@ export class TraeAdapter extends LlmAdapter {
  *   token、闸门是字符，只要内容的字符/token 足够高（系数 5 ⇒ 6.25），任何**有限**
  *   系数都会被绕过。系数 5 只是把触发条件推到实测值（中文 2.13、英文/代码 4.0）
  *   之外，而不是消灭它。
- * - 全仓库**只有 trae 有这条「静默丢历史」的路径**：其余 13 个 provider 把 DSH 的
+ * - 当时全仓库**只有 trae 有这条「静默丢历史」的路径**：其余 13 个 provider 把 DSH 的
  *   压缩点当唯一真相；唯一的另一类体积防护（`src/image-budget.ts`，13 家共用）
  *   作用在**单张图的编码字节**上，且压不下去时**抛 `UNSUPPORTED_CONTENT`**（可见），
  *   而不是悄悄丢消息。
  *
- * ⇒ 因此删掉它：**静默丢历史这一类缺陷在结构上消失**，trae 与其余 13 家同形，
- * 真正的限制只有一个 —— DSH 的压缩点。
+ * ⇒ 因此删掉了整轮丢弃历史的路径。现在 TRAE 的字节预算只以可见占位替换旧图片，
+ * DSH 的文本压缩点保持原样。
  *
- * ## 如果将来要加回来
+ * ## 如果将来要考虑重新裁剪文本历史
  *
  * 先做**实发探针**，不要抄常数、也不要按窗口折算：
  *
@@ -1981,7 +2009,7 @@ export class TraeAdapter extends LlmAdapter {
  *    真正的 **Max 档**（注入远端 `max_mode=true` 后的 1M 声明）与常规档 > 100 万
  *    字符**都还没探** —— 但闸门已删，这两点只在「想加回来」时才需要补；
  * 2. 若确实要设闸门，它**必须可观测**（记日志/上报），不能静默改语义；
- * 3. 判据与全部取证见 `AGENTS.md` 的「TRAE 历史闸门（已删除）」段。
+ * 3. 当前出站字节预算的实测依据和适用范围见 `docs/issue-1055-trae-auth-routing.md`。
  *
  * 失败落点（**已知可见**，不是静默）：一个上游事件都没收到会抛 `TRANSPORT`
  * （"upstream returned no events"，见本文件 `stream()` 的 `!sawAnyUpstreamEvent`

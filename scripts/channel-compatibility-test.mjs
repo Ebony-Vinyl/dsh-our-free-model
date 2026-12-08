@@ -265,8 +265,10 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
       }
       let sent
       let sendCount = 0
+      const trimLogs = []
       const trae = new TraeAdapter({
         credentialRef: 'FIXTURE', resolveCredential: async () => ({ ...credential, device_id: 'fixture' }),
+        logger: { warn: (...args) => trimLogs.push(args) },
         refresh: async () => {},
         fetchRemoteModels: async () => [{ id: 'fixture-vision', name: 'fixture', multimodal: true }],
         readImage: async ({ attachmentId }) => ({ data: images[attachmentId], mediaType: 'image/png' }),
@@ -285,6 +287,21 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
         { type: 'text', text: 'look' },
         { type: 'image_url', image_url: { url: pngPrefix + raw.toString('base64') } },
       ], 'a request below the budget preserves the original wire content')
+      assert.equal(trimLogs.length, 0, 'a request below the budget has no trim log')
+
+      const verifyTrimLog = (count, image, expectedPurpose) => {
+        assert.equal(trimLogs.length, count, 'each request that omits images emits one log')
+        const record = trimLogs[count - 1]
+        assert.equal(record.length, 1, 'the log has no extra payload arguments')
+        const counters = /^\[channel-pack\] TRAE 出站字节预算替换图片 purpose=(generation|compaction|session-title) removed_images=1 bytes_before=(\d+) bytes_after=(\d+)$/.exec(record[0])
+        assert.ok(counters, 'the log contains only the image count and byte totals, with no image data or user text')
+        const [, purpose, before, after] = counters
+        assert.equal(purpose, expectedPurpose, 'log purpose comes from the request contract')
+        const removed = { type: 'image_url', image_url: { url: pngPrefix + image.toString('base64') } }
+        const saved = Buffer.byteLength(JSON.stringify(removed), 'utf8') - Buffer.byteLength(JSON.stringify(notice), 'utf8')
+        assert.equal(Number(before) - Number(after), saved, 'log counts the exact bytes saved')
+        return Number(after)
+      }
 
       const messages = [
         { role: 'user', content: [{ type: 'text', text: 'older prompt' }, picture('old')] },
@@ -311,22 +328,30 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
 
       await collect(trae.stream({ ...input, messages, tools: [{ name: 'capture', parameters: {} }] }))
       assert.ok(verifySent().tools.length > 0)
+      assert.equal(verifyTrimLog(1, images.old, 'generation'), Buffer.byteLength(sent, 'utf8'))
 
       // A summary uses the same registered adapter and request entry as normal
       // generation, with a summary system prompt and no tool declarations.
       const prepared = await trae.prepareCall(input.provider, input.model)
       const summary = 'Summarize the earlier messages for context compaction.'
-      await collect(prepared.stream({ ...input, messages, system: summary }))
+      await collect(prepared.stream({ ...input, messages, system: summary, purpose: 'compaction' }))
       const summaryBody = verifySent()
       assert.deepEqual(summaryBody.messages[0].content, [{ type: 'text', text: summary }])
       assert.equal(summaryBody.tools?.length ?? 0, 0)
+      assert.equal(verifyTrimLog(2, images.old, 'compaction'), Buffer.byteLength(sent, 'utf8'))
 
       const previousSendCount = sendCount
-      await assert.rejects(collect(trae.stream({ ...input, messages: [text('user', '界'.repeat(9_333_334))] })),
+      const oversizedText = text('user', '界'.repeat(9_333_334))
+      const assertOversize = (messages, purpose) => assert.rejects(collect(trae.stream({ ...input, messages, purpose })),
         error => error.code === 'CLIENT' && error.status === 413 && /28,000,000 bytes.*Shorten/s.test(error.message),
         'over-budget text uses UTF-8 bytes and reports how to recover')
-      assert.equal(sendCount, previousSendCount, 'an oversized body with no images is rejected before upstream')
-      console.log('ok  #1055: exact wire byte budget preserves small requests, omits oldest images and protects compaction')
+      await assertOversize([oversizedText])
+      assert.equal(trimLogs.length, 2, 'an oversized body with no images has no trim log')
+      await assertOversize([{ ...oversizedText, content: [...oversizedText.content, picture('small')] }], 'fixture private purpose')
+      assert.ok(verifyTrimLog(3, raw, 'generation') > maxBytes, 'the log also reports bytes after an unsuccessful trim')
+      assert.equal(sendCount, previousSendCount, 'oversized text is rejected before upstream')
+      assert.equal(mountedTrae.options.logger, ctx.logger, 'the registered TRAE emits through the host logger')
+      console.log('ok  #1055: TRAE logs each image trim with counts and byte totals only, including compaction and local 413')
     }
 
     process.env.DSH_QODER_HEADERS_TIMEOUT_MS = '20'
