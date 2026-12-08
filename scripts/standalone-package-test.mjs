@@ -34,6 +34,9 @@ if (args.length === 1 && args[0] === '--sources-only') {
     console.log('ok 1 isolated CLI loads the complete package source graph')
     const serviceUrl = pathToFileURL(path.join(scratch, 'packages/standalone/service.mjs')).href
     const dataDir = path.join(scratch, 'isolated-data')
+    // Windows runs six real ACL PowerShell checks per start, twice: measured
+    // 2–5.3s/check, about 22s + 22s. Keep the child budget above that.
+    const serviceTimeoutMs = process.platform === 'win32' ? 300000 : 30000
     const result = execFileSync(process.execPath, ['--input-type=module', '-e', `
       import assert from 'node:assert/strict'
       import fs from 'node:fs'
@@ -78,7 +81,7 @@ if (args.length === 1 && args[0] === '--sources-only') {
         assert.equal(JSON.parse(fs.readFileSync(service.keyFile, 'utf8')).forwardKey, key)
         console.log('ok 2 isolated service starts, serves every UI chunk and locked native channels, enforces auth and restarts with its key')
       } finally { await service?.close() }
-    `], { cwd: os.tmpdir(), env, encoding: 'utf8', timeout: 30000 })
+    `], { cwd: os.tmpdir(), env, encoding: 'utf8', timeout: serviceTimeoutMs })
     process.stdout.write(result)
     console.log(`Source package verification passed: ${files.length} files; ZIP/runtime/permissions require macOS --package verification`)
   } finally {

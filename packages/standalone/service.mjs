@@ -19,6 +19,7 @@ import { createSubscriptions } from '../../src/subscriptions.js'
 import { createSubscriptionRuntime } from '../../src/subscription-completion.js'
 import { createMagpieEngine, findAgentCli } from '../../src/magpie-engine.js'
 import { createExtensionRuntime } from '../../src/extensions.js'
+import { resolveProductionMode } from '../../src/plugin-platform/production-config.mjs'
 import {
   CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
   createNativeProductModels, createUsageReadModel, createOptionalWorkbench, openMarketStats,
@@ -137,12 +138,39 @@ export async function startStandalone({
   // `auto` is an explicit opt-in for the sibling extension checkout. It keeps
   // the native product path independent from the optional Magpie workspace.
   let nativeDirectory = dataDir
-  if (nativeCandidate === 'auto' || (nativeCandidate === undefined && process.env.OFM_NATIVE_PRODUCTION === '1')) {
+  const productionMode = resolveProductionMode({ nativeCandidate, env: process.env })
+  // `auto` reads and verifies every built-in artifact before the store opens:
+  // seconds warm, minutes cold. Awaiting it here delayed the management
+  // listener itself, so the desktop window had no market page to say "starting"
+  // on. The candidate therefore resolves in the background and every consumer
+  // receives the promise, not the result.
+  let nativeCandidateOptions
+  let nativeCandidatePurpose
+  let explicitSnapshot
+  if (productionMode.enabled) {
     nativeDirectory = path.join(dataDir, 'native-product')
-    nativeCandidate = await createProductionNativeCandidate({ ...(process.env.OFM_EXTENSIONS_ROOT ? { extensionsRoot: process.env.OFM_EXTENSIONS_ROOT } : {}), ...(process.env.OFM_NATIVE_BUNDLE_ROOT ? { bundleRoot: process.env.OFM_NATIVE_BUNDLE_ROOT } : {}), dataDir: nativeDirectory, logger })
+    if (productionMode.candidateOptions.extensionsRoot !== undefined) {
+      // A source build carries a snapshot the extension runtime restores during
+      // construction, so this one cannot be handed over later.
+      nativeCandidate = await createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger })
+      explicitSnapshot = nativeCandidate.snapshot
+      nativeCandidateOptions = Promise.resolve(nativeCandidate)
+    } else {
+      nativeCandidateOptions = createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger })
+    }
+  } else if (nativeCandidate) {
+    if (nativeCandidate.purpose === 'product') nativeDirectory = path.join(dataDir, 'native-product')
+    explicitSnapshot = nativeCandidate.snapshot
+    nativeCandidateOptions = Promise.resolve(nativeCandidate)
   }
-  if (nativeCandidate?.purpose === 'product') nativeDirectory = path.join(dataDir, 'native-product')
-  if (nativeCandidate) prepareCandidateDirectory(nativeDirectory, nativeCandidate)
+  if (nativeCandidateOptions) {
+    nativeCandidateOptions = nativeCandidateOptions.then(options => {
+      nativeCandidatePurpose = options.purpose
+      if (options.purpose === 'product') nativeDirectory = path.join(dataDir, 'native-product')
+      prepareCandidateDirectory(nativeDirectory, options)
+      return { ...options, dataDir: nativeDirectory }
+    })
+  }
   if (port !== undefined && (!Number.isInteger(port) || port < 0 || port > 65535)) {
     throw new TypeError('port must be an integer between 0 and 65535')
   }
@@ -280,7 +308,6 @@ export async function startStandalone({
   }
   try {
     stores = createRuntimeStores({ dataDir, logger })
-    nativeCandidate?.bindUsageReadModel?.(createUsageReadModel({ stats: stores.stats, catalog: () => runtime?.catalog ?? [] }))
     marketStatsClient = await openMarketStats({ dataDir })
     const { settings } = stores
     const savedPort = settings.get().standalonePort
@@ -321,21 +348,42 @@ export async function startStandalone({
     // the sandboxed channel host, and the lane they contribute.
     extensions = createExtensionRuntime({
       dataDir, logger, hostVersion: VERSION,
-      ...(nativeCandidate ? { nativeHost: CANDIDATE_CAPABILITIES, nativeSnapshot: nativeCandidate.snapshot } : {}),
+      // A product candidate installs its built-ins through the store and carries
+      // no snapshot; only a source-built candidate still restores one.
+      ...(nativeCandidateOptions ? { nativeHost: CANDIDATE_CAPABILITIES, ...(explicitSnapshot ? { nativeSnapshot: explicitSnapshot } : {}) } : {}),
       onCatalogChanged: () => { try { runtime?.syncExtensionCatalog?.() } catch { /* boot ordering */ } },
     })
     extensionHookRuntime = extensions
     // Built-ins register through the same kernel a third-party plugin uses.
     for (const descriptor of builtinDescriptors()) extensions.registerBuiltin(descriptor)
-    if (nativeCandidate) {
-      nativeCandidateReady = openCandidateHost({ directory: nativeDirectory, options: nativeCandidate, extensions, ready: extensions.init(), hostVersion: VERSION })
-      const candidate = await nativeCandidateReady
-      if (nativeCandidate.purpose === 'product') {
-        nativeModels = createNativeProductModels({ candidate, snapshot: nativeCandidate.snapshot, stats: stores.stats, logger, onChanged: () => runtime?.syncAggregateCatalog?.() })
+    if (nativeCandidateOptions) {
+      nativeCandidateReady = nativeCandidateOptions.then(options => {
+        // Bound before the store opens: its provider surfaces read usage through
+        // this port from their first request.
+        options.bindUsageReadModel?.(createUsageReadModel({ stats: stores.stats, catalog: () => runtime?.catalog ?? [] }))
+        return openCandidateHost({ directory: options.dataDir, options, extensions, ready: extensions.init(), hostVersion: VERSION })
+      })
+      nativeCandidateReady.then(async candidate => {
+        if (nativeCandidatePurpose !== 'product' || stopped) return
+        // Scopes come from the live runtime: a store install or disable changes
+        // the provider set while the service is up.
+        nativeModels = createNativeProductModels({ candidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => runtime?.syncAggregateCatalog?.() })
         await nativeModels.refresh()
-      }
+      }).catch(error => logger.warn?.(`our-free-model standalone: native candidate unavailable (${error?.code ?? 'CANDIDATE_FAILED'})`))
     }
-    const combinedSubscriptionRuntime = combineSubscriptionRuntimes(nativeModels, magpieModels, subscriptionRuntime)
+    // The catalog may not have a native runtime yet; the delegation makes the
+    // combined subscription lane read it when it lands instead of capturing it
+    // undefined at boot.
+    const nativeSubscriptionRuntime = {
+      handles: id => nativeModels?.handles?.(id) === true,
+      catalog: () => nativeModels?.catalog?.() ?? [],
+      routingQuota: () => nativeModels?.routingQuota?.() ?? {},
+      complete: (request, onChunk) => {
+        if (!nativeModels) throw Object.assign(new Error('Native model not found'), { code: 'NOT_FOUND', statusCode: 404 })
+        return nativeModels.complete(request, onChunk)
+      },
+    }
+    const combinedSubscriptionRuntime = combineSubscriptionRuntimes(nativeSubscriptionRuntime, magpieModels, subscriptionRuntime)
     runtime = createModelRuntime({
       ...stores, logger, attributionUserAgent: `${PRODUCT}/${VERSION}`,
       sealedCredential: eac.credential,
@@ -523,7 +571,10 @@ export async function startStandalone({
         magpieModels?.close()
         nativeModels?.close()
         const engineClosing = magpieEngine?.close()
-        const nativeClosing = nativeCandidateReady?.then(candidate => candidate.close()).finally(() => nativeCandidate?.close?.())
+        const nativeClosing = nativeCandidateReady === undefined
+          ? Promise.resolve()
+          : nativeCandidateReady.then(candidate => candidate.close()).catch(() => {})
+            .then(() => nativeCandidateOptions.then(options => options.close?.())).catch(() => {})
         const extensionsClosing = Promise.resolve(nativeClosing).then(() => extensions?.dispose())
         runtime.dispose()
         closing = (async () => {
@@ -544,7 +595,7 @@ export async function startStandalone({
     await management?.dispose()
     nativeModels?.close()
     await nativeCandidateReady?.then(candidate => candidate.close()).catch(() => {})
-    await nativeCandidate?.close?.().catch(() => {})
+    await nativeCandidateOptions?.then(options => options.close?.()).catch(() => {})
     eac?.dispose()
     magpieModels?.close()
     await magpieEngine?.close()

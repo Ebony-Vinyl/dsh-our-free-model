@@ -1,5 +1,6 @@
 /** Offline regressions run inside channel-pack-test.mjs --source. */
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 const collect = async stream => { const chunks = []; for await (const chunk of stream) chunks.push(chunk); return chunks }
 const text = (role, value) => ({ role, content: [{ type: 'text', text: value }] })
@@ -188,6 +189,170 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
     assert.equal(narrowFields.prompt_max_tokens + narrowFields.max_tokens, 16000)
     assert.equal(narrowFields.max_tokens, 16000)
     console.log('ok  #1055: TRAE embedded 413/EntryTooBig never rotate; 200K budgets reach metadata and wire')
+
+    // #1055: TRAE projects request images like the other body-limited lanes,
+    // through the mounted bridge down to the fetched body.
+    const mountedTrae = adapters.get('trae')
+    assert.equal(typeof mountedTrae.options.readImageRequest, 'function', 'mounted TRAE bridges ctx.attachments.readImageRequest')
+    assert.equal(await mountedTrae.options.readImageRequest({ attachmentId: 'x', width: 1, height: 1 },
+      { width: 1, height: 1, maxBytes: 1 }), undefined, 'the bridge degrades to undefined without the attachment service')
+    // The codec belongs to the host; return real, pre-projected files from
+    // its mock to validate the actual bridge and adapter wire format offline.
+    const fixture = name => readFileSync(new URL(`./fixtures/trae-images/${name}`, import.meta.url))
+    const raw = fixture('opaque.png')
+    const variants = [
+      { id: 'opaque', data: fixture('opaque-543x1177.jpg'), mediaType: 'image/jpeg', original: raw },
+      { id: 'alpha', data: fixture('alpha-543x1177.webp'), mediaType: 'image/webp', original: fixture('alpha.png') },
+    ]
+    const imageMessage = attachment => ({ role: 'user', content: [{ type: 'text', text: 'look' }, { type: 'image', attachment }] })
+    const shot = imageMessage({ attachmentId: 'shot', mediaType: 'image/png', width: 1080, height: 2340 })
+    const sendImage = async (readImageRequest, message = shot, originalBytes = raw) => {
+      let body
+      const calls = { raw: 0, targets: [] }
+      const trae = new TraeAdapter({ credentialRef: 'FIXTURE',
+        resolveCredential: async () => ({ access_token: 'fixture', machine_id: 'fixture', device_id: 'fixture', uid: 'fixture', refresh_token: '' }), refresh: async () => {},
+        fetchRemoteModels: async () => [{ id: 'fixture-vision', name: 'fixture', multimodal: true }],
+        readImage: async () => { calls.raw++; return { data: originalBytes, mediaType: 'image/png' } },
+        ...(readImageRequest === undefined ? {} : {
+          readImageRequest: async (attachment, target) => { calls.targets.push(target); return readImageRequest(attachment, target) },
+        }),
+        fetchImpl: async (_url, init) => { body = init.body; return new Response('event: done\ndata: {"finish_reason":"stop"}\n\n') },
+      })
+      assert.deepEqual((await trae.resolveModel('trae', 'fixture-vision')).inputModalities, ['text', 'image'])
+      await collect(trae.stream({ provider: 'trae', model: 'fixture-vision', messages: [message] }))
+      return { body, ...calls }
+    }
+    const previousAttachments = ctx.get('attachments')
+    const target = { width: 543, height: 1177, maxBytes: 1024 * 1024 }
+    assert.ok(target.width * target.height <= 640_000)
+    try {
+      for (const { id, data, mediaType, original } of variants) {
+        const forwarded = []
+        ctx.provide('attachments', { readImageRequest: async (ref, target) => {
+          forwarded.push([ref.attachmentId, target])
+          return { data, attachment: { mediaType } }
+        } })
+        const message = imageMessage({ attachmentId: id, mediaType: 'image/png', width: 1080, height: 2340 })
+        const projected = await sendImage(mountedTrae.options.readImageRequest, message, original)
+        assert.deepEqual(projected.targets, [target], 'TRAE asks for a 640k px / 1 MiB version')
+        assert.deepEqual(forwarded, [[id, target]], 'mounted TRAE forwards to ctx.attachments.readImageRequest')
+        assert.equal(projected.raw, 0, 'the original bytes are never read when a projection exists')
+        assert.ok(projected.body.includes(`data:${mediaType};base64,${data.toString('base64')}`))
+        assert.equal(projected.body.includes(original.toString('base64')), false)
+      }
+    } finally { ctx.provide('attachments', previousAttachments) }
+    for (const fallback of [undefined, async () => undefined, async () => { throw new Error('projection failed') }]) {
+      const original = await sendImage(fallback)
+      assert.equal(original.raw, 1, 'old hosts and unavailable projections still send the original image')
+      assert.ok(original.body.includes(`data:image/png;base64,${Buffer.from(raw).toString('base64')}`))
+    }
+    // Without dimensions there is no budget: the original is sent.
+    const undimensioned = await sendImage(async () => { assert.fail('the host must not be asked for an undimensioned image') },
+      imageMessage({ attachmentId: 'legacy', mediaType: 'image/png' }))
+    assert.deepEqual(undimensioned.targets, [], 'no target is computed without width/height')
+    assert.equal(undimensioned.raw, 1)
+    assert.ok(undimensioned.body.includes(`data:image/png;base64,${Buffer.from(raw).toString('base64')}`))
+    console.log('ok  #1055: TRAE projects images to 640k px / 1 MiB through the mounted bridge; falls back to the original')
+
+    // Exercise the adapter's actual SOLO wire body with oversized originals,
+    // as on standalone hosts without an attachment projection API.
+    {
+      const maxBytes = 28_000_000
+      const pngPrefix = 'data:image/png;base64,'
+      const images = {
+        small: raw, old: Buffer.alloc(4_000_000, 1),
+        middle: Buffer.alloc(9_000_000, 2), newest: Buffer.alloc(9_000_000, 3),
+      }
+      let sent
+      let sendCount = 0
+      const trimLogs = []
+      const trae = new TraeAdapter({
+        credentialRef: 'FIXTURE', resolveCredential: async () => ({ ...credential, device_id: 'fixture' }),
+        logger: { warn: (...args) => trimLogs.push(args) },
+        refresh: async () => {},
+        fetchRemoteModels: async () => [{ id: 'fixture-vision', name: 'fixture', multimodal: true }],
+        readImage: async ({ attachmentId }) => ({ data: images[attachmentId], mediaType: 'image/png' }),
+        fetchImpl: async (_url, init) => {
+          sendCount++
+          sent = init.body
+          return new Response('event: done\ndata: {"finish_reason":"stop"}\n\n')
+        },
+      })
+      const input = { provider: 'trae', model: 'fixture-vision' }
+      const picture = attachmentId => ({ type: 'image', attachment: { attachmentId, mediaType: 'image/png' } })
+      const notice = { type: 'text', text: '[image omitted: TRAE request size limit]' }
+      const parts = body => body.messages.flatMap(message => message.content ?? [])
+      await collect(trae.stream({ ...input, messages: [imageMessage(picture('small').attachment)] }))
+      assert.deepEqual(parts(JSON.parse(sent)), [
+        { type: 'text', text: 'look' },
+        { type: 'image_url', image_url: { url: pngPrefix + raw.toString('base64') } },
+      ], 'a request below the budget preserves the original wire content')
+      assert.equal(trimLogs.length, 0, 'a request below the budget has no trim log')
+
+      const verifyTrimLog = (count, image, expectedPurpose) => {
+        assert.equal(trimLogs.length, count, 'each request that omits images emits one log')
+        const record = trimLogs[count - 1]
+        assert.equal(record.length, 1, 'the log has no extra payload arguments')
+        const counters = /^\[channel-pack\] TRAE 出站字节预算替换图片 purpose=(generation|compaction|session-title) removed_images=1 bytes_before=(\d+) bytes_after=(\d+)$/.exec(record[0])
+        assert.ok(counters, 'the log contains only the image count and byte totals, with no image data or user text')
+        const [, purpose, before, after] = counters
+        assert.equal(purpose, expectedPurpose, 'log purpose comes from the request contract')
+        const removed = { type: 'image_url', image_url: { url: pngPrefix + image.toString('base64') } }
+        const saved = Buffer.byteLength(JSON.stringify(removed), 'utf8') - Buffer.byteLength(JSON.stringify(notice), 'utf8')
+        assert.equal(Number(before) - Number(after), saved, 'log counts the exact bytes saved')
+        return Number(after)
+      }
+
+      const messages = [
+        { role: 'user', content: [{ type: 'text', text: 'older prompt' }, picture('old')] },
+        { role: 'assistant', content: [{ type: 'tool-call', id: 'capture-1', name: 'capture', arguments: '{}' }] },
+        { role: 'user', content: [{ type: 'tool-result', toolCallId: 'capture-1', content: [
+          { type: 'text', text: 'tool output' }, picture('middle'),
+        ] }] },
+        { role: 'user', content: [{ type: 'text', text: 'newest prompt' }, picture('newest')] },
+      ]
+      const verifySent = () => {
+        assert.ok(Buffer.byteLength(sent, 'utf8') <= maxBytes, '#1055: SOLO request must fit the total wire byte limit')
+        const body = JSON.parse(sent)
+        assert.equal(body.messages.findIndex(message => message.role === 'tool'),
+          1 + body.messages.findIndex(message => message.role === 'assistant'), 'tool pairing is preserved')
+        assert.equal(body.messages.find(message => message.role === 'tool').tool_call_id, 'capture-1')
+        const content = parts(body)
+        assert.equal(content.some(part => part.text === 'older prompt'), true)
+        assert.equal(content.some(part => part.text === 'newest prompt'), true)
+        assert.equal(content.filter(part => part.text === notice.text).length, 1)
+        assert.deepEqual(content.filter(part => part.type === 'image_url').map(part => part.image_url.url.slice(pngPrefix.length, pngPrefix.length + 4)),
+          ['AgIC', 'AwMD'], 'only the oldest image is omitted, including original images that never had projections')
+        return body
+      }
+
+      await collect(trae.stream({ ...input, messages, tools: [{ name: 'capture', parameters: {} }] }))
+      assert.ok(verifySent().tools.length > 0)
+      assert.equal(verifyTrimLog(1, images.old, 'generation'), Buffer.byteLength(sent, 'utf8'))
+
+      // A summary uses the same registered adapter and request entry as normal
+      // generation, with a summary system prompt and no tool declarations.
+      const prepared = await trae.prepareCall(input.provider, input.model)
+      const summary = 'Summarize the earlier messages for context compaction.'
+      await collect(prepared.stream({ ...input, messages, system: summary, purpose: 'compaction' }))
+      const summaryBody = verifySent()
+      assert.deepEqual(summaryBody.messages[0].content, [{ type: 'text', text: summary }])
+      assert.equal(summaryBody.tools?.length ?? 0, 0)
+      assert.equal(verifyTrimLog(2, images.old, 'compaction'), Buffer.byteLength(sent, 'utf8'))
+
+      const previousSendCount = sendCount
+      const oversizedText = text('user', '界'.repeat(9_333_334))
+      const assertOversize = (messages, purpose) => assert.rejects(collect(trae.stream({ ...input, messages, purpose })),
+        error => error.code === 'CLIENT' && error.status === 413 && /28,000,000 bytes.*Shorten/s.test(error.message),
+        'over-budget text uses UTF-8 bytes and reports how to recover')
+      await assertOversize([oversizedText])
+      assert.equal(trimLogs.length, 2, 'an oversized body with no images has no trim log')
+      await assertOversize([{ ...oversizedText, content: [...oversizedText.content, picture('small')] }], 'fixture private purpose')
+      assert.ok(verifyTrimLog(3, raw, 'generation') > maxBytes, 'the log also reports bytes after an unsuccessful trim')
+      assert.equal(sendCount, previousSendCount, 'oversized text is rejected before upstream')
+      assert.equal(mountedTrae.options.logger, ctx.logger, 'the registered TRAE emits through the host logger')
+      console.log('ok  #1055: TRAE logs each image trim with counts and byte totals only, including compaction and local 413')
+    }
 
     process.env.DSH_QODER_HEADERS_TIMEOUT_MS = '20'
     const make = fetchImpl => new QoderAdapter({ credentialRef: 'FIXTURE', resolveCredential: async () => credential,

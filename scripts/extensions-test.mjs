@@ -24,6 +24,8 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { Worker } from 'node:worker_threads'
+import { DEFAULT_REGISTRY_URL, OFFICIAL_REGISTRY_MIRRORS } from '../src/registry-locators.js'
+import { officialSources } from '../src/plugin-platform/sources/config.mjs'
 
 process.env.OUR_FREE_MODEL_FREE_TRANSPORT = 'node'
 
@@ -243,6 +245,43 @@ process.env.OFM_EXTENSIONS_REGISTRY = `http://127.0.0.1:${registryPort}/registry
 process.env.OFM_EXTENSIONS_PUBLIC_KEY = publicKeySpki
 process.env.OUR_FREE_MODEL_BASE = 'http://127.0.0.1:1'
 process.env.OUR_FREE_MODEL_KILO_BASE = 'http://127.0.0.1:2'
+
+console.log('=== 0. shared registry defaults preserve legacy environment overrides ===')
+{
+  const savedRepository = process.env.OFM_EXTENSIONS_REPO
+  const savedRegistry = process.env.OFM_EXTENSIONS_REGISTRY
+  try {
+    delete process.env.OFM_EXTENSIONS_REPO
+    delete process.env.OFM_EXTENSIONS_REGISTRY
+    const defaults = await import('../src/extensions.js?registry-locator-defaults')
+    const expected = [
+      'https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/registry.json',
+      'https://cdn.jsdelivr.net/gh/Ebony-Vinyl/ofm-extensions@main/registry.json',
+      'https://gcore.jsdelivr.net/gh/Ebony-Vinyl/ofm-extensions@main/registry.json',
+      'https://gh-proxy.com/https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/registry.json',
+    ]
+    check('legacy defaults retain the original registry.json mirror order', defaults.registrySources(), expected)
+    const official = officialSources()
+    const legacy = official.find(source => source.format === 'legacy')
+    const native = official.find(source => source.format === 'native')
+    check('legacy registry callers use the same default mirror list', defaults.registrySources(), legacy.mirrors.map(mirror => mirror.indexUrl))
+    check('native and legacy defaults share the same base list', native.mirrors.map(mirror => mirror.artifactBaseUrl.replace(/artifacts\/$/, '')), legacy.mirrors.map(mirror => mirror.artifactBaseUrl))
+    check('the shared default URL is the first legacy registry mirror', DEFAULT_REGISTRY_URL, expected[0])
+    check('shared locator records cannot be mutated', Object.isFrozen(OFFICIAL_REGISTRY_MIRRORS) && OFFICIAL_REGISTRY_MIRRORS.every(Object.isFrozen), true)
+    process.env.OFM_EXTENSIONS_REGISTRY = ''
+    check('an empty registry override retains the defaults', defaults.registrySources(), expected)
+    process.env.OFM_EXTENSIONS_REPO = 'fixture-owner/custom-registry'
+    const custom = await import('../src/extensions.js?registry-locator-repository')
+    check('the legacy repository override still applies to every mirror', custom.registrySources(), expected.map(url => url.replace('Ebony-Vinyl/ofm-extensions', 'fixture-owner/custom-registry')))
+    process.env.OFM_EXTENSIONS_REGISTRY = savedRegistry
+    check('an explicit registry override wins over the repository override', custom.registrySources(), [savedRegistry])
+    check('the registry override is read at call time', defaults.registrySources(), [savedRegistry])
+  } finally {
+    if (savedRepository === undefined) delete process.env.OFM_EXTENSIONS_REPO
+    else process.env.OFM_EXTENSIONS_REPO = savedRepository
+    process.env.OFM_EXTENSIONS_REGISTRY = savedRegistry
+  }
+}
 
 const { createExtensionRuntime, verifyRegistrySignature, parseRegistry, scanExtensionSource, parseExtensionManifest } = await import('../src/extensions.js')
 const { createRuntimeStores, createModelRuntime } = await import('../src/core/runtime.js')

@@ -577,6 +577,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   const trae = new TraeAuth(ctx)
   const traeAdapter = registerTraeLlm(ctx, {
     fetchImpl: network.fetch,
+    ...ctx.logger === undefined ? {} : { logger: ctx.logger },
     credentialRef: credentialRef(TRAE.defaultCredentialRef),
     resolveCredential: async (modelId?: string) => {
       // ⚠️ `modelId` 必须透传：限流是**按模型**记的（`modelRateLimits[model]`），
@@ -606,6 +607,8 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     // 图片字节桥接：TRAE 上游**支持图片**（见 Issue #IKHDKC 的实测记录），
     // 但模态按模型判定（远端 `display_config.multimodal`），故这里只负责读字节。
     readImage: makeReadImage(ctx),
+    // 图片缩放桥接，与其他按体积设限的渠道一致（#1055）。
+    readImageRequest: makeReadImageRequest(ctx),
     accountPool: pool,
     product: TRAE,
   })

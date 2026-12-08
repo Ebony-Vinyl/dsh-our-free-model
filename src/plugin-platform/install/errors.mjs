@@ -3,7 +3,16 @@ export class InstallError extends Error {
   toJSON() { return { code: this.code, message: this.message } }
 }
 export const fail = code => { throw new InstallError(code) }
-export const safeError = (error, fallback = 'INSTALL_FAILED') => new InstallError(error instanceof InstallError ? error.code : fallback)
+// The public code stays the contract, but a wrapped non-InstallError would
+// otherwise be lost entirely: every `INSTALL_FAILED` reads the same whether the
+// cause was a disk error, a bad digest or a bug. Keep the original on a
+// non-enumerable `cause` so `toJSON()` (and therefore the RPC boundary) is
+// unchanged while a caller holding the object can still see what happened.
+export const safeError = (error, fallback = 'INSTALL_FAILED') => {
+  const wrapped = new InstallError(error instanceof InstallError ? error.code : fallback)
+  if (!(error instanceof InstallError)) Object.defineProperty(wrapped, 'cause', { value: error, enumerable: false, configurable: true, writable: true })
+  return wrapped
+}
 export function checkAbort(signal) { if (signal?.aborted) fail('INSTALL_CANCELLED') }
 export function bounded(value, fallback = 60_000, maximum = 300_000) { const n = value ?? fallback; if (!Number.isSafeInteger(n) || n < 1 || n > maximum) fail('INSTALL_INVALID_INPUT'); return n }
 export function waitFor(promise, signal) {

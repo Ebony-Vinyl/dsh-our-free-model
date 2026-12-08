@@ -140,6 +140,15 @@ try {
   assert.equal(fixture.stats.get().logical.models['combo:accounts'].turns, 1)
   console.log('ok combo fails over before output, with one physical sample per candidate and one logical turn')
 
+  // Issue #747: the candidate that failed says why in its sample; the one that
+  // answered keeps the success shape it always had.
+  const [refusedSample, answeredSample] = fixture.stats.get().samples
+  assert.deepEqual([refusedSample.model, refusedSample.ok, refusedSample.code, refusedSample.detail],
+    [`account:${models[0].id}`, false, 'RATE_LIMIT', 'The provider rate limit was reached.'])
+  assert.equal(answeredSample.ok, true)
+  assert.deepEqual(['code', 'status', 'detail'].filter(key => Object.hasOwn(answeredSample, key)), [])
+  console.log('ok #747: an account-channel failure persists its classified code and fixed detail in the stats sample')
+
   const before = fixture.stats.get().requests
   server = await startForwardServer({ config: () => ({ host: '127.0.0.1', port: 0, enabled: true, key: 'fixture-key' }), modelRows: fixture.runtime.publicModelRows, complete: fixture.runtime.complete })
   const response = await fetch(`http://127.0.0.1:${server.port}/v1/chat/completions`, {
@@ -161,6 +170,9 @@ try {
   const failed = await collect(partial.runtime.adapter.stream(input()))
   assert.equal(calls, 1)
   assert.equal(failed.chunks.at(-1).reason.failure.code, 'STREAM_CUT')
+  assert.deepEqual(partial.stats.get().samples.map(row => [row.ok, row.code, row.detail, row.upstreamCode]),
+    [[false, 'STREAM_CUT', 'The stream ended before the answer was complete.', 'SERVER']],
+    'the sample preserves the upstream classification alongside the replay guard classification')
   assert.equal(partial.stats.get().logical.turns, 1)
   console.log('ok delivered output is never replayed or advanced to another provider')
 
@@ -187,6 +199,7 @@ try {
   await iterator.return()
   assert.equal(returnedAbort, true)
   assert.equal(early.stats.get().requests, 1)
+  assert.deepEqual(early.stats.get().samples.map(row => [row.ok, row.aborted, row.code]), [[false, true, 'ABORTED']])
   assert.equal(early.stats.get().logical.turns, 1)
   assert.equal(early.stats.get().logical.models['combo:accounts'].turns, 1)
   console.log('ok consumer return closes the child and records one physical request and logical turn')

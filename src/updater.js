@@ -28,7 +28,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { stableStringify } from './canonical-json.js'
 import { restrictPermissions } from './open-external.js'
+
+export { stableStringify }
 
 const REPO = 'Ebony-Vinyl/dsh-our-free-model'
 /** This package's own name, as a package manager records it in the profile. */
@@ -81,21 +84,6 @@ export const PINNED_MANIFEST_PUBLIC_KEY = 'MCowBQYDK2VwAyEAeLdSVwYFyazc2PIBC0oLs
 
 /** The manifest fields a signature covers, in canonical (sorted-key) JSON. */
 const SIGNED_FIELDS = ['version', 'base', 'publishedAt', 'notes', 'files', 'minSupported']
-
-/**
- * Deterministic JSON: sorted keys, no whitespace, `undefined` dropped (object
- * fields) or nulled (array slots) — the same rules JSON.stringify applies, plus
- * key order. Both signer and verifier reduce the manifest to this form, so the
- * signature is over meaning, not byte layout.
- */
-export function stableStringify(value) {
-  if (Array.isArray(value)) return `[${value.map(row => stableStringify(row ?? null)).join(',')}]`
-  if (value !== null && typeof value === 'object') {
-    const keys = Object.keys(value).filter(key => value[key] !== undefined).sort()
-    return `{${keys.map(key => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`
-  }
-  return JSON.stringify(value ?? null)
-}
 
 /** Reduce a manifest to exactly the fields a signature covers. */
 function signaturePayload(payload) {
@@ -151,6 +139,8 @@ const MAX_FILE_BYTES = 4 * 1024 * 1024
 const MAX_ENGINE_BYTES = 128 * 1024 * 1024
 export const MAX_FILES = 512
 const ENGINE_BINARY = /^vendor\/magpie\/bin\/magpie-(?:win32-(?:x64|arm64)\.exe|(?:linux|darwin)-(?:x64|arm64))$/
+// Windows can report these for a file in use or a permissions failure.
+const LOCKED_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
 const SHA_RE = /^[0-9a-f]{64}$/
 const RESTART_MARKER = Symbol.for('our-free-model.restart-required-versions')
 const PROCESS_EPOCH = Symbol.for('our-free-model.process-epoch')
@@ -842,12 +832,19 @@ export function restoreBackup(backupDir, pkgDir) {
     listPackageFiles(pkgDir)
   }
   const failures = []
-  for (const rel of backup) {
-    // Copy loop must survive a locked file: attempting every entry keeps the
-    // restore as complete as this machine allows instead of crashing halfway.
+  for (const file of snapshot.files) {
+    const parts = file.path.split('/')
+    const target = path.join(pkgDir, ...parts)
+    // A denied replacement can leave the original file intact and locked.
+    // The verified receipt lets us avoid writing it again during rollback.
     try {
-      copyIntoPackage(path.join(backupDir, ...rel.split('/')), path.join(pkgDir, ...rel.split('/')))
-    } catch (error) { failures.push(`${rel} (${error?.message ?? error})`) }
+      const stat = fs.lstatSync(target, { throwIfNoEntry: false })
+      if (stat?.isFile() && stat.size === file.size && sha256File(target) === file.sha256) continue
+    } catch { /* Try restoring a target that could not be verified. */ }
+    // Attempt every entry even when a previous file could not be restored.
+    try {
+      copyIntoPackage(path.join(backupDir, ...parts), target)
+    } catch (error) { failures.push(`${file.path} (${error?.message ?? error})`) }
   }
   // Restore first. Deleting every installed file before copying made a denied
   // copy destroy files that could otherwise still have been used for recovery.
@@ -871,7 +868,7 @@ function copyIntoPackage(source, target) {
   try {
     fs.copyFileSync(source, target)
   } catch (error) {
-    if (!['EPERM', 'EACCES', 'EBUSY'].includes(error?.code)) throw error
+    if (!LOCKED_CODES.has(error?.code)) throw error
     const stat = fs.statSync(target, { throwIfNoEntry: false })
     if (!stat?.isFile()) throw error
     try { fs.chmodSync(target, stat.mode | 0o200) } catch { throw error }
@@ -895,7 +892,7 @@ async function renameWithRetry(from, to) {
       fs.renameSync(from, to)
       return
     } catch (error) {
-      if (attempt >= 4 || !['EPERM', 'EACCES', 'ENOENT'].includes(error?.code)) throw error
+      if (attempt >= 4 || (!LOCKED_CODES.has(error?.code) && error?.code !== 'ENOENT')) throw error
       await new Promise(resolve => setTimeout(resolve, delay))
       delay *= 4
     }
@@ -906,6 +903,9 @@ async function renameWithRetry(from, to) {
  * Move a verified staging directory into the installed package location.
  * Every file goes through a same-directory `<name>.ofm-new` so the final
  * hop is a same-volume rename; the running module graph is unaffected.
+ *
+ * Reports obsolete files that could not be removed because they may be in
+ * use or inaccessible. The caller still verifies all installed manifest files.
  */
 export async function installStaged(stageDir, pkgDir, files) {
   fs.mkdirSync(pkgDir, { recursive: true })
@@ -917,16 +917,30 @@ export async function installStaged(stageDir, pkgDir, files) {
     const source = path.join(stageDir, ...parts)
     const target = path.join(pkgDir, ...parts)
     const pending = `${target}.ofm-new`
-    fs.mkdirSync(path.dirname(target), { recursive: true })
-    fs.copyFileSync(source, pending)
-    await renameWithRetry(pending, target)
+    try {
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.copyFileSync(source, pending)
+      await renameWithRetry(pending, target)
+    } catch (error) {
+      try { fs.rmSync(pending, { force: true }) } catch { /* Preserve the original failure. */ }
+      if (!LOCKED_CODES.has(error?.code)) throw error
+      throw new Error(`cannot replace ${rel} (${error.code}): the file or its directory may be in use or access may be denied; close any process using it or check permissions, then retry`, { cause: error })
+    }
   }
-  // A file the new release dropped must not linger from the old one.
+  // Report obsolete files that cannot be removed with the current access.
+  const retained = []
   for (const rel of listPackageFiles(pkgDir)) {
     if (files.includes(rel)) continue
     assertSafePackageTarget(realPkgRoot, rel)
-    fs.rmSync(path.join(pkgDir, ...rel.split('/')), { force: true })
+    const target = path.join(pkgDir, ...rel.split('/'))
+    try {
+      fs.rmSync(target, { force: true })
+    } catch (error) {
+      if (!LOCKED_CODES.has(error?.code)) throw error
+      retained.push({ path: rel, code: error.code })
+    }
   }
+  return { retained }
 }
 
 /** Read back everything that was just written; one drifted byte aborts the swap. */
@@ -1106,11 +1120,11 @@ export class PluginUpdater {
    * @param {string} [deps.manifestPublicKey] - SPKI base64; tests substitute a
    *   throwaway keypair here, installs pin the release key
    * @param {string} [deps.runningVersion] - version captured by the running module
+   * @param {function(): (void|Promise<void>)} [deps.beforeInstall] - awaited after the backup and before the swap, so a running engine can release the files this release drops
    */
-  constructor({ pkgDir, dataDir, settings, log = () => {}, fetchImpl = fetch, defaultSources = DEFAULT_MANIFEST_SOURCES, manifestPublicKey = PINNED_MANIFEST_PUBLIC_KEY, runningVersion, processEpoch: epoch = processEpoch }) {
-    this.deps = { pkgDir, dataDir, settings, log, fetchImpl, defaultSources, manifestPublicKey, runningVersion, processEpoch: epoch }
+  constructor({ pkgDir, dataDir, settings, log = () => {}, fetchImpl = fetch, defaultSources = DEFAULT_MANIFEST_SOURCES, manifestPublicKey = PINNED_MANIFEST_PUBLIC_KEY, runningVersion, beforeInstall = null, processEpoch: epoch = processEpoch }) {
+    this.deps = { pkgDir, dataDir, settings, log, fetchImpl, defaultSources, manifestPublicKey, runningVersion, beforeInstall, processEpoch: epoch }
     this.latest = undefined
-    this.latestContentDrift = false
     this.checkedAt = 0
     this.error = ''
     this.applying = false
@@ -1199,9 +1213,12 @@ export class PluginUpdater {
     const recoveryRequired = state?.phase === 'recovery-required' || (unfinished && !active)
     const restartMarker = restartRequiredVersions.get(this.deps.pkgDir)
     const restartRequired = restartMarker?.epoch === this.deps.processEpoch && restartMarker.version === installedVersion
+    /* Availability is version order alone. A manifest that re-signs different
+       bytes under the same version number is NOT an update offer: the repo's
+       main branch is the live source, so "same version, new hashes" would turn
+       every push into a silent release to every self-managed install. */
     const versionOrder = this.latest === undefined ? -1 : compareVersions(this.latest.version, current)
-    const available = !restartRequired && this.latest !== undefined
-      && (versionOrder > 0 || (versionOrder === 0 && this.latestContentDrift))
+    const available = !restartRequired && this.latest !== undefined && versionOrder > 0
     this.history = this.loadHistory()
     return {
       current,
@@ -1245,33 +1262,23 @@ export class PluginUpdater {
         throw new Error(`update path requires at least ${manifest.minSupported}; ${current} is installed`)
       }
       this.latest = manifest
-      this.latestContentDrift = compareVersions(manifest.version, current) === 0 && !this.installedMatches(manifest)
       this.manifestUrl = source
       this.checkedAt = Date.now()
       this.error = ''
       this.deps.log?.(`our-free-model: update check via ${source} -> ${manifest.version} (installed ${current})`)
-      return { available: compareVersions(manifest.version, current) > 0 || this.latestContentDrift, current, latest: manifest.version }
+      return { available: compareVersions(manifest.version, current) > 0, current, latest: manifest.version }
     } catch (error) {
       this.error = String(error?.message ?? error)
       throw error
     }
   }
 
-  installedMatches(manifest) {
-    try {
-      verifyInstalled(this.deps.pkgDir, manifest)
-      return true
-    } catch {
-      return false
-    }
-  }
-
   /**
    * Download, verify and install one manifest. Idempotent for the same version.
-   * @param {{version?: string, onProgress?: (progress: object) => void, activate?: (result: object) => Promise<object>}} [options]
+   * @param {{version?: string, onProgress?: (progress: object) => void, activate?: (result: object) => Promise<object>, beforeInstall?: () => (void|Promise<void>)}} [options]
    * @returns {Promise<{version: string, files: number, bytes: number, previous: string}>}
    */
-  async apply({ version, onProgress = () => {}, activate } = {}) {
+  async apply({ version, onProgress = () => {}, activate, beforeInstall = this.deps.beforeInstall } = {}) {
     if (this.status().restartRequired) throw new Error('the installed version is ready; restart the host before applying another update')
     if (upgradeLocks.has(this.deps.pkgDir)) throw new Error('an upgrade is already running')
     // A package-manager-owned copy is refused before any transaction state is
@@ -1304,6 +1311,11 @@ export class PluginUpdater {
       targetVersion = manifest.version
       if (version !== undefined && manifest.version !== version) throw new Error(`manifest offers ${manifest.version}, not ${version}`)
       if (compareVersions(manifest.version, previous) < 0) throw new Error(`installed ${previous} is newer than ${manifest.version}`)
+      /* Equal version is refused too. The only way a same-version manifest can
+         differ is that its files were re-signed, and honouring that made every
+         push to main a release in disguise (see status()). An owner who really
+         needs to replace bytes bumps the version. */
+      if (compareVersions(manifest.version, previous) === 0) throw new Error(`${manifest.version} is already installed; bump the version to publish a new build`)
 
       onProgress({ phase: 'download' })
       // `check` above only accepts signed manifests, but this guard is cheap and
@@ -1320,13 +1332,21 @@ export class PluginUpdater {
 
       onProgress({ phase: 'install' })
       const backedUp = await backupPackage(this.deps.pkgDir, this.backupDir)
+      // Let the host release files this release drops (a running engine image,
+      // a locked cache) while the verified backup already exists. A throw here
+      // leaves the installed package byte-for-byte untouched.
+      if (typeof beforeInstall === 'function') await beforeInstall()
       state = { from: previous, to: manifest.version, at: Date.now(), phase: 'installing' }
       // Persist the intent before the first installed byte changes.
       this.saveUpgradeState(state)
       const result = { version: manifest.version, previous, files: manifest.files.length, bytes: staged.bytes }
       try {
         installed = true
-        await installStaged(this.stageDir, this.deps.pkgDir, manifest.files.map(file => file.path))
+        const swap = await installStaged(this.stageDir, this.deps.pkgDir, manifest.files.map(file => file.path))
+        if (swap.retained.length > 0) {
+          result.retained = swap.retained
+          this.deps.log(`upgrade could not remove ${swap.retained.length} obsolete file(s): ${swap.retained.map(item => `${item.path} (${item.code})`).join(', ')}`)
+        }
         verifyInstalled(this.deps.pkgDir, manifest)
         if (activate !== undefined) {
           state = { ...state, phase: 'activating' }
@@ -1382,9 +1402,8 @@ export class PluginUpdater {
       }
       this.saveUpgradeState({ ...state, phase: 'complete', activated, restartRequired })
       if (restartRequired) restartRequiredVersions.set(this.deps.pkgDir, { version: manifest.version, epoch: this.deps.processEpoch })
-      this.latestContentDrift = false
       try { fs.rmSync(this.stageDir, { recursive: true, force: true }) } catch (error) { this.deps.log?.(`our-free-model: staging cleanup failed (${error?.message ?? error})`) }
-      const record = { from: previous, to: manifest.version, at: Date.now(), ok: true, files: manifest.files.length, bytes: staged.bytes, backedUp, activated, restartRequired, reused: staged.reused }
+      const record = { from: previous, to: manifest.version, at: Date.now(), ok: true, files: manifest.files.length, bytes: staged.bytes, backedUp, activated, restartRequired, retained: result.retained, reused: staged.reused }
       this.recordHistory(record)
       this.checkedAt = Date.now()
       this.deps.log?.(`our-free-model: upgraded ${previous} -> ${manifest.version} (${manifest.files.length} files)`)

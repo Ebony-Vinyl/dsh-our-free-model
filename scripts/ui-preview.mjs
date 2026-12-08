@@ -69,7 +69,7 @@ const BIG_DIFF = [
   '',
 ].join('\n')
 
-const TABS = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
+const TABS = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks', 'feedback']
 
 // ── module resolution ────────────────────────────────────────────────────────
 /**
@@ -630,12 +630,10 @@ async function shoot({ variant, width, height, scale, dark = false, locale = 'zh
     say(`#root holds: ${diagnostic.root.slice(0, 500) || '(nothing)'}`)
     throw error
   }
-  const labels = await page.$$eval('.ofm_tabs .ofm_tab', nodes => nodes.map(node => node.textContent.replace(/\s+/g, ' ').trim()))
-  if (labels.length !== TABS.length) problems.push(`${variant}: the tab strip has ${labels.length} tabs, expected ${TABS.length} (${labels.join(' | ')})`)
 
   // The first visit opens the disclaimer dialog over the whole page, so every
   // click below lands on the scrim and times out — the harness then reports
-  // "could not be driven" for all thirteen tabs while the page is perfectly
+  // "could not be driven" for all fourteen tabs while the page is perfectly
   // fine. Photograph a returning user: acknowledge once (the ack persists in
   // the plugin's settings, so the later variants see no dialog at all) and wait
   // for the scrim to leave the DOM before clicking anything.
@@ -652,12 +650,33 @@ async function shoot({ variant, width, height, scale, dark = false, locale = 'zh
     }
   }
 
+  // The page strip lists one group at a time, so every tab is counted by walking
+  // the five groups rather than by reading the strip once. This has to run after
+  // the first-visit dialog is gone: clicking the groups under the scrim times out.
+  const labels = []
+  for (const index of [0, 1, 2, 3, 4]) {
+    await page.locator('.ofm_navgroup').nth(index).click()
+    for (const text of await page.locator('.ofm_tabs .ofm_tab').allTextContents()) {
+      const clean = text.replace(/\s+/g, ' ').trim()
+      if (!labels.includes(clean)) labels.push(clean)
+    }
+  }
+  await page.locator('.ofm_navgroup').first().click()
+  if (labels.length !== TABS.length) problems.push(`${variant}: the navigation reaches ${labels.length} pages, expected ${TABS.length} (${labels.join(' | ')})`)
+
   for (const entry of shots) {
     // One shot failing (a control that never appeared, a selector that matches
     // nothing) must not cost the rest of the run its screenshots.
     try {
       if (entry.tab !== undefined) {
-        await page.click(`.ofm_tabs .ofm_tab >> nth=${TABS.indexOf(entry.tab)}`)
+        // A page lives under its group: open the group first, then the page.
+        const group = await page.evaluate(id => {
+          const groups = [...document.querySelectorAll('.ofm_navgroup')]
+          const index = groups.findIndex(node => node.dataset.pages?.split(',').includes(id))
+          return index
+        }, entry.tab)
+        if (group >= 0) await page.locator('.ofm_navgroup').nth(group).click()
+        await page.click(`#ofm-tab-${entry.tab}`)
         await waitForSettled(page)
       }
       if (entry.before !== undefined) {
@@ -963,7 +982,8 @@ async function interactionPass() {
   page.on('pageerror', error => errors.push(String(error?.message ?? error)))
   await page.goto(`${origin}/?locale=zh`, { waitUntil: 'load' })
   await page.waitForSelector('.ofm_tabs .ofm_tab', { timeout: 15000 })
-  await page.click(`.ofm_tabs .ofm_tab >> nth=${TABS.indexOf('saver')}`)
+  await page.locator('.ofm_navgroup', { hasText: '调优' }).first().click()
+  await page.click('#ofm-tab-saver')
   await waitForSettled(page)
   const rtk = page.locator('.ofm_sec').nth(2).locator('.ofm_switch').first()
   const read = async () => await rtk.getAttribute('aria-checked')

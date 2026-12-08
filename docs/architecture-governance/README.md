@@ -1,0 +1,96 @@
+# 架构治理入口
+
+本目录是本仓库架构治理的唯一入口：权威实现映射、待治理任务池、批次进度与架构决策记录（ADR）都在这里。它不替代产品范围与交付状态；`PROJECT_STATE.md` 仍是产品状态记忆。
+
+## 当前基线（2026-12-06）
+
+| 项 | 事实 |
+| --- | --- |
+| 主仓基线 | `origin/main` = `04976f4c`（2026-12-05，3.0.0 发布后重签） |
+| 本轮开发分支 | `arch/dev-merged-20261206`（起始于 `5a441a83`，已合入 3.0.0 / `04976f4c`；本地，未 push） |
+| 隔离 worktree | `D:\our free model\.ofm-arch-dev` |
+| 扩展仓基线 | `origin/main` = `568d634`（2026-12-05，`chore: rebuild and sign the extension registries`） |
+| 扩展仓开发分支 | `arch/ext-dev-baseline-20261206`（本地，未 push） |
+| 历史治理分支 | `refactor/ofm-architecture-entropy`（`cbd7c917`）：**归档参考**，其本地 PASS 结果不自动适用于本基线 |
+| 起始基线 | `5a441a83`（本轮开始时 `origin/main`）；`arch/dev-baseline-20261206` 保留为 3.0.0 之前的检查点 |
+
+### 为什么历史 PASS 不能直接复用
+
+历史治理分支与本基线已双向分叉（相对 `origin/main`：落后 41 个提交、领先 56 个本地提交）。同一个文件可能已经被远端的新一轮 UI 重建/渠道修复覆盖。规则：
+
+- 历史提交只能作为**实现参考**，移植后必须在当前基线重新跑对应测试；
+- 文档里的 PASS/NOT_RUN 必须绑定「代码线 + 提交 + 日期 + 套件集合」，否则视为历史快照；
+- 不允许因为历史文档写了 PASS 就把当前基线标记为已修复。
+
+## 仓库与源码所有权
+
+| 能力/资产 | 权威位置 | 消费位置与边界 |
+| --- | --- | --- |
+| DSH 产品入口 | 主仓 `index.js` | 装配公共运行时；不复制独立服务业务逻辑 |
+| 独立服务入口 | 主仓 `packages/standalone/service.mjs` | 通过 `startStandalone` 暴露同一能力 |
+| 桌面端 | 主仓 `packages/desktop/service-host.mjs` | 复用独立服务，不是第三套业务实现 |
+| 公共运行时 | 主仓 `src/core/runtime.js` | 原生 candidate、auth、provider-state、transport |
+| 产品模型桥 | 主仓 `src/plugin-platform/product-models.mjs` | 模型目录、账号选择、执行桥接与账本写入 |
+| 插件平台 | 主仓 `src/plugin-platform/**` | loader/runtime/rpc/candidate/production/transport/install/sources |
+| 插件 SDK 源码 | 主仓 `packages/plugin-sdk/` | 扩展仓 `sdk/` 是锁定分发副本，更新必须同步 |
+| F06 制品库 | 扩展仓 `scripts/artifact-lib/` | 主仓 `src/plugin-platform/artifacts/consumer/` 是锁定副本 |
+| 原生包源码 | 扩展仓 `packages/*` | 经 artifact 构建进入 registry 与锁定 bundle |
+| 旧渠道 pack | 主仓 `vendor/channel-pack/src/` | 生成 `vendor/channel-pack/pack.js`，再生成 `packages/standalone/channels/business.mjs` |
+| 生成制品 | `src/core.js`、`src/token-saver.js`、`src/plugin-platform/dist/**`、`packages/standalone/web/**`、`packages/standalone/channels/business.mjs` | 只允许由生成器重建，不允许手改 |
+
+## 做什么用哪个
+
+新增或修改能力前先查这张表。表中没有的能力，先补表再写代码。
+
+| 要做什么 | 权威实现 / 应用入口 | 使用边界 |
+| --- | --- | --- |
+| 判断账号是否可准备 | `src/plugin-platform/product-models.mjs` 的 `canPrepareAccount`（本批统一） | 只允许 `enabled` 且 `ready`/`expired`；不得放宽到 disabled/无凭据 |
+| 校验 candidate 读结果 | `src/plugin-platform/candidate.mjs` 的 `validateReadResult` | host 与 worker 两条读路径共用；不按调用来源放宽 |
+| 提交生产状态 | `src/plugin-platform/production.mjs` 的 `statePort` | 先 draft 后持久化，成功才替换内存；保留 version 1 格式 |
+| 表达未知用量 | completion 写入 `record.noUsage`，账本按未知处理 | 缺 usage 与真实零必须分开 |
+| 流终态判定 | `src/plugin-platform/stream-terminal.mjs` | adapter/transport 共用；非 Chat reason 的协议差异保留 |
+| 发布文件预算 | `src/updater.js` 的 `MAX_FILES` | 发布声明与载荷展开共用同一上限 |
+| 通用版本比较 / manifest 降级 | `src/semver.js` | 不合并 SDK legacy-semver（解析语义不同） |
+| 签名规范化 | `src/updater.js` / `src/plugin-platform/sources/security.mjs` 的 `stableStringify` | 与 artifact canonical 是两个协议域，不合并 |
+| F06 artifact canonical | 扩展仓 `scripts/artifact-lib/`；主仓 consumer 是锁定副本 | 只通过黄金向量对齐，不改生产实现 |
+| 浏览器半端共享页面 | `client.js`（生成物）与 `client/`（源码分片） | 独立端通过 `scripts/lib/standalone-shared-ui.mjs` 装配；禁止再复制一份页面实现 |
+| 旧渠道登录/额度 | `vendor/channel-pack/src/` | 与扩展仓 API3 包不是等价副本；同名不代表同协议 |
+| 市场 registry 默认地址 | `src/extensions.js` 与 `src/plugin-platform/sources/config.mjs` | 同一静态 locator 数据，只保留一个来源（迁移中） |
+| 查看市场版本历史 / 回滚 | legacy：`src/extensions.js` 的 `installedHistory`/`rollback`；native：`sources.versions` + `src/plugin-platform/install/index.mjs` 的 `history`/`rollback` | 两个协议域；页面只做投影适配，不复制安装状态；native 默认未接线 |
+| 渠道启用/停用 | 待产品确认（当前 `store` 的 `hiddenModelIds`/`visibilityPolicy` 是广告展示，不是渠道开关） | 需要 `(packageId, providerId)` 级持久策略 + 单一写入口；不得在 UI 另存一份 |
+| 过期账号自动刷新 | `product-models` 的 `canPrepareAccount` → `candidate` 的 `beforeRequest` → 渠道 `adapter.refresh` | 产品准入已修；能否刷新取决于渠道 hook/adapter 是否接通 |
+
+## 不可合并的语义边界
+
+以下看起来相似，但属于不同协议/产品，不得为「统一」而合并：
+
+1. 签名 `stableStringify`（`[undefined]` → `[null]`）与 F06 artifact canonical（`[undefined]` → `[]`）。
+2. 通用 `src/semver.js` 与 SDK `legacy-semver.mjs`（连字符/下划线行为相反）。
+3. `production` 的 `statePort` 与运行时 `providerState`（持久化、权限、恢复语义不同）。
+4. prepare 准入、即时凭据授权、UI 展示状态（`ready/expired/disabled/unknown` 不是同一个状态机）。
+5. 旧 `vendor/channel-pack` 渠道与扩展仓 API3 包（协议与账号模型独立）。
+6. 生成 bundle（`src/core.js`、`business.mjs`、`dist/*`）与它们的源码。
+
+## 工程规则
+
+- **单一权威实现**：同一语义只保留一份实现；迁移完成前旧实现不得删除。
+- **删除优先**：每引入标准实现，必须迁移全部调用方并删除被替代实现，或记录保留原因。
+- **Deletion Test**：删除一层抽象后，如果复杂度扩散到调用方，说明抽象有价值；否则删除。
+- **生成物纪律**：生成物文件头必须标注 `GENERATED`，并存在对应的 `--check` 门。
+- **UI 边界**：UI 不得直接持久化业务状态；独立端前端的 `localStorage` 只允许 `ofm-lang`、`ofm-theme`、`ofm-motion` 三个 UI 偏好键，新增键必须显式更新治理门白名单与 ADR/README。前端禁止导入 Node 的 `fs`、`child_process`、`net`、`http`、`https`、`tls`、`path` 运行时模块（含 `node:` 前缀与子路径）；用户命令文案中的模块名不算依赖。
+- **测试先行**：热点模块没有行为基线时，先补测试再重构。
+- **禁止无价值搬迁**：不合并语义不同的概念，不为形式统一搬目录。
+- **离线测试出网**：`scripts/test-all.mjs` 默认注入 `scripts/lib/offline-preload.mjs`，拦截 `fetch` 与 `http(s).request/get` 的非 loopback 目标，并向 Node 后代进程强制注入；原始 `net`/`dns` 调用不在进程内拦截范围，涉及 LAN/代理的套件必须保持 loopback/RFC1918 目标。
+
+## 子代理并发与安全
+
+- 并发槽位以每轮运行时系统提示为准（当前为 10 个，含主控），本文件不写死历史值。
+- 每个子代理必须独占隔离 worktree 或明确文件域；派发时声明禁止 push / fetch / 联网 / 安装 / 读取凭据。
+- 子代理只能提交到自己的本地分支；由主控核验 diff、测试数字与 deletion control 后合并。
+- 任何要执行的脚本先静态审阅；发现外发、base64 执行、读取用户目录等模式时停止并报告。
+
+## 使用入口
+
+- 接新任务：先读 `TASK_POOL.md`，再读 `PROGRESS.md` 的当前批次。
+- 记录架构选择：新增 `adr/NNNN-*.md`，不改写历史 ADR。
+- 交付对照：`DELIVERY.md` 维护「前后对比 / 发现的 bug / 权威实现表 / Agent 实测」。

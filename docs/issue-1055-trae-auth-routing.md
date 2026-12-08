@@ -4,7 +4,11 @@ The TRAE fixes for #1055 classify `code=3003` stream errors containing `Error co
 
 TRAE now advertises at most 200,000 tokens for the total context window and 32,000 tokens for output. Request payloads carry the same limits, with the prompt budget reduced to reserve the chosen output budget. The default is 168,000 prompt tokens plus 32,000 output tokens. Smaller upstream limits and smaller requested outputs are preserved. Max routing is disabled by default; explicitly setting `DSH_TRAE_MAX_MODE=1` enables eligible Max routes with the same conservative token limits.
 
-This does **not** implement an image byte budget, image compression, or a local context compaction entry point. Base64 image bytes and serialized request overhead can still exceed an upstream body-size limit below the token window. These are remaining items; the current fix makes their refusal terminal and visible instead of retrying the same body.
+On DSH hosts that provide `readImageRequest`, TRAE shares the request-image projection used by other body-limited lanes. The per-image targets are 640,000 px and 1 MiB. For example, a 1080×2340 screenshot becomes 543×1177. The adapter falls back to the original when projection is unavailable.
+
+The standalone attachment bridge reads original images with `readImage`. The final SOLO request in both hosts has a 28,000,000-byte UTF-8 budget, including Base64, tool schemas, and JSON overhead. This leaves room below the 29.83 MB request accepted in #1055. Over-budget requests replace the oldest inline images with text placeholders until the body fits. Text and tool message pairing stay intact.
+
+A TRAE request to summarize history from `/compact` uses the same adapter and byte budget. If the remaining body still exceeds the limit, the adapter returns a local 413 with recovery instructions. Shorten the text or tool output, or use another model for compaction.
 
 For #716, DSH and standalone read authentication metadata from the existing account pool. Public account state contains only `id`, `provider`, `enabled`, and `needsReauth`. `refreshable:false` requires reauthentication for the configured renewable OAuth providers: LobsterAI, Qoder, QoderCN, TRAE, MiniMax, and Gemini. The rule does not infer authentication failure for Loomy, OpenCode, Cline access-only credentials, or other providers without that requirement.
 

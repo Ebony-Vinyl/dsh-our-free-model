@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 import { createRequire } from 'node:module'
+import { managementTransport } from '../packages/standalone/frontend/management-transport.ts'
 const require = createRequire(import.meta.url)
 
 // This suite compiles the TSX page source in-process, so it needs esbuild — a
@@ -47,6 +48,7 @@ const context = {
   window: { scrollTo() {}, addEventListener() {}, removeEventListener() {}, setInterval() { return 1 }, clearInterval() {} },
   document: { hidden: false }, navigator: { clipboard: { writeText: async () => {} } },
   fetch: async url => ({ ok: true, json: async () => url.endsWith('/summary') ? summary : { models: [], days: [] } }),
+  managementTransport: (url, options) => managementTransport(url, { ...options, fetch: context.fetch }),
 }
 vm.createContext(context)
 vm.runInContext(transformSync(code + '\nglobalThis.testApp = App', { loader: 'tsx', jsxFactory: 'h', jsxFragment: 'Fragment' }).code, context)

@@ -15,6 +15,8 @@
  * 不是那个类型。
  */
 
+import { DEFAULT_BODY_LIMITED_IMAGE_MAX_BYTES, DEFAULT_IMAGE_PIXEL_BUDGET } from './image-budget.js'
+
 /**
  * 兜底模型目录中的一个条目（对齐 Go 端 staticModels 格式）。
  *
@@ -154,6 +156,10 @@ export interface TraeProduct {
   defaultCredentialRef: string
   /** User-Agent。 */
   userAgent: string
+  /** 单张请求图片的像素预算；缺省见 `projectRequestImage`。 */
+  imagePixelBudget?: number
+  /** 单张请求图片的编码字节目标；缺省为 `REQUEST_IMAGE_MAX_BYTES`（2 MiB）。 */
+  imageMaxBytes?: number
   /** 远端模型列表不可用时的兜底模型目录。 */
   fallbackModels: readonly TraeFallbackModel[]
 }
@@ -324,5 +330,9 @@ export const TRAE: TraeProduct = {
   pluginVersion: '2.3.62834',
   defaultCredentialRef: 'TRAE_ACCESS_TOKEN',
   userAgent: 'Trae/0.1.52',
+  // 网关按请求体体积设限（≈30 MB 回流内 413 EntryTooBig，#1055），原图截图会很快
+  // 填满；按体积受限车道的档位缩图。只限单张大小，请求总量仍由宿主负责。
+  imagePixelBudget: DEFAULT_IMAGE_PIXEL_BUDGET,
+  imageMaxBytes: DEFAULT_BODY_LIMITED_IMAGE_MAX_BYTES,
   fallbackModels: TRAE_FALLBACK_MODELS,
 }

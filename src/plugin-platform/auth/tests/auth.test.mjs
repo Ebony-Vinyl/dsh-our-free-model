@@ -9,7 +9,7 @@ import { execFile, fork } from 'node:child_process'
 import { inspect, promisify } from 'node:util'
 import { openAuthAuthority } from '../index.mjs'
 import { assertContract } from '../../../../packages/plugin-sdk/src/index.mjs'
-import { verifyPrivatePaths } from '../security.mjs'
+import { preparePrivateDirectory, verifyPrivatePaths } from '../security.mjs'
 
 const execute = promisify(execFile)
 const childScript = fileURLToPath(new URL('./fixtures/authority-child.mjs', import.meta.url))
@@ -428,6 +428,28 @@ describe('F03 authentication authority: fixture protocols, actual private filesy
     if (process.platform === 'win32') await execute('icacls.exe', [file, '/grant', '*S-1-1-0:R'], { timeout: 10_000, windowsHide: true })
     else await fs.chmod(file, 0o644)
     await assert.rejects(f.reopen(), errorCode('AUTH_STORAGE_UNSAFE'))
+  })
+
+  test('ACL revalidation rejects changed file permissions with unchanged directory identity and mtime', { timeout: 45_000 }, async t => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-auth-acl-fixture-'))
+    t.after(async () => {
+      assert.ok(directory.startsWith(path.join(os.tmpdir(), 'ofm-auth-acl-fixture-')) && path.dirname(directory) === os.tmpdir())
+      await fs.rm(directory, { recursive: true, force: true })
+    })
+    await preparePrivateDirectory(directory)
+    const file = path.join(directory, 'public-fixture.txt')
+    await fs.writeFile(file, 'non-credential fixture', { mode: 0o600 })
+    await verifyPrivatePaths([directory, file])
+    const canonical = await fs.realpath(directory), before = await fs.stat(directory), fileBefore = await fs.stat(file)
+    if (process.platform === 'win32') await execute('icacls.exe', [file, '/grant', '*S-1-1-0:R'], { timeout: 10_000, windowsHide: true })
+    else await fs.chmod(file, 0o644)
+    const after = await fs.stat(directory)
+    assert.equal(await fs.realpath(directory), canonical)
+    assert.equal(after.dev, before.dev)
+    assert.equal(after.ino, before.ino)
+    assert.equal(after.mtimeMs, before.mtimeMs)
+    assert.equal((await fs.stat(file)).mtimeMs, fileBefore.mtimeMs)
+    await assert.rejects(verifyPrivatePaths([directory, file]), errorCode('AUTH_STORAGE_UNSAFE'))
   })
 
   test('actual staging IO failure cannot create an account or expose an uncommitted credential', { timeout: 45_000 }, async t => {

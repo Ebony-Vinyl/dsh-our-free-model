@@ -2,6 +2,17 @@
   "$schema": "./announcements.schema.md",
   "announcements": [
     {
+      "id": "2026-12-07-v3.0.1-release",
+      "title": "v3.0.1 修复桌面端与独立端扩展市场原生包安装，上线灵动岛导航",
+      "level": "update",
+      "createdAt": "2026-12-07T08:50:11Z",
+      "link": {
+        "url": "https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v3.0.1",
+        "label": "查看 v3.0.1"
+      },
+      "html": "<p><b>扩展市场原生安装修复</b>：桌面端与独立版管理页现已优先读取签名原生索引 <code>native-registry.json</code>，并走统一 native installation store 完成安装、启停与卸载；修复官方镜像测速与并发预取，国内镜像竞速更快更稳。</p><p><b>界面与体验</b>：新增灵动岛胶囊导航与 <code>Cmd/Ctrl+K</code> 快捷跳转面板；优化原生扩展启动超时预算、本地优化建议仅读取最后一条用户消息，以及多处稳定性修复。</p>"
+    },
+    {
       "id": "2026-12-03-v2.9.3-release",
       "title": "v2.9.3 修复 EAC GitHub 授权",
       "level": "update",

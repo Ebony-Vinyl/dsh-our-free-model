@@ -14,6 +14,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import assert from 'node:assert/strict'
 import { parseVersion, compareVersions, parseManifest, fileUrlOf, downloadManifest, parseUploadPackRefs, PluginUpdater, stageRelease, verifyStaged, listPackageFiles, backupPackage, restoreBackup, installStaged, verifyInstalled, isPackageManagerOwned, profileDirOf, signManifest, verifyManifestSignature, stableStringify, DEFAULT_MANIFEST_SOURCES, PINNED_MANIFEST_PUBLIC_KEY, packageUsesHardLinks, installationIsManaged } from '../src/updater.js'
@@ -79,6 +80,9 @@ check('parseVersion accepts semver and pre-release', () => {
 })
 check('compareVersions ordering', () => {
   assert.equal(compareVersions('1.0.0', '1.0.0'), 0)
+  assert.equal(compareVersions('1.2.3', '1.2.3'), 0)
+  assert.equal(compareVersions('1.0.0-alpha', '1.0.0'), -1)
+  assert.equal(compareVersions('1.0.0', '1.0.0-beta'), 1)
   assert.equal(compareVersions('1.1.0', '1.0.9'), 1)
   assert.equal(compareVersions('1.0.0-rc.1', '1.0.0'), -1)
   assert.equal(compareVersions('1.0.0-rc.2', '1.0.0-rc.1'), 1)
@@ -86,6 +90,84 @@ check('compareVersions ordering', () => {
   assert.equal(compareVersions('1.0.0-rc-1', '1.0.0'), -1, 'hyphenated pre still sorts before its release')
   assert.equal(compareVersions('1.0.0-alpha-1', '1.0.0-alpha-2'), -1)
   assert.equal(compareVersions('2.0.0', '1.9.9'), 1)
+})
+check('build-manifest downgrade guard uses semver precedence in a read-only CLI fixture', () => {
+  const sourceRoot = fileURLToPath(new URL('..', import.meta.url))
+  const temporaryRoot = fs.realpathSync(os.tmpdir())
+  const root = fs.mkdtempSync(path.join(temporaryRoot, 'ofm-build-manifest-'))
+  const writeJson = (relativePath, value) => {
+    const target = path.join(root, relativePath)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, `${JSON.stringify(value)}\n`)
+  }
+  try {
+    for (const relativePath of [
+      'scripts/build-manifest.mjs',
+      'scripts/lib/published-bytes.mjs',
+      'src/updater.js',
+      'src/canonical-json.js',
+      'src/semver.js',
+      'src/open-external.js',
+    ]) {
+      const target = path.join(root, relativePath)
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.copyFileSync(path.join(sourceRoot, relativePath), target)
+    }
+
+    const run = (previousVersion, currentVersion, args = []) => {
+      writeJson('package.json', { version: currentVersion, type: 'module', files: [] })
+      writeJson('packages/desktop/package.json', { version: currentVersion })
+      writeJson('packages/desktop/src-tauri/tauri.conf.json', { version: currentVersion })
+      writeJson('packages/standalone/package.json', { version: currentVersion })
+      writeJson('packages/standalone/package-lock.json', {
+        version: currentVersion,
+        packages: { '': { version: currentVersion } },
+      })
+      fs.writeFileSync(path.join(root, 'packages/desktop/src-tauri/Cargo.toml'), `version = "${currentVersion}"\n`)
+      fs.writeFileSync(path.join(root, 'packages/desktop/src-tauri/Cargo.lock'), `[[package]]\nname = "ofm-desktop"\nversion = "${currentVersion}"\n`)
+      writeJson('feed/manifest.json', { version: previousVersion })
+      const manifestPath = path.join(root, 'feed/manifest.json')
+      const before = fs.readFileSync(manifestPath, 'utf8')
+      const result = spawnSync(process.execPath, [path.join(root, 'scripts/build-manifest.mjs'), '--check', ...args], {
+        cwd: root,
+        encoding: 'utf8',
+        env: { SystemRoot: process.env.SystemRoot },
+      })
+      assert.equal(result.error, undefined, result.error?.message)
+      assert.equal(result.status, 1, 'the incomplete fixture must fail the downgrade guard or drift check')
+      assert.equal(fs.readFileSync(manifestPath, 'utf8'), before, '--check leaves the manifest untouched')
+      assert.equal(fs.existsSync(path.join(root, 'catalog/integrity.json')), false, '--check creates no integrity record')
+      return `${result.stdout ?? ''}${result.stderr ?? ''}`
+    }
+
+    for (const [previousVersion, currentVersion] of [
+      ['1.0.0', '1.0.0-beta'],
+      ['1.1.0', '1.0.9'],
+    ]) {
+      const output = run(previousVersion, currentVersion)
+      assert.ok(output.includes(`refusing to downgrade the manifest from ${previousVersion} to ${currentVersion}`), output)
+      assert.doesNotMatch(output, /the committed digests do not describe the files on disk/)
+    }
+
+    for (const [previousVersion, currentVersion] of [
+      ['1.0.0-alpha', '1.0.0'],
+      ['1.0.0-rc.1', '1.0.0-rc.2'],
+      ['1.0.0', '1.0.1'],
+      ['1.9.0', '1.10.0'],
+      ['1.2.3', '1.2.3'],
+    ]) {
+      const output = run(previousVersion, currentVersion)
+      assert.match(output, /the committed digests do not describe the files on disk/)
+      assert.doesNotMatch(output, /refusing to downgrade/)
+    }
+
+    const forcedDowngrade = run('1.1.0', '1.0.9', ['--force'])
+    assert.match(forcedDowngrade, /the committed digests do not describe the files on disk/)
+    assert.doesNotMatch(forcedDowngrade, /refusing to downgrade/)
+  } finally {
+    assert.equal(path.dirname(path.resolve(root)), temporaryRoot)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })
 await checkAsync('package-manager hard links are treated as managed installations', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-hardlink-'))
@@ -1511,7 +1593,11 @@ function fixtureUpdater(pkg, data, runningVersion = OLD, processEpoch) {
   })
 }
 
-await checkAsync('a verified same-version content update is available and installs after safe restart-required activation (issue #602)', async () => {
+await checkAsync('a re-signed same-version manifest is not an update offer and cannot be applied', async () => {
+  /* The repo's main branch is the live update source, so "same version, new
+     hashes" used to mean every push silently shipped to every self-managed
+     install. Availability is version order only now, and apply() refuses an
+     equal version so a direct API call cannot bypass that. */
   const pkg = makePackage(OLD)
   const data = makeDataDir()
   const files = { ...newFiles, 'package.json': JSON.stringify({ name: 'fake', version: OLD }), 'index.js': "export const v = 'same-version content update'\n" }
@@ -1520,18 +1606,14 @@ await checkAsync('a verified same-version content update is available and instal
   const fixture = snapshotFetch({ manifest, files })
   const updater = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}), fetchImpl: fixture.fetchImpl, defaultSources: [rawSnapshot], manifestPublicKey: TEST_PUBLIC_KEY })
   try {
-    assert.equal((await updater.check()).available, true)
-    assert.equal(updater.status().available, true)
-    const result = await updater.apply({ activate: async () => ({ ok: false, restored: true, restartRequired: true, error: 'safe restart' }) })
-    assert.equal(result.restartRequired, true)
-    assert.equal(result.activated, false)
-    assert.equal(updaterVersion(pkg), OLD, 'version remains stable while bytes advance')
-    assert.match(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), /same-version content update/)
-    assert.equal(updater.status().restartRequired, true)
+    assert.equal((await updater.check()).available, false, 'same version is never offered as an update')
     assert.equal(updater.status().available, false)
-    const restarted = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, processEpoch: 'next-process', settings: () => ({}), fetchImpl: fixture.fetchImpl, defaultSources: [rawSnapshot], manifestPublicKey: TEST_PUBLIC_KEY })
-    const activeAfterRestart = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, processEpoch: 'next-process', settings: () => ({}), fetchImpl: fixture.fetchImpl, defaultSources: [rawSnapshot], manifestPublicKey: TEST_PUBLIC_KEY })
-    assert.equal(activeAfterRestart.status().restartRequired, false, 'a new host process makes the installed bytes current')
+    await assert.rejects(
+      () => updater.apply({ activate: async () => ({ ok: true, version: OLD }) }),
+      /already installed; bump the version/,
+    )
+    assert.equal(updaterVersion(pkg), OLD)
+    assert.doesNotMatch(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), /same-version content update/)
   } finally { fs.rmSync(pkg, { recursive: true, force: true }); fs.rmSync(data, { recursive: true, force: true }) }
 })
 
@@ -1715,12 +1797,13 @@ for (const denyRollback of [false, true]) {
       fs.copyFileSync = (from, to, ...args) => {
         if (to === path.join(pkg, 'client.js.ofm-new')
           || (denyRollback && to === path.join(pkg, 'package.json') && String(from).startsWith(updater.backupDir + path.sep))) {
-          throw Object.assign(new Error('EPERM: injected file refusal'), { code: 'EPERM' })
+          throw Object.assign(new Error('EBUSY: injected file refusal'), { code: 'EBUSY' })
         }
         return original(from, to, ...args)
       }
       await assert.rejects(() => updater.apply(), denyRollback ? /rollback also failed/ : /previous files restored/)
       assert.equal(updaterVersion(pkg), denyRollback ? NEW : OLD)
+      assert.equal(updater.status().phase, denyRollback ? 'recovery-required' : 'rolled-back')
       assert.equal(updater.status().recoveryRequired, denyRollback)
       assert.equal(updater.status().lastApplied.ok, false)
       assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), oldFiles['index.js'])
@@ -1743,7 +1826,9 @@ await checkAsync('failed backup creation preserves the existing verified backup 
       if (String(to).includes('rollback.pending-') && String(to).endsWith('client.js')) throw new Error('backup copy refused')
       return original(from, to, ...args)
     }
-    await assert.rejects(() => updater.apply(), /backup copy refused/)
+    let hookCalls = 0
+    await assert.rejects(() => updater.apply({ beforeInstall: async () => { hookCalls++ } }), /backup copy refused/)
+    assert.equal(hookCalls, 0)
     assert.equal(updaterVersion(pkg), OLD)
     assert.equal(updaterVersion(updater.backupDir), OLD)
     assert.equal(fs.readFileSync(path.join(updater.backupDir, 'client.js'), 'utf8'), oldFiles['client.js'])
@@ -1902,6 +1987,168 @@ await checkAsync('interrupted or unreadable transaction state is blocked rather 
     fs.rmSync(data, { recursive: true, force: true })
   }
 })
+
+await checkAsync('beforeInstall awaits the host after the verified backup and before changing installed bytes', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const { promise: entered, resolve: enter } = Promise.withResolvers()
+  const { promise: released, resolve: release } = Promise.withResolvers()
+  const updater = new PluginUpdater({
+    pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}),
+    defaultSources: [`${base}/repo/feed/manifest.json`], manifestPublicKey: TEST_PUBLIC_KEY,
+    beforeInstall: async () => {
+      enter()
+      await released
+    },
+  })
+  const upgrade = updater.apply({ activate: async () => ({ ok: true, version: NEW }) })
+  try {
+    await Promise.race([entered, upgrade.then(() => assert.fail('installed before entering beforeInstall'))])
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(fs.existsSync(updater.stateFile), false, 'no install intent while the hook is pending')
+    for (const [rel, contents] of Object.entries(oldFiles)) {
+      assert.equal(fs.readFileSync(path.join(pkg, rel), 'utf8'), contents)
+      assert.equal(fs.readFileSync(path.join(updater.backupDir, rel), 'utf8'), contents)
+    }
+    const receipt = JSON.parse(fs.readFileSync(path.join(updater.backupDir, '.ofm-backup.json'), 'utf8'))
+    assert.equal(receipt.files.length, Object.keys(oldFiles).length)
+    release()
+    await upgrade
+    assert.equal(updaterVersion(pkg), NEW)
+  } finally {
+    release()
+    await upgrade.catch(() => {})
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('a beforeInstall failure leaves the installed package untouched', async () => {
+  /* Refusing to release the file must abort the release, not half-install it:
+     no installed byte changes and no recovery state is left behind. */
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const updater = new PluginUpdater({
+    pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}),
+    defaultSources: [`${base}/repo/feed/manifest.json`], manifestPublicKey: TEST_PUBLIC_KEY,
+    beforeInstall: () => { throw new Error('engine is still running') },
+  })
+  try {
+    await assert.rejects(
+      () => updater.apply({ activate: async () => ({ ok: true, version: NEW }) }),
+      error => /engine is still running/.test(error.message) && !/previous files restored/.test(error.message),
+    )
+    assert.equal(updaterVersion(pkg), OLD)
+    assert.doesNotMatch(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), /1\.1\.0/)
+    assert.equal(updater.status().recoveryRequired, false)
+    assert.equal(updater.status().lastApplied.ok, false)
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('a locked file the new release drops is retained instead of failing the swap', async () => {
+  /* Windows cannot unlink a running image. The manifest already dropped it, so
+     the delete is housekeeping, not installation: report it and finish. */
+  const pkg = makePackage(OLD)
+  const legacy = path.join(pkg, 'vendor', 'magpie', 'bin', 'magpie-win32-x64.exe')
+  fs.mkdirSync(path.dirname(legacy), { recursive: true })
+  fs.writeFileSync(legacy, 'running engine image')
+  const data = makeDataDir()
+  const original = fs.rmSync
+  fs.rmSync = (target, options) => {
+    if (String(target).endsWith('magpie-win32-x64.exe')) {
+      throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+    }
+    return original(target, options)
+  }
+  try {
+    const updater = fixtureUpdater(pkg, data, OLD)
+    const result = await updater.apply({ activate: async () => ({ ok: true, version: NEW }) })
+    const retained = [{ path: 'vendor/magpie/bin/magpie-win32-x64.exe', code: 'EBUSY' }]
+    assert.deepEqual(result.retained, retained)
+    assert.equal(fs.existsSync(legacy), true, 'the locked leftover stays on disk')
+    assert.equal(updaterVersion(pkg), NEW)
+    assert.deepEqual(updater.status().lastApplied.retained, retained)
+  } finally {
+    fs.rmSync = original
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('a persistently locked manifest file is named and its intact original needs no rollback write', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const updater = fixtureUpdater(pkg, data, OLD)
+  const entry = path.join(pkg, 'index.js')
+  const rename = fs.renameSync
+  const copy = fs.copyFileSync
+  let renameAttempts = 0
+  let deniedRollbackWrites = 0
+  fs.renameSync = (from, to) => {
+    if (to === entry) {
+      renameAttempts++
+      throw Object.assign(new Error('fixture: rename denied'), { code: 'EBUSY' })
+    }
+    return rename(from, to)
+  }
+  fs.copyFileSync = (from, to, ...args) => {
+    if (to === entry && from === path.join(updater.backupDir, 'index.js')) {
+      deniedRollbackWrites++
+      throw Object.assign(new Error('fixture: rollback write denied'), { code: 'EBUSY' })
+    }
+    return copy(from, to, ...args)
+  }
+  try {
+    await assert.rejects(() => updater.apply(), /cannot replace index\.js \(EBUSY\).*in use.*access may be denied/)
+    assert(renameAttempts > 1, 'the busy rename was retried')
+    assert.equal(deniedRollbackWrites, 0, 'an intact file was verified without rewriting it')
+    assert.equal(updater.status().phase, 'rolled-back')
+    assert.equal(updater.status().recoveryRequired, false)
+    assert.equal(fs.existsSync(entry + '.ofm-new'), false)
+    for (const [rel, contents] of Object.entries(oldFiles)) {
+      assert.equal(fs.readFileSync(path.join(pkg, rel), 'utf8'), contents)
+    }
+  } finally {
+    fs.renameSync = rename
+    fs.copyFileSync = copy
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+for (const code of ['EACCES', 'EBUSY']) {
+  await checkAsync(`a failed staging copy names the installed path and removes partial bytes (${code})`, async () => {
+    const pkg = makePackage(OLD)
+    const data = makeDataDir()
+    const pending = path.join(pkg, 'client.js.ofm-new')
+    const copy = fs.copyFileSync
+    fs.copyFileSync = (from, to, ...args) => {
+      if (to === pending) {
+        fs.writeFileSync(pending, 'partial staging copy')
+        throw Object.assign(new Error('fixture: staging copy denied'), { code })
+      }
+      return copy(from, to, ...args)
+    }
+    try {
+      const updater = fixtureUpdater(pkg, data, OLD)
+      await assert.rejects(() => updater.apply(), error => {
+        assert(error.message.includes(`cannot replace client.js (${code})`))
+        assert.match(error.message, /in use.*access may be denied/)
+        return true
+      })
+      assert.equal(fs.existsSync(pending), false)
+      assert.equal(updater.status().phase, 'rolled-back')
+      assert.equal(updaterVersion(pkg), OLD)
+    } finally {
+      fs.copyFileSync = copy
+      fs.rmSync(pkg, { recursive: true, force: true })
+      fs.rmSync(data, { recursive: true, force: true })
+    }
+  })
+}
 
 await checkAsync('native bundle and plugin-sdk runtime assets are backed up, restored, and cleaned without sweeping scaffolding', async () => {
   const pkg = makePackage(OLD)

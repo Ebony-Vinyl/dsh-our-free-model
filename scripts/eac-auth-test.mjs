@@ -355,47 +355,57 @@ try {
   const gh = makeGithubStub()
   gh.state.starred = true
   const retained = await startGateway(gh, { REQUIRE_USER_TOKEN: '1' })
-  const authorize = async link => {
+  const authorize = async (link, proof = {}) => {
     const start = await get(`${retained.base}/auth/github/start?link=${link}`)
     const state = new URL(start.headers.get('location')).searchParams.get('state')
     await get(`${retained.base}/auth/github/callback?code=${crypto.randomUUID()}&state=${encodeURIComponent(state)}`)
-    return (await get(`${retained.base}/auth/poll?link=${link}&retain=1`)).json()
+    return (await get(`${retained.base}/auth/poll?link=${link}&retain=1`, proof)).json()
   }
   try {
-    const link = 'r'.repeat(32), otherLink = 's'.repeat(32)
-    const { createEacLoginPoller } = await import('../src/eac-login.js')
+    const otherLink = 's'.repeat(32)
+    const { createEacLoginLink, createEacLoginPoller, eacLoginStartUrl } = await import('../src/eac-login.js')
     const { directFetch } = await import('../src/eac.js')
+    const localLink = createEacLoginLink()
+    const credential = { mode: 'worker', base: `${retained.base}/v1` }
+    const link = new URL(eacLoginStartUrl(credential, localLink)).searchParams.get('link')
+    const sent = {}
     const preparing = createEacLoginPoller({
-      credentialOf: () => ({ mode: 'worker', base: `${retained.base}/v1` }),
+      credentialOf: () => credential,
       readUser: () => null, writeUser: () => { throw Error('preparation must not save a user') },
-      onSaved() {}, fetch: directFetch,
+      onSaved() {}, fetch: (url, init) => { Object.assign(sent, init?.headers); return directFetch(url, init) },
     })
-    check('Host registers manual browser login through the actual gateway', await preparing.prepare(link), { ok: true })
-    check('the registered link is pending before the system browser opens', await preparing.poll(link), { status: 'pending' })
-    const first = await authorize(link)
-    const retry = await (await get(`${retained.base}/auth/poll?link=${link}&retain=1`)).json()
+    check('Host registers manual browser login through the actual gateway', await preparing.prepare(localLink), { ok: true })
+    check('the registered link is pending before the system browser opens', await preparing.poll(localLink), { status: 'pending' })
+    // The Host's pinned registration bound this link (#1115). The raw requests
+    // below speak for that Host, so they carry the verifier it just polled with.
+    const proof = { 'x-ofm-login-verifier': sent['x-ofm-login-verifier'] }
+    check('the Host bound the link: its poll verifier hashes to its registered challenge',
+      crypto.createHash('sha256').update(proof['x-ofm-login-verifier'] ?? '').digest('base64url'), sent['x-ofm-login-challenge'])
+    check('so the link alone no longer collects the Host-registered delivery', (await get(`${retained.base}/auth/poll?link=${link}&retain=1`)).status, 403)
+    const first = await authorize(link, proof)
+    const retry = await (await get(`${retained.base}/auth/poll?link=${link}&retain=1`, proof)).json()
     check('retained delivery repeats the same token after a lost response', [first.status, first.ackRequired, retry.token === first.token], ['ok', true, true])
     await get(`${retained.base}/auth/github/start?link=${link}`)
-    const reopened = await (await get(`${retained.base}/auth/poll?link=${link}&retain=1`)).json()
+    const reopened = await (await get(`${retained.base}/auth/poll?link=${link}&retain=1`, proof)).json()
     check('reopening a registered browser entry does not erase completed delivery', [reopened.status, reopened.token === first.token], ['ok', true])
     const restarted = await startGateway(gh, { __dir: retained.dir, REQUIRE_USER_TOKEN: '1' })
     try {
-      const recovered = await (await get(`${restarted.base}/auth/poll?link=${link}&retain=1`)).json()
+      const recovered = await (await get(`${restarted.base}/auth/poll?link=${link}&retain=1`, proof)).json()
       check('retained delivery survives a gateway restart', [recovered.status, recovered.token === first.token, recovered.ackRequired], ['ok', true, true])
     } finally {
       restarted.server.authGate.close()
       await new Promise(resolve => restarted.server.close(resolve))
     }
     const other = await authorize(otherLink)
-    check('a different valid user token cannot ACK another delivery', (await post(`${retained.base}/auth/ack?link=${link}`, { 'x-ofm-user': other.token })).status, 401)
-    check('an unauthenticated ACK is refused', (await post(`${retained.base}/auth/ack?link=${link}`)).status, 401)
-    check('failed ACK leaves the original delivery collectable', (await (await get(`${retained.base}/auth/poll?link=${link}&retain=1`)).json()).token === first.token, true)
-    check('matching ACK succeeds', (await post(`${retained.base}/auth/ack?link=${link}`, { 'x-ofm-user': first.token })).status, 200)
-    check('matching ACK is idempotent', (await post(`${retained.base}/auth/ack?link=${link}`, { 'x-ofm-user': first.token })).status, 200)
-    check('ACK removes pending delivery', (await (await get(`${retained.base}/auth/poll?link=${link}&retain=1`)).json()).status, 'expired')
+    check('a different valid user token cannot ACK another delivery', (await post(`${retained.base}/auth/ack?link=${link}`, { 'x-ofm-user': other.token, ...proof })).status, 401)
+    check('an unauthenticated ACK is refused', (await post(`${retained.base}/auth/ack?link=${link}`, proof)).status, 401)
+    check('failed ACK leaves the original delivery collectable', (await (await get(`${retained.base}/auth/poll?link=${link}&retain=1`, proof)).json()).token === first.token, true)
+    check('matching ACK succeeds', (await post(`${retained.base}/auth/ack?link=${link}`, { 'x-ofm-user': first.token, ...proof })).status, 200)
+    check('matching ACK is idempotent', (await post(`${retained.base}/auth/ack?link=${link}`, { 'x-ofm-user': first.token, ...proof })).status, 200)
+    check('ACK removes pending delivery', (await (await get(`${retained.base}/auth/poll?link=${link}&retain=1`, proof)).json()).status, 'expired')
     const confirmedRestart = await startGateway(gh, { __dir: retained.dir, REQUIRE_USER_TOKEN: '1' })
     try {
-      check('ACK removal is persisted across a gateway restart', (await (await get(`${confirmedRestart.base}/auth/poll?link=${link}&retain=1`)).json()).status, 'expired')
+      check('ACK removal is persisted across a gateway restart', (await (await get(`${confirmedRestart.base}/auth/poll?link=${link}&retain=1`, proof)).json()).status, 'expired')
     } finally {
       confirmedRestart.server.authGate.close()
       await new Promise(resolve => confirmedRestart.server.close(resolve))
@@ -482,6 +492,178 @@ try {
     check('removed star prevents retained token redelivery', (await (await get(`${base}/auth/poll?link=${'u'.repeat(32)}&retain=1`)).json()).status, 'expired')
   } finally {
     gate.close(); await new Promise(resolve => server.close(resolve)); fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+// ── 5b. PKCE-style redemption binding (#1115) ────────────────────────────────
+// The link is not a secret: the browser's first hop is plain http and the http
+// callback's state carries it readably. A link the Host pre-registered with
+// x-ofm-login-challenge must therefore answer nothing, and deliver nothing, to
+// a request without the matching verifier - through the callback, the
+// unstarred ticket, a lapsed row and a gateway restart - while a link
+// registered without a challenge (older plugins) keeps link-only delivery.
+{
+  const { createAuthGate } = await import('../worker/auth-github.mjs')
+  const { OAuthGovernor } = await import('../worker/oauth-governor.mjs')
+  const gh = makeGithubStub()
+  let clock = Date.now(), ip = 0
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eac-binding-'))
+  const storePath = path.join(dir, 'users.json')
+  const env = { GITHUB_CLIENT_ID: 'test', GITHUB_CLIENT_SECRET: 'test', USER_STORE_KEY: SIGNING, REQUIRE_USER_TOKEN: '1', MOUNT_PREFIX: '/eac' }
+  // Every request gets its own address: the per-IP auth limiter is section 9's
+  // subject, and this block sends more than one window's worth.
+  const boot = async () => {
+    // No OAuth request spacing: the failed-callback case below is followed at
+    // once by another token exchange, which the default governor would delay.
+    const gate = createAuthGate(env, { now: () => clock, fetchImpl: gh.impl, storePath, log() {}, clientIpOf: () => `198.51.100.${++ip % 250}`,
+      oauthGovernor: new OAuthGovernor({ now: () => clock, spacingMs: 0, refreshSpacingMs: 0 }) })
+    const server = http.createServer((req, res) => gate.handle(req, res, new URL(req.url, 'http://localhost')))
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    return { gate, server, base: `http://127.0.0.1:${server.address().port}/eac` }
+  }
+  const stop = async ({ gate, server }) => { gate.close(); await new Promise(resolve => server.close(resolve)) }
+  const verifier = crypto.randomBytes(32).toString('base64url')
+  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url')
+  const proof = { 'x-ofm-login-verifier': verifier }
+  const registration = { 'x-ofm-login-challenge': challenge }
+  const wrong = { 'x-ofm-login-verifier': crypto.randomBytes(32).toString('base64url') }
+  let live = await boot()
+  const poll = async (link, headers = {}) => {
+    const response = await get(`${live.base}/auth/poll?link=${link}&retain=1`, headers)
+    return { status: response.status, binding: response.headers.get('x-ofm-login-binding'), body: await response.json() }
+  }
+  const startLogin = (link, headers) => get(`${live.base}/auth/github/start?link=${link}`, headers)
+  const callback = async link => {
+    const start = await startLogin(link) // the browser's hop: no header
+    const state = new URL(start.headers.get('location')).searchParams.get('state')
+    return get(`${live.base}/auth/github/callback?code=${crypto.randomUUID()}&state=${encodeURIComponent(state)}`)
+  }
+  try {
+    const bound = 's256.' + 'k'.repeat(32), late = 's256.' + 'l'.repeat(32), legacy = 'm'.repeat(32)
+    check('a malformed challenge is refused instead of creating an unbound link',
+      (await get(`${live.base}/auth/github/start?link=${bound}`, { 'x-ofm-login-challenge': 'not-a-sha256' })).status, 400)
+    const confirmed = await startLogin(bound, registration)
+    check('the pinned pre-registration explicitly confirms its binding', [confirmed.status, confirmed.headers.get('x-ofm-login-binding')], [302, 's256'])
+    const attacker = crypto.randomBytes(32).toString('base64url')
+    const hijack = crypto.createHash('sha256').update(attacker).digest('base64url')
+    const repeated = await startLogin(bound, { 'x-ofm-login-challenge': hijack })
+    check('reopening a link with a different challenge receives no binding confirmation', [repeated.status, repeated.headers.get('x-ofm-login-binding')], [302, null])
+    const refused = await poll(bound)
+    check('poll without the verifier is refused with no status and no token', [refused.status, refused.body.status, refused.body.token], [403, undefined, undefined])
+    check('a wrong verifier is refused', (await poll(bound, wrong)).status, 403)
+    check('the observer\'s own challenge did not replace the binding', (await poll(bound, { 'x-ofm-login-verifier': attacker })).status, 403)
+    check('the right verifier sees the waiting link', (await poll(bound, proof)).body.status, 'pending')
+
+    gh.state.starred = true
+    await callback(bound)
+    for (let i = 0; i < 5; i++) await poll(bound, wrong)
+    const stolen = await poll(bound)
+    check('after the callback the link alone still gets no token', [stolen.status, stolen.body.token], [403, undefined])
+    const delivered = await poll(bound, proof)
+    check('refused polls neither consume nor delete it: the verifier collects the token', [delivered.body.status, typeof delivered.body.token, delivered.body.ackRequired], ['ok', 'string', true])
+    check('the authenticated poll confirms the protocol', delivered.binding, 's256')
+    const oldClient = await startLogin(legacy)
+    check('a legacy client gets its own explicitly unbound transaction', [oldClient.status, oldClient.headers.get('x-ofm-login-binding')], [302, null])
+
+    const storeText = fs.readFileSync(storePath, 'utf8')
+    check('users.json keeps the challenge, never the verifier', [storeText.includes(challenge), storeText.includes(verifier)], [true, false])
+    const { bindings, ...olderStore } = JSON.parse(storeText)
+    check('the binding is persisted on the delivery and its callback', [
+      olderStore.pending[bound].binding,
+      Object.values(olderStore.callbacks).find(row => row.link === bound)?.binding,
+    ], [bindings[bound], bindings[bound]])
+    check('the legacy marker is explicit on disk', olderStore.pending[legacy].binding, { required: false })
+
+    // Model the previous writer's schema: ordinary rows survive while the
+    // separate binding index is discarded. A row rebuilt by that writer may
+    // also lack its inline marker.
+    const rewritten = 's256.' + 'w'.repeat(32)
+    const invalid = 's256.' + 'i'.repeat(32)
+    const unknownLegacy = 'u'.repeat(32)
+    olderStore.pending[rewritten] = { status: 'waiting', exp: olderStore.pending[bound].exp }
+    olderStore.pending[invalid] = { ...olderStore.pending[rewritten], binding: { ...bindings[bound], challenge: 'invalid' } }
+    olderStore.pending[unknownLegacy] = { ...olderStore.pending[rewritten] }
+    await stop(live)
+    fs.writeFileSync(storePath, JSON.stringify(olderStore))
+    live = await boot()
+    check('a restart with the older store schema preserves proof on a bound delivery',
+      [(await poll(bound)).status, (await poll(bound, proof)).body.token === delivered.body.token], [403, true])
+    check('unknown and malformed binding rows require a new login',
+      [(await poll(rewritten, proof)).body.status, (await poll(invalid, proof)).body.status, (await poll(unknownLegacy)).body.status],
+      ['expired', 'expired', 'expired'])
+    check('the explicitly legacy transaction continues after rollback storage rewriting', (await poll(legacy)).body.status, 'pending')
+    await callback(legacy)
+    check('the legacy client can finish and collect its own delivery', (await poll(legacy)).body.status, 'ok')
+
+    const ack = headers => post(`${live.base}/auth/ack?link=${bound}`, headers)
+    check('ACK with the right token but no verifier is refused', (await ack({ 'x-ofm-user': delivered.body.token })).status, 401)
+    check('ACK with a wrong verifier is refused', (await ack({ 'x-ofm-user': delivered.body.token, ...wrong })).status, 401)
+    check('a refused ACK leaves the delivery in place', (await poll(bound, proof)).body.status, 'ok')
+    const confirm = { 'x-ofm-user': delivered.body.token, ...proof }
+    const backup = storePath + '.bak'
+    fs.renameSync(storePath, backup)
+    fs.mkdirSync(storePath) // Force the atomic rename to fail.
+    try {
+      check('ACK returns 503 when it cannot persist the removal', (await ack(confirm)).status, 503)
+      check('an ACK write failure leaves the original delivery on disk', JSON.parse(fs.readFileSync(backup, 'utf8')).pending[bound].status, 'ok')
+    } finally {
+      fs.rmdirSync(storePath)
+      fs.renameSync(backup, storePath)
+    }
+    check('after storage recovers the same delivery is still available', (await poll(bound, proof)).body.status, 'ok')
+    check('ACK with token and verifier confirms and can be repeated', [(await ack(confirm)).status, (await ack(confirm)).status], [200, 200])
+    check('the durable store no longer contains the confirmed delivery', JSON.parse(fs.readFileSync(storePath, 'utf8')).pending[bound], undefined)
+    check('and removes the delivery', (await poll(bound, proof)).body.status, 'expired')
+
+    // A bound link stays bound after its row is gone. The page keeps offering
+    // the same http login URL and browser history keeps it, so a header-less
+    // reopen (the user's or the observer's) must re-create the row under the
+    // original challenge, never as a link-only one.
+    const reopened = await get(`${live.base}/auth/github/start?link=${bound}`)
+    check('a delivered link reopened without the header comes back bound', [reopened.status, (await poll(bound)).status, (await poll(bound, proof)).body.status], [302, 403, 'pending'])
+    // A failed callback drops the waiting row; an observer then re-registers
+    // under its own challenge and the user's browser finishes the login.
+    const dropped = 's256.' + 'n'.repeat(32)
+    await get(`${live.base}/auth/github/start?link=${dropped}`, { 'x-ofm-login-challenge': challenge })
+    gh.state.fail = 'ECONNRESET'
+    await callback(dropped)
+    gh.state.fail = null
+    check('a failed callback drops the bound row', (await poll(dropped, proof)).body.status, 'expired')
+    check('an observer re-registering a dropped link is answered like the browser', (await get(`${live.base}/auth/github/start?link=${dropped}`, { 'x-ofm-login-challenge': hijack })).status, 302)
+    await callback(dropped)
+    check('the re-created row is still bound to the Host\'s challenge, not the observer\'s',
+      [(await poll(dropped)).status, (await poll(dropped, { 'x-ofm-login-verifier': attacker })).status, (await poll(dropped, proof)).body.status], [403, 403, 'ok'])
+
+    // Unstarred: the row lapses before the star lands; the 30-minute ticket
+    // must not let the recheck grant an unbound, link-only delivery.
+    gh.state.starred = false
+    check('a second link binds too', (await get(`${live.base}/auth/github/start?link=${late}`, { 'x-ofm-login-challenge': challenge })).status, 302)
+    const recheck = /href="[^"]*(\/auth\/github\/recheck\?t=[^"]+)"/.exec(await (await callback(late)).text())[1]
+    const unstarred = await poll(late)
+    check('the unstarred verdict and login stay hidden without the verifier', [unstarred.status, unstarred.body.status, unstarred.body.login], [403, undefined, undefined])
+    check('the verifier sees the unstarred verdict', (await poll(late, proof)).body.status, 'unstarred')
+    clock += 16 * 60_000
+    check('the unstarred row lapses after 15 minutes', (await poll(late, proof)).body.status, 'expired')
+    gh.state.starred = true
+    await get(`${live.base}${recheck}`)
+    check('a late recheck grant stays bound to the original challenge', [(await poll(late)).status, (await poll(late, proof)).body.status], [403, 'ok'])
+
+    const expiring = 's256.' + 'e'.repeat(32)
+    check('a new bound link can be registered for the expiry boundary', (await startLogin(expiring, registration)).status, 302)
+    const expiry = JSON.parse(fs.readFileSync(storePath, 'utf8')).pending[expiring].binding.exp
+    clock = expiry - 60_000
+    gh.state.starred = false
+    const nearExpiry = await callback(expiring)
+    const nearExpiryRecheck = /href="[^"]*(\/auth\/github\/recheck\?t=[^"]+)"/.exec(await nearExpiry.text())?.[1]
+    check('the reopened transaction issues a review ticket before the deadline', [nearExpiry.status, typeof nearExpiryRecheck], [200, 'string'])
+    clock = expiry - 1
+    check('the delivery is usable immediately before its binding expires', (await poll(expiring, proof)).body.status, 'unstarred')
+    clock = expiry
+    check('at the binding deadline the delivery, browser restart and review ticket all stop',
+      [(await poll(expiring, proof)).body.status, (await startLogin(expiring)).status, (await get(`${live.base}${nearExpiryRecheck}`)).status],
+      ['expired', 400, 400])
+  } finally {
+    await stop(live); fs.rmSync(dir, { recursive: true, force: true })
   }
 }
 
