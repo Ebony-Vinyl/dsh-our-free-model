@@ -19,7 +19,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { CODE } from './http.js'
 import { restrictPermissions } from './open-external.js'
 
 /** Same resolution the harness home-paths helper uses: `$DSH_HOME` else `~/.dsh`. */
@@ -679,21 +678,21 @@ export function accumulateSavings(total, savings) {
   }
 }
 
-/** The durable stats and /stats API share this closed set of classifications. */
+/** The durable stats vocabulary is independent of the HTTP module's import order. */
 const FAILURE_DETAILS = Object.freeze({
-  [CODE.region]: 'The model is unavailable in this region.',
-  [CODE.quota]: 'The provider rate limit was reached.',
-  [CODE.credential]: 'The provider credential was rejected.',
-  [CODE.authorization]: 'The EAC account requires authorization.',
-  [CODE.laneLocked]: 'The provider rejected access to this lane.',
-  [CODE.permission]: 'The provider denied permission.',
-  [CODE.exhausted]: 'The provider quota was exhausted.',
-  [CODE.transport]: 'The request could not complete over the network.',
-  [CODE.timeout]: 'The request timed out.',
-  [CODE.server]: 'The upstream service failed.',
-  [CODE.client]: 'The upstream service rejected the request.',
-  [CODE.empty]: 'The provider returned no usable answer.',
-  [CODE.aborted]: 'The request was cancelled.',
+  REGION_BLOCKED: 'The model is unavailable in this region.',
+  RATE_LIMIT: 'The provider rate limit was reached.',
+  INVALID_CREDENTIAL: 'The provider credential was rejected.',
+  AUTHORIZATION_REQUIRED: 'The EAC account requires authorization.',
+  LANE_LOCKED: 'The provider rejected access to this lane.',
+  PERMISSION_DENIED: 'The provider denied permission.',
+  QUOTA_EXHAUSTED: 'The provider quota was exhausted.',
+  TRANSPORT: 'The request could not complete over the network.',
+  TIMEOUT: 'The request timed out.',
+  SERVER: 'The upstream service failed.',
+  CLIENT_ERROR: 'The upstream service rejected the request.',
+  EMPTY_RESPONSE: 'The provider returned no usable answer.',
+  ABORTED: 'The request was cancelled.',
   STREAM_CUT: 'The stream ended before the answer was complete.',
   OUTPUT_LIMIT: 'The response reached its output token limit.',
   EAC_UPSTREAM_FAILED: 'The EAC upstream service failed.',

@@ -16,6 +16,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
 
 const { decodeWindow, migrateStats, pruneDays, recordTurn, recordUsage, JsonStore, STATS_INITIAL } = await import('../src/store.js')
 const { windowTokens } = await import('../src/stream.js')
@@ -26,6 +27,16 @@ const check = (name, actual, expected) => {
   const ok = JSON.stringify(actual) === JSON.stringify(expected)
   if (!ok) failures++
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ` — got ${JSON.stringify(actual)}, want ${JSON.stringify(expected)}`}`)
+}
+
+// Each import order must start in a fresh module graph. In the HTTP-first
+// order the storage module used to read an uninitialized export from HTTP.
+for (const [first, second] of [['store', 'http'], ['http', 'store']]) {
+  const imports = [first, second].map(name =>
+    `await import(${JSON.stringify(new URL(`../src/${name}.js`, import.meta.url).href)})`).join('\n')
+  const child = spawnSync(process.execPath, ['--input-type=module', '--eval', imports], { encoding: 'utf8' })
+  check(`a fresh process imports ${first}.js before ${second}.js`,
+    child.status === 0 ? 'loaded' : child.error?.message ?? (child.stderr.trim() || child.signal), 'loaded')
 }
 
 /** The smallest thing recordUsage needs: a get/edit pair over a plain object. */
