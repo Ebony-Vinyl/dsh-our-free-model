@@ -39534,14 +39534,16 @@ function contentToText4(content) {
 }
 var TOOL_RESULT_IMAGE_TEXT3 = "Attached image(s) from tool result:";
 var TRAE_MAX_REQUEST_BYTES = 28e6;
-function serializeTraeRequestBody(body) {
-  const original = JSON.stringify(body);
-  let bytes = Buffer.byteLength(original, "utf8");
-  if (bytes <= TRAE_MAX_REQUEST_BYTES) return original;
+function serializeTraeRequestBody(body, purpose, logger2) {
+  let serialized = JSON.stringify(body);
+  const bytesBefore = Buffer.byteLength(serialized, "utf8");
+  if (bytesBefore <= TRAE_MAX_REQUEST_BYTES) return serialized;
+  let bytes = bytesBefore;
+  let removedImages = 0;
   const placeholder = { type: "text", text: "[image omitted: TRAE request size limit]" };
   const placeholderBytes = Buffer.byteLength(JSON.stringify(placeholder), "utf8");
   const messages = Array.isArray(body.messages) ? body.messages : [];
-  for (const message of messages) {
+  trimImages: for (const message of messages) {
     const parts = message.content;
     if (!Array.isArray(parts)) continue;
     for (const [index, part] of parts.entries()) {
@@ -39549,14 +39551,22 @@ function serializeTraeRequestBody(body) {
       const saved = Buffer.byteLength(JSON.stringify(part), "utf8") - placeholderBytes;
       if (saved <= 0) continue;
       parts[index] = placeholder;
+      removedImages++;
       bytes -= saved;
       if (bytes <= TRAE_MAX_REQUEST_BYTES) {
-        const trimmed = JSON.stringify(body);
-        bytes = Buffer.byteLength(trimmed, "utf8");
-        if (bytes <= TRAE_MAX_REQUEST_BYTES) return trimmed;
+        serialized = JSON.stringify(body);
+        bytes = Buffer.byteLength(serialized, "utf8");
+        if (bytes <= TRAE_MAX_REQUEST_BYTES) break trimImages;
       }
     }
   }
+  if (removedImages > 0) {
+    const requestPurpose = purpose === "compaction" || purpose === "session-title" ? purpose : "generation";
+    logger2?.warn?.(
+      `[channel-pack] TRAE \u51FA\u7AD9\u5B57\u8282\u9884\u7B97\u66FF\u6362\u56FE\u7247 purpose=${requestPurpose} removed_images=${removedImages} bytes_before=${bytesBefore} bytes_after=${bytes}`
+    );
+  }
+  if (bytes <= TRAE_MAX_REQUEST_BYTES) return serialized;
   throw new LlmError8(
     "trae: request exceeds the limit of 28,000,000 bytes. Shorten the text or tool output, or use another model to compact this conversation.",
     "CLIENT",
@@ -40075,7 +40085,7 @@ var TraeAdapter = class extends LlmAdapter3 {
       ];
     }
     const bodyObj = transformToSOLOBody(openaiBody, void 0, this.channelFor(options.model));
-    const body = serializeTraeRequestBody(bodyObj);
+    const body = serializeTraeRequestBody(bodyObj, options.purpose, this.options.logger);
     let response = await this.send(credential, body, options);
     if (!response.ok && (response.status === 401 || response.status === 403)) {
       await this.options.refresh(void 0, "auth");
@@ -66110,6 +66120,7 @@ function apply(ctx, config = {}) {
   const trae = new TraeAuth(ctx);
   const traeAdapter = registerTraeLlm(ctx, {
     fetchImpl: network.fetch,
+    ...ctx.logger === void 0 ? {} : { logger: ctx.logger },
     credentialRef: credentialRef14(TRAE.defaultCredentialRef),
     resolveCredential: async (modelId) => {
       const available2 = await pool.getAvailableAccount(TRAE.id, modelId ?? "");
