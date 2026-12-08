@@ -1,9 +1,10 @@
 /** Offline regressions for the Host delivery path and actual login hook. */
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createEacLoginPoller } from '../src/eac-login.js'
+import { createEacLoginLink, createEacLoginPoller } from '../src/eac-login.js'
 import { createStandaloneEac } from '../packages/standalone/eac.mjs'
 import { readEacUser, writeEacUser } from '../src/eac-user.js'
 
@@ -13,19 +14,23 @@ process.env.DSH_HOME = scratch
 const link = 'x'.repeat(32)
 const token = 'test-user-token-never-visible-in-the-browser'
 const credential = { mode: 'worker', base: 'https://gateway.invalid/eac/v1' }
-const ok = (extra = {}) => new Response(JSON.stringify({ status: 'ok', token, login: 'octocat', ...extra }))
+const bindingHeaders = { 'x-ofm-login-binding': 's256' }
+const registeredReply = () => new Response(null, { status: 302, headers: bindingHeaders })
+const ok = (extra = {}, headers) => Response.json({ status: 'ok', token, login: 'octocat', ...extra }, { headers })
+const boundOk = (extra = {}) => ok(extra, bindingHeaders)
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
 const flush = () => new Promise(resolve => setImmediate(resolve))
+const challengeOf = verifier => crypto.createHash('sha256').update(verifier ?? '').digest('base64url')
 try {
   for (const mount of ['', '/eac', '/services/ofm']) {
-    const seen = []
+    const seen = [], sent = []
     const standalone = createStandaloneEac({
       dataDir: scratch, credentialOf: () => ({ mode: 'worker', base: `https://gateway.invalid${mount}/v1/` }),
       fetch: async (input, init) => {
         const url = new URL(input)
-        seen.push(url.pathname)
-        if (url.pathname.endsWith('/start')) return new Response(null, { status: 302 })
-        if (url.pathname.endsWith('/poll')) return ok({ ackRequired: true })
+        seen.push(url.pathname); sent.push({ ...init?.headers })
+        if (url.pathname.endsWith('/start')) return registeredReply()
+        if (url.pathname.endsWith('/poll')) return boundOk({ ackRequired: true })
         return Response.json({})
       },
       openExternal: async () => true,
@@ -33,13 +38,27 @@ try {
     try {
       const started = await standalone.start()
       assert.equal(new URL(started.url).pathname, `${mount}/auth/github/start`)
+      assert.match(started.link, /^s256_[A-Za-z0-9_-]{32}$/)
+      assert.equal(new URL(started.url).searchParams.get('link'), started.link.replace('s256_', 's256.'))
       await standalone.poll(started.link)
+      const [registration, polled, acked] = sent
+      assert.equal(challengeOf(polled['x-ofm-login-verifier']), registration['x-ofm-login-challenge'], 'standalone binds registration to its poll (#1115)')
+      assert.equal(acked['x-ofm-login-verifier'], polled['x-ofm-login-verifier'], 'and to its ACK')
+      assert.equal(JSON.stringify(started).includes(polled['x-ofm-login-verifier']), false, 'the page and browser URL never carry the verifier')
       assert.equal((await standalone.status()).unverified, true, 'a malformed 200 is not a verified denial')
       await standalone.logout()
       assert.deepEqual(seen, ['github/start', 'poll', 'ack', 'status', 'logout'].map(route => `${mount}/auth/${route}`))
     } finally { standalone.dispose() }
   }
   console.log('ok  Worker root, mounted and nested auth routes agree across registration, browser, poll, ACK and status')
+
+  for (const status of [400, 302]) {
+    const legacyWorker = createStandaloneEac({ dataDir: scratch, credentialOf: () => credential,
+      fetch: async () => new Response(null, { status }), openExternal: () => assert.fail('unconfirmed binding must not launch the browser') })
+    try { assert.deepEqual(await legacyWorker.start(), { error: 'binding-unavailable' }) }
+    finally { legacyWorker.dispose() }
+  }
+  console.log('ok  Host: a worker must explicitly confirm the binding before the browser opens')
 
   let polls = 0, acks = 0, writes = 0
   const held = deferred()
@@ -87,12 +106,24 @@ try {
     fetch: async url => { if (url.includes('/ack?')) oldAcks++; return ok() },
   })
   assert.equal((await legacy.poll(link)).status, 'ok'); assert.equal(oldAcks, 0)
-  const ackFailure = createEacLoginPoller({ credentialOf: () => credential, readUser: () => saved,
-    writeUser: value => (saved = value), onSaved() {},
-    fetch: async url => { if (url.includes('/ack?')) throw Error('offline'); return ok({ ackRequired: true }) },
-  })
-  assert.equal((await ackFailure.poll(link)).status, 'ok')
-  console.log('ok  Host: old gateway compatibility and failed ACK preserve saved login')
+  for (const [statuses, attempts] of [[[503, 200], 2], [[500, 500, 500, 200], 3], [[401, 200], 1], [[null, 200], 2]]) {
+    const signals = []
+    const confirmations = createEacLoginPoller({ credentialOf: () => credential, readUser: () => saved,
+      writeUser: value => (saved = value), onSaved() {},
+      fetch: async (url, init) => {
+        if (!url.includes('/ack?')) return ok({ ackRequired: true })
+        assert.equal(saved.token, token)
+        const status = statuses[signals.length]
+        signals.push(init.signal)
+        if (status === null) throw Error('fixture connection lost')
+        return new Response(null, { status })
+      },
+    })
+    assert.deepEqual(await confirmations.poll(link), { status: 'ok', login: 'octocat' })
+    assert.equal(signals.length, attempts)
+    assert.ok(signals.every(signal => signal === signals[0]), 'all attempts share one deadline')
+  }
+  console.log('ok  Host: old delivery compatibility, bounded ACK retries and saved login after failed ACK')
 
   for (const [response, error] of [[new Response('<html>private response</html>', { status: 520 }), 'gateway-http-520'], [new Response('invalid JSON'), 'malformed'], [new Response('{"status":"ok"}'), 'malformed']]) {
     const bad = createEacLoginPoller({ credentialOf: () => credential, fetch: async () => response,
@@ -111,26 +142,27 @@ try {
   console.log('ok  Host: HTTP and malformed errors are safe; logout invalidates in-flight collection')
 
   let registered = false, cancelSaved = null, cancelAcks = 0
+  const scopedLink = createEacLoginLink()
   const delivering = deferred()
   let aborted = false
   const scoped = createEacLoginPoller({ credentialOf: () => credential, readUser: () => cancelSaved,
     writeUser: value => (cancelSaved = value), onSaved() {}, fetch: async (url, init) => {
-      if (url.includes('/auth/github/start?')) { assert.equal(init.redirect, 'manual'); registered = true; return new Response(null, { status: 302 }) }
+      if (url.includes('/auth/github/start?')) { assert.equal(init.redirect, 'manual'); registered = true; return registeredReply() }
       if (url.includes('/auth/ack?')) { cancelAcks++; return new Response('{}') }
       init.signal.addEventListener('abort', () => { aborted = true }, { once: true })
       await delivering.promise // Deliberately ignore abort to test the late-write fence too.
-      return ok({ ackRequired: true })
+      return boundOk({ ackRequired: true })
     },
   })
-  assert.deepEqual(await scoped.prepare(link), { ok: true })
+  assert.deepEqual(await scoped.prepare(scopedLink), { ok: true })
   assert.equal(registered, true, 'Host registers the link before opening a browser')
-  const pendingCollection = scoped.poll(link)
-  assert.deepEqual(scoped.cancel(link), { ok: true })
+  const pendingCollection = scoped.poll(scopedLink)
+  assert.deepEqual(scoped.cancel(scopedLink), { ok: true })
   delivering.resolve()
   assert.deepEqual(await pendingCollection, { error: 'cancelled' })
   assert.equal(aborted, true)
   assert.equal(cancelSaved, null); assert.equal(cancelAcks, 0)
-  assert.deepEqual(await scoped.poll(link), { error: 'cancelled' }, 'a delayed browser poll cannot revive the cancelled link')
+  assert.deepEqual(await scoped.poll(scopedLink), { error: 'cancelled' }, 'a delayed browser poll cannot revive the cancelled link')
   const newLink = 'n'.repeat(32)
   assert.equal((await scoped.poll(newLink)).status, 'ok', 'cancelling one link does not prevent a new sign-in')
   assert.deepEqual(scoped.cancel(newLink), { status: 'ok', login: 'octocat' }, 'a completed atomic save is reported as completed, never as a cancelled login')
@@ -140,10 +172,80 @@ try {
       writeUser: () => assert.fail('unreachable login cannot save'), onSaved() {},
       fetch: async () => { throw Object.assign(new Error('private response'), { cause: { code } }) },
     })
-    assert.deepEqual(await unreachable.prepare('e'.repeat(32)), { error: 'unreachable', detail })
+    assert.deepEqual(await unreachable.prepare(createEacLoginLink()), { error: 'unreachable', detail })
     assert.deepEqual(await unreachable.poll('p'.repeat(32)), { error: 'unreachable', detail })
   }
   console.log('ok  Host: transport codes are useful and arbitrary private text is never returned or logged')
+
+  // PKCE-style redemption binding (#1115). The link travels in a plaintext
+  // browser hop and a readable OAuth state, so it cannot be what redeems the
+  // token: each prepared link gets a verifier that stays in this process, its
+  // hash rides the pinned registration, and only poll/ACK headers carry it.
+  {
+    let clock = 1_000_000, local = null, startStatus = 302
+    const link = createEacLoginLink()
+    let pollReply = () => boundOk({ ackRequired: true })
+    const requests = []
+    const bound = createEacLoginPoller({ credentialOf: () => credential, now: () => clock,
+      readUser: () => local, writeUser: value => (local = { ...value }), onSaved() {},
+      fetch: async (url, init = {}) => {
+        requests.push({ url, headers: { ...init.headers } })
+        if (url.includes('/auth/github/start?')) return startStatus === 302 ? registeredReply() : new Response(null, { status: startStatus })
+        if (url.includes('/auth/ack?')) return new Response('{}')
+        return pollReply()
+      },
+    })
+    const last = route => requests.filter(request => request.url.includes(route)).at(-1)?.headers ?? {}
+    assert.deepEqual(await bound.prepare(link), { ok: true })
+    const challenge = last('/auth/github/start?')['x-ofm-login-challenge']
+    assert.match(challenge ?? '', /^[A-Za-z0-9_-]{43}$/, 'the pinned registration carries an S256 challenge')
+    assert.equal(last('/auth/github/start?')['x-ofm-login-verifier'], undefined, 'registration never sends the verifier itself')
+    assert.deepEqual(await bound.poll(link), { status: 'ok', login: 'octocat' })
+    const verifier = last('/auth/poll?')['x-ofm-login-verifier']
+    assert.match(verifier ?? '', /^[A-Za-z0-9_-]{43}$/, 'the verifier is 32 random bytes as base64url')
+    assert.equal(challengeOf(verifier), challenge, 'the poll proves the registered challenge')
+    assert.deepEqual([last('/auth/ack?')['x-ofm-login-verifier'], last('/auth/ack?')['x-ofm-user']], [verifier, token], 'and so does the ACK')
+    assert.equal(requests.some(request => request.url.includes(verifier) || request.url.includes(challenge)), false, 'neither value ever enters a URL')
+    local = { token: 'replaced-locally' } // the receipt no longer matches, so the Host collects again
+    const afterCommit = requests.length
+    assert.deepEqual(await bound.poll(link), { status: 'expired' })
+    assert.equal(requests.length, afterCommit, 'a redeemed link has neither a verifier nor an unsafe fallback')
+
+    const other = createEacLoginLink()
+    assert.deepEqual(await bound.prepare(other), { ok: true })
+    assert.notEqual(last('/auth/github/start?')['x-ofm-login-challenge'], challenge, 'every link gets its own verifier')
+    pollReply = () => Response.json({ status: 'pending' }, { headers: bindingHeaders })
+    clock += 10 * 60_000; await bound.poll(other)
+    clock += 10 * 60_000; await bound.poll(other)
+    assert.equal(challengeOf(last('/auth/poll?')['x-ofm-login-verifier']), last('/auth/github/start?')['x-ofm-login-challenge'], 'an active login keeps its verifier past one window')
+    const afterActive = requests.length
+    clock += 15 * 60_000 + 1
+    assert.deepEqual(await bound.poll(other), { status: 'expired' })
+    assert.equal(requests.length, afterActive, 'an abandoned link cannot poll without its verifier')
+
+    const failed = createEacLoginLink()
+    startStatus = 503
+    assert.deepEqual(await bound.prepare(failed), { error: 'gateway-http-503' })
+    const afterFailed = requests.length
+    assert.deepEqual(await bound.poll(failed), { status: 'expired' })
+    assert.equal(requests.length, afterFailed, 'a failed registration keeps no verifier')
+
+    // A link this process never prepared (an older Host, or this one restarted
+    // mid-login) cannot prove itself to a bound gateway: start over, do not
+    // "retry automatically" forever. Holding the verifier, a 403 (say a WAF)
+    // stays an ordinary retryable gateway error.
+    pollReply = () => Response.json({ error: { message: 'login verifier required' } }, { status: 403 })
+    assert.deepEqual(await bound.poll(createEacLoginLink()), { status: 'expired' })
+    startStatus = 302
+    const held = createEacLoginLink()
+    assert.deepEqual(await bound.prepare(held), { ok: true })
+    assert.deepEqual(await bound.poll(held), { error: 'gateway-http-403' })
+    const previousLocal = local
+    pollReply = () => ok({ ackRequired: true })
+    assert.deepEqual(await bound.poll(held), { status: 'expired' }, 'a response without binding confirmation cannot commit a new login')
+    assert.equal(local, previousLocal)
+  }
+  console.log('ok  Host: per-link verifier stays in memory; its S256 challenge rides registration, the verifier only poll/ACK headers')
 } finally {
   if (previousHome === undefined) delete process.env.DSH_HOME
   else process.env.DSH_HOME = previousHome
@@ -184,17 +286,19 @@ const react = {
   },
   useMemo: factory => factory(),
 }
-const messages = { 'eac.pollFailed': 'retry {reason}', 'eac.saveFailed': 'check DSH_HOME permissions', 'eac.done': 'done @{login}' }
+const messages = { 'eac.bindingUnavailable': 'check the login gateway version', 'eac.startFailed': 'start failed: {reason}', 'eac.pollFailed': 'retry {reason}', 'eac.saveFailed': 'check DSH_HOME permissions', 'eac.done': 'done @{login}' }
 const t = key => messages[key] ?? key
 let pollCalls = 0, startCalls = 0, reloads = 0, cancelCalls = 0, opened = true
 let pollResult = () => new Response('{"error":"gateway-http-520"}', { status: 502 })
 let cancelResult = () => new Response('{"ok":true}')
+const successfulStart = () => new Response(JSON.stringify({ link, url: `https://gateway.invalid/eac/auth/github/start?link=${link}`, opened }))
+let startResult = successfulStart
 const confirmed = { available: true, authorized: true, required: true, login: 'octocat' }
 let statusResult = () => Response.json(confirmed)
 const intervals = new Map()
 const every = (callback, delay) => { const id = ++nextTimer; intervals.set(id, { callback, delay }); return id }
 const fetch = async url => {
-  if (url.includes('/login/start')) { startCalls++; return new Response(JSON.stringify({ link, url: `https://gateway.invalid/eac/auth/github/start?link=${link}`, opened })) }
+  if (url.includes('/login/start')) { startCalls++; return startResult() }
   if (url.includes('/login/cancel')) { cancelCalls++; return cancelResult() }
   if (url.includes('/login/poll')) { pollCalls++; return pollResult() }
   if (url.includes('/eac/logout')) return Response.json({ ok: true })
@@ -254,6 +358,23 @@ const mount = () => {
   reloads = 0
   statusResult = () => Response.json(confirmed)
   console.log('ok  UI: initial, manual and periodic status failures, logout and stale responses keep the correct verdict')
+}
+
+{
+  const panel = mount()
+  startResult = () => Response.json({ error: 'binding-unavailable' }, { status: 404 })
+  await panel.render().login()
+  assert.equal(panel.render().notice, 'check the login gateway version')
+  assert.equal(panel.render().pending, null)
+  assert.equal(panel.render().busy, false)
+  assert.equal(storage.size, 0)
+  startResult = () => { throw new Error('no connection') }
+  await panel.render().login()
+  assert.equal(panel.render().notice, 'start failed: unreachable')
+  startResult = successfulStart
+  startCalls = 0
+  panel.unmount()
+  console.log('ok  UI: non-2xx binding rejection shows gateway instructions, not a network error')
 }
 
 let page = mount(), login = page.render()
@@ -407,10 +528,10 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
     return new EventEmitter()
   }
   syncBuiltinESMExports()
-  const registrationUrls = []
-  lane.fetch = async url => {
-    if (url.includes('/auth/github/start?')) { order.push('registered'); registrationUrls.push(url); return new Response(null, { status: 302 }) }
-    if (url.includes('/auth/poll?')) { await routeDelivery.promise; return ok({ ackRequired: true }) }
+  const registrationUrls = [], registrationHeaders = [], pollHeaders = []
+  lane.fetch = async (url, init) => {
+    if (url.includes('/auth/github/start?')) { order.push('registered'); registrationUrls.push(url); registrationHeaders.push({ ...init?.headers }); return registeredReply() }
+    if (url.includes('/auth/poll?')) { pollHeaders.push({ ...init?.headers }); await routeDelivery.promise; return boundOk({ ackRequired: true }) }
     return new Response('{"data":[]}')
   }
   try {
@@ -434,12 +555,16 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
     assert.equal(new URL(started.json.url).pathname, '/eac/auth/github/start', 'the browser uses the same official mount')
     assert.equal(new URL(started.json.url).host, new URL(registrationUrls[0]).host, 'and the same host')
     const actualLink = started.json.link
+    assert.equal(new URL(registrationUrls[0]).searchParams.get('link'), actualLink.replace('s256_', 's256.'))
     const collecting = callRoute(handler, 'GET', `/api/our-free-model/eac/login/poll?link=${actualLink}`)
     await flush()
     const cancelled = await callRoute(handler, 'POST', `/api/our-free-model/eac/login/cancel?link=${actualLink}`)
     assert.deepEqual(cancelled, { status: 200, json: { ok: true } })
     routeDelivery.resolve()
     assert.deepEqual(await collecting, { status: 502, json: { error: 'cancelled' } })
+    const verifier = pollHeaders[0]?.['x-ofm-login-verifier']
+    assert.equal(challengeOf(verifier), registrationHeaders[0]['x-ofm-login-challenge'], 'the Host binds its registration to its poll (#1115)')
+    assert.equal(JSON.stringify(started.json).includes(verifier), false, 'the page and the browser URL never carry the verifier')
     assert.equal(readEacUser(), null, 'the actual Host cancel route prevents local persistence')
     assert.equal((await callRoute(handler, 'POST', '/api/our-free-model/eac/login/cancel?link=bad')).status, 400)
     console.log('ok  Host routes: pre-registration precedes browser launch; real cancellation endpoint blocks a late token')
