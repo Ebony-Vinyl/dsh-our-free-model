@@ -1,7 +1,7 @@
 {
   "version": "3.0.1",
   "base": "../",
-  "publishedAt": "2026-12-07T15:55:12.477Z",
+  "publishedAt": "2026-12-08T02:16:22.959Z",
   "notes": "",
   "files": [
     {
@@ -131,8 +131,8 @@
     },
     {
       "path": "src/adapter.js",
-      "size": 68028,
-      "sha256": "fdb10aaa4363d13607f760f7a253fc34889cd52624897e070f095c20f54a6a8c"
+      "size": 68757,
+      "sha256": "c778811d9b9ccef5f58320f7b5353314f882f79662e2a63b6a61bd4d1ad948d1"
     },
     {
       "path": "src/aggregate.js",
@@ -526,8 +526,8 @@
     },
     {
       "path": "src/store.js",
-      "size": 36939,
-      "sha256": "66da46741f38c51ba19deb5a3d958cd4678e886734dca5c81a4be0d51627b6c0"
+      "size": 39655,
+      "sha256": "3feaf2059dc7f7ba9ed464449501e3f05b86acdddc58967196ca0acacdc10737"
     },
     {
       "path": "src/stream.js",
@@ -541,8 +541,8 @@
     },
     {
       "path": "src/subscription-completion.js",
-      "size": 26723,
-      "sha256": "c05e60973db290afe9942b9d7445efe5fb59c22702e3b79eac48e480933ee024"
+      "size": 27000,
+      "sha256": "d18adb68b5c50ac57141d9d25d4099bd5aae574af7454714d736bb673853f19f"
     },
     {
       "path": "src/subscriptions.js",
@@ -735,5 +735,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "koVPsY+7iC/XOVGDj9XcEbKpHQVxSwND3BE9jNRID8sHVO42I19DnJ8KWPq/Dn+1AGdEimUntqzn880tKefSBg=="
+  "signature": "/a9R39gGFXSBn0Y6sAZtRRYGpj0QbAv9w8k9zWPLOFi1Emhix9Z1rzDr1ahn4wCuc4MyFf4ewthObb3xxP6VAw=="
 }
