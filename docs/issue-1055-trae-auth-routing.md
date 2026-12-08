@@ -6,7 +6,9 @@ TRAE now advertises at most 200,000 tokens for the total context window and 32,0
 
 On DSH hosts that provide `readImageRequest`, TRAE shares the request-image projection used by other body-limited lanes. The per-image targets are 640,000 px and 1 MiB. For example, a 1080×2340 screenshot becomes 543×1177. The adapter falls back to the original when projection is unavailable.
 
-The standalone attachment bridge has `readImage` but lacks `readImageRequest`, so the standalone channel sends original images by default. A large original or a request with multiple images can still hit TRAE's existing body-size limit, including Base64 and serialization overhead. The projection budget applies to each image. Local context is serialized as before. A body-size refusal ends the request without rotating accounts.
+The standalone attachment bridge reads original images with `readImage`. The final SOLO request in both hosts has a 28,000,000-byte UTF-8 budget, including Base64, tool schemas, and JSON overhead. This leaves room below the 29.83 MB request accepted in #1055. Over-budget requests replace the oldest inline images with text placeholders until the body fits. Text and tool message pairing stay intact.
+
+A TRAE request to summarize history from `/compact` uses the same adapter and byte budget. If the remaining body still exceeds the limit, the adapter returns a local 413 with recovery instructions. Shorten the text or tool output, or use another model for compaction.
 
 For #716, DSH and standalone read authentication metadata from the existing account pool. Public account state contains only `id`, `provider`, `enabled`, and `needsReauth`. `refreshable:false` requires reauthentication for the configured renewable OAuth providers: LobsterAI, Qoder, QoderCN, TRAE, MiniMax, and Gemini. The rule does not infer authentication failure for Loomy, OpenCode, Cline access-only credentials, or other providers without that requirement.
 

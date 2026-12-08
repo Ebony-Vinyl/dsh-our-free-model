@@ -268,6 +268,46 @@ function contentToText(content: unknown): string {
 
 const TOOL_RESULT_IMAGE_TEXT = 'Attached image(s) from tool result:'
 
+// #1055 实测 29.83 MB 可发送、31.15 MB 返回 413。按实际 UTF-8 正文取 28 MB 留余量。
+const TRAE_MAX_REQUEST_BYTES = 28_000_000
+
+/** Final SOLO wire budget, shared by ordinary turns and compaction requests. */
+function serializeTraeRequestBody(body: Record<string, unknown>): string {
+  const original = JSON.stringify(body)
+  let bytes = Buffer.byteLength(original, 'utf8')
+  if (bytes <= TRAE_MAX_REQUEST_BYTES) return original
+
+  const placeholder = { type: 'text', text: '[image omitted: TRAE request size limit]' }
+  const placeholderBytes = Buffer.byteLength(JSON.stringify(placeholder), 'utf8')
+  const messages = Array.isArray(body.messages) ? body.messages : []
+  // Wire messages are in chronological order. Replacing the part in place keeps
+  // the surrounding JSON delimiters and the assistant/tool message pairing.
+  for (const message of messages) {
+    const parts = message.content
+    if (!Array.isArray(parts)) continue
+    for (const [index, part] of parts.entries()) {
+      if (part?.type !== 'image_url' || typeof part.image_url?.url !== 'string'
+        || !part.image_url.url.startsWith('data:image/')) continue
+      const saved = Buffer.byteLength(JSON.stringify(part), 'utf8') - placeholderBytes
+      if (saved <= 0) continue
+      parts[index] = placeholder
+      bytes -= saved
+      if (bytes <= TRAE_MAX_REQUEST_BYTES) {
+        const trimmed = JSON.stringify(body)
+        bytes = Buffer.byteLength(trimmed, 'utf8')
+        if (bytes <= TRAE_MAX_REQUEST_BYTES) return trimmed
+      }
+    }
+  }
+
+  throw new LlmError(
+    'trae: request exceeds the limit of 28,000,000 bytes. Shorten the text or tool output, '
+    + 'or use another model to compact this conversation.',
+    'CLIENT',
+    { status: 413 },
+  )
+}
+
 /**
  * 把 harness 内容块转成 OpenAI 多模态 parts（含图片）。
  *
@@ -1089,18 +1129,13 @@ export class TraeAdapter extends LlmAdapter {
       ]
     }
 
-    // ⚠️ **这里刻意没有本地历史闸门**（2026-10-04 删除，此前是一道字符预算裁剪）。
-    // 唯一的限制是 **DSH 自己的压缩点**（`声明的窗口 × 0.8`）—— 与其余 13 个
-    // provider 同形。删掉的理由、被删代码的来历与「若有人想加回来必须先读什么」
-    // 都在下方 `TRAE 历史闸门（已删除）` 那段注释里；改动前务必先读它。
-    // 序列化之后不再对 `openaiBody.messages` 做任何长度相关的删改。
-
     // 一次性完成 OpenAI → SOLO 转换（含 messages 规范化、tools 序列化、
     // tool_choice 归一化、config_name 注入），并**按模型路由通道** ——
     // 同一模型只在列出它的通道里可调用（发错通道会得到流内 4001）。
     const bodyObj = transformToSOLOBody(openaiBody, undefined, this.channelFor(options.model))
 
-    const body = JSON.stringify(bodyObj)
+    // #1055 用实际 SOLO JSON 的字节限额。文本历史仍由宿主压缩，出站这里只卸载图片。
+    const body = serializeTraeRequestBody(bodyObj)
 
     // 4. 发送请求（401/403 时刷新一次凭据后重试）
     let response = await this.send(credential, body, options)

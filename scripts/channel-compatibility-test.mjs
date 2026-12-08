@@ -254,6 +254,81 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
     assert.ok(undimensioned.body.includes(`data:image/png;base64,${Buffer.from(raw).toString('base64')}`))
     console.log('ok  #1055: TRAE projects images to 640k px / 1 MiB through the mounted bridge; falls back to the original')
 
+    // Exercise the adapter's actual SOLO wire body with oversized originals,
+    // as on standalone hosts without an attachment projection API.
+    {
+      const maxBytes = 28_000_000
+      const pngPrefix = 'data:image/png;base64,'
+      const images = {
+        small: raw, old: Buffer.alloc(4_000_000, 1),
+        middle: Buffer.alloc(9_000_000, 2), newest: Buffer.alloc(9_000_000, 3),
+      }
+      let sent
+      let sendCount = 0
+      const trae = new TraeAdapter({
+        credentialRef: 'FIXTURE', resolveCredential: async () => ({ ...credential, device_id: 'fixture' }),
+        refresh: async () => {},
+        fetchRemoteModels: async () => [{ id: 'fixture-vision', name: 'fixture', multimodal: true }],
+        readImage: async ({ attachmentId }) => ({ data: images[attachmentId], mediaType: 'image/png' }),
+        fetchImpl: async (_url, init) => {
+          sendCount++
+          sent = init.body
+          return new Response('event: done\ndata: {"finish_reason":"stop"}\n\n')
+        },
+      })
+      const input = { provider: 'trae', model: 'fixture-vision' }
+      const picture = attachmentId => ({ type: 'image', attachment: { attachmentId, mediaType: 'image/png' } })
+      const notice = { type: 'text', text: '[image omitted: TRAE request size limit]' }
+      const parts = body => body.messages.flatMap(message => message.content ?? [])
+      await collect(trae.stream({ ...input, messages: [imageMessage(picture('small').attachment)] }))
+      assert.deepEqual(parts(JSON.parse(sent)), [
+        { type: 'text', text: 'look' },
+        { type: 'image_url', image_url: { url: pngPrefix + raw.toString('base64') } },
+      ], 'a request below the budget preserves the original wire content')
+
+      const messages = [
+        { role: 'user', content: [{ type: 'text', text: 'older prompt' }, picture('old')] },
+        { role: 'assistant', content: [{ type: 'tool-call', id: 'capture-1', name: 'capture', arguments: '{}' }] },
+        { role: 'user', content: [{ type: 'tool-result', toolCallId: 'capture-1', content: [
+          { type: 'text', text: 'tool output' }, picture('middle'),
+        ] }] },
+        { role: 'user', content: [{ type: 'text', text: 'newest prompt' }, picture('newest')] },
+      ]
+      const verifySent = () => {
+        assert.ok(Buffer.byteLength(sent, 'utf8') <= maxBytes, '#1055: SOLO request must fit the total wire byte limit')
+        const body = JSON.parse(sent)
+        assert.equal(body.messages.findIndex(message => message.role === 'tool'),
+          1 + body.messages.findIndex(message => message.role === 'assistant'), 'tool pairing is preserved')
+        assert.equal(body.messages.find(message => message.role === 'tool').tool_call_id, 'capture-1')
+        const content = parts(body)
+        assert.equal(content.some(part => part.text === 'older prompt'), true)
+        assert.equal(content.some(part => part.text === 'newest prompt'), true)
+        assert.equal(content.filter(part => part.text === notice.text).length, 1)
+        assert.deepEqual(content.filter(part => part.type === 'image_url').map(part => part.image_url.url.slice(pngPrefix.length, pngPrefix.length + 4)),
+          ['AgIC', 'AwMD'], 'only the oldest image is omitted, including original images that never had projections')
+        return body
+      }
+
+      await collect(trae.stream({ ...input, messages, tools: [{ name: 'capture', parameters: {} }] }))
+      assert.ok(verifySent().tools.length > 0)
+
+      // A summary uses the same registered adapter and request entry as normal
+      // generation, with a summary system prompt and no tool declarations.
+      const prepared = await trae.prepareCall(input.provider, input.model)
+      const summary = 'Summarize the earlier messages for context compaction.'
+      await collect(prepared.stream({ ...input, messages, system: summary }))
+      const summaryBody = verifySent()
+      assert.deepEqual(summaryBody.messages[0].content, [{ type: 'text', text: summary }])
+      assert.equal(summaryBody.tools?.length ?? 0, 0)
+
+      const previousSendCount = sendCount
+      await assert.rejects(collect(trae.stream({ ...input, messages: [text('user', '界'.repeat(9_333_334))] })),
+        error => error.code === 'CLIENT' && error.status === 413 && /28,000,000 bytes.*Shorten/s.test(error.message),
+        'over-budget text uses UTF-8 bytes and reports how to recover')
+      assert.equal(sendCount, previousSendCount, 'an oversized body with no images is rejected before upstream')
+      console.log('ok  #1055: exact wire byte budget preserves small requests, omits oldest images and protects compaction')
+    }
+
     process.env.DSH_QODER_HEADERS_TIMEOUT_MS = '20'
     const make = fetchImpl => new QoderAdapter({ credentialRef: 'FIXTURE', resolveCredential: async () => credential,
       refresh: async () => {}, fetchImpl })
