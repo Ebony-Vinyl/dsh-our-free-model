@@ -1,7 +1,7 @@
 {
   "version": "3.0.1",
   "base": "../",
-  "publishedAt": "2026-12-08T13:07:37.673Z",
+  "publishedAt": "2026-12-08T13:09:05.314Z",
   "notes": "",
   "files": [
     {
@@ -671,8 +671,8 @@
     },
     {
       "path": "src/updater.js",
-      "size": 67946,
-      "sha256": "e979ee2188c696eff23a2c3e4248551ce2a1287fad97a82860e1aa057fcc114e"
+      "size": 74532,
+      "sha256": "4297fa38c280d244ae47514b745fe97220dcddabf9792520e0ade53850ed48bf"
     },
     {
       "path": "src/upstream.js",
@@ -735,5 +735,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "vWmV46MofRrPtoqCgxAxjm5YnB/+X1mY6kYLOA0SjAb4dSp5vgVlqrpXrN7eaYtU2iVr40e46+2TScCDJneIAg=="
+  "signature": "phKCpy3L0fvVjeKDWIirVJuyX8J4gvLfOOMoTYGVU1d8ue6s1RaxhA4FoJD8TQ2Uryz28sZdhQWRWUYoZgg+BA=="
 }

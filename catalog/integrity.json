@@ -669,8 +669,8 @@
     },
     {
       "path": "src/updater.js",
-      "size": 67946,
-      "sha256": "e979ee2188c696eff23a2c3e4248551ce2a1287fad97a82860e1aa057fcc114e"
+      "size": 74532,
+      "sha256": "4297fa38c280d244ae47514b745fe97220dcddabf9792520e0ade53850ed48bf"
     },
     {
       "path": "src/upstream.js",
