@@ -938,7 +938,8 @@ export class FreeModelAdapter {
           this.deps.onFreeLaneOutcome?.({ entry, ok: false, error })
         }
         const aborted = options.signal?.aborted === true
-        let failure = toFailure(error)
+        const upstream = toFailure(error)
+        let failure = upstream
         if (sealed && failure.code === CODE.server) failure = { ...failure, code: 'EAC_UPSTREAM_FAILED' }
         if ((delivered || partialOutcome?.sawToolCall === true) && this.providerRetryPolicy().retryableCodes.includes(failure.code)) {
           failure = { ...failure, code: 'STREAM_CUT' }
@@ -950,7 +951,10 @@ export class FreeModelAdapter {
               : `our free model continuation failed: ${failure.message}` }
         }
         if (!usageAdded) partialOutcome = collectUsage(partialOutcome)
-        record(false, partialOutcome, { ...(recovering || expired) ? { truncated: true } : {}, ...aborted ? { aborted: true } : {}, failure })
+        record(false, partialOutcome, {
+          ...(recovering || expired) ? { truncated: true } : {}, ...aborted ? { aborted: true } : {}, failure,
+          ...failure.code !== upstream.code ? { upstreamCode: upstream.code } : {},
+        })
         finishTurn(false, false, attempt + 1)
         for (const chunk of blocks.close()) yield chunk
         if (recovering || partialOutcome?.sawUsage === true) yield { type: 'usage', usage: totalUsage }
@@ -983,6 +987,7 @@ export class FreeModelAdapter {
     let dispatched = false
     let stream
     let failure
+    let upstreamCode
     const blocks = createBlockTracker()
     try {
       const runtime = this.deps.accountChannelRuntime
@@ -1023,7 +1028,10 @@ export class FreeModelAdapter {
       const aborted = options.signal?.aborted === true || error?.code === CODE.aborted
       failure = toFailure({ ...error, message: error?.message, code: aborted ? CODE.aborted : error?.code, status: error?.status ?? error?.statusCode })
       // A host retry must not replay already delivered tool/text output.
-      if (answered && this.providerRetryPolicy().retryableCodes.includes(failure.code)) failure = { ...failure, code: 'STREAM_CUT' }
+      if (answered && this.providerRetryPolicy().retryableCodes.includes(failure.code)) {
+        upstreamCode = failure.code
+        failure = { ...failure, code: 'STREAM_CUT' }
+      }
       const verdict = aborted ? null : classifyFailure(failure)
       for (const chunk of blocks.close()) yield chunk
       yield { type: 'finish', reason: { kind: aborted ? 'aborted' : 'error', failure } }
@@ -1041,6 +1049,7 @@ export class FreeModelAdapter {
         decodeTokens: ok ? windowTokens(usage, false) : 0,
         noUsage: usage === undefined, aborted: failure?.code === CODE.aborted || options.signal?.aborted === true,
         ...failure === undefined ? {} : { failure },
+        ...upstreamCode === undefined ? {} : { upstreamCode },
       })
       if (plan.recordTurn !== false) this.deps.recordTurn?.({
         at: started, model: plan.turnModel ?? entry.id, ok, recovered: false, attempts: 1, origin: 'harness',

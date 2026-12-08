@@ -134,7 +134,7 @@ check('physical samples retain a bounded audit window', retained.get().samples.l
 // ── why a failed call failed (issue #747) ────────────────────────────────────
 const classified = store(structuredClone(STATS_INITIAL))
 const sampleOf = record => { recordUsage(classified, call(record)); return classified.get().samples.at(-1) }
-const failureKeys = sample => ['code', 'status', 'detail'].filter(key => Object.hasOwn(sample, key))
+const failureKeys = sample => ['code', 'status', 'detail', 'upstreamCode'].filter(key => Object.hasOwn(sample, key))
 const providerText = 'Private fixture context supplied by a provider'
 const unlistedCode = 'UNLISTED_PROVIDER_REASON'
 const refused = sampleOf({ ok: false, output: 0, failure: {
@@ -152,7 +152,17 @@ for (const code of [unlistedCode, 'constructor', 'bad code!', undefined]) {
 check('a failure without a classification keeps the old shape', failureKeys(sampleOf({ ok: false })), [])
 check('a status outside HTTP range is dropped', failureKeys(sampleOf({ ok: false, failure: { code: 'TRANSPORT', status: 0 } })), ['code', 'detail'])
 check('a successful sample gains no failure fields, even when handed some',
-  failureKeys(sampleOf({ ok: true, failure: { code: 'REGION_BLOCKED', status: 403, message: providerText } })), [])
+  failureKeys(sampleOf({ ok: true, failure: { code: 'REGION_BLOCKED', status: 403, message: providerText }, upstreamCode: 'RATE_LIMIT' })), [])
+const continued = sampleOf({ ok: false, failure: { code: 'STREAM_CUT', status: 429, message: providerText }, upstreamCode: 'RATE_LIMIT' })
+check('the fixed terminal explanation and useful upstream classification coexist',
+  [continued.code, continued.status, continued.detail, continued.upstreamCode],
+  ['STREAM_CUT', 429, 'The stream ended before the answer was complete.', 'RATE_LIMIT'])
+for (const upstreamCode of [unlistedCode, 'constructor', 'STREAM_CUT', 'UNKNOWN', undefined]) {
+  check('an unlisted, repeated, or unknown upstream classification is omitted',
+    Object.hasOwn(sampleOf({ ok: false, failure: { code: 'STREAM_CUT' }, upstreamCode }), 'upstreamCode'), false)
+}
+check('the stats payload retains a known upstream code',
+  buildStats(classified.get(), []).samples.find(row => row.status === 429)?.upstreamCode, 'RATE_LIMIT')
 check('the stats payload (the /stats route) serves the controlled classification',
   buildStats(classified.get(), []).samples.filter(row => row.status === 403).map(row => [row.code, row.detail]),
   [['REGION_BLOCKED', refused.detail]])

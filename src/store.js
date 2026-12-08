@@ -710,14 +710,20 @@ const FAILURE_DETAILS = Object.freeze({
   UNKNOWN: 'The request failed without a recognized classification.',
 })
 
+function knownFailureCode(code) {
+  return typeof code === 'string' && Object.hasOwn(FAILURE_DETAILS, code)
+}
+
 /** Failure metadata is optional and added only when writing a new sample. */
 function failureSample(record) {
   const failure = record.ok === true ? undefined : record.failure
   if (failure === null || typeof failure !== 'object') return {}
   const { code: inputCode, status } = failure
-  const code = typeof inputCode === 'string' && Object.hasOwn(FAILURE_DETAILS, inputCode) ? inputCode : 'UNKNOWN'
+  const code = knownFailureCode(inputCode) ? inputCode : 'UNKNOWN'
+  const { upstreamCode } = record
   return {
     code,
+    ...knownFailureCode(upstreamCode) && upstreamCode !== 'UNKNOWN' && upstreamCode !== code ? { upstreamCode } : {},
     ...Number.isInteger(status) && status >= 100 && status <= 599 ? { status } : {},
     detail: FAILURE_DETAILS[code],
   }

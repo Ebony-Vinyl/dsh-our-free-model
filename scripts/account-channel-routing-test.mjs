@@ -170,9 +170,9 @@ try {
   const failed = await collect(partial.runtime.adapter.stream(input()))
   assert.equal(calls, 1)
   assert.equal(failed.chunks.at(-1).reason.failure.code, 'STREAM_CUT')
-  assert.deepEqual(partial.stats.get().samples.map(row => [row.ok, row.code, row.detail]),
-    [[false, 'STREAM_CUT', 'The stream ended before the answer was complete.']],
-    'the sample records the code the turn finished with, after the replay guard')
+  assert.deepEqual(partial.stats.get().samples.map(row => [row.ok, row.code, row.detail, row.upstreamCode]),
+    [[false, 'STREAM_CUT', 'The stream ended before the answer was complete.', 'SERVER']],
+    'the sample preserves the upstream classification alongside the replay guard classification')
   assert.equal(partial.stats.get().logical.turns, 1)
   console.log('ok delivered output is never replayed or advanced to another provider')
 

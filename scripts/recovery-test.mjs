@@ -580,6 +580,11 @@ try {
     await check(`恢复失败 ${label} 不触发整轮重发`, async () => {
       const run = await drive(model, [{ body: deltas(wire, { reasoning: CHECKPOINT }) }, answer])
       checkCut(run)
+      if (label === 'HTTP 429') {
+        assert.equal(run.records[1].failure?.code, 'STREAM_CUT')
+        assert.equal(run.records[1].failure?.status, 429)
+        assert.equal(run.records[1].upstreamCode, 'RATE_LIMIT', '续写最终按断流处理，诊断仍保留上游限流')
+      }
     })
   }
 
