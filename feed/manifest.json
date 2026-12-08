@@ -1,7 +1,7 @@
 {
   "version": "3.0.1",
   "base": "../",
-  "publishedAt": "2026-12-08T02:16:22.959Z",
+  "publishedAt": "2026-12-08T02:17:33.649Z",
   "notes": "",
   "files": [
     {
@@ -16,8 +16,8 @@
     },
     {
       "path": "client.js",
-      "size": 973707,
-      "sha256": "95101abfebc011a1864fe4ff3272fda7c711bd54c66f9ea98e612bc13cc78441"
+      "size": 974673,
+      "sha256": "b9789718b132e645a0e7817e94f564d8954b19d2d28bba5d5a082cbef5850d21"
     },
     {
       "path": "cordis.patch.yml",
@@ -31,8 +31,8 @@
     },
     {
       "path": "index.js",
-      "size": 168879,
-      "sha256": "67851410716600ac15da87dc432c9ef9e5c6846bbd5dca616e797e363788a3c4"
+      "size": 168842,
+      "sha256": "8e0052ee267f8dbd399cd6e7819e4366b85b7d7b1df6348f38afb005069bd810"
     },
     {
       "path": "LICENSE",
@@ -186,8 +186,8 @@
     },
     {
       "path": "src/eac-login.js",
-      "size": 7559,
-      "sha256": "77ac151bd0802f0d5960c8fc5eb0740e5dff2bd7bb91820f88a9fcae9ccf5fd7"
+      "size": 10615,
+      "sha256": "665a2974dc60cd7dc7191e607acb6714d9565bf9bcce54f485eb78af49116320"
     },
     {
       "path": "src/eac-user.js",
@@ -735,5 +735,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "/a9R39gGFXSBn0Y6sAZtRRYGpj0QbAv9w8k9zWPLOFi1Emhix9Z1rzDr1ahn4wCuc4MyFf4ewthObb3xxP6VAw=="
+  "signature": "E+Ap0EZ2FNisJnaYlu4vM9DCQioRZLrlZx7pPxnzTedWOOhuD60CcpcCOlFXNkF/7lRlSLxTmQLLhu9byHI/Bw=="
 }
