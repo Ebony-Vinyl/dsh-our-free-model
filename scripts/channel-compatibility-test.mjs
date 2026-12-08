@@ -1,5 +1,6 @@
 /** Offline regressions run inside channel-pack-test.mjs --source. */
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 const collect = async stream => { const chunks = []; for await (const chunk of stream) chunks.push(chunk); return chunks }
 const text = (role, value) => ({ role, content: [{ type: 'text', text: value }] })
@@ -195,25 +196,23 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
     assert.equal(typeof mountedTrae.options.readImageRequest, 'function', 'mounted TRAE bridges ctx.attachments.readImageRequest')
     assert.equal(await mountedTrae.options.readImageRequest({ attachmentId: 'x', width: 1, height: 1 },
       { width: 1, height: 1, maxBytes: 1 }), undefined, 'the bridge degrades to undefined without the attachment service')
-    const previousAttachments = ctx.get('attachments'), forwarded = []
-    ctx.provide('attachments', { readImageRequest: async (ref, target) => {
-      forwarded.push([ref.attachmentId, target]); return { data: new Uint8Array([1]), attachment: { mediaType: 'image/webp' } } } })
-    try {
-      const target = { width: 543, height: 1177, maxBytes: 1024 * 1024 }
-      const viaHost = await mountedTrae.options.readImageRequest({ attachmentId: 'host', width: 1080, height: 2340 }, target)
-      assert.deepEqual(forwarded, [['host', target]], 'mounted TRAE forwards to ctx.attachments.readImageRequest')
-      assert.equal(viaHost.mediaType, 'image/webp')
-    } finally { ctx.provide('attachments', previousAttachments) }
-    const raw = new Uint8Array(256 * 1024).fill(7), small = new Uint8Array(10).fill(9)
+    // The codec belongs to the host; return real, pre-projected files from
+    // its mock to validate the actual bridge and adapter wire format offline.
+    const fixture = name => readFileSync(new URL(`./fixtures/trae-images/${name}`, import.meta.url))
+    const raw = fixture('opaque.png')
+    const variants = [
+      { id: 'opaque', data: fixture('opaque-543x1177.jpg'), mediaType: 'image/jpeg', original: raw },
+      { id: 'alpha', data: fixture('alpha-543x1177.webp'), mediaType: 'image/webp', original: fixture('alpha.png') },
+    ]
     const imageMessage = attachment => ({ role: 'user', content: [{ type: 'text', text: 'look' }, { type: 'image', attachment }] })
     const shot = imageMessage({ attachmentId: 'shot', mediaType: 'image/png', width: 1080, height: 2340 })
-    const sendImage = async (readImageRequest, message = shot) => {
+    const sendImage = async (readImageRequest, message = shot, originalBytes = raw) => {
       let body
       const calls = { raw: 0, targets: [] }
       const trae = new TraeAdapter({ credentialRef: 'FIXTURE',
         resolveCredential: async () => ({ access_token: 'fixture', machine_id: 'fixture', device_id: 'fixture', uid: 'fixture', refresh_token: '' }), refresh: async () => {},
         fetchRemoteModels: async () => [{ id: 'fixture-vision', name: 'fixture', multimodal: true }],
-        readImage: async () => { calls.raw++; return { data: raw, mediaType: 'image/png' } },
+        readImage: async () => { calls.raw++; return { data: originalBytes, mediaType: 'image/png' } },
         ...(readImageRequest === undefined ? {} : {
           readImageRequest: async (attachment, target) => { calls.targets.push(target); return readImageRequest(attachment, target) },
         }),
@@ -223,19 +222,32 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
       await collect(trae.stream({ provider: 'trae', model: 'fixture-vision', messages: [message] }))
       return { body, ...calls }
     }
-    const projected = await sendImage(async () => ({ data: small, mediaType: 'image/jpeg' }))
-    assert.deepEqual(projected.targets, [{ width: 543, height: 1177, maxBytes: 1024 * 1024 }], 'TRAE asks for a 640k px / 1 MiB version')
-    assert.ok(projected.targets[0].width * projected.targets[0].height <= 640_000)
-    assert.equal(projected.raw, 0, 'the original bytes are never read when a projection exists')
-    assert.ok(projected.body.includes(`data:image/jpeg;base64,${Buffer.from(small).toString('base64')}`))
-    assert.equal(projected.body.includes(Buffer.from(raw).toString('base64')), false)
+    const previousAttachments = ctx.get('attachments')
+    const target = { width: 543, height: 1177, maxBytes: 1024 * 1024 }
+    assert.ok(target.width * target.height <= 640_000)
+    try {
+      for (const { id, data, mediaType, original } of variants) {
+        const forwarded = []
+        ctx.provide('attachments', { readImageRequest: async (ref, target) => {
+          forwarded.push([ref.attachmentId, target])
+          return { data, attachment: { mediaType } }
+        } })
+        const message = imageMessage({ attachmentId: id, mediaType: 'image/png', width: 1080, height: 2340 })
+        const projected = await sendImage(mountedTrae.options.readImageRequest, message, original)
+        assert.deepEqual(projected.targets, [target], 'TRAE asks for a 640k px / 1 MiB version')
+        assert.deepEqual(forwarded, [[id, target]], 'mounted TRAE forwards to ctx.attachments.readImageRequest')
+        assert.equal(projected.raw, 0, 'the original bytes are never read when a projection exists')
+        assert.ok(projected.body.includes(`data:${mediaType};base64,${data.toString('base64')}`))
+        assert.equal(projected.body.includes(original.toString('base64')), false)
+      }
+    } finally { ctx.provide('attachments', previousAttachments) }
     for (const fallback of [undefined, async () => undefined, async () => { throw new Error('projection failed') }]) {
       const original = await sendImage(fallback)
       assert.equal(original.raw, 1, 'old hosts and unavailable projections still send the original image')
       assert.ok(original.body.includes(`data:image/png;base64,${Buffer.from(raw).toString('base64')}`))
     }
     // Without dimensions there is no budget: the original is sent.
-    const undimensioned = await sendImage(async () => ({ data: small, mediaType: 'image/jpeg' }),
+    const undimensioned = await sendImage(async () => { assert.fail('the host must not be asked for an undimensioned image') },
       imageMessage({ attachmentId: 'legacy', mediaType: 'image/png' }))
     assert.deepEqual(undimensioned.targets, [], 'no target is computed without width/height')
     assert.equal(undimensioned.raw, 1)
