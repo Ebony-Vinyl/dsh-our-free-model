@@ -282,15 +282,16 @@ kiloTurnError = undefined
     return saved.some(row => row.model === model && row.ok === false)
   }, { what: 'the refused call to flush to stats.json', timeoutMs: 5000 })
   const refused = saved.filter(row => row.model === model && row.ok === false)
-  check('the refused call persists its code, status and the gateway\'s words',
+  check('the refused call persists its code, status and fixed detail',
     refused.map(row => [row.code, row.status, row.detail]),
-    [['REGION_BLOCKED', 403, 'This model is not available in your country']])
+    [['REGION_BLOCKED', 403, 'The model is unavailable in this region.']])
   const succeeded = saved.filter(row => row.model === model && row.ok === true)
   check('the successful calls before it gained no failure fields',
     [succeeded.length > 0, succeeded.every(row => !['code', 'status', 'detail'].some(key => Object.hasOwn(row, key)))], [true, true])
   const served = (await callRoute(api(), 'GET', '/api/our-free-model/stats')).json.samples ?? []
   check('the local /stats route serves the same classification',
-    served.filter(row => row.model === model && row.ok === false).map(row => [row.code, row.status]), [['REGION_BLOCKED', 403]])
+    served.filter(row => row.model === model && row.ok === false).map(row => [row.code, row.status, row.detail]),
+    [['REGION_BLOCKED', 403, 'The model is unavailable in this region.']])
 }
 
 // Drive actual catalog refreshes; an HTTP success with no free models is an

@@ -372,10 +372,12 @@ try {
       // The status is what the provider answered (403 here, though the runtime
       // reports AUTH_REQUIRED as 401); a call the provider never refused has none.
       assert.deepEqual([records[0].failure?.code, records[0].failure?.status], [code, status])
-      assert.equal(typeof records[0].failure?.message, 'string')
+      assert.equal(Object.hasOwn(records[0].failure, 'message'), false)
       let state = structuredClone(STATS_INITIAL)
       recordUsage({ edit: mutate => { state = mutate(state) } }, records[0])
       assert.deepEqual([state.samples[0].code, state.samples[0].status], [code, status])
+      assert.equal(Object.hasOwn(state.samples[0], 'status'), status !== undefined)
+      assert.equal(typeof state.samples[0].detail, 'string')
       assertClean({ records, state })
     }
     const records = []

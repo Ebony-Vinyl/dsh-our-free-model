@@ -250,13 +250,14 @@ const CONTINUE_STATE = () => ({
 async function driveContinue(firstBody, secondBody, model = 'test-model-free') {
   SCRIPT.push(firstBody, secondBody)
   const before = served
-  const adapter = new FreeModelAdapter({ state: CONTINUE_STATE, recordUsage: () => {}, warn: () => {} })
+  const records = []
+  const adapter = new FreeModelAdapter({ state: CONTINUE_STATE, recordUsage: record => records.push(record), warn: () => {} })
   const chunks = []
   for await (const chunk of adapter.stream({
     model,
     messages: [{ role: 'user', content: [{ type: 'text', text: '写一篇长文' }] }],
   })) chunks.push(chunk)
-  return { chunks, requests: served - before }
+  return { chunks, requests: served - before, records }
 }
 {
   // First attempt: answer text then finish=length. Second scripted answer: the
@@ -269,6 +270,7 @@ async function driveContinue(firstBody, secondBody, model = 'test-model-free') {
   check('a length-cut answer auto-continues from its own text', textDeltas, '长文的开头，这里是续写的结尾。')
   check('the turn ends with a normal stop, not max-tokens', out.chunks.find(chunk => chunk.type === 'finish')?.reason, { kind: 'stop' })
   check('exactly two requests were spent', out.requests, 2)
+  check('a continued length-cut sample keeps the output-limit classification', out.records.map(record => record.failure?.code), ['OUTPUT_LIMIT', undefined])
 }
 {
   // A broken tool call (arguments cut mid-JSON) stays max-tokens with ONE

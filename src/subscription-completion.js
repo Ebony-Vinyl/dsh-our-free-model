@@ -481,10 +481,10 @@ export function createSubscriptionRuntime({
         cacheRead: usage?.cacheReadTokens ?? 0, reasoning: usage?.reasoningTokens ?? 0,
         ...(streamState?.sawUsage ? {} : { noUsage: true }),
         ...(firstDelta === undefined ? {} : { ttftMs: firstDelta - started }),
-        // For the stats sample (#747): the sanitized message, and the provider's
-        // own status only when it refused.
+        // Stats use the closed classification; only a rejected HTTP response
+        // contributes a transport status.
         ...(thrown ? { failure: {
-          code: thrown.code, message: thrown.message,
+          code: thrown.code,
           ...(response?.ok === false ? { status: response.status } : {}),
         } } : {}),
       }

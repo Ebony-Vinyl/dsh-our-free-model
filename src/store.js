@@ -19,6 +19,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import { CODE } from './http.js'
 import { restrictPermissions } from './open-external.js'
 
 /** Same resolution the harness home-paths helper uses: `$DSH_HOME` else `~/.dsh`. */
@@ -678,44 +679,48 @@ export function accumulateSavings(total, savings) {
   }
 }
 
-/**
- * `code`, `status` and `detail` for a failed call's sample, from the
- * `{ code, status?, message }` it finished with. Optional fields on failed rows
- * only, so successful samples and older readers are unaffected. `detail` is the
- * upstream's own words and this file is served by /stats, so it is scrubbed
- * before it is cut (a cut must not leave half a key behind).
- */
+/** The durable stats and /stats API share this closed set of classifications. */
+const FAILURE_DETAILS = Object.freeze({
+  [CODE.region]: 'The model is unavailable in this region.',
+  [CODE.quota]: 'The provider rate limit was reached.',
+  [CODE.credential]: 'The provider credential was rejected.',
+  [CODE.authorization]: 'The EAC account requires authorization.',
+  [CODE.laneLocked]: 'The provider rejected access to this lane.',
+  [CODE.permission]: 'The provider denied permission.',
+  [CODE.exhausted]: 'The provider quota was exhausted.',
+  [CODE.transport]: 'The request could not complete over the network.',
+  [CODE.timeout]: 'The request timed out.',
+  [CODE.server]: 'The upstream service failed.',
+  [CODE.client]: 'The upstream service rejected the request.',
+  [CODE.empty]: 'The provider returned no usable answer.',
+  [CODE.aborted]: 'The request was cancelled.',
+  STREAM_CUT: 'The stream ended before the answer was complete.',
+  OUTPUT_LIMIT: 'The response reached its output token limit.',
+  EAC_UPSTREAM_FAILED: 'The EAC upstream service failed.',
+  AUTH_REQUIRED: 'The subscription account requires authorization.',
+  CONTENT_BLOCKED: 'The provider blocked the completion.',
+  DISABLED: 'The subscription account is disabled.',
+  INVALID_INPUT: 'The subscription request was invalid.',
+  INVALID_RESPONSE: 'The subscription provider returned an invalid response.',
+  NETWORK_ERROR: 'The subscription request failed over the network.',
+  NOT_FOUND: 'The subscription model was not found.',
+  PROVIDER_ERROR: 'The subscription provider rejected the completion.',
+  STORAGE_ERROR: 'The subscription data could not be saved.',
+  TRUNCATED_STREAM: 'The subscription stream ended before completion.',
+  UNKNOWN: 'The request failed without a recognized classification.',
+})
+
+/** Failure metadata is optional and added only when writing a new sample. */
 function failureSample(record) {
   const failure = record.ok === true ? undefined : record.failure
   if (failure === null || typeof failure !== 'object') return {}
-  const { code, status, message } = failure
-  const detail = typeof message === 'string' ? scrubDetail(message).slice(0, 200) : ''
+  const { code: inputCode, status } = failure
+  const code = typeof inputCode === 'string' && Object.hasOwn(FAILURE_DETAILS, inputCode) ? inputCode : 'UNKNOWN'
   return {
-    ...typeof code === 'string' && /^[\w.:-]{1,64}$/.test(code) ? { code } : {},
+    code,
     ...Number.isInteger(status) && status >= 100 && status <= 599 ? { status } : {},
-    ...detail === '' ? {} : { detail },
+    detail: FAILURE_DETAILS[code],
   }
-}
-
-/** Credential shapes an upstream message may echo; labelled forms first. */
-const SECRET_SHAPES = [
-  [/\b((?:set-)?cookie)\s*[:=].*$/i, '$1: [redacted]'],
-  // `name: value`, `name=value`, `"name": "value"`; `max_tokens: 8192` survives.
-  [/(?<![A-Za-z0-9])(authorization|x-api-key|api[-_ ]?key|key|(?:access|refresh|id)?[-_]?token|secret|password|session(?:[-_]?id)?)(["']?\s*[:=]\s*["']?)(?:(?:Bearer|Basic)\s+)?[^\s"',;&]+/gi, '$1$2[redacted]'],
-  // Prose echoes such as `Incorrect API key provided: <key>`; needs a digit, so `API key is invalid` stays.
-  [/\b(api[-_ ]?key(?:\s+provided)?:?\s+)(?=[^\s"',;&]*\d)[^\s"',;&]{8,}/gi, '$1[redacted]'],
-  [/\b(Bearer)\s+[\w.~+/=-]{8,}/gi, '$1 [redacted]'],
-  // Known key prefixes and JWTs, wherever they sit.
-  [/\b(?:(?:sk|pk|rk)-[\w-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|AIza[\w-]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}|eyJ[\w-]+\.[\w-]+\.[\w-]*)/g, '[redacted]'],
-  // Anything long and opaque; ids with hyphens, dots or slashes stay readable.
-  [/[\w+=]{40,}/g, '[redacted]'],
-]
-
-/** One line, no control characters, no credential-shaped substrings. */
-function scrubDetail(text) {
-  let line = text.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim()
-  for (const [pattern, replacement] of SECRET_SHAPES) line = line.replace(pattern, replacement)
-  return line
 }
 
 /** The per-sample marker, present only when a call actually saved something. */

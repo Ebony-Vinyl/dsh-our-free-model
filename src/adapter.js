@@ -880,7 +880,8 @@ export class FreeModelAdapter {
             : recoveryMessages(messages, outcome.reasoningText)
           if (continuationBudget >= MIN_BUDGET
             && checkpointFits(await payloadFor(nextMessages, continuationBudget, true, []), entry, maxTokensCut ? outcome.answerText : outcome.reasoningText, continuationBudget)) {
-            record(false, outcome, { truncated: true, recoveryScheduled: true })
+            const code = maxTokensCut ? 'OUTPUT_LIMIT' : silentStop ? CODE.empty : 'STREAM_CUT'
+            record(false, outcome, { truncated: true, recoveryScheduled: true, failure: { code } })
             this.deps.warn?.(maxTokensCut
               ? 'our-free-model: the answer hit the output token ceiling; continuing once from where it stopped'
               : silentStop
@@ -965,7 +966,7 @@ export class FreeModelAdapter {
         options.signal?.removeEventListener('abort', onAbort)
         controller.abort()
         await request
-        if (!recorded) record(false, trustedOutcome(partialOutcome), { aborted: true })
+        if (!recorded) record(false, trustedOutcome(partialOutcome), { aborted: true, failure: { code: CODE.aborted } })
         if (!continuationScheduled && !turnRecorded) finishTurn(false, false, attempt + 1)
       }
     }
@@ -1020,7 +1021,7 @@ export class FreeModelAdapter {
       return { ok: true, advance: false, verdict: null, recovered: false }
     } catch (error) {
       const aborted = options.signal?.aborted === true || error?.code === CODE.aborted
-      failure = toFailure({ ...error, message: error?.message, code: error?.code, status: error?.status ?? error?.statusCode })
+      failure = toFailure({ ...error, message: error?.message, code: aborted ? CODE.aborted : error?.code, status: error?.status ?? error?.statusCode })
       // A host retry must not replay already delivered tool/text output.
       if (answered && this.providerRetryPolicy().retryableCodes.includes(failure.code)) failure = { ...failure, code: 'STREAM_CUT' }
       const verdict = aborted ? null : classifyFailure(failure)
@@ -1029,6 +1030,7 @@ export class FreeModelAdapter {
       return { ok: false, advance: plan.allowAdvance === true && !aborted && !answered && shouldAdvance(verdict), verdict }
     } finally {
       await stream?.return()
+      if (!ok && failure === undefined) failure = { code: CODE.aborted }
       if (dispatched) this.deps.recordUsage?.({
         at: started, model: entry.id, ok,
         input: usage?.inputTokens ?? 0, output: usage?.outputTokens ?? 0,
@@ -1037,7 +1039,7 @@ export class FreeModelAdapter {
         ttftMs: first === undefined ? undefined : first - started,
         decodeMs: first === undefined ? 0 : Date.now() - first,
         decodeTokens: ok ? windowTokens(usage, false) : 0,
-        noUsage: usage === undefined, aborted: options.signal?.aborted === true,
+        noUsage: usage === undefined, aborted: failure?.code === CODE.aborted || options.signal?.aborted === true,
         ...failure === undefined ? {} : { failure },
       })
       if (plan.recordTurn !== false) this.deps.recordTurn?.({
