@@ -23,7 +23,7 @@ import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import { homedir } from 'node:os'
-import { keyMatches } from './forward.js'
+import { bearerOf, keyMatches } from './forward.js'
 
 /** Request loop breaker: present on hops this relay already forwarded once. */
 const HOP_HEADER = 'x-ofm-chan-relay-hop'
@@ -320,11 +320,6 @@ export async function startChanRelay({ config, log = () => {}, requestBodyLimit 
       return
     }
     req.pipe(target)
-  }
-
-  function bearerOf(req) {
-    const header = String(req.headers.authorization ?? '')
-    return header.startsWith('Bearer ') ? header.slice(7).trim() : String(req.headers['x-api-key'] ?? '')
   }
 
   // The bind comes from the caller's snapshot of the settings: a changed
