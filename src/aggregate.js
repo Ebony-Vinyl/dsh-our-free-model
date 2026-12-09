@@ -50,7 +50,7 @@
  */
 
 import { CODE, UpstreamError, classifyFailure, readHead, readRemainder, readSse, replayStream, sniffBody, transportCause } from './http.js'
-import { egressFetch } from './egress.js'
+import { egressFetch, providerProxy, proxiedFetch } from './egress.js'
 import { canAutoRouteLocal, localDirectFetch, managedLocalAt, hostLocalProvider, localStreamRequest, localUsageFrame } from './local-models.js'
 import { chatEndpoint, defaultHeaders, getProvider, modelsEndpoint, providerModelId } from './providers/index.js'
 import { displayModelName } from './catalog.js'
@@ -337,6 +337,9 @@ export function resolveProvider(config, providerId) {
     modelsUrl: managed ? baseUrl + '/models' : effectiveModelsUrl(provider, setting),
     managedLocal: !!managed,
     headers,
+    // Issue #832: null means "no per-provider proxy"; a typo'd address throws
+    // here rather than on the first turn.
+    proxy: providerProxy(setting?.proxy),
   }
 }
 
@@ -409,12 +412,22 @@ export async function fetchProviderModels(config, providerId, { signal, timeoutM
   const onCallerAbort = () => { callerAborted = true; controller.abort() }
   signal?.addEventListener('abort', onCallerAbort, { once: true })
   try {
+    // A managed-local provider is on loopback by definition: it must never
+    // route through a proxy (the proxy would see a loopback target).
     const fetch = resolved.managedLocal ? localDirectFetch : egressFetch
-    const response = await fetch(resolved.modelsUrl, {
-      headers: { ...resolved.headers, accept: 'application/json' },
-      redirect: 'error',
-      signal: controller.signal,
-    })
+    // Issue #832: the per-provider proxy covers the listing too, not just turns
+    // -- a provider reachable only through it must also be able to enumerate.
+    const response = await (resolved.proxy === null || resolved.managedLocal
+      ? fetch(resolved.modelsUrl, {
+        headers: { ...resolved.headers, accept: 'application/json' },
+        redirect: 'error',
+        signal: controller.signal,
+      })
+      : proxiedFetch(resolved.modelsUrl, {
+        headers: { ...resolved.headers, accept: 'application/json' },
+        redirect: 'error',
+        signal: controller.signal,
+      }, resolved.proxy))
     if (!response.ok) {
       await response.body?.cancel().catch(() => {})
       return null
@@ -464,11 +477,18 @@ export async function testProvider(config, providerId, { signal, timeoutMs = LIS
   signal?.addEventListener('abort', onCallerAbort, { once: true })
   try {
     const fetch = resolved.managedLocal ? localDirectFetch : egressFetch
-    const response = await fetch(resolved.modelsUrl, {
-      headers: { ...resolved.headers, accept: 'application/json' },
-      redirect: 'error',
-      signal: controller.signal,
-    })
+    // Issue #832: the per-provider proxy covers the listing too, not just turns.
+    const response = await (resolved.proxy === null || resolved.managedLocal
+      ? fetch(resolved.modelsUrl, {
+        headers: { ...resolved.headers, accept: 'application/json' },
+        redirect: 'error',
+        signal: controller.signal,
+      })
+      : proxiedFetch(resolved.modelsUrl, {
+        headers: { ...resolved.headers, accept: 'application/json' },
+        redirect: 'error',
+        signal: controller.signal,
+      }, resolved.proxy))
     const body = await response.text().catch(() => '')
     if (!response.ok) {
       const failure = classifyUpstream(response.status, body, retryAfterMs(response), resolved.apiKey)
@@ -602,6 +622,7 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
     secret: resolved.apiKey,
     label: resolved.provider.name,
     fetch: resolved.managedLocal ? localDirectFetch : egressFetch,
+    proxy: resolved.managedLocal ? null : resolved.proxy,
   })
 }
 
@@ -629,10 +650,10 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
  * @param {string} [options.label] - the lane name in error messages
  * @param {typeof egressFetch} [options.fetch] - transport selected by the lane resolver
  */
-export async function postCompatibleStreamed({ url, headers, body, model = '', wire = 'chat', signal, onData, timeoutMs = TURN_TIMEOUT_MS, secret = '', label = 'the provider', fetch = egressFetch }) {
+export async function postCompatibleStreamed({ url, headers, body, model = '', wire = 'chat', signal, onData, timeoutMs = TURN_TIMEOUT_MS, secret = '', label = 'the provider', fetch = egressFetch, proxy = null }) {
   let response
   try {
-    response = await fetch(url, {
+    response = await (proxy === null ? fetch(url, {
       method: 'POST',
       headers: {
         ...headers,
@@ -641,7 +662,16 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
       body,
       redirect: 'error',
       signal,
-    })
+    }) : proxiedFetch(url, {
+      method: 'POST',
+      headers: {
+        ...headers,
+        accept: 'text/event-stream',
+      },
+      body,
+      redirect: 'error',
+      signal,
+    }, proxy))
   } catch (error) {
     if (signal?.aborted === true || error?.name === 'AbortError') throw new UpstreamError('request aborted', CODE.aborted)
     throw new UpstreamError(
