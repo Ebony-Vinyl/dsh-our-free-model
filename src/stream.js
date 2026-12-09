@@ -108,7 +108,20 @@ class BlockSink {
     this.checkpointTruncated = false
     this.brokenToolCall = false
     this.lastToolKey = undefined
-    this.dsml = createDsmlScrubber()
+    // The held tail of a DSML opener belongs to the text block it arrived in.
+    // Responses streams can interleave several `output_index` blocks, and a
+    // shared scrubber let one block's `<` leak into the next block's delta.
+    this.scrubbers = new Map()
+  }
+
+  /** The scrubber for one text slot, isolated from every other slot. */
+  scrubberFor(key) {
+    let scrubber = this.scrubbers.get(key)
+    if (scrubber === undefined) {
+      scrubber = createDsmlScrubber()
+      this.scrubbers.set(key, scrubber)
+    }
+    return scrubber
   }
 
   /**
@@ -152,7 +165,7 @@ class BlockSink {
 
   text(key, delta) {
     if (delta === undefined || delta === null || delta === '') return
-    const scrubbed = this.dsml.push(delta)
+    const scrubbed = this.scrubberFor(key).push(delta)
     if (scrubbed === '') return
     this.sawText = true
     if (this.answerText.length < this.answerLimit) {
@@ -232,13 +245,13 @@ class BlockSink {
   }
 
   closeAll() {
-    const spill = this.dsml.flush()
-    let spilled = false
-    for (const block of this.open.values()) {
-      if (block.kind === 'text' && !spilled && spill !== '') {
-        spilled = true
-        block.text += spill
-        this.emit({ type: 'text-delta', index: block.index, text: spill })
+    for (const [key, block] of this.open) {
+      if (block.kind === 'text') {
+        const spill = this.scrubbers.get(key)?.flush() ?? ''
+        if (spill !== '') {
+          block.text += spill
+          this.emit({ type: 'text-delta', index: block.index, text: spill })
+        }
       }
       if (block.kind === 'text' && block.text !== '') this.emit({ type: 'block-end', index: block.index, block: { type: 'text', text: block.text } })
       else if (block.kind === 'reasoning' && block.text !== '') this.emit({ type: 'block-end', index: block.index, block: { type: 'reasoning', text: block.text } })

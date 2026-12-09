@@ -216,6 +216,25 @@ check('and with no fallback it respects the free serving-lane ceiling', budgetFo
     const text = chunks.filter(c => c.type === 'text-delta').map(c => c.text).join('')
     check('ordinary markup passes untouched', text, '普通 <div> 标签和结尾的孤立 < 保留')
   })()
+  await (async () => {
+    // Responses can interleave several output_index text blocks. A tail held
+    // for a possible DSML opener must resolve in the block it came from, not
+    // in the next block's delta.
+    const frames = [
+      JSON.stringify({ type: 'response.output_text.delta', output_index: 0, delta: 'path <' }),
+      JSON.stringify({ type: 'response.output_text.delta', output_index: 1, delta: 'second answer' }),
+      JSON.stringify({ type: 'response.output_text.delta', output_index: 0, delta: 'a > b done' }),
+      JSON.stringify({ type: 'response.completed', response: { status: 'completed' } }),
+    ]
+    const chunks = []
+    for await (const chunk of readStream(frames, 'responses', new Map())) chunks.push(chunk)
+    check('a held DSML tail does not leak into another text block',
+      chunks.filter(c => c.type === 'text-delta').map(c => c.text),
+      ['path ', 'second answer', '<a > b done'])
+    check('each closed block carries its own text',
+      chunks.filter(c => c.type === 'block-end' && c.block?.type === 'text').map(c => c.block.text),
+      ['path <a > b done', 'second answer'])
+  })()
 }
 
 await stub.close()
