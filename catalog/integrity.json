@@ -174,8 +174,8 @@
     },
     {
       "path": "src/core.js",
-      "size": 38271,
-      "sha256": "284a3e03c3886034e3227ca861b87bb0113420b655ab4d140d1f5d8a5a6d6b2d"
+      "size": 38782,
+      "sha256": "90236858aae91f6000981d9e726cf3f63cf144b27183d8b5056737447c0fc746"
     },
     {
       "path": "src/disclaimer.js",
@@ -524,8 +524,8 @@
     },
     {
       "path": "src/store.js",
-      "size": 39655,
-      "sha256": "3feaf2059dc7f7ba9ed464449501e3f05b86acdddc58967196ca0acacdc10737"
+      "size": 43660,
+      "sha256": "d2041ed0560d62f9b978d31de198fc0cda74f5675aace5b918b3a8c7df6244c2"
     },
     {
       "path": "src/stream.js",
