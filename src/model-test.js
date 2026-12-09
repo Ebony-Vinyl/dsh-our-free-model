@@ -41,8 +41,15 @@ export async function measureModelTest(stream, now = Date.now) {
   for await (const chunk of stream) {
     if (chunk.type === 'text-delta' || chunk.type === 'reasoning-delta') {
       if (typeof chunk.text === 'string' && chunk.text.length > 0 && firstFrame === undefined) firstFrame = now()
-      if (chunk.type === 'reasoning-delta' && chunk.text?.length > 0) sawReasoning = true
-      if (chunk.type === 'text-delta') text += chunk.text ?? ''
+      if (chunk.type === 'reasoning-delta' && typeof chunk.text === 'string' && chunk.text.length > 0) sawReasoning = true
+      if (chunk.type === 'text-delta') {
+        // `+=` stringifies whatever arrives: `[object Object]`, `a,b` and
+        // `true` all passed the "nonempty text" check and were recorded as a
+        // successful answer. A malformed delta is a broken stream, not text.
+        if (chunk.text === undefined || chunk.text === null) continue
+        if (typeof chunk.text !== 'string') throw new UpstreamError('Text test returned a non-string text delta', CODE.server)
+        text += chunk.text
+      }
     }
     if (chunk.type === 'tool-call-delta' || (chunk.type === 'block-end' && chunk.block?.type === 'tool-call'))
       throw new UpstreamError('Text test returned an unexpected tool call', CODE.server)

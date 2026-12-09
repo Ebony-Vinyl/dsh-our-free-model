@@ -200,3 +200,13 @@ test('the transport state is distinct from an upstream model verdict', () => {
     { availabilitySource: 'manual', availability: 'region-blocked', detail: 'HTTP 403 RegionError', probedAt: 2,
       ttftMs: undefined, latencyMs: undefined })
 })
+
+test('text test rejects malformed text deltas instead of stringifying them', async () => {
+  for (const value of [{ secret: 'x' }, 12345, ['a', 'b'], true]) {
+    await assert.rejects(measureModelTest(chunks([text(value), stop])), /non-string text delta/)
+  }
+  await assert.rejects(measureModelTest(chunks([text('OK'), text({ bad: 1 }), stop])), /non-string text delta/)
+  // A delta with no payload is still just an empty delta, not a malformed one.
+  const result = await measureModelTest(chunks([text(null), text(undefined), text('OK'), stop]))
+  assert.equal(result.text, 'OK')
+})
