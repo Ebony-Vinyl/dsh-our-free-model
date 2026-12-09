@@ -333,6 +333,23 @@ await checkAsync('a JSON answer to a streamed messages request is synthesised in
   assert.equal(finishReason(outcome.finish).kind, 'tool-calls')
 })
 
+await checkAsync('a JSON chat answer with array content keeps its block boundaries', async () => {
+  script = (req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ id: 'chat_json', choices: [{ message: { role: 'assistant', content: [
+      { type: 'text', text: 'line one' }, { type: 'text', text: 'line two' },
+    ] }, finish_reason: 'stop' }] }))
+  }
+  const pushed = []
+  await postAggregateStreamed({
+    config: liveConfig, providerId: 'cerebras', modelId: 'gpt-oss-120b',
+    body: { model: 'gpt-oss-120b', messages: [{ role: 'user', content: 'hi' }] },
+    onData: value => pushed.push(value),
+  })
+  const { chunks } = await decode(pushed, 'chat')
+  assert.equal(chunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join(''), 'line one\nline two')
+})
+
 const RESPONSES_JSON = {
   id: 'resp_1',
   object: 'response',

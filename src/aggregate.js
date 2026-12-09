@@ -672,7 +672,13 @@ function chatFrames(payload, model) {
     frames.push(JSON.stringify({ ...head, choices: [{ index: 0, delta: { role: 'assistant', reasoning_content: reasoning }, finish_reason: null }] }))
   }
   const content = typeof message.content === 'string' ? message.content
-    : Array.isArray(message.content) ? message.content.map(part => (typeof part?.text === 'string' ? part.text : '')).join('') : ''
+    // The same block-list rule `src/messages.js` uses when it reads text out
+    // of a content array: each text-bearing part keeps its own line. Joining
+    // with '' welded two blocks into "line oneline two", which is then the
+    // answer the caller sees with no way to recover the boundary.
+    : Array.isArray(message.content) ? message.content
+      .map(part => (typeof part?.text === 'string' ? part.text : ''))
+      .filter(part => part !== '').join('\n') : ''
   const refusal = typeof message.refusal === 'string' ? message.refusal : ''
   if (content !== '' && content !== refusal) {
     frames.push(JSON.stringify({ ...head, choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }] }))
