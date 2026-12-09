@@ -111,9 +111,14 @@ try {
     await assert.rejects(reader.read(), { name: 'AbortError' });
   });
   await test('timeout while consuming response body', async () => {
-    const response = await call('/stream', { signal: AbortSignal.timeout(500) });
+    // Start the deadline only after the first chunk has arrived: a loaded
+    // machine may take longer than the old 500ms budget just to deliver it,
+    // which made this test fail for startup latency rather than body timeout.
+    const controller = new AbortController();
+    const response = await call('/stream', { signal: controller.signal });
     const reader = response.body.getReader(); await reader.read();
-    await assert.rejects(reader.read(), { name: 'TimeoutError' });
+    const timer = setTimeout(() => controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), 500);
+    try { await assert.rejects(reader.read(), { name: 'TimeoutError' }); } finally { clearTimeout(timer); }
   });
   await test('Response.body.cancel terminates worker without retry', async () => {
     const count = hits;

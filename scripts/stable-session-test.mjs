@@ -44,6 +44,12 @@ try {
   const newConversation = reloaded.sessionForConversation('new-conversation')
   assert.notEqual(newConversation, upgraded)
   assert.equal(reloaded.sessionForConversation('new-conversation'), newConversation)
+  const externalBefore = fs.readFileSync(file)
+  const standaloneFile = path.join(scratch, 'standalone', 'session-map.json')
+  const standaloneId = up.sessionForConversation('standalone-only', { storePath: standaloneFile })
+  assert.equal(up.sessionForConversation('standalone-only', { storePath: standaloneFile }), standaloneId)
+  assert.deepEqual(fs.readFileSync(file), externalBefore, 'a separate runtime must not write DSH session state')
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(standaloneFile)).sessions), ['standalone-only'])
   console.log('PASS stable sessions: one-time legacy migration, real timestamp, no retry rotation, persisted reload, caller ID preservation')
 } finally {
   if (previous === undefined) delete process.env.DSH_HOME

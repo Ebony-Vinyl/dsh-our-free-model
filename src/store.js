@@ -245,6 +245,11 @@ export const SETTINGS_INITIAL = {
     enabled: true,
     rtk: true,
     prompts: { caveman: 'off', ponytail: 'off' },
+    /** Headroom compresses the whole transcript through an external service
+     *  (`headroom`, default http://localhost:8787) — the one saver this plugin
+     *  does not carry in-process, so it ships off and fails open: a proxy that
+     *  is down, slow or malformed costs the request nothing but its savings. */
+    headroom: { enabled: false, url: '', compressUserMessages: false, timeoutMs: 3000 },
   },
   /** The aggregate lane: third-party providers reached with the user's own key.
    *  Keys live in this 0600 file, never in a shared settings document, and the
@@ -500,8 +505,14 @@ export const STATS_INITIAL = {
   samples: [],
   logical: { turns: 0, failed: 0, recovered: 0, models: {} },
   /** Lifetime token-saver totals; `calls` counts every request the pipeline ran
-   *  on, including the ones where nothing was compressible. */
-  savings: { bytesBefore: 0, bytesAfter: 0, saved: 0, blocks: 0, calls: 0, promptCalls: 0 },
+   *  on, including the ones where nothing was compressible. `headroomSaved` is
+   *  the external compressor's own token estimate, in its unit, and phantom
+   *  rounds (a reported saving the body does not show) are counted but not
+   *  credited. */
+  savings: {
+    bytesBefore: 0, bytesAfter: 0, saved: 0, blocks: 0, calls: 0, promptCalls: 0,
+    headroomSaved: 0, headroomCalls: 0, headroomPhantom: 0,
+  },
 }
 
 /**
@@ -558,12 +569,26 @@ export function recordUsage(stats, record) {
       cacheRead: previous.cacheRead + record.cacheRead,
       calls: previous.calls + 1,
       failed: previous.failed + (record.ok ? 0 : 1),
+      cacheWrite: (previous.cacheWrite ?? 0) + (record.cacheWrite ?? 0),
+      unknownTokenCalls: (previous.unknownTokenCalls ?? previous.calls ?? 0) + (record.noUsage === true ? 1 : 0),
+      unknownCostCalls: (previous.unknownCostCalls ?? previous.calls ?? 0) + 1,
       ttftMs: previous.ttftMs + (ttftMs ?? 0),
       ttftSamples: previous.ttftSamples + (ttftMs === undefined ? 0 : 1),
       decodeMs: previous.decodeMs + measured.decodeMs,
       decodeTokens: previous.decodeTokens + (measured.measurable ? record.decodeTokens : 0),
     }
     days[day] = { ...bucket, models: perModel, total: bucket.total + record.input + record.output }
+    if (record.accountRef && ['packageId', 'providerId', 'accountId'].every(key => typeof record.accountRef[key] === 'string')) {
+      const accountRef = Object.fromEntries(['packageId', 'providerId', 'accountId'].map(key => [key, record.accountRef[key]]))
+      const key = JSON.stringify(accountRef), accountModels = { ...(bucket.accountModels ?? {}) }, account = accountModels[key] ?? { accountRef, models: {} }, old = account.models[record.model] ?? {}
+      accountModels[key] = { accountRef, models: { ...account.models, [record.model]: {
+        input: (old.input ?? 0) + record.input, output: (old.output ?? 0) + record.output,
+        cacheRead: (old.cacheRead ?? 0) + (record.cacheRead ?? 0), cacheWrite: (old.cacheWrite ?? 0) + (record.cacheWrite ?? 0),
+        calls: (old.calls ?? 0) + 1, failed: (old.failed ?? 0) + (record.ok === true ? 0 : 1),
+        unknownTokenCalls: (old.unknownTokenCalls ?? old.calls ?? 0) + (record.noUsage === true ? 1 : 0), unknownCostCalls: (old.unknownCostCalls ?? old.calls ?? 0) + 1,
+      } } }
+      days[day].accountModels = accountModels
+    }
     const models = { ...(state.models ?? {}) }
     const lifetime = models[record.model] ?? {
       input: 0, output: 0, reasoning: 0, cacheRead: 0, calls: 0, failed: 0,
@@ -599,6 +624,9 @@ export function recordUsage(stats, record) {
       ...record.recoveryScheduled === true ? { recoveryScheduled: true } : {},
       ...record.recovered === true ? { recovered: true } : {},
       ...record.aborted === true ? { aborted: true } : {},
+      // Why a failed call failed (#747): the buckets only count failures, so an
+      // intermittent refusal window was undiagnosable once it closed.
+      ...failureSample(record),
       ...savingsSample(record.savings),
     }].slice(-400)
     return {
@@ -627,7 +655,10 @@ export function recordUsage(stats, record) {
  * having to guess between `undefined` and zero.
  */
 export function accumulateSavings(total, savings) {
-  const base = total ?? { bytesBefore: 0, bytesAfter: 0, saved: 0, blocks: 0, calls: 0, promptCalls: 0 }
+  const base = total ?? {
+    bytesBefore: 0, bytesAfter: 0, saved: 0, blocks: 0, calls: 0, promptCalls: 0,
+    headroomSaved: 0, headroomCalls: 0, headroomPhantom: 0,
+  }
   const saved = Number(savings?.saved) || 0
   return {
     bytesBefore: (Number(base.bytesBefore) || 0) + (Number(savings?.bytesBefore) || 0),
@@ -636,6 +667,64 @@ export function accumulateSavings(total, savings) {
     blocks: (Number(base.blocks) || 0) + (Number(savings?.blocks) || 0),
     calls: (Number(base.calls) || 0) + 1,
     promptCalls: (Number(base.promptCalls) || 0) + (Array.isArray(savings?.prompt) && savings.prompt.length > 0 ? 1 : 0),
+    // Headroom's numbers are the proxy's own token estimate, so they are summed
+    // in their own unit and never merged into the byte counters above. Phantom
+    // rounds are counted separately: the panel shows them as measured-but-not-
+    // credited rather than silently dropping the call.
+    headroomSaved: (Number(base.headroomSaved) || 0)
+      + (savings?.headroom?.phantom === true ? 0 : Number(savings?.headroom?.saved) || 0),
+    headroomCalls: (Number(base.headroomCalls) || 0) + (savings?.headroom?.applied === true ? 1 : 0),
+    headroomPhantom: (Number(base.headroomPhantom) || 0) + (savings?.headroom?.phantom === true ? 1 : 0),
+  }
+}
+
+/** The durable stats vocabulary is independent of the HTTP module's import order. */
+const FAILURE_DETAILS = Object.freeze({
+  REGION_BLOCKED: 'The model is unavailable in this region.',
+  RATE_LIMIT: 'The provider rate limit was reached.',
+  INVALID_CREDENTIAL: 'The provider credential was rejected.',
+  AUTHORIZATION_REQUIRED: 'The EAC account requires authorization.',
+  LANE_LOCKED: 'The provider rejected access to this lane.',
+  PERMISSION_DENIED: 'The provider denied permission.',
+  QUOTA_EXHAUSTED: 'The provider quota was exhausted.',
+  TRANSPORT: 'The request could not complete over the network.',
+  TIMEOUT: 'The request timed out.',
+  SERVER: 'The upstream service failed.',
+  CLIENT_ERROR: 'The upstream service rejected the request.',
+  EMPTY_RESPONSE: 'The provider returned no usable answer.',
+  ABORTED: 'The request was cancelled.',
+  STREAM_CUT: 'The stream ended before the answer was complete.',
+  OUTPUT_LIMIT: 'The response reached its output token limit.',
+  EAC_UPSTREAM_FAILED: 'The EAC upstream service failed.',
+  AUTH_REQUIRED: 'The subscription account requires authorization.',
+  CONTENT_BLOCKED: 'The provider blocked the completion.',
+  DISABLED: 'The subscription account is disabled.',
+  INVALID_INPUT: 'The subscription request was invalid.',
+  INVALID_RESPONSE: 'The subscription provider returned an invalid response.',
+  NETWORK_ERROR: 'The subscription request failed over the network.',
+  NOT_FOUND: 'The subscription model was not found.',
+  PROVIDER_ERROR: 'The subscription provider rejected the completion.',
+  STORAGE_ERROR: 'The subscription data could not be saved.',
+  TRUNCATED_STREAM: 'The subscription stream ended before completion.',
+  UNKNOWN: 'The request failed without a recognized classification.',
+})
+
+function knownFailureCode(code) {
+  return typeof code === 'string' && Object.hasOwn(FAILURE_DETAILS, code)
+}
+
+/** Failure metadata is optional and added only when writing a new sample. */
+function failureSample(record) {
+  const failure = record.ok === true ? undefined : record.failure
+  if (failure === null || typeof failure !== 'object') return {}
+  const { code: inputCode, status } = failure
+  const code = knownFailureCode(inputCode) ? inputCode : 'UNKNOWN'
+  const { upstreamCode } = record
+  return {
+    code,
+    ...knownFailureCode(upstreamCode) && upstreamCode !== 'UNKNOWN' && upstreamCode !== code ? { upstreamCode } : {},
+    ...Number.isInteger(status) && status >= 100 && status <= 599 ? { status } : {},
+    detail: FAILURE_DETAILS[code],
   }
 }
 
@@ -729,7 +818,10 @@ export function migrateStats(value) {
     // history at all. Zeroes are the honest reading: those calls really did ship
     // uncompressed bodies, so back-filling a number would invent a saving that
     // never happened.
-    savings: value?.savings ?? { bytesBefore: 0, bytesAfter: 0, saved: 0, blocks: 0, calls: 0, promptCalls: 0 },
+    savings: value?.savings ?? {
+      bytesBefore: 0, bytesAfter: 0, saved: 0, blocks: 0, calls: 0, promptCalls: 0,
+      headroomSaved: 0, headroomCalls: 0, headroomPhantom: 0,
+    },
     failedRequests: version >= 3 && Number.isSafeInteger(value?.failedRequests) ? value.failedRequests : failedRequests,
     failedRequestsEstimated: version >= 3 && Number.isSafeInteger(value?.failedRequests) ? value.failedRequestsEstimated === true : true,
     logical: version >= 3 && value?.logical !== undefined ? value.logical : {

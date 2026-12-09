@@ -178,7 +178,7 @@ function failureReply(res, outcome, anthropic = false, force = false) {
  *
  * @returns {Promise<string>} the address to pass to `server.listen`
  */
-export async function resolveLoopbackBind(host) {
+export async function resolveLoopbackBind(host, { lookup = dns.promises.lookup } = {}) {
   const value = String(host ?? '').trim() || '127.0.0.1'
   const literal = value.replace(/^\[|\]$/g, '')
   if (net.isIP(literal)) {
@@ -187,7 +187,7 @@ export async function resolveLoopbackBind(host) {
   }
   let addresses
   try {
-    addresses = await dns.promises.lookup(literal, { all: true, verbatim: true })
+    addresses = await lookup(literal, { all: true, verbatim: true })
   } catch (error) {
     throw new Error(`could not resolve the forward bind host "${value}" (${error?.message ?? error})`)
   }

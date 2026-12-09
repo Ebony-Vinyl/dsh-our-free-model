@@ -14,10 +14,10 @@ type NavIcon = ComponentType<{ size?: number | string; strokeWidth?: number | st
 interface NavItem { id: Page; name: string; icon: NavIcon }
 interface NavGroup { label: string; items: NavItem[] }
 
-// The replacement gateway has no feedback collector and the old host is being
-// retired. Keep the page implementation for a future self-hosted collector,
-// but do not advertise an entry that can only answer 503.
-export const FEEDBACK_ENABLED = false
+// The collector runs on the replacement gateway host and its certificate is
+// pinned by the server half, so the entry can be advertised again. Keep the
+// switch: a build without a reachable collector can hide the entry.
+export const FEEDBACK_ENABLED = true
 const FEEDBACK_NAV: NavItem[] = FEEDBACK_ENABLED
   ? [{ id: 'feedback', name: '反馈与许愿', icon: MessageSquareWarning }]
   : []
@@ -32,6 +32,7 @@ const CORE_NAVIGATION: NavGroup[] = [
     { id: 'library', name: t('nav.library'), icon: LibraryBig },
   ] },
   { label: t('nav.groupChannels'), items: [
+    { id: 'native', name: locale() === 'en' ? 'Native accounts' : '原生账户', icon: ShieldCheck },
     { id: 'providers', name: t('nav.providers'), icon: PanelsTopLeft },
     { id: 'routing', name: t('nav.routing'), icon: Route },
     { id: 'channels', name: t('nav.channels'), icon: Network },

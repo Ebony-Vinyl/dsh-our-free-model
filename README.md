@@ -19,6 +19,14 @@
 </div>
 
 <div align="center">
+  <img src="docs/images/qq-group-1070120658.jpg" alt="OFM技术交流[20]入群二维码（群号：1070120658）" width="220">
+  <br>
+  <b>QQ 群：1070120658（OFM技术交流[20]）</b>
+  <br>
+  扫码加入群聊，交流插件使用心得、反馈问题与分享玩法。
+</div>
+
+<div align="center">
 
 > 在 dsh 里装上插件即可使用免费车道，无需登录、注册或填写 API Key。
 >
@@ -34,11 +42,34 @@
 
 ---
 
+## 🙏 赞助商
+
+<table>
+<tr>
+<td width="25%" align="center" valign="middle">
+  <a href="https://beichenapi.com/register?aff=DL49WAC2DQNG">
+    <img src="docs/images/sponsor-beichen-logo.png" alt="北辰 API — 稳定、开放、高性价比的大模型 API 中转服务" width="100">
+    <br><br>
+    <strong>北辰 API</strong>
+  </a>
+</td>
+<td width="75%" valign="middle">
+
+感谢 [**北辰 API**](https://beichenapi.com/register?aff=DL49WAC2DQNG) 赞助本项目！北辰 API 是 OFM 官方合作中转站，面向开发者与团队提供稳定、开放、高性价比的多模型 API 聚合服务，支持 Claude、ChatGPT、Grok、Gemini、智谱 GLM、Kimi、DeepSeek 等主流模型，适合在 Codex、Gemini CLI、Claude Code 及其他开发工具中统一配置使用。
+
+🎁 **通过[专属邀请链接](https://beichenapi.com/register?aff=DL49WAC2DQNG)注册，邀请好友可享 10% 返现，同时支持 OFM 免费服务的持续运维。**
+
+</td>
+</tr>
+</table>
+
+---
+
 ## 目录
 
 | 开始使用 | 功能 | 开发与社区 |
 | :--- | :--- | :--- |
-| [下载](#下载)<br />[这是什么](#这是什么)<br />[核心能力](#核心能力)<br />[快速开始](#快速开始)<br />[模型从哪里来](#模型从哪里来) | [界面](#界面)<br />[功能详解](docs/features.md)<br />[已知边界](#已知边界)<br />[网络与隐私](#网络与隐私) | [开发与贡献](#开发与贡献)<br />[贡献者](#贡献者)<br />[文档索引](docs/README.md)<br />[许可证](#许可证)<br />[致谢](docs/acknowledgements.md)<br />[Star 趋势](#star-趋势) |
+| [赞助商](#-赞助商)<br />[下载](#下载)<br />[这是什么](#这是什么)<br />[核心能力](#核心能力)<br />[快速开始](#快速开始)<br />[模型从哪里来](#模型从哪里来) | [界面](#界面)<br />[功能详解](docs/features.md)<br />[已知边界](#已知边界)<br />[网络与隐私](#网络与隐私) | [开发与贡献](#开发与贡献)<br />[贡献者](#贡献者)<br />[文档索引](docs/README.md)<br />[许可证](#许可证)<br />[致谢](docs/acknowledgements.md)<br />[Star 趋势](#star-趋势) |
 
 ## 下载
 
@@ -78,6 +109,7 @@ dsh-our-free-model 是 DeepSeek Harness（dsh）的一个模型 provider 插件�
 | 控制思考花多少 | 有档位菜单的模型按原值下发 `reasoning_effort`，其余模型走预算阶梯，下发真实 token 上限 |
 | 让本机其它工具复用 | 本地网关提供 Chat Completions、Responses 与 Anthropic Messages 三种线协议 |
 | 省工具输出的 token | 请求发出前就地重写 `tool_result`，40 KB 的 `git diff` 可去掉约九成字节 |
+| 压缩整段上下文 | 可选接入本机 `headroom` 代理（默认 `http://localhost:8787`）重编码整段对话，默认关闭 |
 | 一条链里自动降级 | 多个模型串成 `combo:<name>`，正文之前的失败静默换到下一环 |
 | 看自己用了多少 | 本机看板：Token 热力图、总量曲线、输出速度与首字延迟 |
 | 装社区插件 | 插件中心统一管理渠道、增强与页面插件，签名索引加 Worker 沙箱 |
@@ -116,7 +148,7 @@ Windows 版随 Release 发布。macOS 版是社区构建，未做 Apple 签名�
 宿主限制 `link:` 依赖或 junction 时，用可信源码打出的 tarball 装进 profile：把包放进 `<DSH_HOME>/profiles/<profile>/vendor/`，在 profile 的 `package.json` dependencies 里指向它，再把 `dsh-our-free-model` 追加到 `dsh.profile.bundles`。
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-2.9.2.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.0.1.tgz"
 ```
 
 文件名版本跟随仓库 `package.json`，不要换成同名 npm 注册表版本。完整步骤与注意事项见[安装说明](docs/install.md#手工安装本地-tarball)。
@@ -150,13 +182,13 @@ npm run start:standalone
 
 ## 界面
 
-设置 → Our Free Model，十三个页面：
+设置 → Our Free Model，十四个页面：
 
 | 页面 | 用途 |
 | :--- | :--- |
 | 免费模型 | 免费车道清单，鱼缸水位是可用模型占比 |
 | 路由 | 降级链编辑器 |
-| 省 Token | 压缩开关、两族提示词档位、五个本地应答、节省统计 |
+| 省 Token | 压缩开关（含 Headroom）、两族提示词档位、五个本地应答（建议模式只检查最后一条用户消息）、节省统计 |
 | EAC 模型 | EAC 授权与模型，水位是资源池负载 |
 | EAC router | 十张渠道卡：登录、账号、模型开关、一键领取积分 |
 | 聚合渠道 | 提供商注册表、Key、测试、发现模型、Base URL 覆盖 |
@@ -167,8 +199,9 @@ npm run start:standalone
 | 数据看板 | 今日与累计 Token、平均速度、缓存命中率、成功率 |
 | 运行日志 | 逐请求明细：结果、耗时、首字、速度、Token 细分 |
 | 插件升级 | 版本检查、一键升级与热重载 |
+| 反馈与许愿 | GitHub 登录后提交问题或功能建议，收集端在新网关主机 |
 
-页面切换与卡片入场是 150–250 ms 短动效，`prefers-reduced-motion` 下整体关闭。每页都有直达仓库的 Star 按钮。顶部「视觉特效」开关默认关闭，鱼缸与业务功能不受影响。
+页面切换与卡片入场是 150–250 ms 短动效，`prefers-reduced-motion` 下整体关闭。每页都有直达仓库的 Star 按钮。插件设置里的「视觉特效」开关默认关闭，鱼缸与业务功能不受影响。
 
 模型选择器、设置页各分区的逐项说明见[你会看到什么](docs/features.md#你会看到什么)。
 
@@ -183,7 +216,7 @@ npm run start:standalone
 - [路由](docs/features.md#路由)
 - [本地网关](docs/features.md#本地网关)
 - [插件中心](docs/features.md#插件中心)
-- [公告与升级](docs/features.md#公告与升级)
+- [公告与升级](docs/features.md#公告与升级)：自管安装默认每 6 小时检查更新一次，公告单独轮询。
 - [看板与界面](docs/features.md#看板与界面)
 
 ## 已知边界
@@ -203,6 +236,10 @@ npm run start:standalone
 
 插件自己的用量、设置与转发密钥保存在 `DSH_HOME/our-free-model/`。启用功能所需的请求参数与认证信息会发送至对应服务。
 
+EAC 协付渠道会把整形后的完整请求体（提示词、上下文、工具结果与附件）发往 EAC 网关，运营方可以看到正文；授权页提供本机知悉确认记录。凭据文件只存本机，调用模型、查询额度或刷新 token 时会向所选服务商发送认证材料。本机订阅发现默认不扫描，需先查看路径说明再点击读取。
+
+反馈页默认开启，但只有在用户主动用 GitHub 登录并提交后，才向收集器发送反馈类型、标题、详情、版本、平台与页面信息；令牌只留在宿主进程里，页面永远读不到。自建收集器可用 `feedbackUrl` 覆盖默认地址。EAC 运营方的留存、训练和删除政策、正式制品签名证据仍未闭合，#947 需运营方输入才能关闭。
+
 本地转发只绑回环地址，默认 `127.0.0.1:18899`，无 Key 请求一律拒绝。改绑可路由地址会被直接拒绝。跨机器使用需要显式开启局域网中继，它绑定可路由地址，每个请求都要带独立的局域网 Key，且只放行五条模型接口路径。
 
 公告与升级清单、插件市场索引、出口 IP 探测、账号渠道登录与推理、聚合提供商请求，各有自己的触发条件。完整边界见[网络与隐私边界](docs/privacy-and-network.md)。
@@ -212,7 +249,7 @@ npm run start:standalone
 - **本插件是一个客户端，不是模型服务方。** 所有模型响应均由上述第三方上游（OpenCode 免密网关、Kilo AI 公共网关、以及你自己部署的 EAC 网关）生成并传输。插件不托管、不修改、不过滤任何模型输出，模型可能产出错误、过时或有偏颇的内容。
 - **免费不等于无限，也不等于私有。** 免费额度由上游单方面提供，随时可能限流、收费或下线。Kilo 免费池明确声明 prompt 可能被上游记录并用于改进服务。**请勿通过免费车道发送密码、密钥、个人身份信息、商业机密或任何你不愿第三方处理的内容**；生产与敏感场景请使用你自己的付费 API。
 - **上游条款由你遵守。** 使用各渠道即表示你同意对应上游的服务条款与用量政策；因违反上游政策导致的限流、封禁或其它后果由使用者自行承担。
-- **EAC 渠道仅限通过 GitHub 授权的用户使用。** 网关由项目维护者部署，登录 GitHub 并给本仓库点 Star 即可解锁，无需付费。
+- **EAC 渠道仅限通过 GitHub 授权的用户使用。** 网关由项目维护者部署，登录 GitHub 并给本仓库点 Star 即可解锁，无需付费。中国大陆以外可能无法访问维护者部署的 EAC 网关。设置页会区分网关不可达与暂时无法核验，并保留上次确认的授权结果。
 - **本插件与上述任何上游厂商无隶属或背书关系。** 各厂商名称与商标归其各自所有者所有，仅在说明来源时引用。
 
 ## 开发与贡献
@@ -244,14 +281,6 @@ node scripts/host-selftest.mjs
 各组件的来源与致谢记录见[致谢与来源记录](docs/acknowledgements.md)。
 
 ## 社区与支持
-
-<div align="center">
-  <img src="docs/images/qq-group-1049452906.jpg" alt="OFM技术交流[19]入群二维码（群号：1049452906）" width="300">
-  <br>
-  <b>QQ 群：1049452906（OFM技术交流[19]）</b>
-  <br>
-  扫码加入群聊，交流插件使用心得、反馈问题与分享玩法。
-</div>
 
 遇到问题请先看[安装说明](docs/install.md)与[已知边界](#已知边界)，再在仓库开 issue。安全相关问题不要开公开 issue，按[贡献指南](CONTRIBUTING.md#安全问题)的说明私下联系维护者。
 

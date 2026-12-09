@@ -1378,7 +1378,7 @@ await checkAsync('a streaming answer that goes quiet keeps sending comment frame
 
 // ── the bind address (issue #19) ─────────────────────────────────────────────
 await checkAsync('resolveLoopbackBind refuses a routable resolution', async () => {
-  await assert.rejects(() => resolveLoopbackBind('example.com'), /loopback/)
+  await assert.rejects(() => resolveLoopbackBind('example.invalid', { lookup: async () => [{ address: '192.0.2.1', family: 4 }] }), /loopback/)
   await assert.rejects(() => resolveLoopbackBind('8.8.8.8'), /loopback/)
 })
 await checkAsync('resolveLoopbackBind accepts loopback literals and localhost', async () => {

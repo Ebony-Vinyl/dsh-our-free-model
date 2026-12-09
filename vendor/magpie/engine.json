@@ -32,13 +32,13 @@
       "compressed": {
         "algorithm": "gzip",
         "size": 44158442,
-        "sha256": "a6bb146c7de86e4a512d0b066d5ba37d51259c2c15634121a1903e797cbee261",
+        "sha256": "441eb1dd85d10c761afd84023fbaeb69ac16ff2f0b671a1ee739e957eae976b6",
         "outputSize": 101889536,
         "parts": [
           {
             "path": "src/engine-parts/win32-x64.000.part",
             "size": 4194304,
-            "sha256": "c95a6abca6dc4e87ed54a8b4888d059d2c81c5afcdb9be8098424b44184d67b0"
+            "sha256": "fa8d4fc3bb6a5b1f45b2bfe9a2d186ee9c88d69abd1c82e4e4ff2841b690cba6"
           },
           {
             "path": "src/engine-parts/win32-x64.001.part",

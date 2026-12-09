@@ -2,12 +2,33 @@ import path from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { foldForwardOutcome } from '../../../src/core/completion.js'
 import { recordTurn, recordUsage } from '../../../src/store.js'
+import { accountChannelAuthState as channelAuthSnapshot } from '../../../src/adapter.js'
+
+// Let Node inherit its supported worker flags. Re-submitting process.execArgv
+// makes node:test's synthesized process defaults fail Worker validation. An
+// --input-type expression launcher cannot be inherited by a file worker; keep
+// only its explicit preload modules in that case.
+function expressionLauncherOptions() {
+  const expressionLauncher = process.execArgv.some(arg => arg === '--input-type' || arg.startsWith('--input-type='))
+  const execArgv = []
+  for (let index = 0; index < process.execArgv.length; index++) {
+    const arg = process.execArgv[index]
+    if (['--import', '--require', '-r'].includes(arg)) {
+      if (typeof process.execArgv[index + 1] === 'string') execArgv.push(arg, process.execArgv[++index])
+    } else if (arg.startsWith('--import=') || arg.startsWith('--require=')) execArgv.push(arg)
+  }
+  // Usually Node should inherit its supported flags. When the host mutates
+  // execArgv to attach an explicit test/extension preload, pass only that safe
+  // preload subset; never resend node:test's synthesized flags to a Worker.
+  if (expressionLauncher || execArgv.length > 0) return { execArgv }
+  return {}
+}
 
 /** 一实例一 Worker，避免原渠道业务的模块单例串目录、串账号。 */
 export async function createChannelRuntime({ dataDir, logger = console, stats, onCatalogChanged = () => {} }) {
   const worker = new Worker(new URL('./worker.mjs', import.meta.url), {
     workerData: { dataDir },
-    execArgv: process.execArgv.filter(arg => !arg.startsWith('--input-type')),
+    ...expressionLauncherOptions(),
   })
   const pending = new Map()
   let sequence = 0
@@ -15,6 +36,7 @@ export async function createChannelRuntime({ dataDir, logger = console, stats, o
   let closing
   let rows = []
   let providers = []
+  let auth = channelAuthSnapshot()
   let refreshing
   let refreshTimer
   let finishClose
@@ -72,13 +94,21 @@ export async function createChannelRuntime({ dataDir, logger = console, stats, o
   }
   function refresh({ report = false } = {}) {
     if (!refreshing) {
-      refreshing = call('models').then(value => { rows = value.rows; onCatalogChanged(); return value }).finally(() => { refreshing = undefined })
+      refreshing = call('models').then(value => {
+        auth = channelAuthSnapshot(value.accounts)
+        rows = value.rows.map(row => ({ ...row, needsReauth: auth.needsReauth.has(row.channel ?? row.owned_by) }))
+        onCatalogChanged()
+        return { ...value, rows, accounts: auth.accounts }
+      }).finally(() => { refreshing = undefined })
     }
     return report ? refreshing : refreshing.then(value => value.rows)
   }
   const runtime = {
     get providers() { return providers },
-    state() { return { state: failed ? 'failed' : 'ready', error: failed ? failed.message : '' } },
+    state() { return {
+      state: failed ? 'failed' : 'ready', error: failed ? failed.message : '', accounts: auth.accounts,
+      providers: Object.fromEntries(providers.map(provider => [provider, { needsReauth: auth.needsReauth.has(provider) }])),
+    } },
     publicModelRows: () => rows,
     refresh,
     handles: model => providers.some(provider => model.startsWith(`${provider}/`)),

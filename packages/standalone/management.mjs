@@ -5,6 +5,7 @@ import { buildStats } from '../../src/core/stats.js'
 import { routableModelIds } from '../../src/core/completion.js'
 import { generateKey } from '../../src/forward.js'
 import { structuralRejection } from '../../src/trust.js'
+import { workbenchHttpFailure, serveCandidateRpc, isCandidatePageResource } from '../../src/plugin-platform/dist/host.mjs'
 import { openLoginTerminal } from './login-terminal.mjs'
 import {
   publicModelVisibility, validateModelVisibility, isModelHiddenByGroup, isModelHiddenByLane,
@@ -19,6 +20,7 @@ import { createDesktopUpdater } from './desktop-update.mjs'
 import { createFeedback } from './feedback.mjs'
 import { DISCLAIMER, DISCLAIMER_VERSION, disclaimerAcknowledged } from '../../src/disclaimer.js'
 import { pageBridgeSource } from '../../src/plugins.js'
+import { nativeMarketStatus, nativeMarketRow, isNativeMarketInstallation, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from '../../src/native-market.js'
 
 const PREFIX = '/api/management'
 const BOOTSTRAP_MS = 10 * 60_000
@@ -166,7 +168,7 @@ function outletMask(raw) {
 }
 
 /** 管理读写要求鉴权；登录恢复仅允许同源页面触发固定本机动作。 */
-export function createManagement({ stores, runtime, channels, eac, subscriptions, workbenchOptions, magpieEngine, magpieModels, extensions, onEngineStarted, onSubscriptionsChanged, info, onSettingsChanged, loginTerminal = openLoginTerminal, desktopPlatform = process.platform, desktopArch = process.arch }) {
+export function createManagement({ stores, runtime, channels, eac, subscriptions, workbenchOptions, magpieEngine, magpieModels, optionalWorkbench, extensions, marketStatsClient, nativeCandidate, onEngineStarted, onSubscriptionsChanged, info, onSettingsChanged, loginTerminal = openLoginTerminal, desktopPlatform = process.platform, desktopArch = process.arch }) {
   // `desktopPlatform`/`desktopArch` are threaded from the caller instead of read
   // from `process` so the Windows-only update flow stays exercisable on a test
   // runner that is neither (`desktop-update.mjs` already takes them this way).
@@ -293,6 +295,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         const measured = modelAvailability(entry.id, available, Boolean(entry.channel))
         return ({
         id: entry.id, name: entry.name, channel: entry.channel ?? 'anonymous',
+        needsReauth: entry.needsReauth === true,
         vision: entry.vision === true, reasoning: entry.reasoning === true || (entry.reasoning !== null && typeof entry.reasoning === 'object'),
         contextWindow: entry.contextWindow ?? entry.context_window, maxOutput: entry.maxOutput ?? entry.max_tokens,
         routable: routableRows === undefined ? routableIds.has(entry.id) : routableRows.has(entry),
@@ -424,6 +427,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       || pathname === `${PREFIX}/engine` || pathname.startsWith(`${PREFIX}/engine/`)
       || pathname === `${PREFIX}/extensions` || pathname.startsWith(`${PREFIX}/extensions/`)
       || pathname === `${PREFIX}/plugins` || pathname.startsWith(`${PREFIX}/plugins/`)
+      || pathname === `${PREFIX}/native` || pathname.startsWith(`${PREFIX}/native/`)
       || pathname === `${PREFIX}/feedback` || pathname.startsWith(`${PREFIX}/feedback/`)
     // A sandboxed plugin page inside the workspace carries a per-run HMAC
     // capability in its own path; it has an opaque origin and cannot send this
@@ -433,9 +437,13 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
     const enginePluginAsset = ['GET', 'HEAD'].includes(req.method)
       && /^\/api\/management\/engine\/ui\/_magpie\/plugin\/[a-f0-9]{32}\/[^?]+$/.test(pathname)
     const pluginPageAsset = ['GET', 'HEAD'].includes(req.method) && pluginAssetPath(pathname)
-    if (!authenticated(req) && !enginePluginAsset && !pluginPageAsset) throw fail(401, msg(req, '请先登录管理页面', 'Sign in to the management page first'))
-    if (privilegedManagementRoute && !sessionAuthenticated(req) && !enginePluginAsset && !pluginPageAsset) {
+    const nativePageAsset = ['GET', 'HEAD'].includes(req.method) && pathname.startsWith(`${PREFIX}/native/`) && isCandidatePageResource(pathname.slice(`${PREFIX}/native/`.length))
+    if (!authenticated(req) && !enginePluginAsset && !pluginPageAsset && !nativePageAsset) throw fail(401, msg(req, '请先登录管理页面', 'Sign in to the management page first'))
+    if (privilegedManagementRoute && !sessionAuthenticated(req) && !enginePluginAsset && !pluginPageAsset && !nativePageAsset) {
       throw fail(403, msg(req, '此管理操作需要已登录的本地管理会话', 'This management operation requires a signed-in local management session'))
+    }
+    if (pathname.startsWith(`${PREFIX}/native/`)) {
+      return serveCandidateRpc(nativeCandidate, req, res, pathname.slice(`${PREFIX}/native/`.length))
     }
     // ── the plugin center (behind the same session fence) ────────────────────
     // `/plugins` is the current surface; `/extensions` stays as an alias so an
@@ -456,10 +464,36 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         // failed, rather than being told the index is unreadable when it is
         // simply still downloading.
         const status = await extensions.registryStatusSoon()
+        // Native rows install through the plugin-platform store, not the VM
+        // installer. The page needs the store's roster before it can turn a
+        // native card's 安装 button into a real install, and it needs to know
+        // whether the store is still booting versus absent.
+        const nativeStatus = await nativeMarketStatus(nativeCandidate)
+        const marketItemIds = [...new Set([
+          ...(status.registry?.plugins ?? []).map(entry => entry.id),
+          ...extensions.listInstalled().map(entry => entry.id),
+          ...(nativeStatus.packages ?? []).map(entry => entry.id),
+        ])]
+        const marketStatsChunks = marketStatsClient === undefined ? [] : await Promise.all(
+          Array.from({ length: Math.ceil(marketItemIds.length / 100) }, (_, index) =>
+            marketStatsClient.stats(marketItemIds.slice(index * 100, index * 100 + 100))),
+        )
+        const marketStatsItems = marketStatsChunks.flatMap((chunk, index) => chunk.items ?? marketItemIds.slice(index * 100, index * 100 + 100).map(itemId => ({
+          itemId, known: false, reason: chunk.reason ?? 'unavailable', sampledAt: chunk.sampledAt ?? null,
+          likeCount: null, downloads: null, weekDownloads: null, weekUses: null, liked: null,
+          recommendedAt: null, updatedAt: null, externalMagpieUsers: null,
+        })))
         return reply(200, {
           installed: extensions.listInstalled(),
+          native: nativeStatus,
           registry: status.registry,
           registryError: status.error,
+          marketStats: {
+            items: marketStatsItems,
+            freshness: marketStatsChunks.length > 0 && marketStatsChunks.every(chunk => chunk.freshness === 'fresh') ? 'fresh'
+              : marketStatsChunks.some(chunk => chunk.freshness === 'stale') ? 'stale' : 'unknown',
+            sampledAt: marketStatsChunks.map(chunk => chunk.sampledAt).filter(Boolean).sort().at(-1) ?? null,
+          },
           pages: extensions.pages(),
           audit: extensions.auditTail(100),
           updates: extensions.updatesAvailable(),
@@ -472,6 +506,36 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       }
       if (method === 'GET' && suffix === '/pages') return reply(200, { pages: extensions.pages() })
       if (method === 'GET' && suffix === '/audit') return reply(200, { entries: extensions.auditTail(100) })
+      if (method === 'GET' && suffix === '/history') {
+        try {
+          const id = new URL(req.url ?? '/', 'http://localhost').searchParams.get('id') ?? ''
+          return reply(200, { id, versions: extensions.installedHistory(id) })
+        } catch (error) { return reply(400, { error: String(error?.message ?? error) }) }
+      }
+      if (method === 'POST' && (suffix === '/market-stats/like' || suffix === '/market-stats/unlike')) {
+        try {
+          const body = await readJsonBody()
+          const itemId = String(body?.id ?? '')
+          const idempotencyKey = String(body?.idempotencyKey ?? '')
+          const result = suffix.endsWith('/like')
+            ? await marketStatsClient?.like(itemId, idempotencyKey)
+            : await marketStatsClient?.unlike(itemId, idempotencyKey)
+          return reply(200, result ?? { known: false, reason: 'endpoint-unavailable', itemId, likeCount: null, liked: null })
+        } catch (error) {
+          return reply(error.statusCode ?? 400, { error: String(error?.message ?? error) })
+        }
+      }
+      if (method === 'POST' && suffix === '/market-stats/download') {
+        try {
+          const body = await readJsonBody()
+          const itemId = String(body?.id ?? '')
+          const idempotencyKey = String(body?.idempotencyKey ?? '')
+          const result = await marketStatsClient?.signal(itemId, 'download', idempotencyKey)
+          return reply(200, result ?? { known: false, reason: 'endpoint-unavailable', itemId, downloads: null })
+        } catch (error) {
+          return reply(error.statusCode ?? 400, { error: String(error?.message ?? error) })
+        }
+      }
       if (method === 'GET' && suffix === '/cover') {
         const id = new URL(req.url ?? '/', 'http://localhost').searchParams.get('id') ?? ''
         const image = await extensions.coverImage(id)
@@ -491,11 +555,44 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       if (method === 'POST' && suffix === '/install') {
         try {
           const body = await readJsonBody()
-          const record = await extensions.install(String(body?.id ?? ''), { version: typeof body?.version === 'string' ? body.version : undefined })
-          return reply(200, { ok: true, record, installed: extensions.listInstalled(), pages: extensions.pages() })
+          const id = String(body?.id ?? '')
+          // A native row cannot go through extensions.install: that path is the
+          // legacy VM installer, whose static scan admits only ofm:sdk imports
+          // and rejects a native package's relative ones. Route it to the
+          // installation store, which plans against the digest the signed index
+          // published and verifies the bytes before mounting.
+          const nativeRow = nativeMarketRow(extensions, id)
+          if (nativeRow !== undefined) {
+            const record = await installNativeMarketRow(nativeCandidate, nativeRow, { version: typeof body?.version === 'string' ? body.version : undefined })
+            if (typeof marketStatsClient?.signal === 'function') {
+              void marketStatsClient.signal(id, 'download', `install-${crypto.randomUUID()}`)
+                .catch(error => { /* metrics stay outside the package install transaction */ })
+            }
+            return reply(200, { ok: true, record, nativeInstall: true, installed: extensions.listInstalled(), pages: extensions.pages() })
+          }
+          const record = await extensions.install(id, { version: typeof body?.version === 'string' ? body.version : undefined })
+          if (typeof marketStatsClient?.signal === 'function') {
+            void marketStatsClient.signal(id, 'download', `install-${crypto.randomUUID()}`)
+              .catch(error => { /* metrics stay outside the package install transaction */ })
+          }
+          return reply(200, { ok: true, record, nativeInstall: false, installed: extensions.listInstalled(), pages: extensions.pages() })
         } catch (error) {
           return reply(400, { error: String(error?.message ?? error) })
         }
+      }
+      if (method === 'POST' && suffix === '/pin') {
+        try {
+          const body = await readJsonBody()
+          const record = extensions.setPinnedVersion(String(body?.id ?? ''), body?.version === null ? null : String(body?.version ?? ''))
+          return reply(200, { ok: true, record, installed: extensions.listInstalled(), registry: extensions.registryView() })
+        } catch (error) { return reply(400, { error: String(error?.message ?? error) }) }
+      }
+      if (method === 'POST' && suffix === '/rollback') {
+        try {
+          const body = await readJsonBody()
+          const record = await extensions.rollback(String(body?.id ?? ''), String(body?.version ?? ''))
+          return reply(200, { ok: true, record, installed: extensions.listInstalled(), pages: extensions.pages() })
+        } catch (error) { return reply(400, { error: String(error?.message ?? error) }) }
       }
       if (method === 'POST' && suffix === '/install-local') {
         try {
@@ -513,7 +610,12 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       if (method === 'POST' && suffix === '/uninstall') {
         try {
           const body = await readJsonBody()
-          await extensions.uninstall(String(body?.id ?? ''))
+          const id = String(body?.id ?? '')
+          if (await isNativeMarketInstallation(extensions, nativeCandidate, id)) {
+            const result = await uninstallNativeMarketRow(nativeCandidate, id)
+            return reply(200, { ok: true, nativeUninstall: true, ...result, installed: extensions.listInstalled(), pages: extensions.pages() })
+          }
+          await extensions.uninstall(id)
           return reply(200, { ok: true, installed: extensions.listInstalled(), pages: extensions.pages() })
         } catch (error) {
           return reply(400, { error: String(error?.message ?? error) })
@@ -522,7 +624,12 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       if (method === 'POST' && suffix === '/toggle') {
         try {
           const body = await readJsonBody()
-          const record = await extensions.setEnabled(String(body?.id ?? ''), body?.enabled === true)
+          const id = String(body?.id ?? ''), enabled = body?.enabled === true
+          if (await isNativeMarketInstallation(extensions, nativeCandidate, id)) {
+            const result = await setNativeMarketEnabled(nativeCandidate, id, enabled)
+            return reply(200, { ok: true, nativeToggle: true, record: { ...result, state: result.enabled ? 'running' : 'stopped' }, installed: extensions.listInstalled(), pages: extensions.pages() })
+          }
+          const record = await extensions.setEnabled(id, enabled)
           return reply(200, { ok: true, record, installed: extensions.listInstalled(), pages: extensions.pages() })
         } catch (error) {
           return reply(400, { error: String(error?.message ?? error) })
@@ -587,10 +694,21 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       json(res, 200, summary())
     } else if (method === 'GET' && pathname === `${PREFIX}/stats`) {
       json(res, 200, buildStats(stores.stats.get(), runtime.catalog))
+    } else if (pathname === `${PREFIX}/engine/optional` && method === 'GET') {
+      if (!optionalWorkbench) throw fail(503, 'MAGPIE_OPTIONAL_NOT_AVAILABLE')
+      json(res, 200, await optionalWorkbench.snapshot())
+    } else if (pathname.startsWith(`${PREFIX}/engine/optional/`) && method === 'POST') {
+      if (!optionalWorkbench) throw fail(503, 'MAGPIE_OPTIONAL_NOT_AVAILABLE')
+      const body = await readBody(req)
+      const controller = new AbortController(), abort = () => controller.abort()
+      req.once('aborted', abort); res.once('close', abort)
+      try { json(res, 200, await optionalWorkbench.dispatch(pathname.slice(`${PREFIX}/engine/optional/`.length), body, { signal: controller.signal })) }
+      finally { req.removeListener('aborted', abort); res.removeListener('close', abort) }
     } else if (method === 'GET' && pathname === `${PREFIX}/engine/status`) {
       json(res, 200, magpieEngine?.status() ?? { state: 'unavailable', available: false })
     } else if (method === 'POST' && pathname === `${PREFIX}/engine/start`) {
       await readBody(req)
+      if (optionalWorkbench) { json(res, 200, (await optionalWorkbench.dispatch('enable')).status); return }
       if (!magpieEngine) throw fail(503, msg(req, '模型工作台不可用', 'The model workspace is unavailable'))
       await magpieEngine.start()
       await magpieModels?.refresh()
@@ -598,12 +716,13 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       json(res, 200, magpieEngine.status())
     } else if (method === 'POST' && pathname === `${PREFIX}/engine/refresh`) {
       await readBody(req)
+      if (optionalWorkbench) { json(res, 200, await optionalWorkbench.snapshot()); return }
       if (!magpieEngine) throw fail(503, msg(req, '模型工作台不可用', 'The model workspace is unavailable'))
       await magpieModels?.refresh()
       json(res, 200, { ok: true })
     } else if (pathname === `${PREFIX}/engine/ui` || pathname.startsWith(`${PREFIX}/engine/ui/`)) {
       if (!magpieEngine) throw fail(503, msg(req, '模型工作台不可用', 'The model workspace is unavailable'))
-      if (magpieEngine.status().state !== 'ready') throw fail(503, msg(req, '模型工作台尚未启动', 'The model workspace has not started yet'))
+      if (!optionalWorkbench && magpieEngine.status().state !== 'ready') throw fail(503, msg(req, '模型工作台尚未启动', 'The model workspace has not started yet'))
       if (pathname === `${PREFIX}/engine/ui` && !req.url.endsWith('/')) {
         res.writeHead(302, { location: `${PREFIX}/engine/ui/` })
         return res.end()
@@ -612,7 +731,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       // mount; a POST from it is how the workspace reports a change, and the
       // published catalog has to follow.
       res.once('finish', () => {
-        if (req.method === 'POST') void magpieModels?.refresh().catch(() => {})
+        if (!optionalWorkbench && req.method === 'POST') void magpieModels?.refresh().catch(() => {})
       })
       const upstream = req.url.slice(PREFIX.length + '/engine/ui'.length) || '/'
       // The engine derives its visible mount from the plugin build's own path
@@ -620,7 +739,8 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       // different prefix, so both the mount it should treat as its own and the
       // prefix it should emit are passed explicitly instead of guessed.
       const mount = `${PREFIX}/engine/ui/`
-      await magpieEngine.proxy(req, res, upstream, { prefix: mount, mount })
+      if (optionalWorkbench) await optionalWorkbench.withConnection(connection => magpieEngine.proxy(req, res, upstream, { prefix: mount, mount, connection }))
+      else await magpieEngine.proxy(req, res, upstream, { prefix: mount, mount })
       return
     } else if (pathname === `${PREFIX}/workbench` && method === 'GET' && workbench) {
       json(res, 200, { clients: workbench.clients(), accounts: subscriptions?.list() ?? [] })
@@ -820,6 +940,8 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       const asset = assets.get(pathname)
       const isApi = pathname === PREFIX || pathname.startsWith(`${PREFIX}/`)
       const pageAsset = ['GET', 'HEAD'].includes(req.method) && pluginAssetPath(pathname)
+      const enginePluginAsset = ['GET', 'HEAD'].includes(req.method) && /^\/api\/management\/engine\/ui\/_magpie\/plugin\/[a-f0-9]{32}\/[^?]+$/.test(pathname)
+      const nativePageAsset = ['GET', 'HEAD'].includes(req.method) && pathname.startsWith(`${PREFIX}/native/`) && isCandidatePageResource(pathname.slice(`${PREFIX}/native/`.length))
       if (!asset && !isApi) return false
       // 不接受插件专用 dsh-app Referer；独立管理只允许本页面的 HTTP 来源。
       const referer = req.headers.referer
@@ -832,6 +954,12 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       // origin and sends no session. It must be decided before both the
       // same-site source fence and the session check.
       else if (pageAsset) servePluginAsset(req, res, pathname)
+      else if (nativePageAsset) await serveCandidateRpc(nativeCandidate, req, res, pathname.slice(`${PREFIX}/native/`.length))
+      else if (enginePluginAsset) {
+        try { await route(req, res, pathname) } catch (error) {
+          if (!res.destroyed && !res.headersSent) { const failure = workbenchHttpFailure(error); json(res, failure.status, { error: failure.error }) }
+        }
+      }
       else if (malformedSource || structuralRejection(req) !== undefined) json(res, 403, { error: msg(req, '管理接口仅允许本机同源访问', 'Management API allows only same-origin local access') })
       else if (asset) {
         if (req.method !== 'GET' && req.method !== 'HEAD') json(res, 405, { error: msg(req, '资源仅支持 GET 或 HEAD', 'Resource supports only GET or HEAD') })
@@ -841,6 +969,12 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         }
       } else {
         try { await route(req, res, pathname) } catch (error) {
+          if (pathname === `${PREFIX}/engine/optional` || pathname.startsWith(`${PREFIX}/engine/optional/`) || optionalWorkbench && (
+            pathname === `${PREFIX}/engine/start` || pathname === `${PREFIX}/engine/refresh` || pathname.startsWith(`${PREFIX}/engine/ui`)
+          )) {
+            if (!res.destroyed && !res.headersSent) { const failure = workbenchHttpFailure(error); json(res, failure.status, { error: failure.error }) }
+            return true
+          }
           if (!res.destroyed && !res.headersSent) json(res, error.statusCode ?? 500, {
             error: error.statusCode ? (langOf(req) === 'en' ? error.en ?? error.message : error.message) : msg(req, '管理操作失败，请查看服务日志', 'Management operation failed; check service logs'),
           })
