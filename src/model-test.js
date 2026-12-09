@@ -374,7 +374,11 @@ export async function readPerf({ root, fetch, signal, timeoutMs = METRICS_TIMEOU
     try { payload = JSON.parse(text) } catch { return { models: {} } }
     const rows = payload?.data?.models
     if (!Array.isArray(rows)) return { models: {} }
-    const models = {}
+    // The ids come from the site's JSON, so `__proto__` is a possible key. On a
+    // plain object that assignment hits the prototype setter: the row vanishes
+    // from `Object.keys` and the map's prototype becomes that row's figures.
+    // `src/core/stats.js` uses the same null-prototype map for this reason.
+    const models = Object.create(null)
     for (const row of rows) {
       const id = typeof row?.model_name === 'string' ? row.model_name.trim() : ''
       if (id === '') continue
