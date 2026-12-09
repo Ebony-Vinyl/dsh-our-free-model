@@ -228,3 +228,13 @@ test('readPerf keeps a __proto__ model id as its own map entry', async () => {
   assert.equal(models['normal-model'].rate, 50)
   assert.equal(Object.getPrototypeOf(models), null)
 })
+
+test('text test rejects malformed text deltas instead of stringifying them', async () => {
+  for (const value of [{ secret: 'x' }, 12345, ['a', 'b'], true]) {
+    await assert.rejects(measureModelTest(chunks([text(value), stop])), /non-string text delta/)
+  }
+  await assert.rejects(measureModelTest(chunks([text('OK'), text({ bad: 1 }), stop])), /non-string text delta/)
+  // A delta with no payload is still just an empty delta, not a malformed one.
+  const result = await measureModelTest(chunks([text(null), text(undefined), text('OK'), stop]))
+  assert.equal(result.text, 'OK')
+})

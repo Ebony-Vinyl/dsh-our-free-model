@@ -41,9 +41,14 @@ export async function measureModelTest(stream, now = Date.now) {
   let usage
   for await (const chunk of stream) {
     if (chunk.type === 'text-delta' || chunk.type === 'reasoning-delta') {
-      if (typeof chunk.text === 'string' && chunk.text.length > 0 && firstFrame === undefined) firstFrame = now()
-      if (chunk.type === 'reasoning-delta' && chunk.text?.length > 0) sawReasoning = true
-      if (chunk.type === 'text-delta') text += chunk.text ?? ''
+      if (chunk.text === undefined || chunk.text === null || chunk.text === '') continue
+      if (typeof chunk.text !== 'string') {
+        if (chunk.type === 'text-delta') throw new UpstreamError('Text test returned a non-string text delta', CODE.server)
+        continue
+      }
+      if (firstFrame === undefined) firstFrame = now()
+      if (chunk.type === 'reasoning-delta') sawReasoning = true
+      else text += chunk.text
     }
     if (chunk.type === 'tool-call-delta' || (chunk.type === 'block-end' && chunk.block?.type === 'tool-call'))
       throw new UpstreamError('Text test returned an unexpected tool call', CODE.server)
