@@ -1192,13 +1192,19 @@ function applyClaudeMessages(body, projection, compressed, diagnostics) {
   }
   return true;
 }
+function isPlainResponsesTextContent(content) {
+  if (typeof content === "string") return true;
+  if (!Array.isArray(content) || content.length === 0) return false;
+  return content.every((part) => typeof part === "string" || part !== null && typeof part === "object" && !Array.isArray(part) && (part.type === "input_text" || part.type === "output_text") && typeof part.text === "string");
+}
 function projectResponsesInput(body) {
   const slots = [];
   const messages = [];
   for (const item of body.input) {
+    const writable = isPlainResponsesTextContent(item?.content);
     const text = textOfOpenAiContent(item?.content) ?? "";
     messages.push({ role: item?.role === "assistant" ? "assistant" : "user", content: text });
-    slots.push({ kind: "message", item });
+    slots.push({ kind: writable ? "message" : "readonly", item });
   }
   return { messages, slots };
 }
@@ -1213,13 +1219,15 @@ function applyResponsesInput(slots, compressed, diagnostics) {
       setDiagnostic(diagnostics, "proxy response did not preserve input order");
       return false;
     }
+    const item = slots[index].item;
+    if (slots[index].kind !== "message") continue;
     const text = textOfOpenAiContent(returned?.content);
     if (text === null || text === "") {
       setDiagnostic(diagnostics, "proxy response missing text content for an input item");
       return false;
     }
-    const item = slots[index].item;
-    item.content = [{ type: typeof item.content?.[0]?.type === "string" && item.content[0].type === "output_text" ? "output_text" : "input_text", text }];
+    if (typeof item.content === "string") item.content = text;
+    else item.content = [{ type: item.content?.[0]?.type === "output_text" ? "output_text" : "input_text", text }];
   }
   return true;
 }
