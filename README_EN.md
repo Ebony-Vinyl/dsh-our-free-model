@@ -106,7 +106,7 @@ Beyond the free lane, the same picker can also carry models from your own accoun
 | :--- | :--- |
 | Talk to a model without a key | The free lane talks to the OpenCode keyless gateway directly; the Kilo free pool goes through Kilo's public gateway. Neither needs an account |
 | Use quota you already have | Ten account channels work out of the box: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, ZCode, Gemini |
-| Use a key you already bought | The aggregate lane ships a registry of 77 providers; a key makes its models appear as `provider/model` in the same list |
+| Use a key you already bought | The aggregate lane ships a registry of 77 providers; a key makes its models appear as `provider/model` in the same list, for example `minimax-cn/MiniMax-M4` |
 | Control how much thinking costs | Models with an effort menu get their own level sent as `reasoning_effort`; the rest use a budget ladder that sends a real token ceiling |
 | Reuse the models from other tools | The local gateway speaks Chat Completions, Responses and Anthropic Messages |
 | Spend fewer tokens on tool output | `tool_result` is rewritten in place before the request leaves; a 40 KB `git diff` can shed about nine tenths of its bytes |
