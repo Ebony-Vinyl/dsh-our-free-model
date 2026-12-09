@@ -217,7 +217,7 @@ function entryOf(provider, modelId, source) {
     // No declared menu, so the free lane's token ladder is the control and the
     // answer owns the whole window: nothing here doubles a ceiling for
     // thinking the provider never promised to stream.
-    canDisableThinking: true,
+    canDisableThinking: row?.canDisableThinking !== false,
     regionSensitive: false,
   }
 }
