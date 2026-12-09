@@ -33,44 +33,60 @@ export const DATA_DIR_NAME = 'our-free-model'
 /** Bumped when the shape or the meaning of a stored field changes. */
 export const STATS_VERSION = 3
 
+function backupCorruptJson(file) {
+  const backup = `${file}.corrupt-${Date.now()}-${process.pid}`
+  try {
+    fs.copyFileSync(file, backup, fs.constants.COPYFILE_EXCL)
+  } catch (error) {
+    if (error?.code === 'ENOENT' && !fs.existsSync(file)) return
+    throw error
+  }
+  restrictPermissions(backup)
+  return backup
+}
+
 export class JsonStore {
   /**
    * @param {string} file - absolute path
    * @param {object} initial - value used when the file does not exist yet
-   * @param {{log?: (message: string) => void}} [options] - write-failure channel;
-   *   without it a flush that cannot write (disk full, permissions) stays silent
+   * @param {{log?: (message: string) => void, migrate?: (value: object, onRepair: () => void) => object}} [options]
    */
-  constructor(file, initial, { log } = {}) {
+  constructor(file, initial, { log, migrate } = {}) {
     this.file = file
     this.value = initial
     this.dirty = false
     this.timer = undefined
     this.disposed = false
     this.log = log
+    this.migrate = migrate
+    this.backupBeforeWrite = false
     this.writeFailed = false
     this.load()
   }
 
   load() {
+    let parsed
     try {
-      const raw = fs.readFileSync(this.file, 'utf8')
-      const parsed = JSON.parse(raw)
-      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        this.value = { ...this.value, ...parsed }
-      }
-    } catch {
-      // Absent is normal; unreadable is not. Keep the damaged file: without this
-      // the next scheduled flush renames a fresh default over it and the user's
-      // settings — the forward key, the acknowledged announcements — are gone with
-      // nothing on disk to recover and nothing in the log to explain.
+      parsed = JSON.parse(fs.readFileSync(this.file, 'utf8'))
+    } catch (error) {
+      if (error?.code === 'ENOENT') return
+      // Preserve the existing best-effort quarantine on load. A store with a
+      // repair step also retries a failed backup before it can replace the file.
+      this.backupBeforeWrite = this.migrate !== undefined
       try {
-        if (fs.existsSync(this.file)) {
-          const backup = `${this.file}.corrupt-${Date.now()}`
-          fs.copyFileSync(this.file, backup)
-          restrictPermissions(backup)
-        }
-      } catch { /* a home we cannot write to is not this file's problem */ }
+        backupCorruptJson(this.file)
+        this.backupBeforeWrite = false
+      } catch { /* retain the original and keep using the in-memory defaults */ }
+      return
     }
+    if (!isStoredRow(parsed)) {
+      this.backupBeforeWrite = this.migrate !== undefined
+      return
+    }
+    const loaded = { ...this.value, ...parsed }
+    const restored = this.migrate?.(loaded, () => { this.backupBeforeWrite = true }) ?? loaded
+    this.value = restored
+    if (restored !== loaded) this.schedule()
   }
 
   get() {
@@ -111,6 +127,11 @@ export class JsonStore {
     this.dirty = false
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true })
+      if (this.backupBeforeWrite) {
+        const backup = backupCorruptJson(this.file)
+        this.backupBeforeWrite = false
+        if (backup !== undefined) this.log?.(`our-free-model: saved the original ${path.basename(this.file)} as ${path.basename(backup)} before repairing it`)
+      }
       const temp = `${this.file}.${process.pid}.tmp`
       fs.writeFileSync(temp, JSON.stringify(this.value, undefined, 2), { mode: 0o600 })
       restrictPermissions(temp)
@@ -496,6 +517,19 @@ export function isModelHidden(entry, settings, visibility) {
     || isModelHiddenByAllowlist(entry, index)
 }
 
+/** Whether a value from JSON is a readable stats row or map. */
+export function isStoredRow(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+const storedRow = value => isStoredRow(value) ? value : {}
+const isStoredCount = value => Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER
+
+/** Do not coerce invalid persisted values into the usage or speed totals. */
+export function storedCount(value, fallback = 0) {
+  return isStoredCount(value) ? value : fallback
+}
+
 export const STATS_INITIAL = {
   version: STATS_VERSION,
   days: {},
@@ -553,61 +587,73 @@ export function decodeWindow(decodeMs, tokens, ok) {
 export function recordUsage(stats, record) {
   return stats.edit(state => {
     const day = dayKey(record.at)
-    const days = { ...(state.days ?? {}) }
-    const bucket = days[day] ?? { total: 0, models: {} }
-    const perModel = { ...(bucket.models ?? {}) }
-    const previous = perModel[record.model] ?? {
-      input: 0, output: 0, reasoning: 0, cacheRead: 0, calls: 0, failed: 0,
-      ttftMs: 0, ttftSamples: 0, decodeMs: 0, decodeTokens: 0,
-    }
-    const measured = decodeWindow(record.decodeMs, record.decodeTokens, record.ok)
-    const ttftMs = Number.isFinite(record.ttftMs) && record.ok === true ? record.ttftMs : undefined
+    const days = { ...storedRow(state.days) }
+    const bucket = storedRow(days[day])
+    const perModel = { ...storedRow(bucket.models) }
+    const previous = storedRow(perModel[record.model])
+    const input = storedCount(record.input)
+    const output = storedCount(record.output)
+    const reasoning = storedCount(record.reasoning)
+    const cacheRead = storedCount(record.cacheRead)
+    const cacheWrite = storedCount(record.cacheWrite)
+    const failed = record.ok === true ? 0 : 1
+    const unknownTokens = record.noUsage === true ? 1 : 0
+    const decodeTokens = storedCount(record.decodeTokens)
+    const measured = decodeWindow(storedCount(record.decodeMs), decodeTokens, record.ok)
+    const ttftMs = isStoredCount(record.ttftMs) && record.ok === true ? record.ttftMs : undefined
     perModel[record.model] = {
-      input: previous.input + record.input,
-      output: previous.output + record.output,
-      reasoning: previous.reasoning + record.reasoning,
-      cacheRead: previous.cacheRead + record.cacheRead,
-      calls: previous.calls + 1,
-      failed: previous.failed + (record.ok ? 0 : 1),
-      cacheWrite: (previous.cacheWrite ?? 0) + (record.cacheWrite ?? 0),
-      unknownTokenCalls: (previous.unknownTokenCalls ?? previous.calls ?? 0) + (record.noUsage === true ? 1 : 0),
-      unknownCostCalls: (previous.unknownCostCalls ?? previous.calls ?? 0) + 1,
-      ttftMs: previous.ttftMs + (ttftMs ?? 0),
-      ttftSamples: previous.ttftSamples + (ttftMs === undefined ? 0 : 1),
-      decodeMs: previous.decodeMs + measured.decodeMs,
-      decodeTokens: previous.decodeTokens + (measured.measurable ? record.decodeTokens : 0),
+      input: storedCount(previous.input) + input,
+      output: storedCount(previous.output) + output,
+      reasoning: storedCount(previous.reasoning) + reasoning,
+      cacheRead: storedCount(previous.cacheRead) + cacheRead,
+      calls: storedCount(previous.calls) + 1,
+      failed: storedCount(previous.failed) + failed,
+      cacheWrite: storedCount(previous.cacheWrite) + cacheWrite,
+      unknownTokenCalls: storedCount(previous.unknownTokenCalls, storedCount(previous.calls)) + unknownTokens,
+      unknownCostCalls: storedCount(previous.unknownCostCalls, storedCount(previous.calls)) + 1,
+      ttftMs: storedCount(previous.ttftMs) + (ttftMs ?? 0),
+      ttftSamples: storedCount(previous.ttftSamples) + (ttftMs === undefined ? 0 : 1),
+      decodeMs: storedCount(previous.decodeMs) + measured.decodeMs,
+      decodeTokens: storedCount(previous.decodeTokens) + (measured.measurable ? decodeTokens : 0),
     }
-    days[day] = { ...bucket, models: perModel, total: bucket.total + record.input + record.output }
+    days[day] = {
+      ...bucket,
+      models: perModel,
+      total: storedCount(bucket.total) + input + output,
+    }
     if (record.accountRef && ['packageId', 'providerId', 'accountId'].every(key => typeof record.accountRef[key] === 'string')) {
       const accountRef = Object.fromEntries(['packageId', 'providerId', 'accountId'].map(key => [key, record.accountRef[key]]))
-      const key = JSON.stringify(accountRef), accountModels = { ...(bucket.accountModels ?? {}) }, account = accountModels[key] ?? { accountRef, models: {} }, old = account.models[record.model] ?? {}
-      accountModels[key] = { accountRef, models: { ...account.models, [record.model]: {
-        input: (old.input ?? 0) + record.input, output: (old.output ?? 0) + record.output,
-        cacheRead: (old.cacheRead ?? 0) + (record.cacheRead ?? 0), cacheWrite: (old.cacheWrite ?? 0) + (record.cacheWrite ?? 0),
-        calls: (old.calls ?? 0) + 1, failed: (old.failed ?? 0) + (record.ok === true ? 0 : 1),
-        unknownTokenCalls: (old.unknownTokenCalls ?? old.calls ?? 0) + (record.noUsage === true ? 1 : 0), unknownCostCalls: (old.unknownCostCalls ?? old.calls ?? 0) + 1,
-      } } }
+      const key = JSON.stringify(accountRef)
+      const accountModels = { ...storedRow(bucket.accountModels) }
+      const accountRows = storedRow(storedRow(accountModels[key]).models)
+      const old = storedRow(accountRows[record.model])
+      const row = {
+        input: storedCount(old.input) + input, output: storedCount(old.output) + output,
+        cacheRead: storedCount(old.cacheRead) + cacheRead, cacheWrite: storedCount(old.cacheWrite) + cacheWrite,
+        calls: storedCount(old.calls) + 1, failed: storedCount(old.failed) + failed,
+        unknownTokenCalls: storedCount(old.unknownTokenCalls, storedCount(old.calls)) + unknownTokens,
+        unknownCostCalls: storedCount(old.unknownCostCalls, storedCount(old.calls)) + 1,
+      }
+      accountModels[key] = { accountRef, models: { ...accountRows, [record.model]: row } }
       days[day].accountModels = accountModels
     }
-    const models = { ...(state.models ?? {}) }
-    const lifetime = models[record.model] ?? {
-      input: 0, output: 0, reasoning: 0, cacheRead: 0, calls: 0, failed: 0,
-    }
+    const models = { ...storedRow(state.models) }
+    const lifetime = storedRow(models[record.model])
     models[record.model] = {
-      input: (lifetime.input ?? 0) + record.input,
-      output: (lifetime.output ?? 0) + record.output,
-      reasoning: (lifetime.reasoning ?? 0) + record.reasoning,
-      cacheRead: (lifetime.cacheRead ?? 0) + record.cacheRead,
-      calls: (lifetime.calls ?? 0) + 1,
-      failed: (lifetime.failed ?? 0) + (record.ok === true ? 0 : 1),
+      input: storedCount(lifetime.input) + input,
+      output: storedCount(lifetime.output) + output,
+      reasoning: storedCount(lifetime.reasoning) + reasoning,
+      cacheRead: storedCount(lifetime.cacheRead) + cacheRead,
+      calls: storedCount(lifetime.calls) + 1,
+      failed: storedCount(lifetime.failed) + failed,
     }
-    const samples = [...(state.samples ?? []), {
+    const samples = [...(Array.isArray(state.samples) ? state.samples : []), {
       at: record.at, model: record.model, ok: record.ok === true,
-      input: record.input, output: record.output,
+      input, output,
       ttftMs: ttftMs === undefined ? null : Math.round(ttftMs),
       tps: measured.tps,
       decodeMs: measured.decodeMs,
-      decodeTokens: measured.measurable ? record.decodeTokens : 0,
+      decodeTokens: measured.measurable ? decodeTokens : 0,
       effort: record.effort ?? '',
       origin: record.origin ?? 'chat',
       // A call the gateway cut mid-stream, and a call that reached its finish
@@ -633,8 +679,8 @@ export function recordUsage(stats, record) {
       ...state,
       days,
       models,
-      requests: (state.requests ?? 0) + 1,
-      failedRequests: (state.failedRequests ?? 0) + (record.ok === true ? 0 : 1),
+      requests: storedCount(state.requests) + 1,
+      failedRequests: storedCount(state.failedRequests) + failed,
       samples,
       savings: accumulateSavings(state.savings, record.savings),
     }
@@ -738,27 +784,89 @@ function savingsSample(savings) {
 /** Record one user-visible turn, separately from its physical upstream attempts. */
 export function recordTurn(stats, record) {
   return stats.edit(state => {
-    const previous = state.logical ?? {}
-    const models = { ...(previous.models ?? {}) }
-    const row = models[record.model] ?? { turns: 0, failed: 0, recovered: 0 }
+    const previous = storedRow(state.logical)
+    const models = { ...storedRow(previous.models) }
+    const row = storedRow(models[record.model])
     const failed = record.ok === true ? 0 : 1
     const recovered = record.recovered === true ? 1 : 0
     models[record.model] = {
-      turns: row.turns + 1,
-      failed: row.failed + failed,
-      recovered: row.recovered + recovered,
+      turns: storedCount(row.turns) + 1,
+      failed: storedCount(row.failed) + failed,
+      recovered: storedCount(row.recovered) + recovered,
     }
     return {
       ...state,
       logical: {
         ...previous,
-        turns: (previous.turns ?? 0) + 1,
-        failed: (previous.failed ?? 0) + failed,
-        recovered: (previous.recovered ?? 0) + recovered,
+        turns: storedCount(previous.turns) + 1,
+        failed: storedCount(previous.failed) + failed,
+        recovered: storedCount(previous.recovered) + recovered,
         models,
       },
     }
   })
+}
+
+const MODEL_COUNTERS = [
+  'input', 'output', 'reasoning', 'cacheRead', 'cacheWrite', 'calls', 'failed',
+  'ttftMs', 'ttftSamples', 'decodeMs', 'decodeTokens', 'unknownTokenCalls', 'unknownCostCalls',
+]
+const TURN_COUNTERS = ['turns', 'failed', 'recovered']
+
+function cleanCounters(row, fields) {
+  let result = row
+  for (const field of fields) {
+    if (!Object.hasOwn(row, field) || isStoredCount(row[field])) continue
+    if (result === row) result = { ...row }
+    delete result[field]
+  }
+  return result
+}
+
+function cleanRows(rows, clean) {
+  if (rows === undefined) return undefined
+  if (!isStoredRow(rows)) return {}
+  let result = rows
+  for (const [id, row] of Object.entries(rows)) {
+    const next = isStoredRow(row) ? clean(row) : undefined
+    if (next !== undefined && next === row) continue
+    if (result === rows) result = { ...rows }
+    if (next === undefined) delete result[id]
+    else result[id] = next
+  }
+  return result
+}
+
+const cleanModel = row => cleanCounters(row, MODEL_COUNTERS)
+
+function cleanModelRows(row, clean = cleanModel) {
+  const models = cleanRows(row.models, clean)
+  return models === row.models ? row : { ...row, models }
+}
+
+function cleanDay(bucket) {
+  const day = cleanModelRows(cleanCounters(bucket, ['total']))
+  const accountModels = cleanRows(day.accountModels, account => cleanModelRows(account))
+  return accountModels === day.accountModels ? day : { ...day, accountModels }
+}
+
+function cleanLogical(value) {
+  if (value === undefined) return undefined
+  if (!isStoredRow(value)) return {}
+  return cleanModelRows(cleanCounters(value, TURN_COUNTERS), row => cleanCounters(row, TURN_COUNTERS))
+}
+
+/** Keep valid history and keep the same reference when no data was repaired. */
+function repairStats(value) {
+  const days = cleanRows(value.days, cleanDay)
+  const models = cleanRows(value.models, cleanModel)
+  const logical = cleanLogical(value.logical)
+  let samples = value.samples
+  if (Array.isArray(samples)) {
+    if (samples.some(sample => !isStoredRow(sample))) samples = samples.filter(isStoredRow)
+  } else if (samples !== undefined) samples = []
+  if (days === value.days && models === value.models && logical === value.logical && samples === value.samples) return value
+  return { ...value, days, models, logical, samples }
 }
 
 /**
@@ -769,37 +877,38 @@ export function recordTurn(stats, record) {
  * completed calls, so those samples keep it — v1 stored a failed call's whole
  * latency there, which is not a time-to-first-token.
  */
-export function migrateStats(value) {
-  if (value?.version === STATS_VERSION) return value
-  const version = Number.isSafeInteger(value?.version) ? value.version : 0
+export function migrateStats(input, onRepair) {
+  const original = storedRow(input)
+  const value = repairStats(original)
+  if (value !== original) onRepair?.()
+  if (value.version === STATS_VERSION) return value
+  const version = Number.isSafeInteger(value.version) ? value.version : 0
   const resetSpeedTotals = version < 2
-  const days = {}
-  for (const [day, bucket] of Object.entries(value?.days ?? {})) {
-    const models = {}
-    for (const [model, row] of Object.entries(bucket.models ?? {})) {
-      models[model] = resetSpeedTotals
-        ? { ...row, decodeMs: 0, decodeTokens: 0, ttftMs: 0, ttftSamples: 0 }
-        : { ...row }
-    }
-    days[day] = { ...bucket, models }
-  }
-  const logicalModels = {}
-  const modelFailures = {}
+  const days = Object.fromEntries(Object.entries(value.days ?? {}).map(([day, bucket]) => {
+    const models = Object.fromEntries(Object.entries(bucket.models ?? {}).map(([model, row]) => [
+      model,
+      resetSpeedTotals ? { ...row, decodeMs: 0, decodeTokens: 0, ttftMs: 0, ttftSamples: 0 } : row,
+    ]))
+    return [day, { ...bucket, models }]
+  }))
+  const logicalModels = Object.create(null)
+  const modelFailures = Object.create(null)
   let logicalTurns = 0
   let logicalFailed = 0
   let failedRequests = 0
   for (const bucket of Object.values(days)) for (const [model, row] of Object.entries(bucket.models ?? {})) {
     const current = logicalModels[model] ?? { turns: 0, failed: 0, recovered: 0 }
-    logicalModels[model] = { turns: current.turns + (row.calls ?? 0), failed: current.failed + (row.failed ?? 0), recovered: current.recovered }
-    logicalTurns += row.calls ?? 0
-    logicalFailed += row.failed ?? 0
-    failedRequests += row.failed ?? 0
-    modelFailures[model] = (modelFailures[model] ?? 0) + (row.failed ?? 0)
+    const calls = storedCount(row.calls)
+    const failed = storedCount(row.failed)
+    logicalModels[model] = { turns: current.turns + calls, failed: current.failed + failed, recovered: current.recovered }
+    logicalTurns += calls
+    logicalFailed += failed
+    failedRequests += failed
+    modelFailures[model] = (modelFailures[model] ?? 0) + failed
   }
-  const lifetimeModels = {}
-  for (const [model, row] of Object.entries(value?.models ?? {})) {
-    lifetimeModels[model] = { ...row, failed: Number.isSafeInteger(row.failed) ? row.failed : modelFailures[model] ?? 0 }
-  }
+  const lifetimeModels = Object.fromEntries(Object.entries(value.models ?? {}).map(([model, row]) => [model, {
+    ...row, failed: Number.isSafeInteger(row.failed) ? row.failed : modelFailures[model] ?? 0,
+  }]))
   const samples = (value?.samples ?? []).map(sample => resetSpeedTotals
     ? {
         ...sample,
@@ -828,7 +937,7 @@ export function migrateStats(value) {
       turns: logicalTurns,
       failed: logicalFailed,
       recovered: 0,
-      models: logicalModels,
+      models: { ...logicalModels },
       estimated: true,
     },
     samples,
