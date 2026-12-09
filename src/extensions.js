@@ -70,6 +70,7 @@ const REGISTRY_MAX_BYTES = 16 * 1024 * 1024
 const EXTENSION_SOURCE_MAX_BYTES = 256 * 1024
 const PAGE_ASSET_MAX_BYTES = 2 * 1024 * 1024
 const PAGE_FILE_LIMIT = 32
+const LOCAL_PACKAGE_OPEN_FLAGS = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0)
 /** The cover is display-only; a bigger file would outweigh every source. */
 const COVER_MAX_BYTES = 192 * 1024
 const COVER_NAME_RE = /^[\w.-]+\.(?:png|jpe?g|webp|svg)$/i
@@ -840,11 +841,42 @@ export function createExtensionRuntime({
     return { record, source, files }
   }
 
+  function isPackageDescendant(root, target) {
+    const prefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`
+    return target !== root && target.startsWith(prefix)
+  }
+
   function packageFileTarget(dir, relPath) {
     const base = path.resolve(dir)
     const target = path.resolve(base, ...String(relPath).split('/'))
-    if (target === base || !target.startsWith(`${base}${path.sep}`)) throw new Error(`unsafe package path "${relPath}"`)
+    if (!isPackageDescendant(base, target)) throw new Error(`unsafe package path "${relPath}"`)
     return target
+  }
+
+  function readLocalPackageFile(root, relPath, maxBytes = Infinity) {
+    const label = `local plugin file "${relPath}"`
+    const source = packageFileTarget(root, relPath)
+    let stat
+    try { stat = fs.lstatSync(source, { bigint: true }) } catch { throw new Error(`${label} is missing`) }
+    if (!stat.isFile()) throw new Error(`${label} must be a regular file`)
+
+    const resolved = fs.realpathSync.native(source)
+    if (!isPackageDescendant(root, resolved)) throw new Error(`${label} escapes its directory`)
+    const fd = fs.openSync(resolved, LOCAL_PACKAGE_OPEN_FLAGS)
+    try {
+      // Check the file that was opened, then read its bytes through the same descriptor.
+      const opened = fs.fstatSync(fd, { bigint: true })
+      if (!opened.isFile() || opened.dev !== stat.dev || opened.ino !== stat.ino
+        || fs.realpathSync.native(resolved) !== resolved) {
+        throw new Error(`${label} changed while being opened`)
+      }
+      if (opened.size <= 0n || opened.size > maxBytes) throw new Error(`${label} is out of range`)
+      const bytes = fs.readFileSync(fd)
+      if (bytes.length === 0 || bytes.length > maxBytes) throw new Error(`${label} is out of range`)
+      return bytes
+    } finally {
+      fs.closeSync(fd)
+    }
   }
 
   function defaultEnabled(manifest) {
@@ -1048,11 +1080,11 @@ export function createExtensionRuntime({
     if (disposed) throw new Error('the extension runtime is stopped')
     if (acknowledgeUnsigned !== true) throw new Error('local plugins require an explicit unsigned-package acknowledgement')
     if (typeof sourceDir !== 'string' || sourceDir.trim() === '') throw new Error('local plugin path is required')
-    const root = fs.realpathSync(path.resolve(sourceDir))
+    // Use the same native canonical spelling for the root and its files.
+    const root = fs.realpathSync.native(path.resolve(sourceDir))
     if (!fs.statSync(root).isDirectory()) throw new Error('local plugin path must be a directory')
-    const manifestFile = path.join(root, 'ofm-plugin.json')
     let raw
-    try { raw = JSON.parse(fs.readFileSync(manifestFile, 'utf8')) } catch { throw new Error('local plugin is missing a readable ofm-plugin.json') }
+    try { raw = JSON.parse(readLocalPackageFile(root, 'ofm-plugin.json').toString('utf8')) } catch { throw new Error('local plugin is missing a readable ofm-plugin.json') }
     const manifest = parsePluginManifest(raw, { source: 'local' })
     requireAdmission(raw, 'import', admissionOptions)
     if (builtins.has(manifest.id)) throw new Error(`"${manifest.id}" is reserved by a built-in plugin`)
@@ -1072,14 +1104,8 @@ export function createExtensionRuntime({
     }
     const staged = []
     for (const relPath of declared) {
-      const source = path.resolve(root, ...relPath.split('/'))
-      if (!source.startsWith(`${root}${path.sep}`)) throw new Error(`local plugin file "${relPath}" escapes its directory`)
-      let stat
-      try { stat = fs.lstatSync(source) } catch { throw new Error(`local plugin file "${relPath}" is missing`) }
-      if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`local plugin file "${relPath}" must be a regular file`)
       const max = relPath === manifest.main ? EXTENSION_SOURCE_MAX_BYTES : PAGE_ASSET_MAX_BYTES
-      if (stat.size <= 0 || stat.size > max) throw new Error(`local plugin file "${relPath}" is out of range`)
-      const bytes = fs.readFileSync(source)
+      const bytes = readLocalPackageFile(root, relPath, max)
       const scan = scanInstalledFile(manifest, { path: relPath }, bytes)
       if (!scan.ok) throw new Error(`local plugin failed its scan: ${relPath}: ${scan.violations.join('; ')}`)
       staged.push({ path: relPath, bytes, size: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') })
