@@ -1,7 +1,7 @@
 {
   "version": "3.0.1",
   "base": "../",
-  "publishedAt": "2026-12-09T11:33:04.154Z",
+  "publishedAt": "2026-12-09T12:47:14.874Z",
   "notes": "",
   "files": [
     {
@@ -161,8 +161,8 @@
     },
     {
       "path": "src/chan-relay.js",
-      "size": 14957,
-      "sha256": "11da070cad2d1cc7d35dfef92d403e57f7af20d0bd17140c7cd9d31460517963"
+      "size": 15500,
+      "sha256": "193faa2ffc516ad3bd9c2a393e0132219ac1ce0003435dc773a48e4919db64cb"
     },
     {
       "path": "src/channel.js",
@@ -735,5 +735,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "7+/JlCLxbU3BNvO2hNK4bKCD0RBKCpRNL/IpKdcjudmqaaXR3bBbx2goHWk2xNjbf80v1lyX7/JOLNFipcFRCg=="
+  "signature": "8+1xd0U6Z7eKtYJLy4GjM9UbqneqMDzuJdV3bRn+WZ5I1OCPkcucfx2xiJvaPlq5DOcbBJ3xNsn3q8pxFbliBw=="
 }

@@ -159,8 +159,8 @@
     },
     {
       "path": "src/chan-relay.js",
-      "size": 14957,
-      "sha256": "11da070cad2d1cc7d35dfef92d403e57f7af20d0bd17140c7cd9d31460517963"
+      "size": 15500,
+      "sha256": "193faa2ffc516ad3bd9c2a393e0132219ac1ce0003435dc773a48e4919db64cb"
     },
     {
       "path": "src/channel.js",
