@@ -299,18 +299,29 @@ export async function startChanRelay({ config, log = () => {}, requestBodyLimit 
       path: `${routePath}${url.search}`,
       headers,
     })
+    const abortResponse = () => {
+      if (!res.destroyed && !res.writableEnded) res.destroy()
+    }
     target.on('response', upstream => {
       const relayed = { ...upstream.headers, ...corsHeaders() }
       delete relayed.connection
       delete relayed['keep-alive']
       delete relayed['transfer-encoding']
       res.writeHead(upstream.statusCode ?? 502, relayed)
+      // An incomplete upstream body won't emit the end that pipe needs.
+      upstream.once('error', abortResponse)
+      upstream.once('close', () => {
+        if (upstream.complete !== true) abortResponse()
+      })
       upstream.pipe(res)
     })
     target.on('error', error => {
       log(`upstream failed: ${error?.message ?? error}`)
-      if (!res.headersSent) openAiError(res, 502, 'server_error', 'the channel gateway did not answer (is it enabled?)')
-      else res.end()
+      if (res.destroyed || res.writableEnded) return
+      // A TCP reset can fail the request before the response emits its error.
+      // Ending a chunked response here would make its truncated body look complete.
+      if (res.headersSent) abortResponse()
+      else openAiError(res, 502, 'server_error', 'the channel gateway did not answer (is it enabled?)')
     })
     // A caller that walks away takes its upstream request with it.
     res.once('close', () => {
