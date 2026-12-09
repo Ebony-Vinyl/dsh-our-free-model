@@ -213,6 +213,32 @@ function laneUserToken() {
  */
 export { laneFetch as directFetch }
 
+const EAC_CONNECTION_FAILURES = new Set([
+  'ECONNREFUSED', 'ETIMEDOUT', 'ENETUNREACH', 'EHOSTUNREACH', 'ENOTFOUND',
+  'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT',
+])
+
+function eacConnectionFailed(error, depth = 0) {
+  if (error === null || typeof error !== 'object' || depth === 4) return false
+  if (EAC_CONNECTION_FAILURES.has(error.code) || error.name === 'TimeoutError') return true
+  if (error instanceof AggregateError && error.errors.length > 0) {
+    return error.errors.every(cause => eacConnectionFailed(cause, depth + 1))
+  }
+  return eacConnectionFailed(error.cause, depth + 1)
+}
+
+/** Safe diagnostics for a failed status probe. An HTTP response proves reachability. */
+export function eacStatusFailure(error, { receivedResponse, timedOut, previous }) {
+  const unreachable = !receivedResponse && (timedOut || eacConnectionFailed(error))
+  return {
+    unverified: true,
+    verificationFailure: unreachable ? 'gateway-unreachable' : 'temporary',
+    // Use the result already available when this check started, so simultaneous
+    // first probes cannot turn one incident into two consecutive failures.
+    regionUnavailable: unreachable && previous?.verificationFailure === 'gateway-unreachable',
+  }
+}
+
 /**
  * The lane's own poster over `node:http`/`node:https`, not the global fetch.
  * The signature covers sha256(body), so the body must reach the gateway

@@ -110,6 +110,13 @@ export function classifyFailure(status, payload, retryAfterMs) {
   // their branches below — 401/403, the 408/425 carve-out, ModelError — so the
   // type mapping is deliberately limited to a status that carries no verdict.
   const statusCarriesNoVerdict = status === undefined || status === null || (status >= 200 && status < 300)
+  if (statusCarriesNoVerdict) {
+    const embedded = /\b(?:http(?:\s+error)?|(?:error|status)\s*(?:code)?)\s*[:=]?\s*(4\d\d)\b/i.exec(raw)
+    const embeddedStatus = /\bEntryTooBig\b|request entity too large|payload too large/i.test(raw) ? 413 : Number(embedded?.[1])
+    if (embeddedStatus >= 400 && embeddedStatus < 500 && embeddedStatus !== 408 && embeddedStatus !== 425) {
+      return classifyFailure(embeddedStatus, { error: { ...error, message: raw } }, retryAfterMs)
+    }
+  }
   if (type === 'RegionError' || /not available in your country|region/i.test(flat)) {
     return new UpstreamError(message, CODE.region, { status, type })
   }

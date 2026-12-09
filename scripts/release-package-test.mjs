@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { standaloneSourceFiles, repositoryRoot as root } from './pack-standalone.mjs'
 import { buildReleasePlatform, checkReleasePlatform } from './release-platform-build.mjs'
+import { MAX_FILES } from '../src/updater.js'
 import { bundleDirectory, consumerDirectory, platformAssets, platformBundleFiles } from './release-platform-files.mjs'
 import { CANDIDATE_CAPABILITIES, openCandidateHost, prepareCandidateDirectory } from '../src/plugin-platform/candidate.mjs'
 import { contentHash } from '../src/plugin-platform/loader.mjs'
@@ -27,19 +28,39 @@ const keyPath = /(?:^|\/)(?:id_(?:rsa|ed25519|ecdsa|dsa)|[^/]*(?:private[_. -]?k
 function expandReleaseFiles() {
   const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
   const visible = name => !name.startsWith('.') && name !== 'node_modules'
+  // A listed directory can also hold gitignored runtime state —
+  // `vendor/ofm-native/bundles/` is written by the native runtime — and that is
+  // not part of the release. Ask git rather than enumerating the disk, so this
+  // walk agrees with scripts/build-manifest.mjs about what ships.
+  const ignored = relative => {
+    try {
+      execFileSync('git', ['check-ignore', '--quiet', '--', relative], { cwd: root, stdio: 'ignore' })
+      return true
+    } catch (error) { return error?.status === 0 }
+  }
   const files = new Set()
   function add(relative) {
     const target = path.join(root, relative)
     const stat = fs.lstatSync(target)
     if (stat.isDirectory()) {
-      for (const name of fs.readdirSync(target).filter(visible)) add(`${relative}/${name}`)
+      for (const name of fs.readdirSync(target).filter(visible)) {
+        const child = `${relative}/${name}`
+        if (ignored(child)) continue
+        add(child)
+      }
     } else {
       assert.ok(stat.isFile(), `Expected a regular release file: ${relative}`)
       assert.ok(!files.has(relative), `Overlapping release entry: ${relative}`)
       files.add(relative)
     }
   }
-  assert.ok(pkg.files.length > 0 && pkg.files.length <= 80, `Trusted signer accepts up to 80 entries, found ${pkg.files.length}`)
+  // The signer's real ceiling is MAX_FILES (512) in src/updater.js; this entry
+  // count is bounded by it too, since every entry expands to at least one file.
+  // The old 80 was a self-imposed cap from fitting the C08 platform into the
+  // release budget, and it contradicted the 128-file check below it: 80 entries
+  // expand to well over 128 files, so the pair could never both hold as the
+  // tree grew. Historical readers keep their own 80 — see legacy-upgrade-test.
+  assert.ok(pkg.files.length > 0 && pkg.files.length <= MAX_FILES, `Trusted signer accepts up to ${MAX_FILES} entries, found ${pkg.files.length}`)
   const fromGit = []
   for (const relative of ['package.json', ...pkg.files]) {
     assert.ok(/^[^\\:\0\r\n]+$/.test(relative) && relative === relative.trim()
@@ -51,7 +72,9 @@ function expandReleaseFiles() {
     add(relative)
   }
   assert.deepEqual([...files].sort(), fromGit.sort(), 'Release files differ from the Git selection')
-  assert.ok(files.size <= 128, `Trusted signer accepts up to 128 files, found ${files.size}`)
+  // Same ceiling as the signer: MAX_FILES (512). The old 128 came from the same
+  // self-imposed budget as the entry cap above and is not a product constraint.
+  assert.ok(files.size <= MAX_FILES, `Trusted signer accepts up to ${MAX_FILES} files, found ${files.size}`)
   return files
 }
 
@@ -167,6 +190,138 @@ test('the minimal release matches source behavior for native workers, lazy insta
     const resolved = path.resolve(scratch)
     assert.equal(path.dirname(resolved), path.resolve(os.tmpdir()))
     assert.ok(path.basename(resolved).startsWith('ofm release paths '))
+    fs.rmSync(resolved, { recursive: true, force: true })
+  }
+})
+
+function runIsolatedModule(source, extraArgs = []) {
+  const env = { ...process.env, NODE_PATH: '', NODE_OPTIONS: '' }
+  delete env.NODE_TEST_CONTEXT
+  return spawnSync(process.execPath, [...extraArgs, '--input-type=module', '-e', source], {
+    cwd: os.tmpdir(), env, encoding: 'utf8', windowsHide: true, timeout: 20000, maxBuffer: 1024 * 1024,
+  })
+}
+
+function linkDirectory(target, link) {
+  fs.symlinkSync(path.resolve(target), link, process.platform === 'win32' ? 'junction' : 'dir')
+  assert.ok(fs.lstatSync(link).isSymbolicLink())
+}
+
+test('hard-linked package-manager installs load and verify shipped native bundles (#1029)', () => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-hardlink-install-'))
+  try {
+    const store = path.join(scratch, 'pnpm-store')
+    const installed = path.join(scratch, 'node_modules', 'dsh-our-free-model')
+    for (const relative of releaseFiles) {
+      const source = path.join(store, relative)
+      const target = path.join(installed, relative)
+      fs.mkdirSync(path.dirname(source), { recursive: true })
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.copyFileSync(path.join(root, relative), source)
+      fs.linkSync(source, target)
+    }
+    const consumerLock = path.join(installed, consumerDirectory, 'consumer.lock.json')
+    const bundleActive = path.join(installed, 'vendor/ofm-native/active.json')
+    assert.equal(fs.lstatSync(consumerLock).nlink, 2)
+    assert.equal(fs.lstatSync(bundleActive).nlink, 2)
+
+    const expected = readProductionBundle()
+    const indexUrl = pathToFileURL(path.join(installed, 'index.js')).href
+    const hostUrl = pathToFileURL(path.join(installed, bundleDirectory, 'host.mjs')).href
+    const run = runIsolatedModule(`
+      const entry = await import(${JSON.stringify(indexUrl)});
+      const host = await import(${JSON.stringify(hostUrl)});
+      const bundle = host.readProductionBundle();
+      console.log(JSON.stringify({ name: entry.name, digest: bundle.digest, packages: bundle.packages.length, files: bundle.files }));
+    `)
+    assert.equal(run.status, 0, run.stderr + run.stdout)
+    assert.deepEqual(JSON.parse(run.stdout), {
+      name: 'our-free-model',
+      digest: expected.digest,
+      packages: expected.packages.length,
+      files: expected.files,
+    })
+  } finally {
+    const resolved = path.resolve(scratch)
+    assert.equal(path.dirname(resolved), path.resolve(os.tmpdir()))
+    assert.ok(path.basename(resolved).startsWith('ofm-hardlink-install-'))
+    fs.rmSync(resolved, { recursive: true, force: true })
+  }
+})
+
+test('ancestor symlinks above install root stay usable while symlinks inside verifier or bundle roots stay refused', () => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-ancestor-link-'))
+  try {
+    const realParent = path.join(scratch, 'real-parent')
+    const realInstalled = path.join(realParent, 'dsh-our-free-model')
+    for (const relative of releaseFiles) {
+      const target = path.join(realInstalled, relative)
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.copyFileSync(path.join(root, relative), target)
+    }
+    const linkedParent = path.join(scratch, 'linked-parent')
+    linkDirectory(realParent, linkedParent)
+    const linkedInstalled = path.join(linkedParent, 'dsh-our-free-model')
+
+    const expected = readProductionBundle()
+    const indexUrl = pathToFileURL(path.join(linkedInstalled, 'index.js')).href
+    const hostUrl = pathToFileURL(path.join(linkedInstalled, bundleDirectory, 'host.mjs')).href
+    const linkedBundleRoot = path.join(linkedInstalled, 'vendor/ofm-native')
+    for (const extraArgs of [[], ['--preserve-symlinks', '--preserve-symlinks-main']]) {
+      const run = runIsolatedModule(`
+        const entry = await import(${JSON.stringify(indexUrl)});
+        const host = await import(${JSON.stringify(hostUrl)});
+        const byDefault = host.readProductionBundle();
+        const byLinkedRoot = host.readProductionBundle(${JSON.stringify(linkedBundleRoot)});
+        console.log(JSON.stringify({ name: entry.name, d1: byDefault.digest, d2: byLinkedRoot.digest, count: byLinkedRoot.packages.length }));
+      `, extraArgs)
+      assert.equal(run.status, 0, run.stderr + run.stdout)
+      assert.deepEqual(JSON.parse(run.stdout), {
+        name: 'our-free-model',
+        d1: expected.digest,
+        d2: expected.digest,
+        count: expected.packages.length,
+      })
+    }
+
+    // A symlink directly used as the bundle root itself must still be refused.
+    const symlinkBundleRoot = path.join(scratch, 'linked-bundle-root')
+    linkDirectory(path.join(realInstalled, 'vendor/ofm-native'), symlinkBundleRoot)
+    assert.throws(() => readProductionBundle(symlinkBundleRoot), error => error.code === 'NATIVE_BUNDLE_PATH_UNSAFE')
+
+    // A symlink inside an expanded bundle tree must still be refused.
+    const expandedBundle = path.join(scratch, 'expanded-bundle')
+    fs.mkdirSync(path.join(expandedBundle, 'bundles'), { recursive: true })
+    fs.copyFileSync(path.join(realInstalled, 'vendor/ofm-native/active.json'), path.join(expandedBundle, 'active.json'))
+    const linkedDigestDir = path.join(expandedBundle, 'bundles', expected.digest)
+    linkDirectory(expected.directory, linkedDigestDir)
+    assert.throws(() => readProductionBundle(expandedBundle), error => error.code === 'NATIVE_BUNDLE_PATH_UNSAFE')
+
+    // A symlink inside the package replacing consumer/ or packages/plugin-sdk/src/ must still fail closed on import.
+    for (const member of [consumerDirectory, 'packages/plugin-sdk/src']) {
+      const tampered = path.join(scratch, `tampered-${member.replace(/[^a-z0-9]/gi, '-')}`)
+      fs.cpSync(realInstalled, tampered, { recursive: true })
+      const moved = path.join(scratch, `external-${member.replace(/[^a-z0-9]/gi, '-')}`)
+      const target = path.join(tampered, member)
+      fs.renameSync(target, moved)
+      linkDirectory(moved, target)
+      const tamperedHostUrl = pathToFileURL(path.join(tampered, bundleDirectory, 'host.mjs')).href
+      const refused = runIsolatedModule(`
+        try {
+          await import(${JSON.stringify(tamperedHostUrl)});
+          process.exitCode = 2;
+        } catch (error) {
+          console.log(error.code ?? '');
+          if (error.code !== 'ARTIFACT_VERIFIER_SYMLINK') process.exitCode = 3;
+        }
+      `)
+      assert.equal(refused.status, 0, refused.stderr + refused.stdout)
+      assert.equal(refused.stdout.trim(), 'ARTIFACT_VERIFIER_SYMLINK')
+    }
+  } finally {
+    const resolved = path.resolve(scratch)
+    assert.equal(path.dirname(resolved), path.resolve(os.tmpdir()))
+    assert.ok(path.basename(resolved).startsWith('ofm-ancestor-link-'))
     fs.rmSync(resolved, { recursive: true, force: true })
   }
 })

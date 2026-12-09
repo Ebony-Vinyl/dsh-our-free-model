@@ -7,6 +7,7 @@ import { normalizeManifestV3, parseLegacyManifest, assessManifestAdmission } fro
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, createPublicKey, verify } from "node:crypto";
+import { stableStringify } from "../../canonical-json.js";
 var ID = /^[a-z][a-z0-9-]{1,47}$/;
 var VERSION = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/;
 var HASH = /^[a-f0-9]{64}$/;
@@ -19,11 +20,6 @@ var need = (value, code) => {
   if (!value) fail(code);
 };
 var sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
-function stableStringify(value) {
-  if (Array.isArray(value)) return `[${value.map((row) => stableStringify(row ?? null)).join(",")}]`;
-  if (value !== null && typeof value === "object") return `{${Object.keys(value).filter((key) => value[key] !== void 0).sort().map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(",")}}`;
-  return JSON.stringify(value ?? null);
-}
 var objectHash = (value) => sha256(stableStringify(value));
 var exact = (value, keys, code = "INVALID_SOURCE_CONFIG") => {
   need(value && Object.getPrototypeOf(value) === Object.prototype && Object.keys(value).every((key) => keys.includes(key)), code);
@@ -268,17 +264,32 @@ async function dial(target, network, proxy, signal, tracked, httpVersion) {
     socket = await new Promise((resolve, reject) => {
       const secured = tls.connect({ socket, ...net.isIP(originalHost) ? { host: originalHost } : { servername: originalHost }, ALPNProtocols: [httpVersion === "2" ? "h2" : "http/1.1"], ...options.ca === void 0 ? {} : { ca: options.ca } });
       capture(secured);
-      secured.once("error", reject);
+      let settled = false;
+      const settle = (error, value) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener("abort", onAbort);
+        if (error) reject(error);
+        else resolve(value);
+      };
+      const onAbort = () => {
+        secured.destroy();
+        settle(safeError(null, signal));
+      };
+      if (signal.aborted) return onAbort();
+      signal.addEventListener("abort", onAbort, { once: true });
+      secured.once("error", (error) => settle(error));
+      secured.once("close", () => settle(Object.assign(new Error("TLS_HANDSHAKE_CLOSED"), { code: "TLS_HANDSHAKE_CLOSED" })));
       secured.once("secureConnect", () => {
         try {
           if (httpVersion === "2" && secured.alpnProtocol !== "h2") fail2("HTTP2_REQUIRED");
           const raw = secured.getPeerCertificate().raw;
           if (options.pinSha256 && createHash2("sha256").update(raw).digest("hex") !== options.pinSha256.toLowerCase()) fail2("TLS_PIN_MISMATCH");
           if (options.spkiSha256 && createHash2("sha256").update(new X509Certificate(raw).publicKey.export({ type: "spki", format: "der" })).digest("base64") !== options.spkiSha256) fail2("TLS_PIN_MISMATCH");
-          resolve(secured);
+          settle(null, secured);
         } catch (error) {
           secured.destroy();
-          reject(error);
+          settle(error);
         }
       });
     });
@@ -310,7 +321,7 @@ async function openResponse(target, { method, headers, body, network, environmen
       });
       responseHeaders = await new Promise((resolve, reject) => {
         session.once("error", reject);
-        outgoing = session.request({ ...headers, ":method": method, ":path": `${target.pathname}${target.search}`, ":authority": target.host, "accept-encoding": "identity" });
+        outgoing = session.request({ ...headers, ":method": method, ":path": `${target.pathname}${target.search}`, ":authority": target.host, "accept-encoding": headers["accept-encoding"] ?? "identity" });
         outgoing.once("response", resolve);
         outgoing.once("error", reject);
         outgoing.once("close", () => reject(new Error("HTTP2_CLOSED_BEFORE_HEADERS")));
@@ -327,7 +338,7 @@ async function openResponse(target, { method, headers, body, network, environmen
       agent = new http.Agent({ keepAlive: false });
       agent.createConnection = () => socket;
       incoming = await new Promise((resolve, reject) => {
-        outgoing = http.request({ method, path: `${target.pathname}${target.search}`, headers: { ...headers, host: target.host, "accept-encoding": "identity" }, agent });
+        outgoing = http.request({ method, path: `${target.pathname}${target.search}`, headers: { ...headers, host: target.host, "accept-encoding": headers["accept-encoding"] ?? "identity" }, agent });
         outgoing.once("response", resolve);
         outgoing.once("error", reject);
         if (signal.aborted) {
@@ -383,7 +394,7 @@ function authorize(value, mirror, source) {
   need(mirror.allowedUrls.some((prefix) => url.origin === prefix.origin && url.protocol === prefix.protocol && url.host === prefix.host && (url.pathname === prefix.pathname || prefix.pathname.endsWith("/") && url.pathname.startsWith(prefix.pathname))), "SOURCE_URL_DENIED");
   return url;
 }
-async function readBytes(value, { source, mirror, signal, timeoutMs, maximum, network, environment, maxRedirects = 4 }) {
+async function readBytes(value, { source, mirror, signal, timeoutMs, maximum, network, environment, maxRedirects = 4, acceptEncoding = "identity" }) {
   need(Number.isSafeInteger(maximum) && maximum >= 0, "INVALID_BYTE_LIMIT");
   const controller = new AbortController(), abort = () => controller.abort();
   if (signal?.aborted) fail("CANCELLED");
@@ -411,7 +422,7 @@ async function readBytes(value, { source, mirror, signal, timeoutMs, maximum, ne
         }
         return { bytes: Buffer.concat(chunks2), redirects, finalUrl: url.href };
       }
-      response = await openResponse(url, { method: "GET", headers: { accept: "*/*" }, body: void 0, network: validateNetwork(structuredClone(network)), environment, signal: active });
+      response = await openResponse(url, { method: "GET", headers: { accept: "*/*", ...acceptEncoding === "identity" ? {} : { "accept-encoding": acceptEncoding } }, body: void 0, network: validateNetwork(structuredClone(network)), environment, signal: active });
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         need(redirects < maxRedirects, "SOURCE_REDIRECT_LIMIT");
         need(typeof response.headers.location === "string", "INVALID_SOURCE_REDIRECT");
@@ -603,6 +614,7 @@ import fs3 from "node:fs";
 import path2 from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath as fileURLToPath2, pathToFileURL } from "node:url";
+var packageRoot = fileURLToPath2(new URL("../../../", new URL("../artifacts/index.mjs", import.meta.url).href));
 var root = fileURLToPath2(new URL("./consumer/", new URL("../artifacts/index.mjs", import.meta.url).href));
 var sdkAuthority = fileURLToPath2(new URL("../../../packages/plugin-sdk/", new URL("../artifacts/index.mjs", import.meta.url).href));
 var hash = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
@@ -613,28 +625,40 @@ function requireValue(value, code) {
     throw error;
   }
 }
-function read(base, relative) {
-  requireValue(/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(relative) && relative.split("/").every((part) => ![".", ".."].includes(part)), "ARTIFACT_VERIFIER_PATH_UNSAFE");
-  const file = path2.resolve(base, relative), anchor = path2.parse(file).root;
-  let cursor = anchor;
-  for (const part of path2.relative(anchor, file).split(path2.sep).filter(Boolean)) {
+function resolvePackageBase(base) {
+  const realPkg = fs3.realpathSync(packageRoot);
+  const relative = path2.relative(path2.resolve(packageRoot), path2.resolve(base));
+  requireValue(relative && !relative.startsWith("..") && !path2.isAbsolute(relative), "ARTIFACT_VERIFIER_PATH_UNSAFE");
+  let cursor = realPkg;
+  for (const part of relative.split(path2.sep).filter(Boolean)) {
     cursor = path2.join(cursor, part);
     requireValue(!fs3.lstatSync(cursor).isSymbolicLink(), "ARTIFACT_VERIFIER_SYMLINK");
   }
-  const stat = fs3.lstatSync(file);
-  requireValue(stat.isFile() && stat.nlink === 1 && stat.size <= 4 * 1024 * 1024, "ARTIFACT_VERIFIER_FILE_UNSAFE");
-  const bytes = fs3.readFileSync(file);
+  requireValue(fs3.lstatSync(cursor).isDirectory(), "ARTIFACT_VERIFIER_PATH_UNSAFE");
+  return cursor;
+}
+function read(safeBase, relative) {
+  requireValue(/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(relative) && relative.split("/").every((part) => ![".", ".."].includes(part)), "ARTIFACT_VERIFIER_PATH_UNSAFE");
+  let cursor = safeBase;
+  for (const part of relative.split("/")) {
+    cursor = path2.join(cursor, part);
+    requireValue(!fs3.lstatSync(cursor).isSymbolicLink(), "ARTIFACT_VERIFIER_SYMLINK");
+  }
+  const stat = fs3.lstatSync(cursor);
+  requireValue(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 4 * 1024 * 1024, "ARTIFACT_VERIFIER_FILE_UNSAFE");
+  const bytes = fs3.readFileSync(cursor);
   requireValue(bytes.length === stat.size, "ARTIFACT_VERIFIER_FILE_CHANGED");
   return bytes;
 }
-function verifyConsumer() {
-  const lock = JSON.parse(read(root, "consumer.lock.json")), { digest, ...core } = lock;
+function verifyConsumerState() {
+  const consumerRoot = resolvePackageBase(root), sdkRoot = resolvePackageBase(sdkAuthority);
+  const lock = JSON.parse(read(consumerRoot, "consumer.lock.json")), { digest, ...core } = lock;
   requireValue(core.format === "ofm-artifact-verifier/1" && hash(JSON.stringify(core)) === digest && Array.isArray(core.files) && core.files.length > 0 && core.files.length <= 128, "ARTIFACT_VERIFIER_LOCK_INVALID");
   const expected = /* @__PURE__ */ new Set(["consumer.lock.json"]);
   for (const row of lock.files) {
     requireValue(!expected.has(row.path), "ARTIFACT_VERIFIER_DUPLICATE_FILE");
     expected.add(row.path);
-    const bytes = read(root, row.path);
+    const bytes = read(consumerRoot, row.path);
     requireValue(bytes.length === row.bytes && hash(bytes) === row.sha256, "ARTIFACT_VERIFIER_BYTES_MISMATCH");
   }
   const visit = (directory, prefix = "") => {
@@ -645,24 +669,125 @@ function verifyConsumer() {
       else requireValue(expected.delete(relative), "ARTIFACT_VERIFIER_UNLOCKED_FILE");
     }
   };
-  visit(root);
+  visit(consumerRoot);
   requireValue(expected.size === 0, "ARTIFACT_VERIFIER_MISSING_FILE");
-  const sdkLock = JSON.parse(read(root, "sdk/sdk.lock.json"));
+  const sdkLock = JSON.parse(read(consumerRoot, "sdk/sdk.lock.json"));
   requireValue(sdkLock.artifactDigest === lock.sdkArtifactDigest && sdkLock.artifactDigest === hash(JSON.stringify(sdkLock.files)), "ARTIFACT_VERIFIER_SDK_LOCK_MISMATCH");
   for (const row of sdkLock.files) {
     requireValue(/^artifact\/(?:src|generated)\/[A-Za-z0-9.-]+$/.test(row.path), "ARTIFACT_VERIFIER_SDK_LOCK_MISMATCH");
-    const bytes = read(sdkAuthority, row.path.slice("artifact/".length));
+    const bytes = read(sdkRoot, row.path.slice("artifact/".length));
     requireValue(bytes.length === row.bytes && hash(bytes) === row.sha256, "ARTIFACT_VERIFIER_SDK_AUTHORITY_DRIFT");
   }
-  return { digest: lock.digest, sdkArtifactDigest: lock.sdkArtifactDigest, files: lock.files.length };
+  return { consumerRoot, summary: { digest: lock.digest, sdkArtifactDigest: lock.sdkArtifactDigest, files: lock.files.length } };
 }
-verifyConsumer();
-var api = await import(pathToFileURL(path2.join(root, "scripts/artifact-lib/index.mjs")).href);
+function verifyConsumer() {
+  return verifyConsumerState().summary;
+}
+var initial = verifyConsumerState();
+var api = await import(pathToFileURL(path2.join(initial.consumerRoot, "scripts/artifact-lib/index.mjs")).href);
 function verifyArtifact(directory, { expectedDigest } = {}) {
   verifyConsumer();
   return api.verifyArtifact(directory, { expectedDigest, expectedSdk: api.sdkBinding() });
 }
 var artifactVerifierBinding = () => ({ ...verifyConsumer(), sdk: api.sdkBinding() });
+
+// src/plugin-platform/sources/config.mjs
+import { OFFICIAL_REGISTRY_BASES } from "../../registry-locators.js";
+var OFFICIAL_AUTHORITY = "ofm-official";
+var OFFICIAL_PUBLIC_KEY = "MCowBQYDK2VwAyEA7jxuBMdejAlGd9EnkxEpqKpAnxT8vr3sdVBFHxssy/U=";
+function officialTrust() {
+  return { authorities: [{ id: OFFICIAL_AUTHORITY, keys: [{ id: "registry-ed25519-1", spki: OFFICIAL_PUBLIC_KEY }] }] };
+}
+function officialSources() {
+  const bases = OFFICIAL_REGISTRY_BASES;
+  const mirror = (base, index, name, indexName, artifactBase = base) => ({
+    id: `mirror-${name}-${index}`,
+    indexUrl: `${base}${indexName}.json`,
+    signatureUrl: `${base}${indexName}.sig`,
+    artifactBaseUrl: artifactBase,
+    allowedUrls: bases
+  });
+  return [
+    {
+      id: "official",
+      authority: OFFICIAL_AUTHORITY,
+      priority: 100,
+      kind: "url",
+      format: "native",
+      mirrors: bases.map((base, index) => mirror(base, index, "native", "native-registry", `${base}artifacts/`))
+    },
+    {
+      id: "official-legacy",
+      authority: OFFICIAL_AUTHORITY,
+      priority: 90,
+      kind: "url",
+      format: "legacy",
+      mirrors: bases.map((base, index) => mirror(base, index, "legacy", "registry"))
+    }
+  ];
+}
+function parseTrust(input = officialTrust()) {
+  exact(input, ["authorities"]);
+  need(Array.isArray(input.authorities) && input.authorities.length <= 64, "INVALID_TRUST");
+  const result = /* @__PURE__ */ new Map();
+  for (const row of input.authorities) {
+    exact(row, ["id", "keys"]);
+    need(ID.test(row.id) && !result.has(row.id) && Array.isArray(row.keys) && row.keys.length > 0 && row.keys.length <= 16, "INVALID_TRUST");
+    const ids = /* @__PURE__ */ new Set();
+    result.set(row.id, row.keys.map((key) => {
+      exact(key, ["id", "spki"]);
+      need(ID.test(key.id) && !ids.has(key.id), "INVALID_TRUST");
+      ids.add(key.id);
+      return { id: key.id, key: publicKey(key.spki), fingerprint: objectHash(key.spki) };
+    }));
+  }
+  return result;
+}
+function parseGrant(input) {
+  exact(input, ["sourceId", "enabled", "unsignedLocal"]);
+  need(ID.test(input.sourceId) && typeof input.enabled === "boolean" && (input.unsignedLocal === void 0 || typeof input.unsignedLocal === "boolean"), "INVALID_SOURCE_GRANT");
+  return structuredClone(input);
+}
+function parseSources(input = officialSources()) {
+  need(Array.isArray(input) && input.length > 0 && input.length <= 64, "INVALID_SOURCES");
+  const ids = /* @__PURE__ */ new Set();
+  return input.map((raw) => {
+    exact(raw, ["id", "authority", "priority", "kind", "format", "locator", "mirrors"]);
+    need(ID.test(raw.id) && ID.test(raw.authority) && !ids.has(raw.id), "INVALID_SOURCE_ID");
+    ids.add(raw.id);
+    need(Number.isSafeInteger(raw.priority) && Math.abs(raw.priority) <= 1e5 && ["url", "github", "git", "npm", "archive", "local"].includes(raw.kind) && ["native", "legacy"].includes(raw.format), "INVALID_SOURCE_CONFIG");
+    const source = structuredClone(raw);
+    if (["github", "git"].includes(source.kind)) {
+      exact(source.locator, ["repository", "commit"]);
+      need(typeof source.locator.repository === "string" && checkedUrl(source.locator.repository).protocol === "https:" && /^[a-f0-9]{40}$/.test(source.locator.commit), "IMMUTABLE_SOURCE_REFERENCE_REQUIRED");
+    } else if (source.kind === "npm") {
+      exact(source.locator, ["name", "version", "integrity"]);
+      need(typeof source.locator.name === "string" && /^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/.test(source.locator.name) && VERSION.test(source.locator.version) && /^sha(?:256|384|512)-[A-Za-z0-9+/]+={0,2}$/.test(source.locator.integrity), "IMMUTABLE_SOURCE_REFERENCE_REQUIRED");
+      const [algorithm, encoded] = source.locator.integrity.split("-"), bytes = Buffer.from(encoded, "base64");
+      need(bytes.length === Number(algorithm.slice(3)) / 8 && bytes.toString("base64") === encoded, "IMMUTABLE_SOURCE_REFERENCE_REQUIRED");
+    } else if (source.kind === "archive") {
+      exact(source.locator, ["url", "sha256"]);
+      checkedUrl(source.locator.url);
+      need(HASH.test(source.locator.sha256), "IMMUTABLE_SOURCE_REFERENCE_REQUIRED");
+    } else need(source.locator === void 0, "UNEXPECTED_SOURCE_LOCATOR");
+    need(Array.isArray(source.mirrors) && source.mirrors.length > 0 && source.mirrors.length <= 8, "INVALID_MIRRORS");
+    const mirrorIds = /* @__PURE__ */ new Set();
+    source.mirrors = source.mirrors.map((mirror) => {
+      exact(mirror, ["id", "indexUrl", "signatureUrl", "artifactBaseUrl", "allowedUrls"]);
+      need(ID.test(mirror.id) && !mirrorIds.has(mirror.id), "INVALID_MIRROR_ID");
+      mirrorIds.add(mirror.id);
+      need(Array.isArray(mirror.allowedUrls) && mirror.allowedUrls.length > 0 && mirror.allowedUrls.length <= 16, "INVALID_SOURCE_URL_GRANT");
+      const result = { ...mirror, allowedUrls: mirror.allowedUrls.map(checkedUrl) };
+      for (const value of [mirror.indexUrl, mirror.artifactBaseUrl, mirror.signatureUrl].filter((value2) => value2 !== void 0)) authorize(value, result, source);
+      need(checkedUrl(mirror.artifactBaseUrl).pathname.endsWith("/"), "ARTIFACT_BASE_DIRECTORY_REQUIRED");
+      need(mirror.signatureUrl !== void 0 || source.kind === "local", "SIGNATURE_REQUIRED");
+      if (source.kind === "local") need([mirror.indexUrl, mirror.artifactBaseUrl, mirror.signatureUrl].filter(Boolean).every((value) => checkedUrl(value).protocol === "file:"), "LOCAL_SOURCE_REQUIRED");
+      return result;
+    });
+    source.fingerprint = objectHash({ ...raw, mirrors: raw.mirrors });
+    return source;
+  }).sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id));
+}
 
 export {
   TransportError,
@@ -674,23 +799,25 @@ export {
   waitFor,
   validateNetwork,
   openResponse,
+  stableStringify,
   ID,
-  VERSION,
   HASH,
   fail as fail2,
   need,
   sha256,
-  stableStringify,
   objectHash,
   exact,
   json,
   safeAbsolute,
-  publicKey,
   verifyIndex,
   compareVersions,
-  checkedUrl,
   authorize,
   readBytes,
+  officialTrust,
+  officialSources,
+  parseTrust,
+  parseGrant,
+  parseSources,
   readIndex,
   verifyArtifact,
   artifactVerifierBinding

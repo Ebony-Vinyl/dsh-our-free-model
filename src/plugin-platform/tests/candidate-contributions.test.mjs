@@ -1,3 +1,4 @@
+// governance: not-registered Builds middleware-nowledge-mem from sibling ofm-extensions sources and reopens its encrypted-vault host; measured 93.2s on Windows.
 // Actual immutable package, native runtime, owner page capability and encrypted
 // vault. No external memory server or real account is contacted by this check.
 import test from 'node:test'

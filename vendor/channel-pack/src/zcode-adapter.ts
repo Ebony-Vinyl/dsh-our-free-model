@@ -851,7 +851,7 @@ export class ZcodeAdapter extends LlmAdapter {
      * |---|---|---|---|
      * | **内层** | `3009` 并发限流 | 退避后重发（**需要** captcha 时换新 param） | 等一下就能过；旧 param 已消费 |
      * | **外层** | `1005`/`1113` 额度用尽 | **标记该账号 + 换下一个账号** | 确定性错误，重试无意义 |
-     * | **外层** | 秒回空（`<3s` + 无内容） | 同上（无权益） | 那边的实测：秒回空 = 实例拿不到该模型的鉴权材料 |
+     * | **终止** | HTTP 200 + code:0 空确认 | 不重试、不切号、不写每日锁 | 只有接收确认，未返回模型内容或路由结果 |
      *
      * ⚠ **需要 captcha 时，重试前必须重新 mint** —— captcha param 是一次性的，
      * 沿用旧的必得 `3007`（那边的注释把这个记为「第二轮修正」的坑）。
@@ -1218,40 +1218,7 @@ export class ZcodeAdapter extends LlmAdapter {
         throw new LlmError('zcode: 上游请求未发出（内部状态异常）', 'SERVER')
       }
       if (response.body === null) {
-        /**
-         * ★ 空 body **同样是「额度/权益」的形态之一**（真实缺陷，2026-10-01）。
-         *
-         * ## 为什么必须在这里也修（原先是个缺口）
-         *
-         * 「额度用尽」在 wire 上有**两种**表现，我们此前只处理了一种：
-         *
-         * | 形态 | 走到哪条分支 | 原行为 |
-         * |---|---|---|
-         * | HTTP 200 + **空 SSE 流**（0 帧） | `consumeAnthropicSse` 的 `!sawAny` | 已被修复覆盖 |
-         * | HTTP 200 + **`body === null`** | **本行** | ❌ 抛裸 `EMPTY_RESPONSE`（缺口） |
-         *
-         * 后者在 `fetch` 的语义里是「响应没有 body 流」（某些网关形态、
-         * 或 `Content-Length: 0`）。它**跳过了整个 SSE 消费**，于是
-         * 上面那条修复**根本不会被触发** —— 用户仍会看到通用的
-         * 「空响应」文案，且错误码仍在可重试集合里（白重试 5 次）。
-         *
-         * ⚠ 判据与 SSE 层保持一致：**先试换账号**（若还有可用账号），
-         * 换不动就如实说「额度已用尽或没有可用权益」并抛 `QUOTA_EXCEEDED`。
-         * 这里的空 body 是**立即**返回的（没有「慢回空 = 链路卡住」那种歧义），
-         * 故无需耗时判断。
-         */
-        if (quotaRound < this.product.quotaSwitchMax) {
-          const switched = await this.switchAccountOnQuota(options, tried, activeAccountId)
-          if (switched !== undefined) {
-            credential = switched.credential
-            activeAccountId = switched.accountId
-            continue
-          }
-        }
-        throw new LlmError(
-          zcodeEntitlementErrorMessage(options.model, tried.size),
-          'QUOTA_EXCEEDED',
-        )
+        throw new LlmError('zcode: 上游没有返回响应内容', EMPTY_RESPONSE_CODE)
       }
 
       /**
@@ -1270,53 +1237,27 @@ export class ZcodeAdapter extends LlmAdapter {
        * ⚠ 这里**不能**用内层的 `attempt` —— SSE 消费点在外层循环作用域内，
        * `attempt` 不在作用域中（写错了会直接 `ReferenceError`）。
        */
-      let emitted = false
-      const consumeStartedAt = Date.now()
+      let emptyAcknowledgment = false
       try {
         for await (const chunk of consumeAnthropicSse(response.body, {
           label: 'zcode',
           model: options.model,
           signal: controller.signal,
           idleTimeoutMs: resolveStreamIdleTimeoutMs(this.product, quotaRound),
+          allowJsonResponse: true,
+          onPayload: payload => {
+            emptyAcknowledgment ||= isZcodeEmptyAcknowledgment(response!.status, payload)
+          },
         })) {
-          emitted = true
           yield chunk
         }
       } catch (error) {
         if (timedOut()) throw timeoutError(error)
-        /**
-         * ★ **「秒回空」= 该账号对这个模型无权益 / 额度用尽** → 换账号重试。
-         *
-         * 判据是「**快速**（<3s）+ 内容为空」的**组合**，不是「空」本身 ——
-         * 慢回且空说明链路卡住（有权益），换账号解决不了（见
-         * {@link ZCODE_FAST_EMPTY_MS} 的实测表）。
-         *
-         * ⚠ 只在 `emitted === false` 时切：已吐过内容再重来会让用户看到两份输出。
-         */
-        if (!emitted && isFastEntitlementMiss(error, Date.now() - consumeStartedAt)) {
-          // 还有账号可换 → 换号重发（`tried` 保证不会拿回刚失败的账号）。
-          if (quotaRound < this.product.quotaSwitchMax) {
-            const switched = await this.switchAccountOnQuota(options, tried, activeAccountId)
-            if (switched !== undefined) {
-              credential = switched.credential
-              activeAccountId = switched.accountId
-              continue
-            }
-          }
-          /**
-           * ★ 换不了账号了（没有池 / 池里没有别的可用账号 / 已切够轮数）——
-           * 把**真实原因**如实说出来，而不是把 SSE 消费器那句通用的
-           * 「模型返回了空响应」透传出去。
-           *
-           * ⚠ 同时把错误码从 `EMPTY_RESPONSE` 改成 `QUOTA_EXCEEDED`：
-           * 前者**在** harness 的可重试集合里，会让「额度已用尽」这种
-           * 确定性错误被白退避重试 5 次（用户截图里的「已重试 (5/5)」）。
-           * 详见 {@link zcodeEntitlementErrorMessage} 的说明。
-           */
+        if (emptyAcknowledgment && error instanceof LlmError && error.code === EMPTY_RESPONSE_CODE) {
           throw new LlmError(
-            zcodeEntitlementErrorMessage(options.model, tried.size),
+            `zcode: 模型 "${options.model}" 的准入未完成（上游仅返回 code:0 接收确认，没有模型内容或路由结果）。请检查模型权益或改用其它模型。`,
             'QUOTA_EXCEEDED',
-            { cause: error as Error },
+            { status: response.status, cause: error },
           )
         }
         throw error
@@ -1491,88 +1432,24 @@ export class ZcodeAdapter extends LlmAdapter {
   }
 }
 
-/**
- * 「**秒回空**」= 该账号对这个模型**没有权益**（不是链路故障）。
- *
- * ## 判据（两条同时成立，缺一不可）
- *
- * 1. 错误是 `EMPTY_RESPONSE`（上游 200 但一个内容块都没有）
- * 2. **耗时 < {@link ZCODE_FAST_EMPTY_MS}**（3 秒）
- *
- * ## 依据（`dsh-free-glm` 的实测，2026-09-29）
- *
- * 空回复有两种**成因完全不同**的形态，旧代码混为一谈，于是把用户引向
- * 「重启实例」这个**无效方向**：
- *
- * | 成因 | 耗时 | 壳日志特征 | 正确处置 |
- * |---|---|---|---|
- * | **模型无权益** | **150-200ms** | 从未出现 provider runtime headers 请求 | **换账号 / 换模型** |
- * | 链路卡住 | ≈ 180000ms | `durationMs≈180000, textLength:0` | 重试 / 重启 |
- *
- * 那边实测的原文：`GLM-5.3` 的请求**从未出现**「收到 provider runtime headers
- * 请求」，而 Flash 每次都完整走 —— 即实例拿不到该模型的鉴权材料，
- * **根本没发往上游**，于是立刻回一个空 content。
- *
- * @param error - `consumeAnthropicSse` 抛出的错误。
- * @param elapsedMs - 从开始消费到抛错的耗时。
- */
-export function isFastEntitlementMiss(error: unknown, elapsedMs: number): boolean {
-  if (!(error instanceof LlmError)) return false
-  if (error.code !== EMPTY_RESPONSE_CODE) return false
-  return elapsedMs < ZCODE_FAST_EMPTY_MS
-}
-
-/**
- * 「秒回空」被判为**权益/额度**问题时的错误文案。
- *
- * ## 为什么必须有这一段（真实缺陷，2026-10-01）
- *
- * **用户报障**：zcode 赠送额度用完之后，界面显示的是
- *
- * > 本轮运行失败　zcode: 模型返回了空响应（无任何 text / thinking / tool 内容）
- * > `EMPTY_RESPONSE`
- *
- * —— 这是 SSE 消费器的**通用**文案，它描述的只是「我们没收到内容」这个现象，
- * **完全没说出真实原因**（额度用尽），用户无从判断该等额度、换模型还是加账号。
- *
- * ## 判据本来就是现成的（这才是最可惜的地方）
- *
- * 「**秒回空** = 该账号对这个模型没有权益（请求根本没送达模型）」
- * 这条判据早就在 {@link isFastEntitlementMiss} 里，依据是那边的实测
- * （150-200ms 空响应 vs 卡住形态的 ≈180000ms）。
- * 但它此前**只用于决定「要不要切号」**，判据本身从未进入文案 ——
- * 于是走到「无法再切号」这一步时，抛出的还是那个通用的裸错误。
- *
- * ## 连带修掉的第二个缺陷：错误码
- *
- * 原先抛 `EMPTY_RESPONSE`，而它**在** harness 的 `DEFAULT_RETRYABLE_CODES`
- * 里 —— 于是「额度已用尽」这种**确定性**错误被白退避重试 5 次
- * （用户截图里的「已重试模型请求 (5/5)」就是它，约 15.5 秒）。
- * 现在抛 `QUOTA_EXCEEDED`（**不在**该集合里）→ 立即失败并给出真实原因。
- *
- * ⚠ 与 `qoder` 那次「110 额度错误落在 `SERVER`」是**同型缺陷**：
- * 用错误码的默认归类代替了对业务语义的判断（`AGENTS.md` 记过该教训）。
- *
- * ## ⚠ 措辞必须诚实：不断言是「额度用尽」还是「无权益」
- *
- * 这两种成因在 wire 上**表现完全相同**（都是秒回空），我们**无法区分**：
- * - 赠送额度用尽（`billing/balance` 的桶为 0）
- * - 该账号对这个模型没有权益（对照那边实测的 `GLM-5.3` 从未拿到鉴权材料）
- *
- * 故文案写「额度已用尽或该模型无可用权益」，并给出**两种都能解决**的建议 ——
- * 不编造一个我们其实没验证过的结论。
- *
- * @param model - 请求的模型 id（用户据此决定换哪个）。
- * @param attemptedAccounts - 本次已尝试过的账号数（>1 时才提，否则误导）。
- */
-export function zcodeEntitlementErrorMessage(model: string, attemptedAccounts: number): string {
-  const tried = attemptedAccounts > 1 ? `；已尝试 ${attemptedAccounts} 个账号` : ''
-  return (
-    `zcode: 账号在模型 "${model}" 上的额度已用尽或没有可用权益` +
-    `（上游返回 200 但没有任何内容，请求未送达模型）${tried}。` +
-    '请等待免费额度重置（按自然日结算）、改用其它模型，' +
-    '或在 Channel Pack 的 ZCode 面板添加账号。'
-  )
+/** 接收确认不代表模型准入完成，也不能证明每日额度已经耗尽。 */
+export function isZcodeEmptyAcknowledgment(status: number, body: unknown): boolean {
+  if (status !== 200 || body === null || typeof body !== 'object' || Array.isArray(body)) return false
+  const record = body as Record<string, unknown>
+  if (record.code !== 0 && record.code !== '0') return false
+  const hasResult = (value: unknown): boolean => {
+    if (value === null || value === undefined || value === '') return false
+    if (Array.isArray(value)) return value.some(hasResult)
+    if (typeof value === 'object') {
+      return Object.entries(value).some(([key, child]) => {
+        if (['code', 'status', 'success', 'request_id', 'requestId', 'trace_id', 'traceId', 'timestamp'].includes(key)) return false
+        if (['msg', 'message'].includes(key) && typeof child === 'string') return false
+        return hasResult(child)
+      })
+    }
+    return typeof value !== 'string' || value.trim().length > 0
+  }
+  return !hasResult(record)
 }
 
 /** 适配器默认的退避等待（可被 signal 中断）。 */
@@ -1608,21 +1485,6 @@ async function defaultAdapterSleep(ms: number, signal?: AbortSignal): Promise<vo
  * 「429 的语义藏在 `{"code":1005}` 里」）。
  */
 export const ZCODE_CONCURRENCY_CODE = '3009'
-
-/**
- * 「秒回空」的耗时阈值（毫秒）—— 判据是「**快速**返回 + 内容为空」的组合。
- *
- * 依据（`dsh-free-glm/src/adapter.ts` 的 `EMPTY_REPLY_FAST_MS` 家族，
- * 实测 2026-09-29）：空回复有**两种成因完全不同**的形态：
- *
- * | 成因 | 耗时 | 处置 |
- * |---|---|---|
- * | **模型/账号无权益**（实例拿不到该模型的鉴权材料，根本没发上游） | **150-200ms** | 换账号 / 换模型 |
- * | 链路卡住（上游静默直到超时） | ≈ 超时上限（180s） | 重试 / 排查链路 |
- *
- * 取 3000ms：远高于实测的 200ms，又远低于卡住形态 —— 两者不会混淆。
- */
-export const ZCODE_FAST_EMPTY_MS = 3_000
 
 /**
  * 判断是否是**并发限流**（`3009`）—— 「等一下就能过」，故**重试**，

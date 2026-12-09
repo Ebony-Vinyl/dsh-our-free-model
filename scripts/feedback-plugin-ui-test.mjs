@@ -124,9 +124,18 @@ try {
   await page.goto(origin)
   await page.locator('.ofm_shell').waitFor()
 
-  await check('导航里不再出现反馈标签页', async () => {
-    assert.equal(await page.locator('#ofm-tab-feedback').count(), 0)
-    assert.equal(await page.locator('.ofm_tabs [role="tab"]').count(), 13)
+  await check('反馈标签页重新出现在「关于」分组里', async () => {
+    // The collector runs on the replacement gateway host again, so the entry is
+    // advertised. The page strip only lists the selected group, so the reachable
+    // set is the union over the five groups — fourteen pages with feedback back.
+    const reachable = new Set()
+    for (const index of [0, 1, 2, 3, 4]) {
+      await page.locator('.ofm_navgroup').nth(index).click()
+      for (const text of await page.locator('.ofm_tabs [role="tab"]').allTextContents()) reachable.add(text.trim())
+    }
+    assert.equal(reachable.size, 14, `reachable pages: ${[...reachable].join(' | ')}`)
+    await page.locator('.ofm_navgroup', { hasText: '关于' }).first().click()
+    assert.equal(await page.locator('#ofm-tab-feedback').count(), 1, 'the feedback page has a navigation entry')
   })
 
   // 页面实现仍保留在开关后面：直接挂载时可以继续验证 device flow 与提交。

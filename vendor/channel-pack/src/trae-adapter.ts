@@ -30,6 +30,7 @@ import {
   readStringField,
   readNumberField,
   isTraeModelCallable,
+  isTraePlanRestricted,
   traeMaxModeFields,
   traeSOLOHeaders,
   transformToSOLOBody,
@@ -39,7 +40,8 @@ import {
   type TraeRemoteModel,
 } from './trae.js'
 import { TRAE, type TraeFallbackModel, type TraeProduct } from './trae-product.js'
-import { classifyTraeError, recordsTraeRateLimit, shouldRotateTraeAccount } from './trae-errors.js'
+import { classifyTraeError, recordsTraeRateLimit, shouldRotateTraeAccount, traeEmbeddedClientStatus } from './trae-errors.js'
+import { projectRequestImage, type ImageRequestTarget } from './image-budget.js'
 import { normalizeHarnessMessages } from './message-shape.js'
 import { createBlankReasoningSuppressor, createReasoningLoopDetector, hasUsableToolName, isProseTruncatedByStopString, isReasoningLoopGuardEnabled, isTruncatedArguments, normalizeToolArguments, readWithIdleTimeout, reasoningLoopFailure, resolveEmptyResponseReason, resolveToolPairing, splitThinkTaggedContent, stripBareThinkCloseTagIfEnabled, stripCourseLeakFromHistoryContent, stripCourseLeakIfEnabled } from './sse.js'
 import {
@@ -187,12 +189,12 @@ const TRAE_ROTATABLE_STREAM_ERROR = 'TRAE_ROTATABLE_STREAM_ERROR'
  * 而逐渐分叉 —— 这正是本次缺陷的成因（流内分支当年自己写了一套「一律
  * 不可重试」的判据）。
  *
- * 对齐既有类别：`hard-plan`(1005) / `soft-rate`(4011/429) /
- * `quota-exceeded`(4008) 都换号；`4001`（模型不可调用）换号无意义
+ * `soft-rate`(4011/429) / `quota-exceeded`(4008) 换号；
+ * `1005`（套餐不含）和 `4001`（模型不可调用）换号无意义
  * —— 换账号也是同一个模型被拒，故**不换号**，直接如实报错。
  */
 function isRotatableStreamError(code: number): boolean {
-  return code === 1005 || code === 4008 || code === 4011
+  return code === 4008 || code === 4011
 }
 
 /**
@@ -226,6 +228,7 @@ export interface TraeAdapterOptions {
   /** 动态拉取远端模型列表；失败时回退到 `product.fallbackModels`。 */
   fetchRemoteModels?: () => Promise<TraeRemoteModel[]>
   fetchImpl?: typeof fetch
+  logger?: { warn(message: string): void }
   /** 多账号池（用于限流时切换账号）。 */
   accountPool?: AccountPool
   /**
@@ -235,6 +238,14 @@ export interface TraeAdapterOptions {
    * `UNSUPPORTED_CONTENT`（而不是静默丢弃）—— 见 `stream()` 的图片分支。
    */
   readImage?: (attachment: unknown) => Promise<{ data: Uint8Array; mediaType: string } | undefined>
+  /**
+   * 读取缩放后的图片请求版本；不可用时返回 `undefined`（不抛错），
+   * 此时回退 {@link readImage} 发原图。
+   */
+  readImageRequest?: (
+    attachment: unknown,
+    target: ImageRequestTarget,
+  ) => Promise<{ data: Uint8Array; mediaType: string } | undefined>
   /** 产品配置；默认 {@link TRAE}。 */
   product?: TraeProduct
 }
@@ -257,6 +268,62 @@ function contentToText(content: unknown): string {
 }
 
 const TOOL_RESULT_IMAGE_TEXT = 'Attached image(s) from tool result:'
+
+// #1055 实测 29.83 MB 可发送、31.15 MB 返回 413。按实际 UTF-8 正文取 28 MB 留余量。
+const TRAE_MAX_REQUEST_BYTES = 28_000_000
+
+/** Final SOLO wire budget, shared by ordinary turns and compaction requests. */
+function serializeTraeRequestBody(
+  body: Record<string, unknown>,
+  purpose: GenerateOptions['purpose'],
+  logger?: TraeAdapterOptions['logger'],
+): string {
+  let serialized = JSON.stringify(body)
+  const bytesBefore = Buffer.byteLength(serialized, 'utf8')
+  if (bytesBefore <= TRAE_MAX_REQUEST_BYTES) return serialized
+
+  let bytes = bytesBefore
+  let removedImages = 0
+  const placeholder = { type: 'text', text: '[image omitted: TRAE request size limit]' }
+  const placeholderBytes = Buffer.byteLength(JSON.stringify(placeholder), 'utf8')
+  const messages = Array.isArray(body.messages) ? body.messages : []
+  // Wire messages are in chronological order. Replacing the part in place keeps
+  // the surrounding JSON delimiters and the assistant/tool message pairing.
+  trimImages: for (const message of messages) {
+    const parts = message.content
+    if (!Array.isArray(parts)) continue
+    for (const [index, part] of parts.entries()) {
+      if (part?.type !== 'image_url' || typeof part.image_url?.url !== 'string'
+        || !part.image_url.url.startsWith('data:image/')) continue
+      const saved = Buffer.byteLength(JSON.stringify(part), 'utf8') - placeholderBytes
+      if (saved <= 0) continue
+      parts[index] = placeholder
+      removedImages++
+      bytes -= saved
+      if (bytes <= TRAE_MAX_REQUEST_BYTES) {
+        serialized = JSON.stringify(body)
+        bytes = Buffer.byteLength(serialized, 'utf8')
+        if (bytes <= TRAE_MAX_REQUEST_BYTES) break trimImages
+      }
+    }
+  }
+
+  if (removedImages > 0) {
+    const requestPurpose = purpose === 'compaction' || purpose === 'session-title' ? purpose : 'generation'
+    logger?.warn?.(
+      `[channel-pack] TRAE 出站字节预算替换图片 purpose=${requestPurpose}`
+      + ` removed_images=${removedImages} bytes_before=${bytesBefore} bytes_after=${bytes}`,
+    )
+  }
+  if (bytes <= TRAE_MAX_REQUEST_BYTES) return serialized
+
+  throw new LlmError(
+    'trae: request exceeds the limit of 28,000,000 bytes. Shorten the text or tool output, '
+    + 'or use another model to compact this conversation.',
+    'CLIENT',
+    { status: 413 },
+  )
+}
 
 /**
  * 把 harness 内容块转成 OpenAI 多模态 parts（含图片）。
@@ -516,7 +583,7 @@ function errorDetail(body: string): string {
 function httpErrorCode(status: number): string {
   if (status === 401 || status === 403) return 'AUTH'
   if (status === 429) return 'RATE_LIMIT'
-  if (status === 400) return 'INVALID_REQUEST'
+  if (status >= 400 && status < 500 && status !== 408 && status !== 425) return 'INVALID_REQUEST'
   if (status >= 500) return 'SERVER'
   return `HTTP_${status}`
 }
@@ -725,26 +792,19 @@ export class TraeAdapter extends LlmAdapter {
   }
 
   /**
-   * 模型的上下文窗口：远端优先，兜底表次之。
-   *
-   * ⚠️ 开启 Max 模式时改用 `context_window_tokens.max`（1M）。两者**不能混用**：
-   * 未开 Max 却声明 1M 会让 DSH 把超长上下文直接发出去，而上游按 200K 校验后
-   * 拒绝（输入被截断或 4xx）。
+   * 模型上下文采用远端声明与保守 200K 总窗口中的较小值。
    */
   private contextWindowFor(model: string): number | undefined {
     const meta = this.remoteMeta.get(model)
-    if (this.maxModeFor(model)) {
-      return meta?.maxContextWindow ?? TRAE_MAX_CONTEXT_TOKENS
-    }
-    return meta?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow
+    const declared = this.maxModeFor(model) ? meta?.maxContextWindow : meta?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow
+    return declared === undefined ? undefined : Math.min(declared, TRAE_MAX_CONTEXT_TOKENS)
   }
 
   /**
-   * 该模型本次是否启用 **Max 模式**（1M 上下文）。
+   * 该模型本次是否启用 Max 路由；预算仍受保守总窗口约束。
    *
    * 三个条件缺一不可（对齐 `Trae2api-cn/trae_remote_client.py:249-277`）：
-   * 1. 产品级开关（`DSH_TRAE_MAX_MODE`）未关 —— **默认开启**，用户要求
-   *    「上下文用最大的那一档」；显式设 `0` / `false` 才关回 200K；
+   * 1. 产品级开关（`DSH_TRAE_MAX_MODE`）显式开启；
    * 2. 远端 `display_config.max_mode === true` —— **绝不**给未标记的模型硬套
    *    Max 参数，上游会拒绝（`_max_mode_requested` 的注释明写
    *    "Never fabricate max limits for a model the account config does not mark"）；
@@ -808,11 +868,12 @@ export class TraeAdapter extends LlmAdapter {
     const meta = this.remoteMeta.get(model)
     // Max 模式下 `model_detail_list` 的 `__max` 那条声明的输出上限才是准的
     // （实测 `custom_model_1M__max` 384000 vs `__dev` 64000）。
-    if (this.maxModeFor(model) && meta?.maxModeOutputTokens !== undefined) {
-      return meta.maxModeOutputTokens
-    }
-    return meta?.maxOutputTokens
-      ?? this.product.fallbackMaxOutputTokens
+    const declared = this.maxModeFor(model) && meta?.maxModeOutputTokens !== undefined
+      ? meta.maxModeOutputTokens
+      : meta !== undefined ? meta.maxOutputTokens
+        : this.fallbackIndex.get(model)?.contextWindow === undefined ? undefined : this.product.fallbackMaxOutputTokens
+    if (declared === undefined) return undefined
+    return Math.min(clampTraeMaxTokens(declared) ?? 32_000, this.contextWindowFor(model) ?? TRAE_MAX_CONTEXT_TOKENS)
   }
 
   /**
@@ -879,9 +940,12 @@ export class TraeAdapter extends LlmAdapter {
     // 要求目录与官方 Auto Mode 选择器一致，隐藏模型不在目录中展示。
     const source = this.listAllModels()
     const disabled = this.options.accountPool?.disabledModelsFor(this.product.id)
-    const listed = disabled === undefined || disabled.size === 0
+    const disabledFiltered = disabled === undefined || disabled.size === 0
       ? source
       : source.filter((model) => !disabled.has(model.id))
+    const listed = disabledFiltered.filter((model) => !isTraePlanRestricted(
+      { ...this.fallbackIndex.get(model.id), ...this.remoteMeta.get(model.id) },
+    ))
     return listed.map((model) => ({
       provider: this.product.id,
       id: model.id,
@@ -997,8 +1061,15 @@ export class TraeAdapter extends LlmAdapter {
         )
       }
       imageUrls = new Map()
+      const readImage = this.options.readImage
       for (const [id, ref] of imageRefs) {
-        const image = await this.options.readImage(ref)
+        // 先发缩放版本，拿不到再发原图（#1055）。
+        const projected = await projectRequestImage(ref, {
+          readImageRequest: this.options.readImageRequest,
+          pixelBudget: this.product.imagePixelBudget,
+          maxBytes: this.product.imageMaxBytes,
+        })
+        const image = projected ?? await readImage(ref)
         if (image === undefined) continue
         imageUrls.set(id, `data:${image.mediaType};base64,${Buffer.from(image.data).toString('base64')}`)
       }
@@ -1033,10 +1104,14 @@ export class TraeAdapter extends LlmAdapter {
       }))
     }
     if (options.temperature !== undefined) openaiBody.temperature = options.temperature
-    // 输出额度收敛到上游安全上限（默认 64000，见 clampTraeMaxTokens）。
+    // 输出额度收敛到保守上限（默认 32000，见 clampTraeMaxTokens）。
     // 不收敛时客户端索要 131072 会把上游打成 4xx。
-    const maxTokens = clampTraeMaxTokens(options.maxTokens)
+    const modelMaxTokens = this.maxOutputTokensFor(options.model) ?? 32_000
+    const maxTokens = clampTraeMaxTokens(options.maxTokens ?? modelMaxTokens, modelMaxTokens)
     if (maxTokens !== undefined) openaiBody.max_tokens = maxTokens
+    const contextWindow = this.contextWindowFor(options.model) ?? TRAE_MAX_CONTEXT_TOKENS
+    openaiBody.context_window_size = contextWindow
+    openaiBody.prompt_max_tokens = Math.max(0, contextWindow - (maxTokens ?? 32_000))
     if (options.stop !== undefined && options.stop.length > 0) openaiBody.stop = options.stop
 
     // 推理强度：DSH 注入的 `reasoningEffort` 原样透传给上游的 `reasoning_effort`。
@@ -1048,19 +1123,17 @@ export class TraeAdapter extends LlmAdapter {
       openaiBody.reasoning_effort = options.reasoningEffort
     }
 
-    // Max 模式（1M 上下文）：成套覆盖 `max_tokens` / `prompt_max_tokens` /
+    // Max 路由：成套覆盖 `max_tokens` / `prompt_max_tokens` /
     // `context_window_size` 并注入 `strategy=max`（见 traeMaxModeFields）。
     //
-    // ⚠️ 必须在 `clampTraeMaxTokens` **之后**执行：Max 会话的输出上限由远端
-    // `__max` 明细声明（可能高于 64K 安全线），被 clamp 覆盖会让 Max 请求
-    // 与常规请求的输出预算相同、失去意义。
+    // 保留已收敛的客户端输出预算。
     if (this.maxModeFor(options.model)) {
       const meta = this.remoteMeta.get(options.model)
       Object.assign(
         openaiBody,
         traeMaxModeFields(
           meta?.maxContextWindow ?? TRAE_MAX_CONTEXT_TOKENS,
-          meta?.maxModeOutputTokens,
+          maxTokens,
         ),
       )
     }
@@ -1073,18 +1146,13 @@ export class TraeAdapter extends LlmAdapter {
       ]
     }
 
-    // ⚠️ **这里刻意没有本地历史闸门**（2026-10-04 删除，此前是一道字符预算裁剪）。
-    // 唯一的限制是 **DSH 自己的压缩点**（`声明的窗口 × 0.8`）—— 与其余 13 个
-    // provider 同形。删掉的理由、被删代码的来历与「若有人想加回来必须先读什么」
-    // 都在下方 `TRAE 历史闸门（已删除）` 那段注释里；改动前务必先读它。
-    // 序列化之后不再对 `openaiBody.messages` 做任何长度相关的删改。
-
     // 一次性完成 OpenAI → SOLO 转换（含 messages 规范化、tools 序列化、
     // tool_choice 归一化、config_name 注入），并**按模型路由通道** ——
     // 同一模型只在列出它的通道里可调用（发错通道会得到流内 4001）。
     const bodyObj = transformToSOLOBody(openaiBody, undefined, this.channelFor(options.model))
 
-    const body = JSON.stringify(bodyObj)
+    // #1055 用实际 SOLO JSON 的字节限额。文本历史仍由宿主压缩，出站这里只卸载图片。
+    const body = serializeTraeRequestBody(bodyObj, options.purpose, this.options.logger)
 
     // 4. 发送请求（401/403 时刷新一次凭据后重试）
     let response = await this.send(credential, body, options)
@@ -1143,6 +1211,9 @@ export class TraeAdapter extends LlmAdapter {
       if (lastKind === 'quota-exceeded') {
         throw new LlmError(`trae: 积分不足（${errorDetail(errorText)}）`, 'QUOTA_EXCEEDED', { status: lastStatus })
       }
+      if (lastKind === 'hard-plan') {
+        throw new LlmError(`trae: 当前套餐不含该模型（${errorDetail(errorText)}）`, 'PERMISSION_DENIED', { status: lastStatus })
+      }
       throw new LlmError(`trae: ${errorDetail(errorText)}`, httpErrorCode(lastStatus), { status: lastStatus })
     }
 
@@ -1151,7 +1222,7 @@ export class TraeAdapter extends LlmAdapter {
     // ## 两条重试路径，共用同一个循环
     //
     // ① **空响应**（HTTP 200 但一个事件都没发）→ 重试一次（同账号）；
-    // ② **流内可换号错误**（`event:error` 1005/4008/4011，见
+    // ② **流内可换号错误**（`event:error` 4008/4011，见
     //    {@link TRAE_ROTATABLE_STREAM_ERROR}）→ **换号重发**。
     //
     // 两者都**只在尚未产出任何 chunk 时**才允许：`consumeSse` 保证空响应
@@ -1608,13 +1679,15 @@ export class TraeAdapter extends LlmAdapter {
                   // 已有输出则如实抛真实错误码（绝不重放，防重复计费）。
                   if (ev.errorCode !== undefined && ev.errorMessage !== undefined) {
                     const message = traeStreamErrorMessage(ev.errorCode, ev.errorMessage, options.model)
-                    if (isRotatableStreamError(ev.errorCode) && !gotAnyContent) {
+                    const embeddedStatus = traeEmbeddedClientStatus(ev.errorMessage)
+                    if (embeddedStatus === undefined && isRotatableStreamError(ev.errorCode) && !gotAnyContent) {
                       throw new LlmError(message, TRAE_ROTATABLE_STREAM_ERROR)
                     }
                     // 4001（模型不可调用）不换号：换账号也是同一模型被拒。
                     throw new LlmError(
                       message,
-                      ev.errorCode === 1005 || ev.errorCode === 4008 ? 'QUOTA_EXCEEDED' : 'SERVER',
+                      embeddedStatus !== undefined ? 'INVALID_REQUEST' : ev.errorCode === 1005 ? 'PERMISSION_DENIED' : ev.errorCode === 4008 ? 'QUOTA_EXCEEDED' : 'SERVER',
+                      embeddedStatus === undefined ? undefined : { status: embeddedStatus },
                     )
                   }
                   break
@@ -1861,7 +1934,18 @@ export class TraeAdapter extends LlmAdapter {
 }
 
 /**
- * ⚠️ TRAE **没有**本地历史闸门（2026-10-04 删除）。改动本文件前请先读完这段。
+ * ⚠️ 改动 TRAE 体积限制前请先读完这段。
+ *
+ * ## 出站总字节预算（#1055）
+ *
+ * #1055 实测正文 29.83 MB 成功、31.15 MB 返回 413。普通和摘要请求共用
+ * `serializeTraeRequestBody`，按最终 SOLO JSON 的 UTF-8 字节设置 28,000,000 字节上限。
+ * 超限时按从旧到新的顺序把内联图片替换为可见的文字占位，保留文本消息和工具调用配对，
+ * DSH 仍按自身的压缩点管理历史。每次发生替换记一条日志，只包含请求类型、图片张数
+ * 和裁剪前后的字节数。替换旧图会改变请求前缀，触发时上游前缀缓存可能失效。
+ * 图片用尽后仍超限的请求会在本地返回 413。
+ *
+ * ## 已删除的字符预算历史闸门（2026-10-04）
  *
  * 这里原先有一道「请求体字符预算」裁剪：超预算就从最早的非系统消息开始整轮丢弃
  * （`trimTraeHistory` + `resolveMaxHistoryChars` + `TRAE_MAX_CHARS_PER_TOKEN`，
@@ -1907,15 +1991,15 @@ export class TraeAdapter extends LlmAdapter {
  *   token、闸门是字符，只要内容的字符/token 足够高（系数 5 ⇒ 6.25），任何**有限**
  *   系数都会被绕过。系数 5 只是把触发条件推到实测值（中文 2.13、英文/代码 4.0）
  *   之外，而不是消灭它。
- * - 全仓库**只有 trae 有这条「静默丢历史」的路径**：其余 13 个 provider 把 DSH 的
+ * - 当时全仓库**只有 trae 有这条「静默丢历史」的路径**：其余 13 个 provider 把 DSH 的
  *   压缩点当唯一真相；唯一的另一类体积防护（`src/image-budget.ts`，13 家共用）
  *   作用在**单张图的编码字节**上，且压不下去时**抛 `UNSUPPORTED_CONTENT`**（可见），
  *   而不是悄悄丢消息。
  *
- * ⇒ 因此删掉它：**静默丢历史这一类缺陷在结构上消失**，trae 与其余 13 家同形，
- * 真正的限制只有一个 —— DSH 的压缩点。
+ * ⇒ 因此删掉了整轮丢弃历史的路径。现在 TRAE 的字节预算只以可见占位替换旧图片，
+ * DSH 的文本压缩点保持原样。
  *
- * ## 如果将来要加回来
+ * ## 如果将来要考虑重新裁剪文本历史
  *
  * 先做**实发探针**，不要抄常数、也不要按窗口折算：
  *
@@ -1925,7 +2009,7 @@ export class TraeAdapter extends LlmAdapter {
  *    真正的 **Max 档**（注入远端 `max_mode=true` 后的 1M 声明）与常规档 > 100 万
  *    字符**都还没探** —— 但闸门已删，这两点只在「想加回来」时才需要补；
  * 2. 若确实要设闸门，它**必须可观测**（记日志/上报），不能静默改语义；
- * 3. 判据与全部取证见 `AGENTS.md` 的「TRAE 历史闸门（已删除）」段。
+ * 3. 当前出站字节预算的实测依据和适用范围见 `docs/issue-1055-trae-auth-routing.md`。
  *
  * 失败落点（**已知可见**，不是静默）：一个上游事件都没收到会抛 `TRANSPORT`
  * （"upstream returned no events"，见本文件 `stream()` 的 `!sawAnyUpstreamEvent`

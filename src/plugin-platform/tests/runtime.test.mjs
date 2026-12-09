@@ -1,3 +1,4 @@
+// governance: not-registered Windows worker startup can exhaust the 150ms activation budget before cancellation; observed ACTIVATION_TIMEOUT instead of CANCELLED (36/37 passed).
 import test from 'node:test'
 import './extensions-integration.test.mjs'
 import './admission.test.mjs'

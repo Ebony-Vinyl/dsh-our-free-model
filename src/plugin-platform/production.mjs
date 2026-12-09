@@ -10,6 +10,7 @@ import { CANDIDATE_CAPABILITIES } from './candidate.mjs'
 import { createProductionAuthPorts } from './production-auth.mjs'
 import { openExternal } from '../open-external.js'
 import { readProductionBundle } from './production-bundle.mjs'
+import { builtinCatalog } from './builtin-catalog.mjs'
 import { createProductionProcessPorts, validateProcessAccount } from './production-process.mjs'
 import { productionFactoryOptions, powerContextHost } from './production-ports.mjs'
 
@@ -165,13 +166,23 @@ function statePort(file) {
   let values = new Map()
   try {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8'))
-    for (const [key, value] of Object.entries(raw.values ?? {})) values.set(key, value)
-  } catch { /* first boot */ }
-  const persist = () => {
+    if (!record(raw) || raw.version !== 1 || !record(raw.values)) throw new Error('invalid production state document')
+    for (const [key, row] of Object.entries(raw.values)) {
+      if (!record(row) || !Number.isSafeInteger(row.revision) || row.revision < 1 || !Object.hasOwn(row, 'value')) throw new Error('invalid production state row')
+      values.set(key, row)
+    }
+  } catch (cause) {
+    if (cause.code !== 'ENOENT') throw Object.assign(new Error('HOST_STATE_CORRUPT', { cause }), { code: 'HOST_STATE_CORRUPT' })
+  }
+  const persist = draft => {
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    const next = { version: 1, values: Object.fromEntries(values) }
+    const next = { version: 1, values: Object.fromEntries(draft) }
     const temp = `${file}.tmp`
-    fs.writeFileSync(temp, JSON.stringify(next), { mode: 0o600 }); fs.renameSync(temp, file)
+    try {
+      fs.writeFileSync(temp, JSON.stringify(next), { mode: 0o600 }); fs.renameSync(temp, file)
+    } finally {
+      try { fs.unlinkSync(temp) } catch {}
+    }
   }
   const leases = new Map()
   return {
@@ -179,7 +190,8 @@ function statePort(file) {
     async compareAndSwap(key, revision, value) {
       const id = String(key), row = values.get(id), current = row?.revision ?? 0
       if (current !== revision) { const error = new Error('HOST_STATE_REVISION_CONFLICT'); error.code = 'HOST_STATE_REVISION_CONFLICT'; throw error }
-      const next = { revision: current + 1, value: clone(value) }; values.set(id, next); persist(); return clone(next)
+      const next = { revision: current + 1, value: clone(value) }, draft = new Map(values)
+      draft.set(id, next); persist(draft); values = draft; return clone(next)
     },
     async withActionLease(key, operation) {
       const id = String(key); while (leases.has(id)) await leases.get(id)
@@ -206,7 +218,7 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
   // provider state live beside it, never inside that marker directory.
   const artifactsRoot = path.join(path.dirname(dataDir), `${path.basename(dataDir)}-artifacts`)
   const sourceState = statePort(path.join(path.dirname(dataDir), `${path.basename(dataDir)}-state.json`))
-  let selected
+  let selected, builtinSource
   if (extensionsRoot) {
     const root = path.resolve(extensionsRoot)
     const { buildPackage, verifyArtifact } = await import(pathToFileURL(path.join(root, 'scripts', 'artifact-lib', 'index.mjs')).href)
@@ -216,9 +228,15 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
       return { id, root: built.path, checked: verifyArtifact(built.path) }
     })
   } else {
-    const bundle = readProductionBundle(bundleRoot)
-    selected = packageIds ? bundle.packages.filter(row => packageIds.includes(row.id)) : bundle.packages
-    if (packageIds?.some(id => !selected.some(row => row.id === id))) throw new Error('NATIVE_BUNDLE_PACKAGE_NOT_FOUND')
+    // The shipped bundle is an install source, not just a file tree to read. The
+    // store installs the built-ins from it and keeps owning them afterwards, so
+    // update/rollback/uninstall work on the same records as a market install.
+    // The staged tree sits beside the candidate directory: the candidate root
+    // itself must stay empty until the host writes its binding marker.
+    builtinSource = builtinCatalog({ bundleRoot, directory: `${artifactsRoot}-builtin` })
+    const wanted = packageIds ? new Set(packageIds) : undefined
+    selected = builtinSource.packages.filter(row => !wanted || wanted.has(row.id))
+    if (wanted && wanted.size !== selected.length) throw new Error('NATIVE_BUNDLE_PACKAGE_NOT_FOUND')
   }
   const snapshotPackages = [], trustedProviders = [], trustedPackages = [], trustedOperations = [], permissionGrants = {}, cleanups = [], initializers = [], importSelections = new Map()
   let credentialAuthority
@@ -285,14 +303,24 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
       if (host.operations) trustedOperations.push({ packageId, providerId, artifactDigest: checked.descriptor.digest, ...host.operations })
     }
   }
-  if (snapshotPackages.length === 0) throw new Error('NATIVE_PRODUCTION_PACKAGES_EMPTY')
+  if (snapshotPackages.length === 0 && !builtinSource) throw new Error('NATIVE_PRODUCTION_PACKAGES_EMPTY')
   } catch (error) { for (const close of cleanups.reverse()) await close().catch(() => {}); throw error }
-  logger.info?.(`our-free-model: prepared ${snapshotPackages.length} native production package(s)`)
+  logger.info?.(`our-free-model: prepared ${(builtinSource?.packages ?? snapshotPackages).length} native production package(s)`)
   return {
     id: `production-${process.platform}-${process.arch}`,
     purpose: 'product',
     environment: {},
-    snapshot: { contract: 'ofm-native-mechanism/1', packages: snapshotPackages },
+    // Built-ins from the shipped bundle are installed by the store, so the same
+    // `packages.*` surface that installs market packages also owns them. A host
+    // that supplies `extensionsRoot` builds from source instead and keeps the
+    // snapshot path: those artifacts are not published anywhere to install from.
+    ...(builtinSource
+      ? { installation: {
+        catalog: builtinSource.catalog,
+        initialRequests: builtinSource.initialRequests,
+        authorize: () => true,
+      } }
+      : { snapshot: { contract: 'ofm-native-mechanism/1', packages: snapshotPackages } }),
     trustedProviders,
     trustedOperations,
     trustedPackages, permissionGrants,

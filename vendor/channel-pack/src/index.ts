@@ -356,7 +356,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // ===== LobsterAI (有道龙虾) 服务 =====
 
   // 而是本地回调 + authCode 换 token（见 src/lobsterai-oauth.ts）。
-  // 服务名由 LobsteraiAuth 依 product.id 派生，注册为 ctx.lobsteraiAuth。
+  // 服务名由 LobsteraiAuth 依 product.id 派生，注册为 ctx['our-free-model:lobsteraiAuth']。
   // 与其他 provider 一样不注册斜杠命令：入口在 Channel Pack 的 LobsterAI 面板。
   const lobsterai = new LobsteraiAuth(ctx)
   const lobsteraiAdapter = registerLobsteraiLlm(ctx, {
@@ -490,6 +490,9 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     onQueueAccountSwitch: () => {
       ctx.logger?.info?.(`[channel-pack] ${QODER.displayName} 排队时已尝试切换账号`)
     },
+    onQueueWait: state => {
+      ctx.logger?.info?.(`[channel-pack] ${QODER.displayName} 模型排队中，将等待 ${Math.ceil(state.retryAfterMs / 1000)} 秒后重试（第 ${state.attempt} 次）`)
+    },
     onQueueRotationFailure: reason => {
       ctx.logger?.warn?.(`[channel-pack] ${QODER.displayName} 排队换号失败，将继续等待并重试`)
       if (reason !== undefined) ctx.logger?.debug?.(`[channel-pack] ${QODER.id} queue rotation detail: ${String(reason)}`)
@@ -556,6 +559,9 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     onQueueAccountSwitch: () => {
       ctx.logger?.info?.(`[channel-pack] ${QODER_CN.displayName} 排队时已尝试切换账号`)
     },
+    onQueueWait: state => {
+      ctx.logger?.info?.(`[channel-pack] ${QODER_CN.displayName} 模型排队中，将等待 ${Math.ceil(state.retryAfterMs / 1000)} 秒后重试（第 ${state.attempt} 次）`)
+    },
     onQueueRotationFailure: reason => {
       ctx.logger?.warn?.(`[channel-pack] ${QODER_CN.displayName} 排队换号失败，将继续等待并重试`)
       if (reason !== undefined) ctx.logger?.debug?.(`[channel-pack] ${QODER_CN.id} queue rotation detail: ${String(reason)}`)
@@ -571,6 +577,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   const trae = new TraeAuth(ctx)
   const traeAdapter = registerTraeLlm(ctx, {
     fetchImpl: network.fetch,
+    ...ctx.logger === undefined ? {} : { logger: ctx.logger },
     credentialRef: credentialRef(TRAE.defaultCredentialRef),
     resolveCredential: async (modelId?: string) => {
       // ⚠️ `modelId` 必须透传：限流是**按模型**记的（`modelRateLimits[model]`），
@@ -600,6 +607,8 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     // 图片字节桥接：TRAE 上游**支持图片**（见 Issue #IKHDKC 的实测记录），
     // 但模态按模型判定（远端 `display_config.multimodal`），故这里只负责读字节。
     readImage: makeReadImage(ctx),
+    // 图片缩放桥接，与其他按体积设限的渠道一致（#1055）。
+    readImageRequest: makeReadImageRequest(ctx),
     accountPool: pool,
     product: TRAE,
   })
@@ -1038,6 +1047,11 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
         // Token 账本（第 2 期）：回报「本笔请求解析出的账号」。
         reportLedgerAccount(GEMINI.id, available.entry.id)
         return available.credential as unknown as GeminiCredential
+      }
+      const anyAccount = await pool.getAvailableAccount(GEMINI.id, '')
+      if (anyAccount) {
+        reportLedgerAccount(GEMINI.id, anyAccount.entry.id)
+        return anyAccount.credential as unknown as GeminiCredential
       }
       const resolved = await ctx.credentials.resolve(credentialRef(GEMINI.defaultCredentialRef))
       if (!resolved) return undefined

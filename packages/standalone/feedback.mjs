@@ -11,15 +11,71 @@
  * 一份实现 —— 共用会让"改反馈服务器"变成"可能弄坏付费通道"。
  */
 
-// 新网关没有反馈收集器，旧域名已停用。保留显式 `settings.feedbackUrl`
-// 给自建收集器用，但绝不回退旧域名：否则每次提交都只会得到一个误导性的
-// 网络错误，而不是“服务已关闭”。
-const DEFAULT_BASE = ''
+import https from 'node:https'
+import tls from 'node:tls'
+import { loadEacRootCa } from '../../src/eac.js'
+
+// 收集端现在跑在替换后的网关主机上。显式 `settings.feedbackUrl` 仍然优先
+// （自建收集器不受影响）；默认值用这台主机，因为付费通道用户本来就能连到它，
+// 而且它是本插件唯一能验证证书的那一台。
+const DEFAULT_BASE = 'https://202.189.51.40/feedback'
 const MAX_TITLE = 120
 const MAX_DETAIL = 8000
 const KINDS = new Set(['bug', 'wish'])
 
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode })
+
+// 默认收集端与 EAC 网关共用同一套 Caddy 私有根证书，且地址是 IP 字面量，
+// 没有公共链可验。只对这台主机固定内置根证书；自建收集器继续走公共信任库。
+const PINNED_HOST = new URL(DEFAULT_BASE).hostname
+let pinnedTrust
+
+function trustList() {
+  pinnedTrust ??= [...tls.rootCertificates, loadEacRootCa()]
+  return pinnedTrust
+}
+
+/** fetch 形状的 `node:https` 请求，用来传固定的 `ca`。 */
+function pinnedRequest(target, init) {
+  return new Promise((resolve, reject) => {
+    const body = init.body === undefined ? undefined : String(init.body)
+    const request = https.request({
+      hostname: target.hostname,
+      port: target.port || 443,
+      path: `${target.pathname}${target.search}`,
+      method: init.method ?? 'GET',
+      ca: trustList(),
+      headers: {
+        ...(init.headers ?? {}),
+        ...(body === undefined ? {} : { 'content-length': Buffer.byteLength(body) }),
+      },
+      signal: init.signal,
+    }, response => {
+      const chunks = []
+      response.on('data', chunk => chunks.push(Buffer.from(chunk)))
+      response.on('error', reject)
+      response.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8')
+        resolve({
+          ok: response.statusCode >= 200 && response.statusCode < 300,
+          status: response.statusCode,
+          text: async () => text,
+          json: async () => JSON.parse(text),
+        })
+      })
+    })
+    request.on('error', reject)
+    if (body !== undefined) request.write(body)
+    request.end()
+  })
+}
+
+/** 默认传输：只有固定主机绕开全局 fetch，其余地址行为不变。 */
+function feedbackFetch(url, init = {}) {
+  let target
+  try { target = new URL(url) } catch { return fetch(url, init) }
+  return target.hostname === PINNED_HOST ? pinnedRequest(target, init) : fetch(url, init)
+}
 
 /**
  * 只接受 https；允许 loopback http，便于本机自测反馈服务。
@@ -29,7 +85,7 @@ const fail = (statusCode, message) => Object.assign(new Error(message), { status
  * 把这一段带上。早期版本这里 return parsed.origin，把默认地址里的 `/feedback`
  * 丢掉，于是所有请求都打到面板根路径的 `/api/*`（404），登录与提交全部不可用。
  */
-function baseOf(settings) {
+export function baseOf(settings) {
   const raw = typeof settings()?.feedbackUrl === 'string' ? settings().feedbackUrl.trim() : ''
   const value = raw || DEFAULT_BASE
   if (value === '') throw fail(503, '反馈服务已关闭；如需自建收集器，请在设置中填写 feedbackUrl')
@@ -76,7 +132,7 @@ export function safeVerifyUrl(value) {
 async function call(url, init = {}) {
   let response
   try {
-    response = await fetch(url, {
+    response = await feedbackFetch(url, {
       ...init,
       headers: { accept: 'application/json', ...(init.headers ?? {}) },
       signal: AbortSignal.timeout(20_000),
