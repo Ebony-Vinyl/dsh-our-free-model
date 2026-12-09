@@ -21,6 +21,7 @@ import { spawnSync } from 'node:child_process'
 const { dayKey, decodeWindow, migrateStats, pruneDays, recordTurn, recordUsage, JsonStore, STATS_INITIAL } = await import('../src/store.js')
 const { windowTokens } = await import('../src/stream.js')
 const { buildStats } = await import('../index.js')
+const { createRuntimeStores } = await import('../src/core.js')
 
 let failures = 0
 const check = (name, actual, expected) => {
@@ -131,6 +132,17 @@ const repairedDay = poisoned.get().days[dayKey(1)]
 check('a call onto an unreadable bucket starts its counters at zero',
   [repairedDay.total, repairedDay.models['mimo-v2.6-flash-free'].calls, repairedDay.models['mimo-v2.6-flash-free'].output], [107, 1, 7])
 
+const partialDay = store({ ...structuredClone(STATS_INITIAL), days: {
+  [dayKey(1)]: { total: 'bad', models: { 'mimo-v2.6-flash-free': { input: Infinity, output: 2, calls: 1, failed: 'bad' } } },
+} })
+recordUsage(partialDay, call({ ok: true, output: 7 }))
+const partialBucket = partialDay.get().days[dayKey(1)]
+const updatedModel = partialBucket.models['mimo-v2.6-flash-free']
+check('writing a partial day keeps valid counts and replaces invalid counters',
+  [partialBucket.total, updatedModel.input, updatedModel.output, updatedModel.calls, updatedModel.failed], [107, 100, 9, 2, 0])
+check('every updated daily counter stays numeric when serialized',
+  Object.values(JSON.parse(JSON.stringify(updatedModel))).every(Number.isFinite), true)
+
 const silent = store(structuredClone(STATS_INITIAL))
 recordUsage(silent, call({ model: 'space-bunny-free', ok: true, output: 63, decodeTokens: 3, ttftMs: 2977, decodeMs: 1 }))
 check('a model nobody timed shows no rate, not zero', buildStats(silent.get(), []).models[0].tps, null)
@@ -236,6 +248,81 @@ check('disk contains none of the newly supplied unlisted code or provider detail
 persisted.dispose()
 reloaded.dispose()
 fs.rmSync(persistedDir, { recursive: true, force: true })
+
+const repairDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-stats-repair-'))
+const repairFile = path.join(repairDir, 'stats.json')
+const model = 'mimo-v2.6-flash-free'
+const today = dayKey(1)
+const accountRef = { packageId: 'fixture-pack', providerId: 'fixture-provider', accountId: 'fixture-account' }
+const accountKey = JSON.stringify(accountRef)
+const damagedStats = {
+  ...structuredClone(STATS_INITIAL),
+  requests: 10, failedRequests: 2,
+  models: { [model]: { input: 200, output: 130, calls: 10, failed: 2 } },
+  logical: { turns: 8, failed: 2, recovered: 1, models: { [model]: { turns: 8, failed: 2, recovered: 1 } } },
+  days: {
+    ...damagedDays,
+    [today]: {
+      total: 12, models: { [model]: { input: 'invalid', output: 2, calls: 1, failed: 1 } },
+      accountModels: { [accountKey]: { accountRef, models: null }, corruptAccount: null },
+    },
+  },
+  samples: historicalSamples,
+}
+const damagedBytes = JSON.stringify(damagedStats, null, 1) + '\r\n'
+fs.writeFileSync(repairFile, damagedBytes)
+let repairedStores
+try {
+  repairedStores = createRuntimeStores({ dataDir: repairDir, logger: { warn() {} } })
+  const state = repairedStores.stats.get()
+  const view = buildStats(state, [])
+  check('a damaged v3 file loads with only its usable days', Object.keys(state.days).sort(), [today, '2026-10-02'].sort())
+  check('discarding damaged days leaves exact lifetime attempts and turns intact',
+    [view.requests, view.requestFailures, view.turns, view.failedTurns, view.recoveredTurns, view.grand.input, view.grand.output],
+    [10, 2, 8, 2, 1, 200, 130])
+
+  const copyFileSync = fs.copyFileSync
+  fs.copyFileSync = (source, ...args) => {
+    if (source === repairFile) throw Object.assign(new Error('fixture backup denied'), { code: 'EACCES' })
+    return copyFileSync(source, ...args)
+  }
+  try {
+    repairedStores.stats.flush()
+    check('a failed backup leaves the original file in place and keeps the repaired view in memory',
+      [fs.readFileSync(repairFile, 'utf8') === damagedBytes, repairedStores.stats.writeFailed, Object.keys(repairedStores.stats.get().days).length],
+      [true, true, 2])
+  } finally {
+    fs.copyFileSync = copyFileSync
+  }
+
+  recordUsage(repairedStores.stats, call({
+    accountRef, ok: false, output: 0, failure: { code: 'STREAM_CUT', status: 429, message: providerText }, upstreamCode: 'RATE_LIMIT',
+  }))
+  repairedStores.stats.flush()
+  const backups = () => fs.readdirSync(repairDir).filter(file => file.startsWith('stats.json.corrupt-'))
+  check('repair backs up the complete original before replacing it',
+    backups().map(file => fs.readFileSync(path.join(repairDir, file), 'utf8')), [damagedBytes])
+  if (process.platform !== 'win32' && backups().length === 1) {
+    check('the repair backup is private', fs.statSync(path.join(repairDir, backups()[0])).mode & 0o777, 0o600)
+  }
+  const repairedText = fs.readFileSync(repairFile, 'utf8')
+  const onDisk = JSON.parse(repairedText)
+  const accountRows = onDisk.days[today].accountModels
+  check('new usage is written to a repaired account without corrupt neighbors',
+    [Object.keys(accountRows), accountRows[accountKey].models[model].calls, accountRows[accountKey].models[model].failed],
+    [[accountKey], 1, 1])
+  check('the repair preserves historical failure samples and still classifies new failures',
+    [onDisk.samples.slice(0, 2), onDisk.samples.at(-1).code, onDisk.samples.at(-1).status, onDisk.samples.at(-1).upstreamCode],
+    [historicalSamples, 'STREAM_CUT', 429, 'RATE_LIMIT'])
+  check('later calls accumulate on top of retained lifetime history',
+    [onDisk.requests, onDisk.failedRequests, onDisk.models[model].output, onDisk.models[model].failed], [11, 3, 130, 3])
+  createRuntimeStores({ dataDir: repairDir, logger: { warn() {} } }).dispose()
+  check('a subsequent healthy boot keeps the repaired file and one backup',
+    [fs.readFileSync(repairFile, 'utf8') === repairedText, backups().length], [true, 1])
+} finally {
+  repairedStores?.dispose()
+  fs.rmSync(repairDir, { recursive: true, force: true })
+}
 
 // ── the file itself ──────────────────────────────────────────────────────────
 // A half-written store file is the one failure the plugin used to answer by
