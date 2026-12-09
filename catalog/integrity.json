@@ -159,8 +159,8 @@
     },
     {
       "path": "src/chan-relay.js",
-      "size": 14690,
-      "sha256": "2f985e8a2e9b9c4842a0dc1376f233a8a61ceaed5c28b6dd92c1a4db7ac6dbef"
+      "size": 14921,
+      "sha256": "fbaefbde8b99489317963ead093d7aea16f863df52e63cdde0c98bc39d74ce9b"
     },
     {
       "path": "src/channel.js",
@@ -224,8 +224,8 @@
     },
     {
       "path": "src/forward.js",
-      "size": 77466,
-      "sha256": "b629d77bead24383f52c1fd4738df3270c5571f3d9ac77e662940c6f507c382e"
+      "size": 77944,
+      "sha256": "57bf0cfaae0cea344cad7db4e6bdb68671cf0bdd50db61da3ce9589998000fde"
     },
     {
       "path": "src/gemini.js",
