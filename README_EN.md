@@ -19,9 +19,9 @@
 </div>
 
 <div align="center">
-  <img src="docs/images/qq-group-1070120658.jpg" alt="QR code for OFM技术交流[20] (QQ group: 1070120658)" width="220">
+  <img src="docs/images/qq-group-1073656316.jpg" alt="QR code for OFM技术交流[3群] (QQ group: 1073656316)" width="220">
   <br>
-  <b>QQ group: 1070120658 (OFM技术交流[20])</b>
+  <b>QQ group: 1073656316 (OFM技术交流[3群])</b>
   <br>
   Scan the QR code to join, discuss the plugin, report issues and share tips.
 </div>
