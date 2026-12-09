@@ -114,6 +114,25 @@ await checkAsync('an answer without a star count is treated as a failure, not as
   assert.equal(view.ok, true, 'the other repo still answered')
 })
 
+await checkAsync('null, empty and array counts are failures rather than a fake zero', async () => {
+  for (const malformed of [null, '', [], '  ']) {
+    const answers = { ...ANSWER, 'Ebony-Vinyl/EAC-Desktop': { ...ANSWER['Ebony-Vinyl/EAC-Desktop'], stargazers_count: malformed, forks_count: malformed } }
+    const { fetchImpl } = stubGitHub(answers)
+    const picks = createPickStats({ fetchImpl, now: () => 1_000 })
+    const desktop = (await picks.view()).repos.find(row => row.id === 'eac-desktop')
+    assert.equal(desktop.stars, undefined, `stars for ${JSON.stringify(malformed)}`)
+    assert.equal(desktop.forks, undefined, `forks for ${JSON.stringify(malformed)}`)
+    assert.equal(desktop.stale, true)
+  }
+  // A real zero is still a real count.
+  const zeroed = { ...ANSWER, 'Ebony-Vinyl/EAC-Desktop': { ...ANSWER['Ebony-Vinyl/EAC-Desktop'], stargazers_count: 0, forks_count: '0' } }
+  const { fetchImpl } = stubGitHub(zeroed)
+  const desktop = (await createPickStats({ fetchImpl, now: () => 1_000 }).view()).repos.find(row => row.id === 'eac-desktop')
+  assert.equal(desktop.stars, 0)
+  assert.equal(desktop.forks, 0)
+  assert.equal(desktop.stale, false)
+})
+
 await checkAsync('a rate-limit answer is a failure too', async () => {
   const { fetchImpl } = stubGitHub({ 'Ebony-Vinyl/EAC-Desktop': 403, 'Ebony-Vinyl/EAC-Pack': 403 })
   const picks = createPickStats({ fetchImpl, now: () => 1_000 })
