@@ -49,8 +49,13 @@ export const VIEW_WAIT_MS = 4_000
 const REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 
 function count(value) {
-  const number = Number(value)
-  return Number.isFinite(number) && number >= 0 ? Math.round(number) : undefined
+  // `Number(null)`, `Number('')` and `Number([])` are all zero. Accepting them
+  // published a made-up precise star count for a repository whose answer was
+  // malformed — the one outcome the module's fail-open rule excludes. Only a
+  // number or a non-blank numeric string is a count; a real zero still is one.
+  const number = typeof value === 'number' ? value
+    : typeof value === 'string' && value.trim() !== '' ? Number(value) : undefined
+  return number !== undefined && Number.isFinite(number) && number >= 0 ? Math.round(number) : undefined
 }
 
 function stamp(value) {
