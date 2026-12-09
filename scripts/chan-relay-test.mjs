@@ -316,6 +316,19 @@ response = await fetch(`http://127.0.0.1:${noKeyRelay.port}/v1/models`, { header
 check('a relay with no gateway credential fails closed (503), not open', response.status, 503)
 await noKeyRelay.close()
 
+// A key that was never generated (or was cleared by an edit) must not read as
+// "any key accepts": `keyMatches('', '')` is true, so this door leaked the
+// gateway's own credential to any caller that sent no credential at all.
+const openKeyRelay = await startChanRelay({
+  config: () => ({ enabled: true, host: '127.0.0.1', port: 0, lanKey: '', gatewayHost: '127.0.0.1', gatewayPort, gatewayKey: 'gw-secret' }),
+  log: () => {},
+})
+const seenBeforeOpenKey = seenRequests.length
+const withoutKey = await fetch(`http://127.0.0.1:${openKeyRelay.port}/v1/models`)
+check('a relay with no configured key refuses a caller that sends none', withoutKey.status, 401)
+check('and such a caller never reaches the gateway', seenRequests.length, seenBeforeOpenKey)
+await openKeyRelay.close()
+
 await relay.close()
 await new Promise(resolve => gateway.close(resolve))
 

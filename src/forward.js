@@ -110,6 +110,19 @@ export function keyMatches(presented, expected) {
   return crypto.timingSafeEqual(a, b)
 }
 
+/**
+ * Whether a relay may accept this caller.
+ *
+ * An unset key is not a key: `keyMatches('', '')` is `true` — the digest of
+ * nothing equals the digest of nothing — so a relay whose key was never
+ * generated (or was cleared by a hand edit) would accept a caller that presents
+ * no credential at all. Both doors into this process consult this one rule.
+ */
+export function lanKeyAccepted(presented, expected) {
+  if (typeof expected !== 'string' || expected === '') return false
+  return keyMatches(presented, expected)
+}
+
 function bearerOf(req) {
   const header = String(req.headers.authorization ?? '')
   if (header.toLowerCase().startsWith('bearer ')) return header.slice(7).trim()
@@ -703,8 +716,7 @@ async function serveCompletion(req, res, complete, endpoint, heartbeatMs, trace,
 }
 
 function authorized(req, key) {
-  if (typeof key !== 'string' || key === '') return false
-  return keyMatches(bearerOf(req), key)
+  return lanKeyAccepted(bearerOf(req), key)
 }
 
 function corsHeaders() {
