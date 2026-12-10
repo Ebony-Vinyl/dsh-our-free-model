@@ -20,6 +20,14 @@ input.on('close', () => { void stop() })
 process.once('SIGINT', stop)
 process.once('SIGTERM', stop)
 
+// Android 上父进程被系统回收时 stdin 可能不会及时关闭；父 PID 变为 1 表示已孤儿化。
+const initialPpid = process.ppid
+const parentWatchdog = setInterval(() => {
+  if (parentGone || closing || initialPpid <= 1) return
+  if (process.ppid === 1) void stop()
+}, 5000)
+parentWatchdog.unref?.()
+
 try {
   const args = process.argv.slice(2)
   const options = {}

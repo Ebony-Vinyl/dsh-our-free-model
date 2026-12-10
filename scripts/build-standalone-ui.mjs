@@ -2,13 +2,18 @@
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import { pathToFileURL, fileURLToPath } from 'node:url'
+import { i18nRuntime, translateBundle } from './lib/standalone-i18n.mjs'
 
 const require = createRequire(import.meta.url)
 const project = fileURLToPath(new URL('../packages/standalone/', import.meta.url))
 const { build } = await import(pathToFileURL(require.resolve('vite', { paths: [project] })).href)
 const result = await build({ configFile: `${project}/vite.config.mjs`, logLevel: 'warn' })
 const output = Array.isArray(result) ? result.flatMap(value => value.output) : result.output
-const files = new Map(output.map(file => [file.fileName, file.type === 'chunk' ? file.code : file.source]))
+const files = new Map(output.map(file => [file.fileName, file.type === 'chunk' ? translateBundle(file.code, file.fileName) : file.source]))
+files.set('i18n.js', i18nRuntime())
+const html = String(files.get('index.html') ?? '')
+if (!html.includes('/assets/app.js')) throw new Error('构建入口页面缺少 app.js')
+files.set('index.html', html.replace('<script type="module"', '<script src="/assets/i18n.js"></script>\n  <script type="module"'))
 const assets = [...files.keys()].filter(name => name !== 'index.html').sort()
 if (assets.some(name => !/^[\w-]+\.(js|css)$/.test(name))) throw new Error('构建产生了未支持的资源路径')
 files.set('assets.json', JSON.stringify(assets, null, 2) + '\n')

@@ -4761,7 +4761,8 @@
     "website": "https://ollama.com/",
     "local": true,
     "source": "fcc",
-    "baseUrlOverrideEnv": "OLLAMA_BASE_URL"
+    "baseUrlOverrideEnv": "OLLAMA_BASE_URL",
+    "modelsUrl": "http://localhost:11434/v1/models"
   },
   {
     "id": "github_copilot",

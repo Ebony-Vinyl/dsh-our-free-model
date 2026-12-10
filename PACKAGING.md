@@ -84,6 +84,58 @@ cargo test --manifest-path packages/desktop/src-tauri/Cargo.toml
 
 这些检查不能代替完整 NSIS 安装验收。对外发布前还需在没有系统 Node、使用新的用户数据目录的 Windows 环境安装，检查 WebView2、窗口按钮、托盘退出、重启和卸载；保留实际截图及结果。
 
+## Android 构建
+
+构建机需要：
+
+- Android SDK Platform 37（`android-37.0`）、Build Tools 36+、NDK 27 及对应的 `ANDROID_HOME`/`NDK_HOME`（生成的 Gradle 工程使用 `compileSdk`/`targetSdk` 37）。
+- Java 21+（OpenJDK 或 Oracle JDK）。
+- Rust Android 目标：`rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`。
+- Tauri CLI（根目录 `npm ci` 会安装 `@tauri-apps/cli`）。
+
+在仓库根目录执行：
+
+```bash
+npm ci
+npm --prefix packages/standalone ci
+node scripts/build-standalone-ui.mjs
+cd packages/desktop/src-tauri
+npx tauri android init --ci
+npx tauri icon icons/icon.png
+npx tauri android build --ci --apk --target aarch64
+```
+
+`tauri android init` 生成 `src-tauri/gen/android` Gradle 工程；`tauri icon` 会把桌面与移动端图标写入该工程及 `icons/` 目录。`tauri.android.conf.json` 只保存 Tauri 支持的 Android 配置项（例如 `minSdkVersion`），不再使用不受支持的 `bundle.android.icon`/`bundle.android.splash` 字段。
+
+Android 清单引用 `res/xml/network_security_config.xml`：release 构建保持 `usesCleartextTraffic=false`，只对回环地址 `127.0.0.1` 和 `localhost` 放行明文，供 WebView 连接本地管理服务；debug 构建额外允许局域网或模拟器上的明文开发服务器。
+
+Android 包内置 Android 兼容的 Node 运行时。`prepare-desktop.mjs` 在 `platform=android` 时调用 `prepare-android-node.mjs`，从 Termux 仓库下载固定版本的 `nodejs-lts 24.22.3` 及其共享库依赖，校验 SHA256 后把 `libnode.so` 和 `libc++_shared.so`、`libcares.so`、`libcrypto.so`、`libssl.so`、`libicu*.so`、`libsqlite3.so`、`libz.so` 放进 `gen/android/app/src/main/jniLibs/arm64-v8a/`。脚本同时把 `libcrypto.so.3` 等 soname 和 `/data/data/com.termux/files/usr/lib` RUNPATH 就地改为无版本名和 `$ORIGIN`，并复制 CA 证书与各软件包许可证到 `resources/service/`。下载缓存位于 `packages/desktop/src-tauri/.android-node-cache/`，不提交到 Git。
+
+`app/build.gradle.kts` 设置 `packaging.jniLibs.useLegacyPackaging = true`，让安装器把原生库解压到 `nativeLibraryDir`；Android 12 上从 APK 内直接执行原生库不可靠。应用首次启动时把嵌入 `libofm_desktop_lib.so` 的服务文件解压到 `app_data_dir`，从 `/proc/self/maps` 定位 `nativeLibraryDir`，以 `libnode.so` 启动服务，并设置 `LD_LIBRARY_PATH`、`SSL_CERT_FILE`、`HOME`、`TMPDIR`。服务 stderr 写入 `service.log`，启动失败时错误页会显示日志末尾，便于在设备上排查。`OFM_NODE_PATH` 仅保留给桌面端覆盖，Android 启动器不再需要它。
+
+Android 包因此明显变大（Node 与 ICU 数据约 90 MB，未压缩）。首次构建需要访问 `packages.termux.dev`；构建机需有 `dpkg-deb`，或 `ar` 与支持 xz 的 `tar` 作为回退。若设备仍因 SELinux/W^X 拒绝执行 `libnode.so`，错误页会显示 `无法启动内置 Node 服务：Permission denied`，此时需要改用进程内 `nodejs-mobile` 方案。
+
+Android 构建产物位于：
+
+```text
+packages/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+```
+
+`tauri android build --apk` 生成的是未签名 release APK，安装前需要签名（也可以按 Tauri 文档配置 `keystore.properties` 交给 Gradle 签名）。以调试密钥为例：
+
+```bash
+keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android \
+  -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+  -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+$ANDROID_HOME/build-tools/37.0.0/zipalign -p -f 4 \
+  app-universal-release-unsigned.apk app-aligned.apk
+$ANDROID_HOME/build-tools/37.0.0/apksigner sign \
+  --ks ~/.android/debug.keystore --ks-pass pass:android --key-pass pass:android \
+  --ks-key-alias androiddebugkey --out app-release.apk app-aligned.apk
+```
+
+`icons/android/res/` 保留了所有密度（mdpi、hdpi、xhdpi、xxhdpi、xxxhdpi）的启动图标与启动画面素材，供需要自定义原生启动画面时复制到生成的 Gradle 工程使用。
+
 ## 回退
 
 先从托盘退出桌面程序，再安装已验证的旧版完整安装包；用户数据目录保留。也可以恢复使用独立服务 CLI。不要为回退删除数据锁或强杀未知进程，先确认原服务已经停止。

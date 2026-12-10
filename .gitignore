@@ -40,6 +40,7 @@ stats.json
 packages/desktop/src-tauri/target/
 packages/desktop/src-tauri/resources/
 packages/desktop/src-tauri/.node-license-cache/
+packages/desktop/src-tauri/.android-node-cache/
 packages/desktop/node_modules/
 
 _audit/
