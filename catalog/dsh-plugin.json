@@ -13,7 +13,7 @@
   "license": "MIT",
   "source": {
     "repository": "https://github.com/Ebony-Vinyl/dsh-our-free-model",
-    "revision": "79a77432e3d52b0db6dea9bda0d933fb49d7dcf4"
+    "revision": "daf724e5fef25f6ceac5213e6ead0ce9c3e71d2d"
   },
   "x-ecosystem-packaging": {
     "adapterIsolation": "adapter/kernel.js is the only module that may import @deepseek-ai/*; enforced by scripts/catalog-test.mjs",
