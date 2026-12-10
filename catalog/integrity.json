@@ -129,8 +129,8 @@
     },
     {
       "path": "src/adapter.js",
-      "size": 68757,
-      "sha256": "c778811d9b9ccef5f58320f7b5353314f882f79662e2a63b6a61bd4d1ad948d1"
+      "size": 69934,
+      "sha256": "accb769e914f8250429054d9d9772fea6061283f65ed7ccdcc9b4550bfa81c6d"
     },
     {
       "path": "src/aggregate.js",
@@ -174,8 +174,8 @@
     },
     {
       "path": "src/core.js",
-      "size": 38782,
-      "sha256": "90236858aae91f6000981d9e726cf3f63cf144b27183d8b5056737447c0fc746"
+      "size": 39254,
+      "sha256": "f600bb75934990c36fd081b1e12eee5819063a9e963cc2a8fcfac211201180a0"
     },
     {
       "path": "src/disclaimer.js",
