@@ -196,7 +196,7 @@ import { JsonStore, SETTINGS_INITIAL, STATS_INITIAL, buildModelVisibility, migra
 import { STATE, detectEgress, probeCatalog } from "./probe.js";
 import { CODE, UpstreamError, getJson } from "./http.js";
 import { runModelTest, modelAvailability } from "./model-test.js";
-import { DEFAULT_LEVEL } from "./effort.js";
+import { DEFAULT_LEVEL, defaultEffortFor as defaultEffortFor2, hasDeclaredEffortMenu } from "./effort.js";
 import { fetchSealedListing } from "./eac.js";
 import { fetchKiloListing } from "./kilo.js";
 import { sessionForConversation } from "./upstream.js";
@@ -635,19 +635,26 @@ function createModelRuntime({
     return true;
   }
   const latestTests = /* @__PURE__ */ new Map();
-  async function testModel(id, effort = DEFAULT_LEVEL, { signal } = {}) {
+  function findTestEntry(id) {
+    const exact = catalog.find((candidate) => candidate.id === id);
+    if (exact !== void 0) return exact;
+    return catalog.find((candidate) => candidate.accountChannel === true && candidate.accountModelId === id);
+  }
+  async function testModel(id, effort, { signal } = {}) {
     if (disposed) throw new UpstreamError("Model runtime stopped", CODE.aborted);
     if (settings.get().enabled === false) throw new UpstreamError("Inference is paused", CODE.client);
-    const entry = catalog.find((candidate) => candidate.id === id);
+    const entry = findTestEntry(id);
     if (!entry) throw new UpstreamError('Unknown model "' + id + '"', CODE.client, { status: 404 });
+    const key = entry.id;
     const token = {};
-    latestTests.set(id, token);
+    latestTests.set(key, token);
     const generation = egressGeneration;
-    const selectedEffort = effort === void 0 || effort === "" ? DEFAULT_LEVEL : effort;
+    const requested = effort === "" ? void 0 : effort;
+    const selectedEffort = entry.accountChannel === true && hasDeclaredEffortMenu(entry) && !entry.efforts.includes(requested) ? defaultEffortFor2(entry) : requested === void 0 ? DEFAULT_LEVEL : requested;
     const linkedSignal = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
     const persist = (row) => {
-      if (disposed || linkedSignal.aborted || latestTests.get(id) !== token || generation !== egressGeneration) return false;
-      availability.edit((value) => ({ ...value, manualResults: { ...value.manualResults, [id]: row } }));
+      if (disposed || linkedSignal.aborted || latestTests.get(key) !== token || generation !== egressGeneration) return false;
+      availability.edit((value) => ({ ...value, manualResults: { ...value.manualResults, [key]: row } }));
       availability.flush();
       emitTopology();
       return !availability.writeFailed;
@@ -669,7 +676,7 @@ function createModelRuntime({
       if (error?.code !== CODE.aborted) persist({ state: STATE.unknown, source: "manual", at: Date.now(), detail: String(error?.message ?? error).slice(0, 200) });
       throw error;
     } finally {
-      if (latestTests.get(id) === token) latestTests.delete(id);
+      if (latestTests.get(key) === token) latestTests.delete(key);
     }
   }
   return {
