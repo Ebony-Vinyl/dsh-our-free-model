@@ -505,6 +505,46 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
     }
     console.log('ok  #681 probe: loomy has an adapter, the chain skips dead models, latency is reported')
   }
+
+  // ── #1159：探测分派表漏掉 minimax / raccoon ─────────────────────────────
+  //
+  // 两者都会写 `modelRateLimits`（grep 'updateModelRateLimit(' 可证），落 else 时
+  // 「测试」必然抛 `Unsupported probe adapter: <provider>`，「重测」也永远清不掉
+  // 标记。这是 #681 注释里记录的同型第 5 次。
+  {
+    const probe = await import('../vendor/channel-pack/src/account-probe.ts')
+    // Minimax speaks the Anthropic Messages wire, Raccoon the OpenAI chat one;
+    // each needs one well-formed content block to count as an answer.
+    const probeSse = (provider, text) => new Response(provider === 'minimax'
+      ? [
+        { type: 'message_start', message: { id: 'm', type: 'message', role: 'assistant', content: [], model: 'fixture', stop_reason: null } },
+        { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
+        { type: 'content_block_stop', index: 0 },
+        { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { input_tokens: 1, output_tokens: 1 } },
+        { type: 'message_stop' },
+      ].map(row => `event: ${row.type}\ndata: ${JSON.stringify(row)}\n\n`).join('')
+      : `data: ${JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)
+    for (const [provider, modelId] of [['minimax', 'fixture-minimax-model'], ['raccoon', 'fixture-raccoon-model']]) {
+      const id = `probe-${provider}-fixture`, ref = `PROBE_${provider.toUpperCase()}_FIXTURE`
+      creds.set(ref, { value: JSON.stringify({ access_token: 'probe-token', refresh_token: 'probe-refresh' }) })
+      await ctx.accountPool.addAccount({ id, provider, nickname: 'Probe fixture', credentialRef: ref, enabled: true, refreshable: false, createdAt: 1 })
+      const savedAudit = auditFetch
+      let reached = 0
+      try {
+        auditFetch = async () => { reached++; return probeSse(provider, '收到') }
+        const result = await probe.testAccount(ctx.accountPool, id, modelId, { timeoutMs: 1000 })
+        assert.equal(result.ok, true, `${provider} probe must reach its adapter: ${result.message ?? ''}`)
+        assert.equal(reached, 1, `${provider} sent exactly one probe request`)
+        assert.equal(/Unsupported probe adapter/.test(result.message ?? ''), false, `${provider} has an adapter branch`)
+      } finally {
+        auditFetch = savedAudit
+        await ctx.accountPool.removeAccount(id)
+        creds.delete(ref)
+      }
+    }
+    console.log('ok  #1159 probe: minimax and raccoon reach their adapters instead of falling through to Unsupported')
+  }
   // 目录 `efforts` 的键序不是强度序（`dfmodel` 实测是 high/max/low），
   // 官方客户端还会按强度稳定排序；这条回归保证下发给 DSH 的档位序也是强度序。
   {
