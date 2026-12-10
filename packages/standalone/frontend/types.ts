@@ -9,6 +9,7 @@ export interface VisibilityPolicy {
 
 export interface Model {
   id: string
+  testModelId?: string
   name: string
   channel: string
   routable: boolean
