@@ -1,6 +1,16 @@
 import path from 'node:path'
 import { openWorkbenchDownload } from './index.mjs'
 import { WorkbenchError, safe } from './errors.mjs'
+import { MAGPIE_RELEASE_KEY_ID, MAGPIE_RELEASE_KEY_SOURCE, PINNED_MAGPIE_RELEASE_PUBLIC_KEY_SPKI } from './source.mjs'
+
+/** The reviewed upstream release-signing anchor (see source.mjs). */
+const spkiToPem = derBase64 => {
+  const lines = derBase64.match(/.{1,64}/g) ?? []
+  return `-----BEGIN PUBLIC KEY-----\n${lines.join('\n')}\n-----END PUBLIC KEY-----\n`
+}
+export const PINNED_MAGPIE_TRUSTED_KEYS = Object.freeze([
+  Object.freeze({ id: MAGPIE_RELEASE_KEY_ID, publicKey: spkiToPem(PINNED_MAGPIE_RELEASE_PUBLIC_KEY_SPKI), source: MAGPIE_RELEASE_KEY_SOURCE }),
+])
 
 const fields = Object.freeze({
   check: ['action'], download: ['action', 'planId'], retry: ['action', 'planId'],
@@ -18,7 +28,19 @@ export function createOptionalWorkbench({ dataDir, logger, managerOptions = {} }
   const assertOpen = () => { if (closed) fail('MAGPIE_CLOSED') }
   const open = async () => {
     assertOpen()
-    opening ??= openWorkbenchDownload({ ...managerOptions, directory }).then(value => { manager = value; return value })
+    // The pinned upstream release anchor is the default trust source (#1168).
+    // An explicitly empty `trustedKeys: []` opts out entirely (tests and
+    // deployments that manage their own anchor); any other injected keys are
+    // appended to the pin rather than replacing it, so enable can verify
+    // official releases out of the box and a reviewed extra anchor can be
+    // added without code changes.
+    const injected = Array.isArray(managerOptions.trustedKeys) ? managerOptions.trustedKeys : []
+    const trustedKeys = injected.length === 0 && managerOptions.trustedKeys !== undefined ? [] : [...PINNED_MAGPIE_TRUSTED_KEYS, ...injected]
+    opening ??= openWorkbenchDownload({
+      ...managerOptions,
+      directory,
+      trustedKeys,
+    }).then(value => { manager = value; return value })
     const value = await opening
     assertOpen()
     return value

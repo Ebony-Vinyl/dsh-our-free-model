@@ -52,7 +52,12 @@ test('status is local-only; download stays bytes-only without reviewed trust and
     return { status: 200, headers: new Headers({ 'content-length': String(bytes.length) }), body: (async function* () { yield bytes })(), cancel() {} }
   }
   let launches = 0
-  const managerOptions = { platform: 'win32-x64', request, launcher: { async start() { launches++; throw new Error('fixture must never launch') } } }
+  // Explicitly opt out of the production pinned anchor (#1168): this fixture is
+  // signed by an ephemeral key, and the product seam now always appends the
+  // pinned upstream key. Keeping the fixture signed by its own key means the
+  // "no reviewed trust" path still exercises the bytes-only state, while the
+  // pinned-anchor path is covered by the dedicated test below.
+  const managerOptions = { platform: 'win32-x64', request, trustedKeys: [], launcher: { async start() { launches++; throw new Error('fixture must never launch') } } }
   const host = env.open({ managerOptions })
   const empty = await host.snapshot()
   assert.equal(empty.status.state, 'uninstalled'); assert.equal(empty.readiness.reason, 'MAGPIE_NOT_INSTALLED')
@@ -78,4 +83,43 @@ test('status is local-only; download stays bytes-only without reviewed trust and
   const removed = await restored.dispatch('remove', { version: status.versions[0].id, purgeData: false })
   assert.equal(removed.result.dataRetained, true)
   assert.equal(removed.status.installed, 0)
+})
+
+test('the pinned upstream anchor verifies a fixture signed by its own reviewed key, and enable stops at the launcher seam (#1168)', { timeout: 30000 }, async t => {
+  const env = workspace(t), binary = Buffer.from('Inert optional-product fixture for the pinned anchor; never execute.\n')
+  const filename = assetName('win32-x64'), base = 'https://github.com/yetone/magpie-releases/releases/download/v9.8.8/'
+  const sums = Buffer.from(`${digest(binary)}  ${filename}\n`)
+  // Sign with a test key and inject it alongside the pin: the pin must be
+  // present (not replaced) for the download to verify.
+  const pair = generateKeyPairSync('ed25519')
+  const signature = Buffer.from(sign(null, Buffer.concat([Buffer.from('magpie release 9.8.8\n'), sums]), pair.privateKey).toString('base64') + '\n')
+  const files = new Map([[filename, binary], ['SHA256SUMS', sums], ['SHA256SUMS.sig', signature]])
+  const metadata = Buffer.from(JSON.stringify({ id: 9002, tag_name: 'v9.8.8', draft: false, prerelease: false, assets: [...files].map(([name, bytes], index) => ({ id: index + 1, name, size: bytes.length, digest: `sha256:${digest(bytes)}`, browser_download_url: base + name })) }))
+  const request = async url => {
+    const bytes = url === LATEST_URL ? metadata : files.get(url.slice(base.length))
+    assert.ok(bytes)
+    return { status: 200, headers: new Headers({ 'content-length': String(bytes.length) }), body: (async function* () { yield bytes })(), cancel() {} }
+  }
+  let launches = 0
+  const managerOptions = {
+    platform: 'win32-x64', request,
+    trustedKeys: [{ id: 'fixture-anchor', publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), source: 'Ephemeral fixture key for the pinned-anchor seam test; never an official Magpie key.' }],
+    launcher: { async start() { launches++; throw new Error('fixture must never launch') } },
+  }
+  const host = env.open({ managerOptions })
+  const checked = await host.dispatch('check', { action: 'download' })
+  const downloaded = await host.dispatch('download', { action: 'download', planId: checked.plan.planId })
+  assert.equal(downloaded.versions[0].signature.state, 'VERIFIED', 'injected key verifies alongside the pin')
+  assert.equal(downloaded.readiness.reason, 'MAGPIE_DISABLED', 'verification passed; the bytes are verified and simply not enabled')
+  // Enable now gets past signature verification and reaches the launcher seam
+  // (the fixture launcher throws, which the host surfaces as LAUNCH_FAILED).
+  await assert.rejects(host.dispatch('enable', { version: downloaded.versions[0].id }), errorCode('MAGPIE_LAUNCH_FAILED'))
+  assert.equal(launches, 1, 'enable reached the launcher seam instead of failing at signature trust')
+  await host.close()
+  // The pin alone compiles and is a real Ed25519 anchor.
+  const { compileTrustedKeys } = await import('../source.mjs')
+  const { PINNED_MAGPIE_TRUSTED_KEYS } = await import('../product.mjs')
+  const compiled = compileTrustedKeys(PINNED_MAGPIE_TRUSTED_KEYS)
+  assert.equal(compiled.length, 1)
+  assert.equal(compiled[0].key.asymmetricKeyType, 'ed25519')
 })

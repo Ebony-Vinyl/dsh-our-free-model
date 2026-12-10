@@ -10071,6 +10071,9 @@ import { createHash as createHash9, createPublicKey, verify } from "node:crypto"
 var OFFICIAL_REPOSITORY = "https://github.com/yetone/magpie-releases";
 var LATEST_URL = "https://api.github.com/repos/yetone/magpie-releases/releases/latest";
 var SIGNATURE_SCHEME = "magpie-release-ed25519-v1";
+var PINNED_MAGPIE_RELEASE_PUBLIC_KEY_SPKI = "MCowBQYDK2VwAyEA3XuYQEohIRDF+zxGQry1iXGZ1cfKYFX3vsST6GSSbYQ=";
+var MAGPIE_RELEASE_KEY_ID = "yetone-magpie-releases-signing";
+var MAGPIE_RELEASE_KEY_SOURCE = "yetone/magpie internal/update/signed.go signingKey (studied revision 3bf298e70a5949c146d18a8f595ed89f5601b68f); upstream magpie-releases UPDATE_SIGNING_KEY public half";
 var SOURCE_NOTICE = Object.freeze({ name: "Magpie", author: "yetone", repository: OFFICIAL_REPOSITORY, sourceRepository: "https://github.com/yetone/magpie", license: "MIT", licenseVerification: "Pinned source license; downloaded official release dependency notices are not independently inventoried." });
 var SHA2 = /^[a-f0-9]{64}$/;
 var TAG = /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
@@ -10917,6 +10920,16 @@ var WorkbenchDownload = class {
 };
 
 // src/magpie/product.mjs
+var spkiToPem = (derBase64) => {
+  const lines2 = derBase64.match(/.{1,64}/g) ?? [];
+  return `-----BEGIN PUBLIC KEY-----
+${lines2.join("\n")}
+-----END PUBLIC KEY-----
+`;
+};
+var PINNED_MAGPIE_TRUSTED_KEYS = Object.freeze([
+  Object.freeze({ id: MAGPIE_RELEASE_KEY_ID, publicKey: spkiToPem(PINNED_MAGPIE_RELEASE_PUBLIC_KEY_SPKI), source: MAGPIE_RELEASE_KEY_SOURCE })
+]);
 var fields = Object.freeze({
   check: ["action"],
   download: ["action", "planId"],
@@ -10939,7 +10952,13 @@ function createOptionalWorkbench({ dataDir, logger, managerOptions = {} } = {}) 
   };
   const open6 = async () => {
     assertOpen();
-    opening ??= openWorkbenchDownload({ ...managerOptions, directory }).then((value2) => {
+    const injected = Array.isArray(managerOptions.trustedKeys) ? managerOptions.trustedKeys : [];
+    const trustedKeys = injected.length === 0 && managerOptions.trustedKeys !== void 0 ? [] : [...PINNED_MAGPIE_TRUSTED_KEYS, ...injected];
+    opening ??= openWorkbenchDownload({
+      ...managerOptions,
+      directory,
+      trustedKeys
+    }).then((value2) => {
       manager = value2;
       return value2;
     });
