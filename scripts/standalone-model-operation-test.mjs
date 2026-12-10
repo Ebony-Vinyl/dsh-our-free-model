@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { t } from '../packages/standalone/frontend/i18n.mjs'
+import { testModelIdFor } from '../packages/standalone/frontend/models-data.mjs'
 import vm from 'node:vm'
 
 // 执行组件实际的异步操作函数，模拟 Host 返回和状态更新，不复制业务逻辑。
@@ -17,7 +18,7 @@ function operation(host) {
   const pending = { current: undefined }
   const activeRef = { current: true }
   const context = {
-    host, pending, activeRef, AbortController, Error, t,
+    host, pending, activeRef, AbortController, Error, t, testModelIdFor,
     setTest: value => { state.test = typeof value === 'function' ? value(state.test) : value },
     setOperation: value => { state.operation = value },
     setError: value => { state.error = value },
@@ -50,8 +51,11 @@ export async function verifyModelOperation() {
   assert.equal(refreshed, false)
   assert.equal(testFailed.state.operation, undefined)
 
-  const succeeded = operation({ testModel: async () => result, refresh: async () => {} })
+  const modelIds = []
+  const succeeded = operation({ testModel: async id => { modelIds.push(id); return result }, refresh: async () => {} })
   await succeeded.run('test', model)
+  await succeeded.run('test', { ...model, testModelId: 'account:' + model.id })
+  assert.deepEqual(modelIds, [model.id, 'account:' + model.id])
   assert.equal(succeeded.state.test.state, 'success')
   assert.equal(succeeded.state.error, '')
 

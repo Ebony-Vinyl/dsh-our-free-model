@@ -321,6 +321,35 @@ try {
       assert.equal((await manage('/routing/remove', { id })).response.status, 200)
     }
   })
+  await check('management tests the account model under both ids and reports its measured availability', async () => {
+    const model = 'cline/cline-free/mimo-v2.6-flash'
+    const qualified = 'account:' + model
+    const listed = (await api('/v1/models')).value.data.find(row => row.id === model)
+    const defaultEffort = listed.reasoning.default
+    const otherEffort = listed.reasoning.efforts.find(level => level.id !== defaultEffort).id
+    const dispatched = () => requests.filter(row => row.pathname.endsWith('/chat/completions')
+      && row.body.model === 'cline-free/mimo-v2.6-flash')
+
+    const before = dispatched().length
+    const denied = await api('/api/management/models/test', { model }, { authorization: '' })
+    assert.equal(denied.response.status, 401)
+    assert.equal(dispatched().length, before)
+
+    for (const [id, effort, expected] of [[model, undefined, defaultEffort], [qualified, otherEffort, otherEffort]]) {
+      const tested = await api('/api/management/models/test', { model: id, effort })
+      assert.equal(tested.response.status, 200, JSON.stringify(tested.value))
+      assert.equal(tested.value.ok, true)
+      assert.equal(tested.value.model, qualified)
+      assert.equal(tested.value.effort, expected)
+      assert.equal(dispatched().at(-1).body.reasoning_effort, expected)
+    }
+    assert.equal(dispatched().length, before + 2)
+    const summary = (await api('/api/management/summary')).value
+    const measured = summary.catalog.find(row => row.id === model)
+    assert.equal(measured.testModelId, qualified)
+    assert.equal(measured.availability, 'available')
+    assert.equal(measured.availabilitySource, 'manual')
+  })
   await check('账号渠道与 Kilo 共用完整 ID 时精确匹配，并在账号离场后重算资格', async () => {
     const shared = 'loomy/fixture-free'
     const sibling = 'loomy/fixture:free'
@@ -342,6 +371,17 @@ try {
 
       const before = await view()
       assert.deepEqual(before.rows.filter(row => row.id === shared).map(row => row.channel).sort(), ['kilo', 'loomy'])
+      const accountRowBefore = before.rows.find(row => row.id === shared && row.channel === 'loomy')
+      const kiloRowBefore = before.rows.find(row => row.id === shared && row.channel === 'kilo')
+      assert.equal(accountRowBefore.testModelId, 'account:' + shared)
+      assert.equal(kiloRowBefore.testModelId, undefined)
+      const tested = await api('/api/management/models/test', { model: accountRowBefore.testModelId })
+      assert.equal(tested.response.status, 200, JSON.stringify(tested.value))
+      assert.equal(tested.value.ok, true)
+      assert.equal(tested.value.effort, 'high')
+      const afterTest = (await view()).rows.filter(row => row.id === shared)
+      assert.equal(afterTest.find(row => row.channel === 'loomy').availabilitySource, 'manual')
+      assert.notEqual(afterTest.find(row => row.channel === 'kilo').availabilitySource, 'manual')
       assert.equal(before.rows.find(row => row.id === sibling)?.channel, 'kilo')
       assert.ok(before.rows.every(row => row.hiddenByUser === false && row.hiddenIds.join() === ''))
       assert.equal(before.publicIds.filter(id => id === shared).length, 2)

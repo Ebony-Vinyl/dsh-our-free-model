@@ -17,13 +17,21 @@ const runtimes = []
 const crippled = {
   id: 'raccoon/sn-glm-5-3',
   name: 'GLM 5.3',
-  reasoning: { efforts: [{ id: 'on', name: 'On' }, { id: 'off', name: 'Off' }], openai_efforts: [] },
+  reasoning: { efforts: [{ id: 'on', name: 'On' }, { id: 'off', name: 'Off' }], default: 'off', openai_efforts: [] },
 }
 const plain = { id: 'qodercn/GLM-5.3-Flash', name: 'GLM 5.3 Flash' }
 const rows = [crippled, plain]
 
 const dispatched = []
-const setup = () => {
+const reply = (_request, emit) => {
+  emit({ type: 'block-start', index: 0, blockType: 'text' })
+  emit({ type: 'text-delta', index: 0, text: 'OK' })
+  emit({ type: 'block-end', index: 0, block: { type: 'text', text: 'OK' } })
+  emit({ type: 'usage', usage: { inputTokens: 7, outputTokens: 2 } })
+  emit({ type: 'finish', reason: { kind: 'stop' } })
+  return { ok: true }
+}
+const setup = (complete = reply) => {
   const store = createRuntimeStores({ dataDir: path.join(scratch, crypto.randomUUID()), logger })
   stores.push(store)
   const runtime = createModelRuntime({
@@ -32,12 +40,7 @@ const setup = () => {
       catalog: () => rows,
       complete(request, emit) {
         dispatched.push(request)
-        emit({ type: 'block-start', index: 0, blockType: 'text' })
-        emit({ type: 'text-delta', index: 0, text: 'OK' })
-        emit({ type: 'block-end', index: 0, block: { type: 'text', text: 'OK' } })
-        emit({ type: 'usage', usage: { inputTokens: 7, outputTokens: 2 } })
-        emit({ type: 'finish', reason: { kind: 'stop' } })
-        return { ok: true }
+        return complete(request, emit)
       },
     },
   })
@@ -59,6 +62,7 @@ try {
     assert.ok(entry, 'the bridge must project the channel row')
     assert.equal(entry.reasoning, true)
     assert.deepEqual(entry.efforts, ['on', 'off'], 'the menu lives in reasoning.efforts')
+    assert.equal(entry.effortDefault, 'off', 'the declared default can differ from the first level')
     const bare = fixture.runtime.catalog.find(row => row.id === 'account:qodercn/GLM-5.3-Flash')
     assert.equal(bare.reasoning, false, 'a row with no menu must not claim one')
     assert.equal(bare.efforts, undefined)
@@ -76,23 +80,23 @@ try {
   await check('a menu model is tested at its own default, not the free ladder default', async () => {
     dispatched.length = 0
     const result = await fixture.runtime.testModel('raccoon/sn-glm-5-3', undefined)
-    assert.equal(result.effort, 'on', 'the first declared level is the model default')
-    assert.equal(dispatched[0].reasoningEffort, 'on')
-    assert.match(dispatched[0].sessionId, /:on$/)
+    assert.equal(result.effort, 'off')
+    assert.equal(dispatched[0].reasoningEffort, 'off')
+    assert.match(dispatched[0].sessionId, /:off$/)
   })
 
   await check('a requested level the model declares is kept verbatim', async () => {
     dispatched.length = 0
-    const result = await fixture.runtime.testModel('raccoon/sn-glm-5-3', 'off')
-    assert.equal(result.effort, 'off')
-    assert.equal(dispatched[0].reasoningEffort, 'off')
+    const result = await fixture.runtime.testModel('raccoon/sn-glm-5-3', 'on')
+    assert.equal(result.effort, 'on')
+    assert.equal(dispatched[0].reasoningEffort, 'on')
   })
 
   await check('a level the model does not declare falls back instead of 400ing upstream', async () => {
     dispatched.length = 0
     const result = await fixture.runtime.testModel('raccoon/sn-glm-5-3', 'balanced')
-    assert.equal(result.effort, 'on')
-    assert.equal(dispatched[0].reasoningEffort, 'on')
+    assert.equal(result.effort, 'off')
+    assert.equal(dispatched[0].reasoningEffort, 'off')
   })
 
   await check('a model with no menu keeps the free ladder default', async () => {
@@ -106,18 +110,35 @@ try {
     await assert.rejects(fixture.runtime.testModel('raccoon/nope', undefined), error => error.status === 404)
   })
 
-  await check('one measurement is readable through either id spelling', async () => {
-    await fixture.runtime.testModel('raccoon/sn-glm-5-3', undefined)
-    const snapshot = fixture.store.availability.get()
-    assert.ok(snapshot.manualResults['raccoon/sn-glm-5-3'], 'the test persists under the id the console sent')
-    // The console reads the bare id; the core registers the same model as
-    // account:raccoon/sn-glm-5-3 and reads its availability under that id.
-    const card = modelAvailability('raccoon/sn-glm-5-3', snapshot, true)
-    assert.equal(card.availability, 'available')
-    assert.equal(card.availabilitySource, 'manual')
-    const core = modelAvailability('account:raccoon/sn-glm-5-3', snapshot, true)
-    assert.equal(core.availability, 'available', 'the core verdict follows the same measurement')
-    assert.equal(core.availabilitySource, 'manual')
+  await check('both request spellings share one measurement and the latest test wins', async () => {
+    const started = Promise.withResolvers()
+    const release = Promise.withResolvers()
+    const { store, runtime } = setup(async (request, emit) => {
+      if (request.reasoningEffort === 'on') {
+        started.resolve()
+        await release.promise
+      }
+      return reply(request, emit)
+    })
+    const older = runtime.testModel('raccoon/sn-glm-5-3', 'on')
+    let newer
+    try {
+      await Promise.race([started.promise, older])
+      newer = await runtime.testModel('account:raccoon/sn-glm-5-3', 'off')
+    } finally { release.resolve() }
+
+    assert.equal(newer.persisted, true)
+    assert.equal((await older).persisted, false, 'both spellings share the same race guard')
+    const snapshot = store.availability.get()
+    assert.deepEqual(Object.keys(snapshot.manualResults), ['account:raccoon/sn-glm-5-3'])
+    assert.equal(modelAvailability('account:raccoon/sn-glm-5-3', snapshot, true).availability, 'available')
+  })
+
+  await check('a bare model has its own verdict until the catalog resolves it to the account entry', async () => {
+    const snapshot = {
+      manualResults: { 'account:raccoon/sn-glm-5-3': { state: 'available', at: 10 } },
+    }
+    assert.equal(modelAvailability('raccoon/sn-glm-5-3', snapshot).availability, 'unknown')
   })
 } finally {
   for (const runtime of runtimes) runtime.dispose()

@@ -148,6 +148,7 @@ export function accountChannelCatalog(runtime) {
     const model = row.id.slice(slash + 1)
     if (slash < 1 || !model || !ACCOUNT_CHANNEL_PROVIDERS.includes(provider)) return []
     const efforts = declaredChannelEfforts(row)
+    const effortDefault = row.effortDefault ?? row.x_ofm_effort_default ?? row.reasoning?.default
     return [{
       id: `account:${row.id}`, name: typeof row.name === 'string' && row.name !== '' ? row.name : row.id,
       channel: provider, accountChannel: true, accountProvider: provider, accountModel: model, accountModelId: row.id,
@@ -157,6 +158,7 @@ export function accountChannelCatalog(runtime) {
       vision: row.vision === true || row.inputModalities?.includes('image') === true || row.input?.includes('image') === true,
       reasoning: row.reasoning === true || (row.reasoning !== null && typeof row.reasoning === 'object') || efforts.length > 0,
       ...efforts.length > 0 ? { efforts } : {},
+      ...efforts.includes(effortDefault) ? { effortDefault } : {},
     }]
   })
 }
@@ -189,6 +191,7 @@ export function createAccountChannelBridge(llm, onCatalogChanged = () => {}, acc
                 contextWindow: info?.context?.contextWindow,
                 maxOutput: info?.defaultMaxTokens,
                 efforts: info?.reasoning?.efforts?.map(level => typeof level === 'string' ? level : level.id),
+                effortDefault: info?.reasoning?.defaultEffort,
               }
             }))
           } catch { return [] } // A removed/unmounted provider contributes no rows.

@@ -8,7 +8,7 @@ import { JsonStore, SETTINGS_INITIAL, STATS_INITIAL, buildModelVisibility, migra
 import { STATE, detectEgress, probeCatalog } from '../probe.js'
 import { CODE, UpstreamError, getJson } from '../http.js'
 import { runModelTest, modelAvailability } from '../model-test.js'
-import { DEFAULT_LEVEL, defaultEffortFor } from '../effort.js'
+import { DEFAULT_LEVEL, defaultEffortFor, hasDeclaredEffortMenu } from '../effort.js'
 import { fetchSealedListing } from '../eac.js'
 import { fetchKiloListing } from '../kilo.js'
 import { sessionForConversation } from '../upstream.js'
@@ -558,32 +558,28 @@ export function createModelRuntime({
   function findTestEntry(id) {
     const exact = catalog.find(candidate => candidate.id === id)
     if (exact !== undefined) return exact
-    if (id.startsWith('account:')) return undefined
     return catalog.find(candidate => candidate.accountChannel === true
-      && (candidate.accountModelId === id || 'account:' + id === candidate.id))
+      && candidate.accountModelId === id)
   }
-  async function testModel(id, effort = DEFAULT_LEVEL, { signal } = {}) {
+  async function testModel(id, effort, { signal } = {}) {
     if (disposed) throw new UpstreamError('Model runtime stopped', CODE.aborted)
     if (settings.get().enabled === false) throw new UpstreamError('Inference is paused', CODE.client)
     const entry = findTestEntry(id)
     if (!entry) throw new UpstreamError('Unknown model "' + id + '"', CODE.client, { status: 404 })
+    const key = entry.id
     const token = {}
-    latestTests.set(id, token)
+    latestTests.set(key, token)
     const generation = egressGeneration
-    // A channel model declares its own menu (on/off, none..xhigh, ...), which
-    // does not contain the free ladder default: sending that id made the
-    // gateway reject the request outright. Keep the caller choice when the
-    // model accepts it, and otherwise fall back to the model own default.
-    const wanted = effort === undefined || effort === '' ? undefined : effort
-    const selectedEffort = wanted === undefined
+    // Account adapters validate the declared wire-level ids. Keep the
+    // existing ladder default for entries without an account menu.
+    const requested = effort === '' ? undefined : effort
+    const selectedEffort = entry.accountChannel === true && hasDeclaredEffortMenu(entry) && !entry.efforts.includes(requested)
       ? defaultEffortFor(entry)
-      : Array.isArray(entry.efforts) && entry.efforts.length > 0 && !entry.efforts.includes(wanted)
-        ? defaultEffortFor(entry) ?? wanted
-        : wanted
+      : requested === undefined ? DEFAULT_LEVEL : requested
     const linkedSignal = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal
     const persist = row => {
-      if (disposed || linkedSignal.aborted || latestTests.get(id) !== token || generation !== egressGeneration) return false
-      availability.edit(value => ({ ...value, manualResults: { ...value.manualResults, [id]: row } }))
+      if (disposed || linkedSignal.aborted || latestTests.get(key) !== token || generation !== egressGeneration) return false
+      availability.edit(value => ({ ...value, manualResults: { ...value.manualResults, [key]: row } }))
       availability.flush()
       emitTopology()
       return !availability.writeFailed
@@ -605,7 +601,7 @@ export function createModelRuntime({
       if (error?.code !== CODE.aborted) persist({ state: STATE.unknown, source: 'manual', at: Date.now(), detail: String(error?.message ?? error).slice(0, 200) })
       throw error
     } finally {
-      if (latestTests.get(id) === token) latestTests.delete(id)
+      if (latestTests.get(key) === token) latestTests.delete(key)
     }
   }
 
