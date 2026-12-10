@@ -466,6 +466,29 @@
         })
       }
 
+      /**
+       * Channel-level on/off (#1160): the whole provider, not one account.
+       *
+       * Off disables every model and every account (the backend does models
+       * first on purpose); on clears the model blacklist and re-enables the
+       * accounts. `status.closed` is the resulting state, so the reload after
+       * the call is what re-renders the Switch -- never an optimistic local
+       * flip, which would show "off" while the write is still in flight.
+       */
+      const toggleProvider = async () => {
+        if (busy !== '' || !rpc || status === undefined) return
+        const enable = status?.closed === true
+        setBusy('provider'); setNotice('')
+        try {
+          const value = await rpc('provider.setEnabled', { provider: channel.id, enabled: enable }, 90_000)
+          const models = Number(value?.models ?? 0)
+          const accounts = Number(value?.accounts ?? 0)
+          setNotice((enable ? t('chan.provider.opened') : t('chan.provider.closed'))
+            .replace('{models}', String(models)).replace('{accounts}', String(accounts)))
+          onChanged(); await loadAccounts(); await loadModels()
+        } catch (error) { onError(channel, error) } finally { setBusy('') }
+      }
+
       const claim = async () => {
         if (!creditCapability?.claim || busy !== '' || claimPending.current) return
         claimPending.current = true
@@ -520,7 +543,18 @@
             h('span', null, display.org)),
           h('span', { className: 'ofm_chanstate' },
             h('span', { className: `ofm_dot ${connected ? 'ok' : status?.closed === true ? 'err' : ''}` }),
-            stateText)),
+            stateText),
+          // Channel-level off switch (#1160). The backend already implements
+          // provider.setEnabled -- off disables every model AND every account,
+          // on clears the blacklist and re-enables them -- but the page had no
+          // control for it, so the only way to stop a channel was per-account.
+          // Same Switch the auto-check-in row uses; status.closed is its state.
+          h(Switch, {
+            checked: status?.closed !== true,
+            label: t('chan.providerSwitch'),
+            disabled: busy !== '' || !rpc || status === undefined,
+            onChange: () => void toggleProvider(),
+          })),
         h('p', { className: 'ofm_note' }, display.note),
         snapshotDate ? h('p', { className: 'ofm_note', 'data-model-catalog': 'static-snapshot' },
           t('chan.model.snapshot').replace('{date}', snapshotDate)) : null,
@@ -566,6 +600,13 @@
               onClick: () => chooseZcodeProvider('zai'),
             }, t('chan.zcode.zai'))) : null,
           h('button', { type: 'button', className: 'ofm_btn', disabled: busy !== '' || !rpc, 'aria-busy': busy === 'add' ? 'true' : undefined, onClick: startLogin }, busy === 'add' ? '…' : t('chan.act.add')),
+          // The same operation as the header Switch, also offered as a button
+          // for the closed state, where the card body is the only place users
+          // look for "turn it back on".
+          status?.closed === true ? h('button', {
+            type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc, 'aria-busy': busy === 'provider' ? 'true' : undefined,
+            onClick: () => void toggleProvider(),
+          }, busy === 'provider' ? '…' : t('chan.act.providerOn')) : null,
           accountsCount > 0 ? h('button', {
             type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc, 'aria-busy': busy === 'refreshAll' ? 'true' : undefined,
             onClick: () => accountAction('refreshAll', '', async () => {
