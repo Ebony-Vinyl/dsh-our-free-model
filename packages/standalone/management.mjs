@@ -914,7 +914,10 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       const abort = () => controller.abort()
       res.once('close', abort)
       try {
-        const result = await runtime.testModel(body.model, undefined, { signal: controller.signal })
+        // The page picks a level from this model's own menu; dropping it made
+        // every channel model test at the free ladder default instead.
+        const effort = typeof body.effort === 'string' && body.effort !== '' ? body.effort : undefined
+        const result = await runtime.testModel(body.model, effort, { signal: controller.signal })
         if (!controller.signal.aborted) json(res, 200, result)
       } catch (error) {
         if (!controller.signal.aborted) throw fail(error.status === 404 ? 404 : error.code === 'TIMEOUT' ? 504 : 502, String(error.message ?? msg(req, '模型测试失败', 'Model test failed')))

@@ -8,7 +8,7 @@ import { JsonStore, SETTINGS_INITIAL, STATS_INITIAL, buildModelVisibility, migra
 import { STATE, detectEgress, probeCatalog } from '../probe.js'
 import { CODE, UpstreamError, getJson } from '../http.js'
 import { runModelTest, modelAvailability } from '../model-test.js'
-import { DEFAULT_LEVEL } from '../effort.js'
+import { DEFAULT_LEVEL, defaultEffortFor } from '../effort.js'
 import { fetchSealedListing } from '../eac.js'
 import { fetchKiloListing } from '../kilo.js'
 import { sessionForConversation } from '../upstream.js'
@@ -547,15 +547,39 @@ export function createModelRuntime({
   }
 
   const latestTests = new Map()
+  /**
+   * The catalog row a management test names.
+   *
+   * The console lists a channel model under its bare id, because that is the id
+   * the OpenAI surface serves, while the core catalog stores the same model under
+   * its source-qualified bridge id. Matching one spelling only turned every
+   * channel card test into a 404.
+   */
+  function findTestEntry(id) {
+    const exact = catalog.find(candidate => candidate.id === id)
+    if (exact !== undefined) return exact
+    if (id.startsWith('account:')) return undefined
+    return catalog.find(candidate => candidate.accountChannel === true
+      && (candidate.accountModelId === id || 'account:' + id === candidate.id))
+  }
   async function testModel(id, effort = DEFAULT_LEVEL, { signal } = {}) {
     if (disposed) throw new UpstreamError('Model runtime stopped', CODE.aborted)
     if (settings.get().enabled === false) throw new UpstreamError('Inference is paused', CODE.client)
-    const entry = catalog.find(candidate => candidate.id === id)
+    const entry = findTestEntry(id)
     if (!entry) throw new UpstreamError('Unknown model "' + id + '"', CODE.client, { status: 404 })
     const token = {}
     latestTests.set(id, token)
     const generation = egressGeneration
-    const selectedEffort = effort === undefined || effort === '' ? DEFAULT_LEVEL : effort
+    // A channel model declares its own menu (on/off, none..xhigh, ...), which
+    // does not contain the free ladder default: sending that id made the
+    // gateway reject the request outright. Keep the caller choice when the
+    // model accepts it, and otherwise fall back to the model own default.
+    const wanted = effort === undefined || effort === '' ? undefined : effort
+    const selectedEffort = wanted === undefined
+      ? defaultEffortFor(entry)
+      : Array.isArray(entry.efforts) && entry.efforts.length > 0 && !entry.efforts.includes(wanted)
+        ? defaultEffortFor(entry) ?? wanted
+        : wanted
     const linkedSignal = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal
     const persist = row => {
       if (disposed || linkedSignal.aborted || latestTests.get(id) !== token || generation !== egressGeneration) return false

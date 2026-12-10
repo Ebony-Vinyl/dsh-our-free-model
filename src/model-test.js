@@ -98,6 +98,19 @@ export async function runModelTest(createStream, { signal, timeoutMs = MODEL_TES
 }
 
 /**
+ * Every key one model may be recorded under.
+ *
+ * The console serves a channel model by its bare id while the core catalog
+ * stores the same model under the source-qualified bridge id, and the test
+ * persists under the catalog id. Reading only the caller spelling made a
+ * successful channel test leave the card on unknown.
+ */
+function recordedIds(id) {
+  const bare = id.startsWith('account:') ? id.slice('account:'.length) : id
+  return bare === id ? [id, 'account:' + id] : [id, bare]
+}
+
+/**
  * Keep manual samples apart from the automatic round so an older probe cannot erase them.
  *
  * `options.bunAvailable` lets a caller pin the transport verdict. Without it the
@@ -106,8 +119,10 @@ export async function runModelTest(createStream, { signal, timeoutMs = MODEL_TES
  */
 export function modelAvailability(id, snapshot, listed = false, { bunAvailable } = {}) {
   // 旧出口的测量仍保留在磁盘，但不再作为当前出口的可用性判定。
-  const probeRow = listed ? undefined : snapshot?.results?.[id]
-  const manualRow = snapshot?.manualResults?.[id]
+  const recorded = recordedIds(id)
+  const read = table => recorded.map(key => snapshot?.[table]?.[key]).find(row => row !== undefined)
+  const probeRow = listed ? undefined : read('results')
+  const manualRow = read('manualResults')
   const probe = probeRow?.stale === true ? undefined : probeRow
   const manual = manualRow?.stale === true ? undefined : manualRow
   // Compare a probe's request time with the completed manual measurement, so
