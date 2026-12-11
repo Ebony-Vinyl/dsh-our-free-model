@@ -745,6 +745,11 @@ window.__ModuleLoader__.load({
         'chan.model.freeOnly': '开启免费，关闭收费',
         'chan.model.freeOnlyHint': '在对话模型选择中开启标有免费额度的模型，关闭已知收费模型，保留计费未知模型的原有设置',
         'chan.model.enabledCount': '已开启 {enabled}/{total}',
+        'chan.model.maxContext': '更大上下文（Max）',
+        'chan.model.maxContextHint': '仅远端标记支持 Max 的模型可使用最多 100 万 token。开启后会大幅推迟上下文压缩，长对话每轮会发送更多 token，积分消耗也会明显增加。',
+        'chan.model.maxContextEnv': '当前设置由环境变量 DSH_TRAE_MAX_MODE 控制。',
+        'chan.model.maxContextReadFailed': '无法读取 Max 设置。请重新打开模型设置后重试。',
+        'chan.model.maxContextWriteFailed': '无法保存 Max 设置。请重试。',
         'chan.model.allScope': '仅操作当前渠道的全部模型',
         'chan.model.snapshot': '模型来源：静态目录快照（{date}）。模型、倍率及免费状态可能已过期，仅供参考，不代表当前价格或实际扣费。',
         'chan.model.refreshUnavailable': '远端目录刷新暂不可用：尚无已验证且获授权的目录请求契约。刷新账号、余额或签到不会更新此快照。请在 Qoder 官方客户端核对当前模型和价格。',
@@ -1892,6 +1897,11 @@ window.__ModuleLoader__.load({
         'chan.model.freeOnly': 'Show free, hide paid',
         'chan.model.freeOnlyHint': 'Show models marked as having a free quota in the chat model picker. Hide confirmed paid models and preserve the settings for models with unknown pricing.',
         'chan.model.enabledCount': 'Shown {enabled}/{total}',
+        'chan.model.maxContext': 'Larger context (Max)',
+        'chan.model.maxContextHint': 'Only models marked as Max-capable by TRAE can use up to 1 million tokens. Max delays context compression and substantially increases token and credit use per turn in long conversations.',
+        'chan.model.maxContextEnv': 'The DSH_TRAE_MAX_MODE environment variable controls this setting.',
+        'chan.model.maxContextReadFailed': 'Could not load the Max setting. Reopen model settings to try again.',
+        'chan.model.maxContextWriteFailed': 'Could not save the Max setting. Try again.',
         'chan.model.allScope': 'Apply to all models in this channel only',
         'chan.model.snapshot': 'Model source: static catalog snapshot ({date}). Models, multipliers and free status may be outdated; reference only, not current prices or actual charges.',
         'chan.model.refreshUnavailable': 'Remote catalog refresh is unavailable: a verified, authorized catalog request contract is missing. Refreshing accounts, balances or check-in does not update this snapshot. Check current models and prices in the official Qoder client.',
@@ -3039,6 +3049,11 @@ window.__ModuleLoader__.load({
         'chan.model.freeOnly': 'Показать бесплатные, скрыть платные',
         'chan.model.freeOnlyHint': 'Показать в списке моделей чата модели с бесплатной квотой, скрыть модели с подтверждённой платной тарификацией и сохранить настройки моделей с неизвестной стоимостью.',
         'chan.model.enabledCount': 'Показано {enabled}/{total}',
+        'chan.model.maxContext': 'Увеличенный контекст (Max)',
+        'chan.model.maxContextHint': 'До 1 млн токенов доступно только для моделей, у которых TRAE указал поддержку Max. Режим откладывает сжатие контекста и заметно увеличивает расход токенов и кредитов за ход в длинных диалогах.',
+        'chan.model.maxContextEnv': 'Эта настройка управляется переменной среды DSH_TRAE_MAX_MODE.',
+        'chan.model.maxContextReadFailed': 'Не удалось загрузить настройку Max. Откройте настройки моделей заново.',
+        'chan.model.maxContextWriteFailed': 'Не удалось сохранить настройку Max. Повторите попытку.',
         'chan.model.allScope': 'Применить ко всем моделям этого канала',
         'chan.model.snapshot': 'Источник моделей: статический снимок каталога ({date}). Модели, множители и бесплатный статус могли устареть — это справка, а не текущие цены и не фактические списания.',
         'chan.model.refreshUnavailable': 'Удалённое обновление каталога недоступно: нет проверенного и разрешённого контракта запроса каталога. Обновление аккаунтов, балансов и отметок этот снимок не меняет. Актуальные модели и цены смотрите в официальном клиенте Qoder.',
@@ -8395,6 +8410,56 @@ window.__ModuleLoader__.load({
       return ago(entry.expiresAt, t.locale)
     }
 
+    function TraeMaxContextControl({ rpc, t, disabled }) {
+      const [preference, setPreference] = useState(null)
+      const [saving, setSaving] = useState(false)
+      const [failure, setFailure] = useState('')
+      const current = useRef(null)
+      const accept = value => {
+        if (typeof value?.on !== 'boolean' || typeof value.overriddenByEnv !== 'boolean') throw new Error('bad-answer')
+        setPreference(value)
+      }
+
+      useEffect(() => {
+        const owner = { rpc, pending: false }
+        current.current = owner
+        setPreference(null); setSaving(false); setFailure('')
+        if (rpc) {
+          void rpc('model.getMaxContext', { provider: 'trae' }).then(value => {
+            if (current.current === owner) accept(value)
+          }).catch(() => {
+            if (current.current === owner) setFailure('read')
+          })
+        }
+        return () => { current.current = null }
+      }, [rpc])
+
+      const unavailable = disabled || !rpc || current.current?.rpc !== rpc || !preference || preference.overriddenByEnv
+      const toggle = async () => {
+        const owner = current.current
+        if (unavailable || owner?.rpc !== rpc || owner.pending) return
+        const next = !preference.on
+        owner.pending = true
+        setPreference({ ...preference, on: next }); setSaving(true); setFailure('')
+        try {
+          const value = await rpc('model.setMaxContext', { provider: 'trae', on: next })
+          if (current.current === owner) accept(value)
+        } catch {
+          if (current.current === owner) { setPreference(preference); setFailure('write') }
+        } finally {
+          owner.pending = false
+          if (current.current === owner) setSaving(false)
+        }
+      }
+
+      return h('div', null,
+        h(Switch, { checked: preference?.on === true, disabled: unavailable || saving, label: t('chan.model.maxContext'), onChange: toggle }),
+        h('p', { className: 'ofm_note' }, t('chan.model.maxContextHint')),
+        preference?.overriddenByEnv ? h('p', { className: 'ofm_note' }, t('chan.model.maxContextEnv')) : null,
+        failure ? h('p', { className: 'ofm_note', role: 'alert' },
+          failure === 'read' ? t('chan.model.maxContextReadFailed') : t('chan.model.maxContextWriteFailed')) : null)
+    }
+
     function ChannelCard(props) {
       const { channel, status, rpc, t, onError, onChanged, compact = false, pending = false } = props
       const display = channelDisplay(channel, t)
@@ -8981,6 +9046,7 @@ window.__ModuleLoader__.load({
                     }, t('chan.act.delete'))))
               }))) : null,
         open === 'models' ? h('div', { className: 'ofm_chanfold' },
+          channel.id === 'trae' ? h(TraeMaxContextControl, { rpc, t, disabled: busy !== '' }) : null,
           snapshotDate ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable'))
             : liveCatalog ? h('p', { className: 'ofm_note', role: 'status', 'data-model-catalog': 'live' }, t('chan.model.liveNote'))
               : null,

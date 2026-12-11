@@ -38,6 +38,7 @@ import { createTokenLedgerStore } from './token-ledger-store.js'
 import { LOBSTERAI } from './lobsterai-product.js'
 import { QODER, QODER_CN } from './qoder-product.js'
 import { TRAE } from './trae-product.js'
+import { readTraeMaxContext } from './trae-max-context.js'
 import { CLINE } from './cline-product.js'
 import { configureDeadModelStore, withDeadModelPruning } from './dead-model-store.js'
 import type { LobsteraiCredential } from './lobsterai.js'
@@ -610,7 +611,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     // 图片缩放桥接，与其他按体积设限的渠道一致（#1055）。
     readImageRequest: makeReadImageRequest(ctx),
     accountPool: pool,
-    product: TRAE,
+    product: { ...TRAE, get maxMode() { return readTraeMaxContext(ctx).on } },
   })
 
   // ===== Cline（Cline 桌面端 / Cline API）服务 =====

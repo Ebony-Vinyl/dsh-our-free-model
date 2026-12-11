@@ -166,29 +166,45 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
       assert.equal(refreshes, 0)
       assert.equal(rotations, 0)
     }
-    for (const maxMode of [false, true]) {
-      let sent
-      const model = { id: 'fixture', name: 'fixture', contextWindow: 1_000_000, maxContextWindow: 1_000_000, maxMode: true, maxModeOutputTokens: 384000, maxOutputTokens: 64000 }
+    for (const { maxMode, supportsMax, dev, max, expected, strategy } of [
+      { maxMode: false, supportsMax: true, dev: 1_000_000, max: 1_000_000, expected: 200_000 },
+      { maxMode: false, supportsMax: true, dev: 128_000, max: 1_000_000, expected: 128_000 },
+      { maxMode: true, dev: 1_000_000, max: 1_000_000, expected: 200_000 },
+      { maxMode: true, supportsMax: true, dev: 200_000, max: 1_000_000, expected: 1_000_000, strategy: 'max' },
+      { maxMode: true, supportsMax: true, dev: 200_000, max: 400_000, expected: 400_000, strategy: 'max' },
+      { maxMode: true, supportsMax: true, dev: 200_000, max: 2_000_000, expected: 1_000_000, strategy: 'max' },
+    ]) {
+      let wire
+      const model = { id: 'fixture', name: 'fixture', function: 'solo_agent', contextWindow: dev, maxContextWindow: max, maxMode: supportsMax, maxModeOutputTokens: 384000, maxOutputTokens: 64000 }
       const trae = new TraeAdapter({ credentialRef: 'FIXTURE', product: { ...TRAE, maxMode },
         resolveCredential: async () => ({ access_token: 'fixture', machine_id: 'fixture', device_id: 'fixture', uid: 'fixture', refresh_token: '' }), refresh: async () => {}, fetchRemoteModels: async () => [model],
-        fetchImpl: async (_url, init) => { sent = JSON.parse(init.body); return new Response('event: done\ndata: {"finish_reason":"stop"}\n\n') },
+        fetchImpl: async (_url, init) => { wire = init.body; return new Response('event: done\ndata: {"finish_reason":"stop"}\n\n') },
       })
       const resolved = await trae.resolveModel('trae', 'fixture')
-      assert.equal(resolved.context.contextWindow, 200000)
+      assert.deepEqual(resolved.context, { contextWindow: expected })
       assert.equal(resolved.defaultMaxTokens, 32000)
       await collect(trae.stream({ provider: 'trae', model: 'fixture', messages: [text('user', 'hello')], maxTokens: 500 }))
-      assert.equal(sent.context_window_size, 200000)
+      const sent = JSON.parse(wire)
+      assert.equal(sent.context_window_size, expected)
       assert.equal(sent.max_tokens, 500)
       assert.equal(sent.prompt_max_tokens + sent.max_tokens, sent.context_window_size)
+      assert.equal(sent.model_selection_strategy, strategy)
+      assert.equal(sent.model_auto_selection?.strategy, strategy)
+      assert.equal(sent.mode_type, strategy === 'max' ? 1 : undefined)
+      if (strategy === undefined) {
+        // 固定 1548269 上普通请求的完整 SOLO JSON（包括 Dev 声明超过 200K 的情况）。
+        assert.equal(wire, '{"model":"fixture","messages":[{"role":"user","content":[{"type":"text","text":"hello"}]}],'
+          + `"stream":true,"max_tokens":500,"context_window_size":${expected},"prompt_max_tokens":${expected - 500},"function":"solo_agent","config_name":"fixture"}`)
+      }
     }
     const maxFields = traeMaxModeFields(1_000_000, 384000)
-    assert.equal(maxFields.context_window_size, 200000)
-    assert.equal(maxFields.prompt_max_tokens, 168000)
+    assert.equal(maxFields.context_window_size, 1_000_000)
+    assert.equal(maxFields.prompt_max_tokens, 968000)
     assert.equal(maxFields.max_tokens, 32000)
     const narrowFields = traeMaxModeFields(16000, 384000)
     assert.equal(narrowFields.prompt_max_tokens + narrowFields.max_tokens, 16000)
     assert.equal(narrowFields.max_tokens, 16000)
-    console.log('ok  #1055: TRAE embedded 413/EntryTooBig never rotate; 200K budgets reach metadata and wire')
+    console.log('ok  TRAE: default Dev declarations and complete wire unchanged, eligible Max only up to 1M, embedded 413 still terminal')
 
     // #1055: TRAE projects request images like the other body-limited lanes,
     // through the mounted bridge down to the fetched body.

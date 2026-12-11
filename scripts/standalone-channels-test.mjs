@@ -252,6 +252,21 @@ try {
     assert.equal(fs.existsSync(path.join(dshHome, 'channel-pack')), false)
     assert.equal((await api('/api/management/eac/status')).value.local, false)
   })
+  await check('TRAE Max 使用独立渠道数据目录，设置立即可读', async () => {
+    const file = path.join(dataDir, 'channel-pack/trae-max-context.json')
+    const hostFile = path.join(dshHome, 'channel-pack/trae-max-context.json')
+    const provider = { provider: 'trae' }
+    const get = () => rpc('model.getMaxContext', provider)
+    const set = on => rpc('model.setMaxContext', { ...provider, on })
+    assert.deepEqual(await get(), { on: false, overriddenByEnv: false })
+    assert.equal(fs.existsSync(file), false)
+    assert.deepEqual(await set(true), { on: true, overriddenByEnv: false })
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { on: true })
+    assert.equal(fs.existsSync(hostFile), false)
+    assert.deepEqual(await get(), { on: true, overriddenByEnv: false })
+    assert.deepEqual(await set(false), { on: false, overriddenByEnv: false })
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { on: false })
+  })
   await check('OAuth 全部失效公开 needsReauth 且退出路由，部分可用恢复路由 (#716)', async () => {
     const read = async () => {
       await service.channels.refresh()
