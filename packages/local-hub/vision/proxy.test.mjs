@@ -1,12 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deflateSync } from 'node:zlib'
 import { createVisionProxy } from './proxy.mjs'
+import { png } from './test-image.mjs'
 
-// Header-valid deterministic fixture; backend is a fake and no decoder runs.
-const header = Buffer.alloc(13); header.writeUInt32BE(1); header.writeUInt32BE(1, 4); header[8] = 8; header[9] = 6
-const chunk = (name, value) => { const bytes = Buffer.alloc(value.length + 12); bytes.writeUInt32BE(value.length); bytes.write(name, 4); value.copy(bytes, 8); return bytes }
-const image = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(Buffer.from([0, 255, 0, 0, 255]))), chunk('IEND', Buffer.alloc(0))]).toString('base64')
+const image = png().toString('base64')
 const dataUrl = `data:image/png;base64,${image}`
 
 test('OpenAI and Responses proxy preserve text/tools, opt in only, cache and error visibly', async () => {

@@ -2,19 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { deflateSync } from 'node:zlib'
 import { createEyesServer } from './index.mjs'
 import { mcpClient, payload } from '../tests/client.mjs'
 import { sandbox } from '../../agents/tests/sandbox.mjs'
 import { inspectImage } from '../../vision/images.mjs'
-
-// Small valid RGBA PNG synthesized locally; no downloaded image fixtures.
-function crc32(bytes) { let crc = 0xffffffff; for (const value of bytes) { crc ^= value; for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0) }; return (crc ^ 0xffffffff) >>> 0 }
-function chunk(type, bytes) { const output = Buffer.alloc(bytes.length + 12); output.writeUInt32BE(bytes.length); output.write(type, 4); bytes.copy(output, 8); output.writeUInt32BE(crc32(output.subarray(4, -4)), output.length - 4); return output }
-export function png() {
-  const header = Buffer.alloc(13); header.writeUInt32BE(1); header.writeUInt32BE(1, 4); header[8] = 8; header[9] = 6
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('tEXt', Buffer.from('Author\0private-metadata')), chunk('IDAT', deflateSync(Buffer.from([0, 255, 0, 0, 255]))), chunk('IEND', Buffer.alloc(0))])
-}
+import { png } from '../../vision/test-image.mjs'
 test('eyes via MCP: consent, cache by image/question/scope, bounded data, paths and NOT_READY', async t => {
   const { home, root } = await sandbox('eyes'); await fs.mkdir(home)
   const file = path.join(home, 'image.png'); await fs.writeFile(file, png())

@@ -42,7 +42,7 @@ export function configRoots({ platform = process.platform, home, sandboxHome, en
 
 export function locateAgent(agentId, options) {
   const r = configRoots(options), { p, home } = r
-  if (agentId === 'claude') return { mcp: p.join(home, '.claude.json'), hooks: p.join(r.claude, 'settings.json'), instructions: p.join(r.claude, 'CLAUDE.md') }
+  if (agentId === 'claude') return { mcp: p.join(!options.sandboxHome && options.env?.CLAUDE_CONFIG_DIR ? r.claude : home, '.claude.json'), hooks: p.join(r.claude, 'settings.json'), instructions: p.join(r.claude, 'CLAUDE.md') }
   if (agentId === 'codex' || agentId === 'codex-desktop') return { mcp: p.join(r.codex, 'config.toml'), hooks: p.join(r.codex, 'hooks.json'), instructions: p.join(r.codex, 'AGENTS.md') }
   if (agentId === 'gemini') return { mcp: p.join(r.gemini, 'settings.json'), hooks: p.join(r.gemini, 'settings.json'), instructions: p.join(r.gemini, 'GEMINI.md') }
   if (agentId === 'claude-desktop') return options.platform === 'win32'

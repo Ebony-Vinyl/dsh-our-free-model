@@ -43,6 +43,7 @@ function authorizedOperation(op, current, priorOwned = false) {
   if (selection && op.value !== 'ofm_local_hub') fail('CONFIG_INVALID_PATCH')
   if (notify && (!Array.isArray(op.value) || op.value.length < 2 || op.value.some(item => typeof item !== 'string' || /[\0\r\n]/.test(item)) || !path.isAbsolute(op.value[0]))) fail('CONFIG_INVALID_PATCH')
   if (hook && (!op.value || typeof op.value !== 'object' || Object.keys(op.value).some(key => key !== 'hooks') || !Array.isArray(op.value.hooks) || op.value.hooks.some(item => item.type !== 'command' || typeof item.command !== 'string' || !/^.*ofm.*$/i.test(item.command)))) fail('CONFIG_INVALID_PATCH')
+  if (current.exists && ownedMcp && !priorOwned) fail('CONFIG_OWNERSHIP_CONFLICT')
   if (current.exists && op.kind !== 'append' && !priorOwned && !(op.allowOriginal && !ownedMcp) && !equal(current.value, op.value)) fail('CONFIG_OWNERSHIP_CONFLICT')
 }
 
@@ -106,6 +107,7 @@ export async function createConfigWriter({ journalDir, allowedRoots, allowedPath
       if (journal.state !== 'applied') continue
       for (const target of journal.targets ?? []) if (target.path === checked) for (const record of target.records ?? []) {
         if (record.path && equal(atPath(parsed, record.path).value, record.after)) owned.push(record.path)
+        if (format === 'markdown' && record.kind === 'instruction' && markdownBlock(text)?.value === record.after) owned.push(['instruction'])
       }
     }
     verifiedOwnership.set(result, owned)
@@ -122,6 +124,7 @@ export async function createConfigWriter({ journalDir, allowedRoots, allowedPath
     if (snapshot.format === 'markdown') {
       if (operations.length !== 1 || operations[0].kind !== 'instruction' || typeof operations[0].text !== 'string' || operations[0].text.length > 4000 || /<!--|\0/.test(operations[0].text)) fail('CONFIG_INVALID_PATCH')
       const prior = markdownBlock(text), nl = text.includes('\r\n') ? '\r\n' : '\n'
+      if (prior && !verifiedOwnership.get(snapshot)?.some(keys => equal(keys, ['instruction']))) fail('CONFIG_OWNERSHIP_CONFLICT')
       const nextBlock = `${blockBegin}${nl}${operations[0].text}${nl}${blockEnd}`
       const prefix = prior ? '' : text && !text.endsWith('\n') ? nl + nl : text ? nl : ''
       records.push({ kind: 'instruction', before: prior?.value ?? null, after: nextBlock, prefix })

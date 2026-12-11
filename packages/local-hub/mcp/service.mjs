@@ -38,7 +38,7 @@ export function createService({ id, tools, resources, authenticate, allowedOrigi
       return { resource, body: (async function* () { signal?.throwIfAborted(); yield bytes })(), cancel: async () => {} }
     },
   } : undefined
-  const host = createMcpHost({ tools: facade, resources: resourcePort, authenticate, allowedOrigins, timeoutMs, maxBodyBytes: id === 'ofm-eyes' ? 15 * 1024 * 1024 : 64 * 1024 })
+  const host = createMcpHost({ tools: facade, resources: resourcePort, authenticate, allowedOrigins, timeoutMs, maxBodyBytes: id === 'ofm-eyes' ? 1024 * 1024 : 64 * 1024 })
   let closed = false
   return { id, host, tools: facade, scope: Object.freeze({ packageIds: [id], permissions: [...new Set(tools.map(tool => tool.permission))] }),
     async close() { if (closed) return; closed = true; await host.close(); await close() } }

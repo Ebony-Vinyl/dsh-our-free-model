@@ -77,6 +77,11 @@ export function createSpokenHandler(ctx, { instanceId, summaryConsent = false, c
     if (prior?.turn !== turn) await interrupt(event.session)
     const controller = new AbortController(), combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
     active.set(scope, { controller, turn }); ledger.set(key, clock() + ttl)
+    while (active.size > 128) {
+      const [oldScope, old] = active.entries().next().value
+      old.controller.abort(); active.delete(oldScope)
+      void Promise.resolve(ctx.voice?.stop?.({ scope: oldScope })).catch(() => {})
+    }
     while (ledger.size > 512) ledger.delete(ledger.keys().next().value)
     try {
       combined.throwIfAborted(); await ctx.voice.speak({ text, scope, signal: combined })

@@ -102,3 +102,20 @@ test('multi-file failure compensates the earlier write and persists a recovery r
   assert.equal(await fs.readFile(first, 'utf8'), '{}'); assert.equal(await fs.readFile(second, 'utf8'), '{}')
   assert.deepEqual(await writer.recoveries(), [])
 })
+
+test('modified managed blocks and unowned matching MCP ids are not silently adopted', async () => {
+  const { home, journalDir } = await sandbox('ownership'); await fs.mkdir(home)
+  const writer = await createConfigWriter({ journalDir, allowedRoots: [home] })
+  const target = path.join(home, 'config.json')
+  await fs.writeFile(target, JSON.stringify({ mcpServers: { 'ofm-mouth': server } }))
+  const snapshot = await writer.snapshot(target, 'json')
+  assert.throws(() => writer.prepare(snapshot, [{ path: ['mcpServers', 'ofm-mouth'], value: server }]), { code: 'CONFIG_OWNERSHIP_CONFLICT' })
+  const instructions = path.join(home, 'CLAUDE.md')
+  const operations = [{ kind: 'instruction', text: 'Keep the original safety rules.' }]
+  await writer.commit([writer.prepare(await writer.snapshot(instructions, 'markdown'), operations)])
+  await fs.writeFile(instructions, (await fs.readFile(instructions, 'utf8')).replace('original', 'user modified'))
+  const modified = await writer.snapshot(instructions, 'markdown')
+  assert.throws(() => writer.prepare(modified, operations), { code: 'CONFIG_OWNERSHIP_CONFLICT' })
+  await fs.chmod(target, 0o444)
+  try { await assert.rejects(writer.snapshot(target, 'json'), { code: 'CONFIG_UNSAFE_PATH' }) } finally { await fs.chmod(target, 0o600) }
+})

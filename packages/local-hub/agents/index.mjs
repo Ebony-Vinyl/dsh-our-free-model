@@ -39,7 +39,7 @@ export function createAgentsModule(ctx) {
         mode: ['AUTO', 'SEMI', 'MANUAL'].includes(row.mode) ? row.mode : 'MANUAL', reason: safeReason(row.reason),
         state: state.get(id) ?? (row.detected === true ? 'detected' : row.detected === false ? 'not-found' : 'unknown'),
         evidence: 'TESTED', experimental: true, activation: ['needs-trust', 'new-session', 'manual'].includes(row.activation) ? row.activation : 'manual',
-        canPreview: row.mode === 'AUTO' && row.detected === true && Boolean(ctx.mcp && port?.resolveTarget), lastError: lastErrors.get(id) ?? null }
+        canPreview: row.mode === 'AUTO' && row.detected === true && Boolean(ctx.mcp && port?.resolveTarget) && (!row.clientId || Boolean(port.library?.planAgentResources && port.library?.applyAgentResources && port.library?.rollbackAgentResources)), lastError: lastErrors.get(id) ?? null }
     })
     return publicJson({ agents, ...status() })
   }

@@ -20,7 +20,7 @@ export async function detectAgents({ home = os.homedir(), sandboxHome, platform 
   }
   for (const row of workbenchDescriptors(workbenchDataDir)) {
     const client = workbenchClients.find(item => item.id === row.clientId)
-    rows.push({ ...row, detected: Boolean(client?.detected || client?.executable || await fileExists(row.configPaths.mcp)), detection: 'workbench-profile' })
+    rows.push({ ...row, detected: Boolean(client?.installed || client?.detected || await fileExists(row.configPaths.mcp)), detection: 'workbench-profile' })
   }
   return rows
 }
