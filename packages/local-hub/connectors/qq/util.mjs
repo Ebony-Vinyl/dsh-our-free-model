@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { ConnectorError, reject } from '../contracts.mjs'
 
-export const digest = value => createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex')
+export const digest = value => createHash('sha256').update(typeof value === 'string' || value instanceof Uint8Array ? value : JSON.stringify(value)).digest('hex')
 export const realTimers = Object.freeze({ set: (fn, ms) => setTimeout(fn, ms), clear: timer => clearTimeout(timer) })
 export async function delay(ms, signal, timers = realTimers) {
   signal?.throwIfAborted()

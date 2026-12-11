@@ -8,10 +8,12 @@ export function platformError(response, body, clock) {
   const detail = { status: response.status, platformCode: code || null, retryAfterMs: retryAfter(response, clock) }
   if (code === 100016) return new ConnectorError('AUTH_INVALID', detail)
   if (code === 100007) return new ConnectorError('BOT_UNAVAILABLE', detail)
-  if (response.status === 429 || code === 100001) return new ConnectorError('RATE_LIMITED', detail)
+  if (response.status === 429 || [100001, 50002].includes(code)) return new ConnectorError('RATE_LIMITED', detail)
   if (response.status === 401) return new ConnectorError('AUTH_FAILED', detail)
   if (response.status === 403) return new ConnectorError('PERMISSION', detail)
   if (code === 40007) return new ConnectorError('STREAM_PREFIX', detail)
+  if ([304103, 40034005, 40034026].includes(code)) return new ConnectorError('DEADLINE', detail)
+  if ([304004, 304064].includes(code)) return new ConnectorError('PERMISSION', detail)
   if (response.status >= 500) return new ConnectorError('TRANSPORT', detail)
   return new ConnectorError('REJECTED', detail)
 }
