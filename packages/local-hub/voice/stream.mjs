@@ -146,7 +146,7 @@ export function createSpeechScheduler({ clock = () => performance.now(), prefetc
           if (sessions.get(sessionId) === state) sessions.delete(sessionId)
         }
       }
-      return { streamId, epoch, format: AUDIO_FORMAT, frames: frames(), metrics, cancel: () => cancel(sessionId) }
+      return { streamId, epoch, format: AUDIO_FORMAT, frames: frames(), metrics, cancel: () => { if (sessions.get(sessionId) === state) return cancel(sessionId); controller.abort(new DOMException('Cancelled', 'AbortError')); return { cancelled: true, epoch } } }
     },
     close() { for (const key of sessions.keys()) cancel(key); sessions.clear(); epochs.clear() },
   }
@@ -199,4 +199,5 @@ export async function writePcmStream(res, stream, { signal } = {}) {
   } catch (error) { stream.cancel(); res.destroy(); throw error }
   finally { res.off('close', disconnect) }
 }
+
 

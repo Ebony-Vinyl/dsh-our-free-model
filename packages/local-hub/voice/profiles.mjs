@@ -24,6 +24,7 @@ export function validateReference(value) {
   id(value.id)
   if (!isDigest(value.sha256) || !isDigest(value.originalSha256) || value.file !== `references/${value.sha256}.wav` || !isDigest(value.transcriptSha256) || digest(text(value.transcript, 4000, true)) !== value.transcriptSha256) fail('LH_INVALID_INPUT')
   language(value.language); number(value.sampleRate, 16000, 96000); number(value.durationMs, 1000, 30000)
+  if (value.transcript !== text(value.transcript, 4000, true)) fail('LH_INVALID_INPUT')
   if (value.channels !== 1 || !['self-consented', 'licensed-consented', 'synthetic', 'public-domain-test'].includes(value.rights) || !['user', 'missing', 'local-asr-draft'].includes(value.transcriptSource)) fail('LH_INVALID_INPUT')
   text(value.provenance, 2000, true); text(value.recipe, 200)
   assertKeys(value.quality, ['score', 'clippingFraction', 'speechFraction', 'snrDb', 'reviewed'])
@@ -48,7 +49,7 @@ export function validateProfile(value, { allowRevoked = false } = {}) {
     text(binding.modelId, 160); text(binding.voiceId, 160)
     if (binding.modelDigest !== null && !isDigest(binding.modelDigest)) fail('LH_INVALID_INPUT')
     validateParameters(binding.engineId, binding.parameters)
-    if (!Array.isArray(binding.capabilities) || new Set(binding.capabilities).size !== binding.capabilities.length || binding.capabilities.some(c => !['tts', 'streamAudio', 'streamText', 'clone', 'design', 'emotion', 'wordTimestamps'].includes(c))) fail('LH_INVALID_INPUT')
+    if (!Array.isArray(binding.capabilities) || new Set(binding.capabilities).size !== binding.capabilities.length || binding.capabilities.some(c => !['tts', 'asr', 'streamAudio', 'streamText', 'clone', 'design', 'emotion', 'wordTimestamps'].includes(c))) fail('LH_INVALID_INPUT')
     if (binding.referenceId != null && !value.references.some(r => r.id === binding.referenceId)) fail('LH_INVALID_INPUT')
   }
   const consent = allowRevoked && value.consent?.revokedAt ? { ...value.consent, revokedAt: null } : value.consent
@@ -166,6 +167,7 @@ export function createProfileStore({ dataDir, signal: shutdown, onInvalidate = (
       date(at); aborted(signal)
       onInvalidate(profileId)
       profile.consent.revokedAt = at; profile.revision++
+      profile.references = []; profile.bindings = profile.bindings.map(binding => ({ ...binding, referenceId: null }))
       await writeAtomic(dir, 'profile.json', profile)
       for (const name of ['references', 'derived']) await removeOwned(dir, path.join(dir, name))
       // Tombstone retains audit metadata and hashes; recordings and latents are deleted.
@@ -184,3 +186,6 @@ export function createProfileStore({ dataDir, signal: shutdown, onInvalidate = (
     },
   }
 }
+
+
+

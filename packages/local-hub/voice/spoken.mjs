@@ -5,6 +5,7 @@ const SENSITIVE = /(?:https?:\/\/|www\.|\b(?:sk|nvapi|ghp|github_pat|xox[baprs])
 export function deriveSpokenLine(reply, { final = true, maxChars = 160, language = 'en-US', redact = value => value } = {}) {
   if (typeof reply !== 'string' || reply.length > 32000) return { text: null, reason: 'invalid_reply' }
   // Never consume thoughts/tool deltas; the caller supplies visible answer only.
+  if (/<(?:think|analysis|reasoning|tool)\b/i.test(reply) || /<[^>]*$/.test(reply)) return { text: null, reason: final ? 'hidden_or_markup' : 'pending' }
   const explicit = /<speak(?: emotion="(neutral|calm|happy|sad|angry|excited|fearful|surprised)")?>([^<>]*)<\/speak>/i.exec(reply)
   if (/<speak\b/i.test(reply) && !explicit) return { text: null, reason: final ? 'invalid_speak' : 'pending' }
   let candidate
@@ -58,3 +59,4 @@ export function createSpokenMiddleware({ scheduler, resolveSpeech, clock = Date.
     close() { for (const sessionId of turns.keys()) scheduler.cancel(sessionId); turns.clear(); history.clear() },
   }
 }
+
