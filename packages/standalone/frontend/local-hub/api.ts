@@ -3,8 +3,8 @@ import { t } from '../i18n.mjs'
 import type { HubStatus, Capability, Job, LlmModel, Workflow, MediaAsset, VoiceProfile, VoiceProvider, QqStatus } from './types'
 
 export const hubRequest = <T,>(path: string, body?: unknown, signal?: AbortSignal) => management<T>(`/local-hub${path}`, body, signal)
-export const hubStream = (path: string, signal: AbortSignal, body?: unknown) => management<Response>(`/local-hub${path}`, body, signal,
-  { responseType: 'stream', timeoutMs: 15000, headers: { Accept: 'text/event-stream' } })
+export const hubStream = (path: string, signal: AbortSignal, body?: unknown, accept = 'text/event-stream') => management<Response>(`/local-hub${path}`, body, signal,
+  { responseType: 'stream', timeoutMs: 15000, headers: { Accept: accept } })
 const id = (value: string) => encodeURIComponent(value)
 export const hubApi = {
   status: (signal?: AbortSignal) => hubRequest<HubStatus>('/status', undefined, signal),

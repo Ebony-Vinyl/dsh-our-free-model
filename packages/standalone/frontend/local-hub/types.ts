@@ -30,8 +30,11 @@ export type Workflow = { id: string; kind: 'image' | 'video'; modelId: string; s
   inputs: Record<string, { type: string; default?: unknown; min?: number; max?: number; step?: number; enum?: string[]; choices?: string[]; required?: boolean; modelFile?: boolean }>; sha256: string }
 export type MediaAsset = { id: string; handle: string; kind: 'image' | 'video'; mime: string; size: number; sha256: string; createdAt: string; width: number; height: number;
   frames?: number; fps?: number; preview: 'original' | null; experimental: boolean }
-export type VoiceProfile = { id: string; revision: number; name: string; kind: string; language?: string; languages?: string[];
-  bindings?: Record<string, { voiceId: string; modelId: string; parameters?: Record<string, unknown> }>; consent?: Record<string, unknown>; references?: unknown[] }
+export type VoiceProfile = { schema: 'ofm.voice-profile/1'; id: string; revision: number; name: string; kind: 'stock' | 'designed' | 'clone'; languages: string[];
+  bindings: { engineId: string; voiceId: string; modelId: string; modelDigest: string | null; referenceId: string | null; parameters: Record<string, unknown>; capabilities: string[] }[];
+  consent: { basis: string; recordId: string; acceptedAt: string; evidenceSha256: string | null; purpose: string; allowsCloud: boolean; allowRedistribution: boolean; revokedAt: string | null };
+  references: unknown[]; tags: string[]; emotionPresets: Record<string, unknown>; storage: { localOnly: true; encrypted: false; retentionDays: number | null; watermark: string };
+  verification: { implementation: string; realRun: string; evidenceId: string | null } }
 export type VoiceProvider = { id: string; descriptor: Engine['descriptor']; status: EngineStatus; capabilities: Record<string, unknown>; voices: { id: string; language?: string }[] }
 export type AgentRow = { id: string; name: string; version: string | null; detection: 'detected' | 'not-found' | 'permission-denied'; mode: 'AUTO' | 'SEMI' | 'MANUAL' | 'UNSUPPORTED';
   connection: 'not-installed' | 'configured' | 'verified' | 'error'; capabilityIds: string[]; reasonCodes: string[]; restartRequired: boolean }

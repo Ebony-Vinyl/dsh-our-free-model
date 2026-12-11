@@ -6,6 +6,7 @@ export type ManagementTransportOptions = {
   locale: string
   t: Translator
   body?: unknown
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
   responseType?: 'json' | 'blob' | 'stream'
   headers?: { Accept?: string; 'Last-Event-ID'?: string }
   sessionOnly401?: boolean
@@ -39,6 +40,8 @@ function redact(message: string, body: unknown, marker: string): string {
 
 export async function managementTransport<T>(url: string, options: ManagementTransportOptions): Promise<T> {
   const { body, locale, t } = options
+  const method = options.method ?? (body === undefined ? 'GET' : 'POST')
+  if ((method === 'GET' && body !== undefined) || (method !== 'GET' && body === undefined)) throw Object.assign(new Error(t('manage.failed')), { code: 'LH_INVALID_INPUT' })
   options.signal?.throwIfAborted()
   const multipart = typeof FormData !== 'undefined' && body instanceof FormData
   // A stream's deadline covers connection only. Its body remains owned by the
@@ -51,7 +54,7 @@ export async function managementTransport<T>(url: string, options: ManagementTra
   let response: Response
   try {
     response = await (options.fetch ?? globalThis.fetch)(url, {
-      method: body === undefined ? 'GET' : 'POST',
+      method,
       credentials: 'same-origin',
       cache: 'no-store',
       headers: { ...options.headers, 'x-ofm-lang': locale, ...(body === undefined || multipart ? {} : { 'content-type': 'application/json' }) },

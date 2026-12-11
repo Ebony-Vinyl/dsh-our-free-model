@@ -9,7 +9,7 @@ import { managementTransport } from './management-transport'
  * 但反馈页的 401 是"GitHub 登录失效"，不是"管理会话失效" —— 那种情况踢到登录页会
  * 让用户丢掉已经写好的反馈正文，而重连 GitHub 本来只需要在页面里点一下。
  */
-export async function management<T>(path: string, body?: unknown, signal?: AbortSignal, options?: { signOutOn401?: boolean; timeoutMs?: number; responseType?: 'json' | 'blob' | 'stream'; sessionOnly401?: boolean; headers?: { Accept?: string; 'Last-Event-ID'?: string } }): Promise<T> {
+export async function management<T>(path: string, body?: unknown, signal?: AbortSignal, options?: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; signOutOn401?: boolean; timeoutMs?: number; responseType?: 'json' | 'blob' | 'stream'; sessionOnly401?: boolean; headers?: { Accept?: string; 'Last-Event-ID'?: string } }): Promise<T> {
   return managementTransport<T>(`/api/management${path}`, {
     ...options, body, signal, locale: getLocale(), t,
     onUnauthorized: () => window.dispatchEvent(new CustomEvent('ofm:unauthorized')),

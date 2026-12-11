@@ -7,9 +7,9 @@ import type { Capability, HubEvent, HubStatus, Job } from './types'
 
 export function useHubResource<T>(path: string | null) {
   const [data, setData] = useState<T>(), [error, setError] = useState(''), [loading, setLoading] = useState(false)
-  const generation = useRef(0), owner = useRef<AbortController | null>(null)
+  const generation = useRef(0), owner = useRef<AbortController | null>(null), live = useRef(false)
   const reload = useCallback(async () => {
-    if (!path) return
+    if (!path || !live.current) return
     const current = ++generation.current
     owner.current?.abort()
     const controller = new AbortController(); owner.current = controller
@@ -21,8 +21,9 @@ export function useHubResource<T>(path: string | null) {
     finally { if (current === generation.current && !controller.signal.aborted) setLoading(false) }
   }, [path])
   useEffect(() => {
+    live.current = true
     setData(undefined); setError(''); setLoading(Boolean(path)); void reload()
-    return () => { generation.current++; owner.current?.abort() }
+    return () => { live.current = false; generation.current++; owner.current?.abort() }
   }, [reload, path])
   return { data, error, loading, reload, setData }
 }
