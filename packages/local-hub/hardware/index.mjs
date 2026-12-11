@@ -61,7 +61,7 @@ function windowsGpu(row, index) {
   // WMI AdapterRAM is uint32 and misleading for iGPUs. Deliberately never used.
   return { id: `display-${index}`, vendor: intel ? 'intel' : amd ? 'amd' : nvidia ? 'nvidia' : 'unknown', name,
     dedicatedBytes: null, sharedBytes: null, budgetBytes: null, freeBytes: null, driver: label(row.DriverVersion),
-    computeCapability: null, unified: integrated ? true : null, backendCandidates: intel ? ['vulkan', 'sycl'] : ['vulkan'],
+    computeCapability: null, unified: integrated ? true : null, backendCandidates: intel ? ['vulkan', 'sycl'] : amd || nvidia ? ['vulkan'] : [],
     source: 'windows-cim', confidence: 'partial', errors: ['VRAM_UNKNOWN', ...(integrated ? ['SHARED_SYSTEM_MEMORY'] : [])] }
 }
 
@@ -98,6 +98,8 @@ export function createHardwareService({ modelRoot, platform = process.platform, 
       const info = await read('/proc/cpuinfo'), flags = info?.match(/^(?:flags|Features)\s*:\s*(.*)$/m)?.[1]?.split(/\s+/)
       if (flags) for (const [key, names] of Object.entries({ avx2: ['avx2'], avx512: ['avx512f'], amx: ['amx_tile'], neon: ['asimd', 'neon'] })) cpu.features[key] = cpu.osEnabledFeatures[key] = names.some(name => flags.includes(name))
       else cpu.errors.push('CPU_FLAGS_UNKNOWN')
+      // Linux AMX process permission/state is not established by /proc/cpuinfo.
+      if (cpu.features.amx === true) { cpu.osEnabledFeatures.amx = null; cpu.errors.push('AMX_OS_PERMISSION_UNKNOWN') }
       const physical = info?.split(/\n\s*\n/).map(block => [block.match(/^physical id\s*:\s*(\d+)/m)?.[1], block.match(/^core id\s*:\s*(\d+)/m)?.[1]])
       if (physical?.length && physical.every(row => row.every(value => value !== undefined))) cpu.physicalCores = new Set(physical.map(row => row.join(':'))).size
       const mem = await read('/proc/meminfo'), available = mem?.match(/^MemAvailable:\s*(\d+) kB/m)
@@ -115,7 +117,7 @@ export function createHardwareService({ modelRoot, platform = process.platform, 
         devices.push({ id: card, vendor, name: label(await read(`${base}/product_name`)) ?? `${vendor} display adapter`, dedicatedBytes: vram,
           sharedBytes: null, budgetBytes: null, freeBytes: null, driver: label(await read(`${base}/driver/module/version`)), computeCapability: null,
           unified: null, backendCandidates: vendor === 'amd' ? ['vulkan', 'rocm'] : vendor === 'intel' ? ['vulkan', 'sycl'] : ['vulkan'],
-          source: 'linux-drm', confidence: 'partial', errors: vram === null ? ['VRAM_UNKNOWN'] : [] })
+          source: 'linux-drm', confidence: 'partial', errors: [...(vram === null ? ['VRAM_UNKNOWN'] : []), 'UNIFIED_MEMORY_STATUS_UNKNOWN'] })
       }
     } else if (platform === 'darwin') {
       const features = await run('/usr/sbin/sysctl', ['-n', 'machdep.cpu.features', 'machdep.cpu.leaf7_features'])

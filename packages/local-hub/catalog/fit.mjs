@@ -1,7 +1,10 @@
 import { GiB } from '../hardware/index.mjs'
+import { fail } from '../contracts.mjs'
 
 /** Conservative planning estimate at 4K context/one slot, NOT engine admission. Bytes throughout. */
 export function calculateFit(entry, hardware, { context = 4096, slots = 1, diskBytes = hardware.modelVolume?.availableBytes ?? null, multiGpu = false, moeOffload = false } = {}) {
+  if (!Number.isSafeInteger(context) || context < 1 || !Number.isSafeInteger(slots) || slots < 1
+    || (diskBytes !== null && (!Number.isFinite(diskBytes) || diskBytes < 0))) fail('LH_INVALID_INPUT')
   const reasons = [], weightBytes = entry.files.filter(file => file.role !== 'projector').reduce((sum, file) => sum + file.size, 0)
   const projectorBytes = entry.files.filter(file => file.role === 'projector').reduce((sum, file) => sum + file.size, 0)
   const disk = weightBytes + projectorBytes

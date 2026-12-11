@@ -30,6 +30,8 @@ export function createLimiter(maximum = 4) {
   }
 }
 export function createTransport({ network, connections = 4, retries = 2, timeoutMs = 30_000, backoffMs = 250, bytesPerSecond = 0, clock = Date.now } = {}) {
+  if (!Number.isInteger(retries) || retries < 0 || retries > 5 || !Number.isFinite(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000
+    || !Number.isFinite(backoffMs) || backoffMs < 0 || backoffMs > 10_000) reject('DL_INVALID_INPUT')
   const limited = createLimiter(connections)
   let nextByteAt = 0
   async function throttle(count, signal) {
@@ -71,6 +73,7 @@ export function createTransport({ network, connections = 4, retries = 2, timeout
           return await consume(response, requestSignal, throttle)
         } catch (error) {
           signal?.throwIfAborted()
+          if (error?.code === 'ENOSPC') reject('DL_DISK_FULL')
           if (error instanceof DownloadError || attempt === retries) throw error
           await delay(backoffMs * 2 ** attempt, undefined, { signal })
         }

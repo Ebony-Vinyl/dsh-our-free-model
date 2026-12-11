@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { safeAbsolute } from '../../../src/plugin-platform/sources/security.mjs'
 import { protectDirectory, plain, boundary, writeAtomic, hashFile, managerLock } from '../../../src/plugin-platform/helpers/filesystem.mjs'
 import { validateCatalogFile } from '../catalog/schema.mjs'
+import { isId } from '../contracts.mjs'
 import { GiB } from '../hardware/index.mjs'
 import { createTransport, DownloadError, reject, validateDigest, combine } from './transport.mjs'
 export { DownloadError } from './transport.mjs'
@@ -18,14 +19,18 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
   mirrorOrder = ['hf-mirror.com', 'modelscope.cn', 'huggingface.co', 'github.com'], bytesPerSecond = 0,
   statfs = fs.statfs, secureDirectory = protectDirectory, writeChunk, canRemoveInstalled = () => false, transportOptions = {} } = {}) {
   if (!catalog || !Number.isSafeInteger(quotaBytes) || quotaBytes <= 0 || !Number.isSafeInteger(segmentBytes) || segmentBytes < 1
+    || segmentBytes > 16 * 1024 ** 2 || !Number.isSafeInteger(largeFileBytes) || largeFileBytes < 1 || !Number.isFinite(bytesPerSecond) || bytesPerSecond < 0
     || !Number.isInteger(maxConnections) || maxConnections < 1 || maxConnections > 4) reject('DL_INVALID_INPUT')
+  const transport = createTransport({ ...transportOptions, network, connections: maxConnections, bytesPerSecond, clock })
   const root = await secureDirectory(safeAbsolute(path.join(dataDir, 'downloads')))
   const models = await secureDirectory(safeAbsolute(modelRoot))
   const content = path.join(models, 'sha256')
   await fs.mkdir(content, { recursive: true, mode: 0o700 }); await plain(content, { directory: true })
-  const unlock = await managerLock(root)
+  const unlockRoot = await managerLock(root)
+  let unlockModels
+  try { unlockModels = await managerLock(models) } catch (error) { await unlockRoot(); throw error }
+  const unlock = async () => { try { await unlockModels() } finally { await unlockRoot() } }
   const shutdown = new AbortController(), active = new Map(), records = new Map(), reservations = new Map(), leases = new Map()
-  const transport = createTransport({ ...transportOptions, network, connections: maxConnections, bytesPerSecond, clock })
   let closed = false, installed = { schemaVersion: 1, files: {} }, admission = Promise.resolve(), manifestWrites = Promise.resolve()
   const combined = combine(signal, shutdown.signal)
   const check = () => { if (closed) reject('DL_CLOSED') }
@@ -35,7 +40,7 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
     if (parsed.schemaVersion !== 1 || !parsed.files || Array.isArray(parsed.files)) reject('DL_STATE_INVALID')
     for (const [key, row] of Object.entries(parsed.files)) {
       validateDigest(key)
-      if (!Number.isSafeInteger(row.size) || row.size <= 0 || !Array.isArray(row.entries) || !row.entries.every(id => typeof id === 'string')) reject('DL_STATE_INVALID')
+      if (!Number.isSafeInteger(row.size) || row.size <= 0 || !Array.isArray(row.entries) || !row.entries.every(isId) || !Number.isFinite(Date.parse(row.verifiedAt))) reject('DL_STATE_INVALID')
     }
     installed = parsed
   } catch (error) { if (error.code !== 'ENOENT') { await unlock(); throw error } }
@@ -43,24 +48,41 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
   const publicRecord = row => ({ id: row.sha256, entryId: row.entryId, name: row.name, sha256: row.sha256, size: row.size,
     state: row.state, progress: { done: row.done ?? 0, total: row.size, unit: 'bytes' }, errorCode: row.errorCode ?? null, updatedAt: row.updatedAt })
   const emit = row => { try { events?.publish('downloads.updated', publicRecord(row)) } catch {} }
+  function validateRecord(row, expected) {
+    if (!row || row.schemaVersion !== 1 || row.sha256 !== expected || !/^[a-f0-9]{64}$/.test(row.identity) || !Number.isSafeInteger(row.size) || row.size <= 0
+      || typeof row.name !== 'string' || !/^[A-Za-z0-9_@+-][A-Za-z0-9._@+-]{0,179}$/.test(row.name) || row.name.endsWith('.') || !isId(row.entryId)
+      || !Array.isArray(row.ranges) || row.ranges.length > 100000 || !Number.isSafeInteger(row.done) || row.done < 0 || row.done > row.size
+      || !['queued', 'running', 'paused', 'cancelled', 'failed', 'verified'].includes(row.state)
+      || (![null, undefined].includes(row.errorCode) && !/^DL_[A-Z_]{1,60}$/.test(row.errorCode))
+      || (row.source !== null && !['hf-mirror.com', 'modelscope.cn', 'huggingface.co', 'github.com'].includes(row.source))
+      || (row.etag !== null && strongEtag(row.etag) !== row.etag) || !Number.isFinite(Date.parse(row.updatedAt))) reject('DL_STATE_INVALID')
+    return row
+  }
   async function save(row) {
     row.updatedAt = new Date(clock()).toISOString()
     row.saveChain ??= Promise.resolve()
-    const snapshot = { ...row }; delete snapshot.saveChain
+    const { saveChain, ...fields } = row
+    const snapshot = structuredClone(fields)
     const next = row.saveChain.then(() => writeAtomic(root, `${row.sha256}.json`, snapshot))
     row.saveChain = next.catch(() => {})
-    await next; emit(row)
+    try { await next } catch { reject('DL_STORAGE_FAILED') }
+    emit(row)
   }
-  async function saveManifest() {
-    const copy = structuredClone(installed)
-    const next = manifestWrites.then(() => writeAtomic(root, 'installed.json', copy))
-    manifestWrites = next.catch(() => {}); await next
+  async function commitManifest(edit) {
+    const next = manifestWrites.then(async () => {
+      const copy = structuredClone(installed)
+      edit(copy)
+      await writeAtomic(root, 'installed.json', copy)
+      installed = copy
+    })
+    manifestWrites = next.catch(() => {})
+    try { await next } catch { reject('DL_STORAGE_FAILED') }
   }
   async function usage() {
     let bytes = 0
     for (const name of await fs.readdir(content)) {
       if (!/^(?:[a-f0-9]{64}|\.[a-f0-9]{64}\.part|\.[a-f0-9]{64}\.\d+\.bad)$/.test(name)) continue
-      bytes += (await plain(await diskFile(name, false))).size
+      try { bytes += (await plain(await diskFile(name, false))).size } catch (error) { if (error.code !== 'ENOENT') throw error }
     }
     return bytes
   }
@@ -86,10 +108,10 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
       try { row = JSON.parse(await fs.readFile(await boundary(root, `${file.sha256}.json`), 'utf8')) }
       catch (error) { if (error.code !== 'ENOENT') reject('DL_STATE_INVALID') }
     }
-    if (row && (row.identity !== fileIdentity(file) || row.sha256 !== file.sha256 || !Array.isArray(row.ranges))) reject('DL_STATE_INVALID')
+    if (row) { validateRecord(row, file.sha256); if (row.identity !== fileIdentity(file)) reject('DL_STATE_INVALID') }
     row ??= { schemaVersion: 1, identity: fileIdentity(file), sha256: file.sha256, size: file.size, name: file.name,
       entryId, ranges: [], done: 0, etag: null, source: null, state: 'queued' }
-    row.entryId = entryId; records.set(file.sha256, row)
+    row.entryId = entryId; row.name = file.name; records.set(file.sha256, row)
     return row
   }
   async function installedResult(file, entryId) {
@@ -97,12 +119,14 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
     if (!(await plain(target, { missing: true }))) return null
     const actual = await hashFile(target)
     if (actual.size !== file.size || actual.sha256 !== file.sha256) {
-      await fs.rename(target, await diskFile(`.${file.sha256}.${clock()}.bad`)); delete installed.files[file.sha256]; await saveManifest()
+      await fs.rename(target, await diskFile(`.${file.sha256}.${clock()}.bad`)); await commitManifest(next => { delete next.files[file.sha256] })
       reject('DL_HASH_MISMATCH')
     }
-    const info = installed.files[file.sha256] ?? { size: file.size, entries: [], verifiedAt: new Date(clock()).toISOString() }
-    if (!info.entries.includes(entryId)) info.entries.push(entryId)
-    installed.files[file.sha256] = info; await saveManifest()
+    await commitManifest(next => {
+      const info = next.files[file.sha256] ?? { size: file.size, entries: [], verifiedAt: new Date(clock()).toISOString() }
+      if (!info.entries.includes(entryId)) info.entries.push(entryId)
+      next.files[file.sha256] = info
+    })
     return { path: target, sha256: file.sha256, size: file.size }
   }
   async function transfer(file, entryId, task) {
@@ -172,8 +196,7 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
       }
       const target = await diskFile(file.sha256)
       task.signal.throwIfAborted(); await fs.rename(partial, target)
-      installed.files[file.sha256] = { size: file.size, entries: [entryId], verifiedAt: new Date(clock()).toISOString() }
-      await saveManifest()
+      await commitManifest(next => { next.files[file.sha256] = { size: file.size, entries: [entryId], verifiedAt: new Date(clock()).toISOString() } })
       row.state = 'verified'; row.done = file.size; await save(row)
       return { path: target, sha256: file.sha256, size: file.size }
     } catch (error) {
@@ -243,7 +266,7 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
   async function full(address, file, row, handle, task) {
     await transport.request(address, file, { signal: task.signal, consume: async (response, bodySignal, throttle) => {
       if (response.status !== 200) { await response.body?.cancel(); reject('DL_HTTP_STATUS') }
-      if (/text\/html|application\/json/i.test(response.headers.get('content-type') ?? '')) { await response.body?.cancel(); reject('DL_CONTENT_INVALID') }
+      if (/text\/html|application\/json/i.test(response.headers.get('content-type') ?? '') || !['identity', null].includes(response.headers.get('content-encoding'))) { await response.body?.cancel(); reject('DL_CONTENT_INVALID') }
       let count = 0
       for await (const chunk of response.body ?? []) {
         bodySignal.throwIfAborted(); const buffer = Buffer.from(chunk)
@@ -272,7 +295,7 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
         task.promise.then(resolve, rejectPromise).finally(() => job.signal?.removeEventListener('abort', abort))
       })
       const info = installed.files[file.sha256]
-      if (info && !info.entries.includes(entryId)) { info.entries.push(entryId); await saveManifest() }
+      if (info && !info.entries.includes(entryId)) await commitManifest(next => { if (!next.files[file.sha256].entries.includes(entryId)) next.files[file.sha256].entries.push(entryId) })
       return result
     } finally {
       task.listeners.delete(progress); task.consumers--
@@ -309,7 +332,7 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
     if (task) { task.intent = intent; task.controller.abort(new DownloadError('DL_CANCELLED')); await task.promise.catch(() => {}) }
     let row = records.get(digest)
     if (!row) {
-      try { row = JSON.parse(await fs.readFile(await boundary(root, `${digest}.json`), 'utf8')) } catch { reject('DL_NOT_FOUND') }
+      try { row = validateRecord(JSON.parse(await fs.readFile(await boundary(root, `${digest}.json`), 'utf8')), digest) } catch (error) { if (error.code === 'ENOENT') reject('DL_NOT_FOUND'); throw error }
       records.set(digest, row)
     }
     if (row.state === 'verified') reject('DL_ALREADY_VERIFIED')
@@ -318,10 +341,23 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
   }
   return Object.freeze({
     ensure,
+    async resolveInstalled({ entryId } = {}) {
+      check()
+      const entry = await catalog.get(entryId)
+      if (!entry || !await catalog.isTrusted(entryId)) return null
+      const files = []
+      for (const candidate of entry.files.map(validateCatalogFile)) {
+        if (!installed.files[candidate.sha256]) return null
+        const result = await installedResult(candidate, entryId)
+        if (!result) return null
+        files.push({ name: candidate.name, ...result })
+      }
+      return { files }
+    },
     async list() {
       check()
       for (const name of await fs.readdir(root)) if (/^[a-f0-9]{64}\.json$/.test(name) && !records.has(name.slice(0, 64))) {
-        try { const row = JSON.parse(await fs.readFile(await boundary(root, name), 'utf8')); if (row.sha256 === name.slice(0, 64)) { if (row.state === 'running') row.state = 'paused'; records.set(row.sha256, row) } } catch { reject('DL_STATE_INVALID') }
+        try { const row = validateRecord(JSON.parse(await fs.readFile(await boundary(root, name), 'utf8')), name.slice(0, 64)); if (row.state === 'running') row.state = 'paused'; records.set(row.sha256, row) } catch { reject('DL_STATE_INVALID') }
       }
       return [...records.values()].map(publicRecord)
     },
@@ -329,7 +365,7 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
     pause: digest => control(digest, 'paused'), cancel: digest => control(digest, 'cancelled'),
     async resume(digest, job) {
       check(); validateDigest(digest)
-      const row = records.get(digest) ?? JSON.parse(await fs.readFile(await boundary(root, `${digest}.json`), 'utf8'))
+      const row = records.get(digest) ?? validateRecord(JSON.parse(await fs.readFile(await boundary(root, `${digest}.json`), 'utf8')), digest)
       return ensure({ entryId: row.entryId, fileNames: [row.name] }, job)
     },
     retain(digest) { check(); validateDigest(digest); leases.set(digest, (leases.get(digest) ?? 0) + 1); let done = false; return () => { if (!done) { done = true; leases.set(digest, leases.get(digest) - 1) } } },
@@ -337,7 +373,7 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
       check(); validateDigest(digest)
       if (active.has(digest) || leases.get(digest)) reject('DL_BUSY')
       if (removeInstalled && !await canRemoveInstalled(digest)) reject('DL_IN_USE_OR_UNKNOWN')
-      if (removeInstalled) { await fs.unlink(await diskFile(digest)).catch(error => { if (error.code !== 'ENOENT') throw error }); delete installed.files[digest]; await saveManifest() }
+      if (removeInstalled) { await fs.unlink(await diskFile(digest)).catch(error => { if (error.code !== 'ENOENT') throw error }); await commitManifest(next => { delete next.files[digest] }) }
       for (const name of await fs.readdir(content)) if (name === `.${digest}.part` || new RegExp(`^\\.${digest}\\.\\d+\\.bad$`).test(name)) await fs.unlink(await diskFile(name, false))
       const stateFile = await boundary(root, `${digest}.json`); await fs.unlink(stateFile).catch(error => { if (error.code !== 'ENOENT') throw error }); records.delete(digest)
       return { removed: digest }

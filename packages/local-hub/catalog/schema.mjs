@@ -20,6 +20,7 @@ export function validateLicense(value) {
   if (!text(value.code, 100) || !text(value.weights, 100) || ![true, false, null].includes(value.commercialOk)) fail('LH_INVALID_INPUT')
   validatePublicUrl(value.noticesUrl)
   if (value.commercialOk === true && /^(unknown|none|n\/a|unverified)$/i.test(value.weights)) fail('LH_INVALID_INPUT')
+  if (value.commercialOk === true && /(?:non[- ]?commercial|(?:^|[-/])nc(?:$|[-/])|cc-by-nc)/i.test(value.weights)) fail('LH_INVALID_INPUT')
   if (value.weightsLicenseUrl !== undefined) validatePublicUrl(value.weightsLicenseUrl)
   if (value.weightsLicenseSha256 !== undefined && !/^[a-f0-9]{64}$/.test(value.weightsLicenseSha256)) fail('LH_INVALID_INPUT')
   return value
@@ -33,6 +34,7 @@ export function validateCatalogFile(file) {
   if (!Array.isArray(urls) || !urls.length || urls.length > 12) fail('LH_INVALID_INPUT')
   if (file.urls && file.url && JSON.stringify(file.urls) !== JSON.stringify(file.url)) fail('LH_INVALID_INPUT')
   for (const value of urls) validatePublicUrl(value)
+  if (file.role === 'projector' && !/\.gguf$/i.test(file.name)) fail('LH_INVALID_INPUT')
   if (file.redirectHosts !== undefined && (!Array.isArray(file.redirectHosts) || file.redirectHosts.some(host => !REDIRECT_HOSTS.includes(host)))) fail('LH_INVALID_INPUT')
   if (file.role !== undefined && !['weights', 'projector', 'engine', 'runtime', 'auxiliary'].includes(file.role)) fail('LH_INVALID_INPUT')
   return { ...structuredClone(file), urls: [...urls] }
@@ -69,7 +71,8 @@ export function validateModelEntry(value) {
 }
 function validateCommon(value) {
   if (value.experimental !== true && value.experimental !== false) fail('LH_INVALID_INPUT')
-  if (!text(value.displayName, 150) || !text(value.version, 100) || !Array.isArray(value.platforms) || !Array.isArray(value.backends)) fail('LH_INVALID_INPUT')
+  if (!text(value.displayName, 150) || !text(value.version, 100) || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value.version) || value.version.includes('..')
+    || !Array.isArray(value.platforms) || !Array.isArray(value.backends)) fail('LH_INVALID_INPUT')
   for (const platform of value.platforms) if (!['win32', 'linux', 'darwin'].includes(platform)) fail('LH_INVALID_INPUT')
   for (const backend of value.backends) if (!['cpu', 'cuda', 'vulkan', 'metal', 'sycl', 'rocm', 'openvino'].includes(backend)) fail('LH_INVALID_INPUT')
   if (!isRecord(value.source)) fail('LH_INVALID_INPUT')
@@ -106,5 +109,10 @@ export function validateDocument(document) {
     || !Array.isArray(document.models) || !Array.isArray(document.engines) || document.models.length + document.engines.length > 1000) fail('LH_INVALID_INPUT')
   const models = document.models.map(validateModelEntry), engines = document.engines.map(validateEngineEntry)
   if (new Set([...models, ...engines].map(row => row.id)).size !== models.length + engines.length) fail('LH_DUPLICATE_ID')
+  const files = new Map()
+  for (const entry of [...models, ...engines]) for (const file of entry.files) {
+    if (files.has(file.sha256) && files.get(file.sha256) !== file.size) fail('LH_INVALID_INPUT')
+    files.set(file.sha256, file.size)
+  }
   return { ...document, models, engines }
 }

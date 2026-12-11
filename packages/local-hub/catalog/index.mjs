@@ -33,6 +33,7 @@ export async function createCatalogService({ dataDir, trustKeys = [], network = 
   builtin = BUILTIN_CATALOG, builtinTrusted = false, clock = Date.now } = {}) {
   let document = validateDocument(builtin), currentDigest = digest(Buffer.from(JSON.stringify(document))), closed = false, refreshing = false
   let documentTrusted = builtinTrusted === true
+  let installedResolver = null
   const registered = new Map()
   let storage = null, unlock = null
   if (dataDir) {
@@ -48,17 +49,46 @@ export async function createCatalogService({ dataDir, trustKeys = [], network = 
   }
   const assertOpen = () => { if (closed) fail('LH_CLOSED', 503) }
   function entries() { return [...document.models, ...document.engines, ...registered.values()] }
+  async function resolveInstalledModel(id) {
+    assertOpen()
+    const missing = { trusted: false, modelId: id, path: null, sha256: null, files: [], engineId: null, capabilities: [] }
+    const model = entries().find(row => row.kind === 'model' && row.id === id)
+    if (!model || !installedResolver || !documentTrusted || !document.models.some(row => row.id === id) || model.bindings?.length !== 1) return missing
+    try {
+      const result = await installedResolver({ entryId: id })
+      if (!result?.files?.length || result.files.length !== model.files.length) return missing
+      for (const expected of model.files) if (!result.files.some(file => file.name === expected.name && file.sha256 === expected.sha256 && file.size === expected.size && typeof file.path === 'string' && path.isAbsolute(file.path))) return missing
+      const primary = result.files.find(file => file.name === model.bindings[0].params.weights)
+      if (!primary) return missing
+      return { trusted: true, modelId: id, path: primary.path, sha256: primary.sha256, files: result.files, engineId: model.bindings[0].engineId, capabilities: [...model.capabilities] }
+    } catch { return missing }
+  }
   return Object.freeze({
     snapshot() { assertOpen(); return { ...structuredClone(document), registered: structuredClone([...registered.values()]), trust: { source: 'builtin-or-verified-refresh', verified: documentTrusted, sha256: currentDigest } } },
     list({ kind } = {}) { assertOpen(); return structuredClone(entries().filter(row => !kind || row.kind === kind)) },
     get(id) { assertOpen(); return structuredClone(entries().find(row => row.id === id) ?? null) },
     async listModels({ kind } = {}) { assertOpen(); return structuredClone(entries().filter(row => row.kind === 'model' && (!kind || row.modelKind === kind))) },
     async getModel(id) { assertOpen(); return structuredClone(entries().find(row => row.kind === 'model' && row.id === id) ?? null) },
+    bindInstalledDownloads(downloads) {
+      assertOpen()
+      if (installedResolver || typeof downloads?.resolveInstalled !== 'function') fail('LH_NOT_READY', 503)
+      installedResolver = request => downloads.resolveInstalled(request)
+    },
+    resolveInstalledModel,
+    async installedModels() {
+      assertOpen()
+      const rows = []
+      for (const model of entries().filter(row => row.kind === 'model')) {
+        const resolved = await resolveInstalledModel(model.id)
+        if (resolved.trusted) rows.push({ modelId: model.id, engineId: resolved.engineId, quant: model.quant, path: resolved.path, sha256: resolved.sha256, capabilities: resolved.capabilities })
+      }
+      return rows
+    },
     async resolveModel({ modelId, engineId } = {}) {
       assertOpen()
       const model = entries().find(row => row.kind === 'model' && row.id === modelId)
       const binding = model?.bindings?.find(row => row.engineId === engineId)
-      return { trusted: Boolean(model && binding && documentTrusted && document.models.some(row => row.id === model.id)), entryId: model?.id ?? null,
+      return { trusted: Boolean(model && binding && Object.keys(binding.params).length > 0 && documentTrusted && document.models.some(row => row.id === model.id)), entryId: model?.id ?? null,
         files: model?.files.map(file => ({ name: file.name, size: file.size, sha256: file.sha256, url: [...file.urls] })) ?? [], bindings: binding ? structuredClone(binding) : null }
     },
     isTrusted(id) { assertOpen(); return documentTrusted && [...document.models, ...document.engines].some(row => row.id === id) },
@@ -66,10 +96,12 @@ export async function createCatalogService({ dataDir, trustKeys = [], network = 
       assertOpen()
       const row = entries().find(item => item.kind === 'engine' && [item.id, item.family, item.family === 'llama.cpp' ? 'llama-cpp' : item.family].includes(engineId)
         && [item.version, item.release].includes(version) && item.platforms.includes(os) && item.arch === arch && item.backends.includes(backend))
-      if (!row) return { trusted: false, entryId: null, version: version ?? null, backend: backend ?? null, file: null, capabilities: [] }
+      if (!row) return { trusted: false, entryId: null, version: version ?? null, backend: backend ?? null, file: null, executables: [], capabilities: [] }
       const file = row.files.find(item => item.role === 'engine')
-      return { trusted: documentTrusted && document.engines.some(item => item.id === row.id) && Boolean(file), entryId: row.id, version: row.version, backend,
-        file: file ? { name: file.name, size: file.size, sha256: file.sha256, url: [...file.urls] } : null, capabilities: [...row.capabilities] }
+      const executables = structuredClone(row.executables ?? [])
+      return { trusted: documentTrusted && document.engines.some(item => item.id === row.id) && Boolean(file) && executables.length > 0 && executables.every(item => item.reviewed === true),
+        entryId: row.id, version: row.release ?? row.version, backend,
+        file: file ? { name: file.name, size: file.size, sha256: file.sha256, url: [...file.urls] } : null, executables, capabilities: [...row.capabilities] }
     },
     register(entry) {
       assertOpen()
@@ -91,6 +123,7 @@ export async function createCatalogService({ dataDir, trustKeys = [], network = 
           signature = (await limitedBody(await network.fetch(sigAddress.href, opts), 200, signal)).toString('utf8').trim()
         }
         const next = verifySignedCatalog(bytes, signature, trustKeys)
+        assertOpen()
         const nextAt = Date.parse(next.document.generatedAt), oldAt = Date.parse(document.generatedAt)
         if (nextAt < oldAt || (nextAt === oldAt && next.sha256 !== currentDigest) || nextAt > clock() + 5 * 60_000) fail('LH_INVALID_INPUT', 409)
         if ([...registered.keys()].some(id => [...next.document.models, ...next.document.engines].some(row => row.id === id))) fail('LH_DUPLICATE_ID', 409)

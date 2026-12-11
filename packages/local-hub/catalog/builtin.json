@@ -2034,7 +2034,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-macos-x64",
@@ -2086,7 +2087,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-ubuntu-arm64",
@@ -2138,7 +2140,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-ubuntu-cuda-12.8-x64",
@@ -2203,7 +2206,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-ubuntu-cuda-13.5-arm64",
@@ -2268,7 +2272,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-ubuntu-cuda-13.5-x64",
@@ -2333,7 +2338,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-ubuntu-openvino-2026.5-x64",
@@ -2385,7 +2391,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-ubuntu-rocm-10.0-x64",
@@ -2437,7 +2444,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-ubuntu-sycl-fp16-x64",
@@ -2489,7 +2497,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-ubuntu-sycl-fp32-x64",
@@ -2541,7 +2550,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-ubuntu-vulkan-arm64",
@@ -2593,7 +2603,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-ubuntu-vulkan-x64",
@@ -2645,7 +2656,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-ubuntu-x64",
@@ -2697,7 +2709,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-win-cpu-arm64",
@@ -2749,7 +2762,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-win-cpu-x64",
@@ -2801,7 +2815,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-win-cuda-12.4-x64",
@@ -2866,7 +2881,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-win-cuda-13.5-arm64",
@@ -2931,7 +2947,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-win-cuda-13.5-x64",
@@ -2996,7 +3013,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-win-openvino-2026.5-x64",
@@ -3048,7 +3066,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-win-rocm-10.0-x64",
@@ -3100,7 +3119,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-win-sycl-x64",
@@ -3152,7 +3172,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-win-vulkan-arm64",
@@ -3204,7 +3225,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     },
     {
       "id": "llama-cpp-win-vulkan-x64",
@@ -3256,7 +3278,8 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "executables": []
     }
   ]
 }

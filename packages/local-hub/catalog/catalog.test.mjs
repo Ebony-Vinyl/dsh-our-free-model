@@ -32,6 +32,8 @@ test('schema rejects traversal, unsafe URLs and permission guessed from code lic
   }
   model.license.weights = 'unknown'; model.license.commercialOk = true
   assert.throws(() => validateModelEntry(model))
+  model.license.weights = 'CC-BY-NC-4.0'
+  assert.throws(() => validateModelEntry(model))
 })
 test('signature is over exact UTF8 bytes and antirollback is transactional', async () => {
   const catalog = await createCatalogService({ trustKeys: trust, clock: () => Date.parse('2026-12-20') })
@@ -59,10 +61,15 @@ test('engine resolver fails closed until signed catalog or verified release admi
   const catalog = await createCatalogService({ trustKeys: trust, clock: () => Date.parse('2026-12-20') })
   const request = { engineId: 'llama.cpp', version: 'b12977', os: 'win32', arch: 'x64', backend: 'cpu' }
   assert.equal((await catalog.resolveEngine(request)).trusted, false)
-  await catalog.refresh(signed({ ...BUILTIN_CATALOG, generatedAt: '2026-12-13T00:00:00.000Z' }))
+  const next = structuredClone(BUILTIN_CATALOG)
+  next.generatedAt = '2026-12-13T00:00:00.000Z'
+  next.engines.find(row => row.id === 'llama-cpp-win-cpu-x64').executables = [{ path: 'llama-server.exe', size: 42, sha256: '0'.repeat(64), reviewed: true }]
+  await catalog.refresh(signed(next))
   const resolved = await catalog.resolveEngine(request)
   assert.equal(resolved.trusted, true)
   assert.equal(resolved.entryId, 'llama-cpp-win-cpu-x64')
+  assert.equal(resolved.version, 'b12977')
+  assert.equal(resolved.executables[0].reviewed, true)
   assert.equal(resolved.file.url.length, 1)
   assert.equal((await catalog.resolveEngine({ ...request, version: 'latest' })).trusted, false)
   assert.equal((await catalog.resolveModel({ modelId: 'qwen35-2-q4', engineId: 'llama.cpp' })).trusted, true)
@@ -92,4 +99,35 @@ test('executable trust requires a reviewed signed hash and exact installation pa
   assert.equal(await verify({ path: executable, sha256, size: bytes.length }), true)
   await fs.writeFile(executable, Buffer.alloc(bytes.length, 120))
   assert.equal(await verify({ path: executable, sha256, size: bytes.length }), false)
+})
+test('installed model resolver requires every admitted digest and explicit binding', async () => {
+  const catalog = await createCatalogService({ builtinTrusted: true })
+  const model = await catalog.getModel('qwen35-2-q4'), first = model.files[0]
+  assert.equal((await catalog.resolveInstalledModel(model.id)).trusted, false)
+  let returned = null
+  catalog.bindInstalledDownloads({ resolveInstalled: async ({ entryId }) => entryId === model.id ? returned : null })
+  returned = { files: [{ name: first.name, sha256: first.sha256, size: first.size, path: path.join(os.tmpdir(), 'host-private-model') }] }
+  const resolved = await catalog.resolveInstalledModel(model.id)
+  assert.equal(resolved.trusted, true); assert.equal(resolved.engineId, 'llama.cpp')
+  const { installedModels } = catalog
+  assert.equal((await installedModels()).length, 1)
+  returned.files[0].sha256 = '0'.repeat(64)
+  assert.equal((await catalog.resolveInstalledModel(model.id)).trusted, false)
+  assert.deepEqual(await catalog.installedModels(), [])
+  await catalog.close()
+})
+test('signed catalog accepted bytes and rollback floor survive restart', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-b1-catalog-'))
+  const instances = []
+  t.after(async () => {
+    for (const instance of instances) await instance.close()
+    assert.ok(path.basename(root).startsWith('ofm-b1-catalog-')); await fs.rm(root, { recursive: true, force: true })
+  })
+  const options = { dataDir: root, trustKeys: trust, clock: () => Date.parse('2026-12-20') }
+  const catalog = await createCatalogService(options); instances.push(catalog)
+  await catalog.refresh(signed({ ...BUILTIN_CATALOG, generatedAt: '2026-12-13T00:00:00.000Z' })); await catalog.close()
+  const reopened = await createCatalogService(options); instances.push(reopened)
+  assert.equal(reopened.snapshot().generatedAt, '2026-12-13T00:00:00.000Z')
+  assert.equal(reopened.isTrusted('qwen35-2-q4'), true)
+  await assert.rejects(reopened.refresh(signed({ ...BUILTIN_CATALOG, generatedAt: '2026-12-12T01:00:00.000Z' })))
 })
