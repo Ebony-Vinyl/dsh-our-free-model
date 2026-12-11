@@ -86,9 +86,14 @@ export function gitDiff(input, maxLines = 500) {
         removed = 0
       }
     } else if (inHunk) {
-      // `+++` / `---` are file headers that appear inside a hunk, not changes.
-      const isAddition = row[0] === '+' && !row.startsWith('+++')
-      const isDeletion = row[0] === '-' && !row.startsWith('---')
+      // Inside a hunk the first character *is* the change marker: the `---` and
+      // `+++` file headers come before the first `@@`, never after it. So a row
+      // that reads `--- x` here is a removed line whose text starts with `--`
+      // (a SQL, Lua or Haskell comment, for one), not a header — treating it as
+      // a header dropped the change and the count, which made the hunk look
+      // empty.
+      const isAddition = row[0] === '+'
+      const isDeletion = row[0] === '-'
       if (isAddition) added += 1
       if (isDeletion) removed += 1
       if (isAddition || isDeletion) {
