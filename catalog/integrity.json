@@ -29,8 +29,8 @@
     },
     {
       "path": "index.js",
-      "size": 168926,
-      "sha256": "87c6cc55972bce9acad78045995413b6ed500a5c1302ec97e92bf229bde847c8"
+      "size": 169425,
+      "sha256": "62104cdb858079a4e83e5d1b0dac592458ffd46e4a21d1e5ad10b2daa640929a"
     },
     {
       "path": "LICENSE",
@@ -49,8 +49,8 @@
     },
     {
       "path": "package.json",
-      "size": 6246,
-      "sha256": "5da787041b206c90d394a304a85b0ffd40d9f9873d3cc26eb47846cb44066ce4"
+      "size": 6403,
+      "sha256": "8571dcb0deca5d5fb4ea4c7ee28054f19bfbc89127c6be049347b0db5ee6ccdd"
     },
     {
       "path": "packages/plugin-sdk/generated/all-manifests.schema.json",
@@ -128,19 +128,34 @@
       "sha256": "9e1d9e271b0a8dcdb2515989c0c6f00bb1c5cf0cbc10ced7138fedfcc91d7793"
     },
     {
+      "path": "src/accounts/core/errors.js",
+      "size": 3898,
+      "sha256": "f2ba57c16dd2c3e985a0d1302f8ccd1253a40a71c2d85163dc3cfdf68c044288"
+    },
+    {
+      "path": "src/accounts/core/upstream-signals.js",
+      "size": 12161,
+      "sha256": "dc08ace95b62bd40021579ebcde25c2b31e578b9ddcec6882e252661c6e695c9"
+    },
+    {
       "path": "src/adapter.js",
-      "size": 69934,
-      "sha256": "accb769e914f8250429054d9d9772fea6061283f65ed7ccdcc9b4550bfa81c6d"
+      "size": 75176,
+      "sha256": "ed93b03f1cf0e4ffb30bf4390b32addb9f2463bf3e5476564c54a78bdb343ad6"
     },
     {
       "path": "src/aggregate.js",
-      "size": 36281,
-      "sha256": "01d46fe5907eb21407fc3bf71386f3ba1547d3a485f2bd81c661821ab48025d1"
+      "size": 37801,
+      "sha256": "d694f82b6f7ad52880dcddabd9d50fc8902ba048c882910713986c65341867b0"
     },
     {
       "path": "src/anthropic.js",
       "size": 37279,
       "sha256": "a13a59f58813d2d158fca4771943a54cef390b15eadd5c41daf20904a686797b"
+    },
+    {
+      "path": "src/audio-http.js",
+      "size": 11456,
+      "sha256": "0d6fe6a41a480e6f85d09bf5a95437ede6e4f5c00932de94bcf750b4cf9170bd"
     },
     {
       "path": "src/bun-fetch.js",
@@ -174,8 +189,8 @@
     },
     {
       "path": "src/core.js",
-      "size": 39254,
-      "sha256": "f600bb75934990c36fd081b1e12eee5819063a9e963cc2a8fcfac211201180a0"
+      "size": 41475,
+      "sha256": "56dffce5d939afb3fda12170d221ae95feb84b1c6438a5d3ef671ad27028a856"
     },
     {
       "path": "src/disclaimer.js",
@@ -224,8 +239,8 @@
     },
     {
       "path": "src/forward.js",
-      "size": 77944,
-      "sha256": "57bf0cfaae0cea344cad7db4e6bdb68671cf0bdd50db61da3ce9589998000fde"
+      "size": 84775,
+      "sha256": "ef78b04eec5f606c9fc294d0f7cfbf410f524d03ff2d63d887fe35431a2bb8ad"
     },
     {
       "path": "src/gemini.js",
@@ -241,6 +256,11 @@
       "path": "src/kilo.js",
       "size": 9845,
       "sha256": "528f9772941d5dc3cb2e1e1976ebd18d6fc61b223b4bea54e9d190b5c34e508a"
+    },
+    {
+      "path": "src/local-models.js",
+      "size": 39434,
+      "sha256": "63d88f4407f7c340abc8262c339ba96c010752d368cf95a46a2b519010410735"
     },
     {
       "path": "src/local-optimize.js",
@@ -279,13 +299,18 @@
     },
     {
       "path": "src/messages.js",
-      "size": 22813,
-      "sha256": "33796c926907652771e060693e77963eae1c7b8de361d2d184923db14de73f57"
+      "size": 22941,
+      "sha256": "bba6004e2b997588bf90cc3f7bcb96bb40446e9495cb19b2288ec60111e0b67e"
     },
     {
       "path": "src/model-test.js",
       "size": 18517,
       "sha256": "cf388bb471af5663ec872d45f48d51c336f0b5625f3bf79b3740956b56cde555"
+    },
+    {
+      "path": "src/multimodal.js",
+      "size": 23909,
+      "sha256": "cbe2144765d23722db98b21310008b5ca208dc731653a132abe72f46640dda08"
     },
     {
       "path": "src/native-market.js",
@@ -504,8 +529,8 @@
     },
     {
       "path": "src/providers/registry.json",
-      "size": 140090,
-      "sha256": "6c2441f7f5e85fac1d143905916ec28a22baf70710d884299d2230f3b1724f84"
+      "size": 140272,
+      "sha256": "049ae83e9cf0ea56c22155011c555898017c57ab90010de168e688f1d26537a4"
     },
     {
       "path": "src/recovery.js",
