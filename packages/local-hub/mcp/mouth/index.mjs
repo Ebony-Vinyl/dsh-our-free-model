@@ -39,6 +39,9 @@ export function createMouthServer(ctx, { instanceId, authenticate, allowedOrigin
     { id: 'test_voice', description: 'Play a fixed test sentence only when explicitly requested.', permission: 'voice.speak', inputSchema: objectSchema(),
       call: async (_, context) => speak({ text: 'This is the OFM voice test.' }, context) },
   ]
-  return createService({ id: 'ofm-mouth', tools, resources: voices, authenticate, allowedOrigins,
+  // Discovery must remain usable while a selected voice/backend is absent.
+  // tools/list refreshes resources too; speech calls still fail NOT_READY.
+  const resources = async () => { try { return await voices() } catch { return { voices: [], state: 'not-ready' } } }
+  return createService({ id: 'ofm-mouth', tools, resources, authenticate, allowedOrigins,
     close: async () => { await Promise.allSettled([...sessions.values()].map(row => ctx.voice?.stop?.({ scope: row.scope }))); sessions.clear() } })
 }

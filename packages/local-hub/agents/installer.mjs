@@ -63,6 +63,7 @@ export function createAgentInstaller(ctx, { resolveTarget, bridge, workbench, li
       const libraryPlan = await library.planAgentResources({ clientId: target.clientId, resources })
       const plan = { id: randomUUID(), agentId, target, enabled, library: true, binding, libraryPlan, createdAt: (ctx.clock ?? Date.now)() }
       plans.set(plan.id, plan)
+      while (plans.size > 32) plans.delete(plans.keys().next().value)
       return { planId: plan.id, agentId, state: 'preview', experimental: true, activation: 'new-session', diff: [{ key: 'workbench library MCP + instruction resources', action: 'materialize' }], toggles: enabled }
     }
     if (typeof bridge?.describeBinding !== 'function') fail('NOT_READY')

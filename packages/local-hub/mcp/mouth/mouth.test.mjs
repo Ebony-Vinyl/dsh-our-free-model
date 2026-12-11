@@ -27,6 +27,7 @@ test('mouth uses actual MCP handshake/tools/resources with an injected port and 
 
 test('mouth NOT_READY and cancel are honest and errors never echo port details', async t => {
   const unavailable = await mcpClient(createMouthServer({}, { instanceId: 'none' })); t.after(() => unavailable.close())
+  assert.equal((await unavailable.request('tools/list').result).result.tools.length, 5)
   assert.equal(payload(await unavailable.call('speak', { text: 'Hello.' })).code, 'NOT_READY')
   let entered; const ready = new Promise(resolve => { entered = resolve }); let cancelled = false
   const client = await mcpClient(createMouthServer({ voice: {

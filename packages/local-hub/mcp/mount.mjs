@@ -77,8 +77,8 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
       const before = previous ? structuredClone(previous) : null
       signal?.throwIfAborted()
       if (!previous) previous = { schemaVersion: 1, agentId, instanceId: randomUUID(), services: {}, hook: null }
-      const descriptor = { ...previous, services: { ...previous.services } }
-      for (const service of services) descriptor.services[service] ??= { address: `${base}${PREFIX}${descriptor.instanceId}/${service}`, capability: capability() }
+      const descriptor = { ...previous, services: {} }
+      for (const service of services) descriptor.services[service] = previous.services[service] ?? { address: `${base}${PREFIX}${descriptor.instanceId}/${service}`, capability: capability() }
       descriptor.hook ??= { address: `${base}${PREFIX}${descriptor.instanceId}/hook`, capability: capability() }
       await writeAtomic(directory, 'binding.json', descriptor)
       const current = records.get(descriptor.instanceId)

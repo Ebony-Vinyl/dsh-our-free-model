@@ -48,6 +48,9 @@ test('existing HTTP/stdio adapters connect through scoped binding; hooks redact 
   let forwarded
   await runCodexNotify({ value: JSON.stringify({ type: 'agent-turn-complete', 'thread-id': 'thread', 'turn-id': 'turn', 'last-assistant-message': 'Password: {{SECRET_e5k8labq}}\nThe result is ready.', inputs: ['never-forward'] }), bindingPath: file, send: async (_binding, agent, event) => { forwarded = { agent, event } } })
   assert.equal(forwarded.agent, 'codex'); assert.equal(forwarded.event.inputs, undefined); assert.equal(forwarded.event['last-assistant-message'], 'The result is ready.')
+  await mount.activate({ agentId: 'claude', services: ['eyes'] })
+  const removed = await bindingRequest(binding.services.mouth.address, { method: 'POST', headers: { authorization: `Bearer ${binding.services.mouth.capability}` } })
+  assert.equal(removed.status, 404); await removed.body.cancel()
   await mount.revoke({ agentId: 'claude' })
   const stale = await bindingRequest(binding.services.mouth.address, { method: 'POST', headers: { authorization: `Bearer ${binding.services.mouth.capability}` } })
   assert.equal(stale.status, 404); await stale.body.cancel(); assert.ok(stopped.length)
