@@ -171,6 +171,11 @@ export async function verifyManagementTransport() {
     await assert.rejects(managementTransport('/session', {
       ...options, body: { key: '!' }, fetch: async () => json({ error: 'Rejected login token !' }, 401),
     }), error => error.message === 'Rejected login token [redacted]' && error.status === 401)
+    for (const field of ['clientSecret', 'appSecret']) {
+      await assert.rejects(managementTransport('/credentials', {
+        ...options, body: { [field]: 'fixture-qq-secret' }, fetch: async () => json({ error: 'Rejected fixture-qq-secret' }, 400),
+      }), error => error.message === 'Rejected [redacted]')
+    }
     const detail = 'Invalid shortcut a for monkey b and keyword c'
     await assert.rejects(managementTransport('/settings', {
       ...options, body: { shortcut: 'a', monkey: 'b', keyword: 'c' }, fetch: async () => json({ error: detail }, 400),

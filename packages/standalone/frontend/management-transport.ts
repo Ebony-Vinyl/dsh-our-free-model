@@ -27,7 +27,7 @@ function redact(message: string, body: unknown, marker: string): string {
   const inspect = (value: unknown) => {
     if (!value || typeof value !== 'object') return
     for (const [key, entry] of Object.entries(value)) {
-      if (/^(?:credentials|key|apiKey|bootstrapToken|secret|token|accessToken|refreshToken)$/i.test(key)) collect(entry)
+      if (/^(?:credentials|key|apiKey|bootstrapToken|secret|clientSecret|appSecret|token|accessToken|refreshToken)$/i.test(key)) collect(entry)
       else inspect(entry)
     }
   }
