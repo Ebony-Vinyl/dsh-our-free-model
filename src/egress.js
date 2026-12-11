@@ -783,12 +783,13 @@ export async function startEgressRelay({ config, dataDir, log = () => {}, onDead
     throw error
   }
   const port = server.address().port
+  const lifetime = new AbortController()
   const handle = {
     port,
     key,
     mode,
     url,
-    outlet,
+    outlet: { ...outlet, signal: lifetime.signal },
     managed,
     child,
     log,
@@ -796,6 +797,7 @@ export async function startEgressRelay({ config, dataDir, log = () => {}, onDead
     dead: '',
     close: async () => {
       if (activeRelay === handle) activeRelay = null
+      lifetime.abort()
       for (const socket of sockets) socket.destroy()
       await new Promise(resolve => server.close(resolve))
       await killChild(child)
@@ -804,6 +806,7 @@ export async function startEgressRelay({ config, dataDir, log = () => {}, onDead
   if (child !== null) {
     child.on('exit', () => {
       handle.dead = 'the managed mihomo process exited'
+      lifetime.abort()
       log(`${handle.dead}; a restart has been scheduled`)
       // A dead managed mihomo otherwise stays dead until the user touches the
       // settings page: every upstream request would hard-fail through the
@@ -850,7 +853,7 @@ function relayRequest(req, res) {
     sendLocal(res, 400, `the egress relay carries http(s) targets only, got "${upstream.protocol}"`)
     return
   }
-  const outlet = activeRelayOutlet()
+  const outlet = egressOutlet()
   // Host only, never the href: query strings routinely carry credentials
   // (Gemini's ?key=… being the canonical case), and this line runs per request.
   activeRelay?.log?.(`relay: ${req.method} → ${upstream.protocol}//${upstream.host} (outlet ${outlet === null ? 'none' : 'ok'})`)
@@ -954,8 +957,11 @@ function relayConnect(req, client, head) {
   })
 }
 
-/** The outlet the running relay dials; `null` between generations. */
-function activeRelayOutlet() {
+/**
+ * The running relay's dial descriptor, or null when no relay is running.
+ * Calls that dial it directly use its signal to stop when this relay closes.
+ */
+export function egressOutlet() {
   return activeRelay?.outlet ?? null
 }
 
