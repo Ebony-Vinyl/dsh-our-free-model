@@ -6,9 +6,11 @@ import path from 'node:path'
 import os from 'node:os'
 import { createHash } from 'node:crypto'
 import { createDownloadService } from './index.mjs'
+import { BUILTIN_CATALOG } from '../catalog/index.mjs'
 
 const digest = data => createHash('sha256').update(data).digest('hex')
 const bytes = Buffer.from('0123456789abcdef'.repeat(2048))
+const tinyFile = BUILTIN_CATALOG.models.find(row => row.id === 'smollm2-135m-instruct-q4-k-m').files[0]
 const freeDisk = async () => ({ bavail: 100_000_000, bsize: 4096, type: 0 })
 async function fixture(t, options = {}) {
   const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-b1-download-'))
@@ -16,7 +18,7 @@ async function fixture(t, options = {}) {
   const server = http.createServer((req, res) => {
     state.requests.push({ method: req.method, range: req.headers.range, ifRange: req.headers['if-range'], mirror: req.headers['x-fixture-mirror'] })
     assert.equal(req.headers.authorization, undefined); assert.equal(req.headers.cookie, undefined)
-    if (state.redirect) { res.writeHead(302, { Location: state.redirect }); return res.end() }
+    if (state.redirect && req.headers['x-fixture-mirror'] !== new URL(state.redirect).hostname) { res.writeHead(302, { Location: state.redirect }); return res.end() }
     if (state.failMirror && req.headers['x-fixture-mirror'] === 'hf-mirror.com') { res.writeHead(503); return res.end() }
     const data = state.corrupt ? Buffer.alloc(bytes.length, 120) : bytes
     res.setHeader('ETag', state.etag); res.setHeader('Content-Type', 'application/octet-stream')
@@ -75,16 +77,26 @@ test('HTTP fixture ranges, full digest, atomic content address and installed sta
   assert.equal(fx.state.requests.filter(row => row.method === 'GET').length, 8)
   assert.ok(fx.state.requests.filter(row => row.method === 'GET').every(row => row.ifRange === '"v1"'))
 })
-test('resume completed ranges after connection drop and service restart', async t => {
+test('resume completed ranges across an allowed HF CDN 302 after connection drop and service restart', async t => {
   const fx = await fixture(t), service = await fx.create()
-  fx.file.urls = fx.file.urls.slice(0, 1)
+  fx.file.urls = tinyFile.urls.slice(0, 1)
+  fx.file.redirectHosts = [...tinyFile.redirectHosts]
   fx.state.drop = true
   await assert.rejects(service.ensure({ entryId: 'tiny' }))
   assert.equal((await service.list())[0].progress.done, 4096)
   await service.close(); fx.state.drop = false; fx.state.requests.length = 0
+  fx.state.redirect = 'https://us.aws.cdn.hf.co/fixture/model?X-Amz-Signature=fixture'
   const next = await fx.create()
-  await next.resume(fx.file.sha256)
+  const result = await next.resume(fx.file.sha256)
+  assert.deepEqual(await fs.readFile(result.files[0].path), bytes)
+  assert.equal(next.installed()[0].state, 'downloaded-verified')
   assert.ok(!fx.state.requests.some(row => row.range === 'bytes=0-4095'))
+  const ranges = Array.from({ length: 7 }, (_, index) => ({ range: `bytes=${(index + 1) * 4096}-${(index + 2) * 4096 - 1}`, ifRange: '"v1"' }))
+  for (const host of ['hf-mirror.com', 'us.aws.cdn.hf.co']) {
+    const requests = fx.state.requests.filter(row => row.mirror === host)
+    assert.equal(requests.filter(row => row.method === 'HEAD').length, 1)
+    assert.deepEqual(requests.filter(row => row.method === 'GET').map(({ range, ifRange }) => ({ range, ifRange })), ranges)
+  }
 })
 test('changed ETag restarts prior ranges instead of mixing source versions', async t => {
   const fx = await fixture(t), service = await fx.create()
@@ -165,8 +177,13 @@ test('path traversal and untrusted catalogs reject before network; redirect deny
   fx.entry.files[0].name = 'fixture.gguf'; fx.catalog.isTrusted = () => false
   await assert.rejects(service.ensure({ entryId: 'tiny' }), { code: 'DL_CATALOG_UNTRUSTED' })
   assert.equal(fx.state.requests.length, 0)
-  fx.catalog.isTrusted = () => true; fx.state.redirect = 'https://unexpected.invalid/file'
-  await assert.rejects(service.ensure({ entryId: 'tiny' }), { code: 'DL_REDIRECT_DENIED' })
+  fx.catalog.isTrusted = () => true; fx.file.redirectHosts = [...tinyFile.redirectHosts]
+  for (const host of ['unexpected.invalid', 'unlisted.hf.co', 'us.aws.cdn.hf.co.unexpected.invalid']) {
+    fx.state.requests.length = 0; fx.state.redirect = `https://${host}/file`
+    await assert.rejects(service.ensure({ entryId: 'tiny' }), { code: 'DL_REDIRECT_DENIED' })
+    assert.ok(!fx.state.requests.some(row => row.mirror === host))
+  }
+  assert.deepEqual(service.installed(), [])
 })
 test('quota admission and installed-byte lease guard', async t => {
   const fx = await fixture(t), tiny = await fx.create({ quotaBytes: 1024 })

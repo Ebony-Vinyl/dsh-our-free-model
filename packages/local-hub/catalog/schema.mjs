@@ -3,7 +3,7 @@ import { resourcePath } from '../../../src/plugin-platform/sources/security.mjs'
 
 export const MODEL_HOSTS = Object.freeze(['huggingface.co', 'hf-mirror.com', 'modelscope.cn'])
 export const REDIRECT_HOSTS = Object.freeze(['cdn-lfs.huggingface.co', 'cdn-lfs.hf.co', 'cdn-lfs-us-1.hf.co', 'cdn-lfs-eu-1.hf.co',
-  'cas-bridge.xethub.hf.co', 'cdn-lfs.hf-mirror.com', 'cdn-lfs-us-1.hf-mirror.com', 'cdn-lfs-eu-1.hf-mirror.com',
+  'cas-bridge.xethub.hf.co', 'us.aws.cdn.hf.co', 'cdn-lfs.hf-mirror.com', 'cdn-lfs-us-1.hf-mirror.com', 'cdn-lfs-eu-1.hf-mirror.com',
   'cdn-lfs-cn-1.hf-mirror.com', 'cdn-lfs-cn-2.hf-mirror.com', 'cdn-lfs-cn-3.hf-mirror.com',
   'cdn-lfs.huggingface.co', 'modelscope.cn', 'www.modelscope.cn', 'cdn.modelscope.cn',
   'release-assets.githubusercontent.com', 'objects.githubusercontent.com'])

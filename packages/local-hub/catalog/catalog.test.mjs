@@ -32,6 +32,13 @@ test('schema rejects traversal, unsafe URLs and permission guessed from code lic
     const changed = structuredClone(model); changed.files[0].name = name
     assert.throws(() => validateModelEntry(changed))
   }
+  const tiny = BUILTIN_CATALOG.models.find(row => row.id === 'smollm2-135m-instruct-q4-k-m')
+  const file = validateModelEntry(tiny).files[0]
+  for (const host of ['us.aws.cdn.hf.co', 'cas-bridge.xethub.hf.co', 'cdn-lfs.hf.co']) assert.ok(file.redirectHosts.includes(host))
+  for (const host of ['unexpected.invalid', 'unlisted.hf.co', 'us.aws.cdn.hf.co.unexpected.invalid', '*.hf.co']) {
+    const changed = structuredClone(tiny); changed.files[0].redirectHosts.push(host)
+    assert.throws(() => validateModelEntry(changed), { code: 'LH_INVALID_INPUT' })
+  }
   model.license.weights = 'unknown'; model.license.commercialOk = true
   assert.throws(() => validateModelEntry(model))
   model.license.weights = 'CC-BY-NC-4.0'
