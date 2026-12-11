@@ -1,0 +1,66 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { startByteProcess } from '../../../src/plugin-platform/helpers/process.mjs'
+import { contained, removeOwned } from '../../../src/plugin-platform/helpers/filesystem.mjs'
+import { fail } from '../contracts.mjs'
+
+// Only the OS-supplied archive reader is trusted here. Downloaded executables use
+// the separate catalog/executable admission port; there is no PATH lookup.
+export async function createSystemArchiveReader({ dataDir, signal }) {
+  const executable = process.platform === 'win32'
+    ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : '/usr/bin/tar'
+  // Windows system files can have WinSxS hardlinks. This exception is only for
+  // the fixed OS reader; archive members and downloaded engines remain nlink=1.
+  const inspect = async () => {
+    const stat = await fs.lstat(executable)
+    if (!stat.isFile() || stat.isSymbolicLink()) fail('LH_STORAGE_UNSAFE')
+    return stat
+  }
+  const identity = await inspect()
+  return async function run(args, { maxBytes, timeoutMs }) {
+    if (signal?.aborted) fail('LH_CANCELLED')
+    const session = contained(dataDir, path.join(dataDir, `.archive-session-${randomUUID()}`))
+    await fs.mkdir(session, { mode: 0o700 })
+    const controller = new AbortController()
+    const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    timer.unref()
+    let handle, overflow = false
+    const validate = async () => {
+      if (combined.aborted) fail('LH_CANCELLED')
+      const current = await inspect()
+      if (current.size !== identity.size || current.mtimeMs !== identity.mtimeMs || current.ino !== identity.ino || current.ctimeMs !== identity.ctimeMs) fail('LH_STORAGE_UNSAFE')
+    }
+    const collect = async (stream, limit) => {
+      const chunks = []
+      let size = 0
+      for await (const chunk of stream) {
+        size += chunk.length
+        if (size > limit) { overflow = true; controller.abort(); break }
+        chunks.push(Buffer.from(chunk))
+      }
+      return Buffer.concat(chunks, size > limit ? 0 : size)
+    }
+    try {
+      handle = await startByteProcess({
+        entry: { launch: { maxProcesses: 4, maxMemoryBytes: 2 * 1024 ** 3 } },
+        directory: session, home: session, executable, args,
+        environment: { LANG: 'C', LC_ALL: 'C' }, signal: combined,
+        validate, lifetimeMs: timeoutMs, onClose: () => removeOwned(dataDir, session),
+      })
+      const reads = await Promise.allSettled([collect(handle.output, maxBytes), collect(handle.stderr, 64 * 1024), handle.exit])
+      if (signal?.aborted) fail('LH_CANCELLED')
+      if (overflow) fail('LH_STORAGE_UNSAFE')
+      if (combined.aborted || reads.some(result => result.status !== 'fulfilled') || reads[2].value.code !== 0) fail('LH_OPERATION_FAILED')
+      // Windows bsdtar can retain native-codepage month labels even with C
+      // locale. They are ignored by the strict listing parser. Member names
+      // containing replacement characters are rejected separately, never used.
+      return reads[0].value.toString('utf8')
+    } finally {
+      clearTimeout(timer)
+      if (handle) await handle.close()
+      else await removeOwned(dataDir, session)
+    }
+  }
+}
