@@ -39,6 +39,7 @@ import { flattenResponsesTools, restoreResponsesToolName } from './messages.js'
 import { anthropicFrames, anthropicMessage, countTokens, foldAnthropicOutcome, fromAnthropicRequest } from './anthropic.js'
 import { toMessagesResponse, tryOptimizations } from './local-optimize.js'
 import { carryFailure, forwardFailure } from './http.js'
+import { writeSpeech } from './audio-http.js'
 import { geminiEndpoint, geminiError, geminiRoute } from './gemini.js'
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024
@@ -163,6 +164,101 @@ function json(res, status, payload) {
   const body = JSON.stringify(payload)
   res.writeHead(status, { ...corsHeaders(), 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'cache-control': 'no-store' })
   res.end(body)
+}
+
+const c10Errors = {
+  invalid_api_key: [401, 'Missing or invalid API key.'],
+  management_unauthenticated: [401, 'Sign in to the management page.'],
+  management_forbidden: [403, 'A same-origin privileged management session is required.'],
+  forward_disabled: [503, 'Inference is switched off.'],
+  capability_disabled: [503, 'This capability is switched off.'],
+  model_not_found: [404, 'The selected model is unavailable for this capability.'],
+  invalid_request: [400, 'The request has an invalid field or body.'],
+  invalid_local_address: [400, 'The local runner address is invalid.'],
+  request_too_large: [413, 'The request exceeds its size limit.'],
+  request_timeout: [408, 'The request upload timed out.'],
+  unsupported_media_type: [415, 'This endpoint does not support the request media type.'],
+  unsupported_audio_format: [415, 'Send a 16 kHz mono PCM16 WAV file.'],
+  unsupported_response_format: [400, 'Use WAV for speech or json/verbose_json for transcription.'],
+  unsupported_voice: [400, 'Choose a supported voice.'],
+  unsupported_speed: [400, 'Speech speed must be 1.'],
+  unsupported_language: [400, 'This transcription model supports en-US (en).'],
+  unsupported_timestamp_granularity: [400, 'This model does not provide transcription timestamps.'],
+  unsupported_vision: [400, 'This request requires a supported single PNG or JPEG image.'],
+  unsupported_operation: [400, 'The selected model or provider does not support this operation.'],
+  cloud_vision_selection_required: [400, 'Select the cloud vision model directly to send it an image.'],
+  busy: [409, 'This operation is currently busy.'],
+  stale_configuration: [409, 'The configuration changed during the operation.'],
+  upstream_credentials_missing: [503, 'The provider API key is missing.'],
+  upstream_invalid_api_key: [401, 'The provider rejected its API key.'],
+  upstream_access_denied: [403, 'The provider denied access.'],
+  upstream_rate_limited: [429, 'The provider rate limit was reached.'],
+  upstream_timeout: [504, 'The provider request timed out.'],
+  upstream_unavailable: [502, 'The provider is unavailable.'],
+  upstream_invalid_response: [502, 'The provider returned an invalid response.'],
+  settings_write_failed: [500, 'Unable to save settings.'],
+  internal_error: [500, 'The operation failed.'],
+}
+const c10ErrorTypes = { 401: 'authentication_error', 403: 'permission_error', 404: 'not_found_error', 429: 'rate_limit_error' }
+const c10Params = new Set('model input file voice speed language response_format timestamp_granularities messages image_url detail providerId baseUrl enabled modelId instanceId capability defaultVoice endpoints endpoint functionId'.split(' '))
+
+export function c10Fault(code, param) {
+  return Object.assign(new Error(c10Errors[code]?.[1]), { code, param })
+}
+
+export function c10Failure(error, management = false) {
+  const code = Object.hasOwn(c10Errors, error?.code) ? error.code : 'internal_error'
+  const [status, message] = c10Errors[code]
+  const param = c10Params.has(error?.param) ? error.param : null
+  const retryAfter = error?.retryAfter
+  // Audio and local services validate the full header grammar. Keep all HTTP-date
+  // forms they accept and fence the HTTP header value at the final write.
+  const headers = status === 429 && typeof retryAfter === 'string' && /^[0-9A-Za-z ,:-]{1,64}$/.test(retryAfter)
+    ? { 'retry-after': retryAfter } : {}
+  const type = c10ErrorTypes[status] ?? (status >= 500 ? 'server_error' : 'invalid_request_error')
+  const httpStatus = management && ['upstream_invalid_api_key', 'upstream_access_denied'].includes(code) ? 502 : status
+  return { status: httpStatus, body: management ? { error: message, code, param } : { error: { message, type, code, param } }, headers }
+}
+
+export function c10UpstreamFault(outcome) {
+  const failure = forwardFailure(outcome)
+  const byStatus = { 401: 'upstream_invalid_api_key', 403: 'upstream_access_denied', 429: 'upstream_rate_limited', 504: 'upstream_timeout' }
+  const code = byStatus[failure.status] ?? (failure.error.code === 'TRANSPORT' ? 'upstream_unavailable' : 'upstream_invalid_response')
+  return Object.assign(c10Fault(code), {
+    retryAfter: failure.retryAfterMs === undefined ? undefined : String(Math.ceil(failure.retryAfterMs / 1000)),
+  })
+}
+
+function sendForwardC10Error(res, error) {
+  const failure = c10Failure(error)
+  for (const [name, value] of Object.entries(failure.headers)) res.setHeader(name, value)
+  json(res, failure.status, failure.body)
+}
+
+export async function withRequestSignal(req, res, work) {
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  req.once('aborted', abort)
+  req.socket?.once('close', abort)
+  res.once('close', abort)
+  if (req.aborted || res.destroyed || req.socket?.destroyed) abort()
+  try {
+    if (!controller.signal.aborted) await work(controller.signal)
+  } finally {
+    req.removeListener('aborted', abort)
+    req.socket?.removeListener('close', abort)
+    res.removeListener('close', abort)
+  }
+}
+
+export async function serveC10Audio(req, res, audio, action, headers, sendJson) {
+  await withRequestSignal(req, res, async signal => {
+    const ctx = { signal, response: res }
+    const result = await audio[action](req, ctx)
+    if (signal.aborted) return
+    if (action === 'speech') await writeSpeech(res, result, headers, ctx)
+    else sendJson(res, 200, result)
+  })
 }
 
 function openAiError(res, status, type, message, code = null) {
@@ -336,7 +432,7 @@ export async function bindForwardPort(server, { address, port, attempts = BIND_A
  * @param {(req: http.IncomingMessage, res: http.ServerResponse) => Promise<boolean>} [options.handleRequest] - 产品附加路由，返回 true 表示已处理。
  * @returns {Promise<{server: http.Server, port: number, close: () => Promise<void>}>}
  */
-export async function startForwardServer({ config, complete, modelRows, log = () => {}, onTrace = () => {}, heartbeatMs = SSE_HEARTBEAT_MS, optimize = null, health = () => ({ ok: true, service: 'our-free-model' }), handleRequest }) {
+export async function startForwardServer({ config, complete, modelRows, log = () => {}, onTrace = () => {}, heartbeatMs = SSE_HEARTBEAT_MS, optimize = null, health = () => ({ ok: true, service: 'our-free-model' }), handleRequest, media }) {
   const server = http.createServer((req, res) => {
     const trace = traceRequest(req, res, 'forward', onTrace)
     void handle(req, res, trace).catch(error => {
@@ -369,7 +465,15 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
     let gemini
     try { gemini = geminiRoute(path) }
     catch { geminiError(res, 400, 'invalid Gemini model path'); return }
+    const audioAction = req.method === 'POST' && media?.audio && ({
+      '/v1/audio/speech': 'speech',
+      '/v1/audio/transcriptions': 'transcriptions',
+    })[path]
     const settings = config()
+    if (audioAction && (!settings.enabled || media.enabled?.() === false)) {
+      sendForwardC10Error(res, c10Fault('forward_disabled'))
+      return
+    }
     if (!settings.enabled) {
       if (gemini) { geminiError(res, 503, 'the forward listener is switched off'); return }
       openAiError(res, 503, 'service_unavailable', 'the forward listener is switched off in Our Free Model settings')
@@ -387,15 +491,28 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
       && keyMatches(googleKey, settings.key)
     if (!authorized(req, settings.key) && !googleAuthorized) {
       if (gemini) { geminiError(res, 401, 'missing or invalid API key'); return }
-      openAiError(res, 401, 'invalid_request_error', 'missing or invalid API key')
+      if (audioAction) sendForwardC10Error(res, c10Fault('invalid_api_key'))
+      else openAiError(res, 401, 'invalid_request_error', 'missing or invalid API key')
       return
     }
     if (gemini) {
       await serveCompletion(req, res, complete, geminiEndpoint({ readBody, json, modelRows, route: gemini, url }), heartbeatMs, trace)
       return
     }
+    if (audioAction) {
+      try {
+        await serveC10Audio(req, res, media.audio, audioAction, { ...corsHeaders(), 'cache-control': 'no-store' }, json)
+      } catch (error) {
+        if (!res.destroyed && !req.aborted) {
+          if (res.headersSent) res.destroy()
+          else sendForwardC10Error(res, error)
+        }
+      }
+      return
+    }
     if (req.method === 'GET' && (path === '/v1/models' || path === '/models')) {
-      json(res, 200, { object: 'list', data: modelRows() })
+      const rows = path === '/v1/models' && media?.openAiModelRows ? media.openAiModelRows() : modelRows()
+      json(res, 200, { object: 'list', data: rows })
       return
     }
     if (req.method === 'POST' && (path === '/v1/chat/completions' || path === '/chat/completions')) {
@@ -599,7 +716,7 @@ export async function startLanRelay({ config, log = () => {}, onTrace = () => {}
       host: '127.0.0.1',
       port: settings.targetPort,
       method: req.method,
-      path: `${path}${url.search}`,
+      path: `${path === '/v1/models' ? '/models' : path}${url.search}`,
       headers,
     })
     target.once('socket', socket => {
@@ -699,6 +816,10 @@ async function serveCompletion(req, res, complete, endpoint, heartbeatMs, trace,
       let result
       try { result = await complete({ ...request, signal: controller.signal }, tracedChunk) }
       catch (error) {
+        if (Object.hasOwn(c10Errors, error?.code)) {
+          trace.setOutcome('failed')
+          return { text: '', toolCalls: [], error: c10Errors[error.code][1], c10Error: error }
+        }
         const failure = carryFailure({ ...error, message: String(error?.message ?? error) }, controller.signal.aborted ? 'aborted' : 'error')
         result = { text: '', toolCalls: [], error: failure.message, failure }
       }
@@ -945,10 +1066,11 @@ async function chatCompletions(req, res, complete, options = {}) {
   const tools = createToolWire(body)
 
   if (!wantsStream) {
-    const outcome = await complete({ model, openAi: body })
+    const outcome = await complete({ model, openAi: body, chat: true })
     // 截断或恢复失败即使已有部分正文，也不能返回正常完成。
     if (outcome.error !== undefined) {
-      failureReply(res, outcome, false, true)
+      if (outcome.c10Error) sendForwardC10Error(res, outcome.c10Error)
+      else failureReply(res, outcome, false, true)
       return
     }
     const calls = executableCalls(outcome, tools)
@@ -1029,7 +1151,7 @@ async function chatCompletions(req, res, complete, options = {}) {
   }
   let outcome
   try {
-    outcome = await complete({ model, openAi: body }, (chunk) => {
+    outcome = await complete({ model, openAi: body, chat: true }, (chunk) => {
       if (res.destroyed) return
       if (chunk.type === 'text-delta') {
         sendSse(res, { id, object: 'chat.completion.chunk', created, model, choices: [{ index: 0, delta: { content: chunk.text }, finish_reason: null }] })
@@ -1080,8 +1202,12 @@ async function chatCompletions(req, res, complete, options = {}) {
     // — but a turn the lane refused must still say so. Answering a refusal with a
     // clean `finish_reason: stop` and no content is the empty-200 this endpoint's
     // non-streaming branch fixed, arriving by the other door.
-    if (failureReply(res, outcome)) return
-    sendSse(res, { error: forwardFailure(outcome).error })
+    if (outcome.c10Error && !res.headersSent) {
+      sendForwardC10Error(res, outcome.c10Error)
+      return
+    }
+    if (!outcome.c10Error && failureReply(res, outcome)) return
+    sendSse(res, outcome.c10Error ? c10Failure(outcome.c10Error).body : { error: forwardFailure(outcome).error })
     res.write('data: [DONE]\n\n')
     res.end()
     return

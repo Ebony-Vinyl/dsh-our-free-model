@@ -50,6 +50,7 @@ function hasBlocks(blocks, type) {
 /** A user image block's data URL, or undefined when it cannot travel. */
 function imageDataUrl(block, resolveImage) {
   if (block?.offloaded === true) return undefined
+  if (block.forwardImage === true) return block.attachment.url
   return resolveImage?.(block.attachment) ?? (typeof block.attachment?.url === 'string' ? block.attachment.url : undefined)
 }
 
@@ -206,7 +207,7 @@ export function toChatMessages(messages, resolveImage, warnings) {
           if (block?.type === 'text' && block.text) parts.push({ type: 'text', text: block.text })
           else if (block?.type === 'image') {
             const url = imageDataUrl(block, resolveImage)
-            if (url !== undefined) parts.push({ type: 'image_url', image_url: { url } })
+            if (url !== undefined) parts.push({ type: 'image_url', image_url: { url, ...(block.detail === undefined ? {} : { detail: block.detail }) } })
             else if (warnings) warnings.push('image-dropped')
           }
         }

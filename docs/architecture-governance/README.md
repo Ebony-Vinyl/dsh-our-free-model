@@ -8,7 +8,7 @@
 | --- | --- |
 | 主仓基线 | `origin/main` = `04976f4c`（2026-12-05，3.0.0 发布后重签） |
 | 本轮开发分支 | `arch/dev-merged-20261206`（起始于 `5a441a83`，已合入 3.0.0 / `04976f4c`；本地，未 push） |
-| 隔离 worktree | `D:\our free model\.ofm-arch-dev` |
+| 隔离 worktree | 仓库根目录下的 `.ofm-arch-dev` |
 | 扩展仓基线 | `origin/main` = `568d634`（2026-12-05，`chore: rebuild and sign the extension registries`） |
 | 扩展仓开发分支 | `arch/ext-dev-baseline-20261206`（本地，未 push） |
 | 历史治理分支 | `refactor/ofm-architecture-entropy`（`cbd7c917`）：**归档参考**，其本地 PASS 结果不自动适用于本基线 |
@@ -50,6 +50,8 @@
 | 提交生产状态 | `src/plugin-platform/production.mjs` 的 `statePort` | 先 draft 后持久化，成功才替换内存；保留 version 1 格式 |
 | 表达未知用量 | completion 写入 `record.noUsage`，账本按未知处理 | 缺 usage 与真实零必须分开 |
 | 流终态判定 | `src/plugin-platform/stream-terminal.mjs` | adapter/transport 共用；非 Chat reason 的协议差异保留 |
+| OpenAI 音频入口 | `src/forward.js`、`src/audio-http.js` | 独立端监听和管理页共享进程内配额，插件使用同一协议处理器。LAN 和 Gemini 沿用文本目录。 |
+| NVIDIA 语音、图片准入与本地目录 | `src/multimodal.js`、`src/adapter.js`、`src/local-models.js` | 管理页复用现有鉴权、聚合目录和设置写入。合成演示由 `scripts/multimodal-demo.mjs` 显式启动。 |
 | 发布文件预算 | `src/updater.js` 的 `MAX_FILES` | 发布声明与载荷展开共用同一上限 |
 | 通用版本比较 / manifest 降级 | `src/semver.js` | 不合并 SDK legacy-semver（解析语义不同） |
 | 签名规范化 | `src/updater.js` / `src/plugin-platform/sources/security.mjs` 的 `stableStringify` | 与 artifact canonical 是两个协议域，不合并 |

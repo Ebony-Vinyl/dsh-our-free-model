@@ -8,7 +8,10 @@ import { ROUTE_MAIN, ROUTE_REGION } from '../../src/adapter.js'
 import { modelAvailability } from '../../src/model-test.js'
 import { STATE } from '../../src/probe.js'
 import { buildModelVisibility, isModelHidden } from '../../src/store.js'
-import { publicModelRows as publicCoreModelRows } from '../../src/core/completion.js'
+import { openAiMediaRows, publicModelRows as publicCoreModelRows } from '../../src/core/completion.js'
+import { createNvidiaMultimodal } from '../../src/multimodal.js'
+import { createAudioHttp } from '../../src/audio-http.js'
+import { normalizeLocalBaseUrl } from '../../src/local-models.js'
 import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from '../../src/forward.js'
 import { isLoopbackHost } from '../../src/trust.js'
 import { setFreeLaneProxies, setFreeLaneMaxTries } from '../../src/egress.js'
@@ -131,7 +134,7 @@ export async function startStandalone({
   // through here rather than re-derived: a test runner is never a Windows x64
   // host, and the update flow has to be exercisable where CI actually runs.
   desktopPlatform = process.platform, desktopArch = process.arch,
-  nativeCandidate, optionalWorkbenchOptions,
+  nativeCandidate, optionalWorkbenchOptions, c10,
 } = {}) {
   if (!isLoopbackHost(host)) throw new TypeError('the standalone service binds a loopback address only')
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) throw new TypeError('dataDir must be an absolute path')
@@ -184,6 +187,7 @@ export async function startStandalone({
   const releaseLock = await acquireServiceLock(dataDir)
   let stores
   let runtime
+  let media
   let listener
   let management
   let channels
@@ -273,7 +277,7 @@ export async function startStandalone({
               enabled: !stopped && stores.settings.get().enabled !== false,
               key: stores.settings.get().forwardKey,
             }),
-            complete: runtime.complete, modelRows: runtime.publicModelRows,
+            complete: runtime.complete, modelRows: runtime.publicModelRows, media,
           })
         }
         const targetPort = relayTarget?.port ?? listener.port
@@ -460,9 +464,25 @@ export async function startStandalone({
         if (options?.report) return { ...result, sources: { ...result.sources, ...channelResult?.sources } }
       },
     }
+    const nvidia = createNvidiaMultimodal({
+      readAggregate: () => settings.get().aggregate ?? {},
+      ...(c10?.mode === 'demo' ? { fetch: c10.nvidiaFetch, targets: c10.nvidiaTargets } : {}),
+    })
+    const defaultLocalBaseUrls = c10?.mode === 'demo' ? Object.fromEntries(
+      Object.entries(c10.defaultLocalBaseUrls ?? {}).map(([provider, value]) => {
+        const url = normalizeLocalBaseUrl(value)
+        if (!['127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw new TypeError('demo runners must be on loopback')
+        return [provider, url]
+      }),
+    ) : undefined
+    media = {
+      mode: c10?.mode === 'demo' ? 'demo' : 'live', nvidia, defaultLocalBaseUrls,
+      audio: createAudioHttp({ service: nvidia }),
+      openAiModelRows: () => openAiMediaRows(runtime.publicModelRows(), runtime.state(), nvidia),
+    }
     management = createManagement({
       stores, runtime, channels, eac, subscriptions, workbenchOptions, extensions, marketStatsClient, nativeCandidate: nativeCandidateReady,
-      magpieEngine, magpieModels, optionalWorkbench,
+      magpieEngine, magpieModels, optionalWorkbench, media,
       desktopPlatform, desktopArch,
       onEngineStarted: () => { settings.update({ magpieEnabled: true }); settings.flush() },
       onSubscriptionsChanged: () => runtime?.syncAggregateCatalog?.(),
@@ -486,7 +506,7 @@ export async function startStandalone({
     listener = await startForwardServer({
       config: () => ({ host, port: requestedPort, enabled: settings.get().enabled !== false, key: settings.get().forwardKey }),
       complete: runtime.complete,
-      modelRows: runtime.publicModelRows,
+      modelRows: runtime.publicModelRows, media,
       health: () => ({
         ok: true, service: PRODUCT, product: 'standalone', version: VERSION,
         capabilities: { anonymous: true, kilo: true, eac: true, accountChannels: true, webUi: true },
