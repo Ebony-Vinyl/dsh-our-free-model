@@ -1,0 +1,12 @@
+.lh-studio { color: var(--fg-0); min-width: 0; }
+.lh-navigation { display: flex; flex-wrap: wrap; gap: 4px; padding-bottom: 14px; border-bottom: 1px solid var(--line-2); margin-bottom: 24px; }
+.lh-navigation button { display: flex; align-items: center; gap: 7px; border: 0; border-radius: var(--r-sm); padding: 9px 11px; background: transparent; color: var(--fg-1); font: inherit; font-size: 12px; cursor: pointer; }
+.lh-navigation button.is-active { color: var(--accent-ink); background: var(--accent); }
+.lh-studio :is(button, input, select, textarea, summary, a):focus-visible { outline: 2px solid var(--fg-0); outline-offset: 3px; }
+.lh-heading { margin-bottom: 22px; }
+.lh-heading h1 { font-size: clamp(24px, 2.1vw, 30px); margin: 8px 0; line-height: 1.3; letter-spacing: -.035em; }
+.lh-heading p { color: var(--fg-1); line-height: 1.65; margin: 6px 0; }
+.lh-overline { color: var(--fg-1); font-size: 11px; letter-spacing: .15em; font-weight: 600; }
+.lh-card { background: var(--bg-1); padding: 22px; border: 1px solid var(--line-2); border-radius: var(--r-lg); box-shadow: var(--shadow-xs); min-width: 0; }
+.lh-card p { color: var(--fg-1); line-height: 1.65; }
+@media (prefers-reduced-motion: reduce) { .lh-studio *, .lh-studio *::before, .lh-studio *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
