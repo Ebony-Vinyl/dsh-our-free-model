@@ -48,12 +48,20 @@ import { readNumbered, READ_NUMBERED_LINE_RE } from './filters/readNumbered.js'
 import { searchList, SEARCH_LIST_HEADER_RE } from './filters/searchList.js'
 import { isGrepHit, splitGrepHit, parseGrepOutput } from './hitLine.js'
 
-/** Anchored signals that identify a blob from its opening bytes alone. */
+/**
+ * Anchored signals that identify a blob from its opening bytes alone.
+ *
+ * `Finished` is the cargo footer, and it is spelled with `target(s) in` on that
+ * same row. A bare `Finished in 0.58 seconds` is RSpec, and `Finished loading`
+ * is half the tooling on earth: matching the word alone routed a test report to
+ * the build filter, which keeps errors, warnings and footers and drops
+ * everything else — every failing expectation went with it.
+ */
 const OPENING_SIGNALS = [
   [/^[*|/\\ ]*commit [0-9a-f]{7,40}$/m, gitLog],
   [/^(?:diff --git |@@ )/m, gitDiff],
   [/^(?:On branch |nothing to commit|Changes (?:not |to be )|Untracked files:)/m, gitStatus],
-  [/^(?:npm (?:warn|error|ERR!)|yarn (?:warn|error)|\s*Compiling\s+\S+|\s*Downloading\s+\S+|added \d+ package|\[ERROR\]|BUILD (?:SUCCESS|FAILED)|\s*Finished\s+|Successfully (?:installed|built)|ERROR:)/im, buildOutput],
+  [/^(?:npm (?:warn|error|ERR!)|yarn (?:warn|error)|\s*Compiling\s+\S+|\s*Downloading\s+\S+|added \d+ package|\[ERROR\]|BUILD (?:SUCCESS|FAILED)|\s*Finished .*target\(s\) in |Successfully (?:installed|built)|ERROR:)/im, buildOutput],
 ]
 
 /** A `ls -l` permissions string at the start of a row. */
