@@ -37,7 +37,12 @@ export async function createRegistry(ctx, { factories = MODULE_FACTORIES } = {})
             || (route.bodyKeys !== undefined && (!Array.isArray(route.bodyKeys) || route.bodyKeys.some(key => typeof key !== 'string')))
             || (route.maxBodyBytes !== undefined && (!Number.isSafeInteger(route.maxBodyBytes) || route.maxBodyBytes < 1 || route.maxBodyBytes > 1024 * 1024))) fail('LH_INVALID_MODULE')
           const key = `${route.method} ${route.path.replace(/:[^/]+/g, ':')}`
-          if (routes.has(key)) fail('LH_DUPLICATE_ID')
+          const overlaps = existing => {
+            if (existing.method !== route.method) return false
+            const left = existing.path.split('/'), right = route.path.split('/')
+            return left.length === right.length && left.every((part, index) => part === right[index] || part.startsWith(':') || right[index].startsWith(':'))
+          }
+          if (routes.has(key) || [...routes.values()].some(overlaps)) fail('LH_DUPLICATE_ID')
           routes.set(key, Object.freeze({ ...route, moduleId: module.id }))
         }
         modules.set(module.id, module)
