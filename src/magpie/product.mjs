@@ -28,14 +28,12 @@ export function createOptionalWorkbench({ dataDir, logger, managerOptions = {} }
   const assertOpen = () => { if (closed) fail('MAGPIE_CLOSED') }
   const open = async () => {
     assertOpen()
-    // The pinned upstream release anchor is the default trust source (#1168).
-    // An explicitly empty `trustedKeys: []` opts out entirely (tests and
-    // deployments that manage their own anchor); any other injected keys are
-    // appended to the pin rather than replacing it, so enable can verify
-    // official releases out of the box and a reviewed extra anchor can be
-    // added without code changes.
-    const injected = Array.isArray(managerOptions.trustedKeys) ? managerOptions.trustedKeys : []
-    const trustedKeys = injected.length === 0 && managerOptions.trustedKeys !== undefined ? [] : [...PINNED_MAGPIE_TRUSTED_KEYS, ...injected]
+    // Default to the reviewed upstream anchor (#1168). Only an explicit []
+    // opts out; a non-empty array adds anchors to the pin. Pass malformed
+    // values through to the download manager's trust validator.
+    let trustedKeys = managerOptions.trustedKeys
+    if (trustedKeys === undefined) trustedKeys = PINNED_MAGPIE_TRUSTED_KEYS
+    else if (Array.isArray(trustedKeys) && trustedKeys.length > 0) trustedKeys = [...PINNED_MAGPIE_TRUSTED_KEYS, ...trustedKeys]
     opening ??= openWorkbenchDownload({
       ...managerOptions,
       directory,

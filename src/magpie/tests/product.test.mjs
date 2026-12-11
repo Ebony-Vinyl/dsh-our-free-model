@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { createOptionalWorkbench } from '../product.mjs'
-import { LATEST_URL, assetName } from '../source.mjs'
+import { LATEST_URL, OFFICIAL_REPOSITORY, assetName } from '../source.mjs'
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 const errorCode = code => error => error.code === code && error.message === code
@@ -52,11 +52,8 @@ test('status is local-only; download stays bytes-only without reviewed trust and
     return { status: 200, headers: new Headers({ 'content-length': String(bytes.length) }), body: (async function* () { yield bytes })(), cancel() {} }
   }
   let launches = 0
-  // Explicitly opt out of the production pinned anchor (#1168): this fixture is
-  // signed by an ephemeral key, and the product seam now always appends the
-  // pinned upstream key. Keeping the fixture signed by its own key means the
-  // "no reviewed trust" path still exercises the bytes-only state, while the
-  // pinned-anchor path is covered by the dedicated test below.
+  // Opt out of the pinned anchor to exercise the bytes-only state for a
+  // release signed by a key the host does not trust.
   const managerOptions = { platform: 'win32-x64', request, trustedKeys: [], launcher: { async start() { launches++; throw new Error('fixture must never launch') } } }
   const host = env.open({ managerOptions })
   const empty = await host.snapshot()
@@ -85,12 +82,11 @@ test('status is local-only; download stays bytes-only without reviewed trust and
   assert.equal(removed.status.installed, 0)
 })
 
-test('the pinned upstream anchor verifies a fixture signed by its own reviewed key, and enable stops at the launcher seam (#1168)', { timeout: 30000 }, async t => {
-  const env = workspace(t), binary = Buffer.from('Inert optional-product fixture for the pinned anchor; never execute.\n')
+test('an additional trusted key can verify a fixture, and enable stops at the launcher seam', { timeout: 30000 }, async t => {
+  const env = workspace(t), binary = Buffer.from('Inert optional-product fixture for an extra anchor; never execute.\n')
   const filename = assetName('win32-x64'), base = 'https://github.com/yetone/magpie-releases/releases/download/v9.8.8/'
   const sums = Buffer.from(`${digest(binary)}  ${filename}\n`)
-  // Sign with a test key and inject it alongside the pin: the pin must be
-  // present (not replaced) for the download to verify.
+  // Inject an extra key to exercise verification of a separately reviewed release.
   const pair = generateKeyPairSync('ed25519')
   const signature = Buffer.from(sign(null, Buffer.concat([Buffer.from('magpie release 9.8.8\n'), sums]), pair.privateKey).toString('base64') + '\n')
   const files = new Map([[filename, binary], ['SHA256SUMS', sums], ['SHA256SUMS.sig', signature]])
@@ -103,7 +99,7 @@ test('the pinned upstream anchor verifies a fixture signed by its own reviewed k
   let launches = 0
   const managerOptions = {
     platform: 'win32-x64', request,
-    trustedKeys: [{ id: 'fixture-anchor', publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), source: 'Ephemeral fixture key for the pinned-anchor seam test; never an official Magpie key.' }],
+    trustedKeys: [{ id: 'fixture-anchor', publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), source: 'Ephemeral fixture key for the extra-anchor seam test.' }],
     launcher: { async start() { launches++; throw new Error('fixture must never launch') } },
   }
   const host = env.open({ managerOptions })
@@ -122,4 +118,54 @@ test('the pinned upstream anchor verifies a fixture signed by its own reviewed k
   const compiled = compileTrustedKeys(PINNED_MAGPIE_TRUSTED_KEYS)
   assert.equal(compiled.length, 1)
   assert.equal(compiled[0].key.asymmetricKeyType, 'ed25519')
+})
+
+test('default trust verifies the official release before requesting the executable (#1168)', async t => {
+  const readFixture = name => fs.readFileSync(new URL(`./fixtures/v0.1.6123/${name}`, import.meta.url))
+  const officialRelease = JSON.parse(readFixture('release.json'))
+  const sums = readFixture('SHA256SUMS')
+  const signature = readFixture('SHA256SUMS.sig')
+  const filename = assetName('win32-x64')
+  for (const tag of [officialRelease.tag_name, 'v0.1.6124']) {
+    await t.test(tag, async subtest => {
+      const base = `${OFFICIAL_REPOSITORY}/releases/download/${tag}/`
+      const metadata = { ...officialRelease, tag_name: tag,
+        assets: officialRelease.assets.map(row => ({ ...row, browser_download_url: base + row.name })) }
+      const visited = []
+      const request = async url => {
+        visited.push(url)
+        if (url === base + filename) return new Response(null, { status: 404 })
+        if (url === LATEST_URL) return new Response(JSON.stringify(metadata))
+        if (url === base + 'SHA256SUMS') return new Response(sums)
+        assert.equal(url, base + 'SHA256SUMS.sig')
+        return new Response(signature)
+      }
+      const host = workspace(subtest).open({ managerOptions: { platform: 'win32-x64', request } })
+      const checked = await host.dispatch('check', { action: 'download' })
+      const download = host.dispatch('download', { action: 'download', planId: checked.plan.planId })
+
+      const expected = [LATEST_URL, base + 'SHA256SUMS', base + 'SHA256SUMS.sig']
+      if (tag === officialRelease.tag_name) {
+        await assert.rejects(download, errorCode('MAGPIE_HTTP_FAILED'), 'verification must reach the stubbed request')
+        expected.push(base + filename)
+      } else {
+        // A missing pin also allows bytes-only downloads. The same signature for
+        // a different version must fail before a request for the binary.
+        await assert.rejects(download, errorCode('MAGPIE_SIGNATURE_INVALID'), 'default trust must check the signed version')
+      }
+      assert.deepEqual(visited, expected)
+      assert.equal((await host.snapshot()).status.installed, 0)
+    })
+  }
+})
+
+test('only a well-formed array can explicitly configure workbench trust', async t => {
+  const { open, directory } = workspace(t)
+  const invalid = [null, false, {}, 'signing-key', [null], [42], Array(1),
+    [{ id: 'invalid-key', source: 'test fixture', publicKey: 'invalid PEM' }]]
+  for (const trustedKeys of invalid) {
+    const host = open({ managerOptions: { trustedKeys } })
+    await assert.rejects(host.snapshot(), errorCode('MAGPIE_TRUST_INVALID'))
+  }
+  assert.deepEqual(fs.readdirSync(directory), [], 'trust is validated before opening storage')
 })
