@@ -8,6 +8,70 @@ import { createInferenceRouter } from '../router.mjs'
 import { createLocalProviderClient } from '../provider.mjs'
 import { createOllamaFacade, keepAliveMillis } from '../ollama.mjs'
 
+function streamFixture(rows, { blocked = false } = {}) {
+  const requests = [], state = { cancelled: false, leases: 0 }
+  const ctx = { network: { loopbackFetch: async (_, init) => {
+    requests.push(JSON.parse(init.body))
+    return new Response(new ReadableStream({ start(controller) {
+      controller.enqueue(Buffer.from(rows.map(row => `data: ${JSON.stringify(row)}\n\n`).join('') + (blocked ? '' : 'data: [DONE]\n\n')))
+      if (!blocked) controller.close()
+    }, cancel() { state.cancelled = true } }), { headers: { 'content-type': 'text/event-stream' } })
+  } } }
+  const router = { async withModel(_, fn) {
+    state.leases++
+    try { return await fn({ baseUrl: 'http://127.0.0.1:1', headers: {} }, { vision: false, loadMs: 1 }) }
+    finally { state.leases-- }
+  } }
+  return { client: createLocalProviderClient(ctx, router), requests, state }
+}
+const answer = [{ choices: [{ delta: { content: 'Hello!' }, finish_reason: 'stop' }] }]
+
+test('local stream requests usage, preserves caller options and forwards the original usage frame', async () => {
+  const usage = { prompt_tokens: 23, completion_tokens: 5, total_tokens: 28, prompt_tokens_details: { cached_tokens: 4, audio_tokens: 2 } }
+  const frame = { id: 'upstream', object: 'chat.completion.chunk', choices: [], usage }
+  const f = streamFixture([...answer, frame]), seen = []
+  await f.client.chat({ model: 'tiny', messages: [] }, row => seen.push(row))
+  assert.deepEqual(f.requests[0].stream_options, { include_usage: true })
+  assert.deepEqual(seen, [...answer, frame])
+  const stream_options = { include_usage: false, continuous_usage_stats: true }
+  await f.client.chat({ model: 'tiny', messages: [], stream_options })
+  await f.client.completions({ model: 'tiny', prompt: 'Hi', stream_options })
+  assert.deepEqual(f.requests[1].stream_options, stream_options)
+  assert.deepEqual(f.requests[2].stream_options, stream_options)
+  assert.deepEqual(stream_options, { include_usage: false, continuous_usage_stats: true })
+  await f.client.completions({ model: 'tiny', prompt: 'Hi' })
+  assert.deepEqual(f.requests[3].stream_options, { include_usage: true })
+})
+
+test('local complete emits observed usage and never fabricates missing counters', async () => {
+  for (const [tail, expected] of [
+    [{ choices: [], usage: { prompt_tokens: 23, completion_tokens: 5, total_tokens: 28 } }, { inputTokens: 23, outputTokens: 5, totalTokens: 28 }],
+    [{ choices: [], timings: { prompt_n: 17, predicted_n: 4 } }, { inputTokens: 17, outputTokens: 4, totalTokens: 21 }],
+    [{ choices: [], tokens_evaluated: 19, tokens_predicted: 3 }, { inputTokens: 19, outputTokens: 3, totalTokens: 22 }],
+    [{ choices: [] }, undefined],
+  ]) {
+    const f = streamFixture([...answer, tail]), chunks = []
+    const result = await f.client.complete({ model: 'ofm_local/tiny', openAi: { messages: [] } }, chunk => chunks.push(chunk))
+    assert.equal(result.text, 'Hello!')
+    assert.deepEqual(result.usage, expected)
+    assert.deepEqual(chunks.filter(chunk => chunk.type === 'usage').map(chunk => chunk.usage), expected ? [expected] : [])
+    assert.equal(f.client.usage()?.total_tokens ?? null, expected?.totalTokens ?? null)
+    assert.equal(f.state.leases, 0)
+  }
+})
+
+test('local complete cancellation releases a blocked upstream stream without usage', { timeout: 3000 }, async () => {
+  const f = streamFixture([{ choices: [{ delta: { content: 'started' } }] }], { blocked: true })
+  const controller = new AbortController(), chunks = []
+  await assert.rejects(f.client.complete({ model: 'ofm_local/tiny', openAi: { messages: [] }, signal: controller.signal }, chunk => {
+    chunks.push(chunk)
+    if (chunk.type === 'text-delta') controller.abort()
+  }))
+  assert.equal(f.state.cancelled, true)
+  assert.equal(f.state.leases, 0)
+  assert.ok(chunks.every(chunk => chunk.type !== 'usage'))
+})
+
 test('provider uses a fake owned HTTP engine for streaming/completions/cancel/forward projection', async () => {
   const f = await fakeContext(), engine = createLlamaCppEngine(f.ctx, { metadata: async () => ({}), tune: fakeTuning, pollMs: 5 })
   const path = join(f.ctx.dataDir, 'model.gguf'); await writeFile(path, 'fixture')

@@ -102,6 +102,7 @@ const suites = [
   ['local-hub-llm-gguf', '../packages/local-hub/inference/test/gguf.test.mjs', []],
   ['local-hub-llm-module', '../packages/local-hub/inference/test/module.test.mjs', []],
   ['local-hub-llm-provider', '../packages/local-hub/inference/test/provider.test.mjs', []],
+  ['local-hub-llm-gateway', '../packages/local-hub/inference/test/gateway.test.mjs', []],
   ['local-hub-llm-router', '../packages/local-hub/inference/test/router.test.mjs', []],
   ['local-hub-llm-tuner', '../packages/local-hub/inference/test/tuner.test.mjs', []],
   ['local-hub-llm-chat', '../packages/local-hub/inference/test/management.test.mjs', []],

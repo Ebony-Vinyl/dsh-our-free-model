@@ -51,7 +51,7 @@
 
 import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, sniffBody, transportCause } from './http.js'
 import { egressFetch } from './egress.js'
-import { canAutoRouteLocal, localDirectFetch, managedLocalAt, hostLocalProvider } from './local-models.js'
+import { canAutoRouteLocal, localDirectFetch, managedLocalAt, hostLocalProvider, localStreamRequest, localUsageFrame } from './local-models.js'
 import { chatEndpoint, defaultHeaders, getProvider, modelsEndpoint, providerModelId } from './providers/index.js'
 import { displayModelName } from './catalog.js'
 
@@ -559,8 +559,13 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
       if (typeof outbound === 'string') { try { outbound = JSON.parse(outbound) } catch { throw new UpstreamError('invalid Local Hub request', CODE.client) } }
       return postCompatibleStreamed({
         url: connection.baseUrl + '/chat/completions', headers: connection.headers,
-        body: JSON.stringify({ ...outbound, model: connection.modelId ?? modelId, stream: true }),
-        model: modelId, wire: 'chat', signal, onData, timeoutMs, secret: connection.secret ?? binding.credential,
+        body: JSON.stringify(localStreamRequest({ ...outbound, model: connection.modelId ?? modelId, stream: true })),
+        model: modelId, wire: 'chat', signal, onData: raw => {
+          let frame
+          try { frame = JSON.parse(raw) } catch { onData(raw); return }
+          const normalized = localUsageFrame(frame)
+          onData(normalized === frame ? raw : JSON.stringify(normalized))
+        }, timeoutMs, secret: connection.secret ?? binding.credential,
         label: 'OFM Local', fetch: localDirectFetch,
       })
     }, { signal }).catch(() => { throw new UpstreamError(signal?.aborted ? 'OFM Local request cancelled' : 'OFM Local request failed', signal?.aborted ? CODE.aborted : CODE.transport) })

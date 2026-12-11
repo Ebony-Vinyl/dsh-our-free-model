@@ -1149,7 +1149,7 @@ async function chatCompletions(req, res, complete, options = {}) {
     const wrote = emitToolFrame(action)
     if (wrote.opening) opened.add(key)
   }
-  let outcome
+  let outcome, localUsage
   try {
     outcome = await complete({ model, openAi: body, chat: true }, (chunk) => {
       if (res.destroyed) return
@@ -1182,6 +1182,10 @@ async function chatCompletions(req, res, complete, options = {}) {
         return
       }
       if (chunk.type === 'usage') {
+        if (model.startsWith('ofm_local/')) {
+          localUsage = chunk.openAiUsage ?? toOpenAiUsage(chunk.usage)
+          return
+        }
         sendSse(res, { id, object: 'chat.completion.chunk', created, model, choices: [], usage: toOpenAiUsage(chunk.usage) })
       }
     })
@@ -1248,6 +1252,7 @@ async function chatCompletions(req, res, complete, options = {}) {
     id, object: 'chat.completion.chunk', created, model,
     choices: [{ index: 0, delta: {}, finish_reason: calls.length ? 'tool_calls' : wireOutcome.truncated ? 'length' : 'stop' }],
   })
+  if (localUsage !== undefined) sendSse(res, { id, object: 'chat.completion.chunk', created, model, choices: [], usage: localUsage })
   res.write('data: [DONE]\n\n')
   res.end()
 }

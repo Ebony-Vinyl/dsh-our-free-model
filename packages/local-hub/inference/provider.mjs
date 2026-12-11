@@ -1,6 +1,7 @@
 import { LocalHubError, assertId } from '../contracts.mjs'
 import { decodeOpenAI } from '../../../src/plugin-platform/adapters/sse.mjs'
 import { readStream } from '../../../src/stream.js'
+import { localStreamRequest, localUsageFrame } from '../../../src/local-models.js'
 
 const fault = (code = 'LH_OPERATION_FAILED', status = 502) => new LocalHubError(code, status)
 const nonnegative = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
@@ -51,7 +52,7 @@ export function createLocalProviderClient(ctx, router, { requestTimeoutMs = 3000
       for await (const frame of decodeOpenAI(res.body, { signal, maxBufferBytes: 1024 * 1024 })) {
         if (frame.data === '[DONE]') { done = true; break }
         let payload
-        try { payload = JSON.parse(frame.data) } catch { throw fault() }
+        try { payload = localUsageFrame(JSON.parse(frame.data)) } catch { throw fault() }
         if (payload.error) throw fault()
         if (payload.usage) usage = openAiUsage(payload.usage)
         if (payload.choices?.some(c => c.finish_reason !== null && c.finish_reason !== undefined)) finished = true
@@ -63,8 +64,8 @@ export function createLocalProviderClient(ctx, router, { requestTimeoutMs = 3000
       return { usage, loadMs: lease.loadMs, modelId: id }
     }, { signal })
   }
-  const chat = (body, onFrame, options) => wire('/v1/chat/completions', { ...body, stream: body.stream ?? true, stream_options: body.stream === false ? undefined : { ...body.stream_options, include_usage: true } }, onFrame, options)
-  const completions = (body, onFrame, options) => wire('/v1/completions', { ...body, stream: body.stream ?? true }, onFrame, options)
+  const chat = (body, onFrame, options) => wire('/v1/chat/completions', localStreamRequest(body), onFrame, options)
+  const completions = (body, onFrame, options) => wire('/v1/completions', localStreamRequest(body), onFrame, options)
 
   /** Existing forward.js consumes the existing harness block protocol. Reuse
    * src/stream.js rather than inventing Anthropic/Gemini converters here. */
@@ -94,6 +95,7 @@ export function createLocalProviderClient(ctx, router, { requestTimeoutMs = 3000
       }
       await pending; if (transportError) throw transportError
       const observedUsage = usage ?? (streamState?.sawUsage ? streamState.usage : undefined)
+      if (observedUsage && !usage) onChunk?.({ type: 'usage', usage: observedUsage })
       return { text, toolCalls, ...(observedUsage ? { usage: observedUsage } : {}), truncated: streamState?.finish === 'length', providerId: 'ofm_local' }
     } finally { transportAbort.abort(); await pending }
   }

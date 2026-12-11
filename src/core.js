@@ -82,6 +82,7 @@ function createForwardCompletion({ adapter, state, signal }) {
       model: entry.id,
       messages,
       tools: tools.length > 0 ? tools : void 0,
+      ...entry.providerId === "ofm_local" && openAi.stream_options !== void 0 ? { streamOptions: openAi.stream_options } : {},
       ...temperature === void 0 ? {} : { temperature },
       ...maxTokens === void 0 ? {} : { maxTokens },
       ...reasoningEffort === void 0 ? {} : { reasoningEffort },

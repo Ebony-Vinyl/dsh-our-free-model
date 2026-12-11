@@ -21,6 +21,22 @@ export function attachHostLocalProvider(config, binding) {
   return config
 }
 export function hostLocalProvider(config) { return config && typeof config === 'object' ? hostLocalBindings.get(config) ?? null : null }
+
+/** Request local stream accounting by default, retaining explicit caller options. */
+export function localStreamRequest(body) {
+  return { ...body, stream: body.stream ?? true,
+    ...(body.stream === false ? {} : { stream_options: { include_usage: true, ...body.stream_options } }) }
+}
+
+/** llama-server may report native token counts instead of an OpenAI usage object. */
+export function localUsageFrame(frame) {
+  if (frame?.usage != null) return frame
+  const prompt = frame?.timings?.prompt_n ?? frame?.tokens_evaluated
+  const completion = frame?.timings?.predicted_n ?? frame?.tokens_predicted
+  if (!Number.isSafeInteger(prompt) || prompt < 0 || !Number.isSafeInteger(completion) || completion < 0) return frame
+  return { ...frame, usage: { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion } }
+}
+
 const maxModels = 300
 const maxJsonBytes = 4 * 1024 * 1024
 const requestMs = 3000

@@ -103,6 +103,7 @@ export function createForwardCompletion({ adapter, state, signal }) {
       provider: ROUTE_MAIN, model: entry.id,
       messages,
       tools: tools.length > 0 ? tools : undefined,
+      ...(entry.providerId === 'ofm_local' && openAi.stream_options !== undefined ? { streamOptions: openAi.stream_options } : {}),
       ...temperature === undefined ? {} : { temperature },
       ...maxTokens === undefined ? {} : { maxTokens },
       ...reasoningEffort === undefined ? {} : { reasoningEffort },

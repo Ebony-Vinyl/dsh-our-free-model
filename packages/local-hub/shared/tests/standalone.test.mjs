@@ -15,13 +15,23 @@ test('actual standalone requires privileged cookie and reaches OFM Local through
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-local-hub-integrated-'))
   const previous = process.env.OFM_TEST_UPSTREAM
   process.env.OFM_TEST_UPSTREAM = 'fixture'
+  let usageMode = 'usage', closeBlocked, leaseSignal
+  const requests = [], usage = { prompt_tokens: 23, completion_tokens: 5, total_tokens: 28, prompt_tokens_details: { cached_tokens: 4, audio_tokens: 2 } }
   const engineServer = http.createServer(async (req, res) => {
     assert.equal(req.headers.authorization, 'Bearer fixture-private-engine-token-at-least32')
     let text = ''
     for await (const chunk of req) text += chunk
-    assert.equal(JSON.parse(text).model, 'fixture-model')
+    const body = JSON.parse(text); requests.push(body)
+    assert.equal(body.model, 'fixture-model')
     res.writeHead(200, { 'content-type': 'text/event-stream' })
-    res.end('data: ' + JSON.stringify({ choices: [{ delta: { content: 'synthetic integration answer' } }] }) + '\n\ndata: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 } }) + '\n\ndata: [DONE]\n\n')
+    if (usageMode === 'blocked') {
+      res.once('close', () => closeBlocked())
+      res.write('data: {"choices":[{"delta":{"content":"started"}}]}\n\n')
+      return
+    }
+    const accounting = usageMode === 'usage' && body.stream_options?.include_usage === true ? { usage }
+      : usageMode === 'timings' ? { timings: { prompt_n: 17, predicted_n: 3 } } : {}
+    res.end('data: ' + JSON.stringify({ choices: [{ delta: { content: 'synthetic integration answer' } }] }) + '\n\ndata: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + '\n\ndata: ' + JSON.stringify({ choices: [], ...accounting }) + '\n\ndata: [DONE]\n\n')
   })
   engineServer.listen(0, '127.0.0.1'); await once(engineServer, 'listening')
   const values = new Map()
@@ -33,13 +43,13 @@ test('actual standalone requires privileged cookie and reaches OFM Local through
       factories: [async () => {
         const descriptor = { id: 'fixture-engine', displayName: 'Synthetic fixture', kinds: ['llm'], codeLicense: 'MIT', distribution: 'external', platforms: [] }
         const engine = { describe: () => descriptor, status: () => ({ state: 'ready' }), install() {}, verify() {}, start() {}, stop() {}, health: async () => ({ ready: true }), models: () => [], logTail: () => [], withConnection: () => assert.fail('on-demand engine used fallback'), withModel: async (id, fn, { signal }) => {
-          assert.equal(id, 'fixture-model'); assert.ok(signal); onDemand++
+          assert.equal(id, 'fixture-model'); assert.ok(signal); leaseSignal = signal; onDemand++
           return fn({ baseUrl: `http://127.0.0.1:${engineServer.address().port}/v1`, headers: { authorization: 'Bearer fixture-private-engine-token-at-least32' } })
         }, close: () => { closed++ } }
         return { id: 'fixture-module', engines: [engine], routes: [], capabilities: [], snapshot: () => ({ experimental: true }), close: () => engine.close() }
       }],
     } })
-    const call = (route, { cookie, key, body, headers = {} } = {}) => fetch(service.url + route, { method: body === undefined ? 'GET' : 'POST', headers: { ...(cookie ? { cookie } : {}), ...(key ? { authorization: 'Bearer ' + key } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10000) })
+    const call = (route, { cookie, key, body, headers = {}, signal = AbortSignal.timeout(10000) } = {}) => fetch(service.url + route, { method: body === undefined ? 'GET' : 'POST', headers: { ...(cookie ? { cookie } : {}), ...(key ? { authorization: 'Bearer ' + key } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body), signal })
     const key = service.runtime.state().settings.forwardKey // Synthetic generated test key only; never logged.
     const endpoint = '/api/management/local-hub/status'
     assert.equal((await call(endpoint)).status, 401)
@@ -64,6 +74,36 @@ test('actual standalone requires privileged cookie and reaches OFM Local through
     assert.equal(answer.status, 200)
     assert.match(await answer.text(), /synthetic integration answer/)
     assert.equal(onDemand, 1)
+    for (const [mode, stream_options, expected] of [
+      ['usage', undefined, usage],
+      ['none', undefined, undefined],
+      ['timings', undefined, { prompt_tokens: 17, completion_tokens: 3, total_tokens: 20 }],
+      ['usage', { include_usage: false, continuous_usage_stats: true }, undefined],
+    ]) {
+      usageMode = mode
+      const response = await call('/v1/chat/completions', { key, body: { model: 'ofm_local/tiny', messages: [{ role: 'user', content: 'hello fixture' }], stream: true, stream_options } })
+      assert.equal(response.status, 200)
+      const text = await response.text(), data = text.split('\n').filter(line => line.startsWith('data: ')).map(line => line.slice(6))
+      assert.equal(data.at(-1), '[DONE]'); assert.equal(data.filter(frame => frame === '[DONE]').length, 1)
+      const frames = data.slice(0, -1).map(JSON.parse), accounting = frames.filter(frame => frame.usage !== undefined)
+      assert.ok(frames.some(frame => frame.choices?.[0]?.delta?.content === 'synthetic integration answer'))
+      assert.deepEqual(accounting.map(frame => frame.usage), expected ? [expected] : [])
+      if (expected) assert.deepEqual(frames.at(-1).usage, expected)
+      assert.equal(frames.at(expected ? -2 : -1).choices[0].finish_reason, 'stop')
+      assert.deepEqual(requests.at(-1).stream_options, stream_options ?? { include_usage: true })
+    }
+    usageMode = 'blocked'
+    const disconnected = new Promise(resolve => { closeBlocked = resolve }), abort = new AbortController()
+    const response = await call('/v1/chat/completions', { key, body: { model: 'ofm_local/tiny', messages: [{ role: 'user', content: 'Hi' }], stream: true }, signal: abort.signal })
+    const reader = response.body.getReader()
+    let partial = ''
+    while (!partial.includes('started')) { const row = await reader.read(); assert.equal(row.done, false); partial += Buffer.from(row.value).toString() }
+    abort.abort(); await reader.cancel().catch(() => {})
+    let timer
+    try { await Promise.race([disconnected, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('upstream did not cancel')), 3000) })]) }
+    finally { clearTimeout(timer) }
+    assert.equal(leaseSignal.aborted, true)
+    assert.doesNotMatch(partial, /"usage"/)
     const persisted = await fs.readFile(path.join(root, 'settings.json'), 'utf8')
     assert.doesNotMatch(persisted, /fixture-private-engine-token|ofm_local|fixture-engine/)
   } finally {
