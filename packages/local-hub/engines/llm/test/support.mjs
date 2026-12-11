@@ -17,7 +17,7 @@ export async function fakeContext() {
   const children = new Set(), events = [], count = { spawns: 0, stops: 0, aborts: 0 }
   const ctx = {
     dataDir, clock: Date.now, events: { publish: (type, data) => events.push({ type, data }) },
-    catalog: { resolveEngine: async () => ({ trusted: true, entryId: 'llama-test', version: 'b12977', backend: 'cpu', file: { name: 'fake.zip', size, sha256, url: ['https://github.com/ggml-org/llama.cpp/releases/download/b12977/fake.zip'] }, capabilities: {} }) },
+    catalog: { resolveEngine: async () => ({ trusted: true, entryId: 'llama-test', version: 'b12977', backend: 'cpu', file: { name: 'fake.zip', size, sha256, url: ['https://github.com/ggml-org/llama.cpp/releases/download/b12977/fake.zip'] }, executables: [{ path: process.platform === 'win32' ? 'llama-server.exe' : 'llama-server', size, sha256 }], capabilities: {} }) },
     downloads: { ensure: async () => ({ files: [{ path: archive, size, sha256 }] }) },
     archive: { extract: async (_, dest) => { await mkdir(dest, { recursive: true }); await writeFile(join(dest, process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'), source); return { files: [] } } },
     network: { loopbackFetch: localDirectFetch },

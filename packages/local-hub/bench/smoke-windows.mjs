@@ -104,15 +104,24 @@ async function run() {
   const approved = new Map()
   try {
     host = createHostPorts({ dataDir: root, signal: controller.signal, verifyExecutable: async ({ path, sha256, size }) => { const f = approved.get(path); return !!f && f.sha256 === sha256 && f.size === size } })
-    const ctx = { dataDir: root, signal: controller.signal, clock: Date.now, ...host, archive: createArchive({ dataDir: root }),
+    const archive = createArchive({ dataDir: root })
+    const inspection = contained(root, join(root, 'pin-inspection'))
+    report.phase = 'inspect-pinned-archive'
+    await archive.extract(join(root, cpu.name), inspection, { maxFiles: 2048, maxBytes: 256 * 1024 ** 2, maxRatio: 100 })
+    const pinnedServer = await hashFile(join(inspection, 'llama-server.exe'))
+    catalog.engine.executables = [{ path: 'llama-server.exe', ...pinnedServer, reviewed: true }]
+    await writeFile(join(evidence, 'smoke-executable-pin.json'), JSON.stringify({ sourceArchiveSha256: cpu.sha256, ...catalog.engine.executables[0] }, null, 2))
+    await removeOwned(root, inspection)
+    const ctx = { dataDir: root, signal: controller.signal, clock: Date.now, ...host, archive,
       catalog: { resolveEngine: async () => catalog.engine }, downloads: { ensure: async () => ({ files: [{ path: join(root, cpu.name), sha256: cpu.sha256, size: cpu.size }] }) },
       hardware: { snapshot: async () => ({ os: 'win32', arch: 'x64', cpu: { physicalCores: 4, logicalCores: cpus().length }, ram: { physicalBytes: totalmem(), availableBytes: freemem() }, devices: [] }) },
       events: { publish() {} }, logger: { info() {} } }
     const job = { signal: controller.signal, update() {}, log() {} }
     engine = createLlamaCppEngine(ctx, { readinessMs: 60000, pollMs: 100 })
+    report.phase = 'install'
     let started = performance.now(); await engine.install({}, job); report.timings.installMs = performance.now() - started
     const ref = JSON.parse(await readFile(join(root, 'engines', 'llamacpp', 'active.json'), 'utf8'))
-    for (const f of ref.files) approved.set(join(root, 'engines', 'llamacpp', 'versions', ref.directory, ...f.name.split('/')), f)
+    for (const f of ref.files) approved.set(join(root, 'engines', ref.entryId, 'versions', ref.version, ...f.name.split('/')), f)
     await engine.verify(job)
     const modelPath = join(root, catalog.model.name), meta = await readGguf(modelPath)
     const dump = JSON.stringify(meta, null, 2)
@@ -120,9 +129,11 @@ async function run() {
     report.metadataDumpSha256 = createHash('sha256').update(dump).digest('hex')
     router = createInferenceRouter(ctx, { engine, getModel: async id => ({ id, installed: true, modelPath, metadata: meta, tuning: { backend: 'cpu', context: 512, batch: 64, ubatch: 32, hostReserveBytes: 256 * 1024 ** 2 } }) })
     const provider = createLocalProviderClient(ctx, router)
+    report.phase = 'start'
     started = performance.now(); await router.start('smollm2', { signal: controller.signal }); report.timings.readyMs = performance.now() - started
     let first = null, content = ''
     const sent = performance.now()
+    report.phase = 'chat'
     const result = await provider.chat({ model: 'smollm2', messages: [{ role: 'user', content: 'Say hello in one short sentence.' }], max_tokens: 24, temperature: 0 }, frame => {
       const text = frame.choices?.[0]?.delta?.content
       if (text) { first ??= performance.now(); content += text }
@@ -130,6 +141,7 @@ async function run() {
     report.timings.ttftMs = first === null ? null : first - sent; report.timings.chatMs = performance.now() - sent
     report.transcript.push({ prompt: 'Say hello in one short sentence.', response: content, usage: result.usage })
     if (!content) throw new Error('SMOKE_NO_REAL_TEXT')
+    report.phase = 'cancel'
     const cancel = new AbortController(); let cancelSeen = false
     started = performance.now()
     try { await provider.chat({ model: 'smollm2', messages: [{ role: 'user', content: 'Count all numbers from one to one hundred, one per line.' }], max_tokens: 256 }, frame => { if (frame.choices?.[0]?.delta?.content) cancel.abort() }, { signal: AbortSignal.any([controller.signal, cancel.signal]), timeoutMs: 30000 }) }
@@ -137,18 +149,21 @@ async function run() {
     report.timings.cancelMs = performance.now() - started; report.cancelConfirmed = cancelSeen
     if (!cancelSeen) throw new Error('SMOKE_CANCELLATION_NOT_OBSERVED')
     report.metrics = await engine.metrics(); report.logCodes = engine.logTail().records.map(r => r.code)
+    report.phase = 'stop'
     await router.unload('smollm2', { signal: controller.signal })
     report.stopConfirmed = engine.status().state === 'ready' && !(await engine.health()).ready
     if (!report.stopConfirmed) throw new Error('SMOKE_STOP_NOT_CONFIRMED')
-    report.status = 'ok'; report.evidenceLevel = 'VERIFIED-REAL'
+    report.status = 'ok'; report.evidenceLevel = 'VERIFIED-REAL'; report.phase = 'complete'
   } catch (error) { report.status = 'error'; report.reason = /^SMOKE_[A-Z_]+$|^LH_[A-Z_]+$/.test(error.code ?? error.message) ? error.code ?? error.message : 'SMOKE_OPERATION_FAILED' }
   finally {
     clearTimeout(timeout); controller.abort()
     try { await router?.close(); await engine?.close(); await host?.process.close(); report.ownedProcessesClosed = true } catch { report.ownedProcessesClosed = false; report.status = 'error' }
     await writeFile(join(evidence, 'smoke-result.json'), JSON.stringify(report, null, 2))
+    await writeFile(join(evidence, `smoke-result-${report.at.replace(/[:.]/g, '-')}.json`), JSON.stringify(report, null, 2))
     // Only explicitly assigned smoke-owned paths; removeOwned validates the
     // resolved containment and descendants before recursive removal on Windows.
     await removeOwned(root, join(root, 'engines')).catch(() => {})
+    await removeOwned(root, join(root, 'pin-inspection')).catch(() => {})
     for (const f of [cpu, catalog.model]) await unlink(contained(root, join(root, f.name))).catch(() => {})
   }
   console.log(`SMOKE_${report.status.toUpperCase()}; evidence=${join(evidence, 'smoke-result.json')}`)

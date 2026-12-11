@@ -5,6 +5,9 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createLlamaCppEngine, cleanLlamaEnvironment, parsePrometheus } from '../llamacpp.mjs'
 import { publicJson } from '../../../contracts.mjs'
+import { createArchive } from '../../../shared/archive.mjs'
+import { crc32 } from 'node:zlib'
+import { createHash } from 'node:crypto'
 import { fakeContext, fakeTuning, job } from './support.mjs'
 
 test('install, verify, authenticated health/models/metrics/slots, stream and owned stop', async () => {
@@ -73,8 +76,26 @@ test('mutated archive never extracts and mutated installed binary never spawns',
     const { files } = await f.ctx.downloads.ensure(); await writeFile(files[0].path, 'corrupt')
     await assert.rejects(e.install({}, job()), { code: 'LH_STORAGE_UNSAFE' })
     const active = JSON.parse(await (await import('node:fs/promises')).readFile(join(f.ctx.dataDir, 'engines', 'llamacpp', 'active.json'), 'utf8'))
-    await writeFile(join(f.ctx.dataDir, 'engines', 'llamacpp', 'versions', active.directory, active.serverName), 'mutated')
+    await writeFile(join(f.ctx.dataDir, 'engines', active.entryId, 'versions', active.version, active.serverName), 'mutated')
     await assert.rejects(e.start({ modelId: 'tiny', modelPath: join(f.ctx.dataDir, 'model.gguf') }, job()), { code: 'LH_STORAGE_UNSAFE' })
     assert.equal(f.count.spawns, 0)
   } finally { await e.close(); await rm(f.ctx.dataDir, { recursive: true, force: true }) }
+})
+
+test('real host archive port promotes a nonexistent destination into frozen catalog/version layout', async () => {
+  const f = await fakeContext(), name = process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'
+  const bytes = Buffer.from('synthetic executable text, never executed'), encoded = Buffer.from(name)
+  const local = Buffer.alloc(30), central = Buffer.alloc(46), end = Buffer.alloc(22)
+  local.writeUInt32LE(0x04034b50); local.writeUInt32LE(crc32(bytes), 14); local.writeUInt32LE(bytes.length, 18); local.writeUInt32LE(bytes.length, 22); local.writeUInt16LE(encoded.length, 26)
+  central.writeUInt32LE(0x02014b50); central.writeUInt32LE(crc32(bytes), 16); central.writeUInt32LE(bytes.length, 20); central.writeUInt32LE(bytes.length, 24); central.writeUInt16LE(encoded.length, 28)
+  const offset = local.length + encoded.length + bytes.length
+  end.writeUInt32LE(0x06054b50); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10); end.writeUInt32LE(central.length + encoded.length, 12); end.writeUInt32LE(offset, 16)
+  const zip = Buffer.concat([local, encoded, bytes, central, encoded, end]), digest = data => createHash('sha256').update(data).digest('hex')
+  await writeFile(join(f.ctx.dataDir, 'real.zip'), zip)
+  f.ctx.archive = createArchive({ dataDir: f.ctx.dataDir })
+  f.ctx.catalog.resolveEngine = async () => ({ trusted: true, entryId: 'llama-cpu-test', version: 'b12977', backend: 'cpu', file: { name: 'real.zip', size: zip.length, sha256: digest(zip), url: ['https://github.com/ggml-org/llama.cpp/releases/download/b12977/real.zip'] }, executables: [{ path: name, sha256: digest(bytes), size: bytes.length }] })
+  f.ctx.downloads.ensure = async () => ({ files: [{ path: join(f.ctx.dataDir, 'real.zip'), sha256: digest(zip), size: zip.length }] })
+  const e = createLlamaCppEngine(f.ctx)
+  try { await e.install({}, job()); assert.equal((await e.verify()).verified, true); assert.equal(f.count.spawns, 0) }
+  finally { await e.close(); await rm(f.ctx.dataDir, { recursive: true, force: true }) }
 })

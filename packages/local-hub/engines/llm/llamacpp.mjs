@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { mkdir, readdir, lstat, readFile, rename } from 'node:fs/promises'
+import { mkdir, readdir, lstat, readFile, rename, chmod } from 'node:fs/promises'
 import { join, dirname, relative, isAbsolute, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { hashFile, plain, contained, boundary, writeAtomic, removeOwned } from '../../../../src/plugin-platform/helpers/filesystem.mjs'
@@ -36,13 +36,14 @@ export async function resolveOfficialAsset(ctx, request) {
   // Trust/signature policy belongs to B1. This adapter additionally fixes the
   // official release identity, size and digest, never a 'latest' redirect.
   if (!asset || asset.trusted !== true || !validName(asset.version) || !validName(asset.backend)
-    || typeof asset.entryId !== 'string' || !asset.file || !/^[a-f0-9]{64}$/.test(asset.file.sha256)
+    || !validName(asset.entryId) || !asset.file || !/^[a-f0-9]{64}$/.test(asset.file.sha256)
     || !Number.isSafeInteger(asset.file.size) || asset.file.size <= 0 || !validName(asset.file.name)) throw problem('LH_INVALID_INPUT')
   const urls = asset.file.url ?? []
   if (!urls.length || urls.some(u => {
     try { const v = new URL(u); return v.protocol !== 'https:' || v.host !== 'github.com' || v.search || v.hash || !v.pathname.startsWith(`/ggml-org/llama.cpp/releases/download/${asset.version}/`) }
     catch { return true }
   })) throw problem('LH_INVALID_INPUT')
+  if (!Array.isArray(asset.executables) || !asset.executables.length || asset.executables.some(e => typeof e.path !== 'string' || !/^[a-zA-Z0-9._/-]+$/.test(e.path) || e.path.split('/').some(s => ['.', '..', ''].includes(s)) || !/^[a-f0-9]{64}$/.test(e.sha256) || !Number.isSafeInteger(e.size) || e.size <= 0)) throw problem('LH_NOT_READY')
   return asset
 }
 
@@ -79,11 +80,11 @@ export function createLlamaCppEngine(ctx, { resolveAsset = resolveOfficialAsset,
     const file = join(root, 'active.json')
     if (!await plain(file, { missing: true })) throw problem('LH_NOT_READY')
     const value = JSON.parse(await readFile(file, 'utf8'))
-    if (!validName(value.version) || !validName(value.backend) || !validName(value.directory) || !Array.isArray(value.files) || value.files.length > 2048 || !/^[a-f0-9]{64}$/.test(value.archiveSha256)) throw problem('LH_STORAGE_UNSAFE')
+    if (!validName(value.version) || !validName(value.backend) || !validName(value.entryId) || !Array.isArray(value.files) || value.files.length > 2048 || !/^[a-f0-9]{64}$/.test(value.archiveSha256)) throw problem('LH_STORAGE_UNSAFE')
     installed = value; return installed
   }
   async function verifyFiles(job) {
-    const ref = await readInstalled(), dir = await boundary(join(root, 'versions'), `${ref.directory}/receipt.json`)
+    const ref = await readInstalled(), dir = await boundary(join(ctx.dataDir, 'engines', ref.entryId, 'versions'), `${ref.version}/receipt.json`)
     const folder = dirname(dir)
     let server = null
     for (const file of ref.files) {
@@ -111,20 +112,27 @@ export function createLlamaCppEngine(ctx, { resolveAsset = resolveOfficialAsset,
         if (!archive) throw problem('LH_STORAGE_UNSAFE')
         const actual = await hashFile(archive.path)
         if (actual.sha256 !== asset.file.sha256 || actual.size !== asset.file.size) throw problem('LH_STORAGE_UNSAFE')
-        await mkdir(join(root, 'versions'), { recursive: true, mode: 0o700 }); await mkdir(join(root, 'staging'), { recursive: true, mode: 0o700 })
-        await plain(root, { directory: true }); await plain(join(root, 'versions'), { directory: true }); await plain(join(root, 'staging'), { directory: true })
+        const assetRoot = contained(ctx.dataDir, join(ctx.dataDir, 'engines', asset.entryId)), versionsRoot = join(assetRoot, 'versions')
+        await mkdir(versionsRoot, { recursive: true, mode: 0o700 }); await mkdir(join(root, 'staging'), { recursive: true, mode: 0o700 })
+        await plain(root, { directory: true }); await plain(versionsRoot, { directory: true }); await plain(join(root, 'staging'), { directory: true })
         staging = contained(root, join(root, 'staging', randomUUID()))
-        await mkdir(staging, { mode: 0o700 }); job.update({ phase: 'extracting' })
-        await extract(archive.path, staging, { maxFiles: 2048, maxBytes: asset.maxExtractedBytes ?? Math.min(asset.file.size * 12, 4 * 1024 ** 3), maxRatio: 100 })
+        job.update({ phase: 'extracting' })
+        await extract(archive.path, staging, { maxFiles: 2048, maxBytes: asset.maxExtractedBytes ?? Math.min(asset.file.size * 12, 2 * 1024 ** 3), maxRatio: 100 })
         job.signal.throwIfAborted()
         const files = await fileManifest(staging)
-        const server = files.find(f => /(?:^|\/)llama-server(?:\.exe)?$/.test(f.name))
+        for (const executable of asset.executables) {
+          const actual = files.find(f => f.name === executable.path)
+          if (!actual || actual.sha256 !== executable.sha256 || actual.size !== executable.size) throw problem('LH_STORAGE_UNSAFE')
+          if (process.platform !== 'win32') await chmod(await boundary(staging, executable.path), 0o700)
+        }
+        const server = files.find(f => asset.executables.some(e => e.path === f.name) && /(?:^|\/)llama-server(?:\.exe)?$/.test(f.name))
         if (!server) throw problem('LH_NOT_READY')
-        const directory = `${asset.version}-${asset.backend}-${randomUUID()}`
-        const ref = { version: asset.version, backend: asset.backend, directory, archiveSha256: asset.file.sha256, serverName: server.name, files, build: asset.capabilities ?? {} }
+        const ref = { entryId: asset.entryId, version: asset.version, backend: asset.backend, archiveSha256: asset.file.sha256, serverName: server.name, files, build: asset.capabilities ?? {} }
         await writeAtomic(staging, 'receipt.json', ref)
         job.signal.throwIfAborted()
-        await rename(staging, contained(root, join(root, 'versions', directory))); staging = null
+        const target = contained(ctx.dataDir, join(versionsRoot, asset.version))
+        if (await plain(target, { directory: true, missing: true })) throw problem('LH_BUSY', 409)
+        await rename(staging, target); staging = null
         await writeAtomic(root, 'active.json', ref)
         installed = ref; state = 'ready'; log('LLM_INSTALLED')
         return publicStatus()
