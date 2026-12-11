@@ -25,3 +25,4 @@ export const ASR_CANDIDATES = Object.freeze([
   { id: 'voice/whisper-tiny-multilingual', state: 'hidden', size: 116204861, sha256: null, reason: 'official_release_digest_missing', license: { code: 'MIT', weights: 'MIT', commercialOk: true } },
   { id: 'voice/sensevoice-int8', state: 'hidden', size: 163002883, sha256: '7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e', reason: 'custom_weight_license_not_cleared', license: { code: 'MIT', weights: 'FunASR Model License v1.1', commercialOk: null } },
 ])
+

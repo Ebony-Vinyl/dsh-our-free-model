@@ -24,7 +24,7 @@ const mode = process.argv[2]
 const command = [process.execPath, ...process.argv.slice(1)]
 const exec = promisify(execFile)
 const networkLog = value => fs.appendFile(path.join(evidence, 'NETWORK_LOG.md'), `${new Date().toISOString()} ${value}\n`)
-const cleanEnv = cwd => ({ SystemRoot: 'C:\\Windows', WINDIR: 'C:\\Windows', PATH: 'C:\\Windows\\System32', HOME: cwd, USERPROFILE: cwd, TEMP: cwd, TMP: cwd, OMP_NUM_THREADS: '2' })
+const cleanEnv = cwd => ({ SystemRoot: 'C:\\Windows', WINDIR: 'C:\\Windows', PATH: 'C:\\Windows\\System32', HOME: cwd, USERPROFILE: cwd, TEMP: cwd, TMP: cwd, OMP_NUM_THREADS: '2', LANG: 'C', LC_ALL: 'C' })
 async function download(spec) {
   const file = path.join(root, spec.name)
   const existing = await fs.lstat(file).catch(() => null)
@@ -130,3 +130,4 @@ try { await main() } catch (error) {
   await fs.writeFile(path.join(evidence, `cpu-${mode ?? 'unknown'}-failure.json`), JSON.stringify({ at: new Date().toISOString(), command, status: 'FAILED', reason: /^[A-Za-z0-9_-]{1,120}$/.test(error.message) ? error.message : error.code ?? error.name }, null, 2))
   console.error(JSON.stringify({ status: 'FAILED', reason: error.code ?? error.name })); process.exitCode = 1
 }
+

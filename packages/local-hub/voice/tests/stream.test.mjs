@@ -82,3 +82,12 @@ test('spoken line is abbreviation-safe, skips secrets/URLs/code, dedupes and can
   assert.equal(starts, 1); assert.equal(cancelled, 2); middleware.close()
 })
 
+
+test('single-worker provider is scheduled without overlapping prefetch', async () => {
+  let active = 0, peak = 0
+  const provider = { maxConcurrent: 1, async *synthesize({ signal }) { active++; peak = Math.max(peak, active); try { await delay(3, null, { signal }); yield pcm() } finally { active-- } } }
+  const scheduler = createSpeechScheduler({ prefetch: 3 })
+  const stream = scheduler.start({ sessionId: 'cpu', input: 'One. Two. Three.', provider })
+  for await (const _bytes of stream.frames) {}
+  assert.equal(peak, 1); scheduler.close()
+})

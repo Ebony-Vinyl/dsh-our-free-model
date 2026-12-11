@@ -92,6 +92,7 @@ export function createSpeechScheduler({ clock = () => performance.now(), prefetc
       let firstTimer = setTimeout(() => controller.abort(new Error('LH_NOT_READY')), firstAudioDeadlineMs)
       combined.addEventListener('abort', () => { clearTimeout(deadline); clearTimeout(firstTimer); if (sessions.get(sessionId) === state) sessions.delete(sessionId) }, { once: true })
       const limit = Math.floor(24000 * 2 * bufferMs / 1000)
+      const width = Math.max(1, Math.min(prefetch, provider.maxConcurrent ?? prefetch))
       const tasks = new Map(), pending = new Set()
       function launch(index) {
         const queue = new PcmQueue(limit, combined); tasks.set(index, queue)
@@ -116,7 +117,7 @@ export function createSpeechScheduler({ clock = () => performance.now(), prefetc
       async function* frames() {
         let seq = 0, samples = 0n, successful = false
         try {
-          for (let i = 0; i < Math.min(prefetch, sentences.length); i++) launch(i)
+          for (let i = 0; i < Math.min(width, sentences.length); i++) launch(i)
           for (let i = 0; i < sentences.length; i++) {
             const queue = tasks.get(i)
             let pcm
@@ -127,7 +128,7 @@ export function createSpeechScheduler({ clock = () => performance.now(), prefetc
               samples += BigInt(pcm.length / 2)
             }
             metrics.sentences++; tasks.delete(i)
-            if (i + prefetch < sentences.length) launch(i + prefetch)
+            if (i + width < sentences.length) launch(i + width)
           }
           metrics.durationMs = Number(samples) / 24
           successful = true
@@ -199,5 +200,6 @@ export async function writePcmStream(res, stream, { signal } = {}) {
   } catch (error) { stream.cancel(); res.destroy(); throw error }
   finally { res.off('close', disconnect) }
 }
+
 
 

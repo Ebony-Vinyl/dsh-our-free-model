@@ -1,10 +1,9 @@
 ﻿import path from 'node:path'
 import * as fs from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
-import { boundary, plain, hashFile } from '../../../../src/plugin-platform/helpers/filesystem.mjs'
 import { aborted, assertKeys, fail, number, text } from '../../voice/validation.mjs'
 import { convertWav, readWav } from '../../voice/wav.mjs'
-import { VOICE_CATALOG_CANDIDATES, ASR_CANDIDATES, SHERPA_VERSION } from './catalog.mjs'
+import { VOICE_CATALOG_CANDIDATES, SHERPA_VERSION } from './catalog.mjs'
 import { checkInventory, discard, ensureCatalogFiles, findFile, inventory, makeDirectory, persistState, readState, requirePorts, runOwned } from './runtime.mjs'
 
 export const SHERPA_DESCRIPTOR = Object.freeze({ id: 'sherpa-onnx-cpu', kinds: ['tts', 'asr'], displayName: 'sherpa-onnx CPU voice pack', codeLicense: 'Apache-2.0 (dependency grants per catalog)', platforms: [{ os: 'win32', arch: 'x64', backend: 'cpu' }], distribution: 'download' })
@@ -13,9 +12,10 @@ export function createSherpaVoice(ctx, { modelRoot = null } = {}) {
   let root, state = null, current = 'not-installed', errorCode = null, closed = false, busy = false, loaded = false
   const active = new Set(), requests = new AbortController()
   const candidate = wanted => VOICE_CATALOG_CANDIDATES.find(row => row.id === wanted)
+  if (modelRoot) fail('LH_NOT_READY', 503) // model-root relocation is B1 authority
   async function initialize() {
     if (closed) fail('LH_CLOSED', 503)
-    if (!root) root = await makeDirectory(ctx.dataDir, 'engines/sherpa-onnx-cpu')
+    if (!root) root = await makeDirectory(ctx.dataDir, 'engines/voice/sherpa-onnx-1.12.17-win-x64')
     if (!loaded) { state = await readState(root); current = state ? 'ready' : 'not-installed'; loaded = true }
     return root
   }
@@ -23,12 +23,11 @@ export function createSherpaVoice(ctx, { modelRoot = null } = {}) {
     await initialize()
     if (!state || state.schema !== 1 || state.version !== SHERPA_VERSION || !Array.isArray(state.runtimeFiles) || !Array.isArray(state.modelFiles)) fail('LH_NOT_READY', 409)
     const runtime = path.join(root, 'versions', state.version)
-    const models = modelRoot ?? path.join(root, 'models')
-    const model = path.join(models, state.modelDigest)
+    const model = path.join(ctx.dataDir, 'engines', 'voice', 'kokoro-int8-multi-lang-v1_0', 'versions', 'v1_0')
     await checkInventory(runtime, state.runtimeFiles); await checkInventory(model, state.modelFiles)
-        const optional = {}
+    const optional = {}
     for (const [kind, pack] of Object.entries(state.optional ?? {})) {
-      const folder = path.join(root, 'optional', pack.digest)
+      const folder = path.join(ctx.dataDir, 'engines', ...pack.entryId.split('/'), 'versions', pack.version)
       await checkInventory(folder, pack.files); optional[kind] = { folder, ...pack }
     }
     return { runtime, model, optional }
@@ -46,7 +45,7 @@ export function createSherpaVoice(ctx, { modelRoot = null } = {}) {
     } finally { if (work) await discard(root, work); active.delete(controller); busy = false }
   }
   return {
-    id: 'sherpa-onnx-cpu', cloud: false,
+    id: 'sherpa-onnx-cpu', cloud: false, maxConcurrent: 1,
     describe: () => SHERPA_DESCRIPTOR,
     async status() { await initialize(); return { state: current, ...(state ? { version: state.version } : {}), backend: 'cpu', ...(errorCode ? { errorCode } : {}) } },
     async capabilities() { return { tts: true, speeds: [1], asr: Boolean(state?.asr), clone: false, streamAudio: false, transport: 'sentence-buffered-cli', languages: ['zh-CN', 'en-US'], reference: null, maxTextChars: 300, evidence: { level: 'TESTED' }, state: 'experimental' } },
@@ -59,9 +58,11 @@ export function createSherpaVoice(ctx, { modelRoot = null } = {}) {
       if ((ctx.platform ?? process.platform) !== 'win32' || (ctx.arch ?? process.arch) !== 'x64') fail('LH_NOT_SUPPORTED')
       current = 'installing'
       const stage = await makeDirectory(root, `staging/${randomUUID()}`)
-      let installedRuntime, installedModel
+      let installedRuntime, installedModel; const optionalOwned = []
       try {
         const runtimeSpec = candidate(plan.runtimeEntryId), modelSpec = candidate(plan.ttsEntryId)
+        const admittedRuntime = await ctx.catalog?.get?.(runtimeSpec.id), admittedModel = await ctx.catalog?.get?.(modelSpec.id)
+        if (!admittedRuntime || !admittedModel || admittedRuntime.reviewed !== true || admittedModel.reviewed !== true) fail('LH_NOT_READY', 503)
         job.update({ phase: 'download' })
         const [runtimeArchive] = await ensureCatalogFiles(ctx, runtimeSpec.id, runtimeSpec.files, job)
         const [modelArchive] = await ensureCatalogFiles(ctx, modelSpec.id, modelSpec.files, job)
@@ -76,33 +77,38 @@ export function createSherpaVoice(ctx, { modelRoot = null } = {}) {
         // The signed catalog/downloader must separately admit code/data licenses.
         // No bundled downloads and no automatic ASR with a missing digest.
         const versions = await makeDirectory(root, 'versions')
-        const models = modelRoot ?? await makeDirectory(root, 'models')
-        installedRuntime = path.join(versions, SHERPA_VERSION); installedModel = path.join(models, modelArchive.sha256)
-        if (await fs.lstat(installedRuntime).then(() => true, () => false) || await fs.lstat(installedModel).then(() => true, () => false)) fail('LH_INVALID_TRANSITION', 409)
-        await fs.rename(runtimeStage, installedRuntime); await fs.rename(modelStage, installedModel)
+        const models = await makeDirectory(ctx.dataDir, 'engines/voice/kokoro-int8-multi-lang-v1_0/versions')
+        const runtimeTarget = path.join(versions, SHERPA_VERSION), modelTarget = path.join(models, 'v1_0')
+        if (await fs.lstat(runtimeTarget).then(() => true, () => false) || await fs.lstat(modelTarget).then(() => true, () => false)) fail('LH_INVALID_TRANSITION', 409)
+        await fs.rename(runtimeStage, runtimeTarget); installedRuntime = runtimeTarget
+        await fs.rename(modelStage, modelTarget); installedModel = modelTarget
         aborted(job.signal)
         const optional = {}
         for (const [kind, entryId] of [['asr', plan.asrEntryId], ['vad', plan.vadEntryId]]) {
           if (!entryId) continue
           if (entryId !== (kind === 'asr' ? 'voice/whisper-tiny-multilingual' : 'voice/silero-vad')) fail('LH_INVALID_INPUT')
-          const signed = kind === 'vad' ? candidate(entryId) : await ctx.catalog?.get?.(entryId)
-          if (!signed || signed.license?.commercialOk !== true || signed.reviewed === false) fail('LH_NOT_READY', 503)
+          const signed = await ctx.catalog?.get?.(entryId)
+          if (!signed || signed.license?.commercialOk !== true || signed.reviewed !== true) fail('LH_NOT_READY', 503)
           const downloads = await ensureCatalogFiles(ctx, entryId, signed.files, job)
           if (downloads.length !== 1) fail('LH_NOT_READY')
-          const folder = await makeDirectory(root, 'optional')
-          const dest = path.join(folder, downloads[0].sha256)
+          const version = kind === 'asr' ? 'tiny' : 'onnx-v1'
+          const folder = await makeDirectory(ctx.dataDir, `engines/${entryId}/versions`)
+          const dest = path.join(folder, version)
+          if (await fs.lstat(dest).then(() => true, () => false)) fail('LH_INVALID_TRANSITION', 409)
           if (kind === 'asr') await ctx.archive.extract(downloads[0].path, dest, { maxFiles: 10000, maxBytes: 500 * 1024 * 1024, maxRatio: 50 })
-          else { await fs.mkdir(dest, { mode: 0o700 }); await fs.copyFile(downloads[0].path, path.join(dest, 'silero_vad.onnx'), fs.constants.COPYFILE_EXCL) }
+          else { await fs.mkdir(dest, { mode: 0o700 }); await fs.copyFile(downloads[0].path, path.join(dest, 'silero_vad.onnx'), 1) }
+          optionalOwned.push(dest)
           const files = await inventory(dest)
           if (kind === 'asr') { findFile(dest, files, 'tiny-encoder.int8.onnx'); findFile(dest, files, 'tiny-decoder.int8.onnx'); findFile(dest, files, 'tiny-tokens.txt') }
-          optional[kind] = { digest: downloads[0].sha256, files }
+          optional[kind] = { entryId, version, digest: downloads[0].sha256, files }
         }
         const next = { schema: 1, version: SHERPA_VERSION, modelDigest: modelArchive.sha256, runtimeFiles, modelFiles, optional, asr: Boolean(optional.asr), evidence: 'SOURCE' }
         await persistState(root, next, job.signal); state = next; current = 'ready'; errorCode = null
         return { state: 'ready', version: SHERPA_VERSION, inferenceTested: false }
       } catch (error) {
+        for (const folder of optionalOwned) await discard(ctx.dataDir, folder).catch(() => {})
         if (installedRuntime) await discard(root, installedRuntime).catch(() => {})
-        if (installedModel && !modelRoot) await discard(root, installedModel).catch(() => {})
+        if (installedModel) await discard(ctx.dataDir, installedModel).catch(() => {})
         current = state ? 'ready' : 'error'; errorCode = 'LH_OPERATION_FAILED'; throw error
       } finally { await discard(root, stage) }
     },
@@ -155,6 +161,9 @@ export function createSherpaVoice(ctx, { modelRoot = null } = {}) {
     },
   }
 }
+
+
+
 
 
 

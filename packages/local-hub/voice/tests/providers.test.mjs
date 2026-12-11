@@ -74,3 +74,29 @@ test('existing audio service adapter preserves cloud routes and returns valid lo
   const pcm = await service.speech({ model: 'ofm_local/voice/test', input: 'Hello.', response_format: 'pcm' }, ctx)
   assert.equal(pcm.mediaType, 'audio/pcm'); assert.equal(pcm.bytes.length, 960)
 })
+
+test('profile revocation aborts an active resolved synthesis and blocks reuse', async () => {
+  const root = await fs.mkdtemp(path.join(process.env.TEMP, 'voice-revoke-'))
+  let privatePort
+  const module = createVoiceModule({ dataDir: root, providers: { nvidiaAudio: createNvidiaAudioPort(fakeService) }, signal: new AbortController().signal }, {
+    expose: value => { privatePort = value },
+    profileStoreOptions: { protect: async folder => { await fs.mkdir(folder, { recursive: true }); return folder } },
+  })
+  const invoke = (path, method, body, params = {}) => module.routes.find(row => row.path === path && row.method === method).handle({ body, params })
+  try {
+    const profile = {
+      schema: 'ofm.voice-profile/1', id: 'stock', revision: 1, name: 'Stock', kind: 'stock', languages: ['en-US'],
+      bindings: [{ engineId: 'nvidia', modelId: 'nvidia/magpie-tts-multilingual', modelDigest: null, voiceId: 'Magpie-Multilingual.EN-US.Aria', parameters: {}, capabilities: ['tts'] }], references: [],
+      consent: { basis: 'stock-license', recordId: 'stock', acceptedAt: '2026-12-12T00:00:00Z', evidenceSha256: null, purpose: 'evaluation-only', allowsCloud: true, allowRedistribution: false, revokedAt: null },
+      tags: [], emotionPresets: {}, storage: { localOnly: true, encrypted: false, retentionDays: null, watermark: 'none' }, verification: { implementation: 'SOURCE', realRun: 'UNVERIFIED', evidenceId: null },
+    }
+    await invoke('/voice/profiles', 'POST', { profile })
+    const binding = await privatePort.resolve({ profileId: 'stock', cloudAuthorized: true, trialAcknowledged: true })
+    const generator = binding.provider.synthesize({ ...binding.request, text: 'Hello.' })
+    assert.equal((await generator.next()).done, false)
+    await invoke('/voice/profiles/:id/revoke', 'POST', {}, { id: 'stock' })
+    await assert.rejects(generator.next(), /Profile invalidated/)
+    await assert.rejects(binding.provider.synthesize({ ...binding.request, text: 'Hello.' }).next(), /LH_FORBIDDEN/)
+    await assert.rejects(privatePort.resolve({ profileId: 'stock', cloudAuthorized: true, trialAcknowledged: true }), /LH_FORBIDDEN/)
+  } finally { await module.close(); await fs.rm(root, { recursive: true }) }
+})

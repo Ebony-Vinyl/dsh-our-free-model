@@ -18,7 +18,7 @@ export async function inventory(directory) {
   async function walk(relative = '') {
     const current = relative ? path.join(directory, ...relative.split('/')) : directory
     for (const entry of await fs.readdir(current, { withFileTypes: true })) {
-      if (!/^[\p{L}\p{N}_. ()+-]+$/u.test(entry.name) || entry.name === '..' || entry.name.includes(':')) fail('LH_STORAGE_UNSAFE', 500)
+      if (/[\\/:\u0000-\u001f\u007f]/.test(entry.name) || entry.name === '..' || entry.name.includes(':')) fail('LH_STORAGE_UNSAFE', 500)
       const name = relative ? `${relative}/${entry.name}` : entry.name
       if (records.length >= 12000 || name.length > 500 || entry.isSymbolicLink()) fail('LH_STORAGE_UNSAFE', 500)
       if (entry.isDirectory()) { await plain(path.join(directory, ...name.split('/')), { directory: true }); await walk(name) }
@@ -101,5 +101,6 @@ export async function makeDirectory(root, relative) {
   }
   return current
 }
+
 
 

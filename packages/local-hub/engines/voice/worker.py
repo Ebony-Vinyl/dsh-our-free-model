@@ -79,12 +79,26 @@ def main():
         load()
         if args.engine == 'cosyvoice3':
             import torch
-            outputs = list(model.inference_zero_shot(value, transcript, str(reference), stream=False))
+            if set(parameters) - {'instruct', 'speed', 'seed'}:
+                raise ValueError('unsupported controls')
+            if parameters.get('speed', 1) != 1:
+                raise ValueError('unsupported speed')
+            if 'seed' in parameters:
+                torch.manual_seed(int(parameters['seed']))
+            if 'instruct' in parameters:
+                outputs = list(model.inference_instruct2(value, parameters['instruct'], str(reference), stream=False))
+            else:
+                outputs = list(model.inference_zero_shot(value, transcript, str(reference), stream=False))
             samples = torch.cat([row['tts_speech'].flatten() for row in outputs]).detach().float().cpu().numpy()
             sample_rate = model.sample_rate
         elif args.engine == 'qwen3-tts':
             if set(parameters) - {'x_vector_only_mode', 'temperature', 'top_p', 'seed'}:
                 raise ValueError('unsupported controls')
+            if set(parameters) - {'x_vector_only_mode', 'seed'}:
+                raise ValueError('controls await model-specific verification')
+            if 'seed' in parameters:
+                import torch
+                torch.manual_seed(int(parameters['seed']))
             samples_list, sample_rate = model.generate_voice_clone(text=value,
                 language='Chinese' if language == 'zh-CN' else 'English', ref_audio=str(reference),
                 ref_text=transcript, x_vector_only_mode=bool(parameters.get('x_vector_only_mode', False)))
@@ -160,5 +174,6 @@ def main():
 
 if __name__ == '__main__':
     main()
+
 
 

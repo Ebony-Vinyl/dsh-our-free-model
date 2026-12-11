@@ -41,6 +41,7 @@ export function createVoiceModule(ctx, { expose = () => {}, profileStoreOptions 
     aborted(signal)
     const generation = generations.get(profile.id) ?? 0
     const guarded = {
+      maxConcurrent: engine.maxConcurrent ?? 1,
       async *synthesize(input) {
         if ((generations.get(profile.id) ?? 0) !== generation) fail('LH_FORBIDDEN', 403)
         const controller = new AbortController(), signals = [controller.signal, ...(input.signal ? [input.signal] : []), ...(ctx.signal ? [ctx.signal] : [])]
@@ -80,6 +81,7 @@ export function createVoiceModule(ctx, { expose = () => {}, profileStoreOptions 
       const profile = await store.get(params.id)
       validateConsent(profile.consent, { clone: profile.kind === 'clone' })
       if (typeof body.wavBase64 !== 'string' || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(body.wavBase64)) fail('LH_INVALID_INPUT')
+      if (profile.revision !== body.expectedRevision) fail('LH_INVALID_TRANSITION', 409)
       const wav = Buffer.from(body.wavBase64, 'base64')
       if (wav.length > 720000) fail('LH_BODY_TOO_LARGE', 413)
       if (body.autoTranscript && typeof ctx.voice?.localTranscribe !== 'function') fail('LH_NOT_READY', 503)
@@ -126,4 +128,6 @@ export function createVoiceModule(ctx, { expose = () => {}, profileStoreOptions 
     async close() { if (closed) return; closed = true; for (const profileId of leases.keys()) invalidate(profileId); scheduler.close(); tickets.close(); await Promise.all(providers.map(engine => engine.close())); await store.close() },
   }
 }
+
+
 

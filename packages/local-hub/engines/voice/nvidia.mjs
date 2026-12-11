@@ -26,7 +26,7 @@ export function createNvidiaVoice(ctx) {
     })
   }
   return {
-    id: 'nvidia', cloud: true,
+    id: 'nvidia', cloud: true, maxConcurrent: 2,
     describe: () => ({ id: 'nvidia', kinds: ['tts', 'asr'], displayName: 'NVIDIA hosted speech (BYO key)', codeLicense: 'MIT (OFM adapter); NVIDIA service terms', platforms: [], distribution: 'external' }),
     status: async () => ({ state: (await capabilities()).configured ? 'ready' : 'not-installed', backend: 'cloud' }),
     capabilities, listVoices,
@@ -60,4 +60,5 @@ export function createNvidiaVoice(ctx) {
     },
   }
 }
+
 

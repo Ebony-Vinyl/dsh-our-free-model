@@ -23,17 +23,17 @@ export function createGpuVoice(ctx, descriptor) {
   const worker = fileURLToPath(new URL('./worker.py', import.meta.url))
   async function initialize() {
     if (closed) fail('LH_CLOSED', 503)
-    root ??= await makeDirectory(ctx.dataDir, `engines/${id}`)
+    root ??= await makeDirectory(ctx.dataDir, `engines/voice/${id}`)
     if (!loaded) { state = await readState(root); loaded = true }
   }
   async function verified() {
     await initialize()
     if (!state || state.commit !== descriptor.commit || !Array.isArray(state.parts)) fail('LH_NOT_READY', 503)
-    for (const part of state.parts) await checkInventory(path.join(root, 'versions', part.digest), part.files)
+    for (const part of state.parts) await checkInventory(path.join(ctx.dataDir, 'engines', 'voice', id, part.kind, 'versions', descriptor.commit), part.files)
     return state.parts
   }
   return {
-    id, cloud: false,
+    id, cloud: false, maxConcurrent: 1,
     describe: () => ({ id, kinds: ['tts'], displayName: descriptor.displayName, codeLicense: descriptor.codeLicense, platforms: [{ os: 'linux', arch: 'x64', backend: 'cuda' }], distribution: 'download' }),
     async status() { await initialize(); return { state: installing ? 'installing' : connection ? 'running' : state ? 'ready' : 'not-installed', version: descriptor.commit, backend: 'cuda' } },
     async capabilities() { return { tts: true, asr: false, clone: true, streamAudio: false, voiceDesign: false, languages: ['zh-CN', 'en-US'], state: 'experimental', evidence: { level: 'SOURCE' }, minVramGB: descriptor.minVramGB } },
@@ -49,18 +49,18 @@ export function createGpuVoice(ctx, descriptor) {
         assertKeys(plan[kind], ['entryId', 'files'])
         if (plan[kind].entryId !== `voice/${id}/${kind}` || !Array.isArray(plan[kind].files) || plan[kind].files.length !== 1) fail('LH_INVALID_INPUT')
         const signed = await ctx.catalog?.get?.(plan[kind].entryId)
-        if (!signed || JSON.stringify(signed.files) !== JSON.stringify(plan[kind].files) || signed.license?.commercialOk !== true) fail('LH_NOT_READY', 503)
+        if (!signed || JSON.stringify(signed.files) !== JSON.stringify(plan[kind].files) || signed.license?.commercialOk !== true || signed.reviewed !== true) fail('LH_NOT_READY', 503)
       }
       const stage = await makeDirectory(root, `staging/${randomUUID()}`), promoted = []
       installing = true
       try {
-        const versions = await makeDirectory(root, 'versions')
         for (const kind of ['code', 'environment', 'model']) {
           const [archive] = await ensureCatalogFiles(ctx, plan[kind].entryId, plan[kind].files, job)
           const dest = path.join(stage, kind)
           await ctx.archive.extract(archive.path, dest, { maxFiles: 10000, maxBytes: 2 * 1024 ** 3, maxRatio: 80 })
           const files = await inventory(dest)
-          const target = path.join(versions, archive.sha256)
+          const versions = await makeDirectory(ctx.dataDir, `engines/voice/${id}/${kind}/versions`)
+          const target = path.join(versions, descriptor.commit)
           if (await fs.lstat(target).then(() => true, () => false)) fail('LH_INVALID_TRANSITION', 409)
           await fs.rename(dest, target); promoted.push(target)
           parts.push({ kind, digest: archive.sha256, files })
@@ -76,7 +76,7 @@ export function createGpuVoice(ctx, descriptor) {
     async start(_input, job) {
       if (child) fail('LH_BUSY', 409)
       requirePorts(ctx, [['process', 'reservePort'], ['process', 'spawn'], ['network', 'loopbackFetch']])
-      const parts = await verified(), location = kind => path.join(root, 'versions', parts.find(p => p.kind === kind).digest)
+      const parts = await verified(), location = kind => path.join(ctx.dataDir, 'engines', 'voice', id, kind, 'versions', descriptor.commit)
       const envPart = parts.find(p => p.kind === 'environment')
       // A prebuilt uv-managed env is reviewed/pinned by the verification lab.
       const uv = findFile(location('environment'), envPart.files, process.platform === 'win32' ? 'uv.exe' : 'uv')
@@ -130,6 +130,10 @@ export function createGpuVoice(ctx, descriptor) {
     async transcribe() { fail('LH_NOT_SUPPORTED') },
   }
 }
+
+
+
+
 
 
 
