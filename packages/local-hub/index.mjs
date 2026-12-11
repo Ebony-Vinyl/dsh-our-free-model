@@ -8,11 +8,13 @@ import { createHostPorts } from './shared/host-ports.mjs'
 import { createArchive } from './shared/archive.mjs'
 import { createHardwareCatalogDownloadsServices } from './catalog/module.mjs'
 import { createCatalogNetwork } from './shared/catalog-network.mjs'
+import { createHubSecrets } from './shared/secrets.mjs'
 
 export async function createLocalHub({ dataDir, factories, ports = {}, createServices, serviceOptions, logger = console, clock = Date.now, store: suppliedStore } = {}) {
   const controller = new AbortController()
   const store = suppliedStore ?? await openHubStore({ dataDir })
   const events = createEvents({ clock })
+  const hostSecrets = createHubSecrets({ dataDir: store.dataDir, signal: controller.signal })
   // SSE closes immediately during shutdown. Module cleanup may still publish a
   // final stopped state; discard that update once the hub signal is aborted.
   const moduleEvents = Object.freeze({ ...events, publish: (type, data) => controller.signal.aborted ? null : events.publish(type, data) })
@@ -41,6 +43,7 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
       get voice() { return deferredPort(ports.voice) }, get vision() { return deferredPort(ports.vision) },
       get agents() { return deferredPort(ports.agents) }, get mcp() { return deferredPort(ports.mcp) },
       connectors: ports.connectors ?? null,
+      secrets: ports.secrets ?? hostSecrets.secrets, withStateKey: ports.withStateKey ?? hostSecrets.withStateKey,
       modelLocations: ports.modelLocations ?? Object.freeze({ snapshot: () => ({ changeSupported: false, userSelected: false }), choose: async () => fail('LH_NOT_READY', 503) }),
       gateway: ports.gateway ?? null,
     })
@@ -66,7 +69,7 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
           // Close SSE immediately so listener.close cannot wait on idle clients.
           events.close()
           const errors = []
-          for (const close of [() => jobs.close(), () => registry.close(), () => ctx.process?.close?.(), () => hostPorts.process.close(), () => ports.gateway?.close?.(), () => services?.close?.(), () => store.close()]) {
+          for (const close of [() => jobs.close(), () => registry.close(), () => ctx.process?.close?.(), () => hostPorts.process.close(), () => ports.gateway?.close?.(), () => services?.close?.(), () => hostSecrets.close(), () => store.close()]) {
             try { await close() } catch { errors.push(true) }
           }
           if (errors.length) fail('LH_OPERATION_FAILED', 500)
@@ -80,6 +83,7 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
     await registry?.close().catch(() => {})
     await hostPorts?.process.close().catch(() => {})
     await services?.close?.().catch(() => {})
+    await hostSecrets.close().catch(() => {})
     events.close()
     await store.close().catch(() => {})
     throw error

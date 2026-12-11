@@ -57,6 +57,8 @@ export const ERROR_CODES = Object.freeze([
  * @property {object|null} vision Host-composed vision port supplied after agent/vision integration.
  * @property {object|null} agents Host-composed detect/resolveTarget/workbench/library; library methods must be scoped to the selected agent.
  * @property {object} modelLocations Native chooser snapshot/choose; absent chooser advertises changeSupported:false.
+ * @property {object} secrets PRIVATE fixed-scope set/get/delete using existing encrypted native authority.
+ * @property {(lease:Function) => Promise<unknown>} withStateKey PRIVATE stable 32-byte journal-key lease; zeroed after callback.
  * @property {object|null} mcp Existing MCP host mount, supplied after agent integration.
  * @property {() => number} clock Milliseconds since epoch.
  */

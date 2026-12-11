@@ -34,6 +34,18 @@ Missing agents/vision/MCP adapters remain null and operations fail LH_NOT_READY.
 the default snapshot has `changeSupported:false,userSelected:false` and choose
 fails LH_NOT_READY. No browser-supplied absolute model path is accepted.
 
+`ctx.secrets.{set(key,stringValue),get(key),delete(key)}` is PRIVATE host access;
+only `connectors.qq.official.credentials.v1` is accepted. `get` returns string or
+null and must never enter JSON/SSE/logs. It reuses the existing native auth
+authority's encrypted package-secret store, scoped to Local Hub in a private
+owned directory; legacy plaintext channel credentials are not used. It opens
+only on an explicit secret operation, with an exclusive lifetime writer lock.
+`ctx.withStateKey(async keyBytes => result)` leases a stable 32-byte journal key,
+persisted through that same encrypted authority before first use. The temporary
+buffer is cleared after the callback; do not retain it. Host close joins leases
+before closing the authority. No OS-keychain protection claim is made: existing
+Windows user/SYSTEM DACL or POSIX owner-only key-file protections apply.
+
 Frozen host ports (all asynchronous):
 
 - `ctx.hardware.snapshot({refresh?}) -> HardwareSnapshot`.

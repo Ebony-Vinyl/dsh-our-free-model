@@ -126,5 +126,5 @@ test('default standalone composes audited catalog and connectors with untrusted 
     const qq = await (await request('/connectors/qq/status')).json()
     assert.equal(qq.channel.realAccount, 'NOT_RUN')
     assert.doesNotMatch(JSON.stringify({ catalog, location, status, qq }), /"(?:baseUrl|apiKey|token|executable)"|[A-Za-z]:\\/)
-  } finally { await service?.close(); await fs.rm(root, { recursive: true, force: true }) }
+  } finally { await service?.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 })
