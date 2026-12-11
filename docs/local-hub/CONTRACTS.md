@@ -16,23 +16,60 @@ fallbacks. B1's hardware/catalog/download authority is injected during compositi
 Additional stable ports can be requested from B0; never reach into application
 settings or another module's private storage.
 
+`createLocalHub({createServices})` calls the host-supplied factory with the frozen
+hub foundation `{dataDir,jobs,events,store,logger,signal,clock}`, before registry
+boot. It consumes `{hardware,catalog,downloads,verifyExecutable,close}` and joins
+`close` on shutdown/failed boot. B1's `createHardwareCatalogDownloadsServices(ctx,
+options)` is connected here after its reviewed merge; builtin trust stays false.
+`ports.voice` and `ports.vision` accept either a host-only port or a zero-argument
+callback returning the currently composed port (null before ready). These getters
+allow voice/vision factories to expose their narrow adapters without importing
+each other's private implementation. They are never invoked through HTTP.
+The same deferred host callback convention applies to `ports.agents` and
+`ports.mcp`. B5 expects `ctx.agents.{detect,resolveTarget,workbench,library}`;
+the library adapter must scope operations to the selected agent and cannot
+reuse a global materialization call. MCP mount/stdio proxy access stays narrow.
+Missing agents/vision/MCP adapters remain null and operations fail LH_NOT_READY.
+`ctx.modelLocations.{snapshot(),choose({signal})}` is a host native chooser;
+the default snapshot has `changeSupported:false,userSelected:false` and choose
+fails LH_NOT_READY. No browser-supplied absolute model path is accepted.
+
 Frozen host ports (all asynchronous):
 
 - `ctx.hardware.snapshot({refresh?}) -> HardwareSnapshot`.
 - `ctx.downloads.ensure({entryId,fileNames?}, job) -> {files:[{path,sha256,size}]}`;
   returned paths are host-private, never UI DTOs. B1 supplies these ports.
-- `ctx.archive.extract(archivePath,destDir,{maxFiles,maxBytes,maxRatio}) -> {files:[]}`;
-  ZIP/TAR (including gzip TAR) stream through bounded Node builtins. bz2/7z use
-  an OS-supplied archive reader when available, with list/type/size preflight and
-  per-member stdout byte limits. Every output path is host-opened, staged, checked
-  and atomically promoted; links, traversal, Windows ADS, devices and bombs are
-  rejected. No downloaded unpacker. Unsupported 7z fails `LH_UNSUPPORTED_7Z`.
+- `ctx.archive.extract(archivePath,destDir,{maxFiles,maxBytes,maxRatio,signal?}) -> {files:[]}`;
+  destDir must NOT exist; its parent must already exist within the hub dataDir.
+  The host creates and atomically promotes it. Signal cancels listing/extraction
+  through the existing owned process-tree helper and is checked before promote.
+  Uses only the OS-supplied tar/bsdtar reader (ZIP/TAR/gzip/bz2/7z where supported).
+  Names/types/declared sizes are preflighted, then ONE extraction writes a fresh
+  quarantine directory with owner/permissions/xattrs disabled where supported.
+  The entire tree is checked for exact declared file sizes, links/junctions,
+  traversal, ADS/device names, case collisions and count/byte/ratio bounds before
+  atomic promote. This relies on the same system parser for listing/extraction,
+  avoiding repeated decompression per member; malformed/unsupported metadata
+  fails closed. maxBytes is configurable up to 16 GiB, maxFiles to 100000, with
+  free-space preflight. Callers pass catalog-derived declared bounds, never an
+  unbounded UI value. No downloaded unpacker. Unsupported 7z: `LH_UNSUPPORTED_7Z`.
+  Ordinary safe punctuation (including `!` in espeak voice paths) is allowed.
+  This is a dedicated archive-name policy, not the plugin-lock `relativeFile`
+  whitelist: parentheses, brackets and Unicode are permitted; leading `-`
+  segments, controls, ADS/drive/absolute paths, traversal, links and devices fail.
+  Both listing and extraction set LANG=C and LC_ALL=C with a private HOME/TEMP.
 - `ctx.process.reservePort({host:'127.0.0.1'}) -> {port,release()}`; reservation is
   held until `await release()` immediately before engine bind. Ports stay private.
 - `ctx.process.spawn(argv,{cwd,env,signal,onStdout,onStderr,onExit}) -> {pid,stop(graceMs)}`;
   ONE argv array, `argv[0]` is an absolute verified executable. Await this call.
   cwd is a dedicated hub-owned session directory; environment is a strict explicit
   allowlist, never inherited credentials/proxy settings. Stop owns the process tree.
+  Callbacks are `onStdout(Buffer)`, `onStderr(Buffer)`, `onExit({code,signal})`.
+  Private HF/Torch/XDG cache locations are rebased under the owned process session;
+  offline/no-telemetry engine flags may only be explicitly set to `1`.
+  Verification tries B1's catalog record and then each registered engine's optional
+  `verifyExecutable({path,sha256,size})` callback, which must rehash/check its
+  admitted installation manifest. A missing/false verifier fails closed.
 - `ctx.network.loopbackFetch(url,opts)` uses numeric loopback, authenticated
   engine connections and direct transport with redirects rejected.
 - `ctx.providers.nvidiaAudio` wraps the existing NVIDIA adapter; no feature reads
@@ -55,6 +92,9 @@ Status states are `not-installed|installing|ready|starting|running|stopping|erro
 Engine connections are available only via a host callback; never serialize a
 base URL, port, headers, token, executable or environment. Execution requires
 verified files, argv arrays, loopback and per-session authentication.
+An engine may add `withModel(modelId, fn, {signal})` to load/swap on demand. The
+gateway uses this instead of the running-state precheck and `withConnection` when
+provided; its callback receives the same private connection record.
 
 `ctx.jobs.run({kind,phase?}, async job => publicResult)` returns a queued Job DTO.
 The runner receives `{id,signal,update({phase?,progress?}),log(fixedCode),evidence(value)}`.

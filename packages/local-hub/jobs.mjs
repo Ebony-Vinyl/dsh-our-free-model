@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { ERROR_CODES, JOB_STATES, TERMINAL_JOB_STATES, assertId, assertKeys, fail, publicJson, validateEvidence, validateProgress } from './contracts.mjs'
+import { ERROR_CODES, JOB_STATES, TERMINAL_JOB_STATES, assertId, assertKeys, fail, publicJson, validateJob, validateEvidence, validateProgress } from './contracts.mjs'
 
 const terminal = job => TERMINAL_JOB_STATES.includes(job.state)
 const transitions = { queued: ['running', 'cancelled'], running: ['succeeded', 'failed', 'cancelled'] }
@@ -16,7 +16,7 @@ export async function createJobs({ store, events, clock = Date.now, maxJobs = 64
     assertId(job.id); assertId(job.kind)
     if (!terminal(job)) Object.assign(job, { state: 'failed', phase: 'interrupted', errorCode: 'LH_INTERRUPTED', updatedAt: timestamp() })
     if (rows.has(job.id)) fail('LH_STORAGE_UNSAFE', 500)
-    rows.set(job.id, publicJson(job))
+    rows.set(job.id, validateJob(job))
   }
   function trim() {
     while (rows.size > maxJobs) {
