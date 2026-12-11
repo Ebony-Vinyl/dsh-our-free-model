@@ -39482,6 +39482,18 @@ function recordsTraeRateLimit(kind) {
 function isTraeTerminalError(kind) {
   return kind === "session-dead";
 }
+var TRAE_SOFT_RATE_COOLDOWN_MS = 6e4;
+var TRAE_SOFT_RATE_MAX_COOLDOWN_MS = 15 * 6e4;
+var TRAE_NOT_FOUND_COOLDOWN_MS = 6e4;
+function traeRateLimitCooldownMs(kind, retryAfterMs) {
+  if (kind === "quota-exceeded") return void 0;
+  if (!recordsTraeRateLimit(kind)) return void 0;
+  if (kind === "not-found") return TRAE_NOT_FOUND_COOLDOWN_MS;
+  if (retryAfterMs !== void 0 && Number.isFinite(retryAfterMs) && retryAfterMs >= 0) {
+    return Math.min(TRAE_SOFT_RATE_MAX_COOLDOWN_MS, Math.max(1e3, Math.ceil(retryAfterMs)));
+  }
+  return TRAE_SOFT_RATE_COOLDOWN_MS;
+}
 
 // vendor/channel-pack/src/trae-adapter.ts
 var TRAE_EFFORT_NAMES = {
@@ -39521,7 +39533,10 @@ function resolveFirstTokenTimeoutMs3() {
 function resolveChunkTimeoutMs3() {
   return Number.parseInt(process.env.DSH_TRAE_SSE_CHUNK_TIMEOUT_MS ?? "", 10) || 12e4;
 }
-var TRAE_RATE_LIMIT_FALLBACK_MS = 36e5;
+function traeRateLimitResetAt(kind, retryAfterMs) {
+  const cooldown = traeRateLimitCooldownMs(kind, retryAfterMs);
+  return cooldown === void 0 ? nextUtc8DayStartMs() : Date.now() + cooldown;
+}
 var TRAE_MAX_ROTATE = 3;
 var TRAE_ROTATABLE_STREAM_ERROR = "TRAE_ROTATABLE_STREAM_ERROR";
 function isRotatableStreamError(code) {
@@ -40100,6 +40115,7 @@ var TraeAdapter = class extends LlmAdapter3 {
       let errorText = await response.text().catch(() => "");
       let lastStatus = response.status;
       let lastKind = classifyTraeError(response.status, errorText);
+      let lastRetryAfterMs = retryAfterMsFromResponse(response.headers);
       if (this.options.accountPool && shouldRotateTraeAccount(lastKind)) {
         const tried = /* @__PURE__ */ new Set();
         if (currentAccountId) tried.add(currentAccountId);
@@ -40109,7 +40125,7 @@ var TraeAdapter = class extends LlmAdapter3 {
             await this.options.accountPool.updateModelRateLimit(
               currentAccountId,
               options.model,
-              Date.now() + TRAE_RATE_LIMIT_FALLBACK_MS
+              traeRateLimitResetAt(lastKind, lastRetryAfterMs)
             );
           }
           const next = await this.options.accountPool.getAvailableAccount(
@@ -40129,7 +40145,15 @@ var TraeAdapter = class extends LlmAdapter3 {
           errorText = await response.text().catch(() => "");
           lastStatus = response.status;
           lastKind = classifyTraeError(response.status, errorText);
+          lastRetryAfterMs = retryAfterMsFromResponse(response.headers);
           if (!shouldRotateTraeAccount(lastKind)) break;
+        }
+        if (currentAccountId && recordsTraeRateLimit(lastKind)) {
+          await this.options.accountPool.updateModelRateLimit(
+            currentAccountId,
+            options.model,
+            traeRateLimitResetAt(lastKind, lastRetryAfterMs)
+          );
         }
         throw new LlmError8(
           `trae: \u6A21\u578B ${options.model} \u6240\u6709\u8D26\u53F7\u5747\u4E0D\u53EF\u7528\uFF08${errorDetail3(errorText)}\uFF09`,
@@ -40160,10 +40184,11 @@ var TraeAdapter = class extends LlmAdapter3 {
           if (options.signal?.aborted) throw error;
           rotateBudget -= 1;
           if (currentAccountId.length > 0) {
+            const kind = classifyTraeError(200, error.message);
             await this.options.accountPool.updateModelRateLimit(
               currentAccountId,
               options.model,
-              Date.now() + TRAE_RATE_LIMIT_FALLBACK_MS
+              traeRateLimitResetAt(kind)
             );
           }
           const next = await this.options.accountPool.getAvailableAccount(
@@ -66191,6 +66216,7 @@ function apply(ctx, config = {}) {
         reportLedgerAccount(TRAE.id, available2.entry.id);
         return available2.credential;
       }
+      throwIfAllAccountsRateLimited(TRAE, modelId, 15 * 6e4);
       const resolved = await ctx.credentials.resolve(credentialRef14(TRAE.defaultCredentialRef));
       if (!resolved) return void 0;
       try {

@@ -41,7 +41,9 @@ import {
   type TraeRemoteModel,
 } from './trae.js'
 import { TRAE, type TraeFallbackModel, type TraeProduct } from './trae-product.js'
-import { classifyTraeError, recordsTraeRateLimit, shouldRotateTraeAccount, traeEmbeddedClientStatus } from './trae-errors.js'
+import { classifyTraeError, recordsTraeRateLimit, shouldRotateTraeAccount, traeEmbeddedClientStatus, traeRateLimitCooldownMs, type TraeErrorKind } from './trae-errors.js'
+import { retryAfterMsFromResponse } from './retry-after.js'
+import { nextUtc8DayStartMs } from './model-queue.js'
 import { projectRequestImage, type ImageRequestTarget } from './image-budget.js'
 import { normalizeHarnessMessages } from './message-shape.js'
 import { createBlankReasoningSuppressor, createReasoningLoopDetector, hasUsableToolName, isProseTruncatedByStopString, isReasoningLoopGuardEnabled, isTruncatedArguments, normalizeToolArguments, readWithIdleTimeout, reasoningLoopFailure, resolveEmptyResponseReason, resolveToolPairing, splitThinkTaggedContent, stripBareThinkCloseTagIfEnabled, stripCourseLeakFromHistoryContent, stripCourseLeakIfEnabled } from './sse.js'
@@ -157,8 +159,15 @@ function resolveChunkTimeoutMs(): number {
   return Number.parseInt(process.env.DSH_TRAE_SSE_CHUNK_TIMEOUT_MS ?? '', 10) || 120_000
 }
 
-/** 限流重置时间的本地兜底（毫秒，1 小时）。 */
-const TRAE_RATE_LIMIT_FALLBACK_MS = 3_600_000
+/**
+ * 一次限流失败该冷却到何时（#1183）：`soft-rate`/`not-found` 短冷却（服务端给了
+ * `Retry-After` 就用它的、夹在 15 分钟内），`quota-exceeded` 用次日 UTC+8 零点。
+ * 此前三类共用固定 1 小时兜底，一次并发 429 就锁账号整整一小时。
+ */
+function traeRateLimitResetAt(kind: TraeErrorKind, retryAfterMs?: number): number {
+  const cooldown = traeRateLimitCooldownMs(kind, retryAfterMs)
+  return cooldown === undefined ? nextUtc8DayStartMs() : Date.now() + cooldown
+}
 
 /** 单次请求最多换几个账号（含首次），防雪崩。 */
 const TRAE_MAX_ROTATE = 3
@@ -1163,6 +1172,7 @@ export class TraeAdapter extends LlmAdapter {
       let errorText = await response.text().catch(() => '')
       let lastStatus = response.status
       let lastKind = classifyTraeError(response.status, errorText)
+      let lastRetryAfterMs = retryAfterMsFromResponse(response.headers)
 
       if (this.options.accountPool && shouldRotateTraeAccount(lastKind)) {
         const tried = new Set<string>()
@@ -1174,7 +1184,7 @@ export class TraeAdapter extends LlmAdapter {
             await this.options.accountPool.updateModelRateLimit(
               currentAccountId,
               options.model,
-              Date.now() + TRAE_RATE_LIMIT_FALLBACK_MS,
+              traeRateLimitResetAt(lastKind, lastRetryAfterMs),
             )
           }
           const next = await this.options.accountPool.getAvailableAccount(
@@ -1192,7 +1202,18 @@ export class TraeAdapter extends LlmAdapter {
           errorText = await response.text().catch(() => '')
           lastStatus = response.status
           lastKind = classifyTraeError(response.status, errorText)
+          lastRetryAfterMs = retryAfterMsFromResponse(response.headers)
           if (!shouldRotateTraeAccount(lastKind)) break
+        }
+        // ⚠️ 最后一个账号也要落标记（LobsterAI/Cline 同款教训）：循环在取到
+        // 下一个账号*之前*标记当前账号，预算用尽退出时最后那个账号从没被
+        // 标记过，下次选号又会立刻选中它再撞一次墙（#1183 复现路径正是如此）。
+        if (currentAccountId && recordsTraeRateLimit(lastKind)) {
+          await this.options.accountPool.updateModelRateLimit(
+            currentAccountId,
+            options.model,
+            traeRateLimitResetAt(lastKind, lastRetryAfterMs),
+          )
         }
         throw new LlmError(
           `trae: 模型 ${options.model} 所有账号均不可用（${errorDetail(errorText)}）`,
@@ -1244,10 +1265,12 @@ export class TraeAdapter extends LlmAdapter {
           //
           // ⚠️ 与 HTTP 层同款：只标记**该模型**，该账号在别的模型上仍可用。
           if (currentAccountId.length > 0) {
+            // 流内错误没有 HTTP 头可读：4008 → 次日重置，4011 → 短冷却（#1183）。
+            const kind = classifyTraeError(200, error.message)
             await this.options.accountPool.updateModelRateLimit(
               currentAccountId,
               options.model,
-              Date.now() + TRAE_RATE_LIMIT_FALLBACK_MS,
+              traeRateLimitResetAt(kind),
             )
           }
           // 取下一个账号。

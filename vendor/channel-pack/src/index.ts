@@ -591,6 +591,10 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
         reportLedgerAccount(TRAE.id, available.entry.id)
         return available.credential as TraeCredential
       }
+      // 池空时先证明「限流」再退单凭据（#1183，#166 同款修法）：此前 TRAE
+      // 是唯一没接这个守卫的渠道，账号全在限流冷却时解析返回 undefined，
+      // 适配器只能抛 MISSING_CREDENTIAL，用户被误导去重新登录。
+      throwIfAllAccountsRateLimited(TRAE, modelId, 15 * 60_000)
       const resolved = await ctx.credentials.resolve(credentialRef(TRAE.defaultCredentialRef))
       if (!resolved) return undefined
       try {

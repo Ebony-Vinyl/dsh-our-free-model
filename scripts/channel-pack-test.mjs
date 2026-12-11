@@ -440,6 +440,85 @@ async function verifyLobsteraiSuspendedAccount() {
  * 登录生成的 32 位 hex 会被拒，表现为 HTTP 200 + SSE `code 4011`（文案是限流）。
  * 对话与模型列表请求改用签到同款的 uid 派生设备号。
  */
+/**
+ * #1183：TRAE 全部账号 429 后不得误报「请重新登录」，且软限流只短冷却。
+ *
+ * 两件事，缺一不可：
+ * 1. 选号守卫：`index.ts` 的 TRAE `resolveCredential` 补上
+ *    `throwIfAllAccountsRateLimited(TRAE, modelId, 15min)`——池空时抛
+ *    RATE_LIMIT/QUOTA_EXCEEDED，而不是返回 undefined 让适配器抛
+ *    MISSING_CREDENTIAL「请先登录」。
+ * 2. 冷却时长：`soft-rate`(429/4011) 短冷却（`Retry-After` 优先、夹在 15 分钟内，
+ *    无头退 60s）；`not-found` 60s；`quota-exceeded`(4008) 用次日 UTC+8 零点。
+ *    此前三类共用固定 1 小时兜底。
+ *
+ * 第二段用真实 TraeAdapter 驱动轮换路径并断言每个账号落下的重置时刻；
+ * 第一段用守卫同款判据（`allAccountsRateLimitedForModel`）复核池空时的错误码。
+ */
+async function verifyTraeRateLimitGuard() {
+  const errors = await import('../vendor/channel-pack/src/trae-errors.ts')
+  const { TraeAdapter } = await import('../vendor/channel-pack/src/trae-adapter.ts')
+  const { nextUtc8DayStartMs } = await import('../vendor/channel-pack/src/model-queue.ts')
+  const { allAccountsRateLimitedForModel } = await import('../vendor/channel-pack/src/account-pool.ts')
+
+  // ── 冷却时长：三档的判据本身（不依赖时钟，传 now 显式）──
+  assert.equal(errors.traeRateLimitCooldownMs('quota-exceeded'), undefined, '4008 不给短冷却，调用方用次日零点')
+  assert.equal(errors.traeRateLimitCooldownMs('soft-rate'), 60_000, '无 Retry-After 时 429 退到 60s')
+  assert.equal(errors.traeRateLimitCooldownMs('soft-rate', 120_000), 120_000, 'Retry-After 头优先')
+  assert.equal(errors.traeRateLimitCooldownMs('soft-rate', 7_200_000), 15 * 60_000, 'Retry-After 被夹到 15 分钟')
+  assert.equal(errors.traeRateLimitCooldownMs('soft-rate', 0), 1_000, 'Retry-After: 0 夹到 1s 下限（0=立即解除会立刻重选）')
+  assert.equal(errors.traeRateLimitCooldownMs('not-found'), 60_000, '404 短冷却')
+  assert.equal(errors.traeRateLimitCooldownMs('client'), undefined, '非限流类别不落标记')
+
+  // ── 选号守卫同款判据：两个账号都在冷却中 → 判为「全部限流」──
+  const now = Date.now()
+  const limitedPool = [
+    { id: 'a', provider: 'trae', enabled: true, modelRateLimits: { 'deepseek-v4.1-flash': now + 60_000 } },
+    { id: 'b', provider: 'trae', enabled: true, modelRateLimits: { 'deepseek-v4.1-flash': now + 120_000 } },
+  ]
+  assert.deepEqual(allAccountsRateLimitedForModel(limitedPool, 'deepseek-v4.1-flash', now),
+    { resetAtMs: now + 60_000, accountCount: 2 }, '池空时守卫成立（最早解禁就是短冷却的 60s）')
+  assert.equal(allAccountsRateLimitedForModel(limitedPool.slice(0, 1), 'deepseek-v4.1-flash', now + 61_000), undefined,
+    '冷却到期后守卫放行')
+
+  // ── 真实适配器轮换：429 后每个账号落下的重置时刻 ──
+  const marks = []
+  const cred = tok => ({ access_token: tok, machine_id: 'fixture', device_id: 'fixture', uid: 'fixture', refresh_token: '' })
+  let seq = 0
+  const trae = new TraeAdapter({ credentialRef: 'FIXTURE',
+    resolveCredential: async () => cred(seq === 0 ? 'acct-a' : 'acct-b'),
+    refresh: async () => {},
+    accountPool: {
+      findAccountIdByCredential: async (_provider, token) => token === 'acct-a' ? 'a' : 'b',
+      getAvailableAccount: async (_provider, _model, tried) => {
+        if (tried.has('a') && !tried.has('b')) return { entry: { id: 'b' }, credential: cred('acct-b') }
+        return null
+      },
+      updateModelRateLimit: async (accountId, model, resetAtMs) => { marks.push([accountId, model, resetAtMs]) },
+    },
+    fetchImpl: async () => {
+      seq++
+      return new Response(JSON.stringify({ error: { message: "We're sorry, your requests have exceeded the rate limit. Please wait and try again later." } }),
+        { status: 429, headers: { 'retry-after': '120' } })
+    },
+  })
+  const startedAt = Date.now()
+  await assert.rejects(async () => {
+    for await (const _chunk of trae.stream({ provider: 'trae', model: 'deepseek-v4.1-flash', messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }] })) {}
+  }, error => error.code === 'RATE_LIMIT' && error.status === 429, '全部账号 429 时如实报 RATE_LIMIT 而非「请重新登录」')
+  // TRAE_MAX_ROTATE=3：a→b 两轮，最后一轮 b 也会再问一次池（空）——标记 a、b
+  // 各一次是下限；适配器可能在预算边界再碰一次同账号（去重在实现里），
+  // 故断言集合与下限，不锁死调用次数。
+  assert.ok(marks.length >= 2, '两个账号都落了限流标记（含最后一个）')
+  assert.deepEqual([...new Set(marks.map(m => m[0]))].sort(), ['a', 'b'])
+  for (const [, model, resetAt] of marks) {
+    assert.equal(model, 'deepseek-v4.1-flash')
+    const waited = resetAt - startedAt
+    assert.ok(waited >= 119_000 && waited <= 125_000, `Retry-After 120s 被遵守（实测 ${waited}ms），不是固定一小时`)
+  }
+  console.log('ok  #1183 trae: 429 短冷却（Retry-After 优先、夹 15 分钟）、4008 次日重置、池空报 RATE_LIMIT 而非 MISSING_CREDENTIAL')
+}
+
 async function verifyTraeChatDeviceId() {
   const trae = await import('../vendor/channel-pack/src/trae.ts')
   const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
@@ -475,6 +554,7 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
   await verifyGatewayToolCallFrames()
   await verifyLobsteraiSuspendedAccount()
   await verifyTraeChatDeviceId()
+  await verifyTraeRateLimitGuard()
 
   // ── #681：探测分派表、候选链与耗时回传 ─────────────────────────────────
   //

@@ -163,3 +163,33 @@ export function recordsTraeRateLimit(kind: TraeErrorKind): boolean {
 export function isTraeTerminalError(kind: TraeErrorKind): boolean {
   return kind === 'session-dead'
 }
+
+/**
+ * 一次限流失败应冷却多久（#1183）。
+ *
+ * 三档，和 {@link classifyTraeError} 的类别一一对应：
+ * - `quota-exceeded`（4008 积分耗尽）：**不能由本函数决定** —— 返回 `undefined`
+ *   表示「调用方用次日重置时刻」，因为额度按日结算，短冷却只会让已耗尽的
+ *   账号被反复重选。
+ * - `soft-rate`（HTTP 429 / 流内 4011）：短冷却。有 `Retry-After` 头时**以头为准**，
+ *   并夹在 [1s, 15min] —— 服务端给 2 小时不等于该锁 2 小时（实测并发 429 在
+ *   分钟级就恢复，见 #1183 日志）；没有头退到 60s。
+ * - `not-found`（404）：短冷却 60s（404 多半是模型下架/通道不存在，1 小时无意义）。
+ */
+export const TRAE_SOFT_RATE_COOLDOWN_MS = 60_000
+export const TRAE_SOFT_RATE_MAX_COOLDOWN_MS = 15 * 60_000
+export const TRAE_NOT_FOUND_COOLDOWN_MS = 60_000
+
+export function traeRateLimitCooldownMs(
+  kind: TraeErrorKind,
+  retryAfterMs?: number,
+): number | undefined {
+  if (kind === 'quota-exceeded') return undefined
+  if (!recordsTraeRateLimit(kind)) return undefined
+  if (kind === 'not-found') return TRAE_NOT_FOUND_COOLDOWN_MS
+  // soft-rate
+  if (retryAfterMs !== undefined && Number.isFinite(retryAfterMs) && retryAfterMs >= 0) {
+    return Math.min(TRAE_SOFT_RATE_MAX_COOLDOWN_MS, Math.max(1_000, Math.ceil(retryAfterMs)))
+  }
+  return TRAE_SOFT_RATE_COOLDOWN_MS
+}
