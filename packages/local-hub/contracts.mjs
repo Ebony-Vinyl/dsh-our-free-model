@@ -72,7 +72,7 @@ export function assertKeys(value, keys) {
 const text = (value, max = 200) => typeof value === 'string' && value.length > 0 && value.length <= max && !/[\u0000-\u001f]/.test(value)
 export function validateEvidence(value) {
   assertKeys(value, ['level', 'ref', 'at'])
-  if (!EVIDENCE_LEVELS.includes(value.level) || (value.ref !== undefined && (!text(value.ref, 300) || /^(?:[a-z]:[\\/]|\/|https?:)/i.test(value.ref) || value.ref.split(/[\\/]/).includes('..'))) fail('LH_INVALID_INPUT')
+  if (!EVIDENCE_LEVELS.includes(value.level) || (value.ref !== undefined && (!text(value.ref, 300) || /^(?:[a-z]:[\\/]|\/|https?:)/i.test(value.ref) || value.ref.split(/[\\/]/).includes('..')))) fail('LH_INVALID_INPUT')
   if (value.at !== undefined && (!text(value.at) || !Number.isFinite(Date.parse(value.at)))) fail('LH_INVALID_INPUT')
   if (value.level === 'VERIFIED-REAL' && (!value.ref || !value.at)) fail('LH_INVALID_INPUT')
   return structuredClone(value)
