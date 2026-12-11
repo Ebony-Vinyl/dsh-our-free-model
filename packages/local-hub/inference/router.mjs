@@ -50,7 +50,7 @@ export function createInferenceRouter(ctx, { engine, getModel, idleMs = 5 * 6000
       const result = await engine.start({ ...spec, modelId: item.id }, terminalJob(item.signal))
       item.signal.throwIfAborted()
       const measured = Math.max(0, monotonic() - started)
-      active = { id: item.id, idleMs: spec.idleMs ?? idleMs, vision: !!spec.mmproj, loadMs: measured,
+      active = { id: item.id, spec, idleMs: spec.idleMs ?? idleMs, vision: !!spec.mmproj, loadMs: measured, effectiveConfig: result?.tuning?.resolved ?? null,
         vramBytes: result?.tuning?.estimates?.vram?.reduce((sum, device) => sum + device.bytes, 0) ?? spec.estimatedVramBytes ?? null }
       state = 'loaded'
       const c = counter(item.id); c.loadCount++; c.lastLoadMs = measured
@@ -81,7 +81,7 @@ export function createInferenceRouter(ctx, { engine, getModel, idleMs = 5 * 6000
     void (async () => {
       try {
         item.signal.throwIfAborted()
-        const result = item.kind === 'load' ? { modelId: active.id, loaded: true, loadMs: active.loadMs } : await engine.withConnection(conn => item.callback(conn, { signal: item.signal, modelId: active.id, vision: active.vision, loadMs: active.loadMs }))
+        const result = item.kind === 'load' ? { modelId: active.id, loaded: true, loadMs: active.loadMs } : await engine.withConnection(conn => item.callback(conn, { signal: item.signal, modelId: active.id, model: active.spec, vision: active.vision, loadMs: active.loadMs, effectiveConfig: structuredClone(active.effectiveConfig) }))
         item.signal.throwIfAborted(); finish(item, null, result)
       } catch (cause) { finish(item, cause) }
       finally {

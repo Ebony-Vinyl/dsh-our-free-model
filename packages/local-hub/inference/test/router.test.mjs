@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createInferenceRouter } from '../router.mjs'
 import { createEvents } from '../../events.mjs'
+import { publicJson } from '../../contracts.mjs'
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r }); return { promise, resolve } }
 function setup({ idleMs = 10000, fail = false, loading } = {}) {
   let loaded = null
@@ -82,4 +83,21 @@ test('queued cancellation releases queue capacity and explicit unload waits for 
     latch.resolve(); await first; await unloaded
     assert.equal(r.snapshot().state, 'unloaded')
   } finally { latch.resolve(); await r.close() }
+})
+
+test('loaded model identity and effective tuning stay in host lease, not public router snapshots', async () => {
+  const spec = { id: 'a', installed: true, modelPath: '/owned/private-model.gguf', files: [{ sha256: 'a'.repeat(64) }] }
+  const engine = { start: async () => ({ tuning: { resolved: { context: 2048, cacheTypeK: 'f16', cacheTypeV: 'q8_0' } } }),
+    stop: async () => {}, withConnection: callback => callback({}), close: async () => {} }
+  const r = createInferenceRouter({}, { engine, getModel: async () => spec })
+  try {
+    await r.withModel('a', async (_, lease) => {
+      assert.equal(lease.model.modelPath, spec.modelPath); assert.equal(lease.effectiveConfig.context, 2048)
+      lease.effectiveConfig.context = 999
+      assert.equal(r.snapshot().activeRequests, 1)
+      const snapshot = publicJson(r.snapshot())
+      assert.doesNotMatch(JSON.stringify(snapshot), /private-model|modelPath|effectiveConfig/)
+    })
+    await r.withModel('a', (_, lease) => { assert.equal(lease.effectiveConfig.context, 2048) })
+  } finally { await r.close() }
 })

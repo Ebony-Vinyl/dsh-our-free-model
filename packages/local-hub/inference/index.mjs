@@ -2,6 +2,8 @@ import { createLlamaCppEngine } from '../engines/llm/llamacpp.mjs'
 import { createInferenceRouter } from './router.mjs'
 import { createLocalProviderClient } from './provider.mjs'
 import { createOllamaFacade } from './ollama.mjs'
+import { createManagementChatRoute } from './management-chat.mjs'
+import { createBenchmarkRoutes } from '../bench/management.mjs'
 import { LocalHubError, assertId } from '../contracts.mjs'
 
 /** Explicit factory for B0 registry. Resolvers return host-private chosen paths;
@@ -13,7 +15,7 @@ export function createLlmModule(ctx, options = {}) {
     return ctx.catalog.resolveInstalledModel(id, opts)
   })
   const listModels = options.listModels ?? (async () => ctx.catalog?.installedModels ? ctx.catalog.installedModels() : [])
-  const router = createInferenceRouter(ctx, { engine, getModel, ...options.routerOptions })
+  const router = options.router ?? createInferenceRouter(ctx, { engine, getModel, ...options.routerOptions })
   engine.withModel = router.withModel
   const client = createLocalProviderClient(ctx, router)
   const ollama = createOllamaFacade({ router, client, listModels, getModel })
@@ -27,6 +29,8 @@ export function createLlmModule(ctx, options = {}) {
       evidence: m.evidence ?? { level: 'TESTED' }, state: 'experimental', license: m.license ?? { code: 'MIT', weights: 'unknown', commercialOk: null } }))
   }
   const routes = [
+    createManagementChatRoute(ctx, client),
+    ...createBenchmarkRoutes(ctx, { engine, router, getModel, ...options.benchmarkOptions }),
     { method: 'GET', path: '/llm/models', handle: async () => ({ models: await models() }) },
     { method: 'GET', path: '/llm/runtime', handle: () => ({ engine: engine.status(), inference: router.snapshot() }) },
     { method: 'GET', path: '/llm/metrics', handle: () => engine.metrics() },

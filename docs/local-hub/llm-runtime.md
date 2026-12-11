@@ -180,6 +180,87 @@ last load latency. Benchmarks use the trial schema plus verdict
 `{winner,deltas,confidence,caveats,failures,pairs}`. No DTO exposes a private path,
 port, session token, command environment or raw prompt log.
 
+### Management chat SSE
+
+`POST /api/management/local-hub/llm/chat` accepts
+`{modelId,messages,tools?,maxTokens?,temperature?}` with the same privileged
+management cookie and same-origin fence as other hub routes. No inference
+forwardKey is sent by the UI. The host uses `client.chat` and the private router
+connection; it holds the model lease until the upstream stream is consumed or
+cancelled. `messages` uses OpenAI roles, text, assistant tool calls/tool results,
+and optionally caller-supplied image data URLs. Remote URLs/local files are
+rejected; image input still requires a loaded projector. Tools are declarations,
+never commands executed by OFM.
+
+The request body is bounded to 64 KiB, messages to 256, tool definitions/calls to
+64, `maxTokens` to 1..32768, and temperature to 0..2. Unknown envelope, message,
+part and tool fields are rejected. Each output frame is at most 256 KiB and the
+route waits for downstream drain with a 15-second bound. Upstream nonpublic
+metadata is discarded by an explicit OpenAI projection. Content, reasoning,
+fragmented function arguments, finish reasons and usage remain streaming.
+
+Normal frames are unnamed `data: <OpenAI chat.completion.chunk>` events. The
+terminal named event is `done` with `{status:"done",modelId,usage}`, then
+`data: [DONE]`. Cancellation emits `cancelled` with
+`{status:"cancelled",error:{code:"LH_CANCELLED",message}}`, then `[DONE]` when the
+response is still connected. Browser AbortSignal/client disconnect cancels the
+upstream and releases the lease; a disconnected browser cannot receive a
+terminal event. Errors before headers use the standard JSON error envelope;
+errors after the first chunk emit `event: error` with `{error:{code,message}}`
+and `[DONE]`. The UI must treat that event as failed, even if it saw content.
+This stream has no event replay and is separate from the hub job event feed.
+
+### Management benchmark jobs
+
+All paths below have the same `/api/management/local-hub` prefix and privilege
+fence. The run/compare POST response is `{job:Job}` immediately; use its `id` to
+poll the result or cancel with `POST /jobs/:id/cancel` and `{}`. Closing the POST
+response does not cancel an already accepted background job.
+
+| Method | Suffix | Request / response |
+| --- | --- | --- |
+| POST | `/llm/bench/run` | `{modelId,prompt?,maxTokens?,repetitions?,concurrency?}` -> `{job}` |
+| POST | `/llm/bench/compare` | Run body plus `competitor?` (`"ollama"` or `"lmstudio"`) -> `{job}` |
+| GET | `/llm/bench/:id` | `{result:{schemaVersion:1,id,jobId,kind,modelId,state,status,errorCode,metrics,baseline,competitor,winner,deltas,confidence,pairs,failures,caveats}}` |
+
+Defaults are a fixed short prompt, maxTokens=128, repetitions=3,
+concurrency=[1,2,4], and competitor="ollama". Prompt bytes are bounded to 8192;
+maxTokens is 1..4096, repetitions 1..5, and concurrency is a unique nonempty
+subset of [1,2,4]. The job deadline is ten minutes; each upstream request has
+the existing two-minute harness timeout. Only the engine's measured effective
+context/KV configuration is used; clients cannot submit paths, URLs, tokens or
+argv. One router lease covers the entire grid. Requested concurrency is offered
+against the existing engine slot/queue configuration; it does not reconfigure
+the engine's parallelism.
+
+`metrics` contains `{trialCount,ok,error,cancelled,ttftMs:{median,p95},
+ttfcMs:{median,p95},prefillTokS,decodeTokS,clientDecodeTokS,aggregateTokS,loadMs}`.
+Time units are ms and rate units are tok/s. Missing measurements are null.
+Rates are arithmetic means of successful measured lanes; failed lane counts
+remain visible. The summary combines requested concurrency lanes; the raw
+bench harness/trial schema is required for detailed lane analysis.
+
+`baseline` and `competitor` contain `{engineId,status,reasonCode,metrics}`;
+competitor is null for a standalone run. Result status is
+`NOT_RUN|ok|partial|error|cancelled`; the separate B0 `state` is
+`queued|running|succeeded|failed|cancelled`. A succeeded measurement job can
+honestly return `NOT_RUN` if the model/runtime/effective context is unavailable,
+or `partial` if a competitor is unverified. Pending jobs are `NOT_RUN`;
+failed/cancelled jobs expose their fixed error code and no invented rates.
+The full bounded result (<=4096 bytes) persists in B0 job history and follows
+its retention, restart/interruption and cancellation semantics. No raw prompt,
+response, upstream metadata, private path or unbounded result files are saved.
+
+Ollama comparison reuses detection and the owner-authorized same-GGUF/effective
+KV/context verifier. Missing daemon or verifier leaves the competitor
+`NOT_RUN`, winner `unknown` and an explanatory caveat. LM Studio automation
+returns `NOT_RUN/LH_NOT_SUPPORTED`. Neither path downloads/installs a competitor
+or restarts/configures an existing daemon. Host-only
+`benchmarkOptions:{prepareOllama,runOllama}` can supply reviewed local adapters;
+neither callback is supplied by HTTP. Management measurements remain TESTED
+experimental evidence, so this route cannot promote a performance win. The
+existing raw verdict function supports reviewed matched real evidence separately.
+
 ## Provenance
 
 No Strata code, assets, branded fonts/icons, installers or config writers were
