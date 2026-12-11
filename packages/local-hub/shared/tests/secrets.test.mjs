@@ -35,6 +35,6 @@ test('host secret adapter is lazy, encrypted, fixed-scope, exclusively owned and
   } finally {
     await competitor?.close(); await host.close()
     assert.equal(path.dirname(root), path.resolve(os.tmpdir()))
-    await fs.rm(root, { recursive: true, force: true })
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 })

@@ -69,7 +69,8 @@ test('actual standalone requires privileged cookie and reaches OFM Local through
     engineServer.closeAllConnections(); await new Promise(resolve => engineServer.close(resolve))
     if (previous === undefined) delete process.env.OFM_TEST_UPSTREAM
     else process.env.OFM_TEST_UPSTREAM = previous
-    await fs.rm(root, { recursive: true, force: true })
+    assert.equal(path.dirname(root), path.resolve(os.tmpdir()))
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
   assert.equal(closed, 1)
 })
@@ -126,5 +127,9 @@ test('default standalone composes audited catalog and connectors with untrusted 
     const qq = await (await request('/connectors/qq/status')).json()
     assert.equal(qq.channel.realAccount, 'NOT_RUN')
     assert.doesNotMatch(JSON.stringify({ catalog, location, status, qq }), /"(?:baseUrl|apiKey|token|executable)"|[A-Za-z]:\\/)
-  } finally { await service?.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
+  } finally {
+    await service?.close()
+    assert.equal(path.dirname(root), path.resolve(os.tmpdir()))
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  }
 })
