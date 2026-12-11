@@ -9,7 +9,7 @@ The B7 continuation was built and tested on 2026-12-12. Its implementation and g
 | Page | Behavior |
 | --- | --- |
 | Overview | Hardware snapshot, CPU/RAM and GPU memory mode, model-storage free space, low system-disk warning, capability cards and jobs. Shared GPU memory is not added again to dedicated VRAM. |
-| Models | Catalog search and kind/tier/weight-license/commercial filters; separate downloaded, file-verified, process-ready and inference-evidence facts; artifact/hash review; download pause/resume/cancel; host-native storage chooser only when supported. |
+| Models | Catalog search and kind/tier/weight-license/commercial filters; separate downloaded, file-verified, process-ready and inference-evidence facts; artifact/hash review; download pause/resume/cancel; host-native storage chooser only when supported. Fit reasons have zh/en labels, with raw codes in closed diagnostic details. Grid children shrink and diagnostic codes wrap within the preparation column. |
 | Chat | Installed-model selector, bounded transcript, content/reasoning/tool-request views, explicit send/cancel/new-conversation actions, optional small image attachment and server-reported context usage. Tool requests are displayed without execution. |
 | Image / Video | Reviewed workflow parameters, trusted-model/fit/runtime admission, existing-job retry, authenticated local gallery and confirmed asset deletion. Image/mask input workflows cannot generate through this UI yet. |
 | Voice | Host-derived stock templates, default-profile creation, rename/delete, reference-audio consent/upload, buffered CPU WAV or eligible PCM preview, explicit stop and cloud trial consent. Cloning and dictation remain unavailable. |

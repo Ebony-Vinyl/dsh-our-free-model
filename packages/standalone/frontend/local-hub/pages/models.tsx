@@ -7,6 +7,7 @@ import { bytes, Confirm, EvidenceFacts, Field, Heading, JobProgress, JobQueue, L
 import { useHub, useHubResource } from '../state'
 import { acceptedJob, hubRequest } from '../api'
 import { capabilityState, realEvidence } from '../policy'
+import { FitReasons } from '../fit-reasons'
 import type { Job, LlmModel, StudioProps } from '../types'
 import type { CatalogDto, CatalogModel, DownloadDto, InstalledDto, LocationDto } from '../wire'
 
@@ -41,5 +42,5 @@ export default function Models(_props: StudioProps) {
     {intent && <Confirm title={intent.label} onClose={() => setIntent(undefined)} onConfirm={() => submit(intent.path, intent.body)} busy={Boolean(hub.pending)}><p>{intent.path === '/model-location' ? t('lh.models.locationHelp') : t('lh.job.cancelHelp')}</p></Confirm>}
   </>
 }
-function Fit({ row }: { row?: CatalogModel }) { return <><h3>{t('lh.models.fit')}</h3><dl className="lh-facts">{(['disk', 'ram', 'vram'] as const).map(key => <div key={key}><dt>{t(`lh.models.${key === 'disk' ? 'downloadBytes' : key === 'ram' ? 'ramBytes' : 'vramBytes'}`)}</dt><dd>{bytes(row?.fit.estimated[key])}</dd></div>)}</dl>{row && <Notice warning={!row.fit.fits}><div className="lh-code-list">{row.fit.reasons.map(code => <bdi key={code}><code>{code}</code></bdi>)}</div></Notice>}</> }
+function Fit({ row }: { row?: CatalogModel }) { return <><h3>{t('lh.models.fit')}</h3><dl className="lh-facts">{(['disk', 'ram', 'vram'] as const).map(key => <div key={key}><dt>{t(`lh.models.${key === 'disk' ? 'downloadBytes' : key === 'ram' ? 'ramBytes' : 'vramBytes'}`)}</dt><dd>{bytes(row?.fit.estimated[key])}</dd></div>)}</dl>{row && <Notice warning={!row.fit.fits}><FitReasons reasons={row.fit.reasons} /></Notice>}</> }
 function Location({ value, choose }: { value?: LocationDto; choose?: () => void }) { return <><h3>{t('lh.models.location')}</h3><p>{value?.location.label ?? '—'} · {bytes(value?.location.availableBytes)}</p><p className="lh-help">{t('lh.models.locationHelp')}</p>{value?.location.changeSupported && choose && <Button variant="outline" onClick={choose}>{t('lh.models.location')}</Button>}</> }
