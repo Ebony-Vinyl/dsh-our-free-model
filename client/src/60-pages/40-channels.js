@@ -613,14 +613,15 @@
         h('div', { className: 'ofm_chanmeta' },
           h('span', null, `${t('chan.meta.accounts')} `, h('b', null, `${enabledCount}/${accountsCount}`)),
           h('span', null, `${t('chan.meta.models')} `, h('b', null, modelsTotal === 0 ? '—' : `${modelsTotal - modelsOff}/${modelsTotal}`)),
-          creditCapability ? h('span', { className: 'ofm_credittotal' },
-            `${balanceLabel} `,
-            h('b', null, balanceLoading ? '…' : balancesKnown
-              ? creditCapability.quota ? t('chan.credits.loaded').replace('{count}', String((balances ?? []).filter(row => Number.isFinite(row.balance?.total)).length)) : balanceText(balancesTotal, creditCapability, t.locale, fullBalances)
-              : balances === undefined ? '…' : '—')) : null,
-          creditCapability && !creditCapability.quota && creditCapability.unit !== 'dollars' ? h('button', {
-            type: 'button', className: 'ofm_minibtn', disabled: busy !== '', 'aria-pressed': fullBalances, onClick: toggleFullBalances,
-          }, t('chan.credits.full')) : null),
+          creditCapability ? h('span', { className: 'ofm_creditsummary' },
+            h('span', { className: 'ofm_credittotal' },
+              `${balanceLabel} `,
+              h('b', null, balanceLoading ? '…' : balancesKnown
+                ? creditCapability.quota ? t('chan.credits.loaded').replace('{count}', String((balances ?? []).filter(row => Number.isFinite(row.balance?.total)).length)) : balanceText(balancesTotal, creditCapability, t.locale, fullBalances)
+                : balances === undefined ? '…' : '—')),
+            !creditCapability.quota && creditCapability.unit !== 'dollars' ? h('button', {
+              type: 'button', className: 'ofm_minibtn', disabled: busy !== '', 'aria-pressed': fullBalances, onClick: toggleFullBalances,
+            }, t('chan.credits.full')) : null) : null),
         compact ? h('div', { className: 'ofm_directoryactions' },
           h('span', { className: 'ofm_id' }, channel.id),
           h('button', {
