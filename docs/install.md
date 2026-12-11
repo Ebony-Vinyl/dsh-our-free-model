@@ -175,3 +175,31 @@ shasum -a 256 ~/Downloads/Our.Free.Model_<version>_aarch64.dmg
 - 当前社区包为 **Apple Silicon（arm64）**；Intel 机型的 Mac 需自行从源码构建。
 - 包内自带 Node 运行时与独立服务，安装后即可使用，无需登录、无需 API Key。
 - 该包未经 Apple 签名与公证，是否信任请以上方可审计的源码改动与可复现的 CI 构建记录为准。
+
+## 可选模型工作台：受信密钥与启动器
+
+「模型工作台（magpie）」默认只下载、不运行。两个宿主端口都必须由部署方在插件配置里明确给出，插件不猜，也不做「首次使用即信任」：
+
+```yaml
+our-free-model:
+  # 受信发布密钥：id 唯一，publicKey 是 Ed25519 公钥（PEM/SPKI），source 记录审核出处
+  magpieTrustedKeys:
+    - id: yetone-release-1
+      publicKey: |
+        -----BEGIN PUBLIC KEY-----
+        ...
+        -----END PUBLIC KEY-----
+      source: https://github.com/yetone/magpie-releases
+
+  # 启动器要自己拥有的 Node 运行时，以及它的 MIT 许可原文
+  magpieNodeRuntime:
+    executable: C:\\Program Files\nodejs\node.exe
+    version: 24.21.0
+    license:
+      path: C:\\Program Files\nodejs\LICENSE
+      source: https://github.com/nodejs/node/blob/main/LICENSE
+```
+
+两项缺失时报错不同，都不执行：缺 `magpieTrustedKeys` 是 `MAGPIE_SIGNATURE_TRUST_MISSING`，缺 `magpieNodeRuntime` 是 `MAGPIE_LAUNCHER_MISSING`。两项都到位才会进入 `VERIFIED`，「启动此版本」才可用。
+
+
