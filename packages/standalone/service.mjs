@@ -32,6 +32,7 @@ import { combineSubscriptionRuntimes, createMagpieModels } from '../../src/magpi
 import { createLocalHub } from '../local-hub/index.mjs'
 import { createGateway as createLocalGateway } from '../local-hub/gateway.mjs'
 import { createNvidiaAudioPort } from '../local-hub/shared/providers.mjs'
+import { createManagedAgentPorts } from '../local-hub/shared/agent-host.mjs'
 
 const PRODUCT = 'our-free-model-standalone'
 const VERSION = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
@@ -492,6 +493,8 @@ export async function startStandalone({
         ...localHubOptions?.ports,
         gateway: localGateway,
         providers: { ...localHubOptions?.ports?.providers, nvidiaAudio: createNvidiaAudioPort(nvidia) },
+        agents: localHubOptions?.ports?.agents ?? createManagedAgentPorts({ dataDir, workbench: () => management?.workbench, library: () => management?.library, nativeSelection: localHubOptions?.nativeAgentSelection }),
+        agentOrigin: () => listener ? `http://${host === '::1' ? '[::1]' : host}:${listener.port}` : null,
       },
     })
     media.audio = createAudioHttp({ service: localHub.createAudioAdapter(nvidia) })
@@ -526,10 +529,11 @@ export async function startStandalone({
         ok: true, service: PRODUCT, product: 'standalone', version: VERSION,
         capabilities: { anonymous: true, kilo: true, eac: true, accountChannels: true, webUi: true },
       }),
-      handleRequest: management.handleRequest,
+      handleRequest: async (req, res) => await localHub.handleAgentRequest(req, res) || management.handleRequest(req, res),
       log: message => logger.warn?.(`our-free-model standalone: ${message}`),
     })
     management.setPort(listener.port)
+    await localHub.restoreAgentBindings()
     settings.update({ standalonePort: listener.port })
     settings.flush()
     // Resume the workspace only when it was running at the last shutdown: the

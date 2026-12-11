@@ -60,6 +60,7 @@ export const ERROR_CODES = Object.freeze([
  * @property {object} secrets PRIVATE fixed-scope set/get/delete using existing encrypted native authority.
  * @property {(lease:Function) => Promise<unknown>} withStateKey PRIVATE stable 32-byte journal-key lease; zeroed after callback.
  * @property {object|null} mcp Existing MCP host mount, supplied after agent integration.
+ * @property {(voice:object) => void} exposeVoice Host-private one-time B4 adapter handoff; never serialized.
  * @property {() => number} clock Milliseconds since epoch.
  */
 

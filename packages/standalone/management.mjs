@@ -1114,6 +1114,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
   }
 
   return {
+    workbench, library, // Host-only composition; neither object enters a DTO.
     setPort(port) { cookieName = `ofm_management_${port}` },
     get bootstrapFragment() { return bootstrap === null ? '' : `#login=${bootstrap.token}` },
     // In-process capability for the desktop parent's private stdin channel.

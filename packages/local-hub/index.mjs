@@ -9,6 +9,8 @@ import { createArchive } from './shared/archive.mjs'
 import { createHardwareCatalogDownloadsServices } from './catalog/module.mjs'
 import { createCatalogNetwork } from './shared/catalog-network.mjs'
 import { createHubSecrets } from './shared/secrets.mjs'
+import { createAgentMcpMount } from './mcp/mount.mjs'
+import { createAgentVoicePort, createAgentVisionPort } from './shared/agent-host.mjs'
 
 export async function createLocalHub({ dataDir, factories, ports = {}, createServices, serviceOptions, logger = console, clock = Date.now, store: suppliedStore } = {}) {
   const controller = new AbortController()
@@ -18,7 +20,7 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
   // SSE closes immediately during shutdown. Module cleanup may still publish a
   // final stopped state; discard that update once the hub signal is aborted.
   const moduleEvents = Object.freeze({ ...events, publish: (type, data) => controller.signal.aborted ? null : events.publish(type, data) })
-  let jobs, registry, hostPorts, services, closing, voiceService
+  let jobs, registry, hostPorts, services, closing, voiceService, agentMcp, agentVoice
   const safeLogger = Object.freeze({ warn: code => logger.warn?.(typeof code === 'string' && /^LH_[A-Z_]+$/.test(code) ? code : 'LH_OPERATION_FAILED') })
   try {
     jobs = await createJobs({ store, events, clock })
@@ -37,20 +39,27 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
     const deferredPort = port => typeof port === 'function' ? port() ?? null : port ?? null
     const catalog = ports.catalog ?? services?.catalog ?? null
     const admittedCatalog = typeof catalog?.getAdmitted === 'function'
-      ? Object.freeze({ ...catalog, get: id => catalog.getAdmitted(id) }) : catalog
+      ? Object.freeze({ ...catalog, get: id => catalog.getAdmitted(id), async refresh(input) {
+        const result = await catalog.refresh(input)
+        moduleEvents.publish('catalog.updated', { sha256: result.sha256 })
+        return result
+      } }) : catalog
+    agentVoice = createAgentVoicePort({ voice: () => voiceService, selection: ports.agentVoiceSelection, playback: ports.playback, signal: controller.signal })
+    const agentVision = createAgentVisionPort({ modelId: ports.agentVisionModelId, catalog: () => admittedCatalog, client: () => registry?.module('llm')?.client })
     const ctx = Object.freeze({
       ...foundation,
       downloads: ports.downloads ?? services?.downloads ?? null, catalog: admittedCatalog, hardware: ports.hardware ?? services?.hardware ?? null,
       archive: ports.archive ?? createArchive({ dataDir: store.dataDir, signal: controller.signal }), network: ports.network ?? Object.freeze({ ...catalogNetwork, ...hostPorts.network }), process: ports.process ?? hostPorts.process,
       providers: ports.providers ?? null,
-      get voice() { return deferredPort(ports.voice) }, get vision() { return deferredPort(ports.vision) },
-      get agents() { return deferredPort(ports.agents) }, get mcp() { return deferredPort(ports.mcp) },
+      get voice() { return deferredPort(ports.voice) ?? agentVoice }, get vision() { return deferredPort(ports.vision) ?? agentVision },
+      get agents() { return deferredPort(ports.agents) }, get mcp() { return deferredPort(ports.mcp) ?? agentMcp ?? null },
       connectors: ports.connectors ?? null,
       secrets: ports.secrets ?? hostSecrets.secrets, withStateKey: ports.withStateKey ?? hostSecrets.withStateKey,
       modelLocations: ports.modelLocations ?? Object.freeze({ snapshot: () => ({ changeSupported: false, userSelected: false }), choose: async () => fail('LH_NOT_READY', 503) }),
       gateway: ports.gateway ?? null,
       exposeVoice(value) { if (voiceService) fail('LH_DUPLICATE_ID'); voiceService = value },
     })
+    if (!ports.mcp && typeof ports.agentOrigin === 'function') agentMcp = createAgentMcpMount(ctx, { origin: ports.agentOrigin, resolvePolicy: ports.agentPolicy })
     registry = await createRegistry(ctx, { ...(factories ? { factories } : {}) })
     ports.gateway?.bindRegistry?.(registry)
     async function status() {
@@ -68,13 +77,15 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
     return Object.freeze({
       ctx, registry, status, handleRequest,
       createAudioAdapter: fallback => voiceService?.createAudioAdapter(fallback) ?? fallback,
+      handleAgentRequest: (req, res) => ctx.mcp?.handle?.(req, res) ?? false,
+      restoreAgentBindings: () => ctx.mcp?.restorePrivateBindings?.(),
       close() {
         closing ??= (async () => {
           controller.abort()
           // Close SSE immediately so listener.close cannot wait on idle clients.
           events.close()
           const errors = []
-          for (const close of [() => jobs.close(), () => registry.close(), () => ctx.process?.close?.(), () => hostPorts.process.close(), () => ports.gateway?.close?.(), () => services?.close?.(), () => hostSecrets.close(), () => store.close()]) {
+          for (const close of [() => jobs.close(), () => agentMcp?.close(), () => agentVoice?.close(), () => registry.close(), () => ctx.process?.close?.(), () => hostPorts.process.close(), () => ports.gateway?.close?.(), () => services?.close?.(), () => hostSecrets.close(), () => store.close()]) {
             try { await close() } catch { errors.push(true) }
           }
           if (errors.length) fail('LH_OPERATION_FAILED', 500)
@@ -85,6 +96,8 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
   } catch (error) {
     controller.abort()
     await jobs?.close().catch(() => {})
+    await agentMcp?.close().catch(() => {})
+    await agentVoice?.close().catch(() => {})
     await registry?.close().catch(() => {})
     await hostPorts?.process.close().catch(() => {})
     await services?.close?.().catch(() => {})

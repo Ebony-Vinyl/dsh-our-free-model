@@ -1,13 +1,13 @@
 import { assertId, fail, publicJson, validateCapability, validateEngine } from './contracts.mjs'
 import { createConnectorsModule } from './connectors/index.mjs'
 import { createHardwareCatalogDownloadsModule } from './catalog/module.mjs'
-import { createLlmModule } from './inference/index.mjs'
+import { createHubLlmModule } from './shared/llm-host.mjs'
 import { createMediaModule } from './media/index.mjs'
 import { createVoiceModule } from './voice/index.mjs'
 import { createAgentsModule } from './agents/index.mjs'
 
 // Integration owner adds reviewed static imports here as feature branches merge.
-export const MODULE_FACTORIES = Object.freeze([createHardwareCatalogDownloadsModule, createLlmModule, createMediaModule,
+export const MODULE_FACTORIES = Object.freeze([createHardwareCatalogDownloadsModule, createHubLlmModule, createMediaModule,
   ctx => createVoiceModule(ctx, { expose: ctx.exposeVoice }), createAgentsModule, createConnectorsModule])
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']
 const CORE_PATH = /^\/(?:status|capabilities|jobs|events)(?:\/|$)/
@@ -61,6 +61,7 @@ export async function createRegistry(ctx, { factories = MODULE_FACTORIES } = {})
   }
   return Object.freeze({
     moduleIds: () => [...modules.keys()],
+    module: id => modules.get(id) ?? null, // Host-only adapters; never an HTTP DTO.
     engine: id => engines.get(id) ?? null,
     engines: () => [...engines.values()], // Host-only; never return directly from an HTTP route.
     routes: () => [...routes.values()],

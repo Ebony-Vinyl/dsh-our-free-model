@@ -8,6 +8,8 @@ import { once } from 'node:events'
 import { startStandalone } from '../../../standalone/service.mjs'
 import { localHubSourceFiles, standaloneSourceFiles, repositoryRoot } from '../../../../scripts/pack-standalone.mjs'
 import { fileURLToPath } from 'node:url'
+import { createMcpClient } from '../../../../src/agent-runtime/adapters/mcp-client.mjs'
+import { bindingRequest } from '../../mcp/binding-client.mjs'
 
 test('actual standalone requires privileged cookie and reaches OFM Local through existing /v1', { timeout: 60000 }, async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-local-hub-integrated-'))
@@ -117,6 +119,26 @@ test('default standalone composes audited catalog and connectors with untrusted 
     const status = await (await request('/status')).json()
     assert.ok(status.modules.some(row => row.id === 'hardware-catalog-downloads'))
     assert.ok(status.modules.some(row => row.id === 'connectors'))
+    for (const id of ['llm', 'media', 'voice', 'agents']) assert.ok(status.modules.some(row => row.id === id))
+    assert.ok(service.localHub.registry.capabilities().every(row => row.state === 'experimental'))
+    assert.equal((await request('/llm/models')).status, 200)
+    assert.equal((await request('/media/status')).status, 200)
+    assert.deepEqual((await (await request('/voice/profile-templates')).json()).templates, [])
+    const agents = await (await request('/agents')).json()
+    assert.equal(agents.agents.find(row => row.agentId === 'codex').canPreview, false)
+    assert.equal(agents.mouth.state, 'not-ready'); assert.equal(agents.eyes.state, 'not-ready')
+    const agentPath = service.url + '/api/local-hub-agents/00000000-0000-4000-8000-000000000000/mouth'
+    assert.equal((await fetch(agentPath)).status, 404)
+    assert.equal((await fetch(agentPath, { headers: { origin: service.url } })).status, 403)
+    await service.localHub.ctx.mcp.activate({ agentId: 'workbench-codex', services: ['mouth'] })
+    const bindingFile = await service.localHub.ctx.mcp.describeBinding({ agentId: 'workbench-codex' })
+    const binding = JSON.parse(await fs.readFile(bindingFile, 'utf8'))
+    const denied = await fetch(binding.services.mouth.address, { method: 'POST', headers: { authorization: `Bearer ${service.runtime.state().settings.forwardKey}`, 'content-type': 'application/json' }, body: '{}' })
+    assert.equal(denied.status, 401)
+    const remote = createMcpClient({ endpoint: binding.services.mouth.address, headers: { authorization: `Bearer ${binding.services.mouth.capability}` }, request: bindingRequest })
+    try { await remote.connect(); assert.equal((await remote.listTools()).length, 5) }
+    finally { await remote.close() }
+    assert.equal((await request('/connectors/qq/credentials')).status, 200)
     const catalog = await (await request('/catalog')).json()
     assert.equal(catalog.trust.verified, false)
     assert.ok(catalog.models.length > 0)

@@ -151,3 +151,34 @@ Duplicate module, engine, capability and method/path identities abort boot.
 All shared errors are fixed `LH_*` strings in `ERROR_CODES`. Modules may keep
 their own fixed internal error vocabulary but map errors to a shared code at the
 HTTP boundary. Never send raw Error messages, upstream response bodies or keys.
+## Integrated host adapters
+
+The existing standalone listener mounts the agent MCP handler before forwarding;
+it requires its own service-scoped capability, exact loopback Host and no Origin.
+Management cookies and forwardKey do not grant MCP authority. Bindings restore
+only after the listener origin is known. Constructors neither probe native home
+directories nor activate an agent. Native targets require host-selected home and
+overrides; the default uses existing managed workbench descriptors.
+
+`ctx.agents.library` delegates plan/apply/rollback to the existing workbench
+library. Its resource `clientId` is persisted in the same library state; the
+existing transaction and manifest materialize only the selected client. A stale
+plan, running client, changed owned file or cross-client receipt fails closed.
+The public global resource editor cannot broaden scoped resources.
+
+`ports.agentVoiceSelection` and `ports.playback:{scoped:true,play,stop}` enable the
+B4-to-B5 adapter. `play({scope,bytes,mediaType,signal})` must consume the selected
+device/output and `stop({scope})` must stop that scope only. With no selected
+profile or scoped playback consumer, mouth remains NOT_READY. No discarded audio
+is acknowledged as spoken. All capabilities remain experimental.
+
+`ports.agentVisionModelId` explicitly selects local vision. B1 installed trust
+and vision capability are checked per request; B2 receives bounded image bytes,
+no tools and the request signal. Its cache revision includes the signed catalog
+digest. No cloud, URL fetch, screen capture or clipboard fallback is supplied.
+
+B1 `getAdmitted(id)` is a host-only projection for B4's legacy `get().reviewed`:
+only a trusted document member is reviewed, and engine entries additionally need
+nonempty reviewed executable pins. Raw catalog `get` stays unchanged and ordinary
+registrations gain no trust. B1 installed byte fields are separately projected to
+B2's `id/modelPath` contract; they never enter public model DTOs.
