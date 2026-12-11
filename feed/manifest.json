@@ -1,7 +1,7 @@
 {
   "version": "3.0.4",
   "base": "../",
-  "publishedAt": "2026-12-11T08:21:31.853Z",
+  "publishedAt": "2026-12-11T08:53:40.546Z",
   "notes": "",
   "files": [
     {
@@ -16,8 +16,8 @@
     },
     {
       "path": "client.js",
-      "size": 985434,
-      "sha256": "1dc1571b656f20bb58c2ca4cfb2b2040bf325257e1dc9d1f5614499bb718fb5b"
+      "size": 989924,
+      "sha256": "1cd6388179988ee79012b7dc73abe726ab752d5b2700de8e5ff3ad4947a0c702"
     },
     {
       "path": "cordis.patch.yml",
@@ -716,8 +716,8 @@
     },
     {
       "path": "vendor/channel-pack/pack.js",
-      "size": 2907747,
-      "sha256": "b2cb92d2f69a2d3dbe6c4986c20efbd440bdf1edc02ddb89721065972dbb3120"
+      "size": 2909767,
+      "sha256": "e592a9c5af04f3e54b197e1aee1225671ea278909a4dbf6682a4ab8bccce86c7"
     },
     {
       "path": "vendor/channel-pack/qoder-auth-wasm.wasm",
@@ -745,5 +745,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "4R7uhM9mR0YqtlbIzjlbqP4GjtI6G9lonxxk/8UV6NSQHLNoZCyMeQP9TAyUizpS+VUxheE31x0wt2d5M1wfDg=="
+  "signature": "sSMexhB2yciWxc3fWhz6uDwmxKbFkdrIkzuLRW3XaSoyPwoVsJ1GOWVSPHqltz7jpdL7sSXtpQKeI9OMDq9CDg=="
 }
