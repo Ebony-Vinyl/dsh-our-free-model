@@ -440,6 +440,23 @@ check('ls: dirs, file sizes and the extension summary; noise dirs dropped', () =
   assert.ok(out.length < LS_SAMPLE.length)
 })
 
+check('ls: an -h listing keeps its sizes instead of reading the link count', () => {
+  const sample = [
+    'total 48',
+    'drwxr-xr-x   5 shu  staff   160 Jan  1 12:00 src',
+    '-rw-r--r--   1 shu  staff  4.0K Jan  1 12:00 notes.md',
+    '-rw-r--r--   1 shu  staff   1.2M Jan  1 12:00 bundle.js',
+    '-rw-r--r--   1 shu  staff  12,345 Jan  1 12:00 grouped.log',
+    '-rw-r--r--.  1 root root system_u:object_r:usr_t:s0  2.0K Jan  1 12:00 ctx.conf',
+  ].join('\n')
+  const out = ls(sample)
+  assert.ok(out.includes('notes.md  4.0K'), 'a human-readable size is a size')
+  assert.ok(out.includes('bundle.js  1.2M'))
+  assert.ok(out.includes('grouped.log  12.1K'), 'digit grouping parses')
+  assert.ok(out.includes('ctx.conf  2.0K'), 'the SELinux context column is skipped')
+  assert.ok(!out.includes(' 1B\n'), 'the link count is never reported as a size')
+})
+
 check('tree: glyphs stay, the "N directories, M files" summary goes', () => {
   const out = tree(TREE_SAMPLE)
   assert.ok(out.includes('├── filters'))

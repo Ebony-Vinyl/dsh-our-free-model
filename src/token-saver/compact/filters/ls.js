@@ -39,11 +39,40 @@ const NOISE = new Set(LS_NOISE_DIRS)
 /** The `Mon DD HH:MM` or `Mon DD YYYY` column that separates metadata from name. */
 const DATE_COLUMN = /\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\s+(?:\d{4}|\d{2}:\d{2})\s+/
 
+/**
+ * A size column, exactly as `ls` can spell one.
+ *
+ * `ls -l` prints bytes, `ls -lh` prints `4.0K`, BSD `ls -h` prints `4.0K` as well,
+ * and a locale with digit grouping prints `1,234`. All four are sizes; only the
+ * first is a plain integer, which is why matching integers alone is not enough.
+ */
+const SIZE_COLUMN = /^(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?([KMGTPE])?(?:i?B)?$/i
+
+/** What the single-letter suffixes mean. `ls` divides by 1024, never by 1000. */
+const SIZE_UNITS = { '': 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3, T: 1024 ** 4, P: 1024 ** 5, E: 1024 ** 6 }
+
 /** Size rendered in the largest unit that keeps it readable. */
 function humanSize(bytes) {
   if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)}M`
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)}K`
   return `${bytes}B`
+}
+
+/**
+ * Read one size column, or `undefined` when that column is not a size.
+ *
+ * The distinction the caller depends on: a column that is not a size must answer
+ * `undefined`, not `0`. The scan runs right to left so an omitted group column is
+ * tolerated, and the link count — always a small integer — sits two columns
+ * further left. Falling through to it silently reported every file in a `-h`
+ * listing as `1B`, the link count of a regular file.
+ */
+function parseSize(column) {
+  const match = SIZE_COLUMN.exec(column)
+  if (match === null) return undefined
+  const whole = Number(match[1].replaceAll(',', ''))
+  const fraction = match[2] === undefined ? 0 : Number(`0.${match[2]}`)
+  return Math.round((whole + fraction) * SIZE_UNITS[(match[3] ?? '').toUpperCase()])
 }
 
 export function ls(input) {
@@ -72,17 +101,16 @@ export function ls(input) {
           directoryRows += `${name}/\n`
           directoryCount += 1
         } else if (type === '-' || type === 'l') {
-          // The size is the last field that is a plain integer. Scanning from the
-          // right tolerates an omitted group column.
-          let bytes = 0
+          // The size is the last column that reads as one. Scanning from the
+          // right tolerates an omitted group column and a SELinux context, and
+          // a size that cannot be read at all leaves the entry without a number
+          // rather than with a neighbouring column's value.
+          let size
           for (let index = columns.length - 1; index >= 0; index -= 1) {
-            const number = Number(columns[index])
-            if (Number.isInteger(number) && String(number) === columns[index]) {
-              bytes = number
-              break
-            }
+            size = parseSize(columns[index])
+            if (size !== undefined) break
           }
-          fileRows += `${name}  ${humanSize(bytes)}\n`
+          fileRows += size === undefined ? `${name}\n` : `${name}  ${humanSize(size)}\n`
           fileCount += 1
           const dot = name.lastIndexOf('.')
           // A leading dot means a hidden file, not an extension.

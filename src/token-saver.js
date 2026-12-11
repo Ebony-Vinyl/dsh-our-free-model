@@ -554,10 +554,19 @@ dedupLog.filterName = "dedup-log";
  */
 var NOISE = new Set(LS_NOISE_DIRS);
 var DATE_COLUMN = /\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\s+(?:\d{4}|\d{2}:\d{2})\s+/;
+var SIZE_COLUMN = /^(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?([KMGTPE])?(?:i?B)?$/i;
+var SIZE_UNITS = { "": 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3, T: 1024 ** 4, P: 1024 ** 5, E: 1024 ** 6 };
 function humanSize(bytes) {
   if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)}M`;
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)}K`;
   return `${bytes}B`;
+}
+function parseSize(column) {
+  const match = SIZE_COLUMN.exec(column);
+  if (match === null) return void 0;
+  const whole = Number(match[1].replaceAll(",", ""));
+  const fraction = match[2] === void 0 ? 0 : Number(`0.${match[2]}`);
+  return Math.round((whole + fraction) * SIZE_UNITS[(match[3] ?? "").toUpperCase()]);
 }
 function ls(input) {
   let directoryRows = "";
@@ -581,15 +590,13 @@ function ls(input) {
 `;
           directoryCount += 1;
         } else if (type === "-" || type === "l") {
-          let bytes = 0;
+          let size;
           for (let index = columns.length - 1; index >= 0; index -= 1) {
-            const number = Number(columns[index]);
-            if (Number.isInteger(number) && String(number) === columns[index]) {
-              bytes = number;
-              break;
-            }
+            size = parseSize(columns[index]);
+            if (size !== void 0) break;
           }
-          fileRows += `${name}  ${humanSize(bytes)}
+          fileRows += size === void 0 ? `${name}
+` : `${name}  ${humanSize(size)}
 `;
           fileCount += 1;
           const dot = name.lastIndexOf(".");
