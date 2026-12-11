@@ -13,7 +13,7 @@ no listener and performs no network operation or engine launch at construction.
 | Emotion grammar and speech normalization/chunking | TESTED golden corpus | experimental | mappings are source-derived; subjective emotion unverified |
 | Fetch PCM framing and ordered scheduler | TESTED with fake provider | experimental | actual speaker/device latency not measured |
 | NVIDIA stock Magpie/Parakeet wrapper | TESTED through existing host port fake | experimental | BYO key, explicit trial acknowledgement, no clone, full WAV upstream |
-| sherpa-onnx CPU + Kokoro | SOURCE adapter; synthetic integrity tests | experimental | signed catalog / executable trust required; CLI is sentence-buffered |
+| sherpa-onnx CPU + Kokoro | VERIFIED-REAL direct pinned CLI TTS; host adapter TESTED with fixtures | experimental, buffered WAV | CPU cold start 11.96s EN / 14.07s ZH; signed catalog / executable trust still required |
 | Whisper tiny ASR | SOURCE guarded adapter | hidden | reviewed digest and exact CLI result schema required |
 | Silero VAD | SOURCE catalog | hidden | VAD inference port not integrated; WAV code accepts injected vad() |
 | CosyVoice3 / Qwen3-TTS / Chatterbox | SOURCE adapter/worker scaffold | experimental | no install/inference run; reviewed offline uv environment required |
@@ -57,6 +57,23 @@ Profile records never contain credentials, engine URLs, ports or executable path
 
 - `GET /voice/profiles` -> `{profiles: VoiceProfile[]}`; `GET /voice/profiles/:id`
   -> `{profile}`. POST `{profile}`; PUT `{profile,expectedRevision}`; DELETE `{}`.
+- `GET /voice/profile-templates` -> `{templates:[{engineId,voiceId,language,
+  version,source,state,latency,binding,notice?}]}`. Each binding contains
+  `{engineId,modelId,modelDigest,voiceId,parameters,capabilities}` and is ready for
+  the stock profile schema. Local templates require `catalog.resolveModel`
+  `trusted:true`, the exact Kokoro archive hash/size, a `tts` model binding to
+  `sherpa-onnx-cpu`, `params.weights` naming that archive and release `v1_0`.
+  Missing/untrusted catalog produces no local templates. NVIDIA templates use
+  only the existing configured host provider's accepted speech model and voices;
+  their modelDigest/version are null and source is `host-provider`. No guessed
+  model, GPU clone stock template or caller-supplied executable metadata is used.
+- `POST /voice/profiles/default {id,name,engineId,voiceId,consent,
+  trialAcknowledged?}` -> `{profile}` constructs the binding and remaining valid
+  schema on the server. Consent must be explicit `stock-license`; NVIDIA requires
+  `allowsCloud:true`, purpose `evaluation-only`, `allowRedistribution:false` and
+  `trialAcknowledged:true`. All profiles retain `realRun:UNVERIFIED`. Template
+  creation does not install a model. Stock TTS resolution revalidates its binding
+  against the current template, so a removed or changed model fails NOT_READY.
 - `POST /voice/profiles/:id/revoke {}` cancels active speech, persists a revoked
   tombstone, removes recordings/derived features. DELETE removes the entire record.
 - `POST /voice/profiles/:id/reference {referenceId,wavBase64,transcript,language,
@@ -76,6 +93,13 @@ Profile records never contain credentials, engine URLs, ports or executable path
   returns `{id,status,capabilities}`.
 - POST `/voice/providers/:id/{install,verify,start,stop}` returns `{job}`; install
   takes `{plan}`. Missing catalog/download/archive/trust ports fail NOT_READY.
+- `POST /voice/speech {profileId,engineId?,text,language?,style?,
+  trialAcknowledged?,cloudAuthorized?}` returns a complete binary `audio/wav`,
+  with no-store and Content-Length. This privileged same-origin management route
+  is the browser fallback for CPU offline playback; use a Blob/audio element only
+  after generation. It accepts <=300 text chars, <=2 requests, request cancellation
+  and each provider's first-chunk deadline. The existing `/v1/audio/speech` adapter
+  also supports full WAV/PCM through host composition. No PCM streaming is claimed.
 - Emotion chips: neutral, calm, happy, sad, angry, excited, fearful, surprised;
   separate whisper style. POST `/voice/emotion/preview {engineId,voiceId,style,
   strict?,checkpoint?}` -> `{mapping:{voiceId,parameters,degraded,mappingEvidence}}`.
@@ -125,7 +149,7 @@ waiting for POST `/voice/stream/:id/cancel {}` or upstream cancellation. An old
 stream's close cannot cancel a newer stream. Decoder buffers <=1 frame; AudioWorklet
 ring <=1 s, initial target60–120ms. B4 scheduler prefetches2 sentences with <=1 s
 per producer (max3s configuration); backpressure stops synthesis reads. First-PCM
-production timeout3s, wall/audio max120s, max16 sessions. CPU concurrency is1. Larger
+production timeout3s for GPU/cloud, wall/audio max120s, max16 sessions. CPU concurrency is1. Larger
 prefetch is explicit; no latency SLA. Request disconnect aborts the bound stream.
 
 `createSpokenMiddleware` accepts ONLY visible answer deltas; explicit complete
@@ -143,6 +167,23 @@ production after sentence schedule; device first audible sample is a separate UI
 measurement. TTFB is null for complete-file CLI smoke; `firstProgressMs` is a runtime
 callback marker, not delivered audio. Do not copy synthetic timing into real engine
 cards. Goldens currently give P50=16/P90=35 chars over9 chunks.
+
+Per-engine capabilities expose `latency:{class,firstChunkBudgetMs,browserStreaming,
+playback,coldStart,warning?}`. CPU uses class `cpu-offline`, budget20000,
+browserStreaming=false, playback=`buffered-wav`, coldStart=true, and localized
+`warning.zh/en` explaining the 12–14s measured cold start. Both `/voice/stream`
+and the scheduler reject CPU with LH_NOT_SUPPORTED before writing PCM headers.
+GPU/cloud classes use budget3000 with sentence-buffered PCM; this is a timeout
+policy, not real latency proof or a claim of upstream streaming.
+
+The manual CPU run on 2026-12-12 used pinned sherpa1.12.17/Kokoro int8, two CPU
+threads, one process at a time and no network. EN first deliverable validated PCM
+was11960.49ms (2.134s WAV); ZH14069.71ms (2.377s WAV). Each includes cold model load,
+CLI synthesis and complete-file read. No speaker/device audibility or subjective
+quality was measured. It is an offline TTS path with a cold start. A persistent
+sherpa process/server with an admitted streaming protocol is the next optimization;
+none is integrated in B4. Evidence: workspace `.ofm-task-data/local-hub/evidence/voice/`
+`cpu-smoke.json`, `cpu-en.wav`, `cpu-zh.wav`, stdout/stderr and executable pin.
 
 ## NVIDIA owner setup
 
@@ -171,14 +212,16 @@ ONNX runtime, voices, lexicons and staging; reserve >=1 GiB and use D: or select
 model root. Production model storage is host/B1 authority; no downloads to C: here.
 Use one CPU job / one warm GPU worker,2 CPU threads; no full product builds. GPU
 packs are installed only on user action with signed reviewed files and complete
-licenses. The present GPU archive authority caps one archive at2GiB; oversized
-packs fail closed until B0/B1 provide bounded sharded installation.
+licenses. The B4 GPU installer caps one archive at2GiB even though B0's merged
+authority supports16GiB; oversized GPU packs remain NOT_READY pending verified
+pack admission and an appropriate install budget.
 
 Focused tests: `node --test --test-concurrency=1 packages/local-hub/voice/tests/*.test.mjs`.
 Manual CPU smoke (not part of tests): `node packages/local-hub/voice/tests/cpu-smoke.mjs download`,
 then `inspect`, then set `OFM_LH_SMOKE=1` and run `... cpu-smoke.mjs run` after
 orchestrator review. All assets under D: cache; evidence under local-hub/evidence/voice.
-No GPU, NVIDIA account or microphone run was performed by the unit suite.
+The manual smoke cleans its D: archives/extracted assets/session after execution,
+leaving only evidence. No GPU, NVIDIA account or microphone run was performed.
 
 Frozen install layout is `engines/<catalog-entry-id>/versions/<release>/<member>`.
 Runtime uses `voice/sherpa-onnx-1.12.17-win-x64` / release`1.12.17`; Kokoro uses

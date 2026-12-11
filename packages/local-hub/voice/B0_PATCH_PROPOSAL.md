@@ -88,6 +88,8 @@ Register B4 focused Node test files in the shared runner by owner:
 packages/local-hub/voice/tests/core.test.mjs
 packages/local-hub/voice/tests/stream.test.mjs
 packages/local-hub/voice/tests/providers.test.mjs
+packages/local-hub/voice/tests/runtime.test.mjs
+packages/local-hub/voice/tests/templates.test.mjs
 ```
 
 Do not auto-run `cpu-smoke.mjs`; it requires explicit download and narrow exception.
@@ -103,3 +105,20 @@ profile-controlled digest or user-supplied plan as executable trust. CPU uses
 `voice/sherpa-onnx-1.12.17-win-x64` release1.12.17; Kokoro
 `voice/kokoro-int8-multi-lang-v1_0` releasev1_0. The archive has one top-level folder;
 executables.path includes that folder plus `bin/sherpa-onnx-offline-tts.exe`.
+
+B4 continuation: CPU capabilities.latency has class=cpu-offline,
+firstChunkBudgetMs=20000, browserStreaming=false, playback=buffered-wav,
+coldStart=true and localized warning. Browser `/voice/stream` and scheduler
+reject CPU. B7 should use privileged POST `/voice/speech` for a full WAV Blob;
+GPU/cloud retain firstChunkBudgetMs=3000. These deadlines are policy, not SLA.
+GET `/voice/profile-templates` and POST `/voice/profiles/default` expose validated
+stock bindings; see `docs/local-hub/voice.md`. CPU local templates are empty until
+B1's trusted catalog supplies exact Kokoro release and engine/model binding.
+
+Direct smoke pin (evidence, not admission): runtime1.12.17 member
+`sherpa-onnx-v1.12.17-win-x64-shared/bin/sherpa-onnx-offline-tts.exe`,
+2904064 bytes, SHA256 `29e655afcb285d0af8748cbdd645f7301726edc5a63322f3e65887a4df5a8a7e`.
+Production install checks every supplied per-executable pin and requires the TTS
+pin; the host verifier remains final authority. `catalog.get().reviewed` is the
+older B4 port expectation: B1 must project trusted reviewed admission explicitly,
+since a schema-valid entry from get() alone does not prove document trust.
