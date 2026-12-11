@@ -10,6 +10,7 @@
 
 import { Service, type Context } from '@deepseek-ai/cordis'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
+import { LlmError } from '@deepseek-ai/dsh-llm'
 import {
   TRAE_BATCH_MODELS_PATH,
   TRAE_EXCHANGE_PATH,
@@ -294,7 +295,7 @@ export class TraeAuth extends Service {
   async refresh(): Promise<void> {
     const ref = credentialRef(this.credentialRefName)
     const resolved = await this.ctx.credentials.resolve(ref)
-    if (!resolved) throw new Error('未配置凭据，请先登录')
+    if (!resolved) throw new LlmError('未配置凭据，请先登录', 'MISSING_CREDENTIAL')
     const credential = parseCredential(resolved.value)
     if (!credential) throw new Error('凭据解析失败')
     if (!isTraeRefreshable(credential)) {
