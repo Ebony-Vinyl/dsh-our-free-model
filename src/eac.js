@@ -35,7 +35,7 @@ import { Readable } from 'node:stream'
 import { ReadableStream } from 'node:stream/web'
 import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, sniffBody, transportCause } from './http.js'
 import { readEacUser } from './eac-user.js'
-import { openTunnel } from './egress.js'
+import { egressOutlet, openTunnel } from './egress.js'
 
 const LISTING_TIMEOUT_MS = 15000
 const TURN_TIMEOUT_MS = 300000
@@ -177,8 +177,26 @@ function supportedProxy(address) {
   } catch { return null }
 }
 
+/**
+ * The outlet descriptor the EAC lane should dial through, in priority order:
+ * an explicit test/host override (`lane.proxy`) still wins; otherwise the
+ * plugin's configured egress outlet (#1115: EAC previously ignored it, so a
+ * user outside mainland China had no way to reach the gateway short of
+ * proxying the whole machine). The outlet is expressed exactly like a
+ * `proxyFor` address: an http(s) proxy is dialed via CONNECT by
+ * `openTunnel`, and a managed (mihomo) outlet's loopback port is such an
+ * address.
+ */
+function outletFor() {
+  const outlet = egressOutlet()
+  if (outlet === null || outlet.kind !== 'url') return null
+  return outlet.url.href
+}
+
 async function proxyFor(target) {
   if (lane.proxy !== undefined) return typeof lane.proxy === 'function' ? lane.proxy(target) : lane.proxy
+  const outlet = outletFor()
+  if (outlet !== null) return supportedProxy(outlet)
   const env = process.env
   const address = (target.protocol === 'https:' ? env.HTTPS_PROXY ?? env.https_proxy : env.HTTP_PROXY ?? env.http_proxy)
     ?? env.ALL_PROXY ?? env.all_proxy

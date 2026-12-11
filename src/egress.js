@@ -409,6 +409,19 @@ export async function laneProxyEcho({ signal, timeoutMs = 8000, proxy: requested
  * origin-form the loopback relay serves. Call sites keep `redirect: 'error'` in
  * `init`, so a 3xx is a response, never a second hop that would dodge the outlet.
  */
+/**
+ * The configured egress outlet as a dial descriptor, or null when no outlet
+ * relay is running. For callers that cannot ride the swappable global fetch
+ * (the EAC lane signs its bodies byte-for-byte, #1115): they take the outlet
+ * and dial it through their own `openTunnel`, keeping the signed bytes on the
+ * plugin's own transport. `null` means "no outlet configured", which the
+ * caller treats as direct dial -- exactly what a relay-less `egressFetch`
+ * does.
+ */
+export function egressOutlet() {
+  return activeRelay?.outlet ?? null
+}
+
 export async function egressFetch(url, init) {
   const relay = activeRelay
   const targetUrl = new URL(url instanceof Request ? url.url : String(url))

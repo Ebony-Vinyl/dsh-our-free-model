@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
@@ -8,7 +9,7 @@ import test from 'node:test'
 import { EventEmitter } from 'node:events'
 import { Readable } from 'node:stream'
 import { directFetch, lane, loadEacRootCa } from '../src/eac.js'
-import { openTunnel } from '../src/egress.js'
+import { egressOutlet, openTunnel, startEgressRelay } from '../src/egress.js'
 import { CODE, UpstreamError } from '../src/http.js'
 
 const aborted = error => error instanceof UpstreamError && error.code === CODE.aborted
@@ -88,6 +89,56 @@ await test('the EAC transport preserves signed bytes through a selected HTTP pro
   } finally {
     lane.fetch = saved.fetch
     lane.proxy = saved.proxy
+    await new Promise(resolve => proxy.close(resolve))
+  }
+})
+
+// #1115: with the plugin's egress outlet configured, the EAC lane dials
+// through it instead of going direct. The outlet address is the loopback
+// relay's own proxy URL shape (client mode) -- here a plain forward proxy
+// stands in for the outlet, and signed bytes must arrive unchanged.
+await test('the EAC lane respects the configured egress outlet (#1115)', async () => {
+  const saved = { fetch: lane.fetch, proxy: lane.proxy, envProxy: process.env.HTTPS_PROXY }
+  const seen = []
+  const proxy = http.createServer((req, res) => {
+    seen.push({ url: req.url, signature: req.headers['x-synthetic-signature'] })
+    const chunks = []
+    req.on('data', chunk => chunks.push(chunk))
+    req.on('end', () => {
+      assert.equal(Buffer.concat(chunks).toString('utf8'), '{"signed":true}', 'signed bytes survive the outlet unchanged')
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end('{"ok":true}')
+    })
+  })
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve))
+  try {
+    lane.fetch = null
+    lane.proxy = undefined
+    delete process.env.HTTPS_PROXY
+    // A client-mode outlet whose address is the forward proxy above.
+    const relay = await startEgressRelay({
+      config: () => ({ mode: 'client', url: `http://127.0.0.1:${proxy.address().port}` }),
+      dataDir: fs.mkdtempSync((process.env.TMPDIR || '/tmp') + '/eac-outlet-'),
+      log: () => {},
+    })
+    try {
+      assert.ok(egressOutlet() !== null, 'the outlet is active for the lane')
+      const response = await directFetch('http://unreachable.invalid/eac/auth/status', {
+        method: 'POST', headers: { 'x-synthetic-signature': 'unchanged' }, body: '{"signed":true}',
+      })
+      assert.equal(response.status, 200)
+      assert.deepEqual(await response.json(), { ok: true })
+      assert.equal(seen.length, 1, 'the request went through the outlet, not direct')
+      assert.equal(seen[0].signature, 'unchanged')
+    } finally {
+      await relay.close()
+    }
+    assert.equal(egressOutlet(), null, 'closing the relay clears the outlet')
+  } finally {
+    lane.fetch = saved.fetch
+    lane.proxy = saved.proxy
+    if (saved.envProxy === undefined) delete process.env.HTTPS_PROXY
+    else process.env.HTTPS_PROXY = saved.envProxy
     await new Promise(resolve => proxy.close(resolve))
   }
 })
