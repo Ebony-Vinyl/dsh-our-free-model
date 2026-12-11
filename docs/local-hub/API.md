@@ -13,6 +13,16 @@ checks. A forwardKey or basic session alone is denied. Use the existing frontend
 | GET | `/jobs/:id` | `{job:Job}` |
 | POST | `/jobs/:id/cancel` | `{job:Job}`; JSON `{}`; cooperative abort |
 | GET | `/events` | `text/event-stream`, ordered records and keepalives |
+| POST | `/llm/chat` | OpenAI-style SSE plus named `done`, `cancelled` or `error` and `[DONE]`; `{modelId,messages,tools?,maxTokens?,temperature?}` |
+| POST | `/llm/bench/run` | `{job:Job}`; `{modelId,prompt?,maxTokens?,repetitions?,concurrency?}` |
+| POST | `/llm/bench/compare` | `{job:Job}`; run body plus `competitor?` (`"ollama"` or `"lmstudio"`) |
+| GET | `/llm/bench/:id` | `{result:{schemaVersion,id,jobId,kind,modelId,state,status,errorCode,metrics,baseline,competitor,winner,deltas,confidence,pairs,failures,caveats}}` |
+
+LLM route limits, terminal events and benchmark metric units/defaults are defined
+in [llm-runtime.md](llm-runtime.md#ui-dtos-for-models--chat--benchmarks). Bench
+results persist as bounded B0 job results; pending/unavailable engine or unverified
+competitor measurements remain `NOT_RUN`. Chat cancellation uses the fetch
+AbortSignal; accepted benchmark jobs use `/jobs/:id/cancel`.
 
 Jobs use the typedef in CONTRACTS.md. UI polls `/jobs/:id` or consumes events.
 `progress:{done,total,unit}` may have `total:null`; unknown values are not zero.

@@ -80,7 +80,9 @@ test('standalone closure carries every Local Hub runtime import and excludes tes
   const hubFiles = localHubSourceFiles()
   assert.ok(hubFiles.includes('packages/local-hub/index.mjs'))
   assert.ok(hubFiles.includes('packages/local-hub/shared/archive.mjs'))
-  assert.ok(hubFiles.every(file => !file.includes('/tests/')))
+  assert.ok(hubFiles.every(file => !/\/(?:test|tests|fixtures)\//.test(file)))
+  assert.ok(!hubFiles.includes('packages/local-hub/bench/smoke-windows.mjs'))
+  assert.ok(files.has('src/plugin-platform/adapters/sse.mjs'))
   const visited = new Set()
   async function visit(file) {
     if (visited.has(file) || !/\.(?:mjs|js)$/.test(file)) return

@@ -65,6 +65,7 @@ const sourceFiles = [
   // Local Hub consumes the existing raw helper authority, not another bundled
   // copy of its process/filesystem policy.
   ...['errors', 'filesystem', 'lock', 'process'].map(name => `src/plugin-platform/helpers/${name}.mjs`),
+  'src/plugin-platform/adapters/sse.mjs',
   ...platformAssets,
   'vendor/magpie/LICENSE',
   'vendor/magpie/NOTICE.md',
@@ -98,6 +99,7 @@ export function localHubSourceFiles(root = repositoryRoot) {
   function collect(relative) {
     for (const entry of fs.readdirSync(path.join(root, relative), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
       if (['test', 'tests', 'fixtures', 'simulator', 'node_modules'].includes(entry.name) || /(?:\.test\.mjs|\.d\.ts)$/.test(entry.name)) continue
+      if (relative === 'packages/local-hub/bench' && entry.name === 'smoke-windows.mjs') continue
       const next = `${relative}/${entry.name}`
       if (entry.isSymbolicLink()) throw new Error('Local Hub packaging rejects symbolic links')
       if (entry.isDirectory()) collect(next)

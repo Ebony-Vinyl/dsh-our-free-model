@@ -1,9 +1,10 @@
 import { assertId, fail, publicJson, validateCapability, validateEngine } from './contracts.mjs'
 import { createConnectorsModule } from './connectors/index.mjs'
 import { createHardwareCatalogDownloadsModule } from './catalog/module.mjs'
+import { createLlmModule } from './inference/index.mjs'
 
 // Integration owner adds reviewed static imports here as feature branches merge.
-export const MODULE_FACTORIES = Object.freeze([createHardwareCatalogDownloadsModule, createConnectorsModule])
+export const MODULE_FACTORIES = Object.freeze([createHardwareCatalogDownloadsModule, createLlmModule, createConnectorsModule])
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']
 const CORE_PATH = /^\/(?:status|capabilities|jobs|events)(?:\/|$)/
 
