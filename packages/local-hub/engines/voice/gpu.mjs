@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { hashFile } from '../../../../src/plugin-platform/helpers/filesystem.mjs'
 import { aborted, assertKeys, fail, text } from '../../voice/validation.mjs'
 import { convertWav, readWav } from '../../voice/wav.mjs'
+import { GPU_LATENCY } from '../../voice/latency.mjs'
 import { checkInventory, cleanVoiceEnv, discard, ensureCatalogFiles, findFile, inventory, makeDirectory, persistState, readState, requirePorts, verifyCatalogExecutables } from './runtime.mjs'
 
 export const GPU_PACKS = Object.freeze([
@@ -34,10 +35,10 @@ export function createGpuVoice(ctx, descriptor) {
     return state.parts
   }
   return {
-    id, cloud: false, maxConcurrent: 1,
+    id, cloud: false, maxConcurrent: 1, latency: GPU_LATENCY,
     describe: () => ({ id, kinds: ['tts'], displayName: descriptor.displayName, codeLicense: descriptor.codeLicense, platforms: [{ os: 'linux', arch: 'x64', backend: 'cuda' }], distribution: 'download' }),
     async status() { await initialize(); return { state: installing ? 'installing' : connection ? 'running' : state ? 'ready' : 'not-installed', version: descriptor.commit, backend: 'cuda' } },
-    async capabilities() { return { tts: true, asr: false, clone: true, streamAudio: false, voiceDesign: false, languages: ['zh-CN', 'en-US'], state: 'experimental', evidence: { level: 'SOURCE' }, minVramGB: descriptor.minVramGB } },
+    async capabilities() { return { tts: true, asr: false, clone: true, streamAudio: false, voiceDesign: false, latency: GPU_LATENCY, languages: ['zh-CN', 'en-US'], state: 'experimental', evidence: { level: 'SOURCE' }, minVramGB: descriptor.minVramGB } },
     async listVoices() { return [{ id: 'reference', language: 'auto', clone: true, state: 'experimental' }] },
     async install(plan, job) {
       assertKeys(plan, ['licenseAccepted', 'code', 'environment', 'model'])

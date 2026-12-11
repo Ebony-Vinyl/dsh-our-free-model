@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
 import path from 'node:path'
 import { cleanVoiceEnv, inventory, checkInventory, runOwned, verifyCatalogExecutables } from '../../engines/voice/runtime.mjs'
+import { createSherpaVoice } from '../../engines/voice/sherpa.mjs'
+import { encodeWav } from '../wav.mjs'
 
 test('inventory accepts Kokoro !v data and rejects tampered inventory', async () => {
   const root = await fs.mkdtemp(path.join(process.env.TEMP, 'voice-inventory-'))
@@ -58,4 +60,33 @@ test('owned execution uses clean env, frozen onExit DTO, cancellation and stop',
     await assert.rejects(runOwned(timed, executable, ['--probe'], { cwd: root, timeoutMs: 10 }), /LH_OPERATION_FAILED/)
     assert.equal(aborted, true); assert.equal(stopped, 4)
   } finally { await fs.rm(root, { recursive: true }) }
+})
+
+test('CPU adapter passes the verified Kokoro data directory and outputs buffered PCM', async () => {
+  const root = await fs.mkdtemp(path.join(process.env.TEMP, 'voice-cpu-argv-'))
+  const home = path.join(root, 'engines', 'voice', 'sherpa-onnx-1.12.17-win-x64')
+  const runtime = path.join(home, 'versions', '1.12.17')
+  const model = path.join(root, 'engines', 'voice', 'kokoro-int8-multi-lang-v1_0', 'versions', 'v1_0')
+  let stopped = 0, engine
+  try {
+    await fs.mkdir(runtime, { recursive: true })
+    await fs.mkdir(path.join(model, 'espeak-ng-data', 'voices', '!v'), { recursive: true })
+    await fs.writeFile(path.join(runtime, 'sherpa-onnx-offline-tts.exe'), 'inert; mocked process port only')
+    for (const name of ['model.int8.onnx', 'voices.bin', 'tokens.txt', 'lexicon-us-en.txt', 'lexicon-zh.txt', 'espeak-ng-data/voices/!v/test']) await fs.writeFile(path.join(model, ...name.split('/')), 'fixture')
+    await fs.writeFile(path.join(home, 'state.json'), JSON.stringify({ schema: 1, version: '1.12.17', runtimeFiles: await inventory(runtime), modelFiles: await inventory(model), optional: {}, asr: false }))
+    engine = createSherpaVoice({ dataDir: root, process: { async spawn(argv, options) {
+      assert.ok(argv.includes(`--kokoro-data-dir=${path.join(model, 'espeak-ng-data')}`))
+      assert.ok(argv.includes('--sid=46'))
+      assert.deepEqual(options.env, cleanVoiceEnv())
+      const output = argv.find(arg => arg.startsWith('--output-filename=')).slice('--output-filename='.length)
+      await fs.writeFile(output, encodeWav(new Float64Array(240), 24000))
+      queueMicrotask(() => options.onExit({ code: 0, signal: null }))
+      return { async stop() { stopped++ } }
+    } } })
+    const chunks = []
+    for await (const chunk of engine.synthesize({ text: '测试。', voice: 'kokoro-46' })) chunks.push(chunk)
+    assert.equal(chunks.length, 1); assert.equal(chunks[0].sampleRate, 24000); assert.equal(stopped, 1)
+    assert.equal((await engine.capabilities()).latency.browserStreaming, false)
+    assert.deepEqual(await fs.readdir(path.join(home, 'requests')), [])
+  } finally { await engine?.close(); await fs.rm(root, { recursive: true }) }
 })

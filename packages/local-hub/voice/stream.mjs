@@ -76,6 +76,7 @@ export function createSpeechScheduler({ clock = () => performance.now(), prefetc
     start({ sessionId, profileId = null, input, language = 'en-US', provider, request = {}, signal }) {
       aborted(signal); id(sessionId); text(input, 16000)
       if (!provider?.synthesize) fail('LH_NOT_READY', 503)
+      if (provider.latency?.browserStreaming === false) fail('LH_NOT_SUPPORTED', 422)
       if (!sessions.has(sessionId) && sessions.size >= maxSessions) fail('LH_BUSY', 429)
       cancel(sessionId)
       const epoch = (epochs.get(sessionId) ?? 0) + 1
@@ -89,7 +90,9 @@ export function createSpeechScheduler({ clock = () => performance.now(), prefetc
       const state = { controller, epoch, profileId, reason: null }; sessions.set(sessionId, state)
       const sentences = chunkSpeech(input).chunks.map(sentence => normalizeSpeech(sentence, { language }))
       if (!sentences.length || sentences.some(sentence => !sentence || sentence.length > 300)) { clearTimeout(deadline); sessions.delete(sessionId); fail('LH_INVALID_INPUT') }
-      let firstTimer = setTimeout(() => controller.abort(new Error('LH_NOT_READY')), firstAudioDeadlineMs)
+      const firstBudget = provider.latency?.firstChunkBudgetMs ?? firstAudioDeadlineMs
+      number(firstBudget, 1, 20000)
+      let firstTimer = setTimeout(() => controller.abort(new Error('LH_NOT_READY')), firstBudget)
       combined.addEventListener('abort', () => { clearTimeout(deadline); clearTimeout(firstTimer); if (sessions.get(sessionId) === state) sessions.delete(sessionId) }, { once: true })
       const limit = Math.floor(24000 * 2 * bufferMs / 1000)
       const width = Math.max(1, Math.min(prefetch, provider.maxConcurrent ?? prefetch))

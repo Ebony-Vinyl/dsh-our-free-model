@@ -1,6 +1,7 @@
 ﻿import { aborted, fail, text } from '../../voice/validation.mjs'
 import { convertWav, readWav } from '../../voice/wav.mjs'
 import { mapStyle } from '../../voice/emotion.mjs'
+import { CLOUD_LATENCY } from '../../voice/latency.mjs'
 
 export const NVIDIA_NOTICE = Object.freeze({
   id: 'nvidia-api-trial-terms',
@@ -14,7 +15,7 @@ export function createNvidiaVoice(ctx) {
   const requirePort = () => { if (closed) fail('LH_CLOSED', 503); if (!port) fail('LH_NOT_READY', 503); return port }
   async function capabilities() {
     const info = port ? await port.listVoices() : null
-    return { configured: info?.configured === true, tts: Boolean(info?.tts), asr: Boolean(info?.asr), clone: false, streamAudio: false, transport: 'buffered-nvcf-http', maxTextChars: 1000, notice: NVIDIA_NOTICE, default: false, evidence: { level: 'TESTED' } }
+    return { configured: info?.configured === true, tts: Boolean(info?.tts), asr: Boolean(info?.asr), clone: false, streamAudio: false, transport: 'buffered-nvcf-http', latency: CLOUD_LATENCY, maxTextChars: 1000, notice: NVIDIA_NOTICE, default: false, evidence: { level: 'TESTED' } }
   }
   async function listVoices() {
     if (!port) return []
@@ -26,7 +27,7 @@ export function createNvidiaVoice(ctx) {
     })
   }
   return {
-    id: 'nvidia', cloud: true, maxConcurrent: 2,
+    id: 'nvidia', cloud: true, maxConcurrent: 2, latency: CLOUD_LATENCY,
     describe: () => ({ id: 'nvidia', kinds: ['tts', 'asr'], displayName: 'NVIDIA hosted speech (BYO key)', codeLicense: 'MIT (OFM adapter); NVIDIA service terms', platforms: [], distribution: 'external' }),
     status: async () => ({ state: (await capabilities()).configured ? 'ready' : 'not-installed', backend: 'cloud' }),
     capabilities, listVoices,

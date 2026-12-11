@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { encodeFrame, decodeFrame, createFrameDecoder, createSpeechScheduler, createStreamTickets, FRAME } from '../stream.mjs'
 import { deriveSpokenLine, createSpokenMiddleware } from '../spoken.mjs'
+import { CPU_OFFLINE_LATENCY, GPU_LATENCY, CLOUD_LATENCY } from '../latency.mjs'
 const pcm = () => ({ pcm: Buffer.alloc(1920, 1), sampleRate: 24000, channels: 1 })
 
 test('OFVA framing decodes arbitrary fetch boundaries, rejects gaps and stale epochs', () => {
@@ -119,5 +120,21 @@ test('pre-aborted start does not allocate or replace a live session', async () =
   assert.throws(() => scheduler.start({ sessionId: 'other', input: 'Cancelled.', provider, signal: controller.signal }), /already_cancelled/)
   const fresh = scheduler.start({ sessionId: 'other', input: 'Next.', provider })
   for await (const _bytes of fresh.frames) {}
+  scheduler.close()
+})
+
+test('CPU offline cannot create a browser stream; GPU/cloud first chunk budgets are explicit', async () => {
+  const scheduler = createSpeechScheduler({ firstAudioDeadlineMs: 1 })
+  assert.equal(CPU_OFFLINE_LATENCY.firstChunkBudgetMs, 20000)
+  assert.equal(CPU_OFFLINE_LATENCY.playback, 'buffered-wav')
+  assert.match(CPU_OFFLINE_LATENCY.warning.en, /cold start/)
+  assert.equal(GPU_LATENCY.firstChunkBudgetMs, 3000)
+  assert.equal(CLOUD_LATENCY.firstChunkBudgetMs, 3000)
+  const provider = { latency: CPU_OFFLINE_LATENCY, async *synthesize() { assert.fail('offline CPU must not be framed as browser streaming') } }
+  assert.throws(() => scheduler.start({ sessionId: 'cpu', input: 'Ready.', provider }), /LH_NOT_SUPPORTED/)
+  const cloud = { latency: CLOUD_LATENCY, async *synthesize({ signal }) { await delay(5, null, { signal }); yield pcm() } }
+  const stream = scheduler.start({ sessionId: 'cloud', input: 'Ready.', provider: cloud })
+  for await (const _bytes of stream.frames) {}
+  assert.equal(stream.metrics.cancelled, false)
   scheduler.close()
 })

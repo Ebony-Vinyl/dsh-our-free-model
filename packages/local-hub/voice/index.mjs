@@ -8,6 +8,7 @@ import { prepareReference } from './wav.mjs'
 import { mapStyle, validateStyle } from './emotion.mjs'
 import { createSpeechScheduler, createStreamTickets, writePcmStream } from './stream.mjs'
 import { createVoiceAudioAdapter } from './audio-adapter.mjs'
+import { profileTemplates } from './templates.mjs'
 
 export function createVoiceModule(ctx, { expose = () => {}, profileStoreOptions = {} } = {}) {
   const scheduler = createSpeechScheduler(), tickets = createStreamTickets({ clock: ctx.clock ?? Date.now })
@@ -15,7 +16,7 @@ export function createVoiceModule(ctx, { expose = () => {}, profileStoreOptions 
   const invalidate = profileId => { scheduler.cancelProfile(profileId); generations.set(profileId, (generations.get(profileId) ?? 0) + 1); for (const controller of leases.get(profileId) ?? []) controller.abort(new DOMException('Profile invalidated', 'AbortError')) }
   const store = createProfileStore({ dataDir: ctx.dataDir, signal: ctx.signal, onInvalidate: invalidate, ...profileStoreOptions })
   const providers = [createNvidiaVoice(ctx), createSherpaVoice(ctx), ...GPU_PACKS.map(row => createGpuVoice(ctx, row))]
-  let closed = false
+  let closed = false, bufferedRequests = 0
   const provider = engineId => { const found = providers.find(p => p.id === engineId); if (!found) fail('LH_NOT_FOUND', 404); return found }
   const capabilities = [
     { id: 'voice.profiles', state: 'experimental', evidence: { level: 'TESTED' } },
@@ -29,6 +30,11 @@ export function createVoiceModule(ctx, { expose = () => {}, profileStoreOptions 
     const binding = profile.bindings.find(b => (!engineId || b.engineId === engineId) && b.capabilities.includes(kind))
     if (!binding) fail('LH_NOT_READY', 409)
     const engine = provider(binding.engineId)
+    if (engine.cloud) validateConsent(profile.consent, { clone: profile.kind === 'clone', cloud: true })
+    if (profile.kind === 'stock' && kind === 'tts') {
+      const admitted = (await profileTemplates(ctx, providers)).templates.some(row => row.binding.engineId === binding.engineId && row.binding.modelId === binding.modelId && row.binding.modelDigest === binding.modelDigest && row.binding.voiceId === binding.voiceId)
+      if (!admitted) fail('LH_NOT_READY', 503)
+    }
     const requested = validateStyle({ ...style, ...(speed ? { speed } : {}) })
     const mapping = mapStyle(engine.id, requested, { voiceId: binding.voiceId, strict: true, checkpoint: binding.modelId.includes('CustomVoice') ? 'CustomVoice' : binding.modelId.includes('VoiceDesign') ? 'VoiceDesign' : 'Base', voices: (await engine.listVoices()).map(v => v.id) })
     const request = { voice: binding.voiceId, style: requested, parameters: { ...binding.parameters, ...mapping.parameters }, speed: requested.speed, trialAcknowledged }
@@ -42,6 +48,7 @@ export function createVoiceModule(ctx, { expose = () => {}, profileStoreOptions 
     const generation = generations.get(profile.id) ?? 0
     const guarded = {
       maxConcurrent: engine.maxConcurrent ?? 1,
+      latency: engine.latency,
       async *synthesize(input) {
         if ((generations.get(profile.id) ?? 0) !== generation) fail('LH_FORBIDDEN', 403)
         const controller = new AbortController(), signals = [controller.signal, ...(input.signal ? [input.signal] : []), ...(ctx.signal ? [ctx.signal] : [])]
@@ -67,6 +74,23 @@ export function createVoiceModule(ctx, { expose = () => {}, profileStoreOptions 
   }
   const route = (method, path, bodyKeys, handle, maxBodyBytes) => ({ method, path, ...(bodyKeys ? { bodyKeys } : {}), ...(maxBodyBytes ? { maxBodyBytes } : {}), handle })
   const routes = [
+    route('GET', '/voice/profile-templates', null, () => profileTemplates(ctx, providers)),
+    route('POST', '/voice/profiles/default', ['id', 'name', 'engineId', 'voiceId', 'consent', 'trialAcknowledged'], async ({ body, signal }) => {
+      id(body.id); text(body.name, 80)
+      const template = (await profileTemplates(ctx, providers)).templates.find(row => row.engineId === body.engineId && row.voiceId === body.voiceId)
+      if (!template) fail('LH_NOT_READY', 503)
+      const cloud = provider(template.engineId).cloud
+      const consent = validateConsent(body.consent, { cloud })
+      if (consent.basis !== 'stock-license') fail('LH_INVALID_INPUT')
+      if (cloud && (body.trialAcknowledged !== true || consent.purpose !== 'evaluation-only' || consent.allowRedistribution)) fail('LH_FORBIDDEN', 403)
+      const profile = {
+        schema: 'ofm.voice-profile/1', id: body.id, revision: 1, name: text(body.name, 80), kind: 'stock', languages: [template.language],
+        bindings: [template.binding], references: [], consent, tags: [], emotionPresets: {},
+        storage: { localOnly: true, encrypted: false, retentionDays: null, watermark: 'none' },
+        verification: { implementation: 'TESTED', realRun: 'UNVERIFIED', evidenceId: null },
+      }
+      return { profile: await store.put(profile, { signal }) }
+    }),
     route('GET', '/voice/profiles', null, async () => ({ profiles: await store.list() })),
     route('GET', '/voice/profiles/:id', null, async ({ params }) => ({ profile: await store.get(params.id) })),
     route('POST', '/voice/profiles', ['profile'], async ({ body, signal }) => ({ profile: await store.put(body.profile, { signal }) })),
@@ -111,11 +135,26 @@ export function createVoiceModule(ctx, { expose = () => {}, profileStoreOptions 
     route('POST', '/voice/providers/:id/verify', [], async ({ params }) => ({ job: await ctx.jobs.run({ kind: 'voice.verify' }, job => provider(params.id).verify(job)) })),
     route('POST', '/voice/providers/:id/start', [], async ({ params }) => ({ job: await ctx.jobs.run({ kind: 'voice.start' }, job => provider(params.id).start({}, job)) })),
     route('POST', '/voice/providers/:id/stop', [], async ({ params }) => ({ job: await ctx.jobs.run({ kind: 'voice.stop' }, job => provider(params.id).stop(job)) })),
+    route('POST', '/voice/speech', ['profileId', 'engineId', 'text', 'language', 'style', 'trialAcknowledged', 'cloudAuthorized'], async ({ body, res, signal }) => {
+      id(body.profileId); text(body.text, 300); aborted(signal)
+      if (bufferedRequests >= 2) fail('LH_BUSY', 429)
+      bufferedRequests++
+      try {
+        const binding = await resolve({ ...body, signal })
+        const service = createVoiceAudioAdapter({ resolve: async () => binding })
+        const result = await service.speech({ model: `ofm_local/voice/${body.profileId}`, input: body.text, response_format: 'wav' }, { signal })
+        aborted(signal)
+        res.setHeader('Content-Type', 'audio/wav'); res.setHeader('Content-Length', String(result.bytes.length))
+        res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff')
+        res.end(result.bytes)
+      } finally { bufferedRequests-- }
+    }),
     route('POST', '/voice/stream/ticket', [], async ({ req }) => tickets.issue(originSession(req))),
     route('POST', '/voice/stream', ['ticket', 'sessionId', 'profileId', 'engineId', 'text', 'language', 'style', 'trialAcknowledged', 'cloudAuthorized'], async ({ body, req, res, signal }) => {
       tickets.consume({ ticket: body.ticket, ...originSession(req) })
       id(body.sessionId); text(body.text, 16000)
       const binding = await resolve({ ...body, signal })
+      if (binding.provider.latency?.browserStreaming === false) fail('LH_NOT_SUPPORTED', 422)
       const stream = scheduler.start({ ...binding, sessionId: body.sessionId, input: body.text, language: body.language ?? 'en-US', signal })
       await writePcmStream(res, stream, { signal })
     }),

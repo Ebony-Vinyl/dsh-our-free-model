@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { aborted, assertKeys, fail, number, text } from '../../voice/validation.mjs'
 import { convertWav, readWav } from '../../voice/wav.mjs'
 import { VOICE_CATALOG_CANDIDATES, SHERPA_VERSION } from './catalog.mjs'
+import { CPU_OFFLINE_LATENCY } from '../../voice/latency.mjs'
 import { checkInventory, discard, ensureCatalogFiles, findFile, inventory, makeDirectory, persistState, readState, requirePorts, runOwned, verifyCatalogExecutables } from './runtime.mjs'
 
 export const SHERPA_DESCRIPTOR = Object.freeze({ id: 'sherpa-onnx-cpu', kinds: ['tts', 'asr'], displayName: 'sherpa-onnx CPU voice pack', codeLicense: 'Apache-2.0 (dependency grants per catalog)', platforms: [{ os: 'win32', arch: 'x64', backend: 'cpu' }], distribution: 'download' })
@@ -49,10 +50,10 @@ export function createSherpaVoice(ctx, { modelRoot = null } = {}) {
     } finally { if (work) await discard(root, work); active.delete(controller); busy = false }
   }
   return {
-    id: 'sherpa-onnx-cpu', cloud: false, maxConcurrent: 1,
+    id: 'sherpa-onnx-cpu', cloud: false, maxConcurrent: 1, latency: CPU_OFFLINE_LATENCY,
     describe: () => SHERPA_DESCRIPTOR,
     async status() { await initialize(); return { state: current, ...(state ? { version: state.version } : {}), backend: 'cpu', ...(errorCode ? { errorCode } : {}) } },
-    async capabilities() { return { tts: true, speeds: [1], asr: Boolean(state?.asr), clone: false, streamAudio: false, transport: 'sentence-buffered-cli', languages: ['zh-CN', 'en-US'], reference: null, maxTextChars: 300, evidence: { level: 'TESTED' }, state: 'experimental' } },
+    async capabilities() { return { tts: true, speeds: [1], asr: false, clone: false, streamAudio: false, transport: 'sentence-buffered-cli', latency: CPU_OFFLINE_LATENCY, languages: ['zh-CN', 'en-US'], reference: null, maxTextChars: 300, evidence: { level: 'TESTED' }, state: 'experimental' } },
     async listVoices() { return [{ id: 'kokoro-0', language: 'en-US', clone: false }, { id: 'kokoro-46', language: 'zh-CN', clone: false }].map(row => ({ ...row, state: 'experimental', evidence: { level: 'SOURCE' } })) },
     async install(plan, job) {
       assertKeys(plan, ['runtimeEntryId', 'ttsEntryId', 'licenseAccepted', 'asrEntryId', 'vadEntryId'])
@@ -143,8 +144,11 @@ export function createSherpaVoice(ctx, { modelRoot = null } = {}) {
         const executable = findFile(runtime, state.runtimeFiles, 'sherpa-onnx-offline-tts.exe')
         const output = path.join(work, 'output.wav')
         const sid = voice.slice('kokoro-'.length)
-        const flags = [`--kokoro-model=${findFile(model, state.modelFiles, 'model.int8.onnx')}`, `--kokoro-voices=${findFile(model, state.modelFiles, 'voices.bin')}`, `--kokoro-tokens=${findFile(model, state.modelFiles, 'tokens.txt')}`, `--kokoro-lexicon=${findFile(model, state.modelFiles, 'lexicon-us-en.txt')},${findFile(model, state.modelFiles, 'lexicon-zh.txt')}`, '--num-threads=2', `--sid=${sid}`, `--output-filename=${output}`, input]
-        await runOwned(ctx, executable, flags, { cwd: work, signal: combined, timeoutMs: 60000 })
+        const modelFile = findFile(model, state.modelFiles, 'model.int8.onnx')
+        const dataDirectory = path.join(path.dirname(modelFile), 'espeak-ng-data')
+        if (!state.modelFiles.some(row => row.name.startsWith(path.relative(model, dataDirectory).split(path.sep).join('/') + '/'))) fail('LH_NOT_READY', 503)
+        const flags = [`--kokoro-model=${modelFile}`, `--kokoro-voices=${findFile(model, state.modelFiles, 'voices.bin')}`, `--kokoro-tokens=${findFile(model, state.modelFiles, 'tokens.txt')}`, `--kokoro-data-dir=${dataDirectory}`, `--kokoro-lexicon=${findFile(model, state.modelFiles, 'lexicon-us-en.txt')},${findFile(model, state.modelFiles, 'lexicon-zh.txt')}`, '--num-threads=2', `--sid=${sid}`, `--output-filename=${output}`, input]
+        await runOwned(ctx, executable, flags, { cwd: work, signal: combined, timeoutMs: CPU_OFFLINE_LATENCY.firstChunkBudgetMs })
         const result = await fs.readFile(output); readWav(result); return convertWav(result, 24000)
       }, { signal })
       const wav = readWav(bytes)
