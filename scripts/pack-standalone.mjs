@@ -60,6 +60,7 @@ const sourceFiles = [
   'src/canonical-json.js',
   'src/registry-locators.js',
   'src/plugin-platform/production-config.mjs',
+  'src/plugin-platform/sources/security.mjs',
   // Local Hub consumes the existing raw helper authority, not another bundled
   // copy of its process/filesystem policy.
   ...['errors', 'filesystem', 'lock', 'process'].map(name => `src/plugin-platform/helpers/${name}.mjs`),

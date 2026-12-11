@@ -43,6 +43,12 @@ no external network or credential discovery. QQ remains experimental and its
 read model reports realAccount:NOT_RUN. Simulator/test/type-only files are excluded
 from runtime packaging.
 
+B1 services and static route factory are composed after audit at ed45dfab. The
+default builtin catalog stays untrusted. The catalog network port is finite-host
+HTTPS GET/HEAD without credentials; B1 applies the narrower per-entry policy.
+Default model location is hub-owned on the configured OFM data volume. No native
+chooser is composed yet: changeSupported remains false, choose fails LH_NOT_READY.
+
 Integration uses `feat/local-hub-integration` in B0's worktree. Start it at
 `feat/local-hub-base`, merge B0 then each authorized feature branch using
 `git merge --no-ff`. Orchestrator audits merged diffs before merged code executes.

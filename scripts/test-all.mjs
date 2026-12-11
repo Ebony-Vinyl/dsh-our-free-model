@@ -94,6 +94,7 @@ const suites = [
   ['local-hub-platform', '../packages/local-hub/shared/tests/platform.test.mjs', [], process.platform === 'win32' ? 300_000 : 120_000],
   ['local-hub-standalone', '../packages/local-hub/shared/tests/standalone.test.mjs', []],
   ...['contracts', 'outbound', 'policy', 'protocol', 'security', 'simulator'].map(name => [`local-hub-connectors-${name}`, `../packages/local-hub/connectors/tests/${name}.test.mjs`, []]),
+  ...[['hardware', 'hardware/hardware'], ['catalog', 'catalog/catalog'], ['downloads', 'downloads/downloads'], ['catalog-module', 'catalog/module']].map(([name, entry]) => [`local-hub-${name}`, `../packages/local-hub/${entry}.test.mjs`, []]),
   ['magpie-posix-launcher', '../src/magpie/tests/launcher-posix.test.mjs', []],
   ['magpie-windows-launcher', '../src/magpie/tests/launcher.test.mjs', []],
   ['workbench', 'workbench-test.mjs', []],

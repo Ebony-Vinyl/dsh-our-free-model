@@ -6,19 +6,26 @@ import { createHubApi } from './api.mjs'
 import { ENGINE_STATES, SCHEMA_VERSION, fail, publicJson } from './contracts.mjs'
 import { createHostPorts } from './shared/host-ports.mjs'
 import { createArchive } from './shared/archive.mjs'
+import { createHardwareCatalogDownloadsServices } from './catalog/module.mjs'
+import { createCatalogNetwork } from './shared/catalog-network.mjs'
 
-export async function createLocalHub({ dataDir, factories, ports = {}, createServices, logger = console, clock = Date.now, store: suppliedStore } = {}) {
+export async function createLocalHub({ dataDir, factories, ports = {}, createServices, serviceOptions, logger = console, clock = Date.now, store: suppliedStore } = {}) {
   const controller = new AbortController()
   const store = suppliedStore ?? await openHubStore({ dataDir })
   const events = createEvents({ clock })
+  // SSE closes immediately during shutdown. Module cleanup may still publish a
+  // final stopped state; discard that update once the hub signal is aborted.
+  const moduleEvents = Object.freeze({ ...events, publish: (type, data) => controller.signal.aborted ? null : events.publish(type, data) })
   let jobs, registry, hostPorts, services, closing
   const safeLogger = Object.freeze({ warn: code => logger.warn?.(typeof code === 'string' && /^LH_[A-Z_]+$/.test(code) ? code : 'LH_OPERATION_FAILED') })
   try {
     jobs = await createJobs({ store, events, clock })
-    const foundation = Object.freeze({ dataDir: store.dataDir, store, jobs, events, clock, signal: controller.signal, logger: safeLogger })
+    const catalogNetwork = createCatalogNetwork({ signal: controller.signal })
+    const foundation = Object.freeze({ dataDir: store.dataDir, store, jobs, events: moduleEvents, clock, signal: controller.signal, logger: safeLogger, network: ports.network ?? catalogNetwork })
     // B1 supplies this factory before feature boot. No builder import/path
     // discovery occurs here, and its private ports never become public DTOs.
-    services = await createServices?.(foundation)
+    const servicesFactory = createServices ?? (factories ? null : ctx => createHardwareCatalogDownloadsServices(ctx, serviceOptions))
+    services = await servicesFactory?.(foundation)
     const verifyExecutable = async record => {
       const verifiers = [ports.verifyExecutable, services?.verifyExecutable, ...(registry?.engines().map(engine => engine.verifyExecutable?.bind(engine)) ?? [])]
       for (const verify of verifiers) if (typeof verify === 'function' && await verify(record) === true) return true
@@ -29,7 +36,7 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
     const ctx = Object.freeze({
       ...foundation,
       downloads: ports.downloads ?? services?.downloads ?? null, catalog: ports.catalog ?? services?.catalog ?? null, hardware: ports.hardware ?? services?.hardware ?? null,
-      archive: ports.archive ?? createArchive({ dataDir: store.dataDir, signal: controller.signal }), network: ports.network ?? hostPorts.network, process: ports.process ?? hostPorts.process,
+      archive: ports.archive ?? createArchive({ dataDir: store.dataDir, signal: controller.signal }), network: ports.network ?? Object.freeze({ ...catalogNetwork, ...hostPorts.network }), process: ports.process ?? hostPorts.process,
       providers: ports.providers ?? null,
       get voice() { return deferredPort(ports.voice) }, get vision() { return deferredPort(ports.vision) },
       get agents() { return deferredPort(ports.agents) }, get mcp() { return deferredPort(ports.mcp) },

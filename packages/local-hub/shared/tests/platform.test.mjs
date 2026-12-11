@@ -16,6 +16,7 @@ import { buildAggregateCatalog, postAggregateStreamed } from '../../../../src/ag
 import { createHostPorts } from '../host-ports.mjs'
 import { createArchive } from '../archive.mjs'
 import { createNvidiaAudioPort } from '../providers.mjs'
+import { createCatalogNetwork } from '../catalog-network.mjs'
 import { crc32 } from 'node:zlib'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -240,6 +241,23 @@ test('host ports reserve/release loopback and reject untrusted transport/executa
   await assert.rejects(ports.network.loopbackFetch('https://example.com/'), { code: 'LH_INVALID_INPUT' })
   await assert.rejects(ports.process.spawn(['relative.exe'], {}), { code: 'LH_INVALID_INPUT' })
   await ports.process.close()
+})
+
+test('catalog network allows only explicit credential-free HTTPS reads and honors abort', async () => {
+  let requests = 0
+  const controller = new AbortController()
+  const network = createCatalogNetwork({ transport: async (url, options) => {
+    requests++; assert.equal(new URL(url).hostname, 'hf-mirror.com'); assert.equal(options.credentials, 'omit'); assert.equal(options.redirect, 'manual')
+    return Response.json({ synthetic: true })
+  } })
+  const options = { method: 'GET', redirect: 'manual', headers: { Range: 'bytes=0-1' }, signal: controller.signal }
+  await network.fetch('https://hf-mirror.com/synthetic/model', options)
+  await assert.rejects(network.fetch('http://127.0.0.1/synthetic', options), { code: 'LH_INVALID_INPUT' })
+  await assert.rejects(network.fetch('https://hf-mirror.com/synthetic', { ...options, method: 'POST' }), { code: 'LH_INVALID_INPUT' })
+  await assert.rejects(network.fetch('https://hf-mirror.com/synthetic', { ...options, headers: { authorization: 'Bearer fixture-only' } }), { code: 'LH_FORBIDDEN' })
+  controller.abort()
+  await assert.rejects(network.fetch('https://hf-mirror.com/synthetic', options), { name: 'AbortError' })
+  assert.equal(requests, 1)
 })
 
 test('host process port verifies a local executable, keeps caches private and stops its owned child', { timeout: 60000 }, async () => {

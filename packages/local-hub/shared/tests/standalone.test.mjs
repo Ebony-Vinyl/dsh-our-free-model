@@ -94,3 +94,37 @@ test('standalone closure carries every Local Hub runtime import and excludes tes
   }
   for (const file of hubFiles) await visit(file)
 })
+
+test('default standalone composes audited catalog and connectors with untrusted installs and disabled native picker', { timeout: 60000 }, async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-default-'))
+  const hubRoot = path.join(root, 'local-hub')
+  await fs.mkdir(hubRoot)
+  const values = new Map()
+  const memory = { dataDir: hubRoot, read: async (area, name, fallback) => structuredClone(values.get(area + name) ?? fallback), write: async (area, name, value) => { values.set(area + name, structuredClone(value)) }, close: async () => {} }
+  let service
+  try {
+    service = await startStandalone({ dataDir: root, port: 0, refresh: false, nativeCandidate: false, logger: { warn() {}, log() {} }, localHubOptions: {
+      store: memory, serviceOptions: { hardware: { probe: async () => ({ ok: false, reason: 'PROBE_UNAVAILABLE' }) } },
+    } })
+    const bootstrapToken = new URL(service.managementUrl).hash.slice('#login='.length)
+    const login = await fetch(service.url + '/api/management/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ bootstrapToken }) })
+    assert.equal(login.status, 200)
+    const cookie = login.headers.get('set-cookie').split(';', 1)[0]
+    const request = (route, body) => fetch(service.url + '/api/management/local-hub' + route, { method: body === undefined ? 'GET' : 'POST', headers: { cookie, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10000) })
+    const status = await (await request('/status')).json()
+    assert.ok(status.modules.some(row => row.id === 'hardware-catalog-downloads'))
+    assert.ok(status.modules.some(row => row.id === 'connectors'))
+    const catalog = await (await request('/catalog')).json()
+    assert.equal(catalog.trust.verified, false)
+    assert.ok(catalog.models.length > 0)
+    const location = await (await request('/model-location')).json()
+    assert.equal(location.location.changeSupported, false)
+    assert.equal((await request('/model-location', {})).status, 503)
+    const download = await (await request('/downloads/start', { entryId: catalog.models[0].id })).json()
+    const result = await service.localHub.ctx.jobs.wait(download.jobId)
+    assert.equal(result.state, 'failed'); assert.equal(result.errorCode, 'LH_NOT_READY')
+    const qq = await (await request('/connectors/qq/status')).json()
+    assert.equal(qq.channel.realAccount, 'NOT_RUN')
+    assert.doesNotMatch(JSON.stringify({ catalog, location, status, qq }), /"(?:baseUrl|apiKey|token|executable)"|[A-Za-z]:\\/)
+  } finally { await service?.close(); await fs.rm(root, { recursive: true, force: true }) }
+})
