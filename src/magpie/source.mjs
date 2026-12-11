@@ -4,6 +4,27 @@ import { fail } from './errors.mjs'
 export const OFFICIAL_REPOSITORY = 'https://github.com/yetone/magpie-releases'
 export const LATEST_URL = 'https://api.github.com/repos/yetone/magpie-releases/releases/latest'
 export const SIGNATURE_SCHEME = 'magpie-release-ed25519-v1'
+
+/**
+ * The pinned upstream release-signing public key (#1168).
+ *
+ * This is exactly the key Magpie itself embeds (`signingKey` in
+ * `yetone/magpie` `internal/update/signed.go`, pinned studied revision
+ * `3bf298e70a5949c146d18a8f595ed89f5601b68f`): base64 of the raw 32-byte
+ * Ed25519 public half, carried here as SPKI DER base64. It signs
+ * `magpie release <version>\n || SHA256SUMS` with the `UPDATE_SIGNING_KEY`
+ * secret held only by `yetone/magpie-releases` CI. Verified independently
+ * against the live `v0.1.6123` release: the published `SHA256SUMS.sig`
+ * verifies under this key, and a tampered message does not.
+ *
+ * Pinning it is what lets the download manager reach VERIFIED and the enable
+ * path run at all; with no anchor injected, every enable failed closed with
+ * MAGPIE_SIGNATURE_TRUST_MISSING. Only the public half ships -- whoever holds
+ * the signing secret remains upstream release CI.
+ */
+export const PINNED_MAGPIE_RELEASE_PUBLIC_KEY_SPKI = 'MCowBQYDK2VwAyEA3XuYQEohIRDF+zxGQry1iXGZ1cfKYFX3vsST6GSSbYQ='
+export const MAGPIE_RELEASE_KEY_ID = 'yetone-magpie-releases-signing'
+export const MAGPIE_RELEASE_KEY_SOURCE = 'yetone/magpie internal/update/signed.go signingKey (studied revision 3bf298e70a5949c146d18a8f595ed89f5601b68f); upstream magpie-releases UPDATE_SIGNING_KEY public half'
 export const SOURCE_NOTICE = Object.freeze({ name: 'Magpie', author: 'yetone', repository: OFFICIAL_REPOSITORY, sourceRepository: 'https://github.com/yetone/magpie', license: 'MIT', licenseVerification: 'Pinned source license; downloaded official release dependency notices are not independently inventoried.' })
 const SHA = /^[a-f0-9]{64}$/, TAG = /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/
 const osName = { win32: 'windows', linux: 'linux', darwin: 'darwin' }, archName = { x64: 'amd64', arm64: 'arm64' }

@@ -166,7 +166,16 @@
         if (!value || !value.status || typeof value.status !== 'object' || !Array.isArray(value.versions) || !value.readiness || typeof value.readiness !== 'object') throw new Error('MAGPIE_RESPONSE_INVALID')
         setSnapshot(value)
       }
-      const report = (cause, source = 'operation') => setError({ key: cause?.status === 404 || cause?.status === 405 || /\b40[45]\b|not found/i.test(String(cause?.message)) ? 'engine.hostMissing' : 'engine.requestFailed', detail: String(cause?.message ?? cause).slice(0, 240), source })
+      const report = (cause, source = 'operation') => {
+        const hostMissing = cause?.status === 404 || cause?.status === 405 || /\b40[45]\b|not found/i.test(String(cause?.message))
+        setError({ key: hostMissing ? 'engine.hostMissing' : 'engine.requestFailed', detail: String(cause?.message ?? cause).slice(0, 240), source })
+      }
+      const signatureHint = code => {
+        if (code === 'MAGPIE_SIGNATURE_INVALID') return t('engine.signatureInvalid')
+        if (code === 'MAGPIE_SIGNATURE_TRUST_MISSING') return t('engine.trustMissing')
+        return null
+      }
+      const reasonLabel = code => signatureHint(code) ?? h('code', null, code)
       const reload = useCallback(async () => {
         if (!alive.current || pending.current) return
         pending.current = true
@@ -329,10 +338,9 @@
           status?.state ? h('code', null, status.state) : null),
         h('p', { className: 'ofm_note' }, t('engine.optionalHint')),
         h('p', { className: 'ofm_note' }, t('engine.source'), ': ', h('a', { href: official, target: '_blank', rel: 'noopener noreferrer' }, official)),
-        readiness?.reason ? h('p', { className: 'ofm_note ofm_optionalreason' }, h('code', null, readiness.reason)) : null,
-        readiness?.reason === 'MAGPIE_SIGNATURE_TRUST_MISSING' ? h('p', { className: 'ofm_note' }, t('engine.trustMissing'))
-          : readiness?.reason === 'MAGPIE_LAUNCHER_MISSING' ? h('p', { className: 'ofm_note' }, t('engine.launcherMissing')) : null,
-        status?.error && status.error !== readiness?.reason ? h('p', { className: 'ofm_note' }, h('code', null, status.error)) : null,
+        readiness?.reason ? h('p', { className: 'ofm_note ofm_optionalreason' }, reasonLabel(readiness.reason)) : null,
+        readiness?.reason === 'MAGPIE_LAUNCHER_MISSING' ? h('p', { className: 'ofm_note' }, t('engine.launcherMissing')) : null,
+        status?.error && status.error !== readiness?.reason ? h('p', { className: 'ofm_note' }, reasonLabel(status.error)) : null,
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'primary', disabled: working || !snapshot, busy: busy === 'check', onClick: () => void dispatch('check', { action: 'download' }) }, t('engine.check')),
           h(Button, { disabled: loading, onClick: () => void reload() }, t('engine.refreshStatus')),
@@ -356,7 +364,7 @@
         versions.length === 0 ? h('div', { className: 'ofm_engineempty' }, h('p', { className: 'ofm_note' }, t('engine.noVersions'))) : h('div', { className: 'ofm_optionalversions' }, versions.map(version => h('article', { className: 'ofm_panel', key: version.id, 'aria-label': version.version },
           h('div', { className: 'ofm_row' }, h('strong', null, version.version), version.id === status.active ? h(Pill, null, t('engine.active')) : null, version.id === status.previous ? h(Pill, null, t('engine.previous')) : null),
           h('p', { className: 'ofm_note' }, version.platform, version.size ? ' · ' + bytes(version.size) : ''),
-          h('p', { className: 'ofm_note ofm_optionalreason' }, version.signature?.state === 'VERIFIED' ? t('engine.trustVerified') : h('code', null, version.error ?? version.signature?.reason ?? version.readiness)),
+          h('p', { className: 'ofm_note ofm_optionalreason' }, version.signature?.state === 'VERIFIED' ? t('engine.trustVerified') : reasonLabel(version.error ?? version.signature?.reason ?? version.readiness)),
           h('div', { className: 'ofm_row' },
             h(Button, { title: t('engine.start'), disabled: working || version.bytesReady !== true || version.signature?.state !== 'VERIFIED' || readiness?.reason === 'MAGPIE_LAUNCHER_MISSING' || (ready && version.id === status.active), busy: busy === 'enable', onClick: () => void dispatch('enable', { version: version.id }) }, t('engine.enable')),
             version.id === status.previous ? h(Button, { disabled: working || version.bytesReady !== true || version.signature?.state !== 'VERIFIED' || readiness?.reason === 'MAGPIE_LAUNCHER_MISSING', onClick: () => void dispatch('rollback', { version: version.id }) }, t('engine.rollback')) : null,
@@ -367,10 +375,12 @@
             h('div', { className: 'ofm_row' },
               h(Button, { disabled: working, busy: busy === 'remove', onClick: () => void dispatch('remove', { version: version.id, purgeData }) }, t('engine.confirmRemove')),
               h(Button, { disabled: working, onClick: () => setRemoving(null) }, t('engine.cancel')))) : null))))
+      const signatureError = signatureHint(error?.detail)
       const content = h(Fragment, null,
         toolbar,
-        error ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' }, error.key === 'engine.hostMissing' ? t('engine.hostMissing') : error.key === 'engine.failed' ? t('engine.failed') : t('engine.requestFailed'),
-          error.detail ? h('div', null, error.detail) : null) : null,
+        error ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+          signatureError ?? (error.key === 'engine.hostMissing' ? t('engine.hostMissing') : error.key === 'engine.failed' ? t('engine.failed') : t('engine.requestFailed')),
+          !signatureError && error.detail ? h('div', null, error.detail) : null) : null,
         h('div', { className: 'ofm_optionalbody' },
         loading && !snapshot ? h('p', { className: 'ofm_note', role: 'status' }, t('engine.loading')) : null,
         h('details', { className: 'ofm_optionalmanage', open: !ready || working || validPlan || Boolean(removing) }, h('summary', null, t('engine.optional')), controls),
