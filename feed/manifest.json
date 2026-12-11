@@ -1,7 +1,7 @@
 {
   "version": "3.0.4",
   "base": "../",
-  "publishedAt": "2026-12-11T06:26:11.592Z",
+  "publishedAt": "2026-12-11T08:21:31.853Z",
   "notes": "",
   "files": [
     {
@@ -16,8 +16,8 @@
     },
     {
       "path": "client.js",
-      "size": 982241,
-      "sha256": "7cab1204e38c7bda9a1b9d39bfba0bbeb6f4ce71e4c8c842f08f535f82b74d3b"
+      "size": 985434,
+      "sha256": "1dc1571b656f20bb58c2ca4cfb2b2040bf325257e1dc9d1f5614499bb718fb5b"
     },
     {
       "path": "cordis.patch.yml",
@@ -271,8 +271,8 @@
     },
     {
       "path": "src/magpie/launcher-worker.mjs",
-      "size": 9262,
-      "sha256": "70d0ad50619bb0347d8c5e6b5feb7449389932ad9aabd4fd458e97847f26a292"
+      "size": 10276,
+      "sha256": "c284afafc70ebcd7c6e4352aab82d56dd3712ac3ac69654ed62e1525eb66739c"
     },
     {
       "path": "src/magpie/LICENSE.magpie",
@@ -415,6 +415,11 @@
       "sha256": "860051857fd9f1cf491143c0dfc9d81cc0b4bbf76d6d0a3bdcee7fdb5470d280"
     },
     {
+      "path": "src/plugin-platform/dist/chunk-B4JWYLIT.mjs",
+      "size": 20161,
+      "sha256": "310c9b3e148c36f7be08430e9b296d9f7f32a29af58d0d106c60ad0adcda24a6"
+    },
+    {
       "path": "src/plugin-platform/dist/chunk-DVOGKEEZ.mjs",
       "size": 41611,
       "sha256": "0b242f2744c0282cc0c3ada8b665d83943d31e330a060a4b86b28a58e4ee9448"
@@ -441,13 +446,18 @@
     },
     {
       "path": "src/plugin-platform/dist/host.mjs",
-      "size": 573172,
-      "sha256": "5adb0ba45dba1b03efe4427a7a6bb7a38c723dd435a4da68bdf434b6a4ffe173"
+      "size": 560986,
+      "sha256": "327454d428dbca06dce5413c6e467deb66de9edbd00c28abf4b57f531b757b59"
     },
     {
       "path": "src/plugin-platform/dist/loader.mjs",
       "size": 297,
       "sha256": "0ccdbaba26880d9150f09ad4b59f591de0558340d7bae25cb53f1ea56f0a65b6"
+    },
+    {
+      "path": "src/plugin-platform/dist/magpie-posix.mjs",
+      "size": 32148,
+      "sha256": "bde13b4dc1b188e0351e7dc610ea457d299df5ed5f16f5b043cd314dd3c26fa7"
     },
     {
       "path": "src/plugin-platform/dist/rpc.mjs",
@@ -735,5 +745,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "wohXXLHPCz7VZEG230PHVTzaLL6q3ydXv1c5WDyutVxEm5wQeOV2mT0sDUdNIK1B49za/meEwdFLqvBtBAyfDw=="
+  "signature": "4R7uhM9mR0YqtlbIzjlbqP4GjtI6G9lonxxk/8UV6NSQHLNoZCyMeQP9TAyUizpS+VUxheE31x0wt2d5M1wfDg=="
 }
