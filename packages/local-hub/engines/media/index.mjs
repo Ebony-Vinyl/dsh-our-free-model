@@ -111,6 +111,9 @@ export function createMediaEngine(ctx, id, options = {}) {
       if (handle) mediaFail('QUEUE_FULL')
       const entry = releaseFor(plan.entryId, options.platform)
       if (entry.engineId !== id) mediaFail('INVALID_INPUT')
+      // Shared archive authority currently supports ZIP/TAR; never download 2 GB
+      // before discovering the unsupported portable format.
+      if (entry.format === '7z') mediaFail('UNSUPPORTED_7Z')
       await initialize(); state = 'installing'
       const signal = signalFor(job.signal)
       aborted(signal); job.update({ phase: 'preflight' })
