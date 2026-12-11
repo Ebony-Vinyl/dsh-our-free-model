@@ -527,6 +527,35 @@ check('autodetect: an unstructured short blob selects nothing', () => {
   assert.equal(autoDetectFilter('just a short note with no tool shape at all'), null)
 })
 
+check('autodetect: a test report ending "Finished in …" is not a build log', () => {
+  // The build filter keeps errors, warnings and footers and drops the rest, so
+  // claiming a report whose only familiar row is `Finished in 0.58 seconds`
+  // deleted every failing expectation.
+  const report = [
+    'Randomized with seed 4211',
+    '..F..',
+    '',
+    'Failures:',
+    '',
+    '  1) Cart#total sums line items',
+    '     Failure/Error: expect(cart.total).to eq(42)',
+    '       expected: 42',
+    '            got: 41',
+    '     # ./spec/cart_spec.rb:12:in `block (2 levels)`',
+    '',
+    'Finished in 0.58216 seconds (files took 1.2 seconds to load)',
+    '5 examples, 1 failure',
+  ].join('\n')
+  const selected = autoDetectFilter(report)
+  assert.notEqual(selected?.filterName, 'build-output', 'a test report must not be read as a build')
+  assert.ok(safeApply(selected, report).includes('expected: 42'), 'the failing expectation survives')
+})
+
+check('autodetect: cargo\'s footer alone still selects build-output', () => {
+  const footer = '    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.2s\n'
+  assert.equal(autoDetectFilter(footer)?.filterName, 'build-output')
+})
+
 check('autodetect: a realistic numbered dump is claimed by dedup-log, as in the source', () => {
   // The source gate is `lines.length >= SMART_TRUNCATE_MIN_LINES` where `lines`
   // comes from the 1 KiB detection window, not the whole blob. A read_file dump
