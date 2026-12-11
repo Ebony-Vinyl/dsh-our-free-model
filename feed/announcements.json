@@ -2,8 +2,8 @@
   "$schema": "./announcements.schema.md",
   "announcements": [
     {
-      "id": "2026-12-11-v3.0.4-release",
-      "title": "v3.0.4 EAC 渠道支持走插件出口，模型工作台签名校验修复",
+      "id": "2026-12-11-v3.0.5-release",
+      "title": "v3.0.5 EAC 渠道支持走插件出口，模型工作台签名校验修复",
       "level": "update",
       "createdAt": "2026-12-11T06:25:03Z",
       "link": {
