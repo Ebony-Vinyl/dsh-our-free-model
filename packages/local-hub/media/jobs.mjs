@@ -93,8 +93,10 @@ export function createMediaJobs(ctx, { engines, gallery, execute, maxQueuedPerEn
           job.update({ phase: 'save', progress: null })
           for (const artifact of generated.artifacts) {
             aborted(job.signal)
-            saved.push(await gallery.save(artifact, { ...generated.parameters, ...artifact, engineId: request.engineId,
+            saved.push(await gallery.save(artifact, { ...generated.parameters, ...artifact, batchIndex: saved.length, engineId: request.engineId,
               modelId: request.modelId, workflowId: request.workflowId, workflowHash: generated.workflowHash,
+              ...(request.inputId ? { inputId: request.inputId } : {}), ...(request.maskId ? { maskId: request.maskId } : {}),
+              ...(request.parentJobId ? { parentJobId: request.parentJobId } : {}),
               ...(generated.templateHash ? { templateHash: generated.templateHash } : {}),
               ...(request.componentSha256 ? { componentSha256: request.componentSha256 } : {}) }, job.signal))
           }

@@ -118,6 +118,9 @@ camera, gentle motion`. Negative default is the template's plain text; OFM does
 not expand or rewrite prompts. Seeds are explicit JS-safe nonnegative integers.
 Image dimensions are bounded/multiples of 8; Wan frames obey 4n+1, legacy LTX
 8n+1. Sampler progress is per pass; postprocess/save are separate phases.
+Inpaint uses an owned mask image: white/red-channel 1 regenerates the selected
+area and black/0 preserves it; the core graph composites the original outside
+the mask. Mask polarity/compositing must also be checked in the real SDXL trial.
 
 ## Protocols and workflows
 

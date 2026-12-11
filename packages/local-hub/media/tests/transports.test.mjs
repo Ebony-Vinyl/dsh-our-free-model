@@ -6,7 +6,7 @@ import { createComfyRunner } from '../comfy/runner.mjs'
 import { prepareWorkflow } from '../comfy/workflows.mjs'
 import { createMediaProxy } from '../proxy.mjs'
 import { directLoopbackFetch } from '../transport.mjs'
-import { fakeSdcpp, fakeComfy, fakeEngine, jobContext, png } from './fakes.mjs'
+import { fakeSdcpp, fakeComfy, fakeEngine, jobContext, png, webm } from './fakes.mjs'
 
 test('sd.cpp health/models, native sampling fields, edit masks and capability-gated upscale', async t => {
   const fake = await fakeSdcpp(); t.after(fake.close)
@@ -48,7 +48,7 @@ test('token proxy rejects missing token, browser Origin and arbitrary endpoints'
   const engine = { withConnection: fn => proxy.withConnection(fn), stop: async () => {} }
   assert.equal((await createSdcppClient(engine).health()).ready, true)
 })
-test('Comfy real HTTP+WS through token proxy, upload, progress and history-owned output', async t => {
+test('Comfy fake HTTP+WS through token proxy, upload, progress and history-owned output', async t => {
   const fake = await fakeComfy(); t.after(fake.close)
   const proxy = await createMediaProxy({ engine: 'comfyui', target: fake.url, fetch: directLoopbackFetch }); t.after(() => proxy.close())
   const client = createComfyClient({ withConnection: fn => proxy.withConnection(fn) })
@@ -81,4 +81,15 @@ test('Comfy running/pending cancellation targets only its prompt; queue-full/err
     if (mode === 'slow') assert(fake.stats().interrupted)
     if (mode === 'pending') assert(fake.stats().pendingRemoved)
   }
+})
+test('both native sd.cpp and core Comfy map synthetic video containers and frame/fps metadata', async t => {
+  const light = await fakeSdcpp(); t.after(light.close)
+  const native = await createSdcppClient(fakeEngine(light.url), { pollMs: 1 }).video({ prompt: 'boat', width: 512, height: 288, frames: 17, fps: 24 }, jobContext())
+  assert(native.artifacts[0].bytes.equals(webm())); assert.equal(native.artifacts[0].frames, 17); assert.equal(native.artifacts[0].fps, 24)
+  const sent = light.requests.find(row => row.path === '/sdcpp/v1/vid_gen').body
+  assert.equal(sent.video_frames, 17); assert(!Object.hasOwn(sent, 'batch_count'))
+  const pro = await fakeComfy(); t.after(pro.close)
+  const prepared = await prepareWorkflow('wan21-1p3b-txt2vid', { frames: 17, fps: 24 }, pro.objectInfo, { outputId: '12345678-1234-1234-1234-123456789abc' })
+  const generated = await createComfyRunner(createComfyClient(fakeEngine(pro.url)), { pollMs: 1, stopOnCancel: async () => {} }).run(prepared, jobContext())
+  assert(generated.artifacts[0].bytes.equals(webm())); assert.equal(generated.artifacts[0].mime, 'video/webm'); assert.equal(generated.artifacts[0].frames, 17)
 })

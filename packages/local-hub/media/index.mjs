@@ -37,6 +37,9 @@ export async function createMediaModule(ctx, options = {}) {
     if (typeof resolveModel !== 'function') mediaFail('HOST_PORT_MISSING')
     const resolved = await resolveModel({ modelId, engineId })
     if (!resolved?.trusted || resolved.bindings?.engineId !== engineId || !isRecord(resolved.bindings.component) || !Array.isArray(resolved.files) || !resolved.files.length || resolved.files.some(file => !/^[a-f0-9]{64}$/.test(file.sha256) || !Number.isSafeInteger(file.size) || file.size < 1)) mediaFail('MODEL_MISSING')
+    if (engineId === 'comfyui') {
+      for (const [key, spec] of Object.entries(schema.inputs)) if (spec.modelFile && typeof resolved.bindings.component[key] !== 'string') mediaFail('MODEL_MISSING')
+    } else if (typeof resolved.bindings.component.recipe !== 'string' || !isRecord(resolved.bindings.component.models) || !Object.keys(resolved.bindings.component.models).length) mediaFail('MODEL_MISSING')
     return { kind, engineId, modelId, workflowId, params: structuredClone(params), ...(inputId ? { inputId } : {}), ...(maskId ? { maskId } : {}),
       bindings: structuredClone(resolved.bindings), componentSha256: resolved.files.map(file => file.sha256), minimumVramBytes: model.minVramGB * 1024 ** 3 }
   }

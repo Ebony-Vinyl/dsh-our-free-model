@@ -62,7 +62,11 @@ export function createMediaEngine(ctx, id, options = {}) {
     if (busy) mediaFail('QUEUE_FULL')
     busy = true
     try { return await operation() }
-    catch (error) { errorCode = safeReason(error); log(errorCode); state = handle ? 'error' : active ? 'ready' : 'not-installed'; throw error }
+    catch (error) {
+      errorCode = safeReason(error); log(errorCode)
+      state = handle || ['INTEGRITY_FAILED', 'STORAGE_UNSAFE', 'ENGINE_CRASHED', 'CANCEL_UNCONFIRMED'].includes(errorCode) ? 'error' : active ? 'ready' : 'not-installed'
+      throw error
+    }
     finally { busy = false }
   }
   async function verifyFiles() {

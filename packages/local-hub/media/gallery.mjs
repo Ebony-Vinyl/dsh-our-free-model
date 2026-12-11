@@ -33,11 +33,11 @@ function metadata(value) {
       result[key] = value[key]
     }
   }
-  for (const key of ['seed', 'width', 'height', 'frames', 'fps', 'steps', 'cfg', 'strength']) if (value[key] !== undefined) {
+  for (const key of ['seed', 'width', 'height', 'frames', 'fps', 'steps', 'cfg', 'strength', 'batch', 'batchIndex']) if (value[key] !== undefined) {
     if (!Number.isFinite(value[key]) || value[key] < 0) mediaFail('INVALID_INPUT')
     result[key] = value[key]
   }
-  for (const key of ['modelId', 'engineId', 'workflowId', 'workflowHash', 'templateHash', 'sampler', 'scheduler', 'parentJobId']) if (value[key] !== undefined) {
+  for (const key of ['modelId', 'engineId', 'workflowId', 'workflowHash', 'templateHash', 'sampler', 'scheduler', 'parentJobId', 'inputId', 'maskId']) if (value[key] !== undefined) {
     if (typeof value[key] !== 'string' || !/^[a-zA-Z0-9_.\/-]{1,180}$/.test(value[key]) || value[key].includes('..')) mediaFail('INVALID_INPUT')
     result[key] = value[key]
   }

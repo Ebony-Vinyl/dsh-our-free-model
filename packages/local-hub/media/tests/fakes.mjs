@@ -14,6 +14,9 @@ export function png() {
   const dimensions = Buffer.alloc(13); dimensions.writeUInt32BE(1); dimensions.writeUInt32BE(1, 4); dimensions[8] = 8; dimensions[9] = 2
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', dimensions), chunk('IDAT', deflateSync(Buffer.from([0, 40, 80, 120]))), chunk('IEND', Buffer.alloc(0))])
 }
+// Signature-only synthetic container for protocol mapping tests. It is not a
+// decoded/ffprobe-verified real video; real media validity remains NOT_RUN.
+export const webm = () => Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x80, 0x18, 0x53, 0x80, 0x67, 0x80, 0, 0])
 export async function server(handler) {
   const sockets = new Set(), requests = []
   const instance = http.createServer(async (req, res) => {
@@ -31,7 +34,7 @@ export async function server(handler) {
     close: async () => { for (const socket of sockets) socket.destroy(); await new Promise(resolve => instance.close(resolve)) } }
 }
 export async function fakeSdcpp({ mode = 'ok', largeBytes = 0 } = {}) {
-  let polls = 0, cancelled = false, submitted = 0
+  let polls = 0, cancelled = false, submitted = 0, video = false
   const result = await server(({ url, body, json }) => {
     if (url.pathname === '/sdcpp/v1/capabilities') return json({ version: 'fake-1', endpoints: ['/sdapi/v1/extra-single-image'] })
     if (url.pathname === '/sdapi/v1/options') return json({ current_model: 'fixture' })
@@ -46,9 +49,11 @@ export async function fakeSdcpp({ mode = 'ok', largeBytes = 0 } = {}) {
       if (cancelled) return json({ id: 'fake-job', status: 'cancelled' })
       if (mode === 'error') return json({ id: 'fake-job', status: 'failed', error: { code: 'out_of_memory', message: 'never expose this traceback' } })
       if (mode === 'slow' || polls === 1) return json({ id: 'fake-job', status: 'generating', progress: { stage: 'sampling', completed: 1, total: 4 } })
-      return json({ id: 'fake-job', status: 'completed', result: { output_format: 'png', images: [{ b64_json: (largeBytes ? Buffer.alloc(largeBytes, 1) : png()).toString('base64') }] } })
+      return json({ id: 'fake-job', status: 'completed', result: video
+        ? { output_format: 'webm', mime_type: 'video/webm', b64_json: webm().toString('base64'), fps: 24, frame_count: 17 }
+        : { output_format: 'png', images: [{ b64_json: (largeBytes ? Buffer.alloc(largeBytes, 1) : png()).toString('base64') }] } })
     }
-    if (/\/sdcpp\/v1\/(?:img_gen|vid_gen)$/.test(url.pathname)) { submitted++; return json(mode === 'full' ? {} : { id: 'fake-job', status: 'queued' }, mode === 'full' ? 429 : 202) }
+    if (/\/sdcpp\/v1\/(?:img_gen|vid_gen)$/.test(url.pathname)) { submitted++; video = url.pathname.endsWith('vid_gen'); return json(mode === 'full' ? {} : { id: 'fake-job', status: 'queued' }, mode === 'full' ? 429 : 202) }
     return json({}, 404)
   })
   return { ...result, stats: () => ({ polls, cancelled, submitted }) }
@@ -88,8 +93,9 @@ export async function fakeComfy({ mode = 'ok', oversize = false } = {}) {
       return json({ [id]: { status: { completed: true, status_str: 'success' }, outputs: { [saveNode]: { images: [{ filename: 'fixture.png', subfolder: 'ofm', type: 'output' }] } } } })
     }
     if (url.pathname === '/view') {
-      res.writeHead(200, { 'content-type': 'image/png', ...(oversize ? { 'content-length': 128 * 1024 * 1024 } : {}) })
-      res.end(png()); return
+      const isVideo = graph && Object.values(graph).some(node => node.class_type === 'SaveWEBM')
+      res.writeHead(200, { 'content-type': isVideo ? 'video/webm' : 'image/png', ...(oversize ? { 'content-length': 128 * 1024 * 1024 } : {}) })
+      res.end(isVideo ? webm() : png()); return
     }
     if (url.pathname === '/upload/image') {
       const filename = body.toString('utf8').match(/filename="([^"]+)"/)?.[1]

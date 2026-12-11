@@ -61,9 +61,11 @@ export function createSdcppClient(engine, { pollMs = 350, timeoutMs = 60 * 60 * 
   async function selectModel(model, signal) {
     if (model === undefined) return undefined
     assertKeys(model, ['recipe', 'models'])
-    if (typeof model.recipe !== 'string' || !/^[a-zA-Z0-9_.-]{1,128}$/.test(model.recipe) || !isRecord(model.models)) mediaFail('INVALID_INPUT')
+    if (typeof model.recipe !== 'string' || !/^[a-zA-Z0-9_.-]{1,128}$/.test(model.recipe) || !isRecord(model.models) || !Object.keys(model.models).length) mediaFail('INVALID_INPUT')
     const files = await modelFiles(signal), recipes = await call('/sdcpp/v1/recipes', { signal })
     if (!Array.isArray(recipes.recipes) || !recipes.recipes.some(recipe => recipe.id === model.recipe)) mediaFail('MODEL_MISSING')
+    const recipe = recipes.recipes.find(item => item.id === model.recipe)
+    if (Array.isArray(recipe.slots) && recipe.slots.some(slot => slot.required && !model.models[slot.id]) || Array.isArray(recipe.required_any) && recipe.required_any.some(slots => !slots.some(slot => model.models[slot]))) mediaFail('MODEL_MISSING')
     for (const [slot, id] of Object.entries(model.models)) {
       if (!/^[a-z0-9_]{1,60}$/.test(slot) || typeof id !== 'string' || id.startsWith('/') || /^[a-z]:/i.test(id) || id.includes('..') || id.includes('\\') || !files.some(file => file.id === id)) mediaFail('MODEL_MISSING')
     }

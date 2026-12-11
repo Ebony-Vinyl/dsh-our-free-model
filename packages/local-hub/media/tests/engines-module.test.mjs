@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import http from 'node:http'
 import { createHash } from 'node:crypto'
 import { createMediaEngine } from '../../engines/media/index.mjs'
-import { MEDIA_DESCRIPTORS, releaseFor } from '../../engines/media/descriptors.mjs'
+import { MEDIA_DESCRIPTORS, MEDIA_RELEASES, releaseFor } from '../../engines/media/descriptors.mjs'
 import { createMediaModule, mediaService } from '../index.mjs'
 import { createMediaGateway } from '../gateway.mjs'
 import { createMediaGallery } from '../gallery.mjs'
@@ -16,6 +16,7 @@ import { createEvents } from '../../events.mjs'
 import { createJobs } from '../../jobs.mjs'
 import { publicJson } from '../../contracts.mjs'
 import { directLoopbackFetch } from '../transport.mjs'
+import { createArchive } from '../../shared/archive.mjs'
 import { fakeSdcpp, jobContext, png, unprotectedTestRoot } from './fakes.mjs'
 
 async function temporary(t) {
@@ -58,7 +59,30 @@ test('fake install rehashes archive/tree; owned launch records health; restart d
   assert.equal((await restored.status()).version, 'fake-1')
   await fs.writeFile(spawned.argv[0], Buffer.from('tampered marker'))
   await assert.rejects(restored.verify(jobContext()), { reason: 'INTEGRITY_FAILED' })
+  assert.equal((await restored.status()).state, 'error')
   await engine.close(); await restored.close()
+})
+test('media installer calls real shared archive authority with missing destination and exact immutable bytes', async t => {
+  const dataDir = await temporary(t), payload = Buffer.from('self-authored inert executable marker')
+  const header = Buffer.alloc(512)
+  header.write('sd-server.exe', 0); header.write('0000600\0', 100); header.write('0000000\0', 108); header.write('0000000\0', 116)
+  header.write(payload.length.toString(8).padStart(11, '0') + '\0', 124); header.write('00000000000\0', 136)
+  header.fill(32, 148, 156); header.write('0', 156); header.write('ustar\0', 257); header.write('00', 263)
+  const checksum = header.reduce((sum, byte) => sum + byte, 0)
+  header.write(checksum.toString(8).padStart(6, '0') + '\0 ', 148)
+  const tar = Buffer.concat([header, payload, Buffer.alloc((512 - payload.length % 512) % 512), Buffer.alloc(1024)])
+  const file = path.join(dataDir, 'fixture.tar'); await fs.writeFile(file, tar)
+  const sha256 = createHash('sha256').update(tar).digest('hex')
+  const entry = { id: 'media/fixture-tar', engineId: 'sdcpp', version: 'fixture-1', backend: 'cpu', format: 'tar', executable: 'sd-server.exe', maxExtractedBytes: 1024 * 1024,
+    files: [{ name: 'fixture.tar', size: tar.length, sha256 }] }
+  const engine = createMediaEngine({ dataDir, archive: createArchive({ dataDir }), downloads: { ensure: async () => ({ files: [{ path: file, size: tar.length, sha256 }] }) } }, 'sdcpp',
+    { resolveRelease: () => entry, protectDirectory: unprotectedTestRoot })
+  await engine.install({ entryId: entry.id }, jobContext())
+  assert.equal((await engine.verify(jobContext())).integrity, 'sha256')
+  await engine.close()
+  const pro = createMediaEngine({ dataDir }, 'comfyui', { resolveRelease: () => MEDIA_RELEASES.find(item => item.engineId === 'comfyui'), ports: { ensure: async () => { throw new Error('must not download') }, extractArchive: async () => {} } })
+  await assert.rejects(pro.install({ entryId: 'ignored' }, jobContext()), { reason: 'UNSUPPORTED_7Z' })
+  await pro.close()
 })
 test('media factory fits real registry/jobs and gateway returns b64 or URL-free owned handle', async t => {
   const dataDir = await temporary(t), events = createEvents(), jobs = await createJobs({ events })
