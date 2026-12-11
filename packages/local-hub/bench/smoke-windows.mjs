@@ -2,6 +2,7 @@
  * run consumes pinned cached assets, exercises committed adapters, and cleans
  * those assets/owned engines. Never use this helper for large models. */
 import { request as httpsRequest } from 'node:https'
+import { createWriteStream, writeFileSync } from 'node:fs'
 import { mkdir, writeFile, readFile, open, rename, unlink } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { join, resolve, relative } from 'node:path'
@@ -24,7 +25,7 @@ const repo = 'bartowski/SmolLM2-135M-Instruct-GGUF'
 const cpu = Object.freeze({ name: 'llama-b12977-bin-win-cpu-x64.zip', size: 25598865, sha256: '1c61e1b217253870cd32b1f8b066c8d9873776b30a3f26720f33468361dd78f8', url: ['https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-cpu-x64.zip'] })
 const catalogPath = join(root, 'smoke-catalog.json')
 const networkLog = []
-const logNetwork = (url, purpose, status) => networkLog.push({ at: new Date().toISOString(), host: url.hostname, url: `${url.origin}${url.pathname}`, purpose, status })
+const logNetwork = (url, purpose, status) => { networkLog.push({ at: new Date().toISOString(), host: url.hostname, url: `${url.origin}${url.pathname}`, purpose, status }); writeFileSync(join(evidence, 'network-log.json'), JSON.stringify(networkLog, null, 2)) }
 const allowed = u => u.protocol === 'https:' && !u.username && !u.password && (['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com', 'hf-mirror.com'].includes(u.hostname) || u.hostname.endsWith('.hf.co'))
 async function get(url, purpose, redirects = 0) {
   const target = new URL(url)
@@ -56,20 +57,23 @@ async function metadataJson(url) {
 async function download(file) {
   if (file.size + cpu.size > 300000000 && file.name !== cpu.name) throw new Error('SMOKE_TOTAL_DOWNLOAD_LIMIT')
   const destination = contained(root, join(root, file.name)), partial = `${destination}.part`
+  for (const path of [destination, partial]) {
+    const existing = await hashFile(path).catch(() => null)
+    if (existing?.sha256 === file.sha256 && existing.size === file.size) { if (path === partial) await rename(partial, destination); return }
+  }
   const response = await get(file.url[0], `download pinned ${file.name}`)
   let size = 0; const hash = createHash('sha256')
   const budget = new Transform({ transform(chunk, _, callback) { size += chunk.length; if (size > file.size) { callback(new Error('SMOKE_SIZE_MISMATCH')); return } hash.update(chunk); callback(null, chunk) } })
-  const handle = await open(partial, 'wx', 0o600)
   try {
-    await pipeline(response, budget, handle.createWriteStream({ autoClose: false }), { signal: AbortSignal.timeout(180000) })
-    await handle.sync(); await handle.close()
+    await pipeline(response, budget, createWriteStream(partial, { flags: 'wx', mode: 0o600 }), { signal: AbortSignal.timeout(180000) })
     if (size !== file.size || hash.digest('hex') !== file.sha256) throw new Error('SMOKE_HASH_MISMATCH')
     await rename(partial, destination)
-  } catch (error) { await handle.close().catch(() => {}); await unlink(partial).catch(() => {}); throw error }
+  } catch (error) { await unlink(partial).catch(() => {}); throw error }
 }
 async function prepare() {
   if (freemem() < 600 * 1024 ** 2) throw new Error('SMOKE_NOT_RUN_LOW_FREE_RAM')
   await mkdir(root, { recursive: true }); await mkdir(evidence, { recursive: true })
+  try { networkLog.push(...JSON.parse(await readFile(join(evidence, 'network-log.json'), 'utf8'))) } catch {}
   try {
     const data = await metadataJson(`https://hf-mirror.com/api/models/${repo}?blobs=true`)
     if (!/^[a-f0-9]{40}$/.test(data.sha)) throw new Error('SMOKE_REVISION_UNAVAILABLE')
