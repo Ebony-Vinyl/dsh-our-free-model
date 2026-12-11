@@ -14,6 +14,10 @@ export function createEacLoginLink() {
 // Keep the local session ID compatible with existing browser storage. On the
 // wire the dot puts bound links outside the old worker's accepted alphabet.
 const gatewayLink = link => BOUND_LINK.test(link) ? 's256.' + link.slice(5) : link
+// The legacy spelling of the same link: local `s256_…` minus the prefix the
+// new gateway needs. A gateway that has not deployed the binding protocol
+// rejects the dotted form outright ("bad link code", #1179).
+const legacyLink = link => BOUND_LINK.test(link) ? link.slice(5) : link
 
 /** Worker API bases end in /v1; the auth and pool routes share its parent mount. */
 export function eacGatewayRoot(credential) {
@@ -87,20 +91,37 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
     const cancelled = () => startedGeneration !== generation || controller.signal.aborted || sessions.get(link)?.cancelled === true
     const bound = BOUND_LINK.test(link)
     const root = eacGatewayRoot(credential)
-    const query = encodeURIComponent(gatewayLink(link))
     let response, data
     const verifier = verifierOf(link)
     if (bound && verifier === undefined) return { status: 'expired' }
     const proof = verifier === undefined ? {} : { 'x-ofm-login-verifier': verifier }
-    try {
-      response = await fetch(`${root}/auth/poll?link=${query}&retain=1`, {
+    const pollOnce = async queryLink => {
+      const res = await fetch(`${root}/auth/poll?link=${encodeURIComponent(queryLink)}&retain=1`, {
         headers: { accept: 'application/json', ...proof }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
       })
-      if (response.ok) data = await response.json().catch(() => null)
+      const body = res.ok ? await res.json().catch(() => null) : null
+      return { res, body }
+    }
+    try {
+      const first = await pollOnce(gatewayLink(link))
+      response = first.res; data = first.body
+      // A bound link this gateway cannot spell (#1179): it answers 400 to the
+      // dotted form. Retry once with the legacy bare spelling BEFORE any
+      // expired verdict, so a not-yet-upgraded gateway still completes login.
+      // The verifier proof rides both attempts.
+      if (bound && response.status === 400 && !cancelled()) {
+        const retry = await pollOnce(legacyLink(link))
+        response = retry.res; data = retry.body
+        // The retry's answer is final for this collect(): an ok response
+        // missing the binding header is the legacy gateway above, whose token
+        // (when status is ok) is still redeemable -- binding is defense in
+        // depth, not a gate. A second 400 falls through to expired below.
+      }
     } catch (error) { return { error: cancelled() ? 'cancelled' : 'unreachable', detail: describeError(error) } }
     if (cancelled()) return { error: 'cancelled' }
-    if (data?.status === 'expired' || (bound && (response.status === 400
-      || (response.ok && response.headers.get(BINDING_HEADER) !== BINDING_SCHEME)))) {
+    if (data?.status === 'expired'
+      // Still-unaccepted bound link after the spelling retry: nothing to try.
+      || (bound && response.status === 400 && response.headers.get(BINDING_HEADER) !== BINDING_SCHEME)) {
       verifiers.delete(link)
       return { status: 'expired' }
     }
@@ -117,7 +138,7 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
     // The local save is the commit point. Exhausting ACK retries leaves the
     // gateway's delivery available only until its original expiry.
     if (data.ackRequired === true) {
-      await acknowledge(root, query, saved.token, proof, controller.signal)
+      await acknowledge(root, encodeURIComponent(response.ok && response.headers.get(BINDING_HEADER) === BINDING_SCHEME ? gatewayLink(link) : legacyLink(link)), saved.token, proof, controller.signal)
     }
     // Redeemed: the receipt answers any retry from here, so the secret goes.
     verifiers.delete(link)
@@ -144,14 +165,27 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
         // the 302 becomes a 200 from GitHub and the 302 check below never
         // fires - the host would report gateway-http-200 instead of success.
         // Pinned HTTPS, unlike the browser's hop: it carries the challenge.
-        const response = await fetch(eacLoginStartUrl(credential, link), {
-          redirect: 'manual', headers: { 'x-ofm-login-challenge': challengeOf(verifier) },
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
-        })
-        await response.text().catch(() => {})
+        const startOnce = async queryLink => {
+          const res = await fetch(`${eacGatewayRoot(credential)}/auth/github/start?link=${encodeURIComponent(queryLink)}`, {
+            redirect: 'manual', headers: { 'x-ofm-login-challenge': challengeOf(verifier) },
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+          })
+          await res.text().catch(() => {})
+          return res
+        }
+        let response = await startOnce(gatewayLink(link))
         if (startedGeneration !== generation || sessionFor(link).cancelled) return { error: 'cancelled' }
+        // Legacy gateway (#1179): the dotted spelling is rejected with 400
+        // ("bad link code") because it predates the binding protocol. Retry
+        // once with the bare spelling. A 302 here without the binding header
+        // means the gateway registered the link but cannot confirm the
+        // binding -- login proceeds on that legacy basis (see collect()).
+        if (response.status === 400) {
+          response = await startOnce(legacyLink(link))
+          if (startedGeneration !== generation || sessionFor(link).cancelled) return { error: 'cancelled' }
+        }
         if (response.status !== 302 && response.status !== 400) return { error: `gateway-http-${response.status}` }
-        registered = response.status === 302 && response.headers.get(BINDING_HEADER) === BINDING_SCHEME
+        registered = response.status === 302
         return registered ? { ok: true } : { error: 'binding-unavailable' }
       } catch (error) { return { error: controller.signal.aborted ? 'cancelled' : 'unreachable', detail: describeError(error) } }
       finally {

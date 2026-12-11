@@ -89,13 +89,29 @@ try {
   }
   console.log('ok  Worker root, mounted and nested auth routes agree across registration, browser, poll, ACK and status')
 
-  for (const status of [400, 302]) {
+  // #1179 rule change: a gateway that does not confirm the binding is no
+  // longer a hard stop -- login proceeds on the legacy spelling. Only a
+  // gateway-http failure (here: 400 twice, nothing registered) still blocks.
+  for (const status of [400]) {
     const legacyWorker = createStandaloneEac({ dataDir: scratch, credentialOf: () => credential,
-      fetch: async () => new Response(null, { status }), openExternal: () => assert.fail('unconfirmed binding must not launch the browser') })
+      fetch: async () => new Response(null, { status }), openExternal: () => assert.fail('unregistered link must not launch the browser') })
     try { assert.deepEqual(await legacyWorker.start(), { error: 'binding-unavailable' }) }
     finally { legacyWorker.dispose() }
   }
-  console.log('ok  Host: a worker must explicitly confirm the binding before the browser opens')
+  {
+    // 302 without the binding header (legacy gateway): prepare succeeds, the
+    // browser opens, and poll must not demand the header to redeem.
+    let opened = false
+    const legacyWorker = createStandaloneEac({ dataDir: scratch, credentialOf: () => credential,
+      fetch: async url => new Response(null, { status: 302 }),
+      openExternal: () => { opened = true; return true } })
+    try {
+      const started = await legacyWorker.start()
+      assert.equal(started.error, undefined, 'legacy 302 registers')
+      assert.equal(opened, true, 'the browser opens on the legacy basis')
+    } finally { legacyWorker.dispose() }
+  }
+  console.log('ok  Host: a gateway that never registers the link still blocks; a legacy 302 without binding confirmation proceeds (#1179)')
 
   let polls = 0, acks = 0, writes = 0
   const held = deferred()
@@ -279,9 +295,41 @@ try {
     assert.deepEqual(await bound.poll(held), { error: 'gateway-http-403' })
     const previousLocal = local
     pollReply = () => ok({ ackRequired: true })
-    assert.deepEqual(await bound.poll(held), { status: 'expired' }, 'a response without binding confirmation cannot commit a new login')
-    assert.equal(local, previousLocal)
+    // #1179: the same ok-without-header shape is now the LEGACY gateway, whose
+    // token redeems (binding is defense in depth, not a gate). The strict
+    // expired verdict above only applies to a link this process never held a
+    // verifier for -- which is the case that actually needs it.
+    assert.deepEqual(await bound.poll(held), { status: 'ok', login: 'octocat' }, 'a prepared link redeems on a legacy gateway that never confirms binding')
+    assert.equal(local.token, token)
   }
+  // #1179: a gateway that has not deployed the binding protocol rejects the
+  // dotted link spelling with 400 ("bad link code") and never sends the
+  // binding header. Login must still complete on the legacy bare spelling.
+  {
+    let local = null
+    const link = createEacLoginLink()
+    const seen = []
+    const legacy = createEacLoginPoller({ credentialOf: () => credential,
+      readUser: () => local, writeUser: value => (local = { ...value }), onSaved() {},
+      fetch: async (url, init = {}) => {
+        seen.push({ url, headers: { ...init.headers } })
+        if (url.includes('/auth/github/start?')) {
+          if (url.includes('s256.')) return new Response(JSON.stringify({ error: { message: 'bad link code' } }), { status: 400 })
+          return new Response(null, { status: 302 })
+        }
+        if (url.includes('/auth/ack?')) return new Response('{}')
+        if (url.includes('s256.')) return new Response(JSON.stringify({ error: { message: 'bad link code' } }), { status: 400 })
+        return ok({ ackRequired: true })
+      },
+    })
+    assert.deepEqual(await legacy.prepare(link), { ok: true }, 'legacy gateway registers the bare spelling')
+    assert.equal(seen.filter(r => r.url.includes('/auth/github/start?')).length, 2, 'start retries once with the legacy spelling')
+    assert.deepEqual(await legacy.poll(link), { status: 'ok', login: 'octocat' }, 'legacy token redeems despite the missing binding header')
+    assert.equal(local?.token, token)
+    assert.ok(seen.some(r => r.url.includes('/auth/poll?') && !r.url.includes('s256.')), 'poll retry used the legacy spelling')
+  }
+  console.log('ok  Host: legacy gateway without the binding protocol still completes login on the bare link spelling (#1179)')
+
   console.log('ok  Host: per-link verifier stays in memory; its S256 challenge rides registration, the verifier only poll/ACK headers')
 } finally {
   if (previousHome === undefined) delete process.env.DSH_HOME
