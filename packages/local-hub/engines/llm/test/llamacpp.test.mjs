@@ -40,6 +40,36 @@ test('install, verify, authenticated health/models/metrics/slots, stream and own
   } finally { await e.close(); await rm(f.ctx.dataDir, { recursive: true, force: true }) }
 })
 
+test('B2 starts with real auto-fit tuning and returns actionable explicit-context refusal before spawn', async () => {
+  const G = 1024 ** 3, M = 1024 ** 2
+  const meta = { architecture: 'llama', n_layers: 32, n_ctx_train: 32768, embedding_length: 576, n_head: 9, n_head_kv: 3,
+    tensors: Array.from({ length: 32 }, (_, i) => ({ name: `blk.${i}.attn_q.weight`, size: 201 * M / 32 })) }
+  const f = await fakeContext()
+  let availableBytes = Math.floor(1.46 * G), refreshes = 0, spawnedContext
+  f.ctx.hardware = { snapshot: async options => { assert.equal(options.refresh, true); refreshes++; return { ram: { physicalBytes: 16 * G, availableBytes }, devices: [] } } }
+  const spawn = f.ctx.process.spawn
+  f.ctx.process.spawn = (argv, options) => { spawnedContext = argv[argv.indexOf('-c') + 1]; return spawn(argv, options) }
+  const e = createLlamaCppEngine(f.ctx, { metadata: async () => meta, pollMs: 10 })
+  const request = { modelId: 'tiny', modelPath: join(f.ctx.dataDir, 'model.gguf') }
+  try {
+    await e.install({}, job())
+    const reduced = await e.start(request, job())
+    assert.equal(reduced.state, 'running'); assert.equal(reduced.tuning.resolved.context, 512); assert.equal(spawnedContext, '512')
+    assert.equal(reduced.tuning.warnings[0].code, 'CONTEXT_AUTO_REDUCED'); publicJson(reduced)
+    await e.stop()
+    await assert.rejects(e.start({ ...request, tuning: { context: 4096 } }, job()), error => {
+      assert.equal(error.code, 'LH_MEMORY_BUDGET'); assert.equal(error.status, 409)
+      assert.deepEqual(error.diagnostics, { requiredBytes: 1661657416, availableBytes: 1567663063, suggestedContext: 512 })
+      publicJson(error.diagnostics); return true
+    })
+    assert.equal(f.count.spawns, 1); assert.equal(f.children.size, 0)
+    availableBytes = 2.5 * G
+    const unchanged = await e.start(request, job())
+    assert.equal(unchanged.state, 'running'); assert.equal(unchanged.tuning.resolved.context, 4096); assert.equal(spawnedContext, '4096')
+    assert.deepEqual(unchanged.tuning.warnings, []); assert.equal(refreshes, 3)
+  } finally { await e.close(); await rm(f.ctx.dataDir, { recursive: true, force: true }) }
+})
+
 test('bounded crash restart and cancel in readiness', async () => {
   const f = await fakeContext(), e = createLlamaCppEngine(f.ctx, { metadata: async () => ({}), tune: fakeTuning, pollMs: 5, restartDelayMs: 5, maxRestarts: 1 })
   try {

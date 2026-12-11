@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { ERROR_CODES, JOB_STATES, TERMINAL_JOB_STATES, assertId, assertKeys, fail, publicJson, validateJob, validateEvidence, validateProgress } from './contracts.mjs'
+import { ERROR_CODES, JOB_STATES, TERMINAL_JOB_STATES, LocalHubError, memoryBudgetDiagnostics, assertId, assertKeys, fail, publicJson, validateJob, validateEvidence, validateProgress } from './contracts.mjs'
 
 const terminal = job => TERMINAL_JOB_STATES.includes(job.state)
 const transitions = { queued: ['running', 'cancelled'], running: ['succeeded', 'failed', 'cancelled'] }
@@ -71,10 +71,12 @@ export async function createJobs({ store, events, clock = Date.now, maxJobs = 64
       job.errorCode = aborted ? 'LH_CANCELLED' : ERROR_CODES.includes(error?.code) ? error.code : 'LH_OPERATION_FAILED'
       job.phase = aborted ? 'cancelled' : 'failed'
       delete job.result
+      const diagnostics = !aborted && error instanceof LocalHubError && error.code === 'LH_MEMORY_BUDGET' ? memoryBudgetDiagnostics(error.diagnostics) : null
+      if (diagnostics) job.diagnostics = diagnostics
     } finally {
       job.updatedAt = timestamp()
       try { await persist() }
-      catch { job.state = 'failed'; job.phase = 'failed'; job.errorCode = 'LH_STORAGE_FAILED'; delete job.result }
+      catch { job.state = 'failed'; job.phase = 'failed'; job.errorCode = 'LH_STORAGE_FAILED'; delete job.result; delete job.diagnostics }
       notify(job)
       controllers.delete(job.id)
     }

@@ -170,7 +170,10 @@ export function createLlamaCppEngine(ctx, { resolveAsset = resolveOfficialAsset,
     try {
       const parsed = req.metadata ?? await metadata(req.modelPath, { signal: job.signal })
       const profile = await tune(parsed, ctx, { ...req.tuning, modelPath: req.modelPath, mmproj: req.mmproj, token, port: reservation.port }, installed.build)
-      if (profile.refused) throw problem('LH_NOT_SUPPORTED')
+      if (profile.refused) {
+        if (profile.reason === 'MEMORY_BUDGET') throw new LocalHubError('LH_MEMORY_BUDGET', 409, profile.diagnostics)
+        throw problem('LH_NOT_SUPPORTED')
+      }
       const argv = [executable, ...profile.argv, '--metrics', '--no-webui']
       const temp = join(root, 'data', 'tmp'); await mkdir(temp, { recursive: true, mode: 0o700 })
       job.signal.throwIfAborted(); state = 'starting'; intentionalStop = false; sessionEpoch = ++epoch

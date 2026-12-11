@@ -10,7 +10,7 @@ export const ERROR_CODES = Object.freeze([
   'LH_INVALID_INPUT', 'LH_UNAUTHORIZED', 'LH_FORBIDDEN', 'LH_NOT_FOUND', 'LH_METHOD_NOT_ALLOWED',
   'LH_BODY_TOO_LARGE', 'LH_UNSUPPORTED_MEDIA_TYPE', 'LH_DUPLICATE_ID', 'LH_INVALID_MODULE',
   'LH_INVALID_TRANSITION', 'LH_BUSY', 'LH_CLOSED', 'LH_CANCELLED', 'LH_INTERRUPTED',
-  'LH_NOT_READY', 'LH_NOT_SUPPORTED', 'LH_OPERATION_FAILED', 'LH_STORAGE_FAILED',
+  'LH_NOT_READY', 'LH_NOT_SUPPORTED', 'LH_MEMORY_BUDGET', 'LH_OPERATION_FAILED', 'LH_STORAGE_FAILED',
   'LH_STORAGE_UNSAFE', 'LH_PUBLIC_DATA_UNSAFE', 'LH_REPLAY_EXPIRED', 'LH_RATE_LIMITED', 'LH_UNSUPPORTED_7Z',
 ])
 
@@ -32,7 +32,7 @@ export const ERROR_CODES = Object.freeze([
  * @property {(cursor?:string) => object|Promise<object>} logTail
  * @property {() => Promise<void>} close Idempotent; module close must close its engines.
  */
-/** @typedef {{id:string,kind:string,state:'queued'|'running'|'succeeded'|'failed'|'cancelled',phase:string,progress:{done:number,total:number|null,unit:string}|null,errorCode?:string,createdAt:string,updatedAt:string,evidence?:Evidence,logs?:{at:string,code:string}[],result?:object}} Job */
+/** @typedef {{id:string,kind:string,state:'queued'|'running'|'succeeded'|'failed'|'cancelled',phase:string,progress:{done:number,total:number|null,unit:string}|null,errorCode?:string,diagnostics?:{requiredBytes:number,availableBytes:number,suggestedContext:number|null},createdAt:string,updatedAt:string,evidence?:Evidence,logs?:{at:string,code:string}[],result?:object}} Job */
 /** @typedef {{id:string, signal:AbortSignal, update:(patch:object)=>void, log:(code:string)=>void, evidence:(evidence:Evidence)=>void}} JobContext */
 /** @typedef {{id:string,state:'hidden'|'experimental'|'available',evidence:Evidence,engineId?:string,modelId?:string}} Capability */
 /** @typedef {{id:string,family:string,params:number,activeParams?:number,files:{name:string,size:number,sha256:string,url:string[]}[],quant:string,minVramGB:number|null,minRamGB:number|null,ctxMax:number|null,mmproj?:string,license:{code:string,weights:string,commercialOk:boolean|null},capabilities:string[],tiers:string[],auxiliaryParams?:{name:string,params:number}[],evidence?:Evidence}} ModelEntry */
@@ -64,12 +64,22 @@ export const ERROR_CODES = Object.freeze([
  * @property {() => number} clock Milliseconds since epoch.
  */
 
+/** Fixed numeric projection: never attach a private plan, argv or raw error. */
+export function memoryBudgetDiagnostics(value) {
+  if (!value || ![value.requiredBytes, value.availableBytes].every(n => typeof n === 'number' && Number.isFinite(n) && n >= 0)
+    || !(value.suggestedContext === null || Number.isSafeInteger(value.suggestedContext) && value.suggestedContext >= 128 && value.suggestedContext <= 2 ** 24)) return null
+  return { requiredBytes: value.requiredBytes, availableBytes: value.availableBytes, suggestedContext: value.suggestedContext }
+}
 export class LocalHubError extends Error {
-  constructor(code = 'LH_OPERATION_FAILED', status = 400) {
+  constructor(code = 'LH_OPERATION_FAILED', status = 400, diagnostics) {
     super(ERROR_CODES.includes(code) ? code : 'LH_OPERATION_FAILED')
     this.name = 'LocalHubError'
     this.code = this.message
     this.status = status
+    if (this.code === 'LH_MEMORY_BUDGET') {
+      const value = memoryBudgetDiagnostics(diagnostics)
+      if (value) this.diagnostics = value
+    }
   }
 }
 export function fail(code, status) { throw new LocalHubError(code, status) }
@@ -121,10 +131,14 @@ export function validateProgress(value) {
   return { ...value }
 }
 export function validateJob(value) {
-  assertKeys(value, ['id', 'kind', 'state', 'phase', 'progress', 'errorCode', 'createdAt', 'updatedAt', 'evidence', 'logs', 'result'])
+  assertKeys(value, ['id', 'kind', 'state', 'phase', 'progress', 'errorCode', 'diagnostics', 'createdAt', 'updatedAt', 'evidence', 'logs', 'result'])
   assertId(value.id); assertId(value.kind); assertId(value.phase)
   if (!JOB_STATES.includes(value.state) || ![value.createdAt, value.updatedAt].every(at => typeof at === 'string' && Number.isFinite(Date.parse(at))) || value.errorCode !== undefined && !ERROR_CODES.includes(value.errorCode)) fail('LH_INVALID_INPUT')
   validateProgress(value.progress)
+  if (value.diagnostics !== undefined) {
+    assertKeys(value.diagnostics, ['requiredBytes', 'availableBytes', 'suggestedContext'])
+    if (value.errorCode !== 'LH_MEMORY_BUDGET' || !memoryBudgetDiagnostics(value.diagnostics)) fail('LH_INVALID_INPUT')
+  }
   if (value.evidence) validateEvidence(value.evidence)
   if (value.logs !== undefined) {
     if (!Array.isArray(value.logs) || value.logs.length > 100) fail('LH_INVALID_INPUT')

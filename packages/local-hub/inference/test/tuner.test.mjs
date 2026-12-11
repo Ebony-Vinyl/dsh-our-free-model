@@ -5,6 +5,7 @@ const G = 1024 ** 3
 const M = 1024 ** 2
 const model = (bytes = 4 * G, moe = false) => ({ architecture: 'llama', n_layers: 32, n_experts: moe ? 8 : 0, expert_used_count: moe ? 2 : 0, n_ctx_train: 32768, embedding_length: 4096, n_head: 32, n_head_kv: 8, tensors: Array.from({ length: 32 }, (_, i) => ({ name: `blk.${i}.${moe ? 'ffn_up_exps' : 'attn_q'}.weight`, size: bytes / 32 })) })
 const smallModel = () => ({ ...model(105 * M), embedding_length: 576, n_head: 9, n_head_kv: 3 })
+const loadedPcModel = () => ({ ...smallModel(), tensors: model(201 * M).tensors })
 const hardware = (vram = [], unified = false) => ({ ram: { physicalBytes: 96 * G, availableBytes: 80 * G }, devices: vram.map((n, i) => ({ id: `g${i}`, name: 'GPU', backendCandidates: [unified ? 'metal' : 'cuda'], dedicatedBytes: n * G, freeBytes: n * G, budgetBytes: n * G, unified })) })
 
 for (const size of [8, 12, 16, 24]) test(`golden ${size}GB: full offload and explicit safe server flags`, () => {
@@ -66,8 +67,57 @@ test('700MB available refuses even the small model with explicit memory diagnost
   const h = hardware(); h.ram = { physicalBytes: 16 * G, availableBytes: 700 * M }
   const p = planLlamaServer(smallModel(), h)
   assert.equal(p.refused, true); assert.equal(p.reason, 'MEMORY_BUDGET'); assert.deepEqual(p.argv, [])
-  assert.deepEqual(p.estimates.memoryBudget, { physicalBytes: 16 * G, availableBytes: 700 * M, limitBytes: null, reserveWantedBytes: 2 * G, reserveBytes: 512 * M, hostBudgetBytes: 188 * M, gpuBudgetBytes: 0, modelBytes: 105 * M, minimumContext: 128 })
+  const diagnostics = { requiredBytes: (105 + 512 + 256 + 512) * M + Math.ceil(128 * 32 * 3 * 256 * 1.08), availableBytes: 700 * M, suggestedContext: null }
+  assert.deepEqual(p.estimates.memoryBudget, { physicalBytes: 16 * G, availableBytes: 700 * M, limitBytes: null, reserveWantedBytes: 2 * G, reserveBytes: 512 * M, hostBudgetBytes: 188 * M, gpuBudgetBytes: 0, modelBytes: 105 * M, minimumContext: 128, ...diagnostics })
+  assert.deepEqual(p.diagnostics, diagnostics)
   assert.match(p.explanation.join(' '), /minimum context.*memory budget/)
+})
+test('1.46GiB available auto-fits default context to 512 and preserves explicit 4096 as a refusal', () => {
+  const h = hardware(); h.ram = { physicalBytes: 16 * G, availableBytes: Math.floor(1.46 * G) }
+  const p = planLlamaServer(loadedPcModel(), h, { context: undefined })
+  assert.equal(p.refused, false); assert.equal(p.resolved.context, 512); assert.equal(p.resolved.requestedContext, 4096)
+  assert.equal(p.argv[p.argv.indexOf('-c') + 1], '512')
+  assert.deepEqual(p.warnings, [{ code: 'CONTEXT_AUTO_REDUCED', requestedContext: 4096, context: 512, requiredBytes: 1661657416, availableBytes: 1567663063 }])
+  assert.equal(p.estimates.ram + p.estimates.memoryBudget.reserveBytes, 1566530601)
+  assert.ok(p.estimates.ram <= p.estimates.memoryBudget.hostBudgetBytes)
+  const explicit = planLlamaServer(loadedPcModel(), h, { context: 4096 })
+  assert.equal(explicit.refused, true); assert.equal(explicit.reason, 'MEMORY_BUDGET'); assert.deepEqual(explicit.argv, [])
+  assert.deepEqual(explicit.diagnostics, { requiredBytes: 1661657416, availableBytes: 1567663063, suggestedContext: 512 })
+  assert.deepEqual(explicit.warnings, [])
+  assert.equal(planLlamaServer(loadedPcModel(), h, { context: 512 }).resolved.context, 512)
+})
+test('2.5GiB available retains default 4096; 1.2GiB refuses with exact minimum requirements', () => {
+  const h = hardware(); h.ram = { physicalBytes: 16 * G, availableBytes: 2.5 * G }
+  const p = planLlamaServer(loadedPcModel(), h)
+  assert.equal(p.refused, false); assert.equal(p.resolved.context, 4096); assert.deepEqual(p.warnings, [])
+  h.ram.availableBytes = Math.floor(1.2 * G)
+  const low = planLlamaServer(loadedPcModel(), h)
+  assert.equal(low.refused, true); assert.equal(low.reason, 'MEMORY_BUDGET'); assert.deepEqual(low.argv, [])
+  assert.deepEqual(low.diagnostics, { requiredBytes: 1556338443, availableBytes: 1288490188, suggestedContext: null })
+})
+test('auto-fit chooses the largest affordable rung and honors slots and RAM limits', () => {
+  const baseBytes = (201 + 512 + 256 + 512) * M
+  const bytesAt = context => baseBytes + Math.ceil(context * 32 * 3 * 256 * 1.08)
+  for (const context of [4096, 2048, 1024, 512, 256, 128]) {
+    const h = { ram: { physicalBytes: 16 * G, availableBytes: bytesAt(context) }, devices: [] }
+    const p = planLlamaServer(loadedPcModel(), h)
+    assert.equal(p.refused, false); assert.equal(p.resolved.context, context)
+    assert.equal(p.estimates.ram + p.estimates.memoryBudget.reserveBytes, h.ram.availableBytes)
+  }
+  const h = { ram: { physicalBytes: 16 * G, availableBytes: Math.floor(1.46 * G) }, devices: [] }
+  assert.equal(planLlamaServer(loadedPcModel(), h, { parallel: 2 }).resolved.context, 256)
+  h.ram.limitBytes = 1.2 * G
+  const limited = planLlamaServer(loadedPcModel(), h)
+  assert.equal(limited.reason, 'MEMORY_BUDGET'); assert.equal(limited.diagnostics.availableBytes, h.ram.limitBytes)
+  assert.equal(limited.estimates.memoryBudget.availableBytes, h.ram.availableBytes)
+})
+test('GPU-bound refusal compares its required bytes against usable VRAM, not unrelated free host RAM', () => {
+  const h = hardware([8])
+  const p = planLlamaServer(model(), h, { context: 32768, parallel: 2 })
+  assert.equal(p.reason, 'MEMORY_BUDGET'); assert.ok(p.diagnostics.suggestedContext < 32768)
+  assert.ok(p.diagnostics.requiredBytes > p.diagnostics.availableBytes)
+  assert.equal(p.diagnostics.availableBytes, Math.floor(p.estimates.memoryBudget.gpuBudgetBytes))
+  assert.equal(p.estimates.memoryBudget.availableBytes, h.ram.availableBytes)
 })
 test('64GB host with 32GB available keeps the reserve capped at 2GB', () => {
   const h = hardware(); h.ram = { physicalBytes: 64 * G, availableBytes: 32 * G }

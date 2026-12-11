@@ -49,6 +49,7 @@ export function planLlamaServer(meta, hw, intent = {}, build = {}) {
   if (!(kType in kvBytes) || !(vType in kvBytes)) throw codeError('LLM_INVALID_TUNING', 'KV_TYPE')
   if (vType !== 'f16' && fa === 'off' && !build.quantizedVWithoutFlash) return refuse('QUANTIZED_V_REQUIRES_VERIFIED_BACKEND')
   const slots = intent.parallel ?? 1
+  const explicitContext = intent.context !== undefined && intent.context !== null
   const requestedContext = intent.context ?? 4096
   if (!integer(slots, 1, 32) || !integer(requestedContext, 128, 2 ** 24)) throw codeError('LLM_INVALID_TUNING', 'CONTEXT_OR_SLOTS')
   const trainMax = finite(meta.n_ctx_train) && meta.n_ctx_train >= 128 ? meta.n_ctx_train : requestedContext
@@ -87,25 +88,43 @@ export function planLlamaServer(meta, hw, intent = {}, build = {}) {
     const each = budgets.map(b => gpuBudget ? gpu * b / gpuBudget : 0)
     return { gpu, host, each, fits: fits && each.every((n, i) => n <= budgets[i]), offloadedExperts, kv }
   }
-  let chosen = null
-  for (; context >= 128 && !chosen; context = context > 128 ? Math.max(128, Math.floor(context / 2 / 128) * 128) : 0) {
+  const initialContext = context
+  // Probe smaller contexts for retry suggestions, but only defaults may accept them.
+  const contexts = [context, ...[4096, 2048, 1024, 512, 256, 128].filter(n => n < context)]
+  function budgetDiagnostics(result) {
+    const availableBytes = Math.min(available, ram.limitBytes ?? available)
+    if (unified && selected.length) return { requiredBytes: Math.ceil(reserve + result.host + result.gpu), availableBytes: Math.min(availableBytes, reserve + gpuBudget) }
+    if (result.gpu - gpuBudget > Math.max(0, result.host - hostBudget)) return { requiredBytes: Math.ceil(result.gpu), availableBytes: Math.floor(gpuBudget) }
+    return { requiredBytes: Math.ceil(reserve + result.host), availableBytes }
+  }
+  const deficit = result => unified && selected.length
+    ? Math.max(0, result.host + result.gpu - Math.min(hostBudget, gpuBudget))
+    : Math.max(0, result.host - hostBudget) + Math.max(0, result.gpu - gpuBudget)
+  let chosen = null, requestedEstimate = null, minimumEstimate = null
+  for (const candidateContext of contexts) {
+    let closest = null
     const maxLayers = selected.length ? layers : 0
     // Preserve intended context first, then maximize GPU layers; moving experts
     // never changes expert_used_count or the model's weights.
     for (let ngl = maxLayers; ngl >= 0 && !chosen; ngl--) {
       for (const cpuExperts of isMoe && experts.length && ngl ? [0, ...Array.from({ length: layers }, (_, i) => i + 1)] : [0]) {
-        const result = estimate(ngl, cpuExperts, context)
-        if (result.fits) { chosen = { ...result, ngl, cpuExperts, context }; break }
+        const result = estimate(ngl, cpuExperts, candidateContext)
+        if (!closest || deficit(result) < deficit(closest)) closest = result
+        if (result.fits) { chosen = { ...result, ngl, cpuExperts, context: candidateContext }; break }
       }
     }
+    requestedEstimate ??= closest
+    minimumEstimate = closest
     if (chosen) break
   }
-  if (!chosen) {
-    explanation.push('Model weights, runtime overhead and minimum context exceed the available memory budget')
-    return refuse('MEMORY_BUDGET', { ...memoryBudget, minimumContext: 128 })
+  if (!chosen || (explicitContext && chosen.context !== initialContext)) {
+    const diagnostics = { ...budgetDiagnostics(explicitContext ? requestedEstimate : minimumEstimate), suggestedContext: chosen?.context ?? null }
+    explanation.push(chosen ? 'Requested context exceeds the available memory budget; retry with the suggested context' : 'Model weights, runtime overhead and minimum context exceed the available memory budget')
+    return { ...refuse('MEMORY_BUDGET', { ...memoryBudget, minimumContext: 128, requiredBytes: diagnostics.requiredBytes, suggestedContext: diagnostics.suggestedContext }), diagnostics }
   }
   context = chosen.context
-  if (context !== requestedContext) warnings.push('CONTEXT_CLAMPED; original user request retained')
+  if (context < initialContext) warnings.push({ code: 'CONTEXT_AUTO_REDUCED', requestedContext, context, ...budgetDiagnostics(requestedEstimate) })
+  if (initialContext !== requestedContext) warnings.push('CONTEXT_CLAMPED; original user request retained')
   if (intent.mlock && chosen.host > hostBudget * 0.6) return refuse('MLOCK_WOULD_PRESSURE_FOREGROUND_MEMORY')
   const argv = ['-m', intent.modelPath ?? '', '-ngl', String(chosen.ngl), '-c', String(context * slots), '-b', String(batch), '-ub', String(ubatch), '-fa', fa, '-ctk', kType, '-ctv', vType, '--parallel', String(slots)]
   if (selected.length > 1 && chosen.ngl) argv.push('--split-mode', 'layer', '--tensor-split', budgets.map(n => (n / gpuBudget).toFixed(6)).join(','))
