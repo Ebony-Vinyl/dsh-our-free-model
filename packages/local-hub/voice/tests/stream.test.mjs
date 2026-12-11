@@ -91,3 +91,33 @@ test('single-worker provider is scheduled without overlapping prefetch', async (
   for await (const _bytes of stream.frames) {}
   assert.equal(peak, 1); scheduler.close()
 })
+
+test('late cancellation of old stream cannot abort replacement', async () => {
+  const scheduler = createSpeechScheduler()
+  const provider = { async *synthesize() { yield pcm() } }
+  const old = scheduler.start({ sessionId: 'same', input: 'Old.', provider })
+  await old.frames.next()
+  const fresh = scheduler.start({ sessionId: 'same', input: 'Fresh.', provider })
+  old.cancel()
+  const frames = []
+  for await (const bytes of fresh.frames) frames.push(decodeFrame(bytes))
+  assert.equal(fresh.metrics.cancelled, false)
+  assert.equal(frames.at(-1).flags, FRAME.END)
+  await old.frames.return(); scheduler.close()
+})
+
+test('pre-aborted start does not allocate or replace a live session', async () => {
+  const scheduler = createSpeechScheduler({ maxSessions: 1 })
+  const provider = { async *synthesize() { yield pcm() } }
+  const live = scheduler.start({ sessionId: 'live', input: 'Ready.', provider })
+  const controller = new AbortController(); controller.abort(new Error('already_cancelled'))
+  assert.throws(() => scheduler.start({ sessionId: 'live', input: 'Replacement.', provider, signal: controller.signal }), /already_cancelled/)
+  const frames = []
+  for await (const bytes of live.frames) frames.push(decodeFrame(bytes))
+  assert.equal(live.metrics.cancelled, false)
+  assert.equal(frames.at(-1).flags, FRAME.END)
+  assert.throws(() => scheduler.start({ sessionId: 'other', input: 'Cancelled.', provider, signal: controller.signal }), /already_cancelled/)
+  const fresh = scheduler.start({ sessionId: 'other', input: 'Next.', provider })
+  for await (const _bytes of fresh.frames) {}
+  scheduler.close()
+})

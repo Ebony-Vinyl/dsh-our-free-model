@@ -74,7 +74,7 @@ export function createSpeechScheduler({ clock = () => performance.now(), prefetc
     cancel,
     cancelProfile(profileId) { for (const [key, value] of sessions) if (value.profileId === profileId) cancel(key) },
     start({ sessionId, profileId = null, input, language = 'en-US', provider, request = {}, signal }) {
-      id(sessionId); text(input, 16000)
+      aborted(signal); id(sessionId); text(input, 16000)
       if (!provider?.synthesize) fail('LH_NOT_READY', 503)
       if (!sessions.has(sessionId) && sessions.size >= maxSessions) fail('LH_BUSY', 429)
       cancel(sessionId)
@@ -200,6 +200,7 @@ export async function writePcmStream(res, stream, { signal } = {}) {
   } catch (error) { stream.cancel(); res.destroy(); throw error }
   finally { res.off('close', disconnect) }
 }
+
 
 
 
