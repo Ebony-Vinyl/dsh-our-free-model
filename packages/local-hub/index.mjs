@@ -33,6 +33,7 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
       providers: ports.providers ?? null,
       get voice() { return deferredPort(ports.voice) }, get vision() { return deferredPort(ports.vision) },
       get agents() { return deferredPort(ports.agents) }, get mcp() { return deferredPort(ports.mcp) },
+      connectors: ports.connectors ?? null,
       modelLocations: ports.modelLocations ?? Object.freeze({ snapshot: () => ({ changeSupported: false, userSelected: false }), choose: async () => fail('LH_NOT_READY', 503) }),
       gateway: ports.gateway ?? null,
     })

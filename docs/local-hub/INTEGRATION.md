@@ -36,6 +36,13 @@ branch, exact SHA, worktree, changed files, factory names, routes/allowlists,
 commands/results, evidence locations, SOURCE/BUILT/TESTED/INTEGRATED/VERIFIED-REAL
 per feature, pending shared-file proposals, dependency/network-host lists and risks.
 
+B6 connectors are explicitly registered after audit at ad743387. The optional
+host-only `ports.connectors` supplies credential/key leases and chat/media ports;
+until those are composed, start returns LH_NOT_READY. Constructor/status performs
+no external network or credential discovery. QQ remains experimental and its
+read model reports realAccount:NOT_RUN. Simulator/test/type-only files are excluded
+from runtime packaging.
+
 Integration uses `feat/local-hub-integration` in B0's worktree. Start it at
 `feat/local-hub-base`, merge B0 then each authorized feature branch using
 `git merge --no-ff`. Orchestrator audits merged diffs before merged code executes.

@@ -3,6 +3,9 @@
 The active integration is local branch `feat/local-hub-integration`, created from
 `feat/local-hub-base` at `301e1033`. B0 platform/standalone checkpoint `cc557e1c`
 is merged with --no-ff at `1238a390`.
+B6 QQ connectors audited head `ad743387` is merged with --no-ff at `00da1ca5`;
+33 connector tests, 15 platform tests, registry and 2 standalone checks passed.
+QQ remains experimental with realAccount:NOT_RUN.
 
 Authoritative per-delivery approvals, exact head/merge SHAs, conflict decisions,
 commands and evidence are recorded outside Git at

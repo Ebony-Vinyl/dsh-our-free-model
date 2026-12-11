@@ -95,7 +95,7 @@ export function localHubSourceFiles(root = repositoryRoot) {
   const files = []
   function collect(relative) {
     for (const entry of fs.readdirSync(path.join(root, relative), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
-      if (['tests', 'fixtures', 'node_modules'].includes(entry.name)) continue
+      if (['test', 'tests', 'fixtures', 'simulator', 'node_modules'].includes(entry.name) || /(?:\.test\.mjs|\.d\.ts)$/.test(entry.name)) continue
       const next = `${relative}/${entry.name}`
       if (entry.isSymbolicLink()) throw new Error('Local Hub packaging rejects symbolic links')
       if (entry.isDirectory()) collect(next)
