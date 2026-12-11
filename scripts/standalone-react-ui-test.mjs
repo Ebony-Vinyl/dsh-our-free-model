@@ -73,7 +73,10 @@ try {
     if (endpoint === '/eac/status') return answer({ available: true, authorized: false, local: false, login: '' })
     if (endpoint === '/eac/pool') return answer({ inflight: 0, pool: 100, active24h: 0 })
     if (endpoint === '/channels/rpc') {
-      const value = body.method === 'provider.status' ? { statuses: Object.fromEntries(body.payload.providers.map(id => [id, { accounts: { total: 0, enabled: 0 } }])) }
+      const value = body.method === 'provider.status' ? { statuses: Object.fromEntries(body.payload.providers.map(id => [id,
+        id === 'zcode' ? { accounts: { total: 1, enabled: 1 }, models: { total: 13, disabled: 0 } } : { accounts: { total: 0, enabled: 0 } },
+      ])) }
+        : body.method === 'credits.balances' && body.payload.provider === 'zcode' ? { accounts: [{ accountId: 'fixture-zcode', balance: { total: 123000 } }] }
         : body.method === 'usage.autoCheckin' ? { autoCheckin: { enabled: false } }
           : body.method === 'usage.tokenLedger' ? { entries: [] } : {}
       return answer({ ok: true, value })
@@ -147,6 +150,24 @@ try {
   await page.getByRole('button', { name: '轮换密钥', exact: true }).click()
   await page.waitForFunction(() => document.getElementById('connection-key').value === 'ofm-ui-rotated-key')
   await nav('EAC router'); await page.getByLabel('搜索渠道').waitFor()
+  const zcode = page.locator('.channel-directory-row').filter({ has: page.getByRole('heading', { name: 'ZCode', exact: true }) })
+  const viewport = page.viewportSize()
+  await page.setViewportSize({ width: 320, height: 740 })
+  await zcode.getByRole('button', { name: '管理', exact: true }).click()
+  const zcodeCard = page.locator('.ofm_chan[data-channel="zcode"]')
+  const balance = zcodeCard.locator('.ofm_credittotal')
+  const showFullBalance = zcodeCard.getByRole('button', { name: '显示完整余额', exact: true })
+  for (const amount of ['123K', '123,000']) {
+    await balance.getByText(amount, { exact: true }).waitFor()
+    const [reading, button] = await Promise.all([balance.boundingBox(), showFullBalance.boundingBox()])
+    assert.ok(reading && button && button.x >= reading.x + reading.width - 1
+      && Math.abs(reading.y + reading.height / 2 - button.y - button.height / 2) <= 2,
+    `#1190: ${amount} 和显示完整余额按钮在窄幅下应保持同行`)
+    if (amount === '123K') await showFullBalance.click()
+  }
+  await page.getByRole('button', { name: '返回全部渠道', exact: true }).click()
+  await page.setViewportSize(viewport)
+  console.log('react UI: #1190 ZCode 完整余额按钮在窄幅下紧跟数值')
   await page.getByRole('tab', { name: '请求日志', exact: true }).click()
   // 等待轮询真实执行；刷新不应重置渠道子页。
   const previousReads = summaryReads
