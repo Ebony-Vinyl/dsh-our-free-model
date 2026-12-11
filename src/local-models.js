@@ -11,6 +11,16 @@ const defaults = {
   llamacpp: 'http://127.0.0.1:8080/v1',
 }
 const providerIds = Object.keys(defaults)
+// Config-scoped, host-only Local Hub binding. JSON/structuredClone cannot carry
+// connections or temporary credentials into settings or management DTOs.
+const hostLocalBindings = new WeakMap()
+export function attachHostLocalProvider(config, binding) {
+  if (!config || typeof config !== 'object' || !binding || typeof binding.withConnection !== 'function'
+    || typeof binding.credential !== 'string' || binding.credential.length < 32 || !Array.isArray(binding.catalog)) throw new TypeError('invalid host local provider')
+  hostLocalBindings.set(config, binding)
+  return config
+}
+export function hostLocalProvider(config) { return config && typeof config === 'object' ? hostLocalBindings.get(config) ?? null : null }
 const maxModels = 300
 const maxJsonBytes = 4 * 1024 * 1024
 const requestMs = 3000

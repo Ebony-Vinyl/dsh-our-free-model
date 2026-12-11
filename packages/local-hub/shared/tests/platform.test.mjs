@@ -1,0 +1,297 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import os from 'node:os'
+import http from 'node:http'
+import { once } from 'node:events'
+import { createLocalHub } from '../../index.mjs'
+import { createEvents } from '../../events.mjs'
+import { createJobs } from '../../jobs.mjs'
+import { createRegistry } from '../../registry.mjs'
+import { openHubStore } from '../../store.mjs'
+import { createGateway } from '../../gateway.mjs'
+import { validateCapability, validateModelEntry, publicJson } from '../../contracts.mjs'
+import { buildAggregateCatalog, postAggregateStreamed } from '../../../../src/aggregate.js'
+import { createHostPorts } from '../host-ports.mjs'
+import { createArchive } from '../archive.mjs'
+import { createNvidiaAudioPort } from '../providers.mjs'
+import { crc32 } from 'node:zlib'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+
+const memoryStore = () => {
+  const values = new Map()
+  return { dataDir: '/hub-test', read: async (area, name, fallback) => structuredClone(values.get(area + '/' + name) ?? fallback), write: async (area, name, value) => { values.set(area + '/' + name, structuredClone(value)) }, close: async () => {} }
+}
+function fakeEngine(overrides = {}) {
+  let closed = 0
+  return {
+    describe: () => ({ id: 'fake-engine', kinds: ['llm'], displayName: 'Synthetic engine', codeLicense: 'MIT', platforms: [], distribution: 'external' }),
+    status: () => ({ state: 'running', port: 12345, token: 'private-token-never-a-dto' }),
+    install: async () => {}, verify: async () => {}, start: async () => {}, stop: async () => {}, health: async () => ({ ready: true }), models: () => [],
+    withConnection: async fn => fn({ baseUrl: 'http://127.0.0.1:12345/v1', headers: { authorization: 'Bearer fake-private-engine-credential' } }),
+    logTail: () => [], close: async () => { closed++ }, closed: () => closed, ...overrides,
+  }
+}
+const moduleOf = (overrides = {}) => ({ id: 'fake-module', routes: [], engines: [], capabilities: [], snapshot: () => ({ experimental: true }), close: async () => {}, ...overrides })
+async function fixtureServer(handler) {
+  const server = http.createServer(handler)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return { server, base: `http://127.0.0.1:${server.address().port}`, close: async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) } }
+}
+
+test('capabilities require real evidence and model file/auxiliary metadata is separate', () => {
+  assert.throws(() => validateCapability({ id: 'chat', state: 'available', evidence: { level: 'TESTED' } }), { code: 'LH_INVALID_INPUT' })
+  assert.equal(validateCapability({ id: 'chat', state: 'available', evidence: { level: 'VERIFIED-REAL', ref: 'real/chat.json', at: '2026-12-12T00:00:00Z' } }).state, 'available')
+  const model = { id: 'tiny', family: 'synthetic', params: 1, auxiliaryParams: [{ name: 'mtp', params: 2 }], files: [{ name: 'tiny.gguf', size: 1, sha256: 'a'.repeat(64), url: ['https://hf-mirror.com/fixture/tiny.gguf'] }], quant: 'Q4', minVramGB: null, minRamGB: null, ctxMax: null, license: { code: 'MIT', weights: 'MIT', commercialOk: true }, capabilities: ['chat'], tiers: [] }
+  assert.equal(validateModelEntry(model).auxiliaryParams[0].params, 2)
+  assert.throws(() => publicJson({ headers: { authorization: 'private' } }), { code: 'LH_PUBLIC_DATA_UNSAFE' })
+})
+
+test('registry rejects duplicate module/engine/capability/route ids and closes failed boot', async () => {
+  for (const pair of [
+    [moduleOf(), moduleOf()],
+    [moduleOf({ engines: [fakeEngine()] }), moduleOf({ id: 'other', engines: [fakeEngine()] })],
+    [moduleOf({ capabilities: [{ id: 'chat', state: 'experimental', evidence: { level: 'SOURCE' } }] }), moduleOf({ id: 'other', capabilities: [{ id: 'chat', state: 'experimental', evidence: { level: 'SOURCE' } }] })],
+    [moduleOf({ routes: [{ method: 'GET', path: '/fake/:id', handle() {} }] }), moduleOf({ id: 'other', routes: [{ method: 'GET', path: '/fake/special', handle() {} }] })],
+  ]) {
+    let closes = 0
+    const factories = pair.map(value => async () => ({ ...value, close: () => { closes++ } }))
+    await assert.rejects(createRegistry({}, { factories }), { code: 'LH_DUPLICATE_ID' })
+    assert.equal(closes, 2)
+  }
+})
+
+test('jobs cancel pending and running operations, bound logs and persist terminal summaries', async () => {
+  const store = memoryStore(), events = createEvents()
+  const jobs = await createJobs({ store, events, logLimit: 3 })
+  const pending = jobs.run({ kind: 'install' }, async () => assert.fail('cancelled queued job ran'))
+  jobs.cancel(pending.id)
+  assert.equal((await jobs.wait(pending.id)).state, 'cancelled')
+  let ready
+  const started = new Promise(resolve => { ready = resolve })
+  const running = jobs.run({ kind: 'download' }, async job => {
+    for (let index = 0; index < 8; index++) job.log('FIXTURE_PROGRESS')
+    job.update({ phase: 'transfer', progress: { done: 1, total: 2, unit: 'bytes' } })
+    ready()
+    await new Promise(resolve => job.signal.addEventListener('abort', resolve, { once: true }))
+    return { shouldNeverSucceed: true }
+  })
+  await started
+  assert.equal(jobs.cancel(running.id).state, 'running')
+  const terminal = await jobs.wait(running.id)
+  assert.equal(terminal.state, 'cancelled')
+  assert.equal(terminal.logs.length, 3)
+  assert.equal(terminal.result, undefined)
+  const success = jobs.run({ kind: 'verify' }, async () => ({ hashVerified: true }))
+  assert.equal((await jobs.wait(success.id)).state, 'succeeded')
+  await jobs.close()
+  const reopened = await createJobs({ store })
+  assert.equal(reopened.get(success.id).result.hashVerified, true)
+  assert.equal(reopened.get(running.id).errorCode, 'LH_CANCELLED')
+  await reopened.close()
+  events.close()
+})
+
+test('persisted unfinished jobs recover as interrupted and storage failure never reports success', async () => {
+  const store = memoryStore()
+  await store.write('jobs', 'history.json', { schemaVersion: 1, jobs: [{ id: 'old', kind: 'install', state: 'running', phase: 'verify', progress: null, createdAt: '2026-12-12T00:00:00Z', updatedAt: '2026-12-12T00:00:00Z', logs: [] }] })
+  const jobs = await createJobs({ store })
+  assert.equal(jobs.get('old').errorCode, 'LH_INTERRUPTED')
+  await jobs.close()
+  const failing = await createJobs({ store: { ...memoryStore(), write: async () => { throw new Error('private-upstream-error') } } })
+  const job = failing.run({ kind: 'verify' }, async () => assert.fail('work ran before persistence'))
+  assert.equal((await failing.wait(job.id)).errorCode, 'LH_STORAGE_FAILED')
+  await failing.close()
+})
+
+test('SSE replay is bounded, rejects unknown cursors and closes active streams', async () => {
+  const events = createEvents({ capacity: 2, bootId: 'test-boot' })
+  const first = events.publish('job.updated', { id: 'one' })
+  events.publish('job.updated', { id: 'two' })
+  events.publish('job.updated', { id: 'three' })
+  assert.deepEqual(events.replay(first.id).map(row => row.data.id), ['two', 'three'])
+  assert.throws(() => events.replay('other-boot:1'), { code: 'LH_REPLAY_EXPIRED' })
+  events.publish('job.updated', { id: 'four' })
+  assert.throws(() => events.replay(first.id), { code: 'LH_REPLAY_EXPIRED' })
+  const server = await fixtureServer((req, res) => events.serve(req, res, { afterId: 'test-boot:3' }))
+  try {
+    const response = await fetch(server.base)
+    const reader = response.body.getReader()
+    const { value } = await reader.read()
+    assert.match(Buffer.from(value).toString(), /event: job.updated/)
+    assert.match(Buffer.from(value).toString(), /four/)
+    events.close()
+    await reader.cancel()
+  } finally { events.close(); await server.close() }
+})
+
+test('hub HTTP fence rejects absent/basic sessions and validates JSON/body allowlists', async () => {
+  const engine = fakeEngine()
+  const hub = await createLocalHub({ store: memoryStore(), factories: [async () => moduleOf({ engines: [engine], routes: [{ method: 'POST', path: '/fake/install', bodyKeys: ['name'], maxBodyBytes: 32, handle: ({ body, ctx }) => ({ job: ctx.jobs.run({ kind: 'install' }, async () => ({ name: body.name })) }) }] })] })
+  const server = await fixtureServer((req, res) => hub.handleRequest(req, res, { authenticated: req.headers['x-fixture-session'] !== undefined, privileged: req.headers['x-fixture-session'] === 'owner' }))
+  const call = (path, options) => fetch(server.base + '/api/management/local-hub' + path, options)
+  try {
+    assert.equal((await call('/status')).status, 401)
+    assert.equal((await call('/status', { headers: { 'x-fixture-session': 'basic' } })).status, 403)
+    const headers = { 'x-fixture-session': 'owner', 'content-type': 'application/json', 'x-ofm-lang': 'en' }
+    const response = await call('/status', { headers })
+    const status = await response.json()
+    assert.equal(status.engines[0].status.state, 'running')
+    assert.doesNotMatch(JSON.stringify(status), /private-token|12345|127\.0\.0\.1|"token"/)
+    const invalid = await call('/fake/install', { method: 'POST', headers, body: '{"name":"a","extra":1}' })
+    assert.equal(invalid.status, 400)
+    assert.equal((await invalid.json()).error.code, 'LH_INVALID_INPUT')
+    assert.equal((await call('/fake/install', { method: 'POST', headers, body: JSON.stringify({ name: 'x'.repeat(100) }) })).status, 413)
+    const installed = await (await call('/fake/install', { method: 'POST', headers, body: '{"name":"test"}' })).json()
+    assert.equal((await hub.ctx.jobs.wait(installed.job.id)).state, 'succeeded')
+    assert.equal((await call('/events?after=wrong', { headers })).status, 409)
+    assert.equal((await call('/status', { method: 'POST', headers, body: '{}' })).status, 405)
+  } finally { await hub.close(); await server.close() }
+  assert.equal(engine.closed(), 0) // Module owns engine cleanup; see next test.
+})
+
+test('hub close aborts work, closes module engines once and rejects new jobs', async () => {
+  const engine = fakeEngine()
+  const hub = await createLocalHub({ store: memoryStore(), factories: [async () => moduleOf({ engines: [engine], close: () => engine.close() })] })
+  const job = hub.ctx.jobs.run({ kind: 'start' }, async context => { await new Promise(resolve => context.signal.addEventListener('abort', resolve, { once: true })) })
+  await hub.close(); await hub.close()
+  assert.equal(hub.ctx.jobs.get(job.id).state, 'cancelled')
+  assert.equal(engine.closed(), 1)
+  assert.throws(() => hub.ctx.jobs.run({ kind: 'start' }, async () => {}), { code: 'LH_CLOSED' })
+})
+
+test('private provider publishes models through aggregate and uses authenticated direct engine transport', async () => {
+  let requestAuth, outboundModel
+  const engineServer = await fixtureServer(async (req, res) => {
+    requestAuth = req.headers.authorization
+    let body = ''
+    for await (const chunk of req) body += chunk
+    outboundModel = JSON.parse(body).model
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'synthetic answer' }, finish_reason: 'stop' }] }))
+  })
+  let settingsValue = { aggregate: { enabled: true, providers: {} } }
+  const settings = { get: () => settingsValue, update: patch => { settingsValue = { ...settingsValue, ...patch } } }
+  const gateway = createGateway({ settings })
+  const engine = fakeEngine({ withConnection: fn => fn({ baseUrl: engineServer.base + '/v1', headers: { authorization: 'Bearer synthetic-engine-secret-at-least-32-chars' } }) })
+  gateway.bindRegistry({ engine: () => engine })
+  try {
+    gateway.register({ engineId: 'fake-engine', models: [{ id: 'tiny', modelId: 'real/tiny', displayName: 'Tiny synthetic', vision: false }] })
+    const config = gateway.runtimeSettings.get().aggregate
+    assert.equal(buildAggregateCatalog(config)[0].id, 'ofm_local/tiny')
+    assert.equal(buildAggregateCatalog(config)[0].c10Local, true)
+    assert.doesNotMatch(JSON.stringify({ stored: settingsValue, view: gateway.runtimeSettings.get(), dto: gateway.snapshot() }), /127\.0\.0\.1|synthetic-engine-secret|"apiKey"/)
+    const frames = []
+    await postAggregateStreamed({ config, providerId: 'ofm_local', modelId: 'tiny', body: { messages: [{ role: 'user', content: 'hello' }] }, onData: frame => frames.push(frame) })
+    assert.match(requestAuth, /^Bearer synthetic-engine-secret/)
+    assert.equal(outboundModel, 'real/tiny')
+    assert.match(frames.join(''), /synthetic answer/)
+    assert.equal(buildAggregateCatalog({ enabled: true, providers: { ofm_local: { enabled: true, apiKey: 'forged', baseUrl: engineServer.base + '/v1', models: ['forged'] } } }).length, 0)
+    gateway.close()
+    assert.equal(buildAggregateCatalog(gateway.runtimeSettings.get().aggregate).length, 0)
+  } finally { gateway.close(); await engineServer.close() }
+})
+
+test('private store persists atomic summaries and prevents traversal and parallel owners', async () => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-store-'))
+  // Dedicated synthetic directory; ACL protection itself is covered by the
+  // existing helpers suite. Avoid repeating slow Windows ACL subprocesses here.
+  const protect = async value => { await fs.mkdir(value, { recursive: true, mode: 0o700 }); return value }
+  let store
+  try {
+    store = await openHubStore({ dataDir: temp, protect })
+    await store.write('jobs', 'history.json', { schemaVersion: 1, jobs: [] })
+    assert.deepEqual(await store.read('jobs', 'history.json'), { schemaVersion: 1, jobs: [] })
+    assert.throws(() => store.write('jobs', '../escape.json', {}), { code: 'LH_INVALID_INPUT' })
+    await assert.rejects(openHubStore({ dataDir: temp, protect }))
+    await store.close()
+    const reopened = await openHubStore({ dataDir: temp, protect })
+    assert.equal((await reopened.read('jobs', 'history.json')).schemaVersion, 1)
+    await reopened.close()
+  } finally { await store?.close(); await fs.rm(temp, { recursive: true, force: true }) }
+})
+
+test('host ports reserve/release loopback and reject untrusted transport/executable', async () => {
+  const ports = createHostPorts({ dataDir: os.tmpdir() })
+  const lease = await ports.process.reservePort()
+  assert.equal(typeof lease.port, 'number')
+  await lease.release(); await lease.release()
+  await assert.rejects(ports.network.loopbackFetch('https://example.com/'), { code: 'LH_INVALID_INPUT' })
+  await assert.rejects(ports.process.spawn(['relative.exe'], {}), { code: 'LH_INVALID_INPUT' })
+  await ports.process.close()
+})
+
+function tarFile(name, bytes, type = '0') {
+  const header = Buffer.alloc(512)
+  header.write(name, 0, 100)
+  header.write('0000600\0', 100); header.write('0000000\0', 108); header.write('0000000\0', 116)
+  header.write(bytes.length.toString(8).padStart(11, '0') + '\0', 124)
+  header.fill(32, 148, 156); header.write(type, 156); header.write('ustar\0', 257)
+  const sum = header.reduce((total, byte) => total + byte, 0)
+  header.write(sum.toString(8).padStart(6, '0') + '\0 ', 148)
+  return Buffer.concat([header, bytes, Buffer.alloc((512 - bytes.length % 512) % 512), Buffer.alloc(1024)])
+}
+function zipFile(name, bytes, mode = 0x81a4) {
+  const names = Buffer.from(name), local = Buffer.alloc(30), central = Buffer.alloc(46), end = Buffer.alloc(22)
+  local.writeUInt32LE(0x04034b50); local.writeUInt16LE(20, 4); local.writeUInt32LE(crc32(bytes), 14); local.writeUInt32LE(bytes.length, 18); local.writeUInt32LE(bytes.length, 22); local.writeUInt16LE(names.length, 26)
+  central.writeUInt32LE(0x02014b50); central.writeUInt16LE(0x314, 4); central.writeUInt16LE(20, 6); central.writeUInt32LE(crc32(bytes), 16); central.writeUInt32LE(bytes.length, 20); central.writeUInt32LE(bytes.length, 24); central.writeUInt16LE(names.length, 28); central.writeUInt32LE((mode << 16) >>> 0, 38)
+  end.writeUInt32LE(0x06054b50); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10); end.writeUInt32LE(46 + names.length, 12); end.writeUInt32LE(30 + names.length + bytes.length, 16)
+  return Buffer.concat([local, names, bytes, central, names, end])
+}
+
+test('archive extracts bounded ZIP/TAR and rejects links, ADS, traversal, bombs and 7z', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-archive-'))
+  const archive = createArchive({ dataDir: root })
+  try {
+    for (const [index, bytes] of [tarFile('bin/test.txt', Buffer.from('tiny')), zipFile('bin/test.txt', Buffer.from('tiny'))].entries()) {
+      const source = path.join(root, `good-${index}`), target = path.join(root, `target-${index}`)
+      await fs.writeFile(source, bytes)
+      const result = await archive.extract(source, target, { maxFiles: 3, maxBytes: 32, maxRatio: 1000 })
+      assert.equal(result.files.length, 1)
+      assert.equal(await fs.readFile(result.files[0].path, 'utf8'), 'tiny')
+    }
+    for (const [index, bytes] of [tarFile('../escape', Buffer.from('bad')), tarFile('link', Buffer.alloc(0), '2'), zipFile('file:ads', Buffer.from('bad')), zipFile('link', Buffer.from('bad'), 0xa1ff), zipFile('large', Buffer.alloc(100)), Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c])].entries()) {
+      const source = path.join(root, `bad-${index}`), target = path.join(root, `bad-target-${index}`)
+      await fs.writeFile(source, bytes)
+      await assert.rejects(archive.extract(source, target, { maxBytes: 32, maxRatio: 1000 }), { code: index === 5 ? 'LH_UNSUPPORTED_7Z' : 'LH_STORAGE_UNSAFE' })
+      await assert.rejects(fs.stat(target), { code: 'ENOENT' })
+    }
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
+test('NVIDIA port delegates configured adapter without exposing credentials or claiming real evidence', async () => {
+  let speech, transcription
+  const port = createNvidiaAudioPort({
+    describe: () => ({ speechModels: [{ id: 'tts-fixture', status: 'configured', voices: [{ id: 'voice-fixture', language: 'en-US' }] }], asrModels: [{ id: 'asr-fixture' }] }),
+    speech: async (input, context) => { speech = input; assert.ok(context.signal); return { bytes: Buffer.from('fake') } },
+    transcribe: async input => { transcription = input; return { text: 'fixture' } },
+  })
+  await port.synthesize({ text: 'test', voice: 'voice-fixture', format: 'wav' })
+  await port.transcribe({ audio: Buffer.from('fake'), format: 'json' })
+  assert.equal(speech.model, 'tts-fixture'); assert.equal(transcription.model, 'asr-fixture')
+  assert.equal(port.capabilities().evidence.level, 'SOURCE')
+  assert.equal(port.listVoices().voices[0].id, 'voice-fixture')
+  const controller = new AbortController(); controller.abort()
+  await assert.rejects(port.synthesize({ text: 'aborted', signal: controller.signal }), { name: 'AbortError' })
+})
+
+test('system archive reader extracts bz2 and Windows 7z through bounded member stdout', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-system-archive-'))
+  const binary = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : '/usr/bin/tar'
+  const execute = promisify(execFile)
+  try {
+    await fs.mkdir(path.join(root, 'input'))
+    await fs.writeFile(path.join(root, 'input', 'tiny.txt'), 'system fixture')
+    const archive = createArchive({ dataDir: root })
+    const formats = process.platform === 'win32' ? ['bz2', '7z'] : ['bz2']
+    for (const format of formats) {
+      const source = path.join(root, `fixture.${format}`)
+      await execute(binary, format === 'bz2' ? ['-cjf', source, '-C', path.join(root, 'input'), 'tiny.txt'] : ['--format=7zip', '-cf', source, '-C', path.join(root, 'input'), 'tiny.txt'], { timeout: 15000, windowsHide: true })
+      const result = await archive.extract(source, path.join(root, `result-${format}`), { maxFiles: 3, maxBytes: 1024, maxRatio: 1000 })
+      assert.equal(await fs.readFile(result.files[0].path, 'utf8'), 'system fixture')
+    }
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
