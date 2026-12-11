@@ -11,7 +11,7 @@ export function mapComfyOutputs(history, graph, { maxOutputs = 8 } = {}) {
     for (const row of [...(output?.images ?? []), ...(output?.videos ?? []), ...(output?.gifs ?? [])]) {
       if (result.length >= maxOutputs) mediaFail('OUTPUT_TOO_LARGE')
       const location = artifactLocation(row)
-      if (!location.subfolder.startsWith('ofm')) mediaFail('OUTPUT_INVALID')
+      if (location.subfolder !== 'ofm' && !location.subfolder.startsWith('ofm/')) mediaFail('OUTPUT_INVALID')
       result.push({ ...location, kind: node.class_type === 'SaveImage' ? 'image' : 'video' })
     }
   }
@@ -82,11 +82,11 @@ export function createComfyRunner(client, { pollMs = 350, timeoutMs = 60 * 60 * 
         mediaFail('TIMEOUT')
       } catch (error) {
         if (id) await cancel(id)
-        else if (job.signal?.aborted) {
+        else {
           // Submission may have reached upstream before the transport aborted.
           // Requested ID lets current core reconcile; terminate on uncertainty.
-          await cancel(requestedId)
-          if (typeof stopOnCancel === 'function') await stopOnCancel()
+          if (typeof stopOnCancel !== 'function') mediaFail('CANCEL_UNCONFIRMED')
+          await stopOnCancel()
         }
         if (job.signal?.aborted) mediaFail('CANCELLED')
         throw error

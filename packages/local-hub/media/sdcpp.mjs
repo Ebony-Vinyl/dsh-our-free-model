@@ -91,8 +91,17 @@ export function createSdcppClient(engine, { pollMs = 350, timeoutMs = 60 * 60 * 
     job.update({ phase: 'preflight' })
     if (dataDir) await diskPreflight(dataDir, kind === 'video' ? 512 * 1024 ** 2 : value.width * value.height * 8 * value.batch)
     value.model = await selectModel(value.model, job.signal)
-    const request = nativeRequest(value, mode), upstream = await call(`/sdcpp/v1/${kind === 'video' ? 'vid_gen' : 'img_gen'}`, { method: 'POST', body: request, signal: job.signal })
-    if (!safeUpstreamId(upstream.id)) mediaFail('UPSTREAM_ERROR')
+    const request = nativeRequest(value, mode)
+    let upstream
+    try { upstream = await call(`/sdcpp/v1/${kind === 'video' ? 'vid_gen' : 'img_gen'}`, { method: 'POST', body: request, signal: job.signal }) }
+    catch (error) {
+      // POST transport failure is ambiguous; never retry potentially accepted work.
+      if (error.reason !== 'QUEUE_FULL' && error.reason !== 'UPSTREAM_AUTH') {
+        try { await stopOnCancel() } catch { mediaFail('CANCEL_UNCONFIRMED') }
+      }
+      throw error
+    }
+    if (!safeUpstreamId(upstream.id)) { await stopOnCancel(); mediaFail('UPSTREAM_ERROR') }
     job.log('MEDIA_SUBMITTED')
     const deadline = Date.now() + timeoutMs
     try {

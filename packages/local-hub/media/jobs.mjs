@@ -1,27 +1,28 @@
 import { randomUUID } from 'node:crypto'
 import { writeAtomic } from '../../../src/plugin-platform/helpers/filesystem.mjs'
-import { aborted, mediaFail, safeReason } from './errors.mjs'
+import { aborted, mediaFail, safeReason, MediaError } from './errors.mjs'
 import { privateRoot, ownedDirectory } from './storage.mjs'
 
 // This schedules access to engines/VRAM; ctx.jobs is the sole public Job authority.
 export function createMediaJobs(ctx, { engines, gallery, execute, maxQueuedPerEngine = 16, leaseTimeoutMs = 15000, protectDirectory } = {}) {
   const pending = [], counts = new Map(), requests = new Map(), active = new Set()
-  let locked = false, closed = false, requestDirectory
+  let locked = false, closed = false, requestDirectory, residencyUnconfirmed = false
   const ownJobs = new Set()
   function releaseLane() {
     locked = false
     while (pending.length) {
       const item = pending.shift()
       item.signal.removeEventListener('abort', item.abort)
-      if (item.signal.aborted) { item.reject(Object.assign(new Error('CANCELLED'), { reason: 'CANCELLED' })); continue }
+      if (item.signal.aborted || residencyUnconfirmed) { item.reject(new MediaError(item.signal.aborted ? 'CANCELLED' : 'INSUFFICIENT_VRAM')); continue }
       locked = true; item.resolve(); break
     }
   }
   async function lane(signal) {
     aborted(signal)
+    if (residencyUnconfirmed) mediaFail('INSUFFICIENT_VRAM')
     if (!locked) { locked = true; return }
     await new Promise((resolve, reject) => {
-      const item = { signal, resolve, reject, abort() { const index = pending.indexOf(item); if (index >= 0) pending.splice(index, 1); reject(Object.assign(new Error('CANCELLED'), { reason: 'CANCELLED' })) } }
+      const item = { signal, resolve, reject, abort() { const index = pending.indexOf(item); if (index >= 0) pending.splice(index, 1); reject(new MediaError('CANCELLED')) } }
       signal.addEventListener('abort', item.abort, { once: true }); pending.push(item)
     })
   }
@@ -38,7 +39,10 @@ export function createMediaJobs(ctx, { engines, gallery, execute, maxQueuedPerEn
         if (finished) return
         finished = true; clearTimeout(timer); unsubscribe(); job.signal.removeEventListener('abort', abort)
         if (granted) resolve()
-        else reject(Object.assign(new Error(job.signal.aborted ? 'CANCELLED' : 'INSUFFICIENT_VRAM'), { reason: job.signal.aborted ? 'CANCELLED' : 'INSUFFICIENT_VRAM' }))
+        else {
+          try { ctx.events.publish('vram.cancelled', { leaseId, jobId: job.id, engineId: request.engineId }) } catch {}
+          reject(new MediaError(job.signal.aborted ? 'CANCELLED' : 'INSUFFICIENT_VRAM'))
+        }
       }
       unsubscribe = ctx.events.subscribe(event => {
         const value = event.data ?? event.payload
@@ -54,6 +58,7 @@ export function createMediaJobs(ctx, { engines, gallery, execute, maxQueuedPerEn
   }
   function submit(input) {
     if (closed) mediaFail('CLOSED')
+    if (residencyUnconfirmed) mediaFail('INSUFFICIENT_VRAM')
     if (!['image', 'video'].includes(input?.kind) || !engines.has(input.engineId) || typeof input.workflowId !== 'string') mediaFail('INVALID_INPUT')
     const count = counts.get(input.engineId) ?? 0
     if (count >= maxQueuedPerEngine) mediaFail('QUEUE_FULL')
@@ -106,8 +111,17 @@ export function createMediaJobs(ctx, { engines, gallery, execute, maxQueuedPerEn
             if (leased) {
               try {
                 await engine.stop()
-                ctx.events.publish('vram.released', { leaseId: leased, jobId: job.id, engineId: request.engineId, reason: job.signal.aborted ? 'cancelled' : 'finished' })
-              } catch { job.log('MEDIA_RESIDENCY_RELEASE_UNCONFIRMED'); throw Object.assign(new Error('CANCEL_UNCONFIRMED'), { reason: 'CANCEL_UNCONFIRMED' }) }
+                try { ctx.events.publish('vram.released', { leaseId: leased, jobId: job.id, engineId: request.engineId, reason: job.signal.aborted ? 'cancelled' : 'finished' }) }
+                catch (error) { if (error.code !== 'LH_CLOSED') throw error }
+              } catch {
+                residencyUnconfirmed = true
+                for (const item of saved) await gallery.delete(item.id).catch(() => {})
+                job.log('MEDIA_RESIDENCY_RELEASE_UNCONFIRMED'); throw new MediaError('CANCEL_UNCONFIRMED')
+              }
+            }
+            if (job.signal.aborted) {
+              for (const item of saved) await gallery.delete(item.id).catch(() => {})
+              mediaFail('CANCELLED')
             }
           } finally {
             if (acquired) releaseLane()
@@ -138,7 +152,11 @@ export function createMediaJobs(ctx, { engines, gallery, execute, maxQueuedPerEn
     async close() {
       if (closed) return
       closed = true
-      for (const id of ownJobs) { const job = await ctx.jobs.get(id); if (job && ['queued', 'running'].includes(job.state)) await ctx.jobs.cancel(id) }
+      for (const id of ownJobs) {
+        let job
+        try { job = await ctx.jobs.get(id) } catch { continue } // shared authority may have trimmed terminal history
+        if (job && ['queued', 'running'].includes(job.state)) await ctx.jobs.cancel(id)
+      }
       await Promise.allSettled([...ownJobs].map(id => ctx.jobs.wait(id)))
     },
   }

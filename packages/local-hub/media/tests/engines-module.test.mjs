@@ -1,0 +1,100 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as fs from 'node:fs/promises'
+import path from 'node:path'
+import { tmpdir } from 'node:os'
+import http from 'node:http'
+import { createHash } from 'node:crypto'
+import { createMediaEngine } from '../../engines/media/index.mjs'
+import { MEDIA_DESCRIPTORS, releaseFor } from '../../engines/media/descriptors.mjs'
+import { createMediaModule, mediaService } from '../index.mjs'
+import { createMediaGateway } from '../gateway.mjs'
+import { createMediaGallery } from '../gallery.mjs'
+import { createRegistry } from '../../registry.mjs'
+import { createHubApi } from '../../api.mjs'
+import { createEvents } from '../../events.mjs'
+import { createJobs } from '../../jobs.mjs'
+import { publicJson } from '../../contracts.mjs'
+import { directLoopbackFetch } from '../transport.mjs'
+import { fakeSdcpp, jobContext, png, unprotectedTestRoot } from './fakes.mjs'
+
+async function temporary(t) {
+  const base = path.resolve(tmpdir()), dir = await fs.mkdtemp(path.join(base, 'ofm-media-engine-'))
+  t.after(async () => { assert(!path.relative(base, dir).startsWith('..')); await fs.rm(dir, { recursive: true, force: true }) })
+  return dir
+}
+test('catalog pins real publisher size/digest and refuses Linux CUDA; missing ports are explicit', async () => {
+  const entry = releaseFor('media/sdcpp/win32-x64-cpu', { os: 'win32', arch: 'x64' })
+  assert.equal(entry.files[0].size, 20597740); assert.match(entry.files[0].sha256, /^[a-f0-9]{64}$/)
+  assert.throws(() => releaseFor('media/sdcpp/linux-x64-cuda', { os: 'linux', arch: 'x64' }), { reason: 'ASSET_UNAVAILABLE' })
+  const engine = createMediaEngine({ dataDir: '/not-read', signal: new AbortController().signal }, 'sdcpp')
+  await assert.rejects(engine.install({ entryId: entry.id }, jobContext()), { reason: 'HOST_PORT_MISSING' })
+  await engine.close()
+})
+test('fake install rehashes archive/tree; owned launch records health; restart detects tampering', async t => {
+  const dataDir = await temporary(t), fake = await fakeSdcpp(); t.after(fake.close)
+  const marker = Buffer.from('self-authored nonexecutable test marker'), archiveHash = createHash('sha256').update(marker).digest('hex')
+  const archive = path.join(dataDir, 'downloads', 'fixture.zip'); await fs.mkdir(path.dirname(archive)); await fs.writeFile(archive, marker)
+  const release = { id: 'media/fixture', engineId: 'sdcpp', version: 'fake-1', backend: 'cpu', format: 'zip', executable: 'sd-server.exe', maxExtractedBytes: 1024,
+    files: [{ name: 'fixture.zip', size: marker.length, sha256: archiveHash }] }
+  let spawned, stopped = 0
+  const options = { platform: { os: 'win32', arch: 'x64' }, protectDirectory: unprotectedTestRoot, resolveRelease: () => release,
+    ports: {
+      ensure: async () => ({ files: [{ path: archive, sha256: archiveHash, size: marker.length }] }),
+      extractArchive: async (_file, dest) => { assert.equal(await fs.lstat(dest).catch(() => null), null); await fs.mkdir(dest); await fs.writeFile(path.join(dest, 'sd-server.exe'), marker) },
+      reservePort: async () => ({ port: Number(new URL(fake.url).port), release: async () => {} }), fetch: directLoopbackFetch,
+      spawn: async (argv, opts) => { spawned = { argv, env: opts.env }; return { pid: 12345, stop: async () => { stopped++ } } },
+    } }
+  const ctx = { dataDir, signal: new AbortController().signal, clock: Date.now }, engine = createMediaEngine(ctx, 'sdcpp', options)
+  await engine.install({ entryId: release.id }, jobContext())
+  assert.equal((await engine.status()).state, 'ready')
+  await engine.start({}, jobContext()); assert.equal((await engine.status()).state, 'running')
+  assert(path.isAbsolute(spawned.argv[0])); assert(spawned.argv.includes('127.0.0.1')); assert(!Object.hasOwn(spawned.env, 'HTTP_PROXY'))
+  assert.equal((await engine.verify(jobContext())).healthCaptured, true)
+  assert.equal(await engine.verifyExecutable({ path: spawned.argv[0], sha256: archiveHash, size: marker.length }), true)
+  publicJson(await engine.status())
+  await engine.stop(); assert.equal(stopped, 1)
+  const restored = createMediaEngine(ctx, 'sdcpp', options)
+  assert.equal((await restored.status()).version, 'fake-1')
+  await fs.writeFile(spawned.argv[0], Buffer.from('tampered marker'))
+  await assert.rejects(restored.verify(jobContext()), { reason: 'INTEGRITY_FAILED' })
+  await engine.close(); await restored.close()
+})
+test('media factory fits real registry/jobs and gateway returns b64 or URL-free owned handle', async t => {
+  const dataDir = await temporary(t), events = createEvents(), jobs = await createJobs({ events })
+  const ctx = { dataDir, signal: new AbortController().signal, clock: Date.now, events, jobs }
+  const engines = new Map(MEDIA_DESCRIPTORS.map(descriptor => [descriptor.id, {
+    describe: () => descriptor, status: () => ({ state: 'running', backend: 'cpu' }), install: async () => ({}), verify: async () => ({}), start: async () => ({}), stop: async () => {},
+    models: () => [], withConnection: () => {}, health: async () => ({ ready: true }), logTail: () => ({ logs: [] }), close: async () => {},
+  }]))
+  const gallery = createMediaGallery({ dataDir, protectDirectory: unprotectedTestRoot, preflight: async () => {} })
+  const lightClient = { txt2img: async (params, job) => { job.update({ phase: 'generate' }); return { artifacts: [{ bytes: png(), mime: 'image/png' }], parameters: params, workflowHash: 'c'.repeat(64) } } }
+  const module = await createMediaModule(ctx, { engines, gallery, lightClient, queueOptions: { protectDirectory: unprotectedTestRoot },
+    resolveModel: async ({ engineId }) => ({ trusted: true, entryId: 'fixture', files: [{ name: 'fixture.safetensors', size: 1, sha256: 'a'.repeat(64) }], bindings: { engineId, component: { recipe: 'sdxl', models: { model: 'checkpoints/fixture.safetensors' } }, params: {} } }) })
+  const registry = await createRegistry(ctx, { factories: [async () => module] })
+  t.after(async () => { await registry.close(); await jobs.close(); events.close() })
+  const gateway = createMediaGateway(module)
+  const b64 = await gateway.images({ model: 'ofm_local/sdxl-base-1.0', prompt: 'a boat', size: '64x64' })
+  assert(Buffer.from(b64.data[0].b64_json, 'base64').equals(png()))
+  const file = await gateway.images({ model: 'sdxl-base-1.0', prompt: 'a boat', response_format: 'file_path', size: '64x64' })
+  assert.match(file.data[0].file_path, /^gallery\/[a-f0-9-]+$/)
+  await assert.rejects(gateway.images({ model: 'sdxl-base-1.0', prompt: 'a boat', response_format: 'url' }), { reason: 'INVALID_INPUT' })
+  const exported = JSON.stringify(await registry.snapshot()); assert(!exported.includes('127.0.0.1')); assert(registry.capabilities().every(item => item.state === 'experimental'))
+  for (const route of module.routes.filter(value => value.method === 'GET' && ['/media/models', '/media/workflows', '/media/status', '/engines/media'].includes(value.path))) publicJson(await route.handle({}))
+  assert.equal((await mediaService(module).gallery.list()).total, 2)
+  const api = createHubApi({ ctx, registry, status: async () => ({}) })
+  const listener = http.createServer((req, res) => { void api(req, res, { authenticated: Boolean(req.headers['x-fixture-auth']), privileged: req.headers['x-fixture-auth'] === 'privileged' }) })
+  await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve))
+  t.after(async () => { listener.closeAllConnections(); await new Promise(resolve => listener.close(resolve)) })
+  const base = `http://127.0.0.1:${listener.address().port}/api/management/local-hub`
+  assert.equal((await directLoopbackFetch(base + '/media/models')).status, 401)
+  assert.equal((await directLoopbackFetch(base + '/media/models', { headers: { 'x-fixture-auth': 'basic' } })).status, 403)
+  const headers = { 'x-fixture-auth': 'privileged', 'content-type': 'application/json' }
+  assert.equal((await directLoopbackFetch(base + '/media/models', { headers })).status, 200)
+  assert.equal((await directLoopbackFetch(base + '/media/images', { method: 'POST', headers, body: JSON.stringify({ unknown: true }) })).status, 400)
+  const imported = await directLoopbackFetch(base + '/media/gallery/import', { method: 'POST', headers, body: JSON.stringify({ b64: png().toString('base64'), mime: 'image/png' }) })
+  assert.equal(imported.status, 200)
+  const item = (await imported.json()).item
+  const original = await directLoopbackFetch(base + `/media/gallery/${item.id}/file`, { headers })
+  assert.equal(original.status, 200); assert(Buffer.from(await original.arrayBuffer()).equals(png()))
+})

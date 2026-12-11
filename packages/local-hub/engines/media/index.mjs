@@ -8,7 +8,7 @@ import { mediaHostPorts, requirePorts } from '../../media/host-ports.mjs'
 import { createMediaProxy } from '../../media/proxy.mjs'
 import { requestJson } from '../../media/transport.mjs'
 import { boundary, plain, privateRoot, ownedDirectory, diskPreflight, contained } from '../../media/storage.mjs'
-import { aborted, mediaFail, safeReason } from '../../media/errors.mjs'
+import { aborted, mediaFail, safeReason, pause } from '../../media/errors.mjs'
 
 async function treeManifest(root, maxFiles = 30000, maxBytes = 12 * 1024 ** 3) {
   const files = []; let bytes = 0
@@ -35,6 +35,7 @@ export function createMediaEngine(ctx, id, options = {}) {
   const descriptor = MEDIA_DESCRIPTORS.find(value => value.id === id)
   if (!descriptor) mediaFail('INVALID_INPUT')
   const ports = mediaHostPorts(ctx, options.ports), logs = []
+  const resolveRelease = options.resolveRelease ?? releaseFor
   let root, active, handle, proxy, busy = false, closed = false, exitObserved = false
   let state = 'not-installed', errorCode
   const lifecycle = new AbortController()
@@ -48,7 +49,7 @@ export function createMediaEngine(ctx, id, options = {}) {
       if (stat) {
         if (stat.size > 8 * 1024 * 1024) mediaFail('INTEGRITY_FAILED')
         const saved = JSON.parse(await fs.readFile(file, 'utf8'))
-        const entry = releaseFor(saved.entryId, options.platform)
+        const entry = resolveRelease(saved.entryId, options.platform)
         if (saved.version !== entry.version || !/^[a-f0-9-]{36}$/.test(saved.installId) || !Array.isArray(saved.files) || saved.files.length > 30000) mediaFail('INTEGRITY_FAILED')
         active = { ...saved, entry }
         state = 'ready'
@@ -105,11 +106,14 @@ export function createMediaEngine(ctx, id, options = {}) {
   }
   return {
     describe: () => structuredClone(descriptor),
-    status: () => ({ state, ...(active ? { version: active.version, backend: active.entry.backend } : {}), ...(errorCode ? { errorCode } : {}) }),
+    status: async () => {
+      if (!busy && !closed) await initialize()
+      return { state, ...(active ? { version: active.version, backend: active.entry.backend } : {}), ...(errorCode ? { errorCode } : {}) }
+    },
     install: (plan, job) => mutate(async () => {
       requirePorts(ports, ['ensure', 'extractArchive'])
       if (handle) mediaFail('QUEUE_FULL')
-      const entry = releaseFor(plan.entryId, options.platform)
+      const entry = resolveRelease(plan.entryId, options.platform)
       if (entry.engineId !== id) mediaFail('INVALID_INPUT')
       // Shared archive authority currently supports ZIP/TAR; never download 2 GB
       // before discovering the unsupported portable format.
@@ -120,7 +124,7 @@ export function createMediaEngine(ctx, id, options = {}) {
       await diskPreflight(root, entry.files.reduce((sum, file) => sum + file.size, 0) + entry.maxExtractedBytes)
       const downloaded = await ports.ensure({ entryId: entry.id, fileNames: entry.files.map(file => file.name) }, { ...job, signal })
       if (!Array.isArray(downloaded?.files) || downloaded.files.length !== entry.files.length) mediaFail('INTEGRITY_FAILED')
-      const installId = randomUUID(), staging = await ownedDirectory(root, `staging/${installId}`)
+      const installId = randomUUID(), stagingParent = await ownedDirectory(root, 'staging'), staging = contained(stagingParent, path.join(stagingParent, installId))
       let promoted = false
       try {
         for (const expected of entry.files) {
@@ -132,10 +136,10 @@ export function createMediaEngine(ctx, id, options = {}) {
           const actual = await hashFile(safePath)
           if (actual.sha256 !== expected.sha256 || actual.size !== expected.size) mediaFail('INTEGRITY_FAILED')
           job.update({ phase: 'load' })
-          await ports.extractArchive(safePath, staging, { maxFiles: 30000, maxBytes: entry.maxExtractedBytes, maxRatio: 500 })
+          await ports.extractArchive(safePath, staging, { maxFiles: 10000, maxBytes: entry.maxExtractedBytes, maxRatio: 500 })
         }
         aborted(signal)
-        const files = await treeManifest(staging, 30000, entry.maxExtractedBytes)
+        const files = await treeManifest(staging, 10000, entry.maxExtractedBytes)
         if (!files.some(file => file.name === entry.executable) || entry.main && !files.some(file => file.name === entry.main)) mediaFail('ENGINE_INCOMPATIBLE')
         const versions = await ownedDirectory(root, 'versions'), destination = contained(versions, path.join(versions, installId))
         await fs.rename(staging, destination); promoted = true
@@ -161,6 +165,7 @@ export function createMediaEngine(ctx, id, options = {}) {
       const data = await ownedDirectory(root, 'data')
       for (const name of ['models', 'input', 'output', 'temp', 'user', 'cache']) await ownedDirectory(data, name)
       const keyFile = await boundary(root, 'session-key'), engineToken = randomBytes(32).toString('hex')
+      await fs.unlink(keyFile).catch(error => { if (error.code !== 'ENOENT') throw error })
       await fs.writeFile(keyFile, engineToken, { flag: 'wx', mode: 0o600 })
       const reservation = await ports.reservePort({ host: '127.0.0.1' })
       try {
@@ -169,12 +174,20 @@ export function createMediaEngine(ctx, id, options = {}) {
         exitObserved = false
         handle = await ports.spawn(argv, { cwd: data, env: mediaEnvironment(data), signal,
           onStdout: () => {}, onStderr: () => {}, onExit: () => { exitObserved = true; state = 'error'; errorCode = 'ENGINE_CRASHED'; log(errorCode) } })
-        if (!handle?.owned || typeof handle.ready !== 'function' || typeof handle.stop !== 'function') mediaFail('ENGINE_INCOMPATIBLE')
+        if (!Number.isSafeInteger(handle?.pid) || handle.pid < 1 || typeof handle.stop !== 'function') mediaFail('ENGINE_INCOMPATIBLE')
         aborted(signal)
-        await handle.ready({ signal })
         proxy = await createMediaProxy({ engine: id, target: `http://127.0.0.1:${reservation.port}`, fetch: ports.fetch,
           headers: id === 'sdcpp' ? { authorization: `Bearer ${engineToken}` } : {} })
-        const sample = await capture(signal)
+        const readiness = AbortSignal.any([signal, AbortSignal.timeout(options.startTimeoutMs ?? 120000)])
+        let sample
+        while (!readiness.aborted) {
+          if (exitObserved) mediaFail('ENGINE_CRASHED')
+          try { sample = await capture(readiness); break } catch (error) {
+            if (error.reason === 'ENGINE_INCOMPATIBLE' || error.reason === 'UPSTREAM_AUTH') throw error
+            await pause(250, signal)
+          }
+        }
+        if (!sample) mediaFail('TIMEOUT')
         aborted(signal)
         await writeAtomic(root, 'health.json', { version: active.version, archiveSha256: active.archiveSha256, captured: sample, inference: 'NOT_RUN' })
         state = 'running'; errorCode = undefined
@@ -185,6 +198,13 @@ export function createMediaEngine(ctx, id, options = {}) {
     stop: () => mutate(stopOwned),
     async health() { try { await capture(signalFor()); return { ready: true, experimental: true } } catch { return { ready: false, experimental: true } } },
     models: async () => [], // Model catalog authority is injected by createMediaModule.
+    async verifyExecutable(record) {
+      await initialize()
+      if (!active) return false
+      const versionRoot = await ownedDirectory(root, `versions/${active.installId}`)
+      const expected = active.files.find(file => file.name === active.entry.executable)
+      return Boolean(expected && record.path === await boundary(versionRoot, active.entry.executable) && record.sha256 === expected.sha256 && record.size === expected.size)
+    },
     withConnection(fn) { if (!proxy || !handle || exitObserved) mediaFail('ENGINE_NOT_READY'); return proxy.withConnection(fn) },
     logTail: () => ({ logs: structuredClone(logs) }),
     async close() { if (closed) return; closed = true; lifecycle.abort(); await stopOwned() },

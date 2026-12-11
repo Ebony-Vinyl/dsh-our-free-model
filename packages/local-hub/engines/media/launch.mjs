@@ -2,19 +2,12 @@ import path from 'node:path'
 import { mediaFail } from '../../media/errors.mjs'
 
 export function mediaEnvironment(data, platform = process.platform) {
-  // No inherited PATH, proxy, token, PYTHONPATH or provider environment.
+  // B0 owns HOME/PATH/cache isolation in the private process session. Supply
+  // only allowlisted non-secret behavior flags; never inherit process.env.
   const env = {
-    HOME: data, USERPROFILE: data, APPDATA: path.join(data, 'user'), LOCALAPPDATA: path.join(data, 'cache'),
-    TEMP: path.join(data, 'temp'), TMP: path.join(data, 'temp'), XDG_CACHE_HOME: path.join(data, 'cache'),
-    HF_HOME: path.join(data, 'cache/hf'), TORCH_HOME: path.join(data, 'cache/torch'),
     HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1',
-    DO_NOT_TRACK: '1', PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', COMFYUI_DISABLE_PRODUCT_TIPS: '1',
+    DO_NOT_TRACK: '1', PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1',
   }
-  if (platform === 'win32') {
-    const systemRoot = process.env.SystemRoot ?? 'C:\\Windows'
-    env.SystemRoot = systemRoot
-    env.PATH = path.join(systemRoot, 'System32')
-  } else env.PATH = '/usr/bin:/bin'
   return env
 }
 export function mediaArgv(entry, versionRoot, data, port, keyFile) {

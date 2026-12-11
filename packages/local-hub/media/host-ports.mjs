@@ -6,9 +6,10 @@ import { mediaFail } from './errors.mjs'
  * loopback only, redirects rejected, no inherited proxy env, AbortSignal honored.
  * process.reservePort({host:'127.0.0.1'}) -> {port, release():Promise<void>}.
  * process.spawn(argv, {cwd,env,signal,onStdout,onStderr,onExit}) ->
- *   {owned:true, ready({signal}):Promise<void>, stop():Promise<void>}.
- *   stop MUST confirm the whole owned process tree exited; ready checks port
- *   ownership. Cancellation during startup also stops a late spawn result.
+ *   {pid:number, stop():Promise<void>}.
+ *   stop MUST confirm the whole owned process tree exited. Readiness is bounded
+ *   HTTP polling; raw Comfy listener ownership/isolation remains experimental.
+ *   Cancellation during startup also stops a late spawn result.
  * archive.extract(archive,destination,{maxFiles,maxBytes,maxRatio}) -> Promise<void>;
  *   inspect BEFORE extraction: traversal, ADS, links/reparse/hardlinks, duplicate
  *   names, collisions and compression bombs; never execute archive content.

@@ -1,8 +1,8 @@
 import * as fs from 'node:fs/promises'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
-import { writeAtomic, hashFile } from '../../../src/plugin-platform/helpers/filesystem.mjs'
-import { isRecord, publicJson } from '../contracts.mjs'
+import { writeAtomic } from '../../../src/plugin-platform/helpers/filesystem.mjs'
+import { isRecord } from '../contracts.mjs'
 import { boundary, plain, privateRoot, ownedDirectory, diskPreflight } from './storage.mjs'
 import { aborted, mediaFail } from './errors.mjs'
 
@@ -111,9 +111,20 @@ export function createMediaGallery({ dataDir, quotaBytes = 4 * 1024 ** 3, maxArt
     get: async id => dto(await read(id), true),
     async readArtifact(id, signal) {
       aborted(signal)
-      const record = await read(id), file = await boundary(await root(), record.file), actual = await hashFile(file)
-      if (actual.sha256 !== record.sha256 || actual.size !== record.size) mediaFail('INTEGRITY_FAILED')
-      const bytes = await fs.readFile(file)
+      const record = await read(id), file = await boundary(await root(), record.file), before = await plain(file)
+      if (before.size !== record.size) mediaFail('INTEGRITY_FAILED')
+      const handle = await fs.open(file, 'r'), chunks = []
+      let count = 0
+      try {
+        for await (const chunk of handle.createReadStream({ autoClose: false })) {
+          aborted(signal)
+          count += chunk.length
+          if (count > record.size || count > maxArtifactBytes) mediaFail('INTEGRITY_FAILED')
+          chunks.push(chunk)
+        }
+      } finally { await handle.close() }
+      const bytes = Buffer.concat(chunks, count), after = await plain(file)
+      if (before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ino !== after.ino || count !== record.size || createHash('sha256').update(bytes).digest('hex') !== record.sha256) mediaFail('INTEGRITY_FAILED')
       aborted(signal)
       validateMedia(bytes, record.mime)
       return { bytes, mime: record.mime }

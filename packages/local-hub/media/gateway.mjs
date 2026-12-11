@@ -1,4 +1,4 @@
-import { assertKeys, isRecord } from '../contracts.mjs'
+import { assertKeys } from '../contracts.mjs'
 import { mediaService } from './index.mjs'
 import { mediaFail } from './errors.mjs'
 

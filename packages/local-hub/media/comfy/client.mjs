@@ -62,7 +62,9 @@ export function createComfyClient(engine, { maxArtifactBytes = 64 * 1024 * 1024,
           if (Buffer.byteLength(event.data) > 256 * 1024) { close(); onDrop(); return }
           let value
           try { value = JSON.parse(event.data) } catch { close(); onDrop(); return }
-          if (value && typeof value.type === 'string' && value.data && typeof value.data === 'object') onEvent?.(value)
+          if (value && typeof value.type === 'string' && value.data && typeof value.data === 'object') {
+            try { onEvent?.(value) } catch { close(); onDrop() }
+          }
         })
         socket.addEventListener('error', () => { if (!intentional) onDrop() })
         socket.addEventListener('close', () => { signal?.removeEventListener('abort', close); if (!intentional) onDrop() })

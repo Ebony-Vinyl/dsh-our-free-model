@@ -3,7 +3,7 @@ import { assertKeys, isRecord } from '../contracts.mjs'
 import { createMediaEngine } from '../engines/media/index.mjs'
 import { MEDIA_RELEASES } from '../engines/media/descriptors.mjs'
 import { MEDIA_MODELS } from './models.mjs'
-import { createSdcppClient } from './sdcpp.mjs'
+import { createSdcppClient, decodeBase64 } from './sdcpp.mjs'
 import { createComfyClient } from './comfy/client.mjs'
 import { createComfyRunner } from './comfy/runner.mjs'
 import { WORKFLOW_SCHEMAS, prepareWorkflow } from './comfy/workflows.mjs'
@@ -76,6 +76,10 @@ export async function createMediaModule(ctx, options = {}) {
     { method: 'POST', path: '/media/videos', bodyKeys: requestKeys, handle: async ({ body }) => ({ job: await generate(body, 'video') }) },
     { method: 'POST', path: '/media/jobs/:id/retry', bodyKeys: [], handle: async ({ params }) => ({ job: await queue.retry(params.id) }) },
     { method: 'GET', path: '/media/gallery', handle: ({ query }) => gallery.list({ limit: Number(query?.get?.('limit') ?? 60), offset: Number(query?.get?.('offset') ?? 0), ...(query?.get?.('kind') ? { kind: query.get('kind') } : {}) }) },
+    { method: 'POST', path: '/media/gallery/import', bodyKeys: ['b64', 'mime'], maxBodyBytes: 1024 * 1024, handle: async ({ body, signal }) => {
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(body.mime)) mediaFail('INVALID_INPUT')
+      return { item: await gallery.save({ bytes: decodeBase64(body.b64, 750 * 1024), mime: body.mime }, {}, signal) }
+    } },
     { method: 'GET', path: '/media/gallery/:id', handle: async ({ params }) => ({ item: await gallery.get(params.id) }) },
     { method: 'POST', path: '/media/gallery/:id/delete', bodyKeys: [], handle: ({ params }) => gallery.delete(params.id) },
     { method: 'GET', path: '/media/gallery/:id/file', handle: async ({ params, res, signal }) => {
