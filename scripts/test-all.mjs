@@ -91,6 +91,8 @@ const suites = [
   ['magpie-policy', 'magpie-policy-test.mjs', []],
   ['magpie-plugin', 'magpie-plugin-test.mjs', []],
   ['magpie-product', '../src/magpie/tests/product.test.mjs', []],
+  ['local-hub-platform', '../packages/local-hub/shared/tests/platform.test.mjs', [], process.platform === 'win32' ? 300_000 : 120_000],
+  ['local-hub-standalone', '../packages/local-hub/shared/tests/standalone.test.mjs', []],
   ['magpie-posix-launcher', '../src/magpie/tests/launcher-posix.test.mjs', []],
   ['magpie-windows-launcher', '../src/magpie/tests/launcher.test.mjs', []],
   ['workbench', 'workbench-test.mjs', []],
