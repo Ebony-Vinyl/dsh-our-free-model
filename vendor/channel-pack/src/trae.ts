@@ -1506,10 +1506,10 @@ export const TRAE_FUNCTION = 'solo_work_lite'
 
 // ── Max 路由预算 ──
 
-/**
- * 包含输入与输出的保守总窗口上限（200K）。
- */
-export const TRAE_MAX_CONTEXT_TOKENS = 200_000
+/** 普通模式（Dev）维持原有的总窗口上限。 */
+export const TRAE_DEV_CONTEXT_TOKENS = 200_000
+/** Max 只使用模型声明的窗口，最高 1M。 */
+export const TRAE_MAX_CONTEXT_TOKENS = 1_000_000
 /**
  * 默认提示词预算（168K），为 32K 输出预留空间。
  */
@@ -1520,7 +1520,7 @@ export const TRAE_MAX_OUTPUT_TOKENS = 32_000
 export const TRAE_MAX_MODE_TYPE = 1
 
 /**
- * 构造 Max 路由字段，同时收敛输入与输出之和到 200K。
+ * 构造 Max 路由字段，按远端声明约束输入与输出之和，最高 1M。
  *
  * 对齐 `Trae2api-cn/src/trae_remote_client.py:356-397` 的 `_max_mode_fields`。
  * 实测要点：
@@ -1540,7 +1540,7 @@ export function traeMaxModeFields(
   maxContext: number,
   outputMax?: number,
 ): Record<string, unknown> {
-  const context = Math.min(Number.isFinite(maxContext) && maxContext > 0 ? maxContext : TRAE_MAX_CONTEXT_TOKENS, TRAE_MAX_CONTEXT_TOKENS)
+  const context = Math.min(Number.isFinite(maxContext) && maxContext > 0 ? maxContext : TRAE_DEV_CONTEXT_TOKENS, TRAE_MAX_CONTEXT_TOKENS)
   const output = Math.min(outputMax !== undefined && Number.isFinite(outputMax) && outputMax > 0 ? outputMax : TRAE_MAX_OUTPUT_TOKENS, TRAE_MAX_OUTPUT_TOKENS, context)
   return {
     model_auto_selection: {

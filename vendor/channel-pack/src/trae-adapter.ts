@@ -19,6 +19,7 @@ import { reasoningRankOf } from './reasoning-ladder.js'
 import { RemoteCatalogGate } from './remote-catalog-gate.js'
 import { settingsNamespaceFor } from './settings-compat.js'
 import {
+  TRAE_DEV_CONTEXT_TOKENS,
   TRAE_DEFAULT_MODEL,
   TRAE_MAX_CONTEXT_TOKENS,
   TRAE_REQUEST_TIMEOUT_MS,
@@ -792,28 +793,26 @@ export class TraeAdapter extends LlmAdapter {
   }
 
   /**
-   * 模型上下文采用远端声明与保守 200K 总窗口中的较小值。
+   * 采用远端声明，Dev 保留 200K 上限，Max 上限为 1M。
    */
-  private contextWindowFor(model: string): number | undefined {
+  private contextWindowFor(model: string, maxMode: boolean): number | undefined {
     const meta = this.remoteMeta.get(model)
-    const declared = this.maxModeFor(model) ? meta?.maxContextWindow : meta?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow
-    return declared === undefined ? undefined : Math.min(declared, TRAE_MAX_CONTEXT_TOKENS)
+    const declared = maxMode ? meta?.maxContextWindow : meta?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow
+    return declared === undefined ? undefined : Math.min(declared, maxMode ? TRAE_MAX_CONTEXT_TOKENS : TRAE_DEV_CONTEXT_TOKENS)
   }
 
   /**
-   * 该模型本次是否启用 Max 路由；预算仍受保守总窗口约束。
+   * 该模型本次是否启用 Max 路由。
    *
    * 三个条件缺一不可（对齐 `Trae2api-cn/trae_remote_client.py:249-277`）：
-   * 1. 产品级开关（`DSH_TRAE_MAX_MODE`）显式开启；
+   * 1. 产品级开关显式开启（偏好文件或 `DSH_TRAE_MAX_MODE`）；
    * 2. 远端 `display_config.max_mode === true` —— **绝不**给未标记的模型硬套
    *    Max 参数，上游会拒绝（`_max_mode_requested` 的注释明写
    *    "Never fabricate max limits for a model the account config does not mark"）；
    * 3. 若配置了白名单，模型须在其中。
    */
   private maxModeFor(model: string): boolean {
-    if (this.product.maxMode !== true) return false
-    const meta = this.remoteMeta.get(model)
-    if (meta === undefined || meta.maxMode !== true) return false
+    if (this.remoteMeta.get(model)?.maxMode !== true || this.product.maxMode !== true) return false
     const whitelist = this.product.maxModeModels
     if (whitelist !== undefined && whitelist.length > 0 && !whitelist.includes('*')) {
       return whitelist.includes(model)
@@ -864,16 +863,16 @@ export class TraeAdapter extends LlmAdapter {
    * ⚠️ 实测远端主流模型声明的是 **32000**，而兜底表旧值写的 128000 会让
    * DSH 索要一个上游不接受的值。远端可用时一律以远端为准。
    */
-  private maxOutputTokensFor(model: string): number | undefined {
+  private maxOutputTokensFor(model: string, maxMode: boolean, contextWindow: number | undefined): number | undefined {
     const meta = this.remoteMeta.get(model)
     // Max 模式下 `model_detail_list` 的 `__max` 那条声明的输出上限才是准的
     // （实测 `custom_model_1M__max` 384000 vs `__dev` 64000）。
-    const declared = this.maxModeFor(model) && meta?.maxModeOutputTokens !== undefined
+    const declared = maxMode && meta?.maxModeOutputTokens !== undefined
       ? meta.maxModeOutputTokens
       : meta !== undefined ? meta.maxOutputTokens
         : this.fallbackIndex.get(model)?.contextWindow === undefined ? undefined : this.product.fallbackMaxOutputTokens
     if (declared === undefined) return undefined
-    return Math.min(clampTraeMaxTokens(declared) ?? 32_000, this.contextWindowFor(model) ?? TRAE_MAX_CONTEXT_TOKENS)
+    return Math.min(clampTraeMaxTokens(declared) ?? 32_000, contextWindow ?? TRAE_DEV_CONTEXT_TOKENS)
   }
 
   /**
@@ -966,9 +965,10 @@ export class TraeAdapter extends LlmAdapter {
       // ⚠️ 与 listModels 同源：必须逐模型判定，否则准入闸门仍会拦下图。
       inputModalities: this.inputModalitiesFor(model),
     }
-    const contextWindow = this.contextWindowFor(model)
+    const maxMode = this.maxModeFor(model)
+    const contextWindow = this.contextWindowFor(model, maxMode)
     if (contextWindow !== undefined) resolved.context = { contextWindow }
-    const maxTokens = this.maxOutputTokensFor(model)
+    const maxTokens = this.maxOutputTokensFor(model, maxMode, contextWindow)
     if (maxTokens !== undefined) resolved.defaultMaxTokens = maxTokens
     // 推理强度档位：远端 `reasoning_effort_config` 权威（见 reasoningFor）。
     const reasoning = this.reasoningFor(model)
@@ -1106,10 +1106,12 @@ export class TraeAdapter extends LlmAdapter {
     if (options.temperature !== undefined) openaiBody.temperature = options.temperature
     // 输出额度收敛到保守上限（默认 32000，见 clampTraeMaxTokens）。
     // 不收敛时客户端索要 131072 会把上游打成 4xx。
-    const modelMaxTokens = this.maxOutputTokensFor(options.model) ?? 32_000
+    // 同一请求只取一次偏好，窗口和 strategy 使用同一份判定。
+    const maxMode = this.maxModeFor(options.model)
+    const contextWindow = this.contextWindowFor(options.model, maxMode) ?? TRAE_DEV_CONTEXT_TOKENS
+    const modelMaxTokens = this.maxOutputTokensFor(options.model, maxMode, contextWindow) ?? 32_000
     const maxTokens = clampTraeMaxTokens(options.maxTokens ?? modelMaxTokens, modelMaxTokens)
     if (maxTokens !== undefined) openaiBody.max_tokens = maxTokens
-    const contextWindow = this.contextWindowFor(options.model) ?? TRAE_MAX_CONTEXT_TOKENS
     openaiBody.context_window_size = contextWindow
     openaiBody.prompt_max_tokens = Math.max(0, contextWindow - (maxTokens ?? 32_000))
     if (options.stop !== undefined && options.stop.length > 0) openaiBody.stop = options.stop
@@ -1127,16 +1129,7 @@ export class TraeAdapter extends LlmAdapter {
     // `context_window_size` 并注入 `strategy=max`（见 traeMaxModeFields）。
     //
     // 保留已收敛的客户端输出预算。
-    if (this.maxModeFor(options.model)) {
-      const meta = this.remoteMeta.get(options.model)
-      Object.assign(
-        openaiBody,
-        traeMaxModeFields(
-          meta?.maxContextWindow ?? TRAE_MAX_CONTEXT_TOKENS,
-          maxTokens,
-        ),
-      )
-    }
+    if (maxMode) Object.assign(openaiBody, traeMaxModeFields(contextWindow, maxTokens))
 
     // system 提示并入 messages 顶部（同样要在转换之前，以便 content 被规范化）。
     if (options.system !== undefined && options.system.length > 0) {

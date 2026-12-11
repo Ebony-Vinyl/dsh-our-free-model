@@ -128,8 +128,8 @@ export interface TraeProduct {
    */
   fallbackMaxOutputTokens?: number
   /**
-   * 是否启用 Max 路由。默认关闭，显式设 `DSH_TRAE_MAX_MODE=1` 开启；
-   * 开启后仍按 200K 总窗口与 32K 输出预算收敛。
+   * 是否启用 Max 路由。挂载时绑定到渠道偏好，`DSH_TRAE_MAX_MODE` 优先。
+   * 默认关闭。仅使用远端支持 Max 的模型及其声明窗口，最大 1M，输出仍最多 32K。
    */
   maxMode?: boolean
   /**
@@ -280,17 +280,10 @@ function resolveChannelList(raw: string | undefined): readonly string[] {
 }
 
 /** 解析布尔型开关环境变量；只有显式真值才算开启。 */
-function isTruthyFlag(raw: string | undefined): boolean {
+export function isTruthyFlag(raw: string | undefined): boolean {
   if (raw === undefined) return false
   const value = raw.trim().toLowerCase()
   return value === '1' || value === 'true' || value === 'yes'
-}
-
-/**
- * 解析 `DSH_TRAE_MAX_MODE`；只有显式真值才启用 Max 路由。
- */
-function resolveMaxModeFlag(raw: string | undefined): boolean {
-  return isTruthyFlag(raw)
 }
 
 /**
@@ -324,7 +317,7 @@ export const TRAE: TraeProduct = {
   function: 'solo_work_lite',
   channels: TRAE_CHANNELS,
   fallbackMaxOutputTokens: 32_000,
-  maxMode: resolveMaxModeFlag(process.env.DSH_TRAE_MAX_MODE),
+  get maxMode() { return isTruthyFlag(process.env.DSH_TRAE_MAX_MODE) },
   maxModeModels: resolveMaxModeModels(process.env.DSH_TRAE_MAX_MODELS),
   hideInternalModels: isTruthyFlag(process.env.DSH_TRAE_HIDE_INTERNAL),
   pluginVersion: '2.3.62834',

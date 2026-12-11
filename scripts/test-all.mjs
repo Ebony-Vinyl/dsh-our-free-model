@@ -112,6 +112,7 @@ const suites = [
   ['channel-credits-rpc', 'channel-credits-rpc-test.mjs', []],
   ['channel-credits-ui', 'channel-credits-ui-test.mjs', []],
   ['channel-model-actions', 'channel-model-actions-test.mjs', []],
+  ['trae-max-context-ui', 'trae-max-context-ui-test.mjs', []],
   ['channel-login', 'channel-login-test.mjs', []],
   ['channel-backup-ui', 'channel-backup-ui-test.mjs', []],
   ['qoder-catalog', 'qoder-catalog-test.mjs', []],

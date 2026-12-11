@@ -8,7 +8,7 @@
  *           account.reorder / account.refresh / account.retest / account.retestAll /
  *           account.test / account.reset / account.resetAll / login.poll /
  *           credits.status / credits.claimAll / credits.balances /
- *           model.list / model.setDisabled /
+ *           model.list / model.setDisabled / model.getMaxContext / model.setMaxContext /
  *           captcha.demand / captcha.carrierUrl / captcha.contribute（内部载体，
  *           载体页见 src/zcode-carrier-page.ts 与 src/captcha-carrier-server.ts）/
  *           backup.export / backup.import / backup.status
@@ -64,6 +64,7 @@ import { LOOMY_TASK_POINTS, LOOMY_TASK_TITLES } from './loomy-onboarding.js'
 import { LOBSTERAI } from './lobsterai-product.js'
 import { QODER, QODER_CN, qoderCatalogInfo, type QoderProduct } from './qoder-product.js'
 import { TRAE } from './trae-product.js'
+import { readTraeMaxContext, writeTraeMaxContext } from './trae-max-context.js'
 import { CLINE } from './cline-product.js'
 import {
   isLobsteraiRefreshable,
@@ -3215,6 +3216,22 @@ if (provider === LOBSTERAI.id) {
           })),
         }
         return { ok: true, value }
+      }
+
+      case 'model.getMaxContext': {
+        if (request?.provider !== TRAE.id) {
+          return { ok: false, error: { code: 'bad-request', message: 'provider 必须为 trae' } }
+        }
+        return { ok: true, value: readTraeMaxContext(ctx) }
+      }
+
+      case 'model.setMaxContext': {
+        if (request?.provider !== TRAE.id || typeof request.on !== 'boolean') {
+          return { ok: false, error: { code: 'bad-request', message: 'provider 必须为 trae，on 必须为布尔值' } }
+        }
+        writeTraeMaxContext(ctx, request.on)
+        broadcastCatalogChanged(ctx)
+        return { ok: true, value: readTraeMaxContext(ctx) }
       }
 
       // 打开/关闭某个模型。写入后**不重建适配器**：适配器的 listModels 每次
