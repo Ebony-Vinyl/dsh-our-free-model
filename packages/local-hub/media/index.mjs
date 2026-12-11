@@ -75,6 +75,11 @@ export async function createMediaModule(ctx, options = {}) {
     { method: 'GET', path: '/media/workflows', handle: () => ({ workflows: WORKFLOW_SCHEMAS.map(({ id, kind, modelId, state, inputs, modelFiles, sha256 }) => ({ id, kind, modelId, state, inputs, modelFiles, sha256 })) }) },
     { method: 'GET', path: '/media/status', handle: async () => ({ experimental: true, queue: queue.snapshot(), engines: await Promise.all([...engines].map(async ([id, engine]) => ({ id, ...await engine.status() }))) }) },
     { method: 'GET', path: '/engines/media', handle: async () => ({ engines: await Promise.all([...engines.values()].map(async engine => ({ descriptor: engine.describe(), status: await engine.status() }))), releases: MEDIA_RELEASES.map(({ id, engineId, backend, version, files, unavailableReason, format }) => ({ id, engineId, backend, version: version ?? null, size: files.reduce((sum, file) => sum + file.size, 0), experimental: true, unavailableReason: unavailableReason ?? (format === '7z' ? 'UNSUPPORTED_7Z' : null) })) }) },
+    { method: 'GET', path: '/engines/media/:id/models', handle: async ({ params, signal }) => {
+      const engine = engines.get(params.id)
+      if (!engine) mediaFail('INVALID_INPUT')
+      return { models: await engine.models(signal) }
+    } },
     { method: 'POST', path: '/media/images', bodyKeys: requestKeys, handle: async ({ body }) => ({ job: await generate(body, 'image') }) },
     { method: 'POST', path: '/media/videos', bodyKeys: requestKeys, handle: async ({ body }) => ({ job: await generate(body, 'video') }) },
     { method: 'POST', path: '/media/jobs/:id/retry', bodyKeys: [], handle: async ({ params }) => ({ job: await queue.retry(params.id) }) },

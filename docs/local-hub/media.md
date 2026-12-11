@@ -40,7 +40,7 @@ must admit each required artifact independently before a functioning install can
 be claimed.
 
 Installation calls only `ctx.downloads.ensure({entryId,fileNames},job)` and
-`ctx.archive.extract(archive,dest,limits)`. It rehashes downloaded bytes, rejects
+`ctx.archive.extract(archive,dest,{...limits,signal})`. It rehashes downloaded bytes, rejects
 outside-hub paths, creates a per-install immutable directory, hashes every regular
 extracted file and atomically updates the active pointer. Old versions remain for
 recovery. Archive extraction must reject links/reparse points, hardlinks, ADS,
@@ -48,12 +48,19 @@ traversal, duplicate/case collisions and bombs before writing members. No shell,
 git/pip update or downloaded installer is executed. Engine start rehashes the
 whole installation; B0 additionally requires executable trust before spawning.
 
-At the first shared-runtime commit, extraction capped at 2 GiB and rejected
-pre-existing destinations; B3 uses a missing destination and is waiting for B0's
-reviewed higher disk-preflight limits for large engines. Until that integration
-is present, Comfy install returns explicit `UNSUPPORTED_7Z`. No custom decoder or
-7-Zip helper download exists. The runtime ports are asynchronous; missing ports
-fail closed with `LH_NOT_READY`.
+B0 checkpoint `cc557e1c4d7cc2046741ed3481ad3bff753d69c3` is merged here.
+Its shared extraction contract admits up to 16 GiB / 100000 entries, with disk
+preflight, cancellation, a missing destination and one system-tar extraction.
+This resolves the former shared 2 GiB limit for Light's 4 GiB ceiling. B3 still
+passes a conservative 10000-entry limit. The inert TAR integration test proves
+exact immutable bytes pass through `ctx.archive.extract`; it does not establish
+vendor ZIP/7z portability. Comfy install retains explicit `UNSUPPORTED_7Z`
+before download and exposes the same blocker in its release DTO: this is B3's
+portable admission guard, while the shared reader now supports 7z where the OS
+reader does. Clearing it still needs review/verification of the real portable
+layout, extracted size/count, trusted executables and runtime dependencies.
+No custom decoder or 7-Zip helper download exists. Missing asynchronous host
+ports fail closed with `LH_NOT_READY`.
 
 Both engines use a host-side token proxy. Its randomly generated per-session
 secret is retained in a closure, never a DTO/query string. Comfy WS authenticates
@@ -202,6 +209,7 @@ the existing privileged same-origin session. Unknown JSON keys are rejected.
 | --- | --- |
 | GET `/media/status` | `{experimental,queue:{active,waiting,queuedByEngine},engines:[{id,state,version?,backend?,errorCode?}]}` |
 | GET `/engines/media` | Engine descriptors/status + pinned release size/unavailability summaries |
+| GET `/engines/media/:id/models` | `{models:[{id,category,experimental:true}]}` from the running engine; empty when stopped |
 | POST `/engines/media/:id/install` | `{entryId}` → `{job}` |
 | POST `/engines/media/:id/verify`, `/start`, `/stop` | `{}` → `{job}` |
 | GET `/media/models` | Research rows: `{id,family,state,license:{code,weights,commercial_ok,commercialOk:null},minVramGB,minRamGB,installable:false,...}` |
@@ -219,6 +227,18 @@ width:number|null,height:number|null,frames:number|null,fps:number|null,
 preview:original|null}`. Show original images via the authenticated file route;
 never attempt to interpret `handle` as a URL. The import size limit is deliberate;
 large-input streaming and server-side file pickers are not implemented here.
+
+The live inventory is advisory and refreshed on every request. Light reads
+`/sdcpp/v1/model-files`; Pro reads the core checkpoint, diffusion, CLIP/dual-CLIP,
+VAE and upscale loader enums from `/object_info`. Categories include
+`checkpoints`, `diffusion_models`, `text_encoders`, `vae` and `upscale_models`.
+Only relative IDs and safe categories are projected; raw upstream paths,
+settings and credentials are excluded. Duplicate category/ID pairs are removed,
+IDs are bounded to 300 UTF-8 bytes, and at most 512 rows are returned per request.
+Malformed top-level inventory fails with `LH_NOT_SUPPORTED`; unsupported or
+unsafe individual entries are omitted. Request cancellation reaches the
+sidecar read. An inventory row does not admit weights, clear a license or make
+an unverified workflow available; `/media/models` remains the research ledger.
 
 Use core `/jobs/:id`, `/jobs/:id/cancel` and `/events`. UI phases are
 `preflight/load/generate/postprocess/save`; unknown progress/ETA is null. Only

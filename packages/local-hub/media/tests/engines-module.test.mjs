@@ -16,12 +16,13 @@ import { createEvents } from '../../events.mjs'
 import { createJobs } from '../../jobs.mjs'
 import { publicJson } from '../../contracts.mjs'
 import { directLoopbackFetch } from '../transport.mjs'
+import { projectMediaInventory } from '../inventory.mjs'
 import { createArchive } from '../../shared/archive.mjs'
-import { fakeSdcpp, jobContext, png, webm, unprotectedTestRoot } from './fakes.mjs'
+import { fakeSdcpp, jobContext, png, webm, unprotectedTestRoot, server } from './fakes.mjs'
 
-async function temporary(t) {
+async function temporary(t, beforeRemove = async () => {}) {
   const base = path.resolve(tmpdir()), dir = await fs.mkdtemp(path.join(base, 'ofm-media-engine-'))
-  t.after(async () => { assert(!path.relative(base, dir).startsWith('..')); await fs.rm(dir, { recursive: true, force: true }) })
+  t.after(async () => { await beforeRemove(); assert(!path.relative(base, dir).startsWith('..')); await fs.rm(dir, { recursive: true, force: true }) })
   return dir
 }
 test('catalog pins real publisher size/digest and refuses Linux CUDA; missing ports are explicit', async () => {
@@ -50,6 +51,7 @@ test('fake install rehashes archive/tree; owned launch records health; restart d
   await engine.install({ entryId: release.id }, jobContext())
   assert.equal((await engine.status()).state, 'ready')
   await engine.start({}, jobContext()); assert.equal((await engine.status()).state, 'running')
+  const models = await engine.models(); assert.equal(models.length, 2); assert(models.some(item => item.category === 'vae')); publicJson({ models })
   assert(path.isAbsolute(spawned.argv[0])); assert(spawned.argv.includes('127.0.0.1')); assert(!Object.hasOwn(spawned.env, 'HTTP_PROXY'))
   assert.equal((await engine.verify(jobContext())).healthCaptured, true)
   assert.equal(await engine.verifyExecutable({ path: spawned.argv[0], sha256: archiveHash, size: marker.length }), true)
@@ -61,6 +63,65 @@ test('fake install rehashes archive/tree; owned launch records health; restart d
   await assert.rejects(restored.verify(jobContext()), { reason: 'INTEGRITY_FAILED' })
   assert.equal((await restored.status()).state, 'error')
   await engine.close(); await restored.close()
+})
+for (const id of ['sdcpp', 'comfyui']) test(`${id} live inventory omits upstream paths, deduplicates component IDs and stops with its engine`, async t => {
+  let engine
+  const dataDir = await temporary(t, () => engine?.close())
+  const unsafe = [null, {}, '', '/private/checkpoint', 'C:\\private\\checkpoint', '../checkpoint', 'folder/../checkpoint', 'folder//checkpoint', 'https://example.invalid/model', 'line\nbreak', 'name\u007f', 'x'.repeat(301), '画'.repeat(101)]
+  const names = ['fixture.safetensors', 'nested/安全.safetensors', ...unsafe, 'fixture.safetensors']
+  let payload = id === 'sdcpp' ? { files: [...names.map(name => ({ id: name, category: 'checkpoints', path: '/private/weights', token: 'private-upstream-field' })), null, 7,
+    { id: 'fixture.vae', category: 'vae' }, { id: 'unsafe.category', category: '../private' }] }
+    : { SaveImage: {}, KSampler: {}, CheckpointLoaderSimple: { input: { required: { ckpt_name: [names] } } },
+      CLIPLoader: { input: { required: { clip_name: [['encoder.safetensors']] } } },
+      DualCLIPLoader: { input: { required: { clip_name1: [['encoder.safetensors']], clip_name2: [['encoder2.safetensors']] } } },
+      VAELoader: { input: { required: { vae_name: [['fixture.vae']] } } }, privatePath: '/private/weights', token: 'private-upstream-field' }
+  const fake = await server(({ url, json }) => {
+    if (url.pathname === '/sdcpp/v1/model-files' || url.pathname === '/object_info') return json(payload)
+    if (url.pathname === '/sdcpp/v1/capabilities') return json({ version: 'fake-1' })
+    if (url.pathname === '/sdapi/v1/options') return json({})
+    if (url.pathname === '/sdapi/v1/sd-models') return json([])
+    if (url.pathname === '/system_stats') return json({ system: {} })
+    return json({}, 404)
+  }); t.after(fake.close)
+  const bytes = Buffer.from('inert inventory fixture'), sha256 = createHash('sha256').update(bytes).digest('hex'), file = path.join(dataDir, 'fixture.zip')
+  await fs.writeFile(file, bytes)
+  const entry = { id: 'fixture', engineId: id, version: 'fake-1', backend: 'cpu', format: 'zip', executable: 'inert.exe', maxExtractedBytes: 1024,
+    ...(id === 'comfyui' ? { main: 'main.py' } : {}), files: [{ name: 'fixture.zip', size: bytes.length, sha256 }] }
+  engine = createMediaEngine({ dataDir }, id, { protectDirectory: unprotectedTestRoot, resolveRelease: () => entry, ports: {
+    ensure: async () => ({ files: [{ path: file, size: bytes.length, sha256 }] }),
+    extractArchive: async (_file, dest) => {
+      await fs.mkdir(dest); await fs.writeFile(path.join(dest, 'inert.exe'), bytes)
+      if (entry.main) await fs.writeFile(path.join(dest, entry.main), bytes)
+    },
+    reservePort: async () => ({ port: Number(new URL(fake.url).port), release: async () => {} }), fetch: directLoopbackFetch,
+    spawn: async () => ({ pid: 12345, stop: async () => {} }),
+  } })
+  assert.deepEqual(await engine.models(), [])
+  await engine.install({ entryId: 'fixture' }, jobContext()); await engine.start({}, jobContext())
+  const models = await engine.models()
+  assert.deepEqual(models, [
+    { id: 'fixture.safetensors', category: 'checkpoints', experimental: true },
+    { id: 'nested/安全.safetensors', category: 'checkpoints', experimental: true },
+    ...(id === 'comfyui' ? ['encoder.safetensors', 'encoder2.safetensors'].map(id => ({ id, category: 'text_encoders', experimental: true })) : []),
+    { id: 'fixture.vae', category: 'vae', experimental: true },
+  ])
+  publicJson({ models }); assert(!JSON.stringify(models).includes('private'))
+  if (id === 'sdcpp') payload.files.push({ id: 'refreshed.safetensors', category: 'checkpoints' })
+  else names.push('refreshed.safetensors')
+  assert((await engine.models()).some(model => model.id === 'refreshed.safetensors'))
+  const controller = new AbortController(); controller.abort()
+  await assert.rejects(engine.models(controller.signal), { reason: 'CANCELLED' })
+  payload = id === 'sdcpp' ? { files: {} } : []
+  await assert.rejects(engine.models(), { reason: 'ENGINE_INCOMPATIBLE' })
+  await engine.stop()
+  const requests = fake.requests.length
+  assert.deepEqual(await engine.models(), []); assert.equal(fake.requests.length, requests)
+})
+test('live inventory remains a bounded public DTO with multibyte filenames and a large engine catalog', () => {
+  const files = Array.from({ length: 600 }, (_, index) => ({ id: '画'.repeat(98) + String(index).padStart(3, '0'), category: 'c'.repeat(60), path: '/private/model' }))
+  const models = projectMediaInventory('sdcpp', { files })
+  assert.equal(models.length, 512); publicJson({ models })
+  assert.throws(() => projectMediaInventory('sdcpp', { files: null }), { reason: 'ENGINE_INCOMPATIBLE' })
 })
 test('media installer calls real shared archive authority with missing destination and exact immutable bytes', async t => {
   const dataDir = await temporary(t), payload = Buffer.from('self-authored inert executable marker')
@@ -75,10 +136,24 @@ test('media installer calls real shared archive authority with missing destinati
   const sha256 = createHash('sha256').update(tar).digest('hex')
   const entry = { id: 'media/fixture-tar', engineId: 'sdcpp', version: 'fixture-1', backend: 'cpu', format: 'tar', executable: 'sd-server.exe', maxExtractedBytes: 1024 * 1024,
     files: [{ name: 'fixture.tar', size: tar.length, sha256 }] }
-  const engine = createMediaEngine({ dataDir, archive: createArchive({ dataDir }), downloads: { ensure: async () => ({ files: [{ path: file, size: tar.length, sha256 }] }) } }, 'sdcpp',
+  const archive = createArchive({ dataDir })
+  let cancelExtraction, extractionSignal
+  const engine = createMediaEngine({ dataDir, archive: { extract: (source, dest, limits) => {
+    extractionSignal = limits.signal
+    cancelExtraction?.abort()
+    return archive.extract(source, dest, limits)
+  } }, downloads: { ensure: async () => ({ files: [{ path: file, size: tar.length, sha256 }] }) } }, 'sdcpp',
     { resolveRelease: () => entry, protectDirectory: unprotectedTestRoot })
   await engine.install({ entryId: entry.id }, jobContext())
+  assert(extractionSignal instanceof AbortSignal)
   assert.equal((await engine.verify(jobContext())).integrity, 'sha256')
+  const activeFile = path.join(dataDir, 'engines/sdcpp/active.json'), active = await fs.readFile(activeFile, 'utf8')
+  cancelExtraction = new AbortController()
+  await assert.rejects(engine.install({ entryId: entry.id }, jobContext({ controller: cancelExtraction })), { code: 'LH_CANCELLED' })
+  assert.equal(extractionSignal.aborted, true)
+  assert.equal(await fs.readFile(activeFile, 'utf8'), active)
+  assert.deepEqual(await fs.readdir(path.join(dataDir, 'engines/sdcpp/staging')), [])
+  assert.equal((await engine.status()).state, 'ready')
   await engine.close()
   const pro = createMediaEngine({ dataDir }, 'comfyui', { resolveRelease: () => MEDIA_RELEASES.find(item => item.engineId === 'comfyui'), ports: { ensure: async () => { throw new Error('must not download') }, extractArchive: async () => {} } })
   await assert.rejects(pro.install({ entryId: 'ignored' }, jobContext()), { reason: 'UNSUPPORTED_7Z' })
@@ -108,9 +183,15 @@ test('engine close drains a late owned spawn result and removes session key', as
 test('media factory fits real registry/jobs and gateway returns b64 or URL-free owned handle', async t => {
   const dataDir = await temporary(t), events = createEvents(), jobs = await createJobs({ events })
   const ctx = { dataDir, signal: new AbortController().signal, clock: Date.now, events, jobs }
+  const engineCalls = [], inventoryCalls = []
   const engines = new Map(MEDIA_DESCRIPTORS.map(descriptor => [descriptor.id, {
-    describe: () => descriptor, status: () => ({ state: 'running', backend: 'cpu' }), install: async () => ({}), verify: async () => ({}), start: async () => ({}), stop: async () => {},
-    models: () => [], withConnection: () => {}, health: async () => ({ ready: true }), logTail: () => ({ logs: [] }), close: async () => {},
+    describe: () => descriptor, status: () => ({ state: 'running', backend: 'cpu' }),
+    ...Object.fromEntries(['install', 'verify', 'start', 'stop'].map(action => [action, async (...args) => {
+      const job = args.at(-1)
+      engineCalls.push({ engineId: descriptor.id, action, jobId: job.id, ...(action === 'install' ? { entryId: args[0].entryId } : {}) }); return {}
+    }])),
+    models: signal => { inventoryCalls.push({ engineId: descriptor.id, signal }); return [{ id: 'fixture.safetensors', category: 'checkpoints', experimental: true }] },
+    withConnection: () => {}, health: async () => ({ ready: true }), logTail: () => ({ logs: [] }), close: async () => {},
   }]))
   const gallery = createMediaGallery({ dataDir, protectDirectory: unprotectedTestRoot, preflight: async () => {} })
   const lightClient = {
@@ -142,6 +223,31 @@ test('media factory fits real registry/jobs and gateway returns b64 or URL-free 
   assert.equal((await directLoopbackFetch(base + '/media/models', { headers: { 'x-fixture-auth': 'basic' } })).status, 403)
   const headers = { 'x-fixture-auth': 'privileged', 'content-type': 'application/json' }
   assert.equal((await directLoopbackFetch(base + '/media/models', { headers })).status, 200)
+  const inventoryPath = base + '/engines/media/sdcpp/models'
+  assert.equal((await directLoopbackFetch(inventoryPath)).status, 401)
+  assert.equal((await directLoopbackFetch(inventoryPath, { headers: { 'x-fixture-auth': 'basic' } })).status, 403)
+  for (const id of ['sdcpp', 'comfyui']) {
+    const response = await directLoopbackFetch(base + `/engines/media/${id}/models`, { headers })
+    assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(await response.json(), { models: [{ id: 'fixture.safetensors', category: 'checkpoints', experimental: true }] })
+  }
+  assert.deepEqual(inventoryCalls.map(call => call.engineId), ['sdcpp', 'comfyui']); assert(inventoryCalls.every(call => call.signal instanceof AbortSignal))
+  assert.equal((await directLoopbackFetch(base + '/engines/media/unknown/models', { headers })).status, 400)
+  assert.equal((await directLoopbackFetch(inventoryPath, { method: 'POST', headers, body: '{}' })).status, 405)
+  const releases = await (await directLoopbackFetch(base + '/engines/media', { headers })).json()
+  assert.equal(releases.releases.find(row => row.engineId === 'comfyui').unavailableReason, 'UNSUPPORTED_7Z')
+  for (const action of ['install', 'verify', 'start', 'stop']) {
+    const target = base + `/engines/media/sdcpp/${action}`, count = jobs.list().length
+    assert.equal((await directLoopbackFetch(target, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401)
+    assert.equal((await directLoopbackFetch(target, { method: 'POST', headers, body: JSON.stringify({ unknown: true }) })).status, 400)
+    assert.equal(jobs.list().length, count)
+    const response = await directLoopbackFetch(target, { method: 'POST', headers, body: JSON.stringify(action === 'install' ? { entryId: 'fixture' } : {}) })
+    assert.equal(response.status, 200)
+    const { job } = await response.json(); assert.equal(job.kind, `media.engine.${action}`)
+    assert.equal((await jobs.wait(job.id)).state, 'succeeded')
+    assert.deepEqual(engineCalls.at(-1), { engineId: 'sdcpp', action, jobId: job.id, ...(action === 'install' ? { entryId: 'fixture' } : {}) })
+  }
+  assert.equal(engineCalls.length, 4)
   assert.equal((await directLoopbackFetch(base + '/media/images', { method: 'POST', headers, body: JSON.stringify({ unknown: true }) })).status, 400)
   const imported = await directLoopbackFetch(base + '/media/gallery/import', { method: 'POST', headers, body: JSON.stringify({ b64: png().toString('base64'), mime: 'image/png' }) })
   assert.equal(imported.status, 200)

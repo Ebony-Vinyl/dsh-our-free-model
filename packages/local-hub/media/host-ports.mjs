@@ -10,7 +10,7 @@ import { mediaFail } from './errors.mjs'
  *   stop MUST confirm the whole owned process tree exited. Readiness is bounded
  *   HTTP polling; raw Comfy listener ownership/isolation remains experimental.
  *   Cancellation during startup also stops a late spawn result.
- * archive.extract(archive,destination,{maxFiles,maxBytes,maxRatio}) -> Promise<void>;
+ * archive.extract(archive,destination,{maxFiles,maxBytes,maxRatio,signal}) -> Promise<{files:[]}>;
  *   inspect BEFORE extraction: traversal, ADS, links/reparse/hardlinks, duplicate
  *   names, collisions and compression bombs; never execute archive content.
  * downloads.ensure({entryId,fileNames?},job) -> {files:[{path,sha256,size}]}; signed

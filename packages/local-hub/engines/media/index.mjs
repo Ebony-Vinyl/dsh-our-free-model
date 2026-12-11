@@ -7,6 +7,7 @@ import { mediaArgv, mediaEnvironment } from './launch.mjs'
 import { mediaHostPorts, requirePorts } from '../../media/host-ports.mjs'
 import { createMediaProxy } from '../../media/proxy.mjs'
 import { requestJson } from '../../media/transport.mjs'
+import { projectMediaInventory } from '../../media/inventory.mjs'
 import { boundary, plain, privateRoot, ownedDirectory, diskPreflight, contained } from '../../media/storage.mjs'
 import { aborted, mediaFail, safeReason, pause } from '../../media/errors.mjs'
 
@@ -123,8 +124,8 @@ export function createMediaEngine(ctx, id, options = {}) {
       if (handle) mediaFail('QUEUE_FULL')
       const entry = resolveRelease(plan.entryId, options.platform)
       if (entry.engineId !== id) mediaFail('INVALID_INPUT')
-      // Shared archive authority currently supports ZIP/TAR; never download 2 GB
-      // before discovering the unsupported portable format.
+      // Keep the Pro portable admission guard until that vendor layout is
+      // reviewed and verified; host archive support alone does not clear it.
       if (entry.format === '7z') mediaFail('UNSUPPORTED_7Z')
       await initialize(); state = 'installing'
       const signal = signalFor(job.signal)
@@ -144,7 +145,7 @@ export function createMediaEngine(ctx, id, options = {}) {
           const actual = await hashFile(safePath)
           if (actual.sha256 !== expected.sha256 || actual.size !== expected.size) mediaFail('INTEGRITY_FAILED')
           job.update({ phase: 'load' })
-          await ports.extractArchive(safePath, staging, { maxFiles: 10000, maxBytes: entry.maxExtractedBytes, maxRatio: 500 })
+          await ports.extractArchive(safePath, staging, { maxFiles: 10000, maxBytes: entry.maxExtractedBytes, maxRatio: 500, signal })
         }
         aborted(signal)
         const files = await treeManifest(staging, 10000, entry.maxExtractedBytes)
@@ -206,7 +207,14 @@ export function createMediaEngine(ctx, id, options = {}) {
     }),
     stop: () => mutate(stopOwned),
     async health() { try { await capture(signalFor()); return { ready: true, experimental: true } } catch { return { ready: false, experimental: true } } },
-    models: async () => [], // Model catalog authority is injected by createMediaModule.
+    async models(signal) {
+      if (closed || !proxy || !handle || exitObserved) return []
+      return proxy.withConnection(async connection => {
+        const value = await requestJson(connection, id === 'sdcpp' ? '/sdcpp/v1/model-files' : '/object_info',
+          { signal: signalFor(signal), limit: id === 'sdcpp' ? 2 * 1024 * 1024 : 24 * 1024 * 1024 })
+        return projectMediaInventory(id, value)
+      })
+    },
     async verifyExecutable(record) {
       await initialize()
       if (!active) return false

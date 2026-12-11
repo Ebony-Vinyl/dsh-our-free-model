@@ -77,3 +77,16 @@ Executable trust remains B0/B1-owned. Engines expose a host-only optional
 installation's local manifest. This must be composed with B1's trusted catalog
 and per-executable provenance policy; an archive member hash observed locally is
 not independently published publisher provenance. No execution bypass is added.
+
+The media factory already registers the privileged management routes for engine
+install/verify/start/stop and `GET /engines/media/:id/models`. The inventory is
+an advisory relative-ID projection, not a source of trusted catalog bindings.
+Keep these routes behind management auth; the forwardKey seam above must not
+expose them. B3 retains `UNSUPPORTED_7Z` before any Comfy portable download.
+B0 checkpoint `cc557e1c4d7cc2046741ed3481ad3bff753d69c3` is merged; its
+16 GiB / 100000-entry, cancellable archive contract resolves the former shared
+2 GiB blocker. B3 passes the job signal and a conservative 10000-entry limit.
+The inert TAR integration fixture proves the committed `ctx.archive.extract`
+call contract only; review/verification of real vendor layouts, dependencies
+and executable trust still gates large portable installs. Real engine/GPU
+inference remains `NOT_RUN`.
