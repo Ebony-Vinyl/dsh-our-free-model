@@ -102,7 +102,13 @@ export function planLlamaServer(meta, hw, intent = {}, build = {}) {
   if (intent.mlock && chosen.host > hostBudget * 0.6) return refuse('MLOCK_WOULD_PRESSURE_FOREGROUND_MEMORY')
   const argv = ['-m', intent.modelPath ?? '', '-ngl', String(chosen.ngl), '-c', String(context * slots), '-b', String(batch), '-ub', String(ubatch), '-fa', fa, '-ctk', kType, '-ctv', vType, '--parallel', String(slots)]
   if (selected.length > 1 && chosen.ngl) argv.push('--split-mode', 'layer', '--tensor-split', budgets.map(n => (n / gpuBudget).toFixed(6)).join(','))
-  for (const t of chosen.offloadedExperts) argv.push('-ot', `^${escape(t.name)}$=CPU`)
+  let patterns = []
+  const flushPatterns = () => { if (patterns.length) argv.push('-ot', `^(?:${patterns.join('|')})$=CPU`); patterns = [] }
+  for (const t of chosen.offloadedExperts) {
+    if (patterns.join('|').length + t.name.length > 4000) flushPatterns()
+    patterns.push(escape(t.name))
+  }
+  flushPatterns()
   if (noKvOffload) argv.push('--no-kv-offload')
   if (intent.mmproj) argv.push('--mmproj', intent.mmproj)
   if (intent.noMmap || intent.mlock) {

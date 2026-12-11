@@ -34,22 +34,24 @@ export function createInferenceRouter(ctx, { engine, getModel, idleMs = 5 * 6000
     try {
       await engine.stop()
       active = null; state = 'unloaded'
-      if (prior) publish('vram.released', { consumerId: 'llm', modelId: prior.id, reason })
+      if (prior) publish('llm.unloaded', { modelId: prior.id, reason })
     } catch { state = 'error'; throw error('LH_OPERATION_FAILED') }
   }
   async function load(item) {
+    if (leases.size) throw error('LH_BUSY', 409)
     const started = monotonic(), previous = active?.id ?? null
     item.signal.throwIfAborted()
     const spec = await getModel(item.id, { signal: item.signal })
     item.signal.throwIfAborted()
     if (!spec || spec.installed === false || spec.id !== item.id || !spec.modelPath) throw error('LH_NOT_FOUND', 404)
     if (active) await stopActive('swap')
-    state = 'loading'; publish('vram.request', { consumerId: 'llm', modelId: item.id, estimatedBytes: spec.estimatedVramBytes ?? null })
+    state = 'loading'; publish('llm.loading', { modelId: item.id, estimatedBytes: spec.estimatedVramBytes ?? null })
     try {
       const result = await engine.start({ ...spec, modelId: item.id }, terminalJob(item.signal))
       item.signal.throwIfAborted()
       const measured = Math.max(0, monotonic() - started)
-      active = { id: item.id, idleMs: spec.idleMs ?? idleMs, vision: !!spec.mmproj, loadMs: measured }
+      active = { id: item.id, idleMs: spec.idleMs ?? idleMs, vision: !!spec.mmproj, loadMs: measured,
+        vramBytes: result?.tuning?.estimates?.vram?.reduce((sum, device) => sum + device.bytes, 0) ?? spec.estimatedVramBytes ?? null }
       state = 'loaded'
       const c = counter(item.id); c.loadCount++; c.lastLoadMs = measured
       swaps.push({ from: previous, to: item.id, elapsedMs: measured, engineLoadMs: Number.isFinite(result?.loadMs) ? result.loadMs : null })
@@ -59,7 +61,7 @@ export function createInferenceRouter(ctx, { engine, getModel, idleMs = 5 * 6000
       // No pretend rollback: failed load leaves none, after confirmed cleanup.
       try { await engine.stop(); active = null; state = 'unloaded' }
       catch { state = 'error' }
-      publish('vram.released', { consumerId: 'llm', modelId: item.id, reason: 'failed-load' })
+      publish('llm.unloaded', { modelId: item.id, reason: 'failed-load' })
       throw cause
     }
   }
@@ -139,10 +141,26 @@ export function createInferenceRouter(ctx, { engine, getModel, idleMs = 5 * 6000
   function startJob(id) { if (!ctx.jobs?.run) throw error('LH_NOT_READY'); return ctx.jobs.run({ kind: 'llm.start', phase: 'loading' }, job => start(id, { signal: job.signal })) }
   function stopJob(id) { if (!ctx.jobs?.run) throw error('LH_NOT_READY'); return ctx.jobs.run({ kind: 'llm.stop', phase: 'draining' }, job => unload(id, { signal: job.signal })) }
   function setKeepAlive(id, ms) { if (!Number.isFinite(ms) || ms < -1 || ms > 86400000) throw error('LH_INVALID_INPUT', 400); if (active?.id === id) { active.idleMs = ms; armIdle() } }
+  const leases = new Map()
   const unsubscribe = ctx.events?.subscribe?.(event => {
-    if (event.type !== 'vram.request' || event.data?.consumerId === 'llm') return
-    if (inFlight) publish('vram.busy', { consumerId: 'llm', activeRequests: inFlight })
-    else if (active) void unload(undefined, { reason: 'resource-request' }).catch(() => {})
+    if (event.type === 'vram.released') { leases.delete(event.data?.leaseId); return }
+    if (event.type !== 'vram.request' || event.data?.engineId === 'llamacpp') return
+    const r = event.data
+    if (!r || typeof r.leaseId !== 'string' || typeof r.jobId !== 'string' || !Number.isFinite(r.minimumBytes) || r.minimumBytes < 0 || leases.has(r.leaseId)) return
+    const base = { leaseId: r.leaseId, jobId: r.jobId }
+    if (inFlight || transition || queue.length) { publish('vram.denied', { ...base, reason: 'LLM_BUSY' }); return }
+    if (active && (active.vramBytes === null || active.vramBytes < r.minimumBytes)) { publish('vram.denied', { ...base, reason: active.vramBytes === null ? 'LLM_MEMORY_UNKNOWN' : 'LLM_INSUFFICIENT_MEMORY' }); return }
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 5000)
+    leases.set(r.leaseId, base)
+    void (async () => {
+      try {
+        if (active) await unload(undefined, { reason: 'resource-request', signal: controller.signal })
+        if (controller.signal.aborted) { leases.delete(r.leaseId); publish('vram.denied', { ...base, reason: 'LLM_RELEASE_TIMEOUT' }) }
+        else publish('vram.granted', { ...base, granted: true })
+      } catch { leases.delete(r.leaseId); publish('vram.denied', { ...base, reason: 'LLM_RELEASE_FAILED' }) }
+      finally { clearTimeout(timeout) }
+    })()
   })
   function close() {
     closePromise ??= (async () => {

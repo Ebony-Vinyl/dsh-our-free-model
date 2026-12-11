@@ -170,7 +170,7 @@ export function createLlamaCppEngine(ctx, { resolveAsset = resolveOfficialAsset,
       // release immediately before spawn: reservePort cannot hand off an FD to
       // llama-server. Correct-token models + wrong-token rejection detect races.
       await reservation.release()
-      owned = await spawn(argv, { cwd: dirname(executable), env: cleanLlamaEnvironment(executable, ctx.dataDir), signal: job.signal,
+      owned = await spawn(argv, { cwd: join(root, 'data'), env: {}, signal: job.signal,
         onStdout: () => log('LLM_STDOUT'), onStderr: () => log('LLM_STDERR'),
         onExit: () => {
           if (sessionEpoch !== epoch || intentionalStop) return

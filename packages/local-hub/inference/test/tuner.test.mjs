@@ -22,7 +22,7 @@ test('golden 32GB+ MoE places reviewed experts on CPU without pruning', () => {
   assert.equal(p.refused, false); assert.equal(p.tier, '32gb-plus')
   assert.equal(p.resolved.gpuLayers, 32); assert.ok(p.resolved.cpuExpertLayers > 0)
   assert.ok(p.argv.includes('-ot')); assert.equal(m.expert_used_count, 2)
-  assert.ok(p.argv[p.argv.indexOf('-ot') + 1].startsWith('^blk\\.0\\.'))
+  assert.ok(p.argv[p.argv.indexOf('-ot') + 1].startsWith('^(?:blk\\.0\\.'))
 })
 test('golden Apple unified uses one shared memory pool', () => {
   const h = hardware([32], true)

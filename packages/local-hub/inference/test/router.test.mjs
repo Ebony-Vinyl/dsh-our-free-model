@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createInferenceRouter } from '../router.mjs'
+import { createEvents } from '../../events.mjs'
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r }); return { promise, resolve } }
 function setup({ idleMs = 10000, fail = false, loading } = {}) {
   let loaded = null
@@ -25,8 +26,30 @@ test('swap drains active request and queued next model unblocks in FIFO order', 
     latch.resolve(); assert.equal(await first, 'A'); assert.equal(await second, 'B')
     assert.deepEqual(operations, ['start:a', 'stop:a', 'start:b'])
     assert.equal(r.snapshot().counters[0].completed, 1)
-    assert.ok(events.some(e => e.type === 'vram.released' && e.data.modelId === 'a'))
+    assert.ok(events.some(e => e.type === 'llm.unloaded' && e.data.modelId === 'a'))
   } finally { latch.resolve(); await r.close() }
+})
+
+test('VRAM lease grants only after idle stop, denies busy, blocks LLM until released', async () => {
+  const events = createEvents(), observed = [], stop = deferred(), entered = deferred()
+  events.subscribe(e => observed.push(e))
+  const engine = { start: async () => ({}), stop: async () => { entered.resolve(); await stop.promise }, withConnection: fn => fn({}), close: async () => {} }
+  const r = createInferenceRouter({ events }, { engine, getModel: async id => ({ id, modelPath: '/test', estimatedVramBytes: 1000 }) })
+  try {
+    await r.start('a')
+    events.publish('vram.request', { leaseId: 'lease1', jobId: 'j1', engineId: 'image', kind: 'image', minimumBytes: 500 })
+    await entered.promise
+    assert.ok(!observed.some(e => e.type === 'vram.granted'))
+    stop.resolve(); await delay(5)
+    assert.ok(observed.some(e => e.type === 'vram.granted' && e.data.leaseId === 'lease1'))
+    await assert.rejects(r.start('a'), { code: 'LH_BUSY' })
+    events.publish('vram.released', { leaseId: 'lease1', jobId: 'j1' })
+    const latch = deferred(), active = deferred(), first = r.withModel('a', async () => { active.resolve(); await latch.promise })
+    await active.promise
+    events.publish('vram.request', { leaseId: 'lease2', jobId: 'j2', engineId: 'image', kind: 'image', minimumBytes: 100 })
+    assert.ok(observed.some(e => e.type === 'vram.denied' && e.data.reason === 'LLM_BUSY'))
+    latch.resolve(); await first
+  } finally { stop.resolve(); await r.close(); events.close() }
 })
 test('cancel while loading leaves none and later request can load', async () => {
   let once = true
