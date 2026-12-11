@@ -5,6 +5,10 @@ builtins plus existing OFM code; no npm dependencies, engines, weights or Python
 environments are bundled. The factory returns B0's registry contract. It creates
 no listener and performs no network operation or engine launch at construction.
 
+Missing profile directories or `profile.json` return HTTP 404 `LH_NOT_FOUND`,
+including `POST /voice/speech`. Existing malformed profile JSON remains a 500
+`LH_STORAGE_FAILED`; unsafe filesystem objects retain their fail-closed checks.
+
 ## State and provider matrix
 
 | Path | Implementation / evidence | UI state | Limit |

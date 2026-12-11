@@ -71,6 +71,7 @@ function matchRoute(pattern, path) {
 export function createHubApi({ ctx, registry, status }) {
   const builtins = [
     { method: 'GET', path: '/status', handle: status },
+    { method: 'GET', path: '/engines', handle: async () => ({ engines: (await status()).engines }) },
     { method: 'GET', path: '/capabilities', handle: () => ({ capabilities: registry.capabilities() }) },
     { method: 'GET', path: '/jobs', handle: () => ({ jobs: ctx.jobs.list() }) },
     { method: 'GET', path: '/jobs/:id', handle: ({ params }) => ({ job: ctx.jobs.get(params.id) }) },

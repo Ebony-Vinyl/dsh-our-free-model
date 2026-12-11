@@ -94,14 +94,16 @@ export function createProfileStore({ dataDir, signal: shutdown, onInvalidate = (
     await initialize(); id(profileId)
     const dir = path.join(root, profileId)
     if (create) await fs.mkdir(dir, { mode: 0o700 }).catch(e => { if (e.code !== 'EEXIST') throw e })
-    await plain(dir, { directory: true }); return dir
+    if (!await plain(dir, { directory: true, missing: !create })) fail('LH_NOT_FOUND', 404)
+    return dir
   }
   async function get(profileId) {
     const dir = await directory(profileId)
-    const file = await boundary(dir, 'profile.json'), stat = await plain(file)
+    const file = await boundary(dir, 'profile.json'), stat = await plain(file, { missing: true })
+    if (!stat) fail('LH_NOT_FOUND', 404)
     if (stat.size > 256 * 1024) fail('LH_STORAGE_UNSAFE', 500)
     let profile
-    try { profile = JSON.parse(await fs.readFile(file, 'utf8')) } catch { fail('LH_STORAGE_FAILED', 500) }
+    try { profile = JSON.parse(await fs.readFile(file, 'utf8')) } catch (error) { fail(error.code === 'ENOENT' ? 'LH_NOT_FOUND' : 'LH_STORAGE_FAILED', error.code === 'ENOENT' ? 404 : 500) }
     return validateProfile(profile, { allowRevoked: true })
   }
   async function checkReferences(profile, dir) {

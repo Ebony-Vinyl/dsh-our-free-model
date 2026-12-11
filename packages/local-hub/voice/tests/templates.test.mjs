@@ -9,6 +9,13 @@ import { createNvidiaAudioPort } from '../../shared/providers.mjs'
 import { publicJson } from '../../contracts.mjs'
 import { CPU_OFFLINE_LATENCY } from '../latency.mjs'
 import { encodeWav } from '../wav.mjs'
+import { createHubApi } from '../../api.mjs'
+import { createRegistry } from '../../registry.mjs'
+import { createEvents } from '../../events.mjs'
+import { createJobs } from '../../jobs.mjs'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { removeOwned } from '../../../../src/plugin-platform/helpers/filesystem.mjs'
 
 const consent = { basis: 'stock-license', recordId: 'evaluation', acceptedAt: '2026-12-12T00:00:00Z', evidenceSha256: null, purpose: 'evaluation-only', allowsCloud: true, allowRedistribution: false, revokedAt: null }
 async function harness(ports = {}) {
@@ -76,4 +83,38 @@ test('absent catalog and absent cloud host yield no default profiles', async () 
     assert.deepEqual(await h.invoke('/voice/profile-templates', 'GET'), { templates: [] })
     await assert.rejects(h.invoke('/voice/profiles/default', 'POST', { id: 'fake', name: 'Fake', engineId: 'cosyvoice3', voiceId: 'reference', consent }), /LH_NOT_READY/)
   } finally { await h.close() }
+})
+
+test('speech with a missing profile returns a safe 404 through the management API', async () => {
+  const temp = path.resolve(process.env.TEMP), root = await fs.mkdtemp(path.join(temp, 'voice-missing-profile-'))
+  const events = createEvents(), jobs = await createJobs({ events }), controller = new AbortController()
+  const ctx = { dataDir: root, events, jobs, signal: controller.signal }
+  const registry = await createRegistry(ctx, { factories: [context => createVoiceModule(context, {
+    profileStoreOptions: { protect: async folder => { await fs.mkdir(folder, { recursive: true }); return folder } },
+  })] })
+  const handler = createHubApi({ ctx, registry, status: async () => ({ engines: [] }) })
+  const server = createServer((req, res) => void handler(req, res, { authenticated: true, privileged: true }))
+  server.listen(0, '127.0.0.1'); await once(server, 'listening')
+  const url = `http://127.0.0.1:${server.address().port}/api/management/local-hub/voice/speech`
+  const speech = profileId => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ profileId, engineId: 'sherpa-onnx-cpu', text: 'The local voice test is ready.' }) })
+  try {
+    // Both a missing directory and a directory without profile.json are absent profiles.
+    await fs.mkdir(path.join(root, 'voices', 'empty-profile'), { recursive: true })
+    for (const profileId of ['verify-stock', 'empty-profile']) {
+      const response = await speech(profileId)
+      assert.equal(response.status, 404)
+      const body = await response.json()
+      assert.equal(body.error.code, 'LH_NOT_FOUND')
+      assert.doesNotMatch(JSON.stringify(body), /ENOENT|profile\.json|[A-Z]:\\/)
+    }
+    // A corrupt existing profile remains a storage failure, never a false 404.
+    await fs.writeFile(path.join(root, 'voices', 'empty-profile', 'profile.json'), '{broken')
+    const corrupt = await speech('empty-profile')
+    assert.equal(corrupt.status, 500)
+    assert.equal((await corrupt.json()).error.code, 'LH_STORAGE_FAILED')
+  } finally {
+    server.closeAllConnections(); await new Promise(resolve => server.close(resolve))
+    await registry.close(); await jobs.close(); events.close()
+    await removeOwned(temp, root)
+  }
 })

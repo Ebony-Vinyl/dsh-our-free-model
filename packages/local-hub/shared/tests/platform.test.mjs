@@ -137,10 +137,15 @@ test('hub HTTP fence rejects absent/basic sessions and validates JSON/body allow
   try {
     assert.equal((await call('/status')).status, 401)
     assert.equal((await call('/status', { headers: { 'x-fixture-session': 'basic' } })).status, 403)
+    assert.equal((await call('/engines')).status, 401)
+    assert.equal((await call('/engines', { headers: { 'x-fixture-session': 'basic' } })).status, 403)
     const headers = { 'x-fixture-session': 'owner', 'content-type': 'application/json', 'x-ofm-lang': 'en' }
     const response = await call('/status', { headers })
     const status = await response.json()
     assert.equal(status.engines[0].status.state, 'running')
+    const engines = await call('/engines', { headers })
+    assert.equal(engines.status, 200)
+    assert.deepEqual(await engines.json(), { engines: status.engines })
     assert.doesNotMatch(JSON.stringify(status), /private-token|12345|127\.0\.0\.1|"token"/)
     const invalid = await call('/fake/install', { method: 'POST', headers, body: '{"name":"a","extra":1}' })
     assert.equal(invalid.status, 400)

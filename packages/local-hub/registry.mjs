@@ -10,7 +10,7 @@ import { createAgentsModule } from './agents/index.mjs'
 export const MODULE_FACTORIES = Object.freeze([createHardwareCatalogDownloadsModule, createHubLlmModule, createMediaModule,
   ctx => createVoiceModule(ctx, { expose: ctx.exposeVoice }), createAgentsModule, createConnectorsModule])
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']
-const CORE_PATH = /^\/(?:status|capabilities|jobs|events)(?:\/|$)/
+const CORE_PATH = /^\/(?:status|capabilities|jobs|events)(?:\/|$)|^\/engines$/
 
 export async function createRegistry(ctx, { factories = MODULE_FACTORIES } = {}) {
   const modules = new Map(), engines = new Map(), capabilities = new Map(), routes = new Map()

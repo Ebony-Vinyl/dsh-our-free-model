@@ -8,6 +8,7 @@ checks. A forwardKey or basic session alone is denied. Use the existing frontend
 | Method | Suffix | Success DTO |
 | --- | --- | --- |
 | GET | `/status` | `{schemaVersion:1,state:"ready",modules:[{id,state}],engines:[{descriptor,status}],jobs:{active:number}}` |
+| GET | `/engines` | `{engines:[{descriptor,status}]}`; the same sanitized engine rows as `/status` |
 | GET | `/capabilities` | `{capabilities:Capability[]}`; hidden omitted |
 | GET | `/jobs` | `{jobs:Job[]}`; newest first, bounded |
 | GET | `/jobs/:id` | `{job:Job}` |
