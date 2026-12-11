@@ -114,8 +114,8 @@ excluded. Engine extraction/lifecycle is owned by B0/B2/B3/B4.
 Every entry requires separate code and weights license, a notices URL,
 `commercialOk:boolean|null`, version/revision/platform/backend, capabilities,
 tiers and experimental state. A claimed commercial license cannot be unknown,
-missing or non-commercial. 15 variants have source LICENSE bytes verified as
-Apache-2.0 in R3; license URL and file SHA are included. Six retain unknown weight
+missing or non-commercial. 16 variants have source LICENSE bytes verified as
+Apache-2.0 in R3; license URL and file SHA are included. Five retain unknown weight
 license/commercial status where only card labels or missing LICENSE responses
 were available. GPU backend/runtime redistribution terms remain unreviewed and
 do not inherit the engine MIT grant. All entries are experimental/SOURCE;
@@ -205,7 +205,9 @@ All POSTs return `{jobId}` from B0 jobs; failed operations use fixed `LH_*` erro
 | POST `/downloads/resume` | `{id}` |
 | POST `/downloads/cancel` | `{id}` |
 | POST `/downloads/remove` | `{id,installed?:boolean}` |
-| GET `/models` | `{models:[{sha256,size,entryIds,verifiedAt,state:'downloaded-verified'}]}` |
+| GET `/models` | `{models:[{id,modelId,displayName,engineId,quant,sha256,files,capabilities,license,fit,trusted,experimental,state:'downloaded-verified',inferenceState:'not-verified'}],artifacts:[{sha256,size,entryIds,verifiedAt,state:'downloaded-verified'}]}` |
+| GET `/model-location` | `{location:{id:'model-root',label,userSelected,availableBytes,totalBytes,warningCodes,changeSupported}}` |
+| POST `/model-location` | `{}`; invokes injected native chooser through a Job, fails `LH_NOT_READY` when unavailable |
 
 Catalog rows contain display/family/version, license, public file metadata,
 experimental evidence, trusted flag, backends/platforms. Model rows add kind,
@@ -213,6 +215,14 @@ params/activeParams/auxiliaryParams, quant, context, memory profiles, tiers and
 fit result. Engine rows add arch/release/executableTrustReady. No paths or private
 engine connections appear. All three module capabilities are `experimental`,
 evidence `TESTED`; no synthetic test promotes inference to VERIFIED-REAL.
+
+Typed B7 imports are in `packages/local-hub/catalog/ui-dtos.d.ts`. The 13 routes
+are literal registry entries. A root picker requires host
+`modelLocations:{snapshot(),choose({signal})}`; snapshot supplies only a safe label,
+userSelected and changeSupported. The native choose capability owns applying the
+new model root/restarting storage or migration. B1 never accepts an arbitrary
+browser path or returns a user's absolute directory. B7 hides the picker when
+`changeSupported:false`; default installation has no native picker adapter.
 
 ## Focused verification
 

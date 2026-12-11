@@ -17,11 +17,21 @@ test('B0 registry mounts exact routes, jobs and path-free UI DTOs', async () => 
     resume: async () => ({ files: [] }), pause: async () => ({ state: 'paused' }), cancel: async () => ({ state: 'cancelled' }), remove: async () => ({ removed: digest }), close: async () => { closes++ } }
   const registry = await createRegistry({ hardware, catalog, downloads, jobs, events }, { factories: [createHardwareCatalogDownloadsModule] })
   const routes = registry.routes()
-  assert.equal(routes.length, 11)
+  assert.equal(routes.length, 13)
   assert.ok(routes.filter(route => route.method === 'POST').every(route => Array.isArray(route.bodyKeys)))
   const view = await routes.find(route => route.path === '/catalog' && route.method === 'GET').handle({})
   assert.equal(publicJson(view).models.length, 21)
   assert.equal(view.models.find(row => row.id === 'qwen4-moe-q4').fit.fits, false)
+  const location = await routes.find(route => route.path === '/model-location' && route.method === 'GET').handle({})
+  assert.equal(location.location.changeSupported, false)
+  await assert.rejects(routes.find(route => route.path === '/model-location' && route.method === 'POST').handle({ body: {} }), { code: 'LH_NOT_READY' })
+  const installed = await catalog.getModel('qwen35-2-q4')
+  downloads.installed = () => installed.files.map(file => ({ sha256: file.sha256, size: file.size, entryIds: [installed.id], verifiedAt: '2026-12-12T00:00:00.000Z', state: 'downloaded-verified' }))
+  const modelView = publicJson(await routes.find(route => route.path === '/models').handle({}))
+  assert.equal(modelView.models[0].id, installed.id)
+  assert.equal(modelView.models[0].license.commercialOk, true)
+  assert.equal(modelView.models[0].inferenceState, 'not-verified')
+  assert.ok(modelView.models[0].fit.reasons.includes('ENGINE_LOAD_CHECK_REQUIRED'))
   const result = await routes.find(route => route.path === '/downloads/start').handle({ body: { entryId: 'fixture' } })
   await jobs.wait(result.jobId)
   const saved = jobs.get(result.jobId)
@@ -30,6 +40,20 @@ test('B0 registry mounts exact routes, jobs and path-free UI DTOs', async () => 
   assert.equal(saved.result.files[0].sha256, digest)
   await registry.close(); await registry.close(); assert.equal(closes, 1)
   await jobs.close(); events.close()
+})
+test('model-location chooser uses only explicit injected native capability', async () => {
+  let chosen = false
+  const jobs = await createJobs({})
+  const module = await createHardwareCatalogDownloadsModule({ jobs,
+    hardware: { snapshot: async () => ({ modelVolume: { availableBytes: 42, totalBytes: 100 }, warnings: ['MODEL_ROOT_BELOW_20_GIB'] }) },
+    catalog: { close: async () => {} }, downloads: { close: async () => {} },
+    modelLocations: { snapshot: async () => ({ label: 'Selected model volume', userSelected: chosen, changeSupported: true }), choose: async ({ signal }) => { signal.throwIfAborted(); chosen = true } },
+  })
+  const result = await module.routes.find(route => route.method === 'POST' && route.path === '/model-location').handle({ body: {} })
+  await jobs.wait(result.jobId)
+  assert.equal(jobs.get(result.jobId).state, 'succeeded')
+  assert.equal(jobs.get(result.jobId).result.location.userSelected, true)
+  await module.close(); await jobs.close()
 })
 test('injected ports required and errors map to fixed shared vocabulary', async () => {
   await assert.rejects(createHardwareCatalogDownloadsModule({}), { code: 'LH_NOT_READY' })

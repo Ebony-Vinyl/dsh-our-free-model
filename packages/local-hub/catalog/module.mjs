@@ -63,6 +63,24 @@ export async function createHardwareCatalogDownloadsModule(ctx) {
     }
     return { schemaVersion: 1, generatedAt: document.generatedAt, trust: document.trust, models, engines }
   }
+  async function installedSnapshot() {
+    const artifacts = await downloads.installed(), machine = await hardware.snapshot(), models = []
+    for (const entry of await catalog.listModels()) {
+      if (!entry.files.every(file => artifacts.some(artifact => artifact.sha256 === file.sha256 && artifact.size === file.size))) continue
+      const primary = entry.files.find(file => file.role === 'weights') ?? entry.files[0]
+      models.push({ id: entry.id, modelId: entry.id, displayName: entry.displayName, engineId: entry.bindings?.length === 1 ? entry.bindings[0].engineId : null,
+        quant: entry.quant, sha256: primary.sha256, files: publicFiles(entry.files), capabilities: [...entry.capabilities],
+        license: structuredClone(entry.license), fit: calculateFit(entry, machine), trusted: await catalog.isTrusted(entry.id),
+        experimental: entry.experimental, state: 'downloaded-verified', inferenceState: 'not-verified' })
+    }
+    return { models, artifacts }
+  }
+  async function modelLocation() {
+    const machine = await hardware.snapshot(), supplied = await ctx.modelLocations?.snapshot?.()
+    return { location: { id: 'model-root', label: supplied?.label ?? 'Local model storage', userSelected: supplied?.userSelected === true,
+      availableBytes: machine.modelVolume?.availableBytes ?? null, totalBytes: machine.modelVolume?.totalBytes ?? null,
+      warningCodes: [...(machine.warnings ?? [])], changeSupported: supplied?.changeSupported === true && typeof ctx.modelLocations?.choose === 'function' } }
+  }
   const route = (method, suffix, handle, bodyKeys) => ({ method, path: suffix, ...(method === 'POST' ? { bodyKeys: bodyKeys ?? [] } : {}), handle: guarded(handle) })
   return {
     id: 'hardware-catalog-downloads', engines: [],
@@ -87,7 +105,17 @@ export async function createHardwareCatalogDownloadsModule(ctx) {
       }), ['id']),
       route('POST', '/downloads/cancel', async ({ body }) => job('downloads/cancel', () => downloads.cancel(body.id)), ['id']),
       route('POST', '/downloads/remove', async ({ body }) => job('downloads/remove', () => downloads.remove(body.id, { installed: body.installed === true })), ['id', 'installed']),
-      route('GET', '/models', async () => ({ models: await downloads.installed() })),
+      route('GET', '/models', installedSnapshot),
+      route('GET', '/model-location', modelLocation),
+      route('POST', '/model-location', async () => {
+        if (!(await modelLocation()).location.changeSupported) fail('LH_NOT_READY', 503)
+        return job('models/location', async context => {
+          // Host-owned native chooser applies/restarts the selected storage authority.
+          // No browser-provided absolute path crosses the management API.
+          await ctx.modelLocations.choose({ signal: context.signal })
+          return modelLocation()
+        })
+      }),
     ],
     async snapshot() { return { state: closed ? 'closed' : 'ready', hardware: 'on-demand', catalog: 'explicit-refresh', downloads: (await downloads.list()).length } },
     async close() { if (closed) return; closed = true; try { await downloads.close() } finally { await catalog.close() } },

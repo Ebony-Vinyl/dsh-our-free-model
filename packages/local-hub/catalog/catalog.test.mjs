@@ -23,6 +23,8 @@ test('catalog goldens preserve whole sharded model, pinned engine and licenses',
   assert.equal(cpu.files[0].sha256, '1c61e1b217253870cd32b1f8b066c8d9873776b30a3f26720f33468361dd78f8')
   assert.ok([...BUILTIN_CATALOG.models, ...BUILTIN_CATALOG.engines].every(row => row.experimental && row.license.noticesUrl))
   assert.equal(BUILTIN_CATALOG.models.find(row => row.id === 'qwen3-embedding-q8').license.commercialOk, null)
+  assert.equal(BUILTIN_CATALOG.models.filter(row => row.license.commercialOk === true).length, 16)
+  assert.equal(qwen4.license.weightsLicenseUrl, 'https://hf-mirror.com/Qwen/Qwen4-35B-A3B/raw/c93e56b88723044caa5fb44d752795e41f7a0cc8/LICENSE')
 })
 test('schema rejects traversal, unsafe URLs and permission guessed from code license', () => {
   const model = structuredClone(BUILTIN_CATALOG.models[0])

@@ -1087,9 +1087,11 @@
       "ctxMax": 262144,
       "license": {
         "code": "MIT",
-        "weights": "unknown",
-        "commercialOk": null,
-        "noticesUrl": "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/blob/4af51b3542f775b0a8e4b310bfb3f17e01c306c9/README.md"
+        "weights": "Apache-2.0",
+        "commercialOk": true,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen3.8-27B/raw/37561816e66b5b9153b1b64c10968c18c1e6f4a0/LICENSE",
+        "weightsLicenseUrl": "https://hf-mirror.com/Qwen/Qwen3.8-27B/raw/37561816e66b5b9153b1b64c10968c18c1e6f4a0/LICENSE",
+        "weightsLicenseSha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
       },
       "capabilities": [
         "chat"
@@ -1506,8 +1508,8 @@
         "code": "MIT",
         "weights": "Apache-2.0",
         "commercialOk": true,
-        "noticesUrl": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/blob/a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11/README.md",
-        "weightsLicenseUrl": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/blob/a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11/README.md",
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen4-35B-A3B/raw/c93e56b88723044caa5fb44d752795e41f7a0cc8/LICENSE",
+        "weightsLicenseUrl": "https://hf-mirror.com/Qwen/Qwen4-35B-A3B/raw/c93e56b88723044caa5fb44d752795e41f7a0cc8/LICENSE",
         "weightsLicenseSha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
       },
       "capabilities": [
