@@ -13,6 +13,7 @@ import { verifyChannelCreditsUi } from './channel-credits-ui-test.mjs'
 import { verifyChannelCreditsRpc } from './channel-credits-rpc-test.mjs'
 import { verifyChannelImagePricing } from './channel-image-pricing-test.mjs'
 import { verifyTraeMaxContextRpc } from './trae-max-context-rpc-test.mjs'
+import { verifyTraeAccountRateLimits, verifyTraeRateLimitCooldowns } from './trae-rate-limit-test.mjs'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-channel-pack-'))
 const kernel = new URL('./lib/channel-pack-kernel.mjs', import.meta.url).href
@@ -222,12 +223,15 @@ try {
   creds.delete('AUTO_LOOMY_FIXTURE')
   console.log(`ok  ${sourceMode ? 'source modules' : 'generated pack'}: 10 providers, no OpenCode registration/warmup, historical data retained, account RPCs refused`)
   if (sourceMode) {
+    const { TraeAdapter } = await import('../vendor/channel-pack/src/trae-adapter.ts')
+    await verifyTraeRateLimitCooldowns(TraeAdapter)
     const { verifyGeminiManualRpc } = await import('./gemini-manual-rpc-test.mjs')
     await verifyGeminiManualRpc(call)
     const { verifyChannelCompatibility } = await import('./channel-compatibility-test.mjs')
     await verifyChannelCompatibility({ adapters, outletState, ctx })
     await verifySourceRegressions({ ctx, adapters, call, creds })
   }
+  await verifyTraeAccountRateLimits({ ctx, adapter: adapters.get('trae'), creds, outletState })
   await verifyTraeMaxContextRpc({ ctx, call, scratch, adapters })
   await verifyChannelCreditsRpc({ ctx, call, creds, adapters, outletState })
   console.log('ok  实际渠道 RPC：七渠道仅账号池凭据即可查余额，ZCode 账号池回退及缺凭据反馈')

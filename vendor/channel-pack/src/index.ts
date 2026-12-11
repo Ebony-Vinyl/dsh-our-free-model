@@ -307,7 +307,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   }, 'token-ledger-persistence')
 
   /**
-   * 在「候选为空、即将退到单凭据 ref」这一刻，先证明失败原因是不是**限流**。
+   * 在没有可选池账号时，判断该模型是否被所有启用账号的冷却标记挡住。
    *
    * ## 它修的是什么（真实缺陷，2026-10-03）
    *
@@ -333,10 +333,10 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     const now = Date.now()
     if (shortRateLimitMs !== undefined) {
       const waitMs = Math.max(1, limited.resetAtMs - now)
-      // 402 写的是 UTC+8 次日零点；429 的冷却最多 15 分钟。两种标记共用
-      // `modelRateLimits`，这里用「是否正好落在下一个日界」区分，避免把
-      // 短时限流误报成当日额度耗尽。
-      const quotaMarker = Math.abs(limited.resetAtMs - nextUtc8DayStartMs(now)) < 1_000
+      // 池只存解禁时间，短时分类用剩余时长近似判断。仅 RACCOON 的 402
+      // 约定写 UTC+8 次日零点；TRAE 的 Retry-After 可以指向任意时刻。
+      const quotaMarker = product.id === RACCOON.id
+        && Math.abs(limited.resetAtMs - nextUtc8DayStartMs(now)) < 1_000
       if (waitMs <= shortRateLimitMs && !quotaMarker) {
         throw new LlmError(
           `${product.displayName}：模型 ${modelId} 的可用账号均在短时限流中，`
@@ -599,6 +599,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
         return undefined
       }
     },
+    throwIfAllAccountsRateLimited: modelId => throwIfAllAccountsRateLimited(TRAE, modelId, 15 * 60_000),
     refresh: async (accountId?: string) => {
       const available = await accountForRefresh(TRAE.id, accountId)
       if (available) await trae.refreshAccountCredential(available.entry.credentialRef, pool, available.entry.id)

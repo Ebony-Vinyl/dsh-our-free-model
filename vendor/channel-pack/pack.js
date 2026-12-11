@@ -31105,7 +31105,7 @@ ${captureLines}` : capture.stack;
 
 // vendor/channel-pack/src/index.ts
 import { credentialRef as credentialRef14 } from "@deepseek-ai/dsh-credentials";
-import { LlmError as LlmError21 } from "@deepseek-ai/dsh-llm";
+import { LlmError as LlmError22 } from "@deepseek-ai/dsh-llm";
 import Schema2 from "@deepseek-ai/schemastery";
 
 // vendor/channel-pack/src/model-queue.ts
@@ -39522,8 +39522,21 @@ function resolveChunkTimeoutMs3() {
   return Number.parseInt(process.env.DSH_TRAE_SSE_CHUNK_TIMEOUT_MS ?? "", 10) || 12e4;
 }
 var TRAE_RATE_LIMIT_FALLBACK_MS = 36e5;
+var TRAE_SOFT_RATE_FALLBACK_MS = 6e4;
 var TRAE_MAX_ROTATE = 3;
-var TRAE_ROTATABLE_STREAM_ERROR = "TRAE_ROTATABLE_STREAM_ERROR";
+function traeRateLimitResetAtMs(kind, headers) {
+  const now = Date.now();
+  if (kind !== "soft-rate") return now + TRAE_RATE_LIMIT_FALLBACK_MS;
+  const retryAfter = retryAfterMsFromResponse(headers, now);
+  if (retryAfter !== void 0 && Number.isSafeInteger(now + retryAfter)) return now + retryAfter;
+  return now + TRAE_SOFT_RATE_FALLBACK_MS;
+}
+var TraeRotatableStreamError = class extends LlmError8 {
+  constructor(message, kind) {
+    super(message, kind === "soft-rate" ? "RATE_LIMIT" : "QUOTA_EXCEEDED");
+    this.kind = kind;
+  }
+};
 function isRotatableStreamError(code) {
   return code === 4008 || code === 4011;
 }
@@ -40001,10 +40014,18 @@ var TraeAdapter = class extends LlmAdapter3 {
     await this.ensureRemoteModels();
     let credential = await this.options.resolveCredential(options.model);
     if (credential === void 0 || isTraeExpired(credential)) {
-      await this.options.refresh();
+      try {
+        await this.options.refresh();
+      } catch (error) {
+        if (credential === void 0 && !options.signal?.aborted) {
+          this.options.throwIfAllAccountsRateLimited?.(options.model);
+        }
+        throw error;
+      }
       credential = await this.options.resolveCredential(options.model);
     }
     if (credential === void 0 || credential.access_token.length === 0) {
+      this.options.throwIfAllAccountsRateLimited?.(options.model);
       throw new LlmError8("trae: no usable credential; log in first", "MISSING_CREDENTIAL");
     }
     let currentAccountId = "";
@@ -40109,7 +40130,7 @@ var TraeAdapter = class extends LlmAdapter3 {
             await this.options.accountPool.updateModelRateLimit(
               currentAccountId,
               options.model,
-              Date.now() + TRAE_RATE_LIMIT_FALLBACK_MS
+              traeRateLimitResetAtMs(lastKind, response.headers)
             );
           }
           const next = await this.options.accountPool.getAvailableAccount(
@@ -40153,9 +40174,9 @@ var TraeAdapter = class extends LlmAdapter3 {
         yield* this.consumeSse(response, options);
         return;
       } catch (error) {
-        if (error instanceof LlmError8 && error.code === TRAE_ROTATABLE_STREAM_ERROR) {
+        if (error instanceof TraeRotatableStreamError) {
           if (this.options.accountPool === void 0 || rotateBudget <= 0) {
-            throw new LlmError8(error.message, "QUOTA_EXCEEDED");
+            throw error;
           }
           if (options.signal?.aborted) throw error;
           rotateBudget -= 1;
@@ -40163,7 +40184,7 @@ var TraeAdapter = class extends LlmAdapter3 {
             await this.options.accountPool.updateModelRateLimit(
               currentAccountId,
               options.model,
-              Date.now() + TRAE_RATE_LIMIT_FALLBACK_MS
+              traeRateLimitResetAtMs(error.kind, response.headers)
             );
           }
           const next = await this.options.accountPool.getAvailableAccount(
@@ -40172,7 +40193,7 @@ var TraeAdapter = class extends LlmAdapter3 {
             triedStreamAccounts
           );
           if (next === null || next === void 0 || triedStreamAccounts.has(next.entry.id)) {
-            throw new LlmError8(error.message, "QUOTA_EXCEEDED");
+            throw error;
           }
           triedStreamAccounts.add(next.entry.id);
           credential = next.credential;
@@ -40440,7 +40461,7 @@ var TraeAdapter = class extends LlmAdapter3 {
                     const message = traeStreamErrorMessage(ev.errorCode, ev.errorMessage, options.model);
                     const embeddedStatus = traeEmbeddedClientStatus(ev.errorMessage);
                     if (embeddedStatus === void 0 && isRotatableStreamError(ev.errorCode) && !gotAnyContent) {
-                      throw new LlmError8(message, TRAE_ROTATABLE_STREAM_ERROR);
+                      throw new TraeRotatableStreamError(message, ev.errorCode === 4008 ? "quota-exceeded" : "soft-rate");
                     }
                     throw new LlmError8(
                       message,
@@ -45392,6 +45413,7 @@ var QoderAuth = class extends Service3 {
 // vendor/channel-pack/src/trae-auth.ts
 import { Service as Service4 } from "@deepseek-ai/cordis";
 import { credentialRef as credentialRef6 } from "@deepseek-ai/dsh-credentials";
+import { LlmError as LlmError13 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/trae-oauth.ts
 import { createServer as createServer3 } from "node:http";
@@ -45938,7 +45960,7 @@ var TraeAuth = class _TraeAuth extends Service4 {
   async refresh() {
     const ref = credentialRef6(this.credentialRefName);
     const resolved = await this.ctx.credentials.resolve(ref);
-    if (!resolved) throw new Error("\u672A\u914D\u7F6E\u51ED\u636E\uFF0C\u8BF7\u5148\u767B\u5F55");
+    if (!resolved) throw new LlmError13("\u672A\u914D\u7F6E\u51ED\u636E\uFF0C\u8BF7\u5148\u767B\u5F55", "MISSING_CREDENTIAL");
     const credential = parseCredential4(resolved.value);
     if (!credential) throw new Error("\u51ED\u636E\u89E3\u6790\u5931\u8D25");
     if (!isTraeRefreshable(credential)) {
@@ -52685,7 +52707,7 @@ function emptyCheckinStatus(active, actionRequired = false) {
 }
 
 // vendor/channel-pack/src/zcode-adapter.ts
-import { EMPTY_RESPONSE_CODE as EMPTY_RESPONSE_CODE2, LlmAdapter as LlmAdapter7, LlmError as LlmError14, ReasoningEffortId as ReasoningEffortId7 } from "@deepseek-ai/dsh-llm";
+import { EMPTY_RESPONSE_CODE as EMPTY_RESPONSE_CODE2, LlmAdapter as LlmAdapter7, LlmError as LlmError15, ReasoningEffortId as ReasoningEffortId7 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/zcode-identity.ts
 var OFFICIAL_CLI_PREFIX = "You are ZCode, an interactive coding agent";
@@ -52776,7 +52798,7 @@ function withContextPrefix(messages, now = /* @__PURE__ */ new Date()) {
 }
 
 // vendor/channel-pack/src/zcode-anthropic.ts
-import { LlmError as LlmError13, ToolCallId as ToolCallId4 } from "@deepseek-ai/dsh-llm";
+import { LlmError as LlmError14, ToolCallId as ToolCallId4 } from "@deepseek-ai/dsh-llm";
 function parseToolArguments(raw) {
   if (raw === void 0 || raw === null) return {};
   if (typeof raw === "object") return raw;
@@ -53007,7 +53029,7 @@ async function* consumeAnthropicSse(body, options) {
       const error = payload.error;
       const message = typeof error === "object" && error !== null ? error.message : void 0;
       const type2 = typeof error === "object" && error !== null ? error.type : void 0;
-      throw new LlmError13(
+      throw new LlmError14(
         `${options.label}: ${typeof message === "string" ? message : JSON.stringify(payload).slice(0, 300)}`,
         // overloaded 是暂时性的，值得重试；其余按服务端错误处理。
         type2 === "overloaded_error" ? "RATE_LIMIT" : "SERVER"
@@ -53102,7 +53124,7 @@ async function* consumeAnthropicSse(body, options) {
     }
   }
   if (!sawAny) {
-    throw new LlmError13(
+    throw new LlmError14(
       `${options.label}: \u6A21\u578B\u8FD4\u56DE\u4E86\u7A7A\u54CD\u5E94\uFF08\u65E0\u4EFB\u4F55 text / thinking / tool \u5185\u5BB9\uFF09`,
       "EMPTY_RESPONSE"
     );
@@ -53564,13 +53586,13 @@ var ZcodeAdapter = class extends LlmAdapter7 {
       const all = await this.loadModels();
       const entry = all.find((item) => item.id === options.model);
       if (!this.inputModalitiesFor(entry).includes("image")) {
-        throw new LlmError14(
+        throw new LlmError15(
           `zcode: \u6A21\u578B "${options.model}" \u4E0D\u652F\u6301\u56FE\u7247\u8F93\u5165`,
           "UNSUPPORTED_CONTENT"
         );
       }
       if (this.options.readImage === void 0) {
-        throw new LlmError14(
+        throw new LlmError15(
           "zcode: \u56FE\u7247\u8F93\u5165\u9700\u8981\u9644\u4EF6\u670D\u52A1\uFF08\u5BBF\u4E3B\u672A\u63D0\u4F9B attachments.readImage\uFF09",
           "UNSUPPORTED_CONTENT"
         );
@@ -53628,7 +53650,7 @@ var ZcodeAdapter = class extends LlmAdapter7 {
       }
     }
     const timedOut = () => controller.signal.aborted && options.signal?.aborted !== true;
-    const timeoutError = (cause) => new LlmError14(
+    const timeoutError = (cause) => new LlmError15(
       `zcode: \u8BF7\u6C42\u8D85\u65F6\uFF08${timeoutMs}ms \u5185\u672A\u5B8C\u6210\uFF09\u2014\u2014 \u4E0A\u6E38\u53EF\u80FD\u957F\u65F6\u95F4\u4E0D\u8FD4\u56DE\u6570\u636E`,
       "TIMEOUT",
       cause === void 0 ? void 0 : { cause }
@@ -53709,7 +53731,7 @@ var ZcodeAdapter = class extends LlmAdapter7 {
               break;
             }
           }
-          throw new LlmError14(
+          throw new LlmError15(
             `zcode: ${describeUpstreamError(response.status, text)}`,
             "QUOTA_EXCEEDED",
             { status: response.status }
@@ -53767,7 +53789,7 @@ var ZcodeAdapter = class extends LlmAdapter7 {
           shape: describeZcodeRequestShape(body.system, body.messages),
           now: Date.now()
         }) : void 0;
-        throw new LlmError14(
+        throw new LlmError15(
           `zcode: ${describeUpstreamError(response.status, text, diagnostic)}`,
           httpErrorCodeForZcode(response.status, text),
           { status: response.status }
@@ -53775,10 +53797,10 @@ var ZcodeAdapter = class extends LlmAdapter7 {
       }
       if (switchedAccount) continue;
       if (response === void 0) {
-        throw new LlmError14("zcode: \u4E0A\u6E38\u8BF7\u6C42\u672A\u53D1\u51FA\uFF08\u5185\u90E8\u72B6\u6001\u5F02\u5E38\uFF09", "SERVER");
+        throw new LlmError15("zcode: \u4E0A\u6E38\u8BF7\u6C42\u672A\u53D1\u51FA\uFF08\u5185\u90E8\u72B6\u6001\u5F02\u5E38\uFF09", "SERVER");
       }
       if (response.body === null) {
-        throw new LlmError14("zcode: \u4E0A\u6E38\u6CA1\u6709\u8FD4\u56DE\u54CD\u5E94\u5185\u5BB9", EMPTY_RESPONSE_CODE2);
+        throw new LlmError15("zcode: \u4E0A\u6E38\u6CA1\u6709\u8FD4\u56DE\u54CD\u5E94\u5185\u5BB9", EMPTY_RESPONSE_CODE2);
       }
       let emptyAcknowledgment = false;
       try {
@@ -53796,8 +53818,8 @@ var ZcodeAdapter = class extends LlmAdapter7 {
         }
       } catch (error) {
         if (timedOut()) throw timeoutError(error);
-        if (emptyAcknowledgment && error instanceof LlmError14 && error.code === EMPTY_RESPONSE_CODE2) {
-          throw new LlmError14(
+        if (emptyAcknowledgment && error instanceof LlmError15 && error.code === EMPTY_RESPONSE_CODE2) {
+          throw new LlmError15(
             `zcode: \u6A21\u578B "${options.model}" \u7684\u51C6\u5165\u672A\u5B8C\u6210\uFF08\u4E0A\u6E38\u4EC5\u8FD4\u56DE code:0 \u63A5\u6536\u786E\u8BA4\uFF0C\u6CA1\u6709\u6A21\u578B\u5185\u5BB9\u6216\u8DEF\u7531\u7ED3\u679C\uFF09\u3002\u8BF7\u68C0\u67E5\u6A21\u578B\u6743\u76CA\u6216\u6539\u7528\u5176\u5B83\u6A21\u578B\u3002`,
             "QUOTA_EXCEEDED",
             { status: response.status, cause: error }
@@ -53822,7 +53844,7 @@ var ZcodeAdapter = class extends LlmAdapter7 {
       credential = await this.options.resolveCredential(options.model);
     }
     if (credential === void 0) {
-      throw new LlmError14(
+      throw new LlmError15(
         "zcode: \u6CA1\u6709\u53EF\u7528\u7684\u51ED\u636E \u2014\u2014 \u8BF7\u5728 Channel Pack \u7684 ZCode \u9762\u677F\u70B9\u300C\u6DFB\u52A0\u8D26\u53F7\u300D\u5B8C\u6210\u767B\u5F55\uFF08\u672C\u63D2\u4EF6\u53EA\u7528\u5B83\u81EA\u5DF1\u7684\u6388\u6743\u6D41\u7A0B\uFF0C\u4E0D\u4F1A\u8BFB\u53D6\u672C\u673A ZCode \u5BA2\u6237\u7AEF\u7684\u767B\u5F55\u6001\uFF09",
         "MISSING_CREDENTIAL"
       );
@@ -53862,13 +53884,13 @@ var ZcodeAdapter = class extends LlmAdapter7 {
       if (error instanceof GateAbortedError) throw error;
       if (userSignal?.aborted === true) throw error;
       if (signal.aborted) {
-        throw new LlmError14(
+        throw new LlmError15(
           `zcode: \u8BF7\u6C42\u8D85\u65F6\uFF08${timeoutMs}ms \u5185\u672A\u5B8C\u6210\uFF09\u2014\u2014 \u4E0A\u6E38\u53EF\u80FD\u957F\u65F6\u95F4\u4E0D\u8FD4\u56DE\u6570\u636E`,
           "TIMEOUT",
           { cause: error }
         );
       }
-      throw new LlmError14(
+      throw new LlmError15(
         `zcode: \u8BF7\u6C42\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`,
         "TRANSPORT",
         { cause: error }
@@ -53965,7 +53987,7 @@ async function defaultAdapterSleep(ms, signal) {
   await new Promise((resolve2, reject) => {
     const onAbort = () => {
       clearTimeout(timer);
-      reject(new LlmError14("zcode: \u9000\u907F\u7B49\u5F85\u671F\u95F4\u8BF7\u6C42\u5DF2\u53D6\u6D88", "TRANSPORT"));
+      reject(new LlmError15("zcode: \u9000\u907F\u7B49\u5F85\u671F\u95F4\u8BF7\u6C42\u5DF2\u53D6\u6D88", "TRANSPORT"));
     };
     const timer = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
@@ -54718,7 +54740,7 @@ async function fetchMinimaxCreditBalance(credential, fetcher = fetch, product = 
 
 // vendor/channel-pack/src/gemini.ts
 import { randomBytes as randomBytes7 } from "node:crypto";
-import { LlmError as LlmError15, ReasoningEffortId as ReasoningEffortId8 } from "@deepseek-ai/dsh-llm";
+import { LlmError as LlmError16, ReasoningEffortId as ReasoningEffortId8 } from "@deepseek-ai/dsh-llm";
 var GEMINI_ENDPOINT_DAILY = "https://daily-cloudcode-pa.googleapis.com";
 var GEMINI_ENDPOINT_SANDBOX = "https://daily-cloudcode-pa.sandbox.googleapis.com";
 var GEMINI_ENDPOINTS = [GEMINI_ENDPOINT_DAILY, GEMINI_ENDPOINT_SANDBOX];
@@ -54887,7 +54909,7 @@ function geminiCanonicalModelId(modelId) {
 function geminiModelSpec(modelId, effort) {
   const canonical = geminiCanonicalModelId(modelId);
   if (canonical !== GEMINI_UPSTREAM_FLASH && !GEMINI_ALTERNATE_MODEL_IDS.includes(canonical)) {
-    throw new LlmError15(
+    throw new LlmError16(
       `gemini: \u6A21\u578B "${modelId}" \u4E0D\u5728\u672C provider \u76EE\u5F55\u4E2D\uFF08\u652F\u6301 ${GEMINI_UPSTREAM_FLASH}\u3001${GEMINI_ALTERNATE_MODEL_IDS.join("\u3001")}\uFF09`,
       "INVALID_REQUEST",
       // ⚠️ `status` 只落在 `LlmError.failure`（不是顶层属性），且网关的
@@ -56230,14 +56252,14 @@ async function fetchTraeCreditBalance(credential, _product, fetcher = fetch) {
 
 // vendor/channel-pack/src/account-probe.ts
 import { credentialRef as credentialRef9 } from "@deepseek-ai/dsh-credentials";
-import { createUserMessage, LlmError as LlmError18 } from "@deepseek-ai/dsh-llm";
+import { createUserMessage, LlmError as LlmError19 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/gemini-adapter.ts
 import {
   CONTEXT_WINDOW_EXCEEDED_CODE,
   isContextWindowExceededError,
   LlmAdapter as LlmAdapter8,
-  LlmError as LlmError16,
+  LlmError as LlmError17,
   ReasoningEffortId as ReasoningEffortId9
 } from "@deepseek-ai/dsh-llm";
 
@@ -56913,7 +56935,7 @@ var GeminiAdapter = class extends LlmAdapter8 {
     }
     if (imageRefs.size === 0) return void 0;
     if (entry?.supportsImage !== true) {
-      throw new LlmError16(
+      throw new LlmError17(
         `gemini: \u6A21\u578B "${model}" \u4E0D\u652F\u6301\u56FE\u7247\u8F93\u5165`,
         "UNSUPPORTED_CONTENT"
       );
@@ -56925,7 +56947,7 @@ var GeminiAdapter = class extends LlmAdapter8 {
       if (inline === void 0) {
         const readImage = this.options.readImage;
         if (readImage === void 0) {
-          throw new LlmError16(
+          throw new LlmError17(
             "gemini: \u56FE\u7247\u8F93\u5165\u9700\u8981\u9644\u4EF6\u670D\u52A1\uFF08readImage / readImageRequest \u5747\u672A\u63D0\u4F9B\uFF09",
             "UNSUPPORTED_CONTENT"
           );
@@ -56933,7 +56955,7 @@ var GeminiAdapter = class extends LlmAdapter8 {
         try {
           inline = await readImage(ref);
         } catch (error) {
-          throw new LlmError16(
+          throw new LlmError17(
             "gemini: \u56FE\u7247\u9644\u4EF6\u8BFB\u53D6\u5931\u8D25\uFF1B\u9644\u4EF6\u670D\u52A1\u53EF\u80FD\u672A\u5C31\u7EEA\uFF0C\u6216\u8BE5\u5BF9\u8C61\u5DF2\u4E0D\u5B58\u5728\u3002",
             "UNSUPPORTED_CONTENT",
             { cause: error }
@@ -56941,20 +56963,20 @@ var GeminiAdapter = class extends LlmAdapter8 {
         }
       }
       if (inline === void 0) {
-        throw new LlmError16(
+        throw new LlmError17(
           "gemini: \u56FE\u7247\u9644\u4EF6\u8BFB\u53D6\u4E0D\u5230\u5185\u5BB9\uFF1B\u9644\u4EF6\u670D\u52A1\u53EF\u80FD\u672A\u5C31\u7EEA\uFF0C\u6216\u8BE5\u5BF9\u8C61\u5DF2\u4E0D\u5B58\u5728\u3002",
           "UNSUPPORTED_CONTENT"
         );
       }
       if (inline.data.byteLength > GEMINI_MAX_IMAGE_BYTES_INLINE) {
-        throw new LlmError16(
+        throw new LlmError17(
           `gemini: \u56FE\u7247\u4F53\u79EF ${inline.data.byteLength} \u5B57\u8282\u8D85\u8FC7\u4E0A\u6E38\u5185\u8054\u4E0A\u9650 ${GEMINI_MAX_IMAGE_BYTES_INLINE} \u5B57\u8282`,
           "UNSUPPORTED_CONTENT"
         );
       }
       const data = normalizeBase64(Buffer.from(inline.data).toString("base64"));
       if (data === void 0) {
-        throw new LlmError16("gemini: \u56FE\u7247\u7F16\u7801\u4E0D\u662F\u5408\u6CD5 base64", "UNSUPPORTED_CONTENT");
+        throw new LlmError17("gemini: \u56FE\u7247\u7F16\u7801\u4E0D\u662F\u5408\u6CD5 base64", "UNSUPPORTED_CONTENT");
       }
       images.set(id, { mediaType: inline.mediaType === "" ? "image/png" : inline.mediaType, data });
     }
@@ -56974,7 +56996,7 @@ var GeminiAdapter = class extends LlmAdapter8 {
   async *stream(options) {
     const entry = this.loadModels().find((item) => item.id === geminiCanonicalModelId(options.model));
     if (entry === void 0) {
-      throw new LlmError16(
+      throw new LlmError17(
         `gemini: \u6A21\u578B "${options.model}" \u4E0D\u5728\u672C provider \u76EE\u5F55\u4E2D\uFF08\u4EC5\u652F\u6301 ${GEMINI_UPSTREAM_FLASH}\uFF09`,
         "INVALID_REQUEST",
         // 模型名写错是确定性失败：带上 404，网关才不会把它当 502 让客户端白重试。
@@ -56988,7 +57010,7 @@ var GeminiAdapter = class extends LlmAdapter8 {
       credential = await this.options.resolveCredential(options.model);
     }
     if (credential === void 0 || credential.access_token === "") {
-      throw new LlmError16("gemini: no usable credential; log in first", "MISSING_CREDENTIAL");
+      throw new LlmError17("gemini: no usable credential; log in first", "MISSING_CREDENTIAL");
     }
     const requested = options.reasoningEffort === void 0 ? void 0 : String(options.reasoningEffort);
     const declared = entry === void 0 ? void 0 : geminiReasoningInfo(entry);
@@ -57034,7 +57056,7 @@ var GeminiAdapter = class extends LlmAdapter8 {
             ...options.signal === void 0 ? {} : { signal: options.signal }
           });
           if (probe.error !== void 0) {
-            throw new LlmError16(
+            throw new LlmError17(
               `gemini: \u9879\u76EE\u53F7\u63A2\u6D4B\u5931\u8D25\uFF0C\u672A\u53D1\u63A8\u7406\uFF08\u4E0E\u539F\u7248\u4E00\u81F4\uFF09\u2014 ${probe.error}`,
               "SERVER"
             );
@@ -57073,7 +57095,7 @@ var GeminiAdapter = class extends LlmAdapter8 {
         const wire = marshalAlphabetical(envelope);
         const wireBytes = Buffer.byteLength(wire, "utf8");
         if (wireBytes > GEMINI_MAX_REQUEST_BODY_BYTES) {
-          throw new LlmError16(
+          throw new LlmError17(
             `gemini: \u8BF7\u6C42\u4F53 ${wireBytes} \u5B57\u8282\u8D85\u8FC7\u4E0A\u9650 ${GEMINI_MAX_REQUEST_BODY_BYTES} \u5B57\u8282`,
             CONTEXT_WINDOW_EXCEEDED_CODE
           );
@@ -57088,8 +57110,8 @@ var GeminiAdapter = class extends LlmAdapter8 {
             signal: options.signal
           });
         } catch (error) {
-          if (error instanceof LlmError16) throw error;
-          throw new LlmError16(
+          if (error instanceof LlmError17) throw error;
+          throw new LlmError17(
             `gemini: \u8BF7\u6C42\u53D1\u9001\u5931\u8D25 \u2014 ${error instanceof Error ? error.message : String(error)}`,
             "TRANSPORT",
             { cause: error }
@@ -57099,7 +57121,7 @@ var GeminiAdapter = class extends LlmAdapter8 {
         if (response.ok) {
           geminiModelHealth.clear(activeModel);
           if (response.body === null) {
-            throw new LlmError16("gemini: \u54CD\u5E94\u7F3A\u5C11 body", "EMPTY_RESPONSE");
+            throw new LlmError17("gemini: \u54CD\u5E94\u7F3A\u5C11 body", "EMPTY_RESPONSE");
           }
           const body = response.body;
           try {
@@ -57196,7 +57218,7 @@ var GeminiAdapter = class extends LlmAdapter8 {
               continue;
             }
           }
-          throw new LlmError16(
+          throw new LlmError17(
             `gemini: \u6A21\u578B ${options.model} \u7684\u6240\u6709\u8D26\u53F7\u5747\u4E0D\u53EF\u7528\uFF08\u9650\u6D41\u6216\u989D\u5EA6\u8017\u5C3D\uFF09\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5`,
             "QUOTA_EXCEEDED",
             { status }
@@ -57222,15 +57244,15 @@ var GeminiAdapter = class extends LlmAdapter8 {
     const detail = text === "" ? "" : ` \u2014 ${text.slice(0, 500)}`;
     const message = `gemini: HTTP ${status}${detail}`;
     if (status === 400 && isGeminiContextOverflow(text)) {
-      return new LlmError16(message, CONTEXT_WINDOW_EXCEEDED_CODE, { status });
+      return new LlmError17(message, CONTEXT_WINDOW_EXCEEDED_CODE, { status });
     }
     if (status === 400 && isGeminiQuotaText(text)) {
-      return new LlmError16(message, "QUOTA_EXCEEDED", { status });
+      return new LlmError17(message, "QUOTA_EXCEEDED", { status });
     }
-    if (status === 429) return new LlmError16(message, "RATE_LIMIT", { status });
-    if (status === 403 || status === 404) return new LlmError16(message, "SERVER", { status });
-    if (status === 401) return new LlmError16(message, "AUTH", { status });
-    return new LlmError16(message, httpErrorCode2(status), { status });
+    if (status === 429) return new LlmError17(message, "RATE_LIMIT", { status });
+    if (status === 403 || status === 404) return new LlmError17(message, "SERVER", { status });
+    if (status === 401) return new LlmError17(message, "AUTH", { status });
+    return new LlmError17(message, httpErrorCode2(status), { status });
   }
 };
 function registerGeminiLlm(ctx, options) {
@@ -57241,7 +57263,7 @@ function registerGeminiLlm(ctx, options) {
 }
 
 // vendor/channel-pack/src/minimax-adapter.ts
-import { LlmAdapter as LlmAdapter9, LlmError as LlmError17, ReasoningEffortId as ReasoningEffortId10 } from "@deepseek-ai/dsh-llm";
+import { LlmAdapter as LlmAdapter9, LlmError as LlmError18, ReasoningEffortId as ReasoningEffortId10 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/minimax-messages.ts
 import { ToolCallId as ToolCallId6 } from "@deepseek-ai/dsh-llm";
@@ -57721,7 +57743,7 @@ var MinimaxAdapter = class extends LlmAdapter9 {
       credential = await this.options.resolveCredential(options.model);
     }
     if (credential === void 0 || credential.access_token === "") {
-      throw new LlmError17("minimax: no usable credential; log in first", "MISSING_CREDENTIAL");
+      throw new LlmError18("minimax: no usable credential; log in first", "MISSING_CREDENTIAL");
     }
     const entry = (await this.loadModels()).find((item) => item.id === options.model);
     const imageRefs = /* @__PURE__ */ new Map();
@@ -57731,13 +57753,13 @@ var MinimaxAdapter = class extends LlmAdapter9 {
     let images;
     if (imageRefs.size > 0) {
       if (entry?.supportsImage !== true) {
-        throw new LlmError17(
+        throw new LlmError18(
           `minimax: \u6A21\u578B "${options.model}" \u4E0D\u652F\u6301\u56FE\u7247\u8F93\u5165`,
           "UNSUPPORTED_CONTENT"
         );
       }
       if (this.options.readImage === void 0) {
-        throw new LlmError17(
+        throw new LlmError18(
           "minimax: \u56FE\u7247\u8F93\u5165\u9700\u8981\u9644\u4EF6\u670D\u52A1\uFF08readImage \u672A\u63D0\u4F9B\uFF09",
           "UNSUPPORTED_CONTENT"
         );
@@ -57778,14 +57800,14 @@ var MinimaxAdapter = class extends LlmAdapter9 {
     if (!response.ok) {
       const text = await response.text().catch(() => "");
       const code = response.status === 402 ? "QUOTA_EXCEEDED" : httpErrorCode2(response.status);
-      throw new LlmError17(
+      throw new LlmError18(
         `minimax: HTTP ${response.status}${text === "" ? "" : ` \u2014 ${text.slice(0, 500)}`}`,
         code,
         { status: response.status }
       );
     }
     if (response.body === null) {
-      throw new LlmError17("minimax: \u54CD\u5E94\u7F3A\u5C11 body", "EMPTY_RESPONSE");
+      throw new LlmError18("minimax: \u54CD\u5E94\u7F3A\u5C11 body", "EMPTY_RESPONSE");
     }
     yield* consumeMinimaxSse({ body: response.body, signal: options.signal });
   }
@@ -57806,7 +57828,7 @@ var PROBE_CANDIDATES_MAX = 4;
 var PROBE_ATTEMPT_TIMEOUT_MS = 2e4;
 var PROBE_TOTAL_BUDGET_MS = 8e4;
 function isRateLimitFailure(error) {
-  if (error instanceof LlmError18) {
+  if (error instanceof LlmError19) {
     if (error.code === "RATE_LIMIT" || error.code === "QUOTA_EXCEEDED" || error.code === "QUOTA") return true;
   }
   const message = error instanceof Error ? error.message : String(error);
@@ -63218,7 +63240,7 @@ function mountOpenAiGateway(ctx, pool) {
 }
 
 // vendor/channel-pack/src/loop-recovery.ts
-import { createUserMessage as createUserMessage2, LlmError as LlmError19 } from "@deepseek-ai/dsh-llm";
+import { createUserMessage as createUserMessage2, LlmError as LlmError20 } from "@deepseek-ai/dsh-llm";
 var LOOP_RESUME_PROMPT = "\u7EE7\u7EED\u672A\u5B8C\u6210\u7684\u4EFB\u52A1\u3002\u4E0A\u4E00\u8F6E\u4F60\u7684\u601D\u8003\u9677\u5165\u4E86\u91CD\u590D\uFF08\u540C\u4E00\u6BB5\u63A8\u7406\u53CD\u590D\u51FA\u73B0\uFF09\u800C\u88AB\u4E2D\u6B62 \u2014\u2014 \u8BF7\u6362\u4E00\u79CD\u601D\u8DEF\uFF0C\u4E0D\u8981\u91CD\u590D\u521A\u624D\u90A3\u6BB5\u63A8\u7406\uFF0C\u76F4\u63A5\u63A8\u8FDB\u4EFB\u52A1\u3002";
 var LOOP_RESUME_DEFAULT_MAX = 2;
 var LOOP_RESUME_MAX_LIMIT = 10;
@@ -63239,7 +63261,7 @@ function resolveLoopResumePolicy(env = process.env) {
   };
 }
 function isReasoningLoopFailure(error) {
-  if (error instanceof LlmError19) return error.code === REASONING_LOOP_CODE;
+  if (error instanceof LlmError20) return error.code === REASONING_LOOP_CODE;
   if (typeof error !== "object" || error === null) return false;
   return error.code === REASONING_LOOP_CODE;
 }
@@ -65186,7 +65208,7 @@ function createGeminiSigStore(ctx) {
 }
 
 // vendor/channel-pack/src/opencode-adapter.ts
-import { LlmAdapter as LlmAdapter10, LlmError as LlmError20, ReasoningEffortId as ReasoningEffortId13 } from "@deepseek-ai/dsh-llm";
+import { LlmAdapter as LlmAdapter10, LlmError as LlmError21, ReasoningEffortId as ReasoningEffortId13 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/opencode-messages.ts
 var FREE_LANE_GATE_TOOLS = ["read", "shell"];
@@ -65722,10 +65744,10 @@ var OpencodeAdapter = class extends LlmAdapter10 {
   async *stream(options) {
     const slots = await this.options.identitySlots();
     if (slots.length === 0) {
-      throw new LlmError20("opencode: \u6CA1\u6709\u53EF\u7528\u901A\u9053", "MISSING_CREDENTIAL");
+      throw new LlmError21("opencode: \u6CA1\u6709\u53EF\u7528\u901A\u9053", "MISSING_CREDENTIAL");
     }
     if (pickSlot(slots, options.model, /* @__PURE__ */ new Set()) === void 0) {
-      throw new LlmError20(
+      throw new LlmError21(
         `opencode: \u6A21\u578B "${options.model}" \u9700\u8981 API key \u8D26\u53F7\u901A\u9053\uFF08\u533F\u540D\u901A\u9053\u53EA\u652F\u6301\u514D\u8D39\u6A21\u578B\uFF09\uFF0C\u8BF7\u5148\u5728 Channel Pack \u7684 OpenCode \u9762\u677F\u6DFB\u52A0\u4E00\u4E2A\u8D26\u53F7`,
         "MISSING_CREDENTIAL"
       );
@@ -65735,7 +65757,7 @@ var OpencodeAdapter = class extends LlmAdapter10 {
     for (; ; ) {
       const slot2 = pickSlot(slots, options.model, tried);
       if (slot2 === void 0) {
-        throw new LlmError20(
+        throw new LlmError21(
           `opencode: \u6240\u6709\u901A\u9053\u5BF9\u8BE5\u6A21\u578B\u5747\u53D7\u9650${limited.length > 0 ? `\uFF08${limited.join("\u3001")}\uFF09` : ""}`,
           "QUOTA_EXCEEDED"
         );
@@ -65752,13 +65774,13 @@ var OpencodeAdapter = class extends LlmAdapter10 {
         return;
       } catch (error) {
         if (delivered || error instanceof ModelQueuedError) throw error;
-        if (error instanceof LlmError20 && error.code === "QUOTA_EXCEEDED") throw error;
+        if (error instanceof LlmError21 && error.code === "QUOTA_EXCEEDED") throw error;
         const info = classifyOpencodeFailure(error);
         if (info.kind === "free_tier") {
           this.options.warn?.(
             `opencode: \u514D\u8D39\u901A\u9053\u88AB FreeTierError \u62D2\u7EDD \u2014\u2014 \u68C0\u67E5 session id \u5F62\u72B6\uFF08\u5E94\u4E3A ses_ + 12hex + 14base62\uFF09\uFF1A${info.detail}`
           );
-          throw new LlmError20(
+          throw new LlmError21(
             `opencode: \u514D\u8D39\u901A\u9053\u88AB\u4E0A\u6E38\u62D2\u7EDD\uFF08FreeTierError\uFF09\u3002\u8BE5\u9519\u8BEF\u7531\u8BF7\u6C42\u5F62\u72B6\u89E6\u53D1\uFF08session id \u5F62\u72B6\u4E0D\u5BF9\u65F6\u51FA\u73B0\uFF09\uFF0C\u6362 API key \u6216\u6362\u51FA\u53E3\u90FD\u65E0\u6548\u3002`,
             "AUTH",
             { status: 403 }
@@ -65802,13 +65824,13 @@ var OpencodeAdapter = class extends LlmAdapter10 {
     if (refs.size === 0) return void 0;
     const capabilities = getOpencodeCapabilitiesSync();
     if (!supportsOpencodeImage(capabilities.find((c) => c.id === model))) {
-      throw new LlmError20(
+      throw new LlmError21(
         `opencode: \u6A21\u578B "${model}" \u4E0D\u652F\u6301\u56FE\u7247\u8F93\u5165\uFF08\u80FD\u529B\u4EE5\u8FDC\u7AEF models.dev \u4E3A\u51C6\uFF09`,
         "UNSUPPORTED_CONTENT"
       );
     }
     if (this.options.readImage === void 0) {
-      throw new LlmError20("opencode: \u56FE\u7247\u8F93\u5165\u9700\u8981\u9644\u4EF6\u670D\u52A1", "UNSUPPORTED_CONTENT");
+      throw new LlmError21("opencode: \u56FE\u7247\u8F93\u5165\u9700\u8981\u9644\u4EF6\u670D\u52A1", "UNSUPPORTED_CONTENT");
     }
     const readImage = this.options.readImage;
     const out = /* @__PURE__ */ new Map();
@@ -65861,7 +65883,7 @@ var OpencodeAdapter = class extends LlmAdapter10 {
     if (!response.ok) {
       const text = await response.text().catch(() => "");
       const retryAfterMs = retryAfterMsFromResponse(response.headers);
-      throw new LlmError20(
+      throw new LlmError21(
         `opencode: HTTP ${response.status} \u2014 ${text.slice(0, 300)}`,
         httpErrorCode2(response.status),
         {
@@ -66007,7 +66029,7 @@ function apply(ctx, config = {}) {
   const accountForRefresh = async (provider, accountId) => {
     if (accountId === void 0) return pool.getAvailableAccount(provider, "");
     const entry = pool.listAccountsByProvider(provider).find((account) => account.id === accountId);
-    if (entry === void 0) throw new LlmError21(`${provider}: \u5F53\u524D\u8BF7\u6C42\u7684\u8D26\u53F7\u5DF2\u79FB\u9664`, "MISSING_CREDENTIAL");
+    if (entry === void 0) throw new LlmError22(`${provider}: \u5F53\u524D\u8BF7\u6C42\u7684\u8D26\u53F7\u5DF2\u79FB\u9664`, "MISSING_CREDENTIAL");
     return { entry };
   };
   configureDeadModelStore(ctx);
@@ -66031,16 +66053,16 @@ function apply(ctx, config = {}) {
     const now = Date.now();
     if (shortRateLimitMs !== void 0) {
       const waitMs = Math.max(1, limited.resetAtMs - now);
-      const quotaMarker = Math.abs(limited.resetAtMs - nextUtc8DayStartMs(now)) < 1e3;
+      const quotaMarker = product.id === RACCOON.id && Math.abs(limited.resetAtMs - nextUtc8DayStartMs(now)) < 1e3;
       if (waitMs <= shortRateLimitMs && !quotaMarker) {
-        throw new LlmError21(
+        throw new LlmError22(
           `${product.displayName}\uFF1A\u6A21\u578B ${modelId} \u7684\u53EF\u7528\u8D26\u53F7\u5747\u5728\u77ED\u65F6\u9650\u6D41\u4E2D\uFF0C${Math.ceil(waitMs / 1e3)} \u79D2\u540E\u53EF\u91CD\u8BD5\uFF08\u65E0\u9700\u91CD\u65B0\u767B\u5F55\uFF09\u3002`,
           "RATE_LIMIT",
           { status: 429, providerRetryAfterMs: waitMs }
         );
       }
     }
-    throw new LlmError21(
+    throw new LlmError22(
       `${product.displayName}\uFF1A\u6A21\u578B ${modelId} \u7684\u53EF\u7528\u8D26\u53F7\u5747\u5728\u9650\u6D41\u4E2D\uFF0C\u6700\u8FD1\u4E00\u4E2A\u5C06\u4E8E ${new Date(limited.resetAtMs).toLocaleString("zh-CN")} \u89E3\u7981\u3002\u53EF\u6539\u7528\u5176\u5B83 provider / \u6A21\u578B\uFF0C\u6216\u7B49\u5F85\u89E3\u7981\u540E\u518D\u8BD5\uFF08\u65E0\u9700\u91CD\u65B0\u767B\u5F55\uFF09\u3002`,
       "QUOTA_EXCEEDED"
     );
@@ -66199,6 +66221,7 @@ function apply(ctx, config = {}) {
         return void 0;
       }
     },
+    throwIfAllAccountsRateLimited: (modelId) => throwIfAllAccountsRateLimited(TRAE, modelId, 15 * 6e4),
     refresh: async (accountId) => {
       const available2 = await accountForRefresh(TRAE.id, accountId);
       if (available2) await trae.refreshAccountCredential(available2.entry.credentialRef, pool, available2.entry.id);
