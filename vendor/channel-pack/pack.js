@@ -39389,6 +39389,9 @@ function parseTraeSSELine(eventName, dataLine) {
   throwIfModelQueued(raw);
   const ev = { event };
   switch (event) {
+    case "metadata":
+      if (typeof raw.session_id === "string" && raw.session_id.length > 0) ev.sessionId = raw.session_id;
+      break;
     case "output":
       if (typeof raw.response === "string") ev.response = raw.response;
       if (typeof raw.reasoning_content === "string") ev.reasoningContent = raw.reasoning_content;
@@ -39429,6 +39432,270 @@ function normalizeTraeToolCalls(calls) {
   }
   return normalized;
 }
+
+// vendor/channel-pack/src/trae-billing.ts
+var TRAE_BILLING_PATH = "/api/v1/commercial/get_session_usage";
+var TRAE_BILLING_TIMEOUT_MS = 5e3;
+var MAX_BODY_BYTES = 256 << 10;
+var MAX_CONCURRENT_LOOKUPS = 16;
+var MAX_TRACKED_SESSIONS = 4096;
+var MAX_PENDING_ROUNDS = 32;
+var DIAG_LOG_INTERVAL_MS = 6e4;
+var RETRY_DELAYS_MS = [0, 300, 900];
+function asCount(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return 0;
+  return Math.trunc(value);
+}
+var KeyedSerialQueue = class {
+  tails = /* @__PURE__ */ new Map();
+  async run(key, task) {
+    const previous = this.tails.get(key) ?? Promise.resolve();
+    const next = previous.catch(() => void 0).then(task);
+    this.tails.set(key, next);
+    try {
+      return await next;
+    } finally {
+      if (this.tails.get(key) === next) this.tails.delete(key);
+    }
+  }
+};
+var Diagnostics = class {
+  counts = /* @__PURE__ */ new Map();
+  lastLogAt = /* @__PURE__ */ new Map();
+  warn;
+  constructor(warn) {
+    this.warn = warn;
+  }
+  note(kind, detail) {
+    const total = (this.counts.get(kind) ?? 0) + 1;
+    this.counts.set(kind, total);
+    const now = Date.now();
+    const last = this.lastLogAt.get(kind);
+    if (last !== void 0 && now - last < DIAG_LOG_INTERVAL_MS) return;
+    this.lastLogAt.set(kind, now);
+    const suffix = detail === void 0 || detail.length === 0 ? "" : ` detail=${detail}`;
+    this.warn(`[trae-billing] \u56DE\u67E5\u5931\u8D25 kind=${kind}${suffix} \u7D2F\u8BA1=${total}\uFF08\u540C\u7C7B\u65E5\u5FD7\u6BCF ${Math.round(DIAG_LOG_INTERVAL_MS / 1e3)}s \u6700\u591A\u4E00\u6761\uFF09`);
+  }
+  snapshot() {
+    return {
+      network: this.counts.get("network") ?? 0,
+      status: this.counts.get("status") ?? 0,
+      parse: this.counts.get("parse") ?? 0,
+      empty: this.counts.get("empty") ?? 0,
+      reconcile: this.counts.get("reconcile") ?? 0,
+      skipped: this.counts.get("skipped") ?? 0
+    };
+  }
+};
+var TraeBillingClient = class {
+  http;
+  queue = new KeyedSerialQueue();
+  sessions = /* @__PURE__ */ new Map();
+  diag;
+  inFlight = 0;
+  constructor(options = {}) {
+    this.http = options.fetchImpl ?? fetch;
+    this.diag = new Diagnostics(options.warn ?? (() => {
+    }));
+  }
+  /** 各失败类型的累计次数（诊断/测试用）。 */
+  failures() {
+    return this.diag.snapshot();
+  }
+  /**
+   * 取「本轮」的账单增量。
+   *
+   * 返回 `undefined` 表示**拿不到可归属的数据**，调用方必须保留 SSE 原值。注意这
+   * 包含「账单正常但还没追上」—— 那不是错误，只是还没落账。
+   *
+   * 对账模型（与 Go 端 `FetchDelta` 逐条对齐）：
+   *
+   * ```
+   * confirmedInput/CR  账单**已经确认落账**的累计值
+   * pending            已受理但还没在账单里确认的轮次
+   * want = confirmedInput + sum(pending)
+   * ```
+   *
+   * 同一 (账号, gateway, session) 的「登记 → 查询 → 提交」整段串行，因此不存在
+   * 「较旧快照覆盖已确认新基线」的窗口。
+   */
+  async fetchDelta(lookup) {
+    const base = typeof lookup.base === "string" ? lookup.base.trim().replace(/\/+$/, "") : "";
+    const token = typeof lookup.accessToken === "string" ? lookup.accessToken.trim() : "";
+    const sessionId = typeof lookup.sessionId === "string" ? lookup.sessionId.trim() : "";
+    const uid = typeof lookup.uid === "string" ? lookup.uid.trim() : "";
+    const promptTokens = Math.trunc(lookup.promptTokens);
+    if (base.length === 0 || token.length === 0 || sessionId.length === 0) return void 0;
+    if (!Number.isFinite(promptTokens) || promptTokens <= 0) return void 0;
+    const key = `${base}|${uid}|${sessionId}`;
+    return this.queue.run(key, () => this.reconcile(key, base, token, sessionId, promptTokens));
+  }
+  /** 串行区内执行的登记 + 查询 + 提交。 */
+  async reconcile(key, base, accessToken, sessionId, promptTokens) {
+    const tracker = this.sessionState(key);
+    if (tracker === void 0) {
+      await this.fetchUntil(base, accessToken, sessionId, 0);
+      this.diag.note("reconcile", "untracked");
+      return void 0;
+    }
+    if (tracker.gap) {
+      const bill2 = await this.fetchUntil(base, accessToken, sessionId, 0);
+      if (bill2 === void 0) return void 0;
+      tracker.confirmedInput = bill2.inputTokens;
+      tracker.confirmedCacheRead = bill2.cacheReadTokens;
+      tracker.pending = [];
+      tracker.gap = false;
+      this.diag.note("reconcile", "gap-realign");
+      return void 0;
+    }
+    tracker.pending.push(promptTokens);
+    let want = tracker.confirmedInput;
+    for (const pending of tracker.pending) want += pending;
+    const bill = await this.fetchUntil(base, accessToken, sessionId, want);
+    if (bill === void 0) {
+      if (tracker.pending.length > MAX_PENDING_ROUNDS) {
+        tracker.pending = [];
+        tracker.gap = true;
+        this.diag.note("reconcile", "pending-overflow");
+      }
+      return void 0;
+    }
+    if (bill.inputTokens > want) {
+      this.diag.note("reconcile", "bill-ahead");
+      tracker.confirmedInput = bill.inputTokens;
+      tracker.confirmedCacheRead = bill.cacheReadTokens;
+      tracker.pending = [];
+      return void 0;
+    }
+    if (bill.inputTokens < want) {
+      this.diag.note("reconcile", "bill-lagging");
+      return void 0;
+    }
+    if (tracker.pending.length > 1) {
+      this.diag.note("reconcile", "multi-round");
+      tracker.confirmedInput = bill.inputTokens;
+      tracker.confirmedCacheRead = bill.cacheReadTokens;
+      tracker.pending = [];
+      return void 0;
+    }
+    const deltaRead = bill.cacheReadTokens - tracker.confirmedCacheRead;
+    if (deltaRead < 0 || deltaRead > promptTokens) {
+      this.diag.note("reconcile", "cache-delta");
+      tracker.confirmedInput = bill.inputTokens;
+      tracker.confirmedCacheRead = bill.cacheReadTokens;
+      tracker.pending = [];
+      return void 0;
+    }
+    tracker.confirmedInput = bill.inputTokens;
+    tracker.confirmedCacheRead = bill.cacheReadTokens;
+    tracker.pending = [];
+    return { cacheReadTokens: deltaRead };
+  }
+  /**
+   * 取/建某个会话的对账状态。调用方必须持有该 key 的串行保证。
+   *
+   * 表满时不登记、返回 `undefined`：状态丢失后**持续不回填**（不是只少报一轮）。
+   * 这是有意的安全降级，理由见 {@link MAX_TRACKED_SESSIONS}。
+   */
+  sessionState(key) {
+    const existing = this.sessions.get(key);
+    if (existing !== void 0) return existing;
+    if (this.sessions.size >= MAX_TRACKED_SESSIONS) return void 0;
+    const tracker = { confirmedInput: 0, confirmedCacheRead: 0, pending: [], gap: false };
+    this.sessions.set(key, tracker);
+    return tracker;
+  }
+  /**
+   * 反复查账单，直到 `input` 追上 `want`（`want <= 0` 表示只取一份快照）。
+   *
+   * 返回最后一次拿到的账单；`undefined` 表示「没拿到可用数据」或「始终没追到 want」。
+   */
+  async fetchUntil(base, accessToken, sessionId, want) {
+    const deadline = Date.now() + TRAE_BILLING_TIMEOUT_MS;
+    let last;
+    for (const delay of RETRY_DELAYS_MS) {
+      if (delay > 0) {
+        const remaining = deadline - Date.now();
+        if (remaining <= delay) {
+          this.diag.note("network", "deadline");
+          break;
+        }
+        await new Promise((resolve2) => setTimeout(resolve2, delay));
+      }
+      const bill = await this.fetchOnce(base, accessToken, sessionId, deadline);
+      if (bill === void 0) continue;
+      last = bill;
+      if (want <= 0 || bill.inputTokens >= want) return bill;
+    }
+    return want <= 0 ? last : void 0;
+  }
+  /**
+   * 查一次账单。`undefined` 表示拿不到可用数据（网络错/格式变/空记录）。
+   *
+   * **不向上抛错**：这是旁路增强，错误没有处理价值，但会按类计数并限频记一条
+   * 诊断日志。
+   */
+  async fetchOnce(base, accessToken, sessionId, deadline) {
+    if (this.inFlight >= MAX_CONCURRENT_LOOKUPS) {
+      this.diag.note("skipped");
+      return void 0;
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      this.diag.note("network", "deadline");
+      return void 0;
+    }
+    this.inFlight += 1;
+    try {
+      const response = await this.http(`${base}${TRAE_BILLING_PATH}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          // 上游只认这个前缀（`Bearer` 会 401）。实测于 2026-12-11。
+          Authorization: `Cloud-IDE-JWT ${accessToken}`
+        },
+        body: JSON.stringify({ session_id: sessionId }),
+        signal: AbortSignal.timeout(remaining)
+      });
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {
+        });
+        this.diag.note("status", String(response.status));
+        return void 0;
+      }
+      const raw = await response.text();
+      if (raw.length > MAX_BODY_BYTES) {
+        this.diag.note("parse", "body");
+        return void 0;
+      }
+      let wire;
+      try {
+        wire = JSON.parse(raw);
+      } catch {
+        this.diag.note("parse", "json");
+        return void 0;
+      }
+      const extra = wire?.user_usage_group_by_session?.extra_info;
+      const inputTokens = asCount(extra?.input_token);
+      if (inputTokens <= 0) {
+        this.diag.note("empty");
+        return void 0;
+      }
+      return {
+        inputTokens,
+        outputTokens: asCount(extra?.output_token),
+        cacheReadTokens: asCount(extra?.cache_read_token),
+        cacheWriteTokens: asCount(extra?.cache_write_token)
+      };
+    } catch (error) {
+      const detail = error instanceof Error ? error.name : "unknown";
+      this.diag.note("network", detail.slice(0, 40));
+      return void 0;
+    } finally {
+      this.inFlight -= 1;
+    }
+  }
+};
 
 // vendor/channel-pack/src/trae-errors.ts
 function traeEmbeddedClientStatus(message) {
@@ -39763,6 +40030,26 @@ function traeCacheReadTokens(usage) {
   if (typeof openai === "number" && openai > 0) return openai;
   return 0;
 }
+function resolveBillingSessionId(options) {
+  const stamped = options.sessionId;
+  if (typeof stamped !== "string") return void 0;
+  const trimmed = stamped.trim();
+  return trimmed.length > 0 ? trimmed : void 0;
+}
+function usageWithCacheRead(base, cacheReadTokens) {
+  const uncached = Math.max(0, base.inputTokens - cacheReadTokens);
+  const totalTokens = uncached + cacheReadTokens + base.outputTokens;
+  return {
+    type: "usage",
+    usage: {
+      inputTokens: uncached,
+      outputTokens: base.outputTokens,
+      totalTokens,
+      ...cacheReadTokens > 0 ? { cacheReadTokens } : {},
+      ...base.reasoningTokens !== void 0 && base.reasoningTokens > 0 ? { reasoningTokens: base.reasoningTokens } : {}
+    }
+  };
+}
 function isCompleteJsonObject(raw) {
   const trimmed = raw.trim();
   if (trimmed.length === 0) return false;
@@ -39792,6 +40079,12 @@ var TraeAdapter = class extends LlmAdapter3 {
     this.fallbackIndex = new Map(
       (this.product.fallbackModels ?? []).map((model) => [model.id, model])
     );
+    this.billing = new TraeBillingClient({
+      fetchImpl: this.fetchImpl,
+      // 诊断只走 warn 且**已限频**（见 trae-billing.ts 的 Diagnostics）：
+      // 回查是旁路增强，它的失败绝不该出现在用户可见的对话里。
+      ...this.options.logger === void 0 ? {} : { warn: (message) => this.options.logger.warn(message) }
+    });
   }
   product;
   fetchImpl;
@@ -39811,6 +40104,13 @@ var TraeAdapter = class extends LlmAdapter3 {
    * {@link TraeAdapter.machineIdGeneration}）。
    */
   sendCount = 0;
+  /**
+   * 缓存命中回查客户端（见 `trae-billing.ts`）。
+   *
+   * **必须跨请求复用**：它记住每个会话「账单已确认的累计值」与「待确认轮次」，
+   * 每轮新建等于每轮从零开始，多轮会话的差值永远算不出来（会一直不报数）。
+   */
+  billing;
   providerInfo(provider) {
     const id = typeof provider === "string" && provider.length > 0 ? provider : this.product.id;
     return { id, name: this.product.displayName };
@@ -40106,6 +40406,20 @@ var TraeAdapter = class extends LlmAdapter3 {
       ];
     }
     const bodyObj = transformToSOLOBody(openaiBody, void 0, this.channelFor(options.model));
+    const billingSessionId = options.purpose === void 0 ? resolveBillingSessionId(options) : void 0;
+    if (billingSessionId !== void 0) bodyObj.session_id = billingSessionId;
+    const billingContextFor = (active) => {
+      if (billingSessionId === void 0) return void 0;
+      const token = typeof active.access_token === "string" ? active.access_token : "";
+      const uid = typeof active.uid === "string" ? active.uid : "";
+      if (token.length === 0) return void 0;
+      return {
+        base: this.product.agentHost,
+        accessToken: token,
+        uid,
+        sessionId: billingSessionId
+      };
+    };
     const body = serializeTraeRequestBody(bodyObj, options.purpose, this.options.logger);
     let response = await this.send(credential, body, options);
     if (!response.ok && (response.status === 401 || response.status === 403)) {
@@ -40144,7 +40458,7 @@ var TraeAdapter = class extends LlmAdapter3 {
           currentAccountId = next.entry.id;
           response = await this.send(credential, body, options);
           if (response.ok) {
-            yield* this.consumeSse(response, options);
+            yield* this.consumeSse(response, options, billingContextFor(credential));
             return;
           }
           errorText = await response.text().catch(() => "");
@@ -40171,7 +40485,7 @@ var TraeAdapter = class extends LlmAdapter3 {
     let rotateBudget = TRAE_MAX_ROTATE - 1;
     for (let attempt = 0; ; attempt++) {
       try {
-        yield* this.consumeSse(response, options);
+        yield* this.consumeSse(response, options, billingContextFor(credential));
         return;
       } catch (error) {
         if (error instanceof TraeRotatableStreamError) {
@@ -40256,6 +40570,38 @@ var TraeAdapter = class extends LlmAdapter3 {
     return Math.floor(this.sendCount / TRAE_MACHINE_ID_ROTATE_EVERY);
   }
   /**
+   * 回查计费账单，取本轮**可归属**的缓存命中量。
+   *
+   * 对账逻辑与全部安全性质都在 {@link TraeBillingClient.fetchDelta} 里；本方法只
+   * 负责把「适配器手里的上下文」翻译成一次查询，并把结果收敛成 `undefined`
+   * （= 不报数）或一个已校验的增量。
+   *
+   * ⚠️ **不抛错**：调用点在流收尾路径上，抛错会把「旁路增强失败」变成「这轮对
+   * 话失败」。所有失败已在 billing 层静默归类。
+   *
+   * ⚠️ `signal` 只用来看**是否已取消**：用户主动取消时不做回查（那一轮通常也没
+   * 有完整 usage，硬查只会浪费一次请求）。但**不能**直接把它当 fetch 的 signal
+   * ——它是调用方的请求信号，收尾阶段可能已被 abort，会让回查立刻失败。
+   */
+  async backfillCacheHit(context, promptTokens, signal) {
+    if (signal?.aborted === true) return void 0;
+    if (promptTokens <= 0) return void 0;
+    try {
+      return await this.billing.fetchDelta({
+        base: context.base,
+        accessToken: context.accessToken,
+        uid: context.uid,
+        sessionId: context.sessionId,
+        promptTokens
+      });
+    } catch (error) {
+      this.options.logger?.warn?.(
+        `[trae-billing] \u56DE\u67E5\u5F02\u5E38\uFF08\u5DF2\u5FFD\u7565\uFF09\uFF1A${error instanceof Error ? error.message : String(error)}`
+      );
+      return void 0;
+    }
+  }
+  /**
    * 消费 SOLO 自定义 SSE 流，转为 OpenAI StreamChunk。
    *
    * SOLO 事件格式（solosse.go）：
@@ -40273,7 +40619,7 @@ var TraeAdapter = class extends LlmAdapter3 {
    * data:{"code":4008,"message":"quota exceeded"}
    * ```
    */
-  async *consumeSse(response, options) {
+  async *consumeSse(response, options, billingContext) {
     if (!response.body) throw new LlmError8("trae: empty model response body", "EMPTY_RESPONSE");
     const blocks = [];
     let nextIndex = 0;
@@ -40290,6 +40636,8 @@ var TraeAdapter = class extends LlmAdapter3 {
     let streamEnded = false;
     let eofReached = false;
     let finishReason2;
+    let usageFact;
+    let usageYielded = false;
     let currentEvent = "";
     let currentData = "";
     let gotAnyContent = false;
@@ -40438,18 +40786,23 @@ var TraeAdapter = class extends LlmAdapter3 {
                     const completionTokens = typeof ev.usage.completion_tokens === "number" ? ev.usage.completion_tokens : 0;
                     const reasoningTokens = typeof ev.usage.reasoning_tokens === "number" ? ev.usage.reasoning_tokens : void 0;
                     const cachedTokens = traeCacheReadTokens(ev.usage);
-                    yield {
-                      type: "usage",
-                      usage: {
-                        inputTokens: cachedTokens > 0 ? promptTokens - cachedTokens : promptTokens,
-                        outputTokens: completionTokens,
-                        ...cachedTokens > 0 ? { cacheReadTokens: cachedTokens } : {},
-                        ...reasoningTokens !== void 0 && reasoningTokens > 0 ? { reasoningTokens } : {}
-                      }
+                    usageFact = {
+                      inputTokens: promptTokens,
+                      outputTokens: completionTokens,
+                      ...reasoningTokens !== void 0 ? { reasoningTokens } : {}
                     };
+                    if (cachedTokens > 0) {
+                      usageYielded = true;
+                      yield usageWithCacheRead(usageFact, cachedTokens);
+                    } else if (billingContext === void 0) {
+                      usageYielded = true;
+                      yield usageWithCacheRead(usageFact, 0);
+                    }
                   }
                   break;
                 }
+                case "metadata":
+                  break;
                 case "done":
                   if (ev.finishReason !== void 0) {
                     finishReason2 = ev.finishReason;
@@ -40493,6 +40846,17 @@ var TraeAdapter = class extends LlmAdapter3 {
       await reader.cancel().catch(() => {
       });
       reader.releaseLock();
+    }
+    if (billingContext !== void 0 && usageFact !== void 0 && !usageYielded) {
+      const delta = await this.backfillCacheHit(billingContext, usageFact.inputTokens, options.signal);
+      if (delta !== void 0 && delta.cacheReadTokens > 0) {
+        yield usageWithCacheRead(usageFact, delta.cacheReadTokens);
+        usageYielded = true;
+      }
+    }
+    if (!usageYielded && usageFact !== void 0) {
+      yield usageWithCacheRead(usageFact, 0);
+      usageYielded = true;
     }
     if (!sawAnyUpstreamEvent) {
       throw new LlmError8(
@@ -61525,7 +61889,7 @@ function loadOrCreateApiKey(home, env = process.env) {
 }
 
 // vendor/channel-pack/src/openai-gateway/messages.ts
-import { randomUUID as randomUUID10 } from "node:crypto";
+import { createHash as createHash6, randomUUID as randomUUID10 } from "node:crypto";
 import { createToolResultMessage, ReasoningEffortId as ReasoningEffortId11 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/images.ts
@@ -61833,6 +62197,7 @@ async function toGenerateOptions(body, signal, reasoningEffortOverride, maxToken
   for (const message of body.messages) {
     messages.push(await convertMessage(message, provider, model, images.bridge, limits));
   }
+  const sessionId = gatewaySessionId(body);
   return {
     provider,
     model,
@@ -61845,8 +62210,42 @@ async function toGenerateOptions(body, signal, reasoningEffortOverride, maxToken
     // 两者都不能写进请求。写成 `=== undefined` 会把 null 塞进
     // `ReasoningEffortId(null)`，等于又发了一个非法档位。
     ...reasoningEffort == null ? {} : { reasoningEffort: ReasoningEffortId11(reasoningEffort) },
+    // ── 账单归因键（缓存命中回查用）──
+    //
+    // 为什么网关这条路必须显式补：TRAE 的计费账单只按**客户端注入的**
+    // session_id 聚合，而 `TraeAdapter` 的回查键取自 `options.sessionId`。
+    // 经本网关进来的请求原本不带这个字段（`toGenerateOptions` 从 body 构造时
+    // 就没有它），于是回查永远拿到 undefined、整条增强被静默跳过 ——
+    // 表现就是「命中率恒为 0」，而同一模型直连 DSH 时却能命中。
+    //
+    // 取值优先级：
+    //   1. 客户端显式给的 `session_id`（OpenAI 客户端常带，语义最准）；
+    //   2. 客户端给的 `user` 字段（部分 SDK 用它做会话归因）；
+    //   3. 都没有 → 不写。**绝不本地随机生成**：随机值查账单恒为空，
+    //      只会制造无效请求。
+    ...sessionId === void 0 ? {} : { sessionId },
     signal
   };
+}
+function gatewaySessionId(body) {
+  for (const candidate of [body.session_id, body.user]) {
+    if (typeof candidate !== "string") continue;
+    const trimmed = candidate.trim();
+    if (trimmed.length > 0 && trimmed.length <= 200) return trimmed;
+  }
+  const seed = firstMessageText(body);
+  if (seed.length === 0) return void 0;
+  return `ofm-${createHash6("sha256").update(seed).digest("hex").slice(0, 32)}`;
+}
+function firstMessageText(body) {
+  const first = Array.isArray(body.messages) ? body.messages[0] : void 0;
+  if (first === void 0 || first === null || typeof first !== "object") return "";
+  const content = first.content;
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content.map((part) => part !== null && typeof part === "object" && typeof part.text === "string" ? part.text : "").join("");
+  }
+  return "";
 }
 
 // vendor/channel-pack/src/openai-gateway/model-errors.ts
@@ -61888,7 +62287,7 @@ function findCaseInsensitiveSuggestion(requested, catalog) {
 }
 
 // vendor/channel-pack/src/openai-gateway/responses.ts
-import { createHash as createHash6, randomUUID as randomUUID12 } from "node:crypto";
+import { createHash as createHash7, randomUUID as randomUUID12 } from "node:crypto";
 import { ReasoningEffortId as ReasoningEffortId12 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/stream.ts
@@ -62215,7 +62614,7 @@ function chatPartsFromResponses(content) {
 function flatNamespaceToolName(namespace, name2) {
   const flat = `${namespace}__${name2}`;
   if (flat.length <= 64) return flat;
-  const digest = createHash6("sha256").update(flat).digest("hex").slice(0, 8);
+  const digest = createHash7("sha256").update(flat).digest("hex").slice(0, 8);
   return `${flat.slice(0, 55)}_${digest}`;
 }
 function responsesNamespaceToolMap(body) {
@@ -63669,7 +64068,7 @@ import { Service as Service8 } from "@deepseek-ai/cordis";
 import { credentialRef as credentialRef12 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/minimax-oauth.ts
-import { createHash as createHash7, randomBytes as randomBytes10 } from "node:crypto";
+import { createHash as createHash8, randomBytes as randomBytes10 } from "node:crypto";
 var MinimaxLoginCancelledError = class extends Error {
   constructor(message = "\u7528\u6237\u53D6\u6D88\u4E86 MiniMax \u6388\u6743") {
     super(message);
@@ -63769,7 +64168,7 @@ function parseMinimaxTokenGrant(payload, previousRefreshToken, product = MINIMAX
 }
 function createMinimaxPkce() {
   const codeVerifier = randomBytes10(32).toString("base64url");
-  const codeChallenge = createHash7("sha256").update(codeVerifier, "ascii").digest("base64url");
+  const codeChallenge = createHash8("sha256").update(codeVerifier, "ascii").digest("base64url");
   return { codeVerifier, codeChallenge };
 }
 async function startMinimaxDeviceAuthorization(fetcher = fetch, product = MINIMAX) {
@@ -65055,7 +65454,7 @@ var GeminiAuth = class extends Service9 {
 };
 
 // vendor/channel-pack/src/gemini-sigstore.ts
-import { createHash as createHash8 } from "node:crypto";
+import { createHash as createHash9 } from "node:crypto";
 import { existsSync as existsSync9, mkdirSync as mkdirSync9, readFileSync as readFileSync11, renameSync as renameSync9, writeFileSync as writeFileSync10 } from "node:fs";
 import { dirname as dirname3, join as join12 } from "node:path";
 var GEMINI_SIG_FILE = "gemini-sigs.json";
@@ -65063,7 +65462,7 @@ var GEMINI_SIG_MAX_ENTRIES = 2e3;
 var SIG_KEY_BODY_LIMIT = 512;
 function geminiSigKey(role, text) {
   const body = text.length > SIG_KEY_BODY_LIMIT ? text.slice(0, SIG_KEY_BODY_LIMIT) : text;
-  return createHash8("sha256").update(`${role}\0${body}`, "utf8").digest("hex").slice(0, 16);
+  return createHash9("sha256").update(`${role}\0${body}`, "utf8").digest("hex").slice(0, 16);
 }
 function geminiToolSigKey(name2, argsJson) {
   return geminiSigKey(`tool:${name2}`, argsJson);

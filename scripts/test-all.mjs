@@ -104,6 +104,9 @@ const suites = [
   ['channel-pack', 'channel-pack-test.mjs', []],
   ['channel-pack-loader', 'channel-pack-loader-test.mjs', []],
   ['channel-pack-gate', 'channel-pack-gate-test.mjs', []],
+  // 缓存命中回查的对账语义 + 「产出的 usage 能不能通过 DSH 的 normalizeUsage」。
+  // 后者是静默失败的高风险面：被丢弃的一条 usage 会让该轮 token 全部不可用。
+  ['trae-billing', 'trae-billing-test.mjs', []],
   ['channel-queue-admission', 'channel-queue-admission-test.mjs', []],
   ['minimax-tool-name', 'minimax-tool-name-test.mjs', []],
   ['auto-checkin-tick', 'auto-checkin-tick-test.mjs', []],

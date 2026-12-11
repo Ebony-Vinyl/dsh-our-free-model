@@ -1762,6 +1762,20 @@ export interface TraeSSEEvent {
   finishReason?: string
   errorCode?: number
   errorMessage?: string
+  /**
+   * `metadata` 事件里上游回显的 `session_id` —— **计费账单的聚合键**。
+   *
+   * 对齐 Go 端 `ParseSOLOLine` 的 `case "metadata"`（`solosse.go:196-199`）。
+   *
+   * ⚠️ 它只在上游**确实给了**时才有值。实测（2026-12-11）两种情形：
+   * - 请求体注入了 `session_id`：上游**原样回显**同一个值；
+   * - 没注入：上游自己生成一个 UUID 回显，但**用那个 UUID 查账单恒为空**
+   *   （账单只按客户端注入的键聚合）。
+   *
+   * 因此账单回查的键必须优先用**我们自己注入的那个值**，本字段只作交叉验证
+   * 与诊断用途 —— 见 `TraeAdapter` 的 `resolveBillingSessionId`。
+   */
+  sessionId?: string
 }
 
 /**
@@ -1791,6 +1805,11 @@ export function parseTraeSSELine(eventName: string, dataLine: string): TraeSSEEv
   throwIfModelQueued(raw)
   const ev: TraeSSEEvent = { event }
   switch (event) {
+    case 'metadata':
+      // 上游在这一帧给出真实 session_id；账单按它聚合（见 Go 端
+      // `solosse.go:196-199` 与 `handler.go:1735` 的取值优先级）。
+      if (typeof raw.session_id === 'string' && raw.session_id.length > 0) ev.sessionId = raw.session_id
+      break
     case 'output':
       if (typeof raw.response === 'string') ev.response = raw.response
       if (typeof raw.reasoning_content === 'string') ev.reasoningContent = raw.reasoning_content
