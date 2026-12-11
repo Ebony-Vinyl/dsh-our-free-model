@@ -859,6 +859,18 @@ check('registry resolves names and Rust aliases', () => {
   assert.equal(Object.keys(allFilters()).length, 11)
 })
 
+check('registry: an inherited object key is not a filter', () => {
+  // `resolveFilter` is fed tool names from configuration. Before the map had a
+  // null prototype, `constructor` resolved to Object and `__proto__` to
+  // Object.prototype — both non-null, so "nothing to do" became "run it".
+  for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+    assert.equal(resolveFilter(name), null, `${name} must not resolve`)
+  }
+  assert.equal(resolveFilter(''), null)
+  assert.equal(resolveFilter(undefined), null)
+  assert.equal(Object.getPrototypeOf(allFilters()), null, 'the registry itself inherits nothing')
+})
+
 check('the module tree imports nothing but its own relative files', () => {
   const root = fileURLToPath(new URL('../src/token-saver/compact/', import.meta.url))
   const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {

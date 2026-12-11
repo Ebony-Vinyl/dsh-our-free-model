@@ -37,19 +37,28 @@ const ALL = [
   smartTruncate, readNumbered, searchList,
 ]
 
-const byName = Object.fromEntries(ALL.map(filter => [filter.filterName, filter]))
+/**
+ * Filter id → filter. A null prototype, not an object literal: the lookup below
+ * answers for any string a caller passes, and `resolveFilter('constructor')` on
+ * an inherited prototype key used to return `Object` — a function, so "it is not
+ * a filter, there is nothing to do" turned into "run it". The name comes from
+ * tool configuration, which is data, not a closed set.
+ */
+const byName = Object.assign(Object.create(null), Object.fromEntries(ALL.map(filter => [filter.filterName, filter])))
 
 /** Tool names that produce output an existing filter already understands. */
-const ALIASES = { rg: grep, fd: find }
+const ALIASES = Object.assign(Object.create(null), { rg: grep, fd: find })
 
 /**
  * The filter registered under `name`, or `null`.
  *
  * Returning `null` rather than throwing is deliberate: callers treat an unknown
  * name as "nothing to do", which is the same outcome as a filter that found no
- * match.
+ * match. A name that is not a key of either table is unknown, including the
+ * names every object inherits.
  */
 export function resolveFilter(name) {
+  if (typeof name !== 'string') return null
   return ALIASES[name] ?? byName[name] ?? null
 }
 
