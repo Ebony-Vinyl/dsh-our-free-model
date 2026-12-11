@@ -65,6 +65,7 @@ export function buildReleasePlatform() {
       runtime: 'src/plugin-platform/runtime.mjs',
       rpc: 'src/plugin-platform/rpc.mjs',
       loader: 'src/plugin-platform/loader.mjs',
+      'magpie-posix': 'src/magpie/posix-worker.mjs',
     },
     outdir: bundleDirectory,
     outExtension: { '.js': '.mjs' },

@@ -6,6 +6,8 @@ import { execFile } from 'node:child_process'
 import { promisify, inspect } from 'node:util'
 import { openHelperManager, computeDependencyDigest, PLATFORM } from '../plugin-platform/helpers/index.mjs'
 import { hashFile, plain, protectDirectory, managerLock, powershell, processOptions } from '../plugin-platform/helpers/filesystem.mjs'
+import { workbenchConnection } from './launcher-connection.mjs'
+import { createPosixWorkbenchLauncher, posixWorkbench } from './posix-launcher.mjs'
 
 const execute = promisify(execFile), SHA = /^[a-f0-9]{64}$/
 const workerPath = fileURLToPath(new URL('./launcher-worker.mjs', import.meta.url))
@@ -56,23 +58,9 @@ async function gone(rows) {
 }
 const ref = entry => ({ id: entry.descriptor.id, version: entry.descriptor.version, sha256: entry.descriptor.sha256 })
 const finalize = entry => { entry.descriptor.sha256 = computeDependencyDigest(entry); return entry }
-class PrivateHeaders {
-  constructor(cookie) { this.cookie = cookie; this.accept = 'application/json'; Object.freeze(this) }
-  toJSON() { return { authenticated: true } }
-  [inspect.custom]() { return { authenticated: true } }
-}
-
-function requestPath(method, target) {
-  if (!['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].includes(method) || typeof target !== 'string' || target.length > 8192 || !target.startsWith('/') || target.startsWith('//') || /[\\\u0000-\u0020\u007f#]/.test(target)) fail('MAGPIE_LAUNCHER_REQUEST_DENIED')
-  const pathname = target.split('?')[0]
-  if (pathname.includes('%') || pathname.includes('//') || new URL(target, 'http://127.0.0.1').pathname !== pathname) fail('MAGPIE_LAUNCHER_REQUEST_DENIED')
-  const route = pathname.toLowerCase().replace(/\/+$/, '')
-  if (/^\/api\/(update|restart|quit)(\/|$)/.test(route) || /^\/api\/settings(\/|$)/.test(route) && !['GET', 'HEAD'].includes(method)) fail('MAGPIE_LAUNCHER_REQUEST_DENIED')
-  return target
-}
-
 /** Host-private adapter. Explicit runtime bytes and reviewed provenance are required. */
 export async function createWorkbenchLauncher(options = {}) {
+  if (posixWorkbench) return createPosixWorkbenchLauncher(options)
   try { return await initializeLauncher(options) } catch (error) { throw safe(error) }
 }
 async function initializeLauncher(options) {
@@ -138,12 +126,7 @@ async function initializeLauncher(options) {
         if (status().state !== 'ready' || !status().owned) fail('MAGPIE_LAUNCHER_NOT_READY')
         // This capability and its request headers belong only to the trusted
         // host proxy. Never publish them or forward arbitrary UI headers.
-        connection ??= Object.freeze({ origin: `http://127.0.0.1:${info.webPort}`, gatewayOrigin: `http://127.0.0.1:${info.gatewayPort}`, pid: info.pid,
-          headersFor({ method, path: target } = {}) {
-            if (status().state !== 'ready' || !status().owned) fail('MAGPIE_LAUNCHER_NOT_READY')
-            requestPath(method, target)
-            return new PrivateHeaders(`magpie_web_${info.webPort}=${info.token}`)
-          }, toJSON: () => ({ connected: status().owned }), [inspect.custom]: () => ({ connected: status().owned }) })
+        connection ??= workbenchConnection(info, () => status().owned, fail)
         return connection
       }, toJSON: status, [inspect.custom]: status }
       operation.promise = (async () => {
