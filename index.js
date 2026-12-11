@@ -26,6 +26,7 @@
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
+import { createHash, createPublicKey } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { externalUrl, openExternal } from './src/open-external.js'
 import { findBunExecutable } from './src/bun-fetch.js'
@@ -70,7 +71,7 @@ import { resolveProductionMode } from './src/plugin-platform/production-config.m
 import { nativeMarketStatus, nativeMarketRow, isNativeMarketInstallation, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from './src/native-market.js'
 import {
   CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
-  createNativeProductModels, createUsageReadModel, createOptionalWorkbench, workbenchHttpFailure,
+  createNativeProductModels, createUsageReadModel, createOptionalWorkbench, workbenchHttpFailure, createWorkbenchLauncher,
   serveCandidateRpc, isCandidatePageResource,
 } from './src/plugin-platform/dist/host.mjs'
 import { builtinDescriptors } from './src/plugins.js'
@@ -174,7 +175,109 @@ function distributionOf(config, settings) {
   return 'self'
 }
 
-export function apply(ctx, config) {
+// ── Optional Magpie workbench: the two host ports the module asks for ───────
+//
+// `src/magpie/README.md` states the contract: "Default keys are empty. Only the
+// host may inject reviewed trust anchors", and the launcher is "a trusted host
+// port, not an extension-provided callback". This host passed neither, so every
+// installation stopped at READY_BYTES_ONLY: with no key the reason was
+// MAGPIE_SIGNATURE_TRUST_MISSING, and even with one, activation would then have
+// failed on MAGPIE_LAUNCHER_MISSING. Both are wired here, and both stay empty
+// unless the deployment says otherwise — a build that ships neither keeps the
+// closed behaviour.
+//
+// Neither port is reachable from the settings API on purpose: a key ring and a
+// runtime binary are review decisions, not switches a page may flip.
+
+const MAGPIE_KEY_ID = /^[A-Za-z0-9._-]{1,96}$/
+
+/** Hash what the launcher will copy; its prepare step verifies these bytes. */
+async function fileDigest(file) {
+  const stat = await fs.promises.stat(file)
+  const hash = createHash('sha256')
+  await new Promise((resolve, reject) => {
+    fs.createReadStream(file).on('data', chunk => hash.update(chunk)).once('end', resolve).once('error', reject)
+  })
+  return { sha256: hash.digest('hex'), size: stat.size }
+}
+
+/**
+ * Audited Magpie release keys from the deployment's config.
+ *
+ * Each row is `{ id, publicKey, source }`: an Ed25519 public key in PEM/SPKI
+ * form plus the provenance the reviewer accepted it from. A row that cannot be
+ * compiled is dropped with one line — a typo in a deployment document must not
+ * take the plugin down, and an empty ring is the honest default.
+ */
+export function magpieTrustedKeys(config, logger = console) {
+  const rows = config?.magpieTrustedKeys
+  if (rows === undefined || rows === null) return []
+  if (!Array.isArray(rows) || rows.length > 16) {
+    logger.warn?.('our-free-model: magpie trusted keys ignored — expected an array of at most 16 rows')
+    return []
+  }
+  const keys = [], ids = new Set()
+  for (const row of rows) {
+    const id = typeof row?.id === 'string' ? row.id.trim() : ''
+    const publicKey = typeof row?.publicKey === 'string' ? row.publicKey : ''
+    const source = typeof row?.source === 'string' ? row.source.trim() : ''
+    let key
+    try { key = publicKey === '' ? undefined : createPublicKey(publicKey) } catch { key = undefined }
+    if (!MAGPIE_KEY_ID.test(id) || ids.has(id) || key?.asymmetricKeyType !== 'ed25519' || source === '') {
+      logger.warn?.(`our-free-model: magpie trusted key "${id || '(no id)'}" ignored — it needs a unique id, an Ed25519 public key and a provenance source`)
+      continue
+    }
+    ids.add(id)
+    keys.push({ id, publicKey, source })
+  }
+  return keys
+}
+
+/** Runtime files the launcher must own, resolved from the deployment's config. */
+export function magpieNodeRuntime(config) {
+  const spec = config?.magpieNodeRuntime
+  if (spec === null || typeof spec !== 'object') return undefined
+  const executable = typeof spec.executable === 'string' && path.isAbsolute(spec.executable.trim()) ? path.resolve(spec.executable.trim()) : ''
+  const licensePath = typeof spec.license?.path === 'string' && path.isAbsolute(spec.license.path.trim()) ? path.resolve(spec.license.path.trim()) : ''
+  const source = typeof spec.license?.source === 'string' ? spec.license.source.trim() : ''
+  const version = typeof spec.version === 'string' && spec.version.trim() !== '' ? spec.version.trim() : process.versions.node
+  if (executable === '' || licensePath === '' || !/^\d+\.\d+\.\d+$/.test(version) || !/^https:\/\//.test(source)) return undefined
+  return { executable, licensePath, source, version }
+}
+
+/**
+ * The launcher port, built only when a deployment names its runtime bytes.
+ *
+ * A missing or unreadable runtime is a warning and no launcher, not a boot
+ * failure: nothing else in the plugin depends on the workbench, and the panel's
+ * own reason ("launcher missing") says exactly what is absent.
+ */
+export async function magpieWorkbenchLauncher(config, directory, logger = console) {
+  const runtime = magpieNodeRuntime(config)
+  if (runtime === undefined) return undefined
+  try {
+    const [executable, license] = await Promise.all([fileDigest(runtime.executable), fileDigest(runtime.licensePath)])
+    return await createWorkbenchLauncher({
+      directory,
+      purpose: 'production',
+      nodeRuntime: {
+        platform: `${process.platform}-${process.arch}`,
+        version: runtime.version,
+        executable: runtime.executable,
+        ...executable,
+        license: { spdx: 'MIT', kind: 'host-reviewed', source: runtime.source, path: runtime.licensePath, ...license },
+      },
+      policy: subject => subject?.packageId === 'ofm-workbench',
+      authorize: (subject, request) => subject?.packageId === 'ofm-workbench'
+        && (request === 'use' || request?.operation === 'workbench.launch' || typeof request?.dependency === 'object'),
+    })
+  } catch (error) {
+    logger.warn?.(`our-free-model: magpie workbench launcher unavailable (${error?.code ?? error}); the workbench stays checked-bytes-only`)
+    return undefined
+  }
+}
+
+export async function apply(ctx, config) {
   const logger = ctx.logger ?? console
   const home = resolveDshHome()
   const nativeCandidateOptions = config?.nativeCandidate
@@ -536,7 +639,21 @@ export function apply(ctx, config) {
   }
 
   const magpieEngine = createMagpieEngine({ dataDir, logger })
-  const optionalWorkbench = createOptionalWorkbench({ dataDir, logger, managerOptions: { timeoutMs: 600000 } })
+  // The two host ports the optional workbench asks for. Both default to empty:
+  // without pinned keys the module reports MAGPIE_SIGNATURE_TRUST_MISSING, and
+  // without a launcher it reports MAGPIE_LAUNCHER_MISSING, instead of either
+  // being silently assumed. A deployment that reviews both gets a workbench it
+  // can actually start.
+  const magpieKeys = magpieTrustedKeys(config, logger)
+  const workbenchLauncher = await magpieWorkbenchLauncher(config, path.join(dataDir, 'magpie-launcher'), logger)
+  const optionalWorkbench = createOptionalWorkbench({
+    dataDir, logger,
+    managerOptions: {
+      timeoutMs: 600000,
+      ...(magpieKeys.length === 0 ? {} : { trustedKeys: magpieKeys }),
+      ...(workbenchLauncher === undefined ? {} : { launcher: workbenchLauncher }),
+    },
+  })
   // The extension runtime is created a few lines below; the lazy reference
   // gives the magpie lane the enhancement-hook seam without reordering boot.
   let extensionHookRuntime = null
@@ -1694,7 +1811,7 @@ export function apply(ctx, config) {
     const closing = magpieEngine.close()
     modelRuntime.dispose()
     stores.dispose()
-    return Promise.all([closing, optionalWorkbench.close(), extensionsClosing, nativeClosing])
+    return Promise.all([closing, workbenchLauncher?.close(), optionalWorkbench.close(), extensionsClosing, nativeClosing])
   }, 'our-free-model: stores')
 
   ctx.effect(() => {
