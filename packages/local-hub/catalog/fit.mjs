@@ -17,7 +17,7 @@ export function calculateFit(entry, hardware, { context = 4096, slots = 1, diskB
   if (unified) { tier = 'unified'; reasons.push('UNIFIED_MEMORY_SINGLE_BUDGET') }
   else if (vramBudget >= disk + working) { tier = multiGpu && discrete.length > 1 ? 'multi-gpu' : 'gpu'; vram = disk + working; ram = Math.max(2 * GiB, disk * 0.1) }
   else if (moeOffload && activeRatio < 1 && vramBudget > 0) {
-    tier = 'moe-offload'; vram = Math.min(vramBudget, Math.max(weightBytes * activeRatio, weightBytes * 0.15) + projectorBytes + working)
+    tier = 'moe-offload'; vram = Math.max(weightBytes * activeRatio, weightBytes * 0.15) + projectorBytes + working
     ram = disk + working // offloaded experts still occupy host memory; active parameters do not shrink the artifact.
     reasons.push('MOE_EXPERT_OFFLOAD_UNCALIBRATED')
   } else if (discrete.length) reasons.push('GPU_FULL_OFFLOAD_DOES_NOT_FIT_CPU_ESTIMATE_USED')

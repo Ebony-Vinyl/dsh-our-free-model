@@ -31,15 +31,17 @@ export function validateCatalogFile(file) {
   if (!Number.isSafeInteger(file.size) || file.size <= 0 || !/^[a-f0-9]{64}$/.test(file.sha256)) fail('LH_INVALID_INPUT')
   const urls = file.urls ?? file.url
   if (!Array.isArray(urls) || !urls.length || urls.length > 12) fail('LH_INVALID_INPUT')
+  if (file.urls && file.url && JSON.stringify(file.urls) !== JSON.stringify(file.url)) fail('LH_INVALID_INPUT')
   for (const value of urls) validatePublicUrl(value)
   if (file.redirectHosts !== undefined && (!Array.isArray(file.redirectHosts) || file.redirectHosts.some(host => !REDIRECT_HOSTS.includes(host)))) fail('LH_INVALID_INPUT')
   if (file.role !== undefined && !['weights', 'projector', 'engine', 'runtime', 'auxiliary'].includes(file.role)) fail('LH_INVALID_INPUT')
   return { ...structuredClone(file), urls: [...urls] }
 }
-const extras = ['displayName', 'kind', 'source', 'version', 'release', 'experimental', 'platforms', 'backends', 'metadataStatus']
+const extras = ['displayName', 'kind', 'modelKind', 'bindings', 'source', 'version', 'release', 'experimental', 'platforms', 'backends', 'metadataStatus']
 export function validateModelEntry(value) {
   if (!isRecord(value)) fail('LH_INVALID_INPUT')
   if (value.kind !== 'model') fail('LH_INVALID_INPUT')
+  if (!['llm', 'vlm', 'embedding', 'rerank', 'image', 'video', 'tts', 'asr'].includes(value.modelKind)) fail('LH_INVALID_INPUT')
   const core = Object.fromEntries(Object.entries(value).filter(([key]) => !extras.includes(key)))
   core.files = value.files?.map(file => {
     const valid = validateCatalogFile(file)
@@ -51,6 +53,18 @@ export function validateModelEntry(value) {
   validateCommon(value)
   if (value.activeParams !== undefined && value.activeParams > value.params) fail('LH_INVALID_INPUT')
   if (value.mmproj !== undefined && !value.files.some(file => file.name === value.mmproj)) fail('LH_INVALID_INPUT')
+  if (value.bindings !== undefined) {
+    if (!Array.isArray(value.bindings) || value.bindings.length > 16) fail('LH_INVALID_INPUT')
+    for (const binding of value.bindings) {
+      assertKeys(binding, ['engineId', 'component', 'params']); assertId(binding.engineId); assertId(binding.component)
+      if (!isRecord(binding.params) || Object.keys(binding.params).length > 32) fail('LH_INVALID_INPUT')
+      for (const [key, param] of Object.entries(binding.params)) {
+        assertId(key)
+        if (!(param === null || typeof param === 'boolean' || (typeof param === 'number' && Number.isFinite(param)) || text(param, 180))) fail('LH_INVALID_INPUT')
+        if (typeof param === 'string' && (/^[a-z]:|^\/|[\\\u0000-\u001f]/i.test(param) || param.split('/').includes('..'))) fail('LH_INVALID_INPUT')
+      }
+    }
+  }
   return { ...structuredClone(value), files: value.files.map(validateCatalogFile) }
 }
 function validateCommon(value) {
@@ -65,15 +79,25 @@ function validateCommon(value) {
   if (!['SOURCE', 'published-hash'].includes(value.metadataStatus)) fail('LH_INVALID_INPUT')
   const names = value.files.map(file => file.name.toLowerCase())
   if (new Set(names).size !== names.length) fail('LH_INVALID_INPUT')
-  if (value.release !== undefined && (!text(value.release, 100) || /^(latest|main|master)$/i.test(value.release))) fail('LH_INVALID_INPUT')
+  if (value.release !== undefined && (!text(value.release, 100) || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(value.release) || value.release.includes('..') || /^(latest|main|master)$/i.test(value.release))) fail('LH_INVALID_INPUT')
 }
 export function validateEngineEntry(value) {
-  assertKeys(value, ['id', 'kind', 'displayName', 'family', 'version', 'release', 'source', 'files', 'platforms', 'arch', 'backends', 'license', 'capabilities', 'tiers', 'experimental', 'metadataStatus', 'evidence'])
+  assertKeys(value, ['id', 'kind', 'displayName', 'family', 'version', 'release', 'source', 'files', 'executables', 'platforms', 'arch', 'backends', 'license', 'capabilities', 'tiers', 'experimental', 'metadataStatus', 'evidence'])
   assertId(value.id)
   if (value.kind !== 'engine' || !text(value.family) || !['x64', 'arm64'].includes(value.arch) || !Array.isArray(value.files) || !value.files.length) fail('LH_INVALID_INPUT')
   validateLicense(value.license); validateCommon(value)
   for (const field of ['capabilities', 'tiers']) if (!Array.isArray(value[field]) || value[field].some(id => { try { assertId(id); return false } catch { return true } })) fail('LH_INVALID_INPUT')
   if (value.evidence) validateEvidence(value.evidence)
+  if (value.executables !== undefined) {
+    if (!Array.isArray(value.executables) || value.executables.length > 128) fail('LH_INVALID_INPUT')
+    for (const executable of value.executables) {
+      assertKeys(executable, ['path', 'sha256', 'size', 'reviewed'])
+      try { resourcePath(executable.path) } catch { fail('LH_INVALID_INPUT') }
+      if (!Number.isSafeInteger(executable.size) || executable.size <= 0 || !/^[a-f0-9]{64}$/.test(executable.sha256)) fail('LH_INVALID_INPUT')
+      if (executable.reviewed !== true && executable.reviewed !== false) fail('LH_INVALID_INPUT')
+    }
+    if (new Set(value.executables.map(row => row.path.toLowerCase())).size !== value.executables.length) fail('LH_INVALID_INPUT')
+  }
   return { ...structuredClone(value), files: value.files.map(validateCatalogFile) }
 }
 export function validateDocument(document) {

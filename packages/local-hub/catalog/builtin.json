@@ -72,7 +72,18 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-0.8B-Q8_0.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "qwen35-08-q4",
@@ -144,7 +155,18 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-0.8B-Q4_K_M.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "qwen35-08-q4-vlm",
@@ -242,7 +264,19 @@
       "evidence": {
         "level": "SOURCE"
       },
-      "mmproj": "mmproj-F16.gguf"
+      "mmproj": "mmproj-F16.gguf",
+      "modelKind": "vlm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "multimodal",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-0.8B-Q4_K_M.gguf",
+            "projector": "mmproj-F16.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "qwen35-2-q4",
@@ -314,7 +348,18 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-2B-Q4_K_M.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "qwen35-2-q4-vlm",
@@ -412,7 +457,19 @@
       "evidence": {
         "level": "SOURCE"
       },
-      "mmproj": "mmproj-F16.gguf"
+      "mmproj": "mmproj-F16.gguf",
+      "modelKind": "vlm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "multimodal",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-2B-Q4_K_M.gguf",
+            "projector": "mmproj-F16.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "qwen35-4-q4",
@@ -484,7 +541,18 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-4B-Q4_K_M.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "qwen35-4-q4-vlm",
@@ -582,7 +650,19 @@
       "evidence": {
         "level": "SOURCE"
       },
-      "mmproj": "mmproj-F16.gguf"
+      "mmproj": "mmproj-F16.gguf",
+      "modelKind": "vlm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "multimodal",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-4B-Q4_K_M.gguf",
+            "projector": "mmproj-F16.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "qwen35-9-q4",
@@ -654,7 +734,18 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-9B-Q4_K_M.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "qwen35-9-q4-vlm",
@@ -752,7 +843,19 @@
       "evidence": {
         "level": "SOURCE"
       },
-      "mmproj": "mmproj-F16.gguf"
+      "mmproj": "mmproj-F16.gguf",
+      "modelKind": "vlm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "multimodal",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-9B-Q4_K_M.gguf",
+            "projector": "mmproj-F16.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "qwen35-27-q4",
@@ -824,7 +927,18 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-27B-Q4_K_M.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "qwen35-27-q4-vlm",
@@ -922,7 +1036,19 @@
       "evidence": {
         "level": "SOURCE"
       },
-      "mmproj": "mmproj-F16.gguf"
+      "mmproj": "mmproj-F16.gguf",
+      "modelKind": "vlm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "multimodal",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-27B-Q4_K_M.gguf",
+            "projector": "mmproj-F16.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "qwen38-27-q4",
@@ -992,7 +1118,18 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.8-27B-UD-Q4_K_M.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "qwen35-moe-q4",
@@ -1065,7 +1202,18 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-35B-A3B-Q4_K_M.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "qwen35-moe-q4-vlm",
@@ -1164,7 +1312,19 @@
       "evidence": {
         "level": "SOURCE"
       },
-      "mmproj": "mmproj-F16.gguf"
+      "mmproj": "mmproj-F16.gguf",
+      "modelKind": "vlm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "multimodal",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-35B-A3B-Q4_K_M.gguf",
+            "projector": "mmproj-F16.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "qwen35-moe-iq4",
@@ -1237,7 +1397,18 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "qwen4-moe-q4",
@@ -1366,7 +1537,19 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf",
+            "shards": 3
+          }
+        }
+      ]
     },
     {
       "id": "gemma4-e2b-q4",
@@ -1436,7 +1619,18 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "gemma-4-E2B-it-Q4_K_M.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "gemma4-moe-q4",
@@ -1507,7 +1701,18 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "gemma-4-26B-A4B-it-UD-Q4_K_M.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "qwen3-embedding-q8",
@@ -1577,7 +1782,18 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "modelKind": "embedding",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3-Embedding-0.6B-Q8_0.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "qwen3-reranker-q8",
@@ -1647,7 +1863,18 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "modelKind": "rerank",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "qwen3-reranker-0.6b-q8_0.gguf"
+          }
+        }
+      ]
     },
     {
       "id": "smolvlm-q8",
@@ -1741,7 +1968,19 @@
       "metadataStatus": "published-hash",
       "evidence": {
         "level": "SOURCE"
-      }
+      },
+      "modelKind": "vlm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "multimodal",
+          "params": {
+            "format": "gguf",
+            "weights": "SmolVLM-500M-Instruct-Q8_0.gguf",
+            "projector": "mmproj-SmolVLM-500M-Instruct-Q8_0.gguf"
+          }
+        }
+      ]
     }
   ],
   "engines": [
@@ -1826,58 +2065,6 @@
       ],
       "platforms": [
         "darwin"
-      ],
-      "arch": "x64",
-      "backends": [
-        "cpu"
-      ],
-      "license": {
-        "code": "MIT",
-        "weights": "not-applicable",
-        "commercialOk": true,
-        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
-      },
-      "capabilities": [
-        "llm",
-        "vlm",
-        "embedding"
-      ],
-      "tiers": [],
-      "experimental": true,
-      "metadataStatus": "published-hash",
-      "evidence": {
-        "level": "SOURCE"
-      }
-    },
-    {
-      "id": "llama-cpp-ubuntu-26.04-s390x",
-      "kind": "engine",
-      "displayName": "llama.cpp linux cpu x64",
-      "family": "llama.cpp",
-      "version": "1.1.1",
-      "release": "b12977",
-      "source": {
-        "repo": "ggml-org/llama.cpp",
-        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
-        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
-      },
-      "files": [
-        {
-          "name": "llama-b12977-bin-ubuntu-26.04-s390x.tar.gz",
-          "size": 16580078,
-          "sha256": "0dc0fc9599a595fe9be8d3a9943905670b741afe18581e5e6987ec6111261713",
-          "urls": [
-            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-26.04-s390x.tar.gz"
-          ],
-          "redirectHosts": [
-            "release-assets.githubusercontent.com",
-            "objects.githubusercontent.com"
-          ],
-          "role": "engine"
-        }
-      ],
-      "platforms": [
-        "linux"
       ],
       "arch": "x64",
       "backends": [
@@ -2253,58 +2440,6 @@
       }
     },
     {
-      "id": "llama-cpp-ubuntu-s390x",
-      "kind": "engine",
-      "displayName": "llama.cpp linux cpu x64",
-      "family": "llama.cpp",
-      "version": "1.1.1",
-      "release": "b12977",
-      "source": {
-        "repo": "ggml-org/llama.cpp",
-        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
-        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
-      },
-      "files": [
-        {
-          "name": "llama-b12977-bin-ubuntu-s390x.tar.gz",
-          "size": 18034455,
-          "sha256": "91c8e0f4a318ea6988c73b2b456408e7ec955baf474caa1bb828aab514959879",
-          "urls": [
-            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-s390x.tar.gz"
-          ],
-          "redirectHosts": [
-            "release-assets.githubusercontent.com",
-            "objects.githubusercontent.com"
-          ],
-          "role": "engine"
-        }
-      ],
-      "platforms": [
-        "linux"
-      ],
-      "arch": "x64",
-      "backends": [
-        "cpu"
-      ],
-      "license": {
-        "code": "MIT",
-        "weights": "not-applicable",
-        "commercialOk": true,
-        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
-      },
-      "capabilities": [
-        "llm",
-        "vlm",
-        "embedding"
-      ],
-      "tiers": [],
-      "experimental": true,
-      "metadataStatus": "published-hash",
-      "evidence": {
-        "level": "SOURCE"
-      }
-    },
-    {
       "id": "llama-cpp-ubuntu-sycl-fp16-x64",
       "kind": "engine",
       "displayName": "llama.cpp linux sycl x64",
@@ -2531,58 +2666,6 @@
           "sha256": "59087e9af2e630a53bc41949c297b69a34d8c2b5aa6b60e1aa1fe11804d0a76b",
           "urls": [
             "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-x64.tar.gz"
-          ],
-          "redirectHosts": [
-            "release-assets.githubusercontent.com",
-            "objects.githubusercontent.com"
-          ],
-          "role": "engine"
-        }
-      ],
-      "platforms": [
-        "linux"
-      ],
-      "arch": "x64",
-      "backends": [
-        "cpu"
-      ],
-      "license": {
-        "code": "MIT",
-        "weights": "not-applicable",
-        "commercialOk": true,
-        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
-      },
-      "capabilities": [
-        "llm",
-        "vlm",
-        "embedding"
-      ],
-      "tiers": [],
-      "experimental": true,
-      "metadataStatus": "published-hash",
-      "evidence": {
-        "level": "SOURCE"
-      }
-    },
-    {
-      "id": "llama-cpp-ubuntu-zdnn-s390x",
-      "kind": "engine",
-      "displayName": "llama.cpp linux cpu x64",
-      "family": "llama.cpp",
-      "version": "1.1.1",
-      "release": "b12977",
-      "source": {
-        "repo": "ggml-org/llama.cpp",
-        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
-        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
-      },
-      "files": [
-        {
-          "name": "llama-b12977-bin-ubuntu-zdnn-s390x.tar.gz",
-          "size": 14630856,
-          "sha256": "c9394224259bc685de0b7b18f0bfb0aaecf6141226805c910b62aec2679c6e8d",
-          "urls": [
-            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-zdnn-s390x.tar.gz"
           ],
           "redirectHosts": [
             "release-assets.githubusercontent.com",
@@ -2901,58 +2984,6 @@
         "code": "MIT",
         "weights": "not-applicable",
         "commercialOk": null,
-        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
-      },
-      "capabilities": [
-        "llm",
-        "vlm",
-        "embedding"
-      ],
-      "tiers": [],
-      "experimental": true,
-      "metadataStatus": "published-hash",
-      "evidence": {
-        "level": "SOURCE"
-      }
-    },
-    {
-      "id": "llama-cpp-win-opencl-adreno-arm64",
-      "kind": "engine",
-      "displayName": "llama.cpp win32 cpu arm64",
-      "family": "llama.cpp",
-      "version": "1.1.1",
-      "release": "b12977",
-      "source": {
-        "repo": "ggml-org/llama.cpp",
-        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
-        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
-      },
-      "files": [
-        {
-          "name": "llama-b12977-bin-win-opencl-adreno-arm64.zip",
-          "size": 14637073,
-          "sha256": "10087b29ce4b7ea665cc3f4e2f869c5d27cbb5f88a2969e9fd5899d4ad420257",
-          "urls": [
-            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-opencl-adreno-arm64.zip"
-          ],
-          "redirectHosts": [
-            "release-assets.githubusercontent.com",
-            "objects.githubusercontent.com"
-          ],
-          "role": "engine"
-        }
-      ],
-      "platforms": [
-        "win32"
-      ],
-      "arch": "arm64",
-      "backends": [
-        "cpu"
-      ],
-      "license": {
-        "code": "MIT",
-        "weights": "not-applicable",
-        "commercialOk": true,
         "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
       },
       "capabilities": [

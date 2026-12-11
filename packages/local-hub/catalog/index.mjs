@@ -5,10 +5,11 @@ import { json, publicKey, safeAbsolute } from '../../../src/plugin-platform/sour
 import { protectDirectory, boundary, writeAtomic, managerLock } from '../../../src/plugin-platform/helpers/filesystem.mjs'
 import { fail } from '../contracts.mjs'
 import { validateDocument, validateEngineEntry, validateModelEntry, validatePublicUrl } from './schema.mjs'
+import builtinData from './builtin.json' with { type: 'json' }
 export { calculateFit } from './fit.mjs'
 export { validateDocument, validateEngineEntry, validateModelEntry } from './schema.mjs'
 
-export const BUILTIN_CATALOG = validateDocument(JSON.parse(await fs.readFile(new URL('./builtin.json', import.meta.url), 'utf8')))
+export const BUILTIN_CATALOG = validateDocument(builtinData)
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 export function verifySignedCatalog(bytes, signature, keys) {
   // Native source verifyIndex signs canonical JSON. This protocol intentionally
@@ -51,8 +52,17 @@ export async function createCatalogService({ dataDir, trustKeys = [], network = 
     snapshot() { assertOpen(); return { ...structuredClone(document), registered: structuredClone([...registered.values()]), trust: { source: 'builtin-or-verified-refresh', verified: documentTrusted, sha256: currentDigest } } },
     list({ kind } = {}) { assertOpen(); return structuredClone(entries().filter(row => !kind || row.kind === kind)) },
     get(id) { assertOpen(); return structuredClone(entries().find(row => row.id === id) ?? null) },
+    async listModels({ kind } = {}) { assertOpen(); return structuredClone(entries().filter(row => row.kind === 'model' && (!kind || row.modelKind === kind))) },
+    async getModel(id) { assertOpen(); return structuredClone(entries().find(row => row.kind === 'model' && row.id === id) ?? null) },
+    async resolveModel({ modelId, engineId } = {}) {
+      assertOpen()
+      const model = entries().find(row => row.kind === 'model' && row.id === modelId)
+      const binding = model?.bindings?.find(row => row.engineId === engineId)
+      return { trusted: Boolean(model && binding && documentTrusted && document.models.some(row => row.id === model.id)), entryId: model?.id ?? null,
+        files: model?.files.map(file => ({ name: file.name, size: file.size, sha256: file.sha256, url: [...file.urls] })) ?? [], bindings: binding ? structuredClone(binding) : null }
+    },
     isTrusted(id) { assertOpen(); return documentTrusted && [...document.models, ...document.engines].some(row => row.id === id) },
-    resolveEngine({ engineId, version, os, arch, backend } = {}) {
+    async resolveEngine({ engineId, version, os, arch, backend } = {}) {
       assertOpen()
       const row = entries().find(item => item.kind === 'engine' && [item.id, item.family, item.family === 'llama.cpp' ? 'llama-cpp' : item.family].includes(engineId)
         && [item.version, item.release].includes(version) && item.platforms.includes(os) && item.arch === arch && item.backends.includes(backend))

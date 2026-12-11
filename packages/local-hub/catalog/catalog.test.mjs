@@ -3,13 +3,18 @@ import assert from 'node:assert/strict'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { BUILTIN_CATALOG, createCatalogService, verifySignedCatalog, validateModelEntry, calculateFit } from './index.mjs'
 import { GiB } from '../hardware/index.mjs'
+import * as fs from 'node:fs/promises'
+import path from 'node:path'
+import os from 'node:os'
+import { createHash } from 'node:crypto'
+import { createExecutableTrustVerifier } from './executable-trust.mjs'
 
 const keys = generateKeyPairSync('ed25519')
 const trust = [{ id: 'fixture', spki: keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64') }]
 const signed = doc => { const bytes = Buffer.from(JSON.stringify(doc)); return { bytes, signature: sign(null, bytes, keys.privateKey).toString('base64') } }
 test('catalog goldens preserve whole sharded model, pinned engine and licenses', () => {
   assert.equal(BUILTIN_CATALOG.models.length, 21)
-  assert.equal(BUILTIN_CATALOG.engines.length, 27)
+  assert.equal(BUILTIN_CATALOG.engines.length, 23)
   const qwen4 = BUILTIN_CATALOG.models.find(row => row.id === 'qwen4-moe-q4')
   assert.equal(qwen4.files.reduce((sum, row) => sum + row.size, 0), 32897838496)
   assert.equal(qwen4.files.length, 3)
@@ -53,13 +58,16 @@ test('refresh never runs without explicit invocation and transport; registration
 test('engine resolver fails closed until signed catalog or verified release admission', async () => {
   const catalog = await createCatalogService({ trustKeys: trust, clock: () => Date.parse('2026-12-20') })
   const request = { engineId: 'llama.cpp', version: 'b12977', os: 'win32', arch: 'x64', backend: 'cpu' }
-  assert.equal(catalog.resolveEngine(request).trusted, false)
+  assert.equal((await catalog.resolveEngine(request)).trusted, false)
   await catalog.refresh(signed({ ...BUILTIN_CATALOG, generatedAt: '2026-12-13T00:00:00.000Z' }))
-  const resolved = catalog.resolveEngine(request)
+  const resolved = await catalog.resolveEngine(request)
   assert.equal(resolved.trusted, true)
   assert.equal(resolved.entryId, 'llama-cpp-win-cpu-x64')
   assert.equal(resolved.file.url.length, 1)
-  assert.equal(catalog.resolveEngine({ ...request, version: 'latest' }).trusted, false)
+  assert.equal((await catalog.resolveEngine({ ...request, version: 'latest' })).trusted, false)
+  assert.equal((await catalog.resolveModel({ modelId: 'qwen35-2-q4', engineId: 'llama.cpp' })).trusted, true)
+  assert.equal((await catalog.resolveModel({ modelId: 'qwen35-2-q4', engineId: 'comfyui' })).trusted, false)
+  assert.equal((await catalog.listModels({ kind: 'embedding' })).length, 1)
 })
 test('fit budgets disk and shared host RAM once; MoE artifacts do not shrink to active count', () => {
   const hardware = { ram: { physicalBytes: 64 * GiB, availableBytes: 56 * GiB }, devices: [{ unified: true, dedicatedBytes: null }], modelVolume: { availableBytes: 100 * GiB } }
@@ -69,4 +77,19 @@ test('fit budgets disk and shared host RAM once; MoE artifacts do not shrink to 
   assert.ok(fit.estimated.ram > 32897838496)
   assert.equal(calculateFit(model, hardware, { diskBytes: 20 * GiB }).fits, false)
   assert.equal(calculateFit(model, { ...hardware, ram: { ...hardware.ram, availableBytes: null } }).fits, false)
+})
+test('executable trust requires a reviewed signed hash and exact installation path', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-b1-exetrust-'))
+  t.after(async () => { assert.ok(path.basename(root).startsWith('ofm-b1-exetrust-')); await fs.rm(root, { recursive: true, force: true }) })
+  const engine = structuredClone(BUILTIN_CATALOG.engines.find(row => row.id === 'llama-cpp-win-cpu-x64'))
+  const bytes = Buffer.from('fixture executable bytes; never executed'), sha256 = createHash('sha256').update(bytes).digest('hex')
+  engine.executables = [{ path: 'bin/llama-server.exe', sha256, size: bytes.length, reviewed: false }]
+  const executable = path.join(root, 'engines', engine.id, 'versions', engine.release, 'bin', 'llama-server.exe')
+  await fs.mkdir(path.dirname(executable), { recursive: true }); await fs.writeFile(executable, bytes, { mode: 0o700 })
+  const verify = createExecutableTrustVerifier({ dataDir: root, catalog: { list: () => [engine], isTrusted: () => true } })
+  assert.equal(await verify({ path: executable, sha256, size: bytes.length }), false)
+  engine.executables[0].reviewed = true
+  assert.equal(await verify({ path: executable, sha256, size: bytes.length }), true)
+  await fs.writeFile(executable, Buffer.alloc(bytes.length, 120))
+  assert.equal(await verify({ path: executable, sha256, size: bytes.length }), false)
 })
