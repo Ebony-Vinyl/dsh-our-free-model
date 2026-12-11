@@ -245,13 +245,18 @@ export function createQqChannel(ctx, ports = {}) {
       if (!row || !policy.allowed(row.event)) reject('UNPAIRED')
       return sender.send(row.event, { type: 'text', text, deliveryKey: 'owner-test' }, { signal })
     },
-    async logout() {
+    async logout({ removeCredential = true } = {}) {
       await stop()
+      // Rotation/removal must also clear grants from an earlier process, before
+      // the first Start in this process has opened its durable journal.
+      if (!journal && (ports.persistence || ctx.dataDir)) journal = await createJournal({
+        persistence: ports.persistence ?? await privatePersistence({ dataDir: ctx.dataDir, instanceId: id, secrets: ports.secrets }), clock,
+      })
       if (journal) {
         await journal.transact(next => { next.inbox = {}; next.outbox = {}; next.policy = {}; next.media = {}; next.session = { id: null, seq: null, botId: null }; return null })
         await journal.close(); journal = null
       }
-      if (config) await ports.secrets?.remove?.(config.credentialRef)
+      if (config && removeCredential) await ports.secrets?.remove?.(config.credentialRef)
       config = null; policy = null; sender = null; botId = null
       return { loggedOut: true }
     },

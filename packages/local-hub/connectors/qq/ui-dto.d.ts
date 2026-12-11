@@ -26,6 +26,12 @@ export interface QqStartRequest {
   uploadHosts?: string[]
   quotas?: QqQuotas
 }
+export type QqConnectRequest = Omit<QqStartRequest, 'credentialRef'>
+/** Write-only owner submission. Never persist this request in browser state/logs. */
+export interface QqCredentialsRequest { appId: string; clientSecret: string; confirmOverwrite?: boolean }
+export interface QqCredentialsStatus { configured: boolean; appIdMasked?: string; updatedAt?: string }
+export interface QqCredentialsSaved { configured: true; appIdMasked: string }
+export interface QqCredentialsDeleted { configured: false }
 export interface QqPendingApproval {
   approvalId: string
   scene: QqScene
@@ -62,4 +68,4 @@ export interface QqPairingCodeResponse { code: string; expiresAt: number; conver
 export interface QqPairingApprovalRequest { approvalId: string }
 export interface QqReceipt { state: 'accepted' | 'audit-pending'; messageId?: string; seq: number }
 export interface QqLogoutResponse { loggedOut: true }
-// start/stop/test-message/logout return {job:Job}; poll the common B0 jobs API.
+// start/connect/stop/test-message/logout return {job:Job}; poll the common B0 jobs API.

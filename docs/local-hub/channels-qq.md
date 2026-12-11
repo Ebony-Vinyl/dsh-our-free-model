@@ -15,9 +15,10 @@ in `connectors/qq/ui-dto.d.ts`, the common jobs API and the existing session fen
 
 | Port | Contract |
 | --- | --- |
+| `ctx.secrets.set(key, value) / get(key) / delete(key)` | Required encrypted host KV for credential onboarding. Values are strings; get returns string or null. The connector never falls back to a plaintext file. Missing/locked/failing store returns `LH_NOT_READY`. |
 | `secrets.withCredential(ref, async ({appId,clientSecret}) => result)` | Scoped host-authority lease. Only public config stores a credentialRef; no AppSecret/token enters status/events/logs. |
-| `secrets.withStateKey(instanceId, async (Uint8Array32) => result)` | Stable AES-256-GCM key lease from the existing credential authority; required for durable state. Locked/missing key fails closed. Adapter creates no parallel vault/key file or OS-keychain access. |
-| `secrets.remove(ref)` | Optional owner Logout erases host-held credential. Host should implement it before exposing Remove as complete credential erasure. |
+| `secrets.withStateKey(instanceId, async (Uint8Array32) => result)` | Optional legacy stable AES-256-GCM key lease. When absent, the adapter stores a random stable journal key inside `ctx.secrets`, wipes leased bytes, and still uses the existing encrypted journal. Locked/missing storage fails closed; no parallel vault/key file or OS-keychain access. |
+| `secrets.remove(ref)` | Legacy host references may supply credential removal. Hub-owned credentials always use the required encrypted KV delete port. |
 | `modelPort.chat(request) -> AsyncIterable` | Request contains modelId/sessionId/messages with text or host-authorized image input, tools=[], toolChoice=none, allowTools=false, memoryScope=conversation, signal, maxOutputTokens. Yield strings or `{type:'text'|'text-delta',text|delta}`. Tool outputs are rejected; no agent loop/tool executor is reachable. |
 | `modelPort.reset(sessionId)` | Required to promise `/reset` deletes common model history. IDs include bot/scene/chat/actor/thread before hashing. |
 | `visionInput({bytes,mime,width,height,signal})` | Optional common local vision admission. URLs never pass to a cloud model implicitly. |
@@ -32,6 +33,13 @@ Host model/media callbacks must honor AbortSignal. No shell/child process/eval i
 used by this connector. Filesystem activity is restricted to encrypted connector
 state using OFM's existing safe directory/atomic-write/lock helpers.
 
+Credential key `connectors.qq.official.credentials.v1` contains one JSON string
+`{appId,clientSecret,updatedAt}` inside the injected encrypted store. The private
+fallback journal key is `connectors.qq.official.journal.v1`; it remains stable
+after Logout so the already-cleared encrypted journal can be opened on reconnect.
+`secrets` above means the existing `ctx.connectors.secrets` legacy leases; when
+absent the same optional leases may be supplied directly by `ctx.secrets`.
+
 ## Owner configuration
 
 Start body fields: credentialRef, defaultModelId, approvedModelIds (required);
@@ -40,6 +48,13 @@ elevatedGroupOpenids, groupAllMessages, guildDm, streaming, mediaHosts, uploadHo
 quotas (optional). `id` is fixed by the host, API/token/gateway origins cannot be
 configured by a browser/IM actor. Elevated groups must also be explicitly allowed
 and independently confirmed as entitled to 50 replies; all others have five.
+
+The wizard can use GET credentials to display only `configured`, a masked AppID
+and an ISO timestamp, then POST connect with the same policy/model fields as
+Start and no credentialRef. Credential entry submits once to POST credentials;
+the request contains the secret, but every response/job/event remains public.
+The wizard must discard the entry value after submission and must not cache,
+echo, log or prefill it. There is no credential readback endpoint.
 
 Default policy: C2C pairing, explicit group grants, @ required, group all-message
 collection off, no proactive fallback, no tools/filesystem, 100 requests/chat/day,
@@ -75,16 +90,34 @@ Prefix `/api/management/local-hub`; existing privileged same-origin cookie requi
 | Method/suffix | Body | Result |
 | --- | --- | --- |
 | GET `/connectors/qq/status` | none | `{channel:QqStatus,observed:QqObservedConversation[]}`; hashed identifiers only |
+| POST `/connectors/qq/credentials` | `{appId,clientSecret,confirmOverwrite?:boolean}` | Exactly `{configured:true,appIdMasked}`; existing record requires `confirmOverwrite:true` or HTTP 409 `LH_INVALID_INPUT` |
+| GET `/connectors/qq/credentials` | none | `{configured:boolean,appIdMasked?,updatedAt?}`; absent record is `{configured:false}` |
+| DELETE `/connectors/qq/credentials` | `{}` | `{configured:false}` after stopping bot, clearing grants/cache/session and deleting encrypted credential |
 | POST `/connectors/qq/start` | QqStartRequest | `{job:Job}`; wait for job and READY, then verify real message separately |
+| POST `/connectors/qq/connect` | QqConnectRequest (Start without credentialRef) | `{job:Job}`; stored credential resolved internally; never returns a token/credential |
 | POST `/connectors/qq/stop` | `{}` | `{job:Job}`; cancellation/socket/timers settled before success |
 | POST `/connectors/qq/test-message` | `{inboundRef,text}` (≤1000 chars) | `{job:Job}` with accepted/audit-pending receipt; only approved live passive target |
 | POST `/connectors/qq/pairing-code` | `{inboundRef}` | `{code,expiresAt,conversationFingerprint}`; show once, never persist browser-local |
 | POST `/connectors/qq/pairing-approve` | `{approvalId}` | `{approved:true,approvalId}` |
 | POST `/connectors/qq/pairing-revoke` | `{approvalId}` | `{revoked:true}` and immediate abort/sending block |
-| POST `/connectors/qq/logout` | `{}` | `{job:Job}`; clears encrypted inbox/outbox/grants/cache and invokes secret removal |
+| POST `/connectors/qq/logout` | `{}` | `{job:Job}`; clears encrypted inbox/outbox/grants/cache and deletes stored credential, even before first Start |
 
-Imports/credential entry belong to B0's existing private authority, not a new
-plaintext bot-config endpoint. Unknown body keys rejected. Public errors map to
+Credential POST is bounded to 8192 bytes, AppID to 4–64 ASCII letters/digits/_/-,
+and clientSecret to 1–4096 visible ASCII characters. Writes/deletes share five
+attempts per minute per hub instance; Connect has five per minute; status reads
+have 60 per minute. These bounded buckets do not key on submitted AppIDs/IPs.
+Limits include failed attempts. Every route uses the existing privileged fence.
+DELETE requires the same JSON `{}` body as other management mutations.
+
+Writes and lifecycle jobs are serialized with at most eight waiting/active
+operations; delete, logout, stop and confirmed rotation abort queued/in-flight
+starts first. Rotation/deletion clear persisted grants even before the first
+Start after a process restart, so a new bot cannot inherit an old bot's grants.
+The host must implement atomic encrypted writes and honor cancellation in all
+network/model ports. The B0/B7 integration remains pending; no credentials are
+automatically used on construction.
+
+Unknown body keys rejected. Public errors map to
 fixed LH codes; status reason is fixed human-readable text. Raw callbacks, signed
 URL queries, model text and credentials never enter logs/SSE. Audit contains only
 hashed instance/event, scene, outcome, fixed code and bounded metrics.
@@ -128,7 +161,7 @@ copies. An accepted upload/file card does not prove a playable voice bar.
 All below **NOT_RUN**. Run from the integrated packaged OFM entry, never a toy bot.
 
 1. Create/select dedicated bot in current q.qq.com console; note identity/scope,
-   choose WS and import AppID/AppSecret through the approved private mechanism.
+   choose WS and submit AppID/AppSecret through the privileged credential entry.
 2. Confirm token/bot identity/READY and direct home-NAT with empty IP allowlist;
    any restrictive allowlist remains owner-controlled. No VPS is required by default.
 3. Pair owner; unpaired second person sends text/image/voice and triggers no model
