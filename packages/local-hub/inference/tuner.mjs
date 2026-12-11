@@ -9,12 +9,15 @@ const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
  * model paths/session token/port are private inputs; never serialize argv to UI. */
 export function planLlamaServer(meta, hw, intent = {}, build = {}) {
   const warnings = [], explanation = []
-  const refuse = reason => ({ refused: true, reason, argv: [], explanation, warnings, estimates: { vram: [], ram: null }, tier: 'unknown' })
+  const refuse = (reason, memoryBudget) => ({ refused: true, reason, argv: [], explanation, warnings, estimates: { vram: [], ram: null, ...(memoryBudget ? { memoryBudget } : {}) }, tier: 'unknown' })
   const ram = hw?.ram
   const physical = ram?.physicalBytes ?? ram?.totalBytes
   const available = ram?.availableBytes
   if (!finite(physical) || !finite(available)) return refuse('RAM_BUDGET_UNKNOWN')
-  const reserve = intent.hostReserveBytes ?? Math.max(2 * GiB, physical * 0.15)
+  if (intent.hostReserveBytes !== undefined && !finite(intent.hostReserveBytes)) throw codeError('LLM_INVALID_TUNING', 'MEMORY')
+  const reserveWanted = Math.min(2 * GiB, Math.max(512 * MiB, physical * 0.15))
+  // Leave foreground headroom without reserving all currently available RAM.
+  const reserve = Math.max(256 * MiB, intent.hostReserveBytes ?? Math.min(reserveWanted, Math.max(512 * MiB, Math.floor(available * 0.3))))
   const hostBudget = Math.max(0, Math.min(available, ram.limitBytes ?? available) - reserve)
   const devices = (hw.devices ?? hw.gpus ?? []).filter(d => (d.backendCandidates ?? [d.backend]).some(b => ['cuda', 'metal', 'vulkan', 'hip', 'sycl'].includes(b)))
   const unified = devices.find(d => d.unified === true)
@@ -53,6 +56,7 @@ export function planLlamaServer(meta, hw, intent = {}, build = {}) {
   const batch = intent.batch ?? (selected.length ? 512 : 256), ubatch = intent.ubatch ?? 128
   if (!integer(batch, 1, 8192) || !integer(ubatch, 1, batch)) throw codeError('LLM_INVALID_TUNING', 'BATCH')
   const modelBytes = meta.tensors.reduce((s, t) => s + t.size, 0)
+  const memoryBudget = { physicalBytes: physical, availableBytes: available, limitBytes: ram.limitBytes ?? null, reserveWantedBytes: reserveWanted, reserveBytes: reserve, hostBudgetBytes: hostBudget, gpuBudgetBytes: gpuBudget, modelBytes }
   const perLayer = Array(layers).fill(0), experts = []
   let fixed = 0
   for (const tensor of meta.tensors) {
@@ -96,7 +100,10 @@ export function planLlamaServer(meta, hw, intent = {}, build = {}) {
     }
     if (chosen) break
   }
-  if (!chosen) return refuse('MODEL_AND_MINIMUM_CONTEXT_EXCEED_AVAILABLE_MEMORY')
+  if (!chosen) {
+    explanation.push('Model weights, runtime overhead and minimum context exceed the available memory budget')
+    return refuse('MEMORY_BUDGET', { ...memoryBudget, minimumContext: 128 })
+  }
   context = chosen.context
   if (context !== requestedContext) warnings.push('CONTEXT_CLAMPED; original user request retained')
   if (intent.mlock && chosen.host > hostBudget * 0.6) return refuse('MLOCK_WOULD_PRESSURE_FOREGROUND_MEMORY')
@@ -132,7 +139,7 @@ export function planLlamaServer(meta, hw, intent = {}, build = {}) {
   argv.push('--host', '127.0.0.1', '--port', String(intent.port ?? 0))
   explanation.push(`${chosen.ngl}/${layers} layers offloaded; ${chosen.cpuExperts} first-layer expert groups on CPU`, `${context} tokens per slot × ${slots} slots; requested ${requestedContext}`, `${backend}; conservative tensor/KV/scratch estimates, not measured speed`)
   if (unified) explanation.push('Unified memory counted once across CPU/GPU')
-  return { refused: false, argv, explanation, warnings, estimates: { vram: chosen.each.map((bytes, i) => ({ deviceId: selected[i].id ?? String(i), bytes: Math.ceil(bytes), budget: Math.floor(budgets[i]) })), ram: Math.ceil(chosen.host), totalUnified: unified ? Math.ceil(chosen.host + chosen.gpu) : null, kv: chosen.kv, confidence: hybrid ? 'low' : 'estimate' }, tier, resolved: { backend, gpuLayers: chosen.ngl, cpuExpertLayers: chosen.cpuExperts, context, requestedContext, slots, batch, ubatch, flashAttention: fa, cacheTypeK: kType, cacheTypeV: vType } }
+  return { refused: false, argv, explanation, warnings, estimates: { vram: chosen.each.map((bytes, i) => ({ deviceId: selected[i].id ?? String(i), bytes: Math.ceil(bytes), budget: Math.floor(budgets[i]) })), ram: Math.ceil(chosen.host), totalUnified: unified ? Math.ceil(chosen.host + chosen.gpu) : null, kv: chosen.kv, confidence: hybrid ? 'low' : 'estimate', memoryBudget }, tier, resolved: { backend, gpuLayers: chosen.ngl, cpuExpertLayers: chosen.cpuExperts, context, requestedContext, slots, batch, ubatch, flashAttention: fa, cacheTypeK: kType, cacheTypeV: vType } }
 }
 
 export async function tuneLlamaServer(meta, ctx, intent, build, hardwareProvider) {
