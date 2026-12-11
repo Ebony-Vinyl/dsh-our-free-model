@@ -8,7 +8,7 @@ import { buildCatalog, buildEacCatalog, buildExtensionCatalog, buildKiloCatalog,
 import { buildAggregateCatalog } from '../src/aggregate.js'
 import { buildComboCatalog, normalizeCombos } from '../src/combos.js'
 import { subscriptionCatalog } from '../src/subscription-adapter.js'
-import { filterModels } from '../packages/standalone/frontend/models-data.mjs'
+import { filterModels, testModelIdFor } from '../packages/standalone/frontend/models-data.mjs'
 import { visibilityCopy } from '../packages/standalone/frontend/visibility-data.mjs'
 import { DICT as consoleDict, t as consoleT, numLocale, providerText } from '../packages/standalone/frontend/i18n.mjs'
 import { formatNumber, formatCompact } from '../packages/standalone/frontend/format.mjs'
@@ -661,7 +661,7 @@ const recalculateVisibility = () => {
 }
 recalculateVisibility()
 const context = {
-  ...react, h: react.createElement, Fragment: 'fragment', providers: [], filterModels, visibilityCopy, t: consoleT, numLocale, formatNumber, formatCompact, providerText,
+  ...react, h: react.createElement, Fragment: 'fragment', providers: [], filterModels, testModelIdFor, visibilityCopy, t: consoleT, numLocale, formatNumber, formatCompact, providerText,
   document: { documentElement: { lang: 'en' } },
   window: { confirm: () => true },
   defaultRangeExtractor: () => [],

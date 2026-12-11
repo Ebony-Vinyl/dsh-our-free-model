@@ -218,6 +218,7 @@ const suites = [
   ['route', 'route-test.mjs', []],
   ['combo-advance', 'combo-advance-test.mjs', []],
   ['account-channel-routing', 'account-channel-routing-test.mjs', []],
+  ['account-channel-model', 'account-channel-model-test.mjs', []],
   ['prompt-saver', 'prompt-saver-test.mjs', []],
   ['anthropic', 'anthropic-test.mjs', []],
   ['aggregate', 'aggregate-test.mjs', []],

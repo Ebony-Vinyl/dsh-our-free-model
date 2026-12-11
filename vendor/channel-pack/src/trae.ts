@@ -75,9 +75,10 @@ export const TRAE_LOGIN_TIMEOUT_MS = 10 * 60 * 1000
  *
  * - `machine_id`：32 位 hex 字符串（设备指纹），登录时生成，**不可每次重新生成**。
  *   上传端按 `machine_id` 标识设备，换机器需要重新登录。
- * - `device_id`：16 位纯数字（签到设备号），登录时生成。同一天内两个账号
+ * - `device_id`：32 位 hex，登录时生成（{@link generateDeviceId}）。同一天内两个账号
  *   共用同一 device_id 会让签到互斥（第二个账号报已签到）。
- *   因此每个账号必须有自己的 device_id。
+ *   因此每个账号必须有自己的 device_id。对话与签到请求头实际发送的是按 uid
+ *   派生的 15 位数字（{@link traeChatDeviceId}、`traeCheckinHeaders`）。
  * - `refresh_token`：ExchangeToken 每次返回会轮换，续期后必须回写。
  */
 export interface TraeCredential {
@@ -220,10 +221,31 @@ export function traeSOLOHeaders(
   if (credential.machine_id.length > 0) {
     headers['X-Machine-Id'] = deriveRotatingMachineId(credential.machine_id, machineIdGeneration)
   }
-  if (credential.device_id.length > 0) {
-    headers['X-Device-Id'] = credential.device_id
+  const chatDeviceId = traeChatDeviceId(credential)
+  if (chatDeviceId.length > 0) {
+    headers['X-Device-Id'] = chatDeviceId
   }
   return headers
+}
+
+/** TRAE 对话端点接受的设备号形态：15 位以内的纯数字。 */
+const TRAE_CHAT_DEVICE_ID_PATTERN = /^\d{1,15}$/
+
+/**
+ * 对话与模型列表请求使用的 `X-Device-Id`。
+ *
+ * 登录时生成的 `device_id` 是 32 位 hex（{@link generateDeviceId}）。TRAE 对话端点
+ * 拒收这种形态，返回 HTTP 200 + SSE `code 4011`（文案是限流，实际与额度无关，
+ * issue #1169）。这里改用与签到相同的 uid 派生 15 位数字（{@link deriveDeviceId15}），
+ * 每个账号一个稳定设备号，签到与对话共用同一身份。已是合法形态的值原样保留；
+ * 缺 uid 时退回原值。
+ */
+export function traeChatDeviceId(credential: TraeCredential): string {
+  const raw = typeof credential.device_id === 'string' ? credential.device_id.trim() : ''
+  if (TRAE_CHAT_DEVICE_ID_PATTERN.test(raw)) return raw
+  const uid = typeof credential.uid === 'string' ? credential.uid.trim() : ''
+  if (uid.length === 0) return raw
+  return deriveDeviceId15(uid)
 }
 
 /**

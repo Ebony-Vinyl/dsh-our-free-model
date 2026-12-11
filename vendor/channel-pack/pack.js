@@ -38774,10 +38774,19 @@ function traeSOLOHeaders(credential, product, stream, machineIdGeneration = 0) {
   if (credential.machine_id.length > 0) {
     headers["X-Machine-Id"] = deriveRotatingMachineId(credential.machine_id, machineIdGeneration);
   }
-  if (credential.device_id.length > 0) {
-    headers["X-Device-Id"] = credential.device_id;
+  const chatDeviceId = traeChatDeviceId(credential);
+  if (chatDeviceId.length > 0) {
+    headers["X-Device-Id"] = chatDeviceId;
   }
   return headers;
+}
+var TRAE_CHAT_DEVICE_ID_PATTERN = /^\d{1,15}$/;
+function traeChatDeviceId(credential) {
+  const raw = typeof credential.device_id === "string" ? credential.device_id.trim() : "";
+  if (TRAE_CHAT_DEVICE_ID_PATTERN.test(raw)) return raw;
+  const uid = typeof credential.uid === "string" ? credential.uid.trim() : "";
+  if (uid.length === 0) return raw;
+  return deriveDeviceId15(uid);
 }
 function traeCheckinHeaders(credential, product, userId) {
   const deviceId = deriveDeviceId15(userId);

@@ -119,6 +119,24 @@ function nativeAccountRequest(request) {
   return native
 }
 
+/**
+ * The effort ids one channel row declares, in picker order.
+ *
+ * Two producers, two shapes. The DSH host bridge reports a flat
+ * `efforts`/`x_ofm_efforts` id array, while a standalone channel worker hands
+ * back the OpenAI-shaped `reasoning: { efforts: [{ id, name, canonical }] }`
+ * that `toOpenAiModels` builds. Reading only the flat pair dropped every channel
+ * model's menu, so the model test fell back to the free lane's `balanced` and
+ * the gateway rejected the whole request.
+ */
+function declaredChannelEfforts(row) {
+  const flat = row.efforts ?? row.x_ofm_efforts
+  if (Array.isArray(flat)) return flat.filter(id => typeof id === 'string' && id !== '')
+  const list = row.reasoning !== null && typeof row.reasoning === 'object' ? row.reasoning.efforts : undefined
+  if (!Array.isArray(list)) return []
+  return list.map(level => typeof level === 'string' ? level : level?.id).filter(id => typeof id === 'string' && id !== '')
+}
+
 /** Project public model metadata only; never copy credentials from a runtime. */
 export function accountChannelCatalog(runtime) {
   if (typeof runtime?.catalog !== 'function' || typeof runtime?.complete !== 'function') return []
@@ -129,6 +147,8 @@ export function accountChannelCatalog(runtime) {
     const provider = row.id.slice(0, slash)
     const model = row.id.slice(slash + 1)
     if (slash < 1 || !model || !ACCOUNT_CHANNEL_PROVIDERS.includes(provider)) return []
+    const efforts = declaredChannelEfforts(row)
+    const effortDefault = row.effortDefault ?? row.x_ofm_effort_default ?? row.reasoning?.default
     return [{
       id: `account:${row.id}`, name: typeof row.name === 'string' && row.name !== '' ? row.name : row.id,
       channel: provider, accountChannel: true, accountProvider: provider, accountModel: model, accountModelId: row.id,
@@ -136,8 +156,9 @@ export function accountChannelCatalog(runtime) {
       contextWindow: capacity(row.contextWindow ?? row.context_window, 131072),
       maxOutput: capacity(row.maxOutput ?? row.max_tokens, 8192),
       vision: row.vision === true || row.inputModalities?.includes('image') === true || row.input?.includes('image') === true,
-      reasoning: row.reasoning === true || Array.isArray(row.efforts) || Array.isArray(row.x_ofm_efforts),
-      ...Array.isArray(row.efforts ?? row.x_ofm_efforts) ? { efforts: [...(row.efforts ?? row.x_ofm_efforts)] } : {},
+      reasoning: row.reasoning === true || (row.reasoning !== null && typeof row.reasoning === 'object') || efforts.length > 0,
+      ...efforts.length > 0 ? { efforts } : {},
+      ...efforts.includes(effortDefault) ? { effortDefault } : {},
     }]
   })
 }
@@ -170,6 +191,7 @@ export function createAccountChannelBridge(llm, onCatalogChanged = () => {}, acc
                 contextWindow: info?.context?.contextWindow,
                 maxOutput: info?.defaultMaxTokens,
                 efforts: info?.reasoning?.efforts?.map(level => typeof level === 'string' ? level : level.id),
+                effortDefault: info?.reasoning?.defaultEffort,
               }
             }))
           } catch { return [] } // A removed/unmounted provider contributes no rows.

@@ -35,7 +35,7 @@ import { Readable } from 'node:stream'
 import { ReadableStream } from 'node:stream/web'
 import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, sniffBody, transportCause } from './http.js'
 import { readEacUser } from './eac-user.js'
-import { openTunnel } from './egress.js'
+import { egressOutlet, openTunnel } from './egress.js'
 
 const LISTING_TIMEOUT_MS = 15000
 const TURN_TIMEOUT_MS = 300000
@@ -169,16 +169,28 @@ function windowsProxyFor(target, config) {
   return entries.get(target.protocol.slice(0, -1)) ?? null
 }
 
-function supportedProxy(address) {
+function proxyOutlet(address) {
   if (!address) return null
+  const text = String(address)
+  return { kind: 'url', url: new URL(text.includes('://') ? text : `http://${text}`) }
+}
+
+function supportedProxy(address) {
   try {
-    const url = new URL(String(address).includes('://') ? String(address) : `http://${address}`)
-    return url.protocol === 'http:' || url.protocol === 'https:' ? address : null
+    const outlet = proxyOutlet(address)
+    return outlet?.url.protocol === 'http:' || outlet?.url.protocol === 'https:' ? outlet : null
   } catch { return null }
 }
 
+/**
+ * An explicit host override wins. The relay already validates its outlet's
+ * HTTP, HTTPS and SOCKS schemes. Environment and system proxies keep the
+ * existing HTTP(S) rules when no relay is running.
+ */
 async function proxyFor(target) {
-  if (lane.proxy !== undefined) return typeof lane.proxy === 'function' ? lane.proxy(target) : lane.proxy
+  if (lane.proxy !== undefined) return proxyOutlet(typeof lane.proxy === 'function' ? await lane.proxy(target) : lane.proxy)
+  const outlet = egressOutlet()
+  if (outlet !== null) return outlet
   const env = process.env
   const address = (target.protocol === 'https:' ? env.HTTPS_PROXY ?? env.https_proxy : env.HTTP_PROXY ?? env.http_proxy)
     ?? env.ALL_PROXY ?? env.all_proxy
@@ -260,17 +272,18 @@ async function laneFetch(url, { method = 'GET', headers = {}, body = undefined, 
   if (signal?.aborted === true) return Promise.reject(new UpstreamError('request aborted', CODE.aborted))
   if (typeof lane.fetch === 'function') return lane.fetch(url, { method, headers, body, signal })
   const target = new URL(url)
-  const proxy = await proxyFor(target)
+  const outlet = await proxyFor(target)
+  if (outlet?.signal !== undefined) signal = AbortSignal.any(signal ? [signal, outlet.signal] : [outlet.signal])
   if (signal?.aborted === true) throw new UpstreamError('request aborted', CODE.aborted)
-  const proxyUrl = proxy ? new URL(proxy.includes('://') ? proxy : `http://${proxy}`) : null
+  const proxyUrl = outlet?.url ?? null
   const forward = proxyUrl?.protocol === 'http:' && target.protocol === 'http:'
   let agent
-  if (proxyUrl && !forward) {
+  if (outlet && !forward) {
     let socket
     const abortDial = () => socket?.destroy()
     signal?.addEventListener('abort', abortDial, { once: true })
     try {
-      socket = await openTunnel(target, { kind: 'url', url: proxyUrl }, pending => {
+      socket = await openTunnel(target, outlet, pending => {
         socket = pending
         if (signal?.aborted) abortDial()
       }, target.protocol === 'https:' ? { ca: eacTrustCa() } : undefined)
@@ -314,6 +327,8 @@ async function laneFetch(url, { method = 'GET', headers = {}, body = undefined, 
         ok: response.statusCode >= 200 && response.statusCode < 300,
         status: response.statusCode,
         headers: { get: name => response.headers[String(name).toLowerCase()] ?? null },
+        // The stream reader uses the same lifetime as the socket.
+        signal,
         body: Readable.toWeb(response),
         async text() {
           const chunks = []
@@ -433,9 +448,10 @@ export async function postSealedStreamed({ credential, body, signal, onData, tim
       signal,
     })
   } catch (error) {
-    if (signal?.aborted === true || error?.name === 'AbortError') throw new UpstreamError('request aborted', CODE.aborted)
+    if (error?.code === CODE.aborted || signal?.aborted === true || error?.name === 'AbortError') throw new UpstreamError('request aborted', CODE.aborted)
     throw new UpstreamError(`model request failed: ${error?.message ?? error}${transportCause(error)}`, CODE.transport)
   }
+  signal = response.signal ?? signal
 
   // `Retry-After` is seconds on the wire and milliseconds in the classified
   // failure — the free lane's poster converts before classifying, so does this.
@@ -443,6 +459,7 @@ export async function postSealedStreamed({ credential, body, signal, onData, tim
   const setRetry = Number.isFinite(retrySeconds) && retrySeconds > 0 ? Math.trunc(retrySeconds * 1000) : undefined
   if (!response.ok) {
     const text = await response.text().catch(() => '')
+    if (signal?.aborted === true) throw new UpstreamError('request aborted', CODE.aborted)
     let payload
     try { payload = JSON.parse(text) } catch { payload = { error: { message: errorPageMessage(text, response.status) } } }
     throw classifyFailure(response.status, payload, setRetry)
