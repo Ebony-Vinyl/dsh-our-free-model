@@ -93,17 +93,17 @@ export function createPolicy({ journal, config, clock = Date.now, onRevoke = () 
     async reserve(event) {
       if (!allowed(event)) reject('UNPAIRED')
       if ((event.scene === 'group' || event.scene === 'guild-channel') && limits.requireMention && !event.mentionsSelf) return { ignored: true }
-      const key = scope(event), day = new Intl.DateTimeFormat('en-CA', { timeZone: limits.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(clock())
+      const key = scope(event), quotaKey = chatKey(event), day = new Intl.DateTimeFormat('en-CA', { timeZone: limits.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(clock())
       const images = event.parts.filter(part => part.type === 'image').length
       const voiceSeconds = event.parts.some(part => part.type === 'voice') ? 120 : 0 // Reserve worst allowed duration before downloading.
       return journal.transact(next => {
         const state = initialize(next)
         for (const [old, row] of Object.entries(state.quotas)) if (row.day !== day) delete state.quotas[old]
-        const chat = state.quotas[key] ?? { day, count: 0, images: 0, voiceSeconds: 0 }
+        const chat = state.quotas[quotaKey] ?? { day, count: 0, images: 0, voiceSeconds: 0 }
         const global = state.quotas.global ?? { day, count: 0 }
         if (chat.count >= limits.perChatDay || global.count >= limits.globalDay || chat.images + images > limits.imageDay || chat.voiceSeconds + voiceSeconds > limits.voiceSecondsDay) reject('QUOTA')
         chat.count++; chat.images += images; chat.voiceSeconds += voiceSeconds; global.count++
-        state.quotas[key] = chat; state.quotas.global = global
+        state.quotas[quotaKey] = chat; state.quotas.global = global
         if (!state.sessions[key] && Object.keys(state.sessions).length >= 1024) reject('BUSY')
         state.sessions[key] ??= { modelId: config.defaultModelId, voiceProfileId: 'off' }
         return { sessionId: key, ...state.sessions[key] }

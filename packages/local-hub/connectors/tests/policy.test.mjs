@@ -50,6 +50,7 @@ test('atomic quota prevents concurrent overspend, reset preserves counters, scen
   await assert.rejects(policy.select(event, { modelId: 'https://untrusted.example/provider' }), { code: 'PERMISSION' })
   await policy.reset(event)
   await assert.rejects(policy.reserve(event), { code: 'QUOTA' })
+  await assert.rejects(policy.reserve({ ...event, threadId: 'another-untrusted-reference' }), { code: 'QUOTA' })
   assert.equal(policy.session(event).modelId, 'ofm_local/tiny')
 })
 
