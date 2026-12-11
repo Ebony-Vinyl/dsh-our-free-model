@@ -15,5 +15,5 @@ const environment = { SystemRoot: process.env.SystemRoot ?? 'C:\\Windows', HOME:
   TEMP: cache, TMP: cache, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_CACHE_HOME: path.join(cache, 'xdg'),
   npm_config_cache: path.join(cache, 'npm'), UV_CACHE_DIR: path.join(cache, 'uv'), PIP_CACHE_DIR: path.join(cache, 'pip'),
   HF_HOME: path.join(cache, 'hf'), TORCH_HOME: path.join(cache, 'torch'), CARGO_HOME: path.join(cache, 'cargo'), CARGO_TARGET_DIR: path.join(cache, 'cargo-target') }
-const child = spawn(process.execPath, ['--test', '--test-concurrency=1', '--test-timeout=120000', ...files], { env: environment, stdio: 'inherit', windowsHide: true, shell: false })
+const child = spawn(process.execPath, ['--test', '--test-concurrency=1', '--test-timeout=120000', ...files], { cwd: home, env: environment, stdio: 'inherit', windowsHide: true, shell: false })
 await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', code => { process.exitCode = code ?? 1; resolve() }) })
