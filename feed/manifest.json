@@ -1,7 +1,7 @@
 {
   "version": "3.0.3",
   "base": "../",
-  "publishedAt": "2026-12-10T15:52:00.477Z",
+  "publishedAt": "2026-12-11T05:59:39.569Z",
   "notes": "",
   "files": [
     {
@@ -196,8 +196,8 @@
     },
     {
       "path": "src/eac.js",
-      "size": 24990,
-      "sha256": "7ff5fbf987075808b20ecca9569218d93df1c00a31437a9abc60864c17fad547"
+      "size": 25690,
+      "sha256": "51fb4bf38565e9c7c39e0d931605474d6e6ede044549b1c5b66585b6d0da439a"
     },
     {
       "path": "src/effort.js",
@@ -206,8 +206,8 @@
     },
     {
       "path": "src/egress.js",
-      "size": 67391,
-      "sha256": "c837e80310711d4b37c23464f7b9149f38ddfec89960f149000c09ff253889e6"
+      "size": 67604,
+      "sha256": "4a7df34d61c6b630bc2f1cf0af98f5a1998dc289d7bac374a0473b2535d5357e"
     },
     {
       "path": "src/engine-payload.js",
@@ -735,5 +735,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "UVuuJcgoiot8SFgIP57JSgXt9aIrtk9hZZVI7Bjn2Dt1LRcRMImki+adERQkESSS44Kws6A/wQd5r0Dfs3paDQ=="
+  "signature": "P2MA0sO95yUHst/sSODpDuVHi5WKtNhv6dRQdB2OHplvO+pW0QviLv02VcVdAv+JIouoEXfrKlKMjo2+ZgFdCA=="
 }

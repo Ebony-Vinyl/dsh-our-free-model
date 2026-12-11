@@ -194,8 +194,8 @@
     },
     {
       "path": "src/eac.js",
-      "size": 24990,
-      "sha256": "7ff5fbf987075808b20ecca9569218d93df1c00a31437a9abc60864c17fad547"
+      "size": 25690,
+      "sha256": "51fb4bf38565e9c7c39e0d931605474d6e6ede044549b1c5b66585b6d0da439a"
     },
     {
       "path": "src/effort.js",
@@ -204,8 +204,8 @@
     },
     {
       "path": "src/egress.js",
-      "size": 67391,
-      "sha256": "c837e80310711d4b37c23464f7b9149f38ddfec89960f149000c09ff253889e6"
+      "size": 67604,
+      "sha256": "4a7df34d61c6b630bc2f1cf0af98f5a1998dc289d7bac374a0473b2535d5357e"
     },
     {
       "path": "src/engine-payload.js",
