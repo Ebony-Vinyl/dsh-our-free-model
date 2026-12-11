@@ -26,10 +26,9 @@ const CORE_NAVIGATION: NavGroup[] = [
   { label: t('nav.workspace'), items: [
     { id: 'overview', name: t('nav.overview'), icon: LayoutDashboard },
     { id: 'workspace', name: t('nav.workbench'), icon: PanelsTopLeft },
-    { id: 'multimodal-studio', name: t('nav.studio'), icon: Waves },
+    { id: 'local-hub', name: t('lh.nav.title'), icon: Waves },
     { id: 'agents', name: t('nav.agents'), icon: Monitor },
     { id: 'models', name: t('nav.models'), icon: Boxes },
-    { id: 'local-models', name: t('nav.localModels'), icon: Server },
     { id: 'usage', name: t('nav.usage'), icon: Activity },
     { id: 'library', name: t('nav.library'), icon: LibraryBig },
   ] },

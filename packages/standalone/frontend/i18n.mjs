@@ -2,6 +2,7 @@
 // 所以默认中文时渲染结果不变，英文在语言选择器切换后按键取值。
 // 共享渠道组件（client.js 出的 ChannelsPage / ChannelCard / EacAuth …）仍定位 shared.DICT，
 // bindT(fallback) 允许调用方串接第二本字典：先查本字典，再走 fallback，最后退回键名本身。
+import localHubDictionaries from './local-hub/locales.mjs'
 const STORAGE = 'ofm-lang'
 
 let current = 'zh'
@@ -2674,6 +2675,8 @@ export const DICT = {
   },
 }
 
+Object.assign(DICT.zh, localHubDictionaries.zh)
+Object.assign(DICT.en, localHubDictionaries.en)
 const zhKeys = Object.keys(DICT.zh)
 const enKeys = Object.keys(DICT.en)
 if (zhKeys.length !== enKeys.length || zhKeys.some(key => DICT.en[key] === undefined)) {
