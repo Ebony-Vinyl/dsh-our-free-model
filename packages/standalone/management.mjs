@@ -4,6 +4,10 @@ import fs from 'node:fs'
 import { buildStats } from '../../src/core/stats.js'
 import { routableModelIds } from '../../src/core/completion.js'
 import { generateKey } from '../../src/forward.js'
+import { c10Failure, c10Fault, c10UpstreamFault, serveC10Audio, withRequestSignal } from '../../src/forward.js'
+import { C10_CLOUD_VISION, c10VisionFor } from '../../src/adapter.js'
+import { createLocalModels } from '../../src/local-models.js'
+import { postAggregateStreamed } from '../../src/aggregate.js'
 import { structuralRejection } from '../../src/trust.js'
 import { workbenchHttpFailure, serveCandidateRpc, isCandidatePageResource } from '../../src/plugin-platform/dist/host.mjs'
 import { openLoginTerminal } from './login-terminal.mjs'
@@ -26,6 +30,81 @@ const PREFIX = '/api/management'
 const BOOTSTRAP_MS = 10 * 60_000
 const SESSION_MS = 8 * 60 * 60_000
 const MAX_BODY_BYTES = 16 * 1024
+const STUDIO_BODY_BYTES = 8 * 1024 * 1024
+const MEDIA_ROUTE = /^\/api\/management\/(local-models|multimodal)(?:\/|$)/
+
+async function readMediaBody(req, limit) {
+  if (String(req.headers['content-type'] ?? '').split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
+    throw c10Fault('unsupported_media_type')
+  }
+  let size = 0
+  const chunks = []
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    size += chunk.length
+    if (size > limit) {
+      req.resume()
+      throw c10Fault('request_too_large')
+    }
+    chunks.push(chunk)
+  }
+  let body
+  try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { throw c10Fault('invalid_request') }
+  return requireMediaFields(body)
+}
+
+function requireMediaFields(value, fields) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)
+    || fields && Object.keys(value).some(key => !fields.includes(key))) throw c10Fault('invalid_request')
+  return value
+}
+
+function studioTurn(value, vision) {
+  const { model, messages } = requireMediaFields(value, ['model', 'messages'])
+  if (typeof model !== 'string' || !model.trim()) throw c10Fault('invalid_request', 'model')
+  if (!Array.isArray(messages) || messages.length === 0) throw c10Fault('invalid_request', 'messages')
+  let images = 0
+  for (const message of messages) {
+    const { role, content } = requireMediaFields(message, ['role', 'content'])
+    if (!['system', 'assistant', 'user'].includes(role)) throw c10Fault('invalid_request', 'messages')
+    if (typeof content === 'string') continue
+    if (role !== 'user' || !Array.isArray(content) || content.length === 0) throw c10Fault('invalid_request', 'messages')
+    for (const part of content) {
+      if (part?.type === 'text') {
+        requireMediaFields(part, ['type', 'text'])
+        if (typeof part.text !== 'string') throw c10Fault('invalid_request', 'messages')
+      } else if (part?.type === 'image_url' && vision) {
+        requireMediaFields(part, ['type', 'image_url'])
+        const { url, detail } = requireMediaFields(part.image_url, ['url', 'detail'])
+        if (typeof url !== 'string' || detail !== undefined && !['auto', 'low', 'high'].includes(detail)) throw c10Fault('invalid_request', 'image_url')
+        images += 1
+      } else throw c10Fault('invalid_request', 'messages')
+    }
+  }
+  if (vision && images !== 1) throw c10Fault('unsupported_vision', 'messages')
+  return value
+}
+
+async function benchmarkLocalModel(readAggregate, id, signal) {
+  const [providerId, ...name] = id.split('/')
+  const modelId = name.join('/')
+  const started = performance.now()
+  let firstText
+  let finished = false
+  const result = await postAggregateStreamed({
+    config: readAggregate(), providerId, modelId, signal, timeoutMs: 30_000,
+    body: { messages: [{ role: 'user', content: 'Reply with OK.' }], max_tokens: 16 },
+    onData(raw) {
+      if (raw === '[DONE]') return
+      let frame
+      try { frame = JSON.parse(raw) } catch { return }
+      const choice = frame?.choices?.[0]
+      if (typeof choice?.delta?.content === 'string' && choice.delta.content.trim() && firstText === undefined) firstText = performance.now()
+      if (['stop', 'length'].includes(choice?.finish_reason)) finished = true
+    },
+  })
+  if (!finished || firstText === undefined) throw c10Fault('upstream_invalid_response')
+  return { ttftMs: result.streamed ? firstText - started : null, totalMs: performance.now() - started }
+}
 const ASSETS = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
 ])
@@ -33,7 +112,7 @@ const SECURITY_HEADERS = {
   'cache-control': 'no-store',
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
-  'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 }
 
 function fail(statusCode, message) {
@@ -168,7 +247,7 @@ function outletMask(raw) {
 }
 
 /** 管理读写要求鉴权；登录恢复仅允许同源页面触发固定本机动作。 */
-export function createManagement({ stores, runtime, channels, eac, subscriptions, workbenchOptions, magpieEngine, magpieModels, optionalWorkbench, extensions, marketStatsClient, nativeCandidate, onEngineStarted, onSubscriptionsChanged, info, onSettingsChanged, loginTerminal = openLoginTerminal, desktopPlatform = process.platform, desktopArch = process.arch }) {
+export function createManagement({ stores, runtime, channels, eac, subscriptions, workbenchOptions, magpieEngine, magpieModels, optionalWorkbench, extensions, marketStatsClient, nativeCandidate, onEngineStarted, onSubscriptionsChanged, info, onSettingsChanged, loginTerminal = openLoginTerminal, media, desktopPlatform = process.platform, desktopArch = process.arch }) {
   // `desktopPlatform`/`desktopArch` are threaded from the caller instead of read
   // from `process` so the Windows-only update flow stays exercisable on a test
   // runner that is neither (`desktop-update.mjs` already takes them this way).
@@ -261,7 +340,101 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
     modelRows: () => runtime.publicModelRows(),
     ...workbenchOptions,
   }) : undefined
-  const providerManagement = runtime ? createProviderManagement({ stores, runtime, persist }) : undefined
+  const emptyAggregate = Object.freeze({})
+  const readAggregate = () => stores.settings.get().aggregate ?? emptyAggregate
+  const commitAggregate = (expected, next) => {
+    if (readAggregate() !== expected) return false
+    try { persist({ aggregate: next }) } catch { throw c10Fault('settings_write_failed') }
+    runtime.syncAggregateCatalog()
+    return true
+  }
+  const localModels = runtime ? createLocalModels({
+    readAggregate, commitAggregate, defaultBaseUrls: media?.defaultLocalBaseUrls,
+    benchmark: (id, { signal }) => benchmarkLocalModel(readAggregate, id, signal),
+  }) : undefined
+  const providerManagement = runtime ? createProviderManagement({ stores, runtime, persist, localModels }) : undefined
+
+  function multimodalView() {
+    const { speechModels, asrModels, ...capabilities } = media.nvidia.describe()
+    const mode = media.mode
+    const rows = models => mode === 'demo' ? models.map(model => ({
+      ...model, status: model.status === 'configured' ? 'mock' : model.status,
+    })) : models
+    const snapshot = runtime.state()
+    const chatModels = []
+    const entries = new Map()
+    for (const entry of snapshot.catalog) {
+      if (!entries.has(entry.id) && (!snapshot.routableRows || snapshot.routableRows.has(entry))) entries.set(entry.id, entry)
+    }
+    for (const id of new Set(runtime.publicModelRows().map(row => row.id))) {
+      const entry = entries.get(id)
+      if (!entry) continue
+      chatModels.push({
+        id, label: entry.name ?? id, local: entry.c10Local === true,
+        vision: id === C10_CLOUD_VISION || entry.c10Local === true ? c10VisionFor(entry, snapshot.settings.aggregate) : null,
+      })
+    }
+    return {
+      ...capabilities, mode, gatewayBaseUrl: new URL('/v1', info().baseUrl).href,
+      forwardEnabled: stores.settings.get().enabled !== false,
+      speechModels: rows(speechModels), asrModels: rows(asrModels), chatModels,
+    }
+  }
+
+  async function mediaRoute(req, res, pathname) {
+    const route = pathname.slice(PREFIX.length + 1)
+    const [section, action, ...tail] = route.split('/')
+    if (tail.length > 0 || (section === 'local-models' ? !localModels : !media)) throw c10Fault('model_not_found')
+    if (req.method === 'GET' && action === undefined) {
+      json(res, 200, section === 'local-models' ? localModels.snapshot() : multimodalView())
+      return
+    }
+    if (req.method !== 'POST' || action === undefined) throw c10Fault('model_not_found')
+    const inference = section === 'multimodal' && ['speech', 'transcriptions', 'chat', 'vision'].includes(action)
+    if (inference && stores.settings.get().enabled === false) throw c10Fault('forward_disabled')
+    if (inference && (action === 'speech' || action === 'transcriptions')) {
+      await serveC10Audio(req, res, media.audio, action, SECURITY_HEADERS, json)
+      return
+    }
+    await withRequestSignal(req, res, async signal => {
+      if (section === 'local-models' && !['refresh', 'config', 'select', 'unload', 'test'].includes(action)
+        || section === 'multimodal' && !inference && !['config', 'test'].includes(action)) throw c10Fault('model_not_found')
+      const body = await readMediaBody(req, inference ? STUDIO_BODY_BYTES : MAX_BODY_BYTES)
+      signal.throwIfAborted()
+      let result
+      if (section === 'local-models') {
+        const operation = action === 'config' ? 'configure' : action
+        result = await localModels[operation](body, { signal })
+      } else if (action === 'config') {
+        const config = media.nvidia.validateConfig(body)
+        const expected = readAggregate()
+        if (!commitAggregate(expected, { ...expected, multimodal: config })) throw c10Fault('stale_configuration')
+        result = multimodalView()
+      } else if (action === 'test') {
+        result = await media.nvidia.probe(body, { signal })
+      } else {
+        if (stores.settings.get().enabled === false) throw c10Fault('forward_disabled')
+        const vision = action === 'vision'
+        const turn = studioTurn(body, vision)
+        if (!multimodalView().chatModels.some(row => row.id === turn.model && (!vision || row.vision === true))) {
+          throw c10Fault('model_not_found', 'model')
+        }
+        const outcome = await runtime.complete({ model: turn.model, openAi: turn, chat: true, signal })
+        signal.throwIfAborted()
+        if (outcome.error !== undefined) throw c10UpstreamFault(outcome)
+        if (typeof outcome.text !== 'string' || outcome.text.trim() === '') throw c10Fault('upstream_invalid_response')
+        result = { model: turn.model, text: outcome.text }
+      }
+      if (!signal.aborted) json(res, 200, result)
+    })
+  }
+
+  function mediaFailure(res, error) {
+    if (res.destroyed || res.writableEnded) return
+    if (res.headersSent) { res.destroy(); return }
+    const failure = c10Failure(error, true)
+    json(res, failure.status, failure.body, failure.headers)
+  }
   const routingManagement = runtime ? createRoutingManagement({ stores, runtime, persist }) : undefined
   const library = workbench ? createWorkbenchLibrary({ dataDir: info().dataDir, workbench }) : undefined
   const feedback = createFeedback({ settings: () => stores.settings.get(), persist })
@@ -418,6 +591,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       })
       return
     }
+    const mediaPath = MEDIA_ROUTE.test(pathname)
     const privilegedManagementRoute =
       pathname === `${PREFIX}/desktop-update` || pathname.startsWith(`${PREFIX}/desktop-update/`)
       ||
@@ -440,6 +614,9 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       && /^\/api\/management\/engine\/ui\/_magpie\/plugin\/[a-f0-9]{32}\/[^?]+$/.test(pathname)
     const pluginPageAsset = ['GET', 'HEAD'].includes(req.method) && pluginAssetPath(pathname)
     const nativePageAsset = ['GET', 'HEAD'].includes(req.method) && pathname.startsWith(`${PREFIX}/native/`) && isCandidatePageResource(pathname.slice(`${PREFIX}/native/`.length))
+    if (mediaPath && !authenticated(req)) throw c10Fault('management_unauthenticated')
+    if (mediaPath && !sessionAuthenticated(req)) throw c10Fault('management_forbidden')
+    if (mediaPath) return mediaRoute(req, res, pathname)
     if (!authenticated(req) && !enginePluginAsset && !pluginPageAsset && !nativePageAsset) throw fail(401, msg(req, '请先登录管理页面', 'Sign in to the management page first'))
     if (privilegedManagementRoute && !sessionAuthenticated(req) && !enginePluginAsset && !pluginPageAsset && !nativePageAsset) {
       throw fail(403, msg(req, '此管理操作需要已登录的本地管理会话', 'This management operation requires a signed-in local management session'))
@@ -964,6 +1141,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
           if (!res.destroyed && !res.headersSent) { const failure = workbenchHttpFailure(error); json(res, failure.status, { error: failure.error }) }
         }
       }
+      else if ((malformedSource || structuralRejection(req) !== undefined) && MEDIA_ROUTE.test(pathname)) mediaFailure(res, c10Fault('management_forbidden'))
       else if (malformedSource || structuralRejection(req) !== undefined) json(res, 403, { error: msg(req, '管理接口仅允许本机同源访问', 'Management API allows only same-origin local access') })
       else if (asset) {
         if (req.method !== 'GET' && req.method !== 'HEAD') json(res, 405, { error: msg(req, '资源仅支持 GET 或 HEAD', 'Resource supports only GET or HEAD') })
@@ -973,6 +1151,10 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         }
       } else {
         try { await route(req, res, pathname) } catch (error) {
+          if (MEDIA_ROUTE.test(pathname)) {
+            if (!req.aborted) mediaFailure(res, error)
+            return true
+          }
           if (pathname === `${PREFIX}/engine/optional` || pathname.startsWith(`${PREFIX}/engine/optional/`) || optionalWorkbench && (
             pathname === `${PREFIX}/engine/start` || pathname === `${PREFIX}/engine/refresh` || pathname.startsWith(`${PREFIX}/engine/ui`)
           )) {

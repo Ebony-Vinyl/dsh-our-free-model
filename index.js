@@ -37,6 +37,8 @@ import {
 } from './src/store.js'
 import { isEacEntry, isKiloEntry } from './src/catalog.js'
 import { STATE } from './src/probe.js'
+import { createNvidiaMultimodal } from './src/multimodal.js'
+import { createAudioHttp } from './src/audio-http.js'
 import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from './src/forward.js'
 import { chanGatewayCredential, chanGatewayEnabled, chanGatewayPort, startChanRelay } from './src/chan-relay.js'
 import { CODE, UpstreamError } from './src/http.js'
@@ -60,7 +62,7 @@ import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPer
 import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from './src/token-saver.js'
 import { probeHeadroom } from './src/token-saver/headroom.js'
 import { OPTIMIZATIONS } from './src/local-optimize.js'
-import { createModelRuntime, createRuntimeStores } from './src/core.js'
+import { createModelRuntime, createRuntimeStores, openAiMediaRows } from './src/core.js'
 import { createSubscriptions } from './src/subscriptions.js'
 import { createSubscriptionRuntime } from './src/subscription-completion.js'
 import { isSubscriptionEntry } from './src/subscription-adapter.js'
@@ -614,6 +616,12 @@ export function apply(ctx, config) {
   })
   const { state, adapter, refreshCatalog, refreshAvailability, watchEgress, fetchListing, publicModelRows, syncAggregateCatalog, clearLaneBreaker, laneGate } = modelRuntime
   const runForwarded = modelRuntime.complete
+  const nvidia = createNvidiaMultimodal({ readAggregate: () => settings.get().aggregate ?? {} })
+  const media = {
+    enabled: () => settings.get().enabled !== false,
+    audio: createAudioHttp({ service: nvidia }),
+    openAiModelRows: () => openAiMediaRows(publicModelRows(), state(), nvidia),
+  }
   ctx.effect(() => () => accountChannelRuntime.dispose(), 'our-free-model: account channel bridge')
   ctx.on?.('llm/adapters-updated', () => {
     void accountChannelRuntime.refresh().catch(error => logger.warn?.(`our-free-model: account catalog unavailable (${error?.message ?? error})`))
@@ -731,7 +739,7 @@ export function apply(ctx, config) {
           return { host: current.host || '127.0.0.1', port: current.port ?? 0, enabled: current.enabled === true, key: forwardKey() }
         },
         complete: (request, onChunk) => runForwarded(request, onChunk),
-        modelRows: () => publicModelRows(),
+        modelRows: () => publicModelRows(), media,
         // Read per request, not captured: the settings page can flip a switch
         // while the listener is up, and a captured snapshot would keep answering
         // a disabled optimization until the next restart.
@@ -2007,17 +2015,18 @@ function imageResolver(ctx, logger) {
     if (attachments === undefined || typeof attachments.imageHostPath !== 'function') return undefined
     const id = String(ref?.attachmentId ?? '')
     if (id === '') return undefined
-    const cached = cache.get(id)
+    const media = typeof ref.mediaType === 'string' ? ref.mediaType : 'image/png'
+    const cacheKey = JSON.stringify([id, media])
+    const cached = cache.get(cacheKey)
     if (cached !== undefined) return cached
     try {
       const hostPath = attachments.imageHostPath(ref)
       if (typeof hostPath !== 'string' || hostPath === '') return undefined
       const size = fs.statSync(hostPath).size
       if (size > MAX_IMAGE_BYTES) { logger.warn?.(`our-free-model: image ${id} is ${size} bytes, above the ${MAX_IMAGE_BYTES} send limit`); return undefined }
-      const media = typeof ref.mediaType === 'string' ? ref.mediaType : 'image/png'
       const url = `data:${media};base64,${fs.readFileSync(hostPath).toString('base64')}`
       if (cache.size > 48) cache.clear()
-      cache.set(id, url)
+      cache.set(cacheKey, url)
       return url
     } catch (error) {
       logger.warn?.(`our-free-model: could not read image ${id} (${error?.message ?? error})`)

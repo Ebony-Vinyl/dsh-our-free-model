@@ -1,4 +1,4 @@
-import { Coffee, Activity, BarChart3, BookOpen, Boxes, Cable, ChevronRight, Globe, Handshake, Image, LayoutDashboard, LogOut, MessageSquareWarning, Moon, Network, Palette, PanelsTopLeft, Puzzle, Route, RotateCw, Settings2, ShieldCheck, Sparkles, Sun, Terminal, Monitor, LibraryBig, Wrench, Waves } from 'lucide-react'
+import { Coffee, Activity, BarChart3, BookOpen, Boxes, Cable, ChevronRight, Globe, Handshake, Image, LayoutDashboard, LogOut, MessageSquareWarning, Moon, Network, Palette, PanelsTopLeft, Puzzle, Route, RotateCw, Settings2, ShieldCheck, Sparkles, Sun, Terminal, Monitor, LibraryBig, Wrench, Waves, Server } from 'lucide-react'
 import { useEffect, useState, useRef } from 'react'
 import type { ComponentType } from 'react'
 import { flushSync } from 'react-dom'
@@ -26,8 +26,10 @@ const CORE_NAVIGATION: NavGroup[] = [
   { label: t('nav.workspace'), items: [
     { id: 'overview', name: t('nav.overview'), icon: LayoutDashboard },
     { id: 'workspace', name: t('nav.workbench'), icon: PanelsTopLeft },
+    { id: 'multimodal-studio', name: t('nav.studio'), icon: Waves },
     { id: 'agents', name: t('nav.agents'), icon: Monitor },
     { id: 'models', name: t('nav.models'), icon: Boxes },
+    { id: 'local-models', name: t('nav.localModels'), icon: Server },
     { id: 'usage', name: t('nav.usage'), icon: Activity },
     { id: 'library', name: t('nav.library'), icon: LibraryBig },
   ] },
@@ -81,6 +83,15 @@ export const pageIcon = (name: string): NavIcon => PAGE_ICONS[name] ?? Puzzle
  * 漂移的唯一办法。
  */
 export const navigationPages: Page[] = CORE_NAVIGATION.flatMap(group => group.items.map(item => item.id))
+
+export function filterPluginPages(pages: PluginPage[]): PluginPage[] {
+  const reserved = new Set(navigationPages)
+  return pages.filter(page => {
+    if (reserved.has(page.id)) return false
+    reserved.add(page.id)
+    return true
+  })
+}
 
 export function pageIdsFor(pluginPages: PluginPage[] = []): Page[] {
   return [...navigationPages, ...pluginPages.map(page => page.id)]
