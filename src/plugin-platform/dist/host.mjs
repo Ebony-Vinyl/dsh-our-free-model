@@ -10952,8 +10952,9 @@ function createOptionalWorkbench({ dataDir, logger, managerOptions = {} } = {}) 
   };
   const open6 = async () => {
     assertOpen();
-    const injected = Array.isArray(managerOptions.trustedKeys) ? managerOptions.trustedKeys : [];
-    const trustedKeys = injected.length === 0 && managerOptions.trustedKeys !== void 0 ? [] : [...PINNED_MAGPIE_TRUSTED_KEYS, ...injected];
+    let trustedKeys = managerOptions.trustedKeys;
+    if (trustedKeys === void 0) trustedKeys = PINNED_MAGPIE_TRUSTED_KEYS;
+    else if (Array.isArray(trustedKeys) && trustedKeys.length > 0) trustedKeys = [...PINNED_MAGPIE_TRUSTED_KEYS, ...trustedKeys];
     opening ??= openWorkbenchDownload({
       ...managerOptions,
       directory,

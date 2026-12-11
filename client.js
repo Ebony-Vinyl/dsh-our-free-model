@@ -915,7 +915,8 @@ window.__ModuleLoader__.load({
         'engine.active': '当前版本',
         'engine.previous': '可回滚版本',
         'engine.trustVerified': '签名已由受信密钥验证',
-        'engine.trustMissing': '当前宿主尚未配置经审核的官方受信签名密钥；下载文件不会被运行。',
+        'engine.trustMissing': '缺少工作台签名校验所需的公钥。请更新 OFM 或联系维护者。',
+        'engine.signatureInvalid': '工作台签名校验失败。请更新 OFM 或联系维护者。',
         'engine.launcherMissing': '当前宿主尚未配置经审核的工作台运行器，暂时无法启动。',
         'engine.notReady': '工作台尚不可运行',
         'engine.bytesOnly': '安装文件已就绪，工作台尚未运行',
@@ -2055,7 +2056,8 @@ window.__ModuleLoader__.load({
         'engine.active': 'Current version',
         'engine.previous': 'Rollback version',
         'engine.trustVerified': 'Signature verified with a trusted key',
-        'engine.trustMissing': 'This host has no reviewed official signing key configured. Downloaded files will not be run.',
+        'engine.trustMissing': 'The public key needed to verify the workbench signature is missing. Update OFM or contact the maintainer.',
+        'engine.signatureInvalid': 'Workbench signature verification failed. Update OFM or contact the maintainer.',
         'engine.launcherMissing': 'This host has no reviewed workbench launcher configured and cannot start it yet.',
         'engine.notReady': 'Workbench is not ready to run',
         'engine.bytesOnly': 'Installed files are ready; workbench is not running',
@@ -3195,7 +3197,8 @@ window.__ModuleLoader__.load({
         'engine.active': 'Текущая версия',
         'engine.previous': 'Версия для отката',
         'engine.trustVerified': 'Подпись проверена доверенным ключом',
-        'engine.trustMissing': 'На этом хосте не настроен проверенный официальный ключ подписи. Скачанные файлы не будут запущены.',
+        'engine.trustMissing': 'Отсутствует открытый ключ для проверки подписи рабочей области. Обновите OFM или обратитесь к сопровождающему проекта.',
+        'engine.signatureInvalid': 'Не удалось проверить подпись рабочей области. Обновите OFM или обратитесь к сопровождающему проекта.',
         'engine.launcherMissing': 'На этом хосте не настроено проверенное средство запуска рабочей области, поэтому запустить её пока нельзя.',
         'engine.notReady': 'Рабочая область не готова к запуску',
         'engine.bytesOnly': 'Файлы установлены; рабочая область не запущена',
@@ -11346,7 +11349,16 @@ window.__ModuleLoader__.load({
         if (!value || !value.status || typeof value.status !== 'object' || !Array.isArray(value.versions) || !value.readiness || typeof value.readiness !== 'object') throw new Error('MAGPIE_RESPONSE_INVALID')
         setSnapshot(value)
       }
-      const report = (cause, source = 'operation') => setError({ key: cause?.status === 404 || cause?.status === 405 || /\b40[45]\b|not found/i.test(String(cause?.message)) ? 'engine.hostMissing' : 'engine.requestFailed', detail: String(cause?.message ?? cause).slice(0, 240), source })
+      const report = (cause, source = 'operation') => {
+        const hostMissing = cause?.status === 404 || cause?.status === 405 || /\b40[45]\b|not found/i.test(String(cause?.message))
+        setError({ key: hostMissing ? 'engine.hostMissing' : 'engine.requestFailed', detail: String(cause?.message ?? cause).slice(0, 240), source })
+      }
+      const signatureHint = code => {
+        if (code === 'MAGPIE_SIGNATURE_INVALID') return t('engine.signatureInvalid')
+        if (code === 'MAGPIE_SIGNATURE_TRUST_MISSING') return t('engine.trustMissing')
+        return null
+      }
+      const reasonLabel = code => signatureHint(code) ?? h('code', null, code)
       const reload = useCallback(async () => {
         if (!alive.current || pending.current) return
         pending.current = true
@@ -11509,10 +11521,9 @@ window.__ModuleLoader__.load({
           status?.state ? h('code', null, status.state) : null),
         h('p', { className: 'ofm_note' }, t('engine.optionalHint')),
         h('p', { className: 'ofm_note' }, t('engine.source'), ': ', h('a', { href: official, target: '_blank', rel: 'noopener noreferrer' }, official)),
-        readiness?.reason ? h('p', { className: 'ofm_note ofm_optionalreason' }, h('code', null, readiness.reason)) : null,
-        readiness?.reason === 'MAGPIE_SIGNATURE_TRUST_MISSING' ? h('p', { className: 'ofm_note' }, t('engine.trustMissing'))
-          : readiness?.reason === 'MAGPIE_LAUNCHER_MISSING' ? h('p', { className: 'ofm_note' }, t('engine.launcherMissing')) : null,
-        status?.error && status.error !== readiness?.reason ? h('p', { className: 'ofm_note' }, h('code', null, status.error)) : null,
+        readiness?.reason ? h('p', { className: 'ofm_note ofm_optionalreason' }, reasonLabel(readiness.reason)) : null,
+        readiness?.reason === 'MAGPIE_LAUNCHER_MISSING' ? h('p', { className: 'ofm_note' }, t('engine.launcherMissing')) : null,
+        status?.error && status.error !== readiness?.reason ? h('p', { className: 'ofm_note' }, reasonLabel(status.error)) : null,
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'primary', disabled: working || !snapshot, busy: busy === 'check', onClick: () => void dispatch('check', { action: 'download' }) }, t('engine.check')),
           h(Button, { disabled: loading, onClick: () => void reload() }, t('engine.refreshStatus')),
@@ -11536,7 +11547,7 @@ window.__ModuleLoader__.load({
         versions.length === 0 ? h('div', { className: 'ofm_engineempty' }, h('p', { className: 'ofm_note' }, t('engine.noVersions'))) : h('div', { className: 'ofm_optionalversions' }, versions.map(version => h('article', { className: 'ofm_panel', key: version.id, 'aria-label': version.version },
           h('div', { className: 'ofm_row' }, h('strong', null, version.version), version.id === status.active ? h(Pill, null, t('engine.active')) : null, version.id === status.previous ? h(Pill, null, t('engine.previous')) : null),
           h('p', { className: 'ofm_note' }, version.platform, version.size ? ' · ' + bytes(version.size) : ''),
-          h('p', { className: 'ofm_note ofm_optionalreason' }, version.signature?.state === 'VERIFIED' ? t('engine.trustVerified') : h('code', null, version.error ?? version.signature?.reason ?? version.readiness)),
+          h('p', { className: 'ofm_note ofm_optionalreason' }, version.signature?.state === 'VERIFIED' ? t('engine.trustVerified') : reasonLabel(version.error ?? version.signature?.reason ?? version.readiness)),
           h('div', { className: 'ofm_row' },
             h(Button, { title: t('engine.start'), disabled: working || version.bytesReady !== true || version.signature?.state !== 'VERIFIED' || readiness?.reason === 'MAGPIE_LAUNCHER_MISSING' || (ready && version.id === status.active), busy: busy === 'enable', onClick: () => void dispatch('enable', { version: version.id }) }, t('engine.enable')),
             version.id === status.previous ? h(Button, { disabled: working || version.bytesReady !== true || version.signature?.state !== 'VERIFIED' || readiness?.reason === 'MAGPIE_LAUNCHER_MISSING', onClick: () => void dispatch('rollback', { version: version.id }) }, t('engine.rollback')) : null,
@@ -11547,10 +11558,12 @@ window.__ModuleLoader__.load({
             h('div', { className: 'ofm_row' },
               h(Button, { disabled: working, busy: busy === 'remove', onClick: () => void dispatch('remove', { version: version.id, purgeData }) }, t('engine.confirmRemove')),
               h(Button, { disabled: working, onClick: () => setRemoving(null) }, t('engine.cancel')))) : null))))
+      const signatureError = signatureHint(error?.detail)
       const content = h(Fragment, null,
         toolbar,
-        error ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' }, error.key === 'engine.hostMissing' ? t('engine.hostMissing') : error.key === 'engine.failed' ? t('engine.failed') : t('engine.requestFailed'),
-          error.detail ? h('div', null, error.detail) : null) : null,
+        error ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+          signatureError ?? (error.key === 'engine.hostMissing' ? t('engine.hostMissing') : error.key === 'engine.failed' ? t('engine.failed') : t('engine.requestFailed')),
+          !signatureError && error.detail ? h('div', null, error.detail) : null) : null,
         h('div', { className: 'ofm_optionalbody' },
         loading && !snapshot ? h('p', { className: 'ofm_note', role: 'status' }, t('engine.loading')) : null,
         h('details', { className: 'ofm_optionalmanage', open: !ready || working || validPlan || Boolean(removing) }, h('summary', null, t('engine.optional')), controls),
