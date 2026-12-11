@@ -66,6 +66,10 @@ const sourceFiles = [
   // copy of its process/filesystem policy.
   ...['errors', 'filesystem', 'lock', 'process'].map(name => `src/plugin-platform/helpers/${name}.mjs`),
   'src/plugin-platform/adapters/sse.mjs',
+  'src/plugin-platform/mcp/index.mjs',
+  'src/plugin-platform/operations/errors.mjs',
+  'src/plugin-platform/tools.mjs',
+  ...['adapters/common', 'adapters/mcp-client', 'core/guards'].map(name => `src/agent-runtime/${name}.mjs`),
   ...platformAssets,
   'vendor/magpie/LICENSE',
   'vendor/magpie/NOTICE.md',
@@ -100,6 +104,7 @@ export function localHubSourceFiles(root = repositoryRoot) {
     for (const entry of fs.readdirSync(path.join(root, relative), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
       if (['test', 'tests', 'fixtures', 'simulator', 'node_modules'].includes(entry.name) || /(?:\.test\.mjs|\.d\.ts)$/.test(entry.name)) continue
       if (relative === 'packages/local-hub/bench' && entry.name === 'smoke-windows.mjs') continue
+      if (relative === 'packages/local-hub/vision' && entry.name === 'test-image.mjs') continue
       const next = `${relative}/${entry.name}`
       if (entry.isSymbolicLink()) throw new Error('Local Hub packaging rejects symbolic links')
       if (entry.isDirectory()) collect(next)

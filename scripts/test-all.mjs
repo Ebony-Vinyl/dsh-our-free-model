@@ -107,6 +107,7 @@ const suites = [
   ['local-hub-bench-management', '../packages/local-hub/bench/test/management.test.mjs', []],
   ...['engines-module', 'storage-jobs', 'transports', 'workflows'].map(name => [`local-hub-media-${name}`, `../packages/local-hub/media/tests/${name}.test.mjs`, []]),
   ...['core', 'providers', 'runtime', 'stream', 'templates'].map(name => [`local-hub-voice-${name}`, `../packages/local-hub/voice/tests/${name}.test.mjs`, []]),
+  ['local-hub-agents', '../packages/local-hub/agents/tests/run.mjs', []],
   ['magpie-posix-launcher', '../src/magpie/tests/launcher-posix.test.mjs', []],
   ['magpie-windows-launcher', '../src/magpie/tests/launcher.test.mjs', []],
   ['workbench', 'workbench-test.mjs', []],
