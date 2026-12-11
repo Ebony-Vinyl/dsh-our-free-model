@@ -1,7 +1,7 @@
 ﻿import path from 'node:path'
 import * as fs from 'node:fs/promises'
-import { boundary, hashFile, plain, removeOwned, writeAtomic } from '../../../../src/plugin-platform/helpers/filesystem.mjs'
-import { aborted, assertKeys, fail, isDigest, text } from '../../voice/validation.mjs'
+import { boundary, contained, hashFile, plain, removeOwned, writeAtomic } from '../../../../src/plugin-platform/helpers/filesystem.mjs'
+import { aborted, fail, isDigest } from '../../voice/validation.mjs'
 
 // Only explicit runtime essentials. Never inherit process.env, proxy variables,
 // user credentials, Python paths or caller-supplied process options.
@@ -22,7 +22,7 @@ export async function inventory(directory) {
       const name = relative ? `${relative}/${entry.name}` : entry.name
       if (records.length >= 12000 || name.length > 500 || entry.isSymbolicLink()) fail('LH_STORAGE_UNSAFE', 500)
       if (entry.isDirectory()) { await plain(path.join(directory, ...name.split('/')), { directory: true }); await walk(name) }
-      else { const file = await boundary(directory, name); records.push({ name, ...await hashFile(file) }) }
+      else { const file = contained(directory, path.join(directory, ...name.split('/'))); records.push({ name, ...await hashFile(file) }) }
     }
   }
   await walk()
@@ -35,7 +35,7 @@ export async function checkInventory(directory, records) {
   if (JSON.stringify(actualNames) !== JSON.stringify(records.map(row => row.name).sort((a, b) => a.localeCompare(b)))) fail('LH_STORAGE_UNSAFE', 500)
   for (const row of records) {
     if (!isDigest(row.sha256) || !Number.isSafeInteger(row.size) || row.size < 0) fail('LH_STORAGE_UNSAFE', 500)
-    const actual = await hashFile(await boundary(directory, row.name))
+    const actual = await hashFile(contained(directory, path.join(directory, ...row.name.split('/'))))
     if (actual.sha256 !== row.sha256 || actual.size !== row.size) fail('LH_STORAGE_UNSAFE', 500)
   }
   return true
@@ -44,6 +44,21 @@ export function findFile(directory, records, name) {
   const matches = records.filter(row => row.name.split('/').at(-1) === name)
   if (matches.length !== 1) fail('LH_NOT_READY', 409)
   return path.join(directory, ...matches[0].name.split('/'))
+}
+export function verifyCatalogExecutables(entry, records, required = []) {
+  const pins = entry.executables ?? []
+  if (!Array.isArray(pins) || pins.length > 256) fail('LH_STORAGE_UNSAFE', 500)
+  const seen = new Set()
+  for (const pin of pins) {
+    if (!pin || typeof pin.path !== 'string' || seen.has(pin.path) || !isDigest(pin.sha256) || (pin.size !== undefined && (!Number.isSafeInteger(pin.size) || pin.size <= 0))) fail('LH_STORAGE_UNSAFE', 500)
+    seen.add(pin.path)
+    const actual = records.find(row => row.name === pin.path)
+    if (!actual || actual.sha256 !== pin.sha256 || (pin.size !== undefined && actual.size !== pin.size)) fail('LH_STORAGE_UNSAFE', 500)
+  }
+  for (const name of required) {
+    const matches = records.filter(row => row.name.split('/').at(-1) === name)
+    if (matches.length !== 1 || !seen.has(matches[0].name)) fail('LH_NOT_READY', 503)
+  }
 }
 export async function ensureCatalogFiles(ctx, entryId, expected, job) {
   requirePorts(ctx, [['downloads', 'ensure']]); aborted(job.signal)
@@ -62,6 +77,7 @@ export async function ensureCatalogFiles(ctx, entryId, expected, job) {
 export async function runOwned(ctx, executable, args, { cwd, signal, timeoutMs = 60000, maxOutput = 65536 } = {}) {
   requirePorts(ctx, [['process', 'spawn']])
   if (!path.isAbsolute(executable) || args.some(arg => typeof arg !== 'string' || arg.includes('\0'))) fail('LH_INVALID_INPUT')
+  await plain(executable)
   aborted(signal)
   const controller = new AbortController(), combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
   const timer = setTimeout(() => controller.abort(new Error('LH_OPERATION_FAILED')), timeoutMs)
@@ -78,7 +94,7 @@ export async function runOwned(ctx, executable, args, { cwd, signal, timeoutMs =
     const result = await exited
     combined.removeEventListener('abort', abort)
     aborted(combined)
-    if (result.code !== 0 && result.code?.code !== 0) fail('LH_OPERATION_FAILED', 502)
+    if (result?.code !== 0 || result.signal) fail('LH_OPERATION_FAILED', 502)
     return { output }
   } finally { clearTimeout(timer); await handle?.stop?.().catch(() => {}) }
 }
@@ -101,6 +117,8 @@ export async function makeDirectory(root, relative) {
   }
   return current
 }
+
+
 
 
 

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { hashFile } from '../../../../src/plugin-platform/helpers/filesystem.mjs'
 import { aborted, assertKeys, fail, text } from '../../voice/validation.mjs'
 import { convertWav, readWav } from '../../voice/wav.mjs'
-import { checkInventory, cleanVoiceEnv, discard, ensureCatalogFiles, findFile, inventory, makeDirectory, persistState, readState, requirePorts } from './runtime.mjs'
+import { checkInventory, cleanVoiceEnv, discard, ensureCatalogFiles, findFile, inventory, makeDirectory, persistState, readState, requirePorts, verifyCatalogExecutables } from './runtime.mjs'
 
 export const GPU_PACKS = Object.freeze([
   { id: 'cosyvoice3', displayName: 'CosyVoice 3 (experimental)', repo: 'FunAudioLLM/CosyVoice', commit: '06becc8476ae40d1cb9afe8143e7311e650a301c', codeLicense: 'Apache-2.0', weights: 'Apache-2.0 declaration; complete dependency grants pending', modelId: 'FunAudioLLM/Fun-CosyVoice3-0.5B-2512', minVramGB: 6 },
@@ -29,6 +29,7 @@ export function createGpuVoice(ctx, descriptor) {
   async function verified() {
     await initialize()
     if (!state || state.commit !== descriptor.commit || !Array.isArray(state.parts)) fail('LH_NOT_READY', 503)
+    if (state.parts.length !== 3 || state.parts.some(p => !p || !['code', 'environment', 'model'].includes(p.kind)) || new Set(state.parts.map(p => p.kind)).size !== 3) fail('LH_STORAGE_UNSAFE', 500)
     for (const part of state.parts) await checkInventory(path.join(ctx.dataDir, 'engines', 'voice', id, part.kind, 'versions', descriptor.commit), part.files)
     return state.parts
   }
@@ -41,15 +42,17 @@ export function createGpuVoice(ctx, descriptor) {
     async install(plan, job) {
       assertKeys(plan, ['licenseAccepted', 'code', 'environment', 'model'])
       if (plan.licenseAccepted !== true) fail('LH_FORBIDDEN', 403)
+      aborted(job.signal)
       requirePorts(ctx, [['downloads', 'ensure'], ['archive', 'extract']]); await initialize()
       if (child || installing) fail('LH_BUSY', 409)
       // Entry IDs are fixed, but full signed file metadata is supplied by B1.
-      const parts = []
+      const parts = [], admitted = {}
       for (const kind of ['code', 'environment', 'model']) {
         assertKeys(plan[kind], ['entryId', 'files'])
         if (plan[kind].entryId !== `voice/${id}/${kind}` || !Array.isArray(plan[kind].files) || plan[kind].files.length !== 1) fail('LH_INVALID_INPUT')
         const signed = await ctx.catalog?.get?.(plan[kind].entryId)
         if (!signed || JSON.stringify(signed.files) !== JSON.stringify(plan[kind].files) || signed.license?.commercialOk !== true || signed.reviewed !== true) fail('LH_NOT_READY', 503)
+        admitted[kind] = signed
       }
       const stage = await makeDirectory(root, `staging/${randomUUID()}`), promoted = []
       installing = true
@@ -57,8 +60,9 @@ export function createGpuVoice(ctx, descriptor) {
         for (const kind of ['code', 'environment', 'model']) {
           const [archive] = await ensureCatalogFiles(ctx, plan[kind].entryId, plan[kind].files, job)
           const dest = path.join(stage, kind)
-          await ctx.archive.extract(archive.path, dest, { maxFiles: 10000, maxBytes: 2 * 1024 ** 3, maxRatio: 80 })
+          await ctx.archive.extract(archive.path, dest, { maxFiles: 10000, maxBytes: 2 * 1024 ** 3, maxRatio: 80, signal: job.signal })
           const files = await inventory(dest)
+          verifyCatalogExecutables(admitted[kind], files, kind === 'environment' ? [process.platform === 'win32' ? 'uv.exe' : 'uv', process.platform === 'win32' ? 'python.exe' : 'python'] : [])
           const versions = await makeDirectory(ctx.dataDir, `engines/voice/${id}/${kind}/versions`)
           const target = path.join(versions, descriptor.commit)
           if (await fs.lstat(target).then(() => true, () => false)) fail('LH_INVALID_TRANSITION', 409)
@@ -130,6 +134,7 @@ export function createGpuVoice(ctx, descriptor) {
     async transcribe() { fail('LH_NOT_SUPPORTED') },
   }
 }
+
 
 
 

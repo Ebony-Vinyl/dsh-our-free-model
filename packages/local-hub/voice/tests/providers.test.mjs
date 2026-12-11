@@ -47,6 +47,30 @@ test('catalog SHA verification rehashes bytes from fake downloader; absent ports
     await sherpa.close()
   } finally { await fs.rm(root, { recursive: true }) }
 })
+test('failed and pre-aborted installs leave no staging or version and can retry', async () => {
+  const root = await fs.mkdtemp(path.join(process.env.TEMP, 'voice-rollback-'))
+  const signal = new AbortController().signal
+  const plan = { runtimeEntryId: VOICE_CATALOG_CANDIDATES[0].id, ttsEntryId: VOICE_CATALOG_CANDIDATES[1].id, licenseAccepted: true }
+  let calls = 0
+  const sherpa = createSherpaVoice({ dataDir: root, platform: 'win32', arch: 'x64',
+    catalog: { get: async () => ({ reviewed: true }) },
+    downloads: { ensure: async () => { calls++; throw new Error('injected_download_failure') } },
+    archive: { extract: async () => { throw new Error('must_not_extract') } },
+  })
+  try {
+    const cancelled = new AbortController(); cancelled.abort(new Error('already_cancelled'))
+    await assert.rejects(sherpa.install(plan, { signal: cancelled.signal, update() {} }), /already_cancelled/)
+    assert.equal(calls, 0)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await assert.rejects(sherpa.install(plan, { signal, update() {} }), /injected_download_failure/)
+      const home = path.join(root, 'engines', 'voice', 'sherpa-onnx-1.12.17-win-x64')
+      assert.deepEqual(await fs.readdir(path.join(home, 'staging')), [])
+      assert.equal(await fs.lstat(path.join(home, 'versions')).catch(() => null), null)
+      assert.equal((await sherpa.status()).state, 'error')
+    }
+    assert.equal(calls, 2)
+  } finally { await sherpa.close(); await fs.rm(root, { recursive: true }) }
+})
 test('voice module validates in actual registry and routes stay bounded/private', async () => {
   const root = await fs.mkdtemp(path.join(process.env.TEMP, 'voice-registry-'))
   const registry = await createRegistry({ dataDir: root, jobs: {}, signal: new AbortController().signal, clock: Date.now }, { factories: [createVoiceModule] })
