@@ -17,7 +17,7 @@ import { createJobs } from '../../jobs.mjs'
 import { publicJson } from '../../contracts.mjs'
 import { directLoopbackFetch } from '../transport.mjs'
 import { createArchive } from '../../shared/archive.mjs'
-import { fakeSdcpp, jobContext, png, unprotectedTestRoot } from './fakes.mjs'
+import { fakeSdcpp, jobContext, png, webm, unprotectedTestRoot } from './fakes.mjs'
 
 async function temporary(t) {
   const base = path.resolve(tmpdir()), dir = await fs.mkdtemp(path.join(base, 'ofm-media-engine-'))
@@ -84,6 +84,27 @@ test('media installer calls real shared archive authority with missing destinati
   await assert.rejects(pro.install({ entryId: 'ignored' }, jobContext()), { reason: 'UNSUPPORTED_7Z' })
   await pro.close()
 })
+test('engine close drains a late owned spawn result and removes session key', async t => {
+  const dataDir = await temporary(t), fake = await fakeSdcpp(); t.after(fake.close)
+  const bytes = Buffer.from('inert marker'), sha256 = createHash('sha256').update(bytes).digest('hex'), file = path.join(dataDir, 'fixture.zip')
+  await fs.writeFile(file, bytes)
+  const entry = { id: 'fixture', engineId: 'sdcpp', version: 'fake-1', backend: 'cpu', format: 'zip', executable: 'sd-server.exe', maxExtractedBytes: 1024, files: [{ name: 'fixture.zip', size: bytes.length, sha256 }] }
+  let spawnReady, returnSpawn, stops = 0
+  const entered = new Promise(resolve => { spawnReady = resolve }), late = new Promise(resolve => { returnSpawn = resolve })
+  const engine = createMediaEngine({ dataDir }, 'sdcpp', { protectDirectory: unprotectedTestRoot, resolveRelease: () => entry, ports: {
+    ensure: async () => ({ files: [{ path: file, size: bytes.length, sha256 }] }),
+    extractArchive: async (_file, dest) => { await fs.mkdir(dest); await fs.writeFile(path.join(dest, 'sd-server.exe'), bytes) },
+    reservePort: async () => ({ port: Number(new URL(fake.url).port), release: async () => {} }), fetch: directLoopbackFetch,
+    spawn: async () => { spawnReady(); await late; return { pid: 54321, stop: async () => { stops++ } } },
+  } })
+  await engine.install({ entryId: 'fixture' }, jobContext())
+  const starting = engine.start({}, jobContext()); const rejected = assert.rejects(starting, { reason: 'CANCELLED' })
+  await entered
+  const closing = engine.close(); returnSpawn()
+  await rejected; await closing
+  assert.equal(stops, 1)
+  assert.equal(await fs.stat(path.join(dataDir, 'engines/sdcpp/session-key')).catch(() => null), null)
+})
 test('media factory fits real registry/jobs and gateway returns b64 or URL-free owned handle', async t => {
   const dataDir = await temporary(t), events = createEvents(), jobs = await createJobs({ events })
   const ctx = { dataDir, signal: new AbortController().signal, clock: Date.now, events, jobs }
@@ -92,7 +113,10 @@ test('media factory fits real registry/jobs and gateway returns b64 or URL-free 
     models: () => [], withConnection: () => {}, health: async () => ({ ready: true }), logTail: () => ({ logs: [] }), close: async () => {},
   }]))
   const gallery = createMediaGallery({ dataDir, protectDirectory: unprotectedTestRoot, preflight: async () => {} })
-  const lightClient = { txt2img: async (params, job) => { job.update({ phase: 'generate' }); return { artifacts: [{ bytes: png(), mime: 'image/png' }], parameters: params, workflowHash: 'c'.repeat(64) } } }
+  const lightClient = {
+    txt2img: async (params, job) => { job.update({ phase: 'generate' }); return { artifacts: [{ bytes: png(), mime: 'image/png' }], parameters: params, workflowHash: 'c'.repeat(64) } },
+    video: async params => ({ artifacts: [{ bytes: webm(), mime: 'video/webm', frames: params.frames, fps: params.fps }], parameters: params, workflowHash: 'd'.repeat(64) }),
+  }
   const module = await createMediaModule(ctx, { engines, gallery, lightClient, queueOptions: { protectDirectory: unprotectedTestRoot },
     resolveModel: async ({ engineId }) => ({ trusted: true, entryId: 'fixture', files: [{ name: 'fixture.safetensors', size: 1, sha256: 'a'.repeat(64) }], bindings: { engineId, component: { recipe: 'sdxl', models: { model: 'checkpoints/fixture.safetensors' } }, params: {} } }) })
   const registry = await createRegistry(ctx, { factories: [async () => module] })
@@ -105,7 +129,10 @@ test('media factory fits real registry/jobs and gateway returns b64 or URL-free 
   await assert.rejects(gateway.images({ model: 'sdxl-base-1.0', prompt: 'a boat', response_format: 'url' }), { reason: 'INVALID_INPUT' })
   const exported = JSON.stringify(await registry.snapshot()); assert(!exported.includes('127.0.0.1')); assert(registry.capabilities().every(item => item.state === 'experimental'))
   for (const route of module.routes.filter(value => value.method === 'GET' && ['/media/models', '/media/workflows', '/media/status', '/engines/media'].includes(value.path))) publicJson(await route.handle({}))
-  assert.equal((await mediaService(module).gallery.list()).total, 2)
+  const video = await gateway.videos({ model: 'wan21-t2v-1p3b', prompt: 'a boat', width: 512, height: 288, frames: 17, fps: 24 })
+  assert.equal(video.object, 'video.job')
+  const complete = await jobs.wait(video.id); assert.equal(complete.state, 'succeeded'); assert.equal(complete.result.outputs[0].kind, 'video')
+  assert.equal((await mediaService(module).gallery.list()).total, 3)
   const api = createHubApi({ ctx, registry, status: async () => ({}) })
   const listener = http.createServer((req, res) => { void api(req, res, { authenticated: Boolean(req.headers['x-fixture-auth']), privileged: req.headers['x-fixture-auth'] === 'privileged' }) })
   await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve))

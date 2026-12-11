@@ -25,7 +25,11 @@ export async function directLoopbackFetch(address, options = {}) {
         pull() { response.resume() },
         cancel() { response.destroy(); request.destroy() },
       })
-      resolve(new Response(body, { status: response.statusCode, headers }))
+      try {
+        const noBody = [204, 205, 304].includes(response.statusCode)
+        if (noBody) response.resume()
+        resolve(new Response(noBody ? null : body, { status: response.statusCode, headers }))
+      } catch (error) { response.destroy(); reject(error) }
     })
     request.on('error', reject)
     request.end(options.body)

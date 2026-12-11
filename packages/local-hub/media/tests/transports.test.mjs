@@ -51,6 +51,12 @@ test('token proxy rejects missing token, browser Origin and arbitrary endpoints'
 test('Comfy fake HTTP+WS through token proxy, upload, progress and history-owned output', async t => {
   const fake = await fakeComfy(); t.after(fake.close)
   const proxy = await createMediaProxy({ engine: 'comfyui', target: fake.url, fetch: directLoopbackFetch }); t.after(() => proxy.close())
+  await proxy.withConnection(connection => new Promise((resolve, reject) => {
+    const socket = new WebSocket(connection.baseUrl.replace(/^http:/, 'ws:') + '/ws?clientId=untrusted')
+    const timer = setTimeout(() => { socket.close(); reject(new Error('unauthenticated websocket did not reject')) }, 1000)
+    socket.addEventListener('open', () => { clearTimeout(timer); socket.close(); reject(new Error('unauthenticated websocket accepted')) })
+    socket.addEventListener('error', () => { clearTimeout(timer); resolve() }, { once: true })
+  }))
   const client = createComfyClient({ withConnection: fn => proxy.withConnection(fn) })
   const filename = await client.upload(png(), 'image/png')
   assert.match(filename, /^ofm-[a-f0-9-]+\.png$/)

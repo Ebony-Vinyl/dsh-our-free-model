@@ -111,3 +111,15 @@ test('unconfirmed GPU stop blocks later generations and never publishes released
   assert.throws(() => queue.submit(spec), { reason: 'INSUFFICIENT_VRAM' })
   await queue.close()
 })
+test('media disk preflight runs before starting any engine or requesting VRAM', async t => {
+  const dataDir = await temporary(t), events = createEvents(), jobs = await createJobs({ events }), records = []
+  t.after(() => jobs.close()); events.subscribe(value => records.push(value))
+  let starts = 0, generations = 0
+  const engine = { status: () => ({ state: 'ready', backend: 'cuda' }), start: async () => { starts++ }, stop: async () => {} }
+  const queue = createMediaJobs({ dataDir, events, jobs }, { engines: new Map([['sdcpp', engine]]), gallery: {}, protectDirectory: unprotectedTestRoot,
+    preflight: async () => { throw new MediaError('INSUFFICIENT_DISK') }, execute: async () => { generations++; return {} } })
+  const job = queue.submit({ kind: 'video', engineId: 'sdcpp', modelId: 'wan21-t2v-1p3b', workflowId: 'wan21-1p3b-txt2vid' })
+  assert.equal((await jobs.wait(job.id)).state, 'failed'); assert.equal(starts, 0); assert.equal(generations, 0)
+  assert(!records.some(record => record.type === 'vram.request'))
+  await queue.close()
+})

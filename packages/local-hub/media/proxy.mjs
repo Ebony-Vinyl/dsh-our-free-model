@@ -50,7 +50,8 @@ export async function createMediaProxy({ engine, target, fetch, headers = {}, ma
   server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)) })
   server.on('upgrade', (req, socket, head) => {
     const protocols = String(req.headers['sec-websocket-protocol'] ?? '').split(',').map(value => value.trim())
-    const url = new URL(req.url, upstream)
+    let url
+    try { url = new URL(req.url, upstream) } catch { socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); return }
     if (engine !== 'comfyui' || req.headers.origin || url.origin !== upstream.origin || url.pathname !== '/ws' || protocols[0] !== 'ofm-media' || !equal(protocols[1], token)) {
       socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); return
     }

@@ -40,10 +40,11 @@ export function createComfyClient(engine, { maxArtifactBytes = 64 * 1024 * 1024,
         const filename = `ofm-${randomUUID()}.${mime === 'image/png' ? 'png' : mime === 'image/jpeg' ? 'jpg' : 'webp'}`, delimiter = `ofm-${randomUUID()}`
         const body = Buffer.concat([Buffer.from(`--${delimiter}\r\nContent-Disposition: form-data; name="image"; filename="${filename}"\r\nContent-Type: ${mime}\r\n\r\n`), bytes,
           Buffer.from(`\r\n--${delimiter}\r\nContent-Disposition: form-data; name="overwrite"\r\n\r\nfalse\r\n--${delimiter}--\r\n`)])
-        const response = await connection.fetch(new URL('/upload/image', loopbackUrl(connection.baseUrl)).href, { method: 'POST', headers: { ...connection.headers, 'content-type': `multipart/form-data; boundary=${delimiter}` }, body, signal, redirect: 'error' })
+        const deadline = AbortSignal.timeout(30000), combined = signal ? AbortSignal.any([signal, deadline]) : deadline
+        const response = await connection.fetch(new URL('/upload/image', loopbackUrl(connection.baseUrl)).href, { method: 'POST', headers: { ...connection.headers, 'content-type': `multipart/form-data; boundary=${delimiter}` }, body, signal: combined, redirect: 'error' })
         if (!response.ok) { await response.body?.cancel().catch(() => {}); mediaFail('UPSTREAM_ERROR') }
         let result
-        try { result = JSON.parse((await boundedBytes(response, 16384, signal)).toString('utf8')) } catch { mediaFail('OUTPUT_INVALID') }
+        try { result = JSON.parse((await boundedBytes(response, 16384, combined)).toString('utf8')) } catch { mediaFail(signal?.aborted ? 'CANCELLED' : 'OUTPUT_INVALID') }
         if (result.name !== filename || result.subfolder || result.type && result.type !== 'input') mediaFail('OUTPUT_INVALID')
         return filename
       })

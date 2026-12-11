@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { writeAtomic } from '../../../src/plugin-platform/helpers/filesystem.mjs'
 import { aborted, mediaFail, safeReason, MediaError } from './errors.mjs'
-import { privateRoot, ownedDirectory } from './storage.mjs'
+import { privateRoot, ownedDirectory, diskPreflight } from './storage.mjs'
 
 // This schedules access to engines/VRAM; ctx.jobs is the sole public Job authority.
-export function createMediaJobs(ctx, { engines, gallery, execute, maxQueuedPerEngine = 16, leaseTimeoutMs = 15000, protectDirectory } = {}) {
+export function createMediaJobs(ctx, { engines, gallery, execute, maxQueuedPerEngine = 16, leaseTimeoutMs = 15000, protectDirectory, preflight = diskPreflight } = {}) {
   const pending = [], counts = new Map(), requests = new Map(), active = new Set()
   let locked = false, closed = false, requestDirectory, residencyUnconfirmed = false
   const ownJobs = new Set()
@@ -82,6 +82,9 @@ export function createMediaJobs(ctx, { engines, gallery, execute, maxQueuedPerEn
           requestDirectory ??= await ownedDirectory(await privateRoot(ctx.dataDir, protectDirectory), 'state/media-requests')
           // Private immutable replay input, not a second job/status ledger.
           await writeAtomic(requestDirectory, `${originalJob.id}.json`, { schemaVersion: 1, request })
+          // Both engines are admitted before GPU/model load. Gallery performs
+          // the exact byte/quota check again before committing encoded output.
+          await preflight(ctx.dataDir, request.kind === 'video' ? 512 * 1024 ** 2 : 128 * 1024 ** 2)
           aborted(job.signal)
           await lane(job.signal); acquired = true
           leased = await vram(request, job, engine)

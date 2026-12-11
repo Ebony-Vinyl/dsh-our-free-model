@@ -36,7 +36,7 @@ export function createMediaEngine(ctx, id, options = {}) {
   if (!descriptor) mediaFail('INVALID_INPUT')
   const ports = mediaHostPorts(ctx, options.ports), logs = []
   const resolveRelease = options.resolveRelease ?? releaseFor
-  let root, active, handle, proxy, busy = false, closed = false, exitObserved = false
+  let root, active, handle, proxy, inFlight, closing, busy = false, closed = false, exitObserved = false
   let state = 'not-installed', errorCode
   const lifecycle = new AbortController()
   const signalFor = signal => AbortSignal.any([lifecycle.signal, ...(ctx.signal ? [ctx.signal] : []), ...(signal ? [signal] : [])])
@@ -61,13 +61,17 @@ export function createMediaEngine(ctx, id, options = {}) {
     if (closed) mediaFail('CLOSED')
     if (busy) mediaFail('QUEUE_FULL')
     busy = true
-    try { return await operation() }
-    catch (error) {
-      errorCode = safeReason(error); log(errorCode)
-      state = handle || ['INTEGRITY_FAILED', 'STORAGE_UNSAFE', 'ENGINE_CRASHED', 'CANCEL_UNCONFIRMED'].includes(errorCode) ? 'error' : active ? 'ready' : 'not-installed'
-      throw error
-    }
-    finally { busy = false }
+    const execution = (async () => {
+      try { return await operation() }
+      catch (error) {
+        errorCode = safeReason(error); log(errorCode)
+        state = handle || ['INTEGRITY_FAILED', 'STORAGE_UNSAFE', 'ENGINE_CRASHED', 'CANCEL_UNCONFIRMED'].includes(errorCode) ? 'error' : active ? 'ready' : 'not-installed'
+        throw error
+      }
+      finally { busy = false }
+    })()
+    inFlight = execution
+    try { return await execution } finally { if (inFlight === execution) inFlight = null }
   }
   async function verifyFiles() {
     await initialize()
@@ -171,8 +175,9 @@ export function createMediaEngine(ctx, id, options = {}) {
       const keyFile = await boundary(root, 'session-key'), engineToken = randomBytes(32).toString('hex')
       await fs.unlink(keyFile).catch(error => { if (error.code !== 'ENOENT') throw error })
       await fs.writeFile(keyFile, engineToken, { flag: 'wx', mode: 0o600 })
-      const reservation = await ports.reservePort({ host: '127.0.0.1' })
+      let reservation
       try {
+        reservation = await ports.reservePort({ host: '127.0.0.1' })
         const argv = mediaArgv(active.entry, versionRoot, data, reservation.port, keyFile)
         await reservation.release()
         exitObserved = false
@@ -197,7 +202,7 @@ export function createMediaEngine(ctx, id, options = {}) {
         state = 'running'; errorCode = undefined
         return { engineId: id, state: 'running', experimental: true }
       } catch (error) { await stopOwned(); throw error }
-      finally { await reservation.release() }
+      finally { await reservation?.release() }
     }),
     stop: () => mutate(stopOwned),
     async health() { try { await capture(signalFor()); return { ready: true, experimental: true } } catch { return { ready: false, experimental: true } } },
@@ -211,6 +216,9 @@ export function createMediaEngine(ctx, id, options = {}) {
     },
     withConnection(fn) { if (!proxy || !handle || exitObserved) mediaFail('ENGINE_NOT_READY'); return proxy.withConnection(fn) },
     logTail: () => ({ logs: structuredClone(logs) }),
-    async close() { if (closed) return; closed = true; lifecycle.abort(); await stopOwned() },
+    close() {
+      closing ??= (async () => { closed = true; lifecycle.abort(); await inFlight?.catch(() => {}); await stopOwned() })()
+      return closing
+    },
   }
 }
