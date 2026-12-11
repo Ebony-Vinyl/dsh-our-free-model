@@ -41,5 +41,9 @@ their exact routes/allowlists in module handoffs; UI only shows an operation whe
 the capability registry authorizes it. Empty modules/capabilities are a valid state,
 not a failed install. Existing `/v1/*` inference stays at its current gateway and
 forwardKey; models are named `ofm_local/<model>` through the shared aggregate catalog.
+Archive/process/network/download ports are host-only (CONTRACTS.md); HTTP never
+accepts arbitrary executable argv or an unpacker command. bz2/7z use only the system
+archive reader with preflight and bounded member output. Unsupported 7z installs
+return `LH_UNSUPPORTED_7Z` without falling back to an external shell.
 Audio/image gateway hooks remain absent until the respective module is integrated
 and verified. A status response alone is not real-engine verification.
