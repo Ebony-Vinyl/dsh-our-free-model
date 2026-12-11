@@ -2,6 +2,17 @@
   "$schema": "./announcements.schema.md",
   "announcements": [
     {
+      "id": "2026-12-11-v3.0.4-release",
+      "title": "v3.0.4 EAC 渠道支持走插件出口，模型工作台签名校验修复",
+      "level": "update",
+      "createdAt": "2026-12-11T06:25:03Z",
+      "link": {
+        "url": "https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v3.0.4",
+        "label": "查看 v3.0.4"
+      },
+      "html": "<p><b>EAC 渠道</b>：现在会使用插件里配置的出口（包括 SOCKS5），中国大陆以外的用户也能连上 EAC；关闭或切换出口时，进行中的 EAC 请求会随之停止。</p><p><b>模型工作台</b>：内置 Magpie 官方发布签名公钥，下载后的签名校验不再报 <code>MAGPIE_SIGNATURE_TRUST_MISSING</code>；签名校验失败时显示明确的处理提示。macOS 上的启用仍在开发中。</p>"
+    },
+    {
       "id": "2026-12-10-v3.0.3-release",
       "title": "v3.0.3 修复 TRAE 渠道全部账号报速率限制（code 4011）",
       "level": "update",
