@@ -6,6 +6,8 @@ export type ManagementTransportOptions = {
   locale: string
   t: Translator
   body?: unknown
+  responseType?: 'json' | 'blob'
+  sessionOnly401?: boolean
   signal?: AbortSignal
   timeoutMs?: number
   signOutOn401?: boolean
@@ -36,6 +38,7 @@ function redact(message: string, body: unknown, marker: string): string {
 
 export async function managementTransport<T>(url: string, options: ManagementTransportOptions): Promise<T> {
   const { body, locale, t } = options
+  const multipart = typeof FormData !== 'undefined' && body instanceof FormData
   const timeout = AbortSignal.timeout(options.timeoutMs ?? 30000)
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
   signal.throwIfAborted()
@@ -45,8 +48,8 @@ export async function managementTransport<T>(url: string, options: ManagementTra
       method: body === undefined ? 'GET' : 'POST',
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: { 'x-ofm-lang': locale, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { 'x-ofm-lang': locale, ...(body === undefined || multipart ? {} : { 'content-type': 'application/json' }) },
+      body: multipart ? body : body === undefined ? undefined : JSON.stringify(body),
       signal,
     })
   } catch (reason) {
@@ -54,10 +57,19 @@ export async function managementTransport<T>(url: string, options: ManagementTra
     throw new Error(redact(reason instanceof Error ? reason.message : t('manage.failed'), body, t('manage.redacted')))
   }
   signal.throwIfAborted()
-  const failure = (message: string) => {
+  const failure = (message: string, code?: string) => {
     const error = Object.assign(new Error(redact(message, body, t('manage.redacted'))), { status: response.status })
-    if (response.status === 401 && options.signOutOn401 !== false) options.onUnauthorized?.(error)
+    if (code) Object.assign(error, { code })
+    const retryAfter = response.headers.get('Retry-After')
+    if (code === 'upstream_rate_limited' && retryAfter) Object.assign(error, { retryAfter })
+    if (response.status === 401 && options.signOutOn401 !== false
+      && (!options.sessionOnly401 || code === 'management_unauthenticated' || code === undefined)) options.onUnauthorized?.(error)
     return error
+  }
+  if (response.ok && options.responseType === 'blob') {
+    const blob = await response.blob()
+    signal.throwIfAborted()
+    return blob as T
   }
   let value
   try { value = await response.json() }
@@ -68,7 +80,9 @@ export async function managementTransport<T>(url: string, options: ManagementTra
   signal.throwIfAborted()
   if (!response.ok || (options.rejectBusinessEnvelope !== false && value?.ok === false)) {
     const reason = value?.error?.message ?? value?.error ?? value?.message
-    throw failure(typeof reason === 'string' ? reason : t.format('manage.requestFailed', { status: response.status }))
+    const code = value?.code ?? value?.error?.code
+    throw failure(typeof reason === 'string' ? reason : t.format('manage.requestFailed', { status: response.status }),
+      typeof code === 'string' ? code : undefined)
   }
   return value as T
 }

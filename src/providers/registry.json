@@ -4136,6 +4136,13 @@
         "reasoning": null
       },
       {
+        "id": "minimaxai/minimax-m3.1-flash",
+        "name": "MiniMax M3.1 Flash",
+        "contextWindow": null,
+        "vision": true,
+        "reasoning": null
+      },
+      {
         "id": "z-ai/glm-5.2",
         "name": "z-ai/glm-5.2",
         "contextWindow": null,

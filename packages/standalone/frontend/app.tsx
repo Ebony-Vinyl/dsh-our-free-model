@@ -1,8 +1,8 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { AlertCircle } from 'lucide-react'
-import { Sidebar, Topbar, pageIdsFor, FEEDBACK_ENABLED } from './components/shell'
+import { Sidebar, Topbar, pageIdsFor, filterPluginPages, FEEDBACK_ENABLED } from './components/shell'
 import { Overview } from './components/overview'
 import { Connection } from './connection'
 import { t, getLocale as locale, switchLocale } from './i18n.mjs'
@@ -16,7 +16,7 @@ import { Workspace } from './workspace'
 import { Plugins } from './plugins'
 import { PluginPage } from './plugin-page'
 import { DisclaimerDialog } from './components/disclaimer-dialog'
-import type { Host, Page, PluginPage as PluginPageRecord, ServiceSettings, Snapshot } from './types'
+import type { C10Page, Host, Page, PluginPage as PluginPageRecord, ServiceSettings, Snapshot } from './types'
 import { DesktopUpdate } from './desktop-update'
 import './app.css'
 import './workbench.css'
@@ -32,6 +32,15 @@ const terminalName = platform === 'windows' ? 'PowerShell' : t('app.terminal')
 type Request = <T = any>(path: string, body?: unknown, timeoutMs?: number, signal?: AbortSignal) => Promise<T>
 const messageOf = (error: unknown) => error instanceof Error ? error.name === 'TimeoutError' ? t('err.timeout') : error.message : t('err.requestFailed')
 const NO_PLUGIN_PAGES: PluginPageRecord[] = []
+const c10Pages = {
+  'local-models': lazy(() => import('./local-models')),
+  'multimodal-studio': lazy(() => import('./multimodal-studio')),
+} satisfies Record<C10Page, unknown>
+
+function C10Workspace({ name, host }: { name: C10Page; host: Host }) {
+  const Component = c10Pages[name]
+  return <Suspense fallback={<p role="status">{t('ui.loadingPage')}</p>}><Component host={host} /></Suspense>
+}
 
 function LoginScreen({ request }: { request: Request }) {
   const [key, setKey] = useState(''), [error, setError] = useState(''), [status, setStatus] = useState(''), [busy, setBusy] = useState(false)
@@ -63,7 +72,8 @@ function LazyPage({ name, snapshot, host, active }: { name: 'models' | 'usage' |
 function App() {
   const [mode, setMode] = useState<'loading' | 'login' | 'ready'>('loading'), [snapshot, setSnapshot] = useState<Snapshot>(), [page, setPage] = useState<Page>('overview'), [notice, setNotice] = useState(''), [error, setError] = useState('')
   const [visited, setVisited] = useState<Page[]>([])
-  const pluginPages = snapshot?.summary.plugins?.pages ?? NO_PLUGIN_PAGES
+  const suppliedPluginPages = snapshot?.summary.plugins?.pages ?? NO_PLUGIN_PAGES
+  const pluginPages = useMemo(() => filterPluginPages(suppliedPluginPages), [suppliedPluginPages])
   const pageIds = useMemo(() => pageIdsFor(pluginPages), [pluginPages])
   const pluginPage = pluginPages.find(entry => entry.id === page)
   // The disclaimer reads once on the first console visit and is reopenable from
@@ -95,7 +105,7 @@ function App() {
       .catch(() => { if (alive) setDisclaimer({ acknowledged: true }) })
     return () => { alive = false }
   }, [mode])
-  const content: ReactNode = snapshot && pluginPage ? <PluginPage page={pluginPage} onNotice={setNotice} /> : snapshot && page === 'native' ? <NativeAccounts host={host} /> : snapshot && page === 'plugins' ? <Plugins summary={snapshot.summary} host={host} active /> : snapshot && page === 'updates' ? <DesktopUpdate /> : snapshot && page === 'routing' ? <Routing active host={host} /> : snapshot && page === 'workspace' ? <Workspace active /> : snapshot && page === 'library' ? <Library active /> : snapshot && page === 'agents' ? <Agents summary={snapshot.summary} active host={host} /> : snapshot && page === 'providers' ? <Providers active host={host} /> : snapshot && page === 'feedback' && FEEDBACK_ENABLED ? <Feedback version={snapshot.summary.version} active /> : snapshot && page === 'sponsor' ? <SponsorPage /> : snapshot && page === 'overview' ? <Overview {...snapshot} host={host} /> : snapshot && page === 'connection' ? <Connection summary={snapshot.summary} host={host} active /> : snapshot && (page === 'channels' || page === 'eac') ? <ChannelMount key={page} kind={page} summary={{ ...snapshot.summary, reload: () => { void loadData() } }} /> : null
+  const content: ReactNode = snapshot && pluginPage ? <PluginPage page={pluginPage} onNotice={setNotice} /> : snapshot && (page === 'local-models' || page === 'multimodal-studio') ? <C10Workspace name={page} host={host} /> : snapshot && page === 'native' ? <NativeAccounts host={host} /> : snapshot && page === 'plugins' ? <Plugins summary={snapshot.summary} host={host} active /> : snapshot && page === 'updates' ? <DesktopUpdate /> : snapshot && page === 'routing' ? <Routing active host={host} /> : snapshot && page === 'workspace' ? <Workspace active /> : snapshot && page === 'library' ? <Library active /> : snapshot && page === 'agents' ? <Agents summary={snapshot.summary} active host={host} /> : snapshot && page === 'providers' ? <Providers active host={host} /> : snapshot && page === 'feedback' && FEEDBACK_ENABLED ? <Feedback version={snapshot.summary.version} active /> : snapshot && page === 'sponsor' ? <SponsorPage /> : snapshot && page === 'overview' ? <Overview {...snapshot} host={host} /> : snapshot && page === 'connection' ? <Connection summary={snapshot.summary} host={host} active /> : snapshot && (page === 'channels' || page === 'eac') ? <ChannelMount key={page} kind={page} summary={{ ...snapshot.summary, reload: () => { void loadData() } }} /> : null
   if (mode === 'loading') return <LoadingScreen />
   if (mode === 'login') return <LoginScreen request={async (...args) => { const result = await request(...args); if (args[0] === '/session') await loadData(); return result }} />
   return <div id="app" className="app-shell"><aside className="sidebar"><Sidebar page={page} summary={snapshot?.summary} host={host} pluginPages={pluginPages} onDisclaimer={() => setDisclaimerOpen(true)} /></aside><main><header className="topbar"><Topbar page={page} summary={snapshot?.summary} pluginPages={pluginPages} /></header>{snapshot?.summary.networkMode === 'fixture' && <div className="notice test-mode-notice notice-enter" role="alert">{t('notice.fixtureMode')}</div>}{notice && <div className="notice notice-enter" role="status">{notice}<button className="text-button" onClick={() => setNotice('')}>{t('action.close')}</button></div>}{error && <div className="notice error-notice notice-enter" role="alert"><AlertCircle size={16} /><span>{error}</span><button className="text-button" onClick={() => { setError(''); void loadData() }}>{t('action.retry')}</button></div>}<section className="page"><div className="page-stage" key={page}>{content}</div>{snapshot && (['models', 'usage', 'settings'] as const).filter(name => visited.includes(name)).map(name => <div key={name} hidden={page !== name}><LazyPage name={name} snapshot={snapshot} host={host} active={page === name} /></div>)}</section><footer>OUR FREE MODEL <span>·</span> {t('footer.note')}</footer></main><SponsorNotice targetId="ofm-sponsor-menu-desktop" placement="side" /><DisclaimerDialog open={disclaimerOpen} onClose={() => { setDisclaimerOpen(false); setDisclaimer(current => current ? { ...current, acknowledged: true } : current) }} /></div>

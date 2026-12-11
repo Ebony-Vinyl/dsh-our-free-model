@@ -1,6 +1,7 @@
-import { ROUTE_MAIN, ROUTE_REGION } from '../adapter.js'
-import { toOpenAiUsage } from '../forward.js'
+import { ROUTE_MAIN, ROUTE_REGION, assertC10Vision, c10ComboVisionFor, c10VisionFor, C10_CLOUD_VISION } from '../adapter.js'
+import { c10UpstreamFault, toOpenAiUsage } from '../forward.js'
 import { carryFailure } from '../http.js'
+import { isModelHidden } from '../store.js'
 import { effortsFor, defaultEffortFor } from '../effort.js'
 import { flattenResponsesTools, flatNamespaceToolName, normalizeToolName } from '../messages.js'
 
@@ -34,6 +35,39 @@ export function publicModelRows(snapshot) {
 }
 
 /** 固定本次请求的模型和配置快照，两个入口使用同一条推理链路。 */
+export function openAiMediaRows(rows, snapshot, nvidia) {
+  const entries = new Map()
+  for (const row of snapshot.catalog) {
+    if (!entries.has(row.id) && !row.accountChannel && (!snapshot.routableRows || snapshot.routableRows.has(row))) entries.set(row.id, row)
+  }
+  const seen = new Set()
+  const result = []
+  for (const row of rows) {
+    // Preserve existing cross-channel duplicate rows and the first row's
+    // routing identity. New audio rows must never introduce another collision.
+    if (seen.has(row.id)) { result.push(row); continue }
+    seen.add(row.id)
+    const entry = entries.get(row.id) ?? row
+    const vision = c10ComboVisionFor(entry, snapshot) ?? (
+      entry.id === C10_CLOUD_VISION || entry.c10Local === true
+        ? c10VisionFor(entry, snapshot.settings.aggregate)
+        : (entry.visionEvidence ?? (entry.visionEvidence === undefined ? entry.vision : null)) === true
+    )
+    result.push({ ...row, x_ofm_capabilities: ['chat', ...(vision === true ? ['vision'] : []), ...(entry.c10Local === true ? ['local'] : [])] })
+  }
+  if (snapshot.settings.enabled === false) return result
+  const { speechModels, asrModels } = nvidia.describe()
+  for (const [models, capability] of [[speechModels, 'tts'], [asrModels, 'asr']]) {
+    for (const model of models) {
+      const entry = { id: model.id, channel: 'aggregate' }
+      if (model.status !== 'configured' || seen.has(model.id) || isModelHidden(entry, snapshot.settings, snapshot.visibility)) continue
+      seen.add(model.id)
+      result.push({ id: model.id, object: 'model', created: 0, owned_by: 'nvidia_nim', x_ofm_capabilities: [capability] })
+    }
+  }
+  return result
+}
+
 export function createForwardCompletion({ adapter, state, signal }) {
   return async (request, onChunk) => {
     if (signal?.aborted) throw Object.assign(new Error('model runtime is stopped'), { statusCode: 503 })
@@ -49,9 +83,10 @@ export function createForwardCompletion({ adapter, state, signal }) {
     // OpenAI blocks and back would lose thinking blocks and block ordering. Both
     // shapes end at the same adapter call, so there is exactly one place that
     // decides which model runs.
+    const guardedVision = request.chat === true && assertC10Vision(entry, snapshot, openAi.messages)
     const messages = Array.isArray(request.messages)
       ? request.messages
-      : fromOpenAiMessages(openAi, request.responses === true, entry.id)
+      : fromOpenAiMessages(openAi, request.responses === true, entry.id, guardedVision)
     const tools = Array.isArray(request.tools)
       ? request.tools
       : flattenResponsesTools(openAi.tools).tools
@@ -79,6 +114,10 @@ export function createForwardCompletion({ adapter, state, signal }) {
       handler(chunk)
       foldForwardOutcome(outcome, chunk)
     }
+    if (guardedVision && outcome.error !== undefined) {
+      if (options.signal?.aborted) options.signal.throwIfAborted()
+      throw c10UpstreamFault(outcome)
+    }
     if (outcome.truncated === true) {
       outcome.toolCalls = outcome.toolCalls.filter(call => {
         try { JSON.parse(call.arguments === '' ? '{}' : call.arguments); return true } catch { return false }
@@ -88,7 +127,7 @@ export function createForwardCompletion({ adapter, state, signal }) {
   }
 }
 
-export function fromOpenAiMessages(body, isResponses, modelId) {
+export function fromOpenAiMessages(body, isResponses, modelId, guardedVision = false) {
   const out = []
   const rows = isResponses
     ? normaliseResponsesInput(body.input)
@@ -105,7 +144,12 @@ export function fromOpenAiMessages(body, isResponses, modelId) {
         if (typeof text === 'string' && text !== '') content.push({ type: 'text', text })
         const image = part?.image_url?.url ?? part?.image_url
         if (typeof image === 'string' && image !== '') {
-          content.push({ type: 'image', attachment: { attachmentId: `url:${image.slice(0, 64)}`, mediaType: 'image/png', bytes: 0, width: 0, height: 0, url: image } })
+          const detail = part?.image_url?.detail
+          content.push({
+            type: 'image',
+            ...(guardedVision ? { forwardImage: true, ...(detail === undefined ? {} : { detail }) } : {}),
+            attachment: { attachmentId: `url:${typeof image === 'string' ? image.slice(0, 64) : ''}`, mediaType: 'image/png', bytes: 0, width: 0, height: 0, url: image },
+          })
         }
       }
     }

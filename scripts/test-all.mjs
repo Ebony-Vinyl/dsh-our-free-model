@@ -225,6 +225,11 @@ const suites = [
   ['account-channel-model', 'account-channel-model-test.mjs', []],
   ['prompt-saver', 'prompt-saver-test.mjs', []],
   ['anthropic', 'anthropic-test.mjs', []],
+  ['nvidia-multimodal', 'nvidia-multimodal-test.mjs', []],
+  ['audio-http', 'audio-http-test.mjs', []],
+  ['local-models', 'local-models-test.mjs', []],
+  ['standalone-multimodal-ui', 'standalone-multimodal-ui-test.mjs', []],
+  ['multimodal-gateway', 'multimodal-gateway-test.mjs', []],
   ['aggregate', 'aggregate-test.mjs', []],
   ['aggregate-wiring', 'aggregate-wiring-test.mjs', []],
   ['model-test', 'model-test-test.mjs', []],
@@ -266,11 +271,13 @@ const SUITE_TIMEOUT_MS = process.platform === 'win32' ? 180_000 : 120_000
  */
 function runSuite(script, args, timeoutMs = SUITE_TIMEOUT_MS) {
   return new Promise(resolve => {
+    const env = testEnvironment()
+    if (env.OFM_BROWSER_EXECUTABLE) env.OFM_BROWSER_PATH = env.OFM_BROWSER_EXECUTABLE
     const child = spawn(process.execPath, [path.join(scriptsDir, script), ...args], {
       stdio: ['ignore', 'pipe', 'pipe'],
       // Offline suites mock Node fetch. The Bun protocol has its own loopback
       // tests; never let an existing mock accidentally send a live request.
-      env: { ...testEnvironment(), NODE_OPTIONS: `--import "${new URL('./lib/offline-preload.mjs', import.meta.url).href}"` },
+      env: { ...env, NODE_OPTIONS: `--import "${new URL('./lib/offline-preload.mjs', import.meta.url).href}"` },
     })
     let stdout = ''
     let stderr = ''
