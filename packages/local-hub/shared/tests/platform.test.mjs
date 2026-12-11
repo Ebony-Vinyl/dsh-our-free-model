@@ -163,6 +163,24 @@ test('hub close aborts work, closes module engines once and rejects new jobs', a
   assert.throws(() => hub.ctx.jobs.run({ kind: 'start' }, async () => {}), { code: 'LH_CLOSED' })
 })
 
+test('hub composes catalog services before factories, resolves deferred voice/vision and joins cleanup', async () => {
+  const hardware = { snapshot: async () => ({ experimental: true }) }, catalog = { get: async () => null }, downloads = { ensure: async () => { throw new Error('fixture not ready') } }
+  let voice = null, vision = null, closes = 0, foundation
+  const createServices = async ctx => { foundation = ctx; return { hardware, catalog, downloads, verifyExecutable: async () => false, close: async () => { closes++ } } }
+  const factories = [async ctx => {
+    assert.equal(ctx.catalog, catalog); assert.equal(ctx.downloads, downloads); assert.equal(ctx.hardware, hardware)
+    assert.equal(ctx.jobs, foundation.jobs); assert.equal(ctx.voice, null); assert.equal(ctx.vision, null)
+    return moduleOf()
+  }]
+  const hub = await createLocalHub({ store: memoryStore(), createServices, factories, ports: { voice: () => voice, vision: () => vision } })
+  voice = Object.freeze({ resolve: async () => ({ experimental: true }) }); vision = Object.freeze({ describe: async () => ({ experimental: true }) })
+  assert.equal(hub.ctx.voice, voice); assert.equal(hub.ctx.vision, vision)
+  await hub.close(); await hub.close()
+  assert.equal(closes, 1); assert.equal(foundation.signal.aborted, true)
+  await assert.rejects(createLocalHub({ store: memoryStore(), createServices, factories: [async () => { throw new Error('fixture boot failure') }] }))
+  assert.equal(closes, 2)
+})
+
 test('private provider publishes models through aggregate and uses authenticated direct engine transport', async () => {
   let requestAuth, outboundModel
   const engineServer = await fixtureServer(async (req, res) => {
@@ -224,6 +242,34 @@ test('host ports reserve/release loopback and reject untrusted transport/executa
   await ports.process.close()
 })
 
+test('host process port verifies a local executable, keeps caches private and stops its owned child', { timeout: 60000 }, async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-process-'))
+  const executable = path.join(root, process.platform === 'win32' ? 'node.exe' : 'node')
+  const workspace = path.join(root, 'workspace')
+  await fs.mkdir(workspace)
+  // Installed trusted Node is a local synthetic fixture, never a download.
+  await fs.copyFile(process.execPath, executable)
+  await fs.chmod(executable, 0o700)
+  const script = path.join(root, 'fixture.mjs')
+  await fs.writeFile(script, "import path from 'node:path'\nconst safe=process.env.HF_HUB_OFFLINE==='1' && path.dirname(process.env.HF_HOME)===process.cwd()\nprocess.stdout.write(safe?'FIXTURE_READY\\n':'FIXTURE_FAILED\\n')\nsetInterval(()=>{},1000)\n")
+  const controller = new AbortController()
+  const ports = createHostPorts({ dataDir: root, verifyExecutable: async value => value.path === executable && value.size > 0 })
+  let handle, exitShape, ready
+  const readiness = new Promise(resolve => { ready = resolve })
+  try {
+    handle = await ports.process.spawn([executable, script], { cwd: workspace, env: { HF_HUB_OFFLINE: '1' }, signal: controller.signal,
+      onStdout: bytes => { if (bytes.toString().includes('FIXTURE_READY')) ready() },
+      onExit: result => { exitShape = result },
+    })
+    await Promise.race([readiness, new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error('fixture readiness timeout')), 5000); timer.unref() })])
+    assert.ok(Number.isInteger(handle.pid))
+    controller.abort()
+    await handle.stop(50)
+    assert.throws(() => process.kill(handle.pid, 0))
+    assert.ok(exitShape && Object.hasOwn(exitShape, 'code') && Object.hasOwn(exitShape, 'signal'))
+  } finally { await handle?.stop(); await ports.process.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
+})
+
 function tarFile(name, bytes, type = '0') {
   const header = Buffer.alloc(512)
   header.write(name, 0, 100)
@@ -242,16 +288,17 @@ function zipFile(name, bytes, mode = 0x81a4) {
   return Buffer.concat([local, names, bytes, central, names, end])
 }
 
-test('archive extracts bounded ZIP/TAR and rejects links, ADS, traversal, bombs and 7z', async () => {
+test('archive extracts bounded ZIP/TAR, permits espeak punctuation and rejects unsafe members or existing destinations', { timeout: 180000 }, async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-archive-'))
   const archive = createArchive({ dataDir: root })
   try {
-    for (const [index, bytes] of [tarFile('bin/test.txt', Buffer.from('tiny')), zipFile('bin/test.txt', Buffer.from('tiny'))].entries()) {
+    for (const [index, bytes] of [tarFile('bin/test.txt', Buffer.from('tiny')), zipFile('voices/!v/test.txt', Buffer.from('tiny'))].entries()) {
       const source = path.join(root, `good-${index}`), target = path.join(root, `target-${index}`)
       await fs.writeFile(source, bytes)
-      const result = await archive.extract(source, target, { maxFiles: 3, maxBytes: 32, maxRatio: 1000 })
+      const result = await archive.extract(source, target, { maxFiles: 4, maxBytes: 32, maxRatio: 1000 })
       assert.equal(result.files.length, 1)
       assert.equal(await fs.readFile(result.files[0].path, 'utf8'), 'tiny')
+      await assert.rejects(archive.extract(source, target, { maxBytes: 32 }), { code: 'LH_INVALID_INPUT' })
     }
     for (const [index, bytes] of [tarFile('../escape', Buffer.from('bad')), tarFile('link', Buffer.alloc(0), '2'), zipFile('file:ads', Buffer.from('bad')), zipFile('link', Buffer.from('bad'), 0xa1ff), zipFile('large', Buffer.alloc(100)), Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c])].entries()) {
       const source = path.join(root, `bad-${index}`), target = path.join(root, `bad-target-${index}`)
@@ -259,6 +306,11 @@ test('archive extracts bounded ZIP/TAR and rejects links, ADS, traversal, bombs 
       await assert.rejects(archive.extract(source, target, { maxBytes: 32, maxRatio: 1000 }), { code: index === 5 ? 'LH_UNSUPPORTED_7Z' : 'LH_STORAGE_UNSAFE' })
       await assert.rejects(fs.stat(target), { code: 'ENOENT' })
     }
+    const controller = new AbortController()
+    controller.abort()
+    const cancelled = path.join(root, 'cancelled')
+    await assert.rejects(archive.extract(path.join(root, 'good-0'), cancelled, { signal: controller.signal }), { code: 'LH_CANCELLED' })
+    await assert.rejects(fs.stat(cancelled), { code: 'ENOENT' })
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
@@ -278,7 +330,7 @@ test('NVIDIA port delegates configured adapter without exposing credentials or c
   await assert.rejects(port.synthesize({ text: 'aborted', signal: controller.signal }), { name: 'AbortError' })
 })
 
-test('system archive reader extracts bz2 and Windows 7z through bounded member stdout', async () => {
+test('owned system archive reader extracts bz2 and Windows 7z through one quarantine pass', { timeout: 120000 }, async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-system-archive-'))
   const binary = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : '/usr/bin/tar'
   const execute = promisify(execFile)

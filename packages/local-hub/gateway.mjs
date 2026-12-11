@@ -9,20 +9,23 @@ export function createGateway({ settings, onChanged = () => {} } = {}) {
   let closed = false, engineOf = () => null, version = 0, cached
   const binding = {
     credential, catalog: [],
-    async withConnection(modelId, fn) {
+    async withConnection(modelId, fn, { signal } = {}) {
       if (closed) fail('LH_CLOSED', 503)
       const item = owners.get(modelId)
       if (!item) fail('LH_NOT_READY', 503)
       const engine = engineOf(item.engineId)
-      if (!engine || (await engine.status()).state !== 'running') fail('LH_NOT_READY', 503)
-      return engine.withConnection(async connection => {
+      if (!engine) fail('LH_NOT_READY', 503)
+      const invoke = async connection => {
         const baseUrl = normalizeLocalBaseUrl(connection.baseUrl)
         if (!['127.0.0.1', '[::1]'].includes(new URL(baseUrl).hostname)) fail('LH_INVALID_INPUT')
         const headers = Object.fromEntries(new Headers(connection.headers ?? {}))
         // Authentication belongs to the engine/session, never to persisted settings.
         if (typeof headers.authorization !== 'string' || !/^Bearer \S+$/.test(headers.authorization)) fail('LH_NOT_READY', 503)
         return fn({ baseUrl, headers, modelId: item.engineModelId, secret: headers.authorization.slice(7) })
-      })
+      }
+      if (typeof engine.withModel === 'function') return engine.withModel(item.engineModelId, invoke, { signal })
+      if ((await engine.status()).state !== 'running') fail('LH_NOT_READY', 503)
+      return engine.withConnection(invoke)
     },
   }
   function getSettings() {
