@@ -35,7 +35,8 @@ test('normalization and sentence golden corpus; observed P50/P90', async t => {
   assert.deepEqual(incremental.push('Dr. '), [])
   assert.deepEqual(incremental.push('Smith is here. '), ['Dr. Smith is here.'])
 })
-test('emotion AST rejects arbitrary controls; mappings keep speaker identity', () => {
+test('emotion AST rejects arbitrary controls; mappings keep speaker identity', async () => {
+  for (const row of await readGolden('emotions.json')) assert.deepEqual(mapStyle(row.engineId, row.style, row.options), row.expected)
   const ast = parseSpeechTags('[happy intensity=0.7]Ready.[pause ms=100][whisper]Quiet.')
   assert.equal(ast[0].style.emotion, 'happy'); assert.equal(ast[2].style.style, 'whisper')
   assert.throws(() => parseSpeechTags('[voice emotion=calm intensity=0.4]not closed'))
@@ -87,3 +88,4 @@ test('local profile CAS persistence, revocation and audio/derived deletion', asy
     assert.ok(invalidations >= 3)
   } finally { await store.close(); await fs.rm(dir, { recursive: true }) }
 })
+
