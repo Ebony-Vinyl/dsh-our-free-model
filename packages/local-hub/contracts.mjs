@@ -11,7 +11,7 @@ export const ERROR_CODES = Object.freeze([
   'LH_BODY_TOO_LARGE', 'LH_UNSUPPORTED_MEDIA_TYPE', 'LH_DUPLICATE_ID', 'LH_INVALID_MODULE',
   'LH_INVALID_TRANSITION', 'LH_BUSY', 'LH_CLOSED', 'LH_CANCELLED', 'LH_INTERRUPTED',
   'LH_NOT_READY', 'LH_NOT_SUPPORTED', 'LH_OPERATION_FAILED', 'LH_STORAGE_FAILED',
-  'LH_STORAGE_UNSAFE', 'LH_PUBLIC_DATA_UNSAFE', 'LH_REPLAY_EXPIRED', 'LH_RATE_LIMITED',
+  'LH_STORAGE_UNSAFE', 'LH_PUBLIC_DATA_UNSAFE', 'LH_REPLAY_EXPIRED', 'LH_RATE_LIMITED', 'LH_UNSUPPORTED_7Z',
 ])
 
 /** @typedef {'SOURCE'|'BUILT'|'TESTED'|'INTEGRATED'|'VERIFIED-REAL'} EvidenceLevel */
@@ -49,7 +49,11 @@ export const ERROR_CODES = Object.freeze([
  * @property {object} logger Fixed-code logging only, never raw upstream errors.
  * @property {AbortSignal} signal Aborted during hub shutdown.
  * @property {object|null} network Explicitly injected policy transport; no unrestricted fallback.
- * @property {object|null} process Explicitly injected owned argv-only supervisor.
+ * @property {object|null} process Async reservePort({host?}) and spawn([absoluteExecutable,...args],{cwd,env,signal,onStdout,onStderr,onExit}).
+ * @property {object|null} archive extract(archivePath,destDir,{maxFiles,maxBytes,maxRatio}) for guarded ZIP/TAR only.
+ * @property {object|null} providers Host-only adapters, including nvidiaAudio; credentials never exposed.
+ * @property {object|null} voice Host-composed speak/stop port supplied after voice integration.
+ * @property {object|null} mcp Existing MCP host mount, supplied after agent integration.
  * @property {() => number} clock Milliseconds since epoch.
  */
 

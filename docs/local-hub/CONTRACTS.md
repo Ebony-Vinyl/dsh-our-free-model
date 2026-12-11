@@ -16,6 +16,37 @@ fallbacks. B1's hardware/catalog/download authority is injected during compositi
 Additional stable ports can be requested from B0; never reach into application
 settings or another module's private storage.
 
+Frozen host ports (all asynchronous):
+
+- `ctx.hardware.snapshot({refresh?}) -> HardwareSnapshot`.
+- `ctx.downloads.ensure({entryId,fileNames?}, job) -> {files:[{path,sha256,size}]}`;
+  returned paths are host-private, never UI DTOs. B1 supplies these ports.
+- `ctx.archive.extract(archivePath,destDir,{maxFiles,maxBytes,maxRatio}) -> {files:[]}`;
+  ZIP/TAR (including gzip TAR) stream through bounded Node builtins. bz2/7z use
+  an OS-supplied archive reader when available, with list/type/size preflight and
+  per-member stdout byte limits. Every output path is host-opened, staged, checked
+  and atomically promoted; links, traversal, Windows ADS, devices and bombs are
+  rejected. No downloaded unpacker. Unsupported 7z fails `LH_UNSUPPORTED_7Z`.
+- `ctx.process.reservePort({host:'127.0.0.1'}) -> {port,release()}`; reservation is
+  held until `await release()` immediately before engine bind. Ports stay private.
+- `ctx.process.spawn(argv,{cwd,env,signal,onStdout,onStderr,onExit}) -> {pid,stop(graceMs)}`;
+  ONE argv array, `argv[0]` is an absolute verified executable. Await this call.
+  cwd is a dedicated hub-owned session directory; environment is a strict explicit
+  allowlist, never inherited credentials/proxy settings. Stop owns the process tree.
+- `ctx.network.loopbackFetch(url,opts)` uses numeric loopback, authenticated
+  engine connections and direct transport with redirects rejected.
+- `ctx.providers.nvidiaAudio` wraps the existing NVIDIA adapter; no feature reads
+  aggregate credentials. `synthesize({text,voice,format,speed?,emotion?,signal})`
+  returns `{bytes,mediaType:'audio/wav'}`; `transcribe({audio,format,signal})` returns
+  `{text}`; `listVoices({signal?})` returns `{configured,clone:false,voices:[{id,
+  language}],tts:true,asr:true,formats:['wav'],speeds:[1]}`. Missing configured access
+  fails `LH_NOT_READY`; signals are honored. Emotion beyond neutral is unsupported
+  by the existing provider. `ctx.voice` / `ctx.mcp` are host-composed only after the
+  voice/agents builders provide their final narrow signatures.
+
+Missing ports fail `LH_NOT_READY`; modules never supply unrestricted download,
+spawn, extract or fetch fallbacks. Hardware discovery is not backend verification.
+
 An Engine implements `describe,status,install,verify,start,stop,health,models,
 withConnection,logTail,close` (see the JSDoc types). Its descriptor has
 `{id,kinds,displayName,codeLicense,platforms:[{os,arch,backend}],distribution}`.
