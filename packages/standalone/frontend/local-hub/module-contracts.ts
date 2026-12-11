@@ -2,6 +2,6 @@
 // DTO/route is still a dependency, not a route guessed by the frontend.
 export const moduleRoutes: { hardware: string | null; catalog: string | null; downloads: string | null; locations: string | null;
   agents: string | null; agentJournals: string | null; benchmarks: string | null; chat: string | null } = {
-  hardware: null, catalog: null, downloads: null, locations: null,
-  agents: null, agentJournals: null, benchmarks: null, chat: null,
+  hardware: '/hardware', catalog: '/catalog', downloads: '/downloads', locations: '/model-location',
+  agents: '/agents', agentJournals: '/agents/journal', benchmarks: '/llm/bench', chat: '/llm/chat',
 }

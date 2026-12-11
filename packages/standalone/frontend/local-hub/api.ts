@@ -1,11 +1,16 @@
 import { management } from '../management'
 import { t } from '../i18n.mjs'
-import type { HubStatus, Capability, Job, LlmModel, Workflow, MediaAsset, VoiceProfile, VoiceProvider, QqStatus } from './types'
+import type { HubStatus, Capability, Job, LlmModel, Workflow, MediaAsset, VoiceProfile, VoiceProvider, QqStatus, QqCredentialsStatus } from './types'
 
 export const hubRequest = <T,>(path: string, body?: unknown, signal?: AbortSignal) => management<T>(`/local-hub${path}`, body, signal)
 export const hubStream = (path: string, signal: AbortSignal, body?: unknown, accept = 'text/event-stream') => management<Response>(`/local-hub${path}`, body, signal,
   { responseType: 'stream', timeoutMs: 15000, headers: { Accept: accept } })
 const id = (value: string) => encodeURIComponent(value)
+export async function acceptedJob(value: Job | { job: Job } | { jobId: string }, signal?: AbortSignal): Promise<Job> {
+  if ('job' in value) return value.job
+  if ('jobId' in value) return (await hubRequest<{ job: Job }>(`/jobs/${id(value.jobId)}`, undefined, signal)).job
+  return value
+}
 export const hubApi = {
   status: (signal?: AbortSignal) => hubRequest<HubStatus>('/status', undefined, signal),
   capabilities: (signal?: AbortSignal) => hubRequest<{ capabilities: Capability[] }>('/capabilities', undefined, signal),
@@ -33,10 +38,15 @@ export const hubApi = {
   },
   qq: {
     status: (signal?: AbortSignal) => hubRequest<QqStatus>('/connectors/qq/status', undefined, signal),
+    credentials: (signal?: AbortSignal) => hubRequest<QqCredentialsStatus>('/connectors/qq/credentials', undefined, signal),
+    saveCredentials: (body: { appId: string; clientSecret: string; confirmOverwrite: boolean }, signal?: AbortSignal) => hubRequest<QqCredentialsStatus>('/connectors/qq/credentials', body, signal),
+    deleteCredentials: (signal?: AbortSignal) => management<QqCredentialsStatus>('/local-hub/connectors/qq/credentials', {}, signal, { method: 'DELETE' }),
+    connect: (modelId: string, signal?: AbortSignal) => hubRequest<{ job: Job }>('/connectors/qq/connect', { defaultModelId: modelId, approvedModelIds: [modelId], streaming: false }, signal),
     test: (inboundRef: string, text: string, signal?: AbortSignal) => hubRequest<{ job: Job }>('/connectors/qq/test-message', { inboundRef, text }, signal),
     pairing: (inboundRef: string, signal?: AbortSignal) => hubRequest<{ code: string; expiresAt: number }>('/connectors/qq/pairing-code', { inboundRef }, signal),
     approve: (approvalId: string, signal?: AbortSignal) => hubRequest<unknown>('/connectors/qq/pairing-approve', { approvalId }, signal),
     stop: (signal?: AbortSignal) => hubRequest<{ job: Job }>('/connectors/qq/stop', {}, signal),
+    logout: (signal?: AbortSignal) => hubRequest<{ job: Job }>('/connectors/qq/logout', {}, signal),
   },
 }
 export function hubFailure(reason: unknown): string {

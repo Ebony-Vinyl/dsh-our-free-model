@@ -46,4 +46,5 @@ export type MonitorView = { engineId: string | null; collectedAt: string; metric
 export type QqStatus = { channel: { id: string; state: string; configured: boolean; errorCode: string | null; reason: string; activeMessages: number; pendingMessages: number;
   realAccount: 'NOT_RUN'; capabilityState: 'experimental'; pairingRequests: { approvalId: string; scene: string; actorFingerprint: string; conversationFingerprint: string; expiresAt: number }[] };
   observed: { inboundRef: string; scene: string; actorFingerprint: string; conversationFingerprint: string; replyDeadline: number; state: string }[] }
+export type QqCredentialsStatus = { configured: boolean; appIdMasked?: string; updatedAt?: string }
 export type StudioProps = { host: Host; navigate(page: LocalStudioPage): void }
