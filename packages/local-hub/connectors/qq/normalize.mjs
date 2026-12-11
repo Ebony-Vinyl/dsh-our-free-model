@@ -48,8 +48,9 @@ export function normalizeDispatch(frame, { instanceId, botId, clock = Date.now, 
   const key = digest([instanceId, scene, conversationId, data.id, String(msgIdx)])
   const event = validateInbound({ channel: instanceId, scene, conversationId, actorId, messageId: data.id,
     parts, replyDeadline: at + REPLY_POLICY[scene].windowMs, rawRef: key,
-    // A GROUP_AT event is addressed to this bot by the authenticated gateway.
-    mentionsSelf: parsed.mentionsSelf || ['GROUP_AT_MESSAGE_CREATE', 'AT_MESSAGE_CREATE'].includes(frame.t),
+    // Explicit other-bot mentions must not be treated as this bot's mention.
+    // Some official payloads omit the own-mention token from an AT event entirely.
+    mentionsSelf: parsed.mentionsSelf || (['GROUP_AT_MESSAGE_CREATE', 'AT_MESSAGE_CREATE'].includes(frame.t) && !parts.some(part => part.type === 'mention')),
     ...(data.guild_id ? { guildId: String(data.guild_id) } : {}),
     ...(data.message_reference?.message_id ? { threadId: String(data.message_reference.message_id) } : {}),
   })

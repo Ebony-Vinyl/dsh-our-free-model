@@ -67,6 +67,16 @@ test('group chatter is ignored, only own mention is stripped, other mentions sta
   assert.equal(normalizeDispatch({ ...frame, t: 'GROUP_MESSAGE_CREATE' }, { instanceId: 'qq-a', botId: 'bot' }), null)
   assert.equal(parseCommand({ ...event, parts: [{ type: 'text', text: '/model ../../file' }] }).verb, 'model')
   assert.equal(parseCommand({ ...event, parts: [{ type: 'text', text: '/exec rm' }] }).verb, 'unknown')
+  const wrongBot = normalizeDispatch({ ...frame, d: { ...frame.d, content: '<@other-bot> hello' } }, { instanceId: 'qq-a', botId: 'bot', clock: () => 1_800_000_000_000 })
+  assert.equal(wrongBot.event.mentionsSelf, false)
+})
+
+test('global and per-chat day boundaries reserve before work; UTC rollover permits a new day only', async t => {
+  const { journal, policy, event, time } = await setup({ allowOpenids: ['c2c-openid-A', 'other'], quotas: { perChatDay: 5, globalDay: 1 } }); t.after(() => journal.close())
+  await policy.reserve(event)
+  await assert.rejects(policy.reserve({ ...event, actorId: 'other', conversationId: 'other' }), { code: 'QUOTA' })
+  time.now += 86_400_000
+  assert.ok((await policy.reserve({ ...event, actorId: 'other', conversationId: 'other' })).sessionId)
 })
 
 test('connector module registers safe management DTOs with B0 and starts no network before explicit owner job', async () => {

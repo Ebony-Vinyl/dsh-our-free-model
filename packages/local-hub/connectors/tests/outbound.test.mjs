@@ -65,11 +65,34 @@ test('private group reply uses the same original group budget and rejects anothe
   const requests = []
   const sender = createSender({ api: { request: async (_, route, body) => { requests.push({ route, body }); return { id: 'ok' } } }, journal, limiter, clock: time.clock })
   await assert.rejects(sender.send(event, { type: 'text', text: 'no', deliveryKey: 'other' }, { privateTarget: 'other-openid' }), { code: 'PERMISSION' })
-  await sender.send(event, { type: 'text', text: 'private', deliveryKey: 'private' }, { privateTarget: event.actorId })
+  await assert.rejects(sender.send(event, { type: 'text', text: 'unlinked', deliveryKey: 'unlinked' }, { privateTarget: event.actorId }), { code: 'PERMISSION' })
+  await sender.send(event, { type: 'text', text: 'private', deliveryKey: 'private' }, { privateTarget: 'explicit-c2c-openid', privateAuthorGrant: { sourceActorId: event.actorId, c2cOpenid: 'explicit-c2c-openid', friendConfirmed: true } })
   for (let i = 0; i < 4; i++) await sender.send(event, { type: 'text', text: 'group', deliveryKey: `group-${i}` })
   await assert.rejects(sender.send(event, { type: 'text', text: 'sixth', deliveryKey: 'sixth' }), { code: 'BUDGET' })
   assert.ok(requests[0].route.startsWith('/v2/users/'))
   assert.deepEqual(requests.map(row => row.body.msg_seq), [1, 2, 3, 4, 5])
+})
+
+test('message scene msg_idx remains distinct for inference dedup but shares msg_seq and original message budget', async t => {
+  const { journal, event, time } = await setup(); t.after(() => journal.close())
+  const otherFrame = c2cFrame(); otherFrame.d.message_scene.ext.msg_idx = '1'
+  const other = normalizeDispatch(otherFrame, { instanceId: 'qq-a', botId: 'bot', clock: time.clock })
+  assert.notEqual(other.key, event.rawRef); await journal.accept(other, 3)
+  const seqs = [], sender = createSender({ api: { request: async (_, _route, body) => { seqs.push(body.msg_seq); return { id: `reply-${body.msg_seq}` } } }, journal, limiter, clock: time.clock })
+  await sender.send(event, { type: 'text', text: 'first idx', deliveryKey: 'a' })
+  await sender.send(other.event, { type: 'text', text: 'second idx', deliveryKey: 'b' })
+  assert.deepEqual(seqs, [1, 2])
+})
+
+test('audit pending, rejection and permission cannot become delivered receipts or retry loops', async t => {
+  const { journal, event, time } = await setup(); t.after(() => journal.close())
+  let count = 0
+  const api = { request: async () => { count++; if (count === 1) return { message_audit: { audit_id: 'opaque-audit' } }; throw new ConnectorError('PERMISSION') } }
+  const sender = createSender({ api, journal, limiter, clock: time.clock })
+  const pending = await sender.send(event, { type: 'text', text: 'pending', deliveryKey: 'pending' })
+  assert.equal(pending.state, 'audit-pending'); assert.equal(pending.messageId, undefined)
+  await assert.rejects(sender.send(event, { type: 'text', text: 'permission', deliveryKey: 'permission' }), { code: 'PERMISSION' })
+  assert.equal(count, 2)
 })
 
 test('C2C stream reuses id and msg_seq, increments index and finalizes; 40007 is never success', async t => {

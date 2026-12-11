@@ -35,7 +35,8 @@ export function createPolicy({ journal, config, clock = Date.now, onRevoke = () 
       const code = randomBytes(5).toString('hex').slice(0, 8).toUpperCase(), salt = randomBytes(16).toString('hex')
       await journal.transact(next => {
         const state = initialize(next)
-        for (const [key, row] of Object.entries(state.challenges)) if (row.expiresAt <= clock()) delete state.challenges[key]
+        for (const domain of ['challenges', 'pending']) for (const [key, row] of Object.entries(state[domain])) if (row.expiresAt <= clock()) delete state[domain][key]
+        if (Object.keys(state.challenges).length >= 128) reject('BUSY')
         state.challenges[chatKey(event)] = { verifier: digest(`${salt}:${code}`), salt, event: { ...event, parts: [] }, expiresAt: clock() + 300_000 }
         return null
       })
@@ -44,6 +45,8 @@ export function createPolicy({ journal, config, clock = Date.now, onRevoke = () 
     async redeem(event, code) {
       return journal.transact(next => {
         const state = initialize(next), key = chatKey(event), attempt = state.pairAttempts[key] ?? { count: 0, resetAt: clock() + 300_000 }
+        for (const [old, value] of Object.entries(state.pairAttempts)) if (value.resetAt <= clock()) delete state.pairAttempts[old]
+        if (Object.keys(state.pairAttempts).length >= 512 && !state.pairAttempts[key]) return { accepted: false }
         if (attempt.resetAt <= clock()) { attempt.count = 0; attempt.resetAt = clock() + 300_000 }
         attempt.count++; state.pairAttempts[key] = attempt
         const challenge = state.challenges[key]
@@ -52,6 +55,7 @@ export function createPolicy({ journal, config, clock = Date.now, onRevoke = () 
         const actual = Buffer.from(digest(`${challenge.salt}:${code}`), 'hex'), expected = Buffer.from(challenge.verifier, 'hex')
         if (!timingSafeEqual(actual, expected)) return { accepted: false }
         delete state.challenges[key]
+        if (Object.keys(state.pending).length >= 128) return { accepted: false }
         state.pending[key] = { event: challenge.event, expiresAt: clock() + 300_000 }
         return { accepted: true, approvalId: key }
       })
@@ -60,7 +64,9 @@ export function createPolicy({ journal, config, clock = Date.now, onRevoke = () 
       return journal.transact(next => {
         const state = initialize(next), pending = state.pending[approvalId]
         if (!pending || pending.expiresAt <= clock()) reject('PAIRING_INVALID')
+        if (Object.keys(state.grants).length >= 256) reject('BUSY')
         state.grants[approvalId] = { event: pending.event, approvedAt: clock() }
+        delete state.optout[digest([pending.event.scene, pending.event.conversationId])]
         delete state.pending[approvalId]
         return { approved: true, approvalId }
       })
@@ -98,6 +104,7 @@ export function createPolicy({ journal, config, clock = Date.now, onRevoke = () 
         if (chat.count >= limits.perChatDay || global.count >= limits.globalDay || chat.images + images > limits.imageDay || chat.voiceSeconds + voiceSeconds > limits.voiceSecondsDay) reject('QUOTA')
         chat.count++; chat.images += images; chat.voiceSeconds += voiceSeconds; global.count++
         state.quotas[key] = chat; state.quotas.global = global
+        if (!state.sessions[key] && Object.keys(state.sessions).length >= 1024) reject('BUSY')
         state.sessions[key] ??= { modelId: config.defaultModelId, voiceProfileId: 'off' }
         return { sessionId: key, ...state.sessions[key] }
       })
@@ -108,6 +115,7 @@ export function createPolicy({ journal, config, clock = Date.now, onRevoke = () 
       if ((modelId !== undefined && !config.approvedModelIds.includes(modelId)) || (voiceProfileId !== undefined && !['off', ...config.voiceProfileIds].includes(voiceProfileId))) reject('PERMISSION')
       return journal.transact(next => {
         const state = initialize(next), key = scope(event)
+        if (!state.sessions[key] && Object.keys(state.sessions).length >= 1024) reject('BUSY')
         state.sessions[key] ??= { modelId: config.defaultModelId, voiceProfileId: 'off' }
         if (modelId !== undefined) state.sessions[key].modelId = modelId
         if (voiceProfileId !== undefined) state.sessions[key].voiceProfileId = voiceProfileId
@@ -117,7 +125,6 @@ export function createPolicy({ journal, config, clock = Date.now, onRevoke = () 
     async reset(event) {
       if (!allowed(event)) reject('UNPAIRED')
       await journal.transact(next => { const state = initialize(next); delete state.sessions[scope(event)]; return null })
-      onRevoke(chatKey(event))
       return scope(event) // Quota and abuse counters deliberately survive /reset.
     },
     async command(event, command) {
@@ -134,7 +141,7 @@ export function createPolicy({ journal, config, clock = Date.now, onRevoke = () 
         return `Voice: ${this.session(event).voiceProfileId}. Approved: off, ${config.voiceProfileIds.join(', ')}`
       }
       if (command.verb === 'reset') { const sessionId = await this.reset(event); return { resetSessionId: sessionId, text: 'Local conversation reset. QQ copies are retained by QQ.' } }
-      if (command.verb === 'stop') { onRevoke(chatKey(event)); return 'Cancellation requested for this conversation.' }
+      if (command.verb === 'stop') return 'Cancellation requested for this conversation.'
       reject('UNSUPPORTED')
     },
     approveConfigured: configured,
@@ -145,8 +152,9 @@ export function validateConfig(input) {
   const list = (value, cap = 256) => Array.isArray(value) && value.length <= cap && value.every(idString)
   if (!input || !idString(input.id) || !/^[a-zA-Z0-9._-]{1,100}$/.test(input.id) || !idString(input.credentialRef) || !list(input.approvedModelIds) || !input.approvedModelIds.includes(input.defaultModelId)) reject('INVALID_INPUT')
   for (const key of ['approvedModelIds', 'voiceProfileIds']) if ((input[key] ?? []).some(value => !/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,159}$/.test(value) || value.includes('..'))) reject('INVALID_INPUT')
-  for (const key of ['allowOpenids', 'allowGroupOpenids', 'allowGroupMembers', 'voiceProfileIds', 'mediaHosts', 'uploadHosts']) if (input[key] !== undefined && !list(input[key])) reject('INVALID_INPUT')
-  for (const key of ['groupAllMessages', 'guildDm', 'streaming', 'elevatedGroupReplies']) if (input[key] !== undefined && typeof input[key] !== 'boolean') reject('INVALID_INPUT')
+  for (const key of ['allowOpenids', 'allowGroupOpenids', 'allowGroupMembers', 'voiceProfileIds', 'mediaHosts', 'uploadHosts', 'elevatedGroupOpenids']) if (input[key] !== undefined && !list(input[key])) reject('INVALID_INPUT')
+  if ((input.elevatedGroupOpenids ?? []).some(group => !(input.allowGroupOpenids ?? []).includes(group))) reject('INVALID_INPUT')
+  for (const key of ['groupAllMessages', 'guildDm', 'streaming']) if (input[key] !== undefined && typeof input[key] !== 'boolean') reject('INVALID_INPUT')
   const quotas = { ...DEFAULT_POLICY, ...input.quotas }
   for (const [key, cap] of Object.entries({ perChatDay: 10000, globalDay: 50000, imageDay: 1000, voiceSecondsDay: 86400, maxActive: 4, maxPending: 100 })) if (!Number.isSafeInteger(quotas[key]) || quotas[key] < 1 || quotas[key] > cap) reject('INVALID_INPUT')
   if (quotas.requireMention !== true) reject('INVALID_INPUT')
@@ -154,5 +162,5 @@ export function validateConfig(input) {
   return { id: input.id, credentialRef: input.credentialRef, defaultModelId: input.defaultModelId, approvedModelIds: [...input.approvedModelIds], voiceProfileIds: input.voiceProfileIds ?? [],
     allowOpenids: input.allowOpenids ?? [], allowGroupOpenids: input.allowGroupOpenids ?? [], allowGroupMembers: input.allowGroupMembers ?? [],
     mediaHosts: input.mediaHosts ?? [], uploadHosts: input.uploadHosts ?? [], groupAllMessages: input.groupAllMessages ?? false, guildDm: input.guildDm ?? false,
-    streaming: input.streaming ?? false, elevatedGroupReplies: input.elevatedGroupReplies ?? false, quotas }
+    streaming: input.streaming ?? false, elevatedGroupOpenids: input.elevatedGroupOpenids ?? [], quotas }
 }

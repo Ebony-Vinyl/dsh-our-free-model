@@ -30,6 +30,7 @@ export function createGateway({ api, tokens, journal, onDispatch, onReady = () =
   function fatal(error) {
     if (stopped) return
     stopped = true
+    signal?.removeEventListener('abort', abort)
     timers.clear(reconnectTimer); detach()
     setStatus('error', error.code)
     if (!resolved) { resolved = true; rejectStart(error) }
@@ -94,10 +95,11 @@ export function createGateway({ api, tokens, journal, onDispatch, onReady = () =
     if (!Number.isSafeInteger(frame.s) || frame.s < 0) reject('GATEWAY_PROTOCOL')
     if (frame.t === 'READY') {
       if (!idString(frame.d?.session_id) || !idString(frame.d?.user?.id)) reject('GATEWAY_PROTOCOL')
-      await journal.cursor(frame.s, frame.d.session_id)
+      await journal.cursor(frame.s, frame.d.session_id, frame.d.user.id)
       await onReady({ botId: frame.d.user.id })
     } else if (frame.t === 'RESUMED') await journal.cursor(frame.s)
     else {
+      if (frame.s < (journal.read().session.seq ?? 0)) return
       // onDispatch must commit the event AND its sequence atomically, even for ignored events.
       await onDispatch(frame)
       return

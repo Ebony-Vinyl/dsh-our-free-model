@@ -30,16 +30,17 @@ export function createSender({ api, journal, limiter, media, clock = Date.now, t
       return api.request('POST', sceneRoute(event, suffix, privateTarget), body, { signal })
     }, { clock, timers, signal, deadline: event.replyDeadline, onRetry: onDegraded })
   }
-  async function send(event, message, { signal, retryUnknown = false, elevatedGroup = false, privateTarget = null, useEventId = false } = {}) {
+  async function send(event, message, { signal, retryUnknown = false, elevatedGroup = false, privateTarget = null, privateAuthorGrant = null, useEventId = false } = {}) {
     if (!allowed(event)) reject('PERMISSION')
     if (!['text', 'markdown', 'image', 'voice', 'video', 'file'].includes(message.type)) reject('INVALID_INPUT')
     if (message.type === 'text' || message.type === 'markdown') {
       if (typeof message.text !== 'string' || !message.text || message.text.length > 16000) reject('INVALID_INPUT')
     } else media?.validate?.(message)
     const fingerprint = digest([message.type, message.text ?? '', message.bytes ? digest(Buffer.from(message.bytes)) : '', message.mime ?? '', privateTarget, useEventId])
-    const row = await journal.reserveSend(event, { deliveryKey: message.deliveryKey, fingerprint, elevatedGroup, privateTarget })
+    const row = await journal.reserveSend(event, { deliveryKey: message.deliveryKey, fingerprint, elevatedGroup, privateTarget, privateAuthorGrant })
     if (['accepted', 'audit-pending'].includes(row.state)) return row.receipt
     if (row.state === 'failed') reject('REJECTED')
+    if (row.state === 'sending' && !flights.has(row.key)) reject('DELIVERY_UNKNOWN')
     if (row.state === 'unknown' && !retryUnknown) reject('DELIVERY_UNKNOWN')
     if (flights.has(row.key)) return flights.get(row.key)
     const operation = (async () => {
@@ -80,7 +81,7 @@ export function createSender({ api, journal, limiter, media, clock = Date.now, t
       await journal.updateSend(row.key, 'sending')
       for await (const text of chunks) {
         if (typeof text !== 'string') reject('INVALID_INPUT')
-        total += text.length
+        total = mode === 'replace' ? text.length : total + text.length
         if (total > 16000 || index >= 100) reject('MEDIA_SIZE')
         const safe = format === 'markdown' ? escapeMarkdown(text) : escapeControl(text)
         if (mode === 'replace' && !safe.startsWith(previous)) reject('STREAM_PREFIX')

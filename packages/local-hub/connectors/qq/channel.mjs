@@ -1,10 +1,10 @@
-import { ConnectorError, ERROR_REASONS, reject } from '../contracts.mjs'
+import { ERROR_REASONS, reject } from '../contracts.mjs'
 import { chatOnly } from '../model.mjs'
 import { createTokenManager, createQqApi } from './api.mjs'
 import { createGateway } from './gateway.mjs'
 import { createJournal, privatePersistence } from './journal.mjs'
 import { createLimiter } from './limiter.mjs'
-import { createMediaFetcher, createMediaUploader } from './media.mjs'
+import { createMediaFetcher, createMediaUploader, pinnedHttps } from './media.mjs'
 import { normalizeDispatch, DIRECT_MESSAGE_INTENT, MINIMAL_INTENTS } from './normalize.mjs'
 import { createSender } from './outbound.mjs'
 import { createPolicy, parseCommand, validateConfig } from './policy.mjs'
@@ -14,7 +14,7 @@ import { audit, digest, safeError } from './util.mjs'
 export function createQqChannel(ctx, ports = {}) {
   const clock = ctx.clock ?? Date.now, active = new Map(), idleWaiters = new Set()
   let config = null, journal = null, policy = null, gateway = null, tokens = null, sender = null, mediaFetcher = null
-  let controller = null, botId = null, closed = false, pumping = false, activeCount = 0
+  let controller = null, botId = null, closed = false, pumping = false, activeCount = 0, pumpTask = null, starting = false
   let health = { state: 'stopped', errorCode: null, reason: 'QQ channel is stopped.', reconnectAttempts: 0 }
   const id = ports.id ?? 'qq-official'
   function status() {
@@ -42,7 +42,7 @@ export function createQqChannel(ctx, ports = {}) {
       } else if (part.type === 'voice') {
         if (!ports.asrPort?.transcribe) reject('MEDIA_UNAVAILABLE')
         const media = await mediaFetcher.download(part, { event, signal })
-        const transcript = await ports.asrPort.transcribe({ ...media, signal, hint: part.referenceTranscript ?? '' })
+        const transcript = await ports.asrPort.transcribe({ ...media, signal, hint: part.referenceTranscript ?? '' }).catch(() => { reject('MEDIA_UNAVAILABLE') })
         if (typeof transcript?.text !== 'string' || transcript.text.length > 16000) reject('MEDIA_UNAVAILABLE')
         result.push({ type: 'text', text: transcript.text })
       } else if (part.type === 'file') reject('UNSUPPORTED')
@@ -53,7 +53,7 @@ export function createQqChannel(ctx, ports = {}) {
   }
   async function processRow(row, entry, jobSignal) {
     const event = row.event, signal = jobSignal ? AbortSignal.any([entry.controller.signal, jobSignal]) : entry.controller.signal
-    const send = (text, key = 'answer') => sender.send(event, { type: 'text', text, deliveryKey: key }, { signal, elevatedGroup: config.elevatedGroupReplies })
+    const send = (text, key = 'answer') => sender.send(event, { type: 'text', text, deliveryKey: key }, { signal, elevatedGroup: config.elevatedGroupOpenids.includes(event.conversationId) })
     let textSent = false
     try {
       signal.throwIfAborted()
@@ -64,8 +64,9 @@ export function createQqChannel(ctx, ports = {}) {
         await journal.finish(row.key); return
       }
       const session = await policy.reserve(event)
-      if (session.ignored) { await journal.finish(row.key); return }
+        if (session.ignored) { await journal.finish(row.key); return }
       if (command) {
+        if (command.verb === 'reset' && !ports.modelPort?.reset) reject('MODEL_UNAVAILABLE')
         const result = await policy.command(event, command)
         if (result?.resetSessionId) await ports.modelPort?.reset?.(result.resetSessionId)
         signal.throwIfAborted()
@@ -73,7 +74,7 @@ export function createQqChannel(ctx, ports = {}) {
       } else {
         const parts = await prepareParts(event, signal)
         const stream = chatOnly(ports.modelPort, { modelId: session.modelId, sessionId: session.sessionId, parts, signal })
-        if (config.streaming) {
+        if (config.streaming && event.scene === 'c2c') {
           await sender.stream(event, stream, { deliveryKey: 'answer-stream', signal })
           textSent = true
         } else {
@@ -84,9 +85,9 @@ export function createQqChannel(ctx, ports = {}) {
           if (session.voiceProfileId !== 'off') {
             if (!ports.ttsPort?.synthesize) reject('MEDIA_UNAVAILABLE')
             const sentence = answer.match(/^[\s\S]{1,300}?[。！？.!?](?:\s|$)/u)?.[0] ?? answer.slice(0, 300)
-            const voice = await ports.ttsPort.synthesize({ text: sentence, profileId: session.voiceProfileId, signal, maxDurationSeconds: 30 })
+            const voice = await ports.ttsPort.synthesize({ text: sentence, profileId: session.voiceProfileId, signal, maxDurationSeconds: 30 }).catch(() => { reject('MEDIA_UNAVAILABLE') })
             signal.throwIfAborted()
-            await sender.send(event, { type: 'voice', bytes: voice.bytes, mime: voice.mime, deliveryKey: 'voice' }, { signal })
+            await sender.send(event, { type: 'voice', bytes: voice.bytes, mime: voice.mime, maxDurationSeconds: 30, deliveryKey: 'voice' }, { signal })
           }
         }
       }
@@ -101,6 +102,7 @@ export function createQqChannel(ctx, ports = {}) {
         await send(ERROR_REASONS[error.code], 'failure-notice').catch(() => {})
       }
       audit(ctx.logger, { instance: id, scene: event.scene, eventHash: row.key, outcome: 'failed', errorCode: error.code })
+      throw error
     }
   }
   async function pump() {
@@ -116,54 +118,83 @@ export function createQqChannel(ctx, ports = {}) {
         if (!claimed || controller.signal.aborted) break
         const local = new AbortController(), shutdown = controller.signal
         const onAbort = () => local.abort(); shutdown.addEventListener('abort', onAbort, { once: true })
-        const entry = { controller: local, event: row.event, chatId, promise: null }
+        const entry = { controller: local, event: row.event, chatId, promise: null, jobId: null, finished: false }
         active.set(key, entry); activeCount++
         const done = async () => {
+          if (entry.finished) return
+          entry.finished = true
           active.delete(key); activeCount--; shutdown.removeEventListener('abort', onAbort)
           if (!activeCount) for (const resolve of idleWaiters) resolve()
-          void pump()
+          schedulePump()
         }
         if (ctx.jobs?.run) {
           try {
-            ctx.jobs.run({ kind: 'connectors.qq.reply', phase: 'reply' }, async job => {
+            const queuedJob = ctx.jobs.run({ kind: 'connectors.qq.reply', phase: 'reply' }, async job => {
               try { await processRow(claimed, entry, job.signal); return { channelId: id, eventHash: key } }
+              catch (error) { throw Object.assign(new Error('LH_OPERATION_FAILED'), { code: 'LH_OPERATION_FAILED' }) }
               finally { await done() }
             })
+            entry.jobId = queuedJob.id
+            entry.promise = ctx.jobs.wait(queuedJob.id).catch(() => {}).finally(done)
           } catch (error) { await journal.finish(key, { errorCode: 'BUSY' }); await done(); degraded(error) }
-        } else entry.promise = processRow(claimed, entry).finally(done)
+        } else entry.promise = processRow(claimed, entry).catch(() => {}).finally(done)
       }
     } finally { pumping = false }
   }
+  function schedulePump() {
+    if (pumping || pumpTask || controller?.signal.aborted) return
+    pumpTask = pump().catch(degraded).finally(() => {
+      pumpTask = null
+      if (controller?.signal.aborted || !journal || activeCount >= config.quotas.maxActive) return
+      const busy = new Set([...active.values()].map(entry => entry.chatId))
+      if (Object.values(journal.read().inbox).some(row => row.state === 'pending' && !busy.has(digest(JSON.stringify([row.event.channel, row.event.scene, row.event.conversationId, row.event.actorId]))))) schedulePump()
+    })
+  }
   async function start(input, { signal } = {}) {
     if (closed) reject('CLOSED')
+    if (starting) reject('BUSY')
+    starting = true
+    try { return await startRun(input, { signal }) } finally { starting = false }
+  }
+  async function startRun(input, { signal } = {}) {
     await stop()
     if (journal) { await journal.close(); journal = null }
     config = validateConfig({ ...input, id })
     const fetchPort = ports.fetch ?? ctx.network?.fetch?.bind(ctx.network)
     const secrets = ports.secrets
-    if (!fetchPort || !secrets?.withCredential || !ports.modelPort?.chat) { setStatus('error', 'NOT_READY'); reject('NOT_READY') }
+    if (!fetchPort || !secrets?.withCredential || !ports.modelPort?.chat || (ctx.jobs && ['run', 'wait', 'cancel'].some(key => typeof ctx.jobs[key] !== 'function'))) { setStatus('error', 'NOT_READY'); reject('NOT_READY') }
     controller = new AbortController()
     const runSignal = signal || ctx.signal ? AbortSignal.any([controller.signal, ...[signal, ctx.signal].filter(Boolean)]) : controller.signal
     runSignal.addEventListener('abort', () => { if (!controller.signal.aborted) controller.abort(); void gateway?.stop() }, { once: true })
     setStatus('connecting')
     try {
       journal = await createJournal({ persistence: ports.persistence ?? await privatePersistence({ dataDir: ctx.dataDir, instanceId: id, secrets }), clock })
+      runSignal.throwIfAborted()
+      botId = journal.read().session.botId
+      if (journal.read().session.id && !botId) await journal.cursor(null, null)
       policy = createPolicy({ journal, config, clock, onRevoke: revoke })
       tokens = createTokenManager({ secrets, credentialRef: config.credentialRef, fetch: fetchPort, signal: runSignal, clock, timers: ports.timers, random: ports.random,
-        origin: ports.apiOrigin, onError: error => { degraded(error); if (['AUTH_INVALID', 'BOT_UNAVAILABLE'].includes(error.code)) { controller.abort(); void gateway?.stop() } } })
+        origin: ports.apiOrigin, onError: error => {
+          degraded(error)
+          if (['AUTH_INVALID', 'BOT_UNAVAILABLE'].includes(error.code)) void stop().then(() => setStatus('error', error.code))
+        } })
       const api = createQqApi({ fetch: fetchPort, tokens, signal: runSignal, clock, origin: ports.apiOrigin })
       const limiter = createLimiter({ clock, timers: ports.timers })
-      const uploader = createMediaUploader({ api, journal, limiter, botId: () => botId, clock, timers: ports.timers, requestPinned: ports.requestPinned, approvedUploadHosts: config.uploadHosts })
-      mediaFetcher = createMediaFetcher({ approvedHosts: config.mediaHosts, requestPinned: ports.requestPinned })
+      const requestPinned = ports.requestPinned ?? (ctx.network?.allowPinnedMedia === true ? pinnedHttps : null)
+      const uploader = createMediaUploader({ api, journal, limiter, botId: () => botId, clock, timers: ports.timers, requestPinned, approvedUploadHosts: config.uploadHosts })
+      mediaFetcher = createMediaFetcher({ approvedHosts: config.mediaHosts, requestPinned })
       sender = createSender({ api, journal, limiter, media: uploader, clock, timers: ports.timers, allowed, onDegraded: degraded })
       gateway = createGateway({ api, tokens, journal, signal: runSignal, clock, timers: ports.timers, random: ports.random,
         ...(ports.openWebSocket ? { openWebSocket: ports.openWebSocket } : {}), ...(ports.validateGatewayUrl ? { validateUrl: ports.validateGatewayUrl } : {}),
         intents: MINIMAL_INTENTS | (config.guildDm ? DIRECT_MESSAGE_INTENT : 0),
-        onStatus: value => setStatus(value.state, value.errorCode, value.reconnectAttempts),
-        onReady: async ready => { botId = ready.botId; void pump() },
+        onStatus: value => {
+          setStatus(value.state, value.errorCode, value.reconnectAttempts)
+          if (value.state === 'error') { controller.abort(); tokens?.close() }
+        },
+        onReady: async ready => { botId = ready.botId; schedulePump() },
         onDispatch: async frame => {
           const data = frame.d
-          const optScene = frame.t === 'C2C_MSG_REJECT' ? 'c2c' : frame.t === 'GROUP_MSG_REJECT' ? 'group' : null
+          const optScene = ['C2C_MSG_REJECT', 'FRIEND_DEL'].includes(frame.t) ? 'c2c' : ['GROUP_MSG_REJECT', 'GROUP_DEL_ROBOT'].includes(frame.t) ? 'group' : null
           if (optScene) {
             const target = optScene === 'c2c' ? data?.openid ?? data?.user_openid : data?.group_openid
             if (typeof target === 'string') await policy.optOut(optScene, target)
@@ -171,10 +202,15 @@ export function createQqChannel(ctx, ports = {}) {
           }
           const normalized = normalizeDispatch(frame, { instanceId: id, botId, clock, groupAllMessages: config.groupAllMessages, guildDm: config.guildDm })
           if (!normalized) { await journal.cursor(frame.s); return }
+          if (['group', 'guild-channel'].includes(normalized.event.scene) && !normalized.event.mentionsSelf) { await journal.cursor(frame.s); return }
           const pending = Object.values(journal.read().inbox).filter(row => row.state === 'pending').length
           if (pending >= config.quotas.maxPending && !journal.read().inbox[normalized.key]) reject('INBOX_FULL')
           const accepted = await journal.accept(normalized, frame.s)
-          if (!accepted.duplicate) void pump()
+          if (!accepted.duplicate) {
+            const command = parseCommand(normalized.event)
+            if (policy.allowed(normalized.event) && ['stop', 'reset'].includes(command?.verb)) revoke(digest(JSON.stringify([normalized.event.channel, normalized.event.scene, normalized.event.conversationId, normalized.event.actorId])))
+            schedulePump()
+          }
         },
       })
       await gateway.start()
@@ -188,8 +224,9 @@ export function createQqChannel(ctx, ports = {}) {
   }
   async function stop() {
     controller?.abort()
-    for (const entry of active.values()) entry.controller.abort()
+    for (const entry of active.values()) { entry.controller.abort(); if (entry.jobId) ctx.jobs?.cancel(entry.jobId) }
     await gateway?.stop(); gateway = null; tokens?.close(); tokens = null
+    await pumpTask
     if (activeCount) await new Promise(resolve => { idleWaiters.add(resolve) }).finally(() => idleWaiters.clear())
     setStatus('stopped')
   }
@@ -211,7 +248,7 @@ export function createQqChannel(ctx, ports = {}) {
     async logout() {
       await stop()
       if (journal) {
-        await journal.transact(next => { next.inbox = {}; next.outbox = {}; next.policy = {}; next.media = {}; next.session = { id: null, seq: null }; return null })
+        await journal.transact(next => { next.inbox = {}; next.outbox = {}; next.policy = {}; next.media = {}; next.session = { id: null, seq: null, botId: null }; return null })
         await journal.close(); journal = null
       }
       if (config) await ports.secrets?.remove?.(config.credentialRef)

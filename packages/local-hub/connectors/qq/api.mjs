@@ -5,11 +5,12 @@ export const QQ_API_ORIGIN = 'https://api.bot.qq.com'
 export function platformError(response, body, clock) {
   const code = Number(body?.err_code ?? body?.code ?? 0)
   if (response.status >= 200 && response.status < 300 && code === 0) return null
+  if (response.status >= 200 && response.status < 300 && (body?.message_audit?.audit_id || body?.data?.message_audit?.audit_id)) return null
   const detail = { status: response.status, platformCode: code || null, retryAfterMs: retryAfter(response, clock) }
   if (code === 100016) return new ConnectorError('AUTH_INVALID', detail)
   if (code === 100007) return new ConnectorError('BOT_UNAVAILABLE', detail)
   if (response.status === 429 || [100001, 50002].includes(code)) return new ConnectorError('RATE_LIMITED', detail)
-  if (response.status === 401) return new ConnectorError('AUTH_FAILED', detail)
+  if (response.status === 401 || code === 11244) return new ConnectorError('AUTH_FAILED', detail)
   if (response.status === 403) return new ConnectorError('PERMISSION', detail)
   if (code === 40007) return new ConnectorError('STREAM_PREFIX', detail)
   if ([304103, 40034005, 40034026].includes(code)) return new ConnectorError('DEADLINE', detail)

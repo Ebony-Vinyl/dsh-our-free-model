@@ -1,7 +1,7 @@
 import { LocalHubError } from '../../contracts.mjs'
 import { ConnectorError, reject } from '../contracts.mjs'
 
-export const QQ_START_KEYS = Object.freeze(['credentialRef', 'defaultModelId', 'approvedModelIds', 'voiceProfileIds', 'allowOpenids', 'allowGroupOpenids', 'allowGroupMembers', 'groupAllMessages', 'guildDm', 'streaming', 'elevatedGroupReplies', 'mediaHosts', 'uploadHosts', 'quotas'])
+export const QQ_START_KEYS = Object.freeze(['credentialRef', 'defaultModelId', 'approvedModelIds', 'voiceProfileIds', 'allowOpenids', 'allowGroupOpenids', 'allowGroupMembers', 'groupAllMessages', 'guildDm', 'streaming', 'elevatedGroupOpenids', 'mediaHosts', 'uploadHosts', 'quotas'])
 function mapError(error) {
   if (error instanceof LocalHubError) throw error
   const code = error instanceof ConnectorError ? error.code : 'NOT_READY'

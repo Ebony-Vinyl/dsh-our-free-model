@@ -5,12 +5,14 @@ import { boundary, managerLock, plain, protectDirectory, writeAtomic } from '../
 import { REPLY_POLICY, reject } from '../contracts.mjs'
 import { digest } from './util.mjs'
 
-export const emptyState = () => ({ version: 1, session: { id: null, seq: null }, inbox: {}, outbox: {}, policy: {}, media: {} })
+export const emptyState = () => ({ version: 1, session: { id: null, seq: null, botId: null }, inbox: {}, outbox: {}, policy: {}, media: {} })
 /** Serialized copy-on-write: failed persistence never advances RAM or the gateway cursor. */
 export async function createJournal({ persistence, clock = Date.now, maxInbox = 512, maxOutbox = 4096 }) {
   if (!persistence?.read || !persistence?.write) reject('NOT_READY')
-  let state = await persistence.read() ?? emptyState(), tail = Promise.resolve(), closed = false
-  if (state.version !== 1 || !state.inbox || !state.outbox || !state.session) reject('STORAGE')
+  let state
+  try { state = await persistence.read() ?? emptyState() } catch (error) { await persistence.close?.(); throw error }
+  let tail = Promise.resolve(), closed = false
+  if (state.version !== 1 || !state.inbox || !state.outbox || !state.session) { await persistence.close?.(); reject('STORAGE') }
   const transact = fn => {
     const task = tail.then(async () => {
       if (closed) reject('CLOSED')
@@ -28,20 +30,21 @@ export async function createJournal({ persistence, clock = Date.now, maxInbox = 
     for (const [key, row] of Object.entries(next.inbox)) if (row.retainUntil < clock() && !['pending', 'processing'].includes(row.state)) delete next.inbox[key]
     for (const [key, row] of Object.entries(next.outbox)) if (row.retainUntil < clock()) delete next.outbox[key]
   }
-  await transact(next => {
+  try { await transact(next => {
     for (const row of Object.values(next.inbox)) if (row.state === 'processing') { row.state = 'interrupted'; row.errorCode = 'INTERRUPTED' }
     for (const row of Object.values(next.outbox)) if (row.state === 'sending') row.state = 'unknown'
     prune(next)
     return null
-  })
+  }) } catch (error) { await persistence.close?.(); throw error }
   return {
     transact,
     read: () => structuredClone(state),
-    async cursor(seq, sessionId) {
+    async cursor(seq, sessionId, botId) {
       return transact(next => {
         if (seq !== undefined && seq !== null && (!Number.isSafeInteger(seq) || seq < 0)) reject('GATEWAY_PROTOCOL')
-        if (seq !== undefined) next.session.seq = seq
+        if (seq !== undefined) next.session.seq = sessionId !== undefined || seq === null ? seq : Math.max(next.session.seq ?? 0, seq)
         if (sessionId !== undefined) next.session.id = sessionId
+        if (botId !== undefined) next.session.botId = botId
         return next.session
       })
     },
@@ -64,22 +67,28 @@ export async function createJournal({ persistence, clock = Date.now, maxInbox = 
         return null
       })
     },
-    reserveSend(event, { deliveryKey, fingerprint, elevatedGroup = false, privateTarget = null }) {
+    reserveSend(event, { deliveryKey, fingerprint, elevatedGroup = false, privateTarget = null, privateAuthorGrant = null }) {
       if (typeof deliveryKey !== 'string' || !deliveryKey || deliveryKey.length > 200) reject('INVALID_INPUT')
       return transact(next => {
         prune(next)
         const row = next.inbox[event.rawRef], key = digest([event.rawRef, deliveryKey])
         if (!row || row.event.channel !== event.channel) reject('INVALID_INPUT')
+        if (['scene', 'conversationId', 'actorId', 'messageId', 'replyDeadline'].some(field => row.event[field] !== event[field])) reject('INVALID_INPUT')
         const prior = next.outbox[key]
         if (prior) { if (prior.fingerprint !== fingerprint) reject('INVALID_INPUT'); return prior }
         if (row.event.replyDeadline <= clock()) reject('DEADLINE')
         const policy = REPLY_POLICY[row.event.scene]
         const cap = row.event.scene === 'group' && elevatedGroup ? policy.elevatedSends : policy.sends
-        if (row.sends >= cap) reject('BUDGET')
-        if (privateTarget && (row.event.scene !== 'group' || privateTarget !== row.event.actorId)) reject('PERMISSION')
+        const siblings = Object.values(next.inbox).filter(item => item.event.channel === row.event.channel && item.event.scene === row.event.scene
+          && item.event.conversationId === row.event.conversationId && item.reply.msgId === row.reply.msgId)
+        const used = siblings.reduce((total, item) => total + item.sends, 0)
+        if (used >= cap) reject('BUDGET')
+        // A group member_openid is never inferred to be a C2C user_openid.
+        if (privateTarget && (row.event.scene !== 'group' || privateAuthorGrant?.sourceActorId !== row.event.actorId
+          || privateAuthorGrant?.c2cOpenid !== privateTarget || privateAuthorGrant?.friendConfirmed !== true)) reject('PERMISSION')
         if (Object.keys(next.outbox).length >= maxOutbox) reject('INBOX_FULL')
         row.sends++
-        const send = { key, inboundKey: event.rawRef, fingerprint, seq: row.sends, state: 'reserved', retainUntil: row.retainUntil,
+        const send = { key, inboundKey: event.rawRef, fingerprint, seq: used + 1, state: 'reserved', retainUntil: row.retainUntil,
           reply: row.reply, event: { ...row.event, parts: [] }, privateTarget, receipt: null }
         next.outbox[key] = send
         return send
@@ -100,12 +109,17 @@ export async function privatePersistence({ dataDir, instanceId, secrets, protect
   const file = await boundary(directory, 'qq-state.json')
   const aad = Buffer.from(`ofm.local-hub.qq.state.v1:${instanceId}`)
   async function withKey(fn) {
+    let leased = false
     try {
       return await secrets.withStateKey(instanceId, async key => {
         if (!(key instanceof Uint8Array) || key.byteLength !== 32) reject('STORAGE_LOCKED')
+        leased = true
         return fn(key)
       })
-    } catch { reject('STORAGE_LOCKED') }
+    } catch (error) {
+      if (error?.code === 'STORAGE_LOCKED' || error?.code === 'STORAGE' || error?.code === 'INBOX_FULL') throw error
+      reject(leased ? 'STORAGE' : 'STORAGE_LOCKED')
+    }
   }
   return {
     async read() {

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import https from 'node:https'
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
+import { inflateSync } from 'node:zlib'
 import { ConnectorError, reject } from '../contracts.mjs'
 import { boundedRetry } from './api.mjs'
 import { sceneRoute } from './outbound.mjs'
@@ -9,6 +10,32 @@ import { digest } from './util.mjs'
 
 const MB = 1024 * 1024
 export const MEDIA_LIMITS = Object.freeze({ image: 8 * MB, voice: 4 * MB, video: 20 * MB, file: 8 * MB, pixels: 20_000_000, durationSeconds: 120, memoryBytes: 32 * MB })
+function crc32(bytes) {
+  let crc = 0xffffffff
+  for (const byte of bytes) { crc ^= byte; for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0) }
+  return (crc ^ 0xffffffff) >>> 0
+}
+export function validatePng(data, width, height) {
+  const compressed = [], header = data.subarray(16, 29)
+  const depth = header[8], color = header[9], channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[color]
+  if (![1, 2, 4, 8, 16].includes(depth) || !channels || header[10] || header[11] || header[12]) reject('MEDIA_FORMAT')
+  // Bound decompression independently of the compressed byte/pixel cap.
+  const rowBytes = Math.ceil(width * channels * depth / 8), expected = (rowBytes + 1) * height
+  if (expected > 64 * MB) reject('MEDIA_SIZE')
+  let offset = 8, ended = false, chunks = 0
+  while (offset + 12 <= data.length) {
+    const size = data.readUInt32BE(offset), kind = data.toString('ascii', offset + 4, offset + 8)
+    if (++chunks > 256 || offset + 12 + size > data.length || crc32(data.subarray(offset + 4, offset + 8 + size)) !== data.readUInt32BE(offset + 8 + size)) reject('MEDIA_FORMAT')
+    if (kind === 'IDAT') compressed.push(data.subarray(offset + 8, offset + 8 + size))
+    if (kind === 'IEND') { if (size !== 0 || offset + 12 !== data.length) reject('MEDIA_FORMAT'); ended = true; break }
+    offset += 12 + size
+  }
+  if (!ended || !compressed.length) reject('MEDIA_FORMAT')
+  let raw
+  try { raw = inflateSync(Buffer.concat(compressed), { maxOutputLength: expected }) } catch { reject('MEDIA_FORMAT') }
+  if (raw.length !== expected) reject('MEDIA_FORMAT')
+  for (let row = 0; row < height; row++) if (raw[row * (rowBytes + 1)] > 4) reject('MEDIA_FORMAT')
+}
 export function publicAddress(address) {
   if (isIP(address) === 4) {
     const [a, b, c] = address.split('.').map(Number)
@@ -30,12 +57,12 @@ export function mediaUrl(value, approvedHosts) {
   return url
 }
 /** Pure HTTPS, no redirects, fresh socket, DNS results pinned into lookup before connect. */
-export async function pinnedHttps(url, { method = 'GET', body, maxBytes = 8 * MB, signal, resolve = lookup } = {}) {
+export async function pinnedHttps(url, { method = 'GET', body, maxBytes = 8 * MB, signal, resolve = lookup, request = https.request } = {}) {
   signal?.throwIfAborted()
   const records = isIP(url.hostname) ? [{ address: url.hostname, family: isIP(url.hostname) }] : await resolve(url.hostname, { all: true, verbatim: true })
   if (!records.length || records.some(record => !publicAddress(record.address))) reject('MEDIA_HOST')
   return new Promise((resolvePromise, rejectPromise) => {
-    const request = https.request(url, { method, agent: false, signal, timeout: 20_000,
+    const outgoing = request(url, { method, agent: false, signal, timeout: 20_000,
       // No second DNS resolution: even a rebinding name can only connect to these vetted addresses.
       lookup: (_host, options, callback) => options.all ? callback(null, records) : callback(null, records[0].address, records[0].family),
       headers: body ? { 'content-type': 'application/octet-stream', 'content-length': body.byteLength } : {},
@@ -53,9 +80,9 @@ export async function pinnedHttps(url, { method = 'GET', body, maxBytes = 8 * MB
       response.on('error', error => rejectPromise(error instanceof ConnectorError ? error : new ConnectorError('TRANSPORT')))
       response.on('end', () => resolvePromise({ bytes: Buffer.concat(chunks), mime: String(response.headers['content-type'] ?? '').split(';')[0].toLowerCase() }))
     })
-    request.on('timeout', () => request.destroy(new ConnectorError('TRANSPORT')))
-    request.on('error', error => rejectPromise(error instanceof ConnectorError ? error : new ConnectorError(signal?.aborted ? 'CANCELLED' : 'TRANSPORT')))
-    request.end(body)
+    outgoing.on('timeout', () => outgoing.destroy(new ConnectorError('TRANSPORT')))
+    outgoing.on('error', error => rejectPromise(error instanceof ConnectorError ? error : new ConnectorError(signal?.aborted ? 'CANCELLED' : 'TRANSPORT')))
+    outgoing.end(body)
   })
 }
 
@@ -78,6 +105,7 @@ export function inspectMedia(bytes, type, mime, limits = MEDIA_LIMITS) {
     }
     if (!detected || (mime && mime !== detected)) reject('MEDIA_FORMAT')
     if (!width || !height || width * height > limits.pixels) reject('MEDIA_SIZE')
+    if (detected === 'image/png') validatePng(data, width, height)
     return { mime: detected, width, height }
   }
   if (type === 'voice') {
@@ -106,9 +134,22 @@ export function inspectMedia(bytes, type, mime, limits = MEDIA_LIMITS) {
         if ([...data.subarray(6, 10)].some(value => value > 127)) reject('MEDIA_FORMAT')
         offset = 10 + ((data[6] << 21) | (data[7] << 14) | (data[8] << 7) | data[9])
       }
-      // Conservative MP3 sniff; actual decode/duration requires the injected ASR/media engine.
-      if (offset + 4 >= data.length || data[offset] !== 255 || (data[offset + 1] & 0xe0) !== 0xe0 || (data[offset + 2] & 0xf0) === 0xf0) reject('MEDIA_FORMAT')
-      return { mime: 'audio/mpeg' }
+      let durationSeconds = 0, frames = 0
+      while (offset + 4 <= data.length) {
+        if (data.toString('ascii', offset, offset + 3) === 'TAG' && data.length - offset === 128) { offset = data.length; break }
+        const a = data[offset + 1], b = data[offset + 2], version = (a >> 3) & 3, layer = (a >> 1) & 3
+        if (data[offset] !== 255 || (a & 0xe0) !== 0xe0 || version === 1 || layer !== 1 || ((b >> 2) & 3) === 3) reject('MEDIA_FORMAT')
+        const bitrates = version === 3 ? [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320] : [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]
+        const bitrate = bitrates[b >> 4], sampleRate = [44100, 48000, 32000][(b >> 2) & 3] / (version === 3 ? 1 : version === 2 ? 2 : 4)
+        if (!bitrate) reject('MEDIA_FORMAT')
+        const length = Math.floor((version === 3 ? 144000 : 72000) * bitrate / sampleRate) + ((b >> 1) & 1)
+        if (length < 4 || offset + length > data.length) reject('MEDIA_FORMAT')
+        durationSeconds += (version === 3 ? 1152 : 576) / sampleRate
+        if (durationSeconds > limits.durationSeconds) reject('MEDIA_SIZE')
+        offset += length; frames++
+      }
+      if (!frames || offset !== data.length) reject('MEDIA_FORMAT')
+      return { mime: 'audio/mpeg', durationSeconds }
     }
     reject('MEDIA_FORMAT') // No SILK codec is bundled or invoked.
   }
@@ -149,7 +190,9 @@ export function createMediaUploader({ api, journal, limiter, botId, requestPinne
   function validate(message) {
     if (!(message.bytes instanceof Uint8Array)) reject('MEDIA_FORMAT')
     if (message.name && (!/^[a-zA-Z0-9][a-zA-Z0-9._ -]{0,99}$/.test(message.name) || message.name.includes('..'))) reject('MEDIA_FORMAT')
-    return inspectMedia(message.bytes, message.type, message.mime, limits)
+    const inspected = inspectMedia(message.bytes, message.type, message.mime, limits)
+    if (message.maxDurationSeconds && inspected.durationSeconds > message.maxDurationSeconds) reject('MEDIA_SIZE')
+    return inspected
   }
   async function upload(event, message, { signal } = {}) {
     validate(message)
