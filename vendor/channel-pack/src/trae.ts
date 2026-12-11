@@ -1507,11 +1507,21 @@ export const TRAE_FUNCTION = 'solo_work_lite'
 // ── Max 路由预算 ──
 
 /**
- * 包含输入与输出的保守总窗口上限（200K）。
+ * 包含输入与输出的总窗口上限（1M）。
+ *
+ * 与官方 Web Agent「更大上下文（Max）」开关一致：远端 `context_window_tokens.max`
+ * 声明 1000000。2026-12-11 实发探针（`solo_agent` + `strategy=max`）单次
+ * 803,095 prompt tokens 完整送达、首/中/尾标记全部命中，故 1M 是真实可用的
+ * 声明上限；200K 只是远端 `dev` 档，不是上游的硬限制。
  */
-export const TRAE_MAX_CONTEXT_TOKENS = 200_000
+export const TRAE_MAX_CONTEXT_TOKENS = 1_000_000
 /**
- * 默认提示词预算（168K），为 32K 输出预留空间。
+ * 历史常量：早期版本用它在 Max 路由里写死 `prompt_max_tokens`。
+ *
+ * ⚠️ **当前未被任何代码读取** —— `traeMaxModeFields()` 已改为按
+ * `context_window_size - max_tokens` 现算（见该函数），因为不同模型的输出上限
+ * 不一样（32K / 64K / 384K），写死一个提示词预算会与实际下发值自相矛盾。
+ * 保留导出只为不破坏外部 import；新增代码请直接用 `TRAE_MAX_CONTEXT_TOKENS`。
  */
 export const TRAE_MAX_PROMPT_TOKENS = 168_000
 /** 保守输出上限（32K）。 */

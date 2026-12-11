@@ -792,7 +792,7 @@ export class TraeAdapter extends LlmAdapter {
   }
 
   /**
-   * 模型上下文采用远端声明与保守 200K 总窗口中的较小值。
+   * 模型上下文采用远端声明与 1M 总窗口中的较小值（不再压到 200K）。
    */
   private contextWindowFor(model: string): number | undefined {
     const meta = this.remoteMeta.get(model)
@@ -801,10 +801,10 @@ export class TraeAdapter extends LlmAdapter {
   }
 
   /**
-   * 该模型本次是否启用 Max 路由；预算仍受保守总窗口约束。
+   * 该模型本次是否启用 Max 路由；默认开启（`DSH_TRAE_MAX_MODE=0` 可关闭）。
    *
    * 三个条件缺一不可（对齐 `Trae2api-cn/trae_remote_client.py:249-277`）：
-   * 1. 产品级开关（`DSH_TRAE_MAX_MODE`）显式开启；
+   * 1. 产品级开关（`DSH_TRAE_MAX_MODE`）未被显式关闭（缺省即开启）；
    * 2. 远端 `display_config.max_mode === true` —— **绝不**给未标记的模型硬套
    *    Max 参数，上游会拒绝（`_max_mode_requested` 的注释明写
    *    "Never fabricate max limits for a model the account config does not mark"）；

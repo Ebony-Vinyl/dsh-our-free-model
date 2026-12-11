@@ -16,6 +16,7 @@
  */
 
 import { DEFAULT_BODY_LIMITED_IMAGE_MAX_BYTES, DEFAULT_IMAGE_PIXEL_BUDGET } from './image-budget.js'
+import { traeMaxContextEnabled } from './trae-max-context.js'
 
 /**
  * 兜底模型目录中的一个条目（对齐 Go 端 staticModels 格式）。
@@ -287,13 +288,6 @@ function isTruthyFlag(raw: string | undefined): boolean {
 }
 
 /**
- * 解析 `DSH_TRAE_MAX_MODE`；只有显式真值才启用 Max 路由。
- */
-function resolveMaxModeFlag(raw: string | undefined): boolean {
-  return isTruthyFlag(raw)
-}
-
-/**
  * 解析 `DSH_TRAE_MAX_MODELS` 白名单。
  *
  * 留空返回 `undefined`（而非空数组）：空数组在下游是「白名单存在但什么都不匹配」
@@ -324,7 +318,11 @@ export const TRAE: TraeProduct = {
   function: 'solo_work_lite',
   channels: TRAE_CHANNELS,
   fallbackMaxOutputTokens: 32_000,
-  maxMode: resolveMaxModeFlag(process.env.DSH_TRAE_MAX_MODE),
+  // 每次请求现读：面板开关改完立刻生效，不需要重启插件。
+  // 环境变量 DSH_TRAE_MAX_MODE 仍然优先（见 trae-max-context.ts）。
+  get maxMode(): boolean {
+    return traeMaxContextEnabled()
+  },
   maxModeModels: resolveMaxModeModels(process.env.DSH_TRAE_MAX_MODELS),
   hideInternalModels: isTruthyFlag(process.env.DSH_TRAE_HIDE_INTERNAL),
   pluginVersion: '2.3.62834',

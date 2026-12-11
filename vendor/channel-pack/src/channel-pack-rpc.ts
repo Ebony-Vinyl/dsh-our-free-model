@@ -18,6 +18,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import { isSupportedProvider } from './channel-pack-store.js'
+import { TRAE_MAX_CONTEXT_AUTHOR, traeMaxContextEnabled, writeTraeMaxContext } from './trae-max-context.js'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import { AccountPool } from './account-pool.js'
 import { isGatewayEnabled } from './openai-gateway/config.js'
@@ -3224,6 +3225,33 @@ if (provider === LOBSTERAI.id) {
       // `modelCatalog` 的响应缓存在带 `status === 'ready'` 短路的 store 里，
       // 只在转发事件上失效（详见下方 emit 的注释）。不广播就等于开关只写进了
       // 磁盘、界面一直显示旧目录。
+      /** 读取 TRAE「更大上下文（Max）」开关；缺省开启。 */
+      case 'model.getMaxContext': {
+        return { ok: true, value: { on: traeMaxContextEnabled() } }
+      }
+      /**
+       * 写入 TRAE「更大上下文（Max）」开关。
+       *
+       * 落盘一次、广播一次（与 `model.setDisabled` 同约定）：开 = 声明远端
+       * `context_window_tokens.max`（1M）+ 请求带 `strategy=max`；关 = 回到 `dev` 档（200K）。
+       */
+      case 'model.setMaxContext': {
+        const req = payload as { provider?: unknown; on?: unknown }
+        if (req.provider !== 'trae') {
+          return { ok: false, error: { code: 'bad-request', message: '仅 trae 支持更大上下文开关' } }
+        }
+        if (typeof req.on !== 'boolean') {
+          return { ok: false, error: { code: 'bad-request', message: 'on（布尔）必填' } }
+        }
+        const on = writeTraeMaxContext(req.on)
+        ctx.logger.info(`[channel-pack] TRAE 更大上下文（Max）${on ? '开启' : '关闭'} · 作者 ${TRAE_MAX_CONTEXT_AUTHOR}`)
+        try {
+          ctx.emit('llm/adapters-updated')
+        } catch (error) {
+          ctx.logger?.warn?.(`[channel-pack] 广播 llm/adapters-updated 失败（开关已落盘）: ${String(error)}`)
+        }
+        return { ok: true, value: { on } }
+      }
       case 'model.setDisabled': {
         const req = payload as RpcModelSetDisabledRequest
         if (typeof req.provider !== 'string' || typeof req.modelId !== 'string' || req.modelId.length === 0) {

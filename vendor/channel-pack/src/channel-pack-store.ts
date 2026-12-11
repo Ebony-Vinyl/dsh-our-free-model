@@ -40,6 +40,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type { ProviderAccountEntry } from './types.js'
 import { hasLegacyNamespaceRegistration, readService, settingsOf } from './settings-compat.js'
+import { registerMaxContextHome } from './trae-max-context.js'
 
 /** Channel Pack schema namespace（老契约的 settings 命名空间名）。 */
 export const CHANNEL_PACK_NS = 'channel-pack'
@@ -553,6 +554,10 @@ export function resolveChannelPackHome(ctx: Context): string | undefined {
  * 否则升级/回退版本会看到两套互不相识的数据。
  */
 export function createChannelPackStore(ctx: Context): ChannelPackStore {
+  // 先解析并登记 home：无论后端最终是 settings / file / memory，
+  // 「更大上下文（Max）」开关都要落在这个目录下（见 trae-max-context.ts）。
+  // ⚠️ 不能只在 FileStore 分支登记 —— settings 分支下开关会写不进去。
+  registerMaxContextHome(resolveChannelPackHome(ctx))
   const settings = settingsOf(ctx)
   if (hasLegacyNamespaceRegistration(settings) && settings !== undefined) {
     try {

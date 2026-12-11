@@ -174,21 +174,21 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
         fetchImpl: async (_url, init) => { sent = JSON.parse(init.body); return new Response('event: done\ndata: {"finish_reason":"stop"}\n\n') },
       })
       const resolved = await trae.resolveModel('trae', 'fixture')
-      assert.equal(resolved.context.contextWindow, 200000)
+      assert.equal(resolved.context.contextWindow, 1_000_000)
       assert.equal(resolved.defaultMaxTokens, 32000)
       await collect(trae.stream({ provider: 'trae', model: 'fixture', messages: [text('user', 'hello')], maxTokens: 500 }))
-      assert.equal(sent.context_window_size, 200000)
+      assert.equal(sent.context_window_size, 1_000_000)
       assert.equal(sent.max_tokens, 500)
       assert.equal(sent.prompt_max_tokens + sent.max_tokens, sent.context_window_size)
     }
     const maxFields = traeMaxModeFields(1_000_000, 384000)
-    assert.equal(maxFields.context_window_size, 200000)
-    assert.equal(maxFields.prompt_max_tokens, 168000)
+    assert.equal(maxFields.context_window_size, 1_000_000)
+    assert.equal(maxFields.prompt_max_tokens, 968000)
     assert.equal(maxFields.max_tokens, 32000)
     const narrowFields = traeMaxModeFields(16000, 384000)
     assert.equal(narrowFields.prompt_max_tokens + narrowFields.max_tokens, 16000)
     assert.equal(narrowFields.max_tokens, 16000)
-    console.log('ok  #1055: TRAE embedded 413/EntryTooBig never rotate; 200K budgets reach metadata and wire')
+    console.log('ok  #1055: TRAE embedded 413/EntryTooBig never rotate; 1M budgets reach metadata and wire')
 
     // #1055: TRAE projects request images like the other body-limited lanes,
     // through the mounted bridge down to the fetched body.
