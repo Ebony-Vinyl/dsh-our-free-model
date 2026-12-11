@@ -7,7 +7,8 @@ import { boundary, contained, hashFile, plain, removeOwned } from '../../../src/
 import { localDirectFetch } from '../../../src/local-models.js'
 import { fail } from '../contracts.mjs'
 
-const environmentKeys = new Set(['OMP_NUM_THREADS', 'GGML_LOG_LEVEL', 'CUDA_VISIBLE_DEVICES', 'HIP_VISIBLE_DEVICES', 'ROCR_VISIBLE_DEVICES', 'VK_VISIBLE_DEVICES', 'GGML_VK_VISIBLE_DEVICES', 'PYTHONUTF8', 'PYTHONNOUSERSITE', 'PYTHONDONTWRITEBYTECODE'])
+const environmentKeys = new Set(['OMP_NUM_THREADS', 'GGML_LOG_LEVEL', 'CUDA_VISIBLE_DEVICES', 'HIP_VISIBLE_DEVICES', 'ROCR_VISIBLE_DEVICES', 'VK_VISIBLE_DEVICES', 'GGML_VK_VISIBLE_DEVICES', 'PYTHONUTF8', 'PYTHONNOUSERSITE', 'PYTHONDONTWRITEBYTECODE', 'HF_HUB_OFFLINE', 'TRANSFORMERS_OFFLINE', 'HF_HUB_DISABLE_TELEMETRY', 'DO_NOT_TRACK'])
+const privateCacheKeys = ['HF_HOME', 'TORCH_HOME', 'XDG_CACHE_HOME']
 
 export async function checkedPath(root, target, { directory = false, missing = false } = {}) {
   if (typeof target !== 'string' || !path.isAbsolute(target)) fail('LH_INVALID_INPUT')
@@ -55,17 +56,25 @@ export function createHostPorts({ dataDir, verifyExecutable, signal: hubSignal }
     async spawn(argv, { cwd, env = {}, signal, onStdout, onStderr, onExit } = {}) {
       if (closed) fail('LH_CLOSED', 503)
       if (!Array.isArray(argv) || !argv.length || argv.length > 200 || argv.some(item => typeof item !== 'string' || item.length > 8192 || item.includes('\0')) || !path.isAbsolute(argv[0])) fail('LH_INVALID_INPUT')
-      if (Object.entries(env).some(([key, value]) => !environmentKeys.has(key) || typeof value !== 'string' || value.length > 200 || /[\r\n\0]/.test(value))) fail('LH_INVALID_INPUT')
+      if (Object.entries(env).some(([key, value]) => (!environmentKeys.has(key) && !privateCacheKeys.includes(key)) || typeof value !== 'string' || value.length > 500 || /[\r\n\0]/.test(value))) fail('LH_INVALID_INPUT')
+      for (const key of ['HF_HUB_OFFLINE', 'TRANSFORMERS_OFFLINE', 'HF_HUB_DISABLE_TELEMETRY', 'DO_NOT_TRACK']) if (env[key] !== undefined && env[key] !== '1') fail('LH_INVALID_INPUT')
       if (typeof verifyExecutable !== 'function') fail('LH_NOT_READY', 503)
       const executable = await checkedPath(dataDir, argv[0])
       const before = await hashFile(executable, { executable: true })
       const identity = await plain(executable)
       if (await verifyExecutable({ path: executable, ...before }) !== true) fail('LH_NOT_READY', 503)
       cwd = await checkedPath(dataDir, cwd, { directory: true })
+      for (const key of privateCacheKeys) if (env[key] !== undefined) contained(cwd, path.resolve(env[key]))
       // A private cwd also identifies detached descendants for the existing
       // POSIX supervisor. Keep application data in explicitly passed argv paths.
       const session = path.join(cwd, `.session-${randomUUID()}`)
       await fs.mkdir(session, { mode: 0o700 })
+      const privateEnvironment = { ...env }
+      for (const key of privateCacheKeys) {
+        const cache = path.join(session, key.toLowerCase())
+        await fs.mkdir(cache, { mode: 0o700 })
+        privateEnvironment[key] = cache
+      }
       const combined = signal && hubSignal ? AbortSignal.any([signal, hubSignal]) : signal ?? hubSignal
       let handle, ended = false
       const stop = async () => { await handle?.close(); children.delete(stop) }
@@ -77,7 +86,7 @@ export function createHostPorts({ dataDir, verifyExecutable, signal: hubSignal }
       try {
         handle = await startByteProcess({
           entry: { launch: { maxProcesses: 32, maxMemoryBytes: 32 * 1024 ** 3 } }, directory: session, home: session,
-          executable, args: argv.slice(1), environment: env, signal: combined,
+          executable, args: argv.slice(1), environment: privateEnvironment, signal: combined,
           validate, lifetimeMs: 24 * 60 * 60_000,
           onClose: async () => { await removeOwned(dataDir, session) },
         })
@@ -93,7 +102,7 @@ export function createHostPorts({ dataDir, verifyExecutable, signal: hubSignal }
         // The helper's owner file is private and written before its child exits.
         const ownerFile = await boundary(session, '.process-owner')
         let pid = null
-        for (let attempt = 0; attempt < 100 && !ended; attempt++) {
+        for (let attempt = 0; attempt < 600 && !ended; attempt++) {
           try { pid = Number(await fs.readFile(ownerFile, 'utf8')); if (Number.isSafeInteger(pid) && pid > 0) break } catch (error) { if (error.code !== 'ENOENT') throw error }
           await new Promise(resolve => setTimeout(resolve, 50))
         }

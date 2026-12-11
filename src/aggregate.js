@@ -563,7 +563,7 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
         model: modelId, wire: 'chat', signal, onData, timeoutMs, secret: connection.secret ?? binding.credential,
         label: 'OFM Local', fetch: localDirectFetch,
       })
-    })
+    }, { signal }).catch(() => { throw new UpstreamError(signal?.aborted ? 'OFM Local request cancelled' : 'OFM Local request failed', signal?.aborted ? CODE.aborted : CODE.transport) })
   }
   const resolved = resolveProvider(config, providerId)
   const model = text(modelId)

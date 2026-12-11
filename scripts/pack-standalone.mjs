@@ -60,6 +60,9 @@ const sourceFiles = [
   'src/canonical-json.js',
   'src/registry-locators.js',
   'src/plugin-platform/production-config.mjs',
+  // Local Hub consumes the existing raw helper authority, not another bundled
+  // copy of its process/filesystem policy.
+  ...['errors', 'filesystem', 'lock', 'process'].map(name => `src/plugin-platform/helpers/${name}.mjs`),
   ...platformAssets,
   'vendor/magpie/LICENSE',
   'vendor/magpie/NOTICE.md',
@@ -87,6 +90,23 @@ const sourceFiles = [
   'vendor/channel-pack/NOTICE.md',
 ].sort()
 
+export function localHubSourceFiles(root = repositoryRoot) {
+  const prefix = 'packages/local-hub'
+  const files = []
+  function collect(relative) {
+    for (const entry of fs.readdirSync(path.join(root, relative), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
+      if (['tests', 'fixtures', 'node_modules'].includes(entry.name)) continue
+      const next = `${relative}/${entry.name}`
+      if (entry.isSymbolicLink()) throw new Error('Local Hub packaging rejects symbolic links')
+      if (entry.isDirectory()) collect(next)
+      else if (entry.isFile() && /\.(?:mjs|json|md|txt|ps1|cs)$/.test(entry.name)) files.push(next)
+      else throw new Error(`Unexpected Local Hub runtime file: ${next}`)
+    }
+  }
+  collect(prefix)
+  return files.sort()
+}
+
 export function standaloneSourceFiles() {
   const assets = JSON.parse(regularBytes(path.join(repositoryRoot, 'packages/standalone/web/assets.json')))
   if (!Array.isArray(assets) || assets.length === 0
@@ -101,6 +121,7 @@ export function standaloneSourceFiles() {
   const nativeFiles = fs.existsSync(path.join(bundleRoot, 'active.json')) ? readProductionBundle(bundleRoot).files.map(file => `vendor/ofm-native/${file}`) : []
   return [
     ...sourceFiles,
+    ...localHubSourceFiles(),
     ...platformBundleFiles(repositoryRoot),
     ...nativeFiles,
     consumerPrefix + 'consumer.lock.json',

@@ -4947,7 +4947,7 @@
     "format": "openai-chat",
     "models": [],
     "notes": "Local Studio host-managed engines; ephemeral host-only authentication.",
-    "website": null,
+    "website": "https://github.com/Ebony-Vinyl/dsh-our-free-model",
     "local": true,
     "source": "custom"
   },
