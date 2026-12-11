@@ -103,7 +103,7 @@ export function localHubSourceFiles(root = repositoryRoot) {
       const next = `${relative}/${entry.name}`
       if (entry.isSymbolicLink()) throw new Error('Local Hub packaging rejects symbolic links')
       if (entry.isDirectory()) collect(next)
-      else if (entry.isFile() && /\.(?:mjs|json|md|txt|ps1|cs)$/.test(entry.name)) files.push(next)
+      else if (entry.isFile() && /\.(?:mjs|json|md|txt|ps1|cs|py)$/.test(entry.name)) files.push(next)
       else throw new Error(`Unexpected Local Hub runtime file: ${next}`)
     }
   }

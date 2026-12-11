@@ -3,9 +3,11 @@ import { createConnectorsModule } from './connectors/index.mjs'
 import { createHardwareCatalogDownloadsModule } from './catalog/module.mjs'
 import { createLlmModule } from './inference/index.mjs'
 import { createMediaModule } from './media/index.mjs'
+import { createVoiceModule } from './voice/index.mjs'
 
 // Integration owner adds reviewed static imports here as feature branches merge.
-export const MODULE_FACTORIES = Object.freeze([createHardwareCatalogDownloadsModule, createLlmModule, createMediaModule, createConnectorsModule])
+export const MODULE_FACTORIES = Object.freeze([createHardwareCatalogDownloadsModule, createLlmModule, createMediaModule,
+  ctx => createVoiceModule(ctx, { expose: ctx.exposeVoice }), createConnectorsModule])
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']
 const CORE_PATH = /^\/(?:status|capabilities|jobs|events)(?:\/|$)/
 

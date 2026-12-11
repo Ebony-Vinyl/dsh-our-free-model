@@ -133,3 +133,29 @@ test('signed catalog accepted bytes and rollback floor survive restart', async t
   assert.equal(reopened.isTrusted('qwen35-2-q4'), true)
   await assert.rejects(reopened.refresh(signed({ ...BUILTIN_CATALOG, generatedAt: '2026-12-12T01:00:00.000Z' })))
 })
+
+test('voice admission projects signed trust and executable review without trusting registrations', async () => {
+  const catalog = await createCatalogService({ trustKeys: trust, clock: () => Date.parse('2026-12-20') })
+  try {
+    const modelId = BUILTIN_CATALOG.models[0].id, engineId = 'llama-cpp-win-cpu-x64'
+    assert.equal(catalog.getAdmitted(modelId).reviewed, false)
+    assert.equal(catalog.getAdmitted('missing'), null)
+    const row = { ...structuredClone(BUILTIN_CATALOG.models[0]), id: 'untrusted-voice-registration' }
+    catalog.register(row)
+    const next = structuredClone(BUILTIN_CATALOG)
+    next.generatedAt = '2026-12-13T00:00:00.000Z'
+    next.engines.find(entry => entry.id === engineId).executables = [{ path: 'llama-server.exe', size: 42, sha256: '0'.repeat(64), reviewed: false }]
+    await catalog.refresh(signed(next))
+    assert.equal(catalog.getAdmitted(modelId).reviewed, true)
+    assert.equal(catalog.getAdmitted(engineId).reviewed, false)
+    assert.equal(catalog.getAdmitted(row.id).reviewed, false)
+    assert.equal(catalog.get(modelId).reviewed, undefined)
+    next.generatedAt = '2026-12-14T00:00:00.000Z'
+    next.engines.find(entry => entry.id === engineId).executables[0].reviewed = true
+    await catalog.refresh(signed(next))
+    assert.equal(catalog.getAdmitted(engineId).reviewed, true)
+    const projected = catalog.getAdmitted(engineId)
+    projected.executables[0].reviewed = false
+    assert.equal(catalog.getAdmitted(engineId).reviewed, true)
+  } finally { await catalog.close() }
+})

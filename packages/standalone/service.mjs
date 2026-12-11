@@ -494,6 +494,7 @@ export async function startStandalone({
         providers: { ...localHubOptions?.ports?.providers, nvidiaAudio: createNvidiaAudioPort(nvidia) },
       },
     })
+    media.audio = createAudioHttp({ service: localHub.createAudioAdapter(nvidia) })
     management = createManagement({
       stores, runtime, channels, eac, subscriptions, workbenchOptions, extensions, marketStatsClient, nativeCandidate: nativeCandidateReady,
       magpieEngine, magpieModels, optionalWorkbench, media, localHub,

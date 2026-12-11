@@ -67,6 +67,16 @@ export async function createCatalogService({ dataDir, trustKeys = [], network = 
     snapshot() { assertOpen(); return { ...structuredClone(document), registered: structuredClone([...registered.values()]), trust: { source: 'builtin-or-verified-refresh', verified: documentTrusted, sha256: currentDigest } } },
     list({ kind } = {}) { assertOpen(); return structuredClone(entries().filter(row => !kind || row.kind === kind)) },
     get(id) { assertOpen(); return structuredClone(entries().find(row => row.id === id) ?? null) },
+    // Host-only compatibility projection. A schema-valid registration does not
+    // acquire document trust; engine admission additionally requires every pin.
+    getAdmitted(id) {
+      assertOpen()
+      const row = entries().find(entry => entry.id === id)
+      if (!row) return null
+      const trusted = documentTrusted && [...document.models, ...document.engines].some(entry => entry.id === id)
+      const reviewed = trusted && (row.kind !== 'engine' || Boolean(row.executables?.length) && row.executables.every(pin => pin.reviewed === true))
+      return { ...structuredClone(row), reviewed }
+    },
     async listModels({ kind } = {}) { assertOpen(); return structuredClone(entries().filter(row => row.kind === 'model' && (!kind || row.modelKind === kind))) },
     async getModel(id) { assertOpen(); return structuredClone(entries().find(row => row.kind === 'model' && row.id === id) ?? null) },
     bindInstalledDownloads(downloads) {

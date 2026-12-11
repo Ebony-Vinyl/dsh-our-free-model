@@ -18,7 +18,7 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
   // SSE closes immediately during shutdown. Module cleanup may still publish a
   // final stopped state; discard that update once the hub signal is aborted.
   const moduleEvents = Object.freeze({ ...events, publish: (type, data) => controller.signal.aborted ? null : events.publish(type, data) })
-  let jobs, registry, hostPorts, services, closing
+  let jobs, registry, hostPorts, services, closing, voiceService
   const safeLogger = Object.freeze({ warn: code => logger.warn?.(typeof code === 'string' && /^LH_[A-Z_]+$/.test(code) ? code : 'LH_OPERATION_FAILED') })
   try {
     jobs = await createJobs({ store, events, clock })
@@ -35,9 +35,12 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
     }
     hostPorts = createHostPorts({ dataDir: store.dataDir, verifyExecutable, signal: controller.signal })
     const deferredPort = port => typeof port === 'function' ? port() ?? null : port ?? null
+    const catalog = ports.catalog ?? services?.catalog ?? null
+    const admittedCatalog = typeof catalog?.getAdmitted === 'function'
+      ? Object.freeze({ ...catalog, get: id => catalog.getAdmitted(id) }) : catalog
     const ctx = Object.freeze({
       ...foundation,
-      downloads: ports.downloads ?? services?.downloads ?? null, catalog: ports.catalog ?? services?.catalog ?? null, hardware: ports.hardware ?? services?.hardware ?? null,
+      downloads: ports.downloads ?? services?.downloads ?? null, catalog: admittedCatalog, hardware: ports.hardware ?? services?.hardware ?? null,
       archive: ports.archive ?? createArchive({ dataDir: store.dataDir, signal: controller.signal }), network: ports.network ?? Object.freeze({ ...catalogNetwork, ...hostPorts.network }), process: ports.process ?? hostPorts.process,
       providers: ports.providers ?? null,
       get voice() { return deferredPort(ports.voice) }, get vision() { return deferredPort(ports.vision) },
@@ -46,6 +49,7 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
       secrets: ports.secrets ?? hostSecrets.secrets, withStateKey: ports.withStateKey ?? hostSecrets.withStateKey,
       modelLocations: ports.modelLocations ?? Object.freeze({ snapshot: () => ({ changeSupported: false, userSelected: false }), choose: async () => fail('LH_NOT_READY', 503) }),
       gateway: ports.gateway ?? null,
+      exposeVoice(value) { if (voiceService) fail('LH_DUPLICATE_ID'); voiceService = value },
     })
     registry = await createRegistry(ctx, { ...(factories ? { factories } : {}) })
     ports.gateway?.bindRegistry?.(registry)
@@ -63,6 +67,7 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
     const handleRequest = createHubApi({ ctx, registry, status })
     return Object.freeze({
       ctx, registry, status, handleRequest,
+      createAudioAdapter: fallback => voiceService?.createAudioAdapter(fallback) ?? fallback,
       close() {
         closing ??= (async () => {
           controller.abort()
