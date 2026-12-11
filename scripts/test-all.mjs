@@ -91,6 +91,8 @@ const suites = [
   ['magpie-policy', 'magpie-policy-test.mjs', []],
   ['magpie-plugin', 'magpie-plugin-test.mjs', []],
   ['magpie-product', '../src/magpie/tests/product.test.mjs', []],
+  ['magpie-posix-launcher', '../src/magpie/tests/launcher-posix.test.mjs', []],
+  ['magpie-windows-launcher', '../src/magpie/tests/launcher.test.mjs', []],
   ['workbench', 'workbench-test.mjs', []],
   ['workbench-dialog-state', 'workbench-dialog-state-test.mjs', []],
   ['workbench-library', 'workbench-library-test.mjs', []],

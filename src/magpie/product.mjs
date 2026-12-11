@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { openWorkbenchDownload } from './index.mjs'
 import { WorkbenchError, safe } from './errors.mjs'
+import { createPosixWorkbenchLauncher, posixWorkbench } from './posix-launcher.mjs'
 import { MAGPIE_RELEASE_KEY_ID, MAGPIE_RELEASE_KEY_SOURCE, PINNED_MAGPIE_RELEASE_PUBLIC_KEY_SPKI } from './source.mjs'
 
 /** The reviewed upstream release-signing anchor (see source.mjs). */
@@ -34,10 +35,16 @@ export function createOptionalWorkbench({ dataDir, logger, managerOptions = {} }
     let trustedKeys = managerOptions.trustedKeys
     if (trustedKeys === undefined) trustedKeys = PINNED_MAGPIE_TRUSTED_KEYS
     else if (Array.isArray(trustedKeys) && trustedKeys.length > 0) trustedKeys = [...PINNED_MAGPIE_TRUSTED_KEYS, ...trustedKeys]
+    let launcher = managerOptions.launcher
+    const platform = process.platform + '-' + process.arch
+    if (launcher === undefined && posixWorkbench && (managerOptions.platform ?? platform) === platform) {
+      launcher = createPosixWorkbenchLauncher({ directory: path.join(directory, 'posix-profile') })
+    }
     opening ??= openWorkbenchDownload({
       ...managerOptions,
       directory,
       trustedKeys,
+      launcher,
     }).then(value => { manager = value; return value })
     const value = await opening
     assertOpen()

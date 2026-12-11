@@ -32,6 +32,7 @@
 | 公共运行时 | 主仓 `src/core/runtime.js` | 原生 candidate、auth、provider-state、transport |
 | 产品模型桥 | 主仓 `src/plugin-platform/product-models.mjs` | 模型目录、账号选择、执行桥接与账本写入 |
 | 插件平台 | 主仓 `src/plugin-platform/**` | loader/runtime/rpc/candidate/production/transport/install/sources |
+| 可选 Magpie 进程监管 | 主仓 `src/magpie/product.mjs`、`src/magpie/posix-supervisor.mjs` | DSH 与独立端共用工作台工厂，POSIX 监管进程维护私有后代登记表 |
 | 插件 SDK 源码 | 主仓 `packages/plugin-sdk/` | 扩展仓 `sdk/` 是锁定分发副本，更新必须同步 |
 | F06 制品库 | 扩展仓 `scripts/artifact-lib/` | 主仓 `src/plugin-platform/artifacts/consumer/` 是锁定副本 |
 | 原生包源码 | 扩展仓 `packages/*` | 经 artifact 构建进入 registry 与锁定 bundle |
@@ -54,6 +55,7 @@
 | 签名规范化 | `src/updater.js` / `src/plugin-platform/sources/security.mjs` 的 `stableStringify` | 与 artifact canonical 是两个协议域，不合并 |
 | F06 artifact canonical | 扩展仓 `scripts/artifact-lib/`；主仓 consumer 是锁定副本 | 只通过黄金向量对齐，不改生产实现 |
 | 浏览器半端共享页面 | `client.js`（生成物）与 `client/`（源码分片） | 独立端通过 `scripts/lib/standalone-shared-ui.mjs` 装配；禁止再复制一份页面实现 |
+| 启停可选 Magpie 工作台 | `src/magpie/product.mjs` → `src/magpie/launcher.mjs` | 两个产品入口共用；POSIX 由私有登记表确认进程和端口，Windows 使用现有 Job 路径 |
 | 旧渠道登录/额度 | `vendor/channel-pack/src/` | 与扩展仓 API3 包不是等价副本；同名不代表同协议 |
 | 市场 registry 默认地址 | `src/extensions.js` 与 `src/plugin-platform/sources/config.mjs` | 同一静态 locator 数据，只保留一个来源（迁移中） |
 | 查看市场版本历史 / 回滚 | legacy：`src/extensions.js` 的 `installedHistory`/`rollback`；native：`sources.versions` + `src/plugin-platform/install/index.mjs` 的 `history`/`rollback` | 两个协议域；页面只做投影适配，不复制安装状态；native 默认未接线 |
