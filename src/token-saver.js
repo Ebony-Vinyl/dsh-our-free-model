@@ -306,17 +306,17 @@ function buildOutput(input) {
   let deprecationCount = 0;
   let compiled = 0;
   let downloaded = 0;
-  let inDiagnostic = false;
+  let openDiagnostic = null;
   let offset = 0;
   for (; ; ) {
     const newline = input.indexOf("\n", offset);
     const end = newline < 0 ? input.length : newline;
     const row = input.slice(offset, end);
     const text = row.trim();
-    if (inDiagnostic && text !== "" && DIAGNOSTIC_CONTINUATION.test(row)) {
-      errors.push(row);
+    if (openDiagnostic !== null && text !== "" && DIAGNOSTIC_CONTINUATION.test(row)) {
+      openDiagnostic.push(row);
     } else {
-      inDiagnostic = false;
+      openDiagnostic = null;
       if (ERROR_ROW.test(text)) {
         errors.push(row);
       } else if (DEPRECATION_ROW.test(text)) {
@@ -327,11 +327,13 @@ function buildOutput(input) {
         if (warnings.length < WARNING_SAMPLES) warnings.push(row);
       } else if (DIAGNOSTIC_START.test(text) || text.startsWith("error -->")) {
         errors.push(row);
-        inDiagnostic = true;
+        openDiagnostic = errors;
       } else if (WARNING_DIAGNOSTIC_START.test(text) || text.startsWith("warning -->")) {
         warningCount += 1;
-        if (warnings.length < WARNING_SAMPLES) warnings.push(row);
-        inDiagnostic = true;
+        if (warnings.length < WARNING_SAMPLES) {
+          warnings.push(row);
+          openDiagnostic = warnings;
+        }
       } else if (COMPILING_ROW.test(text)) {
         compiled += 1;
       } else if (DOWNLOAD_ROW.test(text)) {

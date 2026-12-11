@@ -412,6 +412,17 @@ check('buildOutput: cargo log counts crates, keeps errors with their spans', () 
   assert.ok(!out.includes('Compiling serde'), 'per-crate progress dropped')
 })
 
+check('buildOutput: a warning keeps its span, and the span stays in the warning block', () => {
+  const out = buildOutput(CARGO_SAMPLE)
+  const warningAt = out.indexOf('warning: unused variable: `y`')
+  const spanAt = out.indexOf(' --> src/main.rs:50:9')
+  const errorAt = out.indexOf('error: could not compile')
+  assert.ok(warningAt >= 0, 'the warning header survives')
+  assert.ok(spanAt > warningAt, `the warning span follows its header, got: ${out}`)
+  assert.ok(warningAt > errorAt, 'a warning block is never parked inside the errors')
+  assert.ok(out.slice(warningAt, warningAt + 120).includes('let y = 3;'), 'the source line travels with the warning')
+})
+
 check('grep: groups by file with line numbers and a per-file cap marker', () => {
   const out = grep(GREP_SAMPLE)
   assert.ok(out.startsWith('30 matches in 2F:'))
