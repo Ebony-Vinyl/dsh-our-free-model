@@ -28,6 +28,7 @@ export const ERROR_CODES = Object.freeze([
  * @property {() => Promise<object>} health
  * @property {() => object[]|Promise<object[]>} models
  * @property {(fn:Function) => Promise<unknown>} withConnection Host-only baseUrl + headers callback. Never serialize.
+ * @property {(modelId:string,fn:Function,options:{signal?:AbortSignal}) => Promise<unknown>} [withModel] Optional on-demand load/swap using the same private connection callback.
  * @property {(cursor?:string) => object|Promise<object>} logTail
  * @property {() => Promise<void>} close Idempotent; module close must close its engines.
  */
@@ -50,9 +51,12 @@ export const ERROR_CODES = Object.freeze([
  * @property {AbortSignal} signal Aborted during hub shutdown.
  * @property {object|null} network Explicitly injected policy transport; no unrestricted fallback.
  * @property {object|null} process Async reservePort({host?}) and spawn([absoluteExecutable,...args],{cwd,env,signal,onStdout,onStderr,onExit}).
- * @property {object|null} archive extract(archivePath,destDir,{maxFiles,maxBytes,maxRatio}) for guarded ZIP/TAR only.
+ * @property {object|null} archive extract(archivePath,absentDestDir,{maxFiles,maxBytes,maxRatio,signal?}) with owned cancellable system-reader quarantine.
  * @property {object|null} providers Host-only adapters, including nvidiaAudio; credentials never exposed.
  * @property {object|null} voice Host-composed speak/stop port supplied after voice integration.
+ * @property {object|null} vision Host-composed vision port supplied after agent/vision integration.
+ * @property {object|null} agents Host-composed detect/resolveTarget/workbench/library; library methods must be scoped to the selected agent.
+ * @property {object} modelLocations Native chooser snapshot/choose; absent chooser advertises changeSupported:false.
  * @property {object|null} mcp Existing MCP host mount, supplied after agent integration.
  * @property {() => number} clock Milliseconds since epoch.
  */
@@ -112,6 +116,21 @@ export function validateProgress(value) {
   assertKeys(value, ['done', 'total', 'unit'])
   if (!Number.isFinite(value.done) || value.done < 0 || (value.total !== null && (!Number.isFinite(value.total) || value.total < value.done)) || !text(value.unit, 30)) fail('LH_INVALID_INPUT')
   return { ...value }
+}
+export function validateJob(value) {
+  assertKeys(value, ['id', 'kind', 'state', 'phase', 'progress', 'errorCode', 'createdAt', 'updatedAt', 'evidence', 'logs', 'result'])
+  assertId(value.id); assertId(value.kind); assertId(value.phase)
+  if (!JOB_STATES.includes(value.state) || ![value.createdAt, value.updatedAt].every(at => typeof at === 'string' && Number.isFinite(Date.parse(at))) || value.errorCode !== undefined && !ERROR_CODES.includes(value.errorCode)) fail('LH_INVALID_INPUT')
+  validateProgress(value.progress)
+  if (value.evidence) validateEvidence(value.evidence)
+  if (value.logs !== undefined) {
+    if (!Array.isArray(value.logs) || value.logs.length > 100) fail('LH_INVALID_INPUT')
+    for (const log of value.logs) {
+      assertKeys(log, ['at', 'code'])
+      if (typeof log.at !== 'string' || !Number.isFinite(Date.parse(log.at)) || typeof log.code !== 'string' || !/^[A-Z][A-Z0-9_]{0,79}$/.test(log.code)) fail('LH_INVALID_INPUT')
+    }
+  }
+  return publicJson(value)
 }
 export function validateModelEntry(value) {
   assertKeys(value, ['id', 'family', 'params', 'activeParams', 'auxiliaryParams', 'files', 'quant', 'minVramGB', 'minRamGB', 'ctxMax', 'mmproj', 'license', 'capabilities', 'tiers', 'evidence'])

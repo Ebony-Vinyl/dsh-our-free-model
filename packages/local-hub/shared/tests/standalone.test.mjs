@@ -1,0 +1,96 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import http from 'node:http'
+import { once } from 'node:events'
+import { startStandalone } from '../../../standalone/service.mjs'
+import { localHubSourceFiles, standaloneSourceFiles, repositoryRoot } from '../../../../scripts/pack-standalone.mjs'
+import { fileURLToPath } from 'node:url'
+
+test('actual standalone requires privileged cookie and reaches OFM Local through existing /v1', { timeout: 60000 }, async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-local-hub-integrated-'))
+  const previous = process.env.OFM_TEST_UPSTREAM
+  process.env.OFM_TEST_UPSTREAM = 'fixture'
+  const engineServer = http.createServer(async (req, res) => {
+    assert.equal(req.headers.authorization, 'Bearer fixture-private-engine-token-at-least32')
+    let text = ''
+    for await (const chunk of req) text += chunk
+    assert.equal(JSON.parse(text).model, 'fixture-model')
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.end('data: ' + JSON.stringify({ choices: [{ delta: { content: 'synthetic integration answer' } }] }) + '\n\ndata: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 } }) + '\n\ndata: [DONE]\n\n')
+  })
+  engineServer.listen(0, '127.0.0.1'); await once(engineServer, 'listening')
+  const values = new Map()
+  const memory = { dataDir: path.join(root, 'local-hub'), read: async (area, name, fallback) => structuredClone(values.get(area + name) ?? fallback), write: async (area, name, value) => { values.set(area + name, structuredClone(value)) }, close: async () => {} }
+  let service, closed = 0, onDemand = 0
+  try {
+    service = await startStandalone({ dataDir: root, port: 0, refresh: false, nativeCandidate: false, logger: { warn() {}, log() {} }, localHubOptions: {
+      store: memory,
+      factories: [async () => {
+        const descriptor = { id: 'fixture-engine', displayName: 'Synthetic fixture', kinds: ['llm'], codeLicense: 'MIT', distribution: 'external', platforms: [] }
+        const engine = { describe: () => descriptor, status: () => ({ state: 'ready' }), install() {}, verify() {}, start() {}, stop() {}, health: async () => ({ ready: true }), models: () => [], logTail: () => [], withConnection: () => assert.fail('on-demand engine used fallback'), withModel: async (id, fn, { signal }) => {
+          assert.equal(id, 'fixture-model'); assert.ok(signal); onDemand++
+          return fn({ baseUrl: `http://127.0.0.1:${engineServer.address().port}/v1`, headers: { authorization: 'Bearer fixture-private-engine-token-at-least32' } })
+        }, close: () => { closed++ } }
+        return { id: 'fixture-module', engines: [engine], routes: [], capabilities: [], snapshot: () => ({ experimental: true }), close: () => engine.close() }
+      }],
+    } })
+    const call = (route, { cookie, key, body, headers = {} } = {}) => fetch(service.url + route, { method: body === undefined ? 'GET' : 'POST', headers: { ...(cookie ? { cookie } : {}), ...(key ? { authorization: 'Bearer ' + key } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10000) })
+    const key = service.runtime.state().settings.forwardKey // Synthetic generated test key only; never logged.
+    const endpoint = '/api/management/local-hub/status'
+    assert.equal((await call(endpoint)).status, 401)
+    assert.equal((await call(endpoint, { key })).status, 403)
+    const low = await call('/api/management/session', { body: { key } })
+    const basicCookie = low.headers.get('set-cookie').split(';', 1)[0]
+    assert.equal((await call(endpoint, { cookie: basicCookie })).status, 403)
+    const bootstrapToken = new URL(service.managementUrl).hash.slice('#login='.length)
+    const login = await call('/api/management/session', { body: { bootstrapToken } })
+    assert.equal(login.status, 200)
+    const cookie = login.headers.get('set-cookie').split(';', 1)[0]
+    const status = await (await call(endpoint, { cookie })).json()
+    assert.equal(status.modules[0].id, 'fixture-module')
+    const providerView = await (await call('/api/management/providers', { cookie })).json()
+    assert.ok(providerView.registry.every(row => row.id !== 'ofm_local'))
+    assert.equal((await call('/api/management/providers/save', { cookie, body: { providerId: 'ofm_local', enabled: true } })).status, 403)
+    service.localHub.ctx.gateway.register({ engineId: 'fixture-engine', models: [{ id: 'tiny', modelId: 'fixture-model', displayName: 'Synthetic fixture' }] })
+    const listing = await (await call('/v1/models', { key })).json()
+    assert.ok(listing.data.some(row => row.id === 'ofm_local/tiny'))
+    assert.doesNotMatch(JSON.stringify(listing), /fixture-private-engine-token|127\.0\.0\.1/)
+    const answer = await call('/v1/chat/completions', { key, body: { model: 'ofm_local/tiny', messages: [{ role: 'user', content: 'hello fixture' }] } })
+    assert.equal(answer.status, 200)
+    assert.match(await answer.text(), /synthetic integration answer/)
+    assert.equal(onDemand, 1)
+    const persisted = await fs.readFile(path.join(root, 'settings.json'), 'utf8')
+    assert.doesNotMatch(persisted, /fixture-private-engine-token|ofm_local|fixture-engine/)
+  } finally {
+    await service?.close()
+    engineServer.closeAllConnections(); await new Promise(resolve => engineServer.close(resolve))
+    if (previous === undefined) delete process.env.OFM_TEST_UPSTREAM
+    else process.env.OFM_TEST_UPSTREAM = previous
+    await fs.rm(root, { recursive: true, force: true })
+  }
+  assert.equal(closed, 1)
+})
+
+test('standalone closure carries every Local Hub runtime import and excludes tests', async () => {
+  const files = new Set(standaloneSourceFiles())
+  const hubFiles = localHubSourceFiles()
+  assert.ok(hubFiles.includes('packages/local-hub/index.mjs'))
+  assert.ok(hubFiles.includes('packages/local-hub/shared/archive.mjs'))
+  assert.ok(hubFiles.every(file => !file.includes('/tests/')))
+  const visited = new Set()
+  async function visit(file) {
+    if (visited.has(file) || !/\.(?:mjs|js)$/.test(file)) return
+    visited.add(file)
+    const absolute = path.join(repositoryRoot, file)
+    const source = await fs.readFile(absolute, 'utf8')
+    for (const match of source.matchAll(/(?:\bfrom\s*|\bimport\s*\()\s*['"](\.[^'"]+)['"]/g)) {
+      const target = path.relative(repositoryRoot, fileURLToPath(new URL(match[1], new URL('file:///' + absolute.replace(/\\/g, '/'))))).replace(/\\/g, '/')
+      assert.ok(files.has(target), `missing runtime import: ${file} -> ${target}`)
+      await visit(target)
+    }
+  }
+  for (const file of hubFiles) await visit(file)
+})

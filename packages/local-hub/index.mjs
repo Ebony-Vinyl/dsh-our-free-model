@@ -7,20 +7,34 @@ import { ENGINE_STATES, SCHEMA_VERSION, fail, publicJson } from './contracts.mjs
 import { createHostPorts } from './shared/host-ports.mjs'
 import { createArchive } from './shared/archive.mjs'
 
-export async function createLocalHub({ dataDir, factories, ports = {}, logger = console, clock = Date.now, store: suppliedStore } = {}) {
+export async function createLocalHub({ dataDir, factories, ports = {}, createServices, logger = console, clock = Date.now, store: suppliedStore } = {}) {
   const controller = new AbortController()
   const store = suppliedStore ?? await openHubStore({ dataDir })
   const events = createEvents({ clock })
-  const hostPorts = createHostPorts({ dataDir: store.dataDir, verifyExecutable: ports.verifyExecutable, signal: controller.signal })
-  let jobs, registry, closing
+  let jobs, registry, hostPorts, services, closing
   const safeLogger = Object.freeze({ warn: code => logger.warn?.(typeof code === 'string' && /^LH_[A-Z_]+$/.test(code) ? code : 'LH_OPERATION_FAILED') })
   try {
     jobs = await createJobs({ store, events, clock })
+    const foundation = Object.freeze({ dataDir: store.dataDir, store, jobs, events, clock, signal: controller.signal, logger: safeLogger })
+    // B1 supplies this factory before feature boot. No builder import/path
+    // discovery occurs here, and its private ports never become public DTOs.
+    services = await createServices?.(foundation)
+    const verifyExecutable = async record => {
+      const verifiers = [ports.verifyExecutable, services?.verifyExecutable, ...(registry?.engines().map(engine => engine.verifyExecutable?.bind(engine)) ?? [])]
+      for (const verify of verifiers) if (typeof verify === 'function' && await verify(record) === true) return true
+      return false
+    }
+    hostPorts = createHostPorts({ dataDir: store.dataDir, verifyExecutable, signal: controller.signal })
+    const deferredPort = port => typeof port === 'function' ? port() ?? null : port ?? null
     const ctx = Object.freeze({
-      dataDir: store.dataDir, store, jobs, events, clock, signal: controller.signal, logger: safeLogger,
-      downloads: ports.downloads ?? null, catalog: ports.catalog ?? null, hardware: ports.hardware ?? null,
-      archive: ports.archive ?? createArchive({ dataDir: store.dataDir }), network: ports.network ?? hostPorts.network, process: ports.process ?? hostPorts.process,
-      providers: ports.providers ?? null, voice: ports.voice ?? null, mcp: ports.mcp ?? null, gateway: ports.gateway ?? null,
+      ...foundation,
+      downloads: ports.downloads ?? services?.downloads ?? null, catalog: ports.catalog ?? services?.catalog ?? null, hardware: ports.hardware ?? services?.hardware ?? null,
+      archive: ports.archive ?? createArchive({ dataDir: store.dataDir, signal: controller.signal }), network: ports.network ?? hostPorts.network, process: ports.process ?? hostPorts.process,
+      providers: ports.providers ?? null,
+      get voice() { return deferredPort(ports.voice) }, get vision() { return deferredPort(ports.vision) },
+      get agents() { return deferredPort(ports.agents) }, get mcp() { return deferredPort(ports.mcp) },
+      modelLocations: ports.modelLocations ?? Object.freeze({ snapshot: () => ({ changeSupported: false, userSelected: false }), choose: async () => fail('LH_NOT_READY', 503) }),
+      gateway: ports.gateway ?? null,
     })
     registry = await createRegistry(ctx, { ...(factories ? { factories } : {}) })
     ports.gateway?.bindRegistry?.(registry)
@@ -44,7 +58,7 @@ export async function createLocalHub({ dataDir, factories, ports = {}, logger = 
           // Close SSE immediately so listener.close cannot wait on idle clients.
           events.close()
           const errors = []
-          for (const close of [() => jobs.close(), () => registry.close(), () => ctx.process?.close?.(), () => hostPorts.process.close(), () => ports.gateway?.close?.(), () => store.close()]) {
+          for (const close of [() => jobs.close(), () => registry.close(), () => ctx.process?.close?.(), () => hostPorts.process.close(), () => ports.gateway?.close?.(), () => services?.close?.(), () => store.close()]) {
             try { await close() } catch { errors.push(true) }
           }
           if (errors.length) fail('LH_OPERATION_FAILED', 500)
@@ -56,7 +70,8 @@ export async function createLocalHub({ dataDir, factories, ports = {}, logger = 
     controller.abort()
     await jobs?.close().catch(() => {})
     await registry?.close().catch(() => {})
-    await hostPorts.process.close().catch(() => {})
+    await hostPorts?.process.close().catch(() => {})
+    await services?.close?.().catch(() => {})
     events.close()
     await store.close().catch(() => {})
     throw error
