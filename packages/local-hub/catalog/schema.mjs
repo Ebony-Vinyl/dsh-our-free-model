@@ -8,6 +8,7 @@ export const REDIRECT_HOSTS = Object.freeze(['cdn-lfs.huggingface.co', 'cdn-lfs.
   'cdn-lfs.huggingface.co', 'modelscope.cn', 'www.modelscope.cn', 'cdn.modelscope.cn',
   'release-assets.githubusercontent.com', 'objects.githubusercontent.com'])
 const text = (value, max = 500) => typeof value === 'string' && value.length > 0 && value.length <= max && !/[\u0000-\u001f]/.test(value)
+export const normalizeEngineId = value => ['llama.cpp', 'llama-cpp', 'llamacpp'].includes(value) ? 'llamacpp' : value
 export function validatePublicUrl(value, { hosts = [...MODEL_HOSTS, 'github.com'], signedQuery = false } = {}) {
   let url
   try { url = new URL(value) } catch { fail('LH_INVALID_INPUT') }
@@ -39,7 +40,7 @@ export function validateCatalogFile(file) {
   if (file.role !== undefined && !['weights', 'projector', 'engine', 'runtime', 'auxiliary'].includes(file.role)) fail('LH_INVALID_INPUT')
   return { ...structuredClone(file), urls: [...urls] }
 }
-const extras = ['displayName', 'kind', 'modelKind', 'bindings', 'source', 'version', 'release', 'experimental', 'platforms', 'backends', 'metadataStatus']
+const extras = ['displayName', 'kind', 'modelKind', 'bindings', 'source', 'version', 'release', 'experimental', 'platforms', 'backends', 'metadataStatus', 'reviewed']
 export function validateModelEntry(value) {
   if (!isRecord(value)) fail('LH_INVALID_INPUT')
   if (value.kind !== 'model') fail('LH_INVALID_INPUT')
@@ -67,7 +68,9 @@ export function validateModelEntry(value) {
       }
     }
   }
-  return { ...structuredClone(value), files: value.files.map(validateCatalogFile) }
+  return { ...structuredClone(value), files: value.files.map(validateCatalogFile), ...(value.bindings ? {
+    bindings: value.bindings.map(binding => ({ ...structuredClone(binding), engineId: normalizeEngineId(binding.engineId) })),
+  } : {}) }
 }
 function validateCommon(value) {
   if (value.experimental !== true && value.experimental !== false) fail('LH_INVALID_INPUT')
@@ -80,12 +83,13 @@ function validateCommon(value) {
   if (!text(value.source.repo, 200) || !/^[a-f0-9]{40}$/.test(value.source.revision)) fail('LH_INVALID_INPUT')
   validatePublicUrl(value.source.url)
   if (!['SOURCE', 'published-hash'].includes(value.metadataStatus)) fail('LH_INVALID_INPUT')
+  if (value.reviewed !== undefined && typeof value.reviewed !== 'boolean') fail('LH_INVALID_INPUT')
   const names = value.files.map(file => file.name.toLowerCase())
   if (new Set(names).size !== names.length) fail('LH_INVALID_INPUT')
   if (value.release !== undefined && (!text(value.release, 100) || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(value.release) || value.release.includes('..') || /^(latest|main|master)$/i.test(value.release))) fail('LH_INVALID_INPUT')
 }
 export function validateEngineEntry(value) {
-  assertKeys(value, ['id', 'kind', 'displayName', 'family', 'version', 'release', 'source', 'files', 'executables', 'platforms', 'arch', 'backends', 'license', 'capabilities', 'tiers', 'experimental', 'metadataStatus', 'evidence'])
+  assertKeys(value, ['id', 'kind', 'displayName', 'family', 'version', 'release', 'source', 'files', 'executables', 'platforms', 'arch', 'backends', 'license', 'capabilities', 'tiers', 'experimental', 'metadataStatus', 'evidence', 'reviewed'])
   assertId(value.id)
   if (value.kind !== 'engine' || !text(value.family) || !['x64', 'arm64'].includes(value.arch) || !Array.isArray(value.files) || !value.files.length) fail('LH_INVALID_INPUT')
   validateLicense(value.license); validateCommon(value)
@@ -94,14 +98,18 @@ export function validateEngineEntry(value) {
   if (value.executables !== undefined) {
     if (!Array.isArray(value.executables) || value.executables.length > 128) fail('LH_INVALID_INPUT')
     for (const executable of value.executables) {
-      assertKeys(executable, ['path', 'sha256', 'size', 'reviewed'])
+      assertKeys(executable, ['path', 'sha256', 'size', 'reviewed', 'evidence'])
       try { resourcePath(executable.path) } catch { fail('LH_INVALID_INPUT') }
       if (!Number.isSafeInteger(executable.size) || executable.size <= 0 || !/^[a-f0-9]{64}$/.test(executable.sha256)) fail('LH_INVALID_INPUT')
       if (executable.reviewed !== true && executable.reviewed !== false) fail('LH_INVALID_INPUT')
+      if (executable.evidence !== undefined) {
+        if (!text(executable.evidence, 300)) fail('LH_INVALID_INPUT')
+        try { resourcePath(executable.evidence) } catch { fail('LH_INVALID_INPUT') }
+      }
     }
     if (new Set(value.executables.map(row => row.path.toLowerCase())).size !== value.executables.length) fail('LH_INVALID_INPUT')
   }
-  return { ...structuredClone(value), files: value.files.map(validateCatalogFile) }
+  return { ...structuredClone(value), family: normalizeEngineId(value.family), files: value.files.map(validateCatalogFile) }
 }
 export function validateDocument(document) {
   assertKeys(document, ['schemaVersion', 'generatedAt', 'models', 'engines'])

@@ -4,13 +4,17 @@ import { verify, createHash } from 'node:crypto'
 import { json, publicKey, safeAbsolute } from '../../../src/plugin-platform/sources/security.mjs'
 import { protectDirectory, boundary, writeAtomic, managerLock } from '../../../src/plugin-platform/helpers/filesystem.mjs'
 import { fail } from '../contracts.mjs'
-import { validateDocument, validateEngineEntry, validateModelEntry, validatePublicUrl } from './schema.mjs'
+import { validateDocument, validateEngineEntry, validateModelEntry, validatePublicUrl, normalizeEngineId } from './schema.mjs'
 import builtinData from './builtin.json' with { type: 'json' }
 export { calculateFit } from './fit.mjs'
 export { validateDocument, validateEngineEntry, validateModelEntry } from './schema.mjs'
 
 export const BUILTIN_CATALOG = validateDocument(builtinData)
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
+// Only exact, source-reviewed bundled rows carry local admission. A registration
+// or an edited document cannot acquire trust by copying a reviewed:true flag.
+const reviewedBuiltins = new Map([...BUILTIN_CATALOG.models, ...BUILTIN_CATALOG.engines]
+  .filter(row => row.reviewed === true).map(row => [row.id, digest(JSON.stringify(row))]))
 export function verifySignedCatalog(bytes, signature, keys) {
   // Native source verifyIndex signs canonical JSON. This protocol intentionally
   // signs the EXACT response bytes; reuse its bounded JSON and Ed25519 key parser.
@@ -49,11 +53,15 @@ export async function createCatalogService({ dataDir, trustKeys = [], network = 
   }
   const assertOpen = () => { if (closed) fail('LH_CLOSED', 503) }
   function entries() { return [...document.models, ...document.engines, ...registered.values()] }
+  function trustedEntry(row) {
+    return Boolean(row && [...document.models, ...document.engines].some(entry => entry === row)
+      && (documentTrusted || reviewedBuiltins.get(row.id) === digest(JSON.stringify(row))))
+  }
   async function resolveInstalledModel(id) {
     assertOpen()
     const missing = { trusted: false, modelId: id, path: null, sha256: null, files: [], engineId: null, capabilities: [] }
     const model = entries().find(row => row.kind === 'model' && row.id === id)
-    if (!model || !installedResolver || !documentTrusted || !document.models.some(row => row.id === id) || model.bindings?.length !== 1) return missing
+    if (!model || !installedResolver || !trustedEntry(model) || model.bindings?.length !== 1) return missing
     try {
       const result = await installedResolver({ entryId: id })
       if (!result?.files?.length || result.files.length !== model.files.length) return missing
@@ -73,7 +81,7 @@ export async function createCatalogService({ dataDir, trustKeys = [], network = 
       assertOpen()
       const row = entries().find(entry => entry.id === id)
       if (!row) return null
-      const trusted = documentTrusted && [...document.models, ...document.engines].some(entry => entry.id === id)
+      const trusted = trustedEntry(row)
       const reviewed = trusted && (row.kind !== 'engine' || Boolean(row.executables?.length) && row.executables.every(pin => pin.reviewed === true))
       return { ...structuredClone(row), reviewed }
     },
@@ -97,19 +105,19 @@ export async function createCatalogService({ dataDir, trustKeys = [], network = 
     async resolveModel({ modelId, engineId } = {}) {
       assertOpen()
       const model = entries().find(row => row.kind === 'model' && row.id === modelId)
-      const binding = model?.bindings?.find(row => row.engineId === engineId)
-      return { trusted: Boolean(model && binding && Object.keys(binding.params).length > 0 && documentTrusted && document.models.some(row => row.id === model.id)), entryId: model?.id ?? null,
+      const binding = model?.bindings?.find(row => normalizeEngineId(row.engineId) === normalizeEngineId(engineId))
+      return { trusted: Boolean(model && binding && Object.keys(binding.params).length > 0 && trustedEntry(model)), entryId: model?.id ?? null,
         files: model?.files.map(file => ({ name: file.name, size: file.size, sha256: file.sha256, url: [...file.urls] })) ?? [], bindings: binding ? structuredClone(binding) : null }
     },
-    isTrusted(id) { assertOpen(); return documentTrusted && [...document.models, ...document.engines].some(row => row.id === id) },
+    isTrusted(id) { assertOpen(); return trustedEntry(entries().find(row => row.id === id)) },
     async resolveEngine({ engineId, version, os, arch, backend } = {}) {
       assertOpen()
-      const row = entries().find(item => item.kind === 'engine' && [item.id, item.family, item.family === 'llama.cpp' ? 'llama-cpp' : item.family].includes(engineId)
+      const row = entries().find(item => item.kind === 'engine' && (item.id === engineId || normalizeEngineId(item.family) === normalizeEngineId(engineId))
         && [item.version, item.release].includes(version) && item.platforms.includes(os) && item.arch === arch && item.backends.includes(backend))
       if (!row) return { trusted: false, entryId: null, version: version ?? null, backend: backend ?? null, file: null, executables: [], capabilities: [] }
       const file = row.files.find(item => item.role === 'engine')
       const executables = structuredClone(row.executables ?? [])
-      return { trusted: documentTrusted && document.engines.some(item => item.id === row.id) && Boolean(file) && executables.length > 0 && executables.every(item => item.reviewed === true),
+      return { trusted: trustedEntry(row) && Boolean(file) && executables.length > 0 && executables.every(item => item.reviewed === true),
         entryId: row.id, version: row.release ?? row.version, backend,
         file: file ? { name: file.name, size: file.size, sha256: file.sha256, url: [...file.urls] } : null, executables, capabilities: [...row.capabilities] }
     },

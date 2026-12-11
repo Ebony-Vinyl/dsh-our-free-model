@@ -20,7 +20,7 @@ test('B0 registry mounts exact routes, jobs and path-free UI DTOs', async () => 
   assert.equal(routes.length, 13)
   assert.ok(routes.filter(route => route.method === 'POST').every(route => Array.isArray(route.bodyKeys)))
   const view = await routes.find(route => route.path === '/catalog' && route.method === 'GET').handle({})
-  assert.equal(publicJson(view).models.length, 21)
+  assert.equal(publicJson(view).models.length, 22)
   assert.equal(view.models.find(row => row.id === 'qwen4-moe-q4').fit.fits, false)
   const location = await routes.find(route => route.path === '/model-location' && route.method === 'GET').handle({})
   assert.equal(location.location.changeSupported, false)

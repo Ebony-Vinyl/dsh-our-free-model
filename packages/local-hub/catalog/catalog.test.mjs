@@ -13,8 +13,8 @@ const keys = generateKeyPairSync('ed25519')
 const trust = [{ id: 'fixture', spki: keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64') }]
 const signed = doc => { const bytes = Buffer.from(JSON.stringify(doc)); return { bytes, signature: sign(null, bytes, keys.privateKey).toString('base64') } }
 test('catalog goldens preserve whole sharded model, pinned engine and licenses', () => {
-  assert.equal(BUILTIN_CATALOG.models.length, 21)
-  assert.equal(BUILTIN_CATALOG.engines.length, 23)
+  assert.equal(BUILTIN_CATALOG.models.length, 22)
+  assert.equal(BUILTIN_CATALOG.engines.length, 24)
   const qwen4 = BUILTIN_CATALOG.models.find(row => row.id === 'qwen4-moe-q4')
   assert.equal(qwen4.files.reduce((sum, row) => sum + row.size, 0), 32897838496)
   assert.equal(qwen4.files.length, 3)
@@ -46,7 +46,7 @@ test('signature is over exact UTF8 bytes and antirollback is transactional', asy
   await catalog.refresh(input)
   await assert.rejects(catalog.refresh(signed({ ...next, generatedAt: '2026-12-12T01:00:00.000Z' })))
   await assert.rejects(catalog.refresh(signed({ ...next, models: [] })))
-  assert.equal(catalog.list({ kind: 'model' }).length, 21)
+  assert.equal(catalog.list({ kind: 'model' }).length, 22)
   await catalog.close()
 })
 test('refresh never runs without explicit invocation and transport; registrations are unique', async () => {
@@ -59,8 +59,10 @@ test('refresh never runs without explicit invocation and transport; registration
   assert.ok(catalog.get(row.id)); assert.throws(() => catalog.register(row)); unregister()
   assert.equal(catalog.get(row.id), null)
 })
-test('engine resolver fails closed until signed catalog or verified release admission', async () => {
-  const catalog = await createCatalogService({ trustKeys: trust, clock: () => Date.parse('2026-12-20') })
+test('modified builtin engine row fails closed until signed catalog admission', async () => {
+  const builtin = structuredClone(BUILTIN_CATALOG)
+  builtin.engines.find(row => row.id === 'llama-cpp-win-cpu-x64').reviewed = false
+  const catalog = await createCatalogService({ builtin, trustKeys: trust, clock: () => Date.parse('2026-12-20') })
   const request = { engineId: 'llama.cpp', version: 'b12977', os: 'win32', arch: 'x64', backend: 'cpu' }
   assert.equal((await catalog.resolveEngine(request)).trusted, false)
   const next = structuredClone(BUILTIN_CATALOG)
@@ -110,7 +112,7 @@ test('installed model resolver requires every admitted digest and explicit bindi
   catalog.bindInstalledDownloads({ resolveInstalled: async ({ entryId }) => entryId === model.id ? returned : null })
   returned = { files: [{ name: first.name, sha256: first.sha256, size: first.size, path: path.join(os.tmpdir(), 'host-private-model') }] }
   const resolved = await catalog.resolveInstalledModel(model.id)
-  assert.equal(resolved.trusted, true); assert.equal(resolved.engineId, 'llama.cpp')
+  assert.equal(resolved.trusted, true); assert.equal(resolved.engineId, 'llamacpp')
   const { installedModels } = catalog
   assert.equal((await installedModels()).length, 1)
   returned.files[0].sha256 = '0'.repeat(64)
@@ -158,4 +160,62 @@ test('voice admission projects signed trust and executable review without trusti
     projected.executables[0].reviewed = false
     assert.equal(catalog.getAdmitted(engineId).reviewed, true)
   } finally { await catalog.close() }
+})
+
+test('reviewed tiny CPU engine/model resolve all llama spellings to the canonical reference', async t => {
+  const catalog = await createCatalogService()
+  t.after(() => catalog.close())
+  const request = { version: 'b12977', os: 'win32', arch: 'x64', backend: 'cpu' }
+  let expectedEngine, expectedModel
+  for (const engineId of ['llamacpp', 'llama.cpp', 'llama-cpp']) {
+    const engine = await catalog.resolveEngine({ ...request, engineId })
+    const model = await catalog.resolveModel({ modelId: 'smollm2-135m-instruct-q4-k-m', engineId })
+    assert.equal(engine.trusted, true); assert.equal(model.trusted, true)
+    assert.equal(engine.entryId, 'llama-cpp-win-cpu-x64'); assert.equal(engine.version, 'b12977')
+    assert.equal(model.bindings.engineId, 'llamacpp')
+    expectedEngine ??= engine; expectedModel ??= model
+    assert.deepEqual(engine, expectedEngine); assert.deepEqual(model, expectedModel)
+  }
+  assert.deepEqual(await catalog.resolveEngine({ ...request, engineId: 'llama-cpp-win-cpu-x64' }), expectedEngine)
+  const signed = await createCatalogService({ builtinTrusted: true })
+  try {
+    // Existing model bindings written with llama.cpp also resolve through every alias.
+    for (const engineId of ['llamacpp', 'llama.cpp', 'llama-cpp']) {
+      const model = await signed.resolveModel({ modelId: 'qwen35-2-q4', engineId })
+      assert.equal(model.trusted, true); assert.equal(model.bindings.engineId, 'llamacpp')
+    }
+  } finally { await signed.close() }
+})
+
+test('only the exact reviewed smoke rows have builtin admission; no catalog-wide trust promotion', async t => {
+  const catalog = await createCatalogService()
+  t.after(() => catalog.close())
+  assert.equal(catalog.snapshot().trust.verified, false)
+  assert.deepEqual(catalog.list().filter(row => catalog.isTrusted(row.id)).map(row => row.id).sort(), [
+    'llama-cpp-win-cpu-x64', 'smollm2-135m-instruct-q4-k-m', 'voice/sherpa-onnx-1.12.17-win-x64',
+  ])
+  const llama = catalog.getAdmitted('llama-cpp-win-cpu-x64')
+  assert.equal(llama.family, 'llamacpp')
+  assert.deepEqual(llama.executables, [{ path: 'llama-server.exe', size: 10240,
+    sha256: '7398415776427543d9c123a8473f20890f310d72cf6cc7500cf54266c6558ff6', reviewed: true, evidence: 'evidence/llm/smoke-executable-pin.json' }])
+  const voice = catalog.getAdmitted('voice/sherpa-onnx-1.12.17-win-x64')
+  assert.equal(voice.version, '1.12.17'); assert.equal(voice.reviewed, true)
+  assert.deepEqual(voice.executables, [{ path: 'sherpa-onnx-v1.12.17-win-x64-shared/bin/sherpa-onnx-offline-tts.exe', size: 2904064,
+    sha256: '29e655afcb285d0af8748cbdd645f7301726edc5a63322f3e65887a4df5a8a7e', reviewed: true, evidence: 'evidence/voice/cpu-executable-pin.json' }])
+  assert.equal(voice.license.commercialOk, null)
+  const tiny = catalog.getAdmitted('smollm2-135m-instruct-q4-k-m')
+  assert.equal(tiny.reviewed, true); assert.equal(tiny.files[0].size, 105454432)
+  assert.equal(tiny.files[0].sha256, '2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d')
+  assert.equal(tiny.minRamGB, 1); assert.equal(tiny.ctxMax, 8192)
+  assert.deepEqual(tiny.capabilities, ['text']); assert.deepEqual(tiny.tiers, ['tier0'])
+  assert.equal(tiny.license.weights, 'unknown'); assert.equal(tiny.license.commercialOk, null)
+  const changed = structuredClone(BUILTIN_CATALOG)
+  changed.models.find(row => row.id === tiny.id).files[0].sha256 = 'f'.repeat(64)
+  changed.engines.find(row => row.id === llama.id).executables[0].sha256 = 'f'.repeat(64)
+  const tampered = await createCatalogService({ builtin: changed })
+  try { assert.equal(tampered.isTrusted(tiny.id), false); assert.equal(tampered.getAdmitted(llama.id).reviewed, false) }
+  finally { await tampered.close() }
+  catalog.register({ ...tiny, id: 'untrusted-copy-of-reviewed-tiny' })
+  assert.equal(catalog.isTrusted('untrusted-copy-of-reviewed-tiny'), false)
+  assert.equal(catalog.getAdmitted('untrusted-copy-of-reviewed-tiny').reviewed, false)
 })

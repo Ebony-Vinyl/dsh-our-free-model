@@ -39,7 +39,9 @@ Catalog `listModels({kind?})` and `getModel(id)` are asynchronous. Kind is
 `resolveEngine({engineId,version,os,arch,backend})` returns
 `{trusted,entryId,version,backend,file:{name,size,sha256,url[]}|null,
 executables:[{path,sha256,size,reviewed}],capabilities}`.
-Family aliases `llama.cpp` and `llama-cpp` resolve a pinned matching platform,
+The canonical engine reference is `llamacpp`; aliases `llama.cpp` and `llama-cpp`
+normalize to it in engine lookup, model bindings and installed-model projection.
+Archive entry IDs such as `llama-cpp-win-cpu-x64` remain immutable. Aliases resolve a pinned matching platform,
 architecture, backend and version/build. The returned `version` is the immutable
 installation build pin (`b12977` for this catalog), while the row's semantic
 version remains `1.1.1`. Unknown `latest` never resolves. Incomplete or unreviewed
@@ -100,7 +102,8 @@ space. This verifies inventory only; backend load/inference is NOT_RUN.
 
 ## Catalog and licenses
 
-`catalog/builtin.json` contains 21 model variants and 23 llama.cpp engine entries
+`catalog/builtin.json` contains 22 model variants, 23 llama.cpp engine entries
+and one sherpa-onnx Windows x64 engine entry
 from R3's saved primary metadata. Model tiers include small/mid/high dense,
 Qwen3.5/Qwen4 MoE, VLM with all paired projectors, embedding and rerank. Exact
 revision, filename, size and published LFS SHA-256 are retained; no weight bytes
@@ -115,7 +118,7 @@ Every entry requires separate code and weights license, a notices URL,
 `commercialOk:boolean|null`, version/revision/platform/backend, capabilities,
 tiers and experimental state. A claimed commercial license cannot be unknown,
 missing or non-commercial. 16 variants have source LICENSE bytes verified as
-Apache-2.0 in R3; license URL and file SHA are included. Five retain unknown weight
+Apache-2.0 in R3; license URL and file SHA are included. Six retain unknown weight
 license/commercial status where only card labels or missing LICENSE responses
 were available. GPU backend/runtime redistribution terms remain unreviewed and
 do not inherit the engine MIT grant. All entries are experimental/SOURCE;
@@ -139,13 +142,34 @@ and are reverified at boot. No release key is bundled by B1. Built-in execution
 trust defaults false: `builtinTrusted:true` is reserved for B0 after OFM release
 verification. A refresh never happens on import, construction, snapshot or timer.
 
+The fix1 review admits exactly three bundled rows without promoting the whole
+catalog: `llama-cpp-win-cpu-x64`, `voice/sherpa-onnx-1.12.17-win-x64`, and
+`smollm2-135m-instruct-q4-k-m`. Their source `reviewed:true` records are matched
+against the complete validated bundled row digest. Altered rows and runtime
+registrations cannot acquire trust by copying that flag; all other builtin rows
+still require a signed catalog or host-verified release. `trust.verified:false`
+continues to describe the unsigned document; each DTO's `trusted` describes its
+individual admission. Module capabilities remain experimental.
+
+Executable member hashes come only from `evidence/llm/smoke-executable-pin.json`
+and `evidence/voice/cpu-executable-pin.json`, matched to their pinned archive
+hashes. The exact SmolLM2 Q4_K_M file is 105,454,432 bytes, SHA-256
+`2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d`,
+revision `09816acd5d99df7be770d85ea30822623dab342c`, context 8192, tier0 and
+minimum RAM 1 GiB. Its digest and size match both the quantizer LFS metadata and
+B2's successful historical CPU smoke. Both model cards declare Apache-2.0, but
+the pinned base repository has no LICENSE file, so weights remain `unknown` and
+`commercialOk:null` under the source-license policy. Sherpa's packaged dependency
+grants also remain pending, and Kokoro has no admitted model row. This review
+does not enable production speech, other engines, or a fresh inference claim.
+
 Executable trust additionally requires catalog `executables:[{path,sha256,size,
-reviewed}]` with `reviewed:true`, a trusted engine catalog and a new file hash at
+reviewed,evidence?}]` with `reviewed:true`, a trusted engine entry and a new file hash at
 the exact fixed `engines/<entryId>/versions/<resolved.version>/<executables.path>`
 location, with a separate active receipt owned by the engine manager. Empty lists,
-unreviewed smoke hashes and archive hashes alone return false, making B0 spawn
-fail `LH_NOT_READY`. Current R3 archives lack member hashes, so executable launch
-remains blocked pending authorized smoke metadata and orchestrator review.
+unreviewed hashes and archive hashes alone return false, making B0 spawn
+fail `LH_NOT_READY`. Only the two exact smoke executables above carry reviewed
+member pins; every other archive retains an empty executable list.
 
 ## Transfer and recovery
 

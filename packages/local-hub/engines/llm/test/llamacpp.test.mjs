@@ -3,12 +3,24 @@ import assert from 'node:assert/strict'
 import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { createLlamaCppEngine, cleanLlamaEnvironment, parsePrometheus } from '../llamacpp.mjs'
+import { createLlamaCppEngine, cleanLlamaEnvironment, parsePrometheus, resolveOfficialAsset } from '../llamacpp.mjs'
+import { createCatalogService } from '../../../catalog/index.mjs'
 import { publicJson } from '../../../contracts.mjs'
 import { createArchive } from '../../../shared/archive.mjs'
 import { crc32 } from 'node:zlib'
 import { createHash } from 'node:crypto'
 import { fakeContext, fakeTuning, job } from './support.mjs'
+
+test('B2 canonical engine query resolves the reviewed B1 CPU asset without a catalog double', async t => {
+  const catalog = await createCatalogService()
+  t.after(() => catalog.close())
+  const asset = await resolveOfficialAsset({ catalog }, { version: 'b12977', backend: 'cpu', os: 'win32', arch: 'x64' })
+  assert.equal(asset.trusted, true)
+  assert.equal(asset.entryId, 'llama-cpp-win-cpu-x64')
+  assert.equal(asset.file.sha256, '1c61e1b217253870cd32b1f8b066c8d9873776b30a3f26720f33468361dd78f8')
+  assert.equal(asset.executables[0].path, 'llama-server.exe')
+  assert.equal(asset.executables[0].reviewed, true)
+})
 
 test('install, verify, authenticated health/models/metrics/slots, stream and owned stop', async () => {
   const f = await fakeContext(), e = createLlamaCppEngine(f.ctx, { metadata: async () => ({}), tune: fakeTuning, pollMs: 10 })
