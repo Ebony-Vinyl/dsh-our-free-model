@@ -109,6 +109,8 @@
 .lh-wizard { max-width: 760px; }
 .lh-pairing { border-bottom: 1px solid var(--line-2); padding: 12px 0; }
 .lh-chat-messages { min-height: 230px; display: grid; align-items: center; margin: 18px 0; background: var(--bg-2); border: 1px solid var(--line-1); border-radius: var(--r-md); }
+.lh-chat-message { margin: 12px; padding: 16px; border: 1px solid var(--line-2); border-radius: var(--r-md); white-space: pre-wrap; overflow-wrap: anywhere; }
+.lh-chat-message pre, .lh-diff { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.7 var(--mono-font); background: var(--bg-2); padding: 14px; border: 1px solid var(--line-2); border-radius: var(--r-sm); }
 .lh-metric-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px; }
 .lh-metric > strong { display: block; font-size: 30px; font-weight: 500; margin: 16px 0; font-variant-numeric: tabular-nums; }
 .lh-metric > strong small { font-size: 12px; color: var(--fg-1); }
@@ -125,6 +127,8 @@
 .lh-engine-row p { margin: 4px 0; }
 .lh-engine-row > p { flex-basis: 100%; }
 .lh-studio .lh-card + .lh-card { margin-top: 18px; }
+.lh-overview-grid > .lh-card + .lh-card, .lh-metric-grid > .lh-card + .lh-card, .lh-monitor-layout > .lh-card + .lh-card, .lh-tool-grid > .lh-card + .lh-card { margin-top: 0; }
+.lh-content:focus { outline: none; }
 .lh-dialog-body { padding: 18px 22px; max-height: 65vh; overflow-y: auto; }
 .lh-dialog-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 18px 22px; border-top: 1px solid var(--line-2); }
 .wb-dialog:has(.lh-dialog-body)::backdrop { backdrop-filter: none; background: rgb(0 0 0 / 45%); }

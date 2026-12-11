@@ -64,7 +64,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
         const candidate = event.data as Job
         if (typeof candidate.id === 'string' && typeof candidate.updatedAt === 'string') {
           stagedJobs.set(candidate.id, candidate)
-          if (['succeeded', 'failed', 'cancelled'].includes(candidate.state)) { if (progressTimer) clearTimeout(progressTimer); flushJobs() }
+          if (['succeeded', 'failed', 'cancelled'].includes(candidate.state)) {
+            if (progressTimer) clearTimeout(progressTimer); flushJobs()
+            if (!refreshTimer) refreshTimer = setTimeout(() => { refreshTimer = undefined; void refresh() }, 1000)
+          }
           else if (!progressTimer) progressTimer = setTimeout(flushJobs, 250)
         }
       } else if (!refreshTimer) refreshTimer = setTimeout(() => { refreshTimer = undefined; void refresh() }, 1000)
