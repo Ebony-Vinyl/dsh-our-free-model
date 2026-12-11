@@ -2,6 +2,17 @@
   "$schema": "./announcements.schema.md",
   "announcements": [
     {
+      "id": "2026-12-10-v3.0.3-release",
+      "title": "v3.0.3 修复 TRAE 渠道全部账号报速率限制（code 4011）",
+      "level": "update",
+      "createdAt": "2026-12-10T15:50:26Z",
+      "link": {
+        "url": "https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v3.0.3",
+        "label": "查看 v3.0.3"
+      },
+      "html": "<p><b>TRAE 渠道恢复</b>：账号显示可用但每次对话都报速率限制（<code>code 4011</code>）的问题已修复。对话与模型列表请求改用和签到一致的设备号，升级后无需重新登录。</p><p><b>独立端</b>：管理页现在可以测试账号渠道的模型，同名模型在不同渠道下各自显示测试结果。</p>"
+    },
+    {
       "id": "2026-12-07-v3.0.1-release",
       "title": "v3.0.1 修复桌面端与独立端扩展市场原生包安装，上线灵动岛导航",
       "level": "update",

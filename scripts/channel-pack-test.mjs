@@ -433,6 +433,35 @@ async function verifyLobsteraiSuspendedAccount() {
   console.log('ok  lobsterai #850: 200+流内停用判 suspended、不换号、恢复时刻可解析，普通文案不误判')
 }
 
+/**
+ * #1169：TRAE 对话端点只接受 15 位以内纯数字的 `X-Device-Id`。
+ * 登录生成的 32 位 hex 会被拒，表现为 HTTP 200 + SSE `code 4011`（文案是限流）。
+ * 对话与模型列表请求改用签到同款的 uid 派生设备号。
+ */
+async function verifyTraeChatDeviceId() {
+  const trae = await import('../vendor/channel-pack/src/trae.ts')
+  const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
+  const credential = (uid, deviceId) => ({
+    access_token: 'fixture-token', refresh_token: 'fixture-refresh', uid,
+    machine_id: '0123456789abcdef0123456789abcdef', device_id: deviceId,
+  })
+  const chatId = (cred, stream = true) => trae.traeSOLOHeaders(cred, TRAE, stream)['X-Device-Id']
+  const loginId = trae.generateDeviceId()
+  assert.match(loginId, /^[0-9a-f]{32}$/, '登录生成的 device_id 是 32 位 hex')
+  const a = credential('7300000000000000001', loginId)
+  for (const stream of [true, false]) {
+    assert.match(chatId(a, stream), /^\d{15}$/, `#1169 ${stream ? '对话' : '模型列表'}请求不再发送 32 位 hex`)
+    assert.equal(chatId(a, stream), trae.traeCheckinHeaders(a, TRAE, a.uid)['X-Device-Id'], '对话与签到共用同一设备号')
+  }
+  assert.equal(chatId(credential(a.uid, trae.generateDeviceId())), chatId(a), '同一账号重新登录后设备号不变')
+  assert.notEqual(chatId(credential('7300000000000000002', loginId)), chatId(a), '不同账号的设备号不同')
+  assert.match(chatId(credential(a.uid, '')), /^\d{15}$/, '缺 device_id 时同样派生')
+  assert.equal(chatId(credential(a.uid, '012345678901234')), '012345678901234', '已是 15 位数字的设备号原样保留')
+  assert.match(chatId(credential(a.uid, '1234567890123456')), /^\d{15}$/, '16 位数字不在安全区，改用派生值')
+  assert.equal(chatId(credential('', loginId)), loginId, '缺 uid 时无从派生，保留原值')
+  console.log('ok  #1169 trae: 对话与模型列表请求发送 uid 派生的 15 位数字设备号，与签到一致')
+}
+
 async function verifySourceRegressions({ ctx, adapters, call, creds }) {
   const { verifyLegacyQueueAdmission } = await import('./channel-queue-admission-test.mjs')
   await verifyLegacyQueueAdmission()
@@ -443,6 +472,7 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
   await verifyLoopResumeEvents()
   await verifyGatewayToolCallFrames()
   await verifyLobsteraiSuspendedAccount()
+  await verifyTraeChatDeviceId()
 
   // ── #681：探测分派表、候选链与耗时回传 ─────────────────────────────────
   //

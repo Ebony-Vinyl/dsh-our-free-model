@@ -292,9 +292,11 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         developerPlugins: stores.settings.get().developerPlugins === true,
       } : null,
       catalog: state.catalog.map(entry => {
-        const measured = modelAvailability(entry.id, available, Boolean(entry.channel))
+        const testModelId = state.modelTestIds?.get(entry)
+        const measured = modelAvailability(testModelId ?? entry.id, available, Boolean(entry.channel))
         return ({
         id: entry.id, name: entry.name, channel: entry.channel ?? 'anonymous',
+        ...(testModelId === undefined ? {} : { testModelId }),
         needsReauth: entry.needsReauth === true,
         vision: entry.vision === true, reasoning: entry.reasoning === true || (entry.reasoning !== null && typeof entry.reasoning === 'object'),
         contextWindow: entry.contextWindow ?? entry.context_window, maxOutput: entry.maxOutput ?? entry.max_tokens,
@@ -914,7 +916,9 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       const abort = () => controller.abort()
       res.once('close', abort)
       try {
-        const result = await runtime.testModel(body.model, undefined, { signal: controller.signal })
+        // API callers may choose from the tested model's own effort menu.
+        const effort = typeof body.effort === 'string' && body.effort !== '' ? body.effort : undefined
+        const result = await runtime.testModel(body.model, effort, { signal: controller.signal })
         if (!controller.signal.aborted) json(res, 200, result)
       } catch (error) {
         if (!controller.signal.aborted) throw fail(error.status === 404 ? 404 : error.code === 'TIMEOUT' ? 504 : 502, String(error.message ?? msg(req, '模型测试失败', 'Model test failed')))
