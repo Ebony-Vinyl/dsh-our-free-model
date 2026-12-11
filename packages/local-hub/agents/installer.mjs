@@ -24,6 +24,17 @@ function server(service, binding) {
 /** plans/bytes/paths stay host-private; only the explicit preview DTO escapes. */
 export function createAgentInstaller(ctx, { resolveTarget, bridge, workbench, library, platform = process.platform } = {}) {
   const plans = new Map(), writers = new Map(), history = new Map()
+  let loaded = false, busy = false
+  async function loadHistory() {
+    if (loaded) return
+    const value = await ctx.store?.read('state', 'agents.json', { schemaVersion: 1, agents: [] })
+    if (value && (value.schemaVersion !== 1 || !Array.isArray(value.agents))) fail('CONFIG_RECOVERY_REQUIRED')
+    for (const row of value?.agents ?? []) history.set(row.agentId, row.receipts)
+    loaded = true
+  }
+  async function persist() {
+    await ctx.store?.write('state', 'agents.json', { schemaVersion: 1, agents: [...history].map(([agentId, receipts]) => ({ agentId, receipts: receipts.map(row => ({ id: row.id, library: Boolean(row.library), ...(row.resourceIds ? { resourceIds: row.resourceIds } : {}) })) })) })
+  }
   async function writerFor(target) {
     const paths = [...new Set(Object.values(target.configPaths))]
     const key = JSON.stringify(paths)
@@ -32,6 +43,7 @@ export function createAgentInstaller(ctx, { resolveTarget, bridge, workbench, li
     return writers.get(key)
   }
   async function preview(agentId, request = {}) {
+    await loadHistory()
     if (!request || typeof request !== 'object' || Array.isArray(request) || Object.keys(request).some(key => !toggles.includes(key) || typeof request[key] !== 'boolean')) fail('CONFIG_INVALID_PATCH')
     if (typeof resolveTarget !== 'function') fail('NOT_READY')
     const target = await resolveTarget(agentId)
@@ -40,10 +52,14 @@ export function createAgentInstaller(ctx, { resolveTarget, bridge, workbench, li
     if (target.clientId) {
       // The existing library materializes all globally enabled resources. Use
       // its own manifest/transaction rather than concurrently writing profiles.
-      if (!library || !workbench || enabled.provider || enabled.hooks || !enabled.mouth || !enabled.eyes || !enabled.instructions) fail('WORKBENCH_LIBRARY_SELECTION_REQUIRED')
+      if (!library || !workbench || typeof library.planAgentResources !== 'function' || typeof library.applyAgentResources !== 'function' || typeof library.rollbackAgentResources !== 'function'
+        || enabled.provider || enabled.hooks) fail('WORKBENCH_LIBRARY_SELECTION_REQUIRED')
       if (typeof bridge?.describeBinding !== 'function') fail('NOT_READY')
       const binding = await bridge.describeBinding({ agentId })
-      const plan = { id: randomUUID(), agentId, target, enabled, library: true, binding, createdAt: (ctx.clock ?? Date.now)() }
+      const resources = ['mouth', 'eyes'].filter(service => enabled[service]).map(service => ({ name: `ofm-${service}`, kind: 'mcp', content: JSON.stringify({ mcpServers: { [`ofm-${service}`]: server(service, binding) } }) }))
+      if (enabled.instructions) resources.push({ name: 'ofm-mouth-eyes-instructions', kind: 'prompt', content: MOUTH_INSTRUCTION })
+      const libraryPlan = await library.planAgentResources({ clientId: target.clientId, resources })
+      const plan = { id: randomUUID(), agentId, target, enabled, library: true, binding, libraryPlan, createdAt: (ctx.clock ?? Date.now)() }
       plans.set(plan.id, plan)
       return { planId: plan.id, agentId, state: 'preview', experimental: true, activation: 'new-session', diff: [{ key: 'workbench library MCP + instruction resources', action: 'materialize' }], toggles: enabled }
     }
@@ -85,6 +101,7 @@ export function createAgentInstaller(ctx, { resolveTarget, bridge, workbench, li
     if (!plan || (ctx.clock ?? Date.now)() - plan.createdAt > 10 * 60_000) fail('CONFIG_PREVIEW_EXPIRED')
     return plan
   }
+  const plannedAgent = id => getPlan(id).agentId
   async function verifyPlan(plan) {
     if (plan.library) return { agentId: plan.agentId, state: 'pending-restart', readBack: true, toolsVerified: false }
     for (const prepared of plan.prepared) {
@@ -96,6 +113,12 @@ export function createAgentInstaller(ctx, { resolveTarget, bridge, workbench, li
     return { agentId: plan.agentId, state: 'needs-trust', readBack: true, toolsVerified: false }
   }
   async function apply(id, job) {
+    if (busy) fail('CONFIG_BUSY')
+    busy = true
+    try { return await applyPlan(id, job) } finally { busy = false }
+  }
+  async function applyPlan(id, job) {
+    await loadHistory()
     const plan = getPlan(id); job?.signal?.throwIfAborted()
     const current = await resolveTarget(plan.agentId)
     if (!current?.detected || JSON.stringify(current.configPaths) !== JSON.stringify(plan.target.configPaths)) fail('CONFIG_CAS_CONFLICT')
@@ -105,32 +128,33 @@ export function createAgentInstaller(ctx, { resolveTarget, bridge, workbench, li
     let receipt
     try {
       if (plan.library) {
-        // One canonical resource set, shared by the existing workbench library.
-      const previous = library.list().resources
-        const selected = []
-        for (const service of ['mouth', 'eyes']) {
-          const name = `ofm-${service}`, existing = previous.find(row => row.kind === 'mcp' && row.name === name)
-          const content = JSON.stringify({ mcpServers: { [name]: server(service, plan.binding) } })
-          if (existing && existing.content !== content) fail('CONFIG_OWNERSHIP_CONFLICT')
-          selected.push(library.saveResource({ ...(existing ? { id: existing.id } : {}), kind: 'mcp', name, content, enabled: true }).id)
-        }
-        const name = 'ofm-mouth-eyes-instructions', existing = previous.find(row => row.kind === 'prompt' && row.name === name)
-        selected.push(library.saveResource({ ...(existing ? { id: existing.id } : {}), kind: 'prompt', name, content: MOUTH_INSTRUCTION, enabled: true }).id)
-        library.materialize({ clientId: plan.target.clientId })
-        receipt = { id: plan.id, library: true, resourceIds: selected }
+        // B0's scoped adapter must reuse library materialization/manifest. The
+        // legacy global resource API cannot isolate per-agent capabilities.
+        const result = await library.applyAgentResources({ clientId: plan.target.clientId, plan: plan.libraryPlan, signal: job?.signal })
+        receipt = { id: plan.id, library: true, resourceIds: result.resourceIds }
       } else receipt = await plan.writer.commit(plan.prepared, { signal: job?.signal })
       const verified = await verifyPlan(plan)
-      const records = history.get(plan.agentId) ?? []; records.push({ ...receipt, plan }); history.set(plan.agentId, records)
-      await ctx.store?.write('state', 'agents.json', { schemaVersion: 1, agents: [...history].map(([agentId, receipts]) => ({ agentId, receipts: receipts.map(row => ({ id: row.id, library: Boolean(row.library), ...(row.resourceIds ? { resourceIds: row.resourceIds } : {}) })) })) })
+      const records = history.get(plan.agentId) ?? []
+      if (receipt.changed !== 0) records.push({ ...receipt, plan })
+      history.set(plan.agentId, records)
+      await persist()
       plans.delete(id)
       return { ...verified, receiptId: receipt.id, experimental: true }
     } catch (error) {
       await bridge.revoke({ agentId: plan.agentId }).catch(() => {})
       if (receipt && !plan.library) await plan.writer.rollback(receipt.id)
+      if (receipt && plan.library) await library.rollbackAgentResources({ clientId: plan.target.clientId, resourceIds: receipt.resourceIds })
+      if (receipt) { history.set(plan.agentId, (history.get(plan.agentId) ?? []).filter(row => row.id !== receipt.id)); await persist().catch(() => {}) }
       throw error
     }
   }
   async function rollback(agentId, job) {
+    if (busy) fail('CONFIG_BUSY')
+    busy = true
+    try { return await rollbackAgent(agentId, job) } finally { busy = false }
+  }
+  async function rollbackAgent(agentId, job) {
+    await loadHistory()
     job?.signal?.throwIfAborted()
     await bridge?.revoke?.({ agentId })
     let receipts = history.get(agentId)
@@ -143,12 +167,16 @@ export function createAgentInstaller(ctx, { resolveTarget, bridge, workbench, li
     for (const receipt of [...receipts].reverse()) {
       if (receipt.library) {
         if (!library) fail('NOT_READY')
-        for (const id of receipt.resourceIds) if (library.list().resources.some(row => row.id === id)) library.removeResource({ id })
-        library.materialize({ clientId: target.clientId })
+        await library.rollbackAgentResources({ clientId: target.clientId, resourceIds: receipt.resourceIds })
       } else await writer.rollback(receipt.id)
     }
     history.delete(agentId)
+    await persist()
     return { agentId, state: 'rolled-back', toolsVerified: false }
   }
-  return { preview, apply, rollback, verifyPlan, close: () => plans.clear() }
+  async function journal() {
+    await loadHistory()
+    return [...history].flatMap(([agentId, receipts]) => receipts.map(row => ({ agentId, receiptId: row.id, state: 'pending-restart', experimental: true })))
+  }
+  return { preview, apply, rollback, verifyPlan, journal, plannedAgent, close: () => plans.clear() }
 }
