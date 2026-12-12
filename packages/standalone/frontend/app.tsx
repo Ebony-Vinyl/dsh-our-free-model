@@ -1,11 +1,12 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { AlertCircle } from 'lucide-react'
-import { Sidebar, Topbar, pageIdsFor, FEEDBACK_ENABLED } from './components/shell'
+import { Sidebar, Topbar, pageIdsFor, filterPluginPages, FEEDBACK_ENABLED } from './components/shell'
 import { Overview } from './components/overview'
 import { Connection } from './connection'
 import { t, getLocale as locale, switchLocale } from './i18n.mjs'
+import { managementTransport } from './management-transport'
 import { Agents } from './agents'
 import { Providers } from './providers'
 import { NativeAccounts } from './native'
@@ -15,7 +16,7 @@ import { Workspace } from './workspace'
 import { Plugins } from './plugins'
 import { PluginPage } from './plugin-page'
 import { DisclaimerDialog } from './components/disclaimer-dialog'
-import type { Host, Page, PluginPage as PluginPageRecord, ServiceSettings, Snapshot } from './types'
+import type { C10Page, Host, Page, PluginPage as PluginPageRecord, ServiceSettings, Snapshot } from './types'
 import { DesktopUpdate } from './desktop-update'
 import './app.css'
 import './workbench.css'
@@ -31,6 +32,16 @@ const terminalName = platform === 'windows' ? 'PowerShell' : t('app.terminal')
 type Request = <T = any>(path: string, body?: unknown, timeoutMs?: number, signal?: AbortSignal) => Promise<T>
 const messageOf = (error: unknown) => error instanceof Error ? error.name === 'TimeoutError' ? t('err.timeout') : error.message : t('err.requestFailed')
 const NO_PLUGIN_PAGES: PluginPageRecord[] = []
+const LocalStudio = lazy(() => import('./local-hub'))
+const c10Pages = {
+  'local-models': lazy(() => import('./local-models')),
+  'multimodal-studio': lazy(() => import('./multimodal-studio')),
+} satisfies Record<C10Page, unknown>
+
+function C10Workspace({ name, host }: { name: C10Page; host: Host }) {
+  const Component = c10Pages[name]
+  return <Suspense fallback={<p role="status">{t('ui.loadingPage')}</p>}><Component host={host} /></Suspense>
+}
 
 function LoginScreen({ request }: { request: Request }) {
   const [key, setKey] = useState(''), [error, setError] = useState(''), [status, setStatus] = useState(''), [busy, setBusy] = useState(false)
@@ -50,9 +61,15 @@ function LoginScreen({ request }: { request: Request }) {
 }
 function LoadingScreen() { return <div id="loading-screen" className="loading-screen"><div className="loading-inner"><div className="brand-mark loading-brand">ofm<span>·</span></div><span className="loading-bar" aria-hidden="true"><span className="loading-bar-fill" /></span><p>{t('ui.connecting')}</p></div></div> }
 function ChannelMount({ kind, summary }: { kind: 'channels' | 'eac'; summary: Snapshot['summary'] & { reload(): void } }) {
-  const [module, setModule] = useState<typeof import('./channels.mjs')>(); const generation = useRef(0); const summaryRef = useRef(summary); summaryRef.current = summary
-  useEffect(() => { const current = ++generation.current; let alive = true; void import('./channels.mjs').then(value => { if (alive && current === generation.current) setModule(value) }); return () => { alive = false; generation.current++; module?.hide() } }, [kind])
+  const [module, setModule] = useState<typeof import('./channels.mjs')>(); const [failed, setFailed] = useState(false); const [attempt, setAttempt] = useState(0); const generation = useRef(0); const summaryRef = useRef(summary); summaryRef.current = summary
+  useEffect(() => {
+    const current = ++generation.current; let alive = true
+    setFailed(false)
+    void import('./channels.mjs').then(value => { if (alive && current === generation.current) setModule(value) }).catch(() => { if (alive && current === generation.current) setFailed(true) })
+    return () => { alive = false; generation.current++ }
+  }, [kind, attempt])
   useEffect(() => { if (!module) return; module.show(kind, summaryRef.current); return () => module.hide() }, [module, kind])
+  if (failed) return <div className="channel-error" role="alert"><span>{t('ui.channelFailed')}</span><button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>{t('action.retry')}</button></div>
   return <div id="channel-root" className="ofm_root" role={module ? undefined : 'status'}>{module ? null : t('ui.loadingChannels')}</div>
 }
 function LazyPage({ name, snapshot, host, active }: { name: 'models' | 'usage' | 'settings'; snapshot: Snapshot; host: Host; active: boolean }) {
@@ -62,7 +79,8 @@ function LazyPage({ name, snapshot, host, active }: { name: 'models' | 'usage' |
 function App() {
   const [mode, setMode] = useState<'loading' | 'login' | 'ready'>('loading'), [snapshot, setSnapshot] = useState<Snapshot>(), [page, setPage] = useState<Page>('overview'), [notice, setNotice] = useState(''), [error, setError] = useState('')
   const [visited, setVisited] = useState<Page[]>([])
-  const pluginPages = snapshot?.summary.plugins?.pages ?? NO_PLUGIN_PAGES
+  const suppliedPluginPages = snapshot?.summary.plugins?.pages ?? NO_PLUGIN_PAGES
+  const pluginPages = useMemo(() => filterPluginPages(suppliedPluginPages), [suppliedPluginPages])
   const pageIds = useMemo(() => pageIdsFor(pluginPages), [pluginPages])
   const pluginPage = pluginPages.find(entry => entry.id === page)
   // The disclaimer reads once on the first console visit and is reopenable from
@@ -71,9 +89,17 @@ function App() {
   const [disclaimerOpen, setDisclaimerOpen] = useState(false)
   const generation = useRef(0), loading = useRef<Promise<void> | undefined>(undefined), authenticated = useRef(false), settingsRevision = useRef(0)
   const enterLogin = (reason = '') => { generation.current++; loading.current = undefined; authenticated.current = false; setSnapshot(undefined); setVisited([]); setPage('overview'); setError(reason); setNotice(''); setMode('login') }
-  const request: Request = async (path, body, timeoutMs = 10000, signal) => { const current = generation.current; const response = await fetch(API + path, { method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', cache: 'no-store', headers: { ...body === undefined ? {} : { 'content-type': 'application/json' }, 'x-ofm-lang': locale() }, body: body === undefined ? undefined : JSON.stringify(body), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) }); const value = await response.json(); if (!response.ok) { const reason = Object.assign(new Error(value.error ?? t.format('err.requestFailedStatus', { status: response.status })), { status: response.status }); if (current === generation.current && response.status === 401 && path !== '/session') enterLogin(reason.message); throw reason } if (current !== generation.current) throw new Error(t('err.sessionChanged')); return value }
+  const request: Request = async <T,>(path: string, body?: unknown, timeoutMs = 10000, signal?: AbortSignal) => {
+    const current = generation.current
+    const value = await managementTransport<T>(API + path, {
+      body, timeoutMs, signal, locale: locale(), t, signOutOn401: path !== '/session',
+      onUnauthorized: reason => { if (current === generation.current) enterLogin(reason.message) },
+    })
+    if (current !== generation.current) throw new Error(t('err.sessionChanged'))
+    return value
+  }
   const loadData = async () => { if (loading.current) return loading.current; const current = generation.current, revision = settingsRevision.current; const pending = Promise.all([request('/summary'), request('/stats')]).then(([summary, stats]) => { if (current !== generation.current) return; setSnapshot(previous => ({ summary: revision !== settingsRevision.current && previous ? { ...summary, settings: previous.summary.settings } : summary, stats })); authenticated.current = true; setMode('ready'); setError('') }).finally(() => { if (loading.current === pending) loading.current = undefined }); loading.current = pending; return pending }
-  const host = useMemo<Host>(() => ({ navigate: next => { if (pageIds.includes(next)) { setPage(next); setVisited(previous => previous.includes(next) ? previous : [...previous, next]); setError(''); setNotice('') } }, refresh: async () => { await loadData() }, copy: async value => { await navigator.clipboard.writeText(value); setNotice(t('notice.copied')) }, getApiKey: async () => (await request<{ key: string }>('/key')).key, rotateKey: async () => (await request<{ key: string }>('/key/rotate', { confirm: true })).key, logout: async () => { await request('/logout', {}); enterLogin(t('notice.signedOut')) }, error: reason => setError(messageOf(reason)), testModel: (model, signal) => request('/models/test', { model }, 330000, signal), refreshModels: async (probe, signal) => { await request('/models/refresh', { probe }, 300000, signal); if (!signal.aborted) await loadData() }, saveSettings: async (settings: Partial<ServiceSettings>) => { const value = await request<{ settings: ServiceSettings }>('/settings', settings); settingsRevision.current++; setSnapshot(previous => previous ? { ...previous, summary: { ...previous.summary, settings: value.settings } } : previous); return value.settings }, clearLaneExits: async () => { const value = await request<{ exits: number }>('/lane/clear', {}); return Number(value?.exits) || 0 }, request: (path, body, timeoutMs) => request(path, body, timeoutMs) }), [pageIds])
+  const host = useMemo<Host>(() => ({ navigate: next => { const target = next === 'local-models' || next === 'multimodal-studio' ? 'local-hub' : next; if (pageIds.includes(target)) { setPage(target); setVisited(previous => previous.includes(target) ? previous : [...previous, target]); setError(''); setNotice('') } }, refresh: async () => { await loadData() }, copy: async value => { await navigator.clipboard.writeText(value); setNotice(t('notice.copied')) }, getApiKey: async () => (await request<{ key: string }>('/key')).key, rotateKey: async () => (await request<{ key: string }>('/key/rotate', { confirm: true })).key, logout: async () => { await request('/logout', {}); enterLogin(t('notice.signedOut')) }, error: reason => setError(messageOf(reason)), testModel: (model, signal) => request('/models/test', { model }, 330000, signal), refreshModels: async (probe, signal) => { await request('/models/refresh', { probe }, 300000, signal); if (!signal.aborted) await loadData() }, saveSettings: async (settings: Partial<ServiceSettings>) => { const value = await request<{ settings: ServiceSettings }>('/settings', settings); settingsRevision.current++; setSnapshot(previous => previous ? { ...previous, summary: { ...previous.summary, settings: value.settings } } : previous); return value.settings }, clearLaneExits: async () => { const value = await request<{ exits: number }>('/lane/clear', {}); return Number(value?.exits) || 0 }, request: (path, body, timeoutMs) => request(path, body, timeoutMs) }), [pageIds])
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }) }, [page])
   useEffect(() => { const onUnauthorized = () => enterLogin(t('err.sessionExpired')); window.addEventListener('ofm:unauthorized', onUnauthorized); return () => window.removeEventListener('ofm:unauthorized', onUnauthorized) }, [])
   useEffect(() => { const token = new URLSearchParams(location.hash.slice(1)).get('login'); if (token) history.replaceState(null, '', location.pathname + location.search); void (async () => { try { if (token) await request('/session', { bootstrapToken: token }); await loadData() } catch (reason) { enterLogin((reason as any)?.status === 401 && !token ? '' : messageOf(reason)) } })() }, [])
@@ -86,7 +112,7 @@ function App() {
       .catch(() => { if (alive) setDisclaimer({ acknowledged: true }) })
     return () => { alive = false }
   }, [mode])
-  const content: ReactNode = snapshot && pluginPage ? <PluginPage page={pluginPage} onNotice={setNotice} /> : snapshot && page === 'native' ? <NativeAccounts host={host} /> : snapshot && page === 'plugins' ? <Plugins summary={snapshot.summary} host={host} active /> : snapshot && page === 'updates' ? <DesktopUpdate /> : snapshot && page === 'routing' ? <Routing active host={host} /> : snapshot && page === 'workspace' ? <Workspace active /> : snapshot && page === 'library' ? <Library active /> : snapshot && page === 'agents' ? <Agents summary={snapshot.summary} active host={host} /> : snapshot && page === 'providers' ? <Providers active host={host} /> : snapshot && page === 'feedback' && FEEDBACK_ENABLED ? <Feedback version={snapshot.summary.version} active /> : snapshot && page === 'sponsor' ? <SponsorPage /> : snapshot && page === 'overview' ? <Overview {...snapshot} host={host} /> : snapshot && page === 'connection' ? <Connection summary={snapshot.summary} host={host} active /> : snapshot && (page === 'channels' || page === 'eac') ? <ChannelMount key={page} kind={page} summary={{ ...snapshot.summary, reload: () => { void loadData() } }} /> : null
+  const content: ReactNode = snapshot && page === 'local-hub' ? <Suspense fallback={<p role="status">{t('ui.loadingPage')}</p>}><LocalStudio host={host} /></Suspense> : snapshot && pluginPage ? <PluginPage page={pluginPage} onNotice={setNotice} /> : snapshot && (page === 'local-models' || page === 'multimodal-studio') ? <C10Workspace name={page} host={host} /> : snapshot && page === 'native' ? <NativeAccounts host={host} /> : snapshot && page === 'plugins' ? <Plugins summary={snapshot.summary} host={host} active /> : snapshot && page === 'updates' ? <DesktopUpdate /> : snapshot && page === 'routing' ? <Routing active host={host} /> : snapshot && page === 'workspace' ? <Workspace active /> : snapshot && page === 'library' ? <Library active /> : snapshot && page === 'agents' ? <Agents summary={snapshot.summary} active host={host} /> : snapshot && page === 'providers' ? <Providers active host={host} /> : snapshot && page === 'feedback' && FEEDBACK_ENABLED ? <Feedback version={snapshot.summary.version} active /> : snapshot && page === 'sponsor' ? <SponsorPage /> : snapshot && page === 'overview' ? <Overview {...snapshot} host={host} /> : snapshot && page === 'connection' ? <Connection summary={snapshot.summary} host={host} active /> : snapshot && (page === 'channels' || page === 'eac') ? <ChannelMount key={page} kind={page} summary={{ ...snapshot.summary, reload: () => { void loadData() } }} /> : null
   if (mode === 'loading') return <LoadingScreen />
   if (mode === 'login') return <LoginScreen request={async (...args) => { const result = await request(...args); if (args[0] === '/session') await loadData(); return result }} />
   return <div id="app" className="app-shell"><aside className="sidebar"><Sidebar page={page} summary={snapshot?.summary} host={host} pluginPages={pluginPages} onDisclaimer={() => setDisclaimerOpen(true)} /></aside><main><header className="topbar"><Topbar page={page} summary={snapshot?.summary} pluginPages={pluginPages} /></header>{snapshot?.summary.networkMode === 'fixture' && <div className="notice test-mode-notice notice-enter" role="alert">{t('notice.fixtureMode')}</div>}{notice && <div className="notice notice-enter" role="status">{notice}<button className="text-button" onClick={() => setNotice('')}>{t('action.close')}</button></div>}{error && <div className="notice error-notice notice-enter" role="alert"><AlertCircle size={16} /><span>{error}</span><button className="text-button" onClick={() => { setError(''); void loadData() }}>{t('action.retry')}</button></div>}<section className="page"><div className="page-stage" key={page}>{content}</div>{snapshot && (['models', 'usage', 'settings'] as const).filter(name => visited.includes(name)).map(name => <div key={name} hidden={page !== name}><LazyPage name={name} snapshot={snapshot} host={host} active={page === name} /></div>)}</section><footer>OUR FREE MODEL <span>·</span> {t('footer.note')}</footer></main><SponsorNotice targetId="ofm-sponsor-menu-desktop" placement="side" /><DisclaimerDialog open={disclaimerOpen} onClose={() => { setDisclaimerOpen(false); setDisclaimer(current => current ? { ...current, acknowledged: true } : current) }} /></div>

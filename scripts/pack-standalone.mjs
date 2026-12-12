@@ -38,13 +38,15 @@ const sourceFiles = [
     .map(name => `packages/standalone/channels/${name}.mjs`),
   'packages/standalone/web/index.html',
   'packages/standalone/web/assets.json',
-  ...['adapter', 'aggregate', 'anthropic', 'catalog', 'channel', 'combos', 'disclaimer', 'eac', 'eac-login', 'eac-user', 'effort',
-    'egress', 'engine-payload', 'forward', 'gemini', 'http', 'kilo', 'local-optimize',
-    'loopback-fetch', 'magpie-engine', 'magpie-models', 'magpie-policy', 'messages', 'model-test', 'open-external', 'probe', 'recovery',
+  ...['adapter', 'aggregate', 'anthropic', 'audio-http', 'catalog', 'channel', 'combos', 'disclaimer', 'eac', 'eac-login', 'eac-user', 'effort',
+    'egress', 'engine-payload', 'forward', 'gemini', 'http', 'kilo', 'local-models', 'local-optimize',
+    'loopback-fetch', 'magpie-engine', 'magpie-models', 'magpie-policy', 'messages', 'model-test', 'multimodal', 'open-external', 'probe', 'recovery',
     'store', 'stream', 'subscriptions', 'subscription-completion', 'subscription-adapter', 'token-saver', 'trust', 'upstream', 'vault', 'vault-data', 'vault-anchor']
     .map(name => `src/${name}.js`),
   ...['completion', 'runtime', 'stats'].map(name => `src/core/${name}.js`),
   'src/core.js',
+  'src/accounts/core/errors.js',
+  'src/accounts/core/upstream-signals.js',
   'src/bun-fetch.js',
   // The opencode2api port the free lane's shaping layer delegates to
   // (src/o2a/SYNC.md), shipped as the release bundle built by
@@ -52,6 +54,22 @@ const sourceFiles = [
   'src/o2a.js',
   // The extension platform the standalone service mounts like the plugin does
   'src/extensions.js',
+  // The market's native install path is imported by the standalone management
+  // router; leaving it out would make every desktop 安装 button a module error.
+  'src/native-market.js',
+  'src/canonical-json.js',
+  'src/registry-locators.js',
+  'src/plugin-platform/production-config.mjs',
+  'src/plugin-platform/sources/security.mjs',
+  ...['index', 'vault', 'security', 'errors'].map(name => `src/plugin-platform/auth/${name}.mjs`),
+  // Local Hub consumes the existing raw helper authority, not another bundled
+  // copy of its process/filesystem policy.
+  ...['errors', 'filesystem', 'lock', 'process'].map(name => `src/plugin-platform/helpers/${name}.mjs`),
+  'src/plugin-platform/adapters/sse.mjs',
+  'src/plugin-platform/mcp/index.mjs',
+  'src/plugin-platform/operations/errors.mjs',
+  'src/plugin-platform/tools.mjs',
+  ...['adapters/common', 'adapters/mcp-client', 'core/guards'].map(name => `src/agent-runtime/${name}.mjs`),
   ...platformAssets,
   'vendor/magpie/LICENSE',
   'vendor/magpie/NOTICE.md',
@@ -79,6 +97,25 @@ const sourceFiles = [
   'vendor/channel-pack/NOTICE.md',
 ].sort()
 
+export function localHubSourceFiles(root = repositoryRoot) {
+  const prefix = 'packages/local-hub'
+  const files = []
+  function collect(relative) {
+    for (const entry of fs.readdirSync(path.join(root, relative), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
+      if (['test', 'tests', 'fixtures', 'simulator', 'node_modules'].includes(entry.name) || /(?:\.test\.mjs|\.d\.ts)$/.test(entry.name)) continue
+      if (relative === 'packages/local-hub/bench' && entry.name === 'smoke-windows.mjs') continue
+      if (relative === 'packages/local-hub/vision' && entry.name === 'test-image.mjs') continue
+      const next = `${relative}/${entry.name}`
+      if (entry.isSymbolicLink()) throw new Error('Local Hub packaging rejects symbolic links')
+      if (entry.isDirectory()) collect(next)
+      else if (entry.isFile() && /\.(?:mjs|json|md|txt|ps1|cs|py)$/.test(entry.name)) files.push(next)
+      else throw new Error(`Unexpected Local Hub runtime file: ${next}`)
+    }
+  }
+  collect(prefix)
+  return files.sort()
+}
+
 export function standaloneSourceFiles() {
   const assets = JSON.parse(regularBytes(path.join(repositoryRoot, 'packages/standalone/web/assets.json')))
   if (!Array.isArray(assets) || assets.length === 0
@@ -93,6 +130,7 @@ export function standaloneSourceFiles() {
   const nativeFiles = fs.existsSync(path.join(bundleRoot, 'active.json')) ? readProductionBundle(bundleRoot).files.map(file => `vendor/ofm-native/${file}`) : []
   return [
     ...sourceFiles,
+    ...localHubSourceFiles(),
     ...platformBundleFiles(repositoryRoot),
     ...nativeFiles,
     consumerPrefix + 'consumer.lock.json',

@@ -1,3 +1,4 @@
+// governance: not-registered Builds every production factory from sibling ofm-extensions sources and starts a standalone host per package with platform/ACL checks.
 // Offline composition acceptance: actual source artifacts, actual host factories,
 // real owner startup. No external application/configuration or account is used.
 import test from 'node:test'

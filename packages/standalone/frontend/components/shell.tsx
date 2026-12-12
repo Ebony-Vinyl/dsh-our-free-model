@@ -1,4 +1,4 @@
-import { Coffee, Activity, BarChart3, BookOpen, Boxes, Cable, ChevronRight, Globe, Handshake, Image, LayoutDashboard, LogOut, MessageSquareWarning, Moon, Network, Palette, PanelsTopLeft, Puzzle, Route, RotateCw, Settings2, ShieldCheck, Sparkles, Sun, Terminal, Monitor, LibraryBig, Wrench, Waves } from 'lucide-react'
+import { Coffee, Activity, BarChart3, BookOpen, Boxes, Cable, ChevronRight, Globe, Handshake, Image, LayoutDashboard, LogOut, MessageSquareWarning, Moon, Network, Palette, PanelsTopLeft, Puzzle, Route, RotateCw, Settings2, ShieldCheck, Sparkles, Sun, Terminal, Monitor, LibraryBig, Wrench, Waves, Server } from 'lucide-react'
 import { useEffect, useState, useRef } from 'react'
 import type { ComponentType } from 'react'
 import { flushSync } from 'react-dom'
@@ -14,10 +14,10 @@ type NavIcon = ComponentType<{ size?: number | string; strokeWidth?: number | st
 interface NavItem { id: Page; name: string; icon: NavIcon }
 interface NavGroup { label: string; items: NavItem[] }
 
-// The replacement gateway has no feedback collector and the old host is being
-// retired. Keep the page implementation for a future self-hosted collector,
-// but do not advertise an entry that can only answer 503.
-export const FEEDBACK_ENABLED = false
+// The collector runs on the replacement gateway host and its certificate is
+// pinned by the server half, so the entry can be advertised again. Keep the
+// switch: a build without a reachable collector can hide the entry.
+export const FEEDBACK_ENABLED = true
 const FEEDBACK_NAV: NavItem[] = FEEDBACK_ENABLED
   ? [{ id: 'feedback', name: '反馈与许愿', icon: MessageSquareWarning }]
   : []
@@ -26,6 +26,7 @@ const CORE_NAVIGATION: NavGroup[] = [
   { label: t('nav.workspace'), items: [
     { id: 'overview', name: t('nav.overview'), icon: LayoutDashboard },
     { id: 'workspace', name: t('nav.workbench'), icon: PanelsTopLeft },
+    { id: 'local-hub', name: t('lh.nav.title'), icon: Waves },
     { id: 'agents', name: t('nav.agents'), icon: Monitor },
     { id: 'models', name: t('nav.models'), icon: Boxes },
     { id: 'usage', name: t('nav.usage'), icon: Activity },
@@ -81,6 +82,15 @@ export const pageIcon = (name: string): NavIcon => PAGE_ICONS[name] ?? Puzzle
  * 漂移的唯一办法。
  */
 export const navigationPages: Page[] = CORE_NAVIGATION.flatMap(group => group.items.map(item => item.id))
+
+export function filterPluginPages(pages: PluginPage[]): PluginPage[] {
+  const reserved = new Set(navigationPages)
+  return pages.filter(page => {
+    if (reserved.has(page.id)) return false
+    reserved.add(page.id)
+    return true
+  })
+}
 
 export function pageIdsFor(pluginPages: PluginPage[] = []): Page[] {
   return [...navigationPages, ...pluginPages.map(page => page.id)]

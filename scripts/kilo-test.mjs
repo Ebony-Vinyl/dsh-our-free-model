@@ -265,6 +265,35 @@ for (const [raw, provider, detail] of [
 }
 kiloTurnError = undefined
 
+// #747: a region refusal leaves its classification in stats.json and /stats,
+// end to end through adapter, recorder, store and flush.
+{
+  const model = 'nvidia/nemotron-3.5-lightning:free'
+  kiloTurnError = { status: 403, payload: { error: { type: 'RegionError', message: 'This model is not available in your country' } } }
+  const refusal = []
+  try {
+    for await (const chunk of adapter.stream({ ...turnOptions, model })) refusal.push(chunk)
+  } finally { kiloTurnError = undefined }
+  const failure = refusal.find(chunk => chunk.type === 'finish')?.reason?.failure
+  check('a Kilo region refusal finishes the turn as REGION_BLOCKED', [failure?.code, failure?.status], ['REGION_BLOCKED', 403])
+  let saved
+  await until(() => {
+    try { saved = JSON.parse(fs.readFileSync(path.join(home, 'our-free-model', 'stats.json'), 'utf8')).samples ?? [] } catch { saved = [] }
+    return saved.some(row => row.model === model && row.ok === false)
+  }, { what: 'the refused call to flush to stats.json', timeoutMs: 5000 })
+  const refused = saved.filter(row => row.model === model && row.ok === false)
+  check('the refused call persists its code, status and fixed detail',
+    refused.map(row => [row.code, row.status, row.detail]),
+    [['REGION_BLOCKED', 403, 'The model is unavailable in this region.']])
+  const succeeded = saved.filter(row => row.model === model && row.ok === true)
+  check('the successful calls before it gained no failure fields',
+    [succeeded.length > 0, succeeded.every(row => !['code', 'status', 'detail'].some(key => Object.hasOwn(row, key)))], [true, true])
+  const served = (await callRoute(api(), 'GET', '/api/our-free-model/stats')).json.samples ?? []
+  check('the local /stats route serves the same classification',
+    served.filter(row => row.model === model && row.ok === false).map(row => [row.code, row.status, row.detail]),
+    [['REGION_BLOCKED', 403, 'The model is unavailable in this region.']])
+}
+
 // Drive actual catalog refreshes; an HTTP success with no free models is an
 // authoritative roster, while a failed listing is not an empty-pool signal.
 const expectedIds = kiloRows.map(row => row.id)

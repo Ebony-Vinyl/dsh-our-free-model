@@ -51,6 +51,7 @@
 
 import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, sniffBody, transportCause } from './http.js'
 import { egressFetch } from './egress.js'
+import { canAutoRouteLocal, localDirectFetch, managedLocalAt, hostLocalProvider, localStreamRequest, localUsageFrame } from './local-models.js'
 import { chatEndpoint, defaultHeaders, getProvider, modelsEndpoint, providerModelId } from './providers/index.js'
 import { displayModelName } from './catalog.js'
 
@@ -166,9 +167,13 @@ function authUsable(provider, setting) {
 }
 
 /** The ids a provider should be served with, and where that list came from. */
-function modelIdsFor(provider, setting) {
+function modelIdsFor(provider, setting, managed) {
   const override = stringList(setting?.models)
   if (override.length > 0) return { ids: override, source: 'static' }
+  if (Array.isArray(managed?.catalog)) {
+    const ids = stringList(managed.catalog.filter(canAutoRouteLocal).map(row => row.modelId)).slice(0, 300)
+    return { ids, source: 'discovered' }
+  }
   // `discovered` is the optional cache a listing round writes back (see
   // `fetchProviderModels`): rows built from it are the only ones marked
   // 'discovered', so a picker can tell a live roster from a configured one.
@@ -197,10 +202,13 @@ function stringList(value) {
  * carry no context window, and none carries an output ceiling — the registry
  * records ids and published capacities, not a serving contract).
  */
-function entryOf(provider, modelId, source) {
+function entryOf(provider, modelId, source, managed, evidence) {
   const row = provider.models.find(model => model.id === modelId) ?? null
   const contextWindow = number(row?.contextWindow) ?? DEFAULT_CONTEXT_WINDOW
-  const label = text(row?.name) !== '' ? text(row.name) : displayModelName(modelId)
+  const label = text(evidence?.displayName) || text(row?.name) || displayModelName(modelId)
+  const reportedVision = evidence?.capabilities?.vision
+  const visionEvidence = typeof reportedVision === 'boolean' ? reportedVision :
+    typeof row?.vision === 'boolean' ? row.vision : null
   return {
     id: providerModelId(provider.id, modelId),
     name: `${provider.name} ${label}`,
@@ -208,7 +216,9 @@ function entryOf(provider, modelId, source) {
     providerId: provider.id,
     modelId,
     format: provider.format,
-    vision: row?.vision === true,
+    vision: row?.vision === true || reportedVision === true,
+    visionEvidence,
+    c10Local: managed !== null && evidence?.scope !== 'remote',
     reasoning: row?.reasoning !== false,
     contextWindow,
     maxOutput: Math.min(DEFAULT_MAX_OUTPUT, contextWindow),
@@ -217,7 +227,7 @@ function entryOf(provider, modelId, source) {
     // No declared menu, so the free lane's token ladder is the control and the
     // answer owns the whole window: nothing here doubles a ceiling for
     // thinking the provider never promised to stream.
-    canDisableThinking: true,
+    canDisableThinking: row?.canDisableThinking !== false,
     regionSensitive: false,
   }
 }
@@ -235,9 +245,15 @@ export function buildAggregateCatalog(config) {
   // all, whatever the per-provider flags say.
   if (config?.enabled === false) return []
   const providers = config?.providers
-  if (!isRecord(providers)) return []
+  const binding = hostLocalProvider(config)
+  if (!isRecord(providers) && !binding) return []
   const entries = []
-  for (const [key, setting] of Object.entries(providers)) {
+  if (binding) {
+    const provider = getProvider('ofm_local')
+    for (const row of binding.catalog.filter(canAutoRouteLocal).slice(0, 300)) entries.push(entryOf(provider, row.modelId, 'discovered', binding, row))
+  }
+  for (const [key, setting] of Object.entries(providers ?? {})) {
+    if (key === 'ofm_local') continue // A persisted config can never forge this provider.
     if (!isRecord(setting) || setting.enabled !== true) continue
     const provider = getProvider(key)
     if (provider === null) continue
@@ -246,8 +262,10 @@ export function buildAggregateCatalog(config) {
     // answer; the registry's placeholder hosts and Azure-without-a-deployment
     // stay out until the user supplies a real base URL.
     if (effectiveChatUrl(provider, setting) === null) continue
-    const { ids, source } = modelIdsFor(provider, setting)
-    for (const modelId of ids) entries.push(entryOf(provider, modelId, source))
+    const managed = managedLocalAt(provider.id, setting, effectiveBaseUrl(provider, setting))
+    const evidence = new Map(Array.isArray(managed?.catalog) ? managed.catalog.filter(isRecord).map(row => [row.modelId, row]) : [])
+    const { ids, source } = modelIdsFor(provider, setting, managed)
+    for (const modelId of ids) entries.push(entryOf(provider, modelId, source, managed, evidence.get(modelId)))
   }
   return entries
 }
@@ -267,13 +285,18 @@ export function isAggregateEntry(entry) {
  *
  * @param {object} config - the plugin settings' `aggregate` section
  * @param {string} providerId - a registry provider id
- * @returns {{providerId:string, provider:object, apiKey:string, baseUrl:string, format:string, wire:string, chatUrl:string, modelsUrl:string|null, headers:Record<string,string>}}
+ * @returns {{providerId:string, provider:object, apiKey:string, baseUrl:string, format:string, wire:string, chatUrl:string, modelsUrl:string|null, headers:Record<string,string>, managedLocal:boolean}}
  */
 export function resolveProvider(config, providerId) {
   const id = text(providerId)
   const provider = id === '' ? null : getProvider(id)
   if (provider === null) {
     throw new UpstreamError(`the aggregate lane has no provider "${id === '' ? String(providerId ?? '') : id}"`, CODE.client)
+  }
+  if (id === 'ofm_local') {
+    const binding = hostLocalProvider(config)
+    if (!binding || config?.enabled === false) throw new UpstreamError('OFM Local is not ready', CODE.client)
+    return { providerId: id, provider, apiKey: binding.credential, format: 'openai-chat', wire: 'chat', managedLocal: true, hostLocal: true }
   }
   const setting = settingFor(config, provider.id)
   if (setting?.enabled === false) {
@@ -286,14 +309,16 @@ export function resolveProvider(config, providerId) {
   if (provider.auth.kind === 'apiKey' && apiKey === '') {
     throw new UpstreamError(`"${provider.name}" needs an API key: paste one in the aggregate settings (the provider issues them at ${provider.auth.url})`, CODE.credential)
   }
-  const baseUrl = effectiveBaseUrl(provider, setting)
+  const base = effectiveBaseUrl(provider, setting)
+  const managed = managedLocalAt(provider.id, setting, base)
+  const baseUrl = managed?.baseUrl ?? base
   if (baseUrl === '') {
     throw new UpstreamError(`"${provider.name}" has no base URL of its own — set one in the aggregate settings`, CODE.client)
   }
   if (hasPlaceholder(baseUrl)) {
     throw new UpstreamError(`"${provider.name}"'s base URL still carries a registry placeholder — set the real URL in the aggregate settings`, CODE.client)
   }
-  const chatUrl = effectiveChatUrl(provider, setting)
+  const chatUrl = managed ? baseUrl + '/chat/completions' : effectiveChatUrl(provider, setting)
   if (chatUrl === null) {
     throw new UpstreamError(`"${provider.name}" has no usable ${provider.format} endpoint`, CODE.client)
   }
@@ -309,7 +334,8 @@ export function resolveProvider(config, providerId) {
     format: provider.format,
     wire: WIRE_BY_FORMAT[provider.format],
     chatUrl,
-    modelsUrl: effectiveModelsUrl(provider, setting),
+    modelsUrl: managed ? baseUrl + '/models' : effectiveModelsUrl(provider, setting),
+    managedLocal: !!managed,
     headers,
   }
 }
@@ -383,12 +409,16 @@ export async function fetchProviderModels(config, providerId, { signal, timeoutM
   const onCallerAbort = () => { callerAborted = true; controller.abort() }
   signal?.addEventListener('abort', onCallerAbort, { once: true })
   try {
-    const response = await egressFetch(resolved.modelsUrl, {
+    const fetch = resolved.managedLocal ? localDirectFetch : egressFetch
+    const response = await fetch(resolved.modelsUrl, {
       headers: { ...resolved.headers, accept: 'application/json' },
       redirect: 'error',
       signal: controller.signal,
     })
-    if (!response.ok) return null
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {})
+      return null
+    }
     const body = await response.text()
     let payload
     try { payload = JSON.parse(body) } catch { return null }
@@ -433,7 +463,8 @@ export async function testProvider(config, providerId, { signal, timeoutMs = LIS
   const onCallerAbort = () => { callerAborted = true; controller.abort() }
   signal?.addEventListener('abort', onCallerAbort, { once: true })
   try {
-    const response = await egressFetch(resolved.modelsUrl, {
+    const fetch = resolved.managedLocal ? localDirectFetch : egressFetch
+    const response = await fetch(resolved.modelsUrl, {
       headers: { ...resolved.headers, accept: 'application/json' },
       redirect: 'error',
       signal: controller.signal,
@@ -520,6 +551,25 @@ function modelIdsFrom(payload) {
  * @returns {Promise<{status:number}>}
  */
 export async function postAggregateStreamed({ config, providerId, modelId, body, session, signal, onData, timeoutMs = TURN_TIMEOUT_MS }) {
+  if (providerId === 'ofm_local') {
+    const binding = hostLocalProvider(config)
+    if (!binding || config?.enabled === false || !binding.catalog.some(row => row.modelId === modelId && canAutoRouteLocal(row))) throw new UpstreamError('OFM Local model is not ready', CODE.client)
+    return binding.withConnection(modelId, async connection => {
+      let outbound = body
+      if (typeof outbound === 'string') { try { outbound = JSON.parse(outbound) } catch { throw new UpstreamError('invalid Local Hub request', CODE.client) } }
+      return postCompatibleStreamed({
+        url: connection.baseUrl + '/chat/completions', headers: connection.headers,
+        body: JSON.stringify(localStreamRequest({ ...outbound, model: connection.modelId ?? modelId, stream: true })),
+        model: modelId, wire: 'chat', signal, onData: raw => {
+          let frame
+          try { frame = JSON.parse(raw) } catch { onData(raw); return }
+          const normalized = localUsageFrame(frame)
+          onData(normalized === frame ? raw : JSON.stringify(normalized))
+        }, timeoutMs, secret: connection.secret ?? binding.credential,
+        label: 'OFM Local', fetch: localDirectFetch,
+      })
+    }, { signal }).catch(() => { throw new UpstreamError(signal?.aborted ? 'OFM Local request cancelled' : 'OFM Local request failed', signal?.aborted ? CODE.aborted : CODE.transport) })
+  }
   const resolved = resolveProvider(config, providerId)
   const model = text(modelId)
   let outbound = body
@@ -547,6 +597,7 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
     timeoutMs,
     secret: resolved.apiKey,
     label: resolved.provider.name,
+    fetch: resolved.managedLocal ? localDirectFetch : egressFetch,
   })
 }
 
@@ -572,11 +623,12 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
  * @param {number} [options.timeoutMs]
  * @param {string} [options.secret] - the credential scrubbed from refusal text
  * @param {string} [options.label] - the lane name in error messages
+ * @param {typeof egressFetch} [options.fetch] - transport selected by the lane resolver
  */
-export async function postCompatibleStreamed({ url, headers, body, model = '', wire = 'chat', signal, onData, timeoutMs = TURN_TIMEOUT_MS, secret = '', label = 'the provider' }) {
+export async function postCompatibleStreamed({ url, headers, body, model = '', wire = 'chat', signal, onData, timeoutMs = TURN_TIMEOUT_MS, secret = '', label = 'the provider', fetch = egressFetch }) {
   let response
   try {
-    response = await egressFetch(url, {
+    response = await fetch(url, {
       method: 'POST',
       headers: {
         ...headers,
@@ -607,7 +659,7 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
     // Raw payloads, straight through: the wire's own decoder reads them, so
     // nothing is rewritten between the provider and the harness.
     await readSse(replayStream(head), onData, signal, timeoutMs)
-    return { status: response.status }
+    return { status: response.status, streamed: true }
   }
 
   // A provider that answered a stream request with one JSON document. Fold the
@@ -644,7 +696,7 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
     throw classifyUpstream(response.status, rawText, setRetry, secret)
   }
   for (const frame of synthesisedFrames(wire, payload, model)) onData(frame)
-  return { status: response.status }
+  return { status: response.status, streamed: false }
 }
 
 /**

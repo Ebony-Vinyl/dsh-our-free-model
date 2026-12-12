@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 
 const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  .replace('exports.__test = {', 'exports.__test = { SettingsPage, ModelCard, Roster, Tank, useCountUp,')
+  .replace('exports.__test = {', 'exports.__test = { SettingsPage, ModelCard, Roster, Tank, useCountUp, Preferences,')
 const tick = () => new Promise(resolve => setImmediate(resolve))
 let checks = 0
 async function check(name, run) { await run(); checks++; console.log('  ok  ' + name) }
@@ -157,7 +157,21 @@ await check('a failed benchmark releases its busy state, keeps the error and ref
 })
 
 const shellProps = app => ({ t: app.t, data: { catalog: [], settings: {} }, counts: {}, summary: {}, stats: {} })
-const effectsSwitch = (tree, app) => flatten(tree).find(node => node?.props?.label === app.t('effects.enabled'))
+/* The visual-effects switch lives in the plugin-settings panel now, not in the
+   nav. The render stub does not expand child components, so the shell tree only
+   carries `effects`/`toggleEffects` as props on the selected page; the switch
+   itself is asserted separately by rendering Preferences. */
+const effectsSwitch = (tree, app) => {
+  const node = flatten(tree).find(entry => entry?.props?.label === app.t('effects.enabled'))
+  if (node !== undefined) return node
+  const page = tree.children.find(child => child?.props?.className === 'ofm_workspace')?.children?.[0]
+  const toggle = page?.props?.toggleEffects
+  return toggle === undefined ? undefined : { props: { onChange: toggle } }
+}
+const prefsSwitch = (app, effects, toggleEffects) => {
+  const prefs = app.draw(app.api.Preferences, { summary: { settings: {} }, t: app.t, onApply() {}, busy: false, effects, toggleEffects })
+  return flatten(prefs).find(node => node?.props?.label === app.t('effects.enabled'))
+}
 // The workspace panel is addressed by its own class, not by being the last
 // child: the shell also renders a footer after it.
 const workspace = tree => tree.children.find(node => node?.props?.className === 'ofm_workspace')
@@ -167,6 +181,8 @@ await check('visual effects default off, toggle immediately, survive remount and
   assert.equal(tree.props['data-ofm-effects'], 'off')
   assert.equal(flatten(tree).filter(node => node?.props?.className === 'ofm_aurora').length, 0)
   const freePage = workspace(tree).children[0]
+  const pageSwitch = prefsSwitch(app, freePage.props.effects, freePage.props.toggleEffects)
+  assert.ok(pageSwitch !== undefined, 'the plugin settings panel carries the visual-effects switch')
   effectsSwitch(tree, app).props.onChange(); tree = app.draw(app.api.Shell, props)
   assert.equal(tree.props['data-ofm-effects'], 'on')
   assert.equal(flatten(tree).filter(node => node?.props?.className === 'ofm_aurora').length, 0, 'workspace uses a plain background in either effects mode')

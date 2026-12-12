@@ -26,7 +26,6 @@
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
-import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { externalUrl, openExternal } from './src/open-external.js'
 import { findBunExecutable } from './src/bun-fetch.js'
@@ -38,13 +37,15 @@ import {
 } from './src/store.js'
 import { isEacEntry, isKiloEntry } from './src/catalog.js'
 import { STATE } from './src/probe.js'
+import { createNvidiaMultimodal } from './src/multimodal.js'
+import { createAudioHttp } from './src/audio-http.js'
 import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from './src/forward.js'
 import { chanGatewayCredential, chanGatewayEnabled, chanGatewayPort, startChanRelay } from './src/chan-relay.js'
 import { CODE, UpstreamError } from './src/http.js'
 import { egressActive, egressFetch, outletLabel, readOutletSelection, startEgressRelay, normalizeSubscriptionInterval, setFreeLaneProxies, setFreeLaneMaxTries, freeLaneProxyActive, freeLaneExitSnapshot, clearLaneExits, laneProxyEcho } from './src/egress.js'
-import { directFetch } from './src/eac.js'
+import { directFetch, eacStatusFailure } from './src/eac.js'
 import { clearEacUser, readEacUser, writeEacUser } from './src/eac-user.js'
-import { createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl } from './src/eac-login.js'
+import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl } from './src/eac-login.js'
 import { unlockSealedLane } from './src/vault.js'
 import { DEFAULT_LEVEL, budgetLadder, hasDeclaredEffortMenu } from './src/effort.js'
 import { readPerf, readSeries, siteRootFor, modelAvailability } from './src/model-test.js'
@@ -61,12 +62,14 @@ import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPer
 import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from './src/token-saver.js'
 import { probeHeadroom } from './src/token-saver/headroom.js'
 import { OPTIMIZATIONS } from './src/local-optimize.js'
-import { createModelRuntime, createRuntimeStores } from './src/core.js'
+import { createModelRuntime, createRuntimeStores, openAiMediaRows } from './src/core.js'
 import { createSubscriptions } from './src/subscriptions.js'
 import { createSubscriptionRuntime } from './src/subscription-completion.js'
 import { isSubscriptionEntry } from './src/subscription-adapter.js'
 import { createMagpieEngine, findAgentCli } from './src/magpie-engine.js'
 import { createExtensionRuntime } from './src/extensions.js'
+import { resolveProductionMode } from './src/plugin-platform/production-config.mjs'
+import { nativeMarketStatus, nativeMarketRow, isNativeMarketInstallation, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from './src/native-market.js'
 import {
   CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
   createNativeProductModels, createUsageReadModel, createOptionalWorkbench, workbenchHttpFailure,
@@ -99,6 +102,29 @@ function readPackageVersion() {
 // Bind the version to this module generation. Re-registering cached old exports
 // after a failed reload must not pick up the new package.json still on disk.
 export const version = readPackageVersion()
+
+export async function loadChannelPack({
+  importPack = attempt => import(new URL(`./vendor/channel-pack/pack.js${attempt === 1 ? '' : `?ofm-retry=${attempt}`}`, import.meta.url)),
+  isStopped = () => false,
+  wait = delay => new Promise(resolve => setTimeout(resolve, delay)),
+} = {}) {
+  let failure
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    if (isStopped()) return
+    try {
+      return await importPack(attempt)
+    } catch (error) {
+      failure = error
+      if (isStopped()) return
+      if (attempt < 3) await wait(150 * attempt)
+    }
+  }
+  const message = String(failure?.message ?? failure)
+  const missingHost = message.match(/Cannot find (?:package|module) ['"](@deepseek-ai\/[^/'"\s]+)/)?.[1]
+  throw new Error(`Channel pack import failed after 3 attempts${missingHost
+    ? `; missing host package "${missingHost}". Update or repair DeepSeek Harness.`
+    : `: ${message}`}`, { cause: failure })
+}
 
 /**
  * `llm` is what the plugin exists for, so it is the only hard requirement of the
@@ -154,13 +180,35 @@ export function apply(ctx, config) {
   const logger = ctx.logger ?? console
   const home = resolveDshHome()
   const nativeCandidateOptions = config?.nativeCandidate
-  if (nativeCandidateOptions === 'auto' || (nativeCandidateOptions === undefined && process.env.OFM_NATIVE_PRODUCTION === '1')) {
-    const productDataDir = path.resolve(home, DATA_DIR_NAME), nativeDirectory = path.join(productDataDir, 'native-product')
-    return createProductionNativeCandidate({ ...(process.env.OFM_EXTENSIONS_ROOT ? { extensionsRoot: process.env.OFM_EXTENSIONS_ROOT } : {}), ...(process.env.OFM_NATIVE_BUNDLE_ROOT ? { bundleRoot: process.env.OFM_NATIVE_BUNDLE_ROOT } : {}), dataDir: nativeDirectory, logger }).then(candidate => apply(ctx, { ...config, nativeCandidate: { ...candidate, dataDir: nativeDirectory }, nativeProductDataDir: productDataDir }))
+  const productionMode = resolveProductionMode({ nativeCandidate: nativeCandidateOptions, env: process.env })
+  // `auto` builds the candidate from the shipped bundle. That build reads and
+  // verifies every built-in artifact: seconds on a warm cache, tens of seconds
+  // cold, and it can fail outright. Returning it made the whole plugin wait for
+  // it — no routes existed during that window, so every settings call read the
+  // host's `not found`, and a failed build took the entire plugin down with it.
+  // The candidate therefore resolves in the background: `deps.nativeCandidate`
+  // is already a promise every caller awaits (`nativeMarketStatus` reports
+  // `starting` until it lands), so only the store's own consumers wait.
+  //
+  // A source build still resolves before mounting: its candidate carries a
+  // snapshot the extension runtime has to restore during construction, so it
+  // cannot be handed over later. Only the shipped-bundle path — the one every
+  // install takes — is deferred.
+  if (productionMode.enabled) {
+    // A source build resolves before mounting: its candidate carries a snapshot
+    // the extension runtime restores during construction, so it cannot be
+    // handed over later. Only the shipped bundle is deferred below.
+    if (productionMode.candidateOptions.extensionsRoot !== undefined) {
+      const productDataDir = path.resolve(home, DATA_DIR_NAME), nativeDirectory = path.join(productDataDir, 'native-product')
+      return createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger }).then(candidate => apply(ctx, { ...config, nativeCandidate: { ...candidate, dataDir: nativeDirectory }, nativeProductDataDir: productDataDir }))
+    }
   }
-  if (nativeCandidateOptions && (typeof nativeCandidateOptions.dataDir !== 'string' || !path.isAbsolute(nativeCandidateOptions.dataDir))) throw new TypeError('native candidate requires an absolute isolated dataDir')
-  const dataDir = config?.nativeProductDataDir ?? (nativeCandidateOptions ? nativeCandidateOptions.dataDir : path.resolve(home, DATA_DIR_NAME))
-  if (nativeCandidateOptions) prepareCandidateDirectory(nativeCandidateOptions.dataDir, nativeCandidateOptions)
+  const explicitCandidate = productionMode.enabled ? undefined : nativeCandidateOptions
+  if (explicitCandidate && (typeof explicitCandidate.dataDir !== 'string' || !path.isAbsolute(explicitCandidate.dataDir))) throw new TypeError('native candidate requires an absolute isolated dataDir')
+  const productDataDir = productionMode.enabled ? path.resolve(home, DATA_DIR_NAME) : undefined
+  const nativeDirectory = productionMode.enabled ? path.join(productDataDir, 'native-product') : explicitCandidate?.dataDir
+  const dataDir = config?.nativeProductDataDir ?? (productionMode.enabled ? productDataDir : (explicitCandidate ? explicitCandidate.dataDir : path.resolve(home, DATA_DIR_NAME)))
+  if (explicitCandidate) prepareCandidateDirectory(explicitCandidate.dataDir, explicitCandidate)
   fs.mkdirSync(dataDir, { recursive: true })
   const packageVersion = version
 
@@ -182,7 +230,14 @@ export function apply(ctx, config) {
   globalThis[Symbol.for('our-free-model.generation')] = generation
 
   const stores = createRuntimeStores({ dataDir, logger })
-  nativeCandidateOptions?.bindUsageReadModel?.(createUsageReadModel({ stats: stores.stats, catalog: () => modelRuntime.catalog }))
+  // The candidate's own options, resolved off the boot path for `auto`: the
+  // shipped bundle has to be read and every built-in verified before the store
+  // can open, and doing that inline kept the plugin's routes unregistered for
+  // the whole build. An explicit candidate arrives already resolved.
+  const candidateOptions = productionMode.enabled
+    ? createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger })
+      .then(options => { prepareCandidateDirectory(nativeDirectory, options); return { ...options, dataDir: nativeDirectory } })
+    : (explicitCandidate !== undefined ? Promise.resolve(explicitCandidate) : undefined)
   const { settings, stats, availability } = stores
 
   // Manual and package-manager installs bypass the in-app upgrade callback.
@@ -314,11 +369,15 @@ export function apply(ctx, config) {
       avatar: local?.avatar ?? '',
       savedAt: local?.savedAt ?? 0,
     }
+    const previous = eacAuthCache.data
+    const signal = AbortSignal.timeout(15_000)
+    let receivedResponse = false
     try {
       const response = await directFetch(`${eacGatewayRoot(credential)}/auth/status`, {
         headers: { accept: 'application/json', ...(local === null ? {} : { 'x-ofm-user': local.token }) },
-        signal: AbortSignal.timeout(15_000),
+        signal,
       })
+      receivedResponse = true
       const data = await response.json().catch(() => null)
       if (!response.ok || typeof data?.authorized !== 'boolean') throw new Error('bad answer')
       const result = {
@@ -337,10 +396,11 @@ export function apply(ctx, config) {
       eacAuthCache.at = Date.now()
       eacAuthCache.data = result
       return result
-    } catch {
-      // The gateway did not answer: report what this machine holds, marked
-      // unverified, rather than claiming an authorization nobody confirmed.
-      const fallback = { ...base, authorized: local !== null, unverified: true, checkedAt: Date.now() }
+    } catch (error) {
+      const fallback = {
+        ...base, authorized: local !== null, checkedAt: Date.now(),
+        ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, previous }),
+      }
       eacAuthCache.at = Date.now()
       eacAuthCache.data = fallback
       return fallback
@@ -362,7 +422,7 @@ export function apply(ctx, config) {
     async start() {
       const credential = sealedCredentialOf()
       if (credential === null || credential.mode !== 'worker') return { error: 'no-lane' }
-      const link = crypto.randomBytes(24).toString('base64url')
+      const link = createEacLoginLink()
       const url = eacLoginStartUrl(credential, link, { browser: true })
       const prepared = await eacLoginPoller.prepare(link)
       if (prepared.error !== undefined) return prepared
@@ -507,7 +567,7 @@ export function apply(ctx, config) {
     dataDir,
     logger,
     hostVersion: packageVersion,
-    ...(nativeCandidateOptions ? { nativeHost: CANDIDATE_CAPABILITIES, nativeSnapshot: nativeCandidateOptions.snapshot } : {}),
+    ...(candidateOptions !== undefined ? { nativeHost: CANDIDATE_CAPABILITIES, ...(explicitCandidate?.snapshot ? { nativeSnapshot: explicitCandidate.snapshot } : {}) } : {}),
     onCatalogChanged: () => {
       if (disposed) return
       try { modelRuntime.syncExtensionCatalog() } catch { /* the runtime may not exist yet during boot */ }
@@ -517,16 +577,31 @@ export function apply(ctx, config) {
   // client renders channel/enhancement contributions; page contributions are
   // a desktop-console surface.
   for (const descriptor of builtinDescriptors()) extensions.registerBuiltin(descriptor)
-  const nativeCandidateReady = nativeCandidateOptions ? openCandidateHost({ directory: nativeCandidateOptions.dataDir, options: nativeCandidateOptions, extensions, ready: extensions.init(), hostVersion: packageVersion }) : undefined
+  // One init for both the store and the extension mount: `openCandidateHost`
+  // awaits it before touching the runtime, and the mount loop below starts the
+  // installed plugins from the same promise. Calling `extensions.init()` twice
+  // would remount every worker.
+  const extensionsReady = extensions.init()
+  let candidatePurpose
+  const nativeCandidateReady = candidateOptions === undefined ? undefined : candidateOptions.then(options => {
+    candidatePurpose = options.purpose
+    // Bound before the store opens: its provider surfaces read usage through
+    // this port from their first request.
+    options.bindUsageReadModel?.(createUsageReadModel({ stats: stores.stats, catalog: () => modelRuntime.catalog }))
+    return openCandidateHost({ directory: options.dataDir, options, extensions, ready: extensionsReady, hostVersion: packageVersion })
+  })
   nativeCandidateReady?.then(async candidate => {
-    if (nativeCandidateOptions.purpose !== 'product' || disposed) return
-    nativeModels = createNativeProductModels({ candidate, snapshot: nativeCandidateOptions.snapshot, stats: stores.stats, logger, onChanged: () => { if (!disposed) modelRuntime.syncAggregateCatalog() } })
+    if (candidatePurpose !== 'product' || disposed) return
+    // Scopes come from the live runtime, not a boot-time snapshot: installing or
+    // disabling a package through the store changes the provider set while the
+    // process is up, and the catalog has to follow.
+    nativeModels = createNativeProductModels({ candidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => { if (!disposed) modelRuntime.syncAggregateCatalog() } })
     await nativeModels.refresh()
   }).catch(error => logger.warn?.(`our-free-model: isolated native candidate unavailable (${error.code ?? 'CANDIDATE_FAILED'})`))
   extensionHookRuntime = extensions
   const accountChannelRuntime = createAccountChannelBridge(ctx.llm, () => {
     if (!disposed) modelRuntime.syncAggregateCatalog()
-  })
+  }, () => ctx.accountPool?.listAllAccounts?.() ?? [])
   const modelRuntime = createModelRuntime({
     ...stores,
     logger,
@@ -541,6 +616,12 @@ export function apply(ctx, config) {
   })
   const { state, adapter, refreshCatalog, refreshAvailability, watchEgress, fetchListing, publicModelRows, syncAggregateCatalog, clearLaneBreaker, laneGate } = modelRuntime
   const runForwarded = modelRuntime.complete
+  const nvidia = createNvidiaMultimodal({ readAggregate: () => settings.get().aggregate ?? {} })
+  const media = {
+    enabled: () => settings.get().enabled !== false,
+    audio: createAudioHttp({ service: nvidia }),
+    openAiModelRows: () => openAiMediaRows(publicModelRows(), state(), nvidia),
+  }
   ctx.effect(() => () => accountChannelRuntime.dispose(), 'our-free-model: account channel bridge')
   ctx.on?.('llm/adapters-updated', () => {
     void accountChannelRuntime.refresh().catch(error => logger.warn?.(`our-free-model: account catalog unavailable (${error?.message ?? error})`))
@@ -658,7 +739,7 @@ export function apply(ctx, config) {
           return { host: current.host || '127.0.0.1', port: current.port ?? 0, enabled: current.enabled === true, key: forwardKey() }
         },
         complete: (request, onChunk) => runForwarded(request, onChunk),
-        modelRows: () => publicModelRows(),
+        modelRows: () => publicModelRows(), media,
         // Read per request, not captured: the settings page can flip a switch
         // while the listener is up, and a captured snapshot would keep answering
         // a disabled optimization until the next restart.
@@ -1087,9 +1168,13 @@ export function apply(ctx, config) {
     if (updater.status().restartRequired) throw new Error('the installed version is ready; restart the host before applying another update')
     const pendingKey = Symbol.for('our-free-model.pending-upgrade')
     let pending
+    let resumeEngine
     try {
       const result = await updater.apply({
         version,
+        // The optional workbench has its own data-directory executable and can
+        // keep using the proxy while the owned legacy process releases its image.
+        beforeInstall: async () => { resumeEngine = await magpieEngine.pauseForUpgrade() },
         activate: async installed => {
           if (!canSafelyHotReload(ctx.loader, PKG_URL.href)) {
             return { ok: false, error: 'safe hot reload is unavailable in this host; restart the host to load installed files', restored: true, restartRequired: true }
@@ -1110,6 +1195,11 @@ export function apply(ctx, config) {
       return { ...result, reloaded: result.restartRequired !== true }
     } finally {
       if (globalThis[pendingKey] === pending) globalThis[pendingKey] = undefined
+      if (resumeEngine && !disposed) {
+        void resumeEngine({ restart: !updater.status().recoveryRequired })
+          .then(status => status?.state === 'ready' ? magpieModels.refresh() : undefined)
+          .catch(error => logger.warn?.(`our-free-model: workbench restart after upgrade failed (${error?.message ?? error})`))
+      }
     }
   }
 
@@ -1199,7 +1289,7 @@ export function apply(ctx, config) {
     // load this plugin's free lane. `pack.js` is the bundled form of the
     // vendored tree (see scripts/build-channel-pack.mjs) — one file, so the
     // release manifest stays inside its file cap.
-    void import('./vendor/channel-pack/pack.js').then(pack => {
+    void loadChannelPack({ isStopped: () => stopped }).then(pack => {
       if (stopped) return
       pack.apply(scoped, {
         disableOpencode: true,
@@ -1211,7 +1301,7 @@ export function apply(ctx, config) {
     }).catch(error => {
       if (stopped) return
       channelPack = { state: 'failed', error: String(error?.message ?? error).slice(0, 300) }
-      logger.warn?.(`our-free-model: free-channel pack unavailable (${channelPack.error})`)
+      logger.error?.(`our-free-model: free-channel pack unavailable (${channelPack.error})`)
     })
   })
 
@@ -1425,7 +1515,7 @@ export function apply(ctx, config) {
     }),
     // The absorbed channel pack's liveness, for the 白嫖接入 page: the page
     // renders its channel grid from this bit plus the pack's own RPC.
-    channels: () => channelPack,
+    channels: () => ({ ...channelPack, ...accountChannelRuntime.state() }),
     chanRelay: {
       status: chanRelayStatus,
       apply: async patch => {
@@ -1545,6 +1635,7 @@ export function apply(ctx, config) {
         pushUpdate(true)
         return result
       },
+      reschedule: syncAutomaticUpdateCheck,
       apply: applyUpgrade,
     },
     hotReload: () => {
@@ -1605,7 +1696,7 @@ export function apply(ctx, config) {
   // ── boot + background loop ──────────────────────────────────────────────────
   ctx.effect(() => () => {
     nativeModels?.close()
-    const nativeClosing = nativeCandidateReady?.then(candidate => candidate.close()).catch(() => {}).finally(() => nativeCandidateOptions?.close?.())
+    const nativeClosing = nativeCandidateReady?.then(candidate => candidate.close()).catch(() => {}).finally(() => candidateOptions?.then(options => options.close?.()).catch(() => {}))
     const extensionsClosing = Promise.resolve(nativeClosing).then(() => extensions.dispose())
     magpieModels.close()
     const closing = magpieEngine.close()
@@ -1634,7 +1725,7 @@ export function apply(ctx, config) {
     // catalog lands through onCatalogChanged → syncExtensionCatalog), then
     // warm the marketplace cache in the background — a cold registry only
     // means an empty Discover tab, never a blocked lane.
-    void (nativeCandidateReady ?? extensions.init()).catch(error => {
+    void (nativeCandidateReady ?? extensionsReady).catch(error => {
       logger.warn?.(`our-free-model: extension mount failed (${error?.message ?? error})`)
     })
     void extensions.refreshRegistry().catch(() => {})
@@ -1751,11 +1842,7 @@ export function apply(ctx, config) {
   }
 
   if (!managed) {
-    every(() => {
-      void feed.poll()
-      const hours = settings.get().updateCheckHours ?? 6
-      if (hours > 0) void updater.check().then(() => pushUpdate(false)).catch(() => {})
-    }, () => positiveOr(settings.get().feedPollMinutes, 30, 5) * 60_000)
+    every(() => { void feed.poll() }, () => positiveOr(settings.get().feedPollMinutes, 30, 5) * 60_000)
   }
   // Automatic availability probing is disabled by owner policy. This loop only
   // refreshes the listing and reads the egress; the interval keeps its setting
@@ -1786,19 +1873,34 @@ export function apply(ctx, config) {
         egressWarned = true
       })
   }, 120_000)
-  // The first update check waits for the boot refresh to settle, then runs once
-  // even when the periodic poll is disabled (hours === 0 means opt out fully).
-  // Managed installs check nothing — the pack that installed them decides.
+  // The first update check waits for boot. Later checks follow their own
+  // interval, measured from the last automatic attempt.
+  const firstUpdateCheckAt = performance.now() + 40_000
+  let lastAutomaticUpdateCheckAt
+  let automaticUpdateTimer
+  function syncAutomaticUpdateCheck() {
+    clearTimeout(automaticUpdateTimer)
+    const hours = settings.get().updateCheckHours ?? 6
+    if (managed || disposed || Number(hours) <= 0) return
+    const dueAt = lastAutomaticUpdateCheckAt === undefined ? firstUpdateCheckAt
+      : lastAutomaticUpdateCheckAt + positiveOr(hours, 6) * 3_600_000
+    // Node turns delays above its limit into a one-millisecond timer.
+    const delay = Math.min(0x7fffffff, Math.max(1, dueAt - performance.now()))
+    automaticUpdateTimer = setTimeout(() => {
+      if (disposed) return
+      const now = performance.now()
+      if (now >= dueAt) {
+        lastAutomaticUpdateCheckAt = now
+        void updater.check().then(() => pushUpdate(false)).catch(() => {})
+      }
+      syncAutomaticUpdateCheck()
+    }, delay)
+    automaticUpdateTimer.unref?.()
+  }
   ctx.effect(() => {
-    if (managed) return
-    const first = setTimeout(() => {
-      const hours = settings.get().updateCheckHours ?? 6
-      if (hours <= 0) return
-      void updater.check().then(() => pushUpdate(false)).catch(() => {})
-    }, 40_000)
-    first.unref?.()
-    return () => clearTimeout(first)
-  }, 'our-free-model: first update check')
+    syncAutomaticUpdateCheck()
+    return () => clearTimeout(automaticUpdateTimer)
+  }, 'our-free-model: automatic update check')
 
   // Keep the module-level "notified" marker in sync with the stored one so a
   // reload does not re-toast the same version.
@@ -1913,17 +2015,18 @@ function imageResolver(ctx, logger) {
     if (attachments === undefined || typeof attachments.imageHostPath !== 'function') return undefined
     const id = String(ref?.attachmentId ?? '')
     if (id === '') return undefined
-    const cached = cache.get(id)
+    const media = typeof ref.mediaType === 'string' ? ref.mediaType : 'image/png'
+    const cacheKey = JSON.stringify([id, media])
+    const cached = cache.get(cacheKey)
     if (cached !== undefined) return cached
     try {
       const hostPath = attachments.imageHostPath(ref)
       if (typeof hostPath !== 'string' || hostPath === '') return undefined
       const size = fs.statSync(hostPath).size
       if (size > MAX_IMAGE_BYTES) { logger.warn?.(`our-free-model: image ${id} is ${size} bytes, above the ${MAX_IMAGE_BYTES} send limit`); return undefined }
-      const media = typeof ref.mediaType === 'string' ? ref.mediaType : 'image/png'
       const url = `data:${media};base64,${fs.readFileSync(hostPath).toString('base64')}`
       if (cache.size > 48) cache.clear()
-      cache.set(id, url)
+      cache.set(cacheKey, url)
       return url
     } catch (error) {
       logger.warn?.(`our-free-model: could not read image ${id} (${error?.message ?? error})`)
@@ -2396,6 +2499,7 @@ export function createApiRoutes(deps) {
           deps.settings.value = current
           return send(500, { error: 'could not persist settings' })
         }
+        if (next.updateCheckHours !== current.updateCheckHours) deps.update?.reschedule?.()
         if (Object.keys(visibility).length > 0) deps.onVisibilityChanged?.()
         await deps.syncForward()
         await deps.syncRelay()
@@ -2465,8 +2569,16 @@ export function createApiRoutes(deps) {
           // `updates` feeds the soak countdown on the Installed tab; `audit`
           // gives the page its own 最近操作 trail; the settings bit lets the
           // toolbar's auto-update switch render the value it will write.
+          // Native rows in the market install through the plugin-platform store,
+          // not `/extensions/install`. The page has to know two things before it
+          // can offer that action: whether a store is mounted at all (without
+          // one every `/native/rpc` call is 503 NATIVE_CANDIDATE_NOT_ENABLED),
+          // and which package ids the store already owns, so an installed native
+          // row reads 已安装 instead of offering 安装 forever.
+          const nativeStatus = await nativeMarketStatus(deps.nativeCandidate)
           return send(200, {
             installed: extensions.listInstalled().filter(record => record.builtin !== true),
+            native: nativeStatus,
             registry: status.registry,
             registryError: status.error,
             updates: extensions.updatesAvailable(),
@@ -2488,8 +2600,22 @@ export function createApiRoutes(deps) {
         if (method === 'POST' && routePath === '/extensions/install') {
           const body = await readJson(req)
           try {
-            const record = await extensions.install(String(body?.id ?? ''), { version: typeof body?.version === 'string' ? body.version : undefined })
-            return send(200, { ok: true, record, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
+            const id = String(body?.id ?? '')
+            // A native row cannot go through `extensions.install`: that path is
+            // the legacy VM installer, whose static scan admits only `ofm:sdk`
+            // imports and rejects a native package's relative ones. Route it to
+            // the installation store instead, which plans against the digest the
+            // signed index published and verifies the bytes before mounting.
+            const nativeRow = nativeMarketRow(extensions, id)
+            if (nativeRow !== undefined) {
+              const record = await installNativeMarketRow(deps.nativeCandidate, nativeRow, { version: typeof body?.version === 'string' ? body.version : undefined })
+              // The marker is `nativeInstall`, not `native`: the page spreads
+              // this response over its state, and `native` is the store roster
+              // block — reusing that key would replace the roster with `true`.
+              return send(200, { ok: true, record, nativeInstall: true, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
+            }
+            const record = await extensions.install(id, { version: typeof body?.version === 'string' ? body.version : undefined })
+            return send(200, { ok: true, record, nativeInstall: false, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
           } catch (error) {
             return send(400, { error: String(error?.message ?? error) })
           }
@@ -2517,7 +2643,12 @@ export function createApiRoutes(deps) {
         if (method === 'POST' && routePath === '/extensions/uninstall') {
           const body = await readJson(req)
           try {
-            await extensions.uninstall(String(body?.id ?? ''))
+            const id = String(body?.id ?? '')
+            if (await isNativeMarketInstallation(extensions, deps.nativeCandidate, id)) {
+              const result = await uninstallNativeMarketRow(deps.nativeCandidate, id)
+              return send(200, { ok: true, nativeUninstall: true, ...result, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
+            }
+            await extensions.uninstall(id)
             return send(200, { ok: true, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
           } catch (error) {
             return send(400, { error: String(error?.message ?? error) })
@@ -2526,7 +2657,12 @@ export function createApiRoutes(deps) {
         if (method === 'POST' && routePath === '/extensions/toggle') {
           const body = await readJson(req)
           try {
-            const record = await extensions.setEnabled(String(body?.id ?? ''), body?.enabled === true)
+            const id = String(body?.id ?? ''), enabled = body?.enabled === true
+            if (await isNativeMarketInstallation(extensions, deps.nativeCandidate, id)) {
+              const result = await setNativeMarketEnabled(deps.nativeCandidate, id, enabled)
+              return send(200, { ok: true, nativeToggle: true, record: { ...result, state: result.enabled ? 'running' : 'stopped' }, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
+            }
+            const record = await extensions.setEnabled(id, enabled)
             return send(200, { ok: true, record, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
           } catch (error) {
             return send(400, { error: String(error?.message ?? error) })
@@ -2623,7 +2759,9 @@ export function createApiRoutes(deps) {
       }
       return send(404, { error: 'not found' })
     } catch (error) {
-      if (routePath === '/engine/optional' || routePath.startsWith('/engine/optional/') || deps.optionalWorkbench && routePath.startsWith('/engine/ui')) {
+      if (routePath === '/engine/optional' || routePath.startsWith('/engine/optional/') || deps.optionalWorkbench && (
+        routePath === '/engine/start' || routePath === '/engine/refresh' || routePath.startsWith('/engine/ui')
+      )) {
         const failure = workbenchHttpFailure(error)
         return send(failure.status, { error: failure.error })
       }

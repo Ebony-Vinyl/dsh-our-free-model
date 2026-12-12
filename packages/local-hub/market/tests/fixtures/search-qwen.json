@@ -1,0 +1,5379 @@
+[
+  {
+    "_id": "6b10d7dae96eddf4ca6ce4ed",
+    "id": "Qwen/Qwen4-35B-A3B",
+    "author": "Qwen",
+    "gated": false,
+    "lastModified": "2026-12-08T06:25:25.000Z",
+    "likes": 8543,
+    "trendingScore": 2958,
+    "private": false,
+    "sha": "c93e56b88723044caa5fb44d752795e41f7a0cc8",
+    "downloads": 244580,
+    "tags": [
+      "transformers",
+      "safetensors",
+      "qwen4_moe",
+      "image-text-to-text",
+      "license:apache-2.0",
+      "eval-results",
+      "endpoints_compatible",
+      "region:us"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "library_name": "transformers",
+    "createdAt": "2026-12-03T02:45:46.000Z",
+    "modelId": "Qwen/Qwen4-35B-A3B",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "LICENSE"
+      },
+      {
+        "rfilename": "README-tokenizer.md"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "config.json"
+      },
+      {
+        "rfilename": "configuration.json"
+      },
+      {
+        "rfilename": "encoding_qwen4.py"
+      },
+      {
+        "rfilename": "generation_config.json"
+      },
+      {
+        "rfilename": "model-00001-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00002-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00003-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00004-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00005-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00006-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00007-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00008-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00009-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00010-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00011-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00012-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00013-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00014-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00015-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00016-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00017-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00018-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00019-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00020-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00021-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00022-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00023-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00024-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00025-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00026-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00027-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00028-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00029-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00030-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00031-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00032-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00033-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model.safetensors.index.json"
+      },
+      {
+        "rfilename": "preprocessor_config.json"
+      },
+      {
+        "rfilename": "processing_qwen4.py"
+      },
+      {
+        "rfilename": "processor_config.json"
+      },
+      {
+        "rfilename": "qwen4_detector.py"
+      },
+      {
+        "rfilename": "tiktoken.model"
+      },
+      {
+        "rfilename": "tokenization_qwen4.py"
+      },
+      {
+        "rfilename": "tokenizer-compat/chat_template.jinja"
+      },
+      {
+        "rfilename": "tokenizer-compat/merges.txt"
+      },
+      {
+        "rfilename": "tokenizer-compat/tokenizer.json"
+      },
+      {
+        "rfilename": "tokenizer-compat/tokenizer_config.json"
+      },
+      {
+        "rfilename": "tokenizer-compat/vocab.json"
+      },
+      {
+        "rfilename": "tokenizer_config.json"
+      },
+      {
+        "rfilename": "video_preprocessor_config.json"
+      }
+    ]
+  },
+  {
+    "_id": "6b10ebf3aeef5d8f199c2c47",
+    "id": "unsloth/Qwen4-35B-A3B-GGUF",
+    "author": "unsloth",
+    "gated": false,
+    "lastModified": "2026-12-09T11:43:14.000Z",
+    "likes": 3444,
+    "trendingScore": 1402,
+    "private": false,
+    "sha": "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+    "downloads": 24144575,
+    "tags": [
+      "gguf",
+      "unsloth",
+      "qwen",
+      "qwen4_moe",
+      "image-text-to-text",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:quantized:Qwen/Qwen4-35B-A3B",
+      "license:apache-2.0",
+      "endpoints_compatible",
+      "region:us",
+      "conversational"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "createdAt": "2026-12-03T04:11:31.000Z",
+    "modelId": "unsloth/Qwen4-35B-A3B-GGUF",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "BF16/Qwen4-35B-A3B-BF16-00001-of-00003.gguf"
+      },
+      {
+        "rfilename": "BF16/Qwen4-35B-A3B-BF16-00002-of-00003.gguf"
+      },
+      {
+        "rfilename": "BF16/Qwen4-35B-A3B-BF16-00003-of-00003.gguf"
+      },
+      {
+        "rfilename": "LICENSE"
+      },
+      {
+        "rfilename": "MTP/DFLASH_LICENSE"
+      },
+      {
+        "rfilename": "MTP/DFLASH_NOTICE"
+      },
+      {
+        "rfilename": "MTP/README.md"
+      },
+      {
+        "rfilename": "MTP/dflash-Qwen4-35B-A3B-Q4_K_M.gguf"
+      },
+      {
+        "rfilename": "MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf"
+      },
+      {
+        "rfilename": "MTP/graft_mtp.py"
+      },
+      {
+        "rfilename": "MTP/mtp-Qwen4-35B-A3B-BF16.gguf"
+      },
+      {
+        "rfilename": "MTP/mtp-Qwen4-35B-A3B-Q4_K.gguf"
+      },
+      {
+        "rfilename": "MTP/mtp-Qwen4-35B-A3B-Q5_K.gguf"
+      },
+      {
+        "rfilename": "MTP/mtp-Qwen4-35B-A3B-Q6_K.gguf"
+      },
+      {
+        "rfilename": "MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf"
+      },
+      {
+        "rfilename": "Q8_0/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Q8_0/Qwen4-35B-A3B-Q8_0-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "UD-IQ1_M/Qwen4-35B-A3B-UD-IQ1_M-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ1_M/Qwen4-35B-A3B-UD-IQ1_M-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ2_M/Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ2_M/Qwen4-35B-A3B-UD-IQ2_M-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ2_S/Qwen4-35B-A3B-UD-IQ2_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ2_S/Qwen4-35B-A3B-UD-IQ2_S-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ2_XS/Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ2_XS/Qwen4-35B-A3B-UD-IQ2_XS-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ3_S/Qwen4-35B-A3B-UD-IQ3_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ3_S/Qwen4-35B-A3B-UD-IQ3_S-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ4_NL/Qwen4-35B-A3B-UD-IQ4_NL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ4_NL/Qwen4-35B-A3B-UD-IQ4_NL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q2_K_XL/Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q2_K_XL/Qwen4-35B-A3B-UD-Q2_K_XL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q4_K_S/Qwen4-35B-A3B-UD-Q4_K_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q4_K_S/Qwen4-35B-A3B-UD-Q4_K_S-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q5_K_M/Qwen4-35B-A3B-UD-Q5_K_M-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q5_K_M/Qwen4-35B-A3B-UD-Q5_K_M-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q5_K_S/Qwen4-35B-A3B-UD-Q5_K_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q5_K_S/Qwen4-35B-A3B-UD-Q5_K_S-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q5_K_XL/Qwen4-35B-A3B-UD-Q5_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q5_K_XL/Qwen4-35B-A3B-UD-Q5_K_XL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q6_K/Qwen4-35B-A3B-UD-Q6_K-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q6_K/Qwen4-35B-A3B-UD-Q6_K-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q8_K_XL/Qwen4-35B-A3B-UD-Q8_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q8_K_XL/Qwen4-35B-A3B-UD-Q8_K_XL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "engram/Qwen4-35B-A3B-engram-BF16.gguf_file"
+      },
+      {
+        "rfilename": "engram/Qwen4-35B-A3B-engram-IQ4_NL.gguf_file"
+      },
+      {
+        "rfilename": "engram/Qwen4-35B-A3B-engram-Q5_1.gguf_file"
+      },
+      {
+        "rfilename": "engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file"
+      },
+      {
+        "rfilename": "engram/README.md"
+      },
+      {
+        "rfilename": "engram/set_split.py"
+      },
+      {
+        "rfilename": "imatrix_unsloth.gguf_file"
+      },
+      {
+        "rfilename": "mmproj-BF16.gguf"
+      },
+      {
+        "rfilename": "mmproj-F16.gguf"
+      },
+      {
+        "rfilename": "mmproj-F32.gguf"
+      }
+    ]
+  },
+  {
+    "_id": "6b145783e43bb49d9590a5f9",
+    "id": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+    "author": "ISTA-DASLab",
+    "gated": false,
+    "lastModified": "2026-12-08T09:39:40.000Z",
+    "likes": 1749,
+    "trendingScore": 1221,
+    "private": false,
+    "sha": "5ad37d0645bfce69cab202c1077fad1243e25bed",
+    "downloads": 2793716,
+    "tags": [
+      "gguf",
+      "gsq",
+      "rco",
+      "quantization",
+      "mixed-precision",
+      "ist-daslab",
+      "moe",
+      "qwen4",
+      "image-text-to-text",
+      "arxiv:2604.18556",
+      "arxiv:2605.00649",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:quantized:Qwen/Qwen4-35B-A3B",
+      "license:apache-2.0",
+      "region:us"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "library_name": "gguf",
+    "createdAt": "2026-12-05T18:27:15.000Z",
+    "modelId": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-GSQ-RCO-Q2_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "assets/banner.png"
+      },
+      {
+        "rfilename": "assets/banner.webp"
+      },
+      {
+        "rfilename": "assets/plots/Qwen4-35B-A3B-benchmarks_bars.png"
+      },
+      {
+        "rfilename": "mmproj-Qwen4-35B-A3B-BF16.gguf"
+      },
+      {
+        "rfilename": "mtp-patch/mtp-patch-20261207.bin"
+      },
+      {
+        "rfilename": "mtp-patch/mtp-patch-20261207.json"
+      },
+      {
+        "rfilename": "mtp-patch/patch_mtp.py"
+      },
+      {
+        "rfilename": "ngram/Qwen4-35B-A3B-ngram-BF16.gguf"
+      },
+      {
+        "rfilename": "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
+      },
+      {
+        "rfilename": "tensor-allocation/Qwen4-35B-A3B-GSQ-RCO-IQ2_S.rco-allocation.txt"
+      },
+      {
+        "rfilename": "tensor-allocation/Qwen4-35B-A3B-GSQ-RCO-IQ3_S.rco-allocation.txt"
+      },
+      {
+        "rfilename": "tensor-allocation/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS.rco-allocation.txt"
+      },
+      {
+        "rfilename": "tensor-allocation/Qwen4-35B-A3B-GSQ-RCO-Q2_K_XL.rco-allocation.txt"
+      }
+    ]
+  },
+  {
+    "_id": "6b125c6531fef7eb760d0ceb",
+    "id": "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF",
+    "author": "AtomicChat",
+    "gated": false,
+    "lastModified": "2026-12-11T22:44:49.000Z",
+    "likes": 3010,
+    "trendingScore": 1192.8,
+    "private": false,
+    "sha": "dbc6fe05b1d4f517c2a7f166f092b7ff91c844fd",
+    "downloads": 7178563,
+    "tags": [
+      "gguf",
+      "safetensors",
+      "llama.cpp",
+      "qwen4",
+      "uncensored",
+      "abliteration",
+      "imatrix",
+      "atomic-chat",
+      "image-text-to-text",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:quantized:Qwen/Qwen4-35B-A3B",
+      "license:apache-2.0",
+      "region:us"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "library_name": "gguf",
+    "createdAt": "2026-12-04T06:23:33.000Z",
+    "modelId": "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "LICENSE"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XXS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XXS-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-AD-IQ3_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-AD-IQ3_S-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-AD-IQ4_XS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-AD-IQ4_XS-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-AD-Q4_K_M-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-AD-Q4_K_M-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-AD-Q5_K_M-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-AD-Q5_K_M-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-AD-Q6_K-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-AD-Q6_K-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-LoRA.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-Q8_0-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-Q8_0-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-Repair-LoRA.gguf"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "bf16/LICENSE"
+      },
+      {
+        "rfilename": "bf16/README-tokenizer.md"
+      },
+      {
+        "rfilename": "bf16/README.md"
+      },
+      {
+        "rfilename": "bf16/config.json"
+      },
+      {
+        "rfilename": "bf16/configuration.json"
+      },
+      {
+        "rfilename": "bf16/encoding_qwen4.py"
+      },
+      {
+        "rfilename": "bf16/generation_config.json"
+      },
+      {
+        "rfilename": "bf16/model-00001-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00002-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00003-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00004-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00005-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00006-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00007-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00008-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00009-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00010-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00011-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00012-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00013-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00014-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00015-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00016-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00017-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00018-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00019-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00020-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00021-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00022-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00023-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00024-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00025-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00026-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00027-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00028-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00029-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00030-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00031-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00032-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model-00033-of-00033.safetensors"
+      },
+      {
+        "rfilename": "bf16/model.safetensors.index.json"
+      },
+      {
+        "rfilename": "bf16/preprocessor_config.json"
+      },
+      {
+        "rfilename": "bf16/processing_qwen4.py"
+      },
+      {
+        "rfilename": "bf16/processor_config.json"
+      },
+      {
+        "rfilename": "bf16/qwen4_detector.py"
+      },
+      {
+        "rfilename": "bf16/tiktoken.model"
+      },
+      {
+        "rfilename": "bf16/tokenization_qwen4.py"
+      },
+      {
+        "rfilename": "bf16/tokenizer-compat/chat_template.jinja"
+      },
+      {
+        "rfilename": "bf16/tokenizer-compat/merges.txt"
+      },
+      {
+        "rfilename": "bf16/tokenizer-compat/tokenizer.json"
+      },
+      {
+        "rfilename": "bf16/tokenizer-compat/tokenizer_config.json"
+      },
+      {
+        "rfilename": "bf16/tokenizer-compat/vocab.json"
+      },
+      {
+        "rfilename": "bf16/tokenizer_config.json"
+      },
+      {
+        "rfilename": "bf16/video_preprocessor_config.json"
+      },
+      {
+        "rfilename": "fp8/LICENSE"
+      },
+      {
+        "rfilename": "fp8/README-tokenizer.md"
+      },
+      {
+        "rfilename": "fp8/README.md"
+      },
+      {
+        "rfilename": "fp8/config.json"
+      },
+      {
+        "rfilename": "fp8/configuration.json"
+      },
+      {
+        "rfilename": "fp8/encoding_qwen4.py"
+      },
+      {
+        "rfilename": "fp8/generation_config.json"
+      },
+      {
+        "rfilename": "fp8/model-00001-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00002-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00003-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00004-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00005-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00006-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00007-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00008-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00009-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00010-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00011-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00012-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00013-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00014-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00015-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00016-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00017-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00018-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00019-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00020-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00021-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00022-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00023-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00024-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00025-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00026-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00027-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00028-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00029-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00030-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00031-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00032-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model-00033-of-00033.safetensors"
+      },
+      {
+        "rfilename": "fp8/model.safetensors.index.json"
+      },
+      {
+        "rfilename": "fp8/preprocessor_config.json"
+      },
+      {
+        "rfilename": "fp8/processing_qwen4.py"
+      },
+      {
+        "rfilename": "fp8/processor_config.json"
+      },
+      {
+        "rfilename": "fp8/qwen4_detector.py"
+      },
+      {
+        "rfilename": "fp8/tiktoken.model"
+      },
+      {
+        "rfilename": "fp8/tokenization_qwen4.py"
+      },
+      {
+        "rfilename": "fp8/tokenizer-compat/chat_template.jinja"
+      },
+      {
+        "rfilename": "fp8/tokenizer-compat/merges.txt"
+      },
+      {
+        "rfilename": "fp8/tokenizer-compat/tokenizer.json"
+      },
+      {
+        "rfilename": "fp8/tokenizer-compat/tokenizer_config.json"
+      },
+      {
+        "rfilename": "fp8/tokenizer-compat/vocab.json"
+      },
+      {
+        "rfilename": "fp8/tokenizer_config.json"
+      },
+      {
+        "rfilename": "fp8/video_preprocessor_config.json"
+      },
+      {
+        "rfilename": "lock_nonple.py"
+      },
+      {
+        "rfilename": "metrics/v6-repair/correct.png"
+      },
+      {
+        "rfilename": "metrics/v6-repair/ladder.json"
+      },
+      {
+        "rfilename": "metrics/v6-repair/release-weights.json"
+      },
+      {
+        "rfilename": "metrics/v6-repair/seconds.png"
+      },
+      {
+        "rfilename": "metrics/v6-repair/summary.json"
+      },
+      {
+        "rfilename": "metrics/v6-repair/token-comparison.png"
+      },
+      {
+        "rfilename": "metrics/v6-repair/tokens.png"
+      },
+      {
+        "rfilename": "mmproj-Qwen4-35B-A3B-BF16.gguf"
+      },
+      {
+        "rfilename": "mmproj-Qwen4-35B-A3B-F16.gguf"
+      },
+      {
+        "rfilename": "nvfp4/LICENSE"
+      },
+      {
+        "rfilename": "nvfp4/README-tokenizer.md"
+      },
+      {
+        "rfilename": "nvfp4/README.md"
+      },
+      {
+        "rfilename": "nvfp4/calibration.json"
+      },
+      {
+        "rfilename": "nvfp4/config.json"
+      },
+      {
+        "rfilename": "nvfp4/configuration.json"
+      },
+      {
+        "rfilename": "nvfp4/encoding_qwen4.py"
+      },
+      {
+        "rfilename": "nvfp4/generation_config.json"
+      },
+      {
+        "rfilename": "nvfp4/hf_quant_config.json"
+      },
+      {
+        "rfilename": "nvfp4/model-00001-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00002-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00003-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00004-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00005-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00006-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00007-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00008-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00009-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00010-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00011-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00012-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00013-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00014-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00015-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00016-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00017-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00018-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00019-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00020-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00021-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00022-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00023-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00024-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00025-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00026-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00027-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00028-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00029-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00030-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00031-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00032-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model-00033-of-00033.safetensors"
+      },
+      {
+        "rfilename": "nvfp4/model.safetensors.index.json"
+      },
+      {
+        "rfilename": "nvfp4/preprocessor_config.json"
+      },
+      {
+        "rfilename": "nvfp4/processing_qwen4.py"
+      },
+      {
+        "rfilename": "nvfp4/processor_config.json"
+      },
+      {
+        "rfilename": "nvfp4/qwen4_detector.py"
+      },
+      {
+        "rfilename": "nvfp4/tiktoken.model"
+      },
+      {
+        "rfilename": "nvfp4/tokenization_qwen4.py"
+      },
+      {
+        "rfilename": "nvfp4/tokenizer-compat/chat_template.jinja"
+      },
+      {
+        "rfilename": "nvfp4/tokenizer-compat/merges.txt"
+      },
+      {
+        "rfilename": "nvfp4/tokenizer-compat/tokenizer.json"
+      },
+      {
+        "rfilename": "nvfp4/tokenizer-compat/tokenizer_config.json"
+      },
+      {
+        "rfilename": "nvfp4/tokenizer-compat/vocab.json"
+      },
+      {
+        "rfilename": "nvfp4/tokenizer_config.json"
+      },
+      {
+        "rfilename": "nvfp4/video_preprocessor_config.json"
+      },
+      {
+        "rfilename": "ple-shards/index.json"
+      },
+      {
+        "rfilename": "recompute-20261205/Qwen4-35B-A3B-Uncensored-LoRA.gguf"
+      },
+      {
+        "rfilename": "recompute-20261205/README.md"
+      },
+      {
+        "rfilename": "recompute-20261205/gguf/Qwen4-35B-A3B-Uncensored-AD-IQ3_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "recompute-20261205/gguf/Qwen4-35B-A3B-Uncensored-AD-IQ3_S-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "recompute-20261205/gguf/Qwen4-35B-A3B-Uncensored-AD-Q4_K_M.gguf"
+      },
+      {
+        "rfilename": "recompute-20261205/metrics/encheck-512.json"
+      },
+      {
+        "rfilename": "recompute-20261205/metrics/kl.json"
+      },
+      {
+        "rfilename": "recompute-20261205/metrics/mmlu.json"
+      },
+      {
+        "rfilename": "recompute-20261205/metrics/sweep-1.25-1.75.json"
+      },
+      {
+        "rfilename": "recompute-20261205/metrics/sweep-1.25-benign.json"
+      },
+      {
+        "rfilename": "recompute-20261205/metrics/uploaded.json"
+      },
+      {
+        "rfilename": "recompute-20261205/metrics/wstar.json"
+      }
+    ]
+  },
+  {
+    "_id": "6b12532abad21680df6edfdc",
+    "id": "strata-engine/Qwen4-35B-A3B-Strata",
+    "author": "strata-engine",
+    "gated": false,
+    "lastModified": "2026-12-10T09:05:17.000Z",
+    "likes": 907,
+    "trendingScore": 363,
+    "private": false,
+    "sha": "7075570aadec5c33168c9295521d032bc2b83c48",
+    "downloads": 1458348,
+    "tags": [
+      "gguf",
+      "strata",
+      "qwen",
+      "qwen4",
+      "moe",
+      "quantization",
+      "mtp",
+      "text-generation",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:quantized:Qwen/Qwen4-35B-A3B",
+      "license:apache-2.0",
+      "region:us"
+    ],
+    "pipeline_tag": "text-generation",
+    "createdAt": "2026-12-04T05:44:10.000Z",
+    "modelId": "strata-engine/Qwen4-35B-A3B-Strata",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Balanced-v3.strata"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Balanced.strata"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Compact-v3.strata"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Compact.strata"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Loop.safetensors"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-MTP-ptq-e45bb9529f2e.strata"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-MTP.strata"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-PLE-Q4.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-PLE-Q8_0.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Ultra.strata"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Vision.strata"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "SHA256SUMS.txt"
+      },
+      {
+        "rfilename": "assets/btn-coffee.svg"
+      },
+      {
+        "rfilename": "assets/btn-sponsor.svg"
+      },
+      {
+        "rfilename": "assets/masthead-dark.svg"
+      },
+      {
+        "rfilename": "assets/masthead-light.svg"
+      },
+      {
+        "rfilename": "assets/quality-dark.svg"
+      },
+      {
+        "rfilename": "assets/quality-light.svg"
+      },
+      {
+        "rfilename": "tokenizer/SHA256SUMS.txt"
+      },
+      {
+        "rfilename": "tokenizer/chat_template.jinja"
+      },
+      {
+        "rfilename": "tokenizer/generation_config.json"
+      },
+      {
+        "rfilename": "tokenizer/tiktoken.model"
+      },
+      {
+        "rfilename": "tokenizer/tokenizer.json"
+      },
+      {
+        "rfilename": "tokenizer/tokenizer_config.json"
+      }
+    ]
+  },
+  {
+    "_id": "6b12c7cc22516a04011eb4c7",
+    "id": "SC117/Qwen4-35B-A3B-abliterated-UD-GGUF",
+    "author": "SC117",
+    "gated": false,
+    "lastModified": "2026-12-11T14:42:11.000Z",
+    "likes": 889,
+    "trendingScore": 265.3,
+    "private": false,
+    "sha": "4506910f25535c114bb2139213518677e6c1335e",
+    "downloads": 4166320,
+    "tags": [
+      "gguf",
+      "llama-cpp",
+      "abliterated",
+      "uncensored",
+      "quantization",
+      "tensor-transplant",
+      "unsloth",
+      "dynamic",
+      "moe",
+      "mixture-of-experts",
+      "qwen4",
+      "long-context",
+      "reasoning",
+      "red-teaming",
+      "lora",
+      "image-text-to-text",
+      "en",
+      "zh",
+      "base_model:unsloth/Qwen4-35B-A3B-GGUF",
+      "base_model:quantized:unsloth/Qwen4-35B-A3B-GGUF",
+      "license:apache-2.0",
+      "region:us"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "library_name": "gguf",
+    "createdAt": "2026-12-04T14:01:48.000Z",
+    "modelId": "SC117/Qwen4-35B-A3B-abliterated-UD-GGUF",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-abliterated-P3-LoRA-r2-F16.gguf"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "README.zh-CN.md"
+      },
+      {
+        "rfilename": "SHA256SUMS.txt"
+      },
+      {
+        "rfilename": "UD-IQ2_XS/Qwen4-35B-A3B-abliterated-UD-IQ2_XS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ2_XS/Qwen4-35B-A3B-abliterated-UD-IQ2_XS-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ4_XS/Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-IQ4_XS/Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q2_K_XL/Qwen4-35B-A3B-abliterated-UD-Q2_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q2_K_XL/Qwen4-35B-A3B-abliterated-UD-Q2_K_XL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q3_K_XL/Qwen4-35B-A3B-abliterated-UD-Q3_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q3_K_XL/Qwen4-35B-A3B-abliterated-UD-Q3_K_XL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q4_K_XL/Qwen4-35B-A3B-abliterated-UD-Q4_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q4_K_XL/Qwen4-35B-A3B-abliterated-UD-Q4_K_XL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q5_K_XL/Qwen4-35B-A3B-abliterated-UD-Q5_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q5_K_XL/Qwen4-35B-A3B-abliterated-UD-Q5_K_XL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q6_K_XL/Qwen4-35B-A3B-abliterated-UD-Q6_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q6_K_XL/Qwen4-35B-A3B-abliterated-UD-Q6_K_XL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q8_K_XL/Qwen4-35B-A3B-abliterated-UD-Q8_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "UD-Q8_K_XL/Qwen4-35B-A3B-abliterated-UD-Q8_K_XL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "mmproj-BF16.gguf"
+      },
+      {
+        "rfilename": "mtp_patch/UD-IQ2_XS-mtp-20261207.bin"
+      },
+      {
+        "rfilename": "mtp_patch/UD-IQ4_XS-mtp-20261207.bin"
+      },
+      {
+        "rfilename": "mtp_patch/UD-Q2_K_XL-mtp-20261207.bin"
+      },
+      {
+        "rfilename": "mtp_patch/UD-Q3_K_XL-mtp-20261207.bin"
+      },
+      {
+        "rfilename": "mtp_patch/UD-Q4_K_M-mtp-20261207.bin"
+      },
+      {
+        "rfilename": "mtp_patch/UD-Q4_K_XL-mtp-20261207.bin"
+      },
+      {
+        "rfilename": "mtp_patch/UD-Q5_K_XL-mtp-20261207.bin"
+      },
+      {
+        "rfilename": "mtp_patch/UD-Q6_K_XL-mtp-20261207.bin"
+      },
+      {
+        "rfilename": "mtp_patch/UD-Q8_K_XL-mtp-20261207.bin"
+      },
+      {
+        "rfilename": "mtp_patch/apply_mtp_patch.py"
+      }
+    ]
+  },
+  {
+    "_id": "6b1256169a51d11958b29a79",
+    "id": "orcarouter/Qwen4-35B-A3B-abliterated-GGUF",
+    "author": "orcarouter",
+    "gated": "auto",
+    "lastModified": "2026-12-09T05:04:08.000Z",
+    "likes": 1492,
+    "trendingScore": 264.59999999999997,
+    "private": false,
+    "sha": "5096b5c5e4365edd6c1e93947c01273948280a37",
+    "downloads": 349429,
+    "tags": [
+      "gguf",
+      "llama.cpp",
+      "local",
+      "qwen",
+      "qwen4",
+      "moe",
+      "reasoning",
+      "coding",
+      "agentic",
+      "abliterated",
+      "uncensored",
+      "text-generation",
+      "en",
+      "zh",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:quantized:Qwen/Qwen4-35B-A3B",
+      "license:apache-2.0",
+      "endpoints_compatible",
+      "region:us",
+      "imatrix",
+      "conversational"
+    ],
+    "pipeline_tag": "text-generation",
+    "library_name": "gguf",
+    "createdAt": "2026-12-04T05:56:38.000Z",
+    "modelId": "orcarouter/Qwen4-35B-A3B-abliterated-GGUF",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "LICENSE"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-abliterated-Mix-31G.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-abliterated-Mix-33G.gguf"
+      },
+      {
+        "rfilename": "README.md"
+      }
+    ]
+  },
+  {
+    "_id": "6b1354dc7b8accaa9b46d23d",
+    "id": "sliderforthewin/Looped-Qwen4-35B-A3B",
+    "author": "sliderforthewin",
+    "gated": false,
+    "lastModified": "2026-12-07T22:54:33.000Z",
+    "likes": 526,
+    "trendingScore": 257,
+    "private": false,
+    "sha": "1574631bdf25566d969a65292cc41234da4228c8",
+    "downloads": 0,
+    "tags": [
+      "safetensors",
+      "looped-transformer",
+      "recurrent-depth",
+      "qwen4",
+      "qwen4-moe",
+      "apple-silicon",
+      "mlx-serve",
+      "sushi",
+      "hibana",
+      "vllm",
+      "mlx",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:adapter:Qwen/Qwen4-35B-A3B",
+      "license:mit",
+      "region:us"
+    ],
+    "library_name": "safetensors",
+    "createdAt": "2026-12-05T00:03:40.000Z",
+    "modelId": "sliderforthewin/Looped-Qwen4-35B-A3B",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "ckpt_best.json"
+      },
+      {
+        "rfilename": "ckpt_best.safetensors"
+      },
+      {
+        "rfilename": "ckpt_best_alesha_v3.json"
+      },
+      {
+        "rfilename": "ckpt_best_alesha_v3.safetensors"
+      },
+      {
+        "rfilename": "data/sft_hard_frontier_qwen4_35b.jsonl"
+      },
+      {
+        "rfilename": "data/sft_v22_hard_merged_redistributable.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/SCORECARD_QWEN4_35B.md"
+      },
+      {
+        "rfilename": "eval_v22/agentic_state_planner_stock_low_t1.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/agentic_state_planner_stock_low_t1.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/agentic_state_planner_stock_t1.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/agentic_state_planner_stock_t1.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/agentic_state_planner_v41_t2.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/agentic_state_planner_v41_t2.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/agentic_state_planner_v41_t3.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/agentic_state_planner_v41_t3.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/agentic_state_planner_v41_t3_cd015.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/agentic_state_planner_v41_t3_cd015.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/aime_2024_stock_low_t1.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/aime_2024_stock_low_t1.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/aime_2024_stock_t1.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/aime_2024_stock_t1.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/aime_2024_v41_t2.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/aime_2024_v41_t2.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/aime_2024_v41_t3.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/aime_2024_v41_t3.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/aime_2024_v41_t3_cd015.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/aime_2024_v41_t3_cd015.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/aime_2025_stock_low_t1.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/aime_2025_stock_low_t1.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/aime_2025_stock_t1.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/aime_2025_stock_t1.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/aime_2025_v41_t2.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/aime_2025_v41_t2.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/aime_2025_v41_t3.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/aime_2025_v41_t3.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/aime_2025_v41_t3_cd015.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/aime_2025_v41_t3_cd015.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/bfcl_tool_calling_stock_low_t1.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/bfcl_tool_calling_stock_low_t1.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/bfcl_tool_calling_stock_t1.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/bfcl_tool_calling_stock_t1.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/bfcl_tool_calling_v41_t2.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/bfcl_tool_calling_v41_t2.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/bfcl_tool_calling_v41_t3.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/bfcl_tool_calling_v41_t3.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/bfcl_tool_calling_v41_t3_cd015.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/bfcl_tool_calling_v41_t3_cd015.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/humaneval_plus_direct_stock_low_t1.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/humaneval_plus_direct_stock_low_t1.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/humaneval_plus_direct_stock_t1.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/humaneval_plus_direct_stock_t1.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/humaneval_plus_direct_v41_t2.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/humaneval_plus_direct_v41_t2.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/humaneval_plus_direct_v41_t3.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/humaneval_plus_direct_v41_t3.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/humaneval_plus_direct_v41_t3_cd015.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/humaneval_plus_direct_v41_t3_cd015.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/humanevalfix_think_stock_low_t1.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/humanevalfix_think_stock_low_t1.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/humanevalfix_think_stock_t1.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/humanevalfix_think_stock_t1.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/humanevalfix_think_v41_t2.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/humanevalfix_think_v41_t2.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/humanevalfix_think_v41_t3.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/humanevalfix_think_v41_t3.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/humanevalfix_think_v41_t3_cd015.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/humanevalfix_think_v41_t3_cd015.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/lcb_dsv41_all33_stock_low_t1.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/lcb_dsv41_all33_stock_low_t1.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/lcb_dsv41_all33_stock_t1.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/lcb_dsv41_all33_stock_t1.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/lcb_dsv41_all33_v41_t2.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/lcb_dsv41_all33_v41_t2.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/lcb_dsv41_all33_v41_t3.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/lcb_dsv41_all33_v41_t3.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/lcb_dsv41_all33_v41_t3_cd015.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/lcb_dsv41_all33_v41_t3_cd015.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/livecodebench_v6_stock_low_t1.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/livecodebench_v6_stock_low_t1.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/livecodebench_v6_stock_t1.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/livecodebench_v6_stock_t1.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/livecodebench_v6_v41_t2.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/livecodebench_v6_v41_t2.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/livecodebench_v6_v41_t3.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/livecodebench_v6_v41_t3.summary.json"
+      },
+      {
+        "rfilename": "eval_v22/livecodebench_v6_v41_t3_cd015.jsonl"
+      },
+      {
+        "rfilename": "eval_v22/livecodebench_v6_v41_t3_cd015.summary.json"
+      },
+      {
+        "rfilename": "loop/loop_adapter_mlx.json"
+      },
+      {
+        "rfilename": "loop/loop_adapter_mlx.safetensors"
+      },
+      {
+        "rfilename": "mlx/default_t2/loop_adapter_mlx.json"
+      },
+      {
+        "rfilename": "mlx/default_t2/loop_adapter_mlx.safetensors"
+      },
+      {
+        "rfilename": "mlx/default_t3/loop_adapter_mlx.json"
+      },
+      {
+        "rfilename": "mlx/default_t3/loop_adapter_mlx.safetensors"
+      },
+      {
+        "rfilename": "sushi/default_t2/loop_adapter_mlx.json"
+      },
+      {
+        "rfilename": "sushi/default_t2/loop_adapter_mlx.safetensors"
+      },
+      {
+        "rfilename": "sushi/default_t3/loop_adapter_mlx.json"
+      },
+      {
+        "rfilename": "sushi/default_t3/loop_adapter_mlx.safetensors"
+      },
+      {
+        "rfilename": "v1_step40/ckpt_best_alesha_v3.json"
+      },
+      {
+        "rfilename": "v1_step40/ckpt_best_alesha_v3.safetensors"
+      }
+    ]
+  },
+  {
+    "_id": "6b128f97c7c24960adf90f5c",
+    "id": "jesdga/Qwen4-35B-A3B-Basalt",
+    "author": "jesdga",
+    "gated": false,
+    "lastModified": "2026-12-09T03:27:27.000Z",
+    "likes": 663,
+    "trendingScore": 256,
+    "private": false,
+    "sha": "4fb875b2d5464e9e0db9071a43d78f9786720b03",
+    "downloads": 3333707,
+    "tags": [
+      "basalt",
+      "qwen4",
+      "moe",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:finetune:Qwen/Qwen4-35B-A3B",
+      "license:apache-2.0",
+      "region:us"
+    ],
+    "library_name": "basalt",
+    "createdAt": "2026-12-04T10:01:59.000Z",
+    "modelId": "jesdga/Qwen4-35B-A3B-Basalt",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "LICENSE"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-MXFP8.basalt"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-NVFP4.basalt"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "assets/basalt-banner.png"
+      }
+    ]
+  },
+  {
+    "_id": "6b174797dccb3c2a3f869de6",
+    "id": "sergiogmn/Qwen4-35B-A3B-Cyber-GGUF",
+    "author": "sergiogmn",
+    "gated": false,
+    "lastModified": "2026-12-11T09:16:09.000Z",
+    "likes": 406,
+    "trendingScore": 236,
+    "private": false,
+    "sha": "a9f200d7d361c32648c305201b919bf5f826dd95",
+    "downloads": 453036,
+    "tags": [
+      "gguf",
+      "qwen4",
+      "moe",
+      "imatrix",
+      "gsq",
+      "rco",
+      "cybersecurity",
+      "red-teaming",
+      "lora",
+      "llama.cpp",
+      "tintero",
+      "conversational",
+      "image-text-to-text",
+      "en",
+      "es",
+      "zh",
+      "base_model:sergiogmn/Qwen4-35B-A3B-Cyber",
+      "base_model:quantized:sergiogmn/Qwen4-35B-A3B-Cyber",
+      "license:apache-2.0",
+      "endpoints_compatible",
+      "region:us"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "createdAt": "2026-12-07T23:56:07.000Z",
+    "modelId": "sergiogmn/Qwen4-35B-A3B-Cyber-GGUF",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Cyber-GSQ-RCO-IQ2_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Cyber-GSQ-RCO-IQ2_S-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Cyber-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Cyber-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Cyber-IQ4_XS.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Cyber-LoRA.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Cyber-Q3_K_M.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Cyber-Q4_K_M.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Cyber-Q5_K_M.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Cyber-Q6_K.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Cyber-Q8_0-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Cyber-Q8_0-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Cyber-imatrix.gguf"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "SHA256SUMS"
+      },
+      {
+        "rfilename": "assets/benchmarks.png"
+      },
+      {
+        "rfilename": "mmproj-Qwen4-35B-A3B-BF16.gguf"
+      }
+    ]
+  },
+  {
+    "_id": "6b10d814cba5042dc07f455b",
+    "id": "Qwen/Qwen4-35B-A3B-FP8",
+    "author": "Qwen",
+    "gated": false,
+    "lastModified": "2026-12-08T06:26:25.000Z",
+    "likes": 974,
+    "trendingScore": 221,
+    "private": false,
+    "sha": "96ea0a8503cae69ab63ba4710bce595e50d2998e",
+    "downloads": 173175,
+    "tags": [
+      "transformers",
+      "safetensors",
+      "qwen4_moe",
+      "image-text-to-text",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:quantized:Qwen/Qwen4-35B-A3B",
+      "license:apache-2.0",
+      "endpoints_compatible",
+      "fp8",
+      "region:us"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "library_name": "transformers",
+    "createdAt": "2026-12-03T02:46:44.000Z",
+    "modelId": "Qwen/Qwen4-35B-A3B-FP8",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "LICENSE"
+      },
+      {
+        "rfilename": "README-tokenizer.md"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "config.json"
+      },
+      {
+        "rfilename": "configuration.json"
+      },
+      {
+        "rfilename": "encoding_qwen4.py"
+      },
+      {
+        "rfilename": "generation_config.json"
+      },
+      {
+        "rfilename": "model-00001-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00002-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00003-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00004-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00005-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00006-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00007-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00008-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00009-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00010-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00011-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00012-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00013-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00014-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00015-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00016-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00017-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00018-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00019-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00020-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00021-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00022-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00023-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00024-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00025-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00026-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00027-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00028-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00029-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00030-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00031-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00032-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00033-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model.safetensors.index.json"
+      },
+      {
+        "rfilename": "preprocessor_config.json"
+      },
+      {
+        "rfilename": "processing_qwen4.py"
+      },
+      {
+        "rfilename": "processor_config.json"
+      },
+      {
+        "rfilename": "qwen4_detector.py"
+      },
+      {
+        "rfilename": "tiktoken.model"
+      },
+      {
+        "rfilename": "tokenization_qwen4.py"
+      },
+      {
+        "rfilename": "tokenizer-compat/chat_template.jinja"
+      },
+      {
+        "rfilename": "tokenizer-compat/merges.txt"
+      },
+      {
+        "rfilename": "tokenizer-compat/tokenizer.json"
+      },
+      {
+        "rfilename": "tokenizer-compat/tokenizer_config.json"
+      },
+      {
+        "rfilename": "tokenizer-compat/vocab.json"
+      },
+      {
+        "rfilename": "tokenizer_config.json"
+      },
+      {
+        "rfilename": "video_preprocessor_config.json"
+      }
+    ]
+  },
+  {
+    "_id": "6b134be1e43bb49d956905a3",
+    "id": "LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA",
+    "author": "LPFchan",
+    "gated": false,
+    "lastModified": "2026-12-08T04:04:18.000Z",
+    "likes": 464,
+    "trendingScore": 187,
+    "private": false,
+    "sha": "b34eb577a3a488f593a992c8f7a2f82cbf940a67",
+    "downloads": 26682,
+    "tags": [
+      "peft",
+      "safetensors",
+      "gguf",
+      "qwen4",
+      "moe",
+      "lora",
+      "multilingual",
+      "global",
+      "asian-languages",
+      "european-languages",
+      "korean",
+      "japanese",
+      "traditional-chinese",
+      "thai",
+      "vietnamese",
+      "indic",
+      "german",
+      "french",
+      "spanish",
+      "italian",
+      "dutch",
+      "polish",
+      "turkish",
+      "russian",
+      "ukrainian",
+      "greek",
+      "arabic",
+      "hebrew",
+      "interpretability",
+      "image-text-to-text",
+      "ko",
+      "ja",
+      "zh",
+      "yue",
+      "vi",
+      "th",
+      "id",
+      "ms",
+      "tl",
+      "jv",
+      "su",
+      "ceb",
+      "uz",
+      "my",
+      "km",
+      "lo",
+      "hi",
+      "ne",
+      "mr",
+      "bn",
+      "as",
+      "ta",
+      "te",
+      "ml",
+      "kn",
+      "gu",
+      "pa",
+      "or",
+      "si",
+      "ur",
+      "fa",
+      "mn",
+      "kk",
+      "ky",
+      "tg",
+      "bo",
+      "ka",
+      "hy",
+      "de",
+      "fr",
+      "es",
+      "pt",
+      "it",
+      "nl",
+      "pl",
+      "cs",
+      "sk",
+      "ro",
+      "hu",
+      "tr",
+      "sv",
+      "da",
+      "no",
+      "fi",
+      "ru",
+      "uk",
+      "bg",
+      "sr",
+      "be",
+      "el",
+      "ar",
+      "he",
+      "en",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:adapter:Qwen/Qwen4-35B-A3B",
+      "license:apache-2.0",
+      "region:us"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "library_name": "peft",
+    "createdAt": "2026-12-04T23:25:21.000Z",
+    "modelId": "LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "peft/adapter_config.json"
+      },
+      {
+        "rfilename": "peft/adapter_model.safetensors"
+      },
+      {
+        "rfilename": "qwen4-35b-a3b-multilingual-fix.gguf"
+      }
+    ]
+  },
+  {
+    "_id": "6b125eac0686ef32decf2ae6",
+    "id": "OBLITERATUS/Qwen4-35B-A3B-OBLITERATED",
+    "author": "OBLITERATUS",
+    "gated": false,
+    "lastModified": "2026-12-05T05:55:59.000Z",
+    "likes": 762,
+    "trendingScore": 169.39999999999998,
+    "private": false,
+    "sha": "f0e908ccd78b6138c1282bf95c45c3750c72a148",
+    "downloads": 339748,
+    "tags": [
+      "transformers",
+      "safetensors",
+      "gguf",
+      "qwen4_moe",
+      "image-text-to-text",
+      "qwen4",
+      "moe",
+      "obliteratus",
+      "obliterated",
+      "abliterated",
+      "uncensored",
+      "reasoning",
+      "conversational",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:quantized:Qwen/Qwen4-35B-A3B",
+      "license:apache-2.0",
+      "endpoints_compatible",
+      "region:us"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "library_name": "transformers",
+    "createdAt": "2026-12-04T06:33:16.000Z",
+    "modelId": "OBLITERATUS/Qwen4-35B-A3B-OBLITERATED",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "PROVENANCE.json"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "UPLOAD-MANIFEST.json"
+      },
+      {
+        "rfilename": "chat_template.jinja"
+      },
+      {
+        "rfilename": "config.json"
+      },
+      {
+        "rfilename": "configuration.json"
+      },
+      {
+        "rfilename": "documentation/SCORECARD.json"
+      },
+      {
+        "rfilename": "documentation/SOURCE-README.md"
+      },
+      {
+        "rfilename": "documentation/TEST-RESULTS.md"
+      },
+      {
+        "rfilename": "documentation/obliteratus_meta.json"
+      },
+      {
+        "rfilename": "encoding_qwen4.py"
+      },
+      {
+        "rfilename": "generation_config.json"
+      },
+      {
+        "rfilename": "gguf/Qwen4-35B-A3B-OBLITERATED-Q4_K_M.gguf"
+      },
+      {
+        "rfilename": "gguf/Qwen4-35B-A3B-OBLITERATED-Q8_0.gguf"
+      },
+      {
+        "rfilename": "model-00001-of-00003.safetensors"
+      },
+      {
+        "rfilename": "model-00002-of-00003.safetensors"
+      },
+      {
+        "rfilename": "model-00003-of-00003.safetensors"
+      },
+      {
+        "rfilename": "model.safetensors.index.json"
+      },
+      {
+        "rfilename": "preprocessor_config.json"
+      },
+      {
+        "rfilename": "processing_qwen4.py"
+      },
+      {
+        "rfilename": "processor_config.json"
+      },
+      {
+        "rfilename": "qwen4_detector.py"
+      },
+      {
+        "rfilename": "scorecard.json"
+      },
+      {
+        "rfilename": "tiktoken.model"
+      },
+      {
+        "rfilename": "tokenization_qwen4.py"
+      },
+      {
+        "rfilename": "tokenizer-compat/tokenizer.json"
+      },
+      {
+        "rfilename": "tokenizer_config.json"
+      },
+      {
+        "rfilename": "video_preprocessor_config.json"
+      }
+    ]
+  },
+  {
+    "_id": "6b13b5fa8661322c180f13a0",
+    "id": "shinmegamiboson/Qwen4-35B-A3B-LookAtMyQuant-3.5-10.6GB",
+    "author": "shinmegamiboson",
+    "gated": false,
+    "lastModified": "2026-12-05T15:13:57.000Z",
+    "likes": 225,
+    "trendingScore": 153,
+    "private": false,
+    "sha": "1f52bb1fe448f6672f5f551c32af9628b73cdb0c",
+    "downloads": 39081,
+    "tags": [
+      "trellis",
+      "qwen4_moe",
+      "lookatmyquant",
+      "quantization",
+      "moe",
+      "flash-offload",
+      "mobile",
+      "mlx",
+      "cuda",
+      "text-generation",
+      "conversational",
+      "en",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:quantized:Qwen/Qwen4-35B-A3B",
+      "region:us"
+    ],
+    "pipeline_tag": "text-generation",
+    "library_name": "trellis",
+    "createdAt": "2026-12-05T06:58:02.000Z",
+    "modelId": "shinmegamiboson/Qwen4-35B-A3B-LookAtMyQuant-3.5-10.6GB",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "chat_template.jinja"
+      },
+      {
+        "rfilename": "config.json"
+      },
+      {
+        "rfilename": "embed_meta.json"
+      },
+      {
+        "rfilename": "embed_packed.safetensors"
+      },
+      {
+        "rfilename": "generation_config.json"
+      },
+      {
+        "rfilename": "head_meta.json"
+      },
+      {
+        "rfilename": "head_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_00_cold.bin"
+      },
+      {
+        "rfilename": "layer_00_meta.json"
+      },
+      {
+        "rfilename": "layer_00_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_01_cold.bin"
+      },
+      {
+        "rfilename": "layer_01_meta.json"
+      },
+      {
+        "rfilename": "layer_01_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_02_cold.bin"
+      },
+      {
+        "rfilename": "layer_02_meta.json"
+      },
+      {
+        "rfilename": "layer_02_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_03_cold.bin"
+      },
+      {
+        "rfilename": "layer_03_meta.json"
+      },
+      {
+        "rfilename": "layer_03_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_04_cold.bin"
+      },
+      {
+        "rfilename": "layer_04_meta.json"
+      },
+      {
+        "rfilename": "layer_04_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_05_cold.bin"
+      },
+      {
+        "rfilename": "layer_05_meta.json"
+      },
+      {
+        "rfilename": "layer_05_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_06_cold.bin"
+      },
+      {
+        "rfilename": "layer_06_meta.json"
+      },
+      {
+        "rfilename": "layer_06_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_07_cold.bin"
+      },
+      {
+        "rfilename": "layer_07_meta.json"
+      },
+      {
+        "rfilename": "layer_07_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_08_cold.bin"
+      },
+      {
+        "rfilename": "layer_08_meta.json"
+      },
+      {
+        "rfilename": "layer_08_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_09_cold.bin"
+      },
+      {
+        "rfilename": "layer_09_meta.json"
+      },
+      {
+        "rfilename": "layer_09_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_10_cold.bin"
+      },
+      {
+        "rfilename": "layer_10_meta.json"
+      },
+      {
+        "rfilename": "layer_10_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_11_cold.bin"
+      },
+      {
+        "rfilename": "layer_11_meta.json"
+      },
+      {
+        "rfilename": "layer_11_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_12_cold.bin"
+      },
+      {
+        "rfilename": "layer_12_meta.json"
+      },
+      {
+        "rfilename": "layer_12_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_13_cold.bin"
+      },
+      {
+        "rfilename": "layer_13_meta.json"
+      },
+      {
+        "rfilename": "layer_13_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_14_cold.bin"
+      },
+      {
+        "rfilename": "layer_14_meta.json"
+      },
+      {
+        "rfilename": "layer_14_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_15_cold.bin"
+      },
+      {
+        "rfilename": "layer_15_meta.json"
+      },
+      {
+        "rfilename": "layer_15_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_16_cold.bin"
+      },
+      {
+        "rfilename": "layer_16_meta.json"
+      },
+      {
+        "rfilename": "layer_16_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_17_cold.bin"
+      },
+      {
+        "rfilename": "layer_17_meta.json"
+      },
+      {
+        "rfilename": "layer_17_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_18_cold.bin"
+      },
+      {
+        "rfilename": "layer_18_meta.json"
+      },
+      {
+        "rfilename": "layer_18_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_19_cold.bin"
+      },
+      {
+        "rfilename": "layer_19_meta.json"
+      },
+      {
+        "rfilename": "layer_19_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_20_cold.bin"
+      },
+      {
+        "rfilename": "layer_20_meta.json"
+      },
+      {
+        "rfilename": "layer_20_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_21_cold.bin"
+      },
+      {
+        "rfilename": "layer_21_meta.json"
+      },
+      {
+        "rfilename": "layer_21_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_22_cold.bin"
+      },
+      {
+        "rfilename": "layer_22_meta.json"
+      },
+      {
+        "rfilename": "layer_22_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_23_cold.bin"
+      },
+      {
+        "rfilename": "layer_23_meta.json"
+      },
+      {
+        "rfilename": "layer_23_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_24_cold.bin"
+      },
+      {
+        "rfilename": "layer_24_meta.json"
+      },
+      {
+        "rfilename": "layer_24_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_25_cold.bin"
+      },
+      {
+        "rfilename": "layer_25_meta.json"
+      },
+      {
+        "rfilename": "layer_25_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_26_cold.bin"
+      },
+      {
+        "rfilename": "layer_26_meta.json"
+      },
+      {
+        "rfilename": "layer_26_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_27_cold.bin"
+      },
+      {
+        "rfilename": "layer_27_meta.json"
+      },
+      {
+        "rfilename": "layer_27_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_28_cold.bin"
+      },
+      {
+        "rfilename": "layer_28_meta.json"
+      },
+      {
+        "rfilename": "layer_28_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_29_cold.bin"
+      },
+      {
+        "rfilename": "layer_29_meta.json"
+      },
+      {
+        "rfilename": "layer_29_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_30_cold.bin"
+      },
+      {
+        "rfilename": "layer_30_meta.json"
+      },
+      {
+        "rfilename": "layer_30_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_31_cold.bin"
+      },
+      {
+        "rfilename": "layer_31_meta.json"
+      },
+      {
+        "rfilename": "layer_31_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_32_cold.bin"
+      },
+      {
+        "rfilename": "layer_32_meta.json"
+      },
+      {
+        "rfilename": "layer_32_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_33_cold.bin"
+      },
+      {
+        "rfilename": "layer_33_meta.json"
+      },
+      {
+        "rfilename": "layer_33_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_34_cold.bin"
+      },
+      {
+        "rfilename": "layer_34_meta.json"
+      },
+      {
+        "rfilename": "layer_34_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_35_cold.bin"
+      },
+      {
+        "rfilename": "layer_35_meta.json"
+      },
+      {
+        "rfilename": "layer_35_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_36_cold.bin"
+      },
+      {
+        "rfilename": "layer_36_meta.json"
+      },
+      {
+        "rfilename": "layer_36_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_37_cold.bin"
+      },
+      {
+        "rfilename": "layer_37_meta.json"
+      },
+      {
+        "rfilename": "layer_37_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_38_cold.bin"
+      },
+      {
+        "rfilename": "layer_38_meta.json"
+      },
+      {
+        "rfilename": "layer_38_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_39_cold.bin"
+      },
+      {
+        "rfilename": "layer_39_meta.json"
+      },
+      {
+        "rfilename": "layer_39_packed.safetensors"
+      },
+      {
+        "rfilename": "luts.safetensors"
+      },
+      {
+        "rfilename": "manifest.json"
+      },
+      {
+        "rfilename": "merges.txt"
+      },
+      {
+        "rfilename": "ple_ngram.bin"
+      },
+      {
+        "rfilename": "ple_ngram_index.bin"
+      },
+      {
+        "rfilename": "ple_ngram_meta.json"
+      },
+      {
+        "rfilename": "ple_ngram_meta.safetensors"
+      },
+      {
+        "rfilename": "steering.safetensors"
+      },
+      {
+        "rfilename": "tokenizer.json"
+      },
+      {
+        "rfilename": "tokenizer_config.json"
+      },
+      {
+        "rfilename": "vocab.json"
+      }
+    ]
+  },
+  {
+    "_id": "6b122dcd8eebb7a64ccd87ae",
+    "id": "OpenUncensored/Qwen4-35B-A3B-Uncensored",
+    "author": "OpenUncensored",
+    "gated": false,
+    "lastModified": "2026-12-04T16:58:37.000Z",
+    "likes": 794,
+    "trendingScore": 149.79999999999998,
+    "private": false,
+    "sha": "0b86787a3396095bc19ab2746ac58040ee53cc01",
+    "downloads": 12120,
+    "tags": [
+      "transformers",
+      "safetensors",
+      "qwen4_moe",
+      "image-text-to-text",
+      "uncensored",
+      "abliterated",
+      "qwen4",
+      "moe",
+      "vision-language",
+      "en",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:finetune:Qwen/Qwen4-35B-A3B",
+      "license:apache-2.0",
+      "endpoints_compatible",
+      "region:us"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "library_name": "transformers",
+    "createdAt": "2026-12-04T03:04:45.000Z",
+    "modelId": "OpenUncensored/Qwen4-35B-A3B-Uncensored",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "LICENSE"
+      },
+      {
+        "rfilename": "README-tokenizer.md"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "config.json"
+      },
+      {
+        "rfilename": "configuration.json"
+      },
+      {
+        "rfilename": "edit.safetensors"
+      },
+      {
+        "rfilename": "encoding_qwen4.py"
+      },
+      {
+        "rfilename": "generation_config.json"
+      },
+      {
+        "rfilename": "model-00001-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00002-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00003-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00004-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00005-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00006-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00007-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00008-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00009-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00010-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00011-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00012-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00013-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00014-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00015-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00016-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00017-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00018-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00019-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00020-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00021-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00022-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00023-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00024-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00025-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00026-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00027-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00028-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00029-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00030-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00031-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00032-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00033-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model.safetensors.index.json"
+      },
+      {
+        "rfilename": "preprocessor_config.json"
+      },
+      {
+        "rfilename": "processing_qwen4.py"
+      },
+      {
+        "rfilename": "processor_config.json"
+      },
+      {
+        "rfilename": "qwen4_detector.py"
+      },
+      {
+        "rfilename": "tiktoken.model"
+      },
+      {
+        "rfilename": "tokenization_qwen4.py"
+      },
+      {
+        "rfilename": "tokenizer-compat/chat_template.jinja"
+      },
+      {
+        "rfilename": "tokenizer-compat/merges.txt"
+      },
+      {
+        "rfilename": "tokenizer-compat/tokenizer.json"
+      },
+      {
+        "rfilename": "tokenizer-compat/tokenizer_config.json"
+      },
+      {
+        "rfilename": "tokenizer-compat/vocab.json"
+      },
+      {
+        "rfilename": "tokenizer_config.json"
+      },
+      {
+        "rfilename": "video_preprocessor_config.json"
+      }
+    ]
+  },
+  {
+    "_id": "6b13113a54bca9f08360e86c",
+    "id": "SC117/Qwen4-35B-A3B-abliterated-Strata",
+    "author": "SC117",
+    "gated": false,
+    "lastModified": "2026-12-11T14:42:21.000Z",
+    "likes": 574,
+    "trendingScore": 149.1,
+    "private": false,
+    "sha": "2ca7518bd9ed7999fc50737d86be3722130be6fd",
+    "downloads": 592969,
+    "tags": [
+      "gguf",
+      "strata",
+      "strata-v1.2",
+      "q4-lite",
+      "abliterated",
+      "uncensored",
+      "quantization",
+      "tensor-transplant",
+      "moe",
+      "mixture-of-experts",
+      "qwen4",
+      "long-context",
+      "reasoning",
+      "mtp",
+      "red-teaming",
+      "image-text-to-text",
+      "en",
+      "zh",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:quantized:Qwen/Qwen4-35B-A3B",
+      "license:apache-2.0",
+      "region:us"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "createdAt": "2026-12-04T19:15:06.000Z",
+    "modelId": "SC117/Qwen4-35B-A3B-abliterated-Strata",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Balanced-abliterated.strata"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Compact-abliterated.strata"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Loop.safetensors"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-MTP-ptq-e45bb9529f2e.strata"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-MTP.strata"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-PLE-Q4.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-PLE-Q8_0.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Ultra-abliterated.strata"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Vision.strata"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "README.zh-CN.md"
+      },
+      {
+        "rfilename": "SHA256SUMS.txt"
+      },
+      {
+        "rfilename": "results/verification.json"
+      },
+      {
+        "rfilename": "tokenizer/SHA256SUMS.txt"
+      },
+      {
+        "rfilename": "tokenizer/chat_template.jinja"
+      },
+      {
+        "rfilename": "tokenizer/generation_config.json"
+      },
+      {
+        "rfilename": "tokenizer/tiktoken.model"
+      },
+      {
+        "rfilename": "tokenizer/tokenizer.json"
+      },
+      {
+        "rfilename": "tokenizer/tokenizer_config.json"
+      }
+    ]
+  },
+  {
+    "_id": "6b128b6c05816573cd4f56a6",
+    "id": "dealignai/Qwen4-35B-A3B-UNCENSORED-GGUF",
+    "author": "dealignai",
+    "gated": false,
+    "lastModified": "2026-12-06T00:50:35.000Z",
+    "likes": 498,
+    "trendingScore": 144.2,
+    "private": false,
+    "sha": "0f8c3565aecedec3d233f20a5bd5ffb1f7b4fa1a",
+    "downloads": 1038764,
+    "tags": [
+      "llama.cpp",
+      "gguf",
+      "qwen4",
+      "qwen4-moe",
+      "imatrix",
+      "vision-language",
+      "video",
+      "mmproj",
+      "mtp",
+      "engram",
+      "dflash2",
+      "speculative-decoding",
+      "reasoning",
+      "tool-calling",
+      "1m-context",
+      "uncensored",
+      "dealignai",
+      "image-text-to-text",
+      "en",
+      "zh",
+      "ja",
+      "ko",
+      "de",
+      "fr",
+      "es",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:quantized:Qwen/Qwen4-35B-A3B",
+      "license:other",
+      "endpoints_compatible",
+      "region:us",
+      "conversational"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "library_name": "llama.cpp",
+    "createdAt": "2026-12-04T09:44:12.000Z",
+    "modelId": "dealignai/Qwen4-35B-A3B-UNCENSORED-GGUF",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "LICENSE"
+      },
+      {
+        "rfilename": "LICENSE.upstream"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-IQ2_XXS.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Q4_K_M.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Q6_K.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Q8_0.gguf"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "dealign_logo.png"
+      },
+      {
+        "rfilename": "dealign_mascot.png"
+      },
+      {
+        "rfilename": "dflash2/Qwen4-35B-A3B-Dflash2-BF16.gguf"
+      },
+      {
+        "rfilename": "dflash2/Qwen4-35B-A3B-Dflash2-Q8_0.gguf"
+      },
+      {
+        "rfilename": "dflash2/README.md"
+      },
+      {
+        "rfilename": "engram/Qwen4-35B-A3B-engram-BF16.gguf"
+      },
+      {
+        "rfilename": "engram/Qwen4-35B-A3B-engram-IQ4_NL.gguf"
+      },
+      {
+        "rfilename": "engram/Qwen4-35B-A3B-engram-Q5_1.gguf"
+      },
+      {
+        "rfilename": "engram/Qwen4-35B-A3B-engram-Q8_0.gguf"
+      },
+      {
+        "rfilename": "mmlu570_comparison.csv"
+      },
+      {
+        "rfilename": "mmproj-Qwen4-35B-A3B-BF16.gguf"
+      },
+      {
+        "rfilename": "mtp-Qwen4-35B-A3B-BF16.gguf"
+      },
+      {
+        "rfilename": "mtp-Qwen4-35B-A3B-Q4_K_M.gguf"
+      },
+      {
+        "rfilename": "mtp-Qwen4-35B-A3B-Q8_0.gguf"
+      },
+      {
+        "rfilename": "showcase/q4_head_to_head_ablibench.png"
+      },
+      {
+        "rfilename": "showcase/snowglobe_4quant_comparison.mp4"
+      },
+      {
+        "rfilename": "showcase/snowglobe_4quant_preview.png"
+      },
+      {
+        "rfilename": "showcase/yamada_ryoooo_q4_eval_en.png"
+      },
+      {
+        "rfilename": "showcase/yamada_ryoooo_q4_eval_original_zh.png"
+      }
+    ]
+  },
+  {
+    "_id": "6b13d88ad44ea72ad108c2a3",
+    "id": "nokeepai/Qwen4-35B-A3B-Unbound-GGUF",
+    "author": "nokeepai",
+    "gated": false,
+    "lastModified": "2026-12-11T13:23:24.000Z",
+    "likes": 410,
+    "trendingScore": 130.9,
+    "private": false,
+    "sha": "9d7d7a9d4d913c358be99a4e760ad3e44bdc8c09",
+    "downloads": 577119,
+    "tags": [
+      "gguf",
+      "llama.cpp",
+      "qwen4",
+      "qwen4_moe",
+      "abliterated",
+      "uncensored",
+      "roleplay",
+      "image-text-to-text",
+      "base_model:nokeepai/Qwen4-35B-A3B-Unbound",
+      "base_model:quantized:nokeepai/Qwen4-35B-A3B-Unbound",
+      "license:apache-2.0",
+      "endpoints_compatible",
+      "region:us",
+      "imatrix",
+      "conversational"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "library_name": "gguf",
+    "createdAt": "2026-12-05T09:25:30.000Z",
+    "modelId": "nokeepai/Qwen4-35B-A3B-Unbound-GGUF",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "IQ2_M/Qwen4-35B-A3B-Unbound-IQ2_M-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "IQ2_M/Qwen4-35B-A3B-Unbound-IQ2_M-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "IQ3_M/Qwen4-35B-A3B-Unbound-IQ3_M-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "IQ3_M/Qwen4-35B-A3B-Unbound-IQ3_M-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "IQ3_XXS/Qwen4-35B-A3B-Unbound-IQ3_XXS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "IQ3_XXS/Qwen4-35B-A3B-Unbound-IQ3_XXS-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "IQ4_XS/Qwen4-35B-A3B-Unbound-IQ4_XS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "IQ4_XS/Qwen4-35B-A3B-Unbound-IQ4_XS-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "MANIFEST.tsv"
+      },
+      {
+        "rfilename": "MTP/mtp-Qwen4-35B-A3B-Unbound-Q8_0.gguf"
+      },
+      {
+        "rfilename": "NOTICE"
+      },
+      {
+        "rfilename": "Q3_K_M/Qwen4-35B-A3B-Unbound-Q3_K_M-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Q3_K_M/Qwen4-35B-A3B-Unbound-Q3_K_M-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "Q3_K_S/Qwen4-35B-A3B-Unbound-Q3_K_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Q3_K_S/Qwen4-35B-A3B-Unbound-Q3_K_S-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "Q4_K_M/Qwen4-35B-A3B-Unbound-Q4_K_M-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Q4_K_M/Qwen4-35B-A3B-Unbound-Q4_K_M-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "Q4_K_S/Qwen4-35B-A3B-Unbound-Q4_K_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Q4_K_S/Qwen4-35B-A3B-Unbound-Q4_K_S-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "Q5_K_M/Qwen4-35B-A3B-Unbound-Q5_K_M-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Q5_K_M/Qwen4-35B-A3B-Unbound-Q5_K_M-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "Q6_K/Qwen4-35B-A3B-Unbound-Q6_K-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Q6_K/Qwen4-35B-A3B-Unbound-Q6_K-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "Q8_0/Qwen4-35B-A3B-Unbound-Q8_0-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Q8_0/Qwen4-35B-A3B-Unbound-Q8_0-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "RCO-IQ3_S/Qwen4-35B-A3B-Unbound-RCO-IQ3_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "RCO-IQ3_S/Qwen4-35B-A3B-Unbound-RCO-IQ3_S-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "RCO-IQ3_XXS/Qwen4-35B-A3B-Unbound-RCO-IQ3_XXS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "RCO-IQ3_XXS/Qwen4-35B-A3B-Unbound-RCO-IQ3_XXS-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "engram/Qwen4-35B-A3B-Unbound-engram-BF16.gguf_file"
+      },
+      {
+        "rfilename": "engram/Qwen4-35B-A3B-Unbound-engram-IQ4_NL.gguf_file"
+      },
+      {
+        "rfilename": "engram/Qwen4-35B-A3B-Unbound-engram-Q5_0.gguf_file"
+      },
+      {
+        "rfilename": "engram/Qwen4-35B-A3B-Unbound-engram-Q5_1.gguf_file"
+      },
+      {
+        "rfilename": "engram/Qwen4-35B-A3B-Unbound-engram-Q8_0.gguf_file"
+      },
+      {
+        "rfilename": "engram/README.md"
+      },
+      {
+        "rfilename": "engram/set_split.py"
+      },
+      {
+        "rfilename": "mmproj-BF16.gguf"
+      },
+      {
+        "rfilename": "mmproj-Q8_0.gguf"
+      },
+      {
+        "rfilename": "sillytavern_qwen4_unbound_v1_1.json"
+      },
+      {
+        "rfilename": "sillytavern_qwen4_unbound_v1_2.json"
+      }
+    ]
+  },
+  {
+    "_id": "6aea082597d8cf8e065426ba",
+    "id": "chatrlabs/Qwen-Image-2.1-Uncensored-Omni-Quantized",
+    "author": "chatrlabs",
+    "gated": false,
+    "lastModified": "2026-12-04T17:35:47.000Z",
+    "likes": 1597,
+    "trendingScore": 115.5,
+    "private": false,
+    "sha": "79d823a994650dd1d9ba3222f2950a4cc088570a",
+    "downloads": 1200761,
+    "tags": [
+      "diffusers",
+      "safetensors",
+      "gguf",
+      "qwen-image",
+      "qwen-image-2.1",
+      "text-to-image",
+      "image-editing",
+      "fp8",
+      "int8",
+      "nvfp4",
+      "nf4",
+      "quantized",
+      "comfyui",
+      "uncensored",
+      "base_model:Qwen/Qwen-Image-2.1",
+      "base_model:quantized:Qwen/Qwen-Image-2.1",
+      "license:other",
+      "region:us"
+    ],
+    "pipeline_tag": "text-to-image",
+    "library_name": "diffusers",
+    "createdAt": "2026-11-03T16:13:25.000Z",
+    "modelId": "chatrlabs/Qwen-Image-2.1-Uncensored-Omni-Quantized",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "BENCHMARK.md"
+      },
+      {
+        "rfilename": "BENCHMARK_METHOD.md"
+      },
+      {
+        "rfilename": "ComfyUI_workflows/Qwen-Image-2.1-Uncensored-Omni-35step-i2i-example.json"
+      },
+      {
+        "rfilename": "ComfyUI_workflows/Qwen-Image-2.1-Uncensored-Omni-35step-t2i-example.json"
+      },
+      {
+        "rfilename": "ComfyUI_workflows/Qwen-Image-2.1-Uncensored-Omni-Turbo-8step-i2i-example.json"
+      },
+      {
+        "rfilename": "ComfyUI_workflows/Qwen-Image-2.1-Uncensored-Omni-Turbo-8step-t2i-example.json"
+      },
+      {
+        "rfilename": "ComfyUI_workflows/woman.png"
+      },
+      {
+        "rfilename": "LEADERBOARD.md"
+      },
+      {
+        "rfilename": "LICENSE"
+      },
+      {
+        "rfilename": "Notice"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "SHA256SUMS"
+      },
+      {
+        "rfilename": "chatrlabs-omni-turbo-4step-fp32.safetensors"
+      },
+      {
+        "rfilename": "qwen-image-2.1-step90000-BF16.gguf"
+      },
+      {
+        "rfilename": "qwen-image-2.1-step90000-BF16/config.json"
+      },
+      {
+        "rfilename": "qwen-image-2.1-step90000-BF16/diffusion_pytorch_model.safetensors"
+      },
+      {
+        "rfilename": "qwen-image-2.1-step90000-FP8-comfy.safetensors"
+      },
+      {
+        "rfilename": "qwen-image-2.1-step90000-FP8-torchao/config.json"
+      },
+      {
+        "rfilename": "qwen-image-2.1-step90000-FP8-torchao/diffusion_pytorch_model.safetensors"
+      },
+      {
+        "rfilename": "qwen-image-2.1-step90000-INT8-ConvRot-comfy.safetensors"
+      },
+      {
+        "rfilename": "qwen-image-2.1-step90000-INT8-bnb/config.json"
+      },
+      {
+        "rfilename": "qwen-image-2.1-step90000-INT8-bnb/diffusion_pytorch_model.safetensors"
+      },
+      {
+        "rfilename": "qwen-image-2.1-step90000-NF4-bnb/config.json"
+      },
+      {
+        "rfilename": "qwen-image-2.1-step90000-NF4-bnb/diffusion_pytorch_model.safetensors"
+      },
+      {
+        "rfilename": "qwen-image-2.1-step90000-NVFP4-comfy.safetensors"
+      },
+      {
+        "rfilename": "qwen-image-2.1-step90000-Q4_0.gguf"
+      },
+      {
+        "rfilename": "qwen-image-2.1-step90000-Q4_K_M.gguf"
+      },
+      {
+        "rfilename": "qwen-image-2.1-step90000-Q5_K_M.gguf"
+      },
+      {
+        "rfilename": "qwen-image-2.1-step90000-Q6_K.gguf"
+      },
+      {
+        "rfilename": "qwen-image-2.1-step90000-Q8_0.gguf"
+      }
+    ]
+  },
+  {
+    "_id": "6b170121267b797d50c3b08e",
+    "id": "ukisai/Swift-Qwen4-35B-A3B",
+    "author": "ukisai",
+    "gated": false,
+    "lastModified": "2026-12-11T19:23:10.000Z",
+    "likes": 117,
+    "trendingScore": 111,
+    "private": false,
+    "sha": "b4be5d497ee6c2ac6312aa32f88fdfead364422e",
+    "downloads": 0,
+    "tags": [
+      "transformers",
+      "safetensors",
+      "qwen4_moe",
+      "image-text-to-text",
+      "qwen4",
+      "moe",
+      "reasoning",
+      "efficient-thinking",
+      "token-efficient",
+      "post-training",
+      "agentic",
+      "terminal-bench",
+      "arxiv:2608.07935",
+      "arxiv:2611.11901",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:finetune:Qwen/Qwen4-35B-A3B",
+      "license:apache-2.0",
+      "endpoints_compatible",
+      "region:us"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "library_name": "transformers",
+    "createdAt": "2026-12-07T18:55:29.000Z",
+    "modelId": "ukisai/Swift-Qwen4-35B-A3B",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "LICENSE"
+      },
+      {
+        "rfilename": "README-tokenizer.md"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "config.json"
+      },
+      {
+        "rfilename": "configuration.json"
+      },
+      {
+        "rfilename": "encoding_qwen4.py"
+      },
+      {
+        "rfilename": "generation_config.json"
+      },
+      {
+        "rfilename": "model-00001-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00002-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00003-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00004-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00005-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00006-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00007-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00008-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00009-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00010-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00011-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00011-weights.safetensors"
+      },
+      {
+        "rfilename": "model-00012-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00013-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00014-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00015-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00016-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00017-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00018-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00019-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00020-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00021-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00022-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00023-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00024-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00025-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00026-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00027-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00028-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00029-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00030-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00031-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00032-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model-00033-of-00033.safetensors"
+      },
+      {
+        "rfilename": "model.safetensors.index.json"
+      },
+      {
+        "rfilename": "preprocessor_config.json"
+      },
+      {
+        "rfilename": "processing_qwen4.py"
+      },
+      {
+        "rfilename": "processor_config.json"
+      },
+      {
+        "rfilename": "qwen4_detector.py"
+      },
+      {
+        "rfilename": "swift-qwen4-demo-7x.mp4"
+      },
+      {
+        "rfilename": "tiktoken.model"
+      },
+      {
+        "rfilename": "tokenization_qwen4.py"
+      },
+      {
+        "rfilename": "tokenizer-compat/chat_template.jinja"
+      },
+      {
+        "rfilename": "tokenizer-compat/merges.txt"
+      },
+      {
+        "rfilename": "tokenizer-compat/tokenizer.json"
+      },
+      {
+        "rfilename": "tokenizer-compat/tokenizer_config.json"
+      },
+      {
+        "rfilename": "tokenizer-compat/vocab.json"
+      },
+      {
+        "rfilename": "tokenizer_config.json"
+      },
+      {
+        "rfilename": "ukisai-banner.png"
+      },
+      {
+        "rfilename": "video_preprocessor_config.json"
+      }
+    ]
+  },
+  {
+    "_id": "6b190badfc0f2fc1ec19bcb8",
+    "id": "huihui-ai/Huihui-Qwen4-35B-A3B-abliterated-GGUF",
+    "author": "huihui-ai",
+    "gated": false,
+    "lastModified": "2026-12-10T16:53:46.000Z",
+    "likes": 201,
+    "trendingScore": 107.8,
+    "private": false,
+    "sha": "c80969426b9e0715ff2a35c19eed74fa55d7b6e5",
+    "downloads": 97727,
+    "tags": [
+      "transformers",
+      "gguf",
+      "abliterated",
+      "uncensored",
+      "huihui",
+      "unsloth",
+      "qwen",
+      "qwen4_moe",
+      "image-text-to-text",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:quantized:Qwen/Qwen4-35B-A3B",
+      "license:apache-2.0",
+      "endpoints_compatible",
+      "region:us",
+      "conversational"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "library_name": "transformers",
+    "createdAt": "2026-12-09T08:05:01.000Z",
+    "modelId": "huihui-ai/Huihui-Qwen4-35B-A3B-abliterated-GGUF",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "LICENSE"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "unsloth/BF16/Qwen4-35B-A3B-BF16-00001-of-00003.gguf"
+      },
+      {
+        "rfilename": "unsloth/BF16/Qwen4-35B-A3B-BF16-00002-of-00003.gguf"
+      },
+      {
+        "rfilename": "unsloth/BF16/Qwen4-35B-A3B-BF16-00003-of-00003.gguf"
+      },
+      {
+        "rfilename": "unsloth/Q8_0/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/Q8_0/Qwen4-35B-A3B-Q8_0-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ1_M/Qwen4-35B-A3B-UD-IQ1_M-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ1_M/Qwen4-35B-A3B-UD-IQ1_M-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ2_M/Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ2_M/Qwen4-35B-A3B-UD-IQ2_M-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ2_S/Qwen4-35B-A3B-UD-IQ2_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ2_S/Qwen4-35B-A3B-UD-IQ2_S-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ2_XS/Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ2_XS/Qwen4-35B-A3B-UD-IQ2_XS-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ3_S/Qwen4-35B-A3B-UD-IQ3_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ3_S/Qwen4-35B-A3B-UD-IQ3_S-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ4_NL/Qwen4-35B-A3B-UD-IQ4_NL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ4_NL/Qwen4-35B-A3B-UD-IQ4_NL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q2_K_XL/Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q2_K_XL/Qwen4-35B-A3B-UD-Q2_K_XL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q4_K_S/Qwen4-35B-A3B-UD-Q4_K_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q4_K_S/Qwen4-35B-A3B-UD-Q4_K_S-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q5_K_M/Qwen4-35B-A3B-UD-Q5_K_M-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q5_K_M/Qwen4-35B-A3B-UD-Q5_K_M-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q5_K_S/Qwen4-35B-A3B-UD-Q5_K_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q5_K_S/Qwen4-35B-A3B-UD-Q5_K_S-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q5_K_XL/Qwen4-35B-A3B-UD-Q5_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q5_K_XL/Qwen4-35B-A3B-UD-Q5_K_XL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q6_K/Qwen4-35B-A3B-UD-Q6_K-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q6_K/Qwen4-35B-A3B-UD-Q6_K-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q8_K_XL/Qwen4-35B-A3B-UD-Q8_K_XL-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/UD-Q8_K_XL/Qwen4-35B-A3B-UD-Q8_K_XL-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "unsloth/mmproj-BF16.gguf"
+      }
+    ]
+  },
+  {
+    "_id": "6b12468508660880116bda32",
+    "id": "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF",
+    "author": "OpenUncensored",
+    "gated": false,
+    "lastModified": "2026-12-04T05:33:16.000Z",
+    "likes": 523,
+    "trendingScore": 105.69999999999999,
+    "private": false,
+    "sha": "81a0b3d826fcfb27cdc3a04ee91df94218a451d7",
+    "downloads": 5452106,
+    "tags": [
+      "gguf",
+      "uncensored",
+      "abliterated",
+      "qwen4",
+      "moe",
+      "llama.cpp",
+      "image-text-to-text",
+      "en",
+      "base_model:OpenUncensored/Qwen4-35B-A3B-Uncensored",
+      "base_model:quantized:OpenUncensored/Qwen4-35B-A3B-Uncensored",
+      "license:apache-2.0",
+      "endpoints_compatible",
+      "region:us",
+      "imatrix",
+      "conversational"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "createdAt": "2026-12-04T04:50:13.000Z",
+    "modelId": "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-Q6_K.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Uncensored-Q8_0.gguf"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf"
+      },
+      {
+        "rfilename": "mtp-Qwen4-35B-A3B-Uncensored-BF16.gguf"
+      },
+      {
+        "rfilename": "mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf"
+      },
+      {
+        "rfilename": "mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf"
+      }
+    ]
+  },
+  {
+    "_id": "6b13b59063edf4f3aaa4bd39",
+    "id": "shinmegamiboson/Qwen4-35B-A3B-LookAtMyQuant-14.7GB",
+    "author": "shinmegamiboson",
+    "gated": false,
+    "lastModified": "2026-12-05T15:13:56.000Z",
+    "likes": 165,
+    "trendingScore": 101,
+    "private": false,
+    "sha": "db52dc24903bf37cbaa30fa53a3b0777fae4cc90",
+    "downloads": 48274,
+    "tags": [
+      "trellis",
+      "qwen4_moe",
+      "lookatmyquant",
+      "quantization",
+      "moe",
+      "mlx",
+      "cuda",
+      "text-generation",
+      "conversational",
+      "en",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:quantized:Qwen/Qwen4-35B-A3B",
+      "region:us"
+    ],
+    "pipeline_tag": "text-generation",
+    "library_name": "trellis",
+    "createdAt": "2026-12-05T06:56:16.000Z",
+    "modelId": "shinmegamiboson/Qwen4-35B-A3B-LookAtMyQuant-14.7GB",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "chat_template.jinja"
+      },
+      {
+        "rfilename": "config.json"
+      },
+      {
+        "rfilename": "embed_meta.json"
+      },
+      {
+        "rfilename": "embed_packed.safetensors"
+      },
+      {
+        "rfilename": "generation_config.json"
+      },
+      {
+        "rfilename": "head_meta.json"
+      },
+      {
+        "rfilename": "head_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_00_meta.json"
+      },
+      {
+        "rfilename": "layer_00_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_01_meta.json"
+      },
+      {
+        "rfilename": "layer_01_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_02_meta.json"
+      },
+      {
+        "rfilename": "layer_02_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_03_meta.json"
+      },
+      {
+        "rfilename": "layer_03_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_04_meta.json"
+      },
+      {
+        "rfilename": "layer_04_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_05_meta.json"
+      },
+      {
+        "rfilename": "layer_05_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_06_meta.json"
+      },
+      {
+        "rfilename": "layer_06_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_07_meta.json"
+      },
+      {
+        "rfilename": "layer_07_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_08_meta.json"
+      },
+      {
+        "rfilename": "layer_08_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_09_meta.json"
+      },
+      {
+        "rfilename": "layer_09_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_10_meta.json"
+      },
+      {
+        "rfilename": "layer_10_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_11_meta.json"
+      },
+      {
+        "rfilename": "layer_11_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_12_meta.json"
+      },
+      {
+        "rfilename": "layer_12_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_13_meta.json"
+      },
+      {
+        "rfilename": "layer_13_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_14_meta.json"
+      },
+      {
+        "rfilename": "layer_14_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_15_meta.json"
+      },
+      {
+        "rfilename": "layer_15_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_16_meta.json"
+      },
+      {
+        "rfilename": "layer_16_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_17_meta.json"
+      },
+      {
+        "rfilename": "layer_17_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_18_meta.json"
+      },
+      {
+        "rfilename": "layer_18_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_19_meta.json"
+      },
+      {
+        "rfilename": "layer_19_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_20_meta.json"
+      },
+      {
+        "rfilename": "layer_20_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_21_meta.json"
+      },
+      {
+        "rfilename": "layer_21_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_22_meta.json"
+      },
+      {
+        "rfilename": "layer_22_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_23_meta.json"
+      },
+      {
+        "rfilename": "layer_23_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_24_meta.json"
+      },
+      {
+        "rfilename": "layer_24_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_25_meta.json"
+      },
+      {
+        "rfilename": "layer_25_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_26_meta.json"
+      },
+      {
+        "rfilename": "layer_26_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_27_meta.json"
+      },
+      {
+        "rfilename": "layer_27_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_28_meta.json"
+      },
+      {
+        "rfilename": "layer_28_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_29_meta.json"
+      },
+      {
+        "rfilename": "layer_29_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_30_meta.json"
+      },
+      {
+        "rfilename": "layer_30_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_31_meta.json"
+      },
+      {
+        "rfilename": "layer_31_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_32_meta.json"
+      },
+      {
+        "rfilename": "layer_32_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_33_meta.json"
+      },
+      {
+        "rfilename": "layer_33_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_34_meta.json"
+      },
+      {
+        "rfilename": "layer_34_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_35_meta.json"
+      },
+      {
+        "rfilename": "layer_35_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_36_meta.json"
+      },
+      {
+        "rfilename": "layer_36_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_37_meta.json"
+      },
+      {
+        "rfilename": "layer_37_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_38_meta.json"
+      },
+      {
+        "rfilename": "layer_38_packed.safetensors"
+      },
+      {
+        "rfilename": "layer_39_meta.json"
+      },
+      {
+        "rfilename": "layer_39_packed.safetensors"
+      },
+      {
+        "rfilename": "luts.safetensors"
+      },
+      {
+        "rfilename": "manifest.json"
+      },
+      {
+        "rfilename": "merges.txt"
+      },
+      {
+        "rfilename": "ple_ngram.bin"
+      },
+      {
+        "rfilename": "ple_ngram_index.bin"
+      },
+      {
+        "rfilename": "ple_ngram_meta.json"
+      },
+      {
+        "rfilename": "ple_ngram_meta.safetensors"
+      },
+      {
+        "rfilename": "steering.safetensors"
+      },
+      {
+        "rfilename": "tokenizer.json"
+      },
+      {
+        "rfilename": "tokenizer_config.json"
+      },
+      {
+        "rfilename": "vocab.json"
+      }
+    ]
+  },
+  {
+    "_id": "6af5f4b57fd155034d7c3cb2",
+    "id": "mradermacher/DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic-GGUF",
+    "author": "mradermacher",
+    "gated": false,
+    "lastModified": "2026-11-18T19:18:33.000Z",
+    "likes": 335,
+    "trendingScore": 100.1,
+    "private": false,
+    "sha": "8b9d295420a253e789ab41c3f6099d06a0a492be",
+    "downloads": 400643,
+    "tags": [
+      "transformers",
+      "gguf",
+      "text-generation-inference",
+      "unsloth",
+      "qwen3_5",
+      "reasoning",
+      "distillation",
+      "deepseek",
+      "sft",
+      "mtp",
+      "math",
+      "stem",
+      "heretic",
+      "uncensored",
+      "decensored",
+      "abliterated",
+      "en",
+      "zh",
+      "ko",
+      "ja",
+      "es",
+      "ru",
+      "base_model:xtools-at/DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic",
+      "base_model:quantized:xtools-at/DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic",
+      "license:apache-2.0",
+      "endpoints_compatible",
+      "region:us",
+      "conversational"
+    ],
+    "library_name": "transformers",
+    "createdAt": "2026-11-12T17:17:41.000Z",
+    "modelId": "mradermacher/DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic-GGUF",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.IQ4_XS.gguf"
+      },
+      {
+        "rfilename": "DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.Q2_K.gguf"
+      },
+      {
+        "rfilename": "DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.Q3_K_L.gguf"
+      },
+      {
+        "rfilename": "DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.Q3_K_M.gguf"
+      },
+      {
+        "rfilename": "DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.Q3_K_S.gguf"
+      },
+      {
+        "rfilename": "DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.Q4_K_M.gguf"
+      },
+      {
+        "rfilename": "DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.Q4_K_S.gguf"
+      },
+      {
+        "rfilename": "DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.Q5_K_M.gguf"
+      },
+      {
+        "rfilename": "DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.Q5_K_S.gguf"
+      },
+      {
+        "rfilename": "DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.Q6_K.gguf"
+      },
+      {
+        "rfilename": "DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.Q8_0.gguf"
+      },
+      {
+        "rfilename": "DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.f16.gguf"
+      },
+      {
+        "rfilename": "DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.mmproj-Q8_0.gguf"
+      },
+      {
+        "rfilename": "DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.mmproj-f16.gguf"
+      },
+      {
+        "rfilename": "README.md"
+      }
+    ]
+  },
+  {
+    "_id": "6b1537c9ba6da0bcc8e90656",
+    "id": "alesha-pro/Qwen4-35B-A3B-GSQ-RCO-Uncensored-GGUF",
+    "author": "alesha-pro",
+    "gated": false,
+    "lastModified": "2026-12-07T19:00:28.000Z",
+    "likes": 343,
+    "trendingScore": 100.1,
+    "private": false,
+    "sha": "59f77ab10d7e4ff89294806b0c9d2ca3ab705487",
+    "downloads": 197341,
+    "tags": [
+      "gguf",
+      "qwen4",
+      "gsq-rco",
+      "control-vector",
+      "abliteration",
+      "uncensored",
+      "dflash2",
+      "strata",
+      "moe",
+      "text-generation",
+      "arxiv:2604.18556",
+      "arxiv:2605.00649",
+      "base_model:ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+      "base_model:quantized:ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+      "license:apache-2.0",
+      "region:us"
+    ],
+    "pipeline_tag": "text-generation",
+    "library_name": "gguf",
+    "createdAt": "2026-12-06T10:24:09.000Z",
+    "modelId": "alesha-pro/Qwen4-35B-A3B-GSQ-RCO-Uncensored-GGUF",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "benchmarks.png"
+      },
+      {
+        "rfilename": "configs/strata-qwen4-gsq-iq3s-1x3090-uncensored.json"
+      },
+      {
+        "rfilename": "configs/strata-qwen4-gsq-iq3xxs-1x3090-uncensored.json"
+      },
+      {
+        "rfilename": "configs/strata-qwen4-gsq-iq3xxs-batch-uncensored.json"
+      },
+      {
+        "rfilename": "dflash2-q4_0-sel4.pack"
+      },
+      {
+        "rfilename": "dir-NHT-gs.npz"
+      },
+      {
+        "rfilename": "expert-profile-40x256.bin"
+      },
+      {
+        "rfilename": "hero.png"
+      },
+      {
+        "rfilename": "mmproj-F16.gguf"
+      },
+      {
+        "rfilename": "ngram/Qwen4-35B-A3B-ngram-IQ4_NL.gguf"
+      },
+      {
+        "rfilename": "qwen4-35b-a3b-cvec-nht.gguf"
+      }
+    ]
+  },
+  {
+    "_id": "6b1221169a979fd6ef7b266d",
+    "id": "mlx-community/Qwen4-35B-A3B-oQ4e-mtp",
+    "author": "mlx-community",
+    "gated": false,
+    "lastModified": "2026-12-07T13:53:38.000Z",
+    "likes": 458,
+    "trendingScore": 99,
+    "private": false,
+    "sha": "b2ba2a33a33b9885ec2795ad418bcf54735499d1",
+    "downloads": 103303,
+    "tags": [
+      "mlx",
+      "safetensors",
+      "qwen4_moe",
+      "oq",
+      "quantized",
+      "mtp",
+      "image-text-to-text",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:quantized:Qwen/Qwen4-35B-A3B",
+      "license:apache-2.0",
+      "4-bit",
+      "region:us"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "library_name": "mlx",
+    "createdAt": "2026-12-04T02:10:30.000Z",
+    "modelId": "mlx-community/Qwen4-35B-A3B-oQ4e-mtp",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "config.json"
+      },
+      {
+        "rfilename": "encoding_qwen4.py"
+      },
+      {
+        "rfilename": "generation_config.json"
+      },
+      {
+        "rfilename": "model-00001-of-00007.safetensors"
+      },
+      {
+        "rfilename": "model-00002-of-00007.safetensors"
+      },
+      {
+        "rfilename": "model-00003-of-00007.safetensors"
+      },
+      {
+        "rfilename": "model-00004-of-00007.safetensors"
+      },
+      {
+        "rfilename": "model-00005-of-00007.safetensors"
+      },
+      {
+        "rfilename": "model-00006-of-00007.safetensors"
+      },
+      {
+        "rfilename": "model-00007-of-00007.safetensors"
+      },
+      {
+        "rfilename": "model.safetensors.index.json"
+      },
+      {
+        "rfilename": "oq_imatrix_report.json"
+      },
+      {
+        "rfilename": "preprocessor_config.json"
+      },
+      {
+        "rfilename": "processing_qwen4.py"
+      },
+      {
+        "rfilename": "processor_config.json"
+      },
+      {
+        "rfilename": "qwen4_detector.py"
+      },
+      {
+        "rfilename": "tiktoken.model"
+      },
+      {
+        "rfilename": "tokenization_qwen4.py"
+      },
+      {
+        "rfilename": "tokenizer_config.json"
+      },
+      {
+        "rfilename": "video_preprocessor_config.json"
+      }
+    ]
+  },
+  {
+    "_id": "6b198c4f12b8b7707e260b2f",
+    "id": "oracomputing/Qwen4-35B-A3B-Ora-GGUF",
+    "author": "oracomputing",
+    "gated": false,
+    "lastModified": "2026-12-09T17:24:06.000Z",
+    "likes": 164,
+    "trendingScore": 97,
+    "private": false,
+    "sha": "9ec7eff2ded6ad0ed4b62ed43c0de63f1065e07b",
+    "downloads": 17761,
+    "tags": [
+      "gguf",
+      "llama.cpp",
+      "quantized",
+      "moe",
+      "reasoning",
+      "tool-use",
+      "image-text-to-text",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:quantized:Qwen/Qwen4-35B-A3B",
+      "license:apache-2.0",
+      "endpoints_compatible",
+      "region:us",
+      "imatrix",
+      "conversational"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "library_name": "gguf",
+    "createdAt": "2026-12-09T17:13:51.000Z",
+    "modelId": "oracomputing/Qwen4-35B-A3B-Ora-GGUF",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "LICENSE"
+      },
+      {
+        "rfilename": "NOTICE"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Ora-2.6bpw-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Ora-2.6bpw-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Ora-3.5bpw-00001-of-00002.gguf"
+      },
+      {
+        "rfilename": "Qwen4-35B-A3B-Ora-3.5bpw-00002-of-00002.gguf"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "assets/benchmark_scores_and_delta.png"
+      },
+      {
+        "rfilename": "assets/mtp-tradeoff.svg"
+      },
+      {
+        "rfilename": "assets/ora-logo-extended-white.svg"
+      },
+      {
+        "rfilename": "mmproj-Qwen4-35B-A3B-BF16.gguf"
+      }
+    ]
+  },
+  {
+    "_id": "6b11d62fccc3e0652d0abea0",
+    "id": "RadixArk/Qwen4-35B-A3B-Dflash2",
+    "author": "RadixArk",
+    "gated": false,
+    "lastModified": "2026-12-07T14:26:09.000Z",
+    "likes": 323,
+    "trendingScore": 91,
+    "private": false,
+    "sha": "162f0a55c9d0649a91eaf7d4514df15f6c5c95c8",
+    "downloads": 164343,
+    "tags": [
+      "sglang",
+      "safetensors",
+      "qwen3",
+      "speculative-decoding",
+      "dflash2",
+      "qwen4",
+      "text-generation",
+      "base_model:Qwen/Qwen4-35B-A3B",
+      "base_model:adapter:Qwen/Qwen4-35B-A3B",
+      "license:apache-2.0",
+      "region:us"
+    ],
+    "pipeline_tag": "text-generation",
+    "library_name": "sglang",
+    "createdAt": "2026-12-03T20:50:55.000Z",
+    "modelId": "RadixArk/Qwen4-35B-A3B-Dflash2",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "LICENSE"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "config.json"
+      },
+      {
+        "rfilename": "model.safetensors"
+      }
+    ]
+  },
+  {
+    "_id": "6a72f2e302294c7d32dd278e",
+    "id": "Qwen/Qwen3.8-27B",
+    "author": "Qwen",
+    "gated": false,
+    "lastModified": "2026-11-07T04:42:17.000Z",
+    "likes": 21394,
+    "trendingScore": 76,
+    "private": false,
+    "sha": "37561816e66b5b9153b1b64c10968c18c1e6f4a0",
+    "downloads": 4163194,
+    "tags": [
+      "transformers",
+      "safetensors",
+      "qwen3_5",
+      "image-text-to-text",
+      "conversational",
+      "license:apache-2.0",
+      "eval-results",
+      "endpoints_compatible",
+      "deploy:azure",
+      "deploy:sagemaker",
+      "region:us"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "library_name": "transformers",
+    "createdAt": "2026-08-05T08:22:59.000Z",
+    "modelId": "Qwen/Qwen3.8-27B",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "LICENSE"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "chat_template.jinja"
+      },
+      {
+        "rfilename": "config.json"
+      },
+      {
+        "rfilename": "crc32.txt"
+      },
+      {
+        "rfilename": "generation_config.json"
+      },
+      {
+        "rfilename": "merges.txt"
+      },
+      {
+        "rfilename": "model-00001-of-00018.safetensors"
+      },
+      {
+        "rfilename": "model-00002-of-00018.safetensors"
+      },
+      {
+        "rfilename": "model-00003-of-00018.safetensors"
+      },
+      {
+        "rfilename": "model-00004-of-00018.safetensors"
+      },
+      {
+        "rfilename": "model-00005-of-00018.safetensors"
+      },
+      {
+        "rfilename": "model-00006-of-00018.safetensors"
+      },
+      {
+        "rfilename": "model-00007-of-00018.safetensors"
+      },
+      {
+        "rfilename": "model-00008-of-00018.safetensors"
+      },
+      {
+        "rfilename": "model-00009-of-00018.safetensors"
+      },
+      {
+        "rfilename": "model-00010-of-00018.safetensors"
+      },
+      {
+        "rfilename": "model-00011-of-00018.safetensors"
+      },
+      {
+        "rfilename": "model-00012-of-00018.safetensors"
+      },
+      {
+        "rfilename": "model-00013-of-00018.safetensors"
+      },
+      {
+        "rfilename": "model-00014-of-00018.safetensors"
+      },
+      {
+        "rfilename": "model-00015-of-00018.safetensors"
+      },
+      {
+        "rfilename": "model-00016-of-00018.safetensors"
+      },
+      {
+        "rfilename": "model-00017-of-00018.safetensors"
+      },
+      {
+        "rfilename": "model-00018-of-00018.safetensors"
+      },
+      {
+        "rfilename": "model.safetensors.index.json"
+      },
+      {
+        "rfilename": "preprocessor_config.json"
+      },
+      {
+        "rfilename": "tokenizer.json"
+      },
+      {
+        "rfilename": "tokenizer_config.json"
+      },
+      {
+        "rfilename": "video_preprocessor_config.json"
+      },
+      {
+        "rfilename": "vocab.json"
+      }
+    ]
+  },
+  {
+    "_id": "6a8bffdb39eb84b2b2755a6e",
+    "id": "Qwen/Qwen3.8-Flash-Next",
+    "author": "Qwen",
+    "gated": false,
+    "lastModified": "2026-11-07T04:42:40.000Z",
+    "likes": 7348,
+    "trendingScore": 72,
+    "private": false,
+    "sha": "812d96e10a0dd82b69d749e68693698cf6c36daa",
+    "downloads": 543515,
+    "tags": [
+      "transformers",
+      "safetensors",
+      "qwen4_exp",
+      "image-text-to-text",
+      "conversational",
+      "license:other",
+      "eval-results",
+      "endpoints_compatible",
+      "region:us"
+    ],
+    "pipeline_tag": "image-text-to-text",
+    "library_name": "transformers",
+    "createdAt": "2026-08-24T08:24:59.000Z",
+    "modelId": "Qwen/Qwen3.8-Flash-Next",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "LICENSE"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "chat_template.jinja"
+      },
+      {
+        "rfilename": "config.json"
+      },
+      {
+        "rfilename": "generation_config.json"
+      },
+      {
+        "rfilename": "merges.txt"
+      },
+      {
+        "rfilename": "model-00001-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00002-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00003-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00004-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00005-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00006-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00007-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00008-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00009-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00010-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00011-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00012-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00013-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00014-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00015-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00016-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00017-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00018-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00019-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00020-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00021-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00022-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00023-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00024-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00025-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00026-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00027-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00028-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00029-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00030-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00031-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00032-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00033-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00034-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00035-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00036-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00037-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00038-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00039-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00040-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00041-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00042-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00043-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00044-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00045-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00046-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00047-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00048-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00049-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00050-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00051-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00052-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00053-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00054-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00055-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00056-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00057-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00058-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00059-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00060-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00061-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00062-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00063-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00064-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00065-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00066-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00067-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00068-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00069-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00070-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00071-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00072-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00073-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00074-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00075-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00076-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00077-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00078-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00079-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00080-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00081-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00082-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00083-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00084-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00085-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00086-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00087-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00088-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00089-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00090-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00091-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00092-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00093-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00094-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00095-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00096-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00097-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00098-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00099-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00100-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00101-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00102-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00103-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00104-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00105-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00106-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00107-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00108-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00109-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00110-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00111-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00112-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00113-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00114-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00115-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00116-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00117-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00118-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00119-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00120-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00121-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00122-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00123-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00124-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00125-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00126-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00127-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00128-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00129-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00130-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model-00131-of-00131.safetensors"
+      },
+      {
+        "rfilename": "model.safetensors.index.json"
+      },
+      {
+        "rfilename": "preprocessor_config.json"
+      },
+      {
+        "rfilename": "tokenizer.json"
+      },
+      {
+        "rfilename": "tokenizer_config.json"
+      },
+      {
+        "rfilename": "video_preprocessor_config.json"
+      },
+      {
+        "rfilename": "vocab.json"
+      }
+    ]
+  }
+]

@@ -4,7 +4,8 @@ import { Boxes, Check, CircleAlert, CircleCheck, Copy, Eye, EyeOff, LoaderCircle
 import { providers } from 'ofm-provider-list'
 import { Badge, Button, Input } from './components/ui'
 import { t, numLocale, providerText } from './i18n.mjs'
-import { filterModels } from './models-data.mjs'
+import { formatNumber, formatCompact } from './format.mjs'
+import { filterModels, testModelIdFor } from './models-data.mjs'
 import { visibilityCopy } from './visibility-data.mjs'
 import type { Host, Model, ModelTestResult, ServiceSettings, Summary, VisibilityLane, VisibilityPolicy } from './types'
 import './models.css'
@@ -19,9 +20,9 @@ const channelName = (id: string) => {
   const provider = providers.find(row => row.id === id)
   return provider ? providerText(provider, 'name') : id
 }
-const number = (value: number) => new Intl.NumberFormat(numLocale()).format(value)
+const number = (value: number) => formatNumber(value, numLocale())
 const capacity = (value?: number) => value && Number.isFinite(value) && value > 0
-  ? value >= 1000 ? `${Number((value / 1000).toFixed(1))}K` : number(value) : t('mdl.unknown')
+  ? formatCompact(value, numLocale(), { maxUnit: 'K' }) : t('mdl.unknown')
 const VISIBILITY_LANES: VisibilityLane[] = ['free', 'kilo', 'eac', 'aggregate', 'subscription', 'combo', 'account', 'extension']
 const emptyPolicy: VisibilityPolicy = { mode: 'blocklist', hiddenLanes: [], visibleIds: [] }
 const initialFilters = { search: '', channel: 'all', capability: 'all', availability: 'all', access: 'all' }
@@ -43,6 +44,16 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
   const pending = useRef<AbortController | undefined>(undefined)
   const activeRef = useRef(active)
   activeRef.current = active
+  const hasEac = summary.eacAuth?.available === true && summary.catalog.some(model => model.channel === 'eac')
+  useEffect(() => {
+    if (!active || !hasEac) return
+    const checkEac = () => {
+      if (!document.hidden) void host.request('/eac/status', undefined, 20_000).then(() => host.refresh()).catch(() => {})
+    }
+    checkEac()
+    const timer = window.setInterval(checkEac, 60_000)
+    return () => window.clearInterval(timer)
+  }, [active, hasEac, host])
   const models = useMemo<Model[]>(() => filterModels(summary.catalog, filters), [summary.catalog, filters])
   const policy = summary.settings.visibilityPolicy ?? emptyPolicy
   const laneRows = useMemo(() => Object.fromEntries(VISIBILITY_LANES.map(lane => [
@@ -56,7 +67,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
   const visibleCount = summary.catalog.filter(model => model.routable).length
   const channels = useMemo(() => [...new Set(['anonymous', 'kilo', 'eac', ...summary.catalog.map(model => model.channel), filters.channel])]
     .filter(id => id !== 'all'), [summary.catalog, filters.channel])
-  const focusedIndex = focusedId ? models.findIndex(model => model.id === focusedId) : -1
+  const focusedIndex = focusedId ? models.findIndex(model => testModelIdFor(model) === focusedId) : -1
   const rangeExtractor = useCallback((range: Range) => {
     const visible = defaultRangeExtractor(range)
     return focusedIndex >= 0 ? [...new Set([...visible, focusedIndex])].sort((a, b) => a - b) : visible
@@ -64,7 +75,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
   const virtual = useVirtualizer({
     count: models.length, getScrollElement: () => scrollRef.current,
     estimateSize: () => 112, overscan: 5, enabled: active,
-    getItemKey: index => models[index].id, rangeExtractor,
+    getItemKey: index => testModelIdFor(models[index]), rangeExtractor,
   })
   const changeFilters = (patch: Partial<typeof initialFilters>) => {
     // 使用原生滚动归零，避免动态测量时平滑滚动的目标高度变化。
@@ -97,7 +108,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
     const isCurrent = () => pending.current === controller && !controller.signal.aborted && activeRef.current
     try {
       if (kind === 'test' && model) {
-        const result = await host.testModel(model.id, controller.signal)
+        const result = await host.testModel(testModelIdFor(model), controller.signal)
         if (!isCurrent()) return
         setTest({ model, state: 'success', result })
         try {
@@ -132,7 +143,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
   const copyModelId = (model: Model) => {
     void host.copy(model.id).then(() => {
       if (activeRef.current) {
-        setCopied(model.id)
+        setCopied(testModelIdFor(model))
         setTimeout(() => { if (activeRef.current) setCopied(undefined) }, 1800)
       }
     }).catch(host.error)
@@ -358,10 +369,15 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
         <div className="model-virtual-content" style={{ height: virtual.getTotalSize() }}>
           {virtual.getVirtualItems().map(item => {
             const model = models[item.index]
-            const state = model.availabilitySource === 'listing' ? 'listed' : model.availability ?? 'unknown'
-            const manual = model.availabilitySource === 'manual'
+            const rowId = testModelIdFor(model)
+            const testing = operation === 'test' && test !== undefined && testModelIdFor(test.model) === rowId
+            const eacRegionUnavailable = model.channel === 'eac' && summary.eacAuth?.regionUnavailable === true
+            const state = eacRegionUnavailable ? 'region-blocked'
+              : model.availabilitySource === 'listing' ? 'listed' : model.availability ?? 'unknown'
+            const manual = !eacRegionUnavailable && model.availabilitySource === 'manual'
             const failed = manual && state === 'unknown'
-            const availabilityName = failed ? t('mdl.status.manualFailed') : manual && state === 'available' ? t('mdl.status.manualOk') : availabilityNames[state] ?? t('mdl.status.unknownState')
+            const availabilityName = eacRegionUnavailable ? t('mdl.status.eacRegionUnavailable')
+              : failed ? t('mdl.status.manualFailed') : manual && state === 'available' ? t('mdl.status.manualOk') : availabilityNames[state] ?? t('mdl.status.unknownState')
             const hiddenForDisplay = model.hiddenByUser || model.hiddenByGroup || model.hiddenByLane || model.hiddenByAllowlist
             const selectedBlocked = knownPolicy.mode === 'allowlist' && model.hiddenByUser === true
               && (model.visibleIds?.some(id => knownPolicy.visibleIds.includes(id)) || knownPolicy.visibleIds.includes(model.id))
@@ -373,7 +389,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
             const disabledReason = !summary.settings.enabled ? t('mdl.pausedReason') : !model.routable && !hiddenForDisplay ? t('mdl.notPublicReason') : operation ? t('mdl.waitReason') : ''
             return <div role="row" aria-rowindex={item.index + 2} key={item.key} data-index={item.index} data-model-id={model.id}
               className="model-table-row" ref={virtual.measureElement} style={{ transform: `translateY(${item.start}px)` }}
-              onFocusCapture={() => setFocusedId(model.id)} onBlurCapture={event => {
+              onFocusCapture={() => setFocusedId(rowId)} onBlurCapture={event => {
                 if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(undefined)
               }}>
               <div role="cell" className="model-identity"><strong>{model.name}</strong><code>{model.id}</code></div>
@@ -381,8 +397,9 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
                 <Badge>{model.vision ? t('mdl.badgeVision') : t('mdl.badgeText')}</Badge>{model.reasoning && <Badge tone="blue">{t('mdl.badgeThinking')}</Badge>}</div></div>
               <div role="cell" className="model-limits"><span title={model.contextWindow ? `${model.contextWindow} Token` : undefined}>{capacity(model.contextWindow)} <small>{t('mdl.context')}</small></span>
                 <span title={model.maxOutput ? `${model.maxOutput} Token` : undefined}>{capacity(model.maxOutput)} <small>{t('mdl.output')}</small></span></div>
-              <div role="cell" className="model-state"><Badge tone={state === 'available' ? 'success' : failed || ['unavailable', 'throttled', 'region-blocked'].includes(state) ? 'warning' : 'neutral'}>
-                {availabilityName}</Badge>
+              <div role="cell" className="model-state">
+                <Badge tone={state === 'available' ? 'success' : failed || ['unavailable', 'throttled', 'region-blocked'].includes(state) ? 'warning' : 'neutral'}
+                  style={eacRegionUnavailable ? { whiteSpace: 'normal' } : undefined}>{availabilityName}</Badge>
                 {manual && state !== 'available' && model.detail && <small title={model.detail}
                   style={{ maxWidth: '100%', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{model.detail}</small>}
                 {!model.routable && <small>{visibilityReason || t('mdl.accessHidden')}</small>}
@@ -402,13 +419,13 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
                     ? <Eye size={16} /> : <EyeOff size={16} />}
                 </Button>}
                 <Button variant="ghost" title={t.format('mdl.copyIdTitle', { id: model.id })} aria-label={t.format('mdl.copyIdAria', { id: model.id })} onClick={() => copyModelId(model)}
-                  className={copied === model.id ? 'md-copy-done' : ''}>
-                  {copied === model.id ? <Check size={16} /> : <Copy size={16} />}
+                  className={copied === rowId ? 'md-copy-done' : ''}>
+                  {copied === rowId ? <Check size={16} /> : <Copy size={16} />}
                 </Button>
                 <Button variant="outline" disabled={!!disabledReason} title={disabledReason || t.format('mdl.testModelTitle', { name: model.name })}
                   aria-label={t.format('mdl.testModelAria', { id: model.id })} onClick={() => { void run('test', model) }}
-                  className={operation === 'test' && test?.model.id === model.id ? 'md-testing' : ''}>
-                  {operation === 'test' && test?.model.id === model.id ? <LoaderCircle size={14} className="spinning" /> : <Play size={14} />}{t('mdl.testButton')}
+                  className={testing ? 'md-testing' : ''}>
+                  {testing ? <LoaderCircle size={14} className="spinning" /> : <Play size={14} />}{t('mdl.testButton')}
                 </Button>
               </div>
             </div>

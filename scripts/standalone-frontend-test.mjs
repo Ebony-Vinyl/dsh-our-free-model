@@ -8,9 +8,11 @@ import { settingsDraft, settingsChanged, syncSettings, validateSettingsDraft } f
 import { verifySettingsHost } from './standalone-settings-host-test.mjs'
 import { verifyModelOperation } from './standalone-model-operation-test.mjs'
 import { verifyChannelFilters } from './standalone-channel-filter-test.mjs'
+import { verifySubscriptionDiscovery } from './standalone-subscription-discovery-test.mjs'
 import { spawnSync } from 'node:child_process'
 
 const web = new URL('../packages/standalone/web/', import.meta.url)
+await verifySubscriptionDiscovery()
 const assets = JSON.parse(fs.readFileSync(new URL('assets.json', web), 'utf8'))
 assert.equal(new Set(assets).size, assets.length)
 assert.ok(assets.includes('app.js') && assets.includes('app.css'))
@@ -69,14 +71,17 @@ assert.ok(!html.includes('settings-'), '设置页面不应在登录首屏预加�
 assert.ok(!html.includes('app.tsx'), '只提供编译后的资源')
 assert.ok(!fs.existsSync(new URL('channels.js', web)), '不同时携带第二份 React 渠道包')
 const app = fs.readFileSync(new URL('app.js', web), 'utf8')
-const channel = assets.find(name => name.startsWith('channels-'))
+// Local Studio has its own models/settings/channels chunks. Identify the
+// entry's actual lazy imports rather than the first matching asset basename.
+const entryChunk = prefix => assets.find(name => name.startsWith(prefix) && app.includes(`import("./${name}")`))
+const channel = entryChunk('channels-')
 assert.ok(channel, '渠道必须是独立分包')
 assert.ok(app.includes(channel) && app.includes('import('), '入口必须动态导入渠道')
-const modelsChunk = assets.find(name => name.startsWith('models-'))
+const modelsChunk = entryChunk('models-')
 assert.ok(modelsChunk && app.includes(modelsChunk), '入口必须按需导入模型页面')
-const usageChunk = assets.find(name => name.startsWith('usage-'))
+const usageChunk = entryChunk('usage-')
 assert.ok(usageChunk && app.includes(usageChunk), '入口必须按需导入用量页面')
-const settingsChunk = assets.find(name => name.startsWith('settings-'))
+const settingsChunk = entryChunk('settings-')
 assert.ok(settingsChunk && app.includes(settingsChunk), '入口必须按需导入服务设置')
 const modelsSource = fs.readFileSync(new URL('../packages/standalone/frontend/models.tsx', import.meta.url), 'utf8')
 const settingsSource = fs.readFileSync(new URL('../packages/standalone/frontend/settings.tsx', import.meta.url), 'utf8')

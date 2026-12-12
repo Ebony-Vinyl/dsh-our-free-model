@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -190,6 +190,138 @@ test('the minimal release matches source behavior for native workers, lazy insta
     const resolved = path.resolve(scratch)
     assert.equal(path.dirname(resolved), path.resolve(os.tmpdir()))
     assert.ok(path.basename(resolved).startsWith('ofm release paths '))
+    fs.rmSync(resolved, { recursive: true, force: true })
+  }
+})
+
+function runIsolatedModule(source, extraArgs = []) {
+  const env = { ...process.env, NODE_PATH: '', NODE_OPTIONS: '' }
+  delete env.NODE_TEST_CONTEXT
+  return spawnSync(process.execPath, [...extraArgs, '--input-type=module', '-e', source], {
+    cwd: os.tmpdir(), env, encoding: 'utf8', windowsHide: true, timeout: 20000, maxBuffer: 1024 * 1024,
+  })
+}
+
+function linkDirectory(target, link) {
+  fs.symlinkSync(path.resolve(target), link, process.platform === 'win32' ? 'junction' : 'dir')
+  assert.ok(fs.lstatSync(link).isSymbolicLink())
+}
+
+test('hard-linked package-manager installs load and verify shipped native bundles (#1029)', () => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-hardlink-install-'))
+  try {
+    const store = path.join(scratch, 'pnpm-store')
+    const installed = path.join(scratch, 'node_modules', 'dsh-our-free-model')
+    for (const relative of releaseFiles) {
+      const source = path.join(store, relative)
+      const target = path.join(installed, relative)
+      fs.mkdirSync(path.dirname(source), { recursive: true })
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.copyFileSync(path.join(root, relative), source)
+      fs.linkSync(source, target)
+    }
+    const consumerLock = path.join(installed, consumerDirectory, 'consumer.lock.json')
+    const bundleActive = path.join(installed, 'vendor/ofm-native/active.json')
+    assert.equal(fs.lstatSync(consumerLock).nlink, 2)
+    assert.equal(fs.lstatSync(bundleActive).nlink, 2)
+
+    const expected = readProductionBundle()
+    const indexUrl = pathToFileURL(path.join(installed, 'index.js')).href
+    const hostUrl = pathToFileURL(path.join(installed, bundleDirectory, 'host.mjs')).href
+    const run = runIsolatedModule(`
+      const entry = await import(${JSON.stringify(indexUrl)});
+      const host = await import(${JSON.stringify(hostUrl)});
+      const bundle = host.readProductionBundle();
+      console.log(JSON.stringify({ name: entry.name, digest: bundle.digest, packages: bundle.packages.length, files: bundle.files }));
+    `)
+    assert.equal(run.status, 0, run.stderr + run.stdout)
+    assert.deepEqual(JSON.parse(run.stdout), {
+      name: 'our-free-model',
+      digest: expected.digest,
+      packages: expected.packages.length,
+      files: expected.files,
+    })
+  } finally {
+    const resolved = path.resolve(scratch)
+    assert.equal(path.dirname(resolved), path.resolve(os.tmpdir()))
+    assert.ok(path.basename(resolved).startsWith('ofm-hardlink-install-'))
+    fs.rmSync(resolved, { recursive: true, force: true })
+  }
+})
+
+test('ancestor symlinks above install root stay usable while symlinks inside verifier or bundle roots stay refused', () => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-ancestor-link-'))
+  try {
+    const realParent = path.join(scratch, 'real-parent')
+    const realInstalled = path.join(realParent, 'dsh-our-free-model')
+    for (const relative of releaseFiles) {
+      const target = path.join(realInstalled, relative)
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.copyFileSync(path.join(root, relative), target)
+    }
+    const linkedParent = path.join(scratch, 'linked-parent')
+    linkDirectory(realParent, linkedParent)
+    const linkedInstalled = path.join(linkedParent, 'dsh-our-free-model')
+
+    const expected = readProductionBundle()
+    const indexUrl = pathToFileURL(path.join(linkedInstalled, 'index.js')).href
+    const hostUrl = pathToFileURL(path.join(linkedInstalled, bundleDirectory, 'host.mjs')).href
+    const linkedBundleRoot = path.join(linkedInstalled, 'vendor/ofm-native')
+    for (const extraArgs of [[], ['--preserve-symlinks', '--preserve-symlinks-main']]) {
+      const run = runIsolatedModule(`
+        const entry = await import(${JSON.stringify(indexUrl)});
+        const host = await import(${JSON.stringify(hostUrl)});
+        const byDefault = host.readProductionBundle();
+        const byLinkedRoot = host.readProductionBundle(${JSON.stringify(linkedBundleRoot)});
+        console.log(JSON.stringify({ name: entry.name, d1: byDefault.digest, d2: byLinkedRoot.digest, count: byLinkedRoot.packages.length }));
+      `, extraArgs)
+      assert.equal(run.status, 0, run.stderr + run.stdout)
+      assert.deepEqual(JSON.parse(run.stdout), {
+        name: 'our-free-model',
+        d1: expected.digest,
+        d2: expected.digest,
+        count: expected.packages.length,
+      })
+    }
+
+    // A symlink directly used as the bundle root itself must still be refused.
+    const symlinkBundleRoot = path.join(scratch, 'linked-bundle-root')
+    linkDirectory(path.join(realInstalled, 'vendor/ofm-native'), symlinkBundleRoot)
+    assert.throws(() => readProductionBundle(symlinkBundleRoot), error => error.code === 'NATIVE_BUNDLE_PATH_UNSAFE')
+
+    // A symlink inside an expanded bundle tree must still be refused.
+    const expandedBundle = path.join(scratch, 'expanded-bundle')
+    fs.mkdirSync(path.join(expandedBundle, 'bundles'), { recursive: true })
+    fs.copyFileSync(path.join(realInstalled, 'vendor/ofm-native/active.json'), path.join(expandedBundle, 'active.json'))
+    const linkedDigestDir = path.join(expandedBundle, 'bundles', expected.digest)
+    linkDirectory(expected.directory, linkedDigestDir)
+    assert.throws(() => readProductionBundle(expandedBundle), error => error.code === 'NATIVE_BUNDLE_PATH_UNSAFE')
+
+    // A symlink inside the package replacing consumer/ or packages/plugin-sdk/src/ must still fail closed on import.
+    for (const member of [consumerDirectory, 'packages/plugin-sdk/src']) {
+      const tampered = path.join(scratch, `tampered-${member.replace(/[^a-z0-9]/gi, '-')}`)
+      fs.cpSync(realInstalled, tampered, { recursive: true })
+      const moved = path.join(scratch, `external-${member.replace(/[^a-z0-9]/gi, '-')}`)
+      const target = path.join(tampered, member)
+      fs.renameSync(target, moved)
+      linkDirectory(moved, target)
+      const tamperedHostUrl = pathToFileURL(path.join(tampered, bundleDirectory, 'host.mjs')).href
+      const refused = runIsolatedModule(`
+        try {
+          await import(${JSON.stringify(tamperedHostUrl)});
+          process.exitCode = 2;
+        } catch (error) {
+          console.log(error.code ?? '');
+          if (error.code !== 'ARTIFACT_VERIFIER_SYMLINK') process.exitCode = 3;
+        }
+      `)
+      assert.equal(refused.status, 0, refused.stderr + refused.stdout)
+      assert.equal(refused.stdout.trim(), 'ARTIFACT_VERIFIER_SYMLINK')
+    }
+  } finally {
+    const resolved = path.resolve(scratch)
+    assert.equal(path.dirname(resolved), path.resolve(os.tmpdir()))
+    assert.ok(path.basename(resolved).startsWith('ofm-ancestor-link-'))
     fs.rmSync(resolved, { recursive: true, force: true })
   }
 })

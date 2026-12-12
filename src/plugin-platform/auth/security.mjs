@@ -6,7 +6,11 @@ import { randomUUID } from 'node:crypto'
 import { AuthError, fail } from './errors.mjs'
 
 const execute = promisify(execFile)
-const processOptions = { timeout: 10_000, windowsHide: true, maxBuffer: 64 * 1024 }
+// Get-Acl / icacls are synchronous PowerShell startups. On a loaded Windows
+// machine a single call has been observed above 10s; killing it turns a slow
+// machine into AUTH_STORAGE_UNSAFE. Keep a generous ceiling so a slow check
+// still reports the real ACL result.
+const processOptions = { timeout: 30_000, windowsHide: true, maxBuffer: 64 * 1024 }
 let sidPromise
 function systemCommand(name) {
   const root = process.env.SystemRoot

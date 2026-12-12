@@ -5,10 +5,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
+import net from 'node:net'
 import crypto from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { openSources, officialSources, officialTrust, stableStringify } from '../index.mjs'
-import { sha256 } from '../security.mjs'
+import { sha256, ID } from '../security.mjs'
+import { parseSources } from '../config.mjs'
 import { minimalManifest } from '../../../../packages/plugin-sdk/src/vectors.mjs'
 
 const extensionsRoot = path.resolve(import.meta.dirname, '../../../../../ofm-extensions')
@@ -61,9 +63,23 @@ async function fixture(t, options = {}) {
 async function collect(catalog, resolution, options = {}) { const files = []; for await (const file of catalog.fetchArtifact({ resolution, ...options })) files.push(file); return files }
 const codes = result => result.sources.flatMap(source => source.attempts.map(row => row.code))
 
-test('default configuration uses official pinned Ed25519 authority and explicit legacy mirrors without environment bypass', { timeout: 10000 }, () => {
-  assert.equal(officialSources()[0].id, 'official'); assert.equal(officialSources()[0].format, 'legacy')
-  assert.equal(officialSources()[0].mirrors.length, 4)
+test('default configuration uses official pinned Ed25519 authority and explicit mirrors without environment bypass', { timeout: 10000 }, () => {
+  // The native index leads: it is artifact-bound, so an install is planned
+  // against bytes the host verifies per file rather than against one
+  // document-level signature. The legacy registry stays as a fallback so a host
+  // meeting an un-regenerated repository still resolves a shelf.
+  const sources = officialSources()
+  assert.equal(sources[0].id, 'official'); assert.equal(sources[0].format, 'native')
+  assert.equal(sources[0].mirrors.length, 4)
+  assert.equal(sources[0].mirrors[0].indexUrl.endsWith('/native-registry.json'), true)
+  assert.equal(sources[0].mirrors[0].signatureUrl.endsWith('/native-registry.sig'), true)
+  assert.equal(sources[0].mirrors[0].artifactBaseUrl.endsWith('/artifacts/'), true)
+  assert.equal(sources[1].id, 'official-legacy'); assert.equal(sources[1].format, 'legacy')
+  assert.equal(sources[1].mirrors[0].indexUrl.endsWith('/registry.json'), true)
+  // Every generated mirror id has to survive the host's own parser. Asserting
+  // only on the literal object let a mirror id that `parseSources` rejects ship.
+  const parsed = parseSources(sources)
+  for (const source of parsed) for (const mirror of source.mirrors) assert.match(mirror.id, ID)
   assert.equal(officialTrust().authorities[0].keys[0].spki, 'MCowBQYDK2VwAyEA7jxuBMdejAlGd9EnkxEpqKpAnxT8vr3sdVBFHxssy/U=')
   const value = { z: null, a: [1, { c: true, a: 'Chinese 汉字' }] }
   assert.equal(stableStringify(value), signingStringify(value))
@@ -114,6 +130,73 @@ test('same-authority mirrors fail over with explicit trace and preserve authorit
   const files = await collect(catalog, resolution)
   assert.deepEqual(files[0].provenance.attempts.map(row => row.code), ['ARTIFACT_RESOURCE_DIGEST_MISMATCH', 'OK'])
   assert.equal(files[0].provenance.authority, 'fixture-authority')
+})
+
+// A censored mirror accepts the TCP connect and then never sends ServerHello.
+// `tls.connect` emits neither 'error' nor 'close' for that, so before this test
+// the dial promise stayed pending forever: `readBytes` never returned, the
+// per-request timeout only aborted a promise nobody awaited, and one dead
+// mirror hung the whole refresh instead of costing one timeout. The reachable
+// mirror must still be reached.
+test('a mirror that accepts TCP but stalls the TLS handshake costs one timeout, not the refresh', { timeout: 20000 }, async t => {
+  const h = await fixture(t)
+  // Accept the connection and hold it open: no TLS bytes are ever written.
+  const sockets = new Set()
+  const stalled = net.createServer(socket => { sockets.add(socket); socket.on('error', () => {}) })
+  await new Promise((resolve, reject) => { stalled.once('error', reject); stalled.listen(0, '127.0.0.1', resolve) })
+  // Destroy the held sockets explicitly: `server.close` waits for open
+  // connections, and the client aborting a stalled handshake does not
+  // necessarily reach the peer within the test's lifetime.
+  t.after(() => new Promise(resolve => { for (const socket of sockets) socket.destroy(); stalled.close(resolve) }))
+  const stalledBase = `https://127.0.0.1:${stalled.address().port}/`
+  const catalog = await h.open({
+    sources: [{ ...h.source, mirrors: [{ ...h.source.mirrors[0], id: 'mirror-stalled', indexUrl: `${stalledBase}index.json`, signatureUrl: `${stalledBase}index.sig`, artifactBaseUrl: `${stalledBase}artifacts/`, allowedUrls: [stalledBase] }, h.mirror('two')] }],
+    limits: { timeoutMs: 300 },
+  })
+  const started = Date.now()
+  const resolution = await catalog.resolve({ id: 'fixture-package' })
+  assert.equal(resolution.provenance.mirrorId, 'mirror-two')
+  assert.ok(codes(catalog.status()).includes('SOURCE_TIMEOUT'))
+  // One 300ms timeout, not an unbounded wait: deliberately loose enough to
+  // survive a slow CI host while still failing a hang.
+  assert.ok(Date.now() - started < 10000, 'the stalled mirror must not hold the refresh open')
+})
+
+test('artifact files are read a window ahead instead of one request after another', { timeout: 20000 }, async t => {
+  const h = await fixture(t)
+  /* One file per request, and every request waits until the window is as full
+     as it will get. A reader that went file by file would only ever hold one
+     request open, so `peak` is the whole assertion — and a 1.5s safety release
+     keeps the wrong implementation failing loudly instead of hanging. */
+  let open = 0, peak = 0, released = false
+  const waiters = []
+  const release = () => { released = true; for (const done of waiters.splice(0)) done() }
+  const safety = setTimeout(release, 1500); safety.unref()
+  const server = http.createServer(async (request, response) => {
+    const url = new URL(request.url, 'http://fixture.invalid')
+    if (url.pathname === '/window/index.json') { response.end(Buffer.from(JSON.stringify(h.document))); return }
+    if (url.pathname === '/window/index.sig') { response.end(Buffer.from(h.sign(h.document))); return }
+    const match = /^\/window\/artifacts\/(.+)$/.exec(url.pathname)
+    if (match !== null) {
+      open += 1; peak = Math.max(peak, open)
+      await new Promise(done => { if (released) { done(); return } waiters.push(done); if (open >= 4) release() })
+      open -= 1
+      const file = path.resolve(h.artifactsRoot, ...match[1].split('/')), relative = path.relative(h.artifactsRoot, file)
+      if (relative && !relative.startsWith('..') && !path.isAbsolute(relative) && fs.existsSync(file) && fs.statSync(file).isFile()) { response.end(fs.readFileSync(file)); return }
+    }
+    response.writeHead(404); response.end()
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve) }))
+  const base = `http://127.0.0.1:${server.address().port}`
+  const mirror = { id: 'mirror-one', indexUrl: `${base}/window/index.json`, signatureUrl: `${base}/window/index.sig`, artifactBaseUrl: `${base}/window/artifacts/`, allowedUrls: [`${base}/window/`] }
+  const catalog = await openSources({ directory: path.join(h.root, 'window-cache'), sources: [{ ...h.source, mirrors: [mirror] }], trust: h.trust, grants: h.grants, network: { proxy: null }, environment: {}, limits: { timeoutMs: 5000 } })
+  t.after(() => catalog.close())
+  const files = await collect(catalog, await catalog.resolve({ id: 'fixture-package' }))
+  clearTimeout(safety)
+  const expected = h.document.packages[0].versions[0].artifactDescriptor.files?.length
+  assert.ok(files.length > 4, `fixture should describe more than four files, saw ${files.length}`)
+  assert.ok(peak >= 4, `artifact reads never overlapped (peak ${peak} of ${files.length}${expected === undefined ? '' : `/${expected}`})`)
 })
 
 test('independent source failures are isolated and same package names require source-qualified selection', { timeout: 15000 }, async t => {

@@ -8,9 +8,10 @@ import { buildCatalog, buildEacCatalog, buildExtensionCatalog, buildKiloCatalog,
 import { buildAggregateCatalog } from '../src/aggregate.js'
 import { buildComboCatalog, normalizeCombos } from '../src/combos.js'
 import { subscriptionCatalog } from '../src/subscription-adapter.js'
-import { filterModels } from '../packages/standalone/frontend/models-data.mjs'
+import { filterModels, testModelIdFor } from '../packages/standalone/frontend/models-data.mjs'
 import { visibilityCopy } from '../packages/standalone/frontend/visibility-data.mjs'
-import { t as consoleT, numLocale, providerText } from '../packages/standalone/frontend/i18n.mjs'
+import { DICT as consoleDict, t as consoleT, numLocale, providerText } from '../packages/standalone/frontend/i18n.mjs'
+import { formatNumber, formatCompact } from '../packages/standalone/frontend/format.mjs'
 
 const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   .replace('exports.__test = {', 'exports.__test = { Shell, FreePage, ChannelCard, DICT, Roster, ModelCard, Preferences, ModelPicker, ChainEditor, ChainCard, ChainCapacity, RoutingPage,')
@@ -253,6 +254,23 @@ for (const [eacId, kiloId] of [
       directoryView(aliases, visibilitySettings([row.id])).visible, [])
   }
 }
+// Issue #149: the same model on two lanes must collapse to one family, or
+// hiding one row leaves its twin in the picker.
+for (const [label, rows] of [
+  ['Nemotron 3 Ultra', [buildCatalog(['nemotron-3-ultra-free'])[0],
+    buildKiloCatalog([{ id: 'nvidia/nemotron-3-ultra-550b-a55b:free', isFree: true }])[0]]],
+  ['Ling 3.1 Flash', [buildCatalog(['ling-3.1-flash-free'])[0],
+    buildKiloCatalog([{ id: 'inclusionai/ling-3.1-flash', isFree: true }])[0]]],
+]) {
+  const familyKeys = catalogFamilyKeys(rows)
+  verifyCorrection(`${label} rows share one family key`, rows.map(row => familyKeys.get(row.id)),
+    rows.map(() => familyKeys.get(rows[0].id)))
+  for (const row of rows) {
+    verifyCorrection(`hide ${label} from ${row.channel ?? 'anonymous'}`,
+      directoryView(rows, visibilitySettings([row.id])).visible, [])
+  }
+}
+
 for (const name of ['longcat-2.5', 'tidepool-alpha', 'iceman', 'flint-40b', 'nemotron-3.5-super-vl']) {
   const aliases = [buildCatalog([`${name}-free`])[0], buildEacCatalog([`opencode/${name}`])[0],
     buildKiloCatalog([{ id: `opencode/${name}:free`, isFree: true }])[0]]
@@ -463,6 +481,25 @@ verifyCorrection('restoring EAC keeps only the two-layer aggregate record',
 
 const sharedFree = buildCatalog(['shared-model-free'])[0]
 const sharedEac = buildEacCatalog(['shared-model-free'])[0]
+const eacUnreachableLabels = {
+  zh: '此网络连不上 EAC 网关',
+  en: 'Gateway unreachable from this network',
+  ru: 'Шлюз недоступен из этой сети',
+}
+for (const [locale, label] of Object.entries(eacUnreachableLabels)) {
+  cells.length = 0
+  const card = render(ModelCard, {
+    model: { ...sharedEac, availabilitySource: 'listing' },
+    t: key => DICT[locale][key],
+    eacRegionUnavailable: true,
+  })
+  const badge = nodes(card).find(node => node.props.className === 'ofm_badge region-blocked')
+  assert.equal(badge?.children[0], label, `the ${locale} EAC card reports a connection failure without inferring its cause`)
+}
+for (const locale of ['zh', 'en']) {
+  assert.equal(consoleDict[locale]['mdl.status.eacRegionUnavailable'], eacUnreachableLabels[locale])
+}
+cells.length = 0
 const sharedCandidates = [sharedFree, sharedEac]
 const sharedMap = catalogFamilyKeys(sharedCandidates)
 verifyCorrection('two eligible lanes may share one full id and retain family matching',
@@ -641,7 +678,7 @@ const recalculateVisibility = () => {
 }
 recalculateVisibility()
 const context = {
-  ...react, h: react.createElement, Fragment: 'fragment', providers: [], filterModels, visibilityCopy, t: consoleT, numLocale, providerText,
+  ...react, h: react.createElement, Fragment: 'fragment', providers: [], filterModels, testModelIdFor, visibilityCopy, t: consoleT, numLocale, formatNumber, formatCompact, providerText,
   document: { documentElement: { lang: 'en' } },
   window: { confirm: () => true },
   defaultRangeExtractor: () => [],
@@ -707,6 +744,14 @@ rowAction(standaloneTree, 'beam-free', 'Show model').props.onClick()
 await new Promise(resolve => setImmediate(resolve))
 verifyCorrection('the standalone source restore preserves foreign saved ids', savedPatches.pop(),
   { hiddenModelIds: foreignSaved })
+cells.length = 0
+const eacList = render(context.Page, { ...standaloneProps, summary: {
+  settings: standaloneSummary.settings,
+  eacAuth: { regionUnavailable: true },
+  catalog: [{ ...sharedEac, channel: 'eac', routable: true }],
+} })
+const eacBadge = nodes(eacList).find(node => node.type === 'Badge' && node.children.includes(eacUnreachableLabels.zh))
+assert.equal(eacBadge?.props.style?.whiteSpace, 'normal', 'the gateway status can wrap in the narrow standalone state column')
 console.log('ok  standalone visibility policy, lane bulk actions, combo independence and account controls save preferences')
 } else {
   console.log('ok  standalone TSX visibility controls skipped: esbuild is not installed')
@@ -716,7 +761,8 @@ console.log('ok  standalone visibility policy, lane bulk actions, combo independ
 // trusting a fresh in-memory build of models.tsx.
 const standaloneWeb = new URL('../packages/standalone/web/', import.meta.url)
 const servedAssets = JSON.parse(fs.readFileSync(new URL('assets.json', standaloneWeb), 'utf8'))
-const modelAsset = servedAssets.find(name => /^models-.*\.js$/.test(name))
+const modelAssets = servedAssets.filter(name => /^models-.*\.js$/.test(name))
+const modelAsset = modelAssets.find(name => fs.readFileSync(new URL(name, standaloneWeb), 'utf8').includes('visibilityPolicy'))
 assert.ok(modelAsset, 'assets.json names a models chunk')
 verifyCorrection('the served models asset was rebuilt from the current source',
   modelAsset !== 'models-DKeafDX5.js', true)

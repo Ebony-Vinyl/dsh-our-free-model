@@ -2,6 +2,39 @@
   "$schema": "./announcements.schema.md",
   "announcements": [
     {
+      "id": "2026-12-11-v3.0.5-release",
+      "title": "v3.0.5 EAC 渠道支持走插件出口，模型工作台签名校验修复",
+      "level": "update",
+      "createdAt": "2026-12-11T06:25:03Z",
+      "link": {
+        "url": "https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v3.0.4",
+        "label": "查看 v3.0.4"
+      },
+      "html": "<p><b>EAC 渠道</b>：现在会使用插件里配置的出口（包括 SOCKS5），中国大陆以外的用户也能连上 EAC；关闭或切换出口时，进行中的 EAC 请求会随之停止。</p><p><b>模型工作台</b>：内置 Magpie 官方发布签名公钥，下载后的签名校验不再报 <code>MAGPIE_SIGNATURE_TRUST_MISSING</code>；签名校验失败时显示明确的处理提示。macOS 上的启用仍在开发中。</p>"
+    },
+    {
+      "id": "2026-12-10-v3.0.3-release",
+      "title": "v3.0.3 修复 TRAE 渠道全部账号报速率限制（code 4011）",
+      "level": "update",
+      "createdAt": "2026-12-10T15:50:26Z",
+      "link": {
+        "url": "https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v3.0.3",
+        "label": "查看 v3.0.3"
+      },
+      "html": "<p><b>TRAE 渠道恢复</b>：账号显示可用但每次对话都报速率限制（<code>code 4011</code>）的问题已修复。对话与模型列表请求改用和签到一致的设备号，升级后无需重新登录。</p><p><b>独立端</b>：管理页现在可以测试账号渠道的模型，同名模型在不同渠道下各自显示测试结果。</p>"
+    },
+    {
+      "id": "2026-12-07-v3.0.1-release",
+      "title": "v3.0.1 修复桌面端与独立端扩展市场原生包安装，上线灵动岛导航",
+      "level": "update",
+      "createdAt": "2026-12-07T08:50:11Z",
+      "link": {
+        "url": "https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v3.0.1",
+        "label": "查看 v3.0.1"
+      },
+      "html": "<p><b>扩展市场原生安装修复</b>：桌面端与独立版管理页现已优先读取签名原生索引 <code>native-registry.json</code>，并走统一 native installation store 完成安装、启停与卸载；修复官方镜像测速与并发预取，国内镜像竞速更快更稳。</p><p><b>界面与体验</b>：新增灵动岛胶囊导航与 <code>Cmd/Ctrl+K</code> 快捷跳转面板；优化原生扩展启动超时预算、本地优化建议仅读取最后一条用户消息，以及多处稳定性修复。</p>"
+    },
+    {
       "id": "2026-12-03-v2.9.3-release",
       "title": "v2.9.3 修复 EAC GitHub 授权",
       "level": "update",

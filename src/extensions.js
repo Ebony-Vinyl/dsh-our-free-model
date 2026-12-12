@@ -43,9 +43,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { Worker } from 'node:worker_threads'
+import { stableStringify } from './canonical-json.js'
 import { restrictPermissions } from './open-external.js'
 import { buildExtensionCatalog, extensionReplaces } from './catalog.js'
 import { compareVersions } from './semver.js'
+import { DEFAULT_EXTENSIONS_REPO, marketRegistryMirrors, registryMirrors } from './registry-locators.js'
 import { createNativeRuntime, requireAdmission, readIndex } from './plugin-platform/dist/host.mjs'
 import { assertIdentityAllowed } from '../packages/plugin-sdk/src/index.mjs'
 import {
@@ -61,23 +63,6 @@ import {
 
 export { parseExtensionManifest, scanExtensionSource } from './plugins.js'
 
-/**
- * Deterministic JSON for signature verification: sorted keys, no whitespace,
- * `undefined` dropped (object fields) or nulled (array slots). Same rules as
- * the release manifest's `stableStringify` in src/updater.js — inlined because
- * the standalone package deliberately ships without the updater, and the
- * registry signature must verify identically in every product that mounts the
- * extension platform.
- */
-function stableStringify(value) {
-  if (Array.isArray(value)) return `[${value.map(row => stableStringify(row ?? null)).join(',')}]`
-  if (value !== null && typeof value === 'object') {
-    const keys = Object.keys(value).filter(key => value[key] !== undefined).sort()
-    return `{${keys.map(key => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`
-  }
-  return JSON.stringify(value ?? null)
-}
-
 // ── constants ────────────────────────────────────────────────────────────────
 
 const REGISTRY_TTL_MS = 6 * 60 * 60 * 1000
@@ -85,6 +70,7 @@ const REGISTRY_MAX_BYTES = 16 * 1024 * 1024
 const EXTENSION_SOURCE_MAX_BYTES = 256 * 1024
 const PAGE_ASSET_MAX_BYTES = 2 * 1024 * 1024
 const PAGE_FILE_LIMIT = 32
+const LOCAL_PACKAGE_OPEN_FLAGS = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0)
 /** The cover is display-only; a bigger file would outweigh every source. */
 const COVER_MAX_BYTES = 192 * 1024
 const COVER_NAME_RE = /^[\w.-]+\.(?:png|jpe?g|webp|svg)$/i
@@ -115,7 +101,7 @@ const HOOK_TIMEOUT_MS = {
 const AUTO_UPDATE_SOAK_MS = 2 * 60 * 60 * 1000
 
 /** The registry repo, and the only hosts an extension's code may download from. */
-const EXTENSIONS_REPO = process.env.OFM_EXTENSIONS_REPO ?? 'Ebony-Vinyl/ofm-extensions'
+const EXTENSIONS_REPO = process.env.OFM_EXTENSIONS_REPO ?? DEFAULT_EXTENSIONS_REPO
 const REGISTRY_HOSTS = new Set(['raw.githubusercontent.com', 'cdn.jsdelivr.net', 'gcore.jsdelivr.net', 'gh-proxy.com'])
 
 /**
@@ -136,12 +122,21 @@ export const PINNED_EXTENSIONS_PUBLIC_KEY = process.env.OFM_EXTENSIONS_PUBLIC_KE
 export function registrySources() {
   const override = process.env.OFM_EXTENSIONS_REGISTRY
   if (override !== undefined && override !== '') return [String(override)]
-  return [
-    `https://raw.githubusercontent.com/${EXTENSIONS_REPO}/main/registry.json`,
-    `https://cdn.jsdelivr.net/gh/${EXTENSIONS_REPO}@main/registry.json`,
-    `https://gcore.jsdelivr.net/gh/${EXTENSIONS_REPO}@main/registry.json`,
-    `https://gh-proxy.com/https://raw.githubusercontent.com/${EXTENSIONS_REPO}/main/registry.json`,
-  ]
+  return registryMirrors(EXTENSIONS_REPO).map(mirror => mirror.indexUrl)
+}
+
+/**
+ * What the marketplace reads: the native index first, the legacy shelf second.
+ *
+ * `registrySources()` stays legacy-only because it is also the default for
+ * callers that speak the old single-document format; the market needs both, and
+ * the native document is the one whose rows carry their own artifact digests.
+ * An explicit override still means exactly one document, as before.
+ */
+export function marketRegistrySources() {
+  const override = process.env.OFM_EXTENSIONS_REGISTRY
+  if (override !== undefined && override !== '') return [String(override)]
+  return marketRegistryMirrors(EXTENSIONS_REPO).map(mirror => mirror.indexUrl)
 }
 
 /** The sibling `.sig` URL for one registry URL. */
@@ -191,7 +186,7 @@ export function verifyRegistrySignature(registry, signatureBase64, publicKeyBase
 }
 
 /** Validate the registry document's entries; drops malformed ones silently. */
-export function parseRegistry(payload, { registryUrl = process.env.OFM_EXTENSIONS_REGISTRY ?? registrySources()[0], artifactBaseUrl = new URL('./artifacts/', registryUrl).href } = {}) {
+export function parseRegistry(payload, { registryUrl = process.env.OFM_EXTENSIONS_REGISTRY ?? registrySources()[0], artifactBaseUrl = new URL('./artifacts/', registryUrl).href, host = {} } = {}) {
   if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('registry document must be a JSON object')
   if (payload.format === 'ofm-native-registry/1') {
     // Use the native source authority's descriptor/runtime/SDK digest checks.
@@ -206,7 +201,11 @@ export function parseRegistry(payload, { registryUrl = process.env.OFM_EXTENSION
         if (!url || !hostAllowed(url)) throw new Error('native artifact URL is not an accepted mirror')
         return { path: file.path.replace(/^files\//, ''), url, size: file.bytes, sha256: file.sha256 }
       })
-      const manifest = parsePluginManifest(row.manifest)
+      // The host capabilities decide `apiCompatible`, which is what the market's
+      // install button gates on. Parsing without them negotiated against an empty
+      // host, so every native row came back apiCompatible:false and the whole
+      // shelf was visible but uninstallable.
+      const manifest = parsePluginManifest(row.manifest, { source: 'registry', host })
       const primary = files.find(file => file.path === manifest.main) ?? files[0]
       const version = { version: row.version, manifest, files, url: primary.url, size: row.totalBytes, sha256: row.artifactDigest,
         artifactDigest: row.artifactDigest, runtimeContentSha256: row.runtimeContentSha256, publishedAt: '' }
@@ -842,11 +841,42 @@ export function createExtensionRuntime({
     return { record, source, files }
   }
 
+  function isPackageDescendant(root, target) {
+    const prefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`
+    return target !== root && target.startsWith(prefix)
+  }
+
   function packageFileTarget(dir, relPath) {
     const base = path.resolve(dir)
     const target = path.resolve(base, ...String(relPath).split('/'))
-    if (target === base || !target.startsWith(`${base}${path.sep}`)) throw new Error(`unsafe package path "${relPath}"`)
+    if (!isPackageDescendant(base, target)) throw new Error(`unsafe package path "${relPath}"`)
     return target
+  }
+
+  function readLocalPackageFile(root, relPath, maxBytes = Infinity) {
+    const label = `local plugin file "${relPath}"`
+    const source = packageFileTarget(root, relPath)
+    let stat
+    try { stat = fs.lstatSync(source, { bigint: true }) } catch { throw new Error(`${label} is missing`) }
+    if (!stat.isFile()) throw new Error(`${label} must be a regular file`)
+
+    const resolved = fs.realpathSync.native(source)
+    if (!isPackageDescendant(root, resolved)) throw new Error(`${label} escapes its directory`)
+    const fd = fs.openSync(resolved, LOCAL_PACKAGE_OPEN_FLAGS)
+    try {
+      // Check the file that was opened, then read its bytes through the same descriptor.
+      const opened = fs.fstatSync(fd, { bigint: true })
+      if (!opened.isFile() || opened.dev !== stat.dev || opened.ino !== stat.ino
+        || fs.realpathSync.native(resolved) !== resolved) {
+        throw new Error(`${label} changed while being opened`)
+      }
+      if (opened.size <= 0n || opened.size > maxBytes) throw new Error(`${label} is out of range`)
+      const bytes = fs.readFileSync(fd)
+      if (bytes.length === 0 || bytes.length > maxBytes) throw new Error(`${label} is out of range`)
+      return bytes
+    } finally {
+      fs.closeSync(fd)
+    }
   }
 
   function defaultEnabled(manifest) {
@@ -1050,11 +1080,11 @@ export function createExtensionRuntime({
     if (disposed) throw new Error('the extension runtime is stopped')
     if (acknowledgeUnsigned !== true) throw new Error('local plugins require an explicit unsigned-package acknowledgement')
     if (typeof sourceDir !== 'string' || sourceDir.trim() === '') throw new Error('local plugin path is required')
-    const root = fs.realpathSync(path.resolve(sourceDir))
+    // Use the same native canonical spelling for the root and its files.
+    const root = fs.realpathSync.native(path.resolve(sourceDir))
     if (!fs.statSync(root).isDirectory()) throw new Error('local plugin path must be a directory')
-    const manifestFile = path.join(root, 'ofm-plugin.json')
     let raw
-    try { raw = JSON.parse(fs.readFileSync(manifestFile, 'utf8')) } catch { throw new Error('local plugin is missing a readable ofm-plugin.json') }
+    try { raw = JSON.parse(readLocalPackageFile(root, 'ofm-plugin.json').toString('utf8')) } catch { throw new Error('local plugin is missing a readable ofm-plugin.json') }
     const manifest = parsePluginManifest(raw, { source: 'local' })
     requireAdmission(raw, 'import', admissionOptions)
     if (builtins.has(manifest.id)) throw new Error(`"${manifest.id}" is reserved by a built-in plugin`)
@@ -1074,14 +1104,8 @@ export function createExtensionRuntime({
     }
     const staged = []
     for (const relPath of declared) {
-      const source = path.resolve(root, ...relPath.split('/'))
-      if (!source.startsWith(`${root}${path.sep}`)) throw new Error(`local plugin file "${relPath}" escapes its directory`)
-      let stat
-      try { stat = fs.lstatSync(source) } catch { throw new Error(`local plugin file "${relPath}" is missing`) }
-      if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`local plugin file "${relPath}" must be a regular file`)
       const max = relPath === manifest.main ? EXTENSION_SOURCE_MAX_BYTES : PAGE_ASSET_MAX_BYTES
-      if (stat.size <= 0 || stat.size > max) throw new Error(`local plugin file "${relPath}" is out of range`)
-      const bytes = fs.readFileSync(source)
+      const bytes = readLocalPackageFile(root, relPath, max)
       const scan = scanInstalledFile(manifest, { path: relPath }, bytes)
       if (!scan.ok) throw new Error(`local plugin failed its scan: ${relPath}: ${scan.violations.join('; ')}`)
       staged.push({ path: relPath, bytes, size: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') })
@@ -1121,15 +1145,36 @@ export function createExtensionRuntime({
     for (const [token, value] of pageTokens) if (value.pluginId === id) pageTokens.delete(token)
   }
 
+  function removeStoredValues(file, id) {
+    let source
+    try { source = fs.readFileSync(file, 'utf8') } catch (error) {
+      if (error?.code === 'ENOENT') return
+      throw error
+    }
+    let store
+    try { store = JSON.parse(source) } catch { throw new Error(`invalid extension values store "${file}"`) }
+    if (store === null || typeof store !== 'object' || Array.isArray(store)
+      || store.values === null || typeof store.values !== 'object' || Array.isArray(store.values)) {
+      throw new Error(`invalid extension values store "${file}"`)
+    }
+    if (!Object.hasOwn(store.values, id)) return
+    delete store.values[id]
+    if (Object.keys(store.values).length === 0) fs.rmSync(file, { force: true })
+    else writeJson(file, store)
+  }
+
   async function uninstall(id) {
     if (builtins.has(id)) throw new Error(`builtin plugin "${id}" cannot be uninstalled`)
     const lock = readLock()
     if (lock.extensions[id] === undefined) throw new Error(`extension "${id}" is not installed`)
     await stopExtension(id)
+    invalidatePageTokens(id)
+    removeStoredValues(configPath, id)
+    removeStoredValues(secretsPath, id)
+    fs.rmSync(storagePathFor(id), { force: true })
+    fs.rmSync(installDir(id), { recursive: true, force: true })
     delete lock.extensions[id]
     writeLock(lock)
-    invalidatePageTokens(id)
-    fs.rmSync(installDir(id), { recursive: true, force: true })
     audit('uninstall', id)
     await remount()
     onCatalogChanged()
@@ -1299,16 +1344,40 @@ export function createExtensionRuntime({
     if (bundledRegistry !== undefined) return bundledRegistry
     try {
       const payload = REGISTRY_FALLBACK
-      bundledRegistry = { payload, view: parseRegistry(payload) }
+      bundledRegistry = { payload, view: parseRegistry(payload, { host: { hostVersion, ...(nativeHost ?? {}) } }) }
     } catch {
       bundledRegistry = null
     }
     return bundledRegistry
   }
 
+  /**
+   * Native rows first, then the legacy shelf. A package present in both is one
+   * card: the native row wins because its install is pinned to a published
+   * artifact digest, while the legacy row points at loose files.
+   */
+  function mergeRegistryViews(views) {
+    const seen = new Set()
+    const plugins = []
+    let generatedAt = ''
+    for (const view of views) {
+      if (typeof view.generatedAt === 'string' && view.generatedAt > generatedAt) generatedAt = view.generatedAt
+      for (const entry of view.plugins) {
+        const id = entry.manifest.id
+        if (seen.has(id)) continue
+        seen.add(id)
+        plugins.push(entry)
+      }
+    }
+    return { schemaVersion: 3, generatedAt, plugins }
+  }
+
   async function refreshRegistry({ force = false } = {}) {
     const cached = readJson(registryCachePath, null)
-    if (cached !== null && !force && Date.now() - (cached.fetchedAt ?? 0) < REGISTRY_TTL_MS && (Array.isArray(cached.registry?.plugins) || cached.registry?.format === 'ofm-native-registry/1')) {
+    // Version 1 caches hold the legacy-only shelf. Reuse them for a first paint
+    // only after a refresh attempt, never as a fresh answer: otherwise an
+    // upgraded host would keep showing 17 rows for the whole six-hour TTL.
+    if (cached !== null && !force && cached.cacheVersion === 2 && Date.now() - (cached.fetchedAt ?? 0) < REGISTRY_TTL_MS && Array.isArray(cached.view?.plugins)) {
       registryCache = cached
       return cached.view
     }
@@ -1325,34 +1394,51 @@ export function createExtensionRuntime({
   /** One pass over the mirror list, first alive wins. */
   async function readRegistry(cached) {
     const errors = []
-    for (const source of registrySources()) {
-      try {
-        const [registryResponse, signatureResponse] = await Promise.all([
-          fetch(source, { redirect: 'error', signal: AbortSignal.timeout(10_000) }),
-          fetch(signatureUrlFor(source), { redirect: 'error', signal: AbortSignal.timeout(10_000) }),
-        ])
-        if (!registryResponse.ok) throw new Error(`HTTP ${registryResponse.status}`)
-        const text = await registryResponse.text()
-        if (text.length > REGISTRY_MAX_BYTES) throw new Error(`the registry is ${text.length} bytes; the limit is ${REGISTRY_MAX_BYTES}`)
-        const payload = JSON.parse(text)
-        const signature = (await signatureResponse.text()).trim()
-        const publicKey = process.env.OFM_EXTENSIONS_PUBLIC_KEY ?? PINNED_EXTENSIONS_PUBLIC_KEY
-        const allowUnsigned = process.env.OFM_EXTENSIONS_ALLOW_UNSIGNED === '1' && process.env.OFM_EXTENSIONS_REGISTRY !== undefined
-        if (!allowUnsigned && !verifyRegistrySignature(payload, signature, publicKey)) {
-          throw new Error('the registry failed its signature check')
-        }
-        const view = parseRegistry(payload, { registryUrl: source })
-        if (view.plugins.length === 0) throw new Error('the registry carries no readable entries')
-        registryCache = { fetchedAt: Date.now(), source, registry: payload, signature, view }
-        writeJson(registryCachePath, registryCache)
-        registryFailure = ''
-        return view
-      } catch (error) {
-        errors.push(`${new URL(source).hostname}: ${String(error?.message ?? error).slice(0, 120)}`)
+    // The mirrors are raced, not walked. Eight serial attempts at a ten-second
+    // timeout is eighty seconds of a page that has nothing to show, and a
+    // blocked network makes every one of them time out. Racing them costs the
+    // slowest attempt at most, and the first success is the answer either way.
+    const attempt = async source => {
+      const [registryResponse, signatureResponse] = await Promise.all([
+        fetch(source, { redirect: 'error', signal: AbortSignal.timeout(10_000) }),
+        fetch(signatureUrlFor(source), { redirect: 'error', signal: AbortSignal.timeout(10_000) }),
+      ])
+      if (!registryResponse.ok) throw new Error(`HTTP ${registryResponse.status}`)
+      const text = await registryResponse.text()
+      if (text.length > REGISTRY_MAX_BYTES) throw new Error(`the registry is ${text.length} bytes; the limit is ${REGISTRY_MAX_BYTES}`)
+      const payload = JSON.parse(text)
+      const signature = (await signatureResponse.text()).trim()
+      const publicKey = process.env.OFM_EXTENSIONS_PUBLIC_KEY ?? PINNED_EXTENSIONS_PUBLIC_KEY
+      const allowUnsigned = process.env.OFM_EXTENSIONS_ALLOW_UNSIGNED === '1' && process.env.OFM_EXTENSIONS_REGISTRY !== undefined
+      if (!allowUnsigned && !verifyRegistrySignature(payload, signature, publicKey)) {
+        throw new Error('the registry failed its signature check')
       }
+      const view = parseRegistry(payload, { registryUrl: source, host: { hostVersion, ...(nativeHost ?? {}) } })
+      if (view.plugins.length === 0) throw new Error('the registry carries no readable entries')
+      return { source, payload, signature, view }
+    }
+    const settled = await Promise.allSettled(marketRegistrySources().map(source => attempt(source).then(
+      result => result,
+      error => { errors.push(`${new URL(source).hostname}: ${String(error?.message ?? error).slice(0, 120)}`); throw error },
+    )))
+    const wins = settled.filter(result => result.status === 'fulfilled').map(result => result.value)
+    if (wins.length > 0) {
+      const view = mergeRegistryViews(wins.map(win => win.view))
+      registryCache = {
+        cacheVersion: 2,
+        fetchedAt: Date.now(),
+        source: wins[0].source,
+        sources: wins.map(win => win.source),
+        registry: wins[0].payload,
+        signature: wins[0].signature,
+        view,
+      }
+      writeJson(registryCachePath, registryCache)
+      registryFailure = ''
+      return view
     }
     registryFailure = errors.join('; ')
-    if (cached !== null && (Array.isArray(cached.registry?.plugins) || cached.registry?.format === 'ofm-native-registry/1')) {
+    if (cached !== null && Array.isArray(cached.view?.plugins)) {
       logger?.warn?.(`our-free-model: the extension registry could not be refreshed (${errors.join('; ')}); serving the cache from ${new Date(cached.fetchedAt).toISOString()}`)
       registryCache = cached
       return cached.view
@@ -1947,6 +2033,15 @@ export function createExtensionRuntime({
           updateAvailable: installed !== undefined && !installed.pinnedVersion && compareVersions(installed.manifest.version, entry.manifest.version) < 0,
           pinnedVersion: installed?.pinnedVersion,
           versions: signedVersions(entry),
+          // Native rows install through the plugin-platform store, not the
+          // legacy VM installer. The page has to be able to tell the two apart,
+          // or it sends a native row to `/extensions/install`, which rejects its
+          // relative imports with "only ofm:sdk is available". `nativeArtifact`
+          // is that marker; `artifactDigest` is what `packages.plan` pins the
+          // install to, so the store installs exactly the bytes the signed index
+          // described.
+          nativeArtifact: entry.nativeArtifact,
+          artifactDigest: entry.artifactDigest,
           // The install button's gate: host floor and plugin API range.
           installable: compareVersions(hostVersion, entry.manifest.minHost) >= 0 && entry.manifest.apiCompatible !== false,
           state: pending.get(entry.manifest.id) !== undefined ? 'pending' : (processes.get(entry.manifest.id)?.state ?? 'stopped'),
@@ -2024,6 +2119,7 @@ export function createExtensionRuntime({
   function registryMeta() {
     return {
       source: registryCache?.source ?? '',
+      sources: registryCache?.sources ?? (registryCache?.source ? [registryCache.source] : []),
       fetchedAt: typeof registryCache?.fetchedAt === 'number' ? registryCache.fetchedAt : 0,
       generatedAt: registryCache?.view?.generatedAt ?? '',
       soakHours: AUTO_UPDATE_SOAK_MS / 3_600_000,
@@ -2061,6 +2157,7 @@ export function createExtensionRuntime({
     },
     install, installLocal, uninstall, setEnabled, installedHistory, setPinnedVersion, rollback, saveConfig, saveSecret, runSelfTest,
     refreshRegistry, registryStatusSoon, coverImage, updatesAvailable, autoUpdate, registryMeta,
+    hasLegacyInstallation: id => builtins.has(id) || Object.hasOwn(readLock().extensions, id),
     listInstalled, registryView, installedVersions,
     registerBuiltin, contributions, pages, pageAsset, pageRpc, auditTail, startWatching,
     // The lane surface.

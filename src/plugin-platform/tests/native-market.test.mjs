@@ -1,3 +1,4 @@
+// governance: not-registered Imports sibling ofm-extensions artifact/registry builders and builds that checkout's tools-calc source package.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -6,6 +7,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { parseRegistry, verifyRegistrySignature } from '../../extensions.js'
+import { uninstallNativeMarketRow, setNativeMarketEnabled } from '../../native-market.js'
 import { buildPackage } from '../../../../ofm-extensions/scripts/artifact-lib/index.mjs'
 import { buildNativeRegistry, nativeRegistrySigningBytes } from '../../../../ofm-extensions/scripts/artifact-lib/native-registry.mjs'
 
@@ -34,4 +36,27 @@ test('legacy marketplace projects a real native index after all native digest ch
     assert.throws(() => parseRegistry(tampered), /DIGEST|DESCRIPTOR/)
     assert.throws(() => parseRegistry(document, { artifactBaseUrl: 'https://unapproved.invalid/' }), /accepted mirror/)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('market uninstall and toggle dispatch to the store that owns the package', async () => {
+  // The marketplace's 卸载/停用 used to reach the VM installer for every row,
+  // which answers "extension is not installed" for a package the store owns.
+  const calls = []
+  const candidate = {
+    async dispatch(request) {
+      calls.push(request)
+      if (request.method === 'packages.uninstall') return { enabled: true, revision: 2, packages: [{ id: 'other', version: '1.0.0', enabled: true }] }
+      return { enabled: true, revision: 3, packages: [{ id: 'agent-x', version: '1.0.0', enabled: request.method === 'packages.enable' }] }
+    },
+  }
+  const ready = Promise.resolve(candidate)
+  assert.deepEqual(await uninstallNativeMarketRow(ready, 'agent-x'), { id: 'agent-x', removed: true })
+  assert.deepEqual(await setNativeMarketEnabled(ready, 'agent-x', false), { id: 'agent-x', enabled: false, version: '1.0.0' })
+  assert.deepEqual(await setNativeMarketEnabled(ready, 'agent-x', true), { id: 'agent-x', enabled: true, version: '1.0.0' })
+  assert.deepEqual(calls.map(call => [call.method, call.params]), [
+    ['packages.uninstall', { id: 'agent-x', data: 'retain' }],
+    ['packages.disable', { id: 'agent-x' }],
+    ['packages.enable', { id: 'agent-x' }],
+  ])
+  await assert.rejects(uninstallNativeMarketRow(undefined, 'agent-x'), error => error.code === 'NATIVE_CANDIDATE_NOT_ENABLED')
 })

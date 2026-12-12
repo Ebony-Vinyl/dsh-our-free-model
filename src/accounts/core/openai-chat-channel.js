@@ -57,6 +57,7 @@ const DEFAULT_CHUNK_MS = 120_000
  * @param {(kind: string) => boolean} spec.shouldRotate
  * @param {(kind: string) => boolean} [spec.recordsCooldown]
  * @param {(status: number, body: string, kind: string) => string} spec.errorCode - maps a classification to a harness code
+ * @param {(payload: unknown, status: number) => void} [spec.throwIfError]
  * @param {number} [spec.maxAttempts]
  * @param {number} [spec.cooldownMs]
  * @param {(status: number) => boolean} [spec.refreshableStatus] - default 401/403
@@ -182,6 +183,7 @@ export function createOpenAiChatChannel(spec) {
 
       if (!response.ok) {
         const text = await response.text().catch(() => '')
+        spec.throwIfError?.(text, response.status)
         if (refreshableStatus(response.status) && !refreshed && spec.refresh !== undefined) {
           refreshed = true
           try {
@@ -189,6 +191,7 @@ export function createOpenAiChatChannel(spec) {
             attempt -= 1
             continue
           } catch (error) {
+            spec.throwIfError?.(error, response.status)
             throw new AccountError(`${provider}: authentication failed and the refresh did not help`, ACCOUNT_ERROR_CODES.AUTH, { status: response.status, cause: error })
           }
         }
@@ -209,6 +212,7 @@ export function createOpenAiChatChannel(spec) {
       if (!contentType.includes('text/event-stream')) {
         // A JSON body on a streaming endpoint is an error or a queue notice.
         const text = await response.text().catch(() => '')
+        spec.throwIfError?.(text, response.status)
         const kind = classifyInBand(text)
         if (recordsCooldown(kind) && resolved.entry !== undefined && accountPool !== undefined) {
           await accountPool.updateModelRateLimit(resolved.entry.id, model, now() + cooldownMs)
@@ -276,6 +280,8 @@ export function createOpenAiChatChannel(spec) {
       } catch {
         continue
       }
+
+      spec.throwIfError?.(payload, response.status)
 
       if (payload?.error !== undefined) {
         const message = typeof payload.error?.message === 'string' ? payload.error.message : JSON.stringify(payload.error)

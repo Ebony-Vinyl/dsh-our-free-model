@@ -3,9 +3,10 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import { createRequire } from 'node:module'
 import { buildModelVisibility, hiddenIdsFor, isModelHiddenByAllowlist, isModelHiddenByLane } from '../src/store.js'
-import { filterModels } from '../packages/standalone/frontend/models-data.mjs'
+import { filterModels, testModelIdFor } from '../packages/standalone/frontend/models-data.mjs'
 import { visibilityCopy } from '../packages/standalone/frontend/visibility-data.mjs'
 import { t as translate, numLocale, providerText } from '../packages/standalone/frontend/i18n.mjs'
+import { formatNumber, formatCompact } from '../packages/standalone/frontend/format.mjs'
 
 const require = createRequire(new URL('../packages/standalone/package.json', import.meta.url))
 const { transformSync } = require('esbuild')
@@ -75,9 +76,12 @@ const context = {
   Fragment: react.Fragment,
   providers: [],
   filterModels,
+  testModelIdFor,
   visibilityCopy,
   t: translate,
   numLocale,
+  formatNumber,
+  formatCompact,
   providerText,
   document: { documentElement: { lang: 'en' } },
   window: { confirm: () => true },

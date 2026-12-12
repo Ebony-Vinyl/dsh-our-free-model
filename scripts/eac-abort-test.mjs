@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
@@ -7,8 +8,8 @@ import tls from 'node:tls'
 import test from 'node:test'
 import { EventEmitter } from 'node:events'
 import { Readable } from 'node:stream'
-import { directFetch, lane, loadEacRootCa } from '../src/eac.js'
-import { openTunnel } from '../src/egress.js'
+import { directFetch, lane, loadEacRootCa, postSealedStreamed } from '../src/eac.js'
+import { egressOutlet, openTunnel, startEgressRelay } from '../src/egress.js'
 import { CODE, UpstreamError } from '../src/http.js'
 
 const aborted = error => error instanceof UpstreamError && error.code === CODE.aborted
@@ -92,6 +93,68 @@ await test('the EAC transport preserves signed bytes through a selected HTTP pro
   }
 })
 
+// #1115: with the plugin's egress outlet configured, the EAC lane dials
+// through it instead of going direct. The outlet address is the loopback
+// relay's own proxy URL shape (client mode) -- here a plain forward proxy
+// stands in for the outlet, and signed bytes must arrive unchanged.
+await test('explicit EAC proxy choice, configured outlet and environment keep their priority', async () => {
+  const saved = { fetch: lane.fetch, proxy: lane.proxy, envProxy: process.env.HTTP_PROXY, noProxy: process.env.NO_PROXY }
+  const dataDir = fs.mkdtempSync((process.env.TMPDIR || '/tmp') + '/eac-outlet-')
+  const seen = []
+  const proxy = http.createServer((req, res) => {
+    seen.push({ url: req.url, signature: req.headers['x-synthetic-signature'] })
+    const chunks = []
+    req.on('data', chunk => chunks.push(chunk))
+    req.on('end', () => {
+      assert.equal(Buffer.concat(chunks).toString('utf8'), '{"signed":true}', 'signed bytes survive the outlet unchanged')
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end('{"ok":true}')
+    })
+  })
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve))
+  const localAddress = 'http://127.0.0.1:' + proxy.address().port
+  const target = 'http://unreachable.invalid/eac/auth/status'
+  const signedRequest = { method: 'POST', headers: { 'x-synthetic-signature': 'unchanged' }, body: '{"signed":true}' }
+  try {
+    lane.fetch = null
+    lane.proxy = undefined
+    process.env.HTTP_PROXY = 'http://unused.invalid'
+    process.env.NO_PROXY = ''
+    const relay = await startEgressRelay({
+      config: () => ({ mode: 'client', url: localAddress }),
+      dataDir,
+      log: () => {},
+    })
+    try {
+      assert.ok(egressOutlet() !== null, 'the outlet is active for the lane')
+      const response = await directFetch(target, signedRequest)
+      assert.equal(response.status, 200)
+      assert.deepEqual(await response.json(), { ok: true })
+      assert.equal(seen.length, 1, 'the request went through the outlet, not direct')
+      assert.equal(seen[0].signature, 'unchanged')
+      lane.proxy = null
+      await (await directFetch(localAddress + '/explicit-direct', signedRequest)).text()
+      assert.equal(seen.at(-1).url, '/explicit-direct')
+      lane.proxy = undefined
+    } finally {
+      await relay.close()
+    }
+    assert.equal(egressOutlet(), null, 'closing the relay clears the outlet')
+    process.env.HTTP_PROXY = localAddress
+    await (await directFetch(target, signedRequest)).text()
+    assert.equal(seen.at(-1).url, target)
+  } finally {
+    lane.fetch = saved.fetch
+    lane.proxy = saved.proxy
+    if (saved.envProxy === undefined) delete process.env.HTTP_PROXY
+    else process.env.HTTP_PROXY = saved.envProxy
+    if (saved.noProxy === undefined) delete process.env.NO_PROXY
+    else process.env.NO_PROXY = saved.noProxy
+    await new Promise(resolve => proxy.close(resolve))
+    fs.rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
 await test('cancelling EAC closes a stalled proxy CONNECT handshake', { timeout: 3000 }, async () => {
   const savedProxy = lane.proxy
   const proxy = http.createServer()
@@ -119,8 +182,67 @@ await test('cancelling EAC closes a stalled proxy CONNECT handshake', { timeout:
   }
 })
 
-await test('the EAC proxy tunnel hands the pinned root CA to target TLS', { timeout: 5000 }, async () => {
+for (const phase of ['CONNECT', 'stream']) {
+  await test('closing the outlet cancels an EAC turn during ' + phase, { timeout: 5000 }, async () => {
+    const savedProxy = lane.proxy
+    const dataDir = fs.mkdtempSync((process.env.TMPDIR || '/tmp') + '/eac-outlet-close-')
+    const entered = Promise.withResolvers()
+    const closed = Promise.withResolvers()
+    let socket
+    const observe = peer => {
+      socket = peer
+      peer.once('close', closed.resolve)
+      peer.once('end', () => peer.destroy())
+    }
+    const proxy = http.createServer((_req, res) => {
+      observe(res.socket)
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write('data: {"choices":[{"delta":{"content":"fixture"}}]}\n\n')
+    })
+    proxy.on('connect', (_req, peer) => {
+      observe(peer)
+      entered.resolve()
+    })
+    await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve))
+    const fallback = new AbortController()
+    let relay, deadline
+    try {
+      lane.proxy = undefined
+      relay = await startEgressRelay({
+        config: () => ({ mode: 'client', url: 'http://127.0.0.1:' + proxy.address().port }),
+        dataDir,
+      })
+      const result = postSealedStreamed({
+        credential: { mode: 'direct', base: phase === 'CONNECT' ? 'https://fixture.invalid/eac/v1' : 'http://fixture.invalid/eac/v1', apiKey: 'fixture' },
+        body: { messages: [] },
+        signal: fallback.signal,
+        onData: () => entered.resolve(),
+      })
+      const stopped = assert.rejects(result, aborted)
+      await Promise.race([entered.promise, stopped.then(() => assert.fail('turn ended before outlet close'))])
+      // Bound the wait on an unfixed relay without counting the caller abort as
+      // a successful outlet cancellation.
+      deadline = setTimeout(() => fallback.abort(), 1500)
+      await relay.close()
+      relay = null
+      await stopped
+      assert.equal(fallback.signal.aborted, false, 'closing the outlet must cancel its own request')
+      await closed.promise
+    } finally {
+      clearTimeout(deadline)
+      fallback.abort()
+      lane.proxy = savedProxy
+      socket?.destroy()
+      await relay?.close()
+      await new Promise(resolve => proxy.close(resolve))
+      fs.rmSync(dataDir, { recursive: true, force: true })
+    }
+  })
+}
+
+await test('the configured EAC outlet hands the pinned root CA to target TLS', { timeout: 5000 }, async () => {
   const saved = { connect: tls.connect, request: http.request, proxy: lane.proxy, fetch: lane.fetch }
+  const dataDir = fs.mkdtempSync((process.env.TMPDIR || '/tmp') + '/eac-outlet-tls-')
   const proxy = http.createServer()
   const tunnels = new Set()
   let connectSeen = false
@@ -129,13 +251,18 @@ await test('the EAC proxy tunnel hands the pinned root CA to target TLS', { time
     tunnels.add(socket)
     socket.on('close', () => tunnels.delete(socket))
     assert.equal(req.url, 'fixture.invalid:443')
+    assert.equal(req.headers['x-synthetic-signature'], undefined)
     socket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
   })
   await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve))
-  let tlsOptions
+  let relay, tlsOptions, sentOptions
   try {
     lane.fetch = null
-    lane.proxy = `http://127.0.0.1:${proxy.address().port}`
+    lane.proxy = undefined
+    relay = await startEgressRelay({
+      config: () => ({ mode: 'client', url: 'http://127.0.0.1:' + proxy.address().port }),
+      dataDir,
+    })
     tls.connect = options => {
       tlsOptions = options
       const secured = new EventEmitter()
@@ -145,7 +272,8 @@ await test('the EAC proxy tunnel hands the pinned root CA to target TLS', { time
       process.nextTick(() => secured.emit('secureConnect'))
       return secured
     }
-    http.request = (_options, callback) => {
+    http.request = (options, callback) => {
+      sentOptions = options
       const request = new EventEmitter()
       request.write = () => {}
       request.destroy = error => { if (error) request.emit('error', error) }
@@ -159,9 +287,10 @@ await test('the EAC proxy tunnel hands the pinned root CA to target TLS', { time
       return request
     }
 
-    const response = await directFetch('https://fixture.invalid/eac/v1/models')
+    const response = await directFetch('https://fixture.invalid/eac/v1/models', { headers: { 'x-synthetic-signature': 'fixture' } })
     assert.equal(response.status, 200)
     assert.equal(connectSeen, true)
+    assert.equal(sentOptions.headers['x-synthetic-signature'], 'fixture')
     assert.equal(tlsOptions?.servername, 'fixture.invalid')
     assert.equal(Object.hasOwn(tlsOptions, 'host'), false)
     assert.equal(tlsOptions?.ALPNProtocols?.includes('http/1.1'), true)
@@ -175,8 +304,10 @@ await test('the EAC proxy tunnel hands the pinned root CA to target TLS', { time
     http.request = saved.request
     lane.proxy = saved.proxy
     lane.fetch = saved.fetch
+    await relay?.close()
     for (const socket of tunnels) socket.destroy()
     await new Promise(resolve => proxy.close(resolve))
+    fs.rmSync(dataDir, { recursive: true, force: true })
   }
 })
 

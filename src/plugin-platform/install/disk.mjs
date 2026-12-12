@@ -10,7 +10,9 @@ import { relativeFile } from './paths.mjs'
 const execute = promisify(execFile)
 export const windowsSystem = name => path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', name)
 export const powershell = () => windowsSystem('WindowsPowerShell/v1.0/powershell.exe')
-export const processOptions = { timeout: 10_000, windowsHide: true, maxBuffer: 64 * 1024 }
+// See auth/security.mjs: a loaded Windows host can spend more than 10s starting
+// PowerShell for Get-Acl; do not turn that into INSTALL_STORAGE_FAILED.
+export const processOptions = { timeout: 30_000, windowsHide: true, maxBuffer: 64 * 1024 }
 let sidPromise
 async function sid() {
   sidPromise ??= execute(windowsSystem('whoami.exe'), ['/user', '/fo', 'csv', '/nh'], processOptions).then(({ stdout }) => {

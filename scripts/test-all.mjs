@@ -13,10 +13,13 @@
  * (issue #1), and nothing else fails when that happens.
  */
 import { spawn } from 'node:child_process'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { testEnvironment } from './test-environment.mjs'
 
 const scriptsDir = fileURLToPath(new URL('.', import.meta.url))
+const failureLogDir = path.join(scriptsDir, '..', '.verify', 'test-all')
 const options = { mode: 'all', only: null }
 for (let index = 2; index < process.argv.length; index += 1) {
   const flag = process.argv[index]
@@ -31,9 +34,12 @@ if (!['all', 'contributor', 'release'].includes(options.mode)) {
   process.exit(1)
 }
 const { mode, only } = options
-const releaseSuites = new Set(['manifest', 'legacy-payload', 'release', 'catalog', 'legacy-upgrade', 'engine-payload', 'desktop'])
+const releaseSuites = new Set(['manifest', 'legacy-payload', 'release', 'catalog', 'legacy-upgrade', 'engine-payload', 'desktop', 'client-determinism'])
+const contributorExcluded = new Set(['manifest', 'release', 'client-determinism'])
 
 const suites = [
+  ['runner-environment', 'test-runner-environment-test.mjs', []],
+  ['offline-guard', 'offline-guard-test.mjs', []],
   ['manifest', 'build-manifest.mjs', ['--check']],
   // The shipped bundles (token-saver, o2a, core) and the engine parts must
   // match their sources; a stale src/o2a.js would make every suite below test
@@ -43,10 +49,18 @@ const suites = [
   ['legacy-upgrade', 'legacy-upgrade-test.mjs', mode === 'contributor' ? [] : ['--production']],
   ['engine-payload', 'engine-payload-test.mjs', []],
   ['release-preparation', 'release-preparation-test.mjs', []],
-  ['release-package', 'release-package-test.mjs', []],
+  // The package closure expands every release entry and runs several esbuild/VM
+  // checks; Windows under load needs more than the generic 120s budget.
+  ['release-package', 'release-package-test.mjs', [], process.platform === 'win32' ? 240_000 : 120_000],
   // The npm channel is a rename of this tree; a missed registration literal
   // ships a package whose two halves mount under different names (#725/#835).
   ['scoped-publish', 'scoped-publish-test.mjs', []],
+  ['client-build', 'build-client.mjs', ['--check']],
+  ['client-determinism', '../client/verify-determinism.mjs', []],
+  ['architecture-governance', 'architecture-governance-test.mjs', []],
+  ['factory-contract', 'factory-contract-test.mjs', []],
+  ['client-source', '../client/source-test.mjs', []],
+  ['pool-controller', 'pool-controller-test.mjs', []],
   ['client-lint', 'client-lint.mjs', []],
   ['sponsor', 'sponsor-test.mjs', []],
   ['heatmap', 'heatmap-test.mjs', []],
@@ -57,12 +71,15 @@ const suites = [
   ['picks-ui', 'picks-ui-test.mjs', []],
   ['stat-bucket-ui', 'stat-bucket-ui-test.mjs', []],
   ['free-pool', 'free-pool-test.mjs', []],
+  ['canonical-json', 'canonical-json-test.mjs', []],
   ['updater', 'updater-test.mjs', []],
+  ['update-cadence', 'update-cadence-test.mjs', []],
   ['upgrade-ui', 'upgrade-ui-test.mjs', []],
   ['reload', 'reload-test.mjs', []],
   ['reload-notice', 'reload-notice-test.mjs', []],
   ['forward', 'forward-test.mjs', []],
   ['gemini-gateway', 'gemini-gateway-test.mjs', []],
+  ['gemini-adapter', 'gemini-adapter-test.mjs', []],
   ['private-file', 'private-file-permissions-test.mjs', []],
   ['subscriptions', 'subscriptions-test.mjs', []],
   ['subscription-completion', 'subscription-completion-test.mjs', []],
@@ -73,6 +90,29 @@ const suites = [
   ['magpie-models', 'magpie-models-test.mjs', []],
   ['magpie-policy', 'magpie-policy-test.mjs', []],
   ['magpie-plugin', 'magpie-plugin-test.mjs', []],
+  ['magpie-product', '../src/magpie/tests/product.test.mjs', []],
+  ['local-hub-platform', '../packages/local-hub/shared/tests/platform.test.mjs', [], process.platform === 'win32' ? 300_000 : 120_000],
+  ['local-hub-standalone', '../packages/local-hub/shared/tests/standalone.test.mjs', []],
+  ['local-hub-secrets', '../packages/local-hub/shared/tests/secrets.test.mjs', []],
+  ['local-hub-integration-ports', '../packages/local-hub/shared/tests/integration-ports.test.mjs', []],
+  ...['contracts', 'credentials', 'outbound', 'policy', 'protocol', 'security', 'simulator'].map(name => [`local-hub-connectors-${name}`, `../packages/local-hub/connectors/tests/${name}.test.mjs`, []]),
+  ...[['hardware', 'hardware/hardware'], ['catalog', 'catalog/catalog'], ['downloads', 'downloads/downloads'], ['catalog-module', 'catalog/module']].map(([name, entry]) => [`local-hub-${name}`, `../packages/local-hub/${entry}.test.mjs`, []]),
+  ['local-hub-llm-engine', '../packages/local-hub/engines/llm/test/llamacpp.test.mjs', []],
+  ['local-hub-models-ui', 'local-hub-models-test.mjs', []],
+  ['local-hub-llm-gguf', '../packages/local-hub/inference/test/gguf.test.mjs', []],
+  ['local-hub-llm-module', '../packages/local-hub/inference/test/module.test.mjs', []],
+  ['local-hub-llm-provider', '../packages/local-hub/inference/test/provider.test.mjs', []],
+  ['local-hub-llm-gateway', '../packages/local-hub/inference/test/gateway.test.mjs', []],
+  ['local-hub-llm-router', '../packages/local-hub/inference/test/router.test.mjs', []],
+  ['local-hub-llm-tuner', '../packages/local-hub/inference/test/tuner.test.mjs', []],
+  ['local-hub-llm-chat', '../packages/local-hub/inference/test/management.test.mjs', []],
+  ['local-hub-bench', '../packages/local-hub/bench/test/bench.test.mjs', []],
+  ['local-hub-bench-management', '../packages/local-hub/bench/test/management.test.mjs', []],
+  ...['engines-module', 'storage-jobs', 'transports', 'workflows'].map(name => [`local-hub-media-${name}`, `../packages/local-hub/media/tests/${name}.test.mjs`, []]),
+  ...['core', 'providers', 'runtime', 'stream', 'templates'].map(name => [`local-hub-voice-${name}`, `../packages/local-hub/voice/tests/${name}.test.mjs`, []]),
+  ['local-hub-agents', '../packages/local-hub/agents/tests/run.mjs', []],
+  ['magpie-posix-launcher', '../src/magpie/tests/launcher-posix.test.mjs', []],
+  ['magpie-windows-launcher', '../src/magpie/tests/launcher.test.mjs', []],
   ['workbench', 'workbench-test.mjs', []],
   ['workbench-dialog-state', 'workbench-dialog-state-test.mjs', []],
   ['workbench-library', 'workbench-library-test.mjs', []],
@@ -82,14 +122,19 @@ const suites = [
   ['turn-accounting', 'turn-accounting-test.mjs', []],
   ['chan-relay', 'chan-relay-test.mjs', []],
   ['channel-pack', 'channel-pack-test.mjs', []],
+  ['channel-pack-loader', 'channel-pack-loader-test.mjs', []],
   ['channel-pack-gate', 'channel-pack-gate-test.mjs', []],
+  ['channel-queue-admission', 'channel-queue-admission-test.mjs', []],
+  ['minimax-tool-name', 'minimax-tool-name-test.mjs', []],
   ['auto-checkin-tick', 'auto-checkin-tick-test.mjs', []],
   ['channel-source', 'channel-pack-test.mjs', ['--source', '--channels-only']],
   ['channel-network', 'channel-network-test.mjs', []],
   ['channel-credits-rpc', 'channel-credits-rpc-test.mjs', []],
   ['channel-credits-ui', 'channel-credits-ui-test.mjs', []],
   ['channel-model-actions', 'channel-model-actions-test.mjs', []],
+  ['trae-max-context-ui', 'trae-max-context-ui-test.mjs', []],
   ['channel-login', 'channel-login-test.mjs', []],
+  ['channel-response-ui', 'channel-response-ui-test.mjs', []],
   ['channel-backup-ui', 'channel-backup-ui-test.mjs', []],
   ['qoder-catalog', 'qoder-catalog-test.mjs', []],
   ['qoder-machine', 'qoder-machine-test.mjs', []],
@@ -97,6 +142,7 @@ const suites = [
   ['channel-localization', 'channel-localization-test.mjs', []],
   ['client-async-locale', 'client-async-locale-test.mjs', []],
   ['client-async-locale-ui', 'client-async-locale-ui-test.mjs', []],
+  ['client-market-page', 'client-market-page-test.mjs', []],
   ['plugin-nav-layout-ui', 'plugin-nav-layout-ui-test.mjs', []],
   ['gemini-manual-callback', 'gemini-manual-callback-test.mjs', []],
   ['gemini-manual-rpc', 'gemini-manual-rpc-test.mjs', []],
@@ -111,8 +157,10 @@ const suites = [
   ['standalone-desktop-regression', 'standalone-desktop-regression-test.mjs', []],
   ['standalone-page-lifecycle', 'standalone-page-lifecycle-test.mjs', []],
   ['standalone-management', 'standalone-management-test.mjs', []],
+  ['standalone-management-transport', 'standalone-management-transport-test.mjs', []],
   ['standalone-lan', 'standalone-lan-test.mjs', []],
   ['standalone-frontend', 'standalone-frontend-test.mjs', []],
+  ['standalone-format', 'standalone-format-test.mjs', []],
   ['standalone-visibility-ui', 'standalone-visibility-ui-test.mjs', []],
   ['standalone-client-regression', 'standalone-client-regression-test.mjs', []],
   ['standalone-channels', 'standalone-channels-test.mjs', []],
@@ -120,7 +168,9 @@ const suites = [
   ['standalone-model-operation', 'standalone-model-operation-test.mjs', []],
   ['standalone-settings-host', 'standalone-settings-host-test.mjs', []],
   ['standalone-login-terminal', 'standalone-login-terminal-test.mjs', []],
-  ['standalone-package', 'standalone-package-test.mjs', ['--sources-only']],
+  // Twelve Windows ACL checks measured ~49s; the child budget is 150s on Windows,
+  // so the suite deadline must sit above it rather than below.
+  ['standalone-package', 'standalone-package-test.mjs', ['--sources-only'], process.platform === 'win32' ? 360_000 : 120_000],
   ['feedback-server', 'feedback-server-test.mjs', []],
   ['feedback-proxy', 'feedback-proxy-test.mjs', []],
   ['feedback-e2e', 'feedback-e2e-test.mjs', []],
@@ -148,6 +198,19 @@ const suites = [
   ['plugins-ui', 'plugins-ui-test.mjs', []],
   ['sniff', 'sniff-test.mjs', []],
   ['stream-failure', 'stream-failure-test.mjs', []],
+  ['native-stream-terminals', '../src/plugin-platform/tests/stream-terminals.test.mjs', []],
+  ['native-production-config', '../src/plugin-platform/tests/production-config.test.mjs', []],
+  ['native-production-state', '../src/plugin-platform/tests/production-state.test.mjs', []],
+  ['native-candidate-installation', '../src/plugin-platform/tests/candidate-installation.test.mjs', []],
+  ['native-market-route', 'native-market-route-test.mjs', []],
+  ['native-market-registry', 'native-market-registry-test.mjs', []],
+  ['native-market-standalone', 'native-market-standalone-test.mjs', []],
+  ['native-adapters', '../src/plugin-platform/tests/adapters.test.mjs', []],
+  ['native-admission', '../src/plugin-platform/tests/admission.test.mjs', []],
+  ['native-extensions-integration', '../src/plugin-platform/tests/extensions-integration.test.mjs', []],
+  ['native-product-models', '../src/plugin-platform/tests/product-models.test.mjs', []],
+  ['native-production-auth', '../src/plugin-platform/tests/production-auth.test.mjs', []],
+  ['native-usage-read-model', '../src/plugin-platform/tests/usage-read-model.test.mjs', []],
   ['stream-toolcall', 'stream-toolcall-test.mjs', []],
   ['truncation', 'truncation-test.mjs', []],
   ['recovery-estimate', 'recovery-estimate-test.mjs', []],
@@ -164,7 +227,9 @@ const suites = [
   ['eac-abort', 'eac-abort-test.mjs', []],
   ['eac-login', 'eac-login-test.mjs', []],
   ['eac-runtime-metadata', 'eac-runtime-metadata-test.mjs', []],
+  ['free-runtime-metadata', 'free-runtime-metadata-test.mjs', []],
   ['catalog-metadata', 'catalog-metadata-test.mjs', []],
+  ['eac-model-catalog', 'eac-model-catalog-test.mjs', []],
   ['kilo', 'kilo-test.mjs', []],
   ['offline', 'offline-test.mjs', []],
   // The aggregated feature set: the token savers ported from the upstream
@@ -179,8 +244,14 @@ const suites = [
   ['route', 'route-test.mjs', []],
   ['combo-advance', 'combo-advance-test.mjs', []],
   ['account-channel-routing', 'account-channel-routing-test.mjs', []],
+  ['account-channel-model', 'account-channel-model-test.mjs', []],
   ['prompt-saver', 'prompt-saver-test.mjs', []],
   ['anthropic', 'anthropic-test.mjs', []],
+  ['nvidia-multimodal', 'nvidia-multimodal-test.mjs', []],
+  ['audio-http', 'audio-http-test.mjs', []],
+  ['local-models', 'local-models-test.mjs', []],
+  ['standalone-multimodal-ui', 'standalone-multimodal-ui-test.mjs', []],
+  ['multimodal-gateway', 'multimodal-gateway-test.mjs', []],
   ['aggregate', 'aggregate-test.mjs', []],
   ['aggregate-wiring', 'aggregate-wiring-test.mjs', []],
   ['model-test', 'model-test-test.mjs', []],
@@ -192,7 +263,7 @@ const suites = [
   ['gateway-disconnect', 'gateway-disconnect-test.mjs', []],
   ['standalone-nav', 'standalone-nav-test.mjs', []],
   ['headroom', 'headroom-test.mjs', []],
-].filter(([name]) => (mode === 'contributor' ? !['manifest', 'release'].includes(name)
+].filter(([name]) => (mode === 'contributor' ? !contributorExcluded.has(name)
   : mode === 'release' ? releaseSuites.has(name) : true)
   && (only === null || name.startsWith(only)))
 
@@ -210,20 +281,25 @@ if (only !== null && suites.length === 0) {
  * detail" because buffered child output was unavailable. The deadline is well
  * above the slowest suite, and live output now identifies the last check seen.
  */
-const SUITE_TIMEOUT_MS = 120_000
+// Windows suites include real PowerShell/ACL and process-tree work. A loaded
+// host can double those timings; keep a per-suite ceiling that still kills a
+// genuine hang but does not turn a slow machine into a false failure.
+const SUITE_TIMEOUT_MS = process.platform === 'win32' ? 180_000 : 120_000
 
 /**
  * Run a suite while forwarding its output as it arrives. Keeping the output
  * live is important here: a timeout kills the child before a buffered pipe can
  * be read, which used to erase the last check printed by recovery-test.mjs.
  */
-function runSuite(script, args) {
+function runSuite(script, args, timeoutMs = SUITE_TIMEOUT_MS) {
   return new Promise(resolve => {
+    const env = testEnvironment()
+    if (env.OFM_BROWSER_EXECUTABLE) env.OFM_BROWSER_PATH = env.OFM_BROWSER_EXECUTABLE
     const child = spawn(process.execPath, [path.join(scriptsDir, script), ...args], {
       stdio: ['ignore', 'pipe', 'pipe'],
       // Offline suites mock Node fetch. The Bun protocol has its own loopback
       // tests; never let an existing mock accidentally send a live request.
-      env: { ...process.env, OUR_FREE_MODEL_FREE_TRANSPORT: 'node' },
+      env: { ...env, NODE_OPTIONS: `--import "${new URL('./lib/offline-preload.mjs', import.meta.url).href}"` },
     })
     let stdout = ''
     let stderr = ''
@@ -243,29 +319,36 @@ function runSuite(script, args) {
       timedOut = true
       child.kill()
       forceKillTimer = setTimeout(() => child.kill('SIGKILL'), 500)
-    }, SUITE_TIMEOUT_MS)
+    }, timeoutMs)
     child.once('error', error => {
       spawnError = error
     })
     child.once('close', (status, signal) => {
       clearTimeout(deadline)
       if (forceKillTimer !== undefined) clearTimeout(forceKillTimer)
-      resolve({ error: spawnError, signal, status, stdout, stderr, ms: Date.now() - started, timedOut })
+      resolve({ error: spawnError, signal, status, stdout, stderr, ms: Date.now() - started, timeoutMs, timedOut })
     })
   })
 }
 
 const results = []
 console.log(`test mode: ${mode}${mode === 'contributor' ? ' — code checks only; release readiness is checked separately' : ''}`)
-for (const [name, script, args] of suites) {
-  const run = await runSuite(script, args)
+for (const [name, script, args, timeoutMs] of suites) {
+  const run = await runSuite(script, args, timeoutMs)
   const output = `${run.stdout}${run.stderr}`.trimEnd().split('\n')
   const hung = run.timedOut || run.error !== null || run.signal !== null
   const ok = !hung && run.status === 0
   results.push({ name, ok, ms: run.ms, output })
+  // Keep the complete live output of a failed suite; the console only prints a
+  // short tail, which is not enough to tell a port/timing flake from a real
+  // regression. This directory is gitignored.
+  if (!ok) {
+    fs.mkdirSync(failureLogDir, { recursive: true })
+    fs.writeFileSync(path.join(failureLogDir, `${name}.log`), `${output.join('\n')}\n`)
+  }
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name.padEnd(14)} ${String(run.ms).padStart(5)} ms`)
   if (!ok) {
-    if (run.timedOut) console.log(`       killed at the ${SUITE_TIMEOUT_MS / 1000}s deadline — the live output above is the last diagnostic from the suite`)
+    if (run.timedOut) console.log(`       killed at the ${run.timeoutMs / 1000}s deadline — the live output above is the last diagnostic from the suite`)
     else if (hung) console.log(`       never finished (${run.error?.message ?? `signal ${run.signal}`})`)
     const detail = output.filter(line => /^(FAIL|✗|Error|error:)/.test(line.trim())).slice(0, 6)
     for (const line of (detail.length > 0 ? detail : output.slice(-12))) console.log(`       ${line}`)

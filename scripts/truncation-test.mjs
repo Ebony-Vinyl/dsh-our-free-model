@@ -133,6 +133,9 @@ const finishFrame = token => `data: ${JSON.stringify({ choices: [{ index: 0, del
   check('the empty failure survives the durable log round trip',
     JSON.stringify(failure) != null && JSON.parse(JSON.stringify(failure ?? {})).code, 'EMPTY_RESPONSE')
   check('an empty stop counts as a failed call', records.map(record => record.ok), [false])
+  // Issue #747: the stats sample is built from this record, so it must carry the
+  // same failure the turn finished with — not just `ok: false`.
+  check('…and its usage record carries the failure it finished with', records.map(record => record.failure), [failure])
 }
 
 // 6. Reasoning-only output is not empty — the user saw something.
@@ -177,6 +180,8 @@ const RETRYABLE = ['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPO
   check('a cut that delivered no token at all stays retryable',
     [silentFinish?.reason?.failure?.code, RETRYABLE.includes(silentFinish?.reason?.failure?.code)], ['TRANSPORT', true])
   check('…and is still a failed, truncated row', silent.records.map(record => [record.ok, record.truncated]), [[false, true]])
+  check('both cut rows name the code their turn finished with (issue #747)',
+    [...records, ...silent.records].map(record => record.failure?.code), [finish?.reason?.failure?.code, 'TRANSPORT'])
 }
 
 // 9. A finish token with no usage frame stays a success, but says so.
@@ -245,13 +250,14 @@ const CONTINUE_STATE = () => ({
 async function driveContinue(firstBody, secondBody, model = 'test-model-free') {
   SCRIPT.push(firstBody, secondBody)
   const before = served
-  const adapter = new FreeModelAdapter({ state: CONTINUE_STATE, recordUsage: () => {}, warn: () => {} })
+  const records = []
+  const adapter = new FreeModelAdapter({ state: CONTINUE_STATE, recordUsage: record => records.push(record), warn: () => {} })
   const chunks = []
   for await (const chunk of adapter.stream({
     model,
     messages: [{ role: 'user', content: [{ type: 'text', text: '写一篇长文' }] }],
   })) chunks.push(chunk)
-  return { chunks, requests: served - before }
+  return { chunks, requests: served - before, records }
 }
 {
   // First attempt: answer text then finish=length. Second scripted answer: the
@@ -264,6 +270,7 @@ async function driveContinue(firstBody, secondBody, model = 'test-model-free') {
   check('a length-cut answer auto-continues from its own text', textDeltas, '长文的开头，这里是续写的结尾。')
   check('the turn ends with a normal stop, not max-tokens', out.chunks.find(chunk => chunk.type === 'finish')?.reason, { kind: 'stop' })
   check('exactly two requests were spent', out.requests, 2)
+  check('a continued length-cut sample keeps the output-limit classification', out.records.map(record => record.failure?.code), ['OUTPUT_LIMIT', undefined])
 }
 {
   // A broken tool call (arguments cut mid-JSON) stays max-tokens with ONE

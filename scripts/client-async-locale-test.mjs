@@ -214,6 +214,63 @@ test('workbench refresh errors retranslate and preserve raw HTTP diagnostics', a
     }
   } finally { app.unmount() }
 })
+
+for (const [code, key] of [
+  ['MAGPIE_SIGNATURE_INVALID', 'engine.signatureInvalid'],
+  ['MAGPIE_SIGNATURE_TRUST_MISSING', 'engine.trustMissing'],
+  ['MAGPIE_POSIX_TOOLS_UNAVAILABLE', 'engine.posixToolsUnavailable'],
+  ['MAGPIE_POSIX_PORT_OWNERSHIP', 'engine.posixPortOwnership'],
+  ['MAGPIE_POSIX_PROFILE_UNSAFE', 'engine.posixProfileUnsafe'],
+  ['MAGPIE_LAUNCHER_DIGEST_MISMATCH', 'engine.launcherDigestMismatch'],
+  ['MAGPIE_STOP_UNCONFIRMED', 'engine.stopUnconfirmed'],
+]) test(`workbench shows localized guidance for ${code}`, async () => {
+  const { app, requests, render } = workspaceFixture()
+  try {
+    const bytesReady = code === 'MAGPIE_SIGNATURE_TRUST_MISSING'
+    requests[0].resolve({
+      status: { state: 'installed', ready: false },
+      readiness: { state: bytesReady ? 'READY_BYTES_ONLY' : 'NOT_READY', bytesReady, reason: code },
+      versions: [{ id: 'fixture', version: 'v1.2.3', bytesReady, ...(bytesReady
+        ? { signature: { state: 'NOT_READY', reason: code } } : { error: code }) }],
+    })
+    await tick()
+    const tree = render('en'); app.commit()
+    nodes(tree).find(node => node.children.includes(app.DICT.en['engine.check'])).props.onClick()
+    assert.equal(requests[1].path, '/engine/optional/check')
+    requests[1].reject(new Error(code)); await tick()
+    for (const language of ['zh', 'en', 'ru']) {
+      const tree = render(language); app.commit()
+      const message = app.DICT[language][key]
+      assert.ok(message, `${language} copy must exist for ${key}`)
+      assert.equal(text(alert(tree)), message)
+      assert.deepEqual(nodes(tree).filter(node => node.props.className?.includes('ofm_optionalreason')).map(text), [message, message])
+      assert.ok(!text(tree).includes(code))
+    }
+  } finally { app.unmount() }
+})
+
+test('workbench blocks restart while stop is unconfirmed and exposes Retry stopping', async () => {
+  const { app, requests, render } = workspaceFixture()
+  try {
+    const installed = {
+      status: { state: 'installed', ready: false, enabled: false, active: 'fixture' },
+      readiness: { state: 'READY_BYTES_ONLY', bytesReady: true, processRunnable: true, reason: 'MAGPIE_DISABLED' },
+      versions: [{ id: 'fixture', version: 'v1.2.3', bytesReady: true, signature: { state: 'VERIFIED' } }],
+    }
+    requests[0].resolve({ ...installed, status: { ...installed.status, state: 'error', error: 'MAGPIE_STOP_UNCONFIRMED' } })
+    await tick()
+    const tree = render('en'); app.commit()
+    const button = key => nodes(tree).find(node => node.children.includes(app.DICT.en[key]))
+    assert.equal(button('engine.enable').props.disabled, true)
+    assert.equal(button('engine.retryStop').props.disabled, false)
+    button('engine.retryStop').props.onClick()
+    assert.equal(requests[1].path, '/engine/optional/disable')
+    requests[1].resolve(installed)
+    await tick()
+    assert.equal(nodes(render('en')).find(node => node.children.includes(app.DICT.en['engine.enable'])).props.disabled, false)
+  } finally { app.unmount() }
+})
+
 test('workbench status retry clears error and restores the ready frame', async () => {
   const { app, requests, render } = workspaceFixture()
   try {
