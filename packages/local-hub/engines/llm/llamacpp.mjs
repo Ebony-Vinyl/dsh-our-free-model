@@ -161,6 +161,11 @@ export function createLlamaCppEngine(ctx, { resolveAsset = resolveOfficialAsset,
   async function launch(req, job, isRestart = false) {
     job.signal.throwIfAborted()
     if (!req || typeof req.modelId !== 'string' || !req.modelId || typeof req.modelPath !== 'string' || !isAbsolute(req.modelPath)) throw problem('LH_INVALID_INPUT')
+    if (req.source === 'market') {
+      const approved = await ctx.marketModels?.resolve?.(req.modelId)
+      if (req.userApproved !== true || req.trusted !== false || !approved || approved.userApproved !== true || approved.trusted !== false
+        || approved.path !== req.modelPath || approved.sha256 !== req.sha256) throw problem('LH_NOT_READY')
+    }
     const executable = await verifyFiles(job)
     const reserve = must(ctx.process?.reservePort?.bind(ctx.process)), spawn = must(ctx.process?.spawn?.bind(ctx.process))
     const reservation = await reserve({ host: '127.0.0.1' })
