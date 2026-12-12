@@ -46,7 +46,7 @@ export async function createSystemArchiveReader({ dataDir, signal }) {
       handle = await startByteProcess({
         entry: { launch: { maxProcesses: 4, maxMemoryBytes: 2 * 1024 ** 3 } },
         directory: session, home: session, executable, args,
-        environment: { LANG: 'C', LC_ALL: 'C' }, signal: combined,
+        environment: { LANG: 'C', LC_ALL: 'C', ...(process.platform === 'win32' ? {} : { PATH: '/usr/bin:/bin' }) }, signal: combined,
         validate, lifetimeMs: timeoutMs, onClose: () => removeOwned(dataDir, session),
       })
       const reads = await Promise.allSettled([collect(handle.output, maxBytes), collect(handle.stderr, 64 * 1024), handle.exit])
