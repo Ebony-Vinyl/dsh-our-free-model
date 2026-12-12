@@ -217,7 +217,8 @@ export function createLlamaCppEngine(ctx, { resolveAsset = resolveOfficialAsset,
       }
       if (!healthy) throw problem('LH_NOT_READY')
       job.signal.throwIfAborted()
-      connection = privateConn; active = { id: req.modelId, vision: !!req.mmproj }; launchRequest = req
+      connection = privateConn; active = { id: req.modelId, vision: !!req.mmproj,
+        ...(req.source === 'market' ? { source: 'market', trusted: false, userApproved: true, warnings: [{ code: 'MARKET_UNTRUSTED' }] } : {}) }; launchRequest = req
       state = 'running'; loadMs = now() - started; log(isRestart ? 'LLM_RESTARTED' : 'LLM_READY')
       return { ...publicStatus(), modelId: active.id, loadMs, tuning: { tier: profile.tier, explanation: profile.explanation, warnings: profile.warnings, estimates: profile.estimates, resolved: profile.resolved } }
     } catch (error) {
@@ -249,7 +250,8 @@ export function createLlamaCppEngine(ctx, { resolveAsset = resolveOfficialAsset,
     if (!connection || state !== 'running') return { ready: false, state }
     try { const res = await request('/health'); await res.body?.cancel(); return { ready: res.ok, state } } catch { return { ready: false, state: 'error' } }
   }
-  async function models() { return active ? [{ id: active.id, engineId: 'llamacpp', kind: active.vision ? 'vlm' : 'llm', loaded: true, vision: active.vision, evidence: { level: 'TESTED' } }] : [] }
+  async function models() { return active ? [{ id: active.id, engineId: 'llamacpp', kind: active.vision ? 'vlm' : 'llm', loaded: true, vision: active.vision,
+    ...(active.source === 'market' ? { source: 'market', trusted: false, userApproved: true, warnings: structuredClone(active.warnings) } : {}), evidence: { level: 'TESTED' } }] : [] }
   async function metrics() { const res = await request('/metrics'); if (!res.ok) throw problem('LH_NOT_READY'); return { samples: parsePrometheus(await res.text()), loadMs } }
   async function slots() {
     const res = await request('/slots'); if (!res.ok) throw problem('LH_NOT_READY')

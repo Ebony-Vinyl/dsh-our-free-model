@@ -43,7 +43,7 @@ export function createTransport({ network, connections = 4, retries = 2, timeout
   async function request(address, file, { method = 'GET', headers = {}, signal, consume } = {}) {
     if (typeof network?.fetch !== 'function') reject('DL_NETWORK_UNAVAILABLE')
     const hosts = [...new Set([...file.urls.map(value => new URL(value).hostname), ...(file.redirectHosts ?? [])])]
-    validatePublicUrl(address, { hosts })
+    validatePublicUrl(address)
     return limited(signal, async () => {
       for (let attempt = 0; attempt <= retries; attempt++) {
         signal?.throwIfAborted()

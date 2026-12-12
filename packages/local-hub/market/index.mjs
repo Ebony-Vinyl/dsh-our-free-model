@@ -26,7 +26,7 @@ export async function createMarketModule(ctx, options = {}) {
   const client = options.client ?? await createHfClient(ctx)
   let imports
   try { imports = await createMarketImports(ctx) } catch (error) { await client.close(); throw error }
-  let closed = false, tokenConfigured = null, lastFacets = { tasks: [], libraries: [], licenses: [], tags: [] }, facetsMeta = { stale: false, fetchedAt: null }
+  let closed = false, tokenConfigured = null, lastSearchInput = { limit: 30 }
   const shutdown = new AbortController()
   const signalFor = signal => AbortSignal.any([shutdown.signal, ...(ctx.signal ? [ctx.signal] : []), ...(signal ? [signal] : [])])
   async function detail(id, signal, token, includeReadme = false) {
@@ -48,8 +48,8 @@ export async function createMarketModule(ctx, options = {}) {
       const input = searchOptions(query), response = await client.search(input, { signal: signalFor(signal) })
       if (!Array.isArray(response.data) || response.data.length > 30) throw new HfError('HF_RESPONSE_INVALID')
       const models = response.data.map(normalizeModel).filter(row => input.gated === undefined || (input.gated ? row.gated === true || ['auto', 'manual'].includes(row.gated) : row.gated === false))
-      lastFacets = facets(models); facetsMeta = { stale: response.stale, fetchedAt: response.fetchedAt }
-      return { models, ...facetsMeta, nextCursor: response.nextCursor, facets: lastFacets }
+      lastSearchInput = input
+      return { models, stale: response.stale, fetchedAt: response.fetchedAt, nextCursor: response.nextCursor, facets: facets(models) }
     } },
     { method: 'GET', path: '/market/models/:id', handle: ({ params, query, signal }) => { keys(query, []); return detail(params.id, signalFor(signal), undefined, true) } },
     { method: 'GET', path: '/market/models/:id/files', handle: async ({ params, query, signal }) => {
@@ -67,16 +67,15 @@ export async function createMarketModule(ctx, options = {}) {
     } },
     { method: 'GET', path: '/market/facets', handle: async ({ query, signal }) => {
       keys(query, [])
-      if (!facetsMeta.fetchedAt) {
-        const response = await client.search({ limit: 30 }, { signal: signalFor(signal) })
-        if (!Array.isArray(response.data) || response.data.length > 30) throw new HfError('HF_RESPONSE_INVALID')
-        lastFacets = facets(response.data.map(normalizeModel)); facetsMeta = { stale: response.stale, fetchedAt: response.fetchedAt }
-      }
-      return { ...lastFacets, ...facetsMeta, scope: 'last-search-page' }
+      const response = await client.search(lastSearchInput, { signal: signalFor(signal) })
+      if (!Array.isArray(response.data) || response.data.length > 30) throw new HfError('HF_RESPONSE_INVALID')
+      const models = response.data.map(normalizeModel).filter(row => lastSearchInput.gated === undefined || (lastSearchInput.gated ? row.gated === true || ['auto', 'manual'].includes(row.gated) : row.gated === false))
+      return { ...facets(models), stale: response.stale, fetchedAt: response.fetchedAt, scope: 'last-search-page' }
     } },
     { method: 'POST', path: '/market/download-plan', bodyKeys: ['id', 'fileNames', 'quant'], maxBodyBytes: 16 * 1024, handle: ({ body, signal }) => plan(body, signalFor(signal)) },
     { method: 'POST', path: '/market/download', bodyKeys: ['id', 'fileNames', 'quant', 'acknowledgeLicense', 'gatedToken'], maxBodyBytes: 16 * 1024, handle: async ({ body, signal }) => {
       if (body.acknowledgeLicense !== true) fail('LH_FORBIDDEN', 403)
+      if (body.fileNames === undefined && body.quant === undefined) fail('LH_INVALID_INPUT')
       if (typeof ctx.downloads?.ensureExternal !== 'function' || typeof ctx.jobs?.run !== 'function') fail('LH_NOT_READY', 503)
       let token = body.gatedToken !== undefined ? validateToken(body.gatedToken) : await ctx.secrets?.get?.(HF_TOKEN_KEY)
       const requested = { id: body.id, ...(body.fileNames !== undefined ? { fileNames: body.fileNames } : {}), ...(body.quant !== undefined ? { quant: body.quant } : {}) }

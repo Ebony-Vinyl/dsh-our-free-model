@@ -84,8 +84,12 @@ export function createInferenceRouter(ctx, { engine, getModel, idleMs = 5 * 6000
       try {
         item.signal.throwIfAborted()
         if (active.spec.source === 'market') {
-          const current = await getModel(item.id, { signal: item.signal })
-          if (!current || current.source !== 'market' || current.userApproved !== true || current.trusted !== false || current.sha256 !== active.spec.sha256) throw error('LH_NOT_READY', 503)
+          if (ctx.marketModels?.isApproved) {
+            if (!await ctx.marketModels.isApproved(item.id)) throw error('LH_NOT_READY', 503)
+          } else {
+            const current = await getModel(item.id, { signal: item.signal })
+            if (!current || current.source !== 'market' || current.userApproved !== true || current.trusted !== false || current.sha256 !== active.spec.sha256) throw error('LH_NOT_READY', 503)
+          }
         }
         const result = item.kind === 'load' ? { modelId: active.id, loaded: true, loadMs: active.loadMs, context: active.effectiveConfig?.context ?? null, warnings: structuredClone(active.warnings),
           ...(active.spec.source === 'market' ? { source: 'market', trusted: false, userApproved: true } : {}) } : await engine.withConnection(conn => item.callback(conn, { signal: item.signal, modelId: active.id, model: active.spec, vision: active.vision, loadMs: active.loadMs, effectiveConfig: structuredClone(active.effectiveConfig) }))

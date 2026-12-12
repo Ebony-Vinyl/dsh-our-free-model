@@ -31,6 +31,13 @@ test('429 Retry-After is bounded and request cancellation never returns stale', 
   const abort = new AbortController(); abort.abort()
   await assert.rejects(client.search({}, { signal: abort.signal })); await client.close()
 })
+test('official pagination Link yields only its opaque cursor and the next search stays on mirror', async () => {
+  const calls = []
+  const client = await createHfClient({ network: { fetch: async address => { calls.push(address); return json([], { Link: '<https://huggingface.co/api/models?search=qwen&cursor=opaque_cursor>; rel="next"' }) } } })
+  const page = await client.search({ q: 'qwen' }); assert.equal(page.nextCursor, 'opaque_cursor')
+  await client.search({ q: 'qwen', cursor: page.nextCursor })
+  assert.ok(calls.every(address => new URL(address).hostname === 'hf-mirror.com')); await client.close()
+})
 test('optional token stays in Authorization and memory, and redirects strip it', async t => {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'market-token-')), calls = []
   t.after(async () => { assert.match(path.basename(dataDir), /^market-token-/); await fs.rm(dataDir, { recursive: true, force: true }) })

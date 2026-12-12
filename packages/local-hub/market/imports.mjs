@@ -41,6 +41,7 @@ export async function createMarketImports(ctx) {
   }
   return Object.freeze({
     list() { check(); return structuredClone(rows) },
+    isApproved(id) { check(); return rows.some(row => row.id === id && row.userApproved === true && row.trusted === false && row.runnable) },
     async register(plan, result, { signal } = {}) {
       check()
       const files = plan.files.map(file => {

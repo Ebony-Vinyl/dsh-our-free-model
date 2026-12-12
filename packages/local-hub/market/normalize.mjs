@@ -7,7 +7,8 @@ const date = value => typeof value === 'string' && Number.isFinite(Date.parse(va
 const invalid = () => { throw new HfError('HF_INVALID_INPUT', 400) }
 export function licenseInfo(value, tags = []) {
   const candidates = strings(value, 10)
-  const declared = candidates.length === 1 ? candidates[0].toLowerCase() : candidates.length ? candidates.join(', ').toLowerCase() : strings(tags).find(t => t.startsWith('license:'))?.slice(8).toLowerCase() ?? 'unknown'
+  const values = candidates.length ? candidates : strings(tags).filter(t => t.startsWith('license:')).map(t => t.slice(8))
+  const declared = values.length === 1 ? values[0].toLowerCase() : values.length ? values.join(', ').toLowerCase() : 'unknown'
   const commercialOk = /(?:^|[- ,])nc(?:$|[- ,])|non[- ]?commercial/.test(declared) ? false
     : /^(?:apache-2\.0|mit|bsd(?:-[234]-clause)?|cc0(?:-1\.0)?|cc-by(?:-[234]\.0)?)$/.test(declared) ? true : null
   return { license: declared, commercialOk }
@@ -23,8 +24,8 @@ export function normalizeModel(row) {
     lastModified: date(row.lastModified), createdAt: date(row.createdAt), usedStorage: number(row.usedStorage), ...(safetensors ? { safetensors } : {}) }
 }
 export function quantOf(name) {
-  const quant = name.match(/(?:^|[.\/_-])((?:IQ\d(?:_[A-Z0-9]+)*|Q[2-8]_(?:K(?:_[SML])?|[01])|BF16|F16|F32))(?=[.\/_-]|$)/i)?.[1]
-  return quant?.toUpperCase() ?? null
+  const quant = name.match(/(?:^|[.\/_-])((?:IQ\d(?:_[A-Z0-9]+)*|Q[2-8]_(?:K(?:_[SML])?|[01])|BF16|FP?16|FP?32))(?=[.\/_-]|$)/i)?.[1]
+  return quant?.toUpperCase().replace(/^FP/, 'F') ?? null
 }
 export function filePath(value) {
   if (typeof value !== 'string' || value.length < 1 || value.length > 400 || /[\\:\u0000-\u001f\u007f%?#]/.test(value)
@@ -42,6 +43,7 @@ export function normalizeFiles(rows) {
     return { path: name, size, sha256, type: row.type === 'directory' ? 'directory' : row.type === 'file' ? 'file' : 'unknown', isLfs, quant: quantOf(name), kind }
   })
   if (new Set(result.map(row => row.path.toLowerCase())).size !== result.length) throw new HfError('HF_RESPONSE_INVALID')
+  if (Buffer.byteLength(JSON.stringify(result)) > 220 * 1024) throw new HfError('HF_RESPONSE_TOO_LARGE')
   return result
 }
 export function normalizeDetail(raw, { readme = '', truncated = false } = {}) {
@@ -62,8 +64,7 @@ export function downloadPlan(model, tree, { fileNames, quant } = {}) {
   if (!/^[a-f0-9]{40}$/.test(model.revision) || model.disabled) invalid()
   if (fileNames !== undefined && (!Array.isArray(fileNames) || !fileNames.length || fileNames.length > 128 || new Set(fileNames).size !== fileNames.length || fileNames.some(name => !tree.some(row => row.path === name)))) invalid()
   if (quant !== undefined && (typeof quant !== 'string' || quantOf(`model-${quant}.gguf`) !== quant.toUpperCase())) invalid()
-  if (!fileNames && !quant) invalid()
-  let selected = tree.filter(row => row.type === 'file' && (fileNames ? fileNames.includes(row.path) : row.kind === 'weights' && row.quant === quant.toUpperCase()))
+  let selected = tree.filter(row => row.type === 'file' && (fileNames ? fileNames.includes(row.path) : row.kind === 'weights' && (!quant || row.quant === quant.toUpperCase())))
   if (!selected.length || fileNames && selected.length !== fileNames.length) invalid()
   const shards = new Set(selected.map(row => row.path.replace(/-\d{5}-of-\d{5}(?=\.gguf$)/i, '-SHARD')))
   for (const row of tree) if (/-\d{5}-of-\d{5}\.gguf$/i.test(row.path) && shards.has(row.path.replace(/-\d{5}-of-\d{5}(?=\.gguf$)/i, '-SHARD')) && !selected.includes(row)) selected.push(row)
@@ -72,6 +73,7 @@ export function downloadPlan(model, tree, { fileNames, quant } = {}) {
     if (split && selected.filter(file => file.path.replace(/-\d{5}-of-\d{5}(?=\.gguf$)/i, '-SHARD') === row.path.replace(/-\d{5}-of-\d{5}(?=\.gguf$)/i, '-SHARD')).length !== Number(split[2])) invalid()
   }
   const weightsSelected = selected.some(row => row.kind === 'weights' && /\.gguf$/i.test(row.path)), warnings = ['MARKET_UNTRUSTED', 'LICENSE_NOT_VERIFIED']
+  if (!fileNames && !quant) warnings.push('SELECTION_REQUIRED')
   const projectors = tree.filter(row => row.type === 'file' && row.kind === 'mmproj')
   if (weightsSelected && !selected.some(row => row.kind === 'mmproj')) {
     if (projectors.length === 1) selected.push(projectors[0])

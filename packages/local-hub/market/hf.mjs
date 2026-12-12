@@ -130,7 +130,9 @@ export async function createHfClient({ dataDir, network, secrets, signal: hubSig
         const next = response.headers.get('link')?.match(/<([^>]+)>;\s*rel="?next"?/i)?.[1]
         if (next) {
           const link = hfUrl(new URL(next, origin).href)
-          if (link.origin !== origin || link.pathname !== '/api/models') throw new HfError('HF_RESPONSE_INVALID')
+          // HF mirrors retain the official origin in Link. Extract only the
+          // opaque cursor; never dial that URL or inherit its other parameters.
+          if (!HF_ORIGINS.includes(link.origin) || link.pathname !== '/api/models') throw new HfError('HF_RESPONSE_INVALID')
           nextCursor = link.searchParams.get('cursor')
           if (nextCursor) safeText(nextCursor, 1600)
         }
