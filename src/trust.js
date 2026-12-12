@@ -102,7 +102,13 @@ export function rejectionFor(req, connection, onRejection, peer) {
     const admit = connection?.admit
     if (typeof admit === 'function') {
       const admission = admit.call(connection, req)
-      const status = admission && typeof admission === 'object' ? admission.rejection : undefined
+      // `requestRejection` reports a bare status and the view wraps it in an
+      // envelope, but a host may also publish `admit` with the bare form. A
+      // number is the same decision either way: reading only the envelope
+      // turned a mounted host's 401/403 into "let the handler run", which is
+      // the one thing this fence exists to prevent.
+      const status = typeof admission === 'number' ? admission
+        : admission && typeof admission === 'object' ? admission.rejection : undefined
       if (status === undefined) return undefined
       decision = { status, source: 'connection', reason: 'host-rejected' }
     } else {
