@@ -1,7 +1,7 @@
 {
   "version": "3.0.5",
   "base": "../",
-  "publishedAt": "2026-12-11T13:12:32.540Z",
+  "publishedAt": "2026-12-12T03:33:00.602Z",
   "notes": "",
   "files": [
     {
@@ -161,8 +161,8 @@
     },
     {
       "path": "src/bun-fetch.js",
-      "size": 9423,
-      "sha256": "5f806851ae91dc52af26bef71272a5384a41e8c97e9904ee9ccc9d86ab39df08"
+      "size": 12097,
+      "sha256": "682a1209d4a39a00a1435c5456cce0fef2404ab4de3380c5bb1dc0f08f0cc654"
     },
     {
       "path": "src/canonical-json.js",
@@ -770,5 +770,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "/TkDhBHMkVs3pT4n8wpRCUOzBC1IWWN7rqxQOtl3wfK73MmZq3Q/jhc6kRYs0wNfdc+xwBIV/aMEM9xxtiOrBQ=="
+  "signature": "K405eM/LI91RjxEDCuwM+3KLZDyl0D7h7wLFfU5/d9Dpa1KxdDNbWUOIy50bN5oeZxK5t7aa9T9W9U1ELiDjBA=="
 }

@@ -159,8 +159,8 @@
     },
     {
       "path": "src/bun-fetch.js",
-      "size": 9423,
-      "sha256": "5f806851ae91dc52af26bef71272a5384a41e8c97e9904ee9ccc9d86ab39df08"
+      "size": 12097,
+      "sha256": "682a1209d4a39a00a1435c5456cce0fef2404ab4de3380c5bb1dc0f08f0cc654"
     },
     {
       "path": "src/canonical-json.js",
