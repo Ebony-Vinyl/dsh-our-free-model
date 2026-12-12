@@ -571,6 +571,7 @@ export async function* consumeMinimaxSse(
           type: 'tool-call-delta',
           index,
           id: ToolCallId(state?.toolId ?? ''),
+          ...(state?.toolName !== undefined ? { name: state.toolName } : {}),
           argumentsDelta: d.partial_json,
         }
       }

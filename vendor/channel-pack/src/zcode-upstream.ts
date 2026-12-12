@@ -738,11 +738,10 @@ export async function fetchZcodeModels(
       models.push({
         id,
         name: typeof record.name === 'string' && record.name.length > 0 ? record.name : id,
-        // 缺字段时给保守值（0 会让 DSH 认为无窗口）。
-        contextWindow: contextWindow !== undefined && contextWindow > 0 ? contextWindow : 200_000,
-        maxTokens: maxCompletionTokens !== undefined && maxCompletionTokens > 0
-          ? maxCompletionTokens
-          : 32_768,
+        ...contextWindow !== undefined && Number.isSafeInteger(contextWindow) && contextWindow > 0
+          ? { contextWindow } : {},
+        ...maxCompletionTokens !== undefined && Number.isSafeInteger(maxCompletionTokens) && maxCompletionTokens > 0
+          ? { maxTokens: maxCompletionTokens } : {},
         supportsImage: vision,
         ...reasoningLevels !== undefined ? { reasoningLevels } : {},
         ...defaultReasoningLevel !== undefined ? { defaultReasoningLevel } : {},

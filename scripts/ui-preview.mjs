@@ -69,7 +69,7 @@ const BIG_DIFF = [
   '',
 ].join('\n')
 
-const TABS = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
+const TABS = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks', 'feedback']
 
 // ── module resolution ────────────────────────────────────────────────────────
 /**
@@ -166,6 +166,24 @@ say(`free lane stub at ${freeLane.base}`)
 // aggregate lane that pings it must not reach the internet from a preview run. A
 // local listing stands in, which also makes 「测试」 and 「发现模型」 safe to click.
 const aggregateRequests = []
+const headroomServer = http.createServer((req, res) => {
+  const chunks = []
+  req.on('data', row => chunks.push(row))
+  req.on('end', () => {
+    let body = {}
+    try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') } catch { /* scripted */ }
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({
+      messages: (body.messages ?? []).map(message => ({ ...message, content: `${message.content ?? ''} [headroom]` })),
+      stats: { tokens_before: 1800, tokens_after: 700, tokens_saved: 1100 },
+    }))
+  })
+})
+await new Promise(resolve => headroomServer.listen(0, '127.0.0.1', resolve))
+headroomServer.unref()
+const headroomBase = `http://127.0.0.1:${headroomServer.address().port}`
+say(`headroom stub at ${headroomBase}`)
+
 const aggregateServer = http.createServer((req, res) => {
   const url = String(req.url ?? '')
   if (req.method === 'GET' && url.endsWith('/models')) {
@@ -224,7 +242,12 @@ fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({
   forward: { enabled: true, host: '127.0.0.1', port: forwardPort, lan: { enabled: false, port: 0 } },
   // Both savers on, at levels that are not the shipped default ('off' for the
   // prompt families) — the segmented picker has to show a real selection.
-  tokenSaver: { enabled: true, rtk: true, prompts: { caveman: 'wenyan', ponytail: 'lite' } },
+  tokenSaver: {
+    enabled: true,
+    rtk: true,
+    prompts: { caveman: 'wenyan', ponytail: 'lite' },
+    headroom: { enabled: true, url: headroomBase, compressUserMessages: false, timeoutMs: 4000 },
+  },
   aggregate: {
     enabled: true,
     providers: {
@@ -607,12 +630,10 @@ async function shoot({ variant, width, height, scale, dark = false, locale = 'zh
     say(`#root holds: ${diagnostic.root.slice(0, 500) || '(nothing)'}`)
     throw error
   }
-  const labels = await page.$$eval('.ofm_tabs .ofm_tab', nodes => nodes.map(node => node.textContent.replace(/\s+/g, ' ').trim()))
-  if (labels.length !== TABS.length) problems.push(`${variant}: the tab strip has ${labels.length} tabs, expected ${TABS.length} (${labels.join(' | ')})`)
 
   // The first visit opens the disclaimer dialog over the whole page, so every
   // click below lands on the scrim and times out — the harness then reports
-  // "could not be driven" for all thirteen tabs while the page is perfectly
+  // "could not be driven" for all fourteen tabs while the page is perfectly
   // fine. Photograph a returning user: acknowledge once (the ack persists in
   // the plugin's settings, so the later variants see no dialog at all) and wait
   // for the scrim to leave the DOM before clicking anything.
@@ -629,12 +650,33 @@ async function shoot({ variant, width, height, scale, dark = false, locale = 'zh
     }
   }
 
+  // The page strip lists one group at a time, so every tab is counted by walking
+  // the five groups rather than by reading the strip once. This has to run after
+  // the first-visit dialog is gone: clicking the groups under the scrim times out.
+  const labels = []
+  for (const index of [0, 1, 2, 3, 4]) {
+    await page.locator('.ofm_navgroup').nth(index).click()
+    for (const text of await page.locator('.ofm_tabs .ofm_tab').allTextContents()) {
+      const clean = text.replace(/\s+/g, ' ').trim()
+      if (!labels.includes(clean)) labels.push(clean)
+    }
+  }
+  await page.locator('.ofm_navgroup').first().click()
+  if (labels.length !== TABS.length) problems.push(`${variant}: the navigation reaches ${labels.length} pages, expected ${TABS.length} (${labels.join(' | ')})`)
+
   for (const entry of shots) {
     // One shot failing (a control that never appeared, a selector that matches
     // nothing) must not cost the rest of the run its screenshots.
     try {
       if (entry.tab !== undefined) {
-        await page.click(`.ofm_tabs .ofm_tab >> nth=${TABS.indexOf(entry.tab)}`)
+        // A page lives under its group: open the group first, then the page.
+        const group = await page.evaluate(id => {
+          const groups = [...document.querySelectorAll('.ofm_navgroup')]
+          const index = groups.findIndex(node => node.dataset.pages?.split(',').includes(id))
+          return index
+        }, entry.tab)
+        if (group >= 0) await page.locator('.ofm_navgroup').nth(group).click()
+        await page.click(`#ofm-tab-${entry.tab}`)
         await waitForSettled(page)
       }
       if (entry.before !== undefined) {
@@ -867,7 +909,7 @@ await shoot({
       // The enhancement detail: the declared hooks render as chips.
       tab: 'extensions', label: 'extensions+detail+hooks', file: 'extensions-detail-hooks.png',
       before: async page => {
-        await page.locator('.ofm_extcard').filter({ hasText: 'model-filter' }).getByRole('button', { name: '详情', exact: true }).click()
+        await page.locator('[data-ofm-extension-id=model-filter] [aria-haspopup=dialog]').click()
       },
       after: async page => { await page.keyboard.press('Escape') },
     },
@@ -875,7 +917,7 @@ await shoot({
       // The lane-takeover badge, in the drawer that decides the install.
       tab: 'extensions', label: 'extensions+detail+replaces', file: 'extensions-detail-kilo.png',
       before: async page => {
-        await page.locator('.ofm_extcard').filter({ hasText: 'kilo-free' }).getByRole('button', { name: '详情', exact: true }).click()
+        await page.locator('[data-ofm-extension-id=kilo-free] [aria-haspopup=dialog]').click()
       },
       after: async page => { await page.keyboard.press('Escape') },
     },
@@ -894,6 +936,7 @@ await shoot({
   shots: [
     { tab: 'aggregate', label: 'aggregate cards', file: 'aggregate-cards.png', selector: '.ofm_sec >> nth=0' },
     { tab: 'saver', label: 'saver prompt savers', file: 'saver-savers.png', selector: '.ofm_sec >> nth=1' },
+    { tab: 'saver', label: 'saver headroom', file: 'saver-headroom.png', selector: '.ofm_sec >> nth=3' },
     { tab: 'routing', label: 'routing chains', file: 'routing-cards.png', selector: '.ofm_sec >> nth=0' },
     { tab: 'gateway', label: 'gateway clients', file: 'gateway-clients.png', selector: '.ofm_sec >> nth=2' },
   ],
@@ -939,7 +982,8 @@ async function interactionPass() {
   page.on('pageerror', error => errors.push(String(error?.message ?? error)))
   await page.goto(`${origin}/?locale=zh`, { waitUntil: 'load' })
   await page.waitForSelector('.ofm_tabs .ofm_tab', { timeout: 15000 })
-  await page.click(`.ofm_tabs .ofm_tab >> nth=${TABS.indexOf('saver')}`)
+  await page.locator('.ofm_navgroup', { hasText: '调优' }).first().click()
+  await page.click('#ofm-tab-saver')
   await waitForSettled(page)
   const rtk = page.locator('.ofm_sec').nth(2).locator('.ofm_switch').first()
   const read = async () => await rtk.getAttribute('aria-checked')
@@ -967,6 +1011,10 @@ if (process.env.OFM_PREVIEW_HOLD === '1') {
   await new Promise(() => {})
 }
 await browser.close()
+if (process.argv.includes('--hold')) {
+  say(`holding the preview open at ${origin} (--hold)`)
+  await new Promise(() => {})
+}
 server.close()
 for (const dispose of ctx.__disposers ?? []) { try { dispose() } catch { /* teardown is best effort */ } }
 freeLane.close()

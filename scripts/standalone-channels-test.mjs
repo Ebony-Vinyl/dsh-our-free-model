@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -20,6 +21,11 @@ let checks = 0, failures = 0
 let hold
 let cancelled = false
 let loginReady = true
+let legacyEacWorker = false
+const eacBindings = new Map()
+const bindingHeaders = { 'x-ofm-login-binding': 's256' }
+const matchesVerifier = (link, verifier) => typeof verifier === 'string'
+  && eacBindings.get(link) === createHash('sha256').update(verifier).digest('base64url')
 const check = async (name, body) => {
   checks++
   try { await body(); console.log(`ok   ${name}`) }
@@ -43,11 +49,13 @@ const token = domain => ({
 const upstream = http.createServer(async (req, res) => {
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
-  const pathname = new URL(req.url, 'http://localhost').pathname
+  const url = new URL(req.url, 'http://localhost')
+  const { pathname } = url
+  const link = url.searchParams.get('link')
   const raw = Buffer.concat(chunks).toString()
   const body = raw ? req.headers['content-type']?.includes('application/x-www-form-urlencoded')
     ? Object.fromEntries(new URLSearchParams(raw)) : JSON.parse(raw) : {}
-  requests.push({ pathname, body, headers: req.headers })
+  requests.push({ pathname, link, body, headers: req.headers })
   const signed = typeof req.headers['x-ofm-signature'] === 'string'
   if (signed) {
     const expected = signSealedRequest(openSeal().signingSecret, { method: req.method, path: pathname.replace(/^\/remote/, ''), body: raw }, Number(req.headers['x-ofm-timestamp']))
@@ -56,10 +64,24 @@ const upstream = http.createServer(async (req, res) => {
   if (pathname.endsWith('/auth/status')) {
     json(res, { configured: true, required: true, authorized: req.headers['x-ofm-user'] === 'fixture-eac-user', starred: true, login: 'fixture-github', repo: 'Ebony-Vinyl/dsh-our-free-model' })
   } else if (pathname.endsWith('/auth/github/start')) {
-    res.writeHead(302, { location: 'https://github.com/login/oauth/authorize' }); res.end()
+    if (legacyEacWorker) return json(res, { error: 'bad link code' }, 400)
+    const challenge = req.headers['x-ofm-login-challenge']
+    if (!/^s256\.[A-Za-z0-9_-]{32}$/.test(link ?? '') || !/^[A-Za-z0-9_-]{43}$/.test(challenge ?? '')) {
+      return json(res, { error: 'invalid bound registration' }, 400)
+    }
+    eacBindings.set(link, challenge)
+    res.writeHead(302, { location: 'https://github.com/login/oauth/authorize', ...bindingHeaders }); res.end()
   } else if (pathname.endsWith('/auth/poll')) {
+    if (!matchesVerifier(link, req.headers['x-ofm-login-verifier'])) return json(res, { error: 'login verifier required' }, 403)
+    res.setHeader('x-ofm-login-binding', bindingHeaders['x-ofm-login-binding'])
     json(res, { status: 'ok', token: 'fixture-eac-user', login: 'fixture-github', avatar: '', ackRequired: true })
-  } else if (pathname.endsWith('/auth/logout') || pathname.endsWith('/auth/ack')) {
+  } else if (pathname.endsWith('/auth/ack')) {
+    if (req.headers['x-ofm-user'] !== 'fixture-eac-user' || !matchesVerifier(link, req.headers['x-ofm-login-verifier'])) {
+      return json(res, { error: 'invalid delivery confirmation' }, 401)
+    }
+    eacBindings.delete(link)
+    json(res, { ok: true })
+  } else if (pathname.endsWith('/auth/logout')) {
     json(res, { ok: true })
   } else if (pathname.endsWith('/pool')) {
     json(res, { ok: true, inflight: 3, pool: 100, active24h: 5, poolSource: 'configured' })
@@ -139,8 +161,12 @@ const activeAccounts = ['cline', 'loomy'].map(provider => ({
   id: `${provider}-fixture`, provider, nickname: '本机替身账号', enabled: true, refreshable: false,
   createdAt: Date.now(), expiresAt: Date.now() + 86400000, credentialRef: `${provider.toUpperCase()}_ACCOUNT_FIXTURE`,
 }))
+const reauthAccounts = ['a', 'b'].map(id => ({
+  id: `trae-${id}`, provider: 'trae', nickname: `TRAE ${id}`, enabled: true, refreshable: false,
+  createdAt: Date.now(), credentialRef: `TRAE_ACCOUNT_${id.toUpperCase()}`,
+}))
 fs.writeFileSync(path.join(dataDir, 'channel-pack', 'state.json'), JSON.stringify({
-  accounts: [...unsupportedAccounts, ...activeAccounts], disabledModels: {},
+  accounts: [...unsupportedAccounts, ...activeAccounts, ...reauthAccounts], disabledModels: {},
 }))
 const unsupportedCredentials = Object.fromEntries(unsupportedAccounts.map(account => [account.credentialRef,
   JSON.stringify(token(account.provider === 'unsupported-alpha' ? 'unsupported.invalid' : 'unsupported-beta.invalid'))]))
@@ -148,6 +174,10 @@ const seed = createCredentials(dataDir)
 for (const [ref, value] of Object.entries(unsupportedCredentials)) await seed.set(ref, value)
 await seed.set('CLINE_ACCOUNT_FIXTURE', JSON.stringify({ access_token: 'workos:fixture-cline', expire_time: Date.now() + 86400000, account_id: 'fixture-user' }))
 await seed.set('LOOMY_ACCOUNT_FIXTURE', JSON.stringify({ access_token: 'fixture-loomy', userid: 'fixture-user', phone: '13000000000', expires_at: String(Date.now() + 86400000) }))
+for (const account of reauthAccounts) await seed.set(account.credentialRef, JSON.stringify({
+  access_token: `fixture-${account.id}`, refresh_token: 'fixture-trae-refresh', uid: account.id, machine_id: 'fixture', device_id: 'fixture',
+  expires_at: String(Date.now() + 86400000),
+}))
 seed.dispose()
 const assertUnsupportedDataPreserved = () => {
   const state = JSON.parse(fs.readFileSync(path.join(dataDir, 'channel-pack/state.json'), 'utf8'))
@@ -222,6 +252,46 @@ try {
     assert.equal(fs.existsSync(path.join(dshHome, 'channel-pack')), false)
     assert.equal((await api('/api/management/eac/status')).value.local, false)
   })
+  await check('TRAE Max 使用独立渠道数据目录，设置立即可读', async () => {
+    const file = path.join(dataDir, 'channel-pack/trae-max-context.json')
+    const hostFile = path.join(dshHome, 'channel-pack/trae-max-context.json')
+    const provider = { provider: 'trae' }
+    const get = () => rpc('model.getMaxContext', provider)
+    const set = on => rpc('model.setMaxContext', { ...provider, on })
+    assert.deepEqual(await get(), { on: false, overriddenByEnv: false })
+    assert.equal(fs.existsSync(file), false)
+    assert.deepEqual(await set(true), { on: true, overriddenByEnv: false })
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { on: true })
+    assert.equal(fs.existsSync(hostFile), false)
+    assert.deepEqual(await get(), { on: true, overriddenByEnv: false })
+    assert.deepEqual(await set(false), { on: false, overriddenByEnv: false })
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { on: false })
+  })
+  await check('OAuth 全部失效公开 needsReauth 且退出路由，部分可用恢复路由 (#716)', async () => {
+    const read = async () => {
+      await service.channels.refresh()
+      return (await api('/api/management/summary')).value
+    }
+    let summary = await read()
+    const traeRows = summary.catalog.filter(row => row.channel === 'trae')
+    assert.ok(traeRows.length > 0)
+    assert.ok(traeRows.every(row => row.needsReauth === true && row.routable === false))
+    assert.equal(summary.channels.providers.trae.needsReauth, true)
+    assert.equal(summary.channels.accounts.filter(row => row.provider === 'trae').length, 2)
+    assert.ok(summary.channels.accounts.every(row => JSON.stringify(Object.keys(row).sort()) === JSON.stringify(['enabled', 'id', 'needsReauth', 'provider'])))
+    for (const provider of ['cline', 'loomy']) {
+      assert.equal(summary.channels.accounts.find(row => row.provider === provider).needsReauth, false)
+      assert.ok(summary.catalog.some(row => row.channel === provider && row.routable && !row.needsReauth))
+    }
+    assert.equal((await api('/v1/models')).value.data.some(row => row.owned_by === 'trae'), false)
+    await rpc('account.update', { accountId: 'trae-b', patch: { refreshable: true } })
+    summary = await read()
+    assert.equal(summary.channels.providers.trae.needsReauth, false)
+    assert.ok(summary.catalog.some(row => row.channel === 'trae' && !row.needsReauth && row.routable))
+    assert.ok((await api('/v1/models')).value.data.some(row => row.owned_by === 'trae'))
+    await rpc('account.update', { accountId: 'trae-b', patch: { refreshable: false } })
+    await service.channels.refresh()
+  })
   await check('routing save reaches the real channel worker, with exact tool constraints and one accounting owner', async () => {
     const login = await fetch(service.url + '/api/management/session', {
       method: 'POST', headers: { 'content-type': 'application/json' },
@@ -266,6 +336,35 @@ try {
       assert.equal((await manage('/routing/remove', { id })).response.status, 200)
     }
   })
+  await check('management tests the account model under both ids and reports its measured availability', async () => {
+    const model = 'cline/cline-free/mimo-v2.6-flash'
+    const qualified = 'account:' + model
+    const listed = (await api('/v1/models')).value.data.find(row => row.id === model)
+    const defaultEffort = listed.reasoning.default
+    const otherEffort = listed.reasoning.efforts.find(level => level.id !== defaultEffort).id
+    const dispatched = () => requests.filter(row => row.pathname.endsWith('/chat/completions')
+      && row.body.model === 'cline-free/mimo-v2.6-flash')
+
+    const before = dispatched().length
+    const denied = await api('/api/management/models/test', { model }, { authorization: '' })
+    assert.equal(denied.response.status, 401)
+    assert.equal(dispatched().length, before)
+
+    for (const [id, effort, expected] of [[model, undefined, defaultEffort], [qualified, otherEffort, otherEffort]]) {
+      const tested = await api('/api/management/models/test', { model: id, effort })
+      assert.equal(tested.response.status, 200, JSON.stringify(tested.value))
+      assert.equal(tested.value.ok, true)
+      assert.equal(tested.value.model, qualified)
+      assert.equal(tested.value.effort, expected)
+      assert.equal(dispatched().at(-1).body.reasoning_effort, expected)
+    }
+    assert.equal(dispatched().length, before + 2)
+    const summary = (await api('/api/management/summary')).value
+    const measured = summary.catalog.find(row => row.id === model)
+    assert.equal(measured.testModelId, qualified)
+    assert.equal(measured.availability, 'available')
+    assert.equal(measured.availabilitySource, 'manual')
+  })
   await check('账号渠道与 Kilo 共用完整 ID 时精确匹配，并在账号离场后重算资格', async () => {
     const shared = 'loomy/fixture-free'
     const sibling = 'loomy/fixture:free'
@@ -287,6 +386,17 @@ try {
 
       const before = await view()
       assert.deepEqual(before.rows.filter(row => row.id === shared).map(row => row.channel).sort(), ['kilo', 'loomy'])
+      const accountRowBefore = before.rows.find(row => row.id === shared && row.channel === 'loomy')
+      const kiloRowBefore = before.rows.find(row => row.id === shared && row.channel === 'kilo')
+      assert.equal(accountRowBefore.testModelId, 'account:' + shared)
+      assert.equal(kiloRowBefore.testModelId, undefined)
+      const tested = await api('/api/management/models/test', { model: accountRowBefore.testModelId })
+      assert.equal(tested.response.status, 200, JSON.stringify(tested.value))
+      assert.equal(tested.value.ok, true)
+      assert.equal(tested.value.effort, 'high')
+      const afterTest = (await view()).rows.filter(row => row.id === shared)
+      assert.equal(afterTest.find(row => row.channel === 'loomy').availabilitySource, 'manual')
+      assert.notEqual(afterTest.find(row => row.channel === 'kilo').availabilitySource, 'manual')
       assert.equal(before.rows.find(row => row.id === sibling)?.channel, 'kilo')
       assert.ok(before.rows.every(row => row.hiddenByUser === false && row.hiddenIds.join() === ''))
       assert.equal(before.publicIds.filter(id => id === shared).length, 2)
@@ -536,14 +646,31 @@ try {
     assert.equal(Object.keys(restored.disabledModels.cline ?? {}).length, 0)
     assert.equal((await rpc('credits.permanentLock', { provider: 'loomy' })).locked, true)
   })
-  await check('EAC 原 GitHub 登录、签名、用户 token、清单及退出链路可用', async () => {
+  await check('EAC 旧网关明确拒绝新版登录，升级后原登录、签名、清单及退出链路可用', async () => {
+    legacyEacWorker = true
+    try {
+      const old = await api('/api/management/eac/login/start', {})
+      assert.equal(old.response.status, 502)
+      assert.deepEqual(old.value, { error: 'binding-unavailable' })
+      assert.equal(eacBindings.size, 0)
+      assert.equal(fs.existsSync(path.join(dataDir, 'eac-user.json')), false)
+    } finally {
+      legacyEacWorker = false
+    }
+    const before = requests.length
     const start = await api('/api/management/eac/login/start', {})
     assert.equal(start.response.status, 200)
-    assert.match(start.value.link, /^[\w-]{32}$/)
+    assert.match(start.value.link, /^s256_[A-Za-z0-9_-]{32}$/)
     assert.equal(start.value.opened, false)
     const poll = await api(`/api/management/eac/login/poll?link=${start.value.link}`)
+    assert.equal(poll.response.status, 200)
     assert.equal(poll.value.status, 'ok')
     assert.equal(JSON.stringify(poll.value).includes('fixture-eac-user'), false)
+    const wireLink = new URL(start.value.url).searchParams.get('link')
+    assert.equal(wireLink, 's256.' + start.value.link.slice(5))
+    const login = requests.slice(before).filter(row => row.link === wireLink)
+    assert.deepEqual(login.map(row => row.pathname.split('/').at(-1)), ['start', 'poll', 'ack'])
+    assert.equal(eacBindings.has(wireLink), false, '匹配 verifier 和 token 的 ACK 必须消费交付')
     await service.runtime.refreshCatalog()
     assert.ok(service.runtime.catalog.some(row => row.channel === 'eac'))
     const model = service.runtime.catalog.find(row => row.channel === 'eac').id
@@ -665,7 +792,12 @@ try {
     let opened = null
     const eac = createStandaloneEac({
       dataDir: dir, credentialOf: () => ({ mode: 'worker', base: 'https://202.189.51.40/eac/v1', signingSecret: 's'.repeat(32) }),
-      fetch: async url => { seen.push(url); return new Response(null, { status: 302 }) },
+      fetch: async (url, { headers, redirect }) => {
+        assert.equal(redirect, 'manual')
+        assert.match(headers['x-ofm-login-challenge'], /^[A-Za-z0-9_-]{43}$/)
+        seen.push(url)
+        return new Response(null, { status: 302, headers: bindingHeaders })
+      },
       openExternal: async url => { opened = url; return true },
     })
     const started = await eac.start()
@@ -676,6 +808,7 @@ try {
     assert.match(seen[0], /^https:\/\//, '独立端自己登记仍走 https')
     assert.equal(new URL(opened).host, new URL(seen[0]).host, '两跳指向同一网关')
     assert.equal(new URL(opened).pathname, new URL(seen[0]).pathname, '且同一路径')
+    assert.equal(new URL(opened).searchParams.get('link'), new URL(seen[0]).searchParams.get('link'), '浏览器使用登记过的同一会话')
     assert.equal(started.url, opened)
     eac.dispose()
   })

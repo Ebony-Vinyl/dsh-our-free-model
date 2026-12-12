@@ -140,7 +140,7 @@ await check('a CRLF working tree describes the same release', () => {
   fs.cpSync(repo, path.join(copy, 'repo'), {
     recursive: true,
     // 排除构建缓存，避免把桌面 target、运行时和发布包带进换行测试。
-    filter: source => !/[\\/](node_modules|\.git|\.verify|target|dist|resources|\.node-license-cache)([\\/]|$)/.test(source),
+    filter: source => !/[\\/](node_modules|\.git|\.verify|target|resources|\.node-license-cache)([\\/]|$)/.test(source),
   })
   const root = path.join(copy, 'repo')
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))

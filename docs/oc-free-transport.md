@@ -12,7 +12,7 @@ The old `canonicalizeSession(seed)` hash produced a plausible shape but not a re
 
 ## Runtime prerequisite
 
-Install Bun independently or point `OUR_FREE_MODEL_BUN` at a native Bun executable. Nothing is downloaded by this plugin. Discovery checks the explicit path, `BUN_INSTALL/bin`, `~/.bun/bin`, PATH, and the Windows npm Bun executable directory. Windows `.cmd` and `.ps1` shell shims are not executed as subprocess binaries.
+Install Bun independently or point `OUR_FREE_MODEL_BUN` at a native Bun executable. Discovery checks the explicit path, `BUN_INSTALL/bin`, `~/.bun/bin` and PATH first. GUI hosts with stale PATH settings also check pnpm and Yarn Classic global installs, macOS package managers and Windows npm, Scoop and WinGet locations. The plugin only launches native executables. For a custom global directory, set `OUR_FREE_MODEL_BUN` to the installed binary.
 
 `OUR_FREE_MODEL_FREE_TRANSPORT` accepts:
 

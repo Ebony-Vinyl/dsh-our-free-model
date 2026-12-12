@@ -190,11 +190,33 @@ check('a suggestion-mode turn is answered with nothing', () => {
   })
 })
 
-check('the suggestion marker is found in any user turn', () => {
+check('the suggestion marker is read from the last user turn', () => {
   const request = claudeRequest({
     messages: [
       { role: 'user', content: 'first turn' },
       { role: 'assistant', content: 'answer' },
+      { role: 'user', content: '[SUGGESTION MODE: continue]' },
+    ],
+  })
+  assert.equal(tryOptimizations(request)?.kind, 'suggestion')
+})
+
+check('a suggestion marker in history does not prevent forwarding the current question', () => {
+  const request = claudeRequest({
+    messages: [
+      { role: 'user', content: 'housekeeping prompt with [SUGGESTION MODE: on] marker' },
+      { role: 'assistant', content: 'ok' },
+      { role: 'user', content: 'Now my real question: how do I configure nginx rate limiting?' },
+    ],
+  })
+  assert.equal(tryOptimizations(request), null)
+})
+
+check('suggestion mode still matches when both user turns contain the marker', () => {
+  const request = claudeRequest({
+    messages: [
+      { role: 'user', content: '[SUGGESTION MODE: on]' },
+      { role: 'assistant', content: 'ok' },
       { role: 'user', content: '[SUGGESTION MODE: continue]' },
     ],
   })

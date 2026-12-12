@@ -26,7 +26,11 @@
  */
 
 import fs from 'node:fs'
+import https from 'node:https'
+import net from 'node:net'
 import path from 'node:path'
+import tls from 'node:tls'
+import { loadEacRootCa } from './eac.js'
 
 const REPO = 'Ebony-Vinyl/dsh-our-free-model'
 
@@ -264,9 +268,13 @@ export class AnnouncementFeed {  /**
     let parsed = null
     try { parsed = new URL(expanded) } catch { parsed = null }
     // URL.hostname keeps brackets on IPv6 (`[::1]`); everything loopback never
-    // leaves the machine, so plain http stays acceptable there.
+    // leaves the machine, so plain http stays acceptable there. `127.` is only a
+    // loopback prefix when the whole name is an IPv4 address: a hostname such as
+    // `127.0.0.1.evil.example` resolves wherever its owner points it, and the
+    // plaintext exception would carry the override there.
     const host = (parsed?.hostname ?? '').toLowerCase()
-    const loopback = host === 'localhost' || host === '[::1]' || host === '::1' || host.startsWith('127.')
+    const loopback = host === 'localhost' || host === '[::1]' || host === '::1'
+      || (net.isIP(host) === 4 && host.startsWith('127.'))
     const acceptable = parsed !== null && parsed.username === '' && parsed.password === ''
       && (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && loopback))
     if (!acceptable) {
@@ -370,14 +378,70 @@ export class AnnouncementFeed {  /**
 // but that one is bound to the paid EAC gateway and validates a star; a change
 // made for feedback must never be able to break the paid lane.
 
-// The replacement gateway has no feedback collector. Keep an explicit
-// `settings.feedbackUrl` working for a self-hosted collector, but never fall
-// back to the retired domain: after the old host shuts down every report would
-// fail with a misleading transport error instead of saying the service is off.
-const FEEDBACK_DEFAULT_BASE = ''
+// The collector now runs on the replacement gateway host. An explicit
+// `settings.feedbackUrl` still wins (self-hosted collectors keep working); the
+// default is this host because it is the one every paid-lane user can already
+// reach, and it is the only one whose certificate this plugin can validate.
+const FEEDBACK_DEFAULT_BASE = 'https://202.189.51.40/feedback'
 const FEEDBACK_MAX_TITLE = 120
 const FEEDBACK_MAX_DETAIL = 8000
 const FEEDBACK_KINDS = new Set(['bug', 'wish'])
+
+// The default collector shares the EAC gateway's private Caddy root and is an
+// IP literal, so there is no public chain to validate. Pin the embedded root
+// for this host only; a self-hosted collector keeps the public trust store.
+const FEEDBACK_PINNED_HOST = new URL(FEEDBACK_DEFAULT_BASE).hostname
+let feedbackPinnedTrust
+
+function feedbackTrustList() {
+  feedbackPinnedTrust ??= [...tls.rootCertificates, loadEacRootCa()]
+  return feedbackPinnedTrust
+}
+
+/** A fetch-shaped request over `node:https`, so a pinned `ca` can be passed. */
+function feedbackPinnedRequest(target, init) {
+  return new Promise((resolve, reject) => {
+    const body = init.body === undefined ? undefined : String(init.body)
+    const request = https.request({
+      hostname: target.hostname,
+      port: target.port || 443,
+      path: `${target.pathname}${target.search}`,
+      method: init.method ?? 'GET',
+      ca: feedbackTrustList(),
+      headers: {
+        ...(init.headers ?? {}),
+        ...(body === undefined ? {} : { 'content-length': Buffer.byteLength(body) }),
+      },
+      signal: init.signal,
+    }, response => {
+      const chunks = []
+      response.on('data', chunk => chunks.push(Buffer.from(chunk)))
+      response.on('error', reject)
+      response.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8')
+        resolve({
+          ok: response.statusCode >= 200 && response.statusCode < 300,
+          status: response.statusCode,
+          text: async () => text,
+          json: async () => JSON.parse(text),
+        })
+      })
+    })
+    request.on('error', reject)
+    if (body !== undefined) request.write(body)
+    request.end()
+  })
+}
+
+/**
+ * The default transport for collector calls. Only the pinned host leaves the
+ * global fetch; every other URL is whatever the caller's fetch would have done.
+ */
+function feedbackFetch(url, init = {}) {
+  let target
+  try { target = new URL(url) } catch { return fetch(url, init) }
+  return target.hostname === FEEDBACK_PINNED_HOST ? feedbackPinnedRequest(target, init) : fetch(url, init)
+}
 
 const feedbackFail = (statusCode, message) => Object.assign(new Error(message), { statusCode })
 
@@ -441,7 +505,7 @@ export function safeVerifyUrl(value) {
   return parsed.href
 }
 
-async function feedbackCall(url, init = {}, fetchImpl = fetch) {
+async function feedbackCall(url, init = {}, fetchImpl = feedbackFetch) {
   let response
   try {
     response = await fetchImpl(url, {
@@ -479,7 +543,7 @@ async function feedbackCall(url, init = {}, fetchImpl = fetch) {
  * @param {(patch: object) => void} deps.persist - merge into the settings store
  * @param {typeof fetch} [deps.fetch] - injection point for the test suites
  */
-export function createFeedback({ settings, persist, fetch: fetchImpl = fetch }) {
+export function createFeedback({ settings, persist, fetch: fetchImpl = feedbackFetch }) {
   const call = (url, init) => feedbackCall(url, init, fetchImpl)
   const token = () => {
     const value = settings()?.feedbackAuth

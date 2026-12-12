@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { once } from 'node:events'
 import { verifyLoginLaunchers, verifyLoginTerminal } from './standalone-login-terminal-test.mjs'
+import { createMarketStatsHttpHandler, createMarketStatsService } from '../packages/market-service/index.mjs'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-management-'))
 const dataDir = path.join(scratch, 'data')
@@ -54,6 +55,16 @@ await once(upstream, 'listening')
 const base = `http://127.0.0.1:${upstream.address().port}`
 process.env.OUR_FREE_MODEL_BASE = base
 process.env.OUR_FREE_MODEL_KILO_BASE = base
+const marketStatsService = await createMarketStatsService({
+  directory: path.join(scratch, 'market-stats'),
+  secret: Buffer.alloc(32, 0x5a),
+  knownItems: ['raccoon', 'autoclaw'],
+})
+const marketStatsHandler = createMarketStatsHttpHandler({ service: marketStatsService })
+const marketStatsServer = http.createServer((req, res) => { void marketStatsHandler(req, res) })
+marketStatsServer.listen(0, '127.0.0.1')
+await once(marketStatsServer, 'listening')
+process.env.OFM_MARKET_STATS_ENDPOINT = `http://127.0.0.1:${marketStatsServer.address().port}`
 const { startStandalone } = await import('../packages/standalone/service.mjs')
 let service
 let cookie
@@ -200,6 +211,34 @@ try {
     assert.equal((await request('/api/management/session', { cookie: '', body: { bootstrapToken } })).status, 401)
     const secondCookie = await login({ key })
     assert.notEqual(cookie, secondCookie)
+  })
+  await check('市场统计经管理会话读取并可持久化点赞与取消', async () => {
+    const first = await request('/api/management/plugins')
+    assert.equal(first.status, 200)
+    const initial = await first.json()
+    assert.equal(initial.marketStats.freshness, 'fresh')
+    assert.ok(Array.isArray(initial.marketStats.items))
+    assert.ok(initial.marketStats.items.filter(item => item.known !== true).every(item => item.likeCount === null && item.downloads === null),
+      'items outside the configured allowlist retain unknown counts')
+
+    const like = await request('/api/management/plugins/market-stats/like', {
+      body: { id: 'raccoon', idempotencyKey: 'management-like-raccoon' },
+    })
+    assert.equal(like.status, 200)
+    const liked = await like.json()
+    assert.equal(liked.known, true)
+    assert.equal(liked.liked, true)
+    assert.equal(liked.likeCount, 1)
+
+    const unlike = await request('/api/management/plugins/market-stats/unlike', {
+      body: { id: 'raccoon', idempotencyKey: 'management-unlike-raccoon' },
+    })
+    assert.equal(unlike.status, 200)
+    const unliked = await unlike.json()
+    assert.equal(unliked.known, true)
+    assert.equal(unliked.liked, false)
+    assert.equal(unliked.likeCount, 0)
+    assert.ok(!JSON.stringify(unliked).includes(key))
   })
   await check('摘要与统计不泄露密钥，管理会话不能调用推理接口', async () => {
     const response = await request('/api/management/summary')
@@ -445,8 +484,8 @@ try {
         assert.equal(response.status, 200)
         const result = await response.json()
         assert.deepEqual(result.sources.trae, { ok: !failed, count: failed ? 0 : 1 })
-        assert.deepEqual(result.sources.qodercn, { ok: true, count: 1 })
-        assert.deepEqual(result.sources.free, { ok: true, count: 1 })
+        assert.deepEqual(result.sources.qodercn, { ok: true, count: 1 }, JSON.stringify({ failed, sources: result.sources }))
+        assert.deepEqual(result.sources.free, { ok: true, count: 1 }, JSON.stringify({ failed, sources: result.sources }))
         assert.equal(result.catalog.filter(row => row.channel === 'trae').length, failed ? 0 : 1)
         assert.equal(JSON.stringify(result).includes('fixture-private-token'), false)
       }
@@ -648,6 +687,9 @@ try {
   })
 } finally {
   await service?.close()
+  marketStatsServer.closeAllConnections()
+  await new Promise(resolve => marketStatsServer.close(resolve))
+  await marketStatsService.close()
   upstream.closeAllConnections()
   await new Promise(resolve => upstream.close(resolve))
   const cleanupTarget = fs.realpathSync(scratch)

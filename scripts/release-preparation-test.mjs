@@ -7,7 +7,7 @@ import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { prepareRelease } from './prepare-release.mjs'
-import { parseManifest, verifyManifestSignature } from '../src/updater.js'
+import { MAX_FILES, parseManifest, verifyManifestSignature } from '../src/updater.js'
 import { publishedBytes } from './lib/published-bytes.mjs'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-preparation-test-'))
@@ -125,6 +125,17 @@ try {
   const outside = commit('unsafe path')
   check('package paths cannot escape the candidate or become pathspec options', () =>
     assert.throws(() => prepare(base, outside, 'outside'), /unsafe package files entry/))
+  const v3Files = Array.from({ length: 85 }, (_, index) => 'v3-' + index + '.js')
+  for (const file of v3Files) write(file, 'export {}\n')
+  write('package.json', { ...pkg, files: v3Files })
+  const v3 = commit('3.0.0-sized package files list')
+  check('accepts 85 explicit files, as on OFM 3.0.0', () => {
+    assert.equal(prepare(base, v3, 'v3').files, 86)
+  })
+  write('package.json', { ...pkg, files: Array.from({ length: MAX_FILES }, (_, index) => 'entry-' + index + '.js') })
+  const above = commit('package entries leave no room for package.json')
+  check('package list cannot exceed the updater budget once package.json is included', () =>
+    assert.throws(() => prepare(base, above, 'too-many-entries'), /invalid package files list/))
   write('package.json', pkg)
   // Creating a symlink takes privilege on Windows; where the OS refuses, say so
   // and move on — the rejection path stays covered by CI (ubuntu).

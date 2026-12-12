@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ofm-local-hub-benchmark-trial-v1",
+  "title": "OFM Local Hub benchmark trial",
+  "type": "object",
+  "required": ["schemaVersion", "runId", "trialId", "timestamp", "status", "evidenceLevel", "engine", "model", "hardware", "workload", "timingMs", "rates", "memory", "cache", "quality", "raw", "error"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "runId": { "type": "string" },
+    "trialId": { "type": "string" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "status": { "enum": ["NOT_RUN", "ok", "unsupported", "error", "cancelled"] },
+    "evidenceLevel": { "enum": ["SOURCE", "BUILT", "TESTED", "INTEGRATED", "VERIFIED-REAL"] },
+    "engine": {
+      "type": "object", "required": ["id", "version", "effectiveConfig"],
+      "properties": { "id": { "type": "string" }, "version": { "type": ["string", "null"] }, "binarySha256": { "$ref": "#/$defs/hash" }, "sourceCommit": { "type": ["string", "null"] }, "backend": { "type": ["string", "null"] }, "requestedConfig": { "type": "object" }, "effectiveConfig": { "type": "object" }, "argvRedacted": { "type": "array", "items": { "type": "string" } } }
+    },
+    "model": {
+      "type": "object", "required": ["id", "files", "quant"],
+      "properties": { "id": { "type": "string" }, "repo": { "type": ["string", "null"] }, "revision": { "type": ["string", "null"] }, "quant": { "type": ["string", "null"] }, "files": { "type": "array", "items": { "type": "object", "required": ["name", "sha256"], "properties": { "name": { "type": "string" }, "sha256": { "$ref": "#/$defs/hash" }, "bytes": { "$ref": "#/$defs/metric" } } } }, "templateSha256": { "$ref": "#/$defs/hash" }, "tokenizerSha256": { "$ref": "#/$defs/hash" }, "projectorSha256": { "$ref": "#/$defs/hash" } }
+    },
+    "hardware": { "type": "object" },
+    "workload": { "type": "object", "required": ["id", "promptSha256", "context", "concurrency", "outputLimit", "outputTokens", "cacheState"], "properties": { "id": { "type": "string" }, "promptSha256": { "$ref": "#/$defs/hash" }, "inputTokens": { "$ref": "#/$defs/metric" }, "outputTokens": { "$ref": "#/$defs/metric" }, "reasoningTokens": { "$ref": "#/$defs/metric" }, "outputLimit": { "type": "integer", "minimum": 1 }, "context": { "type": "integer", "minimum": 128 }, "concurrency": { "enum": [1, 2, 4] }, "cacheState": { "enum": ["process-cold", "process-cold-os-warm", "resident", "prefix-hit", "unknown"] }, "temperature": { "type": "number" }, "seed": { "type": "integer" } } },
+    "timingMs": { "type": "object", "required": ["load", "queue", "ttft", "ttfc", "prefill", "decode", "total", "gateway"], "additionalProperties": { "$ref": "#/$defs/metric" } },
+    "rates": { "type": "object", "required": ["serverPrefillTokS", "serverDecodeTokS", "clientDecodeTokS", "aggregateTokS"], "additionalProperties": { "$ref": "#/$defs/metric" } },
+    "memory": { "type": "object", "required": ["rssPeakBytes", "privatePeakBytes", "gpuSampledPeakBytes", "samplingPeriodMs"], "properties": { "rssPeakBytes": { "$ref": "#/$defs/metric" }, "privatePeakBytes": { "$ref": "#/$defs/metric" }, "gpuSampledPeakBytes": { "type": "object", "additionalProperties": { "$ref": "#/$defs/metric" } }, "samplingPeriodMs": { "type": "integer", "minimum": 1 } } },
+    "cache": { "type": "object", "additionalProperties": { "$ref": "#/$defs/metric" } },
+    "quality": { "type": "object", "required": ["complete"], "properties": { "complete": { "type": "boolean" }, "finishReason": { "type": ["string", "null"] }, "schemaValid": { "type": ["boolean", "null"] }, "toolsValid": { "type": ["boolean", "null"] }, "retrievalCorrect": { "type": ["boolean", "null"] } } },
+    "raw": { "type": "object", "properties": { "serverCounters": { "type": "object" }, "logPath": { "type": ["string", "null"] }, "outputSha256": { "$ref": "#/$defs/hash" } } },
+    "error": { "type": ["string", "null"], "maxLength": 100 }
+  },
+  "$defs": { "metric": { "type": ["number", "null"], "minimum": 0 }, "hash": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" } }
+}

@@ -349,6 +349,7 @@ export interface ConsumeOpenAiSseOptions {
   restoreToolName?: (name: string) => string
   /** Provider-specific quota errors, including HTTP 200 error envelopes. */
   isQuotaError?: (data: Record<string, unknown>) => boolean
+  throwIfError?: (data: unknown) => void
 }
 
 /**
@@ -487,7 +488,7 @@ export async function* consumeOpenAiSse(
       }
       if (result.done) break
       const decoded = decoder.decode(result.value, { stream: true })
-      if (!sawDataFrame && config.isQuotaError !== undefined && rawJson.length < 65_536) {
+      if (!sawDataFrame && (config.isQuotaError !== undefined || config.throwIfError !== undefined) && rawJson.length < 65_536) {
         rawJson = (rawJson + decoded).slice(0, 65_536)
       }
       if (rawSnippet.length < RAW_SNIPPET_LIMIT) {
@@ -566,6 +567,7 @@ export async function* consumeOpenAiSse(
         } catch {
           continue
         }
+        config.throwIfError?.(data)
         throwIfModelQueued(data)
         // 旁路观测（如 Cline 的网关路由元数据）：失败绝不影响这次推理。
         if (config.onFrame !== undefined) {
@@ -1055,6 +1057,7 @@ export async function* consumeOpenAiSse(
   if (!sawDataFrame) {
     let data: unknown
     try { data = JSON.parse(rawJson) } catch {}
+    config.throwIfError?.(data)
     throwIfModelQueued(data)
     if (typeof data === 'object' && data !== null && !Array.isArray(data)
       && config.isQuotaError?.(data as Record<string, unknown>)) {

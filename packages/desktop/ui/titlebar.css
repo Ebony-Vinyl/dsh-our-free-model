@@ -1,22 +1,51 @@
-/* ===== OFM 桌面版·自定义标题栏 ===== */
-/* 注入到 webview，替换系统标题栏 */
-
-/* 标题栏容器 */
 #ofm-titlebar {
+  --ofm-tb-bg: var(--bg-0, #f6f6f7);
+  --ofm-tb-fg: var(--fg-1, #4a4a52);
+  --ofm-tb-line: var(--line-2, rgb(0 0 0 / 12%));
+  --ofm-tb-hover: var(--accent-soft, rgb(0 0 0 / 5%));
+  --ofm-tb-focus: var(--focus-ring, #0b0b0d);
+  --ofm-tb-error: var(--err, #b02a37);
+  --ofm-tb-error-bg: var(--err-soft, rgb(176 42 55 / 9%));
   position: fixed;
-  top: 0; left: 0; right: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
   height: 36px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 0 0 16px;
   z-index: 99999;
-  -webkit-app-region: drag;
+  background: var(--ofm-tb-bg);
+  color: var(--ofm-tb-fg);
+  overflow: visible;
   user-select: none;
-  font-family: ui-monospace, 'Cascadia Code', monospace;
+  touch-action: none;
+  font-family: var(--mono-font, ui-monospace, 'Cascadia Code', monospace);
 }
 
-/* 给主内容留出标题栏空间 */
+[data-theme="dark"] #ofm-titlebar {
+  --ofm-tb-bg: var(--bg-0, #050506);
+  --ofm-tb-fg: var(--fg-1, #a8a8b0);
+  --ofm-tb-line: var(--line-2, rgb(255 255 255 / 13%));
+  --ofm-tb-hover: var(--accent-soft, rgb(255 255 255 / 8%));
+  --ofm-tb-focus: var(--focus-ring, #f5f5f7);
+  --ofm-tb-error: var(--err, #ef6b7a);
+  --ofm-tb-error-bg: var(--err-soft, rgb(239 107 122 / 11%));
+}
+
+#ofm-titlebar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--ofm-tb-hairline, 1px);
+  background: var(--ofm-tb-line);
+  pointer-events: none;
+}
+
 #root {
   padding-top: 36px !important;
 }
@@ -32,108 +61,81 @@
   top: 36px;
 }
 
-/* ===== 夜·赛博终端 ===== */
-[data-theme="dark"] #ofm-titlebar {
-  background: #0a0d13;
-  border-bottom: 1px solid rgba(0,208,192,0.12);
-  color: #c8d0d8;
-}
-
-[data-theme="dark"] .ofm-tb-title {
+.ofm-tb-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 2px;
-  color: rgba(0,208,192,0.7);
-}
-
-[data-theme="dark"] .ofm-tb-title::before {
-  content: '▮ ';
-  color: #00d0c0;
-  animation: tb-blink 1.2s step-end infinite;
-}
-
-[data-theme="dark"] .ofm-tb-btn {
-  color: #5a6a7a;
-}
-[data-theme="dark"] .ofm-tb-btn:hover {
-  background: rgba(0,208,192,0.1);
-  color: #00d0c0;
-}
-[data-theme="dark"] .ofm-tb-btn.close:hover {
-  background: rgba(233,69,66,0.2);
-  color: #e94542;
-}
-
-/* ===== 昼·流光岁月 ===== */
-[data-theme="light"] #ofm-titlebar,
-:root:not([data-theme="dark"]) #ofm-titlebar {
-  background: #f9f7f2;
-  border-bottom: 1px solid rgba(180,83,9,0.08);
-  color: #3a2e1e;
-}
-
-[data-theme="light"] .ofm-tb-title,
-:root:not([data-theme="dark"]) .ofm-tb-title {
-  font-size: 11px;
-  font-weight: 400;
   letter-spacing: 1.5px;
-  color: rgba(180,83,9,0.6);
-  font-family: Georgia, serif;
+  pointer-events: none;
 }
 
-[data-theme="light"] .ofm-tb-title::before,
-:root:not([data-theme="dark"]) .ofm-tb-title::before {
-  content: '● ';
-  font-size: 6px;
-  color: #b45309;
-  vertical-align: middle;
-}
-
-[data-theme="light"] .ofm-tb-btn,
-:root:not([data-theme="dark"]) .ofm-tb-btn {
-  color: #a89880;
-}
-[data-theme="light"] .ofm-tb-btn:hover,
-:root:not([data-theme="dark"]) .ofm-tb-btn:hover {
-  background: rgba(180,83,9,0.06);
-  color: #b45309;
-}
-[data-theme="light"] .ofm-tb-btn.close:hover,
-:root:not([data-theme="dark"]) .ofm-tb-btn.close:hover {
-  background: rgba(200,60,50,0.1);
-  color: #c8402e;
-}
-
-/* ===== 按钮通用 ===== */
 .ofm-tb-actions {
   display: flex;
+  flex: none;
   align-items: center;
+  align-self: stretch;
+  overflow: visible;
   -webkit-app-region: no-drag;
 }
 
-.ofm-tb-btn {
+#ofm-titlebar .ofm-tb-btn {
+  position: relative;
+  box-sizing: border-box;
   width: 46px;
   height: 36px;
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  border: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
   background: transparent;
+  color: inherit;
+  overflow: visible;
   cursor: pointer;
-  font-size: 14px;
-  transition: background 0.15s, color 0.15s;
+  touch-action: manipulation;
+  -webkit-app-region: no-drag;
 }
 
-.ofm-tb-btn svg {
+/* The top edge is clipped by the native window, so extend the hit area down. */
+#ofm-titlebar .ofm-tb-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -8px;
+}
+
+#ofm-titlebar .ofm-tb-btn:hover,
+#ofm-titlebar .ofm-tb-btn:active {
+  background: var(--ofm-tb-hover);
+  color: var(--ofm-tb-focus);
+}
+#ofm-titlebar .ofm-tb-btn.close:hover,
+#ofm-titlebar .ofm-tb-btn.close:active {
+  background: var(--ofm-tb-error-bg);
+  color: var(--ofm-tb-error);
+}
+#ofm-titlebar .ofm-tb-btn:focus-visible {
+  outline: 2px solid var(--ofm-tb-focus);
+  outline-offset: -4px;
+}
+#ofm-titlebar .ofm-tb-btn svg {
   width: 12px;
   height: 12px;
+  pointer-events: none;
+}
+#ofm-titlebar .ofm-tb-restore,
+#ofm-titlebar .ofm-tb-btn[data-maximized="true"] .ofm-tb-maximize {
+  display: none;
+}
+#ofm-titlebar .ofm-tb-btn[data-maximized="true"] .ofm-tb-restore {
+  display: block;
 }
 
-@keyframes tb-blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ofm-tb-title::before { animation: none !important; }
+@media (forced-colors: active) {
+  #ofm-titlebar .ofm-tb-btn:focus-visible { outline-color: Highlight; }
 }

@@ -183,7 +183,7 @@
 }
 .visibility-lanes {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 6px;
   min-width: 0;
 }
@@ -313,6 +313,8 @@
      虚拟列表一行都画不出来（表头有、内容全空）。 */
   max-height: min(560px, 70vh);
   contain: layout paint style;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
 }
 .model-scroll:focus-visible { outline: 2px solid var(--fg-0); outline-offset: -2px; }
 
@@ -341,10 +343,22 @@
   left: 0;
   right: 0;
   height: 112px;
+  box-sizing: border-box;
   border-bottom: 1px solid var(--line-1);
   background: var(--bg-1);
   transition: background-color var(--dur-fast) var(--ease-snap);
   min-width: 0;
+}
+.model-table-row:focus-visible { outline: 2px solid var(--fg-0); outline-offset: -2px; }
+.model-identity .model-row-error {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+  margin-top: 4px;
+  color: var(--warn, var(--fg-1));
+  font-size: 10px;
 }
 /* 悬停：整行提亮 + 左侧一道竖条滑入，比整行变色更克制 */
 .model-table-row::before {

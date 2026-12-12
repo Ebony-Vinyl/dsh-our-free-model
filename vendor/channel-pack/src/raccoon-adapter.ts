@@ -44,6 +44,8 @@ import {
   RACCOON_EFFORT_OFF,
   RACCOON_EFFORT_ON,
   RACCOON_REASONING_EFFORTS,
+  RACCOON_ACCOUNT_RESTRICTED_MESSAGE,
+  isRaccoonAccountRestricted,
   type RaccoonFallbackModel,
   type RaccoonProduct,
 } from './raccoon-product.js'
@@ -62,6 +64,12 @@ import {
 
 /** 本适配器注册的 provider 路由名（等价于 `RACCOON.id`）。 */
 export const PROVIDER = 'raccoon'
+
+function throwIfAccountRestricted(payload: unknown, status?: number): void {
+  if (isRaccoonAccountRestricted(payload)) {
+    throw new LlmError(RACCOON_ACCOUNT_RESTRICTED_MESSAGE, 'ACCOUNT_RESTRICTED', { status })
+  }
+}
 
 /**
  * 429（短时频率限制）的默认冷却。
@@ -530,7 +538,7 @@ export class RaccoonAdapter extends LlmAdapter {
       try {
         let response = await send()
         if (response.status === 401 || response.status === 403) {
-          await response.body?.cancel()
+          throwIfAccountRestricted(await response.text().catch(() => ''), response.status)
           const refreshed = await this.options.refresh(accountId || undefined, 'auth')
             ?? await this.options.resolveCredential(options.model)
           if (refreshed === undefined || refreshed.access_token.length === 0) {
@@ -541,6 +549,7 @@ export class RaccoonAdapter extends LlmAdapter {
         }
         if (!response.ok) {
           const errorText = await response.text().catch(() => '')
+          throwIfAccountRestricted(errorText, response.status)
           let quota = response.status === 402
           try { quota ||= isQuotaError(JSON.parse(errorText)) } catch {}
           /**
@@ -569,6 +578,7 @@ export class RaccoonAdapter extends LlmAdapter {
           firstTokenTimeoutMs: resolveFirstTokenTimeoutMs(),
           chunkTimeoutMs: resolveChunkTimeoutMs(),
           isQuotaError,
+          throwIfError: payload => throwIfAccountRestricted(payload, response.status),
           ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
         })) {
           emitted = true

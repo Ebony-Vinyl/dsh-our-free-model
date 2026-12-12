@@ -188,10 +188,10 @@ export function hasPricingHintText(text: string): boolean {
 /**
  * 单次排队等待的**封顶**（毫秒）。
  *
- * 用户要求：服务端给的排队时间 **< 10 秒按它的值**，**≥ 10 秒按 10 秒** ——
- * 避免一次阻塞 30 秒让 UI 长期停在「运行中」且无法区分「排队」与「卡死」。
+ * 尊重上游 Retry-After，单次等待最多 30 分钟。
+ * 总等待预算和取消信号仍由调用方约束，排队状态由等待回调透出。
  */
-export const QUEUE_MAX_DELAY_MS = 10_000
+export const QUEUE_MAX_DELAY_MS = 30 * 60_000
 
 export const QUEUE_MAX_ATTEMPTS = 180
 

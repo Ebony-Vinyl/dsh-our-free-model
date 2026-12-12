@@ -1,0 +1,208 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import http from 'node:http'
+import { once } from 'node:events'
+import { startStandalone } from '../../../standalone/service.mjs'
+import { localHubSourceFiles, standaloneSourceFiles, repositoryRoot } from '../../../../scripts/pack-standalone.mjs'
+import { fileURLToPath } from 'node:url'
+import { createMcpClient } from '../../../../src/agent-runtime/adapters/mcp-client.mjs'
+import { bindingRequest } from '../../mcp/binding-client.mjs'
+
+test('actual standalone requires privileged cookie and reaches OFM Local through existing /v1', { timeout: 60000 }, async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-local-hub-integrated-'))
+  const previous = process.env.OFM_TEST_UPSTREAM
+  process.env.OFM_TEST_UPSTREAM = 'fixture'
+  let usageMode = 'usage', closeBlocked, leaseSignal
+  const requests = [], usage = { prompt_tokens: 23, completion_tokens: 5, total_tokens: 28, prompt_tokens_details: { cached_tokens: 4, audio_tokens: 2 } }
+  const engineServer = http.createServer(async (req, res) => {
+    assert.equal(req.headers.authorization, 'Bearer fixture-private-engine-token-at-least32')
+    let text = ''
+    for await (const chunk of req) text += chunk
+    const body = JSON.parse(text); requests.push(body)
+    assert.equal(body.model, 'fixture-model')
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    if (usageMode === 'blocked') {
+      res.once('close', () => closeBlocked())
+      res.write('data: {"choices":[{"delta":{"content":"started"}}]}\n\n')
+      return
+    }
+    const accounting = usageMode === 'usage' && body.stream_options?.include_usage === true ? { usage }
+      : usageMode === 'timings' ? { timings: { prompt_n: 17, predicted_n: 3 } } : {}
+    res.end('data: ' + JSON.stringify({ choices: [{ delta: { content: 'synthetic integration answer' } }] }) + '\n\ndata: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + '\n\ndata: ' + JSON.stringify({ choices: [], ...accounting }) + '\n\ndata: [DONE]\n\n')
+  })
+  engineServer.listen(0, '127.0.0.1'); await once(engineServer, 'listening')
+  const values = new Map()
+  const memory = { dataDir: path.join(root, 'local-hub'), read: async (area, name, fallback) => structuredClone(values.get(area + name) ?? fallback), write: async (area, name, value) => { values.set(area + name, structuredClone(value)) }, close: async () => {} }
+  let service, closed = 0, onDemand = 0
+  try {
+    service = await startStandalone({ dataDir: root, port: 0, refresh: false, nativeCandidate: false, logger: { warn() {}, log() {} }, localHubOptions: {
+      store: memory,
+      factories: [async () => {
+        const descriptor = { id: 'fixture-engine', displayName: 'Synthetic fixture', kinds: ['llm'], codeLicense: 'MIT', distribution: 'external', platforms: [] }
+        const engine = { describe: () => descriptor, status: () => ({ state: 'ready' }), install() {}, verify() {}, start() {}, stop() {}, health: async () => ({ ready: true }), models: () => [], logTail: () => [], withConnection: () => assert.fail('on-demand engine used fallback'), withModel: async (id, fn, { signal }) => {
+          assert.equal(id, 'fixture-model'); assert.ok(signal); leaseSignal = signal; onDemand++
+          return fn({ baseUrl: `http://127.0.0.1:${engineServer.address().port}/v1`, headers: { authorization: 'Bearer fixture-private-engine-token-at-least32' } })
+        }, close: () => { closed++ } }
+        return { id: 'fixture-module', engines: [engine], routes: [], capabilities: [], snapshot: () => ({ experimental: true }), close: () => engine.close() }
+      }],
+    } })
+    const call = (route, { cookie, key, body, headers = {}, signal = AbortSignal.timeout(10000) } = {}) => fetch(service.url + route, { method: body === undefined ? 'GET' : 'POST', headers: { ...(cookie ? { cookie } : {}), ...(key ? { authorization: 'Bearer ' + key } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body), signal })
+    const key = service.runtime.state().settings.forwardKey // Synthetic generated test key only; never logged.
+    const endpoint = '/api/management/local-hub/status'
+    assert.equal((await call(endpoint)).status, 401)
+    assert.equal((await call(endpoint, { key })).status, 403)
+    const low = await call('/api/management/session', { body: { key } })
+    const basicCookie = low.headers.get('set-cookie').split(';', 1)[0]
+    assert.equal((await call(endpoint, { cookie: basicCookie })).status, 403)
+    const bootstrapToken = new URL(service.managementUrl).hash.slice('#login='.length)
+    const login = await call('/api/management/session', { body: { bootstrapToken } })
+    assert.equal(login.status, 200)
+    const cookie = login.headers.get('set-cookie').split(';', 1)[0]
+    const status = await (await call(endpoint, { cookie })).json()
+    assert.equal(status.modules[0].id, 'fixture-module')
+    const providerView = await (await call('/api/management/providers', { cookie })).json()
+    assert.ok(providerView.registry.every(row => row.id !== 'ofm_local'))
+    assert.equal((await call('/api/management/providers/save', { cookie, body: { providerId: 'ofm_local', enabled: true } })).status, 403)
+    service.localHub.ctx.gateway.register({ engineId: 'fixture-engine', models: [{ id: 'tiny', modelId: 'fixture-model', displayName: 'Synthetic fixture' }] })
+    const listing = await (await call('/v1/models', { key })).json()
+    assert.ok(listing.data.some(row => row.id === 'ofm_local/tiny'))
+    assert.doesNotMatch(JSON.stringify(listing), /fixture-private-engine-token|127\.0\.0\.1/)
+    const answer = await call('/v1/chat/completions', { key, body: { model: 'ofm_local/tiny', messages: [{ role: 'user', content: 'hello fixture' }] } })
+    assert.equal(answer.status, 200)
+    assert.match(await answer.text(), /synthetic integration answer/)
+    assert.equal(onDemand, 1)
+    for (const [mode, stream_options, expected] of [
+      ['usage', undefined, usage],
+      ['none', undefined, undefined],
+      ['timings', undefined, { prompt_tokens: 17, completion_tokens: 3, total_tokens: 20 }],
+      ['usage', { include_usage: false, continuous_usage_stats: true }, undefined],
+    ]) {
+      usageMode = mode
+      const response = await call('/v1/chat/completions', { key, body: { model: 'ofm_local/tiny', messages: [{ role: 'user', content: 'hello fixture' }], stream: true, stream_options } })
+      assert.equal(response.status, 200)
+      const text = await response.text(), data = text.split('\n').filter(line => line.startsWith('data: ')).map(line => line.slice(6))
+      assert.equal(data.at(-1), '[DONE]'); assert.equal(data.filter(frame => frame === '[DONE]').length, 1)
+      const frames = data.slice(0, -1).map(JSON.parse), accounting = frames.filter(frame => frame.usage !== undefined)
+      assert.ok(frames.some(frame => frame.choices?.[0]?.delta?.content === 'synthetic integration answer'))
+      assert.deepEqual(accounting.map(frame => frame.usage), expected ? [expected] : [])
+      if (expected) assert.deepEqual(frames.at(-1).usage, expected)
+      assert.equal(frames.at(expected ? -2 : -1).choices[0].finish_reason, 'stop')
+      assert.deepEqual(requests.at(-1).stream_options, stream_options ?? { include_usage: true })
+    }
+    usageMode = 'blocked'
+    const disconnected = new Promise(resolve => { closeBlocked = resolve }), abort = new AbortController()
+    const response = await call('/v1/chat/completions', { key, body: { model: 'ofm_local/tiny', messages: [{ role: 'user', content: 'Hi' }], stream: true }, signal: abort.signal })
+    const reader = response.body.getReader()
+    let partial = ''
+    while (!partial.includes('started')) { const row = await reader.read(); assert.equal(row.done, false); partial += Buffer.from(row.value).toString() }
+    abort.abort(); await reader.cancel().catch(() => {})
+    let timer
+    try { await Promise.race([disconnected, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('upstream did not cancel')), 3000) })]) }
+    finally { clearTimeout(timer) }
+    assert.equal(leaseSignal.aborted, true)
+    assert.doesNotMatch(partial, /"usage"/)
+    const persisted = await fs.readFile(path.join(root, 'settings.json'), 'utf8')
+    assert.doesNotMatch(persisted, /fixture-private-engine-token|ofm_local|fixture-engine/)
+  } finally {
+    await service?.close()
+    engineServer.closeAllConnections(); await new Promise(resolve => engineServer.close(resolve))
+    if (previous === undefined) delete process.env.OFM_TEST_UPSTREAM
+    else process.env.OFM_TEST_UPSTREAM = previous
+    assert.equal(path.dirname(root), path.resolve(os.tmpdir()))
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  }
+  assert.equal(closed, 1)
+})
+
+test('standalone closure carries every Local Hub runtime import and excludes tests', async () => {
+  const files = new Set(standaloneSourceFiles())
+  const hubFiles = localHubSourceFiles()
+  assert.ok(hubFiles.includes('packages/local-hub/index.mjs'))
+  assert.ok(hubFiles.includes('packages/local-hub/shared/archive.mjs'))
+  assert.ok(hubFiles.every(file => !/\/(?:test|tests|fixtures)\//.test(file)))
+  assert.ok(!hubFiles.includes('packages/local-hub/bench/smoke-windows.mjs'))
+  assert.ok(files.has('src/plugin-platform/adapters/sse.mjs'))
+  const visited = new Set()
+  async function visit(file) {
+    if (visited.has(file) || !/\.(?:mjs|js)$/.test(file)) return
+    visited.add(file)
+    const absolute = path.join(repositoryRoot, file)
+    const source = await fs.readFile(absolute, 'utf8')
+    for (const match of source.matchAll(/(?:\bfrom\s*|\bimport\s*\()\s*['"](\.[^'"]+)['"]/g)) {
+      const target = path.relative(repositoryRoot, fileURLToPath(new URL(match[1], new URL('file:///' + absolute.replace(/\\/g, '/'))))).replace(/\\/g, '/')
+      assert.ok(files.has(target), `missing runtime import: ${file} -> ${target}`)
+      await visit(target)
+    }
+  }
+  for (const file of hubFiles) await visit(file)
+})
+
+test('default standalone composes audited catalog and connectors with untrusted installs and disabled native picker', { timeout: 60000 }, async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-default-'))
+  const hubRoot = path.join(root, 'local-hub')
+  await fs.mkdir(hubRoot)
+  const values = new Map()
+  const memory = { dataDir: hubRoot, read: async (area, name, fallback) => structuredClone(values.get(area + name) ?? fallback), write: async (area, name, value) => { values.set(area + name, structuredClone(value)) }, close: async () => {} }
+  let service
+  try {
+    service = await startStandalone({ dataDir: root, port: 0, refresh: false, nativeCandidate: false, logger: { warn() {}, log() {} }, localHubOptions: {
+      store: memory, serviceOptions: { hardware: { probe: async () => ({ ok: false, reason: 'PROBE_UNAVAILABLE' }) } },
+    } })
+    const bootstrapToken = new URL(service.managementUrl).hash.slice('#login='.length)
+    const login = await fetch(service.url + '/api/management/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ bootstrapToken }) })
+    assert.equal(login.status, 200)
+    const cookie = login.headers.get('set-cookie').split(';', 1)[0]
+    const request = (route, body) => fetch(service.url + '/api/management/local-hub' + route, { method: body === undefined ? 'GET' : 'POST', headers: { cookie, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10000) })
+    const status = await (await request('/status')).json()
+    assert.ok(status.modules, `status body: ${JSON.stringify(status)}`)
+    assert.ok(status.modules.some(row => row.id === 'hardware-catalog-downloads'))
+    assert.ok(status.modules.some(row => row.id === 'connectors'))
+    assert.ok(status.modules.some(row => row.id === 'bun-runtime'))
+    for (const id of ['llm', 'media', 'voice', 'agents']) assert.ok(status.modules.some(row => row.id === id))
+    assert.ok(service.localHub.registry.capabilities().every(row => row.state === 'experimental'))
+    assert.equal((await request('/llm/models')).status, 200)
+    assert.equal((await request('/media/status')).status, 200)
+    const bunStatus = await (await request('/runtime/bun/status')).json()
+    assert.equal(bunStatus.version, '1.4.5')
+    assert.deepEqual(bunStatus.platform, { os: process.platform, arch: process.arch })
+    assert.equal(bunStatus.managed.state, 'not-installed')
+    assert.equal(bunStatus.asset?.sha256?.length, 64)
+    assert.doesNotMatch(JSON.stringify(bunStatus), /[A-Z]:\\/)
+    assert.equal((await request('/runtime/bun/install', { version: '1.4.5' })).status, 400) // unknown body key is rejected before any download
+    assert.deepEqual((await (await request('/voice/profile-templates')).json()).templates, [])
+    const agents = await (await request('/agents')).json()
+    assert.equal(agents.agents.find(row => row.agentId === 'codex').canPreview, false)
+    assert.equal(agents.mouth.state, 'not-ready'); assert.equal(agents.eyes.state, 'not-ready')
+    const agentPath = service.url + '/api/local-hub-agents/00000000-0000-4000-8000-000000000000/mouth'
+    assert.equal((await fetch(agentPath)).status, 404)
+    assert.equal((await fetch(agentPath, { headers: { origin: service.url } })).status, 403)
+    await service.localHub.ctx.mcp.activate({ agentId: 'workbench-codex', services: ['mouth'] })
+    const bindingFile = await service.localHub.ctx.mcp.describeBinding({ agentId: 'workbench-codex' })
+    const binding = JSON.parse(await fs.readFile(bindingFile, 'utf8'))
+    const denied = await fetch(binding.services.mouth.address, { method: 'POST', headers: { authorization: `Bearer ${service.runtime.state().settings.forwardKey}`, 'content-type': 'application/json' }, body: '{}' })
+    assert.equal(denied.status, 401)
+    const remote = createMcpClient({ endpoint: binding.services.mouth.address, headers: { authorization: `Bearer ${binding.services.mouth.capability}` }, request: bindingRequest })
+    try { await remote.connect(); assert.equal((await remote.listTools()).length, 5) }
+    finally { await remote.close() }
+    assert.equal((await request('/connectors/qq/credentials')).status, 200)
+    const catalog = await (await request('/catalog')).json()
+    assert.equal(catalog.trust.verified, false)
+    assert.ok(catalog.models.length > 0)
+    const location = await (await request('/model-location')).json()
+    assert.equal(location.location.changeSupported, false)
+    assert.equal((await request('/model-location', {})).status, 503)
+    const download = await (await request('/downloads/start', { entryId: catalog.models[0].id })).json()
+    const result = await service.localHub.ctx.jobs.wait(download.jobId)
+    assert.equal(result.state, 'failed'); assert.equal(result.errorCode, 'LH_NOT_READY')
+    const qq = await (await request('/connectors/qq/status')).json()
+    assert.equal(qq.channel.realAccount, 'NOT_RUN')
+    assert.doesNotMatch(JSON.stringify({ catalog, location, status, qq }), /"(?:baseUrl|apiKey|token|executable)"|[A-Za-z]:\\/)
+  } finally {
+    await service?.close()
+    assert.equal(path.dirname(root), path.resolve(os.tmpdir()))
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  }
+})
