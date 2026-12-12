@@ -379,7 +379,7 @@ export async function createBunRuntimeModule(ctx, options = {}) {
       await writeAtomic(managedRoot, 'active.json', active)
       activeWritten = true
       pending.delete(path.resolve(executable))
-      if (backupDir) await removeOwned(managedRoot, backupDir)
+      if (backupDir) await removeOwned(managedRoot, backupDir).catch(() => {})
       return { state: 'ready', version: active.version, path: path.relative(dataDir, active.path).split(path.sep).join('/'), sha256: active.sha256 }
     } catch (error) {
       pending.clear()
