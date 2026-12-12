@@ -50,7 +50,10 @@ import { isGrepHit, splitGrepHit, parseGrepOutput } from './hitLine.js'
 
 /** Anchored signals that identify a blob from its opening bytes alone. */
 const OPENING_SIGNALS = [
-  [/^[*|/\\ ]*commit [0-9a-f]{7,40}$/m, gitLog],
+  // A decorated commit line (`--decorate`, or `log.decorate` on by default) is
+  // still a log; the ref list is matched so the signal does not miss the whole
+  // blob when every commit carries one.
+  [/^[*|/\\ ]*commit [0-9a-f]{7,40}(?: \([^)\n]*\))?$/m, gitLog],
   [/^(?:diff --git |@@ )/m, gitDiff],
   [/^(?:On branch |nothing to commit|Changes (?:not |to be )|Untracked files:)/m, gitStatus],
   [/^(?:npm (?:warn|error|ERR!)|yarn (?:warn|error)|\s*Compiling\s+\S+|\s*Downloading\s+\S+|added \d+ package|\[ERROR\]|BUILD (?:SUCCESS|FAILED)|\s*Finished\s+|Successfully (?:installed|built)|ERROR:)/im, buildOutput],

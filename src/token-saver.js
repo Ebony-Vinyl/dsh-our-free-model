@@ -225,7 +225,7 @@ gitStatus.filterName = "git-status";
  * markers are a wire format a model has been trained to read; see
  * LICENSE.
  */
-var COMMIT_LINE = /^(?:commit [0-9a-f]{7,40}$|[*|/\\ ]+commit [0-9a-f]{7,40})/i;
+var COMMIT_LINE = /^[*|/\\ ]*commit [0-9a-f]{7,40}(?: \([^)\n]*\))?$/i;
 var HEADER_LINE = /^[*|/\\ ]*(?:Author|Date):/i;
 var INDENTED_LINE = /^[*|/\\ ]*    \S/;
 var DIFFSTAT_LINE = /^\d+ file\w* changed/;
@@ -745,7 +745,10 @@ searchList.filterName = "search-list";
  * LICENSE.
  */
 var OPENING_SIGNALS = [
-  [/^[*|/\\ ]*commit [0-9a-f]{7,40}$/m, gitLog],
+  // A decorated commit line (`--decorate`, or `log.decorate` on by default) is
+  // still a log; the ref list is matched so the signal does not miss the whole
+  // blob when every commit carries one.
+  [/^[*|/\\ ]*commit [0-9a-f]{7,40}(?: \([^)\n]*\))?$/m, gitLog],
   [/^(?:diff --git |@@ )/m, gitDiff],
   [/^(?:On branch |nothing to commit|Changes (?:not |to be )|Untracked files:)/m, gitStatus],
   [/^(?:npm (?:warn|error|ERR!)|yarn (?:warn|error)|\s*Compiling\s+\S+|\s*Downloading\s+\S+|added \d+ package|\[ERROR\]|BUILD (?:SUCCESS|FAILED)|\s*Finished\s+|Successfully (?:installed|built)|ERROR:)/im, buildOutput]
