@@ -1,5 +1,20 @@
 # OFM 项目状态记忆
 
+## 2026-12-13 两棵开发树合并与 NVIDIA Star 门禁（本地集成分支）
+
+集成分支 `integrate/nvidia-star-gate-20261212`，工作树 `D:\our free model\.ofm-integration-20261212`，基于 `fix/disclaimer-dialog-center-20261212`，合并主工作树 NVIDIA 能力源码与临时工作树的弹窗居中修复。未 push，未发布。
+
+| 范围 | 结果 | 验证 |
+| --- | --- | --- |
+| NVIDIA 模型目录 | 42 条目录中 17 条实测可用（15 chat/vision/safety + 2 embedding）进入可选列表；25 条 404/历史/临时 503 保留在 `unverifiedModels` 并记录原因，不再进入 picker | `nvidia-catalog-test` 8/8 |
+| Star 门禁 | `postAggregateJson`/`postAggregateStreamed` 统一要求 EAC `authorized && starred`、状态新鲜；缺失/过期/无 lane/网关失败均在 NVIDIA 上游前 403 `STAR_REQUIRED`；Local Hub 映射 403 `LH_FORBIDDEN` | star-gate、nvidia-ports、capability-wiring 17/17 |
+| 前端 | Local Studio 新增检索、结构化、router/review 历史、guard 策略编辑与结构化决策、research 报告列表；导航 18 项；修复 `hubRequest` 默认 GET/POST 回归与 QQ 导航能力 ID；已测试的实验性能力可运行并保留 experimental 标记 | 七页 1440/820 浏览器验收、三操作通过 |
+| Star UI | 插件端与独立端模型页在未授权时显示锁、EAC 登录与 GitHub Star 入口，禁用测试；EAC 未返回 repo 时使用默认仓库 | typecheck/build、浏览器锁定态 |
+| DSH 内核 | peer 范围保留 0.2.2 系列并加入 `^0.3.0-rc.1`；适配 0.3 图片目标字段、账号池 `ctx.get`；`dsh-llm-legacy` 固定 0.1.5-rc.2 | 内核契约测试 5/5 |
+| 安全 | 聚合成功响应脱敏（含 Unicode 转义与键名）、32 MiB 上限、总开关、NVIDIA 已验证模型白名单；guard 冲突标签/重复键 fail closed、审计类别修复；WebP 去除 EXIF/XMP/ICCP；research 解析线性预算；retrieval 删除回收不可达分片 | guard 17/17、aggregate security 12/12、research 27/27、retrieval 27/27、vision 11/11 |
+
+全量 `packages/local-hub` 测试 455/455；`scripts/local-hub-capability-e2e.mjs` 六类能力与 embedding 通过；独立端 typecheck、UI build、插件 client build `--check` 通过。25 条未验证 NVIDIA 模型没有进入 picker；真实 GitHub Star/EAC 授权与 NVIDIA 上游未在本轮重新执行，17 条可用性沿用 2026-12-12 的真实探测证据。结构化预测仍为 `verified:false`，默认无 invoke；部分旧管理接口仍只在源码/API 层存在，未新增页面。
+
 ## 架构治理基线（2026-12-06，本地隔离 worktree）
 
 - 基线：`origin/main` = `5a441a83`（2026-12-05）。
