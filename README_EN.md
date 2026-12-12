@@ -231,6 +231,7 @@ The measured basis for each of these is in the [feature guide](docs/features.md#
 - **The source is plain JavaScript.** A local plugin has to be. Anyone who can read that directory can read the gateway logic; obfuscation does not solve it.
 - **The upgrade trust root is an Ed25519 public key pinned in the plugin.** A manifest must carry the release signature to install, so a poisoned mirror only makes the upgrade fail. Whoever holds the release key can push arbitrary code, which is equivalent to "can push to the repository" in this trust model.
 - **Authorisation level depends on the composition.** With a connection service mounted it matches the kernel's `/api`; a minimal composition falls back to a structural fence, and other local processes can still reach it.
+- **ZCode requires the official 4.0 client contract.** The old 3.x identity block and headers get either a silent HTTP 200 acknowledgment or a 405/3012 rejection; once the plugin sends the 4.0 shape, Start Plan models such as GLM-5.4 work again.
 
 ## Network and privacy
 

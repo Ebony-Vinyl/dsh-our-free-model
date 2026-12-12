@@ -145,7 +145,7 @@ export function phoneFromUserId(userId: string | undefined): string | undefined 
 }
 
 /** 客户端版本的兜底值（请求头 `X-ZCode-App-Version` 用）。 */
-export const ZCODE_APP_VERSION_FALLBACK = '3.14.3'
+export const ZCODE_APP_VERSION_FALLBACK = '4.0.0'
 
 /**
  * 凭据是否「够用」。
