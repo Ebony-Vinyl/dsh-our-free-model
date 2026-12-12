@@ -144,8 +144,8 @@
     },
     {
       "path": "src/aggregate.js",
-      "size": 39966,
-      "sha256": "892ab973605a21a8a9484a1c4753fd53269196d08618eb275c4acb9745ae8917"
+      "size": 39751,
+      "sha256": "b0571249c9f86383bb145f43b666fffa469d63ce52749c34a1fc2436b80f1a49"
     },
     {
       "path": "src/anthropic.js",
@@ -249,8 +249,8 @@
     },
     {
       "path": "src/http.js",
-      "size": 37356,
-      "sha256": "5986eb6d0b2a835e3ad3eccefaeb9124f8bc354f93283e22e0b2dd9313d1d82b"
+      "size": 37632,
+      "sha256": "14a3da4fea8a3b4ad07874f2f0485f81609aacdcf68fc4793429fb97a07e0f45"
     },
     {
       "path": "src/kilo.js",
