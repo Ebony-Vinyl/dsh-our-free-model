@@ -122,27 +122,40 @@ export interface OpencodeFallbackModel {
  *   清单里（models.dev 仍把它们标为免费）。它们**保留**在本表：本表是远端
  *   目录拉取失败时的兜底名册，而远端拉取成功时以远端清单为准（不在清单里的
  *   条目自然不会出现）。删掉只会让离线名册更短，不会修好任何东西。
+ *
+ * ## 2026-12-13 复核：`contextWindow` 一律对齐 models.dev 的 `limit.context`
+ *
+ * ⚠️⚠️ 窗口**报大了**会直接关掉自动压缩：DSH 以 `contextWindow × 0.8` 作
+ * 压缩阈值，而真实上限不变 ⇒ 阈值落在真实窗口之外，**压缩永不触发**，直到
+ * 请求被上游拒绝。离线时本表是 `resolveModel` 唯一的窗口来源（能力表拿不到），
+ * 所以这里的高报等于功能失效 —— 2026-12-13 报障「上下文压缩不生效」即此：
+ * `big-pickle` 写成 262144，而 models.dev 的 `limit.context` 是 200000（高报 31%）。
+ *
+ * ⚠️ 反过来**报小了**会让压缩过早触发（浪费可用窗口），同样是失真。
+ * ⇒ 本表的数字不是「估值」，而是 models.dev 的**镜像**：要么等于它，要么
+ * 在注释里写明实测依据（目前没有这样的条目）。改这个表之前先拉一次
+ * `https://models.dev/api.json` 的 `opencode.models[*].limit.context` 核对。
  */
 export const OPENCODE_FALLBACK_MODELS: readonly OpencodeFallbackModel[] = [
   // ── 匿名可用（chat 端点，无需 key）──
-  { id: 'big-pickle', name: 'Big Pickle', isFree: true, contextWindow: 262144 },
-  { id: 'space-bunny-free', name: 'Space Bunny Free', isFree: true, contextWindow: 262144 },
-  { id: 'longcat-2.5-preview-free', name: 'LongCat 2.5 Preview Free', isFree: true, contextWindow: 262144 },
-  { id: 'mimo-v2.6-flash-free', name: 'MiMo-V2.6-Flash Free', isFree: true, contextWindow: 262144 },
-  { id: 'mimo-v2.5-free', name: 'MiMo-V2.5 Free', isFree: true, contextWindow: 262144 },
+  { id: 'big-pickle', name: 'Big Pickle', isFree: true, contextWindow: 200000 },
+  { id: 'space-bunny-free', name: 'Space Bunny Free', isFree: true, contextWindow: 1048576 },
+  { id: 'longcat-2.5-preview-free', name: 'LongCat 2.5 Preview Free', isFree: true, contextWindow: 1000000 },
+  { id: 'mimo-v2.6-flash-free', name: 'MiMo-V2.6-Flash Free', isFree: true, contextWindow: 200000 },
+  { id: 'mimo-v2.5-free', name: 'MiMo-V2.5 Free', isFree: true, contextWindow: 200000 },
   { id: 'deepseek-v4.1-flash-free', name: 'DeepSeek V4.1 Flash Free', isFree: true, contextWindow: 200000 },
   { id: 'glm-5.3-flash-free', name: 'GLM 5.3 Flash Free', isFree: true, contextWindow: 200000 },
   // ⚠️ 这两个官方 docs 标注走 `/v1/models/{id}`（Gemini 风格），但**实测
   // chat 端点也通** ⇒ 按 chat 处理。**以实测为准，不以 docs 为准。**
-  { id: 'nemotron-3-ultra-free', name: 'Nemotron 3 Ultra Free', isFree: true, contextWindow: 262144 },
+  { id: 'nemotron-3-ultra-free', name: 'Nemotron 3 Ultra Free', isFree: true, contextWindow: 1000000 },
   { id: 'nemotron-3.5-lightning-free', name: 'Nemotron 3.5 Lightning Free', isFree: true, contextWindow: 262144 },
   // ── 需付费 key（chat 端点；实测匿名为 401）──
-  { id: 'deepseek-v4-flash', name: 'DeepSeek V4 Flash', isFree: false, contextWindow: 262144 },
-  { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', isFree: false, contextWindow: 262144 },
-  { id: 'glm-5.2', name: 'GLM 5.2', isFree: false, contextWindow: 262144 },
+  { id: 'deepseek-v4-flash', name: 'DeepSeek V4 Flash', isFree: false, contextWindow: 1000000 },
+  { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', isFree: false, contextWindow: 1000000 },
+  { id: 'glm-5.2', name: 'GLM 5.2', isFree: false, contextWindow: 1000000 },
   { id: 'kimi-k2.5', name: 'Kimi K2.5', isFree: false, contextWindow: 262144 },
-  { id: 'minimax-m2.7', name: 'minimax M2.7', isFree: false, contextWindow: 262144 },
-  { id: 'minimax-m3', name: 'minimax M3', isFree: false, contextWindow: 262144 },
+  { id: 'minimax-m2.7', name: 'minimax M2.7', isFree: false, contextWindow: 204800 },
+  { id: 'minimax-m3', name: 'minimax M3', isFree: false, contextWindow: 512000 },
   { id: 'qwen3.8-max', name: 'Qwen3.8 Max', isFree: false, contextWindow: 262144 },
 ]
 
