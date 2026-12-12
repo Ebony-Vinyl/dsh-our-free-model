@@ -1,7 +1,7 @@
 {
   "version": "3.0.5",
   "base": "../",
-  "publishedAt": "2026-12-12T06:44:27.928Z",
+  "publishedAt": "2026-12-12T06:50:25.860Z",
   "notes": "",
   "files": [
     {
@@ -186,8 +186,8 @@
     },
     {
       "path": "src/combos.js",
-      "size": 11862,
-      "sha256": "e89141b3858d42d76fb97551a45af9f8be3f082723976bb4e9fbd98c786e9dd9"
+      "size": 12554,
+      "sha256": "d25c539c9a77145c3fef31d3fd2a04a73c8d059eeb2402bb471ce2ec7cec3d54"
     },
     {
       "path": "src/core.js",
@@ -221,8 +221,8 @@
     },
     {
       "path": "src/egress.js",
-      "size": 67604,
-      "sha256": "4a7df34d61c6b630bc2f1cf0af98f5a1998dc289d7bac374a0473b2535d5357e"
+      "size": 67991,
+      "sha256": "520f5033a81d9b519a58e63e2b620fb4d086dbb5bc171f006eed370361ee049d"
     },
     {
       "path": "src/engine-payload.js",
@@ -566,8 +566,8 @@
     },
     {
       "path": "src/stream.js",
-      "size": 32698,
-      "sha256": "eedeb7ac7c7b05ee75f6753c1a89d4b718ada6acb193c480bd8a8570242bb6a1"
+      "size": 32529,
+      "sha256": "db09f0f31e4b07996d2142f19fcf852194222d07d55c17acbda0e062d8bc4f0a"
     },
     {
       "path": "src/subscription-adapter.js",
@@ -586,8 +586,8 @@
     },
     {
       "path": "src/token-saver.js",
-      "size": 55695,
-      "sha256": "54c8ad3ec4d9e997d968e627a4e8906ce70ff65a2614d0090a39292479a54950"
+      "size": 55792,
+      "sha256": "830b8f40c01ed58f67e588878b7eb6c63b8641d7b49145d23e34e2e9a04a9cdc"
     },
     {
       "path": "src/token-saver/compact/applyFilter.js",
@@ -596,8 +596,8 @@
     },
     {
       "path": "src/token-saver/compact/autodetect.js",
-      "size": 7019,
-      "sha256": "c47ccd4eb727928c43dcbe26a3dacb44f98c369bebea0e4f159a28ccb6a35001"
+      "size": 7041,
+      "sha256": "7eb8e99b92df288067125c76b3aae79f6dfe02c4fb830139130d631236b0f305"
     },
     {
       "path": "src/token-saver/compact/constants.js",
@@ -606,8 +606,8 @@
     },
     {
       "path": "src/token-saver/compact/filters/buildOutput.js",
-      "size": 5237,
-      "sha256": "bd29204ad2710e482d534aae2646fea1cdcbe6fb53335fb53058f2fe8366fca2"
+      "size": 5311,
+      "sha256": "e8bbdf47d45a2b413a4fe54888008e135ce65edf6dac5fcf57c84f5f075dbb1a"
     },
     {
       "path": "src/token-saver/compact/filters/dedupLog.js",
@@ -770,5 +770,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "Zr/jJj/tiSLsL1k4GH1ygBsd1mnJ9ZVULdD9PLzhIwsR90f5/xwGBmc0TWqWRqvLQzVqKcgkGgHdvaaISkE0DA=="
+  "signature": "XwoMK+kCo2+XMZQoHuCcJs822KIEIwGbiTl8IcliuR5ZcTFVNYR6jHcjVzRoV8HFVDLT5l6l7PaR0Tty6wKfAA=="
 }
