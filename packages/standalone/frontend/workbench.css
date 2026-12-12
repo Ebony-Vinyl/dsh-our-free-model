@@ -655,7 +655,12 @@
   -webkit-backdrop-filter: blur(4px);
   animation: m-fade var(--dur-base) ease both;
 }
-.wb-dialog[open] { animation: m-rise var(--dur-base) var(--ease-out-expo) both; }
+.wb-dialog[open] {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  animation: m-rise var(--dur-base) var(--ease-out-expo) both;
+}
 .wb-dialog > header {
   position: sticky;
   top: 0;
