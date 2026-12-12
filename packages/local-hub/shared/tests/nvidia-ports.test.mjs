@@ -117,6 +117,26 @@ test('an upstream failure surfaces as an operation failure without the key', asy
     error => error.code === 'LH_OPERATION_FAILED' && !JSON.stringify(error.details ?? {}).includes('fixture-key'))
 })
 
+test('two host port instances keep their NVIDIA authorization readers isolated', async t => {
+  const [upstreamA, upstreamB] = await Promise.all([
+    provider(() => ({ text: reply('A') })),
+    provider(() => ({ text: reply('B') })),
+  ])
+  t.after(() => Promise.all([upstreamA.close(), upstreamB.close()]))
+  const denied = async () => ({ available: true, mode: 'worker', authorized: false, starred: false, checkedAt: Date.now() })
+  const allowed = async () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
+  const portsA = createNvidiaHostPorts({ aggregate: () => config(upstreamA.baseUrl), access: denied })
+  const portsB = createNvidiaHostPorts({ aggregate: () => config(upstreamB.baseUrl), access: allowed })
+  await assert.rejects(() => portsA.chat({ messages: [{ role: 'user', content: 'hi' }] }),
+    error => error.code === 'LH_FORBIDDEN' && error.details?.reason === 'NVIDIA_NIM_STAR_REQUIRED')
+  assert.equal(upstreamA.seen.length, 0)
+  assert.equal((await portsB.chat({ messages: [{ role: 'user', content: 'hi' }] })).answer, 'B')
+  assert.equal(upstreamB.seen.length, 1)
+  await assert.rejects(() => portsA.chat({ messages: [{ role: 'user', content: 'hi' }] }),
+    error => error.code === 'LH_FORBIDDEN' && error.details?.reason === 'NVIDIA_NIM_STAR_REQUIRED')
+  assert.equal(upstreamA.seen.length, 0)
+})
+
 test('the reasoning constants are the measured maximum', () => {
   assert.equal(REASONING_EFFORT, 'max')
 })
