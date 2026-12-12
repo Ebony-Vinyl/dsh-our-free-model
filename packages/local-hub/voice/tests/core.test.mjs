@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
 import path from 'node:path'
+import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { chunkSpeech, chunkStatistics, normalizeSpeech, SentenceChunker } from '../text.mjs'
 import { parseSpeechTags, mapStyle, validateParameters } from '../emotion.mjs'
@@ -68,7 +69,7 @@ test('clone requires consent evidence, reviewed reference and explicit cloud per
   assert.throws(() => validateProfile(profile), /LH_FORBIDDEN/)
 })
 test('local profile CAS persistence, revocation and audio/derived deletion', async () => {
-  const tempRoot = process.env.TEMP
+  const tempRoot = os.tmpdir()
   assert.ok(tempRoot && path.isAbsolute(tempRoot) && tempRoot.startsWith('D:'))
   const dir = await fs.mkdtemp(path.join(tempRoot, 'voice-core-'))
   let invalidations = 0
