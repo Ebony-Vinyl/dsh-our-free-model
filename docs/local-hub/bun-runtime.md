@@ -23,10 +23,12 @@ Local Hub 的私有 `dataDir` 下使用以下布局：
   active.json
 ```
 
-当 standalone 使用产品数据目录时，`src/bun-fetch.js` 也检查
-`<resolveDshHome>/<DATA_DIR_NAME>/local-hub/runtime/bun/active.json`，以兼容
-standalone 的 hub 子目录；传统 `<resolveDshHome>/<DATA_DIR_NAME>/runtime/bun`
-布局同样可发现。发现顺序是 `OUR_FREE_MODEL_BUN`、OFM 托管版本、BUN_INSTALL、
+standalone 的产品目录是 `OFM_HOME`，未设置时为 `~/.our-free-model`；hub 会在
+该目录下创建 `local-hub`。`src/bun-fetch.js` 检查这个产品目录的
+`local-hub/runtime/bun/active.json` 和传统的 `runtime/bun/active.json`。
+DSH 的 `<resolveDshHome>/<DATA_DIR_NAME>/local-hub/runtime/bun/active.json`
+和 `<resolveDshHome>/<DATA_DIR_NAME>/runtime/bun/active.json` 也继续可发现。
+发现顺序是 `OUR_FREE_MODEL_BUN`、OFM 托管版本、BUN_INSTALL、
 `~/.bun/bin`、PATH 和平台系统路径。活动记录、文件类型、版本目录和 Windows
 `.exe` 后缀都会安全校验；无效记录会被忽略。
 
@@ -35,7 +37,7 @@ standalone 的 hub 子目录；传统 `<resolveDshHome>/<DATA_DIR_NAME>/runtime/
 1. 只从列出的 GitHub release 主机手动跟随允许的 HTTPS 重定向；
 2. 流式计算 SHA-256，并拒绝超过 128 MiB 的归档；
 3. 通过 Local Hub 的系统归档 authority 解压到不存在的 quarantine 目录；
-4. 在干净环境中执行固定 argv `[bun, "--version"]`，输出必须以 `1.4.5` 开头；
+4. 在干净环境中执行固定 argv `[bun, "--version"]`，15 秒内输出必须为 `1.4.5`；
 5. 写入 ownership receipt，原子移动到版本目录，再原子写 `active.json`。
 
 状态 DTO 是 `GET /api/management/local-hub/runtime/bun/status`：
@@ -83,6 +85,9 @@ type BunRuntimeStatus = {
 bytes 进度发布到 Local Hub 的既有 SSE Job 流。取消会终止网络流、子进程和
 quarantine，并删除 staging；校验失败不会写 active 记录。移除只接受 OFM 自己
 写出的活动版本和 ownership receipt，不会删除系统 Bun 或旁边的用户目录。
+相同版本和归档已安装时，安装器重新计算可执行文件 SHA-256 并执行版本自检，
+成功后直接复用原活动记录，不重复下载。文件缺失或摘要变化时重新下载并走完整
+校验与原子替换流程；fixture 覆盖了文件被改动后的修复。
 
 ## 回滚、移除和复用
 
@@ -90,9 +95,11 @@ quarantine，并删除 staging；校验失败不会写 active 记录。移除只
 替换活动记录；任何失败会恢复旧目录和 `active.json`。用户点击“移除 OFM 托管版本”
 后，只有当前活动版本目录会被删除。
 
-DSH 插件和 companion adapter 通过 `findBunExecutable()` 读取同一活动记录，随后
-复用既有 `bunFetch` 语义。它们不读取 token、不接管安装流程，也不修改 PATH。安装
-完成后需要重启相关服务 / 插件，确保它们重新解析候选路径。
+DSH 插件和使用同一公共运行时的 companion adapter 经 `src/egress.js` 调用
+`findBunExecutable()`，读取同一活动记录，再将绝对路径传给既有 `bunFetch`。
+默认 standalone 目录可直接复用；使用自定义产品目录时，消费者也需要相同的
+`OFM_HOME`。`OUR_FREE_MODEL_BUN` 仍可显式指定路径并优先于托管发现。
+安装完成后重启相关服务 / 插件，确保它们加载包含此发现逻辑的版本。
 
 ## 网络和安全边界
 
@@ -104,6 +111,23 @@ DSH 插件和 companion adapter 通过 `findBunExecutable()` 读取同一活动�
 ## 验证状态
 
 安装器的资产表、哈希失败、非法重定向、取消清理、所有权移除和 UI 状态通过了
-synthetic fixture 测试（**TESTED**）。当前提交没有在 owner PC 运行新下载的 Bun
-发行二进制；因此真实安装和 `bun --version` 仍是 **UNVERIFIED-REAL**，不能把
-“已下载”或“process-ready”写成真实验收。
+synthetic fixture 测试（**TESTED**）。2026-12-12 在 owner PC 上通过真实
+`createLocalHub` 网络、系统归档和进程接口完成 Windows x64 安装与第二次安装，
+状态为 **VERIFIED-REAL（Windows x64 Bun 1.4.5 安装、自检和托管发现）**。
+
+- 官方归档：54,437,990 字节，SHA-256 与上表固定值完全一致。
+- 解压后的 `bun.exe`：115,378,776 字节，SHA-256
+  `e06ad0864463c68892ae71a2a64af7eae1585cac5dd9b80bc042f45605587cb1`。
+- 首次安装 574.874 秒，其中系统解压 7.775 秒；干净环境下 `--version` 输出
+  `1.4.5`，退出码 0，进程耗时 2.671 秒，低于 15 秒期限。
+- 第二次安装 2.347 秒，仅重新校验文件和版本；无新网络请求，活动记录保持原值，
+  staging/备份无残留。文件被改动后的修复另由 fixture 验证。
+- 运行时保留在 `~/.our-free-model/local-hub/runtime/bun/1.4.5/bun.exe`；
+  `findBunExecutable()` 直接返回它，托管 Bun 的回环字节/解压/流测试通过。
+
+原始记录在工作区 `.ofm-task-data/local-hub/evidence/bun/real-smoke.json`、
+`real-smoke.log` 和 `continuation-discovery-managed.log`，复现脚本为同目录的
+`real-smoke.mjs`。首轮传输曾由 smoke 的 240 秒期限取消，随后延长期限完成；
+首轮错误与清理结果保留在 `real-smoke-attempt1.json`，不作为成功证据。
+此结果不代表其他平台、UI 浏览器操作或真实 OpenCode 上游推理已经验收；运行时
+能力仍标为 experimental。Node 回退 `OUR_FREE_MODEL_FREE_TRANSPORT=node` 可能收到 403。

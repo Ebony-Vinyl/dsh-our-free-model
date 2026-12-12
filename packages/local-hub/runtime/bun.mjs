@@ -326,6 +326,16 @@ export async function createBunRuntimeModule(ctx, options = {}) {
     try {
       signal.throwIfAborted()
       await fs.mkdir(stage, { mode: 0o700 })
+      const current = await readActive(managedRoot, platform, arch, assets)
+      if (current && !current.missingExecutable && current.sha256 === assetInfo.sha256) {
+        const digest = await hashFile(current.path, { executable: true })
+        if (digest.sha256 === current.executableSha256) {
+          onProgress?.({ phase: 'verify', progress: null })
+          await runVersionCheck(current.path, stage, signal)
+          signal.throwIfAborted()
+          return { state: 'ready', version: current.version, path: path.relative(dataDir, current.path).split(path.sep).join('/'), sha256: current.sha256 }
+        }
+      }
       onProgress?.({ phase: 'download', progress: { done: 0, total: assetInfo.sizeBytes, unit: 'bytes' } })
       await downloadAsset({ network, assetInfo, archivePath, signal, onProgress })
       signal.throwIfAborted()

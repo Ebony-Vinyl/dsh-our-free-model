@@ -70,10 +70,15 @@ export function bunWorkerPath() {
   return workerPath;
 }
 
-function managedBunCandidates({ platform, dshHome }) {
+function managedBunCandidates({ platform, dshHome, env, home }) {
   const name = platform === 'win32' ? 'bun.exe' : 'bun'
   const dataRoot = join(dshHome, DATA_DIR_NAME)
-  const roots = [join(dataRoot, 'runtime', 'bun'), join(dataRoot, 'local-hub', 'runtime', 'bun')]
+  const configuredHome = typeof env.OFM_HOME === 'string' ? env.OFM_HOME.trim() : ''
+  const standaloneRoot = configuredHome ? resolve(configuredHome) : join(home, '.our-free-model')
+  const roots = [...new Set([
+    join(standaloneRoot, 'local-hub', 'runtime', 'bun'), join(standaloneRoot, 'runtime', 'bun'),
+    join(dataRoot, 'runtime', 'bun'), join(dataRoot, 'local-hub', 'runtime', 'bun'),
+  ])]
   const candidates = []
   for (const root of roots) {
     try {
@@ -103,7 +108,7 @@ function managedBunCandidates({ platform, dshHome }) {
 export function bunExecutableCandidates({ platform = process.platform, env = process.env, home = homedir(), dshHome = resolveDshHome() } = {}) {
   const name = platform === 'win32' ? 'bun.exe' : 'bun';
   return [env.OUR_FREE_MODEL_BUN,
-    ...managedBunCandidates({ platform, dshHome }),
+    ...managedBunCandidates({ platform, dshHome, env, home }),
     env.BUN_INSTALL && join(env.BUN_INSTALL, 'bin', name),
     join(home, '.bun', 'bin', name),
     ...(env.PATH || '').split(platform === 'win32' ? ';' : ':').filter(Boolean).map(p => join(p.replace(/^"|"$/g, ''), name)),

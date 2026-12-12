@@ -155,6 +155,29 @@ test('install streams a pinned asset, verifies it, extracts, checks Bun version,
   assert.deepEqual(phases, ['download', 'extract', 'verify', 'activate'])
 })
 
+test('repeat install verifies the existing executable without downloading and repairs changed bytes', async () => {
+  let requests = 0
+  await withFixture(async ({ root, runtime }) => {
+    const install = () => runtime.install({ signal: new AbortController().signal })
+    const first = await install()
+    const activePath = path.join(root, 'runtime', 'bun', 'active.json')
+    const before = await fs.readFile(activePath, 'utf8')
+    const phases = []
+    assert.deepEqual(await runtime.install({ signal: new AbortController().signal, onProgress: value => phases.push(value.phase) }), first)
+    assert.equal(requests, 1)
+    assert.deepEqual(phases, ['verify'])
+    assert.equal(await fs.readFile(activePath, 'utf8'), before)
+    await fs.writeFile(path.join(root, first.path), 'damaged executable')
+    assert.deepEqual(await install(), first)
+    assert.equal(requests, 2)
+    assert.equal(await fs.readFile(path.join(root, first.path), 'utf8'), 'synthetic bun executable')
+    assert.deepEqual(await stageNames(root), [])
+  }, { network: { async fetchGithubReleaseAsset() {
+    requests++
+    return new Response(digestBytes, { status: 200, headers: { 'content-length': String(digestBytes.length) } })
+  } } })
+})
+
 test('hash mismatch leaves no active record or staging files and never executes the archive', async () => {
   const assets = fixtureAssets('f'.repeat(64))
   await withFixture(async ({ root, runtime }) => {
