@@ -6,10 +6,11 @@ import { createMediaModule } from './media/index.mjs'
 import { createVoiceModule } from './voice/index.mjs'
 import { createAgentsModule } from './agents/index.mjs'
 import { createMarketModule } from './market/index.mjs'
+import { createBunRuntimeModule } from './runtime/bun.mjs'
 
 // Integration owner adds reviewed static imports here as feature branches merge.
 export const MODULE_FACTORIES = Object.freeze([createHardwareCatalogDownloadsModule, createMarketModule, createHubLlmModule, createMediaModule,
-  ctx => createVoiceModule(ctx, { expose: ctx.exposeVoice }), createAgentsModule, createConnectorsModule])
+  ctx => createVoiceModule(ctx, { expose: ctx.exposeVoice }), createAgentsModule, createConnectorsModule, createBunRuntimeModule])
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']
 const CORE_PATH = /^\/(?:status|capabilities|jobs|events)(?:\/|$)|^\/engines$/
 
@@ -65,6 +66,13 @@ export async function createRegistry(ctx, { factories = MODULE_FACTORIES } = {})
     module: id => modules.get(id) ?? null, // Host-only adapters; never an HTTP DTO.
     engine: id => engines.get(id) ?? null,
     engines: () => [...engines.values()], // Host-only; never return directly from an HTTP route.
+    async verifyExecutable(record) {
+      if (closed) return false
+      for (const module of modules.values()) {
+        if (typeof module.verifyExecutable === 'function' && await module.verifyExecutable(record) === true) return true
+      }
+      return false
+    }, // Host-only executable admission; never serialize module verifiers.
     routes: () => [...routes.values()],
     capabilities: ({ includeHidden = false } = {}) => [...capabilities.values()].filter(item => includeHidden || item.state !== 'hidden').map(item => structuredClone(item)),
     setCapability(value) {
