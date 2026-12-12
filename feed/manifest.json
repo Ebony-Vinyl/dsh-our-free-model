@@ -1,7 +1,7 @@
 {
   "version": "3.0.5",
   "base": "../",
-  "publishedAt": "2026-12-12T03:34:30.482Z",
+  "publishedAt": "2026-12-12T03:41:36.210Z",
   "notes": "",
   "files": [
     {
@@ -236,8 +236,8 @@
     },
     {
       "path": "src/feed.js",
-      "size": 30230,
-      "sha256": "9d8e6ca299606ac6093ac923ed62a0107a9227d6c05d0e3e640087c204d1faf8"
+      "size": 30526,
+      "sha256": "167018432627447d871ace33ca5adab1f8271cce19513d6291871f4ffc0f3555"
     },
     {
       "path": "src/forward.js",
@@ -770,5 +770,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "0XQqOl19KuQ4UoSqFqnqL0D0NkFzR0lkryuEHRuwBqmTQwx7aJSCEUaPOPLKwLJlvaCDLhQxhtLFmLui0x8fBg=="
+  "signature": "iM2Fb+iLAPpBjjZZk5RaGKknU/Q9crn67+PbvxRoZfLb00RcgyDuHL+j3mAbPNB7McXYWAr1mrnv6OVBiqQVCA=="
 }

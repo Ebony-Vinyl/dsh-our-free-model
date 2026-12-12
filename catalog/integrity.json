@@ -234,8 +234,8 @@
     },
     {
       "path": "src/feed.js",
-      "size": 30230,
-      "sha256": "9d8e6ca299606ac6093ac923ed62a0107a9227d6c05d0e3e640087c204d1faf8"
+      "size": 30526,
+      "sha256": "167018432627447d871ace33ca5adab1f8271cce19513d6291871f4ffc0f3555"
     },
     {
       "path": "src/forward.js",
