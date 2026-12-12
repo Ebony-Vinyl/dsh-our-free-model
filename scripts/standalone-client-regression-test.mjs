@@ -254,6 +254,23 @@ for (const [eacId, kiloId] of [
       directoryView(aliases, visibilitySettings([row.id])).visible, [])
   }
 }
+// Issue #149: the same model on two lanes must collapse to one family, or
+// hiding one row leaves its twin in the picker.
+for (const [label, rows] of [
+  ['Nemotron 3 Ultra', [buildCatalog(['nemotron-3-ultra-free'])[0],
+    buildKiloCatalog([{ id: 'nvidia/nemotron-3-ultra-550b-a55b:free', isFree: true }])[0]]],
+  ['Ling 3.1 Flash', [buildCatalog(['ling-3.1-flash-free'])[0],
+    buildKiloCatalog([{ id: 'inclusionai/ling-3.1-flash', isFree: true }])[0]]],
+]) {
+  const familyKeys = catalogFamilyKeys(rows)
+  verifyCorrection(`${label} rows share one family key`, rows.map(row => familyKeys.get(row.id)),
+    rows.map(() => familyKeys.get(rows[0].id)))
+  for (const row of rows) {
+    verifyCorrection(`hide ${label} from ${row.channel ?? 'anonymous'}`,
+      directoryView(rows, visibilitySettings([row.id])).visible, [])
+  }
+}
+
 for (const name of ['longcat-2.5', 'tidepool-alpha', 'iceman', 'flint-40b', 'nemotron-3.5-super-vl']) {
   const aliases = [buildCatalog([`${name}-free`])[0], buildEacCatalog([`opencode/${name}`])[0],
     buildKiloCatalog([{ id: `opencode/${name}:free`, isFree: true }])[0]]
