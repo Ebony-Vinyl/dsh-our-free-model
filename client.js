@@ -8359,6 +8359,14 @@ window.__ModuleLoader__.load({
       const identifier = entry => text(entry) && entry.trim() !== ''
       const number = entry => typeof entry === 'number' && Number.isFinite(entry)
       const boolean = entry => typeof entry === 'boolean'
+      // The catalog's "fetched at" line is rendered with `new Date(refreshedAt)`,
+      // and the Qoder adapter reports the ISO instant it recorded
+      // (`qoderLiveCatalogInfo(new Date(...).toISOString())`), so demanding a
+      // number rejected every real live catalog: the card showed
+      // `chan.invalidResponse` and kept the stale snapshot instead. Both shapes
+      // reach this field; either must still name a real instant, because an
+      // unparseable value renders as "Invalid Date" in the notice.
+      const instant = entry => number(entry) || (text(entry) && !Number.isNaN(Date.parse(entry)))
       const array = (entries, check) => {
         if (!Array.isArray(entries)) fail()
         for (const entry of entries) { record(entry); check(entry) }
@@ -8396,7 +8404,7 @@ window.__ModuleLoader__.load({
         if (method === 'model.list' && value.catalog != null) {
           record(value.catalog)
           optional(value.catalog, 'source', text); optional(value.catalog, 'snapshotDate', text)
-          optional(value.catalog, 'refreshedAt', number)
+          optional(value.catalog, 'refreshedAt', instant)
         }
       } else if (method === 'credits.claimAll' && value?.results !== undefined) {
         array(value.results, entry => {
