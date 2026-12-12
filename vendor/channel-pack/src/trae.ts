@@ -218,18 +218,13 @@ export function traeSOLOHeaders(
     'X-Device-Brand': product.deviceBrand,
     'Request-Traffic-Type': 'prod',
   }
-  if (credential.machine_id.length > 0) {
-    headers['X-Machine-Id'] = deriveRotatingMachineId(credential.machine_id, machineIdGeneration)
-  }
-  const chatDeviceId = traeChatDeviceId(credential)
-  if (chatDeviceId.length > 0) {
-    headers['X-Device-Id'] = chatDeviceId
-  }
+  headers['X-Machine-Id'] = deriveRotatingMachineId(traeChatMachineId(credential), machineIdGeneration)
+  headers['X-Device-Id'] = traeChatDeviceId(credential)
   return headers
 }
 
-/** TRAE 对话端点接受的设备号形态：15 位以内的纯数字。 */
-const TRAE_CHAT_DEVICE_ID_PATTERN = /^\d{1,15}$/
+/** TRAE 对话端点使用的设备号形态：15 位纯数字。 */
+const TRAE_CHAT_DEVICE_ID_PATTERN = /^\d{15}$/
 
 /**
  * 对话与模型列表请求使用的 `X-Device-Id`。
@@ -238,14 +233,26 @@ const TRAE_CHAT_DEVICE_ID_PATTERN = /^\d{1,15}$/
  * 拒收这种形态，返回 HTTP 200 + SSE `code 4011`（文案是限流，实际与额度无关，
  * issue #1169）。这里改用与签到相同的 uid 派生 15 位数字（{@link deriveDeviceId15}），
  * 每个账号一个稳定设备号，签到与对话共用同一身份。已是合法形态的值原样保留；
- * 缺 uid 时退回原值。
+ * 缺 uid 时使用已持久化的设备身份派生，不修改登录或签到凭据。
  */
 export function traeChatDeviceId(credential: TraeCredential): string {
   const raw = typeof credential.device_id === 'string' ? credential.device_id.trim() : ''
   if (TRAE_CHAT_DEVICE_ID_PATTERN.test(raw)) return raw
+  return deriveDeviceId15(traeChatIdentitySeed(credential))
+}
+
+export function traeChatMachineId(credential: TraeCredential): string {
+  const raw = typeof credential.machine_id === 'string' ? credential.machine_id.trim().toLowerCase() : ''
+  if (/^[0-9a-f]{64}$/.test(raw)) return raw
+  return createHash('sha256').update(`trae-chat-machine:${traeChatIdentitySeed(credential)}`, 'utf8').digest('hex')
+}
+
+function traeChatIdentitySeed(credential: TraeCredential): string {
   const uid = typeof credential.uid === 'string' ? credential.uid.trim() : ''
-  if (uid.length === 0) return raw
-  return deriveDeviceId15(uid)
+  if (uid.length > 0) return uid
+  const machineId = typeof credential.machine_id === 'string' ? credential.machine_id.trim() : ''
+  const deviceId = typeof credential.device_id === 'string' ? credential.device_id.trim() : ''
+  return JSON.stringify([machineId, deviceId])
 }
 
 /**
@@ -1394,7 +1401,7 @@ export function deriveCheckinDeviceId(baseDeviceId: string, generation: number):
 }
 
 /**
- * 由「基础 machine_id + 代次」派生一个轮换用的机器指纹（hex32）。
+ * 由「对话机器码 + 代次」派生一个轮换用的机器指纹（hex64）。
  *
  * ## ⚠️ 默认关闭，这是**降风控**与**身份稳定**之间的权衡开关
  *
@@ -1408,7 +1415,7 @@ export function deriveCheckinDeviceId(baseDeviceId: string, generation: number):
  * **默认关闭**，仅在显式设 `DSH_TRAE_ROTATE_MACHINE_ID=1` 时启用 ——
  * 若出现集中的 401/风控，这就是第一个可以尝试的开关。
  *
- * 同样截断到 32 位 hex（与 `machine_id` 的 hex32 格式一致）。
+ * 对话机器码保留完整 SHA-256，登录凭据里的 machine_id 不变。
  *
  * `generation <= 0` 时原样返回基础 id。
  */
@@ -1417,7 +1424,6 @@ export function deriveRotatingMachineId(baseMachineId: string, generation: numbe
   return createHash('sha256')
     .update(`${baseMachineId}#machine${Math.floor(generation)}`, 'utf8')
     .digest('hex')
-    .slice(0, 32)
 }
 
 /**
