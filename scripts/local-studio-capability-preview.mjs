@@ -69,7 +69,11 @@ const dismissDialogs = async () => {
 const click = async locator => { await dismissDialogs(); await locator.click({ force: true }) }
 const problems = []
 page.on('pageerror', error => problems.push(`pageerror: ${error.message}`))
-page.on('console', message => { if (message.type() === 'error') problems.push(`console: ${message.text().slice(0, 200)} @ ${message.location().url}`) })
+page.on('console', message => {
+  if (message.type() === 'error' && !message.location().url.endsWith('/favicon.ico')) {
+    problems.push(`console: ${message.text().slice(0, 200)} @ ${message.location().url}`)
+  }
+})
 page.on('response', response => {
   if (response.status() >= 400) console.log('  http', response.status(), response.url())
   if (response.url().includes('/api/management')) console.log('  http', response.status(), response.url().replace(service.url, ''))

@@ -5,7 +5,7 @@ import { WorkbenchDialog } from '../../components/workbench-dialog'
 import { t } from '../../i18n.mjs'
 import { CapabilityBadge, Confirm, Empty, Heading, JobQueue, Notice, ResourceState, VirtualList } from '../components'
 import { hubRequest } from '../api'
-import { capabilityState } from '../policy'
+import { capabilityUsable } from '../policy'
 import { useHub, useHubResource } from '../state'
 import type { Job, StudioProps } from '../types'
 
@@ -21,7 +21,7 @@ export default function Agents(_props: StudioProps) {
   const active = hub.module('agents')
   const rows = useHubResource<AgentView>(detected && active ? '/agents' : null)
   const journals = useHubResource<{ entries: { agentId: string; receiptId: string; state: string; experimental: boolean }[] }>(detected && active ? '/agents/journal' : null)
-  const capability = hub.capability('agents.install'), canWrite = capabilityState(capability) === 'available'
+  const capability = hub.capability('agents.install'), canWrite = capabilityUsable(capability)
   const agent = rows.data?.agents.find(row => row.agentId === selected)
   const detect = () => { setDetected(true); if (detected) void rows.reload() }
   const preview = () => { if (!agent?.canPreview) return; void hub.run('agents.preview', signal => hubRequest<Plan>('/agents/plan', { agentId: agent.agentId, mouth: scopes.mouth, eyes: scopes.eyes, instructions: true, provider: scopes.routeChange, hooks: scopes.autoSpeak }, signal), setPlan) }
