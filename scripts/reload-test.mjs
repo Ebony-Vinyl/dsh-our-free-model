@@ -100,6 +100,25 @@ export const lazy = () => import('./lazy.js')
     assert.equal(registered.apply(), 'newest')
     console.log(`ok ${++checks} repeated ${identity} reload never returns the original cached entry`)
   }
+
+  // A host registry that explodes before the purge must come back as a
+  // returned shape, not an escaped rejection: nothing has been touched yet,
+  // so `restored: true` is the truth and the caller can simply retry. An
+  // escaped rejection would instead read as "runtime state unknown" and
+  // demand a manual recovery transaction for a nothing-burger.
+  {
+    const hostile = {
+      fiber: { runtime: { callback: () => {} } },
+      registry: { get: () => { throw new Error('host registry exploded') }, delete() {} },
+      loader: { internal: {}, unwrapExports: value => value, import: async () => { throw new Error('must not be reached') } },
+    }
+    const result = await selfReload(hostile, { logger: {}, packageUrl, entryUrl: entry })
+    assert.equal(result.ok, false)
+    assert.equal(result.restored, true, result.error)
+    assert.match(result.error, /old code still running/)
+    console.log(`ok ${++checks} a registry failure before purging is a retryable result, not an escape`)
+  }
+
   const root = new Context()
   try {
     class Llm extends Service {
