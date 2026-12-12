@@ -3711,7 +3711,7 @@ window.__ModuleLoader__.load({
        scrim into document.body so third-party sidebar stacking contexts cannot trap
        the fixed overlay. Mask colour, blur and z-index mirror the Modal layer of the
        shell so this reads as first-party. */
-.ofm_scrim{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:var(--dsw-alias-bg-mask-1, rgb(0 0 0 / 32%));backdrop-filter:var(--dsw-mask-blur, blur(8px)) saturate(140%);-webkit-backdrop-filter:var(--dsw-mask-blur, blur(8px)) saturate(140%);animation:ofm-fadein .24s ease}
+.ofm_scrim{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:var(--dsw-alias-bg-mask-1, rgb(0 0 0 / 32%));backdrop-filter:none;-webkit-backdrop-filter:none;animation:ofm-fadein .24s ease}
 @keyframes ofm-fadein{from{opacity:0}to{opacity:1}}
 .ofm_ann{width:min(620px,92vw);max-height:min(86vh,640px);border-radius:18px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 94%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 8%),0 28px 80px rgb(0 0 0 / 40%);overflow:hidden;display:flex;flex-direction:column;animation:ofm-popin .36s cubic-bezier(.16,1,.3,1)}
 @keyframes ofm-popin{from{opacity:0;transform:translateY(16px) scale(.965)}to{opacity:1;transform:none}}
@@ -3780,8 +3780,8 @@ window.__ModuleLoader__.load({
 @keyframes ofm-prog-slide{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
 /* ══ Toast（fixed 到视口，浮在所有层之上） ════════════════════════════ */
 .ofm_toasts{position:fixed;right:18px;bottom:18px;z-index:1200;display:flex;flex-direction:column;gap:10px;max-width:min(380px,calc(100vw - 36px));font-family:inherit}
-.ofm_toast{position:relative;display:flex;flex-direction:column;gap:6px;padding:12px 14px 12px 16px;border-radius:13px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 94%,transparent);backdrop-filter:blur(14px) saturate(150%);-webkit-backdrop-filter:blur(14px) saturate(150%);box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 14px 40px rgb(0 0 0 / 26%);font-size:12.5px;line-height:1.5;color:var(--dsw-alias-label-primary);animation:ofm-toast-rise .32s cubic-bezier(.16,1,.3,1);overflow:hidden}
-.ofm_toast{transform-origin:bottom right;will-change:transform}
+.ofm_toast{position:relative;display:flex;flex-direction:column;gap:6px;padding:12px 14px 12px 16px;border-radius:13px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 94%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 14px 40px rgb(0 0 0 / 26%);font-size:12.5px;line-height:1.5;color:var(--dsw-alias-label-primary);animation:ofm-toast-rise .32s cubic-bezier(.16,1,.3,1);overflow:hidden}
+.ofm_toast{transform-origin:bottom right}
 .ofm_toast::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--dsw-alias-state-business-primary)}
 .ofm_toast.warn::before{background:var(--dsw-alias-state-warning-primary,#f0a441)}
 .ofm_toast.urgent::before{background:var(--dsw-alias-state-error-primary)}
@@ -3850,7 +3850,7 @@ window.__ModuleLoader__.load({
 .ofm_bubble.b4{left:71%;width:7px;height:7px;animation-delay:1.3s;animation-duration:8s}
 .ofm_bubble.b5{left:86%;width:4px;height:4px;animation-delay:5.4s;animation-duration:10s}
 @keyframes ofmbub{0%{transform:translateY(0);opacity:0}12%{opacity:.75}100%{transform:translateY(-136px);opacity:0}}
-.ofm_fish{position:absolute;left:-34px;width:26px;height:13px;animation:ofmswim 12s linear infinite;will-change:transform;filter:drop-shadow(0 1px 2px rgb(0 0 0 / 18%))}
+.ofm_fish{position:absolute;left:-34px;width:26px;height:13px;animation:ofmswim 12s linear infinite;filter:drop-shadow(0 1px 2px rgb(0 0 0 / 18%))}
 .ofm_fish.f1{bottom:14px}
 .ofm_fish.f1 svg,.ofm_fish.f3 svg{transform:scaleX(-1)}
 .ofm_fish.f2{bottom:44px;animation-duration:16s;animation-delay:-7s;animation-name:ofmswimrev}
@@ -3871,7 +3871,7 @@ window.__ModuleLoader__.load({
    ever escaping into the shell's own stacking order. */
 .ofm_shell{position:relative;display:flex;flex-direction:column;gap:18px;max-width:1120px;isolation:isolate}
 @keyframes ofmdrift{0%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(3vw,2vh,0) scale(1.09)}100%{transform:translate3d(-3vw,-2vh,0) scale(.96)}}
-.ofm_nav{position:sticky;top:0;z-index:30;display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:16px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 82%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 62%,transparent);backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 8px 26px rgb(0 0 0 / 10%)}
+.ofm_nav{position:sticky;top:0;z-index:30;display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:16px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 82%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 62%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 8px 26px rgb(0 0 0 / 10%)}
 .ofm_navbrand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:14px;letter-spacing:-.2px;white-space:nowrap}
 .ofm_navmark{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;flex:none;background:linear-gradient(145deg,var(--dsw-alias-state-business-primary),color-mix(in srgb,var(--dsw-alias-state-business-primary) 42%,#3ECFA0));box-shadow:0 4px 12px color-mix(in srgb,var(--dsw-alias-state-business-primary) 40%,transparent),inset 0 1px 0 rgb(255 255 255 / 22%)}
 .ofm_navmark svg{width:16px;height:16px;fill:#fff}
@@ -3894,9 +3894,9 @@ window.__ModuleLoader__.load({
 .ofm_nav .ofm_starbtn{grid-column:2;grid-row:1;justify-self:end}
 .ofm_page{display:flex;flex-direction:column;gap:20px;animation:ofmpagein .4s cubic-bezier(.16,1,.3,1)}
 @keyframes ofmpagein{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
-/* ── 毛玻璃表面：只给大块面用 backdrop-filter，小卡片用半透明叠层，滚动更顺 */
-.ofm_glass{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 68%,transparent);backdrop-filter:blur(16px) saturate(150%);-webkit-backdrop-filter:blur(16px) saturate(150%);border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 78%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 6%),0 12px 34px rgb(0 0 0 / 9%)}
-.ofm_root .ofm_hero,.ofm_root .ofm_panel,.ofm_root .ofm_ann,.ofm_root .ofm_modal{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 70%,transparent);backdrop-filter:blur(18px) saturate(155%);-webkit-backdrop-filter:blur(18px) saturate(155%);box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 14px 40px rgb(0 0 0 / 10%)}
+/* 表面使用主题底色和叠层，不采样下方滚动内容。 */
+.ofm_glass{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 68%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 78%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 6%),0 12px 34px rgb(0 0 0 / 9%)}
+.ofm_root .ofm_hero,.ofm_root .ofm_panel,.ofm_root .ofm_ann,.ofm_root .ofm_modal{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 70%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 14px 40px rgb(0 0 0 / 10%)}
 /* ══ 鱼缸加大版（页头） ════════════════════════════════════════════════ */
 .ofm_tankrow{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
 .ofm_tankside{flex:1;min-width:236px;display:flex;flex-direction:column;gap:11px;justify-content:center}
@@ -4802,7 +4802,7 @@ window.__ModuleLoader__.load({
 }
 .ofm_root .ofm_panel{
   background:color-mix(in srgb,var(--ofm-paper) 84%,transparent)!important;
-  backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);
+  backdrop-filter:none;-webkit-backdrop-filter:none;
 }
 .ofm_root .ofm_card,
 .ofm_root .ofm_chan,
@@ -4844,7 +4844,7 @@ window.__ModuleLoader__.load({
   border:1px solid var(--ofm-line);border-radius:var(--ofm-r-xl);
   background:linear-gradient(165deg,color-mix(in srgb,var(--ofm-well) 86%,transparent),color-mix(in srgb,var(--ofm-paper) 90%,transparent))!important;
   box-shadow:var(--ofm-shadow-1),var(--ofm-sheen)!important;
-  backdrop-filter:blur(16px) saturate(1.35);-webkit-backdrop-filter:blur(16px) saturate(1.35);
+  backdrop-filter:none;-webkit-backdrop-filter:none;
   padding:var(--ofm-s5);gap:var(--ofm-s4);
 }
 .ofm_root .ofm_hero::before{
@@ -4861,7 +4861,7 @@ window.__ModuleLoader__.load({
 .ofm_root .ofm_pagesub{font-size:12px;color:var(--ofm-ink-2);max-width:64ch}
 .ofm_root .ofm_glass{
   background:color-mix(in srgb,var(--ofm-well) 74%,transparent);
-  backdrop-filter:blur(16px) saturate(1.5);-webkit-backdrop-filter:blur(16px) saturate(1.5);
+  backdrop-filter:none;-webkit-backdrop-filter:none;
   border-color:var(--ofm-line);
 }
 
@@ -4983,12 +4983,12 @@ window.__ModuleLoader__.load({
 .ofm_root .ofm_table tbody tr td:first-child::before{background:var(--ofm-accent)}
 
 /* ── 浮层（弹窗/公告/详情抽屉）：更深阴影 + 毛玻璃 ──────────────────── */
-.ofm_root .ofm_scrim{background:color-mix(in srgb,var(--ofm-ink) 42%,transparent);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.ofm_root .ofm_scrim{background:color-mix(in srgb,var(--ofm-ink) 42%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none}
 .ofm_root :is(.ofm_ann,.ofm_modal){
   border:1px solid var(--ofm-line);border-radius:var(--ofm-r-xl);
   background:color-mix(in srgb,var(--ofm-paper) 92%,transparent)!important;
   box-shadow:var(--ofm-shadow-3),var(--ofm-sheen)!important;
-  backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4);
+  backdrop-filter:none;-webkit-backdrop-filter:none;
 }
 .ofm_root .ofm_annhead{background:transparent;border-bottom:1px solid var(--ofm-hair)}
 .ofm_root .ofm_annfoot{background:var(--ofm-well);border-top:1px solid var(--ofm-hair)}
@@ -5341,7 +5341,7 @@ window.__ModuleLoader__.load({
   border-radius:999px;overflow:hidden;
   border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 86%,transparent);
   background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 86%,transparent)!important;
-  backdrop-filter:blur(24px) saturate(180%)!important;-webkit-backdrop-filter:blur(24px) saturate(180%)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
   box-shadow:
     0 10px 30px -10px rgb(0 0 0 / 28%),
     0 2px 8px -2px rgb(0 0 0 / 12%),
@@ -5473,7 +5473,7 @@ window.__ModuleLoader__.load({
   border-radius:999px;
   border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 26%,var(--dsw-alias-border-l2));
   background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 92%,transparent)!important;
-  backdrop-filter:blur(26px) saturate(190%)!important;-webkit-backdrop-filter:blur(26px) saturate(190%)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
   box-shadow:
     0 18px 42px -10px rgb(0 0 0 / 38%),
     0 4px 14px -4px rgb(0 0 0 / 18%),
@@ -5534,7 +5534,7 @@ window.__ModuleLoader__.load({
   display:flex;align-items:flex-start;justify-content:center;
   padding:min(14vh,96px) 16px 24px;box-sizing:border-box;
   background:rgb(0 0 0 / 42%);
-  backdrop-filter:blur(8px)!important;-webkit-backdrop-filter:blur(8px)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
   animation:ofm-cmd-scrim .16s ease!important;
 }
 .ofm_root .ofm_cmdbox{
@@ -5543,7 +5543,7 @@ window.__ModuleLoader__.load({
   border-radius:18px;
   border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 28%,var(--dsw-alias-border-l2));
   background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 92%,transparent)!important;
-  backdrop-filter:blur(28px) saturate(185%)!important;-webkit-backdrop-filter:blur(28px) saturate(185%)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
   box-shadow:0 28px 70px -16px rgb(0 0 0 / 50%),inset 0 1px 0 rgb(255 255 255 / 14%);
   animation:ofm-cmd-pop .24s cubic-bezier(.34,1.36,.64,1)!important;
 }
@@ -5640,6 +5640,87 @@ window.__ModuleLoader__.load({
   .ofm_root .ofm_cmdscrim,.ofm_root .ofm_cmdscrim *{
     animation:none!important;transition:none!important;
   }
+}
+
+/* Shared rules include portals mounted outside the settings root. */
+.ofm_root :is(.ofm_panel,.ofm_hero,.ofm_glass,.ofm_island,.ofm_nav .ofm_tabs),
+.ofm_ann,.ofm_modal,.ofm_toast,.ofm_root .ofm_cmdbox{
+  background:var(--dsw-alias-bg-layer-2,#202124)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+.ofm_scrim,.ofm_root .ofm_cmdscrim{
+  background:rgb(0 0 0 / 48%)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  overflow:auto;overscroll-behavior:contain;
+}
+.ofm_ann,.ofm_modal,.ofm_root .ofm_cmdbox{min-height:0;max-height:calc(100dvh - 48px)}
+.ofm_annbody,.ofm_modalbody,.ofm_cmdlist,.ofm_toastbody{min-height:0;overscroll-behavior:contain}
+.ofm_ann,.ofm_modal,.ofm_engineoverlay{overscroll-behavior:contain}
+@supports not (backdrop-filter:blur(1px)){
+  .ofm_glass,.ofm_ann,.ofm_modal,.ofm_toast,.ofm_root :is(.ofm_island,.ofm_nav .ofm_tabs,.ofm_cmdbox){
+    background:var(--dsw-alias-bg-layer-2,#202124)!important;
+  }
+}
+.ofm_root button,.ofm_root [role="tab"],.ofm_scrim button,.ofm_toasts button,
+.ofm_scrim .ofm_btn,.ofm_scrim .ofm_linkbtn,.ofm_root .ofm_btn{
+  min-width:44px;box-sizing:border-box;touch-action:manipulation;
+}
+.ofm_root .ofm_nav .ofm_tab::before{content:"";position:absolute;inset:-6px -2px}
+.ofm_root .ofm_nav .ofm_navgroup::after{content:"";position:absolute;inset:-7px -4px}
+.ofm_root .ofm_cmdbtn,.ofm_root .ofm_engineicon{height:44px}
+.ofm_root :is(.ofm_tabs,.ofm_navgroups,.ofm_workspacetabs){
+  scroll-snap-type:x proximity;scroll-padding-inline:4px;overscroll-behavior-x:contain;touch-action:pan-y pinch-zoom;
+}
+.ofm_root :is(.ofm_tabs,.ofm_navgroups,.ofm_workspacetabs) [role="tab"]{scroll-snap-align:center;scroll-margin-inline:4px}
+.ofm_root [data-ofm-dragging="true"]{scroll-snap-type:none;user-select:none;cursor:grabbing}
+.ofm_root :is(.ofm_tabglider,.ofm_groupglider)[data-ofm-positioned="true"]{
+  transform:translate(var(--ofm-glider-x,0px),var(--ofm-glider-y,0px))!important;
+  width:var(--ofm-glider-width,0px)!important;height:var(--ofm-glider-height,0px)!important;
+  opacity:var(--ofm-glider-opacity,0)!important;will-change:auto!important;
+}
+.ofm_root .ofm_island::before{background-position:center;display:none!important}
+.ofm_root [aria-busy="true"],.ofm_scrim [aria-busy="true"],.ofm_toasts [aria-busy="true"]{cursor:progress}
+.ofm_scrim :focus-visible,.ofm_toasts :focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+.ofm_scrim .ofm_btn[aria-busy="true"]{opacity:.65}
+.ofm_root .ofm_directory>*,.ofm_root .ofm_extgrid>.ofm_extcard,.ofm_root .ofm_chanwrap>.ofm_chan{
+  content-visibility:auto;contain-intrinsic-size:auto 260px;
+}
+.ofm_root .ofm_directory>*{contain-intrinsic-size:auto 96px}
+.ofm_root :is(.ofm_directory>*,.ofm_chanwrap>.ofm_chan):has(.ofm_scrim){content-visibility:visible;contain-intrinsic-size:none}
+.ofm_root .ofm_cmdlist>.ofm_cmditem{content-visibility:auto;contain-intrinsic-size:auto 44px}
+.ofm_root .ofm_tablewrap{overscroll-behavior-x:contain}
+html[data-ofm-visible="false"] :is(.ofm_root,.ofm_scrim,.ofm_toasts),
+html[data-ofm-visible="false"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *,
+html[data-ofm-visible="false"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::before,
+html[data-ofm-visible="false"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::after{
+  animation-play-state:paused!important;
+}
+html[data-ofm-visible="false"] .ofm_root :is(.ofm_dot.ok,.ofm_navdot){animation-play-state:paused!important}
+html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts),
+html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *,
+html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::before,
+html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::after{
+  animation:none!important;transition:none!important;will-change:auto!important;
+}
+html[data-ofm-quality="low"] .ofm_root :is(.ofm_bubble,.ofm_fish,.ofm_tankrays,.ofm_recoglow,.ofm_recostarring){display:none!important}
+html[data-ofm-quality="low"] .ofm_root :is(.ofm_dot.ok,.ofm_navdot),
+html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] .ofm_tab{animation:none!important}
+html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *,
+html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *::before,
+html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *::after,
+html[data-ofm-quality="low"] .ofm_root .ofm_cmdscrim,
+html[data-ofm-quality="low"] .ofm_root .ofm_cmdscrim *{animation:none!important;transition:none!important}
+html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
+@media(prefers-reduced-motion:reduce){
+  .ofm_root,.ofm_root::before,.ofm_root::after,.ofm_root.ofm_root.ofm_root *,.ofm_root.ofm_root.ofm_root *::before,.ofm_root.ofm_root.ofm_root *::after,
+  .ofm_scrim,.ofm_scrim *,.ofm_scrim *::before,.ofm_scrim *::after,
+  .ofm_toasts,.ofm_toasts *,.ofm_toasts *::before,.ofm_toasts *::after{
+    animation:none!important;transition:none!important;scroll-behavior:auto!important;will-change:auto!important;
+  }
+  .ofm_root .ofm_dot.ok,.ofm_root .ofm_navdot,.ofm_root .ofm_nav[data-dock] .ofm_tab{animation:none!important}
+  .ofm_root .ofm_nav[data-dock] *,.ofm_root .ofm_nav[data-dock] *::before,.ofm_root .ofm_nav[data-dock] *::after,
+  .ofm_root .ofm_cmdscrim,.ofm_root .ofm_cmdscrim *{animation:none!important;transition:none!important}
+  .ofm_root :is(.ofm_bubble,.ofm_fish,.ofm_tankrays,.ofm_recoglow,.ofm_recostarring){display:none!important}
 }
 `
 
@@ -5976,6 +6057,328 @@ window.__ModuleLoader__.load({
       })
     }
 
+    function installClientInteractions() {
+      const root = document.documentElement
+      const scope = '.ofm_root,.ofm_scrim,.ofm_toasts,[data-ofm-announcement-root],[data-ofm-extension-detail-root]'
+      const dialogSelector = '.ofm_scrim [aria-modal="true"],.ofm_cmdscrim[aria-modal="true"],.ofm_engineoverlay[aria-modal="true"]'
+      const tablistSelector = '.ofm_root :is(.ofm_tabs,.ofm_navgroups,.ofm_workspacetabs)'
+      const focusSelector = 'button:not(:disabled),a[href],input:not(:disabled):not([type="hidden"]),select:not(:disabled),textarea:not(:disabled),iframe,[tabindex]:not([tabindex="-1"])'
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+      const dialogs = new Map()
+      const tablists = new Set()
+      const observedTabs = new Map()
+      const tabsToMeasure = new Set()
+      const inertNodes = new Map()
+      const listeners = []
+      let frame = 0
+      let focusFrame = 0
+      let gestureFrame = 0
+      let gesture
+      let suppressedClick
+      let scrollLock
+      let lastFocus = document.activeElement
+      let composing = false
+      let compositionEnded = 0
+      const previousQuality = root.getAttribute('data-ofm-quality')
+      const previousVisibility = root.getAttribute('data-ofm-visible')
+      const listen = (target, type, callback, options) => {
+        target.addEventListener(type, callback, options)
+        listeners.push(() => target.removeEventListener(type, callback, options))
+      }
+      const scoped = target => target instanceof Element && target.closest(scope)
+      const focusable = dialog => [...dialog.querySelectorAll(focusSelector)].filter(node =>
+        node.tabIndex >= 0 && !node.matches(':disabled') && !node.closest('[hidden],[inert],[aria-hidden="true"]') && node.getClientRects().length > 0)
+      const topDialog = () => [...dialogs.keys()].at(-1)
+      const focusInside = dialog => {
+        const targets = focusable(dialog)
+        const target = targets.find(node => node.hasAttribute('autofocus')) ?? targets.find(node => node.matches('input')) ?? targets[0] ?? dialog
+        target.focus({ preventScroll: true })
+      }
+      const restoreAttribute = (node, name, value) => value === null ? node.removeAttribute(name) : node.setAttribute(name, value)
+      const setAttribute = (node, name, value) => { if (node.getAttribute(name) !== value) node.setAttribute(name, value) }
+      const syncMotion = () => {
+        const quality = root.dataset.quality ?? root.dataset.ofmQuality
+        setAttribute(root, 'data-ofm-quality', ['low', 'balanced', 'high'].includes(quality) ? quality : 'balanced')
+        setAttribute(root, 'data-ofm-visible', document.hidden ? 'false' : 'true')
+      }
+      const restoreInert = () => {
+        for (const [node, wasInert] of inertNodes) node.inert = wasInert
+        inertNodes.clear()
+      }
+      const syncScrollLock = dialog => {
+        restoreInert()
+        if (!dialog) {
+          if (!scrollLock) return
+          for (const [node, saved] of scrollLock) {
+            for (const [name, value, priority] of saved) value === '' ? node.style.removeProperty(name) : node.style.setProperty(name, value, priority)
+          }
+          scrollLock = undefined
+          return
+        }
+        if (!scrollLock) scrollLock = []
+        const viewportBar = Math.max(0, window.innerWidth - root.clientWidth)
+        const targets = new Set([root, document.body])
+        for (let node = dialog.parentElement; node && node !== document.body; node = node.parentElement) targets.add(node)
+        const locks = []
+        for (const node of targets) {
+          if (scrollLock.some(([locked]) => locked === node)) continue
+          const computed = window.getComputedStyle(node)
+          if (node !== root && node !== document.body && !/(auto|scroll)/.test(`${computed.overflowX} ${computed.overflowY}`)) continue
+          const width = node === document.body ? viewportBar : node === root ? 0
+            : Math.max(0, node.offsetWidth - node.clientWidth - (parseFloat(computed.borderLeftWidth) || 0) - (parseFloat(computed.borderRightWidth) || 0))
+          locks.push({ node, width, padding: parseFloat(computed.paddingRight) || 0 })
+          scrollLock.push([node, ['overflow', 'padding-right'].map(name =>
+            [name, node.style.getPropertyValue(name), node.style.getPropertyPriority(name)])])
+        }
+        for (const { node, width, padding } of locks) {
+          node.style.setProperty('overflow', 'hidden', 'important')
+          if (width > 0) node.style.setProperty('padding-right', `${padding + width}px`, 'important')
+        }
+        // Inert siblings along the portal path, never an ancestor of the dialog.
+        for (let node = dialog; node?.parentElement; node = node.parentElement) {
+          for (const sibling of node.parentElement.children) {
+            if (sibling === node || !(sibling instanceof HTMLElement)) continue
+            inertNodes.set(sibling, sibling.inert)
+            sibling.inert = true
+          }
+          if (node.parentElement === document.body) break
+        }
+      }
+      const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
+        for (const entry of entries) {
+          const list = entry.target.matches(tablistSelector) ? entry.target : entry.target.closest(tablistSelector)
+          if (list) tabsToMeasure.add(list)
+        }
+        schedule()
+      }) : null
+      const syncDialogs = () => {
+        const current = [...document.querySelectorAll(dialogSelector)].filter(node => !node.closest('[hidden]'))
+        let changed = false
+        let restoreFocus
+        for (const [dialog, state] of dialogs) {
+          if (current.includes(dialog)) continue
+          dialogs.delete(dialog)
+          restoreAttribute(dialog, 'tabindex', state.tabindex)
+          if (state.focus?.isConnected) restoreFocus = state.focus
+          changed = true
+        }
+        for (const dialog of current) {
+          if (dialogs.has(dialog)) continue
+          const previous = topDialog()
+          const focused = previous?.contains(document.activeElement) ? document.activeElement : lastFocus
+          dialogs.set(dialog, { focus: focused, tabindex: dialog.getAttribute('tabindex') })
+          if (!dialog.hasAttribute('tabindex')) dialog.tabIndex = -1
+          changed = true
+        }
+        if (!changed) return
+        const top = topDialog()
+        syncScrollLock(top)
+        cancelAnimationFrame(focusFrame)
+        focusFrame = requestAnimationFrame(() => {
+          focusFrame = 0
+          if (top && dialogs.has(top)) {
+            if (restoreFocus?.isConnected && top.contains(restoreFocus)) restoreFocus.focus?.({ preventScroll: true })
+            else if (!top.contains(document.activeElement)) focusInside(top)
+          } else if (restoreFocus?.isConnected && !restoreFocus.closest?.('[inert]')) restoreFocus.focus?.({ preventScroll: true })
+        })
+      }
+      const syncTabs = () => {
+        for (const list of tablists) {
+          if (list.isConnected) continue
+          resize?.unobserve(list)
+          for (const tab of observedTabs.get(list) ?? []) resize?.unobserve(tab)
+          observedTabs.delete(list)
+          tablists.delete(list)
+        }
+        for (const list of document.querySelectorAll(tablistSelector)) {
+          if (tablists.has(list)) continue
+          tablists.add(list)
+          resize?.observe(list)
+          tabsToMeasure.add(list)
+        }
+        const writes = []
+        for (const list of tabsToMeasure) {
+          if (!list.isConnected) continue
+          const tabs = [...list.querySelectorAll('[role="tab"]')]
+          for (const tab of observedTabs.get(list) ?? []) if (!tabs.includes(tab)) resize?.unobserve(tab)
+          for (const tab of tabs) resize?.observe(tab)
+          observedTabs.set(list, tabs)
+          const active = tabs.find(tab => tab.getAttribute('aria-selected') === 'true')
+          const glider = list.querySelector('.ofm_tabglider,.ofm_groupglider')
+          const geometry = active && glider ? [active.offsetLeft, active.offsetTop, active.offsetWidth, active.offsetHeight] : [0, 0, 0, 0]
+          const scroll = active && list.dataset.ofmSelected !== active.id
+            ? [active.offsetLeft, active.offsetWidth, list.clientWidth, list.scrollLeft] : undefined
+          writes.push(() => {
+            for (const tab of tabs) tab.tabIndex = tab === active ? 0 : -1
+            if (glider) {
+              for (const [index, name] of ['x', 'y', 'width', 'height'].entries()) glider.style.setProperty(`--ofm-glider-${name}`, `${geometry[index]}px`)
+              glider.style.setProperty('--ofm-glider-opacity', geometry[2] > 0 ? '1' : '0')
+              glider.setAttribute('data-ofm-positioned', 'true')
+            }
+            if (scroll) {
+              const [left, width, viewport, offset] = scroll
+              if (left < offset || left + width > offset + viewport) list.scrollTo({ left: Math.max(0, left - (viewport - width) / 2), behavior: reduced?.matches || root.dataset.ofmQuality === 'low' ? 'instant' : 'smooth' })
+            }
+            list.dataset.ofmSelected = active?.id ?? ''
+          })
+        }
+        tabsToMeasure.clear()
+        for (const write of writes) write()
+      }
+      const flush = () => { frame = 0; syncDialogs(); syncTabs() }
+      function schedule() { if (!frame) frame = requestAnimationFrame(flush) }
+      const mutations = new MutationObserver(records => {
+        let relevant = false
+        for (const record of records) {
+          const target = record.target instanceof Element ? record.target : record.target.parentElement
+          if (!target) continue
+          if (target === root) { syncMotion(); continue }
+          if (scoped(target) || [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element && (node.matches(scope) || node.querySelector(scope)))) relevant = true
+          const list = target.closest(tablistSelector)
+          if (list) { tabsToMeasure.add(list); relevant = true }
+        }
+        if (relevant) schedule()
+      })
+      mutations.observe(root, { subtree: true, childList: true, attributes: true,
+        attributeFilter: ['aria-selected', 'aria-modal', 'hidden', 'data-dock', 'data-quality', 'data-ofm-quality'] })
+      const keydown = event => {
+        const dialog = topDialog()
+        const inScope = scoped(event.target)
+        if (!inScope && !dialog) return
+        const buffered = composing || event.isComposing || event.keyCode === 229 || performance.now() - compositionEnded < 40
+        if (buffered) { event.stopImmediatePropagation(); return }
+        const editing = event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')
+        if (editing && ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' || event.key === '/' && !event.target.closest('.ofm_cmdscrim'))) {
+          event.stopImmediatePropagation()
+          return
+        }
+        if (event.repeat && ['Enter', ' '].includes(event.key) && event.target.closest?.('button,[role="tab"]')) {
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          return
+        }
+        if (dialog && event.key === 'Tab') {
+          const targets = focusable(dialog)
+          const index = targets.indexOf(document.activeElement)
+          if (targets.length === 0 || index < 0 || event.shiftKey && index === 0 || !event.shiftKey && index === targets.length - 1) {
+            event.preventDefault()
+            event.stopImmediatePropagation()
+            const next = (event.shiftKey ? targets.at(-1) : targets[0]) ?? dialog
+            next.focus({ preventScroll: true })
+          }
+          return
+        }
+        if (dialog && event.key === 'Escape') {
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          if (dialog.matches('.ofm_cmdscrim')) dialog.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+          else if (dialog.matches('.ofm_extdetail') || dialog.querySelector('.ofm_loginbody')) {
+            dialog.querySelector('.ofm_annfoot button:last-child,.ofm_modalfoot button:last-child')?.click()
+          } else if (dialog.matches('.ofm_engineoverlay')) dialog.dispatchEvent(new Event('cancel', { bubbles: false, cancelable: true }))
+          else if (dialog.closest('[data-ofm-urgent]')) dialog.querySelector('.ofm_modalfoot button:not(:disabled)')?.click()
+          return
+        }
+        const tab = event.target instanceof Element ? event.target.closest('[role="tab"]') : null
+        const list = tab?.closest(tablistSelector)
+        if (!list || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        const tabs = [...list.querySelectorAll('[role="tab"]')].filter(node => !node.disabled)
+        const index = tabs.indexOf(tab)
+        const backwards = event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+        const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : tabs[(index + (backwards ? -1 : 1) + tabs.length) % tabs.length]
+        next?.click()
+        next?.focus({ preventScroll: true })
+      }
+      const endGesture = cancelled => {
+        if (!gesture) return
+        const current = gesture
+        gesture = undefined
+        cancelAnimationFrame(gestureFrame)
+        gestureFrame = 0
+        if (current.dragging) {
+          current.list.scrollLeft = cancelled ? current.startScroll : current.nextScroll
+          suppressedClick = { target: current.list, expires: performance.now() + 500 }
+        }
+        current.list.removeAttribute('data-ofm-dragging')
+        if (current.list.hasPointerCapture?.(current.id)) current.list.releasePointerCapture(current.id)
+      }
+      listen(document, 'pointerdown', event => {
+        if (!scoped(event.target)) return
+        lastFocus = document.activeElement
+        suppressedClick = undefined
+        const list = event.target.closest(tablistSelector)
+        if (!list || event.isPrimary === false || event.button !== 0) return
+        endGesture(true)
+        gesture = { list, id: event.pointerId, x: event.clientX, y: event.clientY, startScroll: list.scrollLeft,
+          nextScroll: list.scrollLeft, maxScroll: Math.max(0, list.scrollWidth - list.clientWidth), dragging: false }
+      }, true)
+      listen(document, 'pointermove', event => {
+        if (!gesture || gesture.id !== event.pointerId) return
+        const dx = event.clientX - gesture.x
+        const dy = event.clientY - gesture.y
+        if (!gesture.dragging) {
+          if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) { endGesture(true); return }
+          if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy)) return
+          gesture.dragging = true
+          gesture.list.setPointerCapture?.(gesture.id)
+          gesture.list.setAttribute('data-ofm-dragging', 'true')
+        }
+        event.preventDefault()
+        gesture.nextScroll = Math.max(0, Math.min(gesture.maxScroll, gesture.startScroll - dx))
+        if (!gestureFrame) gestureFrame = requestAnimationFrame(() => {
+          gestureFrame = 0
+          if (gesture) gesture.list.scrollLeft = gesture.nextScroll
+        })
+      }, { capture: true, passive: false })
+      listen(document, 'pointerup', event => { if (gesture?.id === event.pointerId) endGesture(false) }, true)
+      listen(document, 'pointercancel', event => { if (gesture?.id === event.pointerId) endGesture(true) }, true)
+      listen(document, 'lostpointercapture', event => { if (gesture?.id === event.pointerId) endGesture(true) }, true)
+      listen(window, 'blur', () => endGesture(true))
+      listen(document, 'click', event => {
+        if (!scoped(event.target)) return
+        const control = event.target.closest('button,[role="tab"]')
+        const dragged = suppressedClick && suppressedClick.expires >= performance.now() && suppressedClick.target.contains(event.target)
+        if (dragged || control?.getAttribute('aria-busy') === 'true' || control && event.detail > 1) {
+          event.preventDefault()
+          event.stopImmediatePropagation()
+        }
+      }, true)
+      // The island's page handler reads its bounds on every emulated mousemove.
+      listen(document, 'mousemove', event => { if (event.target instanceof Element && event.target.closest('.ofm_root .ofm_island')) event.stopImmediatePropagation() }, true)
+      listen(document, 'mouseover', event => { if (gesture?.dragging) event.stopImmediatePropagation() }, true)
+      listen(document, 'keydown', keydown, true)
+      listen(document, 'compositionstart', () => { composing = true }, true)
+      listen(document, 'compositionend', () => { composing = false; compositionEnded = performance.now() }, true)
+      listen(document, 'focusin', event => {
+        const dialog = topDialog()
+        if (dialog && !dialog.contains(event.target)) { focusInside(dialog); return }
+        if (!dialog && !event.target.closest?.(dialogSelector)) lastFocus = event.target
+      }, true)
+      listen(document, 'visibilitychange', () => { syncMotion(); if (document.hidden) endGesture(true); else schedule() })
+      listen(window, 'resize', () => { for (const list of tablists) tabsToMeasure.add(list); schedule() })
+      reduced?.addEventListener?.('change', syncMotion)
+      syncMotion()
+      schedule()
+      return () => {
+        mutations.disconnect()
+        resize?.disconnect()
+        for (const remove of listeners) remove()
+        reduced?.removeEventListener?.('change', syncMotion)
+        cancelAnimationFrame(frame)
+        cancelAnimationFrame(focusFrame)
+        endGesture(true)
+        syncScrollLock(undefined)
+        for (const [dialog, state] of dialogs) restoreAttribute(dialog, 'tabindex', state.tabindex)
+        for (const list of tablists) {
+          delete list.dataset.ofmSelected
+          list.querySelectorAll('[data-ofm-positioned]').forEach(glider => glider.removeAttribute('data-ofm-positioned'))
+        }
+        restoreAttribute(root, 'data-ofm-quality', previousQuality)
+        restoreAttribute(root, 'data-ofm-visible', previousVisibility)
+      }
+    }
+
     // ── toasts: a vanilla-DOM host so pushes surface on every page ───────────
     // Slot content only exists where the shell mounts it; a toast that lived
     // inside the settings section would be invisible everywhere else. This
@@ -5996,6 +6399,7 @@ window.__ModuleLoader__.load({
         const host = toastHost()
         const card = document.createElement('div')
         card.className = 'ofm_toast' + (tone === undefined ? '' : ` ${tone}`)
+        card.setAttribute('role', tone === 'urgent' || tone === 'warn' ? 'alert' : 'status')
         const head = document.createElement('div')
         head.className = 'ofm_toasttitle'
         head.appendChild(document.createTextNode(title ?? ''))
@@ -6030,7 +6434,16 @@ window.__ModuleLoader__.load({
             btn.type = 'button'
             btn.className = 'ofm_btn'
             btn.textContent = action.label
-            btn.addEventListener('click', () => { card.remove(); action.onClick?.() })
+            let pending = false
+            btn.addEventListener('click', async () => {
+              if (pending) return
+              pending = true
+              btn.disabled = true
+              btn.setAttribute('aria-busy', 'true')
+              try { await action.onClick?.(); card.remove() }
+              catch (error) { showToast({ title, body: String(error?.message ?? error), tone: 'warn' }) }
+              finally { pending = false; btn.disabled = false; btn.removeAttribute('aria-busy') }
+            })
             row.appendChild(btn)
           }
           card.appendChild(row)
@@ -6050,6 +6463,7 @@ window.__ModuleLoader__.load({
      *  push and the boot re-check consult it, so one announcement opens one
      *  modal per page load — a replace, never a stack. */
     const urgentShownIds = new Set()
+    let clearUrgentModal
 
     /** Modal surface for `urgent` announcements; dismiss runs the ack callback.
      *
@@ -6061,7 +6475,7 @@ window.__ModuleLoader__.load({
      *  showToast's comment below). */
     function showUrgentModal({ title, html, confirmLabel, onClose, holdMs = 0, holdHint = '' }) {
       try {
-        document.querySelector('.ofm_scrim[data-ofm-urgent]')?.remove()
+        clearUrgentModal?.()
         const scrim = document.createElement('div')
         scrim.className = 'ofm_scrim'
         scrim.setAttribute('data-ofm-urgent', 'true')
@@ -6071,7 +6485,9 @@ window.__ModuleLoader__.load({
         modal.setAttribute('aria-modal', 'true')
         const head = document.createElement('div')
         head.className = 'ofm_modalhead'
+        head.id = 'ofm-urgent-title'
         head.textContent = title ?? ''
+        modal.setAttribute('aria-labelledby', head.id)
         const body = document.createElement('div')
         body.className = 'ofm_modalbody'
         for (const node of htmlToDom(parseSafeHtml(html ?? ''))) body.appendChild(node)
@@ -6081,15 +6497,25 @@ window.__ModuleLoader__.load({
         ok.type = 'button'
         ok.className = 'ofm_btn primary'
         ok.textContent = confirmLabel ?? 'OK'
-        ok.addEventListener('click', () => {
-          if (ok.disabled === true) return
-          scrim.remove()
-          if (holdTimer !== undefined) { clearTimeout(holdTimer); holdTimer = undefined }
-          onClose?.()
+        let pending = false
+        ok.addEventListener('click', async () => {
+          if (ok.disabled === true || pending) return
+          pending = true
+          ok.disabled = true
+          ok.setAttribute('aria-busy', 'true')
+          try { await onClose?.(); dispose() }
+          catch (error) { showToast({ title, body: String(error?.message ?? error), tone: 'warn' }) }
+          finally { pending = false; ok.disabled = false; ok.removeAttribute('aria-busy') }
         })
         foot.appendChild(ok)
         let remaining = Math.max(0, Math.round(Number(holdMs) || 0))
         let holdTimer
+        const dispose = () => {
+          if (holdTimer !== undefined) { clearTimeout(holdTimer); holdTimer = undefined }
+          scrim.remove()
+          if (clearUrgentModal === dispose) clearUrgentModal = undefined
+        }
+        clearUrgentModal = dispose
         const settle = () => {
           ok.disabled = false
           ok.textContent = confirmLabel ?? 'OK'
@@ -6126,33 +6552,62 @@ window.__ModuleLoader__.load({
       } catch { /* the in-app toast still fires */ }
     }
 
-    const Switch = (props) => h('button', {
-      type: 'button',
-      className: 'ofm_switch',
-      role: 'switch',
-      'aria-label': props.label,
-      'aria-checked': props.checked ? 'true' : 'false',
-      // Several call sites already pass `disabled` (the gateway switch does, while
-      // its RPC is in flight) and it was silently dropped, so a switch stayed
-      // clickable through a write it could not survive. Passing it through is what
-      // those call sites meant.
-      disabled: props.disabled === true,
-      onClick: props.onChange,
-    }, h('i'), props.label === undefined ? null : h('span', null, props.label))
+    function useControlAction(action, disabled) {
+      const pending = useRef(false)
+      const mounted = useRef(true)
+      const [busy, setBusy] = useState(false)
+      useEffect(() => {
+        mounted.current = true
+        return () => { mounted.current = false }
+      }, [])
+      const invoke = event => {
+        if (disabled || pending.current || typeof action !== 'function') return
+        pending.current = true
+        const release = () => {
+          pending.current = false
+          if (mounted.current) setBusy(false)
+        }
+        const fail = error => showToast({ title: 'Our Free Model', body: String(error?.message ?? error), tone: 'warn' })
+        try {
+          const result = action(event)
+          if (typeof result?.then !== 'function') { queueMicrotask(release); return }
+          setBusy(true)
+          void Promise.resolve(result).catch(fail).finally(release)
+        } catch (error) { release(); fail(error) }
+      }
+      return { busy, invoke }
+    }
+
+    function Switch(props) {
+      const action = useControlAction(props.onChange, props.disabled || props.busy)
+      return h('button', {
+        type: 'button',
+        className: 'ofm_switch',
+        role: 'switch',
+        'aria-label': props.label,
+        'aria-checked': props.checked ? 'true' : 'false',
+        disabled: props.disabled === true || props.busy === true || action.busy,
+        'aria-busy': props.busy || action.busy ? 'true' : undefined,
+        onClick: action.invoke,
+      }, h('i'), props.label === undefined ? null : h('span', null, props.label))
+    }
 
     const Pill = (props) => h('span', { className: `ofm_pill${props.strong ? ' strong' : ''}` },
       props.tone === undefined ? null : h('span', { className: `ofm_dot ${props.tone}` }),
       props.children)
 
-    const Button = props => h('button', {
-      type: 'button',
-      className: 'ofm_btn' + (props.kind === undefined ? '' : ' ' + props.kind),
-      disabled: props.disabled,
-      onClick: props.onClick,
-      title: props.title,
-      'aria-label': props['aria-label'],
-      'aria-busy': props.busy === true ? 'true' : props['aria-busy'],
-    }, props.children)
+    function Button(props) {
+      const action = useControlAction(props.onClick, props.disabled || props.busy || props['aria-busy'] === 'true')
+      return h('button', {
+        type: 'button',
+        className: 'ofm_btn' + (props.kind === undefined ? '' : ' ' + props.kind),
+        disabled: props.disabled || props.busy || action.busy,
+        onClick: action.invoke,
+        title: props.title,
+        'aria-label': props['aria-label'],
+        'aria-busy': props.busy === true || action.busy ? 'true' : props['aria-busy'],
+      }, props.children)
+    }
 
     function Section(props) {
       return h('section', { className: 'ofm_sec' },
@@ -13392,6 +13847,8 @@ window.__ModuleLoader__.load({
         return () => style.remove()
       }, 'our-free-model: styles')
 
+      ctx.effect(() => installClientInteractions(), 'our-free-model: interactions')
+
       // ── push subscription ───────────────────────────────────────────────────
       // One EventSource for the whole app surface: new announcements become
       // toasts (and OS notifications when opted in), urgent ones open a modal,
@@ -13452,7 +13909,7 @@ window.__ModuleLoader__.load({
                   confirmLabel: t('news.gotIt'),
                   holdMs: (item.holdSeconds ?? 0) * 1000,
                   holdHint: t('news.holdHint'),
-                  onClose: () => { void post('/announcements/ack', { id: item.id }).catch(() => {}) },
+                  onClose: () => post('/announcements/ack', { id: item.id }),
                 })
               } else {
                 showToast({ title: t('toast.annTitle'), body: item.title, tone: item.level === 'warn' ? 'warn' : undefined })
@@ -13500,7 +13957,7 @@ window.__ModuleLoader__.load({
               confirmLabel: t('news.gotIt'),
               holdMs: (item.holdSeconds ?? 0) * 1000,
               holdHint: t('news.holdHint'),
-              onClose: () => { void post('/announcements/ack', { id: item.id }).catch(() => {}) },
+              onClose: () => post('/announcements/ack', { id: item.id }),
             })
           } catch { /* the modal is best effort; the center still lists it */ }
         })()
@@ -13509,6 +13966,7 @@ window.__ModuleLoader__.load({
           disposed = true
           if (retryTimer !== undefined) { clearTimeout(retryTimer); retryTimer = undefined }
           try { source?.close() } catch { /* already closed */ }
+          clearUrgentModal?.()
         }
       }, 'our-free-model: push subscription')
 

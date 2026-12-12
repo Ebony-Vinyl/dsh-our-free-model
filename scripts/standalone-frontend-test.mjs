@@ -72,7 +72,7 @@ assert.ok(!html.includes('app.tsx'), '只提供编译后的资源')
 assert.ok(!fs.existsSync(new URL('channels.js', web)), '不同时携带第二份 React 渠道包')
 const app = fs.readFileSync(new URL('app.js', web), 'utf8')
 const entryChunk = prefix => assets.find(name => name.startsWith(prefix) && app.includes(`import("./${name}")`))
-const channel = assets.find(name => name.startsWith('channels-'))
+const channel = entryChunk('channels-')
 assert.ok(channel, '渠道必须是独立分包')
 assert.ok(app.includes(channel) && app.includes('import('), '入口必须动态导入渠道')
 // Models and usage are intentionally in the first-paint bundle; these markers
