@@ -162,9 +162,11 @@ function App() {
   const host = useMemo<Host>(() => ({
     navigate: next => {
       const target = next === 'local-models' || next === 'multimodal-studio' ? 'local-hub' : next
-      navigate(target)
-      setError('')
-      setNotice('')
+      if (pageIds.includes(target)) {
+        navigate(target)
+        setError('')
+        setNotice('')
+      }
     },
     refresh: () => loadData(true),
     copy: async value => { await navigator.clipboard.writeText(value); setNotice(t('notice.copied')) },
