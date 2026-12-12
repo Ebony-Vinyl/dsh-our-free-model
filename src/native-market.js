@@ -38,6 +38,16 @@ export async function nativeMarketStatus(candidatePromise, { timeoutMs = 5_000, 
     if (booted.pending === true) return { available: false, starting: true, packages: [] }
     if (booted.error !== undefined) throw booted.error
     const status = await booted.candidate.dispatch({ method: 'packages.status', params: {} }, { signal: AbortSignal.timeout(timeoutMs) })
+    // A resolved promise is not an answer: a store that exists but does not
+    // implement `packages.status` (or answers with a half-shaped row) used to
+    // fall through to `available: true` with no packages. That made
+    // `isNativeMarketInstallation` report "not native" and send the uninstall
+    // to the VM installer, and made an empty uninstall look successful — the
+    // exact misrouting this module exists to prevent.
+    if (status === null || typeof status !== 'object' || typeof status.enabled !== 'boolean'
+      || !Array.isArray(status.packages)) {
+      return { available: false, packages: [], error: 'NATIVE_STATUS_UNAVAILABLE' }
+    }
     return {
       available: status?.enabled !== false,
       revision: status?.revision,
