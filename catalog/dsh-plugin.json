@@ -3,7 +3,7 @@
   "manifestVersion": "0.15",
   "id": "dev.ebony-vinyl.dsh-our-free-model",
   "name": "dsh-our-free-model",
-  "version": "3.0.5",
+  "version": "3.1.0",
   "facets": {
     "host": {
       "entry": "index.js",

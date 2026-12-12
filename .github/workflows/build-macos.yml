@@ -109,13 +109,18 @@ jobs:
             echo "- SHA256: $sha"
           } >> release-notes.md
           cp release-notes.md MACOS-COMMUNITY-NOTES.md
-          # Keep the dmg on the same release as the Windows installer and plugin
-          # tarball. The release normally exists by the time this job finishes;
-          # create it only when this workflow reached the tag first.
+          release_notes="docs/releases/${GITHUB_REF_NAME#v}.md"
+          if [ ! -f "$release_notes" ]; then
+            printf '# %s\n' "$GITHUB_REF_NAME" > release-notes.fallback.md
+            release_notes=release-notes.fallback.md
+          fi
+          # Both platform jobs use the same release-note source, so whichever
+          # reaches the tag first creates the same formal Release body.
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" \
               --title "$GITHUB_REF_NAME" \
-              --notes-file release-notes.md \
-              --target "$GITHUB_SHA" || true
+              --notes-file "$release_notes" \
+              --target "$GITHUB_SHA"
           fi
+          gh release view "$GITHUB_REF_NAME" >/dev/null
           gh release upload "$GITHUB_REF_NAME" "$dmg" MACOS-COMMUNITY-NOTES.md --clobber

@@ -480,6 +480,7 @@ export async function startStandalone({
     }
     const nvidia = createNvidiaMultimodal({
       readAggregate: () => settings.get().aggregate ?? {},
+      access: nvidiaAccess,
       ...(c10?.mode === 'demo' ? { fetch: c10.nvidiaFetch, targets: c10.nvidiaTargets } : {}),
     })
     const defaultLocalBaseUrls = c10?.mode === 'demo' ? Object.fromEntries(

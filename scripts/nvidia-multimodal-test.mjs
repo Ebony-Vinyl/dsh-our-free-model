@@ -18,6 +18,7 @@ const MODELS = '/v1/models'
 const WAV = Buffer.from('524946462c00000057415645666d7420100000000100010044ac0000885801000200100064617461080000000000ff7f00800000', 'hex')
 const speech = { model: TTS, input: 'Hello, OFM.' }
 const context = () => ({ signal: new AbortController().signal })
+const allow = async () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
 
 function pcm16(rate, channels = 1, frames = 1600) {
   const bytes = Buffer.alloc(44 + frames * channels * 2)
@@ -85,7 +86,7 @@ async function fixture(t, respond) {
     [VISION]: { endpoint: origin + '/v1/chat/completions', probeEndpoint: origin + MODELS },
   }
   // Exercise the production egressFetch path with a local destination.
-  const service = createNvidiaMultimodal({ readAggregate: () => settings, targets })
+  const service = createNvidiaMultimodal({ readAggregate: () => settings, access: allow, targets })
   return { calls, settings, service }
 }
 

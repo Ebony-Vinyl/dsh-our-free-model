@@ -128,8 +128,9 @@ export function createVisionManagement(ctx, options = {}) {
       let model
       try { model = assertId(response.model) } catch { fail('LH_OPERATION_FAILED', 502) }
       return { description: response.description, model, usage: usageOutput(response.usage) }
-    } catch {
+    } catch (error) {
       if (combined.aborted) throw abortError()
+      if (error instanceof LocalHubError) throw error
       fail('LH_OPERATION_FAILED', 502)
     } finally {
       clearTimeout(timer)

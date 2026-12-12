@@ -53,7 +53,8 @@ export function openAiMediaRows(rows, snapshot, nvidia) {
         ? c10VisionFor(entry, snapshot.settings.aggregate)
         : (entry.visionEvidence ?? (entry.visionEvidence === undefined ? entry.vision : null)) === true
     )
-    result.push({ ...row, x_ofm_capabilities: ['chat', ...(vision === true ? ['vision'] : []), ...(entry.c10Local === true ? ['local'] : [])] })
+    const capabilities = entry.kind === 'embedding' ? ['embedding'] : ['chat', ...(vision === true ? ['vision'] : []), ...(entry.c10Local === true ? ['local'] : [])]
+    result.push({ ...row, x_ofm_capabilities: capabilities })
   }
   if (snapshot.settings.enabled === false) return result
   const { speechModels, asrModels } = nvidia.describe()

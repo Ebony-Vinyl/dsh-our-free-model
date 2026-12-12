@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { MIMEType } from 'node:util'
 import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
-import { resolveProvider } from './aggregate.js'
+import { requireNvidiaStar, resolveProvider } from './aggregate.js'
 import { egressFetch } from './egress.js'
 
 /** @typedef {{ signal: AbortSignal }} Context */
@@ -77,6 +77,7 @@ const messages = {
   busy: 'All audio request slots are in use.',
   upstream_invalid_api_key: 'NVIDIA API key was rejected.',
   upstream_access_denied: 'NVIDIA denied access.',
+  star_required: 'GitHub authorization and a Star on the repository are required.',
   upstream_rate_limited: 'NVIDIA rate limit exceeded.',
   upstream_timeout: 'NVIDIA request timed out.',
   upstream_unavailable: 'NVIDIA is currently unavailable.',
@@ -332,8 +333,15 @@ function credentials(aggregate, settings, preset) {
  *   targets?: Readonly<Partial<Record<string, { endpoint: string, probeEndpoint?: string }>>>
  * }} opts
  */
-export function createNvidiaMultimodal({ readAggregate, fetch: send = egressFetch, targets }) {
+export function createNvidiaMultimodal({ readAggregate, access, fetch: send = egressFetch, targets }) {
   const overrides = new Map()
+  const requireStar = async () => {
+    try { await requireNvidiaStar(PROVIDER, access) }
+    catch (error) {
+      if (error?.code === 'STAR_REQUIRED') throw audioFault('star_required')
+      throw error
+    }
+  }
   // Only constructor injection can replace a destination, and only with a
   // loopback test origin. Persisted choices always resolve to pinned presets.
   for (const [model, target] of Object.entries(targets ?? {})) {
@@ -397,6 +405,7 @@ export function createNvidiaMultimodal({ readAggregate, fetch: send = egressFetc
     let started = null
     try {
       ctx.signal.throwIfAborted()
+      await requireStar()
       const apiKey = credentials(aggregate, settings, preset)
       started = performance.now()
       const endpoint = overrides.get(model)?.probeEndpoint ?? preset.probeEndpoint
@@ -441,6 +450,7 @@ export function createNvidiaMultimodal({ readAggregate, fetch: send = egressFetc
     const voice = voices.find(voice => voice.id === voiceId)
     if (!voice) throw audioFault('unsupported_voice', 'voice')
     ctx.signal.throwIfAborted()
+    await requireStar()
     const apiKey = credentials(aggregate, settings, preset)
     // FormData normalizes line endings in text fields. Keep the user's
     // UTF-8 bytes in the text part while sending the preset's exact fields.
@@ -492,6 +502,7 @@ export function createNvidiaMultimodal({ readAggregate, fetch: send = egressFetc
 
     const aggregate = readAggregate()
     ctx.signal.throwIfAborted()
+    await requireStar()
     const apiKey = credentials(aggregate, settingsFor(aggregate), preset)
     const body = new FormData()
     body.set('file', new Blob([file], { type: 'audio/wav' }), 'audio.wav')

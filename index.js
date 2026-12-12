@@ -624,7 +624,7 @@ export function apply(ctx, config) {
   })
   const { state, adapter, refreshCatalog, refreshAvailability, watchEgress, fetchListing, publicModelRows, syncAggregateCatalog, clearLaneBreaker, laneGate } = modelRuntime
   const runForwarded = modelRuntime.complete
-  const nvidia = createNvidiaMultimodal({ readAggregate: () => settings.get().aggregate ?? {} })
+  const nvidia = createNvidiaMultimodal({ readAggregate: () => settings.get().aggregate ?? {}, access: () => eacAuth.status() })
   const media = {
     enabled: () => settings.get().enabled !== false,
     audio: createAudioHttp({ service: nvidia }),

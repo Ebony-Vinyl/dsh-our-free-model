@@ -172,7 +172,7 @@ export function createRetrievalModule(ctx, options = {}) {
         if (!results.length) return { answer: 'No matching source excerpts were found.', citations: [], usedChunks: 0 }
         let streamed = ''
         const result = await chat({ ...(input.model === undefined ? {} : { model: input.model }), messages: answerMessages(input.query, results),
-          stream: false, max_tokens: 2048, signal }, frame => {
+          stream: false, max_tokens: 8192, signal }, frame => {
           const content = frame?.choices?.[0]?.delta?.content
           if (typeof content === 'string') streamed += content
           if (streamed.length > 16000) throw new LocalHubError('LH_BODY_TOO_LARGE', 413)

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { LayoutDashboard, Boxes, Activity, Settings2, AudioLines, Image, Film, Bot, MessageSquare, Radio, Gauge, X, RefreshCw, GitBranch, ClipboardCheck, Globe, ScanLine, ShieldCheck, Database, Table2 } from 'lucide-react'
+import { LayoutDashboard, Boxes, Activity, Settings2, AudioLines, Image, Film, Bot, MessageSquare, Radio, Gauge, X, RefreshCw, GitBranch, ClipboardCheck, Globe, ScanLine, ShieldCheck, Database, Table2, LockKeyhole, LogIn, Star } from 'lucide-react'
 import { t } from '../i18n.mjs'
 import { Badge, Button, Spinner, Tooltip } from '../components/ui'
 import type { Host, LocalStudioPage } from '../types'
@@ -31,7 +31,33 @@ const navigation = [
 ] as const
 
 export default function LocalStudio({ host }: { host: Host }) {
-  return <HubProvider><Studio host={host} /></HubProvider>
+  return <HubProvider host={host}><Studio host={host} /></HubProvider>
+}
+const nvidiaPages = new Set(['router', 'review', 'guard', 'research', 'vision', 'retrieval', 'structured'])
+const nvidiaRepo = (repo?: string) => {
+  try {
+    const url = new URL(repo ? (repo.includes('://') ? repo : `https://github.com/${repo}`) : 'https://github.com/Ebony-Vinyl/dsh-our-free-model')
+    if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'github.com') return undefined
+    const [owner, name] = url.pathname.split('/').filter(Boolean)
+    return owner && name ? `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(name.replace(/\.git$/i, ''))}` : undefined
+  } catch { return undefined }
+}
+function NvidiaBanner({ host, page }: { host: Host; page: LocalStudioPage }) {
+  const hub = useHub()
+  if (!nvidiaPages.has(page) || !hub.nvidia.locked) return null
+  const star = nvidiaRepo(hub.nvidia.repo)
+  return <div className="lh-notice lh-error lh-nvidia-gate" role="alert">
+    <LockKeyhole size={17} aria-hidden="true" />
+    <div>
+      <strong>{t('lh.nvidia.lockedTitle')}</strong>
+      <p>{hub.nvidia.error || t('lh.nvidia.lockedHelp')}</p>
+      <div className="lh-actions">
+        <Button size="sm" variant="outline" onClick={() => host.navigate('eac')}><LogIn size={14} />{t('lh.nvidia.login')}</Button>
+        {star && <a className="ui-button ui-button-ghost" href={star} target="_blank" rel="noopener noreferrer"><Star size={14} />{t('lh.nvidia.star')}</a>}
+        <Button size="sm" variant="ghost" onClick={() => void hub.refreshNvidia()}><RefreshCw size={14} />{t('lh.nvidia.refresh')}</Button>
+      </div>
+    </div>
+  </div>
 }
 function Studio({ host }: { host: Host }) {
   const hub = useHub(), content = useRef<HTMLDivElement>(null), navigationRef = useRef<HTMLElement>(null)
@@ -55,6 +81,7 @@ function Studio({ host }: { host: Host }) {
     {hub.error && <Notice error><p>{hub.error}</p><Button size="sm" variant="outline" onClick={() => void hub.refresh()}><RefreshCw size={14} />{t('lh.action.retry')}</Button></Notice>}
     {hub.connection === 'offline' && <Notice warning>{t('lh.state.offline')}</Notice>}
     {hub.connection === 'denied' && <Notice>{t('lh.state.permission')}</Notice>}
+    <NvidiaBanner host={host} page={safePage} />
     <div className="lh-event-status"><span className={`lh-dot ${hub.connection === 'live' ? 'is-live' : ''}`} /><span>{t(`lh.state.${hub.connection === 'live' ? 'connected' : hub.connection === 'connecting' ? 'connecting' : 'unverified'}`)}</span></div>
     <div ref={content} id="lh-content" className="lh-content" tabIndex={-1} data-page={safePage}>
       <Suspense fallback={<div className="lh-loading" role="status"><Spinner />{t('lh.state.loading')}</div>}><Component {...props} /></Suspense>

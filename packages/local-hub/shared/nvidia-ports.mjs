@@ -145,7 +145,8 @@ export function createNvidiaHostPorts({ aggregate, access, signal } = {}) {
     const criteria = Array.isArray(feedback?.criteria)
       ? feedback.criteria.map(item => `- ${item.label} (${item.score.toFixed(2)}): ${item.reason}`).join('\n') : ''
     const instruction = 'You are revising an answer after an independent review. Return only the improved answer text, without preamble or Markdown fences around the whole reply.'
-    const review = [feedback?.answer ? `Previous answer:\n${feedback.answer}` : '', criteria ? `Criterion feedback:\n${criteria}` : '',
+    const previous = typeof feedback?.answer === 'string' ? feedback.answer : feedback?.answerSummary
+    const review = [typeof previous === 'string' ? `Previous answer:\n${previous}` : '', criteria ? `Criterion feedback:\n${criteria}` : '',
       issues ? `Issues:\n${issues}` : ''].filter(Boolean).join('\n\n')
     const result = await chat({ model: modelId, signal: callSignal, messages: [
       { role: 'system', content: instruction }, { role: 'user', content: `Task:\n${task}\n\n${review}`.trim() }] })

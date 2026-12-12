@@ -112,6 +112,7 @@ function host(kind, read) {
       }) },
       'ofm-shared-client': { shared: { ...shared, useEacLogin: () => ({ refresh() {} }) } },
       './components/channel-browser': {},
+      './components/channel-error-boundary': { ChannelErrorBoundary: ({ children }) => children, C: ({ children }) => children, a: ({ children }) => children, default: ({ children }) => children },
       './i18n.mjs': { bindT: () => translate, getLocale: () => 'zh', providerText: row => row.id },
       './management-transport': { managementTransport: async () => ({}) },
       'ofm-shared-styles.css': {},

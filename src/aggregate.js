@@ -142,7 +142,7 @@ async function nvidiaAuthorized(access) {
   return allowed
 }
 
-async function requireNvidiaStar(providerId, access) {
+export async function requireNvidiaStar(providerId, access) {
   if (providerId === 'nvidia_nim' && !(await nvidiaAuthorized(access))) throw starRequired()
 }
 
@@ -313,6 +313,7 @@ function entryOf(provider, modelId, source, managed, evidence) {
     vision: row?.vision === true || reportedVision === true,
     visionEvidence,
     c10Local: managed !== null && evidence?.scope !== 'remote',
+    kind: text(row?.kind) || text(evidence?.kind) || 'chat',
     reasoning: row?.reasoning !== false,
     contextWindow,
     maxOutput: Math.min(DEFAULT_MAX_OUTPUT, contextWindow),
@@ -500,6 +501,110 @@ function redactJsonText(value, apiKey) {
   return changed ? chunks.join('') : source
 }
 
+const streamTailSize = key => Math.max(0, key.length - 1)
+
+/** Redact a decoded string while retaining only the overlap that may join a
+ * credential split across two SSE deltas. The returned value never contains a
+ * complete key; the tail is deliberately kept for the next frame. */
+function redactAcross(value, tail, key) {
+  if (key === '') return value
+  const combined = tail + value
+  let result = ''
+  let last = 0
+  let index = combined.indexOf(key)
+  while (index !== -1) {
+    const end = index + key.length
+    const startInValue = index - tail.length
+    const endInValue = end - tail.length
+    if (endInValue > 0) {
+      result += value.slice(last, Math.max(last, startInValue)) + '[redacted]'
+      last = Math.max(last, Math.min(value.length, endInValue))
+    }
+    index = combined.indexOf(key, end)
+  }
+  return result + value.slice(last)
+}
+
+function rememberStreamTail(tail, value, key) {
+  const size = streamTailSize(key)
+  return size === 0 ? '' : (tail + value).slice(-size)
+}
+
+/** Apply the same boundary-aware redaction to one SSE payload. JSON frames are
+ * parsed only to inspect their strings; unchanged frames keep their original
+ * bytes so the wire's decoder sees exactly what the provider sent. */
+function redactSseFrame(raw, secret, state) {
+  const key = text(secret)
+  if (key === '') return raw
+  let payload
+  try { payload = JSON.parse(raw) } catch {
+    const plain = redact(raw, key)
+    if (decodeEscapedForScan(raw).includes(key)) return '[redacted]'
+    state.tail = rememberStreamTail(state.tail, plain, key)
+    return plain
+  }
+  let changed = false
+  const walk = value => {
+    if (typeof value === 'string') {
+      const next = redactAcross(value, state.tail, key)
+      state.tail = rememberStreamTail(state.tail, next, key)
+      if (next !== value) changed = true
+      return next
+    }
+    if (Array.isArray(value)) return value.map(walk)
+    if (value !== null && typeof value === 'object') {
+      const next = {}
+      for (const [name, child] of Object.entries(value)) {
+        const safeName = redactAcross(name, state.tail, key)
+        state.tail = rememberStreamTail(state.tail, safeName, key)
+        if (safeName !== name) changed = true
+        next[safeName] = walk(child)
+      }
+      return next
+    }
+    return value
+  }
+  const next = walk(payload)
+  return changed ? JSON.stringify(next) : raw
+}
+
+function scrubDiagnostic(value, secret) {
+  if (typeof value === 'string') {
+    const safe = redactJsonText(value, secret)
+    return safe === null ? '[redacted]' : redact(safe, secret)
+  }
+  if (Array.isArray(value)) return value.map(item => scrubDiagnostic(item, secret))
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, scrubDiagnostic(item, secret)]))
+  }
+  return value
+}
+
+async function readStreamChunk(reader, signal, timeoutMs) {
+  if (signal?.aborted) throw new UpstreamError('request aborted', CODE.aborted)
+  let timer, onAbort
+  const pending = reader.read()
+  const halted = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new UpstreamError('upstream stream idle past its deadline', CODE.timeout)), timeoutMs)
+    timer.unref?.()
+    onAbort = () => {
+      void reader.cancel().catch(() => {})
+      reject(new UpstreamError('request aborted', CODE.aborted))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+  try {
+    return await Promise.race([pending, halted])
+  } catch (error) {
+    await reader.cancel().catch(() => {})
+    pending.catch(() => {})
+    throw error
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onAbort)
+  }
+}
+
 function requireAggregateEnabled(config) {
   if (config?.enabled === false) throw new UpstreamError('the aggregate lane is switched off', CODE.client)
 }
@@ -606,9 +711,11 @@ export async function fetchProviderModels(config, providerId, { signal, timeoutM
       await response.body?.cancel().catch(() => {})
       return null
     }
-    const body = await response.text()
+    const body = await readAggregateJson(response)
+    const safe = redactJsonText(body, resolved.apiKey)
+    if (safe === null) return null
     let payload
-    try { payload = JSON.parse(body) } catch { return null }
+    try { payload = JSON.parse(safe) } catch { return null }
     return modelIdsFrom(payload)
   } catch {
     return null
@@ -909,9 +1016,8 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
     })
   } catch (error) {
     if (signal?.aborted === true || error?.name === 'AbortError') throw new UpstreamError('request aborted', CODE.aborted)
-    throw new UpstreamError(
-      `model request to ${label} failed: ${redact(error?.message ?? error, secret)}${transportCause(error)}`,
-      CODE.transport)
+    const detail = `model request to ${label} failed: ${error?.message ?? error}${transportCause(error)}`
+    throw new UpstreamError(redact(detail, secret), CODE.transport)
   }
 
   const setRetry = retryAfterMs(response)
@@ -925,23 +1031,39 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
   const shape = sniffBody(head.text)
   if (shape === 'empty') throw new UpstreamError('model stream returned no body', CODE.empty)
   if (shape === 'sse') {
+    const state = { tail: '' }
     const safeOnData = raw => {
-      const safe = redactJsonText(raw, secret)
-      if (safe === null) throw new UpstreamError('stream frame could not be safely redacted', CODE.server)
-      onData(safe)
+      try {
+        onData(redactSseFrame(raw, secret, state))
+      } catch (error) {
+        throw error
+      }
     }
-    await readSse(replayStream(head), safeOnData, signal, timeoutMs)
+    try {
+      await readSse(replayStream(head), safeOnData, signal, timeoutMs)
+    } catch (error) {
+      if (error instanceof UpstreamError) {
+        error.message = scrubDiagnostic(error.message, secret)
+        if (typeof error.type === 'string') error.type = scrubDiagnostic(error.type, secret)
+        if (error.details !== undefined) error.details = scrubDiagnostic(error.details, secret)
+      }
+      throw error
+    }
     return { status: response.status, streamed: true }
   }
 
   // A provider that answered a stream request with one JSON document. Fold the
   // whole answer in, then emit the frame sequence its wire's decoder expects.
   let rawText = head.text
-  let rawBytes = Buffer.byteLength(head.text, 'utf8')
+  let rawBytes = head.chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0)
+  if (rawBytes > AGGREGATE_JSON_MAX_BYTES) {
+    await head.reader.cancel().catch(() => {})
+    throw new UpstreamError('unexpected non-stream response exceeded the size limit', CODE.server, { status: 502 })
+  }
   if (!head.done) {
     try {
       while (true) {
-        const row = await head.reader.read()
+        const row = await readStreamChunk(head.reader, signal, timeoutMs)
         if (row.done) break
         if (row.value !== undefined) {
           rawBytes += row.value.byteLength
@@ -957,7 +1079,6 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
   }
   const tail = head.decoder.decode()
   rawText += tail
-  rawBytes += Buffer.byteLength(tail, 'utf8')
   if (rawBytes > AGGREGATE_JSON_MAX_BYTES) throw new UpstreamError('unexpected non-stream response exceeded the size limit', CODE.server, { status: 502 })
   const safeText = redactJsonText(rawText, secret)
   if (safeText === null) throw new UpstreamError('unexpected non-stream response could not be safely redacted', CODE.server, { status: response.status })
