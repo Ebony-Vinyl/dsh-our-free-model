@@ -1,0 +1,66 @@
+.lh-market { min-width: 0; }
+.lh-market-controls { margin-bottom: 18px; }
+.lh-market-controls .lh-search { margin-bottom: 12px; }
+.lh-market-sort { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 16px; }
+.lh-market-sort [aria-pressed=true] { background: var(--fg-0); color: var(--bg-1); }
+.lh-market-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; }
+.lh-market-filters .lh-field { min-width: 0; }
+.lh-market-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.lh-market-results > .lh-card + .lh-card { margin-top: 0; }
+.lh-market-card { display: flex; flex-direction: column; padding: 20px; }
+.lh-market-model-title { display: flex; gap: 11px; align-items: flex-start; min-width: 0; flex: 1; }
+.lh-market-model-title > div { min-width: 0; }
+.lh-market-model-title h2 { font-size: 14px; overflow-wrap: anywhere; line-height: 1.6; margin: 0 0 4px; }
+.lh-market-model-title p { margin: 0; overflow-wrap: anywhere; }
+.lh-market-card > .lh-section-title { align-items: flex-start; }
+.lh-market-avatar { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: var(--r-md); background: var(--bg-3); color: var(--fg-0); font-size: 18px; font-weight: 600; }
+.lh-market-stats { display: flex; flex-wrap: wrap; gap: 10px 18px; color: var(--fg-1); font-size: 12px; font-variant-numeric: tabular-nums; }
+.lh-market-stats > span { display: inline-flex; align-items: center; gap: 5px; }
+.lh-market-tags { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 14px; }
+.lh-market-tags > span { padding: 3px 7px; color: var(--fg-1); border: 1px solid var(--line-2); border-radius: var(--r-sm); font-size: 11px; overflow-wrap: anywhere; max-width: 100%; }
+.lh-market-inspect { align-self: flex-start; margin-top: auto; }
+.lh-market-pagination { justify-content: flex-end; margin: 20px 0; }
+.lh-market-loading { display: flex; gap: 9px; align-items: center; justify-content: center; padding: 20px; color: var(--fg-1); }
+.wb-dialog.lh-market-dialog { width: min(1050px, calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); padding: 0; margin: auto; inset: 0; background: var(--bg-1); }
+.wb-dialog:has(.lh-market-token) { margin: auto; inset: 0; }
+.lh-market-token { color: var(--fg-0); }
+.lh-market-dialog .lh-dialog-body { max-height: calc(100dvh - 186px); padding: 20px 26px; color: var(--fg-0); }
+.lh-market-dialog .lh-dialog-body h3 { overflow-wrap: anywhere; }
+.lh-market-dialog .lh-market-detail-summary h3 { margin: 0 0 12px; font-size: 18px; }
+.lh-market-dialog .lh-market-detail-summary > .lh-help { margin: 8px 0; }
+.lh-market-dialog .lh-help, .lh-market-dialog time { color: var(--fg-1); }
+.lh-market-dialog .lh-tabs { position: sticky; top: -20px; z-index: 1; background: var(--bg-1); padding: 12px 0; }
+.lh-market-dialog > header h2 { margin: 0; }
+.lh-market-dialog :is(select, input, button, a, summary):focus-visible { outline: 2px solid var(--fg-0); outline-offset: 3px; }
+.lh-market-dialog .lh-badges { gap: 8px; }
+.lh-market-dialog :is(.lh-help, .lh-facts dd, code) { overflow-wrap: anywhere; }
+.lh-market-dialog a { color: var(--fg-0); text-decoration: underline; text-underline-offset: 3px; }
+.lh-market-metadata { border: 1px solid var(--line-2); border-radius: var(--r-md); padding: 12px 16px; margin: 16px 0; }
+.lh-market-metadata summary { font-weight: 600; cursor: pointer; }
+.lh-market-metadata .lh-facts > div { align-items: flex-start; }
+.lh-market-selection { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.lh-market-files input[type=checkbox], .lh-market-plan input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--fg-0); }
+.lh-market-files .lh-table-scroll { margin: 14px 0; }
+.lh-market-files table { min-width: 690px; }
+.lh-market-files th, .lh-market-files td { vertical-align: top; }
+.lh-market-files td:nth-child(2) { min-width: 230px; max-width: 360px; overflow-wrap: anywhere; }
+.lh-market-files code { font-size: 11px; }
+.lh-market-plan-files { margin: 16px 0; max-height: 270px; overflow: auto; }
+.lh-market-plan-files > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 15px; padding: 10px 0; border-bottom: 1px solid var(--line-2); }
+.lh-market-plan-files bdi { overflow-wrap: anywhere; }
+.lh-market-plan-files code { color: var(--fg-1); font-size: 11px; grid-column: 1/-1; }
+.lh-market-warnings { padding-left: 18px; margin: 0; }
+.lh-market-warnings li + li { margin-top: 7px; }
+.lh-market-warnings code { display: block; font-size: 10px; overflow-wrap: anywhere; }
+.lh-market-markdown { line-height: 1.8; overflow-wrap: anywhere; }
+.lh-market-markdown > p { white-space: pre-wrap; }
+.lh-market-markdown :is(h2, h3) { margin: 24px 0 12px; }
+.lh-market-markdown pre { padding: 16px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--bg-2); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.7 var(--mono-font); }
+.lh-market-markdown p code, .lh-market-markdown li code { background: var(--bg-3); border-radius: 3px; padding: 2px 4px; }
+.lh-market-markdown blockquote { border-left: 3px solid var(--line-3); margin: 15px 0; padding: 5px 16px; color: var(--fg-1); }
+.lh-market-import { padding: 18px 0; border-bottom: 1px solid var(--line-2); }
+.lh-market-import:last-child { border-bottom: 0; }
+.lh-market-import h3, .lh-market-import p { overflow-wrap: anywhere; }
+@media (max-width: 1100px) { .lh-market-results { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .lh-market-filters { grid-template-columns: 1fr 1fr; } .lh-market-selection { grid-template-columns: 1fr; } .lh-market-dialog .lh-dialog-body { padding: 15px; } .lh-market-dialog .lh-tabs { top: -15px; } .lh-market-dialog .lh-facts > div { flex-direction: column; gap: 4px; } .lh-market-dialog .lh-facts dd { text-align: left; } }
+@media (max-width: 420px) { .lh-market-filters { grid-template-columns: 1fr; } .lh-market .lh-card { padding: 15px; } .lh-market-card .lh-section-title { flex-direction: column; } .lh-market-dialog .lh-dialog-footer { flex-wrap: wrap; padding: 12px; } }

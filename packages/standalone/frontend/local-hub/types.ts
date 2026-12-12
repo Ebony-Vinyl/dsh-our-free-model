@@ -9,6 +9,14 @@ export type EngineStatus = { state: 'not-installed' | 'installing' | 'ready' | '
 export type Engine = { descriptor: { id: string; kinds: string[]; displayName: string; codeLicense: string;
   platforms: { os: string; arch: string; backend: string }[]; distribution: 'download' | 'external' }; status: EngineStatus }
 export type HubStatus = { schemaVersion: 1; state: 'ready'; modules: { id: string; state: unknown }[]; engines: Engine[]; jobs: { active: number } }
+export type BunRuntimeStatus = {
+  version: string
+  platform: { os: string; arch: string }
+  asset: { name: string; sha256: string; sizeBytes: number | null; maxSizeBytes: number } | null
+  managed: { state: 'ready' | 'not-installed' | 'unavailable'; version: string | null; path: string | null; sha256: string | null;
+    installedAt: string | null; baseline?: boolean; errorCode?: string }
+  system: { available: boolean; version: string | null; path: string | null }
+}
 export type HubEvent<T = unknown> = { id: string; type: string; at: string; data: T }
 export type Admission = { allowed: boolean; reasonCodes: string[] }
 export type ModelEntry = { id: string; family: string; params: number; activeParams?: number; auxiliaryParams?: { name: string; params: number }[];
