@@ -243,7 +243,7 @@ export function sniffBody(text) {
  * @param {object} options
  * @param {AbortSignal} [options.signal]
  * @param {number} options.timeoutMs - how long to wait for anything at all
- * @returns {Promise<{reader:object, chunks:Uint8Array[], done:boolean, text:string, decoder:TextDecoder}>}
+ * @returns {Promise<{reader:ReadableStreamDefaultReader<Uint8Array>, chunks:Uint8Array[], done:boolean, text:string, decoder:TextDecoder}>}
  */
 export async function readHead(stream, limit, { signal, timeoutMs }) {
   const reader = stream.getReader()
@@ -256,20 +256,15 @@ export async function readHead(stream, limit, { signal, timeoutMs }) {
   let done = false
   try {
     while (size < limit) {
-      const row = await headRead(reader, signal, deadlineFor(timeoutMs))
+      const row = await readBodyChunk(reader, signal, timeoutMs)
       if (row.done) { done = true; break }
-      if (row.value === undefined) continue
       chunks.push(row.value)
-      size += row.value.byteLength ?? 0
+      size += row.value.byteLength
       text += decoder.decode(row.value, { stream: true })
       if (sniffBody(text) === 'sse') break
     }
   } catch (error) {
-    // Abandoning the body: cancel it so the connection is not held, and do not
-    // let a lock-release complaint replace the failure the caller has to
-    // classify (a raw TypeError here would reach the harness unclassified).
-    await reader.cancel().catch(() => {})
-    try { reader.releaseLock?.() } catch { /* mid-teardown */ }
+    cancelBodyRead(reader)
     throw classifyStreamFailure(error, signal)
   }
   return { reader, chunks, done, text, decoder }
@@ -291,40 +286,44 @@ export function classifyStreamFailure(error, signal) {
   return new UpstreamError(`our-free-model: upstream stream read failed: ${error?.message ?? error}${transportCause(error)}`, CODE.transport)
 }
 
-/** The head is the one read with no line-level deadline behind it, so it needs its own. */
-function deadlineFor(timeoutMs) {
-  return Date.now() + timeoutMs
+// Settle the read as a failure before cancelling: cancel() can resolve a pending
+// read as EOF, and its own promise can wait indefinitely on a stalled transport.
+function cancelBodyRead(reader) {
+  try { void Promise.resolve(reader.cancel()).catch(() => {}) } catch { /* already closed */ }
+  try { reader.releaseLock?.() } catch { /* preserve the original failure */ }
 }
 
 /**
- * One read off the body while deciding what it is, bounded by the same deadline
- * and abort signal `readSse` would have honoured. Without this a connection that
- * accepts the request and then never sends a byte would hang the turn here, in
- * the few lines of code that run before any watchdog exists.
+ * Wait for bytes or EOF, both during the sniff and while folding a JSON answer.
+ * Each non-empty chunk earns a fresh idle interval. The caller's signal still
+ * bounds the whole turn, including a slow response that keeps making progress.
  */
-async function headRead(reader, signal, deadline) {
+async function readBodyChunk(reader, signal, timeoutMs) {
   if (signal?.aborted) throw new UpstreamError('request aborted', CODE.aborted)
+  const timeout = () => new UpstreamError('our-free-model: upstream sent no bytes before its deadline', CODE.timeout)
+  const deadline = Date.now() + timeoutMs
   let timer
   let onAbort
-  const pending = reader.read()
   const halted = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new UpstreamError('our-free-model: upstream sent no bytes before its deadline', CODE.timeout)),
-      Math.max(0, deadline - Date.now()))
+    timer = setTimeout(() => reject(timeout()), timeoutMs)
     timer.unref?.()
-    onAbort = () => {
-      void reader.cancel().catch(() => {})
-      reject(new UpstreamError('request aborted', CODE.aborted))
-    }
+    onAbort = () => reject(new UpstreamError('request aborted', CODE.aborted))
     signal?.addEventListener('abort', onAbort, { once: true })
   })
+  const next = async () => {
+    while (true) {
+      const row = await reader.read()
+      if (signal?.aborted) throw new UpstreamError('request aborted', CODE.aborted)
+      if (row.done || row.value?.byteLength) return row
+      // A stream of immediately resolved empty chunks can starve the timer.
+      if (Date.now() >= deadline) throw timeout()
+    }
+  }
   try {
-    return await Promise.race([pending, halted])
+    return await Promise.race([next(), halted])
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', onAbort)
-    // The losing read settles on its own once the reader is cancelled or closed;
-    // nothing is waiting on it, so its outcome must not surface as a rejection.
-    pending.catch(() => {})
   }
 }
 
@@ -358,22 +357,29 @@ export function replayStream(head) {
  *
  * Continues on the decoder the head used, so a character split across the sniff
  * boundary still decodes.
+ *
+ * The anonymous and aggregate posters share the sniff's idle budget past
+ * the first 4 KiB, even if the upstream ignores `stream: true`.
+ *
+ * @param {Awaited<ReturnType<typeof readHead>>} head
+ * @param {AbortSignal} [signal]
+ * @param {number} timeoutMs - maximum wait between chunks
+ * @returns {Promise<string>}
  */
-async function readRemainder(head, signal) {
+export async function readRemainder(head, signal, timeoutMs = 300000) {
   let text = head.text
   try {
-    if (!head.done) {
-      while (true) {
-        const row = await head.reader.read()
-        if (row.done) break
-        if (row.value !== undefined) text += head.decoder.decode(row.value, { stream: true })
-      }
+    while (!head.done) {
+      const row = await readBodyChunk(head.reader, signal, timeoutMs)
+      if (row.done) break
+      text += head.decoder.decode(row.value, { stream: true })
     }
+    head.reader.releaseLock()
+    return text + head.decoder.decode()
   } catch (error) {
-    await head.reader.cancel().catch(() => {})
+    cancelBodyRead(head.reader)
     throw classifyStreamFailure(error, signal)
   }
-  return text + head.decoder.decode()
 }
 
 /**
@@ -506,14 +512,14 @@ export async function postStreamed({ path, body, session, attributionUserAgent, 
   // say what it is. Whatever was spent reading them is replayed in front of the
   // stream, so nothing is buffered away and no frame is dropped.
   const head = await readHead(response.body, SNIFF_BYTES, { signal, timeoutMs })
-  const shape = sniffBody(head.text)
-  if (shape === 'empty') throw new UpstreamError('our-free-model: upstream returned no body', CODE.empty)
-  if (shape === 'sse') {
+  if (sniffBody(head.text) === 'sse') {
     await readSse(replayStream(head), onData, signal, timeoutMs)
     return { status: response.status, headers: response.headers }
   }
 
-  const text = head.done ? head.text : await readRemainder(head, signal)
+  const text = await readRemainder(head, signal, timeoutMs)
+  const shape = sniffBody(text)
+  if (shape === 'empty') throw new UpstreamError('our-free-model: upstream returned no body', CODE.empty)
   if (shape !== 'json') {
     // Same front-proxy trap as the co-paid lane's poster (issue #63): a 200
     // body of markup is a WAF/CDN page, and replaying the identical request
