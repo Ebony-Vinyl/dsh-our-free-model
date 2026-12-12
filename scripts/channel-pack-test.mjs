@@ -15,6 +15,7 @@ import { verifyChannelCreditsRpc } from './channel-credits-rpc-test.mjs'
 import { verifyChannelImagePricing } from './channel-image-pricing-test.mjs'
 import { verifyTraeMaxContextRpc } from './trae-max-context-rpc-test.mjs'
 import { verifyTraeAccountRateLimits, verifyTraeRateLimitCooldowns } from './trae-rate-limit-test.mjs'
+import { verifyRaccoonRestriction } from './raccoon-restriction-test.mjs'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-channel-pack-'))
 const kernel = new URL('./lib/channel-pack-kernel.mjs', import.meta.url).href
@@ -158,7 +159,9 @@ try {
   const otherLobsteraiAuth = services.lobsteraiAuth
   apply(ctx, { disableOpencode: true, outlet })
   await new Promise(resolve => setImmediate(resolve))
-  if (process.argv.includes('--trae-only')) {
+  if (process.argv.includes('--raccoon-only')) {
+    await verifyRaccoonRestriction()
+  } else if (process.argv.includes('--trae-only')) {
     const { TraeAdapter } = await import('../vendor/channel-pack/src/trae-adapter.ts')
     await verifyTraeChatDeviceId()
     await verifyTraeRateLimitCooldowns(TraeAdapter)
@@ -241,6 +244,7 @@ try {
   creds.delete('AUTO_LOOMY_FIXTURE')
   console.log(`ok  ${sourceMode ? 'source modules' : 'generated pack'}: 10 providers, no OpenCode registration/warmup, historical data retained, account RPCs refused`)
   if (sourceMode) {
+    await verifyRaccoonRestriction()
     const { TraeAdapter } = await import('../vendor/channel-pack/src/trae-adapter.ts')
     await verifyTraeRateLimitCooldowns(TraeAdapter)
     const { verifyGeminiManualRpc } = await import('./gemini-manual-rpc-test.mjs')
