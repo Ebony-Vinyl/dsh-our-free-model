@@ -1,7 +1,7 @@
 {
   "version": "3.0.5",
   "base": "../",
-  "publishedAt": "2026-12-12T03:33:00.602Z",
+  "publishedAt": "2026-12-12T03:34:30.482Z",
   "notes": "",
   "files": [
     {
@@ -556,8 +556,8 @@
     },
     {
       "path": "src/semver.js",
-      "size": 1985,
-      "sha256": "8647db8bb78b9b4277bb962a2bcf37df3f8bd5b4d276e8b2864798be7d8535da"
+      "size": 2461,
+      "sha256": "3f37bf70f1ad290d0406b40a5b33041426ee391e2d1860286aab71394bd81cf2"
     },
     {
       "path": "src/store.js",
@@ -770,5 +770,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "K405eM/LI91RjxEDCuwM+3KLZDyl0D7h7wLFfU5/d9Dpa1KxdDNbWUOIy50bN5oeZxK5t7aa9T9W9U1ELiDjBA=="
+  "signature": "0XQqOl19KuQ4UoSqFqnqL0D0NkFzR0lkryuEHRuwBqmTQwx7aJSCEUaPOPLKwLJlvaCDLhQxhtLFmLui0x8fBg=="
 }
