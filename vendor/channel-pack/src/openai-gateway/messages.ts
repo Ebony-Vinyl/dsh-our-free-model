@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createToolResultMessage, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, Message, ToolSchema } from '@deepseek-ai/dsh-llm'
 import {
@@ -480,6 +480,8 @@ export async function toGenerateOptions(
   for (const message of body.messages) {
     messages.push(await convertMessage(message, provider, model, images.bridge, limits))
   }
+  // 账单归因键（见下面 return 处的长注释）。算一次就够，不重复调用。
+  const sessionId = gatewaySessionId(body)
   return {
     provider,
     model,
@@ -492,6 +494,76 @@ export async function toGenerateOptions(
     // 两者都不能写进请求。写成 `=== undefined` 会把 null 塞进
     // `ReasoningEffortId(null)`，等于又发了一个非法档位。
     ...reasoningEffort == null ? {} : { reasoningEffort: ReasoningEffortId(reasoningEffort) },
+    // ── 账单归因键（缓存命中回查用）──
+    //
+    // 为什么网关这条路必须显式补：TRAE 的计费账单只按**客户端注入的**
+    // session_id 聚合，而 `TraeAdapter` 的回查键取自 `options.sessionId`。
+    // 经本网关进来的请求原本不带这个字段（`toGenerateOptions` 从 body 构造时
+    // 就没有它），于是回查永远拿到 undefined、整条增强被静默跳过 ——
+    // 表现就是「命中率恒为 0」，而同一模型直连 DSH 时却能命中。
+    //
+    // 取值优先级：
+    //   1. 客户端显式给的 `session_id`（OpenAI 客户端常带，语义最准）；
+    //   2. 客户端给的 `user` 字段（部分 SDK 用它做会话归因）；
+    //   3. 都没有 → 不写。**绝不本地随机生成**：随机值查账单恒为空，
+    //      只会制造无效请求。
+    ...sessionId === undefined ? {} : { sessionId },
     signal,
   }
+}
+
+/**
+ * 本次网关请求的账单归因键。
+ *
+ * ## 为什么网关这条路必须自己造键（实测依据）
+ *
+ * TRAE 的计费账单（`/api/v1/commercial/get_session_usage`）只按**客户端注入的**
+ * `session_id` 聚合；不注入时上游自造一个 UUID，用它查账单**恒为空**。而
+ * `TraeAdapter` 的缓存回查恰恰以 `options.sessionId` 为键 —— 经本网关进来的
+ * 请求原本不带这个字段，回查于是永远拿到 undefined、整条增强被静默跳过。
+ * 这就是「同一个 TRAE 模型，直连 DSH 能显示命中率、走渠道网关恒为 0」的原因。
+ *
+ * ## 为什么可以派生
+ *
+ * 实测（2026-12-12，本机真实凭据）：**两个不同的 session_id 发同一段前缀，
+ * 第二个的账单里 cache_read_token=768**。也就是说上游的 prefix cache 按
+ * **内容前缀**命中，与会话标识无关 —— 派生键不会削弱命中，只是给账单一个
+ * 可查的归因句柄。
+ *
+ * ## 优先级
+ *
+ *   1. 客户端显式给的 `session_id` / `user`：语义最准，直接用；
+ *   2. 都没有 → 用**首条消息内容**的哈希派生。同一段对话前缀在多轮里哈希相同，
+ *      于是「同一会话」自然落在同一个账单键上，累计对账（pending/want）才能对齐；
+ *   3. 内容为空 → 返回 undefined，不注入（不让无意义的键污染账单）。
+ *
+ * ⚠️ 不用随机值：每轮换一个新键会让账单永远只有一轮，累计对账无法成立。
+ */
+function gatewaySessionId(body: OpenAiChatRequest): string | undefined {
+  for (const candidate of [(body as { session_id?: unknown }).session_id, body.user]) {
+    if (typeof candidate !== 'string') continue
+    const trimmed = candidate.trim()
+    if (trimmed.length > 0 && trimmed.length <= 200) return trimmed
+  }
+  // 派生：取首条消息的文本内容做哈希。它是**稳定前缀**的代表 —— 多轮对话里
+  // 首条消息通常不变（system prompt / 首个用户输入），故哈希一致。
+  const seed = firstMessageText(body)
+  if (seed.length === 0) return undefined
+  return `ofm-${createHash('sha256').update(seed).digest('hex').slice(0, 32)}`
+}
+
+/** 取首条消息的纯文本，用于派生稳定会话键。 */
+function firstMessageText(body: OpenAiChatRequest): string {
+  const first = Array.isArray(body.messages) ? body.messages[0] : undefined
+  if (first === undefined || first === null || typeof first !== 'object') return ''
+  const content = (first as { content?: unknown }).content
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) {
+    return content
+      .map(part => (part !== null && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string'
+        ? (part as { text: string }).text
+        : ''))
+      .join('')
+  }
+  return ''
 }

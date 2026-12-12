@@ -41,6 +41,7 @@ import {
   type TraeRemoteModel,
 } from './trae.js'
 import { TRAE, type TraeFallbackModel, type TraeProduct } from './trae-product.js'
+import { TraeBillingClient } from './trae-billing.js'
 import { classifyTraeError, recordsTraeRateLimit, shouldRotateTraeAccount, traeEmbeddedClientStatus, type TraeErrorKind } from './trae-errors.js'
 import { projectRequestImage, type ImageRequestTarget } from './image-budget.js'
 import { normalizeHarnessMessages } from './message-shape.js'
@@ -645,6 +646,107 @@ function traeCacheReadTokens(usage: Record<string, unknown>): number {
 }
 
 /**
+ * 一次流里 `token_usage` 帧给出的原始事实（**未做缓存修正**）。
+ *
+ * 单独成类型是为了让「收尾补发」与「流内首发」共享同一份事实，而不是各自
+ * 从 `ev.usage` 里再读一遍 —— 两份读取迟早会分叉。
+ */
+interface TraeUsageFact {
+  inputTokens: number
+  outputTokens: number
+  reasoningTokens?: number
+}
+
+/**
+ * 账单回查所需的上下文（只在**主对话**请求上存在）。
+ *
+ * `undefined` 表示本次不做回查，原因可能是：辅助调用（`purpose` 已设）、
+ * 没有 DSH 盖章的 `sessionId`、或已经拿到了上游真实的命中量。
+ */
+interface TraeBillingContext {
+  base: string
+  accessToken: string
+  uid: string
+  sessionId: string
+}
+
+/**
+ * 本次请求要注入上游的**账单口径 session_id**。
+ *
+ * ## 为什么必须注入（2026-12-11 实测，本机真实凭据）
+ *
+ * 账单接口 `/api/v1/commercial/get_session_usage` 只按**客户端注入的** session_id
+ * 聚合。实测两种情形：
+ *
+ * | 请求体 | `metadata` 回显的 session_id | 用它查账单 |
+ * |---|---|---|
+ * | 注入 `session_id: A` | `A`（原样） | **有数据**（input_token 立即可见） |
+ * | 不注入 | 上游自造 UUID | **恒为 0**（`session_id` 字段返回空串） |
+ *
+ * 也就是说：不注入就永远查不到真实命中量，这正是本插件命中率恒为 0 的**第二层**
+ * 原因（第一层是 SSE 帧里那个字段本就是 0）。
+ *
+ * ## 取值优先级
+ *
+ * 1. DSH 盖章的 `options.sessionId`（同一会话稳定，正是账单想要的「会话」粒度）；
+ * 2. 都没有 → 返回 `undefined`，**不注入、也不回查**。绝不本地随机生成一个：
+ *    那种 id 查账单恒为空，只会制造无效请求。
+ *
+ * ⚠️ 与 Go 端 `session.BillingSessionID` 的差异：那边还会读客户端请求体里的
+ * `session_id` / `metadata.session_id`。这里不需要 —— 插件自己就是「客户端」，
+ * 入站的 OpenAI/Anthropic 请求体不携带 TRAE 的会话语义，DSH 的 `sessionId`
+ * 才是唯一权威且稳定的来源。
+ */
+function resolveBillingSessionId(options: GenerateOptions): string | undefined {
+  const stamped = options.sessionId
+  if (typeof stamped !== 'string') return undefined
+  const trimmed = stamped.trim()
+  return trimmed.length > 0 ? trimmed : undefined
+}
+
+/**
+ * 把真实命中量并进一条 usage。
+ *
+ * ## 为什么不能只加 `cacheReadTokens`
+ *
+ * DSH 的 `token-meter` 在 `normalizeUsage` 里做**自洽校验**（`turn-usage.ts:91-113`）：
+ * 已知 prompt 必须等于 `inputTokens + cacheReadTokens + cacheWriteTokens`，且当
+ * `totalTokens` 存在时 `totalTokens - outputTokens` 也必须与之一致，否则**整条
+ * usage 被丢弃**（该轮 token 全部记为不可用）。
+ *
+ * 所以补命中量时必须同步把 `inputTokens` 拆成「未命中部分」并把 `totalTokens`
+ * 重算成同一个口径 —— 只塞一个 `cacheReadTokens` 会让整轮用量消失，比不补更糟。
+ *
+ * 口径与 `openai-compat.ts` / `gemini-messages.ts` 一致：`inputTokens` **只含未命中**，
+ * 命中量单列 `cacheReadTokens`，`totalTokens` = prompt 总量 + 输出。
+ *
+ * ⚠️ `cacheReadTokens` 为 0 时**仍然**要带 `totalTokens`。这听起来反直觉（没有命中
+ * 就没有要拆的东西），但 `normalizeUsage` 的 else 分支要求「`totalTokens` 缺失时
+ * `cacheReadTokens` 与 `cacheWriteTokens` **都**必须存在」，否则整条丢弃。旧实现
+ * 恰好落在这一支（只给 input/output），所以 Trae 的 usage 在 DSH 里一直是不可用状态
+ * —— 这也是「命中率恒为 0」的另一半成因（不只是上游字段为 0）。
+ */
+function usageWithCacheRead(
+  base: { inputTokens: number; outputTokens: number; reasoningTokens?: number },
+  cacheReadTokens: number,
+): StreamChunk {
+  const uncached = Math.max(0, base.inputTokens - cacheReadTokens)
+  const totalTokens = uncached + cacheReadTokens + base.outputTokens
+  return {
+    type: 'usage',
+    usage: {
+      inputTokens: uncached,
+      outputTokens: base.outputTokens,
+      totalTokens,
+      ...cacheReadTokens > 0 ? { cacheReadTokens } : {},
+      ...base.reasoningTokens !== undefined && base.reasoningTokens > 0
+        ? { reasoningTokens: base.reasoningTokens }
+        : {},
+    },
+  }
+}
+
+/**
  * `raw` 是否为**完整的 JSON 对象**文本。
  *
  * 仅供 EOF 尾帧校验：EOF 补出的空行会让最后一条没有真实分隔符的事件进入
@@ -716,6 +818,13 @@ export class TraeAdapter extends LlmAdapter {
    * {@link TraeAdapter.machineIdGeneration}）。
    */
   private sendCount = 0
+  /**
+   * 缓存命中回查客户端（见 `trae-billing.ts`）。
+   *
+   * **必须跨请求复用**：它记住每个会话「账单已确认的累计值」与「待确认轮次」，
+   * 每轮新建等于每轮从零开始，多轮会话的差值永远算不出来（会一直不报数）。
+   */
+  private readonly billing: TraeBillingClient
 
   constructor(private readonly options: TraeAdapterOptions) {
     super()
@@ -724,6 +833,12 @@ export class TraeAdapter extends LlmAdapter {
     this.fallbackIndex = new Map(
       (this.product.fallbackModels ?? []).map((model) => [model.id, model]),
     )
+    this.billing = new TraeBillingClient({
+      fetchImpl: this.fetchImpl,
+      // 诊断只走 warn 且**已限频**（见 trae-billing.ts 的 Diagnostics）：
+      // 回查是旁路增强，它的失败绝不该出现在用户可见的对话里。
+      ...this.options.logger === undefined ? {} : { warn: (message: string) => this.options.logger!.warn(message) },
+    })
   }
 
   providerInfo(provider: string): LlmProviderInfo {
@@ -1152,6 +1267,45 @@ export class TraeAdapter extends LlmAdapter {
     // 同一模型只在列出它的通道里可调用（发错通道会得到流内 4001）。
     const bodyObj = transformToSOLOBody(openaiBody, undefined, this.channelFor(options.model))
 
+    // ── 账单口径 session_id 注入（见 `resolveBillingSessionId`）──
+    //
+    // 必须**在**转换之后写：`transformToSOLOBody` 会展开 `...openaiBody`，写在
+    // 之前也不会丢，但放在这里能确保任何转换分支都不会把它清掉，且语义上
+    // 明确「这一项不是模型参数，是账单聚合键」。
+    //
+    // 只对**主对话**注入（`purpose` 未设）：辅助调用（session-title / summarize）
+    // 也带同一个 `sessionId`，把它们混进同一张账单会让「累计期望值」与账单
+    // 永久对不上，于是回查永远对不齐、一次都不报数。
+    const billingSessionId = options.purpose === undefined
+      ? resolveBillingSessionId(options)
+      : undefined
+    if (billingSessionId !== undefined) bodyObj.session_id = billingSessionId
+
+    /**
+     * 构造某次尝试的账单回查上下文。
+     *
+     * ⚠️ **必须按「当前正在用的凭据」现算**，不能在循环外算一次：换号之后账单
+     * 归属到**新账号**，拿旧账号的 token 查会得到空记录（账单按 (账号, session)
+     * 聚合，见 `TraeBillingClient` 的 key 注释），白白浪费一次请求。
+     *
+     * `base` 用 `product.agentHost` —— 与对话端点同一个网关。实测此路径在
+     * `trae-api-cn.mchost.guru` 与 `api5-normal.mchost.guru` 都返回 200，
+     * 而在 `api.trae.cn`（OAuth 用）**是 404**。既然对话已经打在这个 host 上，
+     * 回查跟着它走最稳。
+     */
+    const billingContextFor = (active: TraeCredential): TraeBillingContext | undefined => {
+      if (billingSessionId === undefined) return undefined
+      const token = typeof active.access_token === 'string' ? active.access_token : ''
+      const uid = typeof active.uid === 'string' ? active.uid : ''
+      if (token.length === 0) return undefined
+      return {
+        base: this.product.agentHost,
+        accessToken: token,
+        uid,
+        sessionId: billingSessionId,
+      }
+    }
+
     // #1055 用实际 SOLO JSON 的字节限额。文本历史仍由宿主压缩，出站这里只卸载图片。
     const body = serializeTraeRequestBody(bodyObj, options.purpose, this.options.logger)
 
@@ -1194,7 +1348,7 @@ export class TraeAdapter extends LlmAdapter {
           currentAccountId = next.entry.id
           response = await this.send(credential, body, options)
           if (response.ok) {
-            yield* this.consumeSse(response, options)
+            yield* this.consumeSse(response, options, billingContextFor(credential))
             return
           }
           errorText = await response.text().catch(() => '')
@@ -1236,7 +1390,7 @@ export class TraeAdapter extends LlmAdapter {
 
     for (let attempt = 0; ; attempt++) {
       try {
-        yield* this.consumeSse(response, options)
+        yield* this.consumeSse(response, options, billingContextFor(credential))
         return
       } catch (error) {
         // ② 流内可换号错误 → 标记当前账号 + 取下一个账号重发。
@@ -1343,6 +1497,44 @@ export class TraeAdapter extends LlmAdapter {
   }
 
   /**
+   * 回查计费账单，取本轮**可归属**的缓存命中量。
+   *
+   * 对账逻辑与全部安全性质都在 {@link TraeBillingClient.fetchDelta} 里；本方法只
+   * 负责把「适配器手里的上下文」翻译成一次查询，并把结果收敛成 `undefined`
+   * （= 不报数）或一个已校验的增量。
+   *
+   * ⚠️ **不抛错**：调用点在流收尾路径上，抛错会把「旁路增强失败」变成「这轮对
+   * 话失败」。所有失败已在 billing 层静默归类。
+   *
+   * ⚠️ `signal` 只用来看**是否已取消**：用户主动取消时不做回查（那一轮通常也没
+   * 有完整 usage，硬查只会浪费一次请求）。但**不能**直接把它当 fetch 的 signal
+   * ——它是调用方的请求信号，收尾阶段可能已被 abort，会让回查立刻失败。
+   */
+  private async backfillCacheHit(
+    context: TraeBillingContext,
+    promptTokens: number,
+    signal: AbortSignal | undefined,
+  ): Promise<{ cacheReadTokens: number } | undefined> {
+    if (signal?.aborted === true) return undefined
+    if (promptTokens <= 0) return undefined
+    try {
+      return await this.billing.fetchDelta({
+        base: context.base,
+        accessToken: context.accessToken,
+        uid: context.uid,
+        sessionId: context.sessionId,
+        promptTokens,
+      })
+    } catch (error) {
+      // 理论上 billing 层已吞掉所有错误；这里再兜一层，确保永不反噬主链路。
+      this.options.logger?.warn?.(
+        `[trae-billing] 回查异常（已忽略）：${error instanceof Error ? error.message : String(error)}`,
+      )
+      return undefined
+    }
+  }
+
+  /**
    * 消费 SOLO 自定义 SSE 流，转为 OpenAI StreamChunk。
    *
    * SOLO 事件格式（solosse.go）：
@@ -1363,6 +1555,7 @@ export class TraeAdapter extends LlmAdapter {
   private async *consumeSse(
     response: Response,
     options: GenerateOptions,
+    billingContext: TraeBillingContext | undefined,
   ): AsyncIterable<StreamChunk> {
     if (!response.body) throw new LlmError('trae: empty model response body', 'EMPTY_RESPONSE')
 
@@ -1422,6 +1615,21 @@ export class TraeAdapter extends LlmAdapter {
      */
     let eofReached = false
     let finishReason: 'stop' | 'tool_calls' | 'length' | undefined
+    /**
+     * 本次流里见到的那条 usage 的**原始事实**（供 `done` 后回查修正用）。
+     *
+     * 为什么必须留一份：`token_usage` 帧可能早于 `done` 到达，而回查只能在
+     * 流结束后做（见 `backfillCacheHit`）。把 prompt/output/reasoning 记在这里，
+     * 收尾时就能在不重新解析流的前提下补发一条修正 usage。
+     */
+    let usageFact: TraeUsageFact | undefined
+    /**
+     * 是否已经向调用方发过 usage chunk。
+     *
+     * ⚠️ 决定「补发 vs 首发」：`token_usage` 帧里命中量本就 >0 时不该重复发；
+     * 只有命中量为 0（Trae 的常态）才留到收尾补一条修正值。
+     */
+    let usageYielded = false
     // SSE 事件累积状态（跨行累积 event + data）
     let currentEvent = ''
     let currentData = ''
@@ -1643,18 +1851,31 @@ export class TraeAdapter extends LlmAdapter {
                     // 未命中部分，命中量单列 cacheReadTokens —— 与 openai-compat.ts
                     // 的 DSH 口径一致，否则缓存命中率恒为 0、账本全按 cacheMiss 计价。
                     const cachedTokens = traeCacheReadTokens(ev.usage)
-                    yield {
-                      type: 'usage',
-                      usage: {
-                        inputTokens: cachedTokens > 0 ? promptTokens - cachedTokens : promptTokens,
-                        outputTokens: completionTokens,
-                        ...cachedTokens > 0 ? { cacheReadTokens: cachedTokens } : {},
-                        ...reasoningTokens !== undefined && reasoningTokens > 0 ? { reasoningTokens } : {},
-                      },
+                    usageFact = {
+                      inputTokens: promptTokens,
+                      outputTokens: completionTokens,
+                      ...reasoningTokens !== undefined ? { reasoningTokens } : {},
                     }
+                    if (cachedTokens > 0) {
+                      // 上游**真的**报了命中量（非 Trae 主通道，如某些兼容端点）：
+                      // 直接按同一口径转发，不做回查 —— 有真值就不该再花一次请求。
+                      usageYielded = true
+                      yield usageWithCacheRead(usageFact, cachedTokens)
+                    } else if (billingContext === undefined) {
+                      // 不回查（辅助调用 / 无 sessionId）：如实发 0，保持既有行为。
+                      usageYielded = true
+                      yield usageWithCacheRead(usageFact, 0)
+                    }
+                    // 其余情形（主对话 + 上游报 0）：**先不发**，留到 `done` 之后
+                    // 回查账单再发修正值。理由见 `backfillCacheHit`。
                   }
                   break
                 }
+                case 'metadata':
+                  // `metadata` 帧只用来交叉验证注入的 session_id 是否被上游采纳。
+                  // 不用它作为回查键：实测**不注入时上游会自造 UUID**，用那个值
+                  // 查账单恒为空（见 `resolveBillingSessionId` 的实测表）。
+                  break
                 case 'done':
                   // EOF 尾帧的数据完整性已在上方进入共享解析器前校验。
                   if (ev.finishReason !== undefined) {
@@ -1729,6 +1950,40 @@ export class TraeAdapter extends LlmAdapter {
     } finally {
       await reader.cancel().catch(() => {})
       reader.releaseLock()
+    }
+
+    // ── 缓存命中回查（旁路增强，绝不阻塞主链路）──
+    //
+    // ## 为什么必须在这里做
+    //
+    // Trae 的 `token_usage` 帧里 `cache_read_input_tokens` **恒为 0**（本机实测
+    // 2026-12-11：prompt=1742 时该字段仍是 0，而账单同一 turn 给出 cache_read=1664）。
+    // 真实命中量只能从计费账单取，而账单要等这一轮**结算落账**才可查 —— 所以
+    // 只能在流结束后查（实测延迟 0.28s，立即可查，因此不必等用户感知的时长）。
+    //
+    // ## 为什么在 `finish` 之前补发
+    //
+    // DSH 的 `token-meter` 用 `lastAssistantStreamChunk(stream,'usage')` 取**最后
+    // 一条** usage 作为权威（`turn-usage.ts:78`）。因此补发一条修正 usage 是安全的：
+    // 它覆盖先前那条（若有），而不是累加。这也正是「先不发、后补发」策略成立的前提
+    // —— 见 `case 'token_usage'` 里 `usageYielded` 的三分支。
+    //
+    // ## 失败语义
+    //
+    // 拿不到就**如实发 0**（与旧行为一致）。回查是增强，任何网络/鉴权/对账失败
+    // 都只留一条限频诊断日志，不影响本轮对话的任何其它输出。
+    if (billingContext !== undefined && usageFact !== undefined && !usageYielded) {
+      const delta = await this.backfillCacheHit(billingContext, usageFact.inputTokens, options.signal)
+      if (delta !== undefined && delta.cacheReadTokens > 0) {
+        yield usageWithCacheRead(usageFact, delta.cacheReadTokens)
+        usageYielded = true
+      }
+    }
+    if (!usageYielded && usageFact !== undefined) {
+      // 回查未命中 / 未取到：如实发 0，保持 DSH 账本口径（缺字段会让整轮不可用，
+      // 见 `usageWithCacheRead` 的注释）。
+      yield usageWithCacheRead(usageFact, 0)
+      usageYielded = true
     }
 
     // ── 空响应判定（可重试信号）──
