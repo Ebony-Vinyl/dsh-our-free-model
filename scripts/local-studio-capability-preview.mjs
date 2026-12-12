@@ -53,10 +53,10 @@ fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ version: 
   aggregate: { enabled: true, providers: { nvidia_nim: { enabled: true, apiKey: 'preview-key', baseUrl: upstreamUrl } } } }))
 
 const { startStandalone } = await import('../packages/standalone/service.mjs')
-const service = await startStandalone({ dataDir, port: 0, refresh: false, nativeCandidate: false, logger: { warn() {}, log() {} } })
+const nvidiaAccess = () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
+const service = await startStandalone({ dataDir, port: 0, refresh: false, nativeCandidate: false, nvidiaAccess, logger: { warn() {}, log() {} } })
 await service.ready
-// Install after startup because the service first registers its real EAC reader.
-const releaseNvidiaAccess = setNvidiaAccessReader(() => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() }))
+const releaseNvidiaAccess = setNvidiaAccessReader(nvidiaAccess)
 process.once('exit', releaseNvidiaAccess)
 const token = new URL(service.managementUrl).hash.slice('#login='.length)
 

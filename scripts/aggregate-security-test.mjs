@@ -113,6 +113,42 @@ test('successful JSON redacts unicode-escaped credentials in values and keys', a
   assert.deepEqual(Object.keys(parsed), ['credential', '[redacted]'])
 })
 
+test('streamed JSON fallback redacts unicode-escaped credentials', async context => {
+  const key = 'sekret'
+  const { config } = await fixture(context, (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end('{"choices":[{"message":{"content":"\\u0073ekret"},"finish_reason":"stop"}]}')
+  })
+  config.providers.cerebras.apiKey = key
+  const frames = []
+  await postAggregateStreamed({ config, providerId: 'cerebras', modelId: 'fixture', body: {},
+    onData: frame => frames.push(JSON.parse(frame)) })
+  const text = frames.map(frame => frame.choices?.[0]?.delta?.content ?? '').join('')
+  assert.equal(text.includes(key), false)
+})
+
+test('JSON redaction leaves non-string tokens and non-matching escapes valid', async context => {
+  const { config } = await fixture(context, (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end('{"embedding":[12345,0.5],"allowed":true,"value":null,"text":"\\u0073","line":"\\n0"}')
+  })
+  config.providers.cerebras.apiKey = '12345'
+  const result = await posters.json({ config, providerId: 'cerebras', modelId: 'fixture-model' })
+  assert.deepEqual(JSON.parse(result.text), {
+    embedding: [12345, 0.5], allowed: true, value: null, text: 's', line: '\n0',
+  })
+})
+
+test('large malformed quoted text does not block the JSON endpoint', async context => {
+  const { config } = await fixture(context, (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end('{"text":"' + '\\"'.repeat(64_000))
+  })
+  const started = Date.now()
+  await assert.rejects(posters.json({ config, providerId: 'cerebras', modelId: 'fixture-model' }))
+  assert.ok(Date.now() - started < 2_000)
+})
+
 test('host local JSON also removes its connection secret from successful output', async context => {
   const { baseUrl, config, seen } = await fixture(context, (_req, res) => {
     res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': `secret=${apiKey}` })

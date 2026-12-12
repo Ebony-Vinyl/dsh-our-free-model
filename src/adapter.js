@@ -893,6 +893,7 @@ export class FreeModelAdapter {
               modelId: entry.modelId,
               body: payload,
               session,
+              access: this.deps.nvidiaAccess,
               signal: controller.signal,
               onData: value => {
                 if (hubLocal) {

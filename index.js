@@ -615,6 +615,7 @@ export function apply(ctx, config) {
     subscriptionRuntime,
     accountChannelRuntime,
     extensionRuntime: extensions,
+    nvidiaAccess: () => eacAuth.status(),
     attributionUserAgent: 'deepseek-harness',
     resolveImage: imageResolver(ctx, logger),
     sealedCredential: sealedCredentialOf,

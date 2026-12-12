@@ -67,16 +67,8 @@ const NVIDIA_STATUS_MAX_AGE_MS = 30_000
 const NVIDIA_STAR_REQUIRED_MESSAGE = 'Sign in to EAC and star the OFM repository on GitHub to use NVIDIA NIM.'
 
 let nvidiaAccessReader = null
-let nvidiaAccessRevision = 0
-let nvidiaAccessCache = null
-let nvidiaAccessInFlight = null
 const nvidiaAccessReaders = []
-
-function resetNvidiaAccessCache() {
-  nvidiaAccessRevision += 1
-  nvidiaAccessCache = null
-  nvidiaAccessInFlight = null
-}
+const nvidiaAccessStates = new WeakMap()
 
 /** Install the host-owned EAC status reader used by every NVIDIA aggregate call. */
 export function setNvidiaAccessReader(reader) {
@@ -84,14 +76,12 @@ export function setNvidiaAccessReader(reader) {
   if (reader === null) {
     nvidiaAccessReaders.length = 0
     nvidiaAccessReader = null
-    resetNvidiaAccessCache()
     return () => {}
   }
   if (reader === nvidiaAccessReader) return () => {}
   const registration = { reader }
   nvidiaAccessReaders.push(registration)
   nvidiaAccessReader = reader
-  resetNvidiaAccessCache()
   let released = false
   return () => {
     if (released) return
@@ -99,10 +89,7 @@ export function setNvidiaAccessReader(reader) {
     const index = nvidiaAccessReaders.indexOf(registration)
     if (index < 0) return
     nvidiaAccessReaders.splice(index, 1)
-    if (nvidiaAccessReader === reader) {
-      nvidiaAccessReader = nvidiaAccessReaders.at(-1)?.reader ?? null
-      resetNvidiaAccessCache()
-    }
+    if (nvidiaAccessReader === reader) nvidiaAccessReader = nvidiaAccessReaders.at(-1)?.reader ?? null
   }
 }
 
@@ -119,45 +106,44 @@ function freshNvidiaAuthorization(status) {
   return Number.isFinite(checkedAt) && age >= 0 && age <= NVIDIA_STATUS_MAX_AGE_MS
 }
 
-async function nvidiaAuthorized() {
-  while (true) {
-    const revision = nvidiaAccessRevision
-    const reader = nvidiaAccessReader
-    if (typeof reader !== 'function') return false
-
-    const now = Date.now()
-    if (nvidiaAccessCache?.revision === revision && nvidiaAccessCache.expiresAt > now) return nvidiaAccessCache.allowed
-
-    let pending = nvidiaAccessInFlight?.revision === revision ? nvidiaAccessInFlight.promise : null
-    if (pending === null) {
-      pending = Promise.resolve().then(reader).then(status => {
-        try {
-          return {
-            allowed: freshNvidiaAuthorization(status),
-            checkedAt: Number.isFinite(status?.checkedAt) ? status.checkedAt : null,
-          }
-        } catch { return { allowed: false, checkedAt: null } }
-      }, () => ({ allowed: false, checkedAt: null }))
-      nvidiaAccessInFlight = { revision, promise: pending }
-    }
-    const verdict = await pending
-    if (revision !== nvidiaAccessRevision || reader !== nvidiaAccessReader) continue
-    if (nvidiaAccessInFlight?.promise === pending) nvidiaAccessInFlight = null
-    const allowed = verdict.allowed === true
-    const checked = Date.now()
-    nvidiaAccessCache = {
-      revision,
-      allowed,
-      expiresAt: allowed
-        ? Math.min(checked + NVIDIA_ACCESS_TTL_MS, verdict.checkedAt + NVIDIA_STATUS_MAX_AGE_MS)
-        : checked + NVIDIA_ACCESS_FAILURE_TTL_MS,
-    }
-    return allowed
+function nvidiaAccessState(reader) {
+  let state = nvidiaAccessStates.get(reader)
+  if (!state) {
+    state = { cache: null, inFlight: null }
+    nvidiaAccessStates.set(reader, state)
   }
+  return state
 }
 
-async function requireNvidiaStar(providerId) {
-  if (providerId === 'nvidia_nim' && !(await nvidiaAuthorized())) throw starRequired()
+async function nvidiaAuthorized(access) {
+  const reader = typeof access === 'function' ? access : nvidiaAccessReader
+  if (typeof reader !== 'function') return false
+  const state = nvidiaAccessState(reader)
+  const now = Date.now()
+  if (state.cache && state.cache.expiresAt > now) return state.cache.allowed
+  const pending = state.inFlight ?? (state.inFlight = Promise.resolve().then(reader).then(status => {
+    try {
+      return {
+        allowed: freshNvidiaAuthorization(status),
+        checkedAt: Number.isFinite(status?.checkedAt) ? status.checkedAt : null,
+      }
+    } catch { return { allowed: false, checkedAt: null } }
+  }, () => ({ allowed: false, checkedAt: null })))
+  const verdict = await pending
+  if (state.inFlight === pending) state.inFlight = null
+  const allowed = verdict.allowed === true
+  const checked = Date.now()
+  state.cache = {
+    allowed,
+    expiresAt: allowed
+      ? Math.min(checked + NVIDIA_ACCESS_TTL_MS, (Number.isFinite(verdict.checkedAt) ? verdict.checkedAt : checked - NVIDIA_STATUS_MAX_AGE_MS - 1) + NVIDIA_STATUS_MAX_AGE_MS)
+      : checked + NVIDIA_ACCESS_FAILURE_TTL_MS,
+  }
+  return allowed
+}
+
+async function requireNvidiaStar(providerId, access) {
+  if (providerId === 'nvidia_nim' && !(await nvidiaAuthorized(access))) throw starRequired()
 }
 
 /** Registry `format` -> the plugin's wire vocabulary (src/stream.js). */
@@ -470,20 +456,46 @@ function redact(value, apiKey) {
   return source
 }
 
-/** Decode JSON strings before redaction so Unicode escapes such as
- * `\\u0073ekret` cannot bypass the plain substring check. Other formatting
- * stays byte-for-byte. */
+function decodeEscapedForScan(text) {
+  return text.replace(/\\u([0-9a-fA-F]{4})|\\(["\\/bfnrt])/g, (_, hex, simple) => hex
+    ? String.fromCharCode(parseInt(hex, 16))
+    : ({ '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' })[simple])
+}
+
+/** Redact decoded JSON string tokens with one forward scan. Unlike a regex,
+ * this remains linear on malformed strings; non-string tokens stay untouched. */
 function redactJsonText(value, apiKey) {
   const key = text(apiKey)
   const source = String(value ?? '')
   if (key === '') return source
-  const rewritten = source.replace(/"(?:\\.|[^"\\])*"/g, token => {
+  const chunks = []
+  let index = 0
+  let changed = false
+  while (index < source.length) {
+    const quote = source.indexOf('"', index)
+    if (quote < 0) { chunks.push(source.slice(index)); break }
+    chunks.push(source.slice(index, quote))
+    let end = quote + 1
+    let escaped = false
+    let closed = false
+    while (end < source.length) {
+      const code = source.charCodeAt(end)
+      end += 1
+      if (escaped) { escaped = false; continue }
+      if (code === 92) { escaped = true; continue }
+      if (code === 34) { closed = true; break }
+    }
+    if (!closed) return decodeEscapedForScan(source.slice(quote)).includes(key) ? null : source
+    const token = source.slice(quote, end)
     let decoded
-    try { decoded = JSON.parse(token) } catch { return token }
-    if (!decoded.includes(key)) return token
-    return JSON.stringify(decoded.split(key).join('[redacted]'))
-  })
-  return redact(rewritten, key)
+    try { decoded = JSON.parse(token) } catch { return null }
+    if (decoded.includes(key)) {
+      chunks.push(JSON.stringify(decoded.split(key).join('[redacted]')))
+      changed = true
+    } else chunks.push(token)
+    index = end
+  }
+  return changed ? chunks.join('') : source
 }
 
 function requireAggregateEnabled(config) {
@@ -544,13 +556,14 @@ function safeJsonHeaders(response, secret) {
 function classifyUpstream(status, bodyText, retryAfterMs, apiKey) {
   const safe = redactJsonText(bodyText, apiKey)
   let payload
-  try { payload = JSON.parse(safe) } catch { payload = { error: { message: safe.slice(0, 300) || `HTTP ${status}` } } }
+  if (safe === null) payload = { error: { message: 'upstream response could not be safely redacted' } }
+  else try { payload = JSON.parse(safe) } catch { payload = { error: { message: redact(safe, apiKey).slice(0, 300) || `HTTP ${status}` } } }
   const failure = classifyFailure(status, payload, retryAfterMs)
   // The classifier copies the envelope's own strings onto the error (`message`,
   // and the machine-readable `type`), so both are scrubbed: a hostile or merely
   // clumsy provider could echo the credential in either.
   for (const field of ['message', 'type']) {
-    if (typeof failure[field] === 'string') failure[field] = redactJsonText(failure[field], apiKey)
+    if (typeof failure[field] === 'string') failure[field] = redact(failure[field], apiKey)
   }
   return failure
 }
@@ -707,7 +720,7 @@ function modelIdsFrom(payload) {
  * @param {number} [options.timeoutMs]
  * @returns {Promise<{status:number, headers:Headers, text:string}>}
  */
-export async function postAggregateJson({ config, providerId, modelId, path, body, signal, timeoutMs = TURN_TIMEOUT_MS }) {
+export async function postAggregateJson({ config, providerId, modelId, path, body, signal, timeoutMs = TURN_TIMEOUT_MS, access }) {
   requireAggregateEnabled(config)
   providerId = text(providerId)
   const endpoint = text(path)
@@ -722,7 +735,7 @@ export async function postAggregateJson({ config, providerId, modelId, path, bod
   if (!isRecord(outbound)) throw new UpstreamError('aggregate request body must be a JSON object', CODE.client)
   const model = text(modelId) || (providerId === 'nvidia_nim' ? text(outbound.model) : '')
   requireVerifiedModel(providerId, model)
-  await requireNvidiaStar(providerId)
+  await requireNvidiaStar(providerId, access)
   const resolved = resolveProvider(config, providerId)
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -741,7 +754,10 @@ export async function postAggregateJson({ config, providerId, modelId, path, bod
       })
       const responseText = await readAggregateJson(response)
       if (!response.ok) throw classifyUpstream(response.status, responseText, retryAfterMs(response), secret)
-      return { status: response.status, headers: safeJsonHeaders(response, secret), text: redactJsonText(responseText, secret) }
+      const safeText = redactJsonText(responseText, secret)
+      if (safeText === null) throw new UpstreamError('aggregate response could not be safely redacted', CODE.server, { status: 502 })
+      try { JSON.parse(safeText) } catch { throw new UpstreamError('aggregate response was not valid JSON', CODE.server, { status: 502 }) }
+      return { status: response.status, headers: safeJsonHeaders(response, secret), text: safeText }
     } catch (error) {
       if (signal?.aborted) throw new UpstreamError('request aborted', CODE.aborted)
       if (controller.signal.aborted) throw new UpstreamError('aggregate JSON request timed out', CODE.timeout)
@@ -795,7 +811,7 @@ export async function postAggregateJson({ config, providerId, modelId, path, bod
  * @param {number} [options.timeoutMs] - idle budget handed to the shared readers
  * @returns {Promise<{status:number}>}
  */
-export async function postAggregateStreamed({ config, providerId, modelId, body, session, signal, onData, timeoutMs = TURN_TIMEOUT_MS }) {
+export async function postAggregateStreamed({ config, providerId, modelId, body, session, signal, onData, timeoutMs = TURN_TIMEOUT_MS, access }) {
   requireAggregateEnabled(config)
   providerId = text(providerId)
   let model = text(modelId)
@@ -807,7 +823,7 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
   }
   if (providerId === 'nvidia_nim' && model === '') model = text(outbound?.model)
   requireVerifiedModel(providerId, model)
-  await requireNvidiaStar(providerId)
+  await requireNvidiaStar(providerId, access)
   if (providerId === 'ofm_local') {
     const binding = hostLocalProvider(config)
     if (!binding || !binding.catalog.some(row => row.modelId === modelId && canAutoRouteLocal(row))) throw new UpstreamError('OFM Local model is not ready', CODE.client)
@@ -928,9 +944,12 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
     }
   }
   rawText += head.decoder.decode()
+  const safeText = redactJsonText(rawText, secret)
+  if (safeText === null) throw new UpstreamError('unexpected non-stream response could not be safely redacted', CODE.server, { status: response.status })
+  if (safeText.length > AGGREGATE_JSON_MAX_BYTES) throw new UpstreamError('unexpected non-stream response exceeded the size limit', CODE.server, { status: 502 })
   let payload
   try {
-    payload = JSON.parse(redact(rawText, secret))
+    payload = JSON.parse(safeText)
   } catch {
     // A 200 body that is not JSON is a hop speaking for the provider. Markup is
     // a front proxy (a WAF page, a CDN error), and replaying the identical body
@@ -940,7 +959,7 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
         `the provider's front proxy answered HTTP ${response.status} with an HTML error page`,
         CODE.client, { status: response.status })
     }
-    throw new UpstreamError(`unexpected non-stream response: ${redact(rawText, secret).slice(0, 200)}`, CODE.server, { status: response.status })
+    throw new UpstreamError(`unexpected non-stream response: ${redact(safeText, secret).slice(0, 200)}`, CODE.server, { status: response.status })
   }
   if (payload?.error !== undefined || payload?.type === 'error') {
     throw classifyUpstream(response.status, rawText, setRetry, secret)

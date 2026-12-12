@@ -84,7 +84,7 @@ function validateDimensions(dimensions) {
   return Number.isSafeInteger(dimensions) && dimensions > 0 ? null : '`dimensions` must be a positive integer'
 }
 
-export function createEmbeddingsForward({ aggregate, catalog, log = console } = {}) {
+export function createEmbeddingsForward({ aggregate, catalog, access, log = console } = {}) {
   if (typeof aggregate !== 'function' || typeof catalog !== 'function') throw new TypeError('embeddings forward needs aggregate and catalog readers')
   return async function embeddings(body, { signal } = {}) {
     const problem = validateInput(body?.input) ?? validateDimensions(body?.dimensions)
@@ -100,6 +100,7 @@ export function createEmbeddingsForward({ aggregate, catalog, log = console } = 
       path: '/embeddings',
       body: { ...body, model: target.modelId },
       signal,
+      access,
     })
     if (result.status >= 200 && result.status < 300) {
       const dimensions = body.dimensions ?? target.dimensions

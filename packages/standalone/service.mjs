@@ -141,6 +141,7 @@ export async function startStandalone({
   // host, and the update flow has to be exercisable where CI actually runs.
   desktopPlatform = process.platform, desktopArch = process.arch,
   nativeCandidate, optionalWorkbenchOptions, c10, localHubOptions,
+  nvidiaAccess: nvidiaAccessOverride,
 } = {}) {
   if (!isLoopbackHost(host)) throw new TypeError('the standalone service binds a loopback address only')
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) throw new TypeError('dataDir must be an absolute path')
@@ -343,7 +344,7 @@ export async function startStandalone({
       ...process.env.OFM_TEST_UPSTREAM ? { openExternal: async () => false } : {},
       onSaved: () => { void runtime?.refreshSealedLane().catch(error => logger.warn?.(`EAC 清单刷新失败：${error.message}`)) },
     })
-    const nvidiaAccess = () => eac.status()
+    const nvidiaAccess = typeof nvidiaAccessOverride === 'function' ? nvidiaAccessOverride : () => eac.status()
     releaseNvidiaAccess = setNvidiaAccessReader(nvidiaAccess)
     subscriptions = createSubscriptions({ dataDir, ...subscriptionOptions })
     const subscriptionRuntime = createSubscriptionRuntime({ subscriptions, stats: stores.stats, logger })
@@ -405,6 +406,7 @@ export async function startStandalone({
       sealedCredential: eac.credential,
       subscriptionRuntime: combinedSubscriptionRuntime,
       extensionRuntime: extensions,
+      nvidiaAccess,
       accountChannelRuntime: {
         catalog: () => channels?.publicModelRows() ?? [],
         refresh: () => channels?.refresh(),
@@ -534,6 +536,7 @@ export async function startStandalone({
       embeddings: createEmbeddingsForward({
         aggregate: () => settings.get().aggregate ?? {},
         catalog: () => runtime.publicModelRows(),
+        access: nvidiaAccess,
         log: logger,
       }),
       health: () => ({

@@ -1,4 +1,4 @@
-import { postAggregateJson, setNvidiaAccessReader } from '../../../src/aggregate.js'
+import { postAggregateJson } from '../../../src/aggregate.js'
 import { fail } from '../contracts.mjs'
 
 const EMBED_MODEL = 'nvidia/nemotron-3.5-embed-1b'
@@ -48,7 +48,6 @@ function jsonOf(text) {
 /** Host-only adapters. The aggregate config carries the credential; nothing in
  * this module copies it into a DTO, log line or error message. */
 export function createNvidiaHostPorts({ aggregate, access, signal } = {}) {
-  if (typeof access === 'function') setNvidiaAccessReader(access)
   const config = () => typeof aggregate === 'function' ? aggregate() : {}
   const guardSignal = value => signal && value ? AbortSignal.any([signal, value]) : value ?? signal
 
@@ -56,7 +55,7 @@ export function createNvidiaHostPorts({ aggregate, access, signal } = {}) {
    * reports Local Hub codes, so transport faults collapse to one safe failure. */
   async function post(input) {
     let result
-    try { result = await postAggregateJson(input) }
+    try { result = await postAggregateJson({ ...input, access }) }
     catch (error) {
       if (error?.code === 'STAR_REQUIRED') fail('LH_FORBIDDEN', 403, { reason: 'NVIDIA_NIM_STAR_REQUIRED' })
       if (error?.code === 'LH_CANCELLED' || error?.code === 'LH_OPERATION_FAILED') throw error
