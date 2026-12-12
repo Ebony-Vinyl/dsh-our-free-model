@@ -265,5 +265,5 @@ export interface Host {
   saveSettings(settings: Partial<ServiceSettings>): Promise<ServiceSettings>
   /** Lift the cooldown on every free-lane exit; returns how many were cleared. */
   clearLaneExits(): Promise<number>
-  request<T = unknown>(path: string, body?: unknown, timeoutMs?: number): Promise<T>
+  request<T = unknown>(path: string, body?: unknown, timeoutMs?: number, signal?: AbortSignal): Promise<T>
 }

@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { DISCLAIMER, DISCLAIMER_VERSION } from '../../../../src/disclaimer.js'
 import { DISCLAIMER_EN } from '../disclaimer-en.mjs'
 import { management } from '../management'
 import { t, getLocale } from '../i18n.mjs'
 import '../disclaimer.css'
+import { hapticFeedback, useModalDialog } from './interaction/hooks'
 
 /**
  * The disclaimer, shown once on the first console visit and reopenable from the
@@ -18,26 +19,25 @@ export function DisclaimerDialog({ open, onClose }: { open: boolean; onClose(): 
   const copy = getLocale() === 'en' ? DISCLAIMER_EN : DISCLAIMER
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const pending = useRef(false)
   const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const node = dialog.current
-    if (!node) return
-    if (open && !node.open) node.showModal()
-    if (!open && node.open) node.close()
-  }, [open])
-  if (!open) return null
   const dismiss = async () => {
-    if (busy) return
+    if (pending.current) return
+    pending.current = true
     setBusy(true); setError('')
     try {
       await management('/disclaimer/ack', {})
+      hapticFeedback()
       onClose()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t('err.saveFailed'))
-    } finally { setBusy(false) }
+    } finally { pending.current = false; setBusy(false) }
   }
+  useModalDialog(dialog, open, () => { if (!busy) void dismiss() })
+  if (!open) return null
   return createPortal(
     <dialog ref={dialog} className="ofm-disclaimer-dialog" aria-labelledby="ofm-disclaimer-title"
+      aria-modal="true" aria-busy={busy || undefined}
       onCancel={event => { event.preventDefault(); if (!busy) void dismiss() }}>
       <header>
         <span className="ofm-disclaimer-eyebrow">OUR FREE MODEL</span>

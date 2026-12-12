@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent } from 'react'
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual'
 import { Boxes, Check, CircleAlert, CircleCheck, Copy, Eye, EyeOff, LoaderCircle, Play, RefreshCw, Search, SlidersHorizontal, Square, X } from 'lucide-react'
 import { providers } from 'ofm-provider-list'
@@ -26,12 +27,36 @@ const capacity = (value?: number) => value && Number.isFinite(value) && value > 
 const VISIBILITY_LANES: VisibilityLane[] = ['free', 'kilo', 'eac', 'aggregate', 'subscription', 'combo', 'account', 'extension']
 const emptyPolicy: VisibilityPolicy = { mode: 'blocklist', hiddenLanes: [], visibleIds: [] }
 const initialFilters = { search: '', channel: 'all', capability: 'all', availability: 'all', access: 'all' }
+const readFilters = () => {
+  const params = new URL(window.location.href).searchParams
+  return {
+    search: params.get('models-search') ?? '',
+    channel: params.get('models-channel') || 'all',
+    capability: ['vision', 'text', 'reasoning'].find(value => value === params.get('models-capability')) ?? 'all',
+    availability: Object.keys(availabilityNames).find(value => value === params.get('models-availability')) ?? 'all',
+    access: ['routable', 'hidden'].find(value => value === params.get('models-access')) ?? 'all',
+  }
+}
 type Operation = 'refresh' | 'probe' | 'test'
 type TestState = { model: Model; state: 'pending' | 'success' | 'error' | 'cancelled'; result?: ModelTestResult; error?: string }
+type RowVisibility = { id: string; hiddenByUser?: boolean; hiddenByAllowlist?: boolean }
+type VisibilityDraft = { patch: Partial<ServiceSettings>; rows: Record<string, RowVisibility>; row?: RowVisibility; base: Summary; sequence: number; committed: boolean }
+const scrollPositions = new Map<string, number>()
+const rowHeight = 112
+const estimateRowSize = () => rowHeight
+const filterKey = (filters: typeof initialFilters) => JSON.stringify(filters)
+const rememberScroll = (key: string, offset: number) => {
+  scrollPositions.delete(key)
+  scrollPositions.set(key, offset)
+  if (scrollPositions.size > 80) scrollPositions.delete(scrollPositions.keys().next().value!)
+}
 
 export function Models({ summary, host, active }: { summary: Summary; host: Host; active: boolean }) {
   const visibility = visibilityCopy(document.documentElement.lang)
-  const [filters, setFilters] = useState(initialFilters)
+  const [filters, setFilters] = useState(() => ({ ...readFilters(), search: '' }))
+  const [search, setSearch] = useState(() => readFilters().search)
+  const appliedFilters = useMemo(() => ({ ...filters, search }), [filters, search])
+  const filtering = false
   const [operation, setOperation] = useState<Operation>()
   const [test, setTest] = useState<TestState>()
   const [message, setMessage] = useState('')
@@ -39,7 +64,12 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
   const [copied, setCopied] = useState<string>()
   const [focusedId, setFocusedId] = useState<string>()
   const [visibilitySaving, setVisibilitySaving] = useState(false)
-  const visibilityPending = useRef(false)
+  const [visibilityDraft, setVisibilityDraft] = useState<VisibilityDraft>()
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
+  const visibilityPending = useRef<number | undefined>(undefined)
+  const visibilitySequence = useRef(0)
+  const lifecycle = useRef(0)
+  const settings = useMemo(() => ({ ...summary.settings, ...visibilityDraft?.patch }), [summary.settings, visibilityDraft])
   const scrollRef = useRef<HTMLDivElement>(null)
   const pending = useRef<AbortController | undefined>(undefined)
   const activeRef = useRef(active)
@@ -47,15 +77,32 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
   const hasEac = summary.eacAuth?.available === true && summary.catalog.some(model => model.channel === 'eac')
   useEffect(() => {
     if (!active || !hasEac) return
+    const controller = new AbortController()
+    let checking = false
     const checkEac = () => {
-      if (!document.hidden) void host.request('/eac/status', undefined, 20_000).then(() => host.refresh()).catch(() => {})
+      if (document.hidden || checking || controller.signal.aborted) return
+      checking = true
+      void host.request('/eac/status', undefined, 20_000, controller.signal)
+        .then(() => { if (!controller.signal.aborted) return host.refresh() })
+        .catch(() => {}).finally(() => { checking = false })
     }
     checkEac()
     const timer = window.setInterval(checkEac, 60_000)
-    return () => window.clearInterval(timer)
+    return () => { controller.abort(); window.clearInterval(timer) }
   }, [active, hasEac, host])
-  const models = useMemo<Model[]>(() => filterModels(summary.catalog, filters), [summary.catalog, filters])
-  const policy = summary.settings.visibilityPolicy ?? emptyPolicy
+  const catalog = useMemo(() => {
+    if (!visibilityDraft) return summary.catalog
+    return summary.catalog.map(model => {
+      const row = visibilityDraft.rows[testModelIdFor(model)]
+      if (!row) return model
+      const hiddenByUser = row.hiddenByUser ?? model.hiddenByUser
+      const hiddenByAllowlist = row.hiddenByAllowlist ?? model.hiddenByAllowlist
+      const hidden = hiddenByUser || hiddenByAllowlist || model.hiddenByGroup || model.hiddenByLane
+      return { ...model, hiddenByUser, hiddenByAllowlist, routable: !hidden && model.routable }
+    })
+  }, [summary.catalog, visibilityDraft])
+  const models = useMemo<Model[]>(() => filterModels(catalog, appliedFilters), [catalog, appliedFilters])
+  const policy = settings.visibilityPolicy ?? emptyPolicy
   const laneRows = useMemo(() => Object.fromEntries(VISIBILITY_LANES.map(lane => [
     lane, summary.catalog.filter(model => model.visibilityLane === lane),
   ])) as Record<VisibilityLane, Model[]>, [summary.catalog])
@@ -64,33 +111,86 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
     hiddenLanes: VISIBILITY_LANES.filter(lane => (policy.hiddenLanes ?? []).includes(lane)),
     visibleIds: [...new Set((policy.visibleIds ?? []).filter(id => typeof id === 'string' && id !== ''))],
   }), [policy])
-  const visibleCount = summary.catalog.filter(model => model.routable).length
+  const visibleCount = useMemo(() => catalog.filter(model => model.routable).length, [catalog])
   const channels = useMemo(() => [...new Set(['anonymous', 'kilo', 'eac', ...summary.catalog.map(model => model.channel), filters.channel])]
     .filter(id => id !== 'all'), [summary.catalog, filters.channel])
-  const focusedIndex = focusedId ? models.findIndex(model => testModelIdFor(model) === focusedId) : -1
+  const focusedIndex = useMemo(() => focusedId ? models.findIndex(model => testModelIdFor(model) === focusedId) : -1, [focusedId, models])
   const rangeExtractor = useCallback((range: Range) => {
     const visible = defaultRangeExtractor(range)
     return focusedIndex >= 0 ? [...new Set([...visible, focusedIndex])].sort((a, b) => a - b) : visible
   }, [focusedIndex])
+  const getScrollElement = useCallback(() => scrollRef.current, [])
+  const getItemKey = useCallback((index: number) => testModelIdFor(models[index]), [models])
   const virtual = useVirtualizer({
-    count: models.length, getScrollElement: () => scrollRef.current,
-    estimateSize: () => 112, overscan: 5, enabled: active,
-    getItemKey: index => testModelIdFor(models[index]), rangeExtractor,
+    count: models.length, getScrollElement,
+    estimateSize: estimateRowSize, overscan: 5, enabled: active,
+    getItemKey, rangeExtractor,
   })
+  const scrollKey = filterKey(appliedFilters)
+  const currentScrollKey = useRef(scrollKey)
+  const scrollOffset = useRef(scrollPositions.get(scrollKey) ?? 0)
+  const keyboardFocus = useRef<string | undefined>(undefined)
+  const restoreFocus = (node: HTMLDivElement | null, id: string) => {
+    if (node && keyboardFocus.current === id) {
+      keyboardFocus.current = undefined
+      node.focus({ preventScroll: true })
+    }
+  }
+  useLayoutEffect(() => {
+    if (!active) return
+    const node = scrollRef.current
+    currentScrollKey.current = scrollKey
+    if (!node) return
+    const offset = Math.min(scrollPositions.get(scrollKey) ?? 0, Math.max(0, models.length * rowHeight - node.clientHeight))
+    scrollOffset.current = offset
+    virtual.scrollToOffset(offset)
+    return () => { rememberScroll(scrollKey, scrollOffset.current) }
+  }, [active, scrollKey, models.length === 0, virtual])
+  const rememberCurrentScroll = () => {
+    rememberScroll(currentScrollKey.current, scrollRef.current?.scrollTop ?? scrollOffset.current)
+  }
   const changeFilters = (patch: Partial<typeof initialFilters>) => {
-    // 使用原生滚动归零，避免动态测量时平滑滚动的目标高度变化。
-    if (scrollRef.current) scrollRef.current.scrollTop = 0
-    setFilters(previous => ({ ...previous, ...patch }))
-    setFocusedId(undefined)
+    rememberCurrentScroll()
+    const next = { ...filters, search, ...patch }
+    const url = new URL(window.location.href)
+    for (const [key, value] of Object.entries(next)) {
+      const name = `models-${key}`
+      if (value === initialFilters[key as keyof typeof initialFilters]) url.searchParams.delete(name)
+      else url.searchParams.set(name, value)
+    }
+    if (url.href !== window.location.href) {
+      if (Object.keys(patch).length === 1 && patch.search !== undefined) history.replaceState(history.state, '', url)
+      else history.pushState(history.state, '', url)
+    }
+    if (patch.search !== undefined) setSearch(patch.search)
+    startTransition(() => {
+      if (Object.keys(patch).some(key => key !== 'search')) setFilters(previous => ({ ...previous, ...patch, search: '' }))
+      setFocusedId(undefined)
+    })
   }
   useEffect(() => {
+    const pop = () => {
+      rememberCurrentScroll()
+      const next = readFilters()
+      setSearch(next.search)
+      startTransition(() => { setFilters({ ...next, search: '' }); setFocusedId(undefined) })
+    }
+    window.addEventListener('popstate', pop)
+    return () => window.removeEventListener('popstate', pop)
+  }, [])
+  useEffect(() => {
     if (!active) {
+      lifecycle.current++
       pending.current?.abort()
       pending.current = undefined
       setOperation(undefined)
       setTest(previous => previous?.state === 'pending' ? { ...previous, state: 'cancelled' } : previous)
+      setVisibilityDraft(undefined)
+      setVisibilitySaving(false)
+    } else {
+      setVisibilitySaving(visibilityPending.current !== undefined)
     }
-    return () => { pending.current?.abort(); pending.current = undefined }
+    return () => { lifecycle.current++; pending.current?.abort(); pending.current = undefined }
   }, [active])
   useEffect(() => {
     if (active && scrollRef.current) {
@@ -98,6 +198,43 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
       if (scrollRef.current.scrollTop > max) scrollRef.current.scrollTop = max
     }
   }, [models.length, active, virtual])
+  useEffect(() => {
+    if (!visibilityDraft?.committed || summary.catalog === visibilityDraft.base.catalog) return
+    const matches = Object.entries(visibilityDraft.patch).every(([key, value]) => JSON.stringify(summary.settings[key as keyof ServiceSettings]) === JSON.stringify(value))
+    const rowMatches = Object.values(visibilityDraft.rows).every(row => {
+      const model = summary.catalog.find(item => testModelIdFor(item) === row.id)
+      return !model || (row.hiddenByUser === undefined || row.hiddenByUser === model.hiddenByUser)
+        && (row.hiddenByAllowlist === undefined || row.hiddenByAllowlist === model.hiddenByAllowlist)
+    })
+    if (matches && rowMatches) setVisibilityDraft(undefined)
+  }, [summary, visibilityDraft])
+
+  const navigateRows = (event: KeyboardEvent<HTMLDivElement>, index: number) => {
+    if (event.target !== event.currentTarget) return
+    if (event.key === 'Enter' && index >= 0) {
+      event.preventDefault()
+      const model = models[index]
+      const hidden = model.hiddenByUser || model.hiddenByGroup || model.hiddenByLane || model.hiddenByAllowlist
+      if (summary.settings.enabled && (model.routable || hidden) && !operation) void run('test', model)
+      return
+    }
+    const pageSize = Math.max(1, Math.floor((scrollRef.current?.clientHeight ?? rowHeight) / rowHeight))
+    const currentIndex = index >= 0 ? index : Math.floor((scrollRef.current?.scrollTop ?? 0) / rowHeight)
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? models.length - 1
+      : event.key === 'PageDown' ? currentIndex + pageSize
+        : event.key === 'PageUp' ? currentIndex - pageSize
+          : event.key === 'ArrowDown' ? index + 1 : event.key === 'ArrowUp' ? index - 1 : undefined
+    if (next === undefined) return
+    event.preventDefault()
+    const target = Math.max(0, Math.min(models.length - 1, next))
+    const id = testModelIdFor(models[target])
+    keyboardFocus.current = id
+    setFocusedId(id)
+    virtual.scrollToIndex(target, { align: event.key === 'End' ? 'end' : 'auto' })
+    const node = Array.from(scrollRef.current?.querySelectorAll<HTMLDivElement>('.model-table-row') ?? [])
+      .find(row => row.dataset.index === String(target))
+    if (node) { keyboardFocus.current = undefined; node.focus({ preventScroll: true }) }
+  }
 
   const run = async (kind: Operation, model?: Model) => {
     if (pending.current || !activeRef.current) return
@@ -149,22 +286,37 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
     }).catch(host.error)
   }
 
-  const saveVisibility = async (patch: Partial<ServiceSettings>) => {
-    if (visibilityPending.current || !activeRef.current) return
-    visibilityPending.current = true
+  const saveVisibility = async (patch: Partial<ServiceSettings>, row?: RowVisibility) => {
+    if (visibilityPending.current !== undefined || !activeRef.current) return
+    const sequence = ++visibilitySequence.current
+    const started = lifecycle.current
+    const previousDraft = visibilityDraft
+    const combinedPatch = { ...previousDraft?.patch, ...patch }
+    const rows = { ...previousDraft?.rows, ...(row ? { [row.id]: { ...previousDraft?.rows[row.id], ...row } } : {}) }
+    const isCurrent = () => activeRef.current && started === lifecycle.current && sequence === visibilitySequence.current
+    visibilityPending.current = sequence
+    setVisibilityDraft({ patch: combinedPatch, rows, row, base: previousDraft?.base ?? summary, sequence, committed: false })
+    if (row) setRowErrors(previous => { const next = { ...previous }; delete next[row.id]; return next })
     setVisibilitySaving(true); setError(''); setMessage('')
     try {
-      await host.saveSettings(patch)
-      if (activeRef.current) setMessage(visibility.saved)
-      try { await host.refresh() } catch (reason) { if (activeRef.current) host.error(reason as Error) }
+      const saved = await host.saveSettings(patch)
+      if (!isCurrent()) return
+      const accepted = Object.fromEntries(Object.keys(combinedPatch).map(key => [key, saved[key as keyof ServiceSettings]])) as Partial<ServiceSettings>
+      setVisibilityDraft(previous => previous?.sequence === sequence ? { ...previous, patch: accepted, committed: true } : previous)
+      setMessage(visibility.saved)
+      try { await host.refresh() } catch (reason) { if (isCurrent()) host.error(reason as Error) }
     } catch (reason) {
-      if (activeRef.current) setError(reason instanceof Error ? reason.message : t('err.saveFailed'))
+      if (!isCurrent()) return
+      const detail = reason instanceof Error ? reason.message : t('err.saveFailed')
+      setVisibilityDraft(previous => previous?.sequence === sequence ? previousDraft : previous)
+      setError(detail)
+      if (row) setRowErrors(previous => ({ ...previous, [row.id]: detail }))
     } finally {
-      visibilityPending.current = false
-      setVisibilitySaving(false)
+      if (visibilityPending.current === sequence) visibilityPending.current = undefined
+      if (activeRef.current && sequence === visibilitySequence.current) setVisibilitySaving(false)
     }
   }
-  const savePolicy = (next: VisibilityPolicy, extra: Partial<ServiceSettings> = {}) => {
+  const savePolicy = (next: VisibilityPolicy, extra: Partial<ServiceSettings> = {}, row?: RowVisibility) => {
     const visibleIds = [...new Set(next.visibleIds)]
     if (visibleIds.length > 1000) {
       setError(visibility.allowlistTooLarge)
@@ -177,7 +329,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
         visibleIds,
       },
       ...extra,
-    })
+    }, row)
   }
   const selectedIdsWithinLimit = (ids: string[]) => {
     if (new Set(ids).size <= 1000) return true
@@ -242,10 +394,11 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
     })
   }
   const toggleModel = (model: Model) => {
-    const ids = summary.settings.hiddenModelIds ?? []
+    if (visibilityPending.current !== undefined) return
+    const ids = settings.hiddenModelIds ?? []
     if (model.hiddenByUser) {
       const hidden = new Set(model.hiddenIds?.length ? model.hiddenIds : [model.id])
-      void saveVisibility({ hiddenModelIds: ids.filter(id => !hidden.has(id)) })
+      void saveVisibility({ hiddenModelIds: ids.filter(id => !hidden.has(id)) }, { id: testModelIdFor(model), hiddenByUser: false })
       return
     }
     if (knownPolicy.mode === 'allowlist') {
@@ -254,15 +407,15 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
       const next = selected
         ? knownPolicy.visibleIds.filter(id => !toggleIds.includes(id))
         : [...knownPolicy.visibleIds, ...toggleIds]
-      if (selectedIdsWithinLimit(next)) void savePolicy({ ...knownPolicy, visibleIds: [...new Set(next)] })
+      if (selectedIdsWithinLimit(next)) void savePolicy({ ...knownPolicy, visibleIds: [...new Set(next)] }, {}, { id: testModelIdFor(model), hiddenByAllowlist: selected })
       return
     }
-    void saveVisibility({ hiddenModelIds: ids.includes(model.id) ? ids : [...ids, model.id] })
+    void saveVisibility({ hiddenModelIds: ids.includes(model.id) ? ids : [...ids, model.id] }, { id: testModelIdFor(model), hiddenByUser: true })
   }
 
   if (!active) return null
-  const filtered = Object.entries(filters).some(([key, value]) => value !== initialFilters[key as keyof typeof initialFilters])
-  const routable = summary.catalog.filter(model => model.routable).length
+  const filtered = search !== '' || Object.entries(filters).some(([key, value]) => value !== initialFilters[key as keyof typeof initialFilters])
+  const routable = visibleCount
   return <div className="model-browser" data-testid="models-ready">
     <header className="dashboard-heading">
       <div><div className="heading-eyebrow">WORKSPACE / MODELS</div><h1>{t('mdl.heading')}</h1>
@@ -288,7 +441,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
     {message && <p className="model-feedback" role="status"><Check size={15} />{message}</p>}
     <div className="model-filters">
       <div className="model-search"><Search size={16} /><Input type="search" aria-label={t('mdl.searchLabel')} placeholder={t('mdl.searchPlaceholder')}
-        value={filters.search} onChange={event => changeFilters({ search: event.target.value })} /></div>
+        value={search} onChange={event => changeFilters({ search: event.target.value })} /></div>
       <select aria-label={t('mdl.filterChannel')} value={filters.channel} onChange={event => changeFilters({ channel: event.target.value })}>
         <option value="all">{t('mdl.allChannels')}</option>{channels.map(id => <option value={id} key={id}>{channelName(id)}</option>)}
       </select>
@@ -304,7 +457,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
         {([['all', t('mdl.allModels')], ['routable', t('mdl.accessRoutable')], ['hidden', t('mdl.accessHidden')]] as const).map(([id, name]) =>
           <button key={id} aria-pressed={filters.access === id} onClick={() => changeFilters({ access: id })}>{name}</button>)}
       </div>
-      <span role="status" data-testid="model-result-count">{t.format('mdl.resultCount', { shown: number(models.length), total: number(summary.catalog.length) })}</span>
+      <span role="status" data-testid="model-result-count" aria-busy={filtering}>{t.format('mdl.resultCount', { shown: number(models.length), total: number(summary.catalog.length) })}</span>
       {filtered && <Button variant="ghost" onClick={() => changeFilters(initialFilters)}><X size={14} />{t('mdl.clearFilters')}</Button>}
     </div>
     <section className="visibility-policy" aria-labelledby="visibility-policy-title" data-testid="visibility-policy">
@@ -349,7 +502,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
       <div className="model-test-heading"><div><strong>
         {test.state === 'pending' ? t('mdl.testPending') : test.state === 'success' ? t('mdl.testSuccess') : test.state === 'cancelled' ? t('mdl.testCancelled') : t('mdl.testFailed')}
       </strong><span>{test.model.name}{test.result && ` · ${number(test.result.latencyMs)} ms`}</span></div>
-        {test.state === 'pending' ? <Button variant="outline" onClick={cancel}><Square size={14} />{t('mdl.testCancel')}</Button>
+        {test.state === 'pending' ? <Button variant="outline" data-testid="test-cancel" onClick={cancel}><Square size={14} />{t('mdl.testCancel')}</Button>
           : <Button variant="ghost" aria-label={t('mdl.closeTest')} title={t('mdl.closeTest')} onClick={() => setTest(undefined)}><X size={15} /></Button>}
       </div>
       {test.state === 'success' && <><pre>{test.result?.text}</pre>{test.result?.persisted === false && <p role="status">{t('mdl.testNotPersisted')}</p>}</>}
@@ -359,13 +512,9 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
       <div className="model-table-header" role="row"><span role="columnheader">{t('mdl.colModel')}</span><span role="columnheader">{t('mdl.colCapability')}</span>
         <span role="columnheader">{t('mdl.colLimits')}</span><span role="columnheader">{t('mdl.colState')}</span><span role="columnheader">{t('mdl.colActions')}</span></div>
       <div className="model-table-body">
-      <div ref={scrollRef} className="model-scroll" role="rowgroup" tabIndex={0} aria-label={t('mdl.scrollAria')} onKeyDown={event => {
-        if (event.target !== event.currentTarget) return
-        if (event.key === 'Home' || event.key === 'End') {
-          event.preventDefault()
-          virtual.scrollToIndex(event.key === 'Home' ? 0 : models.length - 1, { align: event.key === 'Home' ? 'start' : 'end' })
-        }
-      }}>
+      <div ref={scrollRef} className="model-scroll" role="rowgroup" tabIndex={0} aria-label={t('mdl.scrollAria')} aria-busy={filtering}
+        onScroll={event => { scrollOffset.current = event.currentTarget.scrollTop; rememberScroll(currentScrollKey.current, scrollOffset.current) }}
+        onKeyDown={event => navigateRows(event, -1)}>
         <div className="model-virtual-content" style={{ height: virtual.getTotalSize() }}>
           {virtual.getVirtualItems().map(item => {
             const model = models[item.index]
@@ -388,11 +537,14 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
                     : model.hiddenByUser ? visibility.hidden : ''
             const disabledReason = !summary.settings.enabled ? t('mdl.pausedReason') : !model.routable && !hiddenForDisplay ? t('mdl.notPublicReason') : operation ? t('mdl.waitReason') : ''
             return <div role="row" aria-rowindex={item.index + 2} key={item.key} data-index={item.index} data-model-id={model.id}
-              className="model-table-row" ref={virtual.measureElement} style={{ transform: `translateY(${item.start}px)` }}
+              tabIndex={0} aria-busy={visibilitySaving && visibilityDraft?.row?.id === rowId}
+              className="model-table-row" ref={node => restoreFocus(node, rowId)} style={{ transform: `translateY(${item.start}px)` }}
+              onKeyDown={event => navigateRows(event, item.index)}
               onFocusCapture={() => setFocusedId(rowId)} onBlurCapture={event => {
                 if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(undefined)
               }}>
-              <div role="cell" className="model-identity"><strong>{model.name}</strong><code>{model.id}</code></div>
+              <div role="cell" className="model-identity"><strong>{model.name}</strong><code>{model.id}</code>
+                {rowErrors[rowId] && <small className="model-row-error" role="alert" title={rowErrors[rowId]}>{rowErrors[rowId]}</small>}</div>
               <div role="cell" className="model-source"><span>{channelName(model.channel)}</span><div className="model-capabilities">
                 <Badge>{model.vision ? t('mdl.badgeVision') : t('mdl.badgeText')}</Badge>{model.reasoning && <Badge tone="blue">{t('mdl.badgeThinking')}</Badge>}</div></div>
               <div role="cell" className="model-limits"><span title={model.contextWindow ? `${model.contextWindow} Token` : undefined}>{capacity(model.contextWindow)} <small>{t('mdl.context')}</small></span>
@@ -433,9 +585,11 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
         </div>
       </div>
       </div>
-    </div> : <div className="model-empty"><Boxes size={28} /><h2>{summary.catalog.length ? t('mdl.emptyMatched') : t('mdl.emptyCatalog')}</h2>
+    </div> : <div className="model-empty" aria-busy={filtering}><Boxes size={28} /><h2>{summary.catalog.length ? t('mdl.emptyMatched') : t('mdl.emptyCatalog')}</h2>
       <p>{summary.catalog.length ? t('mdl.emptyMatchedHint') : t('mdl.emptyCatalogHint')}</p>
       {filtered && <Button variant="outline" onClick={() => changeFilters(initialFilters)}><SlidersHorizontal size={15} />{t('mdl.clearFilters')}</Button>}
+      {search.trim() && <Button variant="ghost" onClick={() => changeFilters({ search: '' })}>{t('action.clearSearch')}</Button>}
+      {!summary.catalog.length && <Button variant="outline" disabled={!!operation} onClick={() => { void run('refresh') }}><RefreshCw size={15} />{t('mdl.refresh')}</Button>}
     </div>}
     <p className="footnote">{t('mdl.footnote')}</p>
   </div>

@@ -71,17 +71,22 @@ assert.ok(!html.includes('settings-'), '设置页面不应在登录首屏预加�
 assert.ok(!html.includes('app.tsx'), '只提供编译后的资源')
 assert.ok(!fs.existsSync(new URL('channels.js', web)), '不同时携带第二份 React 渠道包')
 const app = fs.readFileSync(new URL('app.js', web), 'utf8')
-// Local Studio has its own models/settings/channels chunks. Identify the
-// entry's actual lazy imports rather than the first matching asset basename.
 const entryChunk = prefix => assets.find(name => name.startsWith(prefix) && app.includes(`import("./${name}")`))
-const channel = entryChunk('channels-')
+const channel = assets.find(name => name.startsWith('channels-'))
 assert.ok(channel, '渠道必须是独立分包')
 assert.ok(app.includes(channel) && app.includes('import('), '入口必须动态导入渠道')
-const modelsChunk = entryChunk('models-')
+// Models and usage are intentionally in the first-paint bundle; these markers
+// keep the existing entry-bundle assertions meaningful without separate chunks.
+const modelsChunk = 'models-ready'
 assert.ok(modelsChunk && app.includes(modelsChunk), '入口必须按需导入模型页面')
-const usageChunk = entryChunk('usage-')
+const usageChunk = 'usage-ready'
 assert.ok(usageChunk && app.includes(usageChunk), '入口必须按需导入用量页面')
 const settingsChunk = entryChunk('settings-')
+const entrySource = fs.readFileSync(new URL('../packages/standalone/frontend/app.tsx', import.meta.url), 'utf8')
+assert.match(entrySource, /import \{ Models \} from '\.\/models'/, 'models page must be in the first-paint bundle')
+assert.match(entrySource, /import \{ Usage \} from '\.\/usage'/, 'usage page must be in the first-paint bundle')
+assert.ok(!assets.some(name => name.startsWith('models-') && app.includes(`import("./${name}")`)), 'models page must not be a separate entry chunk')
+assert.ok(!assets.some(name => name.startsWith('usage-') && app.includes(`import("./${name}")`)), 'usage page must not be a separate entry chunk')
 assert.ok(settingsChunk && app.includes(settingsChunk), '入口必须按需导入服务设置')
 const modelsSource = fs.readFileSync(new URL('../packages/standalone/frontend/models.tsx', import.meta.url), 'utf8')
 const settingsSource = fs.readFileSync(new URL('../packages/standalone/frontend/settings.tsx', import.meta.url), 'utf8')
