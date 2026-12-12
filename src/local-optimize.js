@@ -38,6 +38,19 @@ const SUBCOMMAND_TAKING = new Set(['git', 'npm', 'docker', 'kubectl', 'cargo', '
 /** Commands whose non-flag arguments are all file paths. */
 const FILE_READERS = new Set(['cat', 'head', 'tail', 'less', 'more', 'bat', 'type'])
 
+/**
+ * Reader flags that consume the next word as their value, per command.
+ *
+ * `head -n 5 file` and `tail -c 512 file` are the modern spellings, and the
+ * `5`/`512` beside them is a count, not a path. The table is keyed by command
+ * because the same letter means different things: `cat -n file` numbers the
+ * lines and takes no value, so a shared list would swallow the file there.
+ */
+const READER_VALUE_FLAGS = new Map([
+  ['head', new Set(['-n', '-c', '--lines', '--bytes'])],
+  ['tail', new Set(['-n', '-c', '-s', '--lines', '--bytes', '--sleep-interval'])],
+])
+
 /** `grep` flags that consume the following word as their value rather than as a path. */
 const GREP_VALUE_FLAGS = new Set(['-e', '-f', '-m', '-A', '-B', '-C', '--regexp'])
 
@@ -157,8 +170,13 @@ export function extractFilepathsFromCommand(command, output) {
   const name = executableName(words[start])
   const paths = []
   if (FILE_READERS.has(name)) {
+    const valueFlags = READER_VALUE_FLAGS.get(name)
     for (let index = start + 1; index < words.length; index += 1) {
-      if (!words[index].startsWith('-')) paths.push(words[index])
+      if (words[index].startsWith('-')) {
+        if (valueFlags?.has(words[index]) === true) index += 1
+        continue
+      }
+      paths.push(words[index])
     }
   } else if (name === 'grep') {
     let patternGiven = false

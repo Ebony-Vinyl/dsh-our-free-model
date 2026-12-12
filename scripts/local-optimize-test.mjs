@@ -422,6 +422,15 @@ check('reading commands contribute their non-flag arguments', () => {
   assert.equal(extractFilepathsFromCommand('type C:\\notes\\todo.md', ''), block('C:\\notes\\todo.md'))
 })
 
+check('a reader flag\'s value is a count, not a path', () => {
+  assert.equal(extractFilepathsFromCommand('head -n 5 src/store.js', ''), block('src/store.js'))
+  assert.equal(extractFilepathsFromCommand('tail -n 20 a.log b.log', ''), block('a.log', 'b.log'))
+  assert.equal(extractFilepathsFromCommand('head -c 512 package.json', ''), block('package.json'))
+  assert.equal(extractFilepathsFromCommand('tail -s 2 -n 100 app.log', ''), block('app.log'))
+  // `cat -n` numbers the lines and takes no value, so the path after it stays.
+  assert.equal(extractFilepathsFromCommand('cat -n a.txt', ''), block('a.txt'))
+})
+
 check('listing commands extract nothing', () => {
   for (const command of ['ls -la', 'dir /b', 'find . -name "*.js"', 'tree', 'pwd', 'cd src', 'mkdir build', 'rmdir empty', 'rm -rf node_modules']) {
     assert.equal(extractFilepathsFromCommand(command, ''), EMPTY, command)
