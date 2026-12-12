@@ -229,8 +229,8 @@
     },
     {
       "path": "src/extensions.js",
-      "size": 105180,
-      "sha256": "c06a01782d0a06ccf64a94336f1d423495c6e24760328f51f266ce7e952c708a"
+      "size": 107323,
+      "sha256": "e4a4327ea78a1b842c8ed86c1b988d621e41bf37d6219e0a684118f1e169f355"
     },
     {
       "path": "src/feed.js",

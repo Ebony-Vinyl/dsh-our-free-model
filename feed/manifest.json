@@ -1,7 +1,7 @@
 {
   "version": "3.0.5",
   "base": "../",
-  "publishedAt": "2026-12-12T13:45:42.685Z",
+  "publishedAt": "2026-12-12T13:47:02.208Z",
   "notes": "",
   "files": [
     {
@@ -231,8 +231,8 @@
     },
     {
       "path": "src/extensions.js",
-      "size": 105180,
-      "sha256": "c06a01782d0a06ccf64a94336f1d423495c6e24760328f51f266ce7e952c708a"
+      "size": 107323,
+      "sha256": "e4a4327ea78a1b842c8ed86c1b988d621e41bf37d6219e0a684118f1e169f355"
     },
     {
       "path": "src/feed.js",
@@ -770,5 +770,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "CANkilLhhb5CnJQQpQTaGHmiuFofukdLFz8173gNTc83r0bO0a8hNKiWo8IyZOM3fCJrjhLEa/GGV+9R0ad8AA=="
+  "signature": "Ls5cF/V8cTi0NyaW8W7M5zqRPhZZEkZNtmJ9jPjlmznnEsReOb6oqyaePP+H+2i56DKLg1qYHHGDq7e96/e8DA=="
 }
