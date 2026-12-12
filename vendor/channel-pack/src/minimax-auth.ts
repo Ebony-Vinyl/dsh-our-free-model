@@ -13,9 +13,11 @@ import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { Context } from '@deepseek-ai/cordis'
 import type { AccountPool } from './account-pool.js'
 import {
-  refreshAccountWithReconcile,
+  shouldRefreshNow,
+  syncAccountExpiry,
   type ExpiryAccessors,
 } from './expiry-sync.js'
+import { SerialQueue } from './serial-queue.js'
 import {
   MINIMAX,
   MINIMAX_MODELS_PATH,
@@ -124,6 +126,19 @@ export class MinimaxAuth extends Service {
 
   private lastRefreshError: string | undefined
 
+  // 读取、续期、凭据保存及账号池回写共享同一把 ref 锁。
+  // generation 让已排队的调用复用刚提交的结果，即使新令牌仍在 1h 提前续期窗口内。
+  private readonly refreshStates = new Map<string, { queue: SerialQueue; generation: number }>()
+
+  private refreshStateFor(refName: string): { queue: SerialQueue; generation: number } {
+    let state = this.refreshStates.get(refName)
+    if (state === undefined) {
+      state = { queue: new SerialQueue(), generation: 0 }
+      this.refreshStates.set(refName, state)
+    }
+    return state
+  }
+
   constructor(ctx: Context, private readonly options: MinimaxAuthOptions = {}) {
     const product = options.product ?? MINIMAX
     super(ctx, options.serviceName ?? `${product.id}Auth`)
@@ -187,8 +202,12 @@ export class MinimaxAuth extends Service {
       ...credential,
       ...options.nickname === undefined ? {} : { nickname: options.nickname },
     }
-    await this.ctx.credentials.set(credentialRef(options.refName), JSON.stringify(payload))
-    this.lastRefreshError = undefined
+    const state = this.refreshStateFor(options.refName)
+    await state.queue.run(async () => {
+      await this.ctx.credentials.set(credentialRef(options.refName), JSON.stringify(payload))
+      state.generation++
+      this.lastRefreshError = undefined
+    })
     return { ...credential.account_id === undefined ? {} : { accountId: credential.account_id } }
   }
 
@@ -199,131 +218,167 @@ export class MinimaxAuth extends Service {
     return parseMinimaxCredential(resolved.value)
   }
 
-  /** 续期默认单凭据。 */
+  /** 续期默认单凭据；独立调用仍强制续期，已排队的调用复用新结果。 */
   async refresh(): Promise<void> {
-    const credential = await this.resolveDefaultCredential()
-    if (credential === undefined) {
-      throw new MinimaxRefreshTokenExpiredError('凭据未配置，请先登录')
-    }
-    if (!isMinimaxRefreshable(credential)) {
-      throw new MinimaxRefreshTokenExpiredError('凭据缺少 refresh_token，请重新登录')
-    }
     try {
-      const next = await refreshMinimaxCredential(
-        credential.refresh_token as string,
-        this.fetchImpl,
-        this.product,
-      )
-      await this.ctx.credentials.set(credentialRef(this.credentialRefName), JSON.stringify(next))
+      await this.refreshStoredCredential(this.credentialRefName, {
+        force: true,
+        missingIsTerminal: true,
+      })
       this.lastRefreshError = undefined
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      this.lastRefreshError = message
+      this.lastRefreshError = error instanceof Error ? error.message : String(error)
       throw error
     }
   }
 
   /**
-   * 续期**指定 ref**（RPC `account.refresh` / 定时器）。
-   *
-   * ⚠️ 只读写传入的 ref，**不碰**默认单凭据 ref。
-   * ⚠️ **走共享实现 `refreshAccountWithReconcile`** —— 它保证「凭据仍有效」时
-   * 也把池值对账（见 `refreshAll` 的注释）。
+   * 续期指定 ref（RPC / 聊天重试），只读写该 ref。
+   * 与批量续期、默认凭据续期及登录保存共享整段操作锁。
    */
   async refreshAccountCredential(
     refName: string,
     pool?: AccountPool,
     accountId?: string,
   ): Promise<void> {
-    const ref = credentialRef(refName)
-    const resolved = await this.ctx.credentials.resolve(ref)
-    if (!resolved) throw new Error('凭据未配置')
-    const credential = parseMinimaxCredential(resolved.value)
-    if (!credential) throw new Error('凭据解析失败')
-    if (!isMinimaxRefreshable(credential)) {
-      throw new MinimaxRefreshTokenExpiredError('凭据缺少 refresh_token，请重新登录')
-    }
-    // 无账号池时退化为「直接续期 + 落盘」（单凭据路径）
-    if (pool === undefined) {
-      const next = await this.refreshCredentialFor(credential)
-      await this.ctx.credentials.set(ref, JSON.stringify(next))
-      return
-    }
-    await refreshAccountWithReconcile({
-      pool,
-      provider: this.product.id,
-      tag: `[${this.product.id}]`,
-      accountId: accountId ?? '',
-      credential,
-      accessors: MINIMAX_EXPIRY_ACCESSORS,
-      refresh: (c) => this.refreshCredentialFor(c),
-      save: (c) => this.ctx.credentials.set(ref, JSON.stringify(c)),
-      warn: (message) => this.ctx.logger?.warn?.(message),
-      info: (message) => this.ctx.logger?.info?.(message),
-    })
+    await this.refreshStoredCredential(refName, { pool, accountId, force: pool === undefined })
   }
 
-  /**
-   * 批量续期：**只按 `refreshable` 过滤，不看 `enabled`**。
-   *
-   * 照 `src/cline-auth.ts` 的 `refreshAll` 形态（它是最规范的一份）。
-   */
+  /** 批量续期：只按 refreshable 过滤，不看 enabled。 */
   async refreshAll(pool: AccountPool): Promise<void> {
+    // 在读取账号池之前记录代次：等待 listAccounts 时完成的续期也应被复用。
+    const generations = new Map(
+      [...this.refreshStates].map(([refName, state]) => [refName, state.generation]),
+    )
     const accounts = await pool.listAccounts(this.product.id)
     for (const entry of accounts) {
-      // ⚠️ 判据只看 refreshable，不看 enabled
       if (!entry.refreshable) continue
+      await this.refreshStoredCredential(entry.credentialRef, {
+        pool,
+        accountId: entry.id,
+        batch: true,
+        generation: generations.get(entry.credentialRef) ?? 0,
+      })
+    }
+  }
+
+  private async readCredential(refName: string): Promise<MinimaxCredential | undefined> {
+    const resolved = await this.ctx.credentials.resolve(credentialRef(refName))
+    return resolved === undefined ? undefined : parseMinimaxCredential(resolved.value)
+  }
+
+  /** 复用依据是实际未过期；提前 1h 续期的窗口不等于凭据已经失效。 */
+  private canReuseCredential(credential: MinimaxCredential | undefined): boolean {
+    if (credential === undefined || !isMinimaxRefreshable(credential)) return false
+    const expiresAt = minimaxCredentialExpiresAtMs(credential)
+    return expiresAt !== undefined && Number.isFinite(expiresAt) && expiresAt > Date.now()
+  }
+
+  private async refreshStoredCredential(
+    refName: string,
+    options: {
+      pool?: AccountPool
+      accountId?: string
+      force?: boolean
+      batch?: boolean
+      generation?: number
+      missingIsTerminal?: boolean
+    } = {},
+  ): Promise<void> {
+    const state = this.refreshStateFor(refName)
+    const generation = options.generation ?? state.generation
+    await state.queue.run(async () => {
       try {
-        const ref = credentialRef(entry.credentialRef)
-        const resolved = await this.ctx.credentials.resolve(ref)
-        if (!resolved) {
-          await pool.updateAccount(entry.id, { refreshable: false })
-          continue
+        const resolved = await this.ctx.credentials.resolve(credentialRef(refName))
+        const credential = resolved === undefined ? undefined : parseMinimaxCredential(resolved.value)
+        if (credential === undefined) {
+          if (options.batch) {
+            await options.pool?.updateAccount(options.accountId ?? '', { refreshable: false })
+            return
+          }
+          if (options.missingIsTerminal) {
+            throw new MinimaxRefreshTokenExpiredError('凭据未配置，请先登录')
+          }
+          throw new Error(resolved === undefined ? '凭据未配置' : '凭据解析失败')
         }
-        const credential = parseMinimaxCredential(resolved.value)
-        if (!credential || !isMinimaxRefreshable(credential)) {
-          await pool.updateAccount(entry.id, { refreshable: false })
-          continue
+        if (!isMinimaxRefreshable(credential)) {
+          throw new MinimaxRefreshTokenExpiredError('凭据缺少 refresh_token，请重新登录')
         }
-        await refreshAccountWithReconcile({
-          pool,
+        const reuse = state.generation !== generation && this.canReuseCredential(credential)
+        const next = reuse || (!options.force && !shouldRefreshNow(minimaxCredentialExpiresAtMs(credential)))
+          ? credential
+          : await this.refreshAndPersist(refName, credential)
+        // 不传入锁外取得的 entry：它可能在等待时已被另一个操作改写。
+        await syncAccountExpiry({
+          pool: options.pool,
           provider: this.product.id,
           tag: `[${this.product.id}]`,
-          accountId: entry.id,
-          credential,
+          accountId: options.accountId,
+          credential: next,
           accessors: MINIMAX_EXPIRY_ACCESSORS,
-          current: entry,
-          refresh: (c) => this.refreshCredentialFor(c),
-          save: (c) => this.ctx.credentials.set(ref, JSON.stringify(c)),
           warn: (message) => this.ctx.logger?.warn?.(message),
         })
+        if (next !== credential) state.generation++
+        if (next !== credential && !options.batch && options.pool !== undefined) {
+          this.ctx.logger?.info?.(`[${this.product.id}] 账号 ${options.accountId ?? ''} 已续期`)
+        }
       } catch (error) {
+        if (!options.batch) throw error
         if (error instanceof MinimaxRefreshTokenExpiredError) {
           try {
-            await pool.updateAccount(entry.id, { refreshable: false })
+            await options.pool?.updateAccount(options.accountId ?? '', { refreshable: false })
           } catch {
-            // 忽略 updateAccount 本身的错误
+            // 忽略 updateAccount 本身的错误；仍记录终态原因。
           }
           this.ctx.logger?.warn?.(
-            `[minimax] 账号 ${entry.id} 的 refresh_token 已失效，已标记为不可续期（需重新登录）`,
+            `[minimax] 账号 ${options.accountId} 的 refresh_token 已失效，已标记为不可续期（需重新登录）`,
           )
         } else {
-          // 非终态失败（网络抖动、5xx…）**必须留下日志** ——
-          // 静默失败会让账号在 UI 上仍显示「可续期」却永远刷不动，无从排查。
           this.ctx.logger?.warn?.(
-            `[minimax] 账号 ${entry.id} 续期失败：`
+            `[minimax] 账号 ${options.accountId} 续期失败：`
             + `${error instanceof Error ? error.message : String(error)}`,
           )
         }
       }
-    }
+    })
   }
 
   /**
-   * 续期给定凭据（供 `refreshAccountWithReconcile` 的 `refresh` 回调）。
-   *
-   * ⚠️ **不落盘** —— 落盘由共享实现的 `save` 回调负责。
+   * 仅在持有 ref 锁时调用。网络返回后复读存储，避免覆盖外部已替换的凭据。
+   * 新凭据实际未过期就复用；已过期则最多重试一次，持续变更不写旧结果。
    */
+  private async refreshAndPersist(
+    refName: string,
+    credential: MinimaxCredential,
+  ): Promise<MinimaxCredential> {
+    let attempted = credential
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let result: { credential: MinimaxCredential } | { error: unknown }
+      try {
+        result = { credential: await this.refreshCredentialFor(attempted) }
+      } catch (error) {
+        result = { error }
+      }
+      const latest = await this.readCredential(refName)
+      if (JSON.stringify(latest) !== JSON.stringify(attempted)) {
+        if (latest !== undefined && this.canReuseCredential(latest)) return latest
+        if (latest === undefined || !isMinimaxRefreshable(latest)) {
+          throw new Error('续期期间凭据已移除或变更，未覆盖当前凭据')
+        }
+        if (attempt === 0) {
+          attempted = latest
+          continue
+        }
+        throw new Error('续期期间凭据持续变更，请稍后重试')
+      }
+      if ('error' in result) throw result.error
+      await this.ctx.credentials.set(credentialRef(refName), JSON.stringify(result.credential))
+      return result.credential
+    }
+    throw new Error('续期期间凭据持续变更，请稍后重试')
+  }
+
+  /** 续期给定凭据的纯网络接口；存储协调由持有 ref 锁的调用方负责。 */
   async refreshCredentialFor(credential: MinimaxCredential): Promise<MinimaxCredential> {
     if (!isMinimaxRefreshable(credential)) {
       throw new MinimaxRefreshTokenExpiredError('凭据缺少 refresh_token，请重新登录')
