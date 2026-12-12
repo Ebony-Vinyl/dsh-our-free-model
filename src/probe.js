@@ -185,6 +185,13 @@ function stateOf(error) {
  */
 export async function detectEgress({ signal, timeoutMs = 8000 } = {}) {
   for (const source of ECHO_SOURCES) {
+    // The caller's signal is borrowed per attempt, so an already-cancelled one
+    // would not stop the next echo: each attempt builds its own controller and
+    // dials with a deadline of its own. A stop that arrived during the previous
+    // attempt therefore used to run the rest of the list — and to *return* the
+    // address the next echo answered with, to a caller that had already walked
+    // away (the runtime disposes this signal on unload and hot reload).
+    if (signal?.aborted === true) return undefined
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     timer.unref?.()
