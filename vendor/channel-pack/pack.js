@@ -38770,22 +38770,27 @@ function traeSOLOHeaders(credential, product, stream, machineIdGeneration = 0) {
     "X-Device-Brand": product.deviceBrand,
     "Request-Traffic-Type": "prod"
   };
-  if (credential.machine_id.length > 0) {
-    headers["X-Machine-Id"] = deriveRotatingMachineId(credential.machine_id, machineIdGeneration);
-  }
-  const chatDeviceId = traeChatDeviceId(credential);
-  if (chatDeviceId.length > 0) {
-    headers["X-Device-Id"] = chatDeviceId;
-  }
+  headers["X-Machine-Id"] = deriveRotatingMachineId(traeChatMachineId(credential), machineIdGeneration);
+  headers["X-Device-Id"] = traeChatDeviceId(credential);
   return headers;
 }
-var TRAE_CHAT_DEVICE_ID_PATTERN = /^\d{1,15}$/;
+var TRAE_CHAT_DEVICE_ID_PATTERN = /^\d{15}$/;
 function traeChatDeviceId(credential) {
   const raw = typeof credential.device_id === "string" ? credential.device_id.trim() : "";
   if (TRAE_CHAT_DEVICE_ID_PATTERN.test(raw)) return raw;
+  return deriveDeviceId15(traeChatIdentitySeed(credential));
+}
+function traeChatMachineId(credential) {
+  const raw = typeof credential.machine_id === "string" ? credential.machine_id.trim().toLowerCase() : "";
+  if (/^[0-9a-f]{64}$/.test(raw)) return raw;
+  return createHash4("sha256").update(`trae-chat-machine:${traeChatIdentitySeed(credential)}`, "utf8").digest("hex");
+}
+function traeChatIdentitySeed(credential) {
   const uid = typeof credential.uid === "string" ? credential.uid.trim() : "";
-  if (uid.length === 0) return raw;
-  return deriveDeviceId15(uid);
+  if (uid.length > 0) return uid;
+  const machineId = typeof credential.machine_id === "string" ? credential.machine_id.trim() : "";
+  const deviceId = typeof credential.device_id === "string" ? credential.device_id.trim() : "";
+  return JSON.stringify([machineId, deviceId]);
 }
 function traeCheckinHeaders(credential, product, userId) {
   const deviceId = deriveDeviceId15(userId);
@@ -39208,7 +39213,7 @@ function generateDeviceId() {
 }
 function deriveRotatingMachineId(baseMachineId, generation) {
   if (!Number.isFinite(generation) || generation <= 0) return baseMachineId;
-  return createHash4("sha256").update(`${baseMachineId}#machine${Math.floor(generation)}`, "utf8").digest("hex").slice(0, 32);
+  return createHash4("sha256").update(`${baseMachineId}#machine${Math.floor(generation)}`, "utf8").digest("hex");
 }
 var TRAE_DEFAULT_MAX_COMPLETION_TOKENS = 32e3;
 function resolveTraeMaxCompletionTokens() {

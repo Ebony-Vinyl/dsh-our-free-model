@@ -113,6 +113,11 @@ check('every row is an aggregate row with provider/model identity',
 check('both direct MiniMax M3 catalogs expose the full context window',
   [row('minimax/MiniMax-M3').contextWindow, row('minimax-cn/MiniMax-M3').contextWindow],
   [1000000, 1000000])
+const minimaxM4 = row('minimax-cn/MiniMax-M4')
+check('the China API-key catalog exposes M4 on Messages with its published capabilities',
+  [minimaxM4?.modelId, minimaxM4?.wire, minimaxM4?.contextWindow, minimaxM4?.vision,
+    minimaxM4?.reasoning, minimaxM4?.canDisableThinking],
+  ['MiniMax-M4', 'messages', 1000000, true, true, false])
 check('every id round-trips through parseProviderModelId', rows.every(entry => {
   const parsed = parseProviderModelId(entry.id)
   return parsed !== null && parsed.providerId === entry.providerId && parsed.modelId === entry.modelId
@@ -538,6 +543,27 @@ const ANTHROPIC_SSE = [
   JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'tool_use', stop_sequence: null }, usage: { output_tokens: 6 } }),
   JSON.stringify({ type: 'message_stop' }),
 ]
+
+await checkAsync('the China API-key route posts the selected M4 ID to Messages', async () => {
+  const providerId = 'minimax-cn'
+  const modelId = minimaxM4.modelId
+  assert.equal(resolveProvider(catalogConfig, providerId).chatUrl, 'https://api.minimaxi.com/anthropic/v1/messages')
+  const config = { providers: { [providerId]: { enabled: true, apiKey: 'fixture-key', baseUrl: `${base}/anthropic/v1` } } }
+  script = (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ id: 'm4-test', type: 'message', role: 'assistant', model: modelId,
+      content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn' }))
+  }
+  await postAggregateStreamed({
+    config, providerId, modelId,
+    body: { model: modelId, max_tokens: 512, messages: [{ role: 'user', content: 'hello' }] },
+    onData: () => {},
+  })
+  const request = last()
+  assert.equal(request.url, '/anthropic/v1/messages')
+  assert.equal(request.headers['x-api-key'], 'fixture-key')
+  assert.equal(JSON.parse(request.body).model, 'MiniMax-M4')
+})
 
 await checkAsync('an Anthropic answer stays on its own wire and the messages decoder reads it whole', async () => {
   script = (req, res) => {
