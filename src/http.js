@@ -414,13 +414,29 @@ function userAgentWith(_attribution) {
  * Matched on the `type` spelling rather than one dialect's field name, because
  * the three wires this repo speaks disagree: OpenAI says `image_url`, the
  * harness says `input_image`, Messages says `image`.
+ *
+ * The container differs too, and that is not a spelling: `chat/completions` and
+ * `messages` carry turns in `messages`, while the Responses wire carries items in
+ * `input` — and `endpointFor` sends whole models to `/inference/openai/v1/
+ * responses`. Reading only `messages` therefore answered "no images" for every
+ * request built by `toResponseInput`, which is where a vision refusal is most
+ * likely to land: the hint exists for exactly the request it stopped describing.
+ * A `function_call_output` can carry image parts in `output`, so both arrays are
+ * walked.
  */
 export function carriesImageContent(body) {
-  const messages = Array.isArray(body?.messages) ? body.messages : []
-  for (const message of messages) {
-    if (!Array.isArray(message?.content)) continue
-    for (const part of message.content) {
-      if (typeof part?.type === 'string' && part.type.includes('image')) return true
+  const turns = [
+    ...(Array.isArray(body?.messages) ? body.messages : []),
+    ...(Array.isArray(body?.input) ? body.input : []),
+  ]
+  for (const turn of turns) {
+    // An item can be an image part itself rather than holding one.
+    if (typeof turn?.type === 'string' && turn.type.includes('image')) return true
+    for (const parts of [turn?.content, turn?.output]) {
+      if (!Array.isArray(parts)) continue
+      for (const part of parts) {
+        if (typeof part?.type === 'string' && part.type.includes('image')) return true
+      }
     }
   }
   return false
