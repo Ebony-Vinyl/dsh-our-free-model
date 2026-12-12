@@ -119,8 +119,20 @@ for (const value of [
 assert.throws(() => validateChannelResult('credits.status', { accounts: [{ accountId: 'one', status: [] }] }))
 validateChannelResult('credits.status', { accounts: [{ accountId: 'one', status: null }] })
 validateChannelResult('credits.balances', { accounts: [{ accountId: 'one', balance: null, error: '无法读取配额' }] })
+// The live Qoder catalog reports the instant its adapter recorded as an ISO
+// string (`qoderLiveCatalogInfo`), and the notice renders it with
+// `new Date(refreshedAt)`. Requiring an epoch number here rejected every real
+// live catalog, so the card reported `chan.invalidResponse` over a stale
+// snapshot; an unparseable value would instead print "Invalid Date".
+for (const refreshedAt of ['2026-12-03T04:50:00.000Z', Date.UTC(2026, 11, 3)]) {
+  validateChannelResult('model.list', { models: [], catalog: { source: 'live', refreshedAt, refreshSupported: true } })
+}
+for (const refreshedAt of ['', 'not-a-date', NaN, Infinity, {}, []]) {
+  assert.throws(() => validateChannelResult('model.list', { models: [], catalog: { source: 'live', refreshedAt } }),
+    error => error.code === 'INVALID_CHANNEL_RESPONSE', `${String(refreshedAt)} cannot name a catalog instant`)
+}
 validation.unmount()
-console.log('ok damaged account state, provider records and nested balance packages fail at the shared boundary')
+console.log('ok damaged account state, provider records, nested balance packages and catalog instants fail at the shared boundary')
 
 for (const broken of [null, [], { minimax: null }, { minimax: { accounts: { total: {} } } }]) {
   let damaged = true
