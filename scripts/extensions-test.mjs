@@ -518,23 +518,30 @@ console.log('\n=== 7.5 the soak updater: first-sight stamp, window, auto-install
   // soak past its supply-chain window, and only one the user left enabled.
   // Registry rollback must read "no update", never "downgrade available".
   await extensions.install('fixture-enhancement')
-  const registry = JSON.parse(JSON.stringify(registryPayload))
-  const row = registry.plugins.find(plugin => plugin.id === 'fixture-enhancement')
-  row.version = '1.2.0'
-  registryPayload = registry
-  signature = crypto.sign(null, Buffer.from(stableStringify(registry)), privateKey).toString('base64')
-  await extensions.refreshRegistry({ force: true })
-  const one = extensions.updatesAvailable().find(update => update.id === 'fixture-enhancement')
+  const initial = registryPayload
+  const offer = version => {
+    registryPayload = structuredClone(initial)
+    if (version === null) registryPayload.plugins = registryPayload.plugins.filter(plugin => plugin.id !== 'fixture-enhancement')
+    else registryPayload.plugins.find(plugin => plugin.id === 'fixture-enhancement').version = version
+    signature = crypto.sign(null, Buffer.from(stableStringify(registryPayload)), privateKey).toString('base64')
+    return extensions.refreshRegistry({ force: true })
+  }
+  const pending = () => extensions.updatesAvailable().find(update => update.id === 'fixture-enhancement')
+  await offer('1.2.0')
+  const one = pending()
   check('a newer registry version is noticed with a soak clock', [one?.from, one?.to, one?.ready], ['1.1.0', '1.2.0', false])
   check('the first sight stamped the install record', typeof one?.seenAt === 'number' && one.seenAt > 0, true)
   const parked = await extensions.autoUpdate()
   check('a disabled update stays parked', parked.installed.length, 0)
   await extensions.setEnabled('fixture-enhancement', true)
   const lockPath = path.join(runtimeDataDir, 'extensions', 'installed.json')
-  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
   const oldStamp = Date.now() - 3 * 60 * 60 * 1000
-  lock.extensions['fixture-enhancement'].updateSeen = oldStamp
-  fs.writeFileSync(lockPath, JSON.stringify(lock, null, 1))
+  const ageOffer = () => {
+    const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
+    lock.extensions['fixture-enhancement'].updateSeen = oldStamp
+    fs.writeFileSync(lockPath, JSON.stringify(lock, null, 1))
+  }
+  ageOffer()
   const done = await extensions.autoUpdate()
   check('a soaked, enabled update installs itself', done.installed, [{ id: 'fixture-enhancement', from: '1.1.0', to: '1.2.0' }])
   const after = extensions.listInstalled().find(item => item.id === 'fixture-enhancement')
@@ -544,18 +551,34 @@ console.log('\n=== 7.5 the soak updater: first-sight stamp, window, auto-install
   const view = extensions.registryView().plugins.find(plugin => plugin.id === 'fixture-enhancement')
   check('installed at the registry version reads no update pending', view.updateAvailable, false)
 
-  // The stamp belongs to the version it was taken for. The install above
-  // carried `updateSeen` into the 1.2.0 record; a bare timestamp would make a
-  // brand-new 1.3.0 look three hours old and install itself on the very next
-  // registry tick — skipping the supply-chain window entirely.
-  const next = JSON.parse(JSON.stringify(registryPayload))
-  next.plugins.find(plugin => plugin.id === 'fixture-enhancement').version = '1.3.0'
-  registryPayload = next
-  signature = crypto.sign(null, Buffer.from(stableStringify(registryPayload)), privateKey).toString('base64')
-  await extensions.refreshRegistry({ force: true })
-  const nextUpdate = extensions.updatesAvailable().find(update => update.id === 'fixture-enhancement')
+  const installed = JSON.parse(fs.readFileSync(lockPath, 'utf8')).extensions['fixture-enhancement']
+  check('installation consumes the entire observation', 'updateSeen' in installed || 'updateSeenVersion' in installed, false)
+  await offer('1.3.0')
+  const nextUpdate = pending()
   check('a second release starts a fresh soak', [nextUpdate?.from, nextUpdate?.to, nextUpdate?.ready], ['1.2.0', '1.3.0', false])
   check('the second release does not inherit the old stamp', nextUpdate?.seenAt > oldStamp + 2 * 60 * 60 * 1000, true)
+
+  // Change the offer before installation, with no intervening write to the package.
+  ageOffer()
+  await offer('1.4.0')
+  check('a replacement candidate starts over even before installation', pending()?.ready, false)
+  ageOffer()
+  await offer('1.3.0')
+  check('a lower candidate above the installed release starts over too', pending()?.ready, false)
+  for (const version of ['1.2.0', '1.1.0', null]) {
+    ageOffer()
+    await offer(version)
+    check('a registry rollback or withdrawal offers no update: ' + version, pending(), undefined)
+    await offer('1.3.0')
+    check('a relisted candidate has to soak again after ' + version, pending()?.ready, false)
+  }
+  // Both hosts start their refresh and automatic update on the same tick.
+  ageOffer()
+  const refresh = offer('1.4.0')
+  const tick = await extensions.autoUpdate()
+  await refresh
+  check('the tick waits for the new registry before using a mature stamp', tick, { installed: [], failed: [], checked: 0 })
+  check('the tick starts a new window for the new offer', pending()?.ready, false)
   await extensions.uninstall('fixture-enhancement')
 }
 
