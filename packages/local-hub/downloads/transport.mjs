@@ -43,7 +43,7 @@ export function createTransport({ network, connections = 4, retries = 2, timeout
   async function request(address, file, { method = 'GET', headers = {}, signal, consume } = {}) {
     if (typeof network?.fetch !== 'function') reject('DL_NETWORK_UNAVAILABLE')
     const hosts = [...new Set([...file.urls.map(value => new URL(value).hostname), ...(file.redirectHosts ?? [])])]
-    validatePublicUrl(address)
+    validatePublicUrl(address, { hosts })
     return limited(signal, async () => {
       for (let attempt = 0; attempt <= retries; attempt++) {
         signal?.throwIfAborted()
@@ -53,7 +53,11 @@ export function createTransport({ network, connections = 4, retries = 2, timeout
           let response
           for (let hop = 0; hop <= 5; hop++) {
             validatePublicUrl(current, { hosts, signedQuery: hop > 0 })
-            response = await network.fetch(current, { method, headers: { Accept: 'application/octet-stream', 'Accept-Encoding': 'identity', ...headers },
+            // A gated model's transient Bearer never follows a cross-host redirect.
+            const authorized = file.external && file.bearer && new URL(current).origin === new URL(address).origin
+              && ['hf-mirror.com', 'huggingface.co'].includes(new URL(current).hostname)
+            response = await network.fetch(current, { method, headers: { Accept: 'application/octet-stream', 'Accept-Encoding': 'identity', ...headers,
+              ...(authorized ? { Authorization: `Bearer ${file.bearer}` } : {}) },
               credentials: 'omit', redirect: 'manual', referrerPolicy: 'no-referrer', signal: requestSignal })
             if ([301, 302, 303, 307, 308].includes(response.status)) {
               const location = response.headers.get('location'); await response.body?.cancel()

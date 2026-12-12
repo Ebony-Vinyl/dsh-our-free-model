@@ -47,10 +47,10 @@ export function normalizeFiles(rows) {
 export function normalizeDetail(raw, { readme = '', truncated = false } = {}) {
   if (!/^[a-f0-9]{40}$/.test(raw?.sha)) throw new HfError('HF_RESPONSE_INVALID')
   const card = raw.cardData ?? {}
-  const markdown = Buffer.from(typeof readme === 'string' ? readme : '').subarray(0, README_BYTES).toString('utf8')
+  const markdown = Buffer.from(typeof readme === 'string' ? readme : '').subarray(0, README_BYTES).toString('utf8').slice(0, 12000)
   return { ...normalizeModel(raw), revision: raw.sha, disabled: raw.disabled === true,
     cardData: { license: strings(card.license, 10), language: strings(card.language, 30), datasets: strings(card.datasets, 30), base_model: strings(card.base_model, 30) },
-    readme: markdown, readmeTruncated: truncated || Buffer.byteLength(readme) > README_BYTES }
+    readme: markdown, readmeTruncated: truncated || markdown.length < readme.length }
 }
 export function facets(rows) {
   const count = values => { const counts = new Map(); for (const value of values.flat().filter(Boolean)) counts.set(value, (counts.get(value) ?? 0) + 1); return [...counts].map(([id, count]) => ({ id, count })).sort((a, b) => b.count - a.count || a.id.localeCompare(b.id)).slice(0, 100) }
