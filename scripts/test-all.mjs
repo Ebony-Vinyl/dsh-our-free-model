@@ -137,6 +137,7 @@ const suites = [
   ['channel-response-ui', 'channel-response-ui-test.mjs', []],
   ['channel-backup-ui', 'channel-backup-ui-test.mjs', []],
   ['qoder-catalog', 'qoder-catalog-test.mjs', []],
+  ['qoder-machine', 'qoder-machine-test.mjs', []],
   ['channel-compatibility', 'channel-compatibility-test.mjs', []],
   ['channel-localization', 'channel-localization-test.mjs', []],
   ['client-async-locale', 'client-async-locale-test.mjs', []],

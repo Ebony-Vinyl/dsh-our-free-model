@@ -66,7 +66,7 @@
  */
 
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -112,7 +112,78 @@ let cached: QoderMachineIdentity | null | undefined
  * Qoder 桌面端而变）。
  */
 /**
+ * Qoder CN 0.6.x（2026-12 安装实测）登录后写下的 `umid-cache.json` 候选路径。
+ *
+ * ## 为什么它是**第一退路**而不是陈旧缓存
+ *
+ * 官方桌面端把 `runtime-info` 的最新输出直接缓存在**数据目录根**：
+ *
+ * ```json
+ * { "version": 1, "environment": 0, "platform": "linux", "arch": "x64",
+ *   "info": { "machineToken": "P1gA…", "machineType": "5eb7…",
+ *             "machineCode": "0798…", "vmInfo": { … } } }
+ * ```
+ *
+ * 与旧的 `SharedClientCache/cache/machine_token.json`（实测会停滞 179 天）不同，
+ * 这份文件是**当前登录会话**写入的，实测与 `runtime-info 3 --account-stdin`
+ * 的输出逐字节一致（`machineType` 配对有效，服务端下发
+ * `CLAIM_BENEFIT/CLAIMABLE`）。故顺序是：
+ * **实时 spawn → umid-cache → 旧 machine_token.json → 降级不带头**。
+ *
+ * 读不到时静默跳过；`QODER_UMID_CACHE_PATH` 可覆盖（供单测隔离/排查）。
+ */
+function umidCachePaths(): readonly string[] {
+  const override = process.env.QODER_UMID_CACHE_PATH
+  if (override !== undefined && override.length > 0) return [override]
+
+  const paths: string[] = []
+  const home = homedir()
+  // 官方 Linux/macOS 布局：数据目录根（`.qoder-cn` / `.qoder`）下直接放。
+  for (const dir of QODER_DATA_DIR_NAMES) paths.push(join(home, dir, 'umid-cache.json'))
+  const appData = process.env.APPDATA
+  if (appData !== undefined && appData.length > 0) {
+    // Windows 新布局未实测：两种命名都列（`Qoder CN` 是官方目录名，
+    // `.qoder-cn` 是 Linux 实测名），读不到的文件会被 parse 静默跳过。
+    for (const dir of ['Qoder', 'Qoder CN', ...QODER_DATA_DIR_NAMES]) {
+      paths.push(join(appData, dir, 'umid-cache.json'))
+    }
+  }
+  for (const dir of ['Qoder', 'Qoder CN']) {
+    paths.push(join(home, '.config', dir, 'umid-cache.json'))
+  }
+  return paths
+}
+
+/** 解析 `umid-cache.json`；形状不符或读取失败返回 undefined。 */
+function parseUmidCacheFile(path: string): QoderMachineIdentity | undefined {
+  let raw: string
+  try {
+    raw = readFileSync(path, 'utf8')
+  } catch {
+    return undefined
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return undefined
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined
+  const info = (parsed as Record<string, unknown>).info
+  if (typeof info !== 'object' || info === null || Array.isArray(info)) return undefined
+  const record = info as Record<string, unknown>
+  const token = record.machineToken
+  const type = record.machineType
+  if (typeof token !== 'string' || token.length === 0) return undefined
+  if (typeof type !== 'string' || type.length === 0) return undefined
+  return { token, type }
+}
+
+/**
  * 磁盘缓存 `machine_token.json` 的候选路径（**退路**，主路径是实时 spawn）。
+ *
+ * ⚠️ 优先级低于 {@link umidCachePaths}：后者是当前会话的新鲜缓存，
+ * 本文件可能长期陈旧（见下方说明）。
  *
  * ⚠️ 这份缓存可能**非常陈旧**（实测停在 179 天前，且跑 exe 也不会更新它），
  * 所以只在实时拿不到时才用它 —— 但「聊胜于无」：带了陈旧头至少比不带强。
@@ -218,7 +289,15 @@ export function resolveQoderMachineIdentity(
     cached = live
     return live
   }
-  // 退路：磁盘缓存（可能陈旧，但聊胜于无）
+  // 退路 1：官方当前会话的 umid-cache（实测与实时 spawn 一致，优先）
+  for (const path of umidCachePaths()) {
+    const identity = parseUmidCacheFile(path)
+    if (identity !== undefined) {
+      cached = identity
+      return identity
+    }
+  }
+  // 退路 2：旧的 machine_token.json（可能陈旧，但聊胜于无）
   for (const path of candidatePaths()) {
     const identity = parseFile(path)
     if (identity !== undefined) {
@@ -245,6 +324,13 @@ export async function resolveQoderMachineIdentityAsync(
   if (live !== undefined) {
     cached = live
     return live
+  }
+  for (const path of umidCachePaths()) {
+    const identity = parseUmidCacheFile(path)
+    if (identity !== undefined) {
+      cached = identity
+      return identity
+    }
   }
   for (const path of candidatePaths()) {
     const identity = parseFile(path)
@@ -273,8 +359,12 @@ const QODER_DATA_DIR_NAMES: readonly string[] = ['.qoder', '.qoder-cn']
 /**
  * 在给定 home 下按 `dataDirNames` 顺序定位 `runtime-info.exe`。
  *
- * 路径形态：`<home>/<dataDir>/.bin/umid-<platform>-<hash>/runtime-info(.exe)`
- * —— **目录名带哈希**（随版本变），故必须枚举而不能写死。
+ * 路径形态有两种（都带随版本变化的哈希，故必须枚举而不能写死）：
+ *
+ * - 旧版：`<home>/<dataDir>/.bin/umid-<platform>-<hash>/runtime-info(.exe)`
+ * - **Qoder CN 0.6.x（2026-12 实测）**：
+ *   `<home>/<dataDir>/.bin/runtime-info-<platform>-<arch>-<hash>`
+ *   （可执行文件直接在 `.bin/` 下，不再套 `umid-*` 子目录）。
  *
  * ⚠️ 必须遍历**多个**数据目录（真实缺陷）：原先只认国际版的 `.qoder`，于是
  * 「只装了中国版」的用户找不到 exe → 退到陈旧磁盘缓存 → 拿不到 machine 头 →
@@ -291,6 +381,14 @@ export function findRuntimeInfoExecutable(
   dataDirNames: readonly string[] = QODER_DATA_DIR_NAMES,
 ): string | undefined {
   const exeName = process.platform === 'win32' ? 'runtime-info.exe' : 'runtime-info'
+  // 只接受**普通文件**：清理残留/半安装可能留下同名目录（见单测）。
+  const isRegularFile = (candidate: string): boolean => {
+    try {
+      return existsSync(candidate) && statSync(candidate).isFile()
+    } catch {
+      return false
+    }
+  }
   for (const dirName of dataDirNames) {
     const binDir = join(home, dirName, '.bin')
     let entries: string[]
@@ -300,10 +398,18 @@ export function findRuntimeInfoExecutable(
       // 该目录不存在（未安装该版本）：试下一个
       continue
     }
+    // Qoder CN 0.6.x（2026-12 安装实测）把可执行文件**直接**放在 .bin/ 下，
+    // 文件名带平台/架构/哈希后缀（`runtime-info-linux-x64-e30b307e…`）；
+    // 旧布局是 `.bin/umid-<platform>-<hash>/runtime-info`。两种都要认。
+    const direct = entries.find((name) => name === exeName || name.startsWith(`${exeName}-`))
+    if (direct !== undefined) {
+      const exe = join(binDir, direct)
+      if (isRegularFile(exe)) return exe
+    }
     const dir = entries.find((name) => name.startsWith('umid-'))
     if (dir === undefined) continue
     const exe = join(binDir, dir, exeName)
-    if (existsSync(exe)) return exe
+    if (isRegularFile(exe)) return exe
   }
   return undefined
 }

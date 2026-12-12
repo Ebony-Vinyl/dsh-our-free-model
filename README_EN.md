@@ -231,6 +231,7 @@ The measured basis for each of these is in the [feature guide](docs/features.md#
 - **The source is plain JavaScript.** A local plugin has to be. Anyone who can read that directory can read the gateway logic; obfuscation does not solve it.
 - **The upgrade trust root is an Ed25519 public key pinned in the plugin.** A manifest must carry the release signature to install, so a poisoned mirror only makes the upgrade fail. Whoever holds the release key can push arbitrary code, which is equivalent to "can push to the repository" in this trust model.
 - **Authorisation level depends on the composition.** With a connection service mounted it matches the kernel's `/api`; a minimal composition falls back to a structural fence, and other local processes can still reach it.
+- **Qoder CN check-in needs the official client's device identity.** The daily 100 credits require the Qoder CN desktop client to be installed and signed in on the same machine (it writes `runtime-info` / `umid-cache.json`); without that identity the upstream only offers the subscription promo and the plugin cannot claim the daily credits. Once the client is signed in, restart DSH: the plugin reports "already claimed today" instead of claiming twice.
 
 ## Network and privacy
 
