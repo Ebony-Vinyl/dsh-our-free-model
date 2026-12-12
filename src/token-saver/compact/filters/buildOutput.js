@@ -17,7 +17,9 @@
  *
  * Errors are never capped. A build log with 200 errors is a log where the model
  * needs to know there are 200; hiding the tail would suggest the build is nearly
- * clean.
+ * clean. A warning that opens the same kind of diagnostic keeps its continuation
+ * rows in the warning block, because `warning: unused variable` without
+ * `--> src/main.rs:12` is the same unusable pair as an error without its span.
  *
  * ## What is counted instead
  *
@@ -75,7 +77,11 @@ export function buildOutput(input) {
   let deprecationCount = 0
   let compiled = 0
   let downloaded = 0
-  let inDiagnostic = false
+  // The row list the open diagnostic appends to, or null when none is open.
+  // One flag for "a diagnostic is open" is not enough: a warning's arrow and
+  // source line used to be captured into `errors`, so the block printed above
+  // the message it belonged to, and its own header printed after the errors.
+  let openDiagnostic = null
 
   let offset = 0
   for (;;) {
@@ -84,11 +90,13 @@ export function buildOutput(input) {
     const row = input.slice(offset, end)
     const text = row.trim()
 
-    if (inDiagnostic && text !== '' && DIAGNOSTIC_CONTINUATION.test(row)) {
-      // Part of the diagnostic that opened above: keep it with its parent.
-      errors.push(row)
+    if (openDiagnostic !== null && text !== '' && DIAGNOSTIC_CONTINUATION.test(row)) {
+      // Part of the diagnostic that opened above: keep it with its parent. A
+      // sample that was kept is kept whole, so a warning's span survives the
+      // per-category row cap instead of being cut after its first line.
+      openDiagnostic.push(row)
     } else {
-      inDiagnostic = false
+      openDiagnostic = null
       if (ERROR_ROW.test(text)) {
         errors.push(row)
       } else if (DEPRECATION_ROW.test(text)) {
@@ -99,11 +107,13 @@ export function buildOutput(input) {
         if (warnings.length < WARNING_SAMPLES) warnings.push(row)
       } else if (DIAGNOSTIC_START.test(text) || text.startsWith('error -->')) {
         errors.push(row)
-        inDiagnostic = true
+        openDiagnostic = errors
       } else if (WARNING_DIAGNOSTIC_START.test(text) || text.startsWith('warning -->')) {
         warningCount += 1
-        if (warnings.length < WARNING_SAMPLES) warnings.push(row)
-        inDiagnostic = true
+        if (warnings.length < WARNING_SAMPLES) {
+          warnings.push(row)
+          openDiagnostic = warnings
+        }
       } else if (COMPILING_ROW.test(text)) {
         compiled += 1
       } else if (DOWNLOAD_ROW.test(text)) {
