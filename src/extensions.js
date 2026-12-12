@@ -90,6 +90,12 @@ const HOOK_TIMEOUT_MS = {
   selfTest: 10_000,
 }
 
+// Observation/enhancement hooks are fail-open by contract: their call sites
+// catch the rejection and ship the unmodified body/catalog. A late answer is
+// not evidence that the worker is broken, so its timeout must not quarantine
+// the process — otherwise one slow disk write permanently disables the hook.
+const FAIL_OPEN_HOOKS = new Set(['onRequest', 'onModels', 'onUsage'])
+
 /**
  * How long an update must have been visible in the signed registry before the
  * automatic updater will install it. VS Code adopted the same two-hour soak
@@ -633,18 +639,23 @@ class ExtensionProcess {
     return termination
   }
 
-  request(payload, timeoutMs) {
+  request(payload, timeoutMs, { fatal = true } = {}) {
     if (this.worker === null) return Promise.reject(new Error('the extension is not running'))
     this.rpcId += 1
     const id = this.rpcId
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
-        this.state = 'failed'
-        this.error = `the extension did not answer ${payload.action ?? payload.hook} within ${Math.round(timeoutMs / 1000)}s`
-        this.logger?.warn?.(`our-free-model: extension ${this.manifest.id} ${this.error}; stopping it`)
-        this.kill()
-        reject(new Error(this.error))
+        const error = `the extension did not answer ${payload.action ?? payload.hook} within ${Math.round(timeoutMs / 1000)}s`
+        if (fatal) {
+          this.state = 'failed'
+          this.error = error
+          this.logger?.warn?.(`our-free-model: extension ${this.manifest.id} ${error}; stopping it`)
+          this.kill()
+        } else {
+          this.logger?.warn?.(`our-free-model: extension ${this.manifest.id} ${error}; skipping this call`)
+        }
+        reject(new Error(error))
       }, timeoutMs)
       timer.unref?.()
       this.pending.set(id, { resolve, reject, timer })
@@ -655,7 +666,8 @@ class ExtensionProcess {
   async call(hook, args, context, timeoutKey = hook) {
     if (this.state === 'failed') throw new Error(this.error)
     if (this.state !== 'ready') await this.start()
-    return this.request({ action: 'call', hook, args, context }, HOOK_TIMEOUT_MS[timeoutKey] ?? 10_000)
+    return this.request({ action: 'call', hook, args, context }, HOOK_TIMEOUT_MS[timeoutKey] ?? 10_000,
+      { fatal: !FAIL_OPEN_HOOKS.has(timeoutKey) })
   }
 }
 

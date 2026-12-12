@@ -102,6 +102,7 @@ export default {
 
 const enhancementSource = `export default {
   onRequest(ctx, body, meta) {
+    if (body.ofm_hang === true) return new Promise(() => {})
     return { ...body, ofm_fixture_marker: 'on' }
   },
 }
@@ -421,6 +422,15 @@ console.log('\n=== 5. an enhancement rewrites outgoing bodies, fail-open ===')
   const enhancer = extensions.listInstalled().find(row => row.id === 'fixture-enhancement')
   check('a module without selfTest does not advertise it', enhancer.selfTestAvailable, false)
   check('a self-test without the hook reports the miss', await extensions.runSelfTest('fixture-enhancement'), { ok: false, message: 'the extension does not implement selfTest' })
+
+  // A slow observation hook must fail open for this call only. The endpoint
+  // call sites already catch the rejection; permanently killing the worker
+  // would silently disable every later hook until a manual toggle.
+  const hung = await extensions.applyRequestHooks({ ofm_hang: true }, {})
+  check('a timed-out hook ships the body unchanged', hung.ofm_hang, true)
+  check('a timed-out hook leaves the worker running', extensions.isRunning('fixture-enhancement'), true)
+  const recovered = await extensions.applyRequestHooks({ x: 1 }, {})
+  check('the worker still serves hooks after the timeout', recovered.ofm_fixture_marker, 'on')
 
   // Fail-open: uninstall the enhancement and the same turn ships unmarked.
   await extensions.uninstall('fixture-enhancement')
