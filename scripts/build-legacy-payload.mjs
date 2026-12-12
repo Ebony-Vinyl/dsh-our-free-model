@@ -1,8 +1,9 @@
-/** 为旧升级器生成兼容的运行时资源；不改变其 80 文件和 4 MiB 限制。 */
+/** 为旧升级器生成兼容的运行时资源；每文件保持 4 MiB，文件总数采用当前升级器的有界预算。 */
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import zlib from 'node:zlib'
+import { MAX_FILES } from '../src/updater.js'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -142,12 +143,7 @@ for (const [target, entry] of Object.entries(metadata.binaries)) {
       || !zlib.gunzipSync(compressed, { maxOutputLength: binary.length }).equals(binary)) throw new Error(`分片还原结果不一致：${target}`)
     continue
   }
-  // 旧升级器把清单限制在 80 个文件、每个文件 4 MiB。分片预算按实际发布集
-  // 现算：80 减去清单里的非分片文件数，就是还能放几个分片。引擎变大会把
-  // 这个数字顶小，普通 gzip -9 可能溢出预算；此时改用 zopfli 重新压缩——
-  // 仍是标准的 gzip 流，只是更省的 DEFLATE 编码，任何 gunzip 都能解开（上面
-  // 的校验要求的正是这一点，不是某个特定压缩器）。zopfli 压 70+ MB 需要
-  // 几分钟，只在溢出时发生。
+  // 当前多文件原生运行时按升级器的同一预算分配分片；不放大单文件限额。
   const manifestFiles = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).files
   const countFiles = rel => {
     const absolute = path.join(root, rel)
@@ -157,8 +153,8 @@ for (const [target, entry] of Object.entries(metadata.binaries)) {
   }
   const plainFiles = 1 + manifestFiles.filter(rel => rel !== 'src/engine-parts')
     .reduce((sum, rel) => sum + countFiles(rel), 0)
-  const partSlots = 80 - plainFiles
-  if (partSlots <= 0) throw new Error(`发布集已有 ${plainFiles} 个非分片文件，旧升级器放不下任何引擎分片`)
+  const partSlots = MAX_FILES - plainFiles
+  if (partSlots <= 0) throw new Error(`发布集已有 ${plainFiles} 个非分片文件，升级器放不下任何引擎分片`)
   let compressed = zlib.gzipSync(binary, { level: 9 })
   const partBudget = partSlots * 4 * 1024 * 1024
   if (compressed.length > partBudget) {
@@ -167,6 +163,8 @@ for (const [target, entry] of Object.entries(metadata.binaries)) {
     compressed = await gzipAsync(binary, { numiterations: 15 })
     if (compressed.length > partBudget) throw new Error(`zopfli 压缩后仍超出 ${partSlots} 个分片的 4 MiB 预算：${compressed.length}`)
   }
+  // RFC 1952 OS=255 keeps the same gzip bytes across Node build platforms.
+  compressed[9] = 255
   const parts = []
   for (let offset = 0; offset < compressed.length; offset += 4 * 1024 * 1024) {
     const bytes = compressed.subarray(offset, offset + 4 * 1024 * 1024)

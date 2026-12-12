@@ -9,7 +9,8 @@
  *   与 `startPlanPreview.entitlements`；另经真实推理验证。
  * - 上游清单里有 4 个（`GLM-5-Turbo` / `GLM-5.2` / `GLM-5.3` /
  *   `GLM-5.3-Flash`），但**前两个在 Start Plan 下返回空响应**
- *   （实测 0/3 正确，而 GLM-5.3 是 3/3），故**只暴露后两个**
+ *   （实测 0/3 正确，而 GLM-5.3 是 3/3），历史快照保留后两个；
+ *   2026-12-05 按官方模型文档与 Start Plan 清单补入 GLM-5.4。
  *   —— 列一个用不了的模型比不列更糟。
  * - `GLM-5.3-Flash` 实测可用（本机账号 1 亿 token 额度，端到端 200）。
  */
@@ -143,7 +144,8 @@ export interface ZcodeProduct {
 /**
  * 兜底模型目录。
  *
- * ⚠ **只放实测可用的两个**。服务端的模型清单里有 `GLM-5-Turbo` 与
+ * 历史实测条目外，GLM-5.4 使用 2026-12-05 官方模型文档的 1M/128K；
+ * 其账号调用仍待实测。历史服务端模型清单里有 `GLM-5-Turbo` 与
  * `GLM-5.2`，但 2026-09-28 实测它们**返回空响应**（同样的三题 0/3 正确，
  * 而 GLM-5.3 是 3/3）。把不可用的模型列出来会让用户选中后收到空回复，
  * 比不列更糟。
@@ -203,6 +205,13 @@ export interface ZcodeProduct {
  * ```
  */
 const ZCODE_FALLBACK_MODELS: readonly ZcodeFallbackModel[] = [
+  {
+    id: 'GLM-5.4',
+    name: 'GLM-5.4',
+    contextWindow: 1_000_000,
+    maxTokens: 131_072,
+    supportsImage: true,
+  },
   {
     id: 'GLM-5.3-Flash',
     name: 'GLM-5.3-Flash',
@@ -327,8 +336,8 @@ export type { ZcodeCredential }
 export interface ZcodeRemoteModelLike {
   id: string
   name: string
-  contextWindow: number
-  maxTokens: number
+  contextWindow?: number
+  maxTokens?: number
   supportsImage: boolean
   /** 思考档位（键序即展示顺序）；空/缺省表示不声明。 */
   reasoningLevels?: readonly string[]

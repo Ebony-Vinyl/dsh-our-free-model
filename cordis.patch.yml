@@ -5,4 +5,9 @@
 - insert:
     - id: our-free-model
       name: 'dsh-our-free-model'
-      config: {}
+      config:
+        # 原生安装库决定市场包能不能真的装上。原生行（带 nativeArtifact 的条目）
+        # 走不了旧的 VM 安装器：它的静态扫描只认 `ofm:sdk` 导入，会拒绝原生包
+        # 用的相对导入，所以没有这个库时每张原生卡都是「看得见、装不上」。
+        # auto = 用随包 bundle 加旁边的官方市场源建出候选。
+        nativeCandidate: 'auto'

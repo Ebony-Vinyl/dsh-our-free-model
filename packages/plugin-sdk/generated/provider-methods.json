@@ -1,0 +1,27 @@
+{
+  "contract": "ofm-provider-api/3",
+  "methods": {
+    "describe": "DescribeResult",
+    "auth.methods": "AuthMethod[]",
+    "auth.begin": "AuthSession",
+    "auth.step": "AuthSession",
+    "auth.cancel": "AuthSession",
+    "accounts.list": "AccountSummary[]",
+    "accounts.refresh": "AccountSummary",
+    "accounts.logout": "AccountSummary",
+    "accounts.update": "AccountSummary",
+    "models.list": "ModelDescriptor[]",
+    "models.refresh": "ModelDescriptor[]",
+    "request.prepare": "PreparedRequest",
+    "request.execute": "AsyncIterable<ExecuteEvent>",
+    "usage.read": "UsageSnapshot",
+    "actions.invoke": "ActionInvocation",
+    "tools.call": "OperationResult",
+    "operations.create": "OperationHandle | OperationResult",
+    "operations.get": "OperationHandle",
+    "operations.watch": "AsyncIterable<ExecuteEvent>",
+    "operations.cancel": "OperationHandle",
+    "operations.result": "OperationResult",
+    "resources.read": "AsyncIterable<Uint8Array>"
+  }
+}

@@ -50,6 +50,7 @@ function hasBlocks(blocks, type) {
 /** A user image block's data URL, or undefined when it cannot travel. */
 function imageDataUrl(block, resolveImage) {
   if (block?.offloaded === true) return undefined
+  if (block.forwardImage === true) return block.attachment.url
   return resolveImage?.(block.attachment) ?? (typeof block.attachment?.url === 'string' ? block.attachment.url : undefined)
 }
 
@@ -76,6 +77,12 @@ function toolResultsOf(message) {
     out.push({ callId: id, content: blocksOf(block.content), isError: block.isError === true })
   }
   return out
+}
+
+/** A turn that carries reasoning — either OpenAI's field or a reasoning block. */
+function carriesReasoning(message, blocks) {
+  if (typeof message?.reasoning_content === 'string') return true
+  return blocks.some(block => block?.type === 'reasoning' && typeof block.text === 'string')
 }
 
 /**
@@ -131,14 +138,17 @@ export function repairToolPairing(messages) {
     for (const call of calls) keptCalls.add(String(call.id))
     if (calls.length === toolBlocks.length) {
       // Untouched when nothing was dropped, including the all-text case.
-      if (calls.length > 0 || blocks.some(block => block?.type === 'text' && block.text)) out.push(message)
+      // A turn that produced nothing but reasoning keeps its place too: the
+      // same rule toChatMessages enforces (#976), and dropping it here would
+      // erase the reasoning before the projection ever saw it.
+      if (calls.length > 0 || blocks.some(block => block?.type === 'text' && block.text) || carriesReasoning(message, blocks)) out.push(message)
       continue
     }
     if (calls.length === 0) {
       // An assistant turn whose only content was calls that never landed says
       // nothing the model may keep believing. Text does survive — but the dead
       // calls still go, or the wire answers 400 for every later turn too.
-      if (blocks.some(block => block?.type === 'text' && block.text)) {
+      if (blocks.some(block => block?.type === 'text' && block.text) || carriesReasoning(message, blocks)) {
         out.push({ ...message, content: blocks.filter(block => block?.type !== 'tool-call') })
       }
       continue
@@ -206,7 +216,7 @@ export function toChatMessages(messages, resolveImage, warnings) {
           if (block?.type === 'text' && block.text) parts.push({ type: 'text', text: block.text })
           else if (block?.type === 'image') {
             const url = imageDataUrl(block, resolveImage)
-            if (url !== undefined) parts.push({ type: 'image_url', image_url: { url } })
+            if (url !== undefined) parts.push({ type: 'image_url', image_url: { url, ...(block.detail === undefined ? {} : { detail: block.detail }) } })
             else if (warnings) warnings.push('image-dropped')
           }
         }

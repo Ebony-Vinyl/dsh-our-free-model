@@ -1,9 +1,8 @@
 import path from 'node:path'
-import crypto from 'node:crypto'
 import { openSeal } from '../../src/vault.js'
 import { readEacUser, writeEacUser, clearEacUser, EAC_USER_FILE } from '../../src/eac-user.js'
-import { createEacLoginPoller } from '../../src/eac-login.js'
-import { directFetch } from '../../src/eac.js'
+import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl } from '../../src/eac-login.js'
+import { directFetch, eacStatusFailure } from '../../src/eac.js'
 import { openExternal as openSystemBrowser } from './open-external.mjs'
 
 /** 独立产品自己的 EAC 入口；插件仍走 unlockSealedLane 的宿主判定。 */
@@ -16,13 +15,6 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
   let poolCache
   const controllers = new Set()
   const credential = () => closed ? null : credentialOf()
-  const rootOf = lane => lane.base.replace(/\/v1\/?$/, '')
-  // Only the URL handed to the system browser drops to http. The gateway's
-  // leaf certificate comes from Caddy's private CA, trusted here by the
-  // embedded root in src/eac.js but absent from the browser's store, so an
-  // https first hop dies on ERR_CERT_AUTHORITY_INVALID before OAuth starts.
-  // Our own hops (status/logout/pool) keep https and that CA.
-  const browserOriginOf = lane => rootOf(lane).replace(/^https:/, 'http:')
   async function hop(url, options = {}, timeout = 15000) {
     const controller = new AbortController()
     controllers.add(controller)
@@ -55,10 +47,17 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       const user = readUser()
       const started = generation
       const base = { available: true, mode: 'worker', local: user !== null, login: user?.login ?? '', avatar: user?.avatar ?? '', savedAt: user?.savedAt ?? 0 }
+      const previous = cached
+      const signal = AbortSignal.timeout(15_000)
+      let receivedResponse = false
       try {
-        const response = await hop(`${rootOf(lane)}/auth/status`, { headers: { accept: 'application/json', ...user ? { 'x-ofm-user': user.token } : {} } })
+        const response = await hop(`${eacGatewayRoot(lane)}/auth/status`, {
+          headers: { accept: 'application/json', ...user ? { 'x-ofm-user': user.token } : {} },
+          signal,
+        })
+        receivedResponse = true
         const data = await response.json()
-        if (!response.ok || !data || typeof data !== 'object') throw new Error('bad answer')
+        if (!response.ok || typeof data?.authorized !== 'boolean') throw new Error('bad answer')
         if (closed || started !== generation) return cached
         cached = {
           ...base, configured: data.configured === true, required: data.required === true,
@@ -69,19 +68,22 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
           reason: typeof data.reason === 'string' ? data.reason : null,
           repo: typeof data.repo === 'string' ? data.repo : '', checkedAt: Date.now(),
         }
-      } catch {
+      } catch (error) {
         if (closed || started !== generation) return cached
-        cached = { ...base, authorized: user !== null, unverified: true, checkedAt: Date.now() }
+        cached = {
+          ...base, authorized: user !== null, checkedAt: Date.now(),
+          ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, previous }),
+        }
       }
       return cached
     },
     async start() {
       const lane = credential()
       if (lane?.mode !== 'worker') return { error: 'no-lane' }
-      const link = crypto.randomBytes(24).toString('base64url')
+      const link = createEacLoginLink()
       const prepared = await poller.prepare(link)
       if (prepared.error) return prepared
-      const url = `${browserOriginOf(lane)}/auth/github/start?link=${link}`
+      const url = eacLoginStartUrl(lane, link, { browser: true })
       let opened = false
       try { opened = await openExternal(url) === true } catch {}
       return { link, url, opened }
@@ -98,7 +100,7 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       cached = { available: lane !== null, authorized: false, login: '', local: false }
       onSaved()
       if (user && lane?.mode === 'worker') {
-        try { await hop(`${rootOf(lane)}/auth/logout`, { method: 'POST', headers: { 'x-ofm-user': user.token } }, 8000) } catch {}
+        try { await hop(`${eacGatewayRoot(lane)}/auth/logout`, { method: 'POST', headers: { 'x-ofm-user': user.token } }, 8000) } catch {}
       }
       return { ok: true }
     },
@@ -107,7 +109,7 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       const lane = credential()
       if (lane?.mode !== 'worker') throw Object.assign(new Error('no-lane'), { statusCode: 404 })
       try {
-        const response = await hop(`${rootOf(lane)}/pool`, { headers: { accept: 'application/json' } }, 20000)
+        const response = await hop(`${eacGatewayRoot(lane)}/pool`, { headers: { accept: 'application/json' } }, 20000)
         const data = await response.json()
         if (!response.ok || data?.ok !== true || !Number.isFinite(data.inflight)) throw new Error('gateway-status')
         poolCache = { data, at: Date.now() }

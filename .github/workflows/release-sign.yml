@@ -65,10 +65,16 @@ jobs:
               exit 1
             fi
             KEY_FILE="$RUNNER_TEMP/release-key.pem"
+            umask 077
+            trap 'rm -f "$KEY_FILE"' EXIT
             printf '%s' "$RELEASE_KEY_PEM" > "$KEY_FILE"
             OFM_MANIFEST_KEY="$KEY_FILE" node scripts/build-manifest.mjs
+            rm -f "$KEY_FILE"
             node scripts/refresh-revision.mjs
           fi
+      # This batch limits key-file exposure without restructuring the release flow.
+      # Follow-up: fully isolate signing from tests and pushes in separate jobs
+      # on different runners.
       - name: The release suite gates the push
         run: node scripts/test-all.mjs --mode release
       - name: Commit and push the refreshed records

@@ -1,6 +1,7 @@
 /**
  * Native DSH acceptance of the packaged plugin and integrated workbench UI.
- * Run: node scripts/magpie-native-ui-test.mjs [--prepare-only]
+ * Run: node scripts/magpie-native-ui-test.mjs [--prepare-only | --navigation-only]
+ * Use --navigation-only for releases that distribute the engine separately.
  * All mutable state and package copies stay under .verify/magpie-native-ui.
  */
 import assert from 'node:assert/strict'
@@ -20,6 +21,7 @@ const repository = fileURLToPath(new URL('../', import.meta.url))
 const require = createRequire(import.meta.url)
 const runFile = promisify(execFile)
 const args = process.argv.slice(2)
+const navigationOnly = args.includes('--navigation-only')
 const option = (name, fallback) => args.includes(name) ? args[args.indexOf(name) + 1] : fallback
 const executable = path.resolve(option('--dsh', process.env.OFM_DSH_BINARY ?? 'D:/deepseek官方桌面端/DeepSeek Harness.exe'))
 const activeHome = path.resolve(process.env.OFM_DSH_ACTIVE_HOME ?? 'C:/Users/HUAWEI/.dsh')
@@ -41,7 +43,7 @@ const report = {
   scratch, executable, dshHome, profile, packageRoot,
   checks: [], screenshots: [], errors: [], assetFailures: [], layoutFailures: [],
   limits: {
-    installedNativeDsh: true, integratedEngineUi: true, fixtureProviderOnly: true,
+    installedNativeDsh: true, integratedEngineUi: !navigationOnly, fixtureProviderOnly: true,
     realAccountInference: false, existingAppsNavigated: false,
     existingPluginOverwritten: false,
   },
@@ -95,7 +97,7 @@ async function until(action, timeoutMs, description) {
   throw new Error(`Timed out: ${description}`)
 }
 async function processes() {
-  const script = "Get-Process -Name 'DeepSeek Harness','ChatGPT','Codex' -ErrorAction SilentlyContinue | Select-Object Id,StartTime,Path | ConvertTo-Json -Compress"
+  const script = "Get-Process | Where-Object ProcessName -in @('DeepSeek Harness','ChatGPT','Codex') | Select-Object Id,StartTime,Path | ConvertTo-Json -Compress"
   const { stdout } = await runFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 30000 })
   const data = JSON.parse(stdout || '[]')
   return (Array.isArray(data) ? data : [data]).map(row => ({
@@ -132,18 +134,18 @@ async function packagePlugin() {
   }
   assert.equal(hash(client), digest(path.join(repository, 'client.js')), 'Packed client must match the source snapshot')
   assert.ok(report.package.workspacePresent, 'Packaged client has no native model workspace')
-  // The package ships the engine as its checksummed compressed parts
-  // (src/engine-parts + engine.json), not a loose binary; the shipped bytes
-  // must restore to the exact executable the manifest records.
-  assert.ok(report.package.engineMetadata, 'Packaged engine metadata is unavailable')
-  const engineEntry = report.package.engineMetadata.binaries?.[`${process.platform}-${process.arch}`]
-  assert.ok(engineEntry, `Packaged engine metadata lists no ${process.platform}-${process.arch} binary`)
-  assert.ok(hasEnginePayload(packageRoot, engineEntry), 'Packaged engine payload parts are incomplete')
-  const restored = await materializeEngine({
-    pkgDir: packageRoot, dataDir: path.join(scratch, 'engine-restore'), entry: engineEntry,
-  })
-  report.package.engineRestoredSha256 = hash(fs.readFileSync(restored))
-  assert.equal(report.package.engineRestoredSha256, engineEntry.sha256, 'Restored engine binary does not match its manifest')
+  if (!navigationOnly) {
+    // The legacy bundled-engine suite verifies the exact shipped executable.
+    assert.ok(report.package.engineMetadata, 'Packaged engine metadata is unavailable')
+    const engineEntry = report.package.engineMetadata.binaries?.[`${process.platform}-${process.arch}`]
+    assert.ok(engineEntry, `Packaged engine metadata lists no ${process.platform}-${process.arch} binary`)
+    assert.ok(hasEnginePayload(packageRoot, engineEntry), 'Packaged engine payload parts are incomplete')
+    const restored = await materializeEngine({
+      pkgDir: packageRoot, dataDir: path.join(scratch, 'engine-restore'), entry: engineEntry,
+    })
+    report.package.engineRestoredSha256 = hash(fs.readFileSync(restored))
+    assert.equal(report.package.engineRestoredSha256, engineEntry.sha256, 'Restored engine binary does not match its manifest')
+  }
   write(path.join(profile, 'package.json'), json({
     name: 'ofm-magpie-native-acceptance', private: true,
     dependencies: { 'dsh-our-free-model': `file:${archive.replaceAll('\\', '/')}` },
@@ -169,7 +171,7 @@ async function packagePlugin() {
     announcementsAcked: ['2026-10-17.3'],
     forward: { enabled: false, host: '127.0.0.1', port: 0, lan: { enabled: false, port: 0 } },
   }))
-  check('new real plugin directory contains packaged source and engine', true)
+  check(navigationOnly ? 'new plugin directory contains exact packaged source' : 'new real plugin directory contains packaged source and engine', true)
 }
 function debuggerClient(url) {
   const socket = new WebSocket(url)
@@ -305,6 +307,35 @@ async function pluginApi(endpoint, body) {
     return { status: response.status, data }
   }, { endpoint, body })
 }
+async function openPluginPage(space, destination) {
+  const panel = page.locator('.ofm_shell')
+  const menu = panel.locator('.ofm_navtoggle button')
+  const target = '[data-ofm-destination="' + destination + '"]'
+  if (await menu.isVisible()) {
+    await menu.click()
+    const navigation = panel.locator('.ofm_compactnav:not([hidden])')
+    await navigation.locator('[data-ofm-drawer-space="' + space + '"]').click()
+    await navigation.locator(target).click()
+    await navigation.waitFor({ state: 'hidden' })
+  } else {
+    await panel.locator('.ofm_rail [data-ofm-space="' + space + '"]').click()
+    await panel.locator('.ofm_context ' + target).click()
+  }
+  await page.locator('.ofm_shell[data-page="' + destination + '"][data-ofm-availability=ready]').waitFor()
+}
+async function assertOptionalWorkbench(route) {
+  const response = await pluginApi('/engine/optional')
+  assert.equal(response.status, 200)
+  assert.equal(response.data?.status?.state, 'uninstalled')
+  assert.equal(response.data?.readiness?.state, 'NOT_READY')
+  const workbench = page.locator('.ofm_shell[data-page="' + route + '"] #ofm-workspace-view-tools')
+  await workbench.getByText(/^(尚未安装工作台。|The workbench is not installed\.)$/).waitFor()
+  const install = workbench.getByRole('button', { name: /^(检查官方稳定版|Check official stable release)$/ })
+  await install.waitFor()
+  await until(() => install.isEnabled(), 10000, 'optional workbench controls are ready')
+  assert.equal(await workbench.locator('iframe.ofm_engineframe').count(), 0)
+}
+
 async function workspace() {
   const summary = await until(async () => {
     try { const response = await pluginApi('/summary'); return response.status === 200 && response.data } catch {}
@@ -352,29 +383,52 @@ async function workspace() {
   // The first settings visit opens the disclaimer dialog (v2.6.0+); it covers
   // the plugin surface until its accept button is pressed, and mounts a moment
   // after the app does, so wait for it briefly rather than racing its render.
-  const disclaimer = page.locator('.ofm_ann.ofm_disclaimer')
+  const disclaimer = page.locator('dialog.ofm_disclaimer[open]')
   await disclaimer.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {})
   if (await disclaimer.isVisible().catch(() => false)) {
     await disclaimer.getByRole('button', { name: /我已阅读并了解|I (?:have )?read|Understood/i }).click()
     await disclaimer.waitFor({ state: 'hidden', timeout: 30000 })
   }
-  const workspaceTab = page.locator('#ofm-tab-workspace')
-  await workspaceTab.waitFor({ state: 'visible', timeout: 60000 })
-  if (await workspaceTab.getAttribute('aria-selected') !== 'true') {
-    await workspaceTab.click()
+  await page.locator('.ofm_shell[data-ofm-availability=ready]').waitFor({ timeout: 60000 })
+  await openPluginPage('observe', 'workspace')
+  if (navigationOnly) await assertOptionalWorkbench('workspace')
+  check('native plugin reaches the workbench through the five-space navigation',
+    await page.locator('.ofm_rail [data-ofm-space]').count() === 5
+      && await page.locator('.ofm_topbar select').count() === 0)
+  const accountsTab = page.locator('#ofm-workspace-tab-accounts')
+  const subscriptions = page.locator('#ofm-workspace-view-accounts .ofm_subscriptions')
+  await accountsTab.click()
+  await subscriptions.waitFor()
+  check('workbench tools tab exposes and opens its accounts tab', await accountsTab.getAttribute('aria-selected') === 'true')
+  await page.locator('#ofm-workspace-tab-tools').click()
+  await page.locator('.ofm_shell[data-page=workspace]').waitFor()
+  await openPluginPage('connect', 'accounts')
+  await page.locator('#ofm-workspace-tab-accounts[aria-selected=true]').waitFor()
+  await subscriptions.waitFor()
+  check('native plugin merges subscriptions into the workspace',
+    await page.locator('#ofm-tab-subscriptions').count() === 0
+      && await page.locator('#ofm-tab-workspace').getAttribute('aria-selected') === 'true')
+  await openPluginPage('catalog', 'resources')
+  if (navigationOnly) {
+    await assertOptionalWorkbench('resources')
+    check('native plugin reaches the resource entry with the optional engine uninstalled', true)
+    await openPluginPage('observe', 'workspace')
+    await assertOptionalWorkbench('workspace')
+    return
   }
-  await page.locator('iframe.ofm_engineframe').waitFor({ timeout: 120000 })
-  frame = await page.locator('iframe.ofm_engineframe').contentFrame()
+  const library = page.locator('iframe.ofm_engineframe[src*="view=library"]')
+  await library.waitFor({ timeout: 120000 })
+  await library.contentFrame().locator('#view-library').waitFor({ timeout: 60000 })
+  check('native plugin opens the resource library through the catalog', true)
+  await openPluginPage('observe', 'workspace')
+  const workbench = page.locator('iframe.ofm_engineframe[src*="view=providers"]')
+  await workbench.waitFor({ timeout: 120000 })
+  frame = workbench.contentFrame()
   await frame.locator('#nav').waitFor({ timeout: 60000 })
   await frame.locator('#addProvider').waitFor({ state: 'attached' })
   await until(async () => frame.locator('#nav button[data-view="providers"]').evaluate(button =>
     typeof button.onclick === 'function').catch(() => false), 30000, 'initial engine navigation handlers')
-  check('native plugin restores horizontal tabs without a navigation select',
-    await page.locator('.ofm_nav select').count() === 0 && await page.locator('.ofm_nav .ofm_tabs').isVisible())
-  check('native plugin merges subscriptions into the workspace',
-    await page.locator('#ofm-tab-subscriptions').count() === 0
-      && await page.locator('#ofm-workspace-tab-accounts').isVisible())
-  await page.getByRole('button', { name: 'Expand workspace', exact: true }).click()
+  await page.getByRole('button', { name: /^(Expand workspace|展开工作台)$/ }).click()
   await page.locator('.ofm_engineoverlay').waitFor({ state: 'visible' })
   await frame.locator('#nav').waitFor()
   await until(async () => frame.locator('#nav button[data-view="providers"]').evaluate(button =>
@@ -388,39 +442,31 @@ async function workspace() {
     'The real engine must keep its state under the isolated DSH_HOME before any mutation')
   report.engineDirectory = engineDirectory
   check('actual engine state is confined to the isolated DSH_HOME', true, { directory: engineDirectory })
-  const loadedSource = await page.evaluate(async () => {
-    const urls = performance.getEntriesByType('resource').map(entry => entry.name)
-    const candidates = urls.filter(url => /our-free-model/.test(url) && /client(?:\.js|[/?])/.test(url))
-    for (const url of candidates) {
-      const response = await fetch(url)
-      const text = await response.text()
-      if (text.includes('function ModelWorkspace')) return { url: url.split('?')[0], text }
-    }
-    return { candidates }
-  })
-  if (loadedSource.text) {
-    report.clientResource = { url: loadedSource.url, sha256: hash(loadedSource.text) }
-    check('native renderer loaded the exact packaged client bytes', hash(loadedSource.text) === report.package.clientSha256)
-  } else {
-    const session = await browser.contexts()[0].newCDPSession(page)
-    const scripts = []
-    session.on('Debugger.scriptParsed', script => scripts.push(script))
+}
+async function verifyRenderedClient() {
+  const session = await browser.contexts()[0].newCDPSession(page)
+  const scripts = []
+  session.on('Debugger.scriptParsed', script => scripts.push(script))
+  const expected = fs.readFileSync(path.join(packageRoot, 'client.js'), 'utf8')
+  let found
+  try {
     await session.send('Debugger.enable')
-    const expected = fs.readFileSync(path.join(packageRoot, 'client.js'), 'utf8')
-    let found
     for (const script of scripts.filter(item => /our-free-model/.test(item.url) ||
       item.length >= expected.length && item.length <= expected.length + 10000)) {
       const source = (await session.send('Debugger.getScriptSource', { scriptId: script.scriptId })).scriptSource
       if (source.includes(expected)) {
-        found = { url: scrub(script.url), sha256: hash(expected), executedBytes: source.length, exactPackageSourceContained: true }
+        found = { url: scrub(script.url), sha256: hash(expected), executedBytes: source.length }
         break
       }
     }
+  } finally {
     await session.detach()
-    report.clientResource = found ?? { candidates: scripts.map(item => ({ url: scrub(item.url), length: item.length })).filter(item => item.length > 100000) }
-    check('native renderer executes the exact packaged client source', Boolean(found), found)
   }
+  report.clientResource = found ?? { candidates: scripts.filter(item => item.length > 100000)
+    .map(item => ({ url: scrub(item.url), length: item.length })) }
+  check('native renderer executes the exact packaged client source', found?.sha256 === report.package.clientSha256, report.clientResource)
 }
+
 async function engineApi(endpoint, body) {
   return frame.locator('body').evaluate(async (_, { endpoint, body }) => {
     const response = await fetch('api/' + endpoint, {
@@ -432,7 +478,7 @@ async function engineApi(endpoint, body) {
   }, { endpoint, body })
 }
 async function navigate(view) {
-  if (view === 'settings') await page.getByRole('button', { name: 'Workspace settings', exact: true }).click()
+  if (view === 'settings') await page.getByRole('button', { name: /^(Workspace settings|工作台设置)$/ }).click()
   else await frame.locator(`button[data-view="${view}"]`).click()
   await frame.locator(`#view-${view}`).waitFor({ state: 'visible', timeout: 30000 })
 }
@@ -660,9 +706,9 @@ async function views() {
   await page.setViewportSize({ width: 1280, height: 1000 })
   await providerCrud()
   if (await page.locator('.ofm_engineoverlay').isVisible()) {
-    await page.getByRole('button', { name: 'Collapse workspace', exact: true }).click()
+    await page.getByRole('button', { name: /^(Collapse workspace|收起工作台)$/ }).click()
     await page.locator('.ofm_engineoverlay').waitFor({ state: 'detached' })
-    await page.getByRole('button', { name: 'Expand workspace', exact: true }).click()
+    await page.getByRole('button', { name: /^(Expand workspace|展开工作台)$/ }).click()
     await page.locator('.ofm_engineoverlay').waitFor({ state: 'visible' })
     await until(async () => frame.locator('#nav button[data-view="providers"]').evaluate(button =>
       typeof button.onclick === 'function').catch(() => false), 30000, 'engine navigation after re-expansion')
@@ -672,9 +718,13 @@ async function views() {
   }
   check('all requested widths/themes/views captured', report.screenshots.length === 64, { count: report.screenshots.length })
   check('no document overflow or clipped controls', report.layoutFailures.length === 0, { count: report.layoutFailures.length })
+}
+
+function verifyRendererHealth() {
   check('no browser JavaScript exceptions', report.errors.length === 0, report.errors)
   check('no missing or failed UI assets', report.assetFailures.length === 0, report.assetFailures)
 }
+
 async function stop() {
   if (inspector) {
     try {
@@ -719,7 +769,9 @@ try {
     }, 12 * 60 * 1000)
     await startNative()
     await workspace()
-    await views()
+    await verifyRenderedClient()
+    if (!navigationOnly) await views()
+    verifyRendererHealth()
   }
 } catch (error) {
   report.failure = scrub(error.stack ?? error)

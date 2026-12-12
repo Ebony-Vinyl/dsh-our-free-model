@@ -24,6 +24,8 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { Worker } from 'node:worker_threads'
+import { DEFAULT_REGISTRY_URL, OFFICIAL_REGISTRY_MIRRORS } from '../src/registry-locators.js'
+import { officialSources } from '../src/plugin-platform/sources/config.mjs'
 
 process.env.OUR_FREE_MODEL_FREE_TRANSPORT = 'node'
 
@@ -91,7 +93,9 @@ export default {
     }
   },
   async selfTest(ctx) {
-    return { ok: true, message: 'fixture self-test' }
+    const previousRegion = await ctx.storage.get('region')
+    await ctx.storage.set('region', ctx.config.region ?? 'us')
+    return { ok: true, message: previousRegion ?? 'fixture self-test' }
   },
 }
 `
@@ -156,7 +160,8 @@ function makeRegistry() {
     schemaVersion: 1, id: 'fixture-kilo', version: '2.0.0', type: 'channel',
     name: 'Fixture Kilo', description: 'takes the kilo lane over', author: 'test', license: 'MIT',
     replaces: 'kilo',
-    permissions: { network: [upstreamOrigin], secrets: [], storage: false },
+    permissions: { network: [upstreamOrigin], secrets: ['apiKey'], storage: false },
+    config: [{ key: 'region', type: 'text', label: 'Region', default: 'us' }],
     models: [{ id: 'kilo-auto/free', name: 'Kilo Auto Free', contextWindow: 256000, maxOutput: 32768 }],
   }
   const enhancementManifest = {
@@ -240,6 +245,43 @@ process.env.OFM_EXTENSIONS_REGISTRY = `http://127.0.0.1:${registryPort}/registry
 process.env.OFM_EXTENSIONS_PUBLIC_KEY = publicKeySpki
 process.env.OUR_FREE_MODEL_BASE = 'http://127.0.0.1:1'
 process.env.OUR_FREE_MODEL_KILO_BASE = 'http://127.0.0.1:2'
+
+console.log('=== 0. shared registry defaults preserve legacy environment overrides ===')
+{
+  const savedRepository = process.env.OFM_EXTENSIONS_REPO
+  const savedRegistry = process.env.OFM_EXTENSIONS_REGISTRY
+  try {
+    delete process.env.OFM_EXTENSIONS_REPO
+    delete process.env.OFM_EXTENSIONS_REGISTRY
+    const defaults = await import('../src/extensions.js?registry-locator-defaults')
+    const expected = [
+      'https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/registry.json',
+      'https://cdn.jsdelivr.net/gh/Ebony-Vinyl/ofm-extensions@main/registry.json',
+      'https://gcore.jsdelivr.net/gh/Ebony-Vinyl/ofm-extensions@main/registry.json',
+      'https://gh-proxy.com/https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/registry.json',
+    ]
+    check('legacy defaults retain the original registry.json mirror order', defaults.registrySources(), expected)
+    const official = officialSources()
+    const legacy = official.find(source => source.format === 'legacy')
+    const native = official.find(source => source.format === 'native')
+    check('legacy registry callers use the same default mirror list', defaults.registrySources(), legacy.mirrors.map(mirror => mirror.indexUrl))
+    check('native and legacy defaults share the same base list', native.mirrors.map(mirror => mirror.artifactBaseUrl.replace(/artifacts\/$/, '')), legacy.mirrors.map(mirror => mirror.artifactBaseUrl))
+    check('the shared default URL is the first legacy registry mirror', DEFAULT_REGISTRY_URL, expected[0])
+    check('shared locator records cannot be mutated', Object.isFrozen(OFFICIAL_REGISTRY_MIRRORS) && OFFICIAL_REGISTRY_MIRRORS.every(Object.isFrozen), true)
+    process.env.OFM_EXTENSIONS_REGISTRY = ''
+    check('an empty registry override retains the defaults', defaults.registrySources(), expected)
+    process.env.OFM_EXTENSIONS_REPO = 'fixture-owner/custom-registry'
+    const custom = await import('../src/extensions.js?registry-locator-repository')
+    check('the legacy repository override still applies to every mirror', custom.registrySources(), expected.map(url => url.replace('Ebony-Vinyl/ofm-extensions', 'fixture-owner/custom-registry')))
+    process.env.OFM_EXTENSIONS_REGISTRY = savedRegistry
+    check('an explicit registry override wins over the repository override', custom.registrySources(), [savedRegistry])
+    check('the registry override is read at call time', defaults.registrySources(), [savedRegistry])
+  } finally {
+    if (savedRepository === undefined) delete process.env.OFM_EXTENSIONS_REPO
+    else process.env.OFM_EXTENSIONS_REPO = savedRepository
+    process.env.OFM_EXTENSIONS_REGISTRY = savedRegistry
+  }
+}
 
 const { createExtensionRuntime, verifyRegistrySignature, parseRegistry, scanExtensionSource, parseExtensionManifest } = await import('../src/extensions.js')
 const { createRuntimeStores, createModelRuntime } = await import('../src/core/runtime.js')
@@ -424,7 +466,46 @@ console.log('\n=== 7. disable and uninstall tear the lane down cleanly ===')
   const audit = fs.readFileSync(path.join(runtimeDataDir, 'extensions', 'audit.jsonl'), 'utf8').trim().split('\n')
   check('the audit log names every action', audit.length >= 8, true)
   check('the audit lines are json', JSON.parse(audit.at(-1)).action, 'set-enabled')
+  const extensionDir = path.join(runtimeDataDir, 'extensions')
+  const configFile = path.join(extensionDir, 'config.json')
+  const secretsFile = path.join(extensionDir, 'secrets.json')
+  const storageFile = path.join(extensionDir, 'storage', 'fixture-channel.json')
+  const packageDir = path.join(extensionDir, 'packages', 'fixture-channel')
+  check('the plugin persisted its local storage', JSON.parse(fs.readFileSync(storageFile, 'utf8')), { region: 'us' })
+  await extensions.saveConfig('fixture-kilo', { region: 'peer' })
+  await extensions.saveSecret('fixture-kilo', 'apiKey', 'peer-only-value')
+  const savedSecrets = fs.readFileSync(secretsFile, 'utf8')
+  const corruptSecrets = '{"values":sensitive-fixture}'
+  fs.writeFileSync(secretsFile, corruptSecrets)
+  try {
+    await assert.rejects(() => extensions.uninstall('fixture-channel'), error =>
+      /invalid extension values store/.test(error.message) && !error.message.includes('sensitive-fixture'))
+    check('unreadable secrets are preserved for recovery', fs.readFileSync(secretsFile, 'utf8'), corruptSecrets)
+  } finally {
+    fs.writeFileSync(secretsFile, savedSecrets)
+  }
+  const removeFile = fs.rmSync
+  fs.rmSync = (file, options) => {
+    if (file === storageFile) throw Object.assign(new Error('EACCES: fixture storage removal denied'), { code: 'EACCES' })
+    return removeFile(file, options)
+  }
+  try {
+    await assert.rejects(() => extensions.uninstall('fixture-channel'), error => error.code === 'EACCES')
+  } finally {
+    fs.rmSync = removeFile
+  }
+  check('a cleanup failure keeps the install record available for retry', extensions.listInstalled().some(row => row.id === 'fixture-channel'), true)
+  check('a cleanup failure keeps the package available for retry', fs.existsSync(packageDir), true)
+  await extensions.uninstall('fixture-channel')
+  check('uninstall removes the plugin storage and package', [fs.existsSync(storageFile), fs.existsSync(packageDir)], [false, false])
+  check('uninstall preserves another plugin configuration', JSON.parse(fs.readFileSync(configFile, 'utf8')).values, { 'fixture-kilo': { region: 'peer' } })
+  check('uninstall preserves another plugin secrets', JSON.parse(fs.readFileSync(secretsFile, 'utf8')).values, { 'fixture-kilo': { apiKey: 'peer-only-value' } })
   await extensions.uninstall('fixture-kilo')
+  check('uninstall removes empty configuration and secrets files', [fs.existsSync(configFile), fs.existsSync(secretsFile), fs.existsSync(storageFile)], [false, false, false])
+  const reinstalled = await extensions.install('fixture-channel')
+  check('reinstall does not recover the old configuration', reinstalled.values, {})
+  check('reinstall does not recover the old secret', reinstalled.secrets[0].hasValue, false)
+  check('reinstall does not recover old local storage', await extensions.runSelfTest('fixture-channel'), { ok: true, message: 'fixture self-test' })
   await extensions.uninstall('fixture-channel')
   modelRuntime.syncExtensionCatalog()
   check('uninstall clears the lane', modelRuntime.catalog.some(row => row.channel === 'extension'), false)

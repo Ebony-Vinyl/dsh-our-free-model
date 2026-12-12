@@ -1,14 +1,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { FreeModelAdapter, ROUTE_MAIN, ROUTE_REGION, accountChannelCatalog } from '../adapter.js'
-import { buildCatalog, buildEacCatalog, buildKiloCatalog, catalogFamilyKeys, isEacEntry, isKiloEntry, parseListing, reviveKiloCatalog } from '../catalog.js'
+import { buildCatalog, buildEacCatalog, buildKiloCatalog, catalogFamilyKeys, freeListingRows, isEacEntry, isKiloEntry, parseListing, reviveKiloCatalog } from '../catalog.js'
 import { buildAggregateCatalog, isAggregateEntry } from '../aggregate.js'
 import { buildComboCatalog, isComboEntry, normalizeCombos, pruneRotation } from '../combos.js'
-import { JsonStore, SETTINGS_INITIAL, STATS_INITIAL, STATS_VERSION, buildModelVisibility, migrateStats, pruneDays, recordTurn, recordUsage, isModelHidden } from '../store.js'
+import { JsonStore, SETTINGS_INITIAL, STATS_INITIAL, buildModelVisibility, migrateStats, pruneDays, recordTurn, recordUsage, isModelHidden } from '../store.js'
 import { STATE, detectEgress, probeCatalog } from '../probe.js'
 import { CODE, UpstreamError, getJson } from '../http.js'
 import { runModelTest, modelAvailability } from '../model-test.js'
-import { DEFAULT_LEVEL } from '../effort.js'
+import { DEFAULT_LEVEL, defaultEffortFor, hasDeclaredEffortMenu } from '../effort.js'
 import { fetchSealedListing } from '../eac.js'
 import { fetchKiloListing } from '../kilo.js'
 import { sessionForConversation } from '../upstream.js'
@@ -58,8 +58,9 @@ export function createRuntimeStores({ dataDir, logger = console }) {
     throw new TypeError('dataDir must be an absolute path')
   }
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 })
-  const open = (file, initial) => new JsonStore(path.join(dataDir, file), structuredClone(initial), {
+  const open = (file, initial, migrate) => new JsonStore(path.join(dataDir, file), structuredClone(initial), {
     log: message => logger.warn?.(message),
+    migrate,
   })
   // Seed the recommended combo only for a genuinely fresh install. Existing
   // settings files that predate combos must not gain a new advertised model
@@ -71,10 +72,9 @@ export function createRuntimeStores({ dataDir, logger = console }) {
   const settings = new JsonStore(settingsPath, settingsInitial, {
     log: message => logger.warn?.(message),
   })
-  const stats = open('stats.json', STATS_INITIAL)
+  const stats = open('stats.json', STATS_INITIAL, migrateStats)
   const availability = open('availability.json', { version: 1, at: 0, egress: null, results: {} })
   const catalogStore = open('catalog.json', { version: 1, at: 0, entries: FALLBACK_CATALOG.map(entry => entry.id) })
-  if (stats.get().version !== STATS_VERSION) stats.edit(migrateStats)
   return {
     settings, stats, availability, catalogStore,
     dispose() {
@@ -279,7 +279,9 @@ export function createModelRuntime({
     if (code === CODE.region) recordPassiveResult(entry.id, STATE.regionBlocked)
   }
 
+  const sessionFor = seed => sessionForConversation(seed, { storePath: typeof settings.file === 'string' ? path.join(path.dirname(settings.file), 'session-map.json') : undefined })
   const adapter = new FreeModelAdapter({
+    sessionForConversation: sessionFor,
     state,
     resolveImage,
     subscriptionRuntime,
@@ -337,28 +339,31 @@ export function createModelRuntime({
   let lastListingAt = 0
   async function refreshCatalogOnce({ probe, force, throttleListing }) {
     const sources = {}
-    let ids = []
+    let rows = null
     if (throttleListing === true && !force && Date.now() - lastListingAt < LISTING_MIN_INTERVAL_MS && freeCatalog.length > 0) {
-      ids = freeCatalog.map(entry => entry.id)
       sources.free = { ok: true, count: freeCatalog.length, skipped: 'recent' }
     } else {
       try {
-        ids = parseListing(await fetchListing())
+        const listing = parseListing(await fetchListing())
+        if (listing.length > 0) rows = freeListingRows(listing)
         lastListingAt = Date.now()
       } catch (error) {
         if (!disposed) logger.warn?.(`our-free-model: model listing refresh failed (${error?.message ?? error}); keeping the cached catalog`)
       }
     }
     if (disposed) return { catalog, sources }
-    if (ids.length > 0) {
-      freeCatalog = buildCatalog(ids)
-      catalogStore.update({ at: Date.now(), entries: freeCatalog.map(entry => entry.id) })
+    if (rows !== null) {
+      // Use the same bounded rows for the live view and the persisted cache.
+      // A throttled refresh keeps the existing in-memory view and sync time.
+      freeCatalog = buildCatalog(rows)
+      const at = Date.now()
+      catalogStore.update({ at, entries: rows })
       catalogStore.flush()
-      settings.update({ catalogSyncedAt: Date.now() })
-    } else {
+      settings.update({ catalogSyncedAt: at })
+    } else if (sources.free === undefined) {
       freeCatalog = materializeCatalog(catalogStore.get().entries ?? [])
     }
-    if (sources.free === undefined) sources.free = { ok: ids.length > 0, count: freeCatalog.length }
+    if (sources.free === undefined) sources.free = { ok: rows !== null, count: freeCatalog.length }
     sources.sealed = await refreshSealedRoster()
     if (disposed) return { catalog, sources }
     sources.kilo = { ok: await refreshKiloRoster(), count: kiloCatalog.length }
@@ -434,7 +439,7 @@ export function createModelRuntime({
     if (disposed) return { data: [] }
     const started = Date.now()
     const listing = await getJson('/inference/v1/models', {
-      session: sessionForConversation('catalog:our-free-model'),
+      session: sessionFor('catalog:our-free-model'),
       attributionUserAgent,
       signal: lifetime.signal,
     })
@@ -542,19 +547,39 @@ export function createModelRuntime({
   }
 
   const latestTests = new Map()
-  async function testModel(id, effort = DEFAULT_LEVEL, { signal } = {}) {
+  /**
+   * The catalog row a management test names.
+   *
+   * The console lists a channel model under its bare id, because that is the id
+   * the OpenAI surface serves, while the core catalog stores the same model under
+   * its source-qualified bridge id. Matching one spelling only turned every
+   * channel card test into a 404.
+   */
+  function findTestEntry(id) {
+    const exact = catalog.find(candidate => candidate.id === id)
+    if (exact !== undefined) return exact
+    return catalog.find(candidate => candidate.accountChannel === true
+      && candidate.accountModelId === id)
+  }
+  async function testModel(id, effort, { signal } = {}) {
     if (disposed) throw new UpstreamError('Model runtime stopped', CODE.aborted)
     if (settings.get().enabled === false) throw new UpstreamError('Inference is paused', CODE.client)
-    const entry = catalog.find(candidate => candidate.id === id)
+    const entry = findTestEntry(id)
     if (!entry) throw new UpstreamError('Unknown model "' + id + '"', CODE.client, { status: 404 })
+    const key = entry.id
     const token = {}
-    latestTests.set(id, token)
+    latestTests.set(key, token)
     const generation = egressGeneration
-    const selectedEffort = effort === undefined || effort === '' ? DEFAULT_LEVEL : effort
+    // Account adapters validate the declared wire-level ids. Keep the
+    // existing ladder default for entries without an account menu.
+    const requested = effort === '' ? undefined : effort
+    const selectedEffort = entry.accountChannel === true && hasDeclaredEffortMenu(entry) && !entry.efforts.includes(requested)
+      ? defaultEffortFor(entry)
+      : requested === undefined ? DEFAULT_LEVEL : requested
     const linkedSignal = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal
     const persist = row => {
-      if (disposed || linkedSignal.aborted || latestTests.get(id) !== token || generation !== egressGeneration) return false
-      availability.edit(value => ({ ...value, manualResults: { ...value.manualResults, [id]: row } }))
+      if (disposed || linkedSignal.aborted || latestTests.get(key) !== token || generation !== egressGeneration) return false
+      availability.edit(value => ({ ...value, manualResults: { ...value.manualResults, [key]: row } }))
       availability.flush()
       emitTopology()
       return !availability.writeFailed
@@ -576,7 +601,7 @@ export function createModelRuntime({
       if (error?.code !== CODE.aborted) persist({ state: STATE.unknown, source: 'manual', at: Date.now(), detail: String(error?.message ?? error).slice(0, 200) })
       throw error
     } finally {
-      if (latestTests.get(id) === token) latestTests.delete(id)
+      if (latestTests.get(key) === token) latestTests.delete(key)
     }
   }
 
@@ -639,6 +664,7 @@ export function computeMembership(catalog, availabilitySnapshot, settings, visib
   const main = []
   const region = []
   for (const entry of usable) {
+    if (entry.needsReauth === true) continue
     if (isModelHidden(entry, settings, visibilityIndex)) continue
     const verdict = verdictOf(entry)
     if (verdict !== STATE.regionBlocked) main.push(entry.id)

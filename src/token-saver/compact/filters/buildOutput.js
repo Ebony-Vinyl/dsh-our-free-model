@@ -36,7 +36,7 @@
  */
 
 /** Footer and summary rows: the build's own conclusion, kept verbatim. */
-const SUMMARY_ROW = /^(?:(?:added|removed|changed|audited|installed)\s+\d+\s+package|Finished\s+|BUILD SUCCESS|\d+\s+(?:vulnerabilities|packages?|warnings?|errors?)|Successfully (?:installed|built)|To address .* issues|Run `npm (?:audit|fund)`)|packages are looking for funding/i
+const SUMMARY_ROW = /^(?:(?:added|removed|changed|audited|installed)\s+\d+\s+package|Finished\s+|BUILD SUCCESS|(?:found\s+)?\d+\s+(?:vulnerabilities|packages?|warnings?|errors?)|Successfully (?:installed|built)|To address .* issues|Run `npm (?:audit|fund)`)|packages are looking for funding/i
 
 /** A hard failure row, in any of the toolchains this lane sees. */
 const ERROR_ROW = /^(?:npm (?:ERR!|error)|yarn error|\[ERROR\]|BUILD FAILED)/i
@@ -54,7 +54,7 @@ const DIAGNOSTIC_START = /^error(?:\[|:)/i
 const WARNING_DIAGNOSTIC_START = /^warning(?:\[|:)/i
 
 /** A continuation row of an open diagnostic: an arrow, a gutter or a marker line. */
-const DIAGNOSTIC_CONTINUATION = /^\s*(?:-->|\||\d+\s*\||=)/
+const DIAGNOSTIC_CONTINUATION = /^\s*(?:-->|\||\d+\s*\||=|found\b)/
 
 /** A unit of compilation. */
 const COMPILING_ROW = /^Compiling\s+\S+/i
@@ -110,6 +110,8 @@ export function buildOutput(input) {
         downloaded += 1
       } else if (SUMMARY_ROW.test(text)) {
         summaries.push(row)
+      } else if (text !== '') {
+        return input
       }
     }
 

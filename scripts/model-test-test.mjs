@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { measureModelTest, runModelTest, modelAvailability, MODEL_TEST_TIMEOUT_MS } from '../src/model-test.js'
+import { measureModelTest, runModelTest, modelAvailability, readPerf, MODEL_TEST_TIMEOUT_MS } from '../src/model-test.js'
 import { createRuntimeStores, createModelRuntime, computeMembership } from '../src/core/runtime.js'
 import { createApiRoutes } from '../index.js'
 import { CODE } from '../src/http.js'
@@ -199,4 +199,17 @@ test('the transport state is distinct from an upstream model verdict', () => {
   assert.deepEqual(modelAvailability('m', region, false, { bunAvailable: false }),
     { availabilitySource: 'manual', availability: 'region-blocked', detail: 'HTTP 403 RegionError', probedAt: 2,
       ttftMs: undefined, latencyMs: undefined })
+})
+
+test('readPerf keeps a __proto__ model id as its own map entry', async () => {
+  const fetchImpl = async () => ({ ok: true, text: async () => JSON.stringify({ data: { models: [
+    { model_name: '__proto__', success_rate: 95, avg_latency_ms: 100 },
+    { model_name: 'normal-model', success_rate: 50 },
+  ] } }) })
+  const { models } = await readPerf({ root: 'http://metrics.invalid', fetch: fetchImpl })
+  assert.deepEqual(Object.keys(models).sort(), ['__proto__', 'normal-model'])
+  assert.equal(Object.hasOwn(models, '__proto__'), true)
+  assert.equal(models['__proto__'].rate, 95)
+  assert.equal(models['normal-model'].rate, 50)
+  assert.equal(Object.getPrototypeOf(models), null)
 })

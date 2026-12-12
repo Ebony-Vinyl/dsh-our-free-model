@@ -1,6 +1,6 @@
-import { Coffee, Activity, BarChart3, BookOpen, Boxes, Cable, ChevronRight, Globe, Handshake, Image, LayoutDashboard, LogOut, MessageSquareWarning, Moon, Network, Palette, PanelsTopLeft, Puzzle, Route, RotateCw, Settings2, ShieldCheck, Sparkles, Sun, Terminal, Monitor, LibraryBig, Wrench, Waves } from 'lucide-react'
+import { Coffee, Activity, BarChart3, BookOpen, Boxes, Cable, ChevronRight, Globe, Handshake, Image, LayoutDashboard, LogOut, MessageSquareWarning, Moon, Network, Palette, PanelsTopLeft, Puzzle, Route, RotateCw, Settings2, ShieldCheck, Sparkles, Sun, Terminal, Monitor, LibraryBig, Wrench, Waves, Server } from 'lucide-react'
 import { useEffect, useState, useRef } from 'react'
-import type { ComponentType } from 'react'
+import type { ComponentType, KeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
 import brandMark from '../../../../icon.svg?inline'
 import { t, getLocale as locale, switchLocale } from '../i18n.mjs'
@@ -9,15 +9,16 @@ import { useMotionSetting } from '../motion/hooks'
 import { useMotionField } from '../motion/field'
 import type { Host, Page, PluginPage, Summary } from '../types'
 import { hasDesktopBridge } from '../desktop-update'
+import { preloadPage } from '../runtime/pages'
 
 type NavIcon = ComponentType<{ size?: number | string; strokeWidth?: number | string; className?: string }>
 interface NavItem { id: Page; name: string; icon: NavIcon }
 interface NavGroup { label: string; items: NavItem[] }
 
-// The replacement gateway has no feedback collector and the old host is being
-// retired. Keep the page implementation for a future self-hosted collector,
-// but do not advertise an entry that can only answer 503.
-export const FEEDBACK_ENABLED = false
+// The collector runs on the replacement gateway host and its certificate is
+// pinned by the server half, so the entry can be advertised again. Keep the
+// switch: a build without a reachable collector can hide the entry.
+export const FEEDBACK_ENABLED = true
 const FEEDBACK_NAV: NavItem[] = FEEDBACK_ENABLED
   ? [{ id: 'feedback', name: '反馈与许愿', icon: MessageSquareWarning }]
   : []
@@ -26,12 +27,14 @@ const CORE_NAVIGATION: NavGroup[] = [
   { label: t('nav.workspace'), items: [
     { id: 'overview', name: t('nav.overview'), icon: LayoutDashboard },
     { id: 'workspace', name: t('nav.workbench'), icon: PanelsTopLeft },
+    { id: 'local-hub', name: t('lh.nav.title'), icon: Waves },
     { id: 'agents', name: t('nav.agents'), icon: Monitor },
     { id: 'models', name: t('nav.models'), icon: Boxes },
     { id: 'usage', name: t('nav.usage'), icon: Activity },
     { id: 'library', name: t('nav.library'), icon: LibraryBig },
   ] },
   { label: t('nav.groupChannels'), items: [
+    { id: 'native', name: locale() === 'en' ? 'Native accounts' : '原生账户', icon: ShieldCheck },
     { id: 'providers', name: t('nav.providers'), icon: PanelsTopLeft },
     { id: 'routing', name: t('nav.routing'), icon: Route },
     { id: 'channels', name: t('nav.channels'), icon: Network },
@@ -80,6 +83,15 @@ export const pageIcon = (name: string): NavIcon => PAGE_ICONS[name] ?? Puzzle
  * 漂移的唯一办法。
  */
 export const navigationPages: Page[] = CORE_NAVIGATION.flatMap(group => group.items.map(item => item.id))
+
+export function filterPluginPages(pages: PluginPage[]): PluginPage[] {
+  const reserved = new Set(navigationPages)
+  return pages.filter(page => {
+    if (reserved.has(page.id)) return false
+    reserved.add(page.id)
+    return true
+  })
+}
 
 export function pageIdsFor(pluginPages: PluginPage[] = []): Page[] {
   return [...navigationPages, ...pluginPages.map(page => page.id)]
@@ -166,6 +178,18 @@ export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [] }:
   // 用 rect 差值而不是 offsetLeft —— 后者相对最近的定位祖先，
   // 在条带布局下会算错。scrollTo 只作用于这个容器，不会顶走页面。
   const navRef = useRef<HTMLElement | null>(null)
+  const [roving, setRoving] = useState(page)
+  useEffect(() => setRoving(page), [page])
+  const moveFocus = (event: KeyboardEvent<HTMLElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+    const buttons = Array.from(navRef.current?.querySelectorAll<HTMLButtonElement>('.console-nav-item') ?? [])
+    const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
+    if (current < 0) return
+    event.preventDefault()
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+      : (current + (event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length
+    buttons[next]?.focus()
+  }
   useEffect(() => {
     const nav = navRef.current
     if (!nav) return
@@ -190,6 +214,8 @@ export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [] }:
     label: t('nav.pluginsGroup'),
     items: pluginPages.map(entry => ({ id: entry.id, name: entry.title, icon: pageIcon(entry.icon) })),
   }]
+  const shownPages = groups.flatMap(group => group.items).filter(item => item.id !== 'updates' || hasDesktopBridge())
+  const focusPage = shownPages.some(item => item.id === roving) ? roving : shownPages[0]?.id
   return <>
     <a className="console-brand" href="/" aria-label={t('nav.home')}>
       <img className="console-mark" src={brandMark} alt="" width={32} height={34} />
@@ -198,10 +224,11 @@ export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [] }:
     <div className="workspace-switch"><span className="workspace-avatar"><ShieldCheck size={15} /></span>
       <span>{t('nav.personalWorkspace')}<small>{t('nav.standaloneService')}</small></span><Badge>{t('nav.localBadge')}</Badge>
     </div>
-    <nav className="console-nav" aria-label={t('nav.management')} ref={navRef}>{groups.map(group => <div className="nav-group" key={group.label}>
+    <nav className="console-nav" aria-label={t('nav.management')} ref={navRef} onKeyDown={moveFocus}>{groups.map(group => <div className="nav-group" key={group.label}>
       <span className="nav-group-label">{group.label}</span>
       {group.items.filter(item => item.id !== 'updates' || hasDesktopBridge()).map(item => <button key={item.id} id={item.id === 'sponsor' ? 'ofm-sponsor-menu-desktop' : undefined} className={`console-nav-item ${item.id === 'sponsor' ? 'ofm-sponsor-nav' : ''} ${page === item.id ? 'selected' : ''}`}
-        aria-current={page === item.id ? 'page' : undefined} onClick={() => host.navigate(item.id)}>
+        type="button" tabIndex={focusPage === item.id ? 0 : -1} aria-current={page === item.id ? 'page' : undefined}
+        onFocus={() => { setRoving(item.id); preloadPage(item.id) }} onPointerEnter={() => preloadPage(item.id)} onClick={() => host.navigate(item.id)}>
         <span className="console-nav-indicator" aria-hidden="true" />
         <item.icon size={16} strokeWidth={1.7} /><span>{item.name}</span>
         {item.id === 'models' && <span className="count-badge">{summary?.catalog.length ?? '—'}</span>}

@@ -16,3 +16,5 @@
 *.wasm binary
 *.exe binary
 *.part binary
+
+*.gz binary

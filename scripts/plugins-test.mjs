@@ -18,6 +18,7 @@ import path from 'node:path'
 
 const root = new URL('..', import.meta.url)
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-plugins-'))
+const directoryLinkType = process.platform === 'win32' ? 'junction' : 'dir'
 let checks = 0
 const check = (name, actual, expected) => {
   checks += 1
@@ -389,7 +390,12 @@ console.log('\n=== 7. hostile pages are refused before they are written ===')
 console.log('\n=== 8. a local developer package installs with a warning ===')
 {
   const localDir = path.join(dataDir, 'local-package')
-  fs.mkdirSync(path.join(localDir, 'ui'), { recursive: true })
+  const contentDir = path.join(localDir, 'page-source')
+  const alternateCaseDir = path.join(dataDir, 'LOCAL-PACKAGE', 'page-source')
+  const localAlias = path.join(dataDir, 'local-package-link')
+  fs.mkdirSync(contentDir, { recursive: true })
+  fs.symlinkSync(fs.existsSync(alternateCaseDir) ? alternateCaseDir : contentDir, path.join(localDir, 'ui'), directoryLinkType)
+  fs.symlinkSync(localDir, localAlias, directoryLinkType)
   const localManifest = {
     schemaVersion: 2,
     id: 'fixture-local',
@@ -402,13 +408,64 @@ console.log('\n=== 8. a local developer package installs with a warning ===')
     contributes: { pages: [{ id: 'local', title: 'Local Page', entry: 'ui/index.html', group: '工具', order: 60, icon: 'tool' }] },
   }
   fs.writeFileSync(path.join(localDir, 'ofm-plugin.json'), JSON.stringify(localManifest))
-  fs.writeFileSync(path.join(localDir, 'ui', 'index.html'), '<!doctype html><html><head><meta charset="utf-8"></head><body>local</body></html>')
+  const contentFile = path.join(contentDir, 'index.html')
+  fs.writeFileSync(contentFile, '<!doctype html><html><head><meta charset="utf-8"></head><body>local</body></html>')
   checkTrue('an unacknowledged local install is refused', await extensions.installLocal({ path: localDir }).then(() => false, error => /acknowledgement/.test(error.message)))
-  const record = await extensions.installLocal({ path: localDir, acknowledgeUnsigned: true })
-  check('the local package is marked unverified', [record.id, record.source, record.verified, record.state], ['fixture-local', 'local', false, 'ready'])
+
+  const contentStat = fs.statSync(contentFile, { bigint: true })
+  const fstatSync = fs.fstatSync
+  fs.fstatSync = (fd, options) => {
+    const stat = fstatSync(fd, options)
+    if (stat.dev === contentStat.dev && stat.ino === contentStat.ino) stat.ino += 1n
+    return stat
+  }
+  try {
+    checkTrue('an opened file with a different identity is refused', await extensions.installLocal({ path: localAlias, acknowledgeUnsigned: true })
+      .then(() => false, error => /changed while being opened/.test(error.message)))
+  } finally {
+    fs.fstatSync = fstatSync
+  }
+
+  const record = await extensions.installLocal({ path: localAlias, acknowledgeUnsigned: true })
+  check('a local package through directory links installs as unverified', [record.id, record.source, record.verified, record.state], ['fixture-local', 'local', false, 'ready'])
   checkTrue('the local page is offered', extensions.pages().some(page => page.id === 'plugin:fixture-local:local'))
   await extensions.uninstall('fixture-local')
   checkTrue('the local package uninstalls cleanly', extensions.pages().every(page => page.id !== 'plugin:fixture-local:local'))
+}
+
+console.log('\n=== 8.5 local package reads stay inside the source directory ===')
+{
+  const outside = path.join(dataDir, 'local-symlink-package-outside')
+  const localDir = path.join(dataDir, 'local-symlink-package')
+  fs.mkdirSync(outside, { recursive: true })
+  fs.mkdirSync(localDir, { recursive: true })
+  fs.writeFileSync(path.join(outside, 'secret.html'), '<!doctype html><html><body>outside</body></html>')
+  fs.symlinkSync(outside, path.join(localDir, 'ui'), directoryLinkType)
+  const manifest = {
+    schemaVersion: 2,
+    id: 'fixture-local-symlink',
+    version: '1.0.0',
+    kind: 'page',
+    apiVersion: '^2',
+    name: 'Symlink Escape',
+    permissions: { network: [], secrets: [], storage: false },
+    files: ['ui/secret.html'],
+    contributes: { pages: [{ id: 'escape', title: 'Escape', entry: 'ui/secret.html', group: '工具', order: 61, icon: 'tool' }] },
+  }
+  fs.writeFileSync(path.join(localDir, 'ofm-plugin.json'), JSON.stringify(manifest))
+  checkTrue('a symlinked ancestor is refused', await extensions.installLocal({ path: localDir, acknowledgeUnsigned: true })
+    .then(() => false, error => /escapes its directory/.test(error.message)))
+  checkTrue('nothing was installed from outside the package', extensions.listInstalled().every(row => row.id !== 'fixture-local-symlink'))
+  check('no package files were written on rejection', fs.existsSync(path.join(dataDir, 'extensions', 'packages', 'fixture-local-symlink')), false)
+
+  if (process.platform !== 'win32') {
+    const manifestPath = path.join(localDir, 'ofm-plugin.json')
+    const externalManifest = path.join(outside, 'ofm-plugin.json')
+    fs.renameSync(manifestPath, externalManifest)
+    fs.symlinkSync(externalManifest, manifestPath, 'file')
+    checkTrue('a linked manifest is refused', await extensions.installLocal({ path: localDir, acknowledgeUnsigned: true })
+      .then(() => false, error => /ofm-plugin\.json/.test(error.message)))
+  }
 }
 
 console.log('\n=== 9. uninstall removes the page and the channel together ===')

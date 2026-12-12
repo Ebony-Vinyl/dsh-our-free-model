@@ -41,6 +41,21 @@
   color: var(--fg-2);
   white-space: nowrap;
 }
+.plugin-source small { margin-left: 6px; color: var(--fg-3); font-family: inherit; }
+.plugin-source.stale { border-style: dashed; color: var(--warn); }
+.plugin-load-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--err-line);
+  border-radius: var(--r-md);
+  background: var(--err-soft);
+  color: var(--err);
+  font-size: 11.5px;
+}
+.plugin-load-error > span { flex: 1; overflow-wrap: anywhere; }
 
 /* ── 工具条 ───────────────────────────────────────────────────────────────── */
 .plugins-toolbar {
@@ -141,6 +156,32 @@
   gap: 12px;
   align-items: start;
 }
+.plugin-grid-virtual { display: block; }
+.plugin-grid-size, .lib-list-size { position: relative; width: 100%; }
+.plugin-grid-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  display: grid;
+  align-items: start;
+  gap: 12px;
+  padding-bottom: 12px;
+}
+.plugin-grid:not(.plugin-grid-virtual) > .plugin-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 300px;
+}
+.plugin-card:focus-visible, .lib-resource:focus-visible, .lib-profile:focus-visible {
+  outline: 2px solid var(--fg-1);
+  outline-offset: -3px;
+}
+.plugin-stale { color: var(--fg-2); font-size: 11px; }
+.plugin-result-count { color: var(--fg-2); font: 10px var(--mono-font); font-variant-numeric: tabular-nums; }
+.lib-list-virtual { position: relative; overflow-anchor: none; }
+.lib-list-virtual-row { position: absolute; top: 0; left: 0; width: 100%; border-bottom: 1px solid var(--line-1); }
+.lib-list:not(.lib-list-virtual) > :is(.lib-resource, .lib-profile) { content-visibility: auto; contain-intrinsic-size: auto 90px; }
+.lib-row-error { margin: 0; padding: 0 18px 12px; overflow-wrap: anywhere; }
 
 .plugin-card {
   position: relative;
@@ -154,8 +195,6 @@
   background: var(--bg-1);
   box-shadow: var(--shadow-sm);
   overflow: hidden;
-  animation: m-rise var(--dur-base) var(--ease-out-expo) both;
-  animation-delay: calc(var(--i, 0) * 32ms);
   transition:
     box-shadow var(--dur-base) var(--ease-out-expo),
     transform var(--dur-base) var(--ease-spring),
@@ -228,10 +267,17 @@
   font-size: 10px;
   color: var(--fg-2);
 }
+.plugin-provenance.warning { border-color: var(--warn-line); background: var(--warn-soft); color: var(--warn); }
 .plugin-meta-btn,
 .plugin-tag { cursor: pointer; transition: color var(--dur-fast) ease, border-color var(--dur-fast) ease; }
 .plugin-meta-btn:hover,
 .plugin-tag:hover { color: var(--fg-0); border-color: var(--line-2); }
+.plugin-market-stats { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 7px 9px; border: 1px solid var(--line-1); border-radius: var(--r-sm); background: var(--bg-2); }
+.plugin-market-counts { font-size: 10px; line-height: 1.5; color: var(--fg-2); }
+.plugin-market-counts.unknown { color: var(--fg-3); }
+.plugin-like { flex: none; min-height: 28px; padding: 3px 8px; }
+.plugin-market-sort { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: var(--fg-2); font-size: 11px; }
+.plugin-market-sort select { min-height: 30px; padding: 3px 8px; border: 1px solid var(--line-1); border-radius: var(--r-sm); background: var(--bg-1); color: var(--fg-1); font: inherit; }
 .plugin-badge.warning { border-color: var(--warn-line); background: var(--warn-soft); color: var(--warn); }
 .plugin-error {
   display: flex;
@@ -320,10 +366,7 @@
   display: block;
   height: 12px;
   border-radius: var(--r-xs);
-  background: linear-gradient(100deg, var(--bg-3) 40%, var(--bg-4) 50%, var(--bg-3) 60%);
-  background-size: 200% 100%;
-  animation: m-shimmer 1.3s linear infinite;
-  animation-delay: calc(var(--i, 0) * 90ms);
+  background: var(--bg-3);
 }
 .plugin-skel i:first-child { width: 34px; height: 34px; border-radius: var(--r-sm); }
 
@@ -415,9 +458,7 @@
   display: grid;
   place-items: center;
   padding: 22px;
-  background: rgb(0 0 0 / 46%);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: rgb(0 0 0 / 62%);
   animation: m-fade var(--dur-base) ease both;
 }
 .plugin-modal {
@@ -501,6 +542,14 @@
 }
 .plugin-link:hover { border-color: var(--line-3); color: var(--fg-0); }
 
+/* 签名版本历史：当前、固定与不兼容状态在同一行披露。 */
+.plugin-version-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; max-height: 230px; overflow: auto; list-style: none; }
+.plugin-version-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 9px; border: 1px solid var(--line-1); border-radius: var(--r-sm); background: var(--bg-2); font-size: 11px; }
+.plugin-version-list strong { font-family: var(--mono-font); color: var(--fg-0); }
+.plugin-version-list span { color: var(--fg-2); overflow-wrap: anywhere; }
+.plugin-version-list small { margin-left: auto; color: var(--fg-3); }
+.plugin-modal .plugin-error { overflow-wrap: anywhere; }
+
 /* 更新内容：newest-first 发布说明 */
 .plugin-changelog {
   display: flex;
@@ -550,6 +599,9 @@
 .plugin-import:active { transform: translateY(1px); }
 
 /* ── 响应式 ───────────────────────────────────────────────────────────────── */
+.plugin-market-connection { display: grid; gap: 5px; margin: 12px 0 18px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--bg-1); font-size: 12px; line-height: 1.6; }
+.plugin-market-connection span { color: var(--fg-1); overflow-wrap: anywhere; }
+.plugin-market-connection[data-state="cached"] { border-color: var(--warn-line); }
 @media (max-width: 720px) {
   .plugin-grid { grid-template-columns: minmax(0, 1fr); }
   .plugins-header,

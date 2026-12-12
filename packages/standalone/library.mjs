@@ -103,7 +103,8 @@ function mcpServers(resource) {
 }
 
 function validateResource(value) {
-  fields(value, ['id', 'kind', 'name', 'content', 'enabled'])
+  fields(value, ['id', 'kind', 'name', 'content', 'enabled', 'clientId'])
+  if (value.clientId !== undefined && !Object.hasOwn(FORMATS, value.clientId)) throw error('Invalid resource client')
   identifier(value.id)
   nameOf(value.name)
   if (!['mcp', 'prompt', 'skill', 'agent'].includes(value.kind) || typeof value.enabled !== 'boolean') throw error('Invalid resource')
@@ -141,9 +142,11 @@ function validateState(value) {
   unique(value.profiles, row => row.id)
   unique(value.profiles, row => row.name.toLowerCase())
   unique(value.resources, row => row.id)
-  unique(value.resources, row => `${row.kind}:${row.name.toLowerCase()}`)
-  const servers = value.resources.filter(row => row.kind === 'mcp' && row.enabled).flatMap(mcpServers)
-  unique(servers, ([name]) => name.toLowerCase())
+  unique(value.resources, row => `${row.clientId ?? '*'}:${row.kind}:${row.name.toLowerCase()}`)
+  for (const clientId of Object.keys(FORMATS)) {
+    const servers = value.resources.filter(row => row.kind === 'mcp' && row.enabled && (!row.clientId || row.clientId === clientId)).flatMap(mcpServers)
+    unique(servers, ([name]) => name.toLowerCase())
+  }
   return value
 }
 
@@ -292,6 +295,7 @@ export function createWorkbenchLibrary({ dataDir, workbench }) {
   inspect(root, 'directory')
   const storeFile = path.join(root, 'workbench-library.json')
   let state = validateState(readJSON(storeFile, { version: 1, profiles: [], resources: [] }))
+  const agentPlans = new WeakMap()
 
   function commit(next) {
     validateState(next)
@@ -345,6 +349,7 @@ export function createWorkbenchLibrary({ dataDir, workbench }) {
     fields(input, ['id', 'kind', 'name', 'content', 'enabled'])
     const id = input.id === undefined ? crypto.randomUUID() : identifier(input.id)
     const previous = state.resources.find(row => row.id === id)
+    if (previous?.clientId) throw error('Use the agent binding rollback for scoped resources', 409)
     if (input.id !== undefined && !previous) throw error('Resource not found', 404)
     const resource = validateResource({ ...input, id })
     const resources = previous ? state.resources.map(row => row.id === id ? resource : row) : [...state.resources, resource]
@@ -354,11 +359,12 @@ export function createWorkbenchLibrary({ dataDir, workbench }) {
   function removeResource(input) {
     fields(input, ['id'])
     const id = identifier(input.id)
+    if (state.resources.find(row => row.id === id)?.clientId) throw error('Use the agent binding rollback for scoped resources', 409)
     if (!state.resources.some(row => row.id === id)) throw error('Resource not found', 404)
     commit({ ...state, resources: state.resources.filter(row => row.id !== id) })
     return { ok: true }
   }
-  function materialize(input) {
+  function materialize(input, { renderState = state, extraChanges = [] } = {}) {
     fields(input, ['clientId', 'profileDir'])
     const { clientId } = input
     if (typeof clientId !== 'string' || !Object.hasOwn(FORMATS, clientId)) throw error('Client does not support library resources')
@@ -371,7 +377,7 @@ export function createWorkbenchLibrary({ dataDir, workbench }) {
     const previous = validateManifest(readJSON(target(MANIFEST), {
       version: 1, clientId, files: {}, mcp: {}, configCreated: false, hadMcpServers: false, contextBlock: '', contextCreated: false,
     }), clientId, format)
-    const enabled = state.resources.filter(row => row.enabled)
+    const enabled = renderState.resources.filter(row => row.enabled && (!row.clientId || row.clientId === clientId))
     const servers = enabled.filter(row => row.kind === 'mcp').flatMap(mcpServers)
     const desired = new Map()
     let fragment = ''
@@ -394,6 +400,7 @@ export function createWorkbenchLibrary({ dataDir, workbench }) {
       const file = target(relative)
       const current = read(file)
       const owned = current !== null && digest(current) === previous.files[relative]
+      if (renderState !== state && current !== null && previous.files[relative] && !owned) throw error('A resource would overwrite an unrelated or modified file', 409)
       if (desired.has(relative)) {
         if (current !== null && !owned) throw error('A resource would overwrite an unrelated or modified file', 409)
         changes.push([file, desired.get(relative)])
@@ -458,12 +465,58 @@ export function createWorkbenchLibrary({ dataDir, workbench }) {
       mcp, configCreated, hadMcpServers, contextBlock, contextCreated,
     }
     changes.push([target(MANIFEST), json(manifest)])
-    transact(changes)
+    transact([...changes, ...extraChanges])
     return {
       ok: true, clientId, profileDir: directory,
       files: [...desired.keys(), ...(contextBlock ? [format.context] : []), ...(Object.keys(mcp).length ? [format.config] : [])].map(target),
       skillPaths, ...(format.codex ? { codexConfigFragment: fragment, codexFragmentPath: fragment ? target(FRAGMENT) : null } : {}),
     }
   }
-  return { list, saveProfile, applyProfile, removeProfile, saveResource, removeResource, materialize }
+  function selectedClient(clientId) {
+    const client = Object.hasOwn(FORMATS, clientId) && workbench.clients().find(row => row.id === clientId)
+    if (!client) throw error('Client does not support library resources', 409)
+    if (client.running || client.launching) throw error('Stop the selected client before changing agent resources', 409)
+    return client
+  }
+  function planAgentResources({ clientId, resources }) {
+    selectedClient(clientId)
+    if (!Array.isArray(resources) || !resources.length || resources.length > 3) throw error('Invalid agent resources')
+    const rows = resources.map(row => {
+      fields(row, ['kind', 'name', 'content'])
+      if (!['ofm-mouth', 'ofm-eyes', 'ofm-mouth-eyes-instructions'].includes(row.name) || !['mcp', 'prompt'].includes(row.kind)) throw error('Invalid agent resource')
+      const previous = state.resources.find(item => item.clientId === clientId && item.name === row.name && item.kind === row.kind && item.content === row.content)
+      return validateResource({ ...clone(row), id: previous?.id ?? crypto.randomUUID(), enabled: true, clientId })
+    })
+    const next = validateState({ ...state, resources: [...state.resources.filter(row => row.clientId !== clientId), ...rows] })
+    const plan = Object.freeze({ id: crypto.randomUUID() })
+    agentPlans.set(plan, { clientId, next, rows, disk: read(storeFile), baseline: json(state), createdAt: Date.now() })
+    return plan
+  }
+  function applyAgentResources({ clientId, plan, signal }) {
+    selectedClient(clientId); signal?.throwIfAborted()
+    const record = agentPlans.get(plan)
+    if (!record || record.clientId !== clientId || Date.now() - record.createdAt > 600000 || record.disk !== read(storeFile) || record.baseline !== json(state)) throw error('Agent resource plan changed; preview again', 409)
+    const contents = json(record.next)
+    if (Buffer.byteLength(contents) > MAX_STORE) throw error('Library storage limit exceeded', 413)
+    materialize({ clientId }, { renderState: record.next, extraChanges: [[storeFile, contents]] })
+    state = record.next; agentPlans.delete(plan)
+    return { resourceIds: record.rows.map(row => row.id) }
+  }
+  function rollbackAgentResources({ clientId, resourceIds }) {
+    selectedClient(clientId)
+    if (!Array.isArray(resourceIds) || !resourceIds.length || resourceIds.length > 3 || new Set(resourceIds).size !== resourceIds.length) throw error('Invalid agent resource receipt')
+    resourceIds.forEach(identifier)
+    for (const id of resourceIds) {
+      const row = state.resources.find(row => row.id === id)
+      if (row && row.clientId !== clientId) throw error('Resource belongs to another client', 409)
+    }
+    const disk = readJSON(storeFile, { version: 1, profiles: [], resources: [] })
+    if (json(disk) !== json(state)) throw error('Library state changed; reload before rollback', 409)
+    const next = validateState({ ...state, resources: state.resources.filter(row => !resourceIds.includes(row.id)) })
+    materialize({ clientId }, { renderState: next, extraChanges: [[storeFile, json(next)]] })
+    state = next
+    return { rolledBack: true }
+  }
+  return { list, saveProfile, applyProfile, removeProfile, saveResource, removeResource, materialize,
+    planAgentResources, applyAgentResources, rollbackAgentResources }
 }

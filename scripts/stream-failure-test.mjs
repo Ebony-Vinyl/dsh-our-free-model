@@ -24,7 +24,7 @@ await test('classified stream failures survive every local forwarding protocol',
   process.env.OUR_FREE_MODEL_BASE = base
   process.env.OUR_FREE_MODEL_KILO_BASE = base
   const { readSse, postStreamed, classifyFailure } = await import('../src/http.js')
-  const { postSealedStreamed } = await import('../src/eac.js')
+  const { postSealedStreamed, resolveTurnTimeoutMs, DEFAULT_TURN_TIMEOUT_MS, MIN_TURN_TIMEOUT_MS } = await import('../src/eac.js')
   const { postKiloStreamed } = await import('../src/kilo.js')
   const { postAggregateStreamed } = await import('../src/aggregate.js')
   const { foldForwardOutcome } = await import('../src/core/completion.js')
@@ -90,6 +90,20 @@ await test('classified stream failures survive every local forwarding protocol',
       assert.equal(classifyFailure(500, { error: { type, message: 'fixture refusal' } }).code, 'SERVER', `500 ${type} keeps its retryable reading`)
     }
   })
+  await t.test('TRAE embedded 4xx and body-size errors stay outside server retries (#1055)', () => {
+    for (const status of [undefined, null, 200]) {
+      for (const message of ['Error code: 413', 'EntryTooBig', 'Request Entity Too Large', 'Payload Too Large']) {
+        const error = classifyFailure(status, { error: { code: 3003, message } })
+        assert.equal(error.code, 'CLIENT_ERROR')
+        assert.equal(error.status, 413)
+      }
+      assert.equal(classifyFailure(status, { code: 3003, message: 'Error code: 422 invalid body' }).code, 'CLIENT_ERROR')
+      for (const message of ['Error code: 503', 'Error code: 408', 'code=3003 temporary failure']) {
+        assert.equal(classifyFailure(status, { message }).code, 'SERVER')
+      }
+    }
+    assert.equal(classifyFailure(503, { message: 'EntryTooBig' }).code, 'SERVER')
+  })
   await t.test('fragmented UTF-8, BOM, CRLF and multiline data retain complete payloads', async () => {
     const frames = []
     const payload = '\uFEFF: heartbeat\r\n\r\ndata: {"text":\r\ndata: "你好"}\r\n\r\ndata: [DONE]\r\n\r\n'
@@ -114,6 +128,49 @@ await test('classified stream failures survive every local forwarding protocol',
     const source = new ReadableStream({ cancel() { cancelled = true } })
     await assert.rejects(() => readSse(source, () => {}, undefined, 25), error => error.code === 'TIMEOUT')
     assert.equal(cancelled, true)
+  })
+  // Issue #433: the lane's only bound used to be a bare 300s constant. It is now
+  // configurable, and what the user reads must be the deadline that actually
+  // applied -- not the constant.
+  await t.test('the turn deadline resolver honours an override and refuses a disabling one', () => {
+    assert.equal(resolveTurnTimeoutMs(undefined), DEFAULT_TURN_TIMEOUT_MS)
+    assert.equal(resolveTurnTimeoutMs(''), DEFAULT_TURN_TIMEOUT_MS)
+    assert.equal(resolveTurnTimeoutMs('45000'), 45000)
+    assert.equal(resolveTurnTimeoutMs('45000.9'), 45000)
+    // A zero/negative/non-finite value must not disable the only bound.
+    for (const bad of ['0', '-5', 'soon', 'Infinity', 'NaN']) {
+      assert.equal(resolveTurnTimeoutMs(bad), DEFAULT_TURN_TIMEOUT_MS, `${bad} falls back`)
+    }
+    // A positive but absurdly small value is clamped, not honoured literally.
+    assert.equal(resolveTurnTimeoutMs('1'), MIN_TURN_TIMEOUT_MS)
+  })
+  await t.test('the EAC turn reports the deadline it actually applied, not the constant', async () => {
+    const server = http.createServer((req, res) => {
+      req.resume()
+      // Accept the request, send headers, then hold the stream open forever.
+      req.on('end', () => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': keepalive\n\n') })
+    })
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const base = `http://127.0.0.1:${server.address().port}`
+      const started = Date.now()
+      const failure = await postSealedStreamed({
+        credential: { mode: 'direct', base, apiKey: 'fixture' },
+        body: { model: 'fixture', messages: [{ role: 'user', content: 'OK' }], stream: true },
+        onData: () => {},
+        timeoutMs: 1500,
+      }).then(() => undefined, error => error)
+      const elapsed = Date.now() - started
+      assert.equal(failure?.code, 'TIMEOUT')
+      // The message must name the applied deadline (2s once rounded from 1500ms),
+      // not the 300s constant -- this is the part that failed before the fix.
+      assert.match(failure.message, /no progress for 2s/)
+      assert.doesNotMatch(failure.message, /no progress for 300s/)
+      assert.ok(elapsed < 5000, `bounded by the override, took ${elapsed}ms`)
+    } finally {
+      server.closeAllConnections()
+      await new Promise(resolve => server.close(resolve))
+    }
   })
   await t.test('caller abort is preserved while the next read is pending', async () => {
     let start
