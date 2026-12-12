@@ -1,6 +1,6 @@
     function useControlAction(action, disabled) {
       const pending = useRef(false)
-      const mounted = useRef(false)
+      const mounted = useRef(true)
       const [busy, setBusy] = useState(false)
       useEffect(() => {
         mounted.current = true
