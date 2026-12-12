@@ -128,6 +128,24 @@ await checkAsync('the responses wire projects text items and writes them back', 
   await proxy.close()
 })
 
+await checkAsync('responses items carrying image or refusal blocks keep their structure', async () => {
+  const proxy = await serveProxy(honest)
+  const image = { type: 'input_image', image_url: 'https://example.test/cat.png' }
+  const refusal = { type: 'refusal', refusal: 'no' }
+  const payload = { input: [
+    { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'look' }, image] },
+    { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'answer' }, refusal] },
+    { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'plain' }] },
+  ] }
+  const stats = await compressWithHeadroom(payload, { wire: 'responses', enabled: true, url: proxy.base, model: 'm' })
+  assert.ok(stats)
+  assert.deepEqual(payload.input[0].content[1], image, 'the image survives')
+  assert.deepEqual(payload.input[1].content[1], refusal, 'the refusal survives')
+  assert.equal(payload.input[0].content[0].text, 'look', 'a counted-only item is not rewritten either')
+  assert.equal(payload.input[2].content[0].text, 'plain [compressed]', 'a pure text item still takes the compressed text')
+  await proxy.close()
+})
+
 await checkAsync('a responses payload with tool or reasoning items is skipped whole', async () => {
   const proxy = await serveProxy(honest)
   const payload = { input: [
