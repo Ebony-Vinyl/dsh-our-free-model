@@ -236,6 +236,7 @@ export const DICT = {
     'ui.loading': '加载中',
     'ui.connecting': '正在连接本地服务…',
     'ui.loadingChannels': '正在加载渠道管理…',
+    'ui.channelFailed': '渠道管理暂时无法显示，请重试。',
     'ui.loadingPage': '正在加载页面…',
     // —— 登录页 / 全局 ——
     'login.heading': '连接你的本地服务',
@@ -1570,6 +1571,7 @@ export const DICT = {
     'ui.loading': 'Loading',
     'ui.connecting': 'Connecting to the local service…',
     'ui.loadingChannels': 'Loading channel management…',
+    'ui.channelFailed': 'Channel management could not be displayed. Please retry.',
     'ui.loadingPage': 'Loading page…',
     'login.heading': 'Connect your local service',
     'login.intro': 'Use the one-time link printed at startup, or enter the login token stored on this machine.',

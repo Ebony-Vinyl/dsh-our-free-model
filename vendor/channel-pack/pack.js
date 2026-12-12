@@ -37522,7 +37522,7 @@ async function* consumeOpenAiSse(response, options, config) {
       }
       if (result.done) break;
       const decoded = decoder.decode(result.value, { stream: true });
-      if (!sawDataFrame && config.isQuotaError !== void 0 && rawJson.length < 65536) {
+      if (!sawDataFrame && (config.isQuotaError !== void 0 || config.throwIfError !== void 0) && rawJson.length < 65536) {
         rawJson = (rawJson + decoded).slice(0, 65536);
       }
       if (rawSnippet.length < RAW_SNIPPET_LIMIT) {
@@ -37546,6 +37546,7 @@ async function* consumeOpenAiSse(response, options, config) {
         } catch {
           continue;
         }
+        config.throwIfError?.(data);
         throwIfModelQueued(data);
         if (config.onFrame !== void 0) {
           try {
@@ -37789,6 +37790,7 @@ async function* consumeOpenAiSse(response, options, config) {
       data = JSON.parse(rawJson);
     } catch {
     }
+    config.throwIfError?.(data);
     throwIfModelQueued(data);
     if (typeof data === "object" && data !== null && !Array.isArray(data) && config.isQuotaError?.(data)) {
       throw new LlmError6(`${label}: ${errorDetail2(rawJson)}`, "QUOTA_EXCEEDED");
@@ -38770,22 +38772,27 @@ function traeSOLOHeaders(credential, product, stream, machineIdGeneration = 0) {
     "X-Device-Brand": product.deviceBrand,
     "Request-Traffic-Type": "prod"
   };
-  if (credential.machine_id.length > 0) {
-    headers["X-Machine-Id"] = deriveRotatingMachineId(credential.machine_id, machineIdGeneration);
-  }
-  const chatDeviceId = traeChatDeviceId(credential);
-  if (chatDeviceId.length > 0) {
-    headers["X-Device-Id"] = chatDeviceId;
-  }
+  headers["X-Machine-Id"] = deriveRotatingMachineId(traeChatMachineId(credential), machineIdGeneration);
+  headers["X-Device-Id"] = traeChatDeviceId(credential);
   return headers;
 }
-var TRAE_CHAT_DEVICE_ID_PATTERN = /^\d{1,15}$/;
+var TRAE_CHAT_DEVICE_ID_PATTERN = /^\d{15}$/;
 function traeChatDeviceId(credential) {
   const raw = typeof credential.device_id === "string" ? credential.device_id.trim() : "";
   if (TRAE_CHAT_DEVICE_ID_PATTERN.test(raw)) return raw;
+  return deriveDeviceId15(traeChatIdentitySeed(credential));
+}
+function traeChatMachineId(credential) {
+  const raw = typeof credential.machine_id === "string" ? credential.machine_id.trim().toLowerCase() : "";
+  if (/^[0-9a-f]{64}$/.test(raw)) return raw;
+  return createHash4("sha256").update(`trae-chat-machine:${traeChatIdentitySeed(credential)}`, "utf8").digest("hex");
+}
+function traeChatIdentitySeed(credential) {
   const uid = typeof credential.uid === "string" ? credential.uid.trim() : "";
-  if (uid.length === 0) return raw;
-  return deriveDeviceId15(uid);
+  if (uid.length > 0) return uid;
+  const machineId = typeof credential.machine_id === "string" ? credential.machine_id.trim() : "";
+  const deviceId = typeof credential.device_id === "string" ? credential.device_id.trim() : "";
+  return JSON.stringify([machineId, deviceId]);
 }
 function traeCheckinHeaders(credential, product, userId) {
   const deviceId = deriveDeviceId15(userId);
@@ -39208,7 +39215,7 @@ function generateDeviceId() {
 }
 function deriveRotatingMachineId(baseMachineId, generation) {
   if (!Number.isFinite(generation) || generation <= 0) return baseMachineId;
-  return createHash4("sha256").update(`${baseMachineId}#machine${Math.floor(generation)}`, "utf8").digest("hex").slice(0, 32);
+  return createHash4("sha256").update(`${baseMachineId}#machine${Math.floor(generation)}`, "utf8").digest("hex");
 }
 var TRAE_DEFAULT_MAX_COMPLETION_TOKENS = 32e3;
 function resolveTraeMaxCompletionTokens() {
@@ -43973,8 +43980,28 @@ var RACCOON = {
   aliyunCaptcha: { sceneId: "1pkmy0x3", prefix: "hk1r5l" },
   fallbackModels: RACCOON_FALLBACK_MODELS
 };
+var RACCOON_ACCOUNT_RESTRICTED_MESSAGE = "raccoon: \u8D26\u53F7\u6682\u65F6\u53D7\u9650\uFF0C\u8BF7\u7B49\u5F85\u4E0A\u6E38\u89E3\u9664\u9650\u5236\u540E\u518D\u8BD5\uFF08200109\uFF09";
+function isRaccoonAccountRestricted(value, depth = 0) {
+  if (depth > 6) return false;
+  if (typeof value === "string") {
+    try {
+      return isRaccoonAccountRestricted(JSON.parse(value), depth + 1);
+    } catch {
+      return false;
+    }
+  }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const payload = value;
+  if (String(payload.code) === "200109") return true;
+  return ["error", "data", "details", "message", "msg"].some((key) => isRaccoonAccountRestricted(payload[key], depth + 1));
+}
 
 // vendor/channel-pack/src/raccoon-adapter.ts
+function throwIfAccountRestricted(payload, status) {
+  if (isRaccoonAccountRestricted(payload)) {
+    throw new LlmError12(RACCOON_ACCOUNT_RESTRICTED_MESSAGE, "ACCOUNT_RESTRICTED", { status });
+  }
+}
 var RATE_LIMIT_DEFAULT_COOLDOWN_MS = 6e4;
 var RATE_LIMIT_MAX_COOLDOWN_MS = 15 * 6e4;
 function rateLimitCooldownFromHeaders(headers) {
@@ -44228,7 +44255,7 @@ var RaccoonAdapter = class extends LlmAdapter6 {
       try {
         let response = await send();
         if (response.status === 401 || response.status === 403) {
-          await response.body?.cancel();
+          throwIfAccountRestricted(await response.text().catch(() => ""), response.status);
           const refreshed = await this.options.refresh(accountId || void 0, "auth") ?? await this.options.resolveCredential(options.model);
           if (refreshed === void 0 || refreshed.access_token.length === 0) {
             throw new LlmError12("raccoon: credential expired and refresh failed", "AUTH", { status: response.status });
@@ -44238,6 +44265,7 @@ var RaccoonAdapter = class extends LlmAdapter6 {
         }
         if (!response.ok) {
           const errorText = await response.text().catch(() => "");
+          throwIfAccountRestricted(errorText, response.status);
           let quota = response.status === 402;
           try {
             quota ||= isQuotaError(JSON.parse(errorText));
@@ -44258,6 +44286,7 @@ var RaccoonAdapter = class extends LlmAdapter6 {
           firstTokenTimeoutMs: resolveFirstTokenTimeoutMs6(),
           chunkTimeoutMs: resolveChunkTimeoutMs6(),
           isQuotaError,
+          throwIfError: (payload) => throwIfAccountRestricted(payload, response.status),
           ...options.maxTokens === void 0 ? {} : { maxTokens: options.maxTokens }
         })) {
           emitted = true;
@@ -47054,6 +47083,9 @@ async function postJson(url, body, fetcher, headers = {}) {
     parsed = await response.json();
   } catch {
     throw new Error(`raccoon: \u54CD\u5E94\u4E0D\u662F JSON\uFF08HTTP ${response.status}\uFF09`);
+  }
+  if (isRaccoonAccountRestricted(parsed)) {
+    throw Object.assign(new Error(RACCOON_ACCOUNT_RESTRICTED_MESSAGE), { code: "ACCOUNT_RESTRICTED", status: response.status });
   }
   return { envelope: parseEnvelope2(parsed, response.status), status: response.status };
 }

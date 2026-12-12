@@ -42,6 +42,12 @@ const FAMILY_ALIASES = new Map([
   ...['tidepool-alpha', 'opencode/tidepool-alpha'].map(name => [name, 'tidepool-alpha']),
   ...['iceman', 'opencode/iceman'].map(name => [name, 'iceman']),
   ...['flint-40b', 'opencode/flint-40b'].map(name => [name, 'flint-40b']),
+  // Issue #149: the same model served by two lanes kept two identities, so
+  // hiding one row left its twin visible. Aliases are full post-`:free` names
+  // (terminalFreeName already stripped the suffix), and every entry must be a
+  // real id -- never a bare name two vendors could share.
+  ...['nemotron-3-ultra', 'nvidia/nemotron-3-ultra-550b-a55b'].map(name => [name, 'nemotron-3-ultra']),
+  ...['ling-3.1-flash', 'inclusionai/ling-3.1-flash'].map(name => [name, 'ling-3.1-flash']),
 ])
 
 function terminalFreeName(id) {

@@ -108,6 +108,16 @@ export function isQuotaError(value) {
   return /积分不足|余额不足|insufficient[_\s]+(?:points|balance|credits)/i.test(message)
 }
 
+export function isAccountRestricted(value, depth = 0) {
+  if (depth > 6) return false
+  if (typeof value === 'string') {
+    try { return isAccountRestricted(JSON.parse(value), depth + 1) } catch { return false }
+  }
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  if (String(value.code) === '200109') return true
+  return ['error', 'data', 'details', 'message', 'msg'].some(key => isAccountRestricted(value[key], depth + 1))
+}
+
 /**
  * Map a thinking request onto the wire value.
  *
@@ -119,6 +129,7 @@ export function thinkingType(requested) {
 }
 
 export function classifyHttp(status, body) {
+  if (isAccountRestricted(body)) return 'account-restricted'
   if (status === 402) return 'quota-exceeded'
   if (status === 401 || status === 403) return 'auth'
   if (status === 429) return 'soft-rate'
@@ -134,6 +145,7 @@ export function classifyHttp(status, body) {
 
 /** The quota predicate is supplied to the shared consumer, so only the residue is here. */
 export function classifyInBand(message) {
+  if (isAccountRestricted(message)) return 'account-restricted'
   if (/积分不足|余额不足|insufficient[_\s]+(?:points|balance|credits)/i.test(message)) return 'quota-exceeded'
   return 'server'
 }
@@ -148,6 +160,7 @@ export function recordsCooldown(kind) {
 }
 
 export function mapErrorCode(status, body, kind) {
+  if (kind === 'account-restricted') return 'ACCOUNT_RESTRICTED'
   if (kind === 'quota-exceeded') return ACCOUNT_ERROR_CODES.QUOTA_EXCEEDED
   if (kind === 'auth') return ACCOUNT_ERROR_CODES.AUTH
   if (kind === 'soft-rate' || status === 429) return ACCOUNT_ERROR_CODES.RATE_LIMIT
