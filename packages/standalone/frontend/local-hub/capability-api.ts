@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { hubFailure, hubRequest } from './api'
-import type { GuardDecision, GuardPolicy, GuardStage, ResearchJob, ResearchPlan, ResearchReportSummary, RetrievalAnswer, RetrievalDocument, RetrievalSearchHit, ReviewHistoryEntry, ReviewImprovement, ReviewResult, RouterHistoryEntry, RouterPlan, RouterPlanInput, RouterResult, StructuredModel, StructuredPrediction, StructuredValidation, VisionComparison, VisionDescription, VisionExtraction, VisionImage } from './capability-types'
+import type { GuardDecideRequest, GuardDecideResult, GuardDecision, GuardPolicy, GuardStage, ResearchJob, ResearchPlan, ResearchReportSummary, RetrievalAnswer, RetrievalDocument, RetrievalSearchHit, ReviewHistoryEntry, ReviewImprovement, ReviewResult, RouterHistoryEntry, RouterPlan, RouterPlanInput, RouterResult, StructuredModel, StructuredPrediction, StructuredValidation, VisionComparison, VisionDescription, VisionExtraction, VisionImage } from './capability-types'
 
 export const capabilityApi = {
   router: {
@@ -24,6 +24,7 @@ export const capabilityApi = {
     compare: (body: { images: VisionImage[]; question: string }, signal: AbortSignal) => hubRequest<VisionComparison>('/vision/compare', body, signal),
   },
   guard: {
+    decide: (body: GuardDecideRequest, signal: AbortSignal) => hubRequest<GuardDecideResult>('/guard/decide', body, signal, 60000),
     updatePolicy: (id: string, rules: GuardPolicy['rules'], signal: AbortSignal) => hubRequest<{ policy: GuardPolicy }>(`/guard/policies/${encodeURIComponent(id)}`, { rules }, signal, 30000, 'PUT'),
     pipeline: (body: { text: string; stage: GuardStage; policyId?: string; fastScreen?: boolean }, signal: AbortSignal) =>
       hubRequest<GuardDecision>('/guard/pipeline', body, signal, 60000),

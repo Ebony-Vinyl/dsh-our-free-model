@@ -28,6 +28,9 @@ export type GuardDecision = { allowed: boolean; action: GuardAction; categories:
   audit: { at: string; stage: GuardStage; decision: GuardAction } }
 export type GuardAudit = { entries: { at: string; requestId: string; stage: GuardStage; action: GuardAction;
   categories: string[]; policyId: string; model: string }[]; total: number }
+export type GuardDecideRequest = { input: string; options: string[]; threshold?: number; fallback?: string }
+export type GuardDecideResult = { decision: string | null; confidence: number; confidenceKind: 'model-reported';
+  threshold: number; reason: string; fallbackUsed: boolean; model: string }
 export type RetrievalCitation = { chunkId: string; documentId: string; title: string; sourceUri: string | null;
   charStart: number; charEnd: number; pageStart: number | null; pageEnd: number | null }
 export type RetrievalDocument = { id: string; title: string; sourceUri: string | null; metadata: Record<string, unknown>;

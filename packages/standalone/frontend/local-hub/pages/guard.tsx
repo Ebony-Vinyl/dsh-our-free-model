@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { ShieldCheck, ShieldAlert, ShieldQuestion, History, Save, SlidersHorizontal } from 'lucide-react'
+import { ShieldCheck, ShieldAlert, ShieldQuestion, History, Save, SlidersHorizontal, ListChecks } from 'lucide-react'
 import { Badge, Button, Card } from '../../components/ui'
 import { t } from '../../i18n.mjs'
 import { Empty, Field, Heading, Notice, number, ResourceState } from '../components'
 import { capabilityApi, useCapabilityAction } from '../capability-api'
 import { useHubResource } from '../state'
-import type { GuardAudit, GuardDecision, GuardPolicy, GuardStage } from '../capability-types'
+import type { GuardAudit, GuardDecideRequest, GuardDecideResult, GuardDecision, GuardPolicy, GuardStage } from '../capability-types'
 import type { StudioProps } from '../types'
 import '../capability.css'
 
@@ -27,6 +27,66 @@ function parseRulesJson(source: string): GuardPolicy['rules'] | null {
       return { category, action: row.action as GuardPolicy['rules'][number]['action'], threshold: row.threshold }
     })
   } catch { return null }
+}
+
+function StructuredDecision() {
+  const action = useCapabilityAction()
+  const [input, setInput] = useState(''), [optionsText, setOptionsText] = useState('')
+  const [threshold, setThreshold] = useState(''), [fallback, setFallback] = useState('')
+  const [result, setResult] = useState<GuardDecideResult>()
+  const options = [...new Set(optionsText.split(/[,，\r\n]+/).map(value => value.trim()).filter(Boolean))]
+  const optionsError = options.length < 2 || options.length > 20 ? t('lh.guard.decide.optionsCountInvalid')
+    : options.some(value => value.length > 160 || /[\u0000-\u001f]/.test(value)) ? t('lh.guard.decide.optionInvalid') : ''
+  const thresholdValue = threshold.trim() === '' ? undefined : Number(threshold)
+  const thresholdInvalid = thresholdValue !== undefined && (!Number.isFinite(thresholdValue) || thresholdValue < 0 || thresholdValue > 1)
+  const canRun = Boolean(input.trim()) && input.length <= 16000 && !optionsError && !thresholdInvalid && (!fallback || options.includes(fallback))
+  const changed = () => { setResult(undefined); action.clearError() }
+  const run = () => {
+    if (!canRun || action.busy) return
+    const body: GuardDecideRequest = { input: input.trim(), options,
+      ...(thresholdValue === undefined ? {} : { threshold: thresholdValue }), ...(fallback ? { fallback } : {}) }
+    setResult(undefined)
+    void action.run('decide', signal => capabilityApi.guard.decide(body, signal), setResult)
+  }
+  const hasConfidence = result && typeof result.confidence === 'number' && Number.isFinite(result.confidence) && result.confidence >= 0 && result.confidence <= 1
+  return <section className="lh-guard-decide" aria-labelledby="lh-guard-decide-title">
+    <div className="lh-title-icon lh-cap-card-title"><ListChecks size={18} aria-hidden="true" /><h2 id="lh-guard-decide-title">{t('lh.guard.decide.title')}</h2></div>
+    <p className="lh-help">{t('lh.guard.decide.description')}</p>
+    <div className="lh-cap-grid lh-guard-decide-grid">
+      <Card className="lh-card"><form onSubmit={event => { event.preventDefault(); run() }}>
+        <Field label={t('lh.guard.decide.input')}><textarea rows={6} maxLength={16000} required value={input} disabled={Boolean(action.busy)} placeholder={t('lh.guard.decide.inputPlaceholder')} onChange={event => { setInput(event.target.value); changed() }} /></Field>
+        <Field label={t('lh.guard.decide.options')} help={t('lh.guard.decide.optionsHelp')}><textarea rows={4} required value={optionsText} disabled={Boolean(action.busy)} aria-invalid={Boolean(optionsText.trim() && optionsError)} placeholder={t('lh.guard.decide.optionsPlaceholder')} onChange={event => {
+          const source = event.target.value
+          setOptionsText(source)
+          if (!source.split(/[,，\r\n]+/).some(value => value.trim() === fallback)) setFallback('')
+          changed()
+        }} /></Field>
+        {optionsText.trim() && optionsError && <Notice error>{optionsError}</Notice>}
+        <div className="lh-guard-decide-controls">
+          <Field label={t('lh.guard.decide.threshold')} help={t('lh.guard.decide.thresholdHelp')}><input type="number" min={0} max={1} step="any" value={threshold} placeholder="0.7" disabled={Boolean(action.busy)} aria-invalid={thresholdInvalid} onChange={event => { setThreshold(event.target.value); changed() }} /></Field>
+          <Field label={t('lh.guard.decide.fallback')} help={t('lh.guard.decide.fallbackHelp')}><select value={fallback} disabled={Boolean(action.busy)} onChange={event => { setFallback(event.target.value); changed() }}><option value="">{t('lh.guard.decide.noFallback')}</option>{options.map(option => <option key={option} value={option}>{option}</option>)}</select></Field>
+        </div>
+        {thresholdInvalid && <Notice error>{t('lh.guard.decide.thresholdInvalid')}</Notice>}
+        {action.error && <Notice error>{action.error}</Notice>}
+        <Button type="submit" className="lh-cap-full" busy={action.busy === 'decide'} disabled={!canRun || Boolean(action.busy)}><ListChecks size={16} />{t('lh.guard.decide.run')}</Button>
+      </form></Card>
+      <Card className="lh-card" aria-busy={action.busy === 'decide'} aria-live="polite">
+        <h3>{t('lh.guard.decide.result')}</h3>
+        {action.busy === 'decide' ? <ResourceState resource={{ loading: true, error: '', reload: run }} /> : !result ? <Empty>{t('lh.guard.decide.empty')}</Empty> : <>
+          {result.fallbackUsed ? <Notice warning>{t('lh.guard.decide.fallbackUsed')}</Notice> : result.decision === null ? <Notice warning>{t('lh.guard.decide.noDecision')}</Notice> : null}
+          <dl className="lh-facts">
+            <div><dt>{t('lh.guard.decide.choice')}</dt><dd><bdi>{result.decision ?? t('lh.guard.decide.choiceEmpty')}</bdi></dd></div>
+            <div><dt>{t('lh.guard.decide.confidence')}</dt><dd><bdi>{hasConfidence ? String(result.confidence) : t('lh.guard.decide.notProvided')}</bdi></dd></div>
+            <div><dt>{t('lh.guard.decide.appliedThreshold')}</dt><dd>{number(result.threshold, 20)}</dd></div>
+            <div><dt>{t('lh.guard.decide.model')}</dt><dd><bdi>{result.model}</bdi></dd></div>
+          </dl>
+          <p className="lh-help">{t('lh.guard.decide.confidenceHelp')}</p>
+          <h3>{t('lh.guard.decide.reason')}</h3><p className="lh-cap-prose">{result.reason}</p>
+          <details className="lh-cap-details"><summary>{t('lh.guard.decide.rawJson')}</summary><pre className="lh-cap-json">{JSON.stringify(result, null, 2)}</pre></details>
+        </>}
+      </Card>
+    </div>
+  </section>
 }
 
 export default function Guard(_props: StudioProps) {
@@ -97,5 +157,6 @@ export default function Guard(_props: StudioProps) {
         <Button disabled={!selectedPolicy || !parseRulesJson(rulesText) || Boolean(policyAction.busy)} busy={policyAction.busy === 'save-policy'} onClick={savePolicy}><Save size={15} />{t('lh.guard.savePolicy')}</Button>
       </Card>
     </div>
+    <StructuredDecision />
   </div>
 }
