@@ -28,3 +28,20 @@ export type GuardDecision = { allowed: boolean; action: GuardAction; categories:
   audit: { at: string; stage: GuardStage; decision: GuardAction } }
 export type GuardAudit = { entries: { at: string; requestId: string; stage: GuardStage; action: GuardAction;
   categories: string[]; policyId: string; model: string }[]; total: number }
+export type RetrievalCitation = { chunkId: string; documentId: string; title: string; sourceUri: string | null;
+  charStart: number; charEnd: number; pageStart: number | null; pageEnd: number | null }
+export type RetrievalDocument = { id: string; title: string; sourceUri: string | null; metadata: Record<string, unknown>;
+  bytes: number; charLength: number; contentHash: string; chunkCount: number; createdAt: string; updatedAt: string }
+export type RetrievalSearchHit = { chunkId: string; documentId: string; title: string; text: string; score: number;
+  keywordScore: number; vectorScore: number | null; citation: RetrievalCitation }
+export type RetrievalAnswer = { answer: string; citations: RetrievalCitation[]; usedChunks: number }
+export type StructuredModel = { id: string; tasks: string[]; verified: false }
+export type StructuredValidationError = { path: string; code: string; message: string }
+export type StructuredValidation = { valid: boolean; errors: StructuredValidationError[]; normalized: Record<string, unknown> | null }
+export type StructuredPrediction = { rows: Record<string, unknown>[]; warnings: string[]; modelInfo: { id: string; task: string; verified: false } }
+export type RouterHistoryEntry = { id: string; at: string; prompt: string; intent: string;
+  difficulty: { score: number; band: 'easy' | 'moderate' | 'hard' | 'expert'; reasons: string[] };
+  tier: RouterTier; modelId: string; outcome: string; reviewScore: number | null }
+export type ReviewHistoryEntry = { id: string; at: string; task: string; answer: string; rubricId: string;
+  score: number; verdict: ReviewVerdict; judgeModel: string; escalated: boolean }
+export type ResearchReportSummary = { id: string; question: string; createdAt: string; status: string; sourceCount: number; citationCount: number }

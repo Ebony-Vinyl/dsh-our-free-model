@@ -1,16 +1,16 @@
 import { useState } from 'react'
-import { CheckCheck, ClipboardCheck, Sparkles } from 'lucide-react'
+import { CheckCheck, ClipboardCheck, History, Sparkles } from 'lucide-react'
 import { Badge, Button, Card } from '../../components/ui'
 import { t } from '../../i18n.mjs'
-import { Empty, Field, Heading, Notice, number, ResourceState } from '../components'
+import { Empty, Field, Heading, Notice, number, ResourceState, Time } from '../components'
 import { capabilityApi, useCapabilityAction } from '../capability-api'
 import { useHub, useHubResource } from '../state'
-import type { ReviewImprovement, ReviewResult, ReviewRubric } from '../capability-types'
+import type { ReviewHistoryEntry, ReviewImprovement, ReviewResult, ReviewRubric } from '../capability-types'
 import type { StudioProps } from '../types'
 import '../capability.css'
 
 export default function Review(_props: StudioProps) {
-  const hub = useHub(), rubrics = useHubResource<{ rubrics: ReviewRubric[] }>('/review/rubrics'), action = useCapabilityAction()
+  const hub = useHub(), rubrics = useHubResource<{ rubrics: ReviewRubric[] }>('/review/rubrics'), history = useHubResource<{ entries: ReviewHistoryEntry[] }>('/review/history'), action = useCapabilityAction()
   const [task, setTask] = useState(''), [answer, setAnswer] = useState(''), [rubricId, setRubricId] = useState('correctness')
   const [review, setReview] = useState<ReviewResult>(), [improvement, setImprovement] = useState<ReviewImprovement>()
   const reset = () => { setReview(undefined); setImprovement(undefined); action.clearError() }
@@ -26,7 +26,7 @@ export default function Review(_props: StudioProps) {
   })
   const rubric = rubrics.data?.rubrics.find(row => row.id === rubricId)
   return <div className="lh-capability"><Heading page="review" />
-    <div className="lh-cap-model"><ClipboardCheck size={18} aria-hidden="true" /><div><span>{t('lh.review.currentModel')}</span><strong><bdi>{improvement?.modelId ?? review?.judgeModel ?? hub.capability('review.judge')?.modelId ?? t('lh.review.modelPending')}</bdi></strong><p>{improvement?.escalated ? t('lh.review.escalated') : t('lh.review.modelReason')}</p></div></div>
+    <div className="lh-cap-model"><ClipboardCheck size={18} aria-hidden="true" /><div><span>{t('lh.review.currentModel')}</span><strong><bdi>{improvement?.modelId ?? review?.judgeModel ?? hub.capability('review.judge')?.modelId ?? 'nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b'}</bdi></strong><p>{improvement?.escalated ? t('lh.review.escalated') : t('lh.review.modelReason')}</p></div></div>
     <ResourceState resource={rubrics} />
     {action.error && <Notice error>{action.error}<div className="lh-actions"><Button size="sm" variant="outline" onClick={review ? improve : run}>{t('lh.action.retry')}</Button></div></Notice>}
     <div className="lh-cap-grid lh-review-grid">
@@ -37,5 +37,9 @@ export default function Review(_props: StudioProps) {
     <Card className="lh-card lh-cap-footer"><div><h2>{t('lh.review.improvement')}</h2><p>{t('lh.review.improvementHelp')}</p></div><Button busy={action.busy === 'improve'} disabled={!review || Boolean(action.busy)} onClick={improve}><Sparkles size={16} />{t('lh.review.improve')}</Button></Card>
     {action.busy === 'improve' && <ResourceState resource={{ loading: true, error: '', reload: improve }} />}
     {improvement && <Card className="lh-card"><div className="lh-section-title"><h2>{t('lh.review.rounds')}</h2><Badge tone={improvement.final.verdict === 'pass' ? 'success' : 'warning'}>{t(`lh.review.verdict.${improvement.final.verdict}`)}</Badge></div><ol className="lh-review-timeline">{improvement.rounds.map(round => <li key={round.round}><span className="lh-review-round-number">{round.round}</span><div><strong>{t.format('lh.review.round', { value: round.round })}</strong><p>{number(round.score * 100, 0)} / 100</p></div><Badge tone={round.verdict === 'pass' ? 'success' : 'warning'}>{t(`lh.review.verdict.${round.verdict}`)}</Badge></li>)}</ol>{improvement.escalated && <Notice>{t('lh.review.escalated')} <bdi>{improvement.modelId}</bdi></Notice>}<h3>{t('lh.review.finalAnswer')}</h3><div className="lh-cap-prose">{improvement.final.answer}</div><p className="lh-help">{t.format('lh.review.finalScore', { value: number(improvement.final.score * 100, 0) })}</p></Card>}
+    <Card className="lh-card"><div className="lh-section-title"><div className="lh-title-icon"><History size={18} /><h2>{t('lh.review.history')}</h2></div><Badge>{number(history.data?.entries.length ?? 0, 0)}</Badge></div><ResourceState resource={history} />
+      {!history.loading && !history.error && !history.data?.entries.length ? <Empty>{t('lh.review.historyEmpty')}</Empty> : null}
+      {history.data?.entries.length ? <ol className="lh-cap-history">{history.data.entries.map(entry => <li key={entry.id}><div><strong>{entry.task}</strong><p className="lh-help">{entry.answer}</p><span className="lh-help">{t(`lh.review.rubric.${entry.rubricId}`)} · <bdi>{entry.judgeModel}</bdi>{entry.escalated ? ` · ${t('lh.review.escalated')}` : ''}</span><Time at={entry.at} /></div><Badge tone={entry.verdict === 'pass' ? 'success' : 'warning'}>{t(`lh.review.verdict.${entry.verdict}`)} · {number(entry.score * 100, 0)}</Badge></li>)}</ol> : null}
+    </Card>
   </div>
 }

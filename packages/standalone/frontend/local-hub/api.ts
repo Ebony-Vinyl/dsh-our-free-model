@@ -2,7 +2,8 @@ import { management } from '../management'
 import { t } from '../i18n.mjs'
 import type { HubStatus, Capability, Job, LlmModel, Workflow, MediaAsset, VoiceProfile, VoiceProvider, QqStatus, QqCredentialsStatus } from './types'
 
-export const hubRequest = <T,>(path: string, body?: unknown, signal?: AbortSignal, timeoutMs = 30000) => management<T>(`/local-hub${path}`, body, signal, { timeoutMs })
+export const hubRequest = <T,>(path: string, body?: unknown, signal?: AbortSignal, timeoutMs = 30000,
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'POST') => management<T>(`/local-hub${path}`, body, signal, { timeoutMs, method })
 export const hubStream = (path: string, signal: AbortSignal, body?: unknown, accept = 'text/event-stream') => management<Response>(`/local-hub${path}`, body, signal,
   { responseType: 'stream', timeoutMs: 15000, headers: { Accept: accept } })
 const id = (value: string) => encodeURIComponent(value)

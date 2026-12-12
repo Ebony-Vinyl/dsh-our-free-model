@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { ArrowRight, Check, GitBranch, Gauge, Play, Sparkles } from 'lucide-react'
+import { ArrowRight, Check, GitBranch, Gauge, History, Play, Sparkles } from 'lucide-react'
 import { Badge, Button, Card, Input } from '../../components/ui'
 import { numLocale, t } from '../../i18n.mjs'
-import { Empty, Field, Heading, Notice, number, ResourceState } from '../components'
+import { Empty, Field, Heading, Notice, number, ResourceState, Time } from '../components'
 import { capabilityApi, useCapabilityAction } from '../capability-api'
 import { useHubResource } from '../state'
-import type { RouterPlan, RouterProfile, RouterResult, RouterTier } from '../capability-types'
+import type { RouterHistoryEntry, RouterPlan, RouterProfile, RouterResult, RouterTier } from '../capability-types'
 import type { StudioProps } from '../types'
 import '../capability.css'
 
@@ -13,9 +13,11 @@ const cost = (value: number) => value > 0 && value < 0.0001 ? '<0.0001' : new In
 const reasonText = (plan: Pick<RouterPlan, 'reasons'>) => (plan.reasons ?? []).map(reason => t.format(`lh.router.reason.${reason.code}`, reason.values)).join(' ')
 
 export default function Router(_props: StudioProps) {
-  const profiles = useHubResource<{ profiles: RouterProfile[] }>('/router/profiles'), action = useCapabilityAction()
+  const profiles = useHubResource<{ profiles: RouterProfile[] }>('/router/profiles'), history = useHubResource<{ entries: RouterHistoryEntry[] }>('/router/history'), action = useCapabilityAction()
   const [prompt, setPrompt] = useState(''), [tierHint, setTierHint] = useState('auto'), [budget, setBudget] = useState('')
   const [plan, setPlan] = useState<RouterPlan>(), [result, setResult] = useState<RouterResult>()
+  const defaultProfile = profiles.data?.profiles.find(profile => profile.id === 'default') ?? profiles.data?.profiles[0]
+  const defaultModel = defaultProfile?.tiers.find(row => row.tier === defaultProfile.defaultTier)?.modelId
   const validBudget = !budget || (Number.isFinite(Number(budget)) && Number(budget) > 0)
   const reset = () => { setPlan(undefined); setResult(undefined); action.clearError() }
   const generate = () => {
@@ -25,7 +27,7 @@ export default function Router(_props: StudioProps) {
   }
   const execute = () => { if (plan) void action.run('execute', signal => capabilityApi.router.execute(plan.planId, signal), setResult) }
   return <div className="lh-capability"><Heading page="router" />
-    <div className="lh-cap-model"><GitBranch size={18} aria-hidden="true" /><div><span>{t('lh.router.currentModel')}</span><strong><bdi>{plan?.modelId ?? t('lh.router.modelPending')}</bdi></strong><p>{plan ? reasonText(plan) : t('lh.router.modelReason')}</p></div></div>
+    <div className="lh-cap-model"><GitBranch size={18} aria-hidden="true" /><div><span>{t('lh.router.currentModel')}</span><strong><bdi>{plan?.modelId ?? defaultModel ?? t('lh.router.modelPending')}</bdi></strong><p>{plan ? reasonText(plan) : t('lh.router.modelReason')}</p></div></div>
     <Card className="lh-card lh-cap-input"><Field label={t('lh.router.task')}><textarea rows={3} value={prompt} disabled={Boolean(action.busy)} placeholder={t('lh.router.taskPlaceholder')} onChange={event => { setPrompt(event.target.value); reset() }} /></Field>
       <div className="lh-cap-toolbar"><div className="lh-cap-controls"><Field label={t('lh.router.tierHint')}><select value={tierHint} disabled={Boolean(action.busy)} onChange={event => { setTierHint(event.target.value); reset() }}>{['auto', 'cheap', 'balanced', 'strong'].map(tier => <option key={tier} value={tier}>{t(`lh.router.tier.${tier}`)}</option>)}</select></Field><div><div className="lh-router-budgets" role="group" aria-label={t('lh.router.budget')}>{['', '0.01', '0.05', '0.2'].map(value => <Button key={value} variant="outline" size="sm" aria-pressed={budget === value} disabled={Boolean(action.busy)} onClick={() => { setBudget(value); reset() }}>{value ? t.format('lh.router.budgetValue', { value }) : t('lh.router.budgetAuto')}</Button>)}</div><Field label={t('lh.router.customBudget')}><Input type="number" min="0.000001" step="any" value={budget} invalid={!validBudget} disabled={Boolean(action.busy)} placeholder={t('lh.router.budgetPlaceholder')} onChange={event => { setBudget(event.target.value); reset() }} /></Field></div></div><Button disabled={!prompt.trim() || !validBudget || Boolean(action.busy)} busy={action.busy === 'plan'} onClick={generate}><Sparkles size={16} />{t('lh.router.generate')}<ArrowRight size={15} /></Button></div>
     </Card>
@@ -44,5 +46,9 @@ export default function Router(_props: StudioProps) {
       <Card className="lh-card"><div className="lh-title-icon lh-cap-card-title"><Sparkles size={18} /><h2>{t('lh.router.explanation')}</h2></div><dl className="lh-facts"><div><dt>{t('lh.router.intent')}</dt><dd>{plan.intent}</dd></div><div><dt>{t('lh.router.tierHint')}</dt><dd>{t(`lh.router.tier.${plan.tier}`)}</dd></div><div><dt>{t('lh.router.estimatedCost')}</dt><dd>{t.format('lh.router.costValue', { value: cost(plan.estimatedCost) })}</dd></div><div><dt>{t('lh.router.estimatedLatency')}</dt><dd>{t.format('lh.router.latencyValue', { value: number(plan.estimatedLatencyMs, 0) })}</dd></div></dl><ul className="lh-cap-reasons">{plan.reasons?.map((reason, index) => <li key={index}>{reasonText({ reasons: [reason] })}</li>)}</ul></Card>
     </div><Card className="lh-card lh-cap-footer"><div><h2>{t('lh.router.ready')}</h2><p className="lh-help"><bdi>{plan.modelId}</bdi></p></div><Button busy={action.busy === 'execute'} disabled={Boolean(action.busy)} onClick={execute}><Play size={15} />{t('lh.router.execute')}</Button></Card></>}
     {result && <Card className="lh-card"><div className="lh-section-title"><h2>{t('lh.router.answer')}</h2><Badge>{t.format('lh.router.elapsed', { value: number(result.elapsedMs, 0) })}</Badge></div><div className="lh-cap-prose">{result.answer}</div><details className="lh-cap-details"><summary>{t('lh.router.usage')}</summary><pre className="lh-cap-json">{result.usage ? JSON.stringify(result.usage, null, 2) : t('lh.router.noUsage')}</pre></details></Card>}
+    <Card className="lh-card"><div className="lh-section-title"><div className="lh-title-icon"><History size={18} /><h2>{t('lh.router.history')}</h2></div><Badge>{number(history.data?.entries.length ?? 0, 0)}</Badge></div><ResourceState resource={history} />
+      {!history.loading && !history.error && !history.data?.entries.length ? <Empty>{t('lh.router.historyEmpty')}</Empty> : null}
+      {history.data?.entries.length ? <ol className="lh-cap-history">{history.data.entries.map(entry => <li key={entry.id}><div><strong>{entry.prompt}</strong><span className="lh-help"><bdi>{entry.modelId}</bdi> · {t(`lh.router.tier.${entry.tier}`)} · {t(`lh.router.band.${entry.difficulty.band}`)}</span><Time at={entry.at} /></div><Badge>{t(`lh.router.outcome.${entry.outcome}`) === `lh.router.outcome.${entry.outcome}` ? entry.outcome : t(`lh.router.outcome.${entry.outcome}`)}</Badge></li>)}</ol> : null}
+    </Card>
   </div>
 }

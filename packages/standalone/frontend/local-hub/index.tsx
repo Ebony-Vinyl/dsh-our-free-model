@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { LayoutDashboard, Boxes, Activity, Settings2, AudioLines, Image, Film, Bot, MessageSquare, Radio, Gauge, X, RefreshCw, GitBranch, ClipboardCheck, Globe, ScanLine, ShieldCheck } from 'lucide-react'
+import { LayoutDashboard, Boxes, Activity, Settings2, AudioLines, Image, Film, Bot, MessageSquare, Radio, Gauge, X, RefreshCw, GitBranch, ClipboardCheck, Globe, ScanLine, ShieldCheck, Database, Table2 } from 'lucide-react'
 import { t } from '../i18n.mjs'
 import { Badge, Button, Spinner, Tooltip } from '../components/ui'
 import type { Host, LocalStudioPage } from '../types'
@@ -14,6 +14,7 @@ const pages = {
   chat: lazy(() => import('./pages/chat')), image: lazy(() => import('./pages/image')), video: lazy(() => import('./pages/video')),
   router: lazy(() => import('./pages/router')), review: lazy(() => import('./pages/review')),
   guard: lazy(() => import('./pages/guard')), research: lazy(() => import('./pages/research')), vision: lazy(() => import('./pages/vision')),
+  retrieval: lazy(() => import('./pages/retrieval')), structured: lazy(() => import('./pages/structured')),
   voice: lazy(() => import('./pages/voice')), agents: lazy(() => import('./pages/agents')), channels: lazy(() => import('./pages/channels')),
   monitor: lazy(() => import('./pages/monitor')), benchmarks: lazy(() => import('./pages/benchmarks')), settings: lazy(() => import('./pages/settings')),
 }
@@ -22,6 +23,7 @@ const navigation = [
   { id: 'router', Icon: GitBranch, capability: 'routing.route' }, { id: 'review', Icon: ClipboardCheck, capability: 'review.judge' },
   { id: 'guard', Icon: ShieldCheck, capability: 'safety.classify' },
   { id: 'research', Icon: Globe, capability: 'research.plan' }, { id: 'vision', Icon: ScanLine, capability: 'vision.describe' },
+  { id: 'retrieval', Icon: Database, capability: 'rag.hybrid' }, { id: 'structured', Icon: Table2, module: 'structured' },
   { id: 'image', Icon: Image, capability: 'media.images.generate' }, { id: 'video', Icon: Film, capability: 'media.videos.generate' },
   { id: 'voice', Icon: AudioLines, capability: 'voice.profiles' }, { id: 'agents', Icon: Bot, capability: 'agents.install' },
   { id: 'channels', Icon: Radio, capability: 'connectors.qq.official' }, { id: 'monitor', Icon: Activity },
@@ -34,7 +36,7 @@ export default function LocalStudio({ host }: { host: Host }) {
 function Studio({ host }: { host: Host }) {
   const hub = useHub(), content = useRef<HTMLDivElement>(null), navigationRef = useRef<HTMLElement>(null)
   const [page, setPage] = useState<LocalStudioPage>('overview')
-  const visible = navigation.filter(item => !('capability' in item) || hub.capability(item.capability))
+  const visible = navigation.filter(item => (!('module' in item) || hub.module(item.module)) && (!('capability' in item) || hub.capability(item.capability)))
   const safePage = visible.some(item => item.id === page) ? page : 'overview', Component = pages[safePage]
   const navigate = (next: LocalStudioPage) => { if (visible.some(item => item.id === next)) { setPage(next); requestAnimationFrame(() => content.current?.focus()) } }
   const keys = (event: KeyboardEvent<HTMLElement>) => {

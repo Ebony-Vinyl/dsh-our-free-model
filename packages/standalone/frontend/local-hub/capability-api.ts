@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { hubFailure, hubRequest } from './api'
-import type { ResearchJob, ResearchPlan, ReviewImprovement, ReviewResult, RouterPlan, RouterPlanInput, RouterResult, VisionComparison, VisionDescription, VisionExtraction, VisionImage } from './capability-types'
-import type { GuardDecision, GuardStage } from './capability-types'
+import type { GuardDecision, GuardPolicy, GuardStage, ResearchJob, ResearchPlan, ResearchReportSummary, RetrievalAnswer, RetrievalDocument, RetrievalSearchHit, ReviewHistoryEntry, ReviewImprovement, ReviewResult, RouterHistoryEntry, RouterPlan, RouterPlanInput, RouterResult, StructuredModel, StructuredPrediction, StructuredValidation, VisionComparison, VisionDescription, VisionExtraction, VisionImage } from './capability-types'
 
 export const capabilityApi = {
   router: {
+    history: (signal: AbortSignal) => hubRequest<{ entries: RouterHistoryEntry[] }>('/router/history', undefined, signal, 30000, 'GET'),
     plan: (body: RouterPlanInput, signal: AbortSignal) => hubRequest<RouterPlan>('/router/plan', body, signal),
     execute: (planId: string, signal: AbortSignal) => hubRequest<RouterResult>('/router/execute', { planId }, signal),
   },
   review: {
+    history: (signal: AbortSignal) => hubRequest<{ entries: ReviewHistoryEntry[] }>('/review/history', undefined, signal, 30000, 'GET'),
     run: (body: { task: string; answer: string; rubricId: string }, signal: AbortSignal) => hubRequest<ReviewResult>('/review/run', body, signal, 90000),
     improve: (reviewId: string, signal: AbortSignal) => hubRequest<ReviewImprovement>('/review/improve', { reviewId, maxRounds: 3 }, signal, 180000),
   },
   research: {
+    reports: (signal: AbortSignal) => hubRequest<{ reports: ResearchReportSummary[] }>('/research/reports', undefined, signal, 30000, 'GET'),
     plan: (question: string, signal: AbortSignal) => hubRequest<ResearchPlan>('/research/plan', { question, maxSources: 6 }, signal),
     run: (planId: string, signal: AbortSignal) => hubRequest<{ job: ResearchJob }>('/research/run', { planId }, signal),
   },
@@ -22,8 +24,22 @@ export const capabilityApi = {
     compare: (body: { images: VisionImage[]; question: string }, signal: AbortSignal) => hubRequest<VisionComparison>('/vision/compare', body, signal),
   },
   guard: {
+    updatePolicy: (id: string, rules: GuardPolicy['rules'], signal: AbortSignal) => hubRequest<{ policy: GuardPolicy }>(`/guard/policies/${encodeURIComponent(id)}`, { rules }, signal, 30000, 'PUT'),
     pipeline: (body: { text: string; stage: GuardStage; policyId?: string; fastScreen?: boolean }, signal: AbortSignal) =>
       hubRequest<GuardDecision>('/guard/pipeline', body, signal, 60000),
+  },
+  retrieval: {
+    documents: (signal: AbortSignal, cursor = '0', limit = 100) => hubRequest<{ documents: RetrievalDocument[]; total: number; nextCursor: string | null }>(`/rag/documents?limit=${limit}&cursor=${encodeURIComponent(cursor)}`, undefined, signal, 30000, 'GET'),
+    addDocument: (body: { id?: string; title?: string; sourceUri?: string; text: string; metadata?: Record<string, unknown> }, signal: AbortSignal) =>
+      hubRequest<{ document: RetrievalDocument; chunks: unknown[]; totalChunks?: number; truncated?: boolean }>('/rag/documents', body, signal, 90000),
+    deleteDocument: (id: string, signal: AbortSignal) => hubRequest<{ deleted: boolean }>(`/rag/documents/${encodeURIComponent(id)}`, {}, signal, 30000, 'DELETE'),
+    search: (body: { query: string; topK: number }, signal: AbortSignal) => hubRequest<{ results: RetrievalSearchHit[]; truncated?: boolean }>('/rag/search', body, signal, 60000),
+    answer: (body: { query: string; topK: number; model?: string }, signal: AbortSignal) => hubRequest<RetrievalAnswer>('/rag/answer', body, signal, 90000),
+  },
+  structured: {
+    models: (signal: AbortSignal) => hubRequest<{ models: StructuredModel[] }>('/structured/models', undefined, signal, 30000, 'GET'),
+    validate: (body: Record<string, unknown>, signal: AbortSignal) => hubRequest<StructuredValidation>('/structured/validate', body, signal),
+    predict: (body: Record<string, unknown>, signal: AbortSignal) => hubRequest<StructuredPrediction>('/structured/predict', body, signal, 90000),
   },
 }
 
