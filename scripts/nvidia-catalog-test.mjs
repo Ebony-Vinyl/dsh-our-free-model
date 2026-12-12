@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
+import { buildAggregateCatalog } from '../src/aggregate.js'
 
 const read = relative => fs.readFileSync(new URL(`../${relative}`, import.meta.url))
 const readJson = relative => JSON.parse(read(relative).toString('utf8'))
 const provider = readJson('src/providers/registry.json').find(row => row.id === 'nvidia_nim')
 const capabilities = readJson('src/providers/nvidia-capabilities.json')
-const models = new Map(provider.models.map(row => [row.id, row]))
+const selectableModels = new Map(provider.models.map(row => [row.id, row]))
+const archivedModels = new Map(provider.unverifiedModels.map(row => [row.id, row]))
+const models = new Map([...provider.models, ...provider.unverifiedModels].map(row => [row.id, row]))
 const evidence = new Map(capabilities.map(row => [row.id, row]))
 const verifiedChat = [
   ['minimaxai/minimax-m3.1-flash', 'chat'],
@@ -59,7 +62,9 @@ const historical = [
 ]
 
 test('NVIDIA registry and capability evidence cover the same distinct model IDs', () => {
-  assert.equal(models.size, provider.models.length)
+  assert.equal(selectableModels.size, provider.models.length)
+  assert.equal(archivedModels.size, provider.unverifiedModels.length)
+  assert.equal(models.size, provider.models.length + provider.unverifiedModels.length)
   assert.equal(evidence.size, capabilities.length)
   assert.deepEqual([...models.keys()].sort(), [...evidence.keys()].sort())
   assert.deepEqual([...models.keys()].sort(), [
@@ -77,6 +82,27 @@ test('NVIDIA registry and capability evidence cover the same distinct model IDs'
     assert.equal(capability.evidence, 'live-probe-2026-12-12', model.id)
     assert.equal(typeof capability.verified, 'boolean', model.id)
   }
+})
+
+test('the static provider and aggregate catalog expose only the 17 verified models', () => {
+  assert.equal(provider.models.length, 17)
+  assert.equal(provider.unverifiedModels.length, 25)
+  assert.equal(provider.modelsUrl, undefined, 'unverified live-listing rows must not re-enter through discovery')
+  for (const model of provider.models) assert.equal(evidence.get(model.id)?.verified, true, model.id)
+  for (const model of provider.unverifiedModels) {
+    const capability = evidence.get(model.id)
+    assert.equal(capability?.verified, false, model.id)
+    assert.equal(model.verified, false, model.id)
+    assert.equal(model.note, capability?.note, model.id)
+  }
+
+  const aggregate = buildAggregateCatalog({ enabled: true, providers: {
+    nvidia_nim: { enabled: true, apiKey: 'static-catalog-test-key', baseUrl: 'http://127.0.0.1:18080/v1' },
+  } })
+  const exposed = aggregate.filter(row => row.providerId === 'nvidia_nim').map(row => row.modelId).sort()
+  assert.deepEqual(exposed, [...verifiedChat, ...verifiedEmbeddings].map(([id]) => id).sort())
+  assert.ok(exposed.every(id => evidence.get(id)?.verified === true))
+  assert.ok([...archivedModels.keys()].every(id => !exposed.includes(id)))
 })
 
 test('every successfully probed chat model has its correct kind and verification', () => {
@@ -105,6 +131,18 @@ test('successfully probed embeddings retain their exact dimensions', () => {
     assert.equal(evidence.get(id)?.kind, 'embedding', id)
     assert.equal(evidence.get(id)?.dimensions, dimensions, id)
     assert.equal(evidence.get(id)?.verified, true, id)
+  }
+})
+
+test('Local Hub fixed chat, safety, vision, and embedding ports use verified models', () => {
+  const source = read('packages/local-hub/shared/nvidia-ports.mjs').toString('utf8')
+  const fixed = new Map([...source.matchAll(/const (EMBED|SAFETY|CHAT|VISION)_MODEL = '([^']+)'/g)]
+    .map(([, port, id]) => [port, id]))
+  assert.deepEqual([...fixed.keys()].sort(), ['CHAT', 'EMBED', 'SAFETY', 'VISION'])
+  const expectedKinds = { CHAT: 'chat', SAFETY: 'safety', VISION: 'vision', EMBED: 'embedding' }
+  for (const [port, id] of fixed) {
+    assert.equal(evidence.get(id)?.kind, expectedKinds[port], `${port}: ${id}`)
+    assert.equal(evidence.get(id)?.verified, true, `${port}: ${id}`)
   }
 })
 

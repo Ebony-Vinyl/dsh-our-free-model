@@ -11,7 +11,11 @@ function verifiedEmbeddings() {
   if (capabilityIndex) return capabilityIndex
   try {
     const rows = JSON.parse(fs.readFileSync(CAPABILITIES, 'utf8'))
-    capabilityIndex = new Map(rows.filter(row => row?.kind === 'embedding').map(row => [row.id, row.verified === true]))
+    capabilityIndex = new Map(rows.filter(row => row?.kind === 'embedding').map(row => [row.id, {
+      kind: row.kind,
+      verified: row.verified === true,
+      dimensions: Number.isSafeInteger(row.dimensions) && row.dimensions > 0 ? row.dimensions : null,
+    }]))
   } catch {
     capabilityIndex = new Map()
   }
@@ -26,8 +30,36 @@ function resolveTarget(catalog, model) {
   const parsed = parseProviderModelId(model)
   if (!parsed) throw Object.assign(new Error('the embeddings model has no provider prefix'), { code: 'model_not_found' })
   const declared = getProvider(parsed.providerId)?.models?.find(entry => entry.id === parsed.modelId)
-  const verified = verifiedEmbeddings().get(parsed.modelId)
-  return { providerId: parsed.providerId, modelId: parsed.modelId, kind: declared?.kind ?? 'chat', verified }
+  const capability = verifiedEmbeddings().get(parsed.modelId)
+  return {
+    providerId: parsed.providerId,
+    modelId: parsed.modelId,
+    kind: declared?.kind ?? capability?.kind ?? 'chat',
+    verified: capability?.verified === true,
+    dimensions: capability?.dimensions ?? null,
+  }
+}
+
+function embeddingResponseMatchesDimensions(text, dimensions, encodingFormat) {
+  let payload
+  try { payload = JSON.parse(text) } catch { return false }
+  if (!Array.isArray(payload?.data) || payload.data.length === 0) return false
+  return payload.data.every(row => {
+    const embedding = row?.embedding
+    if (Array.isArray(embedding)) return embedding.length === dimensions
+    if (encodingFormat === 'base64' && typeof embedding === 'string') {
+      return Buffer.from(embedding, 'base64').byteLength === dimensions * Float32Array.BYTES_PER_ELEMENT
+    }
+    return false
+  })
+}
+
+function invalidEmbeddingResponse() {
+  return {
+    status: 502,
+    headers: { 'content-type': 'application/json' },
+    text: JSON.stringify({ error: { type: 'server_error', message: 'The upstream embedding dimensions did not match the verified model.' } }),
+  }
 }
 
 function validateInput(input) {
@@ -47,13 +79,18 @@ function validateInput(input) {
   return null
 }
 
+function validateDimensions(dimensions) {
+  if (dimensions === undefined) return null
+  return Number.isSafeInteger(dimensions) && dimensions > 0 ? null : '`dimensions` must be a positive integer'
+}
+
 export function createEmbeddingsForward({ aggregate, catalog, log = console } = {}) {
   if (typeof aggregate !== 'function' || typeof catalog !== 'function') throw new TypeError('embeddings forward needs aggregate and catalog readers')
   return async function embeddings(body, { signal } = {}) {
-    const problem = validateInput(body?.input)
+    const problem = validateInput(body?.input) ?? validateDimensions(body?.dimensions)
     if (problem) return { status: 400, text: JSON.stringify({ error: { type: 'invalid_request_error', message: problem } }) }
     const target = resolveTarget(catalog(), body.model)
-    if (target.kind !== 'embedding' || target.verified === false) {
+    if (target.kind !== 'embedding' || target.verified !== true || target.dimensions === null) {
       return { status: 400, text: JSON.stringify({ error: { type: 'invalid_request_error', message: `model "${body.model}" is not an embeddings model` } }) }
     }
     const result = await postAggregateJson({
@@ -64,6 +101,11 @@ export function createEmbeddingsForward({ aggregate, catalog, log = console } = 
       body: { ...body, model: target.modelId },
       signal,
     })
+    if (result.status >= 200 && result.status < 300) {
+      const dimensions = body.dimensions ?? target.dimensions
+      if (!Number.isSafeInteger(dimensions) || dimensions <= 0
+        || !embeddingResponseMatchesDimensions(result.text, dimensions, body.encoding_format)) return invalidEmbeddingResponse()
+    }
     return { status: result.status, headers: result.headers, text: result.text }
   }
 }
