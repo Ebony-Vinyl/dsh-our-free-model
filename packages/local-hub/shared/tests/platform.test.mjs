@@ -265,6 +265,30 @@ test('catalog network allows only explicit credential-free HTTPS reads and honor
   assert.equal(requests, 1)
 })
 
+test('Bun release network port allows only the pinned GitHub release and approved asset hosts', async () => {
+  const requests = []
+  const network = createCatalogNetwork({ transport: async (url, options) => {
+    requests.push({ url, options })
+    return new Response(null, { status: 302, headers: { location: 'https://release-assets.githubusercontent.com/asset?signature=synthetic' } })
+  } })
+  const signal = new AbortController().signal
+  const release = 'https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-x64.zip'
+  const response = await network.fetchGithubReleaseAsset(release, { method: 'GET', redirect: 'manual', signal })
+  assert.equal(response.status, 302)
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].options.credentials, 'omit')
+  assert.equal(requests[0].options.redirect, 'manual')
+  assert.equal(requests[0].options.referrerPolicy, 'no-referrer')
+  assert.equal(new Headers(requests[0].options.headers).has('authorization'), false)
+  for (const url of [
+    'http://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-x64.zip',
+    'https://github.com/other/repository/releases/download/bun-v1.4.5/bun-windows-x64.zip',
+    'https://unlisted.example.invalid/bun.zip',
+    'https://objects.githubusercontent.com:444/asset',
+  ]) await assert.rejects(network.fetchGithubReleaseAsset(url, { method: 'GET', redirect: 'manual', signal }), { code: 'LH_INVALID_INPUT' })
+  await assert.rejects(network.fetchGithubReleaseAsset(release, { method: 'HEAD', redirect: 'manual', signal }), { code: 'LH_INVALID_INPUT' })
+})
+
 test('host process port verifies a local executable, keeps caches private and stops its owned child', { timeout: 60000 }, async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-process-'))
   const executable = path.join(root, process.platform === 'win32' ? 'node.exe' : 'node')

@@ -65,7 +65,9 @@ function matchRoute(pattern, path) {
     if (expected[index].startsWith(':')) {
       let value
       try { value = decodeURIComponent(actual[index]) } catch { fail('LH_INVALID_INPUT') }
-      if (!value || value.length > 160 || /[\\/\u0000-\u001f]/.test(value) || value.includes('..')) fail('LH_INVALID_INPUT')
+      const marketRepo = expected[index] === ':id' && /^\/market\/models\/:id(?:\/(?:files|readme))?$/.test(pattern)
+      const validMarketRepo = marketRepo && /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value) && !value.endsWith('.')
+      if (!value || value.length > 160 || /[\\\u0000-\u001f]/.test(value) || value.includes('..') || (value.includes('/') && !validMarketRepo)) fail('LH_INVALID_INPUT')
       params[expected[index].slice(1)] = value
     } else if (expected[index] !== actual[index]) return null
   }

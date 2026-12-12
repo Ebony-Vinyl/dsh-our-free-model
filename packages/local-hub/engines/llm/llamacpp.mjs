@@ -161,6 +161,11 @@ export function createLlamaCppEngine(ctx, { resolveAsset = resolveOfficialAsset,
   async function launch(req, job, isRestart = false) {
     job.signal.throwIfAborted()
     if (!req || typeof req.modelId !== 'string' || !req.modelId || typeof req.modelPath !== 'string' || !isAbsolute(req.modelPath)) throw problem('LH_INVALID_INPUT')
+    if (req.source === 'market') {
+      const approved = await ctx.marketModels?.resolve?.(req.modelId)
+      if (req.userApproved !== true || req.trusted !== false || !approved || approved.userApproved !== true || approved.trusted !== false
+        || approved.path !== req.modelPath || approved.sha256 !== req.sha256) throw problem('LH_NOT_READY')
+    }
     const executable = await verifyFiles(job)
     const reserve = must(ctx.process?.reservePort?.bind(ctx.process)), spawn = must(ctx.process?.spawn?.bind(ctx.process))
     const reservation = await reserve({ host: '127.0.0.1' })
@@ -212,7 +217,8 @@ export function createLlamaCppEngine(ctx, { resolveAsset = resolveOfficialAsset,
       }
       if (!healthy) throw problem('LH_NOT_READY')
       job.signal.throwIfAborted()
-      connection = privateConn; active = { id: req.modelId, vision: !!req.mmproj }; launchRequest = req
+      connection = privateConn; active = { id: req.modelId, vision: !!req.mmproj,
+        ...(req.source === 'market' ? { source: 'market', trusted: false, userApproved: true, warnings: [{ code: 'MARKET_UNTRUSTED' }] } : {}) }; launchRequest = req
       state = 'running'; loadMs = now() - started; log(isRestart ? 'LLM_RESTARTED' : 'LLM_READY')
       return { ...publicStatus(), modelId: active.id, loadMs, tuning: { tier: profile.tier, explanation: profile.explanation, warnings: profile.warnings, estimates: profile.estimates, resolved: profile.resolved } }
     } catch (error) {
@@ -244,7 +250,8 @@ export function createLlamaCppEngine(ctx, { resolveAsset = resolveOfficialAsset,
     if (!connection || state !== 'running') return { ready: false, state }
     try { const res = await request('/health'); await res.body?.cancel(); return { ready: res.ok, state } } catch { return { ready: false, state: 'error' } }
   }
-  async function models() { return active ? [{ id: active.id, engineId: 'llamacpp', kind: active.vision ? 'vlm' : 'llm', loaded: true, vision: active.vision, evidence: { level: 'TESTED' } }] : [] }
+  async function models() { return active ? [{ id: active.id, engineId: 'llamacpp', kind: active.vision ? 'vlm' : 'llm', loaded: true, vision: active.vision,
+    ...(active.source === 'market' ? { source: 'market', trusted: false, userApproved: true, warnings: structuredClone(active.warnings) } : {}), evidence: { level: 'TESTED' } }] : [] }
   async function metrics() { const res = await request('/metrics'); if (!res.ok) throw problem('LH_NOT_READY'); return { samples: parsePrometheus(await res.text()), loadMs } }
   async function slots() {
     const res = await request('/slots'); if (!res.ok) throw problem('LH_NOT_READY')
