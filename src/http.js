@@ -193,10 +193,38 @@ export function classifyFailure(status, payload, retryAfterMs) {
   return new UpstreamError(message, CODE.server, { status, type })
 }
 
-/** Parse `Retry-After` into milliseconds, when the header carries a number. */
-function retryAfter(header) {
-  const seconds = Number(header)
-  return Number.isFinite(seconds) && seconds > 0 ? Math.trunc(seconds * 1000) : undefined
+/**
+ * Parse a `Retry-After` header into milliseconds.
+ *
+ * RFC 9110 lets the header carry either delta-seconds or an HTTP-date, and this
+ * lane's gateway is not the only thing that answers one: a CDN or WAF in front
+ * of it routinely names an instant. Reading only the numeric form dropped the
+ * date spelling entirely (`Number('Tue, 01 Dec 2026 …')` is NaN), so the
+ * classified failure arrived with no window at all and the harness fell back to
+ * its own backoff — retrying into a window the server had just asked it to wait
+ * out. `laneRetryAfterMs` in `src/egress.js` and the account core's
+ * `parseRetryAfterMs` already read both shapes; this is the same rule for the
+ * four posters, which all shared a numeric-only copy of it.
+ *
+ * A pure number must never reach `Date.parse` (it reads as a 1970-era instant,
+ * i.e. an expired window), a non-positive delta means "now" and is reported as
+ * no window, and a date in the past is likewise no window. An unreadable value
+ * is `undefined` so the caller keeps its own fallback.
+ *
+ * @param {string|null|undefined} value - the raw header value
+ * @param {number} [now] - the instant a date form is measured against
+ * @returns {number|undefined} milliseconds, or undefined when there is no window
+ */
+export function retryAfterMs(value, now = Date.now()) {
+  if (value === null || value === undefined) return undefined
+  const text = String(value).trim()
+  if (text === '') return undefined
+  const seconds = Number(text)
+  if (Number.isFinite(seconds)) return seconds > 0 ? Math.trunc(seconds * 1000) : undefined
+  const at = Date.parse(text)
+  if (!Number.isFinite(at)) return undefined
+  const remaining = at - now
+  return remaining > 0 ? remaining : undefined
 }
 
 /**
@@ -472,7 +500,7 @@ export async function postStreamed({ path, body, session, attributionUserAgent, 
     throw new UpstreamError(`our-free-model: upstream request failed: ${error?.message ?? error}${transportCause(error)}`, CODE.transport)
   }
 
-  const setRetry = retryAfter(response.headers.get('retry-after'))
+  const setRetry = retryAfterMs(response.headers.get('retry-after'))
   if (!response.ok) {
     const text = await response.text().catch(() => '')
     // An empty 5xx body is the case #549 is about: there is no envelope to
