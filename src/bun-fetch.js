@@ -70,13 +70,41 @@ export function bunWorkerPath() {
   return workerPath;
 }
 
-/** Candidate discovery also works for GUI hosts whose inherited PATH is stale. */
+/**
+ * Candidate discovery also works for GUI hosts whose inherited PATH is stale.
+ *
+ * Beyond the spawn PATH and the well-known manager locations, probe pnpm and
+ * yarn global bins directly (#1204): a GUI host launched without the shell's
+ * PATH edits (pnpm setup appends to .bashrc, not to the desktop session)
+ * never sees a pnpm/yarn-installed bun even though `bun --version` works in
+ * the user's terminal. Only native binaries count — the finder's .exe/X_OK
+ * checks skip yarn's JS shims, pnpm's shell wrappers and npm's .cmd files.
+ */
 export function bunExecutableCandidates({ platform = process.platform, env = process.env, home = homedir() } = {}) {
   const name = platform === 'win32' ? 'bun.exe' : 'bun';
+  const sep = platform === 'win32' ? ';' : ':';
+  const pathParts = (env.PATH || '').split(sep).filter(Boolean).map(p => p.replace(/^"|"$/g, ''));
+  // pnpm's global bin dir lands on PATH only after `pnpm setup` edits the
+  // shell profile; GUI hosts miss it. Probe the default locations instead.
+  const pnpmBins = [
+    env.PNPM_HOME && join(env.PNPM_HOME, name),
+    platform === 'win32'
+      ? env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'pnpm', name)
+      : join(home, '.local', 'share', 'pnpm', 'bin', name),
+    // pnpm's own store layout (pnpm-managed global installs on any OS).
+    join(home, '.local', 'share', 'pnpm', 'global', '5', 'node_modules', '.bin', name),
+    join(home, 'Library', 'pnpm', name),
+  ].filter(Boolean);
+  // Yarn classic puts global shims in ~/.yarn/bin (added to PATH by yarn's
+  // installer, again shell-only). Yarn 2+ global cache is pm-agnostic and
+  // not probed: its bins are JS entrypoints, which the X_OK gate rejects.
+  const yarnBins = [join(home, '.yarn', 'bin', name)];
   return [env.OUR_FREE_MODEL_BUN,
     env.BUN_INSTALL && join(env.BUN_INSTALL, 'bin', name),
     join(home, '.bun', 'bin', name),
-    ...(env.PATH || '').split(platform === 'win32' ? ';' : ':').filter(Boolean).map(p => join(p.replace(/^"|"$/g, ''), name)),
+    ...pnpmBins,
+    ...yarnBins,
+    ...pathParts.map(p => join(p, name)),
     ...(platform === 'darwin' ? ['/opt/homebrew/bin/bun', '/usr/local/bin/bun', '/opt/local/bin/bun'] : []),
     ...(platform === 'win32' ? [
       env.APPDATA && join(env.APPDATA, 'npm', 'node_modules', 'bun', 'bin', name),

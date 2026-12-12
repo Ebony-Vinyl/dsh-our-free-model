@@ -57,6 +57,40 @@ try {
     assert.equal(bunExecutableCandidates({ platform: 'darwin', env: { OUR_FREE_MODEL_BUN: '/chosen/bun' }, home })[0], '/chosen/bun');
     assert.ok(mac.every(candidate => !candidate.endsWith('.cmd')));
   });
+  await test('pnpm and yarn global bins are probed when PATH is empty (#1204)', async () => {
+    const home = path.join(os.tmpdir(), 'ofm-bun-pnpm-home');
+    const posix = bunExecutableCandidates({ platform: 'linux', env: {}, home });
+    assert.ok(posix.includes(path.join(home, '.local', 'share', 'pnpm', 'bin', 'bun')), 'pnpm global bin (POSIX default)');
+    assert.ok(posix.includes(path.join(home, '.yarn', 'bin', 'bun')), 'yarn classic bin');
+    const pnpmHome = bunExecutableCandidates({ platform: 'linux', env: { PNPM_HOME: '/opt/pnpm' }, home });
+    assert.ok(pnpmHome.includes(path.join('/opt/pnpm', 'bun')), 'PNPM_HOME honoured');
+    const win = bunExecutableCandidates({ platform: 'win32', env: { LOCALAPPDATA: home }, home });
+    assert.ok(win.includes(path.join(home, 'pnpm', 'bun.exe')), 'pnpm global bin (Windows default)');
+    assert.ok(win.includes(path.join(home, '.yarn', 'bin', 'bun.exe')), 'yarn bin (Windows home)');
+    // The user's own explicit choice still outranks every probed location.
+    assert.equal(bunExecutableCandidates({ platform: 'linux', env: { OUR_FREE_MODEL_BUN: '/chosen/bun' }, home })[0], '/chosen/bun');
+    // A pnpm-installed bun is actually found with an empty PATH.
+    const keys = ['OUR_FREE_MODEL_BUN', 'BUN_INSTALL', 'PNPM_HOME', 'PATH', 'HOME', 'USERPROFILE'];
+    const previous = Object.fromEntries(keys.map(k => [k, process.env[k]]));
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bun-pnpm-'));
+    try {
+      const probeHome = path.join(scratch, 'home');
+      const pnpmBun = path.join(probeHome, '.local', 'share', 'pnpm', 'bin', 'bun');
+      fs.mkdirSync(path.dirname(pnpmBun), { recursive: true });
+      fs.writeFileSync(pnpmBun, '');
+      if (process.platform !== 'win32') fs.chmodSync(pnpmBun, 0o755);
+      process.env.HOME = probeHome;
+      process.env.USERPROFILE = probeHome;
+      delete process.env.OUR_FREE_MODEL_BUN;
+      delete process.env.BUN_INSTALL;
+      delete process.env.PNPM_HOME;
+      process.env.PATH = '';
+      assert.equal(findBunExecutable(), path.resolve(pnpmBun));
+    } finally {
+      for (const k of keys) { if (previous[k] === undefined) delete process.env[k]; else process.env[k] = previous[k]; }
+      fs.rmSync(scratch, { recursive: true, force: true });
+    }
+  });
   await test('string and byte bodies / request and response headers', async () => {
     for (const body of ['hello ✓\u0000', Uint8Array.from([0, 255, 128, 10, 13])]) {
       const response = await call('/echo', { method: 'POST', headers: { 'x-test': 'kept', authorization: 'Bearer PRIVATE' }, body });
