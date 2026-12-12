@@ -20,7 +20,12 @@
   background: rgb(0 0 0 / 52%);
 }
 /* 进场：淡入 + 轻微上浮。用 [open] 限定，关闭时不播 */
-.ofm-disclaimer-dialog[open] { animation: m-rise var(--dur-base) var(--ease-out-expo) both; }
+.ofm-disclaimer-dialog[open] {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  animation: m-rise var(--dur-base) var(--ease-out-expo) both;
+}
 
 .ofm-disclaimer-dialog > header {
   position: relative;
