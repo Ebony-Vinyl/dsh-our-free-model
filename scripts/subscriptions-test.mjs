@@ -82,6 +82,25 @@ try {
     assert.equal(service.list()[0].quota.windows.length, 0)
     assert.equal(service.list()[0].models[0], 'gpt-5.4')
   })
+  await check('Claude ISO-string expiresAt is accepted and stored as epoch milliseconds', () => {
+    const dataDir = path.join(scratch, 'iso-expiry')
+    const service = newService({ dataDir })
+    // Claude Code writes `.credentials.json` expiresAt as an ISO 8601 string;
+    // the module must not reject the very file it claims to import.
+    const iso = new Date(Date.now() + 3600000).toISOString()
+    const row = service.import({ ...claude(), credentials: { claudeAiOauth: {
+      accessToken: secret.claude, refreshToken: secret.refresh,
+      expiresAt: iso, subscriptionType: 'max',
+    } } })
+    assert.equal(row.provider, 'claude')
+    const saved = JSON.parse(fs.readFileSync(privateFile(dataDir), 'utf8')).accounts[0]
+    assert.equal(saved.credentials.expiresAt, Date.parse(iso), 'the stored value is numeric')
+    assert.ok(saved.credentials.expiresAt > Date.now())
+    // A string that is not a date still fails safely.
+    assert.throws(() => service.import({ ...claude(), credentials: { claudeAiOauth: {
+      accessToken: secret.claude, expiresAt: 'someday',
+    } } }), errorCode('INVALID_INPUT'))
+  })
   await check('malformed credentials, providers, labels, expiry, models and formats fail safely', () => {
     const service = newService()
     const invalid = [
