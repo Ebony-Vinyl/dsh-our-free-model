@@ -57,6 +57,57 @@ try {
     assert.equal(bunExecutableCandidates({ platform: 'darwin', env: { OUR_FREE_MODEL_BUN: '/chosen/bun' }, home })[0], '/chosen/bun');
     assert.ok(mac.every(candidate => !candidate.endsWith('.cmd')));
   });
+  await test('managed Bun receipt is read safely and follows the explicit override before system candidates', async () => {
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bun-managed-discovery-'));
+    const dshHome = path.join(scratch, 'dsh'), dataRoot = path.join(dshHome, 'our-free-model')
+    const managedRoot = path.join(dataRoot, 'local-hub', 'runtime', 'bun')
+    const versionDir = path.join(managedRoot, '1.4.5')
+    const name = process.platform === 'win32' ? 'bun.exe' : 'bun'
+    const executable = path.join(versionDir, name)
+    try {
+      fs.mkdirSync(versionDir, { recursive: true }); fs.writeFileSync(executable, 'synthetic managed executable')
+      if (process.platform !== 'win32') fs.chmodSync(executable, 0o755)
+      const active = path.join(managedRoot, 'active.json')
+      const record = { version: '1.4.5', path: executable, sha256: 'a'.repeat(64), installedAt: '2026-12-12T00:00:00.000Z' }
+      fs.writeFileSync(active, JSON.stringify(record))
+      const explicit = path.join(scratch, 'explicit', name)
+      const systemDirectory = path.join(scratch, 'system')
+      const system = path.join(systemDirectory, name)
+      const candidates = bunExecutableCandidates({ platform: process.platform, env: { OUR_FREE_MODEL_BUN: explicit, PATH: systemDirectory }, home: scratch, dshHome })
+      assert.equal(candidates[0], explicit)
+      assert.equal(candidates[1], executable)
+      assert.ok(candidates.indexOf(system) > 1)
+
+      // An absolute path outside the managed version directory is ignored.
+      fs.writeFileSync(active, JSON.stringify({ ...record, path: system }))
+      assert.equal(bunExecutableCandidates({ platform: process.platform, env: {}, home: scratch, dshHome }).includes(system), false)
+
+      // Invalid JSON and a symbolic executable never become candidates.
+      fs.writeFileSync(active, '{invalid json')
+      assert.equal(bunExecutableCandidates({ platform: process.platform, env: {}, home: scratch, dshHome }).includes(executable), false)
+    } finally { fs.rmSync(scratch, { recursive: true, force: true }) }
+  });
+  await test('managed discovery reuses the standalone default and configured OFM_HOME without PATH changes', async () => {
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bun-standalone-discovery-'));
+    const name = process.platform === 'win32' ? 'bun.exe' : 'bun';
+    const dshHome = path.join(scratch, 'dsh');
+    try {
+      for (const configured of [false, true]) {
+        const dataRoot = configured ? path.join(scratch, 'custom-data') : path.join(scratch, '.our-free-model');
+        const root = path.join(dataRoot, 'local-hub', 'runtime', 'bun');
+        const executable = path.join(root, '1.4.5', name);
+        fs.mkdirSync(path.dirname(executable), { recursive: true });
+        fs.writeFileSync(executable, 'managed standalone discovery fixture');
+        fs.writeFileSync(path.join(root, 'active.json'), JSON.stringify({
+          version: '1.4.5', path: executable, sha256: 'a'.repeat(64), installedAt: '2026-12-12T00:00:00.000Z',
+        }));
+        const env = configured ? { OFM_HOME: ` ${dataRoot} ` } : {};
+        const candidates = bunExecutableCandidates({ platform: process.platform, env, home: scratch, dshHome });
+        assert.equal(candidates[0], executable);
+        if (configured) assert.ok(!candidates.includes(path.join(scratch, '.our-free-model', 'local-hub', 'runtime', 'bun', '1.4.5', name)));
+      }
+    } finally { fs.rmSync(scratch, { recursive: true, force: true }) }
+  });
   await test('string and byte bodies / request and response headers', async () => {
     for (const body of ['hello ✓\u0000', Uint8Array.from([0, 255, 128, 10, 13])]) {
       const response = await call('/echo', { method: 'POST', headers: { 'x-test': 'kept', authorization: 'Bearer PRIVATE' }, body });
