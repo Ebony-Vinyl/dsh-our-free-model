@@ -536,7 +536,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
             const rowId = testModelIdFor(model)
             const testing = operation === 'test' && test !== undefined && testModelIdFor(test.model) === rowId
             const nvidiaNimLocked = isNvidiaNim(model) && needsNvidiaNimAuth(summary.eacAuth)
-            const nvidiaNimStarUrl = nvidiaNimLocked ? githubRepoUrl(summary.eacAuth?.repo) : undefined
+            const nvidiaNimStarUrl = nvidiaNimLocked ? githubRepoUrl(summary.eacAuth?.repo ?? 'Ebony-Vinyl/dsh-our-free-model') : undefined
             const eacRegionUnavailable = model.channel === 'eac' && summary.eacAuth?.regionUnavailable === true
             const state = eacRegionUnavailable ? 'region-blocked'
               : model.availabilitySource === 'listing' ? 'listed' : model.availability ?? 'unknown'
