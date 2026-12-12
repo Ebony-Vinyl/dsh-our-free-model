@@ -98,6 +98,21 @@ test('successful JSON removes an echoed key and passes only safe response header
   assert.equal(seen[0].headers.authorization, `Bearer ${key}`)
 })
 
+test('successful JSON redacts unicode-escaped credentials in values and keys', async context => {
+  const key = 'sekret'
+  const { config } = await fixture(context, (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end('{"credential":"\\u0073ekret","\\u0073\\u0065kret":"value"}')
+  })
+  config.providers.cerebras.apiKey = key
+  const result = await posters.json({ config, providerId: 'cerebras', modelId: 'fixture-model' })
+  assert.equal(result.status, 200)
+  assert.equal(result.text.includes(key), false)
+  const parsed = JSON.parse(result.text)
+  assert.equal(parsed.credential, '[redacted]')
+  assert.deepEqual(Object.keys(parsed), ['credential', '[redacted]'])
+})
+
 test('host local JSON also removes its connection secret from successful output', async context => {
   const { baseUrl, config, seen } = await fixture(context, (_req, res) => {
     res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': `secret=${apiKey}` })

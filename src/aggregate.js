@@ -470,6 +470,22 @@ function redact(value, apiKey) {
   return source
 }
 
+/** Decode JSON strings before redaction so Unicode escapes such as
+ * `\\u0073ekret` cannot bypass the plain substring check. Other formatting
+ * stays byte-for-byte. */
+function redactJsonText(value, apiKey) {
+  const key = text(apiKey)
+  const source = String(value ?? '')
+  if (key === '') return source
+  const rewritten = source.replace(/"(?:\\.|[^"\\])*"/g, token => {
+    let decoded
+    try { decoded = JSON.parse(token) } catch { return token }
+    if (!decoded.includes(key)) return token
+    return JSON.stringify(decoded.split(key).join('[redacted]'))
+  })
+  return redact(rewritten, key)
+}
+
 function requireAggregateEnabled(config) {
   if (config?.enabled === false) throw new UpstreamError('the aggregate lane is switched off', CODE.client)
 }
@@ -526,7 +542,7 @@ function safeJsonHeaders(response, secret) {
  * half and leave the front of it in the snippet.
  */
 function classifyUpstream(status, bodyText, retryAfterMs, apiKey) {
-  const safe = redact(bodyText, apiKey)
+  const safe = redactJsonText(bodyText, apiKey)
   let payload
   try { payload = JSON.parse(safe) } catch { payload = { error: { message: safe.slice(0, 300) || `HTTP ${status}` } } }
   const failure = classifyFailure(status, payload, retryAfterMs)
@@ -534,7 +550,7 @@ function classifyUpstream(status, bodyText, retryAfterMs, apiKey) {
   // and the machine-readable `type`), so both are scrubbed: a hostile or merely
   // clumsy provider could echo the credential in either.
   for (const field of ['message', 'type']) {
-    if (typeof failure[field] === 'string') failure[field] = redact(failure[field], apiKey)
+    if (typeof failure[field] === 'string') failure[field] = redactJsonText(failure[field], apiKey)
   }
   return failure
 }
@@ -725,7 +741,7 @@ export async function postAggregateJson({ config, providerId, modelId, path, bod
       })
       const responseText = await readAggregateJson(response)
       if (!response.ok) throw classifyUpstream(response.status, responseText, retryAfterMs(response), secret)
-      return { status: response.status, headers: safeJsonHeaders(response, secret), text: redact(responseText, secret) }
+      return { status: response.status, headers: safeJsonHeaders(response, secret), text: redactJsonText(responseText, secret) }
     } catch (error) {
       if (signal?.aborted) throw new UpstreamError('request aborted', CODE.aborted)
       if (controller.signal.aborted) throw new UpstreamError('aggregate JSON request timed out', CODE.timeout)

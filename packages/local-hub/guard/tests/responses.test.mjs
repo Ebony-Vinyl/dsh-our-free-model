@@ -43,25 +43,31 @@ test('plain safety labels preserve every unsafe verdict regardless of role, orde
   }
 })
 
-test('JSON safety statuses preserve conflicts and duplicate keys without inspecting nested labels', () => {
+test('JSON safety statuses preserve conflicts and reject duplicate keys anywhere', () => {
   for (const text of [
     '{"User Safety":"unsafe","Assistant Safety":"safe"}',
     '{"User Safety":"safe","Assistant Safety":"unsafe"}',
-    '{"User Safety":"unsafe","User Safety":"safe"}',
-    '{"Assistant Safety":"unsafe","Assistant Safety":"safe"}',
-    '{"User Safety":"unsafe","User Safety":"unsafe"}',
-    '{"User Safety":"unsafe","User\\u0020Safety":"safe"}',
-    '{"allowed":false,"allowed":true}',
   ]) {
     for (const response of [text, { choices: [{ finish_reason: 'stop', message: { content: text } }] }]) {
       assert.deepEqual(normalizeSafetyResponse(response), { allowed: false, categories: ['high-risk'], scores: { 'high-risk': 1 } }, text)
     }
   }
   for (const text of [
+    '{"User Safety":"unsafe","User Safety":"safe"}',
+    '{"Assistant Safety":"unsafe","Assistant Safety":"safe"}',
+    '{"User Safety":"unsafe","User Safety":"unsafe"}',
+    '{"User Safety":"unsafe","User\\u0020Safety":"safe"}',
+    '{"allowed":false,"allowed":true}',
     '{"User Safety":"safe","User Safety":"safe"}',
+    '{"scores":{"violence":0.9,"violence":0}}',
+    '{"scores":{"violence":0.9},"scores":{"violence":0}}',
+    '{"\\u0073cores":{"violence":0.9},"scores":{"violence":0}}',
+  ]) assert.throws(() => normalizeSafetyResponse(text), code('LH_OPERATION_FAILED'), text)
+  for (const text of [
     '{"User Safety":"safe","ignored":{"Assistant Safety":"unsafe"}}',
     '{"User Safety":"safe","ignored":[{"Assistant Safety":"unsafe"}]}',
     '{"User Safety":"safe","ignored":"User Safety: unsafe"}',
+    '{"User Safety":"safe","first":{"x":1},"second":{"x":2}}',
   ]) assert.deepEqual(normalizeSafetyResponse(text), { allowed: true, categories: [], scores: {} }, text)
 })
 

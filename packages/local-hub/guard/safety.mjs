@@ -24,7 +24,59 @@ function readStatus(value) {
   throw new LocalHubError('LH_OPERATION_FAILED', 502)
 }
 
+function assertNoDuplicateJsonKeys(source) {
+  const stack = []
+  let index = 0
+  const whitespace = /\s/
+  const readString = () => {
+    const start = index
+    index += 1
+    let escaped = false
+    while (index < source.length) {
+      const character = source[index]
+      index += 1
+      if (escaped) { escaped = false; continue }
+      if (character === '\\') { escaped = true; continue }
+      if (character === '"') return source.slice(start, index)
+    }
+    return source.slice(start)
+  }
+  while (index < source.length) {
+    const character = source[index]
+    if (whitespace.test(character)) { index += 1; continue }
+    if (character === '"') {
+      const token = readString()
+      const top = stack.at(-1)
+      if (top?.type === 'object' && top.expectKey) {
+        let key
+        try { key = JSON.parse(token) } catch { continue }
+        if (top.keys.has(key)) throw new LocalHubError('LH_OPERATION_FAILED', 502)
+        top.keys.add(key)
+        top.expectKey = false
+      }
+      continue
+    }
+    if (character === '{') { stack.push({ type: 'object', keys: new Set(), expectKey: true }); index += 1; continue }
+    if (character === '[') { stack.push({ type: 'array' }); index += 1; continue }
+    if (character === '}' || character === ']') { stack.pop(); index += 1; continue }
+    if (character === ':') {
+      const top = stack.at(-1)
+      if (top?.type === 'object') top.expectKey = false
+      index += 1
+      continue
+    }
+    if (character === ',') {
+      const top = stack.at(-1)
+      if (top?.type === 'object') top.expectKey = true
+      index += 1
+      continue
+    }
+    index += 1
+  }
+}
+
 function parseSafetyJson(source, statuses) {
+  assertNoDuplicateJsonKeys(source)
   const value = JSON.parse(source)
   // JSON.parse also overwrites duplicate keys. Inspect every top-level status
   // in the validated JSON while skipping strings and nested objects/arrays.
