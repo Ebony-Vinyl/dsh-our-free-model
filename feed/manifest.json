@@ -1,7 +1,7 @@
 {
   "version": "3.0.5",
   "base": "../",
-  "publishedAt": "2026-12-12T06:37:50.766Z",
+  "publishedAt": "2026-12-12T06:44:27.928Z",
   "notes": "",
   "files": [
     {
@@ -16,8 +16,8 @@
     },
     {
       "path": "client.js",
-      "size": 990094,
-      "sha256": "7877b68473390716443df683e4219453f5d18cdedbf98aadfcaa271477e6e8f8"
+      "size": 996854,
+      "sha256": "29f1fe1ee1d72a2acb2cd3758339bcc999be20be22c5ff13da0ab5254c4189e6"
     },
     {
       "path": "cordis.patch.yml",
@@ -251,8 +251,8 @@
     },
     {
       "path": "src/http.js",
-      "size": 36514,
-      "sha256": "4004f946e5f6c13f059f17054f2fae853d4ae79c4d9a891fc021ff8df3843696"
+      "size": 37356,
+      "sha256": "5986eb6d0b2a835e3ad3eccefaeb9124f8bc354f93283e22e0b2dd9313d1d82b"
     },
     {
       "path": "src/kilo.js",
@@ -770,5 +770,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "xJoIXpcS+nh4pt4+ldQ4sM0ldrhAsl9e0Gn/plmpAoerccVtFGRngoSRhojAShV09JbJuSQw60MqKG98XAR1CQ=="
+  "signature": "Zr/jJj/tiSLsL1k4GH1ygBsd1mnJ9ZVULdD9PLzhIwsR90f5/xwGBmc0TWqWRqvLQzVqKcgkGgHdvaaISkE0DA=="
 }
