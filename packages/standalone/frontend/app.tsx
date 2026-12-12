@@ -61,9 +61,15 @@ function LoginScreen({ request }: { request: Request }) {
 }
 function LoadingScreen() { return <div id="loading-screen" className="loading-screen"><div className="loading-inner"><div className="brand-mark loading-brand">ofm<span>·</span></div><span className="loading-bar" aria-hidden="true"><span className="loading-bar-fill" /></span><p>{t('ui.connecting')}</p></div></div> }
 function ChannelMount({ kind, summary }: { kind: 'channels' | 'eac'; summary: Snapshot['summary'] & { reload(): void } }) {
-  const [module, setModule] = useState<typeof import('./channels.mjs')>(); const generation = useRef(0); const summaryRef = useRef(summary); summaryRef.current = summary
-  useEffect(() => { const current = ++generation.current; let alive = true; void import('./channels.mjs').then(value => { if (alive && current === generation.current) setModule(value) }); return () => { alive = false; generation.current++; module?.hide() } }, [kind])
+  const [module, setModule] = useState<typeof import('./channels.mjs')>(); const [failed, setFailed] = useState(false); const [attempt, setAttempt] = useState(0); const generation = useRef(0); const summaryRef = useRef(summary); summaryRef.current = summary
+  useEffect(() => {
+    const current = ++generation.current; let alive = true
+    setFailed(false)
+    void import('./channels.mjs').then(value => { if (alive && current === generation.current) setModule(value) }).catch(() => { if (alive && current === generation.current) setFailed(true) })
+    return () => { alive = false; generation.current++ }
+  }, [kind, attempt])
   useEffect(() => { if (!module) return; module.show(kind, summaryRef.current); return () => module.hide() }, [module, kind])
+  if (failed) return <div className="channel-error" role="alert"><span>{t('ui.channelFailed')}</span><button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>{t('action.retry')}</button></div>
   return <div id="channel-root" className="ofm_root" role={module ? undefined : 'status'}>{module ? null : t('ui.loadingChannels')}</div>
 }
 function LazyPage({ name, snapshot, host, active }: { name: 'models' | 'usage' | 'settings'; snapshot: Snapshot; host: Host; active: boolean }) {

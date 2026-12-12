@@ -757,6 +757,7 @@ window.__ModuleLoader__.load({
         'chan.model.live': '模型来源：官方实时目录（{time} 拉取）。模型与倍率仅代表该次目录下发时刻，仅供参考，不代表当前价格或实际扣费。',
         'chan.model.liveNote': '目录已通过官方 models.list 实时接口刷新；重新打开模型页会按需更新。',
         'chan.error': '操作失败：{reason}',
+        'chan.invalidResponse': '渠道返回的数据格式无效，请重试。',
         'chan.confirm.delete': '移除账号 {name}？该账号的凭据会一并删除。',
         'chan.rpc.unavailable': '宿主未提供 connection 服务，渠道操作暂不可用。',
         'nav.tab.ledger': '数据看板',
@@ -1909,6 +1910,7 @@ window.__ModuleLoader__.load({
         'chan.model.live': 'Model source: live official catalog (fetched {time}). Models and multipliers reflect that fetch only; reference only, not current prices or actual charges.',
         'chan.model.liveNote': 'The catalog was refreshed from the official models.list endpoint; reopening the model tab refreshes it as needed.',
         'chan.error': 'Action failed: {reason}',
+        'chan.invalidResponse': 'The channel returned invalid data. Please retry.',
         'chan.confirm.delete': 'Remove account {name}? Its credential is deleted with it.',
         'chan.rpc.unavailable': 'This host exposes no connection service, so channel actions are unavailable.',
         'nav.tab.ledger': 'Dashboard',
@@ -3061,6 +3063,7 @@ window.__ModuleLoader__.load({
         'chan.model.live': 'Источник моделей: актуальный официальный каталог (получен {time}). Модели и множители отражают только момент загрузки каталога; это справка, а не текущие цены или фактические списания.',
         'chan.model.liveNote': 'Каталог обновлён через официальный интерфейс models.list; при повторном открытии вкладки моделей он обновится по мере необходимости.',
         'chan.error': 'Действие не удалось: {reason}',
+        'chan.invalidResponse': 'Канал вернул неверные данные. Повторите попытку.',
         'chan.confirm.delete': 'Удалить аккаунт {name}? Вместе с ним удалится его ключ доступа.',
         'chan.rpc.unavailable': 'Этот хост не предоставляет сервис подключений, поэтому действия с каналами недоступны.',
         'nav.tab.ledger': 'Панель',
@@ -8346,6 +8349,66 @@ window.__ModuleLoader__.load({
      * does not offer it still renders the free and EAC pages, with this one
      * explaining itself instead of breaking.
      */
+    const channelRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+    function validateChannelResult(method, value) {
+      const fail = () => { throw Object.assign(new Error(`Invalid channel response: ${method}`), { code: 'INVALID_CHANNEL_RESPONSE' }) }
+      const record = entry => channelRecord(entry) || fail()
+      const optional = (entry, key, valid) => entry[key] === undefined || valid(entry[key]) || fail()
+      const text = entry => typeof entry === 'string'
+      const identifier = entry => text(entry) && entry.trim() !== ''
+      const number = entry => typeof entry === 'number' && Number.isFinite(entry)
+      const boolean = entry => typeof entry === 'boolean'
+      const array = (entries, check) => {
+        if (!Array.isArray(entries)) fail()
+        for (const entry of entries) { record(entry); check(entry) }
+      }
+      if (method === 'provider.status') {
+        record(value); record(value.statuses)
+        for (const status of Object.values(value.statuses)) {
+          record(status); optional(status, 'closed', boolean)
+          for (const key of ['accounts', 'models']) {
+            if (status[key] === undefined) continue
+            record(status[key])
+            for (const count of ['total', key === 'accounts' ? 'enabled' : 'disabled']) {
+              optional(status[key], count, entry => Number.isSafeInteger(entry) && entry >= 0)
+            }
+          }
+        }
+      } else if (['account.list', 'model.list', 'credits.status', 'credits.balances'].includes(method)) {
+        record(value)
+        const key = method === 'model.list' ? 'models' : 'accounts'
+        array(value[key], entry => {
+          if (!identifier(entry[method.startsWith('credits.') ? 'accountId' : 'id'])) fail()
+          optional(entry, 'nickname', text); optional(entry, 'name', text); optional(entry, 'error', text)
+          for (const flag of ['enabled', 'refreshable', 'disabled', 'dead', 'isFree']) optional(entry, flag, boolean)
+          if (method === 'credits.status' && entry.status != null) {
+            record(entry.status)
+            optional(entry.status, 'todayCheckedIn', boolean); optional(entry.status, 'todayCredit', number)
+          }
+          if (method === 'credits.balances' && entry.balance != null) {
+            record(entry.balance); optional(entry.balance, 'total', number)
+            if (entry.balance.packages !== undefined) array(entry.balance.packages, item => {
+              if (!text(item.name) || !number(item.remaining)) fail()
+            })
+          }
+        })
+        if (method === 'model.list' && value.catalog != null) {
+          record(value.catalog)
+          optional(value.catalog, 'source', text); optional(value.catalog, 'snapshotDate', text)
+          optional(value.catalog, 'refreshedAt', number)
+        }
+      } else if (method === 'credits.claimAll' && value?.results !== undefined) {
+        array(value.results, entry => {
+          record(entry.outcome); optional(entry.outcome, 'kind', text); optional(entry.outcome, 'message', text)
+        })
+      }
+      return value
+    }
+
+    const channelFailure = (error, t) => error?.code === 'INVALID_CHANNEL_RESPONSE'
+      ? t('chan.invalidResponse') : String(error?.message ?? error)
+
     function sameChannelTransport(left, right) {
       return left === right || (left !== null && right !== null
         && typeof left === 'object' && typeof right === 'object'
@@ -8391,9 +8454,9 @@ window.__ModuleLoader__.load({
         const timer = setTimeout(() => controller.abort(), timeoutMs)
         try {
           const result = await latest.call.call(latest.connection.rpc, '/api', 'channel-pack', { method, payload }, controller.signal)
-          if (result?.ok === true) return result.value
+          if (result?.ok === true) return validateChannelResult(method, result.value)
           if (result?.ok === false) throw new Error(result.error?.message ?? result.error?.code ?? 'rpc-failed')
-          return result
+          return validateChannelResult(method, result)
         } finally { clearTimeout(timer) }
       }, [readTransport, transport])
       rpc.transport = readTransport
@@ -8496,6 +8559,7 @@ window.__ModuleLoader__.load({
       const balancePending = useRef(null)
       const balanceGeneration = useRef(0)
       const claimPending = useRef(false)
+      const [readErrors, setReadErrors] = useState({})
       const creditCapability = CHANNEL_CREDITS[channel.id]
       const [zcodeProvider, setZcodeProvider] = useState(() => {
         try { return window.localStorage?.getItem(ZCODE_PROVIDER_KEY) === 'zai' ? 'zai' : 'bigmodel' } catch { return 'bigmodel' }
@@ -8519,54 +8583,86 @@ window.__ModuleLoader__.load({
       const stateText = pending ? t('chan.state.loading') : status?.closed === true ? t('chan.state.closed') : connected ? t('chan.state.on') : t('chan.state.off')
 
       const loadAccounts = useCallback(async () => {
+        const owner = modelRequest.current
+        if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
+        const generation = owner.accounts = (owner.accounts ?? 0) + 1
+        const transport = channelTransport(rpc)
+        const current = () => modelRequest.current === owner && owner.accounts === generation
+          && sameChannelTransport(transport, channelTransport(rpc))
         try {
-          const value = await rpc('account.list', { provider: channel.id })
-          setAccounts(value?.accounts ?? [])
-        } catch (error) { setAccounts([]); onError(channel, error) }
-      }, [rpc, channel.id, onError])
+          const value = validateChannelResult('account.list', await rpc('account.list', { provider: channel.id }))
+          if (!current()) return
+          setAccounts(value.accounts)
+          setReadErrors(previous => ({ ...previous, accounts: '' }))
+        } catch (error) {
+          if (current()) {
+            setAccounts([]); setReadErrors(previous => ({ ...previous, accounts: channelFailure(error, t) }))
+            if (error?.code !== 'INVALID_CHANNEL_RESPONSE') onError(channel, error)
+          }
+        }
+      }, [rpc, channel.id, onError, t])
       const loadModels = useCallback(async () => {
         const owner = modelRequest.current
         if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
         const generation = ++owner.generation
+        const transport = channelTransport(rpc)
         const current = () => modelRequest.current === owner && owner.generation === generation
+          && sameChannelTransport(transport, channelTransport(rpc))
         try {
-          const value = await rpc('model.list', { provider: channel.id })
+          const value = validateChannelResult('model.list', await rpc('model.list', { provider: channel.id }))
           if (!current()) return
-          setModels(value?.models ?? [])
+          setModels(value.models)
           setModelCatalog({ provider: channel.id, value: value?.catalog })
-        } catch (error) { if (current()) { setModels([]); onError(channel, error) } }
-      }, [rpc, channel.id, onError])
+          setReadErrors(previous => ({ ...previous, models: '' }))
+        } catch (error) {
+          if (current()) {
+            setModels([]); setReadErrors(previous => ({ ...previous, models: channelFailure(error, t) }))
+            if (error?.code !== 'INVALID_CHANNEL_RESPONSE') onError(channel, error)
+          }
+        }
+      }, [rpc, channel.id, onError, t])
       const loadCredits = useCallback(async () => {
         if (!CHANNEL_CREDITS[channel.id]?.status) return
+        const owner = modelRequest.current
+        if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
+        const generation = owner.credits = (owner.credits ?? 0) + 1
+        const transport = channelTransport(rpc)
+        const current = () => modelRequest.current === owner && owner.credits === generation
+          && sameChannelTransport(transport, channelTransport(rpc))
         try {
-          const value = await rpc('credits.status', { provider: channel.id })
-          setCredits(value?.accounts ?? [])
-        } catch { setCredits([]) }
-      }, [rpc, channel.id])
+          const value = validateChannelResult('credits.status', await rpc('credits.status', { provider: channel.id }))
+          if (!current()) return
+          setCredits(value.accounts)
+          setReadErrors(previous => ({ ...previous, credits: '' }))
+        } catch (error) { if (current()) { setCredits([]); setReadErrors(previous => ({ ...previous, credits: channelFailure(error, t) })) } }
+      }, [rpc, channel.id, t])
       const loadBalances = useCallback((afterWrite = false) => {
-        if (!CHANNEL_CREDITS[channel.id] || !rpc) return Promise.resolve()
+        if (!CHANNEL_CREDITS[channel.id] || !rpc || !modelRequest.current
+          || modelRequest.current.provider !== channel.id || modelRequest.current.rpc !== rpc) return Promise.resolve()
         const pending = balancePending.current
         if (!afterWrite && pending?.provider === channel.id && pending.rpc === rpc) return pending.promise
         const generation = ++balanceGeneration.current
         const request = { provider: channel.id, rpc }
+        const transport = channelTransport(rpc)
+        const current = () => generation === balanceGeneration.current && sameChannelTransport(transport, channelTransport(rpc))
         balancePending.current = request
         setBalanceLoading(true); setBalanceError('')
         request.promise = (async () => {
           try {
-            const value = await rpc('credits.balances', { provider: channel.id, ...afterWrite ? { force: true } : {} }, 90_000)
-            if (generation === balanceGeneration.current) setBalances(value?.accounts ?? [])
+            const value = validateChannelResult('credits.balances', await rpc('credits.balances', { provider: channel.id, ...afterWrite ? { force: true } : {} }, 90_000))
+            if (current()) setBalances(value.accounts)
           } catch (error) {
-            if (generation === balanceGeneration.current) {
+            if (current()) {
               setBalances([])
-              setBalanceError(String(error?.message ?? error))
+              setBalanceError(channelFailure(error, t))
             }
           } finally {
-            if (generation === balanceGeneration.current) setBalanceLoading(false)
+            if (current()) setBalanceLoading(false)
             if (balancePending.current === request) balancePending.current = null
           }
         })()
         return request.promise
-      }, [rpc, channel.id])
+      }, [rpc, channel.id, t])
       useEffect(() => {
         setBalances(undefined); setBalanceError('')
         void loadBalances()
@@ -8821,7 +8917,7 @@ window.__ModuleLoader__.load({
         claimPending.current = true
         setBusy('claim'); setNotice('')
         try {
-          const value = await rpc('credits.claimAll', { provider: channel.id }, 180_000)
+          const value = validateChannelResult('credits.claimAll', await rpc('credits.claimAll', { provider: channel.id }, 180_000))
           const summary = value?.summary ?? value
           const claimed = Number(summary?.claimed ?? 0)
           const credit = Number(summary?.totalCredit ?? 0)
@@ -8899,6 +8995,9 @@ window.__ModuleLoader__.load({
             !creditCapability.quota && creditCapability.unit !== 'dollars' ? h('button', {
               type: 'button', className: 'ofm_minibtn', disabled: busy !== '', 'aria-pressed': fullBalances, onClick: toggleFullBalances,
             }, t('chan.credits.full')) : null) : null),
+        balanceError !== '' ? h('div', { className: 'ofm_balanceerror', role: 'alert' },
+          h('span', null, t('chan.credits.failed').replace('{reason}', balanceError)),
+          h('button', { type: 'button', className: 'ofm_btn ghost', disabled: balanceLoading || busy !== '' || !rpc, onClick: () => void loadBalances(true) }, t('retry'))) : null,
         compact ? h('div', { className: 'ofm_directoryactions' },
           h('span', { className: 'ofm_id' }, channel.id),
           h('button', {
@@ -8938,7 +9037,7 @@ window.__ModuleLoader__.load({
           accountsCount > 0 ? h('button', {
             type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc, 'aria-busy': busy === 'refreshAll' ? 'true' : undefined,
             onClick: () => accountAction('refreshAll', '', async () => {
-              for (const row of accounts ?? await rpc('account.list', { provider: channel.id }).then(v => v?.accounts ?? [])) {
+              for (const row of accounts ?? await rpc('account.list', { provider: channel.id }).then(value => validateChannelResult('account.list', value).accounts)) {
                 try { await rpc('account.refresh', { accountId: row.id }, 90_000) } catch (error) { onError(channel, error) }
               }
               onChanged(); await loadAccounts(); void loadBalances(true)
@@ -8959,13 +9058,14 @@ window.__ModuleLoader__.load({
             h('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' }, h('path', { d: 'M3 1.5l6 4.5-6 4.5z' })),
             t('chan.fold.models'), models === undefined ? null : ` (${models.length})`)),
         notice !== '' ? h('p', { className: 'ofm_note' }, notice) : null,
-        balanceError !== '' ? h('p', { className: 'ofm_balanceerror', role: 'alert' },
-          t('chan.credits.failed').replace('{reason}', balanceError))
-          : balanceFailures > 0 ? h('p', { className: 'ofm_balanceerror', role: 'status' },
+        ...Object.entries(readErrors).filter(([, reason]) => reason).map(([key, reason]) => h('div', { key, className: 'ofm_callout ofm_error', role: 'alert' },
+          h('span', null, t('chan.error').replace('{reason}', reason)),
+          h('button', { type: 'button', className: 'ofm_btn ghost', disabled: !rpc || busy !== '', onClick: () => void ({ accounts: loadAccounts, models: loadModels, credits: loadCredits })[key]() }, t('retry')))),
+        balanceError === '' && balanceFailures > 0 ? h('p', { className: 'ofm_balanceerror', role: 'status' },
             t('chan.credits.partial').replace('{count}', String(balanceFailures))) : null,
         open === 'accounts' ? h('div', { className: 'ofm_chanfold' },
           accounts === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 44 } })
-            : accounts.length === 0 ? h('p', { className: 'ofm_note' }, t('chan.noAccount'))
+            : accounts.length === 0 ? readErrors.accounts ? null : h('p', { className: 'ofm_note' }, t('chan.noAccount'))
               : h('div', { className: 'ofm_acctlist' }, accounts.map((row, index) => {
                 const credit = creditFor(row.id)
                 const pending = row.refreshable !== true && !Number.isFinite(row.expiresAt)
@@ -9263,24 +9363,25 @@ window.__ModuleLoader__.load({
         const current = () => generation === statusGeneration.current && request >= statusApplied.current
           && sameChannelTransport(transport, channelTransport(rpc))
         try {
-          const value = await rpc('provider.status', { providers: CHANNEL_PROVIDERS.map(row => row.id) })
+          const value = validateChannelResult('provider.status', await rpc('provider.status', { providers: CHANNEL_PROVIDERS.map(row => row.id) }))
           if (!current()) return
           statusApplied.current = request
-          setStatuses(value?.statuses ?? {})
+          setStatuses(value.statuses)
           setReady(true)
           setError('')
         } catch (err) {
           if (!current()) return
           // The pack imports asynchronously on a cold start; retry a bounded
           // few times before believing the failure and surfacing the reason.
-          if (attempt < 4) {
+          if (attempt < 4 && err?.code !== 'INVALID_CHANNEL_RESPONSE') {
             clearTimeout(statusRetry.current)
             statusRetry.current = setTimeout(() => { if (current()) void loadStatus(attempt + 1, generation) }, 4000)
             return
           }
-          setError(String(err?.message ?? err))
+          statusApplied.current = request
+          setError(channelFailure(err, t))
         }
-      }, [available, rpc])
+      }, [available, rpc, t])
 
       useEffect(() => {
         void loadStatus()
@@ -9301,7 +9402,7 @@ window.__ModuleLoader__.load({
       }, [loadStatus])
 
       const onError = useCallback((channel, err) => {
-        const reason = String(err?.message ?? err)
+        const reason = channelFailure(err, t)
         showToast({ title: t('chan.error').replace('{reason}', reason).slice(0, 120), body: channelDisplay(channel, t).name, tone: 'warn' })
       }, [t])
 
@@ -9363,7 +9464,9 @@ window.__ModuleLoader__.load({
           onError,
           onChanged,
         }))),
-        error !== '' && !failed ? h('p', { className: 'ofm_note' }, `${t('chan.error').replace('{reason}', error)}`) : null)
+        error !== '' && !failed ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+          h('span', null, t('chan.error').replace('{reason}', error)),
+          h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => void loadStatus() }, t('retry'))) : null)
     }
 
     // ── 数据看板 / 运行日志 / 网关设置 ────────────────────────────────────────

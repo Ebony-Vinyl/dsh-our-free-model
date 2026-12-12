@@ -286,13 +286,13 @@ gitLog.filterName = "git-log";
  * markers are a wire format a model has been trained to read; see
  * LICENSE.
  */
-var SUMMARY_ROW = /^(?:(?:added|removed|changed|audited|installed)\s+\d+\s+package|Finished\s+|BUILD SUCCESS|\d+\s+(?:vulnerabilities|packages?|warnings?|errors?)|Successfully (?:installed|built)|To address .* issues|Run `npm (?:audit|fund)`)|packages are looking for funding/i;
+var SUMMARY_ROW = /^(?:(?:added|removed|changed|audited|installed)\s+\d+\s+package|Finished\s+|BUILD SUCCESS|(?:found\s+)?\d+\s+(?:vulnerabilities|packages?|warnings?|errors?)|Successfully (?:installed|built)|To address .* issues|Run `npm (?:audit|fund)`)|packages are looking for funding/i;
 var ERROR_ROW = /^(?:npm (?:ERR!|error)|yarn error|\[ERROR\]|BUILD FAILED)/i;
 var DEPRECATION_ROW = /^npm warn deprecated/i;
 var WARNING_ROW = /^(?:npm warn|yarn warn|\[WARNING\])/i;
 var DIAGNOSTIC_START = /^error(?:\[|:)/i;
 var WARNING_DIAGNOSTIC_START = /^warning(?:\[|:)/i;
-var DIAGNOSTIC_CONTINUATION = /^\s*(?:-->|\||\d+\s*\||=)/;
+var DIAGNOSTIC_CONTINUATION = /^\s*(?:-->|\||\d+\s*\||=|found\b)/;
 var COMPILING_ROW = /^Compiling\s+\S+/i;
 var DOWNLOAD_ROW = /^(?:Downloading\s+\S+|Fetching\s+)/i;
 var DEPRECATION_SAMPLES = 3;
@@ -338,6 +338,8 @@ function buildOutput(input) {
         downloaded += 1;
       } else if (SUMMARY_ROW.test(text)) {
         summaries.push(row);
+      } else if (text !== "") {
+        return input;
       }
     }
     if (newline < 0) break;
@@ -748,7 +750,8 @@ var OPENING_SIGNALS = [
   [/^[*|/\\ ]*commit [0-9a-f]{7,40}$/m, gitLog],
   [/^(?:diff --git |@@ )/m, gitDiff],
   [/^(?:On branch |nothing to commit|Changes (?:not |to be )|Untracked files:)/m, gitStatus],
-  [/^(?:npm (?:warn|error|ERR!)|yarn (?:warn|error)|\s*Compiling\s+\S+|\s*Downloading\s+\S+|added \d+ package|\[ERROR\]|BUILD (?:SUCCESS|FAILED)|\s*Finished\s+|Successfully (?:installed|built)|ERROR:)/im, buildOutput]
+  [/^(?:npm (?:warn|error|ERR!)|yarn (?:warn|error)|\s*Compiling\s+\S+|\s*Downloading\s+\S+|added \d+ package|\[ERROR\]|BUILD (?:SUCCESS|FAILED)|\s*Finished\s+|Successfully (?:installed|built))/im, buildOutput],
+  [/^ERROR:/m, buildOutput]
 ];
 var LISTING_ROW = /^[-dlbcps][rwx-]{9}/;
 var PORCELAIN_ROW2 = /^(?!  )[ MADRCU?!][ MADRCU?!] \S/;

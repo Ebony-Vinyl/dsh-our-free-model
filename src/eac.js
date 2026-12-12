@@ -38,7 +38,30 @@ import { readEacUser } from './eac-user.js'
 import { egressOutlet, openTunnel } from './egress.js'
 
 const LISTING_TIMEOUT_MS = 15000
-const TURN_TIMEOUT_MS = 300000
+/** The idle deadline when nothing overrides it (issue #433: it is the lane's only bound). */
+export const DEFAULT_TURN_TIMEOUT_MS = 300000
+/** A zero/negative deadline would fail every turn instantly; one second is the floor. */
+export const MIN_TURN_TIMEOUT_MS = 1000
+
+/**
+ * The turn's idle deadline, in milliseconds.
+ *
+ * The lane has no fixed cutoff any more, so this deadline is the *only* bound
+ * on a stalled turn (issue #433). It used to be a bare constant: a user on a
+ * slow upstream could only see "no progress for 300s" with no way to widen it,
+ * and a test could only prove the timeout by waiting the full five minutes.
+ *
+ * `DSH_EAC_TURN_TIMEOUT_MS` overrides it. Anything unparsable, non-finite or
+ * non-positive falls back to the default rather than disabling the bound, and
+ * a positive value is clamped to at least {@link MIN_TURN_TIMEOUT_MS} so a
+ * stray small number cannot make every turn expire before the first byte.
+ */
+export function resolveTurnTimeoutMs(raw = process.env.DSH_EAC_TURN_TIMEOUT_MS) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return DEFAULT_TURN_TIMEOUT_MS
+  const parsed = Number(raw)
+  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_TURN_TIMEOUT_MS
+  return Math.max(MIN_TURN_TIMEOUT_MS, Math.floor(parsed))
+}
 
 /**
  * The private root Caddy issued for the replacement gateway. The endpoint is
@@ -435,7 +458,7 @@ export async function fetchSealedListing(credential, { signal, timeoutMs = LISTI
  * drops everything the free lane needs that this relay does not: session
  * fingerprints, request ids, the pooled-credential UA.
  */
-export async function postSealedStreamed({ credential, body, signal, onData, timeoutMs = TURN_TIMEOUT_MS }) {
+export async function postSealedStreamed({ credential, body, signal, onData, timeoutMs = resolveTurnTimeoutMs() }) {
   const bodyText = JSON.stringify(body)
   const turnUrl = `${credential.base}/chat/completions`
   let response
