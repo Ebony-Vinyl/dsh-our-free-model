@@ -409,6 +409,35 @@ export async function laneProxyEcho({ signal, timeoutMs = 8000, proxy: requested
  * origin-form the loopback relay serves. Call sites keep `redirect: 'error'` in
  * `init`, so a 3xx is a response, never a second hop that would dodge the outlet.
  */
+/**
+ * The proxy one aggregate provider is configured to dial through, or null.
+ *
+ * Issue #832: a user mixing domestic and foreign APIs cannot put every channel
+ * on the environment's proxy (some APIs are only reachable without it), so a
+ * per-provider override is the only workable shape. A typo'd address throws
+ * here, at the provider-resolution step, rather than on the first turn: the
+ * same rule `setFreeLaneProxies` follows for the free lane.
+ *
+ * An empty value means "no proxy for this provider" -- deliberately not "fall
+ * back to the environment", because the point of the setting is to opt out.
+ */
+export function providerProxy(raw) {
+  const text = String(raw ?? '').trim()
+  if (text === '') return null
+  return parseExitEntry(text)?.url ?? null
+}
+
+/**
+ * Fetch through one explicit proxy, reusing the lane's tunnel.
+ *
+ * Kept as a thin named entry so the aggregate lane does not reach into the
+ * private `laneProxiedFetch`: proxy support for a channel is exactly "open one
+ * tunnel to the target through the proxy, then speak HTTP over it".
+ */
+export function proxiedFetch(url, init, proxy) {
+  return laneProxiedFetch(url, init, proxy)
+}
+
 export async function egressFetch(url, init) {
   const relay = activeRelay
   const targetUrl = new URL(url instanceof Request ? url.url : String(url))
