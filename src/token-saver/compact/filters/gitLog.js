@@ -20,6 +20,14 @@
  * - **graph** — the same, prefixed with `*`, `|`, `/`, `\` by `--graph`;
  * - **full** — with `diff --git` bodies, which are collapsed to one marker line.
  *
+ * A fourth spelling rides on top of any of them: with `--decorate` (and whenever
+ * the user's `log.decorate` is on) the commit line gains a trailing ref list —
+ * `commit <sha> (HEAD -> main, tag: v2.2.3)`. It is decoration, not structure, so
+ * the parser reads past it. Without that, a decorated commit was not a commit at
+ * all: its body prose was kept verbatim, its subject went unlabelled, and the
+ * `file changed` line lost its indent, while the next commit in the same log was
+ * compacted normally.
+ *
  * The subject is the one indented line that follows the headers. Later indented
  * paragraphs are the body and are dropped; the `file changed` diffstat is kept
  * because it is a fact about the commit rather than commentary on it.
@@ -35,8 +43,14 @@
 
 import { GIT_LOG_MAX_LINES } from '../constants.js'
 
-/** A commit line, with or without graph decoration. */
-const COMMIT_LINE = /^(?:commit [0-9a-f]{7,40}$|[*|/\\ ]+commit [0-9a-f]{7,40})/i
+/**
+ * A commit line: graph decoration in front, `--decorate` refs behind.
+ *
+ * The ref list is the one variable part and it never carries a newline, so it is
+ * matched as a single parenthesised tail rather than by dropping the anchor — an
+ * unanchored pattern would also accept `commit <sha> and then some prose`.
+ */
+const COMMIT_LINE = /^[*|/\\ ]*commit [0-9a-f]{7,40}(?: \([^)\n]*\))?$/i
 
 /** `Author:` / `Date:` lines, with or without graph decoration. */
 const HEADER_LINE = /^[*|/\\ ]*(?:Author|Date):/i
