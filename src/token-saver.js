@@ -146,6 +146,7 @@ gitDiff.filterName = "git-diff";
 var PORCELAIN_ROW = /^[ MADRCU?!][ MADRCU?!] /;
 var LONG_FORM_ROW = /^\s*(modified|new file|deleted|renamed|both modified):\s+(.+)$/;
 var STAGED_LETTERS = "MADRC";
+var UNMERGED_PAIRS = /* @__PURE__ */ new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
 var STAGED = 0;
 var MODIFIED = 1;
 var UNTRACKED = 2;
@@ -175,12 +176,12 @@ function gitStatus(input) {
       if (row.startsWith("??")) {
         counts[UNTRACKED] += 1;
         if (samples[UNTRACKED].length < SECTIONS[UNTRACKED].limit) samples[UNTRACKED].push(path);
+      } else if (UNMERGED_PAIRS.has(row.slice(0, 2))) {
+        conflicts += 1;
       } else {
         if (STAGED_LETTERS.includes(row[0])) {
           counts[STAGED] += 1;
           if (samples[STAGED].length < SECTIONS[STAGED].limit) samples[STAGED].push(path);
-        } else if (row[0] === "U") {
-          conflicts += 1;
         }
         if (row[1] === "M" || row[1] === "D") {
           counts[MODIFIED] += 1;
