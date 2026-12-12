@@ -75,6 +75,19 @@ jobs:
           test -f "$tarball"
           tarball_sha=$(sha256sum "$tarball" | awk '{print $1}')
 
+          release_notes="docs/releases/${RELEASE_TAG#v}.md"
+          if [ ! -f "$release_notes" ]; then
+            printf '# %s\n' "$RELEASE_TAG" > release-notes.fallback.md
+            release_notes=release-notes.fallback.md
+          fi
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              --title "$RELEASE_TAG" \
+              --notes-file "$release_notes" \
+              --target "$GITHUB_SHA"
+          fi
+          gh release view "$RELEASE_TAG" >/dev/null
+
           # 改写 SHA256SUMS：只替换安装包与 tarball 那两行，其余资产的哈希保持原样。
           gh release download "$RELEASE_TAG" -p SHA256SUMS -O SHA256SUMS.prev || true
           if [ -f SHA256SUMS.prev ]; then

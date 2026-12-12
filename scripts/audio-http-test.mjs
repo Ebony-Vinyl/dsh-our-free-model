@@ -86,6 +86,7 @@ async function fixture(t, options = {}) {
 
   const service = createNvidiaMultimodal({
     readAggregate: () => settings,
+    access: async () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() }),
     targets: { [TTS]: { endpoint: upstream + '/tts' }, [ASR]: { endpoint: upstream + '/asr' } },
   })
   const audio = createAudioHttp({ service })

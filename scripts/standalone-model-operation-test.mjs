@@ -13,12 +13,15 @@ assert.ok(start >= 0 && end > start, '模型操作函数必须可定位')
 const operationSource = stripTypeScriptTypes(source.slice(start, end))
 const model = { id: 'fixture/model', name: '测试模型' }
 const result = { ok: true, text: '成功回答', latencyMs: 10 }
-function operation(host) {
+function operation(host, options = {}) {
   const state = { test: undefined, operation: undefined, error: '', message: '' }
   const pending = { current: undefined }
   const activeRef = { current: true }
   const context = {
     host, pending, activeRef, AbortController, Error, t, testModelIdFor,
+    summary: options.summary ?? { eacAuth: { authorized: true, starred: true } },
+    isNvidiaNim: options.isNvidiaNim ?? (() => false),
+    needsNvidiaNimAuth: options.needsNvidiaNimAuth ?? (() => false),
     setTest: value => { state.test = typeof value === 'function' ? value(state.test) : value },
     setOperation: value => { state.operation = value },
     setError: value => { state.error = value },
@@ -29,6 +32,15 @@ function operation(host) {
 }
 
 export async function verifyModelOperation() {
+  let lockedCalls = 0
+  const locked = operation({
+    testModel: async () => { lockedCalls += 1; return result },
+    refresh: async () => {},
+  }, { isNvidiaNim: () => true, needsNvidiaNimAuth: () => true })
+  await locked.run('test', model)
+  assert.equal(lockedCalls, 0, '未完成 GitHub 授权与 Star 时不得调用模型测试')
+  assert.equal(locked.state.test, undefined)
+
   const refreshFailed = operation({
     testModel: async () => result,
     refresh: async () => { throw new Error('摘要暂时不可用') },

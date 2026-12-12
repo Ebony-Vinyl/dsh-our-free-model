@@ -8,7 +8,10 @@ export async function openHubStore({ dataDir, protect = protectDirectory } = {})
   const root = await protect(path.join(dataDir, 'local-hub'))
   const release = await managerLock(root)
   let closed = false, pending = Promise.resolve()
-  const areas = ['state', 'engines', 'downloads', 'jobs', 'logs', 'gallery', 'voices', 'agent-journal', 'connector-state']
+  const areas = ['state', 'engines', 'downloads', 'jobs', 'logs', 'gallery', 'voices', 'agent-journal', 'connector-state', 'retrieval']
+  // Retrieval keeps document text and chunk rows, so it needs its own budget;
+  // every other area stays at the small projection used for status records.
+  const budget = area => area === 'retrieval' ? 16 * 1024 * 1024 : 1024 * 1024
   try {
     for (const area of areas) {
       const directory = path.join(root, area)
@@ -29,13 +32,13 @@ export async function openHubStore({ dataDir, protect = protectDirectory } = {})
         const file = await boundary(directory, name)
         const stat = await plain(file, { missing: true })
         if (!stat) return structuredClone(fallback)
-        if (stat.size > 1024 * 1024) fail('LH_STORAGE_UNSAFE', 500)
-        return publicJson(JSON.parse(await fs.readFile(file, 'utf8')), { maxBytes: 1024 * 1024 })
+        if (stat.size > budget(area)) fail('LH_STORAGE_UNSAFE', 500)
+        return publicJson(JSON.parse(await fs.readFile(file, 'utf8')), { maxBytes: budget(area) })
       } catch (error) { if (error?.code?.startsWith('LH_')) throw error; fail('LH_STORAGE_FAILED', 500) }
     },
     write(area, name, value) {
       const directory = record(area, name)
-      const dto = publicJson(value, { maxBytes: 1024 * 1024 })
+      const dto = publicJson(value, { maxBytes: budget(area) })
       const operation = pending.then(() => writeAtomic(directory, name, dto)).catch(() => fail('LH_STORAGE_FAILED', 500))
       pending = operation.catch(() => {})
       return operation
