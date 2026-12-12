@@ -160,7 +160,12 @@ function App() {
     if (failure?.status === 'rejected') throw failure.reason
   }, [resources])
   const host = useMemo<Host>(() => ({
-    navigate: next => { navigate(next === 'local-models' || next === 'multimodal-studio' ? 'local-hub' : next); setError(''); setNotice('') },
+    navigate: next => {
+      const target = next === 'local-models' || next === 'multimodal-studio' ? 'local-hub' : next
+      navigate(target)
+      setError('')
+      setNotice('')
+    },
     refresh: () => loadData(true),
     copy: async value => { await navigator.clipboard.writeText(value); setNotice(t('notice.copied')) },
     getApiKey: async () => (await request<{ key: string }>('/key')).key,
