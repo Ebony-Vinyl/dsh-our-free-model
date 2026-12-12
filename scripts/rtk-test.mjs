@@ -357,6 +357,26 @@ check('gitDiff: file names, hunk headers and per-file +N -M counts survive', () 
   assert.ok(out.length > 0 && out.length < GIT_DIFF.length)
 })
 
+check('gitDiff: a change whose text starts with -- or ++ is still a change', () => {
+  // Inside a hunk the first character is the marker; `--- a/x` headers live
+  // before the first `@@`. A removed SQL comment renders as `--- ...`, which the
+  // header guard used to eat, leaving an empty-looking hunk and no counts.
+  const patch = [
+    'diff --git a/q.sql b/q.sql',
+    '--- a/q.sql',
+    '+++ b/q.sql',
+    '@@ -1,3 +1,3 @@',
+    ' select 1;',
+    '--- old comment',
+    '+++ new comment',
+    ' select 2;',
+  ].join('\n')
+  const out = gitDiff(patch)
+  assert.ok(out.includes('  --- old comment'), `the removed comment survives, got: ${out}`)
+  assert.ok(out.includes('  +++ new comment'), 'the added line survives')
+  assert.ok(out.includes('  +1 -1'), 'both changes are counted, so the hunk does not read as empty')
+})
+
 check('gitDiff: a hunk over 100 lines is cut and both markers appear', () => {
   const big = `diff --git a/big.txt b/big.txt\n--- a/big.txt\n+++ b/big.txt\n@@ -1,150 +1,150 @@\n${Array.from({ length: 150 }, (_, i) => `+line ${i}`).join('\n')}\n`
   const out = gitDiff(big)
