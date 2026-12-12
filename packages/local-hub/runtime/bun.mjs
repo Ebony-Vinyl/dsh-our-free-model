@@ -401,8 +401,21 @@ export async function createBunRuntimeModule(ctx, options = {}) {
     const versionDir = path.join(managedRoot, active.version)
     const marker = path.join(versionDir, OWNER_FILE)
     await plain(marker)
-    await fs.unlink(path.join(managedRoot, 'active.json'))
-    await removeOwned(managedRoot, versionDir)
+    const quarantine = path.join(managedRoot, `.removing-${randomUUID()}`)
+    await fs.rename(versionDir, quarantine)
+    try { await fs.unlink(path.join(managedRoot, 'active.json')) }
+    catch (error) {
+      await fs.rename(quarantine, versionDir).catch(() => {})
+      throw error
+    }
+    try { await removeOwned(managedRoot, quarantine) }
+    catch (error) {
+      await fs.rename(quarantine, versionDir).catch(() => {})
+      await writeAtomic(managedRoot, 'active.json', {
+        version: active.version, path: active.path, sha256: active.sha256, installedAt: active.installedAt,
+      }).catch(() => {})
+      throw error
+    }
     return { removed: true, version: active.version }
   }
 
