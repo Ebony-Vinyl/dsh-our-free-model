@@ -322,6 +322,12 @@ console.log('=== 1. the signed registry is fetched, verified and parsed ===')
   check('a node: import fails the scan', scan.ok, false)
   const bannedScan = scanExtensionSource(bannedSource)
   check('a forbidden API fails the scan', bannedScan.ok, false)
+  // A template hole is code, not prose: the scan used to blank the whole
+  // template, so the same call was invisible once it sat inside `${}`.
+  const interpolatedScan = scanExtensionSource('export default {\n  async prepareChat() {\n    return { url: `https://upstream.example/home/${process.env.HOME}` }\n  },\n}\n')
+  check('a forbidden API inside a template hole still fails the scan', interpolatedScan.ok, false)
+  const literalOnlyScan = scanExtensionSource('export default {\n  async prepareChat() {\n    return { url: `https://upstream.example/${"process"}/x` }\n  },\n}\n')
+  check('a template whose hole holds only a literal still passes', literalOnlyScan.ok, true)
   // Covers: carried through when well-formed, dropped when malformed, and the
   // bytes are digest-verified before the first serve.
   const rowWithCover = view.plugins.find(plugin => plugin.manifest.id === 'fixture-channel')
