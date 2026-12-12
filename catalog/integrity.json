@@ -159,8 +159,8 @@
     },
     {
       "path": "src/bun-fetch.js",
-      "size": 9423,
-      "sha256": "5f806851ae91dc52af26bef71272a5384a41e8c97e9904ee9ccc9d86ab39df08"
+      "size": 12097,
+      "sha256": "682a1209d4a39a00a1435c5456cce0fef2404ab4de3380c5bb1dc0f08f0cc654"
     },
     {
       "path": "src/canonical-json.js",
@@ -234,8 +234,8 @@
     },
     {
       "path": "src/feed.js",
-      "size": 30230,
-      "sha256": "9d8e6ca299606ac6093ac923ed62a0107a9227d6c05d0e3e640087c204d1faf8"
+      "size": 30526,
+      "sha256": "167018432627447d871ace33ca5adab1f8271cce19513d6291871f4ffc0f3555"
     },
     {
       "path": "src/forward.js",
@@ -554,8 +554,8 @@
     },
     {
       "path": "src/semver.js",
-      "size": 1985,
-      "sha256": "8647db8bb78b9b4277bb962a2bcf37df3f8bd5b4d276e8b2864798be7d8535da"
+      "size": 2461,
+      "sha256": "3f37bf70f1ad290d0406b40a5b33041426ee391e2d1860286aab71394bd81cf2"
     },
     {
       "path": "src/store.js",
