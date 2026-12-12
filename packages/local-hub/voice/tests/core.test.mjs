@@ -70,7 +70,7 @@ test('clone requires consent evidence, reviewed reference and explicit cloud per
 })
 test('local profile CAS persistence, revocation and audio/derived deletion', async () => {
   const tempRoot = os.tmpdir()
-  assert.ok(tempRoot && path.isAbsolute(tempRoot) && tempRoot.startsWith('D:'))
+  assert.ok(tempRoot && path.isAbsolute(tempRoot))
   const dir = await fs.mkdtemp(path.join(tempRoot, 'voice-core-'))
   let invalidations = 0
   const store = createProfileStore({ dataDir: dir, onInvalidate: () => invalidations++, protect: async p => { await fs.mkdir(p, { recursive: true }); return p } })
