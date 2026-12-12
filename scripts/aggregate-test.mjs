@@ -843,6 +843,34 @@ await checkAsync('fetchProviderModels stays null where there is nothing to fetch
   assert.equal(await fetchProviderModels(refusedConfig, 'cerebras'), null)
 })
 
+// ── a complete body served to a streaming request ────────────────────────────
+// Providers that answer `stream: true` with one application/json completion put
+// the turn under `message`. Reading only `delta` projected it to zero chunks:
+// a successful, billable, empty answer the harness then retried.
+await checkAsync('a complete completion body is projected, not read as an empty answer', async () => {
+  const { chunks, outcome } = await decode([JSON.stringify({
+    id: 'chatcmpl-1', object: 'chat.completion', model: 'm',
+    choices: [{ index: 0, message: { role: 'assistant', content: 'Hello there' }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 11, completion_tokens: 4, total_tokens: 15 },
+  })], 'chat')
+  assert.equal(chunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join(''), 'Hello there')
+  assert.equal(outcome.sawText, true)
+  assert.equal(outcome.finish, 'stop')
+  assert.deepEqual(outcome.usage, { inputTokens: 11, outputTokens: 4, totalTokens: 15 })
+})
+
+await checkAsync('a complete body carrying tool calls is projected as a tool-call block', async () => {
+  const { chunks } = await decode([JSON.stringify({
+    choices: [{
+      index: 0,
+      message: { role: 'assistant', content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read', arguments: '{"p":"a"}' } }] },
+      finish_reason: 'tool_calls',
+    }],
+  })], 'chat')
+  const block = chunks.find(chunk => chunk.type === 'block-end')?.block
+  assert.deepEqual(block, { type: 'tool-call', id: 'c1', name: 'read', arguments: '{"p":"a"}' })
+})
+
 // ── teardown ─────────────────────────────────────────────────────────────────
 for (const response of openResponses) response.destroy()
 server.closeAllConnections?.()

@@ -14,8 +14,8 @@
     },
     {
       "path": "client.js",
-      "size": 990094,
-      "sha256": "7877b68473390716443df683e4219453f5d18cdedbf98aadfcaa271477e6e8f8"
+      "size": 996854,
+      "sha256": "29f1fe1ee1d72a2acb2cd3758339bcc999be20be22c5ff13da0ab5254c4189e6"
     },
     {
       "path": "cordis.patch.yml",
@@ -249,8 +249,8 @@
     },
     {
       "path": "src/http.js",
-      "size": 36514,
-      "sha256": "4004f946e5f6c13f059f17054f2fae853d4ae79c4d9a891fc021ff8df3843696"
+      "size": 37356,
+      "sha256": "5986eb6d0b2a835e3ad3eccefaeb9124f8bc354f93283e22e0b2dd9313d1d82b"
     },
     {
       "path": "src/kilo.js",
@@ -299,8 +299,8 @@
     },
     {
       "path": "src/messages.js",
-      "size": 22941,
-      "sha256": "bba6004e2b997588bf90cc3f7bcb96bb40446e9495cb19b2288ec60111e0b67e"
+      "size": 23526,
+      "sha256": "4bedf016334a6f9a42b9bee6e33b8776dd11186db70063e6c84927b090887615"
     },
     {
       "path": "src/model-test.js",
@@ -564,8 +564,8 @@
     },
     {
       "path": "src/stream.js",
-      "size": 32011,
-      "sha256": "bafcbb30501273c653aa92e714c572c095bd032476a2a5927cdd3cfe14245439"
+      "size": 32698,
+      "sha256": "eedeb7ac7c7b05ee75f6753c1a89d4b718ada6acb193c480bd8a8570242bb6a1"
     },
     {
       "path": "src/subscription-adapter.js",
@@ -739,8 +739,8 @@
     },
     {
       "path": "vendor/channel-pack/pack.js",
-      "size": 2911233,
-      "sha256": "5b84aa522cca2f7c8e23b9598d9947ab049b8ccae1807752a6ae71943ca94fba"
+      "size": 2912647,
+      "sha256": "80301478f4b7ce73aff5190d4f710af6ca34d62779d260895e041351e5b40f80"
     },
     {
       "path": "vendor/channel-pack/qoder-auth-wasm.wasm",

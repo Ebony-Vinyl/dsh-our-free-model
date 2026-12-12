@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
 import { createManagement } from '../packages/standalone/management.mjs'
@@ -23,6 +24,7 @@ const settings = {
   visibilityPolicy: { mode: 'blocklist', hiddenLanes: [], visibleIds: [] },
 }
 let loggedIn = false, key = 'ofm-ui-isolated-key', summaryReads = 0, disclaimerAcknowledged = false, requestLang = '', modelTestStarted
+let damagedChannel = ''
 const catalog = () => {
   const policy = settings.visibilityPolicy ?? { mode: 'blocklist', hiddenLanes: [], visibleIds: [] }
   const rows = [
@@ -73,10 +75,14 @@ try {
     if (endpoint === '/eac/status') return answer({ available: true, authorized: false, local: false, login: '' })
     if (endpoint === '/eac/pool') return answer({ inflight: 0, pool: 100, active24h: 0 })
     if (endpoint === '/channels/rpc') {
+      if (body.method === damagedChannel) return answer({ ok: true, value: body.method === 'provider.status'
+        ? { statuses: { zcode: null } } : { [body.method === 'model.list' ? 'models' : 'accounts']: body.method === 'model.list' ? [null] : {} } })
       const value = body.method === 'provider.status' ? { statuses: Object.fromEntries(body.payload.providers.map(id => [id,
         id === 'zcode' ? { accounts: { total: 1, enabled: 1 }, models: { total: 13, disabled: 0 } } : { accounts: { total: 0, enabled: 0 } },
       ])) }
         : body.method === 'credits.balances' && body.payload.provider === 'zcode' ? { accounts: [{ accountId: 'fixture-zcode', balance: { total: 123000 } }] }
+          : body.method === 'account.list' ? { accounts: [{ id: 'fixture-zcode', nickname: '回归账号', enabled: true }] }
+            : body.method === 'model.list' ? { models: [{ id: 'fixture-model', name: '回归模型' }] }
         : body.method === 'usage.autoCheckin' ? { autoCheckin: { enabled: false } }
           : body.method === 'usage.tokenLedger' ? { entries: [] } : {}
       return answer({ ok: true, value })
@@ -149,7 +155,12 @@ try {
   page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', { name: '轮换密钥', exact: true }).click()
   await page.waitForFunction(() => document.getElementById('connection-key').value === 'ofm-ui-rotated-key')
+  damagedChannel = 'provider.status'
   await nav('EAC router'); await page.getByLabel('搜索渠道').waitFor()
+  await page.locator('.channel-error').getByText('渠道返回的数据格式无效，请重试。', { exact: true }).waitFor()
+  damagedChannel = ''
+  await page.locator('.channel-error').getByRole('button', { name: '重试', exact: true }).click()
+  await page.locator('.channel-error').waitFor({ state: 'detached' })
   const zcode = page.locator('.channel-directory-row').filter({ has: page.getByRole('heading', { name: 'ZCode', exact: true }) })
   const viewport = page.viewportSize()
   await page.setViewportSize({ width: 320, height: 740 })
@@ -168,6 +179,24 @@ try {
   await page.getByRole('button', { name: '返回全部渠道', exact: true }).click()
   await page.setViewportSize(viewport)
   console.log('react UI: #1190 ZCode 完整余额按钮在窄幅下紧跟数值')
+  await zcode.getByRole('button', { name: '管理', exact: true }).click()
+  damagedChannel = 'credits.balances'
+  await zcodeCard.getByRole('button', { name: '刷新余额', exact: true }).click()
+  await zcodeCard.getByRole('alert').filter({ hasText: '渠道返回的数据格式无效' }).waitFor()
+  damagedChannel = ''
+  await zcodeCard.getByRole('button', { name: '刷新余额', exact: true }).click()
+  await zcodeCard.getByRole('alert').waitFor({ state: 'detached' })
+  for (const [method, fold, expected] of [['account.list', '账号', '回归账号'], ['model.list', '模型', '回归模型']]) {
+    damagedChannel = method
+    await zcodeCard.getByRole('button', { name: fold, exact: true }).click()
+    await zcodeCard.getByRole('alert').filter({ hasText: '渠道返回的数据格式无效' }).waitFor()
+    damagedChannel = ''
+    await zcodeCard.getByRole('button', { name: '重试', exact: true }).click()
+    await zcodeCard.getByText(expected, { exact: true }).waitFor()
+    await zcodeCard.getByRole('alert').waitFor({ state: 'detached' })
+  }
+  await page.getByRole('button', { name: '返回全部渠道', exact: true }).click()
+  console.log('react UI: #1209 损坏渠道状态、余额和账号对象、模型 null 元素均显示错误并可重试恢复')
   await page.getByRole('tab', { name: '请求日志', exact: true }).click()
   // 等待轮询真实执行；刷新不应重置渠道子页。
   const previousReads = summaryReads
@@ -202,6 +231,26 @@ try {
   await page.getByRole('button', { name: '退出管理', exact: true }).click()
   await page.getByTestId('login-screen').waitFor()
   assert.deepEqual(errors, [])
+  const { buildSync } = createRequire(new URL('../packages/standalone/package.json', import.meta.url))('esbuild')
+  const recoveryBundle = buildSync({
+    stdin: { contents: `import { createElement } from 'react'; import { createRoot } from 'react-dom/client'; import { ChannelErrorBoundary } from './components/channel-error-boundary';
+      let damaged = true;
+      function ChannelContent() { if (damaged) throw new Error('fixture render failure'); return createElement('p', { 'data-testid': 'channel-recovered' }, 'recovered'); }
+      window.recoverChannel = () => { damaged = false; };
+      createRoot(document.getElementById('boundary-root')).render(createElement(ChannelErrorBoundary, null, createElement(ChannelContent)));`,
+      resolveDir: fileURLToPath(new URL('../packages/standalone/frontend/', import.meta.url)), loader: 'tsx' },
+    bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' },
+  }).outputFiles[0].text
+  const recoveryPage = await context.newPage()
+  await recoveryPage.setContent('<div id="boundary-root"></div>')
+  await recoveryPage.addScriptTag({ content: recoveryBundle })
+  await recoveryPage.getByRole('alert').waitFor()
+  await recoveryPage.evaluate(() => window.recoverChannel())
+  await recoveryPage.getByRole('button', { name: '重试', exact: true }).click()
+  await recoveryPage.getByTestId('channel-recovered').waitFor()
+  await recoveryPage.getByRole('alert').waitFor({ state: 'detached' })
+  await recoveryPage.close()
+  console.log('react UI: #1209 实际 React 错误边界在子树抛错后可重试恢复')
   console.log('react UI: 登录、导航、可见性白名单/车道批量、三种视口、设置生效时机、密钥、轮询、双语与退出通过')
 } finally {
   await browser.close(); management.dispose(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve))
