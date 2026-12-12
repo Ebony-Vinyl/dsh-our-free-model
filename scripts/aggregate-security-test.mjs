@@ -8,6 +8,7 @@ import {
   postAggregateJson,
   postAggregateStreamed,
   setNvidiaAccessReader,
+  testProvider,
 } from '../src/aggregate.js'
 import { CODE, UpstreamError } from '../src/http.js'
 import { attachHostLocalProvider } from '../src/local-models.js'
@@ -31,7 +32,8 @@ async function fixture(context, reply = (_req, res) => {
     void (async () => {
       const chunks = []
       for await (const chunk of req) chunks.push(chunk)
-      request.body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      const bytes = Buffer.concat(chunks)
+      if (bytes.length > 0) request.body = JSON.parse(bytes.toString('utf8'))
       await reply(req, res)
     })().catch(error => res.destroy(error))
   })
@@ -127,6 +129,50 @@ test('streamed JSON fallback redacts unicode-escaped credentials', async context
   assert.equal(text.includes(key), false)
 })
 
+test('SSE frames redact plain and unicode-escaped credentials', async context => {
+  const key = 'sekret'
+  const { config } = await fixture(context, (_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.end([
+      'data: {"choices":[{"delta":{"content":"sekret"},"finish_reason":null}]}',
+      '',
+      'data: {"choices":[{"delta":{"content":"\\u0073ekret"},"finish_reason":"stop"}]}',
+      '',
+      'data: [DONE]',
+      '',
+    ].join('\n'))
+  })
+  config.providers.cerebras.apiKey = key
+  const frames = []
+  await postAggregateStreamed({ config, providerId: 'cerebras', modelId: 'fixture', body: {},
+    onData: frame => frames.push(frame) })
+  assert.equal(frames.join('\n').includes(key), false)
+  const contents = frames.flatMap(frame => {
+    const parsed = JSON.parse(frame)
+    return parsed.choices?.map(choice => choice.delta?.content).filter(value => value !== undefined) ?? []
+  })
+  assert.deepEqual(contents, ['[redacted]', '[redacted]'])
+})
+
+test('malformed JSON tails retain redaction already performed in their prefix', async context => {
+  const key = 'sekret'
+  const malformed = '{"error":{"message":"\\u0073ekret"},"unfinished":"'
+  for (const status of [200, 401, 500]) {
+    const { config } = await fixture(context, (_req, res) => {
+      res.writeHead(status, { 'content-type': 'application/json' })
+      res.end(malformed)
+    })
+    config.providers.cerebras.apiKey = key
+    for (const post of Object.values(posters)) {
+      await assert.rejects(post({ config, providerId: 'cerebras', modelId: 'fixture' }), error => {
+        assert.equal(error.message.includes(key), false)
+        assert.equal(JSON.stringify(error).includes(key), false)
+        return true
+      })
+    }
+  }
+})
+
 test('JSON redaction leaves non-string tokens and non-matching escapes valid', async context => {
   const { config } = await fixture(context, (_req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })
@@ -138,6 +184,37 @@ test('JSON redaction leaves non-string tokens and non-matching escapes valid', a
     embedding: [12345, 0.5], allowed: true, value: null, text: 's', line: '\n0',
   })
 })
+
+test('streamed JSON fallback enforces its limit in UTF-8 bytes', { timeout: 30000 }, async context => {
+  const overhead = Buffer.byteLength(JSON.stringify({ choices: [{ message: { content: '' }, finish_reason: 'stop' }] }))
+  const content = 'é'.repeat(Math.ceil((AGGREGATE_JSON_MAX_BYTES - overhead) / 2) + 8)
+  const body = JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] })
+  assert.ok(Buffer.byteLength(body) > AGGREGATE_JSON_MAX_BYTES)
+  const { config } = await fixture(context, (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(body)
+  })
+  await assert.rejects(postAggregateStreamed({ config, providerId: 'cerebras', modelId: 'fixture', body: {},
+    timeoutMs: 10000, onData() {} }),
+  fixedFailure(CODE.server, 'unexpected non-stream response exceeded the size limit', 502))
+})
+
+for (const key of ['12345', 'true', 'null']) {
+  test(`testProvider preserves valid listing JSON when the key is ${key}`, async context => {
+    const { config } = await fixture(context, (_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ data: [
+        { id: 'model-a', limit: 12345 },
+        { id: 'model-b', enabled: true },
+        { id: 'model-c', parent: null },
+      ] }))
+    })
+    config.providers.cerebras.apiKey = key
+    const answer = await testProvider(config, 'cerebras')
+    assert.equal(answer.ok, true, answer.message)
+    assert.equal(answer.modelCount, 3)
+  })
+}
 
 test('large malformed quoted text does not block the JSON endpoint', async context => {
   const { config } = await fixture(context, (_req, res) => {

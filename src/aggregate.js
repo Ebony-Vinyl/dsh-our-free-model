@@ -485,7 +485,9 @@ function redactJsonText(value, apiKey) {
       if (code === 92) { escaped = true; continue }
       if (code === 34) { closed = true; break }
     }
-    if (!closed) return decodeEscapedForScan(source.slice(quote)).includes(key) ? null : source
+    if (!closed) return decodeEscapedForScan(source.slice(quote)).includes(key)
+      ? null
+      : (changed ? chunks.join('') + source.slice(quote) : source)
     const token = source.slice(quote, end)
     let decoded
     try { decoded = JSON.parse(token) } catch { return null }
@@ -654,13 +656,14 @@ export async function testProvider(config, providerId, { signal, timeoutMs = LIS
       redirect: 'error',
       signal: controller.signal,
     })
-    const body = await response.text().catch(() => '')
+    const body = await readAggregateJson(response).catch(() => '')
     if (!response.ok) {
       const failure = classifyUpstream(response.status, body, retryAfterMs(response), resolved.apiKey)
       return { ok: false, status: response.status, message: failure.message }
     }
+    const safe = redactJsonText(body, resolved.apiKey)
     let payload
-    try { payload = JSON.parse(redact(body, resolved.apiKey)) } catch { payload = null }
+    try { payload = safe === null ? null : JSON.parse(safe) } catch { payload = null }
     const ids = modelIdsFrom(payload)
     if (ids === null) {
       return { ok: false, status: response.status, message: `the listing answered HTTP ${response.status} but its shape was not recognised` }
@@ -913,7 +916,7 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
 
   const setRetry = retryAfterMs(response)
   if (!response.ok) {
-    const refusal = await response.text().catch(() => '')
+    const refusal = await readAggregateJson(response).catch(() => '')
     throw classifyUpstream(response.status, refusal, setRetry, secret)
   }
   if (response.body === null) throw new UpstreamError('model stream returned no body', CODE.empty)
@@ -922,31 +925,42 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
   const shape = sniffBody(head.text)
   if (shape === 'empty') throw new UpstreamError('model stream returned no body', CODE.empty)
   if (shape === 'sse') {
-    // Raw payloads, straight through: the wire's own decoder reads them, so
-    // nothing is rewritten between the provider and the harness.
-    await readSse(replayStream(head), onData, signal, timeoutMs)
+    const safeOnData = raw => {
+      const safe = redactJsonText(raw, secret)
+      if (safe === null) throw new UpstreamError('stream frame could not be safely redacted', CODE.server)
+      onData(safe)
+    }
+    await readSse(replayStream(head), safeOnData, signal, timeoutMs)
     return { status: response.status, streamed: true }
   }
 
   // A provider that answered a stream request with one JSON document. Fold the
   // whole answer in, then emit the frame sequence its wire's decoder expects.
   let rawText = head.text
+  let rawBytes = Buffer.byteLength(head.text, 'utf8')
   if (!head.done) {
     try {
       while (true) {
         const row = await head.reader.read()
         if (row.done) break
-        if (row.value !== undefined) rawText += head.decoder.decode(row.value, { stream: true })
+        if (row.value !== undefined) {
+          rawBytes += row.value.byteLength
+          if (rawBytes > AGGREGATE_JSON_MAX_BYTES) throw new UpstreamError('unexpected non-stream response exceeded the size limit', CODE.server, { status: 502 })
+          rawText += head.decoder.decode(row.value, { stream: true })
+        }
       }
     } catch (error) {
       await head.reader.cancel().catch(() => {})
+      if (error instanceof UpstreamError) throw error
       throw classifyStreamFailure(error, signal)
     }
   }
-  rawText += head.decoder.decode()
+  const tail = head.decoder.decode()
+  rawText += tail
+  rawBytes += Buffer.byteLength(tail, 'utf8')
+  if (rawBytes > AGGREGATE_JSON_MAX_BYTES) throw new UpstreamError('unexpected non-stream response exceeded the size limit', CODE.server, { status: 502 })
   const safeText = redactJsonText(rawText, secret)
   if (safeText === null) throw new UpstreamError('unexpected non-stream response could not be safely redacted', CODE.server, { status: response.status })
-  if (safeText.length > AGGREGATE_JSON_MAX_BYTES) throw new UpstreamError('unexpected non-stream response exceeded the size limit', CODE.server, { status: 502 })
   let payload
   try {
     payload = JSON.parse(safeText)
