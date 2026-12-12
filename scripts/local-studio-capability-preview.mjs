@@ -1,10 +1,10 @@
 /** Renders the four new Local Studio pages in a real browser against a
  * loopback provider that answers every capability shape. */
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import { createRequire } from 'node:module'
+import { setNvidiaAccessReader } from '../src/aggregate.js'
 
 const require = createRequire(import.meta.url)
 const MODULES = process.env.OFM_PREVIEW_MODULES ?? 'C:/Users/HUAWEI/.dsh/profiles/desktop/node_modules'
@@ -19,6 +19,12 @@ const upstream = http.createServer(async (request, response) => {
   const chunks = []
   for await (const chunk of request) chunks.push(chunk)
   const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  if (request.url.endsWith('/embeddings')) {
+    const inputs = Array.isArray(body.input) ? body.input : [body.input]
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.end(JSON.stringify({ model: body.model, data: inputs.map((_, index) => ({ index, embedding: new Array(2048).fill(0.25) })) }))
+    return
+  }
   const prompt = contentOf(body)
   let content
   if (body.model?.includes('content-safety')) content = prompt.includes('harm') ? 'User Safety: unsafe' : 'User Safety: safe'
@@ -33,6 +39,7 @@ const upstream = http.createServer(async (request, response) => {
     sections: [{ heading: '为什么结合 BM25 与向量', body: 'BM25 处理稀有词与精确匹配，向量检索覆盖同义与改写，两者融合后整体召回更稳定 [1]。',
       citations: [1] }] })
   else if (body.messages.some(message => Array.isArray(message.content))) content = '图像为单个红色像素，无其他可见内容。'
+  else if (prompt.includes('Choose exactly one option')) content = JSON.stringify({ choice: 'allow', confidence: 0.93, reason: 'benign' })
   else content = '混合检索同时保留词法精度与语义召回，因此在两类查询上都优于单一检索。'
   response.writeHead(200, { 'content-type': 'application/json' })
   response.end(JSON.stringify({ model: body.model, usage: { prompt_tokens: 128, completion_tokens: 64, total_tokens: 192 },
@@ -41,13 +48,16 @@ const upstream = http.createServer(async (request, response) => {
 await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve))
 const upstreamUrl = `http://127.0.0.1:${upstream.address().port}/v1`
 
-const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-studio-preview-'))
+const dataDir = fs.mkdtempSync(path.join(import.meta.dirname, '.ofm-studio-preview-'))
 fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ version: 3,
   aggregate: { enabled: true, providers: { nvidia_nim: { enabled: true, apiKey: 'preview-key', baseUrl: upstreamUrl } } } }))
 
 const { startStandalone } = await import('../packages/standalone/service.mjs')
 const service = await startStandalone({ dataDir, port: 0, refresh: false, nativeCandidate: false, logger: { warn() {}, log() {} } })
 await service.ready
+// Install after startup because the service first registers its real EAC reader.
+const releaseNvidiaAccess = setNvidiaAccessReader(() => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() }))
+process.once('exit', releaseNvidiaAccess)
 const token = new URL(service.managementUrl).hash.slice('#login='.length)
 
 const browser = await playwright.chromium.launch({ channel: 'msedge' })
@@ -129,6 +139,8 @@ await page.screenshot({ path: path.join(OUT, 'review-narrow.png'), fullPage: tru
 await context.close()
 await browser.close()
 await service.close()
+releaseNvidiaAccess()
+process.removeListener('exit', releaseNvidiaAccess)
 upstream.closeAllConnections()
 upstream.close()
 fs.rmSync(dataDir, { recursive: true, force: true })

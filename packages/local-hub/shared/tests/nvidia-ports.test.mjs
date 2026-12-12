@@ -1,7 +1,12 @@
-import test from 'node:test'
+import test, { beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { createNvidiaHostPorts, REASONING_EFFORT } from '../nvidia-ports.mjs'
+import { setNvidiaAccessReader } from '../../../../src/aggregate.js'
+
+beforeEach(t => {
+  t.after(setNvidiaAccessReader(() => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })))
+})
 
 const reply = (content, extra = {}) => JSON.stringify({ model: 'fixture', usage: { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18 },
   choices: [{ message: { content }, finish_reason: 'stop' }], ...extra })

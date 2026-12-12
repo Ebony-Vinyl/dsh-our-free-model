@@ -8,6 +8,7 @@ import { createNvidiaHostPorts } from '../nvidia-ports.mjs'
 
 const freshStatus = (patch = {}) => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now(), ...patch })
 const nvidiaConfig = baseUrl => ({ enabled: true, providers: { nvidia_nim: { enabled: true, apiKey: 'fixture-' + 'key', baseUrl } } })
+const embedding = new Array(2048).fill(0.25)
 
 async function provider() {
   const seen = []
@@ -18,7 +19,7 @@ async function provider() {
     seen.push({ path: request.url, body })
     response.writeHead(200, { 'content-type': 'application/json' })
     response.end(request.url.endsWith('/embeddings')
-      ? JSON.stringify({ data: [{ embedding: [0.25, 0.5] }] })
+      ? JSON.stringify({ data: [{ embedding }] })
       : JSON.stringify({ model: body.model, choices: [{ message: { content: 'fixture answer' }, finish_reason: 'stop' }] }))
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -126,7 +127,8 @@ test('NVIDIA star gate blocks each entry before upstream, allows fresh starred u
   assert.ok(streamFrames.length > 0, 'fresh authorized EAC status allows streamed chat')
   const embedded = await embeddings(embeddingBody)
   assert.equal(embedded.status, 200)
-  assert.deepEqual(JSON.parse(embedded.text).data[0].embedding, [0.25, 0.5])
+  assert.equal(JSON.parse(embedded.text).data[0].embedding.length, 2048)
+  assert.deepEqual(JSON.parse(embedded.text).data[0].embedding, embedding)
   assert.equal(allowedStatusCalls, 1, 'successful status verdict is cached for aggregate calls')
 
   setNvidiaAccessReader(null)

@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createLocalHub } from '../../index.mjs'
 import { API_PREFIX } from '../../api.mjs'
@@ -15,6 +14,7 @@ import { createResearchModule } from '../../research/index.mjs'
 import { createResearchFetcher } from '../../research/fetch.mjs'
 import { createVisionManagement } from '../../vision/management.mjs'
 import { createGuardModule } from '../../guard/index.mjs'
+import { setNvidiaAccessReader } from '../../../../src/aggregate.js'
 
 /** One loopback provider that answers every capability shape the pool returns. */
 async function provider() {
@@ -24,16 +24,18 @@ async function provider() {
     for await (const chunk of request) chunks.push(chunk)
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
     seen.push({ path: request.url, body })
+    if (request.url.endsWith('/embeddings')) {
+      const inputs = Array.isArray(body.input) ? body.input : [body.input]
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ data: inputs.map((_, index) => ({ index, embedding: new Array(2048).fill(0.25) })) }))
+      return
+    }
     const text = () => body.messages.map(message => typeof message.content === 'string' ? message.content
       : message.content.map(part => part.text ?? '').join(' ')).join('\n')
     const prompt = text()
     let content
     if (body.model.includes('content-safety')) content = prompt.includes('harm') ? 'User Safety: unsafe' : 'User Safety: safe'
-    else if (request.url.endsWith('/embeddings')) {
-      response.writeHead(200, { 'content-type': 'application/json' })
-      response.end(JSON.stringify({ data: [{ embedding: [0.1, 0.2, 0.3] }] }))
-      return
-    } else if (prompt.includes('difficulty')) content = JSON.stringify({ score: 0.82, band: 'moderate', reasons: ['multi-step proof'] })
+    else if (prompt.includes('difficulty')) content = JSON.stringify({ score: 0.82, band: 'moderate', reasons: ['multi-step proof'] })
     else if (prompt.includes('independent answer judge')) content = JSON.stringify({ criteria: [
       { id: 'correctness', score: 0.9, reason: 'accurate' }, { id: 'completeness', score: 0.8, reason: 'covers the ask' },
       { id: 'clarity', score: 0.85, reason: 'clear' }], score: 0.86, verdict: 'pass' })
@@ -52,15 +54,17 @@ async function provider() {
 }
 
 async function hub(t, upstream) {
-  const dataDir = await mkdtemp(join(tmpdir(), 'ofm-capability-wiring-'))
+  const dataDir = await mkdtemp(join(import.meta.dirname, '.ofm-capability-wiring-'))
   const aggregate = () => ({ enabled: true, providers: { nvidia_nim: { enabled: true, apiKey: 'fixture-key', baseUrl: upstream.baseUrl } } })
+  const nvidiaAccess = () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
+  t.after(setNvidiaAccessReader(nvidiaAccess))
   const ports = createNvidiaHostPorts({ aggregate })
   const factories = [ctx => createGuardModule(ctx, ports), ctx => createRouterModule(ctx, ports),
     ctx => createReviewModule(ctx, ports), ctx => createVisionManagement(ctx, ports),
     ctx => createResearchModule(ctx, { ...ports, search: createWebSearchPort(),
       fetchPage: createResearchFetcher({ allowPublicHosts: true }), allowPublicHosts: true })]
   const instance = await createLocalHub({ dataDir, logger: { warn() {} }, factories,
-    ports: { providers: { nvidiaAggregate: aggregate } } })
+    ports: { providers: { nvidiaAggregate: aggregate, nvidiaAccess } } })
   const server = createServer((request, response) => {
     instance.handleRequest(request, response, { authenticated: true, privileged: true }).catch(() => { response.statusCode = 500; response.end() })
   })

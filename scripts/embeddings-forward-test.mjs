@@ -1,20 +1,22 @@
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { test } from 'node:test'
-import { postAggregateJson } from '../src/aggregate.js'
+import { postAggregateJson, setNvidiaAccessReader } from '../src/aggregate.js'
 import { startForwardServer } from '../src/forward.js'
 import { CODE, UpstreamError } from '../src/http.js'
 import { attachHostLocalProvider } from '../src/local-models.js'
 import { createEmbeddingsForward } from '../packages/standalone/embeddings-forward.mjs'
 
-const modelId = 'nvidia/nv-embedqa-e5-v5'
+const modelId = 'nvidia/nemotron-3.5-embed-1b'
 const publicModel = 'nvidia_nim/' + modelId
-const verifiedEmbeddingModel = 'nvidia_nim/nvidia/nemotron-3.5-embed-1b'
+const verifiedEmbeddingModel = publicModel
+const embeddingDimensions = 2048
 const apiKey = 'embeddings-fixture-key'
 const forwardKey = 'embeddings-forward-fixture-key'
-const resultText = '{\n  "object": "list", "data": [{"object":"embedding","index":0,"embedding":[0.25,-0.5]}],\n  "model":"nvidia/nv-embedqa-e5-v5", "usage":{"prompt_tokens":2,"total_tokens":2}\n}\n'
+const resultText = `{\n  "object": "list", "data": [{"object":"embedding","index":0,"embedding":${JSON.stringify(new Array(embeddingDimensions).fill(0.25))}}],\n  "model":"${modelId}", "usage":{"prompt_tokens":2,"total_tokens":2}\n}\n`
 
 async function fixture(context, options = {}) {
+  context.after(setNvidiaAccessReader(() => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })))
   const seen = []
   const upstream = http.createServer((req, res) => {
     void (async () => {
@@ -59,7 +61,7 @@ async function fixture(context, options = {}) {
 
 test('embeddings forwards raw JSON, content type, input options and resolved credentials', async context => {
   const { request, seen } = await fixture(context)
-  const body = { model: publicModel, input: ['test input'], input_type: 'query', encoding_format: 'float', dimensions: 16 }
+  const body = { model: publicModel, input: ['test input'], input_type: 'query', encoding_format: 'float', dimensions: embeddingDimensions }
   const response = await request(body)
   assert.equal(response.status, 200)
   assert.equal(response.headers.get('content-type'), 'application/json; charset=utf-8')
@@ -173,7 +175,8 @@ test('unverified NVIDIA embedding models return 400 without an upstream call', a
 })
 
 test('embedding forwarding rejects upstream vectors with dimensions different from the request', async context => {
-  const { config, seen } = await fixture(context)
+  const responseText = JSON.stringify({ data: [{ embedding: [0.25, -0.5] }], model: modelId })
+  const { config, seen } = await fixture(context, { responseText })
   const forward = createEmbeddingsForward({ aggregate: () => config, catalog: () => [{ id: verifiedEmbeddingModel }] })
   const result = await forward({ model: verifiedEmbeddingModel, input: 'fixture input' })
   assert.equal(result.status, 502)
