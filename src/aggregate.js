@@ -568,7 +568,11 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
         }, timeoutMs, secret: connection.secret ?? binding.credential,
         label: 'OFM Local', fetch: localDirectFetch,
       })
-    }, { signal }).catch(() => { throw new UpstreamError(signal?.aborted ? 'OFM Local request cancelled' : 'OFM Local request failed', signal?.aborted ? CODE.aborted : CODE.transport) })
+    }, { signal }).catch(error => {
+      if (signal?.aborted) throw new UpstreamError('OFM Local request cancelled', CODE.aborted)
+      if (error instanceof UpstreamError && error.code === CODE.timeout) throw new UpstreamError('OFM Local request timed out', CODE.timeout)
+      throw new UpstreamError('OFM Local request failed', CODE.transport)
+    })
   }
   const resolved = resolveProvider(config, providerId)
   const model = text(modelId)
@@ -653,9 +657,7 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
   if (response.body === null) throw new UpstreamError('model stream returned no body', CODE.empty)
 
   const head = await readHead(response.body, SNIFF_BYTES, { signal, timeoutMs })
-  const shape = sniffBody(head.text)
-  if (shape === 'empty') throw new UpstreamError('model stream returned no body', CODE.empty)
-  if (shape === 'sse') {
+  if (sniffBody(head.text) === 'sse') {
     // Raw payloads, straight through: the wire's own decoder reads them, so
     // nothing is rewritten between the provider and the harness.
     await readSse(replayStream(head), onData, signal, timeoutMs)
@@ -664,9 +666,8 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
 
   // A provider that answered a stream request with one JSON document. Fold the
   // whole answer in, then emit the frame sequence its wire's decoder expects.
-  // The remainder is read through the lane's own reader, so a body that stalls
-  // after the sniff window ends on the turn's deadline instead of on nothing.
-  const rawText = head.done ? head.text : await readRemainder(head, signal, timeoutMs)
+  const rawText = await readRemainder(head, signal, timeoutMs)
+  if (rawText.trim() === '') throw new UpstreamError('model stream returned no body', CODE.empty)
   let payload
   try {
     payload = JSON.parse(redact(rawText, secret))
