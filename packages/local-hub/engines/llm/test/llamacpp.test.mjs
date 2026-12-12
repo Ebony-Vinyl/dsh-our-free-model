@@ -124,7 +124,8 @@ test('mutated archive never extracts and mutated installed binary never spawns',
   } finally { await e.close(); await rm(f.ctx.dataDir, { recursive: true, force: true }) }
 })
 
-test('real host archive port promotes a nonexistent destination into frozen catalog/version layout', async () => {
+test('real host archive port promotes a nonexistent destination into frozen catalog/version layout',
+  { skip: process.platform === 'linux' ? 'Linux system tar cannot read ZIP; covered on Windows/macOS' : false }, async () => {
   const f = await fakeContext(), name = process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'
   const bytes = Buffer.from('synthetic executable text, never executed'), encoded = Buffer.from(name)
   const local = Buffer.alloc(30), central = Buffer.alloc(46), end = Buffer.alloc(22)

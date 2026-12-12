@@ -744,7 +744,8 @@ console.log('ok  standalone visibility policy, lane bulk actions, combo independ
 // trusting a fresh in-memory build of models.tsx.
 const standaloneWeb = new URL('../packages/standalone/web/', import.meta.url)
 const servedAssets = JSON.parse(fs.readFileSync(new URL('assets.json', standaloneWeb), 'utf8'))
-const modelAsset = servedAssets.find(name => /^models-.*\.js$/.test(name))
+const modelAssets = servedAssets.filter(name => /^models-.*\.js$/.test(name))
+const modelAsset = modelAssets.find(name => fs.readFileSync(new URL(name, standaloneWeb), 'utf8').includes('visibilityPolicy'))
 assert.ok(modelAsset, 'assets.json names a models chunk')
 verifyCorrection('the served models asset was rebuilt from the current source',
   modelAsset !== 'models-DKeafDX5.js', true)

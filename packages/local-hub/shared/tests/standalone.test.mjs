@@ -157,6 +157,7 @@ test('default standalone composes audited catalog and connectors with untrusted 
     const cookie = login.headers.get('set-cookie').split(';', 1)[0]
     const request = (route, body) => fetch(service.url + '/api/management/local-hub' + route, { method: body === undefined ? 'GET' : 'POST', headers: { cookie, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10000) })
     const status = await (await request('/status')).json()
+    assert.ok(status.modules, `status body: ${JSON.stringify(status)}`)
     assert.ok(status.modules.some(row => row.id === 'hardware-catalog-downloads'))
     assert.ok(status.modules.some(row => row.id === 'connectors'))
     assert.ok(status.modules.some(row => row.id === 'bun-runtime'))

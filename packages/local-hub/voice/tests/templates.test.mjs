@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
 import path from 'node:path'
+import os from 'node:os'
 import { createVoiceModule } from '../index.mjs'
 import { validateProfile } from '../profiles.mjs'
 import { VOICE_CATALOG_CANDIDATES } from '../../engines/voice/catalog.mjs'
@@ -19,7 +20,7 @@ import { removeOwned } from '../../../../src/plugin-platform/helpers/filesystem.
 
 const consent = { basis: 'stock-license', recordId: 'evaluation', acceptedAt: '2026-12-12T00:00:00Z', evidenceSha256: null, purpose: 'evaluation-only', allowsCloud: true, allowRedistribution: false, revokedAt: null }
 async function harness(ports = {}) {
-  const root = await fs.mkdtemp(path.join(process.env.TEMP, 'voice-templates-'))
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-templates-'))
   let privatePort
   const module = createVoiceModule({ dataDir: root, signal: new AbortController().signal, ...ports }, { expose: value => { privatePort = value }, profileStoreOptions: { protect: async folder => { await fs.mkdir(folder, { recursive: true }); return folder } } })
   return { module, privatePort, invoke: (route, method, body, extra = {}) => module.routes.find(row => row.path === route && row.method === method).handle({ body, ...extra }), async close() { await module.close(); await fs.rm(root, { recursive: true }) } }
@@ -86,7 +87,7 @@ test('absent catalog and absent cloud host yield no default profiles', async () 
 })
 
 test('speech with a missing profile returns a safe 404 through the management API', async () => {
-  const temp = path.resolve(process.env.TEMP), root = await fs.mkdtemp(path.join(temp, 'voice-missing-profile-'))
+  const temp = path.resolve(os.tmpdir()), root = await fs.mkdtemp(path.join(temp, 'voice-missing-profile-'))
   const events = createEvents(), jobs = await createJobs({ events }), controller = new AbortController()
   const ctx = { dataDir: root, events, jobs, signal: controller.signal }
   const registry = await createRegistry(ctx, { factories: [context => createVoiceModule(context, {
