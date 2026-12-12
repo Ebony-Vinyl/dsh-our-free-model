@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
+import { defaultRangeExtractor, useWindowVirtualizer } from '@tanstack/react-virtual'
 import { createPortal } from 'react-dom'
 import { AlertCircle, Boxes, Check, Download, ExternalLink, Eye, Loader2, Lock, Network, Puzzle, RefreshCw, Search, ShieldAlert, ShieldCheck, Trash2, Upload, X } from 'lucide-react'
 import { Button } from './components/ui'
@@ -25,6 +26,93 @@ interface Marketplace {
 type Tab = 'installed' | 'discover' | 'builtin'
 type KindFilter = 'all' | 'channel' | 'enhancement' | 'page'
 type MarketSort = 'registry' | 'name' | 'likes' | 'downloads' | 'weekDownloads' | 'weekUses'
+type MarketFilters = { tab: Tab; search: string; kind: KindFilter; sort: MarketSort }
+const readMarketFilters = (): MarketFilters => {
+  const params = new URL(window.location.href).searchParams
+  return {
+    tab: params.get('plugins-tab') === 'discover' ? 'discover' : params.get('plugins-tab') === 'builtin' ? 'builtin' : 'installed',
+    search: params.get('plugins-search') ?? '',
+    kind: (['channel', 'enhancement', 'page'] as KindFilter[]).find(value => value === params.get('plugins-kind')) ?? 'all',
+    sort: (['name', 'likes', 'downloads', 'weekDownloads', 'weekUses'] as MarketSort[]).find(value => value === params.get('plugins-sort')) ?? 'registry',
+  }
+}
+const marketScroll = new Map<string, number>()
+type MarketRequest = <T = unknown>(path: string, body?: unknown, timeoutMs?: number, signal?: AbortSignal) => Promise<T>
+
+function PluginGrid<T extends { id: string }>({ items, render, context, active, empty, pinned }: {
+  items: T[]; render(item: T, index: number): ReactNode; context: string; active: boolean; empty: ReactNode; pinned: string[]
+}) {
+  const grid = useRef<HTMLDivElement>(null)
+  const [layout, setLayout] = useState({ columns: 1, margin: 0 })
+  const [focused, setFocused] = useState('')
+  const virtual = items.length > 40
+  const pinnedRows = [focused, ...pinned].map(id => items.findIndex(item => item.id === id)).filter(index => index >= 0).map(index => Math.floor(index / layout.columns))
+  const rows = useWindowVirtualizer({
+    count: virtual ? Math.ceil(items.length / layout.columns) : 0,
+    estimateSize: () => 330, overscan: 3, scrollMargin: layout.margin,
+    getItemKey: index => items[index * layout.columns]?.id ?? index,
+    rangeExtractor: range => [...new Set([...defaultRangeExtractor(range), ...pinnedRows])].sort((a, b) => a - b),
+    enabled: active && virtual,
+  })
+  useLayoutEffect(() => {
+    const element = grid.current
+    if (!element || !active) return
+    const measure = () => {
+      const width = element.clientWidth
+      const columns = window.innerWidth <= 720 ? 1 : Math.max(1, Math.floor((width + 12) / 332))
+      const margin = element.getBoundingClientRect().top + window.scrollY
+      setLayout(previous => previous.columns === columns && Math.abs(previous.margin - margin) < 1 ? previous : { columns, margin })
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    if (element.parentElement) observer.observe(element.parentElement)
+    window.addEventListener('resize', measure)
+    return () => { observer.disconnect(); window.removeEventListener('resize', measure) }
+  }, [active, context])
+  useLayoutEffect(() => {
+    if (!active) return
+    const position = marketScroll.get(context) ?? 0
+    window.scrollTo({ top: position, behavior: 'instant' })
+    const frame = requestAnimationFrame(() => window.scrollTo({ top: position, behavior: 'instant' }))
+    const save = () => {
+      marketScroll.delete(context); marketScroll.set(context, window.scrollY)
+      if (marketScroll.size > 80) marketScroll.delete(marketScroll.keys().next().value!)
+    }
+    window.addEventListener('scroll', save, { passive: true })
+    window.addEventListener('ofm:before-navigate', save)
+    window.addEventListener('ofm:market-before-filter', save)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', save)
+      window.removeEventListener('ofm:before-navigate', save)
+      window.removeEventListener('ofm:market-before-filter', save)
+    }
+  }, [active, context])
+  useEffect(() => { rows.measure() }, [layout.columns])
+  return <div ref={grid} className={`plugin-grid${virtual ? ' plugin-grid-virtual' : ''}`} data-virtualized={virtual || undefined}
+    onFocusCapture={event => setFocused(event.target.closest<HTMLElement>('[data-plugin-id]')?.dataset.pluginId ?? '')}
+    onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused('') }}
+    onKeyDown={event => {
+      const target = event.target as HTMLElement
+      if (target !== target.closest('[data-plugin-id]')) return
+      const index = items.findIndex(item => item.id === (event.target as HTMLElement).dataset.pluginId)
+      const delta = event.key === 'ArrowDown' ? layout.columns : event.key === 'ArrowUp' ? -layout.columns : event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+      if (!delta && event.key !== 'Home' && event.key !== 'End') return
+      event.preventDefault()
+      const next = Math.max(0, Math.min(items.length - 1, event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : index + delta))
+      setFocused(items[next]?.id ?? '')
+      if (virtual) rows.scrollToIndex(Math.floor(next / layout.columns), { align: 'auto' })
+      requestAnimationFrame(() => Array.from(grid.current?.querySelectorAll<HTMLElement>('[data-plugin-id]') ?? []).find(element => element.dataset.pluginId === items[next]?.id)?.focus({ preventScroll: virtual }))
+    }}>
+    {items.length === 0 ? empty : virtual ? <div className="plugin-grid-size" style={{ height: rows.getTotalSize() }}>
+      {rows.getVirtualItems().map(row => <div key={row.key} data-index={row.index} ref={rows.measureElement} className="plugin-grid-row"
+        style={{ gridTemplateColumns: `repeat(${layout.columns}, minmax(0, 1fr))`, transform: `translateY(${row.start - layout.margin}px)` }}>
+        {items.slice(row.index * layout.columns, (row.index + 1) * layout.columns).map((item, index) => render(item, row.index * layout.columns + index))}
+      </div>)}
+    </div> : items.map(render)}
+  </div>
+}
 
 /** `plugins.<group>.<id>`, or `fallback` for an id the dictionary does not know. */
 function label(group: string, id: string, fallback = id): string {
@@ -140,10 +228,32 @@ function soakHint(update: PluginUpdate | undefined): string {
 
 export function Plugins({ summary, host, active }: { summary: Summary; host: Host; active: boolean }) {
   const [data, setData] = useState<Marketplace>()
-  const [tab, setTab] = useState<Tab>('installed')
-  const [search, setSearch] = useState('')
-  const [kindFilter, setKindFilter] = useState<KindFilter>('all')
-  const [marketSort, setMarketSort] = useState<MarketSort>('registry')
+  const [filters, setFilters] = useState(readMarketFilters)
+  const { tab, search, kind: kindFilter, sort: marketSort } = filters
+  const filterRef = useRef(filters)
+  filterRef.current = filters
+  const changeFilters = (patch: Partial<MarketFilters>, replace = false) => {
+    window.dispatchEvent(new Event('ofm:market-before-filter'))
+    const next = { ...filterRef.current, ...patch }
+    const defaults: MarketFilters = { tab: 'installed', search: '', kind: 'all', sort: 'registry' }
+    const url = new URL(window.location.href)
+    for (const key of Object.keys(next) as (keyof MarketFilters)[]) {
+      if (next[key] === defaults[key]) url.searchParams.delete(`plugins-${key}`)
+      else url.searchParams.set(`plugins-${key}`, next[key])
+    }
+    if (url.href !== window.location.href) window.history[replace ? 'replaceState' : 'pushState'](window.history.state, '', url)
+    filterRef.current = next
+    setFilters(next)
+  }
+  const setTab = (value: Tab) => changeFilters({ tab: value })
+  const setSearch = (value: string) => changeFilters({ search: value }, true)
+  const setKindFilter = (value: KindFilter) => changeFilters({ kind: value })
+  const setMarketSort = (value: MarketSort) => changeFilters({ sort: value })
+  useEffect(() => {
+    const pop = () => { const next = readMarketFilters(); filterRef.current = next; setFilters(next) }
+    window.addEventListener('popstate', pop)
+    return () => window.removeEventListener('popstate', pop)
+  }, [])
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -158,58 +268,133 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const [rollbackVersion, setRollbackVersion] = useState('')
   const mutationBusy = useRef(false)
   const loadSequence = useRef(0)
+  const actionSequence = useRef(0)
+  const readController = useRef<AbortController | null>(null)
+  const controllers = useRef(new Set<AbortController>())
+  const activeRef = useRef(active)
+  const backup = useRef<Marketplace | undefined>(undefined)
+  const dialogTrigger = useRef<HTMLElement | null>(null)
+  const configTrigger = useRef<HTMLElement | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [stale, setStale] = useState(data !== undefined)
+  const [showLoading, setShowLoading] = useState(false)
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
   const [openConfig, setOpenConfig] = useState('')
   const [drafts, setDrafts] = useState<Record<string, Record<string, unknown>>>({})
   const [secretDrafts, setSecretDrafts] = useState<Record<string, string>>({})
   const [developerPath, setDeveloperPath] = useState('')
   const [developerAck, setDeveloperAck] = useState(false)
   const [updateProgress, setUpdateProgress] = useState<{ done: number; total: number } | null>(null)
+  const request: MarketRequest = async <T,>(path: string, body?: unknown, timeoutMs?: number, signal?: AbortSignal) => {
+    const controller = new AbortController()
+    const abort = () => controller.abort()
+    signal?.addEventListener('abort', abort, { once: true })
+    if (signal?.aborted || !activeRef.current) controller.abort()
+    controllers.current.add(controller)
+    try {
+      if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError')
+      const value = await host.request<T>(path, body, timeoutMs, controller.signal)
+      if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError')
+      return value
+    } finally { controllers.current.delete(controller); signal?.removeEventListener('abort', abort) }
+  }
+  useEffect(() => {
+    activeRef.current = active
+    return () => {
+      activeRef.current = false
+      ++loadSequence.current
+      ++actionSequence.current
+      controllers.current.forEach(controller => controller.abort())
+      mutationBusy.current = false
+      if (backup.current) { setData(backup.current); backup.current = undefined }
+      setBusy('')
+      setLoading(false)
+      setUpdateProgress(null)
+    }
+  }, [active, host])
+  useEffect(() => {
+    if (!loading) { setShowLoading(false); return }
+    const timer = window.setTimeout(() => setShowLoading(true), 200)
+    return () => window.clearTimeout(timer)
+  }, [loading])
 
   const openInstall = (entry: PluginRegistryEntry) => {
     if (busy !== '' || entry.pinnedVersion) return
+    dialogTrigger.current = document.activeElement as HTMLElement
     setInstallTarget(entry)
     setInstallVersion(entry.version)
     setInstallError('')
   }
 
-  const load = async (quiet = false) => {
+  const load = async (quiet = false, reconcile = false) => {
+    if (!activeRef.current || mutationBusy.current && !reconcile) return false
+    readController.current?.abort()
+    const controller = new AbortController()
+    readController.current = controller
     const sequence = ++loadSequence.current
-    if (!quiet) setBusy(current => current === '' ? 'load' : current)
+    setLoading(true)
+    setStale(true)
     try {
-      const value = await host.request<Marketplace>('/plugins', undefined, 30_000)
-      if (sequence !== loadSequence.current) return false
+      const value = await request<Marketplace>('/plugins', undefined, 30_000, controller.signal)
+      if (sequence !== loadSequence.current || controller.signal.aborted) return false
       setData(value)
+      setStale(false)
       if (!quiet) setError('')
       return true
     } catch (reason) {
-      if (sequence === loadSequence.current) setError(reason instanceof Error ? reason.message : t('plugins.err.load'))
+      if (sequence === loadSequence.current && !controller.signal.aborted && activeRef.current) setError(reason instanceof Error ? reason.message : t('plugins.err.load'))
       return false
     } finally {
-      if (!quiet) setBusy(current => current === 'load' ? '' : current)
+      if (sequence === loadSequence.current) setLoading(false)
     }
   }
 
-  useEffect(() => { if (active) void load() }, [active])
+  useEffect(() => { if (active) void load() }, [active, host])
   // A native store installs the shipped built-ins on first boot; that is
   // minutes, not milliseconds. Keep asking while it says starting, or the page
   // would leave every native card disabled forever after one early look.
   useEffect(() => {
-    if (!active || data?.native?.starting !== true) return
+    if (!active || mutationBusy.current || data?.native?.starting !== true) return
     const timer = window.setTimeout(() => { void load(true) }, 3000)
     return () => window.clearTimeout(timer)
-  }, [active, data?.native?.starting, data])
+  }, [active, data?.native?.starting, data, busy])
   useEffect(() => { if (notice === '') return; const timer = window.setTimeout(() => setNotice(''), 5000); return () => window.clearTimeout(timer) }, [notice])
 
   const act = async (path: string, body: unknown, key: string, inlineError?: (message: string) => void): Promise<boolean> => {
     if (busy !== '' || mutationBusy.current) return false
     mutationBusy.current = true
+    const sequence = ++actionSequence.current
+    const previous = data
+    backup.current = previous
+    const command = body as { id?: string; enabled?: boolean; version?: string }
+    const id = command.id ?? ''
     ++loadSequence.current // Invalidate reads started before this mutation.
+    readController.current?.abort()
+    setLoading(false)
+    setRowErrors(current => ({ ...current, [id]: '' }))
+    if (path === '/plugins/toggle' || path === '/plugins/install') setData(current => {
+      if (!current) return current
+      const installing = path === '/plugins/install'
+      return {
+        ...current,
+        installed: current.installed.map(record => record.id !== id ? record : {
+          ...record, enabled: installing ? record.enabled : command.enabled === true,
+          state: installing ? record.state : command.enabled ? 'running' : 'stopped',
+          version: installing ? command.version ?? record.version : record.version,
+        }),
+        native: current.native ? { ...current.native, packages: current.native.packages.map(record => record.id !== id ? record : { ...record, enabled: installing ? record.enabled : command.enabled === true }) } : current.native,
+        registry: current.registry ? { ...current.registry, plugins: current.registry.plugins.map(entry => entry.id !== id ? entry : {
+          ...entry, ...(installing ? { installed: true, installedVersion: command.version ?? entry.version, updateAvailable: false } : { enabled: command.enabled === true }),
+        }) } : null,
+      }
+    })
     setBusy(key)
     setError('')
     setNotice('')
     inlineError?.('')
     try {
-      const result = await host.request<{ record?: PluginRecord; installed?: PluginRecord[]; registry?: Marketplace['registry'] }>(path, body, 120_000)
+      const result = await request<{ record?: PluginRecord; installed?: PluginRecord[]; registry?: Marketplace['registry'] }>(path, body, 120_000)
+      if (sequence !== actionSequence.current) return false
       // Apply the authoritative mutation response even when the follow-up GET
       // fails. Never show an old pin/version as if the operation did not happen.
       setData(current => current === undefined ? current : {
@@ -224,25 +409,64 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
           }),
         }),
       })
-      const loaded = await load(true)
-      try { await host.refresh() } catch { setError(t('plugins.err.navRefresh')) }
+      backup.current = undefined
+      const loaded = await load(true, true)
+      if (sequence !== actionSequence.current || !activeRef.current) return false
+      try { await host.refresh() } catch { if (activeRef.current && sequence === actionSequence.current) setError(t('plugins.err.navRefresh')) }
+      if (sequence !== actionSequence.current || !activeRef.current) return false
       if (!loaded) setError(t('plugins.err.listRefresh'))
       return true
     } catch (reason) {
-      // A timeout may occur after the server committed. Reconcile without
-      // closing the dialog or losing the user's selection/error.
-      await load(true)
+      if (sequence !== actionSequence.current || !activeRef.current) return false
+      if (previous) setData(previous)
+      backup.current = undefined
       const message = reason instanceof Error ? reason.message : t('plugins.err.action')
+      setRowErrors(current => ({ ...current, [id]: message }))
       setError(message)
       inlineError?.(message)
+      // A timeout may occur after the server committed. Reconcile without
+      // closing the dialog or losing the user's selection/error.
+      await load(true, true)
       return false
     } finally {
-      mutationBusy.current = false
-      setBusy('')
+      if (sequence === actionSequence.current) { mutationBusy.current = false; setBusy('') }
     }
   }
 
   const managedRecord = versionTarget === undefined ? undefined : data?.installed.find(record => record.id === versionTarget.id)
+  const dialogOpen = active && (versionTarget !== undefined || installTarget !== undefined)
+  useEffect(() => {
+    if (!dialogOpen) return
+    const modal = document.querySelector<HTMLElement>('.plugin-modal')
+    const trigger = dialogTrigger.current
+    const overflow = document.body.style.overflow
+    const padding = document.body.style.paddingRight
+    const scrollbar = window.innerWidth - document.documentElement.clientWidth
+    document.body.style.overflow = 'hidden'
+    if (scrollbar > 0) document.body.style.paddingRight = `${scrollbar + parseFloat(getComputedStyle(document.body).paddingRight || '0')}px`
+    const focusable = () => Array.from(modal?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]') ?? []).filter(element => element.getClientRects().length)
+    focusable()[0]?.focus({ preventScroll: true })
+    const trap = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return
+      const targets = focusable(), first = targets[0], last = targets.at(-1)
+      if (!first) { event.preventDefault(); modal?.focus(); return }
+      if (!modal?.contains(document.activeElement) || event.shiftKey && document.activeElement === first || !event.shiftKey && document.activeElement === last) {
+        event.preventDefault(); (event.shiftKey ? last : first)?.focus()
+      }
+    }
+    document.addEventListener('keydown', trap)
+    return () => {
+      document.removeEventListener('keydown', trap)
+      document.body.style.overflow = overflow
+      document.body.style.paddingRight = padding
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true })
+    }
+  }, [dialogOpen])
+  useEffect(() => {
+    if (!openConfig) return
+    const trigger = configTrigger.current
+    return () => { if (trigger?.isConnected) trigger.focus({ preventScroll: true }) }
+  }, [openConfig])
   useEffect(() => {
     if (versionTarget === undefined && installTarget === undefined) return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -255,17 +479,18 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   }, [versionTarget, installTarget, busy])
   useEffect(() => {
     if (versionTarget === undefined) return
-    let cancelled = false
+    const controller = new AbortController()
     setHistory(undefined)
     setHistoryError('')
-    void host.request<{ id: string; versions: PluginVersion[] }>(`/plugins/history?id=${encodeURIComponent(versionTarget.id)}`, undefined, 30_000)
-      .then(result => { if (!cancelled) setHistory(result.versions) })
-      .catch(reason => { if (!cancelled) setHistoryError(reason instanceof Error ? reason.message : t('plugins.err.history')) })
-    return () => { cancelled = true }
-  }, [versionTarget?.id, historyAttempt])
+    void request<{ id: string; versions: PluginVersion[] }>(`/plugins/history?id=${encodeURIComponent(versionTarget.id)}`, undefined, 30_000, controller.signal)
+      .then(result => { if (!controller.signal.aborted) setHistory(result.versions) })
+      .catch(reason => { if (!controller.signal.aborted && activeRef.current) setHistoryError(reason instanceof Error ? reason.message : t('plugins.err.history')) })
+    return () => controller.abort()
+  }, [versionTarget?.id, historyAttempt, active])
 
   const openVersions = (record: PluginRecord) => {
     if (busy !== '') return
+    dialogTrigger.current = document.activeElement as HTMLElement
     setVersionTarget(record)
     setRollbackVersion('')
     setVersionError('')
@@ -291,7 +516,8 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
     }
   }
 
-  const needle = search.trim().toLowerCase()
+  const deferredSearch = useDeferredValue(search)
+  const needle = deferredSearch.trim().toLowerCase()
   const matches = (record: { name?: string; id?: string; description?: string; summary?: string; author?: string; tags?: string[] }) =>
     needle === '' || [record.name, record.id, record.description, record.summary, record.author, ...(record.tags ?? [])]
       .some(value => String(value ?? '').toLowerCase().includes(needle))
@@ -300,11 +526,13 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
      which reads that lock — would never list it. Merge the store's roster in. */
   const nativeStore = data?.native
   const nativeById = useMemo(() => new Map((nativeStore?.packages ?? []).map(row => [row.id, row])), [nativeStore])
-  const vmInstalled = useMemo(() => (data?.installed ?? []).filter(record => record.builtin !== true), [data])
+  const vmInstalled = useMemo(() => (data?.installed ?? []).filter(record => record.builtin !== true), [data?.installed])
+  const registryById = useMemo(() => new Map((data?.registry?.plugins ?? []).map(entry => [entry.id, entry])), [data?.registry])
+  const vmIds = useMemo(() => new Set(vmInstalled.map(record => record.id)), [vmInstalled])
   const nativeInstalledRows = useMemo<PluginRecord[]>(() => (nativeStore?.packages ?? [])
-    .filter(row => !vmInstalled.some(record => record.id === row.id))
+    .filter(row => !vmIds.has(row.id))
     .map(row => {
-      const entry = data?.registry?.plugins.find(item => item.id === row.id)
+      const entry = registryById.get(row.id)
       return {
         id: row.id, name: entry?.name ?? row.id, version: row.version, pinnedVersion: undefined,
         kind: entry?.kind ?? 'channel', kinds: entry?.kinds ?? [], type: entry?.type ?? entry?.kind ?? 'channel',
@@ -318,20 +546,20 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
         secrets: [], values: {}, pages: entry?.pages ?? [], pageCount: entry?.pages?.length ?? 0,
         fileCount: entry?.fileCount ?? 0, modelCount: entry?.models?.length, nativeOwned: true,
       }
-    }), [nativeStore, vmInstalled, data?.registry])
+    }), [nativeStore, vmIds, registryById])
   const installedAll = useMemo(() => [...vmInstalled, ...nativeInstalledRows], [vmInstalled, nativeInstalledRows])
   const installed = useMemo(() => installedAll.filter(matches), [installedAll, needle])
-  const builtins = useMemo(() => (data?.installed ?? []).filter(record => record.builtin === true && matches(record)), [data, needle])
+  const builtins = useMemo(() => (data?.installed ?? []).filter(record => record.builtin === true && matches(record)), [data?.installed, needle])
   const registryRows = useMemo(() => (data?.registry?.plugins ?? []).map(entry => {
     const owned = nativeById.get(entry.id)
     return owned === undefined ? entry : { ...entry, installed: true, installedVersion: owned.version, enabled: owned.enabled === true }
-  }), [data, nativeById])
+  }), [data?.registry, nativeById])
   const kindCounts = useMemo(() => {
     const counts: Record<KindFilter, number> = { all: registryRows.length, channel: 0, enhancement: 0, page: 0 }
     for (const entry of registryRows) counts[kindOf(entry)] += 1
     return counts
   }, [registryRows])
-  const statsById = useMemo(() => new Map((data?.marketStats?.items ?? []).map(stat => [stat.itemId, stat])), [data])
+  const statsById = useMemo(() => new Map((data?.marketStats?.items ?? []).map(stat => [stat.itemId, stat])), [data?.marketStats])
   const registry = useMemo(() => {
     const rows = registryRows.filter(entry => matches(entry) && (kindFilter === 'all' || kindOf(entry) === kindFilter))
     if (marketSort === 'registry') return rows
@@ -352,9 +580,9 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const updateCandidates = useMemo(() => (data?.installed ?? [])
     .filter(record => record.builtin !== true && record.nativeOwned !== true && !record.pinnedVersion)
     .filter(record => {
-      const entry = registryRows.find(item => item.id === record.id)
+      const entry = registryById.get(record.id)
       return entry !== undefined && !entry.pinnedVersion && entry.installed && entry.updateAvailable && entry.installable
-    }), [data, registryRows])
+    }), [data?.installed, registryById])
   const installChoices = installTarget === undefined ? [] : [...new Map([
     { version: installTarget.version, installable: installTarget.installable, permissions: installTarget.permissions, requires: installTarget.requires, provides: installTarget.provides, minHost: installTarget.minHost, apiVersion: installTarget.apiVersion },
     ...(installTarget.versions ?? []),
@@ -389,38 +617,59 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   }
 
   const selfTest = async (record: PluginRecord) => {
-    if (busy !== '') return
+    if (busy !== '' || mutationBusy.current) return
+    mutationBusy.current = true
+    const sequence = ++actionSequence.current
     setBusy(`self:${record.id}`)
     try {
-      const result = await host.request<{ ok: boolean; message: string }>('/plugins/self-test', { id: record.id }, 60_000)
+      const result = await request<{ ok: boolean; message: string }>('/plugins/self-test', { id: record.id }, 60_000)
+      if (sequence !== actionSequence.current) return
       setNotice(result.ok
         ? result.message ? t.format('plugins.notice.selfTestPassedWith', { message: result.message }) : t('plugins.notice.selfTestPassed')
         : t.format('plugins.notice.selfTestFailed', { message: result.message }))
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t('plugins.err.selfTest'))
+      if (sequence === actionSequence.current && activeRef.current) setError(reason instanceof Error ? reason.message : t('plugins.err.selfTest'))
     } finally {
-      setBusy('')
+      if (sequence === actionSequence.current) { mutationBusy.current = false; setBusy('') }
     }
   }
 
   const toggleLike = async (itemId: string, liked: boolean) => {
-    if (busy !== '') return
+    if (busy !== '' || mutationBusy.current) return
+    const snapshot = data?.marketStats
+    const previous = snapshot?.items.find(stat => stat.itemId === itemId)
+    if (!snapshot || !previous) return
+    mutationBusy.current = true
+    const sequence = ++actionSequence.current
+    backup.current = data
+    ++loadSequence.current
+    readController.current?.abort()
+    setLoading(false)
     setBusy(`like:${itemId}`)
     setError('')
+    setRowErrors(current => ({ ...current, [itemId]: '' }))
+    setData(current => current === undefined ? current : { ...current, marketStats: { ...snapshot, items: snapshot.items.map(stat => stat.itemId !== itemId ? stat : {
+      ...previous, liked: !liked, likeCount: previous.likeCount === null ? null : Math.max(0, previous.likeCount + (liked ? -1 : 1)),
+    }) } })
     try {
-      const result = await host.request<PluginMarketStat>(`/plugins/market-stats/${liked ? 'unlike' : 'like'}`, {
+      const result = await request<PluginMarketStat>(`/plugins/market-stats/${liked ? 'unlike' : 'like'}`, {
         id: itemId,
         idempotencyKey: `market-${crypto.randomUUID()}`,
       })
+      if (sequence !== actionSequence.current) return
       if (!result.known) throw new Error(t.format('plugins.err.statsUnavailable', { reason: result.reason ?? t('plugins.err.statsUnknownReason') }))
       setData(current => current === undefined ? current : {
         ...current,
         marketStats: withMarketStat(current.marketStats, result),
       })
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t('plugins.err.like'))
+      if (sequence !== actionSequence.current || !activeRef.current) return
+      setData(current => current === undefined ? current : { ...current, marketStats: snapshot })
+      const message = reason instanceof Error ? reason.message : t('plugins.err.like')
+      setRowErrors(current => ({ ...current, [itemId]: message }))
+      setError(message)
     } finally {
-      setBusy('')
+      if (sequence === actionSequence.current) { backup.current = undefined; mutationBusy.current = false; setBusy('') }
     }
   }
 
@@ -434,43 +683,16 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
 
   const toggleDeveloper = async () => {
     if (data === undefined || busy !== '') return
-    setBusy('developer')
-    try {
-      await host.saveSettings({ developerPlugins: data.settings.developerPlugins !== true })
-      await load(true)
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t('plugins.err.settings'))
-    } finally {
-      setBusy('')
-    }
+    await act('/settings', { developerPlugins: data.settings.developerPlugins !== true }, 'developer')
   }
 
   const toggleAutoUpdate = async () => {
     if (data === undefined || busy !== '') return
-    setBusy('autoupdate')
-    try {
-      await host.saveSettings({ autoUpdateExtensions: data.settings.autoUpdateExtensions !== true })
-      await load(true)
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t('plugins.err.settings'))
-    } finally {
-      setBusy('')
-    }
+    await act('/settings', { autoUpdateExtensions: data.settings.autoUpdateExtensions !== true }, 'autoupdate')
   }
 
   const refreshRegistry = async () => {
-    if (busy !== '') return
-    setBusy('refresh')
-    setError('')
-    try {
-      await host.request('/plugins/registry/refresh', {}, 60_000)
-      await load(true)
-      setNotice(t('plugins.notice.registryRefreshed'))
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t('plugins.err.registryRefresh'))
-    } finally {
-      setBusy('')
-    }
+    if (await act('/plugins/registry/refresh', {}, 'refresh')) setNotice(t('plugins.notice.registryRefreshed'))
   }
 
   /** 迁移助手：导出已安装清单（id、版本、启停、配置；密钥永不导出）。 */
@@ -500,35 +722,49 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
 
   /** 迁移助手：按清单逐个从签名市场重装并恢复配置；一个失败不拖累其余。 */
   const importShelf = async (file: File) => {
-    if (busy !== '') return
+    if (busy !== '' || mutationBusy.current) return
+    mutationBusy.current = true
+    const sequence = ++actionSequence.current
     let shelf: { plugins?: { id?: unknown; enabled?: unknown; config?: unknown }[] }
-    try { shelf = JSON.parse(await file.text()) } catch { setError(t('plugins.err.importJson')); return }
+    try { shelf = JSON.parse(await file.text()) } catch {
+      if (sequence === actionSequence.current && activeRef.current) { mutationBusy.current = false; setError(t('plugins.err.importJson')) }
+      return
+    }
+    if (sequence !== actionSequence.current || !activeRef.current) return
     const entries = Array.isArray(shelf?.plugins)
       ? shelf.plugins.filter(row => row !== null && typeof row === 'object' && typeof row.id === 'string')
       : []
-    if (entries.length === 0) { setError(t('plugins.err.importEmpty')); return }
+    if (entries.length === 0) { mutationBusy.current = false; setError(t('plugins.err.importEmpty')); return }
+    ++loadSequence.current
+    readController.current?.abort()
+    setLoading(false)
     setBusy('import')
     setError('')
     let restored = 0
     let failed = 0
     try {
       for (const entry of entries) {
+        if (sequence !== actionSequence.current || !activeRef.current) return
         try {
-          await host.request('/plugins/install', { id: entry.id }, 120_000)
+          await request('/plugins/install', { id: entry.id }, 120_000)
           if (entry.config !== null && typeof entry.config === 'object' && !Array.isArray(entry.config)) {
-            await host.request('/plugins/config', { id: entry.id, values: entry.config }, 30_000)
+            await request('/plugins/config', { id: entry.id, values: entry.config }, 30_000)
           }
-          if (entry.enabled === true) await host.request('/plugins/toggle', { id: entry.id, enabled: true }, 60_000)
+          if (entry.enabled === true) await request('/plugins/toggle', { id: entry.id, enabled: true }, 60_000)
           restored += 1
         } catch {
           failed += 1
         }
       }
-      await load(true)
+      await load(true, true)
+      if (sequence !== actionSequence.current || !activeRef.current) return
       await host.refresh()
+      if (sequence !== actionSequence.current || !activeRef.current) return
       setNotice(failed > 0 ? t.format('plugins.notice.restoredPartial', { n: restored, failed }) : t.format('plugins.notice.restored', { n: restored }))
+    } catch (reason) {
+      if (sequence === actionSequence.current && activeRef.current) setError(reason instanceof Error ? reason.message : t('plugins.err.navRefresh'))
     } finally {
-      setBusy('')
+      if (sequence === actionSequence.current) { mutationBusy.current = false; setBusy('') }
     }
   }
 
@@ -536,7 +772,10 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const updateAll = async () => {
     if (busy !== '' || mutationBusy.current || updateCandidates.length === 0) return
     mutationBusy.current = true
+    const sequence = ++actionSequence.current
     ++loadSequence.current
+    readController.current?.abort()
+    setLoading(false)
     setBusy('update-all')
     setError('')
     setNotice('')
@@ -545,26 +784,28 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
     try {
       let done = 0
       for (const record of updateCandidates) {
+        if (sequence !== actionSequence.current || !activeRef.current) return
         try {
-          await host.request('/plugins/install', { id: record.id }, 120_000)
+          await request('/plugins/install', { id: record.id }, 120_000)
         } catch (reason) {
           failed.push(t.format('plugins.err.updateItem', { name: record.name, reason: reason instanceof Error ? reason.message : t('plugins.err.update') }))
         }
+        if (sequence !== actionSequence.current || !activeRef.current) return
         done += 1
         setUpdateProgress({ done, total: updateCandidates.length })
       }
-      await load(true)
-      try { await host.refresh() } catch { setError(t('plugins.err.updateNavRefresh')) }
+      await load(true, true)
+      if (sequence !== actionSequence.current || !activeRef.current) return
+      try { await host.refresh() } catch { if (sequence === actionSequence.current && activeRef.current) setError(t('plugins.err.updateNavRefresh')) }
+      if (sequence !== actionSequence.current || !activeRef.current) return
       setNotice(failed.length > 0
         ? t.format('plugins.notice.updatedPartial', { n: updateCandidates.length - failed.length, failed: failed.length })
         : t.format('plugins.notice.updated', { n: updateCandidates.length - failed.length }))
       if (failed.length > 0) setError(failed.join(t('plugins.err.updateSeparator')))
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t('plugins.err.update'))
+      if (sequence === actionSequence.current && activeRef.current) setError(reason instanceof Error ? reason.message : t('plugins.err.update'))
     } finally {
-      mutationBusy.current = false
-      setBusy('')
-      setUpdateProgress(null)
+      if (sequence === actionSequence.current) { mutationBusy.current = false; setBusy(''); setUpdateProgress(null) }
     }
   }
 
@@ -602,11 +843,11 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   </div>
 
   const renderInstalledCard = (record: PluginRecord, index: number) => {
-    const update = data?.registry?.plugins.find(entry => entry.id === record.id)
+    const update = registryById.get(record.id)
     const marketStat = statsById.get(record.id)
     const pages = record.pages ?? []
     const kind = kindOf(record)
-    return <article className={`plugin-card kind-${kind}`} key={record.id} style={{ '--i': String(index) } as CSSProperties}>
+    return <article className={`plugin-card kind-${kind}`} key={record.id} data-plugin-id={record.id} tabIndex={0} style={{ '--i': String(index) } as CSSProperties}>
       {update?.cover !== undefined && <PluginCover id={record.id} kind={kind} />}
       <header>
         <span className="plugin-icon"><Puzzle size={18} /></span>
@@ -630,12 +871,13 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
       </div>
       {renderMarketStats(record.id, marketStat)}
       {record.error && <p className="plugin-error"><AlertCircle size={14} />{record.error}</p>}
+      {rowErrors[record.id] && <p className="plugin-error" role="alert">{rowErrors[record.id]}</p>}
       <div className="plugin-actions">
         {pages.map(page => <Button key={page.id} onClick={() => openPluginPage(record, page)}><ExternalLink size={14} />{t.format('plugins.action.openPage', { title: page.title })}</Button>)}
         {!record.builtin && <Button variant={record.enabled ? 'ghost' : 'default'} onClick={() => { void act('/plugins/toggle', { id: record.id, enabled: !record.enabled }, `toggle:${record.id}`) }} disabled={busy !== ''}>
           {record.enabled ? t('plugins.action.disable') : t('plugins.action.enable')}
         </Button>}
-        {record.nativeOwned !== true && record.config.length > 0 && <Button variant="ghost" onClick={() => setOpenConfig(openConfig === record.id ? '' : record.id)}>{openConfig === record.id ? t('plugins.action.hideConfig') : t('plugins.action.configure')}</Button>}
+        {record.nativeOwned !== true && record.config.length > 0 && <Button variant="ghost" onClick={event => { configTrigger.current = event.currentTarget; setOpenConfig(openConfig === record.id ? '' : record.id) }}>{openConfig === record.id ? t('plugins.action.hideConfig') : t('plugins.action.configure')}</Button>}
         {record.nativeOwned !== true && record.selfTestAvailable && <Button variant="ghost" onClick={() => { void selfTest(record) }} disabled={busy !== ''}>{busy === `self:${record.id}` ? t('plugins.action.selfTesting') : t('plugins.action.selfTest')}</Button>}
         {record.nativeOwned !== true && !record.builtin && <Button variant="ghost" onClick={() => openVersions(record)} disabled={busy !== ''}>{t('plugins.action.versions')}</Button>}
         {record.nativeOwned !== true && !record.builtin && <Button variant="ghost" onClick={() => void pinVersion(record)} disabled={busy !== ''}>{busy === `pin:${record.id}` ? t('plugins.saving') : record.pinnedVersion ? t('plugins.action.unpin') : t('plugins.action.pin')}</Button>}
@@ -669,7 +911,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
       : storeBroken
         ? t.format('plugins.native.brokenHint', { error: nativeStore?.error ?? 'NATIVE_STATUS_UNAVAILABLE' })
         : t('plugins.incompatibleHint')
-    return <article className={`plugin-card kind-${kind}`} key={entry.id} style={{ '--i': String(index) } as CSSProperties}>
+    return <article className={`plugin-card kind-${kind}`} key={entry.id} data-plugin-id={entry.id} tabIndex={0} style={{ '--i': String(index) } as CSSProperties}>
       {entry.cover !== undefined && <PluginCover id={entry.id} kind={kind} />}
       <header>
         <span className="plugin-icon"><Puzzle size={18} /></span>
@@ -690,6 +932,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
         {(entry.tags ?? []).slice(0, 3).map(tag => <button type="button" className="plugin-tag" key={tag} onClick={() => { setTab('discover'); setSearch(tag) }}>{tag}</button>)}
       </div>
       {renderMarketStats(entry.id, marketStat)}
+      {rowErrors[entry.id] && <p className="plugin-error" role="alert">{rowErrors[entry.id]}</p>}
       <div className="plugin-actions">
         {!entry.installed && <Button onClick={() => openInstall(entry)} disabled={blocked || busy !== ''} title={blocked ? blockedHint : undefined}>{blocked ? blockedLabel : <><Download size={14} />{t('plugins.action.install')}</>}</Button>}
         {entry.installed && !entry.pinnedVersion && entry.updateAvailable && <Button onClick={() => openInstall(entry)} disabled={blocked || busy !== ''} title={blocked ? blockedHint : undefined}>{t.format('plugins.action.updateTo', { version: entry.version })}</Button>}
@@ -722,7 +965,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   </div>
   }
 
-  const renderBuiltinCard = (record: PluginRecord, index: number) => <article className="plugin-card builtin" key={record.id} style={{ '--i': String(index) } as CSSProperties}>
+  const renderBuiltinCard = (record: PluginRecord, index: number) => <article className="plugin-card builtin" key={record.id} data-plugin-id={record.id} tabIndex={0} style={{ '--i': String(index) } as CSSProperties}>
     <header>
       <span className="plugin-icon"><Boxes size={18} /></span>
       <div className="plugin-title"><strong>{record.name}</strong><span className="plugin-sub">{record.id} · {kindLabel(record)}</span></div>
@@ -742,16 +985,30 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
     </div>)}
   </div>
 
-  const clearFilters = () => { setSearch(''); setKindFilter('all') }
+  const clearFilters = () => changeFilters({ search: '', kind: 'all' })
   const filtersActive = needle !== '' || kindFilter !== 'all'
   const statsConnection = marketConnection(data?.marketStats)
+  const gridContext = `${tab}:${needle}:${kindFilter}:${marketSort}`
+  const empty = (message: string) => <div className="plugin-empty"><p>{filtersActive ? t('plugins.empty.noMatch') : message}</p>
+    {filtersActive && <div className="plugin-actions"><Button variant="ghost" onClick={clearFilters}>{t('action.clearFilters')}</Button>
+      {kindFilter !== 'all' && <Button variant="ghost" onClick={() => setKindFilter('all')}>{t('plugins.filter.all')}</Button>}
+      {needle !== '' && <Button variant="ghost" onClick={() => setSearch('')}>{t('action.clearSearch')}</Button>}</div>}
+    {filtersActive && <small>{t('cb.noMatchHint')}</small>}
+    {!filtersActive && tab === 'installed' && <Button variant="ghost" onClick={() => setTab('discover')}>{t('plugins.tab.discover')}</Button>}
+  </div>
+  const cards = useMemo(() => data === undefined ? null : tab === 'installed'
+    ? <PluginGrid items={installed} render={renderInstalledCard} active={active} context={gridContext} pinned={[openConfig, installTarget?.id ?? '', versionTarget?.id ?? '']} empty={empty(t('plugins.empty.installed'))} />
+    : tab === 'discover'
+      ? <PluginGrid items={registry} render={renderRegistryCard} active={active} context={gridContext} pinned={[installTarget?.id ?? '', versionTarget?.id ?? '']} empty={empty(t('plugins.empty.registry'))} />
+      : <PluginGrid items={builtins} render={renderBuiltinCard} active={active} context={gridContext} pinned={[]} empty={empty(t('plugins.empty.builtin'))} />,
+  [data, tab, active, gridContext, installed, registry, builtins, openConfig, installTarget?.id, versionTarget?.id, busy, rowErrors, drafts, secretDrafts, host])
 
-  return <section className="plugins-page" data-testid="plugins-page" aria-busy={data === undefined && busy === 'load'}>
+  return <section className="plugins-page" data-testid="plugins-page" aria-busy={loading}>
     <header className="plugins-header">
       <div><span className="eyebrow">PLUGIN CENTER</span><h1>{t('plugins.heading')}</h1>
         <p>{t('plugins.intro')}</p></div>
       <div className="plugin-actions">
-        <Button variant="ghost" onClick={() => void load()} disabled={busy !== ''}><RefreshCw size={14} />{t('action.refresh')}</Button>
+        <Button variant="ghost" onClick={() => void load()} disabled={busy !== '' || loading}><RefreshCw size={14} />{t('action.refresh')}</Button>
         <Button variant="ghost" onClick={() => void refreshRegistry()} disabled={busy !== ''}>{busy === 'refresh' ? <Loader2 className="spin" size={14} /> : <RefreshCw size={14} />}{t('plugins.refreshRegistry')}</Button>
         <label className="plugin-import" title={t('plugins.importTitle')}>
           <input type="file" accept="application/json,.json" disabled={busy !== ''} hidden
@@ -776,6 +1033,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
 
     {error && <div className="notice error-notice" role="alert"><AlertCircle size={16} /><span>{error}</span></div>}
     {notice && <div className="notice" role="status">{notice}<button className="text-button" onClick={() => setNotice('')}>{t('action.close')}</button></div>}
+    {data && stale && <div className="plugin-stale" role="status" data-state="stale">{t('plugins.stats.cached')}{showLoading && <> · {t('action.refresh')}</>}</div>}
     {data?.registryError && <div className="notice" role="status"><ShieldAlert size={16} /><span>{t.format('plugins.registryUnavailable', { error: data.registryError })}</span></div>}
     {data?.native?.starting === true && <div className="notice" role="status"><Loader2 className="spin" size={16} /><span>{t('plugins.native.startingNotice')}</span></div>}
     {data?.native?.available === false && data?.native?.starting !== true && data?.native?.error
@@ -783,12 +1041,12 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
 
     {data && <div className="plugin-market-connection" role="status" data-state={statsConnection.state}><strong>{statsConnection.title}</strong><span>{statsConnection.detail}</span></div>}
 
-    <div className="plugins-toolbar">
+    <div className="plugins-toolbar" data-search-pending={search !== deferredSearch || undefined}>
       <div className="plugin-tabs" role="tablist">
         {([['installed', t.format('plugins.tab.installed', { n: installed.length })], ['discover', t('plugins.tab.discover')], ['builtin', t.format('plugins.tab.builtin', { n: builtins.length })]] as [Tab, string][]).map(([id, label]) =>
           <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'selected' : ''} onClick={() => setTab(id)}>{label}</button>)}
       </div>
-      <label className="plugin-search"><Search size={15} /><input type="search" placeholder={t('plugins.search')} value={search} onChange={event => setSearch(event.target.value)} /></label>
+      <label className="plugin-search"><Search size={15} /><input type="search" aria-label={t('plugins.search')} placeholder={t('plugins.search')} value={search} onChange={event => setSearch(event.target.value)} /></label>
     </div>
 
     {tab === 'discover' && <div className="plugin-kindbar" role="group" aria-label={t('plugins.filter.aria')}>
@@ -806,25 +1064,14 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
           <option value="weekUses">{t('plugins.sort.weekUses')}</option>
         </select>
       </label>
+      <span className="plugin-result-count" role="status">{registry.length.toLocaleString(numLocale())} / {registryRows.length.toLocaleString(numLocale())}</span>
     </div>}
 
     {data === undefined ? <>
         {error && <div className="plugin-load-error" role="alert"><AlertCircle size={16} /><span>{error}</span><Button variant="ghost" onClick={() => void load()} disabled={busy !== ''}><RefreshCw size={14} />{t('action.retry')}</Button></div>}
-        {skeleton()}
+        {showLoading && skeleton()}
       </>
-      : tab === 'installed' && <div className="plugin-grid">
-        {installed.length === 0
-          ? <p className="plugin-empty">{filtersActive ? <>{t('plugins.empty.noMatch')}<button className="text-button" onClick={clearFilters}>{t('action.clearFilters')}</button></> : t('plugins.empty.installed')}</p>
-          : installed.map(renderInstalledCard)}
-      </div>}
-    {data !== undefined && tab === 'discover' && <div className="plugin-grid">
-      {registry.length === 0
-        ? <p className="plugin-empty">{filtersActive ? <>{t('plugins.empty.noMatch')}<button className="text-button" onClick={clearFilters}>{t('action.clearFilters')}</button></> : t('plugins.empty.registry')}</p>
-        : registry.map(renderRegistryCard)}
-    </div>}
-    {data !== undefined && tab === 'builtin' && <div className="plugin-grid">
-      {builtins.length === 0 ? <p className="plugin-empty">{t('plugins.empty.builtin')}</p> : builtins.map(renderBuiltinCard)}
-    </div>}
+      : cards}
 
     <section className="plugin-developer">
       <header><div><h2>{t('plugins.dev.title')}</h2><p>{t('plugins.dev.intro')}</p></div>
@@ -844,8 +1091,8 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
         <li key={`${entry.at}-${index}`}><span>{new Date(entry.at).toLocaleString()}</span><strong>{label('auditAction', entry.action)}</strong><code>{entry.id}</code>{entry.version && <span>v{entry.version}</span>}{entry.enabled !== undefined && <span>{entry.enabled ? t('plugins.audit.enabled') : t('plugins.audit.disabled')}</span>}</li>)}</ul>}
     </section>
 
-    {versionTarget !== undefined && createPortal(<div className="plugin-modal-backdrop" role="presentation" onClick={() => { if (busy === '') setVersionTarget(undefined) }}>
-      <div className="plugin-modal" role="dialog" aria-modal="true" aria-label={t('plugins.action.versions')} data-testid="plugin-version-dialog" aria-busy={busy !== '' || history === undefined && !historyError} onClick={event => event.stopPropagation()}>
+    {active && versionTarget !== undefined && createPortal(<div className="plugin-modal-backdrop" role="presentation" onClick={() => { if (busy === '') setVersionTarget(undefined) }}>
+      <div className="plugin-modal" role="dialog" tabIndex={-1} aria-modal="true" aria-label={t('plugins.action.versions')} data-testid="plugin-version-dialog" aria-busy={busy !== '' || history === undefined && !historyError} onClick={event => event.stopPropagation()}>
         <header><h2>{t.format('plugins.versions.heading', { name: versionTarget.name })}</h2><button className="text-button" onClick={() => setVersionTarget(undefined)} disabled={busy !== ''} aria-label={t('plugins.versions.close')}><X size={16} /></button></header>
         {managedRecord === undefined ? <p className="plugin-error" role="alert">{t('plugins.versions.gone')}</p> : <>
           <p className="plugin-sub">{managedRecord.pinnedVersion
@@ -878,8 +1125,8 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
       </div>
     </div>, document.body)}
 
-    {installTarget !== undefined && createPortal(<div className="plugin-modal-backdrop" role="presentation" onClick={() => { if (busy === '') setInstallTarget(undefined) }}>
-      <div className="plugin-modal" role="dialog" aria-modal="true" aria-label={t('plugins.install.aria')} onClick={event => event.stopPropagation()}>
+    {active && installTarget !== undefined && createPortal(<div className="plugin-modal-backdrop" role="presentation" onClick={() => { if (busy === '') setInstallTarget(undefined) }}>
+      <div className="plugin-modal" role="dialog" tabIndex={-1} aria-modal="true" aria-label={t('plugins.install.aria')} onClick={event => event.stopPropagation()}>
         <header><h2>{installTarget.installed ? t.format('plugins.install.headingUpdate', { name: installTarget.name }) : t.format('plugins.install.heading', { name: installTarget.name })}</h2><button className="text-button" onClick={() => setInstallTarget(undefined)} disabled={busy !== ''} aria-label={t('action.close')}><X size={16} /></button></header>
         {installError && <p className="plugin-error" role="alert">{installError}</p>}
         <div className="plugin-modal-band">
