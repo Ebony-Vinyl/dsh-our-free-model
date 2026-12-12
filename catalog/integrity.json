@@ -299,8 +299,8 @@
     },
     {
       "path": "src/messages.js",
-      "size": 22941,
-      "sha256": "bba6004e2b997588bf90cc3f7bcb96bb40446e9495cb19b2288ec60111e0b67e"
+      "size": 23526,
+      "sha256": "4bedf016334a6f9a42b9bee6e33b8776dd11186db70063e6c84927b090887615"
     },
     {
       "path": "src/model-test.js",
@@ -564,8 +564,8 @@
     },
     {
       "path": "src/stream.js",
-      "size": 32011,
-      "sha256": "bafcbb30501273c653aa92e714c572c095bd032476a2a5927cdd3cfe14245439"
+      "size": 32698,
+      "sha256": "eedeb7ac7c7b05ee75f6753c1a89d4b718ada6acb193c480bd8a8570242bb6a1"
     },
     {
       "path": "src/subscription-adapter.js",

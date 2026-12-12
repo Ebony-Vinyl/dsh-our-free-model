@@ -1,7 +1,7 @@
 {
   "version": "3.0.5",
   "base": "../",
-  "publishedAt": "2026-12-12T05:53:06.631Z",
+  "publishedAt": "2026-12-12T06:12:13.369Z",
   "notes": "",
   "files": [
     {
@@ -301,8 +301,8 @@
     },
     {
       "path": "src/messages.js",
-      "size": 22941,
-      "sha256": "bba6004e2b997588bf90cc3f7bcb96bb40446e9495cb19b2288ec60111e0b67e"
+      "size": 23526,
+      "sha256": "4bedf016334a6f9a42b9bee6e33b8776dd11186db70063e6c84927b090887615"
     },
     {
       "path": "src/model-test.js",
@@ -566,8 +566,8 @@
     },
     {
       "path": "src/stream.js",
-      "size": 32011,
-      "sha256": "bafcbb30501273c653aa92e714c572c095bd032476a2a5927cdd3cfe14245439"
+      "size": 32698,
+      "sha256": "eedeb7ac7c7b05ee75f6753c1a89d4b718ada6acb193c480bd8a8570242bb6a1"
     },
     {
       "path": "src/subscription-adapter.js",
@@ -770,5 +770,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "Zce5Cid7VJ0pDp6+mPuhCli4AQjr7wmQzgTnGV0GidAsxC+wKPJ2P6kH6Ho4Gm/Q0YUVjZ+gCQNrVHOquua9Dw=="
+  "signature": "Nn2riiO9JdCBCQCHtrQcz/cYDOcx9Qdpj2c8wOnQtTDjiQqggumXwgz0/XMTEyJB35j6NtO9fZ3iqPWg/FrfBg=="
 }
