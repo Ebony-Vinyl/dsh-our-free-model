@@ -41,6 +41,7 @@ test('pipeline allows clearly safe input after a fast screen and records the aud
   assert.equal(audit.body.total, 1)
   assert.equal(audit.body.entries[0].action, 'allow')
   assert.equal(audit.body.entries[0].model, 'fast-screen')
+  assert.deepEqual(audit.body.entries[0].categories, [])
   assert.doesNotMatch(JSON.stringify(audit.body), /bake bread/)
 })
 
@@ -65,6 +66,42 @@ test('pipeline without fastScreen calls the safety model once and does not claim
   assert.equal(result.body.fastScreen.used, false)
   assert.equal(result.body.fastScreen.latencyMs, null)
   assert.equal(result.body.escalated, false)
+})
+
+test('pipeline blocks conflicting safety labels and audits the actual category name', async t => {
+  const request = await environment(t, { classify: async () => 'User Safety: unsafe\nUser Safety: safe' })
+  const result = await request('/guard/pipeline', { text: 'suspicious text', stage: 'input' })
+  assert.equal(result.status, 200)
+  assert.equal(result.body.allowed, false)
+  assert.equal(result.body.action, 'block')
+  assert.deepEqual(result.body.categories, ['high-risk'])
+  const audit = await request('/guard/audit')
+  assert.deepEqual(audit.body.entries[0].categories, ['high-risk'])
+})
+
+test('audit copies normalized category names, deduplicates aliases and isolates returned arrays', async t => {
+  const module = createGuardModule({}, { classify: async () => ({ allowed: false,
+    categories: ['Violence', 'violent-crime', 'Hate Speech', 'hate'], scores: { violence: 0.9 } }) })
+  t.after(() => module.close())
+  const pipeline = module.routes.find(route => route.path === '/guard/pipeline').handle
+  const audit = module.routes.find(route => route.path === '/guard/audit').handle
+  const result = await pipeline({ body: { text: 'x', stage: 'input' } })
+  assert.deepEqual(result.categories, ['violence', 'hate'])
+  result.categories.splice(0, 2, 'changed')
+  const snapshot = audit()
+  assert.deepEqual(snapshot.entries[0].categories, ['violence', 'hate'])
+  snapshot.entries[0].categories.push('changed')
+  assert.deepEqual(audit().entries[0].categories, ['violence', 'hate'])
+})
+
+test('audit preserves all bounded categories from scores and labels including the unsafe fallback', async t => {
+  const scores = Object.fromEntries(Array.from({ length: 64 }, (_, index) => [`scored-${index}`, 1]))
+  const categories = Array.from({ length: 64 }, (_, index) => `labelled-${index}`)
+  const request = await environment(t, { classify: async () => ({ allowed: false, scores, categories }) })
+  const result = await request('/guard/pipeline', { text: 'x', stage: 'input' })
+  assert.equal(result.status, 200)
+  const audit = await request('/guard/audit')
+  assert.deepEqual(audit.body.entries[0].categories, [...Object.keys(scores), ...categories, 'high-risk'])
 })
 
 test('an output warning never claims revocation and never stores the text', async t => {

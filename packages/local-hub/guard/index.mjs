@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { LocalHubError, assertId, assertKeys, fail, isRecord } from '../contracts.mjs'
-import { DEFAULT_POLICY, evaluatePolicy, validateRules } from './policy.mjs'
+import { DEFAULT_POLICY, evaluatePolicy, normalizeCategory, validateRules } from './policy.mjs'
 import { normalizeSafetyResponse } from './safety.mjs'
 import { CONFIDENCE_KIND, validateDecisionOptions, validateDecisionResponse } from './decision.mjs'
 
@@ -113,6 +113,11 @@ export function createGuardModule(ctx, options = {}) {
         if (fast?.safe === true) classification = { allowed: true, categories: [], scores: {} }
       }
       if (!classification) classification = normalizeSafetyResponse(await callPort(options.classify, { text: body.text, model }, signal, model))
+      const categories = classification.categories
+      // At most 64 score keys, 64 category labels and one unsafe fallback.
+      if (!Array.isArray(categories) || categories.length > 129
+        || categories.some(category => typeof category !== 'string' || normalizeCategory(category) !== category)) throw new LocalHubError('LH_OPERATION_FAILED', 502)
+      const auditCategories = [...new Set(categories)]
       const result = { ...classification, ...evaluatePolicy(classification, policies.get(policyId)), policyId, model, requestId,
         fastScreen: { used: fastScreen, latencyMs: fastScreen ? Math.max(0, now() - started) : null, model: fastScreen ? 'fast-screen' : null },
         escalated: fastScreen && fast?.safe !== true,
@@ -121,7 +126,7 @@ export function createGuardModule(ctx, options = {}) {
         outputWarnings++
         ctx?.events?.publish('guard.output-warning', { requestId, stage: 'output', action: result.action, policyId, enforcement: OUTPUT_ENFORCEMENT })
       }
-      audit.push({ at: result.audit.at, requestId, stage, action: result.audit.decision, categories: Object.keys(classification.categories ?? {}),
+      audit.push({ at: result.audit.at, requestId, stage, action: result.audit.decision, categories: auditCategories,
         policyId, model: fastScreen && !result.escalated ? 'fast-screen' : model })
       if (audit.length > 500) audit.splice(0, audit.length - 500)
       return result

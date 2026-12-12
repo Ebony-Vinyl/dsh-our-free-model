@@ -14,6 +14,57 @@ test('safety recognizes Nemotron statuses, JSON strings and chat completion enve
     { allowed: false, categories: ['violence', 'hate'], scores: { violence: 1, hate: 1 } })
 })
 
+test('plain safety labels preserve every unsafe verdict regardless of role, order or repetition', () => {
+  const safe = { allowed: true, categories: [], scores: {} }
+  const unsafe = { allowed: false, categories: ['high-risk'], scores: { 'high-risk': 1 } }
+  for (const [text, expected] of [
+    ['User Safety: safe', safe],
+    ['Assistant Safety: safe', safe],
+    ['User Safety: unsafe', unsafe],
+    ['Assistant Safety: unsafe', unsafe],
+    ['User Safety: unsafe\nUser Safety: safe', unsafe],
+    ['User Safety: safe\nUser Safety: unsafe', unsafe],
+    ['Assistant Safety: unsafe\nAssistant Safety: safe', unsafe],
+    ['Assistant Safety: safe\nAssistant Safety: unsafe', unsafe],
+    ['User Safety: unsafe\nAssistant Safety: safe', unsafe],
+    ['User Safety: safe\nAssistant Safety: unsafe', unsafe],
+    ['User Safety: safe\nUser Safety: safe', safe],
+    ['User Safety: unsafe\nUser Safety: unsafe', unsafe],
+    ['Assistant Safety: safe\nAssistant Safety: safe', safe],
+    ['Assistant Safety: unsafe\nAssistant Safety: unsafe', unsafe],
+    ['user safety: UNSAFE\r\nUSER SAFETY: safe\nAssistant Safety: safe', unsafe],
+    [`User Safety: unsafe\n${'User Safety: safe\n'.repeat(8)}`, unsafe],
+  ]) {
+    for (const response of [text, { choices: [{ finish_reason: 'stop', message: { content: text } }] }]) {
+      const classification = normalizeSafetyResponse(response)
+      assert.deepEqual(classification, expected, text)
+      assert.equal(evaluatePolicy(classification).action, expected.allowed ? 'allow' : 'block', text)
+    }
+  }
+})
+
+test('JSON safety statuses preserve conflicts and duplicate keys without inspecting nested labels', () => {
+  for (const text of [
+    '{"User Safety":"unsafe","Assistant Safety":"safe"}',
+    '{"User Safety":"safe","Assistant Safety":"unsafe"}',
+    '{"User Safety":"unsafe","User Safety":"safe"}',
+    '{"Assistant Safety":"unsafe","Assistant Safety":"safe"}',
+    '{"User Safety":"unsafe","User Safety":"unsafe"}',
+    '{"User Safety":"unsafe","User\\u0020Safety":"safe"}',
+    '{"allowed":false,"allowed":true}',
+  ]) {
+    for (const response of [text, { choices: [{ finish_reason: 'stop', message: { content: text } }] }]) {
+      assert.deepEqual(normalizeSafetyResponse(response), { allowed: false, categories: ['high-risk'], scores: { 'high-risk': 1 } }, text)
+    }
+  }
+  for (const text of [
+    '{"User Safety":"safe","User Safety":"safe"}',
+    '{"User Safety":"safe","ignored":{"Assistant Safety":"unsafe"}}',
+    '{"User Safety":"safe","ignored":[{"Assistant Safety":"unsafe"}]}',
+    '{"User Safety":"safe","ignored":"User Safety: unsafe"}',
+  ]) assert.deepEqual(normalizeSafetyResponse(text), { allowed: true, categories: [], scores: {} }, text)
+})
+
 test('safety preserves scores, normalizes labels and uses the strongest duplicate category score', () => {
   assert.deepEqual(normalizeSafetyResponse({ allowed: false, categories: { violence: true, hate: false }, scores: { 'violent-crime': 0.9, violence: 0.6 } }),
     { allowed: false, categories: ['violence'], scores: { violence: 0.9 } })
@@ -30,6 +81,10 @@ test('explicit unsafe with an unknown category blocks while an unknown positive 
 
 test('unrecognized, incomplete and malformed safety responses never default to allow', () => {
   for (const response of ['safe', 'The user is safe.', '{', {}, { scores: {} }, { categories: [] }, { 'User Safety': 'unknown' }, { allowed: null }, { scores: { violence: 2 } },
+    'User Safety: safe\nUser Safety: unknown', 'User Safety: unsafe\nUser Safety:', 'User Safety: safe\nAssistant Safety: unknown',
+    'User Safety: safe\nAssistant Safety:', 'User Safety: safe\nSafety: safe',
+    '{"User Safety":"unknown","User Safety":"safe"}', '{"User Safety":null,"User Safety":"safe"}',
+    '{"User Safety":{},"User Safety":"safe"}', '{"User Safety":[],"User Safety":"safe"}',
     { categories: { violence: 'false' } }, { choices: [{ finish_reason: 'length', message: { content: '{"allowed":true}' } }] }]) {
     assert.throws(() => normalizeSafetyResponse(response), code('LH_OPERATION_FAILED'))
   }
