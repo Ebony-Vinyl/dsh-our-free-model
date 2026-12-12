@@ -1,5 +1,5 @@
 export type C10Page = 'local-models' | 'multimodal-studio'
-export type LocalStudioPage = 'overview' | 'models' | 'chat' | 'image' | 'video' | 'voice' | 'agents' | 'channels' | 'monitor' | 'benchmarks' | 'settings'
+export type LocalStudioPage = 'overview' | 'models' | 'chat' | 'router' | 'review' | 'guard' | 'research' | 'vision' | 'image' | 'video' | 'voice' | 'agents' | 'channels' | 'monitor' | 'benchmarks' | 'settings'
 export type Page = string
 export type VisibilityLane = 'free' | 'kilo' | 'eac' | 'aggregate' | 'subscription' | 'combo' | 'account' | 'extension'
 

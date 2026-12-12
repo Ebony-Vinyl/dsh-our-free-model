@@ -13,6 +13,7 @@ import { createNvidiaMultimodal } from '../../src/multimodal.js'
 import { createAudioHttp } from '../../src/audio-http.js'
 import { normalizeLocalBaseUrl } from '../../src/local-models.js'
 import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from '../../src/forward.js'
+import { createEmbeddingsForward } from './embeddings-forward.mjs'
 import { isLoopbackHost } from '../../src/trust.js'
 import { setFreeLaneProxies, setFreeLaneMaxTries } from '../../src/egress.js'
 import { createManagement } from './management.mjs'
@@ -492,7 +493,8 @@ export async function startStandalone({
       ports: {
         ...localHubOptions?.ports,
         gateway: localGateway,
-        providers: { ...localHubOptions?.ports?.providers, nvidiaAudio: createNvidiaAudioPort(nvidia) },
+        providers: { ...localHubOptions?.ports?.providers, nvidiaAudio: createNvidiaAudioPort(nvidia),
+          nvidiaAggregate: () => settings.get().aggregate ?? {} },
         agents: localHubOptions?.ports?.agents ?? createManagedAgentPorts({ dataDir, workbench: () => management?.workbench, library: () => management?.library, nativeSelection: localHubOptions?.nativeAgentSelection }),
         agentOrigin: () => listener ? `http://${host === '::1' ? '[::1]' : host}:${listener.port}` : null,
       },
@@ -525,6 +527,11 @@ export async function startStandalone({
       config: () => ({ host, port: requestedPort, enabled: settings.get().enabled !== false, key: settings.get().forwardKey }),
       complete: runtime.complete,
       modelRows: runtime.publicModelRows, media,
+      embeddings: createEmbeddingsForward({
+        aggregate: () => settings.get().aggregate ?? {},
+        catalog: () => runtime.publicModelRows(),
+        log: logger,
+      }),
       health: () => ({
         ok: true, service: PRODUCT, product: 'standalone', version: VERSION,
         capabilities: { anonymous: true, kilo: true, eac: true, accountChannels: true, webUi: true },
