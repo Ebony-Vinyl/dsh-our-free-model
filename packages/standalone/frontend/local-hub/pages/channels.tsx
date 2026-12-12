@@ -18,7 +18,7 @@ export default function Channels(_props: StudioProps) {
   const [appId, setAppId] = useState(''), [modelId, setModelId] = useState(''), [credentialAction, setCredentialAction] = useState<'overwrite' | 'delete'>()
   const secretInput = useRef<HTMLInputElement>(null)
   const [pairCode, setPairCode] = useState<{ code: string; expiresAt: number }>(), [approve, setApprove] = useState('')
-  const capability = hub.capability('connectors.qq.official'), available = capabilityState(capability) === 'available'
+  const capability = hub.capability('connectors.qq.text'), available = capabilityState(capability) !== 'hidden'
   const channel = resource.data?.channel
   const canStore = active && Boolean(credentials.data) && !credentials.error
   useEffect(() => { if (active) void resource.reload() }, [hub.revision, active])

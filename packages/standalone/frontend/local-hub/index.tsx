@@ -26,7 +26,7 @@ const navigation = [
   { id: 'retrieval', Icon: Database, capability: 'rag.hybrid' }, { id: 'structured', Icon: Table2, module: 'structured' },
   { id: 'image', Icon: Image, capability: 'media.images.generate' }, { id: 'video', Icon: Film, capability: 'media.videos.generate' },
   { id: 'voice', Icon: AudioLines, capability: 'voice.profiles' }, { id: 'agents', Icon: Bot, capability: 'agents.install' },
-  { id: 'channels', Icon: Radio, capability: 'connectors.qq.official' }, { id: 'monitor', Icon: Activity },
+  { id: 'channels', Icon: Radio, capability: 'connectors.qq.text' }, { id: 'monitor', Icon: Activity },
   { id: 'benchmarks', Icon: Gauge, capability: 'llm.benchmark' }, { id: 'settings', Icon: Settings2 },
 ] as const
 
