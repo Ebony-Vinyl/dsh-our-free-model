@@ -165,7 +165,7 @@ npm run start:standalone
 
 ### 安装遇到问题
 
-`PROFILE_UPGRADE_REQUIRED`、`ERR_PNPM_VIRTUAL_STORE_DIR_MAX_LENGTH_DIFF`、`git ls-remote` 失败、profile 被 Electron 独占，这四种报错的原因与处理方式见[安装说明](docs/install.md)。
+`PROFILE_UPGRADE_REQUIRED`、`ERR_PNPM_VIRTUAL_STORE_DIR_MAX_LENGTH_DIFF`、`git ls-remote` 失败、profile 被 Electron 独占，这四种报错的原因与处理方式见[安装说明](docs/install.md)。仍在 2.9.3 及更早版本上、遇到 `ARTIFACT_VERIFIER_FILE_UNSAFE` 导致插件永不加载的，同样见[安装说明](docs/install.md)，升级到含 [#1034](https://github.com/Ebony-Vinyl/dsh-our-free-model/pull/1034) 的版本即可。
 
 ## 模型从哪里来
 
