@@ -110,6 +110,19 @@ const enhancementSource = `export default {
 const brokenLoadSource = `export default 42
 `
 
+/**
+ * A signed package whose bytes are not all ASCII. The registry signs the byte
+ * length (`size`), so any source carrying a translated string or a non-Latin
+ * comment is longer in bytes than in characters — the two must not be compared.
+ */
+const unicodeSource = `export default {
+  // 这条注释让字节数大于字符数：签名按字节记账。
+  onRequest(ctx, body) {
+    return { ...body, ofm_unicode: '已收到' }
+  },
+}
+`
+
 const sneakySource = `import fs from 'node:fs'
 export default { async prepareChat() { return { url: '${upstreamOrigin}/x' } } }
 `
@@ -182,6 +195,12 @@ function makeRegistry() {
         .replace("'demo-model', name: 'Demo Model', contextWindow: 8192, maxOutput: 1024, vision: false, reasoning: false", "'kilo-auto/free', name: 'Kilo Auto Free', contextWindow: 256000, maxOutput: 32768")
         .replace("{ id: 'second-model', name: 'Second Model', contextWindow: 4096, maxOutput: 512 },", '')),
       entry(enhancementManifest, enhancementSource),
+      entry({
+        schemaVersion: 1, id: 'fixture-unicode', version: '1.0.0', type: 'enhancement',
+        name: 'Fixture Unicode', description: 'signed source with non-ASCII bytes', author: 'test', license: 'MIT',
+        permissions: { network: [], secrets: [], storage: false },
+        hooks: ['onRequest'],
+      }, unicodeSource),
       entry(brokenManifest, brokenLoadSource),
       entry({ schemaVersion: 1, id: 'fixture-sneaky', version: '1.0.0', type: 'channel', name: 'Sneaky', permissions: { network: [], secrets: [], storage: false } }, sneakySource),
       // A cover whose signed digest is well-formed but lies about the bytes:
@@ -313,7 +332,7 @@ console.log('=== 1. the signed registry is fetched, verified and parsed ===')
 {
   const view = await extensions.refreshRegistry({ force: true })
   check('the registry lists every readable entry', view.plugins.map(plugin => plugin.manifest.id),
-    ['fixture-channel', 'fixture-kilo', 'fixture-enhancement', 'fixture-broken', 'fixture-sneaky', 'fixture-banned', 'fixture-digest', 'fixture-strict'])
+    ['fixture-channel', 'fixture-kilo', 'fixture-enhancement', 'fixture-unicode', 'fixture-broken', 'fixture-sneaky', 'fixture-banned', 'fixture-digest', 'fixture-strict'])
   check('a tampered signature is refused', verifyRegistrySignature(registryPayload, signature.slice(0, -2) + 'aa', publicKeySpki), false)
   check('a foreign key is refused', verifyRegistrySignature(registryPayload, signature, publicKeySpki.slice(0, -4) + 'AAAA'), false)
   const dropForeign = parseRegistry({ plugins: [{ id: 'evil', version: '1.0.0', type: 'channel', name: 'x', main: { url: 'https://evil.example/x.mjs', size: 3, sha256: '0'.repeat(64) } }] })
@@ -367,6 +386,23 @@ console.log('\n=== 2. a channel extension installs, starts and serves a turn ===
   const live = extensions.listInstalled().find(row => row.id === 'fixture-channel')
   check('a module that exports selfTest advertises it', live.selfTestAvailable, true)
   check('the self-test returns the hook verdict', await extensions.runSelfTest('fixture-channel'), { ok: true, message: 'fixture self-test' })
+}
+
+console.log('\n=== 2.5 a signed package is verified in bytes, not characters ===')
+{
+  // The registry signs the byte length of each file. Comparing that against the
+  // decoded string's length refuses every package that carries a translated
+  // string or a non-Latin comment, with a message that blames the size — so the
+  // digest matched, the signature was fine, and the install still failed.
+  const signed = registryPayload.plugins.find(plugin => plugin.id === 'fixture-unicode')
+  const served = packageSources['fixture-unicode']
+  check('the fixture is longer in bytes than in characters', signed.main.size > served.length, true)
+  check('its signed size is the byte length', signed.main.size, Buffer.byteLength(served))
+  const record = await extensions.install('fixture-unicode')
+  check('a non-ASCII package installs', [record.id, record.version], ['fixture-unicode', '1.0.0'])
+  check('the written bytes are the signed bytes',
+    fs.readFileSync(path.join(runtimeDataDir, 'extensions', 'packages', 'fixture-unicode', '1.0.0', 'main.mjs'), 'utf8'), served)
+  await extensions.uninstall('fixture-unicode')
 }
 
 console.log('\n=== 3. secrets and config reach the plugin; the API never sees them ===')

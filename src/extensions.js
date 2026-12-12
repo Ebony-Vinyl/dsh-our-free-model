@@ -951,7 +951,7 @@ export function createExtensionRuntime({
     if (!response.ok) throw new Error(`${file.path} answered HTTP ${response.status}`)
     const raw = Buffer.from(await response.arrayBuffer())
     // The registry's builder signs the decoded source: `size` counts UTF-8
-    // code units and the digest runs over the re-encoded text. Accept that
+    // bytes and the digest runs over the re-encoded text. Accept that
     // convention first, then the raw-byte convention for binary assets — the
     // digest decides which one applies, and the stored bytes are the ones the
     // signature actually covers.
@@ -959,7 +959,12 @@ export function createExtensionRuntime({
     const textBytes = Buffer.from(text, 'utf8')
     const textDigest = crypto.createHash('sha256').update(textBytes).digest('hex')
     if (textDigest === file.sha256) {
-      if (text.length !== file.size) throw new Error(`${file.path} is ${text.length} characters, the registry signed ${file.size}`)
+      // `size` is a byte count, so it is compared against the byte count. The
+      // decoded string's `.length` is UTF-16 code units: for any file carrying
+      // a translated string or a non-Latin comment it is smaller than the
+      // signed number, and the install was refused with a message claiming the
+      // size disagreed while the digest had just matched.
+      if (textBytes.length !== file.size) throw new Error(`${file.path} is ${textBytes.length} bytes, the registry signed ${file.size}`)
       return { bytes: textBytes, text }
     }
     const byteDigest = crypto.createHash('sha256').update(raw).digest('hex')
