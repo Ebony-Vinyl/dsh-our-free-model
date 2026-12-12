@@ -31,7 +31,7 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
     const servicesFactory = createServices ?? (factories ? null : ctx => createHardwareCatalogDownloadsServices(ctx, serviceOptions))
     services = await servicesFactory?.(foundation)
     const verifyExecutable = async record => {
-      const verifiers = [ports.verifyExecutable, services?.verifyExecutable, ...(registry?.engines().map(engine => engine.verifyExecutable?.bind(engine)) ?? [])]
+      const verifiers = [ports.verifyExecutable, services?.verifyExecutable, ...(registry?.engines().map(engine => engine.verifyExecutable?.bind(engine)) ?? []), registry?.verifyExecutable?.bind(registry)]
       for (const verify of verifiers) if (typeof verify === 'function' && await verify(record) === true) return true
       return false
     }
