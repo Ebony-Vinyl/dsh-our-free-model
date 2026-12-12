@@ -2,6 +2,17 @@
   "$schema": "./announcements.schema.md",
   "announcements": [
     {
+      "id": "2026-12-13-v3.1.0-release",
+      "title": "v3.1.0 NVIDIA NIM 能力模块、Star 门禁与 Local Studio 页面补齐",
+      "level": "update",
+      "createdAt": "2026-12-13T00:00:00Z",
+      "link": {
+        "url": "https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v3.1.0",
+        "label": "查看 v3.1.0"
+      },
+      "html": "<p><b>NVIDIA NIM</b>：新增聊天、向量、安全审查、路由、检索、研究与视觉能力，模型目录只展示已验证条目；未登录或未给仓库点 Star 时，模型保持锁定并禁用测试。</p><p><b>Local Studio</b>：补齐检索、结构化预测、路由、审查、安全策略、研究与视觉页面，后端能力均有对应界面。</p><p><b>兼容与安全</b>：适配 DeepSeek Harness 0.3 内核；聚合响应凭据脱敏、流式 UTF-8 大小限制、安全审查冲突标签、WebP 元数据、HTML 解析预算与检索删除回收均已收紧。</p><p><b>桌面端</b>：macOS 社区构建的 dmg 现在与 Windows 安装包、插件包放在同一个 Release 标签下，不再单独创建社区构建标签。</p>"
+    },
+    {
       "id": "2026-12-11-v3.0.5-release",
       "title": "v3.0.5 EAC 渠道支持走插件出口，模型工作台签名校验修复",
       "level": "update",
