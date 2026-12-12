@@ -79,6 +79,7 @@ export function downloadPlan(model, tree, { fileNames, quant } = {}) {
   }
   if (selected.length > 128) invalid()
   selected = selected.sort((a, b) => a.path.localeCompare(b.path))
+  if (selected.some(row => /-\d{5}-of-\d{5}\.gguf$/i.test(row.path))) warnings.push('SHARD_LAYOUT_REQUIRES_EXTRA_DISK')
   let totalBytes = 0
   const files = selected.map(row => {
     if (row.size === null || row.size <= 0 || row.isLfs && !row.sha256) invalid()

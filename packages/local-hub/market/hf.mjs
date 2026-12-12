@@ -31,6 +31,16 @@ export function validateToken(token) {
 function revision(value) { if (!/^(?:main|[a-f0-9]{40})$/.test(value)) bad(); return value }
 function safeText(value, max) { if (typeof value !== 'string' || value.length > max || /[\u0000-\u001f]/.test(value)) bad(); return value }
 const etagValue = value => typeof value === 'string' && /^(?:W\/)?"[^\r\n]{0,300}"$/.test(value) ? value : null
+export function searchQuery({ q = '', sort = 'trendingScore', filters = [], limit = 30, cursor, gated } = {}) {
+  safeText(q, 200)
+  if (!['trendingScore', 'downloads', 'likes', 'lastModified', 'createdAt'].includes(sort) || !Number.isInteger(limit) || limit < 1 || limit > 30
+    || !Array.isArray(filters) || filters.length > 12 || filters.some(value => typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:+-]{0,99}$/.test(value)) || (gated !== undefined && typeof gated !== 'boolean')) bad()
+  const query = new URLSearchParams({ search: q, limit: String(limit), sort, direction: '-1', full: 'true' })
+  for (const filter of filters) query.append('filter', filter)
+  if (gated !== undefined) query.set('gated', String(gated))
+  if (cursor) query.set('cursor', safeText(cursor, 1600))
+  return query
+}
 export function retryAfter(value, now) {
   const ms = /^\d+(?:\.\d+)?$/.test(value ?? '') ? Number(value) * 1000 : Date.parse(value) - now
   return Number.isFinite(ms) ? Math.max(0, Math.min(5000, ms)) : 0
@@ -161,15 +171,8 @@ export async function createHfClient({ dataDir, network, secrets, signal: hubSig
     const task = load(kind, suffix, options); tasks.add(task); task.finally(() => tasks.delete(task)).catch(() => {}); return task
   }
   return Object.freeze({
-    search({ q = '', sort = 'trendingScore', filters = [], limit = 30, cursor, gated } = {}, options) {
-      safeText(q, 200)
-      if (!['trendingScore', 'downloads', 'likes', 'lastModified', 'createdAt'].includes(sort) || !Number.isInteger(limit) || limit < 1 || limit > 30
-        || !Array.isArray(filters) || filters.length > 12 || filters.some(value => typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:+-]{0,99}$/.test(value)) || (gated !== undefined && typeof gated !== 'boolean')) bad()
-      const query = new URLSearchParams({ search: q, limit: String(limit), sort, direction: '-1', full: 'true' })
-      for (const filter of filters) query.append('filter', filter)
-      if (gated !== undefined) query.set('gated', String(gated))
-      if (cursor) query.set('cursor', safeText(cursor, 1600))
-      return tracked('search', `/api/models?${query}`, options)
+    search(input, options) {
+      return tracked('search', `/api/models?${searchQuery(input)}`, options)
     },
     detail(id, options) { return tracked('detail', `/api/models/${repoId(id)}`, options) },
     tree(id, rev = 'main', options) { return tracked('tree', `/api/models/${repoId(id)}/tree/${revision(rev)}?recursive=true&limit=1000`, options) },
