@@ -1,30 +1,59 @@
-    const Switch = (props) => h('button', {
-      type: 'button',
-      className: 'ofm_switch',
-      role: 'switch',
-      'aria-label': props.label,
-      'aria-checked': props.checked ? 'true' : 'false',
-      // Several call sites already pass `disabled` (the gateway switch does, while
-      // its RPC is in flight) and it was silently dropped, so a switch stayed
-      // clickable through a write it could not survive. Passing it through is what
-      // those call sites meant.
-      disabled: props.disabled === true,
-      onClick: props.onChange,
-    }, h('i'), props.label === undefined ? null : h('span', null, props.label))
+    function useControlAction(action, disabled) {
+      const pending = useRef(false)
+      const mounted = useRef(false)
+      const [busy, setBusy] = useState(false)
+      useEffect(() => {
+        mounted.current = true
+        return () => { mounted.current = false }
+      }, [])
+      const invoke = event => {
+        if (disabled || pending.current || typeof action !== 'function') return
+        pending.current = true
+        const release = () => {
+          pending.current = false
+          if (mounted.current) setBusy(false)
+        }
+        const fail = error => showToast({ title: 'Our Free Model', body: String(error?.message ?? error), tone: 'warn' })
+        try {
+          const result = action(event)
+          if (typeof result?.then !== 'function') { queueMicrotask(release); return }
+          setBusy(true)
+          void Promise.resolve(result).catch(fail).finally(release)
+        } catch (error) { release(); fail(error) }
+      }
+      return { busy, invoke }
+    }
+
+    function Switch(props) {
+      const action = useControlAction(props.onChange, props.disabled || props.busy)
+      return h('button', {
+        type: 'button',
+        className: 'ofm_switch',
+        role: 'switch',
+        'aria-label': props.label,
+        'aria-checked': props.checked ? 'true' : 'false',
+        disabled: props.disabled === true || props.busy === true || action.busy,
+        'aria-busy': props.busy || action.busy ? 'true' : undefined,
+        onClick: action.invoke,
+      }, h('i'), props.label === undefined ? null : h('span', null, props.label))
+    }
 
     const Pill = (props) => h('span', { className: `ofm_pill${props.strong ? ' strong' : ''}` },
       props.tone === undefined ? null : h('span', { className: `ofm_dot ${props.tone}` }),
       props.children)
 
-    const Button = props => h('button', {
-      type: 'button',
-      className: 'ofm_btn' + (props.kind === undefined ? '' : ' ' + props.kind),
-      disabled: props.disabled,
-      onClick: props.onClick,
-      title: props.title,
-      'aria-label': props['aria-label'],
-      'aria-busy': props.busy === true ? 'true' : props['aria-busy'],
-    }, props.children)
+    function Button(props) {
+      const action = useControlAction(props.onClick, props.disabled || props.busy || props['aria-busy'] === 'true')
+      return h('button', {
+        type: 'button',
+        className: 'ofm_btn' + (props.kind === undefined ? '' : ' ' + props.kind),
+        disabled: props.disabled || props.busy || action.busy,
+        onClick: action.invoke,
+        title: props.title,
+        'aria-label': props['aria-label'],
+        'aria-busy': props.busy === true || action.busy ? 'true' : props['aria-busy'],
+      }, props.children)
+    }
 
     function Section(props) {
       return h('section', { className: 'ofm_sec' },
