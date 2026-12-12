@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { openAuthAuthority } from '../../../src/plugin-platform/auth/index.mjs'
 import { safeAbsolute } from '../../../src/plugin-platform/sources/security.mjs'
 import { fail } from '../contracts.mjs'
+import { HF_TOKEN_KEY } from '../market/hf.mjs'
 
 const SCOPE = 'ofm-local-hub'
 export const QQ_CREDENTIALS_KEY = 'connectors.qq.official.credentials.v1'
@@ -19,7 +20,7 @@ export function createHubSecrets({ dataDir, signal } = {}) {
     check()
     opening ??= openAuthAuthority({
       directory: safeAbsolute(path.join(dataDir, 'state', 'host-auth')),
-      policy: (scope, action) => action === 'package-secrets' && scope.packageId === SCOPE && [QQ_CREDENTIALS_KEY, STATE_KEY].includes(scope.secretName),
+      policy: (scope, action) => action === 'package-secrets' && scope.packageId === SCOPE && [QQ_CREDENTIALS_KEY, HF_TOKEN_KEY, STATE_KEY].includes(scope.secretName),
     }).then(value => { authority = value; return value }).catch(() => fail('LH_NOT_READY', 503))
     return opening
   }
@@ -30,7 +31,7 @@ export function createHubSecrets({ dataDir, signal } = {}) {
     task.finally(() => active.delete(task)).catch(() => {})
     return task
   }
-  const key = value => { if (value !== QQ_CREDENTIALS_KEY) fail('LH_FORBIDDEN', 403); return value }
+  const key = value => { if (value !== QQ_CREDENTIALS_KEY && value !== HF_TOKEN_KEY) fail('LH_FORBIDDEN', 403); return value }
   const secrets = Object.freeze({
     set(name, value) {
       key(name)

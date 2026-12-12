@@ -5,9 +5,10 @@ import { createHubLlmModule } from './shared/llm-host.mjs'
 import { createMediaModule } from './media/index.mjs'
 import { createVoiceModule } from './voice/index.mjs'
 import { createAgentsModule } from './agents/index.mjs'
+import { createMarketModule } from './market/index.mjs'
 
 // Integration owner adds reviewed static imports here as feature branches merge.
-export const MODULE_FACTORIES = Object.freeze([createHardwareCatalogDownloadsModule, createHubLlmModule, createMediaModule,
+export const MODULE_FACTORIES = Object.freeze([createHardwareCatalogDownloadsModule, createMarketModule, createHubLlmModule, createMediaModule,
   ctx => createVoiceModule(ctx, { expose: ctx.exposeVoice }), createAgentsModule, createConnectorsModule])
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']
 const CORE_PATH = /^\/(?:status|capabilities|jobs|events)(?:\/|$)|^\/engines$/
