@@ -23,6 +23,7 @@ const versions = {
   '0.2.2-rc.5': '3ec97fce9c4f53404277cedcc192c8dc0205c94fcb4d8a87672f44f1b56e13f7',
   '0.3.0-rc.1': 'c613d628ee856e580518ddfd750849dea909c47fbc5c80416e5eeb24b586adae',
 }
+const archivesPresent = Object.keys(versions).every(version => fs.existsSync(path.join(archiveRoot, `dsh-llm-${version}.tgz`)))
 const originalFetch = globalThis.fetch
 globalThis.fetch = async () => { throw new Error('kernel contract tests prohibit network access') }
 const environmentNames = ['DSH_HOME', 'DSH_CHANNEL_PACK_STATE_DIR', 'DSH_OPENAI_GATEWAY_ENABLED', 'QODER_MACHINE_TOKEN_PATH', 'QODER_RUNTIME_INFO']
@@ -102,7 +103,7 @@ test('peer metadata keeps legacy pins and accepts both supported kernel lines', 
 })
 
 for (const version of Object.keys(versions)) {
-  test(`${version}: real package contracts and structural adapter lifecycle`, async t => {
+  test(`${version}: real package contracts and structural adapter lifecycle`, { skip: archivesPresent ? false : 'offline kernel archives are absent' }, async t => {
     const directory = unpack(version)
     const pkg = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'))
     currentKernel = pathToFileURL(path.join(directory, 'lib', 'index.js')).href
@@ -163,7 +164,7 @@ for (const version of Object.keys(versions)) {
     assert.throws(() => registration.replace([ROUTE_MAIN]), { code: 'REGISTRATION_DISPOSED' })
   })
 
-  test(`${version}: plugin loads with scoped services, delayed web/commands/credentials and the real channel pack`, async t => {
+  test(`${version}: plugin loads with scoped services, delayed web/commands/credentials and the real channel pack`, { skip: archivesPresent ? false : 'offline kernel archives are absent' }, async t => {
     const directory = path.join(scratch, version, 'package')
     currentKernel = pathToFileURL(path.join(directory, 'lib', 'index.js')).href
     const kernel = await import(currentKernel)
