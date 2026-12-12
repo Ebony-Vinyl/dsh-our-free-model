@@ -35,8 +35,75 @@ const FILE_BOUNDARY = 'diff --git'
 const HUNK_BOUNDARY = '@@'
 const TRUNCATION_NOTE = '[diff truncated by OFM; disable tool-output compression and request the diff again]'
 
-/** Where the path starts in a `diff --git a/x b/x` header. */
+/** Where the path starts in an unquoted `diff --git a/x b/x` header. */
 const PATH_MARKER = ' b/'
+
+/** Shared codec for the byte escapes git writes into a quoted path. */
+const UTF8 = new TextEncoder()
+const TEXT = new TextDecoder()
+
+/**
+ * The new-side path a `diff --git` header names.
+ *
+ * With `core.quotePath` on — git's default — any name holding a byte outside
+ * printable ASCII is C-quoted in whole, escapes included:
+ *
+ *     diff --git "a/\344\270\255\346\226\207.txt" "b/\344\270\255\346\226\207.txt"
+ *
+ * There is no ` b/` in that line: the separator sits between a closing and an
+ * opening quote. The old rule therefore found no marker and labelled the file
+ * `unknown`, and a patch touching three Chinese filenames printed the same
+ * `unknown` three times — the one fact the line exists to carry. A quoted name
+ * can also hold a space, which is why the quoted form is parsed by quotes rather
+ * than by the unquoted separator.
+ */
+function pathOfHeader(row) {
+  const rest = row.slice(FILE_BOUNDARY.length).trim()
+  if (!rest.startsWith('"')) {
+    const marker = rest.indexOf(PATH_MARKER)
+    return marker < 0 ? 'unknown' : rest.slice(marker + PATH_MARKER.length)
+  }
+  const names = []
+  for (let index = 0; index < rest.length && names.length < 2;) {
+    if (rest[index] !== '"') { index += 1; continue }
+    // A backslash escapes one byte (`\ooo`) or one character (`\"`, `\\`).
+    let end = index + 1
+    while (end < rest.length && rest[end] !== '"') end += rest[end] === '\\' ? 2 : 1
+    names.push(unquotePath(rest.slice(index, Math.min(end + 1, rest.length))))
+    index = end + 1
+  }
+  const name = names[1] ?? names[0] ?? ''
+  return name.startsWith('b/') ? name.slice(2) : name
+}
+
+/**
+ * Undo git's C quoting: `\ooo` is one raw byte, `\t` / `\"` / `\\` and their
+ * siblings are the characters they name, and anything else stands for itself.
+ *
+ * The bytes are decoded together at the end, so a multi-byte character split
+ * across octal escapes reassembles rather than becoming replacement text.
+ */
+function unquotePath(text) {
+  if (text.length < 2 || !text.startsWith('"') || !text.endsWith('"')) return text
+  const body = text.slice(1, -1)
+  const bytes = []
+  const escapes = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92 }
+  for (let index = 0; index < body.length; index += 1) {
+    const char = body[index]
+    if (char !== '\\') { bytes.push(...UTF8.encode(char)); continue }
+    const octal = /^[0-7]{1,3}/.exec(body.slice(index + 1))
+    if (octal !== null) {
+      bytes.push(Number.parseInt(octal[0], 8))
+      index += octal[0].length
+      continue
+    }
+    const byte = escapes[body[index + 1]]
+    if (byte === undefined) continue
+    bytes.push(byte)
+    index += 1
+  }
+  return TEXT.decode(Uint8Array.from(bytes))
+}
 
 /**
  * Walk the diff once, accumulating output.
@@ -79,8 +146,7 @@ export function gitDiff(input, maxLines = 500) {
         output.push(`  ${row}`)
       } else {
         flushCounts()
-        const marker = row.indexOf(PATH_MARKER)
-        file = marker < 0 ? 'unknown' : row.slice(marker + PATH_MARKER.length)
+        file = pathOfHeader(row)
         output.push(`\n${file}`)
         added = 0
         removed = 0
