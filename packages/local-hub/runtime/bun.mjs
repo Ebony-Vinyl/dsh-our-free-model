@@ -153,18 +153,18 @@ async function ensureManagedRoot(dataDir) {
   return current
 }
 
-function exactActiveShape(value, root, platform, assets) {
+function exactActiveShape(value, root, platform, arch, assets) {
   if (!value || Object.getPrototypeOf(value) !== Object.prototype
     || Object.keys(value).some(key => !['version', 'path', 'sha256', 'installedAt'].includes(key))
     || value.version !== BUN_VERSION || typeof value.path !== 'string' || !path.isAbsolute(value.path)
     || typeof value.sha256 !== 'string'
-    || !Object.values(assets[platform] ?? {}).some(variants => Object.values(variants).some(row => row.sha256 === value.sha256))
+    || !Object.values(assets[platform]?.[arch] ?? {}).some(row => row.sha256 === value.sha256)
     || typeof value.installedAt !== 'string' || !Number.isFinite(Date.parse(value.installedAt))) return false
   const expected = path.resolve(root, value.version, executableName(platform))
   return path.resolve(value.path) === expected
 }
 
-async function readActive(root, platform, assets) {
+async function readActive(root, platform, arch, assets) {
   try {
     if (!await plain(root, { directory: true, missing: true })) return null
     const activePath = path.join(root, 'active.json')
@@ -172,7 +172,7 @@ async function readActive(root, platform, assets) {
     if (!stat) return null
     if (stat.size > 4096) fail('LH_STORAGE_UNSAFE')
     const value = JSON.parse(await fs.readFile(activePath, 'utf8'))
-    if (!exactActiveShape(value, root, platform, assets)) fail('LH_STORAGE_UNSAFE')
+    if (!exactActiveShape(value, root, platform, arch, assets)) fail('LH_STORAGE_UNSAFE')
     const markerPath = path.join(root, value.version, OWNER_FILE)
     const markerStat = await plain(markerPath, { missing: true })
     if (!markerStat || markerStat.size > 4096) fail('LH_STORAGE_UNSAFE')
@@ -245,7 +245,7 @@ export async function createBunRuntimeModule(ctx, options = {}) {
   async function snapshot() {
     const managedRoot = root ?? path.join(dataDir, 'runtime', 'bun')
     let active = null, activeError = null
-    try { active = await readActive(managedRoot, platform, assets) }
+    try { active = await readActive(managedRoot, platform, arch, assets) }
     catch (error) { activeError = error?.code === 'LH_STORAGE_UNSAFE' ? error.code : 'LH_OPERATION_FAILED' }
     let selected
     try { selected = selectAsset(platform, arch, false, assets) }
@@ -270,7 +270,7 @@ export async function createBunRuntimeModule(ctx, options = {}) {
     const file = path.resolve(record.path)
     if (pending.get(file) === record.sha256) return true
     try {
-      const active = await readActive(await getRoot(), platform, assets)
+      const active = await readActive(await getRoot(), platform, arch, assets)
       return Boolean(active && !active.missingExecutable && path.resolve(active.path) === file && active.executableSha256 === record.sha256)
     } catch { return false }
   }
@@ -363,7 +363,7 @@ export async function createBunRuntimeModule(ctx, options = {}) {
       onProgress?.({ phase: 'activate', progress: null })
       const existing = await plain(finalDir, { directory: true, missing: true })
       if (existing) {
-        const active = await readActive(managedRoot, platform, assets)
+        const active = await readActive(managedRoot, platform, arch, assets)
         if (!active || path.resolve(active.path) !== path.resolve(path.join(finalDir, exeName))) fail('LH_BUSY', 409)
         backupDir = path.join(managedRoot, `.previous-${randomUUID()}`)
         await fs.rename(finalDir, backupDir)
@@ -396,7 +396,7 @@ export async function createBunRuntimeModule(ctx, options = {}) {
 
   async function remove() {
     const managedRoot = await getRoot()
-    const active = await readActive(managedRoot, platform, assets)
+    const active = await readActive(managedRoot, platform, arch, assets)
     if (!active) return { removed: false }
     const versionDir = path.join(managedRoot, active.version)
     const marker = path.join(versionDir, OWNER_FILE)
