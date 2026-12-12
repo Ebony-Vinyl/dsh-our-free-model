@@ -2,12 +2,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
+import { getEventListeners } from 'node:events'
 
 await test('classified stream failures survive every local forwarding protocol', async t => {
   const originalBase = process.env.OUR_FREE_MODEL_BASE
   const originalKilo = process.env.OUR_FREE_MODEL_KILO_BASE
   let reply = ': heartbeat\n\n'
   const upstream = http.createServer((req, res) => {
+    if (typeof reply === 'function') return reply(req, res)
     req.resume()
     req.on('end', () => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(reply) })
   })
@@ -23,7 +25,7 @@ await test('classified stream failures survive every local forwarding protocol',
   const base = `http://127.0.0.1:${upstream.address().port}`
   process.env.OUR_FREE_MODEL_BASE = base
   process.env.OUR_FREE_MODEL_KILO_BASE = base
-  const { readSse, postStreamed, classifyFailure } = await import('../src/http.js')
+  const { readHead, readRemainder, readSse, postStreamed, classifyFailure } = await import('../src/http.js')
   const { postSealedStreamed, resolveTurnTimeoutMs, DEFAULT_TURN_TIMEOUT_MS, MIN_TURN_TIMEOUT_MS } = await import('../src/eac.js')
   const { postKiloStreamed } = await import('../src/kilo.js')
   const { postAggregateStreamed } = await import('../src/aggregate.js')
@@ -128,6 +130,80 @@ await test('classified stream failures survive every local forwarding protocol',
     const source = new ReadableStream({ cancel() { cancelled = true } })
     await assert.rejects(() => readSse(source, () => {}, undefined, 25), error => error.code === 'TIMEOUT')
     assert.equal(cancelled, true)
+  })
+  await t.test('non-SSE bodies that stall past the sniff window time out and close the connection', { timeout: 5000 }, async t => {
+    const { attachHostLocalProvider } = await import('../src/local-models.js')
+    const config = attachHostLocalProvider({}, {
+      credential: 'x'.repeat(32), catalog: [{ modelId: 'fixture', kind: 'chat' }],
+      withConnection: async (_, use) => use({ baseUrl: base, headers: {} }),
+    })
+    const local = () => postAggregateStreamed({ ...options, config, providerId: 'ofm_local', modelId: 'fixture' })
+    const previous = { reply, timeoutMs: options.timeoutMs }
+    t.after(() => { reply = previous.reply; options.timeoutMs = previous.timeoutMs })
+    options.timeoutMs = 150
+    for (const [name, post] of [['anonymous', posters.anonymous], ['aggregate', posters.aggregate], ['Local Hub', local]]) {
+      const closed = new Promise(resolve => {
+        reply = (req, res) => {
+          req.resume()
+          res.once('close', resolve)
+          res.writeHead(200, { 'content-type': 'application/json' })
+          res.write(`{"id":"stalled","pad":"${'a'.repeat(6000)}`)
+        }
+      })
+      await assert.rejects(post, { code: 'TIMEOUT' }, name)
+      await closed
+    }
+  })
+  await t.test('large JSON can outlive one idle interval while bytes keep arriving', async t => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+    const text = `{"pad":"${'x'.repeat(4087)}界${'y'.repeat(1024 * 1024)}"}`
+    const bytes = Buffer.from(text)
+    // Byte 4096 splits 界. Deliver a chunk every 80 ms for several idle windows.
+    let offset = 4096
+    const source = new ReadableStream({
+      start(c) { c.enqueue(bytes.subarray(0, offset)) },
+      async pull(c) {
+        await new Promise(resolve => setImmediate(resolve))
+        t.mock.timers.tick(80)
+        c.enqueue(bytes.subarray(offset, offset + 262144))
+        offset += 262144
+        if (offset >= bytes.length) c.close()
+      },
+    }, { highWaterMark: 0 })
+    const head = await readHead(source, 4096, { timeoutMs: 100 })
+    assert.ok(await readRemainder(head, undefined, 100) === text, 'preserves the split UTF-8 character and all following bytes')
+    assert.equal(source.locked, false)
+  })
+  await t.test('empty chunks cannot keep a stalled non-SSE body alive', async t => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+    let remaining = 4
+    const source = new ReadableStream({
+      start(c) { c.enqueue(Buffer.from('{"x":"' + 'a'.repeat(4096))) },
+      async pull(c) {
+        await new Promise(resolve => setImmediate(resolve))
+        t.mock.timers.tick(60)
+        c.enqueue(new Uint8Array(0))
+        if (--remaining === 0) c.close()
+      },
+    }, { highWaterMark: 0 })
+    const head = await readHead(source, 4096, { timeoutMs: 100 })
+    await assert.rejects(readRemainder(head, undefined, 100), { code: 'TIMEOUT' })
+    assert.equal(source.locked, false)
+  })
+  for (const abort of [false, true]) await t.test(`non-SSE ${abort ? 'abort' : 'timeout'} survives a pending cancel`, { timeout: 2000 }, async () => {
+    let cancels = 0
+    const source = new ReadableStream({
+      start(c) { c.enqueue(Buffer.from('{"x":"' + 'a'.repeat(4096))) },
+      cancel() { cancels++; return new Promise(() => {}) },
+    })
+    const controller = new AbortController()
+    const head = await readHead(source, 4096, { timeoutMs: 100 })
+    const result = readRemainder(head, controller.signal, 50)
+    if (abort) controller.abort()
+    await assert.rejects(result, { code: abort ? 'ABORTED' : 'TIMEOUT' })
+    assert.equal(cancels, 1)
+    assert.equal(source.locked, false)
+    assert.equal(getEventListeners(controller.signal, 'abort').length, 0)
   })
   // Issue #433: the lane's only bound used to be a bare 300s constant. It is now
   // configurable, and what the user reads must be the deadline that actually

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Outbound wire for the aggregate lane: the user's own keys at third-party
  * providers.
  *
@@ -49,7 +49,7 @@
  * @module src/aggregate.js
  */
 
-import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, sniffBody, transportCause } from './http.js'
+import { CODE, UpstreamError, classifyFailure, readHead, readRemainder, readSse, replayStream, sniffBody, transportCause } from './http.js'
 import { egressFetch } from './egress.js'
 import { canAutoRouteLocal, localDirectFetch, managedLocalAt, hostLocalProvider, localStreamRequest, localUsageFrame } from './local-models.js'
 import { chatEndpoint, defaultHeaders, getProvider, modelsEndpoint, providerModelId } from './providers/index.js'
@@ -951,7 +951,11 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
         }, timeoutMs, secret: connection.secret ?? binding.credential,
         label: 'OFM Local', fetch: localDirectFetch,
       })
-    }, { signal }).catch(() => { throw new UpstreamError(signal?.aborted ? 'OFM Local request cancelled' : 'OFM Local request failed', signal?.aborted ? CODE.aborted : CODE.transport) })
+    }, { signal }).catch(error => {
+      if (signal?.aborted) throw new UpstreamError('OFM Local request cancelled', CODE.aborted)
+      if (error instanceof UpstreamError && error.code === CODE.timeout) throw new UpstreamError('OFM Local request timed out', CODE.timeout)
+      throw new UpstreamError('OFM Local request failed', CODE.transport)
+    })
   }
   const resolved = resolveProvider(config, providerId)
   const bodyText = typeof outbound === 'string' ? outbound

@@ -192,6 +192,7 @@ const suites = [
   ['freetier-gate', 'freetier-gate-test.mjs', []],
   ['free-lane-quota', 'free-lane-quota-test.mjs', []],
   ['extensions', 'extensions-test.mjs', []],
+  ['extensions-version-management', 'extensions-version-management-test.mjs', []],
   ['plugins', 'plugins-test.mjs', []],
   ['api-version', 'api-version-test.mjs', []],
   ['plugins-ui', 'plugins-ui-test.mjs', []],
