@@ -43,7 +43,7 @@ function hooks() {
   let cursor = 0
   const cells = [], effects = [], writes = []
   const react = {
-    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+    createElement: (type, props, ...children) => ({ type, props: { ...(props ?? {}), children }, children }),
     Fragment: 'fragment',
     useState(initial) {
       const index = cursor++
@@ -76,6 +76,7 @@ function loadModule(text, imports = {}, globals = {}) {
 
 function host(kind, read) {
   const timer = clock(), hook = hooks(), calls = [], timeouts = [], cleanups = []
+  const boundary = ({ children }) => { const child = Array.isArray(children) ? children[0] : children; return hook.render(child.type, child.props) }
   const globals = {
     URL, AbortController, AbortSignal,
     document: { baseURI: 'https://fixture.invalid/proxy/', getElementById: () => ({}) },
@@ -112,7 +113,7 @@ function host(kind, read) {
       }) },
       'ofm-shared-client': { shared: { ...shared, useEacLogin: () => ({ refresh() {} }) } },
       './components/channel-browser': {},
-      './components/channel-error-boundary': { ChannelErrorBoundary: ({ children }) => children, C: ({ children }) => children, a: ({ children }) => children, default: ({ children }) => children },
+      './components/channel-error-boundary': { ChannelErrorBoundary: boundary, C: boundary, a: boundary, default: boundary },
       './i18n.mjs': { bindT: () => translate, getLocale: () => 'zh', providerText: row => row.id },
       './management-transport': { managementTransport: async () => ({}) },
       'ofm-shared-styles.css': {},
@@ -278,6 +279,7 @@ if (!baseline) {
     const result = await build({
       entryPoints: [fileURLToPath(new URL('../packages/standalone/frontend/channels.mjs', import.meta.url))],
       bundle: true, write: false, format: 'esm', platform: 'browser', metafile: true, logLevel: 'silent',
+      loader: { '.css': 'empty' },
       external: ['ofm-shared-styles.css'],
       plugins: [{
         name: 'shared-ui-fixture',

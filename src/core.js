@@ -44,7 +44,8 @@ function openAiMediaRows(rows, snapshot, nvidia) {
     seen.add(row.id);
     const entry = entries.get(row.id) ?? row;
     const vision = c10ComboVisionFor(entry, snapshot) ?? (entry.id === C10_CLOUD_VISION || entry.c10Local === true ? c10VisionFor(entry, snapshot.settings.aggregate) : (entry.visionEvidence ?? (entry.visionEvidence === void 0 ? entry.vision : null)) === true);
-    result.push({ ...row, x_ofm_capabilities: ["chat", ...vision === true ? ["vision"] : [], ...entry.c10Local === true ? ["local"] : []] });
+    const capabilities = entry.kind === "embedding" ? ["embedding"] : ["chat", ...vision === true ? ["vision"] : [], ...entry.c10Local === true ? ["local"] : []];
+    result.push({ ...row, x_ofm_capabilities: capabilities });
   }
   if (snapshot.settings.enabled === false) return result;
   const { speechModels, asrModels } = nvidia.describe();

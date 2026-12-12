@@ -415,6 +415,19 @@ test('error bodies never escape, Retry-After is validated, and redirect or netwo
   }
 })
 
+test('speech, transcription and probes fail before egress without GitHub Star authorization', async () => {
+  const settings = { enabled: true, providers: { nvidia_nim: { enabled: true, apiKey: KEY } } }
+  let calls = 0
+  const service = createNvidiaMultimodal({
+    readAggregate: () => settings,
+    access: async () => ({ available: true, mode: 'worker', authorized: false, starred: false, checkedAt: Date.now() }),
+    fetch: async () => { calls += 1; throw new Error('must not reach upstream') },
+  })
+  await assert.rejects(service.speech(speech, context()), error => error.code === 'star_required')
+  await assert.rejects(service.transcribe({ model: ASR, file: pcm16(16_000, 1, 1) }, context()), error => error.code === 'star_required')
+  assert.equal(calls, 0)
+})
+
 test('absolute inference cutoff covers headers and WAV body and closes upstream; client abort propagates', { timeout: 6000 }, async t => {
   const nativeTimeout = AbortSignal.timeout.bind(AbortSignal)
   t.mock.method(AbortSignal, 'timeout', ms => nativeTimeout(ms === 60_000 ? 250 : ms))

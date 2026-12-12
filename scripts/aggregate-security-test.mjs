@@ -5,8 +5,10 @@ import { test } from 'node:test'
 import {
   AGGREGATE_JSON_MAX_BYTES,
   buildAggregateCatalog,
+  fetchProviderModels,
   postAggregateJson,
   postAggregateStreamed,
+  postCompatibleStreamed,
   setNvidiaAccessReader,
   testProvider,
 } from '../src/aggregate.js'
@@ -152,6 +154,87 @@ test('SSE frames redact plain and unicode-escaped credentials', async context =>
     return parsed.choices?.map(choice => choice.delta?.content).filter(value => value !== undefined) ?? []
   })
   assert.deepEqual(contents, ['[redacted]', '[redacted]'])
+})
+
+test('SSE redaction carries a split credential across delta frames', async context => {
+  const key = 'sekret'
+  const { config } = await fixture(context, (_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.end([
+      'data: {"choices":[{"delta":{"content":"sek"}}]}',
+      '',
+      'data: {"choices":[{"delta":{"content":"ret"}}]}',
+      '',
+      'data: [DONE]',
+      '',
+    ].join('\n'))
+  })
+  config.providers.cerebras.apiKey = key
+  const frames = []
+  await postAggregateStreamed({ config, providerId: 'cerebras', modelId: 'fixture', body: {}, onData: frame => frames.push(frame) })
+  const text = frames.flatMap(frame => {
+    const parsed = JSON.parse(frame)
+    return parsed.choices?.map(choice => choice.delta?.content).filter(value => value !== undefined) ?? []
+  }).join('')
+  assert.equal(text.includes(key), false)
+  assert.equal(text, 'sek[redacted]')
+})
+
+test('non-JSON SSE data cannot carry a bare credential', async context => {
+  const key = 'sekret'
+  const { config } = await fixture(context, (_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.end('data: sekret\n\ndata: [DONE]\n\n')
+  })
+  config.providers.cerebras.apiKey = key
+  const frames = []
+  await postAggregateStreamed({ config, providerId: 'cerebras', modelId: 'fixture', body: {}, onData: frame => frames.push(frame) })
+  assert.deepEqual(frames, ['[redacted]'])
+})
+
+test('SSE error envelopes are scrubbed before they become product failures', async context => {
+  const key = 'sekret'
+  const { config } = await fixture(context, (_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.end('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n'
+      + `{"error":{"message":"${key}","type":"${key}"}}\n`)
+  })
+  config.providers.cerebras.apiKey = key
+  await assert.rejects(postAggregateStreamed({ config, providerId: 'cerebras', modelId: 'fixture', body: {}, onData() {} }),
+    error => {
+      assert.equal(error.message.includes(key), false)
+      assert.equal(JSON.stringify(error.details ?? {}).includes(key), false)
+      return true
+    })
+})
+
+test('transport failures redact credentials in their cause chain', async () => {
+  const key = 'sekret'
+  const failure = new Error(`outer ${key}`)
+  failure.cause = new Error(`cause ${key}`)
+  await assert.rejects(postCompatibleStreamed({
+    url: 'https://fixture.invalid/v1', headers: {}, body: '', secret: key,
+    fetch: async () => { throw failure }, onData() {},
+  }), error => {
+    assert.equal(error.message.includes(key), false)
+    return true
+  })
+})
+
+test('model discovery bounds and redacts listing values', async context => {
+  const key = 'sekret'
+  const { config } = await fixture(context, (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ data: [{ id: key }, { id: 'safe-model' }] }))
+  })
+  config.providers.cerebras.apiKey = key
+  assert.deepEqual(await fetchProviderModels(config, 'cerebras'), ['[redacted]', 'safe-model'])
+  const oversized = await fixture(context, (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json', 'content-length': AGGREGATE_JSON_MAX_BYTES + 1 })
+    res.flushHeaders()
+  })
+  oversized.config.providers.cerebras.apiKey = key
+  assert.equal(await fetchProviderModels(oversized.config, 'cerebras'), null)
 })
 
 test('malformed JSON tails retain redaction already performed in their prefix', async context => {
@@ -343,6 +426,9 @@ test('both posters dispatch verified NVIDIA models and enforce the selected outb
 test('NVIDIA catalog filters overrides and cached discoveries and falls back to all verified models', () => {
   assert.equal(verifiedIds.length, 17)
   const configFor = setting => ({ enabled: true, providers: { nvidia_nim: { enabled: true, apiKey, ...setting } } })
+  const embedding = buildAggregateCatalog(configFor({})).find(row => row.modelId === embeddingModel)
+  assert.equal(embedding?.kind, 'embedding')
+  assert.equal(buildAggregateCatalog(configFor({})).find(row => row.modelId === verifiedModel)?.kind, 'chat')
   for (const field of ['models', 'discovered']) {
     const filtered = buildAggregateCatalog(configFor({ [field]: ['not-verified', verifiedModel, verifiedModel, embeddingModel] }))
     assert.deepEqual(filtered.map(row => row.modelId), [verifiedModel, embeddingModel])

@@ -555,10 +555,7 @@ function redactSseFrame(raw, secret, state) {
     if (value !== null && typeof value === 'object') {
       const next = {}
       for (const [name, child] of Object.entries(value)) {
-        const safeName = redactAcross(name, state.tail, key)
-        state.tail = rememberStreamTail(state.tail, safeName, key)
-        if (safeName !== name) changed = true
-        next[safeName] = walk(child)
+        next[name] = walk(child)
       }
       return next
     }
