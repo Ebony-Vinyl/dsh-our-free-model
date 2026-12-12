@@ -162,8 +162,44 @@ test('vision describes a real PNG through the pool vision model', async t => {
   assert.equal(described.status, 200)
   assert.equal(described.body.description, 'A single red pixel.')
   assert.equal(described.body.model, 'nvidia_nim/nvidia/nemotron-3.5-super-vl-120b-a12b')
+  const sent = upstream.seen[0].body.messages[0].content.find(part => part.type === 'image_url').image_url.url
+  assert.match(sent, /^data:image\/png;base64,/)
+  assert.equal(Buffer.from(sent.split(',')[1], 'base64').includes(Buffer.from('private-metadata')), false)
   const extracted = await request('/vision/extract', { imageBase64: png().toString('base64'), mime: 'image/png', schema: ['color'] })
   assert.ok([200, 502].includes(extracted.status))
+})
+
+test('vision sends a WebP data URL without metadata through the pool vision model', async t => {
+  const upstream = await provider()
+  t.after(() => upstream.close())
+  const request = await hub(t, upstream)
+  const pixel = Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=', 'base64')
+  const header = Buffer.alloc(30)
+  header.write('RIFF')
+  header.write('WEBPVP8X', 8)
+  header.writeUInt32LE(10, 16)
+  header[20] = 0x0c
+  const metadata = ['EXIF', 'XMP ', 'JUNK'].map(kind => {
+    const data = Buffer.from('private-gps-camera-data')
+    const chunk = Buffer.alloc(8 + data.length + data.length % 2)
+    chunk.write(kind)
+    chunk.writeUInt32LE(data.length, 4)
+    data.copy(chunk, 8)
+    return chunk
+  })
+  const bytes = Buffer.concat([header, pixel.subarray(12), ...metadata])
+  bytes.writeUInt32LE(bytes.length - 8, 4)
+  const described = await request('/vision/describe', { imageBase64: bytes.toString('base64'), mime: 'image/webp' })
+  assert.equal(described.status, 200)
+  assert.equal(described.body.model, 'nvidia_nim/nvidia/nemotron-3.5-super-vl-120b-a12b')
+  assert.equal(upstream.seen.length, 1)
+  const sent = upstream.seen[0].body.messages[0].content.find(part => part.type === 'image_url').image_url.url
+  assert.match(sent, /^data:image\/webp;base64,/)
+  const clean = Buffer.from(sent.split(',')[1], 'base64')
+  assert.equal(clean.readUInt32LE(4), clean.length - 8)
+  assert.equal(clean[20], 0)
+  assert.deepEqual(clean.subarray(30), pixel.subarray(12))
+  for (const marker of ['EXIF', 'XMP ', 'JUNK', 'private-']) assert.equal(clean.includes(Buffer.from(marker)), false)
 })
 
 test('every chat call asks for the maximum reasoning effort', async t => {

@@ -15,6 +15,7 @@ function validText(value, maxLength) {
 function webpImage(bytes) {
   if (bytes.length < 20 || bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.readUInt32LE(4) + 8 !== bytes.length || bytes.toString('ascii', 8, 12) !== 'WEBP') fail('LH_INVALID_INPUT')
   let offset = 12, size = null, canvas = null
+  const parts = [Buffer.from(bytes.subarray(0, 12))]
   while (offset + 8 <= bytes.length) {
     const kind = bytes.toString('ascii', offset, offset + 4), length = bytes.readUInt32LE(offset + 4)
     const end = offset + 8 + length, paddedEnd = end + (length % 2)
@@ -35,11 +36,22 @@ function webpImage(bytes) {
         size = { width: (packed & 0x3fff) + 1, height: ((packed >>> 14) & 0x3fff) + 1 }
       }
     }
+    // Keep only image data and necessary transparency. ICC profiles can carry
+    // identifying device tags, so strip ICCP along with EXIF, XMP and unknown
+    // chunks. Rebuild padding instead of forwarding the source bytes.
+    if (['VP8 ', 'VP8L', 'VP8X', 'ALPH'].includes(kind)) {
+      const chunk = Buffer.alloc(8 + length + length % 2)
+      bytes.copy(chunk, 0, offset, end)
+      if (kind === 'VP8X') chunk[8] &= ~0x2c // Clear ICC (0x20), EXIF (0x08) and XMP (0x04).
+      parts.push(chunk)
+    }
     offset = paddedEnd
   }
   if (offset !== bytes.length || !size || !size.width || !size.height || size.width > 16384 || size.height > 16384 || size.width * size.height > 16_000_000
     || canvas && (canvas.width !== size.width || canvas.height !== size.height)) fail('LH_INVALID_INPUT')
-  return bytes
+  const clean = Buffer.concat(parts)
+  clean.writeUInt32LE(clean.length - 8, 4)
+  return clean
 }
 
 function imageInput(value) {
