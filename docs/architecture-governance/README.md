@@ -52,6 +52,7 @@
 | 流终态判定 | `src/plugin-platform/stream-terminal.mjs` | adapter/transport 共用；非 Chat reason 的协议差异保留 |
 | OpenAI 音频入口 | `src/forward.js`、`src/audio-http.js` | 独立端监听和管理页共享进程内配额，插件使用同一协议处理器。LAN 和 Gemini 沿用文本目录。 |
 | NVIDIA 语音、图片准入与本地目录 | `src/multimodal.js`、`src/adapter.js`、`src/local-models.js` | 管理页复用现有鉴权、聚合目录和设置写入。合成演示由 `scripts/multimodal-demo.mjs` 显式启动。 |
+| 定位本机 Bun | `src/bun-fetch.js` 的 `findBunExecutable` | 插件、独立端与模型测试共用。显式路径及 PATH 优先，pnpm 和 Yarn Classic 目录用于补查原生可执行文件。 |
 | 发布文件预算 | `src/updater.js` 的 `MAX_FILES` | 发布声明与载荷展开共用同一上限 |
 | 通用版本比较 / manifest 降级 | `src/semver.js` | 不合并 SDK legacy-semver（解析语义不同） |
 | 签名规范化 | `src/updater.js` / `src/plugin-platform/sources/security.mjs` 的 `stableStringify` | 与 artifact canonical 是两个协议域，不合并 |

@@ -42,6 +42,16 @@ async function test(name, fn) {
   passed++;
   console.log(`ok ${passed} - ${name}`);
 }
+function nativeFixture(file, platform = process.platform) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (platform === process.platform && platform !== 'win32') {
+    fs.symlinkSync(process.execPath, file);
+    return;
+  }
+  const header = Buffer.alloc(128);
+  header.writeUInt32BE({ win32: 0x4d5a9000, darwin: 0xcffaedfe, linux: 0x7f454c46 }[platform]);
+  fs.writeFileSync(file, header, { mode: 0o755 });
+}
 const nodeOptions = { executable: process.execPath };
 const call = (path, init = {}, options = nodeOptions) => bunFetch(base + path, init, options);
 const deadline = setTimeout(() => { console.error('Test deadline exceeded'); process.exit(1); }, 30000);
@@ -57,39 +67,89 @@ try {
     assert.equal(bunExecutableCandidates({ platform: 'darwin', env: { OUR_FREE_MODEL_BUN: '/chosen/bun' }, home })[0], '/chosen/bun');
     assert.ok(mac.every(candidate => !candidate.endsWith('.cmd')));
   });
-  await test('pnpm and yarn global bins are probed when PATH is empty (#1204)', async () => {
-    const home = path.join(os.tmpdir(), 'ofm-bun-pnpm-home');
-    const posix = bunExecutableCandidates({ platform: 'linux', env: {}, home });
-    assert.ok(posix.includes(path.join(home, '.local', 'share', 'pnpm', 'bin', 'bun')), 'pnpm global bin (POSIX default)');
-    assert.ok(posix.includes(path.join(home, '.yarn', 'bin', 'bun')), 'yarn classic bin');
-    const pnpmHome = bunExecutableCandidates({ platform: 'linux', env: { PNPM_HOME: '/opt/pnpm' }, home });
-    assert.ok(pnpmHome.includes(path.join('/opt/pnpm', 'bun')), 'PNPM_HOME honoured');
-    const win = bunExecutableCandidates({ platform: 'win32', env: { LOCALAPPDATA: home }, home });
-    assert.ok(win.includes(path.join(home, 'pnpm', 'bun.exe')), 'pnpm global bin (Windows default)');
-    assert.ok(win.includes(path.join(home, '.yarn', 'bin', 'bun.exe')), 'yarn bin (Windows home)');
-    // The user's own explicit choice still outranks every probed location.
-    assert.equal(bunExecutableCandidates({ platform: 'linux', env: { OUR_FREE_MODEL_BUN: '/chosen/bun' }, home })[0], '/chosen/bun');
-    // A pnpm-installed bun is actually found with an empty PATH.
-    const keys = ['OUR_FREE_MODEL_BUN', 'BUN_INSTALL', 'PNPM_HOME', 'PATH', 'HOME', 'USERPROFILE'];
-    const previous = Object.fromEntries(keys.map(k => [k, process.env[k]]));
-    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bun-pnpm-'));
+  await test('stale PATH falls back to pnpm and Yarn Classic native installs (#1204)', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bun-global-'));
     try {
-      const probeHome = path.join(scratch, 'home');
-      const pnpmBun = path.join(probeHome, '.local', 'share', 'pnpm', 'bin', 'bun');
-      fs.mkdirSync(path.dirname(pnpmBun), { recursive: true });
-      fs.writeFileSync(pnpmBun, '');
-      if (process.platform !== 'win32') fs.chmodSync(pnpmBun, 0o755);
-      process.env.HOME = probeHome;
-      process.env.USERPROFILE = probeHome;
-      delete process.env.OUR_FREE_MODEL_BUN;
-      delete process.env.BUN_INSTALL;
-      delete process.env.PNPM_HOME;
-      process.env.PATH = '';
-      assert.equal(findBunExecutable(), path.resolve(pnpmBun));
-    } finally {
-      for (const k of keys) { if (previous[k] === undefined) delete process.env[k]; else process.env[k] = previous[k]; }
-      fs.rmSync(scratch, { recursive: true, force: true });
-    }
+      const windows = { LOCALAPPDATA: path.join(home, 'Local') };
+      const xdg = { XDG_DATA_HOME: path.join(home, 'data') };
+      const custom = { PNPM_HOME: path.join(home, 'custom') };
+      for (const [platform, env, relative] of [
+        ['linux', {}, '.local/share/pnpm/bun'],
+        ['linux', {}, '.local/share/pnpm/bin/bun'],
+        ['linux', xdg, 'data/pnpm/global/5/node_modules/bun/bin/bun.exe'],
+        ['darwin', {}, 'Library/pnpm/bun'],
+        ['darwin', {}, 'Library/pnpm/bin/bun'],
+        ['darwin', custom, 'custom/bin/bun'],
+        ['linux', custom, 'custom/bun'],
+        ['win32', windows, 'Local/pnpm/bun.exe'],
+        ['win32', windows, 'Local/pnpm/global/5/node_modules/bun/bin/bun.exe'],
+        ['win32', custom, 'custom/bin/bun.exe'],
+        ['linux', {}, '.yarn/bin/bun'],
+        ['darwin', {}, '.config/yarn/global/node_modules/bun/bin/bun.exe'],
+        ['linux', xdg, 'data/yarn/global/node_modules/bun/bin/bun.exe'],
+        ['win32', windows, 'Local/Yarn/Data/global/node_modules/bun/bin/bun.exe'],
+        ['win32', windows, 'Local/Yarn/bin/bun.exe'],
+        ['win32', {}, '.yarn/bin/bun.exe'],
+      ]) {
+        const file = path.join(home, relative);
+        nativeFixture(file, platform);
+        assert.equal(findBunExecutable({ platform, env, home }), file, relative);
+        fs.unlinkSync(file);
+      }
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  });
+  await test('pnpm v11 shims identify the active native package on POSIX and Windows (#1204)', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bun-pnpm-'));
+    try {
+      for (const platform of ['linux', 'win32']) {
+        const pnpm = path.join(home, platform);
+        const target = 'global/v11/ab-1234-0123456789abcdef/node_modules/bun/bin/bun.exe';
+        const shim = platform === 'win32' ? 'bun.cmd' : 'bun';
+        const source = platform === 'win32'
+          ? `@"%~dp0\\..\\${target.replaceAll('/', '\\')}" %*\r\n`
+          : `#!/bin/sh\nexec "$basedir/../${target}" "$@"\n`;
+        fs.mkdirSync(path.join(pnpm, 'bin'), { recursive: true });
+        fs.writeFileSync(path.join(pnpm, 'bin', shim), source, { mode: 0o755 });
+        nativeFixture(path.join(pnpm, target), platform);
+        nativeFixture(path.join(pnpm, 'global/5/node_modules/bun/bin/bun.exe'), platform);
+        assert.equal(findBunExecutable({ platform, home, env: { PNPM_HOME: pnpm } }), path.join(pnpm, target));
+      }
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  });
+  await test('PATH wins over manager fallbacks and invalid candidates are skipped (#1204)', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bun-precedence-'));
+    const pnpm = path.join(home, 'pnpm');
+    const selected = path.join(home, 'selected', 'bun');
+    const yarn = path.join(home, '.yarn', 'bin', 'bun');
+    const env = { PATH: path.dirname(selected), PNPM_HOME: pnpm };
+    const detect = () => findBunExecutable({ platform: 'linux', home, env });
+    try {
+      nativeFixture(selected, 'linux');
+      nativeFixture(path.join(pnpm, 'bun'), 'linux');
+      nativeFixture(yarn, 'linux');
+      assert.equal(detect(), selected);
+      env.OUR_FREE_MODEL_BUN = yarn;
+      assert.equal(detect(), yarn);
+      delete env.OUR_FREE_MODEL_BUN;
+      fs.unlinkSync(selected);
+      fs.mkdirSync(selected);
+      fs.unlinkSync(path.join(pnpm, 'bun'));
+      fs.writeFileSync(path.join(pnpm, 'bun'), '#!/bin/sh\nexec "$basedir/global/5/node_modules/bun/bin/bun.exe" "$@"\n', { mode: 0o755 });
+      const pkg = path.join(pnpm, 'global/5/node_modules/bun/bin/bun.exe');
+      fs.mkdirSync(path.dirname(pkg), { recursive: true });
+      fs.writeFileSync(pkg, 'echo "Error: Bun postinstall did not run. Reinstall the package with scripts enabled."\nexit 1\n', { mode: 0o755 });
+      assert.equal(detect(), yarn);
+      fs.unlinkSync(yarn);
+      fs.writeFileSync(yarn, '', { mode: 0o755 });
+      assert.equal(detect(), undefined);
+      if (process.platform !== 'win32') {
+        fs.unlinkSync(yarn);
+        fs.writeFileSync(yarn, Buffer.alloc(128, Buffer.from('7f454c46', 'hex')), { mode: 0o644 });
+        assert.equal(detect(), undefined);
+        fs.chmodSync(yarn, 0o755);
+        assert.equal(detect(), yarn);
+      }
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
   });
   await test('string and byte bodies / request and response headers', async () => {
     for (const body of ['hello ✓\u0000', Uint8Array.from([0, 255, 128, 10, 13])]) {
@@ -239,9 +299,7 @@ try {
     try {
       const home = path.join(scratch, 'home');
       const standard = path.join(home, '.bun', 'bin', name);
-      fs.mkdirSync(path.dirname(standard), { recursive: true });
-      fs.writeFileSync(standard, '');
-      if (process.platform !== 'win32') fs.chmodSync(standard, 0o755);
+      nativeFixture(standard);
       process.env.USERPROFILE = home;
       process.env.HOME = home;
       delete process.env.OUR_FREE_MODEL_BUN;

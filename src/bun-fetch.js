@@ -1,6 +1,6 @@
-import { accessSync, constants, existsSync, mkdirSync, statSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { accessSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { PassThrough, Readable } from 'node:stream';
 import { DATA_DIR_NAME, resolveDshHome } from './store.js';
@@ -70,41 +70,62 @@ export function bunWorkerPath() {
   return workerPath;
 }
 
-/**
- * Candidate discovery also works for GUI hosts whose inherited PATH is stale.
- *
- * Beyond the spawn PATH and the well-known manager locations, probe pnpm and
- * yarn global bins directly (#1204): a GUI host launched without the shell's
- * PATH edits (pnpm setup appends to .bashrc, not to the desktop session)
- * never sees a pnpm/yarn-installed bun even though `bun --version` works in
- * the user's terminal. Only native binaries count — the finder's .exe/X_OK
- * checks skip yarn's JS shims, pnpm's shell wrappers and npm's .cmd files.
- */
-export function bunExecutableCandidates({ platform = process.platform, env = process.env, home = homedir() } = {}) {
+function filePrefix(file, limit) {
+  const stat = statSync(file);
+  if (!stat.isFile() || stat.size < 64) return;
+  const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const buffer = Buffer.alloc(limit);
+    return buffer.subarray(0, readSync(fd, buffer, 0, limit, 0));
+  } finally { closeSync(fd); }
+}
+
+function pnpmHomeFor(platform, env, home) {
+  if (env.PNPM_HOME && isAbsolute(env.PNPM_HOME)) return env.PNPM_HOME;
+  if (env.XDG_DATA_HOME && isAbsolute(env.XDG_DATA_HOME)) return join(env.XDG_DATA_HOME, 'pnpm');
+  if (platform === 'darwin') return join(home, 'Library', 'pnpm');
+  if (platform === 'win32') return env.LOCALAPPDATA ? join(env.LOCALAPPDATA, 'pnpm') : join(home, '.pnpm');
+  return join(home, '.local', 'share', 'pnpm');
+}
+
+function pnpmV11Bun(pnpmHome, platform) {
+  const shim = join(pnpmHome, 'bin', platform === 'win32' ? 'bun.cmd' : 'bun');
+  try {
+    const text = filePrefix(shim, 8192)?.toString().replaceAll('\\', '/');
+    const group = text?.match(/\/global\/v11\/([a-f0-9-]+)\/node_modules\/bun\/bin\/bun\.exe(?=["'\s]|$)/i)?.[1];
+    if (group) return join(pnpmHome, 'global', 'v11', group, 'node_modules', 'bun', 'bin', 'bun.exe');
+  } catch { return undefined; }
+}
+
+/** Keep explicit choices and PATH ahead of GUI fallbacks. Read only the active pnpm v11 shim, never the global store. */
+function* bunPaths({ platform = process.platform, env = process.env, home = homedir() } = {}) {
   const name = platform === 'win32' ? 'bun.exe' : 'bun';
   const sep = platform === 'win32' ? ';' : ':';
-  const pathParts = (env.PATH || '').split(sep).filter(Boolean).map(p => p.replace(/^"|"$/g, ''));
-  // pnpm's global bin dir lands on PATH only after `pnpm setup` edits the
-  // shell profile; GUI hosts miss it. Probe the default locations instead.
-  const pnpmBins = [
-    env.PNPM_HOME && join(env.PNPM_HOME, name),
-    platform === 'win32'
-      ? env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'pnpm', name)
-      : join(home, '.local', 'share', 'pnpm', 'bin', name),
-    // pnpm's own store layout (pnpm-managed global installs on any OS).
-    join(home, '.local', 'share', 'pnpm', 'global', '5', 'node_modules', '.bin', name),
-    join(home, 'Library', 'pnpm', name),
-  ].filter(Boolean);
-  // Yarn classic puts global shims in ~/.yarn/bin (added to PATH by yarn's
-  // installer, again shell-only). Yarn 2+ global cache is pm-agnostic and
-  // not probed: its bins are JS entrypoints, which the X_OK gate rejects.
-  const yarnBins = [join(home, '.yarn', 'bin', name)];
-  return [env.OUR_FREE_MODEL_BUN,
-    env.BUN_INSTALL && join(env.BUN_INSTALL, 'bin', name),
-    join(home, '.bun', 'bin', name),
-    ...pnpmBins,
-    ...yarnBins,
-    ...pathParts.map(p => join(p, name)),
+  if (env.OUR_FREE_MODEL_BUN) yield env.OUR_FREE_MODEL_BUN;
+  if (env.BUN_INSTALL) yield join(env.BUN_INSTALL, 'bin', name);
+  yield join(home, '.bun', 'bin', name);
+  for (const part of (env.PATH || '').split(sep)) {
+    const dir = part.replace(/^"|"$/g, '');
+    if (dir) yield join(dir, name);
+  }
+
+  const pnpmHome = pnpmHomeFor(platform, env, home);
+  yield join(pnpmHome, 'bin', name);
+  const activeBun = pnpmV11Bun(pnpmHome, platform);
+  if (activeBun) yield activeBun;
+  yield join(pnpmHome, name);
+  yield join(pnpmHome, 'global', '5', 'node_modules', 'bun', 'bin', 'bun.exe');
+  yield join(pnpmHome, 'global', '5', 'node_modules', '.bin', name);
+
+  yield join(home, '.yarn', 'bin', name);
+  if (platform === 'win32' && env.LOCALAPPDATA) {
+    yield join(env.LOCALAPPDATA, 'Yarn', 'bin', name);
+    yield join(env.LOCALAPPDATA, 'Yarn', 'Data', 'global', 'node_modules', 'bun', 'bin', 'bun.exe');
+  } else {
+    const data = env.XDG_DATA_HOME && isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : join(home, '.config');
+    yield join(data, 'yarn', 'global', 'node_modules', 'bun', 'bin', 'bun.exe');
+  }
+  yield* [
     ...(platform === 'darwin' ? ['/opt/homebrew/bin/bun', '/usr/local/bin/bun', '/opt/local/bin/bun'] : []),
     ...(platform === 'win32' ? [
       env.APPDATA && join(env.APPDATA, 'npm', 'node_modules', 'bun', 'bin', name),
@@ -114,15 +135,26 @@ export function bunExecutableCandidates({ platform = process.platform, env = pro
   ].filter(Boolean);
 }
 
+export function bunExecutableCandidates(options) {
+  return [...bunPaths(options)];
+}
+
+function nativeHeader(header, platform) {
+  if (header?.length !== 4) return false;
+  if (platform === 'win32') return header.readUInt16BE() === 0x4d5a;
+  if (platform === 'darwin') return [0xcffaedfe, 0xfeedfacf, 0xcafebabe, 0xcafebabf].includes(header.readUInt32BE());
+  return header.readUInt32BE() === 0x7f454c46;
+}
+
 /** Locate a native executable, never a shell shim. No installation or download. */
-export function findBunExecutable() {
-  for (const candidate of bunExecutableCandidates()) {
+export function findBunExecutable(options = {}) {
+  const platform = options.platform ?? process.platform;
+  for (const candidate of bunPaths(options)) {
     try {
       const path = resolve(candidate);
-      if (process.platform === 'win32' && !path.toLowerCase().endsWith('.exe')) continue;
-      if (!statSync(path).isFile()) continue;
+      if (platform === 'win32' && !path.toLowerCase().endsWith('.exe')) continue;
       accessSync(path, constants.X_OK);
-      return path;
+      if (nativeHeader(filePrefix(path, 4), platform)) return path;
     } catch { /* try next native executable */ }
   }
   return undefined;
