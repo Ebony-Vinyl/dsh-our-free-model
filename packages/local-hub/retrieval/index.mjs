@@ -9,6 +9,7 @@ import { citationFor, answerMessages } from './citations.mjs'
 const invalid = () => { throw new LocalHubError('LH_INVALID_INPUT', 400) }
 const inputKeys = ['id', 'title', 'sourceUri', 'text', 'metadata']
 const searchKeys = ['query', 'topK', 'keywordWeight', 'vectorWeight', 'rerank']
+const queues = new WeakMap()
 
 function searchInput(input, { answer = false } = {}) {
   assertKeys(input, answer ? ['query', 'topK', 'model'] : searchKeys)
@@ -42,13 +43,16 @@ export function createRetrievalModule(ctx, options = {}) {
   const store = createRetrievalStore(ctx.store)
   if (options.embed !== undefined && typeof options.embed !== 'function' || options.chat !== undefined && typeof options.chat !== 'function') invalid()
   const embed = options.embed
+  if (!queues.has(ctx.store)) queues.set(ctx.store, { pending: Promise.resolve() })
+  const queue = queues.get(ctx.store)
   let closed = false, closing = null, pending = Promise.resolve(), index = null, indexedChunks = null
   const controller = new AbortController(), active = new Set()
   const capabilities = ['rag.hybrid', 'rag.citations'].map(id => ({ id, state: 'experimental', evidence: { level: 'TESTED' } }))
   const available = () => { if (closed || ctx.signal?.aborted) throw new LocalHubError('LH_CLOSED', 503) }
   function serial(action) {
-    const operation = pending.then(() => { available(); return action() })
+    const operation = queue.pending.then(() => { available(); return action() })
     pending = operation.catch(() => {})
+    queue.pending = pending
     return operation
   }
   function guarded(action) {

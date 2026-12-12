@@ -1,4 +1,5 @@
 import path from 'node:path'
+import fs from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { boundary } from '../../../src/plugin-platform/helpers/filesystem.mjs'
 import { LocalHubError, isRecord, publicJson } from '../contracts.mjs'
@@ -12,6 +13,7 @@ const storageFailure = error => {
   return new LocalHubError(['HELPER_FILE_BOUNDARY', 'HELPER_STORAGE_UNSAFE'].includes(error?.code) ? 'LH_STORAGE_UNSAFE' : 'LH_STORAGE_FAILED', 500)
 }
 const FILE_PATTERN = /^(?:documents|chunks|vectors|parts)-[a-zA-Z0-9-]+\.json$/
+const sessions = new WeakMap()
 
 export function validateDocumentInput(input) {
   if (!isRecord(input) || Object.keys(input).some(key => !['id', 'title', 'sourceUri', 'text', 'metadata'].includes(key))) invalid()
@@ -94,7 +96,22 @@ function groups(rows) {
 export function createRetrievalStore(store) {
   if (!store || typeof store.read !== 'function' || typeof store.write !== 'function') throw new LocalHubError('LH_NOT_READY', 503)
   if (typeof store.dataDir !== 'string' || !path.isAbsolute(store.dataDir)) throw new LocalHubError('LH_STORAGE_UNSAFE', 500)
-  let state = null, loading = null, revision = 0
+  // The Hub store owns the process lock. Share its in-process lock across
+  // retrieval instances so a sweep cannot remove another writer's staging files.
+  if (!sessions.has(store)) sessions.set(store, { pending: Promise.resolve(), generation: 0 })
+  const session = sessions.get(store)
+  let state = null, revision = 0, generation = -1
+  async function acquire() {
+    const previous = session.pending
+    let release
+    session.pending = new Promise(resolve => { release = resolve })
+    await previous
+    return release
+  }
+  async function serial(action) {
+    const release = await acquire()
+    try { return await action() } finally { release() }
+  }
   async function read(name, fallback = null) {
     if (name !== 'documents.json' && name !== 'chunks.json' && !FILE_PATTERN.test(name)) throw new LocalHubError('LH_STORAGE_UNSAFE', 500)
     try { await boundary(store.dataDir, `retrieval/${name}`); return await store.read('retrieval', name, fallback) }
@@ -108,42 +125,58 @@ export function createRetrievalStore(store) {
     }
   }
   async function load() {
-    if (state) return state
-    loading ??= (async () => {
-      try {
-        const [index, data] = await Promise.all([read('documents.json').catch(error => {
-          if (error.code === 'LH_STORAGE_FAILED') return null
-          throw error
-        }), read('chunks.json')])
-        if (data === null) {
-          if (index !== null) await write('documents.json', { version: 1, revision: 0, documentParts: [] })
-          return state = { documents: [], chunks: [], dimension: null, vectorFiles: [] }
-        }
-        if (!isRecord(data) || data.version !== 1 || !Number.isSafeInteger(data.revision) || data.revision < 1) invalid()
-        const documentFiles = await files(data.documentParts), chunkFiles = await files(data.chunkParts), vectorFiles = await files(data.vectorParts)
-        const documents = await records(documentFiles), chunks = await records(chunkFiles)
-        const restored = validateSnapshot(documents, chunks)
-        if (data.dimension !== null && (!Number.isSafeInteger(data.dimension) || data.dimension < 1 || data.dimension > 8192)) invalid()
-        const ids = new Set(chunks.filter(chunk => chunk.hasVector).map(chunk => chunk.chunkId)), vectorIds = new Set()
-        for (const file of vectorFiles) {
-          if (!Array.isArray(file.chunkIds) || file.chunkIds.some(id => typeof id !== 'string')) invalid()
-          for (const id of file.chunkIds) {
-            if (!ids.has(id) || vectorIds.has(id)) invalid()
-            vectorIds.add(id)
-          }
-        }
-        if (ids.size !== vectorIds.size || Boolean(ids.size) !== Boolean(data.dimension)) invalid()
-        revision = data.revision
-        if (index?.revision !== revision || JSON.stringify(index?.documentParts) !== JSON.stringify(data.documentParts)) {
-          await write('documents.json', { version: 1, revision, documentParts: data.documentParts })
-        }
-        return state = { ...restored, dimension: data.dimension, vectorFiles }
-      } catch (error) {
-        if (error instanceof LocalHubError && error.code.startsWith('LH_STORAGE_')) throw error
-        throw new LocalHubError('LH_STORAGE_FAILED', 500)
+    if (state && generation === session.generation) return state
+    state = null
+    try {
+      const [index, data] = await Promise.all([read('documents.json').catch(error => {
+        if (error.code === 'LH_STORAGE_FAILED') return null
+        throw error
+      }), read('chunks.json')])
+      if (data === null) {
+        if (index !== null) await write('documents.json', { version: 1, revision: 0, documentParts: [] })
+        await sweep(new Set())
+        revision = 0
+        generation = session.generation
+        return state = { documents: [], chunks: [], dimension: null, vectorFiles: [] }
       }
-    })()
-    try { return await loading } catch (error) { loading = null; throw error }
+      if (!isRecord(data) || data.version !== 1 || !Number.isSafeInteger(data.revision) || data.revision < 1) invalid()
+      const documentFiles = await files(data.documentParts), chunkFiles = await files(data.chunkParts), vectorFiles = await files(data.vectorParts)
+      const documents = await records(documentFiles), chunks = await records(chunkFiles)
+      const restored = validateSnapshot(documents, chunks)
+      if (data.dimension !== null && (!Number.isSafeInteger(data.dimension) || data.dimension < 1 || data.dimension > 8192)) invalid()
+      const ids = new Set(chunks.filter(chunk => chunk.hasVector).map(chunk => chunk.chunkId)), vectorIds = new Set()
+      for (const file of vectorFiles) {
+        if (!Array.isArray(file.chunkIds) || file.chunkIds.some(id => typeof id !== 'string')) invalid()
+        for (const id of file.chunkIds) {
+          if (!ids.has(id) || vectorIds.has(id)) invalid()
+          vectorIds.add(id)
+        }
+      }
+      if (ids.size !== vectorIds.size || Boolean(ids.size) !== Boolean(data.dimension)) invalid()
+      revision = data.revision
+      if (index?.revision !== revision || JSON.stringify(index?.documentParts) !== JSON.stringify(data.documentParts)) {
+        await write('documents.json', { version: 1, revision, documentParts: data.documentParts })
+      }
+      await sweep(reachable(data, documentFiles, chunkFiles, vectorFiles))
+      generation = session.generation
+      return state = { ...restored, dimension: data.dimension, vectorFiles }
+    } catch (error) {
+      if (error instanceof LocalHubError && error.code.startsWith('LH_STORAGE_')) throw error
+      throw new LocalHubError('LH_STORAGE_FAILED', 500)
+    }
+  }
+  function reachable(data, ...descriptors) {
+    return new Set([...data.documentParts, ...data.chunkParts, ...data.vectorParts, ...descriptors.flat().map(file => file.name)])
+  }
+  async function sweep(live) {
+    try {
+      const directory = path.dirname(await boundary(store.dataDir, 'retrieval/chunks.json'))
+      for (const name of await fs.readdir(directory)) {
+        if (!FILE_PATTERN.test(name) || live.has(name)) continue
+        const file = await boundary(store.dataDir, `retrieval/${name}`)
+        await fs.unlink(file).catch(error => { if (error.code !== 'ENOENT') throw error })
+      }
+    } catch (error) { throw storageFailure(error) }
   }
   async function files(parts) {
     if (!Array.isArray(parts) || parts.length > MAX_CHUNKS) invalid()
@@ -169,6 +202,20 @@ export function createRetrievalStore(store) {
     }
     return result
   }
+  async function readVectorRows(descriptor, dimension) {
+    const data = await read(descriptor.name)
+    if (!Array.isArray(data?.records)) throw new LocalHubError('LH_STORAGE_FAILED', 500)
+    const ids = new Set(descriptor.chunkIds), seen = new Set(), rows = []
+    for (const row of data.records) {
+      if (!ids.has(row?.chunkId)) continue
+      if (seen.has(row.chunkId)) throw new LocalHubError('LH_STORAGE_FAILED', 500)
+      seen.add(row.chunkId)
+      try { validateVector(row.values, dimension) } catch { throw new LocalHubError('LH_STORAGE_FAILED', 500) }
+      rows.push(row)
+    }
+    if (seen.size !== ids.size) throw new LocalHubError('LH_STORAGE_FAILED', 500)
+    return { rows, count: data.records.length }
+  }
   async function writeRows(prefix, tag, rows) {
     const descriptors = []
     for (const [index, batch] of groups(rows).entries()) {
@@ -191,24 +238,17 @@ export function createRetrievalStore(store) {
     return result
   }
   return Object.freeze({
-    load,
+    load: () => serial(load),
     async *vectors() {
-      const current = await load()
-      for (const descriptor of current.vectorFiles) {
-        const data = await read(descriptor.name)
-        if (!Array.isArray(data?.records)) throw new LocalHubError('LH_STORAGE_FAILED', 500)
-        const ids = new Set(descriptor.chunkIds), seen = new Set()
-        for (const row of data.records) {
-          if (!ids.has(row.chunkId)) continue
-          if (seen.has(row.chunkId)) throw new LocalHubError('LH_STORAGE_FAILED', 500)
-          seen.add(row.chunkId)
-          try { validateVector(row.values, current.dimension) } catch { throw new LocalHubError('LH_STORAGE_FAILED', 500) }
-          yield row
+      const release = await acquire()
+      try {
+        const current = await load()
+        for (const descriptor of current.vectorFiles) {
+          yield* (await readVectorRows(descriptor, current.dimension)).rows
         }
-        if (seen.size !== ids.size) throw new LocalHubError('LH_STORAGE_FAILED', 500)
-      }
+      } finally { release() }
     },
-    async save(documents, chunks) {
+    save: (documents, chunks) => serial(async () => {
       if (chunks.length > MAX_CHUNKS) invalid()
       const previous = await load(), checked = validateSnapshot(documents, chunks), nextRevision = revision + 1
       const tag = `${nextRevision}-${randomUUID().slice(0, 8)}`
@@ -216,20 +256,45 @@ export function createRetrievalStore(store) {
       const textChunks = chunks.map(({ vector, ...chunk }) => ({ ...chunk, hasVector: Array.isArray(vector) || chunk.hasVector === true }))
       const newVectorIds = new Set(vectorRows.map(row => row.chunkId))
       const remaining = new Set(textChunks.filter(chunk => chunk.hasVector && !newVectorIds.has(chunk.chunkId)).map(chunk => chunk.chunkId))
-      const retainedFiles = previous.vectorFiles.map(file => ({ name: file.name, chunkIds: file.chunkIds.filter(id => remaining.has(id)) }))
-        .filter(file => file.chunkIds.length)
-      const vectorFiles = [...retainedFiles, ...await writeRows('vectors', tag, vectorRows)]
       const dimension = textChunks.some(chunk => chunk.hasVector) ? checked.dimension ?? previous.dimension : null
       if (checked.dimension !== null && previous.dimension !== null && checked.dimension !== previous.dimension) invalid()
-      const documentFiles = await writeRows('documents', tag, documents), chunkFiles = await writeRows('chunks', tag, textChunks)
-      const documentParts = await writeParts(`${tag}-documents`, documentFiles), chunkParts = await writeParts(`${tag}-chunks`, chunkFiles)
-      const vectorParts = await writeParts(`${tag}-vectors`, vectorFiles)
-      const data = { version: 1, revision: nextRevision, dimension, documentParts, chunkParts, vectorParts }
-      await write('documents.json', { version: 1, revision: nextRevision, documentParts })
-      await write('chunks.json', data)
-      revision = nextRevision
-      state = { documents: structuredClone(documents), chunks: textChunks, dimension, vectorFiles }
-      return state
-    },
+      try {
+        const retainedFiles = [], retainedIds = new Set()
+        for (const descriptor of previous.vectorFiles) {
+          const chunkIds = descriptor.chunkIds.filter(id => remaining.has(id))
+          if (!chunkIds.length) continue
+          const { rows, count } = await readVectorRows(descriptor, previous.dimension)
+          // A shared shard is reused only when every physical record remains live.
+          // Older manifests may already hide deleted records inside a live shard.
+          if (chunkIds.length === descriptor.chunkIds.length && count === chunkIds.length) retainedFiles.push(descriptor)
+          else {
+            const keep = new Set(chunkIds)
+            retainedFiles.push(...await writeRows('vectors', `${tag}-retained-${retainedFiles.length}`, rows.filter(row => keep.has(row.chunkId))))
+          }
+          for (const id of chunkIds) retainedIds.add(id)
+        }
+        if (retainedIds.size !== remaining.size) invalid()
+        const vectorFiles = [...retainedFiles, ...await writeRows('vectors', tag, vectorRows)]
+        const documentFiles = await writeRows('documents', tag, documents), chunkFiles = await writeRows('chunks', tag, textChunks)
+        const documentParts = await writeParts(`${tag}-documents`, documentFiles), chunkParts = await writeParts(`${tag}-chunks`, chunkFiles)
+        const vectorParts = await writeParts(`${tag}-vectors`, vectorFiles)
+        const data = { version: 1, revision: nextRevision, dimension, documentParts, chunkParts, vectorParts }
+        await write('documents.json', { version: 1, revision: nextRevision, documentParts })
+        await write('chunks.json', data)
+        revision = nextRevision
+        // The atomic commit is also the recovery record: only its transitive
+        // references survive. Never reclaim a file before this commit succeeds.
+        generation = ++session.generation
+        await sweep(reachable(data, documentFiles, chunkFiles, vectorFiles))
+        return state = { documents: structuredClone(documents), chunks: textChunks, dimension, vectorFiles }
+      } catch (error) {
+        // A failed write may have committed before reporting an I/O error.
+        // Reload the authoritative manifest before any further reads or writes;
+        // recovery repairs the index and retries any unfinished sweep.
+        state = null
+        session.generation++
+        throw storageFailure(error)
+      }
+    }),
   })
 }

@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import fs from 'node:fs/promises'
-import os from 'node:os'
 import path from 'node:path'
 import { openHubStore } from '../../store.mjs'
 import { createRegistry } from '../../registry.mjs'
@@ -14,12 +13,17 @@ import { createRetrievalStore, MAX_CHUNKS } from '../store.mjs'
 import { chunkDocument, MAX_DOCUMENT_BYTES } from '../chunk.mjs'
 
 async function fixture(t, options = {}) {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-retrieval-'))
+  const root = path.join(import.meta.dirname, '.module-test-data')
+  await fs.mkdir(root, { recursive: true })
+  const directory = await fs.mkdtemp(path.join(root, 'ofm-retrieval-'))
   const store = await openHubStore({ dataDir: directory })
   const controller = new AbortController()
   const ctx = { dataDir: directory, store, signal: controller.signal, clock: () => Date.now() }
   const module = createRetrievalModule(ctx, options)
-  t.after(async () => { await module.close(); await store.close(); await removeOwned(os.tmpdir(), directory) })
+  t.after(async () => {
+    await module.close(); await store.close(); await removeOwned(root, directory)
+    await fs.rmdir(root).catch(error => { if (!['ENOTEMPTY', 'ENOENT'].includes(error.code)) throw error })
+  })
   const call = (method, route, body, params) => module.routes.find(row => row.method === method && row.path === route).handle({ body, params })
   return { directory, store, ctx, module, call }
 }
