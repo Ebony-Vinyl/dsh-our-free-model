@@ -1,21 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { t, getLocale } from './i18n.mjs'
-
-function redact(value: string, body: unknown): string {
-  const secrets: string[] = []
-  const collect = (entry: unknown) => {
-    if (typeof entry === 'string' && entry) secrets.push(entry)
-    else if (entry && typeof entry === 'object') Object.values(entry).forEach(collect)
-  }
-  if (body && typeof body === 'object') {
-    const record = body as Record<string, unknown>
-    collect(record.credentials)
-    collect(record.apiKey)
-  }
-  const marker = t('manage.redacted')
-  return secrets.reduce((text, secret) => text.split(secret).join(marker), value)
-    .replace(/\b(?:sk-|AIza|Bearer\s+)[\w.-]{8,}/gi, marker)
-}
+import { managementTransport } from './management-transport'
+import { PageActivity, useDocumentActive } from './runtime/activity'
+import { Resource, useResource } from './runtime/resource'
+import { deduplicate } from './runtime/requests'
 
 /**
  * 请求管理接口。
@@ -24,54 +12,98 @@ function redact(value: string, body: unknown): string {
  * 但反馈页的 401 是"GitHub 登录失效"，不是"管理会话失效" —— 那种情况踢到登录页会
  * 让用户丢掉已经写好的反馈正文，而重连 GitHub 本来只需要在页面里点一下。
  */
-export async function management<T>(path: string, body?: unknown, signal?: AbortSignal, options?: { signOutOn401?: boolean }): Promise<T> {
-  const response = await fetch(`/api/management${path}`, {
-    method: body === undefined ? 'GET' : 'POST',
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers: { 'x-ofm-lang': getLocale(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000),
+export async function management<T>(path: string, body?: unknown, signal?: AbortSignal, options?: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; signOutOn401?: boolean; timeoutMs?: number; responseType?: 'json' | 'blob' | 'stream'; sessionOnly401?: boolean; headers?: { Accept?: string; 'Last-Event-ID'?: string } }): Promise<T> {
+  const request = (requestSignal?: AbortSignal) => managementTransport<T>(`/api/management${path}`, {
+    ...options, body, signal: requestSignal, locale: getLocale(), t,
+    onUnauthorized: () => window.dispatchEvent(new CustomEvent('ofm:unauthorized')),
   })
-  if (response.status === 401 && options?.signOutOn401 !== false) window.dispatchEvent(new CustomEvent('ofm:unauthorized'))
-  const value = await response.json().catch(() => { throw new Error(t.format('manage.invalidResponse', { status: response.status })) })
-  if (!response.ok || value?.ok === false) {
-    const reason = value?.error?.message ?? value?.error ?? value?.message
-    throw Object.assign(
-      new Error(redact(typeof reason === 'string' ? reason : t.format('manage.requestFailed', { status: response.status }), body)),
-      { status: response.status },
-    )
-  }
-  return value as T
+  return body === undefined
+    ? deduplicate(`${getLocale()}:${path}:${JSON.stringify(options ?? {})}`, request, signal)
+    : request(signal)
 }
 
 export const failureMessage = (error: unknown) => error instanceof Error
   ? error.name === 'TimeoutError' ? t('manage.timeout') : error.message
   : t('manage.failed')
 
+const resources = new Map<string, { resource: Resource<unknown>; users: number; stop?: () => void }>()
+
+export function resetManagementResources() {
+  for (const entry of resources.values()) entry.resource.reset()
+  resources.clear()
+}
+
 export function useManagementResource<T>(path: string, active: boolean) {
-  const [data, setData] = useState<T>()
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
-  const controller = useRef<AbortController | undefined>(undefined)
-  const live = useRef(false)
-  const reload = useCallback(async () => {
-    if (!live.current) return
-    controller.current?.abort()
-    const next = new AbortController()
-    controller.current = next
-    setLoading(true)
-    try {
-      const value = await management<T>(path, undefined, next.signal)
-      if (!next.signal.aborted && live.current) { setData(value); setError('') }
-    } catch (reason) {
-      if (!next.signal.aborted && live.current) setError(failureMessage(reason))
-    } finally { if (!next.signal.aborted && live.current) setLoading(false) }
-  }, [path])
+  const pageActive = useContext(PageActivity)
+  const documentActive = useDocumentActive()
+  const enabled = active && pageActive && documentActive
+  let entry = resources.get(path)
+  if (!entry) {
+    entry = { resource: new Resource<unknown>({ request: signal => management(path, undefined, signal), interval: 30000 }), users: 0 }
+    resources.set(path, entry)
+  }
+  const shared = entry
+  const resource = shared.resource as Resource<T>
+  const state = useResource(resource, enabled)
   useEffect(() => {
-    live.current = active
-    if (active) void reload()
-    return () => { live.current = false; controller.current?.abort() }
-  }, [active, reload])
-  return { data, error, loading, reload }
+    if (!enabled) return
+    shared.users++
+    if (shared.users === 1) shared.stop = resource.start()
+    return () => { if (--shared.users === 0) shared.stop?.() }
+  }, [resource, enabled])
+  const reload = useCallback(async () => {
+    if (enabled) await resource.refresh().catch(() => {})
+  }, [resource, enabled])
+  return { data: state.data, error: state.error ? failureMessage(state.error) : '', loading: enabled && state.pending, reload }
+}
+
+export const c10Request = <T>(path: string, body?: unknown, signal?: AbortSignal, responseType?: 'blob') =>
+  management<T>(path, body, signal, { responseType, timeoutMs: 75000, sessionOnly401: true })
+
+export function c10FailureMessage(error: unknown) {
+  const { code, retryAfter } = error as { code?: string; retryAfter?: string } ?? {}
+  if (code && t('c10.error.' + code) !== 'c10.error.' + code) {
+    const message = t('c10.error.' + code)
+    if (code === 'upstream_rate_limited' && retryAfter) {
+      const seconds = /^\d+$/.test(retryAfter) ? Number(retryAfter) : Math.ceil((Date.parse(retryAfter) - Date.now()) / 1000)
+      if (Number.isFinite(seconds) && seconds > 0) return message + ' ' + t.format('c10.retryAfter', { seconds })
+    }
+    return message
+  }
+  return failureMessage(error)
+}
+
+/** One in-flight command per panel. A cancelled completion cannot update the panel. */
+export function useManagementAction() {
+  const operation = useRef<AbortController | null>(null)
+  const [pending, setPending] = useState('')
+  const [error, setError] = useState('')
+  const cancel = useCallback(() => {
+    operation.current?.abort()
+    operation.current = null
+    setPending('')
+  }, [])
+  useEffect(() => () => {
+    operation.current?.abort()
+    operation.current = null
+  }, [])
+  const run = useCallback(async <T,>(name: string, request: (signal: AbortSignal) => Promise<T>, apply: (value: T) => void) => {
+    if (operation.current) return
+    const controller = new AbortController()
+    operation.current = controller
+    setError('')
+    setPending(name)
+    try {
+      const result = await request(controller.signal)
+      if (!controller.signal.aborted) apply(result)
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(c10FailureMessage(reason))
+    } finally {
+      if (operation.current === controller) {
+        operation.current = null
+        setPending('')
+      }
+    }
+  }, [])
+  return { pending, error, setError, run, cancel }
 }

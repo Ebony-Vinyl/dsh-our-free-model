@@ -4,13 +4,16 @@ import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { loadChromium } from './lib/playwright.mjs'
+import { loadChromium, loadPlaywright } from './lib/playwright.mjs'
 
-const chromium = loadChromium()
+const edge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+const executablePath = process.env.OFM_BROWSER_EXECUTABLE || (fs.existsSync(edge) ? edge : undefined)
+const chromium = executablePath ? loadPlaywright()?.chromium : loadChromium()
 const require = createRequire(new URL('../packages/standalone/package.json', import.meta.url))
 let esbuild
 try { esbuild = require('esbuild') } catch {}
 if (!chromium || !esbuild) {
+  if (process.env.OFM_PLAYWRIGHT_MODULE || process.env.OFM_BROWSER_EXECUTABLE) throw new Error('Configured client browser dependencies are unavailable')
   test('client async/locale browser regressions', { skip: 'requires Playwright Chromium and standalone esbuild/React dependencies' }, () => {})
 } else {
   const react = await esbuild.build({
@@ -26,9 +29,14 @@ if (!chromium || !esbuild) {
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><div id="root"></div>
 <script src="/react.js"></script><script>
 const React = window.fixtureReact, h = React.createElement;
-window.fixture = { mounted: true, writesAfterUnmount: 0, pending: [], intervals: new Set(), listeners: new Set(), comboWrites: [], comboMode: 'ok', policyWrites: [] };
+window.fixture = { mounted: true, writesAfterUnmount: 0, pending: [], intervals: new Map(), channelReads: [],
+  listeners: new Set(), comboWrites: [], comboMode: 'ok', policyWrites: [] };
 const setIntervalOriginal = window.setInterval, clearIntervalOriginal = window.clearInterval;
-window.setInterval = (...args) => { const id = setIntervalOriginal(...args); fixture.intervals.add(id); return id; };
+window.setInterval = (callback, delay, ...args) => {
+  const id = setIntervalOriginal(callback, delay, ...args);
+  fixture.intervals.set(id, () => callback(...args));
+  return id;
+};
 window.clearInterval = id => { fixture.intervals.delete(id); clearIntervalOriginal(id); };
 const add = window.addEventListener, remove = window.removeEventListener;
 window.addEventListener = function(type, fn, ...args) { if (type === 'message') fixture.listeners.add(fn); return add.call(this, type, fn, ...args); };
@@ -82,24 +90,33 @@ function BulkVisibility({ t }) {
     },
   });
 }
+const readChannel = async (method, { provider }) => {
+  fixture.channelReads.push({ method, provider });
+  return { accounts: [] };
+};
 function App() {
   const [language, setLanguage] = React.useState('en');
+  const [showChannels, setShowChannels] = React.useState(true);
+  const [channelConnected, setChannelConnected] = React.useState(false);
   fixture.language = setLanguage;
+  fixture.showChannels = setShowChannels;
+  fixture.channelConnected = setChannelConnected;
   const t = Object.assign(key => DICT[language][key], { locale: language });
   return h('main', { className: 'ofm_root' },
     mode === 'async' ? h(AsyncView) : mode === 'workspace' ? h(ModelWorkspace, { t, summary })
       : mode === 'routing' ? h(RoutingPage, { t })
       : mode === 'bulk' ? h(BulkVisibility, { t })
       : h(React.Fragment, null,
-        h('section', { id: 'channels' }, CHANNEL_PROVIDERS.map(channel => h(ChannelCard, { key: channel.id, channel, t, compact: true, rpc: null }))),
+        showChannels ? h('section', { id: 'channels' }, CHANNEL_PROVIDERS.map(channel => h(ChannelCard, {
+          key: channel.id, channel, t, compact: true, rpc: channelConnected && channel.id === 'qoder' ? readChannel : null,
+        }))) : null,
         h('section', { id: 'draft' }, h(ChainEditor, { t, chain, models, onSave() {}, onCancel() {} }))));
 }
 const root = fixtureCreateRoot(document.getElementById('root'));
 fixture.unmount = () => { root.unmount(); fixture.mounted = false; };
 root.render(h(App));
 </script></body></html>`
-  const browser = await chromium.launch({ headless: true,
-    ...(process.env.OFM_BROWSER_EXECUTABLE ? { executablePath: process.env.OFM_BROWSER_EXECUTABLE } : {}) })
+  const browser = await chromium.launch({ headless: true, executablePath })
   const open = async (check, mode, deferStart = false) => {
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } })
     check.after(() => page.close())
@@ -116,7 +133,7 @@ root.render(h(App));
         if (url.pathname === '/react.js') return route.fulfill({ contentType: 'text/javascript', body: react.outputFiles[0].text })
         if (url.pathname === '/client.js') return route.fulfill({ contentType: 'text/javascript', body: client })
         if (url.pathname === '/favicon.ico') return route.fulfill({ status: 204 })
-        if (mode === 'workspace' && url.pathname === '/api/our-free-model/engine/start') {
+        if (mode === 'workspace' && url.pathname === '/api/our-free-model/engine/optional') {
           requests.push(url.pathname)
           startRequested(route)
           if (!deferStart) return failStart(route)
@@ -178,16 +195,41 @@ root.render(h(App));
       await test(`rendered workspace errors translate and release listeners (switch while pending: ${switchWhilePending})`, { timeout: 30000 }, async check => {
         const { page, settle, verify, requests, failStart } = await open(check, 'workspace', switchWhilePending)
         if (switchWhilePending) {
-          await page.getByRole('status').waitFor()
+          await page.locator('.ofm_optionalbody > [role=status]').waitFor()
           await page.evaluate(() => fixture.language('zh')); await settle()
           await failStart()
         }
-        await page.getByRole('alert').waitFor()
-        assert.ok((await page.getByRole('alert').innerText()).includes(switchWhilePending ? '工作台启动失败' : 'Workspace could not start'))
+        const workspace = page.locator('.ofm_optionalmanage')
+        const notice = workspace.locator('.ofm_notice')
+        const workspaceError = notice.getByRole('alert')
+        const diagnostics = workspace.locator('details.ofm_optionaldiag')
+        const diagnostic = diagnostics.locator('code')
+        const raw = 'Synthetic raw diagnostic 原因 <detail>'
+        const verifyLocale = async language => {
+          const copy = await page.evaluate(language => {
+            const dictionary = plugin.__test.DICT[language]
+            return {
+              title: dictionary['engine.readFailed'], hint: dictionary['engine.readFailedHint'],
+              retry: dictionary.retry, diagnostics: dictionary['atlas.diagnostics'],
+            }
+          }, language)
+          await workspaceError.getByText(copy.title, { exact: true }).waitFor()
+          await workspaceError.getByText(copy.hint, { exact: true }).waitFor()
+          assert.equal((await workspaceError.innerText()).includes(raw), false)
+          assert.equal(await notice.getByRole('button', { name: copy.retry, exact: true }).isVisible(), true)
+          const disclosure = diagnostics.locator('summary')
+          assert.equal(await disclosure.innerText(), copy.diagnostics)
+          assert.equal(await diagnostic.isVisible(), false)
+          await disclosure.click()
+          await diagnostic.waitFor()
+          assert.equal(await diagnostic.innerText(), raw)
+          await disclosure.click()
+          await diagnostic.waitFor({ state: 'hidden' })
+        }
+        await verifyLocale(switchWhilePending ? 'zh' : 'en')
         for (const language of ['zh', 'en']) {
           await page.evaluate(value => fixture.language(value), language); await settle()
-          assert.ok((await page.getByRole('alert').innerText()).includes(language === 'zh' ? '工作台启动失败' : 'Workspace could not start'))
-          assert.ok((await page.getByRole('alert').innerText()).includes('Synthetic raw diagnostic 原因 <detail>'))
+          await verifyLocale(language)
         }
         assert.equal(requests.length, 1)
         assert.equal(await page.evaluate(() => fixture.listeners.size), 1)
@@ -196,9 +238,22 @@ root.render(h(App));
         await verify()
       })
     }
-    await test('rendered channel translations preserve descriptors, preferences and an unsaved editor', { timeout: 30000 }, async check => {
+    await test('rendered channels preserve translations, drafts and connected balance polling', { timeout: 30000 }, async check => {
       const { page, settle, verify } = await open(check, 'channels')
-      await page.locator('#channels [data-channel]').first().waitFor()
+      const cards = page.locator('#channels [data-channel]')
+      const polling = () => page.evaluate(() => ({ timers: fixture.intervals.size, reads: fixture.channelReads.length }))
+      // Run one interval tick without waiting for the 90-second poll delay.
+      const tick = () => page.evaluate(() => fixture.intervals.forEach(run => run()))
+      await cards.first().waitFor()
+      await settle()
+      assert.deepEqual(await polling(), { timers: 0, reads: 0 }, 'disconnected cards never start a balance poll')
+      await page.evaluate(() => fixture.channelConnected(true)); await settle()
+      assert.deepEqual(await polling(), { timers: 1, reads: 1 }, 'the connected card starts one poll and one initial read')
+      // The compact card leaves its translated source and provenance in the
+      // disclosure. Keep it open through the locale changes.
+      for (const summary of await page.locator('#channels .ofm_channelinfo > summary').all()) {
+        await summary.click()
+      }
       const draft = page.locator('#draft input').first()
       await draft.fill('Unsaved user text 用户内容')
       for (const language of ['en', 'zh', 'en']) {
@@ -207,22 +262,43 @@ root.render(h(App));
         const channels = await page.locator('#channels').innerText()
         for (const label of language === 'en' ? ['Youdao', 'Alibaba', 'ByteDance', 'iFlytek', 'SenseTime', 'Zhipu', 'Qoder China']
           : ['有道', '阿里系', '字节', '讯飞', '商汤', '智谱', 'Qoder 中国版']) assert.ok(channels.includes(label), label)
-        assert.equal(await page.locator('#channels [data-channel]').count(), 10)
+        assert.equal(await cards.count(), 10)
       }
       assert.equal(await page.evaluate(() => JSON.stringify(plugin.__test.CHANNEL_PROVIDERS)), await page.evaluate(() => fixture.recordsBefore))
-      assert.ok(await page.evaluate(() => fixture.intervals.size > 0))
-      await page.evaluate(() => fixture.unmount())
-      assert.equal(await page.evaluate(() => fixture.intervals.size), 0)
+      assert.deepEqual(await polling(), { timers: 1, reads: 1 }, 'locale changes neither duplicate the timer nor refetch')
+      await tick(); await settle()
+      assert.deepEqual(await polling(), { timers: 1, reads: 2 }, 'one connected poll issues one balance read')
+
+      await page.evaluate(() => fixture.showChannels(false))
+      await cards.first().waitFor({ state: 'detached' })
+      await settle()
+      await tick(); await settle()
+      assert.deepEqual(await polling(), { timers: 0, reads: 2 }, 'leaving channels clears polling and stops requests')
+
+      await page.evaluate(() => fixture.showChannels(true))
+      await cards.first().waitFor()
+      await settle()
+      assert.deepEqual(await polling(), { timers: 1, reads: 3 }, 'returning starts exactly one poll and one read')
+      await page.evaluate(() => fixture.unmount()); await settle()
+      await tick(); await settle()
+      assert.deepEqual(await polling(), { timers: 0, reads: 3 }, 'unmount clears polling and stops requests')
+      assert.deepEqual(await page.evaluate(() => fixture.channelReads), Array.from({ length: 3 }, () => ({
+        method: 'credits.balances', provider: 'qoder',
+      })))
       await verify()
     })
     await test('rendered combo JSON export and import stay scoped, validated and replace-only', { timeout: 30000 }, async check => {
       const { page, settle, verify, requests, downloads } = await open(check, 'routing')
       await page.getByText('Existing', { exact: true }).waitFor()
-      assert.match(await page.locator('main').innerText(), /contains only chain definitions/)
+      const files = page.locator('details.ofm_catalogpool')
+      const exportButton = files.getByRole('button', { name: 'Export JSON', exact: true })
+      assert.equal(await exportButton.isVisible(), false)
+      await files.getByText('Import and export', { exact: true }).click()
+      assert.match(await files.innerText(), /contains only chain definitions/)
       assert.equal(requests.filter(path => path.endsWith('/combos')).length, 1)
 
       const downloadPromise = page.waitForEvent('download')
-      await page.getByRole('button', { name: 'Export JSON' }).click()
+      await exportButton.click()
       const download = await downloadPromise
       assert.match(download.suggestedFilename(), /^ofm-combos-\d{4}-\d{2}-\d{2}\.json$/)
       const exported = JSON.parse(fs.readFileSync(await download.path(), 'utf8'))
@@ -233,9 +309,10 @@ root.render(h(App));
       assert.equal(downloads.length, 1)
 
       const chooser = page.locator('input[type=file]')
+      const formError = page.locator('#root').getByRole('alert')
       await chooser.setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{"secret":"do-not-use","combos":"wrong"}') })
-      await page.getByRole('alert').waitFor()
-      assert.match(await page.getByRole('alert').innerText(), /does not match the required shape/)
+      await formError.waitFor()
+      assert.match(await formError.innerText(), /does not match the required shape/)
       assert.equal(await page.evaluate(() => fixture.comboWrites.length), 0)
 
       page.once('dialog', dialog => dialog.dismiss())
@@ -255,7 +332,7 @@ root.render(h(App));
         format: 'ofm-combos/v1', secret: 'must-not-be-sent',
         combos: [{ name: 'Imported', models: ['model-a'], strategy: 'round-robin', stickyLimit: 2, enabled: true }],
       })) })
-      await page.getByText(/Imported 1 chain/).waitFor()
+      await page.locator('.ofm_toastbody').getByText(/Imported 1 chain/).waitFor()
       assert.deepEqual(await page.evaluate(() => fixture.comboWrites[0]), {
         combos: [{ name: 'Imported', models: ['model-a'], strategy: 'round-robin', stickyLimit: 2, enabled: true }],
       })
@@ -266,16 +343,20 @@ root.render(h(App));
       await chooser.setInputFiles({ name: 'server-failure.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
         format: 'ofm-combos/v1', combos: [{ name: 'Rejected', models: ['model-a'], strategy: 'fallback' }],
       })) })
-      await page.getByRole('alert').waitFor()
-      assert.match(await page.getByRole('alert').innerText(), /Synthetic import refusal/)
+      await formError.waitFor()
+      assert.match(await formError.innerText(), /Synthetic import refusal/)
       assert.equal(await page.evaluate(() => fixture.comboWrites.length), 2)
       await verify()
     })
     await test('rendered bulk visibility supports lane actions and an explicit allowlist', { timeout: 30000 }, async check => {
       const { page, settle, verify } = await open(check, 'bulk')
       await page.getByText('Free fixture', { exact: true }).waitFor()
-      const freeLane = page.locator('.ofm_lane').filter({ hasText: 'Anonymous free' })
-      await freeLane.getByRole('button', { name: 'Hide this lane' }).click()
+      const policy = page.locator('details.ofm_catalogpool')
+      const freeLane = policy.locator('.ofm_lane').filter({ hasText: 'Anonymous free' })
+      const hideLane = freeLane.getByRole('button', { name: 'Hide this lane', exact: true })
+      assert.equal(await hideLane.isVisible(), false)
+      await policy.locator('summary').getByText('Bulk visibility', { exact: true }).click()
+      await hideLane.click()
       await page.waitForFunction(() => fixture.policyWrites.length === 1)
       assert.deepEqual(await page.evaluate(() => fixture.policyWrites[0]), {
         visibilityPolicy: { mode: 'blocklist', hiddenLanes: ['free'], visibleIds: [] },
@@ -286,7 +367,7 @@ root.render(h(App));
         assert.match(dialog.message(), /Show only the 1 models in “Chains”/)
         dialog.accept()
       })
-      const comboLane = page.locator('.ofm_lane').filter({ hasText: 'Chains' })
+      const comboLane = policy.locator('.ofm_lane').filter({ hasText: 'Chains' })
       await comboLane.getByRole('button', { name: 'Only this lane' }).click()
       await page.waitForFunction(() => fixture.policyWrites.length === 2)
       assert.deepEqual(await page.evaluate(() => fixture.policyWrites[1]), {

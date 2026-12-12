@@ -1,14 +1,36 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { providers } from 'ofm-provider-list'
 import { Activity, ArrowRight, ArrowUpRight, Boxes, Check, CircleCheck, Copy, Handshake, Layers3, Network, RefreshCw, Terminal, Zap } from 'lucide-react'
 import { Badge, Button, Card } from './ui'
 import { t, numLocale } from '../i18n.mjs'
+import { formatNumber, formatCompact } from '../format.mjs'
 import '../usage.css'
-import { useCountUp, useReveal, useSpotlight, useTilt } from '../motion/hooks'
+import { useAnimatedNumber, useHoverIntent, useReveal, useSpotlight, useTilt } from '../motion/hooks'
 import type { Host, Snapshot } from '../types'
 
-const number = (value: number) => new Intl.NumberFormat(numLocale()).format(value)
-const compact = (value: number) => value >= 1e6 ? `${(value / 1e6).toFixed(1)}M` : value >= 1e3 ? `${(value / 1e3).toFixed(1)}K` : number(value)
+const number = (value: number) => formatNumber(value, numLocale())
+const compact = (value: number) => formatCompact(value, numLocale(), { trimTrailingZero: false })
+const emptyTrend: number[] = []
+
+export const AnimatedNumber = memo(function AnimatedNumber({ value, format = number, active = true }: {
+  value: number; format?(value: number): string; active?: boolean
+}) {
+  const display = useCallback((next: number) => format(Math.round(next)), [format])
+  const ref = useAnimatedNumber<HTMLSpanElement>(value, { format: display, duration: 700, enabled: active })
+  const formatted = format(value)
+  return <span className="animated-number" ref={ref} aria-label={formatted} />
+})
+
+function useCardMotion() {
+  const tilt = useTilt<HTMLDivElement>(3, 2)
+  const spotlight = useSpotlight<HTMLDivElement>()
+  const intent = useHoverIntent<HTMLDivElement>({ delay: 100 })
+  return useCallback((node: HTMLDivElement | null) => {
+    tilt.current = node
+    spotlight.current = node
+    intent.current = node
+  }, [tilt, spotlight, intent])
+}
 
 /** 把一串数字压成一条通栏趋势带（viewBox 宽 100 高 26，preserveAspectRatio=none 拉伸）。 */
 function sparkGeometry(values: number[]): { line: string; area: string } | undefined {
@@ -25,26 +47,20 @@ function sparkGeometry(values: number[]): { line: string; area: string } | undef
   }
 }
 
-/** 单张 KPI 卡：数字滚动 + 迷你趋势线 + 聚光灯。 */
-function MetricCard({ name, value, detail, icon: Icon, trend }: {
-  name: string; value: string; detail: string
+const MetricCard = memo(function MetricCard({ name, value, detail, icon: Icon, trend, format = number }: {
+  name: string; value: number; detail: string; format?(value: number): string
   icon: typeof Boxes; trend: number[]
 }) {
-  const tilt = useTilt<HTMLDivElement>(4, 3)
-  const spot = useSpotlight<HTMLDivElement>()
-  const attach = (node: HTMLDivElement | null) => {
-    tilt.current = node
-    spot.current = node
-  }
+  const ref = useCardMotion()
   const spark = sparkGeometry(trend)
-  return <Card className="ov-metric m-tilt m-spot" ref={attach}>
+  return <Card className="ov-metric ov-intent-card m-tilt m-spot" ref={ref}>
     <div><span>{name}</span><div className="ov-metric-icon"><Icon size={15} /></div></div>
-    <strong>{value}</strong><p>{detail}</p>
+    <strong><AnimatedNumber value={value} format={format} /></strong><p>{detail}</p>
     {spark ? <svg className="ov-spark" viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true">
       <polygon points={spark.area} /><polyline points={spark.line} />
     </svg> : null}
   </Card>
-}
+})
 
 export function Overview({ summary, stats, host }: Snapshot & { host: Host }) {
   const [refreshing, setRefreshing] = useState(false)
@@ -54,17 +70,14 @@ export function Overview({ summary, stats, host }: Snapshot & { host: Host }) {
 
   const routable = summary.catalog.filter(model => model.routable).length
   const totalTokens = stats.grand.input + stats.grand.output
-  const turns = useCountUp(stats.turns)
-  const recovered = useCountUp(stats.recoveredTurns)
-  const tokens = useCountUp(totalTokens)
-  const models = useCountUp(routable)
-
-  const today = new Date()
-  const days = Array.from({ length: 7 }, (_, index) => {
+  const todayId = new Date().toDateString()
+  const days = useMemo(() => Array.from({ length: 7 }, (_, index) => {
+    const today = new Date(todayId)
     const at = new Date(today); at.setDate(at.getDate() - 6 + index)
     const id = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`
     return { id, value: stats.days.find(row => row.day === id)?.total ?? 0 }
-  })
+  }), [stats.days, todayId])
+  const dailyTrend = useMemo(() => days.map(day => day.value), [days])
   const total = days.reduce((sum, row) => sum + row.value, 0)
   const max = Math.max(1, ...days.map(row => row.value))
   const failures = [...stats.samples].reverse().filter(row => row.ok === false).slice(0, 4)
@@ -72,10 +85,10 @@ export function Overview({ summary, stats, host }: Snapshot & { host: Host }) {
   // 趋势带只给真正有逐日数据的两张卡（用户回合、累计 Token）。
   // 可接入模型与已恢复回合没有逐日历史——宁可不画，也不编造一条假曲线。
   const metricRows = [
-    { name: t('ov.metricModels'), value: number(Math.round(models)), icon: Boxes, detail: t('ov.metricModelsDetail'), trend: [] },
-    { name: t('ov.metricTurns'), value: number(Math.round(turns)), icon: Layers3, detail: t.format('ov.metricRequests', { n: number(stats.requests) }), trend: days.map(day => day.value) },
-    { name: t('ov.metricTokens'), value: compact(Math.round(tokens)), icon: Zap, detail: t.format('ov.metricTokensDetail', { input: compact(stats.grand.input), output: compact(stats.grand.output) }), trend: days.map(day => day.value) },
-    { name: t('ov.metricRecovered'), value: number(Math.round(recovered)), icon: Activity, detail: t.format('ov.metricRecoveredDetail', { n: number(stats.failedTurns) }), trend: [] },
+    { name: t('ov.metricModels'), value: routable, icon: Boxes, detail: t('ov.metricModelsDetail'), trend: emptyTrend },
+    { name: t('ov.metricTurns'), value: stats.turns, icon: Layers3, detail: t.format('ov.metricRequests', { n: number(stats.requests) }), trend: dailyTrend },
+    { name: t('ov.metricTokens'), value: totalTokens, format: compact, icon: Zap, detail: t.format('ov.metricTokensDetail', { input: compact(stats.grand.input), output: compact(stats.grand.output) }), trend: dailyTrend },
+    { name: t('ov.metricRecovered'), value: stats.recoveredTurns, icon: Activity, detail: t.format('ov.metricRecoveredDetail', { n: number(stats.failedTurns) }), trend: emptyTrend },
   ]
 
   const sources = [
@@ -85,12 +98,7 @@ export function Overview({ summary, stats, host }: Snapshot & { host: Host }) {
   ]
 
   const reveal = useReveal<HTMLDivElement>(sources.length)
-  const quickTilt = useTilt<HTMLDivElement>(3, 2)
-  const quickSpot = useSpotlight<HTMLDivElement>()
-  const attachQuick = (node: HTMLDivElement | null) => {
-    quickTilt.current = node
-    quickSpot.current = node
-  }
+  const quickRef = useCardMotion()
 
   const copyEndpoint = () => {
     void host.copy(`${summary.baseUrl}/v1`).then(() => {
@@ -112,18 +120,20 @@ export function Overview({ summary, stats, host }: Snapshot & { host: Host }) {
       <Card className="ov-chart-panel">
         <div className="card-heading"><div><h2>{t('ov.chartTitle')}</h2><p>{t('ov.chartSub')}</p></div><Badge>{t('ov.chartBadge')}</Badge></div>
         <div className="ov-chart-total">{compact(total)} <span>Token</span></div>
-        <div className="ov-chart" role="img" aria-label={t.format('ov.chartAria', { days: days.map(day => `${day.id} ${day.value}`).join('；') })}>
+        <div className="ov-chart" role="group" aria-label={t.format('ov.chartAria', { days: days.map(day => `${day.id} ${day.value}`).join('；') })}>
           <div className="chart-grid-lines"><span /><span /><span /><span /></div>
-          {days.map(day => <div className="ov-chart-col" key={day.id} title={t.format('ov.dayTitle', { day: day.id, tokens: number(day.value) })}>
-            <div className={`ov-chart-bar ${day.value === 0 ? 'zero' : ''}`} style={{ height: `${Math.max(2, day.value / max * 80)}%` }} />
+          {days.map(day => <div className="ov-chart-col" key={day.id} tabIndex={0} aria-label={t.format('ov.dayTitle', { day: day.id, tokens: number(day.value) })}>
+            <div className={`ov-chart-bar ${day.value === 0 ? 'zero' : ''}`} style={{ transform: `scaleY(${Math.max(0.02, day.value / max * 0.8)})` }} />
             <span>{day.id.slice(5).replace('-', '/')}</span>
+            <small className="chart-tooltip" aria-hidden="true">{number(day.value)} Token</small>
           </div>)}
-          {total === 0 && <div className="ov-chart-empty"><Activity size={20} /><span>{t('ov.chartEmpty')}</span><small>{t('ov.chartEmptyHint')}</small></div>}
+          {total === 0 && <div className="ov-chart-empty"><Activity size={20} /><span>{t('ov.chartEmpty')}</span><small>{t('ov.chartEmptyHint')}</small>
+            <button onClick={() => host.navigate('connection')}>{t('ov.viewConfig')} <ArrowRight size={13} /></button></div>}
         </div>
         <div className="card-foot"><span>{t('ov.chartFoot')}</span><button onClick={() => host.navigate('usage')}>{t('ov.viewAllUsage')} <ArrowRight size={13} /></button></div>
       </Card>
 
-      <Card className="ov-quick m-tilt m-spot" ref={attachQuick}>
+      <Card className="ov-quick ov-intent-card m-tilt m-spot" ref={quickRef}>
         <div className="ov-quick-icon"><Terminal size={18} /></div>
         <h2>{t('nav.connection')}</h2><p>{t('ov.quickSub')}</p>
         <label>API BASE URL</label>

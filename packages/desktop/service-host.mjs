@@ -47,8 +47,14 @@ try {
     if (args[i] === '--no-refresh') options.refresh = false
     else if (args[i] === '--data-dir' && args[i + 1]) options.dataDir = args[++i]
     else if (args[i] === '--port' && /^\d+$/.test(args[i + 1] ?? '')) options.port = Number(args[++i])
+    else if (args[i] === '--native-candidate' && args[i + 1]) options.nativeCandidate = args[++i]
     else throw new Error('桌面服务启动参数无效')
   }
+  // A desktop launch has no user-visible switch for this, and its market is
+  // expected to install native packages. The Rust shell already stamps
+  // OFM_DESKTOP_VERSION on this process, so tests and manual host runs that do
+  // not set it keep the previous behavior.
+  if (options.nativeCandidate === undefined && process.env.OFM_DESKTOP_VERSION) options.nativeCandidate = 'auto'
   service = await startStandalone(options)
   if (parentGone) await stop()
   else process.stdout.write(JSON.stringify({

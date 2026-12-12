@@ -3,9 +3,10 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import { createRequire } from 'node:module'
 import { buildModelVisibility, hiddenIdsFor, isModelHiddenByAllowlist, isModelHiddenByLane } from '../src/store.js'
-import { filterModels } from '../packages/standalone/frontend/models-data.mjs'
+import { filterModels, testModelIdFor } from '../packages/standalone/frontend/models-data.mjs'
 import { visibilityCopy } from '../packages/standalone/frontend/visibility-data.mjs'
 import { t as translate, numLocale, providerText } from '../packages/standalone/frontend/i18n.mjs'
+import { formatNumber, formatCompact } from '../packages/standalone/frontend/format.mjs'
 
 const require = createRequire(new URL('../packages/standalone/package.json', import.meta.url))
 const { transformSync } = require('esbuild')
@@ -26,8 +27,11 @@ const react = {
   },
   useRef(value) { const index = cursor++; return cells[index] ??= { current: value } },
   useEffect() {},
+  useLayoutEffect() {},
   useMemo(callback) { return callback() },
   useCallback(callback) { return callback },
+  useDeferredValue(value) { return value },
+  startTransition(callback) { callback() },
 }
 const component = name => props => react.createElement(name, props)
 let writes = []
@@ -66,7 +70,10 @@ const host = {
     recalculate(summary.settings)
     return summary.settings
   },
-  async refresh() {},
+  async refresh() {
+    summary.catalog = summary.catalog.map(model => ({ ...model }))
+    recalculate(summary.settings)
+  },
   error(error) { throw error },
 }
 const context = {
@@ -75,12 +82,21 @@ const context = {
   Fragment: react.Fragment,
   providers: [],
   filterModels,
+  testModelIdFor,
   visibilityCopy,
   t: translate,
   numLocale,
+  formatNumber,
+  formatCompact,
   providerText,
   document: { documentElement: { lang: 'en' } },
-  window: { confirm: () => true },
+  URL,
+  window: {
+    confirm: () => true,
+    location: { href: 'http://localhost/' },
+    history: { replaceState() {}, pushState() {} },
+    addEventListener() {}, removeEventListener() {},
+  },
   defaultRangeExtractor: () => [],
   useVirtualizer: ({ count }) => ({
     getTotalSize: () => count * 112,
@@ -118,6 +134,7 @@ assert.deepEqual(writes.pop(), {
 summary.settings.hideFreeModels = false
 summary.settings.visibilityPolicy = { mode: 'blocklist', hiddenLanes: [], visibleIds: [] }
 recalculate(summary.settings)
+cells.length = 0
 tree = render()
 byTitle(tree, 'Hide Kilo').props.onClick()
 await settle()
@@ -134,6 +151,7 @@ assert.deepEqual(writes.pop(), {
 
 summary.settings.visibilityPolicy = { mode: 'blocklist', hiddenLanes: ['kilo'], visibleIds: [] }
 recalculate(summary.settings)
+cells.length = 0
 tree = render()
 byTitle(tree, 'Only Combos').props.onClick()
 await settle()
@@ -151,6 +169,7 @@ assert.deepEqual(writes.pop(), {
 summary.settings.visibilityPolicy = { mode: 'allowlist', hiddenLanes: [], visibleIds: ['free'] }
 summary.settings.hiddenModelIds = ['free']
 recalculate(summary.settings)
+cells.length = 0
 tree = render()
 assert.equal(byTitle(tree, visibilityCopy('en').selectedBlocked).props.title, visibilityCopy('en').selectedBlocked,
   'a selected exact-id row remains visibly blocked by the stronger hidden rule')
@@ -160,6 +179,7 @@ summary.settings.hideEacModels = true
 summary.settings.hiddenModelIds = []
 summary.settings.visibilityPolicy = { mode: 'blocklist', hiddenLanes: [], visibleIds: [] }
 recalculate(summary.settings)
+cells.length = 0
 tree = render()
 const reset = byTitle(tree, visibilityCopy('en').resetHelp)
 assert.equal(reset.props.disabled, false, 'legacy group rules remain directly recoverable after the settings controls were consolidated')
@@ -174,6 +194,7 @@ assert.deepEqual(writes.pop(), {
 summary.settings.visibilityPolicy = { mode: 'allowlist', hiddenLanes: [], visibleIds: Array.from({ length: 1000 }, (_, index) => `selected:${index}`) }
 summary.catalog = [{ id: 'extra:selected', name: 'Extra selected', channel: 'combo', visibilityLane: 'combo', routable: false, availability: 'available', hiddenByAllowlist: true }]
 recalculate(summary.settings)
+cells.length = 0
 tree = render()
 const writesBeforePerModelOversize = writes.length
 const extraSelected = nodes(tree).find(node => node.props['data-model-id'] === 'extra:selected')

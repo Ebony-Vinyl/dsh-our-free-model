@@ -75,9 +75,10 @@ export const TRAE_LOGIN_TIMEOUT_MS = 10 * 60 * 1000
  *
  * - `machine_id`：32 位 hex 字符串（设备指纹），登录时生成，**不可每次重新生成**。
  *   上传端按 `machine_id` 标识设备，换机器需要重新登录。
- * - `device_id`：16 位纯数字（签到设备号），登录时生成。同一天内两个账号
+ * - `device_id`：32 位 hex，登录时生成（{@link generateDeviceId}）。同一天内两个账号
  *   共用同一 device_id 会让签到互斥（第二个账号报已签到）。
- *   因此每个账号必须有自己的 device_id。
+ *   因此每个账号必须有自己的 device_id。对话与签到请求头实际发送的是按 uid
+ *   派生的 15 位数字（{@link traeChatDeviceId}、`traeCheckinHeaders`）。
  * - `refresh_token`：ExchangeToken 每次返回会轮换，续期后必须回写。
  */
 export interface TraeCredential {
@@ -217,13 +218,41 @@ export function traeSOLOHeaders(
     'X-Device-Brand': product.deviceBrand,
     'Request-Traffic-Type': 'prod',
   }
-  if (credential.machine_id.length > 0) {
-    headers['X-Machine-Id'] = deriveRotatingMachineId(credential.machine_id, machineIdGeneration)
-  }
-  if (credential.device_id.length > 0) {
-    headers['X-Device-Id'] = credential.device_id
-  }
+  headers['X-Machine-Id'] = deriveRotatingMachineId(traeChatMachineId(credential), machineIdGeneration)
+  headers['X-Device-Id'] = traeChatDeviceId(credential)
   return headers
+}
+
+/** TRAE 对话端点使用的设备号形态：15 位纯数字。 */
+const TRAE_CHAT_DEVICE_ID_PATTERN = /^\d{15}$/
+
+/**
+ * 对话与模型列表请求使用的 `X-Device-Id`。
+ *
+ * 登录时生成的 `device_id` 是 32 位 hex（{@link generateDeviceId}）。TRAE 对话端点
+ * 拒收这种形态，返回 HTTP 200 + SSE `code 4011`（文案是限流，实际与额度无关，
+ * issue #1169）。这里改用与签到相同的 uid 派生 15 位数字（{@link deriveDeviceId15}），
+ * 每个账号一个稳定设备号，签到与对话共用同一身份。已是合法形态的值原样保留；
+ * 缺 uid 时使用已持久化的设备身份派生，不修改登录或签到凭据。
+ */
+export function traeChatDeviceId(credential: TraeCredential): string {
+  const raw = typeof credential.device_id === 'string' ? credential.device_id.trim() : ''
+  if (TRAE_CHAT_DEVICE_ID_PATTERN.test(raw)) return raw
+  return deriveDeviceId15(traeChatIdentitySeed(credential))
+}
+
+export function traeChatMachineId(credential: TraeCredential): string {
+  const raw = typeof credential.machine_id === 'string' ? credential.machine_id.trim().toLowerCase() : ''
+  if (/^[0-9a-f]{64}$/.test(raw)) return raw
+  return createHash('sha256').update(`trae-chat-machine:${traeChatIdentitySeed(credential)}`, 'utf8').digest('hex')
+}
+
+function traeChatIdentitySeed(credential: TraeCredential): string {
+  const uid = typeof credential.uid === 'string' ? credential.uid.trim() : ''
+  if (uid.length > 0) return uid
+  const machineId = typeof credential.machine_id === 'string' ? credential.machine_id.trim() : ''
+  const deviceId = typeof credential.device_id === 'string' ? credential.device_id.trim() : ''
+  return JSON.stringify([machineId, deviceId])
 }
 
 /**
@@ -631,6 +660,8 @@ export function applyTraeRefresh(
 
 /** TRAE 远端模型条目。 */
 export interface TraeRemoteModel {
+  accessIdentities?: readonly number[]
+  requiredPlan?: 'pro-plus'
   id: string
   name: string
   /**
@@ -1028,6 +1059,32 @@ export function readActivityDiscount(
   return endsAtSec === undefined ? { originalRate: before } : { originalRate: before, endsAtSec }
 }
 
+export const TRAE_FREE_IDENTITY = 0
+
+export function readAccessIdentities(entry: Record<string, unknown>): readonly number[] | undefined {
+  const raw = entry.display_contact_config ?? entry.DisplayContactConfig
+  if (typeof raw !== 'string' || raw.length === 0) return undefined
+  const config = parseJsonObject(raw)
+  const access = config?.access ?? config?.Access
+  if (typeof access !== 'object' || access === null) return undefined
+  const accessRecord = access as Record<string, unknown>
+  if (readBooleanField(accessRecord, 'enable') === false) return undefined
+  const data = accessRecord.data ?? accessRecord.Data
+  if (typeof data !== 'object' || data === null) return undefined
+  const identities = (data as Record<string, unknown>).identity_list
+    ?? (data as Record<string, unknown>).IdentityList
+  if (!Array.isArray(identities)) return undefined
+  const values = identities.filter((value): value is number => typeof value === 'number' && Number.isSafeInteger(value))
+  return values.length > 0 ? values : undefined
+}
+
+export function isTraePlanRestricted(model: Pick<TraeRemoteModel, 'accessIdentities' | 'requiredPlan'> | undefined): boolean {
+  if (model?.accessIdentities !== undefined && model.accessIdentities.length > 0) {
+    return !model.accessIdentities.includes(TRAE_FREE_IDENTITY)
+  }
+  return model?.requiredPlan === 'pro-plus'
+}
+
 /** 宽松解析 JSON 对象字符串；非对象（数组/标量/非法 JSON）返回 undefined。 */
 function parseJsonObject(raw: string): Record<string, unknown> | undefined {
   try {
@@ -1086,6 +1143,9 @@ function parseTraeConfigEntry(
   // 计费：`display_contact_config` 里的倍率与活动折扣（两次 JSON.parse）。
   const creditsRate = readConsumptionRate(entry)
   const discount = readActivityDiscount(entry)
+  const accessIdentities = readAccessIdentities(entry)
+  const requiredPlan = /^(?:qwen[-_ ]?4[-_ ]?max)$/i.test(id) || /^qwen[-_ ]?4[-_ ]?max(?: \(Pro\+\))?$/i.test(name)
+    ? 'pro-plus' as const : undefined
   return {
     id,
     name,
@@ -1105,6 +1165,8 @@ function parseTraeConfigEntry(
     ...creditsRate === undefined ? {} : { creditsRate },
     ...discount === undefined ? {} : { originalCreditsRate: discount.originalRate },
     ...discount?.endsAtSec === undefined ? {} : { discountEndsAtSec: discount.endsAtSec },
+    ...accessIdentities === undefined ? {} : { accessIdentities },
+    ...requiredPlan === undefined ? {} : { requiredPlan },
   }
 }
 
@@ -1339,7 +1401,7 @@ export function deriveCheckinDeviceId(baseDeviceId: string, generation: number):
 }
 
 /**
- * 由「基础 machine_id + 代次」派生一个轮换用的机器指纹（hex32）。
+ * 由「对话机器码 + 代次」派生一个轮换用的机器指纹（hex64）。
  *
  * ## ⚠️ 默认关闭，这是**降风控**与**身份稳定**之间的权衡开关
  *
@@ -1353,7 +1415,7 @@ export function deriveCheckinDeviceId(baseDeviceId: string, generation: number):
  * **默认关闭**，仅在显式设 `DSH_TRAE_ROTATE_MACHINE_ID=1` 时启用 ——
  * 若出现集中的 401/风控，这就是第一个可以尝试的开关。
  *
- * 同样截断到 32 位 hex（与 `machine_id` 的 hex32 格式一致）。
+ * 对话机器码保留完整 SHA-256，登录凭据里的 machine_id 不变。
  *
  * `generation <= 0` 时原样返回基础 id。
  */
@@ -1362,7 +1424,6 @@ export function deriveRotatingMachineId(baseMachineId: string, generation: numbe
   return createHash('sha256')
     .update(`${baseMachineId}#machine${Math.floor(generation)}`, 'utf8')
     .digest('hex')
-    .slice(0, 32)
 }
 
 /**
@@ -1377,11 +1438,11 @@ export function deriveRotatingMachineId(baseMachineId: string, generation: numbe
  * 即：客户端索要 131072 会把上游直接打成 4xx。这里默认按同一口径收敛，
  * 但**保留环境变量覆盖**（`DSH_TRAE_MAX_COMPLETION_TOKENS`）—— 因为本 provider
  * 走的是 `solo_work_lite` 通道，与 CN 项目实测的 `solo_agent_remote` 未必同限，
- * 若实测证明可放开，调大或设为 0（关闭收敛）即可，无需改代码。
+ * 环境变量可以进一步缩小预算；保守输出上限固定为 32000。
  */
-export const TRAE_DEFAULT_MAX_COMPLETION_TOKENS = 64_000
+export const TRAE_DEFAULT_MAX_COMPLETION_TOKENS = 32_000
 
-/** 解析输出额度上限：环境变量覆盖 > 默认 64000；显式 0 表示不收敛。 */
+/** 解析输出额度偏好；最终请求仍遵守保守的 32000 上限。 */
 export function resolveTraeMaxCompletionTokens(): number {
   const raw = Number.parseInt(process.env.DSH_TRAE_MAX_COMPLETION_TOKENS ?? '', 10)
   if (Number.isFinite(raw) && raw >= 0) return raw
@@ -1398,8 +1459,7 @@ export function clampTraeMaxTokens(
   limit: number = resolveTraeMaxCompletionTokens(),
 ): number | undefined {
   if (value === undefined || !Number.isFinite(value) || value <= 0) return value
-  if (limit <= 0) return value
-  return Math.min(value, limit)
+  return Math.min(value, limit > 0 ? limit : TRAE_DEFAULT_MAX_COMPLETION_TOKENS, TRAE_DEFAULT_MAX_COMPLETION_TOKENS)
 }
 
 // ── JSON 安全读取 ──
@@ -1450,29 +1510,23 @@ export const TRAE_DEFAULT_MODEL = 'glm-5.2'
  */
 export const TRAE_FUNCTION = 'solo_work_lite'
 
-// ── Max 模式（1M 上下文）──
+// ── Max 路由预算 ──
 
-/**
- * Max 模式的上下文窗口默认值（1M）。
- *
- * 显式开了 Max 模式的模型由远端 `context_window_tokens.max` 权威声明；
- * 该常量只在远端未声明时兜底。
- */
+/** 普通模式（Dev）维持原有的总窗口上限。 */
+export const TRAE_DEV_CONTEXT_TOKENS = 200_000
+/** Max 只使用模型声明的窗口，最高 1M。 */
 export const TRAE_MAX_CONTEXT_TOKENS = 1_000_000
 /**
- * Max 模式的提示词预算（936K）。
- *
- * 对齐 `Trae2api-cn/src/trae_remote_client.py:36` 的 `DEFAULT_MAX_PROMPT_TOKENS`：
- * 1M 总窗口里留给补全的部分，比总窗口小是刻意的（给输出留位）。
+ * 默认提示词预算（168K），为 32K 输出预留空间。
  */
-export const TRAE_MAX_PROMPT_TOKENS = 936_000
-/** Max 模式的输出上限（64K），同上文件的 `DEFAULT_MAX_OUTPUT_TOKENS`。 */
-export const TRAE_MAX_OUTPUT_TOKENS = 64_000
+export const TRAE_MAX_PROMPT_TOKENS = 168_000
+/** 保守输出上限（32K）。 */
+export const TRAE_MAX_OUTPUT_TOKENS = 32_000
 /** Max 模式的 `mode_type` 取值（同上文件的 `DEFAULT_MAX_MODE_TYPE`）。 */
 export const TRAE_MAX_MODE_TYPE = 1
 
 /**
- * 构造把远程会话钉到 **Max 模式**（1M 上下文）的 wire 字段。
+ * 构造 Max 路由字段，按远端声明约束输入与输出之和，最高 1M。
  *
  * 对齐 `Trae2api-cn/src/trae_remote_client.py:356-397` 的 `_max_mode_fields`。
  * 实测要点：
@@ -1492,7 +1546,8 @@ export function traeMaxModeFields(
   maxContext: number,
   outputMax?: number,
 ): Record<string, unknown> {
-  const context = maxContext > 0 ? maxContext : TRAE_MAX_CONTEXT_TOKENS
+  const context = Math.min(Number.isFinite(maxContext) && maxContext > 0 ? maxContext : TRAE_DEV_CONTEXT_TOKENS, TRAE_MAX_CONTEXT_TOKENS)
+  const output = Math.min(outputMax !== undefined && Number.isFinite(outputMax) && outputMax > 0 ? outputMax : TRAE_MAX_OUTPUT_TOKENS, TRAE_MAX_OUTPUT_TOKENS, context)
   return {
     model_auto_selection: {
       strategy: 'max',
@@ -1502,8 +1557,8 @@ export function traeMaxModeFields(
     model_selection_strategy: 'max',
     mode_type: TRAE_MAX_MODE_TYPE,
     context_window_size: context,
-    prompt_max_tokens: TRAE_MAX_PROMPT_TOKENS,
-    max_tokens: outputMax !== undefined && outputMax > 0 ? outputMax : TRAE_MAX_OUTPUT_TOKENS,
+    prompt_max_tokens: context - output,
+    max_tokens: output,
   }
 }
 

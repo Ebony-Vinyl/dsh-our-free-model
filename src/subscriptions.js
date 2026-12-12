@@ -529,6 +529,13 @@ export function createSubscriptions({
   }
   return {
     list() { return accounts.map(publicRow) },
+    // Trusted host only. Explicit selection from this instance's already-loaded
+    // OFM store; never discovers home files, refreshes, networks or mutates it.
+    // This contains private credentials and must not become a management RPC.
+    readSelected(id, { signal } = {}) {
+      if (signal?.aborted) throw fail('ABORTED', 'Subscription read aborted', 499)
+      return clone(find(id))
+    },
     import(input) {
       const valid = normalize(input)
       const now = new Date().toISOString()

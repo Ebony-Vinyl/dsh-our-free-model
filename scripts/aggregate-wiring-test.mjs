@@ -105,6 +105,27 @@ await new Promise(resolve => rejectingServer.listen(0, '127.0.0.1', resolve))
 rejectingServer.unref()
 const rejecting = { base: `http://127.0.0.1:${rejectingServer.address().port}` }
 
+// A stand-in for the external Headroom service, speaking its /v1/compress
+// contract: it re-encodes every message it is handed and reports a token delta.
+const headroomSeen = []
+const headroomServer = http.createServer((req, res) => {
+  const chunks = []
+  req.on('data', row => chunks.push(row))
+  req.on('end', () => {
+    let body = {}
+    try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') } catch { /* scripted */ }
+    headroomSeen.push({ path: req.url, messages: Array.isArray(body.messages) ? body.messages.length : 0 })
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({
+      messages: (body.messages ?? []).map(message => ({ ...message, content: `${message.content ?? ''} [headroom]` })),
+      stats: { tokens_before: 2000, tokens_after: 800, tokens_saved: 1200 },
+    }))
+  })
+})
+await new Promise(resolve => headroomServer.listen(0, '127.0.0.1', resolve))
+headroomServer.unref()
+const headroomBase = `http://127.0.0.1:${headroomServer.address().port}`
+
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-wiring-'))
 process.env.DSH_HOME = home
 const forwardPort = await freePort()
@@ -114,7 +135,12 @@ fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({
   enabled: true,
   probeIntervalMinutes: 15,
   forward: { enabled: true, host: '127.0.0.1', port: forwardPort, lan: { enabled: false, port: 0 } },
-  tokenSaver: { enabled: true, rtk: true, prompts: { caveman: 'lite', ponytail: 'off' } },
+  tokenSaver: {
+    enabled: true,
+    rtk: true,
+    prompts: { caveman: 'lite', ponytail: 'off' },
+    headroom: { enabled: true, url: headroomBase, compressUserMessages: false, timeoutMs: 4000 },
+  },
   aggregate: {
     enabled: true,
     providers: {
@@ -223,6 +249,17 @@ const post = (url, body) => callRoute(api(), 'POST', `/api/our-free-model${url}`
   check('and before minus after is the saving', stats.savings.bytesBefore - stats.savings.bytesAfter, stats.savings.saved)
   checkThat('the panel gets a rendered summary', typeof stats.savings?.summary === 'string' && stats.savings.summary.includes('token saver'), stats.savings?.summary)
   check('the percentage is a number', typeof stats.savings?.percent, 'number')
+
+  // Headroom runs after RTK on the same dispatch build, so one turn exercises
+  // both: the diff was compacted in-process and the whole transcript then went
+  // through the external service, whose answer was installed into the payload
+  // that actually reached the lane.
+  checkThat('the external compressor was called for the turn', headroomSeen.length > 0, `${headroomSeen.length} calls`)
+  checkThat('and it received the whole transcript', headroomSeen[0]?.messages >= 3, JSON.stringify(headroomSeen[0]))
+  checkThat('the proxy answer rode the payload to the lane', String(sent.body.messages[0]?.content ?? '').includes('[headroom]'), String(sent.body.messages[0]?.content ?? '').slice(0, 120))
+  checkThat('its token estimate is accounted in its own unit', stats.savings?.headroomSaved > 0, JSON.stringify(stats.savings))
+  checkThat('and its call was counted separately', stats.savings?.headroomCalls > 0, JSON.stringify(stats.savings))
+  checkThat('the byte counters stayed byte-only', stats.savings.saved > 0 && stats.savings.saved !== stats.savings.headroomSaved, JSON.stringify(stats.savings))
 }
 
 // ── 3. a chain walks past a refusing link ────────────────────────────────────
@@ -481,6 +518,22 @@ let boundPort = 0
   check('the token-saver page answers', saver.status, 200)
   check('with the RTK switch', saver.json.rtk, true)
   check('and the prompt level', saver.json.prompts.caveman, 'lite')
+  checkThat('and the headroom section', typeof saver.json.headroom?.url === 'string' && saver.json.headroom.enabled === true, JSON.stringify(saver.json.headroom))
+
+  // The connection test probes the URL on the form, which may not be saved yet —
+  // testing the stored value would answer a question the page is not asking.
+  const probe = await post('/token-saver/headroom-test', { url: headroomBase })
+  check('a headroom connection test answers', probe.status, 200)
+  check('and reports a live service', probe.json.ok, true)
+  const badProbe = await post('/token-saver/headroom-test', { url: 'http://127.0.0.1:1' })
+  check('and a dead one is a clean no', badProbe.json.ok, false)
+  const badHeadroomUrl = await post('/token-saver', { headroom: { url: 'ftp://nope' } })
+  check('a non-http headroom URL is refused', badHeadroomUrl.status, 400)
+  const badHeadroomTimeout = await post('/token-saver', { headroom: { timeoutMs: 0 } })
+  check('a zero timeout is refused', badHeadroomTimeout.status, 400)
+  const headroomToggled = await post('/token-saver', { headroom: { compressUserMessages: true } })
+  check('toggling the user-message switch answers', headroomToggled.status, 200)
+  check('and it is reflected', headroomToggled.json.tokenSaver.headroom.compressUserMessages, true)
   checkThat('and the level menus', saver.json.cavemanLevels.length >= 6 && saver.json.ponytailLevels.length === 4, JSON.stringify(saver.json.cavemanLevels))
   checkThat('and the savings it produced', saver.json.savings.saved > 0, JSON.stringify(saver.json.savings))
 

@@ -1,3 +1,5 @@
+export type C10Page = 'local-models' | 'multimodal-studio'
+export type LocalStudioPage = 'overview' | 'models' | 'chat' | 'image' | 'video' | 'voice' | 'agents' | 'channels' | 'monitor' | 'benchmarks' | 'settings'
 export type Page = string
 export type VisibilityLane = 'free' | 'kilo' | 'eac' | 'aggregate' | 'subscription' | 'combo' | 'account' | 'extension'
 
@@ -9,6 +11,7 @@ export interface VisibilityPolicy {
 
 export interface Model {
   id: string
+  testModelId?: string
   name: string
   channel: string
   routable: boolean
@@ -79,6 +82,8 @@ export interface PluginRecord {
   id: string
   name: string
   version: string
+  /** Null means explicitly unpinned; older hosts may omit the field. */
+  pinnedVersion?: string | null
   kind: string
   kinds: string[]
   type: string
@@ -109,6 +114,9 @@ export interface PluginRecord {
   pageCount: number
   fileCount: number
   modelCount?: number
+  /** A row whose record is the native installation store's roster entry, not
+   *  the legacy VM lock. Such a package has no config/secret/self-test surface. */
+  nativeOwned?: boolean
 }
 export interface PluginRegistryEntry extends Omit<PluginRecord, 'enabled' | 'installedAt' | 'state' | 'error' | 'secrets' | 'values' | 'pageCount' | 'fileCount' | 'modelCount' | 'source' | 'verified' | 'builtin' | 'essential'> {
   summary?: string
@@ -116,6 +124,16 @@ export interface PluginRegistryEntry extends Omit<PluginRecord, 'enabled' | 'ins
   publishedAt?: string
   changelog?: string[]
   sourceUrl?: string
+  /** Registry provenance is optional for older indexes; the UI must show an
+   * explicit unknown state instead of implying that every row came from the
+   * signed authority. */
+  source?: string
+  verified?: boolean
+  /** Compatibility data is returned by the signed registry when available. */
+  minHost?: string
+  apiCompatible?: boolean
+  /** Optional signed history exposed by a registry that supports rollback. */
+  versions?: PluginVersion[]
   models?: { id: string; name?: string }[]
   cover?: { url: string; size: number; sha256: string; contentType?: string }
   installed: boolean
@@ -125,6 +143,47 @@ export interface PluginRegistryEntry extends Omit<PluginRecord, 'enabled' | 'ins
   installable: boolean
   state: string
   fileCount: number
+  /** Present only on a row from an ofm-native-registry/1 index. It marks the
+   *  install route: the plugin-platform store, not the legacy VM installer. */
+  nativeArtifact?: unknown
+  artifactDigest?: string
+}
+export interface PluginVersion {
+  version: string
+  publishedAt?: string
+  installedAt?: string
+  sha256?: string
+  source?: string
+  current?: boolean
+  pinned?: boolean
+  installable?: boolean
+  rollbackAvailable?: boolean
+  minHost?: string
+  apiVersion?: string
+  permissions?: PluginPermissions
+  requires?: string[]
+  provides?: string[]
+}
+export interface PluginMarketStat {
+  itemId: string
+  /** A local mutation can refresh one item while its peers remain cached. */
+  freshness?: 'fresh' | 'stale' | 'unknown'
+  known: boolean
+  reason?: string
+  sampledAt?: string
+  likeCount: number | null
+  downloads: number | null
+  weekDownloads: number | null
+  weekUses: number | null
+  liked: boolean | null
+  recommendedAt: string | null
+  updatedAt: string | null
+  externalMagpieUsers: number | null
+}
+export interface PluginMarketStats {
+  items: PluginMarketStat[]
+  freshness: 'fresh' | 'stale' | 'unknown'
+  sampledAt: string | null
 }
 export interface PluginUpdate {
   id: string
@@ -138,6 +197,8 @@ export interface PluginUpdate {
 
 export interface RegistryMeta {
   source: string
+  /** Every signed document that contributed to the shelf: native first. */
+  sources?: string[]
   fetchedAt: number
   generatedAt: string
   soakHours: number
@@ -159,7 +220,7 @@ export interface Summary {
   catalogSyncedAt: number
   settings: ServiceSettings
   channels: { state: string; error?: string }
-  eacAuth?: { local?: boolean; authorized?: boolean; login?: string }
+  eacAuth?: { available?: boolean; local?: boolean; authorized?: boolean; login?: string; regionUnavailable?: boolean }
   catalog: Model[]
   plugins?: PluginsSummary | null
 }
@@ -204,5 +265,5 @@ export interface Host {
   saveSettings(settings: Partial<ServiceSettings>): Promise<ServiceSettings>
   /** Lift the cooldown on every free-lane exit; returns how many were cleared. */
   clearLaneExits(): Promise<number>
-  request<T = unknown>(path: string, body?: unknown, timeoutMs?: number): Promise<T>
+  request<T = unknown>(path: string, body?: unknown, timeoutMs?: number, signal?: AbortSignal): Promise<T>
 }

@@ -1,0 +1,436 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ofm:voice-profile:1",
+  "title": "OFM local voice profile v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "revision",
+    "name",
+    "kind",
+    "languages",
+    "bindings",
+    "references",
+    "consent",
+    "tags",
+    "emotionPresets",
+    "storage",
+    "verification"
+  ],
+  "properties": {
+    "schema": {
+      "const": "ofm.voice-profile/1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "kind": {
+      "enum": [
+        "stock",
+        "designed",
+        "clone"
+      ]
+    },
+    "languages": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "bindings": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "engineId",
+          "modelId",
+          "modelDigest",
+          "voiceId",
+          "parameters",
+          "capabilities"
+        ],
+        "properties": {
+          "engineId": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "modelId": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "modelDigest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "voiceId": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "referenceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64
+          },
+          "parameters": {
+            "type": "object",
+            "maxProperties": 32
+          },
+          "capabilities": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "asr",
+                "tts",
+                "streamAudio",
+                "streamText",
+                "clone",
+                "design",
+                "emotion",
+                "wordTimestamps"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "references": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "file",
+          "sha256",
+          "transcript",
+          "transcriptSha256",
+          "language",
+          "sampleRate",
+          "channels",
+          "durationMs",
+          "rights",
+          "quality",
+          "originalSha256",
+          "transcriptSource",
+          "recipe",
+          "warnings"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "file": {
+            "type": "string",
+            "pattern": "^references/[a-zA-Z0-9_-]+\\.wav$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "transcript": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "transcriptSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "sampleRate": {
+            "type": "integer",
+            "minimum": 16000,
+            "maximum": 96000
+          },
+          "channels": {
+            "const": 1
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 30000
+          },
+          "rights": {
+            "enum": [
+              "self-consented",
+              "licensed-consented",
+              "synthetic",
+              "public-domain-test"
+            ]
+          },
+          "provenance": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "quality": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "score",
+              "clippingFraction",
+              "speechFraction",
+              "snrDb",
+              "reviewed"
+            ],
+            "properties": {
+              "score": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 100
+              },
+              "clippingFraction": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "speechFraction": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1
+              },
+              "snrDb": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "reviewed": {
+                "type": "boolean"
+              }
+            }
+          },
+          "originalSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "transcriptSource": {
+            "enum": [
+              "user",
+              "missing",
+              "local-asr-draft"
+            ]
+          },
+          "recipe": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20
+          }
+        }
+      }
+    },
+    "consent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "basis",
+        "recordId",
+        "acceptedAt",
+        "purpose",
+        "allowsCloud",
+        "allowRedistribution",
+        "revokedAt"
+      ],
+      "properties": {
+        "basis": {
+          "enum": [
+            "stock-license",
+            "synthetic",
+            "self",
+            "explicit-subject",
+            "test-public-domain"
+          ]
+        },
+        "recordId": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "acceptedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "evidenceSha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "Mandatory non-null hash for clone profiles; runtime enforces consent and revocation."
+        },
+        "purpose": {
+          "enum": [
+            "personal-assistant",
+            "product-narration",
+            "evaluation-only"
+          ]
+        },
+        "allowsCloud": {
+          "type": "boolean"
+        },
+        "allowRedistribution": {
+          "type": "boolean"
+        },
+        "revokedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      }
+    },
+    "tags": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "maxLength": 40
+      }
+    },
+    "emotionPresets": {
+      "type": "object",
+      "maxProperties": 32,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "emotion",
+          "intensity",
+          "style",
+          "speed"
+        ],
+        "properties": {
+          "emotion": {
+            "enum": [
+              "neutral",
+              "calm",
+              "happy",
+              "sad",
+              "angry",
+              "fearful",
+              "surprised",
+              "excited"
+            ]
+          },
+          "intensity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "style": {
+            "enum": [
+              "conversational",
+              "narration",
+              "formal",
+              "whisper"
+            ]
+          },
+          "speed": {
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 2
+          }
+        }
+      }
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "localOnly",
+        "encrypted",
+        "retentionDays",
+        "watermark"
+      ],
+      "properties": {
+        "localOnly": {
+          "const": true
+        },
+        "encrypted": {
+          "const": false,
+          "description": "ACL-private local storage. At-rest encryption is not implemented."
+        },
+        "retentionDays": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "watermark": {
+          "enum": [
+            "engine-required",
+            "perth-optional",
+            "metadata-only",
+            "none"
+          ]
+        }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "implementation",
+        "realRun",
+        "evidenceId"
+      ],
+      "properties": {
+        "implementation": {
+          "enum": [
+            "SOURCE",
+            "BUILT",
+            "TESTED",
+            "INTEGRATED"
+          ]
+        },
+        "realRun": {
+          "const": "UNVERIFIED"
+        },
+        "evidenceId": {
+          "const": null
+        }
+      }
+    }
+  },
+  "description": "Schema describes persisted records. profiles.mjs is the executable authority for hashes, selected-engine parameter allowlists, review and consent. The input API cannot grant runtime verification."
+}

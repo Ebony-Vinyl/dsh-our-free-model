@@ -322,6 +322,7 @@ export async function* iterateSseFrames(
     idleTimeoutMs?: number
     /** 空闲超时的标签（错误消息前缀用），缺省 'zcode'。 */
     label?: string
+    allowJsonResponse?: boolean
   } = {},
 ): AsyncIterable<SseFrame> {
   const reader = body.getReader()
@@ -379,7 +380,9 @@ export async function* iterateSseFrames(
       }
     }
     // 收尾：可能还有最后一个未以空行结束的帧。
-    const tail = parseFrame(buffer)
+    const tail = parseFrame(buffer) ?? (options.allowJsonResponse && buffer.trimStart().startsWith('{')
+      ? { data: buffer }
+      : undefined)
     if (tail !== undefined) yield tail
   } finally {
     signal?.removeEventListener('abort', onAbort)
@@ -458,6 +461,8 @@ export async function* consumeAnthropicSse(
      * （真实缺陷 IKJOVB）。缺省 ⇒ 不启用。
      */
     idleTimeoutMs?: number
+    allowJsonResponse?: boolean
+    onPayload?: (payload: Record<string, unknown>) => void
   },
 ): AsyncIterable<StreamChunk> {
   /**
@@ -544,6 +549,7 @@ export async function* consumeAnthropicSse(
     signal: options.signal,
     ...(options.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: options.idleTimeoutMs }),
     label: options.label,
+    allowJsonResponse: options.allowJsonResponse,
   })) {
     const eventName = frame.event
     if (frame.data.length === 0) continue
@@ -554,6 +560,7 @@ export async function* consumeAnthropicSse(
     } catch {
       continue // 非 JSON 帧（ping 等）忽略。
     }
+    options.onPayload?.(payload)
 
     /**
      * ⚠ **错误必须抛**。
@@ -710,20 +717,8 @@ export async function* consumeAnthropicSse(
    *
    * ## ⚠ 这里**只管「测到空」**，不管「为什么空」
    *
-   * 空响应有**成因完全不同**的两类，而它们的**处置相反**：
-   *
-   * | 成因 | 耗时 | 处置 |
-   * |---|---|---|
-   * | 额度用尽 / 该模型无权益（请求根本没送达模型） | **150-200ms** | 换账号 / 换模型，**别重试** |
-   * | 链路卡住（上游静默直到超时） | ≈ 整轮超时 | 可重试 |
-   *
-   * 而**本层拿不到耗时上下文**（它不知道自己是被谁调的、已经跑了多久），
-   * 故它给的是**通用**文案与可重试的 `EMPTY_RESPONSE` —— 这是**刻意**的：
-   * 分类交给**适配器**（`zcode-adapter.ts` 持有 `consumeStartedAt`，
-   * 用 {@link isFastEntitlementMiss} 判快慢后改写文案与错误码）。
-   *
-   * ⚠ 反之若在这里就武断地报「额度用尽」，那**慢回空**那条路径就会被误报，
-   * 把用户引向「换账号」（而它其实该重试）。
+   * 空响应本身不能证明额度用尽，耗时也不能证明准入失败。
+   * 适配器可通过 onPayload 识别明确的空确认，再分类为不可重试的准入错误。
    */
   if (!sawAny) {
     throw new LlmError(

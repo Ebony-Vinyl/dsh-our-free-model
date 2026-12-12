@@ -1,8 +1,50 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><title>启动失败</title>
-<style>body{margin:32px;font:16px/1.7 system-ui;background:#0d1117;color:#edf2f8}h1{font-size:22px;color:#00d0c0}p{overflow-wrap:anywhere}small{color:#a8b3c4}</style>
-<h1 id="h1">本地服务未能启动</h1><p id="reason">请检查安装是否完整，以及数据目录是否被另一个独立服务占用。</p>
-<small id="hint">可从系统托盘退出程序后重试。已有账号和配置会保留。</small>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Our Free Model · 启动失败</title>
 <script>
-(function(){var en=(navigator.language||'').toLowerCase().startsWith('en');if(!en)return;document.documentElement.lang='en';document.title='Startup failed';document.getElementById('h1').textContent='Local service failed to start';document.getElementById('reason').textContent='Check that the installation is complete and the data directory is not in use by another standalone service.';document.getElementById('hint').textContent='Quit from the system tray and retry. Accounts and settings are preserved.';})();
-</script></html>
+(function() {
+  let theme;
+  let language;
+  try {
+    theme = localStorage.getItem('ofm-theme');
+    language = localStorage.getItem('ofm-lang');
+  } catch {}
+  document.documentElement.dataset.theme = theme === 'dark' || theme === 'light'
+    ? theme : window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  document.documentElement.lang = language === 'en' || (language !== 'zh' && (navigator.language || '').toLowerCase().startsWith('en')) ? 'en' : 'zh-CN';
+})();
+</script>
+<style>
+  :root { color-scheme: light; --bg: #f6f6f7; --fg: #0b0b0d; --muted: #4a4a52; --error: #b02a37; }
+  :root[data-theme="dark"] { color-scheme: dark; --bg: #050506; --fg: #f5f5f7; --muted: #a8a8b0; --error: #ef6b7a; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) { color-scheme: dark; --bg: #050506; --fg: #f5f5f7; --muted: #a8a8b0; --error: #ef6b7a; }
+  }
+  * { box-sizing: border-box; }
+  html { min-height: 100%; background: var(--bg); color: var(--fg); }
+  body { margin: 0; padding: 28px 32px; font: 14px/1.6 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; }
+  .brand { margin: 0 0 16px; color: var(--muted); font: 600 10px ui-monospace, 'Cascadia Code', monospace; letter-spacing: 1.5px; }
+  h1 { margin: 0 0 12px; font-size: 22px; font-weight: 600; line-height: 1.3; }
+  h1::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 10px; border-radius: 50%; background: var(--error); vertical-align: middle; }
+  #reason { margin: 0 0 16px; overflow-wrap: anywhere; white-space: pre-wrap; }
+  #hint { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  :lang(en) .zh, :lang(zh) .en { display: none; }
+</style>
+</head>
+<body>
+<main aria-labelledby="h1">
+  <p class="brand">OUR FREE MODEL</p>
+  <h1 id="h1"><span class="zh">本地服务未能启动</span><span class="en">Local service failed to start</span></h1>
+  <p id="reason" role="alert"><span class="zh">请检查安装是否完整，以及数据目录是否被另一个独立服务占用。</span><span class="en">Check that the installation is complete and the data directory is not in use by another standalone service.</span></p>
+  <p id="hint"><span class="zh">可从系统托盘退出程序后重试。已有账号和配置会保留。</span><span class="en">Quit from the system tray and retry. Accounts and settings are preserved.</span></p>
+</main>
+<script>
+if (document.documentElement.lang === 'en') document.title = 'Our Free Model · Startup failed';
+</script>
+</body>
+</html>

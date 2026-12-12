@@ -8,7 +8,7 @@
  *           account.reorder / account.refresh / account.retest / account.retestAll /
  *           account.test / account.reset / account.resetAll / login.poll /
  *           credits.status / credits.claimAll / credits.balances /
- *           model.list / model.setDisabled /
+ *           model.list / model.setDisabled / model.getMaxContext / model.setMaxContext /
  *           captcha.demand / captcha.carrierUrl / captcha.contribute（内部载体，
  *           载体页见 src/zcode-carrier-page.ts 与 src/captcha-carrier-server.ts）/
  *           backup.export / backup.import / backup.status
@@ -64,6 +64,7 @@ import { LOOMY_TASK_POINTS, LOOMY_TASK_TITLES } from './loomy-onboarding.js'
 import { LOBSTERAI } from './lobsterai-product.js'
 import { QODER, QODER_CN, qoderCatalogInfo, type QoderProduct } from './qoder-product.js'
 import { TRAE } from './trae-product.js'
+import { readTraeMaxContext, writeTraeMaxContext } from './trae-max-context.js'
 import { CLINE } from './cline-product.js'
 import {
   isLobsteraiRefreshable,
@@ -120,7 +121,7 @@ import {
   retestAccount,
   retestAllAccounts,
 } from './account-probe.js'
-import { exportBackup, importBackup } from './backup.js'
+import { BackupBusyError, BackupFormatError, BackupRecoveryError, BackupUnlinkedCredentialError, exportBackup, importBackup } from './backup.js'
 import { handleOpencodeRpc } from './opencode-rpc.js'
 import { clearDeadModels, deadModelIdsFor } from './dead-model-store.js'
 import { OPENCODE } from './opencode-product.js'
@@ -3194,9 +3195,12 @@ if (provider === LOBSTERAI.id) {
             if (!known.has(id)) catalog.push({ id, name: id })
           }
         }
+        const catalogInfo = (catalogSource as {
+          catalogInfo?: () => NonNullable<RpcModelListResponse['catalog']>
+        } | undefined)?.catalogInfo
         const value: RpcModelListResponse = {
           ...isQoderFamily(req.provider)
-            ? { catalog: qoderCatalogInfo(requireQoderFamily(req.provider).product) }
+            ? { catalog: catalogInfo?.() ?? qoderCatalogInfo(requireQoderFamily(req.provider).product) }
             : {},
           models: catalog.map((model) => ({
             id: model.id,
@@ -3212,6 +3216,22 @@ if (provider === LOBSTERAI.id) {
           })),
         }
         return { ok: true, value }
+      }
+
+      case 'model.getMaxContext': {
+        if (request?.provider !== TRAE.id) {
+          return { ok: false, error: { code: 'bad-request', message: 'provider 必须为 trae' } }
+        }
+        return { ok: true, value: readTraeMaxContext(ctx) }
+      }
+
+      case 'model.setMaxContext': {
+        if (request?.provider !== TRAE.id || typeof request.on !== 'boolean') {
+          return { ok: false, error: { code: 'bad-request', message: 'provider 必须为 trae，on 必须为布尔值' } }
+        }
+        writeTraeMaxContext(ctx, request.on)
+        broadcastCatalogChanged(ctx)
+        return { ok: true, value: readTraeMaxContext(ctx) }
       }
 
       // 打开/关闭某个模型。写入后**不重建适配器**：适配器的 listModels 每次
@@ -3386,9 +3406,8 @@ if (provider === LOBSTERAI.id) {
        *   在冷缓存时会**后台**补拉，但不阻塞本次返回）；
        * - 账号用 `pool.listAccountsByProvider()`（同步读内存）。
        *
-       * ⚠️ **不得**改用 `pool.listAccounts()` —— 那个方法会对每个账号调
-       * `credentials.describe()`（异步 IO），8 个供应商逐个解析凭据会明显
-       * 拖慢设置页首屏，而我们**只需要计数**，不需要凭据状态。
+       * Gemini reserves an account before OAuth finishes. Check credentials only
+       * for Gemini so an authorization placeholder cannot count as connected.
        *
        * 适配器缺失（外部/旧适配器）时 `total = 0`、`closed = false`：
        * 保守判为「未关闭」，让用户可以尝试操作，而不是误报成已关闭。
@@ -3415,13 +3434,17 @@ if (provider === LOBSTERAI.id) {
             }
           }
           const entries = pool.listAccountsByProvider(provider)
+          const enabledEntries = entries.filter(entry => entry.enabled !== false)
+          const geminiReady = provider === GEMINI.id
+            ? (await Promise.all(enabledEntries.map(entry => pool.resolveCredentialForAccount(entry.id))))
+                .filter(credential => typeof credential?.access_token === 'string' && credential.access_token.length > 0).length
+            : undefined
           statuses[provider] = {
             models: { total, disabled },
             accounts: {
               total: entries.length,
-              // 与适配器一致的判据：`enabled !== false` 视为启用
-              //（老文档可能缺该字段，缺省语义等同启用）。
-              enabled: entries.filter((entry) => entry.enabled !== false).length,
+              enabled: geminiReady ?? enabledEntries.length,
+              ...(geminiReady === undefined ? {} : { pending: enabledEntries.length - geminiReady }),
             },
             closed: total > 0 && disabled === total,
           }
@@ -3737,7 +3760,12 @@ if (provider === LOBSTERAI.id) {
       // 安全约定：加密在浏览器侧完成（PBKDF2 + AES-GCM），RPC 只接收/返回
       // 明文载荷；明文 JSON 不经过本层持久化与日志。
       case 'backup.export': {
-        const result = await exportBackup(pool, ctx.credentials)
+        let result
+        try { result = await exportBackup(pool, ctx.credentials) }
+        catch (error) {
+          if (error instanceof BackupBusyError) return { ok: false, error: { code: 'backup-busy', message: error.message } }
+          throw error
+        }
         const value: RpcBackupExportResponse = {
           payload: result.payload,
           warnings: result.warnings,
@@ -3745,12 +3773,17 @@ if (provider === LOBSTERAI.id) {
         return { ok: true, value }
       }
 
-      // 导入 = 整体替换（还原快照，不是合并）。写入顺序刻意「先凭据、后账号池」：
-      // 账号池整体替换成功后，门控（hasLoggedInAccount）与黑名单立即反映新状态；
-      // 若凭据写入中途失败（非法 ref 等），只跳过该条、不中断整体。
       case 'backup.import': {
         const req = payload as RpcBackupImportRequest
-        const result = await importBackup(ctx.credentials, pool, req.payload)
+        let result
+        try { result = await importBackup(ctx.credentials, pool, req.payload) }
+        catch (error) {
+          if (error instanceof BackupBusyError) return { ok: false, error: { code: 'backup-busy', message: error.message } }
+          if (error instanceof BackupFormatError) return { ok: false, error: { code: 'backup-invalid', message: error.message } }
+          if (error instanceof BackupUnlinkedCredentialError) return { ok: false, error: { code: 'backup-unlinked-credential', message: error.message } }
+          if (error instanceof BackupRecoveryError) return { ok: false, error: { code: 'backup-recovery-needed', message: error.message } }
+          return { ok: false, error: { code: 'backup-write-failed', message: '无法写入备份，原账号和设置已保留' } }
+        }
         // 导入会改变账号集合（门控依赖 hasLoggedInAccount）与模型黑名单，
         // 必须广播目录变更，否则界面仍显示旧目录。
         broadcastCatalogChanged(ctx)
@@ -3770,6 +3803,7 @@ if (provider === LOBSTERAI.id) {
       case 'backup.status': {
         const state = pool.getStateSnapshot()
         const value: RpcBackupStatusResponse = {
+          atomicImport: true,
           accounts: state.accounts.length,
           withoutExpiry: state.accounts.filter((entry) => entry.expiresAt === undefined).length,
         }
