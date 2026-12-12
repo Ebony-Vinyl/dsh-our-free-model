@@ -157,6 +157,24 @@ const upgradeLocks = globalThis[UPGRADE_LOCKS] ??= new Set()
 import { parseVersion, compareVersions } from './semver.js'
 export { parseVersion, compareVersions }
 
+/**
+ * Refuse to order an installed version compareVersions cannot parse.
+ *
+ * The comparison falls back to JavaScript string order when either side is
+ * malformed, and that fallback is not a near miss: '2.0.2' sorts *below*
+ * 'v2.0.1' because '2' < 'v', so an install whose package.json carries a v
+ * prefix (or two segments, or build metadata) looks newer than every release
+ * and silently refuses every update — forever, with no diagnostic saying why.
+ * An empty string stays allowed: "version unknown" is a state the callers
+ * already handle.
+ */
+function requireInstalledVersion(value) {
+  if (value !== '' && parseVersion(value) === null) {
+    throw new Error(`installed version "${value}" is not a valid semver (expected e.g. 2.0.1) — cannot tell whether an update is newer`)
+  }
+  return value
+}
+
 /** Detect a plugin install whose package files still belong to a package-manager store. */
 export function packageUsesHardLinks(pkgDir) {
   for (const rel of ['package.json', 'index.js', 'client.js']) {
@@ -1323,7 +1341,7 @@ export class PluginUpdater {
     try {
       this.reconcileRecovery()
       const { manifest, source } = await downloadManifest(this.sources(), { fetchImpl: this.deps.fetchImpl, verifyKey: this.deps.manifestPublicKey })
-      const current = this.deps.runningVersion ?? this.currentVersion()
+      const current = requireInstalledVersion(this.deps.runningVersion ?? this.currentVersion())
       if (manifest.minSupported !== undefined && current !== '' && compareVersions(current, manifest.minSupported) < 0) {
         throw new Error(`update path requires at least ${manifest.minSupported}; ${current} is installed`)
       }
@@ -1376,6 +1394,7 @@ export class PluginUpdater {
       if (manifest === undefined) throw new Error('no manifest available')
       targetVersion = manifest.version
       if (version !== undefined && manifest.version !== version) throw new Error(`manifest offers ${manifest.version}, not ${version}`)
+      requireInstalledVersion(previous)
       if (compareVersions(manifest.version, previous) < 0) throw new Error(`installed ${previous} is newer than ${manifest.version}`)
       /* Equal version is refused too. The only way a same-version manifest can
          differ is that its files were re-signed, and honouring that made every
