@@ -21,75 +21,320 @@
 <style>
   :root {
     color-scheme: light;
-    --bg: #f6f6f7;
-    --fg: #0b0b0d;
-    --muted: #4a4a52;
-    --line: rgb(0 0 0 / 12%);
-    --track: rgb(0 0 0 / 5%);
+    --bg: #f7f4ee;
+    --bg-deep: #efe8dc;
+    --fg: #241c14;
+    --muted: #7c6a58;
+    --line: rgb(120 90 60 / 18%);
+    --track: rgb(120 90 60 / 12%);
+    --accent: #b45309;
+    --accent-2: #0f766e;
+    --accent-soft: rgb(180 83 9 / 10%);
+    --grid: rgb(120 90 60 / 5%);
+    --glow: rgb(180 83 9 / 14%);
+    --sheen: rgb(255 255 255 / 70%);
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
-    --bg: #050506;
-    --fg: #f5f5f7;
-    --muted: #a8a8b0;
-    --line: rgb(255 255 255 / 13%);
-    --track: rgb(255 255 255 / 8%);
+    --bg: #05070a;
+    --bg-deep: #0a0f14;
+    --fg: #e8eef2;
+    --muted: #7d8b96;
+    --line: rgb(148 163 184 / 18%);
+    --track: rgb(148 163 184 / 12%);
+    --accent: #5eead4;
+    --accent-2: #38bdf8;
+    --accent-soft: rgb(94 234 212 / 10%);
+    --grid: rgb(94 234 212 / 4.5%);
+    --glow: rgb(56 189 248 / 18%);
+    --sheen: rgb(255 255 255 / 55%);
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme]) {
       color-scheme: dark;
-      --bg: #050506;
-      --fg: #f5f5f7;
-      --muted: #a8a8b0;
-      --line: rgb(255 255 255 / 13%);
-      --track: rgb(255 255 255 / 8%);
+      --bg: #05070a;
+      --bg-deep: #0a0f14;
+      --fg: #e8eef2;
+      --muted: #7d8b96;
+      --line: rgb(148 163 184 / 18%);
+      --track: rgb(148 163 184 / 12%);
+      --accent: #5eead4;
+      --accent-2: #38bdf8;
+      --accent-soft: rgb(94 234 212 / 10%);
+      --grid: rgb(94 234 212 / 4.5%);
+      --glow: rgb(56 189 248 / 18%);
+      --sheen: rgb(255 255 255 / 55%);
     }
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; width: 100%; height: 100%; background: var(--bg); color: var(--fg); }
   body {
-    display: grid;
-    place-items: center;
-    padding: 24px;
     overflow: hidden;
     font-family: 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
-  .content { width: min(100%, 320px); text-align: center; }
-  .brand-mark {
-    display: inline-grid;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    margin-bottom: 20px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    font: 600 12px ui-monospace, 'Cascadia Code', monospace;
+  .backdrop, .glow, .scanline, .beam { position: fixed; pointer-events: none; }
+  .backdrop {
+    inset: 0;
+    background:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 32px 32px;
+    -webkit-mask-image: radial-gradient(circle at 50% 44%, #000 0%, transparent 78%);
+    mask-image: radial-gradient(circle at 50% 44%, #000 0%, transparent 78%);
+    animation: backdrop-in 900ms ease-out both;
   }
-  h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: 2px; white-space: nowrap; }
-  .subtitle { margin: 10px 0 28px; color: var(--muted); font-size: 12px; }
-  .progress-track { width: 200px; max-width: 100%; height: 2px; margin: 0 auto; overflow: hidden; background: var(--track); }
-  .progress-bar {
+  .glow {
+    inset: 0;
+    background:
+      radial-gradient(circle at 50% 36%, var(--glow), transparent 40%),
+      radial-gradient(circle at 82% 82%, var(--accent-soft), transparent 34%),
+      linear-gradient(180deg, transparent 0%, var(--bg-deep) 100%);
+  }
+  .scanline {
+    top: -2px;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    opacity: 0.32;
+    animation: scan 5s linear infinite;
+  }
+  .beam {
+    top: -30%;
+    left: -40%;
+    width: 60%;
+    height: 160%;
+    background: linear-gradient(90deg, transparent, var(--accent-soft), transparent);
+    transform: rotate(18deg) translateX(-120%);
+    animation: beam 1.6s ease-out 220ms 1 both;
+  }
+  :root[data-theme="dark"] .beam { display: none; }
+  :root[data-theme="light"] .scanline { display: none; }
+  .shell {
+    position: relative;
     width: 100%;
     height: 100%;
-    background: var(--fg);
-    transform: scaleX(0.35);
-    transform-origin: left;
-    animation: progress-reveal 600ms ease-out;
+    padding: 20px;
   }
-  .status { margin: 16px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .topbar, .footer {
+    position: absolute;
+    left: 26px;
+    right: 26px;
+    display: flex;
+    justify-content: space-between;
+    color: var(--muted);
+    font: 500 9px/1 ui-monospace, 'Cascadia Code', monospace;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    animation: chrome-in 600ms ease-out 180ms both;
+  }
+  .topbar { top: 24px; }
+  .footer { bottom: 22px; }
+  .corner {
+    position: absolute;
+    width: 20px;
+    height: 20px;
+    border-color: var(--line);
+    border-style: solid;
+    border-width: 0;
+    animation: corner-in 600ms ease-out 120ms both;
+  }
+  .corner.tl { top: 12px; left: 12px; border-top-width: 1px; border-left-width: 1px; }
+  .corner.tr { top: 12px; right: 12px; border-top-width: 1px; border-right-width: 1px; }
+  .corner.bl { bottom: 12px; left: 12px; border-bottom-width: 1px; border-left-width: 1px; }
+  .corner.br { bottom: 12px; right: 12px; border-bottom-width: 1px; border-right-width: 1px; }
+  .stage {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 46px 28px 42px;
+  }
+  .content { width: min(100%, 312px); text-align: center; }
+  .brand-mark {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    margin-bottom: 16px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: linear-gradient(145deg, var(--accent-soft), transparent 62%);
+    box-shadow: 0 0 26px var(--accent-soft), inset 0 0 18px rgb(255 255 255 / 3%);
+    color: var(--accent);
+    font: 700 11px/1 ui-monospace, 'Cascadia Code', monospace;
+    letter-spacing: 0.08em;
+    animation: brand-in 650ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  .brand-mark::before {
+    content: '';
+    position: absolute;
+    inset: -7px;
+    border: 1px dashed var(--line);
+    border-radius: 18px;
+    animation: orbit 14s linear infinite;
+  }
+  .brand-mark::after {
+    content: '';
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 10px var(--accent);
+    animation: pulse 2s ease-in-out infinite;
+  }
+  h1 {
+    margin: 0;
+    color: var(--fg);
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: 0.16em;
+    animation: title-in 750ms cubic-bezier(0.2, 0.8, 0.2, 1) 60ms both;
+  }
+  :root[data-theme="dark"] h1 {
+    font-family: ui-monospace, 'Cascadia Code', monospace;
+    letter-spacing: 0.2em;
+  }
+  :root[data-theme="light"] h1 {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+  }
+  @supports ((-webkit-background-clip: text) or (background-clip: text)) {
+    h1 {
+      background: linear-gradient(100deg, var(--fg) 8%, var(--accent) 52%, var(--fg) 96%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+  }
+  .subtitle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    margin: 9px 0 22px;
+    color: var(--muted);
+    font: 500 9px/1.4 ui-monospace, 'Cascadia Code', monospace;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    animation: subtitle-in 650ms ease-out 140ms both;
+  }
+  .subtitle::before, .subtitle::after {
+    content: '';
+    width: 28px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--line));
+  }
+  .subtitle::after { transform: scaleX(-1); }
+  .progress-track {
+    position: relative;
+    width: 220px;
+    max-width: 100%;
+    height: 3px;
+    margin: 0 auto;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--track);
+    animation: track-in 600ms ease-out 220ms both;
+  }
+  .progress-bar {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    transform: scaleX(0.38);
+    transform-origin: left;
+    animation: progress-in 750ms cubic-bezier(0.2, 0.8, 0.2, 1) 260ms both;
+  }
+  .progress-bar::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 42%;
+    background: linear-gradient(90deg, transparent, var(--sheen), transparent);
+    animation: sheen 1.8s ease-in-out infinite;
+  }
+  .status {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    margin: 14px 0 0;
+    color: var(--muted);
+    font: 500 10px/1.5 ui-monospace, 'Cascadia Code', monospace;
+    letter-spacing: 0.06em;
+    animation: subtitle-in 600ms ease-out 340ms both;
+  }
+  .status-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+    animation: pulse 1.8s ease-in-out infinite;
+  }
   :lang(en) .zh, :lang(zh) .en { display: none; }
-  @keyframes progress-reveal { from { transform: scaleX(0.15); opacity: 0.5; } to { transform: scaleX(0.35); opacity: 1; } }
-  @media (prefers-reduced-motion: reduce) { .progress-bar { animation: none; } }
+  @keyframes backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes chrome-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes corner-in { from { opacity: 0; transform: scale(0.7); } to { opacity: 1; transform: scale(1); } }
+  @keyframes brand-in { from { opacity: 0.4; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
+  @keyframes title-in { from { opacity: 0.35; letter-spacing: 0.24em; } to { opacity: 1; } }
+  @keyframes subtitle-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes track-in { from { opacity: 0; transform: scaleX(0.8); } to { opacity: 1; transform: scaleX(1); } }
+  @keyframes progress-in { from { transform: scaleX(0.12); } to { transform: scaleX(0.38); } }
+  @keyframes sheen { 0% { transform: translateX(-120%); } 55%, 100% { transform: translateX(320%); } }
+  @keyframes scan { from { transform: translateY(0); } to { transform: translateY(302px); } }
+  @keyframes beam { 0% { transform: rotate(18deg) translateX(-120%); opacity: 0; } 30% { opacity: 1; } 100% { transform: rotate(18deg) translateX(420%); opacity: 0; } }
+  @keyframes orbit { to { transform: rotate(360deg); } }
+  @keyframes pulse { 0%, 100% { opacity: 0.45; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1); } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    .scanline, .beam { display: none; }
+  }
+  @media (max-width: 360px) {
+    .topbar, .footer { left: 20px; right: 20px; letter-spacing: 0.12em; }
+    h1 { font-size: 20px; }
+    .content { width: 100%; }
+  }
 </style>
 </head>
 <body>
-<main class="content" aria-busy="true" aria-describedby="status">
-  <div class="brand-mark" aria-hidden="true">OFM</div>
-  <h1>OUR FREE MODEL</h1>
-  <p class="subtitle"><span class="zh">本地控制台</span><span class="en">Local console</span></p>
-  <div class="progress-track" aria-hidden="true"><div class="progress-bar"></div></div>
-  <p class="status" id="status" role="status"><span class="zh">正在连接本地服务…</span><span class="en">Connecting to the local service…</span></p>
-</main>
+<div class="backdrop" aria-hidden="true"></div>
+<div class="glow" aria-hidden="true"></div>
+<div class="scanline" aria-hidden="true"></div>
+<div class="beam" aria-hidden="true"></div>
+<div class="shell">
+  <div class="corner tl" aria-hidden="true"></div>
+  <div class="corner tr" aria-hidden="true"></div>
+  <div class="corner bl" aria-hidden="true"></div>
+  <div class="corner br" aria-hidden="true"></div>
+  <div class="topbar" aria-hidden="true">
+    <span>OFM / DESKTOP</span>
+    <span>LOCAL FIRST</span>
+  </div>
+  <main class="stage" aria-busy="true" aria-describedby="status">
+    <div class="content">
+      <div class="brand-mark" aria-hidden="true">OFM</div>
+      <h1>OUR FREE MODEL</h1>
+      <p class="subtitle"><span class="zh">本地控制台</span><span class="en">Local console</span></p>
+      <div class="progress-track" aria-hidden="true"><div class="progress-bar"></div></div>
+      <p class="status" id="status" role="status"><span class="status-dot" aria-hidden="true"></span><span class="zh">正在连接本地服务…</span><span class="en">Connecting to the local service…</span></p>
+    </div>
+  </main>
+  <div class="footer" aria-hidden="true">
+    <span>LOCAL SERVICE</span>
+    <span>PRIVATE BY DEFAULT</span>
+  </div>
+</div>
 <script>
 if (document.documentElement.lang === 'en') document.title = 'Our Free Model · Local console';
 </script>
