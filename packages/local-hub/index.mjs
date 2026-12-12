@@ -20,7 +20,7 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
   // SSE closes immediately during shutdown. Module cleanup may still publish a
   // final stopped state; discard that update once the hub signal is aborted.
   const moduleEvents = Object.freeze({ ...events, publish: (type, data) => controller.signal.aborted ? null : events.publish(type, data) })
-  let jobs, registry, hostPorts, services, closing, voiceService, agentMcp, agentVoice
+  let jobs, registry, hostPorts, services, closing, voiceService, agentMcp, agentVoice, marketModels
   const safeLogger = Object.freeze({ warn: code => logger.warn?.(typeof code === 'string' && /^LH_[A-Z_]+$/.test(code) ? code : 'LH_OPERATION_FAILED') })
   try {
     jobs = await createJobs({ store, events, clock })
@@ -53,10 +53,15 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
       providers: ports.providers ?? null,
       get voice() { return deferredPort(ports.voice) ?? agentVoice }, get vision() { return deferredPort(ports.vision) ?? agentVision },
       get agents() { return deferredPort(ports.agents) }, get mcp() { return deferredPort(ports.mcp) ?? agentMcp ?? null },
+      get marketModels() { return deferredPort(ports.marketModels) ?? marketModels ?? null },
       connectors: ports.connectors ?? null,
       secrets: ports.secrets ?? hostSecrets.secrets, withStateKey: ports.withStateKey ?? hostSecrets.withStateKey,
       modelLocations: ports.modelLocations ?? Object.freeze({ snapshot: () => ({ changeSupported: false, userSelected: false }), choose: async () => fail('LH_NOT_READY', 503) }),
       gateway: ports.gateway ?? null,
+      exposeMarketModels(value) {
+        if (marketModels || !value || typeof value.resolve !== 'function' || typeof value.list !== 'function' || typeof value.isApproved !== 'function') fail('LH_INVALID_MODULE')
+        marketModels = value
+      },
       exposeVoice(value) { if (voiceService) fail('LH_DUPLICATE_ID'); voiceService = value },
     })
     if (!ports.mcp && typeof ports.agentOrigin === 'function') agentMcp = createAgentMcpMount(ctx, { origin: ports.agentOrigin, resolvePolicy: ports.agentPolicy })

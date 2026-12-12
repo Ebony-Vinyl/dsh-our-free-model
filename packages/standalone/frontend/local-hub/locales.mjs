@@ -1,3 +1,4 @@
+import marketCopy from './market/copy.mjs'
 // Feature copy is merged by the existing locale owner; there is no second context.
 const dictionaries = {
   zh: {
@@ -199,5 +200,5 @@ const copy = {
   'lh.engine.ready': ['文件就绪', 'Files ready'], 'lh.engine.starting': ['启动中', 'Starting'],
   'lh.engine.running': ['进程运行中', 'Process running'], 'lh.engine.stopping': ['停止中', 'Stopping'], 'lh.engine.error': ['错误', 'Error'],
 }
-for (const [key, [zh, en]] of Object.entries(copy)) { dictionaries.zh[key] = zh; dictionaries.en[key] = en }
+for (const [key, [zh, en]] of Object.entries({ ...copy, ...marketCopy })) { dictionaries.zh[key] = zh; dictionaries.en[key] = en }
 export default dictionaries

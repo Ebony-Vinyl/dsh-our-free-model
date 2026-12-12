@@ -5,16 +5,18 @@ import { createOllamaFacade } from './ollama.mjs'
 import { createManagementChatRoute } from './management-chat.mjs'
 import { createBenchmarkRoutes } from '../bench/management.mjs'
 import { LocalHubError, assertId } from '../contracts.mjs'
+import { withMarketInferencePorts } from '../market/inference.mjs'
 
 /** Explicit factory for B0 registry. Resolvers return host-private chosen paths;
  * their public projection never contains those paths, argv or session tokens. */
 export function createLlmModule(ctx, options = {}) {
   const engine = options.engine ?? createLlamaCppEngine(ctx, options.engineOptions)
-  const getModel = options.getModel ?? (async (id, opts) => {
+  const baseGetModel = options.getModel ?? (async (id, opts) => {
     if (!ctx.catalog?.resolveInstalledModel) throw new LocalHubError('LH_NOT_READY', 503)
     return ctx.catalog.resolveInstalledModel(id, opts)
   })
-  const listModels = options.listModels ?? (async () => ctx.catalog?.installedModels ? ctx.catalog.installedModels() : [])
+  const baseListModels = options.listModels ?? (async () => ctx.catalog?.installedModels ? ctx.catalog.installedModels() : [])
+  const { getModel, listModels } = withMarketInferencePorts({ getModel: baseGetModel, listModels: baseListModels }, () => ctx.marketModels)
   const router = options.router ?? createInferenceRouter(ctx, { engine, getModel, ...options.routerOptions })
   engine.withModel = router.withModel
   const client = createLocalProviderClient(ctx, router)
@@ -26,6 +28,8 @@ export function createLlmModule(ctx, options = {}) {
     return (await listModels()).map(m => ({ id: m.id, displayName: m.displayName ?? m.id, family: m.family ?? null, quant: m.quant ?? null,
       size: m.size ?? null, context: m.context ?? null, installed: m.installed === true, loaded: loaded === m.id,
       vision: m.verifiedCapabilities?.includes('vision') ? true : m.mmproj ? null : false,
+      source: m.source ?? 'catalog', trusted: m.source === 'market' ? false : m.trusted ?? true, userApproved: m.source === 'market' && m.userApproved === true,
+      warnings: structuredClone(m.warnings ?? []),
       evidence: m.evidence ?? { level: 'TESTED' }, state: 'experimental', license: m.license ?? { code: 'MIT', weights: 'unknown', commercialOk: null } }))
   }
   const routes = [
