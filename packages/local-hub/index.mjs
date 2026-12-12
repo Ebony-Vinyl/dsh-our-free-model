@@ -70,11 +70,15 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
     async function status() {
       const engines = []
       for (const engine of registry.engines()) {
-        const raw = await engine.status()
-        if (!raw || !ENGINE_STATES.includes(raw.state)) fail('LH_INVALID_MODULE', 500)
-        const state = { state: raw.state }
-        for (const key of ['version', 'backend', 'errorCode']) if (typeof raw[key] === 'string') state[key] = raw[key]
-        engines.push({ descriptor: engine.describe(), status: state })
+        try {
+          const raw = await engine.status()
+          if (!raw || !ENGINE_STATES.includes(raw.state)) fail('LH_INVALID_MODULE', 500)
+          const state = { state: raw.state }
+          for (const key of ['version', 'backend', 'errorCode']) if (typeof raw[key] === 'string') state[key] = raw[key]
+          engines.push({ descriptor: engine.describe(), status: state })
+        } catch (error) {
+          engines.push({ descriptor: engine.describe(), status: { state: 'error', errorCode: error?.code ?? 'LH_OPERATION_FAILED' } })
+        }
       }
       return publicJson({ schemaVersion: SCHEMA_VERSION, state: controller.signal.aborted ? 'closed' : 'ready', modules: await registry.snapshot(), engines, jobs: { active: jobs.active() } })
     }
