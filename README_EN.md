@@ -168,6 +168,10 @@ It defaults to `~/.our-free-model` and port 18900, has its own API key, and neve
 
 `PROFILE_UPGRADE_REQUIRED`, `ERR_PNPM_VIRTUAL_STORE_DIR_MAX_LENGTH_DIFF`, a failing `git ls-remote`, or a profile owned by Electron: causes and fixes are in the [install notes](docs/install.md).
 
+### Agent skills marketplace
+
+The generic entry point is [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json). Install `dsh-our-free-model@dsh-our-free-model` for skills that cover dsh install, contributor checks, and the standalone service. Codex and Claude Code can add the same repository as a marketplace and install that plugin; see [`plugins/dsh-our-free-model/README.md`](plugins/dsh-our-free-model/README.md).
+
 ## Where the models come from
 
 | Lane | Upstream | What it needs |

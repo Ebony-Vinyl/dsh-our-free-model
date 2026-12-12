@@ -167,6 +167,10 @@ npm run start:standalone
 
 `PROFILE_UPGRADE_REQUIRED`、`ERR_PNPM_VIRTUAL_STORE_DIR_MAX_LENGTH_DIFF`、`git ls-remote` 失败、profile 被 Electron 独占，这四种报错的原因与处理方式见[安装说明](docs/install.md)。
 
+### Agent skills 市场
+
+仓库根目录的 [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json) 是通用入口，安装插件 `dsh-our-free-model@dsh-our-free-model` 即可拿到技能说明（装进 dsh、贡献自查、独立服务）。Codex / Claude Code 也可从同一仓库添加市场后安装同名插件；细节见 [`plugins/dsh-our-free-model/README.md`](plugins/dsh-our-free-model/README.md)。
+
 ## 模型从哪里来
 
 | 车道 | 上游 | 需要什么 |
