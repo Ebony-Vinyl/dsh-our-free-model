@@ -28,7 +28,14 @@ export function createAgentsModule(ctx) {
   }
   async function detected() {
     if (closed) throw new LocalHubError('LH_CLOSED', 503)
-    const source = typeof port?.detect === 'function' ? await port.detect() : AGENT_DESCRIPTORS.map(row => ({ ...row, detected: null }))
+    let source
+    try {
+      source = typeof port?.detect === 'function' ? await port.detect() : AGENT_DESCRIPTORS.map(row => ({ ...row, detected: null }))
+    } catch {
+      // Detection must never take the whole Local Hub status down. An
+      // unreadable/unsafe home simply means "unknown" for every client.
+      source = AGENT_DESCRIPTORS.map(row => ({ ...row, detected: null, reason: 'DETECTION_UNAVAILABLE' }))
+    }
     const agents = source.map(row => {
       const id = agentId(row.agentId), descriptor = AGENT_DESCRIPTORS.find(item => item.agentId === id)
       const capabilities = row.capabilities ?? descriptor?.capabilities ?? {}

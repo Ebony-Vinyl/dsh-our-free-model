@@ -31,13 +31,17 @@ export function createArchive({ dataDir, signal: hubSignal } = {}) {
       const header = Buffer.alloc(6), input = await fs.open(archivePath, 'r')
       try { if ((await input.read(header, 0, 6, 0)).bytesRead < 6) fail('LH_STORAGE_UNSAFE') } finally { await input.close() }
       const sevenZip = header.equals(Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]))
+      const lower = archivePath.toLowerCase()
+      const compression = lower.endsWith('.tar.bz2') || lower.endsWith('.tbz2') || lower.endsWith('.bz2') ? ['-j']
+        : lower.endsWith('.tar.gz') || lower.endsWith('.tgz') || lower.endsWith('.gz') ? ['-z']
+          : lower.endsWith('.tar.xz') || lower.endsWith('.txz') || lower.endsWith('.xz') ? ['-J'] : []
       let run
       try { run = await createSystemArchiveReader({ dataDir, signal }) } catch { checkAbort(); fail(sevenZip ? 'LH_UNSUPPORTED_7Z' : 'LH_NOT_SUPPORTED', 400) }
       const options = { timeoutMs: 60_000, maxBytes: Math.min(32 * 1024 * 1024, Math.max(4096, maxFiles * 512)) }
       let names, details
       try {
-        names = (await run(['-tf', archivePath], options)).trimEnd().split(/\r?\n/)
-        details = (await run(['-tvf', archivePath], options)).trimEnd().split(/\r?\n/)
+        names = (await run([...compression, '-tf', archivePath], options)).trimEnd().split(/\r?\n/)
+        details = (await run([...compression, '-tvf', archivePath], options)).trimEnd().split(/\r?\n/)
       } catch (error) { checkAbort(); if (error?.code === 'LH_STORAGE_UNSAFE') throw error; fail(sevenZip ? 'LH_UNSUPPORTED_7Z' : 'LH_NOT_SUPPORTED', 400) }
       checkAbort()
       if (!names.length || names.length > maxFiles || names.length !== details.length) fail('LH_STORAGE_UNSAFE')
@@ -68,7 +72,7 @@ export function createArchive({ dataDir, signal: hubSignal } = {}) {
       const stage = contained(dataDir, path.join(path.dirname(destDir), `.quarantine-${randomUUID()}`))
       await fs.mkdir(stage, { mode: 0o700 })
       try {
-        const args = ['-xf', archivePath, '-C', stage, '--no-same-owner', '--no-same-permissions']
+        const args = [...compression, '-xf', archivePath, '-C', stage, '--no-same-owner', '--no-same-permissions']
         if (process.platform === 'win32' || process.platform === 'darwin') args.push('--no-acls', '--no-xattrs', '--no-fflags')
         // The same system parser listed every member above. No -P, shell,
         // user options, links or archive-selected destination is accepted.

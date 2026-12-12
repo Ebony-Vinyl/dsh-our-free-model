@@ -85,7 +85,10 @@ export async function createRegistry(ctx, { factories = MODULE_FACTORIES } = {})
     },
     async snapshot() {
       const result = []
-      for (const module of modules.values()) result.push({ id: module.id, state: publicJson(await module.snapshot()) })
+      for (const module of modules.values()) {
+        try { result.push({ id: module.id, state: publicJson(await module.snapshot()) }) }
+        catch (error) { result.push({ id: module.id, state: { state: 'error', errorCode: error?.code ?? 'LH_OPERATION_FAILED' } }) }
+      }
       return result
     },
     async close() {
