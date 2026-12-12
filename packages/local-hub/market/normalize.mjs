@@ -58,7 +58,7 @@ export function facets(rows) {
   const count = values => { const counts = new Map(); for (const value of values.flat().filter(Boolean)) counts.set(value, (counts.get(value) ?? 0) + 1); return [...counts].map(([id, count]) => ({ id, count })).sort((a, b) => b.count - a.count || a.id.localeCompare(b.id)).slice(0, 100) }
   return { tasks: count(rows.map(row => row.pipelineTag)), libraries: count(rows.map(row => row.library)), licenses: count(rows.map(row => row.license)), tags: count(rows.map(row => row.tags)) }
 }
-export const MARKET_REDIRECT_HOSTS = Object.freeze(['hf-mirror.com', 'huggingface.co', 'cdn-lfs.hf.co', 'cdn-lfs-us-1.hf.co', 'cdn-lfs-eu-1.hf.co', 'cdn-lfs.hf-mirror.com', 'cdn-lfs-cn-1.hf-mirror.com', 'cdn-lfs-cn-2.hf-mirror.com', 'cdn-lfs-cn-3.hf-mirror.com'])
+export const MARKET_REDIRECT_HOSTS = Object.freeze(['hf-mirror.com', 'huggingface.co', 'cdn-lfs.hf.co', 'cdn-lfs-us-1.hf.co', 'cdn-lfs-eu-1.hf.co', 'cdn-lfs.hf-mirror.com', 'cdn-lfs-cn-1.hf-mirror.com', 'cdn-lfs-cn-2.hf-mirror.com', 'cdn-lfs-cn-3.hf-mirror.com', 'us.aws.cdn.hf.co', 'cas-bridge.xethub.hf.co', 'transfer.xethub.hf.co'])
 export function downloadPlan(model, tree, { fileNames, quant } = {}) {
   repoId(model.id)
   if (!/^[a-f0-9]{40}$/.test(model.revision) || model.disabled) invalid()

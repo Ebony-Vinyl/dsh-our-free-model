@@ -25,6 +25,8 @@ test('plan includes all shards and a unique projector; no Git SHA-1 is treated a
   const plan = downloadPlan(model, tree, { quant: 'Q4_K_M' })
   assert.equal(plan.files.length, 3); assert.equal(plan.totalBytes, 26); assert.equal(plan.files[0].kind, 'mmproj')
   assert.ok(plan.files.every(row => row.urls[0].includes(`/resolve/${model.revision}/`)))
+  for (const host of ['us.aws.cdn.hf.co', 'cas-bridge.xethub.hf.co', 'transfer.xethub.hf.co']) assert.ok(plan.files.every(row => row.redirectHosts.includes(host)))
+  assert.ok(plan.files.every(row => row.redirectHosts.length === 12 && !row.redirectHosts.includes('xethub.hf.co') && !row.redirectHosts.some(host => host.includes('*'))))
   assert.equal(downloadPlan(model, tree, { fileNames: [tree[0].path] }).files.length, 3)
   assert.ok(downloadPlan(model, tree, { fileNames: ['config.json'] }).warnings.includes('UPSTREAM_SHA256_UNAVAILABLE'))
   assert.throws(() => downloadPlan(model, tree.slice(0, 1), { quant: 'Q4_K_M' }))

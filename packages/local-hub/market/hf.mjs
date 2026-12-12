@@ -16,7 +16,11 @@ export function repoId(id) {
   if (typeof id !== 'string' || id.length > 160 || !/^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id) || id.includes('..') || id.endsWith('.')) bad()
   return id
 }
-export function hfHost(host) { return ['hf-mirror.com', 'huggingface.co'].includes(host) || /^cdn-lfs(?:-[a-z0-9]+)*\.(?:hf\.co|hf-mirror\.com)$/.test(host) }
+export function hfHost(host) {
+  return ['hf-mirror.com', 'huggingface.co', 'us.aws.cdn.hf.co'].includes(host)
+    || /^cdn-lfs(?:-[a-z0-9]+)*\.(?:hf\.co|hf-mirror\.com)$/.test(host)
+    || /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+xethub\.hf\.co$/.test(host)
+}
 export function hfUrl(input, { signed = false } = {}) {
   let url
   try { url = new URL(input) } catch { bad() }
