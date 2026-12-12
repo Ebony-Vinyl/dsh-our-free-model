@@ -64,7 +64,9 @@ check('the sidebar renders plugin pages from the summary, not a hardcoded list',
 
 check('App navigates against the derived list', () => {
   assert.match(app, /pageIdsFor/)
-  assert.match(app, /pageIds\.includes\(next\)/)
+  assert.match(app, /const target = next === 'local-models' \|\| next === 'multimodal-studio' \? 'local-hub' : next/)
+  assert.match(app, /pageIds\.includes\(target\)/)
+  assert.match(app, /setPage\(target\)/)
   assert.doesNotMatch(app, /navigationPages\.includes/)
 })
 

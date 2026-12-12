@@ -1,0 +1,749 @@
+{
+  "provenance": {
+    "kind": "SYNTHETIC_SOURCE_PROJECTION",
+    "sourceRevision": "5be6a557ff5171ae6a289b4e00c1794ee0c532c3",
+    "realEngineCapture": "NOT_RUN",
+    "note": "Authored interface facts only, not copied Python or captured runtime output. Runtime live object_info is mandatory."
+  },
+  "object_info": {
+    "CheckpointLoaderSimple": {
+      "input": {
+        "required": {
+          "ckpt_name": [
+            "STRING",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "MODEL",
+        "CLIP",
+        "VAE"
+      ],
+      "python_module": "nodes"
+    },
+    "CLIPTextEncode": {
+      "input": {
+        "required": {
+          "clip": [
+            "*",
+            {}
+          ],
+          "text": [
+            "STRING",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "CONDITIONING"
+      ],
+      "python_module": "nodes"
+    },
+    "EmptyLatentImage": {
+      "input": {
+        "required": {
+          "width": [
+            "INT",
+            {}
+          ],
+          "height": [
+            "INT",
+            {}
+          ],
+          "batch_size": [
+            "INT",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "LATENT"
+      ],
+      "python_module": "nodes"
+    },
+    "KSampler": {
+      "input": {
+        "required": {
+          "model": [
+            "*",
+            {}
+          ],
+          "positive": [
+            "*",
+            {}
+          ],
+          "negative": [
+            "*",
+            {}
+          ],
+          "latent_image": [
+            "*",
+            {}
+          ],
+          "seed": [
+            "INT",
+            {}
+          ],
+          "steps": [
+            "INT",
+            {}
+          ],
+          "cfg": [
+            "FLOAT",
+            {}
+          ],
+          "sampler_name": [
+            "STRING",
+            {}
+          ],
+          "scheduler": [
+            "STRING",
+            {}
+          ],
+          "denoise": [
+            "FLOAT",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "LATENT"
+      ],
+      "python_module": "nodes"
+    },
+    "VAEDecode": {
+      "input": {
+        "required": {
+          "samples": [
+            "*",
+            {}
+          ],
+          "vae": [
+            "*",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "IMAGE"
+      ],
+      "python_module": "nodes"
+    },
+    "SaveImage": {
+      "input": {
+        "required": {
+          "images": [
+            "*",
+            {}
+          ],
+          "filename_prefix": [
+            "STRING",
+            {}
+          ]
+        }
+      },
+      "output": [],
+      "python_module": "nodes"
+    },
+    "LoadImage": {
+      "input": {
+        "required": {
+          "image": [
+            "STRING",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "IMAGE",
+        "MASK"
+      ],
+      "python_module": "nodes"
+    },
+    "VAEEncode": {
+      "input": {
+        "required": {
+          "pixels": [
+            "*",
+            {}
+          ],
+          "vae": [
+            "*",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "LATENT"
+      ],
+      "python_module": "nodes"
+    },
+    "VAEEncodeForInpaint": {
+      "input": {
+        "required": {
+          "pixels": [
+            "*",
+            {}
+          ],
+          "vae": [
+            "*",
+            {}
+          ],
+          "mask": [
+            "*",
+            {}
+          ],
+          "grow_mask_by": [
+            "INT",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "LATENT"
+      ],
+      "python_module": "nodes"
+    },
+    "LoadImageMask": {
+      "input": {
+        "required": {
+          "image": [
+            "STRING",
+            {}
+          ],
+          "channel": [
+            "STRING",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "MASK"
+      ],
+      "python_module": "nodes"
+    },
+    "ImageCompositeMasked": {
+      "input": {
+        "required": {
+          "destination": [
+            "*",
+            {}
+          ],
+          "source": [
+            "*",
+            {}
+          ],
+          "x": [
+            "INT",
+            {}
+          ],
+          "y": [
+            "INT",
+            {}
+          ],
+          "resize_source": [
+            "BOOLEAN",
+            {}
+          ],
+          "mask": [
+            "*",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "IMAGE"
+      ],
+      "python_module": "nodes"
+    },
+    "UNETLoader": {
+      "input": {
+        "required": {
+          "unet_name": [
+            "STRING",
+            {}
+          ],
+          "weight_dtype": [
+            "STRING",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "MODEL"
+      ],
+      "python_module": "nodes"
+    },
+    "DualCLIPLoader": {
+      "input": {
+        "required": {
+          "clip_name1": [
+            "STRING",
+            {}
+          ],
+          "clip_name2": [
+            "STRING",
+            {}
+          ],
+          "type": [
+            "STRING",
+            {}
+          ],
+          "device": [
+            "STRING",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "CLIP"
+      ],
+      "python_module": "nodes"
+    },
+    "ConditioningZeroOut": {
+      "input": {
+        "required": {
+          "conditioning": [
+            "*",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "CONDITIONING"
+      ],
+      "python_module": "nodes"
+    },
+    "EmptySD3LatentImage": {
+      "input": {
+        "required": {
+          "width": [
+            "INT",
+            {}
+          ],
+          "height": [
+            "INT",
+            {}
+          ],
+          "batch_size": [
+            "INT",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "LATENT"
+      ],
+      "python_module": "nodes"
+    },
+    "VAELoader": {
+      "input": {
+        "required": {
+          "vae_name": [
+            "STRING",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "VAE"
+      ],
+      "python_module": "nodes"
+    },
+    "UpscaleModelLoader": {
+      "input": {
+        "required": {
+          "model_name": [
+            "STRING",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "UPSCALE_MODEL"
+      ],
+      "python_module": "nodes"
+    },
+    "ImageUpscaleWithModel": {
+      "input": {
+        "required": {
+          "image": [
+            "*",
+            {}
+          ],
+          "upscale_model": [
+            "*",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "IMAGE"
+      ],
+      "python_module": "nodes"
+    },
+    "ModelSamplingSD3": {
+      "input": {
+        "required": {
+          "model": [
+            "*",
+            {}
+          ],
+          "shift": [
+            "INT",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "MODEL"
+      ],
+      "python_module": "nodes"
+    },
+    "CLIPLoader": {
+      "input": {
+        "required": {
+          "clip_name": [
+            "STRING",
+            {}
+          ],
+          "type": [
+            "STRING",
+            {}
+          ],
+          "device": [
+            "STRING",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "CLIP"
+      ],
+      "python_module": "nodes"
+    },
+    "Wan22ImageToVideoLatent": {
+      "input": {
+        "required": {
+          "vae": [
+            "*",
+            {}
+          ],
+          "width": [
+            "INT",
+            {}
+          ],
+          "height": [
+            "INT",
+            {}
+          ],
+          "length": [
+            "INT",
+            {}
+          ],
+          "batch_size": [
+            "INT",
+            {}
+          ]
+        },
+        "optional": {
+          "start_image": [
+            "*",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "LATENT"
+      ],
+      "python_module": "nodes"
+    },
+    "SaveWEBM": {
+      "input": {
+        "required": {
+          "images": [
+            "*",
+            {}
+          ],
+          "filename_prefix": [
+            "STRING",
+            {}
+          ],
+          "codec": [
+            "STRING",
+            {}
+          ],
+          "fps": [
+            "FLOAT",
+            {}
+          ],
+          "crf": [
+            "INT",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "IMAGE"
+      ],
+      "python_module": "comfy_extras.nodes_video"
+    },
+    "WanImageToVideo": {
+      "input": {
+        "required": {
+          "positive": [
+            "*",
+            {}
+          ],
+          "negative": [
+            "*",
+            {}
+          ],
+          "vae": [
+            "*",
+            {}
+          ],
+          "width": [
+            "INT",
+            {}
+          ],
+          "height": [
+            "INT",
+            {}
+          ],
+          "length": [
+            "INT",
+            {}
+          ],
+          "batch_size": [
+            "INT",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "CONDITIONING",
+        "CONDITIONING",
+        "LATENT"
+      ],
+      "python_module": "nodes"
+    },
+    "LTXVConditioning": {
+      "input": {
+        "required": {
+          "positive": [
+            "*",
+            {}
+          ],
+          "negative": [
+            "*",
+            {}
+          ],
+          "frame_rate": [
+            "FLOAT",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "CONDITIONING",
+        "CONDITIONING"
+      ],
+      "python_module": "nodes"
+    },
+    "EmptyLTXVLatentVideo": {
+      "input": {
+        "required": {
+          "width": [
+            "INT",
+            {}
+          ],
+          "height": [
+            "INT",
+            {}
+          ],
+          "length": [
+            "INT",
+            {}
+          ],
+          "batch_size": [
+            "INT",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "LATENT"
+      ],
+      "python_module": "nodes"
+    },
+    "RandomNoise": {
+      "input": {
+        "required": {
+          "noise_seed": [
+            "INT",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "NOISE"
+      ],
+      "python_module": "nodes"
+    },
+    "CFGGuider": {
+      "input": {
+        "required": {
+          "model": [
+            "*",
+            {}
+          ],
+          "positive": [
+            "*",
+            {}
+          ],
+          "negative": [
+            "*",
+            {}
+          ],
+          "cfg": [
+            "FLOAT",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "GUIDER"
+      ],
+      "python_module": "nodes"
+    },
+    "KSamplerSelect": {
+      "input": {
+        "required": {
+          "sampler_name": [
+            "STRING",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "SAMPLER"
+      ],
+      "python_module": "nodes"
+    },
+    "LTXVScheduler": {
+      "input": {
+        "required": {
+          "steps": [
+            "INT",
+            {}
+          ],
+          "max_shift": [
+            "FLOAT",
+            {}
+          ],
+          "base_shift": [
+            "FLOAT",
+            {}
+          ],
+          "stretch": [
+            "BOOLEAN",
+            {}
+          ],
+          "terminal": [
+            "FLOAT",
+            {}
+          ],
+          "latent": [
+            "*",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "SIGMAS"
+      ],
+      "python_module": "nodes"
+    },
+    "SamplerCustomAdvanced": {
+      "input": {
+        "required": {
+          "noise": [
+            "*",
+            {}
+          ],
+          "guider": [
+            "*",
+            {}
+          ],
+          "sampler": [
+            "*",
+            {}
+          ],
+          "sigmas": [
+            "*",
+            {}
+          ],
+          "latent_image": [
+            "*",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "LATENT",
+        "LATENT"
+      ],
+      "python_module": "nodes"
+    },
+    "LTXVImgToVideo": {
+      "input": {
+        "required": {
+          "positive": [
+            "*",
+            {}
+          ],
+          "negative": [
+            "*",
+            {}
+          ],
+          "image": [
+            "*",
+            {}
+          ],
+          "vae": [
+            "*",
+            {}
+          ],
+          "width": [
+            "INT",
+            {}
+          ],
+          "height": [
+            "INT",
+            {}
+          ],
+          "length": [
+            "INT",
+            {}
+          ],
+          "batch_size": [
+            "INT",
+            {}
+          ],
+          "strength": [
+            "FLOAT",
+            {}
+          ]
+        }
+      },
+      "output": [
+        "CONDITIONING",
+        "CONDITIONING",
+        "LATENT"
+      ],
+      "python_module": "nodes"
+    }
+  }
+}

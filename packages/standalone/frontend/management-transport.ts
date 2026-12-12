@@ -6,7 +6,9 @@ export type ManagementTransportOptions = {
   locale: string
   t: Translator
   body?: unknown
-  responseType?: 'json' | 'blob'
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  responseType?: 'json' | 'blob' | 'stream'
+  headers?: { Accept?: string; 'Last-Event-ID'?: string }
   sessionOnly401?: boolean
   signal?: AbortSignal
   timeoutMs?: number
@@ -25,7 +27,7 @@ function redact(message: string, body: unknown, marker: string): string {
   const inspect = (value: unknown) => {
     if (!value || typeof value !== 'object') return
     for (const [key, entry] of Object.entries(value)) {
-      if (/^(?:credentials|key|apiKey|bootstrapToken|secret|token|accessToken|refreshToken)$/i.test(key)) collect(entry)
+      if (/^(?:credentials|key|apiKey|bootstrapToken|secret|clientSecret|appSecret|token|accessToken|refreshToken)$/i.test(key)) collect(entry)
       else inspect(entry)
     }
   }
@@ -38,23 +40,32 @@ function redact(message: string, body: unknown, marker: string): string {
 
 export async function managementTransport<T>(url: string, options: ManagementTransportOptions): Promise<T> {
   const { body, locale, t } = options
+  const method = options.method ?? (body === undefined ? 'GET' : 'POST')
+  if ((method === 'GET' && body !== undefined) || (method !== 'GET' && body === undefined)) throw Object.assign(new Error(t('manage.failed')), { code: 'LH_INVALID_INPUT' })
+  options.signal?.throwIfAborted()
   const multipart = typeof FormData !== 'undefined' && body instanceof FormData
-  const timeout = AbortSignal.timeout(options.timeoutMs ?? 30000)
+  // A stream's deadline covers connection only. Its body remains owned by the
+  // caller's AbortSignal, so a healthy SSE/PCM stream is not killed after 30s.
+  const streamTimeout = options.responseType === 'stream' ? new AbortController() : null
+  const connectTimer = streamTimeout ? setTimeout(() => streamTimeout.abort(new DOMException('Connection timed out', 'TimeoutError')), options.timeoutMs ?? 30000) : undefined
+  const timeout = streamTimeout?.signal ?? AbortSignal.timeout(options.timeoutMs ?? 30000)
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
   signal.throwIfAborted()
   let response: Response
   try {
     response = await (options.fetch ?? globalThis.fetch)(url, {
-      method: body === undefined ? 'GET' : 'POST',
+      method,
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: { 'x-ofm-lang': locale, ...(body === undefined || multipart ? {} : { 'content-type': 'application/json' }) },
+      headers: { ...options.headers, 'x-ofm-lang': locale, ...(body === undefined || multipart ? {} : { 'content-type': 'application/json' }) },
       body: multipart ? body : body === undefined ? undefined : JSON.stringify(body),
       signal,
     })
   } catch (reason) {
     signal.throwIfAborted()
     throw new Error(redact(reason instanceof Error ? reason.message : t('manage.failed'), body, t('manage.redacted')))
+  } finally {
+    if (connectTimer !== undefined) clearTimeout(connectTimer)
   }
   signal.throwIfAborted()
   const failure = (message: string, code?: string) => {
@@ -66,6 +77,7 @@ export async function managementTransport<T>(url: string, options: ManagementTra
       && (!options.sessionOnly401 || code === 'management_unauthenticated' || code === undefined)) options.onUnauthorized?.(error)
     return error
   }
+  if (response.ok && options.responseType === 'stream') return response as T
   if (response.ok && options.responseType === 'blob') {
     const blob = await response.blob()
     signal.throwIfAborted()

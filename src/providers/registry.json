@@ -4947,6 +4947,19 @@
     "baseUrlOverrideEnv": "LM_STUDIO_BASE_URL"
   },
   {
+    "id": "ofm_local",
+    "name": "OFM Local",
+    "category": "local",
+    "auth": { "kind": "apiKey", "env": null, "url": null },
+    "baseUrl": null,
+    "format": "openai-chat",
+    "models": [],
+    "notes": "Local Studio host-managed engines; ephemeral host-only authentication.",
+    "website": "https://github.com/Ebony-Vinyl/dsh-our-free-model",
+    "local": true,
+    "source": "custom"
+  },
+  {
     "id": "ollama",
     "name": "Ollama",
     "category": "local",

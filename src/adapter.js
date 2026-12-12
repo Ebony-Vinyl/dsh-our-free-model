@@ -650,6 +650,7 @@ export class FreeModelAdapter {
     const sealed = isEacEntry(entry)
     const kilo = isKiloEntry(entry)
     const aggregate = isAggregateEntry(entry)
+    const hubLocal = aggregate && entry.providerId === 'ofm_local'
     const extension = isExtensionEntry(entry)
     // The keyless anonymous lane — the only one the quota breaker and the
     // passive availability learner describe. Every other lane carries its own
@@ -734,7 +735,10 @@ export class FreeModelAdapter {
     let attemptBudget = budget
     let nextIndex = 0
     let totalUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 }
+    let sawUsage = false, localUsage, usageAttempts = 0
     let rejectedInputUsage = false
+    const usageChunk = () => ({ type: 'usage', usage: totalUsage,
+      ...(hubLocal && localUsage && usageAttempts === 1 ? { openAiUsage: localUsage } : {}) })
     const trustedOutcome = outcome => {
       // Only this Kilo router has a confirmed inflated multimodal stamp.
       // Other lanes may advertise a conservative/fallback window, so exceeding
@@ -749,6 +753,7 @@ export class FreeModelAdapter {
     }
     const collectUsage = outcome => {
       const trusted = trustedOutcome(outcome)
+      if (trusted?.sawUsage === true) { sawUsage = true; usageAttempts++ }
       totalUsage = addUsage(totalUsage, trusted?.usage, trusted?.sawUsage)
       // Once one attempt's input is unknown, no sum of the other attempts can
       // restore an exact prompt/total. Keep decode counts but let the host use
@@ -791,6 +796,7 @@ export class FreeModelAdapter {
     // network for the latter.
     const payloadFor = async (input, ceiling, recovering, sink, savingsSink) => {
       const payload = buildPayload(wire, entry.id, input, options, ceiling, resolveImage, sink)
+      if (hubLocal && options.streamOptions !== undefined) payload.stream_options = options.streamOptions
       if (declared.length > 0) payload.tools = declared
       if (typeof options.temperature === 'number' && Number.isFinite(options.temperature)) payload.temperature = options.temperature
       if (wire !== 'responses' && Array.isArray(options.stop) && options.stop.length > 0) payload.stop = options.stop
@@ -825,7 +831,7 @@ export class FreeModelAdapter {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (options.signal?.aborted === true) {
         finishTurn(false, false, attempt)
-        if (attempt > 0) yield { type: 'usage', usage: totalUsage }
+        if (attempt > 0 && (!hubLocal || sawUsage)) yield usageChunk()
         yield { type: 'finish', reason: { kind: 'aborted', failure: { message: 'request aborted', code: CODE.aborted } } }
         return { advance: false, verdict: null, ok: false }
       }
@@ -873,7 +879,12 @@ export class FreeModelAdapter {
               body: payload,
               session,
               signal: controller.signal,
-              onData: value => channel.push(value),
+              onData: value => {
+                if (hubLocal) {
+                  try { const frame = JSON.parse(value); if (frame.usage) localUsage = frame.usage } catch { /* Decoder owns malformed frames. */ }
+                }
+                channel.push(value)
+              },
             })
             : extension
               ? this.deps.extensionRuntime.prepareChat(entry, payload, session)
@@ -985,7 +996,7 @@ export class FreeModelAdapter {
           const failure = { message: 'request aborted', code: CODE.aborted }
           record(false, outcome, { aborted: true, failure })
           finishTurn(false, false, attempt + 1)
-          yield { type: 'usage', usage: totalUsage }
+          if (!hubLocal || sawUsage) yield usageChunk()
           yield { type: 'finish', reason: { kind: 'aborted', failure } }
           return { advance: false, verdict: null, ok: false }
         }
@@ -1040,7 +1051,7 @@ export class FreeModelAdapter {
               : 'our free model closed the stream before its finish token, without answering; retrying'
           record(false, outcome, { truncated: true, failure: { message, code } })
           finishTurn(false, false, attempt + 1)
-          yield { type: 'usage', usage: totalUsage }
+          if (!hubLocal || sawUsage) yield usageChunk()
           yield { type: 'finish', reason: { kind: 'error', failure: { message, code } } }
           return { ok: false, ...advanceVerdict(code, message, undefined) }
         }
@@ -1048,14 +1059,14 @@ export class FreeModelAdapter {
           const failure = { message: 'our free model returned an empty response', code: CODE.empty }
           record(false, outcome, { failure })
           finishTurn(false, false, attempt + 1)
-          yield { type: 'usage', usage: totalUsage }
+          if (!hubLocal || sawUsage) yield usageChunk()
           yield { type: 'finish', reason: { kind: 'error', failure } }
           return { ok: false, ...advanceVerdict(CODE.empty, 'empty response') }
         }
         record(true, outcome, recovering ? { recovered: reason.kind === 'stop' } : {})
         if (freeLane) this.deps.onFreeLaneOutcome?.({ entry, ok: true })
         finishTurn(true, recovering && reason.kind === 'stop', attempt + 1)
-        yield { type: 'usage', usage: totalUsage }
+        if (!hubLocal || sawUsage) yield usageChunk()
         // Keep the provider token when the harness fallback maps an abnormal
         // ending to stop. Strict consumers (manual tests) must not certify it.
         yield { type: 'finish', reason, ...(reason.kind === 'stop' && !normalEnding ? { upstreamFinish: outcome.finish } : {}) }
@@ -1089,7 +1100,7 @@ export class FreeModelAdapter {
         })
         finishTurn(false, false, attempt + 1)
         for (const chunk of blocks.close()) yield chunk
-        if (recovering || partialOutcome?.sawUsage === true) yield { type: 'usage', usage: totalUsage }
+        if ((recovering || partialOutcome?.sawUsage === true) && (!hubLocal || sawUsage)) yield usageChunk()
         yield { type: 'finish', reason: { kind: aborted ? 'aborted' : 'error', failure } }
         return {
           ok: false,

@@ -86,7 +86,7 @@ if (args.length === 1 && args[0] === '--sources-only') {
     console.log(`Source package verification passed: ${files.length} files; ZIP/runtime/permissions require macOS --package verification`)
   } finally {
     assert.equal(path.dirname(scratch), path.resolve(os.tmpdir()))
-    fs.rmSync(scratch, { recursive: true, force: true })
+    fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
   process.exit(0)
 }

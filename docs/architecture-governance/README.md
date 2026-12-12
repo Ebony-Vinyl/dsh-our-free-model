@@ -33,6 +33,9 @@
 | 产品模型桥 | 主仓 `src/plugin-platform/product-models.mjs` | 模型目录、账号选择、执行桥接与账本写入 |
 | 插件平台 | 主仓 `src/plugin-platform/**` | loader/runtime/rpc/candidate/production/transport/install/sources |
 | 可选 Magpie 进程监管 | 主仓 `src/magpie/product.mjs`、`src/magpie/posix-supervisor.mjs` | DSH 与独立端共用工作台工厂，POSIX 监管进程维护私有后代登记表 |
+| Local Hub 装配与模块注册 | 主仓 `packages/local-hub/registry.mjs`、`packages/local-hub/index.mjs` | standalone 单次装配；显式工厂、重复 ID 拒绝；桌面复用同一入口（ADR-0004） |
+| Local Hub 作业、事件与私有状态 | 主仓 `packages/local-hub/jobs.mjs`、`packages/local-hub/events.mjs`、`packages/local-hub/store.mjs` | 一个作业状态机；有界 SSE 重放和终态摘要；文件安全复用 helpers/filesystem |
+| Local Hub 下载、目录与能力 | 主仓 `packages/local-hub/downloads/`、`packages/local-hub/catalog/`、`packages/local-hub/contracts.mjs` | B1 拥有下载/签名目录；registry 拥有能力登记；模型调用仍走既有 aggregate/local-models |
 | 插件 SDK 源码 | 主仓 `packages/plugin-sdk/` | 扩展仓 `sdk/` 是锁定分发副本，更新必须同步 |
 | F06 制品库 | 扩展仓 `scripts/artifact-lib/` | 主仓 `src/plugin-platform/artifacts/consumer/` 是锁定副本 |
 | 原生包源码 | 扩展仓 `packages/*` | 经 artifact 构建进入 registry 与锁定 bundle |
@@ -52,6 +55,11 @@
 | 流终态判定 | `src/plugin-platform/stream-terminal.mjs` | adapter/transport 共用；非 Chat reason 的协议差异保留 |
 | OpenAI 音频入口 | `src/forward.js`、`src/audio-http.js` | 独立端监听和管理页共享进程内配额，插件使用同一协议处理器。LAN 和 Gemini 沿用文本目录。 |
 | NVIDIA 语音、图片准入与本地目录 | `src/multimodal.js`、`src/adapter.js`、`src/local-models.js` | 管理页复用现有鉴权、聚合目录和设置写入。合成演示由 `scripts/multimodal-demo.mjs` 显式启动。 |
+| Local Hub 模块、能力与管理 API | `packages/local-hub/registry.mjs`、`packages/local-hub/contracts.mjs`、`packages/local-hub/api.mjs` | 单一显式模块/引擎/能力表；available 必须有真实证据；路由仅接受特权管理会话 |
+| Local Hub 长操作与事件 | `packages/local-hub/jobs.mjs`、`packages/local-hub/events.mjs`、`packages/local-hub/store.mjs` | 下载/安装/启动/生成共享 Job、取消、日志和终态持久化；不替代 provider-state/生产 statePort |
+| Local Hub 模型和引擎下载 | B1 的 Local Hub downloads/catalog 模块（接入后登记具体路径） | 一份可恢复下载/签名目录；复用 `src/plugin-platform/helpers/filesystem.mjs` 与 `src/plugin-platform/sources/security.mjs`；不复制 Magpie 私有发布协议 |
+| Local Hub 推理入口 | Local Hub gateway → `src/local-models.js`、`src/aggregate.js` | 复用既有 `/v1/*` 监听；临时凭据只在宿主内存中；端口和令牌不进入 DTO/设置 |
+| Local Hub Agent 宿主端口与资源选择 | `packages/local-hub/shared/agent-host.mjs`、`packages/standalone/library.mjs` | 现有监听器挂载 scoped MCP；仅管理的客户端或宿主显式选择的目录；资源按 clientId 隔离并复用现有事务与 manifest；缺少播放或视觉选择时 NOT_READY |
 | 定位本机 Bun | `src/bun-fetch.js` 的 `findBunExecutable` | 插件、独立端与模型测试共用。显式路径及 PATH 优先，pnpm 和 Yarn Classic 目录用于补查原生可执行文件。 |
 | 发布文件预算 | `src/updater.js` 的 `MAX_FILES` | 发布声明与载荷展开共用同一上限 |
 | 通用版本比较 / manifest 降级 | `src/semver.js` | 不合并 SDK legacy-semver（解析语义不同） |

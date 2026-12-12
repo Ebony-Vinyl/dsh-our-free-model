@@ -1,0 +1,1673 @@
+[
+  {
+    "id": "sdxl-txt2img",
+    "status": "SOURCE",
+    "nodeCount": 7,
+    "sha256": "b2b8a034a22c3dfa8419db7183c9614cc91f5e6d34243df89f1170fab7575170",
+    "class_types": [
+      "CheckpointLoaderSimple",
+      "CLIPTextEncode",
+      "EmptyLatentImage",
+      "KSampler",
+      "VAEDecode",
+      "SaveImage"
+    ],
+    "filename": "sdxl-txt2img.json",
+    "kind": "image",
+    "modelId": "sdxl-base-1.0",
+    "state": "experimental",
+    "inputs": {
+      "checkpoint": {
+        "type": "string",
+        "default": "sd_xl_base_1.0.safetensors",
+        "bindings": [
+          [
+            "1",
+            "ckpt_name"
+          ]
+        ],
+        "modelFile": true
+      },
+      "prompt": {
+        "type": "string",
+        "default": "A red ceramic teapot on a wooden table, soft daylight",
+        "bindings": [
+          [
+            "2",
+            "text"
+          ]
+        ]
+      },
+      "negative": {
+        "type": "string",
+        "default": "blurry, low quality",
+        "bindings": [
+          [
+            "3",
+            "text"
+          ]
+        ]
+      },
+      "width": {
+        "type": "integer",
+        "default": 1024,
+        "bindings": [
+          [
+            "4",
+            "width"
+          ]
+        ]
+      },
+      "height": {
+        "type": "integer",
+        "default": 1024,
+        "bindings": [
+          [
+            "4",
+            "height"
+          ]
+        ]
+      },
+      "batch": {
+        "type": "integer",
+        "default": 1,
+        "bindings": [
+          [
+            "4",
+            "batch_size"
+          ]
+        ]
+      },
+      "seed": {
+        "type": "integer",
+        "default": 42,
+        "bindings": [
+          [
+            "5",
+            "seed"
+          ]
+        ]
+      },
+      "steps": {
+        "type": "integer",
+        "default": 20,
+        "bindings": [
+          [
+            "5",
+            "steps"
+          ]
+        ]
+      },
+      "cfg": {
+        "type": "number",
+        "default": 6,
+        "bindings": [
+          [
+            "5",
+            "cfg"
+          ]
+        ]
+      },
+      "sampler": {
+        "type": "string",
+        "default": "euler",
+        "bindings": [
+          [
+            "5",
+            "sampler_name"
+          ]
+        ]
+      },
+      "scheduler": {
+        "type": "string",
+        "default": "normal",
+        "bindings": [
+          [
+            "5",
+            "scheduler"
+          ]
+        ]
+      },
+      "strength": {
+        "type": "number",
+        "default": 1,
+        "bindings": [
+          [
+            "5",
+            "denoise"
+          ]
+        ]
+      }
+    },
+    "modelFiles": [
+      {
+        "parameter": "checkpoint",
+        "filename": "sd_xl_base_1.0.safetensors"
+      }
+    ],
+    "outputNodes": [
+      "7"
+    ],
+    "frameStep": null,
+    "licenseFromModel": "sdxl-base-1.0"
+  },
+  {
+    "id": "sdxl-img2img",
+    "status": "SOURCE",
+    "nodeCount": 8,
+    "sha256": "8c421c0533c5994470d9b740d056e0203f4666dd5123822ca419b361bdee69e7",
+    "class_types": [
+      "CheckpointLoaderSimple",
+      "CLIPTextEncode",
+      "LoadImage",
+      "KSampler",
+      "VAEDecode",
+      "SaveImage",
+      "VAEEncode"
+    ],
+    "filename": "sdxl-img2img.json",
+    "kind": "image",
+    "modelId": "sdxl-base-1.0",
+    "state": "experimental",
+    "inputs": {
+      "checkpoint": {
+        "type": "string",
+        "default": "sd_xl_base_1.0.safetensors",
+        "bindings": [
+          [
+            "1",
+            "ckpt_name"
+          ]
+        ],
+        "modelFile": true
+      },
+      "prompt": {
+        "type": "string",
+        "default": "A red ceramic teapot on a wooden table, soft daylight",
+        "bindings": [
+          [
+            "2",
+            "text"
+          ]
+        ]
+      },
+      "negative": {
+        "type": "string",
+        "default": "blurry, low quality",
+        "bindings": [
+          [
+            "3",
+            "text"
+          ]
+        ]
+      },
+      "inputImage": {
+        "type": "string",
+        "default": "ofm-input.png",
+        "bindings": [
+          [
+            "4",
+            "image"
+          ]
+        ]
+      },
+      "seed": {
+        "type": "integer",
+        "default": 42,
+        "bindings": [
+          [
+            "5",
+            "seed"
+          ]
+        ]
+      },
+      "steps": {
+        "type": "integer",
+        "default": 20,
+        "bindings": [
+          [
+            "5",
+            "steps"
+          ]
+        ]
+      },
+      "cfg": {
+        "type": "number",
+        "default": 6,
+        "bindings": [
+          [
+            "5",
+            "cfg"
+          ]
+        ]
+      },
+      "sampler": {
+        "type": "string",
+        "default": "euler",
+        "bindings": [
+          [
+            "5",
+            "sampler_name"
+          ]
+        ]
+      },
+      "scheduler": {
+        "type": "string",
+        "default": "normal",
+        "bindings": [
+          [
+            "5",
+            "scheduler"
+          ]
+        ]
+      },
+      "strength": {
+        "type": "number",
+        "default": 0.5,
+        "bindings": [
+          [
+            "5",
+            "denoise"
+          ]
+        ]
+      }
+    },
+    "modelFiles": [
+      {
+        "parameter": "checkpoint",
+        "filename": "sd_xl_base_1.0.safetensors"
+      }
+    ],
+    "outputNodes": [
+      "7"
+    ],
+    "frameStep": null,
+    "licenseFromModel": "sdxl-base-1.0"
+  },
+  {
+    "id": "sdxl-inpaint",
+    "status": "SOURCE",
+    "nodeCount": 10,
+    "sha256": "72ebc5a47b7cf40f802bc6f2e7560be1ed3b872b378108d819ad92ccffb6e962",
+    "class_types": [
+      "CheckpointLoaderSimple",
+      "CLIPTextEncode",
+      "LoadImage",
+      "KSampler",
+      "VAEDecode",
+      "SaveImage",
+      "VAEEncodeForInpaint",
+      "LoadImageMask",
+      "ImageCompositeMasked"
+    ],
+    "filename": "sdxl-inpaint.json",
+    "kind": "image",
+    "modelId": "sdxl-base-1.0",
+    "state": "experimental",
+    "inputs": {
+      "checkpoint": {
+        "type": "string",
+        "default": "sd_xl_base_1.0.safetensors",
+        "bindings": [
+          [
+            "1",
+            "ckpt_name"
+          ]
+        ],
+        "modelFile": true
+      },
+      "prompt": {
+        "type": "string",
+        "default": "A red ceramic teapot on a wooden table, soft daylight",
+        "bindings": [
+          [
+            "2",
+            "text"
+          ]
+        ]
+      },
+      "negative": {
+        "type": "string",
+        "default": "blurry, low quality",
+        "bindings": [
+          [
+            "3",
+            "text"
+          ]
+        ]
+      },
+      "inputImage": {
+        "type": "string",
+        "default": "ofm-input.png",
+        "bindings": [
+          [
+            "4",
+            "image"
+          ]
+        ]
+      },
+      "seed": {
+        "type": "integer",
+        "default": 42,
+        "bindings": [
+          [
+            "5",
+            "seed"
+          ]
+        ]
+      },
+      "steps": {
+        "type": "integer",
+        "default": 20,
+        "bindings": [
+          [
+            "5",
+            "steps"
+          ]
+        ]
+      },
+      "cfg": {
+        "type": "number",
+        "default": 6,
+        "bindings": [
+          [
+            "5",
+            "cfg"
+          ]
+        ]
+      },
+      "sampler": {
+        "type": "string",
+        "default": "euler",
+        "bindings": [
+          [
+            "5",
+            "sampler_name"
+          ]
+        ]
+      },
+      "scheduler": {
+        "type": "string",
+        "default": "normal",
+        "bindings": [
+          [
+            "5",
+            "scheduler"
+          ]
+        ]
+      },
+      "strength": {
+        "type": "number",
+        "default": 0.8,
+        "bindings": [
+          [
+            "5",
+            "denoise"
+          ]
+        ]
+      },
+      "maskImage": {
+        "type": "string",
+        "default": "ofm-mask.png",
+        "bindings": [
+          [
+            "9",
+            "image"
+          ]
+        ]
+      }
+    },
+    "modelFiles": [
+      {
+        "parameter": "checkpoint",
+        "filename": "sd_xl_base_1.0.safetensors"
+      }
+    ],
+    "outputNodes": [
+      "7"
+    ],
+    "frameStep": null,
+    "licenseFromModel": "sdxl-base-1.0"
+  },
+  {
+    "id": "flux-schnell-txt2img",
+    "status": "SOURCE",
+    "nodeCount": 9,
+    "sha256": "e500b4b104f501ee27136ef8388e2dfc6bb4be8f4483fc250f2cd1e5c52983c8",
+    "class_types": [
+      "UNETLoader",
+      "DualCLIPLoader",
+      "CLIPTextEncode",
+      "ConditioningZeroOut",
+      "EmptySD3LatentImage",
+      "KSampler",
+      "VAELoader",
+      "VAEDecode",
+      "SaveImage"
+    ],
+    "filename": "flux-schnell-txt2img.json",
+    "kind": "image",
+    "modelId": "flux1-schnell",
+    "state": "experimental",
+    "inputs": {
+      "diffusion": {
+        "type": "string",
+        "default": "flux1-schnell.safetensors",
+        "bindings": [
+          [
+            "1",
+            "unet_name"
+          ]
+        ],
+        "modelFile": true
+      },
+      "clipL": {
+        "type": "string",
+        "default": "clip_l.safetensors",
+        "bindings": [
+          [
+            "2",
+            "clip_name1"
+          ]
+        ],
+        "modelFile": true
+      },
+      "textEncoder": {
+        "type": "string",
+        "default": "t5xxl_fp16.safetensors",
+        "bindings": [
+          [
+            "2",
+            "clip_name2"
+          ]
+        ],
+        "modelFile": true
+      },
+      "prompt": {
+        "type": "string",
+        "default": "A red ceramic teapot on a wooden table, soft daylight",
+        "bindings": [
+          [
+            "3",
+            "text"
+          ]
+        ]
+      },
+      "width": {
+        "type": "integer",
+        "default": 1024,
+        "bindings": [
+          [
+            "5",
+            "width"
+          ]
+        ]
+      },
+      "height": {
+        "type": "integer",
+        "default": 1024,
+        "bindings": [
+          [
+            "5",
+            "height"
+          ]
+        ]
+      },
+      "batch": {
+        "type": "integer",
+        "default": 1,
+        "bindings": [
+          [
+            "5",
+            "batch_size"
+          ]
+        ]
+      },
+      "seed": {
+        "type": "integer",
+        "default": 42,
+        "bindings": [
+          [
+            "6",
+            "seed"
+          ]
+        ]
+      },
+      "steps": {
+        "type": "integer",
+        "default": 4,
+        "bindings": [
+          [
+            "6",
+            "steps"
+          ]
+        ]
+      },
+      "cfg": {
+        "type": "number",
+        "default": 1,
+        "bindings": [
+          [
+            "6",
+            "cfg"
+          ]
+        ]
+      },
+      "sampler": {
+        "type": "string",
+        "default": "euler",
+        "bindings": [
+          [
+            "6",
+            "sampler_name"
+          ]
+        ]
+      },
+      "scheduler": {
+        "type": "string",
+        "default": "simple",
+        "bindings": [
+          [
+            "6",
+            "scheduler"
+          ]
+        ]
+      },
+      "strength": {
+        "type": "number",
+        "default": 1,
+        "bindings": [
+          [
+            "6",
+            "denoise"
+          ]
+        ]
+      },
+      "vae": {
+        "type": "string",
+        "default": "ae.safetensors",
+        "bindings": [
+          [
+            "7",
+            "vae_name"
+          ]
+        ],
+        "modelFile": true
+      }
+    },
+    "modelFiles": [
+      {
+        "parameter": "diffusion",
+        "filename": "flux1-schnell.safetensors"
+      },
+      {
+        "parameter": "clipL",
+        "filename": "clip_l.safetensors"
+      },
+      {
+        "parameter": "textEncoder",
+        "filename": "t5xxl_fp16.safetensors"
+      },
+      {
+        "parameter": "vae",
+        "filename": "ae.safetensors"
+      }
+    ],
+    "outputNodes": [
+      "9"
+    ],
+    "frameStep": null,
+    "licenseFromModel": "flux1-schnell"
+  },
+  {
+    "id": "realesrgan-upscale",
+    "status": "SOURCE",
+    "nodeCount": 4,
+    "sha256": "d4c786b86c2a475266e496d87ba37177db53aa0736d55bb50ed18349e2a0dfb0",
+    "class_types": [
+      "LoadImage",
+      "UpscaleModelLoader",
+      "ImageUpscaleWithModel",
+      "SaveImage"
+    ],
+    "filename": "realesrgan-upscale.json",
+    "kind": "image",
+    "modelId": "realesrgan-x4",
+    "state": "experimental",
+    "inputs": {
+      "inputImage": {
+        "type": "string",
+        "default": "ofm-input.png",
+        "bindings": [
+          [
+            "1",
+            "image"
+          ]
+        ]
+      },
+      "upscaleModel": {
+        "type": "string",
+        "default": "RealESRGAN_x4plus.pth",
+        "bindings": [
+          [
+            "2",
+            "model_name"
+          ]
+        ],
+        "modelFile": true
+      }
+    },
+    "modelFiles": [
+      {
+        "parameter": "upscaleModel",
+        "filename": "RealESRGAN_x4plus.pth"
+      }
+    ],
+    "outputNodes": [
+      "4"
+    ],
+    "frameStep": null,
+    "licenseFromModel": "realesrgan-x4"
+  },
+  {
+    "id": "wan22-5b-txt2vid",
+    "status": "SOURCE",
+    "nodeCount": 10,
+    "sha256": "bff8ead66d8862c0296415240bb69619ec893841e1fd50fe452495042d7e30b4",
+    "class_types": [
+      "UNETLoader",
+      "ModelSamplingSD3",
+      "CLIPLoader",
+      "VAELoader",
+      "CLIPTextEncode",
+      "Wan22ImageToVideoLatent",
+      "KSampler",
+      "VAEDecode",
+      "SaveWEBM"
+    ],
+    "filename": "wan22-5b-txt2vid.json",
+    "kind": "video",
+    "modelId": "wan22-ti2v-5b",
+    "state": "experimental",
+    "inputs": {
+      "diffusion": {
+        "type": "string",
+        "default": "wan2.2_ti2v_5B_fp16.safetensors",
+        "bindings": [
+          [
+            "1",
+            "unet_name"
+          ]
+        ],
+        "modelFile": true
+      },
+      "textEncoder": {
+        "type": "string",
+        "default": "umt5_xxl_fp16.safetensors",
+        "bindings": [
+          [
+            "3",
+            "clip_name"
+          ]
+        ],
+        "modelFile": true
+      },
+      "vae": {
+        "type": "string",
+        "default": "wan2.2_vae.safetensors",
+        "bindings": [
+          [
+            "4",
+            "vae_name"
+          ]
+        ],
+        "modelFile": true
+      },
+      "prompt": {
+        "type": "string",
+        "default": "A red paper boat floating slowly in a calm pond, locked camera, gentle motion",
+        "bindings": [
+          [
+            "5",
+            "text"
+          ]
+        ]
+      },
+      "negative": {
+        "type": "string",
+        "default": "blurry, static, distorted",
+        "bindings": [
+          [
+            "6",
+            "text"
+          ]
+        ]
+      },
+      "width": {
+        "type": "integer",
+        "default": 512,
+        "bindings": [
+          [
+            "7",
+            "width"
+          ]
+        ]
+      },
+      "height": {
+        "type": "integer",
+        "default": 288,
+        "bindings": [
+          [
+            "7",
+            "height"
+          ]
+        ]
+      },
+      "frames": {
+        "type": "integer",
+        "default": 17,
+        "bindings": [
+          [
+            "7",
+            "length"
+          ]
+        ]
+      },
+      "batch": {
+        "type": "integer",
+        "default": 1,
+        "bindings": [
+          [
+            "7",
+            "batch_size"
+          ]
+        ]
+      },
+      "seed": {
+        "type": "integer",
+        "default": 42,
+        "bindings": [
+          [
+            "8",
+            "seed"
+          ]
+        ]
+      },
+      "steps": {
+        "type": "integer",
+        "default": 20,
+        "bindings": [
+          [
+            "8",
+            "steps"
+          ]
+        ]
+      },
+      "cfg": {
+        "type": "number",
+        "default": 5,
+        "bindings": [
+          [
+            "8",
+            "cfg"
+          ]
+        ]
+      },
+      "sampler": {
+        "type": "string",
+        "default": "euler",
+        "bindings": [
+          [
+            "8",
+            "sampler_name"
+          ]
+        ]
+      },
+      "scheduler": {
+        "type": "string",
+        "default": "simple",
+        "bindings": [
+          [
+            "8",
+            "scheduler"
+          ]
+        ]
+      },
+      "strength": {
+        "type": "number",
+        "default": 1,
+        "bindings": [
+          [
+            "8",
+            "denoise"
+          ]
+        ]
+      },
+      "fps": {
+        "type": "number",
+        "default": 24,
+        "bindings": [
+          [
+            "10",
+            "fps"
+          ]
+        ]
+      }
+    },
+    "modelFiles": [
+      {
+        "parameter": "diffusion",
+        "filename": "wan2.2_ti2v_5B_fp16.safetensors"
+      },
+      {
+        "parameter": "textEncoder",
+        "filename": "umt5_xxl_fp16.safetensors"
+      },
+      {
+        "parameter": "vae",
+        "filename": "wan2.2_vae.safetensors"
+      }
+    ],
+    "outputNodes": [
+      "10"
+    ],
+    "frameStep": 4,
+    "licenseFromModel": "wan22-ti2v-5b"
+  },
+  {
+    "id": "wan22-5b-img2vid",
+    "status": "SOURCE",
+    "nodeCount": 11,
+    "sha256": "7a29adccfa9057eef704e5b8743ca168e222e44de68409046db4438e5f3b143d",
+    "class_types": [
+      "UNETLoader",
+      "ModelSamplingSD3",
+      "CLIPLoader",
+      "VAELoader",
+      "CLIPTextEncode",
+      "Wan22ImageToVideoLatent",
+      "KSampler",
+      "VAEDecode",
+      "SaveWEBM",
+      "LoadImage"
+    ],
+    "filename": "wan22-5b-img2vid.json",
+    "kind": "video",
+    "modelId": "wan22-ti2v-5b",
+    "state": "experimental",
+    "inputs": {
+      "diffusion": {
+        "type": "string",
+        "default": "wan2.2_ti2v_5B_fp16.safetensors",
+        "bindings": [
+          [
+            "1",
+            "unet_name"
+          ]
+        ],
+        "modelFile": true
+      },
+      "textEncoder": {
+        "type": "string",
+        "default": "umt5_xxl_fp16.safetensors",
+        "bindings": [
+          [
+            "3",
+            "clip_name"
+          ]
+        ],
+        "modelFile": true
+      },
+      "vae": {
+        "type": "string",
+        "default": "wan2.2_vae.safetensors",
+        "bindings": [
+          [
+            "4",
+            "vae_name"
+          ]
+        ],
+        "modelFile": true
+      },
+      "prompt": {
+        "type": "string",
+        "default": "A red paper boat floating slowly in a calm pond, locked camera, gentle motion",
+        "bindings": [
+          [
+            "5",
+            "text"
+          ]
+        ]
+      },
+      "negative": {
+        "type": "string",
+        "default": "blurry, static, distorted",
+        "bindings": [
+          [
+            "6",
+            "text"
+          ]
+        ]
+      },
+      "width": {
+        "type": "integer",
+        "default": 512,
+        "bindings": [
+          [
+            "7",
+            "width"
+          ]
+        ]
+      },
+      "height": {
+        "type": "integer",
+        "default": 288,
+        "bindings": [
+          [
+            "7",
+            "height"
+          ]
+        ]
+      },
+      "frames": {
+        "type": "integer",
+        "default": 17,
+        "bindings": [
+          [
+            "7",
+            "length"
+          ]
+        ]
+      },
+      "batch": {
+        "type": "integer",
+        "default": 1,
+        "bindings": [
+          [
+            "7",
+            "batch_size"
+          ]
+        ]
+      },
+      "seed": {
+        "type": "integer",
+        "default": 42,
+        "bindings": [
+          [
+            "8",
+            "seed"
+          ]
+        ]
+      },
+      "steps": {
+        "type": "integer",
+        "default": 20,
+        "bindings": [
+          [
+            "8",
+            "steps"
+          ]
+        ]
+      },
+      "cfg": {
+        "type": "number",
+        "default": 5,
+        "bindings": [
+          [
+            "8",
+            "cfg"
+          ]
+        ]
+      },
+      "sampler": {
+        "type": "string",
+        "default": "euler",
+        "bindings": [
+          [
+            "8",
+            "sampler_name"
+          ]
+        ]
+      },
+      "scheduler": {
+        "type": "string",
+        "default": "simple",
+        "bindings": [
+          [
+            "8",
+            "scheduler"
+          ]
+        ]
+      },
+      "strength": {
+        "type": "number",
+        "default": 1,
+        "bindings": [
+          [
+            "8",
+            "denoise"
+          ]
+        ]
+      },
+      "fps": {
+        "type": "number",
+        "default": 24,
+        "bindings": [
+          [
+            "10",
+            "fps"
+          ]
+        ]
+      },
+      "inputImage": {
+        "type": "string",
+        "default": "ofm-start.png",
+        "bindings": [
+          [
+            "11",
+            "image"
+          ]
+        ]
+      }
+    },
+    "modelFiles": [
+      {
+        "parameter": "diffusion",
+        "filename": "wan2.2_ti2v_5B_fp16.safetensors"
+      },
+      {
+        "parameter": "textEncoder",
+        "filename": "umt5_xxl_fp16.safetensors"
+      },
+      {
+        "parameter": "vae",
+        "filename": "wan2.2_vae.safetensors"
+      }
+    ],
+    "outputNodes": [
+      "10"
+    ],
+    "frameStep": 4,
+    "licenseFromModel": "wan22-ti2v-5b"
+  },
+  {
+    "id": "wan21-1p3b-txt2vid",
+    "status": "SOURCE",
+    "nodeCount": 10,
+    "sha256": "1934522830e324057859b840059f65df30d09888044e4a4ba04e064d2e959d64",
+    "class_types": [
+      "UNETLoader",
+      "ModelSamplingSD3",
+      "CLIPLoader",
+      "VAELoader",
+      "CLIPTextEncode",
+      "WanImageToVideo",
+      "KSampler",
+      "VAEDecode",
+      "SaveWEBM"
+    ],
+    "filename": "wan21-1p3b-txt2vid.json",
+    "kind": "video",
+    "modelId": "wan21-t2v-1p3b",
+    "state": "experimental",
+    "inputs": {
+      "diffusion": {
+        "type": "string",
+        "default": "wan2.1_t2v_1.3B_fp16.safetensors",
+        "bindings": [
+          [
+            "1",
+            "unet_name"
+          ]
+        ],
+        "modelFile": true
+      },
+      "textEncoder": {
+        "type": "string",
+        "default": "umt5_xxl_fp16.safetensors",
+        "bindings": [
+          [
+            "3",
+            "clip_name"
+          ]
+        ],
+        "modelFile": true
+      },
+      "vae": {
+        "type": "string",
+        "default": "wan_2.1_vae.safetensors",
+        "bindings": [
+          [
+            "4",
+            "vae_name"
+          ]
+        ],
+        "modelFile": true
+      },
+      "prompt": {
+        "type": "string",
+        "default": "A red paper boat floating slowly in a calm pond, locked camera, gentle motion",
+        "bindings": [
+          [
+            "5",
+            "text"
+          ]
+        ]
+      },
+      "negative": {
+        "type": "string",
+        "default": "blurry, static, distorted",
+        "bindings": [
+          [
+            "6",
+            "text"
+          ]
+        ]
+      },
+      "width": {
+        "type": "integer",
+        "default": 512,
+        "bindings": [
+          [
+            "7",
+            "width"
+          ]
+        ]
+      },
+      "height": {
+        "type": "integer",
+        "default": 288,
+        "bindings": [
+          [
+            "7",
+            "height"
+          ]
+        ]
+      },
+      "frames": {
+        "type": "integer",
+        "default": 17,
+        "bindings": [
+          [
+            "7",
+            "length"
+          ]
+        ]
+      },
+      "batch": {
+        "type": "integer",
+        "default": 1,
+        "bindings": [
+          [
+            "7",
+            "batch_size"
+          ]
+        ]
+      },
+      "seed": {
+        "type": "integer",
+        "default": 42,
+        "bindings": [
+          [
+            "8",
+            "seed"
+          ]
+        ]
+      },
+      "steps": {
+        "type": "integer",
+        "default": 20,
+        "bindings": [
+          [
+            "8",
+            "steps"
+          ]
+        ]
+      },
+      "cfg": {
+        "type": "number",
+        "default": 6,
+        "bindings": [
+          [
+            "8",
+            "cfg"
+          ]
+        ]
+      },
+      "sampler": {
+        "type": "string",
+        "default": "euler",
+        "bindings": [
+          [
+            "8",
+            "sampler_name"
+          ]
+        ]
+      },
+      "scheduler": {
+        "type": "string",
+        "default": "simple",
+        "bindings": [
+          [
+            "8",
+            "scheduler"
+          ]
+        ]
+      },
+      "strength": {
+        "type": "number",
+        "default": 1,
+        "bindings": [
+          [
+            "8",
+            "denoise"
+          ]
+        ]
+      },
+      "fps": {
+        "type": "number",
+        "default": 16,
+        "bindings": [
+          [
+            "10",
+            "fps"
+          ]
+        ]
+      }
+    },
+    "modelFiles": [
+      {
+        "parameter": "diffusion",
+        "filename": "wan2.1_t2v_1.3B_fp16.safetensors"
+      },
+      {
+        "parameter": "textEncoder",
+        "filename": "umt5_xxl_fp16.safetensors"
+      },
+      {
+        "parameter": "vae",
+        "filename": "wan_2.1_vae.safetensors"
+      }
+    ],
+    "outputNodes": [
+      "10"
+    ],
+    "frameStep": 4,
+    "licenseFromModel": "wan21-t2v-1p3b"
+  },
+  {
+    "id": "ltxv-2b-txt2vid",
+    "status": "SOURCE",
+    "nodeCount": 13,
+    "sha256": "de4ba5220e612e525f15e24c657a49691e0e16b1fcf40246ab4fd4f006b9cbcb",
+    "class_types": [
+      "CheckpointLoaderSimple",
+      "CLIPLoader",
+      "CLIPTextEncode",
+      "LTXVConditioning",
+      "EmptyLTXVLatentVideo",
+      "RandomNoise",
+      "CFGGuider",
+      "KSamplerSelect",
+      "LTXVScheduler",
+      "SamplerCustomAdvanced",
+      "VAEDecode",
+      "SaveWEBM"
+    ],
+    "filename": "ltxv-2b-txt2vid.json",
+    "kind": "video",
+    "modelId": "ltxv-2b-v095",
+    "state": "experimental",
+    "inputs": {
+      "checkpoint": {
+        "type": "string",
+        "default": "ltx-video-2b-v0.9.5.safetensors",
+        "bindings": [
+          [
+            "1",
+            "ckpt_name"
+          ]
+        ],
+        "modelFile": true
+      },
+      "textEncoder": {
+        "type": "string",
+        "default": "t5xxl_fp16.safetensors",
+        "bindings": [
+          [
+            "2",
+            "clip_name"
+          ]
+        ],
+        "modelFile": true
+      },
+      "prompt": {
+        "type": "string",
+        "default": "A red paper boat floating slowly in a calm pond, locked camera, gentle motion",
+        "bindings": [
+          [
+            "3",
+            "text"
+          ]
+        ]
+      },
+      "negative": {
+        "type": "string",
+        "default": "blurry, distorted",
+        "bindings": [
+          [
+            "4",
+            "text"
+          ]
+        ]
+      },
+      "fps": {
+        "type": "number",
+        "default": 24,
+        "bindings": [
+          [
+            "5",
+            "frame_rate"
+          ],
+          [
+            "13",
+            "fps"
+          ]
+        ]
+      },
+      "width": {
+        "type": "integer",
+        "default": 512,
+        "bindings": [
+          [
+            "6",
+            "width"
+          ]
+        ]
+      },
+      "height": {
+        "type": "integer",
+        "default": 288,
+        "bindings": [
+          [
+            "6",
+            "height"
+          ]
+        ]
+      },
+      "frames": {
+        "type": "integer",
+        "default": 25,
+        "bindings": [
+          [
+            "6",
+            "length"
+          ]
+        ]
+      },
+      "batch": {
+        "type": "integer",
+        "default": 1,
+        "bindings": [
+          [
+            "6",
+            "batch_size"
+          ]
+        ]
+      },
+      "seed": {
+        "type": "integer",
+        "default": 42,
+        "bindings": [
+          [
+            "7",
+            "noise_seed"
+          ]
+        ]
+      },
+      "cfg": {
+        "type": "number",
+        "default": 3,
+        "bindings": [
+          [
+            "8",
+            "cfg"
+          ]
+        ]
+      },
+      "sampler": {
+        "type": "string",
+        "default": "euler",
+        "bindings": [
+          [
+            "9",
+            "sampler_name"
+          ]
+        ]
+      },
+      "steps": {
+        "type": "integer",
+        "default": 20,
+        "bindings": [
+          [
+            "10",
+            "steps"
+          ]
+        ]
+      }
+    },
+    "modelFiles": [
+      {
+        "parameter": "checkpoint",
+        "filename": "ltx-video-2b-v0.9.5.safetensors"
+      },
+      {
+        "parameter": "textEncoder",
+        "filename": "t5xxl_fp16.safetensors"
+      }
+    ],
+    "outputNodes": [
+      "13"
+    ],
+    "frameStep": 8,
+    "licenseFromModel": "ltxv-2b-v095"
+  },
+  {
+    "id": "ltxv-2b-img2vid",
+    "status": "SOURCE",
+    "nodeCount": 14,
+    "sha256": "d8244dd95a9d4b66488ea3dcbce44d20b442d8e506fe456dfaea66bb7e07acdb",
+    "class_types": [
+      "CheckpointLoaderSimple",
+      "CLIPLoader",
+      "CLIPTextEncode",
+      "LTXVConditioning",
+      "LTXVImgToVideo",
+      "RandomNoise",
+      "CFGGuider",
+      "KSamplerSelect",
+      "LTXVScheduler",
+      "SamplerCustomAdvanced",
+      "VAEDecode",
+      "SaveWEBM",
+      "LoadImage"
+    ],
+    "filename": "ltxv-2b-img2vid.json",
+    "kind": "video",
+    "modelId": "ltxv-2b-v095",
+    "state": "experimental",
+    "inputs": {
+      "checkpoint": {
+        "type": "string",
+        "default": "ltx-video-2b-v0.9.5.safetensors",
+        "bindings": [
+          [
+            "1",
+            "ckpt_name"
+          ]
+        ],
+        "modelFile": true
+      },
+      "textEncoder": {
+        "type": "string",
+        "default": "t5xxl_fp16.safetensors",
+        "bindings": [
+          [
+            "2",
+            "clip_name"
+          ]
+        ],
+        "modelFile": true
+      },
+      "prompt": {
+        "type": "string",
+        "default": "A red paper boat floating slowly in a calm pond, locked camera, gentle motion",
+        "bindings": [
+          [
+            "3",
+            "text"
+          ]
+        ]
+      },
+      "negative": {
+        "type": "string",
+        "default": "blurry, distorted",
+        "bindings": [
+          [
+            "4",
+            "text"
+          ]
+        ]
+      },
+      "fps": {
+        "type": "number",
+        "default": 24,
+        "bindings": [
+          [
+            "5",
+            "frame_rate"
+          ],
+          [
+            "13",
+            "fps"
+          ]
+        ]
+      },
+      "width": {
+        "type": "integer",
+        "default": 512,
+        "bindings": [
+          [
+            "6",
+            "width"
+          ]
+        ]
+      },
+      "height": {
+        "type": "integer",
+        "default": 288,
+        "bindings": [
+          [
+            "6",
+            "height"
+          ]
+        ]
+      },
+      "frames": {
+        "type": "integer",
+        "default": 25,
+        "bindings": [
+          [
+            "6",
+            "length"
+          ]
+        ]
+      },
+      "batch": {
+        "type": "integer",
+        "default": 1,
+        "bindings": [
+          [
+            "6",
+            "batch_size"
+          ]
+        ]
+      },
+      "strength": {
+        "type": "number",
+        "default": 1,
+        "bindings": [
+          [
+            "6",
+            "strength"
+          ]
+        ]
+      },
+      "seed": {
+        "type": "integer",
+        "default": 42,
+        "bindings": [
+          [
+            "7",
+            "noise_seed"
+          ]
+        ]
+      },
+      "cfg": {
+        "type": "number",
+        "default": 3,
+        "bindings": [
+          [
+            "8",
+            "cfg"
+          ]
+        ]
+      },
+      "sampler": {
+        "type": "string",
+        "default": "euler",
+        "bindings": [
+          [
+            "9",
+            "sampler_name"
+          ]
+        ]
+      },
+      "steps": {
+        "type": "integer",
+        "default": 20,
+        "bindings": [
+          [
+            "10",
+            "steps"
+          ]
+        ]
+      },
+      "inputImage": {
+        "type": "string",
+        "default": "ofm-start.png",
+        "bindings": [
+          [
+            "14",
+            "image"
+          ]
+        ]
+      }
+    },
+    "modelFiles": [
+      {
+        "parameter": "checkpoint",
+        "filename": "ltx-video-2b-v0.9.5.safetensors"
+      },
+      {
+        "parameter": "textEncoder",
+        "filename": "t5xxl_fp16.safetensors"
+      }
+    ],
+    "outputNodes": [
+      "13"
+    ],
+    "frameStep": 8,
+    "licenseFromModel": "ltxv-2b-v095"
+  }
+]

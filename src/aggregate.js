@@ -51,7 +51,7 @@
 
 import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, sniffBody, transportCause } from './http.js'
 import { egressFetch } from './egress.js'
-import { canAutoRouteLocal, localDirectFetch, managedLocalAt } from './local-models.js'
+import { canAutoRouteLocal, localDirectFetch, managedLocalAt, hostLocalProvider, localStreamRequest, localUsageFrame } from './local-models.js'
 import { chatEndpoint, defaultHeaders, getProvider, modelsEndpoint, providerModelId } from './providers/index.js'
 import { displayModelName } from './catalog.js'
 
@@ -245,9 +245,15 @@ export function buildAggregateCatalog(config) {
   // all, whatever the per-provider flags say.
   if (config?.enabled === false) return []
   const providers = config?.providers
-  if (!isRecord(providers)) return []
+  const binding = hostLocalProvider(config)
+  if (!isRecord(providers) && !binding) return []
   const entries = []
-  for (const [key, setting] of Object.entries(providers)) {
+  if (binding) {
+    const provider = getProvider('ofm_local')
+    for (const row of binding.catalog.filter(canAutoRouteLocal).slice(0, 300)) entries.push(entryOf(provider, row.modelId, 'discovered', binding, row))
+  }
+  for (const [key, setting] of Object.entries(providers ?? {})) {
+    if (key === 'ofm_local') continue // A persisted config can never forge this provider.
     if (!isRecord(setting) || setting.enabled !== true) continue
     const provider = getProvider(key)
     if (provider === null) continue
@@ -286,6 +292,11 @@ export function resolveProvider(config, providerId) {
   const provider = id === '' ? null : getProvider(id)
   if (provider === null) {
     throw new UpstreamError(`the aggregate lane has no provider "${id === '' ? String(providerId ?? '') : id}"`, CODE.client)
+  }
+  if (id === 'ofm_local') {
+    const binding = hostLocalProvider(config)
+    if (!binding || config?.enabled === false) throw new UpstreamError('OFM Local is not ready', CODE.client)
+    return { providerId: id, provider, apiKey: binding.credential, format: 'openai-chat', wire: 'chat', managedLocal: true, hostLocal: true }
   }
   const setting = settingFor(config, provider.id)
   if (setting?.enabled === false) {
@@ -540,6 +551,25 @@ function modelIdsFrom(payload) {
  * @returns {Promise<{status:number}>}
  */
 export async function postAggregateStreamed({ config, providerId, modelId, body, session, signal, onData, timeoutMs = TURN_TIMEOUT_MS }) {
+  if (providerId === 'ofm_local') {
+    const binding = hostLocalProvider(config)
+    if (!binding || config?.enabled === false || !binding.catalog.some(row => row.modelId === modelId && canAutoRouteLocal(row))) throw new UpstreamError('OFM Local model is not ready', CODE.client)
+    return binding.withConnection(modelId, async connection => {
+      let outbound = body
+      if (typeof outbound === 'string') { try { outbound = JSON.parse(outbound) } catch { throw new UpstreamError('invalid Local Hub request', CODE.client) } }
+      return postCompatibleStreamed({
+        url: connection.baseUrl + '/chat/completions', headers: connection.headers,
+        body: JSON.stringify(localStreamRequest({ ...outbound, model: connection.modelId ?? modelId, stream: true })),
+        model: modelId, wire: 'chat', signal, onData: raw => {
+          let frame
+          try { frame = JSON.parse(raw) } catch { onData(raw); return }
+          const normalized = localUsageFrame(frame)
+          onData(normalized === frame ? raw : JSON.stringify(normalized))
+        }, timeoutMs, secret: connection.secret ?? binding.credential,
+        label: 'OFM Local', fetch: localDirectFetch,
+      })
+    }, { signal }).catch(() => { throw new UpstreamError(signal?.aborted ? 'OFM Local request cancelled' : 'OFM Local request failed', signal?.aborted ? CODE.aborted : CODE.transport) })
+  }
   const resolved = resolveProvider(config, providerId)
   const model = text(modelId)
   let outbound = body

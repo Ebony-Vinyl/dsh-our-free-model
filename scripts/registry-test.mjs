@@ -19,7 +19,7 @@ import path from 'node:path'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { fileURLToPath } from 'node:url'
-import { postAggregateStreamed } from '../src/aggregate.js'
+import { postAggregateStreamed, buildAggregateCatalog } from '../src/aggregate.js'
 import {
   PROVIDERS,
   PROVIDER_IDS,
@@ -49,8 +49,8 @@ const raw = fs.readFileSync(path.join(repo, 'src/providers/registry.json'), 'utf
 // The `free` category is empty on purpose: OpenCode's keyless pool needs a
 // per-request fingerprint the aggregate transport cannot carry, so it is not a
 // row here (see README's aggregate section) — the free lane serves it instead.
-const EXPECTED_PROVIDERS = 77
-const EXPECTED_BY_CATEGORY = { apikey: 61, 'free-tier': 10, local: 4, oauth: 2 }
+const EXPECTED_PROVIDERS = 78
+const EXPECTED_BY_CATEGORY = { apikey: 61, 'free-tier': 10, local: 5, oauth: 2 }
 const EXPECTED_MODELS = 519
 const FLEETRELAY_MODELS = ['deepseek-v4.1-flash-free', 'gpt-6-astra']
 
@@ -144,10 +144,10 @@ check('provider ids are unique and sorted by category then id', () => {
   assert.deepEqual(ids, sorted.map(provider => provider.id), 'registry.json is not sorted')
 })
 
-check('every provider except the documented four keeps at least one model id', () => {
-  // Azure deployments are user-named and the three local servers list whatever
-  // the user loaded or pulled, so those four carry no ids by design.
-  const allowedEmpty = new Set(['azure_openai', 'llamacpp', 'lmstudio', 'ollama'])
+check('every provider except the documented dynamic catalogs keeps at least one model id', () => {
+  // Azure deployments are user-named; local servers and host-only OFM Local
+  // publish their live model catalog instead of an invented static roster.
+  const allowedEmpty = new Set(['azure_openai', 'llamacpp', 'lmstudio', 'ollama', 'ofm_local'])
   for (const provider of PROVIDERS) {
     if (allowedEmpty.has(provider.id)) continue
     assert.ok(provider.models.length > 0, `${provider.id}: empty model list`)
@@ -171,9 +171,22 @@ check('every base URL is absolute, slash-free at the end, and double-slash-free'
 // ── credentials ───────────────────────────────────────────────────────────────
 check('local and keyless providers carry a base URL; keyless rows have no credential env', () => {
   for (const provider of PROVIDERS) {
-    if (provider.local || provider.auth.kind === 'none') assert.ok(nonEmpty(provider.baseUrl), `${provider.id}: baseUrl is required`)
+    if (provider.id !== 'ofm_local' && (provider.local || provider.auth.kind === 'none')) assert.ok(nonEmpty(provider.baseUrl), `${provider.id}: baseUrl is required`)
     if (provider.auth.kind === 'none') assert.equal(provider.auth.env, null, `${provider.id}: env must be null`)
   }
+})
+
+check('OFM Local is host-only and cannot be registered from persisted provider settings', () => {
+  const provider = getProvider('ofm_local')
+  assert.equal(provider.local, true)
+  assert.equal(provider.auth.kind, 'apiKey')
+  assert.equal(provider.auth.env, null)
+  assert.equal(provider.auth.url, null)
+  assert.equal(provider.baseUrl, null)
+  assert.equal(chatEndpoint(provider), null)
+  assert.equal(modelsEndpoint(provider), null)
+  const config = { enabled: true, providers: { ofm_local: { enabled: true, apiKey: 'synthetic-key', baseUrl: 'http://127.0.0.1:12345/v1', models: ['forged'] } } }
+  assert.deepEqual(buildAggregateCatalog(config), [])
 })
 
 check('DeepSeek Bridge is a local endpoint requiring its own API key', () => {
@@ -186,7 +199,7 @@ check('DeepSeek Bridge is a local endpoint requiring its own API key', () => {
 
 check('apiKey providers name an env var and a credential URL', () => {
   for (const provider of PROVIDERS) {
-    if (provider.auth.kind !== 'apiKey') continue
+    if (provider.auth.kind !== 'apiKey' || provider.id === 'ofm_local') continue
     assert.ok(nonEmpty(provider.auth.env), `${provider.id}: auth.env`)
     assert.ok(nonEmpty(provider.auth.url), `${provider.id}: auth.url`)
   }
