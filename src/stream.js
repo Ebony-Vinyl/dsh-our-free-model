@@ -389,7 +389,13 @@ function reasoningOf(delta) {
 function feedChat(sink, payload, renameMap, onFinish) {
   if (payload.usage) onFinish(mapUsage(payload.usage), 'usage')
   for (const choice of payload.choices ?? []) {
-    const delta = choice.delta ?? {}
+    // A provider that answers `stream: true` with one complete completion body
+    // (HTTP 200 + application/json) puts the turn under `message`, not `delta`.
+    // Reading only `delta` projected that body to zero chunks — the turn looked
+    // like a successful empty answer, so the caller paid for it, saw nothing,
+    // and retried. Only fall back when no delta is present at all: a body that
+    // carries both has a real streamed answer in `delta`.
+    const delta = choice.delta === undefined || choice.delta === null ? choice.message ?? {} : choice.delta
     const reasoning = reasoningOf(delta)
     if (reasoning !== undefined) sink.reasoning('r', reasoning)
     if (typeof delta.content === 'string') sink.text('t', delta.content)
@@ -643,7 +649,8 @@ export async function * readStream(lines, wire, renameMap, now = () => Date.now(
 
 function carriesDelta(payload, wire) {
   if (wire === 'chat') return (payload.choices ?? []).some(choice => {
-    const delta = choice.delta ?? {}
+    // Same fallback as feedChat: a complete body carries its answer in `message`.
+    const delta = choice.delta === undefined || choice.delta === null ? choice.message ?? {} : choice.delta
     // Every shape `feedChat` reads has to start the window here too: a spelling
     // it consumes while this test missed it made the first observed frame the
     // first *visible* one, which on a reasoning-heavy model is minutes after
