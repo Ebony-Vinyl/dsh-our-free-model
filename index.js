@@ -601,7 +601,12 @@ export function apply(ctx, config) {
   extensionHookRuntime = extensions
   const accountChannelRuntime = createAccountChannelBridge(ctx.llm, () => {
     if (!disposed) modelRuntime.syncAggregateCatalog()
-  }, () => ctx.accountPool?.listAllAccounts?.() ?? [])
+  }, () => {
+    // accountPool belongs to the optional channel-pack fiber. This fiber only
+    // declares `llm`, so Cordis requires an opportunistic service lookup.
+    const pool = typeof ctx.get === 'function' ? ctx.get('accountPool') : undefined
+    return pool?.listAllAccounts?.() ?? []
+  })
   const modelRuntime = createModelRuntime({
     ...stores,
     logger,

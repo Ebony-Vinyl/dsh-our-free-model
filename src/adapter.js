@@ -391,6 +391,21 @@ export class FreeModelAdapter {
     return FALLBACK_IMAGE_PRICING
   }
 
+  /**
+   * Preserve normalized images. The 0.2.2 attachment seam reads `maxBytes`;
+   * 0.3 reads `maxImageBytes` and `imageTargetBytes`. Supply both vocabularies
+   * without binding the structural adapter to a kernel version or base class.
+   */
+  imageRequestTarget(_provider, _model, image) {
+    return {
+      width: image.width,
+      height: image.height,
+      maxBytes: image.bytes,
+      maxImageBytes: image.bytes,
+      imageTargetBytes: image.bytes,
+    }
+  }
+
   /** Models this route advertises right now. */
   async listModels(provider) {
     const state = this.deps.state()
