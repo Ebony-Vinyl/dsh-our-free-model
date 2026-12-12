@@ -1394,6 +1394,14 @@
         "reasoning": null
       },
       {
+        "id": "MiniMax-M4",
+        "name": "MiniMax M4",
+        "contextWindow": 1000000,
+        "vision": true,
+        "reasoning": true,
+        "canDisableThinking": false
+      },
+      {
         "id": "MiniMax-M2.7",
         "name": "MiniMax M2.7",
         "contextWindow": null,
