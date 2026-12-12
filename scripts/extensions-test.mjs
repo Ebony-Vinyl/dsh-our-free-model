@@ -322,6 +322,16 @@ console.log('=== 1. the signed registry is fetched, verified and parsed ===')
   check('a node: import fails the scan', scan.ok, false)
   const bannedScan = scanExtensionSource(bannedSource)
   check('a forbidden API fails the scan', bannedScan.ok, false)
+  // Import specifiers are read from raw source because the stripping pass
+  // blanks strings. Prose in comments/strings must not be read as a statement.
+  const proseImports = `// do not import 'node:fs' in a plugin
+/* e.g. import "child_process" is refused */
+const note = "never import 'node:vm'"
+export default { async prepareChat() { return { url: '${upstreamOrigin}/x' } } }
+`
+  check('imports in comments and strings are prose, not violations', scanExtensionSource(proseImports).ok, true)
+  const realImport = `import fs from 'node:fs'\nexport default {}\n`
+  check('a real forbidden import still fails the scan', scanExtensionSource(realImport).ok, false)
   // Covers: carried through when well-formed, dropped when malformed, and the
   // bytes are digest-verified before the first serve.
   const rowWithCover = view.plugins.find(plugin => plugin.manifest.id === 'fixture-channel')
