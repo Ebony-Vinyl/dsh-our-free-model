@@ -30,7 +30,7 @@ function resolveTarget(catalog, model) {
   const parsed = parseProviderModelId(model)
   if (!parsed) throw Object.assign(new Error('the embeddings model has no provider prefix'), { code: 'model_not_found' })
   const declared = getProvider(parsed.providerId)?.models?.find(entry => entry.id === parsed.modelId)
-  const capability = verifiedEmbeddings().get(parsed.modelId)
+  const capability = parsed.providerId === 'nvidia_nim' ? verifiedEmbeddings().get(parsed.modelId) : undefined
   return {
     providerId: parsed.providerId,
     modelId: parsed.modelId,

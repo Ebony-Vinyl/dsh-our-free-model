@@ -58,6 +58,9 @@ import { displayModelName } from './catalog.js'
 /** The channel tag every aggregate row carries, the way EAC and Kilo rows do. */
 export const AGGREGATE_CHANNEL = 'aggregate'
 
+/** Maximum decoded response bytes buffered by the aggregate JSON endpoint. */
+export const AGGREGATE_JSON_MAX_BYTES = 32 * 1024 * 1024
+
 const NVIDIA_ACCESS_TTL_MS = 20_000
 const NVIDIA_ACCESS_FAILURE_TTL_MS = 2_000
 const NVIDIA_STATUS_MAX_AGE_MS = 30_000
@@ -267,17 +270,23 @@ function authUsable(provider, setting) {
 
 /** The ids a provider should be served with, and where that list came from. */
 function modelIdsFor(provider, setting, managed) {
+  const verified = provider.id === 'nvidia_nim' ? new Set(provider.models.map(model => model.id)) : null
+  const select = (ids, source) => {
+    if (verified === null) return { ids, source }
+    const filtered = ids.filter(id => verified.has(id))
+    return filtered.length > 0 ? { ids: filtered, source } : { ids: [...verified], source: 'static' }
+  }
   const override = stringList(setting?.models)
-  if (override.length > 0) return { ids: override, source: 'static' }
+  if (override.length > 0) return select(override, 'static')
   if (Array.isArray(managed?.catalog)) {
     const ids = stringList(managed.catalog.filter(canAutoRouteLocal).map(row => row.modelId)).slice(0, 300)
-    return { ids, source: 'discovered' }
+    return select(ids, 'discovered')
   }
   // `discovered` is the optional cache a listing round writes back (see
   // `fetchProviderModels`): rows built from it are the only ones marked
   // 'discovered', so a picker can tell a live roster from a configured one.
   const discovered = stringList(setting?.discovered)
-  if (discovered.length > 0) return { ids: discovered, source: 'discovered' }
+  if (discovered.length > 0) return select(discovered, 'discovered')
   return { ids: provider.models.map(model => model.id), source: 'static' }
 }
 
@@ -461,6 +470,54 @@ function redact(value, apiKey) {
   return source
 }
 
+function requireAggregateEnabled(config) {
+  if (config?.enabled === false) throw new UpstreamError('the aggregate lane is switched off', CODE.client)
+}
+
+function requireVerifiedModel(providerId, modelId) {
+  if (providerId === 'nvidia_nim' && !getProvider(providerId).models.some(model => model.id === modelId)) {
+    throw new UpstreamError('the NVIDIA model is not verified', CODE.client, { status: 400 })
+  }
+}
+
+/** Bound both successful and failed bodies, including chunked/decompressed responses. */
+async function readAggregateJson(response) {
+  const tooLarge = () => new UpstreamError('aggregate JSON response exceeded the size limit', CODE.server, { status: 502 })
+  if (Number(response.headers.get('content-length')) > AGGREGATE_JSON_MAX_BYTES) {
+    await response.body?.cancel().catch(() => {})
+    throw tooLarge()
+  }
+  if (response.body === null) return ''
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let bytes = 0
+  let result = ''
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      bytes += value.byteLength
+      if (bytes > AGGREGATE_JSON_MAX_BYTES) throw tooLarge()
+      result += decoder.decode(value, { stream: true })
+    }
+    return result + decoder.decode()
+  } catch (error) {
+    await reader.cancel().catch(() => {})
+    throw error
+  } finally {
+    reader.releaseLock()
+  }
+}
+
+function safeJsonHeaders(response, secret) {
+  const headers = new Headers()
+  for (const name of ['content-type', 'x-request-id']) {
+    const value = response.headers.get(name)
+    if (value !== null) headers.set(name, redact(value, secret))
+  }
+  return headers
+}
+
 /**
  * Classify an upstream refusal, with the credential scrubbed out of whatever
  * the provider's body said about it.
@@ -635,8 +692,8 @@ function modelIdsFrom(payload) {
  * @returns {Promise<{status:number, headers:Headers, text:string}>}
  */
 export async function postAggregateJson({ config, providerId, modelId, path, body, signal, timeoutMs = TURN_TIMEOUT_MS }) {
-  await requireNvidiaStar(providerId)
-  const resolved = resolveProvider(config, providerId)
+  requireAggregateEnabled(config)
+  providerId = text(providerId)
   const endpoint = text(path)
   if (!endpoint.startsWith('/') || endpoint.startsWith('//') || /[\\?#\s]/.test(endpoint)) {
     throw new UpstreamError('aggregate request path must be a relative endpoint', CODE.client)
@@ -647,7 +704,10 @@ export async function postAggregateJson({ config, providerId, modelId, path, bod
     catch { throw new UpstreamError('aggregate request body is not valid JSON', CODE.client) }
   }
   if (!isRecord(outbound)) throw new UpstreamError('aggregate request body must be a JSON object', CODE.client)
-  const model = text(modelId)
+  const model = text(modelId) || (providerId === 'nvidia_nim' ? text(outbound.model) : '')
+  requireVerifiedModel(providerId, model)
+  await requireNvidiaStar(providerId)
+  const resolved = resolveProvider(config, providerId)
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   timer.unref?.()
@@ -663,9 +723,9 @@ export async function postAggregateJson({ config, providerId, modelId, path, bod
         redirect: 'error',
         signal: controller.signal,
       })
-      const responseText = await response.text()
+      const responseText = await readAggregateJson(response)
       if (!response.ok) throw classifyUpstream(response.status, responseText, retryAfterMs(response), secret)
-      return { status: response.status, headers: response.headers, text: responseText }
+      return { status: response.status, headers: safeJsonHeaders(response, secret), text: redact(responseText, secret) }
     } catch (error) {
       if (signal?.aborted) throw new UpstreamError('request aborted', CODE.aborted)
       if (controller.signal.aborted) throw new UpstreamError('aggregate JSON request timed out', CODE.timeout)
@@ -720,10 +780,21 @@ export async function postAggregateJson({ config, providerId, modelId, path, bod
  * @returns {Promise<{status:number}>}
  */
 export async function postAggregateStreamed({ config, providerId, modelId, body, session, signal, onData, timeoutMs = TURN_TIMEOUT_MS }) {
+  requireAggregateEnabled(config)
+  providerId = text(providerId)
+  let model = text(modelId)
+  let outbound = body
+  if (typeof outbound === 'string' && (model !== '' || providerId === 'nvidia_nim')) {
+    try { outbound = JSON.parse(outbound) }
+    catch { throw new UpstreamError('aggregate request body is not valid JSON', CODE.client) }
+    if (!isRecord(outbound)) throw new UpstreamError('aggregate request body must be a JSON object', CODE.client)
+  }
+  if (providerId === 'nvidia_nim' && model === '') model = text(outbound?.model)
+  requireVerifiedModel(providerId, model)
   await requireNvidiaStar(providerId)
   if (providerId === 'ofm_local') {
     const binding = hostLocalProvider(config)
-    if (!binding || config?.enabled === false || !binding.catalog.some(row => row.modelId === modelId && canAutoRouteLocal(row))) throw new UpstreamError('OFM Local model is not ready', CODE.client)
+    if (!binding || !binding.catalog.some(row => row.modelId === modelId && canAutoRouteLocal(row))) throw new UpstreamError('OFM Local model is not ready', CODE.client)
     return binding.withConnection(modelId, async connection => {
       let outbound = body
       if (typeof outbound === 'string') { try { outbound = JSON.parse(outbound) } catch { throw new UpstreamError('invalid Local Hub request', CODE.client) } }
@@ -741,13 +812,6 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
     }, { signal }).catch(() => { throw new UpstreamError(signal?.aborted ? 'OFM Local request cancelled' : 'OFM Local request failed', signal?.aborted ? CODE.aborted : CODE.transport) })
   }
   const resolved = resolveProvider(config, providerId)
-  const model = text(modelId)
-  let outbound = body
-  if (typeof outbound === 'string' && model !== '') {
-    try { outbound = JSON.parse(outbound) }
-    catch { throw new UpstreamError('aggregate request body is not valid JSON', CODE.client) }
-    if (!isRecord(outbound)) throw new UpstreamError('aggregate request body must be a JSON object', CODE.client)
-  }
   const bodyText = typeof outbound === 'string' ? outbound
     : JSON.stringify({ ...outbound, ...(model === '' ? {} : { model }), stream: true })
   return postCompatibleStreamed({
