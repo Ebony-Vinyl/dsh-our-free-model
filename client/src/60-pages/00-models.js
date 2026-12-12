@@ -1,6 +1,10 @@
     function ModelCard(props) {
-      const { model: m, t, onBench, bench, locked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable } = props
+      const { model: m, t, onBench, bench, locked, nvidiaNimLocked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable } = props
       const [perfOpen, setPerfOpen] = useState(false)
+      // Catalog rows may omit providerId, so retain the stable provider id as
+      // a display-layer fallback instead of coupling this lock to model names.
+      const isNvidiaNim = m.providerId === 'nvidia_nim' || (typeof m.id === 'string' && m.id.startsWith('nvidia_nim/'))
+      const cardLocked = locked === true || (isNvidiaNim && nvidiaNimLocked === true)
       const listed = m.availabilitySource === 'listing'
       const manual = m.availabilitySource === 'manual'
       const stateKey = `state.${m.availability}`
@@ -48,7 +52,7 @@
         // thing on the card that must never be the thing that gives way.
         h('div', { className: 'ofm_cardhead' },
           m.channel === 'eac' ? h('span', { className: 'ofm_chantag', title: t('tag.eacChannel') }, 'EAC') : null,
-          m.channel === 'eac' && locked === true ? h('span', { className: 'ofm_chantag', title: t('eac.lockedTitle') }, '🔒') : null,
+          cardLocked ? h('span', { className: 'ofm_chantag', title: isNvidiaNim ? t('nvidiaNim.lockedTitle') : t('eac.lockedTitle') }, '🔒') : null,
           m.channel === 'kilo' ? h('span', { className: 'ofm_chantag', title: t('tag.kiloChannel') }, 'Kilo') : null,
           m.isNew === true ? h('span', { className: 'ofm_newtag', title: t('tag.newTitle') }, t('tag.new')) : null,
           m.hot === true ? h('span', { className: 'ofm_hottag', title: t('tag.hotTitle') }, t('tag.hot')) : null,
@@ -88,6 +92,15 @@
             eacLogin === undefined ? null : h('div', { className: 'ofm_row' },
               h(Button, { kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login },
                 eacLogin.busy ? t('eac.starting') : t('eac.login'))))
+          : null,
+        isNvidiaNim && nvidiaNimLocked === true
+          ? h(Fragment, null,
+            h('p', { className: 'ofm_note' }, t('nvidiaNim.lockedNote')),
+            h('div', { className: 'ofm_row' },
+              eacLogin === undefined ? null : h(Button, {
+                kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login,
+              }, eacLogin.busy ? t('eac.starting') : t('eac.login')),
+              h(StarButton, { t })))
           : null,
         listed ? h('p', { className: 'ofm_note' }, t('hint.listed'))
           : manual && m.availability !== 'available' ? h('p', { className: 'ofm_note' }, m.detail || t(stateKey))
@@ -140,7 +153,7 @@
           m.hiddenByLane === true ? h('p', { className: 'ofm_note' }, t('visibility.laneHidden')) : null,
           m.hiddenByUser === true && (m.visibleIds ?? []).length > 0 ? h('p', { className: 'ofm_note' }, t('visibility.selectedBlocked')) : null),
         onBench === undefined ? null : h('div', { className: 'ofm_row' },
-          h(Button, { disabled: bench?.running === true, onClick: () => onBench(m) }, bench?.running === true ? t('bench.running') : t('bench.run')),
+          h(Button, { disabled: bench?.running === true || (isNvidiaNim && nvidiaNimLocked === true), onClick: () => onBench(m) }, bench?.running === true ? t('bench.running') : t('bench.run')),
           bench?.result === undefined ? null : h('span', { className: 'ofm_note' }, bench.result)))
     }
 

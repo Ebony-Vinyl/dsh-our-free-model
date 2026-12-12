@@ -7,7 +7,7 @@ import { t } from '../../i18n.mjs'
 import { CapabilityBadge, Confirm, Empty, Field, Heading, Notice, ResourceState, number } from '../components'
 import { hubApi, hubFailure, hubRequest, hubStream } from '../api'
 import { useHub, useHubResource } from '../state'
-import { capabilityState } from '../policy'
+import { capabilityUsable } from '../policy'
 import { PcmPlayer, playPcm } from '../audio'
 import type { StudioProps, VoiceProfile, VoiceProvider } from '../types'
 type VoiceTemplate = { engineId: string; voiceId: string; language: string; version: string | null; source: string; state: string;
@@ -29,10 +29,10 @@ export default function Voice(_props: StudioProps) {
   const provider = providers.data?.providers.find(row => row.id === binding?.engineId)
   const cloud = provider?.id === 'nvidia' || provider?.status.backend === 'cloud'
   const browserStreaming = provider?.id !== 'sherpa-onnx-cpu' && (provider?.capabilities.latency as { browserStreaming?: boolean } | undefined)?.browserStreaming === true
-  const canSpeak = (!browserStreaming || capabilityState(hub.capability('voice.fetch-stream')) === 'available')
-    && capabilityState(hub.capability(`voice.engine.${provider?.id}`)) === 'available'
+  const canSpeak = (!browserStreaming || capabilityUsable(hub.capability('voice.fetch-stream')))
+    && capabilityUsable(hub.capability(`voice.engine.${provider?.id}`))
     && Boolean(profile && !profile.consent.revokedAt && provider && ['ready', 'running'].includes(provider.status.state))
-  const canEdit = capabilityState(hub.capability('voice.profiles')) === 'available'
+  const canEdit = capabilityUsable(hub.capability('voice.profiles'))
   const stop = () => {
     stream.current?.abort(); player.current?.stop(); setPlaying(false); setBuffered(0)
     bufferedPlayer.current?.pause(); bufferedPlayer.current = null

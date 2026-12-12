@@ -38,9 +38,10 @@ import { baseModelId, FINGERPRINT_TOOLS } from './upstream.js'
 import { flattenResponsesTools, restoreResponsesToolName } from './messages.js'
 import { anthropicFrames, anthropicMessage, countTokens, foldAnthropicOutcome, fromAnthropicRequest } from './anthropic.js'
 import { toMessagesResponse, tryOptimizations } from './local-optimize.js'
-import { carryFailure, forwardFailure } from './http.js'
+import { carryFailure, classifyFailure, forwardFailure } from './http.js'
 import { writeSpeech } from './audio-http.js'
 import { geminiEndpoint, geminiError, geminiRoute } from './gemini.js'
+import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024
 const REQUEST_ID_HEADER = 'x-ofm-request-id'
@@ -430,9 +431,10 @@ export async function bindForwardPort(server, { address, port, attempts = BIND_A
  * @param {(event: object) => void} [options.onTrace] - bounded request diagnostics, separate from warnings
  * @param {() => object} [options.health] - 健康应答由各产品入口注入，默认保持插件兼容。
  * @param {(req: http.IncomingMessage, res: http.ServerResponse) => Promise<boolean>} [options.handleRequest] - 产品附加路由，返回 true 表示已处理。
+ * @param {(body: object, options: {signal: AbortSignal}) => Promise<{status: number, text: string, headers?: Headers|Record<string,string>}>} [options.embeddings]
  * @returns {Promise<{server: http.Server, port: number, close: () => Promise<void>}>}
  */
-export async function startForwardServer({ config, complete, modelRows, log = () => {}, onTrace = () => {}, heartbeatMs = SSE_HEARTBEAT_MS, optimize = null, health = () => ({ ok: true, service: 'our-free-model' }), handleRequest, media }) {
+export async function startForwardServer({ config, complete, modelRows, log = () => {}, onTrace = () => {}, heartbeatMs = SSE_HEARTBEAT_MS, optimize = null, health = () => ({ ok: true, service: 'our-free-model' }), handleRequest, media, embeddings = null }) {
   const server = http.createServer((req, res) => {
     const trace = traceRequest(req, res, 'forward', onTrace)
     void handle(req, res, trace).catch(error => {
@@ -513,6 +515,45 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
     if (req.method === 'GET' && (path === '/v1/models' || path === '/models')) {
       const rows = path === '/v1/models' && media?.openAiModelRows ? media.openAiModelRows() : modelRows()
       json(res, 200, { object: 'list', data: rows })
+      return
+    }
+    if (req.method === 'POST' && (path === '/v1/embeddings' || path === '/embeddings')) {
+      const body = await readBody(req)
+      if (typeof body.model !== 'string' || body.model.trim() === '') {
+        openAiError(res, 400, 'invalid_request_error', '`model` is required')
+        return
+      }
+      if (body.input === undefined || body.input === null) {
+        openAiError(res, 400, 'invalid_request_error', '`input` is required')
+        return
+      }
+      if (!modelRows().some(row => row.id === body.model)) {
+        openAiError(res, 404, 'not_found_error', `model "${body.model}" was not found`, 'model_not_found')
+        return
+      }
+      const embed = embeddings ?? media?.embeddings
+      if (typeof embed !== 'function') {
+        openAiError(res, 501, 'server_error', 'embeddings are not configured', 'not_supported')
+        return
+      }
+      await withRequestSignal(req, res, async signal => {
+        try {
+          const result = await embed(body, { signal })
+          if (signal.aborted) return
+          const headers = new Headers(result.headers)
+          if (result.status < 200 || result.status >= 300) {
+            throw classifyFailure(result.status, { error: { message: `embeddings upstream answered HTTP ${result.status}` } }, parseRetryAfterMs(headers.get('retry-after')))
+          }
+          res.writeHead(result.status, { ...corsHeaders(), 'content-type': headers.get('content-type') ?? 'application/json',
+            'content-length': Buffer.byteLength(result.text), 'cache-control': 'no-store' })
+          res.end(result.text)
+        } catch (error) {
+          if (signal.aborted || res.destroyed) return
+          const failure = forwardFailure({ failure: carryFailure(error) })
+          if (failure.retryAfterMs !== undefined) res.setHeader('retry-after', String(Math.ceil(failure.retryAfterMs / 1000)))
+          openAiError(res, failure.status, failure.error.type, failure.error.message, failure.error.code)
+        }
+      })
       return
     }
     if (req.method === 'POST' && (path === '/v1/chat/completions' || path === '/chat/completions')) {
