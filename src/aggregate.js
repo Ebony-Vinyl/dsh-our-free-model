@@ -58,6 +58,105 @@ import { displayModelName } from './catalog.js'
 /** The channel tag every aggregate row carries, the way EAC and Kilo rows do. */
 export const AGGREGATE_CHANNEL = 'aggregate'
 
+const NVIDIA_ACCESS_TTL_MS = 20_000
+const NVIDIA_ACCESS_FAILURE_TTL_MS = 2_000
+const NVIDIA_STATUS_MAX_AGE_MS = 30_000
+const NVIDIA_STAR_REQUIRED_MESSAGE = 'Sign in to EAC and star the OFM repository on GitHub to use NVIDIA NIM.'
+
+let nvidiaAccessReader = null
+let nvidiaAccessRevision = 0
+let nvidiaAccessCache = null
+let nvidiaAccessInFlight = null
+const nvidiaAccessReaders = []
+
+function resetNvidiaAccessCache() {
+  nvidiaAccessRevision += 1
+  nvidiaAccessCache = null
+  nvidiaAccessInFlight = null
+}
+
+/** Install the host-owned EAC status reader used by every NVIDIA aggregate call. */
+export function setNvidiaAccessReader(reader) {
+  if (reader !== null && typeof reader !== 'function') throw new TypeError('NVIDIA access reader must be a function or null')
+  if (reader === null) {
+    nvidiaAccessReaders.length = 0
+    nvidiaAccessReader = null
+    resetNvidiaAccessCache()
+    return () => {}
+  }
+  if (reader === nvidiaAccessReader) return () => {}
+  const registration = { reader }
+  nvidiaAccessReaders.push(registration)
+  nvidiaAccessReader = reader
+  resetNvidiaAccessCache()
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    const index = nvidiaAccessReaders.indexOf(registration)
+    if (index < 0) return
+    nvidiaAccessReaders.splice(index, 1)
+    if (nvidiaAccessReader === reader) {
+      nvidiaAccessReader = nvidiaAccessReaders.at(-1)?.reader ?? null
+      resetNvidiaAccessCache()
+    }
+  }
+}
+
+function starRequired() {
+  return new UpstreamError(NVIDIA_STAR_REQUIRED_MESSAGE, CODE.starRequired, { status: 403, statusCode: 403 })
+}
+
+function freshNvidiaAuthorization(status) {
+  if (!status || status.available !== true || status.mode !== 'worker'
+    || status.authorized !== true || status.starred !== true || status.unverified === true
+    || status.verificationFailure != null) return false
+  const checkedAt = status.checkedAt
+  const age = Date.now() - checkedAt
+  return Number.isFinite(checkedAt) && age >= 0 && age <= NVIDIA_STATUS_MAX_AGE_MS
+}
+
+async function nvidiaAuthorized() {
+  while (true) {
+    const revision = nvidiaAccessRevision
+    const reader = nvidiaAccessReader
+    if (typeof reader !== 'function') return false
+
+    const now = Date.now()
+    if (nvidiaAccessCache?.revision === revision && nvidiaAccessCache.expiresAt > now) return nvidiaAccessCache.allowed
+
+    let pending = nvidiaAccessInFlight?.revision === revision ? nvidiaAccessInFlight.promise : null
+    if (pending === null) {
+      pending = Promise.resolve().then(reader).then(status => {
+        try {
+          return {
+            allowed: freshNvidiaAuthorization(status),
+            checkedAt: Number.isFinite(status?.checkedAt) ? status.checkedAt : null,
+          }
+        } catch { return { allowed: false, checkedAt: null } }
+      }, () => ({ allowed: false, checkedAt: null }))
+      nvidiaAccessInFlight = { revision, promise: pending }
+    }
+    const verdict = await pending
+    if (revision !== nvidiaAccessRevision || reader !== nvidiaAccessReader) continue
+    if (nvidiaAccessInFlight?.promise === pending) nvidiaAccessInFlight = null
+    const allowed = verdict.allowed === true
+    const checked = Date.now()
+    nvidiaAccessCache = {
+      revision,
+      allowed,
+      expiresAt: allowed
+        ? Math.min(checked + NVIDIA_ACCESS_TTL_MS, verdict.checkedAt + NVIDIA_STATUS_MAX_AGE_MS)
+        : checked + NVIDIA_ACCESS_FAILURE_TTL_MS,
+    }
+    return allowed
+  }
+}
+
+async function requireNvidiaStar(providerId) {
+  if (providerId === 'nvidia_nim' && !(await nvidiaAuthorized())) throw starRequired()
+}
+
 /** Registry `format` -> the plugin's wire vocabulary (src/stream.js). */
 const WIRE_BY_FORMAT = Object.freeze({
   'openai-chat': 'chat',
@@ -536,6 +635,7 @@ function modelIdsFrom(payload) {
  * @returns {Promise<{status:number, headers:Headers, text:string}>}
  */
 export async function postAggregateJson({ config, providerId, modelId, path, body, signal, timeoutMs = TURN_TIMEOUT_MS }) {
+  await requireNvidiaStar(providerId)
   const resolved = resolveProvider(config, providerId)
   const endpoint = text(path)
   if (!endpoint.startsWith('/') || endpoint.startsWith('//') || /[\\?#\s]/.test(endpoint)) {
@@ -620,6 +720,7 @@ export async function postAggregateJson({ config, providerId, modelId, path, bod
  * @returns {Promise<{status:number}>}
  */
 export async function postAggregateStreamed({ config, providerId, modelId, body, session, signal, onData, timeoutMs = TURN_TIMEOUT_MS }) {
+  await requireNvidiaStar(providerId)
   if (providerId === 'ofm_local') {
     const binding = hostLocalProvider(config)
     if (!binding || config?.enabled === false || !binding.catalog.some(row => row.modelId === modelId && canAutoRouteLocal(row))) throw new UpstreamError('OFM Local model is not ready', CODE.client)

@@ -55,7 +55,7 @@ import { PluginUpdater, installationIsManaged } from './src/updater.js'
 import { selfReload, watchPackage, isReloading, canSafelyHotReload } from './src/reload.js'
 import { rejectionFor, isLoopbackHost, connectionAdmissionView } from './src/trust.js'
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
-import { buildAggregateCatalog, fetchProviderModels, isAggregateEntry, testProvider } from './src/aggregate.js'
+import { buildAggregateCatalog, fetchProviderModels, isAggregateEntry, setNvidiaAccessReader, testProvider } from './src/aggregate.js'
 import { buildComboCatalog, COMBO_STRATEGIES, isComboEntry, normalizeCombos, pruneRotation } from './src/combos.js'
 import { getProvider, listProviders } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
@@ -452,6 +452,8 @@ export function apply(ctx, config) {
       return { ok: cleared }
     },
   }
+  const releaseNvidiaAccess = setNvidiaAccessReader(() => eacAuth.status())
+  ctx.effect(() => () => releaseNvidiaAccess(), 'our-free-model: NVIDIA star gate')
 
   // ── push channel ────────────────────────────────────────────────────────────
   const push = createPushHub({ logger })

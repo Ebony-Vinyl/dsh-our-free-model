@@ -43,7 +43,8 @@ const portCache = new WeakMap()
 function nvidiaPorts(ctx) {
   if (!portCache.has(ctx)) {
     const read = ctx.providers?.nvidiaAggregate
-    portCache.set(ctx, typeof read === 'function' ? createNvidiaHostPorts({ aggregate: read, signal: ctx.signal }) : {})
+    const access = ctx.providers?.nvidiaAccess
+    portCache.set(ctx, typeof read === 'function' ? createNvidiaHostPorts({ aggregate: read, access, signal: ctx.signal }) : {})
   }
   return portCache.get(ctx)
 }

@@ -36,6 +36,7 @@ export const CODE = {
   // a refusal neither wipes the cached roster nor sends anyone chasing a
   // re-install; the settings page answers it with a login prompt instead.
   authorization: 'AUTHORIZATION_REQUIRED',
+  starRequired: 'STAR_REQUIRED',
   // The free lane's client gate: the gateway judged *this client* and refused
   // the whole lane (403 FreeTierError). Not a credential, not a model, not
   // retryable — a refusal this install cannot retry away.
@@ -727,6 +728,7 @@ export function forwardFailure(outcome, anthropic = false) {
   const classes = {
     INVALID_CREDENTIAL: [401, 'authentication_error'],
     AUTHORIZATION_REQUIRED: [403, 'permission_error'],
+    STAR_REQUIRED: [403, 'permission_error'],
     LANE_LOCKED: [403, 'permission_error'],
     REGION_BLOCKED: [403, 'permission_error'],
     PERMISSION_DENIED: [403, 'permission_error'],
