@@ -4,17 +4,26 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import os from 'node:os'
 import { removeOwned } from '../src/plugin-platform/helpers/filesystem.mjs'
 
 const require = createRequire(new URL('../packages/standalone/package.json', import.meta.url))
-const { build } = require('esbuild'), { createElement } = require('react'), { renderToStaticMarkup } = require('react-dom/server')
+let build, createElement, renderToStaticMarkup
+try {
+  ({ build } = require('esbuild'))
+  ;({ createElement } = require('react'))
+  ;({ renderToStaticMarkup } = require('react-dom/server'))
+} catch {
+  console.log('skip local-hub-models-ui: React is not installed in the offline job (standalone-frontend covers it)')
+  process.exit(0)
+}
 const frontend = new URL('../packages/standalone/frontend/local-hub/', import.meta.url)
 const reasons = ['UNIFIED_MEMORY_SINGLE_BUDGET', 'MOE_EXPERT_OFFLOAD_UNCALIBRATED', 'GPU_FULL_OFFLOAD_DOES_NOT_FIT_CPU_ESTIMATE_USED',
   'MEMORY_ESTIMATE_UNCALIBRATED_4K_ONE_SLOT', 'ENGINE_LOAD_CHECK_REQUIRED', 'CONTEXT_EXCEEDS_MODEL_LIMIT', 'RAM_AVAILABLE_UNKNOWN',
   'INSUFFICIENT_AVAILABLE_RAM', 'BELOW_CATALOG_RAM_PROFILE', 'DISK_AVAILABLE_UNKNOWN', 'INSUFFICIENT_DISK_HEADROOM', 'INSUFFICIENT_VRAM']
 
 test('Models fit reasons render localized labels with raw codes only in closed diagnostic details', async () => {
-  const temp = path.resolve(process.env.TEMP), root = await mkdtemp(path.join(temp, 'lh-models-ui-'))
+  const temp = path.resolve(os.tmpdir()), root = await mkdtemp(path.join(temp, 'lh-models-ui-'))
   const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   try {
     const bundle = await build({ entryPoints: [fileURLToPath(new URL('fit-reasons.tsx', frontend))], bundle: true, format: 'esm', platform: 'node',

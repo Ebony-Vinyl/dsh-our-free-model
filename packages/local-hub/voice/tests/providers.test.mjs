@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
 import path from 'node:path'
+import os from 'node:os'
 import { createRegistry } from '../../registry.mjs'
 import { publicJson, validateModelEntry } from '../../contracts.mjs'
 import { createNvidiaAudioPort } from '../../shared/providers.mjs'
@@ -31,7 +32,7 @@ test('NVIDIA wrapper exercises the existing host port, terms gating and no clone
   await engine.close()
 })
 test('catalog SHA verification rehashes bytes from fake downloader; absent ports fail closed', async () => {
-  const root = await fs.mkdtemp(path.join(process.env.TEMP, 'voice-digest-'))
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-digest-'))
   try {
     const file = path.join(root, 'asset.bin'); await fs.writeFile(file, 'good bytes')
     const specification = { name: 'asset.bin', size: 10, sha256: digest('good bytes') }
@@ -48,7 +49,7 @@ test('catalog SHA verification rehashes bytes from fake downloader; absent ports
   } finally { await fs.rm(root, { recursive: true }) }
 })
 test('failed and pre-aborted installs leave no staging or version and can retry', async () => {
-  const root = await fs.mkdtemp(path.join(process.env.TEMP, 'voice-rollback-'))
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-rollback-'))
   const signal = new AbortController().signal
   const plan = { runtimeEntryId: VOICE_CATALOG_CANDIDATES[0].id, ttsEntryId: VOICE_CATALOG_CANDIDATES[1].id, licenseAccepted: true }
   let calls = 0
@@ -72,7 +73,7 @@ test('failed and pre-aborted installs leave no staging or version and can retry'
   } finally { await sherpa.close(); await fs.rm(root, { recursive: true }) }
 })
 test('voice module validates in actual registry and routes stay bounded/private', async () => {
-  const root = await fs.mkdtemp(path.join(process.env.TEMP, 'voice-registry-'))
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-registry-'))
   const registry = await createRegistry({ dataDir: root, jobs: {}, signal: new AbortController().signal, clock: Date.now }, { factories: [createVoiceModule] })
   try {
     assert.deepEqual(registry.moduleIds(), ['voice'])
@@ -100,7 +101,7 @@ test('existing audio service adapter preserves cloud routes and returns valid lo
 })
 
 test('profile revocation aborts an active resolved synthesis and blocks reuse', async () => {
-  const root = await fs.mkdtemp(path.join(process.env.TEMP, 'voice-revoke-'))
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-revoke-'))
   let privatePort
   const module = createVoiceModule({ dataDir: root, providers: { nvidiaAudio: createNvidiaAudioPort(fakeService) }, signal: new AbortController().signal }, {
     expose: value => { privatePort = value },

@@ -2,12 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
 import path from 'node:path'
+import os from 'node:os'
 import { cleanVoiceEnv, inventory, checkInventory, runOwned, verifyCatalogExecutables } from '../../engines/voice/runtime.mjs'
 import { createSherpaVoice } from '../../engines/voice/sherpa.mjs'
 import { encodeWav } from '../wav.mjs'
 
 test('inventory accepts Kokoro !v data and rejects tampered inventory', async () => {
-  const root = await fs.mkdtemp(path.join(process.env.TEMP, 'voice-inventory-'))
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-inventory-'))
   try {
     await fs.mkdir(path.join(root, 'espeak-ng-data', 'voices', '!v'), { recursive: true })
     const file = path.join(root, 'espeak-ng-data', 'voices', '!v', 'test')
@@ -33,7 +34,7 @@ test('catalog pins bind every executable to its exact member and digest', () => 
 })
 
 test('owned execution uses clean env, frozen onExit DTO, cancellation and stop', async () => {
-  const root = await fs.mkdtemp(path.join(process.env.TEMP, 'voice-process-'))
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-process-'))
   try {
     const executable = path.join(root, 'inert.exe'); await fs.writeFile(executable, 'fixture; never executed')
     let stopped = 0, spawned = 0
@@ -63,7 +64,7 @@ test('owned execution uses clean env, frozen onExit DTO, cancellation and stop',
 })
 
 test('CPU adapter passes the verified Kokoro data directory and outputs buffered PCM', async () => {
-  const root = await fs.mkdtemp(path.join(process.env.TEMP, 'voice-cpu-argv-'))
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-cpu-argv-'))
   const home = path.join(root, 'engines', 'voice', 'sherpa-onnx-1.12.17-win-x64')
   const runtime = path.join(home, 'versions', '1.12.17')
   const model = path.join(root, 'engines', 'voice', 'kokoro-int8-multi-lang-v1_0', 'versions', 'v1_0')
