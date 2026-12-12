@@ -1,7 +1,7 @@
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual'
-import { Boxes, Check, CircleAlert, CircleCheck, Copy, Eye, EyeOff, LoaderCircle, Play, RefreshCw, Search, SlidersHorizontal, Square, X } from 'lucide-react'
+import { Boxes, Check, CircleAlert, CircleCheck, Copy, Eye, EyeOff, LoaderCircle, LockKeyhole, LogIn, Play, RefreshCw, Search, SlidersHorizontal, Square, Star, X } from 'lucide-react'
 import { providers } from 'ofm-provider-list'
 import { Badge, Button, Input } from './components/ui'
 import { t, numLocale, providerText } from './i18n.mjs'
@@ -22,6 +22,19 @@ const channelName = (id: string) => {
   return provider ? providerText(provider, 'name') : id
 }
 const number = (value: number) => formatNumber(value, numLocale())
+const isNvidiaNim = (model: Model) => model.providerId === 'nvidia_nim' || model.id.startsWith('nvidia_nim/')
+const needsNvidiaNimAuth = (auth: Summary['eacAuth']) => auth?.authorized !== true || auth?.starred !== true
+const githubRepoUrl = (repo?: string) => {
+  if (!repo) return undefined
+  try {
+    const url = new URL(repo.includes('://') ? repo : `https://github.com/${repo}`)
+    if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'github.com') return undefined
+    const [owner, name, ...extra] = url.pathname.split('/').filter(Boolean)
+    const normalizedName = name?.replace(/\.git$/i, '')
+    if (!owner || !normalizedName || extra.length || !/^[A-Za-z0-9_.-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(normalizedName)) return undefined
+    return `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(normalizedName)}`
+  } catch { return undefined }
+}
 const capacity = (value?: number) => value && Number.isFinite(value) && value > 0
   ? formatCompact(value, numLocale(), { maxUnit: 'K' }) : t('mdl.unknown')
 const VISIBILITY_LANES: VisibilityLane[] = ['free', 'kilo', 'eac', 'aggregate', 'subscription', 'combo', 'account', 'extension']
@@ -74,7 +87,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
   const pending = useRef<AbortController | undefined>(undefined)
   const activeRef = useRef(active)
   activeRef.current = active
-  const hasEac = summary.eacAuth?.available === true && summary.catalog.some(model => model.channel === 'eac')
+  const hasEac = summary.eacAuth?.available === true && summary.catalog.some(model => model.channel === 'eac' || isNvidiaNim(model))
   useEffect(() => {
     if (!active || !hasEac) return
     const controller = new AbortController()
@@ -215,7 +228,8 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
       event.preventDefault()
       const model = models[index]
       const hidden = model.hiddenByUser || model.hiddenByGroup || model.hiddenByLane || model.hiddenByAllowlist
-      if (summary.settings.enabled && (model.routable || hidden) && !operation) void run('test', model)
+      if (summary.settings.enabled && (model.routable || hidden) && !operation
+        && !(isNvidiaNim(model) && needsNvidiaNimAuth(summary.eacAuth))) void run('test', model)
       return
     }
     const pageSize = Math.max(1, Math.floor((scrollRef.current?.clientHeight ?? rowHeight) / rowHeight))
@@ -238,6 +252,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
 
   const run = async (kind: Operation, model?: Model) => {
     if (pending.current || !activeRef.current) return
+    if (kind === 'test' && model && isNvidiaNim(model) && needsNvidiaNimAuth(summary.eacAuth)) return
     const controller = new AbortController()
     pending.current = controller
     setOperation(kind); setError(''); setMessage('')
@@ -520,6 +535,8 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
             const model = models[item.index]
             const rowId = testModelIdFor(model)
             const testing = operation === 'test' && test !== undefined && testModelIdFor(test.model) === rowId
+            const nvidiaNimLocked = isNvidiaNim(model) && needsNvidiaNimAuth(summary.eacAuth)
+            const nvidiaNimStarUrl = nvidiaNimLocked ? githubRepoUrl(summary.eacAuth?.repo) : undefined
             const eacRegionUnavailable = model.channel === 'eac' && summary.eacAuth?.regionUnavailable === true
             const state = eacRegionUnavailable ? 'region-blocked'
               : model.availabilitySource === 'listing' ? 'listed' : model.availability ?? 'unknown'
@@ -550,13 +567,17 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
               <div role="cell" className="model-limits"><span title={model.contextWindow ? `${model.contextWindow} Token` : undefined}>{capacity(model.contextWindow)} <small>{t('mdl.context')}</small></span>
                 <span title={model.maxOutput ? `${model.maxOutput} Token` : undefined}>{capacity(model.maxOutput)} <small>{t('mdl.output')}</small></span></div>
               <div role="cell" className="model-state">
-                <Badge tone={state === 'available' ? 'success' : failed || ['unavailable', 'throttled', 'region-blocked'].includes(state) ? 'warning' : 'neutral'}
-                  style={eacRegionUnavailable ? { whiteSpace: 'normal' } : undefined}>{availabilityName}</Badge>
-                {manual && state !== 'available' && model.detail && <small title={model.detail}
+                {nvidiaNimLocked && <div className="model-nim-lock" role="note">
+                  <Badge tone="warning"><LockKeyhole size={12} aria-hidden="true" />{t('mdl.nimLocked')}</Badge>
+                  <small className="model-nim-gate-copy">{t('mdl.nimGateExplain')}</small>
+                </div>}
+                {!nvidiaNimLocked && <Badge tone={state === 'available' ? 'success' : failed || ['unavailable', 'throttled', 'region-blocked'].includes(state) ? 'warning' : 'neutral'}
+                  style={eacRegionUnavailable ? { whiteSpace: 'normal' } : undefined}>{availabilityName}</Badge>}
+                {!nvidiaNimLocked && manual && state !== 'available' && model.detail && <small title={model.detail}
                   style={{ maxWidth: '100%', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{model.detail}</small>}
                 {!model.routable && <small>{visibilityReason || t('mdl.accessHidden')}</small>}
-                {model.ttftMs != null && <small>{t.format('mdl.ttft', { ms: number(model.ttftMs) })}</small>}</div>
-              <div role="cell" className="model-row-actions">
+                {!nvidiaNimLocked && model.ttftMs != null && <small>{t.format('mdl.ttft', { ms: number(model.ttftMs) })}</small>}</div>
+              <div role="cell" className={`model-row-actions${nvidiaNimLocked ? ' model-row-actions-locked' : ''}`}>
                 {model.visibilityLane !== undefined && <Button variant="ghost"
                   disabled={visibilitySaving || (knownPolicy.mode === 'blocklist' && (model.hiddenByGroup === true || model.hiddenByLane === true))}
                   title={visibilityReason || (knownPolicy.mode === 'allowlist' ? visibility.allowlist : visibility.blocklist)}
@@ -574,7 +595,13 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
                   className={copied === rowId ? 'md-copy-done' : ''}>
                   {copied === rowId ? <Check size={16} /> : <Copy size={16} />}
                 </Button>
-                <Button variant="outline" disabled={!!disabledReason} title={disabledReason || t.format('mdl.testModelTitle', { name: model.name })}
+                {nvidiaNimLocked && nvidiaNimStarUrl && <a className="ui-button ui-button-ghost model-nim-gate-link" href={nvidiaNimStarUrl} target="_blank"
+                  rel="noopener noreferrer" aria-label={t('mdl.nimStarAria')} title={t('mdl.nimStarAria')}>
+                  <Star size={13} aria-hidden="true" />{t('mdl.nimStarLink')}
+                </a>}
+                {nvidiaNimLocked && <Button variant="ghost" size="sm" className="model-nim-gate-link" aria-label={t('mdl.nimEacLoginAria')} title={t('mdl.nimEacLoginAria')}
+                  onClick={() => host.navigate('eac')}><LogIn size={13} aria-hidden="true" />{t('mdl.nimEacLogin')}</Button>}
+                <Button variant="outline" disabled={nvidiaNimLocked || !!disabledReason} title={nvidiaNimLocked ? t('mdl.nimGateExplain') : disabledReason || t.format('mdl.testModelTitle', { name: model.name })}
                   aria-label={t.format('mdl.testModelAria', { id: model.id })} onClick={() => { void run('test', model) }}
                   className={testing ? 'md-testing' : ''}>
                   {testing ? <LoaderCircle size={14} className="spinning" /> : <Play size={14} />}{t('mdl.testButton')}

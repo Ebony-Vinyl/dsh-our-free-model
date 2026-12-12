@@ -11,6 +11,7 @@ export interface VisibilityPolicy {
 
 export interface Model {
   id: string
+  providerId?: string
   testModelId?: string
   name: string
   channel: string
@@ -220,7 +221,7 @@ export interface Summary {
   catalogSyncedAt: number
   settings: ServiceSettings
   channels: { state: string; error?: string }
-  eacAuth?: { available?: boolean; local?: boolean; authorized?: boolean; login?: string; regionUnavailable?: boolean }
+  eacAuth?: { available?: boolean; local?: boolean; authorized?: boolean; starred?: boolean; login?: string; repo?: string; regionUnavailable?: boolean }
   catalog: Model[]
   plugins?: PluginsSummary | null
 }
