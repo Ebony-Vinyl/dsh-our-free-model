@@ -144,6 +144,23 @@ await checkAsync('a cache written for a different roster is ignored', async () =
   assert.equal(view.repos.find(row => row.id === 'eac-desktop').stars, 2034)
 })
 
+await checkAsync('a cache whose id now names a different repository is ignored', async () => {
+  const dir = temp()
+  const cacheFile = path.join(dir, 'picks.json')
+  // Written before the roster pointed the same id at another repository. The
+  // ids all match, so an id-only roster check accepted it and served the old
+  // repository's stars as this one's, marked fresh for six hours.
+  const stale = PICK_REPOS.map(row => ({ id: row.id, repo: `${row.repo}-old`, stars: 999, stale: false }))
+  fs.writeFileSync(cacheFile, JSON.stringify({ at: 9_000, repos: stale }))
+  const { fetchImpl, calls } = stubGitHub(ANSWER)
+  const picks = createPickStats({ fetchImpl, cacheFile, now: () => 9_500 })
+  const view = await picks.view()
+  assert.equal(calls.length, PICK_REPOS.length, 'the roster is asked again rather than answered from the cache')
+  assert.equal(view.repos.find(row => row.id === 'eac-desktop').stars, 2034, 'the live count, not the old repository 999')
+  assert.ok(view.repos.every(row => !row.repo.endsWith('-old')), 'no cached row survives with the previous repository name')
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
 await checkAsync('a failed refresh is retried sooner than a good one expires', async () => {
   const { fetchImpl, calls } = stubGitHub({ 'Ebony-Vinyl/EAC-Desktop': 500, 'Ebony-Vinyl/EAC-Pack': 500 })
   let clock = 1_000
