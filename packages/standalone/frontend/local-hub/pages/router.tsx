@@ -23,9 +23,15 @@ export default function Router(_props: StudioProps) {
   const generate = () => {
     if (!prompt.trim() || !validBudget) return
     setPlan(undefined); setResult(undefined)
-    void action.run('plan', signal => capabilityApi.router.plan({ prompt: prompt.trim(), ...(tierHint === 'auto' ? {} : { tierHint: tierHint as RouterTier }), ...(budget ? { budget: Number(budget) } : {}) }, signal), setPlan)
+    void action.run('plan', signal => capabilityApi.router.plan({ prompt: prompt.trim(), ...(tierHint === 'auto' ? {} : { tierHint: tierHint as RouterTier }), ...(budget ? { budget: Number(budget) } : {}) }, signal), value => {
+      setPlan(value)
+      void history.reload()
+    })
   }
-  const execute = () => { if (plan) void action.run('execute', signal => capabilityApi.router.execute(plan.planId, signal), setResult) }
+  const execute = () => { if (plan) void action.run('execute', signal => capabilityApi.router.execute(plan.planId, signal), value => {
+    setResult(value)
+    void history.reload()
+  }) }
   return <div className="lh-capability"><Heading page="router" />
     <div className="lh-cap-model"><GitBranch size={18} aria-hidden="true" /><div><span>{t('lh.router.currentModel')}</span><strong><bdi>{plan?.modelId ?? defaultModel ?? t('lh.router.modelPending')}</bdi></strong><p>{plan ? reasonText(plan) : t('lh.router.modelReason')}</p></div></div>
     <Card className="lh-card lh-cap-input"><Field label={t('lh.router.task')}><textarea rows={3} value={prompt} disabled={Boolean(action.busy)} placeholder={t('lh.router.taskPlaceholder')} onChange={event => { setPrompt(event.target.value); reset() }} /></Field>

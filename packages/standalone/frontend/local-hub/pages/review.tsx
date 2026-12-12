@@ -17,7 +17,10 @@ export default function Review(_props: StudioProps) {
   const run = () => {
     if (!task.trim() || !answer.trim()) return
     setReview(undefined); setImprovement(undefined)
-    void action.run('review', signal => capabilityApi.review.run({ task: task.trim(), answer: answer.trim(), rubricId }, signal), setReview)
+    void action.run('review', signal => capabilityApi.review.run({ task: task.trim(), answer: answer.trim(), rubricId }, signal), value => {
+      setReview(value)
+      void history.reload()
+    })
   }
   const improve = () => { if (review) void action.run('improve', signal => capabilityApi.review.improve(review.id, signal), setImprovement) }
   const severities = [...new Set(review?.issues.map(issue => issue.severity) ?? [])].sort((first, second) => {

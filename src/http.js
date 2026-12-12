@@ -552,6 +552,7 @@ export async function readSse(source, onData, signal, timeoutMs = 300000) {
   const decoder = new TextDecoder()
   let buffer = ''
   let data = []
+  let dataBytes = 0
   let rawJson = ''
   let deadline = Date.now() + timeoutMs
   // Did this read carry anything a caller would call progress? A keepalive is a
@@ -605,6 +606,7 @@ export async function readSse(source, onData, signal, timeoutMs = 300000) {
   const dispatch = () => {
     const payload = data.join('\n')
     data = []
+    dataBytes = 0
     if (payload.trim() === '[DONE]') return true
     if (payload !== '') {
       onData(payload)
@@ -622,6 +624,7 @@ export async function readSse(source, onData, signal, timeoutMs = 300000) {
     if (rawJson || text.trimStart().startsWith('{')) {
       if (!rawJson && dispatch()) return true
       rawJson += (rawJson ? '\n' : '') + text
+      if (rawJson.length > 8 * 1024 * 1024) throw new UpstreamError('upstream event exceeded its size limit', CODE.server)
       let payload
       try { payload = JSON.parse(rawJson) } catch { return false }
       rawJson = ''
@@ -641,6 +644,8 @@ export async function readSse(source, onData, signal, timeoutMs = 300000) {
       if (valueText.trim() === '[DONE]') { dispatch(); return true }
       if (valueText !== '') content = true
       data.push(valueText)
+      dataBytes += Buffer.byteLength(valueText, 'utf8') + 1
+      if (dataBytes > 512 * 1024) throw new UpstreamError('upstream event exceeded its size limit', CODE.server)
     }
     return false
   }

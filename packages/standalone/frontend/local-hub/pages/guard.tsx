@@ -94,16 +94,21 @@ export default function Guard(_props: StudioProps) {
   const audit = useHubResource<GuardAudit>('/guard/audit'), action = useCapabilityAction(), policyAction = useCapabilityAction()
   const [text, setText] = useState(''), [stage, setStage] = useState<GuardStage>('input')
   const [policyId, setPolicyId] = useState('default'), [fastScreen, setFastScreen] = useState(true)
+  const [newPolicyId, setNewPolicyId] = useState('')
   const [decision, setDecision] = useState<GuardDecision>(), [rulesText, setRulesText] = useState('[]'), [policySaved, setPolicySaved] = useState(false), [policyValidationError, setPolicyValidationError] = useState('')
   const selectedPolicy = policies.data?.policies.find(policy => policy.id === policyId)
   useEffect(() => { if (selectedPolicy) { setRulesText(JSON.stringify(selectedPolicy.rules, null, 2)); setPolicySaved(false); setPolicyValidationError('') } }, [selectedPolicy?.id])
   const savePolicy = () => {
     const rules = parseRulesJson(rulesText)
     if (!rules) { setPolicySaved(false); setPolicyValidationError(t('lh.guard.rulesInvalid')); return }
+    const target = newPolicyId.trim() || policyId
+    if (!/^[a-z0-9][a-z0-9.-]{0,79}$/.test(target)) { setPolicySaved(false); setPolicyValidationError(t('lh.guard.policyIdInvalid')); return }
     setPolicyValidationError('')
     policyAction.clearError(); setPolicySaved(false)
-    void policyAction.run('save-policy', signal => capabilityApi.guard.updatePolicy(policyId, rules, signal), value => {
+    void policyAction.run('save-policy', signal => capabilityApi.guard.updatePolicy(target, rules, signal), value => {
       policies.setData(current => ({ policies: [...(current?.policies ?? []).filter(row => row.id !== value.policy.id), value.policy] }))
+      setPolicyId(value.policy.id)
+      setNewPolicyId('')
       setPolicySaved(true)
     })
   }
@@ -152,6 +157,7 @@ export default function Guard(_props: StudioProps) {
       </Card>
       <Card className="lh-card lh-guard-policy"><div className="lh-title-icon lh-cap-card-title"><SlidersHorizontal size={18} /><h2>{t('lh.guard.editPolicy')}</h2></div>
         <Field label={t('lh.guard.policy')}><select value={policyId} disabled={Boolean(policyAction.busy)} onChange={event => { setPolicyId(event.target.value); setPolicySaved(false) }}>{(policies.data?.policies ?? []).map(policy => <option key={policy.id} value={policy.id}>{policy.id}</option>)}</select></Field>
+        <Field label={t('lh.guard.newPolicyId')} help={t('lh.guard.newPolicyIdHelp')}><input value={newPolicyId} disabled={Boolean(policyAction.busy)} placeholder={t('lh.guard.newPolicyIdPlaceholder')} onChange={event => { setNewPolicyId(event.target.value); setPolicySaved(false); setPolicyValidationError('') }} /></Field>
         <Field label={t('lh.guard.rulesJson')} help={t('lh.guard.rulesHelp')}><textarea rows={12} spellCheck={false} value={rulesText} disabled={!selectedPolicy || Boolean(policyAction.busy)} aria-invalid={Boolean(rulesText.trim() && !parseRulesJson(rulesText))} onChange={event => { setRulesText(event.target.value); setPolicySaved(false); setPolicyValidationError(''); policyAction.clearError() }} /></Field>
         {!parseRulesJson(rulesText) && <Notice error>{policyValidationError || t('lh.guard.rulesInvalid')}</Notice>}{policyAction.error && <Notice error>{policyAction.error}</Notice>}{policySaved && <Notice>{t('lh.guard.policySaved')}</Notice>}
         <Button disabled={!selectedPolicy || !parseRulesJson(rulesText) || Boolean(policyAction.busy)} busy={policyAction.busy === 'save-policy'} onClick={savePolicy}><Save size={15} />{t('lh.guard.savePolicy')}</Button>
