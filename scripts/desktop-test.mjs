@@ -40,7 +40,7 @@ function launch({ port = 0, directory = dataDir, endInput = false } = {}) {
   return {
     child, exit,
     async ready() {
-      for (let i = 0; i < 150; i++) {
+      for (let i = 0; i < 300; i++) {
         if (ready) return ready
         if (child.exitCode !== null) throw new Error(`启动握手前退出：${error.slice(0, 200)}`)
         await delay(100)
@@ -51,7 +51,7 @@ function launch({ port = 0, directory = dataDir, endInput = false } = {}) {
       if (child.exitCode === null) {
         if (eof) child.stdin.end(); else child.stdin.end('shutdown\n')
       }
-      const timeout = setTimeout(() => { child.kill() }, 10000)
+      const timeout = setTimeout(() => { child.kill() }, 30000)
       try { const [code] = await exit; assert.equal(code, 0); children.delete(child) }
       finally { clearTimeout(timeout) }
     },

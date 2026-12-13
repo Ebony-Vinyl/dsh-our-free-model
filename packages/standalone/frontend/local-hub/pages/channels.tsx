@@ -4,7 +4,7 @@ import { Badge, Button, Card, Input } from '../../components/ui'
 import { t } from '../../i18n.mjs'
 import { CapabilityBadge, Confirm, Empty, Field, Heading, JobQueue, Notice, ResourceState, Time } from '../components'
 import { hubApi } from '../api'
-import { capabilityState, realEvidence } from '../policy'
+import { capabilityUsable, realEvidence } from '../policy'
 import { useHub, useHubResource } from '../state'
 import type { LlmModel, QqCredentialsStatus, QqStatus, StudioProps } from '../types'
 
@@ -18,7 +18,7 @@ export default function Channels(_props: StudioProps) {
   const [appId, setAppId] = useState(''), [modelId, setModelId] = useState(''), [credentialAction, setCredentialAction] = useState<'overwrite' | 'delete'>()
   const secretInput = useRef<HTMLInputElement>(null)
   const [pairCode, setPairCode] = useState<{ code: string; expiresAt: number }>(), [approve, setApprove] = useState('')
-  const capability = hub.capability('connectors.qq.official'), available = capabilityState(capability) === 'available'
+  const capability = hub.capability('connectors.qq.text'), available = capabilityUsable(capability)
   const channel = resource.data?.channel
   const canStore = active && Boolean(credentials.data) && !credentials.error
   useEffect(() => { if (active) void resource.reload() }, [hub.revision, active])

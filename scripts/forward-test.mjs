@@ -32,7 +32,7 @@ import { V2_OFFICIAL_TOOL_ORDER } from '../src/o2a/official-tools.js'
 import { readStream } from '../src/stream.js'
 import { applyFingerprint } from '../src/upstream.js'
 import { fromOpenAiMessages } from '../index.js'
-import { publicModelRows } from '../src/core/completion.js'
+import { createForwardCompletion, publicModelRows } from '../src/core/completion.js'
 import { until } from './lib/fake-kernel.mjs'
 
 let failures = 0
@@ -926,6 +926,148 @@ await checkAsync('responses streaming gives text and calls distinct output index
     assert.equal(start.item.id, item.item.id)
     if (item.item.type === 'function_call') assert.equal(start.item.call_id, item.item.call_id)
   }
+})
+
+await checkAsync('responses streaming closes a truncated call without swapping another call in', async () => {
+  const lane = makeLane()
+  const base = await serve(lane)
+  lane.script = () => ({
+    chunks: [
+      { type: 'tool-call-delta', index: 2, id: 'call_a', name: 'mytool', argumentsDelta: '{"a":1' },
+      { type: 'tool-call-delta', index: 3, id: 'call_b', name: 'mytool', argumentsDelta: '{"b":2}' },
+      { type: 'finish', reason: { kind: 'max-tokens' } },
+    ],
+    outcome: {
+      text: '', truncated: true,
+      toolCalls: [
+        { slot: 2, id: 'call_a', name: 'mytool', arguments: '{"a":1' },
+        { slot: 3, id: 'call_b', name: 'mytool', arguments: '{"b":2}' },
+      ],
+    },
+  })
+  const response = await authFetch(base, '/v1/responses', {
+    model: 'muse-spark-1.3-contributor-free', input: 'hi', stream: true,
+    tools: [{ type: 'function', name: 'mytool', parameters: { type: 'object', properties: {} } }],
+  })
+  assert.equal(response.status, 200)
+  const body = await response.text()
+  const frames = body.split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)))
+  const added = frames.filter(frame => frame.type === 'response.output_item.added' && frame.item.type === 'function_call')
+  const done = frames.filter(frame => frame.type === 'response.output_item.done' && frame.item.type === 'function_call')
+  assert.equal(added.length, 2, 'both calls were announced on the stream')
+  assert.deepEqual(done.map(frame => frame.item.id), added.map(frame => frame.item.id),
+    'every announced call must close with its own id, not a survivor shifted into its slot')
+  const complete = done.find(frame => frame.item.id === added[1].item.id)
+  assert.equal(complete.item.arguments, '{"b":2}', 'the surviving call keeps its own arguments')
+  const cut = done.find(frame => frame.item.id === added[0].item.id)
+  assert.equal(cut.item.status, 'incomplete', 'the cut call is closed as incomplete, not left in progress')
+})
+
+async function responseEvents(base) {
+  const response = await authFetch(base, '/v1/responses', { model: 'fixture', input: 'hi', stream: true })
+  assert.equal(response.status, 200)
+  return (await response.text()).split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)))
+}
+
+for (const cut of [0, 1, 2]) {
+  await checkAsync('responses keeps parallel call identities when truncating call ' + cut, async () => {
+    // Exercise the real fold: it removes the cut call before the forwarder sees
+    // the outcome. The adapter can omit ids, and slots need not be sequential.
+    const slots = [7, 0, 4]
+    const ids = ['call_1', undefined, undefined]
+    const prefix = '{"value":'
+    const tails = slots.map((_, i) => String(i) + (i === cut ? '' : '}'))
+    const args = tails.map(tail => prefix + tail)
+    const complete = createForwardCompletion({
+      state: () => ({ catalog: [{ id: 'fixture' }], membership: { 'our-free-model': ['fixture'] }, settings: {} }),
+      adapter: {
+        async *stream() {
+          yield { type: 'text-delta', index: 1, text: 'checking' }
+          for (const [i, index] of slots.entries()) {
+            yield { type: 'tool-call-delta', index, id: ids[i], name: 'mytool', argumentsDelta: prefix }
+          }
+          for (let i = slots.length - 1; i >= 0; i--) {
+            yield { type: 'tool-call-delta', index: slots[i], argumentsDelta: tails[i] }
+          }
+          yield { type: 'finish', reason: { kind: 'max-tokens' } }
+        },
+      },
+    })
+    const base = await serve({ complete })
+    const frames = await responseEvents(base)
+    const added = frames.filter(frame => frame.type === 'response.output_item.added')
+    const done = frames.filter(frame => frame.type === 'response.output_item.done')
+    assert.equal(frames.at(-1).type, 'response.completed')
+    const final = frames.at(-1).response
+    assert.equal(final.status, 'incomplete')
+    assert.equal(final.incomplete_details.reason, 'max_output_tokens')
+    assert.deepEqual(added.map(frame => frame.output_index), [0, 1, 2, 3])
+    assert.deepEqual(done.map(frame => frame.output_index), [0, 1, 2, 3])
+    assert.deepEqual(final.output, done.map(frame => frame.item))
+    assert.equal(new Set(final.output.slice(1).map(item => item.call_id)).size, 3)
+    for (const [i, item] of final.output.slice(1).entries()) {
+      const start = added[i + 1].item
+      assert.equal(item.id, start.id)
+      assert.equal(item.call_id, start.call_id)
+      assert.equal(item.status, i === cut ? 'incomplete' : 'completed')
+      assert.equal(item.arguments, args[i])
+      const events = frames.filter(frame => frame.item_id === start.id)
+      assert.ok(events.every(frame => frame.output_index === i + 1))
+      assert.equal(events.filter(frame => frame.type === 'response.function_call_arguments.delta').map(frame => frame.delta).join(''), args[i])
+      assert.deepEqual(events.filter(frame => frame.type === 'response.function_call_arguments.done').map(frame => frame.arguments),
+        i === cut ? [] : [args[i]])
+    }
+
+    const response = await authFetch(base, '/v1/responses', { model: 'fixture', input: 'hi' })
+    const json = await response.json()
+    assert.equal(json.status, 'incomplete')
+    const calls = json.output.filter(item => item.type === 'function_call')
+    assert.deepEqual(calls.map(item => item.arguments), args.filter((_, i) => i !== cut))
+    assert.deepEqual(calls.map(item => item.status), ['completed', 'completed'])
+    if (cut !== 0) assert.equal(calls[0].call_id, ids[0])
+    assert.ok(calls.every(item => item.call_id))
+    assert.equal(new Set(calls.map(item => item.call_id)).size, 2)
+  })
+}
+
+await checkAsync('responses matches legacy summaries without slots and keeps outcome-only calls distinct', async () => {
+  const lane = makeLane()
+  const base = await serve(lane)
+  lane.script = () => ({
+    chunks: [
+      { type: 'tool-call-delta', index: 9, name: 'mytool', argumentsDelta: '{"cut":' },
+      { type: 'tool-call-delta', index: 5, id: 'second', name: 'mytool', argumentsDelta: '{"b":' },
+      { type: 'tool-call-delta', index: 8, name: 'mytool', argumentsDelta: '{"c":3}' },
+    ],
+    outcome: { text: '', truncated: true, toolCalls: [
+      { name: 'mytool', arguments: '{"c":3}' },
+      { id: 'second', name: 'mytool', arguments: '{"b":2}' },
+      { slot: 0, name: 'mytool', arguments: '{"d":4}' },
+      { name: 'mytool', arguments: '{"e":5}' },
+    ] },
+  })
+  const frames = await responseEvents(base)
+  const items = frames.at(-1).response.output
+  assert.deepEqual(items.map(item => item.arguments), ['{"cut":', '{"b":2}', '{"c":3}', '{"d":4}', '{"e":5}'])
+  assert.deepEqual(items.map(item => item.status), ['incomplete', 'completed', 'completed', 'completed', 'completed'])
+  assert.deepEqual(frames.filter(frame => frame.type === 'response.output_item.added').map(frame => frame.item.id),
+    items.map(item => item.id))
+})
+
+await checkAsync('empty text and reasoning deltas do not reserve phantom output indexes before a tool', async () => {
+  const lane = makeLane()
+  const base = await serve(lane)
+  lane.script = () => ({
+    chunks: [
+      { type: 'reasoning-delta', index: 0, text: '' },
+      { type: 'text-delta', index: 1, text: '' },
+      { type: 'tool-call-delta', index: 2, name: 'mytool', argumentsDelta: '{}' },
+    ],
+    outcome: { text: '', toolCalls: [{ slot: 2, name: 'mytool', arguments: '{}' }] },
+  })
+  const frames = await responseEvents(base)
+  assert.deepEqual(frames.filter(frame => frame.type === 'response.output_item.added').map(frame => frame.output_index), [0])
+  assert.equal(frames.at(-1).response.output[0].type, 'function_call')
 })
 
 await checkAsync('responses streams reasoning as a summary item and keeps item ids unique across turns', async () => {

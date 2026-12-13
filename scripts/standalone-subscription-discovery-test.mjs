@@ -24,6 +24,19 @@ export async function verifySubscriptionDiscovery() {
       return [slots[slot], value => { slots[slot] = typeof value === 'function' ? value(slots[slot]) : value }]
     },
     useRef(value) { const slot = index++; return slots[slot] ??= { current: value } },
+    useContext() { return true },
+    useDocumentActive() { return true },
+    PageActivity: Symbol('PageActivity'),
+    useResource() { return { data: undefined, error: undefined, pending: false } },
+    deduplicate(_key, request) { return request() },
+    resources: new Map(),
+    Resource: class {
+      constructor(options) { this.options = options }
+      start() { void this.options.request(new AbortController().signal); return () => {} }
+      refresh() { return this.options.request(new AbortController().signal) }
+      reset() {}
+      read() { return { pending: false } }
+    },
     useCallback(callback, deps) {
       const slot = index++, previous = slots[slot]
       if (previous && deps.every((value, offset) => value === previous.deps[offset])) return previous.value

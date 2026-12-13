@@ -24,6 +24,7 @@ const check = (name, run) => {
 }
 
 const app = read('packages/standalone/frontend/app.tsx')
+const pages = read('packages/standalone/frontend/runtime/pages.ts')
 const shell = read('packages/standalone/frontend/components/shell.tsx')
 const plugins = read('packages/standalone/frontend/plugins.tsx')
 const pluginPage = read('packages/standalone/frontend/plugin-page.tsx')
@@ -50,10 +51,10 @@ const stripComments = source => source
 const CJK = /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/
 
 check('the console imports the plugin center and the page host', () => {
-  assert.match(app, /from '\.\/plugins'/)
-  assert.match(app, /from '\.\/plugin-page'/)
-  assert.match(app, /<Plugins summary=\{snapshot\.summary\} host=\{host\} active \/>/)
-  assert.match(app, /<PluginPage page=\{pluginPage\} onNotice=\{setNotice\} \/>/)
+  assert.match(pages, /plugins: named\(\(\) => import\('\.\.\/plugins'\), 'Plugins'\)/)
+  assert.match(pages, /'plugin-page': named\(\(\) => import\('\.\.\/plugin-page'\), 'PluginPage'\)/)
+  assert.match(app, /pages\['plugin-page'\]\.Component/)
+  assert.match(app, /pluginPage/)
   assert.match(app, /import '\.\/plugins\.css'/)
   assert.match(app, /import '\.\/plugin-page\.css'/)
 })
@@ -65,7 +66,9 @@ check('the sidebar appends plugin pages to the derived whitelist', () => {
 })
 
 check('the plugin center covers market, installed, built-in and developer flows', () => {
-  assert.match(plugins, /host\.request<Marketplace>\('\/plugins'/)
+  assert.match(plugins, /const request: MarketRequest/)
+  assert.match(plugins, /host\.request<T>\(path, body, timeoutMs, controller\.signal\)/)
+  assert.match(plugins, /request<Marketplace>\('\/plugins'/)
   assert.match(plugins, /'\/plugins\/install'/)
   assert.match(plugins, /'\/plugins\/install-local'/)
   assert.match(plugins, /'\/plugins\/uninstall'/)
@@ -99,9 +102,9 @@ check('market freshness and initial load errors are visible and recoverable', ()
   usesKey(plugins, 'plugins.fresh.unknown', '更新时间未知')
   assert.match(plugins, /freshnessLabel\(registryMeta\.fetchedAt\)/)
   usesKey(plugins, 'plugins.index.unknown', '索引来源未知 · 更新时间未知')
-  assert.match(plugins, /aria-busy=\{data === undefined && busy === 'load'\}/)
+  assert.match(plugins, /aria-busy=\{loading\}/)
   assert.match(plugins, /className="plugin-load-error" role="alert"/)
-  assert.match(plugins, /onClick=\{\(\) => void load\(\)\} disabled=\{busy !== ''\}>/)
+  assert.match(plugins, /onClick=\{\(\) => void load\(\)\} disabled=\{busy !== '' \|\| loading\}>/)
   assert.match(css, /\.plugin-load-error/)
 })
 
@@ -219,7 +222,8 @@ check('the built plugin carries the new styles and strings', () => {
   assert.ok(web.includes('app.css') && web.includes('app.js'))
   assert.match(css, /\.plugins-page/)
   assert.match(css, /\.plugin-page-frame/)
-  const bundle = read('packages/standalone/web/app.js')
+  const bundle = web.filter(name => name.endsWith('.js'))
+    .map(name => read(`packages/standalone/web/${name}`)).join('\n')
   assert.match(bundle, /插件中心/)
   assert.match(bundle, /allow-scripts/)
 })

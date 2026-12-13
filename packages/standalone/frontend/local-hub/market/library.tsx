@@ -4,7 +4,7 @@ import { t } from '../../i18n.mjs'
 import { bytes, Confirm, Empty, JobProgress, Notice, Time, VirtualList } from '../components'
 import { hubApi } from '../api'
 import { useHub, useHubResource } from '../state'
-import { capabilityState, realEvidence, terminal } from '../policy'
+import { capabilityUsable, terminal } from '../policy'
 import { marketApi } from './api'
 import { useMarketAction, useMarketResource } from './hooks'
 import { CommercialBadge, MarketResourceState, PlanWarnings } from './shared'
@@ -38,7 +38,7 @@ export function MarketLibrary({ onModels }: { onModels(): void }) {
     <VirtualList rows={imports.data?.imports ?? []} estimate={240} render={row => {
       const model = models.data?.models.find(item => item.id === row.id)
       const capability = hub.capabilities.find(item => item.id === 'llm.chat' && (!item.modelId || item.modelId === row.id) && (!item.engineId || item.engineId === 'llamacpp'))
-      const canRun = row.runnable && model?.installed && realEvidence(model.evidence) && capabilityState(capability) === 'available' && ['ready', 'running'].includes(engine?.status.state ?? '')
+      const canRun = row.runnable && model?.installed && capabilityUsable(capability) && ['ready', 'running'].includes(engine?.status.state ?? '')
       return <div className="lh-market-import" key={row.id}><div className="lh-section-title"><h3><bdi>{row.displayName}</bdi></h3><Time at={row.createdAt} /></div><p className="lh-help"><bdi>{row.repo} · {row.quant ?? '—'} · {bytes(row.files.reduce((sum, file) => sum + file.size, 0))}</bdi></p><Notice warning>{t('lh.market.importWarning')}</Notice><CommercialBadge value={row.license.commercialOk} /><PlanWarnings codes={row.warnings} />
         {!row.runnable && <p className="lh-help">{t('lh.market.manualEngine')}</p>}
         {row.runnable && !canRun && <p className="lh-help">{t('lh.market.engineUnavailable')}</p>}

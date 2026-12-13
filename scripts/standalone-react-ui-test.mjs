@@ -23,7 +23,7 @@ const settings = {
   hiddenModelIds: [], hideFreeModels: false, hideEacModels: false,
   visibilityPolicy: { mode: 'blocklist', hiddenLanes: [], visibleIds: [] },
 }
-let loggedIn = false, key = 'ofm-ui-isolated-key', summaryReads = 0, disclaimerAcknowledged = false, requestLang = '', modelTestStarted
+let loggedIn = false, key = 'ofm-ui-isolated-key', summaryReads = 0, statsReads = 0, disclaimerAcknowledged = false, requestLang = '', modelTestStarted
 let damagedChannel = ''
 const catalog = () => {
   const policy = settings.visibilityPolicy ?? { mode: 'blocklist', hiddenLanes: [], visibleIds: [] }
@@ -62,7 +62,7 @@ try {
     if (endpoint === '/session') { loggedIn = body.key === key || body.bootstrapToken === 'test'; return answer(loggedIn ? { ok: true } : { error: '登录令牌无效' }, loggedIn ? 200 : 401) }
     if (!loggedIn) return answer({ error: '管理会话已失效，请重新登录' }, 401)
     if (endpoint === '/summary') { summaryReads++; return answer(summary()) }
-    if (endpoint === '/stats') return answer(buildStats({}, []))
+    if (endpoint === '/stats') { statsReads++; return answer(buildStats({}, [])) }
     if (endpoint === '/disclaimer') return answer({ acknowledged: disclaimerAcknowledged })
     if (endpoint === '/disclaimer/ack') { disclaimerAcknowledged = true; return answer({ ok: true }) }
     if (endpoint === '/settings') { Object.assign(settings, body); return answer({ settings }) }
@@ -199,11 +199,11 @@ try {
   console.log('react UI: #1209 损坏渠道状态、余额和账号对象、模型 null 元素均显示错误并可重试恢复')
   await page.getByRole('tab', { name: '请求日志', exact: true }).click()
   // 等待轮询真实执行；刷新不应重置渠道子页。
-  const previousReads = summaryReads
+  const previousReads = statsReads
   await page.waitForFunction(() => true)
   const deadline = Date.now() + 20000
-  while (summaryReads === previousReads && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 250))
-  assert.ok(summaryReads > previousReads, '15 秒自动轮询应执行')
+  while (statsReads === previousReads && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 250))
+  assert.ok(statsReads > previousReads, '15 秒统计自动轮询应执行')
   assert.equal(await page.getByRole('tab', { name: '请求日志', exact: true }).getAttribute('aria-selected'), 'true', '刷新不得重置渠道子页')
   await nav('EAC 协付渠道'); await page.getByRole('heading', { name: 'EAC 协付渠道', exact: true }).waitFor()
   await nav('API 接入')
@@ -215,6 +215,8 @@ try {
     if (imageDir) await page.screenshot({ path: path.join(imageDir, `react-connection-${name}.png`), fullPage: true })
   }
   await page.setViewportSize({ width: 1280, height: 900 })
+  await page.locator('.console-nav-item').first().click()
+  await page.getByTestId('overview-ready').waitFor()
   await page.locator('.lang-toggle').click()
   await page.getByTestId('overview-ready').waitFor()
   assert.equal(await page.evaluate(() => localStorage.getItem('ofm-lang')), 'en')
@@ -223,6 +225,8 @@ try {
   await verifyModelCancel('Models', 'Test model: fixture/model', 'Cancel test', 'Test cancelled')
   await nav('Service settings'); await page.getByTestId('settings-ready').waitFor()
   await page.getByRole('heading', { name: 'Service settings', exact: true }).waitFor()
+  await page.locator('.console-nav-item').first().click()
+  await page.getByTestId('overview-ready').waitFor()
   await page.locator('.lang-toggle').click()
   await page.getByTestId('overview-ready').waitFor()
   assert.equal(await page.evaluate(() => localStorage.getItem('ofm-lang')), 'zh')

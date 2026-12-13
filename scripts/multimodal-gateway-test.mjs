@@ -41,6 +41,33 @@ async function success(res) {
   assert.equal(res.status, 200, res.status === 200 ? undefined : await res.text())
   return res.json()
 }
+function wavPreview(body, bytes) {
+  const prefix = new TextDecoder().decode(bytes.subarray(0, 64))
+  return (body.status === undefined ? 'WAV upload' : 'HTTP ' + body.status) + ' ' + JSON.stringify(prefix)
+}
+async function assertWavBytes(body, expected) {
+  // Node 22 can allocate tens of GiB building a per-byte diff for a failed
+  // Buffer assertion. Keep exact byte equality, but only report scalars.
+  const actual = Buffer.from(await body.arrayBuffer())
+  const preview = wavPreview(body, actual)
+  assert.equal(actual.length, expected.length, preview)
+  assert.ok(actual.equals(expected), preview)
+}
+async function assertWav(res, expected) {
+  const type = res.headers.get('content-type')
+  let preview
+  if (res.status !== 200 || type !== 'audio/wav') {
+    // Breaking the stream iterator cancels the unread error body.
+    preview = 'HTTP ' + res.status
+    for await (const chunk of res.body ?? []) {
+      preview = wavPreview(res, chunk)
+      break
+    }
+  }
+  assert.equal(res.status, 200, preview)
+  assert.equal(type, 'audio/wav', preview)
+  await assertWavBytes(res, expected)
+}
 async function expectCode(res, status, code) {
   const text = await res.text()
   assert.equal(res.status, status, text)
@@ -66,6 +93,30 @@ async function ipv6LoopbackAvailable() {
     if (server.listening) await new Promise(resolve => { server.closeAllConnections(); server.close(resolve) })
   }
 }
+
+test('WAV failures report scalar diagnostics for HTTP errors, truncation and changed bytes', async () => {
+  // Keep this fixture small so even a regression in the failure path is cheap.
+  const expected = toneWav(32)
+  const wav = bytes => new Response(bytes, { headers: { 'content-type': 'audio/wav' } })
+  const failure = Response.json({ error: { code: 'internal_error', message: 'x'.repeat(128) + 'hidden-tail' } }, { status: 500 })
+  await assert.rejects(assertWav(failure, expected), error => {
+    assert.equal(error.code, 'ERR_ASSERTION')
+    assert.equal(error.actual, 500)
+    assert.equal(error.expected, 200)
+    assert.match(error.message, /^HTTP 500 .*internal_error/)
+    assert.doesNotMatch(error.message, /hidden-tail/)
+    return true
+  })
+  await assert.rejects(assertWav(Response.json({}), expected), {
+    code: 'ERR_ASSERTION', actual: 'application/json', expected: 'audio/wav',
+  })
+  await assert.rejects(assertWav(wav(expected.subarray(1)), expected), {
+    code: 'ERR_ASSERTION', actual: expected.length - 1, expected: expected.length,
+  })
+  const changed = Buffer.from(expected)
+  changed[changed.length - 1] ^= 1
+  await assert.rejects(assertWav(wav(changed), expected), { code: 'ERR_ASSERTION', actual: false, expected: true })
+})
 
 test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', { timeout: 100_000 }, async t => {
   const ipv6 = await ipv6LoopbackAvailable()
@@ -97,14 +148,12 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
 
   await t.test('binary speech and multipart transcription on management and OpenAI paths', async () => {
     let res = await api('/v1/audio/speech', { body: speech })
-    assert.equal(res.headers.get('content-type'), 'audio/wav')
+    await assertWav(res, fixture.output)
     assert.equal(Number(res.headers.get('content-length')), fixture.output.length)
     assert.equal(res.headers.get('access-control-allow-origin'), '*')
-    assert.deepEqual(Buffer.from(await res.arrayBuffer()), fixture.output)
     res = await manager('/multimodal/speech', { body: { ...speech, input: '你好', voice: SIWEI } })
-    assert.equal(res.status, 200)
+    await assertWav(res, fixture.output)
     assert.equal(res.headers.get('cache-control'), 'no-store')
-    assert.deepEqual(Buffer.from(await res.arrayBuffer()), fixture.output)
     const [english, chinese] = fixture.state.calls.slice(-2)
     assert.deepEqual([english.form.get('voice'), chinese.form.get('language'), chinese.form.get('text')], [ARIA, 'zh-CN', '你好'])
     for (const call of [english, chinese]) {
@@ -116,7 +165,7 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
     assert.deepEqual(await success(await manager('/multimodal/transcriptions', { body: transcription() })), expected)
     const uploaded = fixture.state.calls.at(-1).form.get('file')
     assert.equal(uploaded.name, 'audio.wav')
-    assert.deepEqual(Buffer.from(await uploaded.arrayBuffer()), toneWav(16_000))
+    await assertWavBytes(uploaded, toneWav(16_000))
     await expectCode(await manager('/multimodal/config', { body: { enabled: true, defaultVoice: ARIA, apiKey: 'no' } }), 400, 'invalid_request')
     await expectCode(await manager('/local-models/refresh', { body: { a: 'x'.repeat(17_000) } }), 413, 'request_too_large')
     assert.equal((await post('/multimodal/test', { model: ASR, capability: 'asr' })).status, 'reachable')
@@ -329,7 +378,7 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
       await until(async () => (await plugin('/health').catch(() => null))?.ok, { what: 'plugin forward mount' })
       assert.deepEqual((await success(await plugin('/v1/models'))).data.find(row => row.id === TTS).x_ofm_capabilities, ['tts'])
       const wav = await plugin('/v1/audio/speech', { body: speech })
-      assert.deepEqual(Buffer.from(await wav.arrayBuffer()), fixture.output)
+      await assertWav(wav, fixture.output)
       assert.equal((await success(await plugin('/v1/audio/transcriptions', { body: transcription() }))).text, 'Hello, OFM.')
       assert.equal((await success(await plugin('/v1/chat/completions', { body: chatTurn() }))).choices[0].message.content, DEMO_REPLY)
 

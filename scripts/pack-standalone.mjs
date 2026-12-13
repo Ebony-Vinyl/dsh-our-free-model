@@ -31,6 +31,7 @@ const sourceFiles = [
   'packages/standalone/workbench.mjs',
   'packages/standalone/client-terminal.mjs',
   'packages/standalone/providers.mjs',
+  'packages/standalone/embeddings-forward.mjs',
   'packages/standalone/library.mjs',
   'packages/standalone/routing.mjs',
   'packages/standalone/feedback.mjs',
@@ -102,7 +103,8 @@ export function localHubSourceFiles(root = repositoryRoot) {
   const files = []
   function collect(relative) {
     for (const entry of fs.readdirSync(path.join(root, relative), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
-      if (['test', 'tests', 'fixtures', 'simulator', 'node_modules'].includes(entry.name) || /(?:\.test\.mjs|\.d\.ts)$/.test(entry.name)) continue
+      if (['test', 'tests', 'fixtures', 'simulator', 'node_modules'].includes(entry.name)
+        || /(?:\.test\.mjs|\.d\.ts)$/.test(entry.name) || entry.name.toLowerCase() === 'readme.md') continue
       if (relative === 'packages/local-hub/bench' && entry.name === 'smoke-windows.mjs') continue
       if (relative === 'packages/local-hub/vision' && entry.name === 'test-image.mjs') continue
       const next = `${relative}/${entry.name}`

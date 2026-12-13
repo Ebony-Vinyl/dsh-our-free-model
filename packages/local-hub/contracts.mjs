@@ -71,7 +71,7 @@ export function memoryBudgetDiagnostics(value) {
   return { requiredBytes: value.requiredBytes, availableBytes: value.availableBytes, suggestedContext: value.suggestedContext }
 }
 export class LocalHubError extends Error {
-  constructor(code = 'LH_OPERATION_FAILED', status = 400, diagnostics) {
+  constructor(code = 'LH_OPERATION_FAILED', status = 400, diagnostics, details) {
     super(ERROR_CODES.includes(code) ? code : 'LH_OPERATION_FAILED')
     this.name = 'LocalHubError'
     this.code = this.message
@@ -80,9 +80,22 @@ export class LocalHubError extends Error {
       const value = memoryBudgetDiagnostics(diagnostics)
       if (value) this.diagnostics = value
     }
+    const safe = safeErrorDetails(details)
+    if (safe) this.details = safe
   }
 }
-export function fail(code, status) { throw new LocalHubError(code, status) }
+export function fail(code, status, details) { throw new LocalHubError(code, status, undefined, details) }
+
+/** Error details are a fixed vocabulary: a code plus optional booleans/numbers
+ * that the UI already knows how to render. Free-form text never leaves the host. */
+export function safeErrorDetails(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const result = {}
+  if (typeof value.reason === 'string' && /^[A-Za-z][A-Za-z0-9_:.-]{0,120}$/.test(value.reason)) result.reason = value.reason
+  for (const key of ['verified', 'retryable', 'partial']) if (typeof value[key] === 'boolean') result[key] = value[key]
+  for (const key of ['model', 'stage', 'policyId']) if (typeof value[key] === 'string' && /^[A-Za-z0-9._:/-]{1,120}$/.test(value[key])) result[key] = value[key]
+  return Object.keys(result).length ? result : null
+}
 export const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value))
 export const isId = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,159}$/.test(value) && !value.includes('..') && !value.endsWith('/')
 export function assertId(value) { if (!isId(value)) fail('LH_INVALID_INPUT'); return value }
