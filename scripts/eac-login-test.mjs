@@ -27,20 +27,20 @@ const verifyStatusFailures = async (read, setAnswer) => {
     const cause = Object.assign(new Error('fixture detail should not reach the public API'), { code })
     throw new TypeError('fetch failed', { cause })
   }
-  for (const [answer, reason, region] of [
-    [networkError('ECONNREFUSED'), 'gateway-unreachable', false],
-    [networkError('ETIMEDOUT'), 'gateway-unreachable', true],
-    [() => Response.json({}, { status: 503 }), 'temporary', false],
-    [networkError('ECONNREFUSED'), 'gateway-unreachable', false],
-    [() => new Response('invalid JSON'), 'temporary', false],
-    [networkError('ENETUNREACH'), 'gateway-unreachable', false],
-    [networkError('UND_ERR_CONNECT_TIMEOUT'), 'gateway-unreachable', true],
+  for (const [answer, reason] of [
+    [networkError('ECONNREFUSED'), 'gateway-unreachable'],
+    [networkError('ETIMEDOUT'), 'gateway-unreachable'],
+    [() => Response.json({}, { status: 503 }), 'temporary'],
+    [networkError('ECONNREFUSED'), 'gateway-unreachable'],
+    [() => new Response('invalid JSON'), 'temporary'],
+    [networkError('ENETUNREACH'), 'gateway-unreachable'],
+    [networkError('UND_ERR_CONNECT_TIMEOUT'), 'gateway-unreachable'],
   ]) {
     setAnswer(answer)
     const status = await read()
     assert.equal(status.unverified, true)
     assert.equal(status.verificationFailure, reason)
-    assert.equal(status.regionUnavailable === true, region)
+    assert.equal(status.regionUnavailable, false, 'a failed connection cannot confirm a regional gate')
     assert.ok(!JSON.stringify(status).includes('fixture detail'))
   }
   setAnswer(() => Response.json({ authorized: true }))
@@ -394,9 +394,9 @@ const mount = () => {
   await interval.callback()
   assert.ok(badges().includes('eac.pillOk') && badges().includes('eac.pillUnverified'))
   assert.equal(authState.login, 'octocat')
-  statusResult = () => Response.json({ unverified: true, authorized: false, verificationFailure: 'gateway-unreachable', regionUnavailable: true })
+  statusResult = () => Response.json({ unverified: true, authorized: false, verificationFailure: 'gateway-unreachable' })
   await interval.callback()
-  assert.equal(authState.regionUnavailable, true)
+  assert.equal(authState.regionUnavailable, false)
   assert.ok(badges().includes('eac.pillOk') && badges().includes('eac.pillUnreachable'))
   assert.ok(!badges().includes('eac.pillUnverified'))
   statusResult = () => Response.json({ unverified: true, authorized: false, verificationFailure: 'temporary', regionUnavailable: false })

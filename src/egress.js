@@ -1065,7 +1065,9 @@ async function httpConnect(proxy, targetHost, targetPort, onSocket) {
       const head = buffer.subarray(0, end).toString('latin1')
       const match = /^HTTP\/1\.[01] (\d{3})/.exec(head)
       if (match === null) throw new Error(`the proxy answered "${head.split('\r\n')[0] ?? ''}" to CONNECT`)
-      if (Number(match[1]) < 200 || Number(match[1]) >= 300) throw new Error(`the proxy refused CONNECT with ${match[1]}`)
+      if (Number(match[1]) < 200 || Number(match[1]) >= 300) throw Object.assign(new Error(`the proxy refused CONNECT with ${match[1]}`), {
+        ...['401', '407'].includes(match[1]) ? { code: 'PROXY_AUTH_REQUIRED' } : {},
+      })
       return end + 4
     })
     if (rest.length > 0) socket.unshift(rest)
@@ -1096,13 +1098,13 @@ async function socks5Connect(proxy, targetHost, targetPort, resolveAtProxy, onSo
     if (greeting.head[0] !== 0x05) throw new Error(`the socks5 proxy answered version ${greeting.head[0] ?? 'nothing'}`)
     const selected = greeting.head[1]
     if (selected === 0x02) {
-      if (!withAuth) throw new Error('the socks5 proxy demands credentials this outlet does not have')
+      if (!withAuth) throw Object.assign(new Error('the socks5 proxy demands credentials this outlet does not have'), { code: 'PROXY_AUTH_REQUIRED' })
       const user = Buffer.from(decodeURIComponent(proxy.username), 'utf8')
       const pass = Buffer.from(decodeURIComponent(proxy.password), 'utf8')
       socket.write(Buffer.concat([Buffer.from([0x01, user.length]), user, Buffer.from([pass.length]), pass]))
       const auth = await readUntil(socket, DIAL_TIMEOUT_MS, 'socks5 auth', buffer => (buffer.length >= 2 ? 2 : null))
       if (auth.rest.length > 0) socket.unshift(auth.rest)
-      if (auth.head[0] !== 0x01 || auth.head[1] !== 0x00) throw new Error('the socks5 proxy rejected the credentials')
+      if (auth.head[0] !== 0x01 || auth.head[1] !== 0x00) throw Object.assign(new Error('the socks5 proxy rejected the credentials'), { code: 'PROXY_AUTH_REQUIRED' })
     } else if (selected !== 0x00) {
       throw new Error(`the socks5 proxy selected method ${selected}, expected 0 (none) or 2 (user/pass)`)
     }

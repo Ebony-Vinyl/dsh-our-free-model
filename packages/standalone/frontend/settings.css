@@ -774,6 +774,29 @@ label.settings-field { cursor: pointer; }
   outline-offset: 1px;
 }
 
+.settings-exit-field { align-items: stretch; flex-direction: column; gap: 8px; }
+.settings-exit-field > .settings-hint,
+.settings-egress-fields > .settings-hint { margin: 0; overflow-wrap: anywhere; }
+.settings-egress-fields {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+}
+.settings-egress-fields label { display: grid; gap: 5px; min-width: 0; }
+.settings-egress-fields input,
+.settings-egress-fields select {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--bg-1);
+  color: var(--fg-0);
+}
+.settings-egress-toggle { display: flex !important; align-items: center; gap: 8px !important; }
+.settings-egress-toggle input { width: auto; }
+
 .settings-exit-list {
   margin: 6px 0 0;
   padding: 0;

@@ -140,6 +140,8 @@
       const key = ({
         EAC_GATEWAY_UNREACHABLE: t('eac.network.unreachable'), EAC_GATEWAY_TIMEOUT: t('eac.network.unreachable'),
         EAC_EGRESS_DISABLED: t('eac.network.disabled'), EAC_EGRESS_UNRESPONSIVE: t('eac.network.egressFailed'),
+        EAC_EGRESS_AUTH_REQUIRED: t('eac.network.egressAuth'), EAC_EGRESS_INACTIVE: t('eac.network.egressInactive'),
+        EAC_EGRESS_INVALID: t('eac.network.egressInvalid'),
         EAC_BINDING_UNCONFIRMED: t('eac.bindingUnavailable'), EAC_AUTH_EXPIRED: t('eac.sessionExpired'),
         EAC_AUTH_REQUIRED: t('eac.network.authRequired'), EAC_GATEWAY_FORBIDDEN: t('eac.network.forbidden'),
         EAC_AUTH_PERSIST_FAILED: t('eac.saveFailed'), EAC_LANE_UNAVAILABLE: t('eac.noLane'),
@@ -147,6 +149,8 @@
       })[code] ?? ({
         unreachable: t('eac.network.unreachable'), timeout: t('eac.network.unreachable'), 'binding-unavailable': t('eac.bindingUnavailable'),
         'egress-disabled': t('eac.network.disabled'), 'egress-unresponsive': t('eac.network.egressFailed'),
+        'egress-auth-required': t('eac.network.egressAuth'), 'egress-inactive': t('eac.network.egressInactive'),
+        'egress-invalid': t('eac.network.egressInvalid'),
         expired: t('eac.sessionExpired'), 'bad-link': t('eac.sessionExpired'), 'no-lane': t('eac.noLane'),
         'not-writable': t('eac.saveFailed'), malformed: t('eac.network.invalid'),
         'gateway-http-401': t('eac.network.authRequired'), 'gateway-http-403': t('eac.network.forbidden'),
@@ -311,13 +315,17 @@
       const gateway = diagnostics?.gateway ?? auth?.network?.gateway ?? (auth?.available === false ? 'unconfigured'
         : auth?.unverified === true ? auth?.verificationFailure === 'gateway-unreachable' ? 'unreachable' : 'unknown'
           : auth?.checkedAt > 0 ? 'reachable' : 'unknown')
-      const egress = diagnostics?.egress ?? (settings?.egress ? {
+      const egress = diagnostics?.egress ?? auth?.network?.egress ?? (settings?.egress ? {
         enabled: settings.egress.enabled === true, active: settings.egress.active === true,
         mode: settings.egress.mode, lastError: settings.egress.error ? 'EAC_EGRESS_UNRESPONSIVE' : '',
       } : null)
-      const failed = Boolean(egress?.lastError)
+      const egressMessage = ({
+        EAC_EGRESS_UNRESPONSIVE: t('eac.network.egressFailed'), EAC_EGRESS_AUTH_REQUIRED: t('eac.network.egressAuth'),
+        EAC_EGRESS_INACTIVE: t('eac.network.egressInactive'), EAC_EGRESS_INVALID: t('eac.network.egressInvalid'),
+      })[egress?.code ?? egress?.lastError] ?? ''
+      const failed = Boolean(egressMessage || egress?.lastError)
       const gatewayText = ({ reachable: t('eac.network.reachable'), unreachable: t('eac.pillUnreachable'), unconfigured: t('eac.network.unconfigured') })[gateway] ?? t('eac.network.unknown')
-      return h('div', { className: 'ofm_eacdiag', 'aria-label': t('eac.network.title') },
+      return h('div', { id: 'ofm-eac-diagnostics', className: 'ofm_eacdiag', 'aria-label': t('eac.network.title') },
         h('div', { className: 'ofm_row' },
           h('b', null, t('eac.network.title')),
           h(Pill, { tone: gateway === 'reachable' ? 'ok' : 'warn' }, gatewayText),
@@ -326,8 +334,9 @@
           h('dl', { className: 'ofm_eacdiagreadings' },
             h('dt', null, t('eac.network.gateway')), h('dd', null, gatewayText),
             h('dt', null, t('eac.network.egress')), h('dd', null, egress === null ? t('eac.network.unknown')
-              : failed ? t('eac.network.egressFailedLabel') : egress.enabled && !egress.active ? t('eac.network.unknown') : egress.enabled ? t('eac.network.enabled') : t('eac.network.disabledLabel')),
+              : egressMessage ? egressMessage : failed ? t('eac.network.egressFailedLabel') : egress.active ? t('eac.network.enabled') : t('eac.network.disabledLabel')),
             h('dt', null, t('eac.network.mode')), h('dd', null, egress?.mode === 'client' ? t('eac.network.mode.client') : egress?.mode === 'subscription' ? t('eac.network.mode.subscription') : t('eac.network.mode.system')),
+            h('dt', null, t('eac.network.source')), h('dd', null, t(`eac.network.source.${egress?.source ?? 'direct'}`)),
             h('dt', null, t('eac.network.lastError')), h('dd', null, failed ? t('eac.network.egressFailedLabel') : t('eac.network.noError'))),
           h('p', { className: 'ofm_note' }, t('eac.network.region')),
           h('p', { className: 'ofm_note' }, t('eac.network.proxyHelp')),
@@ -343,6 +352,8 @@
         typeof auth.authorized === 'boolean'
           ? h(Pill, { strong: true, tone: auth.authorized ? 'ok' : 'warn' }, auth.authorized ? t('eac.pillOk') : t('eac.pillLocked'))
           : null,
+        h(Pill, { tone: !auth.unverified && auth.starred === true ? 'ok' : 'warn' },
+          auth.unverified || typeof auth.starred !== 'boolean' ? t('eac.starUnknown') : auth.starred ? t('eac.starred') : t('eac.notStarred')),
         auth.unverified === true ? h(Pill, { tone: 'warn' }, auth.verificationFailure === 'gateway-unreachable'
           ? t('eac.pillUnreachable') : t('eac.pillUnverified')) : null)
     }
@@ -392,7 +403,7 @@
               h('div', null, t('eac.waiting')),
               h(Button, { kind: 'ghost', disabled: busy, onClick: cancel }, t('eac.cancel')),
               h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 } },
-                h('a', { href: pending.url, target: '_blank', rel: 'noreferrer noopener', className: 'ofm_mono', style: { padding: '4px 8px', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, pending.url),
+                h('a', { href: pending.url, target: '_blank', rel: 'noreferrer noopener', className: 'ofm_mono', style: { padding: '4px 8px', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, `${t('eac.error.openCurrent')}: ${pending.url}`),
                 h(Button, { kind: 'ghost', onClick: () => copy(pending.url, ok => { if (ok) { setCopied(true); setTimeout(() => setCopied(false), 1600) } }) }, copied ? t('eac.copied') : t('eac.copy')))))
           : null,
         notice !== '' ? h('p', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, notice) : null,

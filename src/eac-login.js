@@ -47,6 +47,9 @@ export function eacLoginFailure(result) {
     'binding-unavailable': [409, 'EAC_BINDING_UNCONFIRMED'],
     'egress-disabled': [409, 'EAC_EGRESS_DISABLED'],
     'egress-unresponsive': [503, 'EAC_EGRESS_UNRESPONSIVE'],
+    'egress-auth-required': [502, 'EAC_EGRESS_AUTH_REQUIRED'],
+    'egress-inactive': [409, 'EAC_EGRESS_INACTIVE'],
+    'egress-invalid': [422, 'EAC_EGRESS_INVALID'],
     'not-writable': [500, 'EAC_AUTH_PERSIST_FAILED'],
     expired: [401, 'EAC_AUTH_EXPIRED'],
     cancelled: [409, 'EAC_LOGIN_CANCELLED'],
@@ -68,6 +71,10 @@ const RECEIPT_TTL = 15 * 60_000
 const digest = token => crypto.createHash('sha256').update(token).digest('hex')
 /** RFC 7636 S256: the gateway stores only this hash of the local verifier. */
 const challengeOf = verifier => crypto.createHash('sha256').update(verifier).digest('base64url')
+const egressFailure = error => ({
+  EAC_EGRESS_UNRESPONSIVE: 'egress-unresponsive', EAC_EGRESS_AUTH_REQUIRED: 'egress-auth-required',
+  EAC_EGRESS_INACTIVE: 'egress-inactive', EAC_EGRESS_INVALID: 'egress-invalid',
+})[error?.code]
 
 export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser, onSaved, now = Date.now }) {
   const inflight = new Map()
@@ -133,7 +140,7 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
         headers: { accept: 'application/json', ...proof }, signal,
       })
       if (response.ok) data = await response.json().catch(() => null)
-    } catch (error) { return { error: cancelled() ? 'cancelled' : error?.code === 'EAC_EGRESS_UNRESPONSIVE' ? 'egress-unresponsive' : signal.aborted ? 'timeout' : 'unreachable', detail: describeError(error) } }
+    } catch (error) { return { error: cancelled() ? 'cancelled' : egressFailure(error) ?? (signal.aborted ? 'timeout' : 'unreachable'), detail: describeError(error) } }
     if (cancelled()) return { error: 'cancelled' }
     if (data?.status === 'expired' || (bound && (response.status === 400
       || (response.ok && response.headers.get(BINDING_HEADER) !== BINDING_SCHEME)))) {
@@ -190,7 +197,7 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
         if (response.status !== 302 && response.status !== 400) return { error: `gateway-http-${response.status}` }
         registered = response.status === 302 && response.headers.get(BINDING_HEADER) === BINDING_SCHEME
         return registered ? { ok: true } : { error: 'binding-unavailable' }
-      } catch (error) { return { error: controller.signal.aborted ? 'cancelled' : error?.code === 'EAC_EGRESS_UNRESPONSIVE' ? 'egress-unresponsive' : signal.aborted ? 'timeout' : 'unreachable', detail: describeError(error) } }
+      } catch (error) { return { error: controller.signal.aborted ? 'cancelled' : egressFailure(error) ?? (signal.aborted ? 'timeout' : 'unreachable'), detail: describeError(error) } }
       finally {
         if (controllers.get(link) === controller) controllers.delete(link)
         // A failed start abandons the link; its secret must not linger.

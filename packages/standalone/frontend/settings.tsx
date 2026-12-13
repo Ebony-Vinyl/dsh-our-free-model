@@ -39,6 +39,7 @@ export function Settings({ summary, host, active }: { summary: Summary; host: Ho
   const dirty = settingsChanged(state.draft, state.saved)
   // Masked labels only — the addresses themselves never reach this page.
   const laneExitLabels: string[] = summary.settings.freeLane?.proxies ?? []
+  const egress = summary.settings.egress
   const clearExits = async () => {
     if (clearingExits || !activeRef.current) return
     setClearingExits(true)
@@ -55,7 +56,10 @@ export function Settings({ summary, host, active }: { summary: Summary; host: Ho
     }
   }
   const update = <K extends keyof Draft>(key: K, value: Draft[K]) => {
-    setState(previous => ({ ...previous, draft: { ...previous.draft, [key]: value } }))
+    setState(previous => ({ ...previous, draft: {
+      ...previous.draft, [key]: value,
+      ...(key === 'egressUrl' ? { egressClearUrl: false } : {}),
+    } }))
     setErrors(previous => ({ ...previous, [key]: undefined }))
     setMessage(''); setError('')
   }
@@ -127,12 +131,36 @@ export function Settings({ summary, host, active }: { summary: Summary; host: Ho
             : t('cfg.refreshOff')}</span></p>
         </Card>
         <Card className="settings-card"><div className="settings-card-heading"><ShieldCheck size={16} /><div><h2>{t('cfg.laneTitle')}</h2><p>{t('cfg.laneSub')}</p></div></div>
-          <div className="settings-field">
+          <div className="settings-field settings-exit-field">
             <label htmlFor="setting-laneExits"><strong>{t('cfg.laneExitsLabel')}{timing(visibility.timingNextConnection, visibility.timingNextConnectionHelp)}</strong><small>{t('cfg.laneExitsHelp')}</small></label>
             <textarea id="setting-laneExits" name="laneExits" rows={4} className="settings-textarea"
               placeholder={'http://127.0.0.1:7890\nsocks5://127.0.0.1:1080'}
               value={state.draft.laneExits} onChange={event => update('laneExits', event.target.value)} />
             <p className="settings-hint">{t('cfg.laneExitsHint')}</p>
+          </div>
+          <div className="settings-field settings-exit-field" id="ofm-eac-egress">
+            <span><strong>{t('cfg.eacEgressTitle')}</strong><small>{t('cfg.eacEgressHelp')}</small></span>
+            <div className="settings-egress-fields">
+              <label className="settings-egress-toggle"><input type="checkbox" name="eac-egress-enabled"
+                checked={state.draft.egressEnabled} onChange={event => update('egressEnabled', event.target.checked)} />{t('cfg.eacEgressEnabled')}</label>
+              <label htmlFor="setting-eac-egress-mode"><strong>{t('cfg.eacEgressMode')}</strong>
+                <select id="setting-eac-egress-mode" value={state.draft.egressMode}
+                  onChange={event => update('egressMode', event.target.value as 'client' | 'subscription')}>
+                  <option value="client">{t('cfg.eacEgressClient')}</option>
+                  <option value="subscription">{t('cfg.eacEgressSubscription')}</option>
+                </select>
+              </label>
+              <label htmlFor="setting-eac-egress-url"><strong>{t('cfg.eacEgressUrl')}</strong>
+                <input id="setting-eac-egress-url" name="eac-egress-url" type="password" autoComplete="new-password"
+                  placeholder={egress?.hasUrl ? t('cfg.eacEgressReplace') : 'http://127.0.0.1:7890'}
+                  value={state.draft.egressUrl} onChange={event => update('egressUrl', event.target.value)} />
+              </label>
+              <p className="settings-hint" role="status">{egress?.hasUrl
+                ? t.format('cfg.eacEgressStored', { address: egress.urlLabel || '—' }) : t('cfg.eacEgressMissing')}</p>
+              {egress?.hasUrl && <Button variant="outline" type="button" disabled={saving}
+                onClick={() => setState(previous => ({ ...previous, draft: { ...previous.draft, egressEnabled: false, egressUrl: '', egressClearUrl: true } }))}>
+                {t('cfg.eacEgressClear')}</Button>}
+            </div>
           </div>
           {numeric('laneMaxTries', t('cfg.laneMaxTries'), t('cfg.laneMaxTriesHelp'), 1, 8, visibility.timingNextConnection, visibility.timingNextConnectionHelp)}
           <div className="settings-field">
