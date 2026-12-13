@@ -9,6 +9,7 @@ import { formatNumber, formatCompact } from './format.mjs'
 import { filterModels, testModelIdFor } from './models-data.mjs'
 import { visibilityCopy } from './visibility-data.mjs'
 import type { Host, Model, ModelTestResult, ServiceSettings, Summary, VisibilityLane, VisibilityPolicy } from './types'
+import { githubRepoUrl, needsNvidiaNimAuth, NVIDIA_STATUS_MAX_AGE_MS } from './nvidia'
 import './models.css'
 
 const availabilityNames: Record<string, string> = {
@@ -23,17 +24,24 @@ const channelName = (id: string) => {
 }
 const number = (value: number) => formatNumber(value, numLocale())
 const isNvidiaNim = (model: Model) => model.providerId === 'nvidia_nim' || model.id.startsWith('nvidia_nim/')
-const needsNvidiaNimAuth = (auth: Summary['eacAuth']) => auth?.authorized !== true || auth?.starred !== true
-const githubRepoUrl = (repo?: string) => {
-  if (!repo) return undefined
-  try {
-    const url = new URL(repo.includes('://') ? repo : `https://github.com/${repo}`)
-    if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'github.com') return undefined
-    const [owner, name, ...extra] = url.pathname.split('/').filter(Boolean)
-    const normalizedName = name?.replace(/\.git$/i, '')
-    if (!owner || !normalizedName || extra.length || !/^[A-Za-z0-9_.-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(normalizedName)) return undefined
-    return `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(normalizedName)}`
-  } catch { return undefined }
+function NvidiaPreview({ host, summary }: { host: Host; summary: Summary }) {
+  const { nvidiaPreview: models, eacAuth } = summary
+  if (!models?.length) return null
+  const locked = needsNvidiaNimAuth(eacAuth), repo = githubRepoUrl(eacAuth?.repo)
+  return <details className="model-nim-preview">
+    <summary>{t('lh.nvidia.preview')} ({models.length})</summary>
+    <p>{t('lh.nvidia.previewNote')}</p>
+    <div className="actions">
+      {locked && <Button size="sm" variant="outline" onClick={() => host.navigate('eac')}><LogIn size={14} />{t('mdl.nimEacLogin')}</Button>}
+      {locked && repo && <a className="ui-button ui-button-ghost" href={repo} target="_blank" rel="noopener noreferrer"><Star size={14} />{t('mdl.nimStarLink')}</a>}
+      <Button size="sm" variant="outline" onClick={() => host.navigate('local-hub')}>{t('lh.nvidia.more')}</Button>
+    </div>
+    <ul>{models.map(model => <li key={model.id}>
+      <bdi>{model.id}</bdi><Badge>{t('lh.nvidia.' + model.kind)}</Badge>
+      {model.vision && model.kind !== 'vision' && <Badge>{t('lh.nvidia.vision')}</Badge>}
+      {model.audioInput && <Badge>{t('lh.nvidia.audio')}</Badge>}
+    </li>)}</ul>
+  </details>
 }
 const capacity = (value?: number) => value && Number.isFinite(value) && value > 0
   ? formatCompact(value, numLocale(), { maxUnit: 'K' }) : t('mdl.unknown')
@@ -87,7 +95,8 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
   const pending = useRef<AbortController | undefined>(undefined)
   const activeRef = useRef(active)
   activeRef.current = active
-  const hasEac = summary.eacAuth?.available === true && summary.catalog.some(model => model.channel === 'eac' || isNvidiaNim(model))
+  const hasNvidia = summary.catalog.some(isNvidiaNim)
+  const hasEac = summary.eacAuth?.available === true && (hasNvidia || summary.catalog.some(model => model.channel === 'eac'))
   useEffect(() => {
     if (!active || !hasEac) return
     const controller = new AbortController()
@@ -100,9 +109,9 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
         .catch(() => {}).finally(() => { checking = false })
     }
     checkEac()
-    const timer = window.setInterval(checkEac, 60_000)
+    const timer = window.setInterval(checkEac, hasNvidia ? NVIDIA_STATUS_MAX_AGE_MS : 60_000)
     return () => { controller.abort(); window.clearInterval(timer) }
-  }, [active, hasEac, host])
+  }, [active, hasEac, hasNvidia, host])
   const catalog = useMemo(() => {
     if (!visibilityDraft) return summary.catalog
     return summary.catalog.map(model => {
@@ -451,6 +460,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
       <span>{t.format('mdl.syncedAt', { at: summary.catalogSyncedAt ? new Date(summary.catalogSyncedAt).toLocaleString(numLocale(), { hour12: false }) : t('mdl.neverSynced') })}</span>
       <span>{t('mdl.probeNote')}</span>
     </div>
+    <NvidiaPreview host={host} summary={summary} />
     {error && <div className="channel-error" role="alert"><CircleAlert size={16} /><span>{error}</span>
       <Button variant="ghost" aria-label={t('mdl.closeError')} title={t('mdl.closeError')} onClick={() => setError('')}><X size={15} /></Button></div>}
     {message && <p className="model-feedback" role="status"><Check size={15} />{message}</p>}
@@ -536,7 +546,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
             const rowId = testModelIdFor(model)
             const testing = operation === 'test' && test !== undefined && testModelIdFor(test.model) === rowId
             const nvidiaNimLocked = isNvidiaNim(model) && needsNvidiaNimAuth(summary.eacAuth)
-            const nvidiaNimStarUrl = nvidiaNimLocked ? githubRepoUrl(summary.eacAuth?.repo ?? 'Ebony-Vinyl/dsh-our-free-model') : undefined
+            const nvidiaNimStarUrl = nvidiaNimLocked ? githubRepoUrl(summary.eacAuth?.repo) : undefined
             const eacRegionUnavailable = model.channel === 'eac' && summary.eacAuth?.regionUnavailable === true
             const state = eacRegionUnavailable ? 'region-blocked'
               : model.availabilitySource === 'listing' ? 'listed' : model.availability ?? 'unknown'

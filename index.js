@@ -57,7 +57,7 @@ import { rejectionFor, isLoopbackHost, connectionAdmissionView } from './src/tru
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
 import { buildAggregateCatalog, fetchProviderModels, isAggregateEntry, setNvidiaAccessReader, testProvider } from './src/aggregate.js'
 import { buildComboCatalog, COMBO_STRATEGIES, isComboEntry, normalizeCombos, pruneRotation } from './src/combos.js'
-import { getProvider, listProviders } from './src/providers/index.js'
+import { getProvider, listProviders, nvidiaModelPreview } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
 import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from './src/token-saver.js'
 import { probeHeadroom } from './src/token-saver/headroom.js'
@@ -3119,6 +3119,7 @@ function buildSummary(deps) {
   // pinged. A listing is not an inference verdict; explicit tests add their own samples.
   const unprobed = entry => isEacEntry(entry) || isKiloEntry(entry) || isAggregateEntry(entry) || isComboEntry(entry) || isSubscriptionEntry(entry)
   return {
+    nvidiaPreview: nvidiaModelPreview(),
     catalog: state.catalog.map(entry => ({
       ...entry,
       hiddenByUser: hiddenIdsFor(entry, state.visibility).length > 0,

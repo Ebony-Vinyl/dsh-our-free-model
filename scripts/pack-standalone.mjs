@@ -85,6 +85,7 @@ const sourceFiles = [
   // The semver helpers extensions.js imports (updater.js is not shipped here)
   'src/semver.js',
   'src/providers/index.js',
+  'src/providers/nvidia-capabilities.json',
   'src/providers/registry.json',
   'src/route/classify.js',
   ...['index', 'inject', 'prompts'].map(name => `src/token-saver/${name}.js`),

@@ -1,3 +1,16 @@
+    function NvidiaPreview({ t, models }) {
+      if (!models?.length) return null
+      const kinds = { chat: t('nvidiaNim.chat'), embedding: t('nvidiaNim.embedding'), vision: t('nvidiaNim.vision'), safety: t('nvidiaNim.safety') }
+      return h('details', { className: 'ofm_callout' },
+        h('summary', { style: { cursor: 'pointer' } }, t('nvidiaNim.preview'), ' (', models.length, ')'),
+        h('p', { className: 'ofm_note' }, t('nvidiaNim.previewNote')),
+        models.map(model => h('div', { key: model.id, className: 'ofm_row' },
+          h('bdi', { className: 'ofm_mono', style: { overflowWrap: 'anywhere', minWidth: 0 } }, model.id),
+          h(Pill, null, kinds[model.kind] ?? model.kind),
+          model.vision && model.kind !== 'vision' ? h(Pill, null, t('nvidiaNim.vision')) : null,
+          model.audioInput ? h(Pill, null, t('nvidiaNim.audio')) : null)))
+    }
+
     function EacPage(props) {
       const { t, data, summary, eacAuth, setEacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe } = props
       const { pool, poolError } = usePool()
@@ -51,6 +64,7 @@
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
         h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, eacLogin })),
+        h(NvidiaPreview, { t, models: data.nvidiaPreview }),
         h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', onApply: apply, busy })),
         h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
     }

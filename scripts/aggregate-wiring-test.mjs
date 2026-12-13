@@ -186,6 +186,9 @@ const post = (url, body) => callRoute(api(), 'POST', `/api/our-free-model${url}`
   const body = (await summary()).json
   const byId = new Map(body.catalog.map(entry => [entry.id, entry]))
 
+  checkThat('NVIDIA discovery does not require an active provider', body.nvidiaPreview?.some(row => row.audioInput), 'missing public audio metadata')
+  checkThat('discovery creates no NVIDIA routes', !body.catalog.some(row => row.providerId === 'nvidia_nim'), 'a preview row reached the picker')
+
   checkThat('the free lane is in the catalog', byId.has('deepseek-v4-flash-free'), [...byId.keys()].join(', '))
   const aggregate = byId.get('open_router/alpha-model')
   checkThat('an aggregate row reached the catalog', aggregate !== undefined, [...byId.keys()].join(', '))

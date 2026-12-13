@@ -174,7 +174,14 @@ window.__ModuleLoader__.load({
         'eac.lockedTitle': '需要 GitHub 授权并 star 仓库后使用',
         'eac.lockedNote': '未授权：点下方按钮用 GitHub 登录并 star 仓库，或到「EAC 渠道授权」区完成。',
         'nvidiaNim.lockedTitle': 'NVIDIA NIM 需要 GitHub 登录并 Star',
-        'nvidiaNim.lockedNote': '需要先用 GitHub 登录并给本仓库点 Star，授权完成后即可使用 NVIDIA NIM 模型。',
+        'nvidiaNim.lockedNote': '需要先用 GitHub 登录并给本仓库点 Star，并配置 NVIDIA NIM 渠道和密钥。',
+        'nvidiaNim.preview': 'NVIDIA NIM · 公开能力预览',
+        'nvidiaNim.previewNote': '仅供浏览，不代表已接入。调用需在 EAC 登录 GitHub、给仓库点 Star，并配置 NVIDIA NIM 渠道和密钥。',
+        'nvidiaNim.audio': '音频输入（目录标注）',
+        'nvidiaNim.chat': '对话',
+        'nvidiaNim.embedding': '向量嵌入',
+        'nvidiaNim.vision': '视觉理解',
+        'nvidiaNim.safety': '安全分类',
         'section.forward': '本地转发（OpenAI 兼容）',
         'section.forwardHint': '让其它本地工具用一个 base URL 调用这些模型。',
         'section.egress': '出口代理（订阅分流）',
@@ -1387,6 +1394,13 @@ window.__ModuleLoader__.load({
         'eac.lockedNote': 'Not authorized: sign in with GitHub and star the repository with the button below, or from the EAC authorization section.',
         'nvidiaNim.lockedTitle': 'NVIDIA NIM needs a GitHub login and a star',
         'nvidiaNim.lockedNote': 'Sign in with GitHub and star this repository to unlock NVIDIA NIM models.',
+        'nvidiaNim.preview': 'NVIDIA NIM · Public capability preview',
+        'nvidiaNim.previewNote': 'For browsing only, not an availability check. To call models, sign in with GitHub via EAC, Star the repository and configure NVIDIA NIM with a key.',
+        'nvidiaNim.audio': 'Audio input (catalog)',
+        'nvidiaNim.chat': 'Chat',
+        'nvidiaNim.embedding': 'Embedding',
+        'nvidiaNim.vision': 'Vision',
+        'nvidiaNim.safety': 'Safety classification',
         'heat.title': 'Token heatmap',
         'heat.legend': 'Less',
         'heat.legendMore': 'More',
@@ -2542,6 +2556,13 @@ window.__ModuleLoader__.load({
         'eac.lockedNote': 'Не авторизовано: войдите через GitHub и поставьте звезду репозиторию кнопкой ниже или в разделе авторизации EAC.',
         'nvidiaNim.lockedTitle': 'Для NVIDIA NIM нужны вход через GitHub и звезда',
         'nvidiaNim.lockedNote': 'Войдите через GitHub и поставьте звезду этому репозиторию, чтобы разблокировать модели NVIDIA NIM.',
+        'nvidiaNim.preview': 'NVIDIA NIM · Обзор открытых возможностей',
+        'nvidiaNim.previewNote': 'Только для ознакомления. Для вызовов войдите через GitHub в EAC, поставьте звезду репозиторию и настройте канал NVIDIA NIM с ключом.',
+        'nvidiaNim.audio': 'Аудиовход (по каталогу)',
+        'nvidiaNim.chat': 'Чат',
+        'nvidiaNim.embedding': 'Векторные представления',
+        'nvidiaNim.vision': 'Зрение',
+        'nvidiaNim.safety': 'Классификация безопасности',
         'heat.title': 'Тепловая карта токенов',
         'heat.legend': 'Меньше',
         'heat.legendMore': 'Больше',
@@ -7205,7 +7226,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       // NIM requires both explicit positive authorization and a positive Star
       // verdict. Unknown or partial auth state stays locked until /eac/status
       // can verify both fields.
-      const nvidiaNimLocked = auth?.authorized !== true || auth?.starred !== true
+      const nvidiaNimLocked = auth?.available !== true || auth.mode !== 'worker'
+        || auth.authorized !== true || auth.starred !== true || auth.unverified === true || auth.verificationFailure != null
       const group = (title, list, hint) => list.length === 0 ? null
         : h('div', { className: 'ofm_sec', style: { gap: 8 } },
           h('div', { className: 'ofm_row' }, h('span', { className: 'ofm_sec_title', style: { fontSize: 12.5 } }, title),
@@ -13656,6 +13678,19 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             h(Button, { onClick: onClose }, t('ext.close'))))), host)
     }
 
+    function NvidiaPreview({ t, models }) {
+      if (!models?.length) return null
+      const kinds = { chat: t('nvidiaNim.chat'), embedding: t('nvidiaNim.embedding'), vision: t('nvidiaNim.vision'), safety: t('nvidiaNim.safety') }
+      return h('details', { className: 'ofm_callout' },
+        h('summary', { style: { cursor: 'pointer' } }, t('nvidiaNim.preview'), ' (', models.length, ')'),
+        h('p', { className: 'ofm_note' }, t('nvidiaNim.previewNote')),
+        models.map(model => h('div', { key: model.id, className: 'ofm_row' },
+          h('bdi', { className: 'ofm_mono', style: { overflowWrap: 'anywhere', minWidth: 0 } }, model.id),
+          h(Pill, null, kinds[model.kind] ?? model.kind),
+          model.vision && model.kind !== 'vision' ? h(Pill, null, t('nvidiaNim.vision')) : null,
+          model.audioInput ? h(Pill, null, t('nvidiaNim.audio')) : null)))
+    }
+
     function EacPage(props) {
       const { t, data, summary, eacAuth, setEacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe } = props
       const { pool, poolError } = usePool()
@@ -13709,6 +13744,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
         h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, eacLogin })),
+        h(NvidiaPreview, { t, models: data.nvidiaPreview }),
         h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', onApply: apply, busy })),
         h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
     }
