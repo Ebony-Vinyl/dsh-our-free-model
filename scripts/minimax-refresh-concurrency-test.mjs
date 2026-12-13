@@ -21,6 +21,7 @@ const context = vm.createContext({
   setTimeout, clearTimeout, fetch: async () => { throw new Error('network disabled in MiniMax fixtures') },
 })
 const sourceRoot = new URL('../vendor/channel-pack/src/', import.meta.url)
+const responseBody = new URL('../src/response-body.js', import.meta.url)
 const modules = new Map()
 const synthetic = (id, values) => new vm.SyntheticModule(Object.keys(values), function () {
   for (const [name, value] of Object.entries(values)) this.setExport(name, value)
@@ -45,6 +46,8 @@ await authModule.link((specifier, parent) => {
   if (specifier === '@deepseek-ai/cordis' || specifier === '@deepseek-ai/dsh-credentials') return host
   if (specifier === 'node:crypto') return cryptoModule
   assert.ok(specifier.startsWith('.'), `unexpected dependency ${specifier}`)
+  // 唯一的包外纯函数依赖。仅允许这个确切的源码文件，仍在禁用网络的 VM 内执行。
+  if (new URL(specifier, parent.identifier).href === responseBody.href) return loadModule(responseBody.href)
   const url = new URL(specifier.replace(/\.js$/, '.ts'), parent.identifier)
   assert.ok(url.href.startsWith(sourceRoot.href), 'source imports must remain inside channel-pack')
   return loadModule(url.href)
