@@ -1,7 +1,7 @@
 {
   "version": "3.1.0",
   "base": "../",
-  "publishedAt": "2026-12-12T18:49:59.702Z",
+  "publishedAt": "2026-12-13T15:32:43.892Z",
   "notes": "",
   "files": [
     {
@@ -16,8 +16,8 @@
     },
     {
       "path": "client.js",
-      "size": 1024388,
-      "sha256": "a6aa63c2e374c21ffd1c9ae72ca52cb8983295f0fbc6f941adc3c8af40747838"
+      "size": 1025452,
+      "sha256": "3c5673f9f686296830cd6df11ed48e31f57b4b1fa65f0fa7b75d1f02c3ebd660"
     },
     {
       "path": "cordis.patch.yml",
@@ -775,5 +775,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "uag89hdhh8nQAGsa5CI6G4MT7pZNY98xhzcp9Y5hvpbAY8M1uf6DXRdj2h7/gdlWei9ME6tTENg5RH9unCtpDg=="
+  "signature": "GvBKdDTre7O/sNzGxfp0ATH6186GzlTGonEYtGFbaimSNhujNeUxWzOgBLrjJjFZNeVHjrizpGg8qUy6tsqTCA=="
 }
