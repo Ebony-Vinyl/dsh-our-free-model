@@ -9,8 +9,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { CANDIDATE_CAPABILITIES } from './candidate.mjs'
 import { createProductionAuthPorts } from './production-auth.mjs'
 import { openExternal } from '../open-external.js'
-import { readProductionBundle } from './production-bundle.mjs'
-import { builtinCatalog } from './builtin-catalog.mjs'
+import { prepareBuiltinCatalog } from './builtin-catalog-async.mjs'
+import { setImmediate as yieldThread } from 'node:timers/promises'
 import { createProductionProcessPorts, validateProcessAccount } from './production-process.mjs'
 import { productionFactoryOptions, powerContextHost } from './production-ports.mjs'
 
@@ -208,7 +208,9 @@ function hash(value, { algorithm = 'sha256' } = {}) {
 }
 
 /** Build a product candidate and bind each package to constrained host ports. */
-export async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dataDir, packageIds, configuration = {}, networkGrants = {}, auth = {}, helpers = {}, hostPorts = {}, requestOrigin = 'unknown', usageReadModel, logger = console } = {}) {
+export async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dataDir, packageIds, configuration = {}, networkGrants = {}, auth = {}, helpers = {}, hostPorts = {}, requestOrigin = 'unknown', usageReadModel, logger = console, onPhase, signal } = {}) {
+  await yieldThread()
+  signal?.throwIfAborted()
   if (extensionsRoot !== undefined && (typeof extensionsRoot !== 'string' || !path.isAbsolute(extensionsRoot))) throw new TypeError('extensionsRoot must be absolute')
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) throw new TypeError('dataDir must be absolute')
   if (!record(hostPorts)) throw new TypeError('hostPorts must be a trusted host integration object')
@@ -233,7 +235,7 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     // update/rollback/uninstall work on the same records as a market install.
     // The staged tree sits beside the candidate directory: the candidate root
     // itself must stay empty until the host writes its binding marker.
-    builtinSource = builtinCatalog({ bundleRoot, directory: `${artifactsRoot}-builtin` })
+    builtinSource = await prepareBuiltinCatalog({ bundleRoot, directory: `${artifactsRoot}-builtin` }, { onPhase, signal })
     const wanted = packageIds ? new Set(packageIds) : undefined
     selected = builtinSource.packages.filter(row => !wanted || wanted.has(row.id))
     if (wanted && wanted.size !== selected.length) throw new Error('NATIVE_BUNDLE_PACKAGE_NOT_FOUND')
@@ -249,7 +251,10 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     return credentialAuthority.refresh(...args)
   }
   try {
+  let bound = 0
   for (const { id: packageId, root, checked } of selected) {
+    signal?.throwIfAborted()
+    onPhase?.({ phase: 'host-bindings', completed: bound++, total: selected.length })
     if (!PACKAGE_FACTORIES[packageId] && !PRODUCTION_HOSTLESS_PACKAGES.includes(packageId)) throw new Error(`unknown trusted production factory: ${packageId}`)
     snapshotPackages.push({ root: path.join(root, 'files'), manifest: checked.runtime.manifest, files: checked.runtime.files, runtimeContentSha256: checked.descriptor.runtimeContentSha256, artifactDigest: checked.descriptor.digest, enabled: true })
     const hostless = PRODUCTION_HOSTLESS_PACKAGES.includes(packageId)
@@ -319,6 +324,9 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
         catalog: builtinSource.catalog,
         initialRequests: builtinSource.initialRequests,
         authorize: () => true,
+        signal,
+        onPhase: row => onPhase?.({ phase: `installation-${row.phase}`, total: builtinSource.initialRequests.length }),
+        onStartup: onPhase,
       } }
       : { snapshot: { contract: 'ofm-native-mechanism/1', packages: snapshotPackages } }),
     trustedProviders,

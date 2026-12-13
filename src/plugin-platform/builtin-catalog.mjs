@@ -31,7 +31,9 @@ const documentBytes = document => Buffer.from(`${JSON.stringify(document, null, 
  * catalog reads. Mirrors `buildNativeRegistry` in the extensions repository, but
  * takes descriptors from `verifyArtifact` instead of re-deriving them.
  */
-function project(artifactsRoot, sdk) {
+function project(artifactsRoot, bundle, checkCancelled) {
+  const sdk = bundle.packages[0].checked.descriptor.sdk
+  const expected = new Map(bundle.packages.map(({ id, checked }) => [`${id}/${checked.descriptor.version}`, checked.descriptor.digest]))
   const packages = []
   for (const name of fs.readdirSync(artifactsRoot).sort(cmp)) {
     if (METADATA_DIRECTORIES.has(name)) continue
@@ -40,14 +42,17 @@ function project(artifactsRoot, sdk) {
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw code('NATIVE_BUILTIN_PACKAGE_DIRECTORY_INVALID')
     const versions = []
     for (const version of fs.readdirSync(directory).sort(cmp)) {
+      checkCancelled?.()
       const relative = `${name}/${version}`, target = path.join(directory, version)
       const versionStat = fs.lstatSync(target)
       if (!versionStat.isDirectory() || versionStat.isSymbolicLink()) throw code('NATIVE_BUILTIN_VERSION_DIRECTORY_INVALID')
       // verifyArtifact re-checks every file digest, the SDK lock and the runtime
       // digest against the shipped descriptor. A bundle failing here must not
       // become an install source at all.
-      const declared = JSON.parse(fs.readFileSync(path.join(target, 'artifact.json'), 'utf8'))
-      const checked = verifyArtifact(target, { expectedDigest: declared.digest })
+      const expectedDigest = expected.get(relative)
+      if (!expectedDigest) throw code('NATIVE_BUILTIN_IDENTITY_MISMATCH')
+      const checked = verifyArtifact(target, { expectedDigest })
+      expected.delete(relative)
       const descriptor = checked.descriptor
       if (descriptor.id !== name || descriptor.version !== version) throw code('NATIVE_BUILTIN_IDENTITY_MISMATCH')
       versions.push({
@@ -70,6 +75,7 @@ function project(artifactsRoot, sdk) {
     packages.push({ id: name, versions })
   }
   if (!packages.length) throw code('NATIVE_BUILTIN_INDEX_EMPTY')
+  if (expected.size) throw code('NATIVE_BUILTIN_IDENTITY_MISMATCH')
   return { format: 'ofm-native-registry/1', generatedAt: new Date().toISOString(), sdk, packages }
 }
 
@@ -79,24 +85,35 @@ function code(name) {
 
 /**
  * Copy the expanded bundle into a digest-addressed directory that survives
- * reboots. `readProductionBundle` expands the shipped archive into a fresh
- * temporary directory every process, and the candidate binding digest covers the
- * catalog's absolute URLs — so pointing the source at the temp tree would make
- * every restart look like a different candidate.
+ * reboots. The candidate binding digest covers the catalog's absolute URLs,
+ * including paths created by earlier releases.
  */
-function stage(directory, bundle) {
+function stage(directory, bundle, checkCancelled) {
   const root = path.join(directory, 'artifacts', bundle.digest)
   const marker = path.join(root, 'packages')
-  if (fs.existsSync(marker)) return marker
+  for (const target of [path.dirname(root), root, marker]) {
+    const stat = fs.lstatSync(target, { throwIfNoEntry: false })
+    if (!stat) break
+    if (!stat.isDirectory() || stat.isSymbolicLink()) throw code('NATIVE_BUILTIN_PACKAGE_DIRECTORY_INVALID')
+    if (target === marker) return marker
+  }
   const source = path.join(bundle.directory, 'packages')
   if (!fs.existsSync(source)) throw code('NATIVE_BUILTIN_ARTIFACTS_MISSING')
-  const staging = `${root}.${process.pid}.tmp`
-  fs.rmSync(staging, { recursive: true, force: true })
-  fs.mkdirSync(staging, { recursive: true, mode: 0o700 })
-  try {
-    fs.cpSync(source, path.join(staging, 'packages'), { recursive: true, dereference: false, errorOnExist: true })
-    fs.renameSync(staging, root)
-  } finally { fs.rmSync(staging, { recursive: true, force: true }) }
+  // Share the archive's private staging area and interruption cleanup. The
+  // worker copies only verified files and publishes them with one rename.
+  fs.mkdirSync(path.dirname(root), { recursive: true, mode: 0o700 })
+  fs.mkdirSync(path.join(directory, 'bundle-cache'), { recursive: true, mode: 0o700 })
+  const staging = fs.mkdtempSync(path.join(directory, 'bundle-cache', 'ofm-native-archive-'))
+  for (const { id, root: packageRoot, checked } of bundle.packages) {
+    const target = path.join(staging, 'packages', id, checked.descriptor.version)
+    for (const relative of ['artifact.json', ...checked.descriptor.files.map(file => `files/${file.path}`)]) {
+      checkCancelled?.()
+      const destination = path.join(target, relative)
+      fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o700 })
+      fs.copyFileSync(path.join(packageRoot, relative), destination, fs.constants.COPYFILE_EXCL)
+    }
+  }
+  fs.renameSync(staging, root)
   return marker
 }
 
@@ -106,13 +123,12 @@ function stage(directory, bundle) {
  * `directory` must be a stable host-owned path (the candidate's data dir), not a
  * temporary one: the catalog URLs it produces feed the candidate binding digest.
  */
-export function builtinCatalog({ bundleRoot, directory }) {
-  const bundle = readProductionBundle(bundleRoot)
+export function builtinCatalog({ bundleRoot, directory, checkCancelled }) {
+  const bundle = readProductionBundle(bundleRoot, { cacheDirectory: path.join(directory, 'bundle-cache'), checkCancelled })
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
-  const artifactsRoot = stage(directory, bundle)
+  const artifactsRoot = stage(directory, bundle, checkCancelled)
   const indexFile = path.join(directory, `builtin-registry-${bundle.digest}.json`)
-  const sdk = bundle.packages[0].checked.descriptor.sdk
-  fs.writeFileSync(indexFile, documentBytes(project(artifactsRoot, sdk)))
+  fs.writeFileSync(indexFile, documentBytes(project(artifactsRoot, bundle, checkCancelled)))
   const artifactBase = pathToFileURL(artifactsRoot + path.sep).href
   const indexBase = pathToFileURL(directory + path.sep).href
   // The built-in bundle is one source among the official ones, not the whole
