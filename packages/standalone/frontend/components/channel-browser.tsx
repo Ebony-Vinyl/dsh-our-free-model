@@ -25,12 +25,12 @@ export function ChannelBrowser({ rpc, summary }: { rpc: Rpc; summary: Summary & 
   const reload = useCallback(async () => {
     const started = ++sequence.current
     try {
-      const value = await rpc('provider.status', { providers: providers.map(row => row.id) })
+      const value = shared.validateChannelResult('provider.status', await rpc('provider.status', { providers: providers.map(row => row.id) }))
       if (!mounted.current || started !== sequence.current) return
-      setStatuses(value.statuses ?? {})
+      setStatuses(value.statuses)
       setError('')
     } catch (failure) {
-      if (mounted.current && started === sequence.current) setError((failure as Error).message)
+      if (mounted.current && started === sequence.current) setError(shared.channelFailure(failure, t))
     }
   }, [rpc])
   useEffect(() => {
@@ -53,10 +53,10 @@ export function ChannelBrowser({ rpc, summary }: { rpc: Rpc; summary: Summary & 
     window.dispatchEvent(new CustomEvent('ofm:channels'))
     summary.reload?.()
   }, [reload, summary.reload])
-  const onError = useCallback((_provider: unknown, failure: Error) => { if (mounted.current) setError(failure.message) }, [])
+  const onError = useCallback((_provider: unknown, failure: Error) => { if (mounted.current) setError(shared.channelFailure(failure, t)) }, [])
   const isConnected = (provider: { id: string }) => (statuses?.[provider.id]?.accounts?.enabled ?? 0) > 0 && !statuses?.[provider.id]?.closed
   const connected = providers.filter(isConnected).length
-  const accounts = Object.values(statuses ?? {}).reduce((sum, row) => sum + (row.accounts?.total ?? 0), 0)
+  const accounts = Object.values(statuses ?? {}).reduce((sum, row) => sum + (row?.accounts?.total ?? 0), 0)
   const selectedProvider = providers.find(row => row.id === selected)
   const rows = providers.filter(provider => {
     return `${provider.name} ${provider.org} ${providerText(provider, 'name')} ${providerText(provider, 'org')}`.toLowerCase().includes(search.toLowerCase().trim())

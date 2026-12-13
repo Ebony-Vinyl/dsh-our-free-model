@@ -10,6 +10,8 @@
         return () => style.remove()
       }, 'our-free-model: styles')
 
+      ctx.effect(() => installClientInteractions(), 'our-free-model: interactions')
+
       // ── push subscription ───────────────────────────────────────────────────
       // One EventSource for the whole app surface: new announcements become
       // toasts (and OS notifications when opted in), urgent ones open a modal,
@@ -70,7 +72,7 @@
                   confirmLabel: t('news.gotIt'),
                   holdMs: (item.holdSeconds ?? 0) * 1000,
                   holdHint: t('news.holdHint'),
-                  onClose: () => { void post('/announcements/ack', { id: item.id }).catch(() => {}) },
+                  onClose: () => post('/announcements/ack', { id: item.id }),
                 })
               } else {
                 showToast({ title: t('toast.annTitle'), body: item.title, tone: item.level === 'warn' ? 'warn' : undefined })
@@ -118,7 +120,7 @@
               confirmLabel: t('news.gotIt'),
               holdMs: (item.holdSeconds ?? 0) * 1000,
               holdHint: t('news.holdHint'),
-              onClose: () => { void post('/announcements/ack', { id: item.id }).catch(() => {}) },
+              onClose: () => post('/announcements/ack', { id: item.id }),
             })
           } catch { /* the modal is best effort; the center still lists it */ }
         })()
@@ -127,6 +129,7 @@
           disposed = true
           if (retryTimer !== undefined) { clearTimeout(retryTimer); retryTimer = undefined }
           try { source?.close() } catch { /* already closed */ }
+          clearUrgentModal?.()
         }
       }, 'our-free-model: push subscription')
 

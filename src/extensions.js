@@ -992,7 +992,7 @@ export function createExtensionRuntime({
 
   // Only the explicit rollback API may replace a pin. Ordinary install callers
   // (including stale UI batches and the automatic updater) cannot bypass it.
-  async function installSignedVersion(id, version, rollingBack = false) {
+  async function installSignedVersion(id, version, { rollingBack = false, observation } = {}) {
     if (disposed) throw new Error('the extension runtime is stopped')
     assertIdentityAllowed(id, 'install', admissionOptions)
     const registry = await refreshRegistry()
@@ -1011,8 +1011,20 @@ export function createExtensionRuntime({
     if (selectedManifest.apiCompatible === false) {
       throw new Error(`the extension requires plugin API ${selectedManifest.apiVersion}, this host implements 2.x`)
     }
+    // Only the automatic updater needs a live, uninterrupted observation.
+    // A later refresh can move the requested version into signed history,
+    // and a pin/unpin during the download can invalidate the same version.
+    function checkObservation(record) {
+      if (!observation) return
+      const offered = registryCache?.view.plugins.find(plugin => plugin.manifest.id === id)
+      if (offered?.manifest.version !== version || record?.enabled !== true || record.manifest.version !== observation.from
+        || record.updateSeenVersion !== version || record.updateSeen !== observation.seenAt) {
+        throw new Error('automatic update observation changed; refresh and retry')
+      }
+    }
     let lock = readLock()
     const initial = lock.extensions[id]
+    checkObservation(initial)
     if (rollingBack) {
       if (initial === undefined) throw new Error(`extension "${id}" is not installed`)
       if (compareVersions(selectedManifest.version, initial.manifest.version) >= 0) throw new Error('rollback requires an older signed version')
@@ -1033,6 +1045,7 @@ export function createExtensionRuntime({
     // uninstall or another version change during that wait cannot be lost.
     lock = readLock()
     const previous = lock.extensions[id]
+    checkObservation(previous)
     if (initial && (!previous || previous.manifest.version !== initial.manifest.version)) throw new Error('installed version changed during download; refresh and retry')
     if (rollingBack) {
       if (previous?.pinnedVersion !== initial?.pinnedVersion) throw new Error('version pin changed during rollback; refresh and retry')
@@ -1057,7 +1070,6 @@ export function createExtensionRuntime({
       installedAt: new Date().toISOString(),
       enabled: previous?.enabled ?? defaultEnabled(selectedManifest),
       pinnedVersion: rollingBack ? selectedManifest.version : previous?.pinnedVersion,
-      updateSeen: rollingBack ? undefined : previous?.updateSeen,
     }
     writeLock(lock)
     audit('install', id, { version: selectedManifest.version, sha256: selected.sha256, files: selected.files.length, previous: previous?.manifest.version })
@@ -1131,7 +1143,6 @@ export function createExtensionRuntime({
       installedAt: new Date().toISOString(),
       enabled: previous?.enabled ?? defaultEnabled(manifest),
       pinnedVersion: previous?.pinnedVersion,
-      updateSeen: previous?.updateSeen,
     }
     writeLock(lock)
     audit('install-local', manifest.id, { version: manifest.version, files: staged.length })
@@ -1229,6 +1240,11 @@ export function createExtensionRuntime({
     })).sort((a, b) => compareVersions(b.version, a.version))
   }
 
+  function clearObservation(record) {
+    delete record.updateSeen
+    delete record.updateSeenVersion
+  }
+
   function setPinnedVersion(id, version) {
     if (builtins.has(id)) throw new Error(`builtin plugin "${id}" cannot be pinned`)
     const lock = readLock(), record = lock.extensions[id]
@@ -1238,13 +1254,13 @@ export function createExtensionRuntime({
     record.pinnedVersion = version
     // Start a fresh observation window after unpinning a deliberately parked
     // release; an old soak timestamp must not trigger an immediate auto-update.
-    if (version === null) delete record.updateSeen
+    if (version === null) clearObservation(record)
     writeLock(lock); audit('pin', id, { version }); return publicRecord(record)
   }
 
   async function rollback(id, version) {
     if (typeof version !== 'string' || version === '') throw new Error('rollback version is required')
-    const result = await installSignedVersion(id, version, true)
+    const result = await installSignedVersion(id, version, { rollingBack: true })
     audit('rollback', id, { version })
     return result
   }
@@ -2058,12 +2074,21 @@ export function createExtensionRuntime({
    * auto-update soak clock. A read here is also the only place the stamp is
    * written: the marketplace page calls this on every load, so a version the
    * user saw in the UI is a version the soak has been counting for.
+   *
+   * The stamp is bound to the version it was taken for (`updateSeenVersion`).
+   * A bare timestamp outlives the update it was counting: the record carried
+   * the stamp into the new version, so the *next* release was already hours
+   * "seen" the moment the registry published it and installed itself with no
+   * soak at all — exactly the window this clock exists to keep open. A record
+   * written before the pairing existed has a stamp no version owns, and is
+   * treated as unseen: a delayed soak is recoverable, a skipped one is not.
    */
   function updatesAvailable() {
     const view = registryCache?.view ?? null
     if (view === null) return []
     const lock = readLock()
-    let stamped = false
+    let changed = false
+    const candidates = new Set()
     const now = Date.now()
     const out = []
     for (const entry of view.plugins) {
@@ -2076,8 +2101,15 @@ export function createExtensionRuntime({
       // never enters the soak: the badge would promise an install that the
       // gate refuses the moment it fires.
       if (compareVersions(hostVersion, entry.manifest.minHost) < 0 || entry.manifest.apiCompatible === false) continue
-      const seenAt = typeof record.updateSeen === 'number' && record.updateSeen > 0 ? record.updateSeen : now
-      if (seenAt === now) { record.updateSeen = seenAt; stamped = true }
+      candidates.add(entry.manifest.id)
+      const counted = record.updateSeenVersion === entry.manifest.version
+        && Number.isFinite(record.updateSeen) && record.updateSeen > 0 && record.updateSeen <= now
+      const seenAt = counted ? record.updateSeen : now
+      if (!counted) {
+        record.updateSeen = seenAt
+        record.updateSeenVersion = entry.manifest.version
+        changed = true
+      }
       out.push({
         id: entry.manifest.id,
         from: record.manifest.version,
@@ -2088,7 +2120,14 @@ export function createExtensionRuntime({
         enabled: record.enabled === true,
       })
     }
-    if (stamped === true) writeLock(lock)
+    // A withdrawn or rolled-back offer stops being observed. Relisting it
+    // later must not count the time it spent off the shelf.
+    for (const [id, record] of Object.entries(lock.extensions)) {
+      if (candidates.has(id) || (record?.updateSeen === undefined && record?.updateSeenVersion === undefined)) continue
+      clearObservation(record)
+      changed = true
+    }
+    if (changed) writeLock(lock)
     return out
   }
 
@@ -2099,12 +2138,14 @@ export function createExtensionRuntime({
    * are never auto-enabled — a update the user parked stays parked.
    */
   async function autoUpdate() {
+    // Both hosts start the registry refresh and auto-update on the same tick.
+    if (refreshing !== null) await refreshing
     const updates = updatesAvailable().filter(update => update.ready === true && update.enabled === true)
     const installedRows = []
     const failed = []
     for (const update of updates) {
       try {
-        const record = await install(update.id, { version: update.to })
+        const record = await installSignedVersion(update.id, update.to, { observation: update })
         installedRows.push({ id: update.id, from: update.from, to: record.version })
         audit('auto-update', update.id, { from: update.from, to: update.to })
       } catch (error) {

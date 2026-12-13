@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Outbound wire for the aggregate lane: the user's own keys at third-party
  * providers.
  *
@@ -49,14 +49,102 @@
  * @module src/aggregate.js
  */
 
-import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, sniffBody, transportCause } from './http.js'
+import { CODE, UpstreamError, classifyFailure, readHead, readRemainder, readSse, replayStream, sniffBody, transportCause } from './http.js'
 import { egressFetch } from './egress.js'
-import { canAutoRouteLocal, localDirectFetch, managedLocalAt } from './local-models.js'
+import { canAutoRouteLocal, localDirectFetch, managedLocalAt, hostLocalProvider, localStreamRequest, localUsageFrame } from './local-models.js'
 import { chatEndpoint, defaultHeaders, getProvider, modelsEndpoint, providerModelId } from './providers/index.js'
 import { displayModelName } from './catalog.js'
 
 /** The channel tag every aggregate row carries, the way EAC and Kilo rows do. */
 export const AGGREGATE_CHANNEL = 'aggregate'
+
+/** Maximum decoded response bytes buffered by the aggregate JSON endpoint. */
+export const AGGREGATE_JSON_MAX_BYTES = 32 * 1024 * 1024
+
+const NVIDIA_ACCESS_TTL_MS = 20_000
+const NVIDIA_ACCESS_FAILURE_TTL_MS = 2_000
+const NVIDIA_STATUS_MAX_AGE_MS = 30_000
+const NVIDIA_STAR_REQUIRED_MESSAGE = 'Sign in to EAC and star the OFM repository on GitHub to use NVIDIA NIM.'
+
+let nvidiaAccessReader = null
+const nvidiaAccessReaders = []
+const nvidiaAccessStates = new WeakMap()
+
+/** Install the host-owned EAC status reader used by every NVIDIA aggregate call. */
+export function setNvidiaAccessReader(reader) {
+  if (reader !== null && typeof reader !== 'function') throw new TypeError('NVIDIA access reader must be a function or null')
+  if (reader === null) {
+    nvidiaAccessReaders.length = 0
+    nvidiaAccessReader = null
+    return () => {}
+  }
+  if (reader === nvidiaAccessReader) return () => {}
+  const registration = { reader }
+  nvidiaAccessReaders.push(registration)
+  nvidiaAccessReader = reader
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    const index = nvidiaAccessReaders.indexOf(registration)
+    if (index < 0) return
+    nvidiaAccessReaders.splice(index, 1)
+    if (nvidiaAccessReader === reader) nvidiaAccessReader = nvidiaAccessReaders.at(-1)?.reader ?? null
+  }
+}
+
+function starRequired() {
+  return new UpstreamError(NVIDIA_STAR_REQUIRED_MESSAGE, CODE.starRequired, { status: 403, statusCode: 403 })
+}
+
+function freshNvidiaAuthorization(status) {
+  if (!status || status.available !== true || status.mode !== 'worker'
+    || status.authorized !== true || status.starred !== true || status.unverified === true
+    || status.verificationFailure != null) return false
+  const checkedAt = status.checkedAt
+  const age = Date.now() - checkedAt
+  return Number.isFinite(checkedAt) && age >= 0 && age <= NVIDIA_STATUS_MAX_AGE_MS
+}
+
+function nvidiaAccessState(reader) {
+  let state = nvidiaAccessStates.get(reader)
+  if (!state) {
+    state = { cache: null, inFlight: null }
+    nvidiaAccessStates.set(reader, state)
+  }
+  return state
+}
+
+async function nvidiaAuthorized(access) {
+  const reader = typeof access === 'function' ? access : nvidiaAccessReader
+  if (typeof reader !== 'function') return false
+  const state = nvidiaAccessState(reader)
+  const now = Date.now()
+  if (state.cache && state.cache.expiresAt > now) return state.cache.allowed
+  const pending = state.inFlight ?? (state.inFlight = Promise.resolve().then(reader).then(status => {
+    try {
+      return {
+        allowed: freshNvidiaAuthorization(status),
+        checkedAt: Number.isFinite(status?.checkedAt) ? status.checkedAt : null,
+      }
+    } catch { return { allowed: false, checkedAt: null } }
+  }, () => ({ allowed: false, checkedAt: null })))
+  const verdict = await pending
+  if (state.inFlight === pending) state.inFlight = null
+  const allowed = verdict.allowed === true
+  const checked = Date.now()
+  state.cache = {
+    allowed,
+    expiresAt: allowed
+      ? Math.min(checked + NVIDIA_ACCESS_TTL_MS, (Number.isFinite(verdict.checkedAt) ? verdict.checkedAt : checked - NVIDIA_STATUS_MAX_AGE_MS - 1) + NVIDIA_STATUS_MAX_AGE_MS)
+      : checked + NVIDIA_ACCESS_FAILURE_TTL_MS,
+  }
+  return allowed
+}
+
+export async function requireNvidiaStar(providerId, access) {
+  if (providerId === 'nvidia_nim' && !(await nvidiaAuthorized(access))) throw starRequired()
+}
 
 /** Registry `format` -> the plugin's wire vocabulary (src/stream.js). */
 const WIRE_BY_FORMAT = Object.freeze({
@@ -168,17 +256,23 @@ function authUsable(provider, setting) {
 
 /** The ids a provider should be served with, and where that list came from. */
 function modelIdsFor(provider, setting, managed) {
+  const verified = provider.id === 'nvidia_nim' ? new Set(provider.models.map(model => model.id)) : null
+  const select = (ids, source) => {
+    if (verified === null) return { ids, source }
+    const filtered = ids.filter(id => verified.has(id))
+    return filtered.length > 0 ? { ids: filtered, source } : { ids: [...verified], source: 'static' }
+  }
   const override = stringList(setting?.models)
-  if (override.length > 0) return { ids: override, source: 'static' }
+  if (override.length > 0) return select(override, 'static')
   if (Array.isArray(managed?.catalog)) {
     const ids = stringList(managed.catalog.filter(canAutoRouteLocal).map(row => row.modelId)).slice(0, 300)
-    return { ids, source: 'discovered' }
+    return select(ids, 'discovered')
   }
   // `discovered` is the optional cache a listing round writes back (see
   // `fetchProviderModels`): rows built from it are the only ones marked
   // 'discovered', so a picker can tell a live roster from a configured one.
   const discovered = stringList(setting?.discovered)
-  if (discovered.length > 0) return { ids: discovered, source: 'discovered' }
+  if (discovered.length > 0) return select(discovered, 'discovered')
   return { ids: provider.models.map(model => model.id), source: 'static' }
 }
 
@@ -219,6 +313,7 @@ function entryOf(provider, modelId, source, managed, evidence) {
     vision: row?.vision === true || reportedVision === true,
     visionEvidence,
     c10Local: managed !== null && evidence?.scope !== 'remote',
+    kind: text(row?.kind) || text(evidence?.kind) || 'chat',
     reasoning: row?.reasoning !== false,
     contextWindow,
     maxOutput: Math.min(DEFAULT_MAX_OUTPUT, contextWindow),
@@ -227,7 +322,7 @@ function entryOf(provider, modelId, source, managed, evidence) {
     // No declared menu, so the free lane's token ladder is the control and the
     // answer owns the whole window: nothing here doubles a ceiling for
     // thinking the provider never promised to stream.
-    canDisableThinking: true,
+    canDisableThinking: row?.canDisableThinking !== false,
     regionSensitive: false,
   }
 }
@@ -245,9 +340,15 @@ export function buildAggregateCatalog(config) {
   // all, whatever the per-provider flags say.
   if (config?.enabled === false) return []
   const providers = config?.providers
-  if (!isRecord(providers)) return []
+  const binding = hostLocalProvider(config)
+  if (!isRecord(providers) && !binding) return []
   const entries = []
-  for (const [key, setting] of Object.entries(providers)) {
+  if (binding) {
+    const provider = getProvider('ofm_local')
+    for (const row of binding.catalog.filter(canAutoRouteLocal).slice(0, 300)) entries.push(entryOf(provider, row.modelId, 'discovered', binding, row))
+  }
+  for (const [key, setting] of Object.entries(providers ?? {})) {
+    if (key === 'ofm_local') continue // A persisted config can never forge this provider.
     if (!isRecord(setting) || setting.enabled !== true) continue
     const provider = getProvider(key)
     if (provider === null) continue
@@ -286,6 +387,11 @@ export function resolveProvider(config, providerId) {
   const provider = id === '' ? null : getProvider(id)
   if (provider === null) {
     throw new UpstreamError(`the aggregate lane has no provider "${id === '' ? String(providerId ?? '') : id}"`, CODE.client)
+  }
+  if (id === 'ofm_local') {
+    const binding = hostLocalProvider(config)
+    if (!binding || config?.enabled === false) throw new UpstreamError('OFM Local is not ready', CODE.client)
+    return { providerId: id, provider, apiKey: binding.credential, format: 'openai-chat', wire: 'chat', managedLocal: true, hostLocal: true }
   }
   const setting = settingFor(config, provider.id)
   if (setting?.enabled === false) {
@@ -351,6 +457,199 @@ function redact(value, apiKey) {
   return source
 }
 
+function decodeEscapedForScan(text) {
+  return text.replace(/\\u([0-9a-fA-F]{4})|\\(["\\/bfnrt])/g, (_, hex, simple) => hex
+    ? String.fromCharCode(parseInt(hex, 16))
+    : ({ '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' })[simple])
+}
+
+/** Redact decoded JSON string tokens with one forward scan. Unlike a regex,
+ * this remains linear on malformed strings; non-string tokens stay untouched. */
+function redactJsonText(value, apiKey) {
+  const key = text(apiKey)
+  const source = String(value ?? '')
+  if (key === '') return source
+  const chunks = []
+  let index = 0
+  let changed = false
+  while (index < source.length) {
+    const quote = source.indexOf('"', index)
+    if (quote < 0) { chunks.push(source.slice(index)); break }
+    chunks.push(source.slice(index, quote))
+    let end = quote + 1
+    let escaped = false
+    let closed = false
+    while (end < source.length) {
+      const code = source.charCodeAt(end)
+      end += 1
+      if (escaped) { escaped = false; continue }
+      if (code === 92) { escaped = true; continue }
+      if (code === 34) { closed = true; break }
+    }
+    if (!closed) return decodeEscapedForScan(source.slice(quote)).includes(key)
+      ? null
+      : (changed ? chunks.join('') + source.slice(quote) : source)
+    const token = source.slice(quote, end)
+    let decoded
+    try { decoded = JSON.parse(token) } catch { return null }
+    if (decoded.includes(key)) {
+      chunks.push(JSON.stringify(decoded.split(key).join('[redacted]')))
+      changed = true
+    } else chunks.push(token)
+    index = end
+  }
+  return changed ? chunks.join('') : source
+}
+
+const streamTailSize = key => Math.max(0, key.length - 1)
+
+/** Redact a decoded string while retaining only the overlap that may join a
+ * credential split across two SSE deltas. The returned value never contains a
+ * complete key; the tail is deliberately kept for the next frame. */
+function redactAcross(value, tail, key) {
+  if (key === '') return value
+  const combined = tail + value
+  let result = ''
+  let last = 0
+  let index = combined.indexOf(key)
+  while (index !== -1) {
+    const end = index + key.length
+    const startInValue = index - tail.length
+    const endInValue = end - tail.length
+    if (endInValue > 0) {
+      result += value.slice(last, Math.max(last, startInValue)) + '[redacted]'
+      last = Math.max(last, Math.min(value.length, endInValue))
+    }
+    index = combined.indexOf(key, end)
+  }
+  return result + value.slice(last)
+}
+
+function rememberStreamTail(tail, value, key) {
+  const size = streamTailSize(key)
+  return size === 0 ? '' : (tail + value).slice(-size)
+}
+
+/** Apply the same boundary-aware redaction to one SSE payload. JSON frames are
+ * parsed only to inspect their strings; unchanged frames keep their original
+ * bytes so the wire's decoder sees exactly what the provider sent. */
+function redactSseFrame(raw, secret, state) {
+  const key = text(secret)
+  if (key === '') return raw
+  let payload
+  try { payload = JSON.parse(raw) } catch {
+    const plain = redact(raw, key)
+    if (decodeEscapedForScan(raw).includes(key)) return '[redacted]'
+    state.tail = rememberStreamTail(state.tail, plain, key)
+    return plain
+  }
+  let changed = false
+  const walk = value => {
+    if (typeof value === 'string') {
+      const next = redactAcross(value, state.tail, key)
+      state.tail = rememberStreamTail(state.tail, next, key)
+      if (next !== value) changed = true
+      return next
+    }
+    if (Array.isArray(value)) return value.map(walk)
+    if (value !== null && typeof value === 'object') {
+      const next = {}
+      for (const [name, child] of Object.entries(value)) {
+        next[name] = walk(child)
+      }
+      return next
+    }
+    return value
+  }
+  const next = walk(payload)
+  return changed ? JSON.stringify(next) : raw
+}
+
+function scrubDiagnostic(value, secret) {
+  if (typeof value === 'string') {
+    const safe = redactJsonText(value, secret)
+    return safe === null ? '[redacted]' : redact(safe, secret)
+  }
+  if (Array.isArray(value)) return value.map(item => scrubDiagnostic(item, secret))
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, scrubDiagnostic(item, secret)]))
+  }
+  return value
+}
+
+async function readStreamChunk(reader, signal, timeoutMs) {
+  if (signal?.aborted) throw new UpstreamError('request aborted', CODE.aborted)
+  let timer, onAbort
+  const pending = reader.read()
+  const halted = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new UpstreamError('upstream stream idle past its deadline', CODE.timeout)), timeoutMs)
+    timer.unref?.()
+    onAbort = () => {
+      void reader.cancel().catch(() => {})
+      reject(new UpstreamError('request aborted', CODE.aborted))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+  try {
+    return await Promise.race([pending, halted])
+  } catch (error) {
+    await reader.cancel().catch(() => {})
+    pending.catch(() => {})
+    throw error
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onAbort)
+  }
+}
+
+function requireAggregateEnabled(config) {
+  if (config?.enabled === false) throw new UpstreamError('the aggregate lane is switched off', CODE.client)
+}
+
+function requireVerifiedModel(providerId, modelId) {
+  if (providerId === 'nvidia_nim' && !getProvider(providerId).models.some(model => model.id === modelId)) {
+    throw new UpstreamError('the NVIDIA model is not verified', CODE.client, { status: 400 })
+  }
+}
+
+/** Bound both successful and failed bodies, including chunked/decompressed responses. */
+async function readAggregateJson(response) {
+  const tooLarge = () => new UpstreamError('aggregate JSON response exceeded the size limit', CODE.server, { status: 502 })
+  if (Number(response.headers.get('content-length')) > AGGREGATE_JSON_MAX_BYTES) {
+    await response.body?.cancel().catch(() => {})
+    throw tooLarge()
+  }
+  if (response.body === null) return ''
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let bytes = 0
+  let result = ''
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      bytes += value.byteLength
+      if (bytes > AGGREGATE_JSON_MAX_BYTES) throw tooLarge()
+      result += decoder.decode(value, { stream: true })
+    }
+    return result + decoder.decode()
+  } catch (error) {
+    await reader.cancel().catch(() => {})
+    throw error
+  } finally {
+    reader.releaseLock()
+  }
+}
+
+function safeJsonHeaders(response, secret) {
+  const headers = new Headers()
+  for (const name of ['content-type', 'x-request-id']) {
+    const value = response.headers.get(name)
+    if (value !== null) headers.set(name, redact(value, secret))
+  }
+  return headers
+}
+
 /**
  * Classify an upstream refusal, with the credential scrubbed out of whatever
  * the provider's body said about it.
@@ -359,9 +658,10 @@ function redact(value, apiKey) {
  * half and leave the front of it in the snippet.
  */
 function classifyUpstream(status, bodyText, retryAfterMs, apiKey) {
-  const safe = redact(bodyText, apiKey)
+  const safe = redactJsonText(bodyText, apiKey)
   let payload
-  try { payload = JSON.parse(safe) } catch { payload = { error: { message: safe.slice(0, 300) || `HTTP ${status}` } } }
+  if (safe === null) payload = { error: { message: 'upstream response could not be safely redacted' } }
+  else try { payload = JSON.parse(safe) } catch { payload = { error: { message: redact(safe, apiKey).slice(0, 300) || `HTTP ${status}` } } }
   const failure = classifyFailure(status, payload, retryAfterMs)
   // The classifier copies the envelope's own strings onto the error (`message`,
   // and the machine-readable `type`), so both are scrubbed: a hostile or merely
@@ -408,9 +708,11 @@ export async function fetchProviderModels(config, providerId, { signal, timeoutM
       await response.body?.cancel().catch(() => {})
       return null
     }
-    const body = await response.text()
+    const body = await readAggregateJson(response)
+    const safe = redactJsonText(body, resolved.apiKey)
+    if (safe === null) return null
     let payload
-    try { payload = JSON.parse(body) } catch { return null }
+    try { payload = JSON.parse(safe) } catch { return null }
     return modelIdsFrom(payload)
   } catch {
     return null
@@ -458,13 +760,14 @@ export async function testProvider(config, providerId, { signal, timeoutMs = LIS
       redirect: 'error',
       signal: controller.signal,
     })
-    const body = await response.text().catch(() => '')
+    const body = await readAggregateJson(response).catch(() => '')
     if (!response.ok) {
       const failure = classifyUpstream(response.status, body, retryAfterMs(response), resolved.apiKey)
       return { ok: false, status: response.status, message: failure.message }
     }
+    const safe = redactJsonText(body, resolved.apiKey)
     let payload
-    try { payload = JSON.parse(redact(body, resolved.apiKey)) } catch { payload = null }
+    try { payload = safe === null ? null : JSON.parse(safe) } catch { payload = null }
     const ids = modelIdsFrom(payload)
     if (ids === null) {
       return { ok: false, status: response.status, message: `the listing answered HTTP ${response.status} but its shape was not recognised` }
@@ -514,6 +817,82 @@ function modelIdsFrom(payload) {
 }
 
 /**
+ * @param {object} options
+ * @param {object} options.config
+ * @param {string} options.providerId
+ * @param {string} [options.modelId]
+ * @param {string} options.path - endpoint appended to the resolved provider base URL
+ * @param {object|string} options.body
+ * @param {AbortSignal} [options.signal]
+ * @param {number} [options.timeoutMs]
+ * @returns {Promise<{status:number, headers:Headers, text:string}>}
+ */
+export async function postAggregateJson({ config, providerId, modelId, path, body, signal, timeoutMs = TURN_TIMEOUT_MS, access }) {
+  requireAggregateEnabled(config)
+  providerId = text(providerId)
+  const endpoint = text(path)
+  if (!endpoint.startsWith('/') || endpoint.startsWith('//') || /[\\?#\s]/.test(endpoint)) {
+    throw new UpstreamError('aggregate request path must be a relative endpoint', CODE.client)
+  }
+  let outbound = body
+  if (typeof outbound === 'string') {
+    try { outbound = JSON.parse(outbound) }
+    catch { throw new UpstreamError('aggregate request body is not valid JSON', CODE.client) }
+  }
+  if (!isRecord(outbound)) throw new UpstreamError('aggregate request body must be a JSON object', CODE.client)
+  const model = text(modelId) || (providerId === 'nvidia_nim' ? text(outbound.model) : '')
+  requireVerifiedModel(providerId, model)
+  await requireNvidiaStar(providerId, access)
+  const resolved = resolveProvider(config, providerId)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  timer.unref?.()
+  const onCallerAbort = () => controller.abort()
+  signal?.addEventListener('abort', onCallerAbort, { once: true })
+  if (signal?.aborted) controller.abort()
+  const post = async (baseUrl, headers, secret, fetch, upstreamModel = model) => {
+    try {
+      const response = await fetch(baseUrl.replace(/\/+$/, '') + endpoint, {
+        method: 'POST',
+        headers: { ...headers, accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({ ...outbound, ...(upstreamModel === '' ? {} : { model: upstreamModel }) }),
+        redirect: 'error',
+        signal: controller.signal,
+      })
+      const responseText = await readAggregateJson(response)
+      if (!response.ok) throw classifyUpstream(response.status, responseText, retryAfterMs(response), secret)
+      const safeText = redactJsonText(responseText, secret)
+      if (safeText === null) throw new UpstreamError('aggregate response could not be safely redacted', CODE.server, { status: 502 })
+      try { JSON.parse(safeText) } catch { throw new UpstreamError('aggregate response was not valid JSON', CODE.server, { status: 502 }) }
+      return { status: response.status, headers: safeJsonHeaders(response, secret), text: safeText }
+    } catch (error) {
+      if (signal?.aborted) throw new UpstreamError('request aborted', CODE.aborted)
+      if (controller.signal.aborted) throw new UpstreamError('aggregate JSON request timed out', CODE.timeout)
+      if (error instanceof UpstreamError) throw error
+      throw new UpstreamError(redact(`model request failed: ${error?.message ?? error}${transportCause(error)}`, secret), CODE.transport)
+    }
+  }
+  try {
+    if (resolved.hostLocal) {
+      const binding = hostLocalProvider(config)
+      if (!binding.catalog.some(row => row.modelId === model)) throw new UpstreamError('OFM Local model is not ready', CODE.client)
+      try {
+        return await binding.withConnection(model, connection => post(connection.baseUrl, connection.headers,
+          connection.secret ?? binding.credential, localDirectFetch, connection.modelId ?? model), { signal: controller.signal })
+      } catch (error) {
+        if (error instanceof UpstreamError) throw error
+        throw new UpstreamError(signal?.aborted ? 'OFM Local request cancelled' : controller.signal.aborted ? 'OFM Local request timed out' : 'OFM Local request failed',
+          signal?.aborted ? CODE.aborted : controller.signal.aborted ? CODE.timeout : CODE.transport)
+      }
+    }
+    return await post(resolved.baseUrl, resolved.headers, resolved.apiKey, resolved.managedLocal ? localDirectFetch : egressFetch)
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onCallerAbort)
+  }
+}
+
+/**
  * POST one streaming completion to the provider and push raw SSE `data:`
  * payloads to `onData`.
  *
@@ -539,15 +918,43 @@ function modelIdsFrom(payload) {
  * @param {number} [options.timeoutMs] - idle budget handed to the shared readers
  * @returns {Promise<{status:number}>}
  */
-export async function postAggregateStreamed({ config, providerId, modelId, body, session, signal, onData, timeoutMs = TURN_TIMEOUT_MS }) {
-  const resolved = resolveProvider(config, providerId)
-  const model = text(modelId)
+export async function postAggregateStreamed({ config, providerId, modelId, body, session, signal, onData, timeoutMs = TURN_TIMEOUT_MS, access }) {
+  requireAggregateEnabled(config)
+  providerId = text(providerId)
+  let model = text(modelId)
   let outbound = body
-  if (typeof outbound === 'string' && model !== '') {
+  if (typeof outbound === 'string' && (model !== '' || providerId === 'nvidia_nim')) {
     try { outbound = JSON.parse(outbound) }
     catch { throw new UpstreamError('aggregate request body is not valid JSON', CODE.client) }
     if (!isRecord(outbound)) throw new UpstreamError('aggregate request body must be a JSON object', CODE.client)
   }
+  if (providerId === 'nvidia_nim' && model === '') model = text(outbound?.model)
+  requireVerifiedModel(providerId, model)
+  await requireNvidiaStar(providerId, access)
+  if (providerId === 'ofm_local') {
+    const binding = hostLocalProvider(config)
+    if (!binding || !binding.catalog.some(row => row.modelId === modelId && canAutoRouteLocal(row))) throw new UpstreamError('OFM Local model is not ready', CODE.client)
+    return binding.withConnection(modelId, async connection => {
+      let outbound = body
+      if (typeof outbound === 'string') { try { outbound = JSON.parse(outbound) } catch { throw new UpstreamError('invalid Local Hub request', CODE.client) } }
+      return postCompatibleStreamed({
+        url: connection.baseUrl + '/chat/completions', headers: connection.headers,
+        body: JSON.stringify(localStreamRequest({ ...outbound, model: connection.modelId ?? modelId, stream: true })),
+        model: modelId, wire: 'chat', signal, onData: raw => {
+          let frame
+          try { frame = JSON.parse(raw) } catch { onData(raw); return }
+          const normalized = localUsageFrame(frame)
+          onData(normalized === frame ? raw : JSON.stringify(normalized))
+        }, timeoutMs, secret: connection.secret ?? binding.credential,
+        label: 'OFM Local', fetch: localDirectFetch,
+      })
+    }, { signal }).catch(error => {
+      if (signal?.aborted) throw new UpstreamError('OFM Local request cancelled', CODE.aborted)
+      if (error instanceof UpstreamError && error.code === CODE.timeout) throw new UpstreamError('OFM Local request timed out', CODE.timeout)
+      throw new UpstreamError('OFM Local request failed', CODE.transport)
+    })
+  }
+  const resolved = resolveProvider(config, providerId)
   const bodyText = typeof outbound === 'string' ? outbound
     : JSON.stringify({ ...outbound, ...(model === '' ? {} : { model }), stream: true })
   return postCompatibleStreamed({
@@ -610,14 +1017,13 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
     })
   } catch (error) {
     if (signal?.aborted === true || error?.name === 'AbortError') throw new UpstreamError('request aborted', CODE.aborted)
-    throw new UpstreamError(
-      `model request to ${label} failed: ${redact(error?.message ?? error, secret)}${transportCause(error)}`,
-      CODE.transport)
+    const detail = `model request to ${label} failed: ${error?.message ?? error}${transportCause(error)}`
+    throw new UpstreamError(redact(detail, secret), CODE.transport)
   }
 
   const setRetry = retryAfterMs(response)
   if (!response.ok) {
-    const refusal = await response.text().catch(() => '')
+    const refusal = await readAggregateJson(response).catch(() => '')
     throw classifyUpstream(response.status, refusal, setRetry, secret)
   }
   if (response.body === null) throw new UpstreamError('model stream returned no body', CODE.empty)
@@ -626,31 +1032,60 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
   const shape = sniffBody(head.text)
   if (shape === 'empty') throw new UpstreamError('model stream returned no body', CODE.empty)
   if (shape === 'sse') {
-    // Raw payloads, straight through: the wire's own decoder reads them, so
-    // nothing is rewritten between the provider and the harness.
-    await readSse(replayStream(head), onData, signal, timeoutMs)
+    const state = { tail: '' }
+    const safeOnData = raw => {
+      try {
+        onData(redactSseFrame(raw, secret, state))
+      } catch (error) {
+        throw error
+      }
+    }
+    try {
+      await readSse(replayStream(head), safeOnData, signal, timeoutMs)
+    } catch (error) {
+      if (error instanceof UpstreamError) {
+        error.message = scrubDiagnostic(error.message, secret)
+        if (typeof error.type === 'string') error.type = scrubDiagnostic(error.type, secret)
+        if (error.details !== undefined) error.details = scrubDiagnostic(error.details, secret)
+      }
+      throw error
+    }
     return { status: response.status, streamed: true }
   }
 
   // A provider that answered a stream request with one JSON document. Fold the
   // whole answer in, then emit the frame sequence its wire's decoder expects.
   let rawText = head.text
+  let rawBytes = head.chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0)
+  if (rawBytes > AGGREGATE_JSON_MAX_BYTES) {
+    await head.reader.cancel().catch(() => {})
+    throw new UpstreamError('unexpected non-stream response exceeded the size limit', CODE.server, { status: 502 })
+  }
   if (!head.done) {
     try {
       while (true) {
-        const row = await head.reader.read()
+        const row = await readStreamChunk(head.reader, signal, timeoutMs)
         if (row.done) break
-        if (row.value !== undefined) rawText += head.decoder.decode(row.value, { stream: true })
+        if (row.value !== undefined) {
+          rawBytes += row.value.byteLength
+          if (rawBytes > AGGREGATE_JSON_MAX_BYTES) throw new UpstreamError('unexpected non-stream response exceeded the size limit', CODE.server, { status: 502 })
+          rawText += head.decoder.decode(row.value, { stream: true })
+        }
       }
     } catch (error) {
       await head.reader.cancel().catch(() => {})
+      if (error instanceof UpstreamError) throw error
       throw classifyStreamFailure(error, signal)
     }
   }
-  rawText += head.decoder.decode()
+  const tail = head.decoder.decode()
+  rawText += tail
+  if (rawBytes > AGGREGATE_JSON_MAX_BYTES) throw new UpstreamError('unexpected non-stream response exceeded the size limit', CODE.server, { status: 502 })
+  const safeText = redactJsonText(rawText, secret)
+  if (safeText === null) throw new UpstreamError('unexpected non-stream response could not be safely redacted', CODE.server, { status: response.status })
   let payload
   try {
-    payload = JSON.parse(redact(rawText, secret))
+    payload = JSON.parse(safeText)
   } catch {
     // A 200 body that is not JSON is a hop speaking for the provider. Markup is
     // a front proxy (a WAF page, a CDN error), and replaying the identical body
@@ -660,7 +1095,7 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
         `the provider's front proxy answered HTTP ${response.status} with an HTML error page`,
         CODE.client, { status: response.status })
     }
-    throw new UpstreamError(`unexpected non-stream response: ${redact(rawText, secret).slice(0, 200)}`, CODE.server, { status: response.status })
+    throw new UpstreamError(`unexpected non-stream response: ${redact(safeText, secret).slice(0, 200)}`, CODE.server, { status: response.status })
   }
   if (payload?.error !== undefined || payload?.type === 'error') {
     throw classifyUpstream(response.status, rawText, setRetry, secret)

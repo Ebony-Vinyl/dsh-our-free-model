@@ -68,12 +68,23 @@ export function comboId(name) {
  */
 export function normalizeCombos(raw) {
   const rows = Array.isArray(raw) ? raw : []
+  const reserved = new Set(rows.filter(row => typeof row?.id === 'string' && row.id.startsWith(COMBO_PREFIX)
+    && Array.isArray(row.models) && row.models.some(value => String(value ?? '').trim() !== '' && String(value ?? '').trim() !== row.id))
+    .map(row => row.id))
   const seen = new Set()
   const out = []
   for (const row of rows) {
     if (row === null || typeof row !== 'object') continue
-    const id = typeof row.id === 'string' && row.id.startsWith(COMBO_PREFIX) ? row.id : comboId(row.name ?? row.id)
-    if (id === '' || seen.has(id)) continue
+    const explicit = typeof row.id === 'string' && row.id.startsWith(COMBO_PREFIX)
+    let id = explicit ? row.id : comboId(row.name ?? row.id)
+    if (id === '' || (explicit && seen.has(id))) continue
+    if (!explicit && (seen.has(id) || reserved.has(id))) {
+      const base = id
+      const hash = createHash('sha256').update(String(row.name ?? row.id ?? '').trim().toLowerCase()).digest('hex').slice(0, 8)
+      for (let collision = 0; seen.has(id) || reserved.has(id); collision++) {
+        id = `${base}-${hash}${collision === 0 ? '' : `-${collision + 1}`}`
+      }
+    }
     const models = [...new Set((Array.isArray(row.models) ? row.models : [])
       .map(value => String(value ?? '').trim())
       .filter(value => value !== '' && value !== id))]

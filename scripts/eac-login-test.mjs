@@ -204,6 +204,22 @@ try {
   assert.equal((await scoped.poll(newLink)).status, 'ok', 'cancelling one link does not prevent a new sign-in')
   assert.deepEqual(scoped.cancel(newLink), { status: 'ok', login: 'octocat' }, 'a completed atomic save is reported as completed, never as a cancelled login')
   console.log('ok  Host: registration precedes browser start; link cancellation aborts/fences collection without affecting another link')
+
+  // The gateway still accepts the legacy unbound link spelling on `poll`. A
+  // cancelled session must outlive its own TTL there, or a delayed browser
+  // poll can save a token after the user cancelled.
+  let staleNow = 1_000_000, staleSaved = null
+  const staleLink = 'l'.repeat(32)
+  const stale = createEacLoginPoller({
+    credentialOf: () => credential, now: () => staleNow,
+    readUser: () => staleSaved, writeUser: value => (staleSaved = value, value), onSaved() {},
+    fetch: async () => new Response('{"status":"ok","token":"leaked-after-cancel"}'),
+  })
+  assert.deepEqual(stale.cancel(staleLink), { ok: true })
+  staleNow += 15 * 60_000 + 1
+  assert.deepEqual(await stale.poll(staleLink), { error: 'cancelled' })
+  assert.equal(staleSaved, null, 'cancellation survives the session TTL')
+  console.log('ok  Host: cancelling a legacy link survives the session TTL')
   for (const [code, detail] of [['ECONNRESET', 'ECONNRESET'], ['https://private.invalid/?token=SECRET', 'unknown']]) {
     const unreachable = createEacLoginPoller({ credentialOf: () => credential, readUser: () => null,
       writeUser: () => assert.fail('unreachable login cannot save'), onSaved() {},

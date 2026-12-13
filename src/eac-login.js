@@ -61,7 +61,14 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
   }
 
   function sessionFor(link) {
-    for (const [key, value] of sessions) if (value.exp < now() && !controllers.has(key)) sessions.delete(key)
+    // A cancelled link stays cancelled. Expiry here exists to bound abandoned
+    // sessions, not to revoke the user's cancellation: bound links also had a
+    // verifier to lose, but the legacy unbound spelling is still accepted by
+    // `poll`, so letting the entry lapse let a delayed browser poll save a
+    // token after the user had cancelled. Active polls keep their session too.
+    for (const [key, value] of sessions) {
+      if (value.exp < now() && value.cancelled !== true && !controllers.has(key)) sessions.delete(key)
+    }
     if (!sessions.has(link)) sessions.set(link, { cancelled: false, exp: now() + RECEIPT_TTL })
     return sessions.get(link)
   }

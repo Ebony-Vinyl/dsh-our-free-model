@@ -202,7 +202,7 @@
 .c10-image-caption { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 8px 3px 12px; color: var(--fg-1); font-size: 12px; overflow-wrap: anywhere; }
 .c10-image-caption .ui-button { flex-shrink: 0; }
 
-.wb-dialog:has(.c10-access) {
+.wb-dialog[open]:has(.c10-access) {
   inset: 0 0 0 auto;
   margin: 0;
   width: min(100%, 540px);

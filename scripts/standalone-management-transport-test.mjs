@@ -67,6 +67,7 @@ export async function verifyManagementTransport() {
     let request
     const context = vm.createContext({
       AbortController, AbortSignal, Error, t, getLocale: () => 'en',
+      shared: { validateChannelResult: (_method, value) => value },
       managementTransport: (url, value) => {
         request = value
         return managementTransport(url, { ...value, fetch: async () => json(envelope) })
@@ -116,6 +117,7 @@ export async function verifyManagementTransport() {
     const events = []
     const context = vm.createContext({
       AbortSignal, Error, t, getLocale: () => 'en',
+      deduplicate: (_key, send, signal) => send(signal),
       CustomEvent: class { constructor(type) { this.type = type } },
       window: { dispatchEvent: event => events.push(event.type) },
       managementTransport: (url, request) => managementTransport(url, { ...request, fetch: async () => json({ error: 'Authorization expired' }, 401) }),
@@ -131,13 +133,17 @@ export async function verifyManagementTransport() {
 
   await test('app adapter retains login exceptions and generation checks for late responses', async () => {
     const source = fs.readFileSync(new URL('../packages/standalone/frontend/app.tsx', import.meta.url), 'utf8')
-    const adapter = source.slice(source.indexOf('  const request: Request ='), source.indexOf('  const loadData ='))
+    const adapter = source.slice(source.indexOf('  const request = useCallback<Request>'), source.indexOf('  const resources = useMemo'))
     assert.ok(adapter.includes('managementTransport<T>'))
     const generation = { current: 0 }
     const logins = []
     let respond = () => json({ saved: true })
     const context = vm.createContext({
-      Error, generation, API: '/api/management', t, locale: () => 'en',
+      AbortController, AbortSignal, Error, generation, API: '/api/management', t, locale: () => 'en',
+      sessionLifetime: { current: new AbortController() },
+      onUnauthorized: { current: reason => { logins.push(reason); generation.current++ } },
+      deduplicate: (_key, send, signal) => send(signal),
+      useCallback: callback => callback,
       enterLogin: reason => { logins.push(reason); generation.current++ },
       managementTransport: (url, request) => managementTransport(url, { ...request, fetch: async () => respond() }),
     })
@@ -171,6 +177,11 @@ export async function verifyManagementTransport() {
     await assert.rejects(managementTransport('/session', {
       ...options, body: { key: '!' }, fetch: async () => json({ error: 'Rejected login token !' }, 401),
     }), error => error.message === 'Rejected login token [redacted]' && error.status === 401)
+    for (const field of ['clientSecret', 'appSecret']) {
+      await assert.rejects(managementTransport('/credentials', {
+        ...options, body: { [field]: 'fixture-qq-secret' }, fetch: async () => json({ error: 'Rejected fixture-qq-secret' }, 400),
+      }), error => error.message === 'Rejected [redacted]')
+    }
     const detail = 'Invalid shortcut a for monkey b and keyword c'
     await assert.rejects(managementTransport('/settings', {
       ...options, body: { shortcut: 'a', monkey: 'b', keyword: 'c' }, fetch: async () => json({ error: detail }, 400),

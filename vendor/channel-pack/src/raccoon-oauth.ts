@@ -32,7 +32,7 @@ import {
   raccoonHeaders,
   type RaccoonCredential,
 } from './raccoon.js'
-import { type RaccoonProduct } from './raccoon-product.js'
+import { isRaccoonAccountRestricted, RACCOON_ACCOUNT_RESTRICTED_MESSAGE, type RaccoonProduct } from './raccoon-product.js'
 
 /** 扫码轮询的状态值。 */
 export type RaccoonQrStatus = 'pending' | 'logging' | 'canceled' | 'success'
@@ -104,6 +104,9 @@ async function postJson(
     parsed = await response.json()
   } catch {
     throw new Error(`raccoon: 响应不是 JSON（HTTP ${response.status}）`)
+  }
+  if (isRaccoonAccountRestricted(parsed)) {
+    throw Object.assign(new Error(RACCOON_ACCOUNT_RESTRICTED_MESSAGE), { code: 'ACCOUNT_RESTRICTED', status: response.status })
   }
   return { envelope: parseEnvelope(parsed, response.status), status: response.status }
 }

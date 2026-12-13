@@ -3,6 +3,9 @@ import { Slot } from '@radix-ui/react-slot'
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 import { t } from '../i18n.mjs'
+import { hapticFeedback } from './interaction/hooks'
+
+export { Tooltip, Popover, Menu, MenuItem, MenuSeparator, Submenu, Slider, SegmentedControl, DragHandle, ToastProvider, useToast } from './interaction'
 
 // 按 shadcn 的源码维护方式组合基础组件，只引入本阶段需要的原语。
 export const cn = (...values: ClassValue[]) => twMerge(clsx(values))
@@ -16,10 +19,13 @@ type ButtonSize = 'sm' | 'md' | 'lg' | 'icon'
  */
 export const Button = React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: ButtonVariant; size?: ButtonSize; busy?: boolean; asChild?: boolean
-}>(function Button({ className, variant = 'default', size, busy = false, asChild = false, children, disabled, ...props }, ref) {
+}>(function Button({ className, variant = 'default', size, busy = false, asChild = false, children, disabled, onClick, ...props }, ref) {
   const Component = asChild ? Slot : 'button'
   return <Component type="button" ref={ref} className={cn('ui-button', `ui-button-${variant}`, size && `ui-button-${size}`, busy && 'is-busy', className)}
-    disabled={disabled || busy} data-busy={busy || undefined} {...props}>
+    disabled={disabled || busy} data-busy={busy || undefined} {...props} onClick={event => {
+      onClick?.(event)
+      if (!event.defaultPrevented && !disabled && !busy) hapticFeedback()
+    }}>
     {busy && <Spinner className="ui-button-spinner" aria-hidden="true" />}{children}
   </Component>
 })
@@ -46,22 +52,16 @@ export function Spinner({ className, ...props }: React.HTMLAttributes<HTMLSpanEl
   return <span className={cn('ui-spinner', className)} role="status" aria-label={t('ui.loading')} {...props} />
 }
 
-/** 纯 CSS 提示：把文字放到 tip，悬停/聚焦可见。不引入定位依赖。 */
-export function Tooltip({ className, tip, children, ...props }:
-  React.HTMLAttributes<HTMLSpanElement> & { tip: string }) {
-  return <span className={cn('ui-tooltip', className)} data-tip={tip} {...props}>{children}</span>
-}
-
 export function Kbd({ className, ...props }: React.HTMLAttributes<HTMLElement>) {
   return <kbd className={cn('ui-kbd', className)} {...props} />
 }
 
 /** 受控小开关：class 契约与既有 .ui-switch 完全一致（on 表示开启）。 */
-export function Switch({ className, checked = false, onCheckedChange, disabled, ...props }:
+export function Switch({ className, checked = false, onCheckedChange, disabled, onClick, ...props }:
   Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'onChange'> & { checked?: boolean; onCheckedChange?: (next: boolean) => void }) {
   return <button type="button" role="switch" aria-checked={checked} disabled={disabled}
     className={cn('ui-switch', checked && 'on', className)}
-    onClick={event => { props.onClick?.(event); if (!event.defaultPrevented) onCheckedChange?.(!checked) }} {...props}>
+    {...props} onClick={event => { onClick?.(event); if (!event.defaultPrevented && !disabled) { hapticFeedback(); onCheckedChange?.(!checked) } }}>
     <span aria-hidden="true" />
   </button>
 }

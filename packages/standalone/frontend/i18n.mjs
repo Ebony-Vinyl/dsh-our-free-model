@@ -2,6 +2,7 @@
 // 所以默认中文时渲染结果不变，英文在语言选择器切换后按键取值。
 // 共享渠道组件（client.js 出的 ChannelsPage / ChannelCard / EacAuth …）仍定位 shared.DICT，
 // bindT(fallback) 允许调用方串接第二本字典：先查本字典，再走 fallback，最后退回键名本身。
+import localHubDictionaries from './local-hub/locales.mjs'
 const STORAGE = 'ofm-lang'
 
 let current = 'zh'
@@ -235,6 +236,7 @@ export const DICT = {
     'ui.loading': '加载中',
     'ui.connecting': '正在连接本地服务…',
     'ui.loadingChannels': '正在加载渠道管理…',
+    'ui.channelFailed': '渠道管理暂时无法显示，请重试。',
     'ui.loadingPage': '正在加载页面…',
     // —— 登录页 / 全局 ——
     'login.heading': '连接你的本地服务',
@@ -459,6 +461,12 @@ export const DICT = {
     'mdl.testModelTitle': '测试 {name}，会产生推理请求',
     'mdl.testModelAria': '测试模型：{id}',
     'mdl.testButton': '测试',
+    'mdl.nimLocked': 'NVIDIA NIM 已锁定',
+    'mdl.nimGateExplain': '需要登录 GitHub 并 Star 指定仓库后才能使用。',
+    'mdl.nimStarLink': '去 Star',
+    'mdl.nimStarAria': '在 GitHub 打开需要 Star 的仓库',
+    'mdl.nimEacLogin': 'EAC 登录',
+    'mdl.nimEacLoginAria': '打开 EAC 登录页面',
     'mdl.ttft': '首响应 {ms} ms',
     'mdl.showHideAria': '{action}：{id}',
     'mdl.visibilityTitle': '{action}：{id}',
@@ -1569,6 +1577,7 @@ export const DICT = {
     'ui.loading': 'Loading',
     'ui.connecting': 'Connecting to the local service…',
     'ui.loadingChannels': 'Loading channel management…',
+    'ui.channelFailed': 'Channel management could not be displayed. Please retry.',
     'ui.loadingPage': 'Loading page…',
     'login.heading': 'Connect your local service',
     'login.intro': 'Use the one-time link printed at startup, or enter the login token stored on this machine.',
@@ -1787,6 +1796,12 @@ export const DICT = {
     'mdl.testModelTitle': 'Test {name}; sends inference requests',
     'mdl.testModelAria': 'Test model: {id}',
     'mdl.testButton': 'Test',
+    'mdl.nimLocked': 'NVIDIA NIM locked',
+    'mdl.nimGateExplain': 'Sign in to GitHub and Star the required repository to use this model.',
+    'mdl.nimStarLink': 'Star on GitHub',
+    'mdl.nimStarAria': 'Open the repository that requires a GitHub Star',
+    'mdl.nimEacLogin': 'EAC login',
+    'mdl.nimEacLoginAria': 'Open the EAC login page',
     'mdl.ttft': 'First response {ms} ms',
     'mdl.showHideAria': '{action}: {id}',
     'mdl.visibilityTitle': '{action}: {id}',
@@ -2674,6 +2689,8 @@ export const DICT = {
   },
 }
 
+Object.assign(DICT.zh, localHubDictionaries.zh)
+Object.assign(DICT.en, localHubDictionaries.en)
 const zhKeys = Object.keys(DICT.zh)
 const enKeys = Object.keys(DICT.en)
 if (zhKeys.length !== enKeys.length || zhKeys.some(key => DICT.en[key] === undefined)) {

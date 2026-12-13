@@ -252,6 +252,21 @@ check('a loopback http override stays allowed for local mirrors', () => {
   assert.equal(store.sources()[0], 'http://127.0.0.1:8099/announcements.json')
   fs.rmSync(dir, { recursive: true, force: true })
 })
+check('a hostname that merely starts with 127. is not loopback', () => {
+  // The plaintext exception exists because a loopback request never leaves the
+  // machine. `127.0.0.1.evil.example` is a name, not an address: it resolves
+  // wherever its owner points it, so the prefix test carried the http override
+  // off the machine and the exception with it.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-feed-'))
+  for (const feedUrl of ['http://127.0.0.1.evil.example/feed.json', 'http://127.example.com/x.json']) {
+    const store = new AnnouncementFeed({ settings: () => ({ feedUrl }), cacheFile: path.join(dir, 'f.json'), log: () => {} })
+    assert.deepEqual(store.sources(), DEFAULT_FEED_SOURCES, `${feedUrl} must be refused`)
+  }
+  // A real 127/8 address is still loopback, whatever the last octet.
+  const store = new AnnouncementFeed({ settings: () => ({ feedUrl: 'http://127.9.8.7:8099/a.json' }), cacheFile: path.join(dir, 'f.json') })
+  assert.equal(store.sources()[0], 'http://127.9.8.7:8099/a.json')
+  fs.rmSync(dir, { recursive: true, force: true })
+})
 
 check('an announcement that expires while the process runs stops rendering (view recheck)', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-feed-'))

@@ -173,6 +173,8 @@ window.__ModuleLoader__.load({
         'eac.noLane': '当前运行环境未解锁 EAC 协付车道，无法进行 GitHub 授权。',
         'eac.lockedTitle': '需要 GitHub 授权并 star 仓库后使用',
         'eac.lockedNote': '未授权：点下方按钮用 GitHub 登录并 star 仓库，或到「EAC 渠道授权」区完成。',
+        'nvidiaNim.lockedTitle': 'NVIDIA NIM 需要 GitHub 登录并 Star',
+        'nvidiaNim.lockedNote': '需要先用 GitHub 登录并给本仓库点 Star，授权完成后即可使用 NVIDIA NIM 模型。',
         'section.forward': '本地转发（OpenAI 兼容）',
         'section.forwardHint': '让其它本地工具用一个 base URL 调用这些模型。',
         'section.egress': '出口代理（订阅分流）',
@@ -757,6 +759,7 @@ window.__ModuleLoader__.load({
         'chan.model.live': '模型来源：官方实时目录（{time} 拉取）。模型与倍率仅代表该次目录下发时刻，仅供参考，不代表当前价格或实际扣费。',
         'chan.model.liveNote': '目录已通过官方 models.list 实时接口刷新；重新打开模型页会按需更新。',
         'chan.error': '操作失败：{reason}',
+        'chan.invalidResponse': '渠道返回的数据格式无效，请重试。',
         'chan.confirm.delete': '移除账号 {name}？该账号的凭据会一并删除。',
         'chan.rpc.unavailable': '宿主未提供 connection 服务，渠道操作暂不可用。',
         'nav.tab.ledger': '数据看板',
@@ -1382,6 +1385,8 @@ window.__ModuleLoader__.load({
         'eac.noLane': 'The EAC co-paid lane is not unlocked in this composition, so GitHub authorization is unavailable.',
         'eac.lockedTitle': 'Needs GitHub authorization and a star',
         'eac.lockedNote': 'Not authorized: sign in with GitHub and star the repository with the button below, or from the EAC authorization section.',
+        'nvidiaNim.lockedTitle': 'NVIDIA NIM needs a GitHub login and a star',
+        'nvidiaNim.lockedNote': 'Sign in with GitHub and star this repository to unlock NVIDIA NIM models.',
         'heat.title': 'Token heatmap',
         'heat.legend': 'Less',
         'heat.legendMore': 'More',
@@ -1909,6 +1914,7 @@ window.__ModuleLoader__.load({
         'chan.model.live': 'Model source: live official catalog (fetched {time}). Models and multipliers reflect that fetch only; reference only, not current prices or actual charges.',
         'chan.model.liveNote': 'The catalog was refreshed from the official models.list endpoint; reopening the model tab refreshes it as needed.',
         'chan.error': 'Action failed: {reason}',
+        'chan.invalidResponse': 'The channel returned invalid data. Please retry.',
         'chan.confirm.delete': 'Remove account {name}? Its credential is deleted with it.',
         'chan.rpc.unavailable': 'This host exposes no connection service, so channel actions are unavailable.',
         'nav.tab.ledger': 'Dashboard',
@@ -2534,6 +2540,8 @@ window.__ModuleLoader__.load({
         'eac.noLane': 'В этой конфигурации канал EAC с совместной оплатой не разблокирован, поэтому авторизация через GitHub недоступна.',
         'eac.lockedTitle': 'Нужна авторизация через GitHub и звезда',
         'eac.lockedNote': 'Не авторизовано: войдите через GitHub и поставьте звезду репозиторию кнопкой ниже или в разделе авторизации EAC.',
+        'nvidiaNim.lockedTitle': 'Для NVIDIA NIM нужны вход через GitHub и звезда',
+        'nvidiaNim.lockedNote': 'Войдите через GitHub и поставьте звезду этому репозиторию, чтобы разблокировать модели NVIDIA NIM.',
         'heat.title': 'Тепловая карта токенов',
         'heat.legend': 'Меньше',
         'heat.legendMore': 'Больше',
@@ -3061,6 +3069,7 @@ window.__ModuleLoader__.load({
         'chan.model.live': 'Источник моделей: актуальный официальный каталог (получен {time}). Модели и множители отражают только момент загрузки каталога; это справка, а не текущие цены или фактические списания.',
         'chan.model.liveNote': 'Каталог обновлён через официальный интерфейс models.list; при повторном открытии вкладки моделей он обновится по мере необходимости.',
         'chan.error': 'Действие не удалось: {reason}',
+        'chan.invalidResponse': 'Канал вернул неверные данные. Повторите попытку.',
         'chan.confirm.delete': 'Удалить аккаунт {name}? Вместе с ним удалится его ключ доступа.',
         'chan.rpc.unavailable': 'Этот хост не предоставляет сервис подключений, поэтому действия с каналами недоступны.',
         'nav.tab.ledger': 'Панель',
@@ -3708,7 +3717,7 @@ window.__ModuleLoader__.load({
        scrim into document.body so third-party sidebar stacking contexts cannot trap
        the fixed overlay. Mask colour, blur and z-index mirror the Modal layer of the
        shell so this reads as first-party. */
-.ofm_scrim{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:var(--dsw-alias-bg-mask-1, rgb(0 0 0 / 32%));backdrop-filter:var(--dsw-mask-blur, blur(8px)) saturate(140%);-webkit-backdrop-filter:var(--dsw-mask-blur, blur(8px)) saturate(140%);animation:ofm-fadein .24s ease}
+.ofm_scrim{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:var(--dsw-alias-bg-mask-1, rgb(0 0 0 / 32%));backdrop-filter:none;-webkit-backdrop-filter:none;animation:ofm-fadein .24s ease}
 @keyframes ofm-fadein{from{opacity:0}to{opacity:1}}
 .ofm_ann{width:min(620px,92vw);max-height:min(86vh,640px);border-radius:18px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 94%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 8%),0 28px 80px rgb(0 0 0 / 40%);overflow:hidden;display:flex;flex-direction:column;animation:ofm-popin .36s cubic-bezier(.16,1,.3,1)}
 @keyframes ofm-popin{from{opacity:0;transform:translateY(16px) scale(.965)}to{opacity:1;transform:none}}
@@ -3777,8 +3786,8 @@ window.__ModuleLoader__.load({
 @keyframes ofm-prog-slide{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
 /* ══ Toast（fixed 到视口，浮在所有层之上） ════════════════════════════ */
 .ofm_toasts{position:fixed;right:18px;bottom:18px;z-index:1200;display:flex;flex-direction:column;gap:10px;max-width:min(380px,calc(100vw - 36px));font-family:inherit}
-.ofm_toast{position:relative;display:flex;flex-direction:column;gap:6px;padding:12px 14px 12px 16px;border-radius:13px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 94%,transparent);backdrop-filter:blur(14px) saturate(150%);-webkit-backdrop-filter:blur(14px) saturate(150%);box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 14px 40px rgb(0 0 0 / 26%);font-size:12.5px;line-height:1.5;color:var(--dsw-alias-label-primary);animation:ofm-toast-rise .32s cubic-bezier(.16,1,.3,1);overflow:hidden}
-.ofm_toast{transform-origin:bottom right;will-change:transform}
+.ofm_toast{position:relative;display:flex;flex-direction:column;gap:6px;padding:12px 14px 12px 16px;border-radius:13px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 94%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 14px 40px rgb(0 0 0 / 26%);font-size:12.5px;line-height:1.5;color:var(--dsw-alias-label-primary);animation:ofm-toast-rise .32s cubic-bezier(.16,1,.3,1);overflow:hidden}
+.ofm_toast{transform-origin:bottom right}
 .ofm_toast::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--dsw-alias-state-business-primary)}
 .ofm_toast.warn::before{background:var(--dsw-alias-state-warning-primary,#f0a441)}
 .ofm_toast.urgent::before{background:var(--dsw-alias-state-error-primary)}
@@ -3847,7 +3856,7 @@ window.__ModuleLoader__.load({
 .ofm_bubble.b4{left:71%;width:7px;height:7px;animation-delay:1.3s;animation-duration:8s}
 .ofm_bubble.b5{left:86%;width:4px;height:4px;animation-delay:5.4s;animation-duration:10s}
 @keyframes ofmbub{0%{transform:translateY(0);opacity:0}12%{opacity:.75}100%{transform:translateY(-136px);opacity:0}}
-.ofm_fish{position:absolute;left:-34px;width:26px;height:13px;animation:ofmswim 12s linear infinite;will-change:transform;filter:drop-shadow(0 1px 2px rgb(0 0 0 / 18%))}
+.ofm_fish{position:absolute;left:-34px;width:26px;height:13px;animation:ofmswim 12s linear infinite;filter:drop-shadow(0 1px 2px rgb(0 0 0 / 18%))}
 .ofm_fish.f1{bottom:14px}
 .ofm_fish.f1 svg,.ofm_fish.f3 svg{transform:scaleX(-1)}
 .ofm_fish.f2{bottom:44px;animation-duration:16s;animation-delay:-7s;animation-name:ofmswimrev}
@@ -3868,7 +3877,7 @@ window.__ModuleLoader__.load({
    ever escaping into the shell's own stacking order. */
 .ofm_shell{position:relative;display:flex;flex-direction:column;gap:18px;max-width:1120px;isolation:isolate}
 @keyframes ofmdrift{0%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(3vw,2vh,0) scale(1.09)}100%{transform:translate3d(-3vw,-2vh,0) scale(.96)}}
-.ofm_nav{position:sticky;top:0;z-index:30;display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:16px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 82%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 62%,transparent);backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 8px 26px rgb(0 0 0 / 10%)}
+.ofm_nav{position:sticky;top:0;z-index:30;display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:16px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 82%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 62%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 8px 26px rgb(0 0 0 / 10%)}
 .ofm_navbrand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:14px;letter-spacing:-.2px;white-space:nowrap}
 .ofm_navmark{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;flex:none;background:linear-gradient(145deg,var(--dsw-alias-state-business-primary),color-mix(in srgb,var(--dsw-alias-state-business-primary) 42%,#3ECFA0));box-shadow:0 4px 12px color-mix(in srgb,var(--dsw-alias-state-business-primary) 40%,transparent),inset 0 1px 0 rgb(255 255 255 / 22%)}
 .ofm_navmark svg{width:16px;height:16px;fill:#fff}
@@ -3891,9 +3900,9 @@ window.__ModuleLoader__.load({
 .ofm_nav .ofm_starbtn{grid-column:2;grid-row:1;justify-self:end}
 .ofm_page{display:flex;flex-direction:column;gap:20px;animation:ofmpagein .4s cubic-bezier(.16,1,.3,1)}
 @keyframes ofmpagein{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
-/* ── 毛玻璃表面：只给大块面用 backdrop-filter，小卡片用半透明叠层，滚动更顺 */
-.ofm_glass{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 68%,transparent);backdrop-filter:blur(16px) saturate(150%);-webkit-backdrop-filter:blur(16px) saturate(150%);border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 78%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 6%),0 12px 34px rgb(0 0 0 / 9%)}
-.ofm_root .ofm_hero,.ofm_root .ofm_panel,.ofm_root .ofm_ann,.ofm_root .ofm_modal{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 70%,transparent);backdrop-filter:blur(18px) saturate(155%);-webkit-backdrop-filter:blur(18px) saturate(155%);box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 14px 40px rgb(0 0 0 / 10%)}
+/* 表面使用主题底色和叠层，不采样下方滚动内容。 */
+.ofm_glass{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 68%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 78%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 6%),0 12px 34px rgb(0 0 0 / 9%)}
+.ofm_root .ofm_hero,.ofm_root .ofm_panel,.ofm_root .ofm_ann,.ofm_root .ofm_modal{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 70%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 14px 40px rgb(0 0 0 / 10%)}
 /* ══ 鱼缸加大版（页头） ════════════════════════════════════════════════ */
 .ofm_tankrow{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
 .ofm_tankside{flex:1;min-width:236px;display:flex;flex-direction:column;gap:11px;justify-content:center}
@@ -4799,7 +4808,7 @@ window.__ModuleLoader__.load({
 }
 .ofm_root .ofm_panel{
   background:color-mix(in srgb,var(--ofm-paper) 84%,transparent)!important;
-  backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);
+  backdrop-filter:none;-webkit-backdrop-filter:none;
 }
 .ofm_root .ofm_card,
 .ofm_root .ofm_chan,
@@ -4841,7 +4850,7 @@ window.__ModuleLoader__.load({
   border:1px solid var(--ofm-line);border-radius:var(--ofm-r-xl);
   background:linear-gradient(165deg,color-mix(in srgb,var(--ofm-well) 86%,transparent),color-mix(in srgb,var(--ofm-paper) 90%,transparent))!important;
   box-shadow:var(--ofm-shadow-1),var(--ofm-sheen)!important;
-  backdrop-filter:blur(16px) saturate(1.35);-webkit-backdrop-filter:blur(16px) saturate(1.35);
+  backdrop-filter:none;-webkit-backdrop-filter:none;
   padding:var(--ofm-s5);gap:var(--ofm-s4);
 }
 .ofm_root .ofm_hero::before{
@@ -4858,7 +4867,7 @@ window.__ModuleLoader__.load({
 .ofm_root .ofm_pagesub{font-size:12px;color:var(--ofm-ink-2);max-width:64ch}
 .ofm_root .ofm_glass{
   background:color-mix(in srgb,var(--ofm-well) 74%,transparent);
-  backdrop-filter:blur(16px) saturate(1.5);-webkit-backdrop-filter:blur(16px) saturate(1.5);
+  backdrop-filter:none;-webkit-backdrop-filter:none;
   border-color:var(--ofm-line);
 }
 
@@ -4980,12 +4989,12 @@ window.__ModuleLoader__.load({
 .ofm_root .ofm_table tbody tr td:first-child::before{background:var(--ofm-accent)}
 
 /* ── 浮层（弹窗/公告/详情抽屉）：更深阴影 + 毛玻璃 ──────────────────── */
-.ofm_root .ofm_scrim{background:color-mix(in srgb,var(--ofm-ink) 42%,transparent);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.ofm_root .ofm_scrim{background:color-mix(in srgb,var(--ofm-ink) 42%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none}
 .ofm_root :is(.ofm_ann,.ofm_modal){
   border:1px solid var(--ofm-line);border-radius:var(--ofm-r-xl);
   background:color-mix(in srgb,var(--ofm-paper) 92%,transparent)!important;
   box-shadow:var(--ofm-shadow-3),var(--ofm-sheen)!important;
-  backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4);
+  backdrop-filter:none;-webkit-backdrop-filter:none;
 }
 .ofm_root .ofm_annhead{background:transparent;border-bottom:1px solid var(--ofm-hair)}
 .ofm_root .ofm_annfoot{background:var(--ofm-well);border-top:1px solid var(--ofm-hair)}
@@ -5338,7 +5347,7 @@ window.__ModuleLoader__.load({
   border-radius:999px;overflow:hidden;
   border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 86%,transparent);
   background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 86%,transparent)!important;
-  backdrop-filter:blur(24px) saturate(180%)!important;-webkit-backdrop-filter:blur(24px) saturate(180%)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
   box-shadow:
     0 10px 30px -10px rgb(0 0 0 / 28%),
     0 2px 8px -2px rgb(0 0 0 / 12%),
@@ -5470,7 +5479,7 @@ window.__ModuleLoader__.load({
   border-radius:999px;
   border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 26%,var(--dsw-alias-border-l2));
   background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 92%,transparent)!important;
-  backdrop-filter:blur(26px) saturate(190%)!important;-webkit-backdrop-filter:blur(26px) saturate(190%)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
   box-shadow:
     0 18px 42px -10px rgb(0 0 0 / 38%),
     0 4px 14px -4px rgb(0 0 0 / 18%),
@@ -5531,7 +5540,7 @@ window.__ModuleLoader__.load({
   display:flex;align-items:flex-start;justify-content:center;
   padding:min(14vh,96px) 16px 24px;box-sizing:border-box;
   background:rgb(0 0 0 / 42%);
-  backdrop-filter:blur(8px)!important;-webkit-backdrop-filter:blur(8px)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
   animation:ofm-cmd-scrim .16s ease!important;
 }
 .ofm_root .ofm_cmdbox{
@@ -5540,7 +5549,7 @@ window.__ModuleLoader__.load({
   border-radius:18px;
   border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 28%,var(--dsw-alias-border-l2));
   background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 92%,transparent)!important;
-  backdrop-filter:blur(28px) saturate(185%)!important;-webkit-backdrop-filter:blur(28px) saturate(185%)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
   box-shadow:0 28px 70px -16px rgb(0 0 0 / 50%),inset 0 1px 0 rgb(255 255 255 / 14%);
   animation:ofm-cmd-pop .24s cubic-bezier(.34,1.36,.64,1)!important;
 }
@@ -5637,6 +5646,87 @@ window.__ModuleLoader__.load({
   .ofm_root .ofm_cmdscrim,.ofm_root .ofm_cmdscrim *{
     animation:none!important;transition:none!important;
   }
+}
+
+/* Shared rules include portals mounted outside the settings root. */
+.ofm_root :is(.ofm_panel,.ofm_hero,.ofm_glass,.ofm_island,.ofm_nav .ofm_tabs),
+.ofm_ann,.ofm_modal,.ofm_toast,.ofm_root .ofm_cmdbox{
+  background:var(--dsw-alias-bg-layer-2,#202124)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+.ofm_scrim,.ofm_root .ofm_cmdscrim{
+  background:rgb(0 0 0 / 48%)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  overflow:auto;overscroll-behavior:contain;
+}
+.ofm_ann,.ofm_modal,.ofm_root .ofm_cmdbox{min-height:0;max-height:calc(100dvh - 48px)}
+.ofm_annbody,.ofm_modalbody,.ofm_cmdlist,.ofm_toastbody{min-height:0;overscroll-behavior:contain}
+.ofm_ann,.ofm_modal,.ofm_engineoverlay{overscroll-behavior:contain}
+@supports not (backdrop-filter:blur(1px)){
+  .ofm_glass,.ofm_ann,.ofm_modal,.ofm_toast,.ofm_root :is(.ofm_island,.ofm_nav .ofm_tabs,.ofm_cmdbox){
+    background:var(--dsw-alias-bg-layer-2,#202124)!important;
+  }
+}
+.ofm_root button,.ofm_root [role="tab"],.ofm_scrim button,.ofm_toasts button,
+.ofm_scrim .ofm_btn,.ofm_scrim .ofm_linkbtn,.ofm_root .ofm_btn{
+  min-width:44px;box-sizing:border-box;touch-action:manipulation;
+}
+.ofm_root .ofm_nav .ofm_tab::before{content:"";position:absolute;inset:-6px -2px}
+.ofm_root .ofm_nav .ofm_navgroup::after{content:"";position:absolute;inset:-7px -4px}
+.ofm_root .ofm_cmdbtn,.ofm_root .ofm_engineicon{height:44px}
+.ofm_root :is(.ofm_tabs,.ofm_navgroups,.ofm_workspacetabs){
+  scroll-snap-type:x proximity;scroll-padding-inline:4px;overscroll-behavior-x:contain;touch-action:pan-y pinch-zoom;
+}
+.ofm_root :is(.ofm_tabs,.ofm_navgroups,.ofm_workspacetabs) [role="tab"]{scroll-snap-align:center;scroll-margin-inline:4px}
+.ofm_root [data-ofm-dragging="true"]{scroll-snap-type:none;user-select:none;cursor:grabbing}
+.ofm_root :is(.ofm_tabglider,.ofm_groupglider)[data-ofm-positioned="true"]{
+  transform:translate(var(--ofm-glider-x,0px),var(--ofm-glider-y,0px))!important;
+  width:var(--ofm-glider-width,0px)!important;height:var(--ofm-glider-height,0px)!important;
+  opacity:var(--ofm-glider-opacity,0)!important;will-change:auto!important;
+}
+.ofm_root .ofm_island::before{background-position:center;display:none!important}
+.ofm_root [aria-busy="true"],.ofm_scrim [aria-busy="true"],.ofm_toasts [aria-busy="true"]{cursor:progress}
+.ofm_scrim :focus-visible,.ofm_toasts :focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+.ofm_scrim .ofm_btn[aria-busy="true"]{opacity:.65}
+.ofm_root .ofm_directory>*,.ofm_root .ofm_extgrid>.ofm_extcard,.ofm_root .ofm_chanwrap>.ofm_chan{
+  content-visibility:auto;contain-intrinsic-size:auto 260px;
+}
+.ofm_root .ofm_directory>*{contain-intrinsic-size:auto 96px}
+.ofm_root :is(.ofm_directory>*,.ofm_chanwrap>.ofm_chan):has(.ofm_scrim){content-visibility:visible;contain-intrinsic-size:none}
+.ofm_root .ofm_cmdlist>.ofm_cmditem{content-visibility:auto;contain-intrinsic-size:auto 44px}
+.ofm_root .ofm_tablewrap{overscroll-behavior-x:contain}
+html[data-ofm-visible="false"] :is(.ofm_root,.ofm_scrim,.ofm_toasts),
+html[data-ofm-visible="false"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *,
+html[data-ofm-visible="false"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::before,
+html[data-ofm-visible="false"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::after{
+  animation-play-state:paused!important;
+}
+html[data-ofm-visible="false"] .ofm_root :is(.ofm_dot.ok,.ofm_navdot){animation-play-state:paused!important}
+html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts),
+html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *,
+html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::before,
+html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::after{
+  animation:none!important;transition:none!important;will-change:auto!important;
+}
+html[data-ofm-quality="low"] .ofm_root :is(.ofm_bubble,.ofm_fish,.ofm_tankrays,.ofm_recoglow,.ofm_recostarring){display:none!important}
+html[data-ofm-quality="low"] .ofm_root :is(.ofm_dot.ok,.ofm_navdot),
+html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] .ofm_tab{animation:none!important}
+html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *,
+html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *::before,
+html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *::after,
+html[data-ofm-quality="low"] .ofm_root .ofm_cmdscrim,
+html[data-ofm-quality="low"] .ofm_root .ofm_cmdscrim *{animation:none!important;transition:none!important}
+html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
+@media(prefers-reduced-motion:reduce){
+  .ofm_root,.ofm_root::before,.ofm_root::after,.ofm_root.ofm_root.ofm_root *,.ofm_root.ofm_root.ofm_root *::before,.ofm_root.ofm_root.ofm_root *::after,
+  .ofm_scrim,.ofm_scrim *,.ofm_scrim *::before,.ofm_scrim *::after,
+  .ofm_toasts,.ofm_toasts *,.ofm_toasts *::before,.ofm_toasts *::after{
+    animation:none!important;transition:none!important;scroll-behavior:auto!important;will-change:auto!important;
+  }
+  .ofm_root .ofm_dot.ok,.ofm_root .ofm_navdot,.ofm_root .ofm_nav[data-dock] .ofm_tab{animation:none!important}
+  .ofm_root .ofm_nav[data-dock] *,.ofm_root .ofm_nav[data-dock] *::before,.ofm_root .ofm_nav[data-dock] *::after,
+  .ofm_root .ofm_cmdscrim,.ofm_root .ofm_cmdscrim *{animation:none!important;transition:none!important}
+  .ofm_root :is(.ofm_bubble,.ofm_fish,.ofm_tankrays,.ofm_recoglow,.ofm_recostarring){display:none!important}
 }
 `
 
@@ -5973,6 +6063,328 @@ window.__ModuleLoader__.load({
       })
     }
 
+    function installClientInteractions() {
+      const root = document.documentElement
+      const scope = '.ofm_root,.ofm_scrim,.ofm_toasts,[data-ofm-announcement-root],[data-ofm-extension-detail-root]'
+      const dialogSelector = '.ofm_scrim [aria-modal="true"],.ofm_cmdscrim[aria-modal="true"],.ofm_engineoverlay[aria-modal="true"]'
+      const tablistSelector = '.ofm_root :is(.ofm_tabs,.ofm_navgroups,.ofm_workspacetabs)'
+      const focusSelector = 'button:not(:disabled),a[href],input:not(:disabled):not([type="hidden"]),select:not(:disabled),textarea:not(:disabled),iframe,[tabindex]:not([tabindex="-1"])'
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+      const dialogs = new Map()
+      const tablists = new Set()
+      const observedTabs = new Map()
+      const tabsToMeasure = new Set()
+      const inertNodes = new Map()
+      const listeners = []
+      let frame = 0
+      let focusFrame = 0
+      let gestureFrame = 0
+      let gesture
+      let suppressedClick
+      let scrollLock
+      let lastFocus = document.activeElement
+      let composing = false
+      let compositionEnded = 0
+      const previousQuality = root.getAttribute('data-ofm-quality')
+      const previousVisibility = root.getAttribute('data-ofm-visible')
+      const listen = (target, type, callback, options) => {
+        target.addEventListener(type, callback, options)
+        listeners.push(() => target.removeEventListener(type, callback, options))
+      }
+      const scoped = target => target instanceof Element && target.closest(scope)
+      const focusable = dialog => [...dialog.querySelectorAll(focusSelector)].filter(node =>
+        node.tabIndex >= 0 && !node.matches(':disabled') && !node.closest('[hidden],[inert],[aria-hidden="true"]') && node.getClientRects().length > 0)
+      const topDialog = () => [...dialogs.keys()].at(-1)
+      const focusInside = dialog => {
+        const targets = focusable(dialog)
+        const target = targets.find(node => node.hasAttribute('autofocus')) ?? targets.find(node => node.matches('input')) ?? targets[0] ?? dialog
+        target.focus({ preventScroll: true })
+      }
+      const restoreAttribute = (node, name, value) => value === null ? node.removeAttribute(name) : node.setAttribute(name, value)
+      const setAttribute = (node, name, value) => { if (node.getAttribute(name) !== value) node.setAttribute(name, value) }
+      const syncMotion = () => {
+        const quality = root.dataset.quality ?? root.dataset.ofmQuality
+        setAttribute(root, 'data-ofm-quality', ['low', 'balanced', 'high'].includes(quality) ? quality : 'balanced')
+        setAttribute(root, 'data-ofm-visible', document.hidden ? 'false' : 'true')
+      }
+      const restoreInert = () => {
+        for (const [node, wasInert] of inertNodes) node.inert = wasInert
+        inertNodes.clear()
+      }
+      const syncScrollLock = dialog => {
+        restoreInert()
+        if (!dialog) {
+          if (!scrollLock) return
+          for (const [node, saved] of scrollLock) {
+            for (const [name, value, priority] of saved) value === '' ? node.style.removeProperty(name) : node.style.setProperty(name, value, priority)
+          }
+          scrollLock = undefined
+          return
+        }
+        if (!scrollLock) scrollLock = []
+        const viewportBar = Math.max(0, window.innerWidth - root.clientWidth)
+        const targets = new Set([root, document.body])
+        for (let node = dialog.parentElement; node && node !== document.body; node = node.parentElement) targets.add(node)
+        const locks = []
+        for (const node of targets) {
+          if (scrollLock.some(([locked]) => locked === node)) continue
+          const computed = window.getComputedStyle(node)
+          if (node !== root && node !== document.body && !/(auto|scroll)/.test(`${computed.overflowX} ${computed.overflowY}`)) continue
+          const width = node === document.body ? viewportBar : node === root ? 0
+            : Math.max(0, node.offsetWidth - node.clientWidth - (parseFloat(computed.borderLeftWidth) || 0) - (parseFloat(computed.borderRightWidth) || 0))
+          locks.push({ node, width, padding: parseFloat(computed.paddingRight) || 0 })
+          scrollLock.push([node, ['overflow', 'padding-right'].map(name =>
+            [name, node.style.getPropertyValue(name), node.style.getPropertyPriority(name)])])
+        }
+        for (const { node, width, padding } of locks) {
+          node.style.setProperty('overflow', 'hidden', 'important')
+          if (width > 0) node.style.setProperty('padding-right', `${padding + width}px`, 'important')
+        }
+        // Inert siblings along the portal path, never an ancestor of the dialog.
+        for (let node = dialog; node?.parentElement; node = node.parentElement) {
+          for (const sibling of node.parentElement.children) {
+            if (sibling === node || !(sibling instanceof HTMLElement)) continue
+            inertNodes.set(sibling, sibling.inert)
+            sibling.inert = true
+          }
+          if (node.parentElement === document.body) break
+        }
+      }
+      const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
+        for (const entry of entries) {
+          const list = entry.target.matches(tablistSelector) ? entry.target : entry.target.closest(tablistSelector)
+          if (list) tabsToMeasure.add(list)
+        }
+        schedule()
+      }) : null
+      const syncDialogs = () => {
+        const current = [...document.querySelectorAll(dialogSelector)].filter(node => !node.closest('[hidden]'))
+        let changed = false
+        let restoreFocus
+        for (const [dialog, state] of dialogs) {
+          if (current.includes(dialog)) continue
+          dialogs.delete(dialog)
+          restoreAttribute(dialog, 'tabindex', state.tabindex)
+          if (state.focus?.isConnected) restoreFocus = state.focus
+          changed = true
+        }
+        for (const dialog of current) {
+          if (dialogs.has(dialog)) continue
+          const previous = topDialog()
+          const focused = previous?.contains(document.activeElement) ? document.activeElement : lastFocus
+          dialogs.set(dialog, { focus: focused, tabindex: dialog.getAttribute('tabindex') })
+          if (!dialog.hasAttribute('tabindex')) dialog.tabIndex = -1
+          changed = true
+        }
+        if (!changed) return
+        const top = topDialog()
+        syncScrollLock(top)
+        cancelAnimationFrame(focusFrame)
+        focusFrame = requestAnimationFrame(() => {
+          focusFrame = 0
+          if (top && dialogs.has(top)) {
+            if (restoreFocus?.isConnected && top.contains(restoreFocus)) restoreFocus.focus?.({ preventScroll: true })
+            else if (!top.contains(document.activeElement)) focusInside(top)
+          } else if (restoreFocus?.isConnected && !restoreFocus.closest?.('[inert]')) restoreFocus.focus?.({ preventScroll: true })
+        })
+      }
+      const syncTabs = () => {
+        for (const list of tablists) {
+          if (list.isConnected) continue
+          resize?.unobserve(list)
+          for (const tab of observedTabs.get(list) ?? []) resize?.unobserve(tab)
+          observedTabs.delete(list)
+          tablists.delete(list)
+        }
+        for (const list of document.querySelectorAll(tablistSelector)) {
+          if (tablists.has(list)) continue
+          tablists.add(list)
+          resize?.observe(list)
+          tabsToMeasure.add(list)
+        }
+        const writes = []
+        for (const list of tabsToMeasure) {
+          if (!list.isConnected) continue
+          const tabs = [...list.querySelectorAll('[role="tab"]')]
+          for (const tab of observedTabs.get(list) ?? []) if (!tabs.includes(tab)) resize?.unobserve(tab)
+          for (const tab of tabs) resize?.observe(tab)
+          observedTabs.set(list, tabs)
+          const active = tabs.find(tab => tab.getAttribute('aria-selected') === 'true')
+          const glider = list.querySelector('.ofm_tabglider,.ofm_groupglider')
+          const geometry = active && glider ? [active.offsetLeft, active.offsetTop, active.offsetWidth, active.offsetHeight] : [0, 0, 0, 0]
+          const scroll = active && list.dataset.ofmSelected !== active.id
+            ? [active.offsetLeft, active.offsetWidth, list.clientWidth, list.scrollLeft] : undefined
+          writes.push(() => {
+            for (const tab of tabs) tab.tabIndex = tab === active ? 0 : -1
+            if (glider) {
+              for (const [index, name] of ['x', 'y', 'width', 'height'].entries()) glider.style.setProperty(`--ofm-glider-${name}`, `${geometry[index]}px`)
+              glider.style.setProperty('--ofm-glider-opacity', geometry[2] > 0 ? '1' : '0')
+              glider.setAttribute('data-ofm-positioned', 'true')
+            }
+            if (scroll) {
+              const [left, width, viewport, offset] = scroll
+              if (left < offset || left + width > offset + viewport) list.scrollTo({ left: Math.max(0, left - (viewport - width) / 2), behavior: reduced?.matches || root.dataset.ofmQuality === 'low' ? 'instant' : 'smooth' })
+            }
+            list.dataset.ofmSelected = active?.id ?? ''
+          })
+        }
+        tabsToMeasure.clear()
+        for (const write of writes) write()
+      }
+      const flush = () => { frame = 0; syncDialogs(); syncTabs() }
+      function schedule() { if (!frame) frame = requestAnimationFrame(flush) }
+      const mutations = new MutationObserver(records => {
+        let relevant = false
+        for (const record of records) {
+          const target = record.target instanceof Element ? record.target : record.target.parentElement
+          if (!target) continue
+          if (target === root) { syncMotion(); continue }
+          if (scoped(target) || [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element && (node.matches(scope) || node.querySelector(scope)))) relevant = true
+          const list = target.closest(tablistSelector)
+          if (list) { tabsToMeasure.add(list); relevant = true }
+        }
+        if (relevant) schedule()
+      })
+      mutations.observe(root, { subtree: true, childList: true, attributes: true,
+        attributeFilter: ['aria-selected', 'aria-modal', 'hidden', 'data-dock', 'data-quality', 'data-ofm-quality'] })
+      const keydown = event => {
+        const dialog = topDialog()
+        const inScope = scoped(event.target)
+        if (!inScope && !dialog) return
+        const buffered = composing || event.isComposing || event.keyCode === 229 || performance.now() - compositionEnded < 40
+        if (buffered) { event.stopImmediatePropagation(); return }
+        const editing = event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')
+        if (editing && ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' || event.key === '/' && !event.target.closest('.ofm_cmdscrim'))) {
+          event.stopImmediatePropagation()
+          return
+        }
+        if (event.repeat && ['Enter', ' '].includes(event.key) && event.target.closest?.('button,[role="tab"]')) {
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          return
+        }
+        if (dialog && event.key === 'Tab') {
+          const targets = focusable(dialog)
+          const index = targets.indexOf(document.activeElement)
+          if (targets.length === 0 || index < 0 || event.shiftKey && index === 0 || !event.shiftKey && index === targets.length - 1) {
+            event.preventDefault()
+            event.stopImmediatePropagation()
+            const next = (event.shiftKey ? targets.at(-1) : targets[0]) ?? dialog
+            next.focus({ preventScroll: true })
+          }
+          return
+        }
+        if (dialog && event.key === 'Escape') {
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          if (dialog.matches('.ofm_cmdscrim')) dialog.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+          else if (dialog.matches('.ofm_extdetail') || dialog.querySelector('.ofm_loginbody')) {
+            dialog.querySelector('.ofm_annfoot button:last-child,.ofm_modalfoot button:last-child')?.click()
+          } else if (dialog.matches('.ofm_engineoverlay')) dialog.dispatchEvent(new Event('cancel', { bubbles: false, cancelable: true }))
+          else if (dialog.closest('[data-ofm-urgent]')) dialog.querySelector('.ofm_modalfoot button:not(:disabled)')?.click()
+          return
+        }
+        const tab = event.target instanceof Element ? event.target.closest('[role="tab"]') : null
+        const list = tab?.closest(tablistSelector)
+        if (!list || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        const tabs = [...list.querySelectorAll('[role="tab"]')].filter(node => !node.disabled)
+        const index = tabs.indexOf(tab)
+        const backwards = event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+        const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : tabs[(index + (backwards ? -1 : 1) + tabs.length) % tabs.length]
+        next?.click()
+        next?.focus({ preventScroll: true })
+      }
+      const endGesture = cancelled => {
+        if (!gesture) return
+        const current = gesture
+        gesture = undefined
+        cancelAnimationFrame(gestureFrame)
+        gestureFrame = 0
+        if (current.dragging) {
+          current.list.scrollLeft = cancelled ? current.startScroll : current.nextScroll
+          suppressedClick = { target: current.list, expires: performance.now() + 500 }
+        }
+        current.list.removeAttribute('data-ofm-dragging')
+        if (current.list.hasPointerCapture?.(current.id)) current.list.releasePointerCapture(current.id)
+      }
+      listen(document, 'pointerdown', event => {
+        if (!scoped(event.target)) return
+        lastFocus = document.activeElement
+        suppressedClick = undefined
+        const list = event.target.closest(tablistSelector)
+        if (!list || event.isPrimary === false || event.button !== 0) return
+        endGesture(true)
+        gesture = { list, id: event.pointerId, x: event.clientX, y: event.clientY, startScroll: list.scrollLeft,
+          nextScroll: list.scrollLeft, maxScroll: Math.max(0, list.scrollWidth - list.clientWidth), dragging: false }
+      }, true)
+      listen(document, 'pointermove', event => {
+        if (!gesture || gesture.id !== event.pointerId) return
+        const dx = event.clientX - gesture.x
+        const dy = event.clientY - gesture.y
+        if (!gesture.dragging) {
+          if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) { endGesture(true); return }
+          if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy)) return
+          gesture.dragging = true
+          gesture.list.setPointerCapture?.(gesture.id)
+          gesture.list.setAttribute('data-ofm-dragging', 'true')
+        }
+        event.preventDefault()
+        gesture.nextScroll = Math.max(0, Math.min(gesture.maxScroll, gesture.startScroll - dx))
+        if (!gestureFrame) gestureFrame = requestAnimationFrame(() => {
+          gestureFrame = 0
+          if (gesture) gesture.list.scrollLeft = gesture.nextScroll
+        })
+      }, { capture: true, passive: false })
+      listen(document, 'pointerup', event => { if (gesture?.id === event.pointerId) endGesture(false) }, true)
+      listen(document, 'pointercancel', event => { if (gesture?.id === event.pointerId) endGesture(true) }, true)
+      listen(document, 'lostpointercapture', event => { if (gesture?.id === event.pointerId) endGesture(true) }, true)
+      listen(window, 'blur', () => endGesture(true))
+      listen(document, 'click', event => {
+        if (!scoped(event.target)) return
+        const control = event.target.closest('button,[role="tab"]')
+        const dragged = suppressedClick && suppressedClick.expires >= performance.now() && suppressedClick.target.contains(event.target)
+        if (dragged || control?.getAttribute('aria-busy') === 'true' || control && event.detail > 1) {
+          event.preventDefault()
+          event.stopImmediatePropagation()
+        }
+      }, true)
+      // The island's page handler reads its bounds on every emulated mousemove.
+      listen(document, 'mousemove', event => { if (event.target instanceof Element && event.target.closest('.ofm_root .ofm_island')) event.stopImmediatePropagation() }, true)
+      listen(document, 'mouseover', event => { if (gesture?.dragging) event.stopImmediatePropagation() }, true)
+      listen(document, 'keydown', keydown, true)
+      listen(document, 'compositionstart', () => { composing = true }, true)
+      listen(document, 'compositionend', () => { composing = false; compositionEnded = performance.now() }, true)
+      listen(document, 'focusin', event => {
+        const dialog = topDialog()
+        if (dialog && !dialog.contains(event.target)) { focusInside(dialog); return }
+        if (!dialog && !event.target.closest?.(dialogSelector)) lastFocus = event.target
+      }, true)
+      listen(document, 'visibilitychange', () => { syncMotion(); if (document.hidden) endGesture(true); else schedule() })
+      listen(window, 'resize', () => { for (const list of tablists) tabsToMeasure.add(list); schedule() })
+      reduced?.addEventListener?.('change', syncMotion)
+      syncMotion()
+      schedule()
+      return () => {
+        mutations.disconnect()
+        resize?.disconnect()
+        for (const remove of listeners) remove()
+        reduced?.removeEventListener?.('change', syncMotion)
+        cancelAnimationFrame(frame)
+        cancelAnimationFrame(focusFrame)
+        endGesture(true)
+        syncScrollLock(undefined)
+        for (const [dialog, state] of dialogs) restoreAttribute(dialog, 'tabindex', state.tabindex)
+        for (const list of tablists) {
+          delete list.dataset.ofmSelected
+          list.querySelectorAll('[data-ofm-positioned]').forEach(glider => glider.removeAttribute('data-ofm-positioned'))
+        }
+        restoreAttribute(root, 'data-ofm-quality', previousQuality)
+        restoreAttribute(root, 'data-ofm-visible', previousVisibility)
+      }
+    }
+
     // ── toasts: a vanilla-DOM host so pushes surface on every page ───────────
     // Slot content only exists where the shell mounts it; a toast that lived
     // inside the settings section would be invisible everywhere else. This
@@ -5993,6 +6405,7 @@ window.__ModuleLoader__.load({
         const host = toastHost()
         const card = document.createElement('div')
         card.className = 'ofm_toast' + (tone === undefined ? '' : ` ${tone}`)
+        card.setAttribute('role', tone === 'urgent' || tone === 'warn' ? 'alert' : 'status')
         const head = document.createElement('div')
         head.className = 'ofm_toasttitle'
         head.appendChild(document.createTextNode(title ?? ''))
@@ -6027,7 +6440,16 @@ window.__ModuleLoader__.load({
             btn.type = 'button'
             btn.className = 'ofm_btn'
             btn.textContent = action.label
-            btn.addEventListener('click', () => { card.remove(); action.onClick?.() })
+            let pending = false
+            btn.addEventListener('click', async () => {
+              if (pending) return
+              pending = true
+              btn.disabled = true
+              btn.setAttribute('aria-busy', 'true')
+              try { await action.onClick?.(); card.remove() }
+              catch (error) { showToast({ title, body: String(error?.message ?? error), tone: 'warn' }) }
+              finally { pending = false; btn.disabled = false; btn.removeAttribute('aria-busy') }
+            })
             row.appendChild(btn)
           }
           card.appendChild(row)
@@ -6047,6 +6469,7 @@ window.__ModuleLoader__.load({
      *  push and the boot re-check consult it, so one announcement opens one
      *  modal per page load — a replace, never a stack. */
     const urgentShownIds = new Set()
+    let clearUrgentModal
 
     /** Modal surface for `urgent` announcements; dismiss runs the ack callback.
      *
@@ -6058,7 +6481,7 @@ window.__ModuleLoader__.load({
      *  showToast's comment below). */
     function showUrgentModal({ title, html, confirmLabel, onClose, holdMs = 0, holdHint = '' }) {
       try {
-        document.querySelector('.ofm_scrim[data-ofm-urgent]')?.remove()
+        clearUrgentModal?.()
         const scrim = document.createElement('div')
         scrim.className = 'ofm_scrim'
         scrim.setAttribute('data-ofm-urgent', 'true')
@@ -6068,7 +6491,9 @@ window.__ModuleLoader__.load({
         modal.setAttribute('aria-modal', 'true')
         const head = document.createElement('div')
         head.className = 'ofm_modalhead'
+        head.id = 'ofm-urgent-title'
         head.textContent = title ?? ''
+        modal.setAttribute('aria-labelledby', head.id)
         const body = document.createElement('div')
         body.className = 'ofm_modalbody'
         for (const node of htmlToDom(parseSafeHtml(html ?? ''))) body.appendChild(node)
@@ -6078,15 +6503,25 @@ window.__ModuleLoader__.load({
         ok.type = 'button'
         ok.className = 'ofm_btn primary'
         ok.textContent = confirmLabel ?? 'OK'
-        ok.addEventListener('click', () => {
-          if (ok.disabled === true) return
-          scrim.remove()
-          if (holdTimer !== undefined) { clearTimeout(holdTimer); holdTimer = undefined }
-          onClose?.()
+        let pending = false
+        ok.addEventListener('click', async () => {
+          if (ok.disabled === true || pending) return
+          pending = true
+          ok.disabled = true
+          ok.setAttribute('aria-busy', 'true')
+          try { await onClose?.(); dispose() }
+          catch (error) { showToast({ title, body: String(error?.message ?? error), tone: 'warn' }) }
+          finally { pending = false; ok.disabled = false; ok.removeAttribute('aria-busy') }
         })
         foot.appendChild(ok)
         let remaining = Math.max(0, Math.round(Number(holdMs) || 0))
         let holdTimer
+        const dispose = () => {
+          if (holdTimer !== undefined) { clearTimeout(holdTimer); holdTimer = undefined }
+          scrim.remove()
+          if (clearUrgentModal === dispose) clearUrgentModal = undefined
+        }
+        clearUrgentModal = dispose
         const settle = () => {
           ok.disabled = false
           ok.textContent = confirmLabel ?? 'OK'
@@ -6123,33 +6558,62 @@ window.__ModuleLoader__.load({
       } catch { /* the in-app toast still fires */ }
     }
 
-    const Switch = (props) => h('button', {
-      type: 'button',
-      className: 'ofm_switch',
-      role: 'switch',
-      'aria-label': props.label,
-      'aria-checked': props.checked ? 'true' : 'false',
-      // Several call sites already pass `disabled` (the gateway switch does, while
-      // its RPC is in flight) and it was silently dropped, so a switch stayed
-      // clickable through a write it could not survive. Passing it through is what
-      // those call sites meant.
-      disabled: props.disabled === true,
-      onClick: props.onChange,
-    }, h('i'), props.label === undefined ? null : h('span', null, props.label))
+    function useControlAction(action, disabled) {
+      const pending = useRef(false)
+      const mounted = useRef(true)
+      const [busy, setBusy] = useState(false)
+      useEffect(() => {
+        mounted.current = true
+        return () => { mounted.current = false }
+      }, [])
+      const invoke = event => {
+        if (disabled || pending.current || typeof action !== 'function') return
+        pending.current = true
+        const release = () => {
+          pending.current = false
+          if (mounted.current) setBusy(false)
+        }
+        const fail = error => showToast({ title: 'Our Free Model', body: String(error?.message ?? error), tone: 'warn' })
+        try {
+          const result = action(event)
+          if (typeof result?.then !== 'function') { queueMicrotask(release); return }
+          setBusy(true)
+          void Promise.resolve(result).catch(fail).finally(release)
+        } catch (error) { release(); fail(error) }
+      }
+      return { busy, invoke }
+    }
+
+    function Switch(props) {
+      const action = useControlAction(props.onChange, props.disabled || props.busy)
+      return h('button', {
+        type: 'button',
+        className: 'ofm_switch',
+        role: 'switch',
+        'aria-label': props.label,
+        'aria-checked': props.checked ? 'true' : 'false',
+        disabled: props.disabled === true || props.busy === true || action.busy,
+        'aria-busy': props.busy || action.busy ? 'true' : undefined,
+        onClick: action.invoke,
+      }, h('i'), props.label === undefined ? null : h('span', null, props.label))
+    }
 
     const Pill = (props) => h('span', { className: `ofm_pill${props.strong ? ' strong' : ''}` },
       props.tone === undefined ? null : h('span', { className: `ofm_dot ${props.tone}` }),
       props.children)
 
-    const Button = props => h('button', {
-      type: 'button',
-      className: 'ofm_btn' + (props.kind === undefined ? '' : ' ' + props.kind),
-      disabled: props.disabled,
-      onClick: props.onClick,
-      title: props.title,
-      'aria-label': props['aria-label'],
-      'aria-busy': props.busy === true ? 'true' : props['aria-busy'],
-    }, props.children)
+    function Button(props) {
+      const action = useControlAction(props.onClick, props.disabled || props.busy || props['aria-busy'] === 'true')
+      return h('button', {
+        type: 'button',
+        className: 'ofm_btn' + (props.kind === undefined ? '' : ' ' + props.kind),
+        disabled: props.disabled || props.busy || action.busy,
+        onClick: action.invoke,
+        title: props.title,
+        'aria-label': props['aria-label'],
+        'aria-busy': props.busy === true || action.busy ? 'true' : props['aria-busy'],
+      }, props.children)
+    }
 
     function Section(props) {
       return h('section', { className: 'ofm_sec' },
@@ -6273,8 +6737,12 @@ window.__ModuleLoader__.load({
 
     // ── model roster ──────────────────────────────────────────────────────────
     function ModelCard(props) {
-      const { model: m, t, onBench, bench, locked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable } = props
+      const { model: m, t, onBench, bench, locked, nvidiaNimLocked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable } = props
       const [perfOpen, setPerfOpen] = useState(false)
+      // Catalog rows may omit providerId, so retain the stable provider id as
+      // a display-layer fallback instead of coupling this lock to model names.
+      const isNvidiaNim = m.providerId === 'nvidia_nim' || (typeof m.id === 'string' && m.id.startsWith('nvidia_nim/'))
+      const cardLocked = locked === true || (isNvidiaNim && nvidiaNimLocked === true)
       const listed = m.availabilitySource === 'listing'
       const manual = m.availabilitySource === 'manual'
       const stateKey = `state.${m.availability}`
@@ -6322,7 +6790,7 @@ window.__ModuleLoader__.load({
         // thing on the card that must never be the thing that gives way.
         h('div', { className: 'ofm_cardhead' },
           m.channel === 'eac' ? h('span', { className: 'ofm_chantag', title: t('tag.eacChannel') }, 'EAC') : null,
-          m.channel === 'eac' && locked === true ? h('span', { className: 'ofm_chantag', title: t('eac.lockedTitle') }, '🔒') : null,
+          cardLocked ? h('span', { className: 'ofm_chantag', title: isNvidiaNim ? t('nvidiaNim.lockedTitle') : t('eac.lockedTitle') }, '🔒') : null,
           m.channel === 'kilo' ? h('span', { className: 'ofm_chantag', title: t('tag.kiloChannel') }, 'Kilo') : null,
           m.isNew === true ? h('span', { className: 'ofm_newtag', title: t('tag.newTitle') }, t('tag.new')) : null,
           m.hot === true ? h('span', { className: 'ofm_hottag', title: t('tag.hotTitle') }, t('tag.hot')) : null,
@@ -6362,6 +6830,15 @@ window.__ModuleLoader__.load({
             eacLogin === undefined ? null : h('div', { className: 'ofm_row' },
               h(Button, { kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login },
                 eacLogin.busy ? t('eac.starting') : t('eac.login'))))
+          : null,
+        isNvidiaNim && nvidiaNimLocked === true
+          ? h(Fragment, null,
+            h('p', { className: 'ofm_note' }, t('nvidiaNim.lockedNote')),
+            h('div', { className: 'ofm_row' },
+              eacLogin === undefined ? null : h(Button, {
+                kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login,
+              }, eacLogin.busy ? t('eac.starting') : t('eac.login')),
+              h(StarButton, { t })))
           : null,
         listed ? h('p', { className: 'ofm_note' }, t('hint.listed'))
           : manual && m.availability !== 'available' ? h('p', { className: 'ofm_note' }, m.detail || t(stateKey))
@@ -6414,7 +6891,7 @@ window.__ModuleLoader__.load({
           m.hiddenByLane === true ? h('p', { className: 'ofm_note' }, t('visibility.laneHidden')) : null,
           m.hiddenByUser === true && (m.visibleIds ?? []).length > 0 ? h('p', { className: 'ofm_note' }, t('visibility.selectedBlocked')) : null),
         onBench === undefined ? null : h('div', { className: 'ofm_row' },
-          h(Button, { disabled: bench?.running === true, onClick: () => onBench(m) }, bench?.running === true ? t('bench.running') : t('bench.run')),
+          h(Button, { disabled: bench?.running === true || (isNvidiaNim && nvidiaNimLocked === true), onClick: () => onBench(m) }, bench?.running === true ? t('bench.running') : t('bench.run')),
           bench?.result === undefined ? null : h('span', { className: 'ofm_note' }, bench.result)))
     }
 
@@ -6725,12 +7202,17 @@ window.__ModuleLoader__.load({
       // 只有拿到过明确判定（网关答过 /eac/status）且未授权时才上锁：状态未知
       // 不该显示一把凭空的锁；核验失败时沿用上次明确判定。
       const locked = auth?.available === true && auth.authorized === false
+      // NIM requires both explicit positive authorization and a positive Star
+      // verdict. Unknown or partial auth state stays locked until /eac/status
+      // can verify both fields.
+      const nvidiaNimLocked = auth?.authorized !== true || auth?.starred !== true
       const group = (title, list, hint) => list.length === 0 ? null
         : h('div', { className: 'ofm_sec', style: { gap: 8 } },
           h('div', { className: 'ofm_row' }, h('span', { className: 'ofm_sec_title', style: { fontSize: 12.5 } }, title),
             hint === undefined ? null : h('span', { className: 'ofm_sec_hint' }, hint)),
           h('div', { className: 'ofm_grid' }, list.map(m => h(ModelCard, {
-            key: m.id, model: m, t, onBench, locked: m.channel === 'eac' && locked, eacLogin,
+            key: m.id, model: m, t, onBench, locked: m.channel === 'eac' && locked,
+            nvidiaNimLocked: nvidiaNimLocked && (m.providerId === 'nvidia_nim' || (typeof m.id === 'string' && m.id.startsWith('nvidia_nim/'))), eacLogin,
             eacRegionUnavailable: m.channel === 'eac' && auth?.regionUnavailable === true,
             onVisibility: toggleModel, busy,
             perf: perfFigures[m.id],
@@ -8346,6 +8828,84 @@ window.__ModuleLoader__.load({
      * does not offer it still renders the free and EAC pages, with this one
      * explaining itself instead of breaking.
      */
+    const channelRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+    function validateChannelResult(method, value) {
+      const fail = () => { throw Object.assign(new Error(`Invalid channel response: ${method}`), { code: 'INVALID_CHANNEL_RESPONSE' }) }
+      const record = entry => channelRecord(entry) || fail()
+      const optional = (entry, key, valid) => entry[key] === undefined || valid(entry[key]) || fail()
+      const text = entry => typeof entry === 'string'
+      const identifier = entry => text(entry) && entry.trim() !== ''
+      const number = entry => typeof entry === 'number' && Number.isFinite(entry)
+      const boolean = entry => typeof entry === 'boolean'
+      // Qoder sends an ISO instant. Older hosts may send epoch milliseconds.
+      const catalogInstant = entry => {
+        let ms = entry
+        if (text(entry)) {
+          const iso = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.exec(entry)
+          if (!iso) return false
+          // Check calendar fields before applying the offset. Date.parse alone
+          // can silently roll a bad date (e.g. February 30) into the next month.
+          const fields = new Date(iso[1] + 'Z')
+          if (!Number.isFinite(fields.getTime()) || !fields.toISOString().startsWith(iso[1])) return false
+          ms = Date.parse(entry)
+        }
+        // A remote browser can lag the host that stamped the catalog. Allow
+        // five minutes of clock skew without accepting far-future timestamps.
+        const maxClockSkewMs = 5 * 60_000
+        return Number.isSafeInteger(ms) && ms >= 0 && ms <= Date.now() + maxClockSkewMs
+      }
+      const array = (entries, check) => {
+        if (!Array.isArray(entries)) fail()
+        for (const entry of entries) { record(entry); check(entry) }
+      }
+      if (method === 'provider.status') {
+        record(value); record(value.statuses)
+        for (const status of Object.values(value.statuses)) {
+          record(status); optional(status, 'closed', boolean)
+          for (const key of ['accounts', 'models']) {
+            if (status[key] === undefined) continue
+            record(status[key])
+            for (const count of ['total', key === 'accounts' ? 'enabled' : 'disabled']) {
+              optional(status[key], count, entry => Number.isSafeInteger(entry) && entry >= 0)
+            }
+          }
+        }
+      } else if (['account.list', 'model.list', 'credits.status', 'credits.balances'].includes(method)) {
+        record(value)
+        const key = method === 'model.list' ? 'models' : 'accounts'
+        array(value[key], entry => {
+          if (!identifier(entry[method.startsWith('credits.') ? 'accountId' : 'id'])) fail()
+          optional(entry, 'nickname', text); optional(entry, 'name', text); optional(entry, 'error', text)
+          for (const flag of ['enabled', 'refreshable', 'disabled', 'dead', 'isFree']) optional(entry, flag, boolean)
+          if (method === 'credits.status' && entry.status != null) {
+            record(entry.status)
+            optional(entry.status, 'todayCheckedIn', boolean); optional(entry.status, 'todayCredit', number)
+          }
+          if (method === 'credits.balances' && entry.balance != null) {
+            record(entry.balance); optional(entry.balance, 'total', number)
+            if (entry.balance.packages !== undefined) array(entry.balance.packages, item => {
+              if (!text(item.name) || !number(item.remaining)) fail()
+            })
+          }
+        })
+        if (method === 'model.list' && value.catalog != null) {
+          record(value.catalog)
+          optional(value.catalog, 'source', text); optional(value.catalog, 'snapshotDate', text)
+          const { source, refreshedAt } = value.catalog
+          if ((source === 'live' || refreshedAt !== undefined) && !catalogInstant(refreshedAt)) fail()
+        }
+      } else if (method === 'credits.claimAll' && value?.results !== undefined) {
+        array(value.results, entry => {
+          record(entry.outcome); optional(entry.outcome, 'kind', text); optional(entry.outcome, 'message', text)
+        })
+      }
+      return value
+    }
+
+    const channelFailure = (error, t) => error?.code === 'INVALID_CHANNEL_RESPONSE'
+      ? t('chan.invalidResponse') : String(error?.message ?? error)
+
     function sameChannelTransport(left, right) {
       return left === right || (left !== null && right !== null
         && typeof left === 'object' && typeof right === 'object'
@@ -8391,9 +8951,9 @@ window.__ModuleLoader__.load({
         const timer = setTimeout(() => controller.abort(), timeoutMs)
         try {
           const result = await latest.call.call(latest.connection.rpc, '/api', 'channel-pack', { method, payload }, controller.signal)
-          if (result?.ok === true) return result.value
+          if (result?.ok === true) return validateChannelResult(method, result.value)
           if (result?.ok === false) throw new Error(result.error?.message ?? result.error?.code ?? 'rpc-failed')
-          return result
+          return validateChannelResult(method, result)
         } finally { clearTimeout(timer) }
       }, [readTransport, transport])
       rpc.transport = readTransport
@@ -8496,6 +9056,7 @@ window.__ModuleLoader__.load({
       const balancePending = useRef(null)
       const balanceGeneration = useRef(0)
       const claimPending = useRef(false)
+      const [readErrors, setReadErrors] = useState({})
       const creditCapability = CHANNEL_CREDITS[channel.id]
       const [zcodeProvider, setZcodeProvider] = useState(() => {
         try { return window.localStorage?.getItem(ZCODE_PROVIDER_KEY) === 'zai' ? 'zai' : 'bigmodel' } catch { return 'bigmodel' }
@@ -8519,54 +9080,86 @@ window.__ModuleLoader__.load({
       const stateText = pending ? t('chan.state.loading') : status?.closed === true ? t('chan.state.closed') : connected ? t('chan.state.on') : t('chan.state.off')
 
       const loadAccounts = useCallback(async () => {
+        const owner = modelRequest.current
+        if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
+        const generation = owner.accounts = (owner.accounts ?? 0) + 1
+        const transport = channelTransport(rpc)
+        const current = () => modelRequest.current === owner && owner.accounts === generation
+          && sameChannelTransport(transport, channelTransport(rpc))
         try {
-          const value = await rpc('account.list', { provider: channel.id })
-          setAccounts(value?.accounts ?? [])
-        } catch (error) { setAccounts([]); onError(channel, error) }
-      }, [rpc, channel.id, onError])
+          const value = validateChannelResult('account.list', await rpc('account.list', { provider: channel.id }))
+          if (!current()) return
+          setAccounts(value.accounts)
+          setReadErrors(previous => ({ ...previous, accounts: '' }))
+        } catch (error) {
+          if (current()) {
+            setAccounts([]); setReadErrors(previous => ({ ...previous, accounts: channelFailure(error, t) }))
+            if (error?.code !== 'INVALID_CHANNEL_RESPONSE') onError(channel, error)
+          }
+        }
+      }, [rpc, channel.id, onError, t])
       const loadModels = useCallback(async () => {
         const owner = modelRequest.current
         if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
         const generation = ++owner.generation
+        const transport = channelTransport(rpc)
         const current = () => modelRequest.current === owner && owner.generation === generation
+          && sameChannelTransport(transport, channelTransport(rpc))
         try {
-          const value = await rpc('model.list', { provider: channel.id })
+          const value = validateChannelResult('model.list', await rpc('model.list', { provider: channel.id }))
           if (!current()) return
-          setModels(value?.models ?? [])
+          setModels(value.models)
           setModelCatalog({ provider: channel.id, value: value?.catalog })
-        } catch (error) { if (current()) { setModels([]); onError(channel, error) } }
-      }, [rpc, channel.id, onError])
+          setReadErrors(previous => ({ ...previous, models: '' }))
+        } catch (error) {
+          if (current()) {
+            setModels([]); setReadErrors(previous => ({ ...previous, models: channelFailure(error, t) }))
+            if (error?.code !== 'INVALID_CHANNEL_RESPONSE') onError(channel, error)
+          }
+        }
+      }, [rpc, channel.id, onError, t])
       const loadCredits = useCallback(async () => {
         if (!CHANNEL_CREDITS[channel.id]?.status) return
+        const owner = modelRequest.current
+        if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
+        const generation = owner.credits = (owner.credits ?? 0) + 1
+        const transport = channelTransport(rpc)
+        const current = () => modelRequest.current === owner && owner.credits === generation
+          && sameChannelTransport(transport, channelTransport(rpc))
         try {
-          const value = await rpc('credits.status', { provider: channel.id })
-          setCredits(value?.accounts ?? [])
-        } catch { setCredits([]) }
-      }, [rpc, channel.id])
+          const value = validateChannelResult('credits.status', await rpc('credits.status', { provider: channel.id }))
+          if (!current()) return
+          setCredits(value.accounts)
+          setReadErrors(previous => ({ ...previous, credits: '' }))
+        } catch (error) { if (current()) { setCredits([]); setReadErrors(previous => ({ ...previous, credits: channelFailure(error, t) })) } }
+      }, [rpc, channel.id, t])
       const loadBalances = useCallback((afterWrite = false) => {
-        if (!CHANNEL_CREDITS[channel.id] || !rpc) return Promise.resolve()
+        if (!CHANNEL_CREDITS[channel.id] || !rpc || !modelRequest.current
+          || modelRequest.current.provider !== channel.id || modelRequest.current.rpc !== rpc) return Promise.resolve()
         const pending = balancePending.current
         if (!afterWrite && pending?.provider === channel.id && pending.rpc === rpc) return pending.promise
         const generation = ++balanceGeneration.current
         const request = { provider: channel.id, rpc }
+        const transport = channelTransport(rpc)
+        const current = () => generation === balanceGeneration.current && sameChannelTransport(transport, channelTransport(rpc))
         balancePending.current = request
         setBalanceLoading(true); setBalanceError('')
         request.promise = (async () => {
           try {
-            const value = await rpc('credits.balances', { provider: channel.id, ...afterWrite ? { force: true } : {} }, 90_000)
-            if (generation === balanceGeneration.current) setBalances(value?.accounts ?? [])
+            const value = validateChannelResult('credits.balances', await rpc('credits.balances', { provider: channel.id, ...afterWrite ? { force: true } : {} }, 90_000))
+            if (current()) setBalances(value.accounts)
           } catch (error) {
-            if (generation === balanceGeneration.current) {
+            if (current()) {
               setBalances([])
-              setBalanceError(String(error?.message ?? error))
+              setBalanceError(channelFailure(error, t))
             }
           } finally {
-            if (generation === balanceGeneration.current) setBalanceLoading(false)
+            if (current()) setBalanceLoading(false)
             if (balancePending.current === request) balancePending.current = null
           }
         })()
         return request.promise
-      }, [rpc, channel.id])
+      }, [rpc, channel.id, t])
       useEffect(() => {
         setBalances(undefined); setBalanceError('')
         void loadBalances()
@@ -8821,7 +9414,7 @@ window.__ModuleLoader__.load({
         claimPending.current = true
         setBusy('claim'); setNotice('')
         try {
-          const value = await rpc('credits.claimAll', { provider: channel.id }, 180_000)
+          const value = validateChannelResult('credits.claimAll', await rpc('credits.claimAll', { provider: channel.id }, 180_000))
           const summary = value?.summary ?? value
           const claimed = Number(summary?.claimed ?? 0)
           const credit = Number(summary?.totalCredit ?? 0)
@@ -8899,6 +9492,9 @@ window.__ModuleLoader__.load({
             !creditCapability.quota && creditCapability.unit !== 'dollars' ? h('button', {
               type: 'button', className: 'ofm_minibtn', disabled: busy !== '', 'aria-pressed': fullBalances, onClick: toggleFullBalances,
             }, t('chan.credits.full')) : null) : null),
+        balanceError !== '' ? h('div', { className: 'ofm_balanceerror', role: 'alert' },
+          h('span', null, t('chan.credits.failed').replace('{reason}', balanceError)),
+          h('button', { type: 'button', className: 'ofm_btn ghost', disabled: balanceLoading || busy !== '' || !rpc, onClick: () => void loadBalances(true) }, t('retry'))) : null,
         compact ? h('div', { className: 'ofm_directoryactions' },
           h('span', { className: 'ofm_id' }, channel.id),
           h('button', {
@@ -8938,7 +9534,7 @@ window.__ModuleLoader__.load({
           accountsCount > 0 ? h('button', {
             type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc, 'aria-busy': busy === 'refreshAll' ? 'true' : undefined,
             onClick: () => accountAction('refreshAll', '', async () => {
-              for (const row of accounts ?? await rpc('account.list', { provider: channel.id }).then(v => v?.accounts ?? [])) {
+              for (const row of accounts ?? await rpc('account.list', { provider: channel.id }).then(value => validateChannelResult('account.list', value).accounts)) {
                 try { await rpc('account.refresh', { accountId: row.id }, 90_000) } catch (error) { onError(channel, error) }
               }
               onChanged(); await loadAccounts(); void loadBalances(true)
@@ -8959,13 +9555,14 @@ window.__ModuleLoader__.load({
             h('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' }, h('path', { d: 'M3 1.5l6 4.5-6 4.5z' })),
             t('chan.fold.models'), models === undefined ? null : ` (${models.length})`)),
         notice !== '' ? h('p', { className: 'ofm_note' }, notice) : null,
-        balanceError !== '' ? h('p', { className: 'ofm_balanceerror', role: 'alert' },
-          t('chan.credits.failed').replace('{reason}', balanceError))
-          : balanceFailures > 0 ? h('p', { className: 'ofm_balanceerror', role: 'status' },
+        ...Object.entries(readErrors).filter(([, reason]) => reason).map(([key, reason]) => h('div', { key, className: 'ofm_callout ofm_error', role: 'alert' },
+          h('span', null, t('chan.error').replace('{reason}', reason)),
+          h('button', { type: 'button', className: 'ofm_btn ghost', disabled: !rpc || busy !== '', onClick: () => void ({ accounts: loadAccounts, models: loadModels, credits: loadCredits })[key]() }, t('retry')))),
+        balanceError === '' && balanceFailures > 0 ? h('p', { className: 'ofm_balanceerror', role: 'status' },
             t('chan.credits.partial').replace('{count}', String(balanceFailures))) : null,
         open === 'accounts' ? h('div', { className: 'ofm_chanfold' },
           accounts === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 44 } })
-            : accounts.length === 0 ? h('p', { className: 'ofm_note' }, t('chan.noAccount'))
+            : accounts.length === 0 ? readErrors.accounts ? null : h('p', { className: 'ofm_note' }, t('chan.noAccount'))
               : h('div', { className: 'ofm_acctlist' }, accounts.map((row, index) => {
                 const credit = creditFor(row.id)
                 const pending = row.refreshable !== true && !Number.isFinite(row.expiresAt)
@@ -9263,24 +9860,25 @@ window.__ModuleLoader__.load({
         const current = () => generation === statusGeneration.current && request >= statusApplied.current
           && sameChannelTransport(transport, channelTransport(rpc))
         try {
-          const value = await rpc('provider.status', { providers: CHANNEL_PROVIDERS.map(row => row.id) })
+          const value = validateChannelResult('provider.status', await rpc('provider.status', { providers: CHANNEL_PROVIDERS.map(row => row.id) }))
           if (!current()) return
           statusApplied.current = request
-          setStatuses(value?.statuses ?? {})
+          setStatuses(value.statuses)
           setReady(true)
           setError('')
         } catch (err) {
           if (!current()) return
           // The pack imports asynchronously on a cold start; retry a bounded
           // few times before believing the failure and surfacing the reason.
-          if (attempt < 4) {
+          if (attempt < 4 && err?.code !== 'INVALID_CHANNEL_RESPONSE') {
             clearTimeout(statusRetry.current)
             statusRetry.current = setTimeout(() => { if (current()) void loadStatus(attempt + 1, generation) }, 4000)
             return
           }
-          setError(String(err?.message ?? err))
+          statusApplied.current = request
+          setError(channelFailure(err, t))
         }
-      }, [available, rpc])
+      }, [available, rpc, t])
 
       useEffect(() => {
         void loadStatus()
@@ -9301,7 +9899,7 @@ window.__ModuleLoader__.load({
       }, [loadStatus])
 
       const onError = useCallback((channel, err) => {
-        const reason = String(err?.message ?? err)
+        const reason = channelFailure(err, t)
         showToast({ title: t('chan.error').replace('{reason}', reason).slice(0, 120), body: channelDisplay(channel, t).name, tone: 'warn' })
       }, [t])
 
@@ -9363,7 +9961,9 @@ window.__ModuleLoader__.load({
           onError,
           onChanged,
         }))),
-        error !== '' && !failed ? h('p', { className: 'ofm_note' }, `${t('chan.error').replace('{reason}', error)}`) : null)
+        error !== '' && !failed ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+          h('span', null, t('chan.error').replace('{reason}', error)),
+          h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => void loadStatus() }, t('retry'))) : null)
     }
 
     // ── 数据看板 / 运行日志 / 网关设置 ────────────────────────────────────────
@@ -13289,6 +13889,8 @@ window.__ModuleLoader__.load({
         return () => style.remove()
       }, 'our-free-model: styles')
 
+      ctx.effect(() => installClientInteractions(), 'our-free-model: interactions')
+
       // ── push subscription ───────────────────────────────────────────────────
       // One EventSource for the whole app surface: new announcements become
       // toasts (and OS notifications when opted in), urgent ones open a modal,
@@ -13349,7 +13951,7 @@ window.__ModuleLoader__.load({
                   confirmLabel: t('news.gotIt'),
                   holdMs: (item.holdSeconds ?? 0) * 1000,
                   holdHint: t('news.holdHint'),
-                  onClose: () => { void post('/announcements/ack', { id: item.id }).catch(() => {}) },
+                  onClose: () => post('/announcements/ack', { id: item.id }),
                 })
               } else {
                 showToast({ title: t('toast.annTitle'), body: item.title, tone: item.level === 'warn' ? 'warn' : undefined })
@@ -13397,7 +13999,7 @@ window.__ModuleLoader__.load({
               confirmLabel: t('news.gotIt'),
               holdMs: (item.holdSeconds ?? 0) * 1000,
               holdHint: t('news.holdHint'),
-              onClose: () => { void post('/announcements/ack', { id: item.id }).catch(() => {}) },
+              onClose: () => post('/announcements/ack', { id: item.id }),
             })
           } catch { /* the modal is best effort; the center still lists it */ }
         })()
@@ -13406,6 +14008,7 @@ window.__ModuleLoader__.load({
           disposed = true
           if (retryTimer !== undefined) { clearTimeout(retryTimer); retryTimer = undefined }
           try { source?.close() } catch { /* already closed */ }
+          clearUrgentModal?.()
         }
       }, 'our-free-model: push subscription')
 

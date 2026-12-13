@@ -8,12 +8,14 @@ import os from 'node:os'
 import path from 'node:path'
 import { registerHooks } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import { spawnSync } from 'node:child_process'
 import { verifyChannelModelActions } from './channel-model-actions-test.mjs'
 import { verifyChannelCreditsUi } from './channel-credits-ui-test.mjs'
 import { verifyChannelCreditsRpc } from './channel-credits-rpc-test.mjs'
 import { verifyChannelImagePricing } from './channel-image-pricing-test.mjs'
 import { verifyTraeMaxContextRpc } from './trae-max-context-rpc-test.mjs'
 import { verifyTraeAccountRateLimits, verifyTraeRateLimitCooldowns } from './trae-rate-limit-test.mjs'
+import { verifyRaccoonRestriction } from './raccoon-restriction-test.mjs'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-channel-pack-'))
 const kernel = new URL('./lib/channel-pack-kernel.mjs', import.meta.url).href
@@ -71,6 +73,17 @@ process.env.DSH_HOME = scratch
 process.env.DSH_OPENAI_GATEWAY_ENABLED = '0'
 process.env.QODER_MACHINE_TOKEN_PATH = path.join(scratch, 'machine-token.json')
 process.env.QODER_RUNTIME_INFO = path.join(scratch, 'missing-runtime-info.exe')
+if (process.argv.includes('--trae-identity-child')) {
+  try {
+    const { traeChatDeviceId, traeChatMachineId } = await import('../vendor/channel-pack/src/trae.ts')
+    const input = { uid: '7300000000000000001', device_id: '', machine_id: '' }
+    console.log(JSON.stringify([traeChatDeviceId(input), traeChatMachineId(input)]))
+  } finally {
+    hooks.deregister()
+    fs.rmSync(scratch, { recursive: true, force: true })
+  }
+  process.exit(0)
+}
 const savedFetch = globalThis.fetch
 const fetched = []
 /**
@@ -146,6 +159,14 @@ try {
   const otherLobsteraiAuth = services.lobsteraiAuth
   apply(ctx, { disableOpencode: true, outlet })
   await new Promise(resolve => setImmediate(resolve))
+  if (process.argv.includes('--raccoon-only')) {
+    await verifyRaccoonRestriction()
+  } else if (process.argv.includes('--trae-only')) {
+    const { TraeAdapter } = await import('../vendor/channel-pack/src/trae-adapter.ts')
+    await verifyTraeChatDeviceId()
+    await verifyTraeRateLimitCooldowns(TraeAdapter)
+    await verifyTraeAccountRateLimits({ ctx, adapter: adapters.get('trae'), creds, outletState })
+  } else {
   assert.equal(services.lobsteraiAuth, otherLobsteraiAuth, 'OFM never replaces the other plugin\'s bare LobsterAI service')
   assert.ok(services['our-free-model:lobsteraiAuth'], 'OFM registers its own namespaced LobsterAI service')
   assert.notEqual(services['our-free-model:lobsteraiAuth'], otherLobsteraiAuth)
@@ -223,6 +244,7 @@ try {
   creds.delete('AUTO_LOOMY_FIXTURE')
   console.log(`ok  ${sourceMode ? 'source modules' : 'generated pack'}: 10 providers, no OpenCode registration/warmup, historical data retained, account RPCs refused`)
   if (sourceMode) {
+    await verifyRaccoonRestriction()
     const { TraeAdapter } = await import('../vendor/channel-pack/src/trae-adapter.ts')
     await verifyTraeRateLimitCooldowns(TraeAdapter)
     const { verifyGeminiManualRpc } = await import('./gemini-manual-rpc-test.mjs')
@@ -350,6 +372,7 @@ try {
     await stub.close()
   }
   }
+  }
 } finally {
   for (const cleanup of dispose.reverse()) await cleanup()
   globalThis.fetch = savedFetch
@@ -440,16 +463,16 @@ async function verifyLobsteraiSuspendedAccount() {
 }
 
 /**
- * #1169：TRAE 对话端点只接受 15 位以内纯数字的 `X-Device-Id`。
+ * #1169：TRAE 对话端点使用 15 位数字设备号与 64 位 hex 机器码。
  * 登录生成的 32 位 hex 会被拒，表现为 HTTP 200 + SSE `code 4011`（文案是限流）。
  * 对话与模型列表请求改用签到同款的 uid 派生设备号。
  */
 async function verifyTraeChatDeviceId() {
   const trae = await import('../vendor/channel-pack/src/trae.ts')
   const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
-  const credential = (uid, deviceId) => ({
+  const credential = (uid, deviceId, machineId = '0123456789abcdef0123456789abcdef') => ({
     access_token: 'fixture-token', refresh_token: 'fixture-refresh', uid,
-    machine_id: '0123456789abcdef0123456789abcdef', device_id: deviceId,
+    machine_id: machineId, device_id: deviceId,
   })
   const chatId = (cred, stream = true) => trae.traeSOLOHeaders(cred, TRAE, stream)['X-Device-Id']
   const loginId = trae.generateDeviceId()
@@ -464,8 +487,31 @@ async function verifyTraeChatDeviceId() {
   assert.match(chatId(credential(a.uid, '')), /^\d{15}$/, '缺 device_id 时同样派生')
   assert.equal(chatId(credential(a.uid, '012345678901234')), '012345678901234', '已是 15 位数字的设备号原样保留')
   assert.match(chatId(credential(a.uid, '1234567890123456')), /^\d{15}$/, '16 位数字不在安全区，改用派生值')
-  assert.equal(chatId(credential('', loginId)), loginId, '缺 uid 时无从派生，保留原值')
-  console.log('ok  #1169 trae: 对话与模型列表请求发送 uid 派生的 15 位数字设备号，与签到一致')
+  assert.match(chatId(credential('', loginId)), /^\d{15}$/, '缺 uid 时仍从持久化身份派生合法设备号')
+  const machine = trae.traeChatMachineId(a)
+  for (const [deviceId, machineId] of [['', ''], ['1234567890123456', 'a'.repeat(32)], ['a'.repeat(32), 'legacy-machine'], ['9', undefined], [undefined, null]]) {
+    const old = credential(a.uid, deviceId, machineId)
+    const before = structuredClone(old)
+    for (const stream of [true, false]) {
+      const headers = trae.traeSOLOHeaders(old, TRAE, stream)
+      assert.match(headers['X-Device-Id'], /^\d{15}$/)
+      assert.match(headers['X-Machine-Id'], /^[0-9a-f]{64}$/)
+      assert.equal(headers['X-Device-Id'], chatId(a), '同一账号的不同旧设备号归一化为同一值')
+      assert.equal(headers['X-Machine-Id'], machine, '同一账号的不同旧机器码归一化为同一值')
+      assert.equal(trae.traeSOLOHeaders(old, TRAE, stream)['X-Machine-Id'], machine, '重复请求身份稳定')
+    }
+    assert.deepEqual(old, before, '签名不改写 ExchangeToken 和签到使用的原始身份')
+  }
+  assert.notEqual(trae.traeChatMachineId(credential('7300000000000000002', loginId)), machine, '机器码按账号隔离')
+  assert.equal(trae.traeChatMachineId({ ...a, access_token: 'renewed', refresh_token: 'renewed-refresh' }), machine, '轮换 token 不改变机器码')
+  assert.equal(trae.traeChatMachineId(credential(a.uid, '', 'A'.repeat(64))), 'a'.repeat(64), '已有 64 hex 只归一化大小写')
+  assert.match(trae.traeSOLOHeaders(a, TRAE, true, 1)['X-Machine-Id'], /^[0-9a-f]{64}$/, '显式机器码轮换仍满足 64 hex')
+  assert.equal(trae.traeUgHeaders(a, TRAE)['X-Device-Id'], loginId, '签到积分原始设备号不变')
+  assert.equal(trae.applyTraeRefresh(a, { accessToken: 'renewed', refreshToken: 'renewed-refresh', tokenExpireAt: 0, tokenExpireDuration: 60 }).machine_id, a.machine_id, '续期仍保留原始机器码')
+  const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--source', '--trae-identity-child'], { encoding: 'utf8', timeout: 15000, windowsHide: true })
+  assert.equal(child.status, 0, child.stderr)
+  assert.deepEqual(JSON.parse(child.stdout), [chatId(a), machine], '跨进程恢复后设备号与机器码稳定')
+  console.log('ok  #1169/#1178/#1182 trae: chat/models 发送稳定 15 位设备号与 64 hex 机器码，空值归一化、账号隔离及原始身份保留')
 }
 
 async function verifySourceRegressions({ ctx, adapters, call, creds }) {

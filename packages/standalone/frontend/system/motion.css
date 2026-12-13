@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    Our Free Model · 独立端控制台 — 动效系统
 
-   零依赖。全部动效只碰 transform / opacity / filter，不触发布局。
+   动效以 transform / opacity 为主，装饰由 data-quality 与可见性控制。
    所有动画都可被三层闸门关掉：
      1. @media (prefers-reduced-motion: reduce) —— 系统偏好，最后一道保险
      2. [data-motion="off"]                      —— 侧边栏开关（localStorage）
@@ -46,10 +46,10 @@
   100% { transform: translate3d(220%, 0, 0) skewX(-18deg); opacity: 0; }
 }
 
-/* 入场：位移 + 淡入 + 轻微失焦，比单纯 fade 有"对焦"感 */
+/* 入场 */
 @keyframes m-rise {
-  0%   { opacity: 0; transform: translate3d(0, 14px, 0); filter: blur(6px); }
-  100% { opacity: 1; transform: none; filter: none; }
+  0%   { opacity: 0; transform: translate3d(0, 14px, 0); }
+  100% { opacity: 1; transform: none; }
 }
 @keyframes m-rise-left {
   0%   { opacity: 0; transform: translate3d(-16px, 0, 0); }
@@ -71,8 +71,8 @@
 
 /* 页面转场：整个内容舞台重挂时播放 */
 @keyframes m-page-in {
-  0%   { opacity: 0; transform: translate3d(0, 10px, 0) scale(.995); filter: blur(8px); }
-  100% { opacity: 1; transform: none; filter: none; }
+  0%   { opacity: 0; transform: translate3d(0, 10px, 0) scale(.995); }
+  100% { opacity: 1; transform: none; }
 }
 
 /* 柱状图逐根生长 */
@@ -139,13 +139,13 @@
   pointer-events: none;
   overflow: hidden;
   contain: strict;
+  content-visibility: auto;
 }
 
 /* 极光：三层低透明径向渐变，各自以不同周期漂移，叠加后像缓慢流动的极光 */
 .m-aurora {
   position: absolute;
   inset: -20% -10%;
-  will-change: transform;
 }
 .m-aurora::before,
 .m-aurora::after {
@@ -158,14 +158,12 @@
     radial-gradient(52% 42% at 18% 8%, var(--aurora-1), transparent 68%),
     radial-gradient(46% 38% at 82% 18%, var(--aurora-2), transparent 70%);
   opacity: var(--aurora-alpha);
-  animation: m-drift 34s ease-in-out infinite;
 }
 .m-aurora::after {
   background:
     radial-gradient(58% 46% at 68% 86%, var(--aurora-2), transparent 72%),
     radial-gradient(40% 34% at 12% 74%, var(--aurora-3), transparent 70%);
   opacity: calc(var(--aurora-alpha) * .78);
-  animation: m-drift-slow 46s ease-in-out infinite;
 }
 
 /* 细网格：44px 一格，1px 线，几乎看不见但给页面一个"坐标感" */
@@ -183,6 +181,7 @@
 
 /* 扫描线：一条亮线 + 一层极淡的横向扫描纹（深色专属，浅色 --scan-alpha:0） */
 .m-scan {
+  display: none;
   position: absolute;
   inset: 0;
   opacity: var(--scan-alpha);
@@ -199,8 +198,6 @@
   right: 0;
   height: 22vh;
   background: linear-gradient(to bottom, transparent, rgb(255 255 255 / 7%), transparent);
-  animation: m-scan-sweep 14s linear infinite;
-  animation-delay: 3s;
 }
 
 /* 颗粒：feTurbulence 生成一次，铺满视口，柔光叠加 */
@@ -224,10 +221,9 @@
 
 /* 内容必须浮在装饰层之上 —— 与 app.css 的 z-index 契约一致 */
 .app-shell,
-.sidebar,
 .topbar,
 main,
-.app-shell > * {
+.app-shell > :not(.sidebar):not(.skip-link) {
   position: relative;
   z-index: 1;
 }
@@ -235,7 +231,7 @@ main,
    测试 standalone-frontend-test 明确要求这条规则存在且带 :not(.sidebar)。
    末尾的 --m-stack 是惰性声明：它让压缩器无法把这条规则与上面那条合并成
    一个选择器列表（一旦合并，列表里出现 .sidebar，守卫就会误判）。 */
-[data-theme="dark"] .app-shell > :not(.sidebar) {
+[data-theme="dark"] .app-shell > :not(.sidebar):not(.skip-link) {
   position: relative;
   z-index: 1;
   --m-stack: 1;
@@ -275,10 +271,9 @@ main,
     rotateY(var(--tilt-y, 0deg))
     translate3d(0, var(--tilt-lift, 0px), 0);
   transform-style: preserve-3d;
-  transition: transform var(--dur-slow) var(--ease-out-expo), box-shadow var(--dur-base) var(--ease-out-expo);
-  will-change: transform;
+  transition: box-shadow var(--dur-base) var(--ease-out-expo);
 }
-.m-tilt.is-tracking { transition: transform 60ms linear, box-shadow var(--dur-base) var(--ease-out-expo); }
+.m-tilt.is-tracking { transition: box-shadow var(--dur-base) var(--ease-out-expo); }
 
 /* 倾斜时随角度移动的镜面高光 */
 .m-tilt::after {
@@ -366,6 +361,12 @@ main,
   }
   .m-reveal.is-armed > * { opacity: 1; transform: none; }
   .m-field .m-dust { display: none; }
+  .m-field .m-aurora,
+  .m-field .m-scan { display: none; }
+  .m-tilt,
+  .m-magnetic { transform: none !important; }
+  .m-spot::before,
+  .m-tilt::after { display: none; }
 }
 
 /* ── 闸门 2：用户关闭动效 ─────────────────────────────────────────────────── */
@@ -387,4 +388,61 @@ main,
 [data-motion-active="false"] *::before,
 [data-motion-active="false"] *::after {
   animation-play-state: paused !important;
+}
+
+/* Conservative defaults keep decoration static until quality has been evaluated. */
+[data-quality="high"][data-motion-active="true"] .m-aurora::before {
+  animation: m-drift 34s ease-in-out infinite;
+}
+[data-quality="high"][data-motion-active="true"] .m-aurora::after {
+  animation: m-drift-slow 46s ease-in-out infinite;
+}
+[data-quality="high"][data-motion-active="true"] .m-scan { display: block; }
+[data-quality="high"][data-motion-active="true"] .m-scan::after {
+  animation: m-scan-sweep 14s linear 3s infinite;
+}
+[data-quality="low"] .m-field .m-aurora,
+[data-quality="low"] .m-field .m-dust,
+[data-quality="low"] .m-field .m-scan,
+[data-quality="low"] .m-field .m-grain,
+[data-quality="low"] .m-spot::before,
+[data-quality="low"] .m-tilt::after { display: none; }
+[data-quality="low"] .m-tilt,
+[data-quality="low"] .m-magnetic { transform: none !important; }
+[data-quality="low"] .page-stage { animation: none; }
+[data-quality="low"] .m-reveal.is-armed > * {
+  opacity: 1;
+  transform: none;
+  animation: none;
+}
+[data-quality="balanced"] .m-grain { display: none; }
+[data-motion-active="false"] .m-field { visibility: hidden; }
+:root:not([data-quality="high"]) :is(.ws-empty > span, .wb-empty > svg, .wb-dot, .model-empty > svg, .loading-brand),
+[data-motion-active="false"] :is(.ws-empty > span, .wb-empty > svg, .wb-dot, .model-empty > svg, .loading-brand) {
+  animation: none !important;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  [data-theme] { --glass-bg: var(--bg-1); --glass-blur: 0px; --glass-sat: 1; --veil: var(--bg-0); }
+  .m-field,
+  .m-spot::before,
+  .m-tilt::after { display: none; }
+  .topbar,
+  .dialog-backdrop,
+  .disclaimer-overlay,
+  .workbench-dialog-backdrop,
+  .plugin-modal-backdrop,
+  .wb-dialog::backdrop,
+  .ofm-disclaimer-dialog::backdrop,
+  .ofm_glass {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  :root,
+  [data-theme] { --glass-bg: var(--bg-1); --glass-blur: 0px; --glass-sat: 1; --veil: var(--bg-0); }
+  .topbar { background: var(--bg-1); }
 }

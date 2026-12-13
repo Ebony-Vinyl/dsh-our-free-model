@@ -19,6 +19,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { registerHooks } from 'node:module'
 
 // The lane's POST inference normally rides Bun so the upstream sees a real CLI
 // client. These checks are about which exit a request walks, not about the
@@ -52,6 +53,26 @@ const certificate = mintCertificate()
 // The stub presents a self-signed certificate; trust it for this process only.
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
 
+const bunFixtureUrl = `data:text/javascript,${encodeURIComponent(`
+  export const state = { executable: 'fixture-bun', calls: [] }
+  export const findBunExecutable = () => state.executable
+  export const bunFetch = (url, init) => {
+    state.calls.push({ url, init })
+    return new Promise((resolve, reject) => {
+      if (init.signal.aborted) reject(init.signal.reason)
+      else init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true })
+    })
+  }
+`)}`
+const { state: bunFixture } = await import(bunFixtureUrl)
+const bunHooks = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === './bun-fetch.js' && context.parentURL === new URL('../src/egress.js', import.meta.url).href) {
+      return { url: bunFixtureUrl, shortCircuit: true }
+    }
+    return nextResolve(specifier, context)
+  },
+})
 const {
   setFreeLaneProxies,
   setFreeLaneMaxTries,
@@ -60,6 +81,7 @@ const {
   freeLaneProxyActive,
   egressFetch,
 } = await import('../src/egress.js')
+bunHooks.deregister()
 
 let passed = 0
 const failures = []
@@ -85,7 +107,7 @@ async function check(name, fn) {
  * `status` may be a function of the attempt number, which is how a test scripts
  * "this exit is spent, that one is not".
  */
-async function startProxy({ status = 200, body = '{"ok":true}', headers = {}, delayMs = 0 } = {}) {
+async function startProxy({ status = 200, body = '{"ok":true}', headers = {}, delayMs = 0, stallConnect = false } = {}) {
   const state = { dials: 0, requests: 0 }
   const timers = new Set()
   // CONNECT sockets are handed to the TLS wrapper, so `closeAllConnections()`
@@ -102,6 +124,7 @@ async function startProxy({ status = 200, body = '{"ok":true}', headers = {}, de
     sockets.add(clientSocket)
     clientSocket.on('close', () => sockets.delete(clientSocket))
     clientSocket.on('error', () => sockets.delete(clientSocket))
+    if (stallConnect) return
     const resolved = typeof status === 'function' ? status(state.dials) : status
     clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
     const secure = new tls.TLSSocket(clientSocket, {
@@ -333,8 +356,9 @@ await check('a huge Retry-After cannot cool an exit for the rest of the day', as
 
 await check('cancelling a turn stops waiting on a pooled exit', async () => {
   const slow = await startProxy({ status: 200, delayMs: 5000 })
+  const healthy = await startProxy()
   try {
-    setFreeLaneProxies([slow.url])
+    setFreeLaneProxies([slow.url, healthy.url])
     setFreeLaneMaxTries(3)
     clearLaneExits()
     const controller = new AbortController()
@@ -357,12 +381,125 @@ await check('cancelling a turn stops waiting on a pooled exit', async () => {
     await assert.rejects(pending)
     const elapsed = Date.now() - started
     assert.ok(elapsed < 3000, `the abort took ${elapsed}ms — it waited for the exit instead of cancelling`)
+    assert.equal(healthy.state.dials, 0)
+    assert.ok(freeLaneExitSnapshot().every(exit => exit.coolingMs === 0 && exit.lastError === ''))
   } finally {
     await slow.close()
+    await healthy.close()
   }
 })
 
 console.log('\n=== 3. a non-exit failure is not retried on another exit ===')
+
+await check('a pre-cancelled request leaves both exits healthy without dialing', async () => {
+  const first = await startProxy()
+  const second = await startProxy()
+  try {
+    setFreeLaneProxies([first.url, second.url])
+    clearLaneExits()
+    for (const requestSignal of [false, true]) {
+      const controller = new AbortController()
+      const reason = new Error('cancelled before dialing')
+      controller.abort(reason)
+      const init = { method: 'POST', body: '{}', signal: controller.signal }
+      const pending = requestSignal ? egressFetch(new Request(LANE_URL, init)) : egressFetch(LANE_URL, init)
+      await assert.rejects(pending, error => error === reason)
+    }
+    assert.equal(first.state.dials + second.state.dials, 0)
+    assert.ok(freeLaneExitSnapshot().every(exit => exit.coolingMs === 0 && exit.lastError === ''))
+  } finally {
+    await first.close()
+    await second.close()
+  }
+})
+
+await check('a Bun Request.signal custom cancellation does not retry or cool either exit', async () => {
+  const controller = new AbortController()
+  const reason = new Error('custom request cancellation')
+  const priorCalls = bunFixture.calls.length
+  process.env.OUR_FREE_MODEL_FREE_TRANSPORT = 'bun'
+  try {
+    setFreeLaneProxies(['http://127.0.0.1:1', 'http://127.0.0.1:2'])
+    clearLaneExits()
+    const pending = egressFetch(new Request(LANE_URL, { method: 'POST', body: '{}', signal: controller.signal }))
+    const deadline = Date.now() + 3000
+    while (bunFixture.calls.length === priorCalls) {
+      if (Date.now() > deadline) throw new Error('the Bun fixture never received the request')
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    controller.abort(reason)
+    await assert.rejects(pending, error => error === reason)
+    assert.equal(bunFixture.calls.length, priorCalls + 1)
+    assert.ok(freeLaneExitSnapshot().every(exit => exit.coolingMs === 0 && exit.lastError === ''))
+  } finally {
+    process.env.OUR_FREE_MODEL_FREE_TRANSPORT = 'node'
+  }
+})
+
+await check('cancelling during CONNECT stops the tunnel without cooling or trying another exit', async () => {
+  const stalled = await startProxy({ stallConnect: true })
+  const healthy = await startProxy()
+  const controller = new AbortController()
+  const reason = new Error('cancelled during tunnel handshake')
+  try {
+    setFreeLaneProxies([stalled.url, healthy.url])
+    clearLaneExits()
+    const pending = egressFetch(new Request(LANE_URL, {
+      method: 'POST', body: '{}', signal: controller.signal,
+    }), { headers: { 'x-opencode-session': 'ses_400' } })
+    const deadline = Date.now() + 3000
+    while (stalled.state.dials === 0) {
+      if (Date.now() > deadline) throw new Error('the stalled proxy was never dialled')
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    const started = Date.now()
+    controller.abort(reason)
+    await assert.rejects(pending, error => error === reason)
+    assert.ok(Date.now() - started < 1000)
+    assert.equal(healthy.state.dials, 0)
+    assert.ok(freeLaneExitSnapshot().every(exit => exit.coolingMs === 0 && exit.lastError === ''))
+  } finally {
+    controller.abort()
+    await stalled.close()
+    await healthy.close()
+  }
+})
+
+await check('missing Bun and an invalid lane transport leave both exits healthy', async () => {
+  bunFixture.executable = undefined
+  try {
+    for (const transport of ['bun', 'invalid-transport']) {
+      process.env.OUR_FREE_MODEL_FREE_TRANSPORT = transport
+      setFreeLaneProxies(['http://127.0.0.1:1', 'http://127.0.0.1:2'])
+      clearLaneExits()
+      await assert.rejects(laneRequest(), error => error.laneConfig === true)
+      assert.ok(freeLaneExitSnapshot().every(exit => exit.coolingMs === 0 && exit.lastError === ''))
+    }
+  } finally {
+    bunFixture.executable = 'fixture-bun'
+    process.env.OUR_FREE_MODEL_FREE_TRANSPORT = 'node'
+  }
+})
+
+await check('a real dial failure cools its exit and tries the next one', async () => {
+  const healthy = await startProxy()
+  const dead = await startProxy()
+  await dead.close()
+  try {
+    setFreeLaneProxies([dead.url, healthy.url])
+    clearLaneExits()
+    const response = await laneRequest('ses_400')
+    assert.equal(response.status, 200)
+    await response.text()
+    assert.equal(healthy.state.dials, 1)
+    const [failed, good] = freeLaneExitSnapshot()
+    assert.ok(failed.coolingMs > 0 && failed.coolingMs <= 60_000)
+    assert.match(failed.lastError, /could not be reached/)
+    assert.equal(good.coolingMs, 0)
+  } finally {
+    await healthy.close()
+  }
+})
 
 await check('a 400 from the upstream is returned without walking the pool', async () => {
   const first = await startProxy({ status: 400, body: JSON.stringify({ error: { type: 'invalid_request_error', message: 'bad request' } }) })

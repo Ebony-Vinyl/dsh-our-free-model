@@ -44,7 +44,8 @@ function openAiMediaRows(rows, snapshot, nvidia) {
     seen.add(row.id);
     const entry = entries.get(row.id) ?? row;
     const vision = c10ComboVisionFor(entry, snapshot) ?? (entry.id === C10_CLOUD_VISION || entry.c10Local === true ? c10VisionFor(entry, snapshot.settings.aggregate) : (entry.visionEvidence ?? (entry.visionEvidence === void 0 ? entry.vision : null)) === true);
-    result.push({ ...row, x_ofm_capabilities: ["chat", ...vision === true ? ["vision"] : [], ...entry.c10Local === true ? ["local"] : []] });
+    const capabilities = entry.kind === "embedding" ? ["embedding"] : ["chat", ...vision === true ? ["vision"] : [], ...entry.c10Local === true ? ["local"] : []];
+    result.push({ ...row, x_ofm_capabilities: capabilities });
   }
   if (snapshot.settings.enabled === false) return result;
   const { speechModels, asrModels } = nvidia.describe();
@@ -82,6 +83,7 @@ function createForwardCompletion({ adapter, state, signal }) {
       model: entry.id,
       messages,
       tools: tools.length > 0 ? tools : void 0,
+      ...entry.providerId === "ofm_local" && openAi.stream_options !== void 0 ? { streamOptions: openAi.stream_options } : {},
       ...temperature === void 0 ? {} : { temperature },
       ...maxTokens === void 0 ? {} : { maxTokens },
       ...reasoningEffort === void 0 ? {} : { reasoningEffort },
@@ -300,6 +302,7 @@ function createModelRuntime({
   },
   onTopology = () => {
   },
+  nvidiaAccess = null,
   subscriptionRuntime,
   accountChannelRuntime,
   extensionRuntime = null
@@ -446,6 +449,7 @@ function createModelRuntime({
     accountChannelRuntime,
     sealedCredential,
     extensionRuntime,
+    nvidiaAccess,
     recordUsage: (record) => {
       if (disposed) return;
       recordUsage(stats, record);

@@ -247,7 +247,7 @@ function outletMask(raw) {
 }
 
 /** 管理读写要求鉴权；登录恢复仅允许同源页面触发固定本机动作。 */
-export function createManagement({ stores, runtime, channels, eac, subscriptions, workbenchOptions, magpieEngine, magpieModels, optionalWorkbench, extensions, marketStatsClient, nativeCandidate, onEngineStarted, onSubscriptionsChanged, info, onSettingsChanged, loginTerminal = openLoginTerminal, media, desktopPlatform = process.platform, desktopArch = process.arch }) {
+export function createManagement({ stores, runtime, channels, eac, subscriptions, workbenchOptions, magpieEngine, magpieModels, optionalWorkbench, extensions, marketStatsClient, nativeCandidate, onEngineStarted, onSubscriptionsChanged, info, onSettingsChanged, loginTerminal = openLoginTerminal, media, localHub, desktopPlatform = process.platform, desktopArch = process.arch }) {
   // `desktopPlatform`/`desktopArch` are threaded from the caller instead of read
   // from `process` so the Windows-only update flow stays exercisable on a test
   // runner that is neither (`desktop-update.mjs` already takes them this way).
@@ -593,6 +593,8 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
     }
     const mediaPath = MEDIA_ROUTE.test(pathname)
     const privilegedManagementRoute =
+      pathname === `${PREFIX}/local-hub` || pathname.startsWith(`${PREFIX}/local-hub/`)
+      ||
       pathname === `${PREFIX}/desktop-update` || pathname.startsWith(`${PREFIX}/desktop-update/`)
       ||
       pathname === `${PREFIX}/workbench` || pathname.startsWith(`${PREFIX}/workbench/`)
@@ -614,6 +616,10 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       && /^\/api\/management\/engine\/ui\/_magpie\/plugin\/[a-f0-9]{32}\/[^?]+$/.test(pathname)
     const pluginPageAsset = ['GET', 'HEAD'].includes(req.method) && pluginAssetPath(pathname)
     const nativePageAsset = ['GET', 'HEAD'].includes(req.method) && pathname.startsWith(`${PREFIX}/native/`) && isCandidatePageResource(pathname.slice(`${PREFIX}/native/`.length))
+    if (pathname === `${PREFIX}/local-hub` || pathname.startsWith(`${PREFIX}/local-hub/`)) {
+      if (!localHub) throw fail(503, msg(req, '本地工坊尚未就绪', 'Local Studio is not ready'))
+      return localHub.handleRequest(req, res, { pathname, authenticated: authenticated(req), privileged: sessionAuthenticated(req) })
+    }
     if (mediaPath && !authenticated(req)) throw c10Fault('management_unauthenticated')
     if (mediaPath && !sessionAuthenticated(req)) throw c10Fault('management_forbidden')
     if (mediaPath) return mediaRoute(req, res, pathname)
@@ -948,10 +954,12 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       if (!Object.hasOwn(actions, action)) throw fail(404, msg(req, '资源操作不存在', 'Library operation not found'))
       json(res, 200, library[actions[action]](body))
     } else if (pathname === `${PREFIX}/providers` && method === 'GET' && providerManagement) {
-      json(res, 200, providerManagement.list())
+      const view = providerManagement.list()
+      json(res, 200, { ...view, registry: view.registry.filter(row => row.id !== 'ofm_local'), configured: Object.fromEntries(Object.entries(view.configured).filter(([id]) => id !== 'ofm_local')) })
     } else if (pathname.startsWith(`${PREFIX}/providers/`) && method === 'POST' && providerManagement) {
       const action = pathname.slice(`${PREFIX}/providers/`.length)
       const body = await readBody(req, 128 * 1024)
+      if (body.providerId === 'ofm_local') throw fail(403, msg(req, 'OFM Local 由本地工坊管理', 'OFM Local is managed by Local Studio'))
       if (!['save', 'remove', 'test', 'discover'].includes(action)) throw fail(404, msg(req, '供应商操作不存在', 'Provider operation not found'))
       const controller = new AbortController()
       const abort = () => controller.abort()
@@ -1106,6 +1114,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
   }
 
   return {
+    workbench, library, // Host-only composition; neither object enters a DTO.
     setPort(port) { cookieName = `ofm_management_${port}` },
     get bootstrapFragment() { return bootstrap === null ? '' : `#login=${bootstrap.token}` },
     // In-process capability for the desktop parent's private stdin channel.

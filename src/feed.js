@@ -27,6 +27,7 @@
 
 import fs from 'node:fs'
 import https from 'node:https'
+import net from 'node:net'
 import path from 'node:path'
 import tls from 'node:tls'
 import { loadEacRootCa } from './eac.js'
@@ -267,9 +268,13 @@ export class AnnouncementFeed {  /**
     let parsed = null
     try { parsed = new URL(expanded) } catch { parsed = null }
     // URL.hostname keeps brackets on IPv6 (`[::1]`); everything loopback never
-    // leaves the machine, so plain http stays acceptable there.
+    // leaves the machine, so plain http stays acceptable there. `127.` is only a
+    // loopback prefix when the whole name is an IPv4 address: a hostname such as
+    // `127.0.0.1.evil.example` resolves wherever its owner points it, and the
+    // plaintext exception would carry the override there.
     const host = (parsed?.hostname ?? '').toLowerCase()
-    const loopback = host === 'localhost' || host === '[::1]' || host === '::1' || host.startsWith('127.')
+    const loopback = host === 'localhost' || host === '[::1]' || host === '::1'
+      || (net.isIP(host) === 4 && host.startsWith('127.'))
     const acceptable = parsed !== null && parsed.username === '' && parsed.password === ''
       && (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && loopback))
     if (!acceptable) {

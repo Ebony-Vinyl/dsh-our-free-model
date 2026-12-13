@@ -53,7 +53,8 @@ export function openAiMediaRows(rows, snapshot, nvidia) {
         ? c10VisionFor(entry, snapshot.settings.aggregate)
         : (entry.visionEvidence ?? (entry.visionEvidence === undefined ? entry.vision : null)) === true
     )
-    result.push({ ...row, x_ofm_capabilities: ['chat', ...(vision === true ? ['vision'] : []), ...(entry.c10Local === true ? ['local'] : [])] })
+    const capabilities = entry.kind === 'embedding' ? ['embedding'] : ['chat', ...(vision === true ? ['vision'] : []), ...(entry.c10Local === true ? ['local'] : [])]
+    result.push({ ...row, x_ofm_capabilities: capabilities })
   }
   if (snapshot.settings.enabled === false) return result
   const { speechModels, asrModels } = nvidia.describe()
@@ -103,6 +104,7 @@ export function createForwardCompletion({ adapter, state, signal }) {
       provider: ROUTE_MAIN, model: entry.id,
       messages,
       tools: tools.length > 0 ? tools : undefined,
+      ...(entry.providerId === 'ofm_local' && openAi.stream_options !== undefined ? { streamOptions: openAi.stream_options } : {}),
       ...temperature === undefined ? {} : { temperature },
       ...maxTokens === undefined ? {} : { maxTokens },
       ...reasoningEffort === undefined ? {} : { reasoningEffort },

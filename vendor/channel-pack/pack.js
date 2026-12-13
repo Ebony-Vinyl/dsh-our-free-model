@@ -37522,7 +37522,7 @@ async function* consumeOpenAiSse(response, options, config) {
       }
       if (result.done) break;
       const decoded = decoder.decode(result.value, { stream: true });
-      if (!sawDataFrame && config.isQuotaError !== void 0 && rawJson.length < 65536) {
+      if (!sawDataFrame && (config.isQuotaError !== void 0 || config.throwIfError !== void 0) && rawJson.length < 65536) {
         rawJson = (rawJson + decoded).slice(0, 65536);
       }
       if (rawSnippet.length < RAW_SNIPPET_LIMIT) {
@@ -37546,6 +37546,7 @@ async function* consumeOpenAiSse(response, options, config) {
         } catch {
           continue;
         }
+        config.throwIfError?.(data);
         throwIfModelQueued(data);
         if (config.onFrame !== void 0) {
           try {
@@ -37789,6 +37790,7 @@ async function* consumeOpenAiSse(response, options, config) {
       data = JSON.parse(rawJson);
     } catch {
     }
+    config.throwIfError?.(data);
     throwIfModelQueued(data);
     if (typeof data === "object" && data !== null && !Array.isArray(data) && config.isQuotaError?.(data)) {
       throw new LlmError6(`${label}: ${errorDetail2(rawJson)}`, "QUOTA_EXCEEDED");
@@ -38770,22 +38772,27 @@ function traeSOLOHeaders(credential, product, stream, machineIdGeneration = 0) {
     "X-Device-Brand": product.deviceBrand,
     "Request-Traffic-Type": "prod"
   };
-  if (credential.machine_id.length > 0) {
-    headers["X-Machine-Id"] = deriveRotatingMachineId(credential.machine_id, machineIdGeneration);
-  }
-  const chatDeviceId = traeChatDeviceId(credential);
-  if (chatDeviceId.length > 0) {
-    headers["X-Device-Id"] = chatDeviceId;
-  }
+  headers["X-Machine-Id"] = deriveRotatingMachineId(traeChatMachineId(credential), machineIdGeneration);
+  headers["X-Device-Id"] = traeChatDeviceId(credential);
   return headers;
 }
-var TRAE_CHAT_DEVICE_ID_PATTERN = /^\d{1,15}$/;
+var TRAE_CHAT_DEVICE_ID_PATTERN = /^\d{15}$/;
 function traeChatDeviceId(credential) {
   const raw = typeof credential.device_id === "string" ? credential.device_id.trim() : "";
   if (TRAE_CHAT_DEVICE_ID_PATTERN.test(raw)) return raw;
+  return deriveDeviceId15(traeChatIdentitySeed(credential));
+}
+function traeChatMachineId(credential) {
+  const raw = typeof credential.machine_id === "string" ? credential.machine_id.trim().toLowerCase() : "";
+  if (/^[0-9a-f]{64}$/.test(raw)) return raw;
+  return createHash4("sha256").update(`trae-chat-machine:${traeChatIdentitySeed(credential)}`, "utf8").digest("hex");
+}
+function traeChatIdentitySeed(credential) {
   const uid = typeof credential.uid === "string" ? credential.uid.trim() : "";
-  if (uid.length === 0) return raw;
-  return deriveDeviceId15(uid);
+  if (uid.length > 0) return uid;
+  const machineId = typeof credential.machine_id === "string" ? credential.machine_id.trim() : "";
+  const deviceId = typeof credential.device_id === "string" ? credential.device_id.trim() : "";
+  return JSON.stringify([machineId, deviceId]);
 }
 function traeCheckinHeaders(credential, product, userId) {
   const deviceId = deriveDeviceId15(userId);
@@ -39208,7 +39215,7 @@ function generateDeviceId() {
 }
 function deriveRotatingMachineId(baseMachineId, generation) {
   if (!Number.isFinite(generation) || generation <= 0) return baseMachineId;
-  return createHash4("sha256").update(`${baseMachineId}#machine${Math.floor(generation)}`, "utf8").digest("hex").slice(0, 32);
+  return createHash4("sha256").update(`${baseMachineId}#machine${Math.floor(generation)}`, "utf8").digest("hex");
 }
 var TRAE_DEFAULT_MAX_COMPLETION_TOKENS = 32e3;
 function resolveTraeMaxCompletionTokens() {
@@ -44337,8 +44344,28 @@ var RACCOON = {
   aliyunCaptcha: { sceneId: "1pkmy0x3", prefix: "hk1r5l" },
   fallbackModels: RACCOON_FALLBACK_MODELS
 };
+var RACCOON_ACCOUNT_RESTRICTED_MESSAGE = "raccoon: \u8D26\u53F7\u6682\u65F6\u53D7\u9650\uFF0C\u8BF7\u7B49\u5F85\u4E0A\u6E38\u89E3\u9664\u9650\u5236\u540E\u518D\u8BD5\uFF08200109\uFF09";
+function isRaccoonAccountRestricted(value, depth = 0) {
+  if (depth > 6) return false;
+  if (typeof value === "string") {
+    try {
+      return isRaccoonAccountRestricted(JSON.parse(value), depth + 1);
+    } catch {
+      return false;
+    }
+  }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const payload = value;
+  if (String(payload.code) === "200109") return true;
+  return ["error", "data", "details", "message", "msg"].some((key) => isRaccoonAccountRestricted(payload[key], depth + 1));
+}
 
 // vendor/channel-pack/src/raccoon-adapter.ts
+function throwIfAccountRestricted(payload, status) {
+  if (isRaccoonAccountRestricted(payload)) {
+    throw new LlmError12(RACCOON_ACCOUNT_RESTRICTED_MESSAGE, "ACCOUNT_RESTRICTED", { status });
+  }
+}
 var RATE_LIMIT_DEFAULT_COOLDOWN_MS = 6e4;
 var RATE_LIMIT_MAX_COOLDOWN_MS = 15 * 6e4;
 function rateLimitCooldownFromHeaders(headers) {
@@ -44592,7 +44619,7 @@ var RaccoonAdapter = class extends LlmAdapter6 {
       try {
         let response = await send();
         if (response.status === 401 || response.status === 403) {
-          await response.body?.cancel();
+          throwIfAccountRestricted(await response.text().catch(() => ""), response.status);
           const refreshed = await this.options.refresh(accountId || void 0, "auth") ?? await this.options.resolveCredential(options.model);
           if (refreshed === void 0 || refreshed.access_token.length === 0) {
             throw new LlmError12("raccoon: credential expired and refresh failed", "AUTH", { status: response.status });
@@ -44602,6 +44629,7 @@ var RaccoonAdapter = class extends LlmAdapter6 {
         }
         if (!response.ok) {
           const errorText = await response.text().catch(() => "");
+          throwIfAccountRestricted(errorText, response.status);
           let quota = response.status === 402;
           try {
             quota ||= isQuotaError(JSON.parse(errorText));
@@ -44622,6 +44650,7 @@ var RaccoonAdapter = class extends LlmAdapter6 {
           firstTokenTimeoutMs: resolveFirstTokenTimeoutMs6(),
           chunkTimeoutMs: resolveChunkTimeoutMs6(),
           isQuotaError,
+          throwIfError: (payload) => throwIfAccountRestricted(payload, response.status),
           ...options.maxTokens === void 0 ? {} : { maxTokens: options.maxTokens }
         })) {
           emitted = true;
@@ -47418,6 +47447,9 @@ async function postJson(url, body, fetcher, headers = {}) {
     parsed = await response.json();
   } catch {
     throw new Error(`raccoon: \u54CD\u5E94\u4E0D\u662F JSON\uFF08HTTP ${response.status}\uFF09`);
+  }
+  if (isRaccoonAccountRestricted(parsed)) {
+    throw Object.assign(new Error(RACCOON_ACCOUNT_RESTRICTED_MESSAGE), { code: "ACCOUNT_RESTRICTED", status: response.status });
   }
   return { envelope: parseEnvelope2(parsed, response.status), status: response.status };
 }
@@ -64240,6 +64272,12 @@ async function pollMinimaxDeviceToken(auth, options = {}) {
   }
   throw new MinimaxLoginExpiredError();
 }
+var MinimaxRefreshResponseError = class extends Error {
+  constructor(status, terminal) {
+    super(`MiniMax \u7EED\u671F\u5931\u8D25\uFF08HTTP ${status}\uFF09`);
+    this.terminal = terminal;
+  }
+};
 async function refreshMinimaxCredential(refreshToken, fetcher = fetch, product = MINIMAX) {
   const response = await fetcher(`${product.accountHost}${MINIMAX_TOKEN_PATH}`, {
     method: "POST",
@@ -64251,10 +64289,10 @@ async function refreshMinimaxCredential(refreshToken, fetcher = fetch, product =
     signal: AbortSignal.timeout(MINIMAX_OAUTH_TIMEOUT_MS)
   });
   const body = await response.json().catch(() => void 0);
-  if (!response.ok) {
-    const record = typeof body === "object" && body !== null ? body : {};
-    const error = nonEmptyString3(record.error) ?? `HTTP ${response.status}`;
-    throw new Error(`MiniMax \u7EED\u671F\u5931\u8D25\uFF1A${error}`);
+  const reason = typeof body === "object" && body !== null ? nonEmptyString3(body.error) : void 0;
+  if (!response.ok || reason) {
+    const terminal = (response.ok || [400, 401, 403].includes(response.status)) && /^(?:invalid_grant|invalid_refresh_token|(?:refresh_token_|token_)?(?:expired|revoked)|expired_token)$/i.test(reason ?? "");
+    throw new MinimaxRefreshResponseError(response.status, terminal);
   }
   return parseMinimaxTokenGrant(body, refreshToken, product);
 }
@@ -64292,6 +64330,17 @@ var MinimaxAuth = class extends Service8 {
   /** 本实例默认读写的凭据 ref 名称。 */
   credentialRefName;
   lastRefreshError;
+  // 读取、续期、凭据保存及账号池回写共享同一把 ref 锁。
+  // generation 让已排队的调用复用刚提交的结果，即使新令牌仍在 1h 提前续期窗口内。
+  refreshStates = /* @__PURE__ */ new Map();
+  refreshStateFor(refName) {
+    let state = this.refreshStates.get(refName);
+    if (state === void 0) {
+      state = { queue: new SerialQueue(), generation: 0 };
+      this.refreshStates.set(refName, state);
+    }
+    return state;
+  }
   get fetchImpl() {
     return this.options.fetchImpl ?? fetch;
   }
@@ -64336,8 +64385,12 @@ var MinimaxAuth = class extends Service8 {
       ...credential,
       ...options.nickname === void 0 ? {} : { nickname: options.nickname }
     };
-    await this.ctx.credentials.set(credentialRef12(options.refName), JSON.stringify(payload));
-    this.lastRefreshError = void 0;
+    const state = this.refreshStateFor(options.refName);
+    await state.queue.run(async () => {
+      await this.saveCredential(options.refName, payload);
+      state.generation++;
+      this.lastRefreshError = void 0;
+    });
     return { ...credential.account_id === void 0 ? {} : { accountId: credential.account_id } };
   }
   /** 解析默认单凭据。 */
@@ -64346,118 +64399,148 @@ var MinimaxAuth = class extends Service8 {
     if (!resolved) return void 0;
     return parseMinimaxCredential(resolved.value);
   }
-  /** 续期默认单凭据。 */
+  /** 续期默认单凭据；独立调用仍强制续期，已排队的调用复用新结果。 */
   async refresh() {
-    const credential = await this.resolveDefaultCredential();
-    if (credential === void 0) {
-      throw new MinimaxRefreshTokenExpiredError("\u51ED\u636E\u672A\u914D\u7F6E\uFF0C\u8BF7\u5148\u767B\u5F55");
-    }
-    if (!isMinimaxRefreshable(credential)) {
-      throw new MinimaxRefreshTokenExpiredError("\u51ED\u636E\u7F3A\u5C11 refresh_token\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55");
-    }
     try {
-      const next = await refreshMinimaxCredential(
-        credential.refresh_token,
-        this.fetchImpl,
-        this.product
-      );
-      await this.ctx.credentials.set(credentialRef12(this.credentialRefName), JSON.stringify(next));
+      await this.refreshStoredCredential(this.credentialRefName, {
+        force: true,
+        missingIsTerminal: true
+      });
       this.lastRefreshError = void 0;
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.lastRefreshError = message;
+      this.lastRefreshError = error instanceof Error ? error.message : String(error);
       throw error;
     }
   }
   /**
-   * 续期**指定 ref**（RPC `account.refresh` / 定时器）。
-   *
-   * ⚠️ 只读写传入的 ref，**不碰**默认单凭据 ref。
-   * ⚠️ **走共享实现 `refreshAccountWithReconcile`** —— 它保证「凭据仍有效」时
-   * 也把池值对账（见 `refreshAll` 的注释）。
+   * 续期指定 ref（RPC / 聊天重试），只读写该 ref。
+   * 与批量续期、默认凭据续期及登录保存共享整段操作锁。
    */
   async refreshAccountCredential(refName, pool, accountId) {
-    const ref = credentialRef12(refName);
-    const resolved = await this.ctx.credentials.resolve(ref);
-    if (!resolved) throw new Error("\u51ED\u636E\u672A\u914D\u7F6E");
-    const credential = parseMinimaxCredential(resolved.value);
-    if (!credential) throw new Error("\u51ED\u636E\u89E3\u6790\u5931\u8D25");
-    if (!isMinimaxRefreshable(credential)) {
-      throw new MinimaxRefreshTokenExpiredError("\u51ED\u636E\u7F3A\u5C11 refresh_token\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55");
-    }
-    if (pool === void 0) {
-      const next = await this.refreshCredentialFor(credential);
-      await this.ctx.credentials.set(ref, JSON.stringify(next));
-      return;
-    }
-    await refreshAccountWithReconcile({
-      pool,
-      provider: this.product.id,
-      tag: `[${this.product.id}]`,
-      accountId: accountId ?? "",
-      credential,
-      accessors: MINIMAX_EXPIRY_ACCESSORS,
-      refresh: (c) => this.refreshCredentialFor(c),
-      save: (c) => this.ctx.credentials.set(ref, JSON.stringify(c)),
-      warn: (message) => this.ctx.logger?.warn?.(message),
-      info: (message) => this.ctx.logger?.info?.(message)
-    });
+    await this.refreshStoredCredential(refName, { pool, accountId, force: pool === void 0 });
   }
-  /**
-   * 批量续期：**只按 `refreshable` 过滤，不看 `enabled`**。
-   *
-   * 照 `src/cline-auth.ts` 的 `refreshAll` 形态（它是最规范的一份）。
-   */
+  /** 批量续期：只按 refreshable 过滤，不看 enabled。 */
   async refreshAll(pool) {
+    const generations = new Map(
+      [...this.refreshStates].map(([refName, state]) => [refName, state.generation])
+    );
     const accounts = await pool.listAccounts(this.product.id);
     for (const entry of accounts) {
       if (!entry.refreshable) continue;
-      try {
-        const ref = credentialRef12(entry.credentialRef);
-        const resolved = await this.ctx.credentials.resolve(ref);
-        if (!resolved) {
-          await pool.updateAccount(entry.id, { refreshable: false });
-          continue;
-        }
-        const credential = parseMinimaxCredential(resolved.value);
-        if (!credential || !isMinimaxRefreshable(credential)) {
-          await pool.updateAccount(entry.id, { refreshable: false });
-          continue;
-        }
-        await refreshAccountWithReconcile({
-          pool,
-          provider: this.product.id,
-          tag: `[${this.product.id}]`,
-          accountId: entry.id,
-          credential,
-          accessors: MINIMAX_EXPIRY_ACCESSORS,
-          current: entry,
-          refresh: (c) => this.refreshCredentialFor(c),
-          save: (c) => this.ctx.credentials.set(ref, JSON.stringify(c)),
-          warn: (message) => this.ctx.logger?.warn?.(message)
-        });
-      } catch (error) {
-        if (error instanceof MinimaxRefreshTokenExpiredError) {
-          try {
-            await pool.updateAccount(entry.id, { refreshable: false });
-          } catch {
-          }
-          this.ctx.logger?.warn?.(
-            `[minimax] \u8D26\u53F7 ${entry.id} \u7684 refresh_token \u5DF2\u5931\u6548\uFF0C\u5DF2\u6807\u8BB0\u4E3A\u4E0D\u53EF\u7EED\u671F\uFF08\u9700\u91CD\u65B0\u767B\u5F55\uFF09`
-          );
-        } else {
-          this.ctx.logger?.warn?.(
-            `[minimax] \u8D26\u53F7 ${entry.id} \u7EED\u671F\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`
-          );
-        }
-      }
+      await this.refreshStoredCredential(entry.credentialRef, {
+        pool,
+        accountId: entry.id,
+        batch: true,
+        generation: generations.get(entry.credentialRef) ?? 0
+      });
     }
   }
+  async resolveStored(refName) {
+    try {
+      return await this.ctx.credentials.resolve(credentialRef12(refName));
+    } catch {
+      throw new Error("MiniMax \u51ED\u636E\u8BFB\u53D6\u5931\u8D25");
+    }
+  }
+  async saveCredential(refName, credential) {
+    try {
+      await this.ctx.credentials.set(credentialRef12(refName), JSON.stringify(credential));
+    } catch {
+      throw new Error("MiniMax \u51ED\u636E\u4FDD\u5B58\u5931\u8D25");
+    }
+  }
+  /** 复用依据是实际未过期；提前 1h 续期的窗口不等于凭据已经失效。 */
+  canReuseCredential(credential) {
+    if (credential === void 0 || !isMinimaxRefreshable(credential)) return false;
+    const expiresAt = minimaxCredentialExpiresAtMs(credential);
+    return expiresAt !== void 0 && Number.isFinite(expiresAt) && expiresAt > Date.now();
+  }
+  async refreshStoredCredential(refName, options = {}) {
+    const state = this.refreshStateFor(refName);
+    const generation = options.generation ?? state.generation;
+    await state.queue.run(async () => {
+      try {
+        const current = options.accountId ? options.pool?.findAccount(options.accountId) : void 0;
+        if (options.batch && (!current?.refreshable || current.credentialRef !== refName)) return;
+        const resolved = await this.resolveStored(refName);
+        const credential = resolved === void 0 ? void 0 : parseMinimaxCredential(resolved.value);
+        if (credential === void 0) {
+          if (options.batch) {
+            await options.pool?.updateAccount(options.accountId ?? "", { refreshable: false });
+            return;
+          }
+          if (options.missingIsTerminal) {
+            throw new MinimaxRefreshTokenExpiredError("\u51ED\u636E\u672A\u914D\u7F6E\uFF0C\u8BF7\u5148\u767B\u5F55");
+          }
+          throw new Error(resolved === void 0 ? "\u51ED\u636E\u672A\u914D\u7F6E" : "\u51ED\u636E\u89E3\u6790\u5931\u8D25");
+        }
+        if (!isMinimaxRefreshable(credential)) {
+          throw new MinimaxRefreshTokenExpiredError("\u51ED\u636E\u7F3A\u5C11 refresh_token\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55");
+        }
+        const reuse = state.generation !== generation && this.canReuseCredential(credential);
+        const next = reuse || !options.force && !shouldRefreshNow(minimaxCredentialExpiresAtMs(credential)) ? credential : await this.refreshAndPersist(refName, credential);
+        await syncAccountExpiry({
+          pool: options.pool,
+          provider: this.product.id,
+          tag: `[${this.product.id}]`,
+          accountId: options.accountId,
+          credential: next,
+          accessors: MINIMAX_EXPIRY_ACCESSORS,
+          current,
+          warn: () => this.ctx.logger?.warn?.("[minimax] \u51ED\u636E\u5DF2\u786E\u8BA4\uFF0C\u56DE\u5199\u8D26\u53F7\u6C60\u6709\u6548\u671F\u5931\u8D25")
+        });
+        if (next !== credential) state.generation++;
+        if (next !== credential && !options.batch && options.pool !== void 0) {
+          this.ctx.logger?.info?.(`[${this.product.id}] \u8D26\u53F7 ${options.accountId ?? ""} \u5DF2\u7EED\u671F`);
+        }
+      } catch (error) {
+        if (error instanceof MinimaxRefreshTokenExpiredError && options.pool && options.accountId) {
+          try {
+            await options.pool.updateAccount(options.accountId, { refreshable: false });
+            this.ctx.logger?.warn?.(`[minimax] \u8D26\u53F7 ${options.accountId} \u5DF2\u6807\u8BB0\u4E3A\u4E0D\u53EF\u7EED\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55`);
+          } catch {
+            this.ctx.logger?.warn?.(`[minimax] \u8D26\u53F7 ${options.accountId} \u4E0D\u53EF\u7EED\u671F\uFF0C\u72B6\u6001\u4FDD\u5B58\u5931\u8D25`);
+          }
+        } else if (options.batch) {
+          this.ctx.logger?.warn?.(`[minimax] \u8D26\u53F7 ${options.accountId} \u7EED\u671F\u5931\u8D25\uFF0C\u7A0D\u540E\u91CD\u8BD5`);
+        }
+        if (!options.batch) throw error;
+      }
+    });
+  }
   /**
-   * 续期给定凭据（供 `refreshAccountWithReconcile` 的 `refresh` 回调）。
-   *
-   * ⚠️ **不落盘** —— 落盘由共享实现的 `save` 回调负责。
+   * 仅在持有 ref 锁时调用。网络返回后复读存储，避免覆盖外部已替换的凭据。
+   * 新凭据实际未过期就复用；已过期则最多重试一次，持续变更不写旧结果。
    */
+  async refreshAndPersist(refName, credential) {
+    let attempted = credential;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let result;
+      try {
+        result = { credential: await this.refreshCredentialFor(attempted) };
+      } catch (error) {
+        result = { error };
+      }
+      const resolved = await this.resolveStored(refName);
+      const latest = resolved === void 0 ? void 0 : parseMinimaxCredential(resolved.value);
+      if (JSON.stringify(latest) !== JSON.stringify(attempted)) {
+        if (latest !== void 0 && this.canReuseCredential(latest)) return latest;
+        if (latest === void 0 || !isMinimaxRefreshable(latest)) {
+          throw new Error("\u7EED\u671F\u671F\u95F4\u51ED\u636E\u5DF2\u79FB\u9664\u6216\u53D8\u66F4\uFF0C\u672A\u8986\u76D6\u5F53\u524D\u51ED\u636E");
+        }
+        if (attempt === 0) {
+          attempted = latest;
+          continue;
+        }
+        throw new Error("\u7EED\u671F\u671F\u95F4\u51ED\u636E\u6301\u7EED\u53D8\u66F4\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+      }
+      if ("error" in result) throw result.error;
+      await this.saveCredential(refName, result.credential);
+      return result.credential;
+    }
+    throw new Error("\u7EED\u671F\u671F\u95F4\u51ED\u636E\u6301\u7EED\u53D8\u66F4\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+  }
+  /** 续期给定凭据的纯网络接口；存储协调由持有 ref 锁的调用方负责。 */
   async refreshCredentialFor(credential) {
     if (!isMinimaxRefreshable(credential)) {
       throw new MinimaxRefreshTokenExpiredError("\u51ED\u636E\u7F3A\u5C11 refresh_token\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55");
@@ -64469,11 +64552,11 @@ var MinimaxAuth = class extends Service8 {
         this.product
       );
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (/invalid_grant|expired|revoked/i.test(message)) {
-        throw new MinimaxRefreshTokenExpiredError("refresh_token \u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55");
+      if (error instanceof MinimaxRefreshResponseError) {
+        if (error.terminal) throw new MinimaxRefreshTokenExpiredError("refresh_token \u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55");
+        throw error;
       }
-      throw error;
+      throw new Error("MiniMax \u7EED\u671F\u8BF7\u6C42\u6216\u54CD\u5E94\u5F02\u5E38\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
     }
   }
   /**

@@ -2,6 +2,7 @@ import * as React from 'react'
 import { createRoot } from 'react-dom/client'
 import { shared } from 'ofm-shared-client'
 import { ChannelBrowser } from './components/channel-browser'
+import { ChannelErrorBoundary } from './components/channel-error-boundary'
 import { bindT, getLocale, providerText } from './i18n.mjs'
 import { managementTransport } from './management-transport'
 import 'ofm-shared-styles.css'
@@ -25,7 +26,7 @@ const ctx = {
 async function rpc(method, payload = {}) {
   const result = await ctx.connection.rpc.call('/api', 'channel-pack', { method, payload }, AbortSignal.timeout(180000))
   if (!result.ok) throw new Error(result.error?.message ?? t('ct.rpcError'))
-  return result.value
+  return shared.validateChannelResult(method, result.value)
 }
 const lockedProviders = new Set(['loomy'])
 
@@ -55,7 +56,7 @@ function ChannelTools({ summary }) {
   React.useEffect(() => {
     setStatus(undefined); setLock(undefined); setAccounts([]); setAccount(''); setNickname(''); setMessage('')
     let active = true
-    void reload().catch(error => { if (active) setMessage(error.message) })
+    void reload().catch(error => { if (active) setMessage(shared.channelFailure(error, t)) })
     return () => { active = false; generation.current++ }
   }, [reload])
   const run = async action => {
@@ -66,7 +67,7 @@ function ChannelTools({ summary }) {
       window.dispatchEvent(new CustomEvent('ofm:channels'))
       summary.reload?.()
       setMessage(t('ct.saved'))
-    } catch (error) { setMessage(error.message) }
+    } catch (error) { setMessage(shared.channelFailure(error, t)) }
     finally { setBusy(false) }
   }
   const backup = async () => {
@@ -107,7 +108,8 @@ function ChannelTools({ summary }) {
       h('button', { className: 'ofm_btn', disabled: busy, onClick: () => file.current.click() }, t('ct.importBackup')),
       h('input', { ref: file, type: 'file', hidden: true, accept: '.json,application/json', onChange: importFile })),
     h('p', { className: 'ofm_note' }, t('ct.backupNote')),
-    message ? h('p', { role: 'status', className: 'ofm_note' }, message) : null)
+    message ? h('div', { role: 'status', className: 'ofm_note' }, message,
+      !status ? h('button', { type: 'button', className: 'ofm_btn ghost', disabled: busy, onClick: () => run(async () => {}) }, t('action.retry')) : null) : null)
 }
 
 function ChannelConsole({ summary }) {
@@ -150,7 +152,7 @@ export function show(kind, summary) {
     requestLifetime = new AbortController()
     root = createRoot(document.getElementById('channel-root'))
   }
-  root.render(h(kind === 'eac' ? EacPage : ChannelConsole, { t, ctx, summary }))
+  root.render(h(ChannelErrorBoundary, { key: kind }, h(kind === 'eac' ? EacPage : ChannelConsole, { t, ctx, summary })))
 }
 export function hide() {
   requestLifetime.abort()

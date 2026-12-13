@@ -61,7 +61,6 @@ jobs:
           sha=$(shasum -a 256 "$dmg" | awk '{print $1}')
           version=$(node -p "require('./packages/desktop/package.json').version")
           arch=$(uname -m)
-          release_tag="${GITHUB_REF_NAME}-macos-unofficial"
           cat > release-notes.md <<NOTES
           ## 非官方社区构建 / Unofficial community build
 
@@ -109,16 +108,19 @@ jobs:
             echo "- 构建记录 / CI run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             echo "- SHA256: $sha"
           } >> release-notes.md
-          # `--latest=false` is load-bearing. This release is a community build of
-          # one architecture, not the product's latest release: without the flag
-          # GitHub marks whichever release was *created* last as `/releases/latest`,
-          # and this job finishes a couple of minutes after the tag build that
-          # carries the plugin tarball and the Windows installer. Measured
-          # 2026-11-22 on v2.9.0: `/releases/latest` answered
-          # `v2.9.0-macos-unofficial`, so anyone following "latest release" landed
-          # on a page holding a single .dmg and none of the Windows assets.
-          gh release create "$release_tag" "$dmg" \
-            --title "${version} macOS (${arch}) — 非官方社区构建 / unofficial community build" \
-            --notes-file release-notes.md \
-            --latest=false \
-            --target "$GITHUB_SHA" || gh release upload "$release_tag" "$dmg" --clobber
+          cp release-notes.md MACOS-COMMUNITY-NOTES.md
+          release_notes="docs/releases/${GITHUB_REF_NAME#v}.md"
+          if [ ! -f "$release_notes" ]; then
+            printf '# %s\n' "$GITHUB_REF_NAME" > release-notes.fallback.md
+            release_notes=release-notes.fallback.md
+          fi
+          # Both platform jobs use the same release-note source, so whichever
+          # reaches the tag first creates the same formal Release body.
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" \
+              --title "$GITHUB_REF_NAME" \
+              --notes-file "$release_notes" \
+              --target "$GITHUB_SHA"
+          fi
+          gh release view "$GITHUB_REF_NAME" >/dev/null
+          gh release upload "$GITHUB_REF_NAME" "$dmg" MACOS-COMMUNITY-NOTES.md --clobber

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const model = 'glm-5'
 const options = {
@@ -49,10 +51,25 @@ export async function verifyTraeAccountRateLimits({ ctx, adapter, creds, outletS
     try {
       creds.set(defaultRef, { value: JSON.stringify(credential) })
       outletState.active = true
-      outletState.respond = () => new Response(
-        'event: output\ndata: {"response":"legacy-ok"}\n\nevent: done\ndata: {"finish_reason":"stop"}\n\n',
-      )
+      let headers
+      outletState.respond = (_input, init) => {
+        headers = new Headers(init?.headers)
+        assert.match(headers.get('x-device-id'), /^\d{15}$/, 'mounted legacy requests normalize the device id')
+        assert.match(headers.get('x-machine-id'), /^[0-9a-f]{64}$/, 'mounted legacy requests normalize the machine id')
+        return new Response('event: output\ndata: {"response":"legacy-ok"}\n\nevent: done\ndata: {"finish_reason":"stop"}\n\n')
+      }
       assert.match(JSON.stringify(await collect(adapter)), /legacy-ok/, 'a usable legacy credential still works')
+      const first = { device: headers.get('x-device-id'), machine: headers.get('x-machine-id') }
+      for (const [device_id, machine_id] of [['', ''], ['1234567890123456', 'a'.repeat(32)], ['a'.repeat(32), 'old-machine']]) {
+        creds.set(defaultRef, { value: JSON.stringify({ ...credential, device_id, machine_id }) })
+        await collect(adapter)
+        assert.equal(headers.get('x-device-id'), first.device, 'mounted requests keep one device per account across old credential shapes')
+        assert.equal(headers.get('x-machine-id'), first.machine, 'mounted requests keep one machine per account across old credential shapes')
+      }
+      creds.set(defaultRef, { value: JSON.stringify({ ...credential, uid: 'another-fixture', device_id: '', machine_id: '' }) })
+      await collect(adapter)
+      assert.notEqual(headers.get('x-device-id'), first.device, 'mounted requests isolate account devices')
+      assert.notEqual(headers.get('x-machine-id'), first.machine, 'mounted requests isolate account machines')
     } finally {
       Object.assign(outletState, priorOutlet)
       creds.delete(defaultRef)
@@ -107,4 +124,10 @@ export async function verifyTraeRateLimitCooldowns(TraeAdapter) {
     }
   }
   console.log('ok  #1183: TRAE honours Retry-After or falls back to 60 seconds for soft limits; quota stays at one hour')
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL('./channel-pack-test.mjs', import.meta.url)), '--source', '--trae-only'], { stdio: 'inherit', windowsHide: true, timeout: 60000 })
+  if (result.error) throw result.error
+  process.exitCode = result.status ?? 1
 }
