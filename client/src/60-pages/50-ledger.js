@@ -154,11 +154,11 @@
 
       if (ledger.status === 'unavailable') {
         return h('div', { className: 'ofm_page' },
-          h(PageHero, { title: t('dash.title'), sub: t('dash.sub') }),
+          h(PageHero, { title: t('dash.title') }),
           h('div', { className: 'ofm_callout' }, h('div', null, t('chan.rpc.unavailable'))))
       }
       return h('div', { className: 'ofm_page' },
-        h(PageHero, { t, titleKey: 'dash.title', subKey: 'dash.sub' },
+        h(PageHero, { title: t('dash.title') },
           h('div', { className: 'ofm_seg', role: 'tablist' },
             ['today', 'all'].map(key => h('button', {
               key, type: 'button', 'aria-pressed': scope === key ? 'true' : 'false',
@@ -172,7 +172,7 @@
           h(KpiCard, { label: t('dash.kpiSpeed'), value: fmtTps(totals.avgTps), sub: `${t('dash.ttft')} ${fmtMs(totals.avgTtftMs)}` }),
           h(KpiCard, { label: t('dash.kpiCache'), value: fmtPct(totals.cacheReadTokens, cacheBase), sub: `${t('dash.cacheTokens')} ${fmtInt(totals.cacheReadTokens)}` }),
           h(KpiCard, { label: t('dash.kpiRequests'), value: fmtInt(totals.requests), sub: `${t('dash.successRate')} ${fmtPct(totals.requests - totals.errors, totals.requests)} · ${t('dash.failed')} ${fmtInt(totals.errors)}`, tone: totals.errors > 0 ? 'warn' : '' })) : null,
-        loaded ? h(Section, { title: t('dash.recentTitle'), hint: t('dash.recentHint') },
+        loaded ? h(Section, { title: t('dash.recentTitle') },
           entries.length === 0 ? h('p', { className: 'ofm_note' }, t('dash.empty'))
             : h('div', { className: 'ofm_tablewrap' }, h('table', { className: 'ofm_table' },
                 h('thead', null, h('tr', null,
@@ -205,7 +205,7 @@
                 h('td', { className: 'ofm_num' }, Number.isFinite(entry.reasoningTokens) ? fmtInt(entry.reasoningTokens) : '—'),
                 h('td', { className: 'ofm_num' }, Number.isFinite(entry.cacheReadTokens) ? fmtInt(entry.cacheReadTokens) : '—'),
                 h('td', { className: 'ofm_num' }, h('b', null, fmtInt(entry.inputTokens + entry.outputTokens))))))))) : null,
-        loaded ? h(Section, { title: t('dash.accountsTitle'), hint: t('dash.accountsHint') },
+        loaded ? h(Section, { title: t('dash.accountsTitle') },
           accounts.length === 0 ? h('p', { className: 'ofm_note' }, t('dash.empty'))
             : h('div', { className: 'ofm_tablewrap' }, h('table', { className: 'ofm_table' },
               h('thead', null, h('tr', null,
@@ -228,7 +228,7 @@
                 h('td', { className: 'ofm_num' }, fmtInt(row.reasoningTokens)),
                 h('td', { className: 'ofm_num' }, fmtInt(row.cacheReadTokens)),
                 h('td', null, (row.models ?? []).slice().sort((a, b) => ((b.inputTokens ?? 0) + (b.outputTokens ?? 0)) - ((a.inputTokens ?? 0) + (a.outputTokens ?? 0))).slice(0, 2).map(model => `${model.model} · ${fmtInt((model.inputTokens ?? 0) + (model.outputTokens ?? 0))}`).join('，') || '—'))))))) : null,
-        loaded ? h(Section, { title: t('dash.modelsTitle'), hint: t('dash.modelsHint') },
+        loaded ? h(Section, { title: t('dash.modelsTitle') },
           models.length === 0 ? h('p', { className: 'ofm_note' }, t('dash.empty'))
             : h('div', { className: 'ofm_tablewrap' }, h('table', { className: 'ofm_table' },
               h('thead', null, h('tr', null,

@@ -34,10 +34,17 @@ window.__ModuleLoader__={load:r=>window.plugin=r.factory(name=>name==='react-dom
 const {CSS,DICT,Shell}=plugin.__test;
 document.head.append(Object.assign(document.createElement('style'),{textContent:CSS}));
 const t=key=>DICT.zh[key]??key;t.locale='zh-CN';
-const data={settings:{},catalog:[]};
-fixtureCreateRoot(document.getElementById('root')).render(fixtureReact.createElement(Shell,{
-  t,data,summary:{data,reload(){}},counts:{},stats:{reload(){}},ctx:{},eacLogin:{}
-}));
+const data={settings:{},catalog:['Alpha','Beta'].map(name=>({
+  name,id:name.toLowerCase(),channel:'anonymous',route:'our-free-model',availability:'available',
+}))};
+function Fixture(){
+  const [benches,setBenches]=fixtureReact.useState({});
+  return fixtureReact.createElement(Shell,{
+    t,data,apply(){},benches,bench(model){setBenches({[model.id]:{result:'timeout-'.repeat(40)}})},
+    summary:{data,reload(){}},counts:{},stats:{reload(){}},ctx:{},eacLogin:{}
+  })
+}
+fixtureCreateRoot(document.getElementById('root')).render(fixtureReact.createElement(Fixture));
 </script></body></html>`
 
 const server = http.createServer((req, res) => {
@@ -81,13 +88,46 @@ try {
   // One row of buttons inside a 3px-padded track is ~34px; anything much taller
   // means it wrapped.
   for (const height of layout.rowHeights) assert.ok(height <= 44, `a navigation row wrapped: ${height}px tall`)
-  for (const label of ['模型', '渠道', '调优', '运维', '关于']) {
+  for (const label of ['模型', '接入', '用量', '设置', '关于']) {
     assert.ok(layout.groupText.some(text => text.includes(label)), `missing navigation group: ${label}`)
   }
   // The first group is the default, so its pages are the ones on screen.
   for (const label of ['免费模型', 'EAC 模型', '工作台']) {
     assert.ok(layout.pagesOfFirstGroup.some(text => text.includes(label)), `missing page in the first group: ${label}`)
   }
+  // The overview does not expose catalog maintenance actions.
+  assert.equal(await page.locator('.ofm_catalogactions, .ofm_modeldetails').count(), 0)
+  await page.locator('.ofm_catalogentry').click()
+  const actions = page.locator('.ofm_catalogactions button')
+  assert.deepEqual(await actions.evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-label'))), ['刷新清单', '重新探测可用性'])
+  const models = page.locator('.ofm_catalog .ofm_card')
+  assert.equal(await models.count(), 2)
+  const [first, second] = await models.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()))
+  assert.ok(first.bottom <= second.top && first.height <= 80)
+  // A completed benchmark must not resize the collapsed row or move its actions.
+  const row = models.first()
+  const geometry = () => row.evaluate(card => [
+    card.offsetWidth, card.offsetHeight, card.querySelector('summary').offsetWidth,
+    card.querySelector('.ofm_benchicon').offsetLeft,
+  ])
+  const before = await geometry()
+  await row.locator('.ofm_benchicon').click()
+  const result = row.locator('[role=status]')
+  await result.waitFor({ state: 'attached' })
+  assert.deepEqual(await geometry(), before)
+  for (let i = 0; i < 2; i++) {
+    await row.locator('summary').click()
+    await result.waitFor({ state: 'visible' })
+    assert.ok(await row.evaluate(card => card.scrollWidth <= card.clientWidth))
+    await row.locator('summary').click()
+    await result.waitFor({ state: 'hidden' })
+    assert.deepEqual(await geometry(), before)
+  }
+  await page.locator('.ofm_catalog input[type=search]').fill('BETA')
+  assert.equal(await models.count(), 1)
+  assert.equal(await models.locator('.ofm_cardname').textContent(), 'Beta')
+  await page.locator('.ofm_catalogback').click()
+  await page.locator('.ofm_catalogentry:focus').waitFor()
   // Every page is reachable: selecting a group lists exactly its pages.
   const reach = []
   for (const index of [0, 1, 2, 3, 4]) {
@@ -96,7 +136,8 @@ try {
     reach.push(await page.locator('.ofm_tabs [role=tab]').allTextContents())
   }
   const all = reach.flat().map(text => text.trim())
-  for (const label of ['免费模型', '路由', '省 Token', 'EAC 模型', 'EAC router', '聚合渠道', '工作台', 'OFM 渠道扩展', '网关设置', '推荐项目', '数据看板', '运行日志', '插件升级']) {
+  for (const label of ['免费模型', 'EAC 模型', '工作台', '账号渠道', '自定义接口', '渠道扩展', 'API 网关',
+    '用量总览', '渠道用量', '请求日志', '通用', '网络与转发', '模型切换', '省 Token', '数据与隐私', '反馈', '插件升级', '推荐项目']) {
     assert.ok(all.some(text => text.includes(label)), `unreachable navigation page: ${label}`)
   }
   assert.equal(new Set(all).size, all.length, `a page appears in two groups: ${all.join(' | ')}`)

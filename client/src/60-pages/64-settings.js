@@ -31,12 +31,15 @@
           // bench 会话自己打到 429。
           // The backend owns the 300s total budget; leave 30s for its final response.
           const result = await post('/bench', { model: model.id }, 330_000)
-          setBenches(current => ({ ...current, [model.id]: { running: false, result: t('bench.result').replace('{ttft}', result.ttftMs).replace('{tps}', result.tokensPerSecond ?? '—').replace('{reasoning}', result.reasoningTokens ?? '—') + (result.persisted === false ? ' · ' + t('bench.notSaved') : '') } }))
-          summary.reload()
+          const message = t('bench.result').replace('{ttft}', result.ttftMs).replace('{tps}', result.tokensPerSecond ?? '—').replace('{reasoning}', result.reasoningTokens ?? '—') + (result.persisted === false ? ' · ' + t('bench.notSaved') : '')
+          setBenches(current => ({ ...current, [model.id]: { running: false, result: message } }))
+          showToast({ title: model.name || model.id, body: message, holdMs: 3200 })
         } catch (error) {
-          setBenches(current => ({ ...current, [model.id]: { running: false, result: String(error?.message ?? error) } }))
-          summary.reload()
+          const message = String(error?.message ?? error)
+          setBenches(current => ({ ...current, [model.id]: { running: false, result: message } }))
+          showToast({ title: model.name || model.id, body: message, tone: 'warn', holdMs: 4500 })
         }
+        summary.reload()
       }
 
       if (summary.status === 'loading' && summary.data === undefined) return h('div', { className: 'ofm_root' }, h('p', { className: 'ofm_note' }, t('loading')))
@@ -46,21 +49,8 @@
           h('div', null, h(Button, { onClick: () => summary.reload() }, t('retry'))))
       }
       const data = summary.data
-      // 匿名免费与 Kilo 共用状态统计；清单条目不会被当成实测成功。
-      const counts = freePoolView(data).counts
       return h(Shell, {
-        t: tagged, data, counts, summary, stats, eacAuth, setEacAuth, eacLogin,
+        t: tagged, data, counts: freePoolView(data).counts, summary, stats, eacAuth, setEacAuth, eacLogin,
         busy, setBusy, apply, bench, benches, ctx: props.ctx,
       })
     }
-
-    // ── the three-page shell ──────────────────────────────────────────────────
-    // The settings section used to be one long scroll. It is now three pages
-    // behind one glass navigation bar, because the three lanes answer three
-    // different questions and mixing them pushed the model roster — the thing
-    // people actually open this page for — below the fold:
-    //   免费模型       the no-account lane (this plugin's own gateway),
-    //   EAC 模型       the desktop co-paid lane behind GitHub auth,
-    //   EAC router     the current enabled account channels and their logins.
-    // The active page lives in localStorage so a reload — or the hot reload the
-    // upgrader triggers — comes back to the page the user was reading.

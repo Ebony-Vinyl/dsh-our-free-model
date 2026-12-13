@@ -116,7 +116,9 @@
         if (method === 'model.list' && value.catalog != null) {
           record(value.catalog)
           optional(value.catalog, 'source', text); optional(value.catalog, 'snapshotDate', text)
-          optional(value.catalog, 'refreshedAt', number)
+          // Qoder sends ISO timestamps. Older providers use epoch milliseconds.
+          optional(value.catalog, 'refreshedAt', entry => number(entry) ||
+            (text(entry) && Number.isFinite(Date.parse(entry)) && new Date(entry).toISOString() === entry))
         }
       } else if (method === 'credits.claimAll' && value?.results !== undefined) {
         array(value.results, entry => {
@@ -1142,8 +1144,7 @@
         h('header', { className: 'ofm_directoryhero' },
           h('div', { className: 'ofm_pagehead' },
             h('div', { className: 'ofm_pagetitle' },
-              h('h2', null, t('chan.title')),
-              h('p', { className: 'ofm_pagesub' }, t('chan.sub'))),
+              h('h2', null, t('chan.title'))),
             h('div', { className: 'ofm_pills' },
             h(EffectBadge, { t, kind: 'live' }),
               h(Pill, { strong: true, tone: ready ? 'ok' : failed ? 'err' : 'warn' },

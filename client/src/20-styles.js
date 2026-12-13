@@ -34,7 +34,6 @@
 .ofm_pagehead{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap}
 .ofm_pagetitle{display:flex;flex-direction:column;gap:6px;min-width:0}
 .ofm_pagetitle h2{margin:0;font-size:23px;font-weight:760;letter-spacing:-.6px;line-height:1.2;background:linear-gradient(120deg,var(--dsw-alias-label-primary) 20%,color-mix(in srgb,var(--dsw-alias-label-primary) 55%,var(--dsw-alias-state-business-primary)));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
-.ofm_pagesub{margin:0;font-size:12.5px;color:var(--dsw-alias-label-secondary);max-width:70ch}
 .ofm_pagehead .ofm_pills{margin-left:auto}
 .ofm_pills{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
 .ofm_pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 78%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%);font-size:11.5px;color:var(--dsw-alias-label-secondary);white-space:nowrap;transition:border-color .16s ease,color .16s ease}
@@ -230,7 +229,6 @@
 .ofm_disclaimersec:first-of-type{border-top:0;padding-top:0}
 .ofm_disclaimersec h3{margin:0;font-size:13px;font-weight:660;color:var(--dsw-alias-label-primary)}
 .ofm_disclaimer{width:min(640px,92vw)}
-.ofm_shellfoot{display:flex;justify-content:center;padding:6px 0 2px}
 .ofm_linkbtn{appearance:none;background:none;border:0;padding:2px 6px;font:inherit;font-size:11.5px;color:var(--dsw-alias-label-tertiary);cursor:pointer;border-radius:6px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,currentColor 40%,transparent)}
 .ofm_linkbtn:hover{color:var(--dsw-alias-label-secondary)}
 .ofm_kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
@@ -315,7 +313,6 @@
 .ofm_sponsor_bannerbody{min-width:0}
 .ofm_sponsor_kicker{display:inline-flex;align-items:center;padding:2px 8px;border:1px solid rgb(0 194 232 / 55%);border-radius:999px;background:rgb(0 144 186 / 18%);color:#38d9f4;font-size:10px;font-weight:700;letter-spacing:.2px}
 .ofm_sponsor_banner h3{margin:4px 0 3px;color:#f6f8ff;font-size:clamp(17px,2vw,22px);font-weight:780;letter-spacing:-.45px;line-height:1.15}
-.ofm_sponsor_banner p{max-width:75ch;margin:0;color:rgb(220 229 246 / 82%);font-size:10.5px;line-height:1.45}
 .ofm_sponsor_cta{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:92px;padding:8px 12px;border:1px solid rgb(255 255 255 / 72%);border-radius:10px;background:linear-gradient(180deg,#f9fbff,#dfe8f7);box-shadow:0 4px 10px rgb(0 0 0 / 18%),inset 0 1px 0 #fff;color:#253651;font-size:11px;font-weight:750;text-decoration:none;white-space:nowrap;transition:transform .18s var(--ease-instrument),box-shadow .18s ease,filter .18s ease}
 .ofm_sponsor_cta:hover{transform:translateY(-2px);filter:brightness(1.04);box-shadow:0 9px 20px rgb(0 0 0 / 24%),inset 0 1px 0 #fff}
 .ofm_sponsor_cta:active{transform:translateY(0)}
@@ -1357,7 +1354,6 @@
   font-size:20px;font-weight:700;letter-spacing:-.4px;
   color:var(--ofm-ink);
 }
-.ofm_root .ofm_pagesub{font-size:12px;color:var(--ofm-ink-2);max-width:64ch}
 .ofm_root .ofm_glass{
   background:color-mix(in srgb,var(--ofm-well) 74%,transparent);
   backdrop-filter:none;-webkit-backdrop-filter:none;
@@ -1505,7 +1501,6 @@
 .ofm_root .ofm_sponsor_logo{background:var(--ofm-paper);color:var(--ofm-ink);box-shadow:none;transform:none;border-radius:var(--ofm-r-m);border:1px solid var(--ofm-hair)}
 .ofm_root .ofm_sponsor_kicker{border-color:var(--ofm-line);background:transparent;color:var(--ofm-ink-2)}
 .ofm_root .ofm_sponsor_banner h3{color:var(--ofm-ink)}
-.ofm_root .ofm_sponsor_banner p{color:var(--ofm-ink-2)}
 .ofm_root .ofm_sponsor_cta{
   background:var(--ofm-accent);border-color:var(--ofm-accent);color:#fff;
   box-shadow:0 2px 6px color-mix(in srgb,var(--ofm-accent) 34%,transparent);
@@ -1797,20 +1792,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
-   灵动胶囊导航 + ⌘K 快捷跳页（Dynamic Island Capsule）
-   平时仅占单行悬浮胶囊（~46px）：左品牌+当前页指示、中 5 大主分组、右 ⌘K 按钮；
-   鼠标悬停或点击分组时，下方居中丝滑弹射出该分组的子页签气泡条（不占文档流高度）；
-   交互动效（滑片、呼吸点、气泡弹簧展开、按钮微缩放、光晕追随）独立保留，
-   即使默认 data-ofm-effects="off" 也不被杀掉（仅跟随系统 prefers-reduced-motion）。
-   ═══════════════════════════════════════════════════════════════════════ */
-@keyframes ofm-island-pulse{
-  0%,100%{transform:scale(1);box-shadow:0 0 0 0 color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 60%,transparent)}
-  50%{transform:scale(1.18);box-shadow:0 0 0 4px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 0%,transparent)}
-}
-@keyframes ofm-tab-stagger{
-  from{opacity:0;transform:translateY(-4px) scale(.95)}
-  to{opacity:1;transform:none}
-}
+   Plugin toolbar, page switcher and quick jump. */
 @keyframes ofm-cmd-pop{
   from{opacity:0;transform:translateY(-10px) scale(.96)}
   to{opacity:1;transform:none}
@@ -1819,137 +1801,68 @@
   from{opacity:0}
   to{opacity:1}
 }
-@keyframes ofm-sheen-sweep{
-  0%{transform:translateX(-140%) skewX(-22deg)}
-  100%{transform:translateX(260%) skewX(-22deg)}
+.ofm_root.ofm_shell{
+  font-family:-apple-system,BlinkMacSystemFont,system-ui,"Segoe UI",sans-serif;
+  margin-inline:auto;
 }
-.ofm_root .ofm_nav{
-  position:sticky;top:6px;z-index:40;
-  container-type:inline-size;container-name:ofm-nav;
-  display:flex;flex-direction:column;align-items:center;gap:0;
-  width:100%;max-width:100%;margin-inline:0;
-  padding:0;border:0;border-radius:0;
-  background:transparent!important;
-  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
-  box-shadow:none!important;overflow:visible;
+.ofm_root.ofm_shell::before{content:none}
+.ofm_root.ofm_shell .ofm_nav{
+  --nav-accent:var(--dsw-alias-state-business-primary);
+  position:sticky;top:0;z-index:40;container:ofm-nav / inline-size;
+  display:flex;flex-direction:column;align-items:stretch;gap:8px;
+  width:100%;min-width:0;padding:8px 0 12px;border:0;border-radius:0;
+  background:var(--dsw-alias-bg-layer-1)!important;
+  box-shadow:0 1px var(--dsw-alias-border-l1);
 }
-.ofm_root .ofm_island{
-  position:relative;z-index:2;
-  display:inline-flex;align-items:center;gap:6px;
-  max-width:100%;min-width:0;padding:5px 7px 5px 9px;
-  border-radius:999px;overflow:hidden;
-  border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 86%,transparent);
-  background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 86%,transparent)!important;
-  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
-  box-shadow:
-    0 10px 30px -10px rgb(0 0 0 / 28%),
-    0 2px 8px -2px rgb(0 0 0 / 12%),
-    inset 0 1px 0 rgb(255 255 255 / 13%);
-  transition:border-color .24s cubic-bezier(.16,1,.3,1),box-shadow .28s cubic-bezier(.16,1,.3,1),transform .28s cubic-bezier(.34,1.56,.64,1)!important;
+.ofm_root .ofm_island,.ofm_root .ofm_navbrand,.ofm_root .ofm_navgroups,
+.ofm_root .ofm_nav .ofm_tabs,.ofm_root .ofm_nav button{
+  display:flex;align-items:center;min-width:0;
 }
-/* 指针追随柔光 */
-.ofm_root .ofm_island::before{
-  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
-  background:radial-gradient(160px circle at var(--ofm-mx,50%) var(--ofm-my,50%),color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,transparent),transparent 70%);
-  opacity:0;
-  transition:opacity .28s ease!important;
+.ofm_root .ofm_island{justify-content:space-between;gap:12px}
+.ofm_root .ofm_navbrand{flex:none;gap:9px;font-size:16px;letter-spacing:-.35px}
+.ofm_root .ofm_navmark{width:32px;height:32px;border-radius:9px;box-shadow:none}
+.ofm_root .ofm_navhere{white-space:nowrap}
+.ofm_root .ofm_nav .ofm_navgroups,.ofm_root .ofm_nav .ofm_tabs{
+  position:relative;flex-wrap:nowrap;gap:2px;overflow-x:auto;
+  scrollbar-width:none;max-width:100%;touch-action:auto;
 }
-.ofm_root .ofm_island:hover::before,
-.ofm_root .ofm_nav[data-dock="open"] .ofm_island::before{opacity:1}
-/* 胶囊顶部流光扫影 */
-.ofm_root .ofm_island::after{
-  content:"";position:absolute;top:0;bottom:0;left:0;width:36%;pointer-events:none;
-  background:linear-gradient(90deg,transparent,rgb(255 255 255 / 8%),transparent);
-  transform:translateX(-140%) skewX(-22deg);
+.ofm_root .ofm_navgroups::-webkit-scrollbar,.ofm_root .ofm_nav .ofm_tabs::-webkit-scrollbar{display:none}
+.ofm_root .ofm_nav button{
+  position:relative;z-index:1;justify-content:center;gap:6px;flex:none;
+  min-width:44px;height:44px;padding:0 13px;white-space:nowrap;cursor:pointer;
+  border:0;border-radius:10px;background:transparent;color:var(--dsw-alias-label-secondary);
+  font:inherit;font-size:14px;font-weight:500;
 }
-.ofm_root .ofm_nav[data-dock="open"] .ofm_island::after{
-  animation:ofm-sheen-sweep .75s cubic-bezier(.16,1,.3,1) 1!important;
+.ofm_root .ofm_nav button svg{width:18px;height:18px;flex:none}
+.ofm_root .ofm_nav button:hover{color:var(--dsw-alias-label-primary);background:color-mix(in srgb,currentColor 6%,transparent)}
+.ofm_root .ofm_nav button:active{background:color-mix(in srgb,currentColor 12%,transparent)}
+.ofm_root .ofm_nav button:focus-visible{outline:2px solid var(--nav-accent);outline-offset:-3px}
+.ofm_root .ofm_nav button[aria-selected="true"]{color:var(--dsw-alias-label-primary);font-weight:650}
+.ofm_root .ofm_nav button[aria-selected="true"] svg{color:var(--nav-accent)}
+.ofm_root .ofm_nav .ofm_tab[aria-selected="true"]::after{content:none}
+.ofm_root .ofm_nav .ofm_tabglider,.ofm_root .ofm_groupglider{
+  position:absolute;left:0;top:0;pointer-events:none;border-radius:12px;
+  transition:transform .2s ease-out,width .2s ease-out;
 }
-.ofm_root .ofm_nav[data-dock="open"] .ofm_island,
-.ofm_root .ofm_island:hover{
-  border-color:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 44%,var(--dsw-alias-border-l2));
-  box-shadow:
-    0 14px 38px -10px rgb(0 0 0 / 34%),
-    0 0 0 1px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 16%,transparent),
-    inset 0 1px 0 rgb(255 255 255 / 16%);
+.ofm_root .ofm_groupglider{background:color-mix(in srgb,var(--nav-accent) 12%,transparent)}
+.ofm_root .ofm_navdock{display:flex;justify-content:center;min-width:0}
+.ofm_root .ofm_nav .ofm_tabs{
+  padding:0;border:0;border-radius:12px;background:var(--dsw-alias-bg-layer-3);
+  box-shadow:none;width:fit-content;
 }
-.ofm_root .ofm_navbrand{
-  position:relative;z-index:1;
-  display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;min-width:0;
-  padding:3px 9px 3px 3px;border:0;border-radius:999px;background:transparent;
-  color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;font-weight:660;
-  cursor:pointer;white-space:nowrap;
-  transition:background .18s ease,transform .18s cubic-bezier(.34,1.56,.64,1)!important;
+.ofm_root .ofm_nav .ofm_tab{padding:0 18px;font-size:13px}
+.ofm_root .ofm_nav .ofm_tabglider{
+  background:var(--dsw-alias-bg-layer-1);border:3px solid var(--dsw-alias-bg-layer-3);
+  box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1);
 }
-.ofm_root .ofm_navbrand:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent)}
-.ofm_root .ofm_navbrand:active{transform:scale(.96)!important}
-.ofm_root .ofm_navmark{
-  width:24px;height:24px;border-radius:999px;flex:none;
-  transition:transform .32s cubic-bezier(.34,1.56,.64,1)!important;
+.ofm_root .ofm_nav .ofm_tabnum{
+  padding:1px 6px;margin:0;border-radius:9px;font-size:11px;
+  color:var(--dsw-alias-label-secondary);background:color-mix(in srgb,currentColor 9%,transparent);
 }
-.ofm_root .ofm_navbrand:hover .ofm_navmark{transform:rotate(-8deg) scale(1.08)!important}
-.ofm_root .ofm_navhere{
-  display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:132px;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-  font-size:12px;font-weight:620;color:var(--dsw-alias-label-primary);
+.ofm_root .ofm_nav .ofm_cmdbtn{padding:0 10px;background:var(--dsw-alias-bg-layer-2)}
+@media(forced-colors:active){
+  .ofm_root .ofm_nav button[aria-selected="true"]{border:2px solid Highlight}
 }
-.ofm_root .ofm_navdot{
-  width:6px;height:6px;border-radius:999px;flex:none;
-  background:var(--ofm-accent,var(--dsw-alias-state-business-primary));
-  animation:ofm-island-pulse 2.4s ease-in-out infinite!important;
-}
-.ofm_root .ofm_navsep{
-  position:relative;z-index:1;width:1px;height:16px;flex:none;
-  background:color-mix(in srgb,var(--dsw-alias-border-l2) 78%,transparent);
-}
-.ofm_root .ofm_navgroups{
-  position:relative;z-index:1;display:flex;flex-wrap:nowrap;align-items:center;gap:2px;
-  padding:2px;max-width:100%;min-width:0;overflow-x:auto;scrollbar-width:none;
-  border:0;border-radius:999px;background:transparent;box-shadow:none;
-}
-.ofm_root .ofm_navgroups::-webkit-scrollbar{display:none}
-.ofm_root .ofm_navgroup{
-  position:relative;z-index:1;flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;
-  font:inherit;font-size:12px;font-weight:600;
-  padding:6px 12px;border-radius:999px;border:0;background:transparent;
-  color:var(--dsw-alias-label-secondary);cursor:pointer;white-space:nowrap;
-  transition:color .2s ease,transform .16s cubic-bezier(.34,1.56,.64,1)!important;
-}
-.ofm_root .ofm_navgroup:hover{color:var(--dsw-alias-label-primary)}
-.ofm_root .ofm_navgroup:active{transform:scale(.95)!important}
-.ofm_root .ofm_navgroup[data-on="true"]{color:var(--dsw-alias-label-primary)}
-.ofm_root .ofm_navgroup[data-current="true"]::before{
-  content:"";width:4px;height:4px;border-radius:999px;
-  background:var(--ofm-accent,var(--dsw-alias-state-business-primary));
-  box-shadow:0 0 6px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 80%,transparent);
-}
-.ofm_root .ofm_groupglider{
-  position:absolute;top:0;left:0;border-radius:999px;box-sizing:border-box;
-  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,var(--dsw-alias-bg-layer-3));
-  border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 40%,transparent);
-  box-shadow:0 2px 12px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,rgb(0 0 0 / 18%)),inset 0 1px 0 rgb(255 255 255 / 16%);
-  transition:transform .36s cubic-bezier(.34,1.42,.56,1),width .34s cubic-bezier(.34,1.42,.56,1),height .34s cubic-bezier(.34,1.42,.56,1)!important;
-  pointer-events:none;
-}
-.ofm_root .ofm_cmdbtn{
-  position:relative;z-index:1;
-  display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;
-  height:30px;padding:0 10px;border-radius:999px;
-  border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 72%,transparent);
-  background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 66%,transparent);
-  color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;font-weight:600;
-  cursor:pointer;white-space:nowrap;
-  transition:color .2s ease,border-color .2s ease,background .2s ease,transform .18s cubic-bezier(.34,1.56,.64,1)!important;
-}
-.ofm_root .ofm_cmdbtn:hover{
-  color:var(--dsw-alias-label-primary);
-  border-color:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 52%,var(--dsw-alias-border-l2));
-  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 12%,var(--dsw-alias-bg-layer-2));
-  transform:translateY(-1px)!important;
-}
-.ofm_root .ofm_cmdbtn:active{transform:scale(.94)!important}
-.ofm_root .ofm_cmdbtn svg{width:13px;height:13px;flex:none;opacity:.85;transition:transform .24s cubic-bezier(.34,1.56,.64,1)!important}
-.ofm_root .ofm_cmdbtn:hover svg{transform:scale(1.12) rotate(-8deg)!important}
 .ofm_root .ofm_cmdkbd{
   font-family:ui-monospace,'Cascadia Mono',Consolas,SFMono-Regular,Menlo,monospace;
   font-size:10.5px;font-weight:650;
@@ -1957,75 +1870,150 @@
   background:color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent);
   color:var(--dsw-alias-label-secondary);letter-spacing:.15px;
 }
-/* 悬停/点击时从胶囊正下方居中弹簧展开的子页签气泡条
-   关键：不用 translateX(-50%) 居中（避免与 hover transform:none 冲突导致右跳）；
-   用全宽 flex 居中定位 + 内部气泡做 scale/translateY 弹簧动效！ */
-.ofm_root .ofm_navdock{
-  position:absolute;top:100%;left:0;right:0;z-index:1;
-  display:flex;justify-content:center;
-  padding-top:10px;
-  pointer-events:none;
+/* The catalog is a drill-down view. Keep the per-model controls in reach
+   while specifications and performance charts are collapsed. */
+.ofm_shell .ofm_catalogentry,.ofm_shell .ofm_catalogback{
+  display:flex;align-items:center;gap:9px;min-height:44px;padding:0 14px;font:inherit;font-weight:600;
+  color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-bg-layer-1);
+  border:1px solid var(--dsw-alias-border-l1);border-radius:12px;cursor:pointer;
 }
-.ofm_root .ofm_nav .ofm_tabs{
-  position:relative;display:inline-flex;flex-wrap:nowrap;justify-content:flex-start;align-items:center;
-  gap:2px;width:fit-content;max-width:100%;min-width:0;padding:4px;
-  border-radius:999px;
-  border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 26%,var(--dsw-alias-border-l2));
-  background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 92%,transparent)!important;
-  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
-  box-shadow:
-    0 18px 42px -10px rgb(0 0 0 / 38%),
-    0 4px 14px -4px rgb(0 0 0 / 18%),
-    inset 0 1px 0 rgb(255 255 255 / 14%);
-  overflow-x:auto;scrollbar-width:none;
-  transform:translateY(-10px) scale(.94);
-  transform-origin:top center;
-  opacity:0;pointer-events:none;
-  transition:opacity .2s cubic-bezier(.16,1,.3,1),transform .34s cubic-bezier(.34,1.45,.64,1)!important;
+.ofm_shell .ofm_catalogentry svg:last-child{margin-left:auto}
+.ofm_shell .ofm_catalogentry:hover,.ofm_shell .ofm_catalogback:hover{border-color:currentColor}
+.ofm_shell .ofm_catalog{container:catalog / inline-size;gap:12px}
+.ofm_shell .ofm_catalogbar,.ofm_shell .ofm_catalogactions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ofm_shell .ofm_catalogbar h2{margin:0;font-size:20px;line-height:1.25}
+.ofm_shell .ofm_catalogactions{margin-left:auto;gap:4px}
+.ofm_shell .ofm_catalogactions .ofm_btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 10px}
+.ofm_shell .ofm_catalogback{justify-content:center;padding:0;background:transparent;border:none}
+.ofm_shell .ofm_catalogbar>.ofm_input{flex:1 1 170px;max-width:400px;min-height:40px;margin-left:auto;font-size:14px;background:var(--dsw-alias-bg-layer-2)}
+.ofm_root .ofm_bulk>summary{cursor:pointer;font-weight:600;padding:10px 0;color:var(--dsw-alias-state-business-primary)}
+.ofm_root .ofm_bulk>.ofm_sec{padding:12px;background:var(--dsw-alias-bg-layer-2);border-radius:12px}
+.ofm_shell .ofm_catalog .ofm_grid{grid-template-columns:minmax(0,1fr);gap:6px}
+.ofm_shell .ofm_catalog .ofm_card{
+  height:auto;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:start;
+  gap:4px 14px;padding:6px 14px;border-radius:12px;box-shadow:none!important;transform:none;
+  background:var(--dsw-alias-bg-layer-2);
 }
-.ofm_root .ofm_nav[data-dock="open"] .ofm_navdock{
-  pointer-events:auto;
+.ofm_shell .ofm_catalog .ofm_grid>.ofm_card>.ofm_row,.ofm_shell .ofm_catalog .ofm_grid>.ofm_card>.ofm_sec{
+  margin:0;padding:0;min-height:44px;justify-content:center;max-width:200px;overflow-wrap:anywhere;
 }
-.ofm_root .ofm_nav[data-dock="open"] .ofm_tabs{
-  transform:translateY(0) scale(1)!important;
-  opacity:1;pointer-events:auto;
+.ofm_shell .ofm_catalog .ofm_card>.ofm_row .ofm_btn{min-height:36px}
+.ofm_shell .ofm_modeldetails{min-width:0}
+.ofm_shell .ofm_modeldetails>summary{
+  display:grid;grid-template-columns:14px minmax(0,1fr) auto;align-items:center;
+  min-height:44px;gap:2px 10px;list-style:none;cursor:pointer;
 }
-.ofm_root .ofm_nav .ofm_tabs::-webkit-scrollbar{display:none}
-.ofm_root .ofm_nav .ofm_tab{
-  flex:0 0 auto;padding:6px 13px;border-radius:999px;
-  font-size:12px;font-weight:560;
-  color:var(--dsw-alias-label-secondary);
-  transition:color .18s ease,background .18s ease,transform .16s cubic-bezier(.34,1.56,.64,1)!important;
+.ofm_shell .ofm_modeldetails>summary::-webkit-details-marker{display:none}
+.ofm_shell .ofm_modeldetails>summary::before{
+  content:"";width:7px;height:7px;border:solid var(--dsw-alias-label-secondary);border-width:0 1.5px 1.5px 0;
+  transform:rotate(-45deg);grid-row:1/3;
 }
-.ofm_root .ofm_nav[data-dock="open"] .ofm_tab{
-  animation:ofm-tab-stagger .26s cubic-bezier(.16,1,.3,1) backwards!important;
-  animation-delay:calc(var(--ti,0) * 28ms)!important;
+.ofm_shell .ofm_modeldetails[open]>summary::before{transform:rotate(45deg)}
+.ofm_shell .ofm_modeldetails .ofm_cardname{grid-column:2;grid-row:1;overflow-wrap:anywhere}
+.ofm_shell .ofm_modeldetails .ofm_id{grid-column:2;grid-row:2;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.ofm_shell .ofm_modeldetails .ofm_cardhead{grid-column:3;grid-row:1/3;justify-content:flex-end}
+.ofm_shell .ofm_modeldetails>.ofm_sec{margin-top:8px;padding-block:10px;border-top:1px solid var(--dsw-alias-border-l1)}
+.ofm_shell .ofm_modeldetails p{margin:0}
+.ofm_shell .ofm_modeldetails>.ofm_sec{min-width:0;overflow-wrap:anywhere}
+.ofm_shell .ofm_modeldetails>.ofm_sec>[role="status"]{color:var(--dsw-alias-label-primary);font-size:13px;white-space:normal}
+@container catalog (max-width:720px){
+  .ofm_shell .ofm_catalogbar>.ofm_input{order:1;flex-basis:100%;max-width:none}
+  /* Reserve the two action targets even when details span the full row. */
+  .ofm_shell .ofm_catalog .ofm_card{
+    --action-gap:8px;grid-template-columns:minmax(0,1fr) 44px 44px;gap:2px var(--action-gap);padding:6px 10px;
+  }
+  .ofm_shell .ofm_modeldetails{grid-column:1/-1;grid-row:1}
+  .ofm_shell .ofm_modeldetails>summary{margin-inline-end:calc(88px + 2 * var(--action-gap))}
+  .ofm_shell .ofm_catalog .ofm_card>.ofm_sec{grid-column:2;grid-row:1}
+  .ofm_shell .ofm_catalog .ofm_card>.ofm_row{grid-column:3;grid-row:1}
+  .ofm_shell .ofm_catalog .ofm_switch{min-height:44px;justify-content:center}
+  .ofm_shell .ofm_catalog .ofm_switch span{display:none}
+  .ofm_shell .ofm_modeldetails .ofm_cardhead{max-width:120px}
+  .ofm_shell .ofm_catalog .ofm_grid>.ofm_card>.ofm_sec:has(.ofm_note){
+    grid-column:1/-1;grid-row:auto;max-width:none;justify-content:flex-start;
+  }
 }
-.ofm_root .ofm_nav .ofm_tab:hover{
-  color:var(--dsw-alias-label-primary);
-  background:color-mix(in srgb,var(--dsw-alias-label-primary) 6%,transparent);
+@container catalog (max-width:460px){
+  .ofm_shell .ofm_catalogactions .ofm_btn span{display:none}
+  .ofm_shell .ofm_catalogactions .ofm_btn{padding:0;min-height:44px}
+  .ofm_shell .ofm_catalog .ofm_card{--action-gap:3px}
+  .ofm_shell .ofm_modeldetails>summary{gap:3px 6px}
+  .ofm_shell .ofm_modeldetails .ofm_cardhead{grid-column:2;grid-row:2;justify-content:flex-start;max-width:none}
+  .ofm_shell .ofm_modeldetails .ofm_badge{margin-left:0;white-space:normal}
+  .ofm_shell .ofm_modeldetails .ofm_id{grid-row:3}
+  .ofm_shell .ofm_modeldetails:not([open]) .ofm_id{display:none}
 }
-.ofm_root .ofm_nav .ofm_tab:active{transform:scale(.95)!important}
-.ofm_root .ofm_nav .ofm_tab[data-on="true"]{color:var(--dsw-alias-label-primary);font-weight:650;background:transparent}
-.ofm_root .ofm_nav .ofm_tab[aria-selected="true"]::after{content:none}
-.ofm_root .ofm_nav .ofm_tab .ofm_tabnum{
-  margin-left:5px;font-size:10.5px;font-weight:620;
-  padding:1px 6px;border-radius:999px;
-  background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent);
-  color:var(--dsw-alias-label-tertiary);
-  transition:background .2s ease,color .2s ease!important;
+
+/* Compact actions retain a full pointer target. */
+.ofm_shell .ofm_abouthead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ofm_shell .ofm_abouthead .ofm_starbtn{font-size:12px;line-height:18px;padding:5px 10px;gap:5px}
+.ofm_shell .ofm_abouthead .ofm_starbtn svg{width:13px;height:13px}
+.ofm_root .ofm_card .ofm_btn.ofm_benchicon{
+  display:inline-grid;place-items:center;width:44px;height:44px;min-width:44px;flex:none;
+  padding:0;border:0;background:transparent;box-shadow:none!important;color:var(--dsw-alias-state-business-primary)
 }
-.ofm_root .ofm_nav .ofm_tab[data-on="true"] .ofm_tabnum{
-  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,transparent);
-  color:var(--dsw-alias-label-primary);
+.ofm_root .ofm_card .ofm_btn.ofm_benchicon:hover{background:var(--ofm-accent-soft)}
+.ofm_root .ofm_benchicon[aria-busy="true"]::after{content:none}
+.ofm_root .ofm_benchicon[aria-busy="true"] svg{color:var(--dsw-alias-label-secondary)}
+
+/* Free pool overview */
+.ofm_shell .ofm_poolsummary{
+  container:ofm-pool / inline-size;border-radius:18px;box-shadow:none;
+  padding:clamp(16px,2.2vw,26px);gap:18px;
 }
-.ofm_root .ofm_nav .ofm_tabglider{
-  position:absolute;top:0;left:0;border-radius:999px;box-sizing:border-box;
-  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 18%,var(--dsw-alias-bg-layer-3));
-  border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 36%,transparent);
-  box-shadow:0 2px 10px rgb(0 0 0 / 16%),inset 0 1px 0 rgb(255 255 255 / 14%);
-  transition:transform .34s cubic-bezier(.34,1.42,.56,1),width .32s cubic-bezier(.34,1.42,.56,1),height .32s cubic-bezier(.34,1.42,.56,1),opacity .18s ease!important;
-  pointer-events:none;
+.ofm_shell .ofm_poolsummary::before{content:none}
+.ofm_shell .ofm_poolsummary .ofm_tankside{min-width:min(100%,320px);gap:14px}
+.ofm_shell .ofm_poolsummary .ofm_pooltop{justify-content:space-between}
+.ofm_shell .ofm_poolempty{font-size:15px;font-weight:600}
+.ofm_shell .ofm_poolsummary .ofm_poolstats .ofm_stat{
+  background:var(--dsw-alias-bg-layer-1);box-shadow:none;padding:12px;
+}
+.ofm_shell .ofm_poolsummary .ofm_stat b{font-size:21px;font-variant-numeric:tabular-nums}
+.ofm_shell .ofm_poolsummary .ofm_poolstats .ofm_stat span,.ofm_shell .ofm_poolsummary .ofm_note{
+  white-space:normal;display:block;
+  color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.5;overflow-wrap:anywhere;
+}
+.ofm_shell .ofm_poolsummary .ofm_btn{min-height:44px;font-size:14px;padding-inline:16px;border-radius:11px}
+.ofm_shell .ofm_poolsummary .ofm_poolmeta{font-size:13px;color:var(--dsw-alias-label-secondary)}
+.ofm_shell .ofm_poolsummary .ofm_stat{align-items:center;text-align:center}
+.ofm_shell .ofm_poolsummary .ofm_tankrow{align-items:stretch}
+.ofm_shell .ofm_poolsummary .ofm_tank.xl{height:auto;min-height:148px}
+.ofm_shell .ofm_page>.ofm_sec>.ofm_sechead{padding:0;border:0}
+.ofm_shell .ofm_page>.ofm_sec>.ofm_sechead .ofm_sec_title{font-size:17px;line-height:1.35}
+.ofm_shell .ofm_page>.ofm_hero:not(.ofm_poolsummary){
+  padding:4px 0;border:0;box-shadow:none!important;background:transparent!important;overflow:visible;
+}
+.ofm_shell .ofm_page>.ofm_hero:not(.ofm_poolsummary)::before{content:none}
+.ofm_shell .ofm_page>.ofm_hero .ofm_pagehead{flex-direction:row;align-items:center;gap:10px}
+.ofm_shell .ofm_page>.ofm_hero .ofm_pagetitle{margin-inline-end:auto}
+.ofm_shell .ofm_page>.ofm_hero .ofm_pagehead>:is(.ofm_switch,.ofm_btn){align-self:center}
+.ofm_shell .ofm_page>.ofm_hero .ofm_pagehead>.ofm_seg{max-width:100%;overflow-x:auto}
+.ofm_shell .ofm_poolsummary .ofm_poolbadge{white-space:normal;overflow-wrap:anywhere}
+.ofm_shell .ofm_poolsummary .ofm_pooltop{gap:6px}
+@container ofm-pool (max-width:310px){
+  .ofm_shell .ofm_poolsummary .ofm_poolbadge{padding-inline:8px;gap:5px}
+}
+.ofm_shell .ofm_page>.ofm_hero .ofm_pagetitle h2{font-size:22px;font-weight:700;letter-spacing:-.4px;line-height:1.25}
+.ofm_shell .ofm_sponsor_banner{
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:8px 12px;
+  box-shadow:none;background:var(--dsw-alias-bg-layer-1);
+}
+.ofm_shell .ofm_sponsor_logo{width:36px;height:36px;border-radius:10px}
+.ofm_shell .ofm_sponsor_logo img{width:100%;height:100%}
+.ofm_shell .ofm_sponsor_bannerbody{display:flex;align-items:center;flex-wrap:wrap;flex:1 1 110px;gap:3px 8px}
+.ofm_shell .ofm_sponsor_banner h3{margin:0;font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+.ofm_shell .ofm_sponsor_cta{width:auto;min-width:44px;min-height:44px;padding:6px 10px;font-size:13px;box-shadow:none}
+.ofm_shell .ofm_privacy{width:100%;max-width:680px;margin-inline:auto;gap:0;padding:8px 0}
+.ofm_shell .ofm_privacy h2{font-size:24px;line-height:1.3;margin:0 0 6px}
+.ofm_shell .ofm_privacy section{padding-block:18px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.ofm_shell .ofm_privacy h3{margin:0 0 6px;font-size:16px}
+.ofm_shell .ofm_privacy p{margin:0;font-size:15px;line-height:1.6;overflow-wrap:anywhere}
+.ofm_shell .ofm_privacy .ofm_linkbtn{font-size:14px;color:var(--dsw-alias-state-business-primary);align-self:flex-start;min-height:44px;margin-top:8px}
+@container ofm-pool (max-width:620px){
+  .ofm_shell .ofm_poolsummary .ofm_tank.xl{width:100%;max-width:none;min-height:0;height:94px}
+  .ofm_shell .ofm_poolsummary .ofm_poolstats .ofm_stat{padding-block:8px;padding-inline:clamp(1px,10cqi - 29px,4px);align-items:center}
+  .ofm_shell .ofm_poolsummary .ofm_poolstats .ofm_stat span{font-size:11px;text-align:center}
+  .ofm_shell .ofm_poolsummary .ofm_btn{flex:1 1 auto;white-space:normal;padding-inline:10px}
 }
 /* ⌘K 命令面板（全站 14 页毛玻璃快捷跳页） */
 .ofm_root .ofm_cmdscrim{
@@ -2102,34 +2090,21 @@
   border-top:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 75%,transparent);
   background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 45%,transparent);
 }
-/* 窄窗/容器自适应：按导航容器真实宽度收敛（兼容 Windows 125%/150% DPI 缩放及侧栏窄窗） */
-@container ofm-nav (max-width:640px){
-  .ofm_root .ofm_navhere,.ofm_root .ofm_navsep{display:none}
-  .ofm_root .ofm_navbrand{padding:3px}
-  .ofm_root .ofm_island{gap:4px;padding:4px 6px}
-  .ofm_root .ofm_navgroup{padding:5px 10px}
-  .ofm_root .ofm_cmdbtn{padding:0 8px}
+@container ofm-nav (max-width:860px){
+  .ofm_root .ofm_navhere,.ofm_root .ofm_cmdbtn .ofm_cmdkbd{display:none}
+  .ofm_root .ofm_island{gap:6px}
+  .ofm_root .ofm_nav button{padding:0 10px}
 }
-@container ofm-nav (max-width:460px){
-  .ofm_root .ofm_navgroup{padding:5px 8px;font-size:11.5px}
-  .ofm_root .ofm_nav .ofm_tab{padding:5px 10px;font-size:11.5px}
-  .ofm_root .ofm_cmdkbd{display:none}
+@container ofm-nav (max-width:570px){
+  .ofm_root .ofm_nav .ofm_navgroup svg,.ofm_root .ofm_navbrand{display:none}
+  .ofm_root .ofm_navgroups,.ofm_root .ofm_nav .ofm_tabs{flex:1}
+  .ofm_root .ofm_nav :is(.ofm_navgroup,.ofm_tab){flex:1 0 auto;font-size:13px;padding:0 7px}
 }
-@media (max-width:680px){
-  .ofm_root .ofm_navhere,.ofm_root .ofm_navsep{display:none}
-  .ofm_root .ofm_navbrand{padding:3px}
-  .ofm_root .ofm_island{gap:4px;padding:4px 6px}
-  .ofm_root .ofm_cmdbtn{padding:0 8px}
-}
-@media (max-width:440px){
-  .ofm_root .ofm_navgroup{padding:5px 8px;font-size:11.5px}
-  .ofm_root .ofm_nav .ofm_tab{padding:5px 10px;font-size:11.5px}
-  .ofm_root .ofm_cmdkbd{display:none}
+@container ofm-nav (max-width:360px){
+  .ofm_root .ofm_nav .ofm_tabnum{position:absolute;clip-path:inset(50%);width:1px;height:1px;padding:0}
 }
 /* Windows 关闭透明效果或无 backdrop-filter 支持时提高不透明度，保证清晰可读 */
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  .ofm_root .ofm_island,
-  .ofm_root .ofm_nav .ofm_tabs,
   .ofm_root .ofm_cmdbox{
     background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 97%,transparent)!important;
   }
@@ -2142,7 +2117,7 @@
 }
 
 /* Shared rules include portals mounted outside the settings root. */
-.ofm_root :is(.ofm_panel,.ofm_hero,.ofm_glass,.ofm_island,.ofm_nav .ofm_tabs),
+.ofm_root :is(.ofm_panel,.ofm_hero,.ofm_glass),
 .ofm_ann,.ofm_modal,.ofm_toast,.ofm_root .ofm_cmdbox{
   background:var(--dsw-alias-bg-layer-2,#202124)!important;
   backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
@@ -2156,7 +2131,7 @@
 .ofm_annbody,.ofm_modalbody,.ofm_cmdlist,.ofm_toastbody{min-height:0;overscroll-behavior:contain}
 .ofm_ann,.ofm_modal,.ofm_engineoverlay{overscroll-behavior:contain}
 @supports not (backdrop-filter:blur(1px)){
-  .ofm_glass,.ofm_ann,.ofm_modal,.ofm_toast,.ofm_root :is(.ofm_island,.ofm_nav .ofm_tabs,.ofm_cmdbox){
+  .ofm_glass,.ofm_ann,.ofm_modal,.ofm_toast,.ofm_root :is(.ofm_cmdbox){
     background:var(--dsw-alias-bg-layer-2,#202124)!important;
   }
 }
@@ -2164,8 +2139,6 @@
 .ofm_scrim .ofm_btn,.ofm_scrim .ofm_linkbtn,.ofm_root .ofm_btn{
   min-width:44px;box-sizing:border-box;touch-action:manipulation;
 }
-.ofm_root .ofm_nav .ofm_tab::before{content:"";position:absolute;inset:-6px -2px}
-.ofm_root .ofm_nav .ofm_navgroup::after{content:"";position:absolute;inset:-7px -4px}
 .ofm_root .ofm_cmdbtn,.ofm_root .ofm_engineicon{height:44px}
 .ofm_root :is(.ofm_tabs,.ofm_navgroups,.ofm_workspacetabs){
   scroll-snap-type:x proximity;scroll-padding-inline:4px;overscroll-behavior-x:contain;touch-action:pan-y pinch-zoom;
@@ -2194,7 +2167,7 @@ html[data-ofm-visible="false"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::before,
 html[data-ofm-visible="false"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::after{
   animation-play-state:paused!important;
 }
-html[data-ofm-visible="false"] .ofm_root :is(.ofm_dot.ok,.ofm_navdot){animation-play-state:paused!important}
+html[data-ofm-visible="false"] .ofm_root :is(.ofm_dot.ok){animation-play-state:paused!important}
 html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts),
 html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *,
 html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::before,
@@ -2202,11 +2175,11 @@ html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::after{
   animation:none!important;transition:none!important;will-change:auto!important;
 }
 html[data-ofm-quality="low"] .ofm_root :is(.ofm_bubble,.ofm_fish,.ofm_tankrays,.ofm_recoglow,.ofm_recostarring){display:none!important}
-html[data-ofm-quality="low"] .ofm_root :is(.ofm_dot.ok,.ofm_navdot),
-html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] .ofm_tab{animation:none!important}
-html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *,
-html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *::before,
-html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *::after,
+html[data-ofm-quality="low"] .ofm_root :is(.ofm_dot.ok),
+html[data-ofm-quality="low"] .ofm_root .ofm_nav .ofm_tab{animation:none!important}
+html[data-ofm-quality="low"] .ofm_root .ofm_nav *,
+html[data-ofm-quality="low"] .ofm_root .ofm_nav *::before,
+html[data-ofm-quality="low"] .ofm_root .ofm_nav *::after,
 html[data-ofm-quality="low"] .ofm_root .ofm_cmdscrim,
 html[data-ofm-quality="low"] .ofm_root .ofm_cmdscrim *{animation:none!important;transition:none!important}
 html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
@@ -2216,8 +2189,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
   .ofm_toasts,.ofm_toasts *,.ofm_toasts *::before,.ofm_toasts *::after{
     animation:none!important;transition:none!important;scroll-behavior:auto!important;will-change:auto!important;
   }
-  .ofm_root .ofm_dot.ok,.ofm_root .ofm_navdot,.ofm_root .ofm_nav[data-dock] .ofm_tab{animation:none!important}
-  .ofm_root .ofm_nav[data-dock] *,.ofm_root .ofm_nav[data-dock] *::before,.ofm_root .ofm_nav[data-dock] *::after,
+  .ofm_root .ofm_dot.ok,.ofm_root .ofm_nav .ofm_tab{animation:none!important}
+  .ofm_root .ofm_nav *,.ofm_root .ofm_nav *::before,.ofm_root .ofm_nav *::after,
   .ofm_root .ofm_cmdscrim,.ofm_root .ofm_cmdscrim *{animation:none!important;transition:none!important}
   .ofm_root :is(.ofm_bubble,.ofm_fish,.ofm_tankrays,.ofm_recoglow,.ofm_recostarring){display:none!important}
 }

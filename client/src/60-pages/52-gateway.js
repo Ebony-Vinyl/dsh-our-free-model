@@ -46,10 +46,10 @@
       const apiKeyValue = apiKeyInfo?.value ?? ''
       const models = status?.models ?? []
       return h('div', { className: 'ofm_page' },
-        h(PageHero, { title: t('gw.title'), sub: t('gw.sub') },
+        h(PageHero, { title: t('gw.title') },
           h(Button, { onClick: () => { void loadGateway(); void loadRelay() } }, t('dash.refresh'))),
         notice !== '' ? h('div', { className: 'ofm_callout ofm_error' }, h('div', null, notice)) : null,
-        h(Section, { title: t('gw.gatewayTitle'), hint: t('gw.gatewayHint') },
+        h(Section, { title: t('gw.gatewayTitle') },
           status === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 96 } })
             : h('div', { className: 'ofm_panel' },
               h('div', { className: 'ofm_row' },
@@ -71,7 +71,7 @@
               h('div', { className: 'ofm_row' },
                 h('span', { className: 'ofm_note' }, `${t('gw.models')} ${models.length}`),
                 h('span', { className: 'ofm_note' }, t('gw.portNote'))))),
-        h(Section, { title: t('gw.relayTitle'), hint: t('gw.relayHint') },
+        h(Section, { title: t('gw.relayTitle') },
           /* `loadRelay` records a failed read as `null`, not `undefined` — an
              older host without /chan-gateway used to crash the whole page on
              `relay.relay`. Null means "the host does not expose it", which is a
@@ -115,7 +115,7 @@
                 }, t('gw.rotate'))),
               h('p', { className: 'ofm_note' }, t('gw.relayNote')),
               h('p', { className: 'ofm_note' }, t('gw.freeLaneNote')))),
-        h(Section, { title: t('gw.clientsTitle'), hint: t('gw.clientsHint') },
+        h(Section, { title: t('gw.clientsTitle') },
           clients.status === 'loading' ? h('div', { className: 'ofm_skel', style: { minHeight: 96 } })
             : clients.status === 'error'
               ? h(PanelError, { t, title: t('gw.clientsTitle'), message: clients.error, onRetry: clients.reload })

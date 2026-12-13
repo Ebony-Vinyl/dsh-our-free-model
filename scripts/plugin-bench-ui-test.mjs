@@ -157,37 +157,23 @@ await check('a failed benchmark releases its busy state, keeps the error and ref
 })
 
 const shellProps = app => ({ t: app.t, data: { catalog: [], settings: {} }, counts: {}, summary: {}, stats: {} })
-/* The visual-effects switch lives in the plugin-settings panel now, not in the
-   nav. The render stub does not expand child components, so the shell tree only
-   carries `effects`/`toggleEffects` as props on the selected page; the switch
-   itself is asserted separately by rendering Preferences. */
+// Exercise the real Settings → General path, including when storage is blocked.
+const preferences = (tree, app) => flatten(tree).find(node => node?.type === app.api.Preferences)
 const effectsSwitch = (tree, app) => {
-  const node = flatten(tree).find(entry => entry?.props?.label === app.t('effects.enabled'))
-  if (node !== undefined) return node
-  const page = tree.children.find(child => child?.props?.className === 'ofm_workspace')?.children?.[0]
-  const toggle = page?.props?.toggleEffects
-  return toggle === undefined ? undefined : { props: { onChange: toggle } }
-}
-const prefsSwitch = (app, effects, toggleEffects) => {
-  const prefs = app.draw(app.api.Preferences, { summary: { settings: {} }, t: app.t, onApply() {}, busy: false, effects, toggleEffects })
+  const page = preferences(tree, app)
+  assert.ok(page, 'general settings must expose Preferences')
+  const prefs = boot().draw(app.api.Preferences, page.props)
   return flatten(prefs).find(node => node?.props?.label === app.t('effects.enabled'))
 }
-// The workspace panel is addressed by its own class, not by being the last
-// child: the shell also renders a footer after it.
-const workspace = tree => tree.children.find(node => node?.props?.className === 'ofm_workspace')
 await check('visual effects default off, toggle immediately, survive remount and do not change model settings', () => {
-  const storage = new Map([['ofm.tab', 'free']]), app = boot({ storage }), props = shellProps(app)
+  const storage = new Map([['ofm.tab', 'general']]), app = boot({ storage }), props = shellProps(app)
   let tree = app.draw(app.api.Shell, props)
   assert.equal(tree.props['data-ofm-effects'], 'off')
   assert.equal(flatten(tree).filter(node => node?.props?.className === 'ofm_aurora').length, 0)
-  const freePage = workspace(tree).children[0]
-  const pageSwitch = prefsSwitch(app, freePage.props.effects, freePage.props.toggleEffects)
-  assert.ok(pageSwitch !== undefined, 'the plugin settings panel carries the visual-effects switch')
   effectsSwitch(tree, app).props.onChange(); tree = app.draw(app.api.Shell, props)
   assert.equal(tree.props['data-ofm-effects'], 'on')
   assert.equal(flatten(tree).filter(node => node?.props?.className === 'ofm_aurora').length, 0, 'workspace uses a plain background in either effects mode')
-  assert.equal(workspace(tree).children[0].type, freePage.type)
-  assert.equal(workspace(tree).children[0].props.data, props.data)
+  assert.equal(preferences(tree, app).props.summary, props.data)
   assert.equal(storage.get('ofm.visualEffects'), 'on')
   // The disclaimer read belongs to the shell's own mount, not to this switch.
   assert.equal(app.calls.filter(call => call.endpoint !== '/disclaimer').length, 0, 'a visual switch must not call the backend')
@@ -203,6 +189,8 @@ await check('a blocked preference store still allows toggling; hidden pages paus
   const app = boot({ failStorage: true }), props = shellProps(app)
   let tree = app.draw(app.api.Shell, props)
   assert.equal(tree.props['data-ofm-active'], 'true')
+  flatten(tree).find(node => node?.props?.id === 'ofm-group-tuning').props.onClick()
+  tree = app.draw(app.api.Shell, props)
   effectsSwitch(tree, app).props.onChange(); tree = app.draw(app.api.Shell, props)
   assert.equal(tree.props['data-ofm-effects'], 'on')
   app.document.hidden = true; app.document.dispatchEvent({ type: 'visibilitychange' })

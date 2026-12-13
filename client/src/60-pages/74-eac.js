@@ -9,12 +9,10 @@
           ?? (poolError !== '' ? poolError : t('pool.reasonUnknown')))
         : ''
       return h('div', { className: 'ofm_page' },
-        h(SponsorBanner, { t }),
-        h('header', { className: 'ofm_hero ofm_glass' },
+        h('header', { className: 'ofm_hero ofm_glass ofm_poolsummary' },
           h('div', { className: 'ofm_pagehead' },
             h('div', { className: 'ofm_pagetitle' },
-              h('h2', null, t('eac.title')),
-              h('p', { className: 'ofm_pagesub' }, t('eac.sub'))),
+              h('h2', null, t('eac.title'))),
             h('div', { className: 'ofm_pills' },
               eacStatusBadges(eacAuth, t),
               h(Pill, null, `${t('section.models')} ${eacCount}`),
@@ -50,9 +48,10 @@
               h('div', { className: 'ofm_row' },
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
-        h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, eacLogin })),
-        h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', onApply: apply, busy })),
-        h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
+        h(Section, { title: t('section.eac') }, h(EacAuth, { t, auth: eacAuth, eacLogin })),
+        h(Section, { title: t('section.models') },
+          h('div', { className: 'ofm_catalog ofm_page' },
+            h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', compact: true, onApply: apply, busy }))))
     }
 
     // ── announcement ──────────────────────────────────────────────────────────

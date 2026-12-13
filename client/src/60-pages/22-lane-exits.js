@@ -84,7 +84,7 @@
           : h('div', { className: 'ofm_note' }, t('laneExits.none')),
         field(t('laneExits.list'), h('textarea', {
           className: 'ofm_input',
-          style: { flex: 1, minWidth: 320, minHeight: 76, fontFamily: 'monospace' },
+          style: { flex: 1, minWidth: 'min(320px, 100%)', minHeight: 76, fontFamily: 'monospace' },
           value: draft,
           placeholder: t('laneExits.placeholder'),
           disabled: locked,

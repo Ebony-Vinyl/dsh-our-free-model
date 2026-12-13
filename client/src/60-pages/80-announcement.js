@@ -114,7 +114,7 @@
         h('ul', null, list(t, ['ann.s1', 'ann.s2', 'ann.s3', 'ann.s4'])))
       if (page === 4) return h(Fragment, null,
         h('h3', null, t('ann.features')),
-        h('ul', null, list(t, ['ann.f1', 'ann.f2', 'ann.f3', 'ann.f4', 'ann.f5'])))
+        h('ul', null, list(t, ['ann.f1', 'ann.f2', 'ann.f3', 'ann.f4'])))
       return h(Fragment, null,
         h('h3', null, t('ann.updates')),
         h('ul', null, list(t, ['ann.u1', 'ann.u2', 'ann.u3', 'ann.u4'])))

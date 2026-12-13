@@ -253,7 +253,7 @@
     function UpgradePage(props) {
       const { t, settings, onApply, busy } = props
       return h('div', { className: 'ofm_page' },
-        h(PageHero, { title: t('section.upgrade'), sub: t('section.upgradeHint') }),
+        h(PageHero, { title: t('section.upgrade') }),
         h(UpgradePanel, { t, settings, onApply, busy }))
     }
 

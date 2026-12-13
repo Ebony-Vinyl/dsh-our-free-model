@@ -69,7 +69,7 @@ const BIG_DIFF = [
   '',
 ].join('\n')
 
-const TABS = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks', 'feedback']
+const TABS = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'gateway', 'usage', 'ledger', 'logs', 'general', 'network', 'routing', 'saver', 'privacy', 'feedback', 'upgrade', 'picks']
 
 // ── module resolution ────────────────────────────────────────────────────────
 /**
@@ -633,7 +633,7 @@ async function shoot({ variant, width, height, scale, dark = false, locale = 'zh
 
   // The first visit opens the disclaimer dialog over the whole page, so every
   // click below lands on the scrim and times out — the harness then reports
-  // "could not be driven" for all fourteen tabs while the page is perfectly
+  // "could not be driven" for all tabs while the page is perfectly
   // fine. Photograph a returning user: acknowledge once (the ack persists in
   // the plugin's settings, so the later variants see no dialog at all) and wait
   // for the scrim to leave the DOM before clicking anything.
@@ -982,7 +982,7 @@ async function interactionPass() {
   page.on('pageerror', error => errors.push(String(error?.message ?? error)))
   await page.goto(`${origin}/?locale=zh`, { waitUntil: 'load' })
   await page.waitForSelector('.ofm_tabs .ofm_tab', { timeout: 15000 })
-  await page.locator('.ofm_navgroup', { hasText: '调优' }).first().click()
+  await page.locator('#ofm-group-tuning').first().click()
   await page.click('#ofm-tab-saver')
   await waitForSettled(page)
   const rtk = page.locator('.ofm_sec').nth(2).locator('.ofm_switch').first()

@@ -46,21 +46,44 @@
           pending ? t('laneLock.releasing') : t('laneLock.release')))
     }
 
-    function SponsorBanner({ t }) {
-      return h('aside', { className: 'ofm_sponsor_banner', 'aria-label': t('sponsor.bannerTitle') },
-        h('div', { className: 'ofm_sponsor_logo', 'aria-hidden': 'true' },
-          h('img', { src: SPONSOR_LOGO, alt: '', width: 56, height: 56, style: { display: 'block', objectFit: 'contain', borderRadius: 'inherit' } })),
-        h('div', { className: 'ofm_sponsor_bannerbody' },
-          h('span', { className: 'ofm_sponsor_kicker' }, t('sponsor.bannerTag')),
-          h('h3', null, t('sponsor.bannerTitle')),
-          h('p', null, t('sponsor.bannerDescription'))),
-        h('a', { className: 'ofm_sponsor_cta', href: SPONSOR_CARD_URL, target: '_blank', rel: 'noopener noreferrer' },
-          h('span', null, t('sponsor.bannerCta')), h('span', { 'aria-hidden': 'true' }, '↗')))
-    }
-
     function FreePage(props) {
-      const { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, effects, toggleEffects } = props
-      const { total, selectable, anonymous, kilo: kiloCount } = freePoolView(data)
+      const { t, data, summary, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe } = props
+      const { total, selectable, anonymous, kilo: kiloCount, counts: poolCounts } = freePoolView(data)
+      const counts = props.counts ?? poolCounts
+      const [showList, setShowList] = useState(false)
+      const [query, setQuery] = useState('')
+      const focusTarget = useRef(null)
+      const moving = useRef(false)
+      const navigate = open => {
+        moving.current = true
+        setShowList(open)
+      }
+      useEffect(() => {
+        if (!moving.current) return
+        moving.current = false
+        focusTarget.current?.focus()
+      }, [showList])
+      if (showList) {
+        const action = (label, text, path, handler) => h(Button, {
+          kind: 'ghost', title: label, 'aria-label': label, disabled: busy || catalogBusy, onClick: handler,
+        }, h(CatalogIcon, { path }), h('span', null, text))
+        return h('div', { className: 'ofm_page ofm_catalog' },
+          h(LaneLockBanner, { t, summary, busy }),
+          h('div', { className: 'ofm_catalogbar' },
+            h('button', { type: 'button', className: 'ofm_catalogback', ref: focusTarget,
+              title: t('roster.back'), 'aria-label': t('roster.back'), onClick: () => navigate(false) },
+              h(CatalogIcon, { path: 'M15 5l-7 7 7 7' })),
+            h('h2', null, t('section.models')),
+            h('input', { type: 'search', className: 'ofm_input', 'aria-label': t('roster.find'),
+              placeholder: t('roster.find'), value: query, onChange: event => setQuery(event.target.value) }),
+            h('div', { className: 'ofm_catalogactions' },
+              action(t('refresh'), t('refresh'), REFRESH_PATH, refresh),
+              action(t('reprobe'), t('roster.probe'), 'M2 12h5l3-8 4 16 3-8h5', reprobe))),
+          catalogBusy || summary.status === 'loading' ? h('div', { role: 'status' }, t('probing')) :
+            total === 0 ? h('div', { role: 'status' }, t('free.tankEmpty')) : null,
+          h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'free',
+            query, compact: true, onApply: apply, busy }))
+      }
       const ok = counts.available ?? 0
       const pct = total > 0 ? Math.max(0, Math.min(100, Math.round(100 * selectable / total))) : null
       const ratio = total > 0 ? selectable / total : 0
@@ -68,12 +91,10 @@
       const level = ratio >= 0.6 ? 'ok' : ratio >= 0.3 ? 'busy' : 'over'
       return h('div', { className: 'ofm_page' },
         h(LaneLockBanner, { t, summary, busy }),
-        h(SponsorBanner, { t }),
-        h('header', { className: 'ofm_hero ofm_glass' },
+        h('header', { className: 'ofm_hero ofm_glass ofm_poolsummary' },
           h('div', { className: 'ofm_pagehead' },
             h('div', { className: 'ofm_pagetitle' },
-              h('h2', null, t('free.title')),
-              h('p', { className: 'ofm_pagesub' }, t('free.sub'))),
+              h('h2', null, t('free.title'))),
             h('div', { className: 'ofm_pills' },
               h(Pill, { strong: true, tone: data.settings.enabled !== false ? 'ok' : 'err' }, data.settings.enabled !== false ? t('pref.enabled') : 'off'),
               /* Environment readiness: a missing Bun silently kills the official
@@ -86,11 +107,14 @@
             h(Tank, { pct, level, size: 'xl', label: `${t('free.tankLabel')} ${pct ?? '—'}%` }),
             h('div', { className: 'ofm_tankside' },
               h('div', { className: 'ofm_pooltop' },
-                h('span', { className: `ofm_poolbadge ${level}` },
+                total === 0 ? h('span', { className: 'ofm_poolempty', role: 'status' },
+                  summary.status === 'loading' || catalogBusy ? t('probing') : t('free.tankEmpty'))
+                  : h('span', { className: `ofm_poolbadge ${level}` },
                   h('span', { className: 'ofm_pooldot' }),
-                  `${t('free.tankLabel')} ${pct ?? '—'}%`),
-                h(StarButton, { t })),
-              h('div', { className: 'ofm_poolstats', title: t('free.statHint').replace('{total}', String(total)) },
+                  `${t('free.tankLabel')} ${pct}% · ${selectable}/${total}`),
+                total === 0 ? null : h('div', { className: 'ofm_poolmeta' },
+                  t('free.sources').replace('{anonymous}', String(anonymous)).replace('{kilo}', String(kiloCount)))),
+              total === 0 ? null : h('div', { className: 'ofm_poolstats', title: t('free.statHint').replace('{total}', String(total)) },
                 h('div', { className: 'ofm_stat' }, h('b', null, String(ok)), h('span', null, t('state.available'))),
                 h('div', { className: `ofm_stat${(counts['region-blocked'] ?? 0) > 0 ? ' hot' : ''}` },
                   h('b', null, String(counts['region-blocked'] ?? 0)), h('span', null, t('state.region-blocked'))),
@@ -98,24 +122,10 @@
                 h('div', { className: `ofm_stat${(counts.throttled ?? 0) > 0 ? ' hot' : ''}` },
                   h('b', null, String(counts.throttled ?? 0)), h('span', null, t('state.throttled'))),
                 h('div', { className: 'ofm_stat' }, h('b', null, String(counts.unknown ?? 0)), h('span', null, t('state.unknown')))),
-              h('div', { className: 'ofm_poolmeta' },
-                h('span', { className: 'ofm_note' }, total > 0
-                  ? t('free.tankNote').replace('{selectable}', String(selectable)).replace('{total}', String(total))
-                  : t('free.tankEmpty')),
-                h('span', { className: 'ofm_note' }, t('free.sources').replace('{anonymous}', String(anonymous)).replace('{kilo}', String(kiloCount))),
-                h('span', { className: 'ofm_note' }, t('meta.description'))),
-              h('div', { className: 'ofm_row' },
-                h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
-                h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
-        h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'free', onApply: apply, busy })),
-        h(Section, { title: t('section.dash'), hint: t('section.dashHint') },
-          stats.status === 'ready' && stats.data !== undefined ? h(Dashboard, { stats: stats.data, summary: data, t })
-            : h('p', { className: 'ofm_note' }, t('loading'))),
-        h(Section, { title: t('section.forward'), hint: t('section.forwardHint') }, h(Forward, { settings: data.settings, t, onApply: apply, busy })),
-        h(Section, { title: t('section.egress'), hint: t('section.egressHint') }, h(Egress, { settings: data.settings, t, onApply: apply, busy })),
-        h(Section, { title: t('section.laneExits'), hint: t('section.laneExitsHint') }, h(LaneExits, { summary: data, t, onApply: apply, busy })),
-        h(Section, { title: t('section.prefs'), hint: t('section.prefsHint') }, h(Preferences, { summary: data, t, onApply: apply, busy, effects, toggleEffects })),
-        h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
+              h('button', { type: 'button', className: 'ofm_catalogentry', ref: focusTarget,
+                onClick: () => navigate(true) },
+                h(CatalogIcon, { path: 'M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1' }),
+                t('section.models'), h(CatalogIcon, { path: 'M9 5l7 7-7 7' }))))))
     }
 
     /** The extension marketplace: discover, installed, and the safety contract. */

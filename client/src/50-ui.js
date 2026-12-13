@@ -42,6 +42,12 @@
       props.tone === undefined ? null : h('span', { className: `ofm_dot ${props.tone}` }),
       props.children)
 
+    const REFRESH_PATH = 'M20 10a8 8 0 1 0-1 6M20 4v6h-6'
+    function CatalogIcon({ path }) {
+      return h('svg', { width: 17, height: 17, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' }, h('path', { d: path }))
+    }
+
     function Button(props) {
       const action = useControlAction(props.onClick, props.disabled || props.busy || props['aria-busy'] === 'true')
       return h('button', {

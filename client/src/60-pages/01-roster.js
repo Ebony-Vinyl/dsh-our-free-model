@@ -26,9 +26,12 @@
       const { summary, t, onBench, benches = {}, auth, eacLogin, only, onApply, busy } = props
       const perfFigures = usePerfFigures()
       // 免费页与水位采用相同范围：匿名免费模型和 Kilo；其他付费来源留在各自页面。
-      const roster = only === undefined ? summary.catalog
+      const filter = props.query?.trim().toLowerCase()
+      const pool = only === undefined ? summary.catalog
         : only === 'eac' ? summary.catalog.filter(m => m.channel === 'eac')
           : summary.catalog.filter(isFreePoolModel)
+      const roster = !filter ? pool : pool.filter(model =>
+        [model.name, model.id, model.label, model.channel, model.providerId].some(field => field?.toLowerCase().includes(filter)))
       // Featured rows lead their group: the pinned flag rides the catalog row, so
       // the order is the same on the EAC page and in the onboarding roster, and a
       // row that is not featured keeps its upstream order.
@@ -124,12 +127,11 @@
       // verdict. Unknown or partial auth state stays locked until /eac/status
       // can verify both fields.
       const nvidiaNimLocked = auth?.authorized !== true || auth?.starred !== true
-      const group = (title, list, hint) => list.length === 0 ? null
+      const group = (title, list) => list.length === 0 ? null
         : h('div', { className: 'ofm_sec', style: { gap: 8 } },
-          h('div', { className: 'ofm_row' }, h('span', { className: 'ofm_sec_title', style: { fontSize: 12.5 } }, title),
-            hint === undefined ? null : h('span', { className: 'ofm_sec_hint' }, hint)),
+          h('div', { className: 'ofm_row' }, h('span', { className: 'ofm_sec_title', style: { fontSize: 12.5 } }, title)),
           h('div', { className: 'ofm_grid' }, list.map(m => h(ModelCard, {
-            key: m.id, model: m, t, onBench, locked: m.channel === 'eac' && locked,
+            key: m.id, model: m, compact: props.compact, t, onBench, locked: m.channel === 'eac' && locked,
             nvidiaNimLocked: nvidiaNimLocked && (m.providerId === 'nvidia_nim' || (typeof m.id === 'string' && m.id.startsWith('nvidia_nim/'))), eacLogin,
             eacRegionUnavailable: m.channel === 'eac' && auth?.regionUnavailable === true,
             onVisibility: toggleModel, busy,
@@ -143,47 +145,49 @@
         ? h('p', { className: 'ofm_note' }, t('roster.noLane')) : null
       return h(Fragment, null,
         laneNote,
-        onApply === undefined ? null : h('div', { className: 'ofm_sec' },
-          h('p', { className: 'ofm_note' }, t('visibility.hint')),
-          h('div', { className: 'ofm_row' },
-            h('span', { className: 'ofm_sec_title', style: { fontSize: 12.5 } }, t('visibility.policyTitle')),
-            h(EffectBadge, { t, kind: 'live' }),
-            h('span', { className: 'ofm_sec_hint' }, t('visibility.policySummary').replace('{hidden}', String(hiddenLanes.size)))),
-          h(Switch, {
-            checked: policy.mode === 'allowlist', disabled: busy,
-            label: policy.mode === 'allowlist' ? t('visibility.allowlist') : t('visibility.blocklist'),
-            onChange: () => policy.mode === 'allowlist'
-              ? savePolicy({ mode: 'blocklist' })
-              : enterAllowlist(),
-          }),
-          laneRows.length === 0 ? null : h('div', { className: 'ofm_policy', role: 'group', 'aria-label': t('visibility.policyTitle') },
-            laneRows.map(group => {
-              const selected = policy.mode === 'allowlist'
-                && group.rows.length > 0
-                && group.rows.every(model => policyVisibleIds.has(model.id))
-              return h('div', {
-                key: group.lane, className: 'ofm_lane',
-                'data-hidden': hiddenLanes.has(group.lane) ? 'true' : 'false',
-                'data-selected': selected ? 'true' : 'false',
-              },
-              h('span', { className: 'ofm_lanename' },
-                h('span', null, VISIBILITY_LANE_LABEL(t)[group.lane]),
-                h('span', { className: 'ofm_lanecount' }, String(group.rows.length)),
-                hiddenLanes.has(group.lane) ? h('span', { className: 'ofm_tag' }, t('visibility.laneHidden')) : null),
-              h('div', { className: 'ofm_laneactions' },
-                h(Button, {
-                  kind: 'ghost', disabled: busy,
-                  'aria-pressed': hiddenLanes.has(group.lane) ? 'true' : 'false',
-                  onClick: () => setLaneHidden(group),
-                }, hiddenLanes.has(group.lane) ? t('visibility.showLane') : t('visibility.hideLane')),
-                h(Button, { kind: 'ghost', disabled: busy, onClick: () => onlyLane(group) }, t('visibility.onlyLane'))))
-            })),
-          h(Switch, { checked: summary.settings.hideFreeModels === true, disabled: busy,
-            label: t('pref.hideFreeModels'), onChange: () => onApply({ hideFreeModels: summary.settings.hideFreeModels !== true }) }),
-          h(Switch, { checked: summary.settings.hideEacModels === true, disabled: busy,
-            label: t('pref.hideEacModels'), onChange: () => onApply({ hideEacModels: summary.settings.hideEacModels !== true }) })),
+        onApply === undefined ? null : h('details', { className: 'ofm_bulk' },
+          h('summary', null, t('visibility.policyTitle')),
+          h('div', { className: 'ofm_sec' },
+            h('p', { className: 'ofm_note' }, t('visibility.hint')),
+            h('div', { className: 'ofm_row' },
+              h(EffectBadge, { t, kind: 'live' }),
+              h('span', { className: 'ofm_sec_hint' }, t('visibility.policySummary').replace('{hidden}', String(hiddenLanes.size)))),
+            h(Switch, {
+              checked: policy.mode === 'allowlist', disabled: busy,
+              label: policy.mode === 'allowlist' ? t('visibility.allowlist') : t('visibility.blocklist'),
+              onChange: () => policy.mode === 'allowlist'
+                ? savePolicy({ mode: 'blocklist' })
+                : enterAllowlist(),
+            }),
+            laneRows.length === 0 ? null : h('div', { className: 'ofm_policy', role: 'group', 'aria-label': t('visibility.policyTitle') },
+              laneRows.map(group => {
+                const selected = policy.mode === 'allowlist'
+                  && group.rows.length > 0
+                  && group.rows.every(model => policyVisibleIds.has(model.id))
+                return h('div', {
+                  key: group.lane, className: 'ofm_lane',
+                  'data-hidden': hiddenLanes.has(group.lane) ? 'true' : 'false',
+                  'data-selected': selected ? 'true' : 'false',
+                },
+                h('span', { className: 'ofm_lanename' },
+                  h('span', null, VISIBILITY_LANE_LABEL(t)[group.lane]),
+                  h('span', { className: 'ofm_lanecount' }, String(group.rows.length)),
+                  hiddenLanes.has(group.lane) ? h('span', { className: 'ofm_tag' }, t('visibility.laneHidden')) : null),
+                h('div', { className: 'ofm_laneactions' },
+                  h(Button, {
+                    kind: 'ghost', disabled: busy,
+                    'aria-pressed': hiddenLanes.has(group.lane) ? 'true' : 'false',
+                    onClick: () => setLaneHidden(group),
+                  }, hiddenLanes.has(group.lane) ? t('visibility.showLane') : t('visibility.hideLane')),
+                  h(Button, { kind: 'ghost', disabled: busy, onClick: () => onlyLane(group) }, t('visibility.onlyLane'))))
+              })),
+            h(Switch, { checked: summary.settings.hideFreeModels === true, disabled: busy,
+              label: t('pref.hideFreeModels'), onChange: () => onApply({ hideFreeModels: summary.settings.hideFreeModels !== true }) }),
+            h(Switch, { checked: summary.settings.hideEacModels === true, disabled: busy,
+              label: t('pref.hideEacModels'), onChange: () => onApply({ hideEacModels: summary.settings.hideEacModels !== true }) }))),
+        filter && roster.length === 0 ? h('p', { role: 'status' }, t('roster.none')) : null,
         group(t('roster.selectable'), available),
-        group(t('state.region-blocked'), limited, t('hint.region')),
+        group(t('state.region-blocked'), limited),
         group(t('visibility.unlisted'), unlisted))
     }
 

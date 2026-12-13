@@ -1,5 +1,6 @@
     function ModelCard(props) {
       const { model: m, t, onBench, bench, locked, nvidiaNimLocked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable } = props
+      const benchLabel = (bench?.running ? t('bench.running') : t('bench.run')) + ' · ' + (m.name || m.id)
       const [perfOpen, setPerfOpen] = useState(false)
       // Catalog rows may omit providerId, so retain the stable provider id as
       // a display-layer fallback instead of coupling this lock to model names.
@@ -43,14 +44,8 @@
           id, label: CAPABILITY_TAGS[id].label(), title: CAPABILITY_TAGS[id].title(),
         }).filter(tag => tag !== null)
         : undefined
-      return h('article', { className: 'ofm_card' + (dim ? ' dim' : '') + (m.pinned === true ? ' pinned' : '') },
-        // Two rows, not one: the chips row carries the channel tag and the
-        // badges, and the model name gets a full-width row of its own. They
-        // used to share one flex line, where the name was the only child that
-        // could shrink — so a card with EAC + NEW + 爆 + a status badge left it
-        // about seven pixels and the name rendered as "EA…". A name is the one
-        // thing on the card that must never be the thing that gives way.
-        h('div', { className: 'ofm_cardhead' },
+      const heading = h(Fragment, null,
+        h('span', { className: 'ofm_cardhead' },
           m.channel === 'eac' ? h('span', { className: 'ofm_chantag', title: t('tag.eacChannel') }, 'EAC') : null,
           cardLocked ? h('span', { className: 'ofm_chantag', title: isNvidiaNim ? t('nvidiaNim.lockedTitle') : t('eac.lockedTitle') }, '🔒') : null,
           m.channel === 'kilo' ? h('span', { className: 'ofm_chantag', title: t('tag.kiloChannel') }, 'Kilo') : null,
@@ -59,8 +54,9 @@
           eacRegionUnavailable
             ? h('span', { className: 'ofm_badge region-blocked', title: t('eac.pillUnreachable') }, t('eac.regionUnavailable'))
             : h('span', { className: 'ofm_badge ' + (listed ? 'unknown' : m.availability), title: listed ? t('hint.listed') : undefined }, listed ? t('state.listed') : t(stateKey))),
-        h('div', { className: 'ofm_cardname', title: m.name }, m.name),
-        h('div', { className: 'ofm_id', title: m.id }, m.label ?? m.id),
+        h('span', { className: 'ofm_cardname', title: m.name }, m.name),
+        h('span', { className: 'ofm_id', title: m.id }, m.label ?? m.id))
+      const details = h(Fragment, null,
         h('div', { className: 'ofm_tags' },
           m.hiddenByUser === true ? h('span', { className: 'ofm_tag' }, t('visibility.hidden')) : null,
           m.hiddenByAllowlist === true ? h('span', { className: 'ofm_tag' }, t('visibility.notSelected')) : null,
@@ -145,7 +141,14 @@
             // is only meaningful once you know how far back it reaches.
             h('p', { className: 'ofm_perfnote' },
               t('perf.windowNote').replace('{h}', String(perf.windowHours ?? 24)))),
-          perfOpen ? h(PerfCharts, { modelId: m.id, t }) : null),
+          perfOpen ? h(PerfCharts, { modelId: m.id, t }) : null))
+      const benchResult = bench?.result === undefined ? null : h('span', { className: 'ofm_note', role: 'status' }, bench.result)
+      return h('article', { className: 'ofm_card' + (dim ? ' dim' : '') + (m.pinned === true ? ' pinned' : '') },
+        props.compact
+          ? h('details', { className: 'ofm_modeldetails' },
+            h('summary', null, heading),
+            h('div', { className: 'ofm_sec' }, benchResult, details))
+          : h(Fragment, null, heading, details),
         onVisibility === undefined ? null : h('div', { className: 'ofm_sec' },
           h(Switch, { checked: visibleChoice, label: t('visibility.showModel'),
             disabled: busy || blockedByBroadRule, onChange: () => onVisibility(m) }),
@@ -153,8 +156,11 @@
           m.hiddenByLane === true ? h('p', { className: 'ofm_note' }, t('visibility.laneHidden')) : null,
           m.hiddenByUser === true && (m.visibleIds ?? []).length > 0 ? h('p', { className: 'ofm_note' }, t('visibility.selectedBlocked')) : null),
         onBench === undefined ? null : h('div', { className: 'ofm_row' },
-          h(Button, { disabled: bench?.running === true || (isNvidiaNim && nvidiaNimLocked === true), onClick: () => onBench(m) }, bench?.running === true ? t('bench.running') : t('bench.run')),
-          bench?.result === undefined ? null : h('span', { className: 'ofm_note' }, bench.result)))
+          h(Button, {
+            kind: 'ofm_benchicon', title: benchLabel, 'aria-label': benchLabel, busy: bench?.running === true,
+            disabled: bench?.running === true || (isNvidiaNim && nvidiaNimLocked === true), onClick: () => onBench(m),
+          }, h(CatalogIcon, { path: bench?.running ? 'M4 12h.2M12 12h.2M20 12h.2' : REFRESH_PATH })),
+          props.compact ? null : benchResult))
     }
 
     /**

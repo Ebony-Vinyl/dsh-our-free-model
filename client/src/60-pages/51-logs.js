@@ -16,7 +16,7 @@
       const safePage = Math.min(page, pages)
       const rows = entries.slice((safePage - 1) * pageSize, safePage * pageSize)
       return h('div', { className: 'ofm_page' },
-        h(PageHero, { title: t('logs.title'), sub: t('logs.sub') },
+        h(PageHero, { title: t('logs.title') },
           h('div', { className: 'ofm_seg' }, [10, 20, 50, 100].map(size => h('button', {
             key: size, type: 'button', 'aria-pressed': pageSize === size ? 'true' : 'false',
             onClick: () => { setPageSize(size); setPage(1) },

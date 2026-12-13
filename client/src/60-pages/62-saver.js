@@ -93,7 +93,7 @@
       })
 
       return h('div', { className: 'ofm_page' },
-        h(PageHero, { title: t('saver.title'), sub: t('saver.sub') },
+        h(PageHero, { title: t('saver.title') },
           h('div', { className: 'ofm_pills' },
             h(EffectBadge, { t, kind: 'nextRequest' }),
             h(Pill, { strong: true, tone: saver?.enabled === false ? 'warn' : 'ok' },
@@ -115,7 +115,7 @@
                   onChange: () => { if (busy === '') saveSaver({ enabled: saver.enabled === false }) },
                 }),
                 h('span', { className: 'ofm_note' }, t('saver.masterHint')))),
-            h(Section, { title: t('saver.dashTitle'), hint: t('saver.dashHint') },
+            h(Section, { title: t('saver.dashTitle') },
               savings === null
                 ? h('p', { className: 'ofm_note' }, t('saver.noData'))
                 : h('div', { className: 'ofm_panel ofm_rise' },
@@ -132,7 +132,7 @@
                   savings.summary === undefined || savings.summary === ''
                     ? null
                     : h('p', { className: 'ofm_note' }, `${t('saver.report')} · ${savings.summary}`))),
-            h(Section, { title: t('saver.promptTitle'), hint: t('saver.promptHint') },
+            h(Section, { title: t('saver.promptTitle') },
               h('div', { className: 'ofm_panel ofm_rise' },
                 h('div', { className: 'ofm_duo' },
                   h('div', { className: 'ofm_field' },
@@ -150,15 +150,14 @@
                     }),
                     h('span', null, t('saver.ponytailWhat')))),
                 h('p', { className: 'ofm_note' }, t('saver.voiceWarn')))),
-            h(Section, { title: t('saver.rtk'), hint: t('saver.rtkWhat') },
+            h(Section, { title: t('saver.rtk') },
               h('div', { className: 'ofm_panel ofm_rise' },
                 h('div', { className: 'ofm_row' },
                   h(Switch, {
                     checked: saver.rtk === true, label: t('saver.rtk'), disabled: busy !== '',
                     onChange: () => { if (busy === '') saveSaver({ rtk: saver.rtk !== true }) },
-                  })),
-                h('p', { className: 'ofm_note' }, t('saver.rtkSafety')))),
-            h(Section, { title: t('saver.headroomTitle'), hint: t('saver.headroomWhat') },
+                  })))),
+            h(Section, { title: t('saver.headroomTitle') },
               h('div', { className: 'ofm_panel ofm_rise' },
                 h('div', { className: 'ofm_row' },
                   h(Switch, {
@@ -203,7 +202,7 @@
                     onChange: () => { if (busy === '') saveSaver({ headroom: { compressUserMessages: saver.headroom?.compressUserMessages !== true } }) },
                   }),
                   h('span', null, t('saver.headroomUsersHint'))))),
-            h(Section, { title: t('saver.localTitle'), hint: t('saver.localHint') },
+            h(Section, { title: t('saver.localTitle') },
               h('div', { className: 'ofm_panel ofm_rise' },
                 h('div', { className: 'ofm_row' },
                   h(Switch, {

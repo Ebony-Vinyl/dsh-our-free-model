@@ -39,7 +39,12 @@ window.__ModuleLoader__.load({
     const DICT = {
       zh: {
         'meta.title': 'Our Free Model',
-        'meta.description': '在 DeepSeek Harness 内直连免密免费模型：清单随上游更新、地区可用性按需探测、思考强度真实生效，并附 Token 看板与 OpenAI 兼容转发端口。',
+        'nav.tab.privacy': '数据与隐私',
+        'privacy.local': '本机统计',
+        'privacy.stats': '用量看板和压缩统计保存在本机，不会自动上传。',
+        'privacy.requests': '模型请求',
+        'privacy.providers': '调用在线模型时，请求内容会发送给所选服务商。可用性探测也会访问对应服务。',
+        'fb.note': '提交反馈时会同时发送插件版本和操作系统信息。',
         'ann.pitch': '你只需在 dsh 里装上这个插件，无需登录、注册、填 API Key 或任何其它操作，就能用上包括 Muse Spark 1.3、MiMo V2.6 在内的前沿模型——完全免费，不限量。',
         nav: 'Our Free Model',
         title: 'Our Free Model',
@@ -59,7 +64,7 @@ window.__ModuleLoader__.load({
         'state.listed': '已列出 · 未实测',
         'roster.selectable': '可选模型',
         'hint.listed': '来自渠道目录，未做逐模型推理测试；不代表对话或工具调用成功。',
-        'hint.region': '该模型按出口地区放行。开启网络代理后，插件会在下一次探测自动把它移入可用分组。',
+        'hint.region': '更换网络后可重新探测。',
         'hint.unknown': '尚未探测，默认保持可达。',
         'hint.transportUnavailable': '本机传输未就绪；这不等于上游模型拒绝。安装或修复本机传输后重新测试。',
         'hint.hidden': '探测显示网关点名了它却不路由它，因此已从模型选择器中移除；某一次探测重新通过，它会自己回来。',
@@ -117,9 +122,7 @@ window.__ModuleLoader__.load({
         'tag.kiloChannel': 'Kilo 渠道 · 免费池（prompt 可能被上游记录用于改进服务，勿发送敏感内容）',
         'roster.noLane': 'EAC 协付模型在当前运行环境不可用：宿主未提供可识别的桌面 / Web 配置，因此不加载该渠道。',
         'section.models': '模型清单',
-        'section.modelsHint': '名称与能力来自上游清单与公开能力表，可用性由本机出口实测得出。',
         'section.dash': '用量看板',
-        'section.dashHint': '数据只写入本机，不会上传。',
         'pool.levelOk': '畅通',
         'pool.levelBusy': '繁忙',
         'pool.capacity': '号池容量',
@@ -137,7 +140,6 @@ window.__ModuleLoader__.load({
         'pool.reasonUnknown': '原因未知',
         'pool.capacityUnknown': 'Star 数据暂不可用',
         'section.eac': 'EAC 渠道授权',
-        'section.eacHint': 'EAC（协付）模型需要 GitHub 登录并 star 仓库；免费车道的模型不受影响。',
         'eac.pillOk': '已授权',
         'eac.pillLocked': '未授权',
         'eac.pillRequired': '已开启强制',
@@ -176,11 +178,8 @@ window.__ModuleLoader__.load({
         'nvidiaNim.lockedTitle': 'NVIDIA NIM 需要 GitHub 登录并 Star',
         'nvidiaNim.lockedNote': '需要先用 GitHub 登录并给本仓库点 Star，授权完成后即可使用 NVIDIA NIM 模型。',
         'section.forward': '本地转发（OpenAI 兼容）',
-        'section.forwardHint': '让其它本地工具用一个 base URL 调用这些模型。',
         'section.egress': '出口代理（订阅分流）',
-        'section.egressHint': '把推理与探测请求从代理出口发出，缓解按 IP 的频率限制。',
         'section.laneExits': '免费车道专属出口',
-        'section.laneExitsHint': '只让 OpenCode 免费车道走这些出口，其它流量不受影响。免费额度按出口 IP 计数——一个出口被限流时，车道会在同一回合里换下一个。',
         'laneLock.title': '免费车道被本地锁住',
         'laneLock.quota': '这个出口在 {since} 收到过一次 429，插件正在本地拒绝所有免费车道请求，直到 {until}。',
         'laneLock.locked': '这个出口在 {since} 收到过一次客户端闸门拒绝（403），插件会一直本地拒绝，直到出口改变或你手动解除。',
@@ -230,7 +229,6 @@ window.__ModuleLoader__.load({
         'egress.direct': '关闭时请求直连发出；订阅地址按密钥对待——只存在本机设置里，不随常规接口数据下发，仅点「显示」时读取，面板默认打码。',
         'egress.error': '出口启动失败：{message}',
         'section.prefs': '插件设置',
-        'section.prefsHint': '改动在下一次加载完全生效。',
         'heat.title': 'Token 热力图',
         'heat.legend': '少',
         'heat.legendMore': '多',
@@ -310,7 +308,7 @@ window.__ModuleLoader__.load({
         'visibility.unlisted': '未公开模型',
         'visibility.groupHidden': '整组已隐藏，请先关闭上方的整组隐藏开关。',
         'visibility.hint': '隐藏仅影响模型选择器和网关清单，不影响历史会话；仍可在这里恢复显示。',
-        'visibility.policyTitle': '批量可见性',
+        'visibility.policyTitle': '批量管理',
         'visibility.policySummary': '{hidden} 个车道被隐藏；白名单模式只展示已选模型。',
         'visibility.blocklist': '全部展示，仅排除已隐藏项',
         'visibility.allowlist': '只展示已选模型',
@@ -382,16 +380,13 @@ window.__ModuleLoader__.load({
         'ann.f2': 'Token 热力图与总量曲线，支持总计与按模型分别查看。',
         'ann.f3': '输出速度（tok/s）与首字延迟（TTFT）逐次采样。',
         'ann.f4': 'OpenAI 兼容转发端口 + 可生成的 API Key。',
-        'ann.f5': '全部数据留在本机，不上传任何遥测。',
         'ann.updates': '公告与升级',
         'ann.u1': '公告中心：仓库主人推送的新公告会实时到达，支持图文排版（HTML）。',
         'ann.u2': '系统通知：开启后，新公告与插件更新会弹出系统级通知。',
         'ann.u3': '应用内升级：自主管理的安装可在设置页升级；宿主管理的安装请通过原安装方式更新。',
         'ann.u4': '自主管理的安装可尝试应用内升级与热重载；宿主管理的安装请通过原安装方式更新，按宿主提示重新加载。',
         'section.news': '公告中心',
-        'section.newsHint': '公告由仓库主人推送，本页实时接收。',
         'section.upgrade': '插件升级',
-        'section.upgradeHint': '更新方式取决于安装来源；由宿主管理的安装请通过原安装方式更新。',
         'upgrade.managed': '此安装由安装它的宿主管理，请通过原安装方式更新；插件内检查、升级和热重载不可用。',
         'news.unread': '{n} 条未读',
         'news.allRead': '全部已读',
@@ -452,14 +447,21 @@ window.__ModuleLoader__.load({
         'toast.annTitle': '新公告',
         'toast.updateTitle': '插件可升级',
         'toast.updateBody': '发现新版本 {latest}（当前 {current}），可到设置页升级。',
+        'nav.tab.general': '通用',
+        'nav.tab.network': '网络与转发',
+        'nav.tab.usage': '用量总览',
+        'roster.back': '返回概览',
+        'roster.probe': '重新探测',
+        'roster.find': '搜索模型',
+        'roster.none': '没有匹配的模型',
         'nav.tab.free': '免费模型',
         'nav.tab.eac': 'EAC 模型',
-        'nav.tab.channels': 'EAC router',
+        'nav.tab.channels': '账号渠道',
         'nav.tab.picks': '推荐项目',
         'nav.group.models': '模型',
-        'nav.group.channels': '渠道',
-        'nav.group.tuning': '调优',
-        'nav.group.ops': '运维',
+        'nav.group.channels': '接入',
+        'nav.group.tuning': '设置',
+        'nav.group.ops': '用量',
         'nav.group.about': '关于',
         'nav.menu': '导航',
         'nav.cmdPlaceholder': '搜索页面或分组…',
@@ -469,12 +471,10 @@ window.__ModuleLoader__.load({
         'star.cta': '点个 Star',
         'star.title': '在 GitHub 上给本仓库点 Star',
         'picks.title': '推荐项目',
-        'picks.sub': '同一作者的一组开源项目：把 Agent 装进原生桌面、让上百个插件和谐共存、把视频和设计留在这台机器上。用得上，就顺手点个 Star。',
         'picks.foot': 'Star 是开源项目唯一的「工资条」——它决定作者还能投入多少时间。这里的项目都免费、开源、无广告，点一下就是最实在的支持。',
         // ── 反馈与许愿 ────────────────────────────────────────────────────────
-        'nav.tab.feedback': '反馈与许愿',
+        'nav.tab.feedback': '反馈',
         'fb.title': '反馈与许愿',
-        'fb.sub': '报告一个问题，或告诉我们你想要什么功能',
         'fb.signIn': '使用 GitHub 登录',
         'fb.signOut': '退出 {login}',
         'fb.gateTitle': '先登录再提交',
@@ -500,7 +500,6 @@ window.__ModuleLoader__.load({
         'fb.denied': 'GitHub 授权未完成。',
         'fb.stale': '反馈登录已失效，请重新用 GitHub 登录后再次提交（正文已保留）。',
         'fb.version': '版本',
-        'fb.note': '提交的内容会带上你的插件版本与操作系统，方便定位问题。除此之外不会读取本机的任何数据。',
         'picks.stars': 'Stars',
         'picks.forks': 'Forks',
         'picks.fork': 'Fork',
@@ -535,8 +534,7 @@ window.__ModuleLoader__.load({
         'picks.design.tag3': '原生预览画布',
         'picks.design.tag4': '真实文件导出',
         'free.title': '免费模型',
-        'free.sub': '匿名免费与 Kilo 模型统一展示：水位表示可选比例，实测状态单独显示。',
-        'nav.tab.extensions': 'OFM 渠道扩展',
+        'nav.tab.extensions': '渠道扩展',
         'ext.search': '搜索扩展',
         'ext.all': '全部',
         'ext.title': 'OFM 渠道扩展',
@@ -545,7 +543,6 @@ window.__ModuleLoader__.load({
         'ext.viewSource': '查看源码',
         'ext.indexFresh': '签名索引生成于 {at}',
         'ext.bunHint': 'OpenCode 免费车道推理需要本机 Bun：安装 Bun（bun.sh 或 npm i -g bun）后重启，或把可执行文件路径写入 OUR_FREE_MODEL_BUN。',
-        'ext.sub': '渠道与增强模块的市场：签名索引、沙箱运行、与本体解耦；装一个渠道，模型立即出现在免费页。',
         'ext.tabDiscover': '发现',
         'ext.tabInstalled': '已安装',
         'ext.tabSecurity': '安全',
@@ -638,18 +635,14 @@ window.__ModuleLoader__.load({
         'ext.shelfTitle': '迁移助手：清单只含 id、版本、启停与配置，密钥永不导出',
         'sponsor.bannerTag': '中转站',
         'sponsor.bannerTitle': '北辰 API 中转站',
-        'sponsor.bannerDescription': 'OFM 官方合作中转站，为用户提供稳定、开放、高性价比的大模型 API 接入服务。支持 Claude、ChatGPT、Grok、Gemini、智谱 GLM、Kimi、DeepSeek 等主流模型，适合在 Codex、Gemini CLI、Claude Code 及其他开发工具中统一配置使用。邀请可获百分之十的返现。',
         'sponsor.bannerCta': '立即查看',
-        'free.tankLabel': '免费池可选占比',
-        'free.tankNote': '水位 = 未受限可选模型 / 总数（{selectable}/{total}）；未探测计为候选，不代表实测成功率。',
+        'free.tankLabel': '可选',
         'free.tankEmpty': '免费池暂未发现模型。',
         'free.statHint': '五格状态计数相加 = 匿名免费与 Kilo 模型总数（{total}）；仅列出但未测试的模型计入「未探测」。',
         'free.sources': '匿名免费 {anonymous} · Kilo {kilo}',
         'eac.title': 'EAC 模型',
-        'eac.sub': '桌面端协付渠道：GitHub 登录并 star 本仓库后解锁，与免费车道互不影响。',
         'eac.tankLabel': '协付池压力',
         'chan.title': 'EAC router',
-        'chan.sub': '账号渠道',
         'chan.backup.title': '账号备份',
         'chan.backup.export': '导出账号备份',
         'chan.backup.import': '导入账号备份',
@@ -762,13 +755,12 @@ window.__ModuleLoader__.load({
         'chan.invalidResponse': '渠道返回的数据格式无效，请重试。',
         'chan.confirm.delete': '移除账号 {name}？该账号的凭据会一并删除。',
         'chan.rpc.unavailable': '宿主未提供 connection 服务，渠道操作暂不可用。',
-        'nav.tab.ledger': '数据看板',
-        'nav.tab.logs': '运行日志',
-        'nav.tab.gateway': '网关设置',
+        'nav.tab.ledger': '渠道用量',
+        'nav.tab.logs': '请求日志',
+        'nav.tab.gateway': 'API 网关',
         'nav.tab.upgrade': '插件升级',
         'chan.titleSingle': '渠道',
         'dash.title': '数据看板',
-        'dash.sub': '渠道模型的 Token 消耗与推理指标：输入/输出/思考/缓存逐项统计，账号与模型双维度透视。',
         'dash.today': '今日数据',
         'dash.all': '全部历史',
         'dash.refresh': '刷新',
@@ -786,12 +778,9 @@ window.__ModuleLoader__.load({
         'dash.successRate': '成功率',
         'dash.failed': '失败',
         'dash.recentTitle': '总览 · 最近请求',
-        'dash.recentHint': '来自渠道包的逐请求账本：时间、账号、首字延迟、生成速度与 Token 细分。',
         'dash.empty': '暂无数据——通过渠道模型发起一次对话后，这里就会开始记录。',
         'dash.accountsTitle': '各账号用量透视与模型消耗分布',
-        'dash.accountsHint': '按账号汇总请求数与 Token 细分，附调用量最高的模型。',
         'dash.modelsTitle': '模型性能指标与用量一览',
-        'dash.modelsHint': '融合首字延迟、生成速度与 Token 统计 · 用量占比按消耗 Token 计算。',
         'log.time': '时间',
         'log.model': '模型',
         'log.account': '账号',
@@ -816,16 +805,13 @@ window.__ModuleLoader__.load({
         'log.modelMix': '调用的模型分布',
         'log.unattributed': '未归属',
         'logs.title': '运行日志',
-        'logs.sub': '逐条请求明细：结果、耗时、首字、速度与 Token 细分；悬停失败行可看原因。',
         'logs.auto': '每 10 秒自动刷新',
         'logs.count': '共 {total} 条 · 本页 {shown} 条',
         'logs.empty': '还没有请求记录。',
         'logs.page': '第 {page} 页 / 共 {pages} 页',
         'logs.windowNote': '逐条日志保留最近窗口；历史只保留按日聚合（约 90 天），数据看板的「全部历史」即来源于此。',
         'gw.title': '网关设置',
-        'gw.sub': '把渠道模型以 OpenAI 兼容接口发给本机与局域网工具：端点、密钥与转发端口都在这里。',
         'gw.gatewayTitle': '渠道模型网关（OpenAI 兼容）',
-        'gw.gatewayHint': '覆盖全部已接入渠道；Chat Completions 与 Responses 两套接口同时可用。',
         'gw.running': '运行中',
         'gw.stopped': '未运行',
         'gw.envBlocked': '已被环境变量停用',
@@ -840,7 +826,6 @@ window.__ModuleLoader__.load({
         'gw.models': '可转发模型',
         'gw.portNote': '端口可用环境变量 DSH_OPENAI_GATEWAY_PORT 调整。',
         'gw.relayTitle': '局域网转发（本插件中继）',
-        'gw.relayHint': '把网关再暴露到一个可选的地址与端口：调用方用下面的中继密钥，网关自身只监听本机。',
         'gw.relayUnavailable': '当前宿主没有提供转发接口（/chan-gateway），局域网转发暂不可配置。',
         'gw.relaySwitch': '启用局域网转发',
         'gw.relayBind': '监听地址',
@@ -851,7 +836,7 @@ window.__ModuleLoader__.load({
         'gw.relayKey': '中继密钥',
         'gw.rotate': '轮换',
         'gw.relayNote': '中继只放行模型接口（/v1/*），并要求携带中继密钥；局域网绑定意味着同网段的设备都能访问到这个端口。',
-        'gw.freeLaneNote': '免费车道（Our Free Model）自己的转发端口在「免费模型」页的「本地转发」分区。',
+        'gw.freeLaneNote': '免费模型使用独立的本地转发端口。',
         'chan.credits.left': '剩余积分',
         'chan.credits.tokens': '剩余 Token',
         'chan.credits.dollars': '剩余余额（USD）',
@@ -869,8 +854,8 @@ window.__ModuleLoader__.load({
         'chan.auto.ran': '今日已自动签到',
         'chan.auto.off': '今日尚未签到',
         'chan.auto.last': '上次结果：{result}',
-        'nav.tab.aggregate': '聚合渠道',
-        'nav.tab.workspace': '模型工作台（magpie）',
+        'nav.tab.aggregate': '自定义接口',
+        'nav.tab.workspace': '工作台',
         'engine.start': '打开工作台',
         'engine.starting': '正在启动工作台…',
         'engine.failed': '工作台启动失败',
@@ -985,9 +970,8 @@ window.__ModuleLoader__.load({
         'sub.noModels': '未指定模型',
         'sub.accounts': '{n} 个账号',
         'nav.tab.saver': '省 Token',
-        'nav.tab.routing': '路由',
+        'nav.tab.routing': '模型切换',
         'agg.title': '聚合渠道',
-        'agg.sub': '第三方提供商',
         'agg.registryCount': '注册表 {n} 家',
         'agg.configuredCount': '已配置 {n} 家',
         'agg.addProvider': '添加提供商',
@@ -1006,7 +990,6 @@ window.__ModuleLoader__.load({
         'agg.modelCount': '{n} 个模型',
         'agg.select': '配置',
         'agg.configuredTitle': '提供商目录',
-        'agg.configuredHint': '保存后立即生效：清单与模型选择器一起更新。',
         'agg.configured': '已配置',
         'agg.unconfigured': '未连接',
         'agg.connect': '连接',
@@ -1067,14 +1050,10 @@ window.__ModuleLoader__.load({
         'agg.auth.oauth': 'OAuth 登录',
         'agg.auth.adc': '云侧凭据',
         'saver.title': '省 Token',
-        'saver.sub': '在请求离开本机之前压缩它：工具输出重编码、提示词瘦身，以及五个不占用上游请求的本地应答。',
         'saver.master': '启用 Token 压缩',
         'saver.masterHint': '关掉后所有压缩立即停止，请求按原样发出；下面的设置保留。',
         'saver.rtk': 'RTK 工具输出压缩',
-        'saver.rtkWhat': '压缩的是工具结果：git diff / status / log、grep、find、ls、tree、构建日志、带行号的文件转储，以及重复的日志行。',
-        'saver.rtkSafety': '安全边界：报错的工具结果原样保留，小体积内容不碰，替换只在新文本更小且非空时发生——压缩结果永远不会比原文更大。',
         'saver.headroomTitle': '压缩上下文（Headroom）',
-        'saver.headroomWhat': '把整段上下文交给外部 headroom 服务重编码，默认 http://localhost:8787。本插件不内置该服务，默认关闭；服务不可达、超时或返回不符时整体放行，请求照发，理由写入诊断。',
         'saver.headroom': '启用 Headroom',
         'saver.headroomTest': '连接测试',
         'saver.headroomTesting': '测试中…',
@@ -1088,14 +1067,12 @@ window.__ModuleLoader__.load({
         'saver.headroomUsersHint': '开启后，用户轮次也会参与压缩；默认只压工具输出一侧。',
         'saver.headroomProbed': '已探测，结果见状态。',
         'saver.promptTitle': '提示词压缩',
-        'saver.promptHint': '在系统提示里追加一条写作指令。这是唯一能减少输出 Token 的压缩，因为它改变的是模型怎么写。',
         'saver.caveman': 'Caveman',
         'saver.cavemanWhat': '电报体回复：去掉客套与重复解释，只留结论与代码。',
         'saver.ponytail': 'Ponytail',
         'saver.ponytailWhat': 'YAGNI 最小实现：只写被要求的那一件事，不主动加抽象、配置与兜底。',
         'saver.voiceWarn': '注意：这两族会改变助手的说话方式，并且会留在你的对话记录里。默认关闭。',
         'saver.localTitle': '本地应答',
-        'saver.localHint': '这五类请求的答案就在请求体里，转发出去只是白花一次上游额度与一个来回。',
         'saver.local.enabled': '启用本地应答',
         'saver.local.quota': '额度探测',
         'saver.local.quotaHint': '回答「额度检查」这类探针，返回一句固定答复。',
@@ -1108,7 +1085,6 @@ window.__ModuleLoader__.load({
         'saver.local.filepath': '文件路径提取',
         'saver.local.filepathHint': '从命令与输出里解析出文件路径，返回结构化结果。',
         'saver.dashTitle': '节省统计',
-        'saver.dashHint': '按字节统计本机实际发生的压缩，只写入本机。',
         'saver.bytesBefore': '压缩前',
         'saver.bytesAfter': '压缩后',
         'saver.bytesSaved': '节省字节',
@@ -1130,9 +1106,7 @@ window.__ModuleLoader__.load({
         'saver.level.wenyan': '文言',
         'saver.level.wenyanUltra': '文言·极',
         'routing.title': '路由',
-        'routing.sub': '把若干模型串成一条降级链：链上第一个失败就换下一个，对调用方始终只有一个模型 ID。',
         'routing.chains': '已存链路',
-        'routing.chainsHint': '链路按输入顺序保存；引用当前不可用模型的链路会原样保留，车道恢复后自己回来。',
         'routing.empty': '还没有降级链',
         'routing.emptyHint': '一条链就是一个虚拟模型：在模型选择器里选它，请求按顺序尝试链上的每个真实模型。用来兜住某个车道临时不可用的时段。',
         'routing.newChain': '新建链路',
@@ -1188,14 +1162,18 @@ window.__ModuleLoader__.load({
         'routing.channel.aggregate': '聚合',
         'routing.channel.combo': '链路',
         'gw.clientsTitle': '接入客户端',
-        'gw.clientsHint': '免费车道转发端口（在「免费模型」页的「本地转发」里开关）的接入配方：地址与 Key 按实际绑定的端口与真实密钥生成。',
         'gw.clientsOff': '转发端口未启用',
-        'gw.clientsOffHint': '先到「免费模型」页的「本地转发」打开端口，这里才会给出可用的地址与配方。',
+        'gw.clientsOffHint': '在「设置 → 网络与转发」中开启本地转发。',
         'gw.clientsModels': '可转发模型 {n} 个',
       },
       en: {
         'meta.title': 'Our Free Model',
-        'meta.description': 'Free no-key models inside DeepSeek Harness: a roster that follows upstream, on-demand regional availability, genuinely enforced thinking levels, a token dashboard and an OpenAI-compatible local forward port.',
+        'nav.tab.privacy': 'Data & Privacy',
+        'privacy.local': 'Local statistics',
+        'privacy.stats': 'Usage and compression statistics are stored on this device and are not uploaded automatically.',
+        'privacy.requests': 'Model requests',
+        'privacy.providers': 'Online models receive your request through the selected provider. Availability checks also contact the provider.',
+        'fb.note': 'Feedback includes your plugin version and operating system.',
         'ann.pitch': 'All you do is install this plugin in dsh — no login, no sign-up, no API key, no other step of any kind. The frontier models are simply there, Muse Spark 1.3 and MiMo V2.6 among them. Completely free, with no usage cap.',
         nav: 'Our Free Model',
         title: 'Our Free Model',
@@ -1215,7 +1193,7 @@ window.__ModuleLoader__.load({
         'state.listed': 'Listed · not tested',
         'roster.selectable': 'Selectable models',
         'hint.listed': 'Listed by the channel; inference has not been tested. This does not confirm chat or tool use.',
-        'hint.region': 'This model is gated by egress country. Once a proxy changes your egress, the next probe moves it into the available group by itself.',
+        'hint.region': 'Check availability again after switching networks.',
         'hint.unknown': 'Not probed yet, so it stays reachable.',
         'hint.transportUnavailable': 'The local transport is unavailable. This is not an upstream model verdict; repair the local transport and test again.',
         'hint.hidden': 'The gateway names it but refuses to route it, so it is out of the model picker. It returns by itself as soon as a probe gets through.',
@@ -1273,15 +1251,10 @@ window.__ModuleLoader__.load({
         'tag.kiloChannel': 'Kilo channel · free pool (prompts may be logged by the upstream provider — never send sensitive content)',
         'roster.noLane': 'The co-paid EAC models are unavailable in this composition: the host did not present a recognized desktop or web profile, so the lane is not loaded.',
         'section.models': 'Model roster',
-        'section.modelsHint': 'Names and capacities come from the upstream roster and published capability tables; availability is measured from this machine.',
         'section.dash': 'Usage dashboard',
-        'section.dashHint': 'Written to this machine only; nothing is uploaded.',
         'section.forward': 'Local forward (OpenAI compatible)',
-        'section.forwardHint': 'Let other local tools reach these models through one base URL.',
         'section.egress': 'Egress outlet (subscription routing)',
-        'section.egressHint': 'Send inference and probe traffic through a proxy outlet to ease per-IP rate limits.',
         'section.laneExits': 'Free-lane exits',
-        'section.laneExitsHint': 'Route only the OpenCode free lane through these exits; everything else is unaffected. The free allowance is counted per exit IP, so when one is rate-limited the lane moves to the next within the same turn.',
         'laneLock.title': 'The free lane is held shut locally',
         'laneLock.quota': 'This exit answered one 429 at {since}, so the plugin is refusing free-lane requests locally until {until}.',
         'laneLock.locked': 'This exit answered one client-gate refusal (403) at {since}, so the plugin keeps refusing locally until the exit changes or you release it.',
@@ -1331,7 +1304,6 @@ window.__ModuleLoader__.load({
         'egress.direct': 'While off, requests go direct; the address is treated as a credential — kept in this machine\'s settings only, never sent down with the regular API payloads, readable only through the reveal button, masked here by default.',
         'egress.error': 'The outlet failed to start: {message}',
         'section.prefs': 'Plugin settings',
-        'section.prefsHint': 'Changes take full effect on the next load.',
         'pool.levelOk': 'Healthy',
         'pool.levelBusy': 'Busy',
         'pool.capacity': 'Pool capacity',
@@ -1349,7 +1321,6 @@ window.__ModuleLoader__.load({
         'pool.reasonUnknown': 'unknown cause',
         'pool.capacityUnknown': 'star data unavailable',
         'section.eac': 'EAC lane authorization',
-        'section.eacHint': 'EAC (co-paid) models need a GitHub login and a star; the free lane is unaffected.',
         'eac.pillOk': 'authorized',
         'eac.pillLocked': 'not authorized',
         'eac.pillRequired': 'enforced',
@@ -1466,7 +1437,7 @@ window.__ModuleLoader__.load({
         'visibility.unlisted': 'Unlisted models',
         'visibility.groupHidden': 'This group is hidden. Turn off the group switch above first.',
         'visibility.hint': 'Hiding affects the model picker and gateway listing only. Existing sessions keep working; restore visibility here.',
-        'visibility.policyTitle': 'Bulk visibility',
+        'visibility.policyTitle': 'Bulk controls',
         'visibility.policySummary': '{hidden} lane(s) hidden; allowlist mode advertises only selected models.',
         'visibility.blocklist': 'Show everything except hidden items',
         'visibility.allowlist': 'Show only selected models',
@@ -1538,16 +1509,13 @@ window.__ModuleLoader__.load({
         'ann.f2': 'Token heatmap and cumulative curve, per total or per model.',
         'ann.f3': 'Per-call samples of output speed (tok/s) and time to first token.',
         'ann.f4': 'OpenAI-compatible forward port with a generated API key.',
-        'ann.f5': 'Everything stays on this machine — no telemetry.',
         'ann.updates': 'News & upgrades',
         'ann.u1': 'Announcement center: pushes from the repository owner arrive live, with rich (HTML) layout.',
         'ann.u2': 'OS notifications: once enabled, new announcements and plugin updates raise system-level toasts.',
         'ann.u3': 'In-app upgrades: self-managed installs can update from settings; host-managed installs use their original installation method.',
         'ann.u4': 'Self-managed installs can use in-app upgrades and hot reload. For host-managed installs, update through the original installation method and reload as instructed by the host.',
         'section.news': 'Announcement center',
-        'section.newsHint': 'Published by the repository owner; this page receives them live.',
         'section.upgrade': 'Plugin upgrade',
-        'section.upgradeHint': 'Update according to the installation source; host-managed installs use their original installation method.',
         'upgrade.managed': 'This installation is managed by the host that installed it. Update through the original installation method; in-plugin checks, upgrades and hot reload are unavailable.',
         'news.unread': '{n} unread',
         'news.allRead': 'Mark all read',
@@ -1608,14 +1576,21 @@ window.__ModuleLoader__.load({
         'toast.annTitle': 'New announcement',
         'toast.updateTitle': 'Plugin update available',
         'toast.updateBody': 'Version {latest} is out (installed {current}). Upgrade from the settings page.',
+        'nav.tab.general': 'General',
+        'nav.tab.network': 'Network & forwarding',
+        'nav.tab.usage': 'Overview',
+        'roster.back': 'Back to overview',
+        'roster.probe': 'Recheck',
+        'roster.find': 'Search models',
+        'roster.none': 'No matching models',
         'nav.tab.free': 'Free models',
         'nav.tab.eac': 'EAC models',
-        'nav.tab.channels': 'EAC router',
+        'nav.tab.channels': 'Channel accounts',
         'nav.tab.picks': 'Picks',
         'nav.group.models': 'Models',
-        'nav.group.channels': 'Channels',
-        'nav.group.tuning': 'Tuning',
-        'nav.group.ops': 'Operations',
+        'nav.group.channels': 'Connections',
+        'nav.group.tuning': 'Settings',
+        'nav.group.ops': 'Usage',
         'nav.group.about': 'About',
         'nav.menu': 'Navigation',
         'nav.cmdPlaceholder': 'Jump to a page or group…',
@@ -1625,11 +1600,9 @@ window.__ModuleLoader__.load({
         'star.cta': 'Star',
         'star.title': 'Star this repository on GitHub',
         'picks.title': 'Recommended projects',
-        'picks.sub': 'A set of open-source projects by the same author: bringing the agent to a native desktop, keeping hundreds of plugins working together, and keeping video and design work on this machine. If they are useful, a star is the thanks they understand.',
         'picks.foot': 'A star is the only payslip an open-source project gets — it decides how much more time the author can spend. Every project here is free, open source and ad-free; one click is the most concrete support there is.',
         'nav.tab.feedback': 'Feedback',
         'fb.title': 'Feedback & wishes',
-        'fb.sub': 'Report a problem, or tell us what you want to see',
         'fb.signIn': 'Sign in with GitHub',
         'fb.signOut': 'Sign out {login}',
         'fb.gateTitle': 'Sign in to submit',
@@ -1655,7 +1628,6 @@ window.__ModuleLoader__.load({
         'fb.denied': 'GitHub authorization was not completed.',
         'fb.stale': 'Your feedback sign-in has lapsed. Sign in with GitHub again to resubmit — your text is still here.',
         'fb.version': 'Version',
-        'fb.note': 'A submission carries your plugin version and operating system so the report can be placed. Nothing else is read from this machine.',
         'picks.stars': 'Stars',
         'picks.forks': 'Forks',
         'picks.fork': 'Fork',
@@ -1690,8 +1662,7 @@ window.__ModuleLoader__.load({
         'picks.design.tag3': 'Native preview canvas',
         'picks.design.tag4': 'Real file export',
         'free.title': 'Free models',
-        'free.sub': 'Anonymous free and Kilo models share this pool. Water shows the selectable share; measured availability is shown separately.',
-        'nav.tab.extensions': 'OFM channel extensions',
+        'nav.tab.extensions': 'Extensions',
         'ext.search': 'Search extensions',
         'ext.all': 'All',
         'ext.title': 'OFM channel extensions',
@@ -1700,7 +1671,6 @@ window.__ModuleLoader__.load({
         'ext.viewSource': 'View source',
         'ext.indexFresh': 'Signed index generated {at}',
         'ext.bunHint': 'OpenCode free-lane inference needs a local Bun. Install Bun (bun.sh or npm i -g bun) and restart, or point OUR_FREE_MODEL_BUN at its executable.',
-        'ext.sub': 'A marketplace for channel and enhancement modules: signed index, sandboxed runs, decoupled from the core — install a channel and its models appear on the free page.',
         'ext.tabDiscover': 'Discover',
         'ext.tabInstalled': 'Installed',
         'ext.tabSecurity': 'Safety',
@@ -1793,18 +1763,14 @@ window.__ModuleLoader__.load({
         'ext.shelfTitle': 'Migration: the list carries ids, versions, toggles and config — never secrets',
         'sponsor.bannerTag': 'Relay',
         'sponsor.bannerTitle': 'Beichen API relay',
-        'sponsor.bannerDescription': 'OFM’s official relay partner provides stable, open and cost-effective model API access. Claude, ChatGPT, Grok, Gemini, GLM, Kimi and DeepSeek are supported for one consistent setup in Codex, Gemini CLI, Claude Code and other developer tools. Invite others to receive 10% cashback.',
         'sponsor.bannerCta': 'View now',
-        'free.tankLabel': 'Selectable free-pool models',
-        'free.tankNote': 'Water = unblocked candidates / total ({selectable}/{total}); untested models remain candidates, not verified successes.',
+        'free.tankLabel': 'Selectable',
         'free.tankEmpty': 'No models have been discovered in this free pool.',
         'free.statHint': 'The five status counts add up to all anonymous free and Kilo models ({total}); listed but untested models are counted as not probed.',
         'free.sources': 'Anonymous free {anonymous} · Kilo {kilo}',
         'eac.title': 'EAC models',
-        'eac.sub': 'The desktop co-paid lane: unlocked by a GitHub login plus a star, independent of the free lane.',
         'eac.tankLabel': 'Co-paid pool pressure',
         'chan.title': 'EAC router',
-        'chan.sub': 'Account channels',
         'chan.backup.title': 'Account backup',
         'chan.backup.export': 'Export account backup',
         'chan.backup.import': 'Import account backup',
@@ -1917,13 +1883,12 @@ window.__ModuleLoader__.load({
         'chan.invalidResponse': 'The channel returned invalid data. Please retry.',
         'chan.confirm.delete': 'Remove account {name}? Its credential is deleted with it.',
         'chan.rpc.unavailable': 'This host exposes no connection service, so channel actions are unavailable.',
-        'nav.tab.ledger': 'Dashboard',
-        'nav.tab.logs': 'Request log',
-        'nav.tab.gateway': 'Gateway',
+        'nav.tab.ledger': 'Channel usage',
+        'nav.tab.logs': 'Request logs',
+        'nav.tab.gateway': 'API gateway',
         'nav.tab.upgrade': 'Plugin upgrade',
         'chan.titleSingle': 'Channel',
         'dash.title': 'Usage dashboard',
-        'dash.sub': 'Token spend and inference metrics for the channel models: input/output/reasoning/cache, pivoted by account and by model.',
         'dash.today': 'Today',
         'dash.all': 'All time',
         'dash.refresh': 'Refresh',
@@ -1941,12 +1906,9 @@ window.__ModuleLoader__.load({
         'dash.successRate': 'Success',
         'dash.failed': 'Failed',
         'dash.recentTitle': 'Overview · Recent requests',
-        'dash.recentHint': 'From the pack\'s per-request ledger: time, account, TTFT, speed and the token breakdown.',
         'dash.empty': 'Nothing yet — one conversation through a channel model starts the record.',
         'dash.accountsTitle': 'Per-account usage & model mix',
-        'dash.accountsHint': 'Requests and token breakdown per account, with the most-used models.',
         'dash.modelsTitle': 'Model performance & usage',
-        'dash.modelsHint': 'TTFT, speed and token statistics per model · usage share is by tokens spent.',
         'log.time': 'Time',
         'log.model': 'Model',
         'log.account': 'Account',
@@ -1971,16 +1933,13 @@ window.__ModuleLoader__.load({
         'log.modelMix': 'Model mix',
         'log.unattributed': 'Unattributed',
         'logs.title': 'Request log',
-        'logs.sub': 'Every request in detail: result, duration, TTFT, speed and the token breakdown; hover a failed row for the reason.',
         'logs.auto': 'Refresh every 10 s',
         'logs.count': '{total} entries · {shown} on this page',
         'logs.empty': 'No requests recorded yet.',
         'logs.page': 'Page {page} of {pages}',
         'logs.windowNote': 'Per-request rows cover a recent window only; history is kept as daily aggregates (~90 days) — the dashboard\'s "All time" reads those.',
         'gw.title': 'Gateway settings',
-        'gw.sub': 'Serve the channel models over an OpenAI-compatible API to this machine and the LAN: endpoint, key and relay port live here.',
         'gw.gatewayTitle': 'Channel gateway (OpenAI compatible)',
-        'gw.gatewayHint': 'Covers every connected channel; Chat Completions and Responses are both served.',
         'gw.running': 'Running',
         'gw.stopped': 'Not running',
         'gw.envBlocked': 'Disabled by environment',
@@ -1995,7 +1954,6 @@ window.__ModuleLoader__.load({
         'gw.models': 'Servable models',
         'gw.portNote': 'The port can be moved with the DSH_OPENAI_GATEWAY_PORT environment variable.',
         'gw.relayTitle': 'LAN relay (this plugin\'s)',
-        'gw.relayHint': 'Re-expose the gateway on an address and port you choose: callers use the relay key below, and the gateway itself stays on the loopback.',
         'gw.relayUnavailable': 'This host does not expose the relay route (/chan-gateway), so the LAN relay cannot be configured here.',
         'gw.relaySwitch': 'Enable LAN relay',
         'gw.relayBind': 'Bind address',
@@ -2006,7 +1964,7 @@ window.__ModuleLoader__.load({
         'gw.relayKey': 'Relay key',
         'gw.rotate': 'Rotate',
         'gw.relayNote': 'The relay forwards only the model routes (/v1/*) and demands the relay key; binding to the LAN means every device on the network can reach that port.',
-        'gw.freeLaneNote': 'The free lane (Our Free Model) has its own forward port under "Local forward" on the Free models page.',
+        'gw.freeLaneNote': 'Free models use a separate local port.',
         'chan.credits.left': 'Credits left',
         'chan.credits.tokens': 'Tokens left',
         'chan.credits.dollars': 'Balance left (USD)',
@@ -2024,8 +1982,8 @@ window.__ModuleLoader__.load({
         'chan.auto.ran': 'Checked in today',
         'chan.auto.off': 'Not checked in today',
         'chan.auto.last': 'Last result: {result}',
-        'nav.tab.aggregate': 'Aggregate',
-        'nav.tab.workspace': 'Model workspace (magpie)',
+        'nav.tab.aggregate': 'API providers',
+        'nav.tab.workspace': 'Workspace',
         'engine.start': 'Open workspace',
         'engine.starting': 'Starting workspace…',
         'engine.failed': 'Workspace could not start',
@@ -2140,9 +2098,8 @@ window.__ModuleLoader__.load({
         'sub.noModels': 'No models specified',
         'sub.accounts': '{n} accounts',
         'nav.tab.saver': 'Token savers',
-        'nav.tab.routing': 'Routing',
+        'nav.tab.routing': 'Model fallback',
         'agg.title': 'Aggregate providers',
-        'agg.sub': 'Third-party providers',
         'agg.registryCount': '{n} in the registry',
         'agg.configuredCount': '{n} configured',
         'agg.addProvider': 'Add provider',
@@ -2161,7 +2118,6 @@ window.__ModuleLoader__.load({
         'agg.modelCount': '{n} models',
         'agg.select': 'Configure',
         'agg.configuredTitle': 'Provider directory',
-        'agg.configuredHint': 'Changes take effect immediately: saving updates the roster and the model picker together.',
         'agg.configured': 'Configured',
         'agg.unconfigured': 'Not connected',
         'agg.connect': 'Connect',
@@ -2222,14 +2178,10 @@ window.__ModuleLoader__.load({
         'agg.auth.oauth': 'OAuth login',
         'agg.auth.adc': 'Cloud credentials',
         'saver.title': 'Token savers',
-        'saver.sub': 'Compact a request before it leaves this machine: tool output re-encoded, the prompt slimmed, and five answers produced locally without an upstream call.',
         'saver.master': 'Enable token compaction',
         'saver.masterHint': 'Turning this off stops every saver at once and sends requests as written; the settings below are kept.',
         'saver.rtk': 'RTK tool-output compaction',
-        'saver.rtkWhat': 'What it compacts: tool results — git diff / status / log, grep, find, ls, tree, build logs, numbered file dumps and duplicate log lines.',
-        'saver.rtkSafety': 'Safety rules: an error result is left untouched, small bodies are not touched, and a blob is replaced only when the new text is non-empty and strictly smaller — a compacted result is never larger than the original.',
         'saver.headroomTitle': 'Compress context (Headroom)',
-        'saver.headroomWhat': 'Hands the whole transcript to an external headroom service for re-encoding, default http://localhost:8787. This plugin does not bundle it and ships it off; an unreachable, slow or malformed service is bypassed and the request goes out as written, with the reason recorded in the diagnostics.',
         'saver.headroom': 'Enable Headroom',
         'saver.headroomTest': 'Test connection',
         'saver.headroomTesting': 'Testing…',
@@ -2243,14 +2195,12 @@ window.__ModuleLoader__.load({
         'saver.headroomUsersHint': 'When on, user turns are compressed too; by default only the tool-output side is.',
         'saver.headroomProbed': 'Probed; see the status.',
         'saver.promptTitle': 'Prompt shaping',
-        'saver.promptHint': 'Appends a writing instruction to the system prompt. It is the only saver that can cut output tokens, because it changes what the model writes.',
         'saver.caveman': 'Caveman',
         'saver.cavemanWhat': 'Terse replies: pleasantries and repeated explanation dropped, conclusions and code kept.',
         'saver.ponytail': 'Ponytail',
         'saver.ponytailWhat': 'YAGNI-minimal replies: only the one thing that was asked for, no unrequested abstraction, config or fallback.',
         'saver.voiceWarn': 'Heads-up: both families change how the assistant talks, and that lands in your transcript. Off by default.',
         'saver.localTitle': 'Local answers',
-        'saver.localHint': 'The answer to these five requests is already in the request body; forwarding one spends a round trip and upstream quota on a question with one right answer.',
         'saver.local.enabled': 'Enable local answers',
         'saver.local.quota': 'Quota probe',
         'saver.local.quotaHint': 'Answers a "quota check" probe with a fixed line.',
@@ -2263,7 +2213,6 @@ window.__ModuleLoader__.load({
         'saver.local.filepath': 'Filepath extraction',
         'saver.local.filepathHint': 'Parses the file paths out of a command and its output, and returns them structured.',
         'saver.dashTitle': 'Savings',
-        'saver.dashHint': 'Bytes actually compacted on this machine, written locally only.',
         'saver.bytesBefore': 'Before',
         'saver.bytesAfter': 'After',
         'saver.bytesSaved': 'Bytes saved',
@@ -2285,9 +2234,7 @@ window.__ModuleLoader__.load({
         'saver.level.wenyan': 'Classical',
         'saver.level.wenyanUltra': 'Classical · ultra',
         'routing.title': 'Routing',
-        'routing.sub': 'Chain several models into one fallback chain: when a link refuses, the next one answers, and the caller still sees a single model id.',
         'routing.chains': 'Stored chains',
-        'routing.chainsHint': 'Chains are stored in the order you entered them; a chain that references a model which is unavailable right now is kept as written and comes back by itself when the lane does.',
         'routing.empty': 'No fallback chain yet',
         'routing.emptyHint': 'A chain is a virtual model: pick it in the model picker and the request tries each real model on the chain in order. Use one to cover the hours when a lane is down.',
         'routing.newChain': 'New chain',
@@ -2343,14 +2290,18 @@ window.__ModuleLoader__.load({
         'routing.channel.aggregate': 'Aggregate',
         'routing.channel.combo': 'Chain',
         'gw.clientsTitle': 'Connect a client',
-        'gw.clientsHint': 'How the free lane\'s forward port (enabled under "Local forward" on the Free models page) plugs into each client: addresses and keys below are generated from the port that actually bound and the real key.',
         'gw.clientsOff': 'The forward port is off',
-        'gw.clientsOffHint': 'Enable it under "Local forward" on the Free models page first; only then does this section have a usable address and recipes.',
+        'gw.clientsOffHint': 'Enable local forwarding in Settings → Network & forwarding.',
         'gw.clientsModels': '{n} servable models',
       },
       ru: {
         'meta.title': 'Our Free Model',
-        'meta.description': 'Бесплатные модели без ключа внутри DeepSeek Harness: список моделей, который следует за апстримом, региональная доступность, проверяемая по запросу, реально применяемые уровни размышлений, панель токенов и локальный порт переадресации, совместимый с OpenAI.',
+        'nav.tab.privacy': 'Данные и конфиденциальность',
+        'privacy.local': 'Локальная статистика',
+        'privacy.stats': 'Статистика использования и сжатия хранится на устройстве и не отправляется автоматически.',
+        'privacy.requests': 'Запросы к моделям',
+        'privacy.providers': 'Запросы к онлайн-моделям отправляются выбранному провайдеру. Проверка доступности также обращается к провайдеру.',
+        'fb.note': 'Вместе с отзывом отправляются версия плагина и сведения об операционной системе.',
         'ann.pitch': 'Всё, что нужно, — установить этот плагин в dsh: без входа, без регистрации, без API-ключа и вообще без каких-либо шагов. Фронтирные модели уже доступны, включая Muse Spark 1.3 и MiMo V2.6. Полностью бесплатно, без ограничений на использование.',
         nav: 'Our Free Model',
         title: 'Our Free Model',
@@ -2370,7 +2321,7 @@ window.__ModuleLoader__.load({
         'state.listed': 'В списке · не проверена',
         'roster.selectable': 'Модели, доступные для выбора',
         'hint.listed': 'Указана в канале, но вывод не проверялся. Это не подтверждает работу чата или инструментов.',
-        'hint.region': 'Модель ограничена страной внешнего выхода. Как только прокси сменит внешний выход, следующая проверка сама переведёт её в группу доступных.',
+        'hint.region': 'После смены сети повторите проверку.',
         'hint.unknown': 'Ещё не проверялась, поэтому остаётся доступной.',
         'hint.transportUnavailable': 'Локальный транспорт недоступен. Это не вердикт апстрима о модели — исправьте локальный транспорт и повторите проверку.',
         'hint.hidden': 'Шлюз её называет, но отказывается маршрутизировать, поэтому её нет в выборе моделей. Она вернётся сама, как только проверка пройдёт.',
@@ -2428,15 +2379,10 @@ window.__ModuleLoader__.load({
         'tag.kiloChannel': 'Канал Kilo · бесплатный пул (апстрим-провайдер может логировать промпты — не отправлять конфиденциальные данные)',
         'roster.noLane': 'Модели EAC с совместной оплатой недоступны в этой сборке: хост не распознал профиль десктопа или веба, поэтому канал не загружен.',
         'section.models': 'Список моделей',
-        'section.modelsHint': 'Названия и характеристики берутся из списка моделей апстрима и опубликованных таблиц возможностей; доступность измеряется с этой машины.',
         'section.dash': 'Панель расхода',
-        'section.dashHint': 'Пишется только на этой машине; ничего не отправляется.',
         'section.forward': 'Локальная переадресация (совместима с OpenAI)',
-        'section.forwardHint': 'Позволяет другим локальным инструментам обращаться к этим моделям через один базовый URL.',
         'section.egress': 'Узел внешнего выхода (маршрутизация по подписке)',
-        'section.egressHint': 'Отправляет трафик вывода и проверок через прокси-узел, чтобы ослабить ограничения частоты по IP.',
         'section.laneExits': 'Внешние выходы для бесплатного канала',
-        'section.laneExitsHint': 'Через эти выходы идёт только бесплатный канал OpenCode, остальное не затрагивается. Бесплатный лимит считается по IP выхода, поэтому когда один упирается в ограничение частоты, канал в том же ходе переходит к следующему.',
         'laneLock.title': 'Бесплатный канал закрыт локально',
         'laneLock.quota': 'Этот выход ответил 429 в {since}, поэтому плагин до {until} отказывает запросам бесплатного канала локально.',
         'laneLock.locked': 'Этот выход ответил отказом клиентского шлюза (403) в {since}, поэтому плагин отказывает локально, пока выход не сменится или пока блокировку не снимут.',
@@ -2486,7 +2432,6 @@ window.__ModuleLoader__.load({
         'egress.direct': 'Пока выход выключен, запросы идут напрямую; адрес считается учётными данными — хранится только в настройках этой машины, не отправляется с обычными API-запросами, читается лишь через кнопку показа и по умолчанию скрыт.',
         'egress.error': 'Выход не запустился: {message}',
         'section.prefs': 'Настройки плагина',
-        'section.prefsHint': 'Изменения вступят в силу при следующей загрузке.',
         'pool.levelOk': 'В норме',
         'pool.levelBusy': 'Загружен',
         'pool.capacity': 'Ёмкость пула',
@@ -2504,7 +2449,6 @@ window.__ModuleLoader__.load({
         'pool.reasonUnknown': 'неизвестная причина',
         'pool.capacityUnknown': 'данные о звёздах недоступны',
         'section.eac': 'Авторизация канала EAC',
-        'section.eacHint': 'Моделям EAC (с совместной оплатой) нужен вход через GitHub и звезда; на бесплатный канал это не влияет.',
         'eac.pillOk': 'авторизовано',
         'eac.pillLocked': 'не авторизовано',
         'eac.pillRequired': 'обязательно',
@@ -2621,7 +2565,7 @@ window.__ModuleLoader__.load({
         'visibility.unlisted': 'Модели вне списка',
         'visibility.groupHidden': 'Эта группа скрыта. Сначала нужно выключить переключатель группы выше.',
         'visibility.hint': 'Скрытие влияет только на выбор модели и список в шлюзе. Существующие сессии продолжат работать; вернуть видимость можно здесь.',
-        'visibility.policyTitle': 'Массовая настройка видимости',
+        'visibility.policyTitle': 'Групповое управление',
         'visibility.policySummary': 'Скрыто каналов: {hidden}; в режиме белого списка показываются только выбранные модели.',
         'visibility.blocklist': 'Показывать всё, кроме скрытого',
         'visibility.allowlist': 'Показывать только выбранные модели',
@@ -2693,16 +2637,13 @@ window.__ModuleLoader__.load({
         'ann.f2': 'Тепловая карта токенов и накопительный график — в целом или по модели.',
         'ann.f3': 'Замеры по вызовам: скорость вывода (tok/s) и время до первого токена.',
         'ann.f4': 'OpenAI-совместимый порт переадресации со сгенерированным API-ключом.',
-        'ann.f5': 'Всё остаётся на этой машине — без телеметрии.',
         'ann.updates': 'Новости и обновления',
         'ann.u1': 'Центр объявлений: рассылки от владельца репозитория приходят в реальном времени, с расширенной (HTML) вёрсткой.',
         'ann.u2': 'Уведомления ОС: после включения новые объявления и обновления плагина показываются системными тостами.',
         'ann.u3': 'Обновления в приложении: самостоятельно установленные копии обновляются из настроек; управляемые хостом — исходным способом установки.',
         'ann.u4': 'Самостоятельные установки поддерживают обновление в приложении и горячую перезагрузку. Управляемые хостом обновляются исходным способом установки, а перезагрузка — по инструкции хоста.',
         'section.news': 'Центр объявлений',
-        'section.newsHint': 'Публикует владелец репозитория; страница получает их в реальном времени.',
         'section.upgrade': 'Обновление плагина',
-        'section.upgradeHint': 'Обновление зависит от источника установки; для установок под управлением хоста используется исходный способ.',
         'upgrade.managed': 'Эта установка управляется хостом, который её установил. Обновление — исходным способом установки; проверка, установка обновлений и горячая перезагрузка из плагина недоступны.',
         'news.unread': '{n} непрочитанных',
         'news.allRead': 'Отметить все прочитанными',
@@ -2769,22 +2710,27 @@ window.__ModuleLoader__.load({
         'nav.cmdHint': '↑↓ Выбор · ↵ Открыть · Esc Закрыть',
         'nav.cmdOpen': 'Быстрый переход',
         'nav.group.models': 'Модели',
-        'nav.group.channels': 'Каналы',
-        'nav.group.tuning': 'Настройка',
-        'nav.group.ops': 'Эксплуатация',
+        'nav.group.channels': 'Подключение',
+        'nav.group.tuning': 'Настройки',
+        'nav.group.ops': 'Расход',
         'nav.group.about': 'О плагине',
+        'nav.tab.general': 'Общие',
+        'nav.tab.network': 'Сеть и порты',
+        'nav.tab.usage': 'Обзор',
+        'roster.back': 'Назад к обзору',
+        'roster.probe': 'Проверить',
+        'roster.find': 'Поиск модели',
+        'roster.none': 'Нет подходящих моделей',
         'nav.tab.free': 'Бесплатные модели',
         'nav.tab.eac': 'Модели EAC',
-        'nav.tab.channels': 'Каналы EAC',
+        'nav.tab.channels': 'Аккаунты каналов',
         'nav.tab.picks': 'Подборка',
         'star.cta': 'Поставить звезду',
         'star.title': 'Поставить звезду репозиторию на GitHub',
         'picks.title': 'Рекомендуемые проекты',
-        'picks.sub': 'Несколько open-source проектов одного автора: агент в нативном десктопе, сотни плагинов, работающих вместе, и работа с видео и дизайном прямо на этой машине. Если они полезны, звезда — та благодарность, которую они понимают.',
         'picks.foot': 'Звезда — единственная зарплата open-source проекта: она решает, сколько ещё времени автор сможет уделить работе. Все проекты здесь бесплатны, открыты и без рекламы; один клик — самая конкретная поддержка.',
-        'nav.tab.feedback': 'Обратная связь',
+        'nav.tab.feedback': 'Отзывы',
         'fb.title': 'Обратная связь и пожелания',
-        'fb.sub': 'Сообщить о проблеме или рассказать, что хотелось бы видеть',
         'fb.signIn': 'Войти через GitHub',
         'fb.signOut': 'Выйти ({login})',
         'fb.gateTitle': 'Вход для отправки',
@@ -2810,7 +2756,6 @@ window.__ModuleLoader__.load({
         'fb.denied': 'Авторизация в GitHub не завершена.',
         'fb.stale': 'Сессия входа в обратную связь истекла. Нужен повторный вход через GitHub для отправки — текст сохранился.',
         'fb.version': 'Версия',
-        'fb.note': 'К отправке прилагаются версия плагина и операционная система, чтобы понять контекст отчёта. Больше с этой машины ничего не читается.',
         'picks.stars': 'Звёзды',
         'picks.forks': 'Форки',
         'picks.fork': 'Форк',
@@ -2845,8 +2790,7 @@ window.__ModuleLoader__.load({
         'picks.design.tag3': 'Нативный холст предпросмотра',
         'picks.design.tag4': 'Экспорт в файлы',
         'free.title': 'Бесплатные модели',
-        'free.sub': 'Анонимные бесплатные модели и модели Kilo делят этот пул. Вода показывает долю, доступную для выбора; измеренная доступность показана отдельно.',
-        'nav.tab.extensions': 'Расширения каналов OFM',
+        'nav.tab.extensions': 'Расширения',
         'ext.search': 'Поиск расширений',
         'ext.all': 'Все',
         'ext.title': 'Расширения каналов OFM',
@@ -2855,7 +2799,6 @@ window.__ModuleLoader__.load({
         'ext.viewSource': 'Открыть исходники',
         'ext.indexFresh': 'Подписанный индекс создан {at}',
         'ext.bunHint': 'Для инференса через бесплатный канал OpenCode нужен локальный Bun. Установить Bun (bun.sh или npm i -g bun) и перезапустить либо указать его исполняемый файл в OUR_FREE_MODEL_BUN.',
-        'ext.sub': 'Магазин модулей каналов и улучшений: подписанный индекс, запуск в песочнице, независимость от ядра — установить канал, и его модели появятся на странице бесплатных моделей.',
         'ext.tabDiscover': 'Обзор',
         'ext.tabInstalled': 'Установленные',
         'ext.tabSecurity': 'Безопасность',
@@ -2948,18 +2891,14 @@ window.__ModuleLoader__.load({
         'ext.shelfTitle': 'Перенос: в списке есть id, версии, переключатели и конфигурация, но секретов там никогда нет',
         'sponsor.bannerTag': 'Ретранслятор',
         'sponsor.bannerTitle': 'Ретранслятор Beichen API',
-        'sponsor.bannerDescription': 'Официальный партнёр OFM по ретрансляции даёт стабильный, открытый и выгодный доступ к API моделей. Поддерживаются Claude, ChatGPT, Grok, Gemini, GLM, Kimi и DeepSeek — единая настройка в Codex, Gemini CLI, Claude Code и других инструментах разработчика. Приглашение других даёт 10% кэшбэка.',
         'sponsor.bannerCta': 'Смотреть',
-        'free.tankLabel': 'Доступные модели бесплатного пула',
-        'free.tankNote': 'Вода = незаблокированные кандидаты / всего ({selectable}/{total}); непроверенные модели остаются кандидатами, а не подтверждёнными рабочими.',
+        'free.tankLabel': 'Доступно',
         'free.tankEmpty': 'В этом бесплатном пуле модели не обнаружены.',
         'free.statHint': 'Пять счётчиков статусов в сумме дают все анонимные бесплатные модели и модели Kilo ({total}); модели из списка без проверки считаются непроверенными.',
         'free.sources': 'Анонимные бесплатные {anonymous} · Kilo {kilo}',
         'eac.title': 'Модели EAC',
-        'eac.sub': 'Канал с совместной оплатой в десктопе: открывается входом через GitHub и звездой, не зависит от бесплатного канала.',
         'eac.tankLabel': 'Нагрузка пула с совместной оплатой',
         'chan.title': 'Каналы EAC',
-        'chan.sub': 'Каналы аккаунтов',
         'chan.backup.title': 'Резервная копия аккаунтов',
         'chan.backup.export': 'Экспорт резервной копии',
         'chan.backup.import': 'Импорт резервной копии',
@@ -3072,13 +3011,12 @@ window.__ModuleLoader__.load({
         'chan.invalidResponse': 'Канал вернул неверные данные. Повторите попытку.',
         'chan.confirm.delete': 'Удалить аккаунт {name}? Вместе с ним удалится его ключ доступа.',
         'chan.rpc.unavailable': 'Этот хост не предоставляет сервис подключений, поэтому действия с каналами недоступны.',
-        'nav.tab.ledger': 'Панель',
+        'nav.tab.ledger': 'Расход по каналам',
         'nav.tab.logs': 'Журнал запросов',
-        'nav.tab.gateway': 'Шлюз',
+        'nav.tab.gateway': 'Шлюз API',
         'nav.tab.upgrade': 'Обновление плагина',
         'chan.titleSingle': 'Канал',
         'dash.title': 'Панель данных об использовании',
-        'dash.sub': 'Расход токенов и метрики инференса по моделям канала: вход/выход/рассуждения/кэш, в разрезе аккаунтов и моделей.',
         'dash.today': 'Сегодня',
         'dash.all': 'Всё время',
         'dash.refresh': 'Обновить',
@@ -3096,12 +3034,9 @@ window.__ModuleLoader__.load({
         'dash.successRate': 'Успешно',
         'dash.failed': 'Ошибки',
         'dash.recentTitle': 'Обзор · Последние запросы',
-        'dash.recentHint': 'Из журнала запросов пакета: время, аккаунт, TTFT, скорость и разбивка по токенам.',
         'dash.empty': 'Пока пусто — запись начнётся с первого диалога через модель канала.',
         'dash.accountsTitle': 'Использование по аккаунтам и состав моделей',
-        'dash.accountsHint': 'Запросы и разбивка токенов по аккаунтам с самыми используемыми моделями.',
         'dash.modelsTitle': 'Производительность и использование моделей',
-        'dash.modelsHint': 'TTFT, скорость и статистика токенов по моделям · доля использования считается по потраченным токенам.',
         'log.time': 'Время',
         'log.model': 'Модель',
         'log.account': 'Аккаунт',
@@ -3126,16 +3061,13 @@ window.__ModuleLoader__.load({
         'log.modelMix': 'Состав моделей',
         'log.unattributed': 'Без привязки',
         'logs.title': 'Журнал запросов',
-        'logs.sub': 'Каждый запрос в деталях: результат, длительность, TTFT, скорость и разбивка по токенам; причина видна при наведении на неудачную строку.',
         'logs.auto': 'Обновлять каждые 10 с',
         'logs.count': '{total} записей · {shown} на этой странице',
         'logs.empty': 'Запросов пока нет.',
         'logs.page': 'Страница {page} из {pages}',
         'logs.windowNote': 'Строки по запросам охватывают только последний период; история хранится как дневные агрегаты (~90 дней) — именно их читает раздел «Всё время» на панели.',
         'gw.title': 'Настройки шлюза',
-        'gw.sub': 'Отдавать модели каналов по OpenAI-совместимому API на эту машину и в локальную сеть: эндпоинт, ключ и порт релея настраиваются здесь.',
         'gw.gatewayTitle': 'Шлюз каналов (совместим с OpenAI)',
-        'gw.gatewayHint': 'Охватывает все подключённые каналы; доступны и Chat Completions, и Responses.',
         'gw.running': 'Работает',
         'gw.stopped': 'Не работает',
         'gw.envBlocked': 'Отключено переменными окружения',
@@ -3150,7 +3082,6 @@ window.__ModuleLoader__.load({
         'gw.models': 'Доступные модели',
         'gw.portNote': 'Порт можно изменить переменной окружения DSH_OPENAI_GATEWAY_PORT.',
         'gw.relayTitle': 'LAN-релей (этого плагина)',
-        'gw.relayHint': 'Открыть шлюз заново на выбранном адресе и порту: клиенты используют ключ релея ниже, а сам шлюз остаётся на loopback.',
         'gw.relayUnavailable': 'Этот хост не предоставляет маршрут релея (/chan-gateway), поэтому LAN-релей здесь настроить нельзя.',
         'gw.relaySwitch': 'Включить LAN-релей',
         'gw.relayBind': 'Адрес привязки',
@@ -3161,7 +3092,7 @@ window.__ModuleLoader__.load({
         'gw.relayKey': 'Ключ релея',
         'gw.rotate': 'Перевыпустить',
         'gw.relayNote': 'Релей передаёт только маршруты моделей (/v1/*) и требует ключ релея; привязка к локальной сети означает, что этот порт доступен с любого устройства в сети.',
-        'gw.freeLaneNote': 'У бесплатного канала (Our Free Model) свой порт переадресации — в разделе «Локальная переадресация» на странице бесплатных моделей.',
+        'gw.freeLaneNote': 'У бесплатных моделей отдельный локальный порт.',
         'chan.credits.left': 'Остаток кредитов',
         'chan.credits.tokens': 'Остаток токенов',
         'chan.credits.dollars': 'Остаток баланса (USD)',
@@ -3179,8 +3110,8 @@ window.__ModuleLoader__.load({
         'chan.auto.ran': 'Сегодня отмечено',
         'chan.auto.off': 'Сегодня не отмечено',
         'chan.auto.last': 'Последний результат: {result}',
-        'nav.tab.aggregate': 'Агрегированный канал',
-        'nav.tab.workspace': 'Рабочая область моделей (magpie)',
+        'nav.tab.aggregate': 'Провайдеры API',
+        'nav.tab.workspace': 'Рабочая область',
         'engine.start': 'Открыть рабочую область',
         'engine.starting': 'Запуск рабочей области…',
         'engine.failed': 'Не удалось запустить рабочую область',
@@ -3295,9 +3226,8 @@ window.__ModuleLoader__.load({
         'sub.noModels': 'Модели не указаны',
         'sub.accounts': '{n} аккаунтов',
         'nav.tab.saver': 'Экономия токенов',
-        'nav.tab.routing': 'Маршрутизация',
+        'nav.tab.routing': 'Смена модели',
         'agg.title': 'Провайдеры-агрегаторы',
-        'agg.sub': 'Сторонние провайдеры',
         'agg.registryCount': 'В реестре: {n}',
         'agg.configuredCount': 'Настроено: {n}',
         'agg.addProvider': 'Добавить провайдера',
@@ -3316,7 +3246,6 @@ window.__ModuleLoader__.load({
         'agg.modelCount': '{n} моделей',
         'agg.select': 'Настроить',
         'agg.configuredTitle': 'Каталог провайдеров',
-        'agg.configuredHint': 'Изменения применяются сразу: сохранение обновляет и список моделей, и выбор модели.',
         'agg.configured': 'Настроен',
         'agg.unconfigured': 'Не подключён',
         'agg.connect': 'Подключить',
@@ -3377,14 +3306,10 @@ window.__ModuleLoader__.load({
         'agg.auth.oauth': 'Вход через OAuth',
         'agg.auth.adc': 'Облачные учётные данные',
         'saver.title': 'Экономия токенов',
-        'saver.sub': 'Сжать запрос до отправки с этой машины: вывод инструментов перекодируется, промпт укорачивается, а пять ответов формируются локально без обращения к апстриму.',
         'saver.master': 'Включить сжатие токенов',
         'saver.masterHint': 'Если выключить, все механизмы сжатия отключатся сразу и запросы пойдут как есть; настройки ниже сохранятся.',
         'saver.rtk': 'Сжатие вывода инструментов RTK',
-        'saver.rtkWhat': 'Что сжимается: результаты инструментов — git diff / status / log, grep, find, ls, tree, логи сборки, нумерованные дампы файлов и повторяющиеся строки логов.',
-        'saver.rtkSafety': 'Правила безопасности: результат с ошибкой не изменяется, небольшие тела не затрагиваются, а блок заменяется только когда новый текст непустой и строго короче — сжатый результат никогда не больше исходного.',
         'saver.headroomTitle': 'Сжатие контекста (Headroom)',
-        'saver.headroomWhat': 'Передаёт всю историю диалога внешнему сервису headroom для перекодирования; адрес по умолчанию — http://localhost:8787. Этот сервис не входит в плагин, а функция по умолчанию выключена. Если сервис недоступен, не отвечает вовремя или возвращает некорректный результат, сжатие пропускается и запрос отправляется как есть; причина записывается в диагностику.',
         'saver.headroom': 'Включить Headroom',
         'saver.headroomTest': 'Проверить соединение',
         'saver.headroomTesting': 'Проверка…',
@@ -3398,14 +3323,12 @@ window.__ModuleLoader__.load({
         'saver.headroomUsersHint': 'Если включено, сообщения пользователя тоже сжимаются; по умолчанию сжимается только вывод инструментов.',
         'saver.headroomProbed': 'Проверка завершена; результат указан в состоянии.',
         'saver.promptTitle': 'Формирование промпта',
-        'saver.promptHint': 'Дописывает в системный промпт инструкцию по стилю ответа. Это единственный механизм сжатия, который может сократить выходные токены, потому что меняет то, что пишет модель.',
         'saver.caveman': 'Caveman',
         'saver.cavemanWhat': 'Короткие ответы: любезности и повторные объяснения убираются, выводы и код остаются.',
         'saver.ponytail': 'Ponytail',
         'saver.ponytailWhat': 'Минимализм по YAGNI: только то, что попросили, без лишних абстракций, конфигов и фолбэков.',
         'saver.voiceWarn': 'Внимание: оба набора меняют манеру речи ассистента, и это попадает в историю диалога. По умолчанию выключено.',
         'saver.localTitle': 'Локальные ответы',
-        'saver.localHint': 'Ответ на эти пять запросов уже есть в теле запроса; отправка каждого тратит лишний сетевой запрос и квоту апстрима на вопрос с одним правильным ответом.',
         'saver.local.enabled': 'Включить локальные ответы',
         'saver.local.quota': 'Проверка квоты',
         'saver.local.quotaHint': 'Отвечает на запрос «проверка квоты» фиксированной строкой.',
@@ -3418,7 +3341,6 @@ window.__ModuleLoader__.load({
         'saver.local.filepath': 'Извлечение путей к файлам',
         'saver.local.filepathHint': 'Разбирает пути к файлам из команды и её вывода и возвращает их структурированно.',
         'saver.dashTitle': 'Экономия',
-        'saver.dashHint': 'Байты, реально сжатые на этой машине; записываются только локально.',
         'saver.bytesBefore': 'До',
         'saver.bytesAfter': 'После',
         'saver.bytesSaved': 'Сэкономлено байт',
@@ -3440,9 +3362,7 @@ window.__ModuleLoader__.load({
         'saver.level.wenyan': 'Классика',
         'saver.level.wenyanUltra': 'Классика · ультра',
         'routing.title': 'Маршрутизация',
-        'routing.sub': 'Объедините несколько моделей в одну цепочку деградации: если звено отказывает, отвечает следующее, а вызывающая сторона по-прежнему видит один id модели.',
         'routing.chains': 'Сохранённые цепочки',
-        'routing.chainsHint': 'Цепочки хранятся в порядке добавления; цепочка, ссылающаяся на недоступную сейчас модель, сохраняется как есть и снова заработает сама, когда канал вернётся.',
         'routing.empty': 'Цепочек деградации пока нет',
         'routing.emptyHint': 'Цепочка — это виртуальная модель: выберите её в списке моделей, и запрос по очереди переберёт все реальные модели цепочки. Заведите её, чтобы перекрыть часы, когда канал недоступен.',
         'routing.newChain': 'Новая цепочка',
@@ -3498,9 +3418,8 @@ window.__ModuleLoader__.load({
         'routing.channel.aggregate': 'Агрегатор',
         'routing.channel.combo': 'Цепочка',
         'gw.clientsTitle': 'Подключить клиент',
-        'gw.clientsHint': 'Как порт переадресации бесплатного канала (включается в разделе «Локальная переадресация» на странице бесплатных моделей) подключается к каждому клиенту: адреса и ключи ниже сгенерированы по фактически занятому порту и реальному ключу.',
         'gw.clientsOff': 'Порт переадресации выключен',
-        'gw.clientsOffHint': 'Сначала включите его в разделе «Локальная переадресация» на странице бесплатных моделей — только тогда здесь появятся рабочий адрес и рецепты.',
+        'gw.clientsOffHint': 'Включите локальную переадресацию в разделе «Настройки → Сеть и порты».',
         'gw.clientsModels': '{n} доступных моделей',
       },
     }
@@ -3541,7 +3460,6 @@ window.__ModuleLoader__.load({
 .ofm_pagehead{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap}
 .ofm_pagetitle{display:flex;flex-direction:column;gap:6px;min-width:0}
 .ofm_pagetitle h2{margin:0;font-size:23px;font-weight:760;letter-spacing:-.6px;line-height:1.2;background:linear-gradient(120deg,var(--dsw-alias-label-primary) 20%,color-mix(in srgb,var(--dsw-alias-label-primary) 55%,var(--dsw-alias-state-business-primary)));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
-.ofm_pagesub{margin:0;font-size:12.5px;color:var(--dsw-alias-label-secondary);max-width:70ch}
 .ofm_pagehead .ofm_pills{margin-left:auto}
 .ofm_pills{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
 .ofm_pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 78%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%);font-size:11.5px;color:var(--dsw-alias-label-secondary);white-space:nowrap;transition:border-color .16s ease,color .16s ease}
@@ -3737,7 +3655,6 @@ window.__ModuleLoader__.load({
 .ofm_disclaimersec:first-of-type{border-top:0;padding-top:0}
 .ofm_disclaimersec h3{margin:0;font-size:13px;font-weight:660;color:var(--dsw-alias-label-primary)}
 .ofm_disclaimer{width:min(640px,92vw)}
-.ofm_shellfoot{display:flex;justify-content:center;padding:6px 0 2px}
 .ofm_linkbtn{appearance:none;background:none;border:0;padding:2px 6px;font:inherit;font-size:11.5px;color:var(--dsw-alias-label-tertiary);cursor:pointer;border-radius:6px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,currentColor 40%,transparent)}
 .ofm_linkbtn:hover{color:var(--dsw-alias-label-secondary)}
 .ofm_kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
@@ -3822,7 +3739,6 @@ window.__ModuleLoader__.load({
 .ofm_sponsor_bannerbody{min-width:0}
 .ofm_sponsor_kicker{display:inline-flex;align-items:center;padding:2px 8px;border:1px solid rgb(0 194 232 / 55%);border-radius:999px;background:rgb(0 144 186 / 18%);color:#38d9f4;font-size:10px;font-weight:700;letter-spacing:.2px}
 .ofm_sponsor_banner h3{margin:4px 0 3px;color:#f6f8ff;font-size:clamp(17px,2vw,22px);font-weight:780;letter-spacing:-.45px;line-height:1.15}
-.ofm_sponsor_banner p{max-width:75ch;margin:0;color:rgb(220 229 246 / 82%);font-size:10.5px;line-height:1.45}
 .ofm_sponsor_cta{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:92px;padding:8px 12px;border:1px solid rgb(255 255 255 / 72%);border-radius:10px;background:linear-gradient(180deg,#f9fbff,#dfe8f7);box-shadow:0 4px 10px rgb(0 0 0 / 18%),inset 0 1px 0 #fff;color:#253651;font-size:11px;font-weight:750;text-decoration:none;white-space:nowrap;transition:transform .18s var(--ease-instrument),box-shadow .18s ease,filter .18s ease}
 .ofm_sponsor_cta:hover{transform:translateY(-2px);filter:brightness(1.04);box-shadow:0 9px 20px rgb(0 0 0 / 24%),inset 0 1px 0 #fff}
 .ofm_sponsor_cta:active{transform:translateY(0)}
@@ -4864,7 +4780,6 @@ window.__ModuleLoader__.load({
   font-size:20px;font-weight:700;letter-spacing:-.4px;
   color:var(--ofm-ink);
 }
-.ofm_root .ofm_pagesub{font-size:12px;color:var(--ofm-ink-2);max-width:64ch}
 .ofm_root .ofm_glass{
   background:color-mix(in srgb,var(--ofm-well) 74%,transparent);
   backdrop-filter:none;-webkit-backdrop-filter:none;
@@ -5012,7 +4927,6 @@ window.__ModuleLoader__.load({
 .ofm_root .ofm_sponsor_logo{background:var(--ofm-paper);color:var(--ofm-ink);box-shadow:none;transform:none;border-radius:var(--ofm-r-m);border:1px solid var(--ofm-hair)}
 .ofm_root .ofm_sponsor_kicker{border-color:var(--ofm-line);background:transparent;color:var(--ofm-ink-2)}
 .ofm_root .ofm_sponsor_banner h3{color:var(--ofm-ink)}
-.ofm_root .ofm_sponsor_banner p{color:var(--ofm-ink-2)}
 .ofm_root .ofm_sponsor_cta{
   background:var(--ofm-accent);border-color:var(--ofm-accent);color:#fff;
   box-shadow:0 2px 6px color-mix(in srgb,var(--ofm-accent) 34%,transparent);
@@ -5304,20 +5218,7 @@ window.__ModuleLoader__.load({
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
-   灵动胶囊导航 + ⌘K 快捷跳页（Dynamic Island Capsule）
-   平时仅占单行悬浮胶囊（~46px）：左品牌+当前页指示、中 5 大主分组、右 ⌘K 按钮；
-   鼠标悬停或点击分组时，下方居中丝滑弹射出该分组的子页签气泡条（不占文档流高度）；
-   交互动效（滑片、呼吸点、气泡弹簧展开、按钮微缩放、光晕追随）独立保留，
-   即使默认 data-ofm-effects="off" 也不被杀掉（仅跟随系统 prefers-reduced-motion）。
-   ═══════════════════════════════════════════════════════════════════════ */
-@keyframes ofm-island-pulse{
-  0%,100%{transform:scale(1);box-shadow:0 0 0 0 color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 60%,transparent)}
-  50%{transform:scale(1.18);box-shadow:0 0 0 4px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 0%,transparent)}
-}
-@keyframes ofm-tab-stagger{
-  from{opacity:0;transform:translateY(-4px) scale(.95)}
-  to{opacity:1;transform:none}
-}
+   Plugin toolbar, page switcher and quick jump. */
 @keyframes ofm-cmd-pop{
   from{opacity:0;transform:translateY(-10px) scale(.96)}
   to{opacity:1;transform:none}
@@ -5326,137 +5227,68 @@ window.__ModuleLoader__.load({
   from{opacity:0}
   to{opacity:1}
 }
-@keyframes ofm-sheen-sweep{
-  0%{transform:translateX(-140%) skewX(-22deg)}
-  100%{transform:translateX(260%) skewX(-22deg)}
+.ofm_root.ofm_shell{
+  font-family:-apple-system,BlinkMacSystemFont,system-ui,"Segoe UI",sans-serif;
+  margin-inline:auto;
 }
-.ofm_root .ofm_nav{
-  position:sticky;top:6px;z-index:40;
-  container-type:inline-size;container-name:ofm-nav;
-  display:flex;flex-direction:column;align-items:center;gap:0;
-  width:100%;max-width:100%;margin-inline:0;
-  padding:0;border:0;border-radius:0;
-  background:transparent!important;
-  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
-  box-shadow:none!important;overflow:visible;
+.ofm_root.ofm_shell::before{content:none}
+.ofm_root.ofm_shell .ofm_nav{
+  --nav-accent:var(--dsw-alias-state-business-primary);
+  position:sticky;top:0;z-index:40;container:ofm-nav / inline-size;
+  display:flex;flex-direction:column;align-items:stretch;gap:8px;
+  width:100%;min-width:0;padding:8px 0 12px;border:0;border-radius:0;
+  background:var(--dsw-alias-bg-layer-1)!important;
+  box-shadow:0 1px var(--dsw-alias-border-l1);
 }
-.ofm_root .ofm_island{
-  position:relative;z-index:2;
-  display:inline-flex;align-items:center;gap:6px;
-  max-width:100%;min-width:0;padding:5px 7px 5px 9px;
-  border-radius:999px;overflow:hidden;
-  border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 86%,transparent);
-  background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 86%,transparent)!important;
-  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
-  box-shadow:
-    0 10px 30px -10px rgb(0 0 0 / 28%),
-    0 2px 8px -2px rgb(0 0 0 / 12%),
-    inset 0 1px 0 rgb(255 255 255 / 13%);
-  transition:border-color .24s cubic-bezier(.16,1,.3,1),box-shadow .28s cubic-bezier(.16,1,.3,1),transform .28s cubic-bezier(.34,1.56,.64,1)!important;
+.ofm_root .ofm_island,.ofm_root .ofm_navbrand,.ofm_root .ofm_navgroups,
+.ofm_root .ofm_nav .ofm_tabs,.ofm_root .ofm_nav button{
+  display:flex;align-items:center;min-width:0;
 }
-/* 指针追随柔光 */
-.ofm_root .ofm_island::before{
-  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
-  background:radial-gradient(160px circle at var(--ofm-mx,50%) var(--ofm-my,50%),color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,transparent),transparent 70%);
-  opacity:0;
-  transition:opacity .28s ease!important;
+.ofm_root .ofm_island{justify-content:space-between;gap:12px}
+.ofm_root .ofm_navbrand{flex:none;gap:9px;font-size:16px;letter-spacing:-.35px}
+.ofm_root .ofm_navmark{width:32px;height:32px;border-radius:9px;box-shadow:none}
+.ofm_root .ofm_navhere{white-space:nowrap}
+.ofm_root .ofm_nav .ofm_navgroups,.ofm_root .ofm_nav .ofm_tabs{
+  position:relative;flex-wrap:nowrap;gap:2px;overflow-x:auto;
+  scrollbar-width:none;max-width:100%;touch-action:auto;
 }
-.ofm_root .ofm_island:hover::before,
-.ofm_root .ofm_nav[data-dock="open"] .ofm_island::before{opacity:1}
-/* 胶囊顶部流光扫影 */
-.ofm_root .ofm_island::after{
-  content:"";position:absolute;top:0;bottom:0;left:0;width:36%;pointer-events:none;
-  background:linear-gradient(90deg,transparent,rgb(255 255 255 / 8%),transparent);
-  transform:translateX(-140%) skewX(-22deg);
+.ofm_root .ofm_navgroups::-webkit-scrollbar,.ofm_root .ofm_nav .ofm_tabs::-webkit-scrollbar{display:none}
+.ofm_root .ofm_nav button{
+  position:relative;z-index:1;justify-content:center;gap:6px;flex:none;
+  min-width:44px;height:44px;padding:0 13px;white-space:nowrap;cursor:pointer;
+  border:0;border-radius:10px;background:transparent;color:var(--dsw-alias-label-secondary);
+  font:inherit;font-size:14px;font-weight:500;
 }
-.ofm_root .ofm_nav[data-dock="open"] .ofm_island::after{
-  animation:ofm-sheen-sweep .75s cubic-bezier(.16,1,.3,1) 1!important;
+.ofm_root .ofm_nav button svg{width:18px;height:18px;flex:none}
+.ofm_root .ofm_nav button:hover{color:var(--dsw-alias-label-primary);background:color-mix(in srgb,currentColor 6%,transparent)}
+.ofm_root .ofm_nav button:active{background:color-mix(in srgb,currentColor 12%,transparent)}
+.ofm_root .ofm_nav button:focus-visible{outline:2px solid var(--nav-accent);outline-offset:-3px}
+.ofm_root .ofm_nav button[aria-selected="true"]{color:var(--dsw-alias-label-primary);font-weight:650}
+.ofm_root .ofm_nav button[aria-selected="true"] svg{color:var(--nav-accent)}
+.ofm_root .ofm_nav .ofm_tab[aria-selected="true"]::after{content:none}
+.ofm_root .ofm_nav .ofm_tabglider,.ofm_root .ofm_groupglider{
+  position:absolute;left:0;top:0;pointer-events:none;border-radius:12px;
+  transition:transform .2s ease-out,width .2s ease-out;
 }
-.ofm_root .ofm_nav[data-dock="open"] .ofm_island,
-.ofm_root .ofm_island:hover{
-  border-color:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 44%,var(--dsw-alias-border-l2));
-  box-shadow:
-    0 14px 38px -10px rgb(0 0 0 / 34%),
-    0 0 0 1px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 16%,transparent),
-    inset 0 1px 0 rgb(255 255 255 / 16%);
+.ofm_root .ofm_groupglider{background:color-mix(in srgb,var(--nav-accent) 12%,transparent)}
+.ofm_root .ofm_navdock{display:flex;justify-content:center;min-width:0}
+.ofm_root .ofm_nav .ofm_tabs{
+  padding:0;border:0;border-radius:12px;background:var(--dsw-alias-bg-layer-3);
+  box-shadow:none;width:fit-content;
 }
-.ofm_root .ofm_navbrand{
-  position:relative;z-index:1;
-  display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;min-width:0;
-  padding:3px 9px 3px 3px;border:0;border-radius:999px;background:transparent;
-  color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;font-weight:660;
-  cursor:pointer;white-space:nowrap;
-  transition:background .18s ease,transform .18s cubic-bezier(.34,1.56,.64,1)!important;
+.ofm_root .ofm_nav .ofm_tab{padding:0 18px;font-size:13px}
+.ofm_root .ofm_nav .ofm_tabglider{
+  background:var(--dsw-alias-bg-layer-1);border:3px solid var(--dsw-alias-bg-layer-3);
+  box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1);
 }
-.ofm_root .ofm_navbrand:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent)}
-.ofm_root .ofm_navbrand:active{transform:scale(.96)!important}
-.ofm_root .ofm_navmark{
-  width:24px;height:24px;border-radius:999px;flex:none;
-  transition:transform .32s cubic-bezier(.34,1.56,.64,1)!important;
+.ofm_root .ofm_nav .ofm_tabnum{
+  padding:1px 6px;margin:0;border-radius:9px;font-size:11px;
+  color:var(--dsw-alias-label-secondary);background:color-mix(in srgb,currentColor 9%,transparent);
 }
-.ofm_root .ofm_navbrand:hover .ofm_navmark{transform:rotate(-8deg) scale(1.08)!important}
-.ofm_root .ofm_navhere{
-  display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:132px;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-  font-size:12px;font-weight:620;color:var(--dsw-alias-label-primary);
+.ofm_root .ofm_nav .ofm_cmdbtn{padding:0 10px;background:var(--dsw-alias-bg-layer-2)}
+@media(forced-colors:active){
+  .ofm_root .ofm_nav button[aria-selected="true"]{border:2px solid Highlight}
 }
-.ofm_root .ofm_navdot{
-  width:6px;height:6px;border-radius:999px;flex:none;
-  background:var(--ofm-accent,var(--dsw-alias-state-business-primary));
-  animation:ofm-island-pulse 2.4s ease-in-out infinite!important;
-}
-.ofm_root .ofm_navsep{
-  position:relative;z-index:1;width:1px;height:16px;flex:none;
-  background:color-mix(in srgb,var(--dsw-alias-border-l2) 78%,transparent);
-}
-.ofm_root .ofm_navgroups{
-  position:relative;z-index:1;display:flex;flex-wrap:nowrap;align-items:center;gap:2px;
-  padding:2px;max-width:100%;min-width:0;overflow-x:auto;scrollbar-width:none;
-  border:0;border-radius:999px;background:transparent;box-shadow:none;
-}
-.ofm_root .ofm_navgroups::-webkit-scrollbar{display:none}
-.ofm_root .ofm_navgroup{
-  position:relative;z-index:1;flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;
-  font:inherit;font-size:12px;font-weight:600;
-  padding:6px 12px;border-radius:999px;border:0;background:transparent;
-  color:var(--dsw-alias-label-secondary);cursor:pointer;white-space:nowrap;
-  transition:color .2s ease,transform .16s cubic-bezier(.34,1.56,.64,1)!important;
-}
-.ofm_root .ofm_navgroup:hover{color:var(--dsw-alias-label-primary)}
-.ofm_root .ofm_navgroup:active{transform:scale(.95)!important}
-.ofm_root .ofm_navgroup[data-on="true"]{color:var(--dsw-alias-label-primary)}
-.ofm_root .ofm_navgroup[data-current="true"]::before{
-  content:"";width:4px;height:4px;border-radius:999px;
-  background:var(--ofm-accent,var(--dsw-alias-state-business-primary));
-  box-shadow:0 0 6px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 80%,transparent);
-}
-.ofm_root .ofm_groupglider{
-  position:absolute;top:0;left:0;border-radius:999px;box-sizing:border-box;
-  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,var(--dsw-alias-bg-layer-3));
-  border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 40%,transparent);
-  box-shadow:0 2px 12px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,rgb(0 0 0 / 18%)),inset 0 1px 0 rgb(255 255 255 / 16%);
-  transition:transform .36s cubic-bezier(.34,1.42,.56,1),width .34s cubic-bezier(.34,1.42,.56,1),height .34s cubic-bezier(.34,1.42,.56,1)!important;
-  pointer-events:none;
-}
-.ofm_root .ofm_cmdbtn{
-  position:relative;z-index:1;
-  display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;
-  height:30px;padding:0 10px;border-radius:999px;
-  border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 72%,transparent);
-  background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 66%,transparent);
-  color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;font-weight:600;
-  cursor:pointer;white-space:nowrap;
-  transition:color .2s ease,border-color .2s ease,background .2s ease,transform .18s cubic-bezier(.34,1.56,.64,1)!important;
-}
-.ofm_root .ofm_cmdbtn:hover{
-  color:var(--dsw-alias-label-primary);
-  border-color:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 52%,var(--dsw-alias-border-l2));
-  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 12%,var(--dsw-alias-bg-layer-2));
-  transform:translateY(-1px)!important;
-}
-.ofm_root .ofm_cmdbtn:active{transform:scale(.94)!important}
-.ofm_root .ofm_cmdbtn svg{width:13px;height:13px;flex:none;opacity:.85;transition:transform .24s cubic-bezier(.34,1.56,.64,1)!important}
-.ofm_root .ofm_cmdbtn:hover svg{transform:scale(1.12) rotate(-8deg)!important}
 .ofm_root .ofm_cmdkbd{
   font-family:ui-monospace,'Cascadia Mono',Consolas,SFMono-Regular,Menlo,monospace;
   font-size:10.5px;font-weight:650;
@@ -5464,75 +5296,150 @@ window.__ModuleLoader__.load({
   background:color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent);
   color:var(--dsw-alias-label-secondary);letter-spacing:.15px;
 }
-/* 悬停/点击时从胶囊正下方居中弹簧展开的子页签气泡条
-   关键：不用 translateX(-50%) 居中（避免与 hover transform:none 冲突导致右跳）；
-   用全宽 flex 居中定位 + 内部气泡做 scale/translateY 弹簧动效！ */
-.ofm_root .ofm_navdock{
-  position:absolute;top:100%;left:0;right:0;z-index:1;
-  display:flex;justify-content:center;
-  padding-top:10px;
-  pointer-events:none;
+/* The catalog is a drill-down view. Keep the per-model controls in reach
+   while specifications and performance charts are collapsed. */
+.ofm_shell .ofm_catalogentry,.ofm_shell .ofm_catalogback{
+  display:flex;align-items:center;gap:9px;min-height:44px;padding:0 14px;font:inherit;font-weight:600;
+  color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-bg-layer-1);
+  border:1px solid var(--dsw-alias-border-l1);border-radius:12px;cursor:pointer;
 }
-.ofm_root .ofm_nav .ofm_tabs{
-  position:relative;display:inline-flex;flex-wrap:nowrap;justify-content:flex-start;align-items:center;
-  gap:2px;width:fit-content;max-width:100%;min-width:0;padding:4px;
-  border-radius:999px;
-  border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 26%,var(--dsw-alias-border-l2));
-  background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 92%,transparent)!important;
-  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
-  box-shadow:
-    0 18px 42px -10px rgb(0 0 0 / 38%),
-    0 4px 14px -4px rgb(0 0 0 / 18%),
-    inset 0 1px 0 rgb(255 255 255 / 14%);
-  overflow-x:auto;scrollbar-width:none;
-  transform:translateY(-10px) scale(.94);
-  transform-origin:top center;
-  opacity:0;pointer-events:none;
-  transition:opacity .2s cubic-bezier(.16,1,.3,1),transform .34s cubic-bezier(.34,1.45,.64,1)!important;
+.ofm_shell .ofm_catalogentry svg:last-child{margin-left:auto}
+.ofm_shell .ofm_catalogentry:hover,.ofm_shell .ofm_catalogback:hover{border-color:currentColor}
+.ofm_shell .ofm_catalog{container:catalog / inline-size;gap:12px}
+.ofm_shell .ofm_catalogbar,.ofm_shell .ofm_catalogactions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ofm_shell .ofm_catalogbar h2{margin:0;font-size:20px;line-height:1.25}
+.ofm_shell .ofm_catalogactions{margin-left:auto;gap:4px}
+.ofm_shell .ofm_catalogactions .ofm_btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 10px}
+.ofm_shell .ofm_catalogback{justify-content:center;padding:0;background:transparent;border:none}
+.ofm_shell .ofm_catalogbar>.ofm_input{flex:1 1 170px;max-width:400px;min-height:40px;margin-left:auto;font-size:14px;background:var(--dsw-alias-bg-layer-2)}
+.ofm_root .ofm_bulk>summary{cursor:pointer;font-weight:600;padding:10px 0;color:var(--dsw-alias-state-business-primary)}
+.ofm_root .ofm_bulk>.ofm_sec{padding:12px;background:var(--dsw-alias-bg-layer-2);border-radius:12px}
+.ofm_shell .ofm_catalog .ofm_grid{grid-template-columns:minmax(0,1fr);gap:6px}
+.ofm_shell .ofm_catalog .ofm_card{
+  height:auto;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:start;
+  gap:4px 14px;padding:6px 14px;border-radius:12px;box-shadow:none!important;transform:none;
+  background:var(--dsw-alias-bg-layer-2);
 }
-.ofm_root .ofm_nav[data-dock="open"] .ofm_navdock{
-  pointer-events:auto;
+.ofm_shell .ofm_catalog .ofm_grid>.ofm_card>.ofm_row,.ofm_shell .ofm_catalog .ofm_grid>.ofm_card>.ofm_sec{
+  margin:0;padding:0;min-height:44px;justify-content:center;max-width:200px;overflow-wrap:anywhere;
 }
-.ofm_root .ofm_nav[data-dock="open"] .ofm_tabs{
-  transform:translateY(0) scale(1)!important;
-  opacity:1;pointer-events:auto;
+.ofm_shell .ofm_catalog .ofm_card>.ofm_row .ofm_btn{min-height:36px}
+.ofm_shell .ofm_modeldetails{min-width:0}
+.ofm_shell .ofm_modeldetails>summary{
+  display:grid;grid-template-columns:14px minmax(0,1fr) auto;align-items:center;
+  min-height:44px;gap:2px 10px;list-style:none;cursor:pointer;
 }
-.ofm_root .ofm_nav .ofm_tabs::-webkit-scrollbar{display:none}
-.ofm_root .ofm_nav .ofm_tab{
-  flex:0 0 auto;padding:6px 13px;border-radius:999px;
-  font-size:12px;font-weight:560;
-  color:var(--dsw-alias-label-secondary);
-  transition:color .18s ease,background .18s ease,transform .16s cubic-bezier(.34,1.56,.64,1)!important;
+.ofm_shell .ofm_modeldetails>summary::-webkit-details-marker{display:none}
+.ofm_shell .ofm_modeldetails>summary::before{
+  content:"";width:7px;height:7px;border:solid var(--dsw-alias-label-secondary);border-width:0 1.5px 1.5px 0;
+  transform:rotate(-45deg);grid-row:1/3;
 }
-.ofm_root .ofm_nav[data-dock="open"] .ofm_tab{
-  animation:ofm-tab-stagger .26s cubic-bezier(.16,1,.3,1) backwards!important;
-  animation-delay:calc(var(--ti,0) * 28ms)!important;
+.ofm_shell .ofm_modeldetails[open]>summary::before{transform:rotate(45deg)}
+.ofm_shell .ofm_modeldetails .ofm_cardname{grid-column:2;grid-row:1;overflow-wrap:anywhere}
+.ofm_shell .ofm_modeldetails .ofm_id{grid-column:2;grid-row:2;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.ofm_shell .ofm_modeldetails .ofm_cardhead{grid-column:3;grid-row:1/3;justify-content:flex-end}
+.ofm_shell .ofm_modeldetails>.ofm_sec{margin-top:8px;padding-block:10px;border-top:1px solid var(--dsw-alias-border-l1)}
+.ofm_shell .ofm_modeldetails p{margin:0}
+.ofm_shell .ofm_modeldetails>.ofm_sec{min-width:0;overflow-wrap:anywhere}
+.ofm_shell .ofm_modeldetails>.ofm_sec>[role="status"]{color:var(--dsw-alias-label-primary);font-size:13px;white-space:normal}
+@container catalog (max-width:720px){
+  .ofm_shell .ofm_catalogbar>.ofm_input{order:1;flex-basis:100%;max-width:none}
+  /* Reserve the two action targets even when details span the full row. */
+  .ofm_shell .ofm_catalog .ofm_card{
+    --action-gap:8px;grid-template-columns:minmax(0,1fr) 44px 44px;gap:2px var(--action-gap);padding:6px 10px;
+  }
+  .ofm_shell .ofm_modeldetails{grid-column:1/-1;grid-row:1}
+  .ofm_shell .ofm_modeldetails>summary{margin-inline-end:calc(88px + 2 * var(--action-gap))}
+  .ofm_shell .ofm_catalog .ofm_card>.ofm_sec{grid-column:2;grid-row:1}
+  .ofm_shell .ofm_catalog .ofm_card>.ofm_row{grid-column:3;grid-row:1}
+  .ofm_shell .ofm_catalog .ofm_switch{min-height:44px;justify-content:center}
+  .ofm_shell .ofm_catalog .ofm_switch span{display:none}
+  .ofm_shell .ofm_modeldetails .ofm_cardhead{max-width:120px}
+  .ofm_shell .ofm_catalog .ofm_grid>.ofm_card>.ofm_sec:has(.ofm_note){
+    grid-column:1/-1;grid-row:auto;max-width:none;justify-content:flex-start;
+  }
 }
-.ofm_root .ofm_nav .ofm_tab:hover{
-  color:var(--dsw-alias-label-primary);
-  background:color-mix(in srgb,var(--dsw-alias-label-primary) 6%,transparent);
+@container catalog (max-width:460px){
+  .ofm_shell .ofm_catalogactions .ofm_btn span{display:none}
+  .ofm_shell .ofm_catalogactions .ofm_btn{padding:0;min-height:44px}
+  .ofm_shell .ofm_catalog .ofm_card{--action-gap:3px}
+  .ofm_shell .ofm_modeldetails>summary{gap:3px 6px}
+  .ofm_shell .ofm_modeldetails .ofm_cardhead{grid-column:2;grid-row:2;justify-content:flex-start;max-width:none}
+  .ofm_shell .ofm_modeldetails .ofm_badge{margin-left:0;white-space:normal}
+  .ofm_shell .ofm_modeldetails .ofm_id{grid-row:3}
+  .ofm_shell .ofm_modeldetails:not([open]) .ofm_id{display:none}
 }
-.ofm_root .ofm_nav .ofm_tab:active{transform:scale(.95)!important}
-.ofm_root .ofm_nav .ofm_tab[data-on="true"]{color:var(--dsw-alias-label-primary);font-weight:650;background:transparent}
-.ofm_root .ofm_nav .ofm_tab[aria-selected="true"]::after{content:none}
-.ofm_root .ofm_nav .ofm_tab .ofm_tabnum{
-  margin-left:5px;font-size:10.5px;font-weight:620;
-  padding:1px 6px;border-radius:999px;
-  background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent);
-  color:var(--dsw-alias-label-tertiary);
-  transition:background .2s ease,color .2s ease!important;
+
+/* Compact actions retain a full pointer target. */
+.ofm_shell .ofm_abouthead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ofm_shell .ofm_abouthead .ofm_starbtn{font-size:12px;line-height:18px;padding:5px 10px;gap:5px}
+.ofm_shell .ofm_abouthead .ofm_starbtn svg{width:13px;height:13px}
+.ofm_root .ofm_card .ofm_btn.ofm_benchicon{
+  display:inline-grid;place-items:center;width:44px;height:44px;min-width:44px;flex:none;
+  padding:0;border:0;background:transparent;box-shadow:none!important;color:var(--dsw-alias-state-business-primary)
 }
-.ofm_root .ofm_nav .ofm_tab[data-on="true"] .ofm_tabnum{
-  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,transparent);
-  color:var(--dsw-alias-label-primary);
+.ofm_root .ofm_card .ofm_btn.ofm_benchicon:hover{background:var(--ofm-accent-soft)}
+.ofm_root .ofm_benchicon[aria-busy="true"]::after{content:none}
+.ofm_root .ofm_benchicon[aria-busy="true"] svg{color:var(--dsw-alias-label-secondary)}
+
+/* Free pool overview */
+.ofm_shell .ofm_poolsummary{
+  container:ofm-pool / inline-size;border-radius:18px;box-shadow:none;
+  padding:clamp(16px,2.2vw,26px);gap:18px;
 }
-.ofm_root .ofm_nav .ofm_tabglider{
-  position:absolute;top:0;left:0;border-radius:999px;box-sizing:border-box;
-  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 18%,var(--dsw-alias-bg-layer-3));
-  border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 36%,transparent);
-  box-shadow:0 2px 10px rgb(0 0 0 / 16%),inset 0 1px 0 rgb(255 255 255 / 14%);
-  transition:transform .34s cubic-bezier(.34,1.42,.56,1),width .32s cubic-bezier(.34,1.42,.56,1),height .32s cubic-bezier(.34,1.42,.56,1),opacity .18s ease!important;
-  pointer-events:none;
+.ofm_shell .ofm_poolsummary::before{content:none}
+.ofm_shell .ofm_poolsummary .ofm_tankside{min-width:min(100%,320px);gap:14px}
+.ofm_shell .ofm_poolsummary .ofm_pooltop{justify-content:space-between}
+.ofm_shell .ofm_poolempty{font-size:15px;font-weight:600}
+.ofm_shell .ofm_poolsummary .ofm_poolstats .ofm_stat{
+  background:var(--dsw-alias-bg-layer-1);box-shadow:none;padding:12px;
+}
+.ofm_shell .ofm_poolsummary .ofm_stat b{font-size:21px;font-variant-numeric:tabular-nums}
+.ofm_shell .ofm_poolsummary .ofm_poolstats .ofm_stat span,.ofm_shell .ofm_poolsummary .ofm_note{
+  white-space:normal;display:block;
+  color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.5;overflow-wrap:anywhere;
+}
+.ofm_shell .ofm_poolsummary .ofm_btn{min-height:44px;font-size:14px;padding-inline:16px;border-radius:11px}
+.ofm_shell .ofm_poolsummary .ofm_poolmeta{font-size:13px;color:var(--dsw-alias-label-secondary)}
+.ofm_shell .ofm_poolsummary .ofm_stat{align-items:center;text-align:center}
+.ofm_shell .ofm_poolsummary .ofm_tankrow{align-items:stretch}
+.ofm_shell .ofm_poolsummary .ofm_tank.xl{height:auto;min-height:148px}
+.ofm_shell .ofm_page>.ofm_sec>.ofm_sechead{padding:0;border:0}
+.ofm_shell .ofm_page>.ofm_sec>.ofm_sechead .ofm_sec_title{font-size:17px;line-height:1.35}
+.ofm_shell .ofm_page>.ofm_hero:not(.ofm_poolsummary){
+  padding:4px 0;border:0;box-shadow:none!important;background:transparent!important;overflow:visible;
+}
+.ofm_shell .ofm_page>.ofm_hero:not(.ofm_poolsummary)::before{content:none}
+.ofm_shell .ofm_page>.ofm_hero .ofm_pagehead{flex-direction:row;align-items:center;gap:10px}
+.ofm_shell .ofm_page>.ofm_hero .ofm_pagetitle{margin-inline-end:auto}
+.ofm_shell .ofm_page>.ofm_hero .ofm_pagehead>:is(.ofm_switch,.ofm_btn){align-self:center}
+.ofm_shell .ofm_page>.ofm_hero .ofm_pagehead>.ofm_seg{max-width:100%;overflow-x:auto}
+.ofm_shell .ofm_poolsummary .ofm_poolbadge{white-space:normal;overflow-wrap:anywhere}
+.ofm_shell .ofm_poolsummary .ofm_pooltop{gap:6px}
+@container ofm-pool (max-width:310px){
+  .ofm_shell .ofm_poolsummary .ofm_poolbadge{padding-inline:8px;gap:5px}
+}
+.ofm_shell .ofm_page>.ofm_hero .ofm_pagetitle h2{font-size:22px;font-weight:700;letter-spacing:-.4px;line-height:1.25}
+.ofm_shell .ofm_sponsor_banner{
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:8px 12px;
+  box-shadow:none;background:var(--dsw-alias-bg-layer-1);
+}
+.ofm_shell .ofm_sponsor_logo{width:36px;height:36px;border-radius:10px}
+.ofm_shell .ofm_sponsor_logo img{width:100%;height:100%}
+.ofm_shell .ofm_sponsor_bannerbody{display:flex;align-items:center;flex-wrap:wrap;flex:1 1 110px;gap:3px 8px}
+.ofm_shell .ofm_sponsor_banner h3{margin:0;font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+.ofm_shell .ofm_sponsor_cta{width:auto;min-width:44px;min-height:44px;padding:6px 10px;font-size:13px;box-shadow:none}
+.ofm_shell .ofm_privacy{width:100%;max-width:680px;margin-inline:auto;gap:0;padding:8px 0}
+.ofm_shell .ofm_privacy h2{font-size:24px;line-height:1.3;margin:0 0 6px}
+.ofm_shell .ofm_privacy section{padding-block:18px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.ofm_shell .ofm_privacy h3{margin:0 0 6px;font-size:16px}
+.ofm_shell .ofm_privacy p{margin:0;font-size:15px;line-height:1.6;overflow-wrap:anywhere}
+.ofm_shell .ofm_privacy .ofm_linkbtn{font-size:14px;color:var(--dsw-alias-state-business-primary);align-self:flex-start;min-height:44px;margin-top:8px}
+@container ofm-pool (max-width:620px){
+  .ofm_shell .ofm_poolsummary .ofm_tank.xl{width:100%;max-width:none;min-height:0;height:94px}
+  .ofm_shell .ofm_poolsummary .ofm_poolstats .ofm_stat{padding-block:8px;padding-inline:clamp(1px,10cqi - 29px,4px);align-items:center}
+  .ofm_shell .ofm_poolsummary .ofm_poolstats .ofm_stat span{font-size:11px;text-align:center}
+  .ofm_shell .ofm_poolsummary .ofm_btn{flex:1 1 auto;white-space:normal;padding-inline:10px}
 }
 /* ⌘K 命令面板（全站 14 页毛玻璃快捷跳页） */
 .ofm_root .ofm_cmdscrim{
@@ -5609,34 +5516,21 @@ window.__ModuleLoader__.load({
   border-top:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 75%,transparent);
   background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 45%,transparent);
 }
-/* 窄窗/容器自适应：按导航容器真实宽度收敛（兼容 Windows 125%/150% DPI 缩放及侧栏窄窗） */
-@container ofm-nav (max-width:640px){
-  .ofm_root .ofm_navhere,.ofm_root .ofm_navsep{display:none}
-  .ofm_root .ofm_navbrand{padding:3px}
-  .ofm_root .ofm_island{gap:4px;padding:4px 6px}
-  .ofm_root .ofm_navgroup{padding:5px 10px}
-  .ofm_root .ofm_cmdbtn{padding:0 8px}
+@container ofm-nav (max-width:860px){
+  .ofm_root .ofm_navhere,.ofm_root .ofm_cmdbtn .ofm_cmdkbd{display:none}
+  .ofm_root .ofm_island{gap:6px}
+  .ofm_root .ofm_nav button{padding:0 10px}
 }
-@container ofm-nav (max-width:460px){
-  .ofm_root .ofm_navgroup{padding:5px 8px;font-size:11.5px}
-  .ofm_root .ofm_nav .ofm_tab{padding:5px 10px;font-size:11.5px}
-  .ofm_root .ofm_cmdkbd{display:none}
+@container ofm-nav (max-width:570px){
+  .ofm_root .ofm_nav .ofm_navgroup svg,.ofm_root .ofm_navbrand{display:none}
+  .ofm_root .ofm_navgroups,.ofm_root .ofm_nav .ofm_tabs{flex:1}
+  .ofm_root .ofm_nav :is(.ofm_navgroup,.ofm_tab){flex:1 0 auto;font-size:13px;padding:0 7px}
 }
-@media (max-width:680px){
-  .ofm_root .ofm_navhere,.ofm_root .ofm_navsep{display:none}
-  .ofm_root .ofm_navbrand{padding:3px}
-  .ofm_root .ofm_island{gap:4px;padding:4px 6px}
-  .ofm_root .ofm_cmdbtn{padding:0 8px}
-}
-@media (max-width:440px){
-  .ofm_root .ofm_navgroup{padding:5px 8px;font-size:11.5px}
-  .ofm_root .ofm_nav .ofm_tab{padding:5px 10px;font-size:11.5px}
-  .ofm_root .ofm_cmdkbd{display:none}
+@container ofm-nav (max-width:360px){
+  .ofm_root .ofm_nav .ofm_tabnum{position:absolute;clip-path:inset(50%);width:1px;height:1px;padding:0}
 }
 /* Windows 关闭透明效果或无 backdrop-filter 支持时提高不透明度，保证清晰可读 */
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  .ofm_root .ofm_island,
-  .ofm_root .ofm_nav .ofm_tabs,
   .ofm_root .ofm_cmdbox{
     background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 97%,transparent)!important;
   }
@@ -5649,7 +5543,7 @@ window.__ModuleLoader__.load({
 }
 
 /* Shared rules include portals mounted outside the settings root. */
-.ofm_root :is(.ofm_panel,.ofm_hero,.ofm_glass,.ofm_island,.ofm_nav .ofm_tabs),
+.ofm_root :is(.ofm_panel,.ofm_hero,.ofm_glass),
 .ofm_ann,.ofm_modal,.ofm_toast,.ofm_root .ofm_cmdbox{
   background:var(--dsw-alias-bg-layer-2,#202124)!important;
   backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
@@ -5663,7 +5557,7 @@ window.__ModuleLoader__.load({
 .ofm_annbody,.ofm_modalbody,.ofm_cmdlist,.ofm_toastbody{min-height:0;overscroll-behavior:contain}
 .ofm_ann,.ofm_modal,.ofm_engineoverlay{overscroll-behavior:contain}
 @supports not (backdrop-filter:blur(1px)){
-  .ofm_glass,.ofm_ann,.ofm_modal,.ofm_toast,.ofm_root :is(.ofm_island,.ofm_nav .ofm_tabs,.ofm_cmdbox){
+  .ofm_glass,.ofm_ann,.ofm_modal,.ofm_toast,.ofm_root :is(.ofm_cmdbox){
     background:var(--dsw-alias-bg-layer-2,#202124)!important;
   }
 }
@@ -5671,8 +5565,6 @@ window.__ModuleLoader__.load({
 .ofm_scrim .ofm_btn,.ofm_scrim .ofm_linkbtn,.ofm_root .ofm_btn{
   min-width:44px;box-sizing:border-box;touch-action:manipulation;
 }
-.ofm_root .ofm_nav .ofm_tab::before{content:"";position:absolute;inset:-6px -2px}
-.ofm_root .ofm_nav .ofm_navgroup::after{content:"";position:absolute;inset:-7px -4px}
 .ofm_root .ofm_cmdbtn,.ofm_root .ofm_engineicon{height:44px}
 .ofm_root :is(.ofm_tabs,.ofm_navgroups,.ofm_workspacetabs){
   scroll-snap-type:x proximity;scroll-padding-inline:4px;overscroll-behavior-x:contain;touch-action:pan-y pinch-zoom;
@@ -5701,7 +5593,7 @@ html[data-ofm-visible="false"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::before,
 html[data-ofm-visible="false"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::after{
   animation-play-state:paused!important;
 }
-html[data-ofm-visible="false"] .ofm_root :is(.ofm_dot.ok,.ofm_navdot){animation-play-state:paused!important}
+html[data-ofm-visible="false"] .ofm_root :is(.ofm_dot.ok){animation-play-state:paused!important}
 html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts),
 html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *,
 html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::before,
@@ -5709,11 +5601,11 @@ html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::after{
   animation:none!important;transition:none!important;will-change:auto!important;
 }
 html[data-ofm-quality="low"] .ofm_root :is(.ofm_bubble,.ofm_fish,.ofm_tankrays,.ofm_recoglow,.ofm_recostarring){display:none!important}
-html[data-ofm-quality="low"] .ofm_root :is(.ofm_dot.ok,.ofm_navdot),
-html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] .ofm_tab{animation:none!important}
-html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *,
-html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *::before,
-html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *::after,
+html[data-ofm-quality="low"] .ofm_root :is(.ofm_dot.ok),
+html[data-ofm-quality="low"] .ofm_root .ofm_nav .ofm_tab{animation:none!important}
+html[data-ofm-quality="low"] .ofm_root .ofm_nav *,
+html[data-ofm-quality="low"] .ofm_root .ofm_nav *::before,
+html[data-ofm-quality="low"] .ofm_root .ofm_nav *::after,
 html[data-ofm-quality="low"] .ofm_root .ofm_cmdscrim,
 html[data-ofm-quality="low"] .ofm_root .ofm_cmdscrim *{animation:none!important;transition:none!important}
 html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
@@ -5723,8 +5615,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
   .ofm_toasts,.ofm_toasts *,.ofm_toasts *::before,.ofm_toasts *::after{
     animation:none!important;transition:none!important;scroll-behavior:auto!important;will-change:auto!important;
   }
-  .ofm_root .ofm_dot.ok,.ofm_root .ofm_navdot,.ofm_root .ofm_nav[data-dock] .ofm_tab{animation:none!important}
-  .ofm_root .ofm_nav[data-dock] *,.ofm_root .ofm_nav[data-dock] *::before,.ofm_root .ofm_nav[data-dock] *::after,
+  .ofm_root .ofm_dot.ok,.ofm_root .ofm_nav .ofm_tab{animation:none!important}
+  .ofm_root .ofm_nav *,.ofm_root .ofm_nav *::before,.ofm_root .ofm_nav *::after,
   .ofm_root .ofm_cmdscrim,.ofm_root .ofm_cmdscrim *{animation:none!important;transition:none!important}
   .ofm_root :is(.ofm_bubble,.ofm_fish,.ofm_tankrays,.ofm_recoglow,.ofm_recostarring){display:none!important}
 }
@@ -6602,6 +6494,12 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       props.tone === undefined ? null : h('span', { className: `ofm_dot ${props.tone}` }),
       props.children)
 
+    const REFRESH_PATH = 'M20 10a8 8 0 1 0-1 6M20 4v6h-6'
+    function CatalogIcon({ path }) {
+      return h('svg', { width: 17, height: 17, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' }, h('path', { d: path }))
+    }
+
     function Button(props) {
       const action = useControlAction(props.onClick, props.disabled || props.busy || props['aria-busy'] === 'true')
       return h('button', {
@@ -6738,6 +6636,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     // ── model roster ──────────────────────────────────────────────────────────
     function ModelCard(props) {
       const { model: m, t, onBench, bench, locked, nvidiaNimLocked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable } = props
+      const benchLabel = (bench?.running ? t('bench.running') : t('bench.run')) + ' · ' + (m.name || m.id)
       const [perfOpen, setPerfOpen] = useState(false)
       // Catalog rows may omit providerId, so retain the stable provider id as
       // a display-layer fallback instead of coupling this lock to model names.
@@ -6781,14 +6680,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           id, label: CAPABILITY_TAGS[id].label(), title: CAPABILITY_TAGS[id].title(),
         }).filter(tag => tag !== null)
         : undefined
-      return h('article', { className: 'ofm_card' + (dim ? ' dim' : '') + (m.pinned === true ? ' pinned' : '') },
-        // Two rows, not one: the chips row carries the channel tag and the
-        // badges, and the model name gets a full-width row of its own. They
-        // used to share one flex line, where the name was the only child that
-        // could shrink — so a card with EAC + NEW + 爆 + a status badge left it
-        // about seven pixels and the name rendered as "EA…". A name is the one
-        // thing on the card that must never be the thing that gives way.
-        h('div', { className: 'ofm_cardhead' },
+      const heading = h(Fragment, null,
+        h('span', { className: 'ofm_cardhead' },
           m.channel === 'eac' ? h('span', { className: 'ofm_chantag', title: t('tag.eacChannel') }, 'EAC') : null,
           cardLocked ? h('span', { className: 'ofm_chantag', title: isNvidiaNim ? t('nvidiaNim.lockedTitle') : t('eac.lockedTitle') }, '🔒') : null,
           m.channel === 'kilo' ? h('span', { className: 'ofm_chantag', title: t('tag.kiloChannel') }, 'Kilo') : null,
@@ -6797,8 +6690,9 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           eacRegionUnavailable
             ? h('span', { className: 'ofm_badge region-blocked', title: t('eac.pillUnreachable') }, t('eac.regionUnavailable'))
             : h('span', { className: 'ofm_badge ' + (listed ? 'unknown' : m.availability), title: listed ? t('hint.listed') : undefined }, listed ? t('state.listed') : t(stateKey))),
-        h('div', { className: 'ofm_cardname', title: m.name }, m.name),
-        h('div', { className: 'ofm_id', title: m.id }, m.label ?? m.id),
+        h('span', { className: 'ofm_cardname', title: m.name }, m.name),
+        h('span', { className: 'ofm_id', title: m.id }, m.label ?? m.id))
+      const details = h(Fragment, null,
         h('div', { className: 'ofm_tags' },
           m.hiddenByUser === true ? h('span', { className: 'ofm_tag' }, t('visibility.hidden')) : null,
           m.hiddenByAllowlist === true ? h('span', { className: 'ofm_tag' }, t('visibility.notSelected')) : null,
@@ -6883,7 +6777,14 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             // is only meaningful once you know how far back it reaches.
             h('p', { className: 'ofm_perfnote' },
               t('perf.windowNote').replace('{h}', String(perf.windowHours ?? 24)))),
-          perfOpen ? h(PerfCharts, { modelId: m.id, t }) : null),
+          perfOpen ? h(PerfCharts, { modelId: m.id, t }) : null))
+      const benchResult = bench?.result === undefined ? null : h('span', { className: 'ofm_note', role: 'status' }, bench.result)
+      return h('article', { className: 'ofm_card' + (dim ? ' dim' : '') + (m.pinned === true ? ' pinned' : '') },
+        props.compact
+          ? h('details', { className: 'ofm_modeldetails' },
+            h('summary', null, heading),
+            h('div', { className: 'ofm_sec' }, benchResult, details))
+          : h(Fragment, null, heading, details),
         onVisibility === undefined ? null : h('div', { className: 'ofm_sec' },
           h(Switch, { checked: visibleChoice, label: t('visibility.showModel'),
             disabled: busy || blockedByBroadRule, onChange: () => onVisibility(m) }),
@@ -6891,8 +6792,11 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           m.hiddenByLane === true ? h('p', { className: 'ofm_note' }, t('visibility.laneHidden')) : null,
           m.hiddenByUser === true && (m.visibleIds ?? []).length > 0 ? h('p', { className: 'ofm_note' }, t('visibility.selectedBlocked')) : null),
         onBench === undefined ? null : h('div', { className: 'ofm_row' },
-          h(Button, { disabled: bench?.running === true || (isNvidiaNim && nvidiaNimLocked === true), onClick: () => onBench(m) }, bench?.running === true ? t('bench.running') : t('bench.run')),
-          bench?.result === undefined ? null : h('span', { className: 'ofm_note' }, bench.result)))
+          h(Button, {
+            kind: 'ofm_benchicon', title: benchLabel, 'aria-label': benchLabel, busy: bench?.running === true,
+            disabled: bench?.running === true || (isNvidiaNim && nvidiaNimLocked === true), onClick: () => onBench(m),
+          }, h(CatalogIcon, { path: bench?.running ? 'M4 12h.2M12 12h.2M20 12h.2' : REFRESH_PATH })),
+          props.compact ? null : benchResult))
     }
 
     /**
@@ -7108,9 +7012,12 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const { summary, t, onBench, benches = {}, auth, eacLogin, only, onApply, busy } = props
       const perfFigures = usePerfFigures()
       // 免费页与水位采用相同范围：匿名免费模型和 Kilo；其他付费来源留在各自页面。
-      const roster = only === undefined ? summary.catalog
+      const filter = props.query?.trim().toLowerCase()
+      const pool = only === undefined ? summary.catalog
         : only === 'eac' ? summary.catalog.filter(m => m.channel === 'eac')
           : summary.catalog.filter(isFreePoolModel)
+      const roster = !filter ? pool : pool.filter(model =>
+        [model.name, model.id, model.label, model.channel, model.providerId].some(field => field?.toLowerCase().includes(filter)))
       // Featured rows lead their group: the pinned flag rides the catalog row, so
       // the order is the same on the EAC page and in the onboarding roster, and a
       // row that is not featured keeps its upstream order.
@@ -7206,12 +7113,11 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       // verdict. Unknown or partial auth state stays locked until /eac/status
       // can verify both fields.
       const nvidiaNimLocked = auth?.authorized !== true || auth?.starred !== true
-      const group = (title, list, hint) => list.length === 0 ? null
+      const group = (title, list) => list.length === 0 ? null
         : h('div', { className: 'ofm_sec', style: { gap: 8 } },
-          h('div', { className: 'ofm_row' }, h('span', { className: 'ofm_sec_title', style: { fontSize: 12.5 } }, title),
-            hint === undefined ? null : h('span', { className: 'ofm_sec_hint' }, hint)),
+          h('div', { className: 'ofm_row' }, h('span', { className: 'ofm_sec_title', style: { fontSize: 12.5 } }, title)),
           h('div', { className: 'ofm_grid' }, list.map(m => h(ModelCard, {
-            key: m.id, model: m, t, onBench, locked: m.channel === 'eac' && locked,
+            key: m.id, model: m, compact: props.compact, t, onBench, locked: m.channel === 'eac' && locked,
             nvidiaNimLocked: nvidiaNimLocked && (m.providerId === 'nvidia_nim' || (typeof m.id === 'string' && m.id.startsWith('nvidia_nim/'))), eacLogin,
             eacRegionUnavailable: m.channel === 'eac' && auth?.regionUnavailable === true,
             onVisibility: toggleModel, busy,
@@ -7225,47 +7131,49 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         ? h('p', { className: 'ofm_note' }, t('roster.noLane')) : null
       return h(Fragment, null,
         laneNote,
-        onApply === undefined ? null : h('div', { className: 'ofm_sec' },
-          h('p', { className: 'ofm_note' }, t('visibility.hint')),
-          h('div', { className: 'ofm_row' },
-            h('span', { className: 'ofm_sec_title', style: { fontSize: 12.5 } }, t('visibility.policyTitle')),
-            h(EffectBadge, { t, kind: 'live' }),
-            h('span', { className: 'ofm_sec_hint' }, t('visibility.policySummary').replace('{hidden}', String(hiddenLanes.size)))),
-          h(Switch, {
-            checked: policy.mode === 'allowlist', disabled: busy,
-            label: policy.mode === 'allowlist' ? t('visibility.allowlist') : t('visibility.blocklist'),
-            onChange: () => policy.mode === 'allowlist'
-              ? savePolicy({ mode: 'blocklist' })
-              : enterAllowlist(),
-          }),
-          laneRows.length === 0 ? null : h('div', { className: 'ofm_policy', role: 'group', 'aria-label': t('visibility.policyTitle') },
-            laneRows.map(group => {
-              const selected = policy.mode === 'allowlist'
-                && group.rows.length > 0
-                && group.rows.every(model => policyVisibleIds.has(model.id))
-              return h('div', {
-                key: group.lane, className: 'ofm_lane',
-                'data-hidden': hiddenLanes.has(group.lane) ? 'true' : 'false',
-                'data-selected': selected ? 'true' : 'false',
-              },
-              h('span', { className: 'ofm_lanename' },
-                h('span', null, VISIBILITY_LANE_LABEL(t)[group.lane]),
-                h('span', { className: 'ofm_lanecount' }, String(group.rows.length)),
-                hiddenLanes.has(group.lane) ? h('span', { className: 'ofm_tag' }, t('visibility.laneHidden')) : null),
-              h('div', { className: 'ofm_laneactions' },
-                h(Button, {
-                  kind: 'ghost', disabled: busy,
-                  'aria-pressed': hiddenLanes.has(group.lane) ? 'true' : 'false',
-                  onClick: () => setLaneHidden(group),
-                }, hiddenLanes.has(group.lane) ? t('visibility.showLane') : t('visibility.hideLane')),
-                h(Button, { kind: 'ghost', disabled: busy, onClick: () => onlyLane(group) }, t('visibility.onlyLane'))))
-            })),
-          h(Switch, { checked: summary.settings.hideFreeModels === true, disabled: busy,
-            label: t('pref.hideFreeModels'), onChange: () => onApply({ hideFreeModels: summary.settings.hideFreeModels !== true }) }),
-          h(Switch, { checked: summary.settings.hideEacModels === true, disabled: busy,
-            label: t('pref.hideEacModels'), onChange: () => onApply({ hideEacModels: summary.settings.hideEacModels !== true }) })),
+        onApply === undefined ? null : h('details', { className: 'ofm_bulk' },
+          h('summary', null, t('visibility.policyTitle')),
+          h('div', { className: 'ofm_sec' },
+            h('p', { className: 'ofm_note' }, t('visibility.hint')),
+            h('div', { className: 'ofm_row' },
+              h(EffectBadge, { t, kind: 'live' }),
+              h('span', { className: 'ofm_sec_hint' }, t('visibility.policySummary').replace('{hidden}', String(hiddenLanes.size)))),
+            h(Switch, {
+              checked: policy.mode === 'allowlist', disabled: busy,
+              label: policy.mode === 'allowlist' ? t('visibility.allowlist') : t('visibility.blocklist'),
+              onChange: () => policy.mode === 'allowlist'
+                ? savePolicy({ mode: 'blocklist' })
+                : enterAllowlist(),
+            }),
+            laneRows.length === 0 ? null : h('div', { className: 'ofm_policy', role: 'group', 'aria-label': t('visibility.policyTitle') },
+              laneRows.map(group => {
+                const selected = policy.mode === 'allowlist'
+                  && group.rows.length > 0
+                  && group.rows.every(model => policyVisibleIds.has(model.id))
+                return h('div', {
+                  key: group.lane, className: 'ofm_lane',
+                  'data-hidden': hiddenLanes.has(group.lane) ? 'true' : 'false',
+                  'data-selected': selected ? 'true' : 'false',
+                },
+                h('span', { className: 'ofm_lanename' },
+                  h('span', null, VISIBILITY_LANE_LABEL(t)[group.lane]),
+                  h('span', { className: 'ofm_lanecount' }, String(group.rows.length)),
+                  hiddenLanes.has(group.lane) ? h('span', { className: 'ofm_tag' }, t('visibility.laneHidden')) : null),
+                h('div', { className: 'ofm_laneactions' },
+                  h(Button, {
+                    kind: 'ghost', disabled: busy,
+                    'aria-pressed': hiddenLanes.has(group.lane) ? 'true' : 'false',
+                    onClick: () => setLaneHidden(group),
+                  }, hiddenLanes.has(group.lane) ? t('visibility.showLane') : t('visibility.hideLane')),
+                  h(Button, { kind: 'ghost', disabled: busy, onClick: () => onlyLane(group) }, t('visibility.onlyLane'))))
+              })),
+            h(Switch, { checked: summary.settings.hideFreeModels === true, disabled: busy,
+              label: t('pref.hideFreeModels'), onChange: () => onApply({ hideFreeModels: summary.settings.hideFreeModels !== true }) }),
+            h(Switch, { checked: summary.settings.hideEacModels === true, disabled: busy,
+              label: t('pref.hideEacModels'), onChange: () => onApply({ hideEacModels: summary.settings.hideEacModels !== true }) }))),
+        filter && roster.length === 0 ? h('p', { role: 'status' }, t('roster.none')) : null,
         group(t('roster.selectable'), available),
-        group(t('state.region-blocked'), limited, t('hint.region')),
+        group(t('state.region-blocked'), limited),
         group(t('visibility.unlisted'), unlisted))
     }
 
@@ -8103,7 +8011,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           : h('div', { className: 'ofm_note' }, t('laneExits.none')),
         field(t('laneExits.list'), h('textarea', {
           className: 'ofm_input',
-          style: { flex: 1, minWidth: 320, minHeight: 76, fontFamily: 'monospace' },
+          style: { flex: 1, minWidth: 'min(320px, 100%)', minHeight: 76, fontFamily: 'monospace' },
           value: draft,
           placeholder: t('laneExits.placeholder'),
           disabled: locked,
@@ -8150,23 +8058,18 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       return h(Panel, null,
         h('div', { className: 'ofm_row', style: { gap: 20 } },
           h(Switch, { checked: settings.enabled !== false, label: t('pref.enabled'), onChange: () => onApply({ enabled: !(settings.enabled !== false) }) }),
-          h(Switch, { checked: settings.exposeRegionModels !== false, label: t('pref.exposeRegion'), onChange: () => onApply({ exposeRegionModels: !(settings.exposeRegionModels !== false) }) }),
-          h(EffectBadge, { t, kind: 'live' })),
+          h(Switch, { checked: settings.exposeRegionModels !== false, label: t('pref.exposeRegion'), onChange: () => onApply({ exposeRegionModels: !(settings.exposeRegionModels !== false) }) })),
         h('div', { className: 'ofm_row', style: { gap: 20 } },
           h(Switch, { checked: settings.hideFreeModels === true, disabled: busy, label: t('pref.hideFreeModels'), onChange: () => onApply({ hideFreeModels: settings.hideFreeModels !== true }) }),
-          h(Switch, { checked: settings.hideEacModels === true, disabled: busy, label: t('pref.hideEacModels'), onChange: () => onApply({ hideEacModels: settings.hideEacModels !== true }) }),
-          h(EffectBadge, { t, kind: 'live' })),
+          h(Switch, { checked: settings.hideEacModels === true, disabled: busy, label: t('pref.hideEacModels'), onChange: () => onApply({ hideEacModels: settings.hideEacModels !== true }) })),
         /* 视觉特效开关原先在导航右上角；它只影响本机观感，属于「插件设置」
            而不是页面导航，放到这里和其余开关排在一起。 */
         toggleEffects === undefined ? null : h('div', { className: 'ofm_row', style: { gap: 20 } },
           h('span', { title: t('effects.hint') },
-            h(Switch, { checked: effects === true, label: t('effects.enabled'), onChange: toggleEffects })),
-          h('span', { className: 'ofm_note', style: { flex: '1 1 220px', minWidth: 0 } }, t('effects.hint'))),
+            h(Switch, { checked: effects === true, label: t('effects.enabled'), onChange: toggleEffects }))),
         h('div', { className: 'ofm_row' },
           field(t('pref.interval'), h('input', { className: 'ofm_input', style: { maxWidth: 100 }, value: draft?.probeIntervalMinutes ?? 15, onChange: e => setDraft(c => ({ ...c, probeIntervalMinutes: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
           field(t('pref.maxTokens'), h('input', { className: 'ofm_input', style: { maxWidth: 120 }, value: draft?.defaultMaxTokens ?? 32768, onChange: e => setDraft(c => ({ ...c, defaultMaxTokens: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
-          h(EffectBadge, { t, kind: 'nextCycle' }),
-          h(EffectBadge, { t, kind: 'nextRequest' }),
           h(Button, { kind: 'primary', disabled: busy, onClick: () => onApply({ probeIntervalMinutes: draft.probeIntervalMinutes, defaultMaxTokens: draft.defaultMaxTokens }) }, t('forward.apply'))),
         h('div', { className: 'ofm_row', style: { gap: 8 } },
           h('span', { className: 'ofm_pill' }, `${t('pref.egress')}: ${summary.egress?.ip ?? '—'}${summary.egress?.country ? ` (${summary.egress.country})` : ''}`),
@@ -8429,7 +8332,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     function UpgradePage(props) {
       const { t, settings, onApply, busy } = props
       return h('div', { className: 'ofm_page' },
-        h(PageHero, { title: t('section.upgrade'), sub: t('section.upgradeHint') }),
+        h(PageHero, { title: t('section.upgrade') }),
         h(UpgradePanel, { t, settings, onApply, busy }))
     }
 
@@ -8439,6 +8342,17 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     // Fork / 最近提交——拿不到就整块不显示，绝不用占位数字凑版面（这块页面的
     // 全部说服力都在数字是真的）。每张卡片的文案按语言直写 t('字面量')，字典
     // 保持可 grep；各仓库的地址与「第二个动作」在这里各写一份。
+    function SponsorBanner({ t }) {
+      return h('aside', { className: 'ofm_sponsor_banner', 'aria-label': t('sponsor.bannerTitle') },
+        h('div', { className: 'ofm_sponsor_logo', 'aria-hidden': 'true' },
+          h('img', { src: SPONSOR_LOGO, alt: '', width: 56, height: 56, style: { display: 'block', objectFit: 'contain', borderRadius: 'inherit' } })),
+        h('div', { className: 'ofm_sponsor_bannerbody' },
+          h('span', { className: 'ofm_sponsor_kicker' }, t('sponsor.bannerTag')),
+          h('h3', null, t('sponsor.bannerTitle'))),
+        h('a', { className: 'ofm_sponsor_cta', href: SPONSOR_CARD_URL, target: '_blank', rel: 'noopener noreferrer' },
+          h('span', null, t('sponsor.bannerCta')), h('span', { 'aria-hidden': 'true' }, '↗')))
+    }
+
     const RECO_LINKS = {
       desktop: { repo: 'https://github.com/Ebony-Vinyl/EAC-Desktop', extra: 'https://github.com/Ebony-Vinyl/EAC-Desktop/releases' },
       pack: { repo: 'https://github.com/Ebony-Vinyl/EAC-Pack', extra: 'https://github.com/Ebony-Vinyl/EAC-Pack#git-安装' },
@@ -8543,11 +8457,11 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           h('span', { className: 'ofm_recoglow', 'aria-hidden': 'true' }),
           h('div', { className: 'ofm_pagehead' },
             h('div', { className: 'ofm_pagetitle' },
-              h('h2', null, t('picks.title')),
-              h('p', { className: 'ofm_pagesub' }, t('picks.sub'))),
+              h('h2', null, t('picks.title'))),
             h('div', { className: 'ofm_pills' },
               total > 0 ? h(Pill, { strong: true }, t('picks.totalStars').replace('{n}', grouped(total)).replace('{c}', grouped(counted.length))) : null,
               h(StarButton, { t })))),
+        h(SponsorBanner, { t }),
         h('div', { className: 'ofm_recogrid' },
           h(RecoCard, {
             t, effects: props.effects, index: 0, stat: statOf('eac-desktop'), mark: RECO_DESKTOP_MARK,
@@ -8693,7 +8607,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
 
       const canSubmit = title.trim() !== '' && detail.trim() !== '' && busy === ''
       return h('div', { className: 'ofm_page' },
-        h(PageHero, { title: t('fb.title'), sub: t('fb.sub') },
+        h(PageHero, { title: t('fb.title') },
           auth.signedIn
             ? h(Button, { onClick: () => void signOut(), disabled: busy !== '' },
               t('fb.signOut').replace('{login}', auth.login))
@@ -8715,7 +8629,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           h('p', { className: 'ofm_note' }, t('fb.gateBody')),
           h(Button, { onClick: () => void signIn(), disabled: busy !== '' }, t('fb.signIn'))) : null,
 
-        auth.signedIn ? h(Section, { title: t('fb.title'), hint: t('fb.note') },
+        auth.signedIn ? h(Fragment, null,
           h('div', { className: 'ofm_panel ofm_fbform' },
             h('div', { className: 'ofm_row ofm_fbsegments', role: 'group', 'aria-label': t('fb.title') },
               h('button', {
@@ -8748,6 +8662,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             sent !== '' ? h('p', { className: 'ofm_fbreceipt', role: 'status' },
               t('fb.sent').replace('{id}', sent)) : null,
             h('div', { className: 'ofm_row' },
+              h('span', null, t('fb.note')),
               h(Button, { onClick: () => void submit(), disabled: !canSubmit },
                 busy === 'submit' ? '…' : t('fb.submit'))))) : null)
     }
@@ -8875,7 +8790,9 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         if (method === 'model.list' && value.catalog != null) {
           record(value.catalog)
           optional(value.catalog, 'source', text); optional(value.catalog, 'snapshotDate', text)
-          optional(value.catalog, 'refreshedAt', number)
+          // Qoder sends ISO timestamps. Older providers use epoch milliseconds.
+          optional(value.catalog, 'refreshedAt', entry => number(entry) ||
+            (text(entry) && Number.isFinite(Date.parse(entry)) && new Date(entry).toISOString() === entry))
         }
       } else if (method === 'credits.claimAll' && value?.results !== undefined) {
         array(value.results, entry => {
@@ -9901,8 +9818,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         h('header', { className: 'ofm_directoryhero' },
           h('div', { className: 'ofm_pagehead' },
             h('div', { className: 'ofm_pagetitle' },
-              h('h2', null, t('chan.title')),
-              h('p', { className: 'ofm_pagesub' }, t('chan.sub'))),
+              h('h2', null, t('chan.title'))),
             h('div', { className: 'ofm_pills' },
             h(EffectBadge, { t, kind: 'live' }),
               h(Pill, { strong: true, tone: ready ? 'ok' : failed ? 'err' : 'warn' },
@@ -10110,11 +10026,11 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
 
       if (ledger.status === 'unavailable') {
         return h('div', { className: 'ofm_page' },
-          h(PageHero, { title: t('dash.title'), sub: t('dash.sub') }),
+          h(PageHero, { title: t('dash.title') }),
           h('div', { className: 'ofm_callout' }, h('div', null, t('chan.rpc.unavailable'))))
       }
       return h('div', { className: 'ofm_page' },
-        h(PageHero, { t, titleKey: 'dash.title', subKey: 'dash.sub' },
+        h(PageHero, { title: t('dash.title') },
           h('div', { className: 'ofm_seg', role: 'tablist' },
             ['today', 'all'].map(key => h('button', {
               key, type: 'button', 'aria-pressed': scope === key ? 'true' : 'false',
@@ -10128,7 +10044,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           h(KpiCard, { label: t('dash.kpiSpeed'), value: fmtTps(totals.avgTps), sub: `${t('dash.ttft')} ${fmtMs(totals.avgTtftMs)}` }),
           h(KpiCard, { label: t('dash.kpiCache'), value: fmtPct(totals.cacheReadTokens, cacheBase), sub: `${t('dash.cacheTokens')} ${fmtInt(totals.cacheReadTokens)}` }),
           h(KpiCard, { label: t('dash.kpiRequests'), value: fmtInt(totals.requests), sub: `${t('dash.successRate')} ${fmtPct(totals.requests - totals.errors, totals.requests)} · ${t('dash.failed')} ${fmtInt(totals.errors)}`, tone: totals.errors > 0 ? 'warn' : '' })) : null,
-        loaded ? h(Section, { title: t('dash.recentTitle'), hint: t('dash.recentHint') },
+        loaded ? h(Section, { title: t('dash.recentTitle') },
           entries.length === 0 ? h('p', { className: 'ofm_note' }, t('dash.empty'))
             : h('div', { className: 'ofm_tablewrap' }, h('table', { className: 'ofm_table' },
                 h('thead', null, h('tr', null,
@@ -10161,7 +10077,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                 h('td', { className: 'ofm_num' }, Number.isFinite(entry.reasoningTokens) ? fmtInt(entry.reasoningTokens) : '—'),
                 h('td', { className: 'ofm_num' }, Number.isFinite(entry.cacheReadTokens) ? fmtInt(entry.cacheReadTokens) : '—'),
                 h('td', { className: 'ofm_num' }, h('b', null, fmtInt(entry.inputTokens + entry.outputTokens))))))))) : null,
-        loaded ? h(Section, { title: t('dash.accountsTitle'), hint: t('dash.accountsHint') },
+        loaded ? h(Section, { title: t('dash.accountsTitle') },
           accounts.length === 0 ? h('p', { className: 'ofm_note' }, t('dash.empty'))
             : h('div', { className: 'ofm_tablewrap' }, h('table', { className: 'ofm_table' },
               h('thead', null, h('tr', null,
@@ -10184,7 +10100,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                 h('td', { className: 'ofm_num' }, fmtInt(row.reasoningTokens)),
                 h('td', { className: 'ofm_num' }, fmtInt(row.cacheReadTokens)),
                 h('td', null, (row.models ?? []).slice().sort((a, b) => ((b.inputTokens ?? 0) + (b.outputTokens ?? 0)) - ((a.inputTokens ?? 0) + (a.outputTokens ?? 0))).slice(0, 2).map(model => `${model.model} · ${fmtInt((model.inputTokens ?? 0) + (model.outputTokens ?? 0))}`).join('，') || '—'))))))) : null,
-        loaded ? h(Section, { title: t('dash.modelsTitle'), hint: t('dash.modelsHint') },
+        loaded ? h(Section, { title: t('dash.modelsTitle') },
           models.length === 0 ? h('p', { className: 'ofm_note' }, t('dash.empty'))
             : h('div', { className: 'ofm_tablewrap' }, h('table', { className: 'ofm_table' },
               h('thead', null, h('tr', null,
@@ -10230,7 +10146,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const safePage = Math.min(page, pages)
       const rows = entries.slice((safePage - 1) * pageSize, safePage * pageSize)
       return h('div', { className: 'ofm_page' },
-        h(PageHero, { title: t('logs.title'), sub: t('logs.sub') },
+        h(PageHero, { title: t('logs.title') },
           h('div', { className: 'ofm_seg' }, [10, 20, 50, 100].map(size => h('button', {
             key: size, type: 'button', 'aria-pressed': pageSize === size ? 'true' : 'false',
             onClick: () => { setPageSize(size); setPage(1) },
@@ -10331,10 +10247,10 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const apiKeyValue = apiKeyInfo?.value ?? ''
       const models = status?.models ?? []
       return h('div', { className: 'ofm_page' },
-        h(PageHero, { title: t('gw.title'), sub: t('gw.sub') },
+        h(PageHero, { title: t('gw.title') },
           h(Button, { onClick: () => { void loadGateway(); void loadRelay() } }, t('dash.refresh'))),
         notice !== '' ? h('div', { className: 'ofm_callout ofm_error' }, h('div', null, notice)) : null,
-        h(Section, { title: t('gw.gatewayTitle'), hint: t('gw.gatewayHint') },
+        h(Section, { title: t('gw.gatewayTitle') },
           status === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 96 } })
             : h('div', { className: 'ofm_panel' },
               h('div', { className: 'ofm_row' },
@@ -10356,7 +10272,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               h('div', { className: 'ofm_row' },
                 h('span', { className: 'ofm_note' }, `${t('gw.models')} ${models.length}`),
                 h('span', { className: 'ofm_note' }, t('gw.portNote'))))),
-        h(Section, { title: t('gw.relayTitle'), hint: t('gw.relayHint') },
+        h(Section, { title: t('gw.relayTitle') },
           /* `loadRelay` records a failed read as `null`, not `undefined` — an
              older host without /chan-gateway used to crash the whole page on
              `relay.relay`. Null means "the host does not expose it", which is a
@@ -10400,7 +10316,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                 }, t('gw.rotate'))),
               h('p', { className: 'ofm_note' }, t('gw.relayNote')),
               h('p', { className: 'ofm_note' }, t('gw.freeLaneNote')))),
-        h(Section, { title: t('gw.clientsTitle'), hint: t('gw.clientsHint') },
+        h(Section, { title: t('gw.clientsTitle') },
           clients.status === 'loading' ? h('div', { className: 'ofm_skel', style: { minHeight: 96 } })
             : clients.status === 'error'
               ? h(PanelError, { t, title: t('gw.clientsTitle'), message: clients.error, onRetry: clients.reload })
@@ -10436,12 +10352,11 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     /** Shared page hero for the three gateway-console pages. The caller
      *  renders the copy: literal t() calls stay visible to the copy lint. */
     function PageHero(props) {
-      const { title, sub, children } = props
+      const { title, children } = props
       return h('header', { className: 'ofm_hero ofm_glass' },
         h('div', { className: 'ofm_pagehead' },
           h('div', { className: 'ofm_pagetitle' },
-            h('h2', null, title),
-            h('p', { className: 'ofm_pagesub' }, sub)),
+            h('h2', null, title)),
           children))
     }
 
@@ -10880,7 +10795,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       return h('div', { className: 'ofm_page' },
         h('header', { className: 'ofm_directoryhero' },
           h('div', { className: 'ofm_pagehead' },
-            h('div', { className: 'ofm_pagetitle' }, h('h2', null, t('agg.title')), h('p', { className: 'ofm_pagesub' }, t('agg.sub'))),
+            h('div', { className: 'ofm_pagetitle' }, h('h2', null, t('agg.title'))),
           h('div', { className: 'ofm_pills' },
             h(EffectBadge, { t, kind: 'nextRequest' }),
             h(Pill, null, t('agg.registryCount').replace('{n}', String(registry.length))),
@@ -10905,7 +10820,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               : adding
                 ? h(ProviderPicker, { t, registry, onPick: setDraft })
                 : null,
-            h(Section, { title: t('agg.configuredTitle'), hint: t('agg.configuredHint') },
+            h(Section, { title: t('agg.configuredTitle') },
               h('div', { className: 'ofm_directorytools' },
                 h('label', null, t('agg.search'),
                   h('input', { className: 'ofm_input', type: 'search', value: query, placeholder: t('agg.search'), onChange: event => setQuery(event.target.value) })),
@@ -11279,7 +11194,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       })
 
       return h('div', { className: 'ofm_page' },
-        h(PageHero, { title: t('saver.title'), sub: t('saver.sub') },
+        h(PageHero, { title: t('saver.title') },
           h('div', { className: 'ofm_pills' },
             h(EffectBadge, { t, kind: 'nextRequest' }),
             h(Pill, { strong: true, tone: saver?.enabled === false ? 'warn' : 'ok' },
@@ -11301,7 +11216,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                   onChange: () => { if (busy === '') saveSaver({ enabled: saver.enabled === false }) },
                 }),
                 h('span', { className: 'ofm_note' }, t('saver.masterHint')))),
-            h(Section, { title: t('saver.dashTitle'), hint: t('saver.dashHint') },
+            h(Section, { title: t('saver.dashTitle') },
               savings === null
                 ? h('p', { className: 'ofm_note' }, t('saver.noData'))
                 : h('div', { className: 'ofm_panel ofm_rise' },
@@ -11318,7 +11233,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                   savings.summary === undefined || savings.summary === ''
                     ? null
                     : h('p', { className: 'ofm_note' }, `${t('saver.report')} · ${savings.summary}`))),
-            h(Section, { title: t('saver.promptTitle'), hint: t('saver.promptHint') },
+            h(Section, { title: t('saver.promptTitle') },
               h('div', { className: 'ofm_panel ofm_rise' },
                 h('div', { className: 'ofm_duo' },
                   h('div', { className: 'ofm_field' },
@@ -11336,15 +11251,14 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                     }),
                     h('span', null, t('saver.ponytailWhat')))),
                 h('p', { className: 'ofm_note' }, t('saver.voiceWarn')))),
-            h(Section, { title: t('saver.rtk'), hint: t('saver.rtkWhat') },
+            h(Section, { title: t('saver.rtk') },
               h('div', { className: 'ofm_panel ofm_rise' },
                 h('div', { className: 'ofm_row' },
                   h(Switch, {
                     checked: saver.rtk === true, label: t('saver.rtk'), disabled: busy !== '',
                     onChange: () => { if (busy === '') saveSaver({ rtk: saver.rtk !== true }) },
-                  })),
-                h('p', { className: 'ofm_note' }, t('saver.rtkSafety')))),
-            h(Section, { title: t('saver.headroomTitle'), hint: t('saver.headroomWhat') },
+                  })))),
+            h(Section, { title: t('saver.headroomTitle') },
               h('div', { className: 'ofm_panel ofm_rise' },
                 h('div', { className: 'ofm_row' },
                   h(Switch, {
@@ -11389,7 +11303,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                     onChange: () => { if (busy === '') saveSaver({ headroom: { compressUserMessages: saver.headroom?.compressUserMessages !== true } }) },
                   }),
                   h('span', null, t('saver.headroomUsersHint'))))),
-            h(Section, { title: t('saver.localTitle'), hint: t('saver.localHint') },
+            h(Section, { title: t('saver.localTitle') },
               h('div', { className: 'ofm_panel ofm_rise' },
                 h('div', { className: 'ofm_row' },
                   h(Switch, {
@@ -11739,7 +11653,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const blank = { name: '', models: [], strategy: 'fallback', stickyLimit: 1, enabled: true }
 
       return h('div', { className: 'ofm_page' },
-        h(PageHero, { title: t('routing.title'), sub: t('routing.sub') },
+        h(PageHero, { title: t('routing.title') },
           h('div', { className: 'ofm_pills' },
             h(Pill, null, t('routing.chains') + ' ' + String(chains.length)),
             h(Button, { kind: 'ghost', disabled: ioBusy !== '', busy: ioBusy === 'export', onClick: exportFile }, t('routing.ioExport')),
@@ -11750,7 +11664,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           ? h(PanelError, { t, title: t('routing.loadFailed'), message: panel.error, onRetry: panel.reload })
           : null,
         panel.status === 'ready'
-          ? h(Section, { title: t('routing.chains'), hint: t('routing.chainsHint') },
+          ? h(Section, { title: t('routing.chains') },
             h('div', { className: 'ofm_row' }, h(EffectBadge, { t, kind: 'live' })),
             h('p', { className: 'ofm_note' }, t('routing.ioNote')),
             ioError === '' ? null : h('div', { className: 'ofm_callout ofm_error', role: 'alert' }, ioError),
@@ -11816,12 +11730,15 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           // bench 会话自己打到 429。
           // The backend owns the 300s total budget; leave 30s for its final response.
           const result = await post('/bench', { model: model.id }, 330_000)
-          setBenches(current => ({ ...current, [model.id]: { running: false, result: t('bench.result').replace('{ttft}', result.ttftMs).replace('{tps}', result.tokensPerSecond ?? '—').replace('{reasoning}', result.reasoningTokens ?? '—') + (result.persisted === false ? ' · ' + t('bench.notSaved') : '') } }))
-          summary.reload()
+          const message = t('bench.result').replace('{ttft}', result.ttftMs).replace('{tps}', result.tokensPerSecond ?? '—').replace('{reasoning}', result.reasoningTokens ?? '—') + (result.persisted === false ? ' · ' + t('bench.notSaved') : '')
+          setBenches(current => ({ ...current, [model.id]: { running: false, result: message } }))
+          showToast({ title: model.name || model.id, body: message, holdMs: 3200 })
         } catch (error) {
-          setBenches(current => ({ ...current, [model.id]: { running: false, result: String(error?.message ?? error) } }))
-          summary.reload()
+          const message = String(error?.message ?? error)
+          setBenches(current => ({ ...current, [model.id]: { running: false, result: message } }))
+          showToast({ title: model.name || model.id, body: message, tone: 'warn', holdMs: 4500 })
         }
+        summary.reload()
       }
 
       if (summary.status === 'loading' && summary.data === undefined) return h('div', { className: 'ofm_root' }, h('p', { className: 'ofm_note' }, t('loading')))
@@ -11831,24 +11748,11 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           h('div', null, h(Button, { onClick: () => summary.reload() }, t('retry'))))
       }
       const data = summary.data
-      // 匿名免费与 Kilo 共用状态统计；清单条目不会被当成实测成功。
-      const counts = freePoolView(data).counts
       return h(Shell, {
-        t: tagged, data, counts, summary, stats, eacAuth, setEacAuth, eacLogin,
+        t: tagged, data, counts: freePoolView(data).counts, summary, stats, eacAuth, setEacAuth, eacLogin,
         busy, setBusy, apply, bench, benches, ctx: props.ctx,
       })
     }
-
-    // ── the three-page shell ──────────────────────────────────────────────────
-    // The settings section used to be one long scroll. It is now three pages
-    // behind one glass navigation bar, because the three lanes answer three
-    // different questions and mixing them pushed the model roster — the thing
-    // people actually open this page for — below the fold:
-    //   免费模型       the no-account lane (this plugin's own gateway),
-    //   EAC 模型       the desktop co-paid lane behind GitHub auth,
-    //   EAC router     the current enabled account channels and their logins.
-    // The active page lives in localStorage so a reload — or the hot reload the
-    // upgrader triggers — comes back to the page the user was reading.
     const EFFECTS_KEY = 'ofm.visualEffects'
     const TAB_KEY = 'ofm.tab'
     // The collector now runs on the replacement gateway host and its
@@ -11856,7 +11760,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     // again. Keep the switch: a build without a reachable collector should be
     // able to hide the entry without deleting the implementation.
     const FEEDBACK_ENABLED = true
-    const TABS = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
+    const TABS = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'general', 'network', 'saver', 'routing', 'usage', 'ledger', 'logs', 'gateway', 'upgrade', 'privacy', 'picks']
     if (FEEDBACK_ENABLED) TABS.push('feedback')
     const WORKSPACE_CSS = `
       .who{min-width:0}
@@ -12292,6 +12196,18 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         }, id === 'tools' ? h(ModelWorkspace, { t, summary }) : h(SubscriptionsPage, { t, summary }))))
     }
 
+    function PrivacyPage({ t, onDisclaimer }) {
+      return h('article', { className: 'ofm_page ofm_privacy' },
+        h('header', { className: 'ofm_abouthead' },
+          h('h2', null, t('nav.tab.privacy')),
+          h(StarButton, { t })),
+        h('section', null, h('h3', null, t('privacy.local')), h('p', null, t('privacy.stats'))),
+        h('section', null, h('h3', null, t('privacy.requests')), h('p', null, t('privacy.providers'))),
+        h('section', null, h('h3', null, 'EAC'), h('p', null, t('eac.requestBodyNotice'))),
+        FEEDBACK_ENABLED ? h('section', null, h('h3', null, t('fb.title')), h('p', null, t('fb.note'))) : null,
+        h('button', { type: 'button', className: 'ofm_linkbtn', onClick: onDisclaimer }, t('disclaimer.reopen')))
+    }
+
     function Shell(props) {
       const { t, data, counts, summary, stats, eacAuth, setEacAuth, eacLogin, busy, setBusy, apply, bench, benches, ctx } = props
       const [tab, setTab] = useState(() => {
@@ -12386,12 +12302,16 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         ['aggregate', t('nav.tab.aggregate'), data.catalog.filter(m => m.channel === 'aggregate').length],
         ['workspace', t('nav.tab.workspace'), data.catalog.filter(m => m.channel === 'subscription').length],
         ['extensions', t('nav.tab.extensions'), (data.extensions?.installed ?? []).length],
+        ['general', t('nav.tab.general'), null],
+        ['network', t('nav.tab.network'), null],
+        ['usage', t('nav.tab.usage'), null],
         ['saver', t('nav.tab.saver'), null],
         ['routing', t('nav.tab.routing'), data.catalog.filter(m => m.channel === 'combo').length],
         ['ledger', t('nav.tab.ledger'), null],
         ['logs', t('nav.tab.logs'), null],
         ['gateway', t('nav.tab.gateway'), null],
         ['upgrade', t('nav.tab.upgrade'), null],
+        ['privacy', t('nav.tab.privacy'), null],
         ['picks', t('nav.tab.picks'), null],
         ...(FEEDBACK_ENABLED ? [['feedback', t('nav.tab.feedback'), null]] : []),
       ]
@@ -12401,10 +12321,10 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
          feedback switch never leaves an empty heading behind. */
       const tabGroups = [
         ['models', t('nav.group.models'), ['free', 'eac', 'workspace']],
-        ['channels', t('nav.group.channels'), ['channels', 'aggregate', 'extensions']],
-        ['tuning', t('nav.group.tuning'), ['saver', 'routing']],
-        ['ops', t('nav.group.ops'), ['ledger', 'logs', 'gateway', 'upgrade']],
-        ['about', t('nav.group.about'), ['picks', 'feedback']],
+        ['channels', t('nav.group.channels'), ['channels', 'aggregate', 'extensions', 'gateway']],
+        ['ops', t('nav.group.ops'), ['usage', 'ledger', 'logs']],
+        ['tuning', t('nav.group.tuning'), ['general', 'network', 'routing', 'saver']],
+        ['about', t('nav.group.about'), ['privacy', 'feedback', 'upgrade', 'picks']],
       ]
       const tabCount = Object.fromEntries(tabs.map(([id, , num]) => [id, num]))
       const tabLabel = Object.fromEntries(tabs.map(([id, label]) => [id, label]))
@@ -12415,89 +12335,49 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         }))
         .filter(group => group.items.length > 0)
       const flatIds = groups.flatMap(group => group.items)
-      /* Two rows. The top row is the five groups; the bottom row is every page
-         of the group the user is in. `groupId` is its own piece of state, so
-         the top row can move independently of the page — it only follows `tab`
-         when the page itself lands in a different group. */
-      const groupOf = id => groups.find(entry => entry.items.includes(id)) ?? groups[0]
-      const [groupId, setGroupId] = useState(() => groupOf(tab).gid)
-      const [dockOpen, setDockOpen] = useState(false)
+      const activeGroup = groups.find(group => group.items.includes(tab)) ?? groups[0]
+      const stripIds = activeGroup.items
       const [cmdOpen, setCmdOpen] = useState(false)
       const [cmdQuery, setCmdQuery] = useState('')
       const [cmdIndex, setCmdIndex] = useState(0)
-      const navRef = useRef(null)
-      const closeTimer = useRef(null)
       const cmdInputRef = useRef(null)
-      const activeGroup = groups.find(entry => entry.gid === groupId) ?? groupOf(tab)
-      const cancelDockClose = () => {
-        if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null }
-      }
-      const scheduleDockClose = () => {
-        cancelDockClose()
-        closeTimer.current = setTimeout(() => {
-          closeTimer.current = null
-          setDockOpen(false)
-          setGroupId(groupOf(tab).gid)
-        }, 180)
-      }
-      useEffect(() => () => cancelDockClose(), [])
-      useEffect(() => { setGroupId(groupOf(tab).gid) }, [tab])
-
-      /* Global ⌘K / Ctrl+K shortcut for quick-jump palette + Escape to dismiss dock */
+      const cmdListRef = useRef(null)
+      const navSelection = useRef(null)
       useEffect(() => {
         const onKeyDown = event => {
           if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
             event.preventDefault()
-            setDockOpen(false)
             setCmdOpen(open => !open)
             return
           }
-          if (event.key === 'Escape') {
-            if (cmdOpen) { event.preventDefault(); setCmdOpen(false) }
-            else if (dockOpen) { setDockOpen(false); setGroupId(groupOf(tab).gid) }
-          }
+          if (event.key === 'Escape' && cmdOpen) { event.preventDefault(); setCmdOpen(false) }
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-      }, [cmdOpen, dockOpen, tab])
-      useEffect(() => {
-        if (!cmdOpen) { setCmdQuery(''); setCmdIndex(0); return }
-        requestAnimationFrame(() => cmdInputRef.current?.focus?.())
       }, [cmdOpen])
       useEffect(() => {
-        if (!dockOpen) return
-        const onPointerDown = event => {
-          if (navRef.current && !navRef.current.contains(event.target)) {
-            setDockOpen(false)
-            setGroupId(groupOf(tab).gid)
-          }
+        if (!cmdOpen) { setCmdQuery(''); setCmdIndex(0); return }
+        const trigger = document.activeElement
+        const frame = requestAnimationFrame(() => cmdInputRef.current?.focus?.())
+        return () => {
+          cancelAnimationFrame(frame)
+          const target = trigger?.isConnected ? trigger : navSelection.current
+          target?.focus?.({ preventScroll: true })
         }
-        document.addEventListener('pointerdown', onPointerDown)
-        return () => document.removeEventListener('pointerdown', onPointerDown)
-      }, [dockOpen, tab])
-
-      /* Row 1's glider follows the hovered/selected group inside the island. */
+      }, [cmdOpen])
       useEffect(() => {
+        cmdListRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+      }, [cmdOpen, cmdIndex, cmdQuery])
+      useEffect(() => {
+        const node = groupRefs.current[activeGroup.gid]
         const measure = () => {
-          const node = groupRefs.current[groupId]
           if (node) setGroupGlider({ left: node.offsetLeft, top: node.offsetTop, width: node.offsetWidth, height: node.offsetHeight })
         }
         measure()
-        const node = groupRefs.current[groupId]
         const observer = typeof ResizeObserver === 'function' && node?.parentElement ? new ResizeObserver(measure) : null
         if (observer) observer.observe(node.parentElement)
-        window.addEventListener('resize', measure)
-        return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
-      }, [groupId, t.locale])
-      /* Re-measure the sub-tab glider whenever the dock switches group or opens. */
-      useEffect(() => {
-        const node = tabRefs.current[tab]
-        if (node) setGlider({ left: node.offsetLeft, top: node.offsetTop, width: node.offsetWidth, height: node.offsetHeight })
-        else setGlider({ left: 0, top: 0, width: 0, height: 0 })
-      }, [groupId, dockOpen, tab, t.locale])
-
-      const stripIds = activeGroup.items
-      const activeTabInStrip = stripIds.includes(tab)
+        return () => observer?.disconnect()
+      }, [activeGroup.gid, t.locale])
       const isMac = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || '')
       const cmdEntries = useMemo(() => {
         const q = cmdQuery.trim().toLowerCase()
@@ -12517,59 +12397,37 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       useEffect(() => { setCmdIndex(0) }, [cmdQuery, cmdOpen])
       const jumpTo = id => {
         setTab(id)
-        setGroupId(groupOf(id).gid)
-        setDockOpen(false)
         setCmdOpen(false)
       }
-      const step = direction => {
-        const index = flatIds.indexOf(tab)
-        const next = flatIds[(index + direction + flatIds.length) % flatIds.length]
-        setTab(next)
-        tabRefs.current[next]?.focus?.()
+      const selectPage = id => {
+        setTab(id)
+        tabRefs.current[id]?.focus?.()
+      }
+      const groupIcons = {
+        models: 'M2 6l8-4 8 4-8 4z M2 10l8 4 8-4 M2 14l8 4 8-4',
+        channels: 'M5 5v5q0 5 5 5h3 M5 10q0-5 5-5h3 M2 5a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M13 5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0 M13 15a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0',
+        tuning: 'M2 6h3m4 0h9M2 14h9m4 0h3M5 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M11 14a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+        ops: 'M1 10h4l3-7 4 14 3-7h4',
+        about: 'M2 10a8 8 0 1 0 16 0a8 8 0 1 0-16 0M10 9v5m0-8v.3',
       }
       const searchIcon = h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: '1.7', strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
         h('circle', { cx: '7', cy: '7', r: '4.6' }),
         h('path', { d: 'M10.5 10.5L13.8 13.8' }))
       const nav = h('nav', {
         className: 'ofm_nav',
-        ref: navRef,
-        'data-dock': dockOpen ? 'open' : 'closed',
-        onMouseEnter: cancelDockClose,
-        onMouseLeave: scheduleDockClose,
+        'aria-label': t('title'),
       },
-        /* Floating Dynamic Island capsule: brand+active page | 5 primary groups | ⌘K quick jump */
-        h('div', {
-          className: 'ofm_island',
-          onMouseMove: event => {
-            const rect = event.currentTarget.getBoundingClientRect()
-            event.currentTarget.style.setProperty('--ofm-mx', `${Math.round(event.clientX - rect.left)}px`)
-            event.currentTarget.style.setProperty('--ofm-my', `${Math.round(event.clientY - rect.top)}px`)
-          },
-        },
-          h('button', {
-            type: 'button',
-            className: 'ofm_navbrand',
-            title: `${t('title')} · ${tabLabel[tab] ?? ''}`,
-            onClick: () => {
-              cancelDockClose()
-              setGroupId(groupOf(tab).gid)
-              setDockOpen(open => !open)
-            },
-          },
+        h('div', { className: 'ofm_island' },
+          h('div', { className: 'ofm_navbrand' },
             h('span', { className: 'ofm_navmark', 'aria-hidden': 'true' },
               h('img', { src: BRAND_ICON, alt: '' })),
-            h('span', { className: 'ofm_navhere' },
-              h('span', { className: 'ofm_navdot', 'aria-hidden': 'true' }),
-              tabLabel[tab] ?? t('title'))),
-          h('span', { className: 'ofm_navsep', 'aria-hidden': 'true' }),
+            h('span', { className: 'ofm_navhere' }, 'Our Free Model')),
           h('div', { className: 'ofm_navgroups', role: 'tablist', 'aria-label': t('nav.menu'), onKeyDown: event => {
             if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
             event.preventDefault()
             const index = groups.findIndex(entry => entry.gid === activeGroup.gid)
             const next = event.key === 'Home' ? groups[0] : event.key === 'End' ? groups.at(-1)
               : groups[(index + (event.key === 'ArrowRight' ? 1 : -1) + groups.length) % groups.length]
-            setGroupId(next.gid)
-            setDockOpen(true)
             if (!next.items.includes(tab)) setTab(next.items[0])
             groupRefs.current[next.gid]?.focus?.()
           } },
@@ -12586,50 +12444,39 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               tabIndex: group.gid === activeGroup.gid ? 0 : -1,
               ref: node => { groupRefs.current[group.gid] = node },
               id: `ofm-group-${group.gid}`,
-              onMouseEnter: () => { cancelDockClose(); setGroupId(group.gid); setDockOpen(true) },
-              onFocus: () => { cancelDockClose(); setGroupId(group.gid); setDockOpen(true) },
-              onClick: () => {
-                cancelDockClose()
-                const same = group.gid === activeGroup.gid
-                setGroupId(group.gid)
-                if (!group.items.includes(tab)) {
-                  setTab(group.items[0])
-                  setDockOpen(true)
-                } else {
-                  setDockOpen(same ? !dockOpen : true)
-                }
-              },
-            }, group.title))),
-          h('span', { className: 'ofm_navsep', 'aria-hidden': 'true' }),
+              'aria-controls': 'ofm-pages',
+              onClick: () => { if (!group.items.includes(tab)) setTab(group.items[0]) },
+            }, h('svg', { viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', strokeWidth: '1.65', strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+              h('path', { d: groupIcons[group.gid] })), group.title))),
           h('button', {
             type: 'button',
             className: 'ofm_cmdbtn',
             'aria-label': t('nav.cmdOpen'),
             title: `${t('nav.cmdOpen')} (${isMac ? '⌘K' : 'Ctrl+K'})`,
-            onClick: () => { setDockOpen(false); setCmdOpen(true) },
+            'aria-haspopup': 'dialog',
+            onClick: () => setCmdOpen(true),
           },
             searchIcon,
             h('kbd', { className: 'ofm_cmdkbd' }, isMac ? '⌘K' : 'Ctrl+K'))),
-        /* Floating sub-tab bubble dock beneath the island (zero layout shift). */
-        h('div', { className: 'ofm_navdock', onMouseEnter: cancelDockClose, onMouseLeave: scheduleDockClose },
-          h('div', { className: 'ofm_tabs', role: 'tablist', 'aria-label': t('title'), onKeyDown: event => {
-            if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); return step(1) }
-            if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); return step(-1) }
-            if (event.key === 'Home') { event.preventDefault(); setTab(flatIds[0]); tabRefs.current[flatIds[0]]?.focus?.(); return }
-            if (event.key === 'End') { event.preventDefault(); setTab(flatIds.at(-1)); tabRefs.current[flatIds.at(-1)]?.focus?.() }
+        h('div', { className: 'ofm_navdock', id: 'ofm-pages', role: 'tabpanel', 'aria-labelledby': `ofm-group-${activeGroup.gid}` },
+          h('div', { className: 'ofm_tabs', role: 'tablist', 'aria-label': activeGroup.title, onKeyDown: event => {
+            if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
+            event.preventDefault()
+            const offset = event.key === 'ArrowRight' ? 1 : -1
+            const next = (stripIds.indexOf(tab) + offset + stripIds.length) % stripIds.length
+            selectPage(event.key === 'Home' ? stripIds[0] : event.key === 'End' ? stripIds.at(-1) : stripIds[next])
           } },
             h('span', { className: 'ofm_tabglider', 'aria-hidden': 'true',
               style: {
                 transform: `translate(${glider.left}px, ${glider.top}px)`,
                 width: `${glider.width}px`,
                 height: `${glider.height}px`,
-                opacity: activeTabInStrip && glider.width > 0 ? 1 : 0,
+                opacity: glider.width > 0 ? 1 : 0,
               } }),
-            stripIds.map((id, index) => h('button', {
+            stripIds.map(id => h('button', {
               key: `${activeGroup.gid}-${id}`, type: 'button', role: 'tab', 'aria-selected': tab === id ? 'true' : 'false', className: 'ofm_tab', 'data-on': tab === id ? 'true' : 'false',
-              style: { '--ti': index },
               tabIndex: tab === id ? 0 : -1,
-              ref: node => { tabRefs.current[id] = node },
+              ref: node => { tabRefs.current[id] = node; if (tab === id) navSelection.current = node },
               id: `ofm-tab-${id}`, 'aria-controls': 'ofm-workspace',
               onClick: () => jumpTo(id),
             }, tabLabel[id], tabCount[id] === null || tabCount[id] === undefined ? null : h('span', { className: 'ofm_tabnum' }, String(tabCount[id])))))))
@@ -12648,10 +12495,15 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               ref: cmdInputRef,
               type: 'text',
               className: 'ofm_cmdinput',
+              role: 'combobox', 'aria-expanded': true, 'aria-controls': 'ofm-results',
+              'aria-label': t('nav.cmdOpen'),
+              'aria-activedescendant': cmdEntries[cmdIndex] ? `ofm-option-${cmdEntries[cmdIndex].id}` : undefined,
               value: cmdQuery,
               placeholder: t('nav.cmdPlaceholder'),
               onChange: event => setCmdQuery(event.target.value),
               onKeyDown: event => {
+                if (event.nativeEvent?.isComposing) return
+                if (event.key === 'Tab') { event.preventDefault(); return }
                 if (event.key === 'ArrowDown') {
                   event.preventDefault()
                   if (cmdEntries.length) setCmdIndex(i => (i + 1) % cmdEntries.length)
@@ -12669,7 +12521,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               },
             }),
             h('kbd', { className: 'ofm_cmdkbd' }, 'ESC')),
-          h('div', { className: 'ofm_cmdlist', role: 'listbox' },
+          h('div', { className: 'ofm_cmdlist', role: 'listbox', id: 'ofm-results', ref: cmdListRef, 'aria-label': t('nav.cmdOpen') },
             cmdEntries.length === 0
               ? h('div', { className: 'ofm_cmdempty' }, t('nav.cmdEmpty'))
               : (() => {
@@ -12683,7 +12535,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                     nodes.push(h('button', {
                       key: item.id,
                       type: 'button',
-                      role: 'option',
+                      role: 'option', id: `ofm-option-${item.id}`, tabIndex: -1,
                       className: 'ofm_cmditem',
                       'aria-selected': index === cmdIndex ? 'true' : 'false',
                       'data-active': index === cmdIndex ? 'true' : 'false',
@@ -12704,8 +12556,25 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             h('span', null, `${cmdEntries.length} / ${flatIds.length}`)))) : null
 
 
-      const page = tab === 'workspace'
-        ? h(WorkspacePage, { t, summary, section: workspaceSection, onSelect: setWorkspaceSection })        : tab === 'extensions'
+      const page = tab === 'general'
+        ? h('div', { className: 'ofm_page' },
+          h(Section, { title: t('section.prefs') }, h(Preferences, { summary: data, t, onApply: apply, busy, effects, toggleEffects })))
+        : tab === 'network'
+        ? h('div', { className: 'ofm_page' },
+          h(Section, { title: t('section.forward') }, h(Forward, { settings: data.settings, t, onApply: apply, busy })),
+          h(Section, { title: t('section.egress') }, h(Egress, { settings: data.settings, t, onApply: apply, busy })),
+          h(Section, { title: t('section.laneExits') }, h(LaneExits, { summary: data, t, onApply: apply, busy })))
+        : tab === 'usage'
+        ? h('div', { className: 'ofm_page' },
+          h(Section, { title: t('section.dash') },
+            stats.status === 'ready' && stats.data !== undefined ? h(Dashboard, { stats: stats.data, summary: data, t })
+              : stats.status === 'error'
+                ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+                    t('loadFailed'), h(Button, { onClick: stats.reload }, t('retry')))
+                : h('p', { className: 'ofm_note' }, t('loading'))))
+        : tab === 'workspace'
+        ? h(WorkspacePage, { t, summary, section: workspaceSection, onSelect: setWorkspaceSection })
+        : tab === 'extensions'
           ? h(ExtensionsPage, { t, onChanged: summary.reload })
           : tab === 'channels'
         ? h(ChannelsPage, { t, ctx, summary })
@@ -12722,23 +12591,22 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                   : tab === 'gateway'
                     ? h(GatewayPage, { t, ctx })
                     : tab === 'upgrade'
-                      ? h(UpgradePage, { t, settings: data.settings, onApply: apply, busy })
+                      ? h('div', { className: 'ofm_page' },
+                        h(UpgradePage, { t, settings: data.settings, onApply: apply, busy }),
+                        h(Section, { title: t('section.news') }, h(NewsPanel, { t })))
+                    : tab === 'privacy'
+                      ? h(PrivacyPage, { t, onDisclaimer: () => setDisclaimerOpen(true) })
                     : tab === 'picks'
                       ? h(PicksPage, { t, effects })
                     : tab === 'feedback' && FEEDBACK_ENABLED
                       ? h(FeedbackPage, { t, version: data.version })
                     : tab === 'eac'
-                      ? h(EacPage, { t, data, counts, summary, stats, eacAuth, setEacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe })
-                      : h(FreePage, { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, effects, toggleEffects })
+                      ? h(EacPage, { t, data, summary, stats, eacAuth, setEacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe })
+                      : h(FreePage, { t, data, counts, summary, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe })
 
       return h('div', { className: 'ofm_root ofm_shell', ref: shellRef, 'data-ofm-effects': effects ? 'on' : 'off', 'data-ofm-active': active ? 'true' : 'false' },
         nav,
         h('div', { className: 'ofm_workspace', id: 'ofm-workspace', role: 'tabpanel', 'aria-labelledby': `ofm-tab-${tab}` }, page),
-        h('footer', { className: 'ofm_shellfoot' },
-          h('button', {
-            type: 'button', className: 'ofm_linkbtn',
-            onClick: () => setDisclaimerOpen(true),
-          }, t('disclaimer.reopen'))),
         cmdPalette,
         disclaimerOpen && disclaimer !== undefined
           ? h(Disclaimer, { t, copy: disclaimer, onClose: () => setDisclaimerOpen(false) })
@@ -12810,21 +12678,44 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           pending ? t('laneLock.releasing') : t('laneLock.release')))
     }
 
-    function SponsorBanner({ t }) {
-      return h('aside', { className: 'ofm_sponsor_banner', 'aria-label': t('sponsor.bannerTitle') },
-        h('div', { className: 'ofm_sponsor_logo', 'aria-hidden': 'true' },
-          h('img', { src: SPONSOR_LOGO, alt: '', width: 56, height: 56, style: { display: 'block', objectFit: 'contain', borderRadius: 'inherit' } })),
-        h('div', { className: 'ofm_sponsor_bannerbody' },
-          h('span', { className: 'ofm_sponsor_kicker' }, t('sponsor.bannerTag')),
-          h('h3', null, t('sponsor.bannerTitle')),
-          h('p', null, t('sponsor.bannerDescription'))),
-        h('a', { className: 'ofm_sponsor_cta', href: SPONSOR_CARD_URL, target: '_blank', rel: 'noopener noreferrer' },
-          h('span', null, t('sponsor.bannerCta')), h('span', { 'aria-hidden': 'true' }, '↗')))
-    }
-
     function FreePage(props) {
-      const { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, effects, toggleEffects } = props
-      const { total, selectable, anonymous, kilo: kiloCount } = freePoolView(data)
+      const { t, data, summary, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe } = props
+      const { total, selectable, anonymous, kilo: kiloCount, counts: poolCounts } = freePoolView(data)
+      const counts = props.counts ?? poolCounts
+      const [showList, setShowList] = useState(false)
+      const [query, setQuery] = useState('')
+      const focusTarget = useRef(null)
+      const moving = useRef(false)
+      const navigate = open => {
+        moving.current = true
+        setShowList(open)
+      }
+      useEffect(() => {
+        if (!moving.current) return
+        moving.current = false
+        focusTarget.current?.focus()
+      }, [showList])
+      if (showList) {
+        const action = (label, text, path, handler) => h(Button, {
+          kind: 'ghost', title: label, 'aria-label': label, disabled: busy || catalogBusy, onClick: handler,
+        }, h(CatalogIcon, { path }), h('span', null, text))
+        return h('div', { className: 'ofm_page ofm_catalog' },
+          h(LaneLockBanner, { t, summary, busy }),
+          h('div', { className: 'ofm_catalogbar' },
+            h('button', { type: 'button', className: 'ofm_catalogback', ref: focusTarget,
+              title: t('roster.back'), 'aria-label': t('roster.back'), onClick: () => navigate(false) },
+              h(CatalogIcon, { path: 'M15 5l-7 7 7 7' })),
+            h('h2', null, t('section.models')),
+            h('input', { type: 'search', className: 'ofm_input', 'aria-label': t('roster.find'),
+              placeholder: t('roster.find'), value: query, onChange: event => setQuery(event.target.value) }),
+            h('div', { className: 'ofm_catalogactions' },
+              action(t('refresh'), t('refresh'), REFRESH_PATH, refresh),
+              action(t('reprobe'), t('roster.probe'), 'M2 12h5l3-8 4 16 3-8h5', reprobe))),
+          catalogBusy || summary.status === 'loading' ? h('div', { role: 'status' }, t('probing')) :
+            total === 0 ? h('div', { role: 'status' }, t('free.tankEmpty')) : null,
+          h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'free',
+            query, compact: true, onApply: apply, busy }))
+      }
       const ok = counts.available ?? 0
       const pct = total > 0 ? Math.max(0, Math.min(100, Math.round(100 * selectable / total))) : null
       const ratio = total > 0 ? selectable / total : 0
@@ -12832,12 +12723,10 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const level = ratio >= 0.6 ? 'ok' : ratio >= 0.3 ? 'busy' : 'over'
       return h('div', { className: 'ofm_page' },
         h(LaneLockBanner, { t, summary, busy }),
-        h(SponsorBanner, { t }),
-        h('header', { className: 'ofm_hero ofm_glass' },
+        h('header', { className: 'ofm_hero ofm_glass ofm_poolsummary' },
           h('div', { className: 'ofm_pagehead' },
             h('div', { className: 'ofm_pagetitle' },
-              h('h2', null, t('free.title')),
-              h('p', { className: 'ofm_pagesub' }, t('free.sub'))),
+              h('h2', null, t('free.title'))),
             h('div', { className: 'ofm_pills' },
               h(Pill, { strong: true, tone: data.settings.enabled !== false ? 'ok' : 'err' }, data.settings.enabled !== false ? t('pref.enabled') : 'off'),
               /* Environment readiness: a missing Bun silently kills the official
@@ -12850,11 +12739,14 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             h(Tank, { pct, level, size: 'xl', label: `${t('free.tankLabel')} ${pct ?? '—'}%` }),
             h('div', { className: 'ofm_tankside' },
               h('div', { className: 'ofm_pooltop' },
-                h('span', { className: `ofm_poolbadge ${level}` },
+                total === 0 ? h('span', { className: 'ofm_poolempty', role: 'status' },
+                  summary.status === 'loading' || catalogBusy ? t('probing') : t('free.tankEmpty'))
+                  : h('span', { className: `ofm_poolbadge ${level}` },
                   h('span', { className: 'ofm_pooldot' }),
-                  `${t('free.tankLabel')} ${pct ?? '—'}%`),
-                h(StarButton, { t })),
-              h('div', { className: 'ofm_poolstats', title: t('free.statHint').replace('{total}', String(total)) },
+                  `${t('free.tankLabel')} ${pct}% · ${selectable}/${total}`),
+                total === 0 ? null : h('div', { className: 'ofm_poolmeta' },
+                  t('free.sources').replace('{anonymous}', String(anonymous)).replace('{kilo}', String(kiloCount)))),
+              total === 0 ? null : h('div', { className: 'ofm_poolstats', title: t('free.statHint').replace('{total}', String(total)) },
                 h('div', { className: 'ofm_stat' }, h('b', null, String(ok)), h('span', null, t('state.available'))),
                 h('div', { className: `ofm_stat${(counts['region-blocked'] ?? 0) > 0 ? ' hot' : ''}` },
                   h('b', null, String(counts['region-blocked'] ?? 0)), h('span', null, t('state.region-blocked'))),
@@ -12862,24 +12754,10 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                 h('div', { className: `ofm_stat${(counts.throttled ?? 0) > 0 ? ' hot' : ''}` },
                   h('b', null, String(counts.throttled ?? 0)), h('span', null, t('state.throttled'))),
                 h('div', { className: 'ofm_stat' }, h('b', null, String(counts.unknown ?? 0)), h('span', null, t('state.unknown')))),
-              h('div', { className: 'ofm_poolmeta' },
-                h('span', { className: 'ofm_note' }, total > 0
-                  ? t('free.tankNote').replace('{selectable}', String(selectable)).replace('{total}', String(total))
-                  : t('free.tankEmpty')),
-                h('span', { className: 'ofm_note' }, t('free.sources').replace('{anonymous}', String(anonymous)).replace('{kilo}', String(kiloCount))),
-                h('span', { className: 'ofm_note' }, t('meta.description'))),
-              h('div', { className: 'ofm_row' },
-                h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
-                h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
-        h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'free', onApply: apply, busy })),
-        h(Section, { title: t('section.dash'), hint: t('section.dashHint') },
-          stats.status === 'ready' && stats.data !== undefined ? h(Dashboard, { stats: stats.data, summary: data, t })
-            : h('p', { className: 'ofm_note' }, t('loading'))),
-        h(Section, { title: t('section.forward'), hint: t('section.forwardHint') }, h(Forward, { settings: data.settings, t, onApply: apply, busy })),
-        h(Section, { title: t('section.egress'), hint: t('section.egressHint') }, h(Egress, { settings: data.settings, t, onApply: apply, busy })),
-        h(Section, { title: t('section.laneExits'), hint: t('section.laneExitsHint') }, h(LaneExits, { summary: data, t, onApply: apply, busy })),
-        h(Section, { title: t('section.prefs'), hint: t('section.prefsHint') }, h(Preferences, { summary: data, t, onApply: apply, busy, effects, toggleEffects })),
-        h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
+              h('button', { type: 'button', className: 'ofm_catalogentry', ref: focusTarget,
+                onClick: () => navigate(true) },
+                h(CatalogIcon, { path: 'M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1' }),
+                t('section.models'), h(CatalogIcon, { path: 'M9 5l7 7-7 7' }))))))
     }
 
     /** The extension marketplace: discover, installed, and the safety contract. */
@@ -13419,8 +13297,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         h('header', { className: 'ofm_hero ofm_glass' },
           h('div', { className: 'ofm_pagehead' },
             h('div', { className: 'ofm_pagetitle' },
-              h('h2', null, t('ext.title')),
-              h('p', { className: 'ofm_pagesub' }, t('ext.sub'))),
+              h('h2', null, t('ext.title'))),
             h('div', { className: 'ofm_pills' },
               h(EffectBadge, { t, kind: 'futureAction' }),
               h(Pill, { strong: true }, t('ext.count').replace('{n}', String(indexRows.length))),
@@ -13649,12 +13526,10 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           ?? (poolError !== '' ? poolError : t('pool.reasonUnknown')))
         : ''
       return h('div', { className: 'ofm_page' },
-        h(SponsorBanner, { t }),
-        h('header', { className: 'ofm_hero ofm_glass' },
+        h('header', { className: 'ofm_hero ofm_glass ofm_poolsummary' },
           h('div', { className: 'ofm_pagehead' },
             h('div', { className: 'ofm_pagetitle' },
-              h('h2', null, t('eac.title')),
-              h('p', { className: 'ofm_pagesub' }, t('eac.sub'))),
+              h('h2', null, t('eac.title'))),
             h('div', { className: 'ofm_pills' },
               eacStatusBadges(eacAuth, t),
               h(Pill, null, `${t('section.models')} ${eacCount}`),
@@ -13690,9 +13565,10 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               h('div', { className: 'ofm_row' },
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
-        h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, eacLogin })),
-        h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', onApply: apply, busy })),
-        h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
+        h(Section, { title: t('section.eac') }, h(EacAuth, { t, auth: eacAuth, eacLogin })),
+        h(Section, { title: t('section.models') },
+          h('div', { className: 'ofm_catalog ofm_page' },
+            h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', compact: true, onApply: apply, busy }))))
     }
 
     // ── announcement ──────────────────────────────────────────────────────────
@@ -13812,7 +13688,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         h('ul', null, list(t, ['ann.s1', 'ann.s2', 'ann.s3', 'ann.s4'])))
       if (page === 4) return h(Fragment, null,
         h('h3', null, t('ann.features')),
-        h('ul', null, list(t, ['ann.f1', 'ann.f2', 'ann.f3', 'ann.f4', 'ann.f5'])))
+        h('ul', null, list(t, ['ann.f1', 'ann.f2', 'ann.f3', 'ann.f4'])))
       return h(Fragment, null,
         h('h3', null, t('ann.updates')),
         h('ul', null, list(t, ['ann.u1', 'ann.u2', 'ann.u3', 'ann.u4'])))

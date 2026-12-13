@@ -1,10 +1,9 @@
     function PageHero(props) {
-      const { title, sub, children } = props
+      const { title, children } = props
       return h('header', { className: 'ofm_hero ofm_glass' },
         h('div', { className: 'ofm_pagehead' },
           h('div', { className: 'ofm_pagetitle' },
-            h('h2', null, title),
-            h('p', { className: 'ofm_pagesub' }, sub)),
+            h('h2', null, title)),
           children))
     }
 
@@ -443,7 +442,7 @@
       return h('div', { className: 'ofm_page' },
         h('header', { className: 'ofm_directoryhero' },
           h('div', { className: 'ofm_pagehead' },
-            h('div', { className: 'ofm_pagetitle' }, h('h2', null, t('agg.title')), h('p', { className: 'ofm_pagesub' }, t('agg.sub'))),
+            h('div', { className: 'ofm_pagetitle' }, h('h2', null, t('agg.title'))),
           h('div', { className: 'ofm_pills' },
             h(EffectBadge, { t, kind: 'nextRequest' }),
             h(Pill, null, t('agg.registryCount').replace('{n}', String(registry.length))),
@@ -468,7 +467,7 @@
               : adding
                 ? h(ProviderPicker, { t, registry, onPick: setDraft })
                 : null,
-            h(Section, { title: t('agg.configuredTitle'), hint: t('agg.configuredHint') },
+            h(Section, { title: t('agg.configuredTitle') },
               h('div', { className: 'ofm_directorytools' },
                 h('label', null, t('agg.search'),
                   h('input', { className: 'ofm_input', type: 'search', value: query, placeholder: t('agg.search'), onChange: event => setQuery(event.target.value) })),

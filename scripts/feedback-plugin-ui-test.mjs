@@ -127,13 +127,13 @@ try {
   await check('反馈标签页重新出现在「关于」分组里', async () => {
     // The collector runs on the replacement gateway host again, so the entry is
     // advertised. The page strip only lists the selected group, so the reachable
-    // set is the union over the five groups — fourteen pages with feedback back.
+    // set is the union over the five groups — including the feedback page.
     const reachable = new Set()
     for (const index of [0, 1, 2, 3, 4]) {
       await page.locator('.ofm_navgroup').nth(index).click()
       for (const text of await page.locator('.ofm_tabs [role="tab"]').allTextContents()) reachable.add(text.trim())
     }
-    assert.equal(reachable.size, 14, `reachable pages: ${[...reachable].join(' | ')}`)
+    assert.equal(reachable.size, 18, `reachable pages: ${[...reachable].join(' | ')}`)
     await page.locator('.ofm_navgroup', { hasText: '关于' }).first().click()
     assert.equal(await page.locator('#ofm-tab-feedback').count(), 1, 'the feedback page has a navigation entry')
   })

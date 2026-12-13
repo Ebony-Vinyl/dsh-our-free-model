@@ -305,7 +305,7 @@
       const blank = { name: '', models: [], strategy: 'fallback', stickyLimit: 1, enabled: true }
 
       return h('div', { className: 'ofm_page' },
-        h(PageHero, { title: t('routing.title'), sub: t('routing.sub') },
+        h(PageHero, { title: t('routing.title') },
           h('div', { className: 'ofm_pills' },
             h(Pill, null, t('routing.chains') + ' ' + String(chains.length)),
             h(Button, { kind: 'ghost', disabled: ioBusy !== '', busy: ioBusy === 'export', onClick: exportFile }, t('routing.ioExport')),
@@ -316,7 +316,7 @@
           ? h(PanelError, { t, title: t('routing.loadFailed'), message: panel.error, onRetry: panel.reload })
           : null,
         panel.status === 'ready'
-          ? h(Section, { title: t('routing.chains'), hint: t('routing.chainsHint') },
+          ? h(Section, { title: t('routing.chains') },
             h('div', { className: 'ofm_row' }, h(EffectBadge, { t, kind: 'live' })),
             h('p', { className: 'ofm_note' }, t('routing.ioNote')),
             ioError === '' ? null : h('div', { className: 'ofm_callout ofm_error', role: 'alert' }, ioError),

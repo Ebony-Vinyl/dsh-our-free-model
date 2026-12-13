@@ -31,7 +31,7 @@ const props={t,data,counts:pool.counts,summary:{reload(){}},stats:{status:'idle'
 const tree=FreePage(props);
 const nodes=[];function visit(node){if(Array.isArray(node))return node.forEach(visit);if(!node||typeof node!=='object')return;nodes.push(node);visit(node.children)}
 visit(tree);
-check('实际页面水位为 3/5，文案明确为可选占比和来源',()=>{const tank=nodes.find(node=>typeof node.type==='function'&&node.type.name==='Tank');assert.equal(tank.props.pct,60);assert.match(tank.props.label,/可选占比/);const text=JSON.stringify(tree,(key,value)=>typeof value==='function'?value.name:value);assert.match(text,/3\/5/);assert.match(text,/匿名免费 2 · Kilo 3/);assert.match(text,/不代表实测成功率/)});
+check('实际页面水位为 3/5，文案明确为可选占比和来源',()=>{const tank=nodes.find(node=>typeof node.type==='function'&&node.type.name==='Tank');assert.equal(tank.props.pct,60);assert.equal(tank.props.label,"可选 60%");const text=JSON.stringify(tree,(key,value)=>typeof value==='function'?value.name:value);assert.match(text,/3\/5/);assert.match(text,/匿名免费 2 · Kilo 3/);assert.match(text,/可选 60% · 3\/5/);assert.ok(nodes.some(node=>node.props.className==="ofm_catalogentry" && node.children.includes("模型清单")))});
 check('列表与池子采用相同范围，并保留 Kilo 模型卡',()=>{const roster=Roster({summary:data,t,only:'free'});const models=[];function walk(node){if(Array.isArray(node))return node.forEach(walk);if(!node||typeof node!=='object')return;if(node.props?.model)models.push(node.props.model.id);walk(node.children)}walk(roster);assert.equal(models.length,5);assert.ok(models.includes('kilo/listed'));assert.ok(!models.some(id=>id.startsWith('aggregate/')))});
 check('截图中的 9 个限流被排除，26 个模型显示 17 个候选和 65% 水位',()=>{
   const screenshotCatalog=[

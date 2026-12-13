@@ -98,7 +98,7 @@
 
       const canSubmit = title.trim() !== '' && detail.trim() !== '' && busy === ''
       return h('div', { className: 'ofm_page' },
-        h(PageHero, { title: t('fb.title'), sub: t('fb.sub') },
+        h(PageHero, { title: t('fb.title') },
           auth.signedIn
             ? h(Button, { onClick: () => void signOut(), disabled: busy !== '' },
               t('fb.signOut').replace('{login}', auth.login))
@@ -120,7 +120,7 @@
           h('p', { className: 'ofm_note' }, t('fb.gateBody')),
           h(Button, { onClick: () => void signIn(), disabled: busy !== '' }, t('fb.signIn'))) : null,
 
-        auth.signedIn ? h(Section, { title: t('fb.title'), hint: t('fb.note') },
+        auth.signedIn ? h(Fragment, null,
           h('div', { className: 'ofm_panel ofm_fbform' },
             h('div', { className: 'ofm_row ofm_fbsegments', role: 'group', 'aria-label': t('fb.title') },
               h('button', {
@@ -153,6 +153,7 @@
             sent !== '' ? h('p', { className: 'ofm_fbreceipt', role: 'status' },
               t('fb.sent').replace('{id}', sent)) : null,
             h('div', { className: 'ofm_row' },
+              h('span', null, t('fb.note')),
               h(Button, { onClick: () => void submit(), disabled: !canSubmit },
                 busy === 'submit' ? '…' : t('fb.submit'))))) : null)
     }

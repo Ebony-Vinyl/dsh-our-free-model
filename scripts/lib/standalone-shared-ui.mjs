@@ -15,8 +15,6 @@ source = source.replace(api, "return '/api/management'")
 replaceOnce("api('/pool', { timeout: 25_000 })", "api('/eac/pool', { timeout: 25_000 })")
 // 原页面 POST 空 body；独立管理接口要求 JSON 对象。
 replaceOnce("...body === undefined ? {} : { body: JSON.stringify(body) },", "body: JSON.stringify(body ?? {}),")
-replaceOnce("h(PageHero, { t, titleKey: 'dash.title', subKey: 'dash.sub' },",
-  "h(PageHero, { title: t('dash.title'), sub: t('dash.sub') },")
 let record
 vm.runInNewContext(source, { window: { __ModuleLoader__: { load: value => { record = value } } } })
 const shared = record.factory(() => ({})).standalone
