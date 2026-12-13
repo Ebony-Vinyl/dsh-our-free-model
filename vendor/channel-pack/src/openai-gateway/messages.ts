@@ -480,6 +480,9 @@ export async function toGenerateOptions(
   for (const message of body.messages) {
     messages.push(await convertMessage(message, provider, model, images.bridge, limits))
   }
+  // 只转交 TRAE 的显式会话号。user 和首条消息常常被多段对话共用。
+  const session = (body as { session_id?: unknown }).session_id
+  const sessionId = provider === 'trae' && typeof session === 'string' ? session.trim() : ''
   return {
     provider,
     model,
@@ -492,6 +495,7 @@ export async function toGenerateOptions(
     // 两者都不能写进请求。写成 `=== undefined` 会把 null 塞进
     // `ReasoningEffortId(null)`，等于又发了一个非法档位。
     ...reasoningEffort == null ? {} : { reasoningEffort: ReasoningEffortId(reasoningEffort) },
+    ...(sessionId && sessionId.length <= 200 ? { sessionId: sessionId as GenerateOptions['sessionId'] } : {}),
     signal,
   }
 }
