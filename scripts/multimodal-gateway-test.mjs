@@ -41,16 +41,31 @@ async function success(res) {
   assert.equal(res.status, 200, res.status === 200 ? undefined : await res.text())
   return res.json()
 }
+function wavPreview(body, bytes) {
+  const prefix = new TextDecoder().decode(bytes.subarray(0, 64))
+  return (body.status === undefined ? 'WAV upload' : 'HTTP ' + body.status) + ' ' + JSON.stringify(prefix)
+}
 async function assertWavBytes(body, expected) {
   // Node 22 can allocate tens of GiB building a per-byte diff for a failed
   // Buffer assertion. Keep exact byte equality, but only report scalars.
   const actual = Buffer.from(await body.arrayBuffer())
-  assert.equal(actual.length, expected.length)
-  assert.ok(actual.equals(expected), 'WAV bytes differ')
+  const preview = wavPreview(body, actual)
+  assert.equal(actual.length, expected.length, preview)
+  assert.ok(actual.equals(expected), preview)
 }
 async function assertWav(res, expected) {
-  assert.equal(res.status, 200)
-  assert.equal(res.headers.get('content-type'), 'audio/wav')
+  const type = res.headers.get('content-type')
+  let preview
+  if (res.status !== 200 || type !== 'audio/wav') {
+    // Breaking the stream iterator cancels the unread error body.
+    preview = 'HTTP ' + res.status
+    for await (const chunk of res.body ?? []) {
+      preview = wavPreview(res, chunk)
+      break
+    }
+  }
+  assert.equal(res.status, 200, preview)
+  assert.equal(type, 'audio/wav', preview)
   await assertWavBytes(res, expected)
 }
 async function expectCode(res, status, code) {
@@ -83,8 +98,15 @@ test('WAV failures report scalar diagnostics for HTTP errors, truncation and cha
   // Keep this fixture small so even a regression in the failure path is cheap.
   const expected = toneWav(32)
   const wav = bytes => new Response(bytes, { headers: { 'content-type': 'audio/wav' } })
-  const failure = Response.json({ error: { code: 'internal_error' } }, { status: 500 })
-  await assert.rejects(assertWav(failure, expected), { code: 'ERR_ASSERTION', actual: 500, expected: 200 })
+  const failure = Response.json({ error: { code: 'internal_error', message: 'x'.repeat(128) + 'hidden-tail' } }, { status: 500 })
+  await assert.rejects(assertWav(failure, expected), error => {
+    assert.equal(error.code, 'ERR_ASSERTION')
+    assert.equal(error.actual, 500)
+    assert.equal(error.expected, 200)
+    assert.match(error.message, /^HTTP 500 .*internal_error/)
+    assert.doesNotMatch(error.message, /hidden-tail/)
+    return true
+  })
   await assert.rejects(assertWav(Response.json({}), expected), {
     code: 'ERR_ASSERTION', actual: 'application/json', expected: 'audio/wav',
   })
