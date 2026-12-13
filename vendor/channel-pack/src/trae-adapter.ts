@@ -1018,15 +1018,15 @@ export class TraeAdapter extends LlmAdapter {
   }
 
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
-    // TRAE 只按请求中写入的 session_id 聚合。用户、公共系统提示和 forward:shared
-    // 都不能标识一次对话。未署名的请求和同会话重叠的请求各自用独立的一轮账单，
-    // 不让先结束的流拿到另一轮的命中。正常串行对话仍按会话累计差额。
+    // 无会话号的调用保留原始请求体，不发账单请求。宿主转发和独立端会用 user
+    // 或 shared 拼出可跨对话复用的占位 ID，不能按它累计。此类请求和同一会话
+    // 重叠的请求各自用单轮账单。正常串行对话仍按会话累计差额。
     const id = typeof options.sessionId === 'string' ? options.sessionId.trim() : ''
-    if (options.purpose !== undefined || id.startsWith('bench:')) {
+    if (!id || id.length > 200 || options.purpose !== undefined || id.startsWith('bench:')) {
       yield* this.streamTurn(options)
       return
     }
-    const singleTurn = !id || id.length > 200 || id.startsWith('forward:') || this.activeBillingSessions.has(id)
+    const singleTurn = id.startsWith('forward:') || id.startsWith('standalone:') || this.activeBillingSessions.has(id)
     const sessionId = singleTurn ? randomUUID() : id
     if (!singleTurn) this.activeBillingSessions.add(id)
     try {

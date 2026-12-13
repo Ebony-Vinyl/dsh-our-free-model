@@ -61,8 +61,16 @@ export async function verifyTraeBillingAdapter(TraeAdapter) {
   assert.deepEqual(await turn(stable), { inputTokens: 70, outputTokens: 8, cacheReadTokens: 30, totalTokens: 108 })
   assert.equal(first[0], first[2])
   await Promise.all([turn(options), turn(options)])
-  assert.notEqual(first[3], first[4], 'neither an OpenAI user nor a system prompt identifies a conversation')
-  assert.equal(bills.length, 5)
+  assert.deepEqual(first.slice(3), [undefined, undefined], 'an OpenAI user or common system prompt must not create a billing session')
+  assert.equal(bills.length, 3, 'requests without a session keep their original wire format and skip billing')
+  for (const sessionId of ['standalone:shared', 'forward:shared']) {
+    await turn({ ...options, sessionId })
+    await turn({ ...options, sessionId })
+    const [a, b] = first.slice(-2)
+    assert.ok(a && b && a !== b && a !== sessionId && b !== sessionId, 'synthetic channel IDs are not conversations')
+    assert.deepEqual(bills.slice(-2), [a, b])
+  }
+  assert.equal(bills.length, 7)
   assert.equal((await toGenerateOptions({ ...request, model: 'qoder/demo', session_id: 'unused' }, signal)).sessionId, undefined)
   mismatch = true
   assert.equal((await turn(stable)).cacheReadTokens, undefined)
@@ -71,10 +79,10 @@ export async function verifyTraeBillingAdapter(TraeAdapter) {
   assert.equal(first.at(-1), undefined)
   cached = 70
   assert.equal((await turn(stable)).cacheReadTokens, 70)
-  assert.equal(bills.length, 5, 'mismatches, compaction and reported hits must not trigger lookups')
+  assert.equal(bills.length, 7, 'mismatches, compaction and reported hits must not trigger lookups')
   cached = 0
   fail = true
-  assert.equal((await turn(options)).inputTokens, 100)
-  assert.equal(bills.length, 6, 'a failed lookup must not retry on 429')
+  assert.equal((await turn(stable)).inputTokens, 100)
+  assert.equal(bills.length, 8, 'a failed lookup must not retry on 429')
   console.log('ok  TRAE billing: streaming, overlapping calls, gateway isolation, metadata, compaction and fallback')
 }
