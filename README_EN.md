@@ -86,11 +86,11 @@ Thanks to [**Beichen API**](https://beichenapi.com/register?aff=DL49WAC2DQNG) fo
 | :--- | :--- | :--- |
 | **Windows desktop** | `Our.Free.Model_<version>_x64-setup.exe`, bundled runtime, install and run | [Download](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
 | **Plugin package** | `dsh-our-free-model-<version>.tgz`, for an existing dsh install | [Download](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
-| **macOS community build** | `Our.Free.Model_<version>_aarch64.dmg`, Apple Silicon, unsigned | [View](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases?q=-macos-unofficial) |
+| **macOS community build** | `Our.Free.Model_<version>_aarch64.dmg`, Apple Silicon, unsigned | [Download](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
 
 </div>
 
-> Version numbers come from shields.io reading the latest Release, so **this section needs no edit after a release**. The macOS build ships as a separate `-macos-unofficial` Release and needs Gatekeeper approval on first launch; see the [install notes](docs/install.md#桌面安装包macos社区构建).
+> Version numbers come from shields.io reading the latest Release, so **this section needs no edit after a release**. The macOS build ships in the same Release as the Windows installer and plugin package, and needs Gatekeeper approval on first launch; see the [install notes](docs/install.md#桌面安装包macos社区构建).
 
 ## What this is
 
@@ -145,14 +145,14 @@ The bare name `dsh-our-free-model` on npm is packaged by a third party and does 
 When the host restricts `link:` dependencies or junctions, install a tarball built from audited source into the profile: put the package in `<DSH_HOME>/profiles/<profile>/vendor/`, point the profile's `package.json` dependencies at it, and append `dsh-our-free-model` to `dsh.profile.bundles`.
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.0.5.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.0.tgz"
 ```
 
 The filename version follows this repository's `package.json`; do not substitute a same-named npm registry version. Full steps and caveats are in the [install notes](docs/install.md#手工安装本地-tarball).
 
 ### Desktop installers
 
-Windows builds ship with each Release. The macOS build is a community build without Apple signing or notarisation, so Gatekeeper blocks the first launch. See [install notes](docs/install.md#桌面安装包macos社区构建) for how to allow it.
+Windows and macOS builds ship together in each Release. The macOS build is a community build without Apple signing or notarisation, so Gatekeeper blocks the first launch. See [install notes](docs/install.md#桌面安装包macos社区构建) for how to allow it.
 
 ### Standalone local service
 

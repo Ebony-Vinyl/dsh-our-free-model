@@ -140,7 +140,7 @@ test('standalone closure carries every Local Hub runtime import and excludes tes
   for (const file of hubFiles) await visit(file)
 })
 
-test('default standalone composes audited catalog and connectors with untrusted installs and disabled native picker', { timeout: 60000 }, async () => {
+test('default standalone composes audited catalog and connectors with untrusted installs and disabled native picker', { timeout: process.platform === 'win32' ? 180000 : 60000 }, async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-default-'))
   const hubRoot = path.join(root, 'local-hub')
   await fs.mkdir(hubRoot)
@@ -151,12 +151,14 @@ test('default standalone composes audited catalog and connectors with untrusted 
     service = await startStandalone({ dataDir: root, port: 0, refresh: false, nativeCandidate: false, logger: { warn() {}, log() {} }, localHubOptions: {
       store: memory, serviceOptions: { hardware: { probe: async () => ({ ok: false, reason: 'PROBE_UNAVAILABLE' }) } },
     } })
+    t.diagnostic('standalone started')
     const bootstrapToken = new URL(service.managementUrl).hash.slice('#login='.length)
     const login = await fetch(service.url + '/api/management/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ bootstrapToken }) })
     assert.equal(login.status, 200)
     const cookie = login.headers.get('set-cookie').split(';', 1)[0]
-    const request = (route, body) => fetch(service.url + '/api/management/local-hub' + route, { method: body === undefined ? 'GET' : 'POST', headers: { cookie, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10000) })
+    const request = (route, body) => fetch(service.url + '/api/management/local-hub' + route, { method: body === undefined ? 'GET' : 'POST', headers: { cookie, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(process.platform === 'win32' ? 60000 : 10000) })
     const status = await (await request('/status')).json()
+    t.diagnostic('status loaded')
     assert.ok(status.modules, `status body: ${JSON.stringify(status)}`)
     assert.ok(status.modules.some(row => row.id === 'hardware-catalog-downloads'))
     assert.ok(status.modules.some(row => row.id === 'connectors'))
@@ -187,6 +189,7 @@ test('default standalone composes audited catalog and connectors with untrusted 
     const remote = createMcpClient({ endpoint: binding.services.mouth.address, headers: { authorization: `Bearer ${binding.services.mouth.capability}` }, request: bindingRequest })
     try { await remote.connect(); assert.equal((await remote.listTools()).length, 5) }
     finally { await remote.close() }
+    t.diagnostic('mcp ready')
     assert.equal((await request('/connectors/qq/credentials')).status, 200)
     const catalog = await (await request('/catalog')).json()
     assert.equal(catalog.trust.verified, false)
@@ -198,6 +201,7 @@ test('default standalone composes audited catalog and connectors with untrusted 
     const result = await service.localHub.ctx.jobs.wait(download.jobId)
     assert.equal(result.state, 'failed'); assert.equal(result.errorCode, 'LH_NOT_READY')
     const qq = await (await request('/connectors/qq/status')).json()
+    t.diagnostic('connectors ready')
     assert.equal(qq.channel.realAccount, 'NOT_RUN')
     assert.doesNotMatch(JSON.stringify({ catalog, location, status, qq }), /"(?:baseUrl|apiKey|token|executable)"|[A-Za-z]:\\/)
   } finally {

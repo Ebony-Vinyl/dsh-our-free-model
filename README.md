@@ -85,11 +85,11 @@
 | :--- | :--- | :--- |
 | **Windows 桌面版** | `Our.Free.Model_<版本>_x64-setup.exe`，自带运行时，装完即用 | [下载](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
 | **插件安装包** | `dsh-our-free-model-<版本>.tgz`，装进已有的 dsh | [下载](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
-| **macOS 社区构建** | `Our.Free.Model_<版本>_aarch64.dmg`，Apple Silicon，未签名 | [查看](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases?q=-macos-unofficial) |
+| **macOS 社区构建** | `Our.Free.Model_<版本>_aarch64.dmg`，Apple Silicon，未签名 | [下载](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
 
 </div>
 
-> 版本号由 shields.io 实时读取最新 Release，**发版后本节无需修改**。macOS 包单独发在 `-macos-unofficial` Release 里，首次启动需放行 Gatekeeper，见[安装说明](docs/install.md#桌面安装包macos社区构建)。
+> 版本号由 shields.io 实时读取最新 Release，**发版后本节无需修改**。macOS 包与 Windows 安装包、插件包放在同一个 Release 里，首次启动需放行 Gatekeeper，见[安装说明](docs/install.md#桌面安装包macos社区构建)。
 
 ## 这是什么
 
@@ -148,7 +148,7 @@ Windows 版随 Release 发布。macOS 版是社区构建，未做 Apple 签名�
 宿主限制 `link:` 依赖或 junction 时，用可信源码打出的 tarball 装进 profile：把包放进 `<DSH_HOME>/profiles/<profile>/vendor/`，在 profile 的 `package.json` dependencies 里指向它，再把 `dsh-our-free-model` 追加到 `dsh.profile.bundles`。
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.0.5.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.0.tgz"
 ```
 
 文件名版本跟随仓库 `package.json`，不要换成同名 npm 注册表版本。完整步骤与注意事项见[安装说明](docs/install.md#手工安装本地-tarball)。

@@ -391,12 +391,27 @@ export class FreeModelAdapter {
     return FALLBACK_IMAGE_PRICING
   }
 
+  /**
+   * Preserve normalized images. The 0.2.2 attachment seam reads `maxBytes`;
+   * 0.3 reads `maxImageBytes` and `imageTargetBytes`. Supply both vocabularies
+   * without binding the structural adapter to a kernel version or base class.
+   */
+  imageRequestTarget(_provider, _model, image) {
+    return {
+      width: image.width,
+      height: image.height,
+      maxBytes: image.bytes,
+      maxImageBytes: image.bytes,
+      imageTargetBytes: image.bytes,
+    }
+  }
+
   /** Models this route advertises right now. */
   async listModels(provider) {
     const state = this.deps.state()
     const ids = new Set(state.membership[provider] ?? [])
     return state.catalog
-      .filter(entry => ids.has(entry.id) && !isAccountChannelEntry(entry))
+      .filter(entry => ids.has(entry.id) && entry.kind !== 'embedding' && !isAccountChannelEntry(entry))
       .map(entry => ({
         provider,
         id: entry.id,
@@ -439,6 +454,9 @@ export class FreeModelAdapter {
   async prepareCall(provider, model) {
     const snapshot = this.deps.state()
     const entry = snapshot.catalog.find(candidate => candidate.id === baseModelId(model)) ?? null
+    if (entry?.kind === 'embedding') {
+      throw Object.assign(new Error('This model serves embeddings, not chat completions'), { code: CODE.client, status: 400 })
+    }
     return {
       model: await this.resolveModel(provider, model),
       stream: options => this.stream(options, entry, snapshot),
@@ -878,6 +896,7 @@ export class FreeModelAdapter {
               modelId: entry.modelId,
               body: payload,
               session,
+              access: this.deps.nvidiaAccess,
               signal: controller.signal,
               onData: value => {
                 if (hubLocal) {

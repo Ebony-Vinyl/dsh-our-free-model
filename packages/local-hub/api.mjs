@@ -1,4 +1,4 @@
-import { ERROR_CODES, LocalHubError, memoryBudgetDiagnostics, assertKeys, fail, publicJson } from './contracts.mjs'
+import { ERROR_CODES, LocalHubError, memoryBudgetDiagnostics, assertKeys, fail, publicJson, safeErrorDetails } from './contracts.mjs'
 
 export const API_PREFIX = '/api/management/local-hub'
 const security = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }
@@ -17,10 +17,11 @@ export function sendHubError(req, res, error) {
   const code = ERROR_CODES.includes(error?.code) ? error.code : 'LH_OPERATION_FAILED'
   const status = error instanceof LocalHubError ? error.status : 500
   const diagnostics = error instanceof LocalHubError && code === 'LH_MEMORY_BUDGET' ? memoryBudgetDiagnostics(error.diagnostics) : null
+  const details = error instanceof LocalHubError ? safeErrorDetails(error.details) : null
   const message = code === 'LH_MEMORY_BUDGET'
     ? (lang === 'en' ? 'Not enough available memory; free memory or reduce the context size' : '可用内存不足，请释放内存或减小上下文长度')
     : messages[lang][code] ?? (lang === 'en' ? 'Local Studio operation failed' : '本地工坊操作失败')
-  json(res, status, { error: { code, message, ...(diagnostics ? { diagnostics } : {}) } }, lang)
+  json(res, status, { error: { code, message, ...(diagnostics ? { diagnostics } : {}), ...(details ? { details } : {}) } }, lang)
 }
 
 async function readJson(req, keys, limit, signal) {
