@@ -252,6 +252,7 @@ function serveFrom(files) {
   const stripped = {}
   for (const [key, body] of Object.entries(files)) stripped[key.replace(/^repo\//, '')] = body
   return http.createServer((req, res) => {
+    res.setHeader('connection', 'close')
     const rel = decodeURIComponent(new URL(req.url, 'http://localhost').pathname.replace(/^\/repo\//, ''))
     const body = stripped[rel]
     if (body === undefined) { res.writeHead(404); res.end(); return }
@@ -264,9 +265,9 @@ function serveFrom(files) {
 // the updater in place of the pinned public one.
 const { publicKey: testPublicKey, privateKey: testPrivateKey } = crypto.generateKeyPairSync('ed25519')
 const TEST_PUBLIC_KEY = testPublicKey.export({ type: 'spki', format: 'der' }).toString('base64')
-const manifestFor = files => {
+const manifestFor = (files, version = NEW) => {
   const unsigned = {
-    version: NEW, base: '../', publishedAt: '2026-09-25T00:00:00Z', notes: '<p>fresh</p>',
+    version, base: '../', publishedAt: '2026-09-25T00:00:00Z', notes: '<p>fresh</p>',
     files: Object.entries(files).map(([rel, body]) => ({ path: rel, size: Buffer.byteLength(body), sha256: sha(body) })),
   }
   // Sign over the exact shape the verifier reconstructs (parseManifest's output).
@@ -313,6 +314,35 @@ function snapshotFetch({ source = rawSnapshot, resolver = { sha: SNAPSHOT }, res
   }
   return { fetchImpl, calls }
 }
+
+await checkAsync('all signed sources are queried and 3.1.0 wins over a successful 3.0.0 mirror', async () => {
+  const origin = serveFrom({
+    'old/feed/manifest.json': JSON.stringify(manifestFor(newFiles, '3.0.0')),
+    'latest/feed/manifest.json': JSON.stringify(manifestFor(newFiles, '3.1.0')),
+    'forged/feed/manifest.json': JSON.stringify({ ...manifestFor(newFiles, '9.0.0'), signature: 'forged' }),
+  })
+  await new Promise(resolve => origin.listen(0, '127.0.0.1', resolve))
+  const address = `http://127.0.0.1:${origin.address().port}/repo/`
+  try {
+    const result = await downloadManifest(['old', 'latest', 'forged'].map(directory => `${address}${directory}/feed/manifest.json`), { verifyKey: TEST_PUBLIC_KEY })
+    assert.equal(result.manifest.version, '3.1.0')
+    assert.equal(result.source, `${address}latest/feed/manifest.json`)
+  } finally { await new Promise(resolve => origin.close(resolve)) }
+})
+
+await checkAsync('equal signed releases prefer official raw transport over earlier mirrors', async () => {
+  const calls = []
+  const fetchImpl = async url => {
+    const parsed = new URL(url)
+    parsed.search = ''
+    calls.push(parsed.href)
+    if (parsed.href === resolverUrl) return new Response(JSON.stringify({ sha: SNAPSHOT }))
+    return new Response(JSON.stringify(newManifest))
+  }
+  const result = await downloadManifest([cdnSource, proxySource, rawSource], { fetchImpl, verifyKey: TEST_PUBLIC_KEY })
+  assert.equal(result.source, rawSnapshot)
+  assert.deepEqual(calls.filter(url => url !== resolverUrl), [cdnSnapshot, proxySnapshot, rawSnapshot])
+})
 
 for (const [name, source, snapshot] of [['raw', rawSource, rawSnapshot], ['CDN', cdnSource, cdnSnapshot], ['gcore', gcoreSource, gcoreSnapshot], ['raw proxy', proxySource, proxySnapshot]]) {
   await checkAsync(`${name} stages every file from the manifest's fixed commit, even when main moves`, async () => {
@@ -1551,19 +1581,19 @@ await checkAsync('failed permission retry restores the original file mode and ke
   const data = makeDataDir()
   const backupDir = path.join(data, 'rollback')
   const target = path.join(pkg, 'index.js')
-  const copy = fs.copyFileSync
+  const rename = fs.renameSync
   try {
     await backupPackage(pkg, backupDir)
     fs.writeFileSync(target, newFiles['index.js'])
     fs.chmodSync(target, 0o555)
     const mode = fs.statSync(target).mode
     let attempts = 0
-    fs.copyFileSync = (source, destination, ...args) => {
+    fs.renameSync = (source, destination, ...args) => {
       if (destination === target) {
         const code = ++attempts === 1 ? 'EACCES' : 'EBUSY'
         throw Object.assign(new Error(code), { code })
       }
-      return copy(source, destination, ...args)
+      return rename(source, destination, ...args)
     }
     assert.throws(() => restoreBackup(backupDir, pkg), /rollback incomplete.*EBUSY/)
     assert.equal(attempts, 2)
@@ -1571,7 +1601,7 @@ await checkAsync('failed permission retry restores the original file mode and ke
     assert.equal(fs.readFileSync(target, 'utf8'), newFiles['index.js'])
     assert.equal(fs.readFileSync(path.join(pkg, 'client.js'), 'utf8'), oldFiles['client.js'])
   } finally {
-    fs.copyFileSync = copy
+    fs.renameSync = rename
     fs.chmodSync(target, 0o644)
     fs.rmSync(pkg, { recursive: true, force: true })
     fs.rmSync(data, { recursive: true, force: true })
@@ -1756,7 +1786,7 @@ await checkAsync('reload and rollback failures remain visible across instances a
   const original = fs.copyFileSync
   try {
     fs.copyFileSync = (from, to, ...args) => {
-      if (String(from).startsWith(updater.backupDir + path.sep) && to === path.join(pkg, 'package.json')) {
+      if (String(from).startsWith(updater.backupDir + path.sep) && to === path.join(pkg, 'package.json.ofm-new')) {
         throw Object.assign(new Error('EPERM: restoration refused'), { code: 'EPERM' })
       }
       return original(from, to, ...args)
@@ -1802,7 +1832,7 @@ for (const denyRollback of [false, true]) {
     try {
       fs.copyFileSync = (from, to, ...args) => {
         if (to === path.join(pkg, 'client.js.ofm-new')
-          || (denyRollback && to === path.join(pkg, 'package.json') && String(from).startsWith(updater.backupDir + path.sep))) {
+          || (denyRollback && to === path.join(pkg, 'package.json.ofm-new') && String(from).startsWith(updater.backupDir + path.sep))) {
           throw Object.assign(new Error('EBUSY: injected file refusal'), { code: 'EBUSY' })
         }
         return original(from, to, ...args)
@@ -1810,6 +1840,7 @@ for (const denyRollback of [false, true]) {
       await assert.rejects(() => updater.apply(), denyRollback ? /rollback also failed/ : /previous files restored/)
       assert.equal(updaterVersion(pkg), denyRollback ? NEW : OLD)
       assert.equal(updater.status().phase, denyRollback ? 'recovery-required' : 'rolled-back')
+      assert.equal(updater.status().errorCode, denyRollback ? 'UPDATE_ROLLBACK_INCOMPLETE' : 'UPDATE_FILE_LOCKED')
       assert.equal(updater.status().recoveryRequired, denyRollback)
       assert.equal(updater.status().lastApplied.ok, false)
       assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), oldFiles['index.js'])
@@ -2150,6 +2181,103 @@ for (const code of ['EACCES', 'EBUSY']) {
       assert.equal(updaterVersion(pkg), OLD)
     } finally {
       fs.copyFileSync = copy
+      fs.rmSync(pkg, { recursive: true, force: true })
+      fs.rmSync(data, { recursive: true, force: true })
+    }
+  })
+}
+
+await checkAsync('a silently corrupted per-file write aborts before the next target and restores old bytes', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const copy = fs.copyFileSync
+  const writes = []
+  try {
+    const updater = fixtureUpdater(pkg, data, OLD)
+    fs.copyFileSync = (source, target, ...args) => {
+      const result = copy(source, target, ...args)
+      if (source.startsWith(updater.stageDir + path.sep) && target.startsWith(pkg + path.sep)) {
+        writes.push(path.basename(target))
+        if (target === path.join(pkg, 'index.js.ofm-new')) fs.writeFileSync(target, 'silent disk corruption')
+      }
+      return result
+    }
+    await assert.rejects(() => updater.apply(), error => error.code === 'UPDATE_WRITE_FAILED' && /write hash drift/.test(error.message))
+    assert.deepEqual(writes, ['index.js.ofm-new'])
+    assert.equal(updater.status().phase, 'rolled-back')
+    assert.equal(updater.status().recoveryRequired, false)
+    assert.equal(updaterVersion(pkg), OLD)
+    for (const [rel, bytes] of Object.entries(oldFiles)) assert.equal(fs.readFileSync(path.join(pkg, rel), 'utf8'), bytes)
+  } finally {
+    fs.copyFileSync = copy
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('rollback stages and verifies bytes before any installed file is replaced', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const backup = path.join(data, 'rollback')
+  const copy = fs.copyFileSync
+  try {
+    await backupPackage(pkg, backup)
+    fs.writeFileSync(path.join(pkg, 'index.js'), newFiles['index.js'])
+    fs.copyFileSync = (source, target, ...args) => {
+      assert.notEqual(target, path.join(pkg, 'index.js'), 'rollback cannot copy onto a live target')
+      const result = copy(source, target, ...args)
+      if (target === path.join(pkg, 'index.js.ofm-new')) fs.writeFileSync(target, 'silent recovery corruption')
+      return result
+    }
+    assert.throws(() => restoreBackup(backup, pkg), error => error.code === 'UPDATE_ROLLBACK_INCOMPLETE' && /rollback staging hash drift/.test(error.message))
+    assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), newFiles['index.js'])
+    assert.equal(fs.existsSync(path.join(pkg, 'index.js.ofm-new')), false)
+    fs.copyFileSync = copy
+    restoreBackup(backup, pkg)
+    assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), oldFiles['index.js'])
+  } finally {
+    fs.copyFileSync = copy
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('a changed staged file after engine pause fails the signed per-file check and restores the old package', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  try {
+    const updater = fixtureUpdater(pkg, data, OLD)
+    await assert.rejects(() => updater.apply({ beforeInstall: () => {
+      fs.writeFileSync(path.join(updater.stageDir, 'index.js'), 'changed after signed staging verification')
+    } }), error => error.code === 'UPDATE_WRITE_FAILED')
+    assert.equal(updaterVersion(pkg), OLD)
+    assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), oldFiles['index.js'])
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+for (const change of ['bytes', 'signature', 'path']) {
+  await checkAsync(`restart refuses a pending release with changed ${change}`, async () => {
+    const pkg = makePackage(OLD)
+    const data = makeDataDir()
+    try {
+      const updater = fixtureUpdater(pkg, data, OLD)
+      await updater.apply({ activate: async () => ({ ok: false, restored: true }) })
+      assert.equal(updater.status().phase, 'pending')
+      if (change === 'bytes') fs.writeFileSync(path.join(pkg, 'client.js'), 'drifted pending target')
+      else {
+        const state = JSON.parse(fs.readFileSync(updater.stateFile, 'utf8'))
+        if (change === 'signature') state.manifest.signature = 'forged'
+        else state.manifest.files[0].path = '../outside'
+        fs.writeFileSync(updater.stateFile, JSON.stringify(state))
+      }
+      const restarted = fixtureUpdater(pkg, data, NEW, crypto.randomUUID())
+      assert.equal(restarted.status().phase, 'recovery-required')
+      assert.equal(restarted.status().errorCode, 'UPDATE_WRITE_FAILED')
+      assert.equal(updaterVersion(updater.backupDir), OLD)
+    } finally {
       fs.rmSync(pkg, { recursive: true, force: true })
       fs.rmSync(data, { recursive: true, force: true })
     }

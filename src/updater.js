@@ -139,6 +139,8 @@ const MAX_FILE_BYTES = 4 * 1024 * 1024
 const MAX_ENGINE_BYTES = 128 * 1024 * 1024
 export const MAX_FILES = 512
 const ENGINE_BINARY = /^vendor\/magpie\/bin\/magpie-(?:win32-(?:x64|arm64)\.exe|(?:linux|darwin)-(?:x64|arm64))$/
+const LEGACY_PAYLOAD_DIRS = ['vendor/magpie/bin', 'src/engine-parts', 'vendor/magpie/engine-parts']
+const isLegacyPayload = rel => LEGACY_PAYLOAD_DIRS.some(directory => rel.startsWith(`${directory}/`))
 // Windows can report these for a file in use or a permissions failure.
 const LOCKED_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
 const SHA_RE = /^[0-9a-f]{64}$/
@@ -374,7 +376,7 @@ async function snapshotManifestSource(source, fetchImpl, signal, revisions, reso
 }
 
 /**
- * Fetch the first source that answers with a manifest this installation accepts.
+ * Fetch every source and select the highest publisher-signed release.
  *
  * A source is only believed when its document carries a signature made with
  * `verifyKey` (see {@link verifyManifestSignature}): every mirror — the
@@ -389,6 +391,7 @@ async function snapshotManifestSource(source, fetchImpl, signal, revisions, reso
 export async function downloadManifest(sources, { timeoutMs = 15000, fetchImpl = fetch, verifyKey = PINNED_MANIFEST_PUBLIC_KEY } = {}) {
   const failures = []
   const revisions = new Map()
+  const candidates = []
   for (const source of sources) {
     try {
       // One deadline covers resolution, manifest headers and body for this leg.
@@ -407,12 +410,41 @@ export async function downloadManifest(sources, { timeoutMs = 15000, fetchImpl =
         failures.push(`${source} -> manifest signature missing or not made with the release key`)
         continue
       }
-      return { manifest, source: snapshot, signed: true }
+      candidates.push({ manifest, source: snapshot, signed: true })
     } catch (error) {
       failures.push(`${source} -> ${error?.message ?? error}`)
     }
   }
+  candidates.sort((left, right) => compareVersions(right.manifest.version, left.manifest.version)
+    || Number(isOfficialManifestSource(right.source)) - Number(isOfficialManifestSource(left.source)))
+  if (candidates.length > 0) return candidates[0]
   throw new Error(`no manifest source answered (${failures.join('; ')})`)
+}
+
+function isOfficialManifestSource(source) {
+  const url = new URL(source)
+  return url.protocol === 'https:' && url.hostname === 'raw.githubusercontent.com'
+    && !url.port && !url.username && !url.password && url.pathname.startsWith(`/${REPO}/`)
+}
+
+function updateFailure(code, message, cause, details = {}) {
+  const recovery = code === 'UPDATE_ROLLBACK_INCOMPLETE'
+    ? 'Close the host and its Magpie child processes, retain the verified rollback directory, reinstall an official release into the plugin directory, then restart the host.'
+    : 'Close the host and its Magpie child processes, restart the host, then retry the update. For a 3.0.1 client, install an official release with the host closed to replace the old upgrader.'
+  return Object.assign(new Error(`${code}: ${message}. Recovery: ${recovery}`, { cause }), { code, recovery, ...details })
+}
+
+function updateErrorCode(error) {
+  if (['UPDATE_FILE_LOCKED', 'UPDATE_WRITE_FAILED', 'UPDATE_ROLLBACK_INCOMPLETE'].includes(error?.code)) return error.code
+  return LOCKED_CODES.has(error?.code) ? 'UPDATE_FILE_LOCKED' : 'UPDATE_WRITE_FAILED'
+}
+
+function writeUpdateRecord(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const pending = `${file}.tmp`
+  fs.writeFileSync(pending, JSON.stringify(value), { mode: 0o600 })
+  restrictPermissions(pending)
+  fs.renameSync(pending, file)
 }
 
 function sha256File(file) {
@@ -720,6 +752,7 @@ export function listPackageFiles(dir) {
       if (rel === '' && (entry.name.startsWith('.') || REPOSITORY_SCAFFOLDING.includes(entry.name))) continue
       const child = path.join(current, entry.name)
       const childRel = rel === '' ? entry.name : `${rel}/${entry.name}`
+      if (LEGACY_PAYLOAD_DIRS.includes(childRel)) continue
       if (entry.isDirectory()) visit(child, childRel)
       else if (entry.isFile()) out.push(childRel)
     }
@@ -729,10 +762,23 @@ export function listPackageFiles(dir) {
     const found = inspectPackagePath(realRoot, rel)
     if (found?.stat.isFile()) out.push(rel)
   }
-  out.push(...listContainedRuntimeDir(realRoot, 'vendor/magpie/bin', name => ENGINE_BINARY.test(`vendor/magpie/bin/${name}`)))
   out.push(...listContainedRuntimeDir(realRoot, 'vendor/ofm-native', name => NATIVE_BUNDLE_ARCHIVE.test(name)))
   out.push(...listContainedRuntimeDir(realRoot, PLUGIN_SDK_GENERATED, isGeneratedSdkFile))
   return out
+}
+
+function listLegacyPayloadFiles(realRoot) {
+  if (realRoot === null) return []
+  const files = []
+  const visit = rel => {
+    const found = assertSafePackageTarget(realRoot, rel)
+    if (found?.stat.isFile()) files.push(rel)
+    else if (found?.stat.isDirectory()) {
+      for (const name of fs.readdirSync(found.path)) visit(`${rel}/${name}`)
+    }
+  }
+  for (const directory of LEGACY_PAYLOAD_DIRS) visit(directory)
+  return files
 }
 
 function obsoletePackageFiles(realRoot, kept) {
@@ -838,7 +884,8 @@ function backupSnapshot(backupDir) {
   const runtimeSnapshot = {
     files: snapshot.files.filter(file => {
       const top = file.path.split('/', 1)[0]
-      return top !== 'scripts' && top !== 'tests' && (top !== 'packages' || isShippedPackageRuntimeFile(file.path))
+      return !isLegacyPayload(file.path) && top !== 'scripts' && top !== 'tests'
+        && (top !== 'packages' || isShippedPackageRuntimeFile(file.path))
     }),
   }
   verifySnapshot(backupDir, runtimeSnapshot)
@@ -871,7 +918,10 @@ export function restoreBackup(backupDir, pkgDir) {
     } catch { /* Try restoring a target that could not be verified. */ }
     // Attempt every entry even when a previous file could not be restored.
     try {
-      copyIntoPackage(path.join(realBackupRoot, ...parts), target)
+      copyIntoPackage(path.join(realBackupRoot, ...parts), target, realPkgRoot, file)
+      if (fs.statSync(target).size !== file.size || sha256File(target) !== file.sha256) {
+        throw new Error(`restored hash drift for ${file.path}`)
+      }
     } catch (error) { failures.push(`${file.path} (${error?.message ?? error})`) }
   }
   // Restore first. Deleting every installed file before copying made a denied
@@ -886,27 +936,52 @@ export function restoreBackup(backupDir, pkgDir) {
     }
     verifySnapshot(realPkgRoot, snapshot)
   } catch (error) { failures.push(String(error?.message ?? error)) }
-  if (failures.length > 0) throw new Error(`rollback incomplete: ${failures.slice(0, 3).join('; ')}${failures.length > 3 ? ` +${failures.length - 3} more` : ''}`)
+  if (failures.length > 0) throw updateFailure('UPDATE_ROLLBACK_INCOMPLETE', `rollback incomplete: ${failures.slice(0, 3).join('; ')}${failures.length > 3 ? ` +${failures.length - 3} more` : ''}`)
 }
 
-function copyIntoPackage(source, target) {
+function copyIntoPackage(source, target, realRoot, file) {
   fs.mkdirSync(path.dirname(target), { recursive: true })
+  const pendingRel = `${file.path}.ofm-new`
+  const pending = `${target}.ofm-new`
+  const stale = pendingInstallFile(realRoot, pendingRel)
+  if (stale !== null) fs.rmSync(stale.path, { force: true })
+  let cleanPending = false
   try {
-    fs.copyFileSync(source, target)
-  } catch (error) {
-    if (!LOCKED_CODES.has(error?.code)) throw error
-    const stat = fs.statSync(target, { throwIfNoEntry: false })
-    if (!stat?.isFile()) throw error
-    try { fs.chmodSync(target, stat.mode | 0o200) } catch { throw error }
     try {
-      fs.copyFileSync(source, target)
-    } catch (retryError) {
-      try { fs.chmodSync(target, stat.mode) } catch (modeError) {
-        throw new Error(`${retryError?.message ?? retryError}; restoring file permissions failed (${modeError?.message ?? modeError})`, { cause: retryError })
-      }
-      throw retryError
+      fs.copyFileSync(source, pending, fs.constants.COPYFILE_EXCL)
+      cleanPending = true
+    } catch (error) {
+      cleanPending = error?.code !== 'EEXIST'
+      throw error
     }
-    fs.chmodSync(target, stat.mode)
+    if (fs.statSync(pending).size !== file.size || sha256File(pending) !== file.sha256) {
+      throw new Error(`rollback staging hash drift for ${file.path}`)
+    }
+    pendingInstallFile(realRoot, pendingRel)
+    assertSafePackageTarget(realRoot, file.path)
+    const stat = fs.statSync(target, { throwIfNoEntry: false })
+    if (stat?.isFile()) fs.chmodSync(pending, stat.mode)
+    try {
+      fs.renameSync(pending, target)
+    } catch (error) {
+      if (!LOCKED_CODES.has(error?.code) || !stat?.isFile()) throw error
+      try { fs.chmodSync(target, stat.mode | 0o200) } catch { throw error }
+      try {
+        fs.renameSync(pending, target)
+      } catch (retryError) {
+        try { fs.chmodSync(target, stat.mode) } catch (modeError) {
+          throw new Error(`${retryError?.message ?? retryError}; restoring file permissions failed (${modeError?.message ?? modeError})`, { cause: retryError })
+        }
+        throw retryError
+      }
+    }
+  } finally {
+    if (cleanPending) {
+      try {
+        const partial = pendingInstallFile(realRoot, pendingRel)
+        if (partial !== null) fs.rmSync(partial.path, { force: true })
+      } catch { }
+    }
   }
 }
 
@@ -946,7 +1021,7 @@ function pendingInstallFile(realRoot, rel) {
   return pending
 }
 
-async function installStagedFiles(stageDir, pkgDir, files, onStart) {
+async function installStagedFiles(stageDir, pkgDir, files, onStart, manifestFiles) {
   const realStageRoot = fs.realpathSync(stageDir)
   let realPkgRoot = existingPackageRoot(pkgDir)
   for (const rel of files) {
@@ -956,7 +1031,8 @@ async function installStagedFiles(stageDir, pkgDir, files, onStart) {
       pendingInstallFile(realPkgRoot, `${rel}.ofm-new`)
     }
   }
-  const obsolete = obsoletePackageFiles(realPkgRoot, new Set(files))
+  const kept = new Set(files)
+  const obsolete = [...obsoletePackageFiles(realPkgRoot, kept), ...listLegacyPayloadFiles(realPkgRoot).filter(rel => !kept.has(rel))]
   // The caller records the transaction only after the read-only preflight.
   onStart?.()
   realPkgRoot ??= createPackageRoot(pkgDir)
@@ -966,6 +1042,7 @@ async function installStagedFiles(stageDir, pkgDir, files, onStart) {
     const target = path.join(realPkgRoot, ...parts)
     const pendingRel = `${rel}.ofm-new`
     const pending = `${target}.ofm-new`
+    const expected = manifestFiles?.find(file => file.path === rel) ?? { size: fs.statSync(source).size, sha256: sha256File(source) }
     let cleanPending = false
     try {
       assertSafePackageTarget(realPkgRoot, rel)
@@ -980,10 +1057,16 @@ async function installStagedFiles(stageDir, pkgDir, files, onStart) {
         cleanPending = error?.code !== 'EEXIST'
         throw error
       }
+      if (fs.statSync(pending).size !== expected.size || sha256File(pending) !== expected.sha256) {
+        throw new Error(`staged write hash drift for ${rel}`)
+      }
       await renameWithRetry(pending, target, () => {
         pendingInstallFile(realPkgRoot, pendingRel)
         assertSafePackageTarget(realPkgRoot, rel)
       })
+      if (fs.statSync(target).size !== expected.size || sha256File(target) !== expected.sha256) {
+        throw new Error(`installed write hash drift for ${rel}`)
+      }
     } catch (error) {
       if (cleanPending) {
         try {
@@ -991,8 +1074,10 @@ async function installStagedFiles(stageDir, pkgDir, files, onStart) {
           if (partial !== null) fs.rmSync(partial.path, { force: true })
         } catch { /* Preserve the original failure. */ }
       }
-      if (!LOCKED_CODES.has(error?.code)) throw error
-      throw new Error(`cannot replace ${rel} (${error.code}): the file or its directory may be in use or access may be denied; close any process using it or check permissions, then retry`, { cause: error })
+      const locked = LOCKED_CODES.has(error?.code)
+      throw updateFailure(locked ? 'UPDATE_FILE_LOCKED' : 'UPDATE_WRITE_FAILED',
+        `cannot replace ${rel} (${error?.code ?? 'writeFailed'}): ${locked ? 'the file or its directory may be in use or access may be denied' : error?.message ?? error}`,
+        error, { path: rel, writeFailed: true })
     }
   }
   // Report obsolete files that cannot be removed with the current access.
@@ -1003,7 +1088,7 @@ async function installStagedFiles(stageDir, pkgDir, files, onStart) {
     try {
       fs.rmSync(target, { force: true })
     } catch (error) {
-      if (!LOCKED_CODES.has(error?.code)) throw error
+      if (!LOCKED_CODES.has(error?.code)) throw updateFailure('UPDATE_WRITE_FAILED', `cannot remove obsolete file ${rel} (${error?.message ?? error})`, error, { path: rel, writeFailed: true })
       retained.push({ path: rel, code: error.code })
     }
   }
@@ -1016,6 +1101,7 @@ export function verifyInstalled(pkgDir, manifest) {
   for (const file of manifest.files) {
     const target = assertSafePackageTarget(realPkgRoot, file.path)
     if (!target?.stat.isFile()) throw new Error(`installed file missing: ${file.path}`)
+    if (target.stat.size !== file.size) throw new Error(`installed size drift for ${file.path}`)
     if (sha256File(target.path) !== file.sha256) throw new Error(`installed hash drift for ${file.path}`)
   }
 }
@@ -1193,18 +1279,71 @@ export class PluginUpdater {
     this.latest = undefined
     this.checkedAt = 0
     this.error = ''
+    this.errorCode = ''
     this.applying = false
     this.history = this.loadHistory()
+    this.retryDeferredCleanup({ migrate: true })
+    try { this.reconcileRecovery() } catch (error) {
+      this.error = `could not commit startup upgrade state (${error?.message ?? error}); close the host and restart to retry`
+      this.errorCode = LOCKED_CODES.has(error?.code) ? 'UPDATE_FILE_LOCKED' : 'UPDATE_WRITE_FAILED'
+      this.deps.log?.(`our-free-model: ${this.error}`)
+    }
   }
 
   get stageDir() { return path.join(this.deps.dataDir, 'upgrade-stage') }
   get backupDir() { return path.join(this.deps.dataDir, 'rollback') }
   get stateFile() { return path.join(this.deps.dataDir, 'upgrade-state.json') }
+  get cleanupFile() { return path.join(this.deps.dataDir, 'upgrade-cleanup.json') }
+
+  retryDeferredCleanup({ migrate = false, force = false } = {}) {
+    if (upgradeLocks.has(this.deps.pkgDir) && !force) return this.deferredCleanup ?? []
+    try {
+      const state = this.loadUpgradeState()
+      if (['installing', 'activating', 'recovery-required'].includes(state?.phase)) return this.deferredCleanup ?? []
+      let entries = []
+      try {
+        const receipt = JSON.parse(fs.readFileSync(this.cleanupFile, 'utf8'))
+        if (receipt.pkgDir !== path.resolve(this.deps.pkgDir) || !Array.isArray(receipt.files)
+          || receipt.files.some(file => packagePathParts(file?.path) === null || !isLegacyPayload(file.path))) {
+          throw new Error('invalid deferred cleanup receipt')
+        }
+        entries = receipt.files
+      } catch (error) { if (error?.code !== 'ENOENT') throw error }
+      const realRoot = existingPackageRoot(this.deps.pkgDir)
+      if (migrate && realRoot !== null) {
+        const pkg = JSON.parse(fs.readFileSync(path.join(realRoot, 'package.json'), 'utf8'))
+        const shipped = pkg.files
+        if (Array.isArray(shipped) && !shipped.some(rel => typeof rel === 'string'
+          && LEGACY_PAYLOAD_DIRS.some(directory => rel === directory || rel.startsWith(`${directory}/`) || directory.startsWith(`${rel}/`)))) {
+          entries.push(...listLegacyPayloadFiles(realRoot).map(rel => ({ path: rel, code: 'pending' })))
+        }
+      }
+      const unique = [...new Map(entries.map(file => [file.path, file])).values()]
+      if (unique.length === 0) return this.deferredCleanup = []
+      writeUpdateRecord(this.cleanupFile, { pkgDir: path.resolve(this.deps.pkgDir), files: unique })
+      const remaining = []
+      for (const file of unique) {
+        try {
+          const found = realRoot === null ? null : assertSafePackageTarget(realRoot, file.path)
+          if (found !== null && !found.stat.isFile()) throw new Error('deferred cleanup requires a regular file')
+          if (found !== null) fs.rmSync(found.path, { force: true })
+        } catch (error) {
+          remaining.push({ path: file.path, code: error?.code ?? 'UPDATE_WRITE_FAILED' })
+        }
+      }
+      this.deferredCleanup = remaining
+      writeUpdateRecord(this.cleanupFile, { pkgDir: path.resolve(this.deps.pkgDir), files: remaining })
+      return remaining
+    } catch (error) {
+      this.deps.log?.(`our-free-model: deferred engine cleanup pending (${error?.message ?? error}); close the host and restart to retry`)
+      return this.deferredCleanup ?? []
+    }
+  }
 
   loadUpgradeState() {
     try {
       const state = JSON.parse(fs.readFileSync(this.stateFile, 'utf8'))
-      if (state === null || !['installing', 'activating', 'recovery-required', 'rolled-back', 'complete'].includes(state.phase)) {
+      if (state === null || !['installing', 'activating', 'pending', 'recovery-required', 'rolled-back', 'complete'].includes(state.phase)) {
         throw new Error('invalid transaction phase')
       }
       return state
@@ -1216,17 +1355,29 @@ export class PluginUpdater {
   }
 
   saveUpgradeState(state) {
-    fs.mkdirSync(this.deps.dataDir, { recursive: true })
-    const pending = `${this.stateFile}.tmp`
-    fs.writeFileSync(pending, JSON.stringify(state), { mode: 0o600 })
-    restrictPermissions(pending)
-    fs.renameSync(pending, this.stateFile)
+    writeUpdateRecord(this.stateFile, state)
   }
 
   reconcileRecovery() {
     const state = this.loadUpgradeState()
     const restartMarker = restartRequiredVersions.get(this.deps.pkgDir)
-    if (!upgradeLocks.has(this.deps.pkgDir) && state?.phase === 'complete' && state.restartRequired === true
+    if (!upgradeLocks.has(this.deps.pkgDir) && state?.phase === 'pending'
+      && (this.deps.runningVersion ?? this.currentVersion()) === state.to && this.currentVersion() === state.to) {
+      try {
+        if (state.manifest?.version !== state.to || !verifyManifestSignature(state.manifest, this.deps.manifestPublicKey)) {
+          throw new Error('pending release signature is invalid')
+        }
+        parseManifest(state.manifest)
+        verifyInstalled(this.deps.pkgDir, state.manifest)
+        restartRequiredVersions.delete(this.deps.pkgDir)
+        this.saveUpgradeState({ ...state, phase: 'complete', activated: true, restartRequired: false, committedAt: Date.now() })
+        return
+      } catch (error) {
+        this.saveUpgradeState({ ...state, phase: 'recovery-required', error: `pending release verification failed (${error?.message ?? error})`, errorCode: 'UPDATE_WRITE_FAILED' })
+        return
+      }
+    }
+    if (!upgradeLocks.has(this.deps.pkgDir) && ['complete', 'pending'].includes(state?.phase) && state.restartRequired === true
       && restartMarker?.version === state.to && restartMarker.epoch === this.deps.processEpoch
       && (this.deps.runningVersion ?? this.currentVersion()) === state.from && this.currentVersion() === state.from) {
       restartRequiredVersions.delete(this.deps.pkgDir)
@@ -1278,7 +1429,8 @@ export class PluginUpdater {
     const unfinished = ['installing', 'activating'].includes(state?.phase)
     const recoveryRequired = state?.phase === 'recovery-required' || (unfinished && !active)
     const restartMarker = restartRequiredVersions.get(this.deps.pkgDir)
-    const restartRequired = restartMarker?.epoch === this.deps.processEpoch && restartMarker.version === installedVersion
+    const restartRequired = state?.phase === 'pending'
+      || (restartMarker?.epoch === this.deps.processEpoch && restartMarker.version === installedVersion)
     /* Availability is version order alone. A manifest that re-signs different
        bytes under the same version number is NOT an update offer: the repo's
        main branch is the live source, so "same version, new hashes" would turn
@@ -1301,6 +1453,8 @@ export class PluginUpdater {
       checkedAt: this.checkedAt,
       applying: active,
       error: state?.error || this.error,
+      errorCode: state?.errorCode || this.errorCode,
+      cleanupPending: this.deferredCleanup ?? [],
       recoveryBackup: recoveryRequired ? this.backupDir : undefined,
       lastApplied: this.history[this.history.length - 1] ?? undefined,
     }
@@ -1322,6 +1476,7 @@ export class PluginUpdater {
   async check() {
     try {
       this.reconcileRecovery()
+      this.retryDeferredCleanup()
       const { manifest, source } = await downloadManifest(this.sources(), { fetchImpl: this.deps.fetchImpl, verifyKey: this.deps.manifestPublicKey })
       const current = this.deps.runningVersion ?? this.currentVersion()
       if (manifest.minSupported !== undefined && current !== '' && compareVersions(current, manifest.minSupported) < 0) {
@@ -1331,6 +1486,7 @@ export class PluginUpdater {
       this.manifestUrl = source
       this.checkedAt = Date.now()
       this.error = ''
+      this.errorCode = ''
       this.deps.log?.(`our-free-model: update check via ${source} -> ${manifest.version} (installed ${current})`)
       return { available: compareVersions(manifest.version, current) > 0, current, latest: manifest.version }
     } catch (error) {
@@ -1403,17 +1559,23 @@ export class PluginUpdater {
       // a locked cache) while the verified backup already exists. A throw here
       // leaves the installed package byte-for-byte untouched.
       if (typeof beforeInstall === 'function') await beforeInstall()
+      this.retryDeferredCleanup({ force: true })
       const result = { version: manifest.version, previous, files: manifest.files.length, bytes: staged.bytes }
       try {
         const swap = await installStagedFiles(this.stageDir, pkgRoot, manifest.files.map(file => file.path), () => {
-          state = { from: previous, to: manifest.version, at: Date.now(), phase: 'installing' }
+          state = { from: previous, to: manifest.version, at: Date.now(), phase: 'installing', manifest }
           // Persist the intent before the first installed byte changes.
           this.saveUpgradeState(state)
           installed = true
-        })
+        }, manifest.files)
         if (swap.retained.length > 0) {
           result.retained = swap.retained
           this.deps.log(`upgrade could not remove ${swap.retained.length} obsolete file(s): ${swap.retained.map(item => `${item.path} (${item.code})`).join(', ')}`)
+          const legacy = swap.retained.filter(file => isLegacyPayload(file.path))
+          if (legacy.length > 0) {
+            this.deferredCleanup = legacy
+            writeUpdateRecord(this.cleanupFile, { pkgDir: path.resolve(this.deps.pkgDir), files: legacy })
+          }
         }
         verifyInstalled(pkgRoot, manifest)
         if (activate !== undefined) {
@@ -1465,11 +1627,11 @@ export class PluginUpdater {
           // generation. The new signed files are verified on disk; require a
           // process restart rather than rolling them back invisibly.
         } else if (restoreError !== null) {
-          throw new Error(`upgrade failed (${error?.message ?? error}); rollback also failed (${restoreError?.message ?? restoreError})`)
+          throw updateFailure('UPDATE_ROLLBACK_INCOMPLETE', `upgrade failed (${error?.message ?? error}); rollback also failed (${restoreError?.message ?? restoreError}); verified backup: ${this.backupDir}`, restoreError)
         }
-        if (!safeToKeepInstalled) throw new Error(`upgrade failed, previous files restored (${error?.message ?? error})`)
+        if (!safeToKeepInstalled) throw updateFailure(updateErrorCode(error), `upgrade failed, previous files restored (${error?.message ?? error})`, error)
       }
-      this.saveUpgradeState({ ...state, phase: 'complete', activated, restartRequired })
+      this.saveUpgradeState({ ...state, phase: restartRequired ? 'pending' : 'complete', activated, restartRequired })
       if (restartRequired) restartRequiredVersions.set(this.deps.pkgDir, { version: manifest.version, epoch: this.deps.processEpoch })
       try { fs.rmSync(this.stageDir, { recursive: true, force: true }) } catch (error) { this.deps.log?.(`our-free-model: staging cleanup failed (${error?.message ?? error})`) }
       const record = { from: previous, to: manifest.version, at: Date.now(), ok: true, files: manifest.files.length, bytes: staged.bytes, backedUp, activated, restartRequired, retained: result.retained, reused: staged.reused }
@@ -1479,16 +1641,17 @@ export class PluginUpdater {
       return activate === undefined ? result : { ...result, activated, restartRequired }
     } catch (error) {
       this.error = String(error?.message ?? error)
+      this.errorCode = error?.code ?? ''
       if (state !== undefined && installed) {
         try {
-          this.saveUpgradeState({ ...state, phase: activated ? 'complete' : state.phase, error: this.error, activated })
+          this.saveUpgradeState({ ...state, phase: activated ? 'complete' : state.phase, error: this.error, errorCode: this.errorCode, activated })
         } catch (stateError) {
           this.error += `; could not persist upgrade outcome (${stateError?.message ?? stateError})`
         }
       }
       const record = { from: previous, to: targetVersion, at: Date.now(), ok: false, error: this.error }
       this.recordHistory(record)
-      throw new Error(this.error)
+      throw Object.assign(new Error(this.error, { cause: error }), { code: this.errorCode, recovery: error?.recovery })
     } finally {
       this.applying = false
       upgradeLocks.delete(this.deps.pkgDir)
