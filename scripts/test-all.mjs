@@ -126,6 +126,7 @@ const suites = [
   ['channel-pack-gate', 'channel-pack-gate-test.mjs', []],
   ['channel-queue-admission', 'channel-queue-admission-test.mjs', []],
   ['minimax-tool-name', 'minimax-tool-name-test.mjs', []],
+  ['minimax-refresh-concurrency', 'minimax-refresh-concurrency-test.mjs', []],
   ['auto-checkin-tick', 'auto-checkin-tick-test.mjs', []],
   ['channel-source', 'channel-pack-test.mjs', ['--source', '--channels-only']],
   ['channel-network', 'channel-network-test.mjs', []],
