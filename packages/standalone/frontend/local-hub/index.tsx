@@ -30,8 +30,8 @@ const navigation = [
   { id: 'benchmarks', Icon: Gauge, capability: 'llm.benchmark' }, { id: 'settings', Icon: Settings2 },
 ] as const
 
-export default function LocalStudio({ host }: { host: Host }) {
-  return <HubProvider host={host}><Studio host={host} /></HubProvider>
+export default function LocalStudio({ host, initialPage = 'overview' }: { host: Host; initialPage?: LocalStudioPage }) {
+  return <HubProvider host={host}><Studio host={host} initialPage={initialPage} /></HubProvider>
 }
 const nvidiaPages = new Set(['router', 'review', 'guard', 'research', 'vision', 'retrieval', 'structured'])
 const nvidiaRepo = (repo?: string) => {
@@ -59,9 +59,10 @@ function NvidiaBanner({ host, page }: { host: Host; page: LocalStudioPage }) {
     </div>
   </div>
 }
-function Studio({ host }: { host: Host }) {
+function Studio({ host, initialPage }: { host: Host; initialPage: LocalStudioPage }) {
   const hub = useHub(), content = useRef<HTMLDivElement>(null), navigationRef = useRef<HTMLElement>(null)
-  const [page, setPage] = useState<LocalStudioPage>('overview')
+  const [page, setPage] = useState<LocalStudioPage>(initialPage)
+  useEffect(() => setPage(initialPage), [initialPage])
   const visible = navigation.filter(item => (!('module' in item) || hub.module(item.module)) && (!('capability' in item) || hub.capability(item.capability)))
   const safePage = visible.some(item => item.id === page) ? page : 'overview', Component = pages[safePage]
   const navigate = (next: LocalStudioPage) => { if (visible.some(item => item.id === next)) { setPage(next); requestAnimationFrame(() => content.current?.focus()) } }
