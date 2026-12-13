@@ -134,11 +134,36 @@
       rememberEacLogin(null)
       return null
     }
+    function eacFailureText(error, t) {
+      const reason = String(error?.error ?? error?.message ?? error ?? '')
+      const code = error?.code ?? ''
+      const key = ({
+        EAC_GATEWAY_UNREACHABLE: t('eac.network.unreachable'), EAC_GATEWAY_TIMEOUT: t('eac.network.unreachable'),
+        EAC_EGRESS_DISABLED: t('eac.network.disabled'), EAC_EGRESS_UNRESPONSIVE: t('eac.network.egressFailed'),
+        EAC_BINDING_UNCONFIRMED: t('eac.bindingUnavailable'), EAC_AUTH_EXPIRED: t('eac.sessionExpired'),
+        EAC_AUTH_REQUIRED: t('eac.network.authRequired'), EAC_GATEWAY_FORBIDDEN: t('eac.network.forbidden'),
+        EAC_AUTH_PERSIST_FAILED: t('eac.saveFailed'), EAC_LANE_UNAVAILABLE: t('eac.noLane'),
+        EAC_BAD_LINK: t('eac.sessionExpired'), EAC_GATEWAY_INVALID_RESPONSE: t('eac.network.invalid'),
+      })[code] ?? ({
+        unreachable: t('eac.network.unreachable'), timeout: t('eac.network.unreachable'), 'binding-unavailable': t('eac.bindingUnavailable'),
+        'egress-disabled': t('eac.network.disabled'), 'egress-unresponsive': t('eac.network.egressFailed'),
+        expired: t('eac.sessionExpired'), 'bad-link': t('eac.sessionExpired'), 'no-lane': t('eac.noLane'),
+        'not-writable': t('eac.saveFailed'), malformed: t('eac.network.invalid'),
+        'gateway-http-401': t('eac.network.authRequired'), 'gateway-http-403': t('eac.network.forbidden'),
+      })[reason]
+      if (key) return key
+      const status = Number.isInteger(error?.gatewayStatus) ? error.gatewayStatus : /^gateway-http-\d{3}$/.test(reason) ? Number(reason.slice(-3)) : null
+      return status === null ? t('eac.network.unreachable') : t('eac.network.http').replace('{status}', String(status))
+    }
     function useEacLogin({ t, summary, onAuth }) {
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState('')
       const [pending, setPending] = useState(restoreEacLogin)
       const [copied, setCopied] = useState(false)
+      const [diagnostics, setDiagnostics] = useState(null)
+      const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
+      const [diagnosticsBusy, setDiagnosticsBusy] = useState(false)
+      const [diagnosticsError, setDiagnosticsError] = useState('')
       const starting = useRef(false)
       const cancelling = useRef(false)
       const attempt = useRef(0)
@@ -161,6 +186,7 @@
           ...(data?.unverified === true ? {
             verificationFailure: data.verificationFailure,
             regionUnavailable: data.regionUnavailable === true,
+            network: data.network,
           } : {}),
         }))
       }, [onAuth])
@@ -173,6 +199,15 @@
       latest.current = summary
       const latestT = useRef(t)
       latestT.current = t
+
+      const openDiagnostics = async () => {
+        setDiagnosticsOpen(true)
+        if (diagnosticsBusy) return
+        setDiagnosticsBusy(true); setDiagnosticsError('')
+        try { setDiagnostics(await api('/eac/diagnostics', { timeout: 22_000 })) }
+        catch (error) { setDiagnosticsError(eacFailureText(error, latestT.current)) }
+        finally { setDiagnosticsBusy(false) }
+      }
 
       const loginSaved = result => {
         onAuth({ available: true, authorized: true, local: true, login: result.login ?? '' })
@@ -208,12 +243,12 @@
             else setNotice('')
           } catch (error) {
             if (!alive || cancelling.current || pendingRef.current?.link !== pending.link) return
-            const reason = String(error?.message ?? '')
-            if (reason === 'cancelled') { updatePending(null); setNotice(''); return }
-            // Never render response HTML, URL or credentials as diagnostics.
-            const safe = /^gateway-http-\d{3}$/.test(reason) ? `HTTP ${reason.slice(-3)}`
-              : ['unreachable', 'malformed', 'not-writable', 'cancelled', 'no-lane', 'bad-link', 'timeout'].includes(reason) ? reason : 'unreachable'
-            setNotice(reason === 'not-writable' ? t('eac.saveFailed') : t('eac.pollFailed').replace('{reason}', safe))
+            if (error?.message === 'cancelled' || error?.code === 'EAC_LOGIN_CANCELLED') { updatePending(null); setNotice(''); return }
+            if (['EAC_AUTH_EXPIRED', 'EAC_BAD_LINK', 'EAC_AUTH_REQUIRED'].includes(error?.code)) {
+              updatePending(null); setNotice(eacFailureText(error, t)); return
+            }
+            setNotice(error?.code === 'EAC_AUTH_PERSIST_FAILED' || error?.message === 'not-writable'
+              ? t('eac.saveFailed') : t('eac.pollFailed').replace('{reason}', eacFailureText(error, t)))
           }
           if (alive && pendingRef.current?.link === pending.link) timer = setTimeout(poll, 2500)
         }
@@ -242,9 +277,6 @@
           updatePending({ ...currentPending })
         } finally { cancelling.current = false; setBusy(false) }
       }
-      const loginStartNotice = reason => reason === 'binding-unavailable'
-        ? t('eac.bindingUnavailable')
-        : t('eac.startFailed').replace('{reason}', reason)
       const login = async () => {
         if (starting.current || cancelling.current || pendingRef.current !== null) return
         starting.current = true
@@ -253,11 +285,11 @@
         try {
           const started = await post('/eac/login/start', undefined, 30_000)
           if (current !== attempt.current) return
-          if (started?.error !== undefined) { setNotice(loginStartNotice(started.error)); return }
+          if (started?.error !== undefined) { setNotice(eacFailureText(started, t)); return }
           updatePending({ link: started.link, url: started.url, startedAt: Date.now() })
           if (started.opened !== true) setNotice(t('eac.openManually'))
         } catch (error) {
-          if (current === attempt.current) setNotice(loginStartNotice(error?.message === 'binding-unavailable' ? error.message : 'unreachable'))
+          if (current === attempt.current) setNotice(t('eac.startFailed').replace('{reason}', eacFailureText(error, t)))
         } finally { starting.current = false; setBusy(false) }
       }
       const logout = async () => {
@@ -268,9 +300,41 @@
           onAuth({ available: true, authorized: false, local: false, login: '' })
           void refresh()
           latest.current?.reload?.()
-        } catch { setNotice(t('eac.startFailed').replace('{reason}', 'unreachable')) } finally { setBusy(false) }
+        } catch (error) { setNotice(eacFailureText(error, t)) } finally { setBusy(false) }
       }
-      return { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel }
+      return { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel,
+        diagnostics, diagnosticsOpen, diagnosticsBusy, diagnosticsError, openDiagnostics }
+    }
+
+    function EacNetworkDiagnostics({ t, auth, eacLogin, settings }) {
+      const { diagnostics, diagnosticsOpen, diagnosticsBusy, diagnosticsError, openDiagnostics } = eacLogin
+      const gateway = diagnostics?.gateway ?? auth?.network?.gateway ?? (auth?.available === false ? 'unconfigured'
+        : auth?.unverified === true ? auth?.verificationFailure === 'gateway-unreachable' ? 'unreachable' : 'unknown'
+          : auth?.checkedAt > 0 ? 'reachable' : 'unknown')
+      const egress = diagnostics?.egress ?? (settings?.egress ? {
+        enabled: settings.egress.enabled === true, active: settings.egress.active === true,
+        mode: settings.egress.mode, lastError: settings.egress.error ? 'EAC_EGRESS_UNRESPONSIVE' : '',
+      } : null)
+      const failed = Boolean(egress?.lastError)
+      const gatewayText = ({ reachable: t('eac.network.reachable'), unreachable: t('eac.pillUnreachable'), unconfigured: t('eac.network.unconfigured') })[gateway] ?? t('eac.network.unknown')
+      return h('div', { className: 'ofm_eacdiag', 'aria-label': t('eac.network.title') },
+        h('div', { className: 'ofm_row' },
+          h('b', null, t('eac.network.title')),
+          h(Pill, { tone: gateway === 'reachable' ? 'ok' : 'warn' }, gatewayText),
+          h(Button, { kind: 'ghost', disabled: diagnosticsBusy, onClick: openDiagnostics }, diagnosticsBusy ? t('loading') : t('eac.network.open'))),
+        diagnosticsOpen ? h('div', { className: 'ofm_eacdiagbody', role: 'status', 'aria-live': 'polite' },
+          h('dl', { className: 'ofm_eacdiagreadings' },
+            h('dt', null, t('eac.network.gateway')), h('dd', null, gatewayText),
+            h('dt', null, t('eac.network.egress')), h('dd', null, egress === null ? t('eac.network.unknown')
+              : failed ? t('eac.network.egressFailedLabel') : egress.enabled && !egress.active ? t('eac.network.unknown') : egress.enabled ? t('eac.network.enabled') : t('eac.network.disabledLabel')),
+            h('dt', null, t('eac.network.mode')), h('dd', null, egress?.mode === 'client' ? t('eac.network.mode.client') : egress?.mode === 'subscription' ? t('eac.network.mode.subscription') : t('eac.network.mode.system')),
+            h('dt', null, t('eac.network.lastError')), h('dd', null, failed ? t('eac.network.egressFailedLabel') : t('eac.network.noError'))),
+          h('p', { className: 'ofm_note' }, t('eac.network.region')),
+          h('p', { className: 'ofm_note' }, t('eac.network.proxyHelp')),
+          diagnosticsError ? h('p', { className: 'ofm_note', role: 'alert' }, diagnosticsError) : null,
+          h('div', { className: 'ofm_row' },
+            h(Button, { kind: 'ghost', disabled: diagnosticsBusy, onClick: openDiagnostics }, t('eac.network.retry')),
+            h(Button, { kind: 'ghost', disabled: eacLogin.busy || auth?.available === false, onClick: eacLogin.pending ? eacLogin.refresh : eacLogin.login }, eacLogin.pending ? t('eac.recheck') : t('eac.login')))) : null)
     }
 
     function eacStatusBadges(auth, t) {
@@ -284,7 +348,7 @@
     }
 
     function EacAuth(props) {
-      const { t, auth, eacLogin } = props
+      const { t, auth, eacLogin, settings } = props
       const { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel } = eacLogin
       const bodyAckKey = `ofm.eac.body-ack:v1:${API}`
       const [bodyAcknowledged, setBodyAcknowledged] = useState(() => {
@@ -299,7 +363,8 @@
       }
 
       if (auth === undefined) return h('p', { className: 'ofm_note' }, t('loading'))
-      if (auth.available === false && !auth.unverified) return h('p', { className: 'ofm_note' }, t('eac.noLane'))
+      if (auth.available === false && !auth.unverified) return h(Fragment, null,
+        h('p', { className: 'ofm_note' }, t('eac.noLane')), h(EacNetworkDiagnostics, { t, auth, eacLogin, settings }))
       const repo = auth.repo !== undefined && auth.repo !== '' ? auth.repo : 'Ebony-Vinyl/dsh-our-free-model'
       return h(Fragment, null,
         h('div', { className: 'ofm_row' },
@@ -330,7 +395,8 @@
                 h('a', { href: pending.url, target: '_blank', rel: 'noreferrer noopener', className: 'ofm_mono', style: { padding: '4px 8px', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, pending.url),
                 h(Button, { kind: 'ghost', onClick: () => copy(pending.url, ok => { if (ok) { setCopied(true); setTimeout(() => setCopied(false), 1600) } }) }, copied ? t('eac.copied') : t('eac.copy')))))
           : null,
-        notice !== '' ? h('p', { className: 'ofm_note' }, notice) : null)
+        notice !== '' ? h('p', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, notice) : null,
+        h(EacNetworkDiagnostics, { t, auth, eacLogin, settings }))
     }
 
     function Dashboard(props) {

@@ -157,6 +157,8 @@ try {
   await check('macOS 与 Windows 固定启动器安全引用路径，令牌只经 stdin 复制', verifyLoginLaunchers)
   await check('本机取令牌入口限制来源与参数，拒绝并发且不泄露密钥或创建会话', verifyLoginTerminal)
   await check('真实核心运行时与管理直接组合时摘要仍可读取', verifyCoreManagementSummary)
+  fs.mkdirSync(dataDir, { recursive: true })
+  fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ combos: [] }))
   service = await startStandalone({ dataDir, port: 0, refresh: false, logger: { warn() {} } })
   key = getKey()
   await check('页面资源本地提供且不包含密钥，健康接口仍兼容', async () => {

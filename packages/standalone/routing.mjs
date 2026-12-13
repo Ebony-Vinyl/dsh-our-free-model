@@ -27,16 +27,19 @@ export function createRoutingManagement({ stores, runtime, persist }) {
   const snapshot = () => runtime.state()
   const list = () => ({
     combos: normalizeCombos(stores.settings.get().combos),
-    models: runtime.catalog.map(row => ({ id: row.id, name: row.name, channel: row.channel ?? 'free' })),
+    models: runtime.catalog.map(row => ({ id: row.id, name: row.name, channel: row.channel ?? 'free', ...(isComboEntry(row) ? { available: row.available !== false } : {}) })),
     strategies: [...COMBO_STRATEGIES],
   })
   function validateCombo(value, previous) {
     if (!object(value) || Object.keys(value).some(key => !['id', 'name', 'models', 'strategy', 'stickyLimit', 'enabled'].includes(key))) throw fail('路由组配置无效')
     if (typeof value.name !== 'string' || !value.name.trim() || value.name.length > 120 || /[\0\r\n]/.test(value.name)) throw fail('请输入有效的路由组名称')
-    const id = value.id ?? comboId(value.name)
+    const nameKey = name => name.normalize('NFKC').trim().toLowerCase()
+    if (previous.some(row => row.id !== value.id && nameKey(row.name) === nameKey(value.name))) {
+      throw Object.assign(fail('已有同名路由组', 409), { code: 'ROUTING_NAME_EXISTS' })
+    }
+    const id = value.id ?? normalizeCombos([...previous, { name: value.name, models: ['routing-id-reservation'] }]).at(-1)?.id ?? comboId(value.name)
     if (typeof id !== 'string' || !/^combo:[a-z0-9][a-z0-9_-]{0,95}$/.test(id)) throw fail('路由组 ID 无效')
     if (value.id !== undefined && !previous.some(row => row.id === value.id)) throw fail('路由组不存在')
-    if (value.id === undefined && previous.some(row => row.id === id)) throw fail('已有同名路由组')
     if (!Array.isArray(value.models) || value.models.length < 1 || value.models.length > 100
       || value.models.some(model => typeof model !== 'string' || !model || model.length > 300)
       || new Set(value.models).size !== value.models.length) throw fail('请选择 1 到 100 个不重复的模型或路由组')
@@ -65,9 +68,11 @@ export function createRoutingManagement({ stores, runtime, persist }) {
   }
   function write(combos) {
     ensureAcyclic(combos)
-    persist({ combos })
+    try { persist({ combos }) } catch (error) {
+      throw Object.assign(error, { code: 'ROUTING_PERSIST_FAILED' })
+    }
     runtime.syncAggregateCatalog()
-    return { combos, usable: runtime.catalog.filter(isComboEntry).map(row => ({ id: row.id, ...capacity(row) })) }
+    return { combos, usable: runtime.catalog.filter(isComboEntry).map(row => ({ id: row.id, models: row.combo, available: row.available !== false, missingModels: row.missingModels ?? [], ...capacity(row) })) }
   }
   return {
     list,
@@ -92,7 +97,7 @@ export function createRoutingManagement({ stores, runtime, persist }) {
       const definitions = [...previous, { id, name: 'preview', models, strategy, stickyLimit: 1, enabled: true }]
       const catalog = [...runtime.catalog.filter(row => !isComboEntry(row)), ...buildComboCatalog(definitions, runtime.catalog)]
       const entry = catalog.find(row => row.id === id)
-      return { capacity: capacity(entry), order: entry ? comboChain(entry, catalog, { ...state.routing, peek: true })
+      return { capacity: entry?.available === false ? null : capacity(entry), order: entry ? comboChain(entry, catalog, { ...state.routing, peek: true })
         .map(row => ({ id: row.id, name: row.name })) : [] }
     },
   }

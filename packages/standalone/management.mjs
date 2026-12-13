@@ -25,6 +25,8 @@ import { createFeedback } from './feedback.mjs'
 import { DISCLAIMER, DISCLAIMER_VERSION, disclaimerAcknowledged } from '../../src/disclaimer.js'
 import { pageBridgeSource } from '../../src/plugins.js'
 import { nativeMarketStatus, nativeMarketRow, isNativeMarketInstallation, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from '../../src/native-market.js'
+import { eacLoginFailure } from '../../src/eac-login.js'
+import { eacNetworkDiagnostics } from '../../src/eac.js'
 
 const PREFIX = '/api/management'
 const BOOTSTRAP_MS = 10 * 60_000
@@ -1029,6 +1031,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       const route = pathname.slice(PREFIX.length)
       let result
       if (method === 'GET' && route === '/eac/status') result = await eac.status()
+      else if (method === 'GET' && route === '/eac/diagnostics') result = eacNetworkDiagnostics({ auth: await eac.status(), settings: stores.settings.get() })
       else if (method === 'GET' && route === '/eac/login/poll') result = await eac.poll(params.get('link') ?? '')
       else if (method === 'GET' && route === '/eac/pool') result = await eac.pool()
       else if (method === 'POST') {
@@ -1038,7 +1041,11 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         else if (route === '/eac/logout') result = await eac.logout()
       }
       if (result === undefined) throw fail(404, msg(req, 'EAC 接口不存在', 'EAC endpoint not found'))
-      if (result.error) throw fail(502, result.error)
+      if (result.error || result.status === 'expired') {
+        const failure = eacLoginFailure(result)
+        json(res, failure.status, failure.body)
+        return
+      }
       if (result.ok === false) throw fail(500, msg(req, '无法移除本地授权', 'Unable to remove local authorization'))
       json(res, 200, result)
     } else if (method === 'GET' && pathname === `${PREFIX}/disclaimer`) {
@@ -1172,6 +1179,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
           }
           if (!res.destroyed && !res.headersSent) json(res, error.statusCode ?? 500, {
             error: error.statusCode ? (langOf(req) === 'en' ? error.en ?? error.message : error.message) : msg(req, '管理操作失败，请查看服务日志', 'Management operation failed; check service logs'),
+            ...['ROUTING_PERSIST_FAILED', 'ROUTING_NAME_EXISTS'].includes(error.code) ? { code: error.code } : {},
           })
         }
       }

@@ -108,8 +108,8 @@ export function normalizeCombos(raw) {
  * Models that are not in the catalog *right now* are dropped from the chain
  * rather than kept as a hopeful entry: a chain whose second link does not exist
  * would report "tried 2 candidates" for a turn that only ever had one. The
- * combo itself disappears when fewer than one candidate survives, which is the
- * same rule the picker applies to a lane with no models.
+ * combo remains advertised as unavailable when no candidate survives, so its
+ * saved identity stays visible until its members return.
  *
  * @param {Array<object>} combos - from `normalizeCombos`
  * @param {Array<object>} catalog - every real catalog entry
@@ -146,16 +146,18 @@ export function buildComboCatalog(combos, catalog) {
       const child = resolve(nested, branch)
       if (child === null && nested.enabled !== false && nested.models.some(model => branch.has(model))) cycle = true
       return child
-    }).filter(Boolean)
-    if (cycle || members.length === 0) return null
+    }).filter(member => member && (!isComboEntry(member) || member.available !== false))
+    if (cycle) return null
     const entry = {
       id: combo.id, name: combo.name, channel: COMBO_CHANNEL,
       combo: members.map(member => member.id), strategy: combo.strategy, stickyLimit: combo.stickyLimit,
+      available: members.length > 0,
+      missingModels: combo.models.filter(id => !members.some(member => member.id === id)),
       vision: members.some(member => member.vision === true),
       reasoning: members.some(member => member.reasoning === true),
-      contextWindow: Math.min(...members.map(member => number(member.contextWindow) ?? 131072)),
-      maxOutput: Math.min(...members.map(member => number(member.maxOutput) ?? 32768)),
-      canDisableThinking: members.every(member => member.canDisableThinking !== false),
+      contextWindow: members.length ? Math.min(...members.map(member => number(member.contextWindow) ?? 131072)) : undefined,
+      maxOutput: members.length ? Math.min(...members.map(member => number(member.maxOutput) ?? 32768)) : undefined,
+      canDisableThinking: members.length > 0 && members.every(member => member.canDisableThinking !== false),
       regionSensitive: false, wire: 'chat',
       lanes: [...new Set(members.flatMap(member => member.lanes ?? [member.channel ?? 'free']))],
     }

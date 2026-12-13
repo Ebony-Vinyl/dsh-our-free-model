@@ -424,7 +424,7 @@ export class FreeModelAdapter {
   async resolveModel(provider, model) {
     const state = this.deps.state()
     const entry = state.catalog.find(candidate => candidate.id === baseModelId(model))
-    if (entry === undefined) {
+    if (entry === undefined || (isComboEntry(entry) && entry.available === false)) {
       return {
         provider,
         id: baseModelId(model),
@@ -1473,6 +1473,7 @@ function savingsFields(report) {
  * asked.
  */
 function describe(entry, settings) {
+  if (isComboEntry(entry) && entry.available === false) return 'saved routing group · temporarily unavailable · members return automatically when their lane is available'
   const parts = [entry.vision ? 'vision + text input' : 'text input', `${Math.round(entry.contextWindow / 1024)}K context`]
   // A chain's own detail line: which models it will try, in order. Without it a
   // combo in the picker looks like one more model with no endpoint behind it.

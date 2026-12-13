@@ -271,6 +271,30 @@ export function eacStatusFailure(error, { receivedResponse, timedOut, previous }
     // Use the result already available when this check started, so simultaneous
     // first probes cannot turn one incident into two consecutive failures.
     regionUnavailable: unreachable && previous?.verificationFailure === 'gateway-unreachable',
+    network: {
+      gateway: receivedResponse ? 'reachable' : unreachable || error?.code === 'EAC_EGRESS_UNRESPONSIVE' ? 'unreachable' : 'unknown',
+      code: error?.code === 'EAC_EGRESS_UNRESPONSIVE' ? 'EAC_EGRESS_UNRESPONSIVE' : unreachable ? 'EAC_GATEWAY_UNREACHABLE' : 'EAC_GATEWAY_INVALID_RESPONSE',
+    },
+  }
+}
+
+export function eacNetworkDiagnostics({ auth, settings = {}, egress = {} }) {
+  const enabled = settings.egress?.enabled === true
+  const active = egress.active === true || egressOutlet() !== null
+  const gateway = auth?.network?.gateway ?? (auth?.available === false ? 'unconfigured'
+    : auth?.unverified === true ? auth.verificationFailure === 'gateway-unreachable' ? 'unreachable' : 'unknown'
+      : Number.isFinite(auth?.checkedAt) && auth.checkedAt > 0 ? 'reachable' : 'unknown')
+  const code = auth?.network?.code ?? (gateway === 'unconfigured' ? 'EAC_LANE_UNAVAILABLE'
+    : gateway === 'unreachable' ? 'EAC_GATEWAY_UNREACHABLE' : '')
+  return {
+    gateway, code, checkedAt: auth?.checkedAt ?? 0,
+    egress: {
+      enabled, active, mode: enabled && ['subscription', 'client'].includes(settings.egress?.mode) ? settings.egress.mode : 'system-or-direct',
+      code: !enabled ? 'EAC_EGRESS_DISABLED' : !active ? 'EAC_EGRESS_INACTIVE' : '',
+      lastError: egress.error ? 'EAC_EGRESS_UNRESPONSIVE' : code === 'EAC_EGRESS_UNRESPONSIVE' ? code : '',
+    },
+    actions: gateway === 'unreachable' || code === 'EAC_EGRESS_UNRESPONSIVE' ? ['configure-proxy', 'retry'] : ['retry'],
+    mainlandIpGate: true,
   }
 }
 
@@ -317,8 +341,11 @@ async function laneFetch(url, { method = 'GET', headers = {}, body = undefined, 
       agent = new http.Agent({ keepAlive: false })
       agent.createConnection = () => socket
     } catch (error) {
-      if (signal?.aborted) throw new UpstreamError('request aborted', CODE.aborted)
-      throw error
+      if (signal?.aborted) {
+        if (signal.reason?.name === 'TimeoutError') throw Object.assign(new Error('EAC egress timed out'), { code: 'EAC_EGRESS_UNRESPONSIVE' })
+        throw new UpstreamError('request aborted', CODE.aborted)
+      }
+      throw Object.assign(new Error('EAC egress did not respond', { cause: error }), { code: 'EAC_EGRESS_UNRESPONSIVE' })
     } finally {
       signal?.removeEventListener('abort', abortDial)
     }
@@ -364,8 +391,10 @@ async function laneFetch(url, { method = 'GET', headers = {}, body = undefined, 
         async json() { return JSON.parse(await this.text()) },
       })
     })
-    request.on('error', reject)
-    const abort = () => request.destroy(new UpstreamError('request aborted', CODE.aborted))
+    request.on('error', error => reject(outlet && !signal?.aborted
+      ? Object.assign(new Error('EAC egress did not respond', { cause: error }), { code: 'EAC_EGRESS_UNRESPONSIVE' }) : error))
+    const abort = () => request.destroy(outlet && signal?.reason?.name === 'TimeoutError'
+      ? Object.assign(new Error('EAC egress timed out'), { code: 'EAC_EGRESS_UNRESPONSIVE' }) : new UpstreamError('request aborted', CODE.aborted))
     signal?.addEventListener('abort', abort, { once: true })
     request.on('close', () => signal?.removeEventListener?.('abort', abort))
     if (body !== undefined) request.write(body, 'utf8')
