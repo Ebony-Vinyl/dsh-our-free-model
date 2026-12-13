@@ -1,3 +1,4 @@
+import { discardResponseBody } from './response-body.js'
 import { createSubscriptionRuntime } from './subscription-completion.js'
 import { loopbackFetch } from './loopback-fetch.js'
 import { deniedModel } from './magpie-policy.js'
@@ -97,7 +98,10 @@ export function createMagpieModels({ engine, stats, logger, onChanged = () => {}
           headers: { authorization: `Bearer ${gateway.key}` },
           signal: AbortSignal.timeout(15000), redirect: 'error',
         })
-        if (!response.ok) throw new Error('Model catalog unavailable')
+        if (!response.ok) {
+          discardResponseBody(response)
+          throw new Error('Model catalog unavailable')
+        }
         const payload = await response.json()
         if (!Array.isArray(payload?.data)) throw new Error('Invalid model catalog')
         const next = []
