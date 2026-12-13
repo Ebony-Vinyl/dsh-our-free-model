@@ -61,6 +61,17 @@ function sendError(res, error) {
   json(res, statusCode, { error: { code, message } })
 }
 
+function studioAdmission(req, connection, onRejection, peer) {
+  const rejection = rejectionFor(req, connection, onRejection, peer)
+  if (rejection !== undefined || peer !== undefined) return rejection
+  // Older kernels can authenticate via the connection service. A structural
+  // loopback check alone cannot establish an owner for management operations.
+  try {
+    if (typeof connection?.admit === 'function' || typeof connection?.requestRejection === 'function') return undefined
+    return 401
+  } catch { return 503 }
+}
+
 function loadAssets(directory) {
   try {
     const page = fs.readFileSync(path.join(directory, 'studio.html'))
@@ -105,6 +116,12 @@ export function createPluginStudio({
     agentOrigin: getAgentOrigin,
   })
   const ready = hub.start()
+  let nativeReason = nativeCandidate ? 'NATIVE_CANDIDATE_STARTING' : 'NATIVE_CANDIDATE_NOT_ENABLED'
+  if (nativeCandidate) {
+    void Promise.resolve(nativeCandidate).then(candidate => {
+      nativeReason = typeof candidate?.dispatch === 'function' ? null : 'NATIVE_CANDIDATE_UNAVAILABLE'
+    }, () => { nativeReason = 'NATIVE_CANDIDATE_UNAVAILABLE' })
+  }
 
   function health() {
     const hubReadyNow = Boolean(hub.current) && !closed
@@ -113,7 +130,7 @@ export function createPluginStudio({
       localHub: hubReadyNow,
       pages: staticAssets() !== null,
       eac: typeof eacAuth?.status === 'function',
-      native: nativeCandidate !== undefined && nativeCandidate !== null,
+      native: nativeReason === null,
       library: library !== null,
       ownerSession: true,
       apiKeys: false,
@@ -123,7 +140,7 @@ export function createPluginStudio({
     if (!capabilities.localHub) reasons.localHub = closed ? 'LH_CLOSED' : 'LH_NOT_READY'
     if (!capabilities.pages) reasons.pages = 'STUDIO_ASSETS_UNAVAILABLE'
     if (!capabilities.eac) reasons.eac = 'EAC_UNAVAILABLE'
-    if (!capabilities.native) reasons.native = 'NATIVE_CANDIDATE_NOT_ENABLED'
+    if (!capabilities.native) reasons.native = nativeReason
     if (!capabilities.library) reasons.library = 'LIBRARY_UNAVAILABLE'
     if (!capabilities.mcp) reasons.mcp = closed ? 'LH_CLOSED' : forward ? 'MCP_NOT_READY' : 'FORWARD_DISABLED'
     return {
@@ -148,13 +165,13 @@ export function createPluginStudio({
       && isCandidatePageResource(routePath.slice('/api/native/'.length))
     if (closed) { json(res, 503, { error: { code: 'LH_CLOSED', message: 'Local Studio is stopping' } }); return true }
 
-    const rejection = rejectionFor(req, connection, onRejection, peer)
+    const rejection = studioAdmission(req, connection, onRejection, peer)
     if (rejection !== undefined && (!nativePageAsset || peer !== undefined)) {
       json(res, rejection, { error: { code: rejection === 401 ? 'unauthorized' : rejection === 503 ? 'admission unavailable' : 'forbidden' } })
       return true
     }
 
-    if (['/', ''].includes(routePath) && ['GET', 'HEAD'].includes(method)) {
+    if (routePath === '/' && ['GET', 'HEAD'].includes(method)) {
       if (!staticAssets()) { json(res, 503, { error: { code: 'STUDIO_ASSETS_UNAVAILABLE' } }); return true }
       if (pathname === STUDIO_PREFIX) {
         res.writeHead(302, { ...securityHeaders, location: `studio/${url.search}` })
@@ -186,8 +203,7 @@ export function createPluginStudio({
         return json(res, 200, health())
       }
       if (routePath === '/api/info' && method === 'GET') return json(res, 200, {
-        product: 'our-free-model', version,
-        forward: { running: Boolean(getForward()), port: getForward()?.port ?? 0 },
+        product: 'our-free-model', ...health(),
       })
       if (routePath === '/api/eac/status' && method === 'GET') {
         if (typeof eacAuth?.status !== 'function') return json(res, 503, { error: { code: 'EAC_UNAVAILABLE' } })
