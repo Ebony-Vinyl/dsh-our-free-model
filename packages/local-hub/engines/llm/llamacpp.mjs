@@ -1,3 +1,4 @@
+import { discardResponseBody } from '../../../../src/response-body.js'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, readdir, lstat, readFile, rename, chmod } from 'node:fs/promises'
 import { join, dirname, relative, isAbsolute, sep } from 'node:path'
@@ -254,12 +255,12 @@ export function createLlamaCppEngine(ctx, { resolveAsset = resolveOfficialAsset,
     ...(active.source === 'market' ? { source: 'market', trusted: false, userApproved: true, warnings: structuredClone(active.warnings) } : {}), evidence: { level: 'TESTED' } }] : [] }
   async function metrics() {
     const res = await request('/metrics')
-    if (!res.ok) { await res.body?.cancel().catch(() => {}); throw problem('LH_NOT_READY') }
+    if (!res.ok) { discardResponseBody(res); throw problem('LH_NOT_READY') }
     return { samples: parsePrometheus(await res.text()), loadMs }
   }
   async function slots() {
     const res = await request('/slots')
-    if (!res.ok) { await res.body?.cancel().catch(() => {}); throw problem('LH_NOT_READY') }
+    if (!res.ok) { discardResponseBody(res); throw problem('LH_NOT_READY') }
     const raw = await res.json(); if (!Array.isArray(raw)) throw problem('LH_OPERATION_FAILED')
     return raw.slice(0, 32).map(s => ({ id: Number.isSafeInteger(s.id) ? s.id : null, processing: s.is_processing === true, context: Number.isSafeInteger(s.n_ctx) ? s.n_ctx : null }))
   }

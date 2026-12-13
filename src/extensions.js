@@ -39,6 +39,7 @@
  * @module src/extensions.js
  */
 
+import { discardResponseBody } from './response-body.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -946,16 +947,10 @@ export function createExtensionRuntime({
 
   // ── install / uninstall ──────────────────────────────────────────────────
 
-  async function discardBody(response) {
-    try {
-      if (response?.body && !response.body.locked) await response.body.cancel?.()
-    } catch { /* body already consumed, locked, or closed */ }
-  }
-
   async function fetchSignedFile(file) {
     const response = await fetch(file.url, { redirect: 'error', signal: AbortSignal.timeout(20_000) })
     if (!response.ok) {
-      await discardBody(response)
+      discardResponseBody(response)
       throw new Error(`${file.path} answered HTTP ${response.status}`)
     }
     const raw = Buffer.from(await response.arrayBuffer())
@@ -1449,7 +1444,8 @@ export function createExtensionRuntime({
         if (view.plugins.length === 0) throw new Error('the registry carries no readable entries')
         return { source, payload, signature, view }
       } finally {
-        await Promise.all([discardBody(registryResponse), discardBody(signatureResponse)])
+        discardResponseBody(registryResponse)
+        discardResponseBody(signatureResponse)
       }
     }
     const settled = await Promise.allSettled(marketRegistrySources().map(source => attempt(source).then(
@@ -1530,7 +1526,7 @@ export function createExtensionRuntime({
     try {
       const response = await fetch(cover.url, { redirect: 'error', signal: AbortSignal.timeout(15_000) })
       if (!response.ok) {
-        await discardBody(response)
+        discardResponseBody(response)
         return null
       }
       const bytes = Buffer.from(await response.arrayBuffer())

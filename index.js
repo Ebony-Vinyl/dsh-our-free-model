@@ -23,6 +23,7 @@
  * @module index.js
  */
 
+import { discardResponseBody } from './src/response-body.js'
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -332,7 +333,7 @@ export function apply(ctx, config) {
     try {
       const response = await directFetch(`${gatewayRoot}/pool`, { headers: { accept: 'application/json' }, signal: controller.signal })
       if (!response.ok) {
-        try { if (response?.body && !response.body.locked) await response.body.cancel?.() } catch {}
+        discardResponseBody(response)
         throw poolError('gateway-status')
       }
       const data = await response.json()
@@ -448,7 +449,7 @@ export function apply(ctx, config) {
             headers: { accept: 'application/json', 'x-ofm-user': local.token },
             signal: AbortSignal.timeout(8000),
           })
-          try { if (response?.body && !response.body.locked) await response.body.cancel?.() } catch {}
+          discardResponseBody(response)
         } catch { /* local removal below is what the user asked for */ }
       }
       const cleared = clearEacUser()

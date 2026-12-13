@@ -19,6 +19,7 @@
  * @module src/kilo.js
  */
 
+import { discardResponseBody } from './response-body.js'
 import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, sniffBody, transportCause } from './http.js'
 import { egressFetch } from './egress.js'
 
@@ -76,7 +77,7 @@ export async function fetchKiloListing({ signal, timeoutMs = LISTING_TIMEOUT_MS 
       signal: controller.signal,
     })
     if (response.status === 304 && listingCache !== null) {
-      try { if (response?.body && !response.body.locked) await response.body.cancel?.() } catch {}
+      discardResponseBody(response)
       return listingCache
     }
     const text = await response.text()

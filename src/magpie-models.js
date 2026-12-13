@@ -1,3 +1,4 @@
+import { discardResponseBody } from './response-body.js'
 import { createSubscriptionRuntime } from './subscription-completion.js'
 import { loopbackFetch } from './loopback-fetch.js'
 import { deniedModel } from './magpie-policy.js'
@@ -98,7 +99,7 @@ export function createMagpieModels({ engine, stats, logger, onChanged = () => {}
           signal: AbortSignal.timeout(15000), redirect: 'error',
         })
         if (!response.ok) {
-          try { if (response?.body && !response.body.locked) await response.body.cancel?.() } catch { /* already closed */ }
+          discardResponseBody(response)
           throw new Error('Model catalog unavailable')
         }
         const payload = await response.json()

@@ -336,7 +336,29 @@ await check('standalone/eac: logout cancels unconsumed gateway logout response b
   }
 })
 
-await check('real-undici: repeated large non-2xx responses with connection close do not crash Node 24 undici', async () => {
+await check('cleanup preserves a reader, completed data and the original failure', async () => {
+  const { discardResponseBody } = await import('../src/response-body.js')
+  const active = new Response('still streaming')
+  const reader = active.body.getReader()
+  discardResponseBody(active)
+  assert.equal(new TextDecoder().decode((await reader.read()).value), 'still streaming')
+  assert.equal((await reader.read()).done, true)
+  reader.releaseLock()
+  let cancelled = 0
+  active.body.cancel = () => { cancelled++ }
+  discardResponseBody(active)
+  assert.equal(cancelled, 0)
+  for (const cancel of [
+    () => { throw new Error('already closed') },
+    () => Promise.reject(new Error('already closed')),
+    () => new Promise(() => {}),
+  ]) {
+    const result = await readPerf({ root: 'https://example.invalid', fetch: async () => ({ ok: false, body: { cancel } }) })
+    assert.deepEqual(result, { models: {} })
+  }
+})
+
+await check('real-undici: repeated large non-2xx responses with connection close consume or cancel every body', async () => {
   const bigBody = Buffer.from('E'.repeat(128 * 1024), 'utf8')
   const server = http.createServer((req, res) => {
     res.writeHead(403, {
@@ -349,21 +371,25 @@ await check('real-undici: repeated large non-2xx responses with connection close
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
   const baseUrl = `http://127.0.0.1:${port}`
-  const uncaught = []
-  const onUncaught = err => uncaught.push(err)
-  process.on('uncaughtException', onUncaught)
+  const nativeFetch = globalThis.fetch
+  const replies = []
   try {
-    for (let i = 0; i < 6; i += 1) {
-      await assert.rejects(() => fetchFeed([`${baseUrl}/feed-${i}.json`], { timeoutMs: 2000 }))
-      assert.equal(await readSeries({ root: baseUrl, modelId: 'demo', fetch: globalThis.fetch, timeoutMs: 2000 }), null)
-      assert.deepEqual(await readPerf({ root: baseUrl, fetch: globalThis.fetch, timeoutMs: 2000 }), { models: {} })
-      const probe = await probeHeadroom(baseUrl, { timeoutMs: 2000 })
-      assert.equal(probe.ok, false)
-    }
-    await new Promise(resolve => setTimeout(resolve, 150))
-    assert.equal(uncaught.length, 0, `unexpected uncaught exceptions: ${uncaught.map(e => e?.message ?? e).join('; ')}`)
+    await withGlobalFetch(async (...args) => {
+      const reply = await nativeFetch(...args)
+      replies.push(reply)
+      return reply
+    }, async () => {
+      for (let i = 0; i < 6; i += 1) {
+        await assert.rejects(() => fetchFeed([`${baseUrl}/feed-${i}.json`], { timeoutMs: 2000 }))
+        assert.equal(await readSeries({ root: baseUrl, modelId: 'demo', fetch: globalThis.fetch, timeoutMs: 2000 }), null)
+        assert.deepEqual(await readPerf({ root: baseUrl, fetch: globalThis.fetch, timeoutMs: 2000 }), { models: {} })
+        const probe = await probeHeadroom(baseUrl, { timeoutMs: 2000 })
+        assert.equal(probe.ok, false)
+      }
+    })
+    assert.equal(replies.length, 24)
+    assert.equal(replies.filter(reply => !reply.bodyUsed).length, 0, 'unreleased native responses')
   } finally {
-    process.off('uncaughtException', onUncaught)
     await new Promise(resolve => server.close(resolve))
   }
 })

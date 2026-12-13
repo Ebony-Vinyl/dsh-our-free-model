@@ -16,6 +16,7 @@
  * Text-test validation adapted from upstream PR #491; timing, cancellation and
  * persistence complete issue #462.
  */
+import { discardResponseBody } from './response-body.js'
 import { CODE, UpstreamError } from './http.js'
 import { decodeWindow } from './store.js'
 import { windowTokens } from './stream.js'
@@ -302,12 +303,6 @@ export function seriesFrom(entry) {
   return rows.map(pointOf).filter(point => point !== null)
 }
 
-async function discardBody(response) {
-  try {
-    if (response?.body && !response.body.locked) await response.body.cancel?.()
-  } catch {}
-}
-
 /**
  * Read one model's full trend series (`GET /api/perf-metrics?model=…`).
  *
@@ -329,7 +324,7 @@ export async function readSeries({ root, modelId, fetch, signal, timeoutMs = MET
   try {
     const response = await fetch(url, { signal: controller.signal, headers: { accept: 'application/json' } })
     if (!response.ok) {
-      await discardBody(response)
+      discardResponseBody(response)
       return null
     }
     const text = await response.text()
@@ -378,7 +373,7 @@ export async function readPerf({ root, fetch, signal, timeoutMs = METRICS_TIMEOU
   try {
     const response = await fetch(url, { signal: controller.signal, headers: { accept: 'application/json' } })
     if (!response.ok) {
-      await discardBody(response)
+      discardResponseBody(response)
       return { models: {} }
     }
     const text = await response.text()

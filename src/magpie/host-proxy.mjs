@@ -1,3 +1,4 @@
+import { discardResponseBody } from '../response-body.js'
 import { inspect } from 'node:util'
 
 const METHODS = Object.freeze(['workbench.summary', 'workbench.models.list', 'workbench.usage.read'])
@@ -134,9 +135,9 @@ export function createWorkbenchProxy(options = {}) {
     signal?.addEventListener('abort', abort, { once: true }); const timer = setTimeout(() => controller.abort(), timeoutMs); timer.unref()
     const operation = { controller, promise: null }; pending.add(operation)
     operation.promise = (async () => {
-      if (signal?.aborted) fail('MAGPIE_PROXY_CANCELLED')
       let response
       try {
+        if (signal?.aborted) fail('MAGPIE_PROXY_CANCELLED')
         response = await fetch(origin + target, { method: 'GET', headers: jsonHeaders(connection, target, originPort), redirect: 'manual', signal: controller.signal })
         return await readJson(response, maxResponseBytes, controller.signal)
       } catch (error) {
@@ -146,9 +147,7 @@ export function createWorkbenchProxy(options = {}) {
       } finally {
         clearTimeout(timer)
         signal?.removeEventListener('abort', abort)
-        if (response?.body && !response.body.locked) {
-          try { await response.body.cancel?.() } catch {}
-        }
+        discardResponseBody(response)
         pending.delete(operation)
       }
     })()

@@ -25,6 +25,7 @@
  * @module src/feed.js
  */
 
+import { discardResponseBody } from './response-body.js'
 import fs from 'node:fs'
 import https from 'node:https'
 import net from 'node:net'
@@ -195,7 +196,7 @@ export async function fetchFeed(sources, { timeoutMs = 15000, fetchImpl = fetch 
         signal: AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined,
       })
       if (!response.ok) {
-        try { if (response?.body && !response.body.locked) await response.body.cancel?.() } catch { /* already closed */ }
+        discardResponseBody(response)
         failures.push(`${source} -> HTTP ${response.status}`)
         continue
       }

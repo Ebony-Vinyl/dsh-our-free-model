@@ -88,6 +88,7 @@
     "src/probe.js",
     "src/recovery.js",
     "src/reload.js",
+    "src/response-body.js",
     "src/semver.js",
     "src/registry-locators.js",
     "src/store.js",

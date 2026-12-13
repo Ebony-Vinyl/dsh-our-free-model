@@ -17,6 +17,7 @@
  * @module src/picks.js
  */
 
+import { discardResponseBody } from './response-body.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { restrictPermissions } from './open-external.js'
@@ -146,7 +147,7 @@ export function createPickStats({ repos = PICK_REPOS, fetchImpl = fetch, cacheFi
         signal: AbortSignal.timeout ? AbortSignal.timeout(REQUEST_TIMEOUT_MS) : undefined,
       })
       if (!response.ok) {
-        try { if (response?.body && !response.body.locked) await response.body.cancel?.() } catch { /* already closed */ }
+        discardResponseBody(response)
         throw new Error(`HTTP ${response.status}`)
       }
       const parsed = parseRepo(row.id, row.repo, await response.json())

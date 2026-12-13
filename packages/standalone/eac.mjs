@@ -1,3 +1,4 @@
+import { discardResponseBody } from '../../src/response-body.js'
 import path from 'node:path'
 import { openSeal } from '../../src/vault.js'
 import { readEacUser, writeEacUser, clearEacUser, EAC_USER_FILE } from '../../src/eac-user.js'
@@ -102,7 +103,7 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       if (user && lane?.mode === 'worker') {
         try {
           const response = await hop(`${eacGatewayRoot(lane)}/auth/logout`, { method: 'POST', headers: { 'x-ofm-user': user.token } }, 8000)
-          try { if (response?.body && !response.body.locked) await response.body.cancel?.() } catch {}
+          discardResponseBody(response)
         } catch {}
       }
       return { ok: true }

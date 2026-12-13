@@ -25,6 +25,7 @@
  * @module src/updater.js
  */
 
+import { discardResponseBody } from './response-body.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -268,19 +269,13 @@ export function parseUploadPackRefs(body) {
   return refs
 }
 
-async function discardBody(response) {
-  try {
-    if (response?.body && !response.body.locked) await response.body.cancel?.()
-  } catch { /* body already consumed, locked, or closed */ }
-}
-
 async function resolveViaApi(ref, fetchImpl, signal) {
   const response = await fetchImpl(`https://api.github.com/repos/${REPO}/commits/${encodeURIComponent(ref)}`, {
     redirect: 'error', signal,
     headers: { accept: 'application/vnd.github.sha', 'user-agent': 'our-free-model-updater' },
   })
   if (!response.ok) {
-    await discardBody(response)
+    discardResponseBody(response)
     const remaining = response.headers?.get('x-ratelimit-remaining')
     const limited = response.status === 429 || (response.status === 403 && remaining === '0')
     const diagnostics = ['x-ratelimit-remaining', 'x-ratelimit-reset', 'retry-after'].flatMap(name => {
@@ -302,7 +297,7 @@ async function resolveViaRefAdvertisement(ref, fetchImpl, signal) {
     headers: { accept: 'application/x-git-upload-pack-advertisement', 'user-agent': 'our-free-model-updater' },
   })
   if (!response.ok) {
-    await discardBody(response)
+    discardResponseBody(response)
     throw new Error(`HTTP ${response.status}`)
   }
   const body = Buffer.from(await response.arrayBuffer())
@@ -320,7 +315,7 @@ async function resolveViaCommitFeed(ref, fetchImpl, signal) {
     headers: { accept: 'application/atom+xml', 'user-agent': 'our-free-model-updater' },
   })
   if (!response.ok) {
-    await discardBody(response)
+    discardResponseBody(response)
     throw new Error(`HTTP ${response.status}`)
   }
   const body = await response.text()
@@ -413,7 +408,7 @@ export async function downloadManifest(sources, { timeoutMs = 15000, fetchImpl =
         signal,
       })
       if (!response.ok) {
-        await discardBody(response)
+        discardResponseBody(response)
         failures.push(`${source} -> HTTP ${response.status}`)
         continue
       }
@@ -544,7 +539,7 @@ export async function stageRelease({ manifest, manifestUrl, stageDir, fetchImpl 
             try {
               const response = await fetchImpl(bustCdnCache(sources[mirror]), { redirect: 'error', signal })
               if (!response.ok) {
-                await discardBody(response)
+                discardResponseBody(response)
                 throw new Error(`HTTP ${response.status}`)
               }
               body = Buffer.from(await response.arrayBuffer())
