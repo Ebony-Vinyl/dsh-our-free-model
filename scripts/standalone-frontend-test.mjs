@@ -19,6 +19,13 @@ assert.ok(assets.includes('app.js') && assets.includes('app.css'))
 assert.ok(assets.every(name => /^[\w-]+\.(js|css)$/.test(name)))
 for (const name of assets) assert.ok(fs.statSync(new URL(name, web)).size > 0)
 const html = fs.readFileSync(new URL('index.html', web), 'utf8')
+const studioHtml = fs.readFileSync(new URL('studio.html', web), 'utf8')
+assert.match(studioHtml, /studio-app\.js/, '插件 Studio 页面需要独立入口')
+assert.match(studioHtml, /studio-root/, '插件 Studio 页面需要独立挂载点')
+for (const [, name] of studioHtml.matchAll(/(?:src|href)="\.\/assets\/([^"]+)"/g)) {
+  assert.ok(assets.includes(name), `Studio 页面资源未登记：${name}`)
+}
+assert.ok(assets.includes('studio-app.js'), '共享资源清单需要包含 Studio 入口')
 const themeSource = fs.readFileSync(new URL('../packages/standalone/frontend/theme.mjs', import.meta.url), 'utf8')
 for (const [saved, prefersDark, expected, storageUnavailable] of [
   ['dark', false, 'dark'],
