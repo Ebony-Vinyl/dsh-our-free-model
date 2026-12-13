@@ -163,6 +163,8 @@ npm run start:standalone
 
 默认数据目录 `~/.our-free-model`，端口 18900，拥有自己的 API Key，不读取插件数据。启动后打开终端打印的一次性管理链接即可使用，详见[独立服务说明](packages/standalone/README.md)。
 
+Windows x64 桌面端通过「检查更新」获取正式安装包。下载过程中有持续进度时不再受 30 秒总时限影响；检查失败请先重试，详见[公告与升级](docs/features.md#公告与升级)。
+
 ### 安装遇到问题
 
 `PROFILE_UPGRADE_REQUIRED`、`ERR_PNPM_VIRTUAL_STORE_DIR_MAX_LENGTH_DIFF`、`git ls-remote` 失败、profile 被 Electron 独占，这四种报错的原因与处理方式见[安装说明](docs/install.md)。
