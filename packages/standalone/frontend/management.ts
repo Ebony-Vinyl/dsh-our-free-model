@@ -6,12 +6,14 @@ import { Resource, useResource } from './runtime/resource'
 import { deduplicate } from './runtime/requests'
 
 const MANAGEMENT_API = '/api/management'
-const STUDIO_API = '/api/our-free-model/studio/api'
-
 export function managementBase() {
-  return typeof window !== 'undefined' && window.location.pathname.startsWith('/api/our-free-model/studio/')
-    ? STUDIO_API
-    : MANAGEMENT_API
+  if (typeof window === 'undefined') return MANAGEMENT_API
+  // Keep the host's reverse-proxy prefix when the plugin is mounted under a subdirectory.
+  const path = window.location.pathname
+  if (path === '/studio/' || path.endsWith('/api/our-free-model/studio/')) {
+    return new URL('api', window.location.href).pathname.replace(/^\/+/, '/')
+  }
+  return MANAGEMENT_API
 }
 
 export function managementUrl(path: string) {

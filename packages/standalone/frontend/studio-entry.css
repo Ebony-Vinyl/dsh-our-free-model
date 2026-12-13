@@ -1,13 +1,4 @@
-@import "./app.css";
-@import "./workbench.css";
-@import "./workspace.css";
-@import "./native.css";
-@import "./local-hub/studio.css";
-@import "./local-hub/capability.css";
-@import "./local-hub/market/market.css";
-
-html, body, #studio-root { min-width: 0; min-height: 100%; }
-body { margin: 0; background: var(--bg-0); color: var(--fg-0); }
+#studio-root { min-width: 0; min-height: 100%; }
 .studio-portal { min-height: 100vh; padding: clamp(12px, 2vw, 26px); }
 .studio-portal-header { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 0 auto 20px; max-width: 1440px; }
 .studio-portal-brand { min-width: 0; }
@@ -22,7 +13,6 @@ body { margin: 0; background: var(--bg-0); color: var(--fg-0); }
 .studio-portal-main { max-width: 1440px; margin: 0 auto; min-width: 0; }
 .studio-portal-main > .native-page, .studio-portal-main > .lib-page { animation: studio-enter .2s ease both; }
 .studio-portal-error { margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--err-line); border-radius: var(--r-md); color: var(--err); background: var(--err-soft); overflow-wrap: anywhere; }
-.studio-portal :is(button, a, input, select, textarea):focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
 .studio-portal-skip { position: absolute; left: 12px; top: 8px; z-index: 20; transform: translateY(-160%); padding: 8px 12px; border-radius: var(--r-sm); background: var(--bg-1); color: var(--fg-0); }
 .studio-portal-skip:focus { transform: translateY(0); }
 @keyframes studio-enter { from { opacity: .45; transform: translateY(4px); } to { opacity: 1; transform: none; } }
@@ -33,18 +23,18 @@ body { margin: 0; background: var(--bg-0); color: var(--fg-0); }
   .studio-portal-nav { flex: 1 1 auto; }
   .studio-portal-nav button { flex: 1; padding-inline: 8px; }
   .studio-portal-nav button svg { display: none; }
-  .lh-navigation { gap: 3px; }
-  .lh-navigation button { min-height: 40px; padding: 8px; }
-  .lh-navigation button span { overflow-wrap: anywhere; }
-  .native-account-layout, .native-page .native-grid { grid-template-columns: minmax(0, 1fr); }
+  .studio-portal .lh-navigation { gap: 3px; }
+  .studio-portal .lh-navigation button { min-height: 40px; padding: 8px; }
+  .studio-portal .lh-navigation button span { overflow-wrap: anywhere; }
+  .studio-portal :is(.native-account-layout, .native-page .native-grid) { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 420px) {
   .studio-portal-controls { gap: 5px; }
   .studio-portal-nav { width: 100%; }
   .studio-portal-tool { min-height: 38px; flex: 1; }
-  .lh-heading { align-items: flex-start; flex-direction: column; }
-  .lh-card { padding: 15px; }
-  .native-account-row, .native-model-row { align-items: flex-start; flex-direction: column; }
+  .studio-portal .lh-heading { align-items: flex-start; flex-direction: column; }
+  .studio-portal .lh-card { padding: 15px; }
+  .studio-portal :is(.native-account-row, .native-model-row) { align-items: flex-start; flex-direction: column; }
 }
 @media (prefers-reduced-motion: reduce) {
   .studio-portal-main > *, .studio-portal-nav button, .studio-portal-tool { animation: none !important; transition-duration: .01ms !important; }
