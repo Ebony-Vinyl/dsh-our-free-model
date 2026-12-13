@@ -34,12 +34,14 @@ test('plugin Studio reuses owner routes, native dispatch, workbench library, voi
   const settings = { get: () => ({ enabled: true }) }
   const peer = { principal: { kind: 'owner' }, signal: new AbortController().signal }
   const guest = { ...peer, principal: { kind: 'guest' } }
-  const nativeCandidate = { status: () => ({ packages: [] }), dispatch: async input => ({ method: input.method }) }
+  let publishNative
+  const nativeCandidate = new Promise(resolve => { publishNative = resolve })
   let studio
   const handler = createApiRoutes({ studio: () => studio })
   const server = http.createServer(async (req, res) => {
     if (await studio.handleAgentRequest(req, res)) return
-    await handler(req, res, req.headers['x-test-owner'] ? peer : guest)
+    const principal = req.headers['x-test-owner'] ? peer : req.headers['x-test-guest'] ? guest : undefined
+    await handler(req, res, principal)
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -62,8 +64,12 @@ test('plugin Studio reuses owner routes, native dispatch, workbench library, voi
     })
     const hub = await studio.ready
     for (const route of ['/', '/assets/studio.js', '/api/library', '/api/local-hub/status', '/api/native/status']) {
-      assert.equal((await fetch(base + route)).status, 403)
+      assert.equal((await fetch(base + route)).status, 401)
+      assert.equal((await fetch(base + route, { headers: { 'x-test-guest': 'yes' } })).status, 403)
     }
+    assert.equal((await api('/health')).capabilities.native, false)
+    publishNative({ status: () => ({ packages: [] }), dispatch: async input => ({ method: input.method }) })
+    assert.equal((await api('/info')).capabilities.native, true)
     const page = await request('/?page=agents')
     assert.equal(page.status, 200)
     assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'self'/)
