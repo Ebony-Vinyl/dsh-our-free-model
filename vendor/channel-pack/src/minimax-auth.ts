@@ -34,6 +34,7 @@ import {
   type MinimaxModelEntry,
 } from './minimax.js'
 import {
+  MinimaxRefreshResponseError,
   pollMinimaxDeviceToken,
   refreshMinimaxCredential,
   startMinimaxDeviceAuthorization,
@@ -41,7 +42,7 @@ import {
 } from './minimax-oauth.js'
 
 /**
- * 过期信息提取器（供共享实现 `refreshAccountWithReconcile` 用）。
+ * 过期信息提取器（供共享实现 `syncAccountExpiry` 用）。
  *
  * ⚠️ `identityOf` 的语义是「**凭据内容**」（这里是 access_token）而**不是** ref 名
  * —— 传 ref 名会恒匹配失败且**静默无报错**（`src/expiry-sync.ts:67` 记录的坑）。
@@ -204,7 +205,7 @@ export class MinimaxAuth extends Service {
     }
     const state = this.refreshStateFor(options.refName)
     await state.queue.run(async () => {
-      await this.ctx.credentials.set(credentialRef(options.refName), JSON.stringify(payload))
+      await this.saveCredential(options.refName, payload)
       state.generation++
       this.lastRefreshError = undefined
     })
@@ -262,9 +263,21 @@ export class MinimaxAuth extends Service {
     }
   }
 
-  private async readCredential(refName: string): Promise<MinimaxCredential | undefined> {
-    const resolved = await this.ctx.credentials.resolve(credentialRef(refName))
-    return resolved === undefined ? undefined : parseMinimaxCredential(resolved.value)
+  private async resolveStored(refName: string) {
+    try {
+      return await this.ctx.credentials.resolve(credentialRef(refName))
+    } catch {
+      throw new Error('MiniMax 凭据读取失败')
+    }
+  }
+
+  private async saveCredential(refName: string, credential: MinimaxCredential): Promise<void> {
+    try {
+      await this.ctx.credentials.set(credentialRef(refName), JSON.stringify(credential))
+    } catch {
+      // 未确认写入时不推进代次，也不把存储后端的错误原文传给日志或 RPC。
+      throw new Error('MiniMax 凭据保存失败')
+    }
   }
 
   /** 复用依据是实际未过期；提前 1h 续期的窗口不等于凭据已经失效。 */
@@ -289,7 +302,10 @@ export class MinimaxAuth extends Service {
     const generation = options.generation ?? state.generation
     await state.queue.run(async () => {
       try {
-        const resolved = await this.ctx.credentials.resolve(credentialRef(refName))
+        // 等锁时上一轮可能已标记终态。按锁内现值对账，避免每次定时检查都写盘。
+        const current = options.accountId ? options.pool?.findAccount(options.accountId) : undefined
+        if (options.batch && (!current?.refreshable || current.credentialRef !== refName)) return
+        const resolved = await this.resolveStored(refName)
         const credential = resolved === undefined ? undefined : parseMinimaxCredential(resolved.value)
         if (credential === undefined) {
           if (options.batch) {
@@ -308,7 +324,6 @@ export class MinimaxAuth extends Service {
         const next = reuse || (!options.force && !shouldRefreshNow(minimaxCredentialExpiresAtMs(credential)))
           ? credential
           : await this.refreshAndPersist(refName, credential)
-        // 不传入锁外取得的 entry：它可能在等待时已被另一个操作改写。
         await syncAccountExpiry({
           pool: options.pool,
           provider: this.product.id,
@@ -316,29 +331,25 @@ export class MinimaxAuth extends Service {
           accountId: options.accountId,
           credential: next,
           accessors: MINIMAX_EXPIRY_ACCESSORS,
-          warn: (message) => this.ctx.logger?.warn?.(message),
+          current,
+          warn: () => this.ctx.logger?.warn?.('[minimax] 凭据已确认，回写账号池有效期失败'),
         })
         if (next !== credential) state.generation++
         if (next !== credential && !options.batch && options.pool !== undefined) {
           this.ctx.logger?.info?.(`[${this.product.id}] 账号 ${options.accountId ?? ''} 已续期`)
         }
       } catch (error) {
-        if (!options.batch) throw error
-        if (error instanceof MinimaxRefreshTokenExpiredError) {
+        if (error instanceof MinimaxRefreshTokenExpiredError && options.pool && options.accountId) {
           try {
-            await options.pool?.updateAccount(options.accountId ?? '', { refreshable: false })
+            await options.pool.updateAccount(options.accountId, { refreshable: false })
+            this.ctx.logger?.warn?.(`[minimax] 账号 ${options.accountId} 已标记为不可续期，请重新登录`)
           } catch {
-            // 忽略 updateAccount 本身的错误；仍记录终态原因。
+            this.ctx.logger?.warn?.(`[minimax] 账号 ${options.accountId} 不可续期，状态保存失败`)
           }
-          this.ctx.logger?.warn?.(
-            `[minimax] 账号 ${options.accountId} 的 refresh_token 已失效，已标记为不可续期（需重新登录）`,
-          )
-        } else {
-          this.ctx.logger?.warn?.(
-            `[minimax] 账号 ${options.accountId} 续期失败：`
-            + `${error instanceof Error ? error.message : String(error)}`,
-          )
+        } else if (options.batch) {
+          this.ctx.logger?.warn?.(`[minimax] 账号 ${options.accountId} 续期失败，稍后重试`)
         }
+        if (!options.batch) throw error
       }
     })
   }
@@ -359,7 +370,8 @@ export class MinimaxAuth extends Service {
       } catch (error) {
         result = { error }
       }
-      const latest = await this.readCredential(refName)
+      const resolved = await this.resolveStored(refName)
+      const latest = resolved === undefined ? undefined : parseMinimaxCredential(resolved.value)
       if (JSON.stringify(latest) !== JSON.stringify(attempted)) {
         if (latest !== undefined && this.canReuseCredential(latest)) return latest
         if (latest === undefined || !isMinimaxRefreshable(latest)) {
@@ -372,7 +384,7 @@ export class MinimaxAuth extends Service {
         throw new Error('续期期间凭据持续变更，请稍后重试')
       }
       if ('error' in result) throw result.error
-      await this.ctx.credentials.set(credentialRef(refName), JSON.stringify(result.credential))
+      await this.saveCredential(refName, result.credential)
       return result.credential
     }
     throw new Error('续期期间凭据持续变更，请稍后重试')
@@ -390,11 +402,11 @@ export class MinimaxAuth extends Service {
         this.product,
       )
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      if (/invalid_grant|expired|revoked/i.test(message)) {
-        throw new MinimaxRefreshTokenExpiredError('refresh_token 已失效，请重新登录')
+      if (error instanceof MinimaxRefreshResponseError) {
+        if (error.terminal) throw new MinimaxRefreshTokenExpiredError('refresh_token 已失效，请重新登录')
+        throw error
       }
-      throw error
+      throw new Error('MiniMax 续期请求或响应异常，请稍后重试')
     }
   }
 

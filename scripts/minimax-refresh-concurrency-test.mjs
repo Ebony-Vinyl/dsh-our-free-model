@@ -87,6 +87,7 @@ function fixture(initial = credential('old')) {
   }]
   const f = { values, writes, calls, updates, rows, warnings }
   const pool = {
+    findAccount: id => rows.find(row => row.id === id),
     listAccounts: async provider => rows.filter(row => row.provider === provider).map(row => ({ ...row })),
     findAccountIdByCredential: async (provider, token) => rows.find(row => {
       const value = values.get(row.credentialRef)
@@ -364,6 +365,78 @@ await test('repeated external expired rotations have a bounded retry and preserv
   assert.equal(f.writes.length, 0)
   assert.equal(f.current().access_token, 'mmoat_fixture_external_expired_2')
   assert.equal(f.rows[0].refreshable, true)
+})
+
+for (const [name, response] of [
+  ['transport', () => { throw new Error('certificate expired') }],
+  ['server failure', () => new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 503 })],
+  ['other OAuth error', () => new Response(JSON.stringify({ error: 'client_secret_expired' }), { status: 400 })],
+]) {
+  await test(`${name} does not disable future renewals`, async () => {
+    const f = fixture()
+    f.respond = response
+    await f.auth.refreshAll(f.pool)
+    assert.equal(f.rows[0].refreshable, true)
+    assert.equal(f.writes.length, 0)
+    f.respond = () => grant('after_failure')
+    await f.auth.refreshAll(f.pool)
+    assert.equal(f.calls.length, 2)
+    assert.equal(f.current().access_token, 'mmoat_fixture_after_failure')
+  })
+}
+
+await test('an explicit revocation stops manual and already queued scheduled renewals', async () => {
+  const f = fixture()
+  f.respond = () => new Response(JSON.stringify({ error: 'refresh_token_revoked' }), { status: 401 })
+  const manual = observe(f.auth.refreshAccountCredential('fixture', f.pool, 'account'))
+  const scheduled = f.auth.refreshAll(f.pool)
+  assert.equal((await manual).error?.name, 'RefreshTokenExpiredError')
+  await scheduled
+  await f.auth.refreshAll(f.pool)
+  assert.equal(f.rows[0].refreshable, false)
+  assert.equal(f.calls.length, 1)
+})
+
+await test('untrusted upstream text never reaches a refresh error or warning', async () => {
+  const f = fixture()
+  const marker = 'synthetic-private-value'
+  f.respond = () => new Response(JSON.stringify({ error: marker }), { status: 400 })
+  await f.auth.refreshAll(f.pool)
+  const manual = await observe(f.auth.refreshAccountCredential('fixture'))
+  assert.equal(manual.ok, false)
+  assert.ok(f.warnings.length > 0)
+  assert.ok(![...f.warnings, manual.error.message].some(message => message.includes(marker)))
+})
+
+await test('a failed credential write preserves the previous value and unlocks the ref', async () => {
+  const f = fixture()
+  const previous = f.values.get('fixture')
+  f.beforeSet = async () => { throw new Error('synthetic-storage-details') }
+  await f.auth.refreshAll(f.pool)
+  const manual = await observe(f.auth.refreshAccountCredential('fixture'))
+  assert.equal(manual.ok, false)
+  assert.equal(f.values.get('fixture'), previous)
+  assert.equal(f.updates.length, 0)
+  assert.ok(![...f.warnings, manual.error.message].some(message => message.includes('synthetic-storage-details')))
+  f.beforeSet = undefined
+  await f.auth.refreshAll(f.pool)
+  assert.equal(f.writes.length, 1)
+  assert.equal(f.rows[0].expiresAt, NOW + 3_600_000)
+})
+
+await test('a pool failure does not roll back a committed rotation, and an unchanged batch skips disk', async () => {
+  const f = fixture()
+  f.beforeUpdate = async () => { throw new Error('synthetic-pool-details') }
+  f.respond = () => grant('committed', 10800)
+  await f.auth.refreshAll(f.pool)
+  assert.equal(f.current().access_token, 'mmoat_fixture_committed')
+  assert.ok(f.warnings.length > 0 && !f.warnings.join('').includes('synthetic-pool-details'))
+  f.beforeUpdate = undefined
+  await f.auth.refreshAll(f.pool)
+  assert.equal(f.rows[0].expiresAt, NOW + 10_800_000)
+  await f.auth.refreshAll(f.pool)
+  assert.equal(f.updates.length, 2)
+  assert.equal(f.calls.length, 1)
 })
 
 console.log(`MiniMax refresh concurrency: ${passed} passed, ${failed} failed`)
