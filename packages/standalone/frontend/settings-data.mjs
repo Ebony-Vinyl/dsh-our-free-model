@@ -14,6 +14,10 @@ export function settingsDraft(settings) {
     // trade the desktop page makes for a credential-shaped field.
     laneExits: '',
     laneMaxTries: String(settings.freeLane?.maxTries ?? 3),
+    egressEnabled: settings.egress?.enabled === true,
+    egressMode: /** @type {'client' | 'subscription'} */ (settings.egress?.mode === 'subscription' && settings.egress.hasUrl ? 'subscription' : 'client'),
+    egressUrl: '',
+    egressClearUrl: false,
   }
 }
 
@@ -60,6 +64,12 @@ export function validateSettingsDraft(draft) {
       streamRecovery: draft.streamRecovery, standaloneProbe: draft.standaloneProbe,
       defaultMaxTokens: Number(draft.defaultMaxTokens), probeIntervalMinutes: Number(draft.probeIntervalMinutes),
       freeLane,
+      egress: {
+        enabled: draft.egressEnabled === true,
+        mode: draft.egressMode,
+        ...(String(draft.egressUrl ?? '').trim() ? { url: String(draft.egressUrl).trim() } : {}),
+        ...(draft.egressClearUrl === true ? { clearUrl: true } : {}),
+      },
     },
   }
 }

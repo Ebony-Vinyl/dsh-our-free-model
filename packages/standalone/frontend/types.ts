@@ -57,6 +57,16 @@ export interface ServiceSettings {
    * On a write, `proxies` is optional: omitting it keeps the stored list.
    */
   freeLane?: { proxies?: string[]; maxTries: number }
+  egress?: {
+    enabled: boolean
+    mode: 'client' | 'subscription'
+    hasUrl?: boolean
+    urlLabel?: string
+    active?: boolean
+    /** Only supplied when replacing or clearing the stored address. */
+    url?: string
+    clearUrl?: boolean
+  }
 }
 
 export interface PluginPermissions { network: string[]; secrets: string[]; storage: boolean }

@@ -16,7 +16,8 @@ import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from
 import { createEmbeddingsForward } from './embeddings-forward.mjs'
 import { setNvidiaAccessReader } from '../../src/aggregate.js'
 import { isLoopbackHost } from '../../src/trust.js'
-import { setFreeLaneProxies, setFreeLaneMaxTries } from '../../src/egress.js'
+import { setFreeLaneProxies, setFreeLaneMaxTries, startEgressRelay, egressOutlet } from '../../src/egress.js'
+import { setEacSettingsReader } from '../../src/eac.js'
 import { createManagement } from './management.mjs'
 import { createStandaloneEac } from './eac.mjs'
 import { createChannelRuntime } from './channels/runtime.mjs'
@@ -209,6 +210,10 @@ export async function startStandalone({
   let nativeModels
   let magpieModels
   let eac
+  let releaseEacSettings
+  let egressRelay
+  let egressFingerprint = ''
+  let egressChanges = Promise.resolve()
   let releaseNvidiaAccess
   let timer
   let refreshInFlight
@@ -261,6 +266,39 @@ export async function startStandalone({
       logger.warn?.(`our-free-model standalone: a lane exit address is invalid (${error?.message ?? error}); the lane keeps its current exits`)
       try { setFreeLaneProxies([]) } catch { /* nothing left to clear */ }
     }
+  }
+  function reconcileEgress() {
+    const change = egressChanges.then(async () => {
+      const value = stores.settings.get().egress ?? {}
+      const enabled = value.enabled === true
+      const mode = value.mode === 'client' ? 'client' : 'subscription'
+      const url = String(value.url ?? '').trim()
+      const fingerprint = `${mode}\n${url}\n${String(value.mihomoPath ?? '').trim()}\n${value.subscriptionIntervalSeconds ?? 86400}`
+      if (egressRelay && enabled && mode === 'subscription' && egressFingerprint === fingerprint && !egressRelay.dead) return
+      if (egressRelay) {
+        const closing = egressRelay
+        egressRelay = undefined
+        egressFingerprint = ''
+        await closing.close().catch(() => {})
+      }
+      if (stopped || !enabled || mode === 'client' || url === '' || egressOutlet() !== null) return
+      try {
+        const relayHandle = await startEgressRelay({
+          config: () => value,
+          dataDir,
+          log: message => logger.info?.(`our-free-model standalone egress: ${message}`),
+        })
+        if (stopped) await relayHandle.close().catch(() => {})
+        else {
+          egressRelay = relayHandle
+          egressFingerprint = fingerprint
+        }
+      } catch {
+        logger.warn?.('our-free-model standalone: EAC subscription outlet could not start')
+      }
+    })
+    egressChanges = change.catch(() => {})
+    return change
   }
   function reconcileRelay() {
     relayChanges = relayChanges.then(async () => {
@@ -339,6 +377,7 @@ export async function startStandalone({
     })
     settings.flush()
     if (settings.writeFailed) throw new Error('could not persist the standalone API key')
+    releaseEacSettings = setEacSettingsReader(() => settings.get())
     eac = createStandaloneEac({
       dataDir,
       ...process.env.OFM_TEST_UPSTREAM ? { openExternal: async () => false } : {},
@@ -526,6 +565,7 @@ export async function startStandalone({
         // it has to be re-applied after every write — the settings route only
         // validates and stores.
         applyFreeLaneExits()
+        await reconcileEgress()
         if (!refreshInFlight) scheduleRefresh()
         await reconcileRelay()
       },
@@ -580,6 +620,7 @@ export async function startStandalone({
     }, 6 * 60 * 60 * 1000)
     registryTimer.unref?.()
     applyFreeLaneExits()
+    await reconcileEgress()
     await reconcileRelay()
 
     function scheduleRefresh() {
@@ -624,6 +665,7 @@ export async function startStandalone({
         clearInterval(registryTimer)
         const managementClosing = management.dispose()
         eac.dispose()
+        releaseEacSettings()
         magpieModels?.close()
         nativeModels?.close()
         const engineClosing = magpieEngine?.close()
@@ -635,8 +677,8 @@ export async function startStandalone({
         runtime.dispose()
         closing = (async () => {
           try {
-            await relayChanges
-            await Promise.all([localHub.close(), managementClosing, closeRelay(), listener.close(), channels.close(), engineClosing, optionalWorkbench?.close(), extensionsClosing])
+            await Promise.all([relayChanges, egressChanges])
+            await Promise.all([localHub.close(), managementClosing, closeRelay(), egressRelay?.close(), listener.close(), channels.close(), engineClosing, optionalWorkbench?.close(), extensionsClosing])
             await marketStatsClient?.close?.()
           } finally {
             try { releaseNvidiaAccess?.(); stores.dispose() } finally { await releaseLock() }
@@ -655,6 +697,7 @@ export async function startStandalone({
     await nativeCandidateReady?.then(candidate => candidate.close()).catch(() => {})
     await nativeCandidateOptions?.then(options => options.close?.()).catch(() => {})
     eac?.dispose()
+    releaseEacSettings?.()
     releaseNvidiaAccess?.()
     magpieModels?.close()
     await magpieEngine?.close()
@@ -663,6 +706,8 @@ export async function startStandalone({
     await marketStatsClient?.close?.()
     runtime?.dispose()
     await relayChanges
+    await egressChanges
+    await egressRelay?.close().catch(() => {})
     await closeRelay()
     if (listener) await listener.close()
     await channels?.close()

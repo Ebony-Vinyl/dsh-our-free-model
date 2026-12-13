@@ -43,7 +43,7 @@ import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from
 import { chanGatewayCredential, chanGatewayEnabled, chanGatewayPort, startChanRelay } from './src/chan-relay.js'
 import { CODE, UpstreamError } from './src/http.js'
 import { egressActive, egressFetch, outletLabel, readOutletSelection, startEgressRelay, normalizeSubscriptionInterval, setFreeLaneProxies, setFreeLaneMaxTries, freeLaneProxyActive, freeLaneExitSnapshot, clearLaneExits, laneProxyEcho } from './src/egress.js'
-import { directFetch, eacStatusFailure, eacNetworkDiagnostics } from './src/eac.js'
+import { directFetch, eacProxyStatus, eacStatusFailure, eacNetworkDiagnostics, setEacSettingsReader } from './src/eac.js'
 import { clearEacUser, readEacUser, writeEacUser } from './src/eac-user.js'
 import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl, eacLoginFailure } from './src/eac-login.js'
 import { unlockSealedLane } from './src/vault.js'
@@ -239,6 +239,11 @@ export function apply(ctx, config) {
       .then(options => { prepareCandidateDirectory(nativeDirectory, options); return { ...options, dataDir: nativeDirectory } })
     : (explicitCandidate !== undefined ? Promise.resolve(explicitCandidate) : undefined)
   const { settings, stats, availability } = stores
+  // EAC requests use the same persisted outlet configuration as the rest of
+  // the host. Keep the reader scoped to this apply generation so a hot reload
+  // cannot leave the old settings object attached to the module transport.
+  const releaseEacSettings = setEacSettingsReader(() => settings.get())
+  ctx.effect(() => () => releaseEacSettings(), 'our-free-model: EAC settings')
 
   // Manual and package-manager installs bypass the in-app upgrade callback.
   // Reconcile with this module's version, including ordinary hot reloads, but
@@ -369,7 +374,7 @@ export function apply(ctx, config) {
       avatar: local?.avatar ?? '',
       savedAt: local?.savedAt ?? 0,
     }
-    const previous = eacAuthCache.data
+    const egress = await eacProxyStatus(`${eacGatewayRoot(credential)}/auth/status`)
     const signal = AbortSignal.timeout(15_000)
     let receivedResponse = false
     try {
@@ -387,10 +392,11 @@ export function apply(ctx, config) {
         authorized: data.authorized === true,
         login: typeof data.login === 'string' && data.login !== '' ? data.login : base.login,
         avatar: typeof data.avatar === 'string' && data.avatar !== '' ? data.avatar : base.avatar,
-        starred: data.starred === true,
+        starred: typeof data.starred === 'boolean' ? data.starred : null,
         lastCheck: Number.isFinite(data.lastCheck) ? data.lastCheck : 0,
         reason: typeof data.reason === 'string' ? data.reason : null,
         repo: typeof data.repo === 'string' ? data.repo : '',
+        network: { gateway: 'reachable', egress },
         checkedAt: Date.now(),
       }
       eacAuthCache.at = Date.now()
@@ -399,7 +405,7 @@ export function apply(ctx, config) {
     } catch (error) {
       const fallback = {
         ...base, authorized: local !== null, checkedAt: Date.now(),
-        ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, previous }),
+        ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, egress }),
       }
       eacAuthCache.at = Date.now()
       eacAuthCache.data = fallback

@@ -15,7 +15,7 @@ import {
   publicModelVisibility, validateModelVisibility, isModelHiddenByGroup, isModelHiddenByLane,
   isModelHiddenByAllowlist, hiddenIdsFor, visibleIdsFor, visibilityLaneOf,
 } from '../../src/store.js'
-import { freeLaneExitSnapshot, clearLaneExits, laneProxyEcho } from '../../src/egress.js'
+import { freeLaneExitSnapshot, clearLaneExits, laneProxyEcho, egressOutlet, outletLabel, normalizeSubscriptionInterval } from '../../src/egress.js'
 import { createWorkbench } from './workbench.mjs'
 import { createProviderManagement } from './providers.mjs'
 import { createWorkbenchLibrary } from './library.mjs'
@@ -26,7 +26,7 @@ import { DISCLAIMER, DISCLAIMER_VERSION, disclaimerAcknowledged } from '../../sr
 import { pageBridgeSource } from '../../src/plugins.js'
 import { nativeMarketStatus, nativeMarketRow, isNativeMarketInstallation, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from '../../src/native-market.js'
 import { eacLoginFailure } from '../../src/eac-login.js'
-import { eacNetworkDiagnostics } from '../../src/eac.js'
+import { eacNetworkDiagnostics, validateEacEgress } from '../../src/eac.js'
 
 const PREFIX = '/api/management'
 const BOOTSTRAP_MS = 10 * 60_000
@@ -148,7 +148,7 @@ async function readBody(req, limit = MAX_BODY_BYTES) {
   return value
 }
 
-function validateSettings(patch, lang = 'zh') {
+function validateSettings(patch, lang = 'zh', currentEgress = {}) {
   const m = (zh, en) => lang === 'en' ? en : zh
   const visibility = validateModelVisibility(patch)
   const booleans = new Set(['enabled', 'exposeRegionModels', 'streamRecovery', 'standaloneProbe', 'standaloneLanEnabled', 'developerPlugins', 'autoUpdateExtensions'])
@@ -157,6 +157,32 @@ function validateSettings(patch, lang = 'zh') {
   for (const [key, value] of Object.entries(patch)) {
     if (Object.hasOwn(visibility, key)) { result[key] = visibility[key]; continue }
     if (key === 'freeLane') { result[key] = validateFreeLane(value); continue }
+    if (key === 'egress') {
+      if (value === null || typeof value !== 'object' || Array.isArray(value)
+        || Object.keys(value).some(field => !['enabled', 'mode', 'url', 'mihomoPath', 'subscriptionIntervalSeconds', 'clearUrl'].includes(field))) {
+        throw fail(400, m('EAC 出口设置无效', 'Invalid EAC outlet settings'))
+      }
+      const { clearUrl, mihomoPath, subscriptionIntervalSeconds, ...fields } = value
+      if (clearUrl !== undefined && clearUrl !== true) throw fail(400, m('clearUrl 必须是布尔值', 'clearUrl must be a boolean'))
+      if (mihomoPath !== undefined && (typeof mihomoPath !== 'string' || mihomoPath.length > 2048)) {
+        throw fail(400, m('Mihomo 路径无效', 'Invalid Mihomo path'))
+      }
+      let interval
+      if (subscriptionIntervalSeconds !== undefined) {
+        try { interval = normalizeSubscriptionInterval(subscriptionIntervalSeconds) }
+        catch { throw fail(400, m('订阅刷新间隔无效', 'Invalid subscription refresh interval')) }
+      }
+      try {
+        result.egress = {
+          ...validateEacEgress(clearUrl === true ? { ...fields, url: '' } : fields, currentEgress),
+          ...(mihomoPath === undefined ? {} : { mihomoPath: mihomoPath.trim() }),
+          ...(interval === undefined ? {} : { subscriptionIntervalSeconds: interval }),
+        }
+      } catch (error) {
+        throw fail(error.statusCode ?? 400, m('EAC 出口地址无效', 'Invalid EAC outlet address'))
+      }
+      continue
+    }
     if (booleans.has(key)) {
       if (typeof value !== 'boolean') throw fail(400, `${key} ${m('必须是布尔值', 'must be a boolean')}`)
     } else if (Object.hasOwn(numbers, key)) {
@@ -225,6 +251,15 @@ export function managementSettings(value) {
     freeLane: {
       proxies: Array.isArray(value.freeLane?.proxies) ? value.freeLane.proxies.map(entry => outletMask(entry)) : [],
       maxTries: value.freeLane?.maxTries ?? 3,
+    },
+    egress: {
+      enabled: value.egress?.enabled === true,
+      mode: value.egress?.mode === 'client' ? 'client' : 'subscription',
+      mihomoPath: String(value.egress?.mihomoPath ?? ''),
+      subscriptionIntervalSeconds: value.egress?.subscriptionIntervalSeconds ?? 86400,
+      ...(value.egress?.url ? { urlLabel: outletLabel(value.egress.url) } : {}),
+      hasUrl: String(value.egress?.url ?? '') !== '',
+      active: egressOutlet() !== null || value.egress?.enabled === true && value.egress?.mode === 'client' && String(value.egress?.url ?? '') !== '',
     },
   }
 }
@@ -1054,7 +1089,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       persist({ disclaimerAck: DISCLAIMER_VERSION })
       json(res, 200, { ok: true, acknowledged: true })
     } else if (method === 'POST' && pathname === `${PREFIX}/settings`) {
-      const patch = validateSettings(await readBody(req), langOf(req))
+      const patch = validateSettings(await readBody(req), langOf(req), stores.settings.get().egress ?? {})
       persist(patch)
       await onSettingsChanged()
       json(res, 200, { settings: managementSettings(stores.settings.get()), lan: info().lan })
