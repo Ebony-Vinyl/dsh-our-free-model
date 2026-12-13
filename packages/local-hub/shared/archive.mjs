@@ -32,7 +32,9 @@ export function createArchive({ dataDir, signal: hubSignal } = {}) {
       try { if ((await input.read(header, 0, 6, 0)).bytesRead < 6) fail('LH_STORAGE_UNSAFE') } finally { await input.close() }
       const sevenZip = header.equals(Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]))
       const lower = archivePath.toLowerCase()
-      const compression = lower.endsWith('.tar.bz2') || lower.endsWith('.tbz2') || lower.endsWith('.bz2') ? ['-j']
+      // The helper clears PATH. GNU tar needs an absolute decoder path for -j.
+      const bzip2 = process.platform === 'linux' ? ['-I', '/usr/bin/bzip2'] : ['-j']
+      const compression = lower.endsWith('.tar.bz2') || lower.endsWith('.tbz2') || lower.endsWith('.bz2') ? bzip2
         : lower.endsWith('.tar.gz') || lower.endsWith('.tgz') || lower.endsWith('.gz') ? ['-z']
           : lower.endsWith('.tar.xz') || lower.endsWith('.txz') || lower.endsWith('.xz') ? ['-J'] : []
       let run
