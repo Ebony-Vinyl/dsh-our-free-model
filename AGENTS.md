@@ -74,3 +74,9 @@
 - Do not block or delay a reviewed pull request while waiting for candidate-bound release records or a pre-merge signature.
 - Merge the pull request when its code checks are complete. Let the GitHub Actions `release-sign` workflow rebuild and sign the release records on `main` after the merge, and verify that workflow rather than re-signing the squash commit manually.
 - Never create a tag, publish a GitHub Release, publish installers, or bump the release version unless the user explicitly asks for a release.
+
+## 接入测试与提交流程
+
+- 从源仓 `Ebony-Vinyl/dsh-our-free-model` 最新 `main` 建分支。分支按改动类型命名，如 `feat/plugin-model-catalog`、`fix/model-details`，不要加 `codex/` 或其他工具名前缀。
+- 先做相关接入测试和回归验证，再按 [贡献指南](CONTRIBUTING.md) 运行 `npm run test:contributor`、`npm run typecheck` 和 `git diff --check`。界面改动同步检查独立端类型与生成资源。测试未通过时记录阻塞项，暂停发 Issue 和提 PR。
+- 测试通过且用户授权对外提交后，先查重，在源仓创建 Issue 或关联已有的同一问题，再推送个人 fork 的任务分支并向源仓 `main` 提 PR。PR 关联 Issue，写清动机、改动范围、复现步骤和验证结果，区分本地模拟与真实服务验证。跟进 CI，不自行发布版本。
