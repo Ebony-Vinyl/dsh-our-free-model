@@ -298,6 +298,13 @@ export async function pollMinimaxDeviceToken(
   throw new MinimaxLoginExpiredError()
 }
 
+/** 仅保留固定分类和状态码，响应原文可能包含凭据。 */
+export class MinimaxRefreshResponseError extends Error {
+  constructor(status: number, readonly terminal: boolean) {
+    super(`MiniMax 续期失败（HTTP ${status}）`)
+  }
+}
+
 /** 续期。 */
 export async function refreshMinimaxCredential(
   refreshToken: string,
@@ -314,12 +321,14 @@ export async function refreshMinimaxCredential(
     signal: AbortSignal.timeout(MINIMAX_OAUTH_TIMEOUT_MS),
   })
   const body: unknown = await response.json().catch(() => undefined)
-  if (!response.ok) {
-    const record = typeof body === 'object' && body !== null
-      ? body as Record<string, unknown>
-      : {}
-    const error = nonEmptyString(record.error) ?? `HTTP ${response.status}`
-    throw new Error(`MiniMax 续期失败：${error}`)
+  const reason = typeof body === 'object' && body !== null
+    ? nonEmptyString((body as Record<string, unknown>).error)
+    : undefined
+  if (!response.ok || reason) {
+    // 429、5xx 或网络证书过期等临时故障不能把账号写成不可续期。
+    const terminal = (response.ok || [400, 401, 403].includes(response.status))
+      && /^(?:invalid_grant|invalid_refresh_token|(?:refresh_token_|token_)?(?:expired|revoked)|expired_token)$/i.test(reason ?? '')
+    throw new MinimaxRefreshResponseError(response.status, terminal)
   }
   return parseMinimaxTokenGrant(body, refreshToken, product)
 }
