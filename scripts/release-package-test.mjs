@@ -91,6 +91,12 @@ test('release file budgets and standalone runtime assets', t => {
     assert.ok(!/(?:^|\n)[ \t]*-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/.test(bytes.toString('latin1')), `Private key marker in ${file}`)
     if (releaseFiles.has(file)) assert.ok(bytes.length > 0 && bytes.length <= 4 * 1024 * 1024, `Invalid release file size: ${file}`)
   }
+  // 运行时用 new URL() 读取的数据文件不会出现在 esbuild metafile 里，因此单独
+  // 守住 src/providers 下的 JSON：漏掉 nvidia-capabilities.json 会让独立端与
+  // 桌面安装包的 /v1/embeddings 静默退化成 400。
+  for (const name of fs.readdirSync(path.join(root, 'src/providers')).filter(name => name.endsWith('.json'))) {
+    assert.ok(standalone.has(`src/providers/${name}`), `Standalone package must ship src/providers/${name}`)
+  }
   t.diagnostic(`${pkg.files.length} release entries, ${releaseFiles.size} release files, ${standalone.size} standalone files`)
 })
 

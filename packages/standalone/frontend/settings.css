@@ -64,6 +64,27 @@
 .settings-field:last-child { border-bottom: 0; padding-bottom: 0; }
 .settings-field > span,
 .settings-field > label { min-width: 0; flex: 1; }
+/* 多子节点字段（标签 + 输入 + 说明）不能留在单行 flex 里：左侧 label 是
+   flex:1 1 0%，一旦输入框按 width:100% 占满，label 会被压到 0 宽而竖排。
+   这类字段改成纵向堆叠，说明文字排在输入下方整行。 */
+.settings-field.settings-field-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+}
+.settings-field.settings-field-stack > label,
+.settings-field.settings-field-stack > span { flex: none; width: 100%; }
+.settings-field.settings-field-stack > .settings-textarea { width: 100%; }
+.settings-hint {
+  display: block;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+/* 堆叠字段里说明文字与输入框的间距由容器 gap 负责，元素自身不再叠加外边距。 */
+.settings-field.settings-field-stack > .settings-hint { margin: 0; }
 .settings-field strong { display: block; font-size: 12.5px; font-weight: 560; line-height: 1.45; color: var(--fg-0); }
 .settings-timing {
   display: inline-flex;

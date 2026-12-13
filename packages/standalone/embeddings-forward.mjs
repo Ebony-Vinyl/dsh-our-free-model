@@ -7,6 +7,7 @@ const MAX_INPUT_CHARS = 8192
 const CAPABILITIES = new URL('../../src/providers/nvidia-capabilities.json', import.meta.url)
 
 let capabilityIndex = null
+let capabilityFailure = ''
 function verifiedEmbeddings() {
   if (capabilityIndex) return capabilityIndex
   try {
@@ -16,8 +17,14 @@ function verifiedEmbeddings() {
       verified: row.verified === true,
       dimensions: Number.isSafeInteger(row.dimensions) && row.dimensions > 0 ? row.dimensions : null,
     }]))
-  } catch {
-    capabilityIndex = new Map()
+  } catch (error) {
+    // 读取失败不能缓存成空表：那样一次瞬时错误会让本进程此后永远把所有模型
+    // 判成"不是 embeddings 模型"，且错误信息完全不指向真实原因。
+    if (capabilityFailure !== String(error?.message ?? error)) {
+      capabilityFailure = String(error?.message ?? error)
+      console.warn(`our-free-model: embeddings capability table is unreadable (${capabilityFailure})`)
+    }
+    return new Map()
   }
   return capabilityIndex
 }

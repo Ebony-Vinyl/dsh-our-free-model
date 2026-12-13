@@ -44,6 +44,10 @@
 .lh-job-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 7px; }
 .lh-job-line time { margin-left: auto; }
 .lh-job-progress { display: grid; gap: 4px; color: var(--fg-1); font-size: 11px; }
+/* 运行日志尾部：最多 100 行，必须自己滚动并保持等宽，否则会把整张卡片撑到很长。 */
+.lh-log-tail { max-height: 320px; overflow: auto; font: 11px/1.7 var(--mono-font); }
+.lh-log-tail p { margin: 0; padding: 1px 0; color: var(--fg-1); white-space: pre-wrap; overflow-wrap: anywhere; }
+.lh-log-tail code { color: var(--fg-0); }
 .lh-studio progress { display: block; height: 5px; width: 100%; border: 0; border-radius: 5px; overflow: hidden; accent-color: var(--fg-0); background: var(--bg-3); }
 .lh-studio progress::-webkit-progress-bar { background: var(--bg-3); }
 .lh-studio progress::-webkit-progress-value { background: var(--fg-0); }

@@ -433,6 +433,11 @@ button { font: inherit; color: inherit; }
 }
 .text-button:hover { color: var(--fg-0); background: var(--bg-3); }
 
+/* 语言切换：登录页一行右对齐，顶栏是一个紧凑的方形幽灵按钮。 */
+.login-lang-row { display: flex; justify-content: flex-end; margin-top: 10px; }
+.lang-toggle { min-width: 34px; padding: 0 7px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.lang-toggle-cn { font-family: var(--font-sans); font-size: 12px; }
+
 /* ══ UI 原语 ═══════════════════════════════════════════════════════════════ */
 
 /* 按钮：主按钮是实心前景色，其余是描边/幽灵。全部无彩色。 */

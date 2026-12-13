@@ -86,6 +86,9 @@ const sourceFiles = [
   'src/semver.js',
   'src/providers/index.js',
   'src/providers/registry.json',
+  // 独立端 embeddings 转发运行时用 new URL() 读取这张能力表（esbuild metafile
+  // 看不到这类读取），漏掉它会让发布包里的 /v1/embeddings 全部返回 400。
+  'src/providers/nvidia-capabilities.json',
   'src/route/classify.js',
   ...['index', 'inject', 'prompts'].map(name => `src/token-saver/${name}.js`),
   ...['index', 'constants', 'autodetect', 'applyFilter', 'hitLine', 'registry']

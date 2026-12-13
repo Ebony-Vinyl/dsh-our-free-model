@@ -155,6 +155,12 @@
 .lh-guard-decide-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .lh-guard-decide-grid > .lh-card > h3 { margin: 0 0 20px; }
 .lh-guard-decide .lh-facts dd { white-space: pre-wrap; }
+/* 安全审查审计列表：浏览器默认的 ol 缩进与本页其它列表不一致，这里对齐到卡片内缘。 */
+.lh-guard-audit { display: grid; gap: 9px; margin: 14px 0 0; padding: 0; list-style: none; }
+.lh-guard-audit li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 9px 0; border-bottom: 1px solid var(--line-2); font-size: 12px; color: var(--fg-1); }
+.lh-guard-audit li:last-child { border-bottom: 0; }
+.lh-guard-audit li > .lh-help { min-width: 0; overflow-wrap: anywhere; }
+.lh-guard-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-0); cursor: pointer; }
 .lh-research-history { margin-top: 18px; }
 .lh-research-report-choice { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 12px; border: 1px solid transparent; border-radius: var(--r-md); text-align: left; color: var(--fg-0); background: transparent; cursor: pointer; }
 .lh-research-report-choice:hover, .lh-research-report-choice:focus-visible { border-color: var(--line-2); background: var(--bg-2); }

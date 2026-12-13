@@ -3,6 +3,9 @@ mod service;
 mod update;
 
 use service::ServiceProcess;
+use sha2::{Digest, Sha256};
+use std::io::Read;
+use std::path::Path;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Mutex,
@@ -65,6 +68,42 @@ fn titlebar_script(origin: &str) -> String {
     )
 }
 
+/// 确认内嵌 Node 运行时与打包时记录的摘要一致。
+///
+/// 安装包里的 node.exe 是桌面壳唯一会执行的二进制；被替换后所有「本地网关」请求
+/// 都会跑在别人选定的代码上。因此打包期把 SHA-256 写进 runtime/version.json，
+/// 启动子进程前再比一次。老版本安装包没有该字段，此时只做存在性校验（已由调用点
+/// 的 is_file() 完成），避免升级用户被锁死。
+fn verify_runtime_digest(record: &Path, node: &Path) -> Result<(), String> {
+    let text = match std::fs::read_to_string(record) {
+        Ok(value) => value,
+        Err(_) => return Ok(()),
+    };
+    let expected = match serde_json::from_str::<serde_json::Value>(&text) {
+        Ok(value) => match value.get("sha256").and_then(|field| field.as_str()) {
+            Some(digest) if digest.len() == 64 && digest.chars().all(|c| c.is_ascii_hexdigit()) => {
+                digest.to_ascii_lowercase()
+            }
+            _ => return Ok(()),
+        },
+        Err(_) => return Ok(()),
+    };
+    let mut file = std::fs::File::open(node).map_err(|_| "无法读取内置运行时")?;
+    let mut digest = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let count = file.read(&mut buffer).map_err(|_| "无法校验内置运行时")?;
+        if count == 0 {
+            break;
+        }
+        digest.update(&buffer[..count]);
+    }
+    if format!("{:x}", digest.finalize()) != expected {
+        return Err("内置运行时校验失败，请重新安装桌面程序".into());
+    }
+    Ok(())
+}
+
 fn start_service(app: &tauri::AppHandle) -> Result<String, String> {
     let resources = if cfg!(debug_assertions) {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources")
@@ -80,6 +119,7 @@ fn start_service(app: &tauri::AppHandle) -> Result<String, String> {
     if !node.is_file() || !host.is_file() {
         return Err("安装资源不完整，请重新安装桌面程序".into());
     }
+    verify_runtime_digest(&resources.join("runtime/version.json"), &node)?;
     let data_dir = std::env::var_os("OFM_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| dirs::home_dir().map(|home| home.join(".our-free-model")))

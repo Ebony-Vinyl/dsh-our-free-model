@@ -66,3 +66,17 @@ jobs:
       - run: npm run typecheck:standalone
       - run: node scripts/build-standalone-ui.mjs --check
       - run: node scripts/build-legacy-payload.mjs --check
+
+  # 桌面壳的 Rust 代码在功能分支上从未被编译过：build-windows.yml 只在打包安装包时
+  # 编译它，所以一次编译错误会拖到发布前才暴露。这里只做 check + clippy，不产出安装包。
+  desktop-rust:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo check --locked --all-targets
+        working-directory: packages/desktop/src-tauri
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: packages/desktop/src-tauri

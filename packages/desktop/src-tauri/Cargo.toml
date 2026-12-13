@@ -22,3 +22,10 @@ tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2"
 sha2 = "0.10.9"
 semver = "1.0.28"
+
+[profile.release]
+# 分发用安装包：更小的体积与更少的符号信息。opt-level 保持默认的 3，
+# 因为内嵌 Node 的启动握手与 IPC 走的是本 crate 的代码路径。
+lto = "thin"
+strip = true
+codegen-units = 1

@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { standaloneSourceFiles } from './pack-standalone.mjs'
@@ -84,11 +85,15 @@ export async function prepareDesktop({ nodeExecutable = process.execPath, nodeLi
   // Magpie is downloaded by the owner later, never required by the installer.
   fs.rmSync(checkedDesktopResourceDirectory(generatedDirectory), { recursive: true, force: true })
   stageDesktopService(path.join(generatedDirectory, 'service'))
-  fs.mkdirSync(path.join(resourceDirectory, 'runtime'), { recursive: true })
-  fs.copyFileSync(nodeExecutable, path.join(resourceDirectory, 'runtime', process.platform === 'win32' ? 'node.exe' : 'node'))
-  fs.writeFileSync(path.join(resourceDirectory, 'runtime/LICENSE'), license)
-  fs.writeFileSync(path.join(resourceDirectory, 'runtime/version.json'), JSON.stringify(runtime) + '\n')
-  console.log(`桌面资源已生成：完整独立服务及 Node ${runtime.version} ${runtime.arch}`)
+  const runtimeDirectory = path.join(resourceDirectory, 'runtime')
+  const nodeTarget = path.join(runtimeDirectory, process.platform === 'win32' ? 'node.exe' : 'node')
+  fs.mkdirSync(runtimeDirectory, { recursive: true })
+  fs.copyFileSync(nodeExecutable, nodeTarget)
+  fs.writeFileSync(path.join(runtimeDirectory, 'LICENSE'), license)
+  // 记录内嵌 node 的摘要，让桌面壳在启动子进程前能拒绝被替换的运行时。
+  const nodeSha256 = createHash('sha256').update(fs.readFileSync(nodeTarget)).digest('hex')
+  fs.writeFileSync(path.join(runtimeDirectory, 'version.json'), JSON.stringify({ ...runtime, sha256: nodeSha256 }) + '\n')
+  console.log(`桌面资源已生成：完整独立服务及 Node ${runtime.version} ${runtime.arch}（sha256 ${nodeSha256.slice(0, 12)}…）`)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
