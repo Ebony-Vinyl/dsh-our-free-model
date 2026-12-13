@@ -268,12 +268,19 @@ export function parseUploadPackRefs(body) {
   return refs
 }
 
+async function discardBody(response) {
+  try {
+    if (response?.body && !response.body.locked) await response.body.cancel?.()
+  } catch { /* body already consumed, locked, or closed */ }
+}
+
 async function resolveViaApi(ref, fetchImpl, signal) {
   const response = await fetchImpl(`https://api.github.com/repos/${REPO}/commits/${encodeURIComponent(ref)}`, {
     redirect: 'error', signal,
     headers: { accept: 'application/vnd.github.sha', 'user-agent': 'our-free-model-updater' },
   })
   if (!response.ok) {
+    await discardBody(response)
     const remaining = response.headers?.get('x-ratelimit-remaining')
     const limited = response.status === 429 || (response.status === 403 && remaining === '0')
     const diagnostics = ['x-ratelimit-remaining', 'x-ratelimit-reset', 'retry-after'].flatMap(name => {
@@ -294,7 +301,10 @@ async function resolveViaRefAdvertisement(ref, fetchImpl, signal) {
     redirect: 'error', signal,
     headers: { accept: 'application/x-git-upload-pack-advertisement', 'user-agent': 'our-free-model-updater' },
   })
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  if (!response.ok) {
+    await discardBody(response)
+    throw new Error(`HTTP ${response.status}`)
+  }
   const body = Buffer.from(await response.arrayBuffer())
   if (body.length > MAX_MANIFEST_BYTES * 8) throw new Error('ref advertisement too large')
   const refs = parseUploadPackRefs(body)
@@ -309,7 +319,10 @@ async function resolveViaCommitFeed(ref, fetchImpl, signal) {
     redirect: 'error', signal,
     headers: { accept: 'application/atom+xml', 'user-agent': 'our-free-model-updater' },
   })
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  if (!response.ok) {
+    await discardBody(response)
+    throw new Error(`HTTP ${response.status}`)
+  }
   const body = await response.text()
   if (Buffer.byteLength(body) > MAX_MANIFEST_BYTES * 8) throw new Error('commit feed too large')
   const entry = /<entry(?:\s[^>]*)?>([\s\S]*?)<\/entry>/.exec(body)
@@ -399,7 +412,11 @@ export async function downloadManifest(sources, { timeoutMs = 15000, fetchImpl =
         headers: { accept: 'application/json' },
         signal,
       })
-      if (!response.ok) { failures.push(`${source} -> HTTP ${response.status}`); continue }
+      if (!response.ok) {
+        await discardBody(response)
+        failures.push(`${source} -> HTTP ${response.status}`)
+        continue
+      }
       const text = await response.text()
       if (text.length > MAX_MANIFEST_BYTES) { failures.push(`${source} -> manifest too large`); continue }
       const manifest = parseManifest(JSON.parse(text))
@@ -526,7 +543,10 @@ export async function stageRelease({ manifest, manifestUrl, stageDir, fetchImpl 
             const signal = AbortSignal.timeout(Math.min(fileTimeoutMs, remaining))
             try {
               const response = await fetchImpl(bustCdnCache(sources[mirror]), { redirect: 'error', signal })
-              if (!response.ok) throw new Error(`HTTP ${response.status}`)
+              if (!response.ok) {
+                await discardBody(response)
+                throw new Error(`HTTP ${response.status}`)
+              }
               body = Buffer.from(await response.arrayBuffer())
               break
             } catch (error) {

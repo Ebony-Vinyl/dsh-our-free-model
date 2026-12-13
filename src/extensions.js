@@ -946,9 +946,18 @@ export function createExtensionRuntime({
 
   // ── install / uninstall ──────────────────────────────────────────────────
 
+  async function discardBody(response) {
+    try {
+      if (response?.body && !response.body.locked) await response.body.cancel?.()
+    } catch { /* body already consumed, locked, or closed */ }
+  }
+
   async function fetchSignedFile(file) {
     const response = await fetch(file.url, { redirect: 'error', signal: AbortSignal.timeout(20_000) })
-    if (!response.ok) throw new Error(`${file.path} answered HTTP ${response.status}`)
+    if (!response.ok) {
+      await discardBody(response)
+      throw new Error(`${file.path} answered HTTP ${response.status}`)
+    }
     const raw = Buffer.from(await response.arrayBuffer())
     // The registry's builder signs the decoded source: `size` counts UTF-8
     // code units and the digest runs over the re-encoded text. Accept that
@@ -1415,23 +1424,33 @@ export function createExtensionRuntime({
     // blocked network makes every one of them time out. Racing them costs the
     // slowest attempt at most, and the first success is the answer either way.
     const attempt = async source => {
-      const [registryResponse, signatureResponse] = await Promise.all([
-        fetch(source, { redirect: 'error', signal: AbortSignal.timeout(10_000) }),
-        fetch(signatureUrlFor(source), { redirect: 'error', signal: AbortSignal.timeout(10_000) }),
-      ])
-      if (!registryResponse.ok) throw new Error(`HTTP ${registryResponse.status}`)
-      const text = await registryResponse.text()
-      if (text.length > REGISTRY_MAX_BYTES) throw new Error(`the registry is ${text.length} bytes; the limit is ${REGISTRY_MAX_BYTES}`)
-      const payload = JSON.parse(text)
-      const signature = (await signatureResponse.text()).trim()
-      const publicKey = process.env.OFM_EXTENSIONS_PUBLIC_KEY ?? PINNED_EXTENSIONS_PUBLIC_KEY
-      const allowUnsigned = process.env.OFM_EXTENSIONS_ALLOW_UNSIGNED === '1' && process.env.OFM_EXTENSIONS_REGISTRY !== undefined
-      if (!allowUnsigned && !verifyRegistrySignature(payload, signature, publicKey)) {
-        throw new Error('the registry failed its signature check')
+      let registryResponse
+      let signatureResponse
+      try {
+        const [registryResult, signatureResult] = await Promise.allSettled([
+          fetch(source, { redirect: 'error', signal: AbortSignal.timeout(10_000) }),
+          fetch(signatureUrlFor(source), { redirect: 'error', signal: AbortSignal.timeout(10_000) }),
+        ])
+        if (registryResult.status === 'fulfilled') registryResponse = registryResult.value
+        if (signatureResult.status === 'fulfilled') signatureResponse = signatureResult.value
+        if (registryResult.status === 'rejected') throw registryResult.reason
+        if (signatureResult.status === 'rejected') throw signatureResult.reason
+        if (!registryResponse.ok) throw new Error(`HTTP ${registryResponse.status}`)
+        const text = await registryResponse.text()
+        if (text.length > REGISTRY_MAX_BYTES) throw new Error(`the registry is ${text.length} bytes; the limit is ${REGISTRY_MAX_BYTES}`)
+        const payload = JSON.parse(text)
+        const signature = (await signatureResponse.text()).trim()
+        const publicKey = process.env.OFM_EXTENSIONS_PUBLIC_KEY ?? PINNED_EXTENSIONS_PUBLIC_KEY
+        const allowUnsigned = process.env.OFM_EXTENSIONS_ALLOW_UNSIGNED === '1' && process.env.OFM_EXTENSIONS_REGISTRY !== undefined
+        if (!allowUnsigned && !verifyRegistrySignature(payload, signature, publicKey)) {
+          throw new Error('the registry failed its signature check')
+        }
+        const view = parseRegistry(payload, { registryUrl: source, host: { hostVersion, ...(nativeHost ?? {}) } })
+        if (view.plugins.length === 0) throw new Error('the registry carries no readable entries')
+        return { source, payload, signature, view }
+      } finally {
+        await Promise.all([discardBody(registryResponse), discardBody(signatureResponse)])
       }
-      const view = parseRegistry(payload, { registryUrl: source, host: { hostVersion, ...(nativeHost ?? {}) } })
-      if (view.plugins.length === 0) throw new Error('the registry carries no readable entries')
-      return { source, payload, signature, view }
     }
     const settled = await Promise.allSettled(marketRegistrySources().map(source => attempt(source).then(
       result => result,
@@ -1510,7 +1529,10 @@ export function createExtensionRuntime({
     } catch { /* not cached yet — fetch below */ }
     try {
       const response = await fetch(cover.url, { redirect: 'error', signal: AbortSignal.timeout(15_000) })
-      if (!response.ok) return null
+      if (!response.ok) {
+        await discardBody(response)
+        return null
+      }
       const bytes = Buffer.from(await response.arrayBuffer())
       if (bytes.length !== cover.size) return null
       if (crypto.createHash('sha256').update(bytes).digest('hex') !== cover.sha256) return null

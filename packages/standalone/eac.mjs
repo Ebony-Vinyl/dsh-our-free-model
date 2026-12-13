@@ -100,7 +100,10 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       cached = { available: lane !== null, authorized: false, login: '', local: false }
       onSaved()
       if (user && lane?.mode === 'worker') {
-        try { await hop(`${eacGatewayRoot(lane)}/auth/logout`, { method: 'POST', headers: { 'x-ofm-user': user.token } }, 8000) } catch {}
+        try {
+          const response = await hop(`${eacGatewayRoot(lane)}/auth/logout`, { method: 'POST', headers: { 'x-ofm-user': user.token } }, 8000)
+          try { if (response?.body && !response.body.locked) await response.body.cancel?.() } catch {}
+        } catch {}
       }
       return { ok: true }
     },

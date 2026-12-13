@@ -194,7 +194,11 @@ export async function fetchFeed(sources, { timeoutMs = 15000, fetchImpl = fetch 
         headers: { accept: 'application/json' },
         signal: AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined,
       })
-      if (!response.ok) { failures.push(`${source} -> HTTP ${response.status}`); continue }
+      if (!response.ok) {
+        try { if (response?.body && !response.body.locked) await response.body.cancel?.() } catch { /* already closed */ }
+        failures.push(`${source} -> HTTP ${response.status}`)
+        continue
+      }
       const text = await response.text()
       if (text.length > MAX_FEED_BYTES) { failures.push(`${source} -> feed too large`); continue }
       const feed = parseFeed(JSON.parse(text))

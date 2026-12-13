@@ -112,6 +112,12 @@ function captureSizeSnapshot(body) {
   }
 }
 
+async function discardBody(response) {
+  try {
+    if (response?.body && !response.body.locked) await response.body.cancel?.()
+  } catch {}
+}
+
 // ── the OpenAI call ──────────────────────────────────────────────────────────
 
 async function callCompress(url, messages, model, timeoutMs, compressUserMessages, diagnostics, signal) {
@@ -134,6 +140,7 @@ async function callCompress(url, messages, model, timeoutMs, compressUserMessage
     return null
   }
   if (!response.ok) {
+    await discardBody(response)
     setDiagnostic(diagnostics, `proxy returned HTTP ${response.status}`)
     return null
   }
@@ -421,7 +428,10 @@ export async function probeHeadroom(url, { timeoutMs = DEFAULT_TIMEOUT_MS, signa
       body: JSON.stringify({ messages: [{ role: 'user', content: 'ping' }], model: 'probe' }),
       signal: controller.signal,
     })
-    if (!response.ok) return { ok: false, status: response.status, message: `HTTP ${response.status}`, endpoint: maskEndpoint(endpoint) }
+    if (!response.ok) {
+      await discardBody(response)
+      return { ok: false, status: response.status, message: `HTTP ${response.status}`, endpoint: maskEndpoint(endpoint) }
+    }
     let data
     try {
       data = await response.json()

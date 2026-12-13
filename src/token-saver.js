@@ -1096,6 +1096,12 @@ function captureSizeSnapshot(body) {
     toolHistoryBytes: jsonBytes(toolHistory)
   };
 }
+async function discardBody(response) {
+  try {
+    if (response?.body && !response.body.locked) await response.body.cancel?.();
+  } catch {
+  }
+}
 async function callCompress(url, messages, model, timeoutMs, compressUserMessages, diagnostics, signal) {
   const endpoint = buildCompressEndpoint(url);
   diagnostics.endpoint = maskEndpoint(endpoint);
@@ -1116,6 +1122,7 @@ async function callCompress(url, messages, model, timeoutMs, compressUserMessage
     return null;
   }
   if (!response.ok) {
+    await discardBody(response);
     setDiagnostic(diagnostics, `proxy returned HTTP ${response.status}`);
     return null;
   }

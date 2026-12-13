@@ -104,6 +104,7 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
         headers: { accept: 'application/json', ...proof }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
       })
       if (response.ok) data = await response.json().catch(() => null)
+      else if (response?.body && !response.body.locked) await response.body.cancel?.().catch(() => {})
     } catch (error) { return { error: cancelled() ? 'cancelled' : 'unreachable', detail: describeError(error) } }
     if (cancelled()) return { error: 'cancelled' }
     if (data?.status === 'expired' || (bound && (response.status === 400

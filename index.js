@@ -331,7 +331,10 @@ export function apply(ctx, config) {
     timer.unref?.()
     try {
       const response = await directFetch(`${gatewayRoot}/pool`, { headers: { accept: 'application/json' }, signal: controller.signal })
-      if (!response.ok) throw poolError('gateway-status')
+      if (!response.ok) {
+        try { if (response?.body && !response.body.locked) await response.body.cancel?.() } catch {}
+        throw poolError('gateway-status')
+      }
       const data = await response.json()
       // The gateway may answer a degraded snapshot: stars unreachable means
       // pool/poolSource come back null/'unavailable' while the live counters
@@ -440,11 +443,12 @@ export function apply(ctx, config) {
       const local = readEacUser()
       if (local !== null && credential !== null && credential.mode === 'worker') {
         try {
-          await directFetch(`${eacGatewayRoot(credential)}/auth/logout`, {
+          const response = await directFetch(`${eacGatewayRoot(credential)}/auth/logout`, {
             method: 'POST',
             headers: { accept: 'application/json', 'x-ofm-user': local.token },
             signal: AbortSignal.timeout(8000),
           })
+          try { if (response?.body && !response.body.locked) await response.body.cancel?.() } catch {}
         } catch { /* local removal below is what the user asked for */ }
       }
       const cleared = clearEacUser()

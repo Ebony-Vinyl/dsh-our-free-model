@@ -393,7 +393,10 @@ export async function laneProxyEcho({ signal, timeoutMs = 8000, proxy: requested
     } else {
       response = await fetch(target, { headers: { accept: 'application/json' }, signal: controller.signal, redirect: 'error' })
     }
-    if (!response.ok) throw new Error(`the echo answered HTTP ${response.status}`)
+    if (!response.ok) {
+      try { if (response?.body && !response.body.locked) await response.body.cancel?.() } catch { /* already closed */ }
+      throw new Error(`the echo answered HTTP ${response.status}`)
+    }
     const payload = await response.json()
     return { ip: String(payload.ip ?? ''), proxied: proxy !== null, source }
   } finally {

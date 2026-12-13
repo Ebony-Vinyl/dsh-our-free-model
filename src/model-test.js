@@ -302,6 +302,12 @@ export function seriesFrom(entry) {
   return rows.map(pointOf).filter(point => point !== null)
 }
 
+async function discardBody(response) {
+  try {
+    if (response?.body && !response.body.locked) await response.body.cancel?.()
+  } catch {}
+}
+
 /**
  * Read one model's full trend series (`GET /api/perf-metrics?model=…`).
  *
@@ -322,7 +328,10 @@ export async function readSeries({ root, modelId, fetch, signal, timeoutMs = MET
   signal?.addEventListener('abort', onAbort, { once: true })
   try {
     const response = await fetch(url, { signal: controller.signal, headers: { accept: 'application/json' } })
-    if (!response.ok) return null
+    if (!response.ok) {
+      await discardBody(response)
+      return null
+    }
     const text = await response.text()
     let payload
     try { payload = JSON.parse(text) } catch { return null }
@@ -368,7 +377,10 @@ export async function readPerf({ root, fetch, signal, timeoutMs = METRICS_TIMEOU
   signal?.addEventListener('abort', onAbort, { once: true })
   try {
     const response = await fetch(url, { signal: controller.signal, headers: { accept: 'application/json' } })
-    if (!response.ok) return { models: {} }
+    if (!response.ok) {
+      await discardBody(response)
+      return { models: {} }
+    }
     const text = await response.text()
     let payload
     try { payload = JSON.parse(text) } catch { return { models: {} } }

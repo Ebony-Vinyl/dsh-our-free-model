@@ -97,7 +97,10 @@ export function createMagpieModels({ engine, stats, logger, onChanged = () => {}
           headers: { authorization: `Bearer ${gateway.key}` },
           signal: AbortSignal.timeout(15000), redirect: 'error',
         })
-        if (!response.ok) throw new Error('Model catalog unavailable')
+        if (!response.ok) {
+          try { if (response?.body && !response.body.locked) await response.body.cancel?.() } catch { /* already closed */ }
+          throw new Error('Model catalog unavailable')
+        }
         const payload = await response.json()
         if (!Array.isArray(payload?.data)) throw new Error('Invalid model catalog')
         const next = []

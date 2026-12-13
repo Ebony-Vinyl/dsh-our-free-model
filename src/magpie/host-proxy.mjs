@@ -143,7 +143,14 @@ export function createWorkbenchProxy(options = {}) {
         if (controller.signal.aborted) fail(operation.reason ?? (signal?.aborted ? 'MAGPIE_PROXY_CANCELLED' : 'MAGPIE_PROXY_TIMEOUT'))
         if (error instanceof WorkbenchProxyError) throw error
         throw publicError(error)
-      } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); pending.delete(operation) }
+      } finally {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', abort)
+        if (response?.body && !response.body.locked) {
+          try { await response.body.cancel?.() } catch {}
+        }
+        pending.delete(operation)
+      }
     })()
     return operation.promise
   }

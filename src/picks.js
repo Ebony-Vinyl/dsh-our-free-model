@@ -145,7 +145,10 @@ export function createPickStats({ repos = PICK_REPOS, fetchImpl = fetch, cacheFi
         headers: { accept: 'application/vnd.github+json', 'user-agent': 'dsh-our-free-model' },
         signal: AbortSignal.timeout ? AbortSignal.timeout(REQUEST_TIMEOUT_MS) : undefined,
       })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      if (!response.ok) {
+        try { if (response?.body && !response.body.locked) await response.body.cancel?.() } catch { /* already closed */ }
+        throw new Error(`HTTP ${response.status}`)
+      }
       const parsed = parseRepo(row.id, row.repo, await response.json())
       if (parsed === undefined) throw new Error('no star count in the answer')
       return parsed
