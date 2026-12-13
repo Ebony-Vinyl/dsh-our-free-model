@@ -143,7 +143,13 @@ test('standalone closure carries every Local Hub runtime import and excludes tes
 test('default standalone composes audited catalog and connectors with untrusted installs and disabled native picker', { timeout: process.platform === 'win32' ? 180000 : 60000 }, async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-default-'))
   const hubRoot = path.join(root, 'local-hub')
-  await fs.mkdir(hubRoot)
+  // The fixture stands in for `store.mjs`'s own directory, which that module
+  // creates with `mode: 0o700` (and `service.mjs` does the same for `dataDir`).
+  // A default-mode mkdir leaves 0755, and every media route — `/media/status`,
+  // `/media/gallery`, `/engines/media` — answers `LH_STORAGE_UNSAFE` because
+  // `privateRoot()` refuses to serve a workspace other accounts can read. The
+  // service never produces that state; the fixture must not invent it.
+  await fs.mkdir(hubRoot, { mode: 0o700 })
   const values = new Map()
   const memory = { dataDir: hubRoot, read: async (area, name, fallback) => structuredClone(values.get(area + name) ?? fallback), write: async (area, name, value) => { values.set(area + name, structuredClone(value)) }, close: async () => {} }
   let service
