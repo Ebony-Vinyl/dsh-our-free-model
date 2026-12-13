@@ -25,7 +25,7 @@
  */
 
 import type { ZcodeCredential } from './zcode.js'
-import { discardResponseBody } from './response-body.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { buildZcodeHeaders, zcodeMessagesUrl } from './zcode-upstream.js'
 
 /** ZCode 的两条上游通道。 */
@@ -229,7 +229,7 @@ async function getJson(
   try {
     const res = await fetchImpl(url, { method: 'GET', headers })
     if (!res.ok) {
-      await discardResponseBody(res)
+      discardResponseBody(res)
       return undefined
     }
     return await res.json() as unknown

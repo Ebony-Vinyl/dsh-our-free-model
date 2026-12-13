@@ -41,6 +41,7 @@
  * （理由见 `zcode.ts` 文件头）⇒ 现在**不读本机任何 ZCode 数据**。
  */
 
+import { discardResponseBody } from '../../../src/response-body.js'
 import { randomBytes, randomUUID } from 'node:crypto'
 
 /** ZCode 平台 origin。 */
@@ -283,7 +284,7 @@ export async function pollZcodeLogin(
     return { kind: 'failed', message: `轮询被拒（HTTP ${response.status}）：${text.slice(0, 200)}` }
   }
   if (!response.ok) {
-    try { if (response.body && !response.body.locked) await response.body.cancel() } catch {}
+    discardResponseBody(response)
     return { kind: 'pending' }
   }
 

@@ -8,6 +8,7 @@
  * （AGENTS.md「续期不得按 enabled 过滤」的真实缺陷教训）。
  */
 
+import { discardResponseBody } from '../../../src/response-body.js'
 import { Service } from '@deepseek-ai/cordis'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { Context } from '@deepseek-ai/cordis'
@@ -376,7 +377,7 @@ export class MinimaxAuth extends Service {
         signal: AbortSignal.timeout(MINIMAX_REQUEST_TIMEOUT_MS),
       })
       if (!response.ok) {
-        try { if (response.body && !response.body.locked) await response.body.cancel() } catch {}
+        discardResponseBody(response)
         return undefined
       }
       const body: unknown = await response.json().catch(() => undefined)

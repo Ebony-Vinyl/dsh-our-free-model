@@ -15,7 +15,7 @@
  */
 
 import { Service, type Context } from '@deepseek-ai/cordis'
-import { discardResponseBody } from './response-body.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import {
   CLINE_HTTP_TIMEOUT_MS,
@@ -396,7 +396,7 @@ export class ClineAuth extends Service {
     }
 
     if (response.status === 401 || response.status === 403) {
-      await discardResponseBody(response)
+      discardResponseBody(response)
       throw new RefreshTokenExpiredError(`Cline 续期被拒绝（HTTP ${response.status}），请重新登录`)
     }
 

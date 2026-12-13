@@ -68,6 +68,7 @@
  * （`--window-position=-32000,-32000` 移出屏幕）。
  */
 
+import { discardResponseBody } from '../../../src/response-body.js'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -1606,7 +1607,7 @@ export class ZcodeCaptchaBrowser {
             break
           }
         } else {
-          try { if (response.body && !response.body.locked) await response.body.cancel() } catch {}
+          discardResponseBody(response)
         }
       } catch {
         // 还没起来。
@@ -2070,7 +2071,7 @@ export class ZcodeCaptchaBrowser {
         const closeResp = await fetch(`http://127.0.0.1:${this.port}/json/close/${targetId}`, {
           signal: AbortSignal.timeout(3_000),
         })
-        try { if (closeResp.body && !closeResp.body.locked) await closeResp.body.cancel() } catch {}
+        discardResponseBody(closeResp)
       } catch { /* ignore */ }
       throw error
     }
@@ -2093,7 +2094,7 @@ export class ZcodeCaptchaBrowser {
         const closeResp = await fetch(`http://127.0.0.1:${this.port}/json/close/${page.targetId}`, {
           signal: AbortSignal.timeout(3_000),
         })
-        try { if (closeResp.body && !closeResp.body.locked) await closeResp.body.cancel() } catch {}
+        discardResponseBody(closeResp)
       } catch { /* 关不掉也无妨 */ }
     })()
   }

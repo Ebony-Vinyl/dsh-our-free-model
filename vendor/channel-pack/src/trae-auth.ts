@@ -9,7 +9,7 @@
  */
 
 import { Service, type Context } from '@deepseek-ai/cordis'
-import { discardResponseBody } from './response-body.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import {
@@ -566,7 +566,7 @@ export class TraeAuth extends Service {
         signal: AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS),
       })
       if (!response.ok) {
-        await discardResponseBody(response)
+        discardResponseBody(response)
         return undefined
       }
       const parsed = parseTraeUserInfoResponse(await response.json() as Record<string, unknown>)
@@ -688,7 +688,7 @@ export class TraeAuth extends Service {
         signal: AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS),
       })
       if (!response.ok) {
-        await discardResponseBody(response)
+        discardResponseBody(response)
         // 非 2xx 是真实故障（凭据失效 / 上游异常），如实记录一次。
         this.warn(`fetchModels: HTTP ${response.status} ${response.statusText}`)
         return []

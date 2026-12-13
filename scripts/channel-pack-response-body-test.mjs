@@ -198,10 +198,11 @@ await check('opencode / raccoon / loomy-wechat / minimax-oauth cancel non-2xx bo
   tracker.assertAllClosed('misc-channels')
 })
 
-await check('real-undici: repeated large 403/502 channel panel probes do not crash Node 24 undici', async () => {
+await check('real-undici: repeated large 403/502 channel probes release every response body', async () => {
   const bigBody = Buffer.from('E'.repeat(128 * 1024), 'utf8')
+  let requests = 0
   const server = http.createServer((req, res) => {
-    res.writeHead(403, {
+    res.writeHead(++requests % 2 ? 403 : 502, {
       'content-type': 'text/plain',
       'content-length': String(bigBody.length),
       connection: 'close',
@@ -211,11 +212,13 @@ await check('real-undici: repeated large 403/502 channel panel probes do not cra
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
   const baseUrl = `http://127.0.0.1:${port}`
-  const uncaught = []
-  const onUncaught = err => uncaught.push(err)
-  process.on('uncaughtException', onUncaught)
+  const replies = []
   try {
-    const localFetcher = (url, init) => globalThis.fetch(`${baseUrl}/probe`, { method: init?.method ?? 'GET', signal: init?.signal })
+    const localFetcher = async (url, init) => {
+      const response = await globalThis.fetch(`${baseUrl}/probe`, { method: init?.method ?? 'GET', signal: init?.signal })
+      replies.push(response)
+      return response
+    }
     const cred = { zcode_jwt: 'jwt', device_mid: 'mid', app_version: '1.0.0' }
     for (let i = 0; i < 6; i += 1) {
       assert.equal(await qoderCredits.fetchQoderCreditBalance(dummyQoderCred, qoderProduct, localFetcher), null)
@@ -223,10 +226,10 @@ await check('real-undici: repeated large 403/502 channel panel probes do not cra
       await zcodeUpstream.reportZcodeActivation(cred, localFetcher)
       await clineModels.fetchClineRemoteModels(clineProductMod.CLINE, { fetcher: localFetcher, credential: { access_token: 'tok', refresh_token: 'ref', expires_at: Date.now() + 3600_000 } })
     }
-    await new Promise(resolve => setTimeout(resolve, 150))
-    assert.equal(uncaught.length, 0, `unexpected uncaught exceptions: ${uncaught.map(e => e?.message ?? e).join('; ')}`)
+    assert.ok(requests >= 24)
+    assert.equal(replies.length, requests)
+    assert.equal(replies.filter(reply => !reply.bodyUsed).length, 0, 'unreleased native responses')
   } finally {
-    process.off('uncaughtException', onUncaught)
     await new Promise(resolve => server.close(resolve))
   }
 })

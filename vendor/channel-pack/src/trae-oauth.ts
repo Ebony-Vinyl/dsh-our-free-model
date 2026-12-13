@@ -18,7 +18,7 @@
  */
 
 import { createServer, type Server } from 'node:http'
-import { discardResponseBody } from './response-body.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { credentialExpiresAtMs, jwtExpiresAtMs } from './credential-expiry.js'
 import {
   TRAE_EXCHANGE_PATH,
@@ -436,7 +436,7 @@ export async function exchangeTraeCallback(
         }
       }
     } else {
-      await discardResponseBody(userInfoResp)
+      discardResponseBody(userInfoResp)
     }
   } catch { /* 容错：沿用回调 userInfo（对齐 login.sh:208-209） */ }
 

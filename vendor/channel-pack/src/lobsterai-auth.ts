@@ -10,7 +10,7 @@
  */
 
 import { Service, type Context } from '@deepseek-ai/cordis'
-import { discardResponseBody } from './response-body.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import {
   LOBSTERAI_REQUEST_TIMEOUT_MS,
@@ -663,7 +663,7 @@ export class LobsteraiAuth extends Service {
         signal: AbortSignal.timeout(LOBSTERAI_REQUEST_TIMEOUT_MS),
       })
       if (!response.ok) {
-        await discardResponseBody(response)
+        discardResponseBody(response)
         return []
       }
       return parseLobsteraiModels(await response.json() as unknown)

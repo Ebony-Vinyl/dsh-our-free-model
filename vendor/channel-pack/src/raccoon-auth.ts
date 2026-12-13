@@ -20,7 +20,7 @@
  */
 
 import { Service, type Context } from '@deepseek-ai/cordis'
-import { discardResponseBody } from './response-body.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { AccountPool } from './account-pool.js'
 import type { ClaimOutcome, CreditBalance } from './credits.js'
@@ -492,7 +492,7 @@ export class RaccoonAuth extends Service {
         },
       )
       if (!response.ok) {
-        await discardResponseBody(response)
+        discardResponseBody(response)
         return []
       }
       const payload = await response.json() as unknown

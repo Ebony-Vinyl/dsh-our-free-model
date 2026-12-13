@@ -11,6 +11,7 @@
  * 故**两种形态都必须认**（asar `oauth-client.js:70-114` 也是分开处理的）。
  */
 
+import { discardResponseBody } from '../../../src/response-body.js'
 import { createHash, randomBytes } from 'node:crypto'
 import {
   MINIMAX,
@@ -212,7 +213,7 @@ export async function startMinimaxDeviceAuthorization(
     signal: AbortSignal.timeout(MINIMAX_OAUTH_TIMEOUT_MS),
   })
   if (!response.ok) {
-    try { if (response.body && !response.body.locked) await response.body.cancel() } catch {}
+    discardResponseBody(response)
     throw new Error(`MiniMax 设备码申请失败（HTTP ${response.status}）`)
   }
   const parsed = parseMinimaxDeviceAuthorization(await response.json().catch(() => undefined))

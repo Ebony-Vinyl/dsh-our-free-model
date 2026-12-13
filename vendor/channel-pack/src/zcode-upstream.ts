@@ -33,7 +33,7 @@
  */
 
 import type { ZcodeCredential } from './zcode.js'
-import { discardResponseBody } from './response-body.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { ZCODE_APP_VERSION_FALLBACK } from './zcode.js'
 import { hasZcodeUnusualActivity, parseZcodeBusinessCode } from './zcode-diagnostics.js'
 import type { ZcodeRemoteModelLike } from './zcode-product.js'
@@ -288,7 +288,7 @@ export async function fetchZcodeBalance(
     headers: buildZcodeHeaders(credential, { authorization: `Bearer ${credential.zcode_jwt}` }),
   }, 30_000)
   if (!response.ok) {
-    await discardResponseBody(response)
+    discardResponseBody(response)
     return undefined
   }
 
@@ -391,7 +391,7 @@ async function fetchClaimablePlans(
       15_000,
     )
     if (!response.ok) {
-      await discardResponseBody(response)
+      discardResponseBody(response)
       return []
     }
     const parsed = await response.json() as { data?: { plans?: unknown } }
@@ -438,7 +438,7 @@ export async function reportZcodeActivation(
           app_version: appVersion,
         }),
       }, 20_000)
-      await discardResponseBody(response)
+      discardResponseBody(response)
     } catch {
       // 上报失败不阻塞（下一次调用会再补）。
     }
@@ -461,7 +461,7 @@ export async function fetchZcodeClaimablePlans(
     headers: buildZcodeHeaders(credential, { json: false, authorization: `Bearer ${credential.zcode_jwt}` }),
   }, 25_000)
   if (!response.ok) {
-    await discardResponseBody(response)
+    discardResponseBody(response)
     return []
   }
   let parsed: { data?: { plans?: unknown } }
@@ -650,7 +650,7 @@ export async function fetchZcodeCaptchaConfig(
       headers: buildZcodeHeaders(credential, { authorization: `Bearer ${credential.zcode_jwt}`, json: false }),
     }, 20_000)
     if (!response.ok) {
-      await discardResponseBody(response)
+      discardResponseBody(response)
       return undefined
     }
     const parsed = await response.json() as {
@@ -715,7 +715,7 @@ export async function fetchZcodeModels(
       headers: buildZcodeHeaders(credential, { authorization: `Bearer ${credential.zcode_jwt}`, json: false }),
     }, 20_000)
     if (!response.ok) {
-      await discardResponseBody(response)
+      discardResponseBody(response)
       return undefined
     }
     const parsed = await response.json() as { data?: { builtinModels?: unknown } }

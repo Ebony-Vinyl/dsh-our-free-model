@@ -55,7 +55,7 @@
  */
 
 import { TtlCache } from './ttl-cache.js'
-import { discardResponseBody } from './response-body.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import type { ClineModel } from './cline-models.js'
 
 /** 社区模型目录（公开、无需认证）。与参考实现的 `MODELS_DEV_URL` 同源。 */
@@ -241,7 +241,7 @@ export function makeClineModelsDevLoader(
         signal: AbortSignal.timeout(CLINE_MODELS_DEV_TIMEOUT_MS),
       })
       if (!response.ok) {
-        await discardResponseBody(response)
+        discardResponseBody(response)
         throw new Error(`models.dev HTTP ${response.status}`)
       }
       return parseClineModelsDev(await response.json())

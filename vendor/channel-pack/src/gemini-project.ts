@@ -30,6 +30,7 @@
  * 返回空串继续发推理，与原版不一致。
  */
 
+import { discardResponseBody } from '../../../src/response-body.js'
 import {
   GEMINI_CREDITS_TIMEOUT_MS,
   GEMINI_DEFAULT_PROJECT,
@@ -148,7 +149,7 @@ export async function resolveGeminiProject(
         signal,
       })
       if (!response.ok) {
-        try { if (response.body && !response.body.locked) await response.body.cancel() } catch {}
+        discardResponseBody(response)
         lastError = `loadCodeAssist HTTP ${response.status}`
         continue
       }

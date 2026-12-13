@@ -33,7 +33,7 @@
  */
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { discardResponseBody } from './response-body.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -339,7 +339,7 @@ async function fetchAndCache(): Promise<void> {
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   })
   if (!response.ok) {
-    await discardResponseBody(response)
+    discardResponseBody(response)
     throw new Error(`HTTP ${response.status}`)
   }
   const body = (await response.json()) as Record<string, { models?: Record<string, unknown> }>

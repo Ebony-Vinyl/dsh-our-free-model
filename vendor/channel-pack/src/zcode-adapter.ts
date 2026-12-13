@@ -1,5 +1,5 @@
 import { withQueueAccountRotation } from './queue-rotation.js'
-import { discardResponseBody } from './response-body.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { checkQueuedResponse, ModelQueuedError } from './model-queue.js'
 /**
  * ZCode（智谱 z.ai 免费额度）LLM 适配器。
@@ -1117,7 +1117,7 @@ export class ZcodeAdapter extends LlmAdapter {
               response = otherResponse
               break
             }
-            await discardResponseBody(otherResponse)
+            discardResponseBody(otherResponse)
             // 换腿也失败 ⇒ 落回原有错误处理（用**原**通道的 status/text，
             //   免得把「换腿失败」报成用户看到的那个错误）
             this.options.log?.(

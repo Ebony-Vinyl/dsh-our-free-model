@@ -24,7 +24,7 @@
  */
 
 import { randomBytes } from 'node:crypto'
-import { discardResponseBody } from './response-body.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import {
   RACCOON_QR_STATUS,
   RACCOON_REQUEST_TIMEOUT_MS,
@@ -343,7 +343,7 @@ export async function fetchRaccoonUserInfo(
       signal: AbortSignal.timeout(RACCOON_REQUEST_TIMEOUT_MS),
     })
     if (!response.ok) {
-      await discardResponseBody(response)
+      discardResponseBody(response)
       return {}
     }
     const envelope = parseEnvelope(await response.json(), response.status)

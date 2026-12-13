@@ -1,5 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
-import { discardResponseBody } from './response-body.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import Schema from '@deepseek-ai/schemastery'
@@ -852,7 +852,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
         signal: AbortSignal.timeout(30_000),
       })
       if (!response.ok) {
-        await discardResponseBody(response)
+        discardResponseBody(response)
         return []
       }
       return parseLoomyRemoteModels(await response.json())
