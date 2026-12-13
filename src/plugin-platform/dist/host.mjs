@@ -8878,7 +8878,10 @@ var HelperSession = class {
 async function startProcess(options) {
   return new HelperSession(options).boot();
 }
-async function startByteProcess({ entry, directory, home, executable, args, environment = {}, homeEnvironment = [], signal, validate: validate3, onClose, lifetimeMs }) {
+function startByteProcess(options) {
+  return launchByteProcess(options, "");
+}
+async function launchByteProcess({ entry, directory, home, executable, args, environment = {}, homeEnvironment = [], signal, validate: validate3, onClose, lifetimeMs }, searchPath) {
   throwIfAborted(signal);
   await validate3();
   const launch = { executable, args, cwd: directory, hostPid: process.pid, ownerFile: path15.join(directory, ".process-owner"), maxProcesses: entry.launch.maxProcesses, maxMemoryBytes: entry.launch.maxMemoryBytes };
@@ -8887,11 +8890,7 @@ async function startByteProcess({ entry, directory, home, executable, args, envi
     ...process.platform === "win32" ? { SystemRoot: process.env.SystemRoot ?? "C:\\Windows", WINDIR: process.env.SystemRoot ?? "C:\\Windows", COMSPEC: windowsSystem("cmd.exe") } : {},
     ...environment,
     ...Object.fromEntries(homeEnvironment.map((name) => [name, home])),
-    // Empty by default: a launched child must not reach anything through PATH
-    // search. The callers that need a fixed search path (the system archive
-    // reader runs tar, which forks gzip/bzip2/xz by bare name) state it in
-    // `environment`, and that explicit value wins over the empty default.
-    PATH: environment.PATH ?? "",
+    PATH: searchPath,
     HOME: home,
     USERPROFILE: home,
     APPDATA: home,
