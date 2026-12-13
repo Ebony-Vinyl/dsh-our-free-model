@@ -91,7 +91,10 @@
           if (!Number.isFinite(fields.getTime()) || !fields.toISOString().startsWith(iso[1])) return false
           ms = Date.parse(entry)
         }
-        return Number.isSafeInteger(ms) && ms >= 0 && ms <= Date.now()
+        // A remote browser can lag the host that stamped the catalog. Allow
+        // five minutes of clock skew without accepting far-future timestamps.
+        const maxClockSkewMs = 5 * 60_000
+        return Number.isSafeInteger(ms) && ms >= 0 && ms <= Date.now() + maxClockSkewMs
       }
       const array = (entries, check) => {
         if (!Array.isArray(entries)) fail()

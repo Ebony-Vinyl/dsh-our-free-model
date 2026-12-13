@@ -124,6 +124,20 @@ const fetched = '2026-12-03T04:50:00.000Z'
 for (const refreshedAt of [fetched, Date.parse(fetched), '2024-02-29T23:30:00Z', '2024-03-01T00:30:00+01:00']) {
   validateChannelResult('model.list', liveModels(refreshedAt))
 }
+// A remote browser can be behind the host. Freeze its clock for the exact cutoff.
+const realNow = Date.now
+try {
+  const browserNow = Date.parse(fetched)
+  Date.now = () => browserNow
+  const cutoff = browserNow + 5 * 60_000
+  for (const ms of [browserNow + 5_000, cutoff]) {
+    validateChannelResult('model.list', liveModels(new Date(ms).toISOString()))
+    validateChannelResult('model.list', liveModels(ms))
+  }
+  for (const stamp of [cutoff + 1, new Date(cutoff + 1).toISOString()]) {
+    assert.throws(() => validateChannelResult('model.list', liveModels(stamp)), { code: 'INVALID_CHANNEL_RESPONSE' })
+  }
+} finally { Date.now = realNow }
 const future = Date.now() + 86_400_000
 for (const refreshedAt of [
   undefined, null, false, {}, [], '', 'not-a-date', '0', '12/03/2025', '2025-12-03', '2025-12-03T04:50:00',
