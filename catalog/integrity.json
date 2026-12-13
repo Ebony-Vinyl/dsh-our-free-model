@@ -469,8 +469,8 @@
     },
     {
       "path": "src/plugin-platform/dist/host.mjs",
-      "size": 560986,
-      "sha256": "327454d428dbca06dce5413c6e467deb66de9edbd00c28abf4b57f531b757b59"
+      "size": 561087,
+      "sha256": "06f223a482bbe5ff0826fb88432e35b8f5004f678af6c78253457b2fb35eee86"
     },
     {
       "path": "src/plugin-platform/dist/loader.mjs",
