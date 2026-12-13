@@ -261,7 +261,23 @@ export async function startProcess(options) { return new HelperSession(options).
 
 /** Private byte protocol for reviewed CLIs. Uses the same owned process tree as
  * RPC helpers, but never asks a third-party executable to speak OFM's RPC. */
-export async function startByteProcess({ entry, directory, home, executable, args, environment = {}, homeEnvironment = [], signal, validate, onClose, lifetimeMs }) {
+export function startByteProcess(options) {
+  return launchByteProcess(options, '')
+}
+
+// Host-only Local Hub port. Only the system tar can use the POSIX search path
+// for gzip/bzip2/xz. Neither the executable nor the environment is caller input.
+export async function startSystemArchiveProcess({ directory, args, signal, validate, onClose, lifetimeMs }) {
+  const windows = process.platform === 'win32'
+  const executable = await fs.realpath(windows ? windowsSystem('tar.exe') : '/usr/bin/tar')
+  return launchByteProcess({
+    entry: { launch: { maxProcesses: 4, maxMemoryBytes: 2 * 1024 ** 3 } },
+    directory, home: directory, executable, args, environment: { LANG: 'C', LC_ALL: 'C' },
+    signal, validate: () => validate(executable), onClose, lifetimeMs,
+  }, windows ? '' : '/usr/bin:/bin')
+}
+
+async function launchByteProcess({ entry, directory, home, executable, args, environment = {}, homeEnvironment = [], signal, validate, onClose, lifetimeMs }, searchPath) {
   throwIfAborted(signal)
   await validate()
   const launch = { executable, args, cwd: directory, hostPid: process.pid, ownerFile: path.join(directory, '.process-owner'), maxProcesses: entry.launch.maxProcesses, maxMemoryBytes: entry.launch.maxMemoryBytes }
@@ -269,11 +285,7 @@ export async function startByteProcess({ entry, directory, home, executable, arg
   const env = {
     ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot ?? 'C:\\Windows', WINDIR: process.env.SystemRoot ?? 'C:\\Windows', COMSPEC: windowsSystem('cmd.exe') } : {}),
     ...environment, ...Object.fromEntries(homeEnvironment.map(name => [name, home])),
-    // Empty by default: a launched child must not reach anything through PATH
-    // search. The callers that need a fixed search path (the system archive
-    // reader runs tar, which forks gzip/bzip2/xz by bare name) state it in
-    // `environment`, and that explicit value wins over the empty default.
-    PATH: environment.PATH ?? '', HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home,
+    PATH: searchPath, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home,
     XDG_CONFIG_HOME: home, XDG_DATA_HOME: home, XDG_CACHE_HOME: home,
     TMP: directory, TEMP: directory, TMPDIR: directory,
   }

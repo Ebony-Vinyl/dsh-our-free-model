@@ -1,14 +1,17 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { startByteProcess } from '../../../src/plugin-platform/helpers/process.mjs'
+import { startSystemArchiveProcess } from '../../../src/plugin-platform/helpers/process.mjs'
 import { contained, removeOwned } from '../../../src/plugin-platform/helpers/filesystem.mjs'
 import { fail } from '../contracts.mjs'
 
-/** The resolved reader has to stay in the OS directory it was looked up in;
- * resolving a name is only allowed to land on a sibling, never outside. */
+// Both arguments have already been canonicalized by realpath.
+const samePath = (a, b) => process.platform === 'win32' ? path.relative(a, b) === '' : a === b
+
+/** A resolved reader may be a sibling, never a descendant or an outside file. */
 export function readerInsideDirectory(real, root) {
-  return typeof real === 'string' && typeof root === 'string' && path.dirname(real).toLowerCase() === root.toLowerCase()
+  return typeof real === 'string' && typeof root === 'string' && path.isAbsolute(real) && path.isAbsolute(root)
+    && samePath(path.dirname(real), root)
 }
 
 // Only the OS-supplied archive reader is trusted here. Downloaded executables use
@@ -42,10 +45,12 @@ export async function createSystemArchiveReader({ dataDir, signal }) {
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     timer.unref()
     let handle, overflow = false
-    const validate = async () => {
+    const validate = async executable => {
       if (combined.aborted) fail('LH_CANCELLED')
-      const { stat: current } = await inspect()
-      if (current.size !== identity.stat.size || current.mtimeMs !== identity.stat.mtimeMs || current.ino !== identity.stat.ino || current.ctimeMs !== identity.stat.ctimeMs) fail('LH_STORAGE_UNSAFE')
+      const { real, stat: current } = await inspect()
+      if (!samePath(executable, identity.real) || !samePath(real, identity.real)
+        || current.size !== identity.stat.size || current.mtimeMs !== identity.stat.mtimeMs
+        || current.ino !== identity.stat.ino || current.ctimeMs !== identity.stat.ctimeMs) fail('LH_STORAGE_UNSAFE')
     }
     const collect = async (stream, limit) => {
       const chunks = []
@@ -58,10 +63,8 @@ export async function createSystemArchiveReader({ dataDir, signal }) {
       return Buffer.concat(chunks, size > limit ? 0 : size)
     }
     try {
-      handle = await startByteProcess({
-        entry: { launch: { maxProcesses: 4, maxMemoryBytes: 2 * 1024 ** 3 } },
-        directory: session, home: session, executable: identity.real, args,
-        environment: { LANG: 'C', LC_ALL: 'C', ...(process.platform === 'win32' ? {} : { PATH: '/usr/bin:/bin' }) }, signal: combined,
+      handle = await startSystemArchiveProcess({
+        directory: session, args, signal: combined,
         validate, lifetimeMs: timeoutMs, onClose: () => removeOwned(dataDir, session),
       })
       const reads = await Promise.allSettled([collect(handle.output, maxBytes), collect(handle.stderr, 64 * 1024), handle.exit])
