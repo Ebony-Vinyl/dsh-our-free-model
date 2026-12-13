@@ -8838,14 +8838,20 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const identifier = entry => text(entry) && entry.trim() !== ''
       const number = entry => typeof entry === 'number' && Number.isFinite(entry)
       const boolean = entry => typeof entry === 'boolean'
-      // The catalog's "fetched at" line is rendered with `new Date(refreshedAt)`,
-      // and the Qoder adapter reports the ISO instant it recorded
-      // (`qoderLiveCatalogInfo(new Date(...).toISOString())`), so demanding a
-      // number rejected every real live catalog: the card showed
-      // `chan.invalidResponse` and kept the stale snapshot instead. Both shapes
-      // reach this field; either must still name a real instant, because an
-      // unparseable value renders as "Invalid Date" in the notice.
-      const instant = entry => number(entry) || (text(entry) && !Number.isNaN(Date.parse(entry)))
+      // Qoder sends an ISO instant. Older hosts may send epoch milliseconds.
+      const catalogInstant = entry => {
+        let ms = entry
+        if (text(entry)) {
+          const iso = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.exec(entry)
+          if (!iso) return false
+          // Check calendar fields before applying the offset. Date.parse alone
+          // can silently roll a bad date (e.g. February 30) into the next month.
+          const fields = new Date(iso[1] + 'Z')
+          if (!Number.isFinite(fields.getTime()) || !fields.toISOString().startsWith(iso[1])) return false
+          ms = Date.parse(entry)
+        }
+        return Number.isSafeInteger(ms) && ms >= 0 && ms <= Date.now()
+      }
       const array = (entries, check) => {
         if (!Array.isArray(entries)) fail()
         for (const entry of entries) { record(entry); check(entry) }
@@ -8883,7 +8889,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         if (method === 'model.list' && value.catalog != null) {
           record(value.catalog)
           optional(value.catalog, 'source', text); optional(value.catalog, 'snapshotDate', text)
-          optional(value.catalog, 'refreshedAt', instant)
+          const { source, refreshedAt } = value.catalog
+          if ((source === 'live' || refreshedAt !== undefined) && !catalogInstant(refreshedAt)) fail()
         }
       } else if (method === 'credits.claimAll' && value?.results !== undefined) {
         array(value.results, entry => {
