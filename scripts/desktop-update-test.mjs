@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import crypto from 'node:crypto'
+import { spawn } from 'node:child_process'
 import { createDesktopUpdater, selectDesktopRelease, newerVersion, installerChecksum } from '../packages/standalone/desktop-update.mjs'
 
 // `realpath` because macOS hands out a temp dir under `/var`, which is a symlink
@@ -20,6 +21,7 @@ const fixtureFetch = async (url) => {
   requests++
   if (mode === 'redirect') return new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/private' } })
   if (mode === 'network') throw new TypeError('fetch failed')
+  if (mode === 'network-dns') throw new TypeError('fetch failed', { cause: Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }) })
   if (url.startsWith('https://api.github.com/')) return new Response(JSON.stringify([
     { tag_name: 'v2.7.9', assets: [{ name: 'dsh-our-free-model-2.7.9.tgz' }] },
     { ...release('9.0.0'), prerelease: true }, release('2.7.3'), release('2.7.1'),
@@ -86,8 +88,61 @@ try {
     const latest = manager('latest', { version: '2.8.0' }); assert.equal((await runCheck(latest)).available, false); assert.throws(() => latest.download(), /先检查/)
   })
   await check('网络失败显示错误且允许重新检查恢复', async () => {
-    const updater = manager('recovery'); mode = 'network'; updater.check(); assert.equal((await updater.settled()).phase, 'error')
+    const updater = manager('recovery'); mode = 'network-dns'; updater.check(); const failed = await updater.settled()
+    assert.equal(failed.phase, 'error'); assert.match(failed.error, /ENOTFOUND/); assert.match(failed.error, /网络或代理/)
+    assert.equal(failed.releasesURL, release('2.7.3').assets[0].browser_download_url.split('/download/')[0])
     mode = 'ok'; assert.equal((await runCheck(updater)).available, true)
+  })
+  await check('安装器失败原因保留到成功检查，区分锁占用与安装器退出', async () => {
+    const directory = path.join(scratch, 'install-diagnostic/desktop-updates')
+    fs.mkdirSync(directory, { recursive: true })
+    fs.writeFileSync(path.join(directory, 'last-install.json'), JSON.stringify({ ok: false, stage: 'installer-exit', installerExitCode: 5 }))
+    const updater = manager('install-diagnostic')
+    assert.equal(updater.status().phase, 'error')
+    assert.match(updater.status().error, /退出代码为 5/)
+    mode = 'network'; updater.check(); const failed = await updater.settled()
+    assert.equal(failed.phase, 'error'); assert.match(failed.error, /官方更新源/)
+    assert.equal(JSON.parse(fs.readFileSync(path.join(directory, 'last-install.json'), 'utf8')).installerExitCode, 5)
+    mode = 'ok'; assert.equal((await runCheck(updater)).phase, 'idle')
+    assert.equal(fs.existsSync(path.join(directory, 'last-install.json')), false)
+  })
+  await check('安装前锁文件超时和摘要不匹配有明确恢复提示', async () => {
+    const dir = path.join(scratch, 'failed-install/desktop-updates')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'last-install.json'), JSON.stringify({ ok: false, stage: 'application-stop-timeout' }))
+    assert.match(manager('failed-install').status().error, /未能及时退出/)
+    fs.writeFileSync(path.join(dir, 'last-install.json'), JSON.stringify({ ok: false, stage: 'installer-integrity' }))
+    assert.match(manager('failed-install').status().error, /完整性复核失败/)
+  })
+  if (process.platform === 'win32') await check('Windows 占用的更新凭据保留并报告系统错误码', async () => {
+    const directory = path.join(scratch, 'locked-cache/desktop-updates')
+    fs.mkdirSync(directory, { recursive: true })
+    const ready = path.join(directory, 'ready.json')
+    const marker = path.join(directory, 'lock-ready.txt')
+    fs.writeFileSync(ready, '{"schemaVersion":1}')
+    const quote = value => `'${value.replaceAll("'", "''")}'`
+    const script = `$stream=[System.IO.File]::Open(${quote(ready)},[System.IO.FileMode]::Open,[System.IO.FileAccess]::Read,[System.IO.FileShare]::Read);[System.IO.File]::WriteAllText(${quote(marker)},'ready');[Console]::ReadLine()|Out-Null;$stream.Dispose()`
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] })
+    const closed = new Promise(resolve => child.once('close', resolve))
+    try {
+      const deadline = Date.now() + 30000
+      while (!fs.existsSync(marker) && child.exitCode === null && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+      assert.equal(fs.readFileSync(marker, 'utf8'), 'ready')
+      const updater = manager('locked-cache'); updater.check(); const state = await updater.settled()
+      assert.equal(state.phase, 'error')
+      assert.match(state.error, /文件被占用|无法替换/)
+      assert.match(state.error, /EPERM|EBUSY|EACCES/)
+      assert.equal(fs.existsSync(ready), true)
+      assert.throws(() => updater.download(), /先检查/)
+    } finally {
+      child.stdin.end('\n')
+      await Promise.race([closed, new Promise(resolve => setTimeout(resolve, 3000))])
+      if (child.exitCode === null) child.kill()
+    }
+    assert.equal((await runCheck(manager('locked-cache'))).phase, 'idle')
+    assert.equal(fs.existsSync(ready), false)
   })
   await check('实际管理接口要求私有会话与同源，且不提供 HTTP 安装入口', async () => {
     const savedFetch = globalThis.fetch

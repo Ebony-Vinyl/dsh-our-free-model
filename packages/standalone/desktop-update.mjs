@@ -7,6 +7,8 @@ import { mkdir, open, rename, unlink } from 'node:fs/promises'
 const REPO = 'Ebony-Vinyl/dsh-our-free-model'
 const MAX_INSTALLER = 256 * 1024 * 1024
 const allowedHosts = new Set(['api.github.com', 'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'])
+const networkErrorCodes = new Set(['ECONNABORTED', 'ECONNREFUSED', 'ECONNRESET', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'ENOTFOUND', 'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET'])
+const lockedFileErrorCodes = new Set(['EBUSY', 'EEXIST', 'EPERM'])
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode })
 const versionParts = value => /^\d+\.\d+\.\d+$/.test(value ?? '') ? value.split('.').map(Number) : null
 export function newerVersion(left, right) {
@@ -47,17 +49,51 @@ export function installerChecksum(text, name) {
   return values[0]
 }
 
+function updateErrorMessage(error) {
+  const code = error?.code ?? error?.cause?.code
+  if (error?.name === 'AbortError') return '更新操作已停止'
+  if (error?.name === 'TimeoutError') return '官方更新源响应超时，请稍后重试'
+  if (error instanceof SyntaxError) return '官方更新信息格式无效，请稍后重试'
+  if (networkErrorCodes.has(code) || error?.message === 'fetch failed') {
+    return code
+      ? `无法连接官方更新源（${code}），请检查网络或代理后重试`
+      : '无法连接官方更新源，请检查网络或代理后重试'
+  }
+  if (code === 'ENOSPC') return '更新缓存磁盘空间不足（ENOSPC），请清理磁盘空间后重试'
+  if (lockedFileErrorCodes.has(code)) {
+    return `更新缓存文件被占用或无法替换（${code}），请关闭正在使用安装包的程序后重试`
+  }
+  if (code === 'EACCES') return '无权访问更新缓存（EACCES），请检查目录权限后重试'
+  if (code) return `更新操作失败（${code}），请重试并记录此错误代码`
+  return String(error?.message ?? '更新失败')
+}
+
+function installFailureMessage(record) {
+  switch (record.stage) {
+    case 'application-stop-timeout':
+      return '桌面客户端未能及时退出，安装器没有启动。请关闭占用进程后重新检查更新。'
+    case 'installer-integrity':
+      return '安装前完整性复核失败，安装器没有启动。请重新下载官方安装包。'
+    case 'installer-exit':
+      return Number.isInteger(record.installerExitCode)
+        ? `官方安装器退出代码为 ${record.installerExitCode}，更新未确认完成。请重新检查并重试。`
+        : '官方安装器未能完成更新。请重新检查并重试。'
+    default:
+      return '上次更新安装未完成，已尝试重新打开原应用，请重新检查更新。'
+  }
+}
+
 export function createDesktopUpdater({ dataDir, version, platform = process.platform, arch = process.arch, fetchImpl = fetch }) {
   const supported = platform === 'win32' && arch === 'x64' && versionParts(version) !== null && typeof dataDir === 'string' && path.isAbsolute(dataDir)
   const directory = path.join(dataDir ?? '.', 'desktop-updates')
-  let snapshot = { currentVersion: version ?? '', supported, phase: 'idle', latest: null, available: false,
+  let snapshot = { currentVersion: version ?? '', supported, releasesURL: `https://github.com/${REPO}/releases`, phase: 'idle', latest: null, available: false,
     checkedAt: null, received: 0, total: 0, error: '' }
   try {
     const file = path.join(directory, 'last-install.json')
     const stat = fs.lstatSync(file)
     if (stat.isFile() && stat.size < 16384) {
       const result = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
-      if (result.ok === false) snapshot = { ...snapshot, phase: 'error', error: '上次更新安装未完成，请重新检查更新。' }
+      if (result.ok === false) snapshot = { ...snapshot, phase: 'error', error: installFailureMessage(result) }
     }
   } catch { /* 没有安装记录或记录不完整时，仍允许检查更新。 */ }
   let candidate = null, active = null, controller = null, closed = false
@@ -92,11 +128,7 @@ export function createDesktopUpdater({ dataDir, version, platform = process.plat
     controller = new AbortController()
     snapshot = { ...snapshot, phase, error: '' }
     active = Promise.resolve().then(run).catch(error => {
-      snapshot = { ...snapshot, phase: 'error', error: error?.name === 'AbortError' ? '更新操作已停止'
-        : error?.name === 'TimeoutError' ? '更新源响应超时，请稍后重试'
-          : error instanceof SyntaxError ? '官方更新信息格式无效，请稍后重试'
-            : error?.code ? '无法写入更新缓存，请检查磁盘空间与目录权限'
-              : error?.message === 'fetch failed' ? '无法连接官方更新源，请稍后重试' : String(error?.message ?? '更新失败') }
+      snapshot = { ...snapshot, phase: 'error', error: updateErrorMessage(error) }
     }).finally(() => { active = null })
     return status()
   }
@@ -110,15 +142,16 @@ export function createDesktopUpdater({ dataDir, version, platform = process.plat
   return {
     status,
     check() { return begin('checking', async () => {
-      await unlink(path.join(directory, 'ready.json')).catch(error => { if (error.code !== 'ENOENT') throw error })
-      await unlink(path.join(directory, 'last-install.json')).catch(error => { if (error.code !== 'ENOENT') throw error })
       const releases = []
       for (let page = 1; page <= 5; page++) {
         const rows = JSON.parse(await text(`https://api.github.com/repos/${REPO}/releases?per_page=20&page=${page}`, 2 * 1024 * 1024))
         if (!Array.isArray(rows)) throw fail('官方发布列表格式无效')
         releases.push(...rows); if (rows.length < 20) break
       }
-      candidate = selectDesktopRelease(releases, arch)
+      const selected = selectDesktopRelease(releases, arch)
+      await unlink(path.join(directory, 'ready.json')).catch(error => { if (error.code !== 'ENOENT') throw error })
+      await unlink(path.join(directory, 'last-install.json')).catch(error => { if (error.code !== 'ENOENT') throw error })
+      candidate = selected
       snapshot = { ...snapshot, phase: 'idle', latest: candidate ? { version: candidate.version, notes: candidate.notes, publishedAt: candidate.publishedAt, releaseURL: candidate.releaseURL, size: candidate.size } : null,
         checkedAt: Date.now(), available: !!candidate && newerVersion(candidate.version, version), received: 0, total: 0 }
     }) },
@@ -127,8 +160,8 @@ export function createDesktopUpdater({ dataDir, version, platform = process.plat
       const selected = candidate
       return begin('downloading', async () => {
         await mkdir(directory, { recursive: true, mode: 0o700 })
-        await unlink(path.join(directory, 'ready.json')).catch(error => { if (error.code !== 'ENOENT') throw error })
         const checksum = installerChecksum(await text(selected.sumsURL, 128 * 1024), selected.name)
+        await unlink(path.join(directory, 'ready.json')).catch(error => { if (error.code !== 'ENOENT') throw error })
         const target = path.join(directory, `installer-${checksum}.exe`)
         snapshot = { ...snapshot, received: 0, total: selected.size }
         if (!await verifyFile(target, selected.size, checksum)) {
