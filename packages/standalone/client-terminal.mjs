@@ -505,6 +505,7 @@ export async function launchClientTerminal(plan, {
     let launch
     if (platform === 'win32') {
       const powershell = path.win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+      const psEnv = Object.fromEntries(Object.entries(env).filter(([key, value]) => key.toLowerCase() !== 'psmodulepath' && value !== undefined))
       const acl = `
 $ErrorActionPreference = 'Stop'
 $ofmAcl = New-Object Security.AccessControl.DirectorySecurity
@@ -513,10 +514,10 @@ $ofmAcl.SetOwner($ofmSid)
 $ofmAcl.SetAccessRuleProtection($true, $false)
 $ofmRule = New-Object Security.AccessControl.FileSystemAccessRule($ofmSid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
 $ofmAcl.AddAccessRule($ofmRule)
-Set-Acl -LiteralPath ${psQuote(directory)} -AclObject $ofmAcl
+[System.IO.Directory]::SetAccessControl(${psQuote(directory)}, $ofmAcl)
 `
       await exec(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', encode(acl)], {
-        env, windowsHide: true, timeout: timeoutMs, signal,
+        env: psEnv, windowsHide: true, timeout: timeoutMs, signal,
       })
       if (signal?.aborted) throw fail('Terminal launch was cancelled', 'ABORTED')
       safeDirectory(directory)
@@ -526,7 +527,7 @@ Set-Acl -LiteralPath ${psQuote(directory)} -AclObject $ofmAcl
       launch = {
         channel: spawn(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand',
           encode(`& ${psQuote(path.join(directory, 'supervisor.ps1'))}`)], {
-          env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], shell: false,
+          env: psEnv, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], shell: false,
         }),
       }
     } else {

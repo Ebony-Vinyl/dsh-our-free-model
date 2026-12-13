@@ -6,7 +6,7 @@ import { promisify, inspect } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { randomUUID, randomBytes } from 'node:crypto'
 import { assertContract } from '../../../packages/plugin-sdk/src/index.mjs'
-import { powershell, windowsSystem, processOptions, boundary, writeAtomic } from './filesystem.mjs'
+import { powershell, windowsSystem, processOptions, cleanPowerShellEnv, boundary, writeAtomic } from './filesystem.mjs'
 import { fail, HelperError, safeError, waitFor, timeout, throwIfAborted, requireDecision } from './errors.mjs'
 
 const execute = promisify(execFile)
@@ -36,7 +36,7 @@ async function verifyRootPid(pid, supervisorPid, executable) {
   // to the actual live supervisor child and locked executable through Windows.
   const script = `$ErrorActionPreference='Stop';Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}' | Select-Object ParentProcessId,ExecutablePath | ConvertTo-Json -Compress`
   try {
-    const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], processOptions)
+    const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { ...processOptions, env: cleanPowerShellEnv() })
     const actual = JSON.parse(stdout.replace(/^\uFEFF/, '').trim())
     if (actual.ParentProcessId !== supervisorPid || typeof actual.ExecutablePath !== 'string' || path.resolve(actual.ExecutablePath).toLowerCase() !== path.resolve(executable).toLowerCase()) fail('HELPER_PROTOCOL_ERROR')
   } catch { fail('HELPER_PROTOCOL_ERROR') }
@@ -66,7 +66,7 @@ async function verifyPort(port, pid, nonce, sessionId, signal) {
   const script = `$ErrorActionPreference='Stop'; @(Get-NetTCPConnection -State Listen -LocalPort ${port} | Where-Object {$_.LocalAddress -eq '127.0.0.1'} | Select-Object -ExpandProperty OwningProcess) | ConvertTo-Json -Compress`
   let owner
   try {
-    const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], processOptions)
+    const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { ...processOptions, env: cleanPowerShellEnv() })
     owner = JSON.parse(stdout.trim())
   } catch { fail('HELPER_PORT_BOUNDARY') }
   if ((Array.isArray(owner) ? owner : [owner]).some(value => value !== pid) || !(Array.isArray(owner) ? owner : [owner]).includes(pid)) fail('HELPER_PORT_BOUNDARY')

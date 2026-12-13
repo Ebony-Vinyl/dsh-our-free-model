@@ -9,6 +9,14 @@ import { relativeFile } from './lock.mjs'
 const execute = promisify(execFile)
 export const windowsSystem = name => path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', name)
 export const powershell = () => windowsSystem('WindowsPowerShell/v1.0/powershell.exe')
+export function cleanPowerShellEnv(extra = {}, base = process.env) {
+  const env = {}
+  for (const [key, value] of Object.entries(base)) {
+    if (key.toLowerCase() === 'psmodulepath' || value === undefined) continue
+    env[key] = value
+  }
+  return { ...env, ...extra }
+}
 export const processOptions = { timeout: 30_000, windowsHide: true, maxBuffer: 64 * 1024 }
 let sidPromise
 async function sid() {
@@ -31,7 +39,7 @@ export async function protectDirectory(input) {
     // PowerShell 7 may leave a PSModulePath incompatible with WindowsPowerShell.
     // Read the same ACL through .NET without autoloading its Security module.
     const script = `$ErrorActionPreference='Stop';$a=[System.IO.Directory]::GetAccessControl($env:OFM_HELPER_ACL_PATH);$r=@($a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString()} });[pscustomobject]@{owner=$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value;rules=$r}|ConvertTo-Json -Depth 5 -Compress`
-    const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { ...processOptions, env: { ...process.env, OFM_HELPER_ACL_PATH: directory } })
+    const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { ...processOptions, env: cleanPowerShellEnv({ OFM_HELPER_ACL_PATH: directory }) })
     const acl = JSON.parse(stdout.replace(/^\uFEFF/, '').trim())
     if (acl.owner !== owner || !Array.isArray(acl.rules) || !acl.rules.some(rule => rule.sid === owner) || acl.rules.some(rule => rule.type !== 'Allow' || ![owner, 'S-1-5-18'].includes(rule.sid))) fail('HELPER_STORAGE_UNSAFE')
   } else if ((stat.mode & 0o077) || stat.uid !== process.getuid()) fail('HELPER_STORAGE_UNSAFE')
