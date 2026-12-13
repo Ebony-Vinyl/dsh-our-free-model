@@ -98,6 +98,7 @@ export async function startFixture() {
       return json({ 'en-US': { voices: [ARIA] }, 'zh-CN': { voices: [SIWEI] } })
     }
     if (req.method === 'HEAD' && route === '/transcribe') { res.end(); return }
+    if (route === '/auth/status') return json({ authorized: true, starred: true })
     if (route === '/v1/models') return json({ data: [{ id: model }] })
     if (req.method !== 'POST') return json({ data: [] })
     const bytes = await readBytes(req)

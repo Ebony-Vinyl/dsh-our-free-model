@@ -4,6 +4,7 @@ import path from 'node:path'
 import http from 'node:http'
 import { once } from 'node:events'
 import test from 'node:test'
+import { registerHooks } from 'node:module'
 import { createToolResultMessage } from '@deepseek-ai/dsh-llm'
 import { callRoute, fakeContext, freePort, until } from './lib/fake-kernel.mjs'
 import {
@@ -305,7 +306,20 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
     }))
     const previous = process.env.DSH_HOME
     process.env.DSH_HOME = home
-    const { apply, inject } = await import('../index.js')
+    // The plugin reads worker status independently of the standalone demo.
+    // Limit the fake lane to this entry point and the loopback fixture.
+    const entry = new URL('../index.js', import.meta.url).href
+    const lane = { mode: 'worker', base: fixture.url + '/v1' }
+    const hooks = registerHooks({
+      resolve(specifier, context, next) {
+        if (context.parentURL === entry && specifier === './src/vault.js') {
+          const source = 'export const unlockSealedLane = () => (' + JSON.stringify(lane) + ')'
+          return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true }
+        }
+        return next(specifier, context)
+      },
+    })
+    const { apply, inject } = await import(entry).finally(() => hooks.deregister())
     const ctx = fakeContext({ inject, mounted: ['llm', 'webServer', 'attachments'] })
     const attachments = new Map()
     for (const [id, bytes] of [
@@ -329,6 +343,7 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
       await until(async () => (await plugin('/health').catch(() => null))?.ok, { what: 'plugin forward mount' })
       assert.deepEqual((await success(await plugin('/v1/models'))).data.find(row => row.id === TTS).x_ofm_capabilities, ['tts'])
       const wav = await plugin('/v1/audio/speech', { body: speech })
+      assert.equal(wav.status, 200)
       assert.deepEqual(Buffer.from(await wav.arrayBuffer()), fixture.output)
       assert.equal((await success(await plugin('/v1/audio/transcriptions', { body: transcription() }))).text, 'Hello, OFM.')
       assert.equal((await success(await plugin('/v1/chat/completions', { body: chatTurn() }))).choices[0].message.content, DEMO_REPLY)
