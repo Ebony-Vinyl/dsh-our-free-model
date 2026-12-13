@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { t } from '../packages/standalone/frontend/i18n.mjs'
-import { testModelIdFor } from '../packages/standalone/frontend/models-data.mjs'
+import { describeProbe, testModelIdFor } from '../packages/standalone/frontend/models-data.mjs'
 import vm from 'node:vm'
 
 // 执行组件实际的异步操作函数，模拟 Host 返回和状态更新，不复制业务逻辑。
@@ -18,7 +18,8 @@ function operation(host, options = {}) {
   const pending = { current: undefined }
   const activeRef = { current: true }
   const context = {
-    host, pending, activeRef, AbortController, Error, t, testModelIdFor,
+    host, pending, activeRef, AbortController, Error, t, testModelIdFor, describeProbe,
+    probeStateName: state => t(`mdl.status.${state}`),
     summary: options.summary ?? { eacAuth: { authorized: true, starred: true } },
     isNvidiaNim: options.isNvidiaNim ?? (() => false),
     needsNvidiaNimAuth: options.needsNvidiaNimAuth ?? (() => false),
@@ -70,6 +71,23 @@ export async function verifyModelOperation() {
   assert.deepEqual(modelIds, [model.id, 'account:' + model.id])
   assert.equal(succeeded.state.test.state, 'success')
   assert.equal(succeeded.state.error, '')
+
+  // #1249：一轮只探 1 个模型，提示必须点名模型与判定，或说明为什么没探。
+  const probed = async outcome => {
+    const run = operation({ refreshModels: async probe => { assert.equal(probe, true); return outcome } })
+    await run.run('probe')
+    assert.equal(run.state.error, '')
+    return run.state.message
+  }
+  assert.equal(await probed({ 'big-pickle': { state: 'available', latencyMs: 2188 } }), '本次探测 big-pickle：已探测可用（2.2 秒）')
+  assert.equal(await probed({ 'big-pickle': { state: 'throttled' } }), '本次探测 big-pickle：限流中')
+  assert.equal(await probed({}), '没有可探测的模型，本次未发送探测请求')
+  assert.match(await probed({ skipped: 'quota', retryAt: Date.now() + 60_000 }), /^免费车道额度保护中，本次未探测/)
+  assert.equal(await probed({ skipped: 'locked', message: '客户端已锁定' }), '本次未探测：客户端已锁定')
+  assert.equal(await probed(undefined), '可用性探测已完成', '旧后端不回 probe 时保留笼统提示')
+  const refreshedOnly = operation({ refreshModels: async probe => { assert.equal(probe, false) } })
+  await refreshedOnly.run('refresh')
+  assert.equal(refreshedOnly.state.message, '模型清单已更新')
 
   const probeFailed = operation({ refreshModels: async () => { throw new Error('探测失败') } })
   await probeFailed.run('probe')

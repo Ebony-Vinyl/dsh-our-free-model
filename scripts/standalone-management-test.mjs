@@ -325,12 +325,19 @@ try {
   })
   await check('刷新不默认推理，主动探测和单模型测试执行核心并写入统计', async () => {
     const before = calls
-    assert.equal((await request('/api/management/models/refresh', { body: {} })).status, 200)
+    const listed = await request('/api/management/models/refresh', { body: {} })
+    assert.equal(listed.status, 200)
+    assert.equal(Object.hasOwn(await listed.json(), 'probe'), false, '不探测时不带 probe 字段')
     assert.equal(calls, before)
     const models = (await (await request('/api/management/summary')).json()).catalog
     assert.deepEqual(models.map(row => row.id), [model, kilo])
-    assert.equal((await request('/api/management/models/refresh', { body: { probe: true } })).status, 200)
+    const probed = await request('/api/management/models/refresh', { body: { probe: true } })
+    assert.equal(probed.status, 200)
     assert.equal(calls, before + 1)
+    // #1249：响应点名本轮探测的模型与判定，前端据此提示，而不是笼统地报「已完成」。
+    const { probe } = await probed.json()
+    assert.deepEqual(Object.keys(probe), [model])
+    assert.equal(typeof probe[model].state, 'string')
     assert.equal((await request('/api/management/models/refresh', { body: { probe: 'yes' } })).status, 400)
     const tested = await request('/api/management/models/test', { body: { model } })
     assert.equal(tested.status, 200)
