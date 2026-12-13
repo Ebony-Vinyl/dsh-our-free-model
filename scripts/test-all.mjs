@@ -268,6 +268,7 @@ const suites = [
   ['gateway-disconnect', 'gateway-disconnect-test.mjs', []],
   ['standalone-nav', 'standalone-nav-test.mjs', []],
   ['headroom', 'headroom-test.mjs', []],
+  ['response-body-cleanup', 'response-body-cleanup-test.mjs', []],
 ].filter(([name]) => (mode === 'contributor' ? !contributorExcluded.has(name)
   : mode === 'release' ? releaseSuites.has(name) : true)
   && (only === null || name.startsWith(only)))

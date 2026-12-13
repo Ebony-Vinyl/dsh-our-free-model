@@ -53,6 +53,7 @@
 | 提交生产状态 | `src/plugin-platform/production.mjs` 的 `statePort` | 先 draft 后持久化，成功才替换内存；保留 version 1 格式 |
 | 表达未知用量 | completion 写入 `record.noUsage`，账本按未知处理 | 缺 usage 与真实零必须分开 |
 | 流终态判定 | `src/plugin-platform/stream-terminal.mjs` | adapter/transport 共用；非 Chat reason 的协议差异保留 |
+| 放弃未读取的 HTTP 响应体 | `src/response-body.js` | 仅在调用方不再使用响应时调用。正在读取的流由持有 reader 的代码负责释放。 |
 | OpenAI 音频入口 | `src/forward.js`、`src/audio-http.js` | 独立端监听和管理页共享进程内配额，插件使用同一协议处理器。LAN 和 Gemini 沿用文本目录。 |
 | NVIDIA 语音、图片准入与本地目录 | `src/multimodal.js`、`src/adapter.js`、`src/local-models.js` | 管理页复用现有鉴权、聚合目录和设置写入。合成演示由 `scripts/multimodal-demo.mjs` 显式启动。 |
 | Local Hub 模块、能力与管理 API | `packages/local-hub/registry.mjs`、`packages/local-hub/contracts.mjs`、`packages/local-hub/api.mjs` | 单一显式模块/引擎/能力表；available 必须有真实证据；路由仅接受特权管理会话 |
