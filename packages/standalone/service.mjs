@@ -31,10 +31,8 @@ import {
 } from '../../src/plugin-platform/dist/host.mjs'
 import { builtinDescriptors } from '../../src/plugins.js'
 import { combineSubscriptionRuntimes, createMagpieModels } from '../../src/magpie-models.js'
-import { createLocalHub } from '../local-hub/index.mjs'
+import { createProductLocalHub } from '../local-hub/shared/product.mjs'
 import { createGateway as createLocalGateway } from '../local-hub/gateway.mjs'
-import { createNvidiaAudioPort } from '../local-hub/shared/providers.mjs'
-import { createManagedAgentPorts } from '../local-hub/shared/agent-host.mjs'
 
 const PRODUCT = 'our-free-model-standalone'
 const VERSION = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
@@ -157,30 +155,6 @@ export async function startStandalone({
   let nativeCandidateOptions
   let nativeCandidatePurpose
   let explicitSnapshot
-  if (productionMode.enabled) {
-    nativeDirectory = path.join(dataDir, 'native-product')
-    if (productionMode.candidateOptions.extensionsRoot !== undefined) {
-      // A source build carries a snapshot the extension runtime restores during
-      // construction, so this one cannot be handed over later.
-      nativeCandidate = await createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger })
-      explicitSnapshot = nativeCandidate.snapshot
-      nativeCandidateOptions = Promise.resolve(nativeCandidate)
-    } else {
-      nativeCandidateOptions = createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger })
-    }
-  } else if (nativeCandidate) {
-    if (nativeCandidate.purpose === 'product') nativeDirectory = path.join(dataDir, 'native-product')
-    explicitSnapshot = nativeCandidate.snapshot
-    nativeCandidateOptions = Promise.resolve(nativeCandidate)
-  }
-  if (nativeCandidateOptions) {
-    nativeCandidateOptions = nativeCandidateOptions.then(options => {
-      nativeCandidatePurpose = options.purpose
-      if (options.purpose === 'product') nativeDirectory = path.join(dataDir, 'native-product')
-      prepareCandidateDirectory(nativeDirectory, options)
-      return { ...options, dataDir: nativeDirectory }
-    })
-  }
   if (port !== undefined && (!Number.isInteger(port) || port < 0 || port > 65535)) {
     throw new TypeError('port must be an integer between 0 and 65535')
   }
@@ -192,6 +166,7 @@ export async function startStandalone({
   if (typeof desktopArch !== 'string' || desktopArch === '') throw new TypeError('desktopArch must be a non-empty string')
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 })
   const releaseLock = await acquireServiceLock(dataDir)
+  const startup = new AbortController()
   let stores
   let runtime
   let media
@@ -321,6 +296,24 @@ export async function startStandalone({
     }
   }
   try {
+    if (productionMode.enabled) {
+      nativeDirectory = path.join(dataDir, 'native-product')
+      nativeCandidateOptions = createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger, signal: startup.signal })
+      // Source builds supply the snapshot required by the extension runtime's constructor.
+      if (productionMode.candidateOptions.extensionsRoot !== undefined) explicitSnapshot = (await nativeCandidateOptions).snapshot
+    } else if (nativeCandidate) {
+      explicitSnapshot = nativeCandidate.snapshot
+      nativeCandidateOptions = Promise.resolve(nativeCandidate)
+    }
+    if (nativeCandidateOptions) {
+      nativeCandidateOptions = nativeCandidateOptions.then(options => {
+        nativeCandidatePurpose = options.purpose
+        if (options.purpose === 'product') nativeDirectory = path.join(dataDir, 'native-product')
+        prepareCandidateDirectory(nativeDirectory, options)
+        return { ...options, dataDir: nativeDirectory }
+      })
+      void nativeCandidateOptions.catch(() => {})
+    }
     stores = createRuntimeStores({ dataDir, logger })
     marketStatsClient = await openMarketStats({ dataDir })
     const { settings } = stores
@@ -374,6 +367,7 @@ export async function startStandalone({
     for (const descriptor of builtinDescriptors()) extensions.registerBuiltin(descriptor)
     if (nativeCandidateOptions) {
       nativeCandidateReady = nativeCandidateOptions.then(options => {
+        startup.signal.throwIfAborted()
         // Bound before the store opens: its provider surfaces read usage through
         // this port from their first request.
         options.bindUsageReadModel?.(createUsageReadModel({ stats: stores.stats, catalog: () => runtime?.catalog ?? [] }))
@@ -495,18 +489,12 @@ export async function startStandalone({
       audio: createAudioHttp({ service: nvidia }),
       openAiModelRows: () => openAiMediaRows(runtime.publicModelRows(), runtime.state(), nvidia),
     }
-    localHub = await createLocalHub({
-      ...localHubOptions, dataDir, logger,
-      ports: {
-        ...localHubOptions?.ports,
-        gateway: localGateway,
-        providers: { ...localHubOptions?.ports?.providers, nvidiaAudio: createNvidiaAudioPort(nvidia),
-          nvidiaAggregate: () => settings.get().aggregate ?? {}, nvidiaAccess },
-        agents: localHubOptions?.ports?.agents ?? createManagedAgentPorts({ dataDir, workbench: () => management?.workbench, library: () => management?.library, nativeSelection: localHubOptions?.nativeAgentSelection }),
-        agentOrigin: () => listener ? `http://${host === '::1' ? '[::1]' : host}:${listener.port}` : null,
-      },
+    localHub = createProductLocalHub({
+      dataDir, logger, settings, nvidia, nvidiaAccess, gateway: localGateway, localHubOptions,
+      workbench: () => management?.workbench, library: () => management?.library,
+      agentOrigin: () => listener ? `http://${host === '::1' ? '[::1]' : host}:${listener.port}` : null,
+      onReady: hub => { media.audio = createAudioHttp({ service: hub.createAudioAdapter(nvidia) }) },
     })
-    media.audio = createAudioHttp({ service: localHub.createAudioAdapter(nvidia) })
     management = createManagement({
       stores, runtime, channels, eac, subscriptions, workbenchOptions, extensions, marketStatsClient, nativeCandidate: nativeCandidateReady,
       magpieEngine, magpieModels, optionalWorkbench, media, localHub,
@@ -548,7 +536,7 @@ export async function startStandalone({
       log: message => logger.warn?.(`our-free-model standalone: ${message}`),
     })
     management.setPort(listener.port)
-    await localHub.restoreAgentBindings()
+    const localHubReady = localHub.start()
     settings.update({ standalonePort: listener.port })
     settings.flush()
     // Resume the workspace only when it was running at the last shutdown: the
@@ -602,7 +590,8 @@ export async function startStandalone({
       return refreshInFlight
     }
     // 启动与周期刷新只更新清单，不自动探测；手动“探测可用性”仍走运行时 API。
-    const ready = Promise.all([channels.ready, refresh ? refreshModels(false) : Promise.resolve()])
+    const ready = Promise.all([channels.ready, refresh ? refreshModels(false) : Promise.resolve(), localHubReady])
+    void ready.catch(() => {})
     return {
       product: PRODUCT, version: VERSION, dataDir,
       url: `http://${host === '::1' ? '[::1]' : host}:${listener.port}`,
@@ -615,11 +604,13 @@ export async function startStandalone({
       },
       port: listener.port,
       keyFile: path.join(dataDir, 'settings.json'),
-      runtime, channels, localHub, ready,
+      runtime, channels, get localHub() { return localHub.current }, localHubReady, ready,
       get lan() { return lanState() },
       close() {
         if (closing !== undefined) return closing
         stopped = true
+        startup.abort()
+        const hubClosing = localHub.close()
         clearTimeout(timer)
         clearInterval(registryTimer)
         const managementClosing = management.dispose()
@@ -636,7 +627,7 @@ export async function startStandalone({
         closing = (async () => {
           try {
             await relayChanges
-            await Promise.all([localHub.close(), managementClosing, closeRelay(), listener.close(), channels.close(), engineClosing, optionalWorkbench?.close(), extensionsClosing])
+            await Promise.all([hubClosing, managementClosing, closeRelay(), listener.close(), channels.close(), engineClosing, optionalWorkbench?.close(), extensionsClosing])
             await marketStatsClient?.close?.()
           } finally {
             try { releaseNvidiaAccess?.(); stores.dispose() } finally { await releaseLock() }
@@ -647,6 +638,7 @@ export async function startStandalone({
     }
   } catch (error) {
     stopped = true
+    startup.abort()
     clearTimeout(timer)
     await management?.dispose()
     await localHub?.close().catch(() => {})
