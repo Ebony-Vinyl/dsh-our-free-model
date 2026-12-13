@@ -4522,6 +4522,7 @@
     "website": "https://build.nvidia.com/",
     "local": false,
     "source": "models.dev",
+    "modelsUrl": "https://integrate.api.nvidia.com/v1/models",
     "sourceUrl": "https://github.com/anomalyco/models.dev/tree/dev/providers/nvidia"
   },
   {
