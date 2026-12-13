@@ -27,7 +27,9 @@ export interface Model {
   reasoning?: boolean
   contextWindow?: number
   maxOutput?: number
-  availabilitySource?: 'listing' | 'probe' | 'manual'
+  availabilitySource?: 'listing' | 'probe' | 'manual' | 'passive'
+  availabilityState?: string
+  sample?: string
   detail?: string
   probedAt?: number
   latencyMs?: number

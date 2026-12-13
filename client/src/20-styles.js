@@ -8,6 +8,50 @@
     // colour, callouts lost their border. Every use of those two names carries a
     // fallback for exactly that reason.
     const CSS = `
+.ofm_guide{min-width:0}
+.ofm_guideactions,.ofm_guidetasks{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ofm_guide button{min-height:44px}
+.ofm_guidetasks [aria-pressed="true"]{border-color:var(--dsw-alias-label-primary);font-weight:650}
+.ofm_guidefilters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;padding:16px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-2)}
+.ofm_guidefilters label{display:grid;gap:6px;flex:1 1 135px;min-width:0;color:var(--dsw-alias-label-secondary);font-size:12px}
+.ofm_guidefilters input,.ofm_guidefilters select,.ofm_guideprompt textarea{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit}
+.ofm_guidecards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.ofm_guidecard{display:flex;flex-direction:column;gap:12px;padding:20px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-2);min-width:0;animation:ofm-guide-enter 180ms ease-out}
+.ofm_guidecard h3{margin:0;font-size:16px;overflow-wrap:anywhere}
+.ofm_guideid{font-size:11px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
+.ofm_guidecardactions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+.ofm_guidecardactions button{min-height:44px}
+.ofm_guidecomparebar{display:grid;gap:12px;min-width:0}
+.ofm_guidecomparebar>div{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.ofm_guidecomparebar h3{margin:0;font-size:15px}
+.ofm_guidecomparebar ul{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.ofm_guidecomparebar li{display:flex;align-items:center;flex-wrap:wrap;gap:10px;min-width:0}
+.ofm_guidecomparebar li>span{font-weight:600;overflow-wrap:anywhere}
+.ofm_guidecomparebar li>code{min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary)}
+.ofm_guidemore{align-items:center}
+.ofm_guidemore>span{margin:0}
+.ofm_guidecard> .ofm_guidecardactions{margin-top:auto}
+.ofm_guidereason{margin:0;padding-left:10px;border-left:2px solid var(--dsw-alias-border-l2);font-size:12px;color:var(--dsw-alias-label-secondary)}
+.ofm_guidecard dl{display:grid;gap:9px;margin:0 0 4px}
+.ofm_guidecard dl>div{display:grid;grid-template-columns:minmax(80px,.8fr) minmax(0,1.2fr);gap:10px;font-size:12px}
+.ofm_guidecard dt{color:var(--dsw-alias-label-secondary)}
+.ofm_guidecard dd{margin:0;overflow-wrap:anywhere}
+.ofm_guidecard>button{margin-top:auto}
+.ofm_guideprompt{display:grid;gap:12px}
+.ofm_guideprompt textarea{resize:vertical;line-height:1.8}
+.ofm_guideskeleton{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.ofm_guideskeleton span{height:72px;border-radius:10px;background:var(--dsw-alias-bg-layer-3)}
+.ofm_guidebackdrop{color:var(--dsw-alias-label-primary)}
+.ofm_guidecompare{width:min(1080px,96vw);max-height:90vh;animation:ofm-guide-enter 180ms ease-out}
+.ofm_guidecompare button{min-height:44px}
+.ofm_guidetable{overflow-x:auto}
+.ofm_guidetable table{width:100%;min-width:560px;table-layout:fixed;border-collapse:collapse;font-size:12px}
+.ofm_guidetable th,.ofm_guidetable td{text-align:left;vertical-align:top;padding:12px;border-bottom:1px solid var(--dsw-alias-border-l2);overflow-wrap:anywhere}
+@keyframes ofm-guide-enter{from{opacity:0}to{opacity:1}}
+@media(max-width:1099px){.ofm_guidecards,.ofm_guideskeleton,.ofm_guidefilters{display:grid;grid-template-columns:1fr}}
+@media(max-width:600px){.ofm_guide button,.ofm_guideactions,.ofm_guidetasks,.ofm_guidecompare button{width:100%}.ofm_guidecardactions,.ofm_guidecomparebar>div,.ofm_guidecomparebar li,.ofm_guidemore{align-items:stretch;flex-direction:column}.ofm_guidecard{padding:16px}.ofm_guidecomparebar{padding:16px}}
+html[data-motion="off"] .ofm_guide *,html[data-motion="off"] .ofm_guidecompare *{animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:reduce){.ofm_guide *,.ofm_guidecompare *{animation:none!important;transition:none!important}}
 /* ═══════════════════════════════════════════════════════════════════════
    Our Free Model — visual system
    统一令牌：所有色值取自宿主 --dsw-alias-* 变量，昼夜由宿主切换。
