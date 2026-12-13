@@ -11,3 +11,25 @@ export function filterModels(catalog, { search = '', channel = 'all', capability
     && (access === 'all' || (access === 'routable' ? model.routable : !model.routable))
     && `${model.name} ${model.id}`.toLocaleLowerCase().includes(query))
 }
+
+/** Match the public provider/model directory without adding rows to the call roster. */
+export function filterProviderDirectory(registry, query = '') {
+  const needle = query.trim().toLocaleLowerCase()
+  return registry.flatMap(provider => {
+    const models = (provider.modelCatalog ?? provider.models ?? []).map(model => typeof model === 'string' ? { id: model, name: model } : model)
+    const providerText = `${provider.name ?? ''} ${provider.id ?? ''} ${provider.category ?? ''} ${provider.format ?? ''}`.toLocaleLowerCase()
+    if (!needle || providerText.includes(needle)) return [{ provider, models }]
+    const matching = models.filter(model => `${model.name ?? ''} ${model.id}`.toLocaleLowerCase().includes(needle))
+    return matching.length ? [{ provider, models: matching }] : []
+  })
+}
+
+/** Local state labels stay conservative when no provider/model is in the active roster. */
+export function providerDirectoryState(provider, configuration, activeModels, eac = {}) {
+  if (provider.id === 'nvidia_nim' && (eac?.authorized !== true || eac?.starred !== true || eac.unverified)) return 'star-required'
+  if (configuration?.enabled === false) return 'disabled'
+  if (provider.authKind === 'apiKey' && !configuration?.hasKey) return 'unconfigured'
+  if (activeModels > 0) return 'available'
+  if (configuration !== undefined) return 'configured'
+  return 'unconfigured'
+}
