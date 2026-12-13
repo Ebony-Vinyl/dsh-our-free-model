@@ -61,6 +61,7 @@ const sourceFiles = [
   'src/canonical-json.js',
   'src/registry-locators.js',
   'src/plugin-platform/production-config.mjs',
+  'src/plugin-platform/windows-acl.mjs',
   'src/plugin-platform/sources/security.mjs',
   ...['index', 'vault', 'security', 'errors'].map(name => `src/plugin-platform/auth/${name}.mjs`),
   // Local Hub consumes the existing raw helper authority, not another bundled

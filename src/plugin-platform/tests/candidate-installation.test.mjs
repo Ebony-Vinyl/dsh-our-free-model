@@ -14,17 +14,57 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createExtensionRuntime } from '../../extensions.js'
 import { CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost } from '../candidate.mjs'
+import { prepareBuiltinCatalog } from '../builtin-catalog-async.mjs'
+import { verifyPrivatePaths } from '../auth/security.mjs'
 /* The artifact builders live in the sibling ofm-extensions checkout. A main-only
    clone (CI) does not have it, so the suite skips with the reason instead of
    failing to resolve an import. */
-const artifactLib = fileURLToPath(new URL('../../../../ofm-extensions/scripts/artifact-lib/index.mjs', import.meta.url))
+const extensionsRoot = process.env.OFM_EXTENSIONS_ROOT
+  ? path.resolve(process.env.OFM_EXTENSIONS_ROOT)
+  : fileURLToPath(new URL('../../../../ofm-extensions/', import.meta.url))
+const artifactLib = path.join(extensionsRoot, 'scripts/artifact-lib/index.mjs')
 if (!fs.existsSync(artifactLib)) {
   console.log('skip native-candidate-installation: ofm-extensions is not checked out beside this repository')
   process.exit(0)
 }
 const { buildPackage } = await import(pathToFileURL(artifactLib).href)
 
-const extensionsRoot = fileURLToPath(new URL('../../../../ofm-extensions/', import.meta.url))
+test('built-in catalog verification stays off the main thread and persists beneath a private directory', { timeout: 240000 }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-builtin-worker-'))
+  const directory = path.join(root, '内置包 candidate-artifacts')
+  const bundleRoot = fileURLToPath(new URL('../../../vendor/ofm-native/', import.meta.url))
+  let eventLoopTicks = 0
+  let ticker
+  try {
+    const controller = new AbortController()
+    await assert.rejects(prepareBuiltinCatalog({ bundleRoot, directory }, {
+      signal: controller.signal,
+      onPhase({ phase }) { if (phase === 'bundle-verification-running') controller.abort() },
+    }), { code: 'NATIVE_BUILTIN_PREPARATION_CANCELLED' })
+    const first = await prepareBuiltinCatalog({ bundleRoot, directory }, {
+      onPhase({ phase }) {
+        if (phase === 'bundle-verification-running') ticker = setInterval(() => { eventLoopTicks++ }, 2)
+      },
+    })
+    clearInterval(ticker)
+    const active = JSON.parse(fs.readFileSync(path.join(bundleRoot, 'active.json'), 'utf8'))
+    const cacheRoot = path.join(directory, 'bundle-cache')
+    const cachedBundle = path.join(cacheRoot, active.bundleDigest)
+    assert.ok(eventLoopTicks > 0, 'catalog verification should not block the host event loop')
+    assert.ok(first.packages.length > 0)
+    assert.ok(fs.existsSync(path.join(cachedBundle, 'active.json')), 'verified archive should survive in the candidate cache')
+    await verifyPrivatePaths([directory, cacheRoot, cachedBundle])
+
+    const second = await prepareBuiltinCatalog({ bundleRoot, directory })
+    assert.deepEqual(second.initialRequests, first.initialRequests)
+    assert.deepEqual(second.packages.map(row => row.checked.descriptor.digest), first.packages.map(row => row.checked.descriptor.digest))
+    fs.writeFileSync(path.join(cachedBundle, 'active.json'), '{}')
+    await assert.rejects(prepareBuiltinCatalog({ bundleRoot, directory }), { code: 'NATIVE_BUNDLE_ACTIVE_INVALID' })
+  } finally {
+    clearInterval(ticker)
+    await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 40 })
+  }
+})
 
 test('an installation-backed candidate exposes packages.* and mounts its initial requests', { timeout: 240000 }, async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-candidate-install-'))
@@ -55,6 +95,13 @@ test('an installation-backed candidate exposes packages.* and mounts its initial
   }
   prepareCandidateDirectory(directory, options)
   const extensionsRuntime = createExtensionRuntime({ dataDir: path.join(root, 'host'), hostVersion: '2.9.3', nativeHost: CANDIDATE_CAPABILITIES })
+  const controller = new AbortController()
+  options.installation.signal = controller.signal
+  options.installation.onPhase = ({ phase }) => { if (phase === 'verified') controller.abort() }
+  await assert.rejects(openCandidateHost({ directory, options, extensions: extensionsRuntime, ready: extensionsRuntime.init(), hostVersion: '2.9.3' }), { code: 'INSTALL_CANCELLED' })
+  assert.equal(extensionsRuntime.native.listInstalled().length, 0)
+  delete options.installation.signal
+  delete options.installation.onPhase
   candidate = await openCandidateHost({ directory, options, extensions: extensionsRuntime, ready: extensionsRuntime.init(), hostVersion: '2.9.3' })
   t.after(async () => { await candidate.close(); await extensionsRuntime.native.shutdown(); fs.rmSync(root, { recursive: true, force: true }) })
 
