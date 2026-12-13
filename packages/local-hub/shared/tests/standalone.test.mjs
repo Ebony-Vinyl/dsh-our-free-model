@@ -49,6 +49,7 @@ test('actual standalone requires privileged cookie and reaches OFM Local through
         return { id: 'fixture-module', engines: [engine], routes: [], capabilities: [], snapshot: () => ({ experimental: true }), close: () => engine.close() }
       }],
     } })
+    await service.localHubReady
     const call = (route, { cookie, key, body, headers = {}, signal = AbortSignal.timeout(10000) } = {}) => fetch(service.url + route, { method: body === undefined ? 'GET' : 'POST', headers: { ...(cookie ? { cookie } : {}), ...(key ? { authorization: 'Bearer ' + key } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body), signal })
     const key = service.runtime.state().settings.forwardKey // Synthetic generated test key only; never logged.
     const endpoint = '/api/management/local-hub/status'
@@ -152,6 +153,7 @@ test('default standalone composes audited catalog and connectors with untrusted 
       store: memory, serviceOptions: { hardware: { probe: async () => ({ ok: false, reason: 'PROBE_UNAVAILABLE' }) } },
     } })
     t.diagnostic('standalone started')
+    await service.localHubReady
     const bootstrapToken = new URL(service.managementUrl).hash.slice('#login='.length)
     const login = await fetch(service.url + '/api/management/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ bootstrapToken }) })
     assert.equal(login.status, 200)

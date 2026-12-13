@@ -1,0 +1,135 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import http from 'node:http'
+import { once } from 'node:events'
+import { createApiRoutes } from '../../../../index.js'
+import { createGateway } from '../../gateway.mjs'
+import { createAgentsModule } from '../../agents/index.mjs'
+import { createVoiceModule } from '../../voice/index.mjs'
+import { createPluginStudio } from '../plugin-studio.mjs'
+import { startStandalone } from '../../../standalone/service.mjs'
+
+async function sandbox(t) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-studio-test-'))
+  t.after(async () => {
+    assert.equal(path.dirname(root), path.resolve(os.tmpdir()))
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  })
+  const dataDir = path.join(root, 'local-hub')
+  await fs.mkdir(dataDir)
+  const values = new Map()
+  const store = { dataDir, read: async (area, name, fallback) => structuredClone(values.get(area + name) ?? fallback),
+    write: async (area, name, value) => values.set(area + name, structuredClone(value)), close: async () => {} }
+  return { root, store }
+}
+
+test('plugin Studio reuses owner routes, native dispatch, workbench library, voice admission and the mounted MCP transport', { timeout: 120000 }, async t => {
+  const { root, store } = await sandbox(t)
+  await fs.writeFile(path.join(root, 'studio.html'), '<script src="./assets/studio.js"></script>')
+  await fs.writeFile(path.join(root, 'assets.json'), '["studio.js"]')
+  await fs.writeFile(path.join(root, 'studio.js'), 'export {}')
+  const settings = { get: () => ({ enabled: true }) }
+  const peer = { principal: { kind: 'owner' }, signal: new AbortController().signal }
+  const guest = { ...peer, principal: { kind: 'guest' } }
+  const nativeCandidate = { status: () => ({ packages: [] }), dispatch: async input => ({ method: input.method }) }
+  let studio
+  const handler = createApiRoutes({ studio: () => studio })
+  const server = http.createServer(async (req, res) => {
+    if (await studio.handleAgentRequest(req, res)) return
+    await handler(req, res, req.headers['x-test-owner'] ? peer : guest)
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${server.address().port}`
+  const base = origin + '/relay/api/our-free-model/studio'
+  const request = (route, body, headers = {}) => fetch(base + route, { method: body === undefined ? 'GET' : 'POST',
+    headers: { 'x-test-owner': 'yes', 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) })
+  const api = async (route, body) => {
+    const response = await request('/api' + route, body)
+    const result = await response.json()
+    assert.equal(response.status, 200, `${route}: ${result.error?.code}`)
+    return result
+  }
+  try {
+    studio = createPluginStudio({ dataDir: root, assetsDirectory: root, settings, gateway: createGateway({ settings }),
+      runtime: { publicModelRows: () => [] }, workbenchOptions: { home: root, env: {} },
+      nativeCandidate, testModel: async model => ({ model }), eacAuth: { status: () => ({ signedIn: false }) },
+      getAgentOrigin: () => origin, getForward: () => ({ url: origin, port: server.address().port }),
+      localHubOptions: { store, factories: [createAgentsModule, createVoiceModule] },
+    })
+    const hub = await studio.ready
+    for (const route of ['/', '/assets/studio.js', '/api/library', '/api/local-hub/status', '/api/native/status']) {
+      assert.equal((await fetch(base + route)).status, 403)
+    }
+    const page = await request('/?page=agents')
+    assert.equal(page.status, 200)
+    assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'self'/)
+    assert.equal(await (await request('/assets/studio.js')).text(), 'export {}')
+    assert.equal((await request('/assets/other.js')).status, 404)
+    assert.equal((await api('/local-hub/status')).state, 'ready')
+    assert.equal((await api('/native/rpc', { method: 'accounts.list' })).method, 'accounts.list')
+    assert.equal((await api('/models/test', { model: 'local-test' })).model, 'local-test')
+    const ticket = '/api/local-hub/voice/stream/ticket'
+    assert.equal((await request(ticket, {}, { origin })).status, 401)
+    assert.equal((await request(ticket, {}, { origin: 'http://localhost:1', cookie: 'test=1' })).status, 403)
+    assert.equal((await request(ticket, {}, { origin, cookie: 'test=1' })).status, 200)
+    const item = await api('/library/resources/save', { kind: 'mcp', name: 'demo', content: JSON.stringify({ command: 'fixture' }), enabled: false })
+    assert.equal((await api('/library')).resources[0].id, item.id)
+    await api('/library/resources/remove', { id: item.id })
+    assert.deepEqual((await api('/library')).resources, [])
+    await api('/workbench/clients/save', { id: 'codex', executable: process.execPath, cwd: root, mode: 'gateway' })
+    const agentId = 'workbench-codex'
+    const { planId } = await api('/local-hub/agents/plan', { agentId, mouth: true })
+    const apply = await api('/local-hub/agents/apply', { planId })
+    const applied = await hub.ctx.jobs.wait(apply.job.id)
+    assert.equal(applied.state, 'succeeded', applied.errorCode)
+    assert.ok((await api('/library')).resources.some(item => item.clientId === 'codex' && item.kind === 'mcp'))
+    const mouth = `${origin}/api/local-hub-agents/00000000-0000-4000-8000-000000000000/mouth`
+    assert.equal((await fetch(mouth, { headers: { origin } })).status, 403)
+    const rollback = await api('/local-hub/agents/rollback', { agentId })
+    assert.equal((await hub.ctx.jobs.wait(rollback.job.id)).state, 'succeeded')
+    assert.deepEqual((await api('/library')).resources, [])
+    assert.equal(studio.close(), studio.close())
+    await studio.close()
+    assert.equal((await request('/api/library')).status, 503)
+  } finally {
+    server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+    await studio?.close()
+  }
+})
+
+test('standalone listener admits sessions during Hub startup and shutdown aborts a pending factory', { timeout: 90000 }, async t => {
+  const { root, store } = await sandbox(t)
+  const previous = process.env.OFM_TEST_UPSTREAM
+  process.env.OFM_TEST_UPSTREAM = 'fixture'
+  let service
+  try {
+    service = await startStandalone({ dataDir: root, port: 0, refresh: false, nativeCandidate: false, logger: {},
+      localHubOptions: { store, factories: [async ctx => {
+        if (!ctx.signal.aborted) await once(ctx.signal, 'abort')
+        ctx.signal.throwIfAborted()
+      }] },
+    })
+    const endpoint = service.url + '/api/management/local-hub/status'
+    assert.equal((await fetch(endpoint)).status, 401)
+    const login = await fetch(service.url + '/api/management/session', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ bootstrapToken: new URL(service.managementUrl).hash.slice('#login='.length) }) })
+    const cookie = login.headers.get('set-cookie').split(';', 1)[0]
+    const status = await fetch(endpoint, { headers: { cookie } })
+    assert.equal(status.status, 503)
+    assert.equal((await status.json()).error.code, 'LH_NOT_READY')
+    assert.equal((await fetch(service.url + '/api/local-hub-agents/unknown')).status, 503)
+    assert.equal(service.close(), service.close())
+    await service.close()
+    await assert.rejects(service.localHubReady)
+    await assert.rejects(service.ready)
+  } finally {
+    await service?.close()
+    if (previous === undefined) delete process.env.OFM_TEST_UPSTREAM
+    else process.env.OFM_TEST_UPSTREAM = previous
+  }
+})
