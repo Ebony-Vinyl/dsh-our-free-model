@@ -595,7 +595,7 @@ export function createModelRuntime({
       }, entry, state()), { signal: linkedSignal })
       if (linkedSignal.aborted || disposed) throw new UpstreamError('Text test cancelled', CODE.aborted)
       if (generation !== egressGeneration) throw new UpstreamError('Network egress changed during the text test; please test again', CODE.aborted)
-      const persisted = persist({ state: STATE.available, source: 'manual', at: Date.now(), ttftMs: measured.ttftMs, latencyMs: measured.totalMs })
+      const persisted = persist({ state: STATE.available, source: 'manual', at: Date.now(), ttftMs: measured.ttftMs, latencyMs: measured.totalMs, sample: measured.sample })
       return { model: entry.id, effort: selectedEffort, ok: true, ...measured, persisted }
     } catch (error) {
       // Cancellation is a user action, not a fresh availability verdict. Other failures

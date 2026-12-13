@@ -20,6 +20,7 @@ export const pages = {
   'plugin-page': named(() => import('../plugin-page'), 'PluginPage'),
   updates: named(() => import('../desktop-update'), 'DesktopUpdate'),
   feedback: named(() => import('../feedback'), 'Feedback'),
+  guide: named(() => import('../guide'), 'Guide'),
   sponsor: named(() => import('../sponsor'), 'SponsorPage'),
   settings: named(() => import('../settings'), 'Settings'),
   'local-models': named(() => import('../local-models'), 'default'),
