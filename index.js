@@ -43,9 +43,9 @@ import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from
 import { chanGatewayCredential, chanGatewayEnabled, chanGatewayPort, startChanRelay } from './src/chan-relay.js'
 import { CODE, UpstreamError } from './src/http.js'
 import { egressActive, egressFetch, outletLabel, readOutletSelection, startEgressRelay, normalizeSubscriptionInterval, setFreeLaneProxies, setFreeLaneMaxTries, freeLaneProxyActive, freeLaneExitSnapshot, clearLaneExits, laneProxyEcho } from './src/egress.js'
-import { directFetch, eacStatusFailure } from './src/eac.js'
+import { directFetch, eacStatusFailure, eacNetworkDiagnostics } from './src/eac.js'
 import { clearEacUser, readEacUser, writeEacUser } from './src/eac-user.js'
-import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl } from './src/eac-login.js'
+import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl, eacLoginFailure } from './src/eac-login.js'
 import { unlockSealedLane } from './src/vault.js'
 import { DEFAULT_LEVEL, budgetLadder, hasDeclaredEffortMenu } from './src/effort.js'
 import { readPerf, readSeries, siteRootFor, modelAvailability } from './src/model-test.js'
@@ -426,7 +426,9 @@ export function apply(ctx, config) {
       const url = eacLoginStartUrl(credential, link, { browser: true })
       const prepared = await eacLoginPoller.prepare(link)
       if (prepared.error !== undefined) return prepared
-      return { url, link, opened: await openExternal(url) }
+      let opened = false
+      try { opened = await openExternal(url) === true } catch {}
+      return { url, link, opened }
     },
     /** Collect the token the browser flow just produced. */
     poll: link => eacLoginPoller.poll(link),
@@ -1426,6 +1428,7 @@ export function apply(ctx, config) {
         models: state().catalog.map(entry => ({
           id: entry.id, name: entry.name, channel: entry.channel ?? 'free', vision: entry.vision === true,
           contextWindow: entry.contextWindow, maxOutput: entry.maxOutput,
+          ...(isComboEntry(entry) ? { available: entry.available !== false } : {}),
         })),
         usable: state().catalog.filter(isComboEntry).map(publicCombo),
         strategies: [...COMBO_STRATEGIES],
@@ -1436,7 +1439,7 @@ export function apply(ctx, config) {
           throw httpError(400, 'models must be an array of model ids')
         }
         const entries = buildComboCatalog(normalizeCombos([{ name: 'preview', models: patch.models }]), state().catalog)
-        return { capacity: entries.length ? publicCombo(entries[0]) : null }
+        return { capacity: entries.length && entries[0].available !== false ? publicCombo(entries[0]) : null }
       },
       save: async patch => {
         if (patch === null || typeof patch !== 'object') throw httpError(400, 'the request body must be a JSON object')
@@ -1444,8 +1447,15 @@ export function apply(ctx, config) {
         // Stored as entered. Links that name nothing right now are kept on purpose:
         // a chain that reaches an EAC model is still correct on a day the lane is
         // closed, and dropping the link would quietly rewrite the user's chain.
-        settings.update({ combos: rows })
-        settings.flush()
+        const previous = settings.get()
+        try {
+          settings.update({ combos: rows })
+          settings.flush()
+          if (settings.writeFailed) throw new Error('could not persist routing settings; check data directory permissions and disk space')
+        } catch (error) {
+          settings.value = previous
+          throw Object.assign(httpError(500, 'could not persist routing settings; check data directory permissions and disk space'), { code: 'ROUTING_PERSIST_FAILED' })
+        }
         const catalog = syncAggregateCatalog()
         return { combos: rows, usable: catalog.filter(isComboEntry).map(publicCombo) }
       },
@@ -2298,13 +2308,14 @@ export function createApiRoutes(deps) {
       if (method === 'POST' && routePath === '/eac/login/start') {
         const started = await deps.eacAuth.start()
         if (started.error !== undefined) deps.logger?.warn?.(`our-free-model: eac login start failed (${started.error}${started.detail ? `: ${started.detail}` : ''})`)
-        return send(started.error === undefined ? 200 : 404, started.error === undefined ? started : { error: started.error })
+        const failure = eacLoginFailure(started)
+        return send(failure.status, failure.body)
       }
       if (method === 'GET' && routePath === '/eac/login/poll') {
         const polled = await deps.eacAuth.poll(url.searchParams.get('link') ?? '')
         if (polled.error !== undefined) deps.logger?.warn?.(`our-free-model: eac login poll failed (${polled.error}${polled.detail ? `: ${polled.detail}` : ''})`)
-        const status = polled.error === undefined ? 200 : polled.error === 'bad-link' ? 400 : polled.error === 'no-lane' ? 404 : 502
-        return send(status, polled)
+        const failure = eacLoginFailure(polled)
+        return send(failure.status, failure.body)
       }
       if (method === 'POST' && routePath === '/eac/login/cancel') {
         const cancelled = deps.eacAuth.cancel(url.searchParams.get('link') ?? '')
@@ -2312,6 +2323,10 @@ export function createApiRoutes(deps) {
       }
       if (method === 'GET' && routePath === '/eac/status') {
         return send(200, await deps.eacAuth.status())
+      }
+      if (method === 'GET' && routePath === '/eac/diagnostics') {
+        const auth = await deps.eacAuth.status()
+        return send(200, eacNetworkDiagnostics({ auth, settings: deps.settings.get(), egress: deps.egressInfo?.() }))
       }
       if (method === 'POST' && routePath === '/eac/logout') {
         return send(200, await deps.eacAuth.logout())
@@ -2782,7 +2797,7 @@ export function createApiRoutes(deps) {
           413: 'request body too large', 499: 'Subscription request aborted',
         })[responseStatus] ?? 'Subscription operation failed' })
       }
-      return send(responseStatus, { error: String(error?.message ?? error) })
+      return send(responseStatus, { error: String(error?.message ?? error), ...(error?.code === 'ROUTING_PERSIST_FAILED' ? { code: error.code } : {}) })
     }
   }
 }
@@ -3033,6 +3048,7 @@ function publicCombo(entry) {
   return {
     id: entry.id, name: entry.name, models: entry.combo,
     contextWindow: entry.contextWindow, maxOutput: entry.maxOutput, vision: entry.vision === true,
+    available: entry.available !== false, missingModels: entry.missingModels ?? [],
   }
 }
 

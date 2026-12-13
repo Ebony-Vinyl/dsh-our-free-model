@@ -7,6 +7,7 @@ import path from 'node:path'
 import { createEacLoginLink, createEacLoginPoller } from '../src/eac-login.js'
 import { createStandaloneEac } from '../packages/standalone/eac.mjs'
 import { readEacUser, writeEacUser } from '../src/eac-user.js'
+import { readClientSource } from './build-client.mjs'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-login-'))
 const previousHome = process.env.DSH_HOME
@@ -339,7 +340,7 @@ const react = {
   },
   useMemo: factory => factory(),
 }
-const messages = { 'eac.bindingUnavailable': 'check the login gateway version', 'eac.startFailed': 'start failed: {reason}', 'eac.pollFailed': 'retry {reason}', 'eac.saveFailed': 'check DSH_HOME permissions', 'eac.done': 'done @{login}' }
+const messages = { 'eac.bindingUnavailable': 'check the login gateway version', 'eac.network.unreachable': 'configure a proxy and retry', 'eac.network.http': 'HTTP {status}', 'eac.startFailed': 'start failed: {reason}', 'eac.pollFailed': 'retry {reason}', 'eac.saveFailed': 'check DSH_HOME permissions', 'eac.done': 'done @{login}' }
 const t = key => messages[key] ?? key
 let pollCalls = 0, startCalls = 0, reloads = 0, cancelCalls = 0, opened = true
 let pollResult = () => new Response('{"error":"gateway-http-520"}', { status: 502 })
@@ -358,7 +359,7 @@ const fetch = async url => {
   return statusResult()
 }
 class ClockDate extends Date { static now() { return clock } }
-new Function('window', 'document', 'fetch', 'sessionStorage', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'localStorage', fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8'))(
+new Function('window', 'document', 'fetch', 'sessionStorage', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'localStorage', readClientSource().bytes.toString('utf8'))(
   { __ModuleLoader__: { load: record => { bundle = record } } }, { baseURI: 'http://localhost/' }, fetch,
   { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) }, setTimer, clearTimer, every, id => intervals.delete(id), ClockDate,
   { getItem: key => privacyStorage.get(key) ?? null, setItem(key, value) { if (privacyStorageFails) throw new Error('storage unavailable'); privacyStorage.set(key, value) } })
@@ -424,19 +425,44 @@ const mount = () => {
 
 {
   const panel = mount()
-  startResult = () => Response.json({ error: 'binding-unavailable' }, { status: 404 })
+  startResult = () => Response.json({ error: 'binding-unavailable', code: 'EAC_BINDING_UNCONFIRMED' }, { status: 409 })
   await panel.render().login()
-  assert.equal(panel.render().notice, 'check the login gateway version')
+  assert.equal(panel.render().notice, 'start failed: check the login gateway version')
   assert.equal(panel.render().pending, null)
   assert.equal(panel.render().busy, false)
   assert.equal(storage.size, 0)
   startResult = () => { throw new Error('no connection') }
   await panel.render().login()
-  assert.equal(panel.render().notice, 'start failed: unreachable')
+  assert.equal(panel.render().notice, 'start failed: configure a proxy and retry')
   startResult = successfulStart
   startCalls = 0
   panel.unmount()
   console.log('ok  UI: non-2xx binding rejection shows gateway instructions, not a network error')
+}
+{
+  const panel = mount()
+  for (const [code, message, expected] of [
+    ['EAC_EGRESS_DISABLED', 'egress-disabled', 'eac.network.disabled'],
+    ['EAC_EGRESS_UNRESPONSIVE', 'egress-unresponsive', 'eac.network.egressFailed'],
+    ['EAC_AUTH_EXPIRED', 'expired', 'eac.sessionExpired'],
+    ['EAC_GATEWAY_FORBIDDEN', 'gateway-http-403', 'eac.network.forbidden'],
+  ]) {
+    startResult = () => Response.json({ error: message, code }, { status: 409 })
+    await panel.render().login()
+    assert.equal(panel.render().notice, `start failed: ${expected}`)
+    assert.equal(panel.render().pending, null)
+  }
+  startResult = successfulStart
+  await panel.render().login()
+  panel.render()
+  pollResult = () => Response.json({ error: 'expired', code: 'EAC_AUTH_EXPIRED' }, { status: 401 })
+  await firePoll()
+  assert.equal(panel.render().pending, null)
+  assert.equal(panel.render().notice, 'eac.sessionExpired')
+  pollResult = () => Response.json({ error: 'gateway-http-520' }, { status: 502 })
+  startCalls = 0
+  panel.unmount()
+  console.log('ok  UI: outlet disabled, dead proxy, forbidden gateway and expired authorization each retain their own next action')
 }
 
 let page = mount(), login = page.render()
@@ -627,7 +653,7 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
     const cancelled = await callRoute(handler, 'POST', `/api/our-free-model/eac/login/cancel?link=${actualLink}`)
     assert.deepEqual(cancelled, { status: 200, json: { ok: true } })
     routeDelivery.resolve()
-    assert.deepEqual(await collecting, { status: 502, json: { error: 'cancelled' } })
+    assert.deepEqual(await collecting, { status: 409, json: { error: 'cancelled', code: 'EAC_LOGIN_CANCELLED' } })
     const verifier = pollHeaders[0]?.['x-ofm-login-verifier']
     assert.equal(challengeOf(verifier), registrationHeaders[0]['x-ofm-login-challenge'], 'the Host binds its registration to its poll (#1115)')
     assert.equal(JSON.stringify(started.json).includes(verifier), false, 'the page and the browser URL never carry the verifier')

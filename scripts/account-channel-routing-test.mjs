@@ -216,8 +216,11 @@ try {
   fixture.setRows([models[1]])
   assert.deepEqual(fixture.runtime.catalog.find(row => row.id === 'combo:accounts').combo, [`account:${models[1].id}`])
   fixture.setRows([])
-  assert.ok(!fixture.runtime.catalog.some(row => row.accountChannel || row.id === 'combo:accounts'))
-  console.log('ok disabling/removing accounts rebuilds combo membership without stale routes')
+  assert.ok(!fixture.runtime.catalog.some(row => row.accountChannel))
+  const unavailable = fixture.runtime.catalog.find(row => row.id === 'combo:accounts')
+  assert.equal(unavailable.available, false)
+  assert.deepEqual(unavailable.combo, [])
+  console.log('ok disabling/removing accounts keeps the saved combo visible with no stale candidates')
 } finally {
   await server?.close()
   for (const runtime of runtimes) runtime.dispose()
