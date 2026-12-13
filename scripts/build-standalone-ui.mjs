@@ -42,11 +42,11 @@ const assetReferences = /((?:src|href)=")\.\/([\w-]+\.(?:js|css))"/g
 const rewriteAssetReferences = (html, base) => html.replace(assetReferences, (_match, attribute, name) => `${attribute}${base}${name}"`)
 files.set('index.html', rewriteAssetReferences(indexPage, '/assets/'))
 files.set('studio.html', rewriteAssetReferences(studioPage, './assets/'))
-const assets = [...files.keys()].filter(name => name.endsWith('.js') || name.endsWith('.css')).sort()
+const assets = [...files.keys()].filter(name => name !== 'index.html' && name !== 'studio.html').sort()
 if (assets.some(name => !/^[\w-]+\.(js|css)$/.test(name))) throw new Error('构建产生了未支持的资源路径')
 for (const [page, base] of [['index.html', '/assets/'], ['studio.html', './assets/']]) {
-  for (const [, name] of files.get(page).toString('utf8').matchAll(/(?:src|href)="(?:\/assets\/|\.\/assets\/)([\w-]+\.(?:js|css))"/g)) {
-    if (!assets.includes(name)) throw new Error(`${page} 引用了未登记的静态资源：${name}`)
+  for (const [, url] of files.get(page).matchAll(/(?:src|href)="([^"]+)"/g)) {
+    if (!url.startsWith(base) || !assets.includes(url.slice(base.length))) throw new Error(`${page} 引用了未登记的静态资源：${url}`)
   }
 }
 files.set('assets.json', JSON.stringify(assets, null, 2) + '\n')

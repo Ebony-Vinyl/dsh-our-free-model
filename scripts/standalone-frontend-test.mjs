@@ -22,8 +22,9 @@ const html = fs.readFileSync(new URL('index.html', web), 'utf8')
 const studioHtml = fs.readFileSync(new URL('studio.html', web), 'utf8')
 assert.match(studioHtml, /studio-app\.js/, '插件 Studio 页面需要独立入口')
 assert.match(studioHtml, /studio-root/, '插件 Studio 页面需要独立挂载点')
-for (const [, name] of studioHtml.matchAll(/(?:src|href)="\.\/assets\/([^"]+)"/g)) {
-  assert.ok(assets.includes(name), `Studio 页面资源未登记：${name}`)
+for (const [, url] of studioHtml.matchAll(/(?:src|href)="([^"]+)"/g)) {
+  assert.match(url, /^\.\/assets\/[\w-]+\.(?:js|css)$/, 'Studio 页面所有资源应相对当前挂载点加载')
+  assert.ok(assets.includes(url.slice('./assets/'.length)), `Studio 页面资源未登记：${url}`)
 }
 assert.ok(assets.includes('studio-app.js'), '共享资源清单需要包含 Studio 入口')
 const themeSource = fs.readFileSync(new URL('../packages/standalone/frontend/theme.mjs', import.meta.url), 'utf8')

@@ -2,6 +2,9 @@ import { createRoot } from 'react-dom/client'
 import { useEffect, useMemo, useState } from 'react'
 import { Boxes, Database, Moon, Sun, UsersRound, Languages } from 'lucide-react'
 import './theme.mjs'
+import './app.css'
+import './workbench.css'
+import './workspace.css'
 import { getLocale, switchLocale, t } from './i18n.mjs'
 import { management } from './management'
 import { NativeAccounts } from './native'
@@ -16,14 +19,14 @@ const localPages = new Set<LocalStudioPage>([
 ])
 type StudioSection = 'studio' | 'native' | 'library'
 
-function requestedPage(): LocalStudioPage {
-  const page = new URL(window.location.href).searchParams.get('page') as LocalStudioPage | null
-  return page && localPages.has(page) ? page : 'overview'
+const requestedPage = new URL(window.location.href).searchParams.get('page')
+const initialPage = localPages.has(requestedPage as LocalStudioPage) ? requestedPage as LocalStudioPage : 'overview'
+function notifyHost(type: string) {
+  window.parent.postMessage({ type }, window.location.origin)
 }
 
 function StudioApp() {
-  const [section, setSection] = useState<StudioSection>('studio')
-  const [page, setPage] = useState<LocalStudioPage>(requestedPage)
+  const [section, setSection] = useState<StudioSection>(requestedPage === 'native' || requestedPage === 'library' ? requestedPage : 'studio')
   const [theme, setTheme] = useState<'light' | 'dark'>(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
   const [error, setError] = useState('')
   const locale = getLocale()
@@ -41,24 +44,18 @@ function StudioApp() {
 
   const host = useMemo<Host>(() => ({
     navigate: (target: Page) => {
-      if (target === 'eac') {
-        window.parent.postMessage({ type: 'ofm:open-eac' }, window.location.origin)
-        return
-      }
-      if (target === 'plugins') { setSection('library'); return }
-      if (localPages.has(target as LocalStudioPage)) {
-        setPage(target as LocalStudioPage)
-        setSection('studio')
-      }
+      if (target === 'eac') notifyHost('ofm:open-eac')
+      if (target === 'plugins') notifyHost('ofm:open-extensions')
+      if (target === 'models') notifyHost('ofm:open-models')
     },
-    refresh: async () => {},
+    refresh: async () => notifyHost('ofm:refresh-models'),
     copy: async (value: string) => { await navigator.clipboard.writeText(value) },
     getApiKey: async () => { throw new Error('API_KEYS_UNAVAILABLE') },
     rotateKey: async () => { throw new Error('API_KEYS_UNAVAILABLE') },
     logout: async () => {},
     error: reason => setError(reason.message),
     testModel: (model, signal) => management<ModelTestResult>('/models/test', { model }, signal, { timeoutMs: 330_000 }),
-    refreshModels: async () => {},
+    refreshModels: async () => notifyHost('ofm:refresh-models'),
     saveSettings: async () => { throw new Error('SETTINGS_UNAVAILABLE') },
     clearLaneExits: async () => 0,
     request: (path, body, timeoutMs, signal) => management(path, body, signal, { timeoutMs }),
@@ -78,7 +75,7 @@ function StudioApp() {
       <div className="studio-portal-brand"><h1>Our Free Model</h1><p>{locale === 'en' ? 'Local model workspace' : '本地模型工作空间'}</p></div>
       <div className="studio-portal-controls">
         <nav className="studio-portal-nav" aria-label={locale === 'en' ? 'Studio sections' : '工作室页面'}>
-          <button type="button" aria-pressed={section === 'studio'} onClick={() => setSection('studio')}><Boxes size={16} />{t('nav.studio')}</button>
+          <button type="button" aria-pressed={section === 'studio'} onClick={() => setSection('studio')}><Boxes size={16} />{t('lh.nav.title')}</button>
           <button type="button" aria-pressed={section === 'native'} onClick={() => setSection('native')}><UsersRound size={16} />{locale === 'en' ? 'Accounts' : '原生账户'}</button>
           <button type="button" aria-pressed={section === 'library'} onClick={() => setSection('library')}><Database size={16} />{locale === 'en' ? 'Library' : '资料库'}</button>
         </nav>
@@ -88,7 +85,7 @@ function StudioApp() {
     </header>
     <main className="studio-portal-main" id="studio-main" tabIndex={-1}>
       {error && <div className="studio-portal-error" role="alert"><span>{error}</span><button className="studio-portal-tool" type="button" onClick={() => setError('')}>{locale === 'en' ? 'Dismiss' : '关闭'}</button></div>}
-      {section === 'studio' && <LocalStudio host={host} initialPage={page} />}
+      {section === 'studio' && <LocalStudio host={host} initialPage={initialPage} />}
       {section === 'native' && <NativeAccounts host={host} />}
       {section === 'library' && <Library active />}
     </main>
