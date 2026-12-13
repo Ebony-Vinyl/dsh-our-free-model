@@ -1,9 +1,13 @@
+import type { StreamChunk } from '@deepseek-ai/dsh-llm'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { discardResponseBody } from '../../../src/response-body.js'
+
 /**
  * 从 TRAE 的**计费结算接口**补回「缓存命中」数字。
  *
- * ## 为什么必须有这一层（2026-12-11 实测，本机真实凭据）
+ * ## 为什么需要回查（2026-12-11，PR 作者提供的两轮观测）
  *
- * TRAE 的 SSE `token_usage` 帧里 `cache_read_input_tokens` **恒为 0**，但同一 turn 的
+ * TRAE 的 SSE `token_usage` 帧里 `cache_read_input_tokens` 可能为 0，但同一轮的
  * 计费账单（`/api/v1/commercial/get_session_usage`）会给出真实的 `cache_read_token`。
  * 实测数据（同一个 `session_id` 连打两轮）：
  *
@@ -26,8 +30,7 @@
  *   `sync.Mutex` 与分片需要；同一 key 的「登记 → 查询 → 提交」用链式
  *   promise 串起来，语义等价且不会因表满而失去互斥保证
  *   （Go 侧为此专门用固定分片锁，见其 `shardCount` 注释）。
- * - **`retryDelays` / `DefaultTimeout` 保持同一组数值**：实测落账延迟在
- *   百毫秒级，5 秒总超时 + 0/300/900ms 三次查询足够。
+ * - **总时限覆盖排队与重试**：仅在账单落后或明确为空时最多查三次。
  *
  * ## 安全性质（缺一不可，都是踩过坑的）
  *
@@ -35,22 +38,15 @@
  *    turn 的缓存算到这轮头上 —— 账单按 `session_id` 累计，并发/重试会串账。
  * 2. **失败静默**：网络/鉴权/格式/空记录一律返回 `undefined`，调用方保留 SSE
  *    原值，主链路完全不受影响。只留低基数、限频的诊断计数。
- * 3. **有界并发**：拿不到名额就跳过，绝不排队（回查是旁路增强，不能拖慢对话）。
- * 4. **超时单点**：`DefaultTimeout` 同时用于整体 deadline 与每次请求，否则短的
- *    那个先截断，配置写多大都等于没写。
+ * 3. **有界并发**：同键排队计入上限，拿不到名额直接跳过。
+ * 4. **同一截止时间**：排队、退避、网络和读取共用一个中止信号，调用方也可取消。
  */
 
 /** 计费结算接口路径（与 Go 端 `billing.Path` 一致）。 */
 export const TRAE_BILLING_PATH = '/api/v1/commercial/get_session_usage'
 
-/**
- * 单次回查（含内部重试等待）的总时长上限。
- *
- * 5 秒的依据：实测本链路账单**立即可查**（0.28s 拿到首轮数据），5 秒已足够
- * 覆盖落账抖动；再长只会让积压的回查变多。这个值同时用于整体 deadline 与
- * 单次 fetch 的超时 —— 两处必须一致，否则短的那个先截断。
- */
-export const TRAE_BILLING_TIMEOUT_MS = 5_000
+// 只在消息内容发完后回查。保留落账等待窗口，尾部附加等待总计不超过 1.5 秒。
+export const TRAE_BILLING_TIMEOUT_MS = 1_500
 
 /** 账单响应体上限。单条记录只有几百字节，给 256KB 足够。 */
 const MAX_BODY_BYTES = 256 << 10
@@ -79,7 +75,7 @@ const DIAG_LOG_INTERVAL_MS = 60_000
 /**
  * 内部重试的等待序列（首查立即发）。
  *
- * 实测落账延迟在百毫秒级；三次查询共约 1.2s，配合 5s 总超时足够。
+ * 两次等待合计 1.2 秒，受同一次回查的 1.5 秒截止时间约束。
  * 与 Go 端 `retryDelays` 同值，便于两边交叉验证。
  */
 const RETRY_DELAYS_MS: readonly number[] = [0, 300, 900]
@@ -143,6 +139,7 @@ interface SessionTracker {
 /** 账单接口的响应外壳。只解我们需要的两层，其余字段忽略 —— 上游加字段不该让我们解析失败。 */
 interface BillingWire {
   user_usage_group_by_session?: {
+    session_id?: unknown
     extra_info?: {
       cache_read_token?: unknown
       cache_write_token?: unknown
@@ -155,8 +152,7 @@ interface BillingWire {
 
 /** 安全的非负整数读取；非法值返回 0（上游给 null / 字符串都不该让我们崩）。 */
 function asCount(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return 0
-  return Math.trunc(value)
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0
 }
 
 /** 按 key 串行化的 promise 链（Node 单线程下的「同一 key 互斥」）。 */
@@ -197,8 +193,9 @@ class Diagnostics {
     // detail 必须是**低基数**短语（状态码、阶段名），调用方保证不含 access token /
     // session id / 请求响应报文。
     const suffix = detail === undefined || detail.length === 0 ? '' : ` detail=${detail}`
-    this.warn(`[trae-billing] 回查失败 kind=${kind}${suffix} 累计=${total}（同类日志每 ${
-      Math.round(DIAG_LOG_INTERVAL_MS / 1000)}s 最多一条）`)
+    try {
+      this.warn(`[trae-billing] 回查失败 kind=${kind}${suffix} 累计=${total}`)
+    } catch { /* 诊断出口已关闭时不影响对话。 */ }
   }
 
   snapshot(): Record<TraeBillingFailKind, number> {
@@ -225,6 +222,9 @@ export interface TraeBillingLookup {
   sessionId: string
   /** 本轮 SSE 报的 prompt_tokens（含缓存）。 */
   promptTokens: number
+  signal?: AbortSignal
+  /** 单次请求的独立账单不需要保留跨轮历史。 */
+  singleTurn?: boolean
 }
 
 /**
@@ -277,35 +277,45 @@ export class TraeBillingClient {
     const token = typeof lookup.accessToken === 'string' ? lookup.accessToken.trim() : ''
     const sessionId = typeof lookup.sessionId === 'string' ? lookup.sessionId.trim() : ''
     const uid = typeof lookup.uid === 'string' ? lookup.uid.trim() : ''
-    const promptTokens = Math.trunc(lookup.promptTokens)
-    if (base.length === 0 || token.length === 0 || sessionId.length === 0) return undefined
-    if (!Number.isFinite(promptTokens) || promptTokens <= 0) return undefined
-
-    // 账号维度必须进 key：同一 session_id 在不同账号下是两份账单。
-    const key = `${base}|${uid}|${sessionId}`
-    return this.queue.run(key, () => this.reconcile(key, base, token, sessionId, promptTokens))
+    const promptTokens = lookup.promptTokens
+    if (!base || !uid || !token || !sessionId || !Number.isSafeInteger(promptTokens) || promptTokens <= 0) return undefined
+    if (lookup.signal?.aborted || this.inFlight >= MAX_CONCURRENT_LOOKUPS) {
+      this.diag.note('skipped')
+      return undefined
+    }
+    const key = JSON.stringify([base, uid, sessionId])
+    const timeout = new AbortController()
+    const timer = setTimeout(() => timeout.abort(), TRAE_BILLING_TIMEOUT_MS)
+    const signal = lookup.signal ? AbortSignal.any([lookup.signal, timeout.signal]) : timeout.signal
+    this.inFlight++
+    try {
+      return await interruptible(this.queue.run(key, async () => {
+        if (signal.aborted) return undefined
+        const tracker = lookup.singleTurn ? newTracker() : this.sessionState(key)
+        if (!tracker) { this.diag.note('skipped'); return undefined }
+        return this.reconcile(tracker, base, token, sessionId, promptTokens, signal)
+      }), signal)
+    } catch {
+      this.diag.note('network', signal.aborted ? 'cancelled' : 'request')
+      return undefined
+    } finally {
+      clearTimeout(timer)
+      this.inFlight--
+    }
   }
 
   /** 串行区内执行的登记 + 查询 + 提交。 */
   private async reconcile(
-    key: string,
+    tracker: SessionTracker,
     base: string,
     accessToken: string,
     sessionId: string,
     promptTokens: number,
+    signal: AbortSignal,
   ): Promise<TraeBillingDelta | undefined> {
-    const tracker = this.sessionState(key)
-    if (tracker === undefined) {
-      // 表满：没有跨轮状态可对账，本次不报数（宁可少报）。仍做一次探测保证
-      // 行为可观测，并记 reconcile 诊断。
-      await this.fetchUntil(base, accessToken, sessionId, 0)
-      this.diag.note('reconcile', 'untracked')
-      return undefined
-    }
-
     // 上次长期失败留下的缺口：本次成功只做重对齐，不报数。
     if (tracker.gap) {
-      const bill = await this.fetchUntil(base, accessToken, sessionId, 0)
+      const bill = await this.fetchUntil(base, accessToken, sessionId, 0, signal)
       if (bill === undefined) return undefined
       tracker.confirmedInput = bill.inputTokens
       tracker.confirmedCacheRead = bill.cacheReadTokens
@@ -319,7 +329,7 @@ export class TraeBillingClient {
     let want = tracker.confirmedInput
     for (const pending of tracker.pending) want += pending
 
-    const bill = await this.fetchUntil(base, accessToken, sessionId, want)
+    const bill = await this.fetchUntil(base, accessToken, sessionId, want, signal)
     if (bill === undefined) {
       // 本轮（以及之前失败的各轮）留在 pending 里：账单没落账不等于没发生。
       if (tracker.pending.length > MAX_PENDING_ROUNDS) {
@@ -337,11 +347,6 @@ export class TraeBillingClient {
       tracker.confirmedInput = bill.inputTokens
       tracker.confirmedCacheRead = bill.cacheReadTokens
       tracker.pending = []
-      return undefined
-    }
-    if (bill.inputTokens < want) {
-      // 重试窗口内账单还没追上：保留 pending，等下一轮再对。
-      this.diag.note('reconcile', 'bill-lagging')
       return undefined
     }
 
@@ -381,119 +386,147 @@ export class TraeBillingClient {
     const existing = this.sessions.get(key)
     if (existing !== undefined) return existing
     if (this.sessions.size >= MAX_TRACKED_SESSIONS) return undefined
-    const tracker: SessionTracker = { confirmedInput: 0, confirmedCacheRead: 0, pending: [], gap: false }
+    const tracker = newTracker()
     this.sessions.set(key, tracker)
     return tracker
   }
 
-  /**
-   * 反复查账单，直到 `input` 追上 `want`（`want <= 0` 表示只取一份快照）。
-   *
-   * 返回最后一次拿到的账单；`undefined` 表示「没拿到可用数据」或「始终没追到 want」。
-   */
+
+  /** 只有账单仍为空或落后时才重查。网络、状态码及格式错误立即降级。 */
   private async fetchUntil(
-    base: string,
-    accessToken: string,
-    sessionId: string,
-    want: number,
+    base: string, accessToken: string, sessionId: string, want: number, signal: AbortSignal,
   ): Promise<TraeBillingUsage | undefined> {
-    const deadline = Date.now() + TRAE_BILLING_TIMEOUT_MS
-    let last: TraeBillingUsage | undefined
-    for (const delay of RETRY_DELAYS_MS) {
-      if (delay > 0) {
-        const remaining = deadline - Date.now()
-        if (remaining <= delay) {
-          this.diag.note('network', 'deadline')
-          break
-        }
-        await new Promise<void>((resolve) => setTimeout(resolve, delay))
-      }
-      const bill = await this.fetchOnce(base, accessToken, sessionId, deadline)
-      if (bill === undefined) continue
-      last = bill
-      if (want <= 0 || bill.inputTokens >= want) return bill
-    }
-    return want <= 0 ? last : undefined
-  }
-
-  /**
-   * 查一次账单。`undefined` 表示拿不到可用数据（网络错/格式变/空记录）。
-   *
-   * **不向上抛错**：这是旁路增强，错误没有处理价值，但会按类计数并限频记一条
-   * 诊断日志。
-   */
-  private async fetchOnce(
-    base: string,
-    accessToken: string,
-    sessionId: string,
-    deadline: number,
-  ): Promise<TraeBillingUsage | undefined> {
-    // 有界并发：拿不到名额就跳过，绝不排队。
-    if (this.inFlight >= MAX_CONCURRENT_LOOKUPS) {
-      this.diag.note('skipped')
-      return undefined
-    }
-    const remaining = deadline - Date.now()
-    if (remaining <= 0) {
-      this.diag.note('network', 'deadline')
-      return undefined
-    }
-
-    this.inFlight += 1
     try {
-      const response = await this.http(`${base}${TRAE_BILLING_PATH}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          // 上游只认这个前缀（`Bearer` 会 401）。实测于 2026-12-11。
-          Authorization: `Cloud-IDE-JWT ${accessToken}`,
-        },
-        body: JSON.stringify({ session_id: sessionId }),
-        signal: AbortSignal.timeout(remaining),
-      })
-
-      if (!response.ok) {
-        // 401/404 都按「不可用」处理：前者是 token 过期，后者是路径变了，
-        // 两种情况都只能跳过（UI 退回 SSE 的 0）。日志只留状态码，足够定位。
-        await response.body?.cancel().catch(() => {})
-        this.diag.note('status', String(response.status))
-        return undefined
+      for (const delay of RETRY_DELAYS_MS) {
+        if (delay) await sleep(delay, undefined, { signal })
+        signal.throwIfAborted()
+        const request = this.http(`${base}${TRAE_BILLING_PATH}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Cloud-IDE-JWT ${accessToken}` },
+          body: JSON.stringify({ session_id: sessionId }),
+          signal,
+          redirect: 'error',
+        })
+        const response = await interruptible(request.then(reply => {
+          if (signal.aborted) {
+            discardResponseBody(reply)
+            signal.throwIfAborted()
+          }
+          return reply
+        }), signal)
+        if (!response.ok) {
+          discardResponseBody(response)
+          this.diag.note('status', String(response.status))
+          return undefined
+        }
+        const record = (await readBill(response, signal))?.user_usage_group_by_session
+        if (signal.aborted) return undefined
+        if (!record || (record.session_id !== undefined && record.session_id !== sessionId)) {
+          this.diag.note('parse', 'session')
+          return undefined
+        }
+        const extra = record.extra_info
+        const inputTokens = asCount(extra?.input_token)
+        if (!inputTokens) {
+          if (extra?.input_token !== 0) { this.diag.note('parse', 'input'); return undefined }
+          this.diag.note('empty')
+          continue
+        }
+        if (inputTokens < want) { this.diag.note('reconcile', 'bill-lagging'); continue }
+        const read = extra?.cache_read_token
+        if (typeof read !== 'number' || !Number.isSafeInteger(read) || read < 0 || read > inputTokens) {
+          this.diag.note('parse', 'cache')
+          return undefined
+        }
+        return { inputTokens, cacheReadTokens: read, outputTokens: asCount(extra?.output_token),
+          cacheWriteTokens: asCount(extra?.cache_write_token) }
       }
-
-      const raw = await response.text()
-      if (raw.length > MAX_BODY_BYTES) {
-        this.diag.note('parse', 'body')
-        return undefined
-      }
-
-      let wire: BillingWire
-      try {
-        wire = JSON.parse(raw) as BillingWire
-      } catch {
-        this.diag.note('parse', 'json')
-        return undefined
-      }
-
-      const extra = wire?.user_usage_group_by_session?.extra_info
-      const inputTokens = asCount(extra?.input_token)
-      // 空记录（上游还没落账）表现为 input_token=0：不是错误，只是没数据。
-      if (inputTokens <= 0) {
-        this.diag.note('empty')
-        return undefined
-      }
-      return {
-        inputTokens,
-        outputTokens: asCount(extra?.output_token),
-        cacheReadTokens: asCount(extra?.cache_read_token),
-        cacheWriteTokens: asCount(extra?.cache_write_token),
-      }
-    } catch (error) {
-      // 超时 / DNS / 连接被拒 / 上游提前断开：一律按网络类静默降级。
-      const detail = error instanceof Error ? error.name : 'unknown'
-      this.diag.note('network', detail.slice(0, 40))
-      return undefined
-    } finally {
-      this.inFlight -= 1
+    } catch {
+      this.diag.note('network', signal.aborted ? 'cancelled' : 'request')
     }
+    return undefined
+  }
+}
+
+function newTracker(): SessionTracker {
+  return { confirmedInput: 0, confirmedCacheRead: 0, pending: [], gap: false }
+}
+
+// 部分宿主注入的 fetch 不处理 signal。队列、响应头和读取都受同一个截止时间约束。
+function interruptible<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+    operation.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+    if (signal.aborted) abort()
+  })
+}
+
+async function readBill(response: Response, signal: AbortSignal): Promise<BillingWire | undefined> {
+  if (!response.body || Number(response.headers.get('content-length')) > MAX_BODY_BYTES) {
+    discardResponseBody(response)
+    return undefined
+  }
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let bytes = 0
+  let done = false
+  try {
+    while (!signal.aborted) {
+      const chunk = await interruptible(reader.read(), signal)
+      if (chunk.done) {
+        done = true
+        try { return JSON.parse(Buffer.concat(chunks, bytes).toString('utf8')) as BillingWire }
+        catch { return undefined }
+      }
+      bytes += chunk.value.byteLength
+      if (bytes > MAX_BODY_BYTES) return undefined
+      if (chunk.value.byteLength) chunks.push(chunk.value)
+    }
+  } finally {
+    if (!done) void reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+}
+
+/**
+ * 把真实命中量并进一条 usage。
+ *
+ * ## 为什么不能只加 `cacheReadTokens`
+ *
+ * DSH 的 `token-meter` 在 `normalizeUsage` 里做**自洽校验**（`turn-usage.ts:91-113`）：
+ * 已知 prompt 必须等于 `inputTokens + cacheReadTokens + cacheWriteTokens`，且当
+ * `totalTokens` 存在时 `totalTokens - outputTokens` 也必须与之一致，否则**整条
+ * usage 被丢弃**（该轮 token 全部记为不可用）。
+ *
+ * 所以补命中量时必须同步把 `inputTokens` 拆成「未命中部分」并把 `totalTokens`
+ * 重算成同一个口径 —— 只塞一个 `cacheReadTokens` 会让整轮用量消失，比不补更糟。
+ *
+ * 口径与 `openai-compat.ts` / `gemini-messages.ts` 一致：`inputTokens` **只含未命中**，
+ * 命中量单列 `cacheReadTokens`，`totalTokens` = prompt 总量 + 输出。
+ *
+ * ⚠️ `cacheReadTokens` 为 0 时**仍然**要带 `totalTokens`。这听起来反直觉（没有命中
+ * 就没有要拆的东西），但 `normalizeUsage` 的 else 分支要求「`totalTokens` 缺失时
+ * `cacheReadTokens` 与 `cacheWriteTokens` **都**必须存在」，否则整条丢弃。旧实现
+ * 恰好落在这一支（只给 input/output），所以 Trae 的 usage 在 DSH 里一直是不可用状态
+ * —— 这也是「命中率恒为 0」的另一半成因（不只是上游字段为 0）。
+ */
+export function usageWithCacheRead(
+  base: { inputTokens: number; outputTokens: number; reasoningTokens?: number },
+  cacheReadTokens: number,
+): StreamChunk {
+  const uncached = Math.max(0, base.inputTokens - cacheReadTokens)
+  const totalTokens = uncached + cacheReadTokens + base.outputTokens
+  return {
+    type: 'usage',
+    usage: {
+      inputTokens: uncached,
+      outputTokens: base.outputTokens,
+      totalTokens,
+      ...cacheReadTokens > 0 ? { cacheReadTokens } : {},
+      ...base.reasoningTokens !== undefined && base.reasoningTokens > 0
+        ? { reasoningTokens: base.reasoningTokens }
+        : {},
+    },
   }
 }

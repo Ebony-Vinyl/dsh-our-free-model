@@ -1779,7 +1779,7 @@ export interface TraeSSEEvent {
    *   （账单只按客户端注入的键聚合）。
    *
    * 因此账单回查的键必须优先用**我们自己注入的那个值**，本字段只作交叉验证
-   * 与诊断用途 —— 见 `TraeAdapter` 的 `resolveBillingSessionId`。
+   * 与诊断用途。回显不一致时，适配器跳过本轮回查。
    */
   sessionId?: string
 }

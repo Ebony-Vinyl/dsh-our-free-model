@@ -9,7 +9,7 @@
  */
 import assert from 'node:assert/strict'
 
-const { TraeBillingClient, TRAE_BILLING_PATH } = await import('../vendor/channel-pack/src/trae-billing.ts')
+const { TraeBillingClient, TRAE_BILLING_PATH, usageWithCacheRead } = await import('../vendor/channel-pack/src/trae-billing.ts')
 
 /** 构造一个可控的账单后端；`plan` 决定第 n 次查询返回什么。 */
 function makeServer(plan) {
@@ -79,17 +79,21 @@ test('多轮差值：第二轮报的是增量，而不是账单累计值', async
 })
 
 test('账单落后（input < want）：不采纳，但轮次留在 pending 里下轮再对', async () => {
-  // 第一次查询两次都只看到旧账单 -> 本轮不报；下一轮账单追上来时应能对上
+  // 首轮始终是旧账单，第二轮一次追平两轮，第三轮才有可归属的单轮差值。
   let phase = 0
   const plan = () => {
     phase += 1
     // 前 3 次（本轮内部的 0/300/900 重试）都给旧值；之后给追平值
-    return phase <= 3 ? bill({ input: 800, cacheRead: 700 }) : bill({ input: 2000, cacheRead: 1500 })
+    if (phase <= 3) return bill({ input: 800, cacheRead: 700 })
+    return phase === 4 ? bill({ input: 2000, cacheRead: 1500 }) : bill({ input: 3000, cacheRead: 1750 })
   }
   const { fetchImpl } = makeServer(plan)
   const client = new TraeBillingClient({ fetchImpl })
   const first = await client.fetchDelta(lookup({ promptTokens: 1000 }))
   assert.equal(first, undefined, '账单没追上就不报数')
+  assert.equal(phase, 3, '最多三次请求')
+  assert.equal(await client.fetchDelta(lookup({})), undefined, '两轮的合计不能归到第二轮')
+  assert.deepEqual(await client.fetchDelta(lookup({})), { cacheReadTokens: 250 })
 })
 
 test('账单跑在前头（input > want）：整体重对齐且不报数（防串账）', async () => {
@@ -131,6 +135,68 @@ test('非 2xx 静默降级（401/404 都只是跳过）', async () => {
   }
 })
 
+test('账单失败不重放鉴权或限流错误，不会因诊断日志出错中断对话', async () => {
+  for (const status of [401, 403, 429, 500]) {
+    let calls = 0
+    const client = new TraeBillingClient({
+      fetchImpl: async () => { calls++; return new Response('no', { status }) },
+      warn: () => { throw new Error('fixture logger is closed') },
+    })
+    assert.equal(await client.fetchDelta(lookup({})), undefined)
+    assert.equal(calls, 1)
+  }
+})
+
+test('回显的会话不一致或计数非法时不采纳', async () => {
+  for (const entry of [
+    { user_usage_group_by_session: { ...bill({ input: 1000, cacheRead: 100 }).user_usage_group_by_session, session_id: 'different' } },
+    bill({ input: 1000, cacheRead: 123.5 }),
+    bill({ input: 1000, cacheRead: -1 }),
+  ]) {
+    const { fetchImpl } = makeServer(() => entry)
+    assert.equal(await new TraeBillingClient({ fetchImpl }).fetchDelta(lookup({})), undefined)
+  }
+})
+
+test('取消、超时、过大的响应均有界，不依赖 fetch 或 cancel 自行结束', async () => {
+  for (const kind of ['caller', 'timeout', 'oversize']) {
+    const controller = new AbortController()
+    let calls = 0, cancelled = false
+    const client = new TraeBillingClient({ fetchImpl: async () => {
+      calls++
+      if (kind === 'caller') queueMicrotask(() => controller.abort())
+      if (kind !== 'oversize') return new Promise(() => {})
+      return new Response(new ReadableStream({
+        start(stream) { stream.enqueue(new Uint8Array(256 * 1024 + 1)) },
+        cancel() { cancelled = true; return new Promise(() => {}) },
+      }))
+    } })
+    let timer
+    try {
+      const result = await Promise.race([client.fetchDelta(lookup({ signal: controller.signal })),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('billing deadline exceeded')), kind === 'timeout' ? 2500 : 500) })])
+      assert.equal(result, undefined)
+      assert.equal(calls, 1)
+      if (kind === 'oversize') assert.ok(cancelled)
+    } finally { clearTimeout(timer) }
+  }
+})
+
+test('并发上限包含排队任务，超额请求直接跳过且不发 HTTP', async () => {
+  let waiting = 0
+  const controller = new AbortController()
+  const client = new TraeBillingClient({ fetchImpl: async () => { waiting++; return new Promise(() => {}) } })
+  const active = Array.from({ length: 16 }, (_, i) =>
+    client.fetchDelta(lookup({ sessionId: 'pending-' + i, signal: controller.signal })))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(waiting, 16)
+  assert.equal(await client.fetchDelta(lookup({})), undefined)
+  assert.equal(client.failures().skipped, 1)
+  controller.abort()
+  assert.ok((await Promise.all(active)).every(value => value === undefined))
+  assert.equal(waiting, 16)
+})
+
 test('非法入参不产生请求', async () => {
   const { fetchImpl, calls } = makeServer(() => bill({ input: 1000 }))
   const client = new TraeBillingClient({ fetchImpl })
@@ -138,6 +204,9 @@ test('非法入参不产生请求', async () => {
   assert.equal(await client.fetchDelta(lookup({ accessToken: '' })), undefined)
   assert.equal(await client.fetchDelta(lookup({ promptTokens: 0 })), undefined)
   assert.equal(await client.fetchDelta(lookup({ base: '' })), undefined)
+  assert.equal(await client.fetchDelta(lookup({ uid: ' ' })), undefined)
+  assert.equal(await client.fetchDelta(lookup({ promptTokens: 1000.25 })), undefined)
+  assert.equal(await client.fetchDelta(lookup({ signal: AbortSignal.abort() })), undefined)
   assert.equal(calls.length, 0, '缺关键字段时一个请求都不该发')
 })
 
@@ -227,21 +296,8 @@ function normalizeUsage(usage) {
   return { inputTokens, outputTokens, totalTokens: exactTotal, cacheReadTokens, reasoningTokens }
 }
 
-/** 与适配器里的 `usageWithCacheRead` 同构（保持两边口径同步的最小复刻）。 */
-function usageWithCacheRead(base, cacheReadTokens) {
-  const uncached = Math.max(0, base.inputTokens - cacheReadTokens)
-  const totalTokens = uncached + cacheReadTokens + base.outputTokens
-  return {
-    inputTokens: uncached,
-    outputTokens: base.outputTokens,
-    totalTokens,
-    ...cacheReadTokens > 0 ? { cacheReadTokens } : {},
-    ...base.reasoningTokens !== undefined && base.reasoningTokens > 0 ? { reasoningTokens: base.reasoningTokens } : {},
-  }
-}
-
 test('产出的 usage 能通过 DSH 的 normalizeUsage（命中 > 0）', () => {
-  const usage = usageWithCacheRead({ inputTokens: 1902, outputTokens: 31, reasoningTokens: 29 }, 1792)
+  const usage = usageWithCacheRead({ inputTokens: 1902, outputTokens: 31, reasoningTokens: 29 }, 1792).usage
   const normalized = normalizeUsage(usage)
   assert.notEqual(normalized, undefined, '命中形态不得被 DSH 丢弃')
   assert.equal(normalized.cacheReadTokens, 1792)
@@ -251,7 +307,7 @@ test('产出的 usage 能通过 DSH 的 normalizeUsage（命中 > 0）', () => {
 test('产出的 usage 能通过 DSH 的 normalizeUsage（命中 = 0 / 回查失败降级）', () => {
   // 这是最容易漏的一条：没有命中时若不补 totalTokens，normalizeUsage 的 else
   // 分支要求 cacheRead 与 cacheWrite 同时存在，整条会被丢弃。
-  const usage = usageWithCacheRead({ inputTokens: 1902, outputTokens: 31 }, 0)
+  const usage = usageWithCacheRead({ inputTokens: 1902, outputTokens: 31 }, 0).usage
   assert.notEqual(normalizeUsage(usage), undefined, '零命中形态同样不得被丢弃')
   assert.equal(usage.cacheReadTokens, undefined, '零命中不该写出 cacheReadTokens 字段')
   assert.equal(usage.totalTokens, 1902 + 31)
