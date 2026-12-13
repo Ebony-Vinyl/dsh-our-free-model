@@ -14,8 +14,8 @@
     },
     {
       "path": "client.js",
-      "size": 1024388,
-      "sha256": "a6aa63c2e374c21ffd1c9ae72ca52cb8983295f0fbc6f941adc3c8af40747838"
+      "size": 1025452,
+      "sha256": "3c5673f9f686296830cd6df11ed48e31f57b4b1fa65f0fa7b75d1f02c3ebd660"
     },
     {
       "path": "cordis.patch.yml",
@@ -239,8 +239,8 @@
     },
     {
       "path": "src/forward.js",
-      "size": 89008,
-      "sha256": "7f6002fc64f7496467c9d3d78b099c4f058b9dbe7c6821894a62c27b88838003"
+      "size": 89229,
+      "sha256": "9e9bfe1bbdcea01ec35aa9d68ed866d2e4931500a140e2b7e286c2e31e44ddea"
     },
     {
       "path": "src/gemini.js",
@@ -249,8 +249,8 @@
     },
     {
       "path": "src/http.js",
-      "size": 38045,
-      "sha256": "7836238cab6c6d7857dad2ae711a8d04976aa14d3ebc5590b9230d62fcf46aea"
+      "size": 38440,
+      "sha256": "3014b9360bc8f3e5b8133b7583322d90d2a43d76a98ca8e1226ab4bb4242d5b9"
     },
     {
       "path": "src/kilo.js",
@@ -469,8 +469,8 @@
     },
     {
       "path": "src/plugin-platform/dist/host.mjs",
-      "size": 560986,
-      "sha256": "327454d428dbca06dce5413c6e467deb66de9edbd00c28abf4b57f531b757b59"
+      "size": 561087,
+      "sha256": "06f223a482bbe5ff0826fb88432e35b8f5004f678af6c78253457b2fb35eee86"
     },
     {
       "path": "src/plugin-platform/dist/loader.mjs",

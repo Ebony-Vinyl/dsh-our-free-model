@@ -733,13 +733,18 @@ export function carryFailure(failure, kind = 'error') {
   }
 }
 
+export const STAR_REQUIRED_MESSAGE = 'Sign in to EAC and complete GitHub Star verification for the OFM repository. 请先登录 EAC 并完成 OFM 仓库的 GitHub Star 验证。'
+
 /** Wire error metadata; no arbitrary provider properties are forwarded. */
 export function forwardFailure(outcome, anthropic = false) {
   const failure = carryFailure(outcome.failure ?? { message: String(outcome.error) })
+  if (failure.code === CODE.starRequired || outcome.failure?.code === 'star_required') {
+    return { status: 403, error: { message: STAR_REQUIRED_MESSAGE, type: 'permission_error', code: 'star_required' },
+      retryAfterMs: undefined, classified: true }
+  }
   const classes = {
     INVALID_CREDENTIAL: [401, 'authentication_error'],
     AUTHORIZATION_REQUIRED: [403, 'permission_error'],
-    STAR_REQUIRED: [403, 'permission_error'],
     LANE_LOCKED: [403, 'permission_error'],
     REGION_BLOCKED: [403, 'permission_error'],
     PERMISSION_DENIED: [403, 'permission_error'],

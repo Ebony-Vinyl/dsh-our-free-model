@@ -79,6 +79,23 @@
       const identifier = entry => text(entry) && entry.trim() !== ''
       const number = entry => typeof entry === 'number' && Number.isFinite(entry)
       const boolean = entry => typeof entry === 'boolean'
+      // Qoder sends an ISO instant. Older hosts may send epoch milliseconds.
+      const catalogInstant = entry => {
+        let ms = entry
+        if (text(entry)) {
+          const iso = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.exec(entry)
+          if (!iso) return false
+          // Check calendar fields before applying the offset. Date.parse alone
+          // can silently roll a bad date (e.g. February 30) into the next month.
+          const fields = new Date(iso[1] + 'Z')
+          if (!Number.isFinite(fields.getTime()) || !fields.toISOString().startsWith(iso[1])) return false
+          ms = Date.parse(entry)
+        }
+        // A remote browser can lag the host that stamped the catalog. Allow
+        // five minutes of clock skew without accepting far-future timestamps.
+        const maxClockSkewMs = 5 * 60_000
+        return Number.isSafeInteger(ms) && ms >= 0 && ms <= Date.now() + maxClockSkewMs
+      }
       const array = (entries, check) => {
         if (!Array.isArray(entries)) fail()
         for (const entry of entries) { record(entry); check(entry) }
@@ -116,7 +133,8 @@
         if (method === 'model.list' && value.catalog != null) {
           record(value.catalog)
           optional(value.catalog, 'source', text); optional(value.catalog, 'snapshotDate', text)
-          optional(value.catalog, 'refreshedAt', number)
+          const { source, refreshedAt } = value.catalog
+          if ((source === 'live' || refreshedAt !== undefined) && !catalogInstant(refreshedAt)) fail()
         }
       } else if (method === 'credits.claimAll' && value?.results !== undefined) {
         array(value.results, entry => {
