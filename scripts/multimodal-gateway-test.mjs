@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import http from 'node:http'
 import { once } from 'node:events'
+import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { createToolResultMessage } from '@deepseek-ai/dsh-llm'
 import { callRoute, fakeContext, freePort, until } from './lib/fake-kernel.mjs'
@@ -76,6 +77,26 @@ async function expectCode(res, status, code) {
   const body = JSON.parse(text)
   assert.equal(body.code ?? body.error?.code, code, text)
   return body
+}
+
+// DSH supplies its own EAC reader to both NVIDIA ports. Substitute only that
+// reader in an isolated module instance, leaving the real Star checks in place.
+async function offlinePlugin(authorized) {
+  const entry = new URL('../index.js', import.meta.url)
+  entry.searchParams.set('multimodal-fixture', String(authorized))
+  const hooks = registerHooks({
+    load(url, context, next) {
+      const result = next(url, context)
+      if (url !== entry.href) return result
+      const source = String(result.source)
+      const field = 'status: eacAuthStatus,'
+      assert.equal(source.split(field).length, 2)
+      const status = { available: true, mode: 'worker', authorized, starred: authorized }
+      return { ...result, source: source.replace(field,
+        `status: async () => ({ ...${JSON.stringify(status)}, checkedAt: Date.now() }),`) }
+    },
+  })
+  try { return await import(entry.href) } finally { hooks.deregister() }
 }
 
 async function ipv6LoopbackAvailable() {
@@ -326,10 +347,12 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
     await post('/multimodal/config', { enabled: true, defaultVoice: ARIA })
   })
 
-  await t.test('actual DSH plugin entry mounts the same OpenAI audio and vision gateway', async t => {
+  for (const authorized of [false, true]) await t.test(authorized
+    ? 'actual DSH plugin entry mounts the same OpenAI audio and vision gateway'
+    : 'DSH rejects unverified NVIDIA requests before upstream dispatch', async t => {
     const port = await freePort()
     demo.network.allow(port)
-    const home = path.join(demo.scratch, 'plugin')
+    const home = path.join(demo.scratch, authorized ? 'plugin' : 'plugin-denied')
     const data = path.join(home, 'our-free-model')
     await fs.mkdir(data, { recursive: true })
     const localBaseUrl = fixture.url + '/v1'
@@ -354,7 +377,11 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
     }))
     const previous = process.env.DSH_HOME
     process.env.DSH_HOME = home
-    const { apply, inject } = await import('../index.js')
+    t.after(() => {
+      if (previous === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = previous
+    })
+    const { apply, inject } = await offlinePlugin(authorized)
     const ctx = fakeContext({ inject, mounted: ['llm', 'webServer', 'attachments'] })
     const attachments = new Map()
     for (const [id, bytes] of [
@@ -376,6 +403,23 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
       const url = 'http://127.0.0.1:' + port
       const plugin = (route, options) => request(url + route, { key, ...options })
       await until(async () => (await plugin('/health').catch(() => null))?.ok, { what: 'plugin forward mount' })
+      if (!authorized) {
+        const before = fixture.state.calls.length
+        for (const [route, body] of [
+          ['/v1/audio/speech', speech],
+          ['/v1/audio/transcriptions', transcription()],
+          ['/v1/chat/completions', chatTurn()],
+          ['/v1/chat/completions', { model: VISION, messages: [{ role: 'user', content: 'Hello' }] }],
+        ]) {
+          const response = await plugin(route, { body })
+          assert.equal(fixture.state.calls.length, before, route)
+          const { error } = await expectCode(response, 403, 'star_required')
+          assert.equal(error.type, 'permission_error')
+          assert.match(error.message, /GitHub Star/)
+          assert.match(error.message, /验证/)
+        }
+        return
+      }
       assert.deepEqual((await success(await plugin('/v1/models'))).data.find(row => row.id === TTS).x_ofm_capabilities, ['tts'])
       const wav = await plugin('/v1/audio/speech', { body: speech })
       await assertWav(wav, fixture.output)
@@ -551,8 +595,6 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
       assert.equal(fixture.state.calls.length, beforeOverride)
     } finally {
       for (const dispose of ctx.__disposers.reverse()) await dispose()
-      if (previous === undefined) delete process.env.DSH_HOME
-      else process.env.DSH_HOME = previous
     }
   })
 })
