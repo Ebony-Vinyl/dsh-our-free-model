@@ -13,8 +13,10 @@ import { openHubStore } from '../../store.mjs'
 import { createGateway } from '../../gateway.mjs'
 import { validateCapability, validateModelEntry, publicJson } from '../../contracts.mjs'
 import { buildAggregateCatalog, postAggregateStreamed } from '../../../../src/aggregate.js'
+import { startByteProcess } from '../../../../src/plugin-platform/helpers/process.mjs'
 import { createHostPorts } from '../host-ports.mjs'
 import { createArchive } from '../archive.mjs'
+import { readerInsideDirectory } from '../system-archive.mjs'
 import { createNvidiaAudioPort } from '../providers.mjs'
 import { createCatalogNetwork } from '../catalog-network.mjs'
 import { crc32 } from 'node:zlib'
@@ -390,20 +392,95 @@ test('NVIDIA port delegates configured adapter without exposing credentials or c
   await assert.rejects(port.synthesize({ text: 'aborted', signal: controller.signal }), { name: 'AbortError' })
 })
 
-test('owned system archive reader extracts bz2 and Windows 7z through one quarantine pass', { timeout: 120000 }, async () => {
+test('owned system archive reader extracts bz2 and Windows 7z through one quarantine pass', { timeout: 120000 }, async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-system-archive-'))
   const binary = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : '/usr/bin/tar'
   const execute = promisify(execFile)
+  // The reader hands tar a stripped environment (three variables, PATH pinned), so
+  // the probe has to run under exactly that environment. Inheriting process.env here
+  // would let the probe succeed on a variable the reader never gets and would turn a
+  // real reader failure into a skip.
+  const probeEnv = { LANG: 'C', LC_ALL: 'C', ...(process.platform === 'win32' ? {} : { PATH: '/usr/bin:/bin' }) }
   try {
     await fs.mkdir(path.join(root, 'input'))
     await fs.writeFile(path.join(root, 'input', 'tiny.txt'), 'system fixture')
     const archive = createArchive({ dataDir: root })
     const formats = process.platform === 'win32' ? ['bz2', '7z'] : ['bz2']
+    const unreadable = []
     for (const format of formats) {
       const source = path.join(root, `fixture.${format}`)
-      await execute(binary, format === 'bz2' ? ['-cjf', source, '-C', path.join(root, 'input'), 'tiny.txt'] : ['--format=7zip', '-cf', source, '-C', path.join(root, 'input'), 'tiny.txt'], { timeout: 15000, windowsHide: true })
-      const result = await archive.extract(source, path.join(root, `result-${format}`), { maxFiles: 3, maxBytes: 1024, maxRatio: 1000 })
+      const flags = format === 'bz2' ? ['-cjf', source, '-C', path.join(root, 'input'), 'tiny.txt'] : ['--format=7zip', '-cf', source, '-C', path.join(root, 'input'), 'tiny.txt']
+      await execute(binary, flags, { timeout: 15000, windowsHide: true })
+      // Ask tar itself to read the fixture back before blaming the reader. Writing
+      // bz2 only needs the compressor, reading it needs the decompressor, and a host
+      // can ship the first without the second; that is a missing host capability,
+      // not a regression in quarantine, so it must not fail as an assertion.
+      try {
+        await execute(binary, format === 'bz2' ? ['-j', '-tf', source] : ['-tf', source], { timeout: 15000, windowsHide: true, env: probeEnv })
+      } catch (error) {
+        const reason = String(error.stderr ?? error.message).trim().split('\n')[0]
+        unreadable.push(format)
+        t.diagnostic(`system tar cannot read .${format} on this host: ${reason}`)
+        continue
+      }
+      // The host just read the fixture under the reader's own environment, so any
+      // failure from here is the reader's, and naming both halves makes the CI log
+      // say which half broke instead of only the frozen error code.
+      const result = await archive.extract(source, path.join(root, `result-${format}`), { maxFiles: 3, maxBytes: 1024, maxRatio: 1000 }).catch(error => {
+        t.diagnostic(`the host read .${format} under the reader's environment, but the reader rejected it: ${error.code ?? error.message}`)
+        throw error
+      })
       assert.equal(await fs.readFile(result.files[0].path, 'utf8'), 'system fixture')
     }
+    // Nothing was exercised means the host cannot answer the question at all.
+    if (unreadable.length === formats.length) t.skip(`system tar lacks ${unreadable.join('/')} read support here`)
   } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
+test('the process launcher passes a stated PATH through and still defaults it empty', { timeout: 60000 }, async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-launch-env-'))
+  const executable = path.join(root, process.platform === 'win32' ? 'node.exe' : 'node')
+  await fs.copyFile(process.execPath, executable)
+  await fs.chmod(executable, 0o700)
+  const script = path.join(root, 'print-path.mjs')
+  // Print the fence variable itself so the two cases stay distinguishable.
+  await fs.writeFile(script, "process.stdout.write(process.env.PATH ?? '<unset>')\n")
+  const launch = async environment => {
+    const session = await fs.mkdtemp(path.join(root, 'session-'))
+    const handle = await startByteProcess({
+      entry: { launch: { maxProcesses: 4, maxMemoryBytes: 1024 ** 3 } },
+      directory: session, home: session, executable, args: [script],
+      environment, validate: async () => {}, lifetimeMs: 30_000,
+    })
+    let output = ''
+    try { for await (const chunk of handle.output) output += chunk.toString() } finally { await handle.close().catch(() => {}) }
+    return output
+  }
+  try {
+    // tar forks gzip/bzip2/xz by bare name, so a forced-empty PATH made every
+    // compressed archive unreadable on Linux while macOS bsdtar (which links
+    // libbz2 itself) stayed fine. The archive reader states its own search path
+    // and that statement has to survive.
+    assert.equal(await launch({ PATH: '/usr/bin:/bin' }), '/usr/bin:/bin')
+    // Without a stated path the fence still holds: there is nothing to search.
+    assert.equal(await launch({}), '')
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
+test('the resolved system reader may be a sibling link but never leaves the OS directory', () => {
+  const host = process.platform === 'win32' ? 'C:\\Windows\\System32' : '/usr/bin'
+  // macOS ships /usr/bin/tar -> bsdtar; resolving to a sibling is the same trust
+  // boundary as the direct name, which is why the link is accepted at all.
+  assert.equal(readerInsideDirectory(path.join(host, 'bsdtar'), host), true)
+  assert.equal(readerInsideDirectory(path.join(host, 'tar'), host), true)
+  assert.equal(readerInsideDirectory(path.join(host, 'tar.exe'), host), true)
+  // Drive spelling differs between the lookup and the filesystem on Windows.
+  assert.equal(readerInsideDirectory(path.join(host, 'bsdtar'), host.toUpperCase()), true)
+  // A link whose target escaped the directory is a different program entirely.
+  assert.equal(readerInsideDirectory(path.join(host, '..', 'evil', 'tar'), host), false)
+  assert.equal(readerInsideDirectory('/tmp/evil', '/usr/bin'), false)
+  assert.equal(readerInsideDirectory('/usr/bin', '/usr/bin'), false)
+  assert.equal(readerInsideDirectory(host, `${host}/tar`), false)
+  assert.equal(readerInsideDirectory(undefined, host), false)
+  assert.equal(readerInsideDirectory(host, undefined), false)
 })

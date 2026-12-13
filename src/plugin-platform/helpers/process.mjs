@@ -269,7 +269,11 @@ export async function startByteProcess({ entry, directory, home, executable, arg
   const env = {
     ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot ?? 'C:\\Windows', WINDIR: process.env.SystemRoot ?? 'C:\\Windows', COMSPEC: windowsSystem('cmd.exe') } : {}),
     ...environment, ...Object.fromEntries(homeEnvironment.map(name => [name, home])),
-    PATH: '', HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home,
+    // Empty by default: a launched child must not reach anything through PATH
+    // search. The callers that need a fixed search path (the system archive
+    // reader runs tar, which forks gzip/bzip2/xz by bare name) state it in
+    // `environment`, and that explicit value wins over the empty default.
+    PATH: environment.PATH ?? '', HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home,
     XDG_CONFIG_HOME: home, XDG_DATA_HOME: home, XDG_CACHE_HOME: home,
     TMP: directory, TEMP: directory, TMPDIR: directory,
   }
