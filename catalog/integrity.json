@@ -239,8 +239,8 @@
     },
     {
       "path": "src/forward.js",
-      "size": 89008,
-      "sha256": "7f6002fc64f7496467c9d3d78b099c4f058b9dbe7c6821894a62c27b88838003"
+      "size": 89229,
+      "sha256": "9e9bfe1bbdcea01ec35aa9d68ed866d2e4931500a140e2b7e286c2e31e44ddea"
     },
     {
       "path": "src/gemini.js",
@@ -249,8 +249,8 @@
     },
     {
       "path": "src/http.js",
-      "size": 38045,
-      "sha256": "7836238cab6c6d7857dad2ae711a8d04976aa14d3ebc5590b9230d62fcf46aea"
+      "size": 38440,
+      "sha256": "3014b9360bc8f3e5b8133b7583322d90d2a43d76a98ca8e1226ab4bb4242d5b9"
     },
     {
       "path": "src/kilo.js",
