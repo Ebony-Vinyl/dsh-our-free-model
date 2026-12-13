@@ -129,10 +129,17 @@ command. No downloaded or unlocked third-party software is executed by the tests
 ## Sessions and process ownership
 
 Each start allocates a new random private session directory. Package/account
-metadata never selects an on-disk path. Environment inheritance is restricted:
-PATH is empty, HOME/USERPROFILE/TMP point to that session, and user tokens,
-NODE_OPTIONS, and other user environment values are absent. The installed
-executable is absolute and all launch arguments are locked.
+metadata never selects an on-disk path. Regular helpers always get an empty
+`PATH`, even when a caller supplies one. HOME and USERPROFILE point to a private
+home or the session directory, and TMP points to the session. Helpers do not
+inherit user tokens, NODE_OPTIONS or other user environment values. The
+installed executable is absolute and all launch arguments are locked.
+
+Local Hub uses a separate host-only entry point for the system archive reader.
+It resolves the OS tar executable directly and validates it against the original
+reader before launch. Only this entry point on POSIX sets PATH to the fixed
+`/usr/bin:/bin` so tar can run gzip, bzip2 or xz. It accepts no caller environment.
+Windows keeps PATH empty.
 
 On Windows, the OFM-owned PowerShell/C# supervisor adapts the existing OFM
 `contracts/ofm-native/job-runner.cs` mechanism. It opens a SYNCHRONIZE handle to the
