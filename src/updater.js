@@ -37,36 +37,14 @@ const REPO = 'Ebony-Vinyl/dsh-our-free-model'
 /** This package's own name, as a package manager records it in the profile. */
 const PACKAGE_NAME = 'dsh-our-free-model'
 
-/**
- * A GitHub raw proxy. On networks where `raw.githubusercontent.com` and
- * `cdn.jsdelivr.net` are slow or intermittently unreachable (measured
- * 2026-10-17 from a mainland-CN link: raw took 16.6 s and frequently timed out
- * against the 15 s budget, jsDelivr answered in ~11 s but also dropped runs),
- * this proxy answered the same bytes in ~1.3 s. It is a *transport* for the
- * same `raw.githubusercontent.com` path, so the snapshot resolver can pin it to
- * a full commit exactly like the direct origin — the proxy never becomes a
- * mutable-branch install source.
- *
- * The proxy is only ever asked for an immutable commit-SHA path (see
- * {@link snapshotManifestSource}); a mirror that answered a different commit's
- * bytes would fail the manifest signature and the per-file SHA-256 checks, so
- * it is untrusted by construction, the same as every other mirror.
- */
-const RAW_PROXY = 'https://gh-proxy.com'
-
-/** Wrap a raw.githubusercontent.com URL in the proxy, keeping the inner URL intact. */
-function viaRawProxy(inner) {
-  return `${RAW_PROXY}/https://raw.githubusercontent.com/${inner}`
-}
-
-/** Discovery locations, in preference order. Official mutable refs are resolved
- *  to a full commit before fetching either the manifest or its files. Mirrors
- *  remain untrusted: only the existing Ed25519 signature authorizes content. */
+/** Discovery locations, in preference order. The Releases API chooses a stable
+ *  tag whose feed is resolved to an immutable commit. The main feed remains a
+ *  compatibility path for existing installations and in-progress releases.
+ *  Only the existing Ed25519 signature authorizes content. */
 export const DEFAULT_MANIFEST_SOURCES = [
+  `https://api.github.com/repos/${REPO}/releases/latest`,
   `https://raw.githubusercontent.com/${REPO}/main/feed/manifest.json`,
   `https://cdn.jsdelivr.net/gh/${REPO}@main/feed/manifest.json`,
-  `https://gcore.jsdelivr.net/gh/${REPO}@main/feed/manifest.json`,
-  viaRawProxy(`${REPO}/main/feed/manifest.json`),
 ]
 
 /**
@@ -152,6 +130,8 @@ const restartRequiredVersions = globalThis[RESTART_MARKER] ??= new Map()
 // A process-wide lock keeps the successor from starting a second transaction.
 const UPGRADE_LOCKS = Symbol.for('our-free-model.upgrade-locks')
 const upgradeLocks = globalThis[UPGRADE_LOCKS] ??= new Set()
+const UPGRADE_LOCK_TOKENS = Symbol.for('our-free-model.upgrade-lock-tokens')
+const upgradeLockTokens = globalThis[UPGRADE_LOCK_TOKENS] ??= new Map()
 
 // Semver comparison lives in ./semver.js — the standalone package ships
 // without the updater but with the extension platform, which compares a
@@ -320,6 +300,39 @@ async function resolveViaCommitFeed(ref, fetchImpl, signal) {
   return match[1]
 }
 
+const OFFICIAL_RELEASES_LATEST = `https://api.github.com/repos/${REPO}/releases/latest`
+const OFFICIAL_RELEASE_TAG = /^v?\d+\.\d+\.\d+$/
+
+/** Resolve GitHub's stable latest-release pointer, then read the signed feed at
+ * that release's immutable repository tag. The API chooses a tag only. The
+ * Ed25519 feed remains the authority for all installed bytes. */
+async function resolveLatestRelease(source, fetchImpl, signal) {
+  if (source !== OFFICIAL_RELEASES_LATEST) return undefined
+  const response = await fetchImpl(source, {
+    redirect: 'error', signal,
+    headers: { accept: 'application/vnd.github+json', 'user-agent': 'our-free-model-updater' },
+  })
+  if (!response.ok) throw new Error(`GitHub Releases latest returned HTTP ${response.status}`)
+  const text = await response.text()
+  if (Buffer.byteLength(text) > MAX_MANIFEST_BYTES) throw new Error('GitHub Releases latest response too large')
+  const release = JSON.parse(text)
+  const tag = typeof release?.tag_name === 'string' ? release.tag_name : ''
+  const version = tag.startsWith('v') ? tag.slice(1) : tag
+  if (release?.draft === true || release?.prerelease === true
+    || !OFFICIAL_RELEASE_TAG.test(tag) || parseVersion(version) === null) {
+    throw new Error('GitHub Releases latest did not identify a stable semver release')
+  }
+  return {
+    tag,
+    version,
+    manifestSources: [
+      `https://raw.githubusercontent.com/${REPO}/${tag}/feed/manifest.json`,
+      `https://cdn.jsdelivr.net/gh/${REPO}@${tag}/feed/manifest.json`,
+    ],
+  }
+}
+
+
 /** Pin an official discovery URL without changing the signed manifest format.
  *  A resolution is reused across mirrors in this check, so a moving branch
  *  cannot select different snapshots when raw fails and the CDN takes over.
@@ -330,14 +343,9 @@ async function snapshotManifestSource(source, fetchImpl, signal, revisions, reso
   if (url.protocol !== 'https:' || url.port || url.username || url.password) return source
   const rawPrefix = `/${REPO}/`
   const cdnPrefix = `/gh/${REPO}@`
-  // The raw proxy wraps a raw.githubusercontent.com URL after its own origin, so
-  // its path is `/https://raw.githubusercontent.com/<REPO>/<ref>/feed/…`. It is
-  // recognized as a transport for the raw origin and pinned to the same commit
-  // as the direct source — never left as a mutable branch.
-  const proxiedRawPrefix = `/https://raw.githubusercontent.com/${REPO}/`
   const prefix = url.hostname === 'raw.githubusercontent.com' ? rawPrefix
     : ['cdn.jsdelivr.net', 'gcore.jsdelivr.net'].includes(url.hostname) ? cdnPrefix
-      : url.hostname === 'gh-proxy.com' ? proxiedRawPrefix : null
+      : null
   if (prefix === null || !url.pathname.startsWith(prefix)) return source
   const match = /^([^/]+)\/feed\/manifest\.json$/.exec(url.pathname.slice(prefix.length))
   if (match === null) return source
@@ -376,7 +384,8 @@ async function snapshotManifestSource(source, fetchImpl, signal, revisions, reso
 }
 
 /**
- * Fetch every source and select the highest publisher-signed release.
+ * Prefer the official Release. A valid signed feed at its tag ends discovery.
+ * Custom source sets still select the highest publisher-signed release.
  *
  * A source is only believed when its document carries a signature made with
  * `verifyKey` (see {@link verifyManifestSignature}): every mirror — the
@@ -392,27 +401,47 @@ export async function downloadManifest(sources, { timeoutMs = 15000, fetchImpl =
   const failures = []
   const revisions = new Map()
   const candidates = []
+  const official = sources[0] === OFFICIAL_RELEASES_LATEST
   for (const source of sources) {
+    let release
     try {
       // One deadline covers resolution, manifest headers and body for this leg.
       const signal = AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined
-      const snapshot = await snapshotManifestSource(source, fetchImpl, signal, revisions, Math.max(1, Math.min(3000, Math.floor(timeoutMs / 4))))
-      const response = await fetchImpl(bustCdnCache(snapshot), {
-        redirect: 'error',
-        headers: { accept: 'application/json' },
-        signal,
-      })
-      if (!response.ok) { failures.push(`${source} -> HTTP ${response.status}`); continue }
-      const text = await response.text()
-      if (text.length > MAX_MANIFEST_BYTES) { failures.push(`${source} -> manifest too large`); continue }
-      const manifest = parseManifest(JSON.parse(text))
-      if (!verifyManifestSignature(manifest, verifyKey)) {
-        failures.push(`${source} -> manifest signature missing or not made with the release key`)
-        continue
-      }
-      candidates.push({ manifest, source: snapshot, signed: true })
+      release = await resolveLatestRelease(source, fetchImpl, signal)
     } catch (error) {
       failures.push(`${source} -> ${error?.message ?? error}`)
+      continue
+    }
+    const manifestSources = release?.manifestSources ?? [source]
+    for (const manifestSource of manifestSources) {
+      try {
+        // Keep the official release tag immutable, then use only the same tag's
+        // single CDN transport if the official raw feed cannot be read.
+        const signal = AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined
+        const snapshot = await snapshotManifestSource(manifestSource, fetchImpl, signal, revisions, Math.max(1, Math.min(3000, Math.floor(timeoutMs / 4))))
+        const response = await fetchImpl(bustCdnCache(snapshot), {
+          redirect: 'error',
+          headers: { accept: 'application/json' },
+          signal,
+        })
+        if (!response.ok) { failures.push(`${manifestSource} -> HTTP ${response.status}`); continue }
+        const text = await response.text()
+        if (Buffer.byteLength(text) > MAX_MANIFEST_BYTES) { failures.push(`${manifestSource} -> manifest too large`); continue }
+        const manifest = parseManifest(JSON.parse(text))
+        if (!verifyManifestSignature(manifest, verifyKey)) {
+          failures.push(`${manifestSource} -> manifest signature missing or not made with the release key`)
+          continue
+        }
+        if (release !== undefined && manifest.version !== release.version) {
+          failures.push(`${manifestSource} -> signed feed version ${manifest.version} does not match release tag ${release.tag}`)
+          continue
+        }
+        if (release !== undefined) return { manifest, source: snapshot, signed: true, releaseTag: release.tag }
+        if (official) return { manifest, source: snapshot, signed: true }
+        candidates.push({ manifest, source: snapshot, signed: true })
+      } catch (error) {
+        failures.push(`${manifestSource} -> ${error?.message ?? error}`)
+      }
     }
   }
   candidates.sort((left, right) => compareVersions(right.manifest.version, left.manifest.version)
@@ -447,6 +476,86 @@ function writeUpdateRecord(file, value) {
   fs.renameSync(pending, file)
 }
 
+function upgradeLeasePath(dataDir) {
+  return path.join(dataDir, 'upgrade-lock.json')
+}
+
+function readUpgradeLease(file) {
+  let stat
+  try { stat = fs.statSync(file) } catch (error) { if (error?.code === 'ENOENT') return undefined; throw error }
+  try {
+    const lease = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (!Number.isSafeInteger(lease?.pid) || lease.pid <= 0 || typeof lease.token !== 'string' || lease.token === '') {
+      throw new Error('invalid upgrade lock record')
+    }
+    try {
+      process.kill(lease.pid, 0)
+      return lease
+    } catch (error) {
+      if (error?.code !== 'ESRCH') return lease
+      return undefined
+    }
+  } catch (error) {
+    if (error?.code === 'ENOENT') return undefined
+    // A crashed owner may have created the exclusive file but stopped before
+    // writing the record. Give a live write a short grace period, then permit
+    // stale-lock recovery. Invalid contents never authorize an update by itself.
+    return stat.mtimeMs > Date.now() - 60_000 ? { unavailable: true } : undefined
+  }
+}
+
+function acquireUpgradeLease(file, pkgDir) {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const lease = { pid: process.pid, token: crypto.randomUUID(), startedAt: Date.now(), pkgDir: path.resolve(pkgDir) }
+    let descriptor
+    try {
+      descriptor = fs.openSync(file, 'wx', 0o600)
+      fs.writeFileSync(descriptor, JSON.stringify(lease))
+      fs.fsyncSync(descriptor)
+      fs.closeSync(descriptor)
+      descriptor = undefined
+      restrictPermissions(file)
+      return lease
+    } catch (error) {
+      if (descriptor !== undefined) {
+        try { fs.closeSync(descriptor) } catch { /* preserve the original failure */ }
+      }
+      if (error?.code !== 'EEXIST') {
+        try {
+          if (JSON.parse(fs.readFileSync(file, 'utf8')).token === lease.token) fs.rmSync(file, { force: true })
+        } catch { /* preserve the original failure */ }
+        throw error
+      }
+      const existing = readUpgradeLease(file)
+      if (existing !== undefined) {
+        throw Object.assign(new Error(existing.unavailable ? 'an upgrade lock is being initialized' : 'an upgrade is already running'), { statusCode: 409 })
+      }
+      const stale = `${file}.stale-${crypto.randomUUID()}`
+      try {
+        fs.renameSync(file, stale)
+        const moved = readUpgradeLease(stale)
+        if (moved !== undefined) {
+          try { fs.renameSync(stale, file) } catch { /* another owner will retry after this lease is visible */ }
+          throw Object.assign(new Error('an upgrade lock changed while recovering a stale lock'), { statusCode: 409 })
+        }
+        fs.rmSync(stale, { force: true })
+      } catch (removeError) {
+        if (removeError?.code === 'ENOENT') continue
+        throw removeError
+      }
+    }
+  }
+  throw Object.assign(new Error('an upgrade lock changed while acquiring it'), { statusCode: 409 })
+}
+
+function releaseUpgradeLease(file, token) {
+  try {
+    const lease = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (lease.token === token && lease.pid === process.pid) fs.rmSync(file, { force: true })
+  } catch (error) { if (error?.code !== 'ENOENT') throw error }
+}
+
 function sha256File(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 }
@@ -478,44 +587,26 @@ function isTransientDownloadError(error) {
   return /fetch failed|network|ECONN|ETIMEDOUT|EAI_AGAIN|terminated|socket/i.test(String(error?.message ?? error))
 }
 
-/** jsDelivr's primary edge can redirect documentation files to raw, which is
- *  unavailable on some client networks. Try its gcore edge at the exact same
- *  SHA/path, never an arbitrary Location or a mutable branch. Size/hash checks
- *  remain outside the transport fallback and cannot authorize another body.
- *
- *  jsDelivr also refuses to serve any file above its own size ceiling (measured
- *  2026-10-25: a 65 MB vendored engine binary answered `403 Forbidden` while
- *  every ordinary file on the same commit answered 200). A release file that
- *  large is therefore unreachable through jsDelivr on every edge, so a pinned
- *  commit falls back to the same commit on raw and through the raw proxy — the
- *  same SHA, a different transport. Only pinned commits get that fallback: a
- *  mutable branch's raw bytes could move between the manifest read and the file
- *  download, which is exactly what pinning exists to prevent.
- *
- *  A manifest may be discovered on either jsDelivr edge, raw, or the raw proxy;
- *  each official pinned source gets fallbacks to the same commit and file. */
+/** A signed feed discovered from the official raw source may use one CDN
+ * transport at the same immutable commit. Never follow a redirect or change
+ * the selected release while downloading its files. */
 function stagedFileSources(manifestUrl, manifest, relativePath) {
   const file = fileUrlOf(manifestUrl, manifest, relativePath)
   const url = new URL(file)
   if (url.protocol !== 'https:' || url.port || url.username || url.password) return [file]
   const cdnPrefix = `/gh/${REPO}@`
   const rawPrefix = `/${REPO}/`
-  const proxyPrefix = `/https://raw.githubusercontent.com/${REPO}/`
   let suffix
   if (['cdn.jsdelivr.net', 'gcore.jsdelivr.net'].includes(url.hostname) && url.pathname.startsWith(cdnPrefix)) {
     suffix = url.pathname.slice(cdnPrefix.length)
   } else if (url.hostname === 'raw.githubusercontent.com' && url.pathname.startsWith(rawPrefix)) {
     suffix = url.pathname.slice(rawPrefix.length)
-  } else if (url.hostname === 'gh-proxy.com' && url.pathname.startsWith(proxyPrefix)) {
-    suffix = url.pathname.slice(proxyPrefix.length)
   } else return [file]
   if (!/^[a-f0-9]{40}\//.test(suffix)) return [file]
-  const [sha, ...pathParts] = suffix.split('/')
-  const rest = pathParts.join('/')
-  const cdn = `https://cdn.jsdelivr.net/gh/${REPO}@${sha}/${rest}`
-  const gcore = `https://gcore.jsdelivr.net/gh/${REPO}@${sha}/${rest}`
-  const raw = `https://raw.githubusercontent.com/${REPO}/${sha}/${rest}`
-  return [...new Set([file, cdn, gcore, raw, viaRawProxy(`${REPO}/${sha}/${rest}`)])]
+  const alternate = url.hostname === 'raw.githubusercontent.com'
+    ? `https://cdn.jsdelivr.net/gh/${REPO}@${suffix}`
+    : `https://raw.githubusercontent.com/${REPO}/${suffix}`
+  return [file, alternate]
 }
 
 export async function stageRelease({ manifest, manifestUrl, stageDir, fetchImpl = fetch, concurrency = 4, onProgress = () => {}, timeoutMs = 30000 }) {
@@ -656,11 +747,29 @@ const PLUGIN_SDK_RUNTIME_FILES = [
 ]
 const PLUGIN_SDK_RUNTIME_SET = new Set(PLUGIN_SDK_RUNTIME_FILES)
 const PLUGIN_SDK_GENERATED = 'packages/plugin-sdk/generated'
+// Runtime package trees deliberately excluded from the general package walk.
+// Keep this list scoped to shipped owner roots so development caches and
+// generated build trees cannot silently join the backup or deletion sweep.
+const PACKAGE_RUNTIME_DIRS = [
+  'packages/local-hub',
+  'packages/standalone/web',
+  'packages/plugin-studio/web',
+]
+const PACKAGE_RUNTIME_FILES = [
+  'packages/standalone/workbench.mjs',
+  'packages/standalone/library.mjs',
+  'packages/standalone/embeddings-forward.mjs',
+  'packages/standalone/client-terminal.mjs',
+  'packages/standalone/open-external.mjs',
+]
+const PACKAGE_RUNTIME_FILE_SET = new Set(PACKAGE_RUNTIME_FILES)
 const NATIVE_BUNDLE_ARCHIVE = /^bundle-[0-9a-f]{64}\.json\.gz$/
 const isGeneratedSdkFile = name => name !== '' && !name.includes('/') && !name.startsWith('.')
   && !name.endsWith('.ofm-new') && !name.endsWith('.ofm-old')
 const isShippedPackageRuntimeFile = rel => PLUGIN_SDK_RUNTIME_SET.has(rel)
   || (rel.startsWith(`${PLUGIN_SDK_GENERATED}/`) && isGeneratedSdkFile(rel.slice(PLUGIN_SDK_GENERATED.length + 1)))
+  || PACKAGE_RUNTIME_FILE_SET.has(rel)
+  || PACKAGE_RUNTIME_DIRS.some(directory => rel.startsWith(`${directory}/`))
 
 // Resolve the chosen package directory once. Links outside that directory
 // are normal on macOS and on Windows profiles redirected through a junction.
@@ -762,9 +871,34 @@ export function listPackageFiles(dir) {
     const found = inspectPackagePath(realRoot, rel)
     if (found?.stat.isFile()) out.push(rel)
   }
+  for (const directory of PACKAGE_RUNTIME_DIRS) out.push(...listContainedRuntimeTree(realRoot, directory))
+  for (const rel of PACKAGE_RUNTIME_FILES) {
+    const found = inspectPackagePath(realRoot, rel)
+    if (found?.stat.isFile()) out.push(rel)
+  }
   out.push(...listContainedRuntimeDir(realRoot, 'vendor/ofm-native', name => NATIVE_BUNDLE_ARCHIVE.test(name)))
   out.push(...listContainedRuntimeDir(realRoot, PLUGIN_SDK_GENERATED, isGeneratedSdkFile))
   return out
+}
+
+function listContainedRuntimeTree(realRoot, directory) {
+  const found = inspectPackagePath(realRoot, directory)
+  if (!found?.stat.isDirectory()) return []
+  const files = []
+  const visit = relative => {
+    const current = inspectPackagePath(realRoot, relative)
+    if (!current?.stat.isDirectory()) return
+    for (const entry of fs.readdirSync(current.path, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules'
+        || entry.name.endsWith('.ofm-new') || entry.name.endsWith('.ofm-old')) continue
+      const child = `${relative}/${entry.name}`
+      const target = inspectPackagePath(realRoot, child)
+      if (target?.stat.isDirectory()) visit(child)
+      else if (target?.stat.isFile()) files.push(child)
+    }
+  }
+  visit(directory)
+  return files
 }
 
 function listLegacyPayloadFiles(realRoot) {
@@ -893,7 +1027,7 @@ function backupSnapshot(backupDir) {
 }
 
 /** Put a backed-up copy back in place (used when a swap or reload fails). */
-export function restoreBackup(backupDir, pkgDir) {
+export function restoreBackup(backupDir, pkgDir, expectedVersion) {
   // Never let a missing rollback copy turn into a wipe: listPackageFiles
   // answers [] for a directory that does not exist, and an install that has
   // never applied an update has no rollback copy at all — walking into the
@@ -901,6 +1035,11 @@ export function restoreBackup(backupDir, pkgDir) {
   // client.js, src/*) while the running process keeps going from memory.
   const realBackupRoot = existingPackageRoot(backupDir) ?? backupDir
   const snapshot = backupSnapshot(realBackupRoot)
+  if (expectedVersion !== undefined) {
+    const receipt = assertSafePackageTarget(realBackupRoot, '.ofm-backup.json')
+    const pkg = JSON.parse(fs.readFileSync(path.join(realBackupRoot, 'package.json'), 'utf8'))
+    if (!receipt?.stat.isFile() || pkg.version !== expectedVersion) throw new Error('rollback receipt does not match the interrupted upgrade')
+  }
   const kept = new Set(snapshot.files.map(file => file.path))
   let realPkgRoot = existingPackageRoot(pkgDir)
   if (realPkgRoot !== null) for (const rel of kept) assertSafePackageTarget(realPkgRoot, rel)
@@ -1274,16 +1413,17 @@ export class PluginUpdater {
    * @param {string} [deps.runningVersion] - version captured by the running module
    * @param {function(): (void|Promise<void>)} [deps.beforeInstall] - awaited after the backup and before the swap, so a running engine can release the files this release drops
    */
-  constructor({ pkgDir, dataDir, settings, log = () => {}, fetchImpl = fetch, defaultSources = DEFAULT_MANIFEST_SOURCES, manifestPublicKey = PINNED_MANIFEST_PUBLIC_KEY, runningVersion, beforeInstall = null, processEpoch: epoch = processEpoch }) {
-    this.deps = { pkgDir, dataDir, settings, log, fetchImpl, defaultSources, manifestPublicKey, runningVersion, beforeInstall, processEpoch: epoch }
+  constructor({ pkgDir, dataDir, settings, log = () => {}, fetchImpl = fetch, defaultSources = DEFAULT_MANIFEST_SOURCES, manifestPublicKey = PINNED_MANIFEST_PUBLIC_KEY, runningVersion, beforeInstall = null, managed = false, processEpoch: epoch = processEpoch }) {
+    managed = managed || installationIsManaged(pkgDir)
+    this.deps = { pkgDir, dataDir, settings, log, fetchImpl, defaultSources, manifestPublicKey, runningVersion, beforeInstall, managed, processEpoch: epoch }
     this.latest = undefined
     this.checkedAt = 0
     this.error = ''
     this.errorCode = ''
     this.applying = false
     this.history = this.loadHistory()
-    this.retryDeferredCleanup({ migrate: true })
-    try { this.reconcileRecovery() } catch (error) {
+    if (!managed) this.retryDeferredCleanup({ migrate: true })
+    try { if (!managed) this.reconcileRecovery() } catch (error) {
       this.error = `could not commit startup upgrade state (${error?.message ?? error}); close the host and restart to retry`
       this.errorCode = LOCKED_CODES.has(error?.code) ? 'UPDATE_FILE_LOCKED' : 'UPDATE_WRITE_FAILED'
       this.deps.log?.(`our-free-model: ${this.error}`)
@@ -1294,9 +1434,15 @@ export class PluginUpdater {
   get backupDir() { return path.join(this.deps.dataDir, 'rollback') }
   get stateFile() { return path.join(this.deps.dataDir, 'upgrade-state.json') }
   get cleanupFile() { return path.join(this.deps.dataDir, 'upgrade-cleanup.json') }
+  get leaseFile() { return upgradeLeasePath(this.deps.dataDir) }
+
+  hasForeignUpgradeLease() {
+    const lease = readUpgradeLease(this.leaseFile)
+    return lease !== undefined && (lease.unavailable || lease.token !== upgradeLockTokens.get(this.deps.pkgDir))
+  }
 
   retryDeferredCleanup({ migrate = false, force = false } = {}) {
-    if (upgradeLocks.has(this.deps.pkgDir) && !force) return this.deferredCleanup ?? []
+    if ((upgradeLocks.has(this.deps.pkgDir) || this.hasForeignUpgradeLease()) && !force) return this.deferredCleanup ?? []
     try {
       const state = this.loadUpgradeState()
       if (['installing', 'activating', 'recovery-required'].includes(state?.phase)) return this.deferredCleanup ?? []
@@ -1359,10 +1505,13 @@ export class PluginUpdater {
   }
 
   reconcileRecovery() {
+    if (this.deps.managed || upgradeLocks.has(this.deps.pkgDir) || this.hasForeignUpgradeLease()) return
     const state = this.loadUpgradeState()
+    if (!state) return
+    const installedVersion = this.currentVersion()
+    const running = this.deps.runningVersion ?? installedVersion
     const restartMarker = restartRequiredVersions.get(this.deps.pkgDir)
-    if (!upgradeLocks.has(this.deps.pkgDir) && state?.phase === 'pending'
-      && (this.deps.runningVersion ?? this.currentVersion()) === state.to && this.currentVersion() === state.to) {
+    if (state.phase === 'pending' && running === state.to && installedVersion === state.to) {
       try {
         if (state.manifest?.version !== state.to || !verifyManifestSignature(state.manifest, this.deps.manifestPublicKey)) {
           throw new Error('pending release signature is invalid')
@@ -1377,19 +1526,70 @@ export class PluginUpdater {
         return
       }
     }
-    if (!upgradeLocks.has(this.deps.pkgDir) && ['complete', 'pending'].includes(state?.phase) && state.restartRequired === true
+    if (['complete', 'pending'].includes(state.phase) && state.restartRequired === true
       && restartMarker?.version === state.to && restartMarker.epoch === this.deps.processEpoch
-      && (this.deps.runningVersion ?? this.currentVersion()) === state.from && this.currentVersion() === state.from) {
+      && running === state.from && installedVersion === state.from) {
       restartRequiredVersions.delete(this.deps.pkgDir)
       this.saveUpgradeState({ ...state, phase: 'rolled-back', restartRequired: false, diskRestored: true, runtimeRestored: true })
       return
     }
-    if (upgradeLocks.has(this.deps.pkgDir) || !['installing', 'activating', 'recovery-required'].includes(state?.phase)) return
+    if (state.phase === 'rolled-back' && state.restartRequired === true && running === state.from && installedVersion === state.from) {
+      this.saveUpgradeState({ ...state, restartRequired: false, diskRestored: true, runtimeRestored: true })
+      return
+    }
+    if (!['installing', 'activating', 'recovery-required'].includes(state.phase)) return
+    if (typeof state.from !== 'string' || parseVersion(state.from) === null
+      || typeof state.to !== 'string' || parseVersion(state.to) === null) return
+    if (installedVersion && installedVersion !== state.from && installedVersion !== state.to) return
+    if (state.phase === 'recovery-required' && state.manifest === undefined && installedVersion === state.to) {
+      // Older updater transactions did not persist the signed manifest. Keep
+      // an already-installed target intact until check() can match it against
+      // the official signed feed for that exact release.
+      return
+    }
+    const lease = acquireUpgradeLease(this.leaseFile, this.deps.pkgDir)
     try {
-      verifySnapshot(this.deps.pkgDir, backupSnapshot(this.backupDir))
-      if ((this.deps.runningVersion ?? this.currentVersion()) !== state.from) return
-      this.saveUpgradeState({ ...state, phase: 'rolled-back', error: '', diskRestored: true, runtimeRestored: true })
-    } catch { /* keep the blocker until both the bytes and runtime match */ }
+      if (state.manifest && installedVersion === state.to) {
+        try {
+          this.commitRecoveredRelease(state, parseManifest(state.manifest))
+          return
+        } catch (error) {
+          this.deps.log?.(`our-free-model: interrupted release could not be verified (${error?.message ?? error})`)
+        }
+      }
+      restoreBackup(this.backupDir, this.deps.pkgDir, state.from)
+      const runtimeMatches = running === state.from
+      this.saveUpgradeState({
+        ...state,
+        phase: 'rolled-back',
+        error: '',
+        errorCode: '',
+        diskRestored: true,
+        runtimeRestored: runtimeMatches,
+        restartRequired: !runtimeMatches,
+      })
+    } catch (error) {
+      try {
+        this.saveUpgradeState({
+          ...state,
+          phase: 'recovery-required',
+          error: `interrupted upgrade recovery failed (${error?.message ?? error})`,
+          errorCode: error?.code ?? 'UPDATE_ROLLBACK_INCOMPLETE',
+        })
+      } catch { /* keep the last durable recovery state */ }
+    } finally { releaseUpgradeLease(this.leaseFile, lease.token) }
+  }
+
+  commitRecoveredRelease(state, manifest) {
+    if (manifest.version !== this.currentVersion() || !verifyManifestSignature(manifest, this.deps.manifestPublicKey)) {
+      throw new Error('recovered release signature or version is invalid')
+    }
+    verifyInstalled(this.deps.pkgDir, manifest)
+    const activated = (this.deps.runningVersion ?? manifest.version) === manifest.version
+    this.saveUpgradeState({
+      ...state, to: manifest.version, manifest, activated, phase: activated ? 'complete' : 'pending',
+      error: '', errorCode: '', diskRestored: false, runtimeRestored: activated, restartRequired: !activated,
+    })
   }
 
   currentVersion() {
@@ -1425,11 +1625,11 @@ export class PluginUpdater {
     const installedVersion = this.currentVersion()
     const current = this.deps.runningVersion ?? installedVersion
     const state = this.loadUpgradeState()
-    const active = upgradeLocks.has(this.deps.pkgDir)
+    const active = upgradeLocks.has(this.deps.pkgDir) || this.hasForeignUpgradeLease()
     const unfinished = ['installing', 'activating'].includes(state?.phase)
     const recoveryRequired = state?.phase === 'recovery-required' || (unfinished && !active)
     const restartMarker = restartRequiredVersions.get(this.deps.pkgDir)
-    const restartRequired = state?.phase === 'pending'
+    const restartRequired = state?.phase === 'pending' || (state?.phase === 'rolled-back' && state.restartRequired === true)
       || (restartMarker?.epoch === this.deps.processEpoch && restartMarker.version === installedVersion)
     /* Availability is version order alone. A manifest that re-signs different
        bytes under the same version number is NOT an update offer: the repo's
@@ -1474,10 +1674,12 @@ export class PluginUpdater {
    * @returns {Promise<{available: boolean, current: string, latest: string}>}
    */
   async check() {
+    if (this.deps.managed) throw Object.assign(new Error(PACKAGE_MANAGER_REFUSAL), { statusCode: 409 })
     try {
       this.reconcileRecovery()
       this.retryDeferredCleanup()
       const { manifest, source } = await downloadManifest(this.sources(), { fetchImpl: this.deps.fetchImpl, verifyKey: this.deps.manifestPublicKey })
+      await this.reconcileLegacyRecovery(manifest)
       const current = this.deps.runningVersion ?? this.currentVersion()
       if (manifest.minSupported !== undefined && current !== '' && compareVersions(current, manifest.minSupported) < 0) {
         throw new Error(`update path requires at least ${manifest.minSupported}; ${current} is installed`)
@@ -1495,28 +1697,70 @@ export class PluginUpdater {
     }
   }
 
+  async reconcileLegacyRecovery(latestManifest) {
+    const state = this.loadUpgradeState()
+    if (!['installing', 'activating', 'recovery-required'].includes(state?.phase)
+      || typeof state.from !== 'string' || parseVersion(state.from) === null
+      || typeof state.to !== 'string' || parseVersion(state.to) === null
+      || upgradeLocks.has(this.deps.pkgDir) || this.hasForeignUpgradeLease()) return
+    const installed = this.currentVersion()
+    const legacyTarget = state.manifest === undefined && installed === state.to
+    const newerInstall = compareVersions(installed, state.to) > 0 && installed === latestManifest.version
+    if (!legacyTarget && !newerInstall) return
+    let installedManifest = latestManifest
+    if (latestManifest.version !== installed) {
+      if (!OFFICIAL_RELEASE_TAG.test(installed)) return
+      const tag = `v${installed}`
+      try {
+        installedManifest = (await downloadManifest([
+          `https://raw.githubusercontent.com/${REPO}/${tag}/feed/manifest.json`,
+          `https://cdn.jsdelivr.net/gh/${REPO}@${tag}/feed/manifest.json`,
+        ], {
+          fetchImpl: this.deps.fetchImpl,
+          verifyKey: this.deps.manifestPublicKey,
+        })).manifest
+      } catch (error) {
+        this.deps.log?.(`our-free-model: could not load the signed release for ${installed} (${error?.message ?? error})`)
+        return
+      }
+    }
+    if (installedManifest.version !== installed) return
+    const lease = acquireUpgradeLease(this.leaseFile, this.deps.pkgDir)
+    try {
+      if (this.currentVersion() !== installed || JSON.stringify(state) !== JSON.stringify(this.loadUpgradeState())) return
+      this.commitRecoveredRelease({ ...state, migratedLegacyState: true }, installedManifest)
+    } catch (error) {
+      this.deps.log?.(`our-free-model: could not verify legacy installed release ${installed} (${error?.message ?? error})`)
+    } finally { releaseUpgradeLease(this.leaseFile, lease.token) }
+  }
+
   /**
    * Download, verify and install one manifest. Idempotent for the same version.
    * @param {{version?: string, onProgress?: (progress: object) => void, activate?: (result: object) => Promise<object>, beforeInstall?: () => (void|Promise<void>)}} [options]
    * @returns {Promise<{version: string, files: number, bytes: number, previous: string}>}
    */
   async apply({ version, onProgress = () => {}, activate, beforeInstall = this.deps.beforeInstall } = {}) {
+    if (this.deps.managed) throw Object.assign(new Error(PACKAGE_MANAGER_REFUSAL), { statusCode: 409 })
     if (this.status().restartRequired) throw new Error('the installed version is ready; restart the host before applying another update')
     if (upgradeLocks.has(this.deps.pkgDir)) throw new Error('an upgrade is already running')
+    if (this.hasForeignUpgradeLease()) throw Object.assign(new Error('an upgrade is already running'), { statusCode: 409 })
     // A package-manager-owned copy is refused before any transaction state is
     // touched or a manifest is fetched: the in-app upgrader would be a second
     // writer on a directory pnpm replaces atomically, which corrupts the
     // install on Windows.
-    if (isPackageManagerOwned(this.deps.pkgDir)) {
+    if (installationIsManaged(this.deps.pkgDir)) {
       throw Object.assign(new Error(PACKAGE_MANAGER_REFUSAL), { statusCode: 409 })
     }
     this.reconcileRecovery()
+    if (this.status().restartRequired) throw new Error('restart the host after recovery before applying another update')
     const priorState = this.loadUpgradeState()
     if (['installing', 'activating', 'recovery-required'].includes(priorState?.phase)) {
       throw new Error(`previous upgrade requires recovery; restore the verified backup in ${this.backupDir} and restart before upgrading again`)
     }
+    const lease = acquireUpgradeLease(this.leaseFile, this.deps.pkgDir)
     this.applying = true
     upgradeLocks.add(this.deps.pkgDir)
+    upgradeLockTokens.set(this.deps.pkgDir, lease.token)
     const previous = this.currentVersion()
     let targetVersion = version ?? this.latest?.version ?? ''
     let state
@@ -1655,6 +1899,10 @@ export class PluginUpdater {
     } finally {
       this.applying = false
       upgradeLocks.delete(this.deps.pkgDir)
+      if (upgradeLockTokens.get(this.deps.pkgDir) === lease.token) upgradeLockTokens.delete(this.deps.pkgDir)
+      try { releaseUpgradeLease(this.leaseFile, lease.token) } catch (error) {
+        this.deps.log?.(`our-free-model: could not release upgrade lock (${error?.message ?? error})`)
+      }
     }
   }
 }
