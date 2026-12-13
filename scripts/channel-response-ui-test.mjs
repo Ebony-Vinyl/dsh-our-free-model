@@ -119,20 +119,40 @@ for (const value of [
 assert.throws(() => validateChannelResult('credits.status', { accounts: [{ accountId: 'one', status: [] }] }))
 validateChannelResult('credits.status', { accounts: [{ accountId: 'one', status: null }] })
 validateChannelResult('credits.balances', { accounts: [{ accountId: 'one', balance: null, error: '无法读取配额' }] })
-// The live Qoder catalog reports the instant its adapter recorded as an ISO
-// string (`qoderLiveCatalogInfo`), and the notice renders it with
-// `new Date(refreshedAt)`. Requiring an epoch number here rejected every real
-// live catalog, so the card reported `chan.invalidResponse` over a stale
-// snapshot; an unparseable value would instead print "Invalid Date".
-for (const refreshedAt of ['2026-12-03T04:50:00.000Z', Date.UTC(2026, 11, 3)]) {
-  validateChannelResult('model.list', { models: [], catalog: { source: 'live', refreshedAt, refreshSupported: true } })
+const liveModels = refreshedAt => ({ ...good['model.list'], catalog: { source: 'live', refreshedAt, refreshSupported: true } })
+const fetched = '2026-12-03T04:50:00.000Z'
+for (const refreshedAt of [fetched, Date.parse(fetched), '2024-02-29T23:30:00Z', '2024-03-01T00:30:00+01:00']) {
+  validateChannelResult('model.list', liveModels(refreshedAt))
 }
-for (const refreshedAt of ['', 'not-a-date', NaN, Infinity, {}, []]) {
-  assert.throws(() => validateChannelResult('model.list', { models: [], catalog: { source: 'live', refreshedAt } }),
+const future = Date.now() + 86_400_000
+for (const refreshedAt of [
+  undefined, null, false, {}, [], '', 'not-a-date', '0', '12/03/2025', '2025-12-03', '2025-12-03T04:50:00',
+  '2025-02-29T04:50:00.000Z', '2024-02-30T04:50:00+01:00', '2024-01-01T24:00:00Z', '2024-01-01T00:00:00+25:00',
+  NaN, Infinity, -1, 1.5, 1e20, future, new Date(future).toISOString(),
+]) {
+  assert.throws(() => validateChannelResult('model.list', liveModels(refreshedAt)),
     error => error.code === 'INVALID_CHANNEL_RESPONSE', `${String(refreshedAt)} cannot name a catalog instant`)
 }
+validateChannelResult('model.list', { models: [], catalog: { source: 'static-snapshot', snapshotDate: '2026-09-27' } })
+validateChannelResult('model.list', { models: [] })
 validation.unmount()
 console.log('ok damaged account state, provider records, nested balance packages and catalog instants fail at the shared boundary')
+
+let catalogTime = '2026-02-30T00:00:00.000Z'
+const catalogCard = mount(async method => method === 'model.list' ? liveModels(catalogTime) : good[method])
+catalogCard.props.channel = { id: 'qodercn', name: 'Qoder CN' }
+await settle()
+await catalogCard.button('模型').props.onClick()
+await settle()
+assert.match(catalogCard.text(), /渠道返回的数据格式无效/)
+assert.doesNotMatch(catalogCard.text(), /官方实时目录|Invalid Date/)
+catalogTime = fetched
+await catalogCard.button('重试').props.onClick()
+await settle()
+assert.match(catalogCard.text(), /官方实时目录/)
+assert.doesNotMatch(catalogCard.text(), /渠道返回的数据格式无效|Invalid Date|2026-09-27/)
+catalogCard.unmount()
+console.log('ok Qoder replaces a malformed live timestamp with the retried catalog')
 
 for (const broken of [null, [], { minimax: null }, { minimax: { accounts: { total: {} } } }]) {
   let damaged = true
