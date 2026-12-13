@@ -48,6 +48,7 @@
  *     gates the same way it gates every other write; there is no download step
  *     anywhere in this file.
  */
+import { discardResponseBody } from './response-body.js'
 import fs from 'node:fs'
 import net from 'node:net'
 import tls from 'node:tls'
@@ -393,7 +394,10 @@ export async function laneProxyEcho({ signal, timeoutMs = 8000, proxy: requested
     } else {
       response = await fetch(target, { headers: { accept: 'application/json' }, signal: controller.signal, redirect: 'error' })
     }
-    if (!response.ok) throw new Error(`the echo answered HTTP ${response.status}`)
+    if (!response.ok) {
+      discardResponseBody(response)
+      throw new Error(`the echo answered HTTP ${response.status}`)
+    }
     const payload = await response.json()
     return { ip: String(payload.ip ?? ''), proxied: proxy !== null, source }
   } finally {
