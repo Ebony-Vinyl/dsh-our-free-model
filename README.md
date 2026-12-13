@@ -127,6 +127,21 @@ dsh plugin --profile web add /绝对路径/dsh-our-free-model
 
 装完重启应用一次，`--profile` 填你实际使用的 profile 名称。桌面端（Electron）的 profile 只允许桌面应用自己管理，这种情况请在桌面端的插件管理器里安装。
 
+### 通过 DSH 插件市场安装
+
+在 DSH 的 **Discover（发现）→ 设置 → 插件索引** 中添加以下任一地址。
+
+- Git 源 `git+https://github.com/Ebony-Vinyl/dsh-our-free-model.git?path=market%2Findex.json`
+- JSON 源 `https://cdn.jsdelivr.net/gh/Ebony-Vinyl/dsh-our-free-model@main/market/index.json`
+
+保存后刷新 Discover，搜索 **Our Free Model**，确认包名为 `@ebony-vinyl/dsh-our-free-model`，再点击安装。DSH 默认选择与当前宿主兼容的最高正式版。
+
+也可以用以下命令直接安装 3.1.0。
+
+```sh
+dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.0
+```
+
 ### 从 npm 装
 
 本仓库发布的是带 scope 的 `@ebony-vinyl/dsh-our-free-model`：
