@@ -18,6 +18,7 @@
  * 同时监听 `127.0.0.1` 与 `[::1]`：浏览器常把 `localhost` 解析成 IPv6。
  */
 
+import { discardResponseBody } from '../../../src/response-body.js'
 import { createServer, type Server } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import type { GeminiCredential } from './gemini.js'
@@ -336,6 +337,7 @@ export async function fetchGeminiUserInfo(
   try {
     const response = await fetcher(GEMINI_USERINFO_ENDPOINT, init)
     if (!response.ok) {
+      discardResponseBody(response)
       options.onFailure?.(`userinfo 返回 HTTP ${response.status}`)
       return {}
     }
