@@ -381,7 +381,10 @@ export async function fetchQoderUserNickname(
         Authorization: `Bearer ${credential.security_oauth_token || credential.access_token}`,
       },
     })
-    if (!response.ok) return undefined
+    if (!response.ok) {
+      try { if (response.body && !response.body.locked) await response.body.cancel() } catch {}
+      return undefined
+    }
     const body = await response.json()
     if (typeof body !== 'object' || body === null) return undefined
     const name = (body as Record<string, unknown>).name

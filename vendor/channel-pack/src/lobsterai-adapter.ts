@@ -1,4 +1,5 @@
 import { throwIfModelQueued } from './model-queue.js'
+import { discardResponseBody } from './response-body.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
 import { checkQueuedResponse } from './model-queue.js'
 /**
@@ -1031,6 +1032,7 @@ export class LobsteraiAdapter extends LlmAdapter {
     // 4. 发送请求（401/403 时刷新一次凭据后重试）
     let response = await this.send(credential, body, options)
     if (!response.ok && (response.status === 401 || response.status === 403)) {
+      await discardResponseBody(response)
       await this.options.refresh(undefined, 'auth')
       const refreshed = await this.options.resolveCredential(options.model)
       if (refreshed === undefined || refreshed.access_token.length === 0) {

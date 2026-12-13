@@ -131,10 +131,12 @@ export async function pollQoderDeviceToken(
       })
       failures = 0
       if (response.status === 404) {
+        try { if (response.body && !response.body.locked) await response.body.cancel() } catch {}
         await sleep(interval, options.signal)
         continue
       }
       if (!response.ok) {
+        try { if (response.body && !response.body.locked) await response.body.cancel() } catch {}
         throw new Error(`${SERVER_ERROR_PREFIX}（HTTP ${response.status}）`)
       }
       const payload = parseQoderTokenPayload(await response.json() as unknown)

@@ -148,6 +148,7 @@ export async function resolveGeminiProject(
         signal,
       })
       if (!response.ok) {
+        try { if (response.body && !response.body.locked) await response.body.cancel() } catch {}
         lastError = `loadCodeAssist HTTP ${response.status}`
         continue
       }

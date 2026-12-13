@@ -33,6 +33,7 @@
  */
 
 import type { ZcodeCredential } from './zcode.js'
+import { discardResponseBody } from './response-body.js'
 import { ZCODE_APP_VERSION_FALLBACK } from './zcode.js'
 import { hasZcodeUnusualActivity, parseZcodeBusinessCode } from './zcode-diagnostics.js'
 import type { ZcodeRemoteModelLike } from './zcode-product.js'
@@ -286,7 +287,10 @@ export async function fetchZcodeBalance(
     method: 'GET',
     headers: buildZcodeHeaders(credential, { authorization: `Bearer ${credential.zcode_jwt}` }),
   }, 30_000)
-  if (!response.ok) return undefined
+  if (!response.ok) {
+    await discardResponseBody(response)
+    return undefined
+  }
 
   let parsed: {
     code?: unknown
@@ -386,7 +390,10 @@ async function fetchClaimablePlans(
       { method: 'GET', headers: buildZcodeHeaders(credential, { json: false, authorization: `Bearer ${credential.zcode_jwt}` }) },
       15_000,
     )
-    if (!response.ok) return []
+    if (!response.ok) {
+      await discardResponseBody(response)
+      return []
+    }
     const parsed = await response.json() as { data?: { plans?: unknown } }
     const raw = Array.isArray(parsed.data?.plans) ? parsed.data.plans : []
     const out: ZcodeClaimablePlanSummary[] = []
@@ -421,7 +428,7 @@ export async function reportZcodeActivation(
   const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK
   for (const event of ['app_launch', 'app_daily_active']) {
     try {
-      await fetchWithTimeout(fetchImpl, ZCODE_EVENT_REPORT_URL, {
+      const response = await fetchWithTimeout(fetchImpl, ZCODE_EVENT_REPORT_URL, {
         method: 'POST',
         headers: buildZcodeHeaders(credential, { json: true }),
         body: JSON.stringify({
@@ -431,6 +438,7 @@ export async function reportZcodeActivation(
           app_version: appVersion,
         }),
       }, 20_000)
+      await discardResponseBody(response)
     } catch {
       // 上报失败不阻塞（下一次调用会再补）。
     }
@@ -452,7 +460,10 @@ export async function fetchZcodeClaimablePlans(
      */
     headers: buildZcodeHeaders(credential, { json: false, authorization: `Bearer ${credential.zcode_jwt}` }),
   }, 25_000)
-  if (!response.ok) return []
+  if (!response.ok) {
+    await discardResponseBody(response)
+    return []
+  }
   let parsed: { data?: { plans?: unknown } }
   try {
     parsed = await response.json() as typeof parsed
@@ -638,7 +649,10 @@ export async function fetchZcodeCaptchaConfig(
       method: 'GET',
       headers: buildZcodeHeaders(credential, { authorization: `Bearer ${credential.zcode_jwt}`, json: false }),
     }, 20_000)
-    if (!response.ok) return undefined
+    if (!response.ok) {
+      await discardResponseBody(response)
+      return undefined
+    }
     const parsed = await response.json() as {
       data?: { configs?: { captcha?: { region?: unknown; prefix?: unknown; sceneId?: unknown } } }
     }
@@ -700,7 +714,10 @@ export async function fetchZcodeModels(
       method: 'GET',
       headers: buildZcodeHeaders(credential, { authorization: `Bearer ${credential.zcode_jwt}`, json: false }),
     }, 20_000)
-    if (!response.ok) return undefined
+    if (!response.ok) {
+      await discardResponseBody(response)
+      return undefined
+    }
     const parsed = await response.json() as { data?: { builtinModels?: unknown } }
     const raw = parsed.data?.builtinModels
     if (typeof raw !== 'object' || raw === null) return undefined

@@ -212,6 +212,7 @@ export async function startMinimaxDeviceAuthorization(
     signal: AbortSignal.timeout(MINIMAX_OAUTH_TIMEOUT_MS),
   })
   if (!response.ok) {
+    try { if (response.body && !response.body.locked) await response.body.cancel() } catch {}
     throw new Error(`MiniMax 设备码申请失败（HTTP ${response.status}）`)
   }
   const parsed = parseMinimaxDeviceAuthorization(await response.json().catch(() => undefined))

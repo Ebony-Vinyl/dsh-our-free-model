@@ -336,6 +336,7 @@ export async function fetchGeminiUserInfo(
   try {
     const response = await fetcher(GEMINI_USERINFO_ENDPOINT, init)
     if (!response.ok) {
+      try { if (response.body && !response.body.locked) await response.body.cancel() } catch {}
       options.onFailure?.(`userinfo 返回 HTTP ${response.status}`)
       return {}
     }

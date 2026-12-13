@@ -1605,6 +1605,8 @@ export class ZcodeCaptchaBrowser {
             debuggerUrl = version.webSocketDebuggerUrl
             break
           }
+        } else {
+          try { if (response.body && !response.body.locked) await response.body.cancel() } catch {}
         }
       } catch {
         // 还没起来。
@@ -2065,9 +2067,10 @@ export class ZcodeCaptchaBrowser {
       try { ws?.close() } catch { /* 已关闭 */ }
       this.pageBusy = false
       try {
-        await fetch(`http://127.0.0.1:${this.port}/json/close/${targetId}`, {
+        const closeResp = await fetch(`http://127.0.0.1:${this.port}/json/close/${targetId}`, {
           signal: AbortSignal.timeout(3_000),
         })
+        try { if (closeResp.body && !closeResp.body.locked) await closeResp.body.cancel() } catch {}
       } catch { /* ignore */ }
       throw error
     }
@@ -2087,9 +2090,10 @@ export class ZcodeCaptchaBrowser {
     try { page.ws.close() } catch { /* 已关闭 */ }
     void (async () => {
       try {
-        await fetch(`http://127.0.0.1:${this.port}/json/close/${page.targetId}`, {
+        const closeResp = await fetch(`http://127.0.0.1:${this.port}/json/close/${page.targetId}`, {
           signal: AbortSignal.timeout(3_000),
         })
+        try { if (closeResp.body && !closeResp.body.locked) await closeResp.body.cancel() } catch {}
       } catch { /* 关不掉也无妨 */ }
     })()
   }

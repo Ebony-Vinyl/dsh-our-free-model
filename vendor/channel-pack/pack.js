@@ -31103,6 +31103,16 @@ ${captureLines}` : capture.stack;
   }
 });
 
+// vendor/channel-pack/src/response-body.ts
+async function discardResponseBody(response) {
+  try {
+    if (response?.body && !response.body.locked) {
+      await response.body.cancel();
+    }
+  } catch {
+  }
+}
+
 // vendor/channel-pack/src/index.ts
 import { credentialRef as credentialRef14 } from "@deepseek-ai/dsh-credentials";
 import { LlmError as LlmError22 } from "@deepseek-ai/dsh-llm";
@@ -35682,6 +35692,7 @@ var LobsteraiAdapter = class extends LlmAdapter {
     const body = JSON.stringify(bodyObj);
     let response = await this.send(credential, body, options);
     if (!response.ok && (response.status === 401 || response.status === 403)) {
+      await discardResponseBody(response);
       await this.options.refresh(void 0, "auth");
       const refreshed = await this.options.resolveCredential(options.model);
       if (refreshed === void 0 || refreshed.access_token.length === 0) {
@@ -36201,7 +36212,13 @@ async function fetchQoderUserNickname(credential, product, fetcher = fetch) {
         Authorization: `Bearer ${credential.security_oauth_token || credential.access_token}`
       }
     });
-    if (!response.ok) return void 0;
+    if (!response.ok) {
+      try {
+        if (response.body && !response.body.locked) await response.body.cancel();
+      } catch {
+      }
+      return void 0;
+    }
     const body = await response.json();
     if (typeof body !== "object" || body === null) return void 0;
     const name2 = body.name;
@@ -37234,7 +37251,10 @@ async function fetchQoderLiveCatalog(credential, product, fetchImpl = fetch, now
       headers: request.headers,
       signal: AbortSignal.timeout(QODER_CATALOG_TIMEOUT_MS)
     });
-    if (!response.ok) return void 0;
+    if (!response.ok) {
+      await discardResponseBody(response);
+      return void 0;
+    }
     const models = parseQoderCatalog(await response.json());
     if (models.length === 0) return void 0;
     return { models, refreshedAt: now() };
@@ -38356,6 +38376,7 @@ var QoderAdapter = class extends LlmAdapter2 {
         throw new LlmError7(`qoder: ${errorDetail2(errorText)}`, httpErrorCode2(response.status), { status: response.status });
       }
       if (!response.ok && response.status === 409 && !duplicateRetried) {
+        await discardResponseBody(response);
         duplicateRetried = true;
         continue;
       }
@@ -40116,6 +40137,7 @@ var TraeAdapter = class extends LlmAdapter3 {
     const body = serializeTraeRequestBody(bodyObj, options.purpose, this.options.logger);
     let response = await this.send(credential, body, options);
     if (!response.ok && (response.status === 401 || response.status === 403)) {
+      await discardResponseBody(response);
       await this.options.refresh(void 0, "auth");
       const refreshed = await this.options.resolveCredential(options.model);
       if (refreshed === void 0 || refreshed.access_token.length === 0) {
@@ -40947,6 +40969,7 @@ async function fetchClineRemoteModels(product, options = {}) {
         signal: options.signal ?? AbortSignal.timeout(CLINE_MODELS_TIMEOUT_MS)
       });
       if (!response.ok) {
+        await discardResponseBody(response);
         warnings.push(`recommended-models HTTP ${response.status}`);
         return { free: [], recommended: [], clinePass: [] };
       }
@@ -40965,6 +40988,7 @@ async function fetchClineRemoteModels(product, options = {}) {
         signal: options.signal ?? AbortSignal.timeout(CLINE_MODELS_TIMEOUT_MS)
       });
       if (!response.ok) {
+        await discardResponseBody(response);
         warnings.push(`models HTTP ${response.status}`);
         return [];
       }
@@ -41157,7 +41181,10 @@ function makeClineModelsDevLoader(options = {}) {
         headers: { Accept: "application/json" },
         signal: AbortSignal.timeout(CLINE_MODELS_DEV_TIMEOUT_MS)
       });
-      if (!response.ok) throw new Error(`models.dev HTTP ${response.status}`);
+      if (!response.ok) {
+        await discardResponseBody(response);
+        throw new Error(`models.dev HTTP ${response.status}`);
+      }
       return parseClineModelsDev(await response.json());
     }
   });
@@ -42159,6 +42186,10 @@ async function fetchLoomyWechatUuid(state, fetcher = fetch) {
     throw new Error(`\u5FAE\u4FE1\u6388\u6743\u9875\u62C9\u53D6\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
   }
   if (!response.ok) {
+    try {
+      if (response.body && !response.body.locked) await response.body.cancel();
+    } catch {
+    }
     throw new Error(`\u5FAE\u4FE1\u6388\u6743\u9875\u8FD4\u56DE HTTP ${response.status}`);
   }
   const html = await response.text();
@@ -42180,6 +42211,10 @@ async function fetchLoomyWechatQrImage(uuid, fetcher = fetch) {
     throw new Error(`\u5FAE\u4FE1\u4E8C\u7EF4\u7801\u4E0B\u8F7D\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
   }
   if (!response.ok) {
+    try {
+      if (response.body && !response.body.locked) await response.body.cancel();
+    } catch {
+    }
     throw new Error(`\u5FAE\u4FE1\u4E8C\u7EF4\u7801\u8FD4\u56DE HTTP ${response.status}`);
   }
   const bytes = new Uint8Array(await response.arrayBuffer());
@@ -44971,7 +45006,10 @@ var LobsteraiAuth = class extends Service2 {
         headers: lobsteraiModelsHeaders(credential, this.product, clientVersion),
         signal: AbortSignal.timeout(LOBSTERAI_REQUEST_TIMEOUT_MS)
       });
-      if (!response.ok) return [];
+      if (!response.ok) {
+        await discardResponseBody(response);
+        return [];
+      }
       return parseLobsteraiModels(await response.json());
     } catch {
       return [];
@@ -45021,10 +45059,18 @@ async function pollQoderDeviceToken(session, options) {
       });
       failures = 0;
       if (response.status === 404) {
+        try {
+          if (response.body && !response.body.locked) await response.body.cancel();
+        } catch {
+        }
         await sleep(interval, options.signal);
         continue;
       }
       if (!response.ok) {
+        try {
+          if (response.body && !response.body.locked) await response.body.cancel();
+        } catch {
+        }
         throw new Error(`${SERVER_ERROR_PREFIX}\uFF08HTTP ${response.status}\uFF09`);
       }
       const payload = parseQoderTokenPayload(await response.json());
@@ -45326,6 +45372,7 @@ var QoderAuth = class extends Service3 {
       throw new Error(`Qoder \u7EED\u671F\u7F51\u7EDC\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
     }
     if (response.status === 401 || response.status === 403) {
+      await discardResponseBody(response);
       throw new RefreshTokenExpiredError3(`Qoder \u7EED\u671F\u88AB\u62D2\u7EDD\uFF08HTTP ${response.status}\uFF09\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55`);
     }
     let parsed;
@@ -45629,6 +45676,8 @@ async function exchangeTraeCallback(callback, session, product, fetcher = fetch,
           email: fetched.email
         };
       }
+    } else {
+      await discardResponseBody(userInfoResp);
     }
   } catch {
   }
@@ -46220,7 +46269,10 @@ var TraeAuth = class _TraeAuth extends Service4 {
         body: JSON.stringify({ ReqSource: "IDE", IDEVersion: this.product.ideVersion }),
         signal: AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS)
       });
-      if (!response.ok) return void 0;
+      if (!response.ok) {
+        await discardResponseBody(response);
+        return void 0;
+      }
       const parsed = parseTraeUserInfoResponse(await response.json());
       if (parsed === void 0) return void 0;
       const phone = parsed.phone.length > 0 ? parsed.phone : void 0;
@@ -46339,6 +46391,7 @@ var TraeAuth = class _TraeAuth extends Service4 {
         signal: AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS)
       });
       if (!response.ok) {
+        await discardResponseBody(response);
         this.warn(`fetchModels: HTTP ${response.status} ${response.statusText}`);
         return [];
       }
@@ -46806,6 +46859,7 @@ var ClineAuth = class extends Service5 {
       throw new Error(`Cline \u7EED\u671F\u7F51\u7EDC\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
     }
     if (response.status === 401 || response.status === 403) {
+      await discardResponseBody(response);
       throw new RefreshTokenExpiredError5(`Cline \u7EED\u671F\u88AB\u62D2\u7EDD\uFF08HTTP ${response.status}\uFF09\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55`);
     }
     let parsed;
@@ -47207,7 +47261,10 @@ async function fetchRaccoonUserInfo(product, credential, fetcher = fetch) {
       headers: raccoonHeaders(credential),
       signal: AbortSignal.timeout(RACCOON_REQUEST_TIMEOUT_MS)
     });
-    if (!response.ok) return {};
+    if (!response.ok) {
+      await discardResponseBody(response);
+      return {};
+    }
     const envelope = parseEnvelope2(await response.json(), response.status);
     if (envelope.code !== 0 || envelope.data === void 0) return {};
     const userId = typeof envelope.data.id === "string" ? envelope.data.id : "";
@@ -48311,7 +48368,10 @@ var RaccoonAuth = class extends Service6 {
           signal: AbortSignal.timeout(2e4)
         }
       );
-      if (!response.ok) return [];
+      if (!response.ok) {
+        await discardResponseBody(response);
+        return [];
+      }
       const payload = await response.json();
       return parseRaccoonModelCatalog(payload);
     } catch {
@@ -49387,6 +49447,11 @@ var ZcodeCaptchaBrowser = class {
             debuggerUrl = version.webSocketDebuggerUrl;
             break;
           }
+        } else {
+          try {
+            if (response.body && !response.body.locked) await response.body.cancel();
+          } catch {
+          }
         }
       } catch {
       }
@@ -49676,9 +49741,13 @@ var ZcodeCaptchaBrowser = class {
       }
       this.pageBusy = false;
       try {
-        await fetch(`http://127.0.0.1:${this.port}/json/close/${targetId}`, {
+        const closeResp = await fetch(`http://127.0.0.1:${this.port}/json/close/${targetId}`, {
           signal: AbortSignal.timeout(3e3)
         });
+        try {
+          if (closeResp.body && !closeResp.body.locked) await closeResp.body.cancel();
+        } catch {
+        }
       } catch {
       }
       throw error;
@@ -49704,9 +49773,13 @@ var ZcodeCaptchaBrowser = class {
     }
     void (async () => {
       try {
-        await fetch(`http://127.0.0.1:${this.port}/json/close/${page.targetId}`, {
+        const closeResp = await fetch(`http://127.0.0.1:${this.port}/json/close/${page.targetId}`, {
           signal: AbortSignal.timeout(3e3)
         });
+        try {
+          if (closeResp.body && !closeResp.body.locked) await closeResp.body.cancel();
+        } catch {
+        }
       } catch {
       }
     })();
@@ -50642,7 +50715,13 @@ async function pollZcodeLogin(flow, fetchImpl = fetch, appVersion = "3.14.3") {
     const text = await response.text().catch(() => "");
     return { kind: "failed", message: `\u8F6E\u8BE2\u88AB\u62D2\uFF08HTTP ${response.status}\uFF09\uFF1A${text.slice(0, 200)}` };
   }
-  if (!response.ok) return { kind: "pending" };
+  if (!response.ok) {
+    try {
+      if (response.body && !response.body.locked) await response.body.cancel();
+    } catch {
+    }
+    return { kind: "pending" };
+  }
   let parsed;
   try {
     parsed = await response.json();
@@ -50919,7 +50998,10 @@ async function fetchZcodeBalance(credential, fetchImpl = fetch) {
     method: "GET",
     headers: buildZcodeHeaders(credential, { authorization: `Bearer ${credential.zcode_jwt}` })
   }, 3e4);
-  if (!response.ok) return void 0;
+  if (!response.ok) {
+    await discardResponseBody(response);
+    return void 0;
+  }
   let parsed;
   try {
     parsed = await response.json();
@@ -50976,7 +51058,10 @@ async function fetchClaimablePlans(credential, fetchImpl) {
       { method: "GET", headers: buildZcodeHeaders(credential, { json: false, authorization: `Bearer ${credential.zcode_jwt}` }) },
       15e3
     );
-    if (!response.ok) return [];
+    if (!response.ok) {
+      await discardResponseBody(response);
+      return [];
+    }
     const parsed = await response.json();
     const raw = Array.isArray(parsed.data?.plans) ? parsed.data.plans : [];
     const out = [];
@@ -50999,7 +51084,7 @@ async function reportZcodeActivation(credential, fetchImpl = fetch) {
   const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK;
   for (const event of ["app_launch", "app_daily_active"]) {
     try {
-      await fetchWithTimeout(fetchImpl, ZCODE_EVENT_REPORT_URL, {
+      const response = await fetchWithTimeout(fetchImpl, ZCODE_EVENT_REPORT_URL, {
         method: "POST",
         headers: buildZcodeHeaders(credential, { json: true }),
         body: JSON.stringify({
@@ -51009,6 +51094,7 @@ async function reportZcodeActivation(credential, fetchImpl = fetch) {
           app_version: appVersion
         })
       }, 2e4);
+      await discardResponseBody(response);
     } catch {
     }
   }
@@ -51024,7 +51110,10 @@ async function fetchZcodeClaimablePlans(credential, fetchImpl = fetch) {
      */
     headers: buildZcodeHeaders(credential, { json: false, authorization: `Bearer ${credential.zcode_jwt}` })
   }, 25e3);
-  if (!response.ok) return [];
+  if (!response.ok) {
+    await discardResponseBody(response);
+    return [];
+  }
   let parsed;
   try {
     parsed = await response.json();
@@ -51106,7 +51195,10 @@ async function fetchZcodeCaptchaConfig(credential, fetchImpl = fetch) {
       method: "GET",
       headers: buildZcodeHeaders(credential, { authorization: `Bearer ${credential.zcode_jwt}`, json: false })
     }, 2e4);
-    if (!response.ok) return void 0;
+    if (!response.ok) {
+      await discardResponseBody(response);
+      return void 0;
+    }
     const parsed = await response.json();
     const captcha = parsed.data?.configs?.captcha;
     if (captcha === void 0) return void 0;
@@ -51129,7 +51221,10 @@ async function fetchZcodeModels(credential, fetchImpl = fetch) {
       method: "GET",
       headers: buildZcodeHeaders(credential, { authorization: `Bearer ${credential.zcode_jwt}`, json: false })
     }, 2e4);
-    if (!response.ok) return void 0;
+    if (!response.ok) {
+      await discardResponseBody(response);
+      return void 0;
+    }
     const parsed = await response.json();
     const raw = parsed.data?.builtinModels;
     if (typeof raw !== "object" || raw === null) return void 0;
@@ -51245,7 +51340,10 @@ function bizHeaders(token, credential) {
 async function getJson(url, headers, fetchImpl) {
   try {
     const res = await fetchImpl(url, { method: "GET", headers });
-    if (!res.ok) return void 0;
+    if (!res.ok) {
+      await discardResponseBody(res);
+      return void 0;
+    }
     return await res.json();
   } catch {
     return void 0;
@@ -53791,6 +53889,7 @@ var ZcodeAdapter = class extends LlmAdapter7 {
               response = otherResponse;
               break;
             }
+            await discardResponseBody(otherResponse);
             this.options.log?.(
               `zcode: \u6362 ${other} \u4ECD\u5931\u8D25\uFF08HTTP ${otherResponse.status}\uFF09\u21D2 \u56DE\u5230 ${current} \u7684\u9519\u8BEF\u5904\u7406`
             );
@@ -55206,7 +55305,10 @@ async function requestAccountTier(credential, fetcher) {
     body: GEMINI_LOAD_CODE_ASSIST_BODY,
     signal: AbortSignal.timeout(GEMINI_CREDITS_TIMEOUT_MS)
   });
-  if (!response.ok) return void 0;
+  if (!response.ok) {
+    await discardResponseBody(response);
+    return void 0;
+  }
   const text = await response.text().catch(() => "");
   if (text === "") return void 0;
   try {
@@ -55463,7 +55565,10 @@ async function fetchQoderUsageRaw(credential, product, fetcher = fetch) {
       headers: await creditsHeaders(credential, product),
       signal: AbortSignal.timeout(QODER_CREDITS_TIMEOUT_MS)
     });
-    if (!response.ok) return void 0;
+    if (!response.ok) {
+      await discardResponseBody(response);
+      return void 0;
+    }
     return await response.json();
   } catch {
     return void 0;
@@ -55527,7 +55632,10 @@ async function fetchQoderCreditBalance(credential, product, fetcher = fetch) {
   } catch {
     return null;
   }
-  if (!response.ok) return null;
+  if (!response.ok) {
+    await discardResponseBody(response);
+    return null;
+  }
   let body;
   try {
     body = await response.json();
@@ -55598,7 +55706,10 @@ async function loadCampaigns(credential, product, fetcher) {
   } catch {
     return void 0;
   }
-  if (!response.ok) return void 0;
+  if (!response.ok) {
+    await discardResponseBody(response);
+    return void 0;
+  }
   let body;
   try {
     body = await response.json();
@@ -56713,6 +56824,10 @@ async function resolveGeminiProject(options) {
         signal
       });
       if (!response.ok) {
+        try {
+          if (response.body && !response.body.locked) await response.body.cancel();
+        } catch {
+        }
         lastError = `loadCodeAssist HTTP ${response.status}`;
         continue;
       }
@@ -58363,7 +58478,10 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
             signal: controller.signal,
             dispatcher: buildProxyDispatcher(normalized.proxy)
           });
-          if (!response.ok) return fail(`\u6D4B\u8BD5\u5931\u8D25\uFF1A\u4EE3\u7406\u8FD4\u56DE HTTP ${response.status}`);
+          if (!response.ok) {
+            await discardResponseBody(response);
+            return fail(`\u6D4B\u8BD5\u5931\u8D25\uFF1A\u4EE3\u7406\u8FD4\u56DE HTTP ${response.status}`);
+          }
           const body = await response.json();
           if (body.status !== "success" || typeof body.query !== "string") {
             return fail("\u6D4B\u8BD5\u5931\u8D25\uFF1A\u4EE3\u7406\u672A\u80FD\u8FD4\u56DE\u51FA\u53E3 IP\uFF08\u53EF\u80FD\u88AB\u76EE\u6807\u7AD9\u70B9\u62D2\u7EDD\uFF09");
@@ -63816,6 +63934,10 @@ async function startMinimaxDeviceAuthorization(fetcher = fetch, product = MINIMA
     signal: AbortSignal.timeout(MINIMAX_OAUTH_TIMEOUT_MS)
   });
   if (!response.ok) {
+    try {
+      if (response.body && !response.body.locked) await response.body.cancel();
+    } catch {
+    }
     throw new Error(`MiniMax \u8BBE\u5907\u7801\u7533\u8BF7\u5931\u8D25\uFF08HTTP ${response.status}\uFF09`);
   }
   const parsed = parseMinimaxDeviceAuthorization(await response.json().catch(() => void 0));
@@ -64140,7 +64262,13 @@ var MinimaxAuth = class extends Service8 {
         headers: minimaxHeaders(credential),
         signal: AbortSignal.timeout(MINIMAX_REQUEST_TIMEOUT_MS)
       });
-      if (!response.ok) return void 0;
+      if (!response.ok) {
+        try {
+          if (response.body && !response.body.locked) await response.body.cancel();
+        } catch {
+        }
+        return void 0;
+      }
       const body = await response.json().catch(() => void 0);
       const entries = parseMinimaxModelsPayload(body);
       if (entries.length === 0) {
@@ -64560,6 +64688,10 @@ async function fetchGeminiUserInfo(accessToken, options = {}) {
   try {
     const response = await fetcher(GEMINI_USERINFO_ENDPOINT, init);
     if (!response.ok) {
+      try {
+        if (response.body && !response.body.locked) await response.body.cancel();
+      } catch {
+      }
       options.onFailure?.(`userinfo \u8FD4\u56DE HTTP ${response.status}`);
       return {};
     }
@@ -65573,7 +65705,10 @@ async function fetchAndCache() {
   const response = await fetch(OPENCODE_MODELS_DEV_URL, {
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
   });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) {
+    await discardResponseBody(response);
+    throw new Error(`HTTP ${response.status}`);
+  }
   const body = await response.json();
   const models = body["opencode"]?.models;
   if (typeof models !== "object" || models === null) throw new Error("\u7F3A\u5C11 opencode \u6761\u76EE");
@@ -65631,7 +65766,10 @@ async function loadOpencodeCatalog(fetchCatalog, slot2, ttlMs2 = DEFAULT_CATALOG
   let entries;
   try {
     const response = await fetchCatalog(slot2);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      await discardResponseBody(response);
+      throw new Error(`HTTP ${response.status}`);
+    }
     const body = await response.json();
     if (!Array.isArray(body.data) || body.data.length === 0) throw new Error("\u7A7A\u76EE\u5F55");
     const parsed = [];
@@ -66402,7 +66540,10 @@ function apply(ctx, config = {}) {
         headers: { Accept: "application/json", token: credential.access_token },
         signal: AbortSignal.timeout(3e4)
       });
-      if (!response.ok) return [];
+      if (!response.ok) {
+        await discardResponseBody(response);
+        return [];
+      }
       return parseLoomyRemoteModels(await response.json());
     },
     // 图片字节桥接：按模型能力判定（远端 capabilities.input_modalities 含 image）。

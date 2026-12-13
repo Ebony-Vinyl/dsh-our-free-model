@@ -282,7 +282,10 @@ export async function pollZcodeLogin(
     const text = await response.text().catch(() => '')
     return { kind: 'failed', message: `轮询被拒（HTTP ${response.status}）：${text.slice(0, 200)}` }
   }
-  if (!response.ok) return { kind: 'pending' }
+  if (!response.ok) {
+    try { if (response.body && !response.body.locked) await response.body.cancel() } catch {}
+    return { kind: 'pending' }
+  }
 
   let parsed: {
     code?: unknown

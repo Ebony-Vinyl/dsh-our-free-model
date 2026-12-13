@@ -23,6 +23,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { discardResponseBody } from './response-body.js'
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
 import { LlmAdapter, LlmError, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmModelInfo, LlmProviderInfo, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
@@ -1076,6 +1077,7 @@ export class QoderAdapter extends LlmAdapter {
 
       // 重复请求（客户端 `duplicate_request`）：凭据没问题，重发一次即可。
       if (!response.ok && response.status === 409 && !duplicateRetried) {
+        await discardResponseBody(response)
         duplicateRetried = true
         continue
       }
