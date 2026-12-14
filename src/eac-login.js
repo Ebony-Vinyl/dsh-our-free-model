@@ -1,4 +1,5 @@
 /** Host-only login delivery. Tokens never appear in the browser response. */
+import { discardResponseBody } from './response-body.js'
 import crypto from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -84,7 +85,7 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
           method: 'POST', headers: { accept: 'application/json', 'x-ofm-user': token, ...proof },
           signal: deadline,
         })
-        void response.body?.cancel().catch(() => {})
+        discardResponseBody(response)
         if (response.status < 500) return
       } catch { /* Retry transport errors within the same deadline. */ }
     }
@@ -104,6 +105,7 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
         headers: { accept: 'application/json', ...proof }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
       })
       if (response.ok) data = await response.json().catch(() => null)
+      else discardResponseBody(response)
     } catch (error) { return { error: cancelled() ? 'cancelled' : 'unreachable', detail: describeError(error) } }
     if (cancelled()) return { error: 'cancelled' }
     if (data?.status === 'expired' || (bound && (response.status === 400

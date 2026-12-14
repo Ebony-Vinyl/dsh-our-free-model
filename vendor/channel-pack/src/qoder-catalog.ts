@@ -1,4 +1,5 @@
 import type { QoderCredential } from './qoder.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { QoderEncryptedInfer } from './qoder-wasm.js'
 import type { QoderFallbackModel, QoderModelPromotion, QoderProduct } from './qoder-product.js'
 
@@ -165,7 +166,10 @@ export async function fetchQoderLiveCatalog(
       headers: request.headers,
       signal: AbortSignal.timeout(QODER_CATALOG_TIMEOUT_MS),
     })
-    if (!response.ok) return undefined
+    if (!response.ok) {
+      discardResponseBody(response)
+      return undefined
+    }
     const models = parseQoderCatalog(await response.json() as unknown)
     if (models.length === 0) return undefined
     return { models, refreshedAt: now() }
