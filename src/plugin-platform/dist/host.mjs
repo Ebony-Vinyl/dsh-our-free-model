@@ -10,7 +10,6 @@ import {
   aborted,
   boundary,
   bounded as bounded2,
-  cleanPowerShellEnv,
   compileLock,
   computeDependencyDigest,
   contained,
@@ -35,7 +34,7 @@ import {
   windowsSystem,
   workbenchHttpFailure,
   writeAtomic
-} from "./chunk-XRKGAISP.mjs";
+} from "./chunk-WTFE5K4Y.mjs";
 import {
   TransportError,
   fail,
@@ -73,6 +72,9 @@ import {
   platformError,
   requireAdmission
 } from "./chunk-UBS7ZLLK.mjs";
+import {
+  cleanPowerShellEnv
+} from "./chunk-UMCUDP53.mjs";
 
 // src/plugin-platform/candidate.mjs
 import fs7 from "node:fs";
@@ -154,14 +156,6 @@ function contractError(code2) {
 // src/plugin-platform/auth/security.mjs
 var execute = promisify(execFile);
 var processOptions2 = { timeout: 3e4, windowsHide: true, maxBuffer: 64 * 1024 };
-function cleanPowerShellEnv2(extra = {}, base = process.env) {
-  const env = {};
-  for (const [key, value] of Object.entries(base)) {
-    if (key.toLowerCase() === "psmodulepath" || value === void 0) continue;
-    env[key] = value;
-  }
-  return { ...env, ...extra };
-}
 var sidPromise;
 function systemCommand(name) {
   const root = process.env.SystemRoot;
@@ -217,7 +211,7 @@ async function verifyPrivatePaths(paths) {
   try {
     const { stdout } = await execute(systemCommand("powershell.exe"), ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
       ...processOptions2,
-      env: cleanPowerShellEnv2({ OFM_AUTH_ACL_PATHS: JSON.stringify(paths) })
+      env: { ...cleanPowerShellEnv(), OFM_AUTH_ACL_PATHS: JSON.stringify(paths) }
     });
     const rows = JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
     if (!Array.isArray(rows) || rows.length !== paths.length) fail4("AUTH_STORAGE_UNSAFE");
@@ -4730,7 +4724,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-EJPQM3TB.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-DTYZ5Q7K.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
@@ -8947,7 +8941,7 @@ async function launchByteProcess({ entry, directory, home, executable, args, env
   };
   try {
     await check();
-    child = spawn2(command, parameters, { cwd: directory, env, windowsHide: true, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
+    child = spawn2(command, parameters, { cwd: directory, env: process.platform === "win32" ? cleanPowerShellEnv(env) : env, windowsHide: true, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
     child.stdin.on("error", abort);
     child.once("error", () => {
       ended = true;
