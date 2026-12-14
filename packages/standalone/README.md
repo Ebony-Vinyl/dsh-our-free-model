@@ -53,7 +53,7 @@ npm run start:standalone -- --no-lan
 ```
 
 `--lan-port` 单独使用只保存端口，不启用中继。省略开关时沿用已保存设置。
-中继监听 `0.0.0.0`，仅转发模型清单及 Chat Completions、Responses、Messages、
+中继监听 `0.0.0.0`，仅转发模型清单及 Chat Completions、Responses、Embeddings、Messages、
 Messages count_tokens 推理路径（支持 `/v1` 前缀和无前缀形式）。
 流式响应与取消沿用本机推理实现。`/`、`/health`、页面资源和所有管理路径均不转发；
 OPTIONS 只返回 CORS 预检，不返回管理数据。
@@ -91,6 +91,7 @@ LAN Key 保存在当前独立目录的 `settings.json` 的 `standaloneLanKey` �
 ## 当前接口与渠道
 
 - `GET /v1/models`
+- `POST /v1/embeddings`，支持已核验的 NVIDIA NIM 向量模型，局域网中继也可使用
 - `POST /v1/chat/completions`，包括流式与非流式请求
 - `POST /v1/responses`，包括流式与非流式请求
 - 匿名免费模型与 Kilo 免费模型

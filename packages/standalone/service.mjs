@@ -493,6 +493,13 @@ export async function startStandalone({
     media = {
       mode: c10?.mode === 'demo' ? 'demo' : 'live', nvidia, defaultLocalBaseUrls,
       audio: createAudioHttp({ service: nvidia }),
+      // The main listener and the IPv4 target for IPv6 management share this service's access reader.
+      embeddings: createEmbeddingsForward({
+        aggregate: () => settings.get().aggregate ?? {},
+        catalog: () => runtime.publicModelRows(),
+        access: nvidiaAccess,
+        log: logger,
+      }),
       openAiModelRows: () => openAiMediaRows(runtime.publicModelRows(), runtime.state(), nvidia),
     }
     localHub = await createLocalHub({
@@ -534,12 +541,6 @@ export async function startStandalone({
       config: () => ({ host, port: requestedPort, enabled: settings.get().enabled !== false, key: settings.get().forwardKey }),
       complete: runtime.complete,
       modelRows: runtime.publicModelRows, media,
-      embeddings: createEmbeddingsForward({
-        aggregate: () => settings.get().aggregate ?? {},
-        catalog: () => runtime.publicModelRows(),
-        access: nvidiaAccess,
-        log: logger,
-      }),
       health: () => ({
         ok: true, service: PRODUCT, product: 'standalone', version: VERSION,
         capabilities: { anonymous: true, kilo: true, eac: true, accountChannels: true, webUi: true },
