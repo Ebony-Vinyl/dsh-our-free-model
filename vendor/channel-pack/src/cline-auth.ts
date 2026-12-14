@@ -110,7 +110,7 @@ declare module '@deepseek-ai/cordis' {
     /**
      * Cline 的认证服务实例。
      */
-    clineAuth: ClineAuth
+    'our-free-model:clineAuth': ClineAuth
   }
 }
 
@@ -165,7 +165,7 @@ export class ClineAuth extends Service {
 
   constructor(ctx: Context, private readonly options: ClineAuthOptions = {}) {
     const product = options.product ?? CLINE
-    super(ctx, options.serviceName ?? `${product.id}Auth`)
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`)
     this.product = product
     this.credentialRefName = this.product.defaultCredentialRef
   }

@@ -143,7 +143,7 @@ export class MinimaxAuth extends Service {
 
   constructor(ctx: Context, private readonly options: MinimaxAuthOptions = {}) {
     const product = options.product ?? MINIMAX
-    super(ctx, options.serviceName ?? `${product.id}Auth`)
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`)
     this.product = product
     this.credentialRefName = product.defaultCredentialRef
   }

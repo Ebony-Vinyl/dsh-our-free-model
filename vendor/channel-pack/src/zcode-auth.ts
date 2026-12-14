@@ -315,7 +315,7 @@ export class ZcodeAuth extends Service {
 
   constructor(ctx: Context, options: ZcodeAuthOptions = {}) {
     const product = options.product ?? ZCODE
-    super(ctx, options.serviceName ?? `${product.id}Auth`)
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`)
     this.product = product
     this.fetchImpl = options.fetchImpl ?? fetch
     this.injectedPool = options.accountPool

@@ -204,7 +204,7 @@ export class RaccoonAuth extends Service {
 
   constructor(ctx: Context, private readonly options: RaccoonAuthOptions = {}) {
     const product = options.product ?? RACCOON
-    super(ctx, options.serviceName ?? `${product.id}Auth`)
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`)
     this.product = product
     this.credentialRefName = this.product.defaultCredentialRef
   }

@@ -175,7 +175,7 @@ export interface LoomyLoginStatus {
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Loomy 的认证服务实例。 */
-    loomyAuth: LoomyAuth
+    'our-free-model:loomyAuth': LoomyAuth
   }
 }
 
@@ -229,7 +229,7 @@ export class LoomyAuth extends Service {
 
   constructor(ctx: Context, private readonly options: LoomyAuthOptions = {}) {
     const product = options.product ?? LOOMY
-    super(ctx, options.serviceName ?? `${product.id}Auth`)
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`)
     this.product = product
     this.credentialRefName = this.product.defaultCredentialRef
   }
