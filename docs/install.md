@@ -4,6 +4,10 @@ README 只给最短路径。这里补齐每一种安装方式与常见报错的�
 
 ---
 
+## 通过 DSH 插件市场安装
+
+按 [README 中的步骤](../README.md#通过-dsh-插件市场安装)添加 OFM 索引源。DSH 会从 npm 已发布的正式版中选择与当前宿主兼容的最高版本。
+
 ## 从 npm 安装
 
 > **⚠️ 不要安装 npm 上那个裸名的 `dsh-our-free-model`。**
@@ -143,7 +147,7 @@ git 执行 `git ls-remote`。若本机 git 配置了 `insteadOf` 重写（常见
 
 ## 桌面安装包（macOS，社区构建）
 
-DSH 插件本体无需构建、解压即用；**桌面安装包**（Our Free Model 桌面壳）官方目前只发布 Windows 版。macOS 版为社区构建：源码改动见 [PR #421](https://github.com/Ebony-Vinyl/dsh-our-free-model/pull/421)，可逐行审计；预打好的 Apple Silicon（arm64）包以社区 Release 的版本和校验值为准，也可以自己从源码构建（macOS 上执行 `npm --prefix packages/desktop run build`，完整流水线见 `.github/workflows/build-macos.yml`）。
+DSH 插件本体无需构建、解压即用；**桌面安装包**（Our Free Model 桌面壳）在同一 Release 中提供 Windows 版与 macOS 社区构建。macOS 版源码改动见 [PR #421](https://github.com/Ebony-Vinyl/dsh-our-free-model/pull/421)，可逐行审计；预打好的 Apple Silicon（arm64）包以该 Release 的版本和校验值为准，也可以自己从源码构建（macOS 上执行 `npm --prefix packages/desktop run build`，完整流水线见 `.github/workflows/build-macos.yml`）。
 
 下载后建议先核对校验和（SHA256 见 PR / Release）：
 

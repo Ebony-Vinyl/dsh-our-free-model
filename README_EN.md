@@ -19,9 +19,9 @@
 </div>
 
 <div align="center">
-  <img src="docs/images/qq-group-1073656316.jpg" alt="QR code for OFM技术交流[3群] (QQ group: 1073656316)" width="220">
+  <img src="docs/images/qq-group-571344798.png" alt="QR code for OFM技术交流[4群] (QQ group: 571344798)" width="220">
   <br>
-  <b>QQ group: 1073656316 (OFM技术交流[3群])</b>
+  <b>QQ group: 571344798 (OFM技术交流[4群])</b>
   <br>
   Scan the QR code to join, discuss the plugin, report issues and share tips.
 </div>
@@ -86,11 +86,11 @@ Thanks to [**Beichen API**](https://beichenapi.com/register?aff=DL49WAC2DQNG) fo
 | :--- | :--- | :--- |
 | **Windows desktop** | `Our.Free.Model_<version>_x64-setup.exe`, bundled runtime, install and run | [Download](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
 | **Plugin package** | `dsh-our-free-model-<version>.tgz`, for an existing dsh install | [Download](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
-| **macOS community build** | `Our.Free.Model_<version>_aarch64.dmg`, Apple Silicon, unsigned | [View](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases?q=-macos-unofficial) |
+| **macOS community build** | `Our.Free.Model_<version>_aarch64.dmg`, Apple Silicon, unsigned | [Download](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
 
 </div>
 
-> Version numbers come from shields.io reading the latest Release, so **this section needs no edit after a release**. The macOS build ships as a separate `-macos-unofficial` Release and needs Gatekeeper approval on first launch; see the [install notes](docs/install.md#桌面安装包macos社区构建).
+> Version numbers come from shields.io reading the latest Release, so **this section needs no edit after a release**. The macOS build ships in the same Release as the Windows installer and plugin package, and needs Gatekeeper approval on first launch; see the [install notes](docs/install.md#桌面安装包macos社区构建).
 
 ## What this is
 
@@ -128,6 +128,21 @@ dsh plugin --profile web add /absolute/path/dsh-our-free-model
 
 Restart the app once afterwards, and pass the profile name you actually use. A desktop (Electron) profile is managed exclusively by the desktop application; use its own plugin manager in that case.
 
+### Install through the DSH plugin market
+
+In DSH, open **Discover → Settings → Plugin indexes** and add either source.
+
+- Git `git+https://github.com/Ebony-Vinyl/dsh-our-free-model.git?path=market%2Findex.json`
+- JSON `https://cdn.jsdelivr.net/gh/Ebony-Vinyl/dsh-our-free-model@main/market/index.json`
+
+Save the settings, refresh Discover and search for **Our Free Model**. Check that the package name is `@ebony-vinyl/dsh-our-free-model` and select **Install**. DSH selects the latest stable version compatible with your host.
+
+You can also install 3.1.0 directly from the command line.
+
+```sh
+dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.0
+```
+
 ### Install from npm
 
 This repository publishes the scoped package `@ebony-vinyl/dsh-our-free-model`:
@@ -145,14 +160,14 @@ The bare name `dsh-our-free-model` on npm is packaged by a third party and does 
 When the host restricts `link:` dependencies or junctions, install a tarball built from audited source into the profile: put the package in `<DSH_HOME>/profiles/<profile>/vendor/`, point the profile's `package.json` dependencies at it, and append `dsh-our-free-model` to `dsh.profile.bundles`.
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.0.5.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.0.tgz"
 ```
 
 The filename version follows this repository's `package.json`; do not substitute a same-named npm registry version. Full steps and caveats are in the [install notes](docs/install.md#手工安装本地-tarball).
 
 ### Desktop installers
 
-Windows builds ship with each Release. The macOS build is a community build without Apple signing or notarisation, so Gatekeeper blocks the first launch. See [install notes](docs/install.md#桌面安装包macos社区构建) for how to allow it.
+Windows and macOS builds ship together in each Release. The macOS build is a community build without Apple signing or notarisation, so Gatekeeper blocks the first launch. See [install notes](docs/install.md#桌面安装包macos社区构建) for how to allow it.
 
 ### Standalone local service
 

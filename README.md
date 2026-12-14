@@ -19,9 +19,9 @@
 </div>
 
 <div align="center">
-  <img src="docs/images/qq-group-1073656316.jpg" alt="OFM技术交流[3群]入群二维码（群号：1073656316）" width="220">
+  <img src="docs/images/qq-group-571344798.png" alt="OFM技术交流[4群]入群二维码（群号：571344798）" width="220">
   <br>
-  <b>QQ 群：1073656316（OFM技术交流[3群]）</b>
+  <b>QQ 群：571344798（OFM技术交流[4群]）</b>
   <br>
   扫码加入群聊，交流插件使用心得、反馈问题与分享玩法。
 </div>
@@ -85,11 +85,11 @@
 | :--- | :--- | :--- |
 | **Windows 桌面版** | `Our.Free.Model_<版本>_x64-setup.exe`，自带运行时，装完即用 | [下载](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
 | **插件安装包** | `dsh-our-free-model-<版本>.tgz`，装进已有的 dsh | [下载](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
-| **macOS 社区构建** | `Our.Free.Model_<版本>_aarch64.dmg`，Apple Silicon，未签名 | [查看](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases?q=-macos-unofficial) |
+| **macOS 社区构建** | `Our.Free.Model_<版本>_aarch64.dmg`，Apple Silicon，未签名 | [下载](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
 
 </div>
 
-> 版本号由 shields.io 实时读取最新 Release，**发版后本节无需修改**。macOS 包单独发在 `-macos-unofficial` Release 里，首次启动需放行 Gatekeeper，见[安装说明](docs/install.md#桌面安装包macos社区构建)。
+> 版本号由 shields.io 实时读取最新 Release，**发版后本节无需修改**。macOS 包与 Windows 安装包、插件包放在同一个 Release 里，首次启动需放行 Gatekeeper，见[安装说明](docs/install.md#桌面安装包macos社区构建)。
 
 ## 这是什么
 
@@ -104,7 +104,7 @@ dsh-our-free-model 是 DeepSeek Harness（dsh）的一个模型 provider 插件�
 | 你想做的事 | OFM 怎么做 |
 | :--- | :--- |
 | 不填 Key 直接对话 | 免费车道直连 OpenCode 免密网关，Kilo 免费池走 Kilo 公共网关，两处都不需要账号 |
-| 用已有账号的额度 | 十个账号渠道开箱即用：LobsterAI、Qoder、Qoder 中国版、TRAE、Cline、Loomy、Raccoon、MiniMax Code、ZCode、Gemini |
+| 用已有账号的额度 | 十个账号渠道开箱即用：LobsterAI、Qoder、Qoder 中国版、TRAE、Cline、Loomy、Raccoon、MiniMax Code、ZCode、Gemini；MiniMax 同账号的并发续期会复用新凭据，避免旧结果覆盖 |
 | 用自己买的 Key | 聚合渠道内置 77 家提供商，写入 Key 后以 `provider/model` 进入同一份清单，例如 `minimax-cn/MiniMax-M4` |
 | 控制思考花多少 | 有档位菜单的模型按原值下发 `reasoning_effort`，其余模型走预算阶梯，下发真实 token 上限 |
 | 让本机其它工具复用 | 本地网关提供 Chat Completions、Responses 与 Anthropic Messages 三种线协议 |
@@ -127,6 +127,21 @@ dsh plugin --profile web add /绝对路径/dsh-our-free-model
 
 装完重启应用一次，`--profile` 填你实际使用的 profile 名称。桌面端（Electron）的 profile 只允许桌面应用自己管理，这种情况请在桌面端的插件管理器里安装。
 
+### 通过 DSH 插件市场安装
+
+在 DSH 的 **Discover（发现）→ 设置 → 插件索引** 中添加以下任一地址。
+
+- Git 源 `git+https://github.com/Ebony-Vinyl/dsh-our-free-model.git?path=market%2Findex.json`
+- JSON 源 `https://cdn.jsdelivr.net/gh/Ebony-Vinyl/dsh-our-free-model@main/market/index.json`
+
+保存后刷新 Discover，搜索 **Our Free Model**，确认包名为 `@ebony-vinyl/dsh-our-free-model`，再点击安装。DSH 默认选择与当前宿主兼容的最高正式版。
+
+也可以用以下命令直接安装 3.1.0。
+
+```sh
+dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.0
+```
+
 ### 从 npm 装
 
 本仓库发布的是带 scope 的 `@ebony-vinyl/dsh-our-free-model`：
@@ -148,7 +163,7 @@ Windows 版随 Release 发布。macOS 版是社区构建，未做 Apple 签名�
 宿主限制 `link:` 依赖或 junction 时，用可信源码打出的 tarball 装进 profile：把包放进 `<DSH_HOME>/profiles/<profile>/vendor/`，在 profile 的 `package.json` dependencies 里指向它，再把 `dsh-our-free-model` 追加到 `dsh.profile.bundles`。
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.0.5.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.0.tgz"
 ```
 
 文件名版本跟随仓库 `package.json`，不要换成同名 npm 注册表版本。完整步骤与注意事项见[安装说明](docs/install.md#手工安装本地-tarball)。
@@ -162,6 +177,8 @@ npm run start:standalone
 ```
 
 默认数据目录 `~/.our-free-model`，端口 18900，拥有自己的 API Key，不读取插件数据。启动后打开终端打印的一次性管理链接即可使用，详见[独立服务说明](packages/standalone/README.md)。
+
+配置好 NVIDIA NIM 后，可在独立端通过 `POST /v1/embeddings` 调用已核验的向量模型。跨设备使用时需开启局域网中继，并使用独立的 LAN Key。
 
 ### 安装遇到问题
 

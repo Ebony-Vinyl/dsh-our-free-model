@@ -730,6 +730,7 @@ const FAILURE_DETAILS = Object.freeze({
   RATE_LIMIT: 'The provider rate limit was reached.',
   INVALID_CREDENTIAL: 'The provider credential was rejected.',
   AUTHORIZATION_REQUIRED: 'The EAC account requires authorization.',
+  STAR_REQUIRED: 'Star the OFM repository on GitHub to use NVIDIA NIM.',
   LANE_LOCKED: 'The provider rejected access to this lane.',
   PERMISSION_DENIED: 'The provider denied permission.',
   QUOTA_EXHAUSTED: 'The provider quota was exhausted.',

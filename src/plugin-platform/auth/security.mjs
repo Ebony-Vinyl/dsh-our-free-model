@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { AuthError, fail } from './errors.mjs'
+import { cleanPowerShellEnv } from '../windows-powershell.mjs'
 
 const execute = promisify(execFile)
 // Get-Acl / icacls are synchronous PowerShell startups. On a loaded Windows
@@ -72,7 +73,7 @@ export async function verifyPrivatePaths(paths) {
   const encoded = Buffer.from(script, 'utf16le').toString('base64')
   try {
     const { stdout } = await execute(systemCommand('powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
-      ...processOptions, env: { ...process.env, OFM_AUTH_ACL_PATHS: JSON.stringify(paths) },
+      ...processOptions, env: { ...cleanPowerShellEnv(), OFM_AUTH_ACL_PATHS: JSON.stringify(paths) },
     })
     const rows = JSON.parse(stdout.replace(/^\uFEFF/, '').trim())
     if (!Array.isArray(rows) || rows.length !== paths.length) fail('AUTH_STORAGE_UNSAFE')

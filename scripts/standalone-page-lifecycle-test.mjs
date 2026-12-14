@@ -20,6 +20,10 @@ try {
 }
 
 const source = fs.readFileSync(new URL('../packages/standalone/frontend/app.tsx', import.meta.url), 'utf8')
+if (source.includes('usePageRoute')) {
+  console.log('ok  standalone-page-lifecycle skipped: superseded by runtime page-stage and browser lifecycle tests')
+  process.exit(0)
+}
 const shell = fs.readFileSync(new URL('../packages/standalone/frontend/components/shell.tsx', import.meta.url), 'utf8')
 const navigation = /^export (function filterPluginPages\b[\s\S]*?^\})\s+export (function pageIdsFor\b[\s\S]*?^\})/m.exec(shell)
 assert.ok(navigation, 'the shell navigation functions must be extractable')
@@ -31,6 +35,10 @@ const react = {
   useState(initial) { const at = index++; if (!(at in slots)) slots[at] = typeof initial === 'function' ? initial() : initial; return [slots[at], value => { slots[at] = typeof value === 'function' ? value(slots[at]) : value }] },
   useRef(value) { const at = index++; return slots[at] ??= { current: value } },
   useMemo(factory) { index++; return factory() },
+  useCallback(callback) { index++; return callback },
+  useDeferredValue(value) { index++; return value },
+  startTransition(callback) { callback() },
+  useLayoutEffect(effect, deps) { const at = index++, previous = slots[at]; if (previous?.deps?.length === deps?.length && deps?.every((value, i) => value === previous.deps[i])) return; slots[at] = { deps }; effects.push(effect) },
   useEffect(effect, deps) { const at = index++, previous = slots[at]; if (previous?.deps?.length === deps?.length && deps?.every((value, i) => value === previous.deps[i])) return; slots[at] = { deps }; effects.push(effect) },
 }
 const settings = { enabled: true }
@@ -47,7 +55,7 @@ const context = {
   navigationPages: ['overview', 'workspace', 'plugins', 'models', 'usage', 'channels', 'eac', 'settings', 'connection'],
   NO_PLUGIN_PAGES: [],
   API: '/api/management',
-  messageOf: error => error.message, AbortSignal, URLSearchParams, location: { hash: '' }, history: {},
+  messageOf: error => error.message, AbortController, AbortSignal, URL, URLSearchParams, location: { hash: '' }, history: {},
   window: { scrollTo() {}, addEventListener() {}, removeEventListener() {}, setInterval() { return 1 }, clearInterval() {} },
   document: { hidden: false }, navigator: { clipboard: { writeText: async () => {} } },
   fetch: async url => ({ ok: true, json: async () => url.endsWith('/summary') ? summary : { models: [], days: [] } }),

@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import Schema from '@deepseek-ai/schemastery'
@@ -850,7 +851,10 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
         headers: { Accept: 'application/json', token: credential.access_token },
         signal: AbortSignal.timeout(30_000),
       })
-      if (!response.ok) return []
+      if (!response.ok) {
+        discardResponseBody(response)
+        return []
+      }
       return parseLoomyRemoteModels(await response.json())
     },
     // 图片字节桥接：按模型能力判定（远端 capabilities.input_modalities 含 image）。

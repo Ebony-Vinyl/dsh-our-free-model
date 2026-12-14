@@ -23,6 +23,7 @@
  * @module index.js
  */
 
+import { discardResponseBody } from './src/response-body.js'
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -55,7 +56,7 @@ import { PluginUpdater, installationIsManaged } from './src/updater.js'
 import { selfReload, watchPackage, isReloading, canSafelyHotReload } from './src/reload.js'
 import { rejectionFor, isLoopbackHost, connectionAdmissionView } from './src/trust.js'
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
-import { buildAggregateCatalog, fetchProviderModels, isAggregateEntry, testProvider } from './src/aggregate.js'
+import { buildAggregateCatalog, fetchProviderModels, isAggregateEntry, setNvidiaAccessReader, testProvider } from './src/aggregate.js'
 import { buildComboCatalog, COMBO_STRATEGIES, isComboEntry, normalizeCombos, pruneRotation } from './src/combos.js'
 import { getProvider, listProviders } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
@@ -331,7 +332,10 @@ export function apply(ctx, config) {
     timer.unref?.()
     try {
       const response = await directFetch(`${gatewayRoot}/pool`, { headers: { accept: 'application/json' }, signal: controller.signal })
-      if (!response.ok) throw poolError('gateway-status')
+      if (!response.ok) {
+        discardResponseBody(response)
+        throw poolError('gateway-status')
+      }
       const data = await response.json()
       // The gateway may answer a degraded snapshot: stars unreachable means
       // pool/poolSource come back null/'unavailable' while the live counters
@@ -440,11 +444,12 @@ export function apply(ctx, config) {
       const local = readEacUser()
       if (local !== null && credential !== null && credential.mode === 'worker') {
         try {
-          await directFetch(`${eacGatewayRoot(credential)}/auth/logout`, {
+          const response = await directFetch(`${eacGatewayRoot(credential)}/auth/logout`, {
             method: 'POST',
             headers: { accept: 'application/json', 'x-ofm-user': local.token },
             signal: AbortSignal.timeout(8000),
           })
+          discardResponseBody(response)
         } catch { /* local removal below is what the user asked for */ }
       }
       const cleared = clearEacUser()
@@ -452,6 +457,8 @@ export function apply(ctx, config) {
       return { ok: cleared }
     },
   }
+  const releaseNvidiaAccess = setNvidiaAccessReader(() => eacAuth.status())
+  ctx.effect(() => () => releaseNvidiaAccess(), 'our-free-model: NVIDIA star gate')
 
   // ── push channel ────────────────────────────────────────────────────────────
   const push = createPushHub({ logger })
@@ -601,13 +608,19 @@ export function apply(ctx, config) {
   extensionHookRuntime = extensions
   const accountChannelRuntime = createAccountChannelBridge(ctx.llm, () => {
     if (!disposed) modelRuntime.syncAggregateCatalog()
-  }, () => ctx.accountPool?.listAllAccounts?.() ?? [])
+  }, () => {
+    // accountPool belongs to the optional channel-pack fiber. This fiber only
+    // declares `llm`, so Cordis requires an opportunistic service lookup.
+    const pool = typeof ctx.get === 'function' ? ctx.get('accountPool') : undefined
+    return pool?.listAllAccounts?.() ?? []
+  })
   const modelRuntime = createModelRuntime({
     ...stores,
     logger,
     subscriptionRuntime,
     accountChannelRuntime,
     extensionRuntime: extensions,
+    nvidiaAccess: () => eacAuth.status(),
     attributionUserAgent: 'deepseek-harness',
     resolveImage: imageResolver(ctx, logger),
     sealedCredential: sealedCredentialOf,
@@ -616,7 +629,7 @@ export function apply(ctx, config) {
   })
   const { state, adapter, refreshCatalog, refreshAvailability, watchEgress, fetchListing, publicModelRows, syncAggregateCatalog, clearLaneBreaker, laneGate } = modelRuntime
   const runForwarded = modelRuntime.complete
-  const nvidia = createNvidiaMultimodal({ readAggregate: () => settings.get().aggregate ?? {} })
+  const nvidia = createNvidiaMultimodal({ readAggregate: () => settings.get().aggregate ?? {}, access: () => eacAuth.status() })
   const media = {
     enabled: () => settings.get().enabled !== false,
     audio: createAudioHttp({ service: nvidia }),

@@ -156,6 +156,32 @@
   gap: 12px;
   align-items: start;
 }
+.plugin-grid-virtual { display: block; }
+.plugin-grid-size, .lib-list-size { position: relative; width: 100%; }
+.plugin-grid-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  display: grid;
+  align-items: start;
+  gap: 12px;
+  padding-bottom: 12px;
+}
+.plugin-grid:not(.plugin-grid-virtual) > .plugin-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 300px;
+}
+.plugin-card:focus-visible, .lib-resource:focus-visible, .lib-profile:focus-visible {
+  outline: 2px solid var(--fg-1);
+  outline-offset: -3px;
+}
+.plugin-stale { color: var(--fg-2); font-size: 11px; }
+.plugin-result-count { color: var(--fg-2); font: 10px var(--mono-font); font-variant-numeric: tabular-nums; }
+.lib-list-virtual { position: relative; overflow-anchor: none; }
+.lib-list-virtual-row { position: absolute; top: 0; left: 0; width: 100%; border-bottom: 1px solid var(--line-1); }
+.lib-list:not(.lib-list-virtual) > :is(.lib-resource, .lib-profile) { content-visibility: auto; contain-intrinsic-size: auto 90px; }
+.lib-row-error { margin: 0; padding: 0 18px 12px; overflow-wrap: anywhere; }
 
 .plugin-card {
   position: relative;
@@ -169,8 +195,6 @@
   background: var(--bg-1);
   box-shadow: var(--shadow-sm);
   overflow: hidden;
-  animation: m-rise var(--dur-base) var(--ease-out-expo) both;
-  animation-delay: calc(var(--i, 0) * 32ms);
   transition:
     box-shadow var(--dur-base) var(--ease-out-expo),
     transform var(--dur-base) var(--ease-spring),
@@ -342,10 +366,7 @@
   display: block;
   height: 12px;
   border-radius: var(--r-xs);
-  background: linear-gradient(100deg, var(--bg-3) 40%, var(--bg-4) 50%, var(--bg-3) 60%);
-  background-size: 200% 100%;
-  animation: m-shimmer 1.3s linear infinite;
-  animation-delay: calc(var(--i, 0) * 90ms);
+  background: var(--bg-3);
 }
 .plugin-skel i:first-child { width: 34px; height: 34px; border-radius: var(--r-sm); }
 
@@ -437,9 +458,7 @@
   display: grid;
   place-items: center;
   padding: 22px;
-  background: rgb(0 0 0 / 46%);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: rgb(0 0 0 / 62%);
   animation: m-fade var(--dur-base) ease both;
 }
 .plugin-modal {

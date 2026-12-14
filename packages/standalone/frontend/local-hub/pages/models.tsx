@@ -6,7 +6,7 @@ import { t } from '../../i18n.mjs'
 import { bytes, Confirm, EvidenceFacts, Field, Heading, JobProgress, JobQueue, LicenseFacts, Notice, ResourceState, StageFact, Time, VirtualList } from '../components'
 import { useHub, useHubResource } from '../state'
 import { acceptedJob, hubRequest } from '../api'
-import { capabilityState, realEvidence } from '../policy'
+import { capabilityUsable, realEvidence } from '../policy'
 import { FitReasons } from '../fit-reasons'
 import type { Job, LlmModel, StudioProps } from '../types'
 import type { CatalogDto, CatalogModel, DownloadDto, InstalledDto, LocationDto } from '../wire'
@@ -26,7 +26,7 @@ export default function Models(_props: StudioProps) {
     && (!kind || row.kind === kind) && (!tier || row.tiers.includes(tier)) && (!license || row.license.weights === license)
     && (!commercial || String(row.license.commercialOk) === commercial)), [all, query, kind, tier, license, commercial])
   const selected = all.find(row => row.id === selectedId) ?? rows[0]
-  const canDownload = capabilityState(hub.capability('local-hub/downloads')) === 'available'
+  const canDownload = capabilityUsable(hub.capability('local-hub/downloads'))
   useEffect(() => { if (active) { void downloads.reload(); void installed.reload() } }, [hub.revision, active])
   const submit = (path: string, body: unknown) => void hub.run(path, async signal => acceptedJob(await hubRequest<{ jobId: string }>(path, body, signal), signal), job => { hub.addJob(job); setIntent(undefined); setReview(false) })
   const picker = (label: string, value: string, change: (value: string) => void, options: string[]) => <Field label={label}><select value={value} onChange={event => change(event.target.value)}><option value="">{t('lh.models.all')}</option>{options.map(option => <option key={option} value={option}>{option}</option>)}</select></Field>

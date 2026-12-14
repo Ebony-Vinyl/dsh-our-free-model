@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { t, getLocale } from './i18n.mjs'
 import { managementTransport } from './management-transport'
+import { PageActivity, useDocumentActive } from './runtime/activity'
+import { Resource, useResource } from './runtime/resource'
+import { deduplicate } from './runtime/requests'
 
 /**
  * 请求管理接口。
@@ -10,41 +13,48 @@ import { managementTransport } from './management-transport'
  * 让用户丢掉已经写好的反馈正文，而重连 GitHub 本来只需要在页面里点一下。
  */
 export async function management<T>(path: string, body?: unknown, signal?: AbortSignal, options?: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; signOutOn401?: boolean; timeoutMs?: number; responseType?: 'json' | 'blob' | 'stream'; sessionOnly401?: boolean; headers?: { Accept?: string; 'Last-Event-ID'?: string } }): Promise<T> {
-  return managementTransport<T>(`/api/management${path}`, {
-    ...options, body, signal, locale: getLocale(), t,
+  const request = (requestSignal?: AbortSignal) => managementTransport<T>(`/api/management${path}`, {
+    ...options, body, signal: requestSignal, locale: getLocale(), t,
     onUnauthorized: () => window.dispatchEvent(new CustomEvent('ofm:unauthorized')),
   })
+  return body === undefined
+    ? deduplicate(`${getLocale()}:${path}:${JSON.stringify(options ?? {})}`, request, signal)
+    : request(signal)
 }
 
 export const failureMessage = (error: unknown) => error instanceof Error
   ? error.name === 'TimeoutError' ? t('manage.timeout') : error.message
   : t('manage.failed')
 
+const resources = new Map<string, { resource: Resource<unknown>; users: number; stop?: () => void }>()
+
+export function resetManagementResources() {
+  for (const entry of resources.values()) entry.resource.reset()
+  resources.clear()
+}
+
 export function useManagementResource<T>(path: string, active: boolean) {
-  const [data, setData] = useState<T>()
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
-  const controller = useRef<AbortController | undefined>(undefined)
-  const live = useRef(false)
-  const reload = useCallback(async () => {
-    if (!live.current) return
-    controller.current?.abort()
-    const next = new AbortController()
-    controller.current = next
-    setLoading(true)
-    try {
-      const value = await management<T>(path, undefined, next.signal)
-      if (!next.signal.aborted && live.current) { setData(value); setError('') }
-    } catch (reason) {
-      if (!next.signal.aborted && live.current) setError(failureMessage(reason))
-    } finally { if (!next.signal.aborted && live.current) setLoading(false) }
-  }, [path])
+  const pageActive = useContext(PageActivity)
+  const documentActive = useDocumentActive()
+  const enabled = active && pageActive && documentActive
+  let entry = resources.get(path)
+  if (!entry) {
+    entry = { resource: new Resource<unknown>({ request: signal => management(path, undefined, signal), interval: 30000 }), users: 0 }
+    resources.set(path, entry)
+  }
+  const shared = entry
+  const resource = shared.resource as Resource<T>
+  const state = useResource(resource, enabled)
   useEffect(() => {
-    live.current = active
-    if (active) void reload()
-    return () => { live.current = false; controller.current?.abort() }
-  }, [active, reload])
-  return { data, error, loading, reload }
+    if (!enabled) return
+    shared.users++
+    if (shared.users === 1) shared.stop = resource.start()
+    return () => { if (--shared.users === 0) shared.stop?.() }
+  }, [resource, enabled])
+  const reload = useCallback(async () => {
+    if (enabled) await resource.refresh().catch(() => {})
+  }, [resource, enabled])
+  return { data: state.data, error: state.error ? failureMessage(state.error) : '', loading: enabled && state.pending, reload }
 }
 
 export const c10Request = <T>(path: string, body?: unknown, signal?: AbortSignal, responseType?: 'blob') =>

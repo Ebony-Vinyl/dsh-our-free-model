@@ -248,6 +248,7 @@ export async function startDemo({ host = '127.0.0.1', lanEnabled = false } = {})
     const { startLanRelay } = await import('../src/forward.js')
     service = await startStandalone({
       dataDir, host, port: 0, refresh: false, lanEnabled, logger: { warn() {} },
+      nvidiaAccess: async () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() }),
       c10: {
         mode: 'demo', nvidiaTargets: fixture.targets, nvidiaFetch: globalThis.fetch,
         defaultLocalBaseUrls: {

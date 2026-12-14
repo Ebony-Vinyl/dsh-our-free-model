@@ -18,6 +18,7 @@ const MODELS = '/v1/models'
 const WAV = Buffer.from('524946462c00000057415645666d7420100000000100010044ac0000885801000200100064617461080000000000ff7f00800000', 'hex')
 const speech = { model: TTS, input: 'Hello, OFM.' }
 const context = () => ({ signal: new AbortController().signal })
+const allow = async () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
 
 function pcm16(rate, channels = 1, frames = 1600) {
   const bytes = Buffer.alloc(44 + frames * channels * 2)
@@ -85,7 +86,7 @@ async function fixture(t, respond) {
     [VISION]: { endpoint: origin + '/v1/chat/completions', probeEndpoint: origin + MODELS },
   }
   // Exercise the production egressFetch path with a local destination.
-  const service = createNvidiaMultimodal({ readAggregate: () => settings, targets })
+  const service = createNvidiaMultimodal({ readAggregate: () => settings, access: allow, targets })
   return { calls, settings, service }
 }
 
@@ -412,6 +413,19 @@ test('error bodies never escape, Retry-After is validated, and redirect or netwo
       && error.retryAfter === expected && Object.hasOwn(error, 'retryAfter') === (expected !== undefined))
     assert.equal(calls.length, index + 1)
   }
+})
+
+test('speech, transcription and probes fail before egress without GitHub Star authorization', async () => {
+  const settings = { enabled: true, providers: { nvidia_nim: { enabled: true, apiKey: KEY } } }
+  let calls = 0
+  const service = createNvidiaMultimodal({
+    readAggregate: () => settings,
+    access: async () => ({ available: true, mode: 'worker', authorized: false, starred: false, checkedAt: Date.now() }),
+    fetch: async () => { calls += 1; throw new Error('must not reach upstream') },
+  })
+  await assert.rejects(service.speech(speech, context()), error => error.code === 'star_required')
+  await assert.rejects(service.transcribe({ model: ASR, file: pcm16(16_000, 1, 1) }, context()), error => error.code === 'star_required')
+  assert.equal(calls, 0)
 })
 
 test('absolute inference cutoff covers headers and WAV body and closes upstream; client abort propagates', { timeout: 6000 }, async t => {

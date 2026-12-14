@@ -13,6 +13,8 @@ import { createNvidiaMultimodal } from '../../src/multimodal.js'
 import { createAudioHttp } from '../../src/audio-http.js'
 import { normalizeLocalBaseUrl } from '../../src/local-models.js'
 import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from '../../src/forward.js'
+import { createEmbeddingsForward } from './embeddings-forward.mjs'
+import { setNvidiaAccessReader } from '../../src/aggregate.js'
 import { isLoopbackHost } from '../../src/trust.js'
 import { setFreeLaneProxies, setFreeLaneMaxTries } from '../../src/egress.js'
 import { createManagement } from './management.mjs'
@@ -139,6 +141,7 @@ export async function startStandalone({
   // host, and the update flow has to be exercisable where CI actually runs.
   desktopPlatform = process.platform, desktopArch = process.arch,
   nativeCandidate, optionalWorkbenchOptions, c10, localHubOptions,
+  nvidiaAccess: nvidiaAccessOverride,
 } = {}) {
   if (!isLoopbackHost(host)) throw new TypeError('the standalone service binds a loopback address only')
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) throw new TypeError('dataDir must be an absolute path')
@@ -206,6 +209,7 @@ export async function startStandalone({
   let nativeModels
   let magpieModels
   let eac
+  let releaseNvidiaAccess
   let timer
   let refreshInFlight
   let closing
@@ -340,6 +344,8 @@ export async function startStandalone({
       ...process.env.OFM_TEST_UPSTREAM ? { openExternal: async () => false } : {},
       onSaved: () => { void runtime?.refreshSealedLane().catch(error => logger.warn?.(`EAC 清单刷新失败：${error.message}`)) },
     })
+    const nvidiaAccess = typeof nvidiaAccessOverride === 'function' ? nvidiaAccessOverride : () => eac.status()
+    releaseNvidiaAccess = setNvidiaAccessReader(nvidiaAccess)
     subscriptions = createSubscriptions({ dataDir, ...subscriptionOptions })
     const subscriptionRuntime = createSubscriptionRuntime({ subscriptions, stats: stores.stats, logger })
     // The model workspace: the same embedded engine the plugin's settings page
@@ -400,6 +406,7 @@ export async function startStandalone({
       sealedCredential: eac.credential,
       subscriptionRuntime: combinedSubscriptionRuntime,
       extensionRuntime: extensions,
+      nvidiaAccess,
       accountChannelRuntime: {
         catalog: () => channels?.publicModelRows() ?? [],
         refresh: () => channels?.refresh(),
@@ -473,6 +480,7 @@ export async function startStandalone({
     }
     const nvidia = createNvidiaMultimodal({
       readAggregate: () => settings.get().aggregate ?? {},
+      access: nvidiaAccess,
       ...(c10?.mode === 'demo' ? { fetch: c10.nvidiaFetch, targets: c10.nvidiaTargets } : {}),
     })
     const defaultLocalBaseUrls = c10?.mode === 'demo' ? Object.fromEntries(
@@ -485,6 +493,13 @@ export async function startStandalone({
     media = {
       mode: c10?.mode === 'demo' ? 'demo' : 'live', nvidia, defaultLocalBaseUrls,
       audio: createAudioHttp({ service: nvidia }),
+      // The main listener and the IPv4 target for IPv6 management share this service's access reader.
+      embeddings: createEmbeddingsForward({
+        aggregate: () => settings.get().aggregate ?? {},
+        catalog: () => runtime.publicModelRows(),
+        access: nvidiaAccess,
+        log: logger,
+      }),
       openAiModelRows: () => openAiMediaRows(runtime.publicModelRows(), runtime.state(), nvidia),
     }
     localHub = await createLocalHub({
@@ -492,7 +507,8 @@ export async function startStandalone({
       ports: {
         ...localHubOptions?.ports,
         gateway: localGateway,
-        providers: { ...localHubOptions?.ports?.providers, nvidiaAudio: createNvidiaAudioPort(nvidia) },
+        providers: { ...localHubOptions?.ports?.providers, nvidiaAudio: createNvidiaAudioPort(nvidia),
+          nvidiaAggregate: () => settings.get().aggregate ?? {}, nvidiaAccess },
         agents: localHubOptions?.ports?.agents ?? createManagedAgentPorts({ dataDir, workbench: () => management?.workbench, library: () => management?.library, nativeSelection: localHubOptions?.nativeAgentSelection }),
         agentOrigin: () => listener ? `http://${host === '::1' ? '[::1]' : host}:${listener.port}` : null,
       },
@@ -624,7 +640,7 @@ export async function startStandalone({
             await Promise.all([localHub.close(), managementClosing, closeRelay(), listener.close(), channels.close(), engineClosing, optionalWorkbench?.close(), extensionsClosing])
             await marketStatsClient?.close?.()
           } finally {
-            try { stores.dispose() } finally { await releaseLock() }
+            try { releaseNvidiaAccess?.(); stores.dispose() } finally { await releaseLock() }
           }
         })()
         return closing
@@ -640,6 +656,7 @@ export async function startStandalone({
     await nativeCandidateReady?.then(candidate => candidate.close()).catch(() => {})
     await nativeCandidateOptions?.then(options => options.close?.()).catch(() => {})
     eac?.dispose()
+    releaseNvidiaAccess?.()
     magpieModels?.close()
     await magpieEngine?.close()
     await optionalWorkbench?.close()

@@ -66,13 +66,13 @@ check('App navigates against the derived list', () => {
   assert.match(app, /pageIdsFor/)
   assert.match(app, /const target = next === 'local-models' \|\| next === 'multimodal-studio' \? 'local-hub' : next/)
   assert.match(app, /pageIds\.includes\(target\)/)
-  assert.match(app, /setPage\(target\)/)
+  assert.match(app, /navigate\(target\)/)
   assert.doesNotMatch(app, /navigationPages\.includes/)
 })
 
 check('App resolves a plugin page to the sandbox host', () => {
-  assert.match(app, /pluginPage = pluginPages\.find\(entry => entry\.id === page\)/)
-  assert.match(app, /<PluginPage page=\{pluginPage\} onNotice=\{setNotice\} \/>/)
+  assert.match(app, /pluginPages\.find\(entry => entry\.id === name\)/)
+  assert.match(app, /pages\['plugin-page'\]\.Component/)
 })
 
 check('the feedback entry is behind its switch and not in the core sidebar', () => {
@@ -81,7 +81,7 @@ check('the feedback entry is behind its switch and not in the core sidebar', () 
   assert.equal(block[1].includes("id: 'feedback'"), false, 'feedback must not be in the core sidebar')
   assert.match(shell, /export const FEEDBACK_ENABLED = true/)
   assert.match(shell, /FEEDBACK_ENABLED\s*\?\s*\[\{ id: 'feedback'/) // page stays behind the switch
-  assert.match(app, /page === 'feedback' && FEEDBACK_ENABLED/) // route cannot outlive the entry
+  assert.match(app, /name === 'feedback' && !FEEDBACK_ENABLED/) // route cannot outlive the entry
 })
 
 console.log(`\nok ${checks}/${checks} navigation invariants hold`)

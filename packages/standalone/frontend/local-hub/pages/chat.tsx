@@ -5,7 +5,7 @@ import { t } from '../../i18n.mjs'
 import { CapabilityBadge, Empty, Field, Heading, Notice, ResourceState, number } from '../components'
 import { hubFailure, hubStream } from '../api'
 import { readEventStream } from '../events'
-import { capabilityState, realEvidence } from '../policy'
+import { capabilityUsable } from '../policy'
 import { useHub, useHubResource } from '../state'
 import type { LlmModel, StudioProps } from '../types'
 
@@ -17,8 +17,8 @@ export default function Chat(_props: StudioProps) {
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [context, setContext] = useState<number | null>(null)
   const stream = useRef<AbortController | null>(null), input = useRef<HTMLInputElement>(null)
   const model = models.data?.models.find(row => row.id === modelId)
-  const available = capabilityState(hub.capability('llm.chat')) === 'available' && model?.installed && realEvidence(model.evidence)
-  const vision = available && model.vision === true && capabilityState(hub.capability('llm.vision')) === 'available'
+  const available = capabilityUsable(hub.capability('llm.chat')) && model?.installed
+  const vision = available && model.vision === true && capabilityUsable(hub.capability('llm.vision'))
   useEffect(() => () => { stream.current?.abort() }, [])
   const chooseModel = (id: string) => { stream.current?.abort(); stream.current = null; setBusy(false); setModelId(id); setMessages([]); setContext(null); setImage('') }
   const attach = async (file?: File) => {

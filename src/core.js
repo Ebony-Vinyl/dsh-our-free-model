@@ -44,7 +44,8 @@ function openAiMediaRows(rows, snapshot, nvidia) {
     seen.add(row.id);
     const entry = entries.get(row.id) ?? row;
     const vision = c10ComboVisionFor(entry, snapshot) ?? (entry.id === C10_CLOUD_VISION || entry.c10Local === true ? c10VisionFor(entry, snapshot.settings.aggregate) : (entry.visionEvidence ?? (entry.visionEvidence === void 0 ? entry.vision : null)) === true);
-    result.push({ ...row, x_ofm_capabilities: ["chat", ...vision === true ? ["vision"] : [], ...entry.c10Local === true ? ["local"] : []] });
+    const capabilities = entry.kind === "embedding" ? ["embedding"] : ["chat", ...vision === true ? ["vision"] : [], ...entry.c10Local === true ? ["local"] : []];
+    result.push({ ...row, x_ofm_capabilities: capabilities });
   }
   if (snapshot.settings.enabled === false) return result;
   const { speechModels, asrModels } = nvidia.describe();
@@ -301,6 +302,7 @@ function createModelRuntime({
   },
   onTopology = () => {
   },
+  nvidiaAccess = null,
   subscriptionRuntime,
   accountChannelRuntime,
   extensionRuntime = null
@@ -447,6 +449,7 @@ function createModelRuntime({
     accountChannelRuntime,
     sealedCredential,
     extensionRuntime,
+    nvidiaAccess,
     recordUsage: (record) => {
       if (disposed) return;
       recordUsage(stats, record);
@@ -532,9 +535,9 @@ function createModelRuntime({
     }
     if (disposed) return { catalog, sources };
     mergeCatalogs();
-    if (probe) await refreshAvailability(force);
+    const probed = probe ? await refreshAvailability(force) : void 0;
     emitTopology();
-    return { catalog, sources };
+    return probe ? { catalog, sources, probe: probed } : { catalog, sources };
   }
   async function refreshSealedRoster() {
     const credential = sealedCredential();
@@ -637,7 +640,7 @@ function createModelRuntime({
   }
   async function refreshAvailability(force = false, { model } = {}) {
     if (disposed) return {};
-    if (!force && probeBackoffUntil > Date.now()) return {};
+    if (!force && probeBackoffUntil > Date.now()) return { skipped: "quota", retryAt: probeBackoffUntil };
     const gate = laneGate();
     if (!gate.ok) return { skipped: gate.state, retryAt: gate.retryAt, message: gate.message };
     if (probeRound !== null && probeRoundGeneration === egressGeneration) return probeRound;
