@@ -6,7 +6,7 @@ import { providers } from 'ofm-provider-list'
 import { Badge, Button, Input } from './components/ui'
 import { t, numLocale, providerText } from './i18n.mjs'
 import { formatNumber, formatCompact } from './format.mjs'
-import { filterModels, testModelIdFor } from './models-data.mjs'
+import { filterModels, probeNotice, testModelIdFor } from './models-data.mjs'
 import { visibilityCopy } from './visibility-data.mjs'
 import type { Host, Model, ModelTestResult, ServiceSettings, Summary, VisibilityLane, VisibilityPolicy } from './types'
 import './models.css'
@@ -271,9 +271,11 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
           setError(t.format('mdl.testRefreshFailed', { detail }))
         }
       } else {
-        await host.refreshModels(kind === 'probe', controller.signal)
+        const outcome = await host.refreshModels(kind === 'probe', controller.signal)
         if (!isCurrent()) return
-        setMessage(kind === 'probe' ? t('mdl.probeDone') : t('mdl.refreshDone'))
+        // #1249: the probe probed ONE model (or none, when the breaker is
+        // open) -- name it and its verdict instead of claiming completion.
+        setMessage(kind === 'probe' ? probeNotice(t, outcome) : t('mdl.refreshDone'))
       }
     } catch (reason) {
       if (!isCurrent()) return

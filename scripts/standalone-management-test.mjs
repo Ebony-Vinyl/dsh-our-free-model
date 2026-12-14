@@ -329,7 +329,14 @@ try {
     assert.equal(calls, before)
     const models = (await (await request('/api/management/summary')).json()).catalog
     assert.deepEqual(models.map(row => row.id), [model, kilo])
-    assert.equal((await request('/api/management/models/refresh', { body: { probe: true } })).status, 200)
+    const probed = await request('/api/management/models/refresh', { body: { probe: true } })
+    assert.equal(probed.status, 200)
+    const probedJson = await probed.json()
+    // #1249: an explicit probe request carries its outcome; a plain refresh does not.
+    assert.ok('probe' in probedJson, 'probe:true response carries the probe outcome')
+    assert.equal(calls, before + 1)
+    const plain = await (await request('/api/management/models/refresh', { body: {} })).json()
+    assert.equal('probe' in plain, false, 'a plain refresh keeps the old response shape')
     assert.equal(calls, before + 1)
     assert.equal((await request('/api/management/models/refresh', { body: { probe: 'yes' } })).status, 400)
     const tested = await request('/api/management/models/test', { body: { model } })

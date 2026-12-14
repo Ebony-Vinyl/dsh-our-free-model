@@ -376,9 +376,21 @@ export function createModelRuntime({
     }
     if (disposed) return { catalog, sources }
     mergeCatalogs()
-    if (probe) await refreshAvailability(force)
+    // #1249: the probe outcome must travel back to the caller. Dropping it made
+    // the standalone UI report "probe finished" for a probe that never ran
+    // (breaker open) or that probed exactly one model.
+    // refreshAvailability returns either a per-model verdict map or a
+    // {skipped, retryAt/message} refusal (#1249). Normalize to one shape:
+    // {results} for a probed model, the refusal object verbatim otherwise.
+    let probeField
+    if (probe) {
+      const outcome = await refreshAvailability(force)
+      probeField = outcome !== null && typeof outcome === 'object' && 'skipped' in outcome
+        ? outcome
+        : { results: outcome ?? {} }
+    }
     emitTopology()
-    return { catalog, sources }
+    return { catalog, sources, ...(probeField === undefined ? {} : { probe: probeField }) }
   }
 
   async function refreshSealedRoster() {

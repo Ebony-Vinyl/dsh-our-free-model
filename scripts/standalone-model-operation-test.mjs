@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { t } from '../packages/standalone/frontend/i18n.mjs'
-import { testModelIdFor } from '../packages/standalone/frontend/models-data.mjs'
+import { probeNotice, testModelIdFor } from '../packages/standalone/frontend/models-data.mjs'
 import vm from 'node:vm'
 
 // 执行组件实际的异步操作函数，模拟 Host 返回和状态更新，不复制业务逻辑。
@@ -18,7 +18,7 @@ function operation(host, options = {}) {
   const pending = { current: undefined }
   const activeRef = { current: true }
   const context = {
-    host, pending, activeRef, AbortController, Error, t, testModelIdFor,
+    host, pending, activeRef, AbortController, Error, t, testModelIdFor, probeNotice,
     summary: options.summary ?? { eacAuth: { authorized: true, starred: true } },
     isNvidiaNim: options.isNvidiaNim ?? (() => false),
     needsNvidiaNimAuth: options.needsNvidiaNimAuth ?? (() => false),
@@ -70,6 +70,19 @@ export async function verifyModelOperation() {
   assert.deepEqual(modelIds, [model.id, 'account:' + model.id])
   assert.equal(succeeded.state.test.state, 'success')
   assert.equal(succeeded.state.error, '')
+
+  // #1249: a probe names the one model it probed and its verdict; a skipped
+  // (breaker-open) probe says so instead of claiming completion.
+  const probed = operation({ refreshModels: async () => ({ results: { 'big-pickle': { state: 'available', latencyMs: 2188 } } }) })
+  await probed.run('probe')
+  assert.match(probed.state.message, /big-pickle/, 'probe notice must name the probed model')
+  assert.doesNotMatch(probed.state.message, /探测已完成|probe finished/, 'no more blanket completion claim')
+  const skipped = operation({ refreshModels: async () => ({ skipped: 'quota', retryAt: Date.now() + 60_000 }) })
+  await skipped.run('probe')
+  assert.match(skipped.state.message, /限流|throttled/i, 'breaker-skipped probe must say it was skipped')
+  const none = operation({ refreshModels: async () => undefined })
+  await none.run('probe')
+  assert.match(none.state.message, /没有可探测|No model to probe/, 'empty outcome must not claim completion')
 
   const probeFailed = operation({ refreshModels: async () => { throw new Error('探测失败') } })
   await probeFailed.run('probe')

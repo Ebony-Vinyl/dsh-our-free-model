@@ -35,6 +35,16 @@ export interface Model {
   ttftMs?: number | null
 }
 export interface ModelTestResult { ok: boolean; text: string; latencyMs: number; ttftMs?: number; persisted?: boolean }
+/**
+ * One manual probe's verdict (#1249). `results` maps model id to verdict;
+ * `skipped` is set instead when the breaker/lane gate refused the probe.
+ */
+export interface ProbeOutcome {
+  results?: Record<string, { state?: string; latencyMs?: number; detail?: string }>
+  skipped?: string
+  retryAt?: number
+  message?: string
+}
 export interface ServiceSettings {
   enabled: boolean
   exposeRegionModels: boolean
@@ -262,7 +272,7 @@ export interface Host {
   logout(): Promise<void>
   error(error: Error): void
   testModel(model: string, signal: AbortSignal): Promise<ModelTestResult>
-  refreshModels(probe: boolean, signal: AbortSignal): Promise<void>
+  refreshModels(probe: boolean, signal: AbortSignal): Promise<ProbeOutcome | undefined>
   saveSettings(settings: Partial<ServiceSettings>): Promise<ServiceSettings>
   /** Lift the cooldown on every free-lane exit; returns how many were cleared. */
   clearLaneExits(): Promise<number>

@@ -535,9 +535,13 @@ function createModelRuntime({
     }
     if (disposed) return { catalog, sources };
     mergeCatalogs();
-    if (probe) await refreshAvailability(force);
+    let probeField;
+    if (probe) {
+      const outcome = await refreshAvailability(force);
+      probeField = outcome !== null && typeof outcome === "object" && "skipped" in outcome ? outcome : { results: outcome ?? {} };
+    }
     emitTopology();
-    return { catalog, sources };
+    return { catalog, sources, ...probeField === void 0 ? {} : { probe: probeField } };
   }
   async function refreshSealedRoster() {
     const credential = sealedCredential();
