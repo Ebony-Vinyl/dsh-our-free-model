@@ -42,8 +42,15 @@ if (args.length === 1 && args[0] === '--sources-only') {
       import fs from 'node:fs'
       import { startStandalone } from ${JSON.stringify(serviceUrl)}
       const original = globalThis.fetch
+      const embeddingModel = 'nvidia/nemotron-3.5-embed-1b'
+      let embeddingRequests = 0
       globalThis.fetch = (input, init) => {
         const url = new URL(input instanceof Request ? input.url : String(input))
+        if (url.href === 'https://embeddings.invalid/v1/embeddings') {
+          assert.equal(JSON.parse(init.body).model, embeddingModel)
+          embeddingRequests++
+          return Promise.resolve(Response.json({ data: [{ embedding: Array(2048).fill(0.25) }] }))
+        }
         return url.hostname === '127.0.0.1' || url.hostname === 'localhost'
           ? original(input, init) : Promise.resolve(Response.json({ data: [] }))
       }
@@ -74,12 +81,37 @@ if (args.length === 1 && args[0] === '--sources-only') {
         })
         assert.equal(native.status, 200)
         assert.ok((await native.json()).channels.length > 0)
+        const settingsFile = service.keyFile
         await service.close()
         service = undefined
         assert.ok(!fs.existsSync(dataDir + '/service.lock'))
-        service = await startStandalone(options)
+        const saved = JSON.parse(fs.readFileSync(settingsFile, 'utf8'))
+        const provider = { enabled: true, apiKey: 'package-fixture', baseUrl: 'https://embeddings.invalid/v1' }
+        saved.aggregate = { enabled: true, providers: { nvidia_nim: provider } }
+        fs.writeFileSync(settingsFile, JSON.stringify(saved))
+        const nvidiaAccess = () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
+        service = await startStandalone({ ...options, nvidiaAccess })
         assert.equal(JSON.parse(fs.readFileSync(service.keyFile, 'utf8')).forwardKey, key)
         console.log('ok 2 isolated service starts, serves every UI chunk and locked native channels, enforces auth and restarts with its key')
+        const embed = () => fetch(service.url + '/v1/embeddings', {
+          method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+          body: JSON.stringify({ model: 'nvidia_nim/' + embeddingModel, input: 'fixture' }),
+        })
+        // Exercise a transient file failure only in this isolated package, then retry without a restart.
+        const table = new URL('../../src/providers/nvidia-capabilities.json', ${JSON.stringify(serviceUrl)})
+        const hidden = new URL('nvidia-capabilities.hidden', table)
+        fs.renameSync(table, hidden)
+        try {
+          const missing = await embed()
+          assert.equal(missing.status, 400)
+          await missing.text()
+          assert.equal(embeddingRequests, 0)
+        } finally { fs.renameSync(hidden, table) }
+        const embedded = await embed()
+        assert.equal(embedded.status, 200)
+        assert.equal((await embedded.json()).data[0].embedding.length, 2048)
+        assert.equal(embeddingRequests, 1)
+        console.log('ok 3 isolated package recovers after a capability read failure and serves a verified embedding')
       } finally { await service?.close() }
     `], { cwd: os.tmpdir(), env, encoding: 'utf8', timeout: serviceTimeoutMs })
     process.stdout.write(result)
@@ -229,6 +261,7 @@ try {
     assert.ok(paths.every(file => !/(^|\/)(?:node_modules|\.git|\.aoci|settings\.json|channel-credentials\.json|service\.lock|\.env)(\/|$)/.test(file)))
     for (const unwanted of ['index.js', 'client.js', 'src/updater.js', 'src/reload.js', 'feed/manifest.json']) assert.ok(!paths.includes(unwanted))
     assert.ok(paths.includes('vendor/channel-pack/qoder-auth-wasm.wasm'))
+    assert.ok(paths.includes('src/providers/nvidia-capabilities.json'))
     assert.ok(paths.includes('runtime/LICENSE'))
     assert.ok(paths.includes('THIRD_PARTY_NOTICES.txt'))
   })
