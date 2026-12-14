@@ -10,7 +10,10 @@ const source = fs.readFileSync(new URL('../packages/standalone/frontend/models.t
 const start = source.indexOf('  const run = async')
 const end = source.indexOf('  const cancel =', start)
 assert.ok(start >= 0 && end > start, '模型操作函数必须可定位')
-const operationSource = stripTypeScriptTypes(source.slice(start, end))
+const namesStart = source.indexOf('const availabilityNames:')
+const namesEnd = source.indexOf('const sourceNames:', namesStart)
+assert.ok(namesStart >= 0 && namesEnd > namesStart)
+const operationSource = stripTypeScriptTypes(source.slice(namesStart, namesEnd) + source.slice(start, end))
 const model = { id: 'fixture/model', name: '测试模型' }
 const result = { ok: true, text: '成功回答', latencyMs: 10 }
 function operation(host, options = {}) {
@@ -18,8 +21,7 @@ function operation(host, options = {}) {
   const pending = { current: undefined }
   const activeRef = { current: true }
   const context = {
-    host, pending, activeRef, AbortController, Error, t, testModelIdFor, describeProbe,
-    probeStateName: state => t(`mdl.status.${state}`),
+    host, pending, activeRef, AbortController, Error, t: options.translate ?? t, testModelIdFor, describeProbe,
     summary: options.summary ?? { eacAuth: { authorized: true, starred: true } },
     isNvidiaNim: options.isNvidiaNim ?? (() => false),
     needsNvidiaNimAuth: options.needsNvidiaNimAuth ?? (() => false),
@@ -73,8 +75,8 @@ export async function verifyModelOperation() {
   assert.equal(succeeded.state.error, '')
 
   // #1249：一轮只探 1 个模型，提示必须点名模型与判定，或说明为什么没探。
-  const probed = async outcome => {
-    const run = operation({ refreshModels: async probe => { assert.equal(probe, true); return outcome } })
+  const probed = async (outcome, translate = t) => {
+    const run = operation({ refreshModels: async probe => { assert.equal(probe, true); return outcome } }, { translate })
     await run.run('probe')
     assert.equal(run.state.error, '')
     return run.state.message
@@ -84,7 +86,25 @@ export async function verifyModelOperation() {
   assert.equal(await probed({}), '没有可探测的模型，本次未发送探测请求')
   assert.match(await probed({ skipped: 'quota', retryAt: Date.now() + 60_000 }), /^免费车道额度保护中，本次未探测/)
   assert.equal(await probed({ skipped: 'locked', message: '客户端已锁定' }), '本次未探测：客户端已锁定')
-  assert.equal(await probed(undefined), '可用性探测已完成', '旧后端不回 probe 时保留笼统提示')
+  assert.equal(await probed(undefined), '未返回探测结果')
+  assert.equal(await probed(null), '未返回探测结果')
+  assert.equal(await probed({ skipped: 'locked', message: '  ' }), '本次未探测：免费车道已锁定')
+  assert.equal(await probed({ demo: { state: 'unavailable' } }), '本次探测 demo：不可用')
+  assert.equal(await probed({ demo: { state: 'region-blocked' } }), '本次探测 demo：地区受限')
+  const unknown = { demo: { state: 'unknown', latencyMs: 15500, detail: 'upstream closed' } }
+  assert.equal(await probed(unknown), '本次探测 demo：结果未确认（15.5 秒） — upstream closed')
+  assert.equal(await probed({ demo: { state: 'unknown' } }), '本次探测 demo：结果未确认')
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  try {
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => 'en' } })
+    const { t: en } = await import('../packages/standalone/frontend/i18n.mjs?probe-en')
+    assert.equal(await probed(undefined, en), 'No probe result was returned')
+    assert.equal(await probed({ skipped: 'locked' }, en), 'Nothing was probed: the free lane is locked')
+    assert.equal(await probed(unknown, en), 'Probed demo: unconfirmed (15.5 s) — upstream closed')
+  } finally {
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage)
+    else delete globalThis.localStorage
+  }
   const refreshedOnly = operation({ refreshModels: async probe => { assert.equal(probe, false) } })
   await refreshedOnly.run('refresh')
   assert.equal(refreshedOnly.state.message, '模型清单已更新')
@@ -112,3 +132,5 @@ export async function verifyModelOperation() {
   await running
   assert.equal(cancelled.state.error, '', '离开页面后的错误不得更新状态')
 }
+
+if (import.meta.main) await verifyModelOperation()

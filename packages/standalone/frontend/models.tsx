@@ -15,7 +15,8 @@ const availabilityNames: Record<string, string> = {
   available: t('mdl.status.available'), listed: t('mdl.status.listed'), unknown: t('mdl.status.unknown'),
   unavailable: t('mdl.status.unavailable'), throttled: t('mdl.status.throttled'), 'region-blocked': t('mdl.status.region-blocked'),
 }
-const probeStateName = (state: string) => availabilityNames[state] ?? t('mdl.status.unknownState')
+// An inconclusive manual probe still made a request. The roster's “not probed” label is misleading here.
+const probeStateName = (state: string) => state === 'unknown' ? t('mdl.probeUnconfirmed') : availabilityNames[state] ?? t('mdl.status.unknownState')
 const sourceNames: Record<string, string> = { anonymous: t('mdl.channel.anonymous'), kilo: t('mdl.channel.kilo'), eac: t('mdl.channel.eac') }
 const channelName = (id: string) => {
   if (sourceNames[id]) return sourceNames[id]

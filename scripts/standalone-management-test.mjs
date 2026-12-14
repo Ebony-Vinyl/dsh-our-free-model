@@ -337,7 +337,8 @@ try {
     // #1249：响应点名本轮探测的模型与判定，前端据此提示，而不是笼统地报「已完成」。
     const { probe } = await probed.json()
     assert.deepEqual(Object.keys(probe), [model])
-    assert.equal(typeof probe[model].state, 'string')
+    assert.equal(probe[model].state, 'available')
+    assert.ok(Number.isFinite(probe[model].latencyMs))
     assert.equal((await request('/api/management/models/refresh', { body: { probe: 'yes' } })).status, 400)
     const tested = await request('/api/management/models/test', { body: { model } })
     assert.equal(tested.status, 200)
@@ -359,6 +360,37 @@ try {
     assert.equal(stats.turns, 1)
     assert.equal(stats.grand.input, 11)
     assert.equal(stats.grand.output, 7)
+  })
+  await check('并发普通刷新复用探测时，只有显式探测的响应携带判定', async () => {
+    const before = calls
+    const runtime = service.runtime
+    const refresh = runtime.refreshCatalog
+    // 两个 HTTP 请求都到达后，先启动真实探测，再让普通刷新复用它。
+    const plainArrived = Promise.withResolvers()
+    const probeStarted = Promise.withResolvers()
+    runtime.refreshCatalog = async function (options) {
+      if (options.probe) {
+        await plainArrived.promise
+        const result = refresh.call(this, options)
+        probeStarted.resolve()
+        return result
+      }
+      plainArrived.resolve()
+      await probeStarted.promise
+      return refresh.call(this, options)
+    }
+    try {
+      const [probed, plain] = await Promise.all([true, false].map(async probe => {
+        const response = await request('/api/management/models/refresh', { body: { probe } })
+        assert.equal(response.status, 200)
+        return response.json()
+      }))
+      assert.equal(calls, before + 1)
+      assert.equal(probed.probe[model].state, 'available')
+      assert.equal(Object.hasOwn(plain, 'probe'), false)
+    } finally {
+      runtime.refreshCatalog = refresh
+    }
   })
   await check('刷新逐来源报告失败与保留的行数，恢复后不残留失败状态', async () => {
     const before = calls
