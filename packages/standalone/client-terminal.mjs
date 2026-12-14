@@ -6,6 +6,7 @@ import os from 'node:os'
 import { execFile, spawn as spawnProcess } from 'node:child_process'
 import { promisify } from 'node:util'
 import { restrictPermissions } from '../../src/open-external.js'
+import { cleanPowerShellEnv } from '../../src/plugin-platform/windows-powershell.mjs'
 
 const runFile = promisify(execFile)
 const encode = value => Buffer.from(value, 'utf16le').toString('base64')
@@ -505,7 +506,7 @@ export async function launchClientTerminal(plan, {
     let launch
     if (platform === 'win32') {
       const powershell = path.win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-      const psEnv = Object.fromEntries(Object.entries(env).filter(([key, value]) => key.toLowerCase() !== 'psmodulepath' && value !== undefined))
+      const psEnv = cleanPowerShellEnv(env)
       const acl = `
 $ErrorActionPreference = 'Stop'
 $ofmAcl = New-Object Security.AccessControl.DirectorySecurity

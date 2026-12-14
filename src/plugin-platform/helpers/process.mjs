@@ -6,7 +6,8 @@ import { promisify, inspect } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { randomUUID, randomBytes } from 'node:crypto'
 import { assertContract } from '../../../packages/plugin-sdk/src/index.mjs'
-import { powershell, windowsSystem, processOptions, cleanPowerShellEnv, boundary, writeAtomic } from './filesystem.mjs'
+import { cleanPowerShellEnv } from '../windows-powershell.mjs'
+import { powershell, windowsSystem, processOptions, boundary, writeAtomic } from './filesystem.mjs'
 import { fail, HelperError, safeError, waitFor, timeout, throwIfAborted, requireDecision } from './errors.mjs'
 
 const execute = promisify(execFile)
@@ -312,7 +313,7 @@ async function launchByteProcess({ entry, directory, home, executable, args, env
   const check = async () => { throwIfAborted(signal); await validate(); if (stopPromise) fail('HELPER_PROCESS_EXITED') }
   try {
     await check()
-    child = spawn(command, parameters, { cwd: directory, env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] })
+    child = spawn(command, parameters, { cwd: directory, env: process.platform === 'win32' ? cleanPowerShellEnv(env) : env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] })
     // Consumers own the bounded parsing of these private streams. Pause by
     // default so unread stderr cannot grow an unbounded in-memory queue.
     child.stdin.on('error', abort)

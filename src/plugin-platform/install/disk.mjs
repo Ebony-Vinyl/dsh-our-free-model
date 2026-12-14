@@ -6,21 +6,11 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fail } from './errors.mjs'
 import { relativeFile } from './paths.mjs'
+import { cleanPowerShellEnv } from '../windows-powershell.mjs'
 
 const execute = promisify(execFile)
 export const windowsSystem = name => path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', name)
 export const powershell = () => windowsSystem('WindowsPowerShell/v1.0/powershell.exe')
-// Strip inherited PSModulePath (case-insensitively on Windows) so a parent
-// MSIX PowerShell 7 process cannot shadow Windows PowerShell 5.1 modules with
-// Core-only manifests (#1247).
-export function cleanPowerShellEnv(extra = {}, base = process.env) {
-  const env = {}
-  for (const [key, value] of Object.entries(base)) {
-    if (key.toLowerCase() === 'psmodulepath' || value === undefined) continue
-    env[key] = value
-  }
-  return { ...env, ...extra }
-}
 // See auth/security.mjs: a loaded Windows host can spend more than 10s starting
 // PowerShell for ACL verification; do not turn that into INSTALL_STORAGE_FAILED.
 export const processOptions = { timeout: 30_000, windowsHide: true, maxBuffer: 64 * 1024 }
@@ -45,7 +35,7 @@ export async function protectDirectory(input) {
     // Read the ACL via .NET directly and strip inherited PSModulePath so a
     // parent PowerShell 7 environment cannot break Windows PowerShell 5.1 (#1247).
     const script = `$ErrorActionPreference='Stop';$a=[System.IO.Directory]::GetAccessControl($env:OFM_INSTALL_ACL_PATH);$r=@($a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString()} });[pscustomobject]@{owner=$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value;rules=$r}|ConvertTo-Json -Depth 5 -Compress`
-    const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { ...processOptions, env: cleanPowerShellEnv({ OFM_INSTALL_ACL_PATH: directory }) })
+    const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { ...processOptions, env: { ...cleanPowerShellEnv(), OFM_INSTALL_ACL_PATH: directory } })
     const acl = JSON.parse(stdout.replace(/^\uFEFF/, '').trim())
     if (acl.owner !== owner || !acl.rules.some(rule => rule.sid === owner) || acl.rules.some(rule => rule.type !== 'Allow' || ![owner, 'S-1-5-18'].includes(rule.sid))) fail('INSTALL_STORAGE_UNSAFE')
   } else if ((stat.mode & 0o077) || stat.uid !== process.getuid()) fail('INSTALL_STORAGE_UNSAFE')
