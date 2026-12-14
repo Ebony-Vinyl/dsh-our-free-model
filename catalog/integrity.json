@@ -189,8 +189,8 @@
     },
     {
       "path": "src/core.js",
-      "size": 41727,
-      "sha256": "9f6614f10968b7403aefd5186b852135abd2cabc402dddb332e9b2ea6f3bb669"
+      "size": 41840,
+      "sha256": "80d8ba438b8569c3af7d0ff60fe7cdd2714c341638ae8f99dc500e59b3acf260"
     },
     {
       "path": "src/disclaimer.js",
