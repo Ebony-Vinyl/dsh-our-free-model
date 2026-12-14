@@ -642,6 +642,22 @@ test('decompressed JSON and SSE/UTF-8/frame/JSON budgets fail explicitly', async
   await assert.rejects(client.requestJson(plan(target.origin), context([target.origin], { maxJsonBytes: 50 })), code('JSON_TOO_LARGE'))
 })
 
+test('a front-end header block above the parser default is read, and a ceiling still stops it', async t => {
+  // Google front-ends ship 20–30 KiB of Content-Security-Policy on one page.
+  // Node's HTTP/1.1 parser default is 16 KiB, so the request died in the parser
+  // before a single body byte arrived and only a generic network failure surfaced (#1264).
+  const policy = "script-src 'self' ".repeat(1400)
+  const oversized = "script-src 'self' ".repeat(18000)
+  const target = await server(t, (req, res) => {
+    res.setHeader('content-security-policy', req.url === '/oversized' ? oversized : policy)
+    res.end('{"ok":true}')
+  })
+  const client = transport(t, [target.origin])
+  assert.deepEqual(await client.requestJson(plan(target.origin), context([target.origin])), { ok: true })
+  const refused = transport(t, [target.origin], { maxAttempts: 1 })
+  await assert.rejects(refused.requestJson(plan(`${target.origin}/oversized`), context([target.origin])), code('NETWORK_FAILED'))
+})
+
 test('environment HTTP CONNECT, NO_PROXY and explicit account proxy priority use actual proxy sockets', async t => {
   const proxy = await connectProxy(t)
   const target = await server(t, (_req, res) => res.end('{"ok":true}'))

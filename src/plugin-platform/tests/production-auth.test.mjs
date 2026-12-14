@@ -18,6 +18,20 @@ test('manual bootstrap redirects expose only private cookies and location withou
   await assert.rejects(ports.bootstrapText({ endpointId: 'login' }), { code: 'NATIVE_AUTH_PROFILE_INVALID' })
 })
 
+test('manual bootstrap reads a front-end header block larger than the HTTP parser default', async t => {
+  // gemini.google.com answers with 20–30 KiB of Content-Security-Policy. The 16 KiB
+  // parser default aborted the import before the cookie could be validated (#1264).
+  const policy = "script-src 'self' ".repeat(1400)
+  const server = http.createServer((_req, res) => { res.setHeader('content-security-policy', policy); res.end('<html>ok</html>') })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve) }))
+  const origin = `http://127.0.0.1:${server.address().port}`
+  const ports = createProductionAuthPorts({ packageId: 'bootstrap-header', manifest: { permissions: { network: [origin] }, contributes: { providers: [{ id: 'bootstrap-header' }] } }, host: () => ({ requestProfiles: { page: { origin, path: '/app', method: 'GET' } } }), environment: {} })
+  t.after(() => ports.close())
+  const value = await ports.bootstrapText({ endpointId: 'page' })
+  assert.equal(value.status, 200); assert.equal(value.text, '<html>ok</html>')
+})
+
 test('POST callbacks accept only declared JSON or form bodies with trusted origin and single-use correlation', async t => {
   const origin = 'https://studio.example', state = 's'.repeat(32)
   for (const bodyEncoding of ['json', 'form']) {

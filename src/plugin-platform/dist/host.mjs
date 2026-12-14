@@ -49,7 +49,7 @@ import {
   validateNetwork,
   verifyArtifact,
   waitFor
-} from "./chunk-DVOGKEEZ.mjs";
+} from "./chunk-2W3KKHCY.mjs";
 import {
   bounded,
   canonical,
@@ -4724,7 +4724,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-DTYZ5Q7K.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-7VFZQSK2.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,

@@ -193,6 +193,7 @@ function waitFor(promise, signal) {
 
 // src/plugin-platform/transport/network.mjs
 var schemes = /* @__PURE__ */ new Set(["http:", "https:", "socks5:", "socks5h:"]);
+var MAX_RESPONSE_HEADER_BYTES = 256 * 1024;
 function noProxyMatches(target, input = "") {
   const host = target.hostname.replace(/^\[|\]$/g, "").toLowerCase(), port = target.port || (target.protocol === "https:" ? "443" : "80");
   return String(input).split(",").map((row) => row.trim().toLowerCase()).filter(Boolean).some((row) => {
@@ -338,7 +339,7 @@ async function openResponse(target, { method, headers, body, network, environmen
       agent = new http.Agent({ keepAlive: false });
       agent.createConnection = () => socket;
       incoming = await new Promise((resolve, reject) => {
-        outgoing = http.request({ method, path: `${target.pathname}${target.search}`, headers: { ...headers, host: target.host, "accept-encoding": headers["accept-encoding"] ?? "identity" }, agent });
+        outgoing = http.request({ method, path: `${target.pathname}${target.search}`, maxHeaderSize: MAX_RESPONSE_HEADER_BYTES, headers: { ...headers, host: target.host, "accept-encoding": headers["accept-encoding"] ?? "identity" }, agent });
         outgoing.once("response", resolve);
         outgoing.once("error", reject);
         if (signal.aborted) {
