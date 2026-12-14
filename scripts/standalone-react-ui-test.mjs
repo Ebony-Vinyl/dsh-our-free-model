@@ -16,7 +16,7 @@ const server = http.createServer((req, res) => { void management.handleRequest(r
 server.listen(0, '127.0.0.1'); await once(server, 'listening')
 const baseUrl = `http://127.0.0.1:${server.address().port}`
 management.setPort(server.address().port)
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ headless: true, executablePath: process.env.OFM_BROWSER_PATH })
 const settings = {
   enabled: true, exposeRegionModels: true, streamRecovery: true, standaloneProbe: false,
   defaultMaxTokens: 32768, probeIntervalMinutes: 15,
@@ -137,6 +137,18 @@ try {
   assert.deepEqual(settings.visibilityPolicy, { mode: 'blocklist', hiddenLanes: [], visibleIds: [] })
   await nav('用量统计'); await page.getByTestId('usage-ready').waitFor()
   await nav('服务设置'); await page.getByTestId('settings-ready').waitFor()
+  const imageDir = process.env.OFM_UI_SCREENSHOT_DIR
+  if (imageDir) fs.mkdirSync(imageDir, { recursive: true })
+  const exits = page.locator('.settings-field').filter({ has: page.locator('#setting-laneExits') })
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    if (imageDir) await exits.screenshot({ path: path.join(imageDir, `react-exits-${width}.png`) })
+    const [label, input, hint] = await exits.locator('label, textarea, .settings-hint').evaluateAll(
+      nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))
+    assert.ok(label.bottom <= input.top && input.bottom <= hint.top, `${width}px 出口标签、地址框和提示应依次纵向排列`)
+    assert.ok(label.width >= input.width - 1 && hint.width >= input.width - 1, `${width}px 出口标签和提示应各占整行`)
+  }
+  await page.setViewportSize({ width: 1280, height: 900 })
   assert.ok(await page.locator('.settings-timing').count() >= 4, '设置页必须标注真实生效时机')
   await page.locator('#setting-defaultMaxTokens').fill('8192')
   await page.getByRole('button', { name: '保存设置', exact: true }).click()
@@ -207,8 +219,6 @@ try {
   assert.equal(await page.getByRole('tab', { name: '请求日志', exact: true }).getAttribute('aria-selected'), 'true', '刷新不得重置渠道子页')
   await nav('EAC 协付渠道'); await page.getByRole('heading', { name: 'EAC 协付渠道', exact: true }).waitFor()
   await nav('API 接入')
-  const imageDir = process.env.OFM_UI_SCREENSHOT_DIR
-  if (imageDir) fs.mkdirSync(imageDir, { recursive: true })
   for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['mobile', { width: 390, height: 844 }], ['narrow', { width: 320, height: 740 }]]) {
     await page.setViewportSize(viewport)
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} 不应溢出视口`)

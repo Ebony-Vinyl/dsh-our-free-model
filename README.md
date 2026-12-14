@@ -104,7 +104,7 @@ dsh-our-free-model 是 DeepSeek Harness（dsh）的一个模型 provider 插件�
 | 你想做的事 | OFM 怎么做 |
 | :--- | :--- |
 | 不填 Key 直接对话 | 免费车道直连 OpenCode 免密网关，Kilo 免费池走 Kilo 公共网关，两处都不需要账号 |
-| 用已有账号的额度 | 十个账号渠道开箱即用：LobsterAI、Qoder、Qoder 中国版、TRAE、Cline、Loomy、Raccoon、MiniMax Code、ZCode、Gemini |
+| 用已有账号的额度 | 十个账号渠道开箱即用：LobsterAI、Qoder、Qoder 中国版、TRAE、Cline、Loomy、Raccoon、MiniMax Code、ZCode、Gemini；MiniMax 同账号的并发续期会复用新凭据，避免旧结果覆盖 |
 | 用自己买的 Key | 聚合渠道内置 77 家提供商，写入 Key 后以 `provider/model` 进入同一份清单，例如 `minimax-cn/MiniMax-M4` |
 | 控制思考花多少 | 有档位菜单的模型按原值下发 `reasoning_effort`，其余模型走预算阶梯，下发真实 token 上限 |
 | 让本机其它工具复用 | 本地网关提供 Chat Completions、Responses 与 Anthropic Messages 三种线协议 |
@@ -126,6 +126,21 @@ dsh plugin --profile web add /绝对路径/dsh-our-free-model
 ```
 
 装完重启应用一次，`--profile` 填你实际使用的 profile 名称。桌面端（Electron）的 profile 只允许桌面应用自己管理，这种情况请在桌面端的插件管理器里安装。
+
+### 通过 DSH 插件市场安装
+
+在 DSH 的 **Discover（发现）→ 设置 → 插件索引** 中添加以下任一地址。
+
+- Git 源 `git+https://github.com/Ebony-Vinyl/dsh-our-free-model.git?path=market%2Findex.json`
+- JSON 源 `https://cdn.jsdelivr.net/gh/Ebony-Vinyl/dsh-our-free-model@main/market/index.json`
+
+保存后刷新 Discover，搜索 **Our Free Model**，确认包名为 `@ebony-vinyl/dsh-our-free-model`，再点击安装。DSH 默认选择与当前宿主兼容的最高正式版。
+
+也可以用以下命令直接安装 3.1.0。
+
+```sh
+dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.0
+```
 
 ### 从 npm 装
 
@@ -162,6 +177,8 @@ npm run start:standalone
 ```
 
 默认数据目录 `~/.our-free-model`，端口 18900，拥有自己的 API Key，不读取插件数据。启动后打开终端打印的一次性管理链接即可使用，详见[独立服务说明](packages/standalone/README.md)。
+
+配置好 NVIDIA NIM 后，可在独立端通过 `POST /v1/embeddings` 调用已核验的向量模型。跨设备使用时需开启局域网中继，并使用独立的 LAN Key。
 
 Windows x64 桌面端通过「检查更新」获取正式安装包。下载过程中有持续进度时不再受 30 秒总时限影响；检查失败请先重试，详见[公告与升级](docs/features.md#公告与升级)。
 

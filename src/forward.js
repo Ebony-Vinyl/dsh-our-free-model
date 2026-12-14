@@ -38,7 +38,7 @@ import { baseModelId, FINGERPRINT_TOOLS } from './upstream.js'
 import { flattenResponsesTools, restoreResponsesToolName } from './messages.js'
 import { anthropicFrames, anthropicMessage, countTokens, foldAnthropicOutcome, fromAnthropicRequest } from './anthropic.js'
 import { toMessagesResponse, tryOptimizations } from './local-optimize.js'
-import { carryFailure, classifyFailure, forwardFailure } from './http.js'
+import { carryFailure, classifyFailure, forwardFailure, STAR_REQUIRED_MESSAGE } from './http.js'
 import { writeSpeech } from './audio-http.js'
 import { geminiEndpoint, geminiError, geminiRoute } from './gemini.js'
 import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
@@ -171,6 +171,7 @@ const c10Errors = {
   invalid_api_key: [401, 'Missing or invalid API key.'],
   management_unauthenticated: [401, 'Sign in to the management page.'],
   management_forbidden: [403, 'A same-origin privileged management session is required.'],
+  star_required: [403, STAR_REQUIRED_MESSAGE],
   forward_disabled: [503, 'Inference is switched off.'],
   capability_disabled: [503, 'This capability is switched off.'],
   model_not_found: [404, 'The selected model is unavailable for this capability.'],
@@ -208,7 +209,8 @@ export function c10Fault(code, param) {
 }
 
 export function c10Failure(error, management = false) {
-  const code = Object.hasOwn(c10Errors, error?.code) ? error.code : 'internal_error'
+  const reason = error?.code === 'STAR_REQUIRED' ? 'star_required' : error?.code
+  const code = Object.hasOwn(c10Errors, reason) ? reason : 'internal_error'
   const [status, message] = c10Errors[code]
   const param = c10Params.has(error?.param) ? error.param : null
   const retryAfter = error?.retryAfter
@@ -223,6 +225,7 @@ export function c10Failure(error, management = false) {
 
 export function c10UpstreamFault(outcome) {
   const failure = forwardFailure(outcome)
+  if (failure.error.code === 'star_required') return c10Fault('star_required')
   const byStatus = { 401: 'upstream_invalid_api_key', 403: 'upstream_access_denied', 429: 'upstream_rate_limited', 504: 'upstream_timeout' }
   const code = byStatus[failure.status] ?? (failure.error.code === 'TRANSPORT' ? 'upstream_unavailable' : 'upstream_invalid_response')
   return Object.assign(c10Fault(code), {
@@ -659,6 +662,7 @@ export function rankLanAddresses(interfaces) {
 /** The routes the LAN relay carries — the local listener's surface and nothing else. */
 const RELAY_PATHS = new Set([
   '/v1/models', '/models',
+  '/v1/embeddings', '/embeddings',
   '/v1/chat/completions', '/chat/completions',
   '/v1/responses', '/responses',
   '/v1/messages', '/messages',

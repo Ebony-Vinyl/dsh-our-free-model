@@ -1036,6 +1036,17 @@ function injectResponses(payload, segment) {
   return result(payload, true, "injected");
 }
 
+// src/response-body.js
+function discardResponseBody(response) {
+  try {
+    const body = response?.body;
+    if (!body || body.locked || response.bodyUsed) return;
+    void Promise.resolve(body.cancel()).catch(() => {
+    });
+  } catch {
+  }
+}
+
 // src/token-saver/headroom.js
 var DEFAULT_TIMEOUT_MS = 3e3;
 var MIN_SHRINK_RATIO = 0.05;
@@ -1116,6 +1127,7 @@ async function callCompress(url, messages, model, timeoutMs, compressUserMessage
     return null;
   }
   if (!response.ok) {
+    discardResponseBody(response);
     setDiagnostic(diagnostics, `proxy returned HTTP ${response.status}`);
     return null;
   }

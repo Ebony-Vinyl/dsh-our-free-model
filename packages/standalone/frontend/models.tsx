@@ -6,7 +6,7 @@ import { providers } from 'ofm-provider-list'
 import { Badge, Button, Input } from './components/ui'
 import { t, numLocale, providerText } from './i18n.mjs'
 import { formatNumber, formatCompact } from './format.mjs'
-import { filterModels, testModelIdFor } from './models-data.mjs'
+import { describeProbe, filterModels, testModelIdFor } from './models-data.mjs'
 import { visibilityCopy } from './visibility-data.mjs'
 import type { Host, Model, ModelTestResult, ServiceSettings, Summary, VisibilityLane, VisibilityPolicy } from './types'
 import { githubRepoUrl, needsNvidiaNimAuth, NVIDIA_STATUS_MAX_AGE_MS } from './nvidia'
@@ -16,6 +16,8 @@ const availabilityNames: Record<string, string> = {
   available: t('mdl.status.available'), listed: t('mdl.status.listed'), unknown: t('mdl.status.unknown'),
   unavailable: t('mdl.status.unavailable'), throttled: t('mdl.status.throttled'), 'region-blocked': t('mdl.status.region-blocked'),
 }
+// An inconclusive manual probe still made a request. The roster's “not probed” label is misleading here.
+const probeStateName = (state: string) => state === 'unknown' ? t('mdl.probeUnconfirmed') : availabilityNames[state] ?? t('mdl.status.unknownState')
 const sourceNames: Record<string, string> = { anonymous: t('mdl.channel.anonymous'), kilo: t('mdl.channel.kilo'), eac: t('mdl.channel.eac') }
 const channelName = (id: string) => {
   if (sourceNames[id]) return sourceNames[id]
@@ -280,9 +282,9 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
           setError(t.format('mdl.testRefreshFailed', { detail }))
         }
       } else {
-        await host.refreshModels(kind === 'probe', controller.signal)
+        const outcome = await host.refreshModels(kind === 'probe', controller.signal)
         if (!isCurrent()) return
-        setMessage(kind === 'probe' ? t('mdl.probeDone') : t('mdl.refreshDone'))
+        setMessage(kind === 'probe' ? describeProbe(outcome, t, probeStateName) : t('mdl.refreshDone'))
       }
     } catch (reason) {
       if (!isCurrent()) return

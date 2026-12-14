@@ -11,15 +11,17 @@ function verifiedEmbeddings() {
   if (capabilityIndex) return capabilityIndex
   try {
     const rows = JSON.parse(fs.readFileSync(CAPABILITIES, 'utf8'))
-    capabilityIndex = new Map(rows.filter(row => row?.kind === 'embedding').map(row => [row.id, {
+    const index = new Map(rows.filter(row => row?.kind === 'embedding').map(row => [row.id, {
       kind: row.kind,
       verified: row.verified === true,
       dimensions: Number.isSafeInteger(row.dimensions) && row.dimensions > 0 ? row.dimensions : null,
     }]))
+    if (index.size > 0) capabilityIndex = index
+    return index
   } catch {
-    capabilityIndex = new Map()
+    // Reject this request, but retry the file on the next one after a transient read/parse failure.
+    return new Map()
   }
-  return capabilityIndex
 }
 
 /** The forward port already owns the key check; this only resolves the model

@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import { withQueueAccountRotation } from './queue-rotation.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { checkQueuedResponse } from './model-queue.js'
 /**
  * TRAE（字节跳动 TRAE IDE）LLM 适配器。
@@ -41,6 +43,7 @@ import {
   type TraeRemoteModel,
 } from './trae.js'
 import { TRAE, type TraeFallbackModel, type TraeProduct } from './trae-product.js'
+import { TraeBillingClient, usageWithCacheRead } from './trae-billing.js'
 import { classifyTraeError, recordsTraeRateLimit, shouldRotateTraeAccount, traeEmbeddedClientStatus, type TraeErrorKind } from './trae-errors.js'
 import { projectRequestImage, type ImageRequestTarget } from './image-budget.js'
 import { normalizeHarnessMessages } from './message-shape.js'
@@ -645,6 +648,25 @@ function traeCacheReadTokens(usage: Record<string, unknown>): number {
 }
 
 /**
+ * 一次流里 `token_usage` 帧给出的原始事实（**未做缓存修正**）。
+ *
+ * 只在完整输出内容后结算一次，重复的用量帧使用最后一份。
+ */
+interface TraeUsageFact {
+  inputTokens: number
+  outputTokens: number
+  reasoningTokens?: number
+}
+
+interface TraeBillingContext {
+  base: string
+  accessToken: string
+  uid: string
+  sessionId: string
+  singleTurn: boolean
+}
+
+/**
  * `raw` 是否为**完整的 JSON 对象**文本。
  *
  * 仅供 EOF 尾帧校验：EOF 补出的空行会让最后一条没有真实分隔符的事件进入
@@ -716,6 +738,8 @@ export class TraeAdapter extends LlmAdapter {
    * {@link TraeAdapter.machineIdGeneration}）。
    */
   private sendCount = 0
+  private readonly billing: TraeBillingClient
+  private readonly activeBillingSessions = new Set<string>()
 
   constructor(private readonly options: TraeAdapterOptions) {
     super()
@@ -724,6 +748,12 @@ export class TraeAdapter extends LlmAdapter {
     this.fallbackIndex = new Map(
       (this.product.fallbackModels ?? []).map((model) => [model.id, model]),
     )
+    this.billing = new TraeBillingClient({
+      fetchImpl: this.fetchImpl,
+      // 诊断只走 warn 且**已限频**（见 trae-billing.ts 的 Diagnostics）：
+      // 回查是旁路增强，它的失败绝不该出现在用户可见的对话里。
+      ...this.options.logger === undefined ? {} : { warn: (message: string) => this.options.logger!.warn(message) },
+    })
   }
 
   providerInfo(provider: string): LlmProviderInfo {
@@ -988,6 +1018,28 @@ export class TraeAdapter extends LlmAdapter {
   }
 
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    // 无会话号的调用保留原始请求体，不发账单请求。宿主转发和独立端会用 user
+    // 或 shared 拼出可跨对话复用的占位 ID，不能按它累计。此类请求和同一会话
+    // 重叠的请求各自用单轮账单。正常串行对话仍按会话累计差额。
+    const id = typeof options.sessionId === 'string' ? options.sessionId.trim() : ''
+    if (!id || id.length > 200 || options.purpose !== undefined || id.startsWith('bench:')) {
+      yield* this.streamTurn(options)
+      return
+    }
+    const singleTurn = id.startsWith('forward:') || id.startsWith('standalone:') || this.activeBillingSessions.has(id)
+    const sessionId = singleTurn ? randomUUID() : id
+    if (!singleTurn) this.activeBillingSessions.add(id)
+    try {
+      yield* this.streamTurn(options, { sessionId, singleTurn })
+    } finally {
+      if (!singleTurn) this.activeBillingSessions.delete(id)
+    }
+  }
+
+  private async *streamTurn(
+    options: GenerateOptions,
+    billing?: Pick<TraeBillingContext, 'sessionId' | 'singleTurn'>,
+  ): AsyncIterable<StreamChunk> {
     // 0. 确保远端目录已加载 —— 发送时要用它决定该模型走哪个通道
     //    （`channelFor`）。`prepareCall` 通常已通过 `resolveModel` 触发过，
     //    这里只作兜底（已加载时是空操作）。
@@ -1152,12 +1204,20 @@ export class TraeAdapter extends LlmAdapter {
     // 同一模型只在列出它的通道里可调用（发错通道会得到流内 4001）。
     const bodyObj = transformToSOLOBody(openaiBody, undefined, this.channelFor(options.model))
 
+    if (billing) bodyObj.session_id = billing.sessionId
+    // 401、限流等可能换号，必须从成功返回流的那个账号构造账单请求。
+    const billingContextFor = (active: TraeCredential): TraeBillingContext | undefined => {
+      if (!billing || !active.uid || !active.access_token) return undefined
+      return { ...billing, base: this.product.agentHost, uid: active.uid, accessToken: active.access_token }
+    }
+
     // #1055 用实际 SOLO JSON 的字节限额。文本历史仍由宿主压缩，出站这里只卸载图片。
     const body = serializeTraeRequestBody(bodyObj, options.purpose, this.options.logger)
 
     // 4. 发送请求（401/403 时刷新一次凭据后重试）
     let response = await this.send(credential, body, options)
     if (!response.ok && (response.status === 401 || response.status === 403)) {
+      discardResponseBody(response)
       await this.options.refresh(undefined, 'auth')
       // 与主路径一致：按本模型选号（跳过正在限流的账号）。
       const refreshed = await this.options.resolveCredential(options.model)
@@ -1194,7 +1254,7 @@ export class TraeAdapter extends LlmAdapter {
           currentAccountId = next.entry.id
           response = await this.send(credential, body, options)
           if (response.ok) {
-            yield* this.consumeSse(response, options)
+            yield* this.consumeSse(response, options, billingContextFor(credential))
             return
           }
           errorText = await response.text().catch(() => '')
@@ -1236,7 +1296,7 @@ export class TraeAdapter extends LlmAdapter {
 
     for (let attempt = 0; ; attempt++) {
       try {
-        yield* this.consumeSse(response, options)
+        yield* this.consumeSse(response, options, billingContextFor(credential))
         return
       } catch (error) {
         // ② 流内可换号错误 → 标记当前账号 + 取下一个账号重发。
@@ -1363,6 +1423,7 @@ export class TraeAdapter extends LlmAdapter {
   private async *consumeSse(
     response: Response,
     options: GenerateOptions,
+    billingContext: TraeBillingContext | undefined,
   ): AsyncIterable<StreamChunk> {
     if (!response.body) throw new LlmError('trae: empty model response body', 'EMPTY_RESPONSE')
 
@@ -1422,10 +1483,12 @@ export class TraeAdapter extends LlmAdapter {
      */
     let eofReached = false
     let finishReason: 'stop' | 'tool_calls' | 'length' | undefined
+    let usageFact: TraeUsageFact | undefined
+    let streamCacheRead = 0
+    let sessionMismatch = false
     // SSE 事件累积状态（跨行累积 event + data）
     let currentEvent = ''
     let currentData = ''
-    // 会话 id（从 metadata 事件获取，但非必需）
     let gotAnyContent = false
     /**
      * 是否收到过**任何**可解析的上游事件。
@@ -1643,18 +1706,18 @@ export class TraeAdapter extends LlmAdapter {
                     // 未命中部分，命中量单列 cacheReadTokens —— 与 openai-compat.ts
                     // 的 DSH 口径一致，否则缓存命中率恒为 0、账本全按 cacheMiss 计价。
                     const cachedTokens = traeCacheReadTokens(ev.usage)
-                    yield {
-                      type: 'usage',
-                      usage: {
-                        inputTokens: cachedTokens > 0 ? promptTokens - cachedTokens : promptTokens,
-                        outputTokens: completionTokens,
-                        ...cachedTokens > 0 ? { cacheReadTokens: cachedTokens } : {},
-                        ...reasoningTokens !== undefined && reasoningTokens > 0 ? { reasoningTokens } : {},
-                      },
+                    streamCacheRead = Number.isSafeInteger(cachedTokens) && cachedTokens <= promptTokens ? cachedTokens : 0
+                    usageFact = {
+                      inputTokens: promptTokens,
+                      outputTokens: completionTokens,
+                      ...reasoningTokens !== undefined ? { reasoningTokens } : {},
                     }
                   }
                   break
                 }
+                case 'metadata':
+                  if (ev.sessionId !== undefined && ev.sessionId !== billingContext?.sessionId) sessionMismatch = true
+                  break
                 case 'done':
                   // EOF 尾帧的数据完整性已在上方进入共享解析器前校验。
                   if (ev.finishReason !== undefined) {
@@ -1926,6 +1989,18 @@ export class TraeAdapter extends LlmAdapter {
         : finishReason === 'tool_calls' || toolOrder.length > 0
           ? { kind: 'tool-calls' as const }
           : { kind: 'stop' as const }
+    // 正文和工具块都已交付，再结算一次用量。已有命中、无完整结束帧、回显
+    // 不一致或主动取消时均不额外请求；任何账单故障都保留流内原值。
+    if (usageFact) {
+      let cacheRead = streamCacheRead
+      if (billingContext && !sessionMismatch && streamEnded && !cacheRead && !options.signal?.aborted) {
+        const delta = await this.billing.fetchDelta({
+          ...billingContext, promptTokens: usageFact.inputTokens, signal: options.signal,
+        })
+        cacheRead = delta?.cacheReadTokens ?? 0
+      }
+      yield usageWithCacheRead(usageFact, cacheRead)
+    }
     // 零内容块响应（例如本次只收到过那个被压制的空白 reasoning）否则会以
     // `stop` 收场 —— 那是 DSH `EMPTY_RESPONSE` 契约明令禁止的静默结束。
     // ⚠️ 传入的是**上面已算好的** `reason`（含 loopDetected / length /

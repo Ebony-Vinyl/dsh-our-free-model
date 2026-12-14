@@ -37,6 +37,7 @@
  */
 
 import type { ClineCredential } from './cline.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { clineHeaders } from './cline.js'
 import {
   CLINE_MODELS_PATH,
@@ -294,6 +295,7 @@ export async function fetchClineRemoteModels(
         signal: options.signal ?? AbortSignal.timeout(CLINE_MODELS_TIMEOUT_MS),
       })
       if (!response.ok) {
+        discardResponseBody(response)
         warnings.push(`recommended-models HTTP ${response.status}`)
         return { free: [], recommended: [], clinePass: [] }
       }
@@ -315,6 +317,7 @@ export async function fetchClineRemoteModels(
         signal: options.signal ?? AbortSignal.timeout(CLINE_MODELS_TIMEOUT_MS),
       })
       if (!response.ok) {
+        discardResponseBody(response)
         warnings.push(`models HTTP ${response.status}`)
         return []
       }

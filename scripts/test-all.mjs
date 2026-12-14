@@ -55,6 +55,7 @@ const suites = [
   // The npm channel is a rename of this tree; a missed registration literal
   // ships a package whose two halves mount under different names (#725/#835).
   ['scoped-publish', 'scoped-publish-test.mjs', []],
+  ['dsh-market-index', 'dsh-market-index-test.mjs', []],
   ['client-build', 'build-client.mjs', ['--check']],
   ['client-determinism', '../client/verify-determinism.mjs', []],
   ['architecture-governance', 'architecture-governance-test.mjs', []],
@@ -81,6 +82,7 @@ const suites = [
   ['gemini-gateway', 'gemini-gateway-test.mjs', []],
   ['gemini-adapter', 'gemini-adapter-test.mjs', []],
   ['private-file', 'private-file-permissions-test.mjs', []],
+  ['powershell-env', 'powershell-env-test.mjs', []],
   ['subscriptions', 'subscriptions-test.mjs', []],
   ['subscription-completion', 'subscription-completion-test.mjs', []],
   ['responses-refusal', 'responses-refusal-test.mjs', []],
@@ -124,8 +126,13 @@ const suites = [
   ['channel-pack', 'channel-pack-test.mjs', []],
   ['channel-pack-loader', 'channel-pack-loader-test.mjs', []],
   ['channel-pack-gate', 'channel-pack-gate-test.mjs', []],
+  ['channel-pack-response-body', 'channel-pack-response-body-test.mjs', []],
+  // 缓存命中回查的对账语义 + 「产出的 usage 能不能通过 DSH 的 normalizeUsage」。
+  // 后者是静默失败的高风险面：被丢弃的一条 usage 会让该轮 token 全部不可用。
+  ['trae-billing', 'trae-billing-test.mjs', []],
   ['channel-queue-admission', 'channel-queue-admission-test.mjs', []],
   ['minimax-tool-name', 'minimax-tool-name-test.mjs', []],
+  ['minimax-refresh-concurrency', 'minimax-refresh-concurrency-test.mjs', []],
   ['auto-checkin-tick', 'auto-checkin-tick-test.mjs', []],
   ['channel-source', 'channel-pack-test.mjs', ['--source', '--channels-only']],
   ['channel-network', 'channel-network-test.mjs', []],
@@ -264,6 +271,7 @@ const suites = [
   ['gateway-disconnect', 'gateway-disconnect-test.mjs', []],
   ['standalone-nav', 'standalone-nav-test.mjs', []],
   ['headroom', 'headroom-test.mjs', []],
+  ['response-body-cleanup', 'response-body-cleanup-test.mjs', []],
 ].filter(([name]) => (mode === 'contributor' ? !contributorExcluded.has(name)
   : mode === 'release' ? releaseSuites.has(name) : true)
   && (only === null || name.startsWith(only)))

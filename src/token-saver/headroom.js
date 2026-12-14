@@ -37,6 +37,8 @@
  * @module src/token-saver/headroom.js
  */
 
+import { discardResponseBody } from '../response-body.js'
+
 const DEFAULT_TIMEOUT_MS = 3000
 /** Below this share of shrink, a reported token delta is treated as phantom. */
 const MIN_SHRINK_RATIO = 0.05
@@ -134,6 +136,7 @@ async function callCompress(url, messages, model, timeoutMs, compressUserMessage
     return null
   }
   if (!response.ok) {
+    discardResponseBody(response)
     setDiagnostic(diagnostics, `proxy returned HTTP ${response.status}`)
     return null
   }
@@ -421,7 +424,10 @@ export async function probeHeadroom(url, { timeoutMs = DEFAULT_TIMEOUT_MS, signa
       body: JSON.stringify({ messages: [{ role: 'user', content: 'ping' }], model: 'probe' }),
       signal: controller.signal,
     })
-    if (!response.ok) return { ok: false, status: response.status, message: `HTTP ${response.status}`, endpoint: maskEndpoint(endpoint) }
+    if (!response.ok) {
+      discardResponseBody(response)
+      return { ok: false, status: response.status, message: `HTTP ${response.status}`, endpoint: maskEndpoint(endpoint) }
+    }
     let data
     try {
       data = await response.json()

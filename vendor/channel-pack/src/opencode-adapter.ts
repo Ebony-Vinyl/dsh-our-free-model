@@ -1,4 +1,5 @@
 import { withQueueAccountRotation, reportQueueSlot } from './queue-rotation.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { checkQueuedResponse, ModelQueuedError } from './model-queue.js'
 /**
  * 某模型的输入模态（`LlmModelInfo` / `LlmResolvedModelInfo` 共用）。
@@ -92,7 +93,10 @@ export async function loadOpencodeCatalog(
   let entries: readonly OpencodeCatalogEntry[]
   try {
     const response = await fetchCatalog(slot)
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    if (!response.ok) {
+      discardResponseBody(response)
+      throw new Error(`HTTP ${response.status}`)
+    }
     const body = (await response.json()) as { data?: unknown }
     if (!Array.isArray(body.data) || body.data.length === 0) throw new Error('空目录')
     const parsed: OpencodeCatalogEntry[] = []

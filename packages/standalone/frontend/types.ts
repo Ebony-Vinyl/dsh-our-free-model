@@ -1,6 +1,9 @@
 export type C10Page = 'local-models' | 'multimodal-studio'
 export type LocalStudioPage = 'overview' | 'models' | 'chat' | 'router' | 'review' | 'guard' | 'research' | 'vision' | 'retrieval' | 'structured' | 'image' | 'video' | 'voice' | 'agents' | 'channels' | 'monitor' | 'benchmarks' | 'settings'
 export type Page = string
+/** One manual probe round (#1249): verdicts by model id, or why nothing was probed. */
+export type ProbeOutcome = { skipped: string, retryAt?: number, message?: string }
+  | Record<string, { state: string, latencyMs?: number, ttftMs?: number, detail?: string }>
 export type VisibilityLane = 'free' | 'kilo' | 'eac' | 'aggregate' | 'subscription' | 'combo' | 'account' | 'extension'
 
 export interface VisibilityPolicy {
@@ -264,7 +267,8 @@ export interface Host {
   logout(): Promise<void>
   error(error: Error): void
   testModel(model: string, signal: AbortSignal): Promise<ModelTestResult>
-  refreshModels(probe: boolean, signal: AbortSignal): Promise<void>
+  /** Resolves to the probe round's outcome when `probe` is set (#1249). */
+  refreshModels(probe: boolean, signal: AbortSignal): Promise<ProbeOutcome | undefined>
   saveSettings(settings: Partial<ServiceSettings>): Promise<ServiceSettings>
   /** Lift the cooldown on every free-lane exit; returns how many were cleared. */
   clearLaneExits(): Promise<number>

@@ -82,6 +82,8 @@ const releaseFiles = expandReleaseFiles()
 
 test('release file budgets and standalone runtime assets', t => {
   const standalone = new Set(standaloneSourceFiles())
+  // Loaded via fs and import.meta.url, so the import graph cannot detect its absence.
+  assert.ok(standalone.has('src/providers/nvidia-capabilities.json'), 'missing standalone embeddings capability table')
   for (const file of [...platformBundleFiles(root), ...platformAssets, `${consumerDirectory}/consumer.lock.json`]) {
     assert.ok(releaseFiles.has(file) && standalone.has(file), `Missing runtime asset: ${file}`)
   }

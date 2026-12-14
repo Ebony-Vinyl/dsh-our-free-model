@@ -376,9 +376,11 @@ export function createModelRuntime({
     }
     if (disposed) return { catalog, sources }
     mergeCatalogs()
-    if (probe) await refreshAvailability(force)
+    // #1249: a round probes one model (#708), so the caller needs the verdict
+    // (or why nothing was probed) to tell the user what actually happened.
+    const probed = probe ? await refreshAvailability(force) : undefined
     emitTopology()
-    return { catalog, sources }
+    return probe ? { catalog, sources, probe: probed } : { catalog, sources }
   }
 
   async function refreshSealedRoster() {
@@ -510,7 +512,7 @@ export function createModelRuntime({
   }
   async function refreshAvailability(force = false, { model } = {}) {
     if (disposed) return {}
-    if (!force && probeBackoffUntil > Date.now()) return {}
+    if (!force && probeBackoffUntil > Date.now()) return { skipped: 'quota', retryAt: probeBackoffUntil }
     const gate = laneGate()
     if (!gate.ok) return { skipped: gate.state, retryAt: gate.retryAt, message: gate.message }
     if (probeRound !== null && probeRoundGeneration === egressGeneration) return probeRound
