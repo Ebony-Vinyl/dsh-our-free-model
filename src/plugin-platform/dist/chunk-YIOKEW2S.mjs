@@ -133,6 +133,7 @@ var fail2 = (code, details) => {
 function safeError(error, signal) {
   if (signal?.aborted) return signal.reason instanceof TransportError ? signal.reason : new TransportError("CANCELLED");
   if (error instanceof TransportError) return error;
+  if (error?.code === "HPE_HEADER_OVERFLOW") return new TransportError("RESPONSE_HEADERS_TOO_LARGE");
   const tls2 = /CERT|TLS|SSL|SELF_SIGNED|UNABLE_TO_VERIFY|DEPTH_ZERO/.test(String(error?.code ?? ""));
   return new TransportError(tls2 ? "TLS_FAILED" : "NETWORK_FAILED", { retryable: !tls2 });
 }
@@ -299,6 +300,7 @@ async function dial(target, network, proxy, signal, tracked, httpVersion) {
   }
   return socket;
 }
+var maxResponseHeaderBytes = 128 * 1024;
 async function openResponse(target, { method, headers, body, network, environment, signal, httpVersion = "1.1" }) {
   const tracked = /* @__PURE__ */ new Set(), route = selectProxy(target, network, environment);
   let outgoing, incoming, decoded, agent, session, responseHeaders, status;
@@ -338,7 +340,7 @@ async function openResponse(target, { method, headers, body, network, environmen
       agent = new http.Agent({ keepAlive: false });
       agent.createConnection = () => socket;
       incoming = await new Promise((resolve, reject) => {
-        outgoing = http.request({ method, path: `${target.pathname}${target.search}`, headers: { ...headers, host: target.host, "accept-encoding": headers["accept-encoding"] ?? "identity" }, agent });
+        outgoing = http.request({ method, path: `${target.pathname}${target.search}`, headers: { ...headers, host: target.host, "accept-encoding": headers["accept-encoding"] ?? "identity" }, agent, maxHeaderSize: maxResponseHeaderBytes });
         outgoing.once("response", resolve);
         outgoing.once("error", reject);
         if (signal.aborted) {

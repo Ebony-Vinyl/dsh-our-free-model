@@ -122,6 +122,17 @@ test('private JSON request uses one authorized layer and emits no synthetic mode
   await until(() => client.stats().active === 0)
 })
 
+test('large response header blocks (Google CSP, #1264) reach the package; only past the cap fail with a clear code', async t => {
+  const csp = size => `script-src 'nonce-${'a'.repeat(size)}'`
+  const target = await server(t, (req, res) => {
+    res.setHeader('content-security-policy', csp(req.url === '/huge' ? 140 * 1024 : 26 * 1024))
+    res.end(JSON.stringify({ ok: true }))
+  })
+  const client = transport(t, [target.origin])
+  assert.deepEqual(await client.requestJson(plan(target.origin), context([target.origin])), { ok: true })
+  await assert.rejects(client.requestJson(plan(`${target.origin}/huge`), context([target.origin])), code('RESPONSE_HEADERS_TOO_LARGE'))
+})
+
 test('a verified host origin replacement never expands the package permission intersection', async t => {
   let calls = 0
   const target = await server(t, (_req, res) => { calls++; res.end('{"fixture":true}') })

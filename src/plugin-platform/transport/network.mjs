@@ -104,6 +104,11 @@ async function dial(target, network, proxy, signal, tracked, httpVersion) {
   return socket
 }
 
+// #1264: Google pages answer with ~26 KiB of headers (mostly CSP), over the
+// 16 KiB HTTP/1.1 parser default, so the request failed before the package saw
+// a status. Match the inbound auth server's cap. HTTP/2 is not affected.
+const maxResponseHeaderBytes = 128 * 1024
+
 export async function openResponse(target, { method, headers, body, network, environment, signal, httpVersion = '1.1' }) {
   const tracked = new Set(), route = selectProxy(target, network, environment)
   let outgoing, incoming, decoded, agent, session, responseHeaders, status
@@ -130,7 +135,7 @@ export async function openResponse(target, { method, headers, body, network, env
     } else {
       agent = new http.Agent({ keepAlive: false }); agent.createConnection = () => socket
     incoming = await new Promise((resolve, reject) => {
-      outgoing = http.request({ method, path: `${target.pathname}${target.search}`, headers: { ...headers, host: target.host, 'accept-encoding': headers['accept-encoding'] ?? 'identity' }, agent })
+      outgoing = http.request({ method, path: `${target.pathname}${target.search}`, headers: { ...headers, host: target.host, 'accept-encoding': headers['accept-encoding'] ?? 'identity' }, agent, maxHeaderSize: maxResponseHeaderBytes })
       outgoing.once('response', resolve); outgoing.once('error', reject)
       if (signal.aborted) { outgoing.destroy(safeError(null, signal)); return }
       outgoing.end(body)

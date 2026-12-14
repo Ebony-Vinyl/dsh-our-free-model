@@ -11,6 +11,8 @@ export const fail = (code, details) => { throw new TransportError(code, details)
 export function safeError(error, signal) {
   if (signal?.aborted) return signal.reason instanceof TransportError ? signal.reason : new TransportError('CANCELLED')
   if (error instanceof TransportError) return error
+  // An oversized header block is the upstream's answer, not a flaky network: retrying cannot help.
+  if (error?.code === 'HPE_HEADER_OVERFLOW') return new TransportError('RESPONSE_HEADERS_TOO_LARGE')
   const tls = /CERT|TLS|SSL|SELF_SIGNED|UNABLE_TO_VERIFY|DEPTH_ZERO/.test(String(error?.code ?? ''))
   return new TransportError(tls ? 'TLS_FAILED' : 'NETWORK_FAILED', { retryable: !tls })
 }
