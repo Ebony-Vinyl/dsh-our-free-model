@@ -535,9 +535,9 @@ function createModelRuntime({
     }
     if (disposed) return { catalog, sources };
     mergeCatalogs();
-    if (probe) await refreshAvailability(force);
+    const probed = probe ? await refreshAvailability(force) : void 0;
     emitTopology();
-    return { catalog, sources };
+    return probe ? { catalog, sources, probe: probed } : { catalog, sources };
   }
   async function refreshSealedRoster() {
     const credential = sealedCredential();
@@ -640,7 +640,7 @@ function createModelRuntime({
   }
   async function refreshAvailability(force = false, { model } = {}) {
     if (disposed) return {};
-    if (!force && probeBackoffUntil > Date.now()) return {};
+    if (!force && probeBackoffUntil > Date.now()) return { skipped: "quota", retryAt: probeBackoffUntil };
     const gate = laneGate();
     if (!gate.ok) return { skipped: gate.state, retryAt: gate.retryAt, message: gate.message };
     if (probeRound !== null && probeRoundGeneration === egressGeneration) return probeRound;

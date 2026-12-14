@@ -8,7 +8,7 @@ import { t, getLocale as locale, switchLocale } from './i18n.mjs'
 import { managementTransport } from './management-transport'
 import { DisclaimerDialog } from './components/disclaimer-dialog'
 import { ToastProvider } from './components/ui'
-import type { Host, Page, PluginPage as PluginPageRecord, ServiceSettings, Summary, Stats } from './types'
+import type { Host, Page, PluginPage as PluginPageRecord, ProbeOutcome, ServiceSettings, Summary, Stats } from './types'
 import { canRevalidate, Resource, useResource, useResourceData, useResourceSelection } from './runtime/resource'
 import { deduplicate, resetRequests } from './runtime/requests'
 import { resetManagementResources } from './management'
@@ -175,7 +175,11 @@ function App() {
     logout: async () => { await request('/logout', {}); enterLogin(t('notice.signedOut')) },
     error: reason => setError(messageOf(reason)),
     testModel: (model, signal) => request('/models/test', { model }, 330000, signal),
-    refreshModels: async (probe, signal) => { await request('/models/refresh', { probe }, 300000, signal); if (!signal.aborted) await loadData(true) },
+    refreshModels: async (probe, signal) => {
+      const value = await request<{ probe?: ProbeOutcome }>('/models/refresh', { probe }, 300000, signal)
+      if (!signal.aborted) await loadData(true)
+      return value?.probe
+    },
     saveSettings: async (settings: Partial<ServiceSettings>) => {
       const write = ++settingsWrite.current
       const value = await request<{ settings: ServiceSettings }>('/settings', settings)
