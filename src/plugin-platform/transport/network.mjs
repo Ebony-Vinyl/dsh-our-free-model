@@ -14,7 +14,7 @@ const schemes = new Set(['http:', 'https:', 'socks5:', 'socks5h:'])
 // cookie-import request died in the parser before any bytes of the body could be
 // read and surfaced as a generic network failure (#1264). Keep a ceiling — an
 // unbounded header block is a per-request memory amplification — but one that
-// fits real front-ends; browsers use 256 KiB for the same reason.
+// fits real front-ends. Chromium also caps its HTTP/1.x header buffer at 256 KiB.
 const MAX_RESPONSE_HEADER_BYTES = 256 * 1024
 
 export function noProxyMatches(target, input = '') {
@@ -138,12 +138,15 @@ export async function openResponse(target, { method, headers, body, network, env
       incoming = outgoing
     } else {
       agent = new http.Agent({ keepAlive: false }); agent.createConnection = () => socket
-    incoming = await new Promise((resolve, reject) => {
-      outgoing = http.request({ method, path: `${target.pathname}${target.search}`, maxHeaderSize: MAX_RESPONSE_HEADER_BYTES, headers: { ...headers, host: target.host, 'accept-encoding': headers['accept-encoding'] ?? 'identity' }, agent })
-      outgoing.once('response', resolve); outgoing.once('error', reject)
-      if (signal.aborted) { outgoing.destroy(safeError(null, signal)); return }
-      outgoing.end(body)
-    })
+      incoming = await new Promise((resolve, reject) => {
+        outgoing = http.request({
+          method, path: `${target.pathname}${target.search}`, agent, maxHeaderSize: MAX_RESPONSE_HEADER_BYTES,
+          headers: { ...headers, host: target.host, 'accept-encoding': headers['accept-encoding'] ?? 'identity' },
+        })
+        outgoing.once('response', resolve); outgoing.once('error', reject)
+        if (signal.aborted) { outgoing.destroy(safeError(null, signal)); return }
+        outgoing.end(body)
+      })
       responseHeaders = incoming.headers; status = incoming.statusCode
     }
     incoming.on('error', () => {})
