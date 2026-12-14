@@ -34,7 +34,7 @@ import {
   windowsSystem,
   workbenchHttpFailure,
   writeAtomic
-} from "./chunk-B4JWYLIT.mjs";
+} from "./chunk-WTFE5K4Y.mjs";
 import {
   TransportError,
   fail,
@@ -72,6 +72,9 @@ import {
   platformError,
   requireAdmission
 } from "./chunk-UBS7ZLLK.mjs";
+import {
+  cleanPowerShellEnv
+} from "./chunk-UMCUDP53.mjs";
 
 // src/plugin-platform/candidate.mjs
 import fs7 from "node:fs";
@@ -208,7 +211,7 @@ async function verifyPrivatePaths(paths) {
   try {
     const { stdout } = await execute(systemCommand("powershell.exe"), ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
       ...processOptions2,
-      env: { ...process.env, OFM_AUTH_ACL_PATHS: JSON.stringify(paths) }
+      env: { ...cleanPowerShellEnv(), OFM_AUTH_ACL_PATHS: JSON.stringify(paths) }
     });
     const rows = JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
     if (!Array.isArray(rows) || rows.length !== paths.length) fail4("AUTH_STORAGE_UNSAFE");
@@ -4721,7 +4724,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-LMBM25HO.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-DTYZ5Q7K.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
@@ -8534,7 +8537,7 @@ async function verifyRootPid(pid, supervisorPid, executable) {
   }
   const script = `$ErrorActionPreference='Stop';Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}' | Select-Object ParentProcessId,ExecutablePath | ConvertTo-Json -Compress`;
   try {
-    const { stdout } = await execute2(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], processOptions);
+    const { stdout } = await execute2(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { ...processOptions, env: cleanPowerShellEnv() });
     const actual = JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
     if (actual.ParentProcessId !== supervisorPid || typeof actual.ExecutablePath !== "string" || path15.resolve(actual.ExecutablePath).toLowerCase() !== path15.resolve(executable).toLowerCase()) fail3("HELPER_PROTOCOL_ERROR");
   } catch {
@@ -8572,7 +8575,7 @@ async function verifyPort(port, pid, nonce, sessionId, signal) {
     const script = `$ErrorActionPreference='Stop'; @(Get-NetTCPConnection -State Listen -LocalPort ${port} | Where-Object {$_.LocalAddress -eq '127.0.0.1'} | Select-Object -ExpandProperty OwningProcess) | ConvertTo-Json -Compress`;
     let owner;
     try {
-      const { stdout } = await execute2(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], processOptions);
+      const { stdout } = await execute2(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { ...processOptions, env: cleanPowerShellEnv() });
       owner = JSON.parse(stdout.trim());
     } catch {
       fail3("HELPER_PORT_BOUNDARY");
@@ -8938,7 +8941,7 @@ async function launchByteProcess({ entry, directory, home, executable, args, env
   };
   try {
     await check();
-    child = spawn2(command, parameters, { cwd: directory, env, windowsHide: true, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
+    child = spawn2(command, parameters, { cwd: directory, env: process.platform === "win32" ? cleanPowerShellEnv(env) : env, windowsHide: true, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
     child.stdin.on("error", abort);
     child.once("error", () => {
       ended = true;
@@ -9657,7 +9660,7 @@ async function checked(file, expected) {
   return actual;
 }
 async function oracle(script) {
-  const { stdout } = await execute3(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(`$ErrorActionPreference='Stop';${script}`, "utf16le").toString("base64")], processOptions);
+  const { stdout } = await execute3(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(`$ErrorActionPreference='Stop';${script}`, "utf16le").toString("base64")], { ...processOptions, env: cleanPowerShellEnv() });
   return JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
 }
 async function verifyChild(info, rootPid, executable) {

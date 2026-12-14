@@ -82,6 +82,7 @@ const suites = [
   ['gemini-gateway', 'gemini-gateway-test.mjs', []],
   ['gemini-adapter', 'gemini-adapter-test.mjs', []],
   ['private-file', 'private-file-permissions-test.mjs', []],
+  ['powershell-env', 'powershell-env-test.mjs', []],
   ['subscriptions', 'subscriptions-test.mjs', []],
   ['subscription-completion', 'subscription-completion-test.mjs', []],
   ['responses-refusal', 'responses-refusal-test.mjs', []],
