@@ -23,7 +23,9 @@
  */
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { AGGREGATE_CHANNEL, buildAggregateCatalog, fetchProviderModels, isAggregateEntry, postAggregateStreamed, resolveProvider, testProvider } from '../src/aggregate.js'
+import net from 'node:net'
+import { AGGREGATE_CHANNEL, buildAggregateCatalog, fetchProviderModels, isAggregateEntry, postAggregateStreamed, postCompatibleStreamed, resolveProvider, testProvider } from '../src/aggregate.js'
+import { providerProxy } from '../src/egress.js'
 import { UpstreamError } from '../src/http.js'
 import { toClaudeMessages } from '../src/messages.js'
 import { parseProviderModelId } from '../src/providers/index.js'
@@ -869,6 +871,67 @@ await checkAsync('a complete body carrying tool calls is projected as a tool-cal
   })], 'chat')
   const block = chunks.find(chunk => chunk.type === 'block-end')?.block
   assert.deepEqual(block, { type: 'tool-call', id: 'c1', name: 'read', arguments: '{"p":"a"}' })
+})
+
+// ── 5. per-provider proxy (issue #832) ───────────────────────────────────────
+check('no proxy configured means none', providerProxy(undefined), null)
+check('an empty or blank proxy means none', [providerProxy(''), providerProxy('   ')], [null, null])
+check('an http proxy is parsed', String(providerProxy('http://user:pass@127.0.0.1:7890')), 'http://user:pass@127.0.0.1:7890/')
+check('a socks5 proxy is parsed', String(providerProxy('socks5://127.0.0.1:1080')), 'socks5://127.0.0.1:1080')
+check('a typo\'d proxy fails loudly instead of silently going direct',
+  /unsupported proxy scheme/.test(thrown(() => providerProxy('htp://127.0.0.1:1'))?.message ?? ''), true)
+
+const proxyConfig = {
+  providers: { cerebras: { enabled: true, apiKey: 'k-cerebras', proxy: 'http://127.0.0.1:7890' } },
+}
+check('resolveProvider carries the configured proxy', String(resolveProvider(proxyConfig, 'cerebras').proxy), 'http://127.0.0.1:7890/')
+check('resolveProvider carries null when none is configured',
+  resolveProvider({ providers: { cerebras: { enabled: true, apiKey: 'k' } } }, 'cerebras').proxy, null)
+check('a typo\'d proxy is refused at resolution time, not on the first turn',
+  thrown(() => resolveProvider({ providers: { cerebras: { enabled: true, apiKey: 'k', proxy: 'ftp://x' } } }, 'cerebras')) instanceof Error, true)
+
+await checkAsync('a turn dials through the configured proxy, and only then', async () => {
+  // The proxy is a real loopback HTTP CONNECT server; the target is a loopback
+  // HTTP origin. If the turn went direct it would still reach the origin, so
+  // the proof is that the CONNECT arrived (and carried the right authority).
+  const origin = http.createServer((req, res) => {
+    req.resume()
+    req.on('end', () => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end('data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n') })
+  })
+  await new Promise(resolve => origin.listen(0, '127.0.0.1', resolve))
+  const connects = []
+  const proxy = http.createServer()
+  proxy.on('connect', (req, clientSocket, head) => {
+    connects.push(req.url)
+    const [host, port] = req.url.split(':')
+    const upstream = net.connect(Number(port), host, () => {
+      clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+      if (head?.length) upstream.write(head)
+      upstream.pipe(clientSocket)
+      clientSocket.pipe(upstream)
+    })
+    upstream.on('error', () => clientSocket.destroy())
+  })
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve))
+  try {
+    const payloads = []
+    const result = await postCompatibleStreamed({
+      url: `http://127.0.0.1:${origin.address().port}/v1/chat/completions`,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'fixture', messages: [{ role: 'user', content: 'OK' }], stream: true }),
+      onData: payload => payloads.push(payload),
+      timeoutMs: 5000,
+      proxy: new URL(`http://127.0.0.1:${proxy.address().port}`),
+    })
+    assert.equal(result.status, 200)
+    assert.ok(payloads.some(payload => payload.includes('hi')), 'the answer reached onData')
+    assert.deepEqual(connects, [`127.0.0.1:${origin.address().port}`])
+  } finally {
+    proxy.closeAllConnections?.()
+    origin.closeAllConnections?.()
+    await new Promise(resolve => proxy.close(resolve))
+    await new Promise(resolve => origin.close(resolve))
+  }
 })
 
 // ── teardown ─────────────────────────────────────────────────────────────────
