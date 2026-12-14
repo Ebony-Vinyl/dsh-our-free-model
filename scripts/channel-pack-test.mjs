@@ -72,6 +72,7 @@ const hooks = registerHooks({
 process.env.DSH_CHANNEL_PACK_STATE_DIR = scratch
 process.env.DSH_HOME = scratch
 process.env.DSH_OPENAI_GATEWAY_ENABLED = '0'
+process.env.QODER_UMID_CACHE_PATH = path.join(scratch, 'missing-umid.json')
 process.env.QODER_MACHINE_TOKEN_PATH = path.join(scratch, 'machine-token.json')
 process.env.QODER_RUNTIME_INFO = path.join(scratch, 'missing-runtime-info.exe')
 if (process.argv.includes('--trae-identity-child')) {

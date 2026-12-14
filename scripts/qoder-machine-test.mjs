@@ -3,30 +3,18 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import ts from 'typescript'
-import { registerHooks } from 'node:module'
+import {
+  findRuntimeInfoExecutable,
+  resolveQoderMachineIdentityAsync,
+  resolveQoderMachineIdentity,
+  resetQoderMachineIdentityCache,
+  runtimeInfoArgs,
+  withQoderMachineHeadersAsync,
+} from '../vendor/channel-pack/src/qoder-machine.ts'
 
-const sourceRoot = new URL('../vendor/channel-pack/src/', import.meta.url).href
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-qoder-machine-'))
-const envNames = ['QODER_RUNTIME_INFO', 'QODER_UMID_CACHE_PATH', 'QODER_MACHINE_TOKEN_PATH']
+const envNames = ['HOME', 'USERPROFILE', 'APPDATA', 'QODER_RUNTIME_INFO', 'QODER_UMID_CACHE_PATH', 'QODER_MACHINE_TOKEN_PATH']
 const savedEnv = Object.fromEntries(envNames.map(name => [name, process.env[name]]))
-const hooks = registerHooks({
-  resolve(specifier, context, next) {
-    if (context.parentURL?.startsWith(sourceRoot) && specifier.endsWith('.js')) {
-      const url = new URL(specifier.replace(/\.js$/, '.ts'), context.parentURL).href
-      if (fs.existsSync(new URL(url).pathname)) return { url, shortCircuit: true }
-    }
-    return next(specifier, context)
-  },
-  load(url, context, next) {
-    if (url.startsWith(sourceRoot) && url.endsWith('.ts')) {
-      return { format: 'module', shortCircuit: true, source: ts.transpileModule(fs.readFileSync(new URL(url).pathname, 'utf8'), {
-        fileName: new URL(url).pathname, compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-      }).outputText }
-    }
-    return next(url, context)
-  },
-})
 
 function setEnv(name, value) {
   if (value === undefined) delete process.env[name]
@@ -37,50 +25,59 @@ function homeWith(files) {
   for (const [relative, contents] of Object.entries(files)) {
     const target = path.join(home, relative)
     fs.mkdirSync(path.dirname(target), { recursive: true })
-    fs.writeFileSync(target, contents)
+    fs.writeFileSync(target, contents, { mode: 0o755 })
   }
   return home
 }
 
 try {
-  const {
-    findRuntimeInfoExecutable,
-    resolveQoderMachineIdentityAsync,
-    resolveQoderMachineIdentity,
-    resetQoderMachineIdentityCache,
-    runtimeInfoArgs,
-    withQoderMachineHeadersAsync,
-  } = await import('../vendor/channel-pack/src/qoder-machine.ts')
-
+  // No machine lookups outside the disposable home, even when testing default paths.
+  const home = homeWith({})
+  for (const name of envNames) setEnv(name, undefined)
+  setEnv('HOME', home)
+  setEnv('USERPROFILE', home)
+  setEnv('APPDATA', path.join(home, 'AppData', 'Roaming'))
+  setEnv('QODER_RUNTIME_INFO', path.join(scratch, 'missing-runtime-info'))
+  assert.equal(os.homedir(), home)
   assert.deepEqual(runtimeInfoArgs(), ['3', '--account-stdin'], 'runtime-info still gets environment + account-stdin')
 
   // Qoder CN 0.6.x puts the executable directly under .bin/ with a platform/arch/hash suffix.
-  const newHome = homeWith({ '.qoder-cn/.bin/runtime-info-linux-x64-deadbeef': '' })
-  assert.equal(
-    findRuntimeInfoExecutable(newHome),
-    path.join(newHome, '.qoder-cn', '.bin', 'runtime-info-linux-x64-deadbeef'),
-    'new .bin/runtime-info-<platform>-<arch>-<hash> layout is found',
-  )
-  // Legacy layout stays supported: .bin/umid-<platform>-<hash>/runtime-info(.exe).
-  const legacyHome = homeWith({ '.qoder/.bin/umid-linux-x64-hash/runtime-info': '' })
-  assert.equal(
-    findRuntimeInfoExecutable(legacyHome),
-    path.join(legacyHome, '.qoder', '.bin', 'umid-linux-x64-hash', 'runtime-info'),
-    'legacy umid-<hash> directory layout is still found',
-  )
-  assert.equal(findRuntimeInfoExecutable(homeWith({})), undefined, 'missing data dir degrades to undefined')
-  // A directory named like the executable must not be mistaken for it.
-  const dirAsExe = homeWith({ '.qoder-cn/.bin/runtime-info-linux-x64-fake/nested': '' })
-  assert.equal(findRuntimeInfoExecutable(dirAsExe), undefined, 'only real executable files are accepted')
+  const ext = process.platform === 'win32' ? '.exe' : ''
+  const base = `runtime-info-${process.platform}-${process.arch}-deadbeef`
+  const current = `.qoder-cn/.bin/${base}${ext}`
+  const legacy = `.qoder/.bin/umid-${process.platform}-${process.arch}-hash/runtime-info${ext}`
+  for (const file of [current, legacy]) {
+    const root = homeWith({ [file]: '' })
+    assert.equal(findRuntimeInfoExecutable(root), path.join(root, file), file)
+  }
+  assert.equal(findRuntimeInfoExecutable(homeWith({})), undefined, 'missing data directory')
+  assert.equal(findRuntimeInfoExecutable(homeWith({ [current + '/nested']: '' })), undefined, 'directory')
+  const leftovers = homeWith({
+    ['.qoder/.bin/' + base + ext + '.map']: '',
+    ['.qoder/.bin/runtime-info-unknown-x64-aabbccdd' + ext]: '',
+    ['.another-app/.bin/' + base + ext]: '',
+    [legacy]: '',
+    '.qoder/.bin/umid-000/incomplete': '',
+  })
+  assert.equal(findRuntimeInfoExecutable(leftovers), path.join(leftovers, legacy), 'skip unrelated files and incomplete installs')
+  if (process.platform !== 'win32') {
+    const root = homeWith({ [current]: '' })
+    fs.chmodSync(path.join(root, current), 0o644)
+    assert.equal(findRuntimeInfoExecutable(root), undefined, 'not executable')
+    const other = path.join(root, 'another-app')
+    fs.renameSync(path.join(root, current), other)
+    fs.symlinkSync(other, path.join(root, current))
+    assert.equal(findRuntimeInfoExecutable(root), undefined, 'linked file in another application')
+  }
 
   // Real spawn is disabled for isolation; the current-session umid-cache is the first fallback.
-  const umidCache = path.join(scratch, 'umid-cache.json')
+  const umidCache = path.join(home, '.qoder-cn', 'umid-cache.json')
+  fs.mkdirSync(path.dirname(umidCache))
   fs.writeFileSync(umidCache, JSON.stringify({
-    version: 1, environment: 0, platform: 'linux', arch: 'x64',
+    version: 1, environment: 0, platform: process.platform, arch: process.arch,
     info: { machineToken: 'P1gA-current', machineType: '5eb7-current', machineCode: '0798' },
   }))
-  setEnv('QODER_RUNTIME_INFO', path.join(scratch, 'missing-runtime-info'))
-  setEnv('QODER_UMID_CACHE_PATH', umidCache)
+  // Exercise the default cache location without a path override.
   setEnv('QODER_MACHINE_TOKEN_PATH', path.join(scratch, 'missing-machine-token.json'))
   resetQoderMachineIdentityCache()
   assert.deepEqual(
@@ -93,6 +90,24 @@ try {
     { Accept: 'application/json', 'Cosy-MachineToken': 'P1gA-current', 'Cosy-MachineType': '5eb7-current' },
     'paired machine headers are added',
   )
+
+  const appRoot = process.platform === 'win32' ? process.env.APPDATA
+    : process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support')
+    : path.join(home, '.config')
+  const appCache = path.join(appRoot, 'Qoder CN', 'umid-cache.json')
+  fs.mkdirSync(path.dirname(appCache), { recursive: true })
+  fs.renameSync(umidCache, appCache)
+  resetQoderMachineIdentityCache()
+  assert.deepEqual(resolveQoderMachineIdentity(), { token: 'P1gA-current', type: '5eb7-current' }, 'app data cache')
+  const otherApp = path.join(appRoot, 'Another App')
+  fs.renameSync(path.dirname(appCache), otherApp)
+  resetQoderMachineIdentityCache()
+  assert.equal(await resolveQoderMachineIdentityAsync(), undefined, 'ignore matching cache in an unrelated app')
+  if (process.platform !== 'win32') {
+    fs.symlinkSync(otherApp, path.dirname(appCache), 'dir')
+    resetQoderMachineIdentityCache()
+    assert.equal(resolveQoderMachineIdentity(), undefined, 'ignore linked application directory')
+  }
 
   // The stale machine_token.json remains the last fallback.
   const machineToken = path.join(scratch, 'machine_token.json')
@@ -117,6 +132,20 @@ try {
     'unpaired/malformed umid-cache is skipped instead of sending half an identity',
   )
 
+  const info = { machineToken: 'abc', machineType: 'def' }
+  for (const body of [
+    '{',
+    JSON.stringify({ version: 2, info }),
+    JSON.stringify({ version: 1, platform: 'other', info }),
+    JSON.stringify({ version: 1, arch: 'other', info }),
+    JSON.stringify({ version: 1, info: { ...info, machineToken: ' ' } }),
+    JSON.stringify({ version: 1, info: { ...info, machineType: 'bad\nfield' } }),
+  ]) {
+    fs.writeFileSync(malformed, body)
+    resetQoderMachineIdentityCache()
+    assert.deepEqual(resolveQoderMachineIdentity(), { token: 'P1gA-legacy', type: '5eb7-legacy' }, 'invalid cache falls back')
+  }
+
   // Everything missing: conservative degradation, no empty headers.
   setEnv('QODER_RUNTIME_INFO', path.join(scratch, 'missing-runtime-info'))
   setEnv('QODER_UMID_CACHE_PATH', path.join(scratch, 'missing-umid.json'))
@@ -129,6 +158,5 @@ try {
   console.log('ok Qoder machine identity: new .bin layout, current umid-cache preferred over stale machine_token, legacy layouts, paired headers, conservative degradation')
 } finally {
   for (const [name, value] of Object.entries(savedEnv)) setEnv(name, value)
-  hooks.deregister()
   fs.rmSync(scratch, { recursive: true, force: true })
 }
