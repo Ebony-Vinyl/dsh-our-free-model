@@ -1,0 +1,141 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Our Free Model · 独立端控制台 — 使用须知与免责声明
+
+   一次性卡片：页头、可滚动正文、底部确认。原生 <dialog> + ::backdrop，
+   交互 hooks 管理焦点、Esc 与底层滚动。
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.ofm-disclaimer-dialog {
+  width: min(620px, calc(100vw - 40px));
+  max-height: min(84vh, 720px);
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-xl);
+  background: var(--bg-1);
+  color: var(--fg-0);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+.ofm-disclaimer-dialog::backdrop {
+  background: rgb(0 0 0 / 52%);
+}
+/* 进场：淡入 + 轻微上浮。用 [open] 限定，关闭时不播 */
+.ofm-disclaimer-dialog[open] {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  animation: m-rise var(--dur-base) var(--ease-out-expo) both;
+}
+
+.ofm-disclaimer-dialog > header {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 20px 22px 14px;
+  border-bottom: 1px solid var(--line-1);
+}
+/* 页头一层极淡的顶光，把"标题"和正文分开 */
+.ofm-disclaimer-dialog > header::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 10%;
+  right: 10%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--fg-2), transparent);
+  opacity: .5;
+}
+.ofm-disclaimer-eyebrow {
+  font-family: var(--mono-font);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+.ofm-disclaimer-dialog h2 { margin: 0; font-size: 17px; line-height: 1.35; }
+.ofm-disclaimer-dialog header p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--fg-2);
+  text-wrap: pretty;
+}
+
+.ofm-disclaimer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  max-height: min(52vh, 430px);
+  padding: 16px 22px 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.ofm-disclaimer-body p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--fg-1);
+  text-wrap: pretty;
+}
+.ofm-disclaimer-intro { color: var(--fg-0) !important; }
+.ofm-disclaimer-body section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-1);
+}
+.ofm-disclaimer-body section:first-of-type { padding-top: 0; border-top: 0; }
+.ofm-disclaimer-body h3 { margin: 0; font-size: 12.5px; font-weight: 620; color: var(--fg-0); }
+
+.ofm-disclaimer-dialog > footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  padding: 13px 22px;
+  border-top: 1px solid var(--line-1);
+  background: var(--bg-2);
+}
+.ofm-disclaimer-version {
+  font-family: var(--mono-font);
+  font-size: 10px;
+  color: var(--fg-3);
+}
+.ofm-disclaimer-error { font-size: 11px; color: var(--err); }
+
+/* 确认按钮：全站唯一的主操作样式（白底黑字 / 黑底白字） */
+.ofm-disclaimer-dialog footer .primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  margin-left: auto;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12.5px;
+  font-weight: 540;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease, transform var(--dur-base) var(--ease-spring);
+}
+.ofm-disclaimer-dialog footer .primary:hover:not(:disabled) { background: var(--accent-hover); }
+.ofm-disclaimer-dialog footer .primary:active:not(:disabled) { transform: scale(.98); }
+.ofm-disclaimer-dialog footer .primary:disabled { opacity: .55; cursor: progress; }
+
+@media (max-width: 700px) {
+  .ofm-disclaimer-dialog { width: calc(100vw - 24px); border-radius: var(--r-lg); }
+  .ofm-disclaimer-dialog > header { padding: 16px 16px 12px; }
+  .ofm-disclaimer-body { padding: 14px 16px 16px; gap: 11px; }
+  .ofm-disclaimer-dialog > footer { padding: 11px 16px; }
+  .ofm-disclaimer-dialog footer .primary { width: 100%; margin-left: 0; }
+  .ofm-disclaimer-version { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ofm-disclaimer-dialog[open] { animation: none !important; }
+}

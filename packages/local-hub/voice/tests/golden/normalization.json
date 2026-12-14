@@ -1,0 +1,6 @@
+﻿[
+  {"language":"en-US","input":"Dr. Lee has 12 tests and 2.5% failed.","expected":"Doctor Lee has twelve tests and two point five percent failed."},
+  {"language":"zh-CN","input":"有12个任务，完成率为95%。","expected":"有十二个任务，完成率为百分之九十五。"},
+  {"language":"en-US","input":"**Ready** 😊. `secret()`\n| Code | Value |\n| --- | --- |\n| x | 1 |","expected":"Ready ."},
+  {"language":"zh-CN","input":"CPU有8个线程，API正常。","expected":"处理器有八个线程，应用程序接口正常。"}
+]

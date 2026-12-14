@@ -1,0 +1,6 @@
+﻿[
+  {"engineId":"nvidia","style":{"emotion":"calm"},"options":{"voiceId":"Magpie-Multilingual.EN-US.Aria","voices":["Magpie-Multilingual.EN-US.Aria","Magpie-Multilingual.EN-US.Aria.Calm"]},"expected":{"voiceId":"Magpie-Multilingual.EN-US.Aria.Calm","parameters":{},"degraded":[],"mappingEvidence":"SOURCE"}},
+  {"engineId":"sherpa-onnx-cpu","style":{"emotion":"happy"},"options":{"voiceId":"kokoro-0","strict":false},"expected":{"voiceId":"kokoro-0","parameters":{"speed":1},"degraded":["emotion_unavailable"],"mappingEvidence":"SOURCE"}},
+  {"engineId":"qwen3-tts","style":{"emotion":"calm"},"options":{"voiceId":"reference","checkpoint":"Base","strict":false},"expected":{"voiceId":"reference","parameters":{},"degraded":["checkpoint_has_no_instruct"],"mappingEvidence":"SOURCE"}},
+  {"engineId":"qwen3-tts","style":{"emotion":"calm"},"options":{"voiceId":"speaker","checkpoint":"CustomVoice"},"expected":{"voiceId":"speaker","parameters":{"instruct":"Speak calmly."},"degraded":[],"mappingEvidence":"SOURCE"}}
+]

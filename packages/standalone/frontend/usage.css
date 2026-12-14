@@ -1,0 +1,435 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Our Free Model · 独立端控制台 — 用量统计
+
+   六张累计指标卡（错峰入场）、每日趋势图（逐柱生长 + 悬停读数）、
+   按模型统计表（冻结首列 + 数字列等宽 + 行悬停）。
+
+   这个文件原先 1505 行，叠了「纸面/深海」两套世界观、五层补丁和
+   一堆 --cp-cyan 霓虹色。新系统接管后只保留一张表、一套节奏。
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.usage-browser {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* ── 累计指标 ─────────────────────────────────────────────────────────────── */
+.usage-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+/* 指标卡复用概览页的 .ov-metric 骨架，这里只补错峰入场 */
+.usage-metrics .ov-metric {
+  animation: m-rise var(--dur-slow) var(--ease-out-expo) both;
+}
+.usage-metrics .ov-metric:nth-child(1) { animation-delay: 0ms; }
+.usage-metrics .ov-metric:nth-child(2) { animation-delay: 45ms; }
+.usage-metrics .ov-metric:nth-child(3) { animation-delay: 90ms; }
+.usage-metrics .ov-metric:nth-child(4) { animation-delay: 135ms; }
+.usage-metrics .ov-metric:nth-child(5) { animation-delay: 180ms; }
+.usage-metrics .ov-metric:nth-child(6) { animation-delay: 225ms; }
+/* 指标卡的内容节奏由 system/overview.css 的 .ov-metric 定义 ——
+   用量页与概览页共用同一张卡，这里不重复声明。 */
+
+/* ── 统计范围条 ───────────────────────────────────────────────────────────── */
+.usage-scope {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 9px 13px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-md);
+  background: var(--bg-2);
+  font-size: 11px;
+  color: var(--fg-2);
+  animation: m-rise var(--dur-slow) var(--ease-out-expo) 90ms both;
+}
+.usage-scope > span { display: inline-flex; align-items: center; gap: 6px; }
+.usage-scope > span + span {
+  padding-left: 18px;
+  border-left: 1px solid var(--line-1);
+}
+.usage-scope strong {
+  font-family: var(--mono-font);
+  font-variant-numeric: tabular-nums;
+  font-weight: 560;
+  color: var(--fg-0);
+}
+
+/* ── 反馈 ─────────────────────────────────────────────────────────────────── */
+.usage-feedback {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ok);
+  animation: m-pop var(--dur-base) var(--ease-spring) both;
+}
+
+.usage-estimated {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 13px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-md);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+.usage-estimated svg { flex: none; margin-top: 2px; }
+.usage-estimated span { color: var(--fg-1); }
+
+/* ── 每日趋势 ─────────────────────────────────────────────────────────────── */
+.usage-trend {
+  display: flex;
+  flex-direction: column;
+  animation: m-rise var(--dur-slow) var(--ease-out-expo) 120ms both;
+}
+.usage-trend .channel-filters button {
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-window-total {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 0;
+}
+.usage-window-total strong {
+  font-family: var(--mono-font);
+  font-size: 29px;
+  font-weight: 560;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-0);
+}
+.usage-window-total span { font-size: 11px; color: var(--fg-2); }
+
+.usage-scroll-hint {
+  padding: 6px 0 0;
+  font-size: 10.5px;
+  color: var(--fg-3);
+  text-wrap: pretty;
+}
+
+.usage-trend-scroll {
+  margin-top: 10px;
+  padding: 4px 2px 2px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.usage-trend-chart {
+  display: flex;
+  align-items: stretch;
+  height: 188px;
+  gap: 8px;
+  border-bottom: 1px solid var(--line-1);
+}
+
+.usage-day {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.usage-day:focus-visible { outline: 2px solid var(--fg-0); outline-offset: 2px; border-radius: var(--r-xs); }
+
+/* 每根柱子的背景是「刻度网格」：只在柱子后面画，不额外占位 */
+.usage-day-track {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background-image: repeating-linear-gradient(to top, var(--grid-line) 0 1px, transparent 1px 25%);
+}
+
+/* 柱子：默认就是最终高度，动画只做 scaleY 生长。
+   绝不把高度写进动画的 from —— 动画不跑时柱子会消失。 */
+.usage-day-bar {
+  width: min(100%, 30px);
+  height: 100%;
+  border-radius: var(--r-xs) var(--r-xs) 0 0;
+  background: linear-gradient(to top, var(--fg-2), var(--fg-0));
+  transform-origin: bottom center;
+  transition: transform var(--dur-slow) var(--ease-out-expo), opacity var(--dur-fast) ease;
+}
+.usage-day-bar.zero { background: var(--line-2); }
+.usage-day:hover .usage-day-bar { opacity: .8; }
+.usage-day:hover .usage-day-bar.zero { background: var(--line-3); }
+
+.chart-tooltip {
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  max-width: 180px;
+  padding: 4px 6px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-xs);
+  background: var(--bg-0);
+  color: var(--fg-0);
+  font-family: var(--mono-font);
+  font-size: 10px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) ease;
+}
+.usage-day:hover .chart-tooltip,
+.usage-day:focus-visible .chart-tooltip { opacity: 1; }
+.usage-day:first-child .chart-tooltip { left: 0; transform: none; }
+.usage-day:last-child .chart-tooltip { left: auto; right: 0; transform: none; }
+
+.usage-day span {
+  font-family: var(--mono-font);
+  font-size: 9.5px;
+  color: var(--fg-3);
+  white-space: nowrap;
+  transition: color var(--dur-fast) ease;
+}
+.usage-day:hover span { color: var(--fg-1); }
+
+.usage-window-empty {
+  margin-top: 12px;
+  padding: 11px 13px;
+  border: 1px dashed var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--bg-2);
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--fg-2);
+  text-wrap: pretty;
+}
+
+/* ── 按模型统计 ───────────────────────────────────────────────────────────── */
+.usage-model-panel {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 820px;
+  display: flex;
+  flex-direction: column;
+  animation: m-rise var(--dur-slow) var(--ease-out-expo) 160ms both;
+}
+
+.usage-stale { margin: 0; color: var(--fg-2); font-size: 11.5px; }
+.usage-delayed-skeleton { display: flex; gap: 12px; min-height: 8px; }
+.usage-delayed-skeleton > span { flex: 1; border-radius: var(--r-xs); background: var(--line-2); }
+.usage-model-table tbody tr { height: 72px; }
+.usage-window-empty .ui-button { margin-left: 8px; }
+[data-motion="off"] .usage-day-bar { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .usage-day-bar { transition: none; }
+}
+
+.usage-model-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.usage-model-search {
+  position: relative;
+  flex: 1 1 240px;
+  min-width: 0;
+  max-width: 340px;
+}
+.usage-model-search > svg {
+  position: absolute;
+  left: 10px;
+  top: 9px;
+  color: var(--fg-3);
+  pointer-events: none;
+}
+.usage-model-search input { width: 100%; height: 32px; padding-left: 32px; }
+.usage-model-filters > select { flex: none; max-width: 100%; }
+
+/* 表格容器：横向滚动 + 圆角。滚动条自己一条，别把表头也滚走。 */
+.usage-model-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-md);
+  background: var(--bg-1);
+}
+.usage-model-scroll:focus-visible { outline: 2px solid var(--fg-0); outline-offset: 2px; }
+
+.usage-model-table {
+  width: 100%;
+  min-width: 980px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-model-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line-1);
+  background: var(--bg-2);
+  font-size: 10px;
+  font-weight: 560;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+  text-align: right;
+  white-space: nowrap;
+}
+.usage-model-table th:first-child { text-align: left; }
+
+.usage-model-table td {
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--line-1);
+  font-family: var(--mono-font);
+  font-size: 12px;
+  color: var(--fg-1);
+  text-align: right;
+  white-space: nowrap;
+}
+.usage-model-table tbody tr:last-child td { border-bottom: 0; }
+
+/* 首列冻结：横向滚动时模型名始终可见 */
+.usage-model-table th:first-child,
+.usage-model-table td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--bg-1);
+  border-right: 1px solid var(--line-1);
+  text-align: left;
+  white-space: normal;
+  min-width: 190px;
+  max-width: 280px;
+}
+.usage-model-table th:first-child { z-index: 3; background: var(--bg-2); }
+
+.usage-model-table td:first-child strong {
+  display: block;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--fg-0);
+  overflow-wrap: anywhere;
+}
+.usage-model-table td:first-child code {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+.usage-model-table td small {
+  display: block;
+  margin-top: 2px;
+  font-size: 9.5px;
+  color: var(--fg-3);
+}
+
+/* 行悬停：整行提亮 + 首列一道竖条 */
+.usage-model-table tbody tr { transition: background-color var(--dur-fast) var(--ease-snap); }
+.usage-model-table tbody tr:hover td { background: var(--bg-2); }
+.usage-model-table tbody tr:hover td:first-child { background: var(--bg-2); }
+.usage-model-table tbody tr td:first-child { position: sticky; }
+.usage-model-table tbody tr td:first-child::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--fg-0);
+  transform: scaleY(0);
+  transition: transform var(--dur-base) var(--ease-out-expo);
+}
+.usage-model-table tbody tr:hover td:first-child::before,
+.usage-model-table tbody tr:focus-within td:first-child::before { transform: scaleY(1); }
+
+/* ── 空态 ─────────────────────────────────────────────────────────────────── */
+.usage-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 40px 20px 44px;
+  text-align: center;
+  color: var(--fg-2);
+}
+.usage-empty > svg {
+  color: var(--fg-3);
+  margin-bottom: 4px;
+  animation: m-pulse 4s var(--ease-out-expo) infinite;
+}
+.usage-empty h3 { font-size: 13px; color: var(--fg-0); }
+.usage-empty p { font-size: 11.5px; max-width: 44ch; line-height: 1.7; }
+
+/* ── 分页 ─────────────────────────────────────────────────────────────────── */
+.usage-pagination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 12px;
+  font-size: 11px;
+  color: var(--fg-2);
+}
+.usage-pagination > span { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.usage-pagination > span:first-child { margin-right: auto; color: var(--fg-1); }
+
+/* ── 响应式 ───────────────────────────────────────────────────────────────── */
+@media (max-width: 1200px) {
+  .usage-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 950px) {
+  .usage-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+}
+
+@media (max-width: 700px) {
+  .usage-metrics { gap: 9px; }
+  .usage-metrics .ov-metric { padding: 12px 13px; }
+  .usage-metrics .ov-metric strong { font-size: 23px; }
+  .usage-scope { gap: 5px 12px; font-size: 10.5px; }
+  .usage-scope > span + span { padding-left: 12px; }
+  .usage-trend-chart { height: 156px; gap: 6px; }
+  .usage-window-total strong { font-size: 25px; }
+  .usage-model-search { flex-basis: 100%; max-width: none; }
+  .usage-pagination { gap: 7px; }
+  .usage-pagination > span:first-child { flex-basis: 100%; margin-right: 0; }
+  .usage-empty { padding: 32px 16px 36px; }
+}
+
+@media (max-width: 430px) {
+  .usage-metrics { grid-template-columns: minmax(0, 1fr); }
+  .usage-pagination > .ui-button { flex: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .usage-metrics .ov-metric,
+  .usage-scope,
+  .usage-trend,
+  .usage-model-panel,
+  .usage-feedback,
+  .usage-day-bar,
+  .usage-empty > svg {
+    animation: none !important;
+  }
+}

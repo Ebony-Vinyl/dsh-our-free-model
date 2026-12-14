@@ -1,0 +1,24 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Yan-Zero/dsh-std/3df054302468d2091859db4b3bd079042d33f100/packages/manifest/schema/dsh-plugin-0.15.schema.json",
+  "manifestVersion": "0.15",
+  "id": "dev.ebony-vinyl.dsh-our-free-model",
+  "name": "dsh-our-free-model",
+  "version": "3.1.0",
+  "facets": {
+    "host": {
+      "entry": "index.js",
+      "apiVersion": "v1alpha1"
+    }
+  },
+  "license": "MIT",
+  "source": {
+    "repository": "https://github.com/Ebony-Vinyl/dsh-our-free-model",
+    "revision": "04971b95da3b7f63ae3ce693a60ee8b8a39bab71"
+  },
+  "x-ecosystem-packaging": {
+    "adapterIsolation": "adapter/kernel.js is the only module that may import @deepseek-ai/*; enforced by scripts/catalog-test.mjs",
+    "managedInstallation": "set distribution=managed (bundle config or settings.json) to stand down the self-updater, the announcement feed and the hot reload",
+    "integrityRecord": "catalog/integrity.json, generated with feed/manifest.json by scripts/build-manifest.mjs",
+    "provenance": "catalog/provenance.json"
+  }
+}
