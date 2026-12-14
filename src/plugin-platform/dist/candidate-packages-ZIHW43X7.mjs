@@ -20,7 +20,7 @@ import {
   stableStringify,
   verifyArtifact,
   verifyIndex
-} from "./chunk-2W3KKHCY.mjs";
+} from "./chunk-T4XJSEJ6.mjs";
 import {
   exactObject,
   requireThat

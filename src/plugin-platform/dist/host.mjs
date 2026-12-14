@@ -49,7 +49,7 @@ import {
   validateNetwork,
   verifyArtifact,
   waitFor
-} from "./chunk-2W3KKHCY.mjs";
+} from "./chunk-T4XJSEJ6.mjs";
 import {
   bounded,
   canonical,
@@ -127,6 +127,7 @@ var messages = Object.freeze({
   AUTH_EXPIRED: "Authentication expired.",
   AUTH_RESTART_REQUIRED: "This authentication session must restart after host recovery.",
   AUTH_ADAPTER_FAILED: "The authentication adapter could not complete this operation.",
+  AUTH_RESPONSE_HEADERS_TOO_LARGE: "The upstream response headers exceeded the allowed size.",
   AUTH_ADAPTER_INVALID: "The authentication adapter returned an invalid result.",
   AUTH_REFRESH_UNAVAILABLE: "This provider has no connected credential refresh adapter.",
   AUTH_POLICY_UNAVAILABLE: "The host account policy is not connected.",
@@ -4724,7 +4725,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-7VFZQSK2.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-ZIHW43X7.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
@@ -6245,6 +6246,11 @@ function createProductionAuthPorts({ packageId, manifest, host, environment = pr
       }
       const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks2, size));
       return { text, status: response.status, headers: { ...response.headers["content-type"] ? { "content-type": response.headers["content-type"] } : {}, ...profile.redirectMode === "manual" && typeof response.headers.location === "string" ? { location: response.headers.location } : {}, ...response.headers["set-cookie"] ? { "set-cookie": Array.isArray(response.headers["set-cookie"]) ? [...response.headers["set-cookie"]] : [response.headers["set-cookie"]] } : {} } };
+    } catch (error) {
+      if (error instanceof TransportError && error.code === "RESPONSE_HEADERS_TOO_LARGE") {
+        throw new AuthError("AUTH_RESPONSE_HEADERS_TOO_LARGE");
+      }
+      throw error;
     } finally {
       await response?.cancel();
       await transport.shutdown();
