@@ -817,8 +817,17 @@ export class TraeAdapter extends LlmAdapter {
    * 白名单 + 模型来自兜底表」的组合出现两条判据不一致；故准入只在解析器一处
    * 执行（单一真相源）。
    */
-  private channelFor(model: string): string {
-    const channel = this.remoteMeta.get(model)?.function
+  private channelFor(model: string, maxMode = false): string {
+    const meta = this.remoteMeta.get(model)
+    // ⚠️ Max 请求必须发到**声明 Max 的那个通道**（解析时记在 `maxModeChannel`）：
+    // 同一模型常有多条通道配置，合并后保留的那条未必带 Max（实测
+    // `mimo-v2.6-pro` 的 `max_mode` 只在 `solo_agent`，合并却落在 `solo_work_lite`）。
+    // 发错通道时上游仍按 dev 档校验，1M 输入会被拒 —— 表现就是「开了 Max 没生效」。
+    if (maxMode) {
+      const maxChannel = meta?.maxModeChannel
+      if (maxChannel !== undefined && maxChannel.length > 0) return maxChannel
+    }
+    const channel = meta?.function
     return channel !== undefined && channel.length > 0 ? channel : this.product.function
   }
 
@@ -827,7 +836,13 @@ export class TraeAdapter extends LlmAdapter {
    */
   private contextWindowFor(model: string, maxMode: boolean): number | undefined {
     const meta = this.remoteMeta.get(model)
-    const declared = maxMode ? meta?.maxContextWindow : meta?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow
+    // ⚠️ 括号不能省：写成 `maxMode ? a : b ?? c` 时，Max 分支**完全不看** dev 与
+    // 兜底表，模型一旦没声明 `context_window_tokens.max` 就返回 undefined，
+    // 调用方再退回 200K —— Max 静默失效（实测 `Doubao-Seed-2.0-Code` 的
+    // `solo_work_lite` 条目：`max_mode: true` 却没有 `max`）。
+    const declared = (maxMode ? meta?.maxContextWindow : undefined)
+      ?? meta?.contextWindow
+      ?? this.fallbackIndex.get(model)?.contextWindow
     return declared === undefined ? undefined : Math.min(declared, maxMode ? TRAE_MAX_CONTEXT_TOKENS : TRAE_DEV_CONTEXT_TOKENS)
   }
 
@@ -1202,7 +1217,7 @@ export class TraeAdapter extends LlmAdapter {
     // 一次性完成 OpenAI → SOLO 转换（含 messages 规范化、tools 序列化、
     // tool_choice 归一化、config_name 注入），并**按模型路由通道** ——
     // 同一模型只在列出它的通道里可调用（发错通道会得到流内 4001）。
-    const bodyObj = transformToSOLOBody(openaiBody, undefined, this.channelFor(options.model))
+    const bodyObj = transformToSOLOBody(openaiBody, undefined, this.channelFor(options.model, maxMode))
 
     if (billing) bodyObj.session_id = billing.sessionId
     // 401、限流等可能换号，必须从成功返回流的那个账号构造账单请求。

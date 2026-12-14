@@ -18,7 +18,7 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
   const { compatibleHarnessPromptMessage } = await import('../vendor/channel-pack/src/harness-identity.ts')
   const { TraeAdapter } = await import('../vendor/channel-pack/src/trae-adapter.ts')
   const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
-  const { traeMaxModeFields } = await import('../vendor/channel-pack/src/trae.ts')
+  const { traeMaxModeFields, parseTraeBatchModelList } = await import('../vendor/channel-pack/src/trae.ts')
   const create = QoderEncryptedInfer.create
   const headersTimeout = process.env.DSH_QODER_HEADERS_TIMEOUT_MS
   const previousOutlet = { active: outletState.active, respond: outletState.respond }
@@ -205,6 +205,95 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
     assert.equal(narrowFields.prompt_max_tokens + narrowFields.max_tokens, 16000)
     assert.equal(narrowFields.max_tokens, 16000)
     console.log('ok  TRAE: default Dev declarations and complete wire unchanged, eligible Max only up to 1M, embedded 413 still terminal')
+
+    // Max 能力是**逐条目**的：同一模型在多个通道各有一条配置，只有一部分标了
+    // `display_config.max_mode` 并给出 `context_window_tokens.max`。合并重复 id
+    // 只保留一条（规则 1/2/3 的决定因素是推理档位与通道优先级），Max 字段若跟着
+    // 被选中的那条走就会丢：实测 `mimo-v2.6-pro` 的 Max 在 `solo_agent`、档位在
+    // `solo_work_lite`，合并后落在后者 → 开了「更大上下文（Max）」仍是 200K。
+    const batchEntry = ({ id, maxMode, dev, max, thinking = false, maxDetail }) => ({
+      config_name: id,
+      config_switch: true,
+      usage: 'chat_completion',
+      context_window_tokens: max === undefined ? { dev } : { dev, max },
+      display_config: { display_name: id, is_custom_model: false, max_mode: maxMode },
+      reasoning_effort_config: thinking
+        ? { support_thinking: true, options: ['low', 'high'] }
+        : { support_thinking: false },
+      model_detail_list: [
+        { model_name: `${id}__dev`, max_tokens: maxDetail ?? 32000 },
+        ...max === undefined ? [] : [{ model_name: `${id}__max`, max_tokens: 64000 }],
+      ],
+    })
+    const batch = parseTraeBatchModelList({
+      function_configs: [
+        // `solo_agent` 在前（真实响应顺序）：Max 只在这里声明，且该条目不声明
+        // 思考档位 → 规则 3「后覆盖前」让 `solo_work_lite` 拿走展示与通道。
+        {
+          function: 'solo_agent',
+          config_info_list: [batchEntry({ id: 'max-elsewhere', maxMode: true, dev: 200_000, max: 981_504 })],
+        },
+        {
+          function: 'solo_work_lite',
+          config_info_list: [batchEntry({ id: 'max-elsewhere', maxMode: false, dev: 200_000 })],
+        },
+        // 反例：Max 条目的窗口并不比 dev 大（`solo_coder` 对多数模型就是这样），
+        // 并集不得把模型从 200K 换到更小的 184K。
+        {
+          function: 'solo_coder',
+          config_info_list: [batchEntry({ id: 'max-not-bigger', maxMode: true, dev: 184_000, max: 184_000 })],
+        },
+        {
+          function: 'solo_agent',
+          config_info_list: [batchEntry({ id: 'max-not-bigger', maxMode: false, dev: 256_000, thinking: true })],
+        },
+        // 反例：被选中的条目 `max_mode: true` 却没有 `context_window_tokens.max`。
+        {
+          function: 'solo_work_lite',
+          config_info_list: [batchEntry({ id: 'max-without-window', maxMode: true, dev: 232_768 })],
+        },
+      ],
+    })
+    const byId = new Map(batch.map((entry) => [entry.id, entry]))
+    assert.equal(byId.get('max-elsewhere').function, 'solo_work_lite', 'display entry stays on the effort-declaring channel')
+    assert.equal(byId.get('max-elsewhere').maxMode, true, 'Max capability survives the cross-channel merge')
+    assert.equal(byId.get('max-elsewhere').maxContextWindow, 981_504)
+    assert.equal(byId.get('max-elsewhere').maxModeChannel, 'solo_agent', 'Max requests route to the channel that declared it')
+    assert.equal(byId.get('max-not-bigger').maxMode, false, 'a Max window no larger than dev earns nothing')
+    assert.equal(byId.get('max-not-bigger').maxModeChannel, undefined)
+    assert.equal(byId.get('max-without-window').maxMode, true)
+    assert.equal(byId.get('max-without-window').maxContextWindow, undefined)
+
+    const wireFor = async (maxMode, model) => {
+      let wire
+      const trae = new TraeAdapter({
+        credentialRef: 'FIXTURE',
+        product: { ...TRAE, maxMode },
+        resolveCredential: async () => ({ access_token: 'fixture', machine_id: 'fixture', device_id: 'fixture', uid: 'fixture', refresh_token: '' }),
+        refresh: async () => {},
+        fetchRemoteModels: async () => batch,
+        fetchImpl: async (_url, init) => { wire = init.body; return new Response('event: done\ndata: {"finish_reason":"stop"}\n\n') },
+      })
+      const resolved = await trae.resolveModel('trae', model)
+      await collect(trae.stream({ provider: 'trae', model, messages: [text('user', 'hello')] }))
+      return { resolved, sent: JSON.parse(wire) }
+    }
+    const maxElsewhere = await wireFor(true, 'max-elsewhere')
+    assert.deepEqual(maxElsewhere.resolved.context, { contextWindow: 981_504 })
+    assert.equal(maxElsewhere.sent.function, 'solo_agent')
+    assert.equal(maxElsewhere.sent.context_window_size, 981_504)
+    assert.equal(maxElsewhere.sent.model_selection_strategy, 'max')
+    const maxOff = await wireFor(false, 'max-elsewhere')
+    assert.deepEqual(maxOff.resolved.context, { contextWindow: 200_000 })
+    assert.equal(maxOff.sent.function, 'solo_work_lite')
+    assert.equal(maxOff.sent.model_selection_strategy, undefined)
+    const notBigger = await wireFor(true, 'max-not-bigger')
+    assert.deepEqual(notBigger.resolved.context, { contextWindow: 200_000 }, 'dev stays the declared window, not the smaller Max entry')
+    assert.equal(notBigger.sent.function, 'solo_agent')
+    const withoutWindow = await wireFor(true, 'max-without-window')
+    assert.deepEqual(withoutWindow.resolved.context, { contextWindow: 232_768 }, 'Max without a declared max window still uses dev')
+    assert.equal(withoutWindow.sent.context_window_size, 232_768)
+    console.log('ok  TRAE: Max capability is merged across channel entries, routed to the declaring channel, and never narrows dev')
 
     // #1055: TRAE projects request images like the other body-limited lanes,
     // through the mounted bridge down to the fetched body.

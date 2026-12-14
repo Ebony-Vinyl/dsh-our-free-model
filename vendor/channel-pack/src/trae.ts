@@ -801,6 +801,17 @@ export interface TraeRemoteModel {
    */
   maxMode?: boolean
   /**
+   * 声明 {@link maxMode} 的那个通道（`function`）。
+   *
+   * ⚠️ Max 能力是**逐条目**的：同一个模型在多个通道里各有一条配置，只有其中
+   * 一部分把 `display_config.max_mode` 标成 `true`、并给出
+   * `context_window_tokens.max`。合并重复 id 时被选中的那条**未必**是带 Max 的
+   * 那条，因此这里单独记下 Max 条目所属通道，发送 Max 请求时按它路由
+   * （见 `TraeAdapter.channelFor`）；否则 Max 字段会发给一个没有声明 Max 的
+   * 通道，上游照旧按 dev 档校验。
+   */
+  maxModeChannel?: string
+  /**
    * `context_window_tokens.max` —— Max 模式下的上下文窗口（通常 1000000）。
    *
    * ⚠️ 与 {@link contextWindow} 的区别：后者是 `dev`（默认 200000）**恒定可用**；
@@ -1266,6 +1277,8 @@ export function parseTraeBatchModelList(
   const byId = new Map<string, TraeRemoteModel>()
   /** 已选条目所在通道的优先级（仅用于规则 2 的择优）。 */
   const chosenRank = new Map<string, number>()
+  /** 同一 id 的全部合格条目：Max 能力要跨通道取并集（见 `withTraeMaxEntitlement`）。 */
+  const entriesById = new Map<string, TraeRemoteModel[]>()
   for (const group of groups) {
     if (typeof group !== 'object' || group === null) continue
     const g = group as Record<string, unknown>
@@ -1293,6 +1306,9 @@ export function parseTraeBatchModelList(
       if (model.usage !== undefined && model.usage !== 'chat_completion') continue
       if (model.isEnabled === false) continue
       if (model.isHidden === true) continue
+      const bucket = entriesById.get(model.id)
+      if (bucket === undefined) entriesById.set(model.id, [model])
+      else bucket.push(model)
       const incumbent = byId.get(model.id)
       if (incumbent === undefined) {
         byId.set(model.id, model)
@@ -1317,7 +1333,70 @@ export function parseTraeBatchModelList(
       chosenRank.set(model.id, rankOf(channel))
     }
   }
-  return [...byId.values()]
+  // 合并规则只负责「展示/档位/通道」三选一，Max 能力**不能**跟着被选中的那条
+  // 走：同一模型在多个通道各有一条配置，而 `max_mode` 只写在其中一部分（实测
+  // `mimo-v2.6-pro` / `minimax-m3` / `Doubao-Seed-Evolving` 都在 `solo_agent`
+  // 标了 Max，合并后却落在 `solo_work_lite`，于是开了 Max 仍是 200K）。这里再
+  // 并入并集。
+  return [...byId.values()].map((model) =>
+    withTraeMaxEntitlement(model, entriesById.get(model.id) ?? [], channelPriority))
+}
+
+/**
+ * 把同一模型在**其它通道**声明的 Max 能力并回已选条目。
+ *
+ * 判据与 {@link TraeAdapter.maxModeFor} 对齐，只并「真的能换来更大窗口」的条目：
+ *
+ * - 条目必须 `max_mode === true` **且**声明了 `context_window_tokens.max`；
+ * - 该窗口必须**大于 Dev 上限**（{@link TRAE_DEV_CONTEXT_TOKENS}，200K）。
+ *
+ * 第二条是必要的：`solo_coder` 对几乎所有模型都标了 `max_mode: true`，但它的
+ * `max` 往往只有 184000～200000。若只按 `max_mode` 并集，`Doubao-Seed-Code`
+ * 这类模型会从 200000 被换到 `solo_coder` 的 184000 —— 开了 Max 反而更小；
+ * 连 200K 都到不了的条目也不值得为它换通道（`minimax-m2.7` 会从 116000 挪到
+ * `solo_coder`，收益只有 200K 且多一次通道迁移），本函数只收「超过 Dev 上限」
+ * 的 Max 条目。
+ *
+ * 多个通道都合格时取**窗口最大**的那条（相同则取通道优先级更靠前者），
+ * 因为远端对同一模型的 Max 窗口确实会不一致。
+ */
+function withTraeMaxEntitlement(
+  chosen: TraeRemoteModel,
+  entries: readonly TraeRemoteModel[],
+  channelPriority: readonly string[],
+): TraeRemoteModel {
+  const isMaxCandidate = (entry: TraeRemoteModel): boolean =>
+    entry.maxMode === true
+    && entry.maxContextWindow !== undefined
+    && entry.maxContextWindow > TRAE_DEV_CONTEXT_TOKENS
+  if (isMaxCandidate(chosen)) return chosen
+  let best: TraeRemoteModel | undefined
+  for (const entry of entries) {
+    if (!isMaxCandidate(entry)) continue
+    if (best === undefined) {
+      best = entry
+      continue
+    }
+    const current = entry.maxContextWindow ?? 0
+    const incumbent = best.maxContextWindow ?? 0
+    if (current > incumbent) best = entry
+    else if (current === incumbent && priorityOf(entry, channelPriority) < priorityOf(best, channelPriority)) best = entry
+  }
+  if (best === undefined) return chosen
+  return {
+    ...chosen,
+    maxMode: true,
+    maxContextWindow: best.maxContextWindow,
+    maxModeChannel: best.function,
+    ...best.maxModeOutputTokens === undefined ? {} : { maxModeOutputTokens: best.maxModeOutputTokens },
+  }
+}
+
+/** 条目所属通道在优先级表里的下标；不在表内（含未声明）时为 +∞。 */
+function priorityOf(model: TraeRemoteModel, channelPriority: readonly string[]): number {
+  if (model.function === undefined) return Number.POSITIVE_INFINITY
+  const rank = channelPriority.indexOf(model.function)
+  return rank < 0 ? Number.POSITIVE_INFINITY : rank
 }
 
 /**
