@@ -239,8 +239,8 @@
     },
     {
       "path": "src/forward.js",
-      "size": 89229,
-      "sha256": "9e9bfe1bbdcea01ec35aa9d68ed866d2e4931500a140e2b7e286c2e31e44ddea"
+      "size": 89264,
+      "sha256": "9fc31c4287c7b6fe08a4ac1e3c5e1a935a62986149dbeba7166ebf783ca2b1f9"
     },
     {
       "path": "src/gemini.js",
