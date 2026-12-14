@@ -52,7 +52,7 @@ function installedPackage(dir) {
   return dir
 }
 
-/** Serve the repository the way GitHub does, so file URLs resolve beside it. */
+/** Serve canonical release bytes so file URLs resolve beside the manifest. */
 let tampered = null
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(String(req.url ?? '').split('?')[0])
@@ -68,8 +68,10 @@ const server = http.createServer((req, res) => {
     return
   }
   res.writeHead(200, { 'content-type': 'application/octet-stream' })
-  // What GitHub hands out is the blob, and the blob is LF: serve the same, or the
-  // test would be downloading something no user ever does.
+  // The install test uses the builder's canonical bytes. The independent Git
+  // index audit below proves that raw hosts will serve those exact bytes: an
+  // existing CRLF blob does not become LF merely because `.gitattributes` asks
+  // for LF in future commits.
   res.end(publishedBytes(fs.readFileSync(file)))
 })
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -105,6 +107,26 @@ await check('the manifest describes the tree it lives in', () => {
     return body.length !== row.size || sha(body) !== row.sha256
   })
   assert(drifted.length === 0, `drifted: ${drifted.map(row => row.path).join(', ')} — run: node scripts/build-manifest.mjs`)
+})
+
+await check('the manifest describes the Git index blobs byte for byte', () => {
+  // raw.githubusercontent serves the committed blob verbatim, not the normalized
+  // working-tree bytes checked above. On a clean release checkout the index is
+  // HEAD; locally, auditing the index tests exactly what would be committed.
+  const drifted = []
+  for (const row of manifest.files) {
+    const result = spawnSync('git', ['show', `:${row.path}`], {
+      cwd: repo,
+      encoding: 'buffer',
+      maxBuffer: 64 * 1024 * 1024,
+    })
+    assert(!result.error && result.status === 0, `cannot read Git blob ${row.path}: ${result.error?.message ?? result.stderr.toString('utf8').trim()}`)
+    const body = result.stdout
+    if (body.length !== row.size || sha(body) !== row.sha256) {
+      drifted.push(`${row.path} (Git ${body.length} bytes, manifest ${row.size})`)
+    }
+  }
+  assert(drifted.length === 0, `Git blob drift: ${drifted.join(', ')} — normalize line endings or rebuild and sign the manifest`)
 })
 
 await check('every file the package ships is named by the manifest, however deep', () => {

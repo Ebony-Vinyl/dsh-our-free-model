@@ -1,13 +1,12 @@
 /**
- * The bytes an installed user actually receives for a file in this repository.
+ * The canonical bytes an installed user should receive for a repository file.
  *
- * `.gitattributes` says `* text=auto eol=lf`, so git stores and serves the LF blob
- * for every text file — through a `git+https` dependency, through
- * raw.githubusercontent, and through jsDelivr alike. An editor on Windows can
- * leave the *working tree* in CRLF without `git status` objecting, and a release
- * manifest built from those bytes promises a file that is a few hundred bytes
- * longer than the one that downloads. The upgrader verifies size first, so every
- * user's upgrade then fails at staging: issue #1 again, wearing line endings.
+ * `.gitattributes` says `* text=auto eol=lf`, so an editor on Windows can leave
+ * the *working tree* in CRLF without changing the intended LF release bytes.
+ * Normalizing here keeps the manifest stable across working-tree line endings.
+ * A blob already committed with CRLF is different: raw.githubusercontent and
+ * jsDelivr serve that stored blob verbatim, so `release-e2e.mjs` independently
+ * audits the Git index rather than passing its bytes through this helper.
  *
  * Both sides of that boundary — the builder that writes the manifest and the
  * end-to-end gate that reads it — have to mean the same thing by "the file",
