@@ -81,12 +81,20 @@ export function continuationMessages(messages, partialAnswer) {
   return [...history, { role: 'user', content: [{ type: 'text', text: instruction }] }]
 }
 
+// 字节 → token 的粗估系数。contextWindow 与 outputBudget 都以 token 计，而 payload 与
+// checkpoint 只有 UTF-8 字节；拿字节直接和 token 比，长英文 payload（约 4 字节/token）
+// 会被按字节当 token 算，把本可放行的续写拒掉（#982）。英文散文约 4 字节/token，密集
+// CJK 每字 3 字节也大致是 1 token，取 3 对两类文本都不低估 token —— 方向是保守的：
+// 宁可少续一次，也不发一个上游必然 400 的请求。
+export const ESTIMATED_BYTES_PER_TOKEN = 3
+const estimateTokens = bytes => Math.ceil(bytes / ESTIMATED_BYTES_PER_TOKEN)
+
 /** 文本字节只作保守余量检查，不宣称是模型 tokenizer 的精确计数。 */
 export function checkpointFits(payload, entry, checkpoint, outputBudget) {
   const context = entry.contextWindow
   if (!Number.isFinite(context) || context <= 0) return true
-  const checkpointBytes = Buffer.byteLength(checkpoint, 'utf8')
-  if (checkpointBytes > Math.max(0, context - outputBudget) / 2) return false
+  // 检查点最多占「窗口扣掉输出预算」的一半，另一半留给续写自己的思考与正文。
+  if (estimateTokens(Buffer.byteLength(checkpoint, 'utf8')) > Math.max(0, context - outputBudget) / 2) return false
   const OMITTED = '[image omitted from text estimate]'
   const textBytes = Buffer.byteLength(JSON.stringify(payload, function (key, value) {
     if (key === 'image_url') {
@@ -97,7 +105,7 @@ export function checkpointFits(payload, entry, checkpoint, outputBudget) {
     if (key === 'data' && this?.type === 'base64' && typeof value === 'string') return OMITTED
     return value
   }), 'utf8')
-  return textBytes + outputBudget < context
+  return estimateTokens(textBytes) + outputBudget < context
 }
 
 export function addUsage(total, usage, present) {

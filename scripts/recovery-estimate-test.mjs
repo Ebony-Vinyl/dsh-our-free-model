@@ -6,14 +6,18 @@
  * 被低估，「装不下的续写」被判成「装得下」，多发一次上游必然 400 的请求
  * （cycles/C06 B-AUDIT §3）。
  *
+ * 余量检查两侧统一到 token：窗口与输出预算本就是 token，payload/checkpoint 的字节
+ * 按 ESTIMATED_BYTES_PER_TOKEN 粗估后再比。旧实现拿字节直接和 token 比，200 KB 英文
+ * payload 在 128K 窗口下被当成 20 万 token 误拒（#982）。
+ *
  * 纯函数：不监听端口、不写临时文件、不 spawn 任何进程。
  * 运行：node scripts/recovery-estimate-test.mjs
  */
-import { checkpointFits } from '../src/recovery.js'
+import { checkpointFits, ESTIMATED_BYTES_PER_TOKEN } from '../src/recovery.js'
 
 const SCHEMA_PAD = 5000
 const IMAGE_PAD = 100000
-const WINDOW = 6000
+const WINDOW = 5000
 const BUDGET = 4096
 const CHECKPOINT = 'reasoning'
 
@@ -121,8 +125,29 @@ const exactPayload = {
   messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }],
 }
 const exactBytes = Buffer.byteLength(JSON.stringify(exactPayload), 'utf8')
+const exactTokens = Math.ceil(exactBytes / ESTIMATED_BYTES_PER_TOKEN)
 check('FIT-9 exact-equality-is-not-a-fit',
-  exactPayload, { contextWindow: exactBytes + BUDGET }, false, '', BUDGET)
+  exactPayload, { contextWindow: exactTokens + BUDGET }, false, '', BUDGET)
+
+// FIT-10：窗口与预算按 token 计。200 KB 英文 payload 约 66K 估算 token + 8K 输出，
+// 在 128K 窗口下放行；旧实现按字节比成 208K token，把恢复直接拒死。
+const bigPayload = text => ({ model: 'm', messages: [{ role: 'user', content: [{ type: 'text', text }] }] })
+check('FIT-10 ascii-payload-is-measured-in-tokens',
+  bigPayload('a'.repeat(200000)), { contextWindow: 128000 }, true, 'reasoning', 8192)
+
+// FIT-11：估算系数对 CJK 不低估：6 万汉字 = 18 万字节 ≈ 6 万 token，放行；
+// 40 万汉字 ≈ 40 万 token，拒绝。
+check('FIT-11a cjk-payload-that-fits-is-admitted',
+  bigPayload('中'.repeat(60000)), { contextWindow: 128000 }, true, 'reasoning', 8192)
+check('FIT-11b cjk-payload-over-the-window-is-refused',
+  bigPayload('中'.repeat(400000)), { contextWindow: 128000 }, false, 'reasoning', 8192)
+
+// FIT-12：checkpoint 阈值同样按 token：10 万字节 ≈ 3.4 万 token，不到剩余窗口
+// （128K - 8K = 120K token）的一半，放行；20 万字节 ≈ 6.7 万 token，超过一半，拒绝。
+check('FIT-12a checkpoint-bytes-below-half-window-fit',
+  bigPayload('hi'), { contextWindow: 128000 }, true, 'r'.repeat(100000), 8192)
+check('FIT-12b checkpoint-bytes-above-half-window-are-refused',
+  bigPayload('hi'), { contextWindow: 128000 }, false, 'r'.repeat(200000), 8192)
 
 console.log(failures === 0 ? '\nall recovery-estimate checks passed' : '\n' + failures + ' check(s) failed')
 process.exitCode = failures === 0 ? 0 : 1
