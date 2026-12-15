@@ -126,6 +126,7 @@ async function verifyCoreManagementSummary() {
   const runtime = createModelRuntime({ ...stores, logger })
   const management = createManagement({
     stores, runtime,
+    eac: { cached: () => undefined, status: async () => ({ authorized: true, starred: true }) },
     info: () => ({ version: 'core-composition-test', dataDir: coreDataDir, networkMode: 'fixture' }),
   })
   const server = http.createServer((req, res) => {
@@ -143,7 +144,22 @@ async function verifyCoreManagementSummary() {
     assert.equal(response.status, 200)
     const summary = await response.json()
     assert.equal(summary.catalog.length, 6)
+    assert.ok(summary.nvidiaPreview.some(row => row.kind === 'embedding'))
+    assert.ok(summary.nvidiaPreview.some(row => row.audioInput))
+    assert.ok(!summary.catalog.some(row => row.providerId === 'nvidia_nim'))
     assert.equal(summary.catalog.every(row => row.routable === true), true)
+    // A GitHub grant doesn't say whether the local NVIDIA provider can be used.
+    const checkProvider = async expected => {
+      const result = await fetch(`http://127.0.0.1:${server.address().port}/api/management/eac/status`, {
+        headers: { authorization: `Bearer ${coreKey}` }, signal: AbortSignal.timeout(10000),
+      })
+      assert.deepEqual(await result.json(), { authorized: true, starred: true, nvidiaConfigured: expected })
+    }
+    await checkProvider(false)
+    for (const [enabled, apiKey, expected] of [[true, 'fixture', true], [false, 'fixture', false], [true, '', false]]) {
+      stores.settings.update({ aggregate: { enabled: true, providers: { nvidia_nim: { enabled, apiKey } } } })
+      await checkProvider(expected)
+    }
   } finally {
     server.closeAllConnections()
     await new Promise(resolve => server.close(resolve))

@@ -697,9 +697,7 @@ label.settings-field { cursor: pointer; }
 }
 .desktop-update-progress progress::-moz-progress-bar { background: var(--fg-0); border-radius: inherit; }
 .desktop-update-notes {
-  max-height: 400px;
-  overflow: auto;
-  font-size: 11.5px;
+  font-size: 13px;
   line-height: 1.8;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

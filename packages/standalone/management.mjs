@@ -7,7 +7,8 @@ import { generateKey } from '../../src/forward.js'
 import { c10Failure, c10Fault, c10UpstreamFault, serveC10Audio, withRequestSignal } from '../../src/forward.js'
 import { C10_CLOUD_VISION, c10VisionFor } from '../../src/adapter.js'
 import { createLocalModels } from '../../src/local-models.js'
-import { postAggregateStreamed } from '../../src/aggregate.js'
+import { postAggregateStreamed, resolveProvider } from '../../src/aggregate.js'
+import { nvidiaModelPreview } from '../../src/providers/index.js'
 import { structuralRejection } from '../../src/trust.js'
 import { workbenchHttpFailure, serveCandidateRpc, isCandidatePageResource } from '../../src/plugin-platform/dist/host.mjs'
 import { openLoginTerminal } from './login-terminal.mjs'
@@ -450,6 +451,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       ...info(),
       channels: channels?.state(),
       eacAuth: eac?.cached(),
+      nvidiaPreview: nvidiaModelPreview(),
       settings: managementSettings(stores.settings.get()),
       catalogSyncedAt: stores.settings.get().catalogSyncedAt ?? 0,
       probedAt: available.at ?? 0,
@@ -1028,7 +1030,20 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       const params = new URL(req.url, 'http://localhost').searchParams
       const route = pathname.slice(PREFIX.length)
       let result
-      if (method === 'GET' && route === '/eac/status') result = await eac.status()
+      if (method === 'GET' && route === '/eac/status') {
+        const auth = await eac.status()
+        const aggregate = readAggregate()
+        // Use the dispatcher's local configuration rules. Never return its
+        // credentials, headers or endpoint, and don't probe a remote provider.
+        let nvidiaConfigured = false
+        if (aggregate.enabled !== false) {
+          try {
+            resolveProvider(aggregate, 'nvidia_nim')
+            nvidiaConfigured = true
+          } catch { /* absent, disabled or incomplete provider */ }
+        }
+        result = { ...auth, nvidiaConfigured }
+      }
       else if (method === 'GET' && route === '/eac/login/poll') result = await eac.poll(params.get('link') ?? '')
       else if (method === 'GET' && route === '/eac/pool') result = await eac.pool()
       else if (method === 'POST') {

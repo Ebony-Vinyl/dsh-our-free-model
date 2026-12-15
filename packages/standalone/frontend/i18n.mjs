@@ -1074,7 +1074,10 @@ export const DICT = {
     'upd.preparing': '正在准备安装，请等待客户端退出并重新打开。',
     'upd.notesTitle': '更新说明 · v{version}',
     'upd.notesDate': '正式发布',
-    'upd.notesEmpty': '此版本未附更新说明。',
+    'upd.expand': '展开更新内容',
+    'upd.less': '收起更新内容',
+    'upd.notesEmpty': '暂未获取到更新说明，仍可下载已核验来源的安装包。',
+    'upd.releaseLink': '在 GitHub 查看此版本',
     'upd.loadFailed': '无法读取更新状态',
     'upd.requestFailed': '更新请求失败，请重试',
     // —— 插件中心（plugins.tsx / market-stats-data.mjs）——
@@ -2413,7 +2416,10 @@ export const DICT = {
     'upd.preparing': 'Preparing the installation; the client will quit and reopen.',
     'upd.notesTitle': 'Release notes · v{version}',
     'upd.notesDate': 'Official release',
-    'upd.notesEmpty': 'This release has no notes.',
+    'upd.expand': 'Show changes',
+    'upd.less': 'Hide changes',
+    'upd.notesEmpty': 'Release notes are unavailable. You can still download the installer.',
+    'upd.releaseLink': 'View this release on GitHub',
     'upd.loadFailed': 'Could not read the update status',
     'upd.requestFailed': 'Update request failed; try again',
     // —— Plugin center (plugins.tsx / market-stats-data.mjs) ——

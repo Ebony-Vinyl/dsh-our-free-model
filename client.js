@@ -174,7 +174,14 @@ window.__ModuleLoader__.load({
         'eac.lockedTitle': '需要 GitHub 授权并 star 仓库后使用',
         'eac.lockedNote': '未授权：点下方按钮用 GitHub 登录并 star 仓库，或到「EAC 渠道授权」区完成。',
         'nvidiaNim.lockedTitle': 'NVIDIA NIM 需要 GitHub 登录并 Star',
-        'nvidiaNim.lockedNote': '需要先用 GitHub 登录并给本仓库点 Star，授权完成后即可使用 NVIDIA NIM 模型。',
+        'nvidiaNim.lockedNote': '需要先用 GitHub 登录并给本仓库点 Star，并配置 NVIDIA NIM 渠道和密钥。',
+        'nvidiaNim.preview': 'NVIDIA NIM · 公开能力预览',
+        'nvidiaNim.previewNote': '仅供浏览，不代表已接入。调用需在 EAC 登录 GitHub、给仓库点 Star，并配置 NVIDIA NIM 渠道和密钥。',
+        'nvidiaNim.audio': '音频输入（目录标注）',
+        'nvidiaNim.chat': '对话',
+        'nvidiaNim.embedding': '向量嵌入',
+        'nvidiaNim.vision': '视觉理解',
+        'nvidiaNim.safety': '安全分类',
         'section.forward': '本地转发（OpenAI 兼容）',
         'section.forwardHint': '让其它本地工具用一个 base URL 调用这些模型。',
         'section.egress': '出口代理（订阅分流）',
@@ -442,6 +449,9 @@ window.__ModuleLoader__.load({
         'upgrade.history': '最近一次升级',
         'upgrade.from': '由 {from} 升级',
         'upgrade.notes': '更新说明',
+        'upgrade.expand': '展开更新内容',
+        'upgrade.less': '收起更新内容',
+        'upgrade.release': '在 GitHub 查看此版本',
         'upgrade.auto': '自动检查：每 {n} 小时',
         'upgrade.autoOff': '自动检查已关闭',
         'reload.now': '热重载插件',
@@ -1387,6 +1397,13 @@ window.__ModuleLoader__.load({
         'eac.lockedNote': 'Not authorized: sign in with GitHub and star the repository with the button below, or from the EAC authorization section.',
         'nvidiaNim.lockedTitle': 'NVIDIA NIM needs a GitHub login and a star',
         'nvidiaNim.lockedNote': 'Sign in with GitHub and star this repository to unlock NVIDIA NIM models.',
+        'nvidiaNim.preview': 'NVIDIA NIM · Public capability preview',
+        'nvidiaNim.previewNote': 'For browsing only, not an availability check. To call models, sign in with GitHub via EAC, Star the repository and configure NVIDIA NIM with a key.',
+        'nvidiaNim.audio': 'Audio input (catalog)',
+        'nvidiaNim.chat': 'Chat',
+        'nvidiaNim.embedding': 'Embedding',
+        'nvidiaNim.vision': 'Vision',
+        'nvidiaNim.safety': 'Safety classification',
         'heat.title': 'Token heatmap',
         'heat.legend': 'Less',
         'heat.legendMore': 'More',
@@ -1598,6 +1615,9 @@ window.__ModuleLoader__.load({
         'upgrade.history': 'Last upgrade',
         'upgrade.from': 'from {from}',
         'upgrade.notes': 'Release notes',
+        'upgrade.expand': 'Show changes',
+        'upgrade.less': 'Hide changes',
+        'upgrade.release': 'View this release on GitHub',
         'upgrade.auto': 'Auto-check: every {n} h',
         'upgrade.autoOff': 'Auto-check off',
         'reload.now': 'Hot-reload plugin',
@@ -2542,6 +2562,13 @@ window.__ModuleLoader__.load({
         'eac.lockedNote': 'Не авторизовано: войдите через GitHub и поставьте звезду репозиторию кнопкой ниже или в разделе авторизации EAC.',
         'nvidiaNim.lockedTitle': 'Для NVIDIA NIM нужны вход через GitHub и звезда',
         'nvidiaNim.lockedNote': 'Войдите через GitHub и поставьте звезду этому репозиторию, чтобы разблокировать модели NVIDIA NIM.',
+        'nvidiaNim.preview': 'NVIDIA NIM · Обзор открытых возможностей',
+        'nvidiaNim.previewNote': 'Только для ознакомления. Для вызовов войдите через GitHub в EAC, поставьте звезду репозиторию и настройте канал NVIDIA NIM с ключом.',
+        'nvidiaNim.audio': 'Аудиовход (по каталогу)',
+        'nvidiaNim.chat': 'Чат',
+        'nvidiaNim.embedding': 'Векторные представления',
+        'nvidiaNim.vision': 'Зрение',
+        'nvidiaNim.safety': 'Классификация безопасности',
         'heat.title': 'Тепловая карта токенов',
         'heat.legend': 'Меньше',
         'heat.legendMore': 'Больше',
@@ -2753,6 +2780,9 @@ window.__ModuleLoader__.load({
         'upgrade.history': 'Последнее обновление',
         'upgrade.from': 'с {from}',
         'upgrade.notes': 'Заметки к выпуску',
+        'upgrade.expand': 'Показать изменения',
+        'upgrade.less': 'Скрыть изменения',
+        'upgrade.release': 'Открыть релиз на GitHub',
         'upgrade.auto': 'Автопроверка: раз в {n} h',
         'upgrade.autoOff': 'Автопроверка выключена',
         'reload.now': 'Горячая перезагрузка плагина',
@@ -3776,18 +3806,27 @@ window.__ModuleLoader__.load({
 .ofm_newsbody hr{border:0;border-top:1px solid var(--dsw-alias-border-l1);margin:8px 0}
 .ofm_newsbody mark{background:color-mix(in srgb,var(--dsw-alias-state-warning-primary,#f0a441) 30%,transparent);border-radius:2px;padding:0 2px}
 .ofm_upgradecards{display:flex;gap:8px;flex-wrap:wrap}
-.ofm_upnotes{max-height:220px;overflow:auto;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.ofm_release{display:grid;gap:8px;min-width:0;padding:14px 16px;border-radius:12px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.ofm_release summary,.ofm_release a{cursor:pointer;color:var(--dsw-alias-accent-primary);font-weight:500}
+.ofm_release details:not([open]) .ofm_hide,.ofm_release details[open] .ofm_show{display:none}
+.ofm_upnotes{margin-top:10px;overflow-wrap:anywhere;white-space:pre-line;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
 /* ══ 进度条 ════════════════════════════════════════════════════════════ */
 .ofm_prog{height:4px;border-radius:99px;background:var(--dsw-alias-bg-layer-1);box-shadow:inset 0 1px 2px rgb(0 0 0 / 6%);overflow:hidden}
 .ofm_prog i{display:block;height:100%;width:40%;border-radius:99px;background:linear-gradient(90deg,color-mix(in srgb,var(--dsw-alias-state-business-primary) 55%,transparent),var(--dsw-alias-state-business-primary));animation:ofm-prog-slide 1.1s ease-in-out infinite}
 .ofm_prog i{position:relative;overflow:hidden}
 .ofm_prog i::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--dsw-alias-bg-layer-1) 60%,transparent) 50%,transparent 70%);transform:translateX(-100%);animation:ofm-prog-shine 1.6s ease-in-out infinite}
 @keyframes ofm-prog-shine{0%{transform:translateX(-100%)}60%,100%{transform:translateX(100%)}}
+@media(prefers-reduced-motion:no-preference){
+ .ofm_root[data-ofm-effects="off"] .ofm_prog[role="progressbar"] i{animation:ofm-prog-slide 1.1s ease-in-out infinite!important}
+}
 @keyframes ofm-prog-slide{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
 /* ══ Toast（fixed 到视口，浮在所有层之上） ════════════════════════════ */
 .ofm_toasts{position:fixed;right:18px;bottom:18px;z-index:1200;display:flex;flex-direction:column;gap:10px;max-width:min(380px,calc(100vw - 36px));font-family:inherit}
 .ofm_toast{position:relative;display:flex;flex-direction:column;gap:6px;padding:12px 14px 12px 16px;border-radius:13px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 94%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 14px 40px rgb(0 0 0 / 26%);font-size:12.5px;line-height:1.5;color:var(--dsw-alias-label-primary);animation:ofm-toast-rise .32s cubic-bezier(.16,1,.3,1);overflow:hidden}
 .ofm_toast{transform-origin:bottom right}
+.ofm_toast.update{width:min(348px,calc(100vw - 36px));box-sizing:border-box;background:var(--dsw-alias-bg-layer-2)}
+.ofm_toast.update summary,.ofm_toast.update>a{cursor:pointer;font-weight:560;color:var(--dsw-alias-accent-primary)}
+.ofm_toast.update details .ofm_toastbody{margin-top:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1);max-height:min(40vh,320px);white-space:pre-line}
 .ofm_toast::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--dsw-alias-state-business-primary)}
 .ofm_toast.warn::before{background:var(--dsw-alias-state-warning-primary,#f0a441)}
 .ofm_toast.urgent::before{background:var(--dsw-alias-state-error-primary)}
@@ -6400,6 +6439,42 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       return host
     }
 
+    function releaseUrl(version) {
+      return 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v' + encodeURIComponent(version)
+    }
+
+    function showUpdateToast(data, t) {
+      const body = t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? '')
+      const card = showToast({ title: t('toast.updateTitle'), body, tone: 'update', holdMs: 0 })
+      if (!card) return
+      const timer = setTimeout(() => card.remove(), 14000)
+      timer.unref?.()
+      const notes = parseSafeHtml(data.notes)
+      if (notes.length === 0) {
+        const link = document.createElement('a')
+        link.href = releaseUrl(data.latest)
+        link.target = '_blank'
+        link.rel = 'noopener noreferrer'
+        link.textContent = t('upgrade.release')
+        card.appendChild(link)
+        return
+      }
+      const details = document.createElement('details')
+      const summary = document.createElement('summary')
+      const area = document.createElement('div')
+      summary.textContent = t('upgrade.expand')
+      area.className = 'ofm_toastbody'
+      details.appendChild(summary)
+      details.appendChild(area)
+      details.addEventListener('toggle', () => {
+        summary.textContent = t(details.open ? 'upgrade.less' : 'upgrade.expand')
+        if (!details.open) return
+        clearTimeout(timer)
+        if (!area.firstChild) for (const node of htmlToDom(notes)) area.appendChild(node)
+      })
+      card.appendChild(details)
+    }
+
     function showToast({ title, body, html, tone, actions = [], holdMs = 10000 }) {
       try {
         const host = toastHost()
@@ -7205,7 +7280,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       // NIM requires both explicit positive authorization and a positive Star
       // verdict. Unknown or partial auth state stays locked until /eac/status
       // can verify both fields.
-      const nvidiaNimLocked = auth?.authorized !== true || auth?.starred !== true
+      const nvidiaNimLocked = auth?.available !== true || auth.mode !== 'worker'
+        || auth.authorized !== true || auth.starred !== true || auth.unverified === true || auth.verificationFailure != null
       const group = (title, list, hint) => list.length === 0 ? null
         : h('div', { className: 'ofm_sec', style: { gap: 8 } },
           h('div', { className: 'ofm_row' }, h('span', { className: 'ofm_sec_title', style: { fontSize: 12.5 } }, title),
@@ -8411,9 +8487,14 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         !managed && data?.versionMismatch === true ? h('div', { className: 'ofm_callout' }, t('upgrade.mismatch')) : null,
         !managed && message !== '' ? h('p', { className: 'ofm_note' }, message) : null,
         !managed && (error || data?.error) ? h('div', { className: 'ofm_callout ofm_error' }, t('upgrade.failed').replace('{message}', error || data.error)) : null,
-        notes.length > 0 ? h('div', { className: 'ofm_sec', style: { gap: 4 } },
-          h('span', { className: 'ofm_note' }, t('upgrade.notes')),
-          h('div', { className: 'ofm_upnotes ofm_newsbody' }, ...htmlToReact(notes))) : null,
+        !managed && data?.latest && (notes.length || data.available) ? h('div', { className: 'ofm_release' },
+          h('strong', null, t('upgrade.notes'), ' · v', data.latest),
+          notes.length ? h('details', { key: data.latest },
+            h('summary', null, h('span', { className: 'ofm_show' }, t('upgrade.expand')),
+              h('span', { className: 'ofm_hide' }, t('upgrade.less'))),
+            h('div', { className: 'ofm_upnotes ofm_newsbody' }, ...htmlToReact(notes)))
+            : h('a', { href: releaseUrl(data.latest),
+              target: '_blank', rel: 'noopener noreferrer' }, t('upgrade.release'))) : null,
         data?.lastApplied !== undefined ? h('p', { className: 'ofm_note' },
           `${t('upgrade.history')}: ${data.lastApplied.ok === true ? '✓' : '✗'} `,
           t('upgrade.from').replace('{from}', data.lastApplied.from ?? '?'),
@@ -13656,6 +13737,19 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             h(Button, { onClick: onClose }, t('ext.close'))))), host)
     }
 
+    function NvidiaPreview({ t, models }) {
+      if (!models?.length) return null
+      const kinds = { chat: t('nvidiaNim.chat'), embedding: t('nvidiaNim.embedding'), vision: t('nvidiaNim.vision'), safety: t('nvidiaNim.safety') }
+      return h('details', { className: 'ofm_callout' },
+        h('summary', { style: { cursor: 'pointer' } }, t('nvidiaNim.preview'), ' (', models.length, ')'),
+        h('p', { className: 'ofm_note' }, t('nvidiaNim.previewNote')),
+        models.map(model => h('div', { key: model.id, className: 'ofm_row' },
+          h('bdi', { className: 'ofm_mono', style: { overflowWrap: 'anywhere', minWidth: 0 } }, model.id),
+          h(Pill, null, kinds[model.kind] ?? model.kind),
+          model.vision && model.kind !== 'vision' ? h(Pill, null, t('nvidiaNim.vision')) : null,
+          model.audioInput ? h(Pill, null, t('nvidiaNim.audio')) : null)))
+    }
+
     function EacPage(props) {
       const { t, data, summary, eacAuth, setEacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe } = props
       const { pool, poolError } = usePool()
@@ -13709,6 +13803,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
         h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, eacLogin })),
+        h(NvidiaPreview, { t, models: data.nvidiaPreview }),
         h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', onApply: apply, busy })),
         h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
     }
@@ -13963,11 +14058,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             let data
             try { data = JSON.parse(event.data) } catch { return }
             osNotify(t('toast.updateTitle'), t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? ''))
-            showToast({
-              title: t('toast.updateTitle'),
-              body: t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? ''),
-              tone: 'warn', holdMs: 14000,
-            })
+            showUpdateToast(data, t)
             window.dispatchEvent(new CustomEvent('ofm:update', { detail: data }))
           })
           source.addEventListener('upgraded', event => {

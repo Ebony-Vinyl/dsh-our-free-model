@@ -129,6 +129,79 @@ try {
     const updater = manager('recovery'); mode = 'network'; updater.check(); assert.equal((await updater.settled()).phase, 'error')
     mode = 'ok'; assert.equal((await runCheck(updater)).available, true)
   })
+  await check('API 不可达或限流时只信任本仓库的正式发布地址，下载前再次校验', async () => {
+    const root = 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/'
+    for (const kind of ['offline-api', 'rate-limit', 'refused', 'foreign', 'prerelease', 'missing-size', 'changed-sum', 'bad-file']) {
+      let lookups = 0, sums = 0, downloads = 0
+      const updater = manager('web-' + kind, { fetchImpl: async (url, { method, redirect }) => {
+        if (url.startsWith('https://raw.githubusercontent.com/')) {
+          assert.equal(redirect, 'error')
+          assert.equal(url, 'https://raw.githubusercontent.com/Ebony-Vinyl/dsh-our-free-model/refs/tags/v2.7.3/docs/releases/v2.7.3.md')
+          return new Response('# v2.7.3\n\n更新正文')
+        }
+        assert.equal(redirect, 'manual')
+        if (url.startsWith('https://api.github.com/')) {
+          if (kind === 'offline-api') throw new TypeError('fetch failed')
+          if (kind === 'refused') return new Response(null, { status: 403 })
+          if (kind === 'rate-limit') return new Response(null, { status: 403, headers: { 'x-ratelimit-remaining': '0' } })
+          return new Response(null, { status: 503 })
+        }
+        if (url === root + 'latest') {
+          lookups++
+          assert.equal(method, 'HEAD')
+          const location = kind === 'foreign' ? 'https://example.invalid/releases/tag/v2.7.3'
+            : root + 'tag/v2.7.3' + (kind === 'prerelease' ? '-rc.1' : '')
+          return new Response(null, { status: 302, headers: { location } })
+        }
+        if (url === root + 'download/v2.7.3/SHA256SUMS') {
+          sums++
+          const digest = kind === 'changed-sum' && sums > 1 ? '0'.repeat(64) : sha
+          return new Response(digest + ' *Our.Free.Model_2.7.3_x64-setup.exe')
+        }
+        assert.equal(url, root + 'download/v2.7.3/Our.Free.Model_2.7.3_x64-setup.exe')
+        if (method === 'HEAD') return new Response(null, { headers: kind === 'missing-size' ? {} : { 'content-length': String(bytes.length) } })
+        downloads++
+        return new Response(kind === 'bad-file' ? Buffer.alloc(bytes.length) : bytes)
+      } })
+      updater.check()
+      const state = await updater.settled()
+      assert.equal(lookups, kind === 'refused' ? 0 : 1)
+      if (['refused', 'foreign', 'prerelease', 'missing-size'].includes(kind)) {
+        assert.equal(state.phase, 'error')
+        assert.equal(state.latest, null)
+        assert.equal(sums, kind === 'missing-size' ? 1 : 0)
+        continue
+      }
+      assert.equal(state.latest.version, '2.7.3')
+      assert.match(state.latest.notes, /更新正文/)
+      updater.download()
+      const valid = kind === 'offline-api' || kind === 'rate-limit'
+      assert.equal((await updater.settled()).phase, valid ? 'ready' : 'error')
+      assert.equal(downloads, kind === 'changed-sum' ? 0 : 1)
+      assert.equal(fs.existsSync(path.join(scratch, 'web-' + kind, 'desktop-updates', 'ready.json')), valid)
+    }
+  })
+  await check('同一标签兼容两种文件名，公告超时或缺失时仍保留下载和官方链接', async () => {
+    for (const mode of ['legacy', 'unreachable', 'absent', 'full', 'html']) {
+      const seen = []
+      const updater = manager(mode, { fetchImpl: async (url, options) => {
+        if (url.startsWith('https://api.github.com/')) return Response.json([{ ...release('2.7.3'), body: mode === 'full' ? '已有正文' : '# v2.7.3' }])
+        if (!url.startsWith('https://raw.githubusercontent.com/')) return fixtureFetch(url)
+        assert.equal(options.redirect, 'error')
+        seen.push(url.split('/').at(-1))
+        if (mode === 'unreachable') throw new TypeError('fetch failed')
+        if (mode === 'html') return new Response('<html>gateway</html>')
+        if (mode === 'legacy' && url.endsWith('/2.7.3.md')) return new Response('旧格式公告')
+        return new Response(null, { status: 404 })
+      } })
+      const state = await runCheck(updater)
+      assert.equal(state.latest.notes, mode === 'legacy' ? '旧格式公告' : mode === 'full' ? '已有正文' : '')
+      assert.deepEqual(seen, mode === 'full' ? [] : mode === 'unreachable' ? ['v2.7.3.md'] : ['v2.7.3.md', '2.7.3.md'])
+      assert.equal(state.latest.releaseURL, 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v2.7.3')
+      updater.download()
+      assert.equal((await updater.settled()).phase, 'ready')
+    }
+  })
   await check('重查失败清空上次的下载候选，不能继续下载过期版本', async () => {
     const updater = manager('recheck')
     await runCheck(updater)

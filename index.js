@@ -38,6 +38,7 @@ import {
 } from './src/store.js'
 import { isEacEntry, isKiloEntry } from './src/catalog.js'
 import { STATE } from './src/probe.js'
+import { createEmbeddingsForward } from './src/embeddings-forward.js'
 import { createNvidiaMultimodal } from './src/multimodal.js'
 import { createAudioHttp } from './src/audio-http.js'
 import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from './src/forward.js'
@@ -50,7 +51,7 @@ import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStart
 import { unlockSealedLane } from './src/vault.js'
 import { DEFAULT_LEVEL, budgetLadder, hasDeclaredEffortMenu } from './src/effort.js'
 import { readPerf, readSeries, siteRootFor, modelAvailability } from './src/model-test.js'
-import { AnnouncementFeed, createFeedback } from './src/feed.js'
+import { AnnouncementFeed, createFeedback, releaseAnnouncement } from './src/feed.js'
 import { createPickStats } from './src/picks.js'
 import { PluginUpdater, installationIsManaged } from './src/updater.js'
 import { selfReload, watchPackage, isReloading, canSafelyHotReload } from './src/reload.js'
@@ -58,7 +59,7 @@ import { rejectionFor, isLoopbackHost, connectionAdmissionView } from './src/tru
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
 import { buildAggregateCatalog, fetchProviderModels, isAggregateEntry, setNvidiaAccessReader, testProvider } from './src/aggregate.js'
 import { buildComboCatalog, COMBO_STRATEGIES, isComboEntry, normalizeCombos, pruneRotation } from './src/combos.js'
-import { getProvider, listProviders } from './src/providers/index.js'
+import { getProvider, listProviders, nvidiaModelPreview } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
 import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from './src/token-saver.js'
 import { probeHeadroom } from './src/token-saver/headroom.js'
@@ -519,6 +520,12 @@ export function apply(ctx, config) {
   let updateNotifiedFor = typeof settings.get().updateNotifiedFor === 'string' ? settings.get().updateNotifiedFor : ''
 
   /** Push an `update` event once per version (manual checks force a re-push). */
+  // Read the cached feed only when signed notes are absent. Never mutate the
+  // signed manifest or replace notes with an unrelated version's announcement.
+  function updateNotes(status) {
+    return status.notes?.trim() || managed || !status.latest
+      ? status.notes : releaseAnnouncement(feedView().items, status.latest)
+  }
   function pushUpdate(force = false) {
     if (disposed || managed) return
     const status = updater.status()
@@ -526,7 +533,7 @@ export function apply(ctx, config) {
     if (!force && status.latest === updateNotifiedFor) return
     updateNotifiedFor = status.latest
     settings.update({ updateNotifiedFor: status.latest })
-    push.emit('update', { current: status.current, latest: status.latest, notes: status.notes })
+    push.emit('update', { current: status.current, latest: status.latest, notes: updateNotes(status) })
   }
   let refreshUpdatePush = undefined
   /** Set when this generation is disposed; late async callbacks must stand down. */
@@ -633,6 +640,11 @@ export function apply(ctx, config) {
   const media = {
     enabled: () => settings.get().enabled !== false,
     audio: createAudioHttp({ service: nvidia }),
+    embeddings: createEmbeddingsForward({
+      aggregate: () => settings.get().aggregate ?? {},
+      catalog: publicModelRows,
+      access: () => eacAuth.status(),
+    }),
     openAiModelRows: () => openAiMediaRows(publicModelRows(), state(), nvidia),
   }
   ctx.effect(() => () => accountChannelRuntime.dispose(), 'our-free-model: account channel bridge')
@@ -1639,6 +1651,7 @@ export function apply(ctx, config) {
         const hotReloadAvailable = canSafelyHotReload(ctx.loader, PKG_URL.href)
         const status = { ...updater.status(), hotReloadAvailable,
           autoReloadWatch: !managed && hotReloadAvailable && settings.get().autoReloadWatch === true }
+        status.notes = updateNotes(status)
         return managed ? { ...status, managed: true, available: false, latest: '' }
           : { ...status, notifiedFor: updateNotifiedFor }
       },
@@ -3124,6 +3137,7 @@ function buildSummary(deps) {
   // pinged. A listing is not an inference verdict; explicit tests add their own samples.
   const unprobed = entry => isEacEntry(entry) || isKiloEntry(entry) || isAggregateEntry(entry) || isComboEntry(entry) || isSubscriptionEntry(entry)
   return {
+    nvidiaPreview: nvidiaModelPreview(),
     catalog: state.catalog.map(entry => ({
       ...entry,
       hiddenByUser: hiddenIdsFor(entry, state.visibility).length > 0,

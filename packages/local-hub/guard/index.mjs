@@ -10,7 +10,7 @@ export const OUTPUT_ENFORCEMENT = 'post-output-only'
 export function createGuardModule(ctx, options = {}) {
   if (!isRecord(options)) throw new LocalHubError('LH_INVALID_INPUT')
   const model = assertId(options.safetyModel ?? DEFAULT_SAFETY_MODEL)
-  const decisionModel = assertId(options.decisionModel ?? 'chat')
+  const decisionModel = assertId(options.decisionModel ?? options.models?.chat ?? 'chat')
   const timeoutMs = options.timeoutMs ?? 30000
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300000) throw new LocalHubError('LH_INVALID_INPUT')
   const policies = new Map([[DEFAULT_POLICY.id, structuredClone(DEFAULT_POLICY)]])

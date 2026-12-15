@@ -30,6 +30,21 @@ async function provider(handler) {
 
 const config = baseUrl => ({ enabled: true, providers: { nvidia_nim: { enabled: true, apiKey: 'fixture-key', baseUrl } } })
 
+test('embed aligns indexed results with documents and accepts legacy unindexed replies', async t => {
+  const replies = [
+    [{ index: 1, embedding: [2] }, { index: 0, embedding: [1] }],
+    [{ embedding: [1] }, { embedding: [2] }],
+    [{ index: 1, embedding: [1] }, { index: 1, embedding: [2] }],
+  ]
+  const server = await provider(() => ({ text: JSON.stringify({ data: replies.shift() }) }))
+  t.after(server.close)
+  const ports = createNvidiaHostPorts({ aggregate: () => config(server.baseUrl) })
+  const run = () => ports.embed({ texts: ['one', 'two'] })
+  assert.deepEqual(await run(), [[1], [2]])
+  assert.deepEqual(await run(), [[1], [2]])
+  await assert.rejects(run, { code: 'LH_OPERATION_FAILED' })
+})
+
 test('chat sends the maximum reasoning effort with headroom and keeps usage', async t => {
   const upstream = await provider(() => ({ text: reply('ok') }))
   t.after(() => upstream.close())

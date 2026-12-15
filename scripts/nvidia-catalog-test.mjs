@@ -167,3 +167,23 @@ test('404 models remain unverified and Kimi overload remains a temporary failure
 test('catalog integrity exists and declares SHA-256', () => {
   assert.equal(readJson('catalog/integrity.json').algorithm, 'sha256')
 })
+
+test('standalone ships the same capability evidence used by the preview and embedding verifier', async () => {
+  const { standaloneSourceFiles } = await import('./pack-standalone.mjs')
+  assert.ok(standaloneSourceFiles().includes('src/providers/nvidia-capabilities.json'))
+})
+
+test('NVIDIA discovery is static, verified and distinct from a routable catalog', async () => {
+  const { nvidiaModelPreview } = await import('../src/providers/index.js')
+  const preview = nvidiaModelPreview()
+  assert.deepEqual(preview.map(row => row.id), provider.models.filter(row => evidence.get(row.id)?.verified).map(row => row.id))
+  for (const row of preview) {
+    assert.deepEqual(Object.keys(row).sort(), ['audioInput', 'id', 'kind', 'vision'])
+    assert.equal(row.kind, evidence.get(row.id).kind)
+    assert.equal(row.vision, selectableModels.get(row.id).vision === true)
+    assert.ok(!archivedModels.has(row.id))
+  }
+  assert.deepEqual(preview.filter(row => row.audioInput).map(row => row.id), ['nvidia/nemotron-3-nano-omni-30b-a3b-reasoning'])
+  assert.deepEqual(preview.filter(row => row.kind === 'embedding').map(row => row.id).sort(), verifiedEmbeddings.map(([id]) => id).sort())
+  assert.ok(!buildAggregateCatalog({}).some(row => row.providerId === 'nvidia_nim'))
+})

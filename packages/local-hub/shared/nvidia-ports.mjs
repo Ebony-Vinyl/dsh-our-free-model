@@ -65,17 +65,23 @@ export function createNvidiaHostPorts({ aggregate, access, signal } = {}) {
     try { return JSON.parse(result.text) } catch { fail('LH_OPERATION_FAILED', 502) }
   }
 
-  async function embed({ texts, signal: callSignal } = {}) {
+  async function embed({ texts, inputType = 'passage', signal: callSignal } = {}) {
     if (!Array.isArray(texts) || texts.length === 0 || texts.some(item => typeof item !== 'string' || item === '')) fail('LH_INVALID_INPUT', 400)
     const payload = await post({ config: config(), providerId: PROVIDER, modelId: EMBED_MODEL, path: '/embeddings',
-      body: { model: EMBED_MODEL, input: texts, input_type: 'passage' }, signal: guardSignal(callSignal) })
+      body: { model: EMBED_MODEL, input: texts, input_type: inputType === 'query' ? 'query' : 'passage' }, signal: guardSignal(callSignal) })
     const rows = payload?.data
     if (!Array.isArray(rows) || rows.length !== texts.length) fail('LH_OPERATION_FAILED', 502)
-    return rows.map(row => {
+    // Some compatible services omit indices. Preserve their response order.
+    const ordered = new Array(rows.length)
+    const indexed = rows.some(row => row?.index !== undefined)
+    for (const [position, row] of rows.entries()) {
+      const index = indexed ? row?.index : position
+      if (!Number.isInteger(index) || index < 0 || index >= rows.length || ordered[index]) fail('LH_OPERATION_FAILED', 502)
       const vector = row?.embedding
       if (!Array.isArray(vector) || vector.length === 0 || vector.some(value => typeof value !== 'number' || !Number.isFinite(value))) fail('LH_OPERATION_FAILED', 502)
-      return vector
-    })
+      ordered[index] = vector
+    }
+    return ordered
   }
 
   async function chat({ messages, model, signal: callSignal, max_tokens = REASONING_HEADROOM, stream = false } = {}) {

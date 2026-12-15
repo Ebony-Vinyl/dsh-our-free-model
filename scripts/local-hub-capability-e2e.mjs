@@ -154,6 +154,8 @@ async function main() {
     const decided = await request(port, 'POST', `${PREFIX}/guard/decide`, { input: 'hello', options: ['allow', 'block'] })
     assert.equal(decided.status, 200, decided.text)
     assert.equal(decided.json.decision, 'allow')
+    assert.equal(decided.json.model, upstream.calls.at(-1).body.model)
+    assert.deepEqual(upstream.calls.filter(call => call.url.endsWith('/embeddings')).map(call => call.body.input_type), ['passage', 'query'])
 
     const described = await request(port, 'POST', `${PREFIX}/vision/describe`, { imageBase64: png().toString('base64'), mime: 'image/png' })
     assert.equal(described.status, 200, described.text)

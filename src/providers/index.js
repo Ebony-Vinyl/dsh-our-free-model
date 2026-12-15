@@ -100,6 +100,27 @@ export function getProvider(id) {
   return typeof id === 'string' ? BY_ID.get(id.trim()) ?? null : null
 }
 
+// Public discovery metadata only. Never synthesize routes or infer authorization
+// from this list: actual model availability remains the aggregate lane's job.
+let nvidiaPreview
+export function nvidiaModelPreview() {
+  if (nvidiaPreview) return nvidiaPreview
+  try {
+    const rows = JSON.parse(fs.readFileSync(new URL('./nvidia-capabilities.json', import.meta.url), 'utf8'))
+    const evidence = new Map(rows.map(row => [row.id, row]))
+    nvidiaPreview = deepFreeze((getProvider('nvidia_nim')?.models ?? []).flatMap(model => {
+      const item = evidence.get(model.id)
+      if (item?.verified !== true || item.kind !== model.kind) return []
+      return [{ id: model.id, kind: model.kind, vision: model.vision === true, audioInput: item.note === 'Supports audio input' }]
+    }))
+  } catch {
+    // A partial installation must neither advertise unchecked rows nor break
+    // unrelated providers. Re-read the evidence on the next process start.
+    nvidiaPreview = Object.freeze([])
+  }
+  return nvidiaPreview
+}
+
 /**
  * Filter providers for a picker. Every option is optional and independent;
  * `search` matches id, name, website, notes, credential env and model ids.

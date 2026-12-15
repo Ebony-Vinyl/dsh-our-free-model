@@ -36,6 +36,8 @@
 
 ## 发布新版本
 
+Windows 和 macOS 共用 `scripts/release-notes.mjs` 选择公告。以 v3.1.0 为例，优先使用 `docs/releases/v3.1.0.md`，也兼容 `docs/releases/3.1.0.md`。只有标题时继续找另一份。打标签前可运行 `node scripts/release-notes.mjs v3.1.0` 预览正文。
+
 改完代码后——
 
 ```bash

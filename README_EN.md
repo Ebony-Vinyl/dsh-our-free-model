@@ -161,6 +161,8 @@ Download the Windows x64 `-setup.exe` or Apple Silicon `.dmg` from [Releases](ht
 
 ### Standalone local service
 
+Browse the NVIDIA NIM preview in the model list or the DSH plugin’s EAC models panel without signing in. To use verified embedding models through `POST /v1/embeddings`, enable forwarding, configure NVIDIA NIM and its API key, and complete GitHub sign-in and Star verification in EAC.
+
 Runs without dsh. From the root of the full repository:
 
 ```
