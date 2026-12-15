@@ -1,7 +1,7 @@
 {
   "version": "3.1.0",
   "base": "../",
-  "publishedAt": "2026-12-14T02:53:54.128Z",
+  "publishedAt": "2026-12-15T02:25:56.767Z",
   "notes": "",
   "files": [
     {
@@ -785,5 +785,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "cDu/yg/GFcFaatwocBi579M/VggqHIN8B4wS+R1VDCInN8q8VZRkarLzYtZxpc2+fzek2vmET0HaMVPmoJ14Cw=="
+  "signature": "b+QUIGL2Mf4IZyQ/LZNAhCnvEKEs9ZB5XQ5gKolbT/dA83njXhnrUDbtJmK9J/gp/fyICV2Bu1J2NxbAu3L2BQ=="
 }
