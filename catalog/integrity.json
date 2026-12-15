@@ -1,5 +1,5 @@
 {
-  "version": "3.1.0",
+  "version": "3.1.1",
   "algorithm": "sha256",
   "files": [
     {
@@ -50,7 +50,7 @@
     {
       "path": "package.json",
       "size": 6364,
-      "sha256": "31611f6925b3186de5f9854c67ee50d69f1b7dcfcd1beece11c38a7f6ee67e46"
+      "sha256": "ec4954edff79567261b0d36d0764537e38db8d4c0fee664ae645eab1b792942b"
     },
     {
       "path": "packages/plugin-sdk/generated/all-manifests.schema.json",
