@@ -367,6 +367,8 @@ const copy = {
   'lh.overview.tools': ['你的创作工具', 'Your creative tools'], 'lh.overview.honesty': ['能力由真实验证结果决定', 'Capabilities follow real verification evidence'],
   'lh.overview.ram': ['系统内存', 'System memory'], 'lh.overview.freeRam': ['当前可用 {value}', '{value} available now'],
   'lh.overview.disk': ['模型存储', 'Model storage'], 'lh.overview.freeDisk': ['{value} 可用', '{value} free'],
+  'lh.overview.discreteGpu': ['独立显卡', 'Discrete GPU'],
+  'lh.overview.gpu': ['GPU 加速', 'GPU acceleration'],
   'lh.overview.gpuShared': ['共享系统内存，不重复计为独立显存。', 'Shares system memory; it is not additional dedicated VRAM.'],
   'lh.overview.noHardware': ['硬件快照尚不可用。内存与磁盘数值保持未知。', 'Hardware snapshot unavailable. Memory and disk values remain unknown.'],
   'lh.overview.lowDisk': ['{label} 仅剩 {value}。下载前请选择有足够空间的模型位置，并计入临时文件。', '{label} has only {value} free. Choose storage with room for the model and temporary files before downloading.'],

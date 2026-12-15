@@ -10,7 +10,7 @@ const execute = promisify(execFile)
 export const WINDOWS_INVENTORY_SCRIPT = `
 $ErrorActionPreference='Stop';[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
 $cpu=Get-CimInstance Win32_Processor | Select-Object NumberOfCores,NumberOfLogicalProcessors
-$gpu=@(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion)
+$gpu=@(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,PNPDeviceID)
 $vol=@(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Select-Object DeviceID,Size,FreeSpace,FileSystem)
 $features=@{avx2=$null;avx512=$null;amx=$null;neon=$null}
 try { Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class OfmCpuFeatures { [DllImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static extern bool IsProcessorFeaturePresent(uint f); }';$features.avx2=[OfmCpuFeatures]::IsProcessorFeaturePresent(40);$features.avx512=[OfmCpuFeatures]::IsProcessorFeaturePresent(41);$features.neon=[OfmCpuFeatures]::IsProcessorFeaturePresent(19) } catch {}
@@ -35,15 +35,15 @@ const label = value => typeof value === 'string' ? value.replace(/[\u0000-\u001f
 const featureNames = ['avx2', 'avx512', 'amx', 'neon']
 const unknownFeatures = () => Object.fromEntries(featureNames.map(key => [key, null]))
 
-export function parseNvidia(csv) {
+export function parseDiscreteGpu(csv) {
   return csv.split(/\r?\n/).filter(Boolean).map((line, index) => {
     const parts = line.split(',').map(part => part.trim())
     if (parts.length !== 4) throw new Error('PROBE_FORMAT')
     const memory = number(parts[1])
-    return { id: `nvidia-${index}`, vendor: 'nvidia', name: label(parts[0]), dedicatedBytes: memory === null ? null : memory * 1024 ** 2,
+    return { id: `discrete-gpu-${index}`, vendor: 'discrete-gpu', name: 'Discrete GPU', dedicatedBytes: memory === null ? null : memory * 1024 ** 2,
       sharedBytes: null, freeBytes: null, budgetBytes: null, driver: label(parts[2]),
       computeCapability: /^\d+\.\d+$/.test(parts[3]) ? parts[3] : null, unified: false,
-      backendCandidates: ['cuda', 'vulkan'], source: 'nvidia-smi', confidence: memory === null ? 'partial' : 'reported', errors: memory === null ? ['VRAM_UNKNOWN'] : [] }
+      backendCandidates: ['cuda', 'vulkan'], source: 'gpu-inventory', confidence: memory === null ? 'partial' : 'reported', errors: memory === null ? ['VRAM_UNKNOWN'] : [] }
   })
 }
 export function classifyTiers(snapshot) {
@@ -56,12 +56,12 @@ export function classifyTiers(snapshot) {
   return tiers
 }
 function windowsGpu(row, index) {
-  const name = label(row.Name) ?? 'Unknown GPU', intel = /intel/i.test(name), amd = /amd|radeon/i.test(name), nvidia = /nvidia/i.test(name)
+  const name = label(row.Name) ?? 'Unknown GPU', intel = /intel/i.test(name), amd = /amd|radeon/i.test(name), discrete = /\b(?:geforce|quadro|rtx|gtx|tesla)\b/i.test(name) || /VEN_10DE/i.test(String(row.PNPDeviceID ?? ''))
   const integrated = intel && /iris|uhd|hd graphics/i.test(name)
   // WMI AdapterRAM is uint32 and misleading for iGPUs. Deliberately never used.
-  return { id: `display-${index}`, vendor: intel ? 'intel' : amd ? 'amd' : nvidia ? 'nvidia' : 'unknown', name,
+  return { id: `display-${index}`, vendor: intel ? 'intel' : amd ? 'amd' : discrete ? 'discrete-gpu' : 'unknown', name: integrated ? 'Integrated GPU' : discrete ? 'Discrete GPU' : 'GPU',
     dedicatedBytes: null, sharedBytes: null, budgetBytes: null, freeBytes: null, driver: label(row.DriverVersion),
-    computeCapability: null, unified: integrated ? true : null, backendCandidates: intel ? ['vulkan', 'sycl'] : amd || nvidia ? ['vulkan'] : [],
+    computeCapability: null, unified: integrated ? true : null, backendCandidates: intel ? ['vulkan', 'sycl'] : amd || discrete ? ['vulkan'] : [],
     source: 'windows-cim', confidence: 'partial', errors: ['VRAM_UNKNOWN', ...(integrated ? ['SHARED_SYSTEM_MEMORY'] : [])] }
 }
 
@@ -76,10 +76,11 @@ export function createHardwareService({ modelRoot, platform = process.platform, 
       features: unknownFeatures(), osEnabledFeatures: unknownFeatures(), source: 'node-os', errors: [] }
     const ram = { physicalBytes, availableBytes: system.freemem(), limitBytes: null, source: 'node-os' }
     const devices = [], volumes = []
-    const nvidiaPath = platform === 'win32' ? 'C:\\Windows\\System32\\nvidia-smi.exe' : '/usr/bin/nvidia-smi'
-    const nvidia = await run(nvidiaPath, ['--query-gpu=name,memory.total,driver_version,compute_cap', '--format=csv,noheader,nounits'])
-    if (nvidia.ok) { try { devices.push(...parseNvidia(nvidia.value)) } catch { errors.push({ probe: 'nvidia', reason: 'PROBE_FORMAT' }) } }
-    else errors.push({ probe: 'nvidia', reason: nvidia.reason })
+    // External executable path. The vendor-defined file name is part of the OS installation.
+    const gpuTool = platform === 'win32' ? 'C:\\Windows\\System32\\nvidia-smi.exe' : '/usr/bin/nvidia-smi'
+    const inventory = await run(gpuTool, ['--query-gpu=name,memory.total,driver_version,compute_cap', '--format=csv,noheader,nounits'])
+    if (inventory.ok) { try { devices.push(...parseDiscreteGpu(inventory.value)) } catch { errors.push({ probe: 'discrete-gpu', reason: 'PROBE_FORMAT' }) } }
+    else errors.push({ probe: 'discrete-gpu', reason: inventory.reason })
     if (platform === 'win32') {
       const win = await run('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_INVENTORY_SCRIPT])
       if (win.ok) {
@@ -89,7 +90,7 @@ export function createHardwareService({ modelRoot, platform = process.platform, 
           for (const key of featureNames) if (typeof data.features?.[key] === 'boolean') cpu.features[key] = cpu.osEnabledFeatures[key] = data.features[key]
           for (const [index, row] of (Array.isArray(data.gpus) ? data.gpus : []).entries()) {
             const gpu = windowsGpu(row, index)
-            if (!(gpu.vendor === 'nvidia' && devices.some(device => device.vendor === 'nvidia'))) devices.push(gpu)
+            if (!(gpu.vendor === 'discrete-gpu' && devices.some(device => device.vendor === 'discrete-gpu'))) devices.push(gpu)
           }
           for (const row of data.volumes ?? []) if (/^[A-Z]:$/i.test(row.DeviceID)) volumes.push({ id: row.DeviceID, filesystem: label(row.FileSystem), totalBytes: number(row.Size), freeBytes: number(row.FreeSpace), availableBytes: number(row.FreeSpace), source: 'windows-cim' })
         } catch { errors.push({ probe: 'windows-inventory', reason: 'PROBE_FORMAT' }) }
@@ -112,9 +113,9 @@ export function createHardwareService({ modelRoot, platform = process.platform, 
       try { cards = (await readdir('/sys/class/drm')).filter(name => /^card\d+$/.test(name)) } catch { errors.push({ probe: 'drm', reason: 'PROBE_UNAVAILABLE' }) }
       for (const card of cards) {
         const base = `/sys/class/drm/${card}/device`, vendorId = await read(`${base}/vendor`), vram = number(await read(`${base}/mem_info_vram_total`))
-        const vendor = vendorId === '0x1002' ? 'amd' : vendorId === '0x8086' ? 'intel' : vendorId === '0x10de' ? 'nvidia' : 'unknown'
-        if (vendor === 'nvidia' && devices.some(row => row.vendor === 'nvidia')) continue
-        devices.push({ id: card, vendor, name: label(await read(`${base}/product_name`)) ?? `${vendor} display adapter`, dedicatedBytes: vram,
+        const vendor = vendorId === '0x1002' ? 'amd' : vendorId === '0x8086' ? 'intel' : vendorId === '0x10de' ? 'discrete-gpu' : 'unknown'
+        if (vendor === 'discrete-gpu' && devices.some(row => row.vendor === 'discrete-gpu')) continue
+        devices.push({ id: card, vendor, name: 'GPU', dedicatedBytes: vram,
           sharedBytes: null, budgetBytes: null, freeBytes: null, driver: label(await read(`${base}/driver/module/version`)), computeCapability: null,
           unified: null, backendCandidates: vendor === 'amd' ? ['vulkan', 'rocm'] : vendor === 'intel' ? ['vulkan', 'sycl'] : ['vulkan'],
           source: 'linux-drm', confidence: 'partial', errors: [...(vram === null ? ['VRAM_UNKNOWN'] : []), 'UNIFIED_MEMORY_STATUS_UNKNOWN'] })
@@ -134,7 +135,7 @@ export function createHardwareService({ modelRoot, platform = process.platform, 
       if (apple.ok) {
         try { for (const [index, row] of (JSON.parse(apple.value).SPDisplaysDataType ?? []).entries()) {
           const unified = arch === 'arm64', vram = String(row.spdisplays_vram ?? '').match(/^(\d+(?:\.\d+)?)\s*GB/i)
-          devices.push({ id: `metal-${index}`, vendor: unified ? 'apple' : /intel/i.test(row.sppci_model ?? '') ? 'intel' : 'unknown', name: label(row.sppci_model),
+          devices.push({ id: `metal-${index}`, vendor: unified ? 'apple' : /intel/i.test(row.sppci_model ?? '') ? 'intel' : 'unknown', name: 'GPU',
             dedicatedBytes: unified ? null : vram ? Number(vram[1]) * GiB : null, sharedBytes: null, budgetBytes: null, freeBytes: null, driver: null,
             computeCapability: null, unified, backendCandidates: ['metal'], source: 'system-profiler', confidence: 'partial', errors: ['GPU_BUDGET_UNKNOWN'] })
         } } catch { errors.push({ probe: 'apple-gpu', reason: 'PROBE_FORMAT' }) }
