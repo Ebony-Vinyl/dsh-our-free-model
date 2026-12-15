@@ -44,7 +44,16 @@ const boot = async root => {
   console.log(plugin.version)
 }
 
-if (process.argv[2] === 'install') {
+if (process.argv[2] === 'contend') {
+  const config = options(process.argv[3])
+  config[process.argv[4]] += '-other'
+  for (const [rel, body] of Object.entries(old)) {
+    if (process.argv[4] === 'pkgDir') put(config.pkgDir, rel, body)
+  }
+  const updater = new PluginUpdater({ ...config, defaultSources: [source],
+    fetchImpl: async () => { throw new Error('second writer started download') } })
+  await assert.rejects(updater.apply(), /upgrade is already running/)
+} else if (process.argv[2] === 'install') {
   const [, , , root, when] = process.argv
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519')
   put(root, 'public', publicKey.export({ format: 'der', type: 'spki' }).toString('base64'))
@@ -53,6 +62,14 @@ if (process.argv[2] === 'install') {
   manifest.signature = signManifest(manifest, privateKey)
   const updater = new PluginUpdater({
     ...options(root), defaultSources: [source],
+    beforeInstall() {
+      if (when !== 'contend') return
+      for (const different of ['dataDir', 'pkgDir']) {
+        const attempt = spawnSync(process.execPath, [fileURLToPath(import.meta.url), 'contend', root, different],
+          { encoding: 'utf8', timeout: 10_000 })
+        assert.equal(attempt.status, 0, attempt.stderr)
+      }
+    },
     fetchImpl: async url => {
       const name = new URL(url).pathname.slice(1)
       return name === 'feed/manifest.json' ? Response.json(manifest) : new Response(next[name])
@@ -74,7 +91,7 @@ if (process.argv[2] === 'install') {
       process.kill(process.pid, 'SIGKILL')
     }
     const published = to === path.join(updater.deps.pkgDir, 'index.js') && fs.readFileSync(to, 'utf8') === next['index.js']
-    if (writes === Number(when) || (when === 'commit' && published)
+    if ((when === 'contend' && writes === 6) || writes === Number(when) || (when === 'commit' && published)
       || (when === 'rollback' && from.endsWith('package.json.ofm-old'))) {
       put(root, 'cut', String(writes))
       process.kill(process.pid, 'SIGKILL')
@@ -134,6 +151,21 @@ if (process.argv[2] === 'install') {
     assert.notEqual(cut.status, 0)
     if (process.platform !== 'win32') assert.equal(cut.signal, 'SIGKILL')
     assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'pkg/package.json'))).version, before)
+    restart(root, before)
+  })
+  test('two installers cannot share either root, even before the first swap', t => {
+    restart(interrupt(t, 'contend'), before)
+  })
+  test('a live or unverifiable PID never loses its claim, including PID reuse', async t => {
+    const root = interrupt(t, 6)
+    const { dataDir } = options(root)
+    for (const pid of [process.pid, 'unknown']) {
+      const claim = path.join(dataDir, '.ofm-upgrade-lock-' + pid + '-' + crypto.randomUUID())
+      fs.mkdirSync(claim)
+      const blocked = run(root, 'boot')
+      assert.match(blocked.stderr, /upgrade in progress/)
+      fs.rmdirSync(claim)
+    }
     restart(root, before)
   })
   test('a second host cannot roll back an active writer', t => {

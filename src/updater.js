@@ -36,7 +36,7 @@ import { restrictPermissions } from './open-external.js'
 
 import {
   ENGINE_BINARY, SHA_RE, sha256File, existingPackageRoot, verifySnapshot, backupSnapshot,
-  backupPackage, prepareRecovery, rollbackInstall, installStagedFiles, verifyInstalled,
+  acquireUpgradeGuard, backupPackage, prepareRecovery, rollbackInstall, installStagedFiles, verifyInstalled,
 } from './upgrade-files.js'
 export { backupPackage, restoreBackup, listPackageFiles, installStaged, verifyInstalled } from './upgrade-files.js'
 export { stableStringify }
@@ -810,6 +810,20 @@ export class PluginUpdater {
   }
 
   reconcileRecovery() {
+    if (upgradeLocks.has(this.deps.pkgDir)) return
+    const state = this.loadUpgradeState()
+    if (!state || state.phase === 'rolled-back' || (state.phase === 'complete' && !state.restartRequired)) return
+    let release
+    try {
+      release = acquireUpgradeGuard(this.deps.pkgDir, this.deps.dataDir)
+      this.reconcileLocked()
+    } catch (error) {
+      // Merely loading or polling a second host must never modify a live journal.
+      if (error.code !== 'OFM_UPGRADE_BUSY') this.deps.log('could not reconcile upgrade: ' + error.message)
+    } finally { release?.() }
+  }
+
+  reconcileLocked() {
     const state = this.loadUpgradeState()
     const restartMarker = restartRequiredVersions.get(this.deps.pkgDir)
     if (!upgradeLocks.has(this.deps.pkgDir) && state?.phase === 'complete' && state.restartRequired === true
@@ -953,9 +967,19 @@ export class PluginUpdater {
     if (isPackageManagerOwned(this.deps.pkgDir)) {
       throw Object.assign(new Error(PACKAGE_MANAGER_REFUSAL), { statusCode: 409 })
     }
-    this.reconcileRecovery()
+    const release = acquireUpgradeGuard(this.deps.pkgDir, this.deps.dataDir)
+    try {
+      return await this.applyLocked({ version, onProgress, activate, beforeInstall })
+    } finally { release() }
+  }
+
+  async applyLocked({ version, onProgress, activate, beforeInstall }) {
+    this.reconcileLocked()
     const priorState = this.loadUpgradeState()
-    if (['installing', 'activating', 'recovery-required'].includes(priorState?.phase)) {
+    // A second profile can share the installation without sharing the journal.
+    const entry = path.join(this.deps.pkgDir, 'index.js')
+    if (['installing', 'activating', 'recovery-required'].includes(priorState?.phase) ||
+      (fs.lstatSync(entry, { throwIfNoEntry: false })?.isFile() && fs.readFileSync(entry, 'utf8').startsWith('// OFM recovery '))) {
       throw new Error(`previous upgrade requires recovery; restore the verified backup in ${this.backupDir} and restart before upgrading again`)
     }
     this.applying = true

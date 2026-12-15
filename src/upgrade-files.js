@@ -10,6 +10,51 @@ const ENGINE_BINARY = /^vendor\/magpie\/bin\/magpie-(?:win32-(?:x64|arm64)\.exe|
 const LOCKED_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
 const SHA_RE = /^[0-9a-f]{64}$/
 
+// The recovery entry and the updater constructor both need a synchronous guard.
+// As with the standalone service, only ESRCH proves the owner has gone away.
+// Publish a *unique* claim before scanning peers. On a local filesystem two
+// racers may both back off, but the later publication must see the first if
+// it is still held. Reaping a dead owner's name cannot unlink a new lease.
+// A directory name publishes the PID atomically, even across a SIGKILL.
+function ownerExited(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false
+  try { process.kill(pid, 0) } catch (error) { return error.code === 'ESRCH' }
+  return false
+}
+
+function acquireUpgradeGuard(pkgDir, dataDir) {
+  const owned = []
+  const release = () => {
+    for (const claim of owned.splice(0)) {
+      try { fs.rmdirSync(claim) } catch { /* never remove unknown contents */ }
+    }
+  }
+  try {
+    fs.mkdirSync(dataDir, { recursive: true })
+    for (const dir of new Set([fs.realpathSync(pkgDir), fs.realpathSync(dataDir)])) {
+      const prefix = '.ofm-upgrade-lock-'
+      const name = prefix + process.pid + '-' + crypto.randomUUID()
+      const claim = path.join(dir, name)
+      fs.mkdirSync(claim, { mode: 0o700 })
+      owned.push(claim)
+      for (const other of fs.readdirSync(dir)) {
+        if (other === name || !other.startsWith(prefix)) continue
+        const match = /^(\d+)-[0-9a-f-]{36}$/.exec(other.slice(prefix.length))
+        if (!match || !ownerExited(Number(match[1]))) {
+          throw Object.assign(new Error('an upgrade is already running (upgrade in progress)'), { code: 'OFM_UPGRADE_BUSY' })
+        }
+        try { fs.rmdirSync(path.join(dir, other)) } catch (error) {
+          if (error.code !== 'ENOENT') throw error
+        }
+      }
+    }
+    return release
+  } catch (error) {
+    release()
+    throw error
+  }
+}
+
 function sha256(bytes) {
   return crypto.createHash('sha256').update(bytes).digest('hex')
 }
@@ -515,19 +560,14 @@ async function recoverBeforeImport(record) {
   if (sha256(root) !== record.rootHash) throw new Error('interrupted upgrade belongs to another installation')
   // A file watcher (or a second host) may observe the temporary entry during
   // a live install. Never roll back underneath its writer.
-  if (process.pid === record.pid) {
-    if (globalThis[Symbol.for('our-free-model.upgrade-locks')]?.size) throw new Error('upgrade in progress')
-  } else {
-    let active = true
-    try { process.kill(record.pid, 0) }
-    catch (error) {
-      if (error?.code !== 'ESRCH') throw error
-      active = false
-    }
-    if (active) throw new Error('upgrade in progress')
-  }
   const backup = path.resolve(root, record.backup)
-  restoreBackup(backup, root, record)
+  const release = acquireUpgradeGuard(root, path.dirname(backup))
+  try {
+    if (record.pid !== process.pid && !ownerExited(record.pid)) throw new Error('upgrade in progress')
+    // The module may have been read before another process finished.
+    if (!fs.readFileSync(entry, 'utf8').startsWith('// OFM recovery ' + record.id + '\n')) throw new Error('upgrade entry changed, reload the plugin')
+    restoreBackup(backup, root, record)
+  } finally { release() }
   // Node has already cached the temporary index under its normal URL.
   const url = pathToFileURL(path.join(root, 'index.js'))
   url.searchParams.set('ofm-restored', record.receiptHash)
@@ -537,7 +577,7 @@ async function recoverBeforeImport(record) {
 // END OFM RECOVERY RUNTIME
 export {
   listPackageFiles, backupPackage, restoreBackup, installStaged, verifyInstalled,
-  prepareRecovery, rollbackInstall,
+  acquireUpgradeGuard, prepareRecovery, rollbackInstall,
   ENGINE_BINARY, SHA_RE, sha256File, existingPackageRoot,
   verifySnapshot, backupSnapshot, installStagedFiles,
 }
@@ -564,10 +604,10 @@ function prepareRecovery(root, backupDir, manifest) {
   verifySnapshot(root, snapshot)
   for (const file of snapshot.files) pendingInstallFile(root, file.path + '.ofm-old')
   const record = {
-    rootHash: sha256(root), backup: path.relative(root, backup), receiptHash,
+    id: crypto.randomUUID(), rootHash: sha256(root), backup: path.relative(root, backup), receiptHash,
     targets: [...hashes.keys()], pid: process.pid,
   }
-  const entry = Buffer.from(recoveryRuntime + `
+  const entry = Buffer.from('// OFM recovery ' + record.id + '\n' + recoveryRuntime + `
 export const { name, version, inject, apply, ANNOUNCEMENT_VERSION, loadChannelPack,
   createApiRoutes, createPushHub, fromOpenAiMessages, buildStats } =
   await recoverBeforeImport(${JSON.stringify(record)})
