@@ -8,6 +8,15 @@ import { openTunnel } from '../../egress.js'
 import { fail, safeError } from './errors.mjs'
 
 const schemes = new Set(['http:', 'https:', 'socks5:', 'socks5h:'])
+
+// Node's HTTP/1.1 client parser stops at 16 KiB of response headers. Google's
+// front-ends send 20–30 KiB of Content-Security-Policy on a single page, so a
+// cookie-import request died in the parser before any bytes of the body could be
+// read and surfaced as a generic network failure (#1264). Keep a ceiling — an
+// unbounded header block is a per-request memory amplification — but one that
+// fits real front-ends. Chromium also caps its HTTP/1.x header buffer at 256 KiB.
+const MAX_RESPONSE_HEADER_BYTES = 256 * 1024
+
 export function noProxyMatches(target, input = '') {
   const host = target.hostname.replace(/^\[|\]$/g, '').toLowerCase(), port = target.port || (target.protocol === 'https:' ? '443' : '80')
   return String(input).split(',').map(row => row.trim().toLowerCase()).filter(Boolean).some(row => {
@@ -129,12 +138,15 @@ export async function openResponse(target, { method, headers, body, network, env
       incoming = outgoing
     } else {
       agent = new http.Agent({ keepAlive: false }); agent.createConnection = () => socket
-    incoming = await new Promise((resolve, reject) => {
-      outgoing = http.request({ method, path: `${target.pathname}${target.search}`, headers: { ...headers, host: target.host, 'accept-encoding': headers['accept-encoding'] ?? 'identity' }, agent })
-      outgoing.once('response', resolve); outgoing.once('error', reject)
-      if (signal.aborted) { outgoing.destroy(safeError(null, signal)); return }
-      outgoing.end(body)
-    })
+      incoming = await new Promise((resolve, reject) => {
+        outgoing = http.request({
+          method, path: `${target.pathname}${target.search}`, agent, maxHeaderSize: MAX_RESPONSE_HEADER_BYTES,
+          headers: { ...headers, host: target.host, 'accept-encoding': headers['accept-encoding'] ?? 'identity' },
+        })
+        outgoing.once('response', resolve); outgoing.once('error', reject)
+        if (signal.aborted) { outgoing.destroy(safeError(null, signal)); return }
+        outgoing.end(body)
+      })
       responseHeaders = incoming.headers; status = incoming.statusCode
     }
     incoming.on('error', () => {})

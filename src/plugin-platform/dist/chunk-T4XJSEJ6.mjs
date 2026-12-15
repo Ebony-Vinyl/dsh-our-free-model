@@ -133,6 +133,7 @@ var fail2 = (code, details) => {
 function safeError(error, signal) {
   if (signal?.aborted) return signal.reason instanceof TransportError ? signal.reason : new TransportError("CANCELLED");
   if (error instanceof TransportError) return error;
+  if (error?.code === "HPE_HEADER_OVERFLOW") return new TransportError("RESPONSE_HEADERS_TOO_LARGE");
   const tls2 = /CERT|TLS|SSL|SELF_SIGNED|UNABLE_TO_VERIFY|DEPTH_ZERO/.test(String(error?.code ?? ""));
   return new TransportError(tls2 ? "TLS_FAILED" : "NETWORK_FAILED", { retryable: !tls2 });
 }
@@ -193,6 +194,7 @@ function waitFor(promise, signal) {
 
 // src/plugin-platform/transport/network.mjs
 var schemes = /* @__PURE__ */ new Set(["http:", "https:", "socks5:", "socks5h:"]);
+var MAX_RESPONSE_HEADER_BYTES = 256 * 1024;
 function noProxyMatches(target, input = "") {
   const host = target.hostname.replace(/^\[|\]$/g, "").toLowerCase(), port = target.port || (target.protocol === "https:" ? "443" : "80");
   return String(input).split(",").map((row) => row.trim().toLowerCase()).filter(Boolean).some((row) => {
@@ -338,7 +340,13 @@ async function openResponse(target, { method, headers, body, network, environmen
       agent = new http.Agent({ keepAlive: false });
       agent.createConnection = () => socket;
       incoming = await new Promise((resolve, reject) => {
-        outgoing = http.request({ method, path: `${target.pathname}${target.search}`, headers: { ...headers, host: target.host, "accept-encoding": headers["accept-encoding"] ?? "identity" }, agent });
+        outgoing = http.request({
+          method,
+          path: `${target.pathname}${target.search}`,
+          agent,
+          maxHeaderSize: MAX_RESPONSE_HEADER_BYTES,
+          headers: { ...headers, host: target.host, "accept-encoding": headers["accept-encoding"] ?? "identity" }
+        });
         outgoing.once("response", resolve);
         outgoing.once("error", reject);
         if (signal.aborted) {
