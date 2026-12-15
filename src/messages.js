@@ -17,6 +17,14 @@ import { MAX_TOOL_NAME_LEN, baseModelId, restoreToolName } from './upstream.js'
 const IMAGE_MEDIA = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 
 /** Text of a content block list, joining every text-bearing block. */
+/** Joined text of every harness reasoning block. */
+function reasoningTextOf(blocks) {
+  const parts = []
+  for (const block of blocks ?? []) {
+    if (block?.type === 'reasoning' && typeof block.text === 'string' && block.text !== '') parts.push(block.text)
+  }
+  return parts.join('\n')
+}
 function textOf(blocks) {
   const parts = []
   for (const block of blocks ?? []) {
@@ -168,7 +176,9 @@ function callIdOf(message) {
  * Project harness messages onto OpenAI Chat Completions.
  *
  * Forwarded Chat reasoning_content is preserved, including explicit empty strings.
- * Internal reasoning blocks are not projected. Tool results are first-class `role: 'tool'` messages keyed by the
+ * Internal reasoning blocks ARE projected as reasoning_content when no forwarded
+ * field exists (issue #390 cross-adapter evidence): without this the model never
+ * sees its own prior thinking. Tool results are first-class `role: 'tool'` messages keyed by the
  * provider call id they answer.
  */
 export function toChatMessages(messages, resolveImage, warnings) {
@@ -249,9 +259,14 @@ export function toChatMessages(messages, resolveImage, warnings) {
         // the docstring promises to preserve (thinking models whose visible
         // answer was empty), and the model lost its own previous-turn chain of
         // thought on every later turn of the conversation.
-        if (!text && calls.length === 0 && typeof message.reasoning_content !== 'string') break
+        // Harness reasoning BLOCKS are projected too: previously only a forwarded
+        // `message.reasoning_content` field survived, so every block-stored thought
+        // was silently dropped on each later turn (issue #390).
+        const blockReasoning = reasoningTextOf(blocks)
+        if (!text && calls.length === 0 && typeof message.reasoning_content !== 'string' && blockReasoning === '') break
         const entry = { role: 'assistant', content: text || null }
         if (typeof message.reasoning_content === 'string') entry.reasoning_content = message.reasoning_content
+        else if (blockReasoning !== '') entry.reasoning_content = blockReasoning
         if (calls.length > 0) entry.tool_calls = calls
         out.push(entry)
         break

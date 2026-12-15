@@ -307,7 +307,23 @@ for (const reasoning of [undefined, null, 4, {}]) {
   const messages = [{ role: 'user', content: 'hello', reasoning_content: 'user field' }, { role: 'assistant', content: 'reply', reasoning_content: reasoning }]
   check('forwarding does not invent reasoning or accept other roles/invalid values', toChatMessages(fromOpenAiMessages({ messages }, false, 'model')), [{ role: 'user', content: 'hello' }, { role: 'assistant', content: 'reply' }])
 }
-check('internal reasoning blocks are not exposed as Chat text', toChatMessages([{ role: 'assistant', content: [{ type: 'reasoning', text: 'internal' }, { type: 'text', text: 'visible' }] }]), [{ role: 'assistant', content: 'visible' }])
+check('internal reasoning blocks project as reasoning_content, never as visible Chat text', toChatMessages([{ role: 'assistant', content: [{ type: 'reasoning', text: 'internal' }, { type: 'text', text: 'visible' }] }]), [{ role: 'assistant', content: 'visible', reasoning_content: 'internal' }])
+
+// Issue #390 (cross-adapter): harness reasoning BLOCKS must reach the wire as
+// reasoning_content. Before this, only a forwarded message.reasoning_content
+// field survived, so block-stored thinking was silently dropped every turn.
+{
+  const withBlock = [
+    { role: 'user', content: 'q' },
+    { role: 'assistant', content: [{ type: 'reasoning', text: 'secret: Alpha-7-Gamma' }, { type: 'text', text: 'calling' }, callBlock('call_1')] },
+    { role: 'tool', toolCallId: 'call_1', content: [{ type: 'text', text: 'ok' }] },
+  ]
+  const projectedBlock = toChatMessages(repairToolPairing(withBlock), resolveImage, [])
+  check('a reasoning block projects as reasoning_content alongside its tool call', projectedBlock[1], { role: 'assistant', content: 'calling', reasoning_content: 'secret: Alpha-7-Gamma', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'glob', arguments: '{"pattern":"**/*.jpg"}' } }] })
+  check('a forwarded reasoning_content still wins over blocks', toChatMessages([{ role: 'assistant', reasoning_content: 'FWD', content: [{ type: 'reasoning', text: 'BLOCK' }, { type: 'text', text: 'hi' }] }]), [{ role: 'assistant', content: 'hi', reasoning_content: 'FWD' }])
+  check('an explicit empty forwarded reasoning_content is preserved, not replaced by blocks', toChatMessages([{ role: 'assistant', reasoning_content: '', content: [{ type: 'reasoning', text: 'BLOCK' }, { type: 'text', text: 'hi' }] }]), [{ role: 'assistant', content: 'hi', reasoning_content: '' }])
+  check('a reasoning-only block turn reaches the wire', toChatMessages([{ role: 'assistant', content: [{ type: 'reasoning', text: 'solo-thought' }] }]), [{ role: 'assistant', content: null, reasoning_content: 'solo-thought' }])
+}
 
 // An assistant turn whose visible answer is empty but whose reasoning is kept:
 // dropping the whole message here erased the promised reasoning_content.
