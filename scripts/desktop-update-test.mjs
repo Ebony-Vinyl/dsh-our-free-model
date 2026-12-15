@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import crypto from 'node:crypto'
+import { mock } from 'node:test'
 import { createDesktopUpdater, selectDesktopRelease, newerVersion, installerChecksum } from '../packages/standalone/desktop-update.mjs'
 
 // `realpath` because macOS hands out a temp dir under `/var`, which is a symlink
@@ -40,6 +41,45 @@ try {
     assert.equal(newerVersion('2.7.1', '2.7.1'), false)
     assert.equal(selectDesktopRelease([{ tag_name: 'v3.0.0', assets: [{ name: 'plugin.tgz' }] }]), null)
     assert.equal(selectDesktopRelease([release('2.7.3')], 'arm64'), null)
+    for (const invalid of ['03.0.0', '3.01.0', '3.0.00', '9007199254740993.0.0']) {
+      assert.equal(selectDesktopRelease([release(invalid), release('2.7.3')]).version, '2.7.3')
+    }
+    const name = 'Our.Free.Model_2.7.3_x64-setup.exe'
+    assert.equal(installerChecksum('\uFEFF' + sha + '  ' + name + '\r\n', name), sha)
+    assert.throws(() => installerChecksum('\uFEFF' + sha + '  ' + name + '\n' + sha + '  ' + name, name), /唯一/)
+  })
+  await check('安装中断后按实际启动版本判断结果，兼容旧失败记录', async () => {
+    const dir = path.join(scratch, 'restart', 'desktop-updates')
+    fs.mkdirSync(dir, { recursive: true })
+    const record = value => fs.writeFileSync(path.join(dir, 'last-install.json'), '\uFEFF' + JSON.stringify(value))
+    record({ pending: true, targetVersion: '2.7.3' })
+    assert.match(manager('restart').status().error, /未完成/)
+    assert.equal(manager('restart', { version: '2.7.3' }).status().phase, 'idle')
+    assert.equal(manager('restart', { version: '2.8.0' }).status().phase, 'idle')
+    record({ ok: false, targetVersion: '2.7.3' })
+    assert.equal(manager('restart', { version: '2.8.0' }).status().phase, 'idle')
+    record({ ok: false })
+    assert.match(manager('restart').status().error, /未完成/)
+    record({ ok: true })
+    assert.equal(manager('restart').status().phase, 'idle')
+  })
+  await check('下载和重新检查均拒绝被重定向的更新目录，不清除外部文件', async () => {
+    const dir = path.join(scratch, 'redirected'), other = path.join(scratch, 'outside')
+    const updater = manager('redirected')
+    await runCheck(updater)
+    fs.mkdirSync(dir); fs.mkdirSync(other)
+    fs.writeFileSync(path.join(other, 'ready.json'), 'keep')
+    fs.writeFileSync(path.join(other, 'last-install.json'), '{"ok":false}')
+    fs.symlinkSync(other, path.join(dir, 'desktop-updates'), process.platform === 'win32' ? 'junction' : 'dir')
+    const before = requests
+    updater.download()
+    assert.equal((await updater.settled()).phase, 'error')
+    updater.check()
+    assert.equal((await updater.settled()).phase, 'error')
+    assert.equal(requests, before)
+    assert.equal(fs.readFileSync(path.join(other, 'ready.json'), 'utf8'), 'keep')
+    assert.equal(fs.readFileSync(path.join(other, 'last-install.json'), 'utf8'), '{"ok":false}')
+    assert.deepEqual(fs.readdirSync(other).sort(), ['last-install.json', 'ready.json'])
   })
   await check('SHA 校验成功后才生成原生安装凭据，并保留配置', async () => {
     const updater = manager('download'); await runCheck(updater)
@@ -88,6 +128,58 @@ try {
   await check('网络失败显示错误且允许重新检查恢复', async () => {
     const updater = manager('recovery'); mode = 'network'; updater.check(); assert.equal((await updater.settled()).phase, 'error')
     mode = 'ok'; assert.equal((await runCheck(updater)).available, true)
+  })
+  await check('重查失败清空上次的下载候选，不能继续下载过期版本', async () => {
+    const updater = manager('recheck')
+    await runCheck(updater)
+    mode = 'network'
+    try {
+      const checking = updater.check()
+      const failed = await updater.settled()
+      assert.equal(checking.available, false)
+      assert.equal(failed.phase, 'error')
+      assert.equal(failed.latest, null)
+      assert.equal(failed.available, false)
+      assert.equal(failed.checkedAt, null)
+      assert.throws(() => updater.download(), /先检查/)
+    } finally { mode = 'ok' }
+    assert.equal((await runCheck(updater)).available, true)
+  })
+  await check('持续有进度允许超过 30 秒，停滞、超出总时限或关闭时中止并清理下载', async () => {
+    // Advance virtual time only between reads, without relying on machine speed.
+    mock.timers.enable({ apis: ['setTimeout'] })
+    mock.method(AbortSignal, 'timeout', ms => {
+      const controller = new AbortController()
+      setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), ms)
+      return controller.signal
+    })
+    try {
+      for (const kind of ['slow', 'stalled', 'deadline', 'closed']) {
+        const updater = manager(kind, { fetchImpl: async (url, { signal }) => {
+          if (!url.endsWith('.exe')) return fixtureFetch(url)
+          let offset = 0
+          return new Response(new ReadableStream({
+            pull(controller) {
+              if (offset === bytes.length) return controller.close()
+              if (kind === 'closed' && offset > 0) updater.close()
+              mock.timers.tick(kind === 'stalled' && offset > 0 ? 30_001 : 25_000)
+              signal.throwIfAborted()
+              const next = Math.min(bytes.length, offset + (kind === 'deadline' ? 1 : 10))
+              controller.enqueue(bytes.subarray(offset, next))
+              offset = next
+            },
+          }, { highWaterMark: 0 }))
+        } })
+        await runCheck(updater)
+        updater.download()
+        const state = await updater.settled()
+        const dir = path.join(scratch, kind, 'desktop-updates')
+        assert.equal(state.phase, kind === 'slow' ? 'ready' : 'error', kind)
+        if (kind !== 'slow') assert.match(state.error, kind === 'closed' ? /停止/ : /超时/)
+        assert.equal(fs.existsSync(path.join(dir, 'ready.json')), kind === 'slow')
+        assert.ok(!fs.readdirSync(dir).some(name => name.endsWith('.part')))
+      }
+    } finally { mock.reset() }
   })
   await check('实际管理接口要求私有会话与同源，且不提供 HTTP 安装入口', async () => {
     const savedFetch = globalThis.fetch

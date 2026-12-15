@@ -18,6 +18,7 @@ struct Receipt {
 #[derive(Debug)]
 pub struct VerifiedUpdate {
     installer: PathBuf,
+    version: semver::Version,
     sha256: String,
     directory: PathBuf,
 }
@@ -93,6 +94,7 @@ pub fn prepare(data_dir: &Path, current: &str) -> Result<VerifiedUpdate, String>
     }
     Ok(VerifiedUpdate {
         installer,
+        version,
         sha256: record.sha256,
         directory: canonical_directory,
     })
@@ -118,22 +120,34 @@ fn quote_path(value: &Path) -> String {
 fn helper_script(update: &VerifiedUpdate, current_exe: &Path, pid: u32, ack: &Path) -> String {
     format!(
         r#"$ErrorActionPreference='Stop'
+# Resolve both modules before the app exits. An inherited PowerShell 7
+# module path can otherwise shadow the Windows PowerShell 5.1 commands.
+Import-Module ($PSHOME + '\Modules\Microsoft.PowerShell.Management\Microsoft.PowerShell.Management.psd1')
+Import-Module ($PSHOME + '\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1')
 Set-Content -LiteralPath {ack} -Value 'ready' -Encoding UTF8
 try {{
   Wait-Process -Id {pid} -Timeout 60 -ErrorAction SilentlyContinue
   if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ throw 'application did not stop' }}
   if ((Get-FileHash -LiteralPath {installer} -Algorithm SHA256).Hash -ne '{sha}') {{ throw 'checksum mismatch' }}
-  Set-Content -LiteralPath {result} -Value '{{"ok":true}}' -Encoding UTF8
+  # /R can restart OFM before Start-Process returns. Let the running
+  # version confirm the outcome, without a late write from this helper.
+  Set-Content -LiteralPath {result} -Value '{{"pending":true,"targetVersion":"{version}"}}' -Encoding UTF8
   $installed=Start-Process -FilePath {installer} -ArgumentList @('/S','/R','/UPDATE') -WindowStyle Hidden -Wait -PassThru
   if ($installed.ExitCode -ne 0 -and $installed.ExitCode -ne 3010) {{ throw 'installer failed' }}
 }} catch {{
-  Set-Content -LiteralPath {result} -Value '{{"ok":false,"error":"更新安装未完成，已尝试重新打开原应用，请重新检查更新。"}}' -Encoding UTF8
-  if (Test-Path -LiteralPath {current_exe}) {{ Start-Process -FilePath {current_exe} -WindowStyle Normal }}
+  try {{
+    Set-Content -LiteralPath {result} -Value '{{"ok":false,"targetVersion":"{version}"}}' -Encoding UTF8
+  }} catch {{ # A cache write failure must not prevent reopening the app.
+  }}
+  if (!(Get-Process -Id {pid} -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath {current_exe})) {{
+    Start-Process -FilePath {current_exe} -WindowStyle Normal
+  }}
 }}
 "#,
         ack = quote_path(ack),
         pid = pid,
         installer = quote_path(&update.installer),
+        version = update.version,
         sha = update.sha256,
         result = quote_path(&update.directory.join("last-install.json")),
         current_exe = quote_path(current_exe)
@@ -196,11 +210,7 @@ pub fn handoff(update: VerifiedUpdate) -> Result<(), String> {
         if fs::read(&ack).map(|v| ack_is_ready(&v)).unwrap_or(false) {
             break true;
         }
-        if helper
-            .try_wait()
-            .map_err(|_| "无法确认安装交接进程")?
-            .is_some()
-        {
+        if !matches!(helper.try_wait(), Ok(None)) {
             break false;
         }
         if ack_timed_out(started.elapsed(), HANDOFF_ACK_TIMEOUT) {
@@ -260,6 +270,7 @@ mod tests {
     fn helper_quotes_paths_and_waits_before_installing() {
         let update = VerifiedUpdate {
             installer: PathBuf::from("C:/user's folder/installer.exe"),
+            version: semver::Version::new(2, 7, 3),
             sha256: "a".repeat(64),
             directory: PathBuf::from("C:/cache"),
         };
@@ -280,6 +291,95 @@ mod tests {
             quote_path(Path::new(r"\\?\C:\缓存\setup.exe")),
             "'C:\\缓存\\setup.exe'"
         );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn handoff_uses_system_modules_even_with_incompatible_module_path() {
+        use std::os::windows::process::CommandExt;
+        let dir = std::env::temp_dir().join(format!("ofm 更新 user's test {}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let modules = dir.join("Modules");
+        for (name, commands) in [
+            (
+                "Microsoft.PowerShell.Management",
+                "'Set-Content','Wait-Process','Start-Process'",
+            ),
+            ("Microsoft.PowerShell.Utility", "'Get-FileHash'"),
+        ] {
+            let folder = modules.join(name).join("7.0.0.0");
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join(format!("{name}.psd1")),
+                format!("@{{ ModuleVersion='7.0.0.0'; CompatiblePSEditions=@('Core'); RootModule='CoreOnly.dll'; CmdletsToExport=@({commands}) }}")
+            ).unwrap();
+        }
+        let home = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join("System32/WindowsPowerShell/v1.0");
+        let ack = dir.join("ack");
+        let fixture = dir.join("installer.txt");
+        fs::write(&fixture, b"fixture").unwrap();
+        let update = VerifiedUpdate {
+            installer: fixture,
+            version: semver::Version::new(2, 7, 3),
+            sha256: format!("{:x}", Sha256::digest(b"fixture")),
+            directory: dir.clone(),
+        };
+        // Exercise the real command line and hash check without launching an installer.
+        let app = dir.join("original.txt");
+        fs::write(&app, b"original").unwrap();
+        let script = helper_script(&update, &app, i32::MAX as u32, &ack);
+        let module_path = std::env::join_paths([modules, home.join("Modules")]).unwrap();
+        let run = |exit_code: i32, expected: &str| {
+            let output = std::process::Command::new(home.join("powershell.exe"))
+                .env("PSModulePath", &module_path)
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-WindowStyle",
+                    "Hidden",
+                    "-Command",
+                ])
+                .arg(format!(
+                    r#"$launched = ''
+function Start-Process {{
+  $script:launched += [IO.Path]::GetFileName($args[1])
+  [pscustomobject]@{{ExitCode={exit_code}}}
+}}
+{script}
+if ($launched -ne '{expected}') {{ throw "Unexpected launch: $launched" }}"#
+                ))
+                .creation_flags(0x08000000)
+                .output()
+                .unwrap();
+            let ready = fs::read(&ack).unwrap_or_default();
+            fs::remove_file(&ack).unwrap();
+            assert!(
+                output.status.success() && ack_is_ready(&ready),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        let record = dir.join("last-install.json");
+        let read_result = || {
+            let result = fs::read_to_string(&record).unwrap();
+            serde_json::from_str::<serde_json::Value>(result.trim_start_matches('\u{feff}'))
+                .unwrap()
+        };
+        run(0, "installer.txt");
+        assert_eq!(
+            read_result(),
+            serde_json::json!({"pending":true,"targetVersion":"2.7.3"})
+        );
+        run(3010, "installer.txt");
+        run(1, "installer.txtoriginal.txt");
+        assert_eq!(
+            read_result(),
+            serde_json::json!({"ok":false,"targetVersion":"2.7.3"})
+        );
+        fs::remove_file(&record).unwrap();
+        fs::create_dir(&record).unwrap();
+        run(0, "original.txt");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
