@@ -5,7 +5,7 @@
         h('summary', { style: { cursor: 'pointer' } }, t('nvidiaNim.preview'), ' (', models.length, ')'),
         h('p', { className: 'ofm_note' }, t('nvidiaNim.previewNote')),
         models.map(model => h('div', { key: model.id, className: 'ofm_row' },
-          h('bdi', { className: 'ofm_mono', style: { overflowWrap: 'anywhere', minWidth: 0 } }, eacDisplayName(model.id)),
+          h('bdi', { className: 'ofm_mono', style: { overflowWrap: 'anywhere', minWidth: 0 } }, eacDisplayName(model.id, true)),
           h(Pill, null, kinds[model.kind] ?? model.kind),
           model.vision && model.kind !== 'vision' ? h(Pill, null, t('nvidiaNim.vision')) : null,
           model.audioInput ? h(Pill, null, t('nvidiaNim.audio')) : null)))

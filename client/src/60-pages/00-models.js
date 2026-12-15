@@ -1,6 +1,6 @@
     // The display label must never replace the routing key in requests.
-    const eacDisplayName = value => typeof value === 'string'
-      ? value.replace(/(^|[\s/])(?:nvidia_nim\/)?nvidia(?:\/|:\s*)/gi, '$1').replace(/^nvidia_nim\//i, '').replace(/NVIDIA(?: NIM)?/gi, 'EAC')
+    const eacDisplayName = (value, catalog = false) => typeof value === 'string'
+      ? (catalog === true || value.startsWith('nvidia_nim/') ? value.slice(value.lastIndexOf('/') + 1) : value).replace(/(^|[\s/])(?:nvidia_nim\/)?nvidia(?:\/|:\s*)/gi, '$1').replace(/^nvidia_nim\//i, '').replace(/NVIDIA(?: NIM)?/gi, 'EAC')
       : value
     function freshEacCatalog(auth) {
       const age = Date.now() - auth?.checkedAt
@@ -82,7 +82,7 @@
             ? h('span', { className: 'ofm_badge region-blocked', title: t('eac.pillUnreachable') }, t('eac.regionUnavailable'))
             : h('span', { className: 'ofm_badge ' + (listed ? 'unknown' : m.availability), title: listed ? t('hint.listed') : undefined }, listed ? t('state.listed') : t(stateKey))),
         h('div', { className: 'ofm_cardname', title: eacDisplayName(m.name) }, eacDisplayName(m.name)),
-        h('div', { className: 'ofm_id', title: eacDisplayName(m.id) }, eacDisplayName(m.label ?? m.id)),
+        h('div', { className: 'ofm_id', title: eacDisplayName(m.id, m.channel === 'eac') }, eacDisplayName(m.label ?? m.id, m.channel === 'eac')),
         h('div', { className: 'ofm_tags' },
           m.hiddenByUser === true ? h('span', { className: 'ofm_tag' }, t('visibility.hidden')) : null,
           m.hiddenByAllowlist === true ? h('span', { className: 'ofm_tag' }, t('visibility.notSelected')) : null,

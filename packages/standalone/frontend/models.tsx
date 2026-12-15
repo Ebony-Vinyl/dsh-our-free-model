@@ -36,7 +36,7 @@ function NvidiaPreview({ host, summary }: { host: Host; summary: Summary }) {
       <Button size="sm" variant="outline" onClick={() => host.navigate('local-hub')}>{t('lh.nvidia.more')}</Button>
     </div>
     <ul>{models.map(model => <li key={model.id}>
-      <bdi>{displayModelName(model.id)}</bdi><Badge>{t('lh.nvidia.' + model.kind)}</Badge>
+      <bdi>{displayModelName(model.id, true)}</bdi><Badge>{t('lh.nvidia.' + model.kind)}</Badge>
       {model.vision && model.kind !== 'vision' && <Badge>{t('lh.nvidia.vision')}</Badge>}
       {model.audioInput && <Badge>{t('lh.nvidia.audio')}</Badge>}
     </li>)}</ul>
@@ -579,7 +579,7 @@ export function Models({ summary: snapshot, host, active }: { summary: Summary; 
               onFocusCapture={() => setFocusedId(rowId)} onBlurCapture={event => {
                 if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(undefined)
               }}>
-              <div role="cell" className="model-identity"><strong>{displayModelName(model.name)}</strong><code>{displayModelName(model.id)}</code>
+              <div role="cell" className="model-identity"><strong>{displayModelName(model.name)}</strong><code>{displayModelName(model.id, model.channel === 'eac')}</code>
                 {rowErrors[rowId] && <small className="model-row-error" role="alert" title={rowErrors[rowId]}>{rowErrors[rowId]}</small>}</div>
               <div role="cell" className="model-source"><span>{channelName(model.channel)}</span><div className="model-capabilities">
                 <Badge>{model.vision ? t('mdl.badgeVision') : t('mdl.badgeText')}</Badge>{model.reasoning && <Badge tone="blue">{t('mdl.badgeThinking')}</Badge>}</div></div>
@@ -610,7 +610,7 @@ export function Models({ summary: snapshot, host, active }: { summary: Summary; 
                   {(knownPolicy.mode === 'allowlist' ? model.hiddenByAllowlist : model.hiddenByUser)
                     ? <Eye size={16} /> : <EyeOff size={16} />}
                 </Button>}
-                <Button variant="ghost" title={t.format('mdl.copyIdTitle', { id: displayModelName(model.id) })} aria-label={t.format('mdl.copyIdAria', { id: displayModelName(model.id) })} onClick={() => copyModelId(model)}
+                <Button variant="ghost" title={t.format('mdl.copyIdTitle', { id: displayModelName(model.id, model.channel === 'eac') })} aria-label={t.format('mdl.copyIdAria', { id: displayModelName(model.id, model.channel === 'eac') })} onClick={() => copyModelId(model)}
                   className={copied === rowId ? 'md-copy-done' : ''}>
                   {copied === rowId ? <Check size={16} /> : <Copy size={16} />}
                 </Button>
@@ -621,7 +621,7 @@ export function Models({ summary: snapshot, host, active }: { summary: Summary; 
                 {nvidiaNimLocked && <Button variant="ghost" size="sm" className="model-nim-gate-link" aria-label={t('mdl.nimEacLoginAria')} title={t('mdl.nimEacLoginAria')}
                   onClick={() => host.navigate('eac')}><LogIn size={13} aria-hidden="true" />{t('mdl.nimEacLogin')}</Button>}
                 <Button variant="outline" disabled={nvidiaNimLocked || !!disabledReason} title={nvidiaNimLocked ? t('mdl.nimGateExplain') : disabledReason || t.format('mdl.testModelTitle', { name: model.name })}
-                  aria-label={t.format('mdl.testModelAria', { id: displayModelName(model.id) })} onClick={() => { void run('test', model) }}
+                  aria-label={t.format('mdl.testModelAria', { id: displayModelName(model.id, model.channel === 'eac') })} onClick={() => { void run('test', model) }}
                   className={testing ? 'md-testing' : ''}>
                   {testing ? <LoaderCircle size={14} className="spinning" /> : <Play size={14} />}{t('mdl.testButton')}
                 </Button>

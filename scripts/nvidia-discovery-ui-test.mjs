@@ -33,7 +33,10 @@ for (const eacAuth of [undefined, status({ authorized: false }), status(), statu
   }
   assert.match(html, /音频输入（目录标注）/)
   assert.match(html, /向量嵌入/)
-  for (const model of preview) assert.ok(html.includes(model.id.replace(/^nvidia\//, '')))
+  for (const model of preview) {
+    assert.ok(html.includes(model.id.split('/').pop()))
+    if (model.id.includes('/')) assert.ok(!html.includes(model.id))
+  }
 }
 console.log('DSH EAC page: only a fresh verified grant may render the catalog')
 
@@ -93,6 +96,7 @@ try {
   await page.locator('.console-nav-item').filter({ hasText: '模型清单' }).click()
   await panel.locator('summary').click()
   assert.equal(await panel.locator('li').count(), preview.length)
+  assert.deepEqual(await panel.locator('li bdi').allTextContents(), preview.map(row => row.id.split('/').pop()))
   assert.match(await panel.innerText(), /音频输入（目录标注）/)
   assert.match(await panel.innerText(), /向量嵌入/)
   assert.equal(await page.locator('[data-model-id^="nvidia_nim/"]').count(), 0)
