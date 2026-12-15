@@ -204,4 +204,15 @@ if (process.argv[2] === 'install') {
     put(rollback, 'index.js', old['index.js'])
     restart(root, before)
   })
+  test('the recovery entry forwards exactly the exports of the shipped index.js', async () => {
+    // ESM export names are static, so the temporary entry lists them by hand.
+    // A name added to index.js without updating that list would be undefined
+    // for the host on the one boot that recovers an interrupted install.
+    const recovery = fs.readFileSync(new URL('../src/upgrade-files.js', import.meta.url), 'utf8')
+    const list = recovery.match(/export const \{([^}]+)\} =\s*await recoverBeforeImport\(/)
+    assert.ok(list, 'recovery entry export list not found')
+    const forwarded = list[1].split(',').map(name => name.trim()).filter(Boolean).sort()
+    const shipped = Object.keys(await import('../index.js')).sort()
+    assert.deepEqual(forwarded, shipped)
+  })
 }
