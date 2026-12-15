@@ -1,46 +1,33 @@
 <div align="center">
-  <img src="icon.svg" alt="OFM" width="84">
+  <img src="icon.svg" alt="Our Free Model" width="120">
 
-# Our Free Model · OFM
+# Our Free Model (OFM)
 
-**Keep your favourite AI models together and switch as you work.**
+One local gateway for free models, your provider accounts and your own API keys.
 
-[**Download the desktop app**](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) · [Run the standalone service](#standalone-local-service) · [Install the DSH plugin](#install-into-dsh)
+[Desktop app](#desktop-installers) · [Standalone service](#standalone-local-service) · [DSH plugin](#install-into-dsh)
 
-[简体中文](README.md) · English
+[简体中文](README.md) | **English**
 
-  <a href="https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest"><img alt="latest release" src="https://img.shields.io/github/v/release/Ebony-Vinyl/dsh-our-free-model?sort=semver&label=release&color=2f6f4f&style=flat-square"></a>
-  <a href="https://www.npmjs.com/package/@ebony-vinyl/dsh-our-free-model"><img alt="npm" src="https://img.shields.io/npm/v/@ebony-vinyl/dsh-our-free-model?label=npm&color=cb3837&style=flat-square"></a>
   <img alt="license" src="https://img.shields.io/badge/license-MIT-263146?style=flat-square">
   <img alt="status" src="https://img.shields.io/badge/status-beta-f0a441?style=flat-square">
+  <br>
+  <a href="https://trendshift.io/repositories/261203"><img alt="GITHUB TRENDING #1, Repository Of The Day" src="docs/images/trendshift-daily-laurel-gold.svg" width="250" height="55"></a>
+  <a href="https://trendshift.io/weekly?language=JavaScript"><img alt="Trendshift JavaScript Weekly #1 (October 5-11, 2026; ranking in progress)" src="docs/images/trendshift-weekly-2026-10-11-first-gold.svg" width="250" height="55"></a>
+  <br>
+  <sub>Trendshift JavaScript Weekly #1 · October 5-11, 2026 · Ranking in progress, as of October 11, 2026</sub>
 
 </div>
 
-[![Local Studio with model management, smart routing and knowledge retrieval](docs/images/ofm-studio-en.png)](#local-models-and-more-capabilities)
+<div align="center">
+  <img src="docs/images/qq-group-571344798.png" alt="QR code for OFM技术交流[4群] (QQ group: 571344798)" width="220">
+  <br>
+  <b>QQ group: 571344798 (OFM技术交流[4群])</b>
+  <br>
+  Scan the QR code to join, discuss OFM, report issues and share tips.
+</div>
 
-## What this is
-
-You might use one model for code, another for long reads, and a small model you just downloaded for a quick experiment. OFM puts them in the same workspace.
-
-OFM is an open-source AI gateway that runs on your computer. Try a free model, connect your provider accounts and API keys, or run a model locally. Connect your editor and chat apps to OFM’s OpenAI-compatible API to track usage and choose fallback models in one place.
-
-| Choose an edition | Get started |
-| --- | --- |
-| **Desktop app** | To run a local model in an app, [download the installer](#download) and open Local Studio. |
-| **Standalone service** | To use a browser console or connect an editor or script, [start from source](#standalone-local-service) and open the one-time link in your terminal. |
-| **DSH plugin** | To switch models in DeepSeek Harness, install via [Discover](#install-through-the-dsh-plugin-market), then open Settings → Our Free Model. |
-
-The desktop app and standalone service both run independently of DSH. Anonymous channels work without an account or API key. Providers determine availability and limits.
-
-## Download
-
-[Latest release and checksums](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) · [Release history](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases) · [Update help](#how-to-update)
-
-| Platform | File to pick under Assets |
-| --- | --- |
-| Windows x64 | `Our.Free.Model_<version>_x64-setup.exe` includes the runtime |
-| macOS · Apple Silicon | `Our.Free.Model_<version>_aarch64.dmg` is an unsigned, unnotarised community build. See [first launch](docs/install.md#桌面安装包macos社区构建) |
-| DSH local package | `dsh-our-free-model-<version>.tgz` for [manual installation](#install-by-hand-local-tarball) |
+---
 
 ## 🙏 Sponsors
 
@@ -63,38 +50,73 @@ Thanks to [**Beichen API**](https://beichenapi.com/register?aff=DL49WAC2DQNG) fo
 </tr>
 </table>
 
+---
+
 ## Contents
 
-[Quick start](#quick-start) · [Local models and more capabilities](#local-models-and-more-capabilities) · [How to update](#how-to-update) · [Core capabilities](#core-capabilities) · [Model sources](#where-the-models-come-from) · [Interface](#interface) · [Feature guide](#feature-guide)
+| Getting started | Features | Development and community |
+| :--- | :--- | :--- |
+| [Sponsors](#-sponsors)<br />[Download](#download)<br />[What this is](#what-this-is)<br />[Core capabilities](#core-capabilities)<br />[Quick start](#quick-start)<br />[Where the models come from](#where-the-models-come-from) | [Interface](#interface)<br />[Feature guide](docs/features.md)<br />[Known limitations](#known-limitations)<br />[Network and privacy](#network-and-privacy) | [Development and contributing](#development-and-contributing)<br />[Contributors](#contributors)<br />[Documentation index](docs/README.md)<br />[License](#license)<br />[Thanks](docs/acknowledgements.md)<br />[Star history](#star-history) |
 
-[Known limitations](#known-limitations) · [Network and privacy](#network-and-privacy) · [Docs](docs/README.md) · [Contributing](#development-and-contributing) · [License](#license) · [Community](#community-and-support) · [Contributors](#contributors) · [Star history](#star-history)
+## Download
+
+<div align="center">
+
+### ⬇️ [**Windows desktop + plugin package**](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest)
+
+**The latest release of both the plugin and the desktop app, checksums included**
+
+<a href="https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest"><img alt="latest release" src="https://img.shields.io/github/v/release/Ebony-Vinyl/dsh-our-free-model?sort=semver&label=release&color=2f6f4f&style=for-the-badge"></a> <a href="https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest"><img alt="Windows desktop" src="https://img.shields.io/github/v/release/Ebony-Vinyl/dsh-our-free-model?sort=semver&label=windows&color=4b6fff&style=for-the-badge"></a> <a href="https://www.npmjs.com/package/@ebony-vinyl/dsh-our-free-model"><img alt="npm" src="https://img.shields.io/npm/v/@ebony-vinyl/dsh-our-free-model?label=npm&color=cb3837&style=for-the-badge"></a>
+
+| Artifact | What it is | Download |
+| :--- | :--- | :--- |
+| **Windows desktop** | `Our.Free.Model_<version>_x64-setup.exe`, bundled runtime, install and run | [Download](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
+| **Plugin package** | `dsh-our-free-model-<version>.tgz`, for an existing dsh install | [Download](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
+| **macOS community build** | `Our.Free.Model_<version>_aarch64.dmg`, Apple Silicon, unsigned | [Download](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
+
+</div>
+
+> Version numbers come from shields.io reading the latest Release, so **this section needs no edit after a release**. The macOS build ships in the same Release as the Windows installer and plugin package, and needs Gatekeeper approval on first launch; see the [install notes](docs/install.md#桌面安装包macos社区构建).
+
+## What this is
+
+OFM lets you manage models and accounts, track usage and share one configuration across tools via an OpenAI-compatible API. Both the desktop app and the standalone service run without DeepSeek Harness (DSH).
+
+| If you want to… | Start here |
+| :--- | :--- |
+| Manage models in a desktop app | [Download an installer](#desktop-installers) for Windows x64 or the community build for macOS. Both include the runtime. |
+| Use a browser console or serve an API to other tools | [Run the standalone service](#standalone-local-service) from source and open the one-time link printed in the terminal. |
+| Use models inside DSH | [Install the plugin](#install-into-dsh) to add models to the DSH model picker. |
+
+Anonymous free channels require no account or API key. Availability depends on your network and the provider, which sets usage limits and sign-in requirements.
+
+## Core capabilities
+
+| What you want to do | How OFM does it |
+| :--- | :--- |
+| Talk to a model without a key | The free lane talks to the OpenCode keyless gateway directly; the Kilo free pool goes through Kilo's public gateway. Neither needs an account |
+| Use quota you already have | Ten account channels work out of the box: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, ZCode, Gemini |
+| Use a key you already bought | The aggregate lane ships a registry of 77 providers; a key makes its models appear as `provider/model` in the same list, for example `minimax-cn/MiniMax-M4` |
+| Control how much thinking costs | Models with an effort menu get their own level sent as `reasoning_effort`; the rest use a budget ladder that sends a real token ceiling |
+| Reuse the models from other tools | The local gateway speaks Chat Completions, Responses and Anthropic Messages |
+| Spend fewer tokens on tool output | `tool_result` is rewritten in place before the request leaves; a 40 KB `git diff` can shed about nine tenths of its bytes |
+| Compress a whole transcript | Optionally hand the transcript to a local `headroom` proxy (default `http://localhost:8787`); off by default |
+| Fall back automatically | Several models become one `combo:<name>` chain; failures before any content switch silently to the next link |
+| See what you used | A local dashboard: token heatmap, total curves, output speed and first-token latency |
+| Install community plugins | The plugin centre manages channel, enhancement and page plugins behind a signed index and a Worker sandbox |
+| Update OFM | Check for updates and download installers in the Windows app. DSH plugin updates depend on [how you installed it](docs/install.md). |
 
 ## Quick start
 
-### Desktop installers
+### Install into dsh
 
-After installation, open **Models** to see your choices. To connect an editor, open **API access**, copy the address and key into the client, then copy a model ID from the list. Keep management links and keys private.
-
-### Standalone local service
-
-Use Node.js 22.x starting at 22.19, or Node.js 24 or later. Run these commands from the root of the full repository.
-
-```sh
-npm ci
-npm run start:standalone
-```
-
-Open the one-time management link printed in the terminal. The default port is `18900`. Use the actual address shown at startup. By default, data lives in `~/.our-free-model`, separate from DSH plugin data. The anonymous OpenCode channel also requires Bun. See the [standalone quick start](docs/standalone-quickstart-zh.md) in Chinese.
-
-### Install into DSH
-
-For DSH desktop, follow the Discover instructions below. For dsh web, you can also install a local checkout.
+Add this repository through dsh's plugin manager, or use the command line:
 
 ```
 dsh plugin --profile web add /absolute/path/dsh-our-free-model
 ```
 
-Replace `web` with your profile name and restart the app after installation.
+Restart the app once afterwards, and pass the profile name you actually use. A desktop (Electron) profile is managed exclusively by the desktop application; use its own plugin manager in that case.
 
 ### Install through the DSH plugin market
 
@@ -105,7 +127,7 @@ In DSH, open **Discover → Settings → Plugin indexes** and add either source.
 
 Save the settings, refresh Discover and search for **Our Free Model**. Check that the package name is `@ebony-vinyl/dsh-our-free-model` and select **Install**. DSH selects the latest stable version compatible with your host.
 
-Before pinning a version, check that it is available on [npm](https://www.npmjs.com/package/@ebony-vinyl/dsh-our-free-model).
+You can also install 3.1.1 directly from the command line.
 
 ```sh
 dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.1
@@ -113,7 +135,7 @@ dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.1
 
 ### Install from npm
 
-Use the official package `@ebony-vinyl/dsh-our-free-model`.
+This repository publishes the scoped package `@ebony-vinyl/dsh-our-free-model`:
 
 ```
 dsh plugin --profile web add @ebony-vinyl/dsh-our-free-model
@@ -133,69 +155,31 @@ When the host restricts `link:` dependencies or junctions, install a tarball bui
 
 The filename version follows this repository's `package.json`; do not substitute a same-named npm registry version. Full steps and caveats are in the [install notes](docs/install.md#手工安装本地-tarball).
 
+### Desktop installers
+
+Download the Windows x64 `-setup.exe` or Apple Silicon `.dmg` from [Releases](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest). The macOS build is a community build without Apple signing or notarisation, so Gatekeeper blocks the first launch. See [install notes](docs/install.md#桌面安装包macos社区构建) for how to allow it.
+
+### Standalone local service
+
+Browse the NVIDIA NIM preview in the model list or the DSH plugin’s EAC models panel without signing in. To use verified embedding models through `POST /v1/embeddings`, enable forwarding, configure NVIDIA NIM and its API key, and complete GitHub sign-in and Star verification in EAC.
+
+Runs without dsh. From the root of the full repository:
+
+```
+npm run start:standalone
+```
+
+It defaults to `~/.our-free-model` and port 18900, has its own API key, and never reads plugin data. Open the one-time management link printed in the terminal; see the [standalone service notes](packages/standalone/README.md).
+
 ### When installation fails
 
 `PROFILE_UPGRADE_REQUIRED`, `ERR_PNPM_VIRTUAL_STORE_DIR_MAX_LENGTH_DIFF`, a failing `git ls-remote`, or a profile owned by Electron: causes and fixes are in the [install notes](docs/install.md).
-
-## Local models and more capabilities
-
-### Run your first local model
-
-1. On desktop or in the standalone service, open **Local Studio → Overview** to check available memory and model storage.
-2. Go to **Models → Discover** and start with a small chat model. Choose **Review preparation** to check disk, RAM, VRAM and licence requirements before installing.
-3. Check llama.cpp under **Engines & settings** and file verification under **Models → Installed**. You can browse the catalog while its trust status is unconfirmed.
-4. Open **Chat**, pick a ready model and ask “Can flying fish really fly?” Once it answers, you’ve got your first local model running.
-
-### What can I browse before signing in?
-
-**The public catalog is visible without signing in or starring the repository.** In the desktop or standalone sidebar, open **Models**, expand **NVIDIA NIM · Public capability preview**, then choose **Local Studio · More capabilities**. In the DSH plugin, open **Settings → Our Free Model → EAC models** to browse.
-
-![The public NVIDIA model list with the More capabilities button above the models](docs/images/ofm-models-en.png)
-
-| Local Studio | What you can do |
-| --- | --- |
-| Smart routing, Task review, Safety review | Estimate difficulty and budget, inspect model choices and review results |
-| Web research, Vision | Gather sources or analyse images |
-| Knowledge retrieval | Search indexed documents by keyword or configure embeddings for semantic search |
-| Structured prediction (experimental) | Validate tables locally. Running a prediction sends the input to NVIDIA. Keep sensitive data out. |
-
-To call NVIDIA services, sign in to GitHub through EAC, star this repository and configure the NVIDIA NIM key in **Aggregated providers**. All three editions support `POST /v1/embeddings`. Enable forwarding first in the DSH plugin. See [model previews and embeddings](docs/features.md#模型预览与向量检索) in Chinese.
-
-## How to update
-
-| Installation | Where to update |
-| --- | --- |
-| Windows desktop app | Open **App updates**, check for updates and expand the notes. After verification, choose the option to quit and install. |
-| Self-managed DSH plugin | Open **Settings → Our Free Model → Plugin upgrade** |
-| Package manager or bundled install | Use the [original distribution channel](docs/install.md#整合包托管安装) |
-| Standalone service from source | Stop the service, update the source and dependencies, then restart it |
-
-> **Windows 3.1.0 finished downloading but the installer never opened?** The old updater still handles this first upgrade. Download the new installer and `SHA256SUMS` from the [official release](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest), verify the checksum, quit OFM and install over the existing copy. Keep your settings directory.
-
-## Core capabilities
-
-| What you want to do | How OFM does it |
-| :--- | :--- |
-| [Run a model locally](#run-your-first-local-model) | Check memory requirements before installing, then test it in Chat |
-| [Explore more capabilities](#what-can-i-browse-before-signing-in) | Find routing, review, research, vision, retrieval and prediction in Local Studio |
-| Talk to a model without a key | The free lane talks to the OpenCode keyless gateway directly; the Kilo free pool goes through Kilo's public gateway. Neither needs an account |
-| Use quota you already have | Ten account channels work out of the box: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, ZCode, Gemini |
-| Use a key you already bought | The aggregate lane ships a registry of 77 providers; a key makes its models appear as `provider/model` in the same list, for example `minimax-cn/MiniMax-M4` |
-| Control how much thinking costs | Models with an effort menu get their own level sent as `reasoning_effort`; the rest use a budget ladder that sends a real token ceiling |
-| Reuse the models from other tools | The gateway supports Chat Completions, Responses, Anthropic Messages and Embeddings |
-| Spend fewer tokens on tool output | `tool_result` is rewritten in place before the request leaves; a 40 KB `git diff` can shed about nine tenths of its bytes |
-| Compress a whole transcript | Optionally hand the transcript to a local `headroom` proxy (default `http://localhost:8787`); off by default |
-| Fall back automatically | Several models become one `combo:<name>` chain; failures before any content switch silently to the next link |
-| See what you used | A local dashboard: token heatmap, total curves, output speed and first-token latency |
-| Install community plugins | The plugin centre manages channel, enhancement and page plugins behind a signed index and a Worker sandbox |
-| Update OFM | Check for updates and download installers in the Windows app. DSH plugin updates depend on [how you installed it](docs/install.md). |
 
 ## Where the models come from
 
 | Lane | Upstream | What it needs |
 | :--- | :--- | :--- |
-| Local models | A local inference engine | A ready model and sufficient hardware |
-| Free lane | The OpenCode keyless gateway | No account required. Default transport uses Bun. |
+| Free lane | The OpenCode keyless gateway | Nothing |
 | Kilo free pool | Kilo AI's public gateway | Nothing |
 | EAC | A gateway the project maintainers run | A GitHub login and a star on this repository |
 | Ten account channels | Each channel's own official endpoints | An account on that platform |
@@ -206,18 +190,14 @@ Free quota is granted unilaterally by upstream and can be rate-limited, priced o
 
 ## Interface
 
-Desktop and standalone share a console. Open **Models** for the provider catalog, **Local Studio** for local models or **API access** to connect another tool.
-
-### DSH plugin settings
-
-Find these pages in **Settings → Our Free Model**.
+Settings → Our Free Model, thirteen pages:
 
 | Page | Purpose |
 | :--- | :--- |
 | Free models | Free-lane roster; the tank level is the share of reachable models |
 | Routing | Fallback chain editor |
 | Token savers | Compaction switches (including Headroom), two prompt families, five local answers (suggestion mode checks only the last user message), savings stats |
-| EAC models | EAC sign-in, model list, public NVIDIA NIM preview and pool load |
+| EAC models | EAC authorisation and models; the level is pool load |
 | EAC router | Ten channel cards: login, accounts, model switches, one-click credit claims |
 | Aggregate | Provider registry, keys, tests, model discovery, base URL overrides |
 | Model workspace (magpie) | Subscription accounts and the local model workbench |
@@ -226,8 +206,7 @@ Find these pages in **Settings → Our Free Model**.
 | Picks | Three cards: EAC-Desktop, EAC-Pack, EAC-design-world |
 | Dashboard | Today and lifetime tokens, average speed, cache hit rate, success rate |
 | Request log | Per-request detail: outcome, duration, first token, speed, token split |
-| Plugin upgrade | Version check, release notes, one-click upgrade and hot reload |
-| Feedback | Sign in to GitHub to submit a bug report or feature request |
+| Plugin upgrade | Version check, one-click upgrade and hot reload |
 
 Page switches and card entrances are 150–250 ms transitions, disabled entirely under `prefers-reduced-motion`. Every page links back to the repository for a star. The visual-effects switch at the top defaults to off; the tank and all business features are unaffected.
 
@@ -251,7 +230,7 @@ Past verification rounds, moved out of this README as of v2.9.1, are archived in
 
 The measured basis for each of these is in the [feature guide](docs/features.md#已知边界).
 
-- **Getting a 429 on a free model?** A burst of requests in one session can trigger a temporary rate limit. Give it a moment or switch models. The plugin restores availability when the next probe succeeds.
+- **"Unlimited" does not mean unrated.** The free lane has no quota system, but it meters by session and returns 429 when you saturate it in a short window. The plugin marks that model as rate-limited and the next probe restores it.
 - **Thinking and the answer share one output budget.** Some models stay silent for 60–70 seconds while reasoning and send no reasoning frames at all; such turns end with `stop` and an empty body. Raise the per-call output ceiling above 16K, or use a model whose card says `reasoning: false`.
 - **The speed column may read —.** A model whose answer lands in one or two large frames, or whose reasoning is not streamed, has no measurable window. The dashboard leaves it blank rather than counting thinking time as output speed.
 - **Upstream sessions are isolated per conversation.** A turn without a session id joins one reserved global session and shares upstream state with other id-less turns. Use the session-id call shape when running several sensitive conversations in parallel.
@@ -265,21 +244,21 @@ The measured basis for each of these is in the [feature guide](docs/features.md#
 
 The desktop app and standalone service default to `~/.our-free-model`. The DSH plugin stores usage, settings and forwarding keys in `DSH_HOME/our-free-model/`. Request parameters and credentials a feature needs are sent to the corresponding service.
 
-The DSH forwarding listener binds to loopback only, `127.0.0.1:18899` by default, and rejects requests without a key. Rebinding it to a routable address is refused. Cross-machine use requires explicitly enabling the LAN relay, which binds a routable address, requires a separate LAN key on every request, and carries only five model API paths.
+The local forward listener binds to loopback only, `127.0.0.1:18899` by default, and rejects requests without a key. Rebinding it to a routable address is refused. Cross-machine use requires explicitly enabling the LAN relay, which binds a routable address, requires a separate LAN key on every request, and carries only five model API paths.
 
 Announcement and update manifests, the plugin market index, egress IP probes, account-channel login and inference, and aggregate provider requests each have their own trigger. The full boundary is in [network and privacy boundaries](docs/privacy-and-network.md).
 
 ## Disclaimer
 
-- **Check model outputs.** A local engine runs local models. The selected provider handles cloud requests. Either can produce incorrect, outdated or biased information.
-- **Keep private information out of prompts.** Providers set limits and decide which models are available. Kilo’s free pool may log prompts to improve the service. Remove passwords, keys, personal details and trade secrets before sending.
-- **Check each provider’s usage rules.** Review its terms and quotas before connecting. Violations may lead to rate limits or account suspension.
+- **This plugin is a client, not a model service.** Every model response is produced and transmitted by the third-party upstreams above (the OpenCode keyless gateway, Kilo AI's public gateway, and any EAC gateway you deploy). The plugin does not host, modify or filter model output, and models can produce wrong, outdated or biased content.
+- **Free does not mean unlimited, and does not mean private.** Free quota is granted unilaterally by upstream and can be rate-limited, priced or withdrawn at any time. Kilo's free pool states that prompts may be logged by the upstream provider and used to improve their services. **Do not send passwords, keys, personal identifiers, trade secrets or anything you would not hand to a third party** through the free lane; use your own paid API for production and sensitive work.
+- **Upstream terms are yours to follow.** Using a channel means you accept that upstream's terms of service and usage policy. Rate limits, bans or other consequences of violating them are the user's responsibility.
 - **The EAC channel is for GitHub-authorised users only.** The gateway is run by the project maintainers and unlocks with a GitHub login plus a star on this repository, at no cost.
-- **OFM is not affiliated with or endorsed by any upstream vendor.** Vendor names and trademarks belong to their owners and are referenced only to describe provenance.
+- **This plugin is not affiliated with or endorsed by any upstream vendor.** Vendor names and trademarks belong to their owners and are referenced only to describe provenance.
 
 ## Development and contributing
 
-Node `^22.19.0 || >=24.0.0` is required. Install development dependencies with `npm ci` in the repository root.
+Node `^22.19.0 || >=24.0.0` is required. There is no install step and no dependency.
 
 ```
 npm run test:contributor   # offline suites and structure checks; no network, no free quota
@@ -299,19 +278,11 @@ node scripts/host-selftest.mjs
 
 This repository's own code is MIT; see [LICENSE](LICENSE). Third-party components keep their own terms: the full GPL-3.0 and AGPL-3.0-only texts ship in the root `LICENSE` that goes out with npm and Releases, the Apache-2.0 text ships with `vendor/magpie/NOTICE.md`, and the source repository's `LICENSES/` keeps the standalone texts and provenance records.
 
-OFM is an independent open-source project. Model providers have no affiliation with OFM and do not endorse it.
+This project is an independent plugin with no affiliation, endorsement or sponsorship from any model provider.
 
 Per-component provenance and credit records are in [acknowledgements](docs/acknowledgements.md).
 
 ## Community and support
-
-<div align="center">
-  <img src="docs/images/qq-group-571344798.png" alt="QR code for OFM技术交流[4群] (QQ group: 571344798)" width="220">
-  <br>
-  <b>QQ group: 571344798 (OFM技术交流[4群])</b>
-  <br>
-  Scan the QR code to join, discuss OFM, report issues and share tips.
-</div>
 
 Check the [install notes](docs/install.md) and [known limitations](#known-limitations) before opening an issue. For security reports, do not open a public issue; follow [CONTRIBUTING.md](CONTRIBUTING.md#安全问题) and contact the maintainers privately.
 
@@ -334,13 +305,6 @@ A channel adapter, a fixed error message, a corrected line of documentation — 
 <!-- contributors:end -->
 
 ## Star history
-
-<div align="center">
-  <a href="https://trendshift.io/repositories/261203"><img alt="GITHUB TRENDING #1, Repository Of The Day" src="docs/images/trendshift-daily-laurel-gold.svg" width="250" height="55"></a>
-  <a href="https://trendshift.io/weekly?language=JavaScript"><img alt="Trendshift JavaScript Weekly #1 (October 5-11, 2026)" src="docs/images/trendshift-weekly-2026-10-11-first-gold.svg" width="250" height="55"></a>
-  <br>
-  <sub>Trendshift JavaScript Weekly #1 · October 5-11, 2026 · Snapshot dated October 11, 2026</sub>
-</div>
 
 The chart is updated automatically by Star History; no image needs committing. Service caching (currently 24 hours) and GitHub's image cache can delay it, so it is not second-by-second live. Click the chart to see the online trend.
 
