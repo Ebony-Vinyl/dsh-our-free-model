@@ -30,7 +30,7 @@ function acquireUpgradeGuard(pkgDir, dataDir) {
     }
   }
   try {
-    fs.mkdirSync(dataDir, { recursive: true })
+    makeDirectory(dataDir)
     for (const dir of new Set([fs.realpathSync(pkgDir), fs.realpathSync(dataDir)])) {
       const prefix = '.ofm-upgrade-lock-'
       const name = prefix + process.pid + '-' + crypto.randomUUID()
@@ -53,6 +53,35 @@ function acquireUpgradeGuard(pkgDir, dataDir) {
     release()
     throw error
   }
+}
+
+// Node can flush regular files on Windows but cannot portably fsync a
+// directory there or request MOVEFILE_WRITE_THROUGH. Even POSIX fsync does
+// not guarantee that a device has drained its volatile write cache.
+function syncPath(file, directory = false) {
+  if (directory && process.platform === 'win32') return
+  const fd = fs.openSync(file, process.platform === 'win32' ? 'r+' : 'r')
+  try { fs.fsyncSync(fd) }
+  finally { fs.closeSync(fd) }
+}
+
+function syncParent(file) {
+  syncPath(path.dirname(file), true)
+}
+
+function makeDirectory(dir) {
+  const first = fs.mkdirSync(dir, { recursive: true })
+  if (first) {
+    for (let current = path.resolve(dir); ; current = path.dirname(current)) {
+      syncParent(current)
+      if (current === path.resolve(first) || current === path.dirname(current)) break
+    }
+  }
+}
+
+function syncCreatedFile(file) {
+  syncPath(file)
+  syncParent(file)
 }
 
 function sha256(bytes) {
@@ -111,7 +140,7 @@ function existingPackageRoot(dir) {
 }
 
 function createPackageRoot(dir) {
-  fs.mkdirSync(dir, { recursive: true })
+  makeDirectory(dir)
   return fs.realpathSync(dir)
 }
 
@@ -232,17 +261,20 @@ async function backupPackage(pkgDir, backupDir) {
   const previous = `${backupDir}.previous-${crypto.randomUUID()}`
   let movedPrevious = false
   try {
-    fs.mkdirSync(pending, { recursive: true })
+    makeDirectory(pending)
     for (const file of snapshot.files) {
       const target = path.join(pending, ...file.path.split('/'))
-      fs.mkdirSync(path.dirname(target), { recursive: true })
+      makeDirectory(path.dirname(target))
       fs.copyFileSync(path.join(realPkgRoot, ...file.path.split('/')), target)
+      syncCreatedFile(target)
     }
     verifySnapshot(pending, snapshot)
     // Detect edits during backup too: the copy must describe the preimage
     // that is actually about to be replaced.
     verifySnapshot(realPkgRoot, snapshot)
-    fs.writeFileSync(path.join(pending, '.ofm-backup.json'), JSON.stringify(snapshot))
+    const receipt = path.join(pending, '.ofm-backup.json')
+    fs.writeFileSync(receipt, JSON.stringify(snapshot))
+    syncCreatedFile(receipt)
     if (fs.existsSync(backupDir)) {
       await renameWithRetry(backupDir, previous)
       movedPrevious = true
@@ -370,7 +402,11 @@ function restoreBackup(backupDir, pkgDir, transaction) {
         // before it can load the recovery entry.
         const pending = stageReplacement(realPkgRoot, file.path, source, file.sha256, '.ofm-old')
         fs.renameSync(pending, target)
-      } else copyIntoPackage(source, target)
+        syncParent(target)
+      } else {
+        copyIntoPackage(source, target)
+        syncCreatedFile(target)
+      }
     } catch (error) { failures.push(`${file.path} (${error?.message ?? error})`) }
   }
   // Restore first. Deleting every installed file before copying made a denied
@@ -379,7 +415,9 @@ function restoreBackup(backupDir, pkgDir, transaction) {
     for (const rel of obsolete) {
       try {
         assertSafePackageTarget(realPkgRoot, rel)
-        fs.rmSync(path.join(realPkgRoot, ...rel.split('/')), { force: true })
+        const target = path.join(realPkgRoot, ...rel.split('/'))
+        fs.rmSync(target, { force: true })
+        syncParent(target)
       }
       catch (error) { failures.push(`${rel} (${error?.message ?? error})`) }
     }
@@ -390,6 +428,7 @@ function restoreBackup(backupDir, pkgDir, transaction) {
       verifySnapshot(realPkgRoot, snapshot, true)
       assertSafePackageTarget(realPkgRoot, entry.path)
       fs.renameSync(pending, path.join(realPkgRoot, entry.path))
+      syncParent(pending)
     }
     verifySnapshot(realPkgRoot, snapshot)
   } catch (error) { failures.push(String(error?.message ?? error)) }
@@ -397,7 +436,7 @@ function restoreBackup(backupDir, pkgDir, transaction) {
 }
 
 function copyIntoPackage(source, target) {
-  fs.mkdirSync(path.dirname(target), { recursive: true })
+  makeDirectory(path.dirname(target))
   try {
     fs.copyFileSync(source, target)
   } catch (error) {
@@ -424,13 +463,15 @@ async function renameWithRetry(from, to, beforeRename) {
     beforeRename?.()
     try {
       fs.renameSync(from, to)
-      return
+      break
     } catch (error) {
       if (attempt >= 4 || (!LOCKED_CODES.has(error?.code) && error?.code !== 'ENOENT')) throw error
       await new Promise(resolve => setTimeout(resolve, delay))
       delay *= 4
     }
   }
+  // Never retry a completed rename on a directory sync error.
+  syncParent(to)
 }
 
 /**
@@ -463,7 +504,7 @@ function removePending(root, rel, suffix = '.ofm-new') {
 function stageReplacement(root, rel, source, expected, suffix = '.ofm-new') {
   const pending = path.join(root, rel + suffix)
   assertSafePackageTarget(root, rel)
-  fs.mkdirSync(path.dirname(pending), { recursive: true })
+  makeDirectory(path.dirname(pending))
   removePending(root, rel, suffix)
   try {
     if (Buffer.isBuffer(source)) fs.writeFileSync(pending, source, { flag: 'wx', mode: 0o600 })
@@ -472,6 +513,7 @@ function stageReplacement(root, rel, source, expected, suffix = '.ofm-new') {
       throw new Error('pending file hash drift for ' + rel)
     }
     assertSafePackageTarget(root, rel)
+    syncCreatedFile(pending)
     return pending
   } catch (error) {
     if (error?.code !== 'EEXIST') {
@@ -530,7 +572,9 @@ async function installStagedFiles(stageDir, pkgDir, files, onStart, recovery) {
     } catch (error) {
       if (!LOCKED_CODES.has(error?.code)) throw error
       retained.push({ path: rel, code: error.code })
+      continue
     }
+    syncParent(target)
   }
   if (recovery) {
     // Keep the old, self-contained entry in charge until startup succeeds.
@@ -571,7 +615,13 @@ function verifyTrial(root, record, manifest, rel) {
 function confirmStartup(root, record, manifest, rel) {
   verifyTrial(root, record, manifest, rel)
   assertSafePackageTarget(root, 'index.js')
-  fs.renameSync(path.join(root, rel), path.join(root, 'index.js'))
+  const source = path.join(root, rel)
+  syncCreatedFile(source)
+  fs.renameSync(source, path.join(root, 'index.js'))
+  // Once published, rolling back here would rewrite a live graph with no
+  // recovery entry. Leave the signed bytes and journal for reconciliation.
+  try { syncParent(source) }
+  catch (error) { throw Object.assign(error, { startupPublished: true }) }
 }
 
 async function startCold(root, backup, record, manifest, release) {
@@ -591,6 +641,7 @@ async function startCold(root, backup, record, manifest, release) {
     // Consume the one-shot attempt *before* linking the new module. SIGKILL
     // during import/apply leaves no candidate, so the next boot restores.
     fs.renameSync(candidate, trial)
+    syncParent(trial)
     verifyTrial(root, record, manifest, record.trial)
     plugin = await import(pathToFileURL(trial).href)
     if (plugin.version !== manifest.version || typeof plugin.apply !== 'function') {
@@ -601,7 +652,11 @@ async function startCold(root, backup, record, manifest, release) {
   let attempting = false
   function success(result) {
     try { confirmStartup(root, record, manifest, record.trial) }
-    catch (error) { return fail(error) }
+    catch (error) {
+      if (!error.startupPublished) return fail(error)
+      release()
+      throw error
+    }
     started = true
     release()
     return result
@@ -653,7 +708,7 @@ async function recoverBeforeImport(record) {
 // END OFM RECOVERY RUNTIME
 export {
   listPackageFiles, backupPackage, restoreBackup, installStaged, verifyInstalled,
-  acquireUpgradeGuard, prepareRecovery, rollbackInstall, verifyTrial, confirmStartup,
+  makeDirectory, syncCreatedFile, syncParent, acquireUpgradeGuard, prepareRecovery, rollbackInstall, verifyTrial, confirmStartup,
   ENGINE_BINARY, SHA_RE, sha256, sha256File, existingPackageRoot,
   verifySnapshot, backupSnapshot, installStagedFiles,
 }

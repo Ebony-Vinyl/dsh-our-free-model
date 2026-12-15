@@ -36,7 +36,7 @@ import { restrictPermissions } from './open-external.js'
 
 import {
   ENGINE_BINARY, SHA_RE, sha256, sha256File, existingPackageRoot, verifySnapshot, backupSnapshot,
-  acquireUpgradeGuard, confirmStartup, verifyTrial, backupPackage, prepareRecovery, rollbackInstall, installStagedFiles, verifyInstalled,
+  makeDirectory, syncCreatedFile, syncParent, acquireUpgradeGuard, confirmStartup, verifyTrial, backupPackage, prepareRecovery, rollbackInstall, installStagedFiles, verifyInstalled,
 } from './upgrade-files.js'
 export { backupPackage, restoreBackup, listPackageFiles, installStaged, verifyInstalled } from './upgrade-files.js'
 export { stableStringify }
@@ -506,6 +506,8 @@ export async function stageRelease({ manifest, manifestUrl, stageDir, fetchImpl 
   // against *this* manifest, so a stage left over from another release is wiped.
   try {
     verifyStaged(stageDir, manifest)
+    // The previous process may have died between the last write and fsync.
+    for (const file of manifest.files) syncCreatedFile(path.join(stageDir, file.path))
     onProgress({ phase: 'download', reused: true, done: manifest.files.length, total: manifest.files.length })
     return {
       bytes: manifest.files.reduce((sum, file) => sum + file.size, 0),
@@ -514,7 +516,7 @@ export async function stageRelease({ manifest, manifestUrl, stageDir, fetchImpl 
     }
   } catch { /* nothing to reuse; stage from scratch below */ }
   fs.rmSync(stageDir, { recursive: true, force: true })
-  fs.mkdirSync(stageDir, { recursive: true })
+  makeDirectory(stageDir)
   let done = 0
   let bytes = 0
   let cursor = 0
@@ -562,8 +564,9 @@ export async function stageRelease({ manifest, manifestUrl, stageDir, fetchImpl 
           if (body.length !== file.size) throw new Error(`size ${body.length} != manifest ${file.size}`)
           const digest = crypto.createHash('sha256').update(body).digest('hex')
           if (digest !== file.sha256) throw new Error('sha256 mismatch')
-          fs.mkdirSync(path.dirname(target), { recursive: true })
+          makeDirectory(path.dirname(target))
           fs.writeFileSync(target, body)
+          syncCreatedFile(target)
           done += 1
           bytes += body.length
           onProgress({ done, total: manifest.files.length, file: file.path })
@@ -802,11 +805,20 @@ export class PluginUpdater {
   }
 
   saveUpgradeState(state) {
-    fs.mkdirSync(this.deps.dataDir, { recursive: true })
-    const pending = `${this.stateFile}.tmp`
-    fs.writeFileSync(pending, JSON.stringify(state), { mode: 0o600 })
-    restrictPermissions(pending)
-    fs.renameSync(pending, this.stateFile)
+    makeDirectory(this.deps.dataDir)
+    const pending = this.stateFile + '.' + crypto.randomUUID() + '.tmp'
+    try {
+      fs.writeFileSync(pending, JSON.stringify(state), { flag: 'wx', mode: 0o600 })
+      restrictPermissions(pending)
+      syncCreatedFile(pending)
+      fs.renameSync(pending, this.stateFile)
+      syncParent(this.stateFile)
+    } catch (error) {
+      if (error.code !== 'EEXIST') {
+        try { fs.unlinkSync(pending) } catch { /* preserve the original error */ }
+      }
+      throw error
+    }
   }
 
   reconcileRecovery() {
@@ -1079,7 +1091,7 @@ export class PluginUpdater {
           restartRequiredVersions.set(this.deps.pkgDir, { version: manifest.version, epoch: this.deps.processEpoch })
         }
       } catch (error) {
-        if (!installed) throw error
+        if (!installed || error.startupPublished) throw error
         let restoreError
         try { await rollbackInstall(pkgRoot, this.backupDir, recovery) }
         catch (failure) { restoreError = failure }
@@ -1098,7 +1110,7 @@ export class PluginUpdater {
       return { ...result, activated, restartRequired }
     } catch (error) {
       this.error = String(error?.message ?? error)
-      if (state !== undefined && installed) {
+      if (state !== undefined && installed && !error.startupPublished) {
         try {
           this.saveUpgradeState({ ...state, phase: activated ? 'complete' : state.phase, error: this.error, activated })
         } catch (stateError) {

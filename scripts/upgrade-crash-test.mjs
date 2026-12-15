@@ -80,6 +80,20 @@ if (process.argv[2] === 'contend') {
     },
   })
   const rename = fs.renameSync
+  const flushed = new Set()
+  if (when === 'flush') {
+    const open = fs.openSync, sync = fs.fsyncSync
+    const files = new Map()
+    fs.openSync = (file, ...args) => {
+      const fd = open(file, ...args)
+      files.set(fd, String(file))
+      return fd
+    }
+    fs.fsyncSync = fd => {
+      sync(fd)
+      if (files.has(fd)) flushed.add(files.get(fd))
+    }
+  }
   let writes = 0
   fs.renameSync = (from, to) => {
     rename(from, to)
@@ -100,6 +114,18 @@ if (process.argv[2] === 'contend') {
       put(root, 'cut', String(writes))
       process.kill(process.pid, 'SIGKILL')
     }
+  }
+  if (when === 'flush') {
+    await updater.apply({ activate: async () => ({ ok: true, version: after }) })
+    const paths = [...flushed].map(file => path.relative(root, file).split(path.sep).join('/'))
+    for (const pattern of [/^data\/upgrade-stage\/index.js$/, /\/\.ofm-backup.json$/, /\/upgrade-state.json\./,
+      /^pkg\/index.js.ofm-new$/, /^pkg\/src\/aggregate.js.ofm-new$/, /^pkg\/\.ofm-candidate-/]) {
+      assert.ok(paths.some(file => pattern.test(file)), 'missing fsync for ' + pattern)
+    }
+    if (process.platform !== 'win32') {
+      for (const dir of ['pkg', 'pkg/src', 'data', 'data/upgrade-stage']) assert.ok(paths.includes(dir), dir)
+    }
+    process.exit(0)
   }
   if (when.startsWith('cold-')) {
     await updater.apply({ activate: async () => ({ restartRequired: true, restored: true, ok: false }) })
@@ -163,6 +189,10 @@ if (process.argv[2] === 'contend') {
     assert.equal(updater.status().phase, expected === before ? 'rolled-back' : 'complete')
     assert.equal(run(root, 'boot').stdout.trim(), expected)
   }
+  test('flush staged, backup, journal, replacements and their directories', t => {
+    const attempt = run(prepare(t), 'install', 'flush')
+    assert.equal(attempt.status, 0, attempt.stderr)
+  })
   function cold(t, mode) {
     const root = prepare(t)
     const install = run(root, 'install', mode)
