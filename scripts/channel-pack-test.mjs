@@ -498,6 +498,39 @@ async function verifyLobsteraiClaimFailureDetail() {
   assert.ok(!restricted.message.includes('凭据已失效'), '不能把 40302 误报成凭据失效')
   assert.ok(restricted.message.includes('请勿连续重试'), '风控停用要提示不要连续重试')
 
+  assert.ok(restricted.message.includes('HTTP 403'), '最终展示仍须保留 HTTP 状态')
+
+  // 只有结构化的临时限制也要提示。时间仅用于展示，拒绝过期、超范围及非规范时间。
+  const resume = new Date(Date.now() + 24 * 3600_000).toISOString()
+  for (const until of [resume, new Date(Date.now() - 60_000).toISOString(),
+    new Date(Date.now() + 72 * 3600_000).toISOString(), '2026-02-31T03:12:00Z', 'tomorrow', 42, null]) {
+    const result = await claimLobsteraiDailyCheckin(credential, LOBSTERAI, 'fixture', async () =>
+      jsonResponse(403, { code: 40302, message: '活动拒绝',
+        data: { accountAccess: { state: 'TEMP_RESTRICTED', restrictedUntil: until } } }))
+    assert.equal(result.kind, 'failed')
+    assert.equal(result.code, 40302)
+    assert.match(result.message, /活动拒绝.*请勿连续重试/)
+    if (until === resume) assert.ok(result.message.includes(resume))
+    else assert.doesNotMatch(result.message, /预计于/)
+  }
+
+  // 即使业务码为 0，HTTP 失败也不能继续到下一步或显示领取成功。
+  const stages = [
+    { slotState: 'available', activity: { activityCode: 'daily', configRevision: 3 } },
+    { state: { claimedToday: false }, actions: ['check_in'] },
+    { result: { creditsGranted: 100 } },
+  ]
+  for (let stop = 0; stop < stages.length; stop++) {
+    let step = 0
+    const result = await claimLobsteraiDailyCheckin(credential, LOBSTERAI, 'fixture', async () => {
+      const rejected = step === stop
+      return jsonResponse(rejected ? 503 : 200, { code: 0, message: '服务暂不可用', data: stages[step++] })
+    })
+    assert.equal(step, stop + 1)
+    assert.equal(result.kind, 'failed')
+    assert.match(result.message, /服务暂不可用.*HTTP 503/)
+  }
+
   // 2) 上下文查询失败也保留上游原因（slot 正常）。
   let calls = 0
   const contextFailed = await claimLobsteraiDailyCheckin(credential, LOBSTERAI, '2026.12.11', async () => {

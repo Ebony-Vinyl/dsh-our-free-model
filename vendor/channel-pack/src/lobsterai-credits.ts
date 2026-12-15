@@ -14,9 +14,9 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { LOBSTERAI_REQUEST_TIMEOUT_MS, parseLobsteraiEnvelope } from './lobsterai.js'
+import { LOBSTERAI_REQUEST_TIMEOUT_MS, parseLobsteraiEnvelope, readStringField, type LobsteraiEnvelopeSuccess } from './lobsterai.js'
 import { lobsteraiAuthHeaders, type LobsteraiCredential } from './lobsterai.js'
-import { classifyLobsteraiError } from './lobsterai-errors.js'
+import { classifyLobsteraiError, parseLobsteraiSuspendedResetAt } from './lobsterai-errors.js'
 import type { LobsteraiProduct } from './lobsterai-product.js'
 import type { ClaimOutcome, CreditBalance, CreditPackage } from './credits.js'
 
@@ -159,8 +159,43 @@ export interface LobsteraiQueryFailure {
   status: number
   /** 上游业务码（如 40302）；-1 表示没有业务码。 */
   code: number
+  /** 上游在 40302 响应中明确给出临时限制。 */
+  restricted?: boolean
   /** 可读原因：优先保留上游原文。 */
   message: string
+}
+
+// #1280 返回的是 UTC ISO 时间，临时限制通常为 24 小时。只补充未来两天内
+// 可回查到同一日历时刻的提示，不写入限流、冻结或重试状态。
+function checkinResumeText(value: unknown): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(value)) return ''
+  const ms = Date.parse(value)
+  const remaining = ms - Date.now()
+  if (!(remaining > 0 && remaining <= 48 * 3600_000)) return ''
+  const iso = new Date(ms).toISOString()
+  return value === iso || value === iso.replace('.000Z', 'Z') ? `（预计于 ${iso} 恢复）` : ''
+}
+
+/** 签到的三个阶段均要求 HTTP 和业务信封同时成功。余额查询沿用原契约。 */
+function checkinEnvelope(result: PostResult): LobsteraiEnvelopeSuccess | LobsteraiQueryFailure {
+  if (!result.ok) return result
+  const { status, body } = result
+  const envelope = parseLobsteraiEnvelope(body)
+  if (envelope.ok) {
+    if (status >= 200 && status < 300) return envelope
+    const message = readStringField(body, 'msg') || readStringField(body, 'message') || '上游请求失败'
+    return { ok: false, status, code: 0, message }
+  }
+  const { code, message } = envelope
+  if (code === 40302) {
+    const data = body.data as { accountAccess?: { state?: unknown; restrictedUntil?: unknown } } | null
+    const access = data?.accountAccess
+    if (access?.state === 'TEMP_RESTRICTED') {
+      const resume = parseLobsteraiSuspendedResetAt(message) === null ? checkinResumeText(access.restrictedUntil) : ''
+      return { ok: false, status, code, message: message + resume, restricted: true }
+    }
+  }
+  return { ok: false, status, code, message }
 }
 
 /** 槽位查询结果：成功拿到槽位，或带原因失败。 */
@@ -184,12 +219,14 @@ export type LobsteraiActivityContextResult =
  */
 function claimFailure(prefix: string, failure: LobsteraiQueryFailure): ClaimOutcome {
   const kind = classifyLobsteraiError(failure.status, failure.message)
-  const restricted = kind === 'suspended' || kind === 'banned'
+  const restricted = failure.restricted || kind === 'suspended' || kind === 'banned'
+  const http = failure.status >= 400 && !failure.message.includes(`HTTP ${failure.status}`)
+    ? `（HTTP ${failure.status}）` : ''
   const hint = restricted ? '（账号被上游风控停用，请勿连续重试）' : ''
   return {
     kind: 'failed',
     code: failure.code,
-    message: `${prefix}：${failure.message}${hint}`,
+    message: `${prefix}：${failure.message}${http}${hint}`,
   }
 }
 
@@ -197,9 +234,8 @@ function claimFailure(prefix: string, failure: LobsteraiQueryFailure): ClaimOutc
  * 查询当前活动槽位。
  *
  * 失败返回带 `status` / `code` / `message` 的结果，与「无可用活动」
- * （成功返回 `slotState !== 'available'` 的槽位）**严格区分** —— 前者是异常、
- * 后者是正常业务状态，UI 文案不同。旧实现把两者都压成 `null`，用户只能看到
- * 一句「活动槽位查询失败」（issue #1280）。
+ * （成功返回 `slotState !== 'available'` 的槽位）严格区分。旧实现把查询阶段的
+ * 各类异常都压成 `null`，用户只能看到一句「活动槽位查询失败」（issue #1280）。
  */
 export async function fetchLobsteraiActivitySlot(
   credential: LobsteraiCredential,
@@ -217,11 +253,8 @@ export async function fetchLobsteraiActivitySlot(
     `${product.apiBase}${LOBSTERAI_ACTIVITY_SLOT_PATH}?${query.toString()}`,
     credential, product, fetcher,
   )
-  if (!result.ok) return result
-  const envelope = parseLobsteraiEnvelope(result.body)
-  if (!envelope.ok) {
-    return { ok: false, status: result.status, code: envelope.code, message: envelope.message }
-  }
+  const envelope = checkinEnvelope(result)
+  if (!envelope.ok) return envelope
   const activity = typeof envelope.data.activity === 'object' && envelope.data.activity !== null
     ? envelope.data.activity as Record<string, unknown>
     : {}
@@ -250,11 +283,8 @@ export async function fetchLobsteraiActivityContext(
   const query = new URLSearchParams({ configRevision: String(slot.configRevision) })
   const url = `${product.apiBase}${LOBSTERAI_ACTIVITY_CONTEXT_PATH}/${encodeURIComponent(slot.activityCode)}/context?${query.toString()}`
   const result = await requestJson(url, credential, product, fetcher)
-  if (!result.ok) return result
-  const envelope = parseLobsteraiEnvelope(result.body)
-  if (!envelope.ok) {
-    return { ok: false, status: result.status, code: envelope.code, message: envelope.message }
-  }
+  const envelope = checkinEnvelope(result)
+  if (!envelope.ok) return envelope
   const state = typeof envelope.data.state === 'object' && envelope.data.state !== null
     ? envelope.data.state as Record<string, unknown>
     : {}
@@ -321,15 +351,8 @@ export async function claimLobsteraiDailyCheckin(
       payload: {},
     }),
   })
-  if (!result.ok) {
-    return claimFailure('签到请求失败', result)
-  }
-  const envelope = parseLobsteraiEnvelope(result.body)
-  if (!envelope.ok) {
-    return claimFailure('签到请求失败', {
-      ok: false, status: result.status, code: envelope.code, message: envelope.message,
-    })
-  }
+  const envelope = checkinEnvelope(result)
+  if (!envelope.ok) return claimFailure('签到请求失败', envelope)
   // 积分字段三级回退（对齐 sigin.py:65-66）：
   // creditsGranted → rewardCredits → credits。不同活动/版本用不同字段名。
   const bodyResult = typeof envelope.data.result === 'object' && envelope.data.result !== null
