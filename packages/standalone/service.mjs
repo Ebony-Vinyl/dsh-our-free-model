@@ -141,7 +141,7 @@ export async function startStandalone({
   // host, and the update flow has to be exercisable where CI actually runs.
   desktopPlatform = process.platform, desktopArch = process.arch,
   nativeCandidate, optionalWorkbenchOptions, c10, localHubOptions,
-  nvidiaAccess: nvidiaAccessOverride,
+  nvidiaAccess: nvidiaAccessOverride, onStartupStage,
 } = {}) {
   if (!isLoopbackHost(host)) throw new TypeError('the standalone service binds a loopback address only')
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) throw new TypeError('dataDir must be an absolute path')
@@ -190,7 +190,11 @@ export async function startStandalone({
   }
   if (typeof desktopPlatform !== 'string' || desktopPlatform === '') throw new TypeError('desktopPlatform must be a non-empty string')
   if (typeof desktopArch !== 'string' || desktopArch === '') throw new TypeError('desktopArch must be a non-empty string')
+  // Report phase names only. Standalone callers still receive the original
+  // errors and the desktop host never needs to parse their localized messages.
+  onStartupStage?.('DATA_DIRECTORY_CREATE')
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 })
+  onStartupStage?.('DATA_DIRECTORY_LOCK')
   const releaseLock = await acquireServiceLock(dataDir)
   let stores
   let runtime
@@ -321,6 +325,7 @@ export async function startStandalone({
     }
   }
   try {
+    onStartupStage?.('SERVICE_STORAGE')
     stores = createRuntimeStores({ dataDir, logger })
     marketStatsClient = await openMarketStats({ dataDir })
     const { settings } = stores
@@ -339,6 +344,7 @@ export async function startStandalone({
     })
     settings.flush()
     if (settings.writeFailed) throw new Error('could not persist the standalone API key')
+    onStartupStage?.('RUNTIME_INIT')
     eac = createStandaloneEac({
       dataDir,
       ...process.env.OFM_TEST_UPSTREAM ? { openExternal: async () => false } : {},
@@ -413,10 +419,12 @@ export async function startStandalone({
         complete: (request, onChunk) => channels.complete(request, onChunk),
       },
     })
+    onStartupStage?.('CHANNEL_INIT')
     channels = await createChannelRuntime({
       dataDir, logger, stats: stores.stats,
       onCatalogChanged: () => runtime?.syncAggregateCatalog(),
     })
+    onStartupStage?.('RUNTIME_INIT')
     const core = runtime
     const channelRows = () => channels.publicModelRows()
     core.syncAggregateCatalog()
@@ -503,7 +511,7 @@ export async function startStandalone({
       openAiModelRows: () => openAiMediaRows(runtime.publicModelRows(), runtime.state(), nvidia),
     }
     localHub = await createLocalHub({
-      ...localHubOptions, dataDir, logger,
+      ...localHubOptions, dataDir, logger, onStartupStage,
       ports: {
         ...localHubOptions?.ports,
         gateway: localGateway,
@@ -514,6 +522,7 @@ export async function startStandalone({
       },
     })
     media.audio = createAudioHttp({ service: localHub.createAudioAdapter(nvidia) })
+    onStartupStage?.('MANAGEMENT_INIT')
     management = createManagement({
       stores, runtime, channels, eac, subscriptions, workbenchOptions, extensions, marketStatsClient, nativeCandidate: nativeCandidateReady,
       magpieEngine, magpieModels, optionalWorkbench, media, localHub,
@@ -537,6 +546,7 @@ export async function startStandalone({
         await reconcileRelay()
       },
     })
+    onStartupStage?.('PORT_BIND')
     listener = await startForwardServer({
       config: () => ({ host, port: requestedPort, enabled: settings.get().enabled !== false, key: settings.get().forwardKey }),
       complete: runtime.complete,
@@ -548,6 +558,7 @@ export async function startStandalone({
       handleRequest: async (req, res) => await localHub.handleAgentRequest(req, res) || management.handleRequest(req, res),
       log: message => logger.warn?.(`our-free-model standalone: ${message}`),
     })
+    onStartupStage?.('SERVICE_FINALIZE')
     management.setPort(listener.port)
     await localHub.restoreAgentBindings()
     settings.update({ standalonePort: listener.port })

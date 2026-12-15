@@ -90,7 +90,13 @@ fn start_service(app: &tauri::AppHandle) -> Result<String, String> {
     if state.stopping.load(Ordering::SeqCst) {
         return Err("应用正在退出".into());
     }
-    let process = ServiceProcess::start(&node, &host, &data_dir)?;
+    let process = ServiceProcess::start(&node, &host, &data_dir).map_err(|message| {
+        // Never redirect arbitrary service stderr or the successful handshake.
+        if let Ok(directory) = app.path().app_log_dir() {
+            let _ = service::log_startup_failure(&directory, &message);
+        }
+        message
+    })?;
     if state.stopping.load(Ordering::SeqCst) {
         return Err("应用正在退出".into());
     }
