@@ -1,3 +1,4 @@
+import { healthForStats } from '../health-stats.js'
 import crypto from 'node:crypto'
 import { toChatMessages, toToolDefs } from '../messages.js'
 import { foldForwardOutcome } from '../core.js'
@@ -20,6 +21,7 @@ const canPrepareAccount = row => row.enabled && ['ready', 'expired'].includes(ro
  * set before the host opens.
  */
 export function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onChanged = () => {}, logger = console } = {}) {
+  const health = healthForStats(stats)
   const fixed = (snapshot?.packages ?? []).flatMap(item => (item.manifest.contributes.providers ?? []).map(provider => ({ packageId: item.manifest.id, providerId: provider.id })))
   const currentScopes = () => (typeof scopesOf === 'function' ? scopesOf() : fixed)
   let catalog = [], bindings = new Map(), pending, closed = false
@@ -78,7 +80,7 @@ export function createNativeProductModels({ candidate, snapshot, scopesOf, stats
       const originalInput = structuredClone(input)
       const hookEvent = (type, payload) => ({ type, payload, eventId: crypto.randomUUID(), sessionId, turnId: requestId, occurredAt: Date.now() })
       const started = Date.now(), counts = {}
-      let stream, dispatched = false, ok = false
+      let stream, attempt, failure, dispatched = false, ok = false
       try {
       if (candidate.applyHooks) {
         const result = await candidate.applyHooks(hookEvent('messages', input), hookContext)
@@ -95,12 +97,14 @@ export function createNativeProductModels({ candidate, snapshot, scopesOf, stats
         input.model = binding.model.upstreamId ?? binding.model.id
       }
       hookContext.model = input.model
+      attempt = health.begin(binding.scope.packageId, binding.scope.providerId, accountRef.accountId, publicId(binding.scope, binding.model.id))
       dispatched = true
       stream = await call(binding.scope, 'request.execute', { request: { requestId, accountRef, kind: 'chat', modelId: binding.model.upstreamId ?? binding.model.id, sessionId, turnId: requestId, input, extensions: { ...(binding.model.wire ? { ofmModelWire: binding.model.wire } : {}), ...(binding.model.extensions ? { ofmModelMetadata: structuredClone(binding.model.extensions) } : {}) } } }, request.signal)
       const outcome = { text: '', reasoning: '', toolCalls: [], usage: undefined, truncated: false, error: undefined }
       const emit = chunk => { foldForwardOutcome(outcome, chunk); onChunk?.(chunk) }
       let finished = false
       for await (let event of stream) {
+        attempt?.first()
         if (candidate.applyHooks) {
           const original = event
           const result = await candidate.applyHooks(hookEvent('response', { executeEvent: event }), { ...hookContext, phase: 'stream' })
@@ -130,7 +134,11 @@ export function createNativeProductModels({ candidate, snapshot, scopesOf, stats
       }
       ok = true
       return outcome
+      } catch (error) {
+        failure = { code: error?.code, status: error?.statusCode, aborted: request.signal?.aborted }
+        throw error
       } finally {
+        attempt?.finish(failure)
         try { await stream?.return?.() } finally {
           if (candidate.applyHooks) await candidate.applyHooks(hookEvent('response', {}), { ...hookContext, phase: 'cleanup', signal: undefined, success: ok }).catch(error => logger.warn?.(`our-free-model: native hook cleanup failed (${error.code ?? 'HOOK_CLEANUP_FAILED'})`))
           if (dispatched && stats && request.recordUsage !== false) recordUsage(stats, { at: started, model: publicId(binding.scope, binding.model.id), accountRef, ok, input: counts.input_tokens ?? 0, output: counts.output_tokens ?? 0, reasoning: counts.reasoning_tokens ?? 0, cacheRead: counts.cache_read_tokens ?? 0, cacheWrite: counts.cache_write_tokens ?? 0, noUsage: !Object.keys(counts).length, origin, elapsedMs: Date.now() - started, aborted: request.signal?.aborted === true })

@@ -52,6 +52,14 @@ DeepSeek Harness 桌面端（Electron 壳）与 DSH Tauri：使用内核提供�
 
 ---
 
+### 账号请求健康记录与熔断
+
+账号渠道、订阅和原生插件按实际发出的推理请求统计。一次对话中的重试和换号会分别计数，取消单列，不增加原有用量或费用。账号、模型只保存不可直接读出原值的散列标识。限流、排队、额度、需重新登录、设备或身份校验、模型或套餐不可用、上游或网络、请求错误和未知错误使用固定分类。TRAE 4011 归入身份校验类，单凭这个码不能断定原因，仍按原短冷却换号。统计不保存请求正文、响应正文或凭据。
+
+优先采用渠道真实的冷却截止时间。短限流优先使用 Retry-After，通常最多 30 分钟，RACCOON 最多 15 分钟，缺省 60 秒。每日重置和 TRAE 4008 的一小时额度保护照旧。没有实际冷却标记时，建议等待时间仅供参考。首字节按收到响应头计，原生流按首事件计，总时长到结束或重试。延迟用稀疏直方图近似，超过一小时合并到最后一档。复用 stats 的合并写入，每日最多保留最近 256 组账号和模型的统计，保留 30 天。历史数据缺项表示未知。
+
+默认仅观察。可在启动前设置环境变量 `OFM_ACCOUNT_BREAKER=1` 启用进程内熔断。一个账号在同一模型上连续 5 次上游或网络失败时暂缓请求，默认 30 秒，期满只允许一次试探，成功后恢复。可用 `OFM_ACCOUNT_BREAKER_FAILURES` 指定 2 到 100 次。重启会清除内存熔断状态，渠道自身的冷却记录不受影响。匿名免费车道仍使用原有额度断路器。
+
 ## 聚合渠道
 
 - **聚合渠道，自带 Key**——设置页新增一页，把第三方端点接进同一条模型清单：注册表内置 77 家提供商（OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及无需账号的 Ollama、LM Studio、llama.cpp），写入 Key（本机免账号的提供商不需要）后其模型即以 `provider/model` 出现在选择器里，也可经本地网关调用。Key 只写入本机 0600 的 settings.json，API 只回显 `hasKey` 与 `…abcd` 指纹；每家可单独启停、测试（列表探测，不花一次生成）、发现模型、覆盖 Base URL 与模型清单。OAuth 与 ADC 认证的提供商照常列出，但标注为不可驱动。

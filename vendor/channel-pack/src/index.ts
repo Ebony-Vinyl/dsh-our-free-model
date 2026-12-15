@@ -248,7 +248,7 @@ export function makeReadImageRequest(ctx: Context) {
   }
 }
 
-export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?: ChannelOutlet } = {}): void {
+export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?: ChannelOutlet; onHealth?: (sample: object) => void } = {}): void {
   const network = createChannelFetch({ outlet: config.outlet })
   ctx.effect(() => () => { void network.close() })
   // 本插件自带 Channel Pack 设置页，关闭 0.1.7 起由 Config schema 反渲染的自动表单
@@ -270,7 +270,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     'llm-qoder', 'llm-qodercn', 'llm-trae', 'llm-cline', 'llm-loomy', 'llm-raccoon',
     'llm-minimax', 'llm-zcode', 'llm-gemini',
   )
-  const pool = new AccountPool(ctx)
+  const pool = new AccountPool(ctx, config.onHealth)
   const accountForRefresh = async (provider: string, accountId?: string) => {
     if (accountId === undefined) return pool.getAvailableAccount(provider, '')
     const entry = pool.listAccountsByProvider(provider).find(account => account.id === accountId)
@@ -1548,6 +1548,7 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
   if (config.disableOpencode !== true) {
     const opencodeUA = lazyOpencodeUserAgent()
     opencodeAdapter = registerOpencodeLlm(ctx, {
+      health: pool.health,
       identitySlots: async (model?: string) => listIdentitySlots(
         await Promise.all(pool.listAccountsByProvider(OPENCODE.id).filter(entry =>
           model === undefined || !((entry.modelRateLimits?.[model] ?? 0) > Date.now()),

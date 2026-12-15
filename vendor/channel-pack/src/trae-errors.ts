@@ -25,8 +25,10 @@ export type TraeErrorKind =
   | 'none'
   /** Plan 权益不足（1005），不换号或冷却。 */
   | 'hard-plan'
-  /** 429 软限流或频率超限（4011） → 短冷却（60s）。 */
+  /** 429 软限流 → 短冷却（60s）。 */
   | 'soft-rate'
+  /** 4011 设备或身份校验，不单凭业务码推断额度。 */
+  | 'identity'
   /** 会话终止：refresh_token / access_token 失效 → 需重新登录。 */
   | 'session-dead'
   /** 配额超限（4008：ide_credits 耗尽）→ 等每日重置或签到。 */
@@ -74,7 +76,7 @@ const QUOTA_EXCEEDED_MARKERS: readonly string[] = ['4008', '"code":4008', 'quota
  *
  * 1. body 含 1005 → hard-plan
  * 2. body 含 4008 → quota-exceeded（**先于 4011**，见实现处说明）
- * 3. body 含 4011 → soft-rate（频率超限）
+ * 3. body 含 4011 → identity（设备/身份校验，沿用短冷却）
  * 4. HTTP 401 + body 含 session-dead 标记 → session-dead（或直接 401）
  * 5. HTTP 429 → soft-rate
  * 6. HTTP 404 → not-found
@@ -106,9 +108,9 @@ export function classifyTraeError(status: number, body: string): TraeErrorKind {
     if (body.includes(marker)) return 'quota-exceeded'
   }
 
-  // 3. 频率超限（4011）
+  // 3. 4011 可能与设备身份有关，不能据此判断余额不足。
   if (body.includes('4011') || body.includes('"code":4011')) {
-    return 'soft-rate'
+    return 'identity'
   }
 
   // 4. Session 失效
@@ -147,14 +149,14 @@ export function shouldRotateTraeAccount(kind: TraeErrorKind): boolean {
  * 该类别的失败是否应记为该模型的限流标记。
  *
  * 只包含真正需要冷却的类别：
- * - `soft-rate`：短冷却
+ * - `identity` / `soft-rate`：短冷却
  * - `not-found`：短冷却
  * - `quota-exceeded`：配额超限（长冷却）
  *
  * `session-dead` 与 `server` / `client` 不记限流标记——它们不是限流。
  */
 export function recordsTraeRateLimit(kind: TraeErrorKind): boolean {
-  return kind === 'soft-rate' || kind === 'not-found' || kind === 'quota-exceeded'
+  return kind === 'identity' || kind === 'soft-rate' || kind === 'not-found' || kind === 'quota-exceeded'
 }
 
 /**

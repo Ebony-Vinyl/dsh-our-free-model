@@ -1,3 +1,4 @@
+import { dispatchAttempt } from './account-health.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
 import { checkQueuedResponse } from './model-queue.js'
 /**
@@ -410,12 +411,12 @@ export class MinimaxAdapter extends LlmAdapter {
       ...images === undefined ? {} : { images },
     })
 
-    const response = await fetch(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
+    const response = await dispatchAttempt(() => fetch(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
       method: 'POST',
       headers: minimaxInferHeaders(credential),
       body: JSON.stringify(payload),
       signal: options.signal,
-    }).then(checkQueuedResponse)
+    })).then(checkQueuedResponse)
     if (!response.ok) {
       const text = await response.text().catch(() => '')
       // ⚠️ 402 是**余额不足**，必须原样透出 —— 它是最常见的真实失败，
