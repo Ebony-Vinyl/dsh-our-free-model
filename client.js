@@ -11581,9 +11581,9 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             'aria-pressed': chosen.includes(row.id) ? 'true' : 'false',
             onClick: () => onPick(row.id),
           },
-          h('span', { className: 'ofm_pickhead' }, h('b', { title: row.name }, row.name ?? row.id)),
+          h('span', { className: 'ofm_pickhead' }, h('b', { title: eacDisplayName(row.name) }, eacDisplayName(row.name ?? row.id))),
           h('span', { className: 'ofm_pickmeta' },
-            h('span', { className: 'ofm_id' }, row.id),
+            h('span', { className: 'ofm_id' }, eacDisplayName(row.id)),
             h('span', { className: 'ofm_tag' }, lanes[row.channel] ?? row.channel),
             row.contextWindow > 0 ? h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(row.contextWindow)}`) : null,
             row.maxOutput > 0 ? h('span', { className: 'ofm_tag' }, `${t('tag.output')} ${kilo(row.maxOutput)}`) : null,
@@ -11690,7 +11690,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } }, members.map((id, index) => {
             const row = byId.get(id)
             return h('div', { key: `${id}#${index}`, className: 'ofm_member' },
-              h('span', { className: 'ofm_id', title: id }, row?.name ?? id),
+              h('span', { className: 'ofm_id', title: eacDisplayName(id) }, eacDisplayName(row?.name ?? id)),
               h('span', { className: 'ofm_tag' }, lanes[row?.channel] ?? ''),
               row?.contextWindow > 0 ? h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(row.contextWindow)}`) : null,
               miniBtn('↑', () => move(index, -1), { disabled: busy || index === 0, title: t('routing.moveUp') }),
@@ -11743,7 +11743,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         missing.length === 0
           ? null
           : h(Fragment, null,
-            h('p', { className: 'ofm_note' }, t('routing.missing').replace('{ids}', missing.join(', '))),
+            h('p', { className: 'ofm_note' }, t('routing.missing').replace('{ids}', missing.map(eacDisplayName).join(', '))),
             h('p', { className: 'ofm_note' }, t('routing.notUsableWhy'))),
         h('div', { className: 'ofm_row' },
           miniBtn(t('routing.edit'), onEdit),
