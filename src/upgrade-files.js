@@ -41,7 +41,11 @@ function acquireUpgradeGuard(pkgDir, dataDir) {
         if (other === name || !other.startsWith(prefix)) continue
         const match = /^(\d+)-[0-9a-f-]{36}$/.exec(other.slice(prefix.length))
         if (!match || !ownerExited(Number(match[1]))) {
-          throw Object.assign(new Error('an upgrade is already running (upgrade in progress)'), { code: 'OFM_UPGRADE_BUSY' })
+          // A reused PID keeps a dead owner's claim looking alive. Tell the
+          // user the one safe manual step instead of reaping it ourselves.
+          throw Object.assign(new Error('an upgrade is already running (upgrade in progress). '
+            + 'If no DSH window or other OFM host is open, a closed process left this lock: '
+            + `remove the ${other} folder in ${dir} and retry`), { code: 'OFM_UPGRADE_BUSY' })
         }
         try { fs.rmdirSync(path.join(dir, other)) } catch (error) {
           if (error.code !== 'ENOENT') throw error
