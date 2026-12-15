@@ -415,6 +415,7 @@ export async function startStandalone({
       nvidiaAccess,
       accountChannelRuntime: {
         catalog: () => channels?.publicModelRows() ?? [],
+        state: () => channels?.state(),
         refresh: () => channels?.refresh(),
         complete: (request, onChunk) => channels.complete(request, onChunk),
       },

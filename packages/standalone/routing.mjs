@@ -27,6 +27,7 @@ export function createRoutingManagement({ stores, runtime, persist }) {
   const snapshot = () => runtime.state()
   const list = () => ({
     combos: normalizeCombos(stores.settings.get().combos),
+    suggestion: runtime.suggestCombo?.() ?? null,
     models: runtime.catalog.map(row => ({ id: row.id, name: row.name, channel: row.channel ?? 'free' })),
     strategies: [...COMBO_STRATEGIES],
   })

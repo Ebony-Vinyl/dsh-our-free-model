@@ -1427,6 +1427,7 @@ export function apply(ctx, config) {
     combos: {
       list: () => ({
         combos: normalizeCombos(settings.get().combos),
+        suggestion: modelRuntime.suggestCombo(),
         // Every id a chain may reference, with the display name the picker uses —
         // the editor offers a searchable list instead of a free-text field, so a
         // typo cannot become a chain link that silently never resolves.

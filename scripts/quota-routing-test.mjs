@@ -4,6 +4,8 @@ import { createRoutingManagement } from '../packages/standalone/routing.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { healthId } from '../src/account-health.js'
+import { recordAccountHealth } from '../src/health-stats.js'
 import { createModelRuntime, createRuntimeStores } from '../src/core/runtime.js'
 
 const now = Date.parse('2026-10-23T12:00:00Z')
@@ -144,6 +146,16 @@ try {
   assert.equal(response.text, 'QUOTA_ROUTED')
   assert.deepEqual(called, [accountModels[2].id, accountModels[1].id])
   assert.equal(called.includes(accountModels[0].id), false, 'reported exhausted account cannot spend an upstream request')
+  // The earliest reset is now on a real cooldown recorded by the subscription
+  // runtime. Go through complete(), not just the pure ranking function.
+  const at = Date.now()
+  recordAccountHealth(stores.stats, {
+    account: healthId('subscription', 'api', 'c'), target: healthId(accountModels[2].id),
+    kind: 'upstream', at, openUntil: at + 30000, enforced: true, cooldownUntil: at + 30000,
+  })
+  const routed = await core.complete({ model: 'combo:quota-live', openAi: { messages: [{ role: 'user', content: 'health' }] } })
+  assert.equal(routed.text, 'QUOTA_ROUTED')
+  assert.deepEqual(called.slice(2), [accountModels[1].id], 'health demotes the cooling account before dispatch')
   quota = Object.fromEntries(accountModels.map(model => [model.id, liveReading(0, 60)]))
   const before = called.length
   const unavailable = await core.complete({ model: 'combo:quota-live', openAi: { messages: [{ role: 'user', content: 'test' }] } })

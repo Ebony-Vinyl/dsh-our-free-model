@@ -107,7 +107,7 @@
               onChange: event => { if (!busy) setStrategy(event.target.value) },
             }, Object.entries(strategyLabels(t))
               .map(([value, label]) => h('option', { key: value, value }, label)))),
-          strategy === 'round-robin'
+          (strategy === 'round-robin' || strategy === 'smart')
             ? h('div', { className: 'ofm_field' },
               h('span', null, t('routing.stickyLimit')),
               h('input', {
@@ -120,6 +120,7 @@
             checked: enabled, label: t('routing.enabled'), disabled: busy,
             onChange: () => { if (!busy) setEnabled(value => !value) },
           })),
+        strategy === 'smart' ? h('p', { className: 'ofm_note' }, t('routing.smartHint')) : null,
         strategy === 'round-robin' ? h('p', { className: 'ofm_note' }, t('routing.stickyHint')) : null,
         h('div', { className: 'ofm_paneltitle' }, t('routing.members'),
           h('span', { className: 'ofm_sec_hint' }, t('routing.memberCount').replace('{n}', String(members.length)))),
@@ -302,6 +303,12 @@
       }
       // A fresh chain is the same editor with an empty draft: the fields, the
       // member list and the validation are identical, only the id is absent.
+      const suggestion = panel.data?.suggestion
+      const autoButton = h(Button, {
+        kind: 'ghost', disabled: !suggestion,
+        title: t(suggestion ? 'routing.autoHint' : 'routing.autoEmpty'),
+        onClick: () => { if (suggestion) setEditing({ chain: suggestion }) },
+      }, t('routing.auto'))
       const blank = { name: '', models: [], strategy: 'fallback', stickyLimit: 1, enabled: true }
 
       return h('div', { className: 'ofm_page' },
@@ -333,8 +340,10 @@
                   h('div', { className: 'ofm_paneltitle' }, t('routing.empty')),
                   h('p', { className: 'ofm_note' }, t('routing.emptyHint')),
                   h('div', { className: 'ofm_row' },
+                    autoButton,
                     h(Button, { kind: 'primary', onClick: () => setEditing({ chain: blank }) }, t('routing.newChain'))))
                 : h('div', { className: 'ofm_row' },
+                  autoButton,
                   h(Button, { kind: 'primary', onClick: () => setEditing({ chain: blank }) }, t('routing.newChain'))),
             chains.length === 0 ? null : h('div', { className: 'ofm_grid' }, chains.map((chain, index) => h(ChainCard, {
               key: chain.id, t, index, chain, lookup,

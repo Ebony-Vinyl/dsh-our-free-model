@@ -3,7 +3,8 @@ import path from 'node:path'
 import { FreeModelAdapter, ROUTE_MAIN, ROUTE_REGION, accountChannelCatalog } from '../adapter.js'
 import { buildCatalog, buildEacCatalog, buildKiloCatalog, catalogFamilyKeys, freeListingRows, isEacEntry, isKiloEntry, parseListing, reviveKiloCatalog } from '../catalog.js'
 import { buildAggregateCatalog, isAggregateEntry } from '../aggregate.js'
-import { buildComboCatalog, isComboEntry, normalizeCombos, pruneRotation } from '../combos.js'
+import { routingHealth } from '../health-stats.js'
+import { autoComboDraft, buildComboCatalog, isComboEntry, normalizeCombos, pruneRotation } from '../combos.js'
 import { JsonStore, SETTINGS_INITIAL, STATS_INITIAL, buildModelVisibility, migrateStats, pruneDays, recordTurn, recordUsage, isModelHidden } from '../store.js'
 import { STATE, detectEgress, probeCatalog } from '../probe.js'
 import { CODE, UpstreamError, getJson } from '../http.js'
@@ -180,6 +181,8 @@ export function createModelRuntime({
   mergeCatalogs()
   const state = () => {
     const settingsSnapshot = settings.get()
+    const memberCatalog = catalog, usage = stats.get()
+    let health
     const visibility = buildModelVisibility(settingsSnapshot, familyKeysById)
     return {
       catalog,
@@ -190,7 +193,11 @@ export function createModelRuntime({
       lane: laneRow(),
       routing: {
         quota: subscriptionRuntime?.routingQuota?.() ?? {},
-        usage: Object.fromEntries(catalog.map(row => [row.id, stats.get().models?.[row.id]?.calls ?? 0])),
+        // Resolve once, only if a strategy or an explicit preview needs it.
+        get health() {
+          return health ??= routingHealth(usage, memberCatalog, accountChannelRuntime?.state?.()?.accounts)
+        },
+        usage: Object.fromEntries(catalog.map(row => [row.id, usage.models?.[row.id]?.calls ?? 0])),
       },
     }
   }
@@ -609,8 +616,26 @@ export function createModelRuntime({
     }
   }
 
+  // Suggestions use only the normal, visible route. A static provider
+  // catalog alone is not evidence that a local account was enabled.
+  function suggestCombo() {
+    const current = state()
+    const visible = new Set(current.membership[ROUTE_MAIN] ?? [])
+    const enabled = new Set((accountChannelRuntime?.state?.()?.accounts ?? [])
+      .filter(a => a.enabled && !a.needsReauth).map(a => a.provider))
+    const available = availability.get()
+    const eligible = current.catalog.filter(row => {
+      if (!visible.has(row.id) || row.needsReauth) return false
+      if (row.accountChannel ? !enabled.has(row.accountProvider) : !row.subscriptionId) return false
+      const result = modelAvailability(row.id, available, true)
+      return result.availability === STATE.available || result.availabilitySource === 'listing'
+    }).map(row => row.id)
+    return autoComboDraft({ catalog: current.catalog, routing: { ...current.routing, eligible } },
+      normalizeCombos(current.settings.combos))
+  }
+
   return {
-    testModel, state, adapter, refreshCatalog, refreshSealedLane, refreshAvailability, watchEgress, fetchListing,
+    suggestCombo, testModel, state, adapter, refreshCatalog, refreshSealedLane, refreshAvailability, watchEgress, fetchListing,
     laneGate, clearLaneBreaker,
     complete: createForwardCompletion({
       adapter, signal: lifetime.signal,

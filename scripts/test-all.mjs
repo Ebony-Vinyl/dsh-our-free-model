@@ -121,6 +121,7 @@ const suites = [
   ['workbench-library', 'workbench-library-test.mjs', []],
   ['workbench-management', 'workbench-management-test.mjs', []],
   ['client-terminal', 'client-terminal-test.mjs', []],
+  ['smart-health-routing', 'smart-health-routing-test.mjs', []],
   ['quota-routing', 'quota-routing-test.mjs', []],
   ['turn-accounting', 'turn-accounting-test.mjs', []],
   ['chan-relay', 'chan-relay-test.mjs', []],
