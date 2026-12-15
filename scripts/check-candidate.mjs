@@ -1,6 +1,7 @@
 /** Unsigned candidate checks. Never import code from the supplied release ref. */
 import { execFileSync, spawnSync } from 'node:child_process'
-import { releaseTree } from './prepare-release.mjs'
+import { OUTPUT_FILES, releaseTree } from './prepare-release.mjs'
+import { legacyBridgeActive } from './legacy-release-bridge.mjs'
 import { verifyChannel } from './promote-stable.mjs'
 import { compareVersions, parseManifest } from '../src/updater.js'
 import { stableMessage } from '../src/update-channel.js'
@@ -24,9 +25,13 @@ if (preparing) {
 } else if (process.env.BASE_SHA) {
   const base = process.env.BASE_SHA
   if (!/^[a-f0-9]{40}$/.test(base)) throw new Error('invalid base revision')
-  const published = ['feed/manifest.json', 'feed/released.json', 'feed/bootstrap', 'catalog/integrity.json',
-    'catalog/dsh-plugin.json', 'catalog/provenance.json']
-  if (git('diff', '--name-only', base, head, '--', ...published)) {
+  const published = [...OUTPUT_FILES, 'feed/released.json', 'feed/bootstrap']
+  // Only the bridge's metadata-only push to main may precede the first
+  // channel. test.yml still requires the full signed release suite for it.
+  const bridgePush = process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF === 'refs/heads/main'
+    && legacyBridgeActive(repo)
+    && git('diff', '--no-renames', '--name-only', base, head).split('\n').every(file => OUTPUT_FILES.includes(file))
+  if (!bridgePush && git('diff', '--name-only', base, head, '--', ...published)) {
     if (!channel) throw new Error('only published channel records can be copied to main')
     verifyChannel(repo, channel)
     if (git('diff', '--name-only', channel, head, '--', ...published)) throw new Error('published records differ from channels')

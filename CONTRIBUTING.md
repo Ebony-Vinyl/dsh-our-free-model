@@ -65,9 +65,9 @@ CI 的首次运行可能需要维护者批准，`gh pr checks` 显示 no checks 
 | `offline` | `test:contributor` | 贡献者 |
 | `typecheck` | `tsc --noEmit`，只覆盖 adapter | 贡献者 |
 | `standalone-frontend` | 独立服务前端类型与构建 | 贡献者 |
-| `release-readiness` | 检查 Git 原始字节、已发布记录来源和客户端确定性 | 贡献者与维护者 |
+| `release-readiness` | 检查 Git 原始字节、已发布记录来源和客户端确定性，首次同步前还跑全套 release | 贡献者与维护者 |
 
-该项失败时检查 Git 字节和变更范围。完整清单及安装链校验在正式发布提交上运行，见[发布手册](docs/RELEASING.md)。
+该项失败时检查 Git 字节和变更范围。首次同步 `feed/bootstrap/` 前，修改发布文件导致的旧记录漂移由维护者在合入后检查主线自动重签，其他失败须修复。同步后，完整清单及安装链校验在正式发布提交上运行，见[发布手册](docs/RELEASING.md)。
 
 ## 测试
 

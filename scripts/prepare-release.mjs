@@ -18,7 +18,7 @@ import {
 import { publishedBytes } from './lib/published-bytes.mjs'
 
 const SHA = /^[0-9a-f]{40}$/
-const OUTPUT_FILES = ['feed/manifest.json', 'catalog/integrity.json', 'catalog/dsh-plugin.json', 'catalog/provenance.json']
+export const OUTPUT_FILES = ['feed/manifest.json', 'catalog/integrity.json', 'catalog/dsh-plugin.json', 'catalog/provenance.json']
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
 const jsonBytes = value => Buffer.from(`${JSON.stringify(value, null, 2)}\n`)
 const safePath = rel => typeof rel === 'string' && rel !== '' && rel === rel.trim()
@@ -170,11 +170,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       }
       options[flag.slice(2)] = process.argv[++index]
     }
+    const key = process.env.OFM_RELEASE_SIGNING_KEY
+    delete process.env.OFM_RELEASE_SIGNING_KEY
     const repo = fileURLToPath(new URL('..', import.meta.url))
     const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim()
     if (head !== options.base) throw new Error('run the signer from the trusted base checkout')
-    const key = process.env.OFM_RELEASE_SIGNING_KEY
-    delete process.env.OFM_RELEASE_SIGNING_KEY
     const receipt = prepareRelease({ repo, ...options, signingKey: key })
     console.log(`prepared ${receipt.releaseVersion}: ${receipt.files} files for ${receipt.candidate}; no commits or pushes`)
   } catch (error) {

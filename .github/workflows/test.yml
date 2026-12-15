@@ -43,7 +43,12 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           node scripts/check-candidate.mjs
-          node scripts/test-all.mjs --mode release --only client-determinism
+          if [[ -d feed/bootstrap ]]; then
+            node scripts/test-all.mjs --mode release --only client-determinism
+          else
+            # Old clients download main itself until the first channel sync.
+            node scripts/test-all.mjs --mode release
+          fi
 
   # The adapter seam (and only it) is kept under strict TypeScript checking. This
   # job installs development dependencies without running lifecycle scripts.

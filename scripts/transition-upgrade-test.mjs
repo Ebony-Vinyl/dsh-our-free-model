@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { exerciseLegacyBridge } from './lib/legacy-bridge-fixture.mjs'
 import { releaseTree } from './prepare-release.mjs'
 import { transitionFiles } from './lib/transition.mjs'
 import { parseManifest, signManifest, verifyManifestSignature } from '../src/updater.js'
@@ -54,6 +55,9 @@ try {
     }
     assert.equal(sum(fs.readFileSync(path.join(pkgDir, 'src/updater.js'))), updaterHash)
     const historical = await import(pathToFileURL(path.join(pkgDir, 'src/updater.js')))
+    if (version === '3.0.5') {
+      await exerciseLegacyBridge({ scratch, historical, pkgDir, tree, privateKey, verifyKey })
+    }
     const updater = new historical.PluginUpdater({ pkgDir, dataDir, settings: () => ({}),
       // Use the unmodified historical endpoints and resolution logic. Stub
       // the network boundary only. 1.3.1 has no signature verifier at all.
