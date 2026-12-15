@@ -10,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { transitionFiles } from './lib/transition.mjs'
 import { releaseTree } from './prepare-release.mjs'
 import { compareVersions, parseManifest, verifyManifestSignature, PINNED_MANIFEST_PUBLIC_KEY } from '../src/updater.js'
 import { assertAdvance, stableMessage, verifyStablePointer } from '../src/update-channel.js'
@@ -36,7 +37,10 @@ export function stableFiles({ repo, commit, version, sequence, previous, signing
   assertAdvance(last, pointer)
   const record = 'versions/' + version + '.json'
   if (previous && git(repo, ['ls-tree', previous, '--', record]).length) throw new Error('version already recorded')
-  const data = new Map([['feed/released.json', bytes]])
+  // The original main/feed URL must always serve the *first* transition,
+  // including after the second and every later promotion.
+  const data = previous ? new Map() : transitionFiles(tree, manifest, signingKey, verifyKey)
+  data.set('feed/released.json', bytes)
   for (const file of ['catalog/dsh-plugin.json', 'catalog/provenance.json', 'catalog/integrity.json']) {
     data.set(file, tree.readFile(file))
   }
@@ -85,6 +89,12 @@ export function verifyChannel(repo, commit, verifyKey = PINNED_MANIFEST_PUBLIC_K
     throw new Error('channel manifest mismatch')
   }
   if (!verifyManifestSignature(parseManifest(JSON.parse(manifest)), verifyKey)) throw new Error('invalid channel manifest')
+  const bootstrap = parseManifest(JSON.parse(read(repo, commit, 'feed/manifest.json')))
+  if (bootstrap.base !== 'bootstrap/' || !verifyManifestSignature(bootstrap, verifyKey)) throw new Error('invalid bootstrap')
+  for (const file of bootstrap.files) {
+    const part = read(repo, commit, 'feed/bootstrap/' + file.path)
+    if (hex(part) !== file.sha256 || part.length !== file.size) throw new Error('bootstrap drift: ' + file.path)
+  }
   return pointer
 }
 

@@ -907,7 +907,9 @@ export class PluginUpdater {
     const recoveryRequired = state?.phase === 'recovery-required' || (unfinished && !active)
     const restartMarker = restartRequiredVersions.get(this.deps.pkgDir)
     const restartRequired = restartMarker?.epoch === this.deps.processEpoch && restartMarker.version === installedVersion
-    // Same-version replacements are never offered, even from a valid signer.
+    /* Availability is version order alone. A manifest that re-signs different
+       bytes under the same version number is NOT an update offer. This also
+       applies when an old transport expanded the same release locally. */
     const versionOrder = this.latest === undefined ? -1 : compareVersions(this.latest.version, current)
     const available = !restartRequired && this.latest !== undefined && versionOrder > 0
     this.history = this.loadHistory()
@@ -1034,11 +1036,11 @@ export class PluginUpdater {
       // a locked cache) while the verified backup already exists. A throw here
       // leaves the installed package byte-for-byte untouched.
       if (typeof beforeInstall === 'function') await beforeInstall()
+      // A different host may have observed a newer release while staging.
+      if (pointer) rememberStable(this.deps.dataDir, pointer, this.deps.manifestPublicKey, previous)
       const result = { version: manifest.version, previous, files: manifest.files.length, bytes: staged.bytes }
       try {
         const swap = await installStagedFiles(this.stageDir, pkgRoot, manifest.files.map(file => file.path), () => {
-          // A different host may have observed a newer release while staging.
-          if (pointer) rememberStable(this.deps.dataDir, pointer, this.deps.manifestPublicKey, previous)
           state = { from: previous, to: manifest.version, at: Date.now(), phase: 'installing' }
           // Persist the intent before the first installed byte changes.
           this.saveUpgradeState({ ...state, pendingManifest: manifest })
