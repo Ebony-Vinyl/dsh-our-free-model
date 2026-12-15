@@ -1,5 +1,18 @@
 import readline from 'node:readline'
-import { startStandalone } from '../standalone/service.mjs'
+
+// Only fixed protocol values cross the startup pipe. Even error.code can be
+// supplied by a loaded module, so never serialize arbitrary codes or messages.
+const stages = new Set([
+  'DATA_DIRECTORY_CREATE', 'DATA_DIRECTORY_LOCK', 'SERVICE_STORAGE', 'RUNTIME_INIT', 'CHANNEL_INIT',
+  'LOCAL_HUB_STORAGE', 'LOCAL_HUB_INIT', 'MANAGEMENT_INIT', 'PORT_BIND', 'SERVICE_FINALIZE',
+])
+const causes = new Set([
+  'ERR_MODULE_NOT_FOUND', 'MODULE_NOT_FOUND', 'ERR_DLOPEN_FAILED', 'ERR_UNKNOWN_FILE_EXTENSION',
+  'EACCES', 'EPERM', 'EBUSY', 'EEXIST', 'ENOENT', 'ENOTDIR', 'EISDIR', 'ENOSPC', 'EROFS',
+  'EIO', 'EMFILE', 'ENFILE', 'EADDRINUSE', 'EADDRNOTAVAIL', 'EAFNOSUPPORT', 'ETIMEDOUT',
+  'HELPER_STORAGE_UNSAFE', 'HELPER_STORAGE_FAILED', 'HELPER_RECOVERY_REQUIRED', 'HELPER_MANAGER_LOCKED',
+  'LH_STORAGE_UNSAFE', 'LH_STORAGE_FAILED',
+])
 
 // 桌面壳只控制自己启动的服务；stdin 关闭表示父进程已经离开。
 let service
@@ -40,6 +53,7 @@ input.on('close', () => { void stop() })
 process.once('SIGINT', stop)
 process.once('SIGTERM', stop)
 
+let stage = 'ARGUMENTS'
 try {
   const args = process.argv.slice(2)
   const options = {}
@@ -55,16 +69,23 @@ try {
   // OFM_DESKTOP_VERSION on this process, so tests and manual host runs that do
   // not set it keep the previous behavior.
   if (options.nativeCandidate === undefined && process.env.OFM_DESKTOP_VERSION) options.nativeCandidate = 'auto'
-  service = await startStandalone(options)
+  // Importing the service (or any transitive dependency) can fail before it
+  // gets a chance to start. Keep that failure inside the same handshake.
+  stage = 'MODULE_LOAD'
+  const { startStandalone } = await import('../standalone/service.mjs')
+  if (typeof startStandalone !== 'function') throw new TypeError()
+  stage = 'SERVICE_CONFIG'
+  service = await startStandalone({ ...options, onStartupStage: next => { stage = stages.has(next) ? next : 'START' } })
   if (parentGone) await stop()
   else process.stdout.write(JSON.stringify({
     protocol: 'ofm-desktop-ready/v1', product: service.product, pid: process.pid,
     port: service.port, managementUrl: service.managementUrl,
   }) + '\n')
 } catch (error) {
-  // 仅传递错误码，启动信息不会泄漏账号、API Key 或登录令牌。
-  process.stdout.write(JSON.stringify({ protocol: 'ofm-desktop-error/v1',
-    code: error?.code === 'EEXIST' ? 'DATA_DIRECTORY_IN_USE' : 'START_FAILED' }) + '\n')
+  const detail = error?.code
+  const cause = causes.has(detail) ? detail : undefined
+  const code = stage === 'DATA_DIRECTORY_LOCK' && cause === 'EEXIST' ? 'DATA_DIRECTORY_IN_USE' : stage + '_FAILED'
+  process.stdout.write(JSON.stringify({ protocol: 'ofm-desktop-error/v1', code, cause }) + '\n')
   process.exitCode = 1
   input.close()
   process.stdin.destroy()
