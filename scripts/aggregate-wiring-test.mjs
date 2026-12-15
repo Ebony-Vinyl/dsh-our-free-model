@@ -186,8 +186,14 @@ const post = (url, body) => callRoute(api(), 'POST', `/api/our-free-model${url}`
   const body = (await summary()).json
   const byId = new Map(body.catalog.map(entry => [entry.id, entry]))
 
-  checkThat('NVIDIA discovery does not require an active provider', body.nvidiaPreview?.some(row => row.audioInput), 'missing public audio metadata')
-  checkThat('discovery creates no NVIDIA routes', !body.catalog.some(row => row.providerId === 'nvidia_nim'), 'a preview row reached the picker')
+  check('signed-out EAC catalog is empty', body.eacPreview, [])
+  checkThat('the old public preview is absent', !('nvidiaPreview' in body), 'legacy public preview present')
+  checkThat('discovery creates no EAC routes', !body.catalog.some(row => row.providerId === 'nvidia_nim'), 'a preview row reached the picker')
+  const hidden = await get('/providers?id=nvidia_nim')
+  check('the gated provider has no signed-out detail', hidden.status, 404)
+  for (const path of ['/providers', '/providers/test', '/providers/discover']) {
+    check('no manual configuration or discovery via ' + path, (await post(path, { providerId: 'nvidia_nim' })).status, 400)
+  }
 
   checkThat('the free lane is in the catalog', byId.has('deepseek-v4-flash-free'), [...byId.keys()].join(', '))
   const aggregate = byId.get('open_router/alpha-model')

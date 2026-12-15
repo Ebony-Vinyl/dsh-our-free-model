@@ -9,7 +9,7 @@ import { formatNumber, formatCompact } from './format.mjs'
 import { describeProbe, filterModels, testModelIdFor } from './models-data.mjs'
 import { visibilityCopy } from './visibility-data.mjs'
 import type { Host, Model, ModelTestResult, ServiceSettings, Summary, VisibilityLane, VisibilityPolicy } from './types'
-import { githubRepoUrl, needsNvidiaNimAuth, NVIDIA_STATUS_MAX_AGE_MS } from './nvidia'
+import { displayModelName, githubRepoUrl, needsNvidiaNimAuth, NVIDIA_STATUS_MAX_AGE_MS } from './nvidia'
 import './models.css'
 
 const availabilityNames: Record<string, string> = {
@@ -27,19 +27,16 @@ const channelName = (id: string) => {
 const number = (value: number) => formatNumber(value, numLocale())
 const isNvidiaNim = (model: Model) => model.providerId === 'nvidia_nim' || model.id.startsWith('nvidia_nim/')
 function NvidiaPreview({ host, summary }: { host: Host; summary: Summary }) {
-  const { nvidiaPreview: models, eacAuth } = summary
-  if (!models?.length) return null
-  const locked = needsNvidiaNimAuth(eacAuth), repo = githubRepoUrl(eacAuth?.repo)
+  const { eacPreview: models, eacAuth } = summary
+  if (!models?.length || needsNvidiaNimAuth(eacAuth)) return null
   return <details className="model-nim-preview">
     <summary>{t('lh.nvidia.preview')} ({models.length})</summary>
     <p>{t('lh.nvidia.previewNote')}</p>
     <div className="actions">
-      {locked && <Button size="sm" variant="outline" onClick={() => host.navigate('eac')}><LogIn size={14} />{t('mdl.nimEacLogin')}</Button>}
-      {locked && repo && <a className="ui-button ui-button-ghost" href={repo} target="_blank" rel="noopener noreferrer"><Star size={14} />{t('mdl.nimStarLink')}</a>}
       <Button size="sm" variant="outline" onClick={() => host.navigate('local-hub')}>{t('lh.nvidia.more')}</Button>
     </div>
     <ul>{models.map(model => <li key={model.id}>
-      <bdi>{model.id}</bdi><Badge>{t('lh.nvidia.' + model.kind)}</Badge>
+      <bdi>{displayModelName(model.id)}</bdi><Badge>{t('lh.nvidia.' + model.kind)}</Badge>
       {model.vision && model.kind !== 'vision' && <Badge>{t('lh.nvidia.vision')}</Badge>}
       {model.audioInput && <Badge>{t('lh.nvidia.audio')}</Badge>}
     </li>)}</ul>
@@ -74,7 +71,18 @@ const rememberScroll = (key: string, offset: number) => {
   if (scrollPositions.size > 80) scrollPositions.delete(scrollPositions.keys().next().value!)
 }
 
-export function Models({ summary, host, active }: { summary: Summary; host: Host; active: boolean }) {
+export function Models({ summary: snapshot, host, active }: { summary: Summary; host: Host; active: boolean }) {
+  const [, tick] = useState(0)
+  const locked = needsNvidiaNimAuth(snapshot.eacAuth)
+  const checkedAt = snapshot.eacAuth?.checkedAt
+  useEffect(() => {
+    if (locked || checkedAt === undefined) return
+    const timer = window.setTimeout(() => tick(n => n + 1),
+      Math.max(1, checkedAt + NVIDIA_STATUS_MAX_AGE_MS + 1 - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [checkedAt, locked])
+  const summary = useMemo(() => locked ? { ...snapshot, eacPreview: [],
+    catalog: snapshot.catalog.filter(row => !isNvidiaNim(row) && row.channel !== 'eac') } : snapshot, [snapshot, locked])
   const visibility = visibilityCopy(document.documentElement.lang)
   const [filters, setFilters] = useState(() => ({ ...readFilters(), search: '' }))
   const [search, setSearch] = useState(() => readFilters().search)
@@ -97,8 +105,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
   const pending = useRef<AbortController | undefined>(undefined)
   const activeRef = useRef(active)
   activeRef.current = active
-  const hasNvidia = summary.catalog.some(isNvidiaNim)
-  const hasEac = summary.eacAuth?.available === true && (hasNvidia || summary.catalog.some(model => model.channel === 'eac'))
+  const hasEac = summary.eacAuth?.available === true
   useEffect(() => {
     if (!active || !hasEac) return
     const controller = new AbortController()
@@ -111,9 +118,9 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
         .catch(() => {}).finally(() => { checking = false })
     }
     checkEac()
-    const timer = window.setInterval(checkEac, hasNvidia ? NVIDIA_STATUS_MAX_AGE_MS : 60_000)
+    const timer = window.setInterval(checkEac, NVIDIA_STATUS_MAX_AGE_MS - 5_000)
     return () => { controller.abort(); window.clearInterval(timer) }
-  }, [active, hasEac, hasNvidia, host])
+  }, [active, hasEac, host])
   const catalog = useMemo(() => {
     if (!visibilityDraft) return summary.catalog
     return summary.catalog.map(model => {
@@ -572,7 +579,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
               onFocusCapture={() => setFocusedId(rowId)} onBlurCapture={event => {
                 if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(undefined)
               }}>
-              <div role="cell" className="model-identity"><strong>{model.name}</strong><code>{model.id}</code>
+              <div role="cell" className="model-identity"><strong>{displayModelName(model.name)}</strong><code>{displayModelName(model.id)}</code>
                 {rowErrors[rowId] && <small className="model-row-error" role="alert" title={rowErrors[rowId]}>{rowErrors[rowId]}</small>}</div>
               <div role="cell" className="model-source"><span>{channelName(model.channel)}</span><div className="model-capabilities">
                 <Badge>{model.vision ? t('mdl.badgeVision') : t('mdl.badgeText')}</Badge>{model.reasoning && <Badge tone="blue">{t('mdl.badgeThinking')}</Badge>}</div></div>
@@ -603,7 +610,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
                   {(knownPolicy.mode === 'allowlist' ? model.hiddenByAllowlist : model.hiddenByUser)
                     ? <Eye size={16} /> : <EyeOff size={16} />}
                 </Button>}
-                <Button variant="ghost" title={t.format('mdl.copyIdTitle', { id: model.id })} aria-label={t.format('mdl.copyIdAria', { id: model.id })} onClick={() => copyModelId(model)}
+                <Button variant="ghost" title={t.format('mdl.copyIdTitle', { id: displayModelName(model.id) })} aria-label={t.format('mdl.copyIdAria', { id: displayModelName(model.id) })} onClick={() => copyModelId(model)}
                   className={copied === rowId ? 'md-copy-done' : ''}>
                   {copied === rowId ? <Check size={16} /> : <Copy size={16} />}
                 </Button>
@@ -614,7 +621,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
                 {nvidiaNimLocked && <Button variant="ghost" size="sm" className="model-nim-gate-link" aria-label={t('mdl.nimEacLoginAria')} title={t('mdl.nimEacLoginAria')}
                   onClick={() => host.navigate('eac')}><LogIn size={13} aria-hidden="true" />{t('mdl.nimEacLogin')}</Button>}
                 <Button variant="outline" disabled={nvidiaNimLocked || !!disabledReason} title={nvidiaNimLocked ? t('mdl.nimGateExplain') : disabledReason || t.format('mdl.testModelTitle', { name: model.name })}
-                  aria-label={t.format('mdl.testModelAria', { id: model.id })} onClick={() => { void run('test', model) }}
+                  aria-label={t.format('mdl.testModelAria', { id: displayModelName(model.id) })} onClick={() => { void run('test', model) }}
                   className={testing ? 'md-testing' : ''}>
                   {testing ? <LoaderCircle size={14} className="spinning" /> : <Play size={14} />}{t('mdl.testButton')}
                 </Button>

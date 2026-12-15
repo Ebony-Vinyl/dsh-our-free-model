@@ -46,7 +46,7 @@ function NvidiaBanner({ host, page }: { host: Host; page: LocalStudioPage }) {
       <strong>{t(setup ? 'lh.nvidia.setupTitle' : 'lh.nvidia.lockedTitle')}</strong>
       <p>{setup ? t('lh.nvidia.setupHelp') : !hub.nvidia.checked ? t('lh.nvidia.unverified') : hub.nvidia.error || t('lh.nvidia.lockedHelp')}</p>
       <div className="lh-actions">
-        {setup ? <Button size="sm" variant="outline" onClick={() => host.navigate('providers')}><Settings2 size={14} />{t('lh.nvidia.setup')}</Button>
+        {setup ? <Button size="sm" variant="outline" onClick={() => host.navigate('eac')}><Settings2 size={14} />{t('lh.nvidia.setup')}</Button>
           : <Button size="sm" variant="outline" onClick={() => host.navigate('eac')}><LogIn size={14} />{t('lh.nvidia.login')}</Button>}
         {!setup && star && <a className="ui-button ui-button-ghost" href={star} target="_blank" rel="noopener noreferrer"><Star size={14} />{t('lh.nvidia.star')}</a>}
         <Button size="sm" variant="ghost" disabled={!hub.nvidia.checked} onClick={() => void hub.refreshNvidia()}><RefreshCw size={14} />{t('lh.nvidia.refresh')}</Button>

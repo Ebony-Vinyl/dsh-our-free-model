@@ -92,8 +92,10 @@ async function offlinePlugin(authorized) {
       const field = 'status: eacAuthStatus,'
       assert.equal(source.split(field).length, 2)
       const status = { available: true, mode: 'worker', authorized, starred: authorized }
-      return { ...result, source: source.replace(field,
-        `status: async () => ({ ...${JSON.stringify(status)}, checkedAt: Date.now() }),`) }
+      const cached = 'cached: () => eacAuthCache.data,'
+      assert.equal(source.split(cached).length, 2)
+      const read = `() => ({ ...${JSON.stringify(status)}, checkedAt: Date.now() })`
+      return { ...result, source: source.replace(field, `status: async ${read},`).replace(cached, `cached: ${read},`) }
     },
   })
   try { return await import(entry.href) } finally { hooks.deregister() }

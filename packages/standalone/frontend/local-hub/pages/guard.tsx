@@ -1,3 +1,4 @@
+import { displayModelName } from '../../nvidia'
 import { useEffect, useState } from 'react'
 import { ShieldCheck, ShieldAlert, ShieldQuestion, History, Save, SlidersHorizontal, ListChecks } from 'lucide-react'
 import { Badge, Button, Card } from '../../components/ui'
@@ -79,7 +80,7 @@ function StructuredDecision() {
             <div><dt>{t('lh.guard.decide.choice')}</dt><dd><bdi>{result.decision ?? t('lh.guard.decide.choiceEmpty')}</bdi></dd></div>
             <div><dt>{t('lh.guard.decide.confidence')}</dt><dd><bdi>{hasConfidence ? String(result.confidence) : t('lh.guard.decide.notProvided')}</bdi></dd></div>
             <div><dt>{t('lh.guard.decide.appliedThreshold')}</dt><dd>{number(result.threshold, 20)}</dd></div>
-            <div><dt>{t('lh.guard.decide.model')}</dt><dd><bdi>{result.model}</bdi></dd></div>
+            <div><dt>{t('lh.guard.decide.model')}</dt><dd><bdi>{action.locked ? 'EAC' : displayModelName(result.model)}</bdi></dd></div>
           </dl>
           <p className="lh-help">{t('lh.guard.decide.confidenceHelp')}</p>
           <h3>{t('lh.guard.decide.reason')}</h3><p className="lh-cap-prose">{result.reason}</p>
@@ -123,7 +124,7 @@ export default function Guard(_props: StudioProps) {
   }
   const icon = decision?.action === 'allow' ? <ShieldCheck size={18} /> : decision?.action === 'block' ? <ShieldAlert size={18} /> : <ShieldQuestion size={18} />
   return <div className="lh-capability"><Heading page="guard" />
-    <div className="lh-cap-model">{icon}<div><span>{t('lh.guard.currentModel')}</span><strong><bdi>{decision?.model ?? 'nvidia/nemotron-3.5-content-safety'}</bdi></strong><p>{t('lh.guard.modelReason')}</p></div></div>
+    <div className="lh-cap-model">{icon}<div><span>{t('lh.guard.currentModel')}</span><strong><bdi>{action.locked ? 'EAC' : displayModelName(decision?.model ?? 'nvidia/nemotron-3.5-content-safety')}</bdi></strong><p>{t('lh.guard.modelReason')}</p></div></div>
     <ResourceState resource={policies} />
     {action.error && <Notice error>{action.error}<div className="lh-actions"><Button size="sm" variant="outline" disabled={action.locked} onClick={run}>{t('lh.action.retry')}</Button></div></Notice>}
     <div className="lh-cap-grid lh-review-grid">

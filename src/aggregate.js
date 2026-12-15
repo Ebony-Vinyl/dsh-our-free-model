@@ -64,7 +64,7 @@ export const AGGREGATE_JSON_MAX_BYTES = 32 * 1024 * 1024
 const NVIDIA_ACCESS_TTL_MS = 20_000
 const NVIDIA_ACCESS_FAILURE_TTL_MS = 2_000
 const NVIDIA_STATUS_MAX_AGE_MS = 30_000
-const NVIDIA_STAR_REQUIRED_MESSAGE = 'Sign in to EAC and star the OFM repository on GitHub to use NVIDIA NIM.'
+const NVIDIA_STAR_REQUIRED_MESSAGE = 'Sign in to EAC and star the OFM repository on GitHub to use EAC models.'
 
 let nvidiaAccessReader = null
 const nvidiaAccessReaders = []
@@ -97,13 +97,28 @@ function starRequired() {
   return new UpstreamError(NVIDIA_STAR_REQUIRED_MESSAGE, CODE.starRequired, { status: 403, statusCode: 403 })
 }
 
-function freshNvidiaAuthorization(status) {
+export function freshNvidiaAuthorization(status) {
   if (!status || status.available !== true || status.mode !== 'worker'
     || status.authorized !== true || status.starred !== true || status.unverified === true
-    || status.verificationFailure != null) return false
+    || status.verificationFailure != null || status.regionUnavailable === true) return false
   const checkedAt = status.checkedAt
   const age = Date.now() - checkedAt
   return Number.isFinite(checkedAt) && age >= 0 && age <= NVIDIA_STATUS_MAX_AGE_MS
+}
+
+// Project only at the boundary. A status change must neither mutate the
+// catalog nor delete configured models. Listing never reuses the dispatch cache.
+export function visibleModelRows(rows, status, catalog = rows) {
+  if (freshNvidiaAuthorization(status)) return rows
+  // The OpenAI projection drops channel metadata. Consult the source catalog
+  // before returning those rows, without hiding a separate free lane for the same id.
+  const gated = row => row.providerId === 'nvidia_nim' || row.channel === 'eac'
+    || row.id?.startsWith('nvidia_nim/') || row.id?.startsWith('nvidia/magpie-')
+    || row.id?.startsWith('nvidia/parakeet-')
+  if (catalog === rows) return rows.filter(row => !gated(row))
+  const hidden = new Set(catalog.filter(gated).map(row => row.id))
+  for (const entry of catalog) if (!gated(entry)) hidden.delete(entry.id)
+  return rows.filter(row => !gated(row) && !hidden.has(row.id))
 }
 
 function nvidiaAccessState(reader) {
@@ -305,7 +320,7 @@ function entryOf(provider, modelId, source, managed, evidence) {
     typeof row?.vision === 'boolean' ? row.vision : null
   return {
     id: providerModelId(provider.id, modelId),
-    name: `${provider.name} ${label}`,
+    name: provider.id === 'nvidia_nim' ? label.replace(/^nvidia[:/ ]+ */i, '') : `${provider.name} ${label}`,
     channel: AGGREGATE_CHANNEL,
     providerId: provider.id,
     modelId,

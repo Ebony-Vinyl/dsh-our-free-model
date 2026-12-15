@@ -652,7 +652,8 @@ let transformSync
 try { ({ transformSync } = createRequire(new URL('../packages/standalone/package.json', import.meta.url))('esbuild')) } catch {}
 if (transformSync) {
 const modelsSource = fs.readFileSync(new URL('../packages/standalone/frontend/models.tsx', import.meta.url), 'utf8')
-const modelsBody = modelsSource.slice(modelsSource.indexOf('const availabilityNames')).replace('export function Models', 'function Models')
+const accessSource = fs.readFileSync(new URL('../packages/standalone/frontend/nvidia.ts', import.meta.url), 'utf8')
+const modelsBody = accessSource.replace(/^export /gm, '') + '\n' + modelsSource.slice(modelsSource.indexOf('const availabilityNames')).replace('export function Models', 'function Models')
 cells.length = 0
 const standaloneSummary = { settings: {
   enabled: true, hiddenModelIds: [], hideFreeModels: false, hideEacModels: false,
@@ -751,8 +752,9 @@ const eacList = render(context.Page, { ...standaloneProps, summary: {
   eacAuth: { regionUnavailable: true },
   catalog: [{ ...sharedEac, channel: 'eac', routable: true }],
 } })
-const eacBadge = nodes(eacList).find(node => node.type === 'Badge' && node.children.includes(eacUnreachableLabels.zh))
-assert.equal(eacBadge?.props.style?.whiteSpace, 'normal', 'the gateway status can wrap in the narrow standalone state column')
+assert.ok(!JSON.stringify(eacList).includes(sharedEac.id), 'an unreachable gateway hides the previously listed model')
+assert.ok(!nodes(eacList).some(node => node.type === 'Badge' && node.children.includes(eacUnreachableLabels.zh)),
+  'a gateway outage cannot expose a cached model row via a status badge')
 console.log('ok  standalone visibility policy, lane bulk actions, combo independence and account controls save preferences')
 } else {
   console.log('ok  standalone TSX visibility controls skipped: esbuild is not installed')

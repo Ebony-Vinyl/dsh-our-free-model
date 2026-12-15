@@ -124,9 +124,10 @@ async function verifyCoreManagementSummary() {
   const stores = createRuntimeStores({ dataDir: coreDataDir, logger })
   stores.settings.update({ enabled: true, exposeRegionModels: true, combos: [], forwardKey: coreKey })
   const runtime = createModelRuntime({ ...stores, logger })
+  let cached
   const management = createManagement({
     stores, runtime,
-    eac: { cached: () => undefined, status: async () => ({ authorized: true, starred: true }) },
+    eac: { cached: () => cached, status: async () => ({ authorized: true, starred: true }) },
     info: () => ({ version: 'core-composition-test', dataDir: coreDataDir, networkMode: 'fixture' }),
   })
   const server = http.createServer((req, res) => {
@@ -144,10 +145,48 @@ async function verifyCoreManagementSummary() {
     assert.equal(response.status, 200)
     const summary = await response.json()
     assert.equal(summary.catalog.length, 6)
-    assert.ok(summary.nvidiaPreview.some(row => row.kind === 'embedding'))
-    assert.ok(summary.nvidiaPreview.some(row => row.audioInput))
-    assert.ok(!summary.catalog.some(row => row.providerId === 'nvidia_nim'))
+    assert.deepEqual(summary.eacPreview, [])
+    assert.ok(!('nvidiaPreview' in summary))
     assert.equal(summary.catalog.every(row => row.routable === true), true)
+    const session = await fetch(`http://127.0.0.1:${server.address().port}/api/management/session`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ bootstrapToken: management.bootstrapFragment.slice('#login='.length) }),
+    })
+    assert.equal(session.status, 200)
+    const cookie = session.headers.get('set-cookie').split(';')[0]
+    const read = async route => {
+      const res = await fetch(`http://127.0.0.1:${server.address().port}/api/management/${route}`, {
+        headers: { cookie }, signal: AbortSignal.timeout(10000),
+      })
+      assert.equal(res.status, 200)
+      return res.json()
+    }
+    const valid = { available: true, mode: 'worker', checkedAt: Date.now(), authorized: true, starred: true }
+    stores.settings.update({ aggregate: { enabled: true, providers: {
+      nvidia_nim: { enabled: true, apiKey: 'fixture', models: ['minimaxai/minimax-m3.1-flash'] },
+    } } })
+    runtime.syncAggregateCatalog()
+    cached = valid
+    const allowed = await read('summary')
+    assert.ok(allowed.eacPreview.some(row => row.kind === 'embedding'))
+    assert.ok(allowed.eacPreview.some(row => row.audioInput))
+    assert.ok(allowed.catalog.some(row => row.id.endsWith('/minimaxai/minimax-m3.1-flash')))
+    for (const patch of [{ authorized: false }, { starred: false }, { available: false }, { mode: 'local' },
+      { checkedAt: Date.now() - 31_000 }, { checkedAt: Date.now() + 60_000 },
+      { unverified: true }, { regionUnavailable: true }, { verificationFailure: 'unreachable' }]) {
+      cached = { ...valid, ...patch }
+      const locked = await read('summary')
+      assert.deepEqual(locked.eacPreview, [])
+      assert.equal(locked.catalog.length, summary.catalog.length)
+      assert.ok(!locked.catalog.some(row => row.id.startsWith('nvidia_nim/')))
+      const providers = await read('providers')
+      assert.ok(!providers.registry.some(row => row.id === 'nvidia_nim'))
+      assert.ok(!providers.configured.nvidia_nim)
+      assert.ok(!(await read('routing')).models.some(row => row.id.startsWith('nvidia_nim/')))
+    }
+    cached = undefined
+    stores.settings.update({ aggregate: { providers: {} } })
+    runtime.syncAggregateCatalog()
     // A GitHub grant doesn't say whether the local NVIDIA provider can be used.
     const checkProvider = async expected => {
       const result = await fetch(`http://127.0.0.1:${server.address().port}/api/management/eac/status`, {

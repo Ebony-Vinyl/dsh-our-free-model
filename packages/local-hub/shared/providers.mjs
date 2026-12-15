@@ -26,7 +26,7 @@ export function createNvidiaAudioPort(service) {
     },
     capabilities() {
       const value = service.describe()
-      return publicJson({ speechModels: value.speechModels, asrModels: value.asrModels, experimental: true, evidence: { level: 'SOURCE' }, notice: 'NVIDIA hosted speech requires the user’s key and applicable service terms; trial access is not a production service.' })
+      return publicJson({ speechModels: value.speechModels, asrModels: value.asrModels, experimental: true, evidence: { level: 'SOURCE' }, notice: 'EAC speech is subject to the applicable service terms; trial access is not a production service.' })
     },
   })
 }

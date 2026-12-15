@@ -226,7 +226,7 @@ export interface Summary {
   channels: { state: string; error?: string }
   eacAuth?: { available?: boolean; local?: boolean; authorized?: boolean; starred?: boolean; login?: string; repo?: string; regionUnavailable?: boolean
     mode?: string | null; unverified?: boolean; verificationFailure?: string | null; checkedAt?: number }
-  nvidiaPreview?: { id: string; kind: string; audioInput: boolean; vision: boolean }[]
+  eacPreview?: { id: string; kind: string; audioInput: boolean; vision: boolean }[]
   catalog: Model[]
   plugins?: PluginsSummary | null
 }

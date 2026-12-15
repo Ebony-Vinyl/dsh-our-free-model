@@ -5,7 +5,7 @@
         h('summary', { style: { cursor: 'pointer' } }, t('nvidiaNim.preview'), ' (', models.length, ')'),
         h('p', { className: 'ofm_note' }, t('nvidiaNim.previewNote')),
         models.map(model => h('div', { key: model.id, className: 'ofm_row' },
-          h('bdi', { className: 'ofm_mono', style: { overflowWrap: 'anywhere', minWidth: 0 } }, model.id),
+          h('bdi', { className: 'ofm_mono', style: { overflowWrap: 'anywhere', minWidth: 0 } }, eacDisplayName(model.id)),
           h(Pill, null, kinds[model.kind] ?? model.kind),
           model.vision && model.kind !== 'vision' ? h(Pill, null, t('nvidiaNim.vision')) : null,
           model.audioInput ? h(Pill, null, t('nvidiaNim.audio')) : null)))
@@ -16,7 +16,8 @@
       const { pool, poolError } = usePool()
       const reading = pool === undefined || pool === null ? null : poolReading(pool)
       const levelText = reading === null ? '' : reading.level === 'over' ? t('pool.levelOver') : reading.level === 'busy' ? t('pool.levelBusy') : t('pool.levelOk')
-      const eacCount = data.catalog.filter(m => m.channel === 'eac').length
+      const granted = useEacCatalogAccess(eacAuth)
+      const eacCount = granted ? data.catalog.filter(m => m.channel === 'eac').length : 0
       const reasonText = pool === null
         ? (({ 'no-lane': t('pool.reasonNoLane'), 'gateway-status': t('pool.reasonGateway'), malformed: t('pool.reasonMalformed'), unreachable: t('pool.reasonUnreachable') })[poolError]
           ?? (poolError !== '' ? poolError : t('pool.reasonUnknown')))
@@ -64,8 +65,8 @@
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
         h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, eacLogin })),
-        h(NvidiaPreview, { t, models: data.nvidiaPreview }),
-        h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', onApply: apply, busy })),
+        granted ? h(NvidiaPreview, { t, models: data.eacPreview }) : null,
+        h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, granted ? h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', onApply: apply, busy }) : null),
         h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
     }
 

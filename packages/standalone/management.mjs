@@ -7,7 +7,7 @@ import { generateKey } from '../../src/forward.js'
 import { c10Failure, c10Fault, c10UpstreamFault, serveC10Audio, withRequestSignal } from '../../src/forward.js'
 import { C10_CLOUD_VISION, c10VisionFor } from '../../src/adapter.js'
 import { createLocalModels } from '../../src/local-models.js'
-import { postAggregateStreamed, resolveProvider } from '../../src/aggregate.js'
+import { postAggregateStreamed, resolveProvider, freshNvidiaAuthorization, visibleModelRows } from '../../src/aggregate.js'
 import { nvidiaModelPreview } from '../../src/providers/index.js'
 import { structuralRejection } from '../../src/trust.js'
 import { workbenchHttpFailure, serveCandidateRpc, isCandidatePageResource } from '../../src/plugin-platform/dist/host.mjs'
@@ -248,7 +248,7 @@ function outletMask(raw) {
 }
 
 /** 管理读写要求鉴权；登录恢复仅允许同源页面触发固定本机动作。 */
-export function createManagement({ stores, runtime, channels, eac, subscriptions, workbenchOptions, magpieEngine, magpieModels, optionalWorkbench, extensions, marketStatsClient, nativeCandidate, onEngineStarted, onSubscriptionsChanged, info, onSettingsChanged, loginTerminal = openLoginTerminal, media, localHub, desktopPlatform = process.platform, desktopArch = process.arch }) {
+export function createManagement({ stores, runtime, channels, eac, readAccess = () => eac?.cached?.(), subscriptions, workbenchOptions, magpieEngine, magpieModels, optionalWorkbench, extensions, marketStatsClient, nativeCandidate, onEngineStarted, onSubscriptionsChanged, info, onSettingsChanged, loginTerminal = openLoginTerminal, media, localHub, desktopPlatform = process.platform, desktopArch = process.arch }) {
   // `desktopPlatform`/`desktopArch` are threaded from the caller instead of read
   // from `process` so the Windows-only update flow stays exercisable on a test
   // runner that is neither (`desktop-update.mjs` already takes them this way).
@@ -338,7 +338,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
     dataDir: info().dataDir,
     info: () => ({ ...info(), enabled: stores.settings.get().enabled !== false }),
     key: () => stores.settings.get().forwardKey,
-    modelRows: () => runtime.publicModelRows(),
+    modelRows: () => visibleModelRows(runtime.publicModelRows(), readAccess(), runtime.state().catalog),
     ...workbenchOptions,
   }) : undefined
   const emptyAggregate = Object.freeze({})
@@ -358,13 +358,14 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
   function multimodalView() {
     const { speechModels, asrModels, ...capabilities } = media.nvidia.describe()
     const mode = media.mode
-    const rows = models => mode === 'demo' ? models.map(model => ({
+    const access = readAccess()
+    const rows = models => !freshNvidiaAuthorization(access) ? [] : mode === 'demo' ? models.map(model => ({
       ...model, status: model.status === 'configured' ? 'mock' : model.status,
     })) : models
     const snapshot = runtime.state()
     const chatModels = []
     const entries = new Map()
-    for (const entry of snapshot.catalog) {
+    for (const entry of visibleModelRows(snapshot.catalog, access)) {
       if (!entries.has(entry.id) && (!snapshot.routableRows || snapshot.routableRows.has(entry))) entries.set(entry.id, entry)
     }
     for (const id of new Set(runtime.publicModelRows().map(row => row.id))) {
@@ -436,11 +437,12 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
     const failure = c10Failure(error, true)
     json(res, failure.status, failure.body, failure.headers)
   }
-  const routingManagement = runtime ? createRoutingManagement({ stores, runtime, persist }) : undefined
+  const routingManagement = runtime ? createRoutingManagement({ stores, runtime, persist, readAccess }) : undefined
   const library = workbench ? createWorkbenchLibrary({ dataDir: info().dataDir, workbench }) : undefined
   const feedback = createFeedback({ settings: () => stores.settings.get(), persist })
   workbench?.setLibrary(library)
   const summary = () => {
+    const eacAuth = readAccess()
     const state = runtime.state()
     const available = stores.availability.get()
     // The full service reports routability per concrete row. A core runtime
@@ -450,8 +452,8 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
     return {
       ...info(),
       channels: channels?.state(),
-      eacAuth: eac?.cached(),
-      nvidiaPreview: nvidiaModelPreview(),
+      eacAuth,
+      eacPreview: freshNvidiaAuthorization(eacAuth) ? nvidiaModelPreview() : [],
       settings: managementSettings(stores.settings.get()),
       catalogSyncedAt: stores.settings.get().catalogSyncedAt ?? 0,
       probedAt: available.at ?? 0,
@@ -466,7 +468,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         pages: extensions.pages(),
         developerPlugins: stores.settings.get().developerPlugins === true,
       } : null,
-      catalog: state.catalog.map(entry => {
+      catalog: visibleModelRows(state.catalog, eacAuth).map(entry => {
         const testModelId = state.modelTestIds?.get(entry)
         const measured = modelAvailability(testModelId ?? entry.id, available, Boolean(entry.channel))
         return ({
@@ -1017,7 +1019,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
           enabled: stores.settings.get().enabled !== false, running: stores.settings.get().enabled !== false,
           blockedByEnv: false, address: { host: base.hostname, port: Number(base.port) },
           apiKey: { value: stores.settings.get().forwardKey, path: `${info().dataDir}/settings.json`, fromEnv: false },
-          models: runtime.publicModelRows(), modelsSource: 'catalog',
+          models: visibleModelRows(runtime.publicModelRows(), readAccess(), runtime.state().catalog), modelsSource: 'catalog',
         } })
       } else {
         const controller = new AbortController()

@@ -14,7 +14,7 @@ import { createAudioHttp } from '../../src/audio-http.js'
 import { normalizeLocalBaseUrl } from '../../src/local-models.js'
 import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from '../../src/forward.js'
 import { createEmbeddingsForward } from './embeddings-forward.mjs'
-import { setNvidiaAccessReader } from '../../src/aggregate.js'
+import { setNvidiaAccessReader, visibleModelRows } from '../../src/aggregate.js'
 import { isLoopbackHost } from '../../src/trust.js'
 import { setFreeLaneProxies, setFreeLaneMaxTries } from '../../src/egress.js'
 import { createManagement } from './management.mjs'
@@ -213,6 +213,10 @@ export async function startStandalone({
   let nativeModels
   let magpieModels
   let eac
+  // The management server and both inference listeners share a synchronous
+  // view. A directory read must not trigger a network request.
+  const readAccess = c10?.mode === 'demo' && typeof c10.catalogStatus === 'function' ? c10.catalogStatus : () => eac?.cached()
+  const visibleRows = () => visibleModelRows(runtime.publicModelRows(), readAccess(), runtime.state().catalog)
   let releaseNvidiaAccess
   let timer
   let refreshInFlight
@@ -291,7 +295,7 @@ export async function startStandalone({
               enabled: !stopped && stores.settings.get().enabled !== false,
               key: stores.settings.get().forwardKey,
             }),
-            complete: runtime.complete, modelRows: runtime.publicModelRows, media,
+            complete: runtime.complete, modelRows: visibleRows, media,
           })
         }
         const targetPort = relayTarget?.port ?? listener.port
@@ -508,7 +512,7 @@ export async function startStandalone({
         access: nvidiaAccess,
         log: logger,
       }),
-      openAiModelRows: () => openAiMediaRows(runtime.publicModelRows(), runtime.state(), nvidia),
+      openAiModelRows: () => visibleModelRows(openAiMediaRows(runtime.publicModelRows(), runtime.state(), nvidia), readAccess(), runtime.state().catalog),
     }
     localHub = await createLocalHub({
       ...localHubOptions, dataDir, logger, onStartupStage,
@@ -524,7 +528,7 @@ export async function startStandalone({
     media.audio = createAudioHttp({ service: localHub.createAudioAdapter(nvidia) })
     onStartupStage?.('MANAGEMENT_INIT')
     management = createManagement({
-      stores, runtime, channels, eac, subscriptions, workbenchOptions, extensions, marketStatsClient, nativeCandidate: nativeCandidateReady,
+      stores, runtime, channels, eac, readAccess, subscriptions, workbenchOptions, extensions, marketStatsClient, nativeCandidate: nativeCandidateReady,
       magpieEngine, magpieModels, optionalWorkbench, media, localHub,
       desktopPlatform, desktopArch,
       onEngineStarted: () => { settings.update({ magpieEnabled: true }); settings.flush() },
@@ -550,7 +554,7 @@ export async function startStandalone({
     listener = await startForwardServer({
       config: () => ({ host, port: requestedPort, enabled: settings.get().enabled !== false, key: settings.get().forwardKey }),
       complete: runtime.complete,
-      modelRows: runtime.publicModelRows, media,
+      modelRows: visibleRows, media,
       health: () => ({
         ok: true, service: PRODUCT, product: 'standalone', version: VERSION,
         capabilities: { anonymous: true, kilo: true, eac: true, accountChannels: true, webUi: true },

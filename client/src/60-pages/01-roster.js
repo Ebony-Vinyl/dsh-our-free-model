@@ -26,8 +26,11 @@
       const { summary, t, onBench, benches = {}, auth, eacLogin, only, onApply, busy } = props
       const perfFigures = usePerfFigures()
       // 免费页与水位采用相同范围：匿名免费模型和 Kilo；其他付费来源留在各自页面。
-      const roster = only === undefined ? summary.catalog
-        : only === 'eac' ? summary.catalog.filter(m => m.channel === 'eac')
+      const granted = useEacCatalogAccess(auth)
+      const visible = granted ? summary.catalog : summary.catalog.filter(m =>
+        m.channel !== 'eac' && m.providerId !== 'nvidia_nim' && !m.id?.startsWith('nvidia_nim/'))
+      const roster = only === undefined ? visible
+        : only === 'eac' ? visible.filter(m => m.channel === 'eac')
           : summary.catalog.filter(isFreePoolModel)
       // Featured rows lead their group: the pinned flag rides the catalog row, so
       // the order is the same on the EAC page and in the onboarding roster, and a

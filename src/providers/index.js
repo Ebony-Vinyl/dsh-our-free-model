@@ -100,7 +100,13 @@ export function getProvider(id) {
   return typeof id === 'string' ? BY_ID.get(id.trim()) ?? null : null
 }
 
-// Public discovery metadata only. Never synthesize routes or infer authorization
+// Provider configuration is a separate, user-managed surface. The EAC catalog
+// has its own authenticated entry and never needs to expose the upstream host.
+export function isUserProvider(provider) {
+  return provider != null && provider.id !== 'nvidia_nim'
+}
+
+// Static capability evidence only. Callers must verify current EAC access. Never synthesize routes or infer authorization
 // from this list: actual model availability remains the aggregate lane's job.
 let nvidiaPreview
 export function nvidiaModelPreview() {
