@@ -29,3 +29,5 @@ host and are never logged or returned in a DTO.
 
 The gateway uses the existing aggregate/local-models host-only loopback transport.
 Private engine addresses and temporary credentials never enter public DTOs.
+
+The privileged structured prediction action sends user-submitted SDK tables to `https://ai.api.nvidia.com/v1/structured-data/nvidia/{model}/predictions` only for `kumo-tabular` or `kumo-relational`. It requires a verified Star and the official NVIDIA provider configuration. Redirects are disabled. Local validation never uses this connection.

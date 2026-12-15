@@ -14,7 +14,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import assert from 'node:assert/strict'
-import { parseFeed, fetchFeed, sortItems, AnnouncementFeed, DEFAULT_FEED_SOURCES } from '../src/feed.js'
+import { parseFeed, releaseAnnouncement, fetchFeed, sortItems, AnnouncementFeed, DEFAULT_FEED_SOURCES } from '../src/feed.js'
 // Controlled stand-ins for the shipped defaults: the suite must never reach
 // the real GitHub sources (they answer 200 now that the repository is public).
 const CONTROLLED_DEFAULTS = ['http://127.0.0.1:1/never.json']
@@ -33,6 +33,17 @@ const NOW = Date.parse('2026-09-25T12:00:00Z')
 const item = overrides => ({ id: 'a-1', title: 'Hello', level: 'info', html: '<p>hi</p>', createdAt: '2026-09-25T00:00:00Z', ...overrides })
 
 // ── parsing ──────────────────────────────────────────────────────────────────
+check('upgrade notes match the exact OFM release, never a newer or unrelated announcement', () => {
+  const release = version => ({ url: 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v' + version })
+  const rows = [
+    item({ level: 'update', link: release('3.1.10'), html: 'newer' }),
+    item({ link: release('3.1.1'), html: 'unrelated' }),
+    item({ level: 'update', link: release('3.1.1'), html: 'match' }),
+  ]
+  assert.equal(releaseAnnouncement(rows, '3.1.1'), 'match')
+  assert.equal(releaseAnnouncement(rows, '3.1.0'), '')
+})
+
 check('valid feed parses', () => {
   const feed = parseFeed({ announcements: [item(), item({ id: 'a-2', level: 'urgent', pinned: true })] }, NOW)
   assert.equal(feed.announcements.length, 2)

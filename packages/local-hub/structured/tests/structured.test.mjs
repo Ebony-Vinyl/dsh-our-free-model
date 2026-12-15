@@ -7,6 +7,7 @@ import { createRegistry } from '../../registry.mjs'
 import { ERROR_CODES, LocalHubError, publicJson } from '../../contracts.mjs'
 import { createStructuredModule, HOSTED_ENDPOINTS } from '../index.mjs'
 import { REQUEST_KEYS, createStructuredEnvelope, validateStructuredEnvelope } from '../envelope.mjs'
+import { structuredHost } from '../hosted.mjs'
 import { DTYPES, isRfc3339Timestamp, validateStructuredSchema } from '../schema.mjs'
 
 function request(model = 'kumo-tabular') {
@@ -215,4 +216,55 @@ test('closing a module is idempotent and all routes reject further use', async (
   module.close()
   assert.equal(module.snapshot().state, 'closed')
   for (const route of module.routes) await assert.rejects(Promise.resolve().then(() => route.handle({ body: request() })), error => error instanceof LocalHubError && error.code === 'LH_CLOSED')
+})
+
+function tabular() {
+  return {
+    model: 'kumo-tabular', task: { kind: 'regression', target: { column_name: 'units', dtype: 'float64' } },
+    schema: { instance_table: { columns: { hours: { dtype: 'int64', stype: 'numerical' }, units: { dtype: 'float64', stype: 'numerical' } } } },
+    context: { instance_table: { format: 'arrays', columns: ['hours', 'units'], rows: [[1, 21], [2, 43]] } },
+    predict: { instance_table: { format: 'arrays', columns: ['hours'], rows: [[3], [4]] } },
+    output: { fields: ['prediction'] }, metadata: { request_id: 'test-request' },
+  }
+}
+
+test('SDK scoring rows omit the target and preserve the declared feature schema', () => {
+  const sample = tabular()
+  assert.deepEqual(createStructuredEnvelope(sample), sample)
+  sample.predict.instance_table.columns.push('units')
+  invalidAt(sample, 'predict.instance_table.columns')
+  const missing = tabular()
+  missing.task.target.column_name = 'not_a_column'
+  invalidAt(missing, 'task.target')
+})
+
+test('hosted predictions use fixed NVIDIA URLs, enforce access and align rows without disclosing a key', async context => {
+  const key = 'ofm-test-only-key'
+  const config = { enabled: true, providers: { nvidia_nim: { enabled: true, apiKey: key } } }
+  const ports = starred => ({ nvidiaAggregate: () => config, nvidiaAccess: () => ({ available: true, mode: 'worker', authorized: true, starred, checkedAt: Date.now() }) })
+  let calls = 0, duplicate = false
+  const send = async (url, options) => {
+    calls++
+    assert.equal(url, HOSTED_ENDPOINTS['kumo-tabular'])
+    assert.equal(options.headers.authorization, 'Bearer ' + key)
+    assert.equal(options.redirect, 'error')
+    assert.deepEqual(JSON.parse(options.body), tabular())
+    return Response.json({ predictions: [{ row_index: 1, prediction: 80 }, { row_index: duplicate ? 1 : 0, prediction: 62 }], warnings: [key] })
+  }
+  const denied = await management(context, structuredHost(ports(false), send))
+  assert.equal((await denied.call('/structured/predict', tabular())).status, 403)
+  const { call, registry } = await management(context, structuredHost(ports(true), send))
+  assert.equal(registry.capabilities()[0].state, 'experimental')
+  assert.equal((await call('/structured/validate', tabular())).status, 200)
+  assert.equal((await call('/structured/predict', request())).status, 400)
+  config.providers.nvidia_nim.baseUrl = 'https://custom.invalid/v1'
+  assert.equal((await call('/structured/predict', tabular())).status, 503)
+  delete config.providers.nvidia_nim.baseUrl
+  assert.equal(calls, 0)
+  const result = await (await call('/structured/predict', tabular())).json()
+  assert.deepEqual(result.rows, [{ prediction: 62 }, { prediction: 80 }])
+  assert.equal(result.modelInfo.verified, false)
+  assert.ok(!JSON.stringify(result).includes(key))
+  duplicate = true
+  assert.equal((await call('/structured/predict', tabular())).status, 502)
 })

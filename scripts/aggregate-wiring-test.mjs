@@ -186,6 +186,9 @@ const post = (url, body) => callRoute(api(), 'POST', `/api/our-free-model${url}`
   const body = (await summary()).json
   const byId = new Map(body.catalog.map(entry => [entry.id, entry]))
 
+  checkThat('NVIDIA discovery does not require an active provider', body.nvidiaPreview?.some(row => row.audioInput), 'missing public audio metadata')
+  checkThat('discovery creates no NVIDIA routes', !body.catalog.some(row => row.providerId === 'nvidia_nim'), 'a preview row reached the picker')
+
   checkThat('the free lane is in the catalog', byId.has('deepseek-v4-flash-free'), [...byId.keys()].join(', '))
   const aggregate = byId.get('open_router/alpha-model')
   checkThat('an aggregate row reached the catalog', aggregate !== undefined, [...byId.keys()].join(', '))
@@ -357,6 +360,11 @@ let boundPort = 0
     req.on('error', reject)
     req.end(payload)
   })
+
+  // A chat model is present, so this reaches the embeddings handler. An
+  // unconnected DSH composition instead returns 501 before model-kind checks.
+  const wrongKind = await request('/v1/embeddings', { model: 'open_router/alpha-model', input: 'fixture' }, { authorization: 'Bearer ' + key })
+  check('the DSH embeddings handler rejects chat rows locally', wrongKind.status, 400)
 
   // A plain Anthropic turn: the answer must come back as Anthropic SSE events.
   const beforeFree = freeLane.requests.length

@@ -9,6 +9,7 @@ import { createMarketModule } from './market/index.mjs'
 import { createBunRuntimeModule } from './runtime/bun.mjs'
 import { createRetrievalModule } from './retrieval/index.mjs'
 import { createGuardModule } from './guard/index.mjs'
+import { structuredHost } from './structured/hosted.mjs'
 import { createStructuredModule } from './structured/index.mjs'
 import { createNvidiaHostPorts } from './shared/nvidia-ports.mjs'
 import { createWebSearchPort } from './shared/web-search.mjs'
@@ -21,7 +22,8 @@ import { createVisionManagement } from './vision/management.mjs'
 // Integration owner adds reviewed static imports here as feature branches merge.
 export const MODULE_FACTORIES = Object.freeze([createHardwareCatalogDownloadsModule, createMarketModule, createHubLlmModule, createMediaModule,
   ctx => createVoiceModule(ctx, { expose: ctx.exposeVoice }), createAgentsModule, createConnectorsModule,
-  ctx => createRetrievalModule(ctx, nvidiaPorts(ctx)), ctx => createGuardModule(ctx, nvidiaPorts(ctx)), createStructuredModule,
+  ctx => createRetrievalModule(ctx, nvidiaPorts(ctx)), ctx => createGuardModule(ctx, nvidiaPorts(ctx)),
+  ctx => createStructuredModule(ctx, structuredHost(ctx.providers)),
   ctx => createRouterModule(ctx, nvidiaPorts(ctx)), ctx => createReviewModule(ctx, nvidiaPorts(ctx)),
   ctx => createResearchModule(ctx, researchPorts(ctx)), ctx => createVisionManagement(ctx, nvidiaPorts(ctx)), createBunRuntimeModule])
 
