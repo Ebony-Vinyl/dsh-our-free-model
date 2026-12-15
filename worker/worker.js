@@ -84,7 +84,7 @@ async function hmacHex(secret, message) {
 }
 
 async function sha256Hex(text) {
-  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(text))
+  const digest = await crypto.subtle.digest('SHA-256', typeof text === 'string' ? encoder.encode(text) : text)
   return bytesToHex(digest)
 }
 
@@ -92,6 +92,95 @@ async function sha256Hex(text) {
 const ROUTES = {
   'GET /v1/models': { upstream: '/models', body: false },
   'POST /v1/chat/completions': { upstream: '/chat/completions', body: true },
+}
+
+// These paths describe our wire protocol only. The deployment owns the
+// allowlist, the external model identifiers and the exact endpoint URLs.
+const modelRoutes = {
+  'GET /v1/eac/models': 'models',
+  'POST /v1/eac/chat/completions': 'chat',
+  'POST /v1/eac/embeddings': 'embeddings',
+  'POST /v1/eac/audio/speech': 'speech',
+  'GET /v1/eac/audio/voices': 'voices',
+  'POST /v1/eac/audio/transcriptions': 'transcription',
+  'HEAD /v1/eac/audio/transcriptions': 'transcription',
+  'POST /v1/eac/structured/predictions': 'structured',
+}
+
+function modelTarget(value) {
+  if (typeof value !== 'string' || !URL.canParse(value)) return null
+  const url = new URL(value)
+  if (url.username || url.password || url.hash) return null
+  if (url.protocol === 'https:') return url
+  return url.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(url.hostname) ? url : null
+}
+
+async function forwardModel(action, request, bytes, env, ctx) {
+  const unavailable = () => JSON_ERROR(503, 'EAC service not configured')
+  if (ctx?.verifiedEac !== true) return JSON_ERROR(403, 'EAC authorization required')
+  let routes
+  try { routes = JSON.parse(env.EAC_UPSTREAM_ROUTES) } catch { return unavailable() }
+  if (!routes?.models || Array.isArray(routes.models) || typeof routes.models !== 'object'
+    || !String(env.EAC_UPSTREAM_KEY ?? '').trim()) return unavailable()
+  const allowed = Object.entries(routes.models).filter(([id, row]) =>
+    /^[a-z0-9][a-z0-9._:/-]{0,199}$/i.test(id) && typeof row?.model === 'string' && row.model
+    && ['embedding', 'vision', 'safety', 'chat'].includes(row.kind))
+  if (action === 'models') {
+    return Response.json({ data: allowed.map(([id, row]) => ({ id, kind: row.kind })) },
+      { headers: { 'cache-control': 'no-store' } })
+  }
+  let destination = routes[action]
+  const headers = new Headers({ accept: 'application/json', authorization: 'Bearer ' + env.EAC_UPSTREAM_KEY })
+  let payload
+  let stream = false
+  if (request.method === 'POST') {
+    const type = request.headers.get('content-type') ?? ''
+    if (action === 'speech' || action === 'transcription') {
+      if (!/^multipart\/form-data;\s*boundary=[\w.-]{1,100}$/i.test(type)) return JSON_ERROR(415, 'multipart body required')
+      headers.set('content-type', type)
+      if (action === 'speech') headers.set('accept', 'audio/wav')
+      payload = bytes
+    } else {
+      if (!/^application\/json(?:;|$)/i.test(type)) return JSON_ERROR(415, 'JSON body required')
+      let input
+      try { input = JSON.parse(new TextDecoder().decode(bytes)) } catch { return JSON_ERROR(400, 'invalid JSON') }
+      if (typeof input?.model !== 'string') return JSON_ERROR(400, 'model required')
+      if (action === 'structured') {
+        if (!Object.hasOwn(routes.structured ?? {}, input.model)) return JSON_ERROR(403, 'model unavailable')
+        destination = routes.structured[input.model]
+      } else {
+        const model = allowed.find(([id]) => id === input.model)?.[1]
+        if (!model || (model.kind === 'embedding') !== (action === 'embeddings')) return JSON_ERROR(403, 'model unavailable')
+        input.model = model.model
+      }
+      headers.set('content-type', 'application/json')
+      stream = action === 'chat' && input.stream === true
+      if (stream) headers.set('accept', 'text/event-stream')
+      payload = JSON.stringify(input)
+    }
+  }
+  const target = modelTarget(destination)
+  if (!target) return unavailable()
+  if (stream) ctx.onUpstreamPending?.()
+  // Never forward client credentials or follow a provider redirect with the
+  // server's credential. Keep URL, provider diagnostics and transport errors private.
+  try {
+    const response = await fetch(target, { method: request.method, headers, body: payload,
+      redirect: 'error', signal: request.signal })
+    if (!response.ok) {
+      try { await response.body?.cancel() } catch {}
+      const error = JSON_ERROR(response.status, 'EAC request declined')
+      const retry = response.headers.get('retry-after')
+      if (/^\d{1,8}$/.test(retry ?? '')) error.headers.set('retry-after', retry)
+      return error
+    }
+    const result = new Headers({ 'cache-control': 'no-store' })
+    const type = response.headers.get('content-type')
+    if (type) result.set('content-type', type)
+    return new Response(response.body, { status: response.status, headers: result })
+  } catch {
+    return JSON_ERROR(request.signal.aborted ? 499 : 502, 'EAC service unavailable')
+  }
 }
 
 export default {
@@ -109,7 +198,9 @@ export default {
       if (!routePath.startsWith(prefix + '/')) return JSON_ERROR(404, 'not found')
       routePath = routePath.slice(prefix.length)
     }
-    const route = ROUTES[`${request.method} ${routePath}`]
+    const key = `${request.method} ${routePath}`
+    const action = modelRoutes[key]
+    const route = action ? { body: request.method === 'POST' } : ROUTES[key]
     try {
       if (route === undefined) return JSON_ERROR(404, 'not found')
 
@@ -123,7 +214,7 @@ export default {
       // actually arrived — before any decoding, and before the signature work.
       const received = route.body === true ? await request.arrayBuffer() : null
       if (received !== null && received.byteLength > maxBody) return JSON_ERROR(413, 'request body too large')
-      const body = received === null ? '' : new TextDecoder().decode(received)
+      const body = received === null ? '' : action ? received : new TextDecoder().decode(received)
 
       const secrets = String(env.SIGNING_SECRETS ?? '').split(',').map(s => s.trim()).filter(s => s.length >= 32)
       if (secrets.length === 0) return JSON_ERROR(500, 'gateway is not configured')
@@ -141,7 +232,7 @@ export default {
       }
       if (!admitted) return JSON_ERROR(401, 'request signature rejected')
 
-      if (route.body === true && String(env.MODELS ?? '').trim() !== '') {
+      if (!action && route.body === true && String(env.MODELS ?? '').trim() !== '') {
         const allowed = String(env.MODELS).split(',').map(s => s.trim()).filter(Boolean)
         let requested = ''
         try { requested = String(JSON.parse(body).model ?? '') } catch { /* a malformed body is the caller's error downstream */ }
@@ -154,6 +245,7 @@ export default {
         if (verdict.success === false) return JSON_ERROR(429, 'too many requests; retry later')
       }
 
+      if (action) return await forwardModel(action, request, received, env, ctx)
       // Validate the relay BASE (it must end in /v1 — a base without it would
       // forward /models into the relay's front page and answer HTML for the
       // lane), then append the route suffix onto the validated base. Appending
@@ -172,6 +264,7 @@ export default {
       if (route.body === true) ctx?.onUpstreamPending?.()
       const relayed = await fetch(upstream, {
         method: request.method,
+        redirect: 'error',
         headers: {
           'content-type': 'application/json',
           'accept': request.headers.get('accept') ?? (route.body === true ? 'text/event-stream' : 'application/json'),
@@ -198,7 +291,7 @@ export default {
       // gateway fault: logging it as a 500 makes an operator chase a server
       // error that never happened.
       if (request.signal.aborted) return new Response(null, { status: 499 })
-      console.log(JSON.stringify({ lane: 'eac', path: url.pathname, status: 500, ms: Date.now() - started, fault: String(error?.message ?? error).slice(0, 120) }))
+      console.log(JSON.stringify({ lane: 'eac', path: url.pathname, status: 500, ms: Date.now() - started, fault: 'upstream request failed' }))
       return JSON_ERROR(500, 'gateway request failed')
     }
   },
