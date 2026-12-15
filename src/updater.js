@@ -27,6 +27,7 @@
  * @module src/updater.js
  */
 
+import { rememberStable, verifyStablePointer } from './update-channel.js'
 import { discardResponseBody } from './response-body.js'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -46,19 +47,8 @@ const REPO = 'Ebony-Vinyl/dsh-our-free-model'
 const PACKAGE_NAME = 'dsh-our-free-model'
 
 /**
- * A GitHub raw proxy. On networks where `raw.githubusercontent.com` and
- * `cdn.jsdelivr.net` are slow or intermittently unreachable (measured
- * 2026-10-17 from a mainland-CN link: raw took 16.6 s and frequently timed out
- * against the 15 s budget, jsDelivr answered in ~11 s but also dropped runs),
- * this proxy answered the same bytes in ~1.3 s. It is a *transport* for the
- * same `raw.githubusercontent.com` path, so the snapshot resolver can pin it to
- * a full commit exactly like the direct origin — the proxy never becomes a
- * mutable-branch install source.
- *
- * The proxy is only ever asked for an immutable commit-SHA path (see
- * {@link snapshotManifestSource}); a mirror that answered a different commit's
- * bytes would fail the manifest signature and the per-file SHA-256 checks, so
- * it is untrusted by construction, the same as every other mirror.
+ * Mirrors transport signed stable pointers and immutable commit bytes.
+ * The old ref resolver is retained only for explicit audit/test URLs.
  */
 const RAW_PROXY = 'https://gh-proxy.com'
 
@@ -67,15 +57,15 @@ function viaRawProxy(inner) {
   return `${RAW_PROXY}/https://raw.githubusercontent.com/${inner}`
 }
 
-/** Discovery locations, in preference order. Official mutable refs are resolved
- *  to a full commit before fetching either the manifest or its files. Mirrors
- *  remain untrusted: only the existing Ed25519 signature authorizes content. */
-export const DEFAULT_MANIFEST_SOURCES = [
-  `https://raw.githubusercontent.com/${REPO}/main/feed/manifest.json`,
-  `https://cdn.jsdelivr.net/gh/${REPO}@main/feed/manifest.json`,
-  `https://gcore.jsdelivr.net/gh/${REPO}@main/feed/manifest.json`,
-  viaRawProxy(`${REPO}/main/feed/manifest.json`),
-]
+function releaseMirrors(ref, file) {
+  return [
+    `https://raw.githubusercontent.com/${REPO}/${ref}/${file}`,
+    `https://cdn.jsdelivr.net/gh/${REPO}@${ref}/${file}`,
+    `https://gcore.jsdelivr.net/gh/${REPO}@${ref}/${file}`,
+    viaRawProxy(`${REPO}/${ref}/${file}`),
+  ]
+}
+export const DEFAULT_MANIFEST_SOURCES = Object.freeze(releaseMirrors('channels', 'stable.json'))
 
 /**
  * The Ed25519 public key (SPKI, base64) every release manifest must be signed
@@ -384,6 +374,24 @@ async function snapshotManifestSource(source, fetchImpl, signal, revisions, reso
   return url.href
 }
 
+async function fetchReleaseBytes(url, fetchImpl, signal, maxBytes) {
+  const response = await fetchImpl(bustCdnCache(url), {
+    redirect: 'error', headers: { accept: 'application/json' }, signal,
+  })
+  if (!response.ok) {
+    discardResponseBody(response)
+    throw new Error('HTTP ' + response.status)
+  }
+  const chunks = []
+  let size = 0
+  for await (const bytes of response.body) {
+    size += bytes.length
+    if (size > maxBytes) throw new Error('release document too large')
+    chunks.push(bytes)
+  }
+  return Buffer.concat(chunks)
+}
+
 /**
  * Fetch the first source that answers with a manifest this installation accepts.
  *
@@ -394,16 +402,37 @@ async function snapshotManifestSource(source, fetchImpl, signal, revisions, reso
  * being authenticated.
  *
  * @param {string[]} sources
- * @param {{timeoutMs?: number, fetchImpl?: typeof fetch, verifyKey?: string}} [options]
+ * @param {{timeoutMs?: number, fetchImpl?: typeof fetch, verifyKey?: string, acceptPointer?: (pointer: object) => void}} [options]
  * @returns {Promise<{manifest: object, source: string, signed: boolean}>}
  */
-export async function downloadManifest(sources, { timeoutMs = 15000, fetchImpl = fetch, verifyKey = PINNED_MANIFEST_PUBLIC_KEY } = {}) {
+export async function downloadManifest(sources, { timeoutMs = 15000, fetchImpl = fetch, verifyKey = PINNED_MANIFEST_PUBLIC_KEY, acceptPointer } = {}) {
   const failures = []
   const revisions = new Map()
   for (const source of sources) {
     try {
       // One deadline covers resolution, manifest headers and body for this leg.
       const signal = AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined
+      const transport = DEFAULT_MANIFEST_SOURCES.indexOf(source)
+      if (transport >= 0) {
+        const data = await fetchReleaseBytes(source, fetchImpl, signal, 4096)
+        const pointer = verifyStablePointer(JSON.parse(data), verifyKey)
+        // Persist before downloading. An unavailable release cannot authorize
+        // falling back to a stale, but once valid, signed pointer.
+        acceptPointer?.(pointer)
+        const snapshot = releaseMirrors(pointer.commit, 'feed/manifest.json')[transport]
+        const bytes = await fetchReleaseBytes(snapshot, fetchImpl, signal, MAX_MANIFEST_BYTES)
+        if (crypto.createHash('sha256').update(bytes).digest('hex') !== pointer.manifestSha256) {
+          throw new Error('stable manifest digest mismatch')
+        }
+        const manifest = parseManifest(JSON.parse(bytes))
+        if (manifest.version !== pointer.version || manifest.base !== '../' || !verifyManifestSignature(manifest, verifyKey)) {
+          throw new Error('stable manifest version, base or signature mismatch')
+        }
+        acceptPointer?.(pointer)
+        return { manifest, source: snapshot, signed: true, pointer }
+      }
+      // Explicit offline fixtures and live-audit --source only. No setting
+      // or channel response can append a legacy source to the default list.
       const snapshot = await snapshotManifestSource(source, fetchImpl, signal, revisions, Math.max(1, Math.min(3000, Math.floor(timeoutMs / 4))))
       const response = await fetchImpl(bustCdnCache(snapshot), {
         redirect: 'error',
@@ -878,10 +907,7 @@ export class PluginUpdater {
     const recoveryRequired = state?.phase === 'recovery-required' || (unfinished && !active)
     const restartMarker = restartRequiredVersions.get(this.deps.pkgDir)
     const restartRequired = restartMarker?.epoch === this.deps.processEpoch && restartMarker.version === installedVersion
-    /* Availability is version order alone. A manifest that re-signs different
-       bytes under the same version number is NOT an update offer: the repo's
-       main branch is the live source, so "same version, new hashes" would turn
-       every push into a silent release to every self-managed install. */
+    // Same-version replacements are never offered, even from a valid signer.
     const versionOrder = this.latest === undefined ? -1 : compareVersions(this.latest.version, current)
     const available = !restartRequired && this.latest !== undefined && versionOrder > 0
     this.history = this.loadHistory()
@@ -921,12 +947,16 @@ export class PluginUpdater {
   async check() {
     try {
       this.reconcileRecovery()
-      const { manifest, source } = await downloadManifest(this.sources(), { fetchImpl: this.deps.fetchImpl, verifyKey: this.deps.manifestPublicKey })
+      const { manifest, source, pointer } = await downloadManifest(this.sources(), {
+        fetchImpl: this.deps.fetchImpl, verifyKey: this.deps.manifestPublicKey,
+        acceptPointer: value => rememberStable(this.deps.dataDir, value, this.deps.manifestPublicKey, this.currentVersion()),
+      })
       const current = this.deps.runningVersion ?? this.currentVersion()
       if (manifest.minSupported !== undefined && current !== '' && compareVersions(current, manifest.minSupported) < 0) {
         throw new Error(`update path requires at least ${manifest.minSupported}; ${current} is installed`)
       }
       this.latest = manifest
+      this.stablePointer = pointer
       this.manifestUrl = source
       this.checkedAt = Date.now()
       this.error = ''
@@ -972,6 +1002,7 @@ export class PluginUpdater {
       // downloads against hashes the repository no longer stands behind.
       await this.check()
       const manifest = this.latest
+      const pointer = this.stablePointer
       if (manifest === undefined) throw new Error('no manifest available')
       targetVersion = manifest.version
       if (version !== undefined && manifest.version !== version) throw new Error(`manifest offers ${manifest.version}, not ${version}`)
@@ -1006,6 +1037,8 @@ export class PluginUpdater {
       const result = { version: manifest.version, previous, files: manifest.files.length, bytes: staged.bytes }
       try {
         const swap = await installStagedFiles(this.stageDir, pkgRoot, manifest.files.map(file => file.path), () => {
+          // A different host may have observed a newer release while staging.
+          if (pointer) rememberStable(this.deps.dataDir, pointer, this.deps.manifestPublicKey, previous)
           state = { from: previous, to: manifest.version, at: Date.now(), phase: 'installing' }
           // Persist the intent before the first installed byte changes.
           this.saveUpgradeState({ ...state, pendingManifest: manifest })
