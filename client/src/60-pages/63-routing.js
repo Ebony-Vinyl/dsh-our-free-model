@@ -306,7 +306,7 @@
       const suggestion = panel.data?.suggestion
       const autoButton = h(Button, {
         kind: 'ghost', disabled: !suggestion,
-        title: t(suggestion ? 'routing.autoHint' : 'routing.autoEmpty'),
+        title: suggestion ? t('routing.autoHint') : t('routing.autoEmpty'),
         onClick: () => { if (suggestion) setEditing({ chain: suggestion }) },
       }, t('routing.auto'))
       const blank = { name: '', models: [], strategy: 'fallback', stickyLimit: 1, enabled: true }
