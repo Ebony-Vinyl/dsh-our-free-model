@@ -801,6 +801,11 @@ export interface TraeRemoteModel {
    */
   maxMode?: boolean
   /**
+   * 同一模型的另一条可用 Max 路由。保留完整条目，让通道、窗口、思考档位和
+   * 图片能力始终同源。只挂在合并结果上，原始条目不会引用自身。
+   */
+  maxModeRoute?: TraeRemoteModel
+  /**
    * `context_window_tokens.max` —— Max 模式下的上下文窗口（通常 1000000）。
    *
    * ⚠️ 与 {@link contextWindow} 的区别：后者是 `dev`（默认 200000）**恒定可用**；
@@ -1096,6 +1101,13 @@ function parseJsonObject(raw: string): Record<string, unknown> | undefined {
   }
 }
 
+/** 只接受可用条目显式声明的 Max 窗口，不能从受限套餐或自定义配置借用能力。 */
+export function traeMaxWindow(model: TraeRemoteModel | undefined): number | undefined {
+  if (model?.maxMode !== true || !isTraeModelUsable(model, { hideInternal: true }) || isTraePlanRestricted(model)) return undefined
+  const size = model.maxContextWindow
+  return size !== undefined && Number.isSafeInteger(size) && size > 0 ? Math.min(size, TRAE_MAX_CONTEXT_TOKENS) : undefined
+}
+
 /** 解析单条 `config_info_list` 条目（两个端点的条目形状一致）。 */
 function parseTraeConfigEntry(
   entry: Record<string, unknown>,
@@ -1266,6 +1278,8 @@ export function parseTraeBatchModelList(
   const byId = new Map<string, TraeRemoteModel>()
   /** 已选条目所在通道的优先级（仅用于规则 2 的择优）。 */
   const chosenRank = new Map<string, number>()
+  // Dev 的展示选择不变。另记每个 id 能突破 Dev 上限的最佳 Max 条目。
+  const maxById = new Map<string, { model: TraeRemoteModel; size: number; rank: number }>()
   for (const group of groups) {
     if (typeof group !== 'object' || group === null) continue
     const g = group as Record<string, unknown>
@@ -1274,7 +1288,8 @@ export function parseTraeBatchModelList(
     // 整组跳过 —— 后者的模型发出去必然被上游拒（判据见本函数注释的实测表）。
     // 未声明 `function` 的组同样跳过：无通道可用时无法构造合法请求，
     // 让它进目录只会变成一个「能选中但发不出去」的条目。
-    if (channel.length === 0 || rankOf(channel) < 0) continue
+    const rank = rankOf(channel)
+    if (channel.length === 0 || rank < 0) continue
     const list = g.config_info_list ?? g.ConfigInfoList
     if (!Array.isArray(list)) continue
     for (const item of list) {
@@ -1293,10 +1308,17 @@ export function parseTraeBatchModelList(
       if (model.usage !== undefined && model.usage !== 'chat_completion') continue
       if (model.isEnabled === false) continue
       if (model.isHidden === true) continue
+      const size = traeMaxWindow(model)
+      if (size !== undefined && size > TRAE_DEV_CONTEXT_TOKENS) {
+        const best = maxById.get(model.id)
+        if (!best || size > best.size || (size === best.size && rank < best.rank)) {
+          maxById.set(model.id, { model, size, rank })
+        }
+      }
       const incumbent = byId.get(model.id)
       if (incumbent === undefined) {
         byId.set(model.id, model)
-        chosenRank.set(model.id, rankOf(channel))
+        chosenRank.set(model.id, rank)
         continue
       }
       // ⚠️ 规则 1 与 2，详见函数注释（issue IKI7WT/IKILR7）。
@@ -1310,14 +1332,17 @@ export function parseTraeBatchModelList(
         // 白名单准入已在上面跳过非白名单通道，故 `chosenRank` 与 `rankOf` 恒为
         // 0..n-1 的合法下标，不存在 `MAX_SAFE_INTEGER`。旧代码那套兜底是
         // 「优先级表只用于排序」时代的产物，现在是**不可达**的。
-        if (rankOf(channel) >= (chosenRank.get(model.id) ?? 0)) continue
+        if (rank >= (chosenRank.get(model.id) ?? 0)) continue
       }
       // 规则 3：其余情形沿用既有的「后覆盖前」。
       byId.set(model.id, model)
-      chosenRank.set(model.id, rankOf(channel))
+      chosenRank.set(model.id, rank)
     }
   }
-  return [...byId.values()]
+  return Array.from(byId.values(), model => {
+    const route = maxById.get(model.id)?.model
+    return route && route !== model ? { ...model, maxModeRoute: route } : model
+  })
 }
 
 /**

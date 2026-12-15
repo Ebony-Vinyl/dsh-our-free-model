@@ -23,7 +23,6 @@ import { settingsNamespaceFor } from './settings-compat.js'
 import {
   TRAE_DEV_CONTEXT_TOKENS,
   TRAE_DEFAULT_MODEL,
-  TRAE_MAX_CONTEXT_TOKENS,
   TRAE_REQUEST_TIMEOUT_MS,
   clampTraeMaxTokens,
   isTraeExpired,
@@ -35,6 +34,7 @@ import {
   isTraeModelCallable,
   isTraePlanRestricted,
   traeMaxModeFields,
+  traeMaxWindow,
   traeSOLOHeaders,
   transformToSOLOBody,
   type TraeCredential,
@@ -796,8 +796,8 @@ export class TraeAdapter extends LlmAdapter {
    * `_model`，即刻意忽略模型），理由是「SOLO 通道未见图片能力」—— 实测证伪：
    * 远端一直在目录里声明该能力，且直发图片后模型真的看得见。
    */
-  private inputModalitiesFor(model: string): readonly ('text' | 'image')[] {
-    return this.remoteMeta.get(model)?.multimodal === true ? ['text', 'image'] : ['text']
+  private inputModalitiesFor(meta: TraeRemoteModel | undefined): readonly ('text' | 'image')[] {
+    return meta?.multimodal === true ? ['text', 'image'] : ['text']
   }
 
   /**
@@ -817,37 +817,25 @@ export class TraeAdapter extends LlmAdapter {
    * 白名单 + 模型来自兜底表」的组合出现两条判据不一致；故准入只在解析器一处
    * 执行（单一真相源）。
    */
-  private channelFor(model: string): string {
-    const channel = this.remoteMeta.get(model)?.function
+  private channelFor(meta: TraeRemoteModel | undefined): string {
+    const channel = meta?.function
     return channel !== undefined && channel.length > 0 ? channel : this.product.function
   }
 
-  /**
-   * 采用远端声明，Dev 保留 200K 上限，Max 上限为 1M。
-   */
-  private contextWindowFor(model: string, maxMode: boolean): number | undefined {
-    const meta = this.remoteMeta.get(model)
-    const declared = maxMode ? meta?.maxContextWindow : meta?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow
-    return declared === undefined ? undefined : Math.min(declared, maxMode ? TRAE_MAX_CONTEXT_TOKENS : TRAE_DEV_CONTEXT_TOKENS)
-  }
-
-  /**
-   * 该模型本次是否启用 Max 路由。
-   *
-   * 三个条件缺一不可（对齐 `Trae2api-cn/trae_remote_client.py:249-277`）：
-   * 1. 产品级开关显式开启（偏好文件或 `DSH_TRAE_MAX_MODE`）；
-   * 2. 远端 `display_config.max_mode === true` —— **绝不**给未标记的模型硬套
-   *    Max 参数，上游会拒绝（`_max_mode_requested` 的注释明写
-   *    "Never fabricate max limits for a model the account config does not mark"）；
-   * 3. 若配置了白名单，模型须在其中。
-   */
-  private maxModeFor(model: string): boolean {
-    if (this.remoteMeta.get(model)?.maxMode !== true || this.product.maxMode !== true) return false
+  /** 每次选择只读一次偏好。缺少有效 Max 数值或无法扩大窗口时，完整沿用 Dev 路由。 */
+  private routeFor(model: string, enabled = this.product.maxMode) {
+    const dev = this.remoteMeta.get(model)
+    const declared = dev?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow
+    const contextWindow = declared === undefined ? undefined : Math.min(declared, TRAE_DEV_CONTEXT_TOKENS)
     const whitelist = this.product.maxModeModels
-    if (whitelist !== undefined && whitelist.length > 0 && !whitelist.includes('*')) {
-      return whitelist.includes(model)
+    if (enabled === true && (!whitelist?.length || whitelist.includes('*') || whitelist.includes(model))) {
+      const candidate = dev?.maxModeRoute ?? dev
+      const size = traeMaxWindow(candidate)
+      if (size !== undefined && size > (contextWindow ?? TRAE_DEV_CONTEXT_TOKENS)) {
+        return { meta: candidate, maxMode: true, contextWindow: size }
+      }
     }
-    return true
+    return { meta: dev, maxMode: false, contextWindow }
   }
 
   /**
@@ -864,8 +852,8 @@ export class TraeAdapter extends LlmAdapter {
    * `defaultEffort` 必须落在 `efforts` 内（DSH 会拿它直接发请求），远端数据
    * 不一致时退化为不声明默认值。
    */
-  private reasoningFor(model: string): LlmResolvedModelInfo['reasoning'] {
-    const config = this.remoteMeta.get(model)?.reasoningConfig
+  private reasoningFor(meta: TraeRemoteModel | undefined): LlmResolvedModelInfo['reasoning'] {
+    const config = meta?.reasoningConfig
     if (config === undefined) return undefined
     if (config.supportThinking === false) return undefined
     if (config.options.length === 0) return undefined
@@ -893,8 +881,8 @@ export class TraeAdapter extends LlmAdapter {
    * ⚠️ 实测远端主流模型声明的是 **32000**，而兜底表旧值写的 128000 会让
    * DSH 索要一个上游不接受的值。远端可用时一律以远端为准。
    */
-  private maxOutputTokensFor(model: string, maxMode: boolean, contextWindow: number | undefined): number | undefined {
-    const meta = this.remoteMeta.get(model)
+  private maxOutputTokensFor(model: string, route: ReturnType<TraeAdapter['routeFor']>): number | undefined {
+    const { meta, maxMode, contextWindow } = route
     // Max 模式下 `model_detail_list` 的 `__max` 那条声明的输出上限才是准的
     // （实测 `custom_model_1M__max` 384000 vs `__dev` 64000）。
     const declared = maxMode && meta?.maxModeOutputTokens !== undefined
@@ -975,33 +963,33 @@ export class TraeAdapter extends LlmAdapter {
     const listed = disabledFiltered.filter((model) => !isTraePlanRestricted(
       { ...this.fallbackIndex.get(model.id), ...this.remoteMeta.get(model.id) },
     ))
+    const maxEnabled = this.product.maxMode === true
     return listed.map((model) => ({
       provider: this.product.id,
       id: model.id,
       name: model.name,
       // ⚠️ 逐模型判定（远端 `display_config.multimodal`）—— 早期这里硬编码
       // `['text']`，导致 DSH 在附件准入阶段就拒掉图片（Issue #IKHDKC）。
-      inputModalities: this.inputModalitiesFor(model.id),
+      inputModalities: this.inputModalitiesFor(this.routeFor(model.id, maxEnabled).meta),
     }))
   }
 
   async resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
     await this.ensureRemoteModels()
+    const route = this.routeFor(model)
     const remoteName = this.remoteMeta.get(model)?.name
     const resolved: LlmResolvedModelInfo = {
       provider,
       id: model,
       name: remoteName ?? this.fallbackIndex.get(model)?.name ?? model,
       // ⚠️ 与 listModels 同源：必须逐模型判定，否则准入闸门仍会拦下图。
-      inputModalities: this.inputModalitiesFor(model),
+      inputModalities: this.inputModalitiesFor(route.meta),
     }
-    const maxMode = this.maxModeFor(model)
-    const contextWindow = this.contextWindowFor(model, maxMode)
-    if (contextWindow !== undefined) resolved.context = { contextWindow }
-    const maxTokens = this.maxOutputTokensFor(model, maxMode, contextWindow)
+    if (route.contextWindow !== undefined) resolved.context = { contextWindow: route.contextWindow }
+    const maxTokens = this.maxOutputTokensFor(model, route)
     if (maxTokens !== undefined) resolved.defaultMaxTokens = maxTokens
     // 推理强度档位：远端 `reasoning_effort_config` 权威（见 reasoningFor）。
-    const reasoning = this.reasoningFor(model)
+    const reasoning = this.reasoningFor(route.meta)
     if (reasoning !== undefined) resolved.reasoning = reasoning
     return resolved
   }
@@ -1098,6 +1086,7 @@ export class TraeAdapter extends LlmAdapter {
     // `multimodal === true` 的模型读字节并转成 data URL 随请求发出。
     //
     // 宁可显式报错（DSH 会据此把图片投影成文本占位符），也不要静默吞掉。
+    const route = this.routeFor(options.model)
     const imageRefs = new Map<string, unknown>()
     for (const message of options.messages) {
       if (Array.isArray(message.content)) collectImages(message.content, imageRefs)
@@ -1107,7 +1096,7 @@ export class TraeAdapter extends LlmAdapter {
     // undefined —— 那会让「图片存在但字节读取失败」的占位符也被跳过。
     let imageUrls: Map<string, string> | undefined
     if (imageRefs.size > 0) {
-      if (!this.inputModalitiesFor(options.model).includes('image')) {
+      if (!this.inputModalitiesFor(route.meta).includes('image')) {
         throw new LlmError(
           `trae: model "${options.model}" does not accept image input.`,
           'UNSUPPORTED_CONTENT',
@@ -1167,21 +1156,19 @@ export class TraeAdapter extends LlmAdapter {
     // 输出额度收敛到保守上限（默认 32000，见 clampTraeMaxTokens）。
     // 不收敛时客户端索要 131072 会把上游打成 4xx。
     // 同一请求只取一次偏好，窗口和 strategy 使用同一份判定。
-    const maxMode = this.maxModeFor(options.model)
-    const contextWindow = this.contextWindowFor(options.model, maxMode) ?? TRAE_DEV_CONTEXT_TOKENS
-    const modelMaxTokens = this.maxOutputTokensFor(options.model, maxMode, contextWindow) ?? 32_000
+    const { maxMode, contextWindow = TRAE_DEV_CONTEXT_TOKENS } = route
+    const modelMaxTokens = this.maxOutputTokensFor(options.model, route) ?? 32_000
     const maxTokens = clampTraeMaxTokens(options.maxTokens ?? modelMaxTokens, modelMaxTokens)
     if (maxTokens !== undefined) openaiBody.max_tokens = maxTokens
     openaiBody.context_window_size = contextWindow
     openaiBody.prompt_max_tokens = Math.max(0, contextWindow - (maxTokens ?? 32_000))
     if (options.stop !== undefined && options.stop.length > 0) openaiBody.stop = options.stop
 
-    // 推理强度：DSH 注入的 `reasoningEffort` 原样透传给上游的 `reasoning_effort`。
-    //
-    // 取值来自 `resolveModel` 声明的 `reasoning.efforts`（即远端
-    // `reasoning_effort_config.options` 的字符串），故这里不做白名单校验 ——
-    // 校验只会把「远端新增档位」变成静默丢弃。
-    if (options.reasoningEffort !== undefined) {
+    // 跨通道切换后，宿主可能仍持有上一次 Dev 选择的档位。不能把它发给不支持的通道。
+    const switched = maxMode && route.meta !== this.remoteMeta.get(options.model)
+    if (options.reasoningEffort !== undefined && (
+      !switched || this.reasoningFor(route.meta)?.efforts.some(effort => effort.id === options.reasoningEffort)
+    )) {
       openaiBody.reasoning_effort = options.reasoningEffort
     }
 
@@ -1202,7 +1189,7 @@ export class TraeAdapter extends LlmAdapter {
     // 一次性完成 OpenAI → SOLO 转换（含 messages 规范化、tools 序列化、
     // tool_choice 归一化、config_name 注入），并**按模型路由通道** ——
     // 同一模型只在列出它的通道里可调用（发错通道会得到流内 4001）。
-    const bodyObj = transformToSOLOBody(openaiBody, undefined, this.channelFor(options.model))
+    const bodyObj = transformToSOLOBody(openaiBody, undefined, this.channelFor(route.meta))
 
     if (billing) bodyObj.session_id = billing.sessionId
     // 401、限流等可能换号，必须从成功返回流的那个账号构造账单请求。
@@ -2049,8 +2036,8 @@ export class TraeAdapter extends LlmAdapter {
  *
  *    ⇒ 「约 500K 字符即静默断流」被**证伪到 2 倍**（100 万字符仍完整送达）；
  *    ⚠️ 并**更正一处旧误标**：早先那次 900,303 字符的记录被写成「Max 档」，
- *    但探针构造适配器时没有注入远端元数据，而 `maxModeFor()` 要求远端
- *    `display_config.max_mode === true`（见本文件 `maxModeFor`）—— 它其实是**常规档**。
+ *    但探针构造适配器时没有注入远端元数据，而 `routeFor()` 要求远端
+ *    `display_config.max_mode === true`（见本文件 `routeFor`）—— 它其实是**常规档**。
  *
  * ## 它造成的是**净损害**（这是删除的决定性理由）
  *
