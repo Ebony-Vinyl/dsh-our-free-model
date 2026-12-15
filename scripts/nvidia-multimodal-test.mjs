@@ -384,7 +384,7 @@ test('ASR distinguishes a malformed success from a confirmed upstream format err
 })
 
 test('error bodies never escape, Retry-After is validated, and redirect or network failure never replays', async t => {
-  const dates = ['Fri, 11 Dec 2026 12:00:00 GMT', 'Friday, 11-Dec-26 12:00:00 GMT', 'Fri Dec 11 12:00:00 2026']
+  const dates = ['Fri, 11 Dec 2026 12:00:00 GMT', 'Friday, 11-Dec-26 12:00:00 GMT', 'Fri Dec 11 12:00:00 2026', 'Fri Dec  4 08:00:00 2026']
   const cases = [
     { status: 401, code: 'upstream_invalid_api_key' },
     { status: 401, code: 'upstream_invalid_api_key', mime: 'application/json' },

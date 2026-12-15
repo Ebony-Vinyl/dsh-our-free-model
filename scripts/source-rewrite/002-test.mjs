@@ -768,8 +768,18 @@ await check('retry-after honours 0 and never sends a bare number to Date.parse',
   assert.equal(parseRetryAfterMs('-5'), undefined, 'a negative value must be invalid, not a year')
   assert.equal(parseRetryAfterMs(''), undefined)
   assert.equal(parseRetryAfterMs(null), undefined)
+  for (const invalid of ['1.25', '2e1', '0x10', '12/12/2026', 'Tue, 30 Feb 2026 12:00:00 GMT']) {
+    assert.equal(parseRetryAfterMs(invalid), undefined, `${invalid} is not a valid Retry-After`)
+  }
   const at = Date.UTC(2026, 10, 22, 0, 0, 0)
   assert.equal(parseRetryAfterMs(new Date(at + 5_000).toUTCString(), at), 5_000)
+  // All three RFC 9110 HTTP-date forms are GMT, including asctime with a
+  // single-digit space-padded day (Dec 4 2026 was a Friday).
+  const december = Date.UTC(2026, 11, 4, 8, 0, 0)
+  assert.equal(parseRetryAfterMs('Fri, 04 Dec 2026 08:00:00 GMT', december), 0)
+  assert.equal(parseRetryAfterMs('Friday, 04-Dec-26 08:00:00 GMT', december), 0)
+  assert.equal(parseRetryAfterMs('Fri Dec  4 08:00:00 2026', december), 0)
+  assert.equal(parseRetryAfterMs('Fri, 04 Dec 2026 08:00:05 GMT', december), 5_000)
   assert.equal(retryAfterMsFromHeaders({ get: () => '7' }), 7_000)
 })
 

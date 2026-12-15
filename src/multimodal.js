@@ -218,23 +218,11 @@ async function readResponseJson(response, maxBytes = MAX_JSON_BYTES) {
   }
 }
 
-// The retry policy consumes a duration; this boundary forwards the header
-// itself. Round-trip the three HTTP-date forms to reject invalid calendar days
-// and other strings Date.parse would silently coerce.
-const fullWeekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+// The retry policy consumes a duration; this boundary forwards the validated
+// header value itself, so the shared parser owns both numeric and HTTP-date forms.
 function safeRetryAfter(headers) {
   const value = headers.get('retry-after')
-  if (value === null) return undefined
-  if (/^[0-9]+$/.test(value)) return Number.isFinite(parseRetryAfterMs(value)) ? value : undefined
-
-  // asctime omits its zone on the wire, but HTTP dates always use GMT.
-  const date = new Date(value.endsWith(' GMT') ? value : value + ' GMT')
-  if (Number.isNaN(date.getTime())) return undefined
-  const canonical = date.toUTCString()
-  const [weekday, day, month, year, time] = canonical.split(/[ ,]+/)
-  const rfc850 = fullWeekdays[date.getUTCDay()] + ', ' + day + '-' + month + '-' + year.slice(-2) + ' ' + time + ' GMT'
-  const asctime = weekday + ' ' + month + ' ' + String(Number(day)).padStart(2) + ' ' + time + ' ' + year
-  return /^[0-9]{4}$/.test(year) && [canonical, rfc850, asctime].includes(value) ? value : undefined
+  return value !== null && parseRetryAfterMs(value) !== undefined ? value : undefined
 }
 
 async function requireUpstreamSuccess(response, capability, probing) {
