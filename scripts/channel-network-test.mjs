@@ -144,7 +144,7 @@ try {
   if (packAt < 0) products.push(await import('../packages/standalone/channels/business.mjs'))
   for (const [productIndex, product] of products.entries()) await check(`${productIndex === 0 ? '插件' : '独立端'}实际渠道包：OAuth 落定、续期、项目探测与推理共用代理`, async () => {
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-network-'))
-    const keys = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy', 'ALL_PROXY', 'all_proxy', 'DSH_HOME', 'DSH_CHANNEL_PACK_STATE_DIR', 'DSH_OPENAI_GATEWAY_ENABLED', 'QODER_RUNTIME_INFO', 'QODER_MACHINE_TOKEN_PATH']
+    const keys = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy', 'ALL_PROXY', 'all_proxy', 'DSH_HOME', 'DSH_CHANNEL_PACK_STATE_DIR', 'DSH_OPENAI_GATEWAY_ENABLED', 'QODER_RUNTIME_INFO', 'QODER_UMID_CACHE_PATH', 'QODER_MACHINE_TOKEN_PATH']
     const savedEnv = Object.fromEntries(keys.map(key => [key, process.env[key]]))
     for (const key of keys) delete process.env[key]
     process.env.HTTPS_PROXY = 'http://fixture-proxy.invalid:7890'
@@ -152,6 +152,7 @@ try {
     process.env.DSH_CHANNEL_PACK_STATE_DIR = scratch
     process.env.DSH_OPENAI_GATEWAY_ENABLED = '0'
     process.env.QODER_RUNTIME_INFO = path.join(scratch, 'missing-runtime.exe')
+    process.env.QODER_UMID_CACHE_PATH = path.join(scratch, 'missing-umid.json')
     process.env.QODER_MACHINE_TOKEN_PATH = path.join(scratch, 'missing-token.json')
     const creds = new Map(), routes = [], dispose = [], seen = [], warnings = [], adapters = new Map()
     let transportCode

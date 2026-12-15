@@ -59,7 +59,10 @@ const raccoonOAuth = await import('../vendor/channel-pack/src/raccoon-oauth.ts')
 const loomyWechat = await import('../vendor/channel-pack/src/loomy-wechat.ts')
 const minimaxOAuth = await import('../vendor/channel-pack/src/minimax-oauth.ts')
 
-process.env.QODER_RUNTIME_INFO = path.join(path.dirname(fileURLToPath(import.meta.url)), 'missing-qoder-runtime-info.exe')
+const fixtureRoot = path.dirname(fileURLToPath(import.meta.url))
+process.env.QODER_RUNTIME_INFO = path.join(fixtureRoot, 'missing-qoder-runtime-info.exe')
+process.env.QODER_UMID_CACHE_PATH = path.join(fixtureRoot, 'missing-umid.json')
+process.env.QODER_MACHINE_TOKEN_PATH = path.join(fixtureRoot, 'missing-machine-token.json')
 
 let failures = 0
 async function check(name, fn) {

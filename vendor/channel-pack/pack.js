@@ -9378,7 +9378,7 @@ var require_client_h1 = __commonJS({
       kClosed,
       kUseMilo
     } = require_symbols();
-    var constants = require_constants3();
+    var constants2 = require_constants3();
     var { H1Parser, getMiloEnabled } = typeof esbuildDetection === "undefined" ? require_parser_h1() : {};
     var EMPTY_BUF = Buffer.alloc(0);
     var FastBuffer = Buffer[Symbol.species];
@@ -9519,7 +9519,7 @@ var require_client_h1 = __commonJS({
        */
       constructor(client, socket, { exports: exports2 }) {
         this.llhttp = exports2;
-        this.ptr = this.llhttp.llhttp_alloc(constants.TYPE.RESPONSE);
+        this.ptr = this.llhttp.llhttp_alloc(constants2.TYPE.RESPONSE);
         this.client = client;
         this.socket = socket;
         this.timeout = null;
@@ -9619,11 +9619,11 @@ var require_client_h1 = __commonJS({
             currentParser = null;
             currentBufferRef = null;
           }
-          if (ret !== constants.ERROR.OK) {
+          if (ret !== constants2.ERROR.OK) {
             const data = chunk.subarray(llhttp.llhttp_get_error_pos(this.ptr) - currentBufferPtr);
-            if (ret === constants.ERROR.PAUSED_UPGRADE) {
+            if (ret === constants2.ERROR.PAUSED_UPGRADE) {
               this.onUpgrade(data);
-            } else if (ret === constants.ERROR.PAUSED) {
+            } else if (ret === constants2.ERROR.PAUSED) {
               this.paused = true;
               socket.unshift(data);
             } else {
@@ -9658,10 +9658,10 @@ var require_client_h1 = __commonJS({
         } finally {
           currentParser = null;
         }
-        if (ret === constants.ERROR.OK) {
+        if (ret === constants2.ERROR.OK) {
           return null;
         }
-        if (ret === constants.ERROR.PAUSED || ret === constants.ERROR.PAUSED_UPGRADE) {
+        if (ret === constants2.ERROR.PAUSED || ret === constants2.ERROR.PAUSED_UPGRADE) {
           this.paused = true;
           return null;
         }
@@ -9678,7 +9678,7 @@ var require_client_h1 = __commonJS({
           const len = new Uint8Array(llhttp.memory.buffer, ptr).indexOf(0);
           message = "Response does not match the HTTP/1.1 protocol (" + Buffer.from(llhttp.memory.buffer, ptr, len).toString() + ")";
         }
-        return new HTTPParserError(message, constants.ERROR[ret], data);
+        return new HTTPParserError(message, constants2.ERROR[ret], data);
       }
       destroy() {
         assert(currentParser === null);
@@ -9900,7 +9900,7 @@ var require_client_h1 = __commonJS({
           socket[kBlocking] = false;
           client[kResume]();
         }
-        return pause ? constants.ERROR.PAUSED : 0;
+        return pause ? constants2.ERROR.PAUSED : 0;
       }
       /**
        * @param {Buffer} buf
@@ -9926,7 +9926,7 @@ var require_client_h1 = __commonJS({
         }
         this.bytesRead += buf.length;
         if (request.onResponseData(buf) === false) {
-          return constants.ERROR.PAUSED;
+          return constants2.ERROR.PAUSED;
         }
         return 0;
       }
@@ -9967,13 +9967,13 @@ var require_client_h1 = __commonJS({
         if (socket[kWriting]) {
           assert(client[kRunning] === 0);
           util.destroy(socket, new InformationalError("reset"));
-          return constants.ERROR.PAUSED;
+          return constants2.ERROR.PAUSED;
         } else if (!shouldKeepAlive) {
           util.destroy(socket, new InformationalError("reset"));
-          return constants.ERROR.PAUSED;
+          return constants2.ERROR.PAUSED;
         } else if (socket[kReset] && client[kRunning] === 0) {
           util.destroy(socket, new InformationalError("reset"));
-          return constants.ERROR.PAUSED;
+          return constants2.ERROR.PAUSED;
         } else if (client[kPipelining] == null || client[kPipelining] === 1) {
           setImmediate(client[kResume]);
         } else {
@@ -18191,7 +18191,7 @@ var require_snapshot_recorder = __commonJS({
   "node_modules/undici/lib/mock/snapshot-recorder.js"(exports, module) {
     "use strict";
     var { writeFile: writeFile2, readFile: readFile2, mkdir: mkdir2 } = __require("node:fs/promises");
-    var { dirname: dirname4, resolve: resolve2 } = __require("node:path");
+    var { dirname: dirname5, resolve: resolve2 } = __require("node:path");
     var { setTimeout: setTimeout2, clearTimeout: clearTimeout2 } = __require("node:timers");
     var { InvalidArgumentError, UndiciError } = require_errors();
     var { setHeader } = require_util();
@@ -18438,7 +18438,7 @@ var require_snapshot_recorder = __commonJS({
           throw new InvalidArgumentError("Snapshot path is required");
         }
         const resolvedPath = resolve2(path2);
-        await mkdir2(dirname4(resolvedPath), { recursive: true });
+        await mkdir2(dirname5(resolvedPath), { recursive: true });
         const data = Array.from(this.#snapshots.entries()).map(([hash, snapshot]) => ({
           hash,
           snapshot
@@ -22378,7 +22378,7 @@ var require_cache2 = __commonJS({
 var require_decompress = __commonJS({
   "node_modules/undici/lib/interceptor/decompress.js"(exports, module) {
     "use strict";
-    var { createInflate, createGunzip, createBrotliDecompress, createZstdDecompress, constants } = __require("node:zlib");
+    var { createInflate, createGunzip, createBrotliDecompress, createZstdDecompress, constants: constants2 } = __require("node:zlib");
     var { pipeline, Transform: TransformStream2 } = __require("node:stream");
     var { InvalidArgumentError, ResponseExceededMaxSizeError } = require_errors();
     var DecoratorHandler = require_decorator_handler();
@@ -22444,7 +22444,7 @@ var require_decompress = __commonJS({
       br: createBrotliDecompress,
       deflate: createInflate,
       // https://www.rfc-editor.org/rfc/rfc9659.html#section-3
-      zstd: createZstdDecompress.bind(null, { params: { [constants.ZSTD_d_windowLogMax]: 23 } })
+      zstd: createZstdDecompress.bind(null, { params: { [constants2.ZSTD_d_windowLogMax]: 23 } })
     };
     var defaultSkipStatusCodes = (
       /** @type {const} */
@@ -39000,11 +39000,6 @@ function applyTraeRefresh(previous, exchange, nowMs = Date.now()) {
 function isTraeModelCallable(model) {
   return model.isCustomModel !== true && model.isEnabled !== false;
 }
-function isTraeModelUsable(model, options = {}) {
-  if (!isTraeModelCallable(model)) return false;
-  if (options.hideInternal === true && model.isHidden === true) return false;
-  return true;
-}
 function readContextWindowField(entry) {
   const raw = entry.context_window_tokens ?? entry.ContextWindowTokens;
   if (typeof raw !== "object" || raw === null) return void 0;
@@ -39137,11 +39132,6 @@ function parseJsonObject(raw) {
     return void 0;
   }
 }
-function traeMaxWindow(model) {
-  if (model?.maxMode !== true || !isTraeModelUsable(model, { hideInternal: true }) || isTraePlanRestricted(model)) return void 0;
-  const size = model.maxContextWindow;
-  return size !== void 0 && Number.isSafeInteger(size) && size > 0 ? Math.min(size, TRAE_MAX_CONTEXT_TOKENS) : void 0;
-}
 function parseTraeConfigEntry(entry, channel) {
   const id = readStringField2(entry, "config_name") || readStringField2(entry, "ConfigName");
   if (id.length === 0) return void 0;
@@ -39195,13 +39185,11 @@ function parseTraeBatchModelList(body, channelPriority = TRAE_CHANNELS) {
   const rankOf = (channel) => channelPriority.indexOf(channel);
   const byId = /* @__PURE__ */ new Map();
   const chosenRank = /* @__PURE__ */ new Map();
-  const maxById = /* @__PURE__ */ new Map();
   for (const group of groups) {
     if (typeof group !== "object" || group === null) continue;
     const g = group;
     const channel = readStringField2(g, "function") || readStringField2(g, "Function");
-    const rank = rankOf(channel);
-    if (channel.length === 0 || rank < 0) continue;
+    if (channel.length === 0 || rankOf(channel) < 0) continue;
     const list = g.config_info_list ?? g.ConfigInfoList;
     if (!Array.isArray(list)) continue;
     for (const item of list) {
@@ -39211,33 +39199,23 @@ function parseTraeBatchModelList(body, channelPriority = TRAE_CHANNELS) {
       if (model.usage !== void 0 && model.usage !== "chat_completion") continue;
       if (model.isEnabled === false) continue;
       if (model.isHidden === true) continue;
-      const size = traeMaxWindow(model);
-      if (size !== void 0 && size > TRAE_DEV_CONTEXT_TOKENS) {
-        const best = maxById.get(model.id);
-        if (!best || size > best.size || size === best.size && rank < best.rank) {
-          maxById.set(model.id, { model, size, rank });
-        }
-      }
       const incumbent = byId.get(model.id);
       if (incumbent === void 0) {
         byId.set(model.id, model);
-        chosenRank.set(model.id, rank);
+        chosenRank.set(model.id, rankOf(channel));
         continue;
       }
       const incumbentHasEffort = declaresReasoningOptions(incumbent);
       const candidateHasEffort = declaresReasoningOptions(model);
       if (incumbentHasEffort && !candidateHasEffort) continue;
       if (incumbentHasEffort && candidateHasEffort) {
-        if (rank >= (chosenRank.get(model.id) ?? 0)) continue;
+        if (rankOf(channel) >= (chosenRank.get(model.id) ?? 0)) continue;
       }
       byId.set(model.id, model);
-      chosenRank.set(model.id, rank);
+      chosenRank.set(model.id, rankOf(channel));
     }
   }
-  return Array.from(byId.values(), (model) => {
-    const route = maxById.get(model.id)?.model;
-    return route && route !== model ? { ...model, maxModeRoute: route } : model;
-  });
+  return [...byId.values()];
 }
 function declaresReasoningOptions(model) {
   const config = model.reasoningConfig;
@@ -40213,8 +40191,8 @@ var TraeAdapter = class extends LlmAdapter3 {
    * `_model`，即刻意忽略模型），理由是「SOLO 通道未见图片能力」—— 实测证伪：
    * 远端一直在目录里声明该能力，且直发图片后模型真的看得见。
    */
-  inputModalitiesFor(meta) {
-    return meta?.multimodal === true ? ["text", "image"] : ["text"];
+  inputModalitiesFor(model) {
+    return this.remoteMeta.get(model)?.multimodal === true ? ["text", "image"] : ["text"];
   }
   /**
    * 该模型所属的聊天通道（`function`）。
@@ -40233,24 +40211,35 @@ var TraeAdapter = class extends LlmAdapter3 {
    * 白名单 + 模型来自兜底表」的组合出现两条判据不一致；故准入只在解析器一处
    * 执行（单一真相源）。
    */
-  channelFor(meta) {
-    const channel = meta?.function;
+  channelFor(model) {
+    const channel = this.remoteMeta.get(model)?.function;
     return channel !== void 0 && channel.length > 0 ? channel : this.product.function;
   }
-  /** 每次选择只读一次偏好。缺少有效 Max 数值或无法扩大窗口时，完整沿用 Dev 路由。 */
-  routeFor(model, enabled = this.product.maxMode) {
-    const dev = this.remoteMeta.get(model);
-    const declared = dev?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow;
-    const contextWindow = declared === void 0 ? void 0 : Math.min(declared, TRAE_DEV_CONTEXT_TOKENS);
+  /**
+   * 采用远端声明，Dev 保留 200K 上限，Max 上限为 1M。
+   */
+  contextWindowFor(model, maxMode) {
+    const meta = this.remoteMeta.get(model);
+    const declared = maxMode ? meta?.maxContextWindow : meta?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow;
+    return declared === void 0 ? void 0 : Math.min(declared, maxMode ? TRAE_MAX_CONTEXT_TOKENS : TRAE_DEV_CONTEXT_TOKENS);
+  }
+  /**
+   * 该模型本次是否启用 Max 路由。
+   *
+   * 三个条件缺一不可（对齐 `Trae2api-cn/trae_remote_client.py:249-277`）：
+   * 1. 产品级开关显式开启（偏好文件或 `DSH_TRAE_MAX_MODE`）；
+   * 2. 远端 `display_config.max_mode === true` —— **绝不**给未标记的模型硬套
+   *    Max 参数，上游会拒绝（`_max_mode_requested` 的注释明写
+   *    "Never fabricate max limits for a model the account config does not mark"）；
+   * 3. 若配置了白名单，模型须在其中。
+   */
+  maxModeFor(model) {
+    if (this.remoteMeta.get(model)?.maxMode !== true || this.product.maxMode !== true) return false;
     const whitelist = this.product.maxModeModels;
-    if (enabled === true && (!whitelist?.length || whitelist.includes("*") || whitelist.includes(model))) {
-      const candidate = dev?.maxModeRoute ?? dev;
-      const size = traeMaxWindow(candidate);
-      if (size !== void 0 && size > (contextWindow ?? TRAE_DEV_CONTEXT_TOKENS)) {
-        return { meta: candidate, maxMode: true, contextWindow: size };
-      }
+    if (whitelist !== void 0 && whitelist.length > 0 && !whitelist.includes("*")) {
+      return whitelist.includes(model);
     }
-    return { meta: dev, maxMode: false, contextWindow };
+    return true;
   }
   /**
    * 模型可选的推理强度档位（`reasoning_effort_config`）。
@@ -40266,8 +40255,8 @@ var TraeAdapter = class extends LlmAdapter3 {
    * `defaultEffort` 必须落在 `efforts` 内（DSH 会拿它直接发请求），远端数据
    * 不一致时退化为不声明默认值。
    */
-  reasoningFor(meta) {
-    const config = meta?.reasoningConfig;
+  reasoningFor(model) {
+    const config = this.remoteMeta.get(model)?.reasoningConfig;
     if (config === void 0) return void 0;
     if (config.supportThinking === false) return void 0;
     if (config.options.length === 0) return void 0;
@@ -40288,8 +40277,8 @@ var TraeAdapter = class extends LlmAdapter3 {
    * ⚠️ 实测远端主流模型声明的是 **32000**，而兜底表旧值写的 128000 会让
    * DSH 索要一个上游不接受的值。远端可用时一律以远端为准。
    */
-  maxOutputTokensFor(model, route) {
-    const { meta, maxMode, contextWindow } = route;
+  maxOutputTokensFor(model, maxMode, contextWindow) {
+    const meta = this.remoteMeta.get(model);
     const declared = maxMode && meta?.maxModeOutputTokens !== void 0 ? meta.maxModeOutputTokens : meta !== void 0 ? meta.maxOutputTokens : this.fallbackIndex.get(model)?.contextWindow === void 0 ? void 0 : this.product.fallbackMaxOutputTokens;
     if (declared === void 0) return void 0;
     return Math.min(clampTraeMaxTokens(declared) ?? 32e3, contextWindow ?? TRAE_DEV_CONTEXT_TOKENS);
@@ -40332,31 +40321,31 @@ var TraeAdapter = class extends LlmAdapter3 {
     const listed = disabledFiltered.filter((model) => !isTraePlanRestricted(
       { ...this.fallbackIndex.get(model.id), ...this.remoteMeta.get(model.id) }
     ));
-    const maxEnabled = this.product.maxMode === true;
     return listed.map((model) => ({
       provider: this.product.id,
       id: model.id,
       name: model.name,
       // ⚠️ 逐模型判定（远端 `display_config.multimodal`）—— 早期这里硬编码
       // `['text']`，导致 DSH 在附件准入阶段就拒掉图片（Issue #IKHDKC）。
-      inputModalities: this.inputModalitiesFor(this.routeFor(model.id, maxEnabled).meta)
+      inputModalities: this.inputModalitiesFor(model.id)
     }));
   }
   async resolveModel(provider, model, _signal) {
     await this.ensureRemoteModels();
-    const route = this.routeFor(model);
     const remoteName = this.remoteMeta.get(model)?.name;
     const resolved = {
       provider,
       id: model,
       name: remoteName ?? this.fallbackIndex.get(model)?.name ?? model,
       // ⚠️ 与 listModels 同源：必须逐模型判定，否则准入闸门仍会拦下图。
-      inputModalities: this.inputModalitiesFor(route.meta)
+      inputModalities: this.inputModalitiesFor(model)
     };
-    if (route.contextWindow !== void 0) resolved.context = { contextWindow: route.contextWindow };
-    const maxTokens = this.maxOutputTokensFor(model, route);
+    const maxMode = this.maxModeFor(model);
+    const contextWindow = this.contextWindowFor(model, maxMode);
+    if (contextWindow !== void 0) resolved.context = { contextWindow };
+    const maxTokens = this.maxOutputTokensFor(model, maxMode, contextWindow);
     if (maxTokens !== void 0) resolved.defaultMaxTokens = maxTokens;
-    const reasoning = this.reasoningFor(route.meta);
+    const reasoning = this.reasoningFor(model);
     if (reasoning !== void 0) resolved.reasoning = reasoning;
     return resolved;
   }
@@ -40410,14 +40399,13 @@ var TraeAdapter = class extends LlmAdapter3 {
       } catch {
       }
     }
-    const route = this.routeFor(options.model);
     const imageRefs = /* @__PURE__ */ new Map();
     for (const message of options.messages) {
       if (Array.isArray(message.content)) collectImages3(message.content, imageRefs);
     }
     let imageUrls;
     if (imageRefs.size > 0) {
-      if (!this.inputModalitiesFor(route.meta).includes("image")) {
+      if (!this.inputModalitiesFor(options.model).includes("image")) {
         throw new LlmError8(
           `trae: model "${options.model}" does not accept image input.`,
           "UNSUPPORTED_CONTENT"
@@ -40459,15 +40447,15 @@ var TraeAdapter = class extends LlmAdapter3 {
       }));
     }
     if (options.temperature !== void 0) openaiBody.temperature = options.temperature;
-    const { maxMode, contextWindow = TRAE_DEV_CONTEXT_TOKENS } = route;
-    const modelMaxTokens = this.maxOutputTokensFor(options.model, route) ?? 32e3;
+    const maxMode = this.maxModeFor(options.model);
+    const contextWindow = this.contextWindowFor(options.model, maxMode) ?? TRAE_DEV_CONTEXT_TOKENS;
+    const modelMaxTokens = this.maxOutputTokensFor(options.model, maxMode, contextWindow) ?? 32e3;
     const maxTokens = clampTraeMaxTokens(options.maxTokens ?? modelMaxTokens, modelMaxTokens);
     if (maxTokens !== void 0) openaiBody.max_tokens = maxTokens;
     openaiBody.context_window_size = contextWindow;
     openaiBody.prompt_max_tokens = Math.max(0, contextWindow - (maxTokens ?? 32e3));
     if (options.stop !== void 0 && options.stop.length > 0) openaiBody.stop = options.stop;
-    const switched = maxMode && route.meta !== this.remoteMeta.get(options.model);
-    if (options.reasoningEffort !== void 0 && (!switched || this.reasoningFor(route.meta)?.efforts.some((effort) => effort.id === options.reasoningEffort))) {
+    if (options.reasoningEffort !== void 0) {
       openaiBody.reasoning_effort = options.reasoningEffort;
     }
     if (maxMode) Object.assign(openaiBody, traeMaxModeFields(contextWindow, maxTokens));
@@ -40477,7 +40465,7 @@ var TraeAdapter = class extends LlmAdapter3 {
         ...wireMessages
       ];
     }
-    const bodyObj = transformToSOLOBody(openaiBody, void 0, this.channelFor(route.meta));
+    const bodyObj = transformToSOLOBody(openaiBody, void 0, this.channelFor(options.model));
     if (billing) bodyObj.session_id = billing.sessionId;
     const billingContextFor = (active) => {
       if (!billing || !active.uid || !active.access_token) return void 0;
@@ -55716,11 +55704,52 @@ function writeTraeMaxContext(ctx, on) {
 
 // vendor/channel-pack/src/qoder-machine.ts
 import { execFileSync, spawn as spawn3 } from "node:child_process";
-import { existsSync as existsSync5, readFileSync as readFileSync6, readdirSync } from "node:fs";
+import { accessSync, constants, existsSync as existsSync5, lstatSync, readFileSync as readFileSync6, readdirSync } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { join as join6 } from "node:path";
+import { dirname as dirname3, isAbsolute as isAbsolute2, join as join6 } from "node:path";
 var RUNTIME_INFO_TIMEOUT_MS = 2e4;
 var cached;
+function umidCachePaths() {
+  const override = process.env.QODER_UMID_CACHE_PATH;
+  if (override !== void 0 && override.length > 0) return [override];
+  const paths = [];
+  const home = homedir3();
+  for (const dir of QODER_DATA_DIR_NAMES) paths.push(join6(home, dir, "umid-cache.json"));
+  const appData = process.platform === "win32" ? process.env.APPDATA : process.platform === "darwin" ? join6(home, "Library", "Application Support") : join6(home, ".config");
+  if (appData && isAbsolute2(appData)) {
+    const names = process.platform === "win32" ? ["Qoder", "Qoder CN", ...QODER_DATA_DIR_NAMES] : ["Qoder", "Qoder CN"];
+    for (const dir of names) paths.push(join6(appData, dir, "umid-cache.json"));
+  }
+  return paths;
+}
+function parseUmidCacheFile(path2) {
+  let raw;
+  try {
+    if (!lstatSync(dirname3(path2)).isDirectory() || !lstatSync(path2).isFile()) return void 0;
+    raw = readFileSync6(path2, "utf8");
+  } catch {
+    return void 0;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return void 0;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return void 0;
+  const cache4 = parsed;
+  if (cache4.version !== 1) return void 0;
+  if (cache4.platform !== void 0 && cache4.platform !== process.platform) return void 0;
+  if (cache4.arch !== void 0 && cache4.arch !== process.arch) return void 0;
+  const info = cache4.info;
+  if (typeof info !== "object" || info === null || Array.isArray(info)) return void 0;
+  const record = info;
+  const token = record.machineToken;
+  const type = record.machineType;
+  if (typeof token !== "string" || !/^[\x21-\x7e]+$/.test(token)) return void 0;
+  if (typeof type !== "string" || !/^[\x21-\x7e]+$/.test(type)) return void 0;
+  return { token, type };
+}
 function candidatePaths() {
   const override = process.env.QODER_MACHINE_TOKEN_PATH;
   if (override !== void 0 && override.length > 0) return [override];
@@ -55759,12 +55788,17 @@ function parseFile(path2) {
   if (typeof type !== "string" || type.length === 0) return void 0;
   return { token, type };
 }
-async function resolveQoderMachineIdentityAsync(forceExecutable) {
-  if (cached !== void 0) return cached ?? void 0;
-  const live = await readFromRuntimeInfoAsync(forceExecutable);
+function cacheMachineIdentity(live) {
   if (live !== void 0) {
     cached = live;
     return live;
+  }
+  for (const path2 of umidCachePaths()) {
+    const identity = parseUmidCacheFile(path2);
+    if (identity !== void 0) {
+      cached = identity;
+      return identity;
+    }
   }
   for (const path2 of candidatePaths()) {
     const identity = parseFile(path2);
@@ -55776,21 +55810,46 @@ async function resolveQoderMachineIdentityAsync(forceExecutable) {
   cached = null;
   return void 0;
 }
+async function resolveQoderMachineIdentityAsync(forceExecutable) {
+  if (cached !== void 0) return cached ?? void 0;
+  return cacheMachineIdentity(await readFromRuntimeInfoAsync(forceExecutable));
+}
 var QODER_DATA_DIR_NAMES = [".qoder", ".qoder-cn"];
 function findRuntimeInfoExecutable(home, dataDirNames = QODER_DATA_DIR_NAMES) {
-  const exeName = process.platform === "win32" ? "runtime-info.exe" : "runtime-info";
+  const ext = process.platform === "win32" ? ".exe" : "";
+  const exeName = "runtime-info" + ext;
+  const prefix = `runtime-info-${process.platform}-${process.arch}-`;
+  const isExecutable = (file) => {
+    try {
+      if (!lstatSync(file).isFile()) return false;
+      if (process.platform !== "win32") accessSync(file, constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   for (const dirName of dataDirNames) {
     const binDir = join6(home, dirName, ".bin");
     let entries;
     try {
-      entries = readdirSync(binDir);
+      if (!lstatSync(join6(home, dirName)).isDirectory() || !lstatSync(binDir).isDirectory()) continue;
+      entries = readdirSync(binDir, { withFileTypes: true });
     } catch {
       continue;
     }
-    const dir = entries.find((name2) => name2.startsWith("umid-"));
-    if (dir === void 0) continue;
-    const exe = join6(binDir, dir, exeName);
-    if (existsSync5(exe)) return exe;
+    for (const { name: name2 } of entries) {
+      if (name2 !== exeName) {
+        if (!name2.startsWith(prefix) || !name2.endsWith(ext)) continue;
+        if (!/^[a-f0-9]+$/i.test(name2.slice(prefix.length, name2.length - ext.length))) continue;
+      }
+      const file = join6(binDir, name2);
+      if (isExecutable(file)) return file;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !entry.name.startsWith("umid-")) continue;
+      const file = join6(binDir, entry.name, exeName);
+      if (isExecutable(file)) return file;
+    }
   }
   return void 0;
 }
@@ -65603,7 +65662,7 @@ var GeminiAuth = class extends Service9 {
 // vendor/channel-pack/src/gemini-sigstore.ts
 import { createHash as createHash8 } from "node:crypto";
 import { existsSync as existsSync9, mkdirSync as mkdirSync9, readFileSync as readFileSync11, renameSync as renameSync9, writeFileSync as writeFileSync10 } from "node:fs";
-import { dirname as dirname3, join as join12 } from "node:path";
+import { dirname as dirname4, join as join12 } from "node:path";
 var GEMINI_SIG_FILE = "gemini-sigs.json";
 var GEMINI_SIG_MAX_ENTRIES = 2e3;
 var SIG_KEY_BODY_LIMIT = 512;
@@ -65712,7 +65771,7 @@ var GeminiSigStore = class {
       2
     );
     try {
-      mkdirSync9(dirname3(this.path), { recursive: true });
+      mkdirSync9(dirname4(this.path), { recursive: true });
       const tmp = `${this.path}.tmp`;
       writeFileSync10(tmp, payload, "utf-8");
       renameSync9(tmp, this.path);
