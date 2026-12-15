@@ -7,7 +7,9 @@ import { WorkbenchDialog } from './components/workbench-dialog'
 import { failureMessage, management, useManagementResource } from './management'
 import { t, numLocale } from './i18n.mjs'
 import { useReveal } from './motion/hooks'
-import type { Host, Summary } from './types'
+import { renderHealth } from './health'
+import { forecastText } from './health-data.mjs'
+import type { AccountHealth, QuotaEstimate, Host, Summary } from './types'
 
 interface Client {
   id: string; name: string; kind: 'cli' | 'desktop'; installed: boolean
@@ -19,6 +21,8 @@ interface QuotaWindow {
   resetsAt?: number | string; limit?: number; remaining?: number
 }
 interface Account {
+  health?: AccountHealth | null
+  forecast?: QuotaEstimate | null
   id: string; provider: string; label: string; enabled: boolean; plan?: string; models: string[]
   quota?: { windows: QuotaWindow[]; fetchedAt?: number; checkedAt?: string; error?: string; state?: string; status?: string; plan?: string }
 }
@@ -318,6 +322,14 @@ export function Agents({ summary, active, host }: { summary: Summary; active: bo
           <div className="wb-quota-windows"><QuotaMeter title={t('ag.fiveHours')} window={fiveHour} /><QuotaMeter title={t('ag.weekly')} window={weekly} />{other.map((window, index) => <QuotaMeter title={window.name} window={window} key={`${window.name}:${index}`} />)}</div>
           <div className="wb-account-actions"><Button variant="ghost" title={t.format('ag.refreshQuota', { name: account.label })} aria-label={t.format('ag.refreshQuota', { name: account.label })} disabled={!!busy} busy={busy === `quota:${account.id}`} onClick={() => void run('/subscriptions/quota', { id: account.id }, `quota:${account.id}`)}><RefreshCw size={15} /></Button>
             <Button variant="ghost" title={t.format('ag.removeSub', { name: account.label })} aria-label={t.format('ag.removeSub', { name: account.label })} className="wb-danger" disabled={!!busy} onClick={() => setRemoving(account.id)}><Trash2 size={15} /></Button></div>
+          <div className="wb-account-health">
+            <div className="health-caption"><strong>{t('health.forecast')}</strong><span>{forecastText(account.forecast)}</span></div>
+            <details>
+              <summary>{t('health.more')}</summary>
+              {renderHealth(account.health)}
+              <p className="health-note">{t('health.forecastNote')}</p>
+            </details>
+          </div>
           <div className="wb-account-foot"><Badge tone={account.enabled ? 'success' : 'neutral'}>{account.enabled ? t('action.enabled') : t('action.disabled')}</Badge>{!account.models?.length && <Badge>{t('ag.quotaOnly')}</Badge>}
             <span>{account.quota?.error ? t('ag.quotaUnavailable') : account.quota?.fetchedAt || account.quota?.checkedAt ? t.format('ag.updatedAt', { time: dateLabel(account.quota.fetchedAt ?? account.quota.checkedAt) }) : t('ag.quotaUnread')}{account.quota?.state ? ` · ${account.quota.state}` : ''}</span></div>
           {removing === account.id && <div className="wb-remove"><span>{t.format('ag.confirmRemoveSub', { name: account.label })}</span><Button variant="outline" disabled={!!busy} onClick={() => setRemoving('')}>{t('action.cancel')}</Button><Button variant="outline" className="wb-danger" disabled={!!busy} busy={busy === `remove:${account.id}`} onClick={() => void run('/subscriptions/remove', { id: account.id }, `remove:${account.id}`)}><Trash2 size={14} />{t('action.confirmRemove')}</Button></div>}

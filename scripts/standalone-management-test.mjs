@@ -251,6 +251,7 @@ try {
     assert.ok(!JSON.stringify(summary).includes(key))
     const stats = await (await request('/api/management/stats')).json()
     assert.equal(stats.requests, 0)
+    assert.deepEqual(stats.health, { 7: null, 14: null, 30: null }, '没有账号样本时不推断成功率或延迟')
     assert.ok(!JSON.stringify(stats).includes(key))
     assert.equal((await request('/v1/models')).status, 401)
     assert.equal((await request('/api/management/summary', { cookie: '', headers: { authorization: `Bearer ${key}` } })).status, 200)

@@ -6,6 +6,7 @@ import { formatNumber, formatCompact } from './format.mjs'
 import { AnimatedNumber } from './components/overview'
 import { usageDays, usageModels } from './usage-data.mjs'
 import type { Host, Stats, UsageModel } from './types'
+import { renderHealth } from './health'
 import './usage.css'
 
 const number = (value: number) => formatNumber(value, numLocale())
@@ -164,6 +165,10 @@ export function Usage({ stats, host, active }: { stats: Stats; host: Host; activ
         <Button variant="ghost" onClick={() => hasHistory && period < 30 ? changeFilters({ period: 30 }) : host.navigate('models')}>
           {hasHistory && period < 30 ? t.format('use.days', { n: 30 }) : t('nav.models')}</Button></div>}
       <div className="card-foot"><span>{days[0].day} — {days[days.length - 1].day} · {t('use.localDay')}</span><span>{t('use.reportNote')}</span></div>
+    </Card>
+    <Card className="usage-health" data-testid="usage-health">
+      <div className="card-heading"><div><h2>{t('health.title')}</h2><p>{t.format('health.period', { n: period })}</p></div></div>
+      {renderHealth(displayedStats.health?.[period])}
     </Card>
     <Card className="usage-model-panel">
       <div className="card-heading"><div><h2>{t('use.byModel')}</h2><p>{t('use.byModelSub')}</p></div>

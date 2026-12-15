@@ -1,6 +1,7 @@
 import { modelAvailability } from '../../src/model-test.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import { summarizeHealth, observeQuota, accountsWithHealth } from './account-health.mjs'
 import { buildStats } from '../../src/core/stats.js'
 import { routableModelIds } from '../../src/core/completion.js'
 import { generateKey } from '../../src/forward.js'
@@ -878,7 +879,10 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
     } else if (method === 'GET' && pathname === `${PREFIX}/summary`) {
       json(res, 200, summary())
     } else if (method === 'GET' && pathname === `${PREFIX}/stats`) {
-      json(res, 200, buildStats(stores.stats.get(), runtime.catalog))
+      const data = stores.stats.get()
+      const now = Date.now()
+      const health = Object.fromEntries([7, 14, 30].map(days => [days, summarizeHealth(data, days, now)]))
+      json(res, 200, { ...buildStats(data, runtime.catalog), health })
     } else if (pathname === `${PREFIX}/engine/optional` && method === 'GET') {
       if (!optionalWorkbench) throw fail(503, 'MAGPIE_OPTIONAL_NOT_AVAILABLE')
       json(res, 200, await optionalWorkbench.snapshot())
@@ -967,7 +971,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       try { json(res, 200, await providerManagement[action](body, controller.signal)) }
       finally { res.removeListener('close', abort) }
     } else if (pathname === `${PREFIX}/subscriptions` && method === 'GET' && subscriptions) {
-      json(res, 200, { accounts: subscriptions.list() })
+      json(res, 200, { accounts: accountsWithHealth(subscriptions.list(), stores.stats.get()) })
     } else if (pathname === `${PREFIX}/subscriptions/discover` && method === 'GET' && subscriptions) {
       const discovered = await subscriptions.discover()
       json(res, 200, { candidates: [
@@ -986,11 +990,15 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         const controller = new AbortController()
         const abort = () => controller.abort()
         res.once('close', abort)
-        try { await subscriptions.refreshQuota({ ...body, signal: controller.signal }) }
+        try {
+          const account = await subscriptions.refreshQuota({ ...body, signal: controller.signal })
+          // Optional stats must never interfere with the real quota refresh.
+          try { observeQuota(stores.stats, account) } catch { /* keep the reading without a forecast */ }
+        }
         finally { res.removeListener('close', abort) }
       } else throw fail(404, msg(req, '订阅操作不存在', 'Subscription operation not found'))
       runtime.syncAggregateCatalog()
-      json(res, 200, { accounts: subscriptions.list() })
+      json(res, 200, { accounts: accountsWithHealth(subscriptions.list(), stores.stats.get()) })
     } else if (method === 'GET' && pathname === `${PREFIX}/feedback`) {
       json(res, 200, feedback.status())
     } else if (method === 'POST' && pathname.startsWith(`${PREFIX}/feedback/`)) {
