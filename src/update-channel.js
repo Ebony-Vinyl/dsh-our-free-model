@@ -51,8 +51,9 @@ export function rememberStable(dataDir, next, verifyKey, installed) {
   for (let attempt = 0; attempt < 8; attempt++) {
     let latest = -1
     for (const name of fs.readdirSync(dir)) {
-      if (name.endsWith('.tmp')) continue
-      if (!/^(0|[1-9]\d*)\.json$/.test(name)) throw new Error('unexpected stable release record')
+      // Ignore incidental OS metadata and partial writes. A record name still
+      // commits us to validating that record, never to skipping a damaged one.
+      if (!/^(0|[1-9]\d*)\.json$/.test(name)) continue
       latest = Math.max(latest, Number(name.slice(0, -5)))
     }
     let previous = 0

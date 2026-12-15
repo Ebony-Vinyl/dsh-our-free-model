@@ -100,6 +100,19 @@ test('a newer observation during staging stops the obsolete swap', async t => {
   } }), /replay/)
   assert.equal(writer.currentVersion(), '3.1.0')
 })
+test('OS metadata and non-record files do not block updates or reset the replay floor', async t => {
+  const env = fixture(t)
+  const dir = path.join(env.dataDir, 'stable-releases')
+  await env.updater().check()
+  for (const name of ['.DS_Store', 'Thumbs.db', 'desktop.ini', '01.json', 'draft.json', 'pending.tmp']) {
+    fs.writeFileSync(path.join(dir, name), 'unrelated')
+  }
+  Object.assign(env, release(4, '4.1.0'))
+  assert.equal((await env.updater().check()).latest, '4.1.0')
+  Object.assign(env, release(3, '4.0.0'))
+  await assert.rejects(env.updater().check(), /replay/)
+  assert.equal(fs.readFileSync(path.join(dir, '.DS_Store'), 'utf8'), 'unrelated')
+})
 test('a corrupt high-water record never resets the floor', async t => {
   const env = fixture(t)
   await env.updater().check()
