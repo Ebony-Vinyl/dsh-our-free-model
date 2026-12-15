@@ -585,6 +585,10 @@ export async function toResponsesGenerateOptions(
   // ⚠️ 判据是 `== null`（同时排除 undefined 与 null）：`null` = 明确不下发。
   const reasoningEffort = reasoningEffortOverride
   const maxTokens = maxTokensOverride ?? responsesMaxOutputTokens(body)
+  // 账单归因键：与 Chat 路径同一口径（见 `messages.ts` 的 `toGenerateOptions`）。
+  // `server.ts` 的 `withSessionHeader` 已把头里的会话 id 补进 body，这里只做准入。
+  const session = body.session_id
+  const sessionId = provider === 'trae' && typeof session === 'string' ? session.trim() : ''
   return {
     provider,
     model,
@@ -593,6 +597,7 @@ export async function toResponsesGenerateOptions(
     ...maxTokens === undefined ? {} : { maxTokens },
     ...temperature === undefined ? {} : { temperature },
     ...reasoningEffort == null ? {} : { reasoningEffort: ReasoningEffortId(reasoningEffort) },
+    ...sessionId && sessionId.length <= 200 ? { sessionId } : {},
     signal,
   }
 }

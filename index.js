@@ -42,6 +42,7 @@ import { createNvidiaMultimodal } from './src/multimodal.js'
 import { createAudioHttp } from './src/audio-http.js'
 import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from './src/forward.js'
 import { chanGatewayCredential, chanGatewayEnabled, chanGatewayPort, startChanRelay } from './src/chan-relay.js'
+import { createSessionHeaderAttacher } from './src/session-header.js'
 import { CODE, UpstreamError } from './src/http.js'
 import { egressActive, egressFetch, outletLabel, readOutletSelection, startEgressRelay, normalizeSubscriptionInterval, setFreeLaneProxies, setFreeLaneMaxTries, freeLaneProxyActive, freeLaneExitSnapshot, clearLaneExits, laneProxyEcho } from './src/egress.js'
 import { directFetch, eacStatusFailure } from './src/eac.js'
@@ -638,6 +639,29 @@ export function apply(ctx, config) {
   ctx.effect(() => () => accountChannelRuntime.dispose(), 'our-free-model: account channel bridge')
   ctx.on?.('llm/adapters-updated', () => {
     void accountChannelRuntime.refresh().catch(error => logger.warn?.(`our-free-model: account catalog unavailable (${error?.message ?? error})`))
+  })
+
+  // ── 会话键转发：让经本机网关进来的 TRAE 请求还能查到缓存命中 ────────────────
+  //
+  // 断点在宿主侧，网关与适配器都补不上：TRAE 的计费账单只按客户端注入的
+  // `session_id` 聚合，而 DSH 经 pi-ai 走 OpenAI 兼容协议时既不把会话 id 放进
+  // 请求体，默认也不发会话亲和头（pi-ai 只给 OpenRouter 发；dsh-llm-pi-ai 又把
+  // 那两个 compat 字段标成 `withhold`，配置里打开会被静默丢弃）。完整证据链、
+  // 为什么不做哈希派生、以及作用域取舍都在 `src/session-header.js` 的文件头。
+  //
+  // 这里只负责把它挂上宿主的 header waterfall。`request.sessionId` 是内核盖的
+  // 真实会话 id，`headers` 是本请求私有的可变 `Headers`。
+  const attachSessionHeader = createSessionHeaderAttacher({ gatewayPort: chanGatewayPort(process.env) })
+  ctx.on?.('llm-pi-ai/request-headers', (request, headers, next) => {
+    try {
+      attachSessionHeader(request, headers)
+    } catch (error) {
+      // 旁路增强绝不能反噬主链路：补不上就按原样继续，只是这一轮查不到命中量。
+      logger.warn?.(`our-free-model: session header not attached (${error?.message ?? error})`)
+    }
+    // ⚠️ 必须调 `next()`：不调就等于否决链条，把宿主后续的头处理（含
+    // attribution）全部吃掉。这是 waterfall 语义，不是可选项。
+    return typeof next === 'function' ? next() : headers
   })
 
   // ── registration ────────────────────────────────────────────────────────────

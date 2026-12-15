@@ -62974,6 +62974,8 @@ async function toResponsesGenerateOptions(body, signal, reasoningEffortOverride,
   messages.push(...await toMessages(body.input, provider, model, images.bridge, limits));
   const reasoningEffort = reasoningEffortOverride;
   const maxTokens = maxTokensOverride ?? responsesMaxOutputTokens(body);
+  const session = body.session_id;
+  const sessionId = provider === "trae" && typeof session === "string" ? session.trim() : "";
   return {
     provider,
     model,
@@ -62982,6 +62984,7 @@ async function toResponsesGenerateOptions(body, signal, reasoningEffortOverride,
     ...maxTokens === void 0 ? {} : { maxTokens },
     ...temperature === void 0 ? {} : { temperature },
     ...reasoningEffort == null ? {} : { reasoningEffort: ReasoningEffortId12(reasoningEffort) },
+    ...sessionId && sessionId.length <= 200 ? { sessionId } : {},
     signal
   };
 }
@@ -63484,6 +63487,27 @@ function authorized(request, key) {
   const value = request.headers.authorization;
   return typeof value === "string" && value === `Bearer ${key}`;
 }
+function requestSessionId(request) {
+  const candidates = [
+    request.headers.session_id,
+    request.headers["x-session-affinity"],
+    request.headers["x-client-request-id"],
+    request.headers["x-session-id"]
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate !== "string") continue;
+    const trimmed = candidate.trim();
+    if (trimmed.length > 0 && trimmed.length <= 200) return trimmed;
+  }
+  return void 0;
+}
+function withSessionHeader(body, request) {
+  const existing = body.session_id;
+  if (typeof existing === "string" && existing.trim().length > 0 && existing.trim().length <= 200) return body;
+  const sessionId = requestSessionId(request);
+  if (sessionId === void 0) return body;
+  return { ...body, session_id: sessionId };
+}
 function getHome(options) {
   return options.home ?? options.env?.DSH_HOME ?? process.env.DSH_HOME ?? join10(homedir4(), ".dsh");
 }
@@ -63608,7 +63632,7 @@ function createOpenAiGateway(options) {
   };
   const handleChat = async (request, response) => {
     await withRequest(request, response, async (signal) => {
-      const body = await readJson(request, signal);
+      const body = withSessionHeader(await readJson(request, signal), request);
       const route = parseModelRoute(body.model);
       const modelInfo = await resolveModelInfo(route, signal);
       const reasoningEffort = normalizeReasoningEffort(
@@ -63641,7 +63665,7 @@ function createOpenAiGateway(options) {
   };
   const handleResponses = async (request, response) => {
     await withRequest(request, response, async (signal) => {
-      const body = await readJson(request, signal);
+      const body = withSessionHeader(await readJson(request, signal), request);
       const route = parseModelRoute(body.model);
       const modelInfo = await resolveModelInfo(route, signal);
       const reasoningEffort = normalizeReasoningEffort(
@@ -63681,7 +63705,7 @@ function createOpenAiGateway(options) {
     if (request.method === "OPTIONS") {
       response.writeHead(204, {
         "access-control-allow-origin": "*",
-        "access-control-allow-headers": "Authorization, Content-Type",
+        "access-control-allow-headers": "Authorization, Content-Type, session_id, x-session-affinity, x-client-request-id, x-session-id",
         "access-control-allow-methods": "GET, POST, OPTIONS"
       });
       response.end();
