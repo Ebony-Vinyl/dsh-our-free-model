@@ -1,7 +1,7 @@
 {
   "version": "3.1.0",
   "base": "../",
-  "publishedAt": "2026-12-15T03:16:35.537Z",
+  "publishedAt": "2026-12-15T09:31:50.293Z",
   "notes": "",
   "files": [
     {
@@ -51,8 +51,8 @@
     },
     {
       "path": "package.json",
-      "size": 6476,
-      "sha256": "f920a6b1885aa7d08e2c0d9ac1342268d1e3b98ee4bc1d3e9f767dac54f704b7"
+      "size": 6331,
+      "sha256": "73feba656258b04375c4290a791657a6ca78f5001adc70bbab104d1d0a06b0e8"
     },
     {
       "path": "packages/plugin-sdk/generated/all-manifests.schema.json",
@@ -476,8 +476,8 @@
     },
     {
       "path": "src/plugin-platform/dist/host.mjs",
-      "size": 561621,
-      "sha256": "df1c544d20e519afe2c1e99f5513acc1ea070fb07022882eba2c8f7ca15e3bec"
+      "size": 563452,
+      "sha256": "4a6d06196ac59ef85dfa502f323f397dbeec3f896a09825140c818c841e663d4"
     },
     {
       "path": "src/plugin-platform/dist/loader.mjs",
@@ -721,8 +721,13 @@
     },
     {
       "path": "src/updater.js",
-      "size": 74850,
-      "sha256": "6cbd293a962ef9b85dd85f7217021b7c546f867e68f9418b20c0e167019c9c0f"
+      "size": 57094,
+      "sha256": "dfb2913bee9c614a27a2f4be1fb8904f8bac7494d4858dcaddab0ef60d917693"
+    },
+    {
+      "path": "src/upgrade-files.js",
+      "size": 26766,
+      "sha256": "fbedaaa8d8766870549ca3006e4804478dd04aa495edea8b103553c73a8e618e"
     },
     {
       "path": "src/upstream.js",
@@ -785,5 +790,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "4cjCHyWdbQMlWUtxthwKKANgB7l9e/WyKfdvSWUqnY5vk9j0WMfrQuBtnOR6cQESnOpjBXs6Pj1COcHwVHrFDA=="
+  "signature": "2rXyZ+0HrDqnGsd4oypIpFexwy0Koia7EKPu3w3c1EXgN4eUF/q2J2Wy4pLAUdQqQc/bxBa9wbYDKo2VQdPVDA=="
 }

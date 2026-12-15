@@ -154,6 +154,51 @@ function fixtureFactory(entries) {
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   test('production factory contract', async context => {
+    await context.test('built-ins stage and reopen under a Unicode path without recursive cpSync', child => {
+      const directory = path.join(temporaryDirectory(child), '桌面 更新')
+      // The Windows Node 22.23.5 shipped with 3.1.0 can terminate the process
+      // inside cpSync before a JS exception can be caught.
+      child.mock.method(fs, 'cpSync', () => assert.fail('recursive cpSync in built-in staging'))
+      const copy = child.mock.method(fs, 'copyFileSync')
+      copy.mock.mockImplementationOnce(() => { throw new Error('interrupted copy') }, 1)
+      assert.throws(() => builtinCatalog({ directory }), /interrupted copy/)
+      assert.deepEqual(fs.readdirSync(path.join(directory, 'artifacts')), [])
+      copy.mock.restore()
+      const first = builtinCatalog({ directory })
+      assert.ok(first.initialRequests.length > 0)
+      const reopened = builtinCatalog({ directory })
+      assert.deepEqual(reopened.initialRequests, first.initialRequests)
+      assert.deepEqual(reopened.catalog.sources[0], first.catalog.sources[0])
+    })
+    await context.test('incomplete or damaged built-in caches are rebuilt from the pinned bundle', child => {
+      const directory = temporaryDirectory(child)
+      const first = builtinCatalog({ directory })
+      const mirror = first.catalog.sources[0].mirrors[0]
+      const base = fileURLToPath(mirror.artifactBaseUrl)
+      const index = fileURLToPath(mirror.indexUrl)
+      const original = readJson(index).packages
+      const { id, version } = first.initialRequests[0]
+      fs.renameSync(path.join(base, id), path.join(directory, 'missing'))
+      builtinCatalog({ directory })
+      assert.deepEqual(readJson(index).packages.map(row => row.id), original.map(row => row.id))
+
+      const file = path.join(base, id, version, 'artifact.json')
+      const expected = fs.readFileSync(file)
+      fs.writeFileSync(file, 'broken')
+      const rename = child.mock.method(fs, 'renameSync')
+      rename.mock.mockImplementationOnce(() => { throw new Error('swap failed') }, 1)
+      assert.throws(() => builtinCatalog({ directory }), /swap failed/)
+      assert.equal(fs.readFileSync(file, 'utf8'), 'broken', 'failed swap restored the previous tree')
+      rename.mock.restore()
+      builtinCatalog({ directory })
+      assert.deepEqual(fs.readFileSync(file), expected)
+      assert.deepEqual(readJson(index).packages, original)
+      const oldIndex = fs.readFileSync(index)
+      child.mock.method(fs, 'renameSync', () => { throw new Error('index busy') })
+      assert.throws(() => builtinCatalog({ directory }), /index busy/)
+      assert.deepEqual(fs.readFileSync(index), oldIndex)
+      assert.ok(!fs.readdirSync(directory).some(name => name.endsWith('.tmp')))
+    })
     await context.test('real factory, profile, builtin catalog and optional external source agree', child => {
       const directory = temporaryDirectory(child), inventory = []
       let builtinIds = null, catalog
