@@ -6812,8 +6812,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
 
     // ── model roster ──────────────────────────────────────────────────────────
     // The display label must never replace the routing key in requests.
-    const eacDisplayName = value => typeof value === 'string'
-      ? value.replace(/(^|[\s/])(?:nvidia_nim\/)?nvidia(?:\/|:\s*)/gi, '$1').replace(/^nvidia_nim\//i, '').replace(/NVIDIA(?: NIM)?/gi, 'EAC')
+    const eacDisplayName = (value, catalog = false) => typeof value === 'string'
+      ? (catalog === true || value.startsWith('nvidia_nim/') ? value.slice(value.lastIndexOf('/') + 1) : value).replace(/(^|[\s/])(?:nvidia_nim\/)?nvidia(?:\/|:\s*)/gi, '$1').replace(/^nvidia_nim\//i, '').replace(/NVIDIA(?: NIM)?/gi, 'EAC')
       : value
     function freshEacCatalog(auth) {
       const age = Date.now() - auth?.checkedAt
@@ -6895,7 +6895,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             ? h('span', { className: 'ofm_badge region-blocked', title: t('eac.pillUnreachable') }, t('eac.regionUnavailable'))
             : h('span', { className: 'ofm_badge ' + (listed ? 'unknown' : m.availability), title: listed ? t('hint.listed') : undefined }, listed ? t('state.listed') : t(stateKey))),
         h('div', { className: 'ofm_cardname', title: eacDisplayName(m.name) }, eacDisplayName(m.name)),
-        h('div', { className: 'ofm_id', title: eacDisplayName(m.id) }, eacDisplayName(m.label ?? m.id)),
+        h('div', { className: 'ofm_id', title: eacDisplayName(m.id, m.channel === 'eac') }, eacDisplayName(m.label ?? m.id, m.channel === 'eac')),
         h('div', { className: 'ofm_tags' },
           m.hiddenByUser === true ? h('span', { className: 'ofm_tag' }, t('visibility.hidden')) : null,
           m.hiddenByAllowlist === true ? h('span', { className: 'ofm_tag' }, t('visibility.notSelected')) : null,
@@ -13773,7 +13773,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         h('summary', { style: { cursor: 'pointer' } }, t('nvidiaNim.preview'), ' (', models.length, ')'),
         h('p', { className: 'ofm_note' }, t('nvidiaNim.previewNote')),
         models.map(model => h('div', { key: model.id, className: 'ofm_row' },
-          h('bdi', { className: 'ofm_mono', style: { overflowWrap: 'anywhere', minWidth: 0 } }, eacDisplayName(model.id)),
+          h('bdi', { className: 'ofm_mono', style: { overflowWrap: 'anywhere', minWidth: 0 } }, eacDisplayName(model.id, true)),
           h(Pill, null, kinds[model.kind] ?? model.kind),
           model.vision && model.kind !== 'vision' ? h(Pill, null, t('nvidiaNim.vision')) : null,
           model.audioInput ? h(Pill, null, t('nvidiaNim.audio')) : null)))
