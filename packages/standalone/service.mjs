@@ -295,7 +295,7 @@ export async function startStandalone({
               enabled: !stopped && stores.settings.get().enabled !== false,
               key: stores.settings.get().forwardKey,
             }),
-            complete: runtime.complete, modelRows: visibleRows, media,
+            complete: runtime.complete, modelRows: runtime.publicModelRows, media,
           })
         }
         const targetPort = relayTarget?.port ?? listener.port
@@ -417,6 +417,7 @@ export async function startStandalone({
       subscriptionRuntime: combinedSubscriptionRuntime,
       extensionRuntime: extensions,
       nvidiaAccess,
+      readCatalogAccess: readAccess,
       accountChannelRuntime: {
         catalog: () => channels?.publicModelRows() ?? [],
         refresh: () => channels?.refresh(),
@@ -512,6 +513,7 @@ export async function startStandalone({
         access: nvidiaAccess,
         log: logger,
       }),
+      listedModelRows: visibleRows,
       openAiModelRows: () => visibleModelRows(openAiMediaRows(runtime.publicModelRows(), runtime.state(), nvidia), readAccess(), runtime.state().catalog),
     }
     localHub = await createLocalHub({
@@ -554,7 +556,7 @@ export async function startStandalone({
     listener = await startForwardServer({
       config: () => ({ host, port: requestedPort, enabled: settings.get().enabled !== false, key: settings.get().forwardKey }),
       complete: runtime.complete,
-      modelRows: visibleRows, media,
+      modelRows: runtime.publicModelRows, media,
       health: () => ({
         ok: true, service: PRODUCT, product: 'standalone', version: VERSION,
         capabilities: { anonymous: true, kilo: true, eac: true, accountChannels: true, webUi: true },

@@ -98,6 +98,7 @@ export function createModelRuntime({
   onSealedUnavailable = () => {},
   onTopology = () => {},
   nvidiaAccess = null,
+  readCatalogAccess,
   subscriptionRuntime,
   accountChannelRuntime,
   extensionRuntime = null,
@@ -290,6 +291,7 @@ export function createModelRuntime({
     sealedCredential,
     extensionRuntime,
     nvidiaAccess,
+    readCatalogAccess,
     recordUsage: record => {
       if (disposed) return
       recordUsage(stats, record)

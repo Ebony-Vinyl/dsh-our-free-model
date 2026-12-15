@@ -191,7 +191,7 @@ const post = (url, body) => callRoute(api(), 'POST', `/api/our-free-model${url}`
   checkThat('discovery creates no EAC routes', !body.catalog.some(row => row.providerId === 'nvidia_nim'), 'a preview row reached the picker')
   const hidden = await get('/providers?id=nvidia_nim')
   check('the gated provider has no signed-out detail', hidden.status, 404)
-  for (const path of ['/providers', '/providers/test', '/providers/discover']) {
+  for (const path of ['/providers', '/providers/test', '/providers/discover', '/providers/remove']) {
     check('no manual configuration or discovery via ' + path, (await post(path, { providerId: 'nvidia_nim' })).status, 400)
   }
 

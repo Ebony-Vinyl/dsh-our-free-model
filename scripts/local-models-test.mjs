@@ -799,12 +799,14 @@ test('managed probing and inference bypass the active OFM outlet and keep the sa
 
 test('real text combo falls back from an unavailable local runner and keeps text already delivered', async t => {
   const f = await fixture(t)
-  const { local, providerManagement, readAggregate } = setup(f)
+  const verifiedCloud = 'nvidia/nemotron-3.5-lightning-30b-a3b'
+  // Exercise a previously saved provider, independent of the management UI.
+  const { local, readAggregate } = setup(f, { initial: { enabled: true, providers: {
+    nvidia_nim: { enabled: true, baseUrl: f.base + '/cloud/v1', apiKey: 'fixture-only', models: [verifiedCloud] },
+  } } })
   answersOllama(f)
   await enable(local)
   await refresh(local)
-  const verifiedCloud = 'nvidia/nemotron-3.5-lightning-30b-a3b'
-  providerManagement.save({ providerId: 'nvidia_nim', baseUrl: f.base + '/cloud/v1', apiKey: 'fixture-only', models: [verifiedCloud] })
   const aggregate = readAggregate()
   const entries = buildAggregateCatalog(aggregate)
   const combos = buildComboCatalog(normalizeCombos([{

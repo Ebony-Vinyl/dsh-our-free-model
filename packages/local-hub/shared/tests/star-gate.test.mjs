@@ -55,7 +55,7 @@ test('NVIDIA star gate blocks each entry before upstream, allows fresh starred u
   const embeddingBody = { model: 'nvidia_nim/nvidia/nemotron-3.5-embed-1b', input: ['sample'] }
   const messages = [{ role: 'user', content: 'sample' }]
   const deny = error => error?.code === 'STAR_REQUIRED' && error.status === 403
-    && error.message === 'Sign in to EAC and star the OFM repository on GitHub to use NVIDIA NIM.'
+    && error.message === 'Sign in to EAC and star the OFM repository on GitHub to use EAC models.'
     && !error.message.includes('private-login-fixture') && !error.message.includes('private-token-fixture')
 
   setNvidiaAccessReader(null)

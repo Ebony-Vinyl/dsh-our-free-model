@@ -946,6 +946,10 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
   const realFetch = globalThis.fetch
   const stubbedFetch = async (url, options) => {
     const text = String(url)
+    if (credential && text === credential.base.replace(/\/v1$/, '') + '/auth/status') {
+      const signedIn = options.headers?.['x-ofm-user'] === 'offline-verified'
+      return Response.json({ configured: true, required: true, authorized: signedIn, starred: signedIn })
+    }
     if (credential !== null && text.startsWith(credential.base)) {
       if (text.endsWith('/models')) {
         return new Response(JSON.stringify({ data: rosterIds.map(id => ({ id })) }), { status: 200, headers: { 'content-type': 'application/json' } })
@@ -987,6 +991,19 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
         const adapter = ctx.__captured.adapters[0]?.adapter
         return adapter !== undefined && adapter.listModels !== undefined
       }, { what: 'the adapter', timeoutMs: 8000 })
+      if (simulateAio || profileName) {
+        const adapter = ctx.__captured.adapters[0].adapter
+        await until(() => adapter.deps.state().catalog.some(row => row.channel === 'eac'),
+          { what: 'an internal listing independent of the public view', timeoutMs: 10_000 })
+        check('host approval alone does not publish sealed models', (await adapter.listModels(ROUTE_MAIN)).some(row => rosterIds.includes(row.id)), false)
+        check('host approval alone does not reveal the settings catalog',
+          (await callRoute(api(), 'GET', '/api/our-free-model/summary')).json.catalog.some(row => row.channel === 'eac'), false)
+        const { writeEacUser } = await import('../src/eac-user.js')
+        writeEacUser({ token: 'offline-verified' })
+        check('a verified user can open the composer before the settings page',
+          (await adapter.listModels(ROUTE_MAIN)).some(row => rosterIds.includes(row.id)), true)
+        check('the real status route grants a verified fixture', (await callRoute(api(), 'GET', '/api/our-free-model/eac/status')).json.starred, true)
+      }
       return { ctx, api, home, restore: () => {
         process.argv = previousArgv
         process.execPath = previousExecPath

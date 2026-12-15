@@ -11,7 +11,8 @@ import { formatNumber, formatCompact } from '../packages/standalone/frontend/for
 const require = createRequire(new URL('../packages/standalone/package.json', import.meta.url))
 const { transformSync } = require('esbuild')
 const source = fs.readFileSync(new URL('../packages/standalone/frontend/models.tsx', import.meta.url), 'utf8')
-const body = source.slice(source.indexOf('const availabilityNames')).replace('export function Models', 'function Models')
+const accessSource = fs.readFileSync(new URL('../packages/standalone/frontend/nvidia.ts', import.meta.url), 'utf8')
+const body = accessSource.replace(/^export /gm, '') + '\n' + source.slice(source.indexOf('const availabilityNames')).replace('export function Models', 'function Models')
 let cursor = 0
 const cells = []
 const react = {
