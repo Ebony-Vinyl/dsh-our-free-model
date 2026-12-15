@@ -225,6 +225,14 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
         ...max === undefined ? [] : [{ model_name: `${id}__max`, max_tokens: 64000 }],
       ],
     })
+    const maxGroup = (channel, id, max, patch = {}) => ({
+      function: channel,
+      config_info_list: [{ ...batchEntry({ id, maxMode: true, dev: 200_000, max }), ...patch }],
+    })
+    const devGroup = id => ({
+      function: 'solo_work_lite',
+      config_info_list: [batchEntry({ id, maxMode: false, dev: 200_000 })],
+    })
     const batch = parseTraeBatchModelList({
       function_configs: [
         // `solo_agent` 在前（真实响应顺序）：Max 只在这里声明，且该条目不声明
@@ -252,32 +260,90 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
           function: 'solo_work_lite',
           config_info_list: [batchEntry({ id: 'max-without-window', maxMode: true, dev: 232_768 })],
         },
+        maxGroup('solo_agent', 'restricted', 1_000_000, {
+          display_contact_config: JSON.stringify({ access: { enable: true, data: { identity_list: [1, 5] } } }),
+        }),
+        devGroup('restricted'),
+        maxGroup('solo_agent', 'custom', 1_000_000, { display_config: { is_custom_model: true, max_mode: true } }),
+        devGroup('custom'),
+        maxGroup('solo_agent', 'hidden', 1_000_000, { is_invisible_to_user: true }),
+        devGroup('hidden'),
+        maxGroup('solo_agent', 'disabled', 1_000_000, { config_switch: false }),
+        devGroup('disabled'),
+        maxGroup('solo_agent', 'not-chat', 1_000_000, { usage: 'summary' }),
+        devGroup('not-chat'),
+        maxGroup('solo_agent', 'unmarked', 1_000_000, { display_config: {} }),
+        devGroup('unmarked'),
+        maxGroup('unlisted', 'off-list', 1_000_000),
+        devGroup('off-list'),
+        maxGroup('solo_agent', 'largest', 981_504),
+        maxGroup('chat_v3', 'largest', 250_000),
+        maxGroup('solo_agent', 'tie', 981_504),
+        maxGroup('chat_v3', 'tie', 981_504),
+        maxGroup('solo_agent', 'shrinking', 184_000),
+        maxGroup('solo_agent', 'capabilities', 981_504, {
+          model_detail_list: [{ model_name: 'capabilities__max', max_tokens: 16_000 }],
+        }),
+        { function: 'solo_work_lite', config_info_list: [{
+          ...batchEntry({ id: 'capabilities', maxMode: false, dev: 200_000, thinking: true }),
+          display_config: { multimodal: true, max_mode: false },
+        }] },
       ],
     })
     const byId = new Map(batch.map((entry) => [entry.id, entry]))
-    assert.equal(byId.get('max-elsewhere').function, 'solo_work_lite', 'display entry stays on the effort-declaring channel')
-    assert.equal(byId.get('max-elsewhere').maxMode, true, 'Max capability survives the cross-channel merge')
-    assert.equal(byId.get('max-elsewhere').maxContextWindow, 981_504)
-    assert.equal(byId.get('max-elsewhere').maxModeChannel, 'solo_agent', 'Max requests route to the channel that declared it')
+    assert.equal(byId.get('max-elsewhere').function, 'solo_work_lite', 'last entry still wins when neither channel declares efforts')
+    assert.equal(byId.get('max-elsewhere').maxMode, false, 'Dev metadata stays on the chosen entry')
+    const maxRoute = byId.get('max-elsewhere').maxModeRoute
+    assert.equal(maxRoute.maxMode, true, 'Max capability survives the cross-channel merge')
+    assert.equal(maxRoute.maxContextWindow, 981_504)
+    assert.equal(maxRoute.function, 'solo_agent', 'Max requests route to the channel that declared it')
     assert.equal(byId.get('max-not-bigger').maxMode, false, 'a Max window no larger than dev earns nothing')
-    assert.equal(byId.get('max-not-bigger').maxModeChannel, undefined)
+    assert.equal(byId.get('max-not-bigger').maxModeRoute, undefined)
     assert.equal(byId.get('max-without-window').maxMode, true)
     assert.equal(byId.get('max-without-window').maxContextWindow, undefined)
 
-    const wireFor = async (maxMode, model) => {
+    const wireFor = async (maxMode, model, maxModeModels) => {
       let wire
       const trae = new TraeAdapter({
         credentialRef: 'FIXTURE',
-        product: { ...TRAE, maxMode },
+        product: { ...TRAE, maxMode, maxModeModels },
         resolveCredential: async () => ({ access_token: 'fixture', machine_id: 'fixture', device_id: 'fixture', uid: 'fixture', refresh_token: '' }),
         refresh: async () => {},
         fetchRemoteModels: async () => batch,
         fetchImpl: async (_url, init) => { wire = init.body; return new Response('event: done\ndata: {"finish_reason":"stop"}\n\n') },
       })
       const resolved = await trae.resolveModel('trae', model)
-      await collect(trae.stream({ provider: 'trae', model, messages: [text('user', 'hello')] }))
-      return { resolved, sent: JSON.parse(wire) }
+      const listed = (await trae.listModels('trae')).find(row => row.id === model)
+      assert.deepEqual(listed.inputModalities, resolved.inputModalities)
+      await collect(trae.stream({ provider: 'trae', model, messages: [text('user', 'hello')],
+        ...(model === 'capabilities' ? { reasoningEffort: 'high' } : {}),
+      }))
+      return { resolved, sent: JSON.parse(wire), wire }
     }
+    // 不能把受限、自定义、不可见或未标 Max 的另一条配置借给普通模型。
+    for (const id of ['restricted', 'custom', 'hidden', 'disabled', 'not-chat', 'unmarked', 'off-list', 'shrinking']) {
+      const dev = await wireFor(false, id)
+      assert.deepEqual(await wireFor(true, id), dev, id)
+    }
+    for (const id of ['largest', 'tie']) {
+      const best = await wireFor(true, id)
+      assert.equal(best.sent.function, 'solo_agent', id)
+      assert.equal(best.sent.context_window_size, 981_504)
+      assert.equal((await wireFor(false, id)).sent.function, 'chat_v3')
+    }
+    const normal = await wireFor(false, 'capabilities')
+    assert.deepEqual(normal.resolved.inputModalities, ['text', 'image'])
+    assert.deepEqual(normal.resolved.reasoning.efforts.map(r => r.id), ['low', 'high'])
+    assert.equal(normal.sent.reasoning_effort, 'high')
+    assert.equal(normal.sent.function, 'solo_work_lite')
+    assert.deepEqual(await wireFor(true, 'capabilities', ['other']), normal, 'model excluded by Max allowlist')
+    const routed = await wireFor(true, 'capabilities')
+    assert.equal(routed.sent.function, 'solo_agent')
+    assert.deepEqual(routed.resolved.inputModalities, ['text'])
+    assert.equal(routed.resolved.reasoning, undefined)
+    assert.equal(routed.sent.reasoning_effort, undefined)
+    assert.equal(routed.resolved.defaultMaxTokens, 16_000)
+    assert.equal(routed.sent.max_tokens, 16_000)
     const maxElsewhere = await wireFor(true, 'max-elsewhere')
     assert.deepEqual(maxElsewhere.resolved.context, { contextWindow: 981_504 })
     assert.equal(maxElsewhere.sent.function, 'solo_agent')
@@ -291,8 +357,11 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
     assert.deepEqual(notBigger.resolved.context, { contextWindow: 200_000 }, 'dev stays the declared window, not the smaller Max entry')
     assert.equal(notBigger.sent.function, 'solo_agent')
     const withoutWindow = await wireFor(true, 'max-without-window')
-    assert.deepEqual(withoutWindow.resolved.context, { contextWindow: 232_768 }, 'Max without a declared max window still uses dev')
-    assert.equal(withoutWindow.sent.context_window_size, 232_768)
+    // 没有 max 数值，不能绕开 Dev 的 200K 上限或改变计费策略。
+    assert.deepEqual(withoutWindow, await wireFor(false, 'max-without-window'))
+    assert.deepEqual(withoutWindow.resolved.context, { contextWindow: 200_000 })
+    assert.equal(withoutWindow.sent.context_window_size, 200_000)
+    assert.equal(withoutWindow.sent.model_selection_strategy, undefined)
     console.log('ok  TRAE: Max capability is merged across channel entries, routed to the declaring channel, and never narrows dev')
 
     // #1055: TRAE projects request images like the other body-limited lanes,
