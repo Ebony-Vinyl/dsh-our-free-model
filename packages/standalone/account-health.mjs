@@ -116,14 +116,18 @@ export function quotaForecast(account, stats, now = Date.now()) {
   return best ?? null
 }
 
-export function accountsWithHealth(accounts, stats, now = Date.now()) {
+// Scope comes from the management route, never from request data. A
+// channel account and a subscription can have the same provider and id.
+export function accountsWithHealth(accounts, stats, now = Date.now(), scope = 'subscription') {
   const byAccount = new Map()
   for (const row of rows(stats, 7, now)) {
     if (!byAccount.has(row.account)) byAccount.set(row.account, [])
     byAccount.get(row.account).push(row)
   }
   return accounts.map(account => {
-    const id = healthId('subscription', account.provider, account.id)
-    return { ...account, health: reduceRows(byAccount.get(id) ?? [], now), forecast: quotaForecast(account, stats, now) }
+    const id = healthId(scope, account.provider, account.id)
+    const health = reduceRows(byAccount.get(id) ?? [], now)
+    if (scope === 'channel') return { ...account, health }
+    return { ...account, health, forecast: quotaForecast(account, stats, now) }
   })
 }

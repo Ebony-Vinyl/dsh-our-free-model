@@ -1029,8 +1029,14 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         const controller = new AbortController()
         const abort = () => controller.abort()
         res.once('close', abort)
-        try { json(res, 200, await channels.rpc(body, controller.signal)) }
-        finally { res.removeListener('close', abort) }
+        try {
+          const result = await channels.rpc(body, controller.signal)
+          if (body.method === 'account.list' && result?.ok === true && Array.isArray(result.value?.accounts)) {
+            const accounts = accountsWithHealth(result.value.accounts, stores.stats.get(), Date.now(), 'channel')
+            return json(res, 200, { ...result, value: { ...result.value, accounts } })
+          }
+          json(res, 200, result)
+        } finally { res.removeListener('close', abort) }
       }
     } else if (eac && pathname.startsWith(`${PREFIX}/eac/`)) {
       const params = new URL(req.url, 'http://localhost').searchParams

@@ -67,6 +67,35 @@ test('time windows merge sample counts before estimating percentiles; last resul
   assert.ok(!JSON.stringify(view).includes(id))
 })
 
+test('channel rows aggregate only their own provider and scope, without internal identifiers', () => {
+  const stats = store()
+  const account = { provider: 'trae', id: 'shared-id', nickname: 'fixture' }
+  function sample(scope, provider, model, kind) {
+    recordAccountHealth(stats, {
+      account: healthId(scope, provider, account.id), target: healthId(model), at: now, kind,
+      firstMs: 5, elapsedMs: 10, enforced: kind === 'rate_limit', cooldownUntil: now + minute,
+    })
+  }
+  sample('channel', 'trae', 'first', 'ok')
+  sample('channel', 'trae', 'second', 'rate_limit')
+  sample('channel', 'qoder', 'third', 'upstream')
+  sample('subscription', 'trae', 'fourth', 'client')
+  const rows = [account, { ...account, provider: 'qoder' }, { ...account, id: 'other' }]
+  const [trae, qoder, other] = accountsWithHealth(rows, stats.get(), now, 'channel')
+  assert.deepEqual(Object.keys(trae).sort(), [...Object.keys(account), 'health'].sort())
+  assert.equal(trae.health.calls, 2)
+  assert.equal(trae.health.successPercent, 50)
+  assert.equal(trae.health.cooldownUntil, now + minute)
+  assert.deepEqual(trae.health.failures, { rate_limit: 1 })
+  assert.equal(trae.health.firstP50, 5)
+  assert.equal(trae.health.totalP95, 10)
+  assert.deepEqual(qoder.health.failures, { upstream: 1 })
+  assert.equal(other.health, null)
+  assert.deepEqual(accountsWithHealth([account], stats.get(), now)[0].health.failures, { client: 1 })
+  assert.doesNotMatch(JSON.stringify(trae.health), /[a-f0-9]{32}|shared-id|fixture/)
+  assert.ok(!Object.hasOwn(account, 'health'))
+})
+
 test('estimate from two actual readings in the same window; stale, replenished, flat or missing data stays unknown', () => {
   const stats = store()
   const first = account(now - 5 * minute, 40)
@@ -131,9 +160,70 @@ test('readout labels in both locales, unknown latency, cooldown expiry and estim
     assert.equal(healthView(sample, now + 1000).status, copy['health.ready'])
     assert.equal(forecastText(null, now), copy['health.unknownEta'])
     const eta = { validUntil: now + 60000, depletedAt: now + 15 * minute }
-    assert.match(forecastText(eta, now), /15/)
+    for (const [minutes, cn, en] of [[15, '15分钟', '15 minutes'], [59, '59分钟', '59 minutes'],
+      [60, '1小时', '1 hour'], [90, '1.5小时', '1.5 hours'], [1440, '1天', '1 day'], [3600, '2.5天', '2.5 days']]) {
+      const text = forecastText({ ...eta, depletedAt: now + minutes * minute }, now)
+      assert.equal(text, lang === 'zh' ? '约 ' + cn + '后用完' : 'About ' + en + ' to depletion')
+    }
     assert.equal(forecastText(eta, now + minute), copy['health.unknownEta'])
     assert.equal(forecastText({ ...eta, depletedAt: null }, now), copy['health.later'])
     `], { cwd: new URL('../', import.meta.url) })
+  }
+})
+
+// Mount the standalone build of the real shared account list. An anchor
+// change, accidentally moving the readout outside its row, or indexing by
+// position after a reorder must be visible even without a browser.
+test('standalone channel rows keep health with their own balance and actions across reordering', async () => {
+  const { standaloneSharedUi } = await import('./lib/standalone-shared-ui.mjs')
+  const { transformSync } = await import('esbuild')
+  const bundle = standaloneSharedUi().load('\0ofm-shared-client')
+  const module = { exports: {} }
+  const slots = []
+  let i = 0
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat() }),
+    Fragment: 'fragment',
+    useState(initial) {
+      const n = i++
+      if (!(n in slots)) slots[n] = typeof initial === 'function' ? initial() : initial
+      return [slots[n], next => { slots[n] = typeof next === 'function' ? next(slots[n]) : next }]
+    },
+    useRef(initial) { return slots[i++] ??= { current: initial } },
+    useEffect() {}, useCallback: fn => fn, useMemo: fn => fn(),
+  }
+  const code = transformSync(bundle, { format: 'cjs' }).code
+  new Function('module', 'exports', 'require', code)(module, module.exports, () => react)
+  const { ChannelCard, CHANNEL_PROVIDERS, DICT } = module.exports.shared
+  const accounts = [{ id: 'a', health: { calls: 7 } }, { id: 'b', health: null }]
+  const props = {
+    channel: CHANNEL_PROVIDERS.find(row => row.id === 'trae'),
+    status: { accounts: { total: 2, enabled: 2 }, models: { total: 0 } },
+    t: key => DICT.zh[key], onError: (_channel, error) => { throw error }, onChanged() {},
+    rpc: async method => {
+      if (method === 'account.list') return { accounts }
+      if (method === 'credits.status') return { accounts: [] }
+      if (method === 'credits.balances') return { accounts: accounts.map(row => ({ accountId: row.id, balance: { total: 20 } })) }
+      assert.fail('unexpected call ' + method)
+    },
+    renderAccountHealth: row => react.createElement('readout', { calls: row?.calls ?? null }),
+  }
+  const all = node => !node?.type ? [] : [node, ...node.children.flatMap(all)]
+  const render = () => { i = 0; return all(ChannelCard(props)) }
+  const toggle = () => render().find(node => node.props.className === 'ofm_foldtoggle' && node.children.includes(DICT.zh['chan.fold.accounts'])).props.onClick()
+  for (const order of [accounts, [...accounts].reverse()]) {
+    accounts.splice(0, accounts.length, ...order)
+    toggle()
+    await new Promise(resolve => setImmediate(resolve))
+    const rows = render().filter(node => node.props.className?.split(' ').includes('ofm_acct'))
+    assert.equal(rows.length, 2)
+    for (const [index, row] of rows.entries()) {
+      assert.equal(row.props.key, order[index].id)
+      assert.ok(row.children.some(child => child?.props?.className === 'ofm_acctacts'))
+      assert.ok(row.children.some(child => child?.props?.className === 'ofm_creditbadge strong'))
+      assert.deepEqual(row.children.filter(child => child?.type === 'readout').map(child => child.props.calls),
+        [order[index].health?.calls ?? null])
+    }
+    toggle()
   }
 })
