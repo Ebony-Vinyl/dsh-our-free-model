@@ -74,6 +74,7 @@ const suites = [
   ['free-pool', 'free-pool-test.mjs', []],
   ['canonical-json', 'canonical-json-test.mjs', []],
   ['updater', 'updater-test.mjs', []],
+  ['upgrade-crash', 'upgrade-crash-test.mjs', []],
   ['update-cadence', 'update-cadence-test.mjs', []],
   ['upgrade-ui', 'upgrade-ui-test.mjs', []],
   ['reload', 'reload-test.mjs', []],

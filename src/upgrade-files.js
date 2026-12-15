@@ -10,8 +10,12 @@ const ENGINE_BINARY = /^vendor\/magpie\/bin\/magpie-(?:win32-(?:x64|arm64)\.exe|
 const LOCKED_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
 const SHA_RE = /^[0-9a-f]{64}$/
 
+function sha256(bytes) {
+  return crypto.createHash('sha256').update(bytes).digest('hex')
+}
+
 function sha256File(file) {
-  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+  return sha256(fs.readFileSync(file))
 }
 
 /**
@@ -135,7 +139,7 @@ function listContainedRuntimeDir(realRoot, dirRel, matchName) {
  * `installStaged` must not delete the development copy's test suite or feed
  * directory as "a file the new release dropped".
  */
-export function listPackageFiles(dir) {
+function listPackageFiles(dir) {
   const out = []
   const realRoot = existingPackageRoot(dir)
   if (realRoot === null) return out
@@ -176,7 +180,7 @@ function obsoletePackageFiles(realRoot, kept) {
  * does not abort a transaction that has not touched the installed package yet.
  * @returns {Promise<number>} files backed up
  */
-export async function backupPackage(pkgDir, backupDir) {
+async function backupPackage(pkgDir, backupDir) {
   const realPkgRoot = existingPackageRoot(pkgDir) ?? pkgDir
   const snapshot = packageSnapshot(realPkgRoot)
   const pending = `${backupDir}.pending-${crypto.randomUUID()}`
@@ -226,29 +230,32 @@ function packageSnapshot(dir) {
   return { files }
 }
 
-function verifySnapshot(dir, snapshot) {
+function verifySnapshot(dir, snapshot, pendingEntry = false) {
   const realRoot = existingPackageRoot(dir)
   const paths = realRoot === null ? [] : listPackageFiles(realRoot).sort()
   if (paths.join('\n') !== snapshot.files.map(file => file.path).sort().join('\n')) {
     throw new Error('rollback file set mismatch')
   }
   for (const file of snapshot.files) {
-    const found = assertSafePackageTarget(realRoot, file.path)
+    const target = pendingEntry && file.path === 'index.js' ? 'index.js.ofm-old' : file.path
+    const found = assertSafePackageTarget(realRoot, target)
     if (!found?.stat.isFile() || found.stat.size !== file.size || sha256File(found.path) !== file.sha256) {
       throw new Error(`rollback hash drift for ${file.path}`)
     }
   }
 }
 
-function backupSnapshot(backupDir) {
+function backupSnapshot(backupDir, receiptHash) {
   if (listPackageFiles(backupDir).length === 0) {
     throw new Error(`no rollback copy in ${backupDir} — leaving the installed package untouched`)
   }
   const metadata = assertSafePackageTarget(backupDir, '.ofm-backup.json')
   // Older releases did not leave a receipt. Keep their complete backups usable.
-  if (metadata === null) return packageSnapshot(backupDir)
-  if (!metadata.stat.isFile()) throw new Error('invalid rollback receipt')
-  const snapshot = JSON.parse(fs.readFileSync(metadata.path, 'utf8'))
+  if (metadata === null && !receiptHash) return packageSnapshot(backupDir)
+  if (!metadata?.stat.isFile()) throw new Error('invalid rollback receipt')
+  const bytes = fs.readFileSync(metadata.path)
+  if (receiptHash && sha256(bytes) !== receiptHash) throw new Error('rollback receipt changed during installation')
+  const snapshot = JSON.parse(bytes.toString('utf8'))
   if (!Array.isArray(snapshot?.files) || snapshot.files.length === 0
     || snapshot.files.some(file => file === null || typeof file !== 'object')
     || !snapshot.files.some(file => file.path === 'package.json')
@@ -271,21 +278,34 @@ function backupSnapshot(backupDir) {
 }
 
 /** Put a backed-up copy back in place (used when a swap or reload fails). */
-export function restoreBackup(backupDir, pkgDir) {
+function restoreBackup(backupDir, pkgDir, transaction) {
   // Never let a missing rollback copy turn into a wipe: listPackageFiles
   // answers [] for a directory that does not exist, and an install that has
   // never applied an update has no rollback copy at all — walking into the
   // delete loop with nothing to put back would empty the package (index.js,
   // client.js, src/*) while the running process keeps going from memory.
   const realBackupRoot = existingPackageRoot(backupDir) ?? backupDir
-  const snapshot = backupSnapshot(realBackupRoot)
+  const snapshot = backupSnapshot(realBackupRoot, transaction?.receiptHash)
   const kept = new Set(snapshot.files.map(file => file.path))
   let realPkgRoot = existingPackageRoot(pkgDir)
-  if (realPkgRoot !== null) for (const rel of kept) assertSafePackageTarget(realPkgRoot, rel)
+  if (realPkgRoot !== null) for (const rel of kept) {
+    assertSafePackageTarget(realPkgRoot, rel)
+    if (transaction) pendingInstallFile(realPkgRoot, rel + '.ofm-old')
+  }
   const obsolete = obsoletePackageFiles(realPkgRoot, kept)
+  if (transaction) {
+    // A later boot must not sweep unrelated files added after the crash.
+    const installed = new Set(transaction.targets)
+    if (obsolete.some(rel => !installed.has(rel))) throw new Error('unexpected files during interrupted upgrade')
+    // An interruption may leave the next file only partially copied. Do not
+    // follow a redirected scratch path or use it as a rollback source.
+    for (const rel of installed) pendingInstallFile(realPkgRoot, rel + '.ofm-new')
+    for (const rel of installed) removePending(realPkgRoot, rel)
+  }
   realPkgRoot ??= createPackageRoot(pkgDir)
   const failures = []
   for (const file of snapshot.files) {
+    if (transaction && file.path === 'index.js') continue
     const parts = file.path.split('/')
     const target = path.join(realPkgRoot, ...parts)
     // A denied replacement can leave the original file intact and locked.
@@ -296,7 +316,13 @@ export function restoreBackup(backupDir, pkgDir) {
     } catch { /* Try restoring a target that could not be verified. */ }
     // Attempt every entry even when a previous file could not be restored.
     try {
-      copyIntoPackage(path.join(realBackupRoot, ...parts), target)
+      const source = path.join(realBackupRoot, ...parts)
+      if (transaction) {
+        // Even a second crash must not truncate package.json: Node reads it
+        // before it can load the recovery entry.
+        const pending = stageReplacement(realPkgRoot, file.path, source, file.sha256, '.ofm-old')
+        fs.renameSync(pending, target)
+      } else copyIntoPackage(source, target)
     } catch (error) { failures.push(`${file.path} (${error?.message ?? error})`) }
   }
   // Restore first. Deleting every installed file before copying made a denied
@@ -308,6 +334,14 @@ export function restoreBackup(backupDir, pkgDir) {
         fs.rmSync(path.join(realPkgRoot, ...rel.split('/')), { force: true })
       }
       catch (error) { failures.push(`${rel} (${error?.message ?? error})`) }
+    }
+    if (transaction && !failures.length) {
+      // Keep the recovery entry in place until *everything* has been restored.
+      const entry = snapshot.files.find(file => file.path === 'index.js')
+      const pending = stageReplacement(realPkgRoot, entry.path, path.join(realBackupRoot, entry.path), entry.sha256, '.ofm-old')
+      verifySnapshot(realPkgRoot, snapshot, true)
+      assertSafePackageTarget(realPkgRoot, entry.path)
+      fs.renameSync(pending, path.join(realPkgRoot, entry.path))
     }
     verifySnapshot(realPkgRoot, snapshot)
   } catch (error) { failures.push(String(error?.message ?? error)) }
@@ -359,7 +393,7 @@ async function renameWithRetry(from, to, beforeRename) {
  * Reports obsolete files that could not be removed because they may be in
  * use or inaccessible. The caller still verifies all installed manifest files.
  */
-export async function installStaged(stageDir, pkgDir, files) {
+async function installStaged(stageDir, pkgDir, files) {
   return installStagedFiles(stageDir, pkgDir, files)
 }
 
@@ -371,7 +405,52 @@ function pendingInstallFile(realRoot, rel) {
   return pending
 }
 
-async function installStagedFiles(stageDir, pkgDir, files, onStart) {
+function removePending(root, rel, suffix = '.ofm-new') {
+  const stale = pendingInstallFile(root, rel + suffix)
+  if (stale) fs.rmSync(stale.path, { force: true })
+}
+
+// Normal installation and interrupted rollback use the same checked sibling
+// path. Never truncate a live file, including the entry or package metadata.
+function stageReplacement(root, rel, source, expected, suffix = '.ofm-new') {
+  const pending = path.join(root, rel + suffix)
+  assertSafePackageTarget(root, rel)
+  fs.mkdirSync(path.dirname(pending), { recursive: true })
+  removePending(root, rel, suffix)
+  try {
+    if (Buffer.isBuffer(source)) fs.writeFileSync(pending, source, { flag: 'wx', mode: 0o600 })
+    else fs.copyFileSync(source, pending, fs.constants.COPYFILE_EXCL)
+    if (!pendingInstallFile(root, rel + suffix) || (expected && sha256File(pending) !== expected)) {
+      throw new Error('pending file hash drift for ' + rel)
+    }
+    assertSafePackageTarget(root, rel)
+    return pending
+  } catch (error) {
+    if (error?.code !== 'EEXIST') {
+      try { removePending(root, rel, suffix) } catch { /* Preserve the original error. */ }
+    }
+    throw error
+  }
+}
+
+async function replaceFile(root, rel, source, expected) {
+  let pending
+  try {
+    pending = stageReplacement(root, rel, source, expected)
+    await renameWithRetry(pending, path.join(root, rel), () => {
+      pendingInstallFile(root, rel + '.ofm-new')
+      assertSafePackageTarget(root, rel)
+    })
+  } catch (error) {
+    if (pending) {
+      try { removePending(root, rel) } catch { /* Preserve the original error. */ }
+    }
+    if (!LOCKED_CODES.has(error?.code)) throw error
+    throw new Error(`cannot replace ${rel} (${error.code}): the file or its directory may be in use or access may be denied; close any process using it or check permissions, then retry`, { cause: error })
+  }
+}
+
+async function installStagedFiles(stageDir, pkgDir, files, onStart, recovery) {
   const realStageRoot = fs.realpathSync(stageDir)
   let realPkgRoot = existingPackageRoot(pkgDir)
   for (const rel of files) {
@@ -385,40 +464,13 @@ async function installStagedFiles(stageDir, pkgDir, files, onStart) {
   // The caller records the transaction only after the read-only preflight.
   onStart?.()
   realPkgRoot ??= createPackageRoot(pkgDir)
+  if (recovery) {
+    await replaceFile(realPkgRoot, 'index.js', recovery.entry, recovery.hash)
+    recovery.armed = true
+  }
   for (const rel of files) {
-    const parts = rel.split('/')
-    const source = path.join(realStageRoot, ...parts)
-    const target = path.join(realPkgRoot, ...parts)
-    const pendingRel = `${rel}.ofm-new`
-    const pending = `${target}.ofm-new`
-    let cleanPending = false
-    try {
-      assertSafePackageTarget(realPkgRoot, rel)
-      const stale = pendingInstallFile(realPkgRoot, pendingRel)
-      fs.mkdirSync(path.dirname(target), { recursive: true })
-      if (stale !== null) fs.rmSync(stale.path, { force: true })
-      try {
-        fs.copyFileSync(source, pending, fs.constants.COPYFILE_EXCL)
-        cleanPending = true
-      } catch (error) {
-        // EEXIST means the exclusive copy did not own the path.
-        cleanPending = error?.code !== 'EEXIST'
-        throw error
-      }
-      await renameWithRetry(pending, target, () => {
-        pendingInstallFile(realPkgRoot, pendingRel)
-        assertSafePackageTarget(realPkgRoot, rel)
-      })
-    } catch (error) {
-      if (cleanPending) {
-        try {
-          const partial = pendingInstallFile(realPkgRoot, pendingRel)
-          if (partial !== null) fs.rmSync(partial.path, { force: true })
-        } catch { /* Preserve the original failure. */ }
-      }
-      if (!LOCKED_CODES.has(error?.code)) throw error
-      throw new Error(`cannot replace ${rel} (${error.code}): the file or its directory may be in use or access may be denied; close any process using it or check permissions, then retry`, { cause: error })
-    }
+    if (recovery && rel === 'index.js') continue
+    await replaceFile(realPkgRoot, rel, path.join(realStageRoot, rel), recovery?.hashes.get(rel))
   }
   // Report obsolete files that cannot be removed with the current access.
   const retained = []
@@ -432,11 +484,20 @@ async function installStagedFiles(stageDir, pkgDir, files, onStart) {
       retained.push({ path: rel, code: error.code })
     }
   }
+  if (recovery) {
+    // index.js is the commit point. A kill on either side leaves a bootable
+    // recovery entry or the entire new graph, never the new entry alone.
+    const files = [...recovery.hashes].filter(([rel]) => rel !== 'index.js')
+      .map(([path, sha256]) => ({ path, sha256 }))
+    verifyInstalled(realPkgRoot, { files })
+    await replaceFile(realPkgRoot, 'index.js', path.join(realStageRoot, 'index.js'), recovery.hashes.get('index.js'))
+    recovery.committed = true
+  }
   return { retained }
 }
 
 /** Read back everything that was just written; one drifted byte aborts the swap. */
-export function verifyInstalled(pkgDir, manifest) {
+function verifyInstalled(pkgDir, manifest) {
   const realPkgRoot = fs.realpathSync(pkgDir)
   for (const file of manifest.files) {
     const target = assertSafePackageTarget(realPkgRoot, file.path)
@@ -445,7 +506,83 @@ export function verifyInstalled(pkgDir, manifest) {
   }
 }
 
+// This runs only when loading a package interrupted mid-swap. Static ESM
+// imports are linked before any top-level code runs, so this entry must have
+// no dependencies on the partly replaced tree, including updater.js itself.
+async function recoverBeforeImport(record) {
+  const entry = fileURLToPath(import.meta.url)
+  const root = fs.realpathSync(path.dirname(entry))
+  if (sha256(root) !== record.rootHash) throw new Error('interrupted upgrade belongs to another installation')
+  // A file watcher (or a second host) may observe the temporary entry during
+  // a live install. Never roll back underneath its writer.
+  if (process.pid === record.pid) {
+    if (globalThis[Symbol.for('our-free-model.upgrade-locks')]?.size) throw new Error('upgrade in progress')
+  } else {
+    let active = true
+    try { process.kill(record.pid, 0) }
+    catch (error) {
+      if (error?.code !== 'ESRCH') throw error
+      active = false
+    }
+    if (active) throw new Error('upgrade in progress')
+  }
+  const backup = path.resolve(root, record.backup)
+  restoreBackup(backup, root, record)
+  // Node has already cached the temporary index under its normal URL.
+  const url = pathToFileURL(path.join(root, 'index.js'))
+  url.searchParams.set('ofm-restored', record.receiptHash)
+  return import(url.href)
+}
+
+// END OFM RECOVERY RUNTIME
 export {
+  listPackageFiles, backupPackage, restoreBackup, installStaged, verifyInstalled,
+  prepareRecovery, rollbackInstall,
   ENGINE_BINARY, SHA_RE, sha256File, existingPackageRoot,
   verifySnapshot, backupSnapshot, installStagedFiles,
+}
+
+// Capture this generation's self-contained code before an upgrade can replace
+// it. No executable code is read from the journal, the stage or the backup.
+// Only the recovery runtime above the marker is copied to the temporary entry.
+let recoveryRuntime
+try {
+  const source = fs.readFileSync(new URL(import.meta.url), 'utf8')
+  const boundary = source.indexOf('\n// END OFM RECOVERY RUNTIME')
+  if (boundary > 0) recoveryRuntime = source.slice(0, boundary)
+} catch { /* A non-file loader can run the plugin but cannot perform a swap. */ }
+
+// Bind the receipt before touching the live package. Only a verified original
+// entry or a verified signed replacement may disarm the temporary entry.
+function prepareRecovery(root, backupDir, manifest) {
+  if (!recoveryRuntime) throw new Error('missing standalone upgrade recovery code')
+  const hashes = new Map(manifest.files.map(file => [file.path, file.sha256]))
+  if (!hashes.has('index.js')) throw new Error('missing release entry index.js')
+  const backup = fs.realpathSync(backupDir)
+  const receiptHash = sha256File(assertSafePackageTarget(backup, '.ofm-backup.json').path)
+  const snapshot = backupSnapshot(backup, receiptHash)
+  verifySnapshot(root, snapshot)
+  for (const file of snapshot.files) pendingInstallFile(root, file.path + '.ofm-old')
+  const record = {
+    rootHash: sha256(root), backup: path.relative(root, backup), receiptHash,
+    targets: [...hashes.keys()], pid: process.pid,
+  }
+  const entry = Buffer.from(recoveryRuntime + `
+export const { name, version, inject, apply, ANNOUNCEMENT_VERSION, loadChannelPack,
+  createApiRoutes, createPushHub, fromOpenAiMessages, buildStats } =
+  await recoverBeforeImport(${JSON.stringify(record)})
+`)
+  return { entry, hash: sha256(entry), record, hashes, armed: false, committed: false }
+}
+
+async function rollbackInstall(root, backupDir, recovery) {
+  if (recovery.committed) {
+    // A reload can fail after publication. Re-arm before undoing that version.
+    await replaceFile(root, 'index.js', recovery.entry, recovery.hash)
+  } else if (!recovery.armed) {
+    // A locked entry prevented even the first swap. There is nothing to undo.
+    verifySnapshot(root, backupSnapshot(fs.realpathSync(backupDir), recovery.record.receiptHash))
+    return
+  }
+  restoreBackup(backupDir, root, recovery.record)
 }

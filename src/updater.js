@@ -14,6 +14,8 @@
  *   replacing files on disk cannot disturb a live request;
  * - the installed package is backed up first, a failed verification restores
  *   it, and a failed reload also restores the disk from that same backup;
+ * - a temporary entry restores the pinned preimage before any plugin imports
+ *   if the process dies. The final entry is the last file published;
  * - replacements are written as `<file>.ofm-new` beside their target and
  *   renamed over it, so a crash mid-swap cannot truncate a file that the next
  *   boot will import (transient Windows EPERM from indexers is retried).
@@ -34,7 +36,7 @@ import { restrictPermissions } from './open-external.js'
 
 import {
   ENGINE_BINARY, SHA_RE, sha256File, existingPackageRoot, verifySnapshot, backupSnapshot,
-  backupPackage, restoreBackup, installStagedFiles, verifyInstalled,
+  backupPackage, prepareRecovery, rollbackInstall, installStagedFiles, verifyInstalled,
 } from './upgrade-files.js'
 export { backupPackage, restoreBackup, listPackageFiles, installStaged, verifyInstalled } from './upgrade-files.js'
 export { stableStringify }
@@ -776,6 +778,9 @@ export class PluginUpdater {
     this.error = ''
     this.applying = false
     this.history = this.loadHistory()
+    // The host may have been killed just before or just after publishing the
+    // final entry. Reconcile only journalled installs, never an active reload.
+    if (this.loadUpgradeState()?.pendingManifest) this.reconcileRecovery()
   }
 
   get stageDir() { return path.join(this.deps.dataDir, 'upgrade-stage') }
@@ -816,11 +821,22 @@ export class PluginUpdater {
     }
     if (upgradeLocks.has(this.deps.pkgDir) || !['installing', 'activating', 'recovery-required'].includes(state?.phase)) return
     try {
+      const { pendingManifest, ...transaction } = state
+      if (pendingManifest && state.phase !== 'recovery-required' && this.currentVersion() === state.to
+        && (this.deps.runningVersion ?? this.currentVersion()) === state.to) {
+        // A version string alone cannot clear the recovery blocker. Verify
+        // the signed target again and read back every installed byte.
+        const manifest = parseManifest(pendingManifest)
+        if (manifest.version !== state.to || !verifyManifestSignature(manifest, this.deps.manifestPublicKey)) return
+        verifyInstalled(this.deps.pkgDir, manifest)
+        this.saveUpgradeState({ ...transaction, phase: 'complete', activated: true, restartRequired: false })
+        return
+      }
       // The data directory may have an external alias (macOS /var, Windows
       // junction). Compare descendants only against the canonical backup root.
       verifySnapshot(this.deps.pkgDir, backupSnapshot(fs.realpathSync(this.backupDir)))
       if ((this.deps.runningVersion ?? this.currentVersion()) !== state.from) return
-      this.saveUpgradeState({ ...state, phase: 'rolled-back', error: '', diskRestored: true, runtimeRestored: true })
+      this.saveUpgradeState({ ...transaction, phase: 'rolled-back', error: '', diskRestored: true, runtimeRestored: true })
     } catch { /* keep the blocker until both the bytes and runtime match */ }
   }
 
@@ -982,6 +998,7 @@ export class PluginUpdater {
       onProgress({ phase: 'install' })
       const pkgRoot = existingPackageRoot(this.deps.pkgDir) ?? this.deps.pkgDir
       const backedUp = await backupPackage(pkgRoot, this.backupDir)
+      const recovery = prepareRecovery(pkgRoot, this.backupDir, manifest)
       // Let the host release files this release drops (a running engine image,
       // a locked cache) while the verified backup already exists. A throw here
       // leaves the installed package byte-for-byte untouched.
@@ -991,9 +1008,9 @@ export class PluginUpdater {
         const swap = await installStagedFiles(this.stageDir, pkgRoot, manifest.files.map(file => file.path), () => {
           state = { from: previous, to: manifest.version, at: Date.now(), phase: 'installing' }
           // Persist the intent before the first installed byte changes.
-          this.saveUpgradeState(state)
+          this.saveUpgradeState({ ...state, pendingManifest: manifest })
           installed = true
-        })
+        }, recovery)
         if (swap.retained.length > 0) {
           result.retained = swap.retained
           this.deps.log(`upgrade could not remove ${swap.retained.length} obsolete file(s): ${swap.retained.map(item => `${item.path} (${item.code})`).join(', ')}`)
@@ -1001,7 +1018,7 @@ export class PluginUpdater {
         verifyInstalled(pkgRoot, manifest)
         if (activate !== undefined) {
           state = { ...state, phase: 'activating' }
-          this.saveUpgradeState(state)
+          this.saveUpgradeState({ ...state, pendingManifest: manifest })
           onProgress({ phase: 'reload' })
           const activation = await activate(result)
           if (activation?.restartRequired === true) {
@@ -1033,7 +1050,7 @@ export class PluginUpdater {
         const safeToKeepInstalled = state.phase === 'activating' && error.runtimeRestored === true
         let restoreError = null
         if (!safeToKeepInstalled) {
-          try { restoreBackup(this.backupDir, pkgRoot) } catch (rollbackError) { restoreError = rollbackError }
+          try { await rollbackInstall(pkgRoot, this.backupDir, recovery) } catch (rollbackError) { restoreError = rollbackError }
         } else {
           restartRequired = true
         }
