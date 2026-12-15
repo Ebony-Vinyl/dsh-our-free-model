@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import crypto from 'node:crypto'
+import { mock } from 'node:test'
 import { createDesktopUpdater, selectDesktopRelease, newerVersion, installerChecksum } from '../packages/standalone/desktop-update.mjs'
 
 // `realpath` because macOS hands out a temp dir under `/var`, which is a symlink
@@ -88,6 +89,58 @@ try {
   await check('网络失败显示错误且允许重新检查恢复', async () => {
     const updater = manager('recovery'); mode = 'network'; updater.check(); assert.equal((await updater.settled()).phase, 'error')
     mode = 'ok'; assert.equal((await runCheck(updater)).available, true)
+  })
+  await check('重查失败清空上次的下载候选，不能继续下载过期版本', async () => {
+    const updater = manager('recheck')
+    await runCheck(updater)
+    mode = 'network'
+    try {
+      const checking = updater.check()
+      const failed = await updater.settled()
+      assert.equal(checking.available, false)
+      assert.equal(failed.phase, 'error')
+      assert.equal(failed.latest, null)
+      assert.equal(failed.available, false)
+      assert.equal(failed.checkedAt, null)
+      assert.throws(() => updater.download(), /先检查/)
+    } finally { mode = 'ok' }
+    assert.equal((await runCheck(updater)).available, true)
+  })
+  await check('持续有进度允许超过 30 秒，停滞、超出总时限或关闭时中止并清理下载', async () => {
+    // Advance virtual time only between reads, without relying on machine speed.
+    mock.timers.enable({ apis: ['setTimeout'] })
+    mock.method(AbortSignal, 'timeout', ms => {
+      const controller = new AbortController()
+      setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), ms)
+      return controller.signal
+    })
+    try {
+      for (const kind of ['slow', 'stalled', 'deadline', 'closed']) {
+        const updater = manager(kind, { fetchImpl: async (url, { signal }) => {
+          if (!url.endsWith('.exe')) return fixtureFetch(url)
+          let offset = 0
+          return new Response(new ReadableStream({
+            pull(controller) {
+              if (offset === bytes.length) return controller.close()
+              if (kind === 'closed' && offset > 0) updater.close()
+              mock.timers.tick(kind === 'stalled' && offset > 0 ? 30_001 : 25_000)
+              signal.throwIfAborted()
+              const next = Math.min(bytes.length, offset + (kind === 'deadline' ? 1 : 10))
+              controller.enqueue(bytes.subarray(offset, next))
+              offset = next
+            },
+          }, { highWaterMark: 0 }))
+        } })
+        await runCheck(updater)
+        updater.download()
+        const state = await updater.settled()
+        const dir = path.join(scratch, kind, 'desktop-updates')
+        assert.equal(state.phase, kind === 'slow' ? 'ready' : 'error', kind)
+        if (kind !== 'slow') assert.match(state.error, kind === 'closed' ? /停止/ : /超时/)
+        assert.equal(fs.existsSync(path.join(dir, 'ready.json')), kind === 'slow')
+        assert.ok(!fs.readdirSync(dir).some(name => name.endsWith('.part')))
+      }
+    } finally { mock.reset() }
   })
   await check('实际管理接口要求私有会话与同源，且不提供 HTTP 安装入口', async () => {
     const savedFetch = globalThis.fetch

@@ -180,6 +180,8 @@ npm run start:standalone
 
 配置好 NVIDIA NIM 后，可在独立端通过 `POST /v1/embeddings` 调用已核验的向量模型。跨设备使用时需开启局域网中继，并使用独立的 LAN Key。
 
+Windows x64 桌面端通过「检查更新」获取正式安装包。下载过程中有持续进度时不再受 30 秒总时限影响；检查失败请先重试，详见[公告与升级](docs/features.md#公告与升级)。
+
 ### 安装遇到问题
 
 `PROFILE_UPGRADE_REQUIRED`、`ERR_PNPM_VIRTUAL_STORE_DIR_MAX_LENGTH_DIFF`、`git ls-remote` 失败、profile 被 Electron 独占，这四种报错的原因与处理方式见[安装说明](docs/install.md)。
@@ -206,7 +208,7 @@ npm run start:standalone
 | 免费模型 | 免费车道清单，鱼缸水位是可用模型占比 |
 | 路由 | 降级链编辑器 |
 | 省 Token | 压缩开关（含 Headroom）、两族提示词档位、五个本地应答（建议模式只检查最后一条用户消息）、节省统计 |
-| EAC 模型 | EAC 授权与模型，水位是资源池负载 |
+| EAC 模型 | EAC 授权与模型、NVIDIA NIM 公开能力预览，水位是资源池负载 |
 | EAC router | 十张渠道卡：登录、账号、模型开关、一键领取积分 |
 | 聚合渠道 | 提供商注册表、Key、测试、发现模型、Base URL 覆盖 |
 | 模型工作台（magpie） | 订阅账号与本地模型工作台，macOS / Linux 可启动通过签名校验的已安装版本 |

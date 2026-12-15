@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { buildAggregateCatalog, postAggregateJson, postAggregateStreamed, setNvidiaAccessReader } from '../../../../src/aggregate.js'
-import { forwardFailure } from '../../../../src/http.js'
+import { forwardFailure, STAR_REQUIRED_MESSAGE } from '../../../../src/http.js'
 import { createEmbeddingsForward } from '../../../standalone/embeddings-forward.mjs'
 import { createNvidiaHostPorts } from '../nvidia-ports.mjs'
 
@@ -30,6 +30,18 @@ async function provider() {
   }
 }
 
+test('the public Star error uses the fixed bilingual message, not the provider detail', () => {
+  for (const code of ['STAR_REQUIRED', 'star_required']) {
+    const response = forwardFailure({ failure: { code, status: 403, message: 'private-token-fixture' } })
+    assert.deepEqual(response, {
+      status: 403, error: { message: STAR_REQUIRED_MESSAGE, type: 'permission_error', code: 'star_required' }, retryAfterMs: undefined, classified: true,
+    })
+    assert.match(response.error.message, /GitHub Star/)
+    assert.match(response.error.message, /验证/)
+    assert.doesNotMatch(response.error.message, /private-token-fixture/)
+  }
+})
+
 test('NVIDIA star gate blocks each entry before upstream, allows fresh starred users, and caches checks', async t => {
   const upstream = await provider()
   t.after(async () => {
@@ -45,9 +57,6 @@ test('NVIDIA star gate blocks each entry before upstream, allows fresh starred u
   const deny = error => error?.code === 'STAR_REQUIRED' && error.status === 403
     && error.message === 'Sign in to EAC and star the OFM repository on GitHub to use NVIDIA NIM.'
     && !error.message.includes('private-login-fixture') && !error.message.includes('private-token-fixture')
-  assert.deepEqual(forwardFailure({ failure: { code: 'STAR_REQUIRED', status: 403, message: 'fixed gate message' } }), {
-    status: 403, error: { message: 'fixed gate message', type: 'permission_error', code: 'STAR_REQUIRED' }, retryAfterMs: undefined, classified: true,
-  })
 
   setNvidiaAccessReader(null)
   await assert.rejects(() => postAggregateJson({ config, providerId: 'nvidia_nim', modelId: 'nvidia/nemotron-3.5-lightning-30b-a3b',

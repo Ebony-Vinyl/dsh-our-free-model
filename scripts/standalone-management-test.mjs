@@ -143,6 +143,9 @@ async function verifyCoreManagementSummary() {
     assert.equal(response.status, 200)
     const summary = await response.json()
     assert.equal(summary.catalog.length, 6)
+    assert.ok(summary.nvidiaPreview.some(row => row.kind === 'embedding'))
+    assert.ok(summary.nvidiaPreview.some(row => row.audioInput))
+    assert.ok(!summary.catalog.some(row => row.providerId === 'nvidia_nim'))
     assert.equal(summary.catalog.every(row => row.routable === true), true)
   } finally {
     server.closeAllConnections()

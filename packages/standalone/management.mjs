@@ -8,6 +8,7 @@ import { c10Failure, c10Fault, c10UpstreamFault, serveC10Audio, withRequestSigna
 import { C10_CLOUD_VISION, c10VisionFor } from '../../src/adapter.js'
 import { createLocalModels } from '../../src/local-models.js'
 import { postAggregateStreamed } from '../../src/aggregate.js'
+import { nvidiaModelPreview } from '../../src/providers/index.js'
 import { structuralRejection } from '../../src/trust.js'
 import { workbenchHttpFailure, serveCandidateRpc, isCandidatePageResource } from '../../src/plugin-platform/dist/host.mjs'
 import { openLoginTerminal } from './login-terminal.mjs'
@@ -450,6 +451,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       ...info(),
       channels: channels?.state(),
       eacAuth: eac?.cached(),
+      nvidiaPreview: nvidiaModelPreview(),
       settings: managementSettings(stores.settings.get()),
       catalogSyncedAt: stores.settings.get().catalogSyncedAt ?? 0,
       probedAt: available.at ?? 0,

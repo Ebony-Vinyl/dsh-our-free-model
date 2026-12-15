@@ -4,7 +4,10 @@ import { hubApi, hubFailure, hubRequest, hubStream } from './api'
 import { acceptEvent, readEventStream } from './events'
 import { capabilityState, mergeJob } from './policy'
 import type { Capability, HubEvent, HubStatus, Job } from './types'
-import type { Host } from '../types'
+import type { Host, Summary } from '../types'
+import { PageActivity } from '../runtime/activity'
+import { freshNvidiaCheck, needsNvidiaNimAuth, NVIDIA_STATUS_MAX_AGE_MS } from '../nvidia'
+import { t } from '../i18n.mjs'
 
 export function useHubResource<T>(path: string | null) {
   const [data, setData] = useState<T>(), [error, setError] = useState(''), [loading, setLoading] = useState(false)
@@ -30,7 +33,7 @@ export function useHubResource<T>(path: string | null) {
 }
 type HubContextValue = { status?: HubStatus; capabilities: Capability[]; jobs: Job[]; loading: boolean; error: string;
   connection: 'connecting' | 'live' | 'offline' | 'denied'; revision: number; pending: string; toast: string;
-  nvidia: { checked: boolean; available: boolean; authorized: boolean; starred: boolean; repo?: string; error: string; locked: boolean };
+  nvidia: { checked: boolean; checkedAt?: number; available: boolean; authorized: boolean; starred: boolean; repo?: string; error: string; locked: boolean };
   refreshNvidia(): Promise<void>;
   refresh(): Promise<void>; addJob(job: Job): void; run<T>(name: string, action: (signal: AbortSignal) => Promise<T>, apply?: (value: T) => void): Promise<void>;
   module(id: string): boolean; capability(id: string, modelId?: string): Capability | undefined; dismiss(): void }
@@ -41,18 +44,25 @@ export function HubProvider({ host, children }: { host: Host; children: ReactNod
   const [status, setStatus] = useState<HubStatus>(), [capabilities, setCapabilities] = useState<Capability[]>([]), [jobs, setJobs] = useState<Job[]>([])
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [connection, setConnection] = useState<HubContextValue['connection']>('connecting')
   const [revision, setRevision] = useState(0), [pending, setPending] = useState(''), [toast, setToast] = useState('')
-  const [nvidia, setNvidia] = useState<HubContextValue['nvidia']>({ checked: false, available: false, authorized: false, starred: false, error: '', locked: false })
+  const [nvidia, setNvidia] = useState<HubContextValue['nvidia']>({ checked: false, available: false, authorized: false, starred: false, error: '', locked: true })
   const lifecycle = useRef<AbortController | null>(null), operation = useRef<AbortController | null>(null), refreshId = useRef(0)
   const addJob = useCallback((job: Job) => { setJobs(rows => mergeJob(rows, job)) }, [])
+  const active = useContext(PageActivity), authId = useRef(0)
   const refreshNvidia = useCallback(async () => {
     const signal = lifecycle.current?.signal
     if (!signal || signal.aborted) return
+    const current = ++authId.current
+    setNvidia(previous => ({ ...previous, checked: false, locked: true, error: '' }))
     try {
-      const status = await host.request<{ available?: boolean; authorized?: boolean; starred?: boolean; repo?: string }>('/eac/status', undefined, 20000, signal)
-      if (!signal.aborted) setNvidia({ checked: true, available: status?.available === true, authorized: status?.authorized === true,
-        starred: status?.starred === true, repo: typeof status?.repo === 'string' ? status.repo : undefined, error: '', locked: status?.authorized !== true || status?.starred !== true })
-    } catch (reason) {
-      if (!signal.aborted) setNvidia(previous => ({ ...previous, checked: true, error: hubFailure(reason), locked: true }))
+      const status = await host.request<Summary['eacAuth']>('/eac/status', undefined, 20000, signal)
+      if (signal.aborted || current !== authId.current) return
+      const unavailable = status?.available !== true || status.mode !== 'worker' || status.regionUnavailable === true
+      const unverified = status?.unverified || status?.verificationFailure != null || !freshNvidiaCheck(status?.checkedAt)
+      setNvidia({ checked: true, checkedAt: status?.checkedAt, available: !unavailable, authorized: status?.authorized === true, starred: status?.starred === true,
+        repo: typeof status?.repo === 'string' ? status.repo : undefined, locked: needsNvidiaNimAuth(status),
+        error: unavailable ? t('lh.nvidia.unavailable') : unverified ? t('lh.nvidia.unverified') : '' })
+    } catch {
+      if (!signal.aborted && current === authId.current) setNvidia(previous => ({ ...previous, checked: true, error: t('lh.nvidia.unverified'), locked: true }))
     }
   }, [host])
   const refresh = useCallback(async () => {
@@ -71,8 +81,6 @@ export function HubProvider({ host, children }: { host: Host; children: ReactNod
   }, [])
   useEffect(() => {
     const controller = new AbortController(); lifecycle.current = controller
-    void refreshNvidia()
-    const nvidiaTimer = setInterval(() => { void refreshNvidia() }, 60_000)
     let cursor = '', attempt = 0, refreshTimer: ReturnType<typeof setTimeout> | undefined, progressTimer: ReturnType<typeof setTimeout> | undefined
     const stagedJobs = new Map<string, Job>()
     const flushJobs = () => { progressTimer = undefined; const batch = [...stagedJobs.values()]; stagedJobs.clear(); setJobs(rows => batch.reduce(mergeJob, rows)) }
@@ -116,8 +124,19 @@ export function HubProvider({ host, children }: { host: Host; children: ReactNod
         await delay(Math.min(15000, 1000 * 2 ** Math.min(attempt++, 4)))
       }
     })()
-    return () => { controller.abort(); operation.current?.abort(); clearInterval(nvidiaTimer); if (refreshTimer) clearTimeout(refreshTimer); if (progressTimer) clearTimeout(progressTimer); lifecycle.current = null; refreshId.current++ }
-  }, [addJob, refresh, refreshNvidia])
+    return () => { controller.abort(); operation.current?.abort(); if (refreshTimer) clearTimeout(refreshTimer); if (progressTimer) clearTimeout(progressTimer); lifecycle.current = null; refreshId.current++ }
+  }, [addJob, refresh])
+  useEffect(() => {
+    if (!active) return
+    void refreshNvidia()
+    return () => { authId.current++ }
+  }, [active, refreshNvidia])
+  useEffect(() => {
+    if (!active || !nvidia.checked) return
+    const delay = nvidia.locked ? 60_000 : Math.max(0, (nvidia.checkedAt ?? 0) + NVIDIA_STATUS_MAX_AGE_MS - Date.now())
+    const timer = setTimeout(() => { void refreshNvidia() }, delay)
+    return () => clearTimeout(timer)
+  }, [active, nvidia, refreshNvidia])
   const run = useCallback(async <T,>(name: string, action: (signal: AbortSignal) => Promise<T>, apply?: (value: T) => void) => {
     if (operation.current || !lifecycle.current || lifecycle.current.signal.aborted) return
     const controller = new AbortController(); operation.current = controller

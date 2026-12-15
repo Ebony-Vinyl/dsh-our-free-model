@@ -5,7 +5,7 @@ import { t } from '../../i18n.mjs'
 import { Empty, Field, Heading, Notice, ResourceState } from '../components'
 import { hubFailure } from '../api'
 import { capabilityApi, useCapabilityAction } from '../capability-api'
-import { useHubResource } from '../state'
+import { useHub, useHubResource } from '../state'
 import type { StructuredModel, StructuredPrediction, StructuredValidation } from '../capability-types'
 import type { StudioProps } from '../types'
 import '../capability.css'
@@ -32,6 +32,7 @@ function display(value: unknown) {
 }
 
 export default function Structured(_props: StudioProps) {
+  const predict = useHub().capability('tabular.predict')
   const models = useHubResource<{ models: StructuredModel[] }>('/structured/models'), action = useCapabilityAction(structuredFailure)
   const [source, setSource] = useState(initialEnvelope), [validation, setValidation] = useState<StructuredValidation>(), [validatedSource, setValidatedSource] = useState(''), [prediction, setPrediction] = useState<StructuredPrediction>()
   const [editorError, setEditorError] = useState('')
@@ -49,7 +50,7 @@ export default function Structured(_props: StudioProps) {
     if (what === 'validate') {
       setPrediction(undefined)
       void action.run('validate', signal => capabilityApi.structured.validate(body, signal), value => { setValidation(value); setValidatedSource(source) })
-    } else if (validation?.valid && validatedSource === source) {
+    } else if (predict && validation?.valid && validatedSource === source) {
       setPrediction(undefined)
       void action.run('predict', signal => capabilityApi.structured.predict(body, signal), setPrediction)
     }
@@ -64,7 +65,7 @@ export default function Structured(_props: StudioProps) {
     <Card className="lh-card"><div className="lh-title-icon lh-cap-card-title"><Braces size={18} /><h2>{t('lh.structured.envelope')}</h2></div>
       <Field label={t('lh.structured.envelopeHelp')} help={t('lh.structured.jsonHelp')}><textarea className="lh-structured-editor" rows={22} spellCheck={false} value={source} disabled={Boolean(action.busy)} aria-invalid={Boolean(editorError)} onChange={event => changed(event.target.value)} /></Field>
       {editorError && <Notice error>{editorError}</Notice>}
-      <div className="lh-actions"><Button variant="outline" busy={action.busy === 'validate'} disabled={!source.trim() || Boolean(action.busy)} onClick={() => request('validate')}><ClipboardCheck size={15} />{t('lh.structured.validate')}</Button><Button busy={action.busy === 'predict'} disabled={!validation?.valid || validatedSource !== source || Boolean(action.busy)} onClick={() => request('predict')}><Table2 size={15} />{t('lh.structured.predict')}</Button></div>
+      <div className="lh-actions"><Button variant="outline" busy={action.busy === 'validate'} disabled={!source.trim() || Boolean(action.busy)} onClick={() => request('validate')}><ClipboardCheck size={15} />{t('lh.structured.validate')}</Button><Button busy={action.busy === 'predict'} disabled={action.locked || !predict || !validation?.valid || validatedSource !== source || Boolean(action.busy)} onClick={() => request('predict')}><Table2 size={15} />{t('lh.structured.predict')}</Button></div>
     </Card>
     {action.error && <Notice error><strong>{unavailableReason ? t('lh.structured.fixedUnavailable') : t('lh.structured.fixedError')}</strong><p>{action.error}</p></Notice>}
     {action.busy && <ResourceState resource={{ loading: true, error: '', reload: () => request(action.busy === 'validate' ? 'validate' : 'predict') }} />}
