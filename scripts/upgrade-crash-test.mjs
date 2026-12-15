@@ -40,7 +40,7 @@ const options = root => ({
 const boot = async root => {
   const { pkgDir } = options(root)
   const plugin = await import(pathToFileURL(path.join(pkgDir, 'index.js')))
-  assert.equal(plugin.apply(), plugin.version)
+  assert.equal(await plugin.apply(), plugin.version)
   console.log(plugin.version)
 }
 
@@ -55,6 +55,10 @@ if (process.argv[2] === 'contend') {
   await assert.rejects(updater.apply(), /upgrade is already running/)
 } else if (process.argv[2] === 'install') {
   const [, , , root, when] = process.argv
+  if (when === 'cold-import') next['index.js'] = "import { absent } from './src/aggregate.js'; export const version = absent"
+  if (when === 'cold-apply') next['index.js'] += "; apply = () => { throw new Error('sync startup failed') }"
+  if (when === 'cold-reject') next['index.js'] += "; apply = async () => { throw new Error('async startup failed') }"
+  if (when === 'cold-kill') next['index.js'] += "; apply = () => process.kill(process.pid, 'SIGKILL')"
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519')
   put(root, 'public', publicKey.export({ format: 'der', type: 'spki' }).toString('base64'))
   const manifest = parseManifest({ version: after, base: '../',
@@ -97,9 +101,25 @@ if (process.argv[2] === 'contend') {
       process.kill(process.pid, 'SIGKILL')
     }
   }
-  await updater.apply({ activate: async () => { throw new Error('reload refused') } })
+  if (when.startsWith('cold-')) {
+    await updater.apply({ activate: async () => ({ restartRequired: true, restored: true, ok: false }) })
+    process.exit(0)
+  }
+  await updater.apply({ activate: async () => {
+    if (when === 'commit') return { ok: true, version: after }
+    throw new Error('reload refused')
+  } })
   assert.fail('installation should have been interrupted')
 } else if (process.argv[2] === 'boot') {
+  if (process.argv[4]?.startsWith('confirm-')) {
+    const rename = fs.renameSync
+    fs.renameSync = (from, to) => {
+      const commit = to === path.join(process.argv[3], 'pkg/index.js')
+      if (commit && process.argv[4] === 'confirm-before') process.kill(process.pid, 'SIGKILL')
+      rename(from, to)
+      if (commit && process.argv[4] === 'confirm-after') process.kill(process.pid, 'SIGKILL')
+    }
+  }
   if (process.argv[4] === 'interrupt-restore') {
     const rename = fs.renameSync
     fs.renameSync = (from, to) => {
@@ -114,10 +134,14 @@ if (process.argv[2] === 'contend') {
       encoding: 'utf8', timeout: 15_000, env: { ...process.env, NODE_OPTIONS: '' },
     })
   }
-  function interrupt(t, at) {
+  function prepare(t) {
     const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ofm crash # '))
     t.after(() => fs.rmSync(root, { recursive: true, force: true }))
     for (const [rel, body] of Object.entries(old)) put(path.join(root, 'pkg'), rel, body)
+    return root
+  }
+  function interrupt(t, at) {
+    const root = prepare(t)
     const cut = run(root, 'install', at)
     assert.ifError(cut.error)
     assert.ok(fs.existsSync(path.join(root, 'cut')), cut.stderr)
@@ -139,6 +163,56 @@ if (process.argv[2] === 'contend') {
     assert.equal(updater.status().phase, expected === before ? 'rolled-back' : 'complete')
     assert.equal(run(root, 'boot').stdout.trim(), expected)
   }
+  function cold(t, mode) {
+    const root = prepare(t)
+    const install = run(root, 'install', mode)
+    assert.equal(install.status, 0, install.stderr)
+    return root
+  }
+  for (const mode of ['cold-import', 'cold-apply', 'cold-reject', 'cold-kill']) {
+    test(mode + ' cannot strand the package on a broken generation', t => {
+      const root = cold(t, mode)
+      const failed = run(root, 'boot')
+      assert.notEqual(failed.status, 0)
+      if (mode === 'cold-kill' && process.platform !== 'win32') assert.equal(failed.signal, 'SIGKILL')
+      else if (mode !== 'cold-kill') assert.match(failed.stderr, /absent|startup failed/)
+      restart(root, before)
+    })
+  }
+  for (const at of ['confirm-before', 'confirm-after']) {
+    test('a kill at the atomic startup confirmation boundary: ' + at, t => {
+      const root = cold(t, 'cold-good')
+      const killed = run(root, 'boot', at)
+      assert.notEqual(killed.status, 0)
+      if (process.platform !== 'win32') assert.equal(killed.signal, 'SIGKILL')
+      restart(root, at === 'confirm-before' ? before : after)
+    })
+  }
+  for (const drift of ['manifest', 'dependency', 'entry']) {
+    test('cold trial rechecks the old entry’s pinned ' + drift + ' before import', t => {
+      const root = cold(t, 'cold-good')
+      const { pkgDir, dataDir } = options(root)
+      if (drift === 'manifest') {
+        const journal = path.join(dataDir, 'upgrade-state.json')
+        const state = JSON.parse(fs.readFileSync(journal))
+        state.pendingManifest.signature = ''
+        fs.writeFileSync(journal, JSON.stringify(state))
+      } else {
+        const rel = drift === 'dependency' ? 'src/late.js' : fs.readdirSync(pkgDir).find(f => f.startsWith('.ofm-candidate-'))
+        put(pkgDir, rel, "throw new Error('should never be imported')")
+      }
+      const failed = run(root, 'boot')
+      assert.match(failed.stderr, /pending manifest changed|installed hash drift/)
+      restart(root, before)
+    })
+  }
+  test('only the first successful apply publishes the signed entry', t => {
+    const root = cold(t, 'cold-good')
+    const config = options(root)
+    assert.equal(new PluginUpdater(config).status().phase, 'awaiting-start')
+    assert.notEqual(fs.readFileSync(path.join(config.pkgDir, 'index.js'), 'utf8'), next['index.js'])
+    restart(root, after)
+  })
   for (const at of [1, 6, 10, 29, 'commit', 'rollback']) {
     test('SIGKILL after package rename ' + at + ' boots a complete generation', t => {
       restart(interrupt(t, at), at === 'commit' ? after : before)
