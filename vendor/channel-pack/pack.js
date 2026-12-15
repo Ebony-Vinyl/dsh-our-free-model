@@ -39000,6 +39000,11 @@ function applyTraeRefresh(previous, exchange, nowMs = Date.now()) {
 function isTraeModelCallable(model) {
   return model.isCustomModel !== true && model.isEnabled !== false;
 }
+function isTraeModelUsable(model, options = {}) {
+  if (!isTraeModelCallable(model)) return false;
+  if (options.hideInternal === true && model.isHidden === true) return false;
+  return true;
+}
 function readContextWindowField(entry) {
   const raw = entry.context_window_tokens ?? entry.ContextWindowTokens;
   if (typeof raw !== "object" || raw === null) return void 0;
@@ -39132,6 +39137,11 @@ function parseJsonObject(raw) {
     return void 0;
   }
 }
+function traeMaxWindow(model) {
+  if (model?.maxMode !== true || !isTraeModelUsable(model, { hideInternal: true }) || isTraePlanRestricted(model)) return void 0;
+  const size = model.maxContextWindow;
+  return size !== void 0 && Number.isSafeInteger(size) && size > 0 ? Math.min(size, TRAE_MAX_CONTEXT_TOKENS) : void 0;
+}
 function parseTraeConfigEntry(entry, channel) {
   const id = readStringField2(entry, "config_name") || readStringField2(entry, "ConfigName");
   if (id.length === 0) return void 0;
@@ -39185,11 +39195,13 @@ function parseTraeBatchModelList(body, channelPriority = TRAE_CHANNELS) {
   const rankOf = (channel) => channelPriority.indexOf(channel);
   const byId = /* @__PURE__ */ new Map();
   const chosenRank = /* @__PURE__ */ new Map();
+  const maxById = /* @__PURE__ */ new Map();
   for (const group of groups) {
     if (typeof group !== "object" || group === null) continue;
     const g = group;
     const channel = readStringField2(g, "function") || readStringField2(g, "Function");
-    if (channel.length === 0 || rankOf(channel) < 0) continue;
+    const rank = rankOf(channel);
+    if (channel.length === 0 || rank < 0) continue;
     const list = g.config_info_list ?? g.ConfigInfoList;
     if (!Array.isArray(list)) continue;
     for (const item of list) {
@@ -39199,23 +39211,33 @@ function parseTraeBatchModelList(body, channelPriority = TRAE_CHANNELS) {
       if (model.usage !== void 0 && model.usage !== "chat_completion") continue;
       if (model.isEnabled === false) continue;
       if (model.isHidden === true) continue;
+      const size = traeMaxWindow(model);
+      if (size !== void 0 && size > TRAE_DEV_CONTEXT_TOKENS) {
+        const best = maxById.get(model.id);
+        if (!best || size > best.size || size === best.size && rank < best.rank) {
+          maxById.set(model.id, { model, size, rank });
+        }
+      }
       const incumbent = byId.get(model.id);
       if (incumbent === void 0) {
         byId.set(model.id, model);
-        chosenRank.set(model.id, rankOf(channel));
+        chosenRank.set(model.id, rank);
         continue;
       }
       const incumbentHasEffort = declaresReasoningOptions(incumbent);
       const candidateHasEffort = declaresReasoningOptions(model);
       if (incumbentHasEffort && !candidateHasEffort) continue;
       if (incumbentHasEffort && candidateHasEffort) {
-        if (rankOf(channel) >= (chosenRank.get(model.id) ?? 0)) continue;
+        if (rank >= (chosenRank.get(model.id) ?? 0)) continue;
       }
       byId.set(model.id, model);
-      chosenRank.set(model.id, rankOf(channel));
+      chosenRank.set(model.id, rank);
     }
   }
-  return [...byId.values()];
+  return Array.from(byId.values(), (model) => {
+    const route = maxById.get(model.id)?.model;
+    return route && route !== model ? { ...model, maxModeRoute: route } : model;
+  });
 }
 function declaresReasoningOptions(model) {
   const config = model.reasoningConfig;
@@ -40191,8 +40213,8 @@ var TraeAdapter = class extends LlmAdapter3 {
    * `_model`，即刻意忽略模型），理由是「SOLO 通道未见图片能力」—— 实测证伪：
    * 远端一直在目录里声明该能力，且直发图片后模型真的看得见。
    */
-  inputModalitiesFor(model) {
-    return this.remoteMeta.get(model)?.multimodal === true ? ["text", "image"] : ["text"];
+  inputModalitiesFor(meta) {
+    return meta?.multimodal === true ? ["text", "image"] : ["text"];
   }
   /**
    * 该模型所属的聊天通道（`function`）。
@@ -40211,35 +40233,24 @@ var TraeAdapter = class extends LlmAdapter3 {
    * 白名单 + 模型来自兜底表」的组合出现两条判据不一致；故准入只在解析器一处
    * 执行（单一真相源）。
    */
-  channelFor(model) {
-    const channel = this.remoteMeta.get(model)?.function;
+  channelFor(meta) {
+    const channel = meta?.function;
     return channel !== void 0 && channel.length > 0 ? channel : this.product.function;
   }
-  /**
-   * 采用远端声明，Dev 保留 200K 上限，Max 上限为 1M。
-   */
-  contextWindowFor(model, maxMode) {
-    const meta = this.remoteMeta.get(model);
-    const declared = maxMode ? meta?.maxContextWindow : meta?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow;
-    return declared === void 0 ? void 0 : Math.min(declared, maxMode ? TRAE_MAX_CONTEXT_TOKENS : TRAE_DEV_CONTEXT_TOKENS);
-  }
-  /**
-   * 该模型本次是否启用 Max 路由。
-   *
-   * 三个条件缺一不可（对齐 `Trae2api-cn/trae_remote_client.py:249-277`）：
-   * 1. 产品级开关显式开启（偏好文件或 `DSH_TRAE_MAX_MODE`）；
-   * 2. 远端 `display_config.max_mode === true` —— **绝不**给未标记的模型硬套
-   *    Max 参数，上游会拒绝（`_max_mode_requested` 的注释明写
-   *    "Never fabricate max limits for a model the account config does not mark"）；
-   * 3. 若配置了白名单，模型须在其中。
-   */
-  maxModeFor(model) {
-    if (this.remoteMeta.get(model)?.maxMode !== true || this.product.maxMode !== true) return false;
+  /** 每次选择只读一次偏好。缺少有效 Max 数值或无法扩大窗口时，完整沿用 Dev 路由。 */
+  routeFor(model, enabled = this.product.maxMode) {
+    const dev = this.remoteMeta.get(model);
+    const declared = dev?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow;
+    const contextWindow = declared === void 0 ? void 0 : Math.min(declared, TRAE_DEV_CONTEXT_TOKENS);
     const whitelist = this.product.maxModeModels;
-    if (whitelist !== void 0 && whitelist.length > 0 && !whitelist.includes("*")) {
-      return whitelist.includes(model);
+    if (enabled === true && (!whitelist?.length || whitelist.includes("*") || whitelist.includes(model))) {
+      const candidate = dev?.maxModeRoute ?? dev;
+      const size = traeMaxWindow(candidate);
+      if (size !== void 0 && size > (contextWindow ?? TRAE_DEV_CONTEXT_TOKENS)) {
+        return { meta: candidate, maxMode: true, contextWindow: size };
+      }
     }
-    return true;
+    return { meta: dev, maxMode: false, contextWindow };
   }
   /**
    * 模型可选的推理强度档位（`reasoning_effort_config`）。
@@ -40255,8 +40266,8 @@ var TraeAdapter = class extends LlmAdapter3 {
    * `defaultEffort` 必须落在 `efforts` 内（DSH 会拿它直接发请求），远端数据
    * 不一致时退化为不声明默认值。
    */
-  reasoningFor(model) {
-    const config = this.remoteMeta.get(model)?.reasoningConfig;
+  reasoningFor(meta) {
+    const config = meta?.reasoningConfig;
     if (config === void 0) return void 0;
     if (config.supportThinking === false) return void 0;
     if (config.options.length === 0) return void 0;
@@ -40277,8 +40288,8 @@ var TraeAdapter = class extends LlmAdapter3 {
    * ⚠️ 实测远端主流模型声明的是 **32000**，而兜底表旧值写的 128000 会让
    * DSH 索要一个上游不接受的值。远端可用时一律以远端为准。
    */
-  maxOutputTokensFor(model, maxMode, contextWindow) {
-    const meta = this.remoteMeta.get(model);
+  maxOutputTokensFor(model, route) {
+    const { meta, maxMode, contextWindow } = route;
     const declared = maxMode && meta?.maxModeOutputTokens !== void 0 ? meta.maxModeOutputTokens : meta !== void 0 ? meta.maxOutputTokens : this.fallbackIndex.get(model)?.contextWindow === void 0 ? void 0 : this.product.fallbackMaxOutputTokens;
     if (declared === void 0) return void 0;
     return Math.min(clampTraeMaxTokens(declared) ?? 32e3, contextWindow ?? TRAE_DEV_CONTEXT_TOKENS);
@@ -40321,31 +40332,31 @@ var TraeAdapter = class extends LlmAdapter3 {
     const listed = disabledFiltered.filter((model) => !isTraePlanRestricted(
       { ...this.fallbackIndex.get(model.id), ...this.remoteMeta.get(model.id) }
     ));
+    const maxEnabled = this.product.maxMode === true;
     return listed.map((model) => ({
       provider: this.product.id,
       id: model.id,
       name: model.name,
       // ⚠️ 逐模型判定（远端 `display_config.multimodal`）—— 早期这里硬编码
       // `['text']`，导致 DSH 在附件准入阶段就拒掉图片（Issue #IKHDKC）。
-      inputModalities: this.inputModalitiesFor(model.id)
+      inputModalities: this.inputModalitiesFor(this.routeFor(model.id, maxEnabled).meta)
     }));
   }
   async resolveModel(provider, model, _signal) {
     await this.ensureRemoteModels();
+    const route = this.routeFor(model);
     const remoteName = this.remoteMeta.get(model)?.name;
     const resolved = {
       provider,
       id: model,
       name: remoteName ?? this.fallbackIndex.get(model)?.name ?? model,
       // ⚠️ 与 listModels 同源：必须逐模型判定，否则准入闸门仍会拦下图。
-      inputModalities: this.inputModalitiesFor(model)
+      inputModalities: this.inputModalitiesFor(route.meta)
     };
-    const maxMode = this.maxModeFor(model);
-    const contextWindow = this.contextWindowFor(model, maxMode);
-    if (contextWindow !== void 0) resolved.context = { contextWindow };
-    const maxTokens = this.maxOutputTokensFor(model, maxMode, contextWindow);
+    if (route.contextWindow !== void 0) resolved.context = { contextWindow: route.contextWindow };
+    const maxTokens = this.maxOutputTokensFor(model, route);
     if (maxTokens !== void 0) resolved.defaultMaxTokens = maxTokens;
-    const reasoning = this.reasoningFor(model);
+    const reasoning = this.reasoningFor(route.meta);
     if (reasoning !== void 0) resolved.reasoning = reasoning;
     return resolved;
   }
@@ -40399,13 +40410,14 @@ var TraeAdapter = class extends LlmAdapter3 {
       } catch {
       }
     }
+    const route = this.routeFor(options.model);
     const imageRefs = /* @__PURE__ */ new Map();
     for (const message of options.messages) {
       if (Array.isArray(message.content)) collectImages3(message.content, imageRefs);
     }
     let imageUrls;
     if (imageRefs.size > 0) {
-      if (!this.inputModalitiesFor(options.model).includes("image")) {
+      if (!this.inputModalitiesFor(route.meta).includes("image")) {
         throw new LlmError8(
           `trae: model "${options.model}" does not accept image input.`,
           "UNSUPPORTED_CONTENT"
@@ -40447,15 +40459,15 @@ var TraeAdapter = class extends LlmAdapter3 {
       }));
     }
     if (options.temperature !== void 0) openaiBody.temperature = options.temperature;
-    const maxMode = this.maxModeFor(options.model);
-    const contextWindow = this.contextWindowFor(options.model, maxMode) ?? TRAE_DEV_CONTEXT_TOKENS;
-    const modelMaxTokens = this.maxOutputTokensFor(options.model, maxMode, contextWindow) ?? 32e3;
+    const { maxMode, contextWindow = TRAE_DEV_CONTEXT_TOKENS } = route;
+    const modelMaxTokens = this.maxOutputTokensFor(options.model, route) ?? 32e3;
     const maxTokens = clampTraeMaxTokens(options.maxTokens ?? modelMaxTokens, modelMaxTokens);
     if (maxTokens !== void 0) openaiBody.max_tokens = maxTokens;
     openaiBody.context_window_size = contextWindow;
     openaiBody.prompt_max_tokens = Math.max(0, contextWindow - (maxTokens ?? 32e3));
     if (options.stop !== void 0 && options.stop.length > 0) openaiBody.stop = options.stop;
-    if (options.reasoningEffort !== void 0) {
+    const switched = maxMode && route.meta !== this.remoteMeta.get(options.model);
+    if (options.reasoningEffort !== void 0 && (!switched || this.reasoningFor(route.meta)?.efforts.some((effort) => effort.id === options.reasoningEffort))) {
       openaiBody.reasoning_effort = options.reasoningEffort;
     }
     if (maxMode) Object.assign(openaiBody, traeMaxModeFields(contextWindow, maxTokens));
@@ -40465,7 +40477,7 @@ var TraeAdapter = class extends LlmAdapter3 {
         ...wireMessages
       ];
     }
-    const bodyObj = transformToSOLOBody(openaiBody, void 0, this.channelFor(options.model));
+    const bodyObj = transformToSOLOBody(openaiBody, void 0, this.channelFor(route.meta));
     if (billing) bodyObj.session_id = billing.sessionId;
     const billingContextFor = (active) => {
       if (!billing || !active.uid || !active.access_token) return void 0;
