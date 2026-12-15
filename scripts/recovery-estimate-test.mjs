@@ -115,14 +115,37 @@ check('FIT-7 blob-url-is-counted', {
 check('FIT-8a missing-context-window-is-a-fit', { model: 'm' }, {}, true)
 check('FIT-8b non-finite-context-window-is-a-fit', { model: 'm' }, { contextWindow: Number.NaN }, true)
 
-// FIT-9：textBytes + budget 恰好等于窗口时严格判 false（只有严格小于才放行）。
+// FIT-9：token 折算后的体积恰好等于窗口时严格判 false（只有严格小于才放行）。
+// 折算系数与 recovery.js 的 BYTES_PER_TOKEN = 2 对齐：字节 ÷ 2 向上取整。
 const exactPayload = {
   model: 'm',
   messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }],
 }
 const exactBytes = Buffer.byteLength(JSON.stringify(exactPayload), 'utf8')
-check('FIT-9 exact-equality-is-not-a-fit',
-  exactPayload, { contextWindow: exactBytes + BUDGET }, false, '', BUDGET)
+const exactTokens = Math.ceil(exactBytes / 2)
+check('FIT-9a exact-equality-is-not-a-fit',
+  exactPayload, { contextWindow: exactTokens + BUDGET }, false, '', BUDGET)
+check('FIT-9b one-token-under-the-window-is-a-fit',
+  exactPayload, { contextWindow: exactTokens + BUDGET + 1 }, true, '', BUDGET)
+
+// FIT-10：字节不再当作 token——约 1 万字节的 ASCII 载荷（≈5k token 折算）
+// 配 12800 的窗口与 4096 的输出预算应当放行。旧代码把字节直接加在 token
+// 窗口上（≈14.2k ≥ 12.8k）误判为装不下，恢复轮被无谓拒绝（#982）。
+const resumePayload = {
+  model: 'm',
+  messages: [{ role: 'user', content: [{ type: 'text', text: 'word '.repeat(2000) }] }],
+}
+check('FIT-10 bytes-are-not-tokens-10KB-ascii-payload-fits',
+  resumePayload, { contextWindow: 12800 }, true, CHECKPOINT, BUDGET)
+
+// FIT-11：检查点半余量门同样按 token 折算——6 千字节的检查点折算后
+// 3k token，仍在 (12800 − 4096) / 2 = 4352 的余量内，不应被拒。
+check('FIT-11 checkpoint-half-margin-is-compared-in-tokens',
+  resumePayload, { contextWindow: 12800 }, true, 'x'.repeat(6000), BUDGET)
+
+// FIT-12：折算后真正超过半余量的检查点仍被拒（保守方向保留）。
+check('FIT-12 an-oversized-checkpoint-is-still-refused',
+  resumePayload, { contextWindow: 12800 }, false, 'x'.repeat(12000), BUDGET)
 
 console.log(failures === 0 ? '\nall recovery-estimate checks passed' : '\n' + failures + ' check(s) failed')
 process.exitCode = failures === 0 ? 0 : 1
