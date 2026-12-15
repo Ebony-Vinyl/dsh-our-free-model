@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { makeChannelCommit, stableFiles, verifyChannel } from './promote-stable.mjs'
 import { prepareRelease } from './prepare-release.mjs'
 import { MAX_FILES, parseManifest, verifyManifestSignature } from '../src/updater.js'
 import { publishedBytes } from './lib/published-bytes.mjs'
@@ -37,8 +38,8 @@ try {
   const pkg = { name: 'fixture', version: '1.4.4', files: ['index.js', 'README.md', 'src'] }
   write('package.json', pkg)
   write('index.js', 'export const version = 1\n')
-  write('README.md', 'fixture\r\n')
-  write('src/nested/module.js', 'export const value = 1\r\n')
+  write('README.md', 'fixture\n')
+  write('src/nested/module.js', 'export const value = 1\n')
   write('src/blob.bin', Buffer.from([0, 13, 10, 4]))
   write('feed/manifest.json', { version: pkg.version, notes: 'reviewed notes', files: [] })
   write('catalog/integrity.json', { version: pkg.version, algorithm: 'sha256', files: [] })
@@ -91,6 +92,25 @@ try {
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(repo, 'catalog/integrity.json'))).files, manifest.files)
   })
   const metadata = git('rev-parse', 'HEAD')
+  const promote = (extra = {}) => stableFiles({
+    repo, version: pkg.version, commit: metadata, signingKey: privateKey, verifyKey: verificationKey, sequence: 1, ...extra,
+  })
+  check('stable promotion reads exact tag bytes and round-trips an immutable signed ledger', () => {
+    const data = promote()
+    const channel = makeChannelCommit({ repo, data })
+    assert.equal(verifyChannel(repo, channel, verificationKey).commit, metadata)
+    assert.equal(git('rev-parse', 'HEAD'), metadata, 'does not advance any ref')
+    assert.equal(git('status', '--porcelain'), '')
+    assert.equal(fs.existsSync(sentinel), false, 'never executed tagged code')
+    assert.throws(() => promote({ previous: channel, sequence: 1 }), /sequence/)
+    assert.throws(() => promote({ previous: channel, sequence: 2 }), /version/)
+    assert.throws(() => promote({ version: '2.0.0' }), /version/)
+    assert.throws(() => promote({ commit: content }), /file list|manifest/)
+    const forged = new Map(data)
+    forged.set('feed/released.json', Buffer.from('changed'))
+    const other = makeChannelCommit({ repo, previous: channel, data: forged })
+    assert.throws(() => verifyChannel(repo, other, verificationKey), /manifest mismatch/)
+  })
   check('a normal PR merge preserves the catalog content revision', () => {
     git('branch', 'signed-candidate', metadata)
     git('switch', '-q', '-c', 'integration', base)
@@ -117,6 +137,11 @@ try {
     assert.throws(() => prepare(base, '--help', 'bad-sha'), /full lowercase commit SHAs/)
     assert.throws(() => prepare(metadata, base, 'bad-base'))
   })
+  write('README.md', 'fixture\r\n')
+  const drift = commit('CRLF in a Git blob')
+  check('raw Git text bytes that would be normalized are refused before signing', () =>
+    assert.throws(() => prepare(base, drift, 'drift'), /Git blob.*README/))
+  write('README.md', 'fixture\n')
   write('package.json', { ...pkg, version: '1.0.0' })
   const downgrade = commit('downgrade')
   check('release version downgrade is rejected', () =>
