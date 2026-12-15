@@ -1977,6 +1977,25 @@ await checkAsync('rollback reports a denied obsolete-file deletion rather than f
   }
 })
 
+await checkAsync('a restored transaction reconciles through a redirected data parent', async () => {
+  const pkg = makePackage(OLD)
+  const root = makeDataDir()
+  try {
+    const real = path.join(root, 'real')
+    const alias = path.join(root, 'alias')
+    fs.mkdirSync(real)
+    fs.symlinkSync(real, alias, process.platform === 'win32' ? 'junction' : 'dir')
+    const updater = fixtureUpdater(pkg, path.join(alias, 'data'))
+    await backupPackage(pkg, updater.backupDir)
+    updater.saveUpgradeState({ phase: 'installing', from: OLD, to: NEW })
+    updater.reconcileRecovery()
+    assert.equal(updater.status().phase, 'rolled-back')
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 await checkAsync('interrupted or unreadable transaction state is blocked rather than reported as current', async () => {
   const pkg = makePackage(NEW)
   const data = makeDataDir()

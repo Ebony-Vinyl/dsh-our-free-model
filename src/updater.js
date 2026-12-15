@@ -1250,7 +1250,9 @@ export class PluginUpdater {
     }
     if (upgradeLocks.has(this.deps.pkgDir) || !['installing', 'activating', 'recovery-required'].includes(state?.phase)) return
     try {
-      verifySnapshot(this.deps.pkgDir, backupSnapshot(this.backupDir))
+      // The data directory may have an external alias (macOS /var, Windows
+      // junction). Compare descendants only against the canonical backup root.
+      verifySnapshot(this.deps.pkgDir, backupSnapshot(fs.realpathSync(this.backupDir)))
       if ((this.deps.runningVersion ?? this.currentVersion()) !== state.from) return
       this.saveUpgradeState({ ...state, phase: 'rolled-back', error: '', diskRestored: true, runtimeRestored: true })
     } catch { /* keep the blocker until both the bytes and runtime match */ }
