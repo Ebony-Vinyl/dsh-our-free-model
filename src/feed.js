@@ -35,6 +35,13 @@ import { loadEacRootCa } from './eac.js'
 
 const REPO = 'Ebony-Vinyl/dsh-our-free-model'
 
+// Only use an announcement for the exact target version. The UI sanitizes
+// its HTML with the same allowlist as the announcement panel.
+export function releaseAnnouncement(items, version) {
+  const url = 'https://github.com/' + REPO + '/releases/tag/v' + version
+  return items.find(item => item.level === 'update' && item.link?.url === url)?.html ?? ''
+}
+
 /**
  * Feed locations, in preference order.
  *

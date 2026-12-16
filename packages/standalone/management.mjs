@@ -8,7 +8,9 @@ import { generateKey } from '../../src/forward.js'
 import { c10Failure, c10Fault, c10UpstreamFault, serveC10Audio, withRequestSignal } from '../../src/forward.js'
 import { C10_CLOUD_VISION, c10VisionFor } from '../../src/adapter.js'
 import { createLocalModels } from '../../src/local-models.js'
-import { postAggregateStreamed } from '../../src/aggregate.js'
+import { EAC_PAUSED, pausedProvider, pausedSelection, eacUnavailable } from '../../src/eac-compat.js'
+import { postAggregateStreamed, freshEacAuthorization, visibleModelRows } from '../../src/aggregate.js'
+import { eacModelPreview } from '../../src/providers/index.js'
 import { structuralRejection } from '../../src/trust.js'
 import { workbenchHttpFailure, serveCandidateRpc, isCandidatePageResource } from '../../src/plugin-platform/dist/host.mjs'
 import { openLoginTerminal } from './login-terminal.mjs'
@@ -248,7 +250,7 @@ function outletMask(raw) {
 }
 
 /** 管理读写要求鉴权；登录恢复仅允许同源页面触发固定本机动作。 */
-export function createManagement({ stores, runtime, channels, eac, subscriptions, workbenchOptions, magpieEngine, magpieModels, optionalWorkbench, extensions, marketStatsClient, nativeCandidate, onEngineStarted, onSubscriptionsChanged, info, onSettingsChanged, loginTerminal = openLoginTerminal, media, localHub, desktopPlatform = process.platform, desktopArch = process.arch }) {
+export function createManagement({ stores, runtime, channels, eac, readAccess = () => eac?.cached?.(), subscriptions, workbenchOptions, magpieEngine, magpieModels, optionalWorkbench, extensions, marketStatsClient, nativeCandidate, onEngineStarted, onSubscriptionsChanged, info, onSettingsChanged, loginTerminal = openLoginTerminal, media, localHub, desktopPlatform = process.platform, desktopArch = process.arch }) {
   // `desktopPlatform`/`desktopArch` are threaded from the caller instead of read
   // from `process` so the Windows-only update flow stays exercisable on a test
   // runner that is neither (`desktop-update.mjs` already takes them this way).
@@ -338,7 +340,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
     dataDir: info().dataDir,
     info: () => ({ ...info(), enabled: stores.settings.get().enabled !== false }),
     key: () => stores.settings.get().forwardKey,
-    modelRows: () => runtime.publicModelRows(),
+    modelRows: () => visibleModelRows(runtime.publicModelRows(), readAccess(), runtime.state().catalog),
     ...workbenchOptions,
   }) : undefined
   const emptyAggregate = Object.freeze({})
@@ -356,15 +358,16 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
   const providerManagement = runtime ? createProviderManagement({ stores, runtime, persist, localModels }) : undefined
 
   function multimodalView() {
-    const { speechModels, asrModels, ...capabilities } = media.nvidia.describe()
+    const { speechModels, asrModels, ...capabilities } = media.eacModels.describe()
     const mode = media.mode
-    const rows = models => mode === 'demo' ? models.map(model => ({
+    const access = readAccess()
+    const rows = models => !freshEacAuthorization(access) ? [] : mode === 'demo' ? models.map(model => ({
       ...model, status: model.status === 'configured' ? 'mock' : model.status,
     })) : models
     const snapshot = runtime.state()
     const chatModels = []
     const entries = new Map()
-    for (const entry of snapshot.catalog) {
+    for (const entry of visibleModelRows(snapshot.catalog, access)) {
       if (!entries.has(entry.id) && (!snapshot.routableRows || snapshot.routableRows.has(entry))) entries.set(entry.id, entry)
     }
     for (const id of new Set(runtime.publicModelRows().map(row => row.id))) {
@@ -407,15 +410,16 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         const operation = action === 'config' ? 'configure' : action
         result = await localModels[operation](body, { signal })
       } else if (action === 'config') {
-        const config = media.nvidia.validateConfig(body)
+        const config = media.eacModels.validateConfig(body)
         const expected = readAggregate()
         if (!commitAggregate(expected, { ...expected, multimodal: config })) throw c10Fault('stale_configuration')
         result = multimodalView()
       } else if (action === 'test') {
-        result = await media.nvidia.probe(body, { signal })
+        result = await media.eacModels.probe(body, { signal })
       } else {
         if (stores.settings.get().enabled === false) throw c10Fault('forward_disabled')
         const vision = action === 'vision'
+        if (pausedSelection(body?.model, stores.settings.get().combos)) throw eacUnavailable()
         const turn = studioTurn(body, vision)
         if (!multimodalView().chatModels.some(row => row.id === turn.model && (!vision || row.vision === true))) {
           throw c10Fault('model_not_found', 'model')
@@ -436,11 +440,12 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
     const failure = c10Failure(error, true)
     json(res, failure.status, failure.body, failure.headers)
   }
-  const routingManagement = runtime ? createRoutingManagement({ stores, runtime, persist }) : undefined
+  const routingManagement = runtime ? createRoutingManagement({ stores, runtime, persist, readAccess }) : undefined
   const library = workbench ? createWorkbenchLibrary({ dataDir: info().dataDir, workbench }) : undefined
   const feedback = createFeedback({ settings: () => stores.settings.get(), persist })
   workbench?.setLibrary(library)
   const summary = () => {
+    const eacAuth = readAccess()
     const state = runtime.state()
     const available = stores.availability.get()
     // The full service reports routability per concrete row. A core runtime
@@ -450,7 +455,8 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
     return {
       ...info(),
       channels: channels?.state(),
-      eacAuth: eac?.cached(),
+      eacAuth,
+      eacPreview: freshEacAuthorization(eacAuth) ? eacModelPreview() : [],
       settings: managementSettings(stores.settings.get()),
       catalogSyncedAt: stores.settings.get().catalogSyncedAt ?? 0,
       probedAt: available.at ?? 0,
@@ -465,7 +471,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         pages: extensions.pages(),
         developerPlugins: stores.settings.get().developerPlugins === true,
       } : null,
-      catalog: state.catalog.map(entry => {
+      catalog: visibleModelRows(state.catalog, eacAuth).map(entry => {
         const testModelId = state.modelTestIds?.get(entry)
         const measured = modelAvailability(testModelId ?? entry.id, available, Boolean(entry.channel))
         return ({
@@ -958,11 +964,13 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       if (!Object.hasOwn(actions, action)) throw fail(404, msg(req, '资源操作不存在', 'Library operation not found'))
       json(res, 200, library[actions[action]](body))
     } else if (pathname === `${PREFIX}/providers` && method === 'GET' && providerManagement) {
+      if (pausedProvider(new URL(req.url, 'http://localhost').searchParams.get('id')?.trim())) throw eacUnavailable()
       const view = providerManagement.list()
       json(res, 200, { ...view, registry: view.registry.filter(row => row.id !== 'ofm_local'), configured: Object.fromEntries(Object.entries(view.configured).filter(([id]) => id !== 'ofm_local')) })
     } else if (pathname.startsWith(`${PREFIX}/providers/`) && method === 'POST' && providerManagement) {
       const action = pathname.slice(`${PREFIX}/providers/`.length)
       const body = await readBody(req, 128 * 1024)
+      if (pausedProvider(String(body.providerId ?? '').trim())) throw eacUnavailable()
       if (body.providerId === 'ofm_local') throw fail(403, msg(req, 'OFM Local 由本地工坊管理', 'OFM Local is managed by Local Studio'))
       if (!['save', 'remove', 'test', 'discover'].includes(action)) throw fail(404, msg(req, '供应商操作不存在', 'Provider operation not found'))
       const controller = new AbortController()
@@ -1023,7 +1031,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
           enabled: stores.settings.get().enabled !== false, running: stores.settings.get().enabled !== false,
           blockedByEnv: false, address: { host: base.hostname, port: Number(base.port) },
           apiKey: { value: stores.settings.get().forwardKey, path: `${info().dataDir}/settings.json`, fromEnv: false },
-          models: runtime.publicModelRows(), modelsSource: 'catalog',
+          models: visibleModelRows(runtime.publicModelRows(), readAccess(), runtime.state().catalog), modelsSource: 'catalog',
         } })
       } else {
         const controller = new AbortController()
@@ -1042,7 +1050,13 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       const params = new URL(req.url, 'http://localhost').searchParams
       const route = pathname.slice(PREFIX.length)
       let result
-      if (method === 'GET' && route === '/eac/status') result = await eac.status()
+      if (method === 'GET' && route === '/eac/status') {
+        const auth = await eac.status()
+        const aggregate = readAggregate()
+        // Use the dispatcher's local configuration rules. Never return its
+        // credentials, headers or endpoint, and don't probe a remote provider.
+        result = { ...auth, eacConfigured: false, eacMaintenance: EAC_PAUSED }
+      }
       else if (method === 'GET' && route === '/eac/login/poll') result = await eac.poll(params.get('link') ?? '')
       else if (method === 'GET' && route === '/eac/pool') result = await eac.pool()
       else if (method === 'POST') {
@@ -1111,6 +1125,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       json(res, 200, { ...summary(), sources, ...(requested ? { probe } : {}) })
     } else if (method === 'POST' && pathname === `${PREFIX}/models/test`) {
       const body = await readBody(req)
+      if (pausedSelection(body?.model, stores.settings.get().combos)) throw eacUnavailable()
       if (stores.settings.get().enabled === false) throw fail(503, msg(req, '推理服务已暂停，请先在服务设置中启用', 'Inference service paused; enable it in settings first'))
       if (typeof body.model !== 'string' || body.model.length > 300) throw fail(400, msg(req, '请选择有效模型', 'Select a valid model'))
       const controller = new AbortController()
@@ -1186,7 +1201,9 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
             if (!res.destroyed && !res.headersSent) { const failure = workbenchHttpFailure(error); json(res, failure.status, { error: failure.error }) }
             return true
           }
-          if (!res.destroyed && !res.headersSent) json(res, error.statusCode ?? 500, {
+          if (!res.destroyed && !res.headersSent && error?.code === EAC_PAUSED.code) {
+            json(res, 503, { error: EAC_PAUSED.message, code: EAC_PAUSED.code })
+          } else if (!res.destroyed && !res.headersSent) json(res, error.statusCode ?? 500, {
             error: error.statusCode ? (langOf(req) === 'en' ? error.en ?? error.message : error.message) : msg(req, '管理操作失败，请查看服务日志', 'Management operation failed; check service logs'),
           })
         }

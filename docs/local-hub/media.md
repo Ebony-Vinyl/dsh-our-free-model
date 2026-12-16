@@ -19,7 +19,7 @@ the desktop installer. Zero new npm/runtime dependencies are introduced.
 | Light Windows x64 Vulkan | MIT | Same release, `sd-master-9e2415c-bin-win-vulkan-x64.zip` | 32,625,056 | 4 GiB cap, not measured size |
 | Light Windows x64 CUDA12 | MIT | Same release, `sd-master-9e2415c-bin-win-cuda12-x64.zip` | 441,745,528 | 4 GiB cap, not measured size |
 | Light Linux x64 CUDA | MIT | No reviewed vendor release asset found | unknown | **ASSET_UNAVAILABLE**, no invented digest |
-| Pro Windows x64 CUDA12.6 | GPL-3.0-only, separate user-downloaded process | ComfyUI `v0.48.0`, `ComfyUI_windows_portable_nvidia_cu126.7z` | 1,940,385,665 | 12 GiB cap, not measured size |
+| Pro Windows x64 CUDA12.6 | GPL-3.0-only, separate user-downloaded process | ComfyUI `v0.48.0`, `ComfyUI (CUDA 12.6)` | 1,940,385,665 | 12 GiB cap, not measured size |
 
 Published release-asset SHA256s are pinned in `engines/media/descriptors.mjs`:
 
@@ -275,7 +275,7 @@ of unrelated local files. Save evidence to
 at most 10h, reserve 2h for failures/artifacts under a 12h session. Start with one
 T4; the second GPU does not automatically increase Comfy's usable memory.
 
-1. Record UTC timestamp, GPU UUID/driver/free memory via `nvidia-smi`, CPU/RAM,
+1. Record UTC timestamp, GPU UUID/driver/free memory via the system GPU query tool, CPU/RAM,
    disk free, Python/Torch/CUDA versions, device capability and BF16 support.
    Confirm SM75 and no BF16/FA2 assumptions. Record only named fields, no env dump.
 2. Admit a reproducible native SM75 binary or verify the pinned Comfy portable/

@@ -467,6 +467,121 @@ async function verifyLobsteraiSuspendedAccount() {
 }
 
 /**
+ * #1280：LobsterAI 签到失败必须保留上游原因，而不是只报「活动槽位查询失败」。
+ *
+ * 真实现场：slot 端点返回 HTTP 403 + `{code:40302, message:"账号暂时无法使用
+ * 相关服务，预计于 … 恢复…", data:{accountAccess:{state:"TEMP_RESTRICTED"}}}`。
+ * 旧实现只保留 `null` → `{kind:'failed', code:-1, message:'活动槽位查询失败'}`。
+ */
+async function verifyLobsteraiClaimFailureDetail() {
+  const { claimLobsteraiDailyCheckin } = await import('../vendor/channel-pack/src/lobsterai-credits.ts')
+  const { LOBSTERAI } = await import('../vendor/channel-pack/src/lobsterai-product.ts')
+  const credential = { access_token: 'fixture-token', refresh_token: 'fixture-refresh' }
+  const notice = '账号暂时无法使用相关服务，预计于 2026-12-16 12:19:11 (UTC+08:00) 恢复。'
+    + '请通过有道龙虾官方客户端或官网使用服务，勿通过第三方反向代理或插件转接、'
+    + '共享本账号的服务额度。再次出现异常使用可能导致永久停用。'
+  const jsonResponse = (status, body) => new Response(JSON.stringify(body), {
+    status, headers: { 'content-type': 'application/json' },
+  })
+
+  // 1) 真实复现形态：slot 返回 HTTP 403 + code 40302 + 临时风控停用文案。
+  const restricted = await claimLobsteraiDailyCheckin(credential, LOBSTERAI, '2026.12.11', async () =>
+    jsonResponse(403, {
+      code: 40302,
+      message: notice,
+      data: { accountAccess: { state: 'TEMP_RESTRICTED', restrictedUntil: '2026-12-16T04:19:11.904Z' } },
+    }))
+  assert.equal(restricted.kind, 'failed')
+  assert.equal(restricted.code, 40302, '上游业务码要保留')
+  assert.match(restricted.message, /^活动槽位查询失败：/, '说明是哪一步失败')
+  assert.ok(restricted.message.includes(notice), '上游原文（含恢复时刻）完整保留')
+  assert.ok(!restricted.message.includes('凭据已失效'), '不能把 40302 误报成凭据失效')
+  assert.ok(restricted.message.includes('请勿连续重试'), '风控停用要提示不要连续重试')
+
+  assert.ok(restricted.message.includes('HTTP 403'), '最终展示仍须保留 HTTP 状态')
+
+  // 只有结构化的临时限制也要提示。时间仅用于展示，拒绝过期、超范围及非规范时间。
+  const resume = new Date(Date.now() + 24 * 3600_000).toISOString()
+  for (const until of [resume, new Date(Date.now() - 60_000).toISOString(),
+    new Date(Date.now() + 72 * 3600_000).toISOString(), '2026-02-31T03:12:00Z', 'tomorrow', 42, null]) {
+    const result = await claimLobsteraiDailyCheckin(credential, LOBSTERAI, 'fixture', async () =>
+      jsonResponse(403, { code: 40302, message: '活动拒绝',
+        data: { accountAccess: { state: 'TEMP_RESTRICTED', restrictedUntil: until } } }))
+    assert.equal(result.kind, 'failed')
+    assert.equal(result.code, 40302)
+    assert.match(result.message, /活动拒绝.*请勿连续重试/)
+    if (until === resume) assert.ok(result.message.includes(resume))
+    else assert.doesNotMatch(result.message, /预计于/)
+  }
+
+  // 即使业务码为 0，HTTP 失败也不能继续到下一步或显示领取成功。
+  const stages = [
+    { slotState: 'available', activity: { activityCode: 'daily', configRevision: 3 } },
+    { state: { claimedToday: false }, actions: ['check_in'] },
+    { result: { creditsGranted: 100 } },
+  ]
+  for (let stop = 0; stop < stages.length; stop++) {
+    let step = 0
+    const result = await claimLobsteraiDailyCheckin(credential, LOBSTERAI, 'fixture', async () => {
+      const rejected = step === stop
+      return jsonResponse(rejected ? 503 : 200, { code: 0, message: '服务暂不可用', data: stages[step++] })
+    })
+    assert.equal(step, stop + 1)
+    assert.equal(result.kind, 'failed')
+    assert.match(result.message, /服务暂不可用.*HTTP 503/)
+  }
+
+  // 2) 上下文查询失败也保留上游原因（slot 正常）。
+  let calls = 0
+  const contextFailed = await claimLobsteraiDailyCheckin(credential, LOBSTERAI, '2026.12.11', async () => {
+    calls++
+    if (calls === 1) {
+      return jsonResponse(200, {
+        code: 0,
+        data: { slotState: 'available', activity: { activityCode: 'daily', configRevision: 3 } },
+      })
+    }
+    return jsonResponse(200, { code: 50001, message: '活动上下文暂不可用', data: null })
+  })
+  assert.equal(contextFailed.kind, 'failed')
+  assert.equal(contextFailed.code, 50001)
+  assert.match(contextFailed.message, /^活动上下文查询失败：/)
+  assert.ok(contextFailed.message.includes('活动上下文暂不可用'))
+
+  // 3) 网络异常保留原始错误消息，不折成统一空话。
+  const networkFailed = await claimLobsteraiDailyCheckin(credential, LOBSTERAI, '2026.12.11', async () => {
+    throw new Error('fixture socket hang up')
+  })
+  assert.equal(networkFailed.kind, 'failed')
+  assert.ok(networkFailed.message.includes('fixture socket hang up'))
+
+  // 4) 成功路径不回归：slot → context → check_in。
+  const claimed = await claimLobsteraiDailyCheckin(credential, LOBSTERAI, '2026.12.11', async (url, init) => {
+    if (String(url).includes('/context')) {
+      return jsonResponse(200, { code: 0, data: { state: { claimedToday: false }, actions: ['check_in'] } })
+    }
+    if (init?.method === 'POST') {
+      return jsonResponse(200, { code: 0, data: { result: { creditsGranted: 100 } } })
+    }
+    return jsonResponse(200, {
+      code: 0,
+      data: { slotState: 'available', activity: { activityCode: 'daily', configRevision: 3 } },
+    })
+  })
+  assert.equal(claimed.kind, 'claimed')
+  assert.equal(claimed.credit, 100)
+
+  // 5) 403 非 JSON 不再武断写成「凭据已失效」。
+  const nonJson = await claimLobsteraiDailyCheckin(credential, LOBSTERAI, '2026.12.11', async () =>
+    new Response('<html>blocked</html>', { status: 403, headers: { 'content-type': 'text/html' } }))
+  assert.equal(nonJson.kind, 'failed')
+  assert.ok(!nonJson.message.includes('凭据已失效'), '403 非 JSON 不判成凭据失效')
+  assert.ok(nonJson.message.includes('HTTP 403'))
+
+  console.log('ok  #1280 lobsterai 签到失败保留上游状态/业务码/原文，40302 风控停用带恢复时刻与勿重试提示')
+}
+
+/**
  * #1169：TRAE 对话端点使用 15 位数字设备号与 64 位 hex 机器码。
  * 登录生成的 32 位 hex 会被拒，表现为 HTTP 200 + SSE `code 4011`（文案是限流）。
  * 对话与模型列表请求改用签到同款的 uid 派生设备号。
@@ -528,6 +643,7 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
   await verifyLoopResumeEvents()
   await verifyGatewayToolCallFrames()
   await verifyLobsteraiSuspendedAccount()
+  await verifyLobsteraiClaimFailureDetail()
   await verifyTraeChatDeviceId()
 
   // ── #681：探测分派表、候选链与耗时回传 ─────────────────────────────────

@@ -14,6 +14,8 @@
  *   replacing files on disk cannot disturb a live request;
  * - the installed package is backed up first, a failed verification restores
  *   it, and a failed reload also restores the disk from that same backup;
+ * - a temporary entry restores the pinned preimage before any plugin imports
+ *   if the process dies. The final entry is the last file published;
  * - replacements are written as `<file>.ofm-new` beside their target and
  *   renamed over it, so a crash mid-swap cannot truncate a file that the next
  *   boot will import (transient Windows EPERM from indexers is retried).
@@ -25,6 +27,7 @@
  * @module src/updater.js
  */
 
+import { rememberStable, verifyStablePointer } from './update-channel.js'
 import { discardResponseBody } from './response-body.js'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -32,6 +35,11 @@ import crypto from 'node:crypto'
 import { stableStringify } from './canonical-json.js'
 import { restrictPermissions } from './open-external.js'
 
+import {
+  ENGINE_BINARY, SHA_RE, sha256, sha256File, existingPackageRoot, verifySnapshot, backupSnapshot,
+  makeDirectory, syncCreatedFile, syncParent, acquireUpgradeGuard, confirmStartup, verifyTrial, backupPackage, prepareRecovery, rollbackInstall, installStagedFiles, verifyInstalled,
+} from './upgrade-files.js'
+export { backupPackage, restoreBackup, listPackageFiles, installStaged, verifyInstalled } from './upgrade-files.js'
 export { stableStringify }
 
 const REPO = 'Ebony-Vinyl/dsh-our-free-model'
@@ -39,19 +47,8 @@ const REPO = 'Ebony-Vinyl/dsh-our-free-model'
 const PACKAGE_NAME = 'dsh-our-free-model'
 
 /**
- * A GitHub raw proxy. On networks where `raw.githubusercontent.com` and
- * `cdn.jsdelivr.net` are slow or intermittently unreachable (measured
- * 2026-10-17 from a mainland-CN link: raw took 16.6 s and frequently timed out
- * against the 15 s budget, jsDelivr answered in ~11 s but also dropped runs),
- * this proxy answered the same bytes in ~1.3 s. It is a *transport* for the
- * same `raw.githubusercontent.com` path, so the snapshot resolver can pin it to
- * a full commit exactly like the direct origin — the proxy never becomes a
- * mutable-branch install source.
- *
- * The proxy is only ever asked for an immutable commit-SHA path (see
- * {@link snapshotManifestSource}); a mirror that answered a different commit's
- * bytes would fail the manifest signature and the per-file SHA-256 checks, so
- * it is untrusted by construction, the same as every other mirror.
+ * Mirrors transport signed stable pointers and immutable commit bytes.
+ * The old ref resolver is retained only for explicit audit/test URLs.
  */
 const RAW_PROXY = 'https://gh-proxy.com'
 
@@ -60,15 +57,15 @@ function viaRawProxy(inner) {
   return `${RAW_PROXY}/https://raw.githubusercontent.com/${inner}`
 }
 
-/** Discovery locations, in preference order. Official mutable refs are resolved
- *  to a full commit before fetching either the manifest or its files. Mirrors
- *  remain untrusted: only the existing Ed25519 signature authorizes content. */
-export const DEFAULT_MANIFEST_SOURCES = [
-  `https://raw.githubusercontent.com/${REPO}/main/feed/manifest.json`,
-  `https://cdn.jsdelivr.net/gh/${REPO}@main/feed/manifest.json`,
-  `https://gcore.jsdelivr.net/gh/${REPO}@main/feed/manifest.json`,
-  viaRawProxy(`${REPO}/main/feed/manifest.json`),
-]
+function releaseMirrors(ref, file) {
+  return [
+    `https://raw.githubusercontent.com/${REPO}/${ref}/${file}`,
+    `https://cdn.jsdelivr.net/gh/${REPO}@${ref}/${file}`,
+    `https://gcore.jsdelivr.net/gh/${REPO}@${ref}/${file}`,
+    viaRawProxy(`${REPO}/${ref}/${file}`),
+  ]
+}
+export const DEFAULT_MANIFEST_SOURCES = Object.freeze(releaseMirrors('channels', 'stable.json'))
 
 /**
  * The Ed25519 public key (SPKI, base64) every release manifest must be signed
@@ -139,10 +136,6 @@ const MAX_MANIFEST_BYTES = 256 * 1024
 const MAX_FILE_BYTES = 4 * 1024 * 1024
 const MAX_ENGINE_BYTES = 128 * 1024 * 1024
 export const MAX_FILES = 512
-const ENGINE_BINARY = /^vendor\/magpie\/bin\/magpie-(?:win32-(?:x64|arm64)\.exe|(?:linux|darwin)-(?:x64|arm64))$/
-// Windows can report these for a file in use or a permissions failure.
-const LOCKED_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
-const SHA_RE = /^[0-9a-f]{64}$/
 const RESTART_MARKER = Symbol.for('our-free-model.restart-required-versions')
 const PROCESS_EPOCH = Symbol.for('our-free-model.process-epoch')
 const processEpoch = globalThis[PROCESS_EPOCH] ??= crypto.randomUUID()
@@ -381,6 +374,24 @@ async function snapshotManifestSource(source, fetchImpl, signal, revisions, reso
   return url.href
 }
 
+async function fetchReleaseBytes(url, fetchImpl, signal, maxBytes) {
+  const response = await fetchImpl(bustCdnCache(url), {
+    redirect: 'error', headers: { accept: 'application/json' }, signal,
+  })
+  if (!response.ok) {
+    discardResponseBody(response)
+    throw new Error('HTTP ' + response.status)
+  }
+  const chunks = []
+  let size = 0
+  for await (const bytes of response.body) {
+    size += bytes.length
+    if (size > maxBytes) throw new Error('release document too large')
+    chunks.push(bytes)
+  }
+  return Buffer.concat(chunks)
+}
+
 /**
  * Fetch the first source that answers with a manifest this installation accepts.
  *
@@ -391,16 +402,37 @@ async function snapshotManifestSource(source, fetchImpl, signal, revisions, reso
  * being authenticated.
  *
  * @param {string[]} sources
- * @param {{timeoutMs?: number, fetchImpl?: typeof fetch, verifyKey?: string}} [options]
+ * @param {{timeoutMs?: number, fetchImpl?: typeof fetch, verifyKey?: string, acceptPointer?: (pointer: object) => void}} [options]
  * @returns {Promise<{manifest: object, source: string, signed: boolean}>}
  */
-export async function downloadManifest(sources, { timeoutMs = 15000, fetchImpl = fetch, verifyKey = PINNED_MANIFEST_PUBLIC_KEY } = {}) {
+export async function downloadManifest(sources, { timeoutMs = 15000, fetchImpl = fetch, verifyKey = PINNED_MANIFEST_PUBLIC_KEY, acceptPointer } = {}) {
   const failures = []
   const revisions = new Map()
   for (const source of sources) {
     try {
       // One deadline covers resolution, manifest headers and body for this leg.
       const signal = AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined
+      const transport = DEFAULT_MANIFEST_SOURCES.indexOf(source)
+      if (transport >= 0) {
+        const data = await fetchReleaseBytes(source, fetchImpl, signal, 4096)
+        const pointer = verifyStablePointer(JSON.parse(data), verifyKey)
+        // Persist before downloading. An unavailable release cannot authorize
+        // falling back to a stale, but once valid, signed pointer.
+        acceptPointer?.(pointer)
+        const snapshot = releaseMirrors(pointer.commit, 'feed/manifest.json')[transport]
+        const bytes = await fetchReleaseBytes(snapshot, fetchImpl, signal, MAX_MANIFEST_BYTES)
+        if (crypto.createHash('sha256').update(bytes).digest('hex') !== pointer.manifestSha256) {
+          throw new Error('stable manifest digest mismatch')
+        }
+        const manifest = parseManifest(JSON.parse(bytes))
+        if (manifest.version !== pointer.version || manifest.base !== '../' || !verifyManifestSignature(manifest, verifyKey)) {
+          throw new Error('stable manifest version, base or signature mismatch')
+        }
+        acceptPointer?.(pointer)
+        return { manifest, source: snapshot, signed: true, pointer }
+      }
+      // Explicit offline fixtures and live-audit --source only. No setting
+      // or channel response can append a legacy source to the default list.
       const snapshot = await snapshotManifestSource(source, fetchImpl, signal, revisions, Math.max(1, Math.min(3000, Math.floor(timeoutMs / 4))))
       const response = await fetchImpl(bustCdnCache(snapshot), {
         redirect: 'error',
@@ -425,10 +457,6 @@ export async function downloadManifest(sources, { timeoutMs = 15000, fetchImpl =
     }
   }
   throw new Error(`no manifest source answered (${failures.join('; ')})`)
-}
-
-function sha256File(file) {
-  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 }
 
 /**
@@ -507,6 +535,8 @@ export async function stageRelease({ manifest, manifestUrl, stageDir, fetchImpl 
   // against *this* manifest, so a stage left over from another release is wiped.
   try {
     verifyStaged(stageDir, manifest)
+    // The previous process may have died between the last write and fsync.
+    for (const file of manifest.files) syncCreatedFile(path.join(stageDir, file.path))
     onProgress({ phase: 'download', reused: true, done: manifest.files.length, total: manifest.files.length })
     return {
       bytes: manifest.files.reduce((sum, file) => sum + file.size, 0),
@@ -515,7 +545,7 @@ export async function stageRelease({ manifest, manifestUrl, stageDir, fetchImpl 
     }
   } catch { /* nothing to reuse; stage from scratch below */ }
   fs.rmSync(stageDir, { recursive: true, force: true })
-  fs.mkdirSync(stageDir, { recursive: true })
+  makeDirectory(stageDir)
   let done = 0
   let bytes = 0
   let cursor = 0
@@ -563,8 +593,9 @@ export async function stageRelease({ manifest, manifestUrl, stageDir, fetchImpl 
           if (body.length !== file.size) throw new Error(`size ${body.length} != manifest ${file.size}`)
           const digest = crypto.createHash('sha256').update(body).digest('hex')
           if (digest !== file.sha256) throw new Error('sha256 mismatch')
-          fs.mkdirSync(path.dirname(target), { recursive: true })
+          makeDirectory(path.dirname(target))
           fs.writeFileSync(target, body)
+          syncCreatedFile(target)
           done += 1
           bytes += body.length
           onProgress({ done, total: manifest.files.length, file: file.path })
@@ -602,437 +633,6 @@ export function verifyStaged(stageDir, manifest) {
   }
   const pkg = JSON.parse(fs.readFileSync(path.join(stageDir, 'package.json'), 'utf8'))
   if (pkg.version !== manifest.version) throw new Error(`staged package.json says ${pkg.version}, manifest says ${manifest.version}`)
-}
-
-/**
- * Top-level directories and files that belong to the repository rather than to a
- * release. An installed copy never has them; a git-clone or linked development
- * copy always does, and it is the same directory the upgrader operates on.
- * `catalog` travels with ecosystem packs rather than with a release, and
- * `worker` and vendor development sources ship for self-hosters — a sweep that treats them as "files
- * the new release dropped" would delete the pack's readiness records out from
- * under the harness's bundle validation on the first in-app upgrade.
- */
-const REPOSITORY_SCAFFOLDING = ['feed', 'scripts', 'tests', 'docs', 'promo', 'node_modules', 'catalog', 'worker', 'vendor', 'packages', 'tsconfig.json']
-// Actual published runtime assets must participate in backup and rollback,
-// including when an upgrade crosses the 1.x/2.x boundary. Keep vendor source
-// trees protected; package.json is overwritten during installation, so it
-// cannot be the sole authority for identifying old runtime files to clean up.
-const VENDOR_RUNTIME_FILES = [
-  'vendor/channel-pack/pack.js',
-  'vendor/channel-pack/qoder-auth-wasm.wasm',
-  'vendor/channel-pack/NOTICE.md',
-  'vendor/channel-pack/LICENSE',
-  'vendor/magpie/engine.json',
-  'vendor/magpie/LICENSE',
-  'vendor/magpie/NOTICE.md',
-  'vendor/ofm-native/active.json',
-]
-const PLUGIN_SDK_RUNTIME_FILES = [
-  'packages/plugin-sdk/src/index.mjs',
-  'packages/plugin-sdk/src/policy.mjs',
-  'packages/plugin-sdk/src/legacy.mjs',
-  'packages/plugin-sdk/src/legacy-schema.mjs',
-  'packages/plugin-sdk/src/legacy-semver.mjs',
-  'packages/plugin-sdk/src/spec.mjs',
-  'packages/plugin-sdk/src/validate.mjs',
-]
-const PLUGIN_SDK_RUNTIME_SET = new Set(PLUGIN_SDK_RUNTIME_FILES)
-const PLUGIN_SDK_GENERATED = 'packages/plugin-sdk/generated'
-const NATIVE_BUNDLE_ARCHIVE = /^bundle-[0-9a-f]{64}\.json\.gz$/
-const isGeneratedSdkFile = name => name !== '' && !name.includes('/') && !name.startsWith('.')
-  && !name.endsWith('.ofm-new') && !name.endsWith('.ofm-old')
-const isShippedPackageRuntimeFile = rel => PLUGIN_SDK_RUNTIME_SET.has(rel)
-  || (rel.startsWith(`${PLUGIN_SDK_GENERATED}/`) && isGeneratedSdkFile(rel.slice(PLUGIN_SDK_GENERATED.length + 1)))
-
-// Resolve the chosen package directory once. Links outside that directory
-// are normal on macOS and on Windows profiles redirected through a junction.
-function existingPackageRoot(dir) {
-  return fs.lstatSync(dir, { throwIfNoEntry: false }) === undefined ? null : fs.realpathSync(dir)
-}
-
-function createPackageRoot(dir) {
-  fs.mkdirSync(dir, { recursive: true })
-  return fs.realpathSync(dir)
-}
-
-function packagePathParts(rel) {
-  if (typeof rel !== 'string' || rel.includes('\\') || rel.includes(':')) return null
-  const parts = rel.split('/')
-  return parts.some(part => part === '' || part === '.' || part === '..') ? null : parts
-}
-
-function isWithinRoot(realRoot, candidate) {
-  const rel = path.relative(realRoot, candidate)
-  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
-}
-
-/**
- * Walk every existing path segment beneath `realRoot` for an explicit package
- * relative path, refusing any symlink/junction ancestor or realpath escape.
- * Returns `{ path, stat }` when the full path exists, or `null` when absent.
- */
-function inspectPackagePath(realRoot, rel, { requireDirectoryAncestors = false } = {}) {
-  const parts = packagePathParts(rel)
-  if (parts === null) {
-    throw new Error(`unsafe package path "${rel}": invalid relative path`)
-  }
-  let cursor = realRoot
-  for (let i = 0; i < parts.length; i += 1) {
-    cursor = path.join(cursor, parts[i])
-    const stat = fs.lstatSync(cursor, { throwIfNoEntry: false })
-    if (stat === undefined) return null
-    if (stat.isSymbolicLink()) {
-      throw new Error(`unsafe package path "${rel}": symlink or junction at "${parts.slice(0, i + 1).join('/')}"`)
-    }
-    const resolved = fs.realpathSync(cursor)
-    if (!isWithinRoot(realRoot, resolved)) {
-      throw new Error(`unsafe package path "${rel}": escapes package root at "${parts.slice(0, i + 1).join('/')}"`)
-    }
-    if (i < parts.length - 1 && !stat.isDirectory()) {
-      if (requireDirectoryAncestors) {
-        throw new Error(`unsafe package path "${rel}": non-directory ancestor at "${parts.slice(0, i + 1).join('/')}"`)
-      }
-      return null
-    }
-    if (i === parts.length - 1) return { path: resolved, stat }
-  }
-  return null
-}
-
-function assertSafePackageTarget(realRoot, rel) {
-  return inspectPackagePath(realRoot, rel, { requireDirectoryAncestors: true })
-}
-
-function listContainedRuntimeDir(realRoot, dirRel, matchName) {
-  const found = inspectPackagePath(realRoot, dirRel)
-  if (!found?.stat.isDirectory()) return []
-  const out = []
-  for (const entry of fs.readdirSync(found.path, { withFileTypes: true })) {
-    if (!matchName(entry.name)) continue
-    const rel = `${dirRel}/${entry.name}`
-    const child = inspectPackagePath(realRoot, rel)
-    if (child?.stat.isFile()) out.push(rel)
-  }
-  return out
-}
-
-/**
- * Walk a directory into relative file paths, skipping release scratch files and
- * anything that belongs to the repository rather than to the package.
- *
- * The skip matters twice over: the backup must not copy a `.git` directory, and
- * `installStaged` must not delete the development copy's test suite or feed
- * directory as "a file the new release dropped".
- */
-export function listPackageFiles(dir) {
-  const out = []
-  const realRoot = existingPackageRoot(dir)
-  if (realRoot === null) return out
-  const visit = (current, rel) => {
-    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
-      if (entry.name.endsWith('.ofm-new') || entry.name.endsWith('.ofm-old')) continue
-      if (rel === '' && (entry.name.startsWith('.') || REPOSITORY_SCAFFOLDING.includes(entry.name))) continue
-      const child = path.join(current, entry.name)
-      const childRel = rel === '' ? entry.name : `${rel}/${entry.name}`
-      if (entry.isDirectory()) visit(child, childRel)
-      else if (entry.isFile()) out.push(childRel)
-    }
-  }
-  visit(realRoot, '')
-  for (const rel of [...VENDOR_RUNTIME_FILES, ...PLUGIN_SDK_RUNTIME_FILES]) {
-    const found = inspectPackagePath(realRoot, rel)
-    if (found?.stat.isFile()) out.push(rel)
-  }
-  out.push(...listContainedRuntimeDir(realRoot, 'vendor/magpie/bin', name => ENGINE_BINARY.test(`vendor/magpie/bin/${name}`)))
-  out.push(...listContainedRuntimeDir(realRoot, 'vendor/ofm-native', name => NATIVE_BUNDLE_ARCHIVE.test(name)))
-  out.push(...listContainedRuntimeDir(realRoot, PLUGIN_SDK_GENERATED, isGeneratedSdkFile))
-  return out
-}
-
-function obsoletePackageFiles(realRoot, kept) {
-  if (realRoot === null) return []
-  const obsolete = listPackageFiles(realRoot).filter(rel => !kept.has(rel))
-  for (const rel of obsolete) assertSafePackageTarget(realRoot, rel)
-  return obsolete
-}
-
-/**
- * Copy the current package aside so a failed swap can be undone.
- *
- * The two directory renames move a tree that was just written, which is exactly
- * what a real-time scanner or indexer holds open on Windows: they go through
- * `renameWithRetry`, the same seam the file swap uses, so one transient EPERM
- * does not abort a transaction that has not touched the installed package yet.
- * @returns {Promise<number>} files backed up
- */
-export async function backupPackage(pkgDir, backupDir) {
-  const realPkgRoot = existingPackageRoot(pkgDir) ?? pkgDir
-  const snapshot = packageSnapshot(realPkgRoot)
-  const pending = `${backupDir}.pending-${crypto.randomUUID()}`
-  const previous = `${backupDir}.previous-${crypto.randomUUID()}`
-  let movedPrevious = false
-  try {
-    fs.mkdirSync(pending, { recursive: true })
-    for (const file of snapshot.files) {
-      const target = path.join(pending, ...file.path.split('/'))
-      fs.mkdirSync(path.dirname(target), { recursive: true })
-      fs.copyFileSync(path.join(realPkgRoot, ...file.path.split('/')), target)
-    }
-    verifySnapshot(pending, snapshot)
-    // Detect edits during backup too: the copy must describe the preimage
-    // that is actually about to be replaced.
-    verifySnapshot(realPkgRoot, snapshot)
-    fs.writeFileSync(path.join(pending, '.ofm-backup.json'), JSON.stringify(snapshot))
-    if (fs.existsSync(backupDir)) {
-      await renameWithRetry(backupDir, previous)
-      movedPrevious = true
-    }
-    try {
-      await renameWithRetry(pending, backupDir)
-    } catch (error) {
-      if (movedPrevious) await renameWithRetry(previous, backupDir)
-      throw error
-    }
-    // Failure to clean an older copy does not invalidate the new verified copy.
-    if (movedPrevious) {
-      try { fs.rmSync(previous, { recursive: true, force: true }) } catch { /* retain it */ }
-    }
-    return snapshot.files.length
-  } finally {
-    try { fs.rmSync(pending, { recursive: true, force: true }) } catch { /* retain it */ }
-  }
-}
-
-function packageSnapshot(dir) {
-  const files = listPackageFiles(dir).sort().map(rel => {
-    const found = assertSafePackageTarget(dir, rel)
-    if (!found?.stat.isFile()) throw new Error(`rollback file missing: ${rel}`)
-    return { path: rel, size: found.stat.size, sha256: sha256File(found.path) }
-  })
-  if (!files.some(file => file.path === 'package.json') || !files.some(file => file.path === 'index.js')) {
-    throw new Error(`no complete rollback copy in ${dir} — package.json and index.js are required`)
-  }
-  return { files }
-}
-
-function verifySnapshot(dir, snapshot) {
-  const realRoot = existingPackageRoot(dir)
-  const paths = realRoot === null ? [] : listPackageFiles(realRoot).sort()
-  if (paths.join('\n') !== snapshot.files.map(file => file.path).sort().join('\n')) {
-    throw new Error('rollback file set mismatch')
-  }
-  for (const file of snapshot.files) {
-    const found = assertSafePackageTarget(realRoot, file.path)
-    if (!found?.stat.isFile() || found.stat.size !== file.size || sha256File(found.path) !== file.sha256) {
-      throw new Error(`rollback hash drift for ${file.path}`)
-    }
-  }
-}
-
-function backupSnapshot(backupDir) {
-  if (listPackageFiles(backupDir).length === 0) {
-    throw new Error(`no rollback copy in ${backupDir} — leaving the installed package untouched`)
-  }
-  const metadata = assertSafePackageTarget(backupDir, '.ofm-backup.json')
-  // Older releases did not leave a receipt. Keep their complete backups usable.
-  if (metadata === null) return packageSnapshot(backupDir)
-  if (!metadata.stat.isFile()) throw new Error('invalid rollback receipt')
-  const snapshot = JSON.parse(fs.readFileSync(metadata.path, 'utf8'))
-  if (!Array.isArray(snapshot?.files) || snapshot.files.length === 0
-    || snapshot.files.some(file => file === null || typeof file !== 'object')
-    || !snapshot.files.some(file => file.path === 'package.json')
-    || !snapshot.files.some(file => file.path === 'index.js')
-    || snapshot.files.some(file => packagePathParts(file.path) === null
-      || !SHA_RE.test(file.sha256) || !Number.isInteger(file.size) || file.size < 0)
-    || new Set(snapshot.files.map(file => file.path)).size !== snapshot.files.length) {
-    throw new Error('invalid rollback receipt')
-  }
-  // Older development-install receipts can include local tools and caches.
-  // Keep the shipped SDK entries and leave those development bytes in place.
-  const runtimeSnapshot = {
-    files: snapshot.files.filter(file => {
-      const top = file.path.split('/', 1)[0]
-      return top !== 'scripts' && top !== 'tests' && (top !== 'packages' || isShippedPackageRuntimeFile(file.path))
-    }),
-  }
-  verifySnapshot(backupDir, runtimeSnapshot)
-  return runtimeSnapshot
-}
-
-/** Put a backed-up copy back in place (used when a swap or reload fails). */
-export function restoreBackup(backupDir, pkgDir) {
-  // Never let a missing rollback copy turn into a wipe: listPackageFiles
-  // answers [] for a directory that does not exist, and an install that has
-  // never applied an update has no rollback copy at all — walking into the
-  // delete loop with nothing to put back would empty the package (index.js,
-  // client.js, src/*) while the running process keeps going from memory.
-  const realBackupRoot = existingPackageRoot(backupDir) ?? backupDir
-  const snapshot = backupSnapshot(realBackupRoot)
-  const kept = new Set(snapshot.files.map(file => file.path))
-  let realPkgRoot = existingPackageRoot(pkgDir)
-  if (realPkgRoot !== null) for (const rel of kept) assertSafePackageTarget(realPkgRoot, rel)
-  const obsolete = obsoletePackageFiles(realPkgRoot, kept)
-  realPkgRoot ??= createPackageRoot(pkgDir)
-  const failures = []
-  for (const file of snapshot.files) {
-    const parts = file.path.split('/')
-    const target = path.join(realPkgRoot, ...parts)
-    // A denied replacement can leave the original file intact and locked.
-    // The verified receipt lets us avoid writing it again during rollback.
-    try {
-      const stat = fs.lstatSync(target, { throwIfNoEntry: false })
-      if (stat?.isFile() && stat.size === file.size && sha256File(target) === file.sha256) continue
-    } catch { /* Try restoring a target that could not be verified. */ }
-    // Attempt every entry even when a previous file could not be restored.
-    try {
-      copyIntoPackage(path.join(realBackupRoot, ...parts), target)
-    } catch (error) { failures.push(`${file.path} (${error?.message ?? error})`) }
-  }
-  // Restore first. Deleting every installed file before copying made a denied
-  // copy destroy files that could otherwise still have been used for recovery.
-  try {
-    for (const rel of obsolete) {
-      try {
-        assertSafePackageTarget(realPkgRoot, rel)
-        fs.rmSync(path.join(realPkgRoot, ...rel.split('/')), { force: true })
-      }
-      catch (error) { failures.push(`${rel} (${error?.message ?? error})`) }
-    }
-    verifySnapshot(realPkgRoot, snapshot)
-  } catch (error) { failures.push(String(error?.message ?? error)) }
-  if (failures.length > 0) throw new Error(`rollback incomplete: ${failures.slice(0, 3).join('; ')}${failures.length > 3 ? ` +${failures.length - 3} more` : ''}`)
-}
-
-function copyIntoPackage(source, target) {
-  fs.mkdirSync(path.dirname(target), { recursive: true })
-  try {
-    fs.copyFileSync(source, target)
-  } catch (error) {
-    if (!LOCKED_CODES.has(error?.code)) throw error
-    const stat = fs.statSync(target, { throwIfNoEntry: false })
-    if (!stat?.isFile()) throw error
-    try { fs.chmodSync(target, stat.mode | 0o200) } catch { throw error }
-    try {
-      fs.copyFileSync(source, target)
-    } catch (retryError) {
-      try { fs.chmodSync(target, stat.mode) } catch (modeError) {
-        throw new Error(`${retryError?.message ?? retryError}; restoring file permissions failed (${modeError?.message ?? modeError})`, { cause: retryError })
-      }
-      throw retryError
-    }
-    fs.chmodSync(target, stat.mode)
-  }
-}
-
-/** Windows can transiently refuse a rename while a file is scanned; retry briefly. */
-async function renameWithRetry(from, to, beforeRename) {
-  let delay = 60
-  for (let attempt = 0; ; attempt += 1) {
-    beforeRename?.()
-    try {
-      fs.renameSync(from, to)
-      return
-    } catch (error) {
-      if (attempt >= 4 || (!LOCKED_CODES.has(error?.code) && error?.code !== 'ENOENT')) throw error
-      await new Promise(resolve => setTimeout(resolve, delay))
-      delay *= 4
-    }
-  }
-}
-
-/**
- * Move a verified staging directory into the installed package location.
- * Every file goes through a same-directory `<name>.ofm-new` so the final
- * hop is a same-volume rename; the running module graph is unaffected.
- *
- * Reports obsolete files that could not be removed because they may be in
- * use or inaccessible. The caller still verifies all installed manifest files.
- */
-export async function installStaged(stageDir, pkgDir, files) {
-  return installStagedFiles(stageDir, pkgDir, files)
-}
-
-function pendingInstallFile(realRoot, rel) {
-  const pending = assertSafePackageTarget(realRoot, rel)
-  if (pending !== null && !pending.stat.isFile()) {
-    throw new Error(`unsafe package path "${rel}": installation scratch must be a regular file`)
-  }
-  return pending
-}
-
-async function installStagedFiles(stageDir, pkgDir, files, onStart) {
-  const realStageRoot = fs.realpathSync(stageDir)
-  let realPkgRoot = existingPackageRoot(pkgDir)
-  for (const rel of files) {
-    if (!assertSafePackageTarget(realStageRoot, rel)?.stat.isFile()) throw new Error(`staged file missing: ${rel}`)
-    if (realPkgRoot !== null) {
-      assertSafePackageTarget(realPkgRoot, rel)
-      pendingInstallFile(realPkgRoot, `${rel}.ofm-new`)
-    }
-  }
-  const obsolete = obsoletePackageFiles(realPkgRoot, new Set(files))
-  // The caller records the transaction only after the read-only preflight.
-  onStart?.()
-  realPkgRoot ??= createPackageRoot(pkgDir)
-  for (const rel of files) {
-    const parts = rel.split('/')
-    const source = path.join(realStageRoot, ...parts)
-    const target = path.join(realPkgRoot, ...parts)
-    const pendingRel = `${rel}.ofm-new`
-    const pending = `${target}.ofm-new`
-    let cleanPending = false
-    try {
-      assertSafePackageTarget(realPkgRoot, rel)
-      const stale = pendingInstallFile(realPkgRoot, pendingRel)
-      fs.mkdirSync(path.dirname(target), { recursive: true })
-      if (stale !== null) fs.rmSync(stale.path, { force: true })
-      try {
-        fs.copyFileSync(source, pending, fs.constants.COPYFILE_EXCL)
-        cleanPending = true
-      } catch (error) {
-        // EEXIST means the exclusive copy did not own the path.
-        cleanPending = error?.code !== 'EEXIST'
-        throw error
-      }
-      await renameWithRetry(pending, target, () => {
-        pendingInstallFile(realPkgRoot, pendingRel)
-        assertSafePackageTarget(realPkgRoot, rel)
-      })
-    } catch (error) {
-      if (cleanPending) {
-        try {
-          const partial = pendingInstallFile(realPkgRoot, pendingRel)
-          if (partial !== null) fs.rmSync(partial.path, { force: true })
-        } catch { /* Preserve the original failure. */ }
-      }
-      if (!LOCKED_CODES.has(error?.code)) throw error
-      throw new Error(`cannot replace ${rel} (${error.code}): the file or its directory may be in use or access may be denied; close any process using it or check permissions, then retry`, { cause: error })
-    }
-  }
-  // Report obsolete files that cannot be removed with the current access.
-  const retained = []
-  for (const rel of obsolete) {
-    assertSafePackageTarget(realPkgRoot, rel)
-    const target = path.join(realPkgRoot, ...rel.split('/'))
-    try {
-      fs.rmSync(target, { force: true })
-    } catch (error) {
-      if (!LOCKED_CODES.has(error?.code)) throw error
-      retained.push({ path: rel, code: error.code })
-    }
-  }
-  return { retained }
-}
-
-/** Read back everything that was just written; one drifted byte aborts the swap. */
-export function verifyInstalled(pkgDir, manifest) {
-  const realPkgRoot = fs.realpathSync(pkgDir)
-  for (const file of manifest.files) {
-    const target = assertSafePackageTarget(realPkgRoot, file.path)
-    if (!target?.stat.isFile()) throw new Error(`installed file missing: ${file.path}`)
-    if (sha256File(target.path) !== file.sha256) throw new Error(`installed hash drift for ${file.path}`)
-  }
 }
 
 /**
@@ -1210,6 +810,9 @@ export class PluginUpdater {
     this.error = ''
     this.applying = false
     this.history = this.loadHistory()
+    // The host may have been killed just before or just after publishing the
+    // final entry. Reconcile only journalled installs, never an active reload.
+    if (this.loadUpgradeState()?.pendingManifest) this.reconcileRecovery()
   }
 
   get stageDir() { return path.join(this.deps.dataDir, 'upgrade-stage') }
@@ -1219,7 +822,7 @@ export class PluginUpdater {
   loadUpgradeState() {
     try {
       const state = JSON.parse(fs.readFileSync(this.stateFile, 'utf8'))
-      if (state === null || !['installing', 'activating', 'recovery-required', 'rolled-back', 'complete'].includes(state.phase)) {
+      if (state === null || !['installing', 'activating', 'awaiting-start', 'recovery-required', 'rolled-back', 'complete'].includes(state.phase)) {
         throw new Error('invalid transaction phase')
       }
       return state
@@ -1231,15 +834,39 @@ export class PluginUpdater {
   }
 
   saveUpgradeState(state) {
-    fs.mkdirSync(this.deps.dataDir, { recursive: true })
-    const pending = `${this.stateFile}.tmp`
-    fs.writeFileSync(pending, JSON.stringify(state), { mode: 0o600 })
-    restrictPermissions(pending)
-    fs.renameSync(pending, this.stateFile)
+    makeDirectory(this.deps.dataDir)
+    const pending = this.stateFile + '.' + crypto.randomUUID() + '.tmp'
+    try {
+      fs.writeFileSync(pending, JSON.stringify(state), { flag: 'wx', mode: 0o600 })
+      restrictPermissions(pending)
+      syncCreatedFile(pending)
+      fs.renameSync(pending, this.stateFile)
+      syncParent(this.stateFile)
+    } catch (error) {
+      if (error.code !== 'EEXIST') {
+        try { fs.unlinkSync(pending) } catch { /* preserve the original error */ }
+      }
+      throw error
+    }
   }
 
   reconcileRecovery() {
+    if (upgradeLocks.has(this.deps.pkgDir)) return
     const state = this.loadUpgradeState()
+    if (!state || state.phase === 'rolled-back' || (state.phase === 'complete' && !state.restartRequired)) return
+    let release
+    try {
+      release = acquireUpgradeGuard(this.deps.pkgDir, this.deps.dataDir)
+      this.reconcileLocked()
+    } catch (error) {
+      // Merely loading or polling a second host must never modify a live journal.
+      if (error.code !== 'OFM_UPGRADE_BUSY') this.deps.log('could not reconcile upgrade: ' + error.message)
+    } finally { release?.() }
+  }
+
+  reconcileLocked() {
+    const state = this.loadUpgradeState()
+    if (state?.rootHash && state.rootHash !== sha256(fs.realpathSync(this.deps.pkgDir))) return
     const restartMarker = restartRequiredVersions.get(this.deps.pkgDir)
     if (!upgradeLocks.has(this.deps.pkgDir) && state?.phase === 'complete' && state.restartRequired === true
       && restartMarker?.version === state.to && restartMarker.epoch === this.deps.processEpoch
@@ -1248,11 +875,29 @@ export class PluginUpdater {
       this.saveUpgradeState({ ...state, phase: 'rolled-back', restartRequired: false, diskRestored: true, runtimeRestored: true })
       return
     }
-    if (upgradeLocks.has(this.deps.pkgDir) || !['installing', 'activating', 'recovery-required'].includes(state?.phase)) return
+    if (upgradeLocks.has(this.deps.pkgDir) || !['installing', 'activating', 'awaiting-start', 'recovery-required'].includes(state?.phase)) return
     try {
-      verifySnapshot(this.deps.pkgDir, backupSnapshot(this.backupDir))
+      const { pendingManifest, ...transaction } = state
+      if (pendingManifest && state.phase !== 'recovery-required' && this.currentVersion() === state.to
+        && (this.deps.runningVersion ?? this.currentVersion()) === state.to) {
+        // A version string alone cannot clear the recovery blocker. Verify
+        // the signed target again and read back every installed byte.
+        const manifest = parseManifest(pendingManifest)
+        if (manifest.version !== state.to || !verifyManifestSignature(manifest, this.deps.manifestPublicKey)) return
+        verifyInstalled(this.deps.pkgDir, manifest)
+        this.saveUpgradeState({ ...transaction, phase: 'complete', activated: true, restartRequired: false })
+        if (state.phase === 'awaiting-start') this.recordHistory({
+          from: state.from, to: state.to, at: Date.now(), ok: true, activated: true, restartRequired: false,
+        })
+        return
+      }
+      // The data directory may have an external alias (macOS /var, Windows
+      // junction). Compare descendants only against the canonical backup root.
+      verifySnapshot(this.deps.pkgDir, backupSnapshot(fs.realpathSync(this.backupDir), state.receiptHash))
       if ((this.deps.runningVersion ?? this.currentVersion()) !== state.from) return
-      this.saveUpgradeState({ ...state, phase: 'rolled-back', error: '', diskRestored: true, runtimeRestored: true })
+      const error = state.phase === 'awaiting-start' ? 'upgrade startup failed, previous files restored' : ''
+      this.saveUpgradeState({ ...transaction, phase: 'rolled-back', restartRequired: false, error, diskRestored: true, runtimeRestored: true })
+      if (error) this.recordHistory({ from: state.from, to: state.to, at: Date.now(), ok: false, error })
     } catch { /* keep the blocker until both the bytes and runtime match */ }
   }
 
@@ -1288,16 +933,22 @@ export class PluginUpdater {
   status() {
     const installedVersion = this.currentVersion()
     const current = this.deps.runningVersion ?? installedVersion
-    const state = this.loadUpgradeState()
+    let state = this.loadUpgradeState()
+    // Cold apply runs under the old entry's guard. The acknowledgement may
+    // therefore arrive after construction and before the first status query.
+    if (state?.phase === 'awaiting-start' && current === state.to) {
+      this.reconcileRecovery()
+      state = this.loadUpgradeState()
+    }
     const active = upgradeLocks.has(this.deps.pkgDir)
     const unfinished = ['installing', 'activating'].includes(state?.phase)
     const recoveryRequired = state?.phase === 'recovery-required' || (unfinished && !active)
     const restartMarker = restartRequiredVersions.get(this.deps.pkgDir)
-    const restartRequired = restartMarker?.epoch === this.deps.processEpoch && restartMarker.version === installedVersion
+    const restartRequired = state?.phase === 'awaiting-start' ||
+      (restartMarker?.epoch === this.deps.processEpoch && restartMarker.version === installedVersion)
     /* Availability is version order alone. A manifest that re-signs different
-       bytes under the same version number is NOT an update offer: the repo's
-       main branch is the live source, so "same version, new hashes" would turn
-       every push into a silent release to every self-managed install. */
+       bytes under the same version number is NOT an update offer. This also
+       applies when an old transport expanded the same release locally. */
     const versionOrder = this.latest === undefined ? -1 : compareVersions(this.latest.version, current)
     const available = !restartRequired && this.latest !== undefined && versionOrder > 0
     this.history = this.loadHistory()
@@ -1337,12 +988,16 @@ export class PluginUpdater {
   async check() {
     try {
       this.reconcileRecovery()
-      const { manifest, source } = await downloadManifest(this.sources(), { fetchImpl: this.deps.fetchImpl, verifyKey: this.deps.manifestPublicKey })
+      const { manifest, source, pointer } = await downloadManifest(this.sources(), {
+        fetchImpl: this.deps.fetchImpl, verifyKey: this.deps.manifestPublicKey,
+        acceptPointer: value => rememberStable(this.deps.dataDir, value, this.deps.manifestPublicKey, this.currentVersion()),
+      })
       const current = this.deps.runningVersion ?? this.currentVersion()
       if (manifest.minSupported !== undefined && current !== '' && compareVersions(current, manifest.minSupported) < 0) {
         throw new Error(`update path requires at least ${manifest.minSupported}; ${current} is installed`)
       }
       this.latest = manifest
+      this.stablePointer = pointer
       this.manifestUrl = source
       this.checkedAt = Date.now()
       this.error = ''
@@ -1356,7 +1011,7 @@ export class PluginUpdater {
 
   /**
    * Download, verify and install one manifest. Idempotent for the same version.
-   * @param {{version?: string, onProgress?: (progress: object) => void, activate?: (result: object) => Promise<object>, beforeInstall?: () => (void|Promise<void>)}} [options]
+   * @param {{version?: string, onProgress?: (progress: object) => void, activate?: (result: object, candidateUrl: string) => Promise<object>, beforeInstall?: () => (void|Promise<void>)}} [options]
    * @returns {Promise<{version: string, files: number, bytes: number, previous: string}>}
    */
   async apply({ version, onProgress = () => {}, activate, beforeInstall = this.deps.beforeInstall } = {}) {
@@ -1369,9 +1024,19 @@ export class PluginUpdater {
     if (isPackageManagerOwned(this.deps.pkgDir)) {
       throw Object.assign(new Error(PACKAGE_MANAGER_REFUSAL), { statusCode: 409 })
     }
-    this.reconcileRecovery()
+    const release = acquireUpgradeGuard(this.deps.pkgDir, this.deps.dataDir)
+    try {
+      return await this.applyLocked({ version, onProgress, activate, beforeInstall })
+    } finally { release() }
+  }
+
+  async applyLocked({ version, onProgress, activate, beforeInstall }) {
+    this.reconcileLocked()
     const priorState = this.loadUpgradeState()
-    if (['installing', 'activating', 'recovery-required'].includes(priorState?.phase)) {
+    // A second profile can share the installation without sharing the journal.
+    const entry = path.join(this.deps.pkgDir, 'index.js')
+    if (['installing', 'activating', 'awaiting-start', 'recovery-required'].includes(priorState?.phase) ||
+      (fs.lstatSync(entry, { throwIfNoEntry: false })?.isFile() && fs.readFileSync(entry, 'utf8').startsWith('// OFM recovery '))) {
       throw new Error(`previous upgrade requires recovery; restore the verified backup in ${this.backupDir} and restart before upgrading again`)
     }
     this.applying = true
@@ -1388,6 +1053,7 @@ export class PluginUpdater {
       // downloads against hashes the repository no longer stands behind.
       await this.check()
       const manifest = this.latest
+      const pointer = this.stablePointer
       if (manifest === undefined) throw new Error('no manifest available')
       targetVersion = manifest.version
       if (version !== undefined && manifest.version !== version) throw new Error(`manifest offers ${manifest.version}, not ${version}`)
@@ -1414,87 +1080,72 @@ export class PluginUpdater {
       onProgress({ phase: 'install' })
       const pkgRoot = existingPackageRoot(this.deps.pkgDir) ?? this.deps.pkgDir
       const backedUp = await backupPackage(pkgRoot, this.backupDir)
+      const recovery = prepareRecovery(pkgRoot, this.backupDir, manifest)
       // Let the host release files this release drops (a running engine image,
       // a locked cache) while the verified backup already exists. A throw here
       // leaves the installed package byte-for-byte untouched.
       if (typeof beforeInstall === 'function') await beforeInstall()
+      // A different host may have observed a newer release while staging.
+      if (pointer) rememberStable(this.deps.dataDir, pointer, this.deps.manifestPublicKey, previous)
       const result = { version: manifest.version, previous, files: manifest.files.length, bytes: staged.bytes }
       try {
         const swap = await installStagedFiles(this.stageDir, pkgRoot, manifest.files.map(file => file.path), () => {
-          state = { from: previous, to: manifest.version, at: Date.now(), phase: 'installing' }
+          state = { from: previous, to: manifest.version, at: Date.now(), phase: 'installing',
+            transactionId: recovery.record.id, receiptHash: recovery.record.receiptHash, rootHash: recovery.record.rootHash }
           // Persist the intent before the first installed byte changes.
-          this.saveUpgradeState(state)
+          this.saveUpgradeState({ ...state, pendingManifest: manifest })
           installed = true
-        })
+        }, recovery)
         if (swap.retained.length > 0) {
           result.retained = swap.retained
           this.deps.log(`upgrade could not remove ${swap.retained.length} obsolete file(s): ${swap.retained.map(item => `${item.path} (${item.code})`).join(', ')}`)
         }
-        verifyInstalled(pkgRoot, manifest)
+        verifyTrial(pkgRoot, recovery.record, manifest, recovery.record.candidate)
         if (activate !== undefined) {
           state = { ...state, phase: 'activating' }
-          this.saveUpgradeState(state)
+          this.saveUpgradeState({ ...state, pendingManifest: manifest })
           onProgress({ phase: 'reload' })
-          const activation = await activate(result)
+          const activation = await activate(result, recovery.candidateUrl)
           if (activation?.restartRequired === true) {
-            // The installed files are fully verified, but this host cannot safely
-            // replace its live module graph. Keep the good disk install and ask
-            // for a host restart instead of rolling the package back.
+            // No safe reload API or a stale host cache. No startup attempted.
             restartRequired = true
           } else if (activation?.ok !== true) {
-            if (activation?.restored === true) {
-              // The previous module graph is intact, while the new files are
-              // already hash-verified on disk. Keep them and activate after
-              // restart instead of silently restoring the old package bytes.
-              restartRequired = true
-            } else {
-              throw Object.assign(new Error(activation?.error ?? 'hot reload did not confirm activation'), { runtimeRestored: false })
-            }
+            throw Object.assign(new Error(activation?.error ?? 'hot reload did not confirm activation'),
+              { runtimeRestored: activation?.restored === true || activation?.runtimeRestored === true })
           } else if (activation.version !== manifest.version) {
             throw new Error(`activation version mismatch: expected ${manifest.version}, got ${String(activation.version ?? '(missing)')}`)
           } else {
+            // selfReload has awaited every replacement fiber, not just import.
+            confirmStartup(pkgRoot, recovery.record, manifest, recovery.record.candidate)
             activated = true
           }
+        } else restartRequired = true
+        if (restartRequired) {
+          state = { ...state, phase: 'awaiting-start', restartRequired: true }
+          this.saveUpgradeState({ ...state, pendingManifest: manifest })
+          restartRequiredVersions.set(this.deps.pkgDir, { version: manifest.version, epoch: this.deps.processEpoch })
         }
       } catch (error) {
-        if (!installed) throw error
-        // The installed copy is now in an unknown state: put the old one back
-        // before surfacing the failure, so the next boot still works. A failed
-        // restore must not mask the install failure that caused it, and the
-        // "previous version restored" claim is only true when it succeeded.
-        const safeToKeepInstalled = state.phase === 'activating' && error.runtimeRestored === true
-        let restoreError = null
-        if (!safeToKeepInstalled) {
-          try { restoreBackup(this.backupDir, pkgRoot) } catch (rollbackError) { restoreError = rollbackError }
-        } else {
-          restartRequired = true
-        }
-        state = {
-          ...state,
-          phase: safeToKeepInstalled ? 'complete' : restoreError !== null || (state.phase === 'activating' && error.runtimeRestored !== true) ? 'recovery-required' : 'rolled-back',
-          diskRestored: safeToKeepInstalled || restoreError === null,
-          runtimeRestored: state.phase !== 'activating' || error.runtimeRestored === true,
-        }
-        if (safeToKeepInstalled) {
-          // Activation failed, but selfReload restored the old in-memory
-          // generation. The new signed files are verified on disk; require a
-          // process restart rather than rolling them back invisibly.
-        } else if (restoreError !== null) {
-          throw new Error(`upgrade failed (${error?.message ?? error}); rollback also failed (${restoreError?.message ?? restoreError})`)
-        }
-        if (!safeToKeepInstalled) throw new Error(`upgrade failed, previous files restored (${error?.message ?? error})`)
+        if (!installed || error.startupPublished) throw error
+        let restoreError
+        try { await rollbackInstall(pkgRoot, this.backupDir, recovery) }
+        catch (failure) { restoreError = failure }
+        const runtimeRestored = state.phase !== 'activating' || error.runtimeRestored === true
+        state = { ...state, phase: restoreError || !runtimeRestored ? 'recovery-required' : 'rolled-back',
+          diskRestored: !restoreError, restartRequired: false, runtimeRestored }
+        if (restoreError) throw new Error(`upgrade failed (${error.message}); rollback also failed (${restoreError.message})`)
+        throw new Error(`upgrade failed, previous files restored (${error.message})`)
       }
-      this.saveUpgradeState({ ...state, phase: 'complete', activated, restartRequired })
-      if (restartRequired) restartRequiredVersions.set(this.deps.pkgDir, { version: manifest.version, epoch: this.deps.processEpoch })
+      if (activated) this.saveUpgradeState({ ...state, phase: 'complete', activated, restartRequired })
       try { fs.rmSync(this.stageDir, { recursive: true, force: true }) } catch (error) { this.deps.log?.(`our-free-model: staging cleanup failed (${error?.message ?? error})`) }
       const record = { from: previous, to: manifest.version, at: Date.now(), ok: true, files: manifest.files.length, bytes: staged.bytes, backedUp, activated, restartRequired, retained: result.retained, reused: staged.reused }
-      this.recordHistory(record)
+      if (activated) this.recordHistory(record)
       this.checkedAt = Date.now()
-      this.deps.log?.(`our-free-model: upgraded ${previous} -> ${manifest.version} (${manifest.files.length} files)`)
-      return activate === undefined ? result : { ...result, activated, restartRequired }
+      this.deps.log?.(`our-free-model: ${activated ? 'upgraded' : 'pending startup'} ${previous} -> ${manifest.version} (${manifest.files.length} files)`)
+      return { ...result, activated, restartRequired }
     } catch (error) {
       this.error = String(error?.message ?? error)
-      if (state !== undefined && installed) {
+      if (state !== undefined && installed && !error.startupPublished) {
         try {
           this.saveUpgradeState({ ...state, phase: activated ? 'complete' : state.phase, error: this.error, activated })
         } catch (stateError) {

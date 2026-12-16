@@ -66,13 +66,13 @@ DeepSeek Harness 桌面端（Electron 壳）与 DSH Tauri：使用内核提供�
 
 ## 聚合渠道
 
-- **聚合渠道，自带 Key**——设置页新增一页，把第三方端点接进同一条模型清单：注册表内置 77 家提供商（OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及无需账号的 Ollama、LM Studio、llama.cpp），写入 Key（本机免账号的提供商不需要）后其模型即以 `provider/model` 出现在选择器里，也可经本地网关调用。Key 只写入本机 0600 的 settings.json，API 只回显 `hasKey` 与 `…abcd` 指纹；每家可单独启停、测试（列表探测，不花一次生成）、发现模型、覆盖 Base URL 与模型清单。OAuth 与 ADC 认证的提供商照常列出，但标注为不可驱动。
+- **聚合渠道，自带 Key**——设置页新增一页，把第三方端点接进同一条模型清单：可手动配置 76 家提供商（OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及无需账号的 Ollama、LM Studio、llama.cpp），写入 Key（本机免账号的提供商不需要）后其模型即以 `provider/model` 出现在选择器里，也可经本地网关调用。Key 只写入本机 0600 的 settings.json，API 只回显 `hasKey` 与 `…abcd` 指纹；每家可单独启停、测试（列表探测，不花一次生成）、发现模型、覆盖 Base URL 与模型清单。OAuth 与 ADC 认证的提供商照常列出，但标注为不可驱动。
 
 使用 MiniMax 国内 API Key 时，在聚合渠道启用 `minimax-cn`，再从清单选择 `minimax-cn/MiniMax-M4`。该模型通过 Messages 接收文本或图片，支持 100 万 token 上下文，推理始终开启。
 
 DeepSeek Bridge 连接本机的 OpenAI 兼容端点，使用桥接服务自己的 API Key。
 
-设置页的**聚合渠道**一页把第三方端点接进同一条模型清单。提供商注册表内置 77 家（`src/providers/registry.json`，分类为 `free | free-tier | apikey | oauth | local`），包括 OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及本机、无需账号的 Ollama、LM Studio、llama.cpp。注册表使用供应商官方资料、models.dev、9router 及 OFM 维护的记录。曾参考 free-claude-code 的历史配置按原 ID 保留，详见[兼容限制](./provider-compatibility.md)。FleetRelay Gateway 当前公开 `deepseek-v4.1-flash-free` 与 `gpt-6-astra`；其第三方 T1 候选池尚未获分发授权，因此保持禁用。
+设置页的**聚合渠道**一页把第三方端点接进同一条模型清单。可手动配置的提供商有 76 家（`src/providers/registry.json`，分类为 `free | free-tier | apikey | oauth | local`），包括 OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及本机、无需账号的 Ollama、LM Studio、llama.cpp。注册表使用供应商官方资料、models.dev、9router 及 OFM 维护的记录。曾参考 free-claude-code 的历史配置按原 ID 保留，详见[兼容限制](./provider-compatibility.md)。FleetRelay Gateway 当前公开 `deepseek-v4.1-flash-free` 与 `gpt-6-astra`；其第三方 T1 候选池尚未获分发授权，因此保持禁用。
 
 写入 Key（本机免账号的提供商不需要）后，该提供商的每个模型以 `provider/model` 成为清单行：在选择器里可选，也可经本地网关调用。三种线协议按提供商各自声明：OpenAI Chat Completions、OpenAI Responses 与 Anthropic Messages（后两者用于只提供这两种协议的上游）。
 
@@ -117,6 +117,7 @@ Key 只写入插件自己的 0600 `settings.json`，接口永不回显——页�
 ## 本地网关
 
 - **OpenAI 兼容转发端口**——本机其它工具通过 base URL 与 Key 即可调用这些模型。Chat 历史中 assistant 的字符串 `reasoning_content` 会随工具后续请求保留，包括显式空字符串；缺失字段不会被补造。
+- **工具续写的思考回放**——聚合和 API 订阅使用 [DeepSeek 官方 Chat 接口](https://api-docs.deepseek.com/guides/thinking_mode) 时，只有宿主保留了该上游的来源标记、上一条助手消息的工具调用都收到对应结果且没有新用户输入，才会在发送前带回那条消息的思考。组合回退或重试换站会重新核对目标。旧历史缺少标记时跳过回放。
 - **本地网关原生说 Anthropic**——新增 `POST /v1/messages`（流式与非流式，含 thinking / tool_use 块、真实 stop_reason 与流内 error 事件）与 `POST /v1/messages/count_tokens`（本地估算）；`/v1/models` 广播全部车道，含聚合行与链路。网关页新增「接入客户端」分区，按实际绑定的端口与真实要求的密钥生成 Claude Code、Codex、OpenAI SDK、Anthropic SDK、curl 与局域网的可复制配方。
 - **局域网转发中继**——渠道网关本身只监听本机（上游的安全选择）；本插件提供自己的转发门：调用方用插件签发与轮换的中继密钥，转发跳由宿主换用网关凭据（凭据不出宿主进程），仅放行 `/v1/*` 模型接口并带环路保护。渠道网关在响应头送出前断开时，中继返回 502。响应体中途截断时，中继关闭连接，让客户端收到传输错误。
 - **接口具备鉴权围栏**——插件 HTTP 路由优先级高于内核 `/api`，因此内置与内核一致的信任检查（优先复用 composition 的 connection 服务，缺失时退回结构化围栏）。
@@ -131,12 +132,21 @@ Key 只写入插件自己的 0600 `settings.json`，接口永不回显——页�
 
 ---
 
+## EAC 模型与向量检索
+
+EAC 模型服务升级中，暂时不可用。桌面版、独立服务与 DSH 插件已移除这组托管模型的清单和密钥入口。保存过旧地址或已完成核验也不会发起请求。原有 EAC 协付渠道和本地模型不受影响。
+
+通过本机或局域网中继请求这组模型时，接口返回 HTTP 503 和 `eac_service_unavailable`。包括向量嵌入、远程语音与表格预测。旧组合不会自动切换到其他服务。可继续在本地工坊使用关键词搜索和表格校验。详见[维护说明](local-hub/eac-capabilities.md)。
+
 ## 公告与升级
 
+- **Windows x64 桌面更新**。在「应用更新」中检查新版。若 GitHub API 超时或限流，客户端会尝试从本项目的 GitHub 正式发布页确认最新版。仍须通过安装包大小和 SHA-256 校验。若两条路径都无法访问，请稍后重试。
+- **从旧版升级**。部分 Windows 环境下，3.1.0 下载完成后可能提示「安装交接未就绪」。首次升级到包含修复的版本时，可从[项目正式发布页](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest)下载对应的 x64 安装包和 `SHA256SUMS`，核对校验值，退出 OFM 后覆盖安装。若本机无法直连，可用另一台能访问 GitHub 的设备下载后转移。无需删除原配置目录。详见[校验与覆盖安装](install.md#windows-桌面版覆盖安装)。
+- 桌面版在「应用更新」里展开版本说明。若发布页正文为空，客户端会尝试读取对应版本标签里的说明文件。加载失败仍可打开该版本的 GitHub 发布页，下载不受影响。自管 DSH 插件优先展示更新清单里的说明。如果说明为空，插件会查找指向同一版本的更新公告。两者都没有时，可通过链接查看 GitHub 发布页。
 - **公告中心 + 实时推送**——仓库维护者在仓库中编辑 JSON 并推送后，所有已安装实例最迟在一个轮询周期内收到；正文为白名单约束下的 HTML，支持图文排版；`urgent` 级别触发全屏弹窗；可选系统级通知。
-- **应用内升级**——设置页一键升级：下载 → SHA-256 校验 → 备份 → 原子替换 → 校验回读 → 热重载，任一步失败自动回滚至上一版本。
+- **应用内升级**——共用安装目录或数据目录时只允许一个升级或恢复进程。验签、下载、校验和备份之后，热重载会等新版全部实例启动，无法安全热重载时等重启后的首次 `apply()` 成功，再提交正式入口。首次导入或启动失败自动恢复已校验的上一版。冷启动回滚后请重启宿主，避免复用已加载的新版模块。若文件被占用、备份损坏或不能确认锁归属，会保留恢复现场并拒绝继续升级。
 - **自动检查更新**——自管安装启动约 40 秒后首次检查，之后按设置的间隔独立检查（默认 6 小时）。将间隔设为 0 可关闭自动检查，仍可手动检查。托管安装由发行包负责更新。
-- **热重载**——升级与代码变更即时生效，无需重启应用；也可在设置页手动触发，或启用文件监视自动重载。
+- **热重载**——支持安全热重载的宿主可在设置页手动触发，或启用文件监视自动重载。
 
 ---
 
@@ -216,8 +226,6 @@ reasoning、reasoning_content、reasoning_text 三个字段识别——同一段
 ### 局域网访问
 
 同一面板下方还提供"局域网访问"。该功能默认关闭；启用后中继绑定一个可路由地址（默认 0.0.0.0），并要求使用独立的局域网 Key——与上述本机 Key 互不通用，因此任一泄露只需轮换对应一侧，本机已配置的工具不受影响。中继将请求原样转发至本机监听，模型清单、流式行为与错误语义与本机完全一致。端口填 0 表示自动分配（本机 18899 常已被占用或被端口代理占用），启用后面板会显示实际端口与局域网地址。**局域网地址按本机网卡实时读取**：面板在开启期间每 15 秒重读一次，切换到别的网络后不必重开面板。同一台机器常同时持有多张网卡上的私网地址——路由器分配的 `192.168.x.y`，以及虚拟交换机（WSL/Hyper-V/Docker）、VPN 或隧道适配器上的地址——面板把物理网卡的地址排在前面并作为可直接复制的那一条，其余地址列在其下；中继绑定的是所有接口，但某个地址能否被同网段的另一台机器拨通，取决于该地址所属的那张网卡。启用期间，任何能够访问该主机的用户均可使用此 Key 消耗本机的免费额度，因此请仅在可信网络中启用，必要时通过防火墙限制来源网段。
-
-独立端支持通过本机端口或局域网中继请求 `POST /v1/embeddings`（也可用 `/embeddings`）。使用清单中已核验的 NVIDIA NIM 向量模型，例如 `nvidia_nim/nvidia/nemotron-3.5-embed-1b`。两种入口都需要配置 NVIDIA NIM，并通过 EAC 的 GitHub Star 验证。
 
 ### 重新核对地区
 

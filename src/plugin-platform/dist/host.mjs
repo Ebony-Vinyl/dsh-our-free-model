@@ -6612,7 +6612,7 @@ function readProductionBundle(root = defaultProductionBundleRoot()) {
 // src/plugin-platform/builtin-catalog.mjs
 import fs11 from "node:fs";
 import path12 from "node:path";
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash5, randomUUID as randomUUID11 } from "node:crypto";
 import { pathToFileURL } from "node:url";
 var BUILTIN_SOURCE_ID = "builtin-bundle";
 var BUILTIN_AUTHORITY = "ofm-bundled";
@@ -6621,7 +6621,9 @@ var cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 var sha2562 = (bytes2) => createHash5("sha256").update(bytes2).digest("hex");
 var documentBytes = (document) => Buffer.from(`${JSON.stringify(document, null, 2)}
 `);
-function project(artifactsRoot, sdk) {
+function project(artifactsRoot, bundle) {
+  const sdk = bundle.packages[0].checked.descriptor.sdk;
+  const expected = new Map(bundle.packages.map(({ id, checked: checked2 }) => [`${id}/${checked2.descriptor.version}`, checked2.descriptor.digest]));
   const packages = [];
   for (const name of fs11.readdirSync(artifactsRoot).sort(cmp)) {
     if (METADATA_DIRECTORIES.has(name)) continue;
@@ -6633,8 +6635,9 @@ function project(artifactsRoot, sdk) {
       const relative = `${name}/${version}`, target = path12.join(directory, version);
       const versionStat = fs11.lstatSync(target);
       if (!versionStat.isDirectory() || versionStat.isSymbolicLink()) throw code("NATIVE_BUILTIN_VERSION_DIRECTORY_INVALID");
-      const declared = JSON.parse(fs11.readFileSync(path12.join(target, "artifact.json"), "utf8"));
-      const checked2 = verifyArtifact(target, { expectedDigest: declared.digest });
+      if (!expected.has(relative)) throw code("NATIVE_BUILTIN_IDENTITY_MISMATCH");
+      const checked2 = verifyArtifact(target, { expectedDigest: expected.get(relative) });
+      expected.delete(relative);
       const descriptor = checked2.descriptor;
       if (descriptor.id !== name || descriptor.version !== version) throw code("NATIVE_BUILTIN_IDENTITY_MISMATCH");
       versions.push({
@@ -6656,36 +6659,74 @@ function project(artifactsRoot, sdk) {
     if (!versions.length) throw code("NATIVE_BUILTIN_PACKAGE_EMPTY");
     packages.push({ id: name, versions });
   }
-  if (!packages.length) throw code("NATIVE_BUILTIN_INDEX_EMPTY");
+  if (expected.size) throw code("NATIVE_BUILTIN_ARTIFACTS_MISSING");
   return { format: "ofm-native-registry/1", generatedAt: (/* @__PURE__ */ new Date()).toISOString(), sdk, packages };
 }
 function code(name) {
   return Object.assign(new Error(name), { code: name });
 }
+function copyPackages(source, target) {
+  if (!fs11.lstatSync(source).isDirectory()) throw code("NATIVE_BUILTIN_PACKAGE_DIRECTORY_INVALID");
+  fs11.mkdirSync(target, { mode: 448 });
+  for (const entry of fs11.readdirSync(source, { withFileTypes: true })) {
+    const from = path12.join(source, entry.name), to = path12.join(target, entry.name);
+    if (entry.isDirectory()) copyPackages(from, to);
+    else if (entry.isFile()) fs11.copyFileSync(from, to, fs11.constants.COPYFILE_EXCL);
+    else throw code("NATIVE_BUNDLE_PATH_UNSAFE");
+  }
+}
 function stage(directory, bundle) {
-  const root = path12.join(directory, "artifacts", bundle.digest);
+  const parent = path12.join(directory, "artifacts");
+  fs11.mkdirSync(parent, { recursive: true, mode: 448 });
+  if (!fs11.lstatSync(parent).isDirectory()) throw code("NATIVE_BUNDLE_PATH_UNSAFE");
+  const root = path12.join(parent, bundle.digest);
   const marker = path12.join(root, "packages");
-  if (fs11.existsSync(marker)) return marker;
+  const cached = fs11.lstatSync(root, { throwIfNoEntry: false });
+  if (cached) {
+    if (!cached.isDirectory()) throw code("NATIVE_BUNDLE_PATH_UNSAFE");
+    const stat2 = fs11.lstatSync(marker, { throwIfNoEntry: false });
+    if (stat2 && !stat2.isDirectory()) throw code("NATIVE_BUNDLE_PATH_UNSAFE");
+    if (stat2) {
+      try {
+        return { artifactsRoot: marker, index: project(marker, bundle) };
+      } catch (error) {
+        if (error.syscall && error.code !== "ENOENT") throw error;
+      }
+    }
+  }
   const source = path12.join(bundle.directory, "packages");
   if (!fs11.existsSync(source)) throw code("NATIVE_BUILTIN_ARTIFACTS_MISSING");
-  const staging = `${root}.${process.pid}.tmp`;
-  fs11.rmSync(staging, { recursive: true, force: true });
-  fs11.mkdirSync(staging, { recursive: true, mode: 448 });
+  const staging = fs11.mkdtempSync(`${root}.tmp-`);
   try {
-    fs11.cpSync(source, path12.join(staging, "packages"), { recursive: true, dereference: false, errorOnExist: true });
-    fs11.renameSync(staging, root);
+    const packages = path12.join(staging, "packages");
+    copyPackages(source, packages);
+    const index2 = project(packages, bundle);
+    const previous = `${staging}.previous`;
+    if (cached) fs11.renameSync(root, previous);
+    try {
+      fs11.renameSync(staging, root);
+    } catch (error) {
+      if (cached) fs11.renameSync(previous, root);
+      throw error;
+    }
+    return { artifactsRoot: marker, index: index2 };
   } finally {
     fs11.rmSync(staging, { recursive: true, force: true });
   }
-  return marker;
 }
 function builtinCatalog({ bundleRoot, directory }) {
   const bundle = readProductionBundle(bundleRoot);
   fs11.mkdirSync(directory, { recursive: true, mode: 448 });
-  const artifactsRoot = stage(directory, bundle);
+  if (!fs11.lstatSync(directory).isDirectory()) throw code("NATIVE_BUNDLE_PATH_UNSAFE");
+  const { artifactsRoot, index: index2 } = stage(directory, bundle);
   const indexFile = path12.join(directory, `builtin-registry-${bundle.digest}.json`);
-  const sdk = bundle.packages[0].checked.descriptor.sdk;
-  fs11.writeFileSync(indexFile, documentBytes(project(artifactsRoot, sdk)));
+  const temporary = `${indexFile}.${randomUUID11()}.tmp`;
+  try {
+    fs11.writeFileSync(temporary, documentBytes(index2), { flag: "wx", mode: 384 });
+    fs11.renameSync(temporary, indexFile);
+  } finally {
+    fs11.rmSync(temporary, { force: true });
+  }
   const artifactBase = pathToFileURL(artifactsRoot + path12.sep).href;
   const indexBase = pathToFileURL(directory + path12.sep).href;
   const official = officialSources(), officialKeys = officialTrust();
@@ -8485,7 +8526,7 @@ function createUsageReadModel({ stats, catalog = () => [], clock = Date.now } = 
 import fs17 from "node:fs/promises";
 import path18 from "node:path";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
-import { randomUUID as randomUUID13 } from "node:crypto";
+import { randomUUID as randomUUID14 } from "node:crypto";
 import { execFile as execFile3 } from "node:child_process";
 import { promisify as promisify3, inspect as inspect6 } from "node:util";
 
@@ -8493,7 +8534,7 @@ import { promisify as promisify3, inspect as inspect6 } from "node:util";
 import * as fs15 from "node:fs/promises";
 import { createReadStream as createReadStream2 } from "node:fs";
 import path16 from "node:path";
-import { createHash as createHash6, randomUUID as randomUUID12 } from "node:crypto";
+import { createHash as createHash6, randomUUID as randomUUID13 } from "node:crypto";
 import { inspect as inspect3 } from "node:util";
 import { assertContract as assertContract16 } from "../../../packages/plugin-sdk/src/index.mjs";
 
@@ -8504,7 +8545,7 @@ import net from "node:net";
 import { spawn as spawn2, execFile as execFile2 } from "node:child_process";
 import { promisify as promisify2, inspect as inspect2 } from "node:util";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
-import { randomUUID as randomUUID11, randomBytes as randomBytes7 } from "node:crypto";
+import { randomUUID as randomUUID12, randomBytes as randomBytes7 } from "node:crypto";
 import { assertContract as assertContract15 } from "../../../packages/plugin-sdk/src/index.mjs";
 var execute2 = promisify2(execFile2);
 var jobScript = fileURLToPath3(new URL("./windows-job.ps1", new URL("../helpers/process.mjs", import.meta.url).href));
@@ -8817,7 +8858,7 @@ var HelperSession = class {
     throwIfAborted(signal);
     if (!this.#entry.rpc.methods.includes(method)) return Promise.reject(new HelperError("HELPER_METHOD_DENIED"));
     if (this.#pending.size >= this.#entry.rpc.maxPending) return Promise.reject(new HelperError("HELPER_RPC_LIMIT"));
-    const id = `${++this.#sequence}-${randomUUID11()}`, result = deferred2(), payload = json(input);
+    const id = `${++this.#sequence}-${randomUUID12()}`, result = deferred2(), payload = json(input);
     const cancel2 = () => this.#break(new HelperError("HELPER_CANCELLED"));
     const timer = setTimeout(() => this.#break(new HelperError("HELPER_TIMEOUT")), timeout(timeoutMs));
     timer.unref();
@@ -9185,7 +9226,7 @@ var HelperManager = class {
       this.#set(entry, "ready");
       return;
     }
-    const stage2 = contained(this.#root, path16.join(this.#root, "staging", randomUUID12())), target = this.#directory(entry);
+    const stage2 = contained(this.#root, path16.join(this.#root, "staging", randomUUID13())), target = this.#directory(entry);
     this.#set(entry, "preparing");
     await this.#save();
     await fs15.mkdir(stage2, { mode: 448 });
@@ -9280,7 +9321,7 @@ var HelperManager = class {
     this.#checkScope(scope, entry);
     if (!entry.launch || !entry.rpc) fail3("HELPER_NOT_READY");
     if (this.#sessions.size >= this.#maxSessions || [...this.#sessions.values()].filter((record7) => record7.scope.packageId === scope.packageId).length >= this.#perPackage) fail3("HELPER_BUSY");
-    const handleId = randomUUID12(), controller = new AbortController(), abort = () => controller.abort();
+    const handleId = randomUUID13(), controller = new AbortController(), abort = () => controller.abort();
     options.signal?.addEventListener("abort", abort, { once: true });
     const record6 = { handle: null, controller, startPromise: null, scope: { ...structuredClone(scope), handleId, dependency: refOf(entry) }, closure: closure.map(refOf), directory: contained(this.#root, path16.join(this.#root, "sessions", handleId)) };
     this.#sessions.set(handleId, record6);
@@ -9323,7 +9364,7 @@ var HelperManager = class {
     if (!entry.launch || !/^[a-f0-9]{64}$/.test(artifactDigest ?? "") || !/^[A-Za-z0-9_-]{1,128}$/.test(homeId ?? "") || !scope.accountRef) fail3("HELPER_INVALID_INPUT");
     if (!Array.isArray(privateFiles) || privateFiles.length > 32 || privateFiles.some((file) => !file || !["home", "workspace"].includes(file.root) || typeof file.text !== "string" || Buffer.byteLength(file.text) > 1024 * 1024) || privateFiles.reduce((n, file) => n + Buffer.byteLength(file.text), 0) > 4 * 1024 * 1024) fail3("HELPER_INVALID_INPUT");
     if (this.#sessions.size >= this.#maxSessions || [...this.#sessions.values()].filter((record7) => record7.scope.packageId === scope.packageId).length >= this.#perPackage) fail3("HELPER_BUSY");
-    const handleId = randomUUID12(), controller = new AbortController(), abort = () => controller.abort();
+    const handleId = randomUUID13(), controller = new AbortController(), abort = () => controller.abort();
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) abort();
     const record6 = { handle: null, controller, startPromise: null, scope: { ...structuredClone(scope), handleId, dependency: refOf(entry) }, closure: closure.map(refOf), directory: contained(this.#root, path16.join(this.#root, "sessions", handleId)) };
@@ -9825,7 +9866,7 @@ async function initializeLauncher(options) {
             });
             fail12("MAGPIE_LAUNCHER_DENIED");
           }
-          helper = await manager.start({ dependency: ref(wrapper), packageId: "ofm-workbench", sessionId: randomUUID13(), permissions: { helpers: [wrapper.descriptor.id], storage: true, network: [] } }, { signal: controller.signal, readyTimeoutMs, lifetimeMs });
+          helper = await manager.start({ dependency: ref(wrapper), packageId: "ofm-workbench", sessionId: randomUUID14(), permissions: { helpers: [wrapper.descriptor.id], storage: true, network: [] } }, { signal: controller.signal, readyTimeoutMs, lifetimeMs });
           rootPid = Number((await helper.readFile(".process-owner")).toString("utf8"));
           info = await helper.call("launch", { executable: input.executable, dataDir, version: input.version, sha256: input.sha256, nodeVersion: node.version, timeoutMs: readyTimeoutMs }, { signal: controller.signal, timeoutMs: readyTimeoutMs });
           if (info.wrapperPid !== rootPid || typeof info.token !== "string" || !/^[a-f0-9]{64}$/.test(info.token)) fail12("MAGPIE_LAUNCHER_OWNERSHIP_FAILED");
@@ -9882,7 +9923,7 @@ import { inspect as inspect7 } from "node:util";
 // src/magpie/store.mjs
 import * as fs18 from "node:fs/promises";
 import path19 from "node:path";
-import { randomUUID as randomUUID14, createHash as createHash8 } from "node:crypto";
+import { randomUUID as randomUUID15, createHash as createHash8 } from "node:crypto";
 
 // src/magpie/source.mjs
 import { createHash as createHash7, createPublicKey, verify } from "node:crypto";
@@ -10110,7 +10151,7 @@ var EngineStore = class {
     if (this.record(plan.planId)) fail2("MAGPIE_ALREADY_INSTALLED");
     if (this.#state.records.some((row) => row.plan.platform === plan.platform && row.plan.tag === plan.tag && (row.plan.releaseId !== plan.releaseId || row.plan.asset.sha256 !== plan.asset.sha256 || row.plan.asset.id !== plan.asset.id || row.plan.asset.size !== plan.asset.size))) fail2("MAGPIE_VERSION_CONFLICT");
     if (this.#state.records.length >= this.#limits.maxVersions || this.#state.records.reduce((sum, row) => sum + row.plan.asset.size + (row.plan.checksum?.size ?? 0) + (row.plan.signature?.size ?? 0), 0) + plan.asset.size + (plan.checksum?.size ?? 0) + (plan.signature?.size ?? 0) > this.#limits.maxStoreBytes) fail2("MAGPIE_STORE_LIMIT");
-    const id = randomUUID14();
+    const id = randomUUID15();
     const prior = structuredClone(this.#state);
     this.#state.journal = { kind: "install", slot: plan.planId, stage: id, phase: "downloading" };
     this.#state.lastError = null;

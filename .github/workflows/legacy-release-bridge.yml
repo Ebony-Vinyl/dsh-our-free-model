@@ -1,0 +1,65 @@
+name: legacy-release-bridge
+
+# Temporary support for old clients that resolve main. This cannot publish
+# stable.json. The first main sync of feed/bootstrap permanently disables it.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-sign-main
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # A queued run or rerun must observe today's main, even after cutover.
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Skip stale runs, frozen feeds and our own metadata pushes
+        id: bridge
+        run: |
+          head="$(git rev-parse HEAD)"
+          if [[ "$head" != "$GITHUB_SHA" ]]; then exit 0; fi
+          mode="$(node scripts/legacy-release-bridge.mjs)"
+          if [[ "$mode" != active ]]; then exit 0; fi
+          if ! node scripts/build-manifest.mjs --check; then
+            echo 'refresh=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Sign only the current main Git objects
+        if: steps.bridge.outputs.refresh == 'true'
+        env:
+          OFM_RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_MANIFEST_PRIVATE_KEY }}
+        run: |
+          node scripts/prepare-release.mjs --base "$GITHUB_SHA" --candidate "$GITHUB_SHA" --output "$RUNNER_TEMP/legacy"
+      - name: Validate the exact legacy records before publishing
+        if: steps.bridge.outputs.refresh == 'true'
+        run: |
+          git apply --check "$RUNNER_TEMP/legacy/release.patch"
+          git apply --index "$RUNNER_TEMP/legacy/release.patch"
+          git diff --cached --check
+          tree="$(git write-tree)"
+          node scripts/test-all.mjs --mode release
+          test "$(git write-tree)" = "$tree"
+          git diff --exit-code -- feed/manifest.json catalog/integrity.json catalog/dsh-plugin.json catalog/provenance.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --only -m "发布: 同步旧版升级清单和目录记录" -- feed/manifest.json catalog/integrity.json catalog/dsh-plugin.json catalog/provenance.json
+      - name: Fast-forward main only
+        if: steps.bridge.outputs.refresh == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.OFM_RELEASE_PUSH_TOKEN }}
+        run: |
+          test -n "$GH_TOKEN"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/main

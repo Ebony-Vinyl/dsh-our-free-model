@@ -3,7 +3,7 @@ import { pipeline } from 'node:stream/promises'
 import { audioFault, isWavMediaType, MAX_ASR_BYTES, mediaType } from './multimodal.js'
 
 /** @typedef {{ signal: AbortSignal, response: import('node:http').ServerResponse }} AudioContext */
-/** @typedef {ReturnType<import('./multimodal.js').createNvidiaMultimodal>} NvidiaMultimodal */
+/** @typedef {ReturnType<import('./multimodal.js').createEacMultimodal>} EacMultimodal */
 
 const MAX_SPEECH_BODY = 8_388_608
 const MAX_MULTIPART_BODY = 25_065_536
@@ -199,7 +199,7 @@ function parseMultipart(bytes, boundary) {
 }
 
 /**
- * @param {{ service: Pick<NvidiaMultimodal, 'speech' | 'transcribe'> }} opts
+ * @param {{ service: Pick<EacMultimodal, 'speech' | 'transcribe'> }} opts
  */
 export function createAudioHttp({ service }) {
   /**
