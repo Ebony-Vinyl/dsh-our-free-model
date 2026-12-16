@@ -96,6 +96,7 @@ OFM 可以在本机管理模型和账号、查看用量，并通过兼容 OpenAI
 | :--- | :--- |
 | 不填 Key 直接对话 | 免费车道直连 OpenCode 免密网关，Kilo 免费池走 Kilo 公共网关，两处都不需要账号 |
 | 用已有账号的额度 | 十个账号渠道开箱即用：LobsterAI、Qoder、Qoder 中国版、TRAE、Cline、Loomy、Raccoon、MiniMax Code、ZCode、Gemini；MiniMax 同账号的并发续期会复用新凭据，避免旧结果覆盖 |
+| 账号过期自动换号 | 某个账号的登录凭证过期就自动换到下一个可用账号继续这次请求，首次过期还会先尝试续签一次；两个开关都可关闭 |
 | 用自己买的 Key | 聚合渠道内置 76 家提供商，写入 Key 后以 `provider/model` 进入同一份清单，例如 `minimax-cn/MiniMax-M4` |
 | 控制思考花多少 | 有档位菜单的模型按原值下发 `reasoning_effort`，其余模型走预算阶梯，下发真实 token 上限 |
 | 让本机其它工具复用 | 本地网关提供 Chat Completions、Responses 与 Anthropic Messages 三种线协议 |
