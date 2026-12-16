@@ -1,10 +1,11 @@
+import { EAC_PAUSED } from '../../src/eac-compat.js'
 import { ERROR_CODES, LocalHubError, memoryBudgetDiagnostics, assertKeys, fail, publicJson, safeErrorDetails } from './contracts.mjs'
 
 export const API_PREFIX = '/api/management/local-hub'
 const security = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }
 const messages = {
-  en: { LH_UNAUTHORIZED: 'Sign in to the management page first', LH_FORBIDDEN: 'A privileged management session is required', LH_INVALID_INPUT: 'Invalid Local Studio request', LH_NOT_FOUND: 'Local Studio item not found', LH_CLOSED: 'Local Studio is stopping', LH_REPLAY_EXPIRED: 'Reload Local Studio before reconnecting', LH_BODY_TOO_LARGE: 'Local Studio request is too large' },
-  zh: { LH_UNAUTHORIZED: '请先登录管理页面', LH_FORBIDDEN: '此操作需要本地管理会话', LH_INVALID_INPUT: '本地工坊请求无效', LH_NOT_FOUND: '未找到本地工坊项目', LH_CLOSED: '本地工坊正在关闭', LH_REPLAY_EXPIRED: '请刷新本地工坊后重连', LH_BODY_TOO_LARGE: '本地工坊请求过大' },
+  en: { [EAC_PAUSED.code]: 'EAC model service is temporarily unavailable during an upgrade.', LH_UNAUTHORIZED: 'Sign in to the management page first', LH_FORBIDDEN: 'A privileged management session is required', LH_INVALID_INPUT: 'Invalid Local Studio request', LH_NOT_FOUND: 'Local Studio item not found', LH_CLOSED: 'Local Studio is stopping', LH_REPLAY_EXPIRED: 'Reload Local Studio before reconnecting', LH_BODY_TOO_LARGE: 'Local Studio request is too large' },
+  zh: { [EAC_PAUSED.code]: EAC_PAUSED.message, LH_UNAUTHORIZED: '请先登录管理页面', LH_FORBIDDEN: '此操作需要本地管理会话', LH_INVALID_INPUT: '本地工坊请求无效', LH_NOT_FOUND: '未找到本地工坊项目', LH_CLOSED: '本地工坊正在关闭', LH_REPLAY_EXPIRED: '请刷新本地工坊后重连', LH_BODY_TOO_LARGE: '本地工坊请求过大' },
 }
 function json(res, status, value, lang) {
   const body = JSON.stringify(value)

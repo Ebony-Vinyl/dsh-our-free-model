@@ -128,8 +128,11 @@ try {
     }
     await check(`当前升级器从 ${historical.version} 安装完成下载、迁移和最新插件模块加载`, async () => {
       assert.equal((await updater.check()).available, true)
-      await updater.apply({ activate: async () => {
-        const module = await import(pathToFileURL(path.join(historical.pkgDir, 'index.js')).href)
+      await updater.apply({ activate: async (_installed, candidateUrl) => {
+        // Match the host. The public entry is reserved for recovery until
+        // the loader has registered the candidate successfully.
+        const module = await import(candidateUrl)
+        assert.equal(module.version, pkg.version)
         assert.equal(module.name, 'our-free-model')
         return { ok: true, version: JSON.parse(fs.readFileSync(path.join(historical.pkgDir, 'package.json'))).version }
       } })

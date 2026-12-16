@@ -84,7 +84,7 @@ Frozen host ports (all asynchronous):
   admitted installation manifest. A missing/false verifier fails closed.
 - `ctx.network.loopbackFetch(url,opts)` uses numeric loopback, authenticated
   engine connections and direct transport with redirects rejected.
-- `ctx.providers.nvidiaAudio` wraps the existing NVIDIA adapter; no feature reads
+- `ctx.providers.eacAudio` wraps the existing EAC adapter; no feature reads
   aggregate credentials. `synthesize({text,voice,format,speed?,emotion?,signal})`
   returns `{bytes,mediaType:'audio/wav'}`; `transcribe({audio,format,signal})` returns
   `{text}`; `listVoices({signal?})` returns `{configured,clone:false,voices:[{id,

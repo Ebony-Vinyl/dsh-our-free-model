@@ -26,9 +26,9 @@ const old = {
 }
 const next = Object.fromEntries(Array.from({ length: 32 }, (_, i) => {
   // Reproduce the 3.1.0 order. A second dependency leaves a mismatch at #29 too.
-  if (i === 5) return ['index.js', "import { setNvidiaAccessReader } from './src/aggregate.js'; export const version = setNvidiaAccessReader(); export function apply() { return version }"]
+  if (i === 5) return ['index.js', "import { setFixtureAccessReader } from './src/aggregate.js'; export const version = setFixtureAccessReader(); export function apply() { return version }"]
   if (i === 9) return ['package.json', JSON.stringify({ type: 'module', version: after })]
-  if (i === 28) return ['src/aggregate.js', "import { late } from './late.js'; export const setNvidiaAccessReader = () => late && '3.1.0'"]
+  if (i === 28) return ['src/aggregate.js', "import { late } from './late.js'; export const setFixtureAccessReader = () => late && '3.1.0'"]
   if (i === 30) return ['src/late.js', 'export const late = true']
   return ['src/file-' + i + '.js', 'export const value = ' + i]
 }))
@@ -40,12 +40,25 @@ const options = root => ({
 const boot = async root => {
   const { pkgDir } = options(root)
   const plugin = await import(pathToFileURL(path.join(pkgDir, 'index.js')))
-  assert.equal(plugin.apply(), plugin.version)
+  assert.equal(await plugin.apply(), plugin.version)
   console.log(plugin.version)
 }
 
-if (process.argv[2] === 'install') {
+if (process.argv[2] === 'contend') {
+  const config = options(process.argv[3])
+  config[process.argv[4]] += '-other'
+  for (const [rel, body] of Object.entries(old)) {
+    if (process.argv[4] === 'pkgDir') put(config.pkgDir, rel, body)
+  }
+  const updater = new PluginUpdater({ ...config, defaultSources: [source],
+    fetchImpl: async () => { throw new Error('second writer started download') } })
+  await assert.rejects(updater.apply(), /upgrade is already running/)
+} else if (process.argv[2] === 'install') {
   const [, , , root, when] = process.argv
+  if (when === 'cold-import') next['index.js'] = "import { absent } from './src/aggregate.js'; export const version = absent"
+  if (when === 'cold-apply') next['index.js'] += "; apply = () => { throw new Error('sync startup failed') }"
+  if (when === 'cold-reject') next['index.js'] += "; apply = async () => { throw new Error('async startup failed') }"
+  if (when === 'cold-kill') next['index.js'] += "; apply = () => process.kill(process.pid, 'SIGKILL')"
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519')
   put(root, 'public', publicKey.export({ format: 'der', type: 'spki' }).toString('base64'))
   const manifest = parseManifest({ version: after, base: '../',
@@ -53,12 +66,34 @@ if (process.argv[2] === 'install') {
   manifest.signature = signManifest(manifest, privateKey)
   const updater = new PluginUpdater({
     ...options(root), defaultSources: [source],
+    beforeInstall() {
+      if (when !== 'contend') return
+      for (const different of ['dataDir', 'pkgDir']) {
+        const attempt = spawnSync(process.execPath, [fileURLToPath(import.meta.url), 'contend', root, different],
+          { encoding: 'utf8', timeout: 10_000 })
+        assert.equal(attempt.status, 0, attempt.stderr)
+      }
+    },
     fetchImpl: async url => {
       const name = new URL(url).pathname.slice(1)
       return name === 'feed/manifest.json' ? Response.json(manifest) : new Response(next[name])
     },
   })
   const rename = fs.renameSync
+  const flushed = new Set()
+  if (when === 'flush') {
+    const open = fs.openSync, sync = fs.fsyncSync
+    const files = new Map()
+    fs.openSync = (file, ...args) => {
+      const fd = open(file, ...args)
+      files.set(fd, String(file))
+      return fd
+    }
+    fs.fsyncSync = fd => {
+      sync(fd)
+      if (files.has(fd)) flushed.add(files.get(fd))
+    }
+  }
   let writes = 0
   fs.renameSync = (from, to) => {
     rename(from, to)
@@ -74,15 +109,43 @@ if (process.argv[2] === 'install') {
       process.kill(process.pid, 'SIGKILL')
     }
     const published = to === path.join(updater.deps.pkgDir, 'index.js') && fs.readFileSync(to, 'utf8') === next['index.js']
-    if (writes === Number(when) || (when === 'commit' && published)
+    if ((when === 'contend' && writes === 6) || writes === Number(when) || (when === 'commit' && published)
       || (when === 'rollback' && from.endsWith('package.json.ofm-old'))) {
       put(root, 'cut', String(writes))
       process.kill(process.pid, 'SIGKILL')
     }
   }
-  await updater.apply({ activate: async () => { throw new Error('reload refused') } })
+  if (when === 'flush') {
+    await updater.apply({ activate: async () => ({ ok: true, version: after }) })
+    const paths = [...flushed].map(file => path.relative(root, file).split(path.sep).join('/'))
+    for (const pattern of [/^data\/upgrade-stage\/index.js$/, /\/\.ofm-backup.json$/, /\/upgrade-state.json\./,
+      /^pkg\/index.js.ofm-new$/, /^pkg\/src\/aggregate.js.ofm-new$/, /^pkg\/\.ofm-candidate-/]) {
+      assert.ok(paths.some(file => pattern.test(file)), 'missing fsync for ' + pattern)
+    }
+    if (process.platform !== 'win32') {
+      for (const dir of ['pkg', 'pkg/src', 'data', 'data/upgrade-stage']) assert.ok(paths.includes(dir), dir)
+    }
+    process.exit(0)
+  }
+  if (when.startsWith('cold-')) {
+    await updater.apply({ activate: async () => ({ restartRequired: true, restored: true, ok: false }) })
+    process.exit(0)
+  }
+  await updater.apply({ activate: async () => {
+    if (when === 'commit') return { ok: true, version: after }
+    throw new Error('reload refused')
+  } })
   assert.fail('installation should have been interrupted')
 } else if (process.argv[2] === 'boot') {
+  if (process.argv[4]?.startsWith('confirm-')) {
+    const rename = fs.renameSync
+    fs.renameSync = (from, to) => {
+      const commit = to === path.join(process.argv[3], 'pkg/index.js')
+      if (commit && process.argv[4] === 'confirm-before') process.kill(process.pid, 'SIGKILL')
+      rename(from, to)
+      if (commit && process.argv[4] === 'confirm-after') process.kill(process.pid, 'SIGKILL')
+    }
+  }
   if (process.argv[4] === 'interrupt-restore') {
     const rename = fs.renameSync
     fs.renameSync = (from, to) => {
@@ -97,10 +160,14 @@ if (process.argv[2] === 'install') {
       encoding: 'utf8', timeout: 15_000, env: { ...process.env, NODE_OPTIONS: '' },
     })
   }
-  function interrupt(t, at) {
+  function prepare(t) {
     const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ofm crash # '))
     t.after(() => fs.rmSync(root, { recursive: true, force: true }))
     for (const [rel, body] of Object.entries(old)) put(path.join(root, 'pkg'), rel, body)
+    return root
+  }
+  function interrupt(t, at) {
+    const root = prepare(t)
     const cut = run(root, 'install', at)
     assert.ifError(cut.error)
     assert.ok(fs.existsSync(path.join(root, 'cut')), cut.stderr)
@@ -122,6 +189,60 @@ if (process.argv[2] === 'install') {
     assert.equal(updater.status().phase, expected === before ? 'rolled-back' : 'complete')
     assert.equal(run(root, 'boot').stdout.trim(), expected)
   }
+  test('flush staged, backup, journal, replacements and their directories', t => {
+    const attempt = run(prepare(t), 'install', 'flush')
+    assert.equal(attempt.status, 0, attempt.stderr)
+  })
+  function cold(t, mode) {
+    const root = prepare(t)
+    const install = run(root, 'install', mode)
+    assert.equal(install.status, 0, install.stderr)
+    return root
+  }
+  for (const mode of ['cold-import', 'cold-apply', 'cold-reject', 'cold-kill']) {
+    test(mode + ' cannot strand the package on a broken generation', t => {
+      const root = cold(t, mode)
+      const failed = run(root, 'boot')
+      assert.notEqual(failed.status, 0)
+      if (mode === 'cold-kill' && process.platform !== 'win32') assert.equal(failed.signal, 'SIGKILL')
+      else if (mode !== 'cold-kill') assert.match(failed.stderr, /absent|startup failed/)
+      restart(root, before)
+    })
+  }
+  for (const at of ['confirm-before', 'confirm-after']) {
+    test('a kill at the atomic startup confirmation boundary: ' + at, t => {
+      const root = cold(t, 'cold-good')
+      const killed = run(root, 'boot', at)
+      assert.notEqual(killed.status, 0)
+      if (process.platform !== 'win32') assert.equal(killed.signal, 'SIGKILL')
+      restart(root, at === 'confirm-before' ? before : after)
+    })
+  }
+  for (const drift of ['manifest', 'dependency', 'entry']) {
+    test('cold trial rechecks the old entry’s pinned ' + drift + ' before import', t => {
+      const root = cold(t, 'cold-good')
+      const { pkgDir, dataDir } = options(root)
+      if (drift === 'manifest') {
+        const journal = path.join(dataDir, 'upgrade-state.json')
+        const state = JSON.parse(fs.readFileSync(journal))
+        state.pendingManifest.signature = ''
+        fs.writeFileSync(journal, JSON.stringify(state))
+      } else {
+        const rel = drift === 'dependency' ? 'src/late.js' : fs.readdirSync(pkgDir).find(f => f.startsWith('.ofm-candidate-'))
+        put(pkgDir, rel, "throw new Error('should never be imported')")
+      }
+      const failed = run(root, 'boot')
+      assert.match(failed.stderr, /pending manifest changed|installed hash drift/)
+      restart(root, before)
+    })
+  }
+  test('only the first successful apply publishes the signed entry', t => {
+    const root = cold(t, 'cold-good')
+    const config = options(root)
+    assert.equal(new PluginUpdater(config).status().phase, 'awaiting-start')
+    assert.notEqual(fs.readFileSync(path.join(config.pkgDir, 'index.js'), 'utf8'), next['index.js'])
+    restart(root, after)
+  })
   for (const at of [1, 6, 10, 29, 'commit', 'rollback']) {
     test('SIGKILL after package rename ' + at + ' boots a complete generation', t => {
       restart(interrupt(t, at), at === 'commit' ? after : before)
@@ -134,6 +255,21 @@ if (process.argv[2] === 'install') {
     assert.notEqual(cut.status, 0)
     if (process.platform !== 'win32') assert.equal(cut.signal, 'SIGKILL')
     assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'pkg/package.json'))).version, before)
+    restart(root, before)
+  })
+  test('two installers cannot share either root, even before the first swap', t => {
+    restart(interrupt(t, 'contend'), before)
+  })
+  test('a live or unverifiable PID never loses its claim, including PID reuse', async t => {
+    const root = interrupt(t, 6)
+    const { dataDir } = options(root)
+    for (const pid of [process.pid, 'unknown']) {
+      const claim = path.join(dataDir, '.ofm-upgrade-lock-' + pid + '-' + crypto.randomUUID())
+      fs.mkdirSync(claim)
+      const blocked = run(root, 'boot')
+      assert.match(blocked.stderr, /upgrade in progress/)
+      fs.rmdirSync(claim)
+    }
     restart(root, before)
   })
   test('a second host cannot roll back an active writer', t => {

@@ -1,5 +1,6 @@
 /** 桌面更新只下载本仓库正式安装包；安装交接留给原生窗口。 */
 import fs from 'node:fs'
+import { hasReleaseBody, releaseNotePaths } from './release-notes.mjs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { mkdir, open, rename, unlink } from 'node:fs/promises'
@@ -78,18 +79,24 @@ export function createDesktopUpdater({ dataDir, version, platform = process.plat
   } catch { /* 没有安装记录或记录不完整时，仍允许检查更新。 */ }
   let candidate = null, active = null, controller = null, closed = false
   const status = () => structuredClone(snapshot)
-  const request = async (value, timeout) => {
+  const request = async (value, timeout, method = 'GET') => {
     let url = officialURL(value)
     for (let redirects = 0; redirects <= 5; redirects++) {
       const signal = AbortSignal.any([controller.signal, timeout ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
-      const response = await fetchImpl(url, { redirect: 'manual', signal,
+      const response = await fetchImpl(url, { method, redirect: 'manual', signal,
         headers: { accept: url.includes('api.github.com') ? 'application/vnd.github+json' : 'application/octet-stream', 'user-agent': 'Our-Free-Model-Desktop-Updater' } })
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         const next = response.headers.get('location'); await response.body?.cancel()
         if (!next) throw fail('更新源返回了无效跳转')
         url = officialURL(new URL(next, url).href); continue
       }
-      if (!response.ok) { await response.body?.cancel(); throw fail(response.status === 403 || response.status === 429 ? '官方更新源暂时限流，请稍后检查' : `更新源请求失败（HTTP ${response.status}）`) }
+      if (!response.ok) {
+        await response.body?.cancel()
+        const limited = response.status === 429 || (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0')
+        const error = fail(limited ? '官方更新源暂时限流，请稍后检查' : `更新源请求失败（HTTP ${response.status}）`)
+        error.retryable = limited || response.status >= 500
+        throw error
+      }
       return response
     }
     throw fail('更新源跳转次数过多')
@@ -130,13 +137,74 @@ export function createDesktopUpdater({ dataDir, version, platform = process.plat
       throw error
     } finally { clearTimeout(timer) }
   }
-  const text = async (url, limit) => {
-    const response = await request(url)
+  const readText = async (response, limit) => {
     let bytes = 0; const chunks = []
     try {
       for await (const chunk of response.body) { bytes += chunk.length; if (bytes > limit) throw fail('更新信息超过大小限制'); chunks.push(chunk) }
       return Buffer.concat(chunks).toString('utf8')
     } catch (error) { await response.body?.cancel().catch(() => {}); throw error }
+  }
+  const text = async (url, limit) => readText(await request(url), limit)
+  // Notes are optional display text. A fixed tag on the official raw host
+  // never becomes an installer source. Both filename variants share a budget.
+  const notesFor = async release => {
+    const tag = 'v' + release.version
+    if (hasReleaseBody(release.notes, tag)) return release.notes
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
+    for (const file of releaseNotePaths(tag)) {
+      try {
+        const url = `https://raw.githubusercontent.com/${REPO}/refs/tags/${tag}/${file}`
+        const response = await fetchImpl(url, { redirect: 'error', signal })
+        if (!response.ok) { await response.body?.cancel(); continue }
+        const notes = await readText(response, 128 * 1024)
+        if (hasReleaseBody(notes, tag) && !/^\s*</.test(notes)) return notes.slice(0, 32768)
+      } catch {
+        controller.signal.throwIfAborted()
+        break
+      }
+    }
+    return ''
+  }
+  // GitHub's web release endpoint can remain reachable when its API is not.
+  // Only take a stable tag from this repository's own latest-release redirect.
+  // Construct both asset paths locally and check the digest again on download.
+  const latestFromWeb = async () => {
+    const root = `https://github.com/${REPO}/releases/`
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+    const response = await fetchImpl(root + 'latest', { method: 'HEAD', redirect: 'manual', signal })
+    await response.body?.cancel()
+    const location = response.headers.get('location') ?? ''
+    if (![301, 302, 303, 307, 308].includes(response.status) || !location.startsWith(root + 'tag/v')) throw fail('无法确认官方正式版地址')
+    const version = location.slice((root + 'tag/v').length)
+    if (!versionParts(version)) throw fail('官方正式版版本号无效')
+    const prefix = root + 'download/v' + version + '/'
+    const name = `Our.Free.Model_${version}_${arch}-setup.exe`
+    const sumsURL = prefix + 'SHA256SUMS'
+    const checksum = installerChecksum(await text(sumsURL, 128 * 1024), name)
+    const installerURL = prefix + name
+    const head = await request(installerURL, signal, 'HEAD')
+    const size = Number(head.headers.get('content-length'))
+    await head.body?.cancel()
+    if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_INSTALLER) throw fail('无法确认官方安装包大小')
+    return { version, name, size, installerURL, sumsURL, checksum, releaseURL: location, notes: '', publishedAt: null }
+  }
+  const discover = async () => {
+    const releases = []
+    for (let page = 1; page <= 5; page++) {
+      let body
+      try {
+        body = await text(`https://api.github.com/repos/${REPO}/releases?per_page=20&page=${page}`, 2 * 1024 * 1024)
+      } catch (error) {
+        controller.signal.throwIfAborted()
+        if (!error?.retryable && error?.name !== 'TimeoutError' && !['fetch failed', 'terminated'].includes(error?.message)) throw error
+        return latestFromWeb()
+      }
+      const rows = JSON.parse(body)
+      if (!Array.isArray(rows)) throw fail('官方发布列表格式无效')
+      releases.push(...rows)
+      if (rows.length < 20) break
+    }
+    return selectDesktopRelease(releases, arch)
   }
   const begin = (phase, run) => {
     if (closed) throw fail('更新管理已关闭', 503)
@@ -154,7 +222,7 @@ export function createDesktopUpdater({ dataDir, version, platform = process.plat
         : error?.name === 'TimeoutError' ? '更新源响应超时，请稍后重试'
           : error instanceof SyntaxError ? '官方更新信息格式无效，请稍后重试'
             : error?.code ? '无法写入更新缓存，请检查磁盘空间与目录权限'
-              : error?.message === 'fetch failed' ? '无法连接官方更新源，请稍后重试' : String(error?.message ?? '更新失败') }
+              : ['fetch failed', 'terminated'].includes(error?.message) ? '与官方更新源的连接中断，请检查网络后重试' : String(error?.message ?? '更新失败') }
     }).finally(() => { active = null })
     return status()
   }
@@ -171,14 +239,10 @@ export function createDesktopUpdater({ dataDir, version, platform = process.plat
       checkDirectory()
       await unlink(path.join(directory, 'ready.json')).catch(error => { if (error.code !== 'ENOENT') throw error })
       await unlink(path.join(directory, 'last-install.json')).catch(error => { if (error.code !== 'ENOENT') throw error })
-      const releases = []
-      for (let page = 1; page <= 5; page++) {
-        const rows = JSON.parse(await text(`https://api.github.com/repos/${REPO}/releases?per_page=20&page=${page}`, 2 * 1024 * 1024))
-        if (!Array.isArray(rows)) throw fail('官方发布列表格式无效')
-        releases.push(...rows); if (rows.length < 20) break
-      }
+      const latest = await discover()
+      if (latest) latest.notes = await notesFor(latest)
       controller.signal.throwIfAborted()
-      candidate = selectDesktopRelease(releases, arch)
+      candidate = latest
       snapshot = { ...snapshot, phase: 'idle', latest: candidate ? { version: candidate.version, notes: candidate.notes, publishedAt: candidate.publishedAt, releaseURL: candidate.releaseURL, size: candidate.size } : null,
         checkedAt: Date.now(), available: !!candidate && newerVersion(candidate.version, version), received: 0, total: 0 }
     }) },
@@ -190,6 +254,7 @@ export function createDesktopUpdater({ dataDir, version, platform = process.plat
         checkDirectory()
         await unlink(path.join(directory, 'ready.json')).catch(error => { if (error.code !== 'ENOENT') throw error })
         const checksum = installerChecksum(await text(selected.sumsURL, 128 * 1024), selected.name)
+        if (selected.checksum && selected.checksum !== checksum) throw fail('更新校验信息已变化，请重新检查更新')
         const target = path.join(directory, `installer-${checksum}.exe`)
         snapshot = { ...snapshot, received: 0, total: selected.size }
         if (!await verifyFile(target, selected.size, checksum)) {

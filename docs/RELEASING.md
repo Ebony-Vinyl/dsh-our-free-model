@@ -40,6 +40,8 @@
 
 ## 发布正式版
 
+Windows 和 macOS 共用 `scripts/release-notes.mjs` 选择公告。以 v3.1.0 为例，优先使用 `docs/releases/v3.1.0.md`，也兼容 `docs/releases/3.1.0.md`。只有标题时继续找另一份。打标签前可运行 `node scripts/release-notes.mjs v3.1.0` 预览正文。
+
 以下操作仅供获准发布时执行。每个正式版使用新的严格递增 `X.Y.Z`，不得替换已发布版本。准备前查看 `origin/channels:stable.json` 的版本和序号。首次以主线旧清单的版本为下界，序号为 1。
 
 1. 从最新 main 建独立发布分支。按 `scripts/build-manifest.mjs` 的版本清单同步桌面、独立端、根包及两份 README 安装示例，提交版本和代码变动。用对应生成器校验产物。运行 contributor、两个类型检查、`git diff --check`，审查打包范围。记录候选完整 SHA。发布分支的签名提交留在发布分支，勿将它直接合回主线。

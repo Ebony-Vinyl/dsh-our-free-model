@@ -204,7 +204,10 @@ await check('an older installed copy is offered this release', async () => {
 await check('applying it installs every real file and the digests match', async () => {
   const pkgDir = installedPackage(path.join(scratch, 'b', 'node_modules', 'dsh-our-free-model'))
   const dataDir = path.join(scratch, 'b', 'dsh-home')
-  await updaterFor(pkgDir, dataDir).apply({ version: manifest.version })
+  // This is a disk-byte audit. Cold and hot startup failures are exercised
+  // in upgrade-crash-test and updater-test respectively.
+  await updaterFor(pkgDir, dataDir).apply({ version: manifest.version,
+    activate: async () => ({ ok: true, version: manifest.version }) })
   const installed = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'))
   assert(installed.version === manifest.version, `installed ${installed.version}, wanted ${manifest.version}`)
   assert(fs.readFileSync(path.join(pkgDir, 'client.js'), 'utf8').length > 1000, 'the stale file was not replaced')
