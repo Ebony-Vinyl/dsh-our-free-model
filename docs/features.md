@@ -105,6 +105,7 @@ Key 只写入插件自己的 0600 `settings.json`，接口永不回显——页�
 ## 本地网关
 
 - **OpenAI 兼容转发端口**——本机其它工具通过 base URL 与 Key 即可调用这些模型。Chat 历史中 assistant 的字符串 `reasoning_content` 会随工具后续请求保留，包括显式空字符串；缺失字段不会被补造。
+- **工具续写的思考回放**——聚合和 API 订阅使用 [DeepSeek 官方 Chat 接口](https://api-docs.deepseek.com/guides/thinking_mode) 时，只有宿主保留了该上游的来源标记、上一条助手消息的工具调用都收到对应结果且没有新用户输入，才会在发送前带回那条消息的思考。组合回退或重试换站会重新核对目标。旧历史缺少标记时跳过回放。
 - **本地网关原生说 Anthropic**——新增 `POST /v1/messages`（流式与非流式，含 thinking / tool_use 块、真实 stop_reason 与流内 error 事件）与 `POST /v1/messages/count_tokens`（本地估算）；`/v1/models` 广播全部车道，含聚合行与链路。网关页新增「接入客户端」分区，按实际绑定的端口与真实要求的密钥生成 Claude Code、Codex、OpenAI SDK、Anthropic SDK、curl 与局域网的可复制配方。
 - **局域网转发中继**——渠道网关本身只监听本机（上游的安全选择）；本插件提供自己的转发门：调用方用插件签发与轮换的中继密钥，转发跳由宿主换用网关凭据（凭据不出宿主进程），仅放行 `/v1/*` 模型接口并带环路保护。渠道网关在响应头送出前断开时，中继返回 502。响应体中途截断时，中继关闭连接，让客户端收到传输错误。
 - **接口具备鉴权围栏**——插件 HTTP 路由优先级高于内核 `/api`，因此内置与内核一致的信任检查（优先复用 composition 的 connection 服务，缺失时退回结构化围栏）。

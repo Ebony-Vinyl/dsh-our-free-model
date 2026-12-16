@@ -194,6 +194,7 @@ const suites = [
   ['egress-availability', 'egress-availability-test.mjs', []],
   ['effort', 'effort-test.mjs', []],
   ['projection', 'projection-test.mjs', []],
+  ['reasoning-replay', 'reasoning-replay-test.mjs', []],
   ['fingerprint', 'fingerprint-test.mjs', []],
   ['wire-tool-alias', 'wire-tool-alias-test.mjs', []],
   ['opencode-parity', 'opencode-parity-test.mjs', []],
