@@ -24,6 +24,7 @@ import { ZCODE } from './zcode-product.js'
 import { ZCODE_CAPTCHA_FALLBACK } from './zcode-captcha.js'
 import type { CarrierOutcome } from './captcha-carrier.js'
 import type { ZcodeCredential } from './zcode.js'
+import { configureAccountFailover } from './account-failover.js'
 import { AccountPool, allAccountsRateLimitedForModel } from './account-pool.js'
 import { nextUtc8DayStartMs } from './model-queue.js'
 import { hasLegacyNamespaceRegistration, settingsOf, suppressAutoSettingsPage } from './settings-compat.js'
@@ -282,6 +283,13 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 解析。必须在任何 `registerXxxLlm` 之前调用 —— 各适配器经
   // `registerAdapterIdempotent` 注册时就会包装上剔除逻辑（见该函数注释）。
   configureDeadModelStore(ctx)
+
+  // 「账号过期自动换号 / 首次过期自动续签一次」偏好的 ctx 注入：模块级缓存 ctx
+  // 供免 ctx 的推理热路径（`queue-rotation.ts`）读取偏好文件。与
+  // `configureDeadModelStore` 同因 —— 热路径每次请求都要判断开关，不能每请求
+  // 都重新解析 home 与读盘。必须在任何 `registerXxxLlm` 之前调用：注册时就会
+  // 建好包装，第一次请求到来时偏好必须已经在位。
+  configureAccountFailover(ctx)
 
   // ===== Token 账本持久化（第 2 期 · 日聚合落盘）=====
   //

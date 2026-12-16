@@ -20,6 +20,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { isSupportedProvider } from './channel-pack-store.js'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import { AccountPool } from './account-pool.js'
+import { readAccountFailover, writeAccountFailover } from './account-failover.js'
 import { isGatewayEnabled } from './openai-gateway/config.js'
 import { collectGatewayEffortViews, collectGatewayModels, toGatewayModelIds, type GatewayModelSource } from './openai-gateway/models.js'
 import {
@@ -205,6 +206,8 @@ import type {
   RpcUsageTokenLedgerHistoryResponse,
   RpcUsageAutoCheckinRequest,
   RpcUsageAutoCheckinResponse,
+  RpcAccountFailoverRequest,
+  RpcAccountFailoverResponse,
   ProviderStatus,
 
   ProviderAccountStatus,
@@ -3962,6 +3965,49 @@ if (provider === LOBSTERAI.id) {
           }
         }
         const value: RpcUsageAutoCheckinResponse = { autoCheckin: await autoCheckin.setEnabled(req.enabled) }
+        return { ok: true, value }
+      }
+
+      /**
+       * 「账号过期自动换号 / 首次过期自动续签一次」偏好（读 / 写，**全局一个**，
+       * 不分渠道）。
+       *
+       * ⚠️ 两个字段都省略时**只读**；给出时必须是布尔值。非法值拒绝而不是静默
+       * 回落 —— 理由与 `usage.badgePreference` / `usage.autoCheckin` 完全一致
+       *（回落会让「设置没生效」看起来像「保存成功」）。
+       *
+       * ⚠️ 只把**实际给出**的字段放进 `patch`：`writeAccountFailover` 对缺失字段
+       * 保留磁盘现值，若把 `undefined` 之外的默认值一起传进去，用户只改一个开关
+       * 会把另一个也写回旧值（并发下尤其容易覆盖掉别处的修改）。
+       *
+       * 不需要 `broadcastCatalogChanged`：本偏好只影响失败时的选号路由，不改模型
+       * 目录，广播只会让前端白刷一次列表。
+       */
+      case 'account.failover': {
+        const req = payload as RpcAccountFailoverRequest
+        if (req.failover === undefined && req.resignOnce === undefined) {
+          const value: RpcAccountFailoverResponse = readAccountFailover(ctx)
+          return { ok: true, value }
+        }
+        if ((req.failover !== undefined && typeof req.failover !== 'boolean')
+          || (req.resignOnce !== undefined && typeof req.resignOnce !== 'boolean')) {
+          return {
+            ok: false,
+            error: {
+              code: 'bad-request',
+              message: `failover 与 resignOnce 都必须是布尔值（收到：${JSON.stringify({ failover: req.failover, resignOnce: req.resignOnce })}）`,
+            },
+          }
+        }
+        // 只放实际给出的字段：另一个开关保持磁盘现值，见上方注释。
+        const patch: { failover?: boolean; resignOnce?: boolean } = {}
+        if (req.failover !== undefined) patch.failover = req.failover
+        if (req.resignOnce !== undefined) patch.resignOnce = req.resignOnce
+        writeAccountFailover(ctx, patch)
+        ctx.logger.info(
+          `[channel-pack] 已更新账号恢复策略偏好：${Object.entries(patch).map(([key, on]) => `${key}=${on === true ? '开' : '关'}`).join('、')}`,
+        )
+        const value: RpcAccountFailoverResponse = readAccountFailover(ctx)
         return { ok: true, value }
       }
 

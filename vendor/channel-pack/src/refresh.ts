@@ -5,8 +5,14 @@ export const REFRESH_RETRY_MS = 600_000
 /** 异常网络（fetch failed 等）后的重试间隔（1 分钟；对齐 …_BY_ABNORMAL_NETWORK）。 */
 export const REFRESH_ABNORMAL_NETWORK_RETRY_MS = 60_000
 
-/** 判定是否为「异常网络」类错误（对齐真实插件的 isAbnormalNetwork）。 */
-function isAbnormalNetworkError(error: unknown): boolean {
+/**
+ * 判定是否为「异常网络」类错误（对齐真实插件的 isAbnormalNetwork）。
+ *
+ * 导出给 `account-failover` 的集中层复用：续签失败时**必须**区分「网络没好」
+ * 与「凭据真的失效」—— 前者只是这次没连上，把账号记成不可用会造成一次断网
+ * 连锁判死所有账号。同一份判据只能有一处实现，故共享而不是各写一份正则。
+ */
+export function isAbnormalNetworkError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
   return /fetch failed|ENOTFOUND|ECONNREFUSED|proxy|unresolved host|getaddrinfo/i.test(message)
 }
