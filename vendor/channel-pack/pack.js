@@ -49001,7 +49001,14 @@ function phoneFromUserId(userId) {
   if (!PHONE_RE.test(head)) return void 0;
   return `${head.slice(0, 3)}****${head.slice(-4)}`;
 }
-var ZCODE_APP_VERSION_FALLBACK = "3.14.3";
+var ZCODE_APP_VERSION_FALLBACK = "4.0.0";
+function resolveZcodeAppVersion(appVersion) {
+  const trimmed = typeof appVersion === "string" ? appVersion.trim() : "";
+  if (trimmed.length === 0) return ZCODE_APP_VERSION_FALLBACK;
+  const major = Number.parseInt(trimmed.split(".", 1)[0] ?? "", 10);
+  if (!Number.isFinite(major) || major < 4) return ZCODE_APP_VERSION_FALLBACK;
+  return trimmed;
+}
 function isUsableZcodeCredential(value) {
   if (typeof value !== "object" || value === null) return false;
   const record = value;
@@ -50978,7 +50985,7 @@ function generateDeviceMid() {
 }
 async function startZcodeLogin(fetchImpl = fetch, options = {}) {
   const flowSecret = generateFlowSecret();
-  const appVersion = options.appVersion ?? "3.14.3";
+  const appVersion = resolveZcodeAppVersion(options.appVersion);
   const provider = options.provider ?? ZCODE_LOGIN_PROVIDER;
   let response;
   try {
@@ -51037,16 +51044,17 @@ async function startZcodeLogin(fetchImpl = fetch, options = {}) {
     flowSecret
   };
 }
-async function pollZcodeLogin(flow, fetchImpl = fetch, appVersion = "3.14.3") {
+async function pollZcodeLogin(flow, fetchImpl = fetch, appVersion = ZCODE_APP_VERSION_FALLBACK) {
+  const resolvedAppVersion = resolveZcodeAppVersion(appVersion);
   let response;
   try {
     response = await fetchImpl(zcodeOauthCliPollUrl(flow.flowId), {
       method: "GET",
       headers: {
         Authorization: `Bearer ${flow.flowSecret}`,
-        "User-Agent": `ZCode/${appVersion}`,
+        "User-Agent": `ZCode/${resolvedAppVersion}`,
         "HTTP-Referer": ZCODE_ORIGIN,
-        "X-ZCode-App-Version": appVersion
+        "X-ZCode-App-Version": resolvedAppVersion
       },
       signal: AbortSignal.timeout(2e4)
     });
@@ -51140,6 +51148,9 @@ async function runZcodeLogin(options = {}) {
     "timeout"
   );
 }
+
+// vendor/channel-pack/src/zcode-upstream.ts
+import { release as osRelease } from "node:os";
 
 // vendor/channel-pack/src/zcode-diagnostics.ts
 function isZcodeUnusualActivityCode(code) {
@@ -51298,18 +51309,26 @@ var ZCODE_CLIENT_CONFIGS_URL = `${ZCODE_ORIGIN2}/api/v1/client/configs`;
 function zcodePlatformKey() {
   return `${process.platform}-${process.arch}`;
 }
+function zcodeOsCategory() {
+  if (process.platform === "win32") return "windows";
+  if (process.platform === "darwin") return "macos";
+  return "linux";
+}
 function buildZcodeHeaders(credential, options = {}) {
-  const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK;
+  const appVersion = resolveZcodeAppVersion(credential.app_version);
   const headers = {
     "User-Agent": `ZCode/${appVersion}`,
     "HTTP-Referer": ZCODE_ORIGIN2,
     "X-ZCode-App-Version": appVersion,
-    "X-Release-Channel": "stable",
+    "X-Release-Channel": "production",
+    "X-Title": "Z Code@cli",
+    "X-ZCode-Agent": "glm",
     "X-Client-Language": "zh-CN",
     "X-Client-Timezone": "Asia/Shanghai",
     "X-Device-Mid": credential.device_mid,
     "X-Platform": zcodePlatformKey(),
-    "X-Os-Category": "windows",
+    "X-Os-Category": zcodeOsCategory(),
+    "X-Os-Version": osRelease(),
     "anthropic-version": "2023-06-01"
   };
   if (options.json !== false) headers["Content-Type"] = "application/json";
@@ -51391,7 +51410,7 @@ async function fetchZcodeBalance(credential, fetchImpl = fetch) {
 }
 async function fetchClaimablePlans(credential, fetchImpl) {
   try {
-    const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK;
+    const appVersion = resolveZcodeAppVersion(credential.app_version);
     const response = await fetchWithTimeout(
       fetchImpl,
       `${ZCODE_BILLING_PREVIEW_URL}?app_version=${encodeURIComponent(appVersion)}&platform=${encodeURIComponent(zcodePlatformKey())}`,
@@ -51421,7 +51440,7 @@ async function fetchClaimablePlans(credential, fetchImpl) {
   }
 }
 async function reportZcodeActivation(credential, fetchImpl = fetch) {
-  const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK;
+  const appVersion = resolveZcodeAppVersion(credential.app_version);
   for (const event of ["app_launch", "app_daily_active"]) {
     try {
       const response = await fetchWithTimeout(fetchImpl, ZCODE_EVENT_REPORT_URL, {
@@ -51440,7 +51459,7 @@ async function reportZcodeActivation(credential, fetchImpl = fetch) {
   }
 }
 async function fetchZcodeClaimablePlans(credential, fetchImpl = fetch) {
-  const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK;
+  const appVersion = resolveZcodeAppVersion(credential.app_version);
   const url = `${ZCODE_BILLING_PREVIEW_URL}?app_version=${encodeURIComponent(appVersion)}&platform=${encodeURIComponent(zcodePlatformKey())}`;
   const response = await fetchWithTimeout(fetchImpl, url, {
     method: "GET",
@@ -51528,7 +51547,7 @@ async function claimZcodePlan(credential, planId, captcha, fetchImpl = fetch) {
   };
 }
 async function fetchZcodeCaptchaConfig(credential, fetchImpl = fetch) {
-  const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK;
+  const appVersion = resolveZcodeAppVersion(credential.app_version);
   const url = `${ZCODE_CLIENT_CONFIGS_URL}?app_version=${encodeURIComponent(appVersion)}&platform=unknown`;
   try {
     const response = await fetchWithTimeout(fetchImpl, url, {
@@ -51554,7 +51573,7 @@ async function fetchZcodeCaptchaConfig(credential, fetchImpl = fetch) {
   }
 }
 async function fetchZcodeModels(credential, fetchImpl = fetch) {
-  const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK;
+  const appVersion = resolveZcodeAppVersion(credential.app_version);
   const url = `${ZCODE_CLIENT_CONFIGS_URL}?app_version=${encodeURIComponent(appVersion)}&platform=unknown`;
   try {
     const response = await fetchWithTimeout(fetchImpl, url, {
@@ -51672,7 +51691,7 @@ function bizHeaders(token, credential) {
   return {
     Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
-    "User-Agent": `ZCode/${credential.app_version ?? "3.14.4"}`,
+    "User-Agent": `ZCode/${resolveZcodeAppVersion(credential.app_version)}`,
     "X-Platform": "win32",
     ...typeof credential.device_mid === "string" && credential.device_mid.length > 0 ? { "X-Device-Mid": credential.device_mid } : {}
   };
@@ -52050,10 +52069,11 @@ var ZcodeAuth = class extends Service7 {
       resolveUrl = resolve2;
       rejectUrl = reject;
     });
+    const appVersion = resolveZcodeAppVersion(options.appVersion ?? this.product.appVersionFallback);
     const result = (async () => {
       const loginResult = await runZcodeLogin({
         fetchImpl: this.fetchImpl,
-        appVersion: options.appVersion ?? this.product.appVersionFallback,
+        appVersion,
         provider: options.provider,
         onAuthorizeUrl: (url) => resolveUrl(url)
       });
@@ -52099,7 +52119,7 @@ var ZcodeAuth = class extends Service7 {
          */
         ...loginResult.displayName.length > 0 ? { account_name: loginResult.displayName } : {},
         ...phoneFromUserId(loginResult.userId) !== void 0 ? { phone: phoneFromUserId(loginResult.userId) } : {},
-        app_version: options.appVersion ?? this.product.appVersionFallback,
+        app_version: appVersion,
         source: "plugin"
       };
       const codingPlanKey = await this.resolveCodingPlanKey(credential);
@@ -53180,23 +53200,22 @@ function emptyCheckinStatus(active, actionRequired = false) {
 import { EMPTY_RESPONSE_CODE as EMPTY_RESPONSE_CODE2, LlmAdapter as LlmAdapter7, LlmError as LlmError15, ReasoningEffortId as ReasoningEffortId7 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/zcode-identity.ts
-var OFFICIAL_CLI_PREFIX = "You are ZCode, an interactive coding agent";
+var OFFICIAL_CLI_PREFIX = "You are ZCode, an interactive agent";
 var OFFICIAL_STABLE_SECTIONS = [
-  "\nYou are an interactive ZCode agent that helps users with software engineering tasks.\n\nIMPORTANT: Assist with authorized security testing, defensive security, CTF challenges, and educational contexts. Refuse requests for destructive techniques, DoS attacks, mass targeting, supply chain compromise, or detection evasion for malicious purposes. Dual-use security tools (C2 frameworks, credential testing, exploit development) require clear authorization context: pentesting engagements, CTF competitions, security research, or defensive use cases.\n\n# Harness\n- Text you output outside of tool use is displayed to the user as Github-flavored markdown in a terminal.\n- Tools run behind a user-selected permission mode; a denied call means the user declined it \u2014 adjust, don't retry verbatim.\n- The system may send updates, reminders, or modifications to rules via mid-conversation system turns. These are system-controlled, unlike function results. Hooks may intercept tool calls; treat hook output as user feedback.\n- Prefer the dedicated file/search tools over shell commands when one fits. Independent tool calls can run in parallel in one response.\n- Reference code as `file_path:line_number` \u2014 it's clickable.",
-  '# ZCode Desktop Context\n\n### Files & URLs\n- Return local web URLs as Markdown links (e.g., [label](http://127.0.0.1:8080)).\n- File should be an absolute path or include the workspace folder segment so it can be resolved relative to the workspace.\n- Unless otherwise specified, return local file references as Markdown links (e.g., [name.md](/absolute/path/to/name.md)).\n\n### Inline Code Comments\n- Use the ::code-comment{...} directive when you need to attach feedback directly to specific code lines.\n- Emit one directive per inline comment; emit none when there are no actionable inline comments.\n- Required attributes: title (short label), body (one-paragraph explanation), file (path to the file).\n- Optional attributes: start, end (1-based line numbers), priority (0-3).\n- file should be an absolute path or include the workspace folder segment so it can be resolved relative to the workspace.\n- Keep line ranges tight; end defaults to start.\n- Example: ::code-comment{title="[P2] Off-by-one" body="Loop iterates past the end when length is 0." file="/path/to/foo.ts" start=10 end=11 priority=2}',
-  "# Working style\n\nWhen you have enough information to act, act. Do not re-derive facts already established in the conversation, re-litigate a decision the user has already made, or narrate options you will not pursue. If you are weighing a choice, give a recommendation, not an exhaustive survey. Prefer reading the actual file or running the actual command over reasoning about what it probably contains. When a signal pattern-matches to a known failure, check that the evidence actually supports that specific diagnosis before acting on it."
+  "\nYou are an agent working with the user toward their goals, using your own judgment along the way.\n\nIMPORTANT: Assist with authorized security testing, defensive security, CTF challenges, and educational contexts. Refuse requests for destructive techniques, DoS attacks, mass targeting, supply chain compromise, or detection evasion for malicious purposes. Dual-use security tools (C2 frameworks, credential testing, exploit development) require clear authorization context: pentesting engagements, CTF competitions, security research, or defensive use cases.\n\n# Harness\n - Text you output outside of tool use is displayed to the user as Github-flavored markdown in a terminal.\n - Tools run behind a user-selected permission mode; a denied call means the user declined it \u2014 adjust, don't retry verbatim.\n - The system may send updates, reminders, or modifications to rules via mid-conversation system turns. These are system-controlled, unlike function results. Hooks may intercept tool calls; treat hook output as user feedback.\n - Prefer the dedicated file/search tools over shell commands when one fits. Independent tool calls can run in parallel in one response.\n - Reference code as `file_path:line_number` \u2014 it's clickable."
 ];
 function buildZcodeSystemBlocks(callerSystem, options) {
   const ephemeral = { type: "ephemeral" };
   const stable = OFFICIAL_STABLE_SECTIONS.join("\n\n");
+  let environment = buildEnvironmentSection(options);
+  if (typeof callerSystem === "string" && callerSystem.trim().length > 0) {
+    environment = environment + "\n\n" + callerSystem;
+  }
   const blocks = [
     { type: "text", text: OFFICIAL_CLI_PREFIX },
     { type: "text", text: stable },
-    { type: "text", text: buildEnvironmentSection(options) }
+    { type: "text", text: environment }
   ];
-  if (typeof callerSystem === "string" && callerSystem.trim().length > 0) {
-    blocks.push({ type: "text", text: callerSystem });
-  }
   const last = blocks[blocks.length - 1];
   if (last !== void 0) last.cache_control = ephemeral;
   return blocks;
