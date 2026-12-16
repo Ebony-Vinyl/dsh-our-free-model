@@ -144,8 +144,8 @@
     },
     {
       "path": "src/adapter.js",
-      "size": 77222,
-      "sha256": "b428519c37f5756598881aac6260a41257d80b14f1d84f05280caff4f368e4b6"
+      "size": 77414,
+      "sha256": "e372e9a1227b18986ca487c0f963d7976024e281b6d9701ecbc965910e387980"
     },
     {
       "path": "src/aggregate.js",
@@ -219,8 +219,8 @@
     },
     {
       "path": "src/eac.js",
-      "size": 26970,
-      "sha256": "4d3fc63642cde822e3a24f677217ebf9faad824fd5b6053dded2032c92b60467"
+      "size": 28455,
+      "sha256": "216ebd666a7bf186ddf65631541126aa9eff093d4d109090aa97159c5334c02a"
     },
     {
       "path": "src/effort.js",
