@@ -1,3 +1,5 @@
+import { createAccountHealth } from '../../../src/account-health.js'
+import { noteCooldown } from './account-health.js'
 import { Context } from '@deepseek-ai/cordis'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { BackupRecoveryError } from './backup.js'
@@ -151,7 +153,10 @@ export class AccountPool {
   /** 锁定表的独立后端（权威落盘点）。 */
   private readonly lockStore: PermanentLockStore
 
-  constructor(private readonly ctx: Context) {
+  readonly health: ReturnType<typeof createAccountHealth>
+
+  constructor(private readonly ctx: Context, onHealth?: (sample: object) => void) {
+    this.health = createAccountHealth({ emit: onHealth })
     this.store = createChannelPackStore(ctx)
     this.lockStore = createPermanentLockStore(ctx)
     if (this.store.kind === 'memory') {
@@ -1039,6 +1044,7 @@ export class AccountPool {
     // ⚠️ 判据用 `>=`：相等时无需写盘（省一次 IO），语义上也无差别。
     // 现值非有限（旧数据损坏）时**允许**被新值修掉 —— 那正是写它的机会。
     if (Number.isFinite(current) && current! >= resetAtMs && (!accountSuspended || (accounts[idx]!.suspendedUntil ?? 0) >= resetAtMs)) {
+      noteCooldown(accountId, current!)
       this.ctx.logger?.info?.(
         `[channel-pack] updateModelRateLimit: 账号 ${accountId} 模型 ${modelId} 已有更长的限流标记 `
         + `(${new Date(current!).toISOString()} ≥ ${new Date(resetAtMs).toISOString()})，本次不覆盖`,
@@ -1051,6 +1057,7 @@ export class AccountPool {
     if (accountSuspended) entry.suspendedUntil = Math.max(entry.suspendedUntil ?? 0, resetAtMs)
     next[idx] = entry
     await this.writeAccounts(next)
+    noteCooldown(accountId, entry.modelRateLimits[modelId]!)
     this.ctx.logger?.info?.(
       `[channel-pack] 已记录限流: 账号 ${accountId} 模型 ${modelId} 重置于 ${new Date(resetAtMs).toISOString()}`,
     )

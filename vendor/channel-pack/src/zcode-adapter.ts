@@ -1,3 +1,4 @@
+import { dispatchAttempt, noteKind } from './account-health.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
 import { discardResponseBody } from '../../../src/response-body.js'
 import { checkQueuedResponse, ModelQueuedError } from './model-queue.js'
@@ -1319,12 +1320,12 @@ export class ZcodeAdapter extends LlmAdapter {
     try {
       return await this.gate.run(
         model,
-        async () => await this.fetchImpl(url, {
+        async () => dispatchAttempt(() => this.fetchImpl(url, {
           method: 'POST',
           headers,
           body: JSON.stringify(body),
           signal,
-        }),
+        })),
         { signal },
       ).then(checkQueuedResponse)
     } catch (error) {
@@ -1390,6 +1391,7 @@ export class ZcodeAdapter extends LlmAdapter {
     tried: Set<string>,
     activeAccountId: string | undefined,
   ): Promise<{ credential: ZcodeCredential; accountId: string } | undefined> {
+    noteKind('quota')
     const pool = this.options.accountPool
     if (pool === undefined) return undefined
 

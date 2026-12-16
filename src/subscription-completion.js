@@ -1,3 +1,5 @@
+import { healthForStats } from './health-stats.js'
+import { retryHintMs } from './account-health.js'
 import crypto from 'node:crypto'
 import { fromOpenAiMessages, foldForwardOutcome } from './core.js'
 import { toChatMessages, toClaudeMessages, toResponseInput, toToolDefs, repairToolPairing, prepareChatReplay, toolReplayMetadata } from './messages.js'
@@ -13,6 +15,7 @@ function safeError(error, signal, timedOut) {
   if (timedOut) return failure('TIMEOUT', 'Subscription completion timed out', 504)
   if (signal?.aborted) return failure('ABORTED', 'Subscription completion aborted', 499)
   const messages = {
+    ACCOUNT_CIRCUIT_OPEN: 'Subscription temporarily unavailable after upstream failures',
     AUTH_REQUIRED: 'Subscription credentials require re-import',
     TIMEOUT: 'Subscription completion timed out',
     ABORTED: 'Subscription completion aborted',
@@ -28,7 +31,7 @@ function safeError(error, signal, timedOut) {
   }
   const code = Object.hasOwn(messages, error?.code) ? error.code : 'PROVIDER_ERROR'
   return failure(code, messages[code], ({
-    AUTH_REQUIRED: 401, TIMEOUT: 504, ABORTED: 499, DISABLED: 409, NOT_FOUND: 404, INVALID_INPUT: 400, RATE_LIMIT: 429, STORAGE_ERROR: 500,
+    ACCOUNT_CIRCUIT_OPEN: 503, AUTH_REQUIRED: 401, TIMEOUT: 504, ABORTED: 499, DISABLED: 409, NOT_FOUND: 404, INVALID_INPUT: 400, RATE_LIMIT: 429, STORAGE_ERROR: 500,
   })[code] ?? 502)
 }
 
@@ -366,6 +369,7 @@ export function createSubscriptionRuntime({
     throw failure('INVALID_INPUT', 'Invalid subscription runtime configuration', 400)
   }
   const signatures = new Map()
+  const health = healthForStats(stats)
   const catalog = () => subscriptions.list().filter(account => account.enabled).flatMap(account => account.models.map(model => {
     const value = typeof model === 'string' ? model : model.id
     const id = value.startsWith('subscription:') ? value : `subscription:${account.id}/${value}`
@@ -398,7 +402,7 @@ export function createSubscriptionRuntime({
     controller.signal.addEventListener('abort', rejectAbort, { once: true })
     const outcome = { text: '', toolCalls: [], usage: undefined, truncated: false, error: undefined }
     const started = Date.now()
-    let config, response, streamState, firstDelta, thrown
+    let config, response, streamState, firstDelta, thrown, attempt
     try {
       config = await Promise.race([subscriptions.resolve(request.model, { signal: controller.signal }), interrupted])
       const accountSignatures = signatures.get(config.id) ?? new Map()
@@ -420,6 +424,7 @@ export function createSubscriptionRuntime({
         catch (error) { if (controller.signal.aborted) throw error }
       }
       const prepared = prepareChatReplay(body, request.messages, config.wire, config.endpoint)
+      attempt = health.begin('subscription', config.provider, config.id, request.model)
       try {
         response = await Promise.race([fetchImpl(config.endpoint, {
           method: 'POST', redirect: 'error', signal: controller.signal,
@@ -433,6 +438,7 @@ export function createSubscriptionRuntime({
         if (controller.signal.aborted) throw error
         throw failure('NETWORK_ERROR', 'Subscription provider request failed')
       }
+      attempt?.first()
       if (!response.ok) {
         throw failure(response.status === 401 || response.status === 403 ? 'AUTH_REQUIRED'
           : response.status === 429 ? 'RATE_LIMIT' : 'PROVIDER_ERROR', 'Provider rejected completion')
@@ -467,6 +473,10 @@ export function createSubscriptionRuntime({
       thrown = safeError(error, request.signal, timedOut)
       throw thrown
     } finally {
+      attempt?.finish(thrown && {
+        code: thrown.code, status: response?.status, aborted: request.signal?.aborted,
+        retryAfterMs: retryHintMs(response?.headers?.get?.('retry-after')),
+      })
       controller.abort()
       clearTimeout(timer)
       request.signal?.removeEventListener('abort', onAbort)

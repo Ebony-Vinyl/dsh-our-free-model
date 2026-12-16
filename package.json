@@ -49,6 +49,8 @@
     "index.js",
     "client.js",
     "adapter",
+    "src/account-health.js",
+    "src/health-stats.js",
     "src/adapter.js",
     "src/aggregate.js",
     "src/eac-compat.js",

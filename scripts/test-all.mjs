@@ -73,6 +73,7 @@ const suites = [
   ['stat-bucket-ui', 'stat-bucket-ui-test.mjs', []],
   ['free-pool', 'free-pool-test.mjs', []],
   ['canonical-json', 'canonical-json-test.mjs', []],
+  ['account-health', 'account-health-test.mjs', []],
   ['updater', 'updater-test.mjs', []],
   ['stable-channel', 'stable-channel-test.mjs', []],
   ['transition-upgrade', 'transition-upgrade-test.mjs', [], 120_000],

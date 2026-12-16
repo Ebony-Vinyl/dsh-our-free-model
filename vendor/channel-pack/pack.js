@@ -3556,22 +3556,22 @@ var require_util2 = __commonJS({
     }
     function parseReferrerPolicy(actualResponse) {
       const policyHeader = (actualResponse.headersList.get("referrer-policy", true) ?? "").split(",");
-      let policy = "";
+      let policy2 = "";
       if (policyHeader.length) {
         for (let i = policyHeader.length; i !== 0; i--) {
           const token = policyHeader[i - 1].trim();
           if (referrerPolicyTokens.has(token)) {
-            policy = token;
+            policy2 = token;
             break;
           }
         }
       }
-      return policy;
+      return policy2;
     }
     function setRequestReferrerPolicyOnRedirect(request, actualResponse) {
-      const policy = parseReferrerPolicy(actualResponse);
-      if (policy !== "") {
-        request.referrerPolicy = policy;
+      const policy2 = parseReferrerPolicy(actualResponse);
+      if (policy2 !== "") {
+        request.referrerPolicy = policy2;
       }
     }
     function crossOriginResourcePolicyCheck() {
@@ -3672,8 +3672,8 @@ var require_util2 = __commonJS({
       };
     }
     function determineRequestsReferrer(request) {
-      const policy = request.referrerPolicy;
-      assert(policy);
+      const policy2 = request.referrerPolicy;
+      assert(policy2);
       let referrerSource = null;
       if (request.referrer === "client") {
         const globalOrigin = getGlobalOrigin();
@@ -3689,7 +3689,7 @@ var require_util2 = __commonJS({
       if (referrerURL.toString().length > 4096) {
         referrerURL = referrerOrigin;
       }
-      switch (policy) {
+      switch (policy2) {
         case "no-referrer":
           return "no-referrer";
         case "origin":
@@ -31119,9 +31119,6 @@ import { credentialRef as credentialRef14 } from "@deepseek-ai/dsh-credentials";
 import { LlmError as LlmError22 } from "@deepseek-ai/dsh-llm";
 import Schema2 from "@deepseek-ai/schemastery";
 
-// vendor/channel-pack/src/model-queue.ts
-import { LlmError } from "@deepseek-ai/dsh-llm";
-
 // vendor/channel-pack/src/retry-after.ts
 function parseRetryAfterMs(raw, nowMs = Date.now()) {
   if (raw === void 0 || raw === null) return void 0;
@@ -31143,7 +31140,388 @@ function retryAfterMsFromRecord(headers, nowMs = Date.now()) {
   return parseRetryAfterMs(headers["retry-after"] ?? headers["Retry-After"], nowMs);
 }
 
+// src/account-health.js
+import { createHash } from "node:crypto";
+
+// src/route/classify.js
+var FAILURE_KIND = Object.freeze(Object.fromEntries([
+  "invalid_request",
+  "context_window",
+  "auth",
+  "permission",
+  "billing",
+  "rate_limit",
+  "overloaded",
+  "timeout",
+  "upstream",
+  "unavailable",
+  "aborted",
+  "unknown"
+].map((name2) => [name2.toUpperCase(), name2])));
+var FAILURE_SCOPE = Object.freeze(Object.fromEntries(["request", "account", "provider", "transient"].map((name2) => [name2.toUpperCase(), name2])));
+var COOLDOWN_LONG_MS = 12e4;
+var COOLDOWN_SHORT_MS = 5e3;
+var TRANSIENT_COOLDOWN_MS = 3e4;
+var MAX_PROVIDER_COOLDOWN_MS = 18e5;
+var BACKOFF_BASE_MS = 2e3;
+var BACKOFF_MAX_MS = 3e5;
+var BACKOFF_MAX_LEVEL = 15;
+function backoffFor(level) {
+  const exponent = Number.isFinite(level) ? Math.min(14, Math.max(0, Math.floor(level) - 1)) : 0;
+  return Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** exponent);
+}
+function policy(kind, scope, duration, retryable = duration < 0) {
+  return { kind, scope, retryable, ...duration < 0 ? { backoff: true } : { cooldownMs: duration } };
+}
+var accountAuth = policy("auth", "account", COOLDOWN_LONG_MS);
+var accountPermission = policy("permission", "account", COOLDOWN_LONG_MS);
+var accountRate = policy("rate_limit", "account", -1);
+var providerCapacity = policy("overloaded", "provider", -1);
+var missingModel = policy("unavailable", "account", COOLDOWN_LONG_MS);
+var transientServer = policy("upstream", "transient", TRANSIENT_COOLDOWN_MS, true);
+var TEXT_RULES = new Map([
+  // The credential is missing or rejected: nothing else in the request matters.
+  ...["no credentials"].map((text) => [text, accountAuth]),
+  // The account is fine but this action is not permitted for it.
+  ...["request not allowed"].map((text) => [text, policy("permission", "account", COOLDOWN_SHORT_MS)]),
+  // The request is malformed. Retrying it unchanged cannot succeed.
+  ...["improperly formed request"].map((text) => [text, policy("invalid_request", "account", COOLDOWN_LONG_MS)]),
+  // A pace ceiling: wait, then the same request may succeed.
+  ...["too many requests", "rate limit", "quota exceeded"].map((text) => [text, accountRate]),
+  // A room ceiling: the provider is saturated right now.
+  ...["overloaded", "capacity"].map((text) => [text, providerCapacity])
+]);
+var STATUS_RULES = /* @__PURE__ */ new Map([
+  [401, accountAuth],
+  [402, policy("billing", "account", COOLDOWN_LONG_MS)],
+  [403, accountPermission],
+  [404, missingModel],
+  [429, accountRate]
+]);
+var ERROR_RULES = [
+  ...[...TEXT_RULES].map(([text, rule]) => ({ text, ...rule })),
+  ...[...STATUS_RULES].map(([status, rule]) => ({ status, ...rule }))
+];
+var CODE_VERDICTS = Object.fromEntries([
+  [["aborted"], policy("aborted", "request", 0)],
+  [["timeout"], policy("timeout", "transient", TRANSIENT_COOLDOWN_MS, true)],
+  [["transport"], policy("unavailable", "transient", TRANSIENT_COOLDOWN_MS, true)],
+  [["server", "stream_cut", "empty_response"], transientServer],
+  [["client_error"], policy("invalid_request", "request", 0)],
+  [["content_blocked"], policy("invalid_request", "request", 0)],
+  [["invalid_credential", "invalid_api_key", "unauthorized"], accountAuth],
+  [["permission_denied", "forbidden"], accountPermission],
+  [["rate_limit"], accountRate],
+  [["region_blocked", "lane_locked"], policy("unavailable", "provider", 0)],
+  [["authorization_required"], policy("auth", "provider", 0)]
+].flatMap(([codes, rule]) => codes.map((code) => [code, rule])));
+var CONTEXT_WINDOW_CODES = ["context_length_exceeded", "model_context_window_exceeded"];
+var CONTEXT_WINDOW_MARKERS = ["context_length_exceeded", "maximum context length", "context window exceeded", "exceeds the context window", "prompt is too long"];
+var MARKER_RULES = [
+  ["rate_limit", accountRate],
+  ["resourceexhausted", providerCapacity],
+  ["resource exhausted", providerCapacity],
+  ["resource_exhausted", providerCapacity],
+  ["limit reached", providerCapacity],
+  ["internal_server_error", transientServer],
+  ["internal server error", transientServer],
+  ["model_not_found", missingModel]
+].map(([marker, rule]) => ({ marker, ...rule }));
+var OVERLOAD_STATUSES = [502, 503, 504, 529];
+function verdictOf(kind, scope, { retryable = false, cooldownMs: cooldownMs2 = 0, cooldownLevel = 0, rule = "default" } = {}) {
+  return { kind, scope, retryable: retryable === true, cooldownMs: cooldownMs2, cooldownLevel, rule };
+}
+function backoffOf(kind, scope, level, rule) {
+  const next = Math.min(BACKOFF_MAX_LEVEL, Math.max(0, level) + 1);
+  return verdictOf(kind, scope, { retryable: true, cooldownMs: backoffFor(next), cooldownLevel: next, rule });
+}
+function normalizeLevel(value) {
+  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+}
+function normalizeStatus(value) {
+  return Number.isInteger(value) ? value : typeof value === "string" && /^\d{1,3}$/.test(value.trim()) ? Number(value) : void 0;
+}
+function bodyTextOf(value) {
+  if (value == null) return "";
+  if (["string", "number", "boolean"].includes(typeof value)) return String(value);
+  try {
+    return JSON.stringify(value) ?? "";
+  } catch {
+    return "";
+  }
+}
+function failureText(message, body, code) {
+  return [bodyTextOf(message), typeof code === "string" ? code : "", bodyTextOf(body)].filter(Boolean).join(" ").toLowerCase();
+}
+function failureCodes(code, body) {
+  while (typeof body === "string") {
+    try {
+      body = JSON.parse(body);
+    } catch {
+      break;
+    }
+  }
+  const candidates = [code];
+  if (body !== null && typeof body === "object") {
+    candidates.push(body.code, body.type);
+    if (body.error !== null && typeof body.error === "object" && !Array.isArray(body.error)) candidates.push(body.error.code, body.error.type);
+  }
+  const codes = /* @__PURE__ */ new Set();
+  for (const candidate of candidates) if (typeof candidate === "string" && candidate.trim()) codes.add(candidate.trim().toLowerCase());
+  return [...codes];
+}
+function contextWindowVerdict(codes, text) {
+  if (codes.some((code) => CONTEXT_WINDOW_CODES.includes(code)) || CONTEXT_WINDOW_MARKERS.some((marker) => text.includes(marker))) {
+    return verdictOf("context_window", "request", { rule: "context-window" });
+  }
+  return null;
+}
+var textRules = ERROR_RULES.filter((rule) => rule.text !== void 0);
+var statusRules = new Map(ERROR_RULES.filter((rule) => rule.status !== void 0).map((rule) => [rule.status, rule]));
+function selectedVerdict(selected, level, label) {
+  if (!selected) return null;
+  return selected.backoff === true ? backoffOf(selected.kind, selected.scope, level, label) : verdictOf(selected.kind, selected.scope, { retryable: selected.retryable, cooldownMs: selected.cooldownMs, rule: label });
+}
+function textRuleVerdict(text, level) {
+  for (const rule of textRules) if (text.includes(rule.text)) return selectedVerdict(rule, level, `text:${rule.text}`);
+  return null;
+}
+function codeVerdict(codes, level) {
+  for (const code of codes) {
+    const selected = Object.hasOwn(CODE_VERDICTS, code) ? CODE_VERDICTS[code] : void 0;
+    if (selected) return selectedVerdict(selected, level, `code:${code}`);
+  }
+  return null;
+}
+function statusRuleVerdict(status, level) {
+  return selectedVerdict(statusRules.get(status), level, `status:${status}`);
+}
+function markerVerdict(text, level) {
+  for (const rule of MARKER_RULES) if (text.includes(rule.marker)) return selectedVerdict(rule, level, `marker:${rule.marker}`);
+  return null;
+}
+function statusLayerVerdict(status) {
+  const label = `status:${status}`;
+  if (status === 408 || status === 425 || status >= 500 && status <= 599) {
+    const kind = status === 408 ? "timeout" : OVERLOAD_STATUSES.includes(status) ? "overloaded" : "upstream";
+    return verdictOf(kind, "transient", { retryable: true, cooldownMs: TRANSIENT_COOLDOWN_MS, rule: label });
+  }
+  return status >= 400 && status < 500 ? verdictOf("invalid_request", "request", { rule: label }) : null;
+}
+function classifyFailure({ status, code, message, body, retryAfterMs, backoffLevel = 0 } = {}) {
+  status = normalizeStatus(status);
+  const level = normalizeLevel(backoffLevel), text = failureText(message, body, code);
+  const codes = failureCodes(code, body);
+  const verdict = contextWindowVerdict(codes, text) ?? textRuleVerdict(text, level) ?? codeVerdict(codes, level) ?? statusRuleVerdict(status, level) ?? markerVerdict(text, level) ?? statusLayerVerdict(status) ?? verdictOf("unknown", "transient", { retryable: true, cooldownMs: TRANSIENT_COOLDOWN_MS, rule: "transient" });
+  if (Number.isFinite(retryAfterMs) && Math.trunc(retryAfterMs) > 0 && verdict.retryable && verdict.cooldownMs > 0) {
+    verdict.cooldownMs = Math.min(Math.trunc(retryAfterMs), MAX_PROVIDER_COOLDOWN_MS);
+    verdict.rule += "+provider-reset";
+  }
+  if (status !== void 0) verdict.status = status;
+  return verdict;
+}
+
+// src/account-health.js
+var healthId = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
+var HEALTH_KINDS = Object.freeze(["rate_limit", "queue", "quota", "auth", "identity", "unavailable", "upstream", "client", "unknown"]);
+var aliases = new Map([
+  ["rate_limit", ["RATE_LIMIT", "RATE_LIMITED", "soft-rate", "free_usage_limit"]],
+  ["queue", ["QUEUE", "QUEUED", "MODEL_QUEUED"]],
+  ["quota", ["QUOTA_EXCEEDED", "QUOTA_EXHAUSTED", "quota-exceeded", "hard-credit", "quota", "BILLING"]],
+  ["auth", ["AUTH", "AUTH_REQUIRED", "UNAUTHORIZED", "session-dead", "MISSING_CREDENTIAL", "INVALID_CREDENTIAL"]],
+  ["identity", ["DEVICE_VERIFICATION", "IDENTITY_REQUIRED", "identity"]],
+  ["unavailable", ["hard-plan", "not-found", "NOT_FOUND", "MODEL_NOT_FOUND", "PERMISSION_DENIED", "ACCOUNT_RESTRICTED", "banned", "suspended", "DISABLED"]],
+  ["upstream", ["server", "SERVER", "TRANSPORT", "NETWORK_ERROR", "TIMEOUT", "INCOMPLETE_STREAM", "TRUNCATED_STREAM", "STREAM_CUT", "EMPTY_RESPONSE", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND"]],
+  ["client", ["client", "body-too-large", "INVALID_INPUT", "UNSUPPORTED_CONTENT", "CLIENT_ERROR", "CONTENT_BLOCKED"]]
+].flatMap(([kind, codes]) => codes.map((code) => [code, kind])));
+function classifyAttempt(provider, { status, code, kind, business } = {}) {
+  if (provider === "trae") {
+    if (Number(business) === 4011) return "identity";
+    if (Number(business) === 4008) return "quota";
+  }
+  if (aliases.has(kind)) return aliases.get(kind);
+  if (aliases.has(code)) return aliases.get(code);
+  const verdict = classifyFailure({ status, code: typeof code === "string" && code.length < 64 ? code : void 0 });
+  return {
+    billing: "quota",
+    auth: "auth",
+    permission: "unavailable",
+    unavailable: "unavailable",
+    rate_limit: "rate_limit",
+    overloaded: "upstream",
+    timeout: "upstream",
+    upstream: "upstream",
+    invalid_request: "client",
+    context_window: "client"
+  }[verdict.kind] ?? "unknown";
+}
+var QUOTA_FALLBACK_MS = 36e5;
+var RATE_FALLBACK_MS = 6e4;
+var RACCOON_CAP_MS = 15 * RATE_FALLBACK_MS;
+function cooldownMs(provider, kind, hint) {
+  const fallback = {
+    rate_limit: RATE_FALLBACK_MS,
+    queue: 1e3,
+    quota: QUOTA_FALLBACK_MS,
+    identity: RATE_FALLBACK_MS,
+    upstream: TRANSIENT_COOLDOWN_MS
+  }[kind];
+  if (!fallback) return 0;
+  if (provider === "trae" && kind === "quota") return fallback;
+  const cap = provider === "raccoon" ? RACCOON_CAP_MS : MAX_PROVIDER_COOLDOWN_MS;
+  if (!Number.isSafeInteger(hint) || hint < 0 || hint === 0 && !["trae", "cline"].includes(provider)) return fallback;
+  return Math.min(Math.trunc(hint), cap);
+}
+function breakerThreshold(env = process.env) {
+  if (env.OFM_ACCOUNT_BREAKER !== "1") return 0;
+  const n = Number(env.OFM_ACCOUNT_BREAKER_FAILURES);
+  return Number.isInteger(n) && n >= 2 && n <= 100 ? n : 5;
+}
+function createAccountHealth({ emit, threshold = breakerThreshold(), now = Date.now } = {}) {
+  const circuits = /* @__PURE__ */ new Map();
+  return { begin(scope, provider, id, model) {
+    if (!id || !model) return;
+    const account = healthId(scope, provider, id);
+    const target = healthId(model);
+    const key = account + target;
+    const started = now();
+    let firstMs, settled = false;
+    const generation = circuits.get(key);
+    if (generation?.until > started || generation?.probe) {
+      throw Object.assign(new Error("Account temporarily unavailable after repeated upstream failures"), {
+        code: "ACCOUNT_CIRCUIT_OPEN",
+        statusCode: 503,
+        providerRetryAfterMs: Math.max(1, generation.until - started)
+      });
+    }
+    const probe = Boolean(generation?.until);
+    if (probe) generation.probe = true;
+    return {
+      first() {
+        firstMs ??= Math.max(0, now() - started);
+      },
+      finish(failure) {
+        if (settled) return;
+        settled = true;
+        const at = now();
+        const cancelled = failure?.aborted || ["ABORTED", "CANCELLED"].includes(failure?.code);
+        const kind = cancelled ? "cancelled" : failure ? classifyAttempt(provider, failure) : "ok";
+        const delay = cooldownMs(provider, kind, failure?.retryAfterMs);
+        const marked = Number.isSafeInteger(failure?.until);
+        const until = marked ? failure.until > at ? failure.until : 0 : delay ? at + delay : 0;
+        const current = circuits.get(key);
+        if (threshold && (!current?.until || current === generation && probe)) {
+          if (cancelled && current?.probe) current.probe = false;
+          else if (kind === "upstream") {
+            const misses = (current?.misses ?? 0) + 1;
+            if (!current && circuits.size >= 1024) circuits.delete(circuits.keys().next().value);
+            circuits.set(key, { misses, until: misses >= threshold ? Math.max(at + 1e3, until) : 0, probe: false });
+          } else if (!cancelled) circuits.delete(key);
+        }
+        const openUntil = circuits.get(key)?.until ?? 0;
+        try {
+          emit?.({
+            at,
+            account,
+            target,
+            kind,
+            firstMs,
+            elapsedMs: Math.max(0, at - started),
+            cooldownUntil: Math.max(until, openUntil),
+            openUntil,
+            enforced: marked || openUntil > at
+          });
+        } catch {
+        }
+      }
+    };
+  } };
+}
+
+// vendor/channel-pack/src/account-health.ts
+import { AsyncLocalStorage } from "node:async_hooks";
+var active = new AsyncLocalStorage();
+function noteAccount(provider, account) {
+  const state = active.getStore();
+  if (state?.provider === provider && account) state.account = account;
+}
+function noteCooldown(account, until) {
+  const pending = active.getStore()?.attempt;
+  if (pending?.account === account) pending.until = until;
+}
+function noteKind(kind) {
+  const pending = active.getStore()?.attempt;
+  if (pending && kind !== "none") pending.kind = kind;
+}
+function settle(state, ok, error, aborted = false) {
+  const pending = state.attempt;
+  if (!pending) return;
+  state.attempt = void 0;
+  const cause = error;
+  pending.ticket.finish(ok ? void 0 : {
+    kind: pending.kind,
+    status: pending.status ?? cause?.status,
+    code: cause?.code,
+    aborted: aborted || state.signal?.aborted,
+    until: pending.until,
+    retryAfterMs: pending.retryAfterMs ?? cause?.retryAfterMs ?? cause?.failure?.providerRetryAfterMs
+  });
+}
+function failAttempt(error) {
+  const state = active.getStore();
+  if (state) settle(state, false, error);
+}
+async function dispatchAttempt(send, account) {
+  const state = active.getStore();
+  if (!state) return send();
+  settle(state, false);
+  const id = account || state.account;
+  const ticket = id && state.health.begin("channel", state.provider, id, "account:" + state.provider + "/" + state.model);
+  if (!ticket) return send();
+  const pending = state.attempt = { ticket, account: id };
+  try {
+    const response = await send();
+    ticket.first();
+    pending.status = response.status;
+    if (typeof response.headers?.get === "function") pending.retryAfterMs = retryAfterMsFromResponse(response.headers);
+    return response;
+  } catch (error) {
+    settle(state, false, { code: "TRANSPORT" });
+    throw error;
+  }
+}
+async function* observeStream(health, provider, model, signal, open) {
+  if (!health) {
+    yield* open();
+    return;
+  }
+  const state = { health, provider, model, signal };
+  const iterator = open()[Symbol.asyncIterator]();
+  try {
+    for (; ; ) {
+      const step = await active.run(state, () => iterator.next());
+      if (step.done) {
+        settle(state, true);
+        return;
+      }
+      const chunk = step.value;
+      if (chunk?.type === "finish") {
+        const reason = chunk.reason;
+        settle(state, reason?.kind !== "error" && reason?.kind !== "aborted", reason?.failure, reason?.kind === "aborted");
+      }
+      yield step.value;
+    }
+  } catch (error) {
+    settle(state, false, error);
+    throw error;
+  } finally {
+    settle(state, false, void 0, true);
+    await active.run(state, () => iterator.return?.());
+  }
+}
+
 // vendor/channel-pack/src/model-queue.ts
+import { LlmError } from "@deepseek-ai/dsh-llm";
 var QUEUE_BUSINESS_CODE = "10605";
 var ModelQueuedError = class extends LlmError {
   queueInfo;
@@ -31311,7 +31689,7 @@ function queueDelayMs(info) {
 }
 
 // vendor/channel-pack/src/queue-rotation.ts
-import { AsyncLocalStorage } from "node:async_hooks";
+import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
 import { LlmError as LlmError2 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/opencode-auth.ts
@@ -31423,7 +31801,7 @@ function classifyOpencodeError(status, body, headers) {
 }
 
 // vendor/channel-pack/src/opencode.ts
-import { createHash, randomBytes } from "node:crypto";
+import { createHash as createHash2, randomBytes } from "node:crypto";
 var BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 var SESSION_TAIL_LENGTH = 26;
 var SESSION_RANDOM_LENGTH = SESSION_TAIL_LENGTH - 12;
@@ -31434,8 +31812,8 @@ function randomBase62(length) {
   return out;
 }
 function deriveProjectId(identity, generation) {
-  const inner = createHash("sha256").update(`${identity} ${generation}`).digest("hex");
-  return createHash("sha1").update(`git-remote:opencode/${inner}`).digest("hex");
+  const inner = createHash2("sha256").update(`${identity} ${generation}`).digest("hex");
+  return createHash2("sha1").update(`git-remote:opencode/${inner}`).digest("hex");
 }
 function deriveSessionId() {
   const timestamp = Date.now();
@@ -31587,6 +31965,7 @@ function reportLedgerAccount(provider, accountId) {
   try {
     if (typeof provider !== "string" || provider.length === 0) return;
     if (typeof accountId !== "string" || accountId.length === 0) return;
+    noteAccount(provider, accountId);
     reportedAccounts.set(provider.slice(0, 64), accountId.slice(0, 64));
   } catch {
   }
@@ -31911,7 +32290,7 @@ function accumulateBucket(target, source) {
 var TOKEN_LEDGER_HISTORY_MAX_DAYS = 90;
 
 // vendor/channel-pack/src/queue-rotation.ts
-var requests = new AsyncLocalStorage();
+var requests = new AsyncLocalStorage2();
 function reportQueueSlot(slot2) {
   const request = requests.getStore();
   if (request?.provider !== "opencode") return;
@@ -31937,7 +32316,7 @@ function wait(ms, signal) {
 function withQueueAccountRotation(provider, options, create, timing = {}) {
   const now = timing.now ?? Date.now;
   const sleep5 = timing.sleep ?? wait;
-  const active = () => {
+  const active2 = () => {
     const request = requests.getStore();
     return request?.owner === options ? request : void 0;
   };
@@ -31953,7 +32332,7 @@ function withQueueAccountRotation(provider, options, create, timing = {}) {
       get(target, prop) {
         if (prop === "getAvailableAccount") {
           return async (id, model, excluded) => {
-            const request = active();
+            const request = active2();
             const relevant = request !== void 0 && id === provider && model === request.model;
             const skipped = relevant ? /* @__PURE__ */ new Set([...request.tried, ...excluded ?? []]) : excluded;
             const account = await target.getAvailableAccount(id, model, skipped);
@@ -31967,7 +32346,7 @@ function withQueueAccountRotation(provider, options, create, timing = {}) {
     });
     if (options.nextAccount !== void 0) {
       scoped.nextAccount = async (model, tried) => {
-        const request = active();
+        const request = active2();
         const relevant = request !== void 0 && model === request.model;
         const next = await options.nextAccount(model, relevant ? /* @__PURE__ */ new Set([...tried, ...request.tried]) : tried);
         if (next !== void 0 && relevant) {
@@ -31979,7 +32358,7 @@ function withQueueAccountRotation(provider, options, create, timing = {}) {
     }
     if (options.resolveCredential !== void 0) {
       scoped.resolveCredential = async (model) => {
-        const request = active();
+        const request = active2();
         if (request?.account !== void 0) {
           const others = new Set(pool.listAccountsByProvider(provider).filter((account) => account.id !== request.account.entry.id).map((account) => account.id));
           if (options.nextAccount !== void 0) {
@@ -32011,12 +32390,12 @@ function withQueueAccountRotation(provider, options, create, timing = {}) {
       };
     }
     if (options.currentAccountId !== void 0) {
-      scoped.currentAccountId = () => active()?.account?.entry.id ?? options.currentAccountId();
+      scoped.currentAccountId = () => active2()?.account?.entry.id ?? options.currentAccountId();
     }
   }
   if (options.refresh !== void 0) {
     scoped.refresh = async (accountId, reason, signal) => {
-      const request = active();
+      const request = active2();
       const id = accountId ?? request?.account?.entry.id;
       if (request !== void 0) {
         const budget = reason === "auth" ? request.authRefreshes : request.credentialRefreshes;
@@ -32028,7 +32407,7 @@ function withQueueAccountRotation(provider, options, create, timing = {}) {
   }
   if (options.identitySlots !== void 0) {
     scoped.identitySlots = async () => {
-      const request = active();
+      const request = active2();
       const slots = await options.identitySlots(request?.model);
       if (request?.slot === void 0) return slots;
       const current = slots.find((slot2) => slot2.id === request.slot.id);
@@ -32045,7 +32424,7 @@ function withQueueAccountRotation(provider, options, create, timing = {}) {
     for (; ; ) {
       signal?.throwIfAborted();
       if (now() >= deadline) throw new LlmError2(`${provider}: \u6392\u961F\u7B49\u5F85\u8D85\u65F6`, "QUEUE");
-      const iterator = open()[Symbol.asyncIterator]();
+      const iterator = observeStream(pool?.health ?? options.health, provider, model, signal, open)[Symbol.asyncIterator]();
       try {
         for (; ; ) {
           const step = await requests.run(request, () => iterator.next());
@@ -32680,8 +33059,9 @@ function allAccountsRateLimitedForModel(accounts, modelId, now = Date.now()) {
   return earliest === void 0 ? void 0 : { resetAtMs: earliest, accountCount: accounts.length };
 }
 var AccountPool = class {
-  constructor(ctx) {
+  constructor(ctx, onHealth) {
     this.ctx = ctx;
+    this.health = createAccountHealth({ emit: onHealth });
     this.store = createChannelPackStore(ctx);
     this.lockStore = createPermanentLockStore(ctx);
     if (this.store.kind === "memory") {
@@ -32747,6 +33127,7 @@ var AccountPool = class {
   activeRemovals = 0;
   /** 锁定表的独立后端（权威落盘点）。 */
   lockStore;
+  health;
   /** 首次访问时从后端载入账号列表、黑名单与锁定表。 */
   ensureLoaded() {
     if (this.loaded) return;
@@ -33519,6 +33900,7 @@ var AccountPool = class {
     }
     const current = accounts[idx].modelRateLimits?.[modelId];
     if (Number.isFinite(current) && current >= resetAtMs && (!accountSuspended || (accounts[idx].suspendedUntil ?? 0) >= resetAtMs)) {
+      noteCooldown(accountId, current);
       this.ctx.logger?.info?.(
         `[channel-pack] updateModelRateLimit: \u8D26\u53F7 ${accountId} \u6A21\u578B ${modelId} \u5DF2\u6709\u66F4\u957F\u7684\u9650\u6D41\u6807\u8BB0 (${new Date(current).toISOString()} \u2265 ${new Date(resetAtMs).toISOString()})\uFF0C\u672C\u6B21\u4E0D\u8986\u76D6`
       );
@@ -33530,6 +33912,7 @@ var AccountPool = class {
     if (accountSuspended) entry.suspendedUntil = Math.max(entry.suspendedUntil ?? 0, resetAtMs);
     next[idx] = entry;
     await this.writeAccounts(next);
+    noteCooldown(accountId, entry.modelRateLimits[modelId]);
     this.ctx.logger?.info?.(
       `[channel-pack] \u5DF2\u8BB0\u5F55\u9650\u6D41: \u8D26\u53F7 ${accountId} \u6A21\u578B ${modelId} \u91CD\u7F6E\u4E8E ${new Date(resetAtMs).toISOString()}`
     );
@@ -33805,7 +34188,7 @@ function isRateLimited(body, status) {
   return RATE_LIMIT_PATTERN.test(body);
 }
 var RESET_TIME_PATTERN = /(?:将在|reset at)\s+([\d-]+\s+[\d:]+)\s+(UTC[+-]\d+(?::\d+)?)/i;
-var RATE_LIMIT_FALLBACK_MS = 36e5;
+var RATE_LIMIT_FALLBACK_MS = QUOTA_FALLBACK_MS;
 function parseRateLimitError(body, currentModel, status) {
   const fallback = () => ({
     modelId: currentModel,
@@ -33831,7 +34214,7 @@ function parseRateLimitError(body, currentModel, status) {
 }
 
 // vendor/channel-pack/src/lobsterai.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 
 // vendor/channel-pack/src/credential-expiry.ts
 function credentialExpiresAtMs(credential) {
@@ -33978,7 +34361,7 @@ function resolveLobsteraiUid(payload) {
   for (const candidate of [payload.userId, payload.accountUserId, payload.yid]) {
     if (candidate !== void 0 && candidate.length > 0) return candidate;
   }
-  return createHash2("sha256").update(payload.accessToken).digest("hex").slice(0, 16);
+  return createHash3("sha256").update(payload.accessToken).digest("hex").slice(0, 16);
 }
 function buildLobsteraiCredential(payload, session) {
   const expiresAt = payload.expiresIn !== void 0 && payload.expiresIn > 0 ? String(Date.now() + payload.expiresIn * 1e3) : (() => {
@@ -35146,7 +35529,7 @@ var EFFORT_NAMES = {
   xhigh: "XHigh",
   max: "Max"
 };
-var LOBSTERAI_RATE_LIMIT_FALLBACK_MS = 36e5;
+var LOBSTERAI_RATE_LIMIT_FALLBACK_MS = QUOTA_FALLBACK_MS;
 var LOBSTERAI_MAX_ROTATE = 3;
 var THINKING_LEVELS = /* @__PURE__ */ new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 var OPENCLAW_THINKING_LEVELS = /* @__PURE__ */ new Set(["off", "minimal", "low", "medium", "high", "xhigh"]);
@@ -35731,15 +36114,16 @@ var LobsteraiAdapter = class extends LlmAdapter {
         lastStatus = response.status;
         lastKind = classifyLobsteraiError(lastStatus, lastText);
       }
+      noteKind(lastKind);
       if (currentAccountId && recordsLobsteraiRateLimit(lastKind)) {
         const parsed = parseRateLimitError(lastText, options.model);
         const suspendedResetAtMs = lastKind === "suspended" ? parseLobsteraiSuspendedResetAt(lastText) : null;
         await this.options.accountPool.updateModelRateLimit(
           currentAccountId,
           parsed?.modelId ?? options.model,
-          // 三条取值都失败时的兜底：1 小时后，与 `parseRateLimitError` 自己的
-          // JSON fallback 同一口径，也与「标记只是快照、可主动重测」的语义一致。
-          suspendedResetAtMs ?? parsed?.resetTimeMs ?? Date.now() + LOBSTERAI_RATE_LIMIT_FALLBACK_MS,
+          // The server's suspension/quota reset is authoritative. Only a
+          // short rate limit uses Retry-After or the shared soft fallback.
+          lastKind === "soft-rate" ? Date.now() + cooldownMs(this.product.id, "rate_limit", retryAfterMsFromResponse(response.headers)) : suspendedResetAtMs ?? parsed?.resetTimeMs ?? Date.now() + LOBSTERAI_RATE_LIMIT_FALLBACK_MS,
           lastKind === "suspended"
         );
       }
@@ -35789,12 +36173,12 @@ var LobsteraiAdapter = class extends LlmAdapter {
     const clientVersion = await this.clientVersion();
     const headers = new Headers(lobsteraiChatHeaders(credential, this.product, clientVersion));
     try {
-      return await this.fetchImpl(`${this.product.apiBase}${LOBSTERAI_CHAT_PATH}`, {
+      return await dispatchAttempt(() => this.fetchImpl(`${this.product.apiBase}${LOBSTERAI_CHAT_PATH}`, {
         method: "POST",
         headers,
         body,
         signal: options.signal
-      }).then(checkQueuedResponse);
+      })).then(checkQueuedResponse);
     } catch (error) {
       if (options.signal?.aborted) throw error;
       if (isTransportError(error)) {
@@ -36073,7 +36457,7 @@ function buildLobsteraiModelsUrl(product, credential, clientVersion) {
 import { LlmAdapter as LlmAdapter2, LlmError as LlmError7, ReasoningEffortId as ReasoningEffortId2 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/qoder.ts
-import { createHash as createHash3, randomUUID as randomUUID2, randomBytes as randomBytes3 } from "node:crypto";
+import { createHash as createHash4, randomUUID as randomUUID2, randomBytes as randomBytes3 } from "node:crypto";
 var QODER_REQUEST_TIMEOUT_MS = 3e4;
 var QODER_LOGIN_TIMEOUT_MS = 3e5;
 var QODER_POLL_INTERVAL_MS = 1e3;
@@ -36090,7 +36474,7 @@ function createQoderPkce() {
   for (let i = 0; i < length; i++) {
     verifier += PKCE_ALPHABET[bytes[i] % PKCE_ALPHABET.length];
   }
-  const challenge = createHash3("sha256").update(verifier).digest().toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const challenge = createHash4("sha256").update(verifier).digest().toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   return { verifier, challenge };
 }
 function createQoderDeviceSession(machineId) {
@@ -37170,7 +37554,7 @@ function readThinking(entry) {
 function readPromotion(entry) {
   const promotion = asRecord(entry.promotion);
   if (promotion === void 0) return void 0;
-  const active = promotion.active === true;
+  const active2 = promotion.active === true;
   const discountFactor = readNumber(promotion, "discount_factor");
   const beforePromotionPriceFactor = readNumber(promotion, "before_promotion_price_factor");
   const windowStart = readString2(promotion, "window_start");
@@ -37178,7 +37562,7 @@ function readPromotion(entry) {
   const badge = asRecord(promotion.badge);
   const badgeZh = badge === void 0 ? void 0 : readString2(badge, "zh");
   return {
-    active,
+    active: active2,
     ...discountFactor !== void 0 ? { discountFactor } : {},
     ...beforePromotionPriceFactor !== void 0 ? { beforePromotionPriceFactor } : {},
     ...windowStart !== void 0 ? { windowStart } : {},
@@ -38163,7 +38547,10 @@ var QoderAdapter = class extends LlmAdapter2 {
       stream: (options) => this.stream(options)
     };
   }
-  async *stream(options) {
+  stream(options) {
+    return observeStream(this.options.accountPool?.health, this.product.id, options.model, options.signal, () => this.streamTurn(options));
+  }
+  async *streamTurn(options) {
     const imageRefs = /* @__PURE__ */ new Map();
     for (const message of options.messages) {
       if (Array.isArray(message.content)) collectImages2(message.content, imageRefs);
@@ -38271,6 +38658,7 @@ var QoderAdapter = class extends LlmAdapter2 {
     let queueRotationNoticeEmitted = false;
     let emittedAnyChunk = false;
     const retryQueuedRequest = async (queueInfo) => {
+      failAttempt({ code: "QUEUE", retryAfterMs: qoderQueueDelayMs(queueInfo) });
       const attempts = ++queueAttempts;
       this.assertQueueCanContinue(attempts, queueDeadline, options);
       accountQueueAttempts += 1;
@@ -38334,7 +38722,8 @@ var QoderAdapter = class extends LlmAdapter2 {
       await this.waitForQueue(queueInfo, attempts, queueDeadline, options);
     };
     for (; ; ) {
-      response = await this.sendEncrypted(await buildRequest(credential), options);
+      const request = await buildRequest(credential);
+      response = await dispatchAttempt(() => this.sendEncrypted(request, options), activeAccountId);
       if (!response.ok && (response.status === 401 || response.status === 403)) {
         const errorText = await response.text().catch(() => "");
         const queueInfo = parseQoderQueueError(errorText);
@@ -38446,6 +38835,7 @@ var QoderAdapter = class extends LlmAdapter2 {
    * @returns 新凭据；无可用账号时 `undefined`（调用方如实抛出原错误）。
    */
   async switchAccountOnQuota(options, tried, activeAccountId) {
+    noteKind("quota");
     const pool = this.options.accountPool;
     if (pool === void 0) return void 0;
     if (activeAccountId !== void 0 && activeAccountId.length > 0) {
@@ -38619,7 +39009,7 @@ import { LlmAdapter as LlmAdapter3, LlmError as LlmError8, ReasoningEffortId as 
 import { ToolCallId as ToolCallId3 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/trae.ts
-import { createHash as createHash4 } from "node:crypto";
+import { createHash as createHash5 } from "node:crypto";
 
 // vendor/channel-pack/src/trae-product.ts
 var TRAE_AGENT_HOST = "https://trae-api-cn.mchost.guru";
@@ -38805,7 +39195,7 @@ function traeChatDeviceId(credential) {
 function traeChatMachineId(credential) {
   const raw = typeof credential.machine_id === "string" ? credential.machine_id.trim().toLowerCase() : "";
   if (/^[0-9a-f]{64}$/.test(raw)) return raw;
-  return createHash4("sha256").update(`trae-chat-machine:${traeChatIdentitySeed(credential)}`, "utf8").digest("hex");
+  return createHash5("sha256").update(`trae-chat-machine:${traeChatIdentitySeed(credential)}`, "utf8").digest("hex");
 }
 function traeChatIdentitySeed(credential) {
   const uid = typeof credential.uid === "string" ? credential.uid.trim() : "";
@@ -38868,7 +39258,7 @@ function seededStream(seed, salt, nbytes) {
     counterBuf[1] = counter >> 16 & 255;
     counterBuf[2] = counter >> 8 & 255;
     counterBuf[3] = counter & 255;
-    const h = createHash4("sha256");
+    const h = createHash5("sha256");
     h.update(prefix, "utf8");
     h.update(counterBuf);
     for (const b of h.digest()) {
@@ -39257,7 +39647,7 @@ function generateDeviceId() {
 }
 function deriveRotatingMachineId(baseMachineId, generation) {
   if (!Number.isFinite(generation) || generation <= 0) return baseMachineId;
-  return createHash4("sha256").update(`${baseMachineId}#machine${Math.floor(generation)}`, "utf8").digest("hex");
+  return createHash5("sha256").update(`${baseMachineId}#machine${Math.floor(generation)}`, "utf8").digest("hex");
 }
 var TRAE_DEFAULT_MAX_COMPLETION_TOKENS = 32e3;
 function resolveTraeMaxCompletionTokens() {
@@ -39818,7 +40208,7 @@ function classifyTraeError(status, body) {
     if (body.includes(marker)) return "quota-exceeded";
   }
   if (body.includes("4011") || body.includes('"code":4011')) {
-    return "soft-rate";
+    return "identity";
   }
   if (status === 401) {
     for (const marker of SESSION_DEAD_MARKERS) {
@@ -39836,7 +40226,7 @@ function shouldRotateTraeAccount(kind) {
   return kind !== "none" && kind !== "hard-plan" && kind !== "body-too-large";
 }
 function recordsTraeRateLimit(kind) {
-  return kind === "soft-rate" || kind === "not-found" || kind === "quota-exceeded";
+  return kind === "identity" || kind === "soft-rate" || kind === "not-found" || kind === "quota-exceeded";
 }
 function isTraeTerminalError(kind) {
   return kind === "session-dead";
@@ -39880,19 +40270,15 @@ function resolveFirstTokenTimeoutMs3() {
 function resolveChunkTimeoutMs3() {
   return Number.parseInt(process.env.DSH_TRAE_SSE_CHUNK_TIMEOUT_MS ?? "", 10) || 12e4;
 }
-var TRAE_RATE_LIMIT_FALLBACK_MS = 36e5;
-var TRAE_SOFT_RATE_FALLBACK_MS = 6e4;
 var TRAE_MAX_ROTATE = 3;
 function traeRateLimitResetAtMs(kind, headers) {
   const now = Date.now();
-  if (kind !== "soft-rate") return now + TRAE_RATE_LIMIT_FALLBACK_MS;
-  const retryAfter = retryAfterMsFromResponse(headers, now);
-  if (retryAfter !== void 0 && Number.isSafeInteger(now + retryAfter)) return now + retryAfter;
-  return now + TRAE_SOFT_RATE_FALLBACK_MS;
+  if (kind !== "soft-rate" && kind !== "identity") return now + cooldownMs("trae", "quota");
+  return now + cooldownMs("trae", kind === "identity" ? "identity" : "rate_limit", retryAfterMsFromResponse(headers, now));
 }
 var TraeRotatableStreamError = class extends LlmError8 {
   constructor(message, kind) {
-    super(message, kind === "soft-rate" ? "RATE_LIMIT" : "QUOTA_EXCEEDED");
+    super(message, kind === "identity" ? "RATE_LIMIT" : "QUOTA_EXCEEDED");
     this.kind = kind;
   }
 };
@@ -40479,9 +40865,9 @@ var TraeAdapter = class extends LlmAdapter3 {
     }
     const bodyObj = transformToSOLOBody(openaiBody, void 0, this.channelFor(route.meta));
     if (billing) bodyObj.session_id = billing.sessionId;
-    const billingContextFor = (active) => {
-      if (!billing || !active.uid || !active.access_token) return void 0;
-      return { ...billing, base: this.product.agentHost, uid: active.uid, accessToken: active.access_token };
+    const billingContextFor = (active2) => {
+      if (!billing || !active2.uid || !active2.access_token) return void 0;
+      return { ...billing, base: this.product.agentHost, uid: active2.uid, accessToken: active2.access_token };
     };
     const body = serializeTraeRequestBody(bodyObj, options.purpose, this.options.logger);
     let response = await this.send(credential, body, options);
@@ -40499,6 +40885,7 @@ var TraeAdapter = class extends LlmAdapter3 {
       let errorText = await response.text().catch(() => "");
       let lastStatus = response.status;
       let lastKind = classifyTraeError(response.status, errorText);
+      noteKind(lastKind);
       if (this.options.accountPool && shouldRotateTraeAccount(lastKind)) {
         const tried = /* @__PURE__ */ new Set();
         if (currentAccountId) tried.add(currentAccountId);
@@ -40528,6 +40915,7 @@ var TraeAdapter = class extends LlmAdapter3 {
           errorText = await response.text().catch(() => "");
           lastStatus = response.status;
           lastKind = classifyTraeError(response.status, errorText);
+          noteKind(lastKind);
           if (!shouldRotateTraeAccount(lastKind)) break;
         }
         throw new LlmError8(
@@ -40553,6 +40941,7 @@ var TraeAdapter = class extends LlmAdapter3 {
         return;
       } catch (error) {
         if (error instanceof TraeRotatableStreamError) {
+          noteKind(error.kind);
           if (this.options.accountPool === void 0 || rotateBudget <= 0) {
             throw error;
           }
@@ -40580,6 +40969,7 @@ var TraeAdapter = class extends LlmAdapter3 {
           if (!response.ok) {
             const text = await response.text().catch(() => "");
             const kind = classifyTraeError(response.status, text);
+            noteKind(kind);
             if (!shouldRotateTraeAccount(kind)) {
               throw new LlmError8(`trae: ${errorDetail3(text)}`, httpErrorCode3(response.status), { status: response.status });
             }
@@ -40589,6 +40979,7 @@ var TraeAdapter = class extends LlmAdapter3 {
         }
         const empty = error instanceof LlmError8 && error.message.includes("upstream returned no events");
         if (!empty || attempt >= 1) throw error;
+        noteKind("server");
         if (options.signal?.aborted) throw error;
         response = await this.send(credential, body, options);
         if (!response.ok) {
@@ -40605,12 +40996,12 @@ var TraeAdapter = class extends LlmAdapter3 {
       traeSOLOHeaders(credential, this.product, true, this.machineIdGeneration())
     );
     try {
-      return await this.fetchImpl(`${this.product.agentHost}/api/agent/v3/llm_utils_chat`, {
+      return await dispatchAttempt(() => this.fetchImpl(`${this.product.agentHost}/api/agent/v3/llm_utils_chat`, {
         method: "POST",
         headers,
         body,
         signal: options.signal
-      }).then(checkQueuedResponse);
+      })).then(checkQueuedResponse);
     } catch (error) {
       if (options.signal?.aborted) throw error;
       if (isTransportError3(error)) {
@@ -40842,7 +41233,7 @@ var TraeAdapter = class extends LlmAdapter3 {
                     const message = traeStreamErrorMessage(ev.errorCode, ev.errorMessage, options.model);
                     const embeddedStatus = traeEmbeddedClientStatus(ev.errorMessage);
                     if (embeddedStatus === void 0 && isRotatableStreamError(ev.errorCode) && !gotAnyContent) {
-                      throw new TraeRotatableStreamError(message, ev.errorCode === 4008 ? "quota-exceeded" : "soft-rate");
+                      throw new TraeRotatableStreamError(message, ev.errorCode === 4008 ? "quota-exceeded" : "identity");
                     }
                     throw new LlmError8(
                       message,
@@ -41035,7 +41426,7 @@ function parseClineRateLimitHint(body) {
 }
 function clineRateLimitResetAt(response, body, model) {
   const headerMs = retryAfterMsFromResponse(response.headers);
-  if (headerMs !== void 0) return Date.now() + headerMs;
+  if (headerMs !== void 0) return Date.now() + cooldownMs("cline", "rate_limit", headerMs);
   const hint = parseClineRateLimitHint(body);
   if (hint.waitMs !== void 0) return Date.now() + hint.waitMs;
   return parseRateLimitError(body, model, response.status)?.resetTimeMs ?? Date.now() + RATE_LIMIT_FALLBACK_MS;
@@ -41965,6 +42356,7 @@ var ClineAdapter = class extends LlmAdapter4 {
           if (currentAccountId.length === 0) return;
           if (currentAccountId === markedAccountId) return;
           if (!recordsClineRateLimit(response.status, errorText)) return;
+          noteKind(parseClineRateLimitHint(errorText).dailyFree ? "quota" : "soft-rate");
           markedAccountId = currentAccountId;
           await this.options.accountPool?.updateModelRateLimit(
             currentAccountId,
@@ -42122,7 +42514,7 @@ var ClineAdapter = class extends LlmAdapter4 {
   /** 发起一次 chat 请求；网络失败映射为可重试的 TRANSPORT 错误。 */
   async send(credential, body, options) {
     try {
-      return await this.fetchImpl(`${this.product.apiBase}${CLINE_CHAT_PATH}`, {
+      return await dispatchAttempt(() => this.fetchImpl(`${this.product.apiBase}${CLINE_CHAT_PATH}`, {
         method: "POST",
         // ⚠️ 头里的 Authorization 必须是**带 workos: 前缀**的值
         //（见 src/cline.ts 的 clineBearerValue 注释）。
@@ -42133,7 +42525,7 @@ var ClineAdapter = class extends LlmAdapter4 {
         },
         body,
         signal: options.signal
-      }).then(checkQueuedResponse);
+      })).then(checkQueuedResponse);
     } catch (error) {
       if (options.signal?.aborted === true) throw error;
       if (isTransportError2(error)) {
@@ -42293,10 +42685,10 @@ import { credentialRef as credentialRef3 } from "@deepseek-ai/dsh-credentials";
 import { randomUUID as randomUUID5 } from "node:crypto";
 
 // vendor/channel-pack/src/loomy-sign.ts
-import { createHash as createHash5, createHmac, randomUUID as randomUUID4 } from "node:crypto";
+import { createHash as createHash6, createHmac, randomUUID as randomUUID4 } from "node:crypto";
 function loomyContentMd5(body) {
   if (body.length === 0) return "";
-  return createHash5("md5").update(body, "utf8").digest("base64");
+  return createHash6("md5").update(body, "utf8").digest("base64");
 }
 function escapeRfc3986(value) {
   return encodeURIComponent(value).replace(/!/g, "%21").replace(/'/g, "%27").replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/\*/g, "%2A");
@@ -44090,13 +44482,13 @@ var LoomyAdapter = class extends LlmAdapter5 {
     });
     const send = async (token) => {
       try {
-        return await this.fetchImpl(`${this.product.apiBase}/chat/completions`, {
+        return await dispatchAttempt(() => this.fetchImpl(`${this.product.apiBase}/chat/completions`, {
           method: "POST",
           // ⚠️ chat 端点只认 Bearer（业务端点才认 token），这里两个都发。
           headers: loomyChatHeaders(token),
           body: buildBody(),
           signal: options.signal
-        }).then(checkQueuedResponse);
+        }), accountId).then(checkQueuedResponse);
       } catch (error) {
         if (options.signal?.aborted) throw error;
         if (isTransportError2(error)) {
@@ -44160,6 +44552,7 @@ var LoomyAdapter = class extends LlmAdapter5 {
         return;
       } catch (error) {
         if (options.signal?.aborted || !(error instanceof LlmError11) || error.code !== "QUOTA_EXCEEDED") throw error;
+        noteKind("quota");
         if (accountId) {
           await this.options.accountPool?.updateModelRateLimit(accountId, options.model, nextUtc8DayStartMs());
         }
@@ -44395,19 +44788,11 @@ function throwIfAccountRestricted(payload, status) {
     throw new LlmError12(RACCOON_ACCOUNT_RESTRICTED_MESSAGE, "ACCOUNT_RESTRICTED", { status });
   }
 }
-var RATE_LIMIT_DEFAULT_COOLDOWN_MS = 6e4;
-var RATE_LIMIT_MAX_COOLDOWN_MS = 15 * 6e4;
 function rateLimitCooldownFromHeaders(headers) {
-  const parsed = retryAfterMsFromResponse(headers);
-  const requested = parsed !== void 0 && parsed > 0 ? parsed : RATE_LIMIT_DEFAULT_COOLDOWN_MS;
-  return Math.min(requested, RATE_LIMIT_MAX_COOLDOWN_MS);
+  return cooldownMs("raccoon", "rate_limit", retryAfterMsFromResponse(headers));
 }
 function rateLimitCooldownFromError(error) {
-  const requested = error.failure?.providerRetryAfterMs;
-  if (requested === void 0 || !Number.isFinite(requested) || requested <= 0) {
-    return RATE_LIMIT_DEFAULT_COOLDOWN_MS;
-  }
-  return Math.min(requested, RATE_LIMIT_MAX_COOLDOWN_MS);
+  return cooldownMs("raccoon", "rate_limit", error.failure?.providerRetryAfterMs);
 }
 function isQuotaError(data) {
   const error = typeof data.error === "object" && data.error !== null ? data.error : data;
@@ -44620,7 +45005,7 @@ var RaccoonAdapter = class extends LlmAdapter6 {
     });
     const send = async () => {
       try {
-        return await this.fetchImpl(
+        return await dispatchAttempt(() => this.fetchImpl(
           `${this.product.apiBase}${this.product.llmApiPrefix}/chat/completions`,
           {
             method: "POST",
@@ -44628,7 +45013,7 @@ var RaccoonAdapter = class extends LlmAdapter6 {
             body: buildBody(),
             signal: options.signal
           }
-        ).then(checkQueuedResponse);
+        ), accountId).then(checkQueuedResponse);
       } catch (error) {
         if (options.signal?.aborted) throw error;
         if (isTransportError2(error)) {
@@ -44690,6 +45075,7 @@ var RaccoonAdapter = class extends LlmAdapter6 {
         if (options.signal?.aborted || !(error instanceof LlmError12)) throw error;
         const quota = error.code === "QUOTA_EXCEEDED";
         if (!quota && error.code !== "RATE_LIMIT") throw error;
+        noteKind(quota ? "quota" : "soft-rate");
         if (accountId) {
           await this.options.accountPool?.updateModelRateLimit(
             accountId,
@@ -50058,11 +50444,11 @@ var ZcodeCaptchaBrowser = class {
           if (timer !== void 0) clearTimeout(timer);
           signal?.removeEventListener("abort", onAbort);
         };
-        const done = (settle) => {
+        const done = (settle2) => {
           if (settled) return;
           settled = true;
           cleanup();
-          settle();
+          settle2();
         };
         const onAbort = () => done(() => reject(new Error("zcode: \u8FDE\u63A5\u65B0\u9875\u9762\u5DF2\u53D6\u6D88")));
         timer = setTimeout(
@@ -50518,8 +50904,8 @@ function takeFreshParam(nowMs) {
   stats.used += 1;
   return current.param;
 }
-function setCaptchaDemand(active) {
-  demand = active;
+function setCaptchaDemand(active2) {
+  demand = active2;
 }
 function captchaDemand() {
   return demand;
@@ -50682,21 +51068,21 @@ var PORT_RANGE_MAX = 19599;
 function isPortFree2(port) {
   return new Promise((resolve2) => {
     const probe = createNetServer();
-    const settle = (value) => {
+    const settle2 = (value) => {
       resolve2(value);
     };
     probe.once("error", () => {
-      settle(false);
+      settle2(false);
     });
     probe.once("listening", () => {
       probe.close(() => {
-        settle(true);
+        settle2(true);
       });
     });
     try {
       probe.listen(port, "127.0.0.1");
     } catch {
-      settle(false);
+      settle2(false);
     }
   });
 }
@@ -50778,7 +51164,7 @@ var CarrierPageServer = class {
       const server = createHttpServer((request, response) => {
         this.handle(request, response);
       });
-      const settle = (ok) => {
+      const settle2 = (ok) => {
         resolve2(ok);
       };
       server.once("error", () => {
@@ -50786,16 +51172,16 @@ var CarrierPageServer = class {
           server.close();
         } catch {
         }
-        settle(false);
+        settle2(false);
       });
       server.once("listening", () => {
         this.server = server;
-        settle(true);
+        settle2(true);
       });
       try {
         server.listen(port, "127.0.0.1");
       } catch {
-        settle(false);
+        settle2(false);
       }
     });
   }
@@ -53159,9 +53545,9 @@ function isClaimUnusualActivity(outcome) {
   if (outcome.code !== void 0) return isZcodeUnusualActivityCode(outcome.code);
   return typeof outcome.message === "string" && mentionsZcodeUnusualActivity(outcome.message);
 }
-function emptyCheckinStatus(active, actionRequired = false) {
+function emptyCheckinStatus(active2, actionRequired = false) {
   return {
-    active,
+    active: active2,
     todayCheckedIn: false,
     streakDays: 0,
     dailyCredit: 0,
@@ -54342,12 +54728,12 @@ var ZcodeAdapter = class extends LlmAdapter7 {
     try {
       return await this.gate.run(
         model,
-        async () => await this.fetchImpl(url, {
+        async () => dispatchAttempt(() => this.fetchImpl(url, {
           method: "POST",
           headers,
           body: JSON.stringify(body),
           signal
-        }),
+        })),
         { signal }
       ).then(checkQueuedResponse);
     } catch (error) {
@@ -54395,6 +54781,7 @@ var ZcodeAdapter = class extends LlmAdapter7 {
    * 额度是「账号 + 模型」维度的，同一账号在别的模型上仍可能可用。
    */
   async switchAccountOnQuota(options, tried, activeAccountId) {
+    noteKind("quota");
     const pool = this.options.accountPool;
     if (pool === void 0) return void 0;
     if (activeAccountId !== void 0 && activeAccountId.length > 0) {
@@ -57387,8 +57774,8 @@ function isModelUnavailable(status, text) {
   return lower.includes("no capacity available") || lower.includes("resource_exhausted");
 }
 var GeminiModelHealth = class {
-  constructor(cooldownMs = GEMINI_MODEL_COOLDOWN_MS) {
-    this.cooldownMs = cooldownMs;
+  constructor(cooldownMs2 = GEMINI_MODEL_COOLDOWN_MS) {
+    this.cooldownMs = cooldownMs2;
   }
   until = /* @__PURE__ */ new Map();
   penalise(id, now = Date.now()) {
@@ -57424,7 +57811,6 @@ function buildModelChain(preferred, health = geminiModelHealth, extra = []) {
 
 // vendor/channel-pack/src/gemini-adapter.ts
 var GEMINI_MAX_ROTATE = 3;
-var GEMINI_RATE_LIMIT_COOLDOWN_MS = 6e4;
 var GEMINI_AUTH_COOLDOWN_MS = 3e5;
 function isGeminiSignatureError(text) {
   const lower = text.toLowerCase();
@@ -57704,13 +58090,13 @@ var GeminiAdapter = class extends LlmAdapter8 {
         }
         let response;
         try {
-          response = await (this.options.fetchImpl ?? fetch)(url, {
+          response = await dispatchAttempt(() => (this.options.fetchImpl ?? fetch)(url, {
             method: "POST",
             // ⚠️ 流式**刻意不带 `Accept`**（抓包一致，见 `geminiHeaders`）。
             headers: geminiHeaders(credential),
             body: wire,
             signal: options.signal
-          });
+          }), currentAccountId);
         } catch (error) {
           if (error instanceof LlmError17) throw error;
           throw new LlmError17(
@@ -57766,7 +58152,9 @@ var GeminiAdapter = class extends LlmAdapter8 {
         if (status === 400 && isGeminiContextOverflow(text)) {
           throw this.classifyFailure(status, text);
         }
+        if (quotaLike) noteKind(status === 429 ? "soft-rate" : "quota");
         if (isModelUnavailable(status, text)) {
+          noteKind("not-found");
           geminiModelHealth.penalise(activeModel);
           if (modelCursor < modelChain.length - 1) {
             modelCursor += 1;
@@ -57799,7 +58187,7 @@ var GeminiAdapter = class extends LlmAdapter8 {
         const rotatable = quotaLike || status === 401 || endpointFirst;
         if (rotatable && pool !== void 0) {
           if (currentAccountId !== "") {
-            const cooldown = status === 401 ? GEMINI_AUTH_COOLDOWN_MS : GEMINI_RATE_LIMIT_COOLDOWN_MS;
+            const cooldown = status === 401 ? GEMINI_AUTH_COOLDOWN_MS : cooldownMs("gemini", "rate_limit", retryAfterMsFromResponse(response.headers));
             await pool.updateModelRateLimit(currentAccountId, options.model, Date.now() + cooldown).catch(() => {
             });
           }
@@ -58393,12 +58781,12 @@ var MinimaxAdapter = class extends LlmAdapter9 {
       requiresAdaptiveThinking,
       ...images === void 0 ? {} : { images }
     });
-    const response = await fetch(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
+    const response = await dispatchAttempt(() => fetch(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
       method: "POST",
       headers: minimaxInferHeaders(credential),
       body: JSON.stringify(payload),
       signal: options.signal
-    }).then(checkQueuedResponse);
+    })).then(checkQueuedResponse);
     if (!response.ok) {
       const text = await response.text().catch(() => "");
       const code = response.status === 402 ? "QUOTA_EXCEEDED" : httpErrorCode2(response.status);
@@ -59047,8 +59435,8 @@ function badgePlanFor(provider, balance) {
   const selector = badgePlanSelectorFor(provider);
   if (selector === void 0) return null;
   if (selector.kind === "balance") {
-    const active = balance.packages.filter((pkg) => pkg.active === true);
-    const capacity = active.reduce((sum, pkg) => sum + pkg.total, 0);
+    const active2 = balance.packages.filter((pkg) => pkg.active === true);
+    const capacity = active2.reduce((sum, pkg) => sum + pkg.total, 0);
     return {
       name: BALANCE_PLAN_LABEL,
       remaining: balance.total,
@@ -62496,7 +62884,7 @@ function findCaseInsensitiveSuggestion(requested, catalog) {
 }
 
 // vendor/channel-pack/src/openai-gateway/responses.ts
-import { createHash as createHash6, randomUUID as randomUUID13 } from "node:crypto";
+import { createHash as createHash7, randomUUID as randomUUID13 } from "node:crypto";
 import { ReasoningEffortId as ReasoningEffortId12 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/stream.ts
@@ -62823,7 +63211,7 @@ function chatPartsFromResponses(content) {
 function flatNamespaceToolName(namespace, name2) {
   const flat = `${namespace}__${name2}`;
   if (flat.length <= 64) return flat;
-  const digest = createHash6("sha256").update(flat).digest("hex").slice(0, 8);
+  const digest = createHash7("sha256").update(flat).digest("hex").slice(0, 8);
   return `${flat.slice(0, 55)}_${digest}`;
 }
 function responsesNamespaceToolMap(body) {
@@ -63542,7 +63930,7 @@ function createOpenAiGateway(options) {
   const logger2 = options.logger ?? defaultLogger;
   let server;
   let boundPort = config.port;
-  const active = /* @__PURE__ */ new Set();
+  const active2 = /* @__PURE__ */ new Set();
   const describe2 = (error) => error instanceof Error ? error.message : String(error);
   const handleModels = async (response) => {
     const groups = await collectGatewayModels(options.llm, (provider, error) => {
@@ -63613,7 +64001,7 @@ function createOpenAiGateway(options) {
   };
   const withRequest = async (request, response, run) => {
     const controller = new AbortController();
-    active.add(controller);
+    active2.add(controller);
     const abort = () => controller.abort();
     const onClose = () => {
       if (!response.writableEnded) controller.abort();
@@ -63630,7 +64018,7 @@ function createOpenAiGateway(options) {
     } finally {
       request.removeListener("aborted", abort);
       response.removeListener("close", onClose);
-      active.delete(controller);
+      active2.delete(controller);
     }
   };
   const writeSseHead = (response) => {
@@ -63784,7 +64172,7 @@ function createOpenAiGateway(options) {
       logger2.info(`[openai-gateway] \u5DF2\u76D1\u542C http://${config.host}:${boundPort}/v1`);
     },
     async close() {
-      for (const controller of active) controller.abort();
+      for (const controller of active2) controller.abort();
       if (server === void 0) return;
       const current = server;
       server = void 0;
@@ -63874,7 +64262,7 @@ function isReasoningLoopFailure(error) {
   return error.code === REASONING_LOOP_CODE;
 }
 function createLoopResumeController(options) {
-  const { policy, log } = options;
+  const { policy: policy2, log } = options;
   const deliver = options.deliver ?? ((agent, message) => {
     agent.followup(message);
   });
@@ -63901,9 +64289,9 @@ function createLoopResumeController(options) {
       const state = states.get(agent.id);
       if (state === void 0 || !state.pending) return false;
       state.pending = false;
-      if (state.attempts > policy.maxResumes) {
+      if (state.attempts > policy2.maxResumes) {
         log.warn(
-          `[channel-pack] ${agent.id} \u8FDE\u7EED\u7B2C ${state.attempts} \u6B21\u601D\u8003\u9677\u5165\u91CD\u590D\uFF0C\u5DF2\u8FBE\u5230\u81EA\u52A8\u7EED\u8DD1\u4E0A\u9650\uFF08${policy.maxResumes} \u6B21\uFF09\uFF0C\u4E0D\u518D\u81EA\u52A8\u7EED\u8DD1 \u2014\u2014 \u5EFA\u8BAE\u964D\u4F4E\u601D\u8003\u6863\u4F4D\u6216\u66F4\u6362\u6A21\u578B\u3002`
+          `[channel-pack] ${agent.id} \u8FDE\u7EED\u7B2C ${state.attempts} \u6B21\u601D\u8003\u9677\u5165\u91CD\u590D\uFF0C\u5DF2\u8FBE\u5230\u81EA\u52A8\u7EED\u8DD1\u4E0A\u9650\uFF08${policy2.maxResumes} \u6B21\uFF09\uFF0C\u4E0D\u518D\u81EA\u52A8\u7EED\u8DD1 \u2014\u2014 \u5EFA\u8BAE\u964D\u4F4E\u601D\u8003\u6863\u4F4D\u6216\u66F4\u6362\u6A21\u578B\u3002`
         );
         return false;
       }
@@ -63926,7 +64314,7 @@ function createLoopResumeController(options) {
         return false;
       }
       log.info(
-        `[channel-pack] ${agent.id} \u601D\u8003\u9677\u5165\u91CD\u590D\u88AB\u4E2D\u6B62\uFF0C\u5DF2\u81EA\u52A8\u7EED\u8DD1\uFF08\u7B2C ${state.attempts}/${policy.maxResumes} \u6B21\uFF09\u3002`
+        `[channel-pack] ${agent.id} \u601D\u8003\u9677\u5165\u91CD\u590D\u88AB\u4E2D\u6B62\uFF0C\u5DF2\u81EA\u52A8\u7EED\u8DD1\uFF08\u7B2C ${state.attempts}/${policy2.maxResumes} \u6B21\uFF09\u3002`
       );
       return true;
     },
@@ -63950,20 +64338,20 @@ function createLoopResumeController(options) {
   };
 }
 function installLoopResume(ctx) {
-  const policy = resolveLoopResumePolicy();
-  if (!policy.enabled || policy.maxResumes === 0) {
+  const policy2 = resolveLoopResumePolicy();
+  if (!policy2.enabled || policy2.maxResumes === 0) {
     ctx.logger.info(
       `[channel-pack] \u601D\u8003\u5FAA\u73AF\u540E\u7684\u81EA\u52A8\u7EED\u8DD1\u672A\u542F\u7528\uFF08${LOOP_RESUME_FLAG_ENV} / ${LOOP_RESUME_MAX_ENV}\uFF09\u3002`
     );
     return;
   }
   ctx.inject(["agents"], (scope) => {
-    let active = true;
+    let active2 = true;
     const scheduled = /* @__PURE__ */ new Map();
     const live = /* @__PURE__ */ new Map();
     const disposed = /* @__PURE__ */ new WeakSet();
     const controller = createLoopResumeController({
-      policy,
+      policy: policy2,
       log: ctx.logger,
       // ⚠️ 用 `withoutInitiator()` 排队：这几行跑在别的 agent 的事件派发里
       // （`agent/status` / `agent/error`），排队动作不该继承「当时恰好是谁在
@@ -63979,13 +64367,13 @@ function installLoopResume(ctx) {
       if (live.get(agent.id) === agent) controller.cancelPending(agent);
     };
     scope.effect(() => () => {
-      active = false;
+      active2 = false;
       scheduled.clear();
       for (const agent of live.values()) controller.forget(agent);
       live.clear();
     });
     scope.on("agent/error", ({ agent, error }) => {
-      if (!active || disposed.has(agent)) return;
+      if (!active2 || disposed.has(agent)) return;
       const previous = live.get(agent.id);
       if (previous !== void 0 && previous !== agent) {
         cancelPending(previous);
@@ -63996,7 +64384,7 @@ function installLoopResume(ctx) {
       controller.observeFailure(agent, error);
     });
     scope.on("agent/status", ({ agent, status }) => {
-      if (!active || disposed.has(agent)) return;
+      if (!active2 || disposed.has(agent)) return;
       if (status !== "idle") {
         cancelPending(agent);
         return;
@@ -64005,14 +64393,14 @@ function installLoopResume(ctx) {
       const token = Symbol();
       scheduled.set(agent, token);
       queueMicrotask(() => {
-        if (!active || ctx.fiber?.uid === null || scope.fiber?.uid === null || disposed.has(agent) || scheduled.get(agent) !== token) return;
+        if (!active2 || ctx.fiber?.uid === null || scope.fiber?.uid === null || disposed.has(agent) || scheduled.get(agent) !== token) return;
         scheduled.delete(agent);
         if (live.get(agent.id) !== agent) return;
         controller.observeIdle(agent);
       });
     });
     scope.on("agent/inbox/inserted", ({ agent, message }) => {
-      if (!active || disposed.has(agent) || live.get(agent.id) !== agent) return;
+      if (!active2 || disposed.has(agent) || live.get(agent.id) !== agent) return;
       scheduled.delete(agent);
       controller.observeInput(agent, message);
     });
@@ -64277,7 +64665,7 @@ import { Service as Service8 } from "@deepseek-ai/cordis";
 import { credentialRef as credentialRef12 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/minimax-oauth.ts
-import { createHash as createHash7, randomBytes as randomBytes10 } from "node:crypto";
+import { createHash as createHash8, randomBytes as randomBytes10 } from "node:crypto";
 var MinimaxLoginCancelledError = class extends Error {
   constructor(message = "\u7528\u6237\u53D6\u6D88\u4E86 MiniMax \u6388\u6743") {
     super(message);
@@ -64377,7 +64765,7 @@ function parseMinimaxTokenGrant(payload, previousRefreshToken, product = MINIMAX
 }
 function createMinimaxPkce() {
   const codeVerifier = randomBytes10(32).toString("base64url");
-  const codeChallenge = createHash7("sha256").update(codeVerifier, "ascii").digest("base64url");
+  const codeChallenge = createHash8("sha256").update(codeVerifier, "ascii").digest("base64url");
   return { codeVerifier, codeChallenge };
 }
 async function startMinimaxDeviceAuthorization(fetcher = fetch, product = MINIMAX) {
@@ -65719,7 +66107,7 @@ var GeminiAuth = class extends Service9 {
 };
 
 // vendor/channel-pack/src/gemini-sigstore.ts
-import { createHash as createHash8 } from "node:crypto";
+import { createHash as createHash9 } from "node:crypto";
 import { existsSync as existsSync9, mkdirSync as mkdirSync9, readFileSync as readFileSync11, renameSync as renameSync9, writeFileSync as writeFileSync10 } from "node:fs";
 import { dirname as dirname4, join as join12 } from "node:path";
 var GEMINI_SIG_FILE = "gemini-sigs.json";
@@ -65727,7 +66115,7 @@ var GEMINI_SIG_MAX_ENTRIES = 2e3;
 var SIG_KEY_BODY_LIMIT = 512;
 function geminiSigKey(role, text) {
   const body = text.length > SIG_KEY_BODY_LIMIT ? text.slice(0, SIG_KEY_BODY_LIMIT) : text;
-  return createHash8("sha256").update(`${role}\0${body}`, "utf8").digest("hex").slice(0, 16);
+  return createHash9("sha256").update(`${role}\0${body}`, "utf8").digest("hex").slice(0, 16);
 }
 function geminiToolSigKey(name2, argsJson) {
   return geminiSigKey(`tool:${name2}`, argsJson);
@@ -65966,22 +66354,22 @@ function retargetGateToolChoice(payload, toolNameMap) {
   if (toolNameMap === void 0 || toolNameMap.size === 0) return;
   const choice = payload.tool_choice;
   if (choice === null || typeof choice !== "object" || Array.isArray(choice)) return;
-  const aliases = new Map([...toolNameMap].map(([alias, original]) => [original, alias]));
+  const aliases2 = new Map([...toolNameMap].map(([alias, original]) => [original, alias]));
   const row = choice;
   if (typeof row.name === "string") {
-    const alias = aliases.get(row.name.trim());
+    const alias = aliases2.get(row.name.trim());
     if (alias !== void 0) payload.tool_choice = { ...row, name: alias };
     return;
   }
   const fn = row.function;
   if (fn !== null && typeof fn === "object" && typeof fn.name === "string") {
-    const alias = aliases.get(fn.name.trim());
+    const alias = aliases2.get(fn.name.trim());
     if (alias !== void 0) payload.tool_choice = { ...row, function: { ...fn, name: alias } };
   }
 }
 function aliasHistoryToolCalls(payload, toolNameMap) {
   if (toolNameMap === void 0 || toolNameMap.size === 0) return;
-  const aliases = new Map([...toolNameMap].map(([alias, original]) => [original, alias]));
+  const aliases2 = new Map([...toolNameMap].map(([alias, original]) => [original, alias]));
   if (!Array.isArray(payload.messages)) return;
   payload.messages = payload.messages.map((message) => {
     if (message === null || typeof message !== "object" || Array.isArray(message)) return message;
@@ -65993,8 +66381,8 @@ function aliasHistoryToolCalls(payload, toolNameMap) {
         if (call === null || typeof call !== "object" || Array.isArray(call)) return call;
         const entry = call;
         const name2 = entry.function?.name;
-        if (typeof name2 !== "string" || !aliases.has(name2)) return call;
-        return { ...entry, function: { ...entry.function, name: aliases.get(name2) } };
+        if (typeof name2 !== "string" || !aliases2.has(name2)) return call;
+        return { ...entry, function: { ...entry.function, name: aliases2.get(name2) } };
       })
     };
   });
@@ -66549,7 +66937,7 @@ var OpencodeAdapter = class extends LlmAdapter10 {
       // **不动全局**（两个插件抢全局槽位会互相短路整个路由层）。
       ...slot2.proxy === void 0 ? {} : { dispatcher: buildProxyDispatcher(slot2.proxy) }
     };
-    const response = await fetch(`${OPENCODE.baseUrl}${OPENCODE.chatPath}`, init).then(checkQueuedResponse);
+    const response = await dispatchAttempt(() => fetch(`${OPENCODE.baseUrl}${OPENCODE.chatPath}`, init), slot2.id).then(checkQueuedResponse);
     if (!response.ok) {
       const text = await response.text().catch(() => "");
       const retryAfterMs = retryAfterMsFromResponse(response.headers);
@@ -66695,7 +67083,7 @@ function apply(ctx, config = {}) {
     "llm-zcode",
     "llm-gemini"
   );
-  const pool = new AccountPool(ctx);
+  const pool = new AccountPool(ctx, config.onHealth);
   const accountForRefresh = async (provider, accountId) => {
     if (accountId === void 0) return pool.getAvailableAccount(provider, "");
     const entry = pool.listAccountsByProvider(provider).find((account) => account.id === accountId);
@@ -67433,6 +67821,7 @@ function apply(ctx, config = {}) {
   if (config.disableOpencode !== true) {
     const opencodeUA = lazyOpencodeUserAgent();
     opencodeAdapter = registerOpencodeLlm(ctx, {
+      health: pool.health,
       identitySlots: async (model) => listIdentitySlots(
         await Promise.all(pool.listAccountsByProvider(OPENCODE.id).filter(
           (entry) => model === void 0 || !((entry.modelRateLimits?.[model] ?? 0) > Date.now())
