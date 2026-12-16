@@ -200,7 +200,7 @@ const analytics = {
       fs.renameSync(temp, file)
       this.dirty = false
     } catch (error) {
-      console.log(JSON.stringify({ lane: 'eac-node', fault: 'stats flush failed: ' + String(error?.message ?? error).slice(0, 100) }))
+      console.log(JSON.stringify({ lane: 'eac-node', fault: 'stats flush failed' }))
     }
   },
   /** Test seam: the analytics module is a process-wide singleton. */
@@ -698,7 +698,9 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
         upstream.on('error', () => {
           stopKeepalive()
           releaseConc()
-          try { res.destroy() } catch { /* client already gone */ }
+          if (capability && isChat && (earlySent || response.headers.get('content-type')?.includes('text/event-stream'))) {
+            emitInStreamError({ error: { code: 'EAC_UPSTREAM_FAILED', message: 'EAC stream interrupted' } })
+          } else res.destroy()
         })
       } catch (error) {
         // The gates may already be holding this request's slots; a thrown
@@ -714,7 +716,7 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
           if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
           res.end(JSON.stringify({ error: { message: 'gateway request failed' } }))
         }
-        console.log(JSON.stringify({ lane: 'eac-node', fault: String(error?.message ?? error).slice(0, 160) }))
+        console.log(JSON.stringify({ lane: 'eac-node', fault: 'gateway request failed' }))
       }
     })
     req.on('error', () => res.destroy())
@@ -744,7 +746,7 @@ if (directRun || pm2Run) {
   const host = env.HOST || '127.0.0.1'
   const port = Number.parseInt(env.PORT ?? '17788', 10) || 17788
   createGatewayServer(env).listen(port, host, () => {
-    console.log(`eac gateway listening on ${host}:${port} → ${String(env.UPSTREAM_URL ?? '(UPSTREAM_URL not set)')}`)
+    console.log(`eac gateway listening on ${host}:${port}`)
   })
   const file = statsFile(env)
   const timer = setInterval(() => analytics.flush(file), 30_000)

@@ -213,3 +213,14 @@ npx wrangler deploy        # 如需限速，先取消 wrangler.toml 里 bindings
 离线套件直接驱动本仓库的 `worker.js`（同一份代码，无逻辑漂移）：`node scripts/test-all.mjs --only vault`，覆盖验签通过/时间戳过期/坏签名/未知路径/白名单外模型/超限 body/流式转发全链路。
 
 授权闸门另有一整套离线验收：`node scripts/test-all.mjs --only eac-auth`（或 `node scripts/eac-auth-test.mjs`）——GitHub 全部打桩、中继是本机回环服务器，覆盖 start 跳转形状、state 篡改/过期、star 通过 / 未 star 重检、令牌幂等领取且重启后仍可领取、新协议保存后匹配确认、未知链接按过期答复、users.json 不落明文、无令牌 / 未知令牌 / 已吊销令牌被拒、listing 不拦、取消 star 吊销、GitHub 不可达不误伤、退出登录、兼容期放行与按账号限流。
+
+### EAC 托管目录（默认关闭）
+
+仅 Node 网关可启用。使用现有的 UPSTREAM_URL 和 UPSTREAM_API_KEY，不配置第二份密钥。
+EAC_UPSTREAM_ROUTES 仅放服务器本地，示例为离线占位：
+```json
+{"chat":true,"models":{"demo":{"model":"fixture/demo","kind":"chat"}}}
+```
+逐项确认中继支持后再开启。未配置的操作保持 503。撤销开关后刷新目录，旧的托管 ID 仍不可用。
+生产环境必须在中继确认海外链路启用了证书与主机名校验，关闭计费请求重试。内部容器网络的 HTTP 只允许指定的本机服务。
+部署时将变更合入线上入口，保留调度、库存和 OAuth 限速模块。不要用仓库文件整份覆盖部署目录。

@@ -45,7 +45,7 @@ const JSON_ERROR = (status, message) =>
 
 const PASS_HEADERS = ['content-type', 'retry-after']
 
-/** The relay must be https — except a loopback relay, which is how the suite
+/** The relay must be https — except the fixed internal service or a loopback relay, which is how the suite
  * (and a self-hosted dev rig) drives this same handler without TLS — and its
  * base must carry the /v1 the route suffixes hang off. A base without /v1
  * would forward /models to the relay's front page and answer HTML for the
@@ -54,7 +54,8 @@ function relayUrl(raw) {
   const cleaned = String(raw ?? '').replace(/\/+$/, '')
   if (!/\/v1$/.test(cleaned)) return null
   const url = new URL(cleaned)
-  if (url.protocol === 'https:') return url
+  if (url.username || url.password || url.search || url.hash) return null
+  if (url.protocol === 'https:' || url.origin === 'http://new-api:3000') return url
   if (url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(url.hostname)) return url
   return null
 }
@@ -95,7 +96,7 @@ const ROUTES = {
 }
 
 // These paths describe our wire protocol only. The deployment owns the
-// allowlist, the external model identifiers and the exact endpoint URLs.
+// allowlist, the external model identifiers and the enabled operations.
 const modelRoutes = {
   'GET /v1/eac/models': 'models',
   'POST /v1/eac/chat/completions': 'chat',
@@ -107,31 +108,61 @@ const modelRoutes = {
   'POST /v1/eac/structured/predictions': 'structured',
 }
 
-function modelTarget(value) {
-  if (typeof value !== 'string' || !URL.canParse(value)) return null
-  const url = new URL(value)
-  if (url.username || url.password || url.hash) return null
-  if (url.protocol === 'https:') return url
-  return url.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(url.hostname) ? url : null
+// Only the deployment's existing relay receives the key. Capability
+// switches never supply URLs. The internal HTTP hop is limited to Docker DNS.
+const relayPaths = Object.freeze({
+  chat: '/chat/completions', embeddings: '/embeddings', speech: '/audio/speech',
+  voices: '/audio/voices', transcription: '/audio/transcriptions', structured: '/structured/predictions',
+})
+
+// Project complete OpenAI SSE frames only. Never echo upstream diagnostics,
+// model IDs or non-protocol lines. A truncated response is not a successful EOF.
+function publicChat(body, alias) {
+  let pending = '', done = false
+  return body.pipeThrough(new TextDecoderStream()).pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      const lines = (pending + chunk).split('\n')
+      pending = lines.pop()
+      if (pending.length > 2 ** 22) throw new Error('invalid EAC stream')
+      for (const line of lines) {
+        if (done || !line.startsWith('data:')) continue
+        const data = line.slice(5).trim()
+        if (!data) continue
+        if (data === '[DONE]') {
+          done = true
+          controller.enqueue('data: [DONE]\n\n')
+          continue
+        }
+        const frame = JSON.parse(data)
+        if (frame.error || !Array.isArray(frame.choices)) throw new Error('invalid EAC frame')
+        const { id, object, created, choices, usage } = frame
+        controller.enqueue('data: ' + JSON.stringify({ id, object, created, choices, usage, model: alias }) + '\n\n')
+      }
+    },
+    flush() { if (!done) throw new Error('incomplete EAC stream') },
+  })).pipeThrough(new TextEncoderStream())
 }
 
 async function forwardModel(action, request, bytes, env, ctx) {
-  const unavailable = () => JSON_ERROR(503, 'EAC service not configured')
+  const unavailable = () => JSON_ERROR(503, 'EAC 模型服务升级中，暂时不可用')
   if (ctx?.verifiedEac !== true) return JSON_ERROR(403, 'EAC authorization required')
   let routes
   try { routes = JSON.parse(env.EAC_UPSTREAM_ROUTES) } catch { return unavailable() }
   if (!routes?.models || Array.isArray(routes.models) || typeof routes.models !== 'object'
-    || !String(env.EAC_UPSTREAM_KEY ?? '').trim()) return unavailable()
+    || !String(env.UPSTREAM_API_KEY ?? '').trim()) return unavailable()
   const allowed = Object.entries(routes.models).filter(([id, row]) =>
     /^[a-z0-9][a-z0-9._:/-]{0,199}$/i.test(id) && typeof row?.model === 'string' && row.model
-    && ['embedding', 'vision', 'safety', 'chat'].includes(row.kind))
+    && ['embedding', 'vision', 'safety', 'chat'].includes(row.kind)
+    && routes[row.kind === 'embedding' ? 'embeddings' : 'chat'] === true)
   if (action === 'models') {
     return Response.json({ data: allowed.map(([id, row]) => ({ id, kind: row.kind })) },
       { headers: { 'cache-control': 'no-store' } })
   }
-  let destination = routes[action]
-  const headers = new Headers({ accept: 'application/json', authorization: 'Bearer ' + env.EAC_UPSTREAM_KEY })
-  let payload
+  const base = relayUrl(env.UPSTREAM_URL)
+  if (!base || routes[action] !== true) return unavailable()
+  const target = base.href.replace(/\/+$/, '') + relayPaths[action]
+  const headers = new Headers({ accept: 'application/json', authorization: 'Bearer ' + env.UPSTREAM_API_KEY })
+  let payload, alias
   let stream = false
   if (request.method === 'POST') {
     const type = request.headers.get('content-type') ?? ''
@@ -146,21 +177,20 @@ async function forwardModel(action, request, bytes, env, ctx) {
       try { input = JSON.parse(new TextDecoder().decode(bytes)) } catch { return JSON_ERROR(400, 'invalid JSON') }
       if (typeof input?.model !== 'string') return JSON_ERROR(400, 'model required')
       if (action === 'structured') {
-        if (!Object.hasOwn(routes.structured ?? {}, input.model)) return JSON_ERROR(403, 'model unavailable')
-        destination = routes.structured[input.model]
+        if (!Array.isArray(routes.tables) || !routes.tables.includes(input.model)) return JSON_ERROR(403, 'model unavailable')
       } else {
         const model = allowed.find(([id]) => id === input.model)?.[1]
         if (!model || (model.kind === 'embedding') !== (action === 'embeddings')) return JSON_ERROR(403, 'model unavailable')
+        alias = input.model
         input.model = model.model
       }
       headers.set('content-type', 'application/json')
       stream = action === 'chat' && input.stream === true
+      if (action === 'chat' && !stream) return JSON_ERROR(400, 'stream required')
       if (stream) headers.set('accept', 'text/event-stream')
       payload = JSON.stringify(input)
     }
   }
-  const target = modelTarget(destination)
-  if (!target) return unavailable()
   if (stream) ctx.onUpstreamPending?.()
   // Never forward client credentials or follow a provider redirect with the
   // server's credential. Keep URL, provider diagnostics and transport errors private.
@@ -176,6 +206,14 @@ async function forwardModel(action, request, bytes, env, ctx) {
     }
     const result = new Headers({ 'cache-control': 'no-store' })
     const type = response.headers.get('content-type')
+    if (stream) {
+      if (!response.body || !/^text\/event-stream(?:;|$)/i.test(type ?? '')) {
+        await response.body?.cancel()
+        return JSON_ERROR(502, 'EAC stream unavailable')
+      }
+      result.set('content-type', 'text/event-stream')
+      return new Response(publicChat(response.body, alias), { headers: result })
+    }
     if (type) result.set('content-type', type)
     return new Response(response.body, { status: response.status, headers: result })
   } catch {
@@ -280,6 +318,9 @@ export default {
         signal: request.signal,
       })
       const headers = new Headers({ 'cache-control': 'no-store' })
+      if (ctx?.verifiedEac && env.EAC_UPSTREAM_ROUTES && routePath === '/v1/models' && relayed.ok) {
+        headers.set('x-ofm-model-directory', '1')
+      }
       for (const name of PASS_HEADERS) {
         const value = relayed.headers.get(name)
         if (value !== null) headers.set(name, value)
