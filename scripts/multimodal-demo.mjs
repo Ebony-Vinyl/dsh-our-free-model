@@ -9,13 +9,13 @@ import { pathToFileURL } from 'node:url'
 import { deflateSync, crc32 } from 'node:zlib'
 import { loadChromium, loadPlaywright } from './lib/playwright.mjs'
 
-export const TTS = 'nvidia/magpie-tts-multilingual'
-export const ASR = 'nvidia/parakeet-ctc-1.1b-asr'
-export const VISION = 'nvidia_nim/minimaxai/minimax-m3.1-flash'
+export const TTS = 'eac/magpie-tts-multilingual'
+export const ASR = 'eac/parakeet-ctc-1.1b-asr'
+export const VISION = 'eac_models/minimaxai/minimax-m3.1-flash'
 export const LOCAL = 'ollama/demo-vision:4b'
 export const SIWEI = 'Magpie-Multilingual.ZH-CN.Siwei'
 export const ARIA = 'Magpie-Multilingual.EN-US.Aria'
-export const FAKE_NVIDIA_KEY = 'ofm-c10-synthetic-provider-key'
+export const FAKE_EAC_KEY = 'ofm-c10-synthetic-provider-key'
 export const DEMO_REPLY = 'The image is red.'
 
 export function toneWav(rate) {
@@ -94,7 +94,7 @@ export async function startFixture() {
     }
     if (route === '/unavailable') { res.writeHead(404); res.end(); return }
     if (route === '/cloud/models' || route === '/list_voices') {
-      if (route === '/cloud/models') return json({ data: [{ id: VISION.slice('nvidia_nim/'.length) }] })
+      if (route === '/cloud/models') return json({ data: [{ id: VISION.slice('eac_models/'.length) }] })
       return json({ 'en-US': { voices: [ARIA] }, 'zh-CN': { voices: [SIWEI] } })
     }
     if (req.method === 'HEAD' && route === '/transcribe') { res.end(); return }
@@ -105,9 +105,9 @@ export async function startFixture() {
     if (route === '/speech' || route === '/transcribe') {
       const form = await new Response(bytes, { headers: { 'content-type': req.headers['content-type'] } }).formData()
       state.calls.push({ route, authorization, cookie: req.headers.cookie, form })
-      if (authorization !== 'Bearer ' + FAKE_NVIDIA_KEY || state.authStatus) {
+      if (authorization !== 'Bearer ' + FAKE_EAC_KEY || state.authStatus) {
         res.writeHead(state.authStatus || 401, state.authStatus === 429 ? { 'retry-after': '7' } : {})
-        res.end('synthetic-private-upstream-body: ' + FAKE_NVIDIA_KEY)
+        res.end('synthetic-private-upstream-body: ' + FAKE_EAC_KEY)
         return
       }
       if (route === '/transcribe') return json({ text: 'Hello, OFM.', usage: { type: 'duration', seconds: 1 } })
@@ -127,9 +127,9 @@ export async function startFixture() {
       const body = JSON.parse(bytes)
       const vision = body.messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === 'image_url'))
       state.calls.push({ route, authorization, body })
-      if (route === '/cloud/chat/completions' && (authorization !== 'Bearer ' + FAKE_NVIDIA_KEY || state.authStatus)) {
+      if (route === '/cloud/chat/completions' && (authorization !== 'Bearer ' + FAKE_EAC_KEY || state.authStatus)) {
         res.writeHead(state.authStatus || 401)
-        res.end('synthetic-private-upstream-body: ' + FAKE_NVIDIA_KEY)
+        res.end('synthetic-private-upstream-body: ' + FAKE_EAC_KEY)
         return
       }
       if (route === '/v1/chat/completions') {
@@ -191,14 +191,14 @@ export function guardFixtureNetwork(fixture) {
   }
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input)
-    if (url.origin === 'https://integrate.api.nvidia.com' && ['/v1/chat/completions', '/v1/models'].includes(url.pathname)) {
+    if (url.protocol === 'https:' && ['/v1/chat/completions', '/v1/models'].includes(url.pathname)) {
       return originalFetch(fixture.url + '/cloud' + url.pathname.slice(3), { ...init, redirect: 'error' })
     }
-    if (url.origin === 'https://877104f7-e885-42b9-8de8-f6e4c6303969.invocation.api.nvcf.nvidia.com') {
+    if (url.protocol === 'https:' && ['/v1/audio/synthesize', '/v1/audio/list_voices'].includes(url.pathname)) {
       const route = { '/v1/audio/synthesize': '/speech', '/v1/audio/list_voices': '/list_voices' }[url.pathname]
       if (route) return originalFetch(fixture.url + route, { ...init, redirect: 'error' })
     }
-    if (url.href === 'https://1598d209-5e27-4d3c-8079-4751568b1081.invocation.api.nvcf.nvidia.com/v1/audio/transcriptions') {
+    if (url.protocol === 'https:' && url.pathname === '/v1/audio/transcriptions') {
       return originalFetch(fixture.url + '/transcribe', { ...init, redirect: 'error' })
     }
     if (url.protocol !== 'http:' || !loopback.has(url.hostname) || !ports.has(Number(url.port))) throw blocked('fetch', url.hostname)
@@ -225,8 +225,8 @@ export async function startDemo({ host = '127.0.0.1', lanEnabled = false } = {})
   }
   const previous = Object.fromEntries(Object.keys(environment).map(key => [key, process.env[key]]))
   Object.assign(process.env, environment)
-  const nvidia = { enabled: true, apiKey: FAKE_NVIDIA_KEY }
-  const settings = { enabled: true, aggregate: { enabled: true, providers: { nvidia_nim: nvidia } } }
+  const eacModels = { enabled: true, apiKey: FAKE_EAC_KEY }
+  const settings = { enabled: true, aggregate: { enabled: true, providers: { eac_models: eacModels } } }
   let service
   let auxiliaryPort
   let relay
@@ -246,11 +246,12 @@ export async function startDemo({ host = '127.0.0.1', lanEnabled = false } = {})
     await fs.writeFile(path.join(dataDir, 'settings.json'), JSON.stringify(settings), { mode: 0o600 })
     const { startStandalone } = await import('../packages/standalone/service.mjs')
     const { startLanRelay } = await import('../src/forward.js')
+    const catalogStatus = () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
     service = await startStandalone({
       dataDir, host, port: 0, refresh: false, lanEnabled, logger: { warn() {} },
-      nvidiaAccess: async () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() }),
+      eacAccess: catalogStatus,
       c10: {
-        mode: 'demo', nvidiaTargets: fixture.targets, nvidiaFetch: globalThis.fetch,
+        mode: 'demo', catalogStatus, eacTargets: fixture.targets, eacFetch: globalThis.fetch,
         defaultLocalBaseUrls: {
           ollama: fixture.url + '/v1', lmstudio: fixture.url + '/unavailable/v1', llamacpp: fixture.url + '/unavailable/v1',
         },
@@ -303,50 +304,15 @@ export async function checkDemoPage(demo) {
     const sponsor = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: '收起公告到广告菜单' }) })
     await visible(sponsor)
     await click(sponsor, '收起公告到广告菜单')
-    await nav('本地模型中心')
-    await visible(page.getByText('demo-vision:4b', { exact: true }))
-    const configured = await page.request.post(demo.service.url + '/api/management/local-models/config', {
-      data: { providerId: 'ollama', enabled: true },
-    })
-    assert.equal(configured.status(), 200)
-    await click(page, '刷新')
-    await click(page, '设为默认')
-    await visible(page.getByText('已保存 OFM 默认模型。'))
-    await click(page, '卸载')
-    await click(page.getByRole('dialog'), '卸载')
-    await visible(page.getByText('已确认卸载。'))
-    await nav('多模态工作室')
-    await visible(page.getByText('离线演示', { exact: true }))
-    const voice = page.getByRole('tabpanel', { name: '语音' })
-    await voice.locator('input[type=file]').setInputFiles({ name: 'fixture.wav', mimeType: 'audio/wav', buffer: toneWav(16_000) })
-    await click(voice, '转写音频')
-    await visible(voice.getByText('Hello, OFM.', { exact: true }))
-    await click(voice, '发送转写文本')
-    await visible(voice.getByText('Demo chat reply.', { exact: true }))
-    await click(voice, '朗读回复')
-    const player = voice.getByLabel('生成的语音')
-    await visible(player)
-    assert.match(await player.getAttribute('src'), /^blob:/)
-    await player.evaluate(element => element.addEventListener('playing', () => { element.dataset.c10Playing = 'yes' }, { once: true }))
-    await click(voice, '播放')
-    await page.waitForFunction(() => Array.from(document.querySelectorAll('audio')).some(audio => audio.dataset.c10Playing === 'yes' && audio.currentTime > 0.08))
-    await click(voice, '生成中文试听')
-    await visible(voice.getByRole('button', { name: '播放', exact: true }))
-    assert.equal(demo.fixture.state.calls.filter(call => call.route === '/speech').at(-1).form.get('voice'), SIWEI)
-    await page.getByRole('tab', { name: '视觉' }).click()
-    const vision = page.getByRole('tabpanel', { name: '视觉' })
-    await vision.locator('input[type=file]').setInputFiles({ name: 'red.png', mimeType: 'image/png', buffer: redPng() })
-    await vision.getByLabel('你想问什么？').fill('Name the color.')
-    await vision.getByLabel('视觉模型').selectOption(VISION)
-    await click(vision, '分析图片')
-    await visible(vision.getByText(DEMO_REPLY))
-    await click(page, '接入 Agent')
-    const drawer = page.getByRole('dialog', { name: 'Agent 一键接入' })
-    await drawer.getByRole('button', { name: /生成语音 POST/ }).click()
-    const template = await drawer.getByRole('textbox', { name: '接入模板' }).inputValue()
-    assert.ok(template.includes(demo.service.url + '/v1/audio/speech'))
-    assert.match(template, /OFM_API_KEY/)
-    assert.equal(template.includes(demo.key), false)
+    await nav('本地工坊')
+    const banner = page.locator('.lh-eac-preview')
+    await visible(banner.getByText('EAC 模型服务升级中，暂时不可用'))
+    await banner.getByText('表格预测').click()
+    await visible(page.locator('.lh-eac-gate'))
+    const prediction = page.locator('#lh-content').getByRole('button', { name: '尝试预测', exact: true })
+    await visible(prediction)
+    assert.ok(await prediction.isDisabled())
+    assert.ok(!demo.fixture.state.calls.some(row => ['/cloud/models', '/cloud/chat/completions', '/speech', '/asr'].includes(row.route)))
     assert.deepEqual(blocked, [])
   } finally {
     await browser.close()

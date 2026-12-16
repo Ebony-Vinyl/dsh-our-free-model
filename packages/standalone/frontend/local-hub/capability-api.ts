@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useHub } from './state'
 import { hubFailure, hubRequest } from './api'
 import type { GuardDecideRequest, GuardDecideResult, GuardDecision, GuardPolicy, GuardStage, ResearchJob, ResearchPlan, ResearchReportSummary, RetrievalAnswer, RetrievalDocument, RetrievalSearchHit, ReviewHistoryEntry, ReviewImprovement, ReviewResult, RouterHistoryEntry, RouterPlan, RouterPlanInput, RouterResult, StructuredModel, StructuredPrediction, StructuredValidation, VisionComparison, VisionDescription, VisionExtraction, VisionImage } from './capability-types'
 
@@ -34,7 +35,7 @@ export const capabilityApi = {
     addDocument: (body: { id?: string; title?: string; sourceUri?: string; text: string; metadata?: Record<string, unknown> }, signal: AbortSignal) =>
       hubRequest<{ document: RetrievalDocument; chunks: unknown[]; totalChunks?: number; truncated?: boolean }>('/rag/documents', body, signal, 90000),
     deleteDocument: (id: string, signal: AbortSignal) => hubRequest<{ deleted: boolean }>(`/rag/documents/${encodeURIComponent(id)}`, {}, signal, 30000, 'DELETE'),
-    search: (body: { query: string; topK: number }, signal: AbortSignal) => hubRequest<{ results: RetrievalSearchHit[]; truncated?: boolean }>('/rag/search', body, signal, 60000),
+    search: (body: { query: string; topK: number; vectorWeight?: 0 }, signal: AbortSignal) => hubRequest<{ results: RetrievalSearchHit[]; truncated?: boolean }>('/rag/search', body, signal, 60000),
     answer: (body: { query: string; topK: number; model?: string }, signal: AbortSignal) => hubRequest<RetrievalAnswer>('/rag/answer', body, signal, 90000),
   },
   structured: {
@@ -44,12 +45,25 @@ export const capabilityApi = {
   },
 }
 
+// These operations do not dispatch a model request. Keep them usable even
+// when the EAC host port is locked; new operations default to locked.
+const localActions = new Set(['delete-document', 'save-policy', 'validate', 'keyword-search'])
+
 export function useCapabilityAction(failure: (reason: unknown) => string = hubFailure) {
+  const { status } = useHub()
+  // A fresh login does not make the paused transport usable. Local operations
+  // remain available without polling account state.
+  const locked = true
+  const retrieval = status?.modules.find(row => row.id === 'retrieval')?.state as { vectorEnabled?: boolean } | undefined
+  const router = status?.modules.find(row => row.id === 'router')?.state as { classifier?: string } | undefined
+  const blockIndex = locked && retrieval?.vectorEnabled !== false
+  const blockPlan = locked && router?.classifier !== 'local-heuristic'
   const [busy, setBusy] = useState(''), [error, setError] = useState('')
   const owner = useRef<AbortController | null>(null)
   useEffect(() => () => { owner.current?.abort(); owner.current = null }, [])
   const run = useCallback(async <Value,>(name: string, request: (signal: AbortSignal) => Promise<Value>, apply: (value: Value) => void) => {
     if (owner.current) return
+    if (name === 'add-document' ? blockIndex : name === 'route-plan' ? blockPlan : locked && !localActions.has(name)) return
     const controller = new AbortController(); owner.current = controller
     setBusy(name); setError('')
     try {
@@ -60,6 +74,6 @@ export function useCapabilityAction(failure: (reason: unknown) => string = hubFa
     } finally {
       if (owner.current === controller) { owner.current = null; setBusy('') }
     }
-  }, [failure])
-  return { busy, error, run, clearError: () => setError('') }
+  }, [failure, locked, blockIndex, blockPlan])
+  return { busy, error, run, locked, blockIndex, blockPlan, clearError: () => setError('') }
 }

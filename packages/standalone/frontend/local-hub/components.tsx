@@ -91,7 +91,7 @@ export function HardwareCard({ hardware }: { hardware?: HardwareView | null }) {
   return <Card className="lh-card lh-hardware"><div className="lh-section-title"><div className="lh-title-icon"><HardDrive size={20} /><div><h2>{t('lh.overview.computer')}</h2><span className="lh-help">{t('lh.overview.snapshot')}</span></div></div>{hardware && <Time at={hardware.collectedAt} />}</div>
     <h3>{hardware?.cpu.label ?? '—'}</h3>{hardware && <p>{t.format('lh.overview.threads', { cores: number(hardware.cpu.cores, 0), threads: number(hardware.cpu.threads, 0) })}</p>}
     {!hardware && <p>{t('lh.overview.noHardware')}</p>}
-    {hardware?.gpus.map(gpu => <p key={gpu.id}>{gpu.label}{gpu.memoryMode === 'shared' && <span className="lh-help"> · {t('lh.overview.gpuShared')}</span>}</p>)}
+    {hardware?.gpus.map(gpu => <p key={gpu.id}>{t(gpu.memoryMode === 'dedicated' ? 'lh.overview.discreteGpu' : 'lh.overview.gpu')}{gpu.memoryMode === 'shared' && <span className="lh-help"> · {t('lh.overview.gpuShared')}</span>}</p>)}
     <div className="lh-resource-grid"><div><span className="lh-help">{t('lh.overview.ram')}</span><strong>{bytes(hardware?.ram.totalBytes)}</strong><p className="lh-help">{t.format('lh.overview.freeRam', { value: bytes(hardware?.ram.availableBytes) })}</p></div><div><span className="lh-help">{t('lh.overview.disk')} {location && <bdi>{location.label}</bdi>}</span><strong>{bytes(location?.freeBytes)}</strong><p className="lh-help">{t('lh.models.locationHelp')}</p></div></div>
     {hardware?.locations.filter(row => row.isSystem && row.freeBytes !== null && row.freeBytes < 20 * 1000 ** 3).map(row => <Notice key={row.id} warning>{t.format('lh.overview.lowDisk', { label: row.label, value: bytes(row.freeBytes) })}</Notice>)}
   </Card>

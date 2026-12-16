@@ -1,3 +1,4 @@
+import { displayModelName } from './eac-models'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Check, CircleAlert, Eye, Layers3, Pencil, Plus, RefreshCw, Route, Save, Search, Trash2, X } from 'lucide-react'
 import { Badge, Button, Input, Switch } from './components/ui'
@@ -142,7 +143,7 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
               const model = byId.get(id), invalid = invalidModels.includes(id)
               return <li className={invalid ? 'rt-member-invalid' : ''} key={id}>
                 <span className="rt-position">{index + 1}</span>
-                <div className="rt-model-name"><strong>{model?.name || id}</strong><small>{id}</small>
+                <div className="rt-model-name"><strong>{displayModelName(model?.name || id)}</strong><small>{displayModelName(id)}</small>
                   {invalid ? <span className="rt-member-error">{model ? t('rt.cycle') : t('rt.unknownMember')}</span> : groupIds.has(id) && <Badge>{t('rt.groupMember')}</Badge>}</div>
                 <div className="rt-member-actions">
                   <Button variant="ghost" disabled={saving || index === 0} aria-label={t.format('rt.moveUpMember', { name: model?.name || id })} title={t('rt.moveUp')} onClick={() => move(index, -1)}><ArrowUp size={14} /></Button>
@@ -161,8 +162,8 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
           <div className="rt-picker-list">{available.map(model => {
             const cycle = createsCycle(model.id, combo?.id, data.combos)
             return <div className="rt-picker-row" key={model.id}>
-              <div className="rt-model-name"><strong>{model.name || model.id}</strong><small>{model.id}</small><span>{cycle ? t('rt.wouldCycle') : groupIds.has(model.id) ? t('rt.groupMember') : model.channel}</span></div>
-              <Button variant="ghost" disabled={saving || cycle || models.length >= 100} title={cycle ? t('rt.wouldCycle') : models.length >= 100 ? t('rt.maxMembers') : t('rt.addMember')} aria-label={t.format('rt.addMemberAria', { name: model.name || model.id })} onClick={() => editModels([...models, model.id])}><Plus size={16} /></Button>
+              <div className="rt-model-name"><strong>{displayModelName(model.name || model.id)}</strong><small>{displayModelName(model.id)}</small><span>{cycle ? t('rt.wouldCycle') : groupIds.has(model.id) ? t('rt.groupMember') : model.channel}</span></div>
+              <Button variant="ghost" disabled={saving || cycle || models.length >= 100} title={cycle ? t('rt.wouldCycle') : models.length >= 100 ? t('rt.maxMembers') : t('rt.addMember')} aria-label={t.format('rt.addMemberAria', { name: displayModelName(model.name || model.id) })} onClick={() => editModels([...models, model.id])}><Plus size={16} /></Button>
             </div>
           })}</div>
           {!available.length && <div className="rt-section-empty">{choices.length ? t('rt.noAvailable') : t('rt.noChoices')}</div>}
@@ -173,7 +174,7 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
         {previewError && <p className="wb-error" role="alert"><CircleAlert size={15} />{previewError}</p>}
         {preview && <>
           <dl className="rt-capacity"><div><dt>{t('rt.contextWindow')}</dt><dd>{capacityNumber(preview.capacity?.contextWindow)}</dd></div><div><dt>{t('rt.maxOutput')}</dt><dd>{capacityNumber(preview.capacity?.maxOutput)}</dd></div><div><dt>{t('rt.vision')}</dt><dd>{capability(preview.capacity?.vision)}</dd></div><div><dt>{t('rt.reasoning')}</dt><dd>{capability(preview.capacity?.reasoning)}</dd></div></dl>
-          <ol className="rt-preview-order">{preview.order.map((model, index) => <li key={`${model.id}:${index}`}><span className="rt-position">{index + 1}</span><div className="rt-model-name"><strong>{model.name || model.id}</strong><small>{model.id}</small>{model.reason && <p>{model.reason}</p>}</div></li>)}</ol>
+          <ol className="rt-preview-order">{preview.order.map((model, index) => <li key={`${model.id}:${index}`}><span className="rt-position">{index + 1}</span><div className="rt-model-name"><strong>{displayModelName(model.name || model.id)}</strong><small>{displayModelName(model.id)}</small>{model.reason && <p>{model.reason}</p>}</div></li>)}</ol>
           {!preview.order.length && <p className="rt-section-empty">{t('rt.noCandidates')}</p>}
         </>}
       </section>
@@ -235,7 +236,7 @@ export function Routing({ active, host }: { active: boolean; host: Host }) {
           <Switch checked={combo.enabled} disabled={blocked} aria-label={t.format('rt.enableGroup', { name: combo.name })} onCheckedChange={() => void run(combo)} />
           <div className="rt-group-actions"><Button variant="ghost" disabled={blocked} title={t('rt.edit')} aria-label={t.format('rt.editGroupAria', { name: combo.name })} onClick={() => { setError(''); setStatus(''); setEditor(combo) }}><Pencil size={15} /></Button><Button variant="ghost" className="wb-danger" disabled={blocked} title={t('rt.delete')} aria-label={t.format('rt.deleteGroupAria', { name: combo.name })} onClick={() => setRemoving(combo.id)}><Trash2 size={15} /></Button></div>
         </div>
-        <ol className="rt-group-members">{combo.models.map((id, index) => <li key={`${id}:${index}`}><span>{index + 1}</span><span title={id}>{names.get(id) || id}</span></li>)}</ol>
+        <ol className="rt-group-members">{combo.models.map((id, index) => <li key={`${id}:${index}`}><span>{index + 1}</span><span title={displayModelName(id)}>{displayModelName(names.get(id) || id)}</span></li>)}</ol>
         {removing === combo.id && <div className="wb-remove rt-remove"><span>{t.format('rt.confirmDelete', { name: combo.name })}</span><Button variant="outline" disabled={!!busy} onClick={() => setRemoving('')}>{t('action.cancel')}</Button><Button variant="outline" className="wb-danger" disabled={!!busy} busy={busy === combo.id} onClick={() => void run(combo, true)}><Trash2 size={14} />{t('action.confirmDelete')}</Button></div>}
       </div>)}
       {!data && loading && <div className="wb-empty" role="status"><RefreshCw size={22} /><strong>{t('rt.reading')}</strong></div>}

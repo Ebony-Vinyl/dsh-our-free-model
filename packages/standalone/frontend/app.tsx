@@ -3,6 +3,7 @@ import { lazy, memo, startTransition, Suspense, useCallback, useEffect, useMemo,
 import type { FormEvent, ReactNode } from 'react'
 import { AlertCircle } from 'lucide-react'
 import { Sidebar, Topbar, pageIdsFor, filterPluginPages, FEEDBACK_ENABLED } from './components/shell'
+import { isEacModels } from './eac-models'
 import { Overview } from './components/overview'
 import { t, getLocale as locale, switchLocale } from './i18n.mjs'
 import { managementTransport } from './management-transport'
@@ -127,7 +128,10 @@ function App() {
   }, [])
   const resources = useMemo<RuntimeResources>(() => ({
     summary: new Resource<Summary>({ request: signal => request('/summary', undefined, 10000, signal), interval: 30000,
-      merge: (incoming, previous, changed) => changed && previous ? { ...incoming, settings: previous.settings } : incoming }),
+      merge: (incoming, previous, changed) => ({
+        ...incoming, settings: changed && previous ? previous.settings : incoming.settings,
+        catalog: incoming.catalog.filter(row => !isEacModels(row)), eacPreview: [],
+      }) }),
     stats: new Resource<Stats>({ request: signal => request('/stats', undefined, 10000, signal), interval: 15000 }),
   }), [request])
   const selectedShell = useResourceSelection(resources.summary, selectShell)

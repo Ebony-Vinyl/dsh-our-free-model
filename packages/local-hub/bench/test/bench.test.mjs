@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { measureOpenAiStream, computeStreamMetrics } from '../stream.mjs'
-import { runStreamGrid, llamaBenchArgv, parseNvidiaMemory, emptyTrial } from '../harness.mjs'
+import { runStreamGrid, llamaBenchArgv, parseGpuMemory, emptyTrial } from '../harness.mjs'
 import { verdict, ollamaTiming, compareWithInstalledOllama, markdownReport } from '../compare.mjs'
 import { validateTrial } from '../results.mjs'
 
@@ -31,7 +31,7 @@ test('grid records all 1/2/4 lanes and unknown sampled memory, schema guards neg
 test('benchmark argv is fixed pp512/tg128 and GPU samples are MiB, not invented per-process VRAM', () => {
   const args = llamaBenchArgv({ executable: resolve('llama-bench'), modelPath: resolve('tiny.gguf') })
   assert.ok(args.includes('512')); assert.ok(args.includes('128')); assert.ok(!args.includes('--jinja'))
-  assert.deepEqual(parseNvidiaMemory('0, 123\n1, 456\nunknown, N/A'), { 0: 123 * 1024 ** 2, 1: 456 * 1024 ** 2 })
+  assert.deepEqual(parseGpuMemory('0, 123\n1, 456\nunknown, N/A'), { 0: 123 * 1024 ** 2, 1: 456 * 1024 ** 2 })
   assert.throws(() => llamaBenchArgv({ executable: 'untrusted', modelPath: resolve('m') }))
 })
 function trial(decode = 10, ttft = 100) {

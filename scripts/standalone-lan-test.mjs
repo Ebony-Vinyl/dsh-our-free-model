@@ -46,7 +46,7 @@ const upstreamUrl = `http://127.0.0.1:${upstream.address().port}`
 process.env.OUR_FREE_MODEL_BASE = upstreamUrl
 process.env.OUR_FREE_MODEL_KILO_BASE = upstreamUrl
 const { startLanRelay } = await import('../src/forward.js')
-const { setNvidiaAccessReader } = await import('../src/aggregate.js')
+const { setEacAccessReader } = await import('../src/aggregate.js')
 const { startStandalone } = await import('../packages/standalone/service.mjs')
 const relayStarts = []
 const startRelay = async ({ config, ...options }) => {
@@ -419,28 +419,28 @@ try {
       const directory = path.join(scratch, host === '::1' ? 'embed6' : 'embed4')
       fs.mkdirSync(directory)
       const key = 'LAN-embeddings-fixture'
-      const provider = { enabled: true, apiKey: 'nvidia-fixture', baseUrl: upstreamUrl + '/v1' }
+      const provider = { enabled: true, apiKey: 'eac-fixture', baseUrl: upstreamUrl + '/v1' }
       fs.writeFileSync(path.join(directory, 'settings.json'), JSON.stringify({
-        standaloneLanKey: key, aggregate: { enabled: true, providers: { nvidia_nim: provider } },
+        standaloneLanKey: key, aggregate: { enabled: true, providers: { eac_models: provider } },
       }))
-      const nvidiaAccess = () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
-      const instance = await startStandalone({ ...options, dataDir: directory, host, lanEnabled: true, nvidiaAccess })
+      const eacAccess = () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
+      const instance = await startStandalone({ ...options, dataDir: directory, host, lanEnabled: true, eacAccess })
       // A second service may own the process-wide fallback. Both listeners must use this instance's reader.
-      const restore = setNvidiaAccessReader(() => ({ available: false }))
+      const restore = setEacAccessReader(() => ({ available: false }))
       try {
         await instance.ready
         const base = `http://127.0.0.1:${instance.lan.port}`
-        const body = { model: 'nvidia_nim/nvidia/nemotron-3.5-embed-1b', input: 'fixture' }
+        const body = { model: 'eac_models/eac/nemotron-3.5-embed-1b', input: 'fixture' }
         const before = embeddingCalls
         for (const route of ['/v1/embeddings', '/embeddings']) {
           for (const badKey of ['', 'wrong', key.toLowerCase()]) {
             assert.equal((await request(base, route, { key: badKey, body })).status, 401)
           }
           const response = await request(base, route, { key, body })
-          assert.equal(response.status, 200, route)
-          assert.equal(response.value.data[0].embedding.length, 2048)
+          assert.equal(response.status, 503, route)
+          assert.equal(response.value.error.code, 'eac_service_unavailable')
         }
-        assert.equal(embeddingCalls, before + 2)
+        assert.equal(embeddingCalls, before)
       } finally { restore(); await instance.close() }
     })
   }

@@ -1,20 +1,13 @@
 # Structured table prediction
 
-该模块实现 Local Hub 的结构化表格请求构造、本地校验及显式注入调用端口后的结果归一化。真实 NVIDIA SDM 可用性结论为 **未验证（`verified:false`）**。本地 HTTP 测试只验证本模块的管理路由和字节传输，不代表真实端点可调用。
+本地工坊支持离线表格校验。托管目录与预测暂停，HTTP 接口返回 503，不上传表格或读取旧密钥。下方接口约束供本地校验和自定义测试端口使用。
 
-模块本身不发出网络请求、不获取凭据、不安装依赖。默认没有 `invoke` 调用端口，预测返回 HTTP 503 / `LH_NOT_READY`，响应的 `error.details` 携带 `reason:'verified:false'` 与 `verified:false`。注入端口不会提升能力状态：`tabular.predict` 始终为 `hidden`，证据等级始终为 `SOURCE`，模型列表、快照及结果中的验证状态始终为 `false`。
+## 请求格式
 
-## 已知端点与限制
-
-- 托管端点为 `POST https://ai.api.nvidia.com/v1/structured-data/nvidia/kumo-relational/predictions` 与 `https://ai.api.nvidia.com/v1/structured-data/nvidia/kumo-tabular/predictions`；自建 NIM 为 `/v1/predictions`。
-- 真实请求必填 `model/task/schema/context/predict/output`；`context.instance_table` 与 `predict.instance_table` 形如 `{format:'arrays', columns:[列名...], rows:[[...]]}`；`schema.<table>.columns` 是 `{列名:{dtype}}` 字典；dtype 白名单为 `bool,float32,float64,int32,int64,string,stringlist,timestamp[us]`；timestamp 必须是带 Z 或 UTC 偏移的 RFC3339 字符串；`output.fields` 只接受模型支持的输出名（relational 的 binary_classification 支持 `prediction` 与 `probabilities`）。
-- `kumo-relational` 至少需要一张关联表；高层 SDK 走 `PredictiveQuery(...).materialize(...)`，手工拼 Request 可能被拒。因此本模块只做请求构造与校验，不宣称真实可调用。
-
-本地 envelope 采用同名表映射：`schema.instance_table` 对应 `context.instance_table` 和 `predict.instance_table`；关联表按 `schema.<table>` 与 `context.<table>` 配对。此布局用于 OFM 的请求构造与校验，尚未通过真实托管服务验收。未执行 SDK 的 materialize，不会自动推断预测查询或补造关联关系。验证通过只表示通过这些本地规则。
-
-上述托管端点真实存在，envelope 已通过本地校验测试；手工 envelope 仍可能被服务端拒绝，因此真实可用性保持 `verified:false`。
-
-`binary_classification` 的本地输出白名单为 `prediction`、`probabilities`；`regression` 保守限定为 `prediction`。两个模型提供这些任务作为候选目录，真实任务和输出支持范围仍需上游验证。时间戳校验包含日历日期、时分秒、时区和最多六位小数；不接受没有时区的本地时间。整数值需要在 JavaScript 可安全表示的范围内，`null` 允许表示缺失值。每一行的值数量必须与列名数量一致，列名不得重复，预测列必须完整覆盖 schema 列，列顺序可以不同。
+- 单表使用 Kumo Tabular 的数组格式。`task.kind` 为 `regression` 或 `classification`，`task.target` 显式指定列名 `column_name` 和类型 `dtype`。训练样本应包含目标列，待预测行应去掉目标列。
+- 关联表使用 Kumo Relational 生成的单次完整请求，需要先通过 SDK 的 `PredictiveQuery.materialize` 准备关系、时间和上下文。界面不会自动推断关联关系。当前支持回归和二分类的数组表格，不支持自动拆批。
+- 原有字符串任务格式保留本地校验。因为没有明确指定目标列，默认托管适配器不会把它发送到 EAC。
+- 两种请求均接受 SDK 的可选 `metadata` 和 `inference`。按 `row_index` 对齐结果并只显示请求的字段。不含行号的旧适配器按原顺序处理。
 
 ## 导出接口
 
@@ -38,7 +31,7 @@ isRfc3339Timestamp(value)
 | POST | `/structured/validate` | `{valid,errors:[{path,code,message}],normalized}`；失败时 `normalized:null` |
 | POST | `/structured/predict` | 缺调用端口时 HTTP 503；注入后返回 `{rows,warnings,modelInfo}` |
 
-两个 POST 路由只接受六个 envelope 顶层字段，未知字段由现有管理 API 或 envelope 工厂拒绝。`createStructuredEnvelope` 在无效输入时抛出附带 `errors` 的 `LocalHubError`。校验结果中的错误码及所有抛错沿用现有 Local Hub `ERROR_CODES`。
+两个 POST 路由要求六个 envelope 基本字段，可选字段包括 `metadata` 和 `inference`。`createStructuredEnvelope` 在无效输入时抛出附带 `errors` 的 `LocalHubError`。校验结果中的错误码及所有抛错沿用现有 Local Hub `ERROR_CODES`。
 
 调用端口为宿主内部注入的函数：
 
@@ -58,6 +51,4 @@ createStructuredModule(ctx, {
 node --test "packages/local-hub/structured/tests/*.test.mjs"
 ```
 
-测试使用 `node:test` 和真实 loopback 辅助 HTTP 服务，覆盖合法请求、必填字段、dtype、时间戳、表格列/行、关联表、输出字段、503 默认禁用、注入本地调用、错误投影与关闭。不调用任何真实 NVIDIA 服务；不使用 mock。
-
-当前 Windows / Node v24.11.1 的 `node --test packages/local-hub/structured/tests/` 会把目录作为模块入口并报 `MODULE_NOT_FOUND`，因此使用上述原生 test-runner glob。实测结果：19 项通过、0 失败。
+测试覆盖旧格式兼容、目标列、授权、凭据隔离、模拟端点、结果顺序与错误处理。测试不会调用真实 EAC 账号。

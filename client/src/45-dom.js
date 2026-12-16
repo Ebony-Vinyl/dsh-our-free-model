@@ -521,6 +521,42 @@
       return host
     }
 
+    function releaseUrl(version) {
+      return 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v' + encodeURIComponent(version)
+    }
+
+    function showUpdateToast(data, t) {
+      const body = t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? '')
+      const card = showToast({ title: t('toast.updateTitle'), body, tone: 'update', holdMs: 0 })
+      if (!card) return
+      const timer = setTimeout(() => card.remove(), 14000)
+      timer.unref?.()
+      const notes = parseSafeHtml(data.notes)
+      if (notes.length === 0) {
+        const link = document.createElement('a')
+        link.href = releaseUrl(data.latest)
+        link.target = '_blank'
+        link.rel = 'noopener noreferrer'
+        link.textContent = t('upgrade.release')
+        card.appendChild(link)
+        return
+      }
+      const details = document.createElement('details')
+      const summary = document.createElement('summary')
+      const area = document.createElement('div')
+      summary.textContent = t('upgrade.expand')
+      area.className = 'ofm_toastbody'
+      details.appendChild(summary)
+      details.appendChild(area)
+      details.addEventListener('toggle', () => {
+        summary.textContent = t(details.open ? 'upgrade.less' : 'upgrade.expand')
+        if (!details.open) return
+        clearTimeout(timer)
+        if (!area.firstChild) for (const node of htmlToDom(notes)) area.appendChild(node)
+      })
+      card.appendChild(details)
+    }
+
     function showToast({ title, body, html, tone, actions = [], holdMs = 10000 }) {
       try {
         const host = toastHost()

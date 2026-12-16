@@ -111,6 +111,7 @@ check('build-manifest downgrade guard uses semver precedence in a read-only CLI 
       'scripts/build-manifest.mjs',
       'scripts/lib/published-bytes.mjs',
       'src/updater.js',
+      'src/upgrade-files.js',
       'src/response-body.js',
       'src/canonical-json.js',
       'src/semver.js',
@@ -1803,7 +1804,7 @@ for (const denyRollback of [false, true]) {
     try {
       fs.copyFileSync = (from, to, ...args) => {
         if (to === path.join(pkg, 'client.js.ofm-new')
-          || (denyRollback && to === path.join(pkg, 'package.json') && String(from).startsWith(updater.backupDir + path.sep))) {
+          || (denyRollback && to === path.join(pkg, 'package.json.ofm-old') && String(from).startsWith(updater.backupDir + path.sep))) {
           throw Object.assign(new Error('EBUSY: injected file refusal'), { code: 'EBUSY' })
         }
         return original(from, to, ...args)
@@ -1813,6 +1814,17 @@ for (const denyRollback of [false, true]) {
       assert.equal(updater.status().phase, denyRollback ? 'recovery-required' : 'rolled-back')
       assert.equal(updater.status().recoveryRequired, denyRollback)
       assert.equal(updater.status().lastApplied.ok, false)
+      if (denyRollback) {
+        // A failed rollback must leave the recovery entry, not expose the
+        // original entry with a mixture of old and new dependencies.
+        const entry = path.join(pkg, 'index.js')
+        assert.notEqual(fs.readFileSync(entry, 'utf8'), oldFiles['index.js'])
+        fs.copyFileSync = original
+        await import(pathToFileURL(entry).href)
+        updater.reconcileRecovery()
+        assert.equal(updater.status().phase, 'rolled-back')
+        assert.equal(updaterVersion(pkg), OLD)
+      }
       assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), oldFiles['index.js'])
     } finally {
       fs.copyFileSync = original
@@ -1974,6 +1986,25 @@ await checkAsync('rollback reports a denied obsolete-file deletion rather than f
     fs.rmSync = original
     fs.rmSync(pkg, { recursive: true, force: true })
     fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('a restored transaction reconciles through a redirected data parent', async () => {
+  const pkg = makePackage(OLD)
+  const root = makeDataDir()
+  try {
+    const real = path.join(root, 'real')
+    const alias = path.join(root, 'alias')
+    fs.mkdirSync(real)
+    fs.symlinkSync(real, alias, process.platform === 'win32' ? 'junction' : 'dir')
+    const updater = fixtureUpdater(pkg, path.join(alias, 'data'))
+    await backupPackage(pkg, updater.backupDir)
+    updater.saveUpgradeState({ phase: 'installing', from: OLD, to: NEW })
+    updater.reconcileRecovery()
+    assert.equal(updater.status().phase, 'rolled-back')
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(root, { recursive: true, force: true })
   }
 })
 

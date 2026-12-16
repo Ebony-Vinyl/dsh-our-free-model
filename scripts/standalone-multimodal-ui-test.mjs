@@ -15,9 +15,9 @@ const browserPath = process.env.OFM_BROWSER_PATH
 const artifacts = process.env.OFM_C10_UI_ARTIFACTS
 
 const chatId = 'ollama/demo-vision:4b'
-const cloudId = 'nvidia_nim/minimaxai/minimax-m3.1-flash'
-const tts = 'nvidia/magpie-tts-multilingual'
-const asr = 'nvidia/parakeet-ctc-1.1b-asr'
+const cloudId = 'eac_models/minimaxai/minimax-m3.1-flash'
+const tts = 'eac/magpie-tts-multilingual'
+const asr = 'eac/parakeet-ctc-1.1b-asr'
 const aria = 'Magpie-Multilingual.EN-US.Aria'
 const siwei = 'Magpie-Multilingual.ZH-CN.Siwei'
 const checkedAt = '2026-12-11T07:30:00.000Z'
@@ -69,7 +69,7 @@ function fixture() {
       ],
     },
     view: {
-      mode: 'demo', forwardEnabled: true, hasKey: true, nvidiaEnabled: true, config: { enabled: true, defaultVoice: aria },
+      mode: 'demo', forwardEnabled: true, hasKey: true, eacEnabled: true, config: { enabled: true, defaultVoice: aria },
       speechModels: [{ id: tts, label: 'Magpie', status: 'mock', voices: [{ id: aria, language: 'en-US' }, { id: siwei, language: 'zh-CN' }], formats: ['wav'], speeds: [1] }],
       asrModels: [{ id: asr, label: 'Parakeet English', status: 'mock', languages: ['en-US'], inputFormats: ['wav'], formats: ['json', 'verbose_json'] }],
       chatModels: [
@@ -570,7 +570,7 @@ test('C10-C standalone source UI against a same-origin loopback fixture', { time
     await text.fill('Keep this draft.')
     state.speechFault = 'upstream_invalid_api_key'
     await button(panel, '生成语音').click()
-    await visible(page.getByRole('alert').filter({ hasText: 'NVIDIA 拒绝' }))
+    await visible(page.getByRole('alert').filter({ hasText: 'EAC 拒绝' }))
     assert.equal(await page.getByTestId('login-screen').count(), 0)
     state.speechFault = 'upstream_rate_limited'
     await button(panel, '生成语音').click()
@@ -609,7 +609,7 @@ test('C10-C standalone source UI against a same-origin loopback fixture', { time
     await openStudio(page)
     const panel = voice(page)
     assert.equal(await page.getByText('离线演示', { exact: true }).count(), 0)
-    await visible(page.getByText(/语音需要 NVIDIA API Key/))
+    await visible(page.getByText(/语音服务尚未就绪/))
     await visible(page.getByText(/推理已暂停。可以查看设置/))
     await panel.getByLabel('要朗读的文字').fill('No upstream request.')
     assert.equal(await button(panel, '生成语音').isEnabled(), false)
@@ -644,7 +644,7 @@ test('C10-C standalone source UI against a same-origin loopback fixture', { time
     await visible(dialog.getByText('已复制模板'))
     const pythonTts = await page.evaluate(() => window.c10Clipboard)
     assert.equal(pythonTts, await code.inputValue())
-    assert.match(pythonTts, /client\.audio\.speech\.with_streaming_response\.create\(\s*model="nvidia\/magpie-tts-multilingual", input=".+", voice="alloy", response_format="wav"/)
+    assert.match(pythonTts, /client\.audio\.speech\.with_streaming_response\.create\(\s*model="eac\/magpie-tts-multilingual", input=".+", voice="alloy", response_format="wav"/)
     assert.match(pythonTts, /response\.stream_to_file\("speech\.wav"\)/)
     await button(dialog, '环境变量').click()
     assert.match(await code.inputValue(), /^export OFM_API_KEY=/)
