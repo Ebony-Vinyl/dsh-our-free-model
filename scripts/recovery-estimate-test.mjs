@@ -7,7 +7,7 @@
  * （cycles/C06 B-AUDIT §3）。
  *
  * 余量检查两侧统一到 token：窗口与输出预算本就是 token，payload/checkpoint 的字节
- * 按 ESTIMATED_BYTES_PER_TOKEN 粗估后再比。旧实现拿字节直接和 token 比，200 KB 英文
+ * 对 ASCII 用 ESTIMATED_BYTES_PER_TOKEN 粗估，其他文字保留逐字节上界。200 KB 英文
  * payload 在 128K 窗口下被当成 20 万 token 误拒（#982）。
  *
  * 纯函数：不监听端口、不写临时文件、不 spawn 任何进程。
@@ -119,7 +119,7 @@ check('FIT-7 blob-url-is-counted', {
 check('FIT-8a missing-context-window-is-a-fit', { model: 'm' }, {}, true)
 check('FIT-8b non-finite-context-window-is-a-fit', { model: 'm' }, { contextWindow: Number.NaN }, true)
 
-// FIT-9：textBytes + budget 恰好等于窗口时严格判 false（只有严格小于才放行）。
+// FIT-9：estimated tokens + budget 恰好等于窗口时严格判 false（只有严格小于才放行）。
 const exactPayload = {
   model: 'm',
   messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }],
@@ -135,10 +135,12 @@ const bigPayload = text => ({ model: 'm', messages: [{ role: 'user', content: [{
 check('FIT-10 ascii-payload-is-measured-in-tokens',
   bigPayload('a'.repeat(200000)), { contextWindow: 128000 }, true, 'reasoning', 8192)
 
-// FIT-11：估算系数对 CJK 不低估：6 万汉字 = 18 万字节 ≈ 6 万 token，放行；
-// 40 万汉字 ≈ 40 万 token，拒绝。
-check('FIT-11a cjk-payload-that-fits-is-admitted',
-  bigPayload('中'.repeat(60000)), { contextWindow: 128000 }, true, 'reasoning', 8192)
+// FIT-11：相同字数的汉字可能需要完全不同的 token 数。无分词器时
+// 不承诺 6 万字一定放得下，保留原本对纯非 ASCII 文本的保守上界。
+check('FIT-11a cjk-payload-that-fits-even-at-the-byte-bound',
+  bigPayload('中'.repeat(35000)), { contextWindow: 128000 }, true, 'reasoning', 8192)
+check('FIT-11c uncertain-cjk-payload-keeps-the-existing-bound',
+  bigPayload('中'.repeat(60000)), { contextWindow: 128000 }, false, 'reasoning', 8192)
 check('FIT-11b cjk-payload-over-the-window-is-refused',
   bigPayload('中'.repeat(400000)), { contextWindow: 128000 }, false, 'reasoning', 8192)
 
@@ -148,6 +150,19 @@ check('FIT-12a checkpoint-bytes-below-half-window-fit',
   bigPayload('hi'), { contextWindow: 128000 }, true, 'r'.repeat(100000), 8192)
 check('FIT-12b checkpoint-bytes-above-half-window-are-refused',
   bigPayload('hi'), { contextWindow: 128000 }, false, 'r'.repeat(200000), 8192)
+
+// A byte-level tokenizer can split a single Han character or emoji into
+// several tokens. A universal bytes-per-token divisor undercounts these.
+check('FIT-13 dense-han-does-not-borrow-the-ascii-discount',
+  bigPayload('猫'.repeat(50000)), { contextWindow: 128000 }, false, 'reasoning', 8192)
+check('FIT-14 supplementary-han-can-require-four-tokens',
+  bigPayload('𠮷'.repeat(32000)), { contextWindow: 128000 }, false, 'reasoning', 8192)
+check('FIT-15 emoji-checkpoint-keeps-the-half-window-reserve',
+  bigPayload('hi'), { contextWindow: 128000 }, false, '🐈'.repeat(24000), 8192)
+check('FIT-16 mixed-text-still-gets-the-ascii-discount',
+  bigPayload('中'.repeat(25000) + 'word '.repeat(20000)), { contextWindow: 128000 }, true, 'reasoning', 8192)
+check('FIT-17 one-token-under-the-window-is-a-fit',
+  exactPayload, { contextWindow: exactTokens + BUDGET + 1 }, true, '', BUDGET)
 
 console.log(failures === 0 ? '\nall recovery-estimate checks passed' : '\n' + failures + ' check(s) failed')
 process.exitCode = failures === 0 ? 0 : 1

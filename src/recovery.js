@@ -81,22 +81,28 @@ export function continuationMessages(messages, partialAnswer) {
   return [...history, { role: 'user', content: [{ type: 'text', text: instruction }] }]
 }
 
-// 字节 → token 的粗估系数。contextWindow 与 outputBudget 都以 token 计，而 payload 与
-// checkpoint 只有 UTF-8 字节；拿字节直接和 token 比，长英文 payload（约 4 字节/token）
-// 会被按字节当 token 算，把本可放行的续写拒掉（#982）。英文散文约 4 字节/token，密集
-// CJK 每字 3 字节也大致是 1 token，取 3 对两类文本都不低估 token —— 方向是保守的：
-// 宁可少续一次，也不发一个上游必然 400 的请求。
+// #982: English prose commonly spans several bytes per token. Discount only
+// ASCII, leaving some room for denser code and JSON. The same number of UTF-8
+// bytes in Han or emoji may need several tokens per character. Without the
+// model's tokenizer keep the original byte fallback for those bytes.
 export const ESTIMATED_BYTES_PER_TOKEN = 3
-const estimateTokens = bytes => Math.ceil(bytes / ESTIMATED_BYTES_PER_TOKEN)
+function estimateTokens(text) {
+  let ascii = 0
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) < 0x80) ascii++
+  }
+  const otherBytes = ascii === text.length ? 0 : Buffer.byteLength(text, 'utf8') - ascii
+  return Math.ceil(ascii / ESTIMATED_BYTES_PER_TOKEN) + otherBytes
+}
 
 /** 文本字节只作保守余量检查，不宣称是模型 tokenizer 的精确计数。 */
 export function checkpointFits(payload, entry, checkpoint, outputBudget) {
   const context = entry.contextWindow
   if (!Number.isFinite(context) || context <= 0) return true
   // 检查点最多占「窗口扣掉输出预算」的一半，另一半留给续写自己的思考与正文。
-  if (estimateTokens(Buffer.byteLength(checkpoint, 'utf8')) > Math.max(0, context - outputBudget) / 2) return false
+  if (estimateTokens(checkpoint) > Math.max(0, context - outputBudget) / 2) return false
   const OMITTED = '[image omitted from text estimate]'
-  const textBytes = Buffer.byteLength(JSON.stringify(payload, function (key, value) {
+  const text = JSON.stringify(payload, function (key, value) {
     if (key === 'image_url') {
       if (typeof value === 'string') return value.startsWith('data:') ? OMITTED : value
       if (value && typeof value === 'object' && typeof value.url === 'string' && value.url.startsWith('data:')) return OMITTED
@@ -104,8 +110,8 @@ export function checkpointFits(payload, entry, checkpoint, outputBudget) {
     }
     if (key === 'data' && this?.type === 'base64' && typeof value === 'string') return OMITTED
     return value
-  }), 'utf8')
-  return estimateTokens(textBytes) + outputBudget < context
+  })
+  return estimateTokens(text) + outputBudget < context
 }
 
 export function addUsage(total, usage, present) {
