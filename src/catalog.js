@@ -11,6 +11,7 @@
  * @module src/catalog.js
  */
 
+import { isPreviousEngine } from './eac-compat.js'
 import { baseModelId, isResponsesModel, wireFor } from './upstream.js'
 
 /** Ids that are free-tier without carrying the `-free` suffix. */
@@ -32,9 +33,9 @@ const ALWAYS_FREE = new Set(['big-pickle', 'union-alpha', 'space-bunny-free'])
  */
 const FAMILY_ALIASES = new Map([
   ...['beam', 'opencode/beam', 'reflection/beam'].map(name => [name, 'beam']),
-  ...['nemotron-3.5-lightning', 'opencode/nemotron-3.5-lightning', 'nvidia/nemotron-3.5-lightning']
+  ...['nemotron-3.5-lightning', 'opencode/nemotron-3.5-lightning', 'eac/nemotron-3.5-lightning']
     .map(name => [name, 'nemotron-3.5-lightning']),
-  ...['nemotron-3.5-super-vl', 'opencode/nemotron-3.5-super-vl', 'nvidia/nemotron-3.5-super-vl']
+  ...['nemotron-3.5-super-vl', 'opencode/nemotron-3.5-super-vl', 'eac/nemotron-3.5-super-vl']
     .map(name => [name, 'nemotron-3.5-super-vl']),
   ...['big-pickle', 'opencode/big-pickle'].map(name => [name, 'big-pickle']),
   ...['gpt-oss-20b', 'openai/gpt-oss-20b'].map(name => [name, 'gpt-oss-20b']),
@@ -46,7 +47,7 @@ const FAMILY_ALIASES = new Map([
   // hiding one row left its twin visible. Aliases are full post-`:free` names
   // (terminalFreeName already stripped the suffix), and every entry must be a
   // real id -- never a bare name two vendors could share.
-  ...['nemotron-3-ultra', 'nvidia/nemotron-3-ultra-550b-a55b'].map(name => [name, 'nemotron-3-ultra']),
+  ...['nemotron-3-ultra', 'eac/nemotron-3-ultra-550b-a55b'].map(name => [name, 'nemotron-3-ultra']),
   ...['ling-3.1-flash', 'inclusionai/ling-3.1-flash'].map(name => [name, 'ling-3.1-flash']),
 ])
 
@@ -63,7 +64,11 @@ function terminalFreeName(id) {
 
 function catalogFamilyKey(id) {
   const name = terminalFreeName(id)
-  return name === null ? null : (FAMILY_ALIASES.get(name) ?? name)
+  if (name === null) return null
+  // Preserve the previous provider's exact aliases. Other namespaces may
+  // publish the same model name with a different capability envelope.
+  const key = name[6] === '/' && isPreviousEngine(name.slice(0, 6)) ? 'eac/' + name.slice(7) : name
+  return FAMILY_ALIASES.get(key) ?? name
 }
 
 /**
@@ -601,7 +606,7 @@ const EAC_DISPLAY_NAMES = {
   'opencode/deepseek-v4.1-flash-free': 'DeepSeek V4 Flash',
   'opencode/glm-5.3-flash-free': 'GLM 5.3 Flash',
   'deepseek-ai/deepseek-v4.1-flash': 'DeepSeek V4.1 Flash',
-  // Kimi K2.6 was removed from the NVIDIA channel on 2026-11-14 (its listing
+  // Kimi K2.6 was removed from the EAC channel on 2026-11-14 (its listing
   // there never served this lane), so it is no longer named here either — an
   // entry the catalog cannot receive is a name the picker never shows.
   'moonshotai/kimi-k3': 'Kimi K3',
@@ -624,9 +629,9 @@ const EAC_DISPLAY_NAMES = {
 }
 
 /**
- * Capacities per model, read from NVIDIA's own model pages
- * (`build.nvidia.com/<org>/<model>`, fetched 2026-10-31) — the platform that
- * actually serves these ids through the co-paid lane's NVIDIA Build channel.
+ * Capacities per model, read from the upstream model pages
+ * (fetched 2026-10-31) — the platform that
+ * actually serves these ids through the co-paid lane's upstream channel.
  *
  * Each page embeds its request schema and its `specifications` block; those are
  * the figures below, not a guess:
@@ -639,12 +644,12 @@ const EAC_DISPLAY_NAMES = {
  *   the published schema does not list is not offered.
  * - `deepseek-ai/deepseek-v4.1-flash`: `contextLength` 1048576, `parameters`
  *   552B, `inputModalities` Text+Image, `reasoning: true`.
- * - `z-ai/glm-5.3-flash`: served on the same NVIDIA Build platform; its page
+ * - `z-ai/glm-5.3-flash`: served on the same upstream platform; its page
  *   carries no embedded spec block (a client-rendered page), so its window and
- *   output follow the same NVIDIA Build schema family as the two above, and its
+ *   output follow the same upstream schema family as the two above, and its
  *   menu is the shared `reasoning_effort` enum.
  *
- * NVIDIA Build's chat schema validates `reasoning_effort` against
+ * upstream's chat schema validates `reasoning_effort` against
  * `none|minimal|low|medium|high|xhigh|max` — a value outside that set answers
  * 400 naming the accepted list. A model's menu here is the intersection of that
  * enum with what the model's own page declares, so every rung is one the
@@ -663,7 +668,7 @@ const EAC_CAPABILITIES = [
     match: /^minimaxai\/minimax-m3\.1-flash$/,
     vision: false, reasoning: true, contextWindow: 262144, maxOutput: 32768,
   },
-  // NVIDIA Build — the ids the co-paid lane relays from integrate.api.nvidia.com.
+  // upstream — the ids the co-paid lane relays from the model provider.
   {
     match: /^mistralai\/mistral-large-4-1t-a52b/,
     vision: true, reasoning: true, contextWindow: 262144, maxOutput: 32768,
@@ -692,7 +697,7 @@ const EAC_CAPABILITIES = [
   // - Window: Dahl's `/docs/models/` publishes 400K for both.
   // - Vision: Dahl states plainly that vision "is not offered on current
   //   models", and `image_url` content is rejected with a 400 — so `vision` is
-  //   false, not the NVIDIA Build `true` its namesakes carry.
+  //   false, not the upstream `true` its namesakes carry.
   // - Menu: Dahl validates `reasoning_effort` against
   //   none|minimal|low|medium|high|xhigh|max and rejects `disabled` by name
   //   ("unsupported value: got \"disabled\""), so the off rung is `none` — the
@@ -1043,7 +1048,7 @@ export function isKiloFreeRow(row) {
 
 /**
  * The picker name: the listing's own name with the vendor prefix and the
- * `(free)` qualifier stripped, under the channel tag — `NVIDIA: Nemotron 3
+ * `(free)` qualifier stripped, under the channel tag — `Nemotron 3
  * Ultra (free)` → `Kilo Nemotron 3 Ultra`. The `org/` prefix is routing
  * detail, never a name the picker shows.
  */

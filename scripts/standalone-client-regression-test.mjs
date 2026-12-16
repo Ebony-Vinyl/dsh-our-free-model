@@ -200,7 +200,7 @@ const sourceBeam = [buildCatalog(['beam-free'])[0], buildEacCatalog(['opencode/b
   buildKiloCatalog([{ id: 'reflection/beam-free', isFree: true }])[0]]
 const sourceNemotron = [buildCatalog(['nemotron-3.5-lightning-free'])[0],
   buildEacCatalog(['opencode/nemotron-3.5-lightning-free'])[0],
-  buildKiloCatalog([{ id: 'nvidia/nemotron-3.5-lightning:free', isFree: true }])[0]]
+  buildKiloCatalog([{ id: 'eac/nemotron-3.5-lightning:free', isFree: true }])[0]]
 const familyMap = catalogFamilyKeys([...sourceBeam, ...sourceNemotron])
 verifyCorrection('the directory gives each Beam alias the same family key',
   sourceBeam.map(row => familyMap.get(row.id)), ['beam', 'beam', 'beam'])
@@ -245,12 +245,12 @@ for (const row of pickleFamily) {
     directoryView(pickleFamily, visibilitySettings([row.id])).visible, [])
 }
 for (const [eacId, kiloId] of [
-  ['nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3-ultra-550b-a55b:free'],
-  ['nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'],
+  ['eac/nemotron-3-ultra-550b-a55b', 'eac/nemotron-3-ultra-550b-a55b:free'],
+  ['eac/nemotron-3-nano-omni-30b-a3b-reasoning', 'eac/nemotron-3-nano-omni-30b-a3b-reasoning:free'],
 ]) {
   const aliases = [buildEacCatalog([eacId])[0], buildKiloCatalog([{ id: kiloId, isFree: true }])[0]]
   for (const row of aliases) {
-    verifyCorrection(`hide NVIDIA alias from ${row.channel}`,
+    verifyCorrection(`hide EAC alias from ${row.channel}`,
       directoryView(aliases, visibilitySettings([row.id])).visible, [])
   }
 }
@@ -258,7 +258,7 @@ for (const [eacId, kiloId] of [
 // hiding one row leaves its twin in the picker.
 for (const [label, rows] of [
   ['Nemotron 3 Ultra', [buildCatalog(['nemotron-3-ultra-free'])[0],
-    buildKiloCatalog([{ id: 'nvidia/nemotron-3-ultra-550b-a55b:free', isFree: true }])[0]]],
+    buildKiloCatalog([{ id: 'eac/nemotron-3-ultra-550b-a55b:free', isFree: true }])[0]]],
   ['Ling 3.1 Flash', [buildCatalog(['ling-3.1-flash-free'])[0],
     buildKiloCatalog([{ id: 'inclusionai/ling-3.1-flash', isFree: true }])[0]]],
 ]) {
@@ -652,7 +652,7 @@ let transformSync
 try { ({ transformSync } = createRequire(new URL('../packages/standalone/package.json', import.meta.url))('esbuild')) } catch {}
 if (transformSync) {
 const modelsSource = fs.readFileSync(new URL('../packages/standalone/frontend/models.tsx', import.meta.url), 'utf8')
-const accessSource = fs.readFileSync(new URL('../packages/standalone/frontend/nvidia.ts', import.meta.url), 'utf8')
+const accessSource = fs.readFileSync(new URL('../packages/standalone/frontend/eac-models.ts', import.meta.url), 'utf8')
 const modelsBody = accessSource.replace(/^export /gm, '') + '\n' + modelsSource.slice(modelsSource.indexOf('const availabilityNames')).replace('export function Models', 'function Models')
 cells.length = 0
 const standaloneSummary = { settings: {

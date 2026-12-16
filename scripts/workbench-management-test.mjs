@@ -140,9 +140,11 @@ try {
   await check('provider directory exposes only user-managed presets with no stored secret', async () => {
     const before = await api('/providers')
     assert.equal(before.body.registry.length, 76)
-    assert.equal(before.body.registry.some(row => row.id === 'nvidia_nim'), false)
-    for (const action of ['save', 'test', 'discover']) {
-      assert.equal((await api('/providers/' + action, { providerId: 'nvidia_nim' })).status, 400)
+    assert.equal(before.body.registry.some(row => row.id === 'eac_models'), false)
+    for (const action of ['save', 'test', 'discover', 'remove']) {
+      const paused = await api('/providers/' + action, { providerId: 'eac_models' })
+      assert.equal(paused.status, 503)
+      assert.deepEqual(paused.body, { code: 'eac_service_unavailable', error: 'EAC 模型服务升级中，暂时不可用' })
     }
     assert.deepEqual(before.body.configured, {})
     const saved = await api('/providers/save', { providerId: 'deepseek', apiKey: 'isolated-provider-secret', enabled: true, models: ['http-test'] })

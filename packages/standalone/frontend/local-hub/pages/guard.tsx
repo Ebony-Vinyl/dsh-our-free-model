@@ -1,4 +1,4 @@
-import { displayModelName } from '../../nvidia'
+import { displayModelName } from '../../eac-models'
 import { useEffect, useState } from 'react'
 import { ShieldCheck, ShieldAlert, ShieldQuestion, History, Save, SlidersHorizontal, ListChecks } from 'lucide-react'
 import { Badge, Button, Card } from '../../components/ui'
@@ -124,7 +124,7 @@ export default function Guard(_props: StudioProps) {
   }
   const icon = decision?.action === 'allow' ? <ShieldCheck size={18} /> : decision?.action === 'block' ? <ShieldAlert size={18} /> : <ShieldQuestion size={18} />
   return <div className="lh-capability"><Heading page="guard" />
-    <div className="lh-cap-model">{icon}<div><span>{t('lh.guard.currentModel')}</span><strong><bdi>{action.locked ? 'EAC' : displayModelName(decision?.model ?? 'nvidia/nemotron-3.5-content-safety')}</bdi></strong><p>{t('lh.guard.modelReason')}</p></div></div>
+    <div className="lh-cap-model">{icon}<div><span>{t('lh.guard.currentModel')}</span><strong><bdi>{action.locked ? 'EAC' : displayModelName(decision?.model ?? 'eac/nemotron-3.5-content-safety')}</bdi></strong><p>{t('lh.guard.modelReason')}</p></div></div>
     <ResourceState resource={policies} />
     {action.error && <Notice error>{action.error}<div className="lh-actions"><Button size="sm" variant="outline" disabled={action.locked} onClick={run}>{t('lh.action.retry')}</Button></div></Notice>}
     <div className="lh-cap-grid lh-review-grid">

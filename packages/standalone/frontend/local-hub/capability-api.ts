@@ -46,11 +46,14 @@ export const capabilityApi = {
 }
 
 // These operations do not dispatch a model request. Keep them usable even
-// when the NVIDIA host port is locked; new operations default to locked.
+// when the EAC host port is locked; new operations default to locked.
 const localActions = new Set(['delete-document', 'save-policy', 'validate', 'keyword-search'])
 
 export function useCapabilityAction(failure: (reason: unknown) => string = hubFailure) {
-  const { nvidia: { locked }, status } = useHub()
+  const { status } = useHub()
+  // A fresh login does not make the paused transport usable. Local operations
+  // remain available without polling account state.
+  const locked = true
   const retrieval = status?.modules.find(row => row.id === 'retrieval')?.state as { vectorEnabled?: boolean } | undefined
   const router = status?.modules.find(row => row.id === 'router')?.state as { classifier?: string } | undefined
   const blockIndex = locked && retrieval?.vectorEnabled !== false

@@ -87,9 +87,10 @@ const sourceFiles = [
   // The semver helpers extensions.js imports (updater.js is not shipped here)
   'src/semver.js',
   'src/providers/index.js',
+  'src/eac-compat.js',
   'src/providers/registry.json',
   // embeddings-forward reads this file at runtime, outside the module import graph.
-  'src/providers/nvidia-capabilities.json',
+  'src/providers/eac-capabilities.json',
   'src/route/classify.js',
   ...['index', 'inject', 'prompts'].map(name => `src/token-saver/${name}.js`),
   ...['index', 'constants', 'autodetect', 'applyFilter', 'hitLine', 'registry']

@@ -25,7 +25,7 @@ export type ModelEntry = { id: string; family: string; params: number; activePar
   capabilities: string[]; tiers: string[]; evidence?: Evidence }
 export type Metric = { value: number | null; unit: string; source: 'measured' | 'estimated' | 'unavailable'; collectedAt: string | null; reasonCode: string | null; evidence?: Evidence | null }
 export type HardwareView = { collectedAt: string; cpu: { label: string; cores: number | null; threads: number | null }; ram: { totalBytes: number | null; availableBytes: number | null };
-  gpus: { id: string; label: string; memoryMode: 'dedicated' | 'shared' | 'unknown'; totalBytes: number | null; availableBytes: number | null; backends: string[] }[];
+  gpus: { id: string; memoryMode: 'dedicated' | 'shared' | 'unknown'; totalBytes: number | null; availableBytes: number | null; backends: string[] }[];
   locations: { id: string; label: string; freeBytes: number | null; writable: boolean | null; isSystem: boolean }[] }
 export type ModelView = { entry: ModelEntry; name: string; engineId: string; installed: boolean;
   stages: { downloaded: boolean; filesVerified: boolean; processReady: boolean; inferenceEvidence: Evidence | null };

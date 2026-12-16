@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import http from 'node:http'
 import { createRequire } from 'node:module'
-import { setNvidiaAccessReader } from '../src/aggregate.js'
+import { setEacAccessReader } from '../src/aggregate.js'
 
 const require = createRequire(import.meta.url)
 const MODULES = process.env.OFM_PREVIEW_MODULES ?? 'C:/Users/HUAWEI/.dsh/profiles/desktop/node_modules'
@@ -50,14 +50,14 @@ const upstreamUrl = `http://127.0.0.1:${upstream.address().port}/v1`
 
 const dataDir = fs.mkdtempSync(path.join(import.meta.dirname, '.ofm-studio-preview-'))
 fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ version: 3,
-  aggregate: { enabled: true, providers: { nvidia_nim: { enabled: true, apiKey: 'preview-key', baseUrl: upstreamUrl } } } }))
+  aggregate: { enabled: true, providers: { eac_models: { enabled: true, apiKey: 'preview-key', baseUrl: upstreamUrl } } } }))
 
 const { startStandalone } = await import('../packages/standalone/service.mjs')
-const nvidiaAccess = () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
-const service = await startStandalone({ dataDir, port: 0, refresh: false, nativeCandidate: false, nvidiaAccess, logger: { warn() {}, log() {} } })
+const eacAccess = () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
+const service = await startStandalone({ dataDir, port: 0, refresh: false, nativeCandidate: false, eacAccess, logger: { warn() {}, log() {} } })
 await service.ready
-const releaseNvidiaAccess = setNvidiaAccessReader(nvidiaAccess)
-process.once('exit', releaseNvidiaAccess)
+const releaseEacAccess = setEacAccessReader(eacAccess)
+process.once('exit', releaseEacAccess)
 const token = new URL(service.managementUrl).hash.slice('#login='.length)
 
 const browser = await playwright.chromium.launch({ channel: 'msedge' })
@@ -144,8 +144,8 @@ await page.screenshot({ path: path.join(OUT, 'review-narrow.png'), fullPage: tru
 await context.close()
 await browser.close()
 await service.close()
-releaseNvidiaAccess()
-process.removeListener('exit', releaseNvidiaAccess)
+releaseEacAccess()
+process.removeListener('exit', releaseEacAccess)
 upstream.closeAllConnections()
 upstream.close()
 fs.rmSync(dataDir, { recursive: true, force: true })
