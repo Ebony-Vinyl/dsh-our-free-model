@@ -39700,7 +39700,7 @@ function traeMaxModeFields(maxContext, outputMax) {
     max_tokens: output
   };
 }
-function transformToSOLOBody(openaiBody, modelMapping, channel) {
+function transformToSOLOBody(openaiBody, modelMapping, channel, logger2) {
   const body = {
     ...openaiBody,
     stream: true,
@@ -39716,7 +39716,7 @@ function transformToSOLOBody(openaiBody, modelMapping, channel) {
   body.config_name = configName;
   body.model = configName;
   normalizeToolChoice(body);
-  normalizeTools(body);
+  normalizeTools(body, logger2);
   return body;
 }
 function transformSOLOMessage(msg) {
@@ -39747,6 +39747,15 @@ function transformSOLOMessage(msg) {
   if (content === null || content === void 0) {
   } else if (typeof content === "string") {
     result.content = [{ type: "text", text: content }];
+  } else if (Array.isArray(content)) {
+    result.content = content.flatMap((part) => {
+      if (typeof part === "string") return [{ type: "text", text: part }];
+      if (typeof part === "object" && part !== null && typeof part.type === "string") return [part];
+      return [];
+    });
+  } else if (typeof content === "object") {
+    const block = content;
+    result.content = typeof block.type === "string" ? [block] : [{ type: "text", text: JSON.stringify(block) }];
   }
   return result;
 }
@@ -39794,17 +39803,29 @@ function normalizeToolChoice(body) {
   }
   delete body.tool_choice;
 }
-function normalizeTools(body) {
+function normalizeTools(body, logger2) {
   const raw = body.tools;
-  if (!Array.isArray(raw) || raw.length === 0) return;
+  if (raw === void 0) return;
+  if (!Array.isArray(raw)) {
+    delete body.tools;
+    return;
+  }
+  if (raw.length === 0) return;
   const out = [];
-  for (const item of raw) {
+  for (const [index, item] of raw.entries()) {
     if (typeof item !== "object" || item === null) continue;
     const t = item;
     const fn = t.function;
-    if (fn === void 0) continue;
+    if (fn === void 0) {
+      logger2?.warn?.(`[channel-pack] trae: tools[${index}] has no function definition; dropped`);
+      continue;
+    }
     const params = fn.parameters;
-    if (typeof params === "object" && params !== null) {
+    if (params !== void 0 && params !== null && typeof params !== "string") {
+      if (Array.isArray(params)) {
+        logger2?.warn?.(`[channel-pack] trae: tools[${index}] parameters is an array, not a schema; dropped`);
+        continue;
+      }
       fn.parameters = JSON.stringify(params);
     }
     out.push(t);
