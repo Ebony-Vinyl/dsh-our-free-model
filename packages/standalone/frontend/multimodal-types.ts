@@ -72,11 +72,12 @@ type AsrModel = AudioModel & { languages: ['en-US']; inputFormats: ['wav']; form
 export type ChatModel = { id: string; label: string; vision: boolean | null; local: boolean }
 
 export interface MultimodalView {
+  error?: { code: string; message: string }
   mode: 'live' | 'demo'
   gatewayBaseUrl: string
   forwardEnabled: boolean
   hasKey: boolean
-  nvidiaEnabled: boolean
+  eacEnabled: boolean
   config: MultimodalConfig
   speechModels: SpeechModel[]
   asrModels: AsrModel[]

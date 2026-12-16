@@ -76,9 +76,9 @@ test('tier hints override difficulty before a numeric budget lowers one tier', (
 
 test('the three fixed model tiers expose estimates and descriptions', () => {
   assert.deepEqual(ROUTING_TIERS.map(tier => tier.modelId), [
-    'nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b',
-    'nvidia_nim/nvidia/nemotron-3.5-bolt-e4b',
-    'nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b',
+    'eac_models/eac/nemotron-3.5-lightning-30b-a3b',
+    'eac_models/eac/nemotron-3.5-bolt-e4b',
+    'eac_models/eac/nemotron-3-ultra-550b-a55b',
   ])
   assert.deepEqual(ROUTING_TIERS.map(tier => tier.estimatedCostPer1k), [0.0002, 0.0009, 0.004])
   assert.ok(ROUTING_TIERS.every((tier, index, rows) => index === 0 || tier.estimatedCostPer1k > rows[index - 1].estimatedCostPer1k))

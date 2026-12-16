@@ -200,7 +200,7 @@ const analytics = {
       fs.renameSync(temp, file)
       this.dirty = false
     } catch (error) {
-      console.log(JSON.stringify({ lane: 'eac-node', fault: 'stats flush failed: ' + String(error?.message ?? error).slice(0, 100) }))
+      console.log(JSON.stringify({ lane: 'eac-node', fault: 'stats flush failed' }))
     }
   },
   /** Test seam: the analytics module is a process-wide singleton. */
@@ -533,25 +533,30 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
       res.on('close', onClientGone)
 
       try {
-        const bodyText = req.method === 'POST' || req.method === 'PUT' ? Buffer.concat(chunks).toString('utf8') : ''
+        const bytes = req.method === 'POST' || req.method === 'PUT' ? Buffer.concat(chunks) : undefined
         const isChat = req.method === 'POST' && url.pathname.endsWith('/chat/completions')
+        const capability = url.pathname.startsWith(prefix + '/v1/eac/')
+        const listing = url.pathname === prefix + '/v1/models'
+        const restricted = capability || ((listing || isChat) && Boolean(env.EAC_UPSTREAM_ROUTES))
         let model = null
-        if (isChat) { try { model = String(JSON.parse(bodyText).model ?? '') || null } catch { /* malformed body is the caller's fault */ } }
+        if (isChat) { try { model = String(JSON.parse(bytes.toString('utf8')).model ?? '') || null } catch { /* malformed body is the caller's fault */ } }
 
-        // ── GitHub authorization gate on chat turns ───────────────────────
-        // The listing stays open so the plugin can show the lane (locked)
-        // before anyone logs in; the turn is where the per-user token — and
-        // behind it a live star verdict — is required. `check` reads the
-        // stored verdict and never waits on GitHub.
+        // New capabilities and their directory are never available on the
+        // legacy signing-only path. Do not treat a shared signature as a user.
         let accountKey = null
-        if (isChat) {
+        let verifiedEac = false
+        if (isChat || restricted || (listing && auth.enforcement)) {
           const verdict = auth.check(String(req.headers['x-ofm-user'] ?? ''))
           if (verdict.ok !== true) {
-            analytics.record({ hash: ipHash, chat: true, status: 401, tokensIn: 0, tokensOut: 0, model, rejected: true })
+            analytics.record({ hash: ipHash, chat: isChat, status: 401, tokensIn: 0, tokensOut: 0, model, rejected: true })
             const message = verdict.reason === 'unstarred'
               ? `GitHub 授权无效：请先 star ${auth.stats().repo}，再在插件设置页重新登录（${verdict.detail ?? 'star removed'}）`
               : '需要 GitHub 授权：请在插件设置页用 GitHub 登录，并 star 仓库后使用 EAC 模型'
             return json(res, 401, { error: { message, type: 'AuthorizationRequired', reason: verdict.reason ?? 'missing' } })
+          }
+          verifiedEac = auth.configured && auth.enforcement && verdict.required === true && auth.currentStar(verdict.user)
+          if ((restricted || listing) && !verifiedEac) {
+            return json(res, 403, { error: { message: 'EAC verification required', code: 'star_required' } })
           }
           if (typeof verdict.githubId === 'string' && verdict.githubId !== '') {
             accountKey = analytics.ipHash(`account:${verdict.githubId}`, logSalt)
@@ -576,8 +581,9 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
         // is taken (no await in between, so the event loop cannot interleave),
         // which is what keeps a rejection from consuming a slot the request
         // never releases.
-        const ipNext = isChat && concLimit > 0 ? (inflight.get(ipHash) ?? 0) + 1 : null
-        const acctNext = isChat && accountKey !== null && tokenConcLimit > 0 ? (tokenInflight.get(accountKey) ?? 0) + 1 : null
+        const counted = isChat || (capability && req.method === 'POST')
+        const ipNext = counted && concLimit > 0 ? (inflight.get(ipHash) ?? 0) + 1 : null
+        const acctNext = counted && accountKey !== null && tokenConcLimit > 0 ? (tokenInflight.get(accountKey) ?? 0) + 1 : null
         if (ipNext !== null && ipNext > concLimit) {
           analytics.record({ hash: ipHash, chat: true, status: 429, tokensIn: 0, tokensOut: 0, model, rejected: true })
           return json(res, 429, { error: { message: 'concurrency limit reached for this IP (' + concLimit + ' in-flight)' } })
@@ -592,7 +598,7 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
         }
         if (acctNext !== null) tokenInflight.set(accountKey, acctNext)
         releaseConc = () => {
-          if (!isChat || concReleased) return
+          if (!counted || concReleased) return
           concReleased = true
           if (concLimit > 0) {
             const current = (inflight.get(ipHash) ?? 1) - 1
@@ -614,13 +620,14 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
         const request = new Request('http://127.0.0.1' + (req.url ?? '/'), {
           method: req.method,
           headers,
-          body: req.method === 'POST' || req.method === 'PUT' ? bodyText : undefined,
+          body: bytes,
           // Ties the core's upstream call to the client connection: when the
           // caller disappears the relay connection is torn down too, instead of
           // staying open and billing capacity for an answer nobody will read.
           signal: clientAbort.signal,
         })
         const response = await gateway.fetch(request, { ...env, RATE_LIMITER: env.RATE_LIMITER ?? limiters.RATE_LIMITER, DAILY_LIMITER: env.DAILY_LIMITER ?? limiters.DAILY_LIMITER }, {
+          verifiedEac,
           waitUntil() {},
           passThroughOnException() {},
           // The core calls this once admission has fully passed and it is about
@@ -673,9 +680,12 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
         const upstream = Readable.fromWeb(response.body)
         upstreamStream = upstream
         upstream.on('data', chunk => {
-          const text = chunk.toString('utf8')
-          res.write(text)
-          scanner.push(text)
+          // Binary responses and split UTF-8 code points must survive untouched.
+          if (isChat) scanner.push(chunk.toString('utf8'))
+          if (!res.write(chunk)) {
+            upstream.pause()
+            res.once('drain', () => upstream.resume())
+          }
         })
         upstream.on('end', () => {
           scanner.end()
@@ -688,7 +698,9 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
         upstream.on('error', () => {
           stopKeepalive()
           releaseConc()
-          try { res.destroy() } catch { /* client already gone */ }
+          if (capability && isChat && (earlySent || response.headers.get('content-type')?.includes('text/event-stream'))) {
+            emitInStreamError({ error: { code: 'EAC_UPSTREAM_FAILED', message: 'EAC stream interrupted' } })
+          } else res.destroy()
         })
       } catch (error) {
         // The gates may already be holding this request's slots; a thrown
@@ -704,7 +716,7 @@ export function createGatewayServer(hostEnv = {}, options = {}) {
           if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
           res.end(JSON.stringify({ error: { message: 'gateway request failed' } }))
         }
-        console.log(JSON.stringify({ lane: 'eac-node', fault: String(error?.message ?? error).slice(0, 160) }))
+        console.log(JSON.stringify({ lane: 'eac-node', fault: 'gateway request failed' }))
       }
     })
     req.on('error', () => res.destroy())
@@ -734,7 +746,7 @@ if (directRun || pm2Run) {
   const host = env.HOST || '127.0.0.1'
   const port = Number.parseInt(env.PORT ?? '17788', 10) || 17788
   createGatewayServer(env).listen(port, host, () => {
-    console.log(`eac gateway listening on ${host}:${port} → ${String(env.UPSTREAM_URL ?? '(UPSTREAM_URL not set)')}`)
+    console.log(`eac gateway listening on ${host}:${port}`)
   })
   const file = statsFile(env)
   const timer = setInterval(() => analytics.flush(file), 30_000)

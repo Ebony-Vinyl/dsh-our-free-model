@@ -83,7 +83,7 @@ entries and is not a successful-provider count.
 | anthropic, deepseek, xai, minimax, minimax-cn, mistral, groq, kilo, together, fireworks, siliconflow, ollama, lmstudio | Same IDs |
 | openai, google, google-vertex, moonshot, kimi-code-cn, zhipu, zai | openai_api, gemini, vertex, kimi, kimi_code, glm-cn, zai_api + zai |
 | xiaomi, baidu-qianfan, volcengine, qwen, bedrock-mantle, azure | xiaomi-tokenplan, baidu, volcengine-ark, alibaba_cloud, bedrock, azure_openai |
-| ollama-cloud, openrouter, opencode-go, clinepass, opencode-zen, nvidia | ollama_cloud, open_router, opencode_go, cline_pass, opencode_zen, nvidia_nim |
+| ollama-cloud, openrouter, opencode-go, clinepass, opencode-zen, eacModels | ollama_cloud, open_router, opencode_go, cline_pass, opencode_zen, eac_models |
 
 Twenty-six Magpie defaults have no matching built-in definition in that registry.
 The numbers below are lines in upstream `internal/provider/presets.go`.

@@ -96,7 +96,7 @@ Anonymous free channels require no account or API key. Availability depends on y
 | :--- | :--- |
 | Talk to a model without a key | The free lane talks to the OpenCode keyless gateway directly; the Kilo free pool goes through Kilo's public gateway. Neither needs an account |
 | Use quota you already have | Ten account channels work out of the box: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, ZCode, Gemini |
-| Use a key you already bought | The aggregate lane ships a registry of 77 providers; a key makes its models appear as `provider/model` in the same list, for example `minimax-cn/MiniMax-M4` |
+| Use a key you already bought | The aggregate lane ships a registry of 76 providers; a key makes its models appear as `provider/model` in the same list, for example `minimax-cn/MiniMax-M4` |
 | Control how much thinking costs | Models with an effort menu get their own level sent as `reasoning_effort`; the rest use a budget ladder that sends a real token ceiling |
 | Reuse the models from other tools | The local gateway speaks Chat Completions, Responses and Anthropic Messages |
 | Spend fewer tokens on tool output | `tool_result` is rewritten in place before the request leaves; a 40 KB `git diff` can shed about nine tenths of its bytes |
@@ -127,10 +127,10 @@ In DSH, open **Discover → Settings → Plugin indexes** and add either source.
 
 Save the settings, refresh Discover and search for **Our Free Model**. Check that the package name is `@ebony-vinyl/dsh-our-free-model` and select **Install**. DSH selects the latest stable version compatible with your host.
 
-You can also install 3.1.0 directly from the command line.
+You can also install 3.1.1 directly from the command line.
 
 ```sh
-dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.0
+dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.1
 ```
 
 ### Install from npm
@@ -150,7 +150,7 @@ The bare name `dsh-our-free-model` on npm is packaged by a third party and does 
 When the host restricts `link:` dependencies or junctions, install a tarball built from audited source into the profile: put the package in `<DSH_HOME>/profiles/<profile>/vendor/`, point the profile's `package.json` dependencies at it, and append `dsh-our-free-model` to `dsh.profile.bundles`.
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.0.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.1.tgz"
 ```
 
 The filename version follows this repository's `package.json`; do not substitute a same-named npm registry version. Full steps and caveats are in the [install notes](docs/install.md#手工安装本地-tarball).
@@ -161,7 +161,7 @@ Download the Windows x64 `-setup.exe` or Apple Silicon `.dmg` from [Releases](ht
 
 ### Standalone local service
 
-Browse the NVIDIA NIM preview in the model list or the DSH plugin’s EAC models panel without signing in. To use verified embedding models through `POST /v1/embeddings`, enable forwarding, configure NVIDIA NIM and its API key, and complete GitHub sign-in and Star verification in EAC.
+**EAC models depend on gateway availability.** Sign in, complete Star verification and refresh the EAC list to see enabled chat models. Legacy hosted routes, embeddings and cloud speech remain paused. See the [maintenance notes](docs/local-hub/eac-capabilities.md).
 
 Runs without dsh. From the root of the full repository:
 
@@ -183,7 +183,7 @@ It defaults to `~/.our-free-model` and port 18900, has its own API key, and neve
 | Kilo free pool | Kilo AI's public gateway | Nothing |
 | EAC | A gateway the project maintainers run | A GitHub login and a star on this repository |
 | Ten account channels | Each channel's own official endpoints | An account on that platform |
-| Aggregate lane | The official endpoints of 77 providers | Your own API key |
+| Aggregate lane | The official endpoints of 76 providers | Your own API key |
 | Fallback chains | Any combination of the lanes above | Nothing extra |
 
 Free quota is granted unilaterally by upstream and can be rate-limited, priced or withdrawn. Kilo's free pool states on its model cards that prompts may be logged by the upstream provider and used to improve their services, so do not send sensitive content. The full destination list, triggers and local credential discovery paths are in [network and privacy boundaries](docs/privacy-and-network.md).
@@ -231,6 +231,7 @@ Past verification rounds, moved out of this README as of v2.9.1, are archived in
 The measured basis for each of these is in the [feature guide](docs/features.md#已知边界).
 
 - **"Unlimited" does not mean unrated.** The free lane has no quota system, but it meters by session and returns 429 when you saturate it in a short window. The plugin marks that model as rate-limited and the next probe restores it.
+- **Tool follow-ups.** Aggregate and API subscription requests replay reasoning only for the immediately preceding tool calls, once all results arrive and both source and destination are confirmed as the official DeepSeek Chat API. A different site or missing source record disables replay.
 - **Thinking and the answer share one output budget.** Some models stay silent for 60–70 seconds while reasoning and send no reasoning frames at all; such turns end with `stop` and an empty body. Raise the per-call output ceiling above 16K, or use a model whose card says `reasoning: false`.
 - **The speed column may read —.** A model whose answer lands in one or two large frames, or whose reasoning is not streamed, has no measurable window. The dashboard leaves it blank rather than counting thinking time as output speed.
 - **Upstream sessions are isolated per conversation.** A turn without a session id joins one reserved global session and shares upstream state with other id-less turns. Use the session-id call shape when running several sensitive conversations in parallel.

@@ -111,6 +111,20 @@ DSH_HOME= dsh --profile  --dump-config | grep our-free-model
 
 ---
 
+## Windows 桌面版覆盖安装
+
+如果 3.1.0 下载完更新后安装程序没有打开，或提示「安装交接未就绪」，请手动覆盖安装一次。旧版仍负责启动第一次升级。
+
+1. 从[正式发布页](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest)的 Assets 下载 Windows x64 安装包和同一版本的 `SHA256SUMS`。下载困难时，可以在另一台能访问 GitHub 的设备上下载这两个文件后一起拷贝。
+2. 在文件所在目录打开 PowerShell，把下面命令中的 `<版本>` 换成实际版本号。命令只计算文件的 SHA-256 校验值。
+
+   ```powershell
+   Get-FileHash -Algorithm SHA256 -LiteralPath ".\Our.Free.Model_<版本>_x64-setup.exe" | Select-Object -ExpandProperty Hash
+   ```
+
+3. 用记事本打开 `SHA256SUMS`，找到安装包同名的那一行。逐字比较全部 64 位校验值，忽略字母大小写。如果找不到同名记录或数值不一致，请停止安装，重新下载并核对。
+4. 确认一致后退出 OFM，运行安装程序并选择原安装位置。保留 `~/.our-free-model` 配置目录。再次打开「应用更新」检查当前版本。
+
 ## 常见安装报错
 
 ### `ERR_PNPM_VIRTUAL_STORE_DIR_MAX_LENGTH_DIFF`

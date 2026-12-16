@@ -4,8 +4,8 @@ import { isAbsolute } from 'node:path'
 import { LocalHubError } from '../contracts.mjs'
 import { measureOpenAiStream } from './stream.mjs'
 
-export const NVIDIA_MEMORY_ARGS = Object.freeze(['--query-gpu=index,memory.used', '--format=csv,noheader,nounits'])
-export function parseNvidiaMemory(text) {
+export const GPU_MEMORY_ARGS = Object.freeze(['--query-gpu=index,memory.used', '--format=csv,noheader,nounits'])
+export function parseGpuMemory(text) {
   const out = {}
   for (const line of text.trim().split(/\r?\n/)) {
     const m = /^(\d+)\s*,\s*(\d+(?:\.\d+)?)\s*$/.exec(line)

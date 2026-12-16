@@ -1,9 +1,9 @@
 export const ROUTING_TIERS = Object.freeze([
-  Object.freeze({ tier: 'cheap', modelId: 'nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b',
+  Object.freeze({ tier: 'cheap', modelId: 'eac_models/eac/nemotron-3.5-lightning-30b-a3b',
     description: 'Fast answers for short questions and straightforward tasks.', estimatedCostPer1k: 0.0002, estimatedLatencyMs: 250 }),
-  Object.freeze({ tier: 'balanced', modelId: 'nvidia_nim/nvidia/nemotron-3.5-bolt-e4b',
+  Object.freeze({ tier: 'balanced', modelId: 'eac_models/eac/nemotron-3.5-bolt-e4b',
     description: 'Balanced reasoning for analysis, comparison and medium tasks.', estimatedCostPer1k: 0.0009, estimatedLatencyMs: 800 }),
-  Object.freeze({ tier: 'strong', modelId: 'nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b',
+  Object.freeze({ tier: 'strong', modelId: 'eac_models/eac/nemotron-3-ultra-550b-a55b',
     description: 'Deeper reasoning for code, multi-step tasks and expert problems.', estimatedCostPer1k: 0.004, estimatedLatencyMs: 2500 }),
 ])
 

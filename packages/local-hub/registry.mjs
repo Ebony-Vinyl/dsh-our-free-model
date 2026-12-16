@@ -11,45 +11,30 @@ import { createRetrievalModule } from './retrieval/index.mjs'
 import { createGuardModule } from './guard/index.mjs'
 import { structuredHost } from './structured/hosted.mjs'
 import { createStructuredModule } from './structured/index.mjs'
-import { createNvidiaHostPorts } from './shared/nvidia-ports.mjs'
-import { createWebSearchPort } from './shared/web-search.mjs'
+import { EAC_PAUSED } from '../../src/eac-compat.js'
 import { createRouterModule } from './router/index.mjs'
 import { createReviewModule } from './review/index.mjs'
 import { createResearchModule } from './research/index.mjs'
-import { createResearchFetcher } from './research/fetch.mjs'
 import { createVisionManagement } from './vision/management.mjs'
 
 // Integration owner adds reviewed static imports here as feature branches merge.
 export const MODULE_FACTORIES = Object.freeze([createHardwareCatalogDownloadsModule, createMarketModule, createHubLlmModule, createMediaModule,
   ctx => createVoiceModule(ctx, { expose: ctx.exposeVoice }), createAgentsModule, createConnectorsModule,
-  ctx => createRetrievalModule(ctx, nvidiaPorts(ctx)), ctx => createGuardModule(ctx, nvidiaPorts(ctx)),
-  ctx => createStructuredModule(ctx, structuredHost(ctx.providers)),
-  ctx => createRouterModule(ctx, nvidiaPorts(ctx)), ctx => createReviewModule(ctx, nvidiaPorts(ctx)),
-  ctx => createResearchModule(ctx, researchPorts(ctx)), ctx => createVisionManagement(ctx, nvidiaPorts(ctx)), createBunRuntimeModule])
+  ctx => createRetrievalModule(ctx, {}), ctx => createGuardModule(ctx, {}),
+  ctx => createStructuredModule(ctx, structuredHost()),
+  ctx => createRouterModule(ctx, {}), ctx => createReviewModule(ctx, {}),
+  ctx => createResearchModule(ctx, { model: null }), ctx => createVisionManagement(ctx, {}), createBunRuntimeModule])
 
 /** Research reaches arbitrary public sites found by the search port; every
  * request still passes the private-address, credential and DNS-pinning checks. */
 export const RESEARCH_ALLOWED_HOSTS = undefined
-const searchCache = new WeakMap()
-function researchPorts(ctx) {
-  const ports = nvidiaPorts(ctx)
-  if (!ports.chat) return { model: null }
-  if (!searchCache.has(ctx)) searchCache.set(ctx, createWebSearchPort())
-  return { ...ports, search: searchCache.get(ctx), fetchPage: createResearchFetcher({ allowPublicHosts: true }),
-    allowPublicHosts: true, model: ports.models?.chat ?? null }
-}
-
-/** One host-only port set per hub. The aggregate config stays behind a
- * getter, so a settings change is visible without copying credentials. */
-const portCache = new WeakMap()
-function nvidiaPorts(ctx) {
-  if (!portCache.has(ctx)) {
-    const read = ctx.providers?.nvidiaAggregate
-    const access = ctx.providers?.nvidiaAccess
-    portCache.set(ctx, typeof read === 'function' ? createNvidiaHostPorts({ aggregate: read, access, signal: ctx.signal }) : {})
-  }
-  return portCache.get(ctx)
-}
+// Refuse dependent operations before a module can create a job, fetch search
+// results or choose another model. Local editing, validation and history remain.
+const pausedRoutes = new Set([
+  '/structured/models', '/structured/predict', '/router/route', '/router/execute',
+  '/guard/classify', '/guard/pipeline', '/review/run', '/review/improve', '/research/run',
+  '/vision/describe', '/vision/extract', '/vision/compare', '/rag/answer',
+])
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']
 const CORE_PATH = /^\/(?:status|capabilities|jobs|events)(?:\/|$)|^\/engines$/
 /** Vision routes carry base64 images: 4 * ceil(4MiB / 3) * 4 + 64KiB. */
@@ -93,7 +78,10 @@ export async function createRegistry(ctx, { factories = MODULE_FACTORIES } = {})
             return left.length === right.length && left.every((part, index) => part === right[index] || part.startsWith(':') || right[index].startsWith(':'))
           }
           if (routes.has(key) || [...routes.values()].some(overlaps)) fail('LH_DUPLICATE_ID')
-          routes.set(key, Object.freeze({ ...route, moduleId: module.id }))
+          const handle = factories === MODULE_FACTORIES && pausedRoutes.has(route.path)
+            ? () => fail(EAC_PAUSED.code, 503)
+            : route.handle
+          routes.set(key, Object.freeze({ ...route, handle, moduleId: module.id }))
         }
         modules.set(module.id, module)
       } catch (error) { await Promise.resolve().then(() => owned.close()).catch(() => {}); throw error }
