@@ -196,6 +196,12 @@ try {
     assert.equal((await api('/workbench/clients/save', { id: 'codex', executable: process.execPath, cwd: scratch, mode: 'gateway' })).status, 200)
     assert.equal((await api('/workbench/clients/launch', { id: 'codex' })).status, 409)
     assert.equal((await api('/workbench/clients/save', { id: 'codex', args: ['arbitrary'] })).status, 400)
+    const archived = 'eac_models/eac/nemotron-3-ultra'
+    assert.equal((await api('/workbench/clients/save', { id: 'codex', model: archived })).status, 200)
+    const stored = (await api('/workbench')).body.clients.find(client => client.id === 'codex')
+    assert.equal(stored.model, archived)
+    assert.equal(stored.modelPaused, true)
+    assert.equal((await api('/workbench/clients/launch', { id: 'codex' })).status, 409)
   })
   await check('routing CRUD publishes groups, previews capacities and rejects recursive membership', async () => {
     const model = (await api('/summary')).body.catalog.find(row => row.channel !== 'combo').id

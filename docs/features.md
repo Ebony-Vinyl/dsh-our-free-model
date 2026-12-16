@@ -60,6 +60,10 @@ DeepSeek Harness 桌面端（Electron 壳）与 DSH Tauri：使用内核提供�
 
 默认仅观察。可在启动前设置环境变量 `OFM_ACCOUNT_BREAKER=1` 启用进程内熔断。一个账号在同一模型上连续 5 次上游或网络失败时暂缓请求，默认 30 秒，期满只允许一次试探，成功后恢复。可用 `OFM_ACCOUNT_BREAKER_FAILURES` 指定 2 到 100 次。重启会清除内存熔断状态，渠道自身的冷却记录不受影响。匿名免费车道仍使用原有额度断路器。
 
+独立端的「用量统计」按所选 7、14 或 30 个自然日显示账号请求成功率、失败原因、限流次数、首字节和总延迟的 P50/P95，以及有生效记录的冷却到期时间。「Agents」可展开各订阅的近 7 天统计。在独立端渠道详情里展开账号列表，也能在每个账号的余额和操作按钮下查看相同的健康读数。旧数据没有样本的区间显示未知。
+
+订阅的可用时长按分钟、小时或天显示。只在手动刷新额度时取样，保留最多 256 个窗口的两次数字读数，不增加轮询。同一账号、同一窗口的两次有效读数需相隔 1–60 分钟，且最近一次在 15 分钟内。仅在剩余百分比下降、重置时刻已知且未变时估算；多窗口取最早耗尽的有效估计。缺少这些条件时显示「无法预测」，不会把 Token 数换算成余额。
+
 ## 聚合渠道
 
 - **聚合渠道，自带 Key**——设置页新增一页，把第三方端点接进同一条模型清单：可手动配置 76 家提供商（OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及无需账号的 Ollama、LM Studio、llama.cpp），写入 Key（本机免账号的提供商不需要）后其模型即以 `provider/model` 出现在选择器里，也可经本地网关调用。Key 只写入本机 0600 的 settings.json，API 只回显 `hasKey` 与 `…abcd` 指纹；每家可单独启停、测试（列表探测，不花一次生成）、发现模型、覆盖 Base URL 与模型清单。OAuth 与 ADC 认证的提供商照常列出，但标注为不可驱动。

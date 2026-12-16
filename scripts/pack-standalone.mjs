@@ -24,6 +24,7 @@ const sourceFiles = [
   'packages/standalone/cli.mjs',
   'packages/standalone/service.mjs',
   'packages/standalone/management.mjs',
+  'packages/standalone/account-health.mjs',
   'packages/standalone/desktop-update.mjs',
   'packages/standalone/release-notes.mjs',
   'packages/standalone/login-terminal.mjs',

@@ -183,6 +183,7 @@ import { spawnSync } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
 import { createRuntimeStores } from '../src/core/runtime.js'
+import { usageWithHealth } from '../packages/standalone/account-health.mjs'
 import { hasPreviousEacSetting, isPreviousProvider, isPreviousEngine, pausedModel, migrateEacSettings } from '../src/eac-compat.js'
 import { baseModelId } from '../src/upstream.js'
 
@@ -204,6 +205,16 @@ test('startup migrates selected models and every saved reference, without rewrit
   const old = LEGACY_VOICE_ENGINE + '/nemotron-3-ultra-550b-a55b'
   const id = LEGACY_PROVIDER + '/' + old
   const current = 'eac_models/eac/nemotron-3-ultra-550b-a55b'
+  // Usage is a read-only projection, including older day buckets and samples.
+  const history = { days: { '2026-12-01': { models: { [id]: { calls: 2 }, [old]: { calls: 1 } } } },
+    samples: [{ model: id, ok: false }] }
+  const view = usageWithHealth(history, [])
+  assert.equal(view.grand.calls, 3)
+  assert.equal(view.models.find(row => row.model === current).paused, true)
+  assert.ok(!view.models.find(row => row.model === 'eac/nemotron-3-ultra-550b-a55b').paused)
+  assert.equal(view.samples[0].model, current)
+  assert.ok(!JSON.stringify(view).includes(LEGACY_VOICE_ENGINE))
+  assert.equal(history.samples[0].model, id)
   const custom = { enabled: true, models: [old], apiKey: 'fixture' }
   const original = {
     aggregate: { providers: { [LEGACY_PROVIDER]: { enabled: false, models: [old], discovered: [old], apiKey: 'fixture' }, custom },

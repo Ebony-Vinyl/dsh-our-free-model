@@ -1,7 +1,7 @@
 import { modelAvailability } from '../../src/model-test.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import { buildStats } from '../../src/core/stats.js'
+import { usageWithHealth, observeQuota, accountsWithHealth, visibleAccounts } from './account-health.mjs'
 import { routableModelIds } from '../../src/core/completion.js'
 import { generateKey } from '../../src/forward.js'
 import { c10Failure, c10Fault, c10UpstreamFault, serveC10Audio, withRequestSignal } from '../../src/forward.js'
@@ -884,7 +884,7 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
     } else if (method === 'GET' && pathname === `${PREFIX}/summary`) {
       json(res, 200, summary())
     } else if (method === 'GET' && pathname === `${PREFIX}/stats`) {
-      json(res, 200, buildStats(stores.stats.get(), runtime.catalog))
+      json(res, 200, usageWithHealth(stores.stats.get(), runtime.catalog))
     } else if (pathname === `${PREFIX}/engine/optional` && method === 'GET') {
       if (!optionalWorkbench) throw fail(503, 'MAGPIE_OPTIONAL_NOT_AVAILABLE')
       json(res, 200, await optionalWorkbench.snapshot())
@@ -934,7 +934,10 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       else await magpieEngine.proxy(req, res, upstream, { prefix: mount, mount })
       return
     } else if (pathname === `${PREFIX}/workbench` && method === 'GET' && workbench) {
-      json(res, 200, { clients: workbench.clients(), accounts: subscriptions?.list() ?? [] })
+      const combos = stores.settings.get().combos
+      const clients = workbench.clients().map(client => pausedSelection(client.model, combos)
+        ? { ...client, modelPaused: true } : client)
+      json(res, 200, { clients, accounts: visibleAccounts(subscriptions?.list() ?? []) })
     } else if (pathname.startsWith(`${PREFIX}/workbench/clients/`) && method === 'POST' && workbench) {
       const body = await readBody(req)
       const action = pathname.slice(`${PREFIX}/workbench/clients/`.length)
@@ -975,7 +978,7 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       try { json(res, 200, await providerManagement[action](body, controller.signal)) }
       finally { res.removeListener('close', abort) }
     } else if (pathname === `${PREFIX}/subscriptions` && method === 'GET' && subscriptions) {
-      json(res, 200, { accounts: subscriptions.list() })
+      json(res, 200, { accounts: accountsWithHealth(subscriptions.list(), stores.stats.get()) })
     } else if (pathname === `${PREFIX}/subscriptions/discover` && method === 'GET' && subscriptions) {
       const discovered = await subscriptions.discover()
       json(res, 200, { candidates: [
@@ -994,11 +997,15 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
         const controller = new AbortController()
         const abort = () => controller.abort()
         res.once('close', abort)
-        try { await subscriptions.refreshQuota({ ...body, signal: controller.signal }) }
+        try {
+          const account = await subscriptions.refreshQuota({ ...body, signal: controller.signal })
+          // Optional stats must never interfere with the real quota refresh.
+          try { observeQuota(stores.stats, account) } catch { /* keep the reading without a forecast */ }
+        }
         finally { res.removeListener('close', abort) }
       } else throw fail(404, msg(req, '订阅操作不存在', 'Subscription operation not found'))
       runtime.syncAggregateCatalog()
-      json(res, 200, { accounts: subscriptions.list() })
+      json(res, 200, { accounts: accountsWithHealth(subscriptions.list(), stores.stats.get()) })
     } else if (method === 'GET' && pathname === `${PREFIX}/feedback`) {
       json(res, 200, feedback.status())
     } else if (method === 'POST' && pathname.startsWith(`${PREFIX}/feedback/`)) {
@@ -1029,8 +1036,14 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
         const controller = new AbortController()
         const abort = () => controller.abort()
         res.once('close', abort)
-        try { json(res, 200, await channels.rpc(body, controller.signal)) }
-        finally { res.removeListener('close', abort) }
+        try {
+          const result = await channels.rpc(body, controller.signal)
+          if (body.method === 'account.list' && result?.ok === true && Array.isArray(result.value?.accounts)) {
+            const accounts = accountsWithHealth(result.value.accounts, stores.stats.get(), Date.now(), 'channel')
+            return json(res, 200, { ...result, value: { ...result.value, accounts } })
+          }
+          json(res, 200, result)
+        } finally { res.removeListener('close', abort) }
       }
     } else if (eac && pathname.startsWith(`${PREFIX}/eac/`)) {
       const params = new URL(req.url, 'http://localhost').searchParams

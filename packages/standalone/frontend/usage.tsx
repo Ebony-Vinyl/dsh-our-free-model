@@ -7,6 +7,7 @@ import { formatNumber, formatCompact } from './format.mjs'
 import { AnimatedNumber } from './components/overview'
 import { usageDays, usageModels } from './usage-data.mjs'
 import type { Host, Stats, UsageModel } from './types'
+import { renderHealth } from './health'
 import './usage.css'
 
 const number = (value: number) => formatNumber(value, numLocale())
@@ -166,6 +167,10 @@ export function Usage({ stats, host, active }: { stats: Stats; host: Host; activ
           {hasHistory && period < 30 ? t.format('use.days', { n: 30 }) : t('nav.models')}</Button></div>}
       <div className="card-foot"><span>{days[0].day} — {days[days.length - 1].day} · {t('use.localDay')}</span><span>{t('use.reportNote')}</span></div>
     </Card>
+    <Card className="usage-health" data-testid="usage-health">
+      <div className="card-heading"><div><h2>{t('health.title')}</h2><p>{t.format('health.period', { n: period })}</p></div></div>
+      {renderHealth(displayedStats.health?.[period])}
+    </Card>
     <Card className="usage-model-panel">
       <div className="card-heading"><div><h2>{t('use.byModel')}</h2><p>{t('use.byModelSub')}</p></div>
         <Badge>{t.format('use.modelCount', { n: number(displayedStats.models.length) })}</Badge></div>
@@ -183,8 +188,9 @@ export function Usage({ stats, host, active }: { stats: Stats; host: Host; activ
         <table className="usage-model-table"><thead><tr>
           <th scope="col">{t('use.colModel')}</th><th scope="col">{t('use.colTurns')}</th><th scope="col">{t('use.colRequests')}</th><th scope="col">{t('use.colInput')}</th>
           <th scope="col">{t('use.colOutput')}</th><th scope="col">{t('use.colFailedTurns')}</th><th scope="col">{t('use.colRecovered')}</th><th scope="col">{t('use.colTtft')}</th><th scope="col">{t('use.colSpeed')}</th>
-        </tr></thead><tbody>{models.rows.map(model => <tr key={model.model} data-usage-model={model.model}>
-          <td><strong>{displayModelName(model.name)}</strong><code>{displayModelName(model.model)}</code></td><td>{number(model.turns)}</td>
+        </tr></thead><tbody>{models.rows.map((model, index) => <tr key={model.model + ':' + index} data-usage-model={model.model}>
+          <td><strong title={model.paused ? t('lh.eacModels.maintenance') : undefined}>{model.paused ? t('lh.eacModels.preview') : displayModelName(model.name)}</strong>
+            <code>{displayModelName(model.model, model.paused)}</code></td><td>{number(model.turns)}</td>
           <td>{number(model.calls)}<small>{t.format('use.failedSmall', { n: number(model.failed) })}</small></td>
           <td>{number(model.input)}</td><td>{number(model.output)}</td><td>{number(model.failedTurns)}</td>
           <td>{number(model.recoveredTurns)}</td><td>{measured(model.avgTtftMs)}<small>ms</small></td><td>{measured(model.tps)}<small>Token/s</small></td>

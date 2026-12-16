@@ -2,7 +2,7 @@ import type { Model, Summary } from './types'
 
 // Older hosts can include the archived catalog even while the provider is
 // unavailable. Hide these rows before the sidebar and other pages count them.
-export const isEacModels = (model: Model) => model.providerId === 'eac_models' || model.id.startsWith('eac_models/')
+export const isEacModels = (model: Pick<Model, 'id' | 'providerId'>) => model.providerId === 'eac_models' || model.id.startsWith('eac_models/')
 
 // Only presentation changes. The wire and actions keep the original ID.
 export const displayModelName = (value: string, catalog = false) =>
