@@ -161,7 +161,7 @@ Download the Windows x64 `-setup.exe` or Apple Silicon `.dmg` from [Releases](ht
 
 ### Standalone local service
 
-Sign in to EAC with GitHub and star the repository. Once verified, open Models in the desktop or standalone app, or EAC Models in the DSH plugin. Enable forwarding to use verified embedding models via `POST /v1/embeddings`.
+**The EAC model service is temporarily unavailable during an upgrade.** The hosted catalog, embeddings and hosted speech are paused even after verification. The separate EAC shared pool, local models and local keyword search remain available. See the [maintenance notes](docs/local-hub/eac-capabilities.md).
 
 Runs without dsh. From the root of the full repository:
 

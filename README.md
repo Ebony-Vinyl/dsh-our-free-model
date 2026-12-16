@@ -169,7 +169,7 @@ npm run start:standalone
 
 默认数据目录 `~/.our-free-model`，端口 18900，拥有自己的 API Key，不读取插件数据。启动后打开终端打印的一次性管理链接即可使用，详见[独立服务说明](packages/standalone/README.md)。
 
-在 EAC 使用 GitHub 登录、给仓库点 Star 并完成核验后，可在桌面版和独立版的「模型清单」或 DSH 插件的「EAC 模型」中查看模型。启用转发后可通过 `POST /v1/embeddings` 调用已核验的向量模型。跨设备使用时需开启局域网中继，并使用独立的 LAN Key。
+**EAC 模型服务升级中，暂时不可用。** 托管模型目录、向量检索和云端语音已暂停，登录或重新核验无法恢复。原有 EAC 协付渠道、本机模型和本地关键词检索仍可使用。详见[维护说明](docs/local-hub/eac-capabilities.md)。
 
 ### 安装遇到问题
 

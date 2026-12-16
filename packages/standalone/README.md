@@ -91,7 +91,7 @@ LAN Key 保存在当前独立目录的 `settings.json` 的 `standaloneLanKey` �
 ## 当前接口与渠道
 
 - `GET /v1/models`
-- `POST /v1/embeddings`，支持已核验的 EAC 向量模型，局域网中继也可使用
+- `POST /v1/embeddings`，本机和局域网中继均保留此入口。请求暂停的 EAC 向量模型会返回 HTTP 503 和 `eac_service_unavailable`
 - `POST /v1/chat/completions`，包括流式与非流式请求
 - `POST /v1/responses`，包括流式与非流式请求
 - 匿名免费模型与 Kilo 免费模型
