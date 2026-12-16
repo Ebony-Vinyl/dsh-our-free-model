@@ -420,6 +420,7 @@ export async function startStandalone({
       readCatalogAccess: readAccess,
       accountChannelRuntime: {
         catalog: () => channels?.publicModelRows() ?? [],
+        state: () => channels?.state(),
         refresh: () => channels?.refresh(),
         complete: (request, onChunk) => channels.complete(request, onChunk),
       },

@@ -10,8 +10,9 @@ import './routing.css'
 
 type Strategy = 'fallback' | 'round-robin' | 'smart' | 'usage' | 'pace'
 interface Combo { id: string; name: string; models: string[]; strategy: Strategy; stickyLimit: number; enabled: boolean }
+type Draft = Omit<Combo, 'id'> & { id?: string }
 interface RoutingModel { id: string; name: string; channel: string }
-interface RoutingData { combos: Combo[]; models: RoutingModel[]; strategies: string[] }
+interface RoutingData { combos: Combo[]; paused?: string[]; suggestion?: Draft | null; models: RoutingModel[]; strategies: string[] }
 interface Preview {
   capacity: { contextWindow?: number | null; maxOutput?: number | null; vision?: boolean | null; reasoning?: boolean | null } | null
   order: { id: string; name: string; reason?: string }[]
@@ -37,7 +38,7 @@ function createsCycle(id: string, current: string | undefined, combos: Combo[]):
 }
 
 function RoutingEditor({ combo, data, onClose, onSaved }: {
-  combo?: Combo; data: RoutingData; onClose(): void; onSaved(): Promise<void>
+  combo?: Draft; data: RoutingData; onClose(): void; onSaved(): Promise<void>
 }) {
   const [name, setName] = useState(combo?.name ?? '')
   const [models, setModels] = useState<string[]>(combo?.models ?? [])
@@ -54,11 +55,13 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
   const live = useRef(true)
   const saveLock = useRef(false)
   const previewRequest = useRef<AbortController | undefined>(undefined)
+  const paused = useMemo(() => new Set(data.paused), [data.paused])
+  const maintenance = models.some(id => paused.has(id))
   const choices = useMemo(() => {
     const rows = new Map(data.models.map(model => [model.id, model]))
     for (const group of data.combos) rows.set(group.id, { id: group.id, name: group.name, channel: 'combo' })
-    return [...rows.values()]
-  }, [data])
+    return [...rows.values()].filter(row => !paused.has(row.id))
+  }, [data, paused])
   const byId = useMemo(() => new Map(choices.map(model => [model.id, model])), [choices])
   const groupIds = useMemo(() => new Set(data.combos.map(group => group.id)), [data.combos])
   const allowedStrategies = [...new Set(data.strategies)]
@@ -77,6 +80,7 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
   const validate = () => {
     if (!models.length || models.length > 100) throw new Error(t('rt.membersRange'))
     if (new Set(models).size !== models.length) throw new Error(t('rt.duplicate'))
+    if (maintenance) throw new Error(t('lh.eacModels.maintenance'))
     if (invalidModels.length) throw new Error(t('rt.invalidMembers'))
     if (!allowedStrategies.includes(strategy)) throw new Error(t('rt.strategyUnavailable'))
   }
@@ -115,7 +119,7 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
       saveLock.current = true; setSaving(true)
       previewRequest.current?.abort(); setPreviewing(false)
       await management('/routing/save', { combo: {
-        ...(combo ? { id: combo.id } : {}), name: name.trim(), models, strategy, stickyLimit: limit, enabled,
+        ...(combo?.id ? { id: combo.id } : {}), name: name.trim(), models, strategy, stickyLimit: limit, enabled,
       } })
       if (!live.current) return
       await onSaved()
@@ -123,7 +127,7 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
     } catch (reason) { if (live.current) setError(failureMessage(reason)) }
     finally { saveLock.current = false; if (live.current) setSaving(false) }
   }
-  return <WorkbenchDialog title={combo ? t('rt.editorEdit') : t('rt.editorNew')} onClose={onClose} busy={saving}>
+  return <WorkbenchDialog title={combo?.id ? t('rt.editorEdit') : t('rt.editorNew')} onClose={onClose} busy={saving}>
     <form className="wb-form rt-editor" onSubmit={event => { event.preventDefault(); void save() }}>
       <div className="rt-settings">
         <label>{t('rt.name')}<Input autoFocus required maxLength={120} value={name} disabled={saving} onChange={event => setName(event.target.value)} /></label>
@@ -132,7 +136,7 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
           {allowedStrategies.map(value => <option key={value} value={value}>{strategyName(value)}</option>)}
         </select></label>
         <label>{t('rt.sticky')}<Input type="number" inputMode="numeric" min={1} max={100} step={1} required value={stickyLimit} disabled={saving} onChange={event => setStickyLimit(event.target.value)} /></label>
-        <div className="rt-enabled"><span>{t('rt.enable')}</span><Switch checked={enabled} aria-label={t('rt.enable')} disabled={saving} onCheckedChange={setEnabled} /></div>
+        <div className="rt-enabled"><span>{t('rt.enable')}</span><Switch checked={enabled && !maintenance} aria-label={t('rt.enable')} disabled={saving || maintenance} onCheckedChange={setEnabled} /></div>
       </div>
       <div className="rt-strategy-description"><Badge tone="blue">{strategyName(strategy)}</Badge><span>{strategyDetail(strategy)}</span></div>
       <div className="rt-members-layout">
@@ -144,11 +148,11 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
               return <li className={invalid ? 'rt-member-invalid' : ''} key={id}>
                 <span className="rt-position">{index + 1}</span>
                 <div className="rt-model-name"><strong>{displayModelName(model?.name || id)}</strong><small>{displayModelName(id)}</small>
-                  {invalid ? <span className="rt-member-error">{model ? t('rt.cycle') : t('rt.unknownMember')}</span> : groupIds.has(id) && <Badge>{t('rt.groupMember')}</Badge>}</div>
+                  {invalid ? <span className="rt-member-error">{paused.has(id) ? t('lh.eacModels.maintenance') : model ? t('rt.cycle') : t('rt.unknownMember')}</span> : groupIds.has(id) && <Badge>{t('rt.groupMember')}</Badge>}</div>
                 <div className="rt-member-actions">
-                  <Button variant="ghost" disabled={saving || index === 0} aria-label={t.format('rt.moveUpMember', { name: model?.name || id })} title={t('rt.moveUp')} onClick={() => move(index, -1)}><ArrowUp size={14} /></Button>
-                  <Button variant="ghost" disabled={saving || index === models.length - 1} aria-label={t.format('rt.moveDownMember', { name: model?.name || id })} title={t('rt.moveDown')} onClick={() => move(index, 1)}><ArrowDown size={14} /></Button>
-                  <Button variant="ghost" disabled={saving} aria-label={t.format('rt.removeMemberAria', { name: model?.name || id })} title={t('rt.removeMember')} onClick={() => editModels(models.filter(member => member !== id))}><X size={14} /></Button>
+                  <Button variant="ghost" disabled={saving || index === 0} aria-label={t.format('rt.moveUpMember', { name: displayModelName(model?.name || id) })} title={t('rt.moveUp')} onClick={() => move(index, -1)}><ArrowUp size={14} /></Button>
+                  <Button variant="ghost" disabled={saving || index === models.length - 1} aria-label={t.format('rt.moveDownMember', { name: displayModelName(model?.name || id) })} title={t('rt.moveDown')} onClick={() => move(index, 1)}><ArrowDown size={14} /></Button>
+                  <Button variant="ghost" disabled={saving} aria-label={t.format('rt.removeMemberAria', { name: displayModelName(model?.name || id) })} title={t('rt.removeMember')} onClick={() => editModels(models.filter(member => member !== id))}><X size={14} /></Button>
                 </div>
               </li>
             })}
@@ -170,7 +174,7 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
         </section>
       </div>
       <section className="rt-preview" aria-label={t('rt.previewAria')}>
-        <div className="rt-section-heading"><h3>{t('rt.previewTitle')}</h3><Button variant="outline" disabled={saving || previewing || !models.length} busy={previewing} onClick={() => void loadPreview()}><Eye size={14} />{t('rt.preview')}</Button></div>
+        <div className="rt-section-heading"><h3>{t('rt.previewTitle')}</h3><Button variant="outline" disabled={saving || maintenance || previewing || !models.length} busy={previewing} onClick={() => void loadPreview()}><Eye size={14} />{t('rt.preview')}</Button></div>
         {previewError && <p className="wb-error" role="alert"><CircleAlert size={15} />{previewError}</p>}
         {preview && <>
           <dl className="rt-capacity"><div><dt>{t('rt.contextWindow')}</dt><dd>{capacityNumber(preview.capacity?.contextWindow)}</dd></div><div><dt>{t('rt.maxOutput')}</dt><dd>{capacityNumber(preview.capacity?.maxOutput)}</dd></div><div><dt>{t('rt.vision')}</dt><dd>{capability(preview.capacity?.vision)}</dd></div><div><dt>{t('rt.reasoning')}</dt><dd>{capability(preview.capacity?.reasoning)}</dd></div></dl>
@@ -179,7 +183,7 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
         </>}
       </section>
       {error && <p className="wb-error" role="alert"><CircleAlert size={15} />{error}</p>}
-      <div className="wb-form-actions"><Button variant="outline" disabled={saving} onClick={onClose}>{t('action.cancel')}</Button><Button type="submit" disabled={saving || !models.length} busy={saving}><Save size={15} />{t('rt.save')}</Button></div>
+      <div className="wb-form-actions"><Button variant="outline" disabled={saving} onClick={onClose}>{t('action.cancel')}</Button><Button type="submit" disabled={saving || maintenance || !models.length} busy={saving}><Save size={15} />{t('rt.save')}</Button></div>
     </form>
   </WorkbenchDialog>
 }
@@ -188,7 +192,7 @@ export function Routing({ active, host }: { active: boolean; host: Host }) {
   const { data, error: loadError, loading, reload } = useManagementResource<RoutingData>('/routing', active)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
-  const [editor, setEditor] = useState<Combo | 'new'>()
+  const [editor, setEditor] = useState<Draft | 'new'>()
   const [removing, setRemoving] = useState('')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -200,8 +204,10 @@ export function Routing({ active, host }: { active: boolean; host: Host }) {
     return () => { live.current = false }
   }, [active])
   const combos = data?.combos ?? []
+  const paused = new Set(data?.paused)
+  const enabled = (combo: Combo) => combo.enabled && !paused.has(combo.id)
   const rows = combos.filter(combo => `${combo.name} ${combo.id} ${combo.models.join(' ')}`.toLowerCase().includes(search.trim().toLowerCase())
-    && (filter === 'all' || (filter === 'enabled' ? combo.enabled : !combo.enabled)))
+    && (filter === 'all' || (filter === 'enabled' ? enabled(combo) : !enabled(combo))))
   const names = new Map([...(data?.models ?? []).map(model => [model.id, model.name] as const), ...combos.map(combo => [combo.id, combo.name] as const)])
   const blocked = !!busy || loading || !!editor
   const afterWrite = async (message: string) => {
@@ -223,19 +229,23 @@ export function Routing({ active, host }: { active: boolean; host: Host }) {
   }
   return <div className="wb-page rt-page">
     <header className="wb-heading"><div><span className="wb-eyebrow">ROUTING</span><h1>{t('rt.heading')}</h1></div><Button variant="outline" aria-label={t('rt.refresh')} title={t('rt.refresh')} disabled={blocked} busy={loading} onClick={() => void reload()}><RefreshCw size={15} />{t('action.refresh')}</Button></header>
-    <div className="wb-summary"><span><strong>{data ? combos.length : '—'}</strong> {t('rt.groups')}</span><span><i className="wb-dot" /><strong>{data ? combos.filter(combo => combo.enabled).length : '—'}</strong> {t('rt.enabledCount')}</span><span><strong>{data ? data.models.length : '—'}</strong> {t('rt.availableModels')}</span></div>
+    <div className="wb-summary"><span><strong>{data ? combos.length : '—'}</strong> {t('rt.groups')}</span><span><i className="wb-dot" /><strong>{data ? combos.filter(enabled).length : '—'}</strong> {t('rt.enabledCount')}</span><span><strong>{data ? data.models.length : '—'}</strong> {t('rt.availableModels')}</span></div>
     <div className="wb-toolbar rt-toolbar"><label className="wb-search"><Search size={16} /><Input aria-label={t('rt.search')} placeholder={t('rt.searchPlaceholder')} value={search} onChange={event => setSearch(event.target.value)} /></label>
       <select aria-label={t('rt.status')} value={filter} onChange={event => setFilter(event.target.value)}><option value="all">{t('rt.allStatus')}</option><option value="enabled">{t('action.enabled')}</option><option value="disabled">{t('action.disabled')}</option></select>
-      <Button className="rt-create" disabled={blocked || !data} onClick={() => { setStatus(''); setError(''); setEditor('new') }}><Plus size={15} />{t('rt.create')}</Button></div>
+      <Button variant="outline" className="rt-create" disabled={blocked || !data?.suggestion}
+        title={t(data?.suggestion ? 'rt.autoHint' : 'rt.autoEmpty')}
+        onClick={() => { if (data?.suggestion) { setStatus(''); setError(''); setEditor(data.suggestion) } }}>{t('rt.auto')}</Button>
+      <Button disabled={blocked || !data} onClick={() => { setStatus(''); setError(''); setEditor('new') }}><Plus size={15} />{t('rt.create')}</Button></div>
     {(error || loadError) && <div className="wb-feedback wb-error" role="alert"><CircleAlert size={16} /><span>{error || loadError}</span>{loadError && <Button variant="outline" disabled={blocked} onClick={() => void reload()}>{t('action.retry')}</Button>}</div>}
     {status && <div className="wb-feedback wb-status" role="status"><Check size={16} /><span>{status}</span></div>}
     <section className="rt-list" aria-label={t('rt.listAria')} aria-busy={loading}>
       {rows.map(combo => <div className="rt-group" key={combo.id}>
         <div className="rt-group-row"><span className="wb-app-icon is-green"><Route size={20} /></span><div className="rt-group-name"><strong>{combo.name}</strong><small>{combo.id}</small></div>
           <div className="rt-group-strategy"><Badge tone="blue">{strategyName(combo.strategy)}</Badge><small>{t.format('rt.membersAndSticky', { n: combo.models.length, sticky: combo.stickyLimit })}</small></div>
-          <Switch checked={combo.enabled} disabled={blocked} aria-label={t.format('rt.enableGroup', { name: combo.name })} onCheckedChange={() => void run(combo)} />
+          <Switch checked={enabled(combo)} disabled={blocked || paused.has(combo.id)} aria-label={t.format('rt.enableGroup', { name: combo.name })} onCheckedChange={() => void run(combo)} />
           <div className="rt-group-actions"><Button variant="ghost" disabled={blocked} title={t('rt.edit')} aria-label={t.format('rt.editGroupAria', { name: combo.name })} onClick={() => { setError(''); setStatus(''); setEditor(combo) }}><Pencil size={15} /></Button><Button variant="ghost" className="wb-danger" disabled={blocked} title={t('rt.delete')} aria-label={t.format('rt.deleteGroupAria', { name: combo.name })} onClick={() => setRemoving(combo.id)}><Trash2 size={15} /></Button></div>
         </div>
+        {paused.has(combo.id) && <p className="wb-feedback" role="status">{t('lh.eacModels.maintenance')}</p>}
         <ol className="rt-group-members">{combo.models.map((id, index) => <li key={`${id}:${index}`}><span>{index + 1}</span><span title={displayModelName(id)}>{displayModelName(names.get(id) || id)}</span></li>)}</ol>
         {removing === combo.id && <div className="wb-remove rt-remove"><span>{t.format('rt.confirmDelete', { name: combo.name })}</span><Button variant="outline" disabled={!!busy} onClick={() => setRemoving('')}>{t('action.cancel')}</Button><Button variant="outline" className="wb-danger" disabled={!!busy} busy={busy === combo.id} onClick={() => void run(combo, true)}><Trash2 size={14} />{t('action.confirmDelete')}</Button></div>}
       </div>)}
@@ -244,6 +254,6 @@ export function Routing({ active, host }: { active: boolean; host: Host }) {
         ? <Button variant="outline" onClick={() => { setSearch(''); setFilter('all') }}>{t('action.clearFilters')}</Button>
         : <Button variant="outline" disabled={blocked} onClick={() => setEditor('new')}><Plus size={15} />{t('rt.create')}</Button>}</div>}
     </section>
-    {editor && data && active && <RoutingEditor key={editor === 'new' ? 'new' : editor.id} combo={editor === 'new' ? undefined : editor} data={data} onClose={() => setEditor(undefined)} onSaved={() => afterWrite(t('rt.saved'))} />}
+    {editor && data && active && <RoutingEditor key={editor === 'new' ? 'new' : editor.id ?? 'auto'} combo={editor === 'new' ? undefined : editor} data={data} onClose={() => setEditor(undefined)} onSaved={() => afterWrite(t('rt.saved'))} />}
   </div>
 }

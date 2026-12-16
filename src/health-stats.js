@@ -1,5 +1,6 @@
 import { dayKey } from './store.js'
-import { createAccountHealth, HEALTH_KINDS } from './account-health.js'
+import { pausedEntry, pausedProvider } from './eac-compat.js'
+import { createAccountHealth, HEALTH_KINDS, healthId } from './account-health.js'
 
 // A bounded sparse latency histogram, never a list of requests. The bucket
 // value is the inclusive upper bound in ms (within ~20% above 10 ms).
@@ -69,4 +70,58 @@ export function recordAccountHealth(stats, sample) {
 
 export function healthForStats(stats, options) {
   return createAccountHealth({ ...options, emit: sample => recordAccountHealth(stats, sample) })
+}
+
+// Health is a hint, never a reason to discard an otherwise usable member.
+// Only the last two local dates can contain a fresh observation. Group by
+// public model id and ignore a removed account's history when selecting.
+export function routingHealth(stats, catalog, accounts, now = Date.now()) {
+  const byTarget = new Map()
+  const yesterday = new Date(now)
+  yesterday.setDate(yesterday.getDate() - 1)
+  for (const date of [dayKey(yesterday), dayKey(now)]) {
+    for (const row of Object.values(stats?.days?.[date]?.health ?? {})) {
+      if (!validKey(row?.account) || !validKey(row.target) || !count(row.calls) || !count(row.at) || row.at > now + 60_000) continue
+      if (now - row.at > 15 * 60_000 && !(row.enforced && count(row.cooldownUntil) > now)) continue
+      if (!byTarget.has(row.target)) byTarget.set(row.target, new Map())
+      const latest = byTarget.get(row.target)
+      if ((latest.get(row.account)?.at ?? 0) <= row.at) latest.set(row.account, row)
+    }
+  }
+  const result = Object.create(null)
+  if (!byTarget.size) return result
+  const eligible = new Map()
+  for (const account of accounts ?? []) {
+    if (!account?.enabled || account.needsReauth || pausedProvider(account.provider)) continue
+    if (!eligible.has(account.provider)) eligible.set(account.provider, new Set())
+    eligible.get(account.provider).add(healthId('channel', account.provider, account.id))
+  }
+  for (const entry of catalog) {
+    if ((!entry.accountChannel && !entry.subscriptionId) || pausedEntry(entry)) continue
+    const known = byTarget.get(healthId(entry.id))
+    if (!known) continue
+    const ids = entry.accountChannel ? eligible.get(entry.accountProvider)
+      : entry.nativeProvider ? new Set(known.keys())
+        : new Set([healthId('subscription', entry.subscriptionProvider, entry.subscriptionId)])
+    if (!ids?.size) continue
+    const first = {}
+    let calls = 0, failures = 0, blockedUntil = Infinity
+    for (const id of ids) {
+      const row = known.get(id)
+      // A single cooling account must not bench a multi-account provider.
+      blockedUntil = Math.min(blockedUntil, row?.enforced === true ? count(row.cooldownUntil) : 0)
+      if (!row || now - row.at > 15 * 60_000) continue
+      calls += Math.max(0, row.calls - count(row.failures?.client) - count(row.failures?.queue))
+      for (const kind of HEALTH_KINDS) if (kind !== 'client' && kind !== 'queue') failures += count(row.failures?.[kind])
+      for (const bin of bins) if (count(row.first?.[bin])) first[bin] = count(first[bin]) + row.first[bin]
+    }
+    // Coarse bands keep a single slow request or a few ms of jitter from
+    // reordering a conversation. Caller errors aren't upstream failures.
+    const observations = Object.values(first).reduce((sum, n) => sum + n, 0)
+    const slow = observations >= 5 && Object.entries(first)
+      .reduce((sum, [ms, n]) => sum + (Number(ms) >= 3000 ? n : 0), 0) > observations / 2
+    const penalty = (calls >= 5 && failures / calls >= .2 ? 2 : 0) + Number(slow)
+    if (blockedUntil > now || penalty) result[entry.id] = { blockedUntil: blockedUntil > now ? blockedUntil : 0, penalty }
+  }
+  return result
 }
