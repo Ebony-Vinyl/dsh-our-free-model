@@ -1062,6 +1062,76 @@
         notice ? h('p', { className: 'ofm_note', role: notice.error ? 'alert' : 'status' }, message, warning ? ` ${warning}` : '') : null)
     }
 
+    // 账号恢复策略的两个开关：凭据过期自动换号（failover）与首次过期自动续签一次
+    // （resignOnce）。产品默认都开启；两者互相独立，写请求只带自己那一个字段，
+    // 另一个字段由服务端按磁盘现值补齐（account.failover，回显生效值）。
+    const FAILOVER_DEFAULT = { failover: true, resignOnce: true, overriddenByEnv: false }
+
+    function AccountFailoverControls({ t, rpc, enabled }) {
+      const [state, setState] = useState(null)
+      const [saving, setSaving] = useState('')
+      const [failure, setFailure] = useState('')
+      const owner = useRef(null)
+      // 只接受服务端回显的生效值：两个布尔缺一即视为坏响应，绝不拿它当“已保存”。
+      const accept = value => {
+        if (typeof value?.failover !== 'boolean' || typeof value?.resignOnce !== 'boolean') throw new Error('bad-answer')
+        setState({ failover: value.failover, resignOnce: value.resignOnce, overriddenByEnv: value.overriddenByEnv === true })
+      }
+
+      useEffect(() => {
+        const token = { rpc, pending: false }
+        owner.current = token
+        setState(null); setSaving(''); setFailure('')
+        if (!rpc || !enabled) return () => { owner.current = null }
+        // 读失败（含老宿主不认识这个方法）不抛错：按默认全开显示，并说明这是默认值。
+        void rpc('account.failover', {}, 30_000).then(value => {
+          if (owner.current === token) accept(value)
+        }).catch(() => {
+          if (owner.current !== token) return
+          setState(previous => previous ?? FAILOVER_DEFAULT); setFailure('read')
+        })
+        return () => { owner.current = null }
+      }, [rpc, enabled])
+
+      // 非乐观更新：点击只发请求，Switch 的新位置来自这次 RPC 的回显值。
+      const toggle = async field => {
+        const token = owner.current
+        if (!rpc || !enabled || !state || token?.rpc !== rpc || token.pending || saving !== '') return
+        const next = state[field] !== true
+        token.pending = true
+        setSaving(field); setFailure('')
+        try {
+          // 只写自己这个字段：payload 里不出现另一个开关。
+          const value = await rpc('account.failover', { [field]: next }, 60_000)
+          if (owner.current === token) accept(value)
+        } catch {
+          // 失败就保持上一次的服务端结果，不回退成本地猜测值。
+          if (owner.current === token) setFailure('write')
+        } finally {
+          token.pending = false
+          if (owner.current === token) setSaving('')
+        }
+      }
+
+      if (state === null) return null
+      const shown = state
+      const locked = !enabled || saving !== ''
+      const option = (field, label, hint) => h('div', { className: 'ofm_field' },
+        h(Switch, {
+          checked: shown[field] === true, label, disabled: locked, busy: saving === field,
+          onChange: () => void toggle(field),
+        }),
+        h('span', { className: 'ofm_note' }, hint))
+      return h('div', null,
+        h('div', { className: 'ofm_duo' },
+          option('failover', t('chan.failover.title'), t('chan.failover.hint')),
+          option('resignOnce', t('chan.failover.resignTitle'), t('chan.failover.resignHint'))),
+        // 环境变量接管时照实说明改动不生效，但开关仍可点击、仍以回显值为准。
+        shown.overriddenByEnv ? h('p', { className: 'ofm_note' }, t('chan.failover.env')) : null,
+        failure === '' ? null : h('p', { className: 'ofm_note', role: 'alert' },
+          failure === 'read' ? t('chan.failover.readFailed') : t('chan.failover.writeFailed')))
+    }
+
     function ChannelsPage(props) {
       const { t, ctx, summary } = props
       const { available, rpc } = useChannelRpc(ctx)
@@ -1172,6 +1242,7 @@
             h(Pill, { tone: auto.running === true ? 'warn' : auto.ranToday === true ? 'ok' : '' },
               auto.running === true ? t('chan.auto.running') : auto.ranToday === true ? t('chan.auto.ran') : t('chan.auto.off')),
             typeof auto.lastResult === 'string' && auto.lastResult !== '' ? h('span', { className: 'ofm_note', title: auto.lastResult }, t('chan.auto.last').replace('{result}', auto.lastResult.length > 60 ? `${auto.lastResult.slice(0, 60)}…` : auto.lastResult)) : null),
+          h(AccountFailoverControls, { t, rpc, enabled: available && ready }),
           h(ChannelBackupTools, { t, rpc, enabled: available && ready, onChanged })),
         failed ? h('div', { className: 'ofm_callout ofm_error' },
           h('div', null, t('chan.pack.failed').replace('{reason}', pack.error ?? ''), h('div', { className: 'ofm_note' }, t('chan.pack.hint')))) : null,
