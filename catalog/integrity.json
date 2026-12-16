@@ -204,8 +204,8 @@
     },
     {
       "path": "src/eac-compat.js",
-      "size": 4454,
-      "sha256": "d8b90a0ee322a0cb7e942b48ebb9acb05c44cfc302c0f9ecda728dcaacf2ca19"
+      "size": 4681,
+      "sha256": "795067de0c6aaa989b3b352cbff20de572c13297438477592ec9b01311318348"
     },
     {
       "path": "src/eac-login.js",

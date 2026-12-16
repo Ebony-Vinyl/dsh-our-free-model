@@ -1,7 +1,7 @@
 {
   "version": "3.1.1",
   "base": "../",
-  "publishedAt": "2026-12-16T04:46:13.571Z",
+  "publishedAt": "2026-12-16T05:11:24.247Z",
   "notes": "",
   "files": [
     {
@@ -206,8 +206,8 @@
     },
     {
       "path": "src/eac-compat.js",
-      "size": 4454,
-      "sha256": "d8b90a0ee322a0cb7e942b48ebb9acb05c44cfc302c0f9ecda728dcaacf2ca19"
+      "size": 4681,
+      "sha256": "795067de0c6aaa989b3b352cbff20de572c13297438477592ec9b01311318348"
     },
     {
       "path": "src/eac-login.js",
@@ -815,5 +815,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "cPvFhqRW1Z6dxs2d2WY4ABu5YIL0THGqB62r05zCE9dZ2e7mC3ss+zMteZ4m2kdaAJjwQDgPo6Mn7ZG+RtzLAQ=="
+  "signature": "MOlk7pHLw+b288blbLqGha//6dykIAK86xivpgjA7W6pQSOG43DQaKku6bcReV/LC5Vocy3lm9bFHtjto/AUCA=="
 }
