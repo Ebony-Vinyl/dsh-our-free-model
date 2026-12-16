@@ -126,6 +126,12 @@ for (const scheme of ['bearer', 'BEARER', 'bEaReR']) {
 }
 response = await call('/v1/models', { authorization: 'bearer wrong-key' })
 check('and the key itself still has to match', response.status, 401)
+// The shared reader still gives the bearer credential precedence over the
+// fallback header. Without this, a lowercase scheme with a wrong key used to
+// fall through to a valid x-api-key and be admitted — the exact request the
+// capitalised spelling rejected.
+response = await call('/v1/models', { authorization: 'bearer wrong-key', 'x-api-key': 'relay-key' })
+check('a wrong bearer credential is not rescued by x-api-key', response.status, 401)
 response = await call('/v1/models', { authorization: 'Bearer relay-key' })
 check('the relay key reaches the gateway', response.status, 200)
 check('and the gateway saw its own credential, never the relay key', seenAuthorization, 'Bearer gw-secret')
