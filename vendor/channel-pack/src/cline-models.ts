@@ -71,7 +71,7 @@ export interface ClineModel {
  * 免费模型 id 的**后缀**约定（内嵌目录里的 21 个 `:free` 条目）。
  *
  * ⚠️ 用**后缀**而非 `includes(':free')`：`openrouter/free` 这类 id 不含冒号，
- * 而 `nvidia/…-reasoning:free` 含。后缀判定恰好覆盖两者且不会误伤
+ * 而 `eac/…-reasoning:free` 含。后缀判定恰好覆盖两者且不会误伤
  * 形如 `foo:freebar` 的 id。
  */
 const FREE_ID_SUFFIX = ':free'

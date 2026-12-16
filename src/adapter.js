@@ -21,10 +21,11 @@ import { applyFingerprint, baseModelId, endpointFor, mintRequestId, sessionForCo
 import { toChatMessages, toClaudeMessages, toResponseInput, toToolDefs, repairToolPairing } from './messages.js'
 import { CODE, UpstreamError, postStreamed } from './http.js'
 import { postSealedStreamed } from './eac.js'
+import { pausedSelection, EAC_PAUSED } from './eac-compat.js'
 import { postKiloStreamed } from './kilo.js'
 import net from 'node:net'
 import { c10Fault } from './forward.js'
-import { postAggregateStreamed, postCompatibleStreamed, isAggregateEntry, resolveProvider } from './aggregate.js'
+import { postAggregateStreamed, postCompatibleStreamed, isAggregateEntry, resolveProvider, visibleModelRows } from './aggregate.js'
 import { finishReason, readStream, sanitizeUsage, windowTokens } from './stream.js'
 import { DEFAULT_LEVEL, MIN_BUDGET, budgetFor, defaultEffortFor, effortPatchFor, effortsFor, hasDeclaredEffortMenu, resolveLevel } from './effort.js'
 import { createChannel } from './channel.js'
@@ -91,8 +92,7 @@ async function nextOrSilence(iterator, ms) {
   }
 }
 
-export const C10_CLOUD_VISION = 'nvidia_nim/minimaxai/minimax-m3.1-flash'
-const C10_CLOUD_CHAT_URL = 'https://integrate.api.nvidia.com/v1/chat/completions'
+export const C10_CLOUD_VISION = 'eac_models/minimaxai/minimax-m3.1-flash'
 const C10_MAX_IMAGE_BYTES = 131072
 
 function c10Target(entry) {
@@ -104,7 +104,7 @@ export function c10VisionFor(entry, aggregate) {
   if (entry.visionEvidence !== true) return entry.visionEvidence ?? null
   try {
     const target = resolveProvider(aggregate, entry.providerId)
-    return entry.id === C10_CLOUD_VISION ? target.chatUrl === C10_CLOUD_CHAT_URL : target.managedLocal
+    return entry.c10Local === true && target.managedLocal
   } catch {
     return false
   }
@@ -410,7 +410,9 @@ export class FreeModelAdapter {
   async listModels(provider) {
     const state = this.deps.state()
     const ids = new Set(state.membership[provider] ?? [])
-    return state.catalog
+    const access = state.catalog.some(row => row.channel === 'eac' || row.providerId === 'eac_models')
+      ? await this.deps.readCatalogAccess?.() : null
+    return visibleModelRows(state.catalog, access)
       .filter(entry => ids.has(entry.id) && entry.kind !== 'embedding' && !isAccountChannelEntry(entry))
       .map(entry => ({
         provider,
@@ -504,6 +506,10 @@ export class FreeModelAdapter {
    */
   async * runStream(options, pinned, snapshot) {
     const modelId = baseModelId(options.model)
+    if (pausedSelection(modelId, snapshot.settings?.combos)) {
+      yield { type: 'finish', reason: { kind: 'error', failure: { ...EAC_PAUSED, status: 503, retryable: false } } }
+      return
+    }
     const entry = pinned ?? snapshot.catalog.find(candidate => candidate.id === modelId) ?? null
     if (entry !== null && isComboEntry(entry)) {
       yield * this.runCombo(options, entry, snapshot)
@@ -896,7 +902,7 @@ export class FreeModelAdapter {
               modelId: entry.modelId,
               body: payload,
               session,
-              access: this.deps.nvidiaAccess,
+              access: this.deps.eacAccess,
               signal: controller.signal,
               onData: value => {
                 if (hubLocal) {

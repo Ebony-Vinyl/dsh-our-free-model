@@ -17,7 +17,7 @@ import { startByteProcess } from '../../../../src/plugin-platform/helpers/proces
 import { createHostPorts } from '../host-ports.mjs'
 import { createArchive } from '../archive.mjs'
 import { createSystemArchiveReader, readerInsideDirectory } from '../system-archive.mjs'
-import { createNvidiaAudioPort } from '../providers.mjs'
+import { createEacAudioPort } from '../providers.mjs'
 import { createCatalogNetwork } from '../catalog-network.mjs'
 import { crc32 } from 'node:zlib'
 import { ChildProcess, execFile } from 'node:child_process'
@@ -376,9 +376,9 @@ test('archive extracts bounded ZIP/TAR, permits espeak punctuation and rejects u
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
-test('NVIDIA port delegates configured adapter without exposing credentials or claiming real evidence', async () => {
+test('EAC port delegates configured adapter without exposing credentials or claiming real evidence', async () => {
   let speech, transcription
-  const port = createNvidiaAudioPort({
+  const port = createEacAudioPort({
     describe: () => ({ speechModels: [{ id: 'tts-fixture', status: 'configured', voices: [{ id: 'voice-fixture', language: 'en-US' }] }], asrModels: [{ id: 'asr-fixture' }] }),
     speech: async (input, context) => { speech = input; assert.ok(context.signal); return { bytes: Buffer.from('fake') } },
     transcribe: async input => { transcription = input; return { text: 'fixture' } },

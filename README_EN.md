@@ -1,14 +1,15 @@
 <div align="center">
-  <img src="icon.svg" alt="Our Free Model — free model provider plugin for DeepSeek Harness" width="120">
+  <img src="icon.svg" alt="Our Free Model" width="120">
 
-# dsh-our-free-model
+# Our Free Model (OFM)
+
+One local gateway for free models, your provider accounts and your own API keys.
+
+[Desktop app](#desktop-installers) · [Standalone service](#standalone-local-service) · [DSH plugin](#install-into-dsh)
 
 [简体中文](README.md) | **English**
 
   <img alt="license" src="https://img.shields.io/badge/license-MIT-263146?style=flat-square">
-  <img alt="zero dependencies" src="https://img.shields.io/badge/dependencies-zero-4b6fff?style=flat-square">
-  <img alt="build step" src="https://img.shields.io/badge/build%20step-none-7da1de?style=flat-square">
-  <img alt="dsh kernels" src="https://img.shields.io/badge/dsh-0.1.5--0.2.2--rc.5-2f6f4f?style=flat-square">
   <img alt="status" src="https://img.shields.io/badge/status-beta-f0a441?style=flat-square">
   <br>
   <a href="https://trendshift.io/repositories/261203"><img alt="GITHUB TRENDING #1, Repository Of The Day" src="docs/images/trendshift-daily-laurel-gold.svg" width="250" height="55"></a>
@@ -23,22 +24,7 @@
   <br>
   <b>QQ group: 571344798 (OFM技术交流[4群])</b>
   <br>
-  Scan the QR code to join, discuss the plugin, report issues and share tips.
-</div>
-
-<div align="center">
-
-> Install the plugin in dsh to use the free lane without signing in, creating an
-> account, or entering an API key.
->
-> 在 dsh 里装上插件即可使用免费车道，无需登录、注册或填写 API Key。
->
-> The roster follows upstream, availability is measured from **your own** network
-> egress, the thinking-effort control sends a real budget instead of a prompt hint, and
-> a local OpenAI-compatible forward port comes included.
->
-> It mounts as a pure plugin: no core changes, no build step, zero dependencies.
-
+  Scan the QR code to join, discuss OFM, report issues and share tips.
 </div>
 
 ---
@@ -94,11 +80,15 @@ Thanks to [**Beichen API**](https://beichenapi.com/register?aff=DL49WAC2DQNG) fo
 
 ## What this is
 
-dsh-our-free-model is a model provider plugin for DeepSeek Harness (dsh). Once installed, the model picker gains several groups of models, and the free lane among them needs no account, no key and no backend quota.
+OFM lets you manage models and accounts, track usage and share one configuration across tools via an OpenAI-compatible API. Both the desktop app and the standalone service run without DeepSeek Harness (DSH).
 
-The plugin mounts as a pure plugin: no core changes, no build step, zero runtime dependencies. The roster is re-fetched from upstream on every refresh, availability is measured from this machine's own network egress, and no static snapshot is kept inside the plugin.
+| If you want to… | Start here |
+| :--- | :--- |
+| Manage models in a desktop app | [Download an installer](#desktop-installers) for Windows x64 or the community build for macOS. Both include the runtime. |
+| Use a browser console or serve an API to other tools | [Run the standalone service](#standalone-local-service) from source and open the one-time link printed in the terminal. |
+| Use models inside DSH | [Install the plugin](#install-into-dsh) to add models to the DSH model picker. |
 
-Beyond the free lane, the same picker can also carry models from your own accounts, models behind your own API keys, and named fallback chains that string them together. All thirteen settings pages, the local gateway and the usage dashboard live inside the plugin; no separate service is needed.
+Anonymous free channels require no account or API key. Availability depends on your network and the provider, which sets usage limits and sign-in requirements.
 
 ## Core capabilities
 
@@ -106,7 +96,7 @@ Beyond the free lane, the same picker can also carry models from your own accoun
 | :--- | :--- |
 | Talk to a model without a key | The free lane talks to the OpenCode keyless gateway directly; the Kilo free pool goes through Kilo's public gateway. Neither needs an account |
 | Use quota you already have | Ten account channels work out of the box: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, ZCode, Gemini |
-| Use a key you already bought | The aggregate lane ships a registry of 77 providers; a key makes its models appear as `provider/model` in the same list, for example `minimax-cn/MiniMax-M4` |
+| Use a key you already bought | The aggregate lane ships a registry of 76 providers; a key makes its models appear as `provider/model` in the same list, for example `minimax-cn/MiniMax-M4` |
 | Control how much thinking costs | Models with an effort menu get their own level sent as `reasoning_effort`; the rest use a budget ladder that sends a real token ceiling |
 | Reuse the models from other tools | The local gateway speaks Chat Completions, Responses and Anthropic Messages |
 | Spend fewer tokens on tool output | `tool_result` is rewritten in place before the request leaves; a 40 KB `git diff` can shed about nine tenths of its bytes |
@@ -114,11 +104,11 @@ Beyond the free lane, the same picker can also carry models from your own accoun
 | Fall back automatically | Several models become one `combo:<name>` chain; failures before any content switch silently to the next link |
 | See what you used | A local dashboard: token heatmap, total curves, output speed and first-token latency |
 | Install community plugins | The plugin centre manages channel, enhancement and page plugins behind a signed index and a Worker sandbox |
-| Upgrade without reinstalling | One click in settings: download, verify, back up, replace, hot reload. Any failure rolls back |
+| Update OFM | Check for updates and download installers in the Windows app. DSH plugin updates depend on [how you installed it](docs/install.md). |
 
 ## Quick start
 
-### Install into dsh (recommended)
+### Install into dsh
 
 Add this repository through dsh's plugin manager, or use the command line:
 
@@ -137,10 +127,10 @@ In DSH, open **Discover → Settings → Plugin indexes** and add either source.
 
 Save the settings, refresh Discover and search for **Our Free Model**. Check that the package name is `@ebony-vinyl/dsh-our-free-model` and select **Install**. DSH selects the latest stable version compatible with your host.
 
-You can also install 3.1.0 directly from the command line.
+You can also install 3.1.1 directly from the command line.
 
 ```sh
-dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.0
+dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.1
 ```
 
 ### Install from npm
@@ -160,16 +150,18 @@ The bare name `dsh-our-free-model` on npm is packaged by a third party and does 
 When the host restricts `link:` dependencies or junctions, install a tarball built from audited source into the profile: put the package in `<DSH_HOME>/profiles/<profile>/vendor/`, point the profile's `package.json` dependencies at it, and append `dsh-our-free-model` to `dsh.profile.bundles`.
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.0.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.1.tgz"
 ```
 
 The filename version follows this repository's `package.json`; do not substitute a same-named npm registry version. Full steps and caveats are in the [install notes](docs/install.md#手工安装本地-tarball).
 
 ### Desktop installers
 
-Windows and macOS builds ship together in each Release. The macOS build is a community build without Apple signing or notarisation, so Gatekeeper blocks the first launch. See [install notes](docs/install.md#桌面安装包macos社区构建) for how to allow it.
+Download the Windows x64 `-setup.exe` or Apple Silicon `.dmg` from [Releases](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest). The macOS build is a community build without Apple signing or notarisation, so Gatekeeper blocks the first launch. See [install notes](docs/install.md#桌面安装包macos社区构建) for how to allow it.
 
 ### Standalone local service
+
+**The EAC model service is temporarily unavailable during an upgrade.** The hosted catalog, embeddings and hosted speech are paused even after verification. The separate EAC shared pool, local models and local keyword search remain available. See the [maintenance notes](docs/local-hub/eac-capabilities.md).
 
 Runs without dsh. From the root of the full repository:
 
@@ -191,7 +183,7 @@ It defaults to `~/.our-free-model` and port 18900, has its own API key, and neve
 | Kilo free pool | Kilo AI's public gateway | Nothing |
 | EAC | A gateway the project maintainers run | A GitHub login and a star on this repository |
 | Ten account channels | Each channel's own official endpoints | An account on that platform |
-| Aggregate lane | The official endpoints of 77 providers | Your own API key |
+| Aggregate lane | The official endpoints of 76 providers | Your own API key |
 | Fallback chains | Any combination of the lanes above | Nothing extra |
 
 Free quota is granted unilaterally by upstream and can be rate-limited, priced or withdrawn. Kilo's free pool states on its model cards that prompts may be logged by the upstream provider and used to improve their services, so do not send sensitive content. The full destination list, triggers and local credential discovery paths are in [network and privacy boundaries](docs/privacy-and-network.md).
@@ -250,7 +242,7 @@ The measured basis for each of these is in the [feature guide](docs/features.md#
 
 ## Network and privacy
 
-The plugin's own usage, settings and forward keys live in `DSH_HOME/our-free-model/`. Request parameters and credentials a feature needs are sent to the corresponding service.
+The desktop app and standalone service default to `~/.our-free-model`. The DSH plugin stores usage, settings and forwarding keys in `DSH_HOME/our-free-model/`. Request parameters and credentials a feature needs are sent to the corresponding service.
 
 The local forward listener binds to loopback only, `127.0.0.1:18899` by default, and rejects requests without a key. Rebinding it to a routable address is refused. Cross-machine use requires explicitly enabling the LAN relay, which binds a routable address, requires a separate LAN key on every request, and carries only five model API paths.
 

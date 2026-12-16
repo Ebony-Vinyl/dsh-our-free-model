@@ -28,7 +28,7 @@ createReviewModule(ctx, {
 
 `normalizeJudgeResponse(output, rubric, thresholds?)` 要求每项 id 唯一且完整，score 是 `[0,1]` 内的有限数字，reason 非空。宿主归一化权重并计算总分；模型给出的总分和 verdict 不会覆盖逐项计算结果。缺项、重复项、非法 JSON、无效分数返回 `LH_OPERATION_FAILED`，没有默认分数。总分保留 12 位小数，避免浮点加权误差改变边界判定。
 
-默认生成及审查模型为 `nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b`。每次 improve 至少执行一次 generate→judge，在未通过且仍有剩余轮次时切换为 `nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b`，后续生成和审查都使用该模型。超过三轮的请求被截为三轮。首次已选 ultra、同模型重试、或仅完成一轮时 `escalated` 为 false；只有实际切换调用到 ultra 才为 true。同一 reviewId 并行 improve 返回 `LH_BUSY`。
+默认生成及审查模型为 `eac_models/eac/nemotron-3.5-lightning-30b-a3b`。每次 improve 至少执行一次 generate→judge，在未通过且仍有剩余轮次时切换为 `eac_models/eac/nemotron-3-ultra-550b-a55b`，后续生成和审查都使用该模型。超过三轮的请求被截为三轮。首次已选 ultra、同模型重试、或仅完成一轮时 `escalated` 为 false；只有实际切换调用到 ultra 才为 true。同一 reviewId 并行 improve 返回 `LH_BUSY`。
 
 `DEFAULT_VERDICT_THRESHOLDS = { pass: 0.8, revise: 0.5 }` 是默认阈值，恰好 0.8 判 pass，恰好 0.5 判 revise。`options.thresholds` 可由宿主显式覆盖；管理 API 不提供阈值修改入口。宿主还可配置 `judgeModel`、`generateModel`、`timeoutMs`（默认 30000，最多 300000）。缺少所需端口返回 HTTP 503、`LH_NOT_READY`、`details.reason: 'MODEL_NOT_INJECTED'`。端口超时为 HTTP 504，取消和模块关闭会中止在途调用。
 

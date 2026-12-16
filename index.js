@@ -39,7 +39,9 @@ import {
 } from './src/store.js'
 import { isEacEntry, isKiloEntry } from './src/catalog.js'
 import { STATE } from './src/probe.js'
-import { createNvidiaMultimodal } from './src/multimodal.js'
+import { createEmbeddingsForward } from './src/embeddings-forward.js'
+import { pausedProvider, pausedSelection, EAC_PAUSED, eacUnavailable } from './src/eac-compat.js'
+import { createEacMultimodal } from './src/multimodal.js'
 import { createAudioHttp } from './src/audio-http.js'
 import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from './src/forward.js'
 import { chanGatewayCredential, chanGatewayEnabled, chanGatewayPort, startChanRelay } from './src/chan-relay.js'
@@ -51,15 +53,15 @@ import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStart
 import { unlockSealedLane } from './src/vault.js'
 import { DEFAULT_LEVEL, budgetLadder, hasDeclaredEffortMenu } from './src/effort.js'
 import { readPerf, readSeries, siteRootFor, modelAvailability } from './src/model-test.js'
-import { AnnouncementFeed, createFeedback } from './src/feed.js'
+import { AnnouncementFeed, createFeedback, releaseAnnouncement } from './src/feed.js'
 import { createPickStats } from './src/picks.js'
 import { PluginUpdater, installationIsManaged } from './src/updater.js'
 import { selfReload, watchPackage, isReloading, canSafelyHotReload } from './src/reload.js'
 import { rejectionFor, isLoopbackHost, connectionAdmissionView } from './src/trust.js'
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
-import { buildAggregateCatalog, fetchProviderModels, isAggregateEntry, setNvidiaAccessReader, testProvider } from './src/aggregate.js'
+import { buildAggregateCatalog, fetchProviderModels, isAggregateEntry, setEacAccessReader, testProvider, freshEacAuthorization, visibleModelRows } from './src/aggregate.js'
 import { buildComboCatalog, COMBO_STRATEGIES, isComboEntry, normalizeCombos, pruneRotation } from './src/combos.js'
-import { getProvider, listProviders } from './src/providers/index.js'
+import { getProvider, isUserProvider, listProviders, eacModelPreview } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
 import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from './src/token-saver.js'
 import { probeHeadroom } from './src/token-saver/headroom.js'
@@ -360,10 +362,19 @@ export function apply(ctx, config) {
   // sees a login name and a verdict, the file and the signed wire keep the
   // credential. `cached` is the sync bit /summary can carry.
   const eacAuthCache = { at: 0, data: { available: false, authorized: false, login: '' } }
+  let statusGeneration = 0
+  const publishAccess = next => {
+    const changed = freshEacAuthorization(eacAuthCache.data) !== freshEacAuthorization(next)
+    eacAuthCache.data = next
+    eacAuthCache.at = Date.now()
+    if (changed && !disposed) emitTopology()
+    return next
+  }
   async function eacAuthStatus() {
+    const generation = ++statusGeneration
     const credential = sealedCredentialOf()
     if (credential === null || credential.mode !== 'worker') {
-      return { available: false, authorized: false, login: '', mode: credential?.mode ?? null }
+      return publishAccess({ available: false, authorized: false, login: '', mode: credential?.mode ?? null })
     }
     const local = readEacUser()
     const base = {
@@ -392,30 +403,28 @@ export function apply(ctx, config) {
         authorized: data.authorized === true,
         login: typeof data.login === 'string' && data.login !== '' ? data.login : base.login,
         avatar: typeof data.avatar === 'string' && data.avatar !== '' ? data.avatar : base.avatar,
-        starred: data.starred === true,
+        starred: local !== null && data.starred === true,
+        ...(data.unverified || data.lastCheckError ? { unverified: true } : {}),
         lastCheck: Number.isFinite(data.lastCheck) ? data.lastCheck : 0,
         reason: typeof data.reason === 'string' ? data.reason : null,
         repo: typeof data.repo === 'string' ? data.repo : '',
         checkedAt: Date.now(),
       }
-      eacAuthCache.at = Date.now()
-      eacAuthCache.data = result
-      return result
+      return generation === statusGeneration ? publishAccess(result) : eacAuthCache.data
     } catch (error) {
       const fallback = {
         ...base, authorized: local !== null, checkedAt: Date.now(),
         ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, previous }),
       }
-      eacAuthCache.at = Date.now()
-      eacAuthCache.data = fallback
-      return fallback
+      return generation === statusGeneration ? publishAccess(fallback) : eacAuthCache.data
     }
   }
   const eacLoginPoller = createEacLoginPoller({
     credentialOf: sealedCredentialOf, fetch: directFetch,
     readUser: readEacUser, writeUser: writeEacUser,
     onSaved: saved => {
-      eacAuthCache.data = { ...eacAuthCache.data, available: true, local: true, authorized: true, login: saved.login, avatar: saved.avatar, savedAt: saved.savedAt }
+      statusGeneration++
+      publishAccess({ available: true, local: true, authorized: true, login: saved.login, avatar: saved.avatar, savedAt: saved.savedAt })
     },
   })
   const eacAuth = {
@@ -454,12 +463,13 @@ export function apply(ctx, config) {
         } catch { /* local removal below is what the user asked for */ }
       }
       const cleared = clearEacUser()
-      eacAuthCache.data = { available: credential !== null && credential.mode === 'worker', authorized: false, login: '', local: false }
+      statusGeneration++
+      publishAccess({ available: credential !== null && credential.mode === 'worker', authorized: false, login: '', local: false })
       return { ok: cleared }
     },
   }
-  const releaseNvidiaAccess = setNvidiaAccessReader(() => eacAuth.status())
-  ctx.effect(() => () => releaseNvidiaAccess(), 'our-free-model: NVIDIA star gate')
+  const releaseEacAccess = setEacAccessReader(() => eacAuth.status())
+  ctx.effect(() => () => releaseEacAccess(), 'our-free-model: EAC star gate')
 
   // ── push channel ────────────────────────────────────────────────────────────
   const push = createPushHub({ logger })
@@ -520,6 +530,12 @@ export function apply(ctx, config) {
   let updateNotifiedFor = typeof settings.get().updateNotifiedFor === 'string' ? settings.get().updateNotifiedFor : ''
 
   /** Push an `update` event once per version (manual checks force a re-push). */
+  // Read the cached feed only when signed notes are absent. Never mutate the
+  // signed manifest or replace notes with an unrelated version's announcement.
+  function updateNotes(status) {
+    return status.notes?.trim() || managed || !status.latest
+      ? status.notes : releaseAnnouncement(feedView().items, status.latest)
+  }
   function pushUpdate(force = false) {
     if (disposed || managed) return
     const status = updater.status()
@@ -527,7 +543,7 @@ export function apply(ctx, config) {
     if (!force && status.latest === updateNotifiedFor) return
     updateNotifiedFor = status.latest
     settings.update({ updateNotifiedFor: status.latest })
-    push.emit('update', { current: status.current, latest: status.latest, notes: status.notes })
+    push.emit('update', { current: status.current, latest: status.latest, notes: updateNotes(status) })
   }
   let refreshUpdatePush = undefined
   /** Set when this generation is disposed; late async callbacks must stand down. */
@@ -621,7 +637,13 @@ export function apply(ctx, config) {
     subscriptionRuntime,
     accountChannelRuntime,
     extensionRuntime: extensions,
-    nvidiaAccess: () => eacAuth.status(),
+    eacAccess: () => eacAuth.status(),
+    // The composer may be opened without ever mounting our settings page.
+    readCatalogAccess: () => {
+      const cached = eacAuth.cached()
+      if (freshEacAuthorization(cached) || !readEacUser()) return cached
+      return eacAuth.status()
+    },
     attributionUserAgent: 'deepseek-harness',
     resolveImage: imageResolver(ctx, logger),
     sealedCredential: sealedCredentialOf,
@@ -630,11 +652,18 @@ export function apply(ctx, config) {
   })
   const { state, adapter, refreshCatalog, refreshAvailability, watchEgress, fetchListing, publicModelRows, syncAggregateCatalog, clearLaneBreaker, laneGate } = modelRuntime
   const runForwarded = modelRuntime.complete
-  const nvidia = createNvidiaMultimodal({ readAggregate: () => settings.get().aggregate ?? {}, access: () => eacAuth.status() })
+  const eacModels = createEacMultimodal()
   const media = {
+    combos: () => settings.get().combos,
     enabled: () => settings.get().enabled !== false,
-    audio: createAudioHttp({ service: nvidia }),
-    openAiModelRows: () => openAiMediaRows(publicModelRows(), state(), nvidia),
+    audio: createAudioHttp({ service: eacModels }),
+    embeddings: createEmbeddingsForward({
+      aggregate: () => settings.get().aggregate ?? {},
+      catalog: publicModelRows,
+      access: () => eacAuth.status(),
+    }),
+    listedModelRows: () => visibleModelRows(publicModelRows(), eacAuth.cached(), state().catalog),
+    openAiModelRows: () => visibleModelRows(openAiMediaRows(publicModelRows(), state(), eacModels), eacAuth.cached(), state().catalog),
   }
   ctx.effect(() => () => accountChannelRuntime.dispose(), 'our-free-model: account channel bridge')
   ctx.on?.('llm/adapters-updated', () => {
@@ -753,7 +782,7 @@ export function apply(ctx, config) {
           return { host: current.host || '127.0.0.1', port: current.port ?? 0, enabled: current.enabled === true, key: forwardKey() }
         },
         complete: (request, onChunk) => runForwarded(request, onChunk),
-        modelRows: () => publicModelRows(), media,
+        modelRows: publicModelRows, media,
         // Read per request, not captured: the settings page can flip a switch
         // while the listener is up, and a captured snapshot would keep answering
         // a disabled optimization until the next restart.
@@ -1189,13 +1218,13 @@ export function apply(ctx, config) {
         // The optional workbench has its own data-directory executable and can
         // keep using the proxy while the owned legacy process releases its image.
         beforeInstall: async () => { resumeEngine = await magpieEngine.pauseForUpgrade() },
-        activate: async installed => {
+        activate: async (installed, candidateUrl) => {
           if (!canSafelyHotReload(ctx.loader, PKG_URL.href)) {
             return { ok: false, error: 'safe hot reload is unavailable in this host; restart the host to load installed files', restored: true, restartRequired: true }
           }
           pending = { version: installed.version }
           globalThis[pendingKey] = pending
-          return selfReload(ctx, { logger, packageUrl: PKG_URL.href, entryUrl: ENTRY_URL, expectedVersion: installed.version })
+          return selfReload(ctx, { logger, packageUrl: PKG_URL.href, entryUrl: candidateUrl, expectedVersion: installed.version })
         },
       })
       // Notification uses the successor's stores and hub. The predecessor's
@@ -1359,7 +1388,7 @@ export function apply(ctx, config) {
         if (patch === null || typeof patch !== 'object') throw httpError(400, 'the request body must be a JSON object')
         const id = String(patch.providerId ?? '').trim()
         const provider = getProvider(id)
-        if (provider === null) throw httpError(400, `unknown provider "${id}"`)
+        if (!isUserProvider(provider)) throw httpError(400, `unknown provider "${id}"`)
         const section = settings.get().aggregate ?? {}
         const providers = { ...(section.providers ?? {}) }
         const previous = providers[id] ?? {}
@@ -1383,6 +1412,7 @@ export function apply(ctx, config) {
         return publicAggregate(settings.get().aggregate)
       },
       remove: async id => {
+        if (!isUserProvider({ id: String(id ?? '').trim() })) throw httpError(400, 'unknown provider')
         const section = settings.get().aggregate ?? {}
         const providers = { ...(section.providers ?? {}) }
         delete providers[String(id ?? '').trim()]
@@ -1393,7 +1423,7 @@ export function apply(ctx, config) {
       },
       test: async id => {
         const providerId = String(id ?? '').trim()
-        if (getProvider(providerId) === null) throw httpError(400, `unknown provider "${providerId}"`)
+        if (!isUserProvider(getProvider(providerId))) throw httpError(400, `unknown provider "${providerId}"`)
         const result = await testProvider(settings.get().aggregate ?? {}, providerId)
         // The verdict is persisted so the page can show "verified 3 minutes ago"
         // without spending a probe on every mount. It is a reading, not a
@@ -1409,7 +1439,7 @@ export function apply(ctx, config) {
       },
       discover: async id => {
         const providerId = String(id ?? '').trim()
-        if (getProvider(providerId) === null) throw httpError(400, `unknown provider "${providerId}"`)
+        if (!isUserProvider(getProvider(providerId))) throw httpError(400, `unknown provider "${providerId}"`)
         const ids = await fetchProviderModels(settings.get().aggregate ?? {}, providerId)
         if (ids === null) return { models: null, note: 'this provider declares no model listing' }
         const section = settings.get().aggregate ?? {}
@@ -1430,7 +1460,7 @@ export function apply(ctx, config) {
         // Every id a chain may reference, with the display name the picker uses —
         // the editor offers a searchable list instead of a free-text field, so a
         // typo cannot become a chain link that silently never resolves.
-        models: state().catalog.map(entry => ({
+        models: visibleModelRows(state().catalog, eacAuth.cached()).map(entry => ({
           id: entry.id, name: entry.name, channel: entry.channel ?? 'free', vision: entry.vision === true,
           contextWindow: entry.contextWindow, maxOutput: entry.maxOutput,
         })),
@@ -1526,7 +1556,7 @@ export function apply(ctx, config) {
       forward: { running: forward !== null, port: forward?.port ?? 0, lan: { running: relay !== null, port: relay?.port ?? 0, addresses: lanAddresses() } },
       key: settings.get().forwardKey ?? '',
       lanKey: settings.get().forwardLanKey ?? '',
-      models: publicModelRows().map(row => row.id),
+      models: visibleModelRows(publicModelRows(), eacAuth.cached(), state().catalog).map(row => row.id),
     }),
     // The absorbed channel pack's liveness, for the 白嫖接入 page: the page
     // renders its channel grid from this bit plus the pack's own RPC.
@@ -1641,6 +1671,7 @@ export function apply(ctx, config) {
         const hotReloadAvailable = canSafelyHotReload(ctx.loader, PKG_URL.href)
         const status = { ...updater.status(), hotReloadAvailable,
           autoReloadWatch: !managed && hotReloadAvailable && settings.get().autoReloadWatch === true }
+        status.notes = updateNotes(status)
         return managed ? { ...status, managed: true, available: false, latest: '' }
           : { ...status, notifiedFor: updateNotifiedFor }
       },
@@ -2220,27 +2251,21 @@ export function createApiRoutes(deps) {
       if (method === 'GET' && routePath === '/providers') {
         const id = url.searchParams.get('id')
         if (id !== null && id !== '') {
+          if (pausedProvider(id.trim())) throw eacUnavailable()
           const provider = getProvider(id)
-          if (provider === null) return send(404, { error: `unknown provider "${id}"` })
-          return send(200, { provider, configured: publicAggregate(deps.settings.get().aggregate).providers[id] ?? null })
+          if (!isUserProvider(provider)) return send(404, { error: `unknown provider "${id}"` })
+          return send(200, { provider, configured: deps.providers.configured().providers[id] ?? null })
         }
         return send(200, { registry: deps.providers.registry(), configured: deps.providers.configured() })
       }
-      if (method === 'POST' && routePath === '/providers') {
+      if (method === 'POST' && ['/providers', '/providers/remove', '/providers/test', '/providers/discover'].includes(routePath)) {
         const body = await readJson(req)
-        return send(200, { ok: true, aggregate: await deps.providers.save(body) })
-      }
-      if (method === 'POST' && routePath === '/providers/remove') {
-        const body = await readJson(req)
-        return send(200, { ok: true, aggregate: await deps.providers.remove(body?.providerId) })
-      }
-      if (method === 'POST' && routePath === '/providers/test') {
-        const body = await readJson(req)
-        return send(200, await deps.providers.test(body?.providerId))
-      }
-      if (method === 'POST' && routePath === '/providers/discover') {
-        const body = await readJson(req)
-        return send(200, await deps.providers.discover(body?.providerId))
+        const id = body?.providerId
+        if (pausedProvider(String(id ?? '').trim())) throw eacUnavailable()
+        if (routePath === '/providers') return send(200, { ok: true, aggregate: await deps.providers.save(body) })
+        if (routePath === '/providers/remove') return send(200, { ok: true, aggregate: await deps.providers.remove(id) })
+        if (routePath === '/providers/test') return send(200, await deps.providers.test(id))
+        return send(200, await deps.providers.discover(id))
       }
       // ── fallback chains ────────────────────────────────────────────────────
       if (method === 'GET' && routePath === '/combos') {
@@ -2760,6 +2785,7 @@ export function createApiRoutes(deps) {
       }
       if (method === 'POST' && routePath === '/bench') {
         const body = await readJson(req)
+        if (pausedSelection(body?.model, deps.settings.get().combos)) throw eacUnavailable()
         const controller = new AbortController()
         const abort = () => controller.abort(new UpstreamError('Text test cancelled', CODE.aborted))
         res.once?.('close', abort)
@@ -2780,6 +2806,7 @@ export function createApiRoutes(deps) {
         const failure = workbenchHttpFailure(error)
         return send(failure.status, { error: failure.error })
       }
+      if (error?.code === EAC_PAUSED.code) return send(503, { error: EAC_PAUSED.message, code: EAC_PAUSED.code })
       const status = Number(error?.statusCode)
       const responseStatus = Number.isInteger(status) && status >= 400 && status <= 599 ? status : 500
       if (routePath === '/subscriptions' || routePath.startsWith('/subscriptions/')) {
@@ -2866,6 +2893,7 @@ function publicAggregate(section) {
   const providers = section?.providers ?? {}
   const out = {}
   for (const [id, value] of Object.entries(providers)) {
+    if (!isUserProvider({ id })) continue
     if (value === null || typeof value !== 'object') continue
     const key = typeof value.apiKey === 'string' ? value.apiKey : ''
     out[id] = {
@@ -2884,7 +2912,7 @@ function publicAggregate(section) {
 
 /** The provider registry, compact enough for one settings page to hold. */
 function publicProviderRegistry() {
-  return listProviders().map(provider => ({
+  return listProviders().filter(isUserProvider).map(provider => ({
     id: provider.id,
     name: provider.name,
     category: provider.category,
@@ -3125,8 +3153,10 @@ function buildSummary(deps) {
   // and a combo is a view over rows that were themselves named — none of them is
   // pinged. A listing is not an inference verdict; explicit tests add their own samples.
   const unprobed = entry => isEacEntry(entry) || isKiloEntry(entry) || isAggregateEntry(entry) || isComboEntry(entry) || isSubscriptionEntry(entry)
+  const eacAuth = deps.eacAuth?.cached?.() ?? null
   return {
-    catalog: state.catalog.map(entry => ({
+    eacPreview: freshEacAuthorization(eacAuth) ? eacModelPreview() : [],
+    catalog: visibleModelRows(state.catalog, eacAuth).map(entry => ({
       ...entry,
       hiddenByUser: hiddenIdsFor(entry, state.visibility).length > 0,
       hiddenIds: hiddenIdsFor(entry, state.visibility),
@@ -3191,7 +3221,7 @@ function buildSummary(deps) {
     // The last GitHub-authorization verdict (the settings page refreshes it via
     // /eac/status on mount). `authorized: false` with the lane available is the
     // one state the model cards badge as locked.
-    eacAuth: deps.eacAuth?.cached?.() ?? null,
+    eacAuth,
     // Whether the absorbed free-channel pack is live on this host, and its
     // failure reason when it is not (see the mount in `apply`).
     channels: deps.channels?.() ?? { state: 'unknown', error: '' },

@@ -1,22 +1,22 @@
+import { embeddingResponseMatchesDimensions } from '../src/embeddings-forward.js'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { test } from 'node:test'
-import { postAggregateJson, setNvidiaAccessReader } from '../src/aggregate.js'
+import { postAggregateJson, setEacAccessReader } from '../src/aggregate.js'
 import { startForwardServer } from '../src/forward.js'
 import { CODE, UpstreamError } from '../src/http.js'
 import { attachHostLocalProvider } from '../src/local-models.js'
 import { createEmbeddingsForward } from '../packages/standalone/embeddings-forward.mjs'
 
-const modelId = 'nvidia/nemotron-3.5-embed-1b'
-const publicModel = 'nvidia_nim/' + modelId
-const verifiedEmbeddingModel = publicModel
+const modelId = 'fixture-embedding'
+const publicModel = 'cerebras/' + modelId
 const embeddingDimensions = 2048
 const apiKey = 'embeddings-fixture-key'
 const forwardKey = 'embeddings-forward-fixture-key'
 const resultText = `{\n  "object": "list", "data": [{"object":"embedding","index":0,"embedding":${JSON.stringify(new Array(embeddingDimensions).fill(0.25))}}],\n  "model":"${modelId}", "usage":{"prompt_tokens":2,"total_tokens":2}\n}\n`
 
 async function fixture(context, options = {}) {
-  context.after(setNvidiaAccessReader(() => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })))
+  context.after(setEacAccessReader(() => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })))
   const seen = []
   const upstream = http.createServer((req, res) => {
     void (async () => {
@@ -37,19 +37,19 @@ async function fixture(context, options = {}) {
     upstream.closeAllConnections()
   }))
   const baseUrl = `http://127.0.0.1:${upstream.address().port}/v1`
-  const config = { enabled: true, providers: { nvidia_nim: { enabled: true, apiKey, baseUrl } } }
+  const config = { enabled: true, providers: { cerebras: { enabled: true, apiKey, baseUrl } } }
   const embeddings = async (body, { signal }) => {
     if (options.returnUpstreamResponse) {
       const response = await fetch(baseUrl + '/embeddings', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body), signal })
       return { status: response.status, headers: response.headers, text: await response.text() }
     }
-    return postAggregateJson({ config, providerId: 'nvidia_nim', modelId, path: '/embeddings', body, signal, timeoutMs: 3000 })
+    return postAggregateJson({ config, providerId: 'cerebras', modelId, path: '/embeddings', body, signal, timeoutMs: 3000 })
   }
   const listener = await startForwardServer({
     config: () => ({ host: '127.0.0.1', port: 0, enabled: true, key: forwardKey }),
     complete: async () => assert.fail('embeddings must not call the chat lane'),
-    modelRows: () => [{ id: publicModel, object: 'model', created: 0, owned_by: 'nvidia_nim' }],
+    modelRows: () => [{ id: publicModel, object: 'model', created: 0, owned_by: 'cerebras' }],
     ...(options.noCallback ? {} : options.mediaCallback ? { media: { embeddings } } : { embeddings: options.embeddings ?? embeddings }),
   })
   context.after(() => listener.close())
@@ -153,52 +153,27 @@ test('embeddings keeps Retry-After on a rate limit returned by the callback', as
   assert.equal((await response.json()).error.code, 'RATE_LIMIT')
 })
 
-test('verified NVIDIA embeddings preserve the response when vector dimensions match evidence', async context => {
-  const dimensions = 2048
-  const responseText = JSON.stringify({ data: [{ embedding: new Array(dimensions).fill(0.25) }], model: 'nvidia/nemotron-3.5-embed-1b' })
-  const { config, seen } = await fixture(context, { responseText })
-  const forward = createEmbeddingsForward({ aggregate: () => config, catalog: () => [{ id: verifiedEmbeddingModel }] })
-  const result = await forward({ model: verifiedEmbeddingModel, input: ['fixture input'] })
-  assert.equal(result.status, 200)
-  assert.equal(result.text, responseText)
-  assert.equal(seen.length, 1)
-})
-
-test('unverified NVIDIA embedding models return 400 without an upstream call', async context => {
+test('retired embeddings refuse verified and unverified ids before reading a catalog', async context => {
   const { config, seen } = await fixture(context)
-  const model = 'nvidia_nim/nvidia/embed-qa-4'
-  const forward = createEmbeddingsForward({ aggregate: () => config, catalog: () => [{ id: model }] })
-  const result = await forward({ model, input: 'fixture input' })
-  assert.equal(result.status, 400)
-  assert.equal(JSON.parse(result.text).error.type, 'invalid_request_error')
+  const forward = createEmbeddingsForward({ aggregate: () => config, catalog: () => assert.fail('unexpected catalog read') })
+  for (const model of ['eac_models/eac/nemotron-3.5-embed-1b', 'eac_models/eac/embed-qa-4']) {
+    await assert.rejects(forward({ model, input: 'fixture' }), { status: 503, code: 'eac_service_unavailable' })
+  }
   assert.equal(seen.length, 0)
 })
 
-test('embedding forwarding rejects upstream vectors with dimensions different from the request', async context => {
-  const responseText = JSON.stringify({ data: [{ embedding: [0.25, -0.5] }], model: modelId })
-  const { config, seen } = await fixture(context, { responseText })
-  const forward = createEmbeddingsForward({ aggregate: () => config, catalog: () => [{ id: verifiedEmbeddingModel }] })
-  const result = await forward({ model: verifiedEmbeddingModel, input: 'fixture input' })
-  assert.equal(result.status, 502)
-  assert.match(JSON.parse(result.text).error.message, /dimensions did not match/)
-  assert.equal(seen.length, 1)
-})
-
-test('embedding forwarding accepts a requested dimension when the upstream returns that dimension', async context => {
-  const dimensions = 16
-  const responseText = JSON.stringify({ data: [{ embedding: new Array(dimensions).fill(0.5) }], model: 'nvidia/nemotron-3.5-embed-1b' })
-  const { config, seen } = await fixture(context, { responseText })
-  const forward = createEmbeddingsForward({ aggregate: () => config, catalog: () => [{ id: verifiedEmbeddingModel }] })
-  const result = await forward({ model: verifiedEmbeddingModel, input: 'fixture input', dimensions })
-  assert.equal(result.status, 200)
-  assert.equal(result.text, responseText)
-  assert.equal(seen[0].body.dimensions, dimensions)
+test('embedding response validation still checks full and requested dimensions', () => {
+  for (const n of [2048, 16]) {
+    const response = JSON.stringify({ data: [{ embedding: Array(n).fill(0.5) }] })
+    assert.equal(embeddingResponseMatchesDimensions(response, n), true)
+    assert.equal(embeddingResponseMatchesDimensions(response, n + 1), false)
+  }
 })
 
 test('embedding forwarding rejects invalid dimensions before upstream dispatch', async context => {
   const { config, seen } = await fixture(context)
-  const forward = createEmbeddingsForward({ aggregate: () => config, catalog: () => [{ id: verifiedEmbeddingModel }] })
-  const result = await forward({ model: verifiedEmbeddingModel, input: 'fixture input', dimensions: 0 })
+  const forward = createEmbeddingsForward({ aggregate: () => config, catalog: () => [{ id: publicModel }] })
+  const result = await forward({ model: publicModel, input: 'fixture input', dimensions: 0 })
   assert.equal(result.status, 400)
   assert.equal(seen.length, 0)
 })
@@ -225,6 +200,6 @@ test('aggregate JSON uses the host local connection and its model identity', asy
 
 test('aggregate JSON classifies a held HTTP response as a timeout', async context => {
   const { config } = await fixture(context, { holdResponse: true })
-  await assert.rejects(postAggregateJson({ config, providerId: 'nvidia_nim', modelId, path: '/embeddings',
+  await assert.rejects(postAggregateJson({ config, providerId: 'cerebras', modelId, path: '/embeddings',
     body: { input: 'test input' }, timeoutMs: 30 }), error => error instanceof UpstreamError && error.code === CODE.timeout)
 })

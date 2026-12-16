@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createHardwareService, parseNvidia, classifyTiers, GiB, WINDOWS_INVENTORY_SCRIPT } from './index.mjs'
+import { createHardwareService, parseDiscreteGpu, classifyTiers, GiB, WINDOWS_INVENTORY_SCRIPT } from './index.mjs'
 
 const system = { cpus: () => Array.from({ length: 8 }, () => ({ model: 'Fixture CPU' })), totalmem: () => 16 * GiB, freemem: () => 8 * GiB }
 const disk = async () => ({ blocks: 100, bfree: 10, bavail: 9, bsize: GiB })
@@ -16,15 +16,17 @@ test('all optional probes fail safely, disk warning, cache and refresh', async (
   await hardware.snapshot(); assert.equal(calls, 2)
   await hardware.refresh(); assert.equal(calls, 4)
 })
-test('NVIDIA memory in MiB and nonnumeric memory remains unknown', () => {
-  const [gpu] = parseNvidia('NVIDIA T4, 16384, 580.95, 7.5')
+test('Discrete GPU memory in MiB and nonnumeric memory remains unknown', () => {
+  const [gpu] = parseDiscreteGpu('Fixture T4, 16384, 580.95, 7.5')
   assert.equal(gpu.dedicatedBytes, 16 * GiB)
   assert.equal(gpu.computeCapability, '7.5')
-  assert.equal(parseNvidia('GPU, [N/A], 1, N/A')[0].dedicatedBytes, null)
+  assert.deepEqual([gpu.vendor, gpu.id, gpu.name, gpu.source], ['discrete-gpu', 'discrete-gpu-0', 'Discrete GPU', 'gpu-inventory'])
+  assert.ok(!JSON.stringify(gpu).includes('Fixture'))
+  assert.equal(parseDiscreteGpu('GPU, [N/A], 1, N/A')[0].dedicatedBytes, null)
 })
 test('Intel shared memory is not counted as dedicated VRAM; fixed scripts only', async () => {
   const hardware = createHardwareService({ platform: 'win32', system, probe: async (file, argv) => {
-    if (file.includes('nvidia')) return unavailable()
+    if (file.endsWith('-smi.exe')) return unavailable()
     assert.equal(argv.at(-1), WINDOWS_INVENTORY_SCRIPT)
     return { ok: true, value: JSON.stringify({ cpu: [{ NumberOfCores: 4 }], gpus: [{ Name: 'Intel Iris Xe', AdapterRAM: 4294967295 }], features: { avx2: true }, volumes: [] }) }
   } })

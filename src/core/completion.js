@@ -1,3 +1,4 @@
+import { pausedSelection, eacUnavailable } from '../eac-compat.js'
 import { ROUTE_MAIN, ROUTE_REGION, assertC10Vision, c10ComboVisionFor, c10VisionFor, C10_CLOUD_VISION } from '../adapter.js'
 import { c10UpstreamFault, toOpenAiUsage } from '../forward.js'
 import { carryFailure } from '../http.js'
@@ -35,7 +36,7 @@ export function publicModelRows(snapshot) {
 }
 
 /** 固定本次请求的模型和配置快照，两个入口使用同一条推理链路。 */
-export function openAiMediaRows(rows, snapshot, nvidia) {
+export function openAiMediaRows(rows, snapshot, eacModels) {
   const entries = new Map()
   for (const row of snapshot.catalog) {
     if (!entries.has(row.id) && !row.accountChannel && (!snapshot.routableRows || snapshot.routableRows.has(row))) entries.set(row.id, row)
@@ -57,13 +58,13 @@ export function openAiMediaRows(rows, snapshot, nvidia) {
     result.push({ ...row, x_ofm_capabilities: capabilities })
   }
   if (snapshot.settings.enabled === false) return result
-  const { speechModels, asrModels } = nvidia.describe()
+  const { speechModels, asrModels } = eacModels.describe()
   for (const [models, capability] of [[speechModels, 'tts'], [asrModels, 'asr']]) {
     for (const model of models) {
       const entry = { id: model.id, channel: 'aggregate' }
       if (model.status !== 'configured' || seen.has(model.id) || isModelHidden(entry, snapshot.settings, snapshot.visibility)) continue
       seen.add(model.id)
-      result.push({ id: model.id, object: 'model', created: 0, owned_by: 'nvidia_nim', x_ofm_capabilities: [capability] })
+      result.push({ id: model.id, object: 'model', created: 0, owned_by: 'eac_models', x_ofm_capabilities: [capability] })
     }
   }
   return result
@@ -73,6 +74,7 @@ export function createForwardCompletion({ adapter, state, signal }) {
   return async (request, onChunk) => {
     if (signal?.aborted) throw Object.assign(new Error('model runtime is stopped'), { statusCode: 503 })
     const snapshot = state()
+    if (pausedSelection(request.model, snapshot.settings?.combos)) throw eacUnavailable()
     const entry = snapshot.catalog.find(candidate => candidate.id === request.model)
     if (entry === undefined || !routableModelIds(snapshot).has(entry.id)) {
       throw Object.assign(new Error(`model "${request.model}" not found`), { statusCode: 404 })
