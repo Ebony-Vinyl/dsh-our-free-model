@@ -14,8 +14,8 @@
     },
     {
       "path": "client.js",
-      "size": 1032823,
-      "sha256": "daecafc93682e02e9f8a849795042727ff348e559e22e84d3f35117070605d81"
+      "size": 1030838,
+      "sha256": "785c1d0d421087e6bc19feb4864621792fb0df4ab05b898b344fa8478870afb9"
     },
     {
       "path": "cordis.patch.yml",
@@ -29,8 +29,8 @@
     },
     {
       "path": "index.js",
-      "size": 172083,
-      "sha256": "a04a02bf1008e3dac771becff33771b33914c94be6c0c8311392820171cb5966"
+      "size": 172268,
+      "sha256": "4f7265b065500e6485876677ec2e191238cf03a6db7255e4d37ebbfa7a08d4c7"
     },
     {
       "path": "LICENSE",
@@ -49,8 +49,8 @@
     },
     {
       "path": "package.json",
-      "size": 6364,
-      "sha256": "ec4954edff79567261b0d36d0764537e38db8d4c0fee664ae645eab1b792942b"
+      "size": 6389,
+      "sha256": "a64139d277e0a34a1de9cf899314d27d94dd2e7a6cc2b05f353f3f529fc5d0ca"
     },
     {
       "path": "packages/plugin-sdk/generated/all-manifests.schema.json",
@@ -139,13 +139,13 @@
     },
     {
       "path": "src/adapter.js",
-      "size": 76816,
-      "sha256": "b2c54efb8701ebf3d28eea7af9ebd4086f96b7199e3642862186484c39dc16f7"
+      "size": 76947,
+      "sha256": "1ccf72e4869bf71b3a74bd700b734f940d3e3b82169e86c9f2357f6422ed36b8"
     },
     {
       "path": "src/aggregate.js",
-      "size": 57944,
-      "sha256": "b976eb85459418f72eb09a1569b1d17507fa059d839bbceab43d1c97bbc70c9d"
+      "size": 58310,
+      "sha256": "e97490c3837175eda9f5e08b51c765e3601f8d62a647897cbedc86c78518d929"
     },
     {
       "path": "src/anthropic.js",
@@ -154,8 +154,8 @@
     },
     {
       "path": "src/audio-http.js",
-      "size": 11456,
-      "sha256": "0d6fe6a41a480e6f85d09bf5a95437ede6e4f5c00932de94bcf750b4cf9170bd"
+      "size": 11447,
+      "sha256": "147299668c3d78892fe2b5687ef39f54c83deadf06fb40af6c75e915956d3e8f"
     },
     {
       "path": "src/bun-fetch.js",
@@ -169,8 +169,8 @@
     },
     {
       "path": "src/catalog.js",
-      "size": 64231,
-      "sha256": "5eac2cfb0bcce2eb714d280ffc670d327675a2de5ec35924c2db4bcd0701ff94"
+      "size": 64450,
+      "sha256": "9583b097faf69eecec7edf640e238049cccd299eca589be382aa035f01d9dfb9"
     },
     {
       "path": "src/chan-relay.js",
@@ -189,13 +189,18 @@
     },
     {
       "path": "src/core.js",
-      "size": 41884,
-      "sha256": "637c8091a8a5785ef771ea2870f88f6818a013e933a601082b79d6c14b4947e7"
+      "size": 42221,
+      "sha256": "649be9ec4ee5f4f7becf0af430cd71fc4836c79ad1bcd93eba3c2a4e364dc425"
     },
     {
       "path": "src/disclaimer.js",
       "size": 4109,
       "sha256": "4f5bcb9878d301a81ec4e3be89c658b76787aa327d5d9ac2c9b3f207bb4f406c"
+    },
+    {
+      "path": "src/eac-compat.js",
+      "size": 4454,
+      "sha256": "d8b90a0ee322a0cb7e942b48ebb9acb05c44cfc302c0f9ecda728dcaacf2ca19"
     },
     {
       "path": "src/eac-login.js",
@@ -224,8 +229,8 @@
     },
     {
       "path": "src/embeddings-forward.js",
-      "size": 5192,
-      "sha256": "807cc5470cd6b4e39fb657dcef4f54a66bbc7d38980e57dd6dda40bef050fca4"
+      "size": 5315,
+      "sha256": "3d4fff61728c0d63b8df021e48ae51e95f789da81deb6f65d57314f6e3f119d8"
     },
     {
       "path": "src/engine-payload.js",
@@ -244,8 +249,8 @@
     },
     {
       "path": "src/forward.js",
-      "size": 89490,
-      "sha256": "7764362f71dbcbad6429c1b84adfae1ba396ff18538aee8ffb04866b8b18d57d"
+      "size": 90180,
+      "sha256": "739c35afc1c8c5de9a2406b3df8e722e11aef2f3a90ede1d492c09e29f64eea8"
     },
     {
       "path": "src/gemini.js",
@@ -314,8 +319,8 @@
     },
     {
       "path": "src/multimodal.js",
-      "size": 24269,
-      "sha256": "85d33bda9c57e3fc400960dbbf6ccd9d2d03c11a738d8709a5fa1b10f65592ee"
+      "size": 2851,
+      "sha256": "4abc302de644ae530aeeed16265c2fe584a9710d6b5e2093293ace08682d52dc"
     },
     {
       "path": "src/native-market.js",
@@ -524,8 +529,8 @@
     },
     {
       "path": "src/plugins.js",
-      "size": 33069,
-      "sha256": "60238bb67e4c786c2d251102c8a8bad6c360a19ac94be9fd17462a0165a801fe"
+      "size": 33057,
+      "sha256": "2b64bd4971ac308a12b894bcb020594481f3df7113f03043822328539dc224ec"
     },
     {
       "path": "src/probe.js",
@@ -533,19 +538,19 @@
       "sha256": "bccdc29491632586d98782b28b01cfcf8a6a8e2fa390601ce3a3f38978e9a22f"
     },
     {
-      "path": "src/providers/index.js",
-      "size": 11106,
-      "sha256": "37c55f288d17030e1f295bf9fffa0ef760a62a640a7c2e6fae01dd8d872cf0c8"
+      "path": "src/providers/eac-capabilities.json",
+      "size": 6801,
+      "sha256": "2c6883184c36fcd5d2934f7fd222e124069bfec5018e52da233cdcc9f4ef973b"
     },
     {
-      "path": "src/providers/nvidia-capabilities.json",
-      "size": 6867,
-      "sha256": "1e4b0c62bfcd815167d202e7cb36b08542edd97ff597f97fda7b942bccc6902a"
+      "path": "src/providers/index.js",
+      "size": 10232,
+      "sha256": "c425e6a0f9c69be55c20a8b1bf5db949055f63324eb38bb6267d1bfa4cfb0ee8"
     },
     {
       "path": "src/providers/registry.json",
-      "size": 149932,
-      "sha256": "89015251ce6cd40c6c69dfbe6d4233260f937db3f7a1c8d4fd11aa4c788a67b1"
+      "size": 149601,
+      "sha256": "b72ae43ab3090fcc2f2e935279df392de1e91f947e6ab10189b6b3ffbc854d5a"
     },
     {
       "path": "src/recovery.js",
@@ -734,8 +739,8 @@
     },
     {
       "path": "src/upstream.js",
-      "size": 21390,
-      "sha256": "160b307eaa9361030b0c37b1c2d6da6c5737f8e611e115d99ff8e0d72f41767e"
+      "size": 21455,
+      "sha256": "49164cc0f9cd824f1367c113147507b6f125dfc433165dfec0251c505df5c626"
     },
     {
       "path": "src/vault-anchor.js",
