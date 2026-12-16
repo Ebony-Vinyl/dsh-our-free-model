@@ -1,7 +1,7 @@
 {
   "version": "3.1.1",
   "base": "../",
-  "publishedAt": "2026-12-16T03:51:15.273Z",
+  "publishedAt": "2026-12-16T04:00:53.440Z",
   "notes": "",
   "files": [
     {
@@ -31,8 +31,8 @@
     },
     {
       "path": "index.js",
-      "size": 172268,
-      "sha256": "4f7265b065500e6485876677ec2e191238cf03a6db7255e4d37ebbfa7a08d4c7"
+      "size": 172287,
+      "sha256": "721235046ed51c34c0eb1022162936fb994edb06672847ac47f93bda618d7e23"
     },
     {
       "path": "LICENSE",
@@ -731,13 +731,13 @@
     },
     {
       "path": "src/updater.js",
-      "size": 57094,
-      "sha256": "dfb2913bee9c614a27a2f4be1fb8904f8bac7494d4858dcaddab0ef60d917693"
+      "size": 58962,
+      "sha256": "f07f950ec3b0e60f137ea7df131beed9b86c880136dad670a049b88a8bbb63e4"
     },
     {
       "path": "src/upgrade-files.js",
-      "size": 26766,
-      "sha256": "fbedaaa8d8766870549ca3006e4804478dd04aa495edea8b103553c73a8e618e"
+      "size": 34150,
+      "sha256": "c6ef54d0e79a4a0eaea465cb0f21b32a3d4b0a4638e45413c8d75d5965210d3f"
     },
     {
       "path": "src/upstream.js",
@@ -800,5 +800,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "Sot+l7k0mzbgFBSmADdyBcSiG0pZrMThiYd6O9AkdeEm0yUZYNzYTELYQQty0GCKeVEelKL5aYs2NGix5CoFAg=="
+  "signature": "RlQq8Ks4b9Z6YFw1VP2f5mySIeSGcNP7cxBXwyfti7qFsniBHEn+61L80iV7rZrcie5zMFnnYE8kCx+WzOgXDQ=="
 }
