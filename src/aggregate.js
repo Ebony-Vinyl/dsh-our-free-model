@@ -55,6 +55,7 @@ import { egressFetch } from './egress.js'
 import { canAutoRouteLocal, localDirectFetch, managedLocalAt, hostLocalProvider, localStreamRequest, localUsageFrame } from './local-models.js'
 import { chatEndpoint, defaultHeaders, getProvider, modelsEndpoint, providerModelId } from './providers/index.js'
 import { displayModelName } from './catalog.js'
+import { prepareChatReplay } from './messages.js'
 
 /** The channel tag every aggregate row carries, the way EAC and Kilo rows do. */
 export const AGGREGATE_CHANNEL = 'aggregate'
@@ -934,13 +935,14 @@ export async function postAggregateJson({ config, providerId, modelId, path, bod
  * @param {string} options.providerId - registry provider id
  * @param {string} [options.modelId] - the bare outbound model id and label for synthesised frames
  * @param {object|string} options.body - the request body the caller built for this wire
+ * @param {object[]} [options.history] - harness history for the last tool follow-up only
  * @param {string} [options.session] - the stable upstream session id for this conversation; rides `x-session-id` so a provider that keeps per-session state cannot merge concurrent conversations
  * @param {AbortSignal} [options.signal]
  * @param {(payload: string) => void} options.onData - one `data:` payload, in order
  * @param {number} [options.timeoutMs] - idle budget handed to the shared readers
- * @returns {Promise<{status:number}>}
+ * @returns {Promise<{status:number, replayState?:object}>}
  */
-export async function postAggregateStreamed({ config, providerId, modelId, body, session, signal, onData, timeoutMs = TURN_TIMEOUT_MS, access }) {
+export async function postAggregateStreamed({ config, providerId, modelId, body, history, session, signal, onData, timeoutMs = TURN_TIMEOUT_MS, access }) {
   if (pausedProvider(text(providerId))) throw eacUnavailable()
   requireAggregateEnabled(config)
   providerId = text(providerId)
@@ -978,9 +980,10 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
     })
   }
   const resolved = resolveProvider(config, providerId)
+  const prepared = prepareChatReplay(outbound, history, resolved.wire, resolved.chatUrl)
   const bodyText = typeof outbound === 'string' ? outbound
-    : JSON.stringify({ ...outbound, ...(model === '' ? {} : { model }), stream: true })
-  return postCompatibleStreamed({
+    : JSON.stringify({ ...prepared.body, ...(model === '' ? {} : { model }), stream: true })
+  const result = await postCompatibleStreamed({
     url: resolved.chatUrl,
     headers: {
       ...resolved.headers,
@@ -999,6 +1002,7 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
     label: resolved.provider.name,
     fetch: resolved.managedLocal ? localDirectFetch : egressFetch,
   })
+  return prepared.replayState ? { ...result, replayState: prepared.replayState } : result
 }
 
 /**

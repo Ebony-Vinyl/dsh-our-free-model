@@ -18,7 +18,7 @@
  */
 
 import { applyFingerprint, baseModelId, endpointFor, mintRequestId, sessionForConversation, wireFor } from './upstream.js'
-import { toChatMessages, toClaudeMessages, toResponseInput, toToolDefs, repairToolPairing } from './messages.js'
+import { toChatMessages, toClaudeMessages, toResponseInput, toToolDefs, repairToolPairing, toolReplayMetadata } from './messages.js'
 import { CODE, UpstreamError, postStreamed } from './http.js'
 import { postSealedStreamed } from './eac.js'
 import { pausedSelection, EAC_PAUSED } from './eac-compat.js'
@@ -891,6 +891,7 @@ export class FreeModelAdapter {
       }, timeoutMs) : undefined
       timer?.unref?.()
       const channel = createChannel()
+      let replayState
       const request = (sealed
         ? postSealedTurn(this.deps, payload, controller.signal, value => channel.push(value))
         : kilo
@@ -901,6 +902,7 @@ export class FreeModelAdapter {
               providerId: entry.providerId,
               modelId: entry.modelId,
               body: payload,
+              history: recovering ? undefined : options.messages,
               session,
               access: this.deps.eacAccess,
               signal: controller.signal,
@@ -924,7 +926,10 @@ export class FreeModelAdapter {
           signal: controller.signal,
           onData: value => channel.push(value),
         }))
-        .then(() => channel.push(undefined))
+        .then(result => {
+          if (aggregate) replayState = result?.replayState
+          channel.push(undefined)
+        })
         .catch(error => channel.push(error instanceof Error ? error : new Error(String(error))))
       let firstDeltaAt
       let delivered = false
@@ -1094,7 +1099,10 @@ export class FreeModelAdapter {
         if (!hubLocal || sawUsage) yield usageChunk()
         // Keep the provider token when the harness fallback maps an abnormal
         // ending to stop. Strict consumers (manual tests) must not certify it.
-        yield { type: 'finish', reason, ...(reason.kind === 'stop' && !normalEnding ? { upstreamFinish: outcome.finish } : {}) }
+        yield {
+          type: 'finish', reason, ...toolReplayMetadata(replayState, reason, outcome),
+          ...(reason.kind === 'stop' && !normalEnding ? { upstreamFinish: outcome.finish } : {}),
+        }
         if (warnings.length > 0) this.deps.warn?.(`our-free-model: dropped unsupported content for ${entry.id}: ${warnings.join(', ')}`)
         return { advance: false, verdict: null, ok: true, recovered: recovering && reason.kind === 'stop' }
       } catch (error) {
