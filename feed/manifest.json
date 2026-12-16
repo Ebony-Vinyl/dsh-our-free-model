@@ -1,0 +1,29 @@
+{
+  "version": "3.1.2",
+  "base": "bootstrap/",
+  "publishedAt": 1797418705489,
+  "notes": "",
+  "files": [
+    {
+      "path": "ofm-transition-0.gz",
+      "size": 3032057,
+      "sha256": "8dfc13b3593fa3e32fe4b6013a247db8fa39b2038996fe663a88d99d083e8414"
+    },
+    {
+      "path": "src/upgrade-files.js",
+      "size": 34150,
+      "sha256": "c6ef54d0e79a4a0eaea465cb0f21b32a3d4b0a4638e45413c8d75d5965210d3f"
+    },
+    {
+      "path": "package.json",
+      "size": 6474,
+      "sha256": "70c60ca67e0eb3c03d9837a93bb9285b0aaa2a7cf3d23c1c7f0a86f20ce99a49"
+    },
+    {
+      "path": "index.js",
+      "size": 24659,
+      "sha256": "cc8e8d14a3e966f5b96ab0f9b3178ad8755583d20dbfe8bcf0cde5c4fda3baf4"
+    }
+  ],
+  "signature": "ZhIzVEYqSoEc32a4htrwrngNR/8kOyR95eT3q5ck56GZckgk9ctoWVZRp2QOuHd26XHsRAA1BhCtjajujhV/Dg=="
+}
