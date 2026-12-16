@@ -19,16 +19,26 @@ let plugin
 const window = { __ModuleLoader__: { load: module => { plugin = module.factory(uiRequire) } } }
 vm.runInNewContext(client, { window, URL, TextEncoder, TextDecoder })
 const { EacPage, DICT } = plugin.__test
-const data = { catalog: [], settings: {}, nvidiaPreview: preview }
-for (const eacAuth of [undefined, status({ authorized: false }), status(), status({ starred: true })]) {
+const data = { catalog: [], settings: {}, eacPreview: preview }
+for (const eacAuth of [undefined, status({ authorized: false }), status(), status({ starred: true, unverified: true }),
+  status({ starred: true, checkedAt: Date.now() - 60_000 }), status({ starred: true })]) {
   const html = renderToStaticMarkup(React.createElement(EacPage, { t: key => DICT.zh[key] ?? key, data, summary: { data, status: 'ready' },
     eacLogin: { pending: null, notice: '' }, eacAuth }))
-  assert.match(html, /公开能力预览/)
+  const granted = eacAuth?.starred && !eacAuth.unverified && Date.now() - eacAuth.checkedAt <= 30_000
+  assert.doesNotMatch(html, /NVIDIA|\bNIM\b/i)
+  if (!granted) {
+    assert.ok(!html.includes('能力清单'))
+    for (const model of preview) assert.ok(!html.includes(model.id.split('/').pop()))
+    continue
+  }
   assert.match(html, /音频输入（目录标注）/)
   assert.match(html, /向量嵌入/)
-  for (const model of preview) assert.ok(html.includes(model.id))
+  for (const model of preview) {
+    assert.ok(html.includes(model.id.split('/').pop()))
+    if (model.id.includes('/')) assert.ok(!html.includes(model.id))
+  }
 }
-console.log('DSH EAC page: preview present for unknown, signed-out, unstarred and starred users')
+console.log('DSH EAC page: only a fresh verified grant may render the catalog')
 
 const { chromium } = createRequire(import.meta.url)(process.env.OFM_PLAYWRIGHT_MODULE ?? 'playwright')
 const browser = await chromium.launch({ headless: true, executablePath: process.env.OFM_BROWSER_EXECUTABLE })
@@ -55,7 +65,7 @@ try {
     const endpoint = url.pathname.slice('/api/management'.length)
     const answer = (value, code = 200) => route.fulfill({ status: code, json: value })
     if (endpoint === '/summary') return answer({ version: 'test', baseUrl, networkMode: 'fixture', dataDir: 'isolated',
-      catalogSyncedAt: 0, automaticRefresh: false, settings, channels: { state: 'ready' }, catalog: [], nvidiaPreview: preview })
+      catalogSyncedAt: 0, automaticRefresh: false, settings, channels: { state: 'ready' }, catalog: [], eacAuth: status(auth ?? {}), eacPreview: preview })
     if (endpoint === '/stats') return answer(buildStats({}, []))
     if (endpoint === '/disclaimer') return answer({ acknowledged: true })
     if (endpoint === '/eac/status') {
@@ -80,17 +90,24 @@ try {
   await page.locator('.ofm-sponsor-close').click()
   await page.locator('.console-nav-item').filter({ hasText: '模型清单' }).click()
   const panel = page.locator('.model-nim-preview')
+  assert.equal(await panel.count(), 0)
+  auth = { starred: true }
+  await page.reload()
+  await page.locator('.console-nav-item').filter({ hasText: '模型清单' }).click()
   await panel.locator('summary').click()
   assert.equal(await panel.locator('li').count(), preview.length)
+  assert.deepEqual(await panel.locator('li bdi').allTextContents(), preview.map(row => row.id.split('/').pop()))
   assert.match(await panel.innerText(), /音频输入（目录标注）/)
   assert.match(await panel.innerText(), /向量嵌入/)
   assert.equal(await page.locator('[data-model-id^="nvidia_nim/"]').count(), 0)
-  assert.equal(await panel.locator('a').getAttribute('href'), 'https://github.com/Ebony-Vinyl/dsh-our-free-model')
+  assert.doesNotMatch(await panel.innerText(), /NVIDIA|\bNIM\b/i)
+  assert.match(await panel.innerText(), /nemotron-3-ultra-550b-a55b/)
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 850 })
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   }
-  console.log('Standalone models: public preview with no provider, no picker rows, no horizontal overflow')
+  console.log('Standalone models: verified catalog with no provider, no picker rows, no horizontal overflow')
+  auth = { authorized: false }
   let release
   hold = new Promise(resolve => { release = resolve })
   await panel.getByRole('button', { name: /更多能力/ }).click()
@@ -154,7 +171,7 @@ try {
   await content.locator('textarea').first().fill('authorized fixture')
   auth = { starred: true, nvidiaConfigured: false }
   await retry.click()
-  await gate.getByRole('button', { name: '前往聚合渠道' }).waitFor()
+  await gate.getByRole('button', { name: '查看 EAC 状态' }).waitFor()
   assert.ok(await plan.isDisabled())
   assert.equal(await gate.locator('a').count(), 0)
   auth = { starred: true }

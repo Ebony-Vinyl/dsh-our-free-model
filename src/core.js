@@ -303,6 +303,7 @@ function createModelRuntime({
   onTopology = () => {
   },
   nvidiaAccess = null,
+  readCatalogAccess,
   subscriptionRuntime,
   accountChannelRuntime,
   extensionRuntime = null
@@ -450,6 +451,7 @@ function createModelRuntime({
     sealedCredential,
     extensionRuntime,
     nvidiaAccess,
+    readCatalogAccess,
     recordUsage: (record) => {
       if (disposed) return;
       recordUsage(stats, record);

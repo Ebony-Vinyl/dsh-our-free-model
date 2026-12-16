@@ -54,13 +54,13 @@ DeepSeek Harness 桌面端（Electron 壳）与 DSH Tauri：使用内核提供�
 
 ## 聚合渠道
 
-- **聚合渠道，自带 Key**——设置页新增一页，把第三方端点接进同一条模型清单：注册表内置 77 家提供商（OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及无需账号的 Ollama、LM Studio、llama.cpp），写入 Key（本机免账号的提供商不需要）后其模型即以 `provider/model` 出现在选择器里，也可经本地网关调用。Key 只写入本机 0600 的 settings.json，API 只回显 `hasKey` 与 `…abcd` 指纹；每家可单独启停、测试（列表探测，不花一次生成）、发现模型、覆盖 Base URL 与模型清单。OAuth 与 ADC 认证的提供商照常列出，但标注为不可驱动。
+- **聚合渠道，自带 Key**——设置页新增一页，把第三方端点接进同一条模型清单：可手动配置 76 家提供商（OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及无需账号的 Ollama、LM Studio、llama.cpp），写入 Key（本机免账号的提供商不需要）后其模型即以 `provider/model` 出现在选择器里，也可经本地网关调用。Key 只写入本机 0600 的 settings.json，API 只回显 `hasKey` 与 `…abcd` 指纹；每家可单独启停、测试（列表探测，不花一次生成）、发现模型、覆盖 Base URL 与模型清单。OAuth 与 ADC 认证的提供商照常列出，但标注为不可驱动。
 
 使用 MiniMax 国内 API Key 时，在聚合渠道启用 `minimax-cn`，再从清单选择 `minimax-cn/MiniMax-M4`。该模型通过 Messages 接收文本或图片，支持 100 万 token 上下文，推理始终开启。
 
 DeepSeek Bridge 连接本机的 OpenAI 兼容端点，使用桥接服务自己的 API Key。
 
-设置页的**聚合渠道**一页把第三方端点接进同一条模型清单。提供商注册表内置 77 家（`src/providers/registry.json`，分类为 `free | free-tier | apikey | oauth | local`），包括 OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及本机、无需账号的 Ollama、LM Studio、llama.cpp。注册表使用供应商官方资料、models.dev、9router 及 OFM 维护的记录。曾参考 free-claude-code 的历史配置按原 ID 保留，详见[兼容限制](./provider-compatibility.md)。FleetRelay Gateway 当前公开 `deepseek-v4.1-flash-free` 与 `gpt-6-astra`；其第三方 T1 候选池尚未获分发授权，因此保持禁用。
+设置页的**聚合渠道**一页把第三方端点接进同一条模型清单。可手动配置的提供商有 76 家（`src/providers/registry.json`，分类为 `free | free-tier | apikey | oauth | local`），包括 OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及本机、无需账号的 Ollama、LM Studio、llama.cpp。注册表使用供应商官方资料、models.dev、9router 及 OFM 维护的记录。曾参考 free-claude-code 的历史配置按原 ID 保留，详见[兼容限制](./provider-compatibility.md)。FleetRelay Gateway 当前公开 `deepseek-v4.1-flash-free` 与 `gpt-6-astra`；其第三方 T1 候选池尚未获分发授权，因此保持禁用。
 
 写入 Key（本机免账号的提供商不需要）后，该提供商的每个模型以 `provider/model` 成为清单行：在选择器里可选，也可经本地网关调用。三种线协议按提供商各自声明：OpenAI Chat Completions、OpenAI Responses 与 Anthropic Messages（后两者用于只提供这两种协议的上游）。
 
@@ -119,11 +119,11 @@ Key 只写入插件自己的 0600 `settings.json`，接口永不回显——页�
 
 ---
 
-## 模型预览与向量检索
+## EAC 模型与向量检索
 
-在桌面版或独立服务中打开「模型清单」，展开「NVIDIA NIM · 公开能力预览」，点击「本地工坊 · 更多能力」。DSH 插件在「EAC 模型」中提供同一份公开目录。预览无需登录或点 Star。桌面版和独立服务的「本地工坊」始终展示智能路由、任务审查、安全审查、联网调研、视觉理解、知识检索和表格预测。可直接对已索引的资料做本地关键词搜索，也可以在本机校验表格格式。表格预测支持 NVIDIA SDK 的单表和已准备好的关联表请求，属于实验性功能。请先本地校验，点击「尝试预测」才会向 NVIDIA 发送数据。使用远程能力还需要配置对应渠道和密钥。
+在 EAC 登录 GitHub 并给仓库点 Star。核验有效时，可在桌面版和独立服务的「模型清单」或 DSH 插件的「EAC 模型」查看目录。未通过核验仍可使用本地关键词搜索和表格格式检查。试用表格预测时，点击「尝试预测」会向上游发送表格，请勿提交敏感数据。
 
-桌面版、独立服务和开启转发的 DSH 插件支持通过本机端口或局域网中继请求 `POST /v1/embeddings`（也可用 `/embeddings`）。使用清单中已核验的 NVIDIA NIM 向量模型，例如 `nvidia_nim/nvidia/nemotron-3.5-embed-1b`。两种入口都需要配置 NVIDIA NIM，并通过 EAC 的 GitHub Star 验证。
+桌面版、独立服务和开启转发的 DSH 插件均可通过本机端口或局域网中继请求 `POST /v1/embeddings`（也可用 `/embeddings`）。两种入口使用同样的 EAC 登录和 Star 核验。请从已核验的目录中选择向量模型。
 
 ## 公告与升级
 

@@ -570,7 +570,7 @@ test('C10-C standalone source UI against a same-origin loopback fixture', { time
     await text.fill('Keep this draft.')
     state.speechFault = 'upstream_invalid_api_key'
     await button(panel, '生成语音').click()
-    await visible(page.getByRole('alert').filter({ hasText: 'NVIDIA 拒绝' }))
+    await visible(page.getByRole('alert').filter({ hasText: 'EAC 拒绝' }))
     assert.equal(await page.getByTestId('login-screen').count(), 0)
     state.speechFault = 'upstream_rate_limited'
     await button(panel, '生成语音').click()
@@ -609,7 +609,7 @@ test('C10-C standalone source UI against a same-origin loopback fixture', { time
     await openStudio(page)
     const panel = voice(page)
     assert.equal(await page.getByText('离线演示', { exact: true }).count(), 0)
-    await visible(page.getByText(/语音需要 NVIDIA API Key/))
+    await visible(page.getByText(/语音服务尚未就绪/))
     await visible(page.getByText(/推理已暂停。可以查看设置/))
     await panel.getByLabel('要朗读的文字').fill('No upstream request.')
     assert.equal(await button(panel, '生成语音').isEnabled(), false)

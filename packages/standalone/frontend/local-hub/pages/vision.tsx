@@ -1,3 +1,4 @@
+import { displayModelName } from '../../nvidia'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { ArrowLeftRight, Eye, ImagePlus, ListFilter, ScanLine, Upload, X } from 'lucide-react'
@@ -69,7 +70,7 @@ export default function Vision(_props: StudioProps) {
     changeMode(modes[next].id); document.getElementById(`${tabsId}-${modes[next].id}`)?.focus()
   }
   return <div className="lh-capability"><Heading page="vision" />
-    <div className="lh-cap-model"><ScanLine size={18} aria-hidden="true" /><div><span>{t('lh.vision.currentModel')}</span><strong><bdi>{description?.model ?? extraction?.model ?? comparison?.model ?? model}</bdi></strong><p>{t('lh.vision.modelReason')}</p></div></div>
+    <div className="lh-cap-model"><ScanLine size={18} aria-hidden="true" /><div><span>{t('lh.vision.currentModel')}</span><strong><bdi>{action.locked ? 'EAC' : displayModelName(description?.model ?? extraction?.model ?? comparison?.model ?? model)}</bdi></strong><p>{t('lh.vision.modelReason')}</p></div></div>
     <div className="lh-tabs lh-vision-tabs" role="tablist" aria-label={t('lh.vision.mode')} onKeyDown={tabKeys}>{modes.map(({ id, Icon }) => <Button key={id} id={`${tabsId}-${id}`} role="tab" aria-selected={mode === id} aria-controls={`${tabsId}-panel`} tabIndex={mode === id ? 0 : -1} variant="ghost" disabled={Boolean(action.busy)} onClick={() => changeMode(id)}><Icon size={16} />{t(`lh.vision.tab.${id}`)}</Button>)}</div>
     {fileError && <Notice error>{fileError}</Notice>}{action.error && <Notice error>{action.error}<div className="lh-actions"><Button size="sm" variant="outline" disabled={action.locked} onClick={run}>{t('lh.action.retry')}</Button></div></Notice>}
     <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${mode}`} className="lh-cap-grid lh-vision-layout">

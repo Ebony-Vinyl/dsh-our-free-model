@@ -173,10 +173,10 @@ window.__ModuleLoader__.load({
         'eac.noLane': '当前运行环境未解锁 EAC 协付车道，无法进行 GitHub 授权。',
         'eac.lockedTitle': '需要 GitHub 授权并 star 仓库后使用',
         'eac.lockedNote': '未授权：点下方按钮用 GitHub 登录并 star 仓库，或到「EAC 渠道授权」区完成。',
-        'nvidiaNim.lockedTitle': 'NVIDIA NIM 需要 GitHub 登录并 Star',
-        'nvidiaNim.lockedNote': '需要先用 GitHub 登录并给本仓库点 Star，并配置 NVIDIA NIM 渠道和密钥。',
-        'nvidiaNim.preview': 'NVIDIA NIM · 公开能力预览',
-        'nvidiaNim.previewNote': '仅供浏览，不代表已接入。调用需在 EAC 登录 GitHub、给仓库点 Star，并配置 NVIDIA NIM 渠道和密钥。',
+        'nvidiaNim.lockedTitle': 'EAC 模型需要 GitHub 登录和 Star 核验',
+        'nvidiaNim.lockedNote': '请先在 EAC 登录 GitHub、给仓库点 Star 并重新核验。',
+        'nvidiaNim.preview': 'EAC 模型 · 能力清单',
+        'nvidiaNim.previewNote': '清单展示模型支持的能力，实际可用性以调用结果为准。',
         'nvidiaNim.audio': '音频输入（目录标注）',
         'nvidiaNim.chat': '对话',
         'nvidiaNim.embedding': '向量嵌入',
@@ -1395,10 +1395,10 @@ window.__ModuleLoader__.load({
         'eac.noLane': 'The EAC co-paid lane is not unlocked in this composition, so GitHub authorization is unavailable.',
         'eac.lockedTitle': 'Needs GitHub authorization and a star',
         'eac.lockedNote': 'Not authorized: sign in with GitHub and star the repository with the button below, or from the EAC authorization section.',
-        'nvidiaNim.lockedTitle': 'NVIDIA NIM needs a GitHub login and a star',
-        'nvidiaNim.lockedNote': 'Sign in with GitHub and star this repository to unlock NVIDIA NIM models.',
-        'nvidiaNim.preview': 'NVIDIA NIM · Public capability preview',
-        'nvidiaNim.previewNote': 'For browsing only, not an availability check. To call models, sign in with GitHub via EAC, Star the repository and configure NVIDIA NIM with a key.',
+        'nvidiaNim.lockedTitle': 'EAC models require GitHub sign-in and a Star',
+        'nvidiaNim.lockedNote': 'Sign in with GitHub, star this repository and verify your EAC access.',
+        'nvidiaNim.preview': 'EAC models · Capabilities',
+        'nvidiaNim.previewNote': 'The catalog lists model capabilities. Availability can change.',
         'nvidiaNim.audio': 'Audio input (catalog)',
         'nvidiaNim.chat': 'Chat',
         'nvidiaNim.embedding': 'Embedding',
@@ -2560,10 +2560,10 @@ window.__ModuleLoader__.load({
         'eac.noLane': 'В этой конфигурации канал EAC с совместной оплатой не разблокирован, поэтому авторизация через GitHub недоступна.',
         'eac.lockedTitle': 'Нужна авторизация через GitHub и звезда',
         'eac.lockedNote': 'Не авторизовано: войдите через GitHub и поставьте звезду репозиторию кнопкой ниже или в разделе авторизации EAC.',
-        'nvidiaNim.lockedTitle': 'Для NVIDIA NIM нужны вход через GitHub и звезда',
-        'nvidiaNim.lockedNote': 'Войдите через GitHub и поставьте звезду этому репозиторию, чтобы разблокировать модели NVIDIA NIM.',
-        'nvidiaNim.preview': 'NVIDIA NIM · Обзор открытых возможностей',
-        'nvidiaNim.previewNote': 'Только для ознакомления. Для вызовов войдите через GitHub в EAC, поставьте звезду репозиторию и настройте канал NVIDIA NIM с ключом.',
+        'nvidiaNim.lockedTitle': 'Для моделей EAC нужны вход через GitHub и звезда',
+        'nvidiaNim.lockedNote': 'Войдите через GitHub, поставьте звезду репозиторию и подтвердите доступ в EAC.',
+        'nvidiaNim.preview': 'Модели EAC · Возможности',
+        'nvidiaNim.previewNote': 'В списке указаны возможности моделей. Доступность может меняться.',
         'nvidiaNim.audio': 'Аудиовход (по каталогу)',
         'nvidiaNim.chat': 'Чат',
         'nvidiaNim.embedding': 'Векторные представления',
@@ -6811,6 +6811,28 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     }
 
     // ── model roster ──────────────────────────────────────────────────────────
+    // The display label must never replace the routing key in requests.
+    const eacDisplayName = (value, catalog = false) => typeof value === 'string'
+      ? (catalog === true || value.startsWith('nvidia_nim/') ? value.slice(value.lastIndexOf('/') + 1) : value).replace(/(^|[\s/])(?:nvidia_nim\/)?nvidia(?:\/|:\s*)/gi, '$1').replace(/^nvidia_nim\//i, '').replace(/NVIDIA(?: NIM)?/gi, 'EAC')
+      : value
+    function freshEacCatalog(auth) {
+      const age = Date.now() - auth?.checkedAt
+      return auth?.available === true && auth.mode === 'worker' && auth.authorized === true
+        && auth.starred === true && auth.unverified !== true && auth.verificationFailure == null
+        && auth.regionUnavailable !== true && Number.isFinite(auth.checkedAt) && age >= 0 && age <= 30_000
+    }
+
+    function useEacCatalogAccess(auth) {
+      const [, tick] = useState(0)
+      const granted = freshEacCatalog(auth)
+      useEffect(() => {
+        if (!granted) return
+        const timer = setTimeout(() => tick(n => n + 1), Math.max(1, auth.checkedAt + 30_001 - Date.now()))
+        return () => clearTimeout(timer)
+      }, [granted, auth?.checkedAt])
+      return granted
+    }
+
     function ModelCard(props) {
       const { model: m, t, onBench, bench, locked, nvidiaNimLocked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable } = props
       const [perfOpen, setPerfOpen] = useState(false)
@@ -6872,8 +6894,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           eacRegionUnavailable
             ? h('span', { className: 'ofm_badge region-blocked', title: t('eac.pillUnreachable') }, t('eac.regionUnavailable'))
             : h('span', { className: 'ofm_badge ' + (listed ? 'unknown' : m.availability), title: listed ? t('hint.listed') : undefined }, listed ? t('state.listed') : t(stateKey))),
-        h('div', { className: 'ofm_cardname', title: m.name }, m.name),
-        h('div', { className: 'ofm_id', title: m.id }, m.label ?? m.id),
+        h('div', { className: 'ofm_cardname', title: eacDisplayName(m.name) }, eacDisplayName(m.name)),
+        h('div', { className: 'ofm_id', title: eacDisplayName(m.id, m.channel === 'eac') }, eacDisplayName(m.label ?? m.id, m.channel === 'eac')),
         h('div', { className: 'ofm_tags' },
           m.hiddenByUser === true ? h('span', { className: 'ofm_tag' }, t('visibility.hidden')) : null,
           m.hiddenByAllowlist === true ? h('span', { className: 'ofm_tag' }, t('visibility.notSelected')) : null,
@@ -7183,8 +7205,11 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const { summary, t, onBench, benches = {}, auth, eacLogin, only, onApply, busy } = props
       const perfFigures = usePerfFigures()
       // 免费页与水位采用相同范围：匿名免费模型和 Kilo；其他付费来源留在各自页面。
-      const roster = only === undefined ? summary.catalog
-        : only === 'eac' ? summary.catalog.filter(m => m.channel === 'eac')
+      const granted = useEacCatalogAccess(auth)
+      const visible = granted ? summary.catalog : summary.catalog.filter(m =>
+        m.channel !== 'eac' && m.providerId !== 'nvidia_nim' && !m.id?.startsWith('nvidia_nim/'))
+      const roster = only === undefined ? visible
+        : only === 'eac' ? visible.filter(m => m.channel === 'eac')
           : summary.catalog.filter(isFreePoolModel)
       // Featured rows lead their group: the pinned flag rides the catalog row, so
       // the order is the same on the EAC page and in the onboarding roster, and a
@@ -7542,7 +7567,11 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         let data
         try { data = await api('/eac/status', { timeout: 20_000 }) } catch { /* keep the last verdict */ }
         if (request !== statusRequest.current) return
-        if (typeof data?.authorized === 'boolean' && !data.unverified) onAuth(data)
+        if (typeof data?.authorized === 'boolean' && !data.unverified) {
+          onAuth(data)
+          // The initial summary may have preceded this fresh verdict.
+          if (freshEacCatalog(data)) void latest.current?.reload?.()
+        }
         else onAuth(previous => ({
           ...data, ...previous, authorized: previous?.authorized, unverified: true,
           ...(data?.unverified === true ? {
@@ -7553,7 +7582,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       }, [onAuth])
       useEffect(() => {
         void refresh()
-        const timer = setInterval(refresh, 60_000)
+        const timer = setInterval(refresh, 25_000)
         return () => { statusRequest.current++; clearInterval(timer) }
       }, [refresh])
       const latest = useRef(summary)
@@ -11552,9 +11581,9 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             'aria-pressed': chosen.includes(row.id) ? 'true' : 'false',
             onClick: () => onPick(row.id),
           },
-          h('span', { className: 'ofm_pickhead' }, h('b', { title: row.name }, row.name ?? row.id)),
+          h('span', { className: 'ofm_pickhead' }, h('b', { title: eacDisplayName(row.name) }, eacDisplayName(row.name ?? row.id))),
           h('span', { className: 'ofm_pickmeta' },
-            h('span', { className: 'ofm_id' }, row.id),
+            h('span', { className: 'ofm_id' }, eacDisplayName(row.id)),
             h('span', { className: 'ofm_tag' }, lanes[row.channel] ?? row.channel),
             row.contextWindow > 0 ? h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(row.contextWindow)}`) : null,
             row.maxOutput > 0 ? h('span', { className: 'ofm_tag' }, `${t('tag.output')} ${kilo(row.maxOutput)}`) : null,
@@ -11661,7 +11690,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } }, members.map((id, index) => {
             const row = byId.get(id)
             return h('div', { key: `${id}#${index}`, className: 'ofm_member' },
-              h('span', { className: 'ofm_id', title: id }, row?.name ?? id),
+              h('span', { className: 'ofm_id', title: eacDisplayName(id) }, eacDisplayName(row?.name ?? id)),
               h('span', { className: 'ofm_tag' }, lanes[row?.channel] ?? ''),
               row?.contextWindow > 0 ? h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(row.contextWindow)}`) : null,
               miniBtn('↑', () => move(index, -1), { disabled: busy || index === 0, title: t('routing.moveUp') }),
@@ -11714,7 +11743,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         missing.length === 0
           ? null
           : h(Fragment, null,
-            h('p', { className: 'ofm_note' }, t('routing.missing').replace('{ids}', missing.join(', '))),
+            h('p', { className: 'ofm_note' }, t('routing.missing').replace('{ids}', missing.map(eacDisplayName).join(', '))),
             h('p', { className: 'ofm_note' }, t('routing.notUsableWhy'))),
         h('div', { className: 'ofm_row' },
           miniBtn(t('routing.edit'), onEdit),
@@ -13744,7 +13773,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         h('summary', { style: { cursor: 'pointer' } }, t('nvidiaNim.preview'), ' (', models.length, ')'),
         h('p', { className: 'ofm_note' }, t('nvidiaNim.previewNote')),
         models.map(model => h('div', { key: model.id, className: 'ofm_row' },
-          h('bdi', { className: 'ofm_mono', style: { overflowWrap: 'anywhere', minWidth: 0 } }, model.id),
+          h('bdi', { className: 'ofm_mono', style: { overflowWrap: 'anywhere', minWidth: 0 } }, eacDisplayName(model.id, true)),
           h(Pill, null, kinds[model.kind] ?? model.kind),
           model.vision && model.kind !== 'vision' ? h(Pill, null, t('nvidiaNim.vision')) : null,
           model.audioInput ? h(Pill, null, t('nvidiaNim.audio')) : null)))
@@ -13755,7 +13784,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const { pool, poolError } = usePool()
       const reading = pool === undefined || pool === null ? null : poolReading(pool)
       const levelText = reading === null ? '' : reading.level === 'over' ? t('pool.levelOver') : reading.level === 'busy' ? t('pool.levelBusy') : t('pool.levelOk')
-      const eacCount = data.catalog.filter(m => m.channel === 'eac').length
+      const granted = useEacCatalogAccess(eacAuth)
+      const eacCount = granted ? data.catalog.filter(m => m.channel === 'eac').length : 0
       const reasonText = pool === null
         ? (({ 'no-lane': t('pool.reasonNoLane'), 'gateway-status': t('pool.reasonGateway'), malformed: t('pool.reasonMalformed'), unreachable: t('pool.reasonUnreachable') })[poolError]
           ?? (poolError !== '' ? poolError : t('pool.reasonUnknown')))
@@ -13803,8 +13833,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
         h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, eacLogin })),
-        h(NvidiaPreview, { t, models: data.nvidiaPreview }),
-        h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', onApply: apply, busy })),
+        granted ? h(NvidiaPreview, { t, models: data.eacPreview }) : null,
+        h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, granted ? h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', onApply: apply, busy }) : null),
         h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
     }
 

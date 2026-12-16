@@ -92,8 +92,10 @@ async function offlinePlugin(authorized) {
       const field = 'status: eacAuthStatus,'
       assert.equal(source.split(field).length, 2)
       const status = { available: true, mode: 'worker', authorized, starred: authorized }
-      return { ...result, source: source.replace(field,
-        `status: async () => ({ ...${JSON.stringify(status)}, checkedAt: Date.now() }),`) }
+      const cached = 'cached: () => eacAuthCache.data,'
+      assert.equal(source.split(cached).length, 2)
+      const read = `() => ({ ...${JSON.stringify(status)}, checkedAt: Date.now() })`
+      return { ...result, source: source.replace(field, `status: async ${read},`).replace(cached, `cached: ${read},`) }
     },
   })
   try { return await import(entry.href) } finally { hooks.deregister() }
@@ -204,14 +206,16 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
       assert.equal(res.headers.get('retry-after'), '7')
       await expectCode(res, 429, 'upstream_rate_limited')
       const expected = fixture.state.calls.length
-      await post('/providers/save', { providerId: 'nvidia_nim', apiKey: '' })
+      assert.equal((await manager('/providers/save', { body: { providerId: 'nvidia_nim', apiKey: '' } })).status, 400)
+      // Only the fixture owner can vary the legacy settings, never an HTTP caller.
+      service.runtime.state().settings.aggregate.providers.nvidia_nim.apiKey = ''
       await expectCode(await api('/v1/audio/speech', { body: speech }), 503, 'upstream_credentials_missing')
       assert.equal((await success(await api('/v1/models'))).data.some(row => row.id === TTS), false)
       assert.equal((await success(await manager('/multimodal'))).speechModels[0].status, 'no_key')
       assert.equal(fixture.state.calls.length, expected)
     } finally {
       fixture.state.authStatus = 0
-      await post('/providers/save', { providerId: 'nvidia_nim', apiKey: FAKE_NVIDIA_KEY })
+      service.runtime.state().settings.aggregate.providers.nvidia_nim.apiKey = FAKE_NVIDIA_KEY
     }
   })
 
@@ -318,10 +322,10 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
     await expectCode(await api('/v1/chat/completions', { body: { ...chatTurn(LOCAL, 'https://example.com/red.png'), stream: true } }), 400, 'unsupported_vision')
     await expectCode(await api('/v1/chat/completions', { body: chatTurn(combo) }), 400, 'cloud_vision_selection_required')
     await expectCode(await manager('/multimodal/vision', { body: chatTurn(combo) }), 404, 'model_not_found')
-    await post('/providers/save', { providerId: 'nvidia_nim', baseUrl: fixture.url + '/v1' })
+    service.runtime.state().settings.aggregate.providers.nvidia_nim.baseUrl = fixture.url + '/v1'
     await expectCode(await api('/v1/chat/completions', { body: turn }), 400, 'unsupported_vision')
     assert.equal(fixture.state.calls.length, before)
-    await post('/providers/save', { providerId: 'nvidia_nim', baseUrl: '' })
+    delete service.runtime.state().settings.aggregate.providers.nvidia_nim.baseUrl
 
     const text = { model: combo, messages: [{ role: 'user', content: 'Say hello.' }] }
     fixture.state.localChatStatus = 503
@@ -585,7 +589,8 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
       const handler = ctx.__captured.serverRoutes.find(route => route.kind === 'prefix').handler
       assert.equal((await callRoute(handler, 'POST', '/api/our-free-model/providers', {
         providerId: 'nvidia_nim', enabled: true, baseUrl: fixture.url + '/v1',
-      })).status, 200)
+      })).status, 400)
+      adapter.deps.state().settings.aggregate.providers.nvidia_nim.baseUrl = fixture.url + '/v1'
       const beforeOverride = fixture.state.calls.length
       await assert.rejects(nativeVision('never-resolve'), { code: 'unsupported_vision', param: 'model' })
       await assert.rejects(nativeStream(VISION, newToolMessages(toolImage('never-resolve'))), {

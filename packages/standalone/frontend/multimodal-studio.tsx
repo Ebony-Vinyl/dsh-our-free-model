@@ -1,3 +1,4 @@
+import { displayModelName } from './nvidia'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { AudioLines, Cable, ChevronDown, CircleStop, FileAudio, ImagePlus, Mic, Play, RotateCcw, Send, Upload, Volume2, X } from 'lucide-react'
@@ -275,7 +276,7 @@ function ModelSelect({ label, models, value, onChange, explicit, disabled }: {
   return <Field label={label}><span className="c10-select">
     <select value={value} disabled={disabled || models.length === 0} onChange={event => onChange(event.target.value)}>
       {(explicit || models.length === 0) && <option value="">{t(models.length ? 'studio.chooseModel' : 'studio.noModels')}</option>}
-      {models.map(model => <option key={model.id} value={model.id}>{model.label}</option>)}
+      {models.map(model => <option key={model.id} value={model.id}>{displayModelName(model.label)}</option>)}
     </select><ChevronDown size={15} aria-hidden="true" />
   </span></Field>
 }
@@ -416,8 +417,8 @@ function VoicePanel({ view, selection, setSelection, host, update }: {
   const elapsed = String(Math.floor(capture.elapsed / 60)).padStart(2, '0') + ':' + String(capture.elapsed % 60).padStart(2, '0')
 
   return <>
-    {!view.hasKey && <div className="c10-inline-notice" role="status"><span>{t('studio.keyMissing')}</span><Button variant="outline" size="sm" onClick={() => host.navigate('providers')}>{t('nav.providers')}</Button></div>}
-    {view.hasKey && !view.nvidiaEnabled && <div className="c10-inline-notice" role="status"><span>{t('studio.channelOff')}</span><Button variant="outline" size="sm" onClick={() => host.navigate('providers')}>{t('nav.providers')}</Button></div>}
+    {!view.hasKey && <div className="c10-inline-notice" role="status"><span>{t('studio.keyMissing')}</span><Button variant="outline" size="sm" onClick={() => host.navigate('eac')}>{t('nav.eac')}</Button></div>}
+    {view.hasKey && !view.nvidiaEnabled && <div className="c10-inline-notice" role="status"><span>{t('studio.channelOff')}</span><Button variant="outline" size="sm" onClick={() => host.navigate('eac')}>{t('nav.eac')}</Button></div>}
     {error && <p className="c10-error" role="alert">{error}</p>}
     {pending && <div className="c10-inline-notice" role="status">{t('studio.working')}<Button variant="ghost" size="sm" onClick={cancel}>{t('studio.cancel')}</Button></div>}
     <div className="c10-studio-grid c10-voice-grid" aria-busy={!!pending} onPlayCapture={event => {

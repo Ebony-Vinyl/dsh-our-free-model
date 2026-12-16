@@ -246,11 +246,12 @@ export async function startDemo({ host = '127.0.0.1', lanEnabled = false } = {})
     await fs.writeFile(path.join(dataDir, 'settings.json'), JSON.stringify(settings), { mode: 0o600 })
     const { startStandalone } = await import('../packages/standalone/service.mjs')
     const { startLanRelay } = await import('../src/forward.js')
+    const catalogStatus = () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
     service = await startStandalone({
       dataDir, host, port: 0, refresh: false, lanEnabled, logger: { warn() {} },
-      nvidiaAccess: async () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() }),
+      nvidiaAccess: catalogStatus,
       c10: {
-        mode: 'demo', nvidiaTargets: fixture.targets, nvidiaFetch: globalThis.fetch,
+        mode: 'demo', catalogStatus, nvidiaTargets: fixture.targets, nvidiaFetch: globalThis.fetch,
         defaultLocalBaseUrls: {
           ollama: fixture.url + '/v1', lmstudio: fixture.url + '/unavailable/v1', llamacpp: fixture.url + '/unavailable/v1',
         },

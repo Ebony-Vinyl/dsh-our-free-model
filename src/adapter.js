@@ -24,7 +24,7 @@ import { postSealedStreamed } from './eac.js'
 import { postKiloStreamed } from './kilo.js'
 import net from 'node:net'
 import { c10Fault } from './forward.js'
-import { postAggregateStreamed, postCompatibleStreamed, isAggregateEntry, resolveProvider } from './aggregate.js'
+import { postAggregateStreamed, postCompatibleStreamed, isAggregateEntry, resolveProvider, visibleModelRows } from './aggregate.js'
 import { finishReason, readStream, sanitizeUsage, windowTokens } from './stream.js'
 import { DEFAULT_LEVEL, MIN_BUDGET, budgetFor, defaultEffortFor, effortPatchFor, effortsFor, hasDeclaredEffortMenu, resolveLevel } from './effort.js'
 import { createChannel } from './channel.js'
@@ -410,7 +410,9 @@ export class FreeModelAdapter {
   async listModels(provider) {
     const state = this.deps.state()
     const ids = new Set(state.membership[provider] ?? [])
-    return state.catalog
+    const access = state.catalog.some(row => row.channel === 'eac' || row.providerId === 'nvidia_nim')
+      ? await this.deps.readCatalogAccess?.() : null
+    return visibleModelRows(state.catalog, access)
       .filter(entry => ids.has(entry.id) && entry.kind !== 'embedding' && !isAccountChannelEntry(entry))
       .map(entry => ({
         provider,

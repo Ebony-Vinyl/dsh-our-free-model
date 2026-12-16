@@ -137,9 +137,13 @@ try {
     assert.equal(second.body.acknowledged, true, 'the acknowledgement persists')
     assert.equal((await api('/disclaimer', undefined, false)).status, 401, 'the copy is not public')
   })
-  await check('provider directory exposes every preset with no stored secret', async () => {
+  await check('provider directory exposes only user-managed presets with no stored secret', async () => {
     const before = await api('/providers')
-    assert.equal(before.body.registry.length, 77)
+    assert.equal(before.body.registry.length, 76)
+    assert.equal(before.body.registry.some(row => row.id === 'nvidia_nim'), false)
+    for (const action of ['save', 'test', 'discover']) {
+      assert.equal((await api('/providers/' + action, { providerId: 'nvidia_nim' })).status, 400)
+    }
     assert.deepEqual(before.body.configured, {})
     const saved = await api('/providers/save', { providerId: 'deepseek', apiKey: 'isolated-provider-secret', enabled: true, models: ['http-test'] })
     assert.equal(saved.status, 200)

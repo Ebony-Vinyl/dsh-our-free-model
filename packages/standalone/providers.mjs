@@ -1,4 +1,4 @@
-import { listProviders, getProvider } from '../../src/providers/index.js'
+import { listProviders, getProvider, isUserProvider } from '../../src/providers/index.js'
 import { fetchProviderModels, testProvider } from '../../src/aggregate.js'
 import { canAutoRouteLocal, createLocalModels, localDefaultAfter, managedLocalAt, normalizeLocalBaseUrl } from '../../src/local-models.js'
 import { isDeniedChannel } from '../../src/magpie-policy.js'
@@ -27,7 +27,8 @@ const modelsOf = value => {
 }
 
 export function publicProviders(section) {
-  return Object.fromEntries(Object.entries(section?.providers ?? {}).map(([id, value]) => [id, {
+  return Object.fromEntries(Object.entries(section?.providers ?? {})
+    .filter(([id]) => isUserProvider({ id })).map(([id, value]) => [id, {
     enabled: value.enabled !== false,
     hasKey: typeof value.apiKey === 'string' && value.apiKey !== '',
     keyHint: value.apiKey ? `…${value.apiKey.slice(-4)}` : '',
@@ -60,7 +61,7 @@ export function createProviderManagement({ stores, runtime, persist, localModels
     // absent from the directory above.
     if (isDeniedChannel(id)) throw fail('此渠道不在本应用的提供范围内')
     const provider = getProvider(id)
-    if (!provider) throw fail('未知供应商')
+    if (!isUserProvider(provider)) throw fail('未知供应商')
     return provider
   }
   function write(id, value) {
@@ -76,7 +77,7 @@ export function createProviderManagement({ stores, runtime, persist, localModels
   return {
     list() {
       return {
-        registry: listProviders().map(provider => ({
+        registry: listProviders().filter(isUserProvider).map(provider => ({
           id: provider.id, name: provider.name, category: provider.category, format: provider.format,
           authKind: provider.auth.kind, baseUrl: provider.baseUrl ?? '', modelCount: provider.models.length,
           models: provider.models.map(model => model.id), website: provider.website ?? '',

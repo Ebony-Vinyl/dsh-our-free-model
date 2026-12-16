@@ -501,7 +501,7 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
       return
     }
     if (gemini) {
-      await serveCompletion(req, res, complete, geminiEndpoint({ readBody, json, modelRows, route: gemini, url }), heartbeatMs, trace)
+      await serveCompletion(req, res, complete, geminiEndpoint({ readBody, json, modelRows: media?.listedModelRows ?? modelRows, route: gemini, url }), heartbeatMs, trace)
       return
     }
     if (audioAction) {
@@ -516,7 +516,9 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
       return
     }
     if (req.method === 'GET' && (path === '/v1/models' || path === '/models')) {
-      const rows = path === '/v1/models' && media?.openAiModelRows ? media.openAiModelRows() : modelRows()
+      // Listing uses the cached visibility verdict. Dispatch below checks live
+      // authorization independently, including on the first request after boot.
+      const rows = path === '/v1/models' && media?.openAiModelRows ? media.openAiModelRows() : (media?.listedModelRows ?? modelRows)()
       json(res, 200, { object: 'list', data: rows })
       return
     }

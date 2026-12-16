@@ -1,5 +1,10 @@
 import type { Summary } from './types'
 
+// Only presentation changes. The wire and actions keep the original ID.
+export const displayModelName = (value: string, catalog = false) =>
+  (catalog || value.startsWith('nvidia_nim/') ? value.slice(value.lastIndexOf('/') + 1) : value)
+  .replace(/(^|[\s/])(?:nvidia_nim\/)?nvidia(?:\/|:\s*)/gi, '$1').replace(/^nvidia_nim\//i, '').replace(/NVIDIA(?: NIM)?/gi, 'EAC')
+
 // Match the host freshness window without polling for preview-only rows.
 export const NVIDIA_STATUS_MAX_AGE_MS = 30_000
 export const freshNvidiaCheck = (checkedAt?: number, now = Date.now()) => typeof checkedAt === 'number'
