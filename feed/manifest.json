@@ -1,7 +1,7 @@
 {
   "version": "3.1.1",
   "base": "../",
-  "publishedAt": "2026-12-16T04:27:19.295Z",
+  "publishedAt": "2026-12-16T04:46:13.571Z",
   "notes": "",
   "files": [
     {
@@ -31,8 +31,8 @@
     },
     {
       "path": "index.js",
-      "size": 172287,
-      "sha256": "721235046ed51c34c0eb1022162936fb994edb06672847ac47f93bda618d7e23"
+      "size": 172429,
+      "sha256": "7d6b7841feea6fc7a4edcaad01917e9d0a6f4607a83170933325cef0a5741156"
     },
     {
       "path": "LICENSE",
@@ -51,8 +51,8 @@
     },
     {
       "path": "package.json",
-      "size": 6418,
-      "sha256": "f428c68f2620efe369e505aa45c839531fe04814862e57073c0b6de991b2c876"
+      "size": 6474,
+      "sha256": "da2914a98b79639b9cdcdfea7472cec68ee17f052b6bd27d77704f49922723ba"
     },
     {
       "path": "packages/plugin-sdk/generated/all-manifests.schema.json",
@@ -128,6 +128,11 @@
       "path": "packages/plugin-sdk/src/validate.mjs",
       "size": 7133,
       "sha256": "9e1d9e271b0a8dcdb2515989c0c6f00bb1c5cf0cbc10ced7138fedfcc91d7793"
+    },
+    {
+      "path": "src/account-health.js",
+      "size": 6310,
+      "sha256": "7816d726ab2323400022a45b81ed579338f0d478b7e11d1c456bcace8b3cba77"
     },
     {
       "path": "src/accounts/core/errors.js",
@@ -258,6 +263,11 @@
       "path": "src/gemini.js",
       "size": 26220,
       "sha256": "725c862c74cc2d95464aaf61c4a00ea219e9c67b1c653e6d05ab6995b45a49a2"
+    },
+    {
+      "path": "src/health-stats.js",
+      "size": 3250,
+      "sha256": "6d3a31a9cc612005b87129ac5eaded4def91d00d1a850775c3389905cbbce4ed"
     },
     {
       "path": "src/http.js",
@@ -486,8 +496,8 @@
     },
     {
       "path": "src/plugin-platform/dist/host.mjs",
-      "size": 563452,
-      "sha256": "4a6d06196ac59ef85dfa502f323f397dbeec3f896a09825140c818c841e663d4"
+      "size": 563926,
+      "sha256": "626f5d41be94b3c2b7be59ba47372b20a7267da18ce30ad704f9bfbd46a24c10"
     },
     {
       "path": "src/plugin-platform/dist/loader.mjs",
@@ -601,8 +611,8 @@
     },
     {
       "path": "src/subscription-completion.js",
-      "size": 27209,
-      "sha256": "342d4d3737fab81c305fc018d68deb263deddf952d9ab056eed1473af370d6f1"
+      "size": 27792,
+      "sha256": "bd351a8dd1d8806a6a43533dd93aa5b864633998abeee08ff71868306a3fa476"
     },
     {
       "path": "src/subscriptions.js",
@@ -776,8 +786,8 @@
     },
     {
       "path": "vendor/channel-pack/pack.js",
-      "size": 2937619,
-      "sha256": "3b836b1fb4f1f3549d6349037aab2588246aec80ef81c3a49e8faed4f6eb22f5"
+      "size": 2955654,
+      "sha256": "b34386da5654f22b7247d9cf7415f2b7e80c8872a15efe1a5a5d345919f8293c"
     },
     {
       "path": "vendor/channel-pack/qoder-auth-wasm.wasm",
@@ -805,5 +815,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "TKBXc22rXyane0+QPGitpuDGNVfl7VvnAY2grlcFrWat9aLbcisschzO88ob3qTKWQczPTKpCHfqLuGgTDDFCA=="
+  "signature": "cPvFhqRW1Z6dxs2d2WY4ABu5YIL0THGqB62r05zCE9dZ2e7mC3ss+zMteZ4m2kdaAJjwQDgPo6Mn7ZG+RtzLAQ=="
 }
