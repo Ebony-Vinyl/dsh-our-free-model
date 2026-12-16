@@ -640,6 +640,16 @@ capacity = nodes(editor).find(node => node.type === ChainCapacity).props.capacit
 assert.equal(capacity.contextWindow, 1000000, 'removing the small member refreshes the real intersection')
 captureEffects = false
 effects.length = 0
+cells.length = 0
+const pausedId = 'eac_models/eac/nemotron-3-ultra'
+const held = { ...editorProps, paused: new Set([pausedId]), chain: { name: 'Mixed', models: [pausedId, 'large'] } }
+const inactive = render(ChainEditor, held)
+assert.ok(nodes(inactive).some(node => node.children.includes(t('eacModels.maintenance'))))
+assert.equal(nodes(inactive).find(node => node.props.label === t('routing.enabled')).props.disabled, true)
+const saveChain = tree => nodes(tree).find(node => node.children.includes(t('routing.save')))
+assert.equal(saveChain(inactive).props.disabled, true)
+button(inactive, t('routing.removeMember')).props.onClick()
+assert.equal(saveChain(render(ChainEditor, held)).props.disabled, false)
 const savedCard = render(ChainCard, { t, chain: { id: 'combo:fixture', name: 'Fixture', models: ['large'] },
   resolved: ['large'], missing: [], lookup: new Map(capacityModels.map(row => [row.id, row])), capacity, onEdit() {} })
 assert.equal(nodes(savedCard).find(node => node.type === ChainCapacity).props.capacity.contextWindow, 1000000)

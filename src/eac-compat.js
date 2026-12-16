@@ -40,18 +40,55 @@ export const normalizeEacDisplayId = id => bareId(normalizeEacId(id))
 
 export function pausedModel(id) {
   const name = normalizeEacId(id)
-  return typeof name === 'string' && (name.startsWith('eac_models/') || name === 'eac/magpie-tts-multilingual'
-    || name === 'eac/parakeet-ctc-1.1b-asr' || name.startsWith('ofm_local/voice/eac-magpie'))
+  if (typeof name !== 'string') return false
+  // A saved public ID can outlive the native/managed catalog row. Match only
+  // its reserved provider or explicit managed namespace, never a bare model.
+  if (name.startsWith('subscription:native:')) return pausedProvider(name.split(':', 4)[3])
+  if (name.startsWith('subscription:') || name.startsWith('account:')) {
+    const slash = name.indexOf('/')
+    if (slash < 0) return false
+    const namespace = name.indexOf('/', slash + 1)
+    return (name.startsWith('account:') && pausedProvider(name.slice('account:'.length, slash)))
+      || (namespace > slash && pausedProvider(name.slice(slash + 1, namespace)))
+  }
+  return name.startsWith('eac_models/') || name === 'eac/magpie-tts-multilingual'
+    || name === 'eac/parakeet-ctc-1.1b-asr' || name.startsWith('ofm_local/voice/eac-magpie')
 }
 
-// A removed member must not silently redirect a saved combo to another provider.
-// Inspect configured membership because runtime catalogs prune missing models.
-export function pausedSelection(id, combos, seen = new Set()) {
+export function pausedEntry(row) {
+  return pausedModel(row?.id) || pausedProvider(row?.providerId) || pausedProvider(row?.accountProvider)
+    || pausedProvider(row?.subscriptionProvider) || pausedProvider(row?.channel)
+}
+
+// Check the original member ids before pruning a missing model. Mark all
+// parents, including nested combos, without recursing through cyclic imports.
+// Catalog entries can carry a provider on an opaque alias, even when the
+// model id alone is not recognizable. Never match on the display name.
+export function pausedRouteIds(combos, catalog = []) {
+  const paused = new Set()
+  const parents = new Map()
+  const link = (id, members) => {
+    if (!Array.isArray(members)) return
+    for (const member of members) {
+      if (pausedModel(member)) paused.add(member)
+      if (!parents.has(member)) parents.set(member, [])
+      parents.get(member).push(id)
+    }
+  }
+  for (const entry of catalog) {
+    if (pausedEntry(entry)) paused.add(entry.id)
+    if (entry.channel === 'combo') link(entry.id, entry.combo)
+  }
+  for (const combo of combos) link(combo?.id, combo?.models)
+  // Set iteration also visits parents added during the walk.
+  for (const id of paused) for (const parent of parents.get(id) ?? []) paused.add(parent)
+  return paused
+}
+
+export function pausedSelection(id, combos) {
   if (pausedModel(id)) return true
-  if (!Array.isArray(combos) || !id?.startsWith?.('combo:') || seen.has(id)) return false
-  seen.add(id)
-  const combo = combos.find(row => row?.id === id && row.enabled !== false)
-  return Array.isArray(combo?.models) && combo.models.some(member => pausedSelection(member, combos, seen))
+  if (!Array.isArray(combos) || !id?.startsWith?.('combo:')) return false
+  return pausedRouteIds(combos).has(id)
 }
 
 export function migrateEacSettings(settings) {

@@ -34,6 +34,7 @@
  */
 
 import { createHash } from 'node:crypto'
+import { pausedEntry, pausedRouteIds } from './eac-compat.js'
 
 export const COMBO_CHANNEL = 'combo'
 export const COMBO_PREFIX = 'combo:'
@@ -106,6 +107,15 @@ export function normalizeCombos(raw) {
   return out
 }
 
+// Status is derived, never persisted with a group. Only report identifiers
+// already present in the user's settings, not the hidden provider catalog.
+export function comboSettingsView(raw, paused) {
+  const combos = normalizeCombos(raw)
+  const blocked = paused ?? pausedRouteIds(combos)
+  const stored = new Set(combos.flatMap(group => [group.id, ...group.models]))
+  return { combos, paused: [...stored].filter(id => blocked.has(id)) }
+}
+
 /**
  * Build the virtual catalog rows for every enabled combo.
  *
@@ -117,8 +127,9 @@ export function normalizeCombos(raw) {
  *
  * @param {Array<object>} combos - from `normalizeCombos`
  * @param {Array<object>} catalog - every real catalog entry
+ * @param {Set<string>} [paused] - computed during the same catalog rebuild
  */
-export function buildComboCatalog(combos, catalog) {
+export function buildComboCatalog(combos, catalog, paused = pausedRouteIds(combos, catalog)) {
   const byId = new Map()
   for (const entry of catalog) if (!isComboEntry(entry)) byId.set(entry.id, entry)
   const definitions = new Map(combos.map(combo => [combo.id, combo]))
@@ -139,7 +150,7 @@ export function buildComboCatalog(combos, catalog) {
   const built = new Map()
   const resolve = (combo, path = new Set()) => {
     if (built.has(combo.id)) return built.get(combo.id)
-    if (combo.enabled === false || invalid.has(combo.id) || path.has(combo.id)) return null
+    if (combo.enabled === false || paused.has(combo.id) || invalid.has(combo.id) || path.has(combo.id)) return null
     const branch = new Set([...path, combo.id])
     let cycle = false
     const members = combo.models.map(id => {
@@ -196,7 +207,7 @@ export function autoComboDraft(snapshot, existing = [], now = Date.now()) {
   const eligible = new Set(options.eligible)
   const groups = new Map()
   for (const row of snapshot.catalog ?? []) {
-    if (!eligible.has(row.id) || row.needsReauth || isComboEntry(row) || row.id.length > 300) continue
+    if (!eligible.has(row.id) || pausedEntry(row) || row.needsReauth || isComboEntry(row) || row.id.length > 300) continue
     if (row.id.includes('\n') || row.id.includes('\r')) continue
     const health = options.health?.[row.id]
     if (health?.blockedUntil > now || quotaReadings(options.quota?.[row.id], now).some(w => w.remainingPercent === 0)) continue
@@ -255,10 +266,21 @@ export function autoComboDraft(snapshot, existing = [], now = Date.now()) {
  *
  * @param {object} entry - a combo catalog row
  * @param {Array<object>} catalog
- * @param {{peek?: boolean}} [options] - `peek` computes the order without consuming a turn
+ * @param {{peek?: boolean, paused?: Set<string>}} [options] - `peek` computes the order without consuming a turn
  */
 export function comboChain(entry, catalog, options = {}) {
   const ids = Array.isArray(entry?.combo) ? entry.combo : []
+  // A cached chain can still name a retired member. Check the whole graph
+  // before flattening it or allowing a sticky cursor to choose a replacement.
+  if (!ids.length) return []
+  const paused = options.paused ?? pausedRouteIds([{ id: entry.id, models: ids }], catalog)
+  if (paused.has(entry.id) || ids.some(id => paused.has(id))) {
+    if (options.peek !== true) {
+      smartStarts.delete(entry.id)
+      rotation.delete(entry.id)
+    }
+    return []
+  }
   const byId = new Map()
   for (const row of catalog) byId.set(row.id, row)
   const path = new Set(options.path ?? [])
@@ -267,7 +289,7 @@ export function comboChain(entry, catalog, options = {}) {
   const dedup = new Set()
   const members = ids.flatMap(id => {
     const row = byId.get(id)
-    return row ? isComboEntry(row) ? comboChain(row, catalog, { ...options, path }) : [row] : []
+    return row ? isComboEntry(row) ? comboChain(row, catalog, { ...options, paused, path }) : [row] : []
   }).filter(row => { if (dedup.has(row.id)) return false; dedup.add(row.id); return true })
   if (members.length <= 1) return members
   if (['smart', 'usage', 'pace'].includes(entry.strategy)) {

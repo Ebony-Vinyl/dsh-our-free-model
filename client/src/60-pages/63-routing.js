@@ -64,9 +64,10 @@
       const [error, setError] = useState('')
       const byId = new Map(models.map(row => [row.id, row]))
       const lanes = LANE_LABEL(t)
-      const preview = useAsync(() => members.length
+      const maintenance = members.some(id => props.paused?.has(id))
+      const preview = useAsync(() => !maintenance && members.length
         ? post('/combos/preview', { models: members })
-        : Promise.resolve({ capacity: null }), [members, models])
+        : Promise.resolve({ capacity: null }), [members, models, maintenance])
 
       const move = (index, delta) => setMembers(current => {
         const next = [...current]
@@ -77,6 +78,7 @@
         return next
       })
       const submit = async () => {
+        if (maintenance) return
         setBusy(true)
         setError('')
         try {
@@ -117,7 +119,7 @@
               }))
             : null,
           h(Switch, {
-            checked: enabled, label: t('routing.enabled'), disabled: busy,
+            checked: enabled && !maintenance, label: t('routing.enabled'), disabled: busy || maintenance,
             onChange: () => { if (!busy) setEnabled(value => !value) },
           })),
         strategy === 'smart' ? h('p', { className: 'ofm_note' }, t('routing.smartHint')) : null,
@@ -136,15 +138,15 @@
               miniBtn('↓', () => move(index, 1), { disabled: busy || index === members.length - 1, title: t('routing.moveDown') }),
               miniBtn(t('routing.removeMember'), () => setMembers(current => current.filter((_, at) => at !== index)), { danger: true, disabled: busy }))
           })),
-        preview.status === 'error'
-          ? h('p', { className: 'ofm_note' }, t('routing.capacityUnavailable'))
-          : preview.status === 'loading' && members.length ? h('p', { className: 'ofm_note' }, t('loading'))
-            : h(ChainCapacity, { capacity: preview.data?.capacity, t }),
+        maintenance ? h('p', { className: 'ofm_callout', role: 'status' }, t('eacModels.maintenance'))
+          : preview.status === 'error' ? h('p', { className: 'ofm_note' }, t('routing.capacityUnavailable'))
+            : preview.status === 'loading' && members.length ? h('p', { className: 'ofm_note' }, t('loading'))
+              : h(ChainCapacity, { capacity: preview.data?.capacity, t }),
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'ghost', disabled: busy, onClick: () => setPicking(value => !value) }, picking ? t('routing.cancel') : t('routing.addMember'))),
         picking ? h(ModelPicker, { t, models, chosen: members, onPick: id => setMembers(current => [...current, id]) }) : null,
         h('div', { className: 'ofm_row' },
-          h(Button, { kind: 'primary', disabled: busy || name.trim() === '' || members.length === 0, onClick: submit }, t('routing.save')),
+          h(Button, { kind: 'primary', disabled: busy || maintenance || name.trim() === '' || members.length === 0, onClick: submit }, t('routing.save')),
           h(Button, { kind: 'ghost', disabled: busy, onClick: onCancel }, t('routing.cancel'))),
         error === '' ? null : h('div', { className: 'ofm_callout ofm_error' },
           h('div', null, h('b', null, t('routing.failed')), h('div', null, error))))
@@ -178,10 +180,9 @@
           h('span', { className: 'ofm_note' }, t('routing.resolved')),
           resolved.length === 0
             ? h('span', { className: 'ofm_note' }, '—')
-            : resolved.map(id => h('span', { key: id, className: 'ofm_tag' }, `${lookup.get(id)?.name ?? id} · ${lanes[lookup.get(id)?.channel] ?? ''}`))),
-        missing.length === 0
-          ? null
-          : h(Fragment, null,
+            : resolved.map(id => h('span', { key: id, className: 'ofm_tag' }, `${eacDisplayName(lookup.get(id)?.name ?? id)} · ${lanes[lookup.get(id)?.channel] ?? ''}`))),
+        props.maintenance ? h('p', { className: 'ofm_callout', role: 'status' }, t('eacModels.maintenance'))
+          : missing.length === 0 ? null : h(Fragment, null,
             h('p', { className: 'ofm_note' }, t('routing.missing').replace('{ids}', missing.map(eacDisplayName).join(', '))),
             h('p', { className: 'ofm_note' }, t('routing.notUsableWhy'))),
         h('div', { className: 'ofm_row' },
@@ -208,6 +209,7 @@
       const downloads = useRef(new Map())
       const chains = panel.data?.combos ?? []
       const models = panel.data?.models ?? []
+      const paused = new Set(panel.data?.paused)
       const lookup = useMemo(() => new Map(models.map(row => [row.id, row])), [models])
 
       useEffect(() => () => {
@@ -219,6 +221,7 @@
       }, [])
 
       const resolvedOf = chain => {
+        if (paused.has(chain.id)) return []
         const answered = (panel.data?.usable ?? []).find(row => row.id === chain.id)
         if (answered !== undefined) return answered.models
         return (chain.models ?? []).filter(id => lookup.has(id))
@@ -231,14 +234,14 @@
         const known = chains.some(chain => chain.id === row.id)
         const rows = known ? chains.map(chain => chain.id === row.id ? row : chain) : [...chains, row]
         const answer = await post('/combos', { combos: rows })
-        panel.patch({ combos: answer.combos, usable: answer.usable })
+        panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
         panel.reload()
         setEditing(null)
         showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
       }
       const remove = async id => {
         const answer = await post('/combos', { combos: chains.filter(chain => chain.id !== id) })
-        panel.patch({ combos: answer.combos, usable: answer.usable })
+        panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
         panel.reload()
         setConfirm('')
         showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
@@ -291,7 +294,7 @@
             }
             if (!window.confirm(t('routing.ioConfirm').replace('{n}', String(chains.length)))) return
             const answer = await post('/combos', { combos: rows })
-            panel.patch({ combos: answer.combos, usable: answer.usable })
+            panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
             panel.reload()
             showToast({ title: t('routing.ioImport'), body: t('routing.ioImported').replace('{n}', String(answer.combos.length)), holdMs: 3200 })
           } catch (error) {
@@ -332,7 +335,7 @@
             // form squeezed into a 252 px column is a form nobody can order.
             editing !== null
               ? h(ChainEditor, {
-                t, models, chain: editing.chain,
+                t, models, paused, chain: editing.chain,
                 onSave: save, onCancel: () => setEditing(null),
               })
               : chains.length === 0
@@ -346,7 +349,7 @@
                   autoButton,
                   h(Button, { kind: 'primary', onClick: () => setEditing({ chain: blank }) }, t('routing.newChain'))),
             chains.length === 0 ? null : h('div', { className: 'ofm_grid' }, chains.map((chain, index) => h(ChainCard, {
-              key: chain.id, t, index, chain, lookup,
+              key: chain.id, t, index, chain, lookup, maintenance: paused.has(chain.id),
               resolved: resolvedOf(chain), missing: missingOf(chain),
               capacity: (panel.data?.usable ?? []).find(row => row.id === chain.id),
               confirming: confirm === chain.id,

@@ -1,4 +1,5 @@
 import { dayKey } from './store.js'
+import { pausedEntry, pausedProvider } from './eac-compat.js'
 import { createAccountHealth, HEALTH_KINDS, healthId } from './account-health.js'
 
 // A bounded sparse latency histogram, never a list of requests. The bucket
@@ -91,12 +92,12 @@ export function routingHealth(stats, catalog, accounts, now = Date.now()) {
   if (!byTarget.size) return result
   const eligible = new Map()
   for (const account of accounts ?? []) {
-    if (!account?.enabled || account.needsReauth) continue
+    if (!account?.enabled || account.needsReauth || pausedProvider(account.provider)) continue
     if (!eligible.has(account.provider)) eligible.set(account.provider, new Set())
     eligible.get(account.provider).add(healthId('channel', account.provider, account.id))
   }
   for (const entry of catalog) {
-    if (!entry.accountChannel && !entry.subscriptionId) continue
+    if ((!entry.accountChannel && !entry.subscriptionId) || pausedEntry(entry)) continue
     const known = byTarget.get(healthId(entry.id))
     if (!known) continue
     const ids = entry.accountChannel ? eligible.get(entry.accountProvider)

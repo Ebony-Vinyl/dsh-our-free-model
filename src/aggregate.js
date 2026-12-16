@@ -49,7 +49,7 @@
  * @module src/aggregate.js
  */
 
-import { pausedProvider, pausedModel, eacUnavailable } from './eac-compat.js'
+import { pausedProvider, pausedEntry, eacUnavailable } from './eac-compat.js'
 import { CODE, UpstreamError, classifyFailure, readHead, readRemainder, readSse, replayStream, sniffBody, transportCause } from './http.js'
 import { egressFetch } from './egress.js'
 import { canAutoRouteLocal, localDirectFetch, managedLocalAt, hostLocalProvider, localStreamRequest, localUsageFrame } from './local-models.js'
@@ -111,7 +111,7 @@ export function freshEacAuthorization(status) {
 // Project only at the boundary. A status change must neither mutate the
 // catalog nor delete configured models. Listing never reuses the dispatch cache.
 export function visibleModelRows(rows, status, catalog = rows) {
-  rows = rows.filter(row => !pausedProvider(row.providerId) && !pausedModel(row.id))
+  rows = rows.filter(row => !pausedEntry(row))
   if (freshEacAuthorization(status)) return rows
   // The OpenAI projection drops channel metadata. Consult the source catalog
   // before returning those rows, without hiding a separate free lane for the same id.

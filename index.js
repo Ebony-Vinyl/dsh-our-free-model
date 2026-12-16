@@ -60,7 +60,7 @@ import { selfReload, watchPackage, isReloading, canSafelyHotReload } from './src
 import { rejectionFor, isLoopbackHost, connectionAdmissionView } from './src/trust.js'
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
 import { buildAggregateCatalog, fetchProviderModels, isAggregateEntry, setEacAccessReader, testProvider, freshEacAuthorization, visibleModelRows } from './src/aggregate.js'
-import { buildComboCatalog, COMBO_STRATEGIES, isComboEntry, normalizeCombos, pruneRotation } from './src/combos.js'
+import { buildComboCatalog, comboSettingsView, COMBO_STRATEGIES, isComboEntry, normalizeCombos } from './src/combos.js'
 import { getProvider, isUserProvider, listProviders, eacModelPreview } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
 import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from './src/token-saver.js'
@@ -1455,25 +1455,30 @@ export function apply(ctx, config) {
     },
     // ── fallback chains ─────────────────────────────────────────────────────
     combos: {
-      list: () => ({
-        combos: normalizeCombos(settings.get().combos),
-        suggestion: modelRuntime.suggestCombo(),
-        // Every id a chain may reference, with the display name the picker uses —
-        // the editor offers a searchable list instead of a free-text field, so a
-        // typo cannot become a chain link that silently never resolves.
-        models: visibleModelRows(state().catalog, eacAuth.cached()).map(entry => ({
-          id: entry.id, name: entry.name, channel: entry.channel ?? 'free', vision: entry.vision === true,
-          contextWindow: entry.contextWindow, maxOutput: entry.maxOutput,
-        })),
-        usable: state().catalog.filter(isComboEntry).map(publicCombo),
-        strategies: [...COMBO_STRATEGIES],
-      }),
+      list: () => {
+        const current = state()
+        return {
+          ...comboSettingsView(settings.get().combos, current.routing.paused),
+          suggestion: modelRuntime.suggestCombo(),
+          // Every id a chain may reference, with the display name the picker uses —
+          // the editor offers a searchable list instead of a free-text field, so a
+          // typo cannot become a chain link that silently never resolves.
+          models: visibleModelRows(current.catalog, eacAuth.cached()).map(entry => ({
+            id: entry.id, name: entry.name, channel: entry.channel ?? 'free', vision: entry.vision === true,
+            contextWindow: entry.contextWindow, maxOutput: entry.maxOutput,
+          })),
+          usable: current.catalog.filter(isComboEntry).map(publicCombo),
+          strategies: [...COMBO_STRATEGIES],
+        }
+      },
       preview: patch => {
         if (patch === null || typeof patch !== 'object' || !Array.isArray(patch.models)
           || patch.models.length > 1000 || patch.models.some(id => typeof id !== 'string' || id.length > 300)) {
           throw httpError(400, 'models must be an array of model ids')
         }
-        const entries = buildComboCatalog(normalizeCombos([{ name: 'preview', models: patch.models }]), state().catalog)
+        const current = state()
+        if (patch.models.some(id => current.routing.paused.has(id.trim()))) return { capacity: null }
+        const entries = buildComboCatalog(normalizeCombos([{ name: 'preview', models: patch.models }]), current.catalog)
         return { capacity: entries.length ? publicCombo(entries[0]) : null }
       },
       save: async patch => {
@@ -1485,7 +1490,7 @@ export function apply(ctx, config) {
         settings.update({ combos: rows })
         settings.flush()
         const catalog = syncAggregateCatalog()
-        return { combos: rows, usable: catalog.filter(isComboEntry).map(publicCombo) }
+        return { ...comboSettingsView(rows, state().routing.paused), usable: catalog.filter(isComboEntry).map(publicCombo) }
       },
     },
     // ── token savers ────────────────────────────────────────────────────────

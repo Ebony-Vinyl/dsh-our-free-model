@@ -1,4 +1,4 @@
-import { migrateEacSettings, pausedSelection } from '../eac-compat.js'
+import { migrateEacSettings, pausedEntry, pausedRouteIds } from '../eac-compat.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { FreeModelAdapter, ROUTE_MAIN, ROUTE_REGION, accountChannelCatalog } from '../adapter.js'
@@ -123,6 +123,7 @@ export function createModelRuntime({
   let subscriptionEntries = []
   /** The virtual rows a combo contributes; rebuilt last, after every real lane. */
   let comboCatalog = []
+  let paused = new Set()
   /** The extension lane: rows served by installed, enabled channel extensions. */
   let extensionCatalog = []
   /** The directory-confirmed full ids that may share a hidden-model family. */
@@ -163,10 +164,11 @@ export function createModelRuntime({
       merged.push(entry)
     }
     const combos = normalizeCombos(settings.get().combos)
-    // Keep definitions for later use, but don't advertise a mixed fallback
-    // as available after buildComboCatalog prunes its paused members.
-    comboCatalog = buildComboCatalog(combos.filter(combo => !pausedSelection(combo.id, combos)), merged)
-    pruneRotation(combos)
+    // Inspect the saved graph before resolving missing links. Never turn a
+    // mixed chain into a working route to only the remaining provider.
+    paused = pausedRouteIds(combos, merged)
+    comboCatalog = buildComboCatalog(combos, merged, paused)
+    pruneRotation(comboCatalog)
     for (const entry of comboCatalog) {
       candidates.push(entry)
       if (seen.has(entry.id)) continue
@@ -174,7 +176,7 @@ export function createModelRuntime({
       merged.push(entry)
     }
     familyKeysById = catalogFamilyKeys(candidates)
-    catalog = merged
+    catalog = merged.filter(row => !paused.has(row.id))
   }
   const mergeCatalogs = () => {
     aggregateCatalog = buildAggregateCatalog(settings.get().aggregate ?? {})
@@ -197,6 +199,7 @@ export function createModelRuntime({
       attributionUserAgent,
       lane: laneRow(),
       routing: {
+        paused,
         quota: subscriptionRuntime?.routingQuota?.() ?? {},
         // Resolve once, only if a strategy or an explicit preview needs it.
         get health() {
@@ -631,7 +634,7 @@ export function createModelRuntime({
       .filter(a => a.enabled && !a.needsReauth).map(a => a.provider))
     const available = availability.get()
     const eligible = current.catalog.filter(row => {
-      if (!visible.has(row.id) || row.needsReauth) return false
+      if (!visible.has(row.id) || pausedEntry(row) || row.needsReauth) return false
       if (row.accountChannel ? !enabled.has(row.accountProvider) : !row.subscriptionId) return false
       const result = modelAvailability(row.id, available, true)
       return result.availability === STATE.available || result.availabilitySource === 'listing'

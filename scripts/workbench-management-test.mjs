@@ -73,7 +73,12 @@ async function aliasHost(kind, optionalWorkbench) {
 try {
   upstream.listen(0, '127.0.0.1')
   await once(upstream, 'listening')
-  service = await startStandalone({ dataDir: path.join(scratch, 'data'), port: 0, refresh: false,
+  const dataDir = path.join(scratch, 'data')
+  fs.mkdirSync(dataDir, { mode: 0o700 })
+  const retired = 'eac_models/eac/nemotron-3-ultra'
+  const mixed = { id: 'combo:mixed', name: 'Mixed', models: [retired, 'glm-5.3-flash-free'], strategy: 'smart', enabled: true }
+  fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ combos: [mixed] }), { mode: 0o600 })
+  service = await startStandalone({ dataDir, port: 0, refresh: false,
     subscriptionOptions: { home: path.join(scratch, 'empty-home') }, workbenchOptions: { env: { PATH: '' }, home: scratch },
     logger: { info() {}, warn() {} },
   })
@@ -202,6 +207,23 @@ try {
     assert.equal(stored.model, archived)
     assert.equal(stored.modelPaused, true)
     assert.equal((await api('/workbench/clients/launch', { id: 'codex' })).status, 409)
+  })
+  await check('a saved mixed route stays editable but cannot launch or preview just its healthy sibling', async () => {
+    const routing = (await api('/routing')).body
+    assert.ok(routing.models.some(row => row.id === mixed.models[1]))
+    assert.ok(!routing.models.some(row => row.id === mixed.id || row.id === retired))
+    assert.deepEqual(routing.combos.find(row => row.id === mixed.id).models, mixed.models)
+    assert.deepEqual(new Set(routing.paused), new Set([mixed.id, retired]))
+    const preview = await api('/routing/preview', { models: mixed.models, strategy: 'smart' })
+    assert.equal(preview.status, 200)
+    assert.deepEqual(preview.body, { capacity: null, order: [] })
+    assert.equal((await api('/workbench/clients/save', { id: 'codex', model: mixed.id })).status, 200)
+    assert.equal((await api('/workbench')).body.clients.find(client => client.id === 'codex').modelPaused, true)
+    assert.equal((await api('/workbench/clients/launch', { id: 'codex' })).status, 409)
+    const edited = await api('/routing/save', { combo: { ...mixed, models: mixed.models.slice(1), stickyLimit: 1 } })
+    assert.equal(edited.status, 200)
+    assert.ok(edited.body.usable.some(row => row.id === mixed.id))
+    assert.deepEqual((await api('/routing')).body.paused, [])
   })
   await check('routing CRUD publishes groups, previews capacities and rejects recursive membership', async () => {
     const model = (await api('/summary')).body.catalog.find(row => row.channel !== 'combo').id

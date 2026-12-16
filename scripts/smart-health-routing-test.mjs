@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { comboChain, autoComboDraft, resetRotation } from '../src/combos.js'
+import { buildComboCatalog, comboChain, autoComboDraft, resetRotation } from '../src/combos.js'
 import { healthId } from '../src/account-health.js'
 import { routingHealth, recordAccountHealth } from '../src/health-stats.js'
 
@@ -77,6 +77,85 @@ test('one click returns an unsaved compatible draft and cannot overwrite a store
   assert.equal(autoComboDraft(snapshot, [], now), null)
   assert.equal(autoComboDraft({ catalog: rows, routing: { eligible: [c] } }, [], now), null)
 })
+const retired = 'eac_models/eac/nemotron-3-ultra'
+const shared = { ...rows[0], id: 'account:a/nemotron-3-ultra' }
+const archived = { ...rows[0], id: retired, accountProvider: 'eac_models', contextWindow: 1000000 }
+
+test('stale catalogs cannot suggest a paused id or alias, but an independent namesake is usable', () => {
+  const alias = { ...archived, id: 'alias', accountProvider: 'other', providerId: 'eac_models' }
+  const draft = catalog => autoComboDraft({ catalog, routing: { eligible: catalog.map(row => row.id) } })
+  assert.equal(draft([archived, rows[2]]), null)
+  assert.equal(draft([alias, rows[2]]), null)
+  assert.equal(draft([{ ...archived, id: 'eac/magpie-tts-multilingual', accountProvider: 'a' }, rows[2]]), null)
+  assert.deepEqual(draft([archived, alias, shared, rows[2]]).models, [shared.id, c])
+})
+
+test('routing health excludes paused rows even when a recent enforced cooldown exists', () => {
+  const raw = { days: {} }
+  const stats = { get: () => raw, update: patch => Object.assign(raw, patch) }
+  for (const row of [archived, shared]) recordAccountHealth(stats, {
+    account: healthId('channel', row.accountProvider, 'slot'), target: healthId(row.id), kind: 'rate_limit',
+    at: now, enforced: true, cooldownUntil: now + 60000,
+  })
+  const health = routingHealth(raw, [archived, shared], [...accounts, { id: 'slot', provider: 'eac_models', enabled: true }], now)
+  assert.deepEqual(Object.keys(health), [shared.id])
+})
+
+test('a held smart choice cannot survive a pause or redirect the saved chain to its sibling', () => {
+  resetRotation()
+  const entry = { id: 'combo:pinned', channel: 'combo', combo: [a, b], strategy: 'smart', stickyLimit: 4 }
+  assert.equal(comboChain(entry, rows)[0].id, a)
+  const paused = [{ ...rows[0], providerId: 'eac_models' }, rows[1]]
+  assert.deepEqual(comboChain(entry, paused), [])
+  assert.equal(comboChain(entry, rows, { health: { [a]: { penalty: 2 } } })[0].id, b)
+  const inner = { ...entry, id: 'combo:child', combo: [retired, a] }
+  for (const strategy of ['smart', 'usage', 'pace', 'round-robin', 'fallback']) {
+    assert.deepEqual(comboChain({ ...entry, strategy, combo: [b, inner.id] }, [...rows, inner]), [])
+    assert.deepEqual(comboChain({ ...entry, strategy, combo: [retired] }, [archived]), [])
+  }
+})
+
+test('preview keeps nested paused definitions intact and reports no capacity or candidates', async () => {
+  const { createRoutingManagement } = await import('../packages/standalone/routing.mjs')
+  const combos = [
+    { id: 'combo:inner', name: 'Inner', models: [a, retired], strategy: 'smart', enabled: true },
+    { id: 'combo:outer', name: 'Outer', models: [b, 'combo:inner'], strategy: 'smart', enabled: true },
+  ]
+  const original = structuredClone(combos)
+  const management = createRoutingManagement({
+    stores: { settings: { get: () => ({ combos }) } },
+    runtime: { catalog: rows, state: () => ({ routing: {} }) }, persist: () => assert.fail('read-only'),
+  })
+  assert.deepEqual(buildComboCatalog(combos, rows), [])
+  assert.deepEqual(management.preview({ models: ['combo:outer', c], strategy: 'smart' }), { capacity: null, order: [] })
+  assert.deepEqual(new Set(management.list().paused), new Set([retired, 'combo:inner', 'combo:outer']))
+  assert.deepEqual(combos, original)
+  assert.equal(management.preview({ models: [a, b], strategy: 'smart' }).order.length, 2)
+})
+
+test('the runtime does not suggest a paused native alias even when its account is available', async t => {
+  const { createRuntimeStores, createModelRuntime } = await import('../src/core/runtime.js')
+  const fs = await import('node:fs')
+  const path = await import('node:path')
+  const os = await import('node:os')
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-routing-'))
+  const stores = createRuntimeStores({ dataDir })
+  const model = { id: 'subscription:native:demo:eac_models:old', nativeProvider: true, providerId: 'eac_models',
+    subscriptionId: 'native:demo', subscriptionProvider: 'ofm-native' }
+  const live = { id: 'subscription:demo/nemotron-3-ultra', subscriptionId: 'demo', subscriptionProvider: 'api' }
+  const core = createModelRuntime({ ...stores, subscriptionRuntime: {
+    catalog: () => [model, live], complete() { assert.fail('draft must not dispatch') },
+  } })
+  t.after(() => { core.dispose(); stores.dispose(); fs.rmSync(dataDir, { recursive: true, force: true }) })
+  assert.equal(core.suggestCombo(), null)
+  assert.ok(!core.catalog.some(row => row.id === model.id))
+  assert.ok(core.catalog.some(row => row.id === live.id))
+  const { createRoutingManagement } = await import('../packages/standalone/routing.mjs')
+  const manager = createRoutingManagement({ runtime: core, stores, persist: () => assert.fail('read-only') })
+  assert.deepEqual(manager.list().paused, [], 'do not send hidden catalog ids to an editor without matching settings')
+  assert.deepEqual(manager.preview({ models: [model.id, live.id] }), { capacity: null, order: [] })
+})
+
 test('live eligibility requires a signed-in enabled account and a visible catalog entry; save is opt-in', async () => {
   const { createRuntimeStores, createModelRuntime } = await import('../src/core/runtime.js')
   const { createRoutingManagement } = await import('../packages/standalone/routing.mjs')
@@ -126,6 +205,7 @@ for (const standalone of [false, true]) test((standalone ? 'standalone' : 'share
   const slots = []
   let i = 0
   const view = {
+    strategyName: value => value,
     h: (type, props, ...children) => ({ type, props, children: children.flat() }),
     t: Object.assign(key => key, { format: key => key }),
     useManagementResource: () => ({ data }), usePanel: () => ({ data, status: 'ready' }),
@@ -136,12 +216,14 @@ for (const standalone of [false, true]) test((standalone ? 'standalone' : 'share
       return [slots[n], next => { slots[n] = next }]
     },
   }
-  for (const name of ['RoutingEditor', 'ChainEditor', 'PageHero', 'Button', 'Pill', 'EffectBadge', 'Section',
+  for (const name of ['ChainCard', 'Switch', 'Pencil', 'Trash2', 'RoutingEditor', 'ChainEditor', 'PageHero', 'Button', 'Pill', 'EffectBadge', 'Section',
     'Layers3', 'RefreshCw', 'Search', 'Input', 'Plus', 'Badge', 'Route', 'CircleAlert']) view[name] = name
   let source
   if (standalone) {
     const { transformSync } = await import('esbuild')
     const page = read('packages/standalone/frontend/routing.tsx')
+    const names = transformSync(read('packages/standalone/frontend/eac-models.ts'), { loader: 'ts', format: 'cjs' })
+    view.displayModelName = runInNewContext(names.code + '\nmodule.exports.displayModelName', { module: {} })
     source = transformSync(page.slice(page.indexOf('export function Routing(')).replace('export ', ''),
       { loader: 'tsx', jsxFactory: 'h' }).code + '\nRouting'
   } else {
@@ -162,4 +244,23 @@ for (const standalone of [false, true]) test((standalone ? 'standalone' : 'share
   assert.deepEqual(data.combos, [])
   editor.props[standalone ? 'onClose' : 'onCancel']()
   assert.equal(button(open()).props.disabled, false)
+
+  const mixed = { ...suggestion, id: 'combo:mixed', models: [retired, a] }
+  data.combos = [mixed]
+  data.paused = [retired, mixed.id]
+  const tree = open()
+  if (standalone) {
+    const toggle = tree.find(node => node.type === 'Switch')
+    assert.equal(toggle.props.checked, false)
+    assert.equal(toggle.props.disabled, true)
+    assert.ok(tree.some(node => node.children.includes('lh.eacModels.maintenance')))
+    assert.ok(tree.some(node => node.children.includes('nemotron-3-ultra')))
+    assert.ok(!tree.some(node => node.children.includes(retired)))
+  } else {
+    const card = tree.find(node => node.type === 'ChainCard')
+    assert.equal(card.props.maintenance, true)
+    assert.equal(card.props.resolved.length, 0)
+    card.props.onEdit()
+    assert.ok(open().find(node => node.type === 'ChainEditor').props.paused.has(retired))
+  }
 })
