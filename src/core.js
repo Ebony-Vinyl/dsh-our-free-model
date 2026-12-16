@@ -1,4 +1,5 @@
 // src/core/completion.js
+import { pausedSelection, eacUnavailable } from "./eac-compat.js";
 import { ROUTE_MAIN, ROUTE_REGION, assertC10Vision, c10ComboVisionFor, c10VisionFor, C10_CLOUD_VISION } from "./adapter.js";
 import { c10UpstreamFault, toOpenAiUsage } from "./forward.js";
 import { carryFailure } from "./http.js";
@@ -29,7 +30,7 @@ function publicModelRows(snapshot) {
     };
   });
 }
-function openAiMediaRows(rows, snapshot, nvidia) {
+function openAiMediaRows(rows, snapshot, eacModels) {
   const entries = /* @__PURE__ */ new Map();
   for (const row of snapshot.catalog) {
     if (!entries.has(row.id) && !row.accountChannel && (!snapshot.routableRows || snapshot.routableRows.has(row))) entries.set(row.id, row);
@@ -48,13 +49,13 @@ function openAiMediaRows(rows, snapshot, nvidia) {
     result.push({ ...row, x_ofm_capabilities: capabilities });
   }
   if (snapshot.settings.enabled === false) return result;
-  const { speechModels, asrModels } = nvidia.describe();
+  const { speechModels, asrModels } = eacModels.describe();
   for (const [models, capability] of [[speechModels, "tts"], [asrModels, "asr"]]) {
     for (const model of models) {
       const entry = { id: model.id, channel: "aggregate" };
       if (model.status !== "configured" || seen.has(model.id) || isModelHidden(entry, snapshot.settings, snapshot.visibility)) continue;
       seen.add(model.id);
-      result.push({ id: model.id, object: "model", created: 0, owned_by: "nvidia_nim", x_ofm_capabilities: [capability] });
+      result.push({ id: model.id, object: "model", created: 0, owned_by: "eac_models", x_ofm_capabilities: [capability] });
     }
   }
   return result;
@@ -63,6 +64,7 @@ function createForwardCompletion({ adapter, state, signal }) {
   return async (request, onChunk) => {
     if (signal?.aborted) throw Object.assign(new Error("model runtime is stopped"), { statusCode: 503 });
     const snapshot = state();
+    if (pausedSelection(request.model, snapshot.settings?.combos)) throw eacUnavailable();
     const entry = snapshot.catalog.find((candidate) => candidate.id === request.model);
     if (entry === void 0 || !routableModelIds(snapshot).has(entry.id)) {
       throw Object.assign(new Error(`model "${request.model}" not found`), { statusCode: 404 });
@@ -228,12 +230,14 @@ function foldForwardOutcome(outcome, chunk) {
 }
 
 // src/core/runtime.js
+import { migrateEacSettings, pausedEntry, pausedRouteIds } from "./eac-compat.js";
 import fs from "node:fs";
 import path from "node:path";
 import { FreeModelAdapter, ROUTE_MAIN as ROUTE_MAIN2, ROUTE_REGION as ROUTE_REGION2, accountChannelCatalog } from "./adapter.js";
 import { buildCatalog, buildEacCatalog, buildKiloCatalog, catalogFamilyKeys, freeListingRows, isEacEntry, isKiloEntry, parseListing, reviveKiloCatalog } from "./catalog.js";
 import { buildAggregateCatalog, isAggregateEntry } from "./aggregate.js";
-import { buildComboCatalog, isComboEntry, normalizeCombos, pruneRotation } from "./combos.js";
+import { routingHealth } from "./health-stats.js";
+import { autoComboDraft, buildComboCatalog, isComboEntry, normalizeCombos, pruneRotation } from "./combos.js";
 import { JsonStore, SETTINGS_INITIAL, STATS_INITIAL, buildModelVisibility, migrateStats, pruneDays, recordTurn, recordUsage, isModelHidden as isModelHidden2 } from "./store.js";
 import { STATE, detectEgress, probeCatalog } from "./probe.js";
 import { CODE, UpstreamError, getJson } from "./http.js";
@@ -271,6 +275,7 @@ function createRuntimeStores({ dataDir, logger = console }) {
   const settingsPath = path.join(dataDir, "settings.json");
   if (fs.existsSync(settingsPath)) settingsInitial.combos = [];
   const settings = new JsonStore(settingsPath, settingsInitial, {
+    migrate: migrateEacSettings,
     log: (message) => logger.warn?.(message)
   });
   const stats = open("stats.json", STATS_INITIAL, migrateStats);
@@ -302,7 +307,7 @@ function createModelRuntime({
   },
   onTopology = () => {
   },
-  nvidiaAccess = null,
+  eacAccess = null,
   readCatalogAccess,
   subscriptionRuntime,
   accountChannelRuntime,
@@ -320,6 +325,7 @@ function createModelRuntime({
   let accountEntries = accountChannelCatalog(accountChannelRuntime);
   let subscriptionEntries = [];
   let comboCatalog = [];
+  let paused = /* @__PURE__ */ new Set();
   let extensionCatalog = [];
   let familyKeysById = /* @__PURE__ */ new Map();
   let freeCatalog = catalog;
@@ -342,8 +348,9 @@ function createModelRuntime({
       merged.push(entry);
     }
     const combos = normalizeCombos(settings.get().combos);
-    comboCatalog = buildComboCatalog(combos, merged);
-    pruneRotation(combos);
+    paused = pausedRouteIds(combos, merged);
+    comboCatalog = buildComboCatalog(combos, merged, paused);
+    pruneRotation(comboCatalog);
     for (const entry of comboCatalog) {
       candidates.push(entry);
       if (seen.has(entry.id)) continue;
@@ -351,7 +358,7 @@ function createModelRuntime({
       merged.push(entry);
     }
     familyKeysById = catalogFamilyKeys(candidates);
-    catalog = merged;
+    catalog = merged.filter((row) => !paused.has(row.id));
   };
   const mergeCatalogs = () => {
     aggregateCatalog = buildAggregateCatalog(settings.get().aggregate ?? {});
@@ -363,6 +370,8 @@ function createModelRuntime({
   mergeCatalogs();
   const state = () => {
     const settingsSnapshot = settings.get();
+    const memberCatalog = catalog, usage = stats.get();
+    let health;
     const visibility = buildModelVisibility(settingsSnapshot, familyKeysById);
     return {
       catalog,
@@ -372,8 +381,13 @@ function createModelRuntime({
       attributionUserAgent,
       lane: laneRow(),
       routing: {
+        paused,
         quota: subscriptionRuntime?.routingQuota?.() ?? {},
-        usage: Object.fromEntries(catalog.map((row) => [row.id, stats.get().models?.[row.id]?.calls ?? 0]))
+        // Resolve once, only if a strategy or an explicit preview needs it.
+        get health() {
+          return health ??= routingHealth(usage, memberCatalog, accountChannelRuntime?.state?.()?.accounts);
+        },
+        usage: Object.fromEntries(catalog.map((row) => [row.id, usage.models?.[row.id]?.calls ?? 0]))
       }
     };
   };
@@ -450,7 +464,7 @@ function createModelRuntime({
     accountChannelRuntime,
     sealedCredential,
     extensionRuntime,
-    nvidiaAccess,
+    eacAccess,
     readCatalogAccess,
     recordUsage: (record) => {
       if (disposed) return;
@@ -725,7 +739,24 @@ function createModelRuntime({
       if (latestTests.get(key) === token) latestTests.delete(key);
     }
   }
+  function suggestCombo() {
+    const current = state();
+    const visible = new Set(current.membership[ROUTE_MAIN2] ?? []);
+    const enabled = new Set((accountChannelRuntime?.state?.()?.accounts ?? []).filter((a) => a.enabled && !a.needsReauth).map((a) => a.provider));
+    const available = availability.get();
+    const eligible = current.catalog.filter((row) => {
+      if (!visible.has(row.id) || pausedEntry(row) || row.needsReauth) return false;
+      if (row.accountChannel ? !enabled.has(row.accountProvider) : !row.subscriptionId) return false;
+      const result = modelAvailability(row.id, available, true);
+      return result.availability === STATE.available || result.availabilitySource === "listing";
+    }).map((row) => row.id);
+    return autoComboDraft(
+      { catalog: current.catalog, routing: { ...current.routing, eligible } },
+      normalizeCombos(current.settings.combos)
+    );
+  }
   return {
+    suggestCombo,
     testModel,
     state,
     adapter,

@@ -161,7 +161,7 @@ Download the Windows x64 `-setup.exe` or Apple Silicon `.dmg` from [Releases](ht
 
 ### Standalone local service
 
-Sign in to EAC with GitHub and star the repository. Once verified, open Models in the desktop or standalone app, or EAC Models in the DSH plugin. Enable forwarding to use verified embedding models via `POST /v1/embeddings`.
+**The EAC model service is temporarily unavailable during an upgrade.** The hosted catalog, embeddings and hosted speech are paused even after verification. The separate EAC shared pool, local models and local keyword search remain available. See the [maintenance notes](docs/local-hub/eac-capabilities.md).
 
 Runs without dsh. From the root of the full repository:
 
@@ -231,6 +231,7 @@ Past verification rounds, moved out of this README as of v2.9.1, are archived in
 The measured basis for each of these is in the [feature guide](docs/features.md#已知边界).
 
 - **"Unlimited" does not mean unrated.** The free lane has no quota system, but it meters by session and returns 429 when you saturate it in a short window. The plugin marks that model as rate-limited and the next probe restores it.
+- **Tool follow-ups.** Aggregate and API subscription requests replay reasoning only for the immediately preceding tool calls, once all results arrive and both source and destination are confirmed as the official DeepSeek Chat API. A different site or missing source record disables replay.
 - **Thinking and the answer share one output budget.** Some models stay silent for 60–70 seconds while reasoning and send no reasoning frames at all; such turns end with `stop` and an empty body. Raise the per-call output ceiling above 16K, or use a model whose card says `reasoning: false`.
 - **The speed column may read —.** A model whose answer lands in one or two large frames, or whose reasoning is not streamed, has no measurable window. The dashboard leaves it blank rather than counting thinking time as output speed.
 - **Upstream sessions are isolated per conversation.** A turn without a session id joins one reserved global session and shares upstream state with other id-less turns. Use the session-id call shape when running several sensitive conversations in parallel.

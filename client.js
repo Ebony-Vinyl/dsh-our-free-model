@@ -173,15 +173,9 @@ window.__ModuleLoader__.load({
         'eac.noLane': '当前运行环境未解锁 EAC 协付车道，无法进行 GitHub 授权。',
         'eac.lockedTitle': '需要 GitHub 授权并 star 仓库后使用',
         'eac.lockedNote': '未授权：点下方按钮用 GitHub 登录并 star 仓库，或到「EAC 渠道授权」区完成。',
-        'nvidiaNim.lockedTitle': 'EAC 模型需要 GitHub 登录和 Star 核验',
-        'nvidiaNim.lockedNote': '请先在 EAC 登录 GitHub、给仓库点 Star 并重新核验。',
-        'nvidiaNim.preview': 'EAC 模型 · 能力清单',
-        'nvidiaNim.previewNote': '清单展示模型支持的能力，实际可用性以调用结果为准。',
-        'nvidiaNim.audio': '音频输入（目录标注）',
-        'nvidiaNim.chat': '对话',
-        'nvidiaNim.embedding': '向量嵌入',
-        'nvidiaNim.vision': '视觉理解',
-        'nvidiaNim.safety': '安全分类',
+        'eacModels.lockedTitle': 'EAC 模型需要 GitHub 登录和 Star 核验',
+        'eacModels.lockedNote': '请先在 EAC 登录 GitHub、给仓库点 Star 并重新核验。',
+        'eacModels.maintenance': 'EAC 模型服务升级中，暂时不可用',
         'section.forward': '本地转发（OpenAI 兼容）',
         'section.forwardHint': '让其它本地工具用一个 base URL 调用这些模型。',
         'section.egress': '出口代理（订阅分流）',
@@ -1146,15 +1140,19 @@ window.__ModuleLoader__.load({
         'routing.empty': '还没有降级链',
         'routing.emptyHint': '一条链就是一个虚拟模型：在模型选择器里选它，请求按顺序尝试链上的每个真实模型。用来兜住某个车道临时不可用的时段。',
         'routing.newChain': '新建链路',
+        'routing.auto': '自动组合',
+        'routing.autoHint': '按账号可用性、共同的图片与思考能力和上下文生成草稿，保存后生效。',
+        'routing.autoEmpty': '需要至少两个已启用、可用的账号模型。',
+        'routing.smartHint': '优先健康、额度重置较早的模型。粘性回合内保持首选，遇到冷却或额度用尽可提前切换。',
         'routing.name': '名称',
         'routing.namePlaceholder': '例如：先免费后协付',
         'routing.strategy': '策略',
         'routing.strategy.fallback': '顺序降级',
         'routing.strategy.roundRobin': '轮询',
-        'routing.strategy.smart': '额度优先',
+        'routing.strategy.smart': '智能选择',
         'routing.strategy.usage': '最少使用',
         'routing.strategy.pace': '每周额度节奏',
-        'routing.stickyLimit': '轮询粘滞次数',
+        'routing.stickyLimit': '粘性回合数',
         'routing.stickyHint': '轮询时同一个模型连续用多少次再换下一个。',
         'routing.members': '成员（按顺序）',
         'routing.addMember': '添加成员',
@@ -1395,15 +1393,9 @@ window.__ModuleLoader__.load({
         'eac.noLane': 'The EAC co-paid lane is not unlocked in this composition, so GitHub authorization is unavailable.',
         'eac.lockedTitle': 'Needs GitHub authorization and a star',
         'eac.lockedNote': 'Not authorized: sign in with GitHub and star the repository with the button below, or from the EAC authorization section.',
-        'nvidiaNim.lockedTitle': 'EAC models require GitHub sign-in and a Star',
-        'nvidiaNim.lockedNote': 'Sign in with GitHub, star this repository and verify your EAC access.',
-        'nvidiaNim.preview': 'EAC models · Capabilities',
-        'nvidiaNim.previewNote': 'The catalog lists model capabilities. Availability can change.',
-        'nvidiaNim.audio': 'Audio input (catalog)',
-        'nvidiaNim.chat': 'Chat',
-        'nvidiaNim.embedding': 'Embedding',
-        'nvidiaNim.vision': 'Vision',
-        'nvidiaNim.safety': 'Safety classification',
+        'eacModels.lockedTitle': 'EAC models require GitHub sign-in and a Star',
+        'eacModels.lockedNote': 'Sign in with GitHub, star this repository and verify your EAC access.',
+        'eacModels.maintenance': 'EAC model service is temporarily unavailable during an upgrade.',
         'heat.title': 'Token heatmap',
         'heat.legend': 'Less',
         'heat.legendMore': 'More',
@@ -2311,15 +2303,19 @@ window.__ModuleLoader__.load({
         'routing.empty': 'No fallback chain yet',
         'routing.emptyHint': 'A chain is a virtual model: pick it in the model picker and the request tries each real model on the chain in order. Use one to cover the hours when a lane is down.',
         'routing.newChain': 'New chain',
+        'routing.auto': 'Auto compose',
+        'routing.autoHint': 'Draft a pair based on availability, shared vision and reasoning, and context size. Save to apply.',
+        'routing.autoEmpty': 'Requires two available models from enabled accounts.',
+        'routing.smartHint': 'Prefer healthy models with earlier quota resets. Keep the first choice for sticky turns unless it is cooling down or exhausted.',
         'routing.name': 'Name',
         'routing.namePlaceholder': 'e.g. free first, co-paid second',
         'routing.strategy': 'Strategy',
         'routing.strategy.fallback': 'Fallback',
         'routing.strategy.roundRobin': 'Round-robin',
-        'routing.strategy.smart': 'Quota reset priority',
+        'routing.strategy.smart': 'Smart selection',
         'routing.strategy.usage': 'Least used',
         'routing.strategy.pace': 'Weekly quota pace',
-        'routing.stickyLimit': 'Round-robin sticky limit',
+        'routing.stickyLimit': 'Sticky turns',
         'routing.stickyHint': 'How many calls in a row one model serves before the rotation moves on.',
         'routing.members': 'Members (in order)',
         'routing.addMember': 'Add member',
@@ -2560,15 +2556,9 @@ window.__ModuleLoader__.load({
         'eac.noLane': 'В этой конфигурации канал EAC с совместной оплатой не разблокирован, поэтому авторизация через GitHub недоступна.',
         'eac.lockedTitle': 'Нужна авторизация через GitHub и звезда',
         'eac.lockedNote': 'Не авторизовано: войдите через GitHub и поставьте звезду репозиторию кнопкой ниже или в разделе авторизации EAC.',
-        'nvidiaNim.lockedTitle': 'Для моделей EAC нужны вход через GitHub и звезда',
-        'nvidiaNim.lockedNote': 'Войдите через GitHub, поставьте звезду репозиторию и подтвердите доступ в EAC.',
-        'nvidiaNim.preview': 'Модели EAC · Возможности',
-        'nvidiaNim.previewNote': 'В списке указаны возможности моделей. Доступность может меняться.',
-        'nvidiaNim.audio': 'Аудиовход (по каталогу)',
-        'nvidiaNim.chat': 'Чат',
-        'nvidiaNim.embedding': 'Векторные представления',
-        'nvidiaNim.vision': 'Зрение',
-        'nvidiaNim.safety': 'Классификация безопасности',
+        'eacModels.lockedTitle': 'Для моделей EAC нужны вход через GitHub и звезда',
+        'eacModels.lockedNote': 'Войдите через GitHub, поставьте звезду репозиторию и подтвердите доступ в EAC.',
+        'eacModels.maintenance': 'Сервис моделей EAC временно недоступен из-за обновления.',
         'heat.title': 'Тепловая карта токенов',
         'heat.legend': 'Меньше',
         'heat.legendMore': 'Больше',
@@ -3476,15 +3466,19 @@ window.__ModuleLoader__.load({
         'routing.empty': 'Цепочек деградации пока нет',
         'routing.emptyHint': 'Цепочка — это виртуальная модель: выберите её в списке моделей, и запрос по очереди переберёт все реальные модели цепочки. Заведите её, чтобы перекрыть часы, когда канал недоступен.',
         'routing.newChain': 'Новая цепочка',
+        'routing.auto': 'Автоподбор',
+        'routing.autoHint': 'Составить черновик с учётом доступности, поддержки изображений, рассуждений и размера контекста. Применится после сохранения.',
+        'routing.autoEmpty': 'Нужны две доступные модели из включённых аккаунтов.',
+        'routing.smartHint': 'Приоритет у стабильных моделей с ближайшим сбросом квоты. Первый выбор сохраняется на заданное число ходов, кроме паузы или исчерпания квоты.',
         'routing.name': 'Название',
         'routing.namePlaceholder': 'напр. сначала бесплатная, потом платная',
         'routing.strategy': 'Стратегия',
         'routing.strategy.fallback': 'Деградация',
         'routing.strategy.roundRobin': 'Круговой обход',
-        'routing.strategy.smart': 'Приоритет сброса квоты',
+        'routing.strategy.smart': 'Умный выбор',
         'routing.strategy.usage': 'Наименее используемая',
         'routing.strategy.pace': 'Темп недельной квоты',
-        'routing.stickyLimit': 'Лимит подряд при круговом обходе',
+        'routing.stickyLimit': 'Число ходов подряд',
         'routing.stickyHint': 'Сколько запросов подряд обслуживает одна модель, прежде чем ротация перейдёт дальше.',
         'routing.members': 'Участники (по порядку)',
         'routing.addMember': 'Добавить участника',
@@ -6813,7 +6807,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     // ── model roster ──────────────────────────────────────────────────────────
     // The display label must never replace the routing key in requests.
     const eacDisplayName = (value, catalog = false) => typeof value === 'string'
-      ? (catalog === true || value.startsWith('nvidia_nim/') ? value.slice(value.lastIndexOf('/') + 1) : value).replace(/(^|[\s/])(?:nvidia_nim\/)?nvidia(?:\/|:\s*)/gi, '$1').replace(/^nvidia_nim\//i, '').replace(/NVIDIA(?: NIM)?/gi, 'EAC')
+      ? (catalog === true || value.startsWith('eac_models/') || value.startsWith('eac/') || /\/nemotron-/i.test(value)
+        ? value.slice(value.lastIndexOf('/') + 1) : value)
       : value
     function freshEacCatalog(auth) {
       const age = Date.now() - auth?.checkedAt
@@ -6834,12 +6829,12 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     }
 
     function ModelCard(props) {
-      const { model: m, t, onBench, bench, locked, nvidiaNimLocked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable } = props
+      const { model: m, t, onBench, bench, locked, eacModelsLocked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable } = props
       const [perfOpen, setPerfOpen] = useState(false)
       // Catalog rows may omit providerId, so retain the stable provider id as
       // a display-layer fallback instead of coupling this lock to model names.
-      const isNvidiaNim = m.providerId === 'nvidia_nim' || (typeof m.id === 'string' && m.id.startsWith('nvidia_nim/'))
-      const cardLocked = locked === true || (isNvidiaNim && nvidiaNimLocked === true)
+      const isEacModels = m.providerId === 'eac_models' || (typeof m.id === 'string' && m.id.startsWith('eac_models/'))
+      const cardLocked = locked === true || (isEacModels && eacModelsLocked === true)
       const listed = m.availabilitySource === 'listing'
       const manual = m.availabilitySource === 'manual'
       const stateKey = `state.${m.availability}`
@@ -6887,7 +6882,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         // thing on the card that must never be the thing that gives way.
         h('div', { className: 'ofm_cardhead' },
           m.channel === 'eac' ? h('span', { className: 'ofm_chantag', title: t('tag.eacChannel') }, 'EAC') : null,
-          cardLocked ? h('span', { className: 'ofm_chantag', title: isNvidiaNim ? t('nvidiaNim.lockedTitle') : t('eac.lockedTitle') }, '🔒') : null,
+          cardLocked ? h('span', { className: 'ofm_chantag', title: isEacModels ? t('eacModels.lockedTitle') : t('eac.lockedTitle') }, '🔒') : null,
           m.channel === 'kilo' ? h('span', { className: 'ofm_chantag', title: t('tag.kiloChannel') }, 'Kilo') : null,
           m.isNew === true ? h('span', { className: 'ofm_newtag', title: t('tag.newTitle') }, t('tag.new')) : null,
           m.hot === true ? h('span', { className: 'ofm_hottag', title: t('tag.hotTitle') }, t('tag.hot')) : null,
@@ -6928,9 +6923,9 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               h(Button, { kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login },
                 eacLogin.busy ? t('eac.starting') : t('eac.login'))))
           : null,
-        isNvidiaNim && nvidiaNimLocked === true
+        isEacModels && eacModelsLocked === true
           ? h(Fragment, null,
-            h('p', { className: 'ofm_note' }, t('nvidiaNim.lockedNote')),
+            h('p', { className: 'ofm_note' }, t('eacModels.lockedNote')),
             h('div', { className: 'ofm_row' },
               eacLogin === undefined ? null : h(Button, {
                 kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login,
@@ -6988,7 +6983,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           m.hiddenByLane === true ? h('p', { className: 'ofm_note' }, t('visibility.laneHidden')) : null,
           m.hiddenByUser === true && (m.visibleIds ?? []).length > 0 ? h('p', { className: 'ofm_note' }, t('visibility.selectedBlocked')) : null),
         onBench === undefined ? null : h('div', { className: 'ofm_row' },
-          h(Button, { disabled: bench?.running === true || (isNvidiaNim && nvidiaNimLocked === true), onClick: () => onBench(m) }, bench?.running === true ? t('bench.running') : t('bench.run')),
+          h(Button, { disabled: bench?.running === true || (isEacModels && eacModelsLocked === true), onClick: () => onBench(m) }, bench?.running === true ? t('bench.running') : t('bench.run')),
           bench?.result === undefined ? null : h('span', { className: 'ofm_note' }, bench.result)))
     }
 
@@ -7206,8 +7201,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const perfFigures = usePerfFigures()
       // 免费页与水位采用相同范围：匿名免费模型和 Kilo；其他付费来源留在各自页面。
       const granted = useEacCatalogAccess(auth)
-      const visible = granted ? summary.catalog : summary.catalog.filter(m =>
-        m.channel !== 'eac' && m.providerId !== 'nvidia_nim' && !m.id?.startsWith('nvidia_nim/'))
+      const visible = summary.catalog.filter(m =>
+        (granted || m.channel !== 'eac') && m.providerId !== 'eac_models' && !m.id?.startsWith('eac_models/'))
       const roster = only === undefined ? visible
         : only === 'eac' ? visible.filter(m => m.channel === 'eac')
           : summary.catalog.filter(isFreePoolModel)
@@ -7302,10 +7297,10 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       // 只有拿到过明确判定（网关答过 /eac/status）且未授权时才上锁：状态未知
       // 不该显示一把凭空的锁；核验失败时沿用上次明确判定。
       const locked = auth?.available === true && auth.authorized === false
-      // NIM requires both explicit positive authorization and a positive Star
+      // EAC requires both explicit positive authorization and a positive Star
       // verdict. Unknown or partial auth state stays locked until /eac/status
       // can verify both fields.
-      const nvidiaNimLocked = auth?.available !== true || auth.mode !== 'worker'
+      const eacModelsLocked = auth?.available !== true || auth.mode !== 'worker'
         || auth.authorized !== true || auth.starred !== true || auth.unverified === true || auth.verificationFailure != null
       const group = (title, list, hint) => list.length === 0 ? null
         : h('div', { className: 'ofm_sec', style: { gap: 8 } },
@@ -7313,7 +7308,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             hint === undefined ? null : h('span', { className: 'ofm_sec_hint' }, hint)),
           h('div', { className: 'ofm_grid' }, list.map(m => h(ModelCard, {
             key: m.id, model: m, t, onBench, locked: m.channel === 'eac' && locked,
-            nvidiaNimLocked: nvidiaNimLocked && (m.providerId === 'nvidia_nim' || (typeof m.id === 'string' && m.id.startsWith('nvidia_nim/'))), eacLogin,
+            eacModelsLocked: eacModelsLocked && (m.providerId === 'eac_models' || (typeof m.id === 'string' && m.id.startsWith('eac_models/'))), eacLogin,
             eacRegionUnavailable: m.channel === 'eac' && auth?.regionUnavailable === true,
             onVisibility: toggleModel, busy,
             perf: perfFigures[m.id],
@@ -11626,9 +11621,10 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const [error, setError] = useState('')
       const byId = new Map(models.map(row => [row.id, row]))
       const lanes = LANE_LABEL(t)
-      const preview = useAsync(() => members.length
+      const maintenance = members.some(id => props.paused?.has(id))
+      const preview = useAsync(() => !maintenance && members.length
         ? post('/combos/preview', { models: members })
-        : Promise.resolve({ capacity: null }), [members, models])
+        : Promise.resolve({ capacity: null }), [members, models, maintenance])
 
       const move = (index, delta) => setMembers(current => {
         const next = [...current]
@@ -11639,6 +11635,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         return next
       })
       const submit = async () => {
+        if (maintenance) return
         setBusy(true)
         setError('')
         try {
@@ -11669,7 +11666,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               onChange: event => { if (!busy) setStrategy(event.target.value) },
             }, Object.entries(strategyLabels(t))
               .map(([value, label]) => h('option', { key: value, value }, label)))),
-          strategy === 'round-robin'
+          (strategy === 'round-robin' || strategy === 'smart')
             ? h('div', { className: 'ofm_field' },
               h('span', null, t('routing.stickyLimit')),
               h('input', {
@@ -11679,9 +11676,10 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               }))
             : null,
           h(Switch, {
-            checked: enabled, label: t('routing.enabled'), disabled: busy,
+            checked: enabled && !maintenance, label: t('routing.enabled'), disabled: busy || maintenance,
             onChange: () => { if (!busy) setEnabled(value => !value) },
           })),
+        strategy === 'smart' ? h('p', { className: 'ofm_note' }, t('routing.smartHint')) : null,
         strategy === 'round-robin' ? h('p', { className: 'ofm_note' }, t('routing.stickyHint')) : null,
         h('div', { className: 'ofm_paneltitle' }, t('routing.members'),
           h('span', { className: 'ofm_sec_hint' }, t('routing.memberCount').replace('{n}', String(members.length)))),
@@ -11697,15 +11695,15 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               miniBtn('↓', () => move(index, 1), { disabled: busy || index === members.length - 1, title: t('routing.moveDown') }),
               miniBtn(t('routing.removeMember'), () => setMembers(current => current.filter((_, at) => at !== index)), { danger: true, disabled: busy }))
           })),
-        preview.status === 'error'
-          ? h('p', { className: 'ofm_note' }, t('routing.capacityUnavailable'))
-          : preview.status === 'loading' && members.length ? h('p', { className: 'ofm_note' }, t('loading'))
-            : h(ChainCapacity, { capacity: preview.data?.capacity, t }),
+        maintenance ? h('p', { className: 'ofm_callout', role: 'status' }, t('eacModels.maintenance'))
+          : preview.status === 'error' ? h('p', { className: 'ofm_note' }, t('routing.capacityUnavailable'))
+            : preview.status === 'loading' && members.length ? h('p', { className: 'ofm_note' }, t('loading'))
+              : h(ChainCapacity, { capacity: preview.data?.capacity, t }),
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'ghost', disabled: busy, onClick: () => setPicking(value => !value) }, picking ? t('routing.cancel') : t('routing.addMember'))),
         picking ? h(ModelPicker, { t, models, chosen: members, onPick: id => setMembers(current => [...current, id]) }) : null,
         h('div', { className: 'ofm_row' },
-          h(Button, { kind: 'primary', disabled: busy || name.trim() === '' || members.length === 0, onClick: submit }, t('routing.save')),
+          h(Button, { kind: 'primary', disabled: busy || maintenance || name.trim() === '' || members.length === 0, onClick: submit }, t('routing.save')),
           h(Button, { kind: 'ghost', disabled: busy, onClick: onCancel }, t('routing.cancel'))),
         error === '' ? null : h('div', { className: 'ofm_callout ofm_error' },
           h('div', null, h('b', null, t('routing.failed')), h('div', null, error))))
@@ -11739,10 +11737,9 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           h('span', { className: 'ofm_note' }, t('routing.resolved')),
           resolved.length === 0
             ? h('span', { className: 'ofm_note' }, '—')
-            : resolved.map(id => h('span', { key: id, className: 'ofm_tag' }, `${lookup.get(id)?.name ?? id} · ${lanes[lookup.get(id)?.channel] ?? ''}`))),
-        missing.length === 0
-          ? null
-          : h(Fragment, null,
+            : resolved.map(id => h('span', { key: id, className: 'ofm_tag' }, `${eacDisplayName(lookup.get(id)?.name ?? id)} · ${lanes[lookup.get(id)?.channel] ?? ''}`))),
+        props.maintenance ? h('p', { className: 'ofm_callout', role: 'status' }, t('eacModels.maintenance'))
+          : missing.length === 0 ? null : h(Fragment, null,
             h('p', { className: 'ofm_note' }, t('routing.missing').replace('{ids}', missing.map(eacDisplayName).join(', '))),
             h('p', { className: 'ofm_note' }, t('routing.notUsableWhy'))),
         h('div', { className: 'ofm_row' },
@@ -11769,6 +11766,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const downloads = useRef(new Map())
       const chains = panel.data?.combos ?? []
       const models = panel.data?.models ?? []
+      const paused = new Set(panel.data?.paused)
       const lookup = useMemo(() => new Map(models.map(row => [row.id, row])), [models])
 
       useEffect(() => () => {
@@ -11780,6 +11778,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       }, [])
 
       const resolvedOf = chain => {
+        if (paused.has(chain.id)) return []
         const answered = (panel.data?.usable ?? []).find(row => row.id === chain.id)
         if (answered !== undefined) return answered.models
         return (chain.models ?? []).filter(id => lookup.has(id))
@@ -11792,14 +11791,14 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         const known = chains.some(chain => chain.id === row.id)
         const rows = known ? chains.map(chain => chain.id === row.id ? row : chain) : [...chains, row]
         const answer = await post('/combos', { combos: rows })
-        panel.patch({ combos: answer.combos, usable: answer.usable })
+        panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
         panel.reload()
         setEditing(null)
         showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
       }
       const remove = async id => {
         const answer = await post('/combos', { combos: chains.filter(chain => chain.id !== id) })
-        panel.patch({ combos: answer.combos, usable: answer.usable })
+        panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
         panel.reload()
         setConfirm('')
         showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
@@ -11852,7 +11851,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             }
             if (!window.confirm(t('routing.ioConfirm').replace('{n}', String(chains.length)))) return
             const answer = await post('/combos', { combos: rows })
-            panel.patch({ combos: answer.combos, usable: answer.usable })
+            panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
             panel.reload()
             showToast({ title: t('routing.ioImport'), body: t('routing.ioImported').replace('{n}', String(answer.combos.length)), holdMs: 3200 })
           } catch (error) {
@@ -11864,6 +11863,12 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       }
       // A fresh chain is the same editor with an empty draft: the fields, the
       // member list and the validation are identical, only the id is absent.
+      const suggestion = panel.data?.suggestion
+      const autoButton = h(Button, {
+        kind: 'ghost', disabled: !suggestion,
+        title: suggestion ? t('routing.autoHint') : t('routing.autoEmpty'),
+        onClick: () => { if (suggestion) setEditing({ chain: suggestion }) },
+      }, t('routing.auto'))
       const blank = { name: '', models: [], strategy: 'fallback', stickyLimit: 1, enabled: true }
 
       return h('div', { className: 'ofm_page' },
@@ -11887,7 +11892,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             // form squeezed into a 252 px column is a form nobody can order.
             editing !== null
               ? h(ChainEditor, {
-                t, models, chain: editing.chain,
+                t, models, paused, chain: editing.chain,
                 onSave: save, onCancel: () => setEditing(null),
               })
               : chains.length === 0
@@ -11895,11 +11900,13 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                   h('div', { className: 'ofm_paneltitle' }, t('routing.empty')),
                   h('p', { className: 'ofm_note' }, t('routing.emptyHint')),
                   h('div', { className: 'ofm_row' },
+                    autoButton,
                     h(Button, { kind: 'primary', onClick: () => setEditing({ chain: blank }) }, t('routing.newChain'))))
                 : h('div', { className: 'ofm_row' },
+                  autoButton,
                   h(Button, { kind: 'primary', onClick: () => setEditing({ chain: blank }) }, t('routing.newChain'))),
             chains.length === 0 ? null : h('div', { className: 'ofm_grid' }, chains.map((chain, index) => h(ChainCard, {
-              key: chain.id, t, index, chain, lookup,
+              key: chain.id, t, index, chain, lookup, maintenance: paused.has(chain.id),
               resolved: resolvedOf(chain), missing: missingOf(chain),
               capacity: (panel.data?.usable ?? []).find(row => row.id === chain.id),
               confirming: confirm === chain.id,
@@ -13766,19 +13773,6 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             h(Button, { onClick: onClose }, t('ext.close'))))), host)
     }
 
-    function NvidiaPreview({ t, models }) {
-      if (!models?.length) return null
-      const kinds = { chat: t('nvidiaNim.chat'), embedding: t('nvidiaNim.embedding'), vision: t('nvidiaNim.vision'), safety: t('nvidiaNim.safety') }
-      return h('details', { className: 'ofm_callout' },
-        h('summary', { style: { cursor: 'pointer' } }, t('nvidiaNim.preview'), ' (', models.length, ')'),
-        h('p', { className: 'ofm_note' }, t('nvidiaNim.previewNote')),
-        models.map(model => h('div', { key: model.id, className: 'ofm_row' },
-          h('bdi', { className: 'ofm_mono', style: { overflowWrap: 'anywhere', minWidth: 0 } }, eacDisplayName(model.id, true)),
-          h(Pill, null, kinds[model.kind] ?? model.kind),
-          model.vision && model.kind !== 'vision' ? h(Pill, null, t('nvidiaNim.vision')) : null,
-          model.audioInput ? h(Pill, null, t('nvidiaNim.audio')) : null)))
-    }
-
     function EacPage(props) {
       const { t, data, summary, eacAuth, setEacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe } = props
       const { pool, poolError } = usePool()
@@ -13833,7 +13827,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
         h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, eacLogin })),
-        granted ? h(NvidiaPreview, { t, models: data.eacPreview }) : null,
+        h('p', { className: 'ofm_callout', role: 'status' }, t('eacModels.maintenance')),
         h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, granted ? h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', onApply: apply, busy }) : null),
         h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
     }

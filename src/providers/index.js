@@ -9,7 +9,7 @@
  * dropped in one diffable file; nothing in this module reaches the network, and
  * a record's `source` and optional `sourceUrl` identify its catalog or documentation.
  *
- * Composite ids are `provider/model`, e.g. `nvidia_nim/nvidia/nemotron-3-super-120b-a12b`
+ * Composite ids are `provider/model`, e.g. `eac_models/eac/nemotron-3-super-120b-a12b`
  * (model ids may themselves contain slashes — `openai/gpt-oss-20b` is one model).
  * The registry's provider ids never collide with the ids the other lanes mint:
  * the free lane's ids carry no slash, and the channel lanes' `org/model` rows are
@@ -31,6 +31,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { pausedProvider } from '../eac-compat.js'
 import { isDeniedChannel } from '../magpie-policy.js'
 
 /** The three wire formats the registry can name. */
@@ -103,29 +104,11 @@ export function getProvider(id) {
 // Provider configuration is a separate, user-managed surface. The EAC catalog
 // has its own authenticated entry and never needs to expose the upstream host.
 export function isUserProvider(provider) {
-  return provider != null && provider.id !== 'nvidia_nim'
+  return provider != null && !pausedProvider(provider.id)
 }
 
-// Static capability evidence only. Callers must verify current EAC access. Never synthesize routes or infer authorization
-// from this list: actual model availability remains the aggregate lane's job.
-let nvidiaPreview
-export function nvidiaModelPreview() {
-  if (nvidiaPreview) return nvidiaPreview
-  try {
-    const rows = JSON.parse(fs.readFileSync(new URL('./nvidia-capabilities.json', import.meta.url), 'utf8'))
-    const evidence = new Map(rows.map(row => [row.id, row]))
-    nvidiaPreview = deepFreeze((getProvider('nvidia_nim')?.models ?? []).flatMap(model => {
-      const item = evidence.get(model.id)
-      if (item?.verified !== true || item.kind !== model.kind) return []
-      return [{ id: model.id, kind: model.kind, vision: model.vision === true, audioInput: item.note === 'Supports audio input' }]
-    }))
-  } catch {
-    // A partial installation must neither advertise unchecked rows nor break
-    // unrelated providers. Re-read the evidence on the next process start.
-    nvidiaPreview = Object.freeze([])
-  }
-  return nvidiaPreview
-}
+// The offline evidence is retained for migration, never advertised as a usable catalog.
+export function eacModelPreview() { return [] }
 
 /**
  * Filter providers for a picker. Every option is optional and independent;

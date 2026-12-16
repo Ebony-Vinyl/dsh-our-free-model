@@ -73,7 +73,12 @@ async function aliasHost(kind, optionalWorkbench) {
 try {
   upstream.listen(0, '127.0.0.1')
   await once(upstream, 'listening')
-  service = await startStandalone({ dataDir: path.join(scratch, 'data'), port: 0, refresh: false,
+  const dataDir = path.join(scratch, 'data')
+  fs.mkdirSync(dataDir, { mode: 0o700 })
+  const retired = 'eac_models/eac/nemotron-3-ultra'
+  const mixed = { id: 'combo:mixed', name: 'Mixed', models: [retired, 'glm-5.3-flash-free'], strategy: 'smart', enabled: true }
+  fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ combos: [mixed] }), { mode: 0o600 })
+  service = await startStandalone({ dataDir, port: 0, refresh: false,
     subscriptionOptions: { home: path.join(scratch, 'empty-home') }, workbenchOptions: { env: { PATH: '' }, home: scratch },
     logger: { info() {}, warn() {} },
   })
@@ -140,9 +145,11 @@ try {
   await check('provider directory exposes only user-managed presets with no stored secret', async () => {
     const before = await api('/providers')
     assert.equal(before.body.registry.length, 76)
-    assert.equal(before.body.registry.some(row => row.id === 'nvidia_nim'), false)
-    for (const action of ['save', 'test', 'discover']) {
-      assert.equal((await api('/providers/' + action, { providerId: 'nvidia_nim' })).status, 400)
+    assert.equal(before.body.registry.some(row => row.id === 'eac_models'), false)
+    for (const action of ['save', 'test', 'discover', 'remove']) {
+      const paused = await api('/providers/' + action, { providerId: 'eac_models' })
+      assert.equal(paused.status, 503)
+      assert.deepEqual(paused.body, { code: 'eac_service_unavailable', error: 'EAC 模型服务升级中，暂时不可用' })
     }
     assert.deepEqual(before.body.configured, {})
     const saved = await api('/providers/save', { providerId: 'deepseek', apiKey: 'isolated-provider-secret', enabled: true, models: ['http-test'] })
@@ -194,6 +201,29 @@ try {
     assert.equal((await api('/workbench/clients/save', { id: 'codex', executable: process.execPath, cwd: scratch, mode: 'gateway' })).status, 200)
     assert.equal((await api('/workbench/clients/launch', { id: 'codex' })).status, 409)
     assert.equal((await api('/workbench/clients/save', { id: 'codex', args: ['arbitrary'] })).status, 400)
+    const archived = 'eac_models/eac/nemotron-3-ultra'
+    assert.equal((await api('/workbench/clients/save', { id: 'codex', model: archived })).status, 200)
+    const stored = (await api('/workbench')).body.clients.find(client => client.id === 'codex')
+    assert.equal(stored.model, archived)
+    assert.equal(stored.modelPaused, true)
+    assert.equal((await api('/workbench/clients/launch', { id: 'codex' })).status, 409)
+  })
+  await check('a saved mixed route stays editable but cannot launch or preview just its healthy sibling', async () => {
+    const routing = (await api('/routing')).body
+    assert.ok(routing.models.some(row => row.id === mixed.models[1]))
+    assert.ok(!routing.models.some(row => row.id === mixed.id || row.id === retired))
+    assert.deepEqual(routing.combos.find(row => row.id === mixed.id).models, mixed.models)
+    assert.deepEqual(new Set(routing.paused), new Set([mixed.id, retired]))
+    const preview = await api('/routing/preview', { models: mixed.models, strategy: 'smart' })
+    assert.equal(preview.status, 200)
+    assert.deepEqual(preview.body, { capacity: null, order: [] })
+    assert.equal((await api('/workbench/clients/save', { id: 'codex', model: mixed.id })).status, 200)
+    assert.equal((await api('/workbench')).body.clients.find(client => client.id === 'codex').modelPaused, true)
+    assert.equal((await api('/workbench/clients/launch', { id: 'codex' })).status, 409)
+    const edited = await api('/routing/save', { combo: { ...mixed, models: mixed.models.slice(1), stickyLimit: 1 } })
+    assert.equal(edited.status, 200)
+    assert.ok(edited.body.usable.some(row => row.id === mixed.id))
+    assert.deepEqual((await api('/routing')).body.paused, [])
   })
   await check('routing CRUD publishes groups, previews capacities and rejects recursive membership', async () => {
     const model = (await api('/summary')).body.catalog.find(row => row.channel !== 'combo').id

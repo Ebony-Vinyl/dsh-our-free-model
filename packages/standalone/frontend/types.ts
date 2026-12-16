@@ -230,7 +230,21 @@ export interface Summary {
   catalog: Model[]
   plugins?: PluginsSummary | null
 }
+export interface AccountHealth {
+  calls: number
+  failed: number
+  failures: Record<string, number>
+  successPercent: number
+  firstP50: number | null
+  firstP95: number | null
+  totalP50: number | null
+  totalP95: number | null
+  cooling: number
+  cooldownUntil: number | null
+}
+export interface QuotaEstimate { validUntil: number; depletedAt: number | null; resetAt: number }
 export interface Stats {
+  health?: Record<number, AccountHealth | null>
   requests: number
   requestFailures: number
   requestFailuresEstimated?: boolean
@@ -241,9 +255,10 @@ export interface Stats {
   days: { day: string; total: number }[]
   grand: { input: number; output: number; reasoning: number }
   models: UsageModel[]
-  samples: { model?: string; ok?: boolean; error?: string; at?: number; ms?: number }[]
+  samples: { model?: string; paused?: boolean; ok?: boolean; error?: string; at?: number; ms?: number }[]
 }
 export interface UsageModel {
+  paused?: boolean
   model: string
   name: string
   calls: number

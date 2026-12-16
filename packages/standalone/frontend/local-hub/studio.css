@@ -8,7 +8,7 @@
 .lh-heading p { color: var(--fg-1); line-height: 1.65; margin: 6px 0; }
 .lh-overline { color: var(--fg-1); font-size: 11px; letter-spacing: .15em; font-weight: 600; }
 .lh-card { background: var(--bg-1); padding: 22px; border: 1px solid var(--line-2); border-radius: var(--r-lg); box-shadow: var(--shadow-xs); min-width: 0; }
-.lh-nvidia-preview { margin-bottom: 22px; }
+.lh-eac-preview { margin-bottom: 22px; }
 .lh-card p { color: var(--fg-1); line-height: 1.65; }
 .lh-studio { font-size: 13px; line-height: 1.55; }
 .lh-studio h2 { font-size: 16px; line-height: 1.5; margin: 0 0 12px; }

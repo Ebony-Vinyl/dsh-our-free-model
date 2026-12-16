@@ -1,3 +1,4 @@
+import { createAccountHealth, healthId } from '../src/account-health.js'
 /** Offline regressions run inside channel-pack-test.mjs --source. */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -53,7 +54,10 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
     })
     for (const product of [undefined, QODER_CN]) {
       let sent
+      const samples = []
       const adapter = new QoderAdapter({ credentialRef: 'FIXTURE', product,
+        accountPool: { health: createAccountHealth({ emit: row => samples.push(row) }) },
+        currentAccountId: () => 'agent',
         resolveCredential: async () => credential, refresh: async () => { throw new Error('unexpected refresh') },
         fetchImpl: async (_url, init) => { sent = JSON.parse(init.body); return answer() },
       })
@@ -61,6 +65,7 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
         text('user', identity), text('assistant', oldIdentity)]
       const before = structuredClone(messages)
       await collect(adapter.stream({ ...options, messages, system: `prefix\n${identity}\nsuffix` }))
+      assert.deepEqual(samples.map(row => [row.account, row.kind]), [[healthId('channel', product?.id ?? 'qoder', 'agent'), 'ok']])
       assert.equal(sent.system[0].text, `prefix\n${neutral}\nsuffix`)
       assert.equal(sent.messages.find(row => row.role === 'system').content, `before ${neutral} after`)
       assert.equal(sent.messages.find(row => row.role === 'user').content, identity)

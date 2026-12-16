@@ -1,4 +1,4 @@
-import { displayModelName } from '../../nvidia'
+import { displayModelName } from '../../eac-models'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { ArrowLeftRight, Eye, ImagePlus, ListFilter, ScanLine, Upload, X } from 'lucide-react'
@@ -13,7 +13,7 @@ import '../capability.css'
 type VisionMode = 'describe' | 'extract' | 'compare'
 type PreviewImage = { file: File; url: string }
 const modes = [{ id: 'describe', Icon: Eye }, { id: 'extract', Icon: ListFilter }, { id: 'compare', Icon: ArrowLeftRight }] as const
-const model = 'nvidia_nim/nvidia/nemotron-3.5-super-vl-120b-a12b'
+const model = 'eac_models/eac/nemotron-3.5-super-vl-120b-a12b'
 function encodeImage(file: File, signal: AbortSignal) {
   return new Promise<VisionImage>((resolve, reject) => {
     const reader = new FileReader()

@@ -1,14 +1,12 @@
 # Structured table prediction
 
-本地工坊提供表格校验和实验性预测。校验不调用模型。点击「尝试预测」才会向 NVIDIA 发送表格数据，可能消耗账户额度。请勿提交敏感信息。上游真实账号尚未验收，结果保留 `verified: false`。
-
-桌面版和独立端通过现有的 NVIDIA NIM 配置调用托管端点。需要启用聚合渠道、配置官方默认地址和 API Key，并通过 GitHub 授权与 Star 核验。自定义网关密钥不会转发给官方端点。没有调用端口的宿主继续提供本地校验。
+本地工坊支持离线表格校验。托管目录与预测暂停，HTTP 接口返回 503，不上传表格或读取旧密钥。下方接口约束供本地校验和自定义测试端口使用。
 
 ## 请求格式
 
-- 单表使用 [Kumo Tabular](https://docs.nvidia.com/sdgm/client/kumo-tabular/get-started/quickstart) 的数组格式。`task.kind` 为 `regression` 或 `classification`，`task.target` 显式指定列名 `column_name` 和类型 `dtype`。训练样本应包含目标列，待预测行应去掉目标列。
-- 关联表使用 [Kumo Relational](https://docs.nvidia.com/sdgm/client/kumo-relational/get-started/rfm) 生成的单次完整请求，需要先通过 SDK 的 `PredictiveQuery.materialize` 准备关系、时间和上下文。界面不会自动推断关联关系。当前支持回归和二分类的数组表格，不支持自动拆批。
-- 原有字符串任务格式保留本地校验。因为没有明确指定目标列，默认托管适配器不会把它发送到 NVIDIA。
+- 单表使用 Kumo Tabular 的数组格式。`task.kind` 为 `regression` 或 `classification`，`task.target` 显式指定列名 `column_name` 和类型 `dtype`。训练样本应包含目标列，待预测行应去掉目标列。
+- 关联表使用 Kumo Relational 生成的单次完整请求，需要先通过 SDK 的 `PredictiveQuery.materialize` 准备关系、时间和上下文。界面不会自动推断关联关系。当前支持回归和二分类的数组表格，不支持自动拆批。
+- 原有字符串任务格式保留本地校验。因为没有明确指定目标列，默认托管适配器不会把它发送到 EAC。
 - 两种请求均接受 SDK 的可选 `metadata` 和 `inference`。按 `row_index` 对齐结果并只显示请求的字段。不含行号的旧适配器按原顺序处理。
 
 ## 导出接口
@@ -53,4 +51,4 @@ createStructuredModule(ctx, {
 node --test "packages/local-hub/structured/tests/*.test.mjs"
 ```
 
-测试覆盖旧格式兼容、目标列、授权、凭据隔离、模拟端点、结果顺序与错误处理。测试不会调用真实 NVIDIA 账号。
+测试覆盖旧格式兼容、目标列、授权、凭据隔离、模拟端点、结果顺序与错误处理。测试不会调用真实 EAC 账号。

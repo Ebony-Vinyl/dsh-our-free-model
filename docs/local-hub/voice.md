@@ -16,7 +16,7 @@ including `POST /voice/speech`. Existing malformed profile JSON remains a 500
 | Profiles, consent, WAV preparation | TESTED with local synthetic fixtures | experimental | ACL-private, encrypted=false; no biometric protection claim |
 | Emotion grammar and speech normalization/chunking | TESTED golden corpus | experimental | mappings are source-derived; subjective emotion unverified |
 | Fetch PCM framing and ordered scheduler | TESTED with fake provider | experimental | actual speaker/device latency not measured |
-| NVIDIA stock Magpie/Parakeet wrapper | TESTED through existing host port fake | experimental | BYO key, explicit trial acknowledgement, no clone, full WAV upstream |
+| EAC stock Magpie/Parakeet wrapper | former host port | unavailable | maintenance, no hosted requests |
 | sherpa-onnx CPU + Kokoro | VERIFIED-REAL direct pinned CLI TTS; host adapter TESTED with fixtures | experimental, buffered WAV | CPU cold start 11.96s EN / 14.07s ZH; signed catalog / executable trust still required |
 | Whisper tiny ASR | SOURCE guarded adapter | hidden | reviewed digest and exact CLI result schema required |
 | Silero VAD | SOURCE catalog | hidden | VAD inference port not integrated; WAV code accepts injected vad() |
@@ -42,11 +42,11 @@ actual run state. The current host entry is not edited by B4.
 | Qwen3-TTS | [Apache-2.0 at 022e286b98fbec7e1e916cb940cdf532cd9f488e](https://github.com/QwenLM/Qwen3-TTS/blob/022e286b98fbec7e1e916cb940cdf532cd9f488e/LICENSE) | selected Base/CustomVoice models Apache declaration | null until full offline pack reviewed |
 | Chatterbox | [MIT at ab55923c27757c90cfcc407baa57dc25a7d25217](https://github.com/resemble-ai/chatterbox/blob/ab55923c27757c90cfcc407baa57dc25a7d25217/LICENSE) | MIT declaration; codec audit pending; preserve Perth watermark | null for assembled pack |
 | SenseVoice | MIT code; research source pin 7d59e67a269ef4067a1a00374ab96c93f4882e3e | FunASR Model License v1.1, custom terms | null; hidden |
-| NVIDIA hosted speech | Existing MIT OFM adapter | hosted API Trial Terms/service agreement separate from weights | false for production under trial |
+| EAC hosted speech | Existing MIT OFM adapter | hosted API Trial Terms/service agreement separate from weights | false for production under trial |
 
 R5 snapshots are the primary-source research ledger, not proof of real inference.
 No third-party inference implementation is copied into the package. The documented
-Magpie voice IDs are factual catalog data from the NVIDIA 26.11 support matrix;
+Magpie voice IDs are factual catalog data from the upstream 26.11 support matrix;
 `magpie-voices.json` preserves its source and SOURCE/UNVERIFIED status. UI choices
 come only from the host port's accepted voices, never that larger doc inventory.
 Restricted/GPL/NC model/runtime code is not imported. Historical sherpa binaries
@@ -67,13 +67,13 @@ Profile records never contain credentials, engine URLs, ports or executable path
   the stock profile schema. Local templates require `catalog.resolveModel`
   `trusted:true`, the exact Kokoro archive hash/size, a `tts` model binding to
   `sherpa-onnx-cpu`, `params.weights` naming that archive and release `v1_0`.
-  Missing/untrusted catalog produces no local templates. NVIDIA templates use
+  Missing/untrusted catalog produces no local templates. Previously, EAC templates used
   only the existing configured host provider's accepted speech model and voices;
   their modelDigest/version are null and source is `host-provider`. No guessed
   model, GPU clone stock template or caller-supplied executable metadata is used.
 - `POST /voice/profiles/default {id,name,engineId,voiceId,consent,
   trialAcknowledged?}` -> `{profile}` constructs the binding and remaining valid
-  schema on the server. Consent must be explicit `stock-license`; NVIDIA requires
+  schema on the server. Consent must be explicit `stock-license`; old EAC profiles required
   `allowsCloud:true`, purpose `evaluation-only`, `allowRedistribution:false` and
   `trialAcknowledged:true`. All profiles retain `realRun:UNVERIFIED`. Template
   creation does not install a model. Stock TTS resolution revalidates its binding
@@ -92,7 +92,7 @@ Profile records never contain credentials, engine URLs, ports or executable path
   checkmark for a validated consent record alone.
 - `GET /voice/providers` -> `{providers:[{id,descriptor,status,capabilities,voices}]}`.
   Status has engine lifecycle only. Capabilities include evidence, supported
-  languages, `clone`, `streamAudio`, max text and NVIDIA notice. Descriptor is
+  languages, `clone`, `streamAudio`, max text and EAC notice. Descriptor is
   B0's contract; no private connection fields. Individual `/providers/:id/status`
   returns `{id,status,capabilities}`.
 - POST `/voice/providers/:id/{install,verify,start,stop}` returns `{job}`; install
@@ -109,7 +109,7 @@ Profile records never contain credentials, engine URLs, ports or executable path
   strict?,checkpoint?}` -> `{mapping:{voiceId,parameters,degraded,mappingEvidence}}`.
   This previews mapping metadata, not rendered audio. Strict rejects unsupported
   controls. Permissive fallback keeps the same speaker and lists degradation.
-- NVIDIA has no continuous intensity/speed controls here; Kokoro has no learned
+- EAC has no continuous intensity/speed controls here; Kokoro has no learned
   emotion/clone. Pinned sherpa CLI supports speed 1 only. Qwen Base has no instruct
   endpoint. Chatterbox emotion presets are heuristic and unverified.
 
@@ -189,24 +189,11 @@ sherpa process/server with an admitted streaming protocol is the next optimizati
 none is integrated in B4. Evidence: workspace `.ofm-task-data/local-hub/evidence/voice/`
 `cpu-smoke.json`, `cpu-en.wav`, `cpu-zh.wav`, stdout/stderr and executable pin.
 
-## NVIDIA owner setup
+## EAC speech prerequisites
 
-1. Obtain an authorized NVIDIA developer/evaluation or production speech account.
-   Review the displayed NVIDIA API Trial Terms before enabling this optional provider.
-   Trial service and generated content cannot be used as OFM production output.
-2. Use OFM's EXISTING NVIDIA NIM provider settings to enter your own key. B4 never
-   reads settings/credentials and creates no second credential store. No pool key or
-   default NVIDIA provider is selected by Local Hub.
-3. Enable the existing multimodal speech capability and choose its accepted Aria
-   EN-US / Siwei ZH-CN stock voice. The current host provider accepts only these
-   voices; documented emotion variants remain unverified/unsupported.
-4. Acknowledge the trial notice on each authorized speech request. Perform an explicit
-   short non-sensitive TTS/ASR test; save evidence before promoting any capability.
-   Parakeet current path is EN/16kHz mono PCM WAV; Chinese ASR is not inferred from TTS.
-5. A production service agreement/endpoint and per-function access are owner tasks.
-   Zero-shot needs an assigned documented deployment; ordinary Magpie is never clone.
-   Reference audio upload stays forbidden without recorded cloud consent and a new
-   explicit request authorization. No key is sent to the browser or query string.
+Hosted speech requires explicit consent, a configured provider and a fresh GitHub Star check. The local workflow can use a supported offline engine without any hosted account. The host owns the provider configuration. Local Hub never reads a key from the browser.
+
+Only Aria (en-US) and Siwei (zh-CN) are supported here. Parakeet transcription accepts English, 16 kHz mono PCM WAV. Confirm the service terms before sending any audio. A trial does not grant production or redistribution rights. No voice cloning or reference audio upload is enabled by this integration.
 
 ## Disk, quota and verification
 
@@ -225,7 +212,7 @@ Manual CPU smoke (not part of tests): `node packages/local-hub/voice/tests/cpu-s
 then `inspect`, then set `OFM_LH_SMOKE=1` and run `... cpu-smoke.mjs run` after
 orchestrator review. All assets under D: cache; evidence under local-hub/evidence/voice.
 The manual smoke cleans its D: archives/extracted assets/session after execution,
-leaving only evidence. No GPU, NVIDIA account or microphone run was performed.
+leaving only evidence. No GPU, EAC account or microphone run was performed.
 
 Frozen install layout is `engines/<catalog-entry-id>/versions/<release>/<member>`.
 Runtime uses `voice/sherpa-onnx-1.12.17-win-x64` / release`1.12.17`; Kokoro uses

@@ -17,6 +17,10 @@ replaceOnce("api('/pool', { timeout: 25_000 })", "api('/eac/pool', { timeout: 25
 replaceOnce("...body === undefined ? {} : { body: JSON.stringify(body) },", "body: JSON.stringify(body ?? {}),")
 replaceOnce("h(PageHero, { t, titleKey: 'dash.title', subKey: 'dash.sub' },",
   "h(PageHero, { title: t('dash.title'), sub: t('dash.sub') },")
+// Keep the standalone health readout beside its own account's balance and
+// controls. replaceOnce fails the build if the shared row changes shape.
+replaceOnce("}, t('chan.act.delete'))))",
+  "}, t('chan.act.delete'))), props.renderAccountHealth?.(row.health))")
 let record
 vm.runInNewContext(source, { window: { __ModuleLoader__: { load: value => { record = value } } } })
 const shared = record.factory(() => ({})).standalone

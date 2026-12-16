@@ -1,3 +1,4 @@
+import { noteAccount } from './account-health.js'
 /**
  * **Token 账本**（全 provider 的用量流水 + 渠道 × provider × 模型三维聚合）。
  *
@@ -187,6 +188,7 @@ export function reportLedgerAccount(provider: string, accountId: string): void {
   try {
     if (typeof provider !== 'string' || provider.length === 0) return
     if (typeof accountId !== 'string' || accountId.length === 0) return
+    noteAccount(provider, accountId)
     reportedAccounts.set(provider.slice(0, 64), accountId.slice(0, 64))
   } catch {
     // 回报失败绝不反噬推理。

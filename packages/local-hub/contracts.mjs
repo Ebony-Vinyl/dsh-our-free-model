@@ -7,6 +7,7 @@ export const TERMINAL_JOB_STATES = Object.freeze(['succeeded', 'failed', 'cancel
 export const CAPABILITY_STATES = Object.freeze(['hidden', 'experimental', 'available'])
 export const EVIDENCE_LEVELS = Object.freeze(['SOURCE', 'BUILT', 'TESTED', 'INTEGRATED', 'VERIFIED-REAL'])
 export const ERROR_CODES = Object.freeze([
+  'eac_service_unavailable',
   'LH_INVALID_INPUT', 'LH_UNAUTHORIZED', 'LH_FORBIDDEN', 'LH_NOT_FOUND', 'LH_METHOD_NOT_ALLOWED',
   'LH_BODY_TOO_LARGE', 'LH_UNSUPPORTED_MEDIA_TYPE', 'LH_DUPLICATE_ID', 'LH_INVALID_MODULE',
   'LH_INVALID_TRANSITION', 'LH_BUSY', 'LH_CLOSED', 'LH_CANCELLED', 'LH_INTERRUPTED',
@@ -52,7 +53,7 @@ export const ERROR_CODES = Object.freeze([
  * @property {object|null} network Explicitly injected policy transport; no unrestricted fallback.
  * @property {object|null} process Async reservePort({host?}) and spawn([absoluteExecutable,...args],{cwd,env,signal,onStdout,onStderr,onExit}).
  * @property {object|null} archive extract(archivePath,absentDestDir,{maxFiles,maxBytes,maxRatio,signal?}) with owned cancellable system-reader quarantine.
- * @property {object|null} providers Host-only adapters, including nvidiaAudio; credentials never exposed.
+ * @property {object|null} providers Host-only adapters, including eacAudio; credentials never exposed.
  * @property {object|null} voice Host-composed speak/stop port supplied after voice integration.
  * @property {object|null} vision Host-composed vision port supplied after agent/vision integration.
  * @property {object|null} agents Host-composed detect/resolveTarget/workbench/library; library methods must be scoped to the selected agent.

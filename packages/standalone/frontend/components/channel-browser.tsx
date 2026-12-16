@@ -5,11 +5,16 @@ import { shared } from 'ofm-shared-client'
 import { Badge, Button, Card, Input } from './ui'
 import { t as consoleT, bindT, providerText, getLocale } from '../i18n.mjs'
 import { ProviderIcon } from './provider-icon'
-import type { Summary } from '../types'
+import { renderHealth } from '../health'
+import type { AccountHealth, Summary } from '../types'
 
 interface Status { closed?: boolean; accounts?: { total: number; enabled: number }; models?: { total: number; disabled: number } }
 type Rpc = (method: string, payload?: object) => Promise<any>
 const t = bindT((key: string) => shared.DICT[getLocale()][key] ?? key)
+
+function renderAccountHealth(health?: AccountHealth | null) {
+  return <div className="channel-account-health">{renderHealth(health, t('health.more'))}</div>
+}
 
 export function ChannelBrowser({ rpc, summary }: { rpc: Rpc; summary: Summary & { reload?(): void } }) {
   const [statuses, setStatuses] = useState<Record<string, Status>>()
@@ -96,7 +101,8 @@ export function ChannelBrowser({ rpc, summary }: { rpc: Rpc; summary: Summary & 
         <div className="detail-label">{t('cb.switchChannel')}</div>{providers.map(provider => <button className={`detail-provider-link ${provider.id === selected ? 'active' : ''}`} key={provider.id}
           onClick={() => select(provider.id)}><span>{providerText(provider, 'name')}</span>{provider.id === selected && <Check size={14} />}</button>)}</Card>
         <div className="provider-detail-main"><div className="provider-detail-description"><h2>{t('cb.accountsAndModels')}</h2><p>{t('cb.accountsAndModelsSub')}</p></div>
-          <shared.ChannelCard key={selectedProvider.id} channel={selectedProvider} status={statuses?.[selectedProvider.id]} rpc={rpc} t={t} onChanged={onChanged} onError={onError} />
+          <shared.ChannelCard key={selectedProvider.id} channel={selectedProvider} status={statuses?.[selectedProvider.id]} rpc={rpc} t={t} onChanged={onChanged} onError={onError}
+            renderAccountHealth={renderAccountHealth} />
           <div className="detail-security-note"><ShieldCheck size={16} />{t('cb.securityNote')}</div>
         </div></div>
     </div> : <>
