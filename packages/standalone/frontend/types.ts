@@ -224,7 +224,9 @@ export interface Summary {
   catalogSyncedAt: number
   settings: ServiceSettings
   channels: { state: string; error?: string }
-  eacAuth?: { available?: boolean; local?: boolean; authorized?: boolean; starred?: boolean; login?: string; repo?: string; regionUnavailable?: boolean }
+  eacAuth?: { available?: boolean; local?: boolean; authorized?: boolean; starred?: boolean; login?: string; repo?: string; regionUnavailable?: boolean
+    mode?: string | null; unverified?: boolean; verificationFailure?: string | null; checkedAt?: number }
+  eacPreview?: { id: string; kind: string; audioInput: boolean; vision: boolean }[]
   catalog: Model[]
   plugins?: PluginsSummary | null
 }

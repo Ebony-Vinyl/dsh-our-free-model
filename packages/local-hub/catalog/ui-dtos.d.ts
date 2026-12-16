@@ -30,7 +30,7 @@ export interface ModelLocationDto { location: { id: 'model-root'; label: string;
 export interface JobAcceptedDto { jobId: string }
 export interface VolumeDto { id: string; filesystem: string | null; totalBytes: number | null; freeBytes: number | null; availableBytes: number | null; source: string }
 export interface GpuDto {
-  id: string; vendor: 'nvidia' | 'amd' | 'intel' | 'apple' | 'unknown'; name: string | null; dedicatedBytes: number | null; sharedBytes: number | null;
+  id: string; vendor: 'discrete-gpu' | 'amd' | 'intel' | 'apple' | 'unknown'; name: string | null; dedicatedBytes: number | null; sharedBytes: number | null;
   budgetBytes: number | null; freeBytes: number | null; driver: string | null; computeCapability: string | null; unified: boolean | null;
   backendCandidates: string[]; source: string; confidence: string; errors: string[];
 }

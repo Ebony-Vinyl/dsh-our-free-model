@@ -9,7 +9,7 @@ import { inspectImage } from './images.mjs'
 import { png } from './test-image.mjs'
 import { createVisionManagement } from './management.mjs'
 
-const MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+const MODEL = 'eac/nemotron-3.5-super-vl-120b-a12b'
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024
 const image = { imageBase64: png().toString('base64'), mime: 'image/png' }
 const imagePrefix = image.imageBase64.slice(0, 40)

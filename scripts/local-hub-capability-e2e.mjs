@@ -1,3 +1,4 @@
+import { fixturePorts } from './lib/loopback-ports.mjs'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import fs from 'node:fs/promises'
@@ -6,8 +7,7 @@ import { once } from 'node:events'
 import { createLocalHub } from '../packages/local-hub/index.mjs'
 import { startForwardServer, generateKey } from '../src/forward.js'
 import { createEmbeddingsForward } from '../packages/standalone/embeddings-forward.mjs'
-import { buildAggregateCatalog, setNvidiaAccessReader } from '../src/aggregate.js'
-import { createNvidiaHostPorts } from '../packages/local-hub/shared/nvidia-ports.mjs'
+import { buildAggregateCatalog, setEacAccessReader } from '../src/aggregate.js'
 import { createRetrievalModule } from '../packages/local-hub/retrieval/index.mjs'
 import { createGuardModule } from '../packages/local-hub/guard/index.mjs'
 import { createStructuredModule } from '../packages/local-hub/structured/index.mjs'
@@ -92,14 +92,14 @@ async function capabilityUpstream() {
 async function main() {
   const dataDir = await fs.mkdtemp(path.join(import.meta.dirname, '.ofm-cap-e2e-'))
   const upstream = await capabilityUpstream()
-  const aggregate = () => ({ enabled: true, providers: { nvidia_nim: {
+  const aggregate = () => ({ enabled: true, providers: { eac_models: {
     enabled: true, apiKey: 'capability-fixture-key', baseUrl: `${upstream.origin}/v1`,
   } } })
-  const nvidiaAccess = () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
-  const releaseNvidiaAccess = setNvidiaAccessReader(nvidiaAccess)
-  const ports = createNvidiaHostPorts({ aggregate })
+  const eacAccess = () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
+  const releaseEacAccess = setEacAccessReader(eacAccess)
+  const ports = fixturePorts({ aggregate })
   // Search and source content use fixtures; report generation uses the real
-  // NVIDIA host port against the loopback provider.
+  // EAC host port against the loopback provider.
   const sourceUrl = 'https://research.example/ofm'
   const factories = [ctx => createRetrievalModule(ctx, ports), ctx => createGuardModule(ctx, ports), createStructuredModule,
     ctx => createRouterModule(ctx, ports), ctx => createReviewModule(ctx, ports), ctx => createVisionManagement(ctx, ports),
@@ -110,7 +110,7 @@ async function main() {
   const key = generateKey()
   let forward, hub, server
   try {
-    hub = await createLocalHub({ dataDir, factories, ports: { providers: { nvidiaAggregate: aggregate, nvidiaAccess } } })
+    hub = await createLocalHub({ dataDir, factories, ports: { providers: { eacAggregate: aggregate, eacAccess } } })
     const mounted = await mountHub(hub)
     server = mounted.server
     const { port } = mounted
@@ -154,6 +154,8 @@ async function main() {
     const decided = await request(port, 'POST', `${PREFIX}/guard/decide`, { input: 'hello', options: ['allow', 'block'] })
     assert.equal(decided.status, 200, decided.text)
     assert.equal(decided.json.decision, 'allow')
+    assert.equal(decided.json.model, upstream.calls.at(-1).body.model)
+    assert.deepEqual(upstream.calls.filter(call => call.url.endsWith('/embeddings')).map(call => call.body.input_type), ['passage', 'query'])
 
     const described = await request(port, 'POST', `${PREFIX}/vision/describe`, { imageBase64: png().toString('base64'), mime: 'image/png' })
     assert.equal(described.status, 200, described.text)
@@ -207,18 +209,18 @@ async function main() {
     forward = await startForwardServer({
       config: () => ({ host: '127.0.0.1', port: 0, enabled: true, key }),
       complete: async () => { throw new Error('not used') },
-      modelRows: () => [{ id: 'nvidia_nim/nvidia/nemotron-3.5-embed-1b', object: 'model' }],
+      modelRows: () => [{ id: 'eac_models/eac/nemotron-3.5-embed-1b', object: 'model' }],
       embeddings: createEmbeddingsForward({ aggregate, catalog: () => buildAggregateCatalog(aggregate()) }),
       log: () => {},
     })
     const beforeForward = upstream.calls.length
-    const emb = await request(forward.port, 'POST', '/v1/embeddings', { model: 'nvidia_nim/nvidia/nemotron-3.5-embed-1b', input: 'hello' },
+    const emb = await request(forward.port, 'POST', '/v1/embeddings', { model: 'eac_models/eac/nemotron-3.5-embed-1b', input: 'hello' },
       { authorization: `Bearer ${key}` })
-    assert.equal(emb.status, 200, emb.text)
-    assert.equal(emb.json.data[0].embedding.length, 2048)
-    assert.equal(upstream.calls[beforeForward].body.model, 'nvidia/nemotron-3.5-embed-1b')
+    assert.equal(emb.status, 503, emb.text)
+    assert.equal(emb.json.error.code, 'eac_service_unavailable')
+    assert.equal(upstream.calls.length, beforeForward)
 
-    const denied = await request(forward.port, 'POST', '/v1/embeddings', { model: 'nvidia_nim/nvidia/nemotron-3.5-embed-1b', input: 'hello' })
+    const denied = await request(forward.port, 'POST', '/v1/embeddings', { model: 'eac_models/eac/nemotron-3.5-embed-1b', input: 'hello' })
     assert.equal(denied.status, 401, denied.text)
 
     console.log('capability e2e: router/review/guard/research/vision/retrieval and embeddings passed')
@@ -229,7 +231,7 @@ async function main() {
     server?.closeAllConnections()
     if (server) await new Promise(resolve => server.close(resolve))
     await hub?.close()
-    releaseNvidiaAccess()
+    releaseEacAccess()
     await fs.rm(dataDir, { recursive: true, force: true })
   }
 }

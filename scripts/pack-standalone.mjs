@@ -25,6 +25,7 @@ const sourceFiles = [
   'packages/standalone/service.mjs',
   'packages/standalone/management.mjs',
   'packages/standalone/desktop-update.mjs',
+  'packages/standalone/release-notes.mjs',
   'packages/standalone/login-terminal.mjs',
   'packages/standalone/open-external.mjs',
   'packages/standalone/eac.mjs',
@@ -40,7 +41,7 @@ const sourceFiles = [
   'packages/standalone/web/index.html',
   'packages/standalone/web/assets.json',
   ...['adapter', 'aggregate', 'anthropic', 'audio-http', 'catalog', 'channel', 'combos', 'disclaimer', 'eac', 'eac-login', 'eac-user', 'effort',
-    'egress', 'engine-payload', 'forward', 'gemini', 'http', 'kilo', 'local-models', 'local-optimize',
+    'egress', 'embeddings-forward', 'engine-payload', 'forward', 'gemini', 'http', 'kilo', 'local-models', 'local-optimize',
     'loopback-fetch', 'magpie-engine', 'magpie-models', 'magpie-policy', 'messages', 'model-test', 'multimodal', 'open-external', 'probe', 'recovery',
     'response-body', 'store', 'stream', 'subscriptions', 'subscription-completion', 'subscription-adapter', 'token-saver', 'trust', 'upstream', 'vault', 'vault-data', 'vault-anchor']
     .map(name => `src/${name}.js`),
@@ -86,9 +87,10 @@ const sourceFiles = [
   // The semver helpers extensions.js imports (updater.js is not shipped here)
   'src/semver.js',
   'src/providers/index.js',
+  'src/eac-compat.js',
   'src/providers/registry.json',
   // embeddings-forward reads this file at runtime, outside the module import graph.
-  'src/providers/nvidia-capabilities.json',
+  'src/providers/eac-capabilities.json',
   'src/route/classify.js',
   ...['index', 'inject', 'prompts'].map(name => `src/token-saver/${name}.js`),
   ...['index', 'constants', 'autodetect', 'applyFilter', 'hitLine', 'registry']

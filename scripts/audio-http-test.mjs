@@ -4,13 +4,13 @@ import { createServer, request } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 import { createAudioHttp, writeSpeech } from '../src/audio-http.js'
-import { createNvidiaMultimodal } from '../src/multimodal.js'
+import { createFixtureMedia } from './lib/offline-media.mjs'
 
-const TTS = 'nvidia/magpie-tts-multilingual'
-const ASR = 'nvidia/parakeet-ctc-1.1b-asr'
+const TTS = 'eac/magpie-tts-multilingual'
+const ASR = 'eac/parakeet-ctc-1.1b-asr'
 const WAV = Buffer.from('524946462c00000057415645666d7420100000000100010044ac0000885801000200100064617461080000000000ff7f00800000', 'hex')
 const CLIENT_KEY = 'ofm-mock-client'
-const NVIDIA_KEY = 'nvapi-offline-mock'
+const EAC_KEY = 'offline-fixture'
 const MAX_FILE = 25_000_000
 const MAX_FORM = 25_065_536
 const MAX_JSON = 8_388_608
@@ -54,7 +54,7 @@ async function listen(t, handle) {
 
 async function fixture(t, options = {}) {
   const calls = []
-  const settings = { enabled: true, providers: { nvidia_nim: { enabled: true, apiKey: NVIDIA_KEY } } }
+  const settings = { enabled: true, providers: { eac_models: { enabled: true, apiKey: EAC_KEY } } }
   const upstream = await listen(t, async (req, res) => {
     try {
       const bytes = []
@@ -84,7 +84,7 @@ async function fixture(t, options = {}) {
     }
   })
 
-  const service = createNvidiaMultimodal({
+  const service = createFixtureMedia({
     readAggregate: () => settings,
     access: async () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() }),
     targets: { [TTS]: { endpoint: upstream + '/tts' }, [ASR]: { endpoint: upstream + '/asr' } },
@@ -133,7 +133,7 @@ async function expectError(response, code, param) {
   const text = await response.text()
   assert.equal(response.status, errorStatuses.get(code), text)
   assert.equal(response.headers.get('content-type'), 'application/json')
-  assert.ok(!text.includes(CLIENT_KEY) && !text.includes(NVIDIA_KEY) && !text.includes('raw upstream secret'))
+  assert.ok(!text.includes(CLIENT_KEY) && !text.includes(EAC_KEY) && !text.includes('raw upstream secret'))
   const result = JSON.parse(text).error
   assert.equal(result.code, code, text)
   if (param !== undefined) assert.equal(result.param, param)
@@ -187,7 +187,7 @@ function chunked(origin, boundary, bytes, split = 65536) {
 
 const upload = file => [['model', ASR], ['file', file, 'audio/wav', 'never-forward-this-name.wav']]
 
-test('speech returns a valid binary HTTP response with its precise length; only the NVIDIA credential goes upstream', async t => {
+test('speech returns a valid binary HTTP response with its precise length; only the EAC credential goes upstream', async t => {
   const { origin, calls } = await fixture(t)
   const answer = await post(origin, SPEECH, JSON.stringify(speech), 'application/json; charset=UTF-8', {
     cookie: 'ofm_session=local-only',
@@ -201,7 +201,7 @@ test('speech returns a valid binary HTTP response with its precise length; only 
   assert.equal(answer.headers.get('transfer-encoding'), null)
   assert.deepEqual(Buffer.from(await answer.arrayBuffer()), WAV)
   assert.equal(calls.length, 1)
-  assert.equal(calls[0].authorization, 'Bearer ' + NVIDIA_KEY)
+  assert.equal(calls[0].authorization, 'Bearer ' + EAC_KEY)
   assert.equal(calls[0].cookie, undefined)
   assert.equal(calls[0].forwarded, undefined)
   assert.equal(calls[0].clientMarker, undefined)
@@ -233,7 +233,7 @@ test('browser FormData and quoted multipart boundaries work without exposing the
     assert.deepEqual(call.fields, ['file', 'language'])
     assert.equal(call.fileName, 'audio.wav')
     assert.equal(call.language, 'en-US')
-    assert.equal(call.authorization, 'Bearer ' + NVIDIA_KEY)
+    assert.equal(call.authorization, 'Bearer ' + EAC_KEY)
     assert.deepEqual(call.fileBytes, expected)
   }
 })
@@ -250,7 +250,7 @@ test('chunked multipart handles delimiters, part headers and UTF-8 split across 
   assert.deepEqual(calls[0].fileBytes, file)
 })
 
-test('malformed or disallowed audio input, ingress authentication and missing NVIDIA key make zero upstream calls', async t => {
+test('malformed or disallowed audio input, ingress authentication and missing EAC key make zero upstream calls', async t => {
   const { origin, calls, settings } = await fixture(t)
   const boundary = 'boundary'
   const headers = 'multipart/form-data; boundary=' + boundary
@@ -292,7 +292,7 @@ test('malformed or disallowed audio input, ingress authentication and missing NV
     await expectError(await post(origin, SPEECH, body, mime), code)
   }
   await expectError(await post(origin, SPEECH, JSON.stringify(speech), 'application/json', { authorization: 'Bearer wrong' }), 'invalid_api_key')
-  settings.providers.nvidia_nim.apiKey = ''
+  settings.providers.eac_models.apiKey = ''
   await expectError(await post(origin, TRANSCRIPTIONS, form(basic), headers), 'upstream_credentials_missing')
   assert.equal(calls.length, 0)
 })
@@ -436,7 +436,7 @@ test('two listeners share four slots through write completion and release on mid
   assert.equal(calls.length, 2)
 })
 
-test('downstream disconnect aborts an active NVIDIA operation before any WAV headers are sent', { timeout: 6000 }, async t => {
+test('downstream disconnect aborts an active EAC operation before any WAV headers are sent', { timeout: 6000 }, async t => {
   let enter
   let close
   const onStart = new Promise(resolve => { enter = resolve })
@@ -466,7 +466,7 @@ test('error JSON and allowed Retry-After are sent before binary headers', async 
   const { origin, calls } = await fixture(t, {
     onUpstream: (_req, res) => {
       res.writeHead(429, { 'content-type': 'text/plain', 'retry-after': '7' })
-      res.end('raw upstream secret ' + NVIDIA_KEY)
+      res.end('raw upstream secret ' + EAC_KEY)
     },
   })
   const response = await post(origin, SPEECH, JSON.stringify(speech), 'application/json')

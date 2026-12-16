@@ -84,11 +84,7 @@
             let data
             try { data = JSON.parse(event.data) } catch { return }
             osNotify(t('toast.updateTitle'), t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? ''))
-            showToast({
-              title: t('toast.updateTitle'),
-              body: t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? ''),
-              tone: 'warn', holdMs: 14000,
-            })
+            showUpdateToast(data, t)
             window.dispatchEvent(new CustomEvent('ofm:update', { detail: data }))
           })
           source.addEventListener('upgraded', event => {

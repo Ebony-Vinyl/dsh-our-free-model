@@ -96,7 +96,7 @@ OFM 可以在本机管理模型和账号、查看用量，并通过兼容 OpenAI
 | :--- | :--- |
 | 不填 Key 直接对话 | 免费车道直连 OpenCode 免密网关，Kilo 免费池走 Kilo 公共网关，两处都不需要账号 |
 | 用已有账号的额度 | 十个账号渠道开箱即用：LobsterAI、Qoder、Qoder 中国版、TRAE、Cline、Loomy、Raccoon、MiniMax Code、ZCode、Gemini；MiniMax 同账号的并发续期会复用新凭据，避免旧结果覆盖 |
-| 用自己买的 Key | 聚合渠道内置 77 家提供商，写入 Key 后以 `provider/model` 进入同一份清单，例如 `minimax-cn/MiniMax-M4` |
+| 用自己买的 Key | 聚合渠道内置 76 家提供商，写入 Key 后以 `provider/model` 进入同一份清单，例如 `minimax-cn/MiniMax-M4` |
 | 控制思考花多少 | 有档位菜单的模型按原值下发 `reasoning_effort`，其余模型走预算阶梯，下发真实 token 上限 |
 | 让本机其它工具复用 | 本地网关提供 Chat Completions、Responses 与 Anthropic Messages 三种线协议 |
 | 省工具输出的 token | 请求发出前就地重写 `tool_result`，40 KB 的 `git diff` 可去掉约九成字节 |
@@ -127,10 +127,10 @@ dsh plugin --profile web add /绝对路径/dsh-our-free-model
 
 保存后刷新 Discover，搜索 **Our Free Model**，确认包名为 `@ebony-vinyl/dsh-our-free-model`，再点击安装。DSH 默认选择与当前宿主兼容的最高正式版。
 
-也可以用以下命令直接安装 3.1.0。
+也可以用以下命令直接安装 3.1.1。
 
 ```sh
-dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.0
+dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.1
 ```
 
 ### 从 npm 装
@@ -154,7 +154,7 @@ npm 上那个裸名的 `dsh-our-free-model` 由第三方打包，与本仓库不
 宿主限制 `link:` 依赖或 junction 时，用可信源码打出的 tarball 装进 profile：把包放进 `<DSH_HOME>/profiles/<profile>/vendor/`，在 profile 的 `package.json` dependencies 里指向它，再把 `dsh-our-free-model` 追加到 `dsh.profile.bundles`。
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.0.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.1.tgz"
 ```
 
 文件名版本跟随仓库 `package.json`，不要换成同名 npm 注册表版本。完整步骤与注意事项见[安装说明](docs/install.md#手工安装本地-tarball)。
@@ -169,7 +169,7 @@ npm run start:standalone
 
 默认数据目录 `~/.our-free-model`，端口 18900，拥有自己的 API Key，不读取插件数据。启动后打开终端打印的一次性管理链接即可使用，详见[独立服务说明](packages/standalone/README.md)。
 
-配置好 NVIDIA NIM 后，可在独立端通过 `POST /v1/embeddings` 调用已核验的向量模型。跨设备使用时需开启局域网中继，并使用独立的 LAN Key。
+**EAC 模型服务升级中，暂时不可用。** 托管模型目录、向量检索和云端语音已暂停，登录或重新核验无法恢复。原有 EAC 协付渠道、本机模型和本地关键词检索仍可使用。详见[维护说明](docs/local-hub/eac-capabilities.md)。
 
 ### 安装遇到问题
 
@@ -183,7 +183,7 @@ npm run start:standalone
 | Kilo 免费池 | Kilo AI 公共网关 | 无 |
 | EAC | 项目维护者部署的网关 | GitHub 登录并给本仓库点 Star |
 | 十个账号渠道 | 各渠道自己的官方端点 | 对应平台的账号 |
-| 聚合渠道 | 77 家提供商的官方端点 | 你自己的 Key |
+| 聚合渠道 | 76 家提供商的官方端点 | 你自己的 Key |
 | 路由链 | 以上任意车道的组合 | 无额外要求 |
 
 免费额度由上游单方面提供，可能限流、收费或下线。Kilo 免费池在其模型卡中声明 prompt 可能被上游记录并用于改进服务，请勿发送敏感内容。完整目的地清单、触发条件与本机凭据发现路径见[网络与隐私边界](docs/privacy-and-network.md)。
@@ -197,7 +197,7 @@ npm run start:standalone
 | 免费模型 | 免费车道清单，鱼缸水位是可用模型占比 |
 | 路由 | 降级链编辑器 |
 | 省 Token | 压缩开关（含 Headroom）、两族提示词档位、五个本地应答（建议模式只检查最后一条用户消息）、节省统计 |
-| EAC 模型 | EAC 授权与模型，水位是资源池负载 |
+| EAC 模型 | GitHub 授权与 Star 核验通过后显示模型清单和资源池负载 |
 | EAC router | 十张渠道卡：登录、账号、模型开关、一键领取积分 |
 | 聚合渠道 | 提供商注册表、Key、测试、发现模型、Base URL 覆盖 |
 | 模型工作台（magpie） | 订阅账号与本地模型工作台，macOS / Linux 可启动通过签名校验的已安装版本 |

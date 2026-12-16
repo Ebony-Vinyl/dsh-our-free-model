@@ -72,13 +72,13 @@ export function createRetrievalModule(ctx, options = {}) {
       return operation
     }
   }
-  async function vectors(texts, dimension, signal) {
+  async function vectors(texts, dimension, signal, inputType = 'passage') {
     const result = []
     let expected = dimension
     for (let offset = 0; offset < texts.length; offset += 64) {
       signal.throwIfAborted()
       const batch = texts.slice(offset, offset + 64)
-      const values = embeddingVectors(await embed({ texts: batch, signal }), batch.length, expected)
+      const values = embeddingVectors(await embed({ texts: batch, inputType, signal }), batch.length, expected)
       signal.throwIfAborted()
       expected ??= values[0]?.length ?? null
       result.push(...values)
@@ -93,8 +93,8 @@ export function createRetrievalModule(ctx, options = {}) {
     let vectorHits = []
     if (embed && input.vectorWeight !== 0) {
       const missing = state.chunks.filter(chunk => !chunk.hasVector)
-      const values = await vectors([...missing.map(chunk => chunk.text), input.query], state.dimension, signal)
-      const queryVector = values.at(-1)
+      const values = await vectors(missing.map(chunk => chunk.text), state.dimension, signal)
+      const [queryVector] = await vectors([input.query], state.dimension ?? values[0]?.length, signal, 'query')
       if (missing.length) {
         const mapped = new Map(missing.map((chunk, position) => [chunk.chunkId, values[position]]))
         const chunks = state.chunks.map(chunk => mapped.has(chunk.chunkId) ? { ...chunk, vector: mapped.get(chunk.chunkId) } : chunk)

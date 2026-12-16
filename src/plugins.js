@@ -500,7 +500,7 @@ export const REGISTRY_FALLBACK = {
         "wire": "chat"
       },
       {
-        "id": "nvidia/nemotron-3.5-super-vl:free",
+        "id": "eac/nemotron-3.5-super-vl:free",
         "name": "Nemotron 3.5 Super VL",
         "contextWindow": 262144,
         "maxOutput": 32768,
@@ -545,7 +545,7 @@ export const REGISTRY_FALLBACK = {
         "wire": "chat"
       },
       {
-        "id": "nvidia/nemotron-3.5-lightning:free",
+        "id": "eac/nemotron-3.5-lightning:free",
         "name": "Nemotron 3.5 Lightning",
         "contextWindow": 262144,
         "maxOutput": 16384,
@@ -563,7 +563,7 @@ export const REGISTRY_FALLBACK = {
         "wire": "chat"
       },
       {
-        "id": "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "id": "eac/nemotron-3-ultra-550b-a55b:free",
         "name": "Nemotron 3 Ultra 550B",
         "contextWindow": 262144,
         "maxOutput": 32768,
@@ -572,7 +572,7 @@ export const REGISTRY_FALLBACK = {
         "wire": "chat"
       },
       {
-        "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        "id": "eac/nemotron-3-nano-omni-30b-a3b-reasoning:free",
         "name": "Nemotron 3 Nano Omni 30B",
         "contextWindow": 262144,
         "maxOutput": 32768,

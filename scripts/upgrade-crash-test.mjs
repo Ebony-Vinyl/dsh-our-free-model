@@ -26,9 +26,9 @@ const old = {
 }
 const next = Object.fromEntries(Array.from({ length: 32 }, (_, i) => {
   // Reproduce the 3.1.0 order. A second dependency leaves a mismatch at #29 too.
-  if (i === 5) return ['index.js', "import { setNvidiaAccessReader } from './src/aggregate.js'; export const version = setNvidiaAccessReader(); export function apply() { return version }"]
+  if (i === 5) return ['index.js', "import { setFixtureAccessReader } from './src/aggregate.js'; export const version = setFixtureAccessReader(); export function apply() { return version }"]
   if (i === 9) return ['package.json', JSON.stringify({ type: 'module', version: after })]
-  if (i === 28) return ['src/aggregate.js', "import { late } from './late.js'; export const setNvidiaAccessReader = () => late && '3.1.0'"]
+  if (i === 28) return ['src/aggregate.js', "import { late } from './late.js'; export const setFixtureAccessReader = () => late && '3.1.0'"]
   if (i === 30) return ['src/late.js', 'export const late = true']
   return ['src/file-' + i + '.js', 'export const value = ' + i]
 }))

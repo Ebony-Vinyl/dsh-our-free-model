@@ -173,11 +173,30 @@ fn ack_timed_out(elapsed: std::time::Duration, timeout: std::time::Duration) -> 
     elapsed >= timeout
 }
 
+// Windows PowerShell can exit successfully without running -Command when
+// DETACHED_PROCESS is combined with CREATE_NO_WINDOW. Use the same launch
+// path for real handoffs and the Windows integration test.
+#[cfg(windows)]
+fn helper_command(powershell: &Path, script: &str) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    let mut command = std::process::Command::new(powershell);
+    command
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            script,
+        ])
+        .creation_flags(0x08000000); // CREATE_NO_WINDOW
+    command
+}
+
 #[cfg(windows)]
 pub fn handoff(update: VerifiedUpdate) -> Result<(), String> {
     use std::{
-        os::windows::process::CommandExt,
-        process::{Command, Stdio},
+        process::Stdio,
         time::{Instant, SystemTime, UNIX_EPOCH},
     };
     let executable = std::env::current_exe().map_err(|_| "无法定位当前程序")?;
@@ -190,16 +209,7 @@ pub fn handoff(update: VerifiedUpdate) -> Result<(), String> {
     let powershell =
         PathBuf::from(std::env::var_os("SystemRoot").ok_or("无法定位系统 PowerShell")?)
             .join("System32/WindowsPowerShell/v1.0/powershell.exe");
-    let mut helper = Command::new(powershell)
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-WindowStyle",
-            "Hidden",
-            "-Command",
-            &script,
-        ])
-        .creation_flags(0x08000008)
+    let mut helper = helper_command(&powershell, &script)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -296,7 +306,6 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn handoff_uses_system_modules_even_with_incompatible_module_path() {
-        use std::os::windows::process::CommandExt;
         let dir = std::env::temp_dir().join(format!("ofm 更新 user's test {}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let modules = dir.join("Modules");
@@ -330,25 +339,17 @@ mod tests {
         let script = helper_script(&update, &app, i32::MAX as u32, &ack);
         let module_path = std::env::join_paths([modules, home.join("Modules")]).unwrap();
         let run = |exit_code: i32, expected: &str| {
-            let output = std::process::Command::new(home.join("powershell.exe"))
-                .env("PSModulePath", &module_path)
-                .args([
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-WindowStyle",
-                    "Hidden",
-                    "-Command",
-                ])
-                .arg(format!(
-                    r#"$launched = ''
+            let command = format!(
+                r#"$launched = ''
 function Start-Process {{
   $script:launched += [IO.Path]::GetFileName($args[1])
   [pscustomobject]@{{ExitCode={exit_code}}}
 }}
 {script}
 if ($launched -ne '{expected}') {{ throw "Unexpected launch: $launched" }}"#
-                ))
-                .creation_flags(0x08000000)
+            );
+            let output = helper_command(&home.join("powershell.exe"), &command)
+                .env("PSModulePath", &module_path)
                 .output()
                 .unwrap();
             let ready = fs::read(&ack).unwrap_or_default();

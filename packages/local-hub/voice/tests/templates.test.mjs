@@ -6,7 +6,7 @@ import os from 'node:os'
 import { createVoiceModule } from '../index.mjs'
 import { validateProfile } from '../profiles.mjs'
 import { VOICE_CATALOG_CANDIDATES } from '../../engines/voice/catalog.mjs'
-import { createNvidiaAudioPort } from '../../shared/providers.mjs'
+import { createEacAudioPort } from '../../shared/providers.mjs'
 import { publicJson } from '../../contracts.mjs'
 import { CPU_OFFLINE_LATENCY } from '../latency.mjs'
 import { encodeWav } from '../wav.mjs'
@@ -57,13 +57,13 @@ test('profile templates require trusted exact Kokoro catalog binding and constru
 
 test('host cloud templates use accepted model/voice with explicit trial consent and buffered WAV route', async () => {
   const audio = encodeWav(new Float64Array(240), 24000)
-  const service = { describe: () => ({ speechModels: [{ id: 'nvidia/magpie-tts-multilingual', status: 'configured', voices: [{ id: 'Magpie-Multilingual.EN-US.Aria', language: 'en-US' }], formats: ['wav'], speeds: [1] }], asrModels: [] }), speech: async () => ({ mediaType: 'audio/wav', bytes: audio }) }
-  const h = await harness({ providers: { nvidiaAudio: createNvidiaAudioPort(service) } })
+  const service = { describe: () => ({ speechModels: [{ id: 'eac/magpie-tts-multilingual', status: 'configured', voices: [{ id: 'Magpie-Multilingual.EN-US.Aria', language: 'en-US' }], formats: ['wav'], speeds: [1] }], asrModels: [] }), speech: async () => ({ mediaType: 'audio/wav', bytes: audio }) }
+  const h = await harness({ providers: { eacAudio: createEacAudioPort(service) } })
   try {
     const { templates } = await h.invoke('/voice/profile-templates', 'GET')
-    assert.equal(templates.length, 1); assert.equal(templates[0].binding.modelId, 'nvidia/magpie-tts-multilingual')
+    assert.equal(templates.length, 1); assert.equal(templates[0].binding.modelId, 'eac/magpie-tts-multilingual')
     assert.equal(templates[0].binding.modelDigest, null); assert.equal(templates[0].source, 'host-provider')
-    const body = { id: 'cloud-stock', name: 'Cloud voice', engineId: 'nvidia', voiceId: 'Magpie-Multilingual.EN-US.Aria', consent }
+    const body = { id: 'cloud-stock', name: 'Cloud voice', engineId: 'eac-hosted', voiceId: 'Magpie-Multilingual.EN-US.Aria', consent }
     await assert.rejects(h.invoke('/voice/profiles/default', 'POST', body), /LH_FORBIDDEN/)
     const { profile } = await h.invoke('/voice/profiles/default', 'POST', { ...body, trialAcknowledged: true })
     assert.deepEqual(validateProfile(profile), profile)

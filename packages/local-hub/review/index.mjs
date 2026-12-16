@@ -3,8 +3,8 @@ import { LocalHubError, assertId, assertKeys, fail, isRecord } from '../contract
 import { RUBRICS, getRubric } from './rubrics.mjs'
 import { buildJudgePrompt, normalizeJudgeResponse, normalizeVerdictThresholds } from './judge.mjs'
 
-export const DEFAULT_REVIEW_MODEL = 'nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b'
-export const ESCALATION_REVIEW_MODEL = 'nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b'
+export const DEFAULT_REVIEW_MODEL = 'eac_models/eac/nemotron-3.5-lightning-30b-a3b'
+export const ESCALATION_REVIEW_MODEL = 'eac_models/eac/nemotron-3-ultra-550b-a55b'
 export const MAX_IMPROVEMENT_ROUNDS = 3
 export const REVIEW_HISTORY_LIMIT = 200
 const MAX_TEXT_CHARS = 16000
