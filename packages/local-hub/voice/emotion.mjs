@@ -43,7 +43,7 @@ export function parseSpeechTags(input, { maxSpans = 8 } = {}) {
 }
 
 export const STYLE_MAPS = Object.freeze({
-  nvidia: { neutral: 'Neutral', calm: 'Calm', happy: 'Happy', sad: 'Sad', angry: 'Angry', fearful: 'Fearful', surprised: 'PleasantSurprised' },
+  'eac-hosted': { neutral: 'Neutral', calm: 'Calm', happy: 'Happy', sad: 'Sad', angry: 'Angry', fearful: 'Fearful', surprised: 'PleasantSurprised' },
   cosyvoice3: { neutral: '请用自然的语气表达。', calm: '请用平静自然的语气表达。', happy: '请用开心的语气表达。', sad: '请用悲伤的语气表达。', angry: '请用生气的语气表达。', excited: '请用兴奋的语气表达。', fearful: '请用害怕的语气表达。', surprised: '请用惊讶的语气表达。' },
   'qwen3-tts': { neutral: 'Speak naturally.', calm: 'Speak calmly.', happy: 'Speak happily.', sad: 'Speak sadly.', angry: 'Speak angrily.', excited: 'Speak excitedly.', fearful: 'Speak fearfully.', surprised: 'Speak with surprise.' },
   chatterbox: { neutral: [0.5, 0.5], calm: [0.3, 0.5], happy: [0.7, 0.3], sad: [0.4, 0.5], angry: [0.7, 0.3], excited: [0.8, 0.3], fearful: [0.6, 0.5], surprised: [0.7, 0.3] },
@@ -53,9 +53,9 @@ export const STYLE_MAPS = Object.freeze({
 export function mapStyle(engineId, requested, { voiceId, voices = [], strict = true, checkpoint = '' } = {}) {
   const style = validateStyle(requested), degraded = []
   let parameters = {}, effectiveVoice = voiceId
-  if (engineId === 'nvidia') {
+  if (engineId === 'eac-hosted') {
     const base = voiceId?.replace(/\.(Neutral|Calm|Happy|Sad|Angry|Fearful|PleasantSurprised)$/, '')
-    const desired = `${base}.${STYLE_MAPS.nvidia[style.emotion] ?? ''}`
+    const desired = `${base}.${STYLE_MAPS['eac-hosted'][style.emotion] ?? ''}`
     if (style.emotion !== 'neutral') {
       if (voices.includes(desired)) effectiveVoice = desired
       else degraded.push('emotion_unavailable')
@@ -87,7 +87,7 @@ export function mapStyle(engineId, requested, { voiceId, voices = [], strict = t
 }
 
 const PARAMS = {
-  nvidia: {},
+  'eac-hosted': {},
   'sherpa-onnx-cpu': { sid: ['integer', 0, 1023], speed: ['number', 0.5, 2] },
   cosyvoice3: { speed: ['number', 0.5, 2], seed: ['integer', 0, 2147483647] },
   'qwen3-tts': { x_vector_only_mode: ['boolean'], temperature: ['number', 0.1, 2], top_p: ['number', 0.01, 1], seed: ['integer', 0, 2147483647] },

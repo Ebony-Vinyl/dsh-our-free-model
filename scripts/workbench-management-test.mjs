@@ -137,9 +137,15 @@ try {
     assert.equal(second.body.acknowledged, true, 'the acknowledgement persists')
     assert.equal((await api('/disclaimer', undefined, false)).status, 401, 'the copy is not public')
   })
-  await check('provider directory exposes every preset with no stored secret', async () => {
+  await check('provider directory exposes only user-managed presets with no stored secret', async () => {
     const before = await api('/providers')
-    assert.equal(before.body.registry.length, 77)
+    assert.equal(before.body.registry.length, 76)
+    assert.equal(before.body.registry.some(row => row.id === 'eac_models'), false)
+    for (const action of ['save', 'test', 'discover', 'remove']) {
+      const paused = await api('/providers/' + action, { providerId: 'eac_models' })
+      assert.equal(paused.status, 503)
+      assert.deepEqual(paused.body, { code: 'eac_service_unavailable', error: 'EAC 模型服务升级中，暂时不可用' })
+    }
     assert.deepEqual(before.body.configured, {})
     const saved = await api('/providers/save', { providerId: 'deepseek', apiKey: 'isolated-provider-secret', enabled: true, models: ['http-test'] })
     assert.equal(saved.status, 200)
@@ -190,6 +196,12 @@ try {
     assert.equal((await api('/workbench/clients/save', { id: 'codex', executable: process.execPath, cwd: scratch, mode: 'gateway' })).status, 200)
     assert.equal((await api('/workbench/clients/launch', { id: 'codex' })).status, 409)
     assert.equal((await api('/workbench/clients/save', { id: 'codex', args: ['arbitrary'] })).status, 400)
+    const archived = 'eac_models/eac/nemotron-3-ultra'
+    assert.equal((await api('/workbench/clients/save', { id: 'codex', model: archived })).status, 200)
+    const stored = (await api('/workbench')).body.clients.find(client => client.id === 'codex')
+    assert.equal(stored.model, archived)
+    assert.equal(stored.modelPaused, true)
+    assert.equal((await api('/workbench/clients/launch', { id: 'codex' })).status, 409)
   })
   await check('routing CRUD publishes groups, previews capacities and rejects recursive membership', async () => {
     const model = (await api('/summary')).body.catalog.find(row => row.channel !== 'combo').id

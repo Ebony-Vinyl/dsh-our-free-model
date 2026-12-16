@@ -9,12 +9,12 @@ import { modelAvailability } from '../../src/model-test.js'
 import { STATE } from '../../src/probe.js'
 import { buildModelVisibility, isModelHidden } from '../../src/store.js'
 import { openAiMediaRows, publicModelRows as publicCoreModelRows } from '../../src/core/completion.js'
-import { createNvidiaMultimodal } from '../../src/multimodal.js'
+import { createEacMultimodal } from '../../src/multimodal.js'
 import { createAudioHttp } from '../../src/audio-http.js'
 import { normalizeLocalBaseUrl } from '../../src/local-models.js'
 import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from '../../src/forward.js'
 import { createEmbeddingsForward } from './embeddings-forward.mjs'
-import { setNvidiaAccessReader } from '../../src/aggregate.js'
+import { setEacAccessReader, visibleModelRows } from '../../src/aggregate.js'
 import { isLoopbackHost } from '../../src/trust.js'
 import { setFreeLaneProxies, setFreeLaneMaxTries } from '../../src/egress.js'
 import { createManagement } from './management.mjs'
@@ -33,7 +33,7 @@ import { builtinDescriptors } from '../../src/plugins.js'
 import { combineSubscriptionRuntimes, createMagpieModels } from '../../src/magpie-models.js'
 import { createLocalHub } from '../local-hub/index.mjs'
 import { createGateway as createLocalGateway } from '../local-hub/gateway.mjs'
-import { createNvidiaAudioPort } from '../local-hub/shared/providers.mjs'
+import { createEacAudioPort } from '../local-hub/shared/providers.mjs'
 import { createManagedAgentPorts } from '../local-hub/shared/agent-host.mjs'
 
 const PRODUCT = 'our-free-model-standalone'
@@ -141,7 +141,7 @@ export async function startStandalone({
   // host, and the update flow has to be exercisable where CI actually runs.
   desktopPlatform = process.platform, desktopArch = process.arch,
   nativeCandidate, optionalWorkbenchOptions, c10, localHubOptions,
-  nvidiaAccess: nvidiaAccessOverride, onStartupStage,
+  eacAccess: eacAccessOverride, onStartupStage,
 } = {}) {
   if (!isLoopbackHost(host)) throw new TypeError('the standalone service binds a loopback address only')
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) throw new TypeError('dataDir must be an absolute path')
@@ -213,7 +213,11 @@ export async function startStandalone({
   let nativeModels
   let magpieModels
   let eac
-  let releaseNvidiaAccess
+  // The management server and both inference listeners share a synchronous
+  // view. A directory read must not trigger a network request.
+  const readAccess = c10?.mode === 'demo' && typeof c10.catalogStatus === 'function' ? c10.catalogStatus : () => eac?.cached()
+  const visibleRows = () => visibleModelRows(runtime.publicModelRows(), readAccess(), runtime.state().catalog)
+  let releaseEacAccess
   let timer
   let refreshInFlight
   let closing
@@ -350,8 +354,8 @@ export async function startStandalone({
       ...process.env.OFM_TEST_UPSTREAM ? { openExternal: async () => false } : {},
       onSaved: () => { void runtime?.refreshSealedLane().catch(error => logger.warn?.(`EAC 清单刷新失败：${error.message}`)) },
     })
-    const nvidiaAccess = typeof nvidiaAccessOverride === 'function' ? nvidiaAccessOverride : () => eac.status()
-    releaseNvidiaAccess = setNvidiaAccessReader(nvidiaAccess)
+    const eacAccess = typeof eacAccessOverride === 'function' ? eacAccessOverride : () => eac.status()
+    releaseEacAccess = setEacAccessReader(eacAccess)
     subscriptions = createSubscriptions({ dataDir, ...subscriptionOptions })
     const subscriptionRuntime = createSubscriptionRuntime({ subscriptions, stats: stores.stats, logger })
     // The model workspace: the same embedded engine the plugin's settings page
@@ -412,7 +416,8 @@ export async function startStandalone({
       sealedCredential: eac.credential,
       subscriptionRuntime: combinedSubscriptionRuntime,
       extensionRuntime: extensions,
-      nvidiaAccess,
+      eacAccess,
+      readCatalogAccess: readAccess,
       accountChannelRuntime: {
         catalog: () => channels?.publicModelRows() ?? [],
         state: () => channels?.state(),
@@ -487,11 +492,7 @@ export async function startStandalone({
         if (options?.report) return { ...result, sources: { ...result.sources, ...channelResult?.sources } }
       },
     }
-    const nvidia = createNvidiaMultimodal({
-      readAggregate: () => settings.get().aggregate ?? {},
-      access: nvidiaAccess,
-      ...(c10?.mode === 'demo' ? { fetch: c10.nvidiaFetch, targets: c10.nvidiaTargets } : {}),
-    })
+    const eacModels = createEacMultimodal()
     const defaultLocalBaseUrls = c10?.mode === 'demo' ? Object.fromEntries(
       Object.entries(c10.defaultLocalBaseUrls ?? {}).map(([provider, value]) => {
         const url = normalizeLocalBaseUrl(value)
@@ -500,32 +501,33 @@ export async function startStandalone({
       }),
     ) : undefined
     media = {
-      mode: c10?.mode === 'demo' ? 'demo' : 'live', nvidia, defaultLocalBaseUrls,
-      audio: createAudioHttp({ service: nvidia }),
+      combos: () => settings.get().combos,
+      mode: c10?.mode === 'demo' ? 'demo' : 'live', eacModels, defaultLocalBaseUrls,
+      audio: createAudioHttp({ service: eacModels }),
       // The main listener and the IPv4 target for IPv6 management share this service's access reader.
       embeddings: createEmbeddingsForward({
         aggregate: () => settings.get().aggregate ?? {},
         catalog: () => runtime.publicModelRows(),
-        access: nvidiaAccess,
+        access: eacAccess,
         log: logger,
       }),
-      openAiModelRows: () => openAiMediaRows(runtime.publicModelRows(), runtime.state(), nvidia),
+      listedModelRows: visibleRows,
+      openAiModelRows: () => visibleModelRows(openAiMediaRows(runtime.publicModelRows(), runtime.state(), eacModels), readAccess(), runtime.state().catalog),
     }
     localHub = await createLocalHub({
       ...localHubOptions, dataDir, logger, onStartupStage,
       ports: {
         ...localHubOptions?.ports,
         gateway: localGateway,
-        providers: { ...localHubOptions?.ports?.providers, nvidiaAudio: createNvidiaAudioPort(nvidia),
-          nvidiaAggregate: () => settings.get().aggregate ?? {}, nvidiaAccess },
+        providers: { ...localHubOptions?.ports?.providers, eacAudio: createEacAudioPort() },
         agents: localHubOptions?.ports?.agents ?? createManagedAgentPorts({ dataDir, workbench: () => management?.workbench, library: () => management?.library, nativeSelection: localHubOptions?.nativeAgentSelection }),
         agentOrigin: () => listener ? `http://${host === '::1' ? '[::1]' : host}:${listener.port}` : null,
       },
     })
-    media.audio = createAudioHttp({ service: localHub.createAudioAdapter(nvidia) })
+    media.audio = createAudioHttp({ service: localHub.createAudioAdapter(eacModels) })
     onStartupStage?.('MANAGEMENT_INIT')
     management = createManagement({
-      stores, runtime, channels, eac, subscriptions, workbenchOptions, extensions, marketStatsClient, nativeCandidate: nativeCandidateReady,
+      stores, runtime, channels, eac, readAccess, subscriptions, workbenchOptions, extensions, marketStatsClient, nativeCandidate: nativeCandidateReady,
       magpieEngine, magpieModels, optionalWorkbench, media, localHub,
       desktopPlatform, desktopArch,
       onEngineStarted: () => { settings.update({ magpieEnabled: true }); settings.flush() },
@@ -652,7 +654,7 @@ export async function startStandalone({
             await Promise.all([localHub.close(), managementClosing, closeRelay(), listener.close(), channels.close(), engineClosing, optionalWorkbench?.close(), extensionsClosing])
             await marketStatsClient?.close?.()
           } finally {
-            try { releaseNvidiaAccess?.(); stores.dispose() } finally { await releaseLock() }
+            try { releaseEacAccess?.(); stores.dispose() } finally { await releaseLock() }
           }
         })()
         return closing
@@ -668,7 +670,7 @@ export async function startStandalone({
     await nativeCandidateReady?.then(candidate => candidate.close()).catch(() => {})
     await nativeCandidateOptions?.then(options => options.close?.()).catch(() => {})
     eac?.dispose()
-    releaseNvidiaAccess?.()
+    releaseEacAccess?.()
     magpieModels?.close()
     await magpieEngine?.close()
     await optionalWorkbench?.close()

@@ -212,13 +212,13 @@
     "status": 401
   },
   {
-    "id": "nvidia_nim",
-    "url": "https://integrate.api.nvidia.com/v1/models",
+    "id": "eac_models",
+    "url": "https://github.com/Ebony-Vinyl/dsh-our-free-model/blob/main/docs/local-hub/eac-capabilities.md",
     "checkedAt": "2026-11-17T15:17:49.477Z",
     "status": 200,
     "returnedCount": 32,
     "matched": [
-      "nvidia/nemotron-3-ultra-550b-a55b"
+      "eac/nemotron-3-ultra-550b-a55b"
     ],
     "unmatched": [
       "minimaxai/minimax-m2.7",
@@ -227,7 +227,7 @@
       "deepseek-ai/deepseek-v4-pro",
       "deepseek-ai/deepseek-v4-flash",
       "moonshotai/kimi-k2.6",
-      "nvidia/nemotron-3-super-120b-a12b"
+      "eac/nemotron-3-super-120b-a12b"
     ]
   },
   {
@@ -238,14 +238,14 @@
     "returnedCount": 469,
     "matched": [
       "kilo-auto/free",
-      "nvidia/nemotron-3.5-super-vl:free",
+      "eac/nemotron-3.5-super-vl:free",
       "reflection/beam-free",
       "stealth/glyph-cluster",
       "dots-studio/dots-3-note-preview:free",
-      "nvidia/nemotron-3.5-lightning:free",
+      "eac/nemotron-3.5-lightning:free",
       "cohere/north-mini-code:free",
-      "nvidia/nemotron-3-ultra-550b-a55b:free",
-      "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+      "eac/nemotron-3-ultra-550b-a55b:free",
+      "eac/nemotron-3-nano-omni-30b-a3b-reasoning:free",
       "openrouter/free"
     ],
     "unmatched": [

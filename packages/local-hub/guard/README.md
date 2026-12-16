@@ -6,7 +6,7 @@
 
 ## 宿主注入
 
-- `options.classify({ text, model, signal })`：返回安全模型 JSON 对象、完整 JSON 字符串或单条 chat completion 的 JSON content。`options.safetyModel` 默认 `nvidia/nemotron-3.5-content-safety`。
+- `options.classify({ text, model, signal })`：返回安全模型 JSON 对象、完整 JSON 字符串或单条 chat completion 的 JSON content。`options.safetyModel` 默认 `eac/nemotron-3.5-content-safety`。
 - `options.decide({ input, options, signal })`：通过宿主 chat 模型返回严格 JSON `{ "choice": "候选项", "confidence": 0.9, "reason": "原因" }`。宿主负责设置模型提示词与 JSON 输出要求；模块只接受完整 JSON，不从自然语言或 Markdown 猜测选择。`options.decisionModel` 是返回 DTO 的模型标识，默认 `chat`，集成人应传实际模型 ID。
 - `options.timeoutMs`：两个端口共用的超时，默认 30000 毫秒，范围 1–300000。超时返回 `LH_OPERATION_FAILED` / HTTP 504；上游错误为固定错误码，不暴露原始消息。请求取消、宿主关闭与模块关闭都会中止端口信号，忽略取消的端口也不能拖住路由。
 - 未注入对应函数时，该能力调用返回 `LH_NOT_READY` / HTTP 503，`error.details` 包含 `reason: 'MODEL_NOT_INJECTED'` 与缺少的 model。模块不自行选择任何网络传输或绕过现有账号/模型桥。
@@ -34,6 +34,6 @@ decision 阈值默认 0.7，模型 confidence 等于阈值时可选择。低于�
 
 ## 未实现与验证边界
 
-尚未接入真实 NVIDIA 安全模型或真实 chat 模型、未自动挂载到推理网关、没有流式 token 拦截/撤回、没有文本脱敏执行器或人工 review 队列。策略只存于模块内存，重建模块后恢复默认；没有审计持久化。事件也服从已有内存事件总线的边界。没有凭据/模型安装逻辑或校准后的置信度。
+尚未接入真实 EAC 安全模型或真实 chat 模型、未自动挂载到推理网关、没有流式 token 拦截/撤回、没有文本脱敏执行器或人工 review 队列。策略只存于模块内存，重建模块后恢复默认；没有审计持久化。事件也服从已有内存事件总线的边界。没有凭据/模型安装逻辑或校准后的置信度。
 
 验证命令：`node --test "packages/local-hub/guard/tests/*.test.mjs"`。Node 24.11.1 不将显式传入的 `tests/` 目录展开为测试文件，因此使用文件 glob。测试使用 Node 原生 HTTP 服务器和真实 Local Hub registry/API/event 实现，仅访问回环地址，无 mock 或外部服务。

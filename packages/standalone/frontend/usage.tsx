@@ -1,3 +1,4 @@
+import { displayModelName } from './eac-models'
 import { startTransition, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, ArrowDownToLine, ArrowUpFromLine, ChevronLeft, ChevronRight, CircleAlert, Layers3, RefreshCw, Search, RotateCcw, X } from 'lucide-react'
 import { Badge, Button, Card, Input } from './components/ui'
@@ -187,8 +188,9 @@ export function Usage({ stats, host, active }: { stats: Stats; host: Host; activ
         <table className="usage-model-table"><thead><tr>
           <th scope="col">{t('use.colModel')}</th><th scope="col">{t('use.colTurns')}</th><th scope="col">{t('use.colRequests')}</th><th scope="col">{t('use.colInput')}</th>
           <th scope="col">{t('use.colOutput')}</th><th scope="col">{t('use.colFailedTurns')}</th><th scope="col">{t('use.colRecovered')}</th><th scope="col">{t('use.colTtft')}</th><th scope="col">{t('use.colSpeed')}</th>
-        </tr></thead><tbody>{models.rows.map(model => <tr key={model.model} data-usage-model={model.model}>
-          <td><strong>{model.name}</strong><code>{model.model}</code></td><td>{number(model.turns)}</td>
+        </tr></thead><tbody>{models.rows.map((model, index) => <tr key={model.model + ':' + index} data-usage-model={model.model}>
+          <td><strong title={model.paused ? t('lh.eacModels.maintenance') : undefined}>{model.paused ? t('lh.eacModels.preview') : displayModelName(model.name)}</strong>
+            <code>{displayModelName(model.model, model.paused)}</code></td><td>{number(model.turns)}</td>
           <td>{number(model.calls)}<small>{t.format('use.failedSmall', { n: number(model.failed) })}</small></td>
           <td>{number(model.input)}</td><td>{number(model.output)}</td><td>{number(model.failedTurns)}</td>
           <td>{number(model.recoveredTurns)}</td><td>{measured(model.avgTtftMs)}<small>ms</small></td><td>{measured(model.tps)}<small>Token/s</small></td>

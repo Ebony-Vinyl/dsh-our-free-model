@@ -1,3 +1,4 @@
+import { migrateEacSettings, pausedSelection } from '../eac-compat.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { FreeModelAdapter, ROUTE_MAIN, ROUTE_REGION, accountChannelCatalog } from '../adapter.js'
@@ -71,6 +72,7 @@ export function createRuntimeStores({ dataDir, logger = console }) {
   const settingsPath = path.join(dataDir, 'settings.json')
   if (fs.existsSync(settingsPath)) settingsInitial.combos = []
   const settings = new JsonStore(settingsPath, settingsInitial, {
+    migrate: migrateEacSettings,
     log: message => logger.warn?.(message),
   })
   const stats = open('stats.json', STATS_INITIAL, migrateStats)
@@ -98,7 +100,8 @@ export function createModelRuntime({
   sealedCredential = () => null,
   onSealedUnavailable = () => {},
   onTopology = () => {},
-  nvidiaAccess = null,
+  eacAccess = null,
+  readCatalogAccess,
   subscriptionRuntime,
   accountChannelRuntime,
   extensionRuntime = null,
@@ -160,7 +163,9 @@ export function createModelRuntime({
       merged.push(entry)
     }
     const combos = normalizeCombos(settings.get().combos)
-    comboCatalog = buildComboCatalog(combos, merged)
+    // Keep definitions for later use, but don't advertise a mixed fallback
+    // as available after buildComboCatalog prunes its paused members.
+    comboCatalog = buildComboCatalog(combos.filter(combo => !pausedSelection(combo.id, combos)), merged)
     pruneRotation(combos)
     for (const entry of comboCatalog) {
       candidates.push(entry)
@@ -296,7 +301,8 @@ export function createModelRuntime({
     accountChannelRuntime,
     sealedCredential,
     extensionRuntime,
-    nvidiaAccess,
+    eacAccess,
+    readCatalogAccess,
     recordUsage: record => {
       if (disposed) return
       recordUsage(stats, record)

@@ -1518,59 +1518,59 @@
     ],
     "compatibility": "Existing OFM endpoint and auth configuration retained; includes historical identifiers, not a current availability guarantee."
   },
-  "nvidia_nim": {
-    "providerSource": "providers/nvidia/provider.toml",
+  "eac_models": {
+    "providerSource": null,
     "models": [
       {
         "id": "minimaxai/minimax-m2.7",
-        "path": "providers/nvidia/models/minimaxai/minimax-m2.7.toml",
+        "path": null,
         "sha256": "662855869db7baaf7a7055cafccd7dddc641db083e5085d78d2a1d5572340659",
         "status": "deprecated",
         "ref": "84c099a7160e08e2af524214b33848a8d753cc7a"
       },
       {
         "id": "minimaxai/minimax-m3",
-        "path": "providers/nvidia/models/minimaxai/minimax-m3.toml",
+        "path": null,
         "sha256": "3525895d9ee2d4d15487339cac6261f958b4113119daa7b79857ab07469afe3f",
         "status": "deprecated",
         "ref": "84c099a7160e08e2af524214b33848a8d753cc7a"
       },
       {
         "id": "z-ai/glm-5.2",
-        "path": "providers/nvidia/models/z-ai/glm-5.2.toml",
+        "path": null,
         "sha256": "718673048ad168df8cf6d15a7e9d56ce025962c6340d033dccc5025b83ff3e49",
         "status": "deprecated",
         "ref": "84c099a7160e08e2af524214b33848a8d753cc7a"
       },
       {
         "id": "deepseek-ai/deepseek-v4-pro",
-        "path": "providers/nvidia/models/deepseek-ai/deepseek-v4-pro.toml",
+        "path": null,
         "sha256": "7546d17b5a5202f790ab612b165429176e75d72bc9ea34136e2cce637d0db9b9",
         "status": "deprecated",
         "ref": "84c099a7160e08e2af524214b33848a8d753cc7a"
       },
       {
         "id": "deepseek-ai/deepseek-v4-flash",
-        "path": "providers/nvidia/models/deepseek-ai/deepseek-v4-flash.toml",
+        "path": null,
         "sha256": "187f4dd7e17f64d7e4efdb5d2282d37cc4dae763fd25ea2d7d4069bb4faf0fc2",
         "status": "deprecated",
         "ref": "84c099a7160e08e2af524214b33848a8d753cc7a"
       },
       {
         "id": "moonshotai/kimi-k2.6",
-        "path": "providers/nvidia/models/moonshotai/kimi-k2.6.toml",
+        "path": null,
         "sha256": "eb4189c523e2533d6382dc768fe94e7e343e6ebfec81e5830c269e1ffe04389f",
         "status": "deprecated"
       },
       {
-        "id": "nvidia/nemotron-3-ultra-550b-a55b",
-        "path": "providers/nvidia/models/nvidia/nemotron-3-ultra-550b-a55b.toml",
+        "id": "eac/nemotron-3-ultra-550b-a55b",
+        "path": null,
         "sha256": "79550613e7a144e0aea3f7a76e08e2c390c424229491c6e1706d1989929a10c0",
         "status": "unspecified"
       },
       {
-        "id": "nvidia/nemotron-3-super-120b-a12b",
-        "path": "providers/nvidia/models/nvidia/nemotron-3-super-120b-a12b.toml",
+        "id": "eac/nemotron-3-super-120b-a12b",
+        "path": null,
         "sha256": "a542f733e79e7a656df884dac461587e4af70c1398cfc6ffd8477d9a3ec2609e",
         "status": "unspecified",
         "ref": "9b2add1d24bce13ccc42becc9223e75c981dd6e7"
@@ -1588,12 +1588,12 @@
         "status": "unspecified"
       },
       {
-        "id": "nvidia/nemotron-3.5-super-vl:free",
-        "path": "providers/kilo/models/nvidia/nemotron-3.5-super-vl:free.toml",
+        "id": "eac/nemotron-3.5-super-vl:free",
+        "path": null,
         "sha256": "190e06cfd7b95456ede789b4188d7e26964e10553c0aecbe773c675ad16a5699",
         "status": "unspecified",
         "baseModel": {
-          "path": "models/nvidia/nemotron-3.5-super-vl-120b-a12b.toml",
+          "path": "models/eac/nemotron-3.5-super-vl-120b-a12b.toml",
           "sha256": "3c1b2f98280ad147d376f36e1838df66cc94c731b5e0e85d3d6b6b69fdaf3c6d"
         }
       },
@@ -1623,12 +1623,12 @@
         "status": "unspecified"
       },
       {
-        "id": "nvidia/nemotron-3.5-lightning:free",
-        "path": "providers/kilo/models/nvidia/nemotron-3.5-lightning:free.toml",
+        "id": "eac/nemotron-3.5-lightning:free",
+        "path": null,
         "sha256": "2d2fcf48a5fac5ad5a05c1bf38e09d6faf74de1a427a8e6bcfa2eda456450eb3",
         "status": "unspecified",
         "baseModel": {
-          "path": "models/nvidia/nemotron-3.5-lightning.toml",
+          "path": "models/eac/nemotron-3.5-lightning.toml",
           "sha256": "5468913dba4a4f047e9eabcd51e2155dbc72809507da9b8fa438175d43b34590"
         }
       },
@@ -1643,22 +1643,22 @@
         }
       },
       {
-        "id": "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "path": "providers/kilo/models/nvidia/nemotron-3-ultra-550b-a55b:free.toml",
+        "id": "eac/nemotron-3-ultra-550b-a55b:free",
+        "path": null,
         "sha256": "14e11629acae602c4bf17bcd89445b01429561d09bee12fcc151e948ba797508",
         "status": "unspecified",
         "baseModel": {
-          "path": "models/nvidia/nemotron-3-ultra-550b-a55b.toml",
+          "path": "models/eac/nemotron-3-ultra-550b-a55b.toml",
           "sha256": "5ae0221d989f9db32a8d5acd08d2df58b57c667dbc132025854ad77950a20ac8"
         }
       },
       {
-        "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-        "path": "providers/kilo/models/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free.toml",
+        "id": "eac/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        "path": null,
         "sha256": "5f1180a8be0e94da79fe8e8c07d526ee9a75c4af7c31616e142a21c0fd79354f",
         "status": "unspecified",
         "baseModel": {
-          "path": "models/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning.toml",
+          "path": "models/eac/nemotron-3-nano-omni-30b-a3b-reasoning.toml",
           "sha256": "c6b2e9afc04f7402a47746ab67e6a7940ef18e89e7ab0a137b2d314d1b966af8"
         }
       },

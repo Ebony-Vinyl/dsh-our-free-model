@@ -24,5 +24,9 @@ export function forecastText(forecast, now = Date.now()) {
   if (!(forecast?.validUntil > now)) return t('health.unknownEta')
   if (forecast.depletedAt === null) return t('health.later')
   if (!(forecast.depletedAt >= now)) return t('health.unknownEta')
-  return t.format('health.eta', { n: Math.ceil((forecast.depletedAt - now) / 60000).toLocaleString(numLocale()) })
+  const minutes = (forecast.depletedAt - now) / 60000
+  const [unit, value] = minutes >= 1440 ? ['day', minutes / 1440]
+    : minutes >= 60 ? ['hour', minutes / 60] : ['minute', Math.ceil(minutes)]
+  const time = new Intl.NumberFormat(numLocale(), { style: 'unit', unit, unitDisplay: 'long', maximumFractionDigits: 1 }).format(value)
+  return t.format('health.eta', { time })
 }

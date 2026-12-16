@@ -171,6 +171,14 @@ check('every base URL is absolute, slash-free at the end, and double-slash-free'
 // ── credentials ───────────────────────────────────────────────────────────────
 check('local and keyless providers carry a base URL; keyless rows have no credential env', () => {
   for (const provider of PROVIDERS) {
+    if (provider.id === 'eac_models') {
+      assert.equal(provider.auth.kind, 'none')
+      assert.equal(provider.auth.url, null)
+      assert.equal(provider.auth.env, null)
+      assert.equal(provider.baseUrl, null)
+      assert.equal(modelsEndpoint(provider), null)
+      continue
+    }
     if (provider.id !== 'ofm_local' && (provider.local || provider.auth.kind === 'none')) assert.ok(nonEmpty(provider.baseUrl), `${provider.id}: baseUrl is required`)
     if (provider.auth.kind === 'none') assert.equal(provider.auth.env, null, `${provider.id}: env must be null`)
   }
@@ -227,7 +235,7 @@ check('provider/model round-trips for every provider and every model', () => {
 
 check('the parser refuses unknown prefixes and malformed composites', () => {
   assert.equal(parseProviderModelId('unknown/x'), null)
-  assert.equal(parseProviderModelId('nvidia-nim/x'), null)
+  assert.equal(parseProviderModelId('eac-models/x'), null)
   assert.equal(parseProviderModelId('mimo-v2.6-flash-free'), null)
   assert.equal(parseProviderModelId('deepseek-ai/deepseek-v4.1-flash'), null)
   assert.equal(parseProviderModelId('openai/'), null)
@@ -240,8 +248,8 @@ check('the parser refuses unknown prefixes and malformed composites', () => {
 
 check('a model id that itself contains slashes survives the round-trip', () => {
   assert.deepEqual(parseProviderModelId('openai_api/gpt-5.6-sol'), { providerId: 'openai_api', modelId: 'gpt-5.6-sol' })
-  assert.deepEqual(parseProviderModelId('nvidia_nim/nvidia/nemotron-3-super-120b-a12b'),
-    { providerId: 'nvidia_nim', modelId: 'nvidia/nemotron-3-super-120b-a12b' })
+  assert.deepEqual(parseProviderModelId('eac_models/eac/nemotron-3-super-120b-a12b'),
+    { providerId: 'eac_models', modelId: 'eac/nemotron-3-super-120b-a12b' })
   assert.deepEqual(parseProviderModelId('cloudflare/@cf/moonshotai/kimi-k2.6'),
     { providerId: 'cloudflare', modelId: '@cf/moonshotai/kimi-k2.6' })
 })
@@ -268,7 +276,7 @@ check('chatEndpoint covers the three formats on real records', () => {
   assert.equal(chatEndpoint('openai_api'), 'https://api.openai.com/v1/responses')
   assert.equal(chatEndpoint('anthropic'), 'https://api.anthropic.com/v1/messages')
   assert.equal(chatEndpoint('minimax-cn'), 'https://api.minimaxi.com/anthropic/v1/messages')
-  assert.equal(chatEndpoint('nvidia_nim'), 'https://integrate.api.nvidia.com/v1/chat/completions')
+  assert.equal(chatEndpoint('eac_models'), null)
   assert.equal(chatEndpoint('openai'), 'https://chatgpt.com/backend-api/codex/responses')
   assert.equal(chatEndpoint('lmstudio'), 'http://localhost:1234/v1/chat/completions')
   assert.equal(chatEndpoint('ollama'), 'http://localhost:11434/v1/chat/completions')
@@ -295,9 +303,9 @@ check('the unapproved 0d relay is not directly configurable in OurFreeModel', ()
 })
 
 check('modelsEndpoint returns a declared listing URL or null', () => {
-  // NVIDIA's public listing includes unverified models. Keep discovery off
+  // EAC's public listing includes unverified models. Keep discovery off
   // for this provider and use the verified static catalog from #1238.
-  assert.equal(modelsEndpoint('nvidia_nim'), null)
+  assert.equal(modelsEndpoint('eac_models'), null)
   assert.equal(modelsEndpoint('groq'), 'https://api.groq.com/openai/v1/models')
   assert.equal(modelsEndpoint('anthropic'), null)
   assert.equal(modelsEndpoint('no-such-provider'), null)
@@ -329,7 +337,7 @@ check('defaultHeaders attaches a bearer token for apiKey providers only', () => 
 })
 
 check('defaultHeaders without a key never invents one, and merges declared headers', () => {
-  assert.equal(defaultHeaders('nvidia_nim').authorization, undefined)
+  assert.equal(defaultHeaders('eac_models').authorization, undefined)
   assert.equal(defaultHeaders('minimax-cn', 'k')['anthropic-beta'], 'claude-code-20250219,interleaved-thinking-2025-05-14')
   assert.equal(defaultHeaders('kimchi', 'k')['user-agent'], 'kimchi/0.1.50')
   assert.deepEqual(defaultHeaders('no-such-provider', 'k'), {})
@@ -337,7 +345,7 @@ check('defaultHeaders without a key never invents one, and merges declared heade
 
 // ── lookups and filters ───────────────────────────────────────────────────────
 check('getProvider finds records and refuses unknown ids', () => {
-  assert.equal(getProvider('nvidia_nim').name, 'NVIDIA NIM')
+  assert.equal(getProvider('eac_models').name, 'EAC Models')
   assert.equal(getProvider('no-such-provider'), null)
   assert.equal(getProvider(undefined), null)
 })
@@ -356,7 +364,7 @@ check('listProviders filters by category, format and auth kind', () => {
   const messages = listProviders({ format: 'anthropic-messages' })
   assert.deepEqual(messages.map(provider => provider.id).sort(), ['anthropic', 'glm', 'minimax-cn'])
   const keyless = listProviders({ authKind: 'none' })
-  assert.deepEqual(keyless.map(provider => provider.id).sort(), ['llamacpp', 'lmstudio', 'ollama'])
+  assert.deepEqual(keyless.map(provider => provider.id).sort(), ['eac_models', 'llamacpp', 'lmstudio', 'ollama'])
   const oauth = listProviders({ authKind: 'oauth' })
   assert.deepEqual(oauth.map(provider => provider.id).sort(), ['github_copilot', 'openai'])
   const adc = listProviders({ authKind: 'adc' })
@@ -364,9 +372,9 @@ check('listProviders filters by category, format and auth kind', () => {
 })
 
 check('listProviders searches id, name, model id and notes, case-insensitively', () => {
-  assert.deepEqual(listProviders({ search: 'NVIDIA NIM' }).map(provider => provider.id), ['nvidia_nim'])
-  assert.deepEqual(listProviders({ search: 'nemotron-3.5-super' }).map(provider => provider.id).sort(), ['kilo', 'nvidia_nim'])
-  assert.deepEqual(listProviders({ search: 'nemotron-3' }).map(provider => provider.id).sort(), ['bazaarlink', 'kilo', 'kimchi', 'nvidia_nim', 'opencode_zen'])
+  assert.deepEqual(listProviders({ search: 'EAC Models' }).map(provider => provider.id), ['eac_models'])
+  assert.deepEqual(listProviders({ search: 'nemotron-3.5-super' }).map(provider => provider.id).sort(), ['eac_models', 'kilo'])
+  assert.deepEqual(listProviders({ search: 'nemotron-3' }).map(provider => provider.id).sort(), ['bazaarlink', 'eac_models', 'kilo', 'kimchi', 'opencode_zen'])
   assert.ok(listProviders({ search: 'free tier' }).length > 0)
   assert.deepEqual(listProviders({ search: 'NO-SUCH-PROVIDER-ANYWHERE' }), [])
   assert.equal(listProviders({ search: '  ' }).length, EXPECTED_PROVIDERS)
@@ -374,7 +382,7 @@ check('listProviders searches id, name, model id and notes, case-insensitively',
 
 check('filters combine, and the returned rows are the frozen shared records', () => {
   const rows = listProviders({ category: 'free-tier', format: 'openai-chat', authKind: 'apiKey', search: 'glm' })
-  assert.deepEqual(rows.map(provider => provider.id).sort(), ['bazaarlink', 'byteplus', 'cloudflare', 'nvidia_nim', 'ollama_cloud', 'opencode_zen'])
+  assert.deepEqual(rows.map(provider => provider.id).sort(), ['bazaarlink', 'byteplus', 'cloudflare', 'ollama_cloud', 'opencode_zen'])
   assert.equal(rows[0], getProvider(rows[0].id))
   assert.throws(() => { rows[0].notes = 'mutated' }, TypeError)
 })

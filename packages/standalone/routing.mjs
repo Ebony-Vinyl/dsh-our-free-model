@@ -1,3 +1,4 @@
+import { visibleModelRows } from '../../src/aggregate.js'
 import { buildComboCatalog, comboChain, comboId, COMBO_STRATEGIES, isComboEntry, normalizeCombos } from '../../src/combos.js'
 
 const EN = {
@@ -23,12 +24,12 @@ const capacity = entry => entry ? {
   vision: entry.vision, reasoning: entry.reasoning,
 } : null
 
-export function createRoutingManagement({ stores, runtime, persist }) {
+export function createRoutingManagement({ stores, runtime, persist, readAccess }) {
   const snapshot = () => runtime.state()
   const list = () => ({
     combos: normalizeCombos(stores.settings.get().combos),
     suggestion: runtime.suggestCombo?.() ?? null,
-    models: runtime.catalog.map(row => ({ id: row.id, name: row.name, channel: row.channel ?? 'free' })),
+    models: visibleModelRows(runtime.catalog, readAccess?.()).map(row => ({ id: row.id, name: row.name, channel: row.channel ?? 'free' })),
     strategies: [...COMBO_STRATEGIES],
   })
   function validateCombo(value, previous) {
