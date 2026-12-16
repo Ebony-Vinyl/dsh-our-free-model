@@ -86,6 +86,7 @@ try {
     await page.locator('.console-nav-item').filter({ hasText: '模型清单' }).click()
     await panel.waitFor()
     assert.equal(await panel.innerText(), maintenance)
+    assert.equal(await page.locator('.console-nav-item').filter({ hasText: '模型清单' }).locator('.count-badge').innerText(), '0')
     assert.equal(await page.locator('[data-model-id^="eac_models/"]').count(), 0)
     assert.doesNotMatch(await page.locator('body').innerText(), /paused-fixture/)
   }
@@ -133,6 +134,8 @@ try {
   const validated = page.waitForResponse(response => response.url().endsWith('/structured/validate'))
   await content.locator('.lh-actions button').first().click()
   await validated
+  await content.getByText(maintenance, { exact: true }).waitFor()
+  assert.equal(calls.some(row => row.endpoint === '/local-hub/structured/models'), false)
   assert.ok(await content.locator('.lh-actions button').last().isDisabled())
   assert.deepEqual(writes().map(row => row.endpoint), ['/local-hub/rag/search', '/local-hub/structured/validate'])
   assert.equal(writes()[0].body.vectorWeight, 0)

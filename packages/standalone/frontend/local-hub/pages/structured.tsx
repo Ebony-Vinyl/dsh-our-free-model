@@ -33,8 +33,10 @@ function display(value: unknown) {
 }
 
 export default function Structured(_props: StudioProps) {
-  const predict = useHub().capability('tabular.predict')
-  const models = useHubResource<{ models: StructuredModel[] }>(predict ? '/structured/models' : null), action = useCapabilityAction(structuredFailure)
+  const action = useCapabilityAction(structuredFailure)
+  const capability = useHub().capability('tabular.predict')
+  const predict = !action.locked && capability
+  const models = useHubResource<{ models: StructuredModel[] }>(predict ? '/structured/models' : null)
   const [source, setSource] = useState(initialEnvelope), [validation, setValidation] = useState<StructuredValidation>(), [validatedSource, setValidatedSource] = useState(''), [prediction, setPrediction] = useState<StructuredPrediction>()
   const [editorError, setEditorError] = useState('')
   const envelope = useMemo(() => { try { return parseEnvelope(source) } catch { return null } }, [source])
@@ -75,7 +77,7 @@ export default function Structured(_props: StudioProps) {
         {!validation ? <Empty>{t('lh.structured.validationEmpty')}</Empty> : validation.valid ? <><Notice>{t('lh.structured.validationSuccess')}</Notice>{validation.normalized && <details className="lh-cap-details"><summary>{t('lh.structured.normalized')}</summary><pre className="lh-cap-json">{JSON.stringify(validation.normalized, null, 2)}</pre></details>}</> : <ul className="lh-structured-errors">{validation.errors.map((error, index) => <li key={`${error.path}:${index}`}><code>{error.path}</code><Badge>{error.code}</Badge><p>{error.message}</p></li>)}</ul>}
       </Card>
       <Card className="lh-card"><div className="lh-section-title"><h2>{t('lh.structured.predictionResult')}</h2>{prediction && <Badge tone="warning">{t('lh.structured.verifiedFalse')}</Badge>}</div>
-        {!prediction ? <Empty>{t('lh.structured.predictionEmpty')}</Empty> : <><Notice warning><strong>{t('lh.structured.verifiedFalse')}</strong> {t('lh.structured.predictionUnverified')}</Notice>{prediction.warnings.length > 0 && <ul>{prediction.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}<div className="lh-table-scroll"><table><thead><tr>{Object.keys(prediction.rows[0] ?? {}).map(column => <th key={column}>{column}</th>)}</tr></thead><tbody>{prediction.rows.map((row, index) => <tr key={index}>{Object.keys(row).map(column => <td key={column}><bdi>{display(row[column])}</bdi></td>)}</tr>)}</tbody></table></div><p className="lh-help"><bdi>{prediction.modelInfo.id}</bdi></p></>}
+        {!prediction ? <Empty>{t(predict ? 'lh.structured.predictionEmpty' : 'lh.eacModels.maintenance')}</Empty> : <><Notice warning><strong>{t('lh.structured.verifiedFalse')}</strong> {t('lh.structured.predictionUnverified')}</Notice>{prediction.warnings.length > 0 && <ul>{prediction.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}<div className="lh-table-scroll"><table><thead><tr>{Object.keys(prediction.rows[0] ?? {}).map(column => <th key={column}>{column}</th>)}</tr></thead><tbody>{prediction.rows.map((row, index) => <tr key={index}>{Object.keys(row).map(column => <td key={column}><bdi>{display(row[column])}</bdi></td>)}</tr>)}</tbody></table></div><p className="lh-help"><bdi>{prediction.modelInfo.id}</bdi></p></>}
       </Card>
     </div>
   </div>

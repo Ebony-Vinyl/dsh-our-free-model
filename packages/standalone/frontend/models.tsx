@@ -9,7 +9,7 @@ import { formatNumber, formatCompact } from './format.mjs'
 import { describeProbe, filterModels, testModelIdFor } from './models-data.mjs'
 import { visibilityCopy } from './visibility-data.mjs'
 import type { Host, Model, ModelTestResult, ServiceSettings, Summary, VisibilityLane, VisibilityPolicy } from './types'
-import { displayModelName, githubRepoUrl, needsEacModelsAuth, EAC_STATUS_MAX_AGE_MS } from './eac-models'
+import { isEacModels, displayModelName, githubRepoUrl, needsEacModelsAuth, EAC_STATUS_MAX_AGE_MS } from './eac-models'
 import './models.css'
 
 const availabilityNames: Record<string, string> = {
@@ -25,7 +25,6 @@ const channelName = (id: string) => {
   return provider ? providerText(provider, 'name') : id
 }
 const number = (value: number) => formatNumber(value, numLocale())
-const isEacModels = (model: Model) => model.providerId === 'eac_models' || model.id.startsWith('eac_models/')
 const capacity = (value?: number) => value && Number.isFinite(value) && value > 0
   ? formatCompact(value, numLocale(), { maxUnit: 'K' }) : t('mdl.unknown')
 const VISIBILITY_LANES: VisibilityLane[] = ['free', 'kilo', 'eac', 'aggregate', 'subscription', 'combo', 'account', 'extension']
