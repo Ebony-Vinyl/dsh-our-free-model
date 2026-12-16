@@ -71,6 +71,8 @@
 
 ## Release Signing
 
-- Do not block or delay a reviewed pull request while waiting for candidate-bound release records or a pre-merge signature.
-- Merge the pull request when its code checks are complete. Let the GitHub Actions `release-sign` workflow rebuild and sign the release records on `main` after the merge, and verify that workflow rather than re-signing the squash commit manually.
-- Never create a tag, publish a GitHub Release, publish installers, or bump the release version unless the user explicitly asks for a release.
+- 对稳定渠道，合入 main 只产生候选代码。普通 PR 跑 contributor、类型检查、客户端确定性和 Git 原始字节检查。无需为普通代码改动生成签名补丁，不要手工编辑发布记录。
+- 首次同步 `feed/bootstrap/` 前，`release-readiness` 继续跑完整 release。仅旧签名记录漂移不阻塞已核准的 PR。每次 main 合入后核对 `legacy-release-bridge` 自动重签并快进回写旧版记录。首次同步后永久停桥，按发布手册删除仓库级签名和推送密钥。
+- 只有维护者明确批准发版时，才依照 [发布手册](docs/RELEASING.md) 从受信 main 手动运行 `prepare-release` 和 `release-sign`。正式版和稳定渠道签名仅在受保护的 `release-signing` 环境进行。发布分支须通过完整套件，正式标签和公开 Release 核验后才可追加稳定渠道记录。禁止覆盖或删除已发布版本、回退序号、移动标签。
+- 旧版入口 `feed/manifest.json` 和 `feed/bootstrap/` 只在第一个支持稳定渠道的正式版同步一次。后续从 channels 原样同步 `feed/released.json` 和目录记录。任何 PR 都不得擅自改变签名信任根或把候选文件设为已发布更新。
+- 未经用户明确授权，禁止改版本号、触发签名、推送渠道、建标签、创建 Release 或发布安装包。
