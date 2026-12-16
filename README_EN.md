@@ -161,7 +161,7 @@ Download the Windows x64 `-setup.exe` or Apple Silicon `.dmg` from [Releases](ht
 
 ### Standalone local service
 
-**The EAC model service is temporarily unavailable during an upgrade.** The hosted catalog, embeddings and hosted speech are paused even after verification. The separate EAC shared pool, local models and local keyword search remain available. See the [maintenance notes](docs/local-hub/eac-capabilities.md).
+**EAC models depend on gateway availability.** Sign in, complete Star verification and refresh the EAC list to see enabled chat models. Legacy hosted routes, embeddings and cloud speech remain paused. See the [maintenance notes](docs/local-hub/eac-capabilities.md).
 
 Runs without dsh. From the root of the full repository:
 

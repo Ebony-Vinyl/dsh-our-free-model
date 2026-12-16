@@ -748,6 +748,13 @@ export function createAuthGate(env = {}, options = {}) {
     return { ok: true, required: true, user, login: user.login, githubId: found.githubId }
   }
 
+  // A cached credit on the original lane can survive a failed background
+  // refresh. The separately provisioned model routes require a current verdict.
+  function currentStar(user) {
+    return user?.starred === true && Number.isFinite(user.lastCheck) && user.lastCheck > 0
+      && user.lastCheck <= now() && now() - user.lastCheck < recheckMs && !user.lastCheckError
+  }
+
   function stats() {
     const users = Object.values(store.users)
     return {
@@ -1054,6 +1061,7 @@ export function createAuthGate(env = {}, options = {}) {
       const base = { configured, required: enforcement, repo: starRepo, recheckHours }
       if (found === null) return json(res, 200, { ...base, authorized: false }), true
       const user = found.user
+      if (recheckDue(user)) void recheckUser(found.githubId, user).catch(() => {})
       return json(res, 200, {
         ...base,
         authorized: user.starred === true,
@@ -1061,7 +1069,8 @@ export function createAuthGate(env = {}, options = {}) {
         avatar: user.avatar ?? '',
         starred: user.starred === true,
         lastCheck: user.lastCheck ?? null,
-        lastCheckError: user.lastCheckError ?? null,
+        unverified: user.starred === true && !currentStar(user),
+        lastCheckError: user.lastCheckError ? 'verification_failed' : null,
         reason: user.revokedReason ?? null,
       }), true
     }
@@ -1203,6 +1212,7 @@ export function createAuthGate(env = {}, options = {}) {
     prefix,
     handle,
     check,
+    currentStar,
     stats,
     storePath,
     /** Test seam: run one recheck sweep now. */
