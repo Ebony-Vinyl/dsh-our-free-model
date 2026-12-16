@@ -18191,7 +18191,7 @@ var require_snapshot_recorder = __commonJS({
   "node_modules/undici/lib/mock/snapshot-recorder.js"(exports, module) {
     "use strict";
     var { writeFile: writeFile2, readFile: readFile2, mkdir: mkdir2 } = __require("node:fs/promises");
-    var { dirname: dirname5, resolve: resolve2 } = __require("node:path");
+    var { dirname: dirname6, resolve: resolve2 } = __require("node:path");
     var { setTimeout: setTimeout2, clearTimeout: clearTimeout2 } = __require("node:timers");
     var { InvalidArgumentError, UndiciError } = require_errors();
     var { setHeader } = require_util();
@@ -18438,7 +18438,7 @@ var require_snapshot_recorder = __commonJS({
           throw new InvalidArgumentError("Snapshot path is required");
         }
         const resolvedPath = resolve2(path2);
-        await mkdir2(dirname5(resolvedPath), { recursive: true });
+        await mkdir2(dirname6(resolvedPath), { recursive: true });
         const data = Array.from(this.#snapshots.entries()).map(([hash, snapshot]) => ({
           hash,
           snapshot
@@ -31692,6 +31692,568 @@ function queueDelayMs(info) {
 import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
 import { LlmError as LlmError2 } from "@deepseek-ai/dsh-llm";
 
+// vendor/channel-pack/src/account-failover.ts
+import { randomUUID } from "node:crypto";
+import { mkdirSync as mkdirSync2, readFileSync as readFileSync2, renameSync as renameSync2, unlinkSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { dirname, join as join2 } from "node:path";
+
+// vendor/channel-pack/src/channel-pack-store.ts
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import Schema from "@deepseek-ai/schemastery";
+
+// vendor/channel-pack/src/settings-compat.ts
+function readService(ctx, key) {
+  const get = ctx?.get;
+  if (typeof get !== "function") return void 0;
+  return get.call(ctx, key);
+}
+function settingsOf(ctx) {
+  return readService(ctx, "settings");
+}
+function hasLegacyNamespaceRegistration(settings) {
+  return typeof settings?.register === "function";
+}
+function suppressAutoSettingsPage(ctx) {
+  const settings = settingsOf(ctx);
+  if (typeof settings?.configure !== "function") return;
+  const configure = settings.configure.bind(settings);
+  const owner = ctx.fiber;
+  const effect = ctx.effect;
+  const register = () => configure({ auto: false }, owner);
+  try {
+    if (typeof effect === "function") effect.call(ctx, register, "channel-pack: settings presentation");
+    else register();
+  } catch {
+  }
+}
+
+// vendor/channel-pack/src/channel-pack-store.ts
+var CHANNEL_PACK_NS = "channel-pack";
+var channelPackSchema = Schema.object({
+  accounts: Schema.array(Schema.any()).default([]),
+  disabledModels: Schema.dict(Schema.any()).default({}),
+  loomyPermanentLocked: Schema.boolean().default(false),
+  gatewayEnabled: Schema.boolean().default(true),
+  providerOrder: Schema.array(Schema.string()).default([])
+});
+function sanitizeGatewayEnabled(raw) {
+  return raw !== false;
+}
+function sanitizeProviderOrder(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = /* @__PURE__ */ new Set();
+  const result = [];
+  for (const id of raw) {
+    if (typeof id !== "string" || id.length === 0 || seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+  }
+  return result;
+}
+function sanitizePermanentLocks(raw) {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+  const result = {};
+  for (const [provider, value] of Object.entries(raw)) {
+    if (value === true && provider.length > 0) result[provider] = true;
+  }
+  return result;
+}
+function mergeLegacyLoomyLock(locks, legacyLoomyLocked) {
+  if (locks.loomy === void 0 && legacyLoomyLocked === true) return { ...locks, loomy: true };
+  return locks;
+}
+function sanitizeDisabledModels(raw) {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+  const result = {};
+  for (const [provider, value] of Object.entries(raw)) {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) continue;
+    const perProvider = {};
+    for (const [modelId, flag] of Object.entries(value)) {
+      if (flag === true) perProvider[modelId] = true;
+    }
+    if (Object.keys(perProvider).length > 0) result[provider] = perProvider;
+  }
+  return result;
+}
+function sanitizeAccounts(raw) {
+  if (!Array.isArray(raw)) return [];
+  const accounts = [];
+  for (const entry of raw) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) continue;
+    const candidate = entry;
+    if (typeof candidate.id !== "string" || candidate.id.length === 0) continue;
+    if (typeof candidate.provider !== "string" || candidate.provider.length === 0) continue;
+    if (typeof candidate.credentialRef !== "string" || candidate.credentialRef.length === 0) continue;
+    accounts.push({
+      ...candidate,
+      enabled: candidate.enabled !== false,
+      refreshable: candidate.refreshable !== false,
+      nickname: typeof candidate.nickname === "string" ? candidate.nickname : candidate.id,
+      createdAt: typeof candidate.createdAt === "number" ? candidate.createdAt : Date.now()
+    });
+  }
+  return accounts;
+}
+var SettingsStore = class {
+  constructor(scope) {
+    this.scope = scope;
+  }
+  kind = "settings";
+  load() {
+    const value = this.scope.get();
+    if (value === void 0 || value === null) return void 0;
+    return {
+      accounts: sanitizeAccounts(value.accounts),
+      disabledModels: sanitizeDisabledModels(value.disabledModels),
+      // 只是**镜像**（权威表在 permanent-locks.json）；老文档没这个键 → false。
+      loomyPermanentLocked: value.loomyPermanentLocked === true,
+      // 老文档没这个键 → 启用，与升级前行为一致。
+      gatewayEnabled: sanitizeGatewayEnabled(value.gatewayEnabled),
+      // 老文档没这个键 → 空数组（未自定义），展示侧按声明顺序渲染。
+      providerOrder: sanitizeProviderOrder(value.providerOrder)
+    };
+  }
+  async save(state) {
+    await this.scope.replace({
+      accounts: state.accounts,
+      disabledModels: state.disabledModels,
+      // 镜像字段由 AccountPool 与独立文档**同源写出**：同机上只认这个字段的
+      // 旧版本代码（其它 profile）读它、也会原样写回它，故两边不会脱节。
+      loomyPermanentLocked: state.loomyPermanentLocked === true,
+      // 开关丢失只会让网关回到默认启用（可逆），故接受老版本重写时丢掉本键。
+      gatewayEnabled: state.gatewayEnabled !== false,
+      // 顺序丢失只会回到声明顺序（可逆，重拖一次即恢复），同理接受丢失。
+      providerOrder: state.providerOrder ?? []
+    });
+  }
+};
+var MemoryStore = class {
+  kind = "memory";
+  state;
+  load() {
+    return this.state;
+  }
+  async save(state) {
+    this.state = state;
+  }
+};
+var REF_PREFIX_TO_PROVIDER = [
+  ["LOBSTERAI", "lobsterai"],
+  ["QODER", "qoder"],
+  ["QODERCN", "qodercn"],
+  ["TRAE", "trae"],
+  ["CLINE", "cline"],
+  ["LOOMY", "loomy"],
+  ["RACCOON", "raccoon"],
+  // ⚠️ 第 12 个 provider（上游 2026-10-02 合并）—— 曾漏加，见上方注释 ②。
+  ["MINIMAX", "minimax"],
+  ["ZCODE", "zcode"],
+  // ⚠️ 第 13 个 provider（opencode，2026-10-01）—— 与上面 minimax 同款坑：
+  // 漏加会让「恢复备份」认不出 opencode 账号（见上方注释 ②）。
+  ["OPENCODE", "opencode"],
+  // ⚠️ 第 14 个 provider（gemini，2026-10-03）—— 同款坑第 **三** 次。
+  // 漏加 = `GEMINI_ACCOUNT_*` 的账号在 `state.json` 缺失时静默消失
+  //（凭据还在 `.credentials.yaml` 里，只是索引建不出来，用户只能重新授权）。
+  // 本表与客户端 `PROVIDERS` 的一致性由
+  // `tests/unit/channel-pack-store.spec.ts` 的「恢复表覆盖客户端 PROVIDERS 的全部
+  // provider（从真实清单派生）」用例锁死 —— 合并新增 provider 前**先跑它**。
+  ["GEMINI", "gemini"]
+];
+function isSupportedProvider(provider) {
+  return typeof provider === "string" && REF_PREFIX_TO_PROVIDER.some(([, id]) => id === provider);
+}
+var ACCOUNT_REF_RE = new RegExp(
+  // ⚠️ 按前缀长度**降序**排列：`QODERCN` 必须排在 `QODER` 之前。虽然正则的
+  // 回溯最终仍能让 `QODERCN_*` 匹配成功（所以顺序错了也**暂时**看不出问题），
+  // 但那时匹配结果就取决于引擎的尝试顺序而非规则 —— 一旦将来加入更多同前缀的
+  // provider（如 `QODERX`），就会变成静默错归属：账号挂到 `qoder` 面板，而它的
+  // 凭据是 CN 的，请求必然失败。故这里显式定序，而非依赖回溯。
+  `^(${REF_PREFIX_TO_PROVIDER.map(([prefix]) => prefix).sort((a, b) => b.length - a.length).join("|")})_ACCOUNT_([0-9A-Fa-f]{6,})$`
+);
+function extractCredentialRefNames(text) {
+  const names = [];
+  let inRefs = false;
+  for (const line2 of text.split(/\r?\n/)) {
+    if (/^refs:\s*$/.test(line2)) {
+      inRefs = true;
+      continue;
+    }
+    if (!inRefs) continue;
+    if (/^\S/.test(line2)) break;
+    const match = /^\s{2,}([A-Z][A-Z0-9_]*):/.exec(line2);
+    if (match?.[1] !== void 0) names.push(match[1]);
+  }
+  return names;
+}
+function accountFromCredentialRef(ref) {
+  const match = ACCOUNT_REF_RE.exec(ref);
+  if (match === null) return void 0;
+  const prefix = match[1];
+  const suffix = match[2];
+  if (prefix === void 0 || suffix === void 0) return void 0;
+  const provider = REF_PREFIX_TO_PROVIDER.find(([candidate]) => candidate === prefix)?.[1];
+  if (provider === void 0) return void 0;
+  const id = `${provider}-${suffix.toLowerCase()}`;
+  return {
+    id,
+    provider,
+    nickname: id,
+    enabled: true,
+    credentialRef: ref,
+    createdAt: Date.now(),
+    refreshable: true
+  };
+}
+var FileStore = class {
+  constructor(home, path2, logger2) {
+    this.home = home;
+    this.path = path2;
+    this.logger = logger2;
+  }
+  kind = "file";
+  load() {
+    try {
+      if (!existsSync(this.path)) return this.bootstrapFromCredentialRefs();
+      const parsed = JSON.parse(readFileSync(this.path, "utf-8"));
+      if (typeof parsed !== "object" || parsed === null) return void 0;
+      const value = parsed;
+      return {
+        accounts: sanitizeAccounts(value.accounts),
+        disabledModels: sanitizeDisabledModels(value.disabledModels),
+        // 只是镜像（权威表在 permanent-locks.json）；老文档没这个键 → false。
+        loomyPermanentLocked: value.loomyPermanentLocked === true,
+        // 老文档没这个键 → 启用，与升级前行为一致。
+        gatewayEnabled: sanitizeGatewayEnabled(value.gatewayEnabled),
+        // 老文档没这个键 → 空数组（未自定义），展示侧按声明顺序渲染。
+        providerOrder: sanitizeProviderOrder(value.providerOrder)
+      };
+    } catch (error) {
+      this.logger?.warn(`[channel-pack] \u8BFB\u53D6 ${this.path} \u5931\u8D25\uFF0C\u672C\u6B21\u4EE5\u7A7A\u5217\u8868\u542F\u52A8: ${String(error)}`);
+      return void 0;
+    }
+  }
+  async save(state) {
+    this.write(state);
+  }
+  write(state) {
+    mkdirSync(join(this.home, "channel-pack"), { recursive: true });
+    const tmp = `${this.path}.tmp`;
+    writeFileSync(tmp, JSON.stringify(state, null, 2), "utf-8");
+    renameSync(tmp, this.path);
+  }
+  /**
+   * 首次启动的数据恢复（**仅在状态文档不存在时**执行一次）。
+   *
+   * 背景：0.1.7 启动时 `SettingsForms.importLegacyDocument()` 把
+   * `$DSH_HOME/settings.yaml` 改名为 `settings.yaml.imported`，并按「section id
+   * = profile 条目 id」逐段导入 —— `channel-pack` 不对应任何条目，该段导入失败、
+   * 只留在改名后的文件里。于是老用户的账号索引成了孤儿（凭据本体仍在
+   * `.credentials.yaml` 中，完好无损）。
+   *
+   * 这里据凭据 ref 名重建索引：能恢复「有哪些账号、属于哪个 provider、用哪个
+   * credentialRef」，**恢复不了**昵称/顺序/限流时间戳（那三项只在旧 settings
+   * 文档里，而本项目没有 YAML 解析依赖）。重建结果立即落盘，故只做一次。
+   */
+  bootstrapFromCredentialRefs() {
+    const credentialsPath = join(this.home, ".credentials.yaml");
+    try {
+      if (!existsSync(credentialsPath)) return void 0;
+      const accounts = extractCredentialRefNames(readFileSync(credentialsPath, "utf-8")).flatMap((ref) => accountFromCredentialRef(ref) ?? []);
+      if (accounts.length === 0) return void 0;
+      const state = {
+        accounts,
+        disabledModels: {},
+        // 凭据文件里没有任何锁定信息 → 镜像写 false（权威表另有其文档）。
+        loomyPermanentLocked: false,
+        // 恢复出的文档本来就不含任何开关信息 → 启用（与全新安装一致）。
+        gatewayEnabled: true,
+        // 凭据文件里也没有顺序信息 → 空数组（未自定义，与全新安装一致）。
+        providerOrder: []
+      };
+      try {
+        this.write(state);
+      } catch (error) {
+        this.logger?.warn(`[channel-pack] \u6062\u590D\u51FA\u7684\u8D26\u53F7\u672A\u80FD\u843D\u76D8\uFF08\u4EC5\u672C\u6B21\u6709\u6548\uFF09: ${String(error)}`);
+      }
+      this.logger?.info(
+        `[channel-pack] \u5DF2\u4ECE .credentials.yaml \u6062\u590D ${accounts.length} \u4E2A\u8D26\u53F7\uFF08\u6635\u79F0/\u987A\u5E8F/\u9650\u6D41\u6807\u8BB0\u65E0\u6CD5\u6062\u590D\uFF1B\u65E7\u6570\u636E\u4ECD\u5728 settings.yaml.imported \u7684 channel-pack \u6BB5\uFF09`
+      );
+      return state;
+    } catch (error) {
+      this.logger?.warn(`[channel-pack] \u8D26\u53F7\u6062\u590D\u5931\u8D25\uFF08\u5FFD\u7565\uFF09: ${String(error)}`);
+      return void 0;
+    }
+  }
+};
+function resolveChannelPackHome(ctx) {
+  const override = process.env.DSH_CHANNEL_PACK_STATE_DIR;
+  if (override !== void 0 && override.trim().length > 0) return override.trim();
+  const profileHome = readService(ctx, "profileContext")?.home;
+  if (typeof profileHome === "string" && profileHome.length > 0) return profileHome;
+  const envHome = process.env.DSH_HOME;
+  if (envHome !== void 0 && envHome.trim().length > 0) return envHome.trim();
+  return join(homedir(), ".dsh");
+}
+function createChannelPackStore(ctx) {
+  const settings = settingsOf(ctx);
+  if (hasLegacyNamespaceRegistration(settings) && settings !== void 0) {
+    try {
+      const scope = settings.register(CHANNEL_PACK_NS, channelPackSchema);
+      return new SettingsStore(scope);
+    } catch (error) {
+      ctx.logger?.warn?.(`[channel-pack] settings namespace \u6CE8\u518C\u5931\u8D25\uFF0C\u6539\u7528\u672C\u5730\u72B6\u6001\u6587\u6863: ${String(error)}`);
+    }
+  }
+  const home = resolveChannelPackHome(ctx);
+  if (home === void 0) {
+    ctx.logger?.warn?.("[channel-pack] \u65E0\u6CD5\u5B9A\u4F4D DSH home\uFF0C\u8D26\u53F7\u5217\u8868\u4E0E\u6A21\u578B\u9ED1\u540D\u5355\u4EC5\u5B58\u5728\u4E8E\u5185\u5B58\u4E2D");
+    return new MemoryStore();
+  }
+  return new FileStore(home, join(home, "channel-pack", "state.json"), ctx.logger);
+}
+
+// vendor/channel-pack/src/image-budget.ts
+var REQUEST_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
+var RACCOON_REQUEST_IMAGE_MAX_BYTES = 512 * 1024;
+var DEFAULT_BODY_LIMITED_IMAGE_MAX_BYTES = 1024 * 1024;
+var DEFAULT_IMAGE_PIXEL_BUDGET = 64e4;
+function fitImageToPixelBudget(width, height, maxPixels) {
+  if (!isPositiveFinite(width) || !isPositiveFinite(height)) return void 0;
+  if (!isPositiveFinite(maxPixels)) return void 0;
+  if (width * height <= maxPixels) return { width: Math.floor(width), height: Math.floor(height) };
+  const scale = Math.sqrt(maxPixels / (width * height));
+  const targetWidth = Math.max(1, Math.floor(width * scale));
+  const targetHeight = Math.max(1, Math.floor(height * scale));
+  return { width: targetWidth, height: targetHeight };
+}
+function requestImageTargetFor(width, height, maxPixels, maxBytes = REQUEST_IMAGE_MAX_BYTES) {
+  const fitted = fitImageToPixelBudget(width, height, maxPixels ?? DEFAULT_IMAGE_PIXEL_BUDGET);
+  if (fitted === void 0) return void 0;
+  return { width: fitted.width, height: fitted.height, maxBytes: maxBytes ?? REQUEST_IMAGE_MAX_BYTES };
+}
+async function projectRequestImage(attachment, options) {
+  const readImageRequest = options.readImageRequest;
+  if (readImageRequest === void 0) return void 0;
+  const { width, height } = attachment;
+  if (typeof width !== "number" || typeof height !== "number") return void 0;
+  const target = requestImageTargetFor(width, height, options.pixelBudget, options.maxBytes);
+  if (target === void 0) return void 0;
+  try {
+    return await readImageRequest(attachment, target);
+  } catch {
+    return void 0;
+  }
+}
+function isPositiveFinite(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+// vendor/channel-pack/src/trae-product.ts
+var TRAE_AGENT_HOST = "https://trae-api-cn.mchost.guru";
+var TRAE_UG_HOST = "https://api.trae.cn";
+var TRAE_OAUTH_HOST = "https://api.trae.com.cn";
+var TRAE_CONSOLE_HOST = "https://www.trae.cn";
+var TRAE_FALLBACK_MODELS = [
+  { id: "qwen4-max", name: "Qwen4-Max (Pro+)", requiredPlan: "pro-plus" },
+  { id: "qwen3.8-max", name: "Qwen3.8-Max" },
+  { id: "glm-5.4", name: "GLM-5.4" },
+  { id: "glm-5.3-flashx", name: "GLM-5.3-FlashX" },
+  { id: "glm-5.3", name: "GLM-5.3" },
+  { id: "glm-5.3-flash", name: "GLM-5.3-Flash" },
+  { id: "kimi-k3.1-pro", name: "Kimi-K3.1-Pro" },
+  { id: "kimi-k3.1-highspeed", name: "Kimi-K3.1-Highspeed" },
+  { id: "kimi-k2.8-preview", name: "Kimi-K2.8-Preview" },
+  { id: "mimo-v2.6-pro", name: "MiMo-V2.6-Pro" },
+  { id: "mimo-v2.6-flash", name: "MiMo-V2.6-Flash" },
+  { id: "minimax-m3.1-flash", name: "MiniMax-M3.1-Flash" },
+  { id: "step-5", name: "Step-5" },
+  { id: "step-5-preview", name: "Step-5-Preview" },
+  { id: "DeepSeek-V4.1-Flash-1017", name: "DeepSeek-V4.1-Flash-1017" },
+  { id: "DeepSeek-V4.1-Flash", name: "DeepSeek-V4.1-Flash" },
+  { id: "DeepSeek-V4-Flash-Official", name: "DeepSeek V4 Flash Official", contextWindow: 2e5 },
+  { id: "Doubao-Seed-2.1-Pro", name: "Doubao Seed 2.1 Pro", contextWindow: 2e5 },
+  { id: "seed-code-pro-0430", name: "Seed Code Pro 0430", contextWindow: 2e5 },
+  { id: "Doubao-Seed-2.1-Turbo", name: "Doubao Seed 2.1 Turbo", contextWindow: 2e5 },
+  { id: "Doubao-Seed-2.0-Code", name: "Doubao Seed 2.0 Code", contextWindow: 2e5 },
+  { id: "browser_use_subagent", name: "Browser Use Subagent", contextWindow: 2e5, isHidden: true },
+  { id: "glm-5.2", name: "GLM-5.2", contextWindow: 2e5 },
+  { id: "glm-5-turbo", name: "GLM-5 Turbo", contextWindow: 2e5 },
+  { id: "glm-5", name: "GLM-5", contextWindow: 2e5 },
+  { id: "DeepSeek-V4-Pro", name: "DeepSeek V4 Pro", contextWindow: 2e5 },
+  { id: "DeepSeek-V4-Flash", name: "DeepSeek V4 Flash", contextWindow: 2e5 },
+  { id: "kimi-k3", name: "Kimi K3", contextWindow: 2e5 },
+  { id: "kimi-k2.7-code", name: "Kimi K2.7 Code", contextWindow: 2e5 },
+  { id: "kimi-k2.6", name: "Kimi K2.6", contextWindow: 2e5 },
+  { id: "minimax-m3", name: "MiniMax M3", contextWindow: 2e5 },
+  { id: "qwen-3.7-plus", name: "Qwen 3.7 Plus", contextWindow: 2e5 },
+  { id: "sagitta", name: "Sagitta", contextWindow: 2e5 },
+  { id: "aquila", name: "Aquila", contextWindow: 2e5 },
+  { id: "custom_model_gemini", name: "Custom Gemini", contextWindow: 2e5 },
+  { id: "custom_model_placeholder", name: "Custom Placeholder", contextWindow: 2e5 },
+  { id: "custom_model_1M_text", name: "Custom 1M Text", contextWindow: 2e5 },
+  { id: "custom_model_1M", name: "Custom 1M", contextWindow: 2e5 },
+  { id: "custom_model_kimi", name: "Custom Kimi", contextWindow: 2e5 },
+  { id: "custom_model_claude", name: "Custom Claude", contextWindow: 2e5 },
+  { id: "custom_model_gpt-5", name: "Custom GPT-5", contextWindow: 2e5 },
+  { id: "custom_model_no-fc", name: "Custom No-FC", contextWindow: 2e5 },
+  { id: "custom_model_deepseek_chat", name: "Custom DeepSeek Chat", contextWindow: 2e5 },
+  { id: "custom_model_deepseek_reasoner", name: "Custom DeepSeek Reasoner", contextWindow: 2e5 },
+  { id: "custom_model_deepseek_v4", name: "Custom DeepSeek V4", contextWindow: 2e5 },
+  { id: "explore_sub_agent_v13", name: "Explore Sub Agent V13", contextWindow: 2e5, isHidden: true },
+  { id: "explore_sub_agent_v2", name: "Explore Sub Agent V2", contextWindow: 2e5, isHidden: true },
+  { id: "summary", name: "Summary", contextWindow: 2e5, isHidden: true }
+];
+var TRAE_CHANNELS = resolveChannelList(
+  process.env.DSH_TRAE_CHANNELS
+);
+function resolveChannelList(raw) {
+  const fallback = [
+    // ── 通用通道（顺序即优先级）──
+    "solo_agent",
+    "solo_work_lite",
+    "solo_agent_remote",
+    "solo_work_remote",
+    "solo_agent_lite",
+    // ── 专用通道（只有通用通道都不含某模型时才会命中）──
+    "chat_v3",
+    "builder_v3",
+    "solo_coder",
+    "solo_design_lite",
+    "solo_design_remote",
+    "git_ai",
+    "code_reviewer",
+    "code_review_summary",
+    "multimodal",
+    "system_diagnosis"
+  ];
+  if (raw === void 0) return fallback;
+  const parsed = raw.split(",").map((item) => item.trim()).filter((item) => item.length > 0);
+  return parsed.length > 0 ? parsed : fallback;
+}
+function isTruthyFlag(raw) {
+  if (raw === void 0) return false;
+  const value = raw.trim().toLowerCase();
+  return value === "1" || value === "true" || value === "yes";
+}
+function resolveMaxModeModels(raw) {
+  if (raw === void 0) return void 0;
+  const parsed = raw.split(",").map((item) => item.trim()).filter((item) => item.length > 0);
+  return parsed.length > 0 ? parsed : void 0;
+}
+var TRAE = {
+  id: "trae",
+  displayName: "TRAE (\u5B57\u8282)",
+  agentHost: TRAE_AGENT_HOST,
+  ugHost: TRAE_UG_HOST,
+  oauthHost: TRAE_OAUTH_HOST,
+  consoleHost: TRAE_CONSOLE_HOST,
+  clientId: "en1oxy7wnw8j9n",
+  appId: "6eefa01c-1036-4c7e-9ca5-d891f63bfcd8",
+  ideVersion: "0.1.52",
+  ideVersionCode: "20260811",
+  deviceBrand: "Apple",
+  osVersion: "macOS 15.7.4",
+  function: "solo_work_lite",
+  channels: TRAE_CHANNELS,
+  fallbackMaxOutputTokens: 32e3,
+  get maxMode() {
+    return isTruthyFlag(process.env.DSH_TRAE_MAX_MODE);
+  },
+  maxModeModels: resolveMaxModeModels(process.env.DSH_TRAE_MAX_MODELS),
+  hideInternalModels: isTruthyFlag(process.env.DSH_TRAE_HIDE_INTERNAL),
+  pluginVersion: "2.3.62834",
+  defaultCredentialRef: "TRAE_ACCESS_TOKEN",
+  userAgent: "Trae/0.1.52",
+  // 网关按请求体体积设限（≈30 MB 回流内 413 EntryTooBig，#1055），原图截图会很快
+  // 填满；按体积受限车道的档位缩图。只限单张大小，请求总量仍由宿主负责。
+  imagePixelBudget: DEFAULT_IMAGE_PIXEL_BUDGET,
+  imageMaxBytes: DEFAULT_BODY_LIMITED_IMAGE_MAX_BYTES,
+  fallbackModels: TRAE_FALLBACK_MODELS
+};
+
+// vendor/channel-pack/src/account-failover.ts
+var ACCOUNT_FAILOVER_FILE = "account-failover.json";
+var FAILOVER_ENV = "DSH_ACCOUNT_FAILOVER";
+var RESIGN_ENV = "DSH_ACCOUNT_RESIGN_ONCE";
+function failoverFile(ctx) {
+  const home = resolveChannelPackHome(ctx);
+  if (home === void 0) throw new Error("\u65E0\u6CD5\u5B9A\u4F4D Channel Pack \u914D\u7F6E\u76EE\u5F55");
+  return join2(home, "channel-pack", ACCOUNT_FAILOVER_FILE);
+}
+function readFromDisk(ctx) {
+  try {
+    const value = JSON.parse(readFileSync2(failoverFile(ctx), "utf8"));
+    return { failover: value?.failover !== false, resignOnce: value?.resignOnce !== false };
+  } catch {
+    return { failover: true, resignOnce: true };
+  }
+}
+function readAccountFailover(ctx) {
+  const envFailover = process.env[FAILOVER_ENV];
+  const envResign = process.env[RESIGN_ENV];
+  if (envFailover !== void 0 || envResign !== void 0) {
+    const disk = readFromDisk(ctx);
+    return {
+      failover: envFailover === void 0 ? disk.failover : isTruthyFlag(envFailover),
+      resignOnce: envResign === void 0 ? disk.resignOnce : isTruthyFlag(envResign),
+      overriddenByEnv: true
+    };
+  }
+  return { ...readFromDisk(ctx), overriddenByEnv: false };
+}
+function writeAccountFailover(ctx, patch) {
+  const current = readFromDisk(ctx);
+  const next = {
+    failover: patch.failover ?? current.failover,
+    resignOnce: patch.resignOnce ?? current.resignOnce
+  };
+  const file = failoverFile(ctx);
+  mkdirSync2(dirname(file), { recursive: true });
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync2(tmp, JSON.stringify(next) + "\n", { encoding: "utf8", mode: 384, flag: "wx" });
+    renameSync2(tmp, file);
+  } catch (error) {
+    try {
+      unlinkSync(tmp);
+    } catch {
+    }
+    throw error;
+  }
+}
+var injectedContext;
+function configureAccountFailover(ctx) {
+  injectedContext = ctx;
+  try {
+    readFromDisk(ctx);
+  } catch {
+  }
+}
+function accountFailoverEnabled() {
+  const ctx = injectedContext;
+  if (ctx === void 0) return true;
+  try {
+    return readAccountFailover(ctx).failover;
+  } catch {
+    return true;
+  }
+}
+function accountResignOnceEnabled() {
+  const ctx = injectedContext;
+  if (ctx === void 0) return true;
+  try {
+    return readAccountFailover(ctx).resignOnce;
+  } catch {
+    return true;
+  }
+}
+function isCredentialFailure(error) {
+  const code = error?.code;
+  return code === "AUTH" || code === "MISSING_CREDENTIAL";
+}
+
 // vendor/channel-pack/src/opencode-auth.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
 
@@ -31956,6 +32518,92 @@ async function ensureDefaultAnonymousSlot(addEntry, writeCredential, listEntries
     return "";
   }
 }
+
+// vendor/channel-pack/src/refresh.ts
+var REFRESH_LEAD_MS = 36e5;
+var REFRESH_RETRY_MS = 6e5;
+var REFRESH_ABNORMAL_NETWORK_RETRY_MS = 6e4;
+function isAbnormalNetworkError(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return /fetch failed|ENOTFOUND|ECONNREFUSED|proxy|unresolved host|getaddrinfo/i.test(message);
+}
+function isRefreshTokenExpired(error) {
+  if (!(error instanceof Error)) return false;
+  if (error.name === "RefreshTokenExpiredError") return true;
+  return /refresh[_ ]?token/i.test(error.message);
+}
+function computeFirstRefreshDelayMs(expiresAtMs, nowMs = Date.now()) {
+  if (!Number.isFinite(expiresAtMs)) return 0;
+  const leadTrigger = nowMs + REFRESH_LEAD_MS;
+  if (leadTrigger >= expiresAtMs) return 0;
+  const trigger = new Date(leadTrigger);
+  trigger.setSeconds(Math.floor(60 * Math.random()));
+  const delay = trigger.getTime() - nowMs;
+  return delay > 0 ? delay : 0;
+}
+var RefreshScheduler = class {
+  constructor(refresh, onError = () => {
+  }) {
+    this.refresh = refresh;
+    this.onError = onError;
+  }
+  timer;
+  pending = false;
+  /** 调度代号：stop()/arm() 都会推进它，用于让在途 run() 放弃失败后的重试武装。 */
+  generation = 0;
+  /** 为在 `expiresAtMs` 过期的凭据安排下次刷新；`nowMs` 仅供测试注入。 */
+  arm(expiresAtMs, nowMs = Date.now()) {
+    this.generation++;
+    if (this.timer !== void 0) {
+      clearTimeout(this.timer);
+      this.timer = void 0;
+    }
+    const delay = computeFirstRefreshDelayMs(expiresAtMs, nowMs);
+    this.timer = setTimeout(() => {
+      void this.run();
+    }, delay);
+    this.timer.unref?.();
+  }
+  /** 取消任何待处理的刷新（并让在途 run() 失败后不再重试）。 */
+  stop() {
+    this.generation++;
+    if (this.timer !== void 0) {
+      clearTimeout(this.timer);
+      this.timer = void 0;
+    }
+  }
+  /** 立即执行一次刷新（供启动时已处于到期窗口内的凭据使用）。 */
+  async refreshOnce() {
+    this.stop();
+    await this.run();
+  }
+  async run() {
+    if (this.pending) return;
+    this.pending = true;
+    const generation = this.generation;
+    try {
+      await this.refresh();
+    } catch (error) {
+      this.onError(error);
+      if (generation !== this.generation) {
+        return;
+      }
+      if (isRefreshTokenExpired(error)) {
+        return;
+      }
+      if (this.timer !== void 0) {
+        clearTimeout(this.timer);
+      }
+      const retry = isAbnormalNetworkError(error) ? REFRESH_ABNORMAL_NETWORK_RETRY_MS : REFRESH_RETRY_MS;
+      this.timer = setTimeout(() => {
+        void this.run();
+      }, retry);
+      this.timer.unref?.();
+    } finally {
+      this.pending = false;
+    }
+  }
+};
 
 // vendor/channel-pack/src/token-ledger.ts
 var TOKEN_LEDGER_LIMIT = 500;
@@ -32290,6 +32938,7 @@ function accumulateBucket(target, source) {
 var TOKEN_LEDGER_HISTORY_MAX_DAYS = 90;
 
 // vendor/channel-pack/src/queue-rotation.ts
+var CREDENTIAL_FAILOVER_MAX = 10;
 var requests = new AsyncLocalStorage2();
 function reportQueueSlot(slot2) {
   const request = requests.getStore();
@@ -32359,6 +33008,12 @@ function withQueueAccountRotation(provider, options, create, timing = {}) {
     if (options.resolveCredential !== void 0) {
       scoped.resolveCredential = async (model) => {
         const request = active2();
+        if (request?.pinned !== void 0) {
+          const pinned = request.pinned;
+          request.pinned = void 0;
+          remember(request, pinned);
+          return pinned.credential;
+        }
         if (request?.account !== void 0) {
           const others = new Set(pool.listAccountsByProvider(provider).filter((account) => account.id !== request.account.entry.id).map((account) => account.id));
           if (options.nextAccount !== void 0) {
@@ -32414,10 +33069,62 @@ function withQueueAccountRotation(provider, options, create, timing = {}) {
       return [...current === void 0 ? [] : [current], ...slots.filter((slot2) => !request.tried.has(slot2.id))];
     };
   }
+  const recoverCredential = async (request) => {
+    const failover = accountFailoverEnabled();
+    const resign = accountResignOnceEnabled();
+    if (!failover && !resign) return false;
+    if (request.failovers >= CREDENTIAL_FAILOVER_MAX) return false;
+    const currentId = request.account?.entry.id ?? options.currentAccountId?.();
+    if (resign && scoped.refresh !== void 0 && !request.authRefreshes.has(currentId)) {
+      try {
+        await scoped.refresh(currentId, "auth");
+        if (pool !== void 0 && currentId !== void 0) {
+          const entry = pool.listAccountsByProvider(provider).find((account) => account.id === currentId);
+          const credential = entry === void 0 ? void 0 : await pool.resolveCredentialForAccount(currentId);
+          if (entry !== void 0 && credential !== void 0) {
+            request.pinned = { entry, credential };
+            return true;
+          }
+        }
+        request.account = void 0;
+        return true;
+      } catch (refreshError) {
+        if (!isAbnormalNetworkError(refreshError) && !failover) {
+          return false;
+        }
+      }
+    }
+    if (!failover) return false;
+    request.failovers += 1;
+    if (currentId !== void 0) request.tried.add(currentId);
+    request.account = void 0;
+    if (options.nextAccount !== void 0) {
+      const next = await options.nextAccount(request.model, new Set(request.tried));
+      if (next === void 0) return false;
+      const entry = pool?.listAccountsByProvider(provider).find((account) => account.id === next.accountId);
+      if (entry === void 0) return false;
+      request.pinned = { entry, credential: next.credential };
+      return true;
+    }
+    if (pool !== void 0) {
+      const next = await pool.getAvailableAccount(provider, request.model, request.tried);
+      if (next === null) return false;
+      request.pinned = next;
+      return true;
+    }
+    if (options.identitySlots !== void 0) {
+      if (request.slot !== void 0) request.tried.add(request.slot.id);
+      const next = pickSlot(await options.identitySlots(request.model), request.model, request.tried);
+      if (next === void 0) return false;
+      request.slot = next;
+      return true;
+    }
+    return false;
+  };
   const adapter = create(scoped);
   const stream = async function* (input, open) {
     const { model, signal } = input;
-    const request = { owner: options, provider, model, tried: /* @__PURE__ */ new Set(), credentialRefreshes: /* @__PURE__ */ new Set(), authRefreshes: /* @__PURE__ */ new Set() };
+    const request = { owner: options, provider, model, tried: /* @__PURE__ */ new Set(), credentialRefreshes: /* @__PURE__ */ new Set(), authRefreshes: /* @__PURE__ */ new Set(), failovers: 0 };
     const deadline = now() + 30 * 6e4;
     let attempts = 0, queued = 0, since;
     let delivered = false;
@@ -32433,40 +33140,44 @@ function withQueueAccountRotation(provider, options, create, timing = {}) {
           yield step.value;
         }
       } catch (error) {
-        if (!(error instanceof ModelQueuedError) || delivered) throw error;
-        signal?.throwIfAborted();
-        if (++attempts > QUEUE_MAX_ATTEMPTS || now() >= deadline) {
-          throw new LlmError2(`${provider}: \u6392\u961F\u91CD\u8BD5\u6B21\u6570\u6216\u7B49\u5F85\u65F6\u95F4\u5DF2\u7528\u5C3D`, "QUEUE");
-        }
-        queued += 1;
-        since ??= now();
-        if (queued >= 3 || now() - since >= 2e4) {
-          queued = 0;
-          since = now();
-          if (scoped.nextAccount !== void 0) {
-            const next = await requests.run(request, () => scoped.nextAccount(model, request.tried));
-            if (next !== void 0) continue;
-          } else if (pool !== void 0) {
-            const next = await pool.getAvailableAccount(provider, model, request.tried);
-            if (next !== null) {
-              remember(request, next);
-              continue;
-            }
-          } else if (options.identitySlots !== void 0 && request.slot !== void 0) {
-            const next = pickSlot(await options.identitySlots(model), model, request.tried);
-            if (next !== void 0) {
-              request.slot = next;
-              request.tried.add(next.id);
-              continue;
+        if (error instanceof ModelQueuedError && !delivered) {
+          signal?.throwIfAborted();
+          if (++attempts > QUEUE_MAX_ATTEMPTS || now() >= deadline) {
+            throw new LlmError2(`${provider}: \u6392\u961F\u91CD\u8BD5\u6B21\u6570\u6216\u7B49\u5F85\u65F6\u95F4\u5DF2\u7528\u5C3D`, "QUEUE");
+          }
+          queued += 1;
+          since ??= now();
+          if (queued >= 3 || now() - since >= 2e4) {
+            queued = 0;
+            since = now();
+            if (scoped.nextAccount !== void 0) {
+              const next = await requests.run(request, () => scoped.nextAccount(model, request.tried));
+              if (next !== void 0) continue;
+            } else if (pool !== void 0) {
+              const next = await pool.getAvailableAccount(provider, model, request.tried);
+              if (next !== null) {
+                remember(request, next);
+                continue;
+              }
+            } else if (options.identitySlots !== void 0 && request.slot !== void 0) {
+              const next = pickSlot(await options.identitySlots(model), model, request.tried);
+              if (next !== void 0) {
+                request.slot = next;
+                request.tried.add(next.id);
+                continue;
+              }
             }
           }
+          const waitMs = Math.min(Math.max(100, error.retryAfterMs ?? 1e3), QUEUE_MAX_DELAY_MS, deadline - now());
+          try {
+            options.onQueueWait?.({ provider, model, attempt: attempts, retryAfterMs: waitMs, queueInfo: error.queueInfo });
+          } catch {
+          }
+          await sleep5(waitMs, signal);
+          continue;
         }
-        const waitMs = Math.min(Math.max(100, error.retryAfterMs ?? 1e3), QUEUE_MAX_DELAY_MS, deadline - now());
-        try {
-          options.onQueueWait?.({ provider, model, attempt: attempts, retryAfterMs: waitMs, queueInfo: error.queueInfo });
-        } catch {
-        }
-        await sleep5(waitMs, signal);
+        if (delivered || !isCredentialFailure(error)) throw error;
+        if (!await requests.run(request, () => recoverCredential(request))) throw error;
       } finally {
         await requests.run(request, () => iterator.return?.());
       }
@@ -32502,324 +33213,7 @@ import { credentialRef as credentialRef2 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/backup.ts
 import { credentialRef } from "@deepseek-ai/dsh-credentials";
-import { randomUUID } from "node:crypto";
-
-// vendor/channel-pack/src/channel-pack-store.ts
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
-import Schema from "@deepseek-ai/schemastery";
-
-// vendor/channel-pack/src/settings-compat.ts
-function readService(ctx, key) {
-  const get = ctx?.get;
-  if (typeof get !== "function") return void 0;
-  return get.call(ctx, key);
-}
-function settingsOf(ctx) {
-  return readService(ctx, "settings");
-}
-function hasLegacyNamespaceRegistration(settings) {
-  return typeof settings?.register === "function";
-}
-function suppressAutoSettingsPage(ctx) {
-  const settings = settingsOf(ctx);
-  if (typeof settings?.configure !== "function") return;
-  const configure = settings.configure.bind(settings);
-  const owner = ctx.fiber;
-  const effect = ctx.effect;
-  const register = () => configure({ auto: false }, owner);
-  try {
-    if (typeof effect === "function") effect.call(ctx, register, "channel-pack: settings presentation");
-    else register();
-  } catch {
-  }
-}
-
-// vendor/channel-pack/src/channel-pack-store.ts
-var CHANNEL_PACK_NS = "channel-pack";
-var channelPackSchema = Schema.object({
-  accounts: Schema.array(Schema.any()).default([]),
-  disabledModels: Schema.dict(Schema.any()).default({}),
-  loomyPermanentLocked: Schema.boolean().default(false),
-  gatewayEnabled: Schema.boolean().default(true),
-  providerOrder: Schema.array(Schema.string()).default([])
-});
-function sanitizeGatewayEnabled(raw) {
-  return raw !== false;
-}
-function sanitizeProviderOrder(raw) {
-  if (!Array.isArray(raw)) return [];
-  const seen = /* @__PURE__ */ new Set();
-  const result = [];
-  for (const id of raw) {
-    if (typeof id !== "string" || id.length === 0 || seen.has(id)) continue;
-    seen.add(id);
-    result.push(id);
-  }
-  return result;
-}
-function sanitizePermanentLocks(raw) {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
-  const result = {};
-  for (const [provider, value] of Object.entries(raw)) {
-    if (value === true && provider.length > 0) result[provider] = true;
-  }
-  return result;
-}
-function mergeLegacyLoomyLock(locks, legacyLoomyLocked) {
-  if (locks.loomy === void 0 && legacyLoomyLocked === true) return { ...locks, loomy: true };
-  return locks;
-}
-function sanitizeDisabledModels(raw) {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
-  const result = {};
-  for (const [provider, value] of Object.entries(raw)) {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) continue;
-    const perProvider = {};
-    for (const [modelId, flag] of Object.entries(value)) {
-      if (flag === true) perProvider[modelId] = true;
-    }
-    if (Object.keys(perProvider).length > 0) result[provider] = perProvider;
-  }
-  return result;
-}
-function sanitizeAccounts(raw) {
-  if (!Array.isArray(raw)) return [];
-  const accounts = [];
-  for (const entry of raw) {
-    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) continue;
-    const candidate = entry;
-    if (typeof candidate.id !== "string" || candidate.id.length === 0) continue;
-    if (typeof candidate.provider !== "string" || candidate.provider.length === 0) continue;
-    if (typeof candidate.credentialRef !== "string" || candidate.credentialRef.length === 0) continue;
-    accounts.push({
-      ...candidate,
-      enabled: candidate.enabled !== false,
-      refreshable: candidate.refreshable !== false,
-      nickname: typeof candidate.nickname === "string" ? candidate.nickname : candidate.id,
-      createdAt: typeof candidate.createdAt === "number" ? candidate.createdAt : Date.now()
-    });
-  }
-  return accounts;
-}
-var SettingsStore = class {
-  constructor(scope) {
-    this.scope = scope;
-  }
-  kind = "settings";
-  load() {
-    const value = this.scope.get();
-    if (value === void 0 || value === null) return void 0;
-    return {
-      accounts: sanitizeAccounts(value.accounts),
-      disabledModels: sanitizeDisabledModels(value.disabledModels),
-      // 只是**镜像**（权威表在 permanent-locks.json）；老文档没这个键 → false。
-      loomyPermanentLocked: value.loomyPermanentLocked === true,
-      // 老文档没这个键 → 启用，与升级前行为一致。
-      gatewayEnabled: sanitizeGatewayEnabled(value.gatewayEnabled),
-      // 老文档没这个键 → 空数组（未自定义），展示侧按声明顺序渲染。
-      providerOrder: sanitizeProviderOrder(value.providerOrder)
-    };
-  }
-  async save(state) {
-    await this.scope.replace({
-      accounts: state.accounts,
-      disabledModels: state.disabledModels,
-      // 镜像字段由 AccountPool 与独立文档**同源写出**：同机上只认这个字段的
-      // 旧版本代码（其它 profile）读它、也会原样写回它，故两边不会脱节。
-      loomyPermanentLocked: state.loomyPermanentLocked === true,
-      // 开关丢失只会让网关回到默认启用（可逆），故接受老版本重写时丢掉本键。
-      gatewayEnabled: state.gatewayEnabled !== false,
-      // 顺序丢失只会回到声明顺序（可逆，重拖一次即恢复），同理接受丢失。
-      providerOrder: state.providerOrder ?? []
-    });
-  }
-};
-var MemoryStore = class {
-  kind = "memory";
-  state;
-  load() {
-    return this.state;
-  }
-  async save(state) {
-    this.state = state;
-  }
-};
-var REF_PREFIX_TO_PROVIDER = [
-  ["LOBSTERAI", "lobsterai"],
-  ["QODER", "qoder"],
-  ["QODERCN", "qodercn"],
-  ["TRAE", "trae"],
-  ["CLINE", "cline"],
-  ["LOOMY", "loomy"],
-  ["RACCOON", "raccoon"],
-  // ⚠️ 第 12 个 provider（上游 2026-10-02 合并）—— 曾漏加，见上方注释 ②。
-  ["MINIMAX", "minimax"],
-  ["ZCODE", "zcode"],
-  // ⚠️ 第 13 个 provider（opencode，2026-10-01）—— 与上面 minimax 同款坑：
-  // 漏加会让「恢复备份」认不出 opencode 账号（见上方注释 ②）。
-  ["OPENCODE", "opencode"],
-  // ⚠️ 第 14 个 provider（gemini，2026-10-03）—— 同款坑第 **三** 次。
-  // 漏加 = `GEMINI_ACCOUNT_*` 的账号在 `state.json` 缺失时静默消失
-  //（凭据还在 `.credentials.yaml` 里，只是索引建不出来，用户只能重新授权）。
-  // 本表与客户端 `PROVIDERS` 的一致性由
-  // `tests/unit/channel-pack-store.spec.ts` 的「恢复表覆盖客户端 PROVIDERS 的全部
-  // provider（从真实清单派生）」用例锁死 —— 合并新增 provider 前**先跑它**。
-  ["GEMINI", "gemini"]
-];
-function isSupportedProvider(provider) {
-  return typeof provider === "string" && REF_PREFIX_TO_PROVIDER.some(([, id]) => id === provider);
-}
-var ACCOUNT_REF_RE = new RegExp(
-  // ⚠️ 按前缀长度**降序**排列：`QODERCN` 必须排在 `QODER` 之前。虽然正则的
-  // 回溯最终仍能让 `QODERCN_*` 匹配成功（所以顺序错了也**暂时**看不出问题），
-  // 但那时匹配结果就取决于引擎的尝试顺序而非规则 —— 一旦将来加入更多同前缀的
-  // provider（如 `QODERX`），就会变成静默错归属：账号挂到 `qoder` 面板，而它的
-  // 凭据是 CN 的，请求必然失败。故这里显式定序，而非依赖回溯。
-  `^(${REF_PREFIX_TO_PROVIDER.map(([prefix]) => prefix).sort((a, b) => b.length - a.length).join("|")})_ACCOUNT_([0-9A-Fa-f]{6,})$`
-);
-function extractCredentialRefNames(text) {
-  const names = [];
-  let inRefs = false;
-  for (const line2 of text.split(/\r?\n/)) {
-    if (/^refs:\s*$/.test(line2)) {
-      inRefs = true;
-      continue;
-    }
-    if (!inRefs) continue;
-    if (/^\S/.test(line2)) break;
-    const match = /^\s{2,}([A-Z][A-Z0-9_]*):/.exec(line2);
-    if (match?.[1] !== void 0) names.push(match[1]);
-  }
-  return names;
-}
-function accountFromCredentialRef(ref) {
-  const match = ACCOUNT_REF_RE.exec(ref);
-  if (match === null) return void 0;
-  const prefix = match[1];
-  const suffix = match[2];
-  if (prefix === void 0 || suffix === void 0) return void 0;
-  const provider = REF_PREFIX_TO_PROVIDER.find(([candidate]) => candidate === prefix)?.[1];
-  if (provider === void 0) return void 0;
-  const id = `${provider}-${suffix.toLowerCase()}`;
-  return {
-    id,
-    provider,
-    nickname: id,
-    enabled: true,
-    credentialRef: ref,
-    createdAt: Date.now(),
-    refreshable: true
-  };
-}
-var FileStore = class {
-  constructor(home, path2, logger2) {
-    this.home = home;
-    this.path = path2;
-    this.logger = logger2;
-  }
-  kind = "file";
-  load() {
-    try {
-      if (!existsSync(this.path)) return this.bootstrapFromCredentialRefs();
-      const parsed = JSON.parse(readFileSync(this.path, "utf-8"));
-      if (typeof parsed !== "object" || parsed === null) return void 0;
-      const value = parsed;
-      return {
-        accounts: sanitizeAccounts(value.accounts),
-        disabledModels: sanitizeDisabledModels(value.disabledModels),
-        // 只是镜像（权威表在 permanent-locks.json）；老文档没这个键 → false。
-        loomyPermanentLocked: value.loomyPermanentLocked === true,
-        // 老文档没这个键 → 启用，与升级前行为一致。
-        gatewayEnabled: sanitizeGatewayEnabled(value.gatewayEnabled),
-        // 老文档没这个键 → 空数组（未自定义），展示侧按声明顺序渲染。
-        providerOrder: sanitizeProviderOrder(value.providerOrder)
-      };
-    } catch (error) {
-      this.logger?.warn(`[channel-pack] \u8BFB\u53D6 ${this.path} \u5931\u8D25\uFF0C\u672C\u6B21\u4EE5\u7A7A\u5217\u8868\u542F\u52A8: ${String(error)}`);
-      return void 0;
-    }
-  }
-  async save(state) {
-    this.write(state);
-  }
-  write(state) {
-    mkdirSync(join(this.home, "channel-pack"), { recursive: true });
-    const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, JSON.stringify(state, null, 2), "utf-8");
-    renameSync(tmp, this.path);
-  }
-  /**
-   * 首次启动的数据恢复（**仅在状态文档不存在时**执行一次）。
-   *
-   * 背景：0.1.7 启动时 `SettingsForms.importLegacyDocument()` 把
-   * `$DSH_HOME/settings.yaml` 改名为 `settings.yaml.imported`，并按「section id
-   * = profile 条目 id」逐段导入 —— `channel-pack` 不对应任何条目，该段导入失败、
-   * 只留在改名后的文件里。于是老用户的账号索引成了孤儿（凭据本体仍在
-   * `.credentials.yaml` 中，完好无损）。
-   *
-   * 这里据凭据 ref 名重建索引：能恢复「有哪些账号、属于哪个 provider、用哪个
-   * credentialRef」，**恢复不了**昵称/顺序/限流时间戳（那三项只在旧 settings
-   * 文档里，而本项目没有 YAML 解析依赖）。重建结果立即落盘，故只做一次。
-   */
-  bootstrapFromCredentialRefs() {
-    const credentialsPath = join(this.home, ".credentials.yaml");
-    try {
-      if (!existsSync(credentialsPath)) return void 0;
-      const accounts = extractCredentialRefNames(readFileSync(credentialsPath, "utf-8")).flatMap((ref) => accountFromCredentialRef(ref) ?? []);
-      if (accounts.length === 0) return void 0;
-      const state = {
-        accounts,
-        disabledModels: {},
-        // 凭据文件里没有任何锁定信息 → 镜像写 false（权威表另有其文档）。
-        loomyPermanentLocked: false,
-        // 恢复出的文档本来就不含任何开关信息 → 启用（与全新安装一致）。
-        gatewayEnabled: true,
-        // 凭据文件里也没有顺序信息 → 空数组（未自定义，与全新安装一致）。
-        providerOrder: []
-      };
-      try {
-        this.write(state);
-      } catch (error) {
-        this.logger?.warn(`[channel-pack] \u6062\u590D\u51FA\u7684\u8D26\u53F7\u672A\u80FD\u843D\u76D8\uFF08\u4EC5\u672C\u6B21\u6709\u6548\uFF09: ${String(error)}`);
-      }
-      this.logger?.info(
-        `[channel-pack] \u5DF2\u4ECE .credentials.yaml \u6062\u590D ${accounts.length} \u4E2A\u8D26\u53F7\uFF08\u6635\u79F0/\u987A\u5E8F/\u9650\u6D41\u6807\u8BB0\u65E0\u6CD5\u6062\u590D\uFF1B\u65E7\u6570\u636E\u4ECD\u5728 settings.yaml.imported \u7684 channel-pack \u6BB5\uFF09`
-      );
-      return state;
-    } catch (error) {
-      this.logger?.warn(`[channel-pack] \u8D26\u53F7\u6062\u590D\u5931\u8D25\uFF08\u5FFD\u7565\uFF09: ${String(error)}`);
-      return void 0;
-    }
-  }
-};
-function resolveChannelPackHome(ctx) {
-  const override = process.env.DSH_CHANNEL_PACK_STATE_DIR;
-  if (override !== void 0 && override.trim().length > 0) return override.trim();
-  const profileHome = readService(ctx, "profileContext")?.home;
-  if (typeof profileHome === "string" && profileHome.length > 0) return profileHome;
-  const envHome = process.env.DSH_HOME;
-  if (envHome !== void 0 && envHome.trim().length > 0) return envHome.trim();
-  return join(homedir(), ".dsh");
-}
-function createChannelPackStore(ctx) {
-  const settings = settingsOf(ctx);
-  if (hasLegacyNamespaceRegistration(settings) && settings !== void 0) {
-    try {
-      const scope = settings.register(CHANNEL_PACK_NS, channelPackSchema);
-      return new SettingsStore(scope);
-    } catch (error) {
-      ctx.logger?.warn?.(`[channel-pack] settings namespace \u6CE8\u518C\u5931\u8D25\uFF0C\u6539\u7528\u672C\u5730\u72B6\u6001\u6587\u6863: ${String(error)}`);
-    }
-  }
-  const home = resolveChannelPackHome(ctx);
-  if (home === void 0) {
-    ctx.logger?.warn?.("[channel-pack] \u65E0\u6CD5\u5B9A\u4F4D DSH home\uFF0C\u8D26\u53F7\u5217\u8868\u4E0E\u6A21\u578B\u9ED1\u540D\u5355\u4EC5\u5B58\u5728\u4E8E\u5185\u5B58\u4E2D");
-    return new MemoryStore();
-  }
-  return new FileStore(home, join(home, "channel-pack", "state.json"), ctx.logger);
-}
+import { randomUUID as randomUUID2 } from "node:crypto";
 
 // vendor/channel-pack/src/types.ts
 var BACKUP_FORMAT = "channel-pack/backup";
@@ -32957,7 +33351,7 @@ async function importBackup(credentials, pool, raw) {
       }
       if (unchanged) refs.set(name2, original);
       else {
-        const ref = credentialRef("OFM_RESTORE_" + randomUUID().replaceAll("-", "").toUpperCase());
+        const ref = credentialRef("OFM_RESTORE_" + randomUUID2().replaceAll("-", "").toUpperCase());
         refs.set(name2, ref);
         staged.push({ ref, value });
       }
@@ -32991,8 +33385,8 @@ async function importBackup(credentials, pool, raw) {
 }
 
 // vendor/channel-pack/src/permanent-lock-store.ts
-import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync2, renameSync as renameSync2, writeFileSync as writeFileSync2 } from "node:fs";
-import { join as join2 } from "node:path";
+import { existsSync as existsSync2, mkdirSync as mkdirSync3, readFileSync as readFileSync3, renameSync as renameSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join3 } from "node:path";
 var PERMANENT_LOCKS_FILE = "permanent-locks.json";
 var MemoryLockStore = class {
   kind = "memory";
@@ -33015,7 +33409,7 @@ var FileLockStore = class {
   load() {
     try {
       if (!existsSync2(this.path)) return { exists: false, locks: {} };
-      const parsed = JSON.parse(readFileSync2(this.path, "utf-8"));
+      const parsed = JSON.parse(readFileSync3(this.path, "utf-8"));
       return { exists: true, locks: sanitizePermanentLocks(locksFieldOf(parsed)) };
     } catch (error) {
       this.logger?.warn(`[channel-pack] \u8BFB\u53D6 ${this.path} \u5931\u8D25\uFF0C\u6309\u672A\u9501\u5B9A\u5904\u7406: ${String(error)}`);
@@ -33023,10 +33417,10 @@ var FileLockStore = class {
     }
   }
   async save(locks) {
-    mkdirSync2(join2(this.path, ".."), { recursive: true });
+    mkdirSync3(join3(this.path, ".."), { recursive: true });
     const tmp = `${this.path}.tmp`;
-    writeFileSync2(tmp, JSON.stringify({ schema: SCHEMA, locks }, null, 2), "utf-8");
-    renameSync2(tmp, this.path);
+    writeFileSync3(tmp, JSON.stringify({ schema: SCHEMA, locks }, null, 2), "utf-8");
+    renameSync3(tmp, this.path);
   }
 };
 var SCHEMA = "channel-pack/permanent-locks/v1";
@@ -33043,7 +33437,7 @@ function createPermanentLockStore(ctx) {
     ctx.logger?.warn?.("[channel-pack] \u65E0\u6CD5\u5B9A\u4F4D DSH home\uFF0C\u6C38\u4E45\u79EF\u5206\u9501\u5B9A\u5F00\u5173\u4EC5\u5B58\u5728\u4E8E\u5185\u5B58\u4E2D");
     return new MemoryLockStore();
   }
-  return new FileLockStore(join2(home, "channel-pack", PERMANENT_LOCKS_FILE), ctx.logger);
+  return new FileLockStore(join3(home, "channel-pack", PERMANENT_LOCKS_FILE), ctx.logger);
 }
 
 // vendor/channel-pack/src/account-pool.ts
@@ -34529,42 +34923,6 @@ function lobsteraiProductById(id) {
   return ALL_LOBSTERAI_PRODUCTS.find((product) => product.id === id);
 }
 
-// vendor/channel-pack/src/image-budget.ts
-var REQUEST_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
-var RACCOON_REQUEST_IMAGE_MAX_BYTES = 512 * 1024;
-var DEFAULT_BODY_LIMITED_IMAGE_MAX_BYTES = 1024 * 1024;
-var DEFAULT_IMAGE_PIXEL_BUDGET = 64e4;
-function fitImageToPixelBudget(width, height, maxPixels) {
-  if (!isPositiveFinite(width) || !isPositiveFinite(height)) return void 0;
-  if (!isPositiveFinite(maxPixels)) return void 0;
-  if (width * height <= maxPixels) return { width: Math.floor(width), height: Math.floor(height) };
-  const scale = Math.sqrt(maxPixels / (width * height));
-  const targetWidth = Math.max(1, Math.floor(width * scale));
-  const targetHeight = Math.max(1, Math.floor(height * scale));
-  return { width: targetWidth, height: targetHeight };
-}
-function requestImageTargetFor(width, height, maxPixels, maxBytes = REQUEST_IMAGE_MAX_BYTES) {
-  const fitted = fitImageToPixelBudget(width, height, maxPixels ?? DEFAULT_IMAGE_PIXEL_BUDGET);
-  if (fitted === void 0) return void 0;
-  return { width: fitted.width, height: fitted.height, maxBytes: maxBytes ?? REQUEST_IMAGE_MAX_BYTES };
-}
-async function projectRequestImage(attachment, options) {
-  const readImageRequest = options.readImageRequest;
-  if (readImageRequest === void 0) return void 0;
-  const { width, height } = attachment;
-  if (typeof width !== "number" || typeof height !== "number") return void 0;
-  const target = requestImageTargetFor(width, height, options.pixelBudget, options.maxBytes);
-  if (target === void 0) return void 0;
-  try {
-    return await readImageRequest(attachment, target);
-  } catch {
-    return void 0;
-  }
-}
-function isPositiveFinite(value) {
-  return typeof value === "number" && Number.isFinite(value) && value > 0;
-}
-
 // vendor/channel-pack/src/lobsterai-errors.ts
 var LOBSTERAI_HARD_CREDIT_MARKERS = [
   "insufficient credit",
@@ -35065,8 +35423,8 @@ function isProseTruncatedByStopString(text) {
 }
 
 // vendor/channel-pack/src/dead-model-store.ts
-import { existsSync as existsSync3, mkdirSync as mkdirSync3, readFileSync as readFileSync3, renameSync as renameSync3, writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join3 } from "node:path";
+import { existsSync as existsSync3, mkdirSync as mkdirSync4, readFileSync as readFileSync4, renameSync as renameSync4, writeFileSync as writeFileSync4 } from "node:fs";
+import { join as join4 } from "node:path";
 var DEAD_MODELS_FILE = "dead-models.json";
 var SCHEMA2 = "channel-pack/dead-models/v1";
 var DEFAULT_TTL_DAYS = 30;
@@ -35179,17 +35537,17 @@ var FileDeadModelStore = class {
   load() {
     try {
       if (!existsSync3(this.path)) return {};
-      return sanitize(JSON.parse(readFileSync3(this.path, "utf-8")));
+      return sanitize(JSON.parse(readFileSync4(this.path, "utf-8")));
     } catch (error) {
       this.logger?.warn(`[channel-pack] \u8BFB\u53D6 ${this.path} \u5931\u8D25\uFF0C\u6309\u65E0\u5931\u6548\u8BB0\u5F55\u5904\u7406: ${String(error)}`);
       return {};
     }
   }
   save(records) {
-    mkdirSync3(join3(this.path, ".."), { recursive: true });
+    mkdirSync4(join4(this.path, ".."), { recursive: true });
     const tmp = `${this.path}.tmp`;
-    writeFileSync3(tmp, JSON.stringify({ schema: SCHEMA2, providers: records }, null, 2), "utf-8");
-    renameSync3(tmp, this.path);
+    writeFileSync4(tmp, JSON.stringify({ schema: SCHEMA2, providers: records }, null, 2), "utf-8");
+    renameSync4(tmp, this.path);
   }
 };
 var store;
@@ -35203,7 +35561,7 @@ function ensureStore() {
     logger?.warn("[channel-pack] \u65E0\u6CD5\u5B9A\u4F4D DSH home\uFF0C\u5DF2\u5931\u6548\u6A21\u578B\u8BB0\u5F55\u4EC5\u5B58\u5728\u4E8E\u5185\u5B58\u4E2D");
     store = new MemoryDeadModelStore();
   } else {
-    store = new FileDeadModelStore(join3(home, "channel-pack", DEAD_MODELS_FILE), logger);
+    store = new FileDeadModelStore(join4(home, "channel-pack", DEAD_MODELS_FILE), logger);
   }
   return store;
 }
@@ -36457,7 +36815,7 @@ function buildLobsteraiModelsUrl(product, credential, clientVersion) {
 import { LlmAdapter as LlmAdapter2, LlmError as LlmError7, ReasoningEffortId as ReasoningEffortId2 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/qoder.ts
-import { createHash as createHash4, randomUUID as randomUUID2, randomBytes as randomBytes3 } from "node:crypto";
+import { createHash as createHash4, randomUUID as randomUUID3, randomBytes as randomBytes3 } from "node:crypto";
 var QODER_REQUEST_TIMEOUT_MS = 3e4;
 var QODER_LOGIN_TIMEOUT_MS = 3e5;
 var QODER_POLL_INTERVAL_MS = 1e3;
@@ -36480,8 +36838,8 @@ function createQoderPkce() {
 function createQoderDeviceSession(machineId) {
   return {
     pkce: createQoderPkce(),
-    nonce: randomUUID2(),
-    machineId: machineId ?? randomUUID2()
+    nonce: randomUUID3(),
+    machineId: machineId ?? randomUUID3()
   };
 }
 function buildQoderAuthUrl(session, product) {
@@ -36617,9 +36975,9 @@ function withQoderNickname(credential, nickname) {
 }
 
 // vendor/channel-pack/src/qoder-wasm.ts
-import { readFileSync as readFileSync4 } from "node:fs";
+import { readFileSync as readFileSync5 } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dirname, resolve } from "node:path";
+import { dirname as dirname2, resolve } from "node:path";
 
 // vendor/channel-pack/src/harness-identity.ts
 function compatibleHarnessIdentity(text) {
@@ -36648,7 +37006,7 @@ function compatibleHarnessPromptMessage(message) {
 }
 
 // vendor/channel-pack/src/qoder-wasm.ts
-var WASM_PATH = resolve(dirname(fileURLToPath(import.meta.url)), "qoder-auth-wasm.wasm");
+var WASM_PATH = resolve(dirname2(fileURLToPath(import.meta.url)), "qoder-auth-wasm.wasm");
 var COSY_VERSION = "1.1.49";
 var IMPORT_MODULE = "./qoder_auth_wasm_bg.js";
 function buildQoderInferPayload(ask, requestId = crypto.randomUUID()) {
@@ -36731,7 +37089,7 @@ async function getGlue() {
   return gluePromise;
 }
 async function createGlue() {
-  const bytes = readFileSync4(WASM_PATH);
+  const bytes = readFileSync5(WASM_PATH);
   const module = await WebAssembly.compile(bytes);
   let exports = {};
   let cachedHeap = null;
@@ -39004,137 +39362,12 @@ function registerQoderLlm(ctx, options) {
 }
 
 // vendor/channel-pack/src/trae-adapter.ts
-import { randomUUID as randomUUID3 } from "node:crypto";
+import { randomUUID as randomUUID4 } from "node:crypto";
 import { LlmAdapter as LlmAdapter3, LlmError as LlmError8, ReasoningEffortId as ReasoningEffortId3 } from "@deepseek-ai/dsh-llm";
 import { ToolCallId as ToolCallId3 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/trae.ts
 import { createHash as createHash5 } from "node:crypto";
-
-// vendor/channel-pack/src/trae-product.ts
-var TRAE_AGENT_HOST = "https://trae-api-cn.mchost.guru";
-var TRAE_UG_HOST = "https://api.trae.cn";
-var TRAE_OAUTH_HOST = "https://api.trae.com.cn";
-var TRAE_CONSOLE_HOST = "https://www.trae.cn";
-var TRAE_FALLBACK_MODELS = [
-  { id: "qwen4-max", name: "Qwen4-Max (Pro+)", requiredPlan: "pro-plus" },
-  { id: "qwen3.8-max", name: "Qwen3.8-Max" },
-  { id: "glm-5.4", name: "GLM-5.4" },
-  { id: "glm-5.3-flashx", name: "GLM-5.3-FlashX" },
-  { id: "glm-5.3", name: "GLM-5.3" },
-  { id: "glm-5.3-flash", name: "GLM-5.3-Flash" },
-  { id: "kimi-k3.1-pro", name: "Kimi-K3.1-Pro" },
-  { id: "kimi-k3.1-highspeed", name: "Kimi-K3.1-Highspeed" },
-  { id: "kimi-k2.8-preview", name: "Kimi-K2.8-Preview" },
-  { id: "mimo-v2.6-pro", name: "MiMo-V2.6-Pro" },
-  { id: "mimo-v2.6-flash", name: "MiMo-V2.6-Flash" },
-  { id: "minimax-m3.1-flash", name: "MiniMax-M3.1-Flash" },
-  { id: "step-5", name: "Step-5" },
-  { id: "step-5-preview", name: "Step-5-Preview" },
-  { id: "DeepSeek-V4.1-Flash-1017", name: "DeepSeek-V4.1-Flash-1017" },
-  { id: "DeepSeek-V4.1-Flash", name: "DeepSeek-V4.1-Flash" },
-  { id: "DeepSeek-V4-Flash-Official", name: "DeepSeek V4 Flash Official", contextWindow: 2e5 },
-  { id: "Doubao-Seed-2.1-Pro", name: "Doubao Seed 2.1 Pro", contextWindow: 2e5 },
-  { id: "seed-code-pro-0430", name: "Seed Code Pro 0430", contextWindow: 2e5 },
-  { id: "Doubao-Seed-2.1-Turbo", name: "Doubao Seed 2.1 Turbo", contextWindow: 2e5 },
-  { id: "Doubao-Seed-2.0-Code", name: "Doubao Seed 2.0 Code", contextWindow: 2e5 },
-  { id: "browser_use_subagent", name: "Browser Use Subagent", contextWindow: 2e5, isHidden: true },
-  { id: "glm-5.2", name: "GLM-5.2", contextWindow: 2e5 },
-  { id: "glm-5-turbo", name: "GLM-5 Turbo", contextWindow: 2e5 },
-  { id: "glm-5", name: "GLM-5", contextWindow: 2e5 },
-  { id: "DeepSeek-V4-Pro", name: "DeepSeek V4 Pro", contextWindow: 2e5 },
-  { id: "DeepSeek-V4-Flash", name: "DeepSeek V4 Flash", contextWindow: 2e5 },
-  { id: "kimi-k3", name: "Kimi K3", contextWindow: 2e5 },
-  { id: "kimi-k2.7-code", name: "Kimi K2.7 Code", contextWindow: 2e5 },
-  { id: "kimi-k2.6", name: "Kimi K2.6", contextWindow: 2e5 },
-  { id: "minimax-m3", name: "MiniMax M3", contextWindow: 2e5 },
-  { id: "qwen-3.7-plus", name: "Qwen 3.7 Plus", contextWindow: 2e5 },
-  { id: "sagitta", name: "Sagitta", contextWindow: 2e5 },
-  { id: "aquila", name: "Aquila", contextWindow: 2e5 },
-  { id: "custom_model_gemini", name: "Custom Gemini", contextWindow: 2e5 },
-  { id: "custom_model_placeholder", name: "Custom Placeholder", contextWindow: 2e5 },
-  { id: "custom_model_1M_text", name: "Custom 1M Text", contextWindow: 2e5 },
-  { id: "custom_model_1M", name: "Custom 1M", contextWindow: 2e5 },
-  { id: "custom_model_kimi", name: "Custom Kimi", contextWindow: 2e5 },
-  { id: "custom_model_claude", name: "Custom Claude", contextWindow: 2e5 },
-  { id: "custom_model_gpt-5", name: "Custom GPT-5", contextWindow: 2e5 },
-  { id: "custom_model_no-fc", name: "Custom No-FC", contextWindow: 2e5 },
-  { id: "custom_model_deepseek_chat", name: "Custom DeepSeek Chat", contextWindow: 2e5 },
-  { id: "custom_model_deepseek_reasoner", name: "Custom DeepSeek Reasoner", contextWindow: 2e5 },
-  { id: "custom_model_deepseek_v4", name: "Custom DeepSeek V4", contextWindow: 2e5 },
-  { id: "explore_sub_agent_v13", name: "Explore Sub Agent V13", contextWindow: 2e5, isHidden: true },
-  { id: "explore_sub_agent_v2", name: "Explore Sub Agent V2", contextWindow: 2e5, isHidden: true },
-  { id: "summary", name: "Summary", contextWindow: 2e5, isHidden: true }
-];
-var TRAE_CHANNELS = resolveChannelList(
-  process.env.DSH_TRAE_CHANNELS
-);
-function resolveChannelList(raw) {
-  const fallback = [
-    // ── 通用通道（顺序即优先级）──
-    "solo_agent",
-    "solo_work_lite",
-    "solo_agent_remote",
-    "solo_work_remote",
-    "solo_agent_lite",
-    // ── 专用通道（只有通用通道都不含某模型时才会命中）──
-    "chat_v3",
-    "builder_v3",
-    "solo_coder",
-    "solo_design_lite",
-    "solo_design_remote",
-    "git_ai",
-    "code_reviewer",
-    "code_review_summary",
-    "multimodal",
-    "system_diagnosis"
-  ];
-  if (raw === void 0) return fallback;
-  const parsed = raw.split(",").map((item) => item.trim()).filter((item) => item.length > 0);
-  return parsed.length > 0 ? parsed : fallback;
-}
-function isTruthyFlag(raw) {
-  if (raw === void 0) return false;
-  const value = raw.trim().toLowerCase();
-  return value === "1" || value === "true" || value === "yes";
-}
-function resolveMaxModeModels(raw) {
-  if (raw === void 0) return void 0;
-  const parsed = raw.split(",").map((item) => item.trim()).filter((item) => item.length > 0);
-  return parsed.length > 0 ? parsed : void 0;
-}
-var TRAE = {
-  id: "trae",
-  displayName: "TRAE (\u5B57\u8282)",
-  agentHost: TRAE_AGENT_HOST,
-  ugHost: TRAE_UG_HOST,
-  oauthHost: TRAE_OAUTH_HOST,
-  consoleHost: TRAE_CONSOLE_HOST,
-  clientId: "en1oxy7wnw8j9n",
-  appId: "6eefa01c-1036-4c7e-9ca5-d891f63bfcd8",
-  ideVersion: "0.1.52",
-  ideVersionCode: "20260811",
-  deviceBrand: "Apple",
-  osVersion: "macOS 15.7.4",
-  function: "solo_work_lite",
-  channels: TRAE_CHANNELS,
-  fallbackMaxOutputTokens: 32e3,
-  get maxMode() {
-    return isTruthyFlag(process.env.DSH_TRAE_MAX_MODE);
-  },
-  maxModeModels: resolveMaxModeModels(process.env.DSH_TRAE_MAX_MODELS),
-  hideInternalModels: isTruthyFlag(process.env.DSH_TRAE_HIDE_INTERNAL),
-  pluginVersion: "2.3.62834",
-  defaultCredentialRef: "TRAE_ACCESS_TOKEN",
-  userAgent: "Trae/0.1.52",
-  // 网关按请求体体积设限（≈30 MB 回流内 413 EntryTooBig，#1055），原图截图会很快
-  // 填满；按体积受限车道的档位缩图。只限单张大小，请求总量仍由宿主负责。
-  imagePixelBudget: DEFAULT_IMAGE_PIXEL_BUDGET,
-  imageMaxBytes: DEFAULT_BODY_LIMITED_IMAGE_MAX_BYTES,
-  fallbackModels: TRAE_FALLBACK_MODELS
-};
-
-// vendor/channel-pack/src/trae.ts
 var TRAE_BATCH_MODELS_PATH = "/api/ide/v1/batch_get_detail_param";
 var TRAE_EXCHANGE_PATH = "/cloudide/api/v3/trae/oauth/ExchangeToken";
 var TRAE_USER_INFO_PATH = "/cloudide/api/v3/trae/GetUserInfo";
@@ -40759,7 +40992,7 @@ var TraeAdapter = class extends LlmAdapter3 {
       return;
     }
     const singleTurn = id.startsWith("forward:") || id.startsWith("standalone:") || this.activeBillingSessions.has(id);
-    const sessionId = singleTurn ? randomUUID3() : id;
+    const sessionId = singleTurn ? randomUUID4() : id;
     if (!singleTurn) this.activeBillingSessions.add(id);
     try {
       yield* this.streamTurn(options, { sessionId, singleTurn });
@@ -42682,10 +42915,10 @@ import { LlmError as LlmError10 } from "@deepseek-ai/dsh-llm";
 import { credentialRef as credentialRef3 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/loomy-oauth.ts
-import { randomUUID as randomUUID5 } from "node:crypto";
+import { randomUUID as randomUUID6 } from "node:crypto";
 
 // vendor/channel-pack/src/loomy-sign.ts
-import { createHash as createHash6, createHmac, randomUUID as randomUUID4 } from "node:crypto";
+import { createHash as createHash6, createHmac, randomUUID as randomUUID5 } from "node:crypto";
 function loomyContentMd5(body) {
   if (body.length === 0) return "";
   return createHash6("md5").update(body, "utf8").digest("base64");
@@ -42727,7 +42960,7 @@ function buildLoomySigningString(options) {
 }
 function loomyAuthHeaders(options) {
   const date = (/* @__PURE__ */ new Date()).toUTCString();
-  const nonce = randomUUID4();
+  const nonce = randomUUID5();
   const contentType = options.contentType ?? "application/json";
   const body = options.body ?? "";
   const stringToSign = buildLoomySigningString({ ...options, contentType, body, date, nonce });
@@ -42755,7 +42988,7 @@ function buildLoomyAccountBody(product, param) {
       devid: "web",
       // ⚠️ 硬编码 macOS：客户端在 Windows 上发的也是这个值，照抄不要改。
       ua: "Loomy|Desktop|Electron|macOS",
-      traceid: randomUUID5().replace(/-/g, "")
+      traceid: randomUUID6().replace(/-/g, "")
     },
     param
   };
@@ -42888,7 +43121,7 @@ async function bindLoomySkip(rcode, product, fetcher = fetch) {
 
 // vendor/channel-pack/src/loomy-wechat-login.ts
 import { createServer } from "node:http";
-import { randomUUID as randomUUID6 } from "node:crypto";
+import { randomUUID as randomUUID7 } from "node:crypto";
 
 // vendor/channel-pack/src/loomy-wechat.ts
 var LOOMY_WECHAT_APP_ID = "wx18d60be432287cf8";
@@ -43044,7 +43277,7 @@ async function startLoomyWechatLoginFlow(options) {
     settled = true;
     rejectResult(error);
   };
-  state.uuid = await fetchLoomyWechatUuid(randomUUID6(), fetcher);
+  state.uuid = await fetchLoomyWechatUuid(randomUUID7(), fetcher);
   const server = createServer((request, response) => {
     void handleRequest(request, response, {
       state,
@@ -43577,92 +43810,6 @@ async function claimAllLoomyOnboardingTasks(credential, product, fetcher = fetch
     total: state.total
   };
 }
-
-// vendor/channel-pack/src/refresh.ts
-var REFRESH_LEAD_MS = 36e5;
-var REFRESH_RETRY_MS = 6e5;
-var REFRESH_ABNORMAL_NETWORK_RETRY_MS = 6e4;
-function isAbnormalNetworkError(error) {
-  const message = error instanceof Error ? error.message : String(error);
-  return /fetch failed|ENOTFOUND|ECONNREFUSED|proxy|unresolved host|getaddrinfo/i.test(message);
-}
-function isRefreshTokenExpired(error) {
-  if (!(error instanceof Error)) return false;
-  if (error.name === "RefreshTokenExpiredError") return true;
-  return /refresh[_ ]?token/i.test(error.message);
-}
-function computeFirstRefreshDelayMs(expiresAtMs, nowMs = Date.now()) {
-  if (!Number.isFinite(expiresAtMs)) return 0;
-  const leadTrigger = nowMs + REFRESH_LEAD_MS;
-  if (leadTrigger >= expiresAtMs) return 0;
-  const trigger = new Date(leadTrigger);
-  trigger.setSeconds(Math.floor(60 * Math.random()));
-  const delay = trigger.getTime() - nowMs;
-  return delay > 0 ? delay : 0;
-}
-var RefreshScheduler = class {
-  constructor(refresh, onError = () => {
-  }) {
-    this.refresh = refresh;
-    this.onError = onError;
-  }
-  timer;
-  pending = false;
-  /** 调度代号：stop()/arm() 都会推进它，用于让在途 run() 放弃失败后的重试武装。 */
-  generation = 0;
-  /** 为在 `expiresAtMs` 过期的凭据安排下次刷新；`nowMs` 仅供测试注入。 */
-  arm(expiresAtMs, nowMs = Date.now()) {
-    this.generation++;
-    if (this.timer !== void 0) {
-      clearTimeout(this.timer);
-      this.timer = void 0;
-    }
-    const delay = computeFirstRefreshDelayMs(expiresAtMs, nowMs);
-    this.timer = setTimeout(() => {
-      void this.run();
-    }, delay);
-    this.timer.unref?.();
-  }
-  /** 取消任何待处理的刷新（并让在途 run() 失败后不再重试）。 */
-  stop() {
-    this.generation++;
-    if (this.timer !== void 0) {
-      clearTimeout(this.timer);
-      this.timer = void 0;
-    }
-  }
-  /** 立即执行一次刷新（供启动时已处于到期窗口内的凭据使用）。 */
-  async refreshOnce() {
-    this.stop();
-    await this.run();
-  }
-  async run() {
-    if (this.pending) return;
-    this.pending = true;
-    const generation = this.generation;
-    try {
-      await this.refresh();
-    } catch (error) {
-      this.onError(error);
-      if (generation !== this.generation) {
-        return;
-      }
-      if (isRefreshTokenExpired(error)) {
-        return;
-      }
-      if (this.timer !== void 0) {
-        clearTimeout(this.timer);
-      }
-      const retry = isAbnormalNetworkError(error) ? REFRESH_ABNORMAL_NETWORK_RETRY_MS : REFRESH_RETRY_MS;
-      this.timer = setTimeout(() => {
-        void this.run();
-      }, retry);
-      this.timer.unref?.();
-    } finally {
-      this.pending = false;
-    }
-  }
-};
 
 // vendor/channel-pack/src/expiry-sync.ts
 var EXPIRY_TOLERANCE_MS = 1e3;
@@ -45116,9 +45263,9 @@ import { credentialRef as credentialRef4 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/lobsterai-oauth.ts
 import { createServer as createServer2 } from "node:http";
-import { randomUUID as randomUUID7 } from "node:crypto";
+import { randomUUID as randomUUID8 } from "node:crypto";
 function createLobsteraiLoginSession(nowMs = Date.now()) {
-  return { uuid: randomUUID7(), firstKeyfrom: String(nowMs) };
+  return { uuid: randomUUID8(), firstKeyfrom: String(nowMs) };
 }
 function buildLobsteraiLoginUrl(port, state, product) {
   const redirectUri = `http://127.0.0.1:${port}${LOBSTERAI_CALLBACK_PATH}`;
@@ -45186,7 +45333,7 @@ async function startLobsteraiLoginFlow(options) {
   const fetcher = options.fetcher ?? fetch;
   const { product, clientVersion } = options;
   const session = createLobsteraiLoginSession();
-  const state = randomUUID7();
+  const state = randomUUID8();
   let resolveResult;
   let rejectResult;
   const result = new Promise((resolve2, reject) => {
@@ -49497,10 +49644,10 @@ function zcodeProductById(id) {
 
 // vendor/channel-pack/src/zcode-captcha.ts
 import { spawn as spawn2, spawnSync } from "node:child_process";
-import { existsSync as existsSync4, mkdtempSync, rmSync, writeFileSync as writeFileSync4 } from "node:fs";
+import { existsSync as existsSync4, mkdtempSync, rmSync, writeFileSync as writeFileSync5 } from "node:fs";
 import { createServer as createServer5 } from "node:net";
 import { homedir as homedir2, tmpdir } from "node:os";
-import { basename, isAbsolute, join as join4, posix } from "node:path";
+import { basename, isAbsolute, join as join5, posix } from "node:path";
 var ZCODE_CAPTCHA_FALLBACK = {
   region: "cn",
   prefix: "no8xfe",
@@ -49567,21 +49714,21 @@ function windowsBrowserCandidates(env, home) {
      * 用户设了它们就说明默认路径不对。若排在 `~/scoop` 之后，会出现
      * 「旧默认路径恰好存在 → 用它，而用户实际在用的那个被忽略」。
      */
-    ...env.SCOOP !== void 0 && env.SCOOP.trim().length > 0 ? [join4(env.SCOOP.trim(), "apps", "chromium", "current", "chrome.exe")] : [],
-    ...env.SCOOP_GLOBAL !== void 0 && env.SCOOP_GLOBAL.trim().length > 0 ? [join4(env.SCOOP_GLOBAL.trim(), "apps", "chromium", "current", "chrome.exe")] : [],
+    ...env.SCOOP !== void 0 && env.SCOOP.trim().length > 0 ? [join5(env.SCOOP.trim(), "apps", "chromium", "current", "chrome.exe")] : [],
+    ...env.SCOOP_GLOBAL !== void 0 && env.SCOOP_GLOBAL.trim().length > 0 ? [join5(env.SCOOP_GLOBAL.trim(), "apps", "chromium", "current", "chrome.exe")] : [],
     // ② scoop 默认根目录（`~/scoop`）。实测可用。
-    join4(home, "scoop", "apps", "chromium", "current", "chrome.exe"),
+    join5(home, "scoop", "apps", "chromium", "current", "chrome.exe"),
     // ③ 系统 Chrome。
-    join4(programFiles, "Google", "Chrome", "Application", "chrome.exe"),
-    join4(programFilesX86, "Google", "Chrome", "Application", "chrome.exe"),
-    join4(localAppData, "Google", "Chrome", "Application", "chrome.exe"),
+    join5(programFiles, "Google", "Chrome", "Application", "chrome.exe"),
+    join5(programFilesX86, "Google", "Chrome", "Application", "chrome.exe"),
+    join5(localAppData, "Google", "Chrome", "Application", "chrome.exe"),
     // ④ Chromium。
-    join4(localAppData, "Chromium", "Application", "chrome.exe"),
-    join4(programFiles, "Chromium", "Application", "chrome.exe"),
+    join5(localAppData, "Chromium", "Application", "chrome.exe"),
+    join5(programFiles, "Chromium", "Application", "chrome.exe"),
     // ⑤ Edge（Chromium 内核，系统普遍自带）。
-    join4(programFilesX86, "Microsoft", "Edge", "Application", "msedge.exe"),
-    join4(programFiles, "Microsoft", "Edge", "Application", "msedge.exe"),
-    join4(localAppData, "Microsoft", "Edge", "Application", "msedge.exe")
+    join5(programFilesX86, "Microsoft", "Edge", "Application", "msedge.exe"),
+    join5(programFiles, "Microsoft", "Edge", "Application", "msedge.exe"),
+    join5(localAppData, "Microsoft", "Edge", "Application", "msedge.exe")
   ];
 }
 function macBrowserCandidates(home) {
@@ -49906,10 +50053,10 @@ foreach ($h in $all) {
 }
 Write-Output "hidden=$n"
 `;
-    const dir = mkdtempSync(join4(tmpdir(), "zcode-hide-"));
-    const file = join4(dir, "hide.ps1");
+    const dir = mkdtempSync(join5(tmpdir(), "zcode-hide-"));
+    const file = join5(dir, "hide.ps1");
     dirCreated = dir;
-    writeFileSync4(file, script, "ascii");
+    writeFileSync5(file, script, "ascii");
     const child = spawn2("powershell.exe", [
       "-NoProfile",
       "-NonInteractive",
@@ -50117,7 +50264,7 @@ var ZcodeCaptchaBrowser = class {
       );
     }
     this.spawnFailure = void 0;
-    this.profileDir = mkdtempSync(join4(tmpdir(), "zcode-captcha-"));
+    this.profileDir = mkdtempSync(join5(tmpdir(), "zcode-captcha-"));
     this.port = this.options.debugPort ?? await pickFreePort();
     const hide = this.options.hideWindow !== false;
     this.child = spawn2(executable, [
@@ -51344,7 +51491,7 @@ var SerialQueue = class {
 };
 
 // vendor/channel-pack/src/zcode-login.ts
-import { randomBytes as randomBytes6, randomUUID as randomUUID8 } from "node:crypto";
+import { randomBytes as randomBytes6, randomUUID as randomUUID9 } from "node:crypto";
 var ZCODE_ORIGIN = "https://zcode.z.ai";
 var ZCODE_OAUTH_CLI_INIT_URL = `${ZCODE_ORIGIN}/api/v1/oauth/cli/init`;
 var zcodeOauthCliPollUrl = (flowId) => `${ZCODE_ORIGIN}/api/v1/oauth/cli/poll/${encodeURIComponent(flowId)}`;
@@ -51360,7 +51507,7 @@ function generateFlowSecret() {
   return randomBytes6(32).toString("hex");
 }
 function generateDeviceMid() {
-  return randomUUID8();
+  return randomUUID9();
 }
 async function startZcodeLogin(fetchImpl = fetch, options = {}) {
   const flowSecret = generateFlowSecret();
@@ -53606,8 +53753,8 @@ function buildEnvironmentSection(options) {
 function isGitRepo(cwd) {
   try {
     const { existsSync: existsSync10 } = __require("node:fs");
-    const { join: join14 } = __require("node:path");
-    return existsSync10(join14(cwd, ".git"));
+    const { join: join15 } = __require("node:path");
+    return existsSync10(join15(cwd, ".git"));
   } catch {
     return false;
   }
@@ -56067,19 +56214,19 @@ function quotaRejectionHint(text) {
 }
 
 // vendor/channel-pack/src/trae-max-context.ts
-import { randomUUID as randomUUID9 } from "node:crypto";
-import { mkdirSync as mkdirSync4, readFileSync as readFileSync5, renameSync as renameSync4, unlinkSync, writeFileSync as writeFileSync5 } from "node:fs";
-import { dirname as dirname2, join as join5 } from "node:path";
+import { randomUUID as randomUUID10 } from "node:crypto";
+import { mkdirSync as mkdirSync5, readFileSync as readFileSync6, renameSync as renameSync5, unlinkSync as unlinkSync2, writeFileSync as writeFileSync6 } from "node:fs";
+import { dirname as dirname3, join as join6 } from "node:path";
 function maxContextFile(ctx) {
   const home = resolveChannelPackHome(ctx);
   if (home === void 0) throw new Error("\u65E0\u6CD5\u5B9A\u4F4D TRAE \u914D\u7F6E\u76EE\u5F55");
-  return join5(home, "channel-pack", "trae-max-context.json");
+  return join6(home, "channel-pack", "trae-max-context.json");
 }
 function readTraeMaxContext(ctx) {
   const env = process.env.DSH_TRAE_MAX_MODE;
   if (env !== void 0) return { on: isTruthyFlag(env), overriddenByEnv: true };
   try {
-    const value = JSON.parse(readFileSync5(maxContextFile(ctx), "utf8"));
+    const value = JSON.parse(readFileSync6(maxContextFile(ctx), "utf8"));
     return { on: value?.on === true, overriddenByEnv: false };
   } catch {
     return { on: false, overriddenByEnv: false };
@@ -56087,14 +56234,14 @@ function readTraeMaxContext(ctx) {
 }
 function writeTraeMaxContext(ctx, on) {
   const file = maxContextFile(ctx);
-  mkdirSync4(dirname2(file), { recursive: true });
-  const tmp = `${file}.${randomUUID9()}.tmp`;
+  mkdirSync5(dirname3(file), { recursive: true });
+  const tmp = `${file}.${randomUUID10()}.tmp`;
   try {
-    writeFileSync5(tmp, JSON.stringify({ on }) + "\n", { encoding: "utf8", mode: 384, flag: "wx" });
-    renameSync4(tmp, file);
+    writeFileSync6(tmp, JSON.stringify({ on }) + "\n", { encoding: "utf8", mode: 384, flag: "wx" });
+    renameSync5(tmp, file);
   } catch (error) {
     try {
-      unlinkSync(tmp);
+      unlinkSync2(tmp);
     } catch {
     }
     throw error;
@@ -56103,9 +56250,9 @@ function writeTraeMaxContext(ctx, on) {
 
 // vendor/channel-pack/src/qoder-machine.ts
 import { execFileSync, spawn as spawn3 } from "node:child_process";
-import { accessSync, constants, existsSync as existsSync5, lstatSync, readFileSync as readFileSync6, readdirSync } from "node:fs";
+import { accessSync, constants, existsSync as existsSync5, lstatSync, readFileSync as readFileSync7, readdirSync } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { dirname as dirname3, isAbsolute as isAbsolute2, join as join6 } from "node:path";
+import { dirname as dirname4, isAbsolute as isAbsolute2, join as join7 } from "node:path";
 var RUNTIME_INFO_TIMEOUT_MS = 2e4;
 var cached;
 function umidCachePaths() {
@@ -56113,19 +56260,19 @@ function umidCachePaths() {
   if (override !== void 0 && override.length > 0) return [override];
   const paths = [];
   const home = homedir3();
-  for (const dir of QODER_DATA_DIR_NAMES) paths.push(join6(home, dir, "umid-cache.json"));
-  const appData = process.platform === "win32" ? process.env.APPDATA : process.platform === "darwin" ? join6(home, "Library", "Application Support") : join6(home, ".config");
+  for (const dir of QODER_DATA_DIR_NAMES) paths.push(join7(home, dir, "umid-cache.json"));
+  const appData = process.platform === "win32" ? process.env.APPDATA : process.platform === "darwin" ? join7(home, "Library", "Application Support") : join7(home, ".config");
   if (appData && isAbsolute2(appData)) {
     const names = process.platform === "win32" ? ["Qoder", "Qoder CN", ...QODER_DATA_DIR_NAMES] : ["Qoder", "Qoder CN"];
-    for (const dir of names) paths.push(join6(appData, dir, "umid-cache.json"));
+    for (const dir of names) paths.push(join7(appData, dir, "umid-cache.json"));
   }
   return paths;
 }
 function parseUmidCacheFile(path2) {
   let raw;
   try {
-    if (!lstatSync(dirname3(path2)).isDirectory() || !lstatSync(path2).isFile()) return void 0;
-    raw = readFileSync6(path2, "utf8");
+    if (!lstatSync(dirname4(path2)).isDirectory() || !lstatSync(path2).isFile()) return void 0;
+    raw = readFileSync7(path2, "utf8");
   } catch {
     return void 0;
   }
@@ -56156,20 +56303,20 @@ function candidatePaths() {
   const appData = process.env.APPDATA;
   if (appData !== void 0 && appData.length > 0) {
     for (const dir of ["Qoder", "Qoder CN"]) {
-      paths.push(join6(appData, dir, "SharedClientCache", "cache", "machine_token.json"));
+      paths.push(join7(appData, dir, "SharedClientCache", "cache", "machine_token.json"));
     }
   }
   const home = homedir3();
   for (const dir of ["Qoder", "Qoder CN"]) {
-    paths.push(join6(home, "Library", "Application Support", dir, "SharedClientCache", "cache", "machine_token.json"));
-    paths.push(join6(home, ".config", dir, "SharedClientCache", "cache", "machine_token.json"));
+    paths.push(join7(home, "Library", "Application Support", dir, "SharedClientCache", "cache", "machine_token.json"));
+    paths.push(join7(home, ".config", dir, "SharedClientCache", "cache", "machine_token.json"));
   }
   return paths;
 }
 function parseFile(path2) {
   let raw;
   try {
-    raw = readFileSync6(path2, "utf8");
+    raw = readFileSync7(path2, "utf8");
   } catch {
     return void 0;
   }
@@ -56228,10 +56375,10 @@ function findRuntimeInfoExecutable(home, dataDirNames = QODER_DATA_DIR_NAMES) {
     }
   };
   for (const dirName of dataDirNames) {
-    const binDir = join6(home, dirName, ".bin");
+    const binDir = join7(home, dirName, ".bin");
     let entries;
     try {
-      if (!lstatSync(join6(home, dirName)).isDirectory() || !lstatSync(binDir).isDirectory()) continue;
+      if (!lstatSync(join7(home, dirName)).isDirectory() || !lstatSync(binDir).isDirectory()) continue;
       entries = readdirSync(binDir, { withFileTypes: true });
     } catch {
       continue;
@@ -56241,12 +56388,12 @@ function findRuntimeInfoExecutable(home, dataDirNames = QODER_DATA_DIR_NAMES) {
         if (!name2.startsWith(prefix) || !name2.endsWith(ext)) continue;
         if (!/^[a-f0-9]+$/i.test(name2.slice(prefix.length, name2.length - ext.length))) continue;
       }
-      const file = join6(binDir, name2);
+      const file = join7(binDir, name2);
       if (isExecutable(file)) return file;
     }
     for (const entry of entries) {
       if (!entry.isDirectory() || !entry.name.startsWith("umid-")) continue;
-      const file = join6(binDir, entry.name, exeName);
+      const file = join7(binDir, entry.name, exeName);
       if (isExecutable(file)) return file;
     }
   }
@@ -56796,7 +56943,7 @@ async function fetchClineUsageLimits(credential, product, fetcher = fetch, optio
 }
 
 // vendor/channel-pack/src/lobsterai-credits.ts
-import { randomUUID as randomUUID10 } from "node:crypto";
+import { randomUUID as randomUUID11 } from "node:crypto";
 var LOBSTERAI_ACTIVITY_SLOT_PATH = "/api/client-activities/slot";
 var LOBSTERAI_ACTIVITY_CONTEXT_PATH = "/api/client-activities";
 var LOBSTERAI_PROFILE_SUMMARY_PATH = "/api/user/profile-summary";
@@ -56961,7 +57108,7 @@ async function claimLobsteraiDailyCheckin(credential, product, clientVersion, fe
     body: JSON.stringify({
       configRevision: slot2.configRevision,
       // 客户端幂等键（对齐 sigin.py:63 的 uuid4）：服务端据此去重。
-      idempotencyKey: randomUUID10(),
+      idempotencyKey: randomUUID11(),
       payload: {}
     })
   });
@@ -59360,8 +59507,8 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
 }
 
 // vendor/channel-pack/src/badge-preferences.ts
-import { existsSync as existsSync6, mkdirSync as mkdirSync5, readFileSync as readFileSync7, renameSync as renameSync5, writeFileSync as writeFileSync6 } from "node:fs";
-import { join as join7 } from "node:path";
+import { existsSync as existsSync6, mkdirSync as mkdirSync6, readFileSync as readFileSync8, renameSync as renameSync6, writeFileSync as writeFileSync7 } from "node:fs";
+import { join as join8 } from "node:path";
 var BADGE_PREFERENCES_FILE = "ui-preferences.json";
 var BADGE_PREFERENCES = ["auto", "subscription", "credits"];
 var DEFAULT_BADGE_PREFERENCE = "auto";
@@ -59387,7 +59534,7 @@ var FilePreferenceStore = class {
   load() {
     try {
       if (!existsSync6(this.path)) return DEFAULT_BADGE_PREFERENCE;
-      const parsed = JSON.parse(readFileSync7(this.path, "utf-8"));
+      const parsed = JSON.parse(readFileSync8(this.path, "utf-8"));
       return sanitizeBadgePreference(preferenceFieldOf(parsed));
     } catch (error) {
       this.logger?.warn(`[channel-pack] \u8BFB\u53D6 ${this.path} \u5931\u8D25\uFF0C\u7528\u91CF\u5FBD\u6807\u504F\u597D\u6309\u9ED8\u8BA4\u503C\u5904\u7406: ${String(error)}`);
@@ -59395,10 +59542,10 @@ var FilePreferenceStore = class {
     }
   }
   async save(preference) {
-    mkdirSync5(join7(this.path, ".."), { recursive: true });
+    mkdirSync6(join8(this.path, ".."), { recursive: true });
     const tmp = `${this.path}.tmp`;
-    writeFileSync6(tmp, JSON.stringify({ schema: SCHEMA3, badgePreference: preference }, null, 2), "utf-8");
-    renameSync5(tmp, this.path);
+    writeFileSync7(tmp, JSON.stringify({ schema: SCHEMA3, badgePreference: preference }, null, 2), "utf-8");
+    renameSync6(tmp, this.path);
   }
 };
 var SCHEMA3 = "channel-pack/ui-preferences/v1";
@@ -59413,7 +59560,7 @@ function createBadgePreferenceStore(ctx) {
     ctx.logger?.warn?.("[channel-pack] \u65E0\u6CD5\u5B9A\u4F4D DSH home\uFF0C\u7528\u91CF\u5FBD\u6807\u504F\u597D\u4EC5\u5B58\u5728\u4E8E\u5185\u5B58\u4E2D");
     return new MemoryPreferenceStore();
   }
-  return new FilePreferenceStore(join7(home, "channel-pack", BADGE_PREFERENCES_FILE), ctx.logger);
+  return new FilePreferenceStore(join8(home, "channel-pack", BADGE_PREFERENCES_FILE), ctx.logger);
 }
 
 // vendor/channel-pack/src/badge-subscription.ts
@@ -59587,8 +59734,8 @@ function isAllFailed(snapshot) {
 }
 
 // vendor/channel-pack/src/auto-checkin.ts
-import { mkdirSync as mkdirSync6, readFileSync as readFileSync8, renameSync as renameSync6, writeFileSync as writeFileSync7 } from "node:fs";
-import { join as join8 } from "node:path";
+import { mkdirSync as mkdirSync7, readFileSync as readFileSync9, renameSync as renameSync7, writeFileSync as writeFileSync8 } from "node:fs";
+import { join as join9 } from "node:path";
 var AUTO_CHECKIN_FILE = "auto-checkin.json";
 var SCHEMA4 = "channel-pack/auto-checkin/v1";
 var DEFAULT_AUTO_CHECKIN = {
@@ -59668,7 +59815,7 @@ var FileAutoCheckinStore = class {
   kind = "file";
   load() {
     try {
-      const raw = JSON.parse(readFileSync8(this.path, "utf-8"));
+      const raw = JSON.parse(readFileSync9(this.path, "utf-8"));
       if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
         throw new Error("\u81EA\u52A8\u7B7E\u5230\u914D\u7F6E\u5FC5\u987B\u662F\u5BF9\u8C61");
       }
@@ -59680,9 +59827,9 @@ var FileAutoCheckinStore = class {
     }
   }
   async save(doc) {
-    mkdirSync6(join8(this.path, ".."), { recursive: true });
+    mkdirSync7(join9(this.path, ".."), { recursive: true });
     const tmp = `${this.path}.tmp`;
-    writeFileSync7(tmp, JSON.stringify({
+    writeFileSync8(tmp, JSON.stringify({
       schema: SCHEMA4,
       enabled: doc.enabled,
       lastDate: doc.lastDate,
@@ -59692,7 +59839,7 @@ var FileAutoCheckinStore = class {
       ...doc.providerDates === void 0 ? {} : { providerDates: doc.providerDates },
       dismissedRunAt: doc.dismissedRunAt
     }, null, 2), "utf-8");
-    renameSync6(tmp, this.path);
+    renameSync7(tmp, this.path);
   }
 };
 function createAutoCheckinStore(ctx) {
@@ -59701,7 +59848,7 @@ function createAutoCheckinStore(ctx) {
     ctx.logger?.warn?.("[channel-pack] \u65E0\u6CD5\u5B9A\u4F4D DSH home\uFF0C\u81EA\u52A8\u7B7E\u5230\u5F00\u5173\u4EC5\u5B58\u5728\u4E8E\u5185\u5B58\u4E2D");
     return new MemoryAutoCheckinStore();
   }
-  return new FileAutoCheckinStore(join8(home, "channel-pack", AUTO_CHECKIN_FILE), ctx.logger);
+  return new FileAutoCheckinStore(join9(home, "channel-pack", AUTO_CHECKIN_FILE), ctx.logger);
 }
 function emptyTotals2() {
   return { providers: 0, claimed: 0, totalCredit: 0, totalByUnit: { token: 0, credit: 0 }, alreadyClaimed: 0, inactive: 0, failed: 0, coversToday: 0, skipped: 0, errors: 0 };
@@ -62463,6 +62610,46 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
         const value = { autoCheckin: await autoCheckin.setEnabled(req.enabled) };
         return { ok: true, value };
       }
+      /**
+       * 「账号过期自动换号 / 首次过期自动续签一次」偏好（读 / 写，**全局一个**，
+       * 不分渠道）。
+       *
+       * ⚠️ 两个字段都省略时**只读**；给出时必须是布尔值。非法值拒绝而不是静默
+       * 回落 —— 理由与 `usage.badgePreference` / `usage.autoCheckin` 完全一致
+       *（回落会让「设置没生效」看起来像「保存成功」）。
+       *
+       * ⚠️ 只把**实际给出**的字段放进 `patch`：`writeAccountFailover` 对缺失字段
+       * 保留磁盘现值，若把 `undefined` 之外的默认值一起传进去，用户只改一个开关
+       * 会把另一个也写回旧值（并发下尤其容易覆盖掉别处的修改）。
+       *
+       * 不需要 `broadcastCatalogChanged`：本偏好只影响失败时的选号路由，不改模型
+       * 目录，广播只会让前端白刷一次列表。
+       */
+      case "account.failover": {
+        const req = payload;
+        if (req.failover === void 0 && req.resignOnce === void 0) {
+          const value2 = readAccountFailover(ctx);
+          return { ok: true, value: value2 };
+        }
+        if (req.failover !== void 0 && typeof req.failover !== "boolean" || req.resignOnce !== void 0 && typeof req.resignOnce !== "boolean") {
+          return {
+            ok: false,
+            error: {
+              code: "bad-request",
+              message: `failover \u4E0E resignOnce \u90FD\u5FC5\u987B\u662F\u5E03\u5C14\u503C\uFF08\u6536\u5230\uFF1A${JSON.stringify({ failover: req.failover, resignOnce: req.resignOnce })}\uFF09`
+            }
+          };
+        }
+        const patch = {};
+        if (req.failover !== void 0) patch.failover = req.failover;
+        if (req.resignOnce !== void 0) patch.resignOnce = req.resignOnce;
+        writeAccountFailover(ctx, patch);
+        ctx.logger.info(
+          `[channel-pack] \u5DF2\u66F4\u65B0\u8D26\u53F7\u6062\u590D\u7B56\u7565\u504F\u597D\uFF1A${Object.entries(patch).map(([key, on]) => `${key}=${on === true ? "\u5F00" : "\u5173"}`).join("\u3001")}`
+        );
+        const value = readAccountFailover(ctx);
+        return { ok: true, value };
+      }
       default:
         return { ok: false, error: { code: "bad-request", message: `unknown method: ${method}` } };
     }
@@ -62475,24 +62662,24 @@ function reply(rpcId, result) {
 
 // vendor/channel-pack/src/openai-gateway/server.ts
 import { createServer as createServer6 } from "node:http";
-import { randomUUID as randomUUID14 } from "node:crypto";
+import { randomUUID as randomUUID15 } from "node:crypto";
 import { homedir as homedir4 } from "node:os";
-import { join as join10 } from "node:path";
+import { join as join11 } from "node:path";
 
 // vendor/channel-pack/src/openai-gateway/auth.ts
-import { mkdirSync as mkdirSync7, readFileSync as readFileSync9, renameSync as renameSync7, writeFileSync as writeFileSync8, existsSync as existsSync7 } from "node:fs";
+import { mkdirSync as mkdirSync8, readFileSync as readFileSync10, renameSync as renameSync8, writeFileSync as writeFileSync9, existsSync as existsSync7 } from "node:fs";
 import { randomBytes as randomBytes9 } from "node:crypto";
-import { join as join9 } from "node:path";
+import { join as join10 } from "node:path";
 var KEY_FILE = "api-key";
 var KEY_PATTERN2 = /^[A-Za-z0-9_-]{43}$/;
 function loadOrCreateApiKey(home, env = process.env) {
   const configured = env.DSH_OPENAI_GATEWAY_API_KEY?.trim();
   if (configured) return { value: configured, fromEnv: true, path: null };
-  const directory = join9(home, "openai-gateway");
-  const path2 = join9(directory, KEY_FILE);
+  const directory = join10(home, "openai-gateway");
+  const path2 = join10(directory, KEY_FILE);
   let stored;
   try {
-    stored = readFileSync9(path2, "utf8").trim();
+    stored = readFileSync10(path2, "utf8").trim();
   } catch {
   }
   if (stored) {
@@ -62502,14 +62689,14 @@ function loadOrCreateApiKey(home, env = process.env) {
     );
   }
   const key = randomBytes9(32).toString("base64url");
-  mkdirSync7(directory, { recursive: true });
+  mkdirSync8(directory, { recursive: true });
   const temporary = `${path2}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync8(temporary, key, { encoding: "utf8", mode: 384 });
+  writeFileSync9(temporary, key, { encoding: "utf8", mode: 384 });
   try {
-    renameSync7(temporary, path2);
+    renameSync8(temporary, path2);
   } catch (error) {
     if (existsSync7(path2)) {
-      const existing = readFileSync9(path2, "utf8").trim();
+      const existing = readFileSync10(path2, "utf8").trim();
       if (KEY_PATTERN2.test(existing)) return { value: existing, fromEnv: false, path: path2 };
     }
     throw error;
@@ -62518,7 +62705,7 @@ function loadOrCreateApiKey(home, env = process.env) {
 }
 
 // vendor/channel-pack/src/openai-gateway/messages.ts
-import { randomUUID as randomUUID11 } from "node:crypto";
+import { randomUUID as randomUUID12 } from "node:crypto";
 import { createToolResultMessage, ReasoningEffortId as ReasoningEffortId11 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/images.ts
@@ -62707,7 +62894,7 @@ function gatewaySource() {
   return { kind: "plugin:dsh-openai-gateway" };
 }
 function createGatewayMessage(role, content, source) {
-  return { id: randomUUID11(), role, content, source };
+  return { id: randomUUID12(), role, content, source };
 }
 function createGatewayToolMessage(toolCallId, content, isError) {
   return createToolResultMessage({
@@ -62884,11 +63071,11 @@ function findCaseInsensitiveSuggestion(requested, catalog) {
 }
 
 // vendor/channel-pack/src/openai-gateway/responses.ts
-import { createHash as createHash7, randomUUID as randomUUID13 } from "node:crypto";
+import { createHash as createHash7, randomUUID as randomUUID14 } from "node:crypto";
 import { ReasoningEffortId as ReasoningEffortId12 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/stream.ts
-import { randomUUID as randomUUID12 } from "node:crypto";
+import { randomUUID as randomUUID13 } from "node:crypto";
 
 // vendor/channel-pack/src/openai-gateway/usage.ts
 function count(value) {
@@ -63034,7 +63221,7 @@ function consumeChunk(state, chunk) {
       return void 0;
   }
 }
-async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID12()}`, model, suggest) {
+async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID13()}`, model, suggest) {
   const state = { content: "", reasoning: "", tools: /* @__PURE__ */ new Map(), nextToolIndex: 0 };
   try {
     for await (const chunk of chunks) {
@@ -63088,7 +63275,7 @@ async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID12()}`, mo
     yield "data: [DONE]\n\n";
   }
 }
-async function collectOpenAiCompletion(chunks, requestId = `chatcmpl-${randomUUID12()}`, model, suggest) {
+async function collectOpenAiCompletion(chunks, requestId = `chatcmpl-${randomUUID13()}`, model, suggest) {
   const state = { content: "", reasoning: "", tools: /* @__PURE__ */ new Map(), nextToolIndex: 0 };
   try {
     for await (const chunk of chunks) {
@@ -63421,7 +63608,7 @@ async function toResponsesGenerateOptions(body, signal, reasoningEffortOverride,
   };
 }
 function hexId() {
-  return randomUUID13().replaceAll("-", "");
+  return randomUUID14().replaceAll("-", "");
 }
 function itemId(kind) {
   if (kind === "reasoning") return `rs_${hexId()}`;
@@ -63920,7 +64107,7 @@ function authorized(request, key) {
   return typeof value === "string" && value === `Bearer ${key}`;
 }
 function getHome(options) {
-  return options.home ?? options.env?.DSH_HOME ?? process.env.DSH_HOME ?? join10(homedir4(), ".dsh");
+  return options.home ?? options.env?.DSH_HOME ?? process.env.DSH_HOME ?? join11(homedir4(), ".dsh");
 }
 function createOpenAiGateway(options) {
   const env = options.env ?? process.env;
@@ -64098,7 +64285,7 @@ function createOpenAiGateway(options) {
       });
       const stream = options.llm.stream(markGatewayChannel(generate));
       const fullId = `${route.provider}/${route.model}`;
-      const responseId = `resp_${randomUUID14().replaceAll("-", "")}`;
+      const responseId = `resp_${randomUUID15().replaceAll("-", "")}`;
       if (body.stream === true) {
         writeSseHead(response);
         for await (const event of toResponsesSse(stream, responseId, fullId, body, makeSuggestion(fullId))) {
@@ -64426,8 +64613,8 @@ function installLoopResume(ctx) {
 }
 
 // vendor/channel-pack/src/token-ledger-store.ts
-import { existsSync as existsSync8, mkdirSync as mkdirSync8, readFileSync as readFileSync10, renameSync as renameSync8, writeFileSync as writeFileSync9 } from "node:fs";
-import { join as join11 } from "node:path";
+import { existsSync as existsSync8, mkdirSync as mkdirSync9, readFileSync as readFileSync11, renameSync as renameSync9, writeFileSync as writeFileSync10 } from "node:fs";
+import { join as join12 } from "node:path";
 var TOKEN_LEDGER_FILE = "token-ledger.json";
 var TOKEN_LEDGER_DAYS = 90;
 var TOKEN_LEDGER_FLUSH_MS = 2e3;
@@ -64477,7 +64664,7 @@ var FileLedgerStore = class {
     const out = /* @__PURE__ */ new Map();
     try {
       if (!existsSync8(this.path)) return out;
-      const parsed = JSON.parse(readFileSync10(this.path, "utf-8"));
+      const parsed = JSON.parse(readFileSync11(this.path, "utf-8"));
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return out;
       const record = parsed;
       if (typeof record.days !== "object" || record.days === null || Array.isArray(record.days)) return out;
@@ -64568,7 +64755,7 @@ var FileLedgerStore = class {
    */
   flush() {
     try {
-      mkdirSync8(join11(this.path, ".."), { recursive: true });
+      mkdirSync9(join12(this.path, ".."), { recursive: true });
       const merged = this.readFile();
       let hasDelta = false;
       for (const [day, buckets] of this.days) {
@@ -64596,8 +64783,8 @@ var FileLedgerStore = class {
         days[day] = Object.fromEntries(buckets);
       }
       const tmp = `${this.path}.tmp`;
-      writeFileSync9(tmp, JSON.stringify({ schema: SCHEMA5, days }, null, 2), "utf-8");
-      renameSync8(tmp, this.path);
+      writeFileSync10(tmp, JSON.stringify({ schema: SCHEMA5, days }, null, 2), "utf-8");
+      renameSync9(tmp, this.path);
       this.written = cloneDays(this.days);
     } catch (error) {
       this.logger?.warn(`[channel-pack] \u5199\u5165 ${this.path} \u5931\u8D25\uFF08\u672C\u6B21\u7EDF\u8BA1\u4E0D\u5165\u76D8\uFF09: ${String(error)}`);
@@ -64657,7 +64844,7 @@ function createTokenLedgerStore(ctx) {
     ctx.logger?.warn?.("[channel-pack] \u65E0\u6CD5\u5B9A\u4F4D DSH home\uFF0CToken \u7528\u91CF\u5386\u53F2\u4EC5\u5B58\u5728\u4E8E\u5185\u5B58\u4E2D");
     return new MemoryLedgerStore();
   }
-  return new FileLedgerStore(join11(home, "channel-pack", TOKEN_LEDGER_FILE), ctx.logger);
+  return new FileLedgerStore(join12(home, "channel-pack", TOKEN_LEDGER_FILE), ctx.logger);
 }
 
 // vendor/channel-pack/src/minimax-auth.ts
@@ -66108,8 +66295,8 @@ var GeminiAuth = class extends Service9 {
 
 // vendor/channel-pack/src/gemini-sigstore.ts
 import { createHash as createHash9 } from "node:crypto";
-import { existsSync as existsSync9, mkdirSync as mkdirSync9, readFileSync as readFileSync11, renameSync as renameSync9, writeFileSync as writeFileSync10 } from "node:fs";
-import { dirname as dirname4, join as join12 } from "node:path";
+import { existsSync as existsSync9, mkdirSync as mkdirSync10, readFileSync as readFileSync12, renameSync as renameSync10, writeFileSync as writeFileSync11 } from "node:fs";
+import { dirname as dirname5, join as join13 } from "node:path";
 var GEMINI_SIG_FILE = "gemini-sigs.json";
 var GEMINI_SIG_MAX_ENTRIES = 2e3;
 var SIG_KEY_BODY_LIMIT = 512;
@@ -66218,10 +66405,10 @@ var GeminiSigStore = class {
       2
     );
     try {
-      mkdirSync9(dirname4(this.path), { recursive: true });
+      mkdirSync10(dirname5(this.path), { recursive: true });
       const tmp = `${this.path}.tmp`;
-      writeFileSync10(tmp, payload, "utf-8");
-      renameSync9(tmp, this.path);
+      writeFileSync11(tmp, payload, "utf-8");
+      renameSync10(tmp, this.path);
     } catch (error) {
       this.logger?.warn(`[gemini] \u7B7E\u540D\u7F13\u5B58\u5199\u5165\u5931\u8D25\uFF08\u4E0D\u5F71\u54CD\u63A8\u7406\uFF09: ${String(error)}`);
     }
@@ -66232,7 +66419,7 @@ var GeminiSigStore = class {
     if (this.path === void 0) return out;
     try {
       if (!existsSync9(this.path)) return out;
-      const parsed = JSON.parse(readFileSync11(this.path, "utf-8"));
+      const parsed = JSON.parse(readFileSync12(this.path, "utf-8"));
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return out;
       for (const [key, value] of Object.entries(parsed)) {
         if (typeof value !== "object" || value === null) continue;
@@ -66256,7 +66443,7 @@ function createGeminiSigStore(ctx) {
     ctx.logger?.warn?.("[gemini] \u65E0\u6CD5\u5B9A\u4F4D DSH home\uFF0C\u7B7E\u540D\u7F13\u5B58\u4EC5\u5B58\u5728\u4E8E\u5185\u5B58\u4E2D\uFF08\u547D\u4E2D\u7387\u4F1A\u5728\u91CD\u542F\u540E\u5F52\u96F6\uFF09");
     return new GeminiSigStore(void 0, ctx.logger);
   }
-  return new GeminiSigStore(join12(home, "channel-pack", GEMINI_SIG_FILE), ctx.logger);
+  return new GeminiSigStore(join13(home, "channel-pack", GEMINI_SIG_FILE), ctx.logger);
 }
 
 // vendor/channel-pack/src/opencode-adapter.ts
@@ -66484,9 +66671,9 @@ function buildOpencodePayloadWithToolMap(input) {
 
 // vendor/channel-pack/src/opencode-capability.ts
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { readFileSync as readFileSync12 } from "node:fs";
+import { readFileSync as readFileSync13 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
-import { join as join13 } from "node:path";
+import { join as join14 } from "node:path";
 var MEASURED_IMAGE_OVERRIDES = {
   // 实测 2026-10-02：models.dev 标 `modalities.input: ["text"]`，
   // 但 1×1 PNG 的多模态请求真实返回 200（big-pickle 是最常用的免费模型）。
@@ -66546,8 +66733,8 @@ function normalizeEntry(id, raw) {
   };
 }
 function cacheFilePath() {
-  const home = process.env.DSH_HOME?.trim() || join13(homedir5(), ".dsh");
-  return join13(home, "cache", "opencode-capabilities.json");
+  const home = process.env.DSH_HOME?.trim() || join14(homedir5(), ".dsh");
+  return join14(home, "cache", "opencode-capabilities.json");
 }
 var memory = [];
 var cacheFileAt = 0;
@@ -66570,7 +66757,7 @@ function loadDiskCacheSync() {
   if (diskLoaded) return;
   diskLoaded = true;
   try {
-    const raw = readFileSync12(cacheFilePath(), "utf8");
+    const raw = readFileSync13(cacheFilePath(), "utf8");
     const parsed = JSON.parse(raw);
     if (parsed?.version === 3 && Array.isArray(parsed.entries) && parsed.entries.length > 0) {
       memory = parsed.entries;
@@ -66582,7 +66769,7 @@ function loadDiskCacheSync() {
 async function writeDiskCache(entries) {
   try {
     const path2 = cacheFilePath();
-    await mkdir(join13(path2, ".."), { recursive: true });
+    await mkdir(join14(path2, ".."), { recursive: true });
     const payload = { version: 3, at: Date.now(), entries };
     await writeFile(path2, JSON.stringify(payload), "utf8");
   } catch {
@@ -67091,6 +67278,7 @@ function apply(ctx, config = {}) {
     return { entry };
   };
   configureDeadModelStore(ctx);
+  configureAccountFailover(ctx);
   const tokenLedgerStore = createTokenLedgerStore(ctx);
   const detachTokenLedger = attachTokenLedgerStore(tokenLedgerStore);
   ctx.effect(() => () => {

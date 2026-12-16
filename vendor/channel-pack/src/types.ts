@@ -1362,6 +1362,35 @@ export interface RpcUsageBadgePreferenceResponse {
 }
 
 /**
+ * RPC: 读写「账号过期自动换号 / 首次过期自动续签一次」偏好。两个字段都省略 = 只读。
+ *
+ * ⚠️ **省略 = 只读**（不区分「没给」和「给 undefined」）；给出时必须是布尔值 ——
+ * 非法值一律 `bad-request`，**不做**静默回落（回落会让「设置没生效」看起来像
+ * 「保存成功」）。读取侧的容错在 `readAccountFailover`，那里面对的是**磁盘脏数据**，
+ * 不是用户输入。
+ *
+ * ⚠️ 只写**实际给出**的那一个字段：未给出的字段不能出现在 patch 里，否则会把用户
+ * 没改的另一个开关一起写回。
+ */
+export interface RpcAccountFailoverRequest {
+  failover?: boolean
+  resignOnce?: boolean
+}
+
+/**
+ * RPC: 账号恢复策略偏好响应（回显写入后的生效值）。
+ *
+ * `overriddenByEnv` 为 true 表示被环境变量（`DSH_ACCOUNT_FAILOVER` /
+ * `DSH_ACCOUNT_RESIGN_ONCE`）压过，此时磁盘写入不改实际行为 —— 界面要据此提示，
+ * 而不是让用户以为「保存成功、已生效」。
+ */
+export interface RpcAccountFailoverResponse {
+  failover: boolean
+  resignOnce: boolean
+  overriddenByEnv: boolean
+}
+
+/**
  * RPC: 读取 **Token 账本**快照（「Token 用量」面板的唯一数据源）。
  *
  * 数据来自进程内存的 `src/token-ledger.ts`：记账点在注册收敛层

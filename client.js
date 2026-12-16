@@ -873,6 +873,13 @@ window.__ModuleLoader__.load({
         'chan.auto.ran': '今日已自动签到',
         'chan.auto.off': '今日尚未签到',
         'chan.auto.last': '上次结果：{result}',
+        'chan.failover.title': '凭据过期自动换号',
+        'chan.failover.hint': '账号凭据过期或不可用时，自动切换到下一个账号继续本次请求。',
+        'chan.failover.resignTitle': '首次过期自动续签一次',
+        'chan.failover.resignHint': '首次发现过期时先尝试重新登录续签一次；续签遇到网络错误则改用下一个账号。',
+        'chan.failover.env': '当前由环境变量控制，开关改动不生效。',
+        'chan.failover.readFailed': '未能读取账号恢复策略，以下按默认开启显示；点击后以服务端返回结果为准。',
+        'chan.failover.writeFailed': '账号恢复策略保存失败，开关保持上一次的服务端结果，请稍后重试。',
         'nav.tab.aggregate': '聚合渠道',
         'nav.tab.workspace': '模型工作台（magpie）',
         'engine.start': '打开工作台',
@@ -2036,6 +2043,13 @@ window.__ModuleLoader__.load({
         'chan.auto.ran': 'Checked in today',
         'chan.auto.off': 'Not checked in today',
         'chan.auto.last': 'Last result: {result}',
+        'chan.failover.title': 'Switch account when credentials expire',
+        'chan.failover.hint': 'When an account’s login credential is expired or unavailable, retry the request on the next account.',
+        'chan.failover.resignTitle': 'Re-sign once on first expiry',
+        'chan.failover.resignHint': 'On the first expiry, try re-signing the credential once; a network error during re-signing falls back to the next account.',
+        'chan.failover.env': 'Currently controlled by an environment variable, so these switches have no effect.',
+        'chan.failover.readFailed': 'The account recovery policy could not be read; the switches show the default (on) and will follow whatever the server answers after a click.',
+        'chan.failover.writeFailed': 'Saving the account recovery policy failed. The switches keep the last server answer — retry in a moment.',
         'nav.tab.aggregate': 'Aggregate',
         'nav.tab.workspace': 'Model workspace (magpie)',
         'engine.start': 'Open workspace',
@@ -3199,6 +3213,13 @@ window.__ModuleLoader__.load({
         'chan.auto.ran': 'Сегодня отмечено',
         'chan.auto.off': 'Сегодня не отмечено',
         'chan.auto.last': 'Последний результат: {result}',
+        'chan.failover.title': 'Смена аккаунта при истечении учётных данных',
+        'chan.failover.hint': 'Если учётные данные аккаунта истекли или недоступны, запрос повторяется на следующем аккаунте.',
+        'chan.failover.resignTitle': 'Однократное продление при первом истечении',
+        'chan.failover.resignHint': 'При первом истечении учётные данные один раз продлеваются; если продление упало с сетевой ошибкой, используется следующий аккаунт.',
+        'chan.failover.env': 'Сейчас управляется переменной окружения, поэтому переключатели не действуют.',
+        'chan.failover.readFailed': 'Не удалось прочитать политику восстановления аккаунтов; переключатели показывают значение по умолчанию (включено) и после нажатия следуют ответу сервера.',
+        'chan.failover.writeFailed': 'Не удалось сохранить политику восстановления аккаунтов. Переключатели сохраняют последний ответ сервера — повторите позже.',
         'nav.tab.aggregate': 'Агрегированный канал',
         'nav.tab.workspace': 'Рабочая область моделей (magpie)',
         'engine.start': 'Открыть рабочую область',
@@ -9926,6 +9947,76 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         notice ? h('p', { className: 'ofm_note', role: notice.error ? 'alert' : 'status' }, message, warning ? ` ${warning}` : '') : null)
     }
 
+    // 账号恢复策略的两个开关：凭据过期自动换号（failover）与首次过期自动续签一次
+    // （resignOnce）。产品默认都开启；两者互相独立，写请求只带自己那一个字段，
+    // 另一个字段由服务端按磁盘现值补齐（account.failover，回显生效值）。
+    const FAILOVER_DEFAULT = { failover: true, resignOnce: true, overriddenByEnv: false }
+
+    function AccountFailoverControls({ t, rpc, enabled }) {
+      const [state, setState] = useState(null)
+      const [saving, setSaving] = useState('')
+      const [failure, setFailure] = useState('')
+      const owner = useRef(null)
+      // 只接受服务端回显的生效值：两个布尔缺一即视为坏响应，绝不拿它当“已保存”。
+      const accept = value => {
+        if (typeof value?.failover !== 'boolean' || typeof value?.resignOnce !== 'boolean') throw new Error('bad-answer')
+        setState({ failover: value.failover, resignOnce: value.resignOnce, overriddenByEnv: value.overriddenByEnv === true })
+      }
+
+      useEffect(() => {
+        const token = { rpc, pending: false }
+        owner.current = token
+        setState(null); setSaving(''); setFailure('')
+        if (!rpc || !enabled) return () => { owner.current = null }
+        // 读失败（含老宿主不认识这个方法）不抛错：按默认全开显示，并说明这是默认值。
+        void rpc('account.failover', {}, 30_000).then(value => {
+          if (owner.current === token) accept(value)
+        }).catch(() => {
+          if (owner.current !== token) return
+          setState(previous => previous ?? FAILOVER_DEFAULT); setFailure('read')
+        })
+        return () => { owner.current = null }
+      }, [rpc, enabled])
+
+      // 非乐观更新：点击只发请求，Switch 的新位置来自这次 RPC 的回显值。
+      const toggle = async field => {
+        const token = owner.current
+        if (!rpc || !enabled || !state || token?.rpc !== rpc || token.pending || saving !== '') return
+        const next = state[field] !== true
+        token.pending = true
+        setSaving(field); setFailure('')
+        try {
+          // 只写自己这个字段：payload 里不出现另一个开关。
+          const value = await rpc('account.failover', { [field]: next }, 60_000)
+          if (owner.current === token) accept(value)
+        } catch {
+          // 失败就保持上一次的服务端结果，不回退成本地猜测值。
+          if (owner.current === token) setFailure('write')
+        } finally {
+          token.pending = false
+          if (owner.current === token) setSaving('')
+        }
+      }
+
+      if (state === null) return null
+      const shown = state
+      const locked = !enabled || saving !== ''
+      const option = (field, label, hint) => h('div', { className: 'ofm_field' },
+        h(Switch, {
+          checked: shown[field] === true, label, disabled: locked, busy: saving === field,
+          onChange: () => void toggle(field),
+        }),
+        h('span', { className: 'ofm_note' }, hint))
+      return h('div', null,
+        h('div', { className: 'ofm_duo' },
+          option('failover', t('chan.failover.title'), t('chan.failover.hint')),
+          option('resignOnce', t('chan.failover.resignTitle'), t('chan.failover.resignHint'))),
+        // 环境变量接管时照实说明改动不生效，但开关仍可点击、仍以回显值为准。
+        shown.overriddenByEnv ? h('p', { className: 'ofm_note' }, t('chan.failover.env')) : null,
+        failure === '' ? null : h('p', { className: 'ofm_note', role: 'alert' },
+          failure === 'read' ? t('chan.failover.readFailed') : t('chan.failover.writeFailed')))
+    }
+
     function ChannelsPage(props) {
       const { t, ctx, summary } = props
       const { available, rpc } = useChannelRpc(ctx)
@@ -10036,6 +10127,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             h(Pill, { tone: auto.running === true ? 'warn' : auto.ranToday === true ? 'ok' : '' },
               auto.running === true ? t('chan.auto.running') : auto.ranToday === true ? t('chan.auto.ran') : t('chan.auto.off')),
             typeof auto.lastResult === 'string' && auto.lastResult !== '' ? h('span', { className: 'ofm_note', title: auto.lastResult }, t('chan.auto.last').replace('{result}', auto.lastResult.length > 60 ? `${auto.lastResult.slice(0, 60)}…` : auto.lastResult)) : null),
+          h(AccountFailoverControls, { t, rpc, enabled: available && ready }),
           h(ChannelBackupTools, { t, rpc, enabled: available && ready, onChanged })),
         failed ? h('div', { className: 'ofm_callout ofm_error' },
           h('div', null, t('chan.pack.failed').replace('{reason}', pack.error ?? ''), h('div', { className: 'ofm_note' }, t('chan.pack.hint')))) : null,
