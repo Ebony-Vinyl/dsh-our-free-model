@@ -39,7 +39,8 @@ import {
 import { isEacEntry, isKiloEntry } from './src/catalog.js'
 import { STATE } from './src/probe.js'
 import { createEmbeddingsForward } from './src/embeddings-forward.js'
-import { createNvidiaMultimodal } from './src/multimodal.js'
+import { pausedProvider, pausedSelection, EAC_PAUSED, eacUnavailable } from './src/eac-compat.js'
+import { createEacMultimodal } from './src/multimodal.js'
 import { createAudioHttp } from './src/audio-http.js'
 import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from './src/forward.js'
 import { chanGatewayCredential, chanGatewayEnabled, chanGatewayPort, startChanRelay } from './src/chan-relay.js'
@@ -57,9 +58,9 @@ import { PluginUpdater, installationIsManaged } from './src/updater.js'
 import { selfReload, watchPackage, isReloading, canSafelyHotReload } from './src/reload.js'
 import { rejectionFor, isLoopbackHost, connectionAdmissionView } from './src/trust.js'
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
-import { buildAggregateCatalog, fetchProviderModels, isAggregateEntry, setNvidiaAccessReader, testProvider, freshNvidiaAuthorization, visibleModelRows } from './src/aggregate.js'
+import { buildAggregateCatalog, fetchProviderModels, isAggregateEntry, setEacAccessReader, testProvider, freshEacAuthorization, visibleModelRows } from './src/aggregate.js'
 import { buildComboCatalog, COMBO_STRATEGIES, isComboEntry, normalizeCombos, pruneRotation } from './src/combos.js'
-import { getProvider, isUserProvider, listProviders, nvidiaModelPreview } from './src/providers/index.js'
+import { getProvider, isUserProvider, listProviders, eacModelPreview } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
 import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from './src/token-saver.js'
 import { probeHeadroom } from './src/token-saver/headroom.js'
@@ -362,7 +363,7 @@ export function apply(ctx, config) {
   const eacAuthCache = { at: 0, data: { available: false, authorized: false, login: '' } }
   let statusGeneration = 0
   const publishAccess = next => {
-    const changed = freshNvidiaAuthorization(eacAuthCache.data) !== freshNvidiaAuthorization(next)
+    const changed = freshEacAuthorization(eacAuthCache.data) !== freshEacAuthorization(next)
     eacAuthCache.data = next
     eacAuthCache.at = Date.now()
     if (changed && !disposed) emitTopology()
@@ -466,8 +467,8 @@ export function apply(ctx, config) {
       return { ok: cleared }
     },
   }
-  const releaseNvidiaAccess = setNvidiaAccessReader(() => eacAuth.status())
-  ctx.effect(() => () => releaseNvidiaAccess(), 'our-free-model: NVIDIA star gate')
+  const releaseEacAccess = setEacAccessReader(() => eacAuth.status())
+  ctx.effect(() => () => releaseEacAccess(), 'our-free-model: EAC star gate')
 
   // ── push channel ────────────────────────────────────────────────────────────
   const push = createPushHub({ logger })
@@ -635,11 +636,11 @@ export function apply(ctx, config) {
     subscriptionRuntime,
     accountChannelRuntime,
     extensionRuntime: extensions,
-    nvidiaAccess: () => eacAuth.status(),
+    eacAccess: () => eacAuth.status(),
     // The composer may be opened without ever mounting our settings page.
     readCatalogAccess: () => {
       const cached = eacAuth.cached()
-      if (freshNvidiaAuthorization(cached) || !readEacUser()) return cached
+      if (freshEacAuthorization(cached) || !readEacUser()) return cached
       return eacAuth.status()
     },
     attributionUserAgent: 'deepseek-harness',
@@ -650,17 +651,18 @@ export function apply(ctx, config) {
   })
   const { state, adapter, refreshCatalog, refreshAvailability, watchEgress, fetchListing, publicModelRows, syncAggregateCatalog, clearLaneBreaker, laneGate } = modelRuntime
   const runForwarded = modelRuntime.complete
-  const nvidia = createNvidiaMultimodal({ readAggregate: () => settings.get().aggregate ?? {}, access: () => eacAuth.status() })
+  const eacModels = createEacMultimodal()
   const media = {
+    combos: () => settings.get().combos,
     enabled: () => settings.get().enabled !== false,
-    audio: createAudioHttp({ service: nvidia }),
+    audio: createAudioHttp({ service: eacModels }),
     embeddings: createEmbeddingsForward({
       aggregate: () => settings.get().aggregate ?? {},
       catalog: publicModelRows,
       access: () => eacAuth.status(),
     }),
     listedModelRows: () => visibleModelRows(publicModelRows(), eacAuth.cached(), state().catalog),
-    openAiModelRows: () => visibleModelRows(openAiMediaRows(publicModelRows(), state(), nvidia), eacAuth.cached(), state().catalog),
+    openAiModelRows: () => visibleModelRows(openAiMediaRows(publicModelRows(), state(), eacModels), eacAuth.cached(), state().catalog),
   }
   ctx.effect(() => () => accountChannelRuntime.dispose(), 'our-free-model: account channel bridge')
   ctx.on?.('llm/adapters-updated', () => {
@@ -2247,27 +2249,21 @@ export function createApiRoutes(deps) {
       if (method === 'GET' && routePath === '/providers') {
         const id = url.searchParams.get('id')
         if (id !== null && id !== '') {
+          if (pausedProvider(id.trim())) throw eacUnavailable()
           const provider = getProvider(id)
           if (!isUserProvider(provider)) return send(404, { error: `unknown provider "${id}"` })
           return send(200, { provider, configured: deps.providers.configured().providers[id] ?? null })
         }
         return send(200, { registry: deps.providers.registry(), configured: deps.providers.configured() })
       }
-      if (method === 'POST' && routePath === '/providers') {
+      if (method === 'POST' && ['/providers', '/providers/remove', '/providers/test', '/providers/discover'].includes(routePath)) {
         const body = await readJson(req)
-        return send(200, { ok: true, aggregate: await deps.providers.save(body) })
-      }
-      if (method === 'POST' && routePath === '/providers/remove') {
-        const body = await readJson(req)
-        return send(200, { ok: true, aggregate: await deps.providers.remove(body?.providerId) })
-      }
-      if (method === 'POST' && routePath === '/providers/test') {
-        const body = await readJson(req)
-        return send(200, await deps.providers.test(body?.providerId))
-      }
-      if (method === 'POST' && routePath === '/providers/discover') {
-        const body = await readJson(req)
-        return send(200, await deps.providers.discover(body?.providerId))
+        const id = body?.providerId
+        if (pausedProvider(String(id ?? '').trim())) throw eacUnavailable()
+        if (routePath === '/providers') return send(200, { ok: true, aggregate: await deps.providers.save(body) })
+        if (routePath === '/providers/remove') return send(200, { ok: true, aggregate: await deps.providers.remove(id) })
+        if (routePath === '/providers/test') return send(200, await deps.providers.test(id))
+        return send(200, await deps.providers.discover(id))
       }
       // ── fallback chains ────────────────────────────────────────────────────
       if (method === 'GET' && routePath === '/combos') {
@@ -2787,6 +2783,7 @@ export function createApiRoutes(deps) {
       }
       if (method === 'POST' && routePath === '/bench') {
         const body = await readJson(req)
+        if (pausedSelection(body?.model, deps.settings.get().combos)) throw eacUnavailable()
         const controller = new AbortController()
         const abort = () => controller.abort(new UpstreamError('Text test cancelled', CODE.aborted))
         res.once?.('close', abort)
@@ -2807,6 +2804,7 @@ export function createApiRoutes(deps) {
         const failure = workbenchHttpFailure(error)
         return send(failure.status, { error: failure.error })
       }
+      if (error?.code === EAC_PAUSED.code) return send(503, { error: EAC_PAUSED.message, code: EAC_PAUSED.code })
       const status = Number(error?.statusCode)
       const responseStatus = Number.isInteger(status) && status >= 400 && status <= 599 ? status : 500
       if (routePath === '/subscriptions' || routePath.startsWith('/subscriptions/')) {
@@ -3155,7 +3153,7 @@ function buildSummary(deps) {
   const unprobed = entry => isEacEntry(entry) || isKiloEntry(entry) || isAggregateEntry(entry) || isComboEntry(entry) || isSubscriptionEntry(entry)
   const eacAuth = deps.eacAuth?.cached?.() ?? null
   return {
-    eacPreview: freshNvidiaAuthorization(eacAuth) ? nvidiaModelPreview() : [],
+    eacPreview: freshEacAuthorization(eacAuth) ? eacModelPreview() : [],
     catalog: visibleModelRows(state.catalog, eacAuth).map(entry => ({
       ...entry,
       hiddenByUser: hiddenIdsFor(entry, state.visibility).length > 0,

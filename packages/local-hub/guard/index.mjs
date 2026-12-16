@@ -4,7 +4,7 @@ import { DEFAULT_POLICY, evaluatePolicy, normalizeCategory, validateRules } from
 import { normalizeSafetyResponse } from './safety.mjs'
 import { CONFIDENCE_KIND, validateDecisionOptions, validateDecisionResponse } from './decision.mjs'
 
-export const DEFAULT_SAFETY_MODEL = 'nvidia/nemotron-3.5-content-safety'
+export const DEFAULT_SAFETY_MODEL = 'eac/nemotron-3.5-content-safety'
 export const OUTPUT_ENFORCEMENT = 'post-output-only'
 
 export function createGuardModule(ctx, options = {}) {

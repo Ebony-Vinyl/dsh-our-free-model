@@ -27,8 +27,8 @@
       const perfFigures = usePerfFigures()
       // 免费页与水位采用相同范围：匿名免费模型和 Kilo；其他付费来源留在各自页面。
       const granted = useEacCatalogAccess(auth)
-      const visible = granted ? summary.catalog : summary.catalog.filter(m =>
-        m.channel !== 'eac' && m.providerId !== 'nvidia_nim' && !m.id?.startsWith('nvidia_nim/'))
+      const visible = summary.catalog.filter(m =>
+        (granted || m.channel !== 'eac') && m.providerId !== 'eac_models' && !m.id?.startsWith('eac_models/'))
       const roster = only === undefined ? visible
         : only === 'eac' ? visible.filter(m => m.channel === 'eac')
           : summary.catalog.filter(isFreePoolModel)
@@ -123,10 +123,10 @@
       // 只有拿到过明确判定（网关答过 /eac/status）且未授权时才上锁：状态未知
       // 不该显示一把凭空的锁；核验失败时沿用上次明确判定。
       const locked = auth?.available === true && auth.authorized === false
-      // NIM requires both explicit positive authorization and a positive Star
+      // EAC requires both explicit positive authorization and a positive Star
       // verdict. Unknown or partial auth state stays locked until /eac/status
       // can verify both fields.
-      const nvidiaNimLocked = auth?.available !== true || auth.mode !== 'worker'
+      const eacModelsLocked = auth?.available !== true || auth.mode !== 'worker'
         || auth.authorized !== true || auth.starred !== true || auth.unverified === true || auth.verificationFailure != null
       const group = (title, list, hint) => list.length === 0 ? null
         : h('div', { className: 'ofm_sec', style: { gap: 8 } },
@@ -134,7 +134,7 @@
             hint === undefined ? null : h('span', { className: 'ofm_sec_hint' }, hint)),
           h('div', { className: 'ofm_grid' }, list.map(m => h(ModelCard, {
             key: m.id, model: m, t, onBench, locked: m.channel === 'eac' && locked,
-            nvidiaNimLocked: nvidiaNimLocked && (m.providerId === 'nvidia_nim' || (typeof m.id === 'string' && m.id.startsWith('nvidia_nim/'))), eacLogin,
+            eacModelsLocked: eacModelsLocked && (m.providerId === 'eac_models' || (typeof m.id === 'string' && m.id.startsWith('eac_models/'))), eacLogin,
             eacRegionUnavailable: m.channel === 'eac' && auth?.regionUnavailable === true,
             onVisibility: toggleModel, busy,
             perf: perfFigures[m.id],

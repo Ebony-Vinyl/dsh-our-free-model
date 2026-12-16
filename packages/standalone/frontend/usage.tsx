@@ -1,4 +1,4 @@
-import { displayModelName } from './nvidia'
+import { displayModelName } from './eac-models'
 import { startTransition, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, ArrowDownToLine, ArrowUpFromLine, ChevronLeft, ChevronRight, CircleAlert, Layers3, RefreshCw, Search, RotateCcw, X } from 'lucide-react'
 import { Badge, Button, Card, Input } from './components/ui'

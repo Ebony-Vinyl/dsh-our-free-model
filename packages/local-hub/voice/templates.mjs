@@ -1,5 +1,5 @@
 import { VOICE_CATALOG_CANDIDATES } from '../engines/voice/catalog.mjs'
-import { NVIDIA_NOTICE } from '../engines/voice/nvidia.mjs'
+import { EAC_NOTICE } from '../engines/voice/eac-voice.mjs'
 import { publicJson } from '../contracts.mjs'
 import { isDigest } from './validation.mjs'
 
@@ -20,16 +20,16 @@ export async function profileTemplates(ctx, providers) {
       binding: { engineId: cpu.id, modelId: model.id, modelDigest: pin.sha256, voiceId: voice.id, parameters: { speed: 1 }, capabilities: ['tts'] },
     })
   }
-  const cloud = providers.find(row => row.id === 'nvidia'), port = ctx.providers?.nvidiaAudio
+  const cloud = providers.find(row => row.id === 'eac-hosted'), port = ctx.providers?.eacAudio
   if (port && (await cloud.capabilities()).configured && typeof port.capabilities === 'function') {
     const catalog = await port.capabilities()
     const model = catalog?.speechModels?.find(row => row.status === 'configured')
-    if (typeof model?.id === 'string' && /^nvidia\/[a-z0-9._-]{1,120}$/.test(model.id) && Array.isArray(model.voices)) {
+    if (typeof model?.id === 'string' && /^eac\/[a-z0-9._-]{1,120}$/.test(model.id) && Array.isArray(model.voices)) {
       for (const voice of await cloud.listVoices()) {
         if (!model.voices.some(row => row.id === voice.id && row.language === voice.language)) continue
         templates.push({
           engineId: cloud.id, voiceId: voice.id, language: voice.language,
-          version: null, source: 'host-provider', state: 'experimental', latency: cloud.latency, notice: NVIDIA_NOTICE,
+          version: null, source: 'host-provider', state: 'experimental', latency: cloud.latency, notice: EAC_NOTICE,
           binding: { engineId: cloud.id, modelId: model.id, modelDigest: null, voiceId: voice.id, parameters: {}, capabilities: ['tts'] },
         })
       }

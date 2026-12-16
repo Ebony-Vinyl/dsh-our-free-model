@@ -20,7 +20,7 @@ const initialEnvelope = JSON.stringify({
 function structuredFailure(reason: unknown) {
   const failure = reason as { code?: string; details?: { reason?: string } }
   if (failure?.code === 'LH_NOT_READY') return t('lh.structured.unavailable')
-  if (failure?.details?.reason === 'NVIDIA_NIM_ACCESS') return t('lh.structured.denied')
+  if (failure?.details?.reason === 'EAC_MODELS_ACCESS') return t('lh.structured.denied')
   return hubFailure(reason)
 }
 function parseEnvelope(source: string): Record<string, unknown> {
@@ -34,7 +34,7 @@ function display(value: unknown) {
 
 export default function Structured(_props: StudioProps) {
   const predict = useHub().capability('tabular.predict')
-  const models = useHubResource<{ models: StructuredModel[] }>('/structured/models'), action = useCapabilityAction(structuredFailure)
+  const models = useHubResource<{ models: StructuredModel[] }>(predict ? '/structured/models' : null), action = useCapabilityAction(structuredFailure)
   const [source, setSource] = useState(initialEnvelope), [validation, setValidation] = useState<StructuredValidation>(), [validatedSource, setValidatedSource] = useState(''), [prediction, setPrediction] = useState<StructuredPrediction>()
   const [editorError, setEditorError] = useState('')
   const envelope = useMemo(() => { try { return parseEnvelope(source) } catch { return null } }, [source])

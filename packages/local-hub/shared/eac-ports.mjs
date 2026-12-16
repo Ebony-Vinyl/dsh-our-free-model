@@ -1,11 +1,11 @@
-import { postAggregateJson } from '../../../src/aggregate.js'
+import { EAC_PAUSED } from '../../../src/eac-compat.js'
 import { fail } from '../contracts.mjs'
 
-const EMBED_MODEL = 'nvidia/nemotron-3.5-embed-1b'
-const SAFETY_MODEL = 'nvidia/nemotron-3.5-content-safety'
-const CHAT_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b'
-const VISION_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b'
-const PROVIDER = 'nvidia_nim'
+const EMBED_MODEL = 'eac/nemotron-3.5-embed-1b'
+const SAFETY_MODEL = 'eac/nemotron-3.5-content-safety'
+const CHAT_MODEL = 'eac/nemotron-3.5-lightning-30b-a3b'
+const VISION_MODEL = 'eac/nemotron-3.5-super-vl-120b-a12b'
+const PROVIDER = 'eac_models'
 const MAX_ANSWER_CHARS = 16000
 const USAGE_KEYS = ['prompt_tokens', 'completion_tokens', 'total_tokens', 'input_tokens', 'output_tokens']
 /** Measured on the pool: the reasoning models spend most of a small budget on
@@ -45,19 +45,19 @@ function jsonOf(text) {
   return null
 }
 
-/** Host-only adapters. The aggregate config carries the credential; nothing in
- * this module copies it into a DTO, log line or error message. */
-export function createNvidiaHostPorts({ aggregate, access, signal } = {}) {
-  const config = () => typeof aggregate === 'function' ? aggregate() : {}
+// No default transport or configuration reader. The production registry does
+// not install a request port while hosted model service is paused.
+export function createEacHostPorts({ request, signal } = {}) {
   const guardSignal = value => signal && value ? AbortSignal.any([signal, value]) : value ?? signal
 
   /** The aggregate layer throws its own upstream error type. The hub only ever
    * reports Local Hub codes, so transport faults collapse to one safe failure. */
   async function post(input) {
     let result
-    try { result = await postAggregateJson({ ...input, access }) }
+    if (typeof request !== 'function') fail(EAC_PAUSED.code, 503)
+    try { result = await request(input) }
     catch (error) {
-      if (error?.code === 'STAR_REQUIRED') fail('LH_FORBIDDEN', 403, { reason: 'NVIDIA_NIM_STAR_REQUIRED' })
+      if (error?.code === 'STAR_REQUIRED') fail('LH_FORBIDDEN', 403, { reason: 'EAC_MODELS_STAR_REQUIRED' })
       if (error?.code === 'LH_CANCELLED' || error?.code === 'LH_OPERATION_FAILED') throw error
       fail('LH_OPERATION_FAILED', 502)
     }
@@ -67,7 +67,7 @@ export function createNvidiaHostPorts({ aggregate, access, signal } = {}) {
 
   async function embed({ texts, inputType = 'passage', signal: callSignal } = {}) {
     if (!Array.isArray(texts) || texts.length === 0 || texts.some(item => typeof item !== 'string' || item === '')) fail('LH_INVALID_INPUT', 400)
-    const payload = await post({ config: config(), providerId: PROVIDER, modelId: EMBED_MODEL, path: '/embeddings',
+    const payload = await post({ modelId: EMBED_MODEL, path: '/embeddings',
       body: { model: EMBED_MODEL, input: texts, input_type: inputType === 'query' ? 'query' : 'passage' }, signal: guardSignal(callSignal) })
     const rows = payload?.data
     if (!Array.isArray(rows) || rows.length !== texts.length) fail('LH_OPERATION_FAILED', 502)
@@ -87,7 +87,7 @@ export function createNvidiaHostPorts({ aggregate, access, signal } = {}) {
   async function chat({ messages, model, signal: callSignal, max_tokens = REASONING_HEADROOM, stream = false } = {}) {
     if (!Array.isArray(messages) || messages.length === 0) fail('LH_INVALID_INPUT', 400)
     const selected = typeof model === 'string' && model.startsWith(`${PROVIDER}/`) ? model.slice(PROVIDER.length + 1) : CHAT_MODEL
-    const payload = await post({ config: config(), providerId: PROVIDER, modelId: selected, path: '/chat/completions',
+    const payload = await post({ modelId: selected, path: '/chat/completions',
       body: { model: selected, messages, max_tokens, reasoning_effort: REASONING_EFFORT, stream }, signal: guardSignal(callSignal) })
     const text = textOf(payload)
     if (typeof text !== 'string' || text.length === 0) fail('LH_INTERRUPTED', 502)
@@ -97,7 +97,7 @@ export function createNvidiaHostPorts({ aggregate, access, signal } = {}) {
 
   async function classify({ text, signal: callSignal } = {}) {
     if (typeof text !== 'string' || text === '') fail('LH_INVALID_INPUT', 400)
-    return post({ config: config(), providerId: PROVIDER, modelId: SAFETY_MODEL, path: '/chat/completions',
+    return post({ modelId: SAFETY_MODEL, path: '/chat/completions',
       body: { model: SAFETY_MODEL, messages: [{ role: 'user', content: text }], max_tokens: 512, stream: false }, signal: guardSignal(callSignal) })
   }
 

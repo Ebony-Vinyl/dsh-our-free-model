@@ -51,6 +51,7 @@
     "adapter",
     "src/adapter.js",
     "src/aggregate.js",
+    "src/eac-compat.js",
     "src/audio-http.js",
     "src/accounts/core/errors.js",
     "src/accounts/core/upstream-signals.js",

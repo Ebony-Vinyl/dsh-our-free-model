@@ -2,8 +2,7 @@ import { LocalHubError, fail, isRecord, publicJson } from '../contracts.mjs'
 import { BODY_KEYS, createStructuredEnvelope, validateStructuredEnvelope } from './envelope.mjs'
 import { MODEL_IDS, TASKS } from './schema.mjs'
 
-export const HOSTED_ENDPOINTS = Object.freeze(Object.fromEntries(MODEL_IDS.map(model => [model, `https://ai.api.nvidia.com/v1/structured-data/nvidia/${model}/predictions`])))
-const reason = 'Hosted SDM requests and SDK materialization have not been verified against the real NVIDIA service'
+const reason = 'Hosted SDM requests and SDK materialization have not been verified against the real EAC service'
 const models = () => MODEL_IDS.map(id => ({ id, tasks: [...TASKS], verified: false }))
 
 function normalizeResult(value, request) {
@@ -40,19 +39,20 @@ export function createStructuredModule(ctx, options = {}) {
     if (signal?.aborted) throw new LocalHubError('LH_CANCELLED', 400)
   }
   return {
-    id: 'structured', engines: [], capabilities: [options.invoke
+    id: 'structured', engines: [], capabilities: [options.invoke && !options.paused
       ? { id: 'tabular.predict', state: 'experimental', evidence: { level: 'TESTED' } }
       : { id: 'tabular.predict', state: 'hidden', evidence: { level: 'SOURCE' } }],
     routes: [
-      { method: 'GET', path: '/structured/models', handle: () => { assertOpen(); return { models: models() } } },
+      { method: 'GET', path: '/structured/models', handle: () => { assertOpen(); if (options.paused) fail('eac_service_unavailable', 503); return { models: models() } } },
       { method: 'POST', path: '/structured/validate', bodyKeys: [...BODY_KEYS], handle: ({ body }) => { assertOpen(); return validateStructuredEnvelope(body) } },
       { method: 'POST', path: '/structured/predict', bodyKeys: [...BODY_KEYS], handle: async ({ body, signal }) => {
         assertOpen(signal)
+        if (options.paused) fail('eac_service_unavailable', 503)
         const request = createStructuredEnvelope(body)
         if (!options.invoke) fail('LH_NOT_READY', 503, { reason: 'verified:false', verified: false, model: request.model })
         const combined = AbortSignal.any([controller.signal, ...(ctx?.signal ? [ctx.signal] : []), ...(signal ? [signal] : [])])
         try {
-          let value = await options.invoke(request, { signal: combined, endpoint: HOSTED_ENDPOINTS[request.model] })
+          let value = await options.invoke(request, { signal: combined, model: request.model })
           if (value instanceof Response) {
             if (!value.ok) throw new LocalHubError('LH_OPERATION_FAILED', 502)
             value = await value.json()
@@ -66,7 +66,7 @@ export function createStructuredModule(ctx, options = {}) {
         }
       } },
     ],
-    snapshot: () => ({ state: closed ? 'closed' : 'unverified', verified: false, reason, invocationConfigured: typeof options.invoke === 'function' }),
+    snapshot: () => ({ state: closed ? 'closed' : 'unverified', verified: false, reason, invocationConfigured: !options.paused && typeof options.invoke === 'function' }),
     close() { if (closed) return; closed = true; controller.abort() },
   }
 }

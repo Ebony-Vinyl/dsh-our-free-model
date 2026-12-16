@@ -2,15 +2,15 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
-import { createNvidiaMultimodal } from '../src/multimodal.js'
+import { createFixtureMedia, validateMediaSettings } from './lib/offline-media.mjs'
 import { getProvider } from '../src/providers/index.js'
 
-const TTS = 'nvidia/magpie-tts-multilingual'
-const ASR = 'nvidia/parakeet-ctc-1.1b-asr'
-const VISION = 'nvidia_nim/minimaxai/minimax-m3.1-flash'
+const TTS = 'eac/magpie-tts-multilingual'
+const ASR = 'eac/parakeet-ctc-1.1b-asr'
+const VISION = 'eac_models/minimaxai/minimax-m3.1-flash'
 const ARIA = 'Magpie-Multilingual.EN-US.Aria'
 const SIWEI = 'Magpie-Multilingual.ZH-CN.Siwei'
-const KEY = 'nvapi-offline-mock'
+const KEY = 'offline-fixture'
 const SYNTHESIZE = '/v1/audio/synthesize'
 const VOICES = '/v1/audio/list_voices'
 const TRANSCRIBE = '/v1/audio/transcriptions'
@@ -61,7 +61,7 @@ function json(res, payload, status = 200, headers = {}) {
 
 async function fixture(t, respond) {
   const calls = []
-  const settings = { enabled: true, providers: { nvidia_nim: { enabled: true, apiKey: KEY } } }
+  const settings = { enabled: true, providers: { eac_models: { enabled: true, apiKey: KEY } } }
   const server = createServer(async (req, res) => {
     try {
       const chunks = []
@@ -86,7 +86,7 @@ async function fixture(t, respond) {
     [VISION]: { endpoint: origin + '/v1/chat/completions', probeEndpoint: origin + MODELS },
   }
   // Exercise the production egressFetch path with a local destination.
-  const service = createNvidiaMultimodal({ readAggregate: () => settings, access: allow, targets })
+  const service = createFixtureMedia({ readAggregate: () => settings, access: allow, targets })
   return { calls, settings, service }
 }
 
@@ -104,9 +104,9 @@ function fault(code, param = null) {
     && !error.message.includes(KEY) && !error.message.includes('UNSAFE UPSTREAM')
 }
 
-test('NVIDIA registry advertises only the new MiniMax bare vision ID for this change', () => {
-  const provider = getProvider('nvidia_nim')
-  const model = provider.models.find(({ id }) => id === VISION.slice('nvidia_nim/'.length))
+test('EAC registry advertises only the new MiniMax bare vision ID for this change', () => {
+  const provider = getProvider('eac_models')
+  const model = provider.models.find(({ id }) => id === VISION.slice('eac_models/'.length))
   assert.equal(model?.vision, true)
   assert.equal(provider.models.some(({ id }) => id === TTS || id === ASR), false)
 })
@@ -179,13 +179,17 @@ test('configuration is copied, restricted to exact non-sensitive values and inde
   assert.deepEqual(service.describe().asrModels[0].formats, ['json', 'verbose_json'])
   assert.equal(JSON.stringify(service.describe()).includes(KEY), false)
 
-  const endpoint = 'https://877104f7-e885-42b9-8de8-f6e4c6303969.invocation.api.nvcf.nvidia.com/v1/audio/synthesize'
-  const functionId = '877104f7-e885-42b9-8de8-f6e4c6303969'
+  const endpoint = 'https://speech.example.invalid/v1/audio/synthesize'
+  const functionId = 'fixture-speech'
+  const allowed = new Map([[TTS, { endpoint, functionId }]])
   const valid = { enabled: true, defaultVoice: SIWEI, endpoints: { [TTS]: { endpoint, functionId } } }
-  settings.multimodal = service.validateConfig(valid)
+  const copied = validateMediaSettings(valid, allowed)
+  assert.throws(() => service.validateConfig(valid), fault('invalid_request', 'endpoints'))
+  settings.multimodal = service.validateConfig({ enabled: true, defaultVoice: SIWEI })
   valid.endpoints[TTS].endpoint += '?changed'
-  assert.equal(service.describe().config.endpoints[TTS].endpoint, endpoint)
-  settings.providers.nvidia_nim.baseUrl = 'https://{placeholder}.example/v1'
+  assert.equal(copied.endpoints[TTS].endpoint, endpoint)
+  assert.equal(service.describe().config.defaultVoice, SIWEI)
+  settings.providers.eac_models.baseUrl = 'https://{placeholder}.example/v1'
   await service.speech(speech, context())
   assert.equal((await form(calls[0])).voice, SIWEI)
   assert.equal((await service.probe({ model: VISION, capability: 'vision' }, context())).status, 'unsupported')
@@ -197,11 +201,12 @@ test('configuration is copied, restricted to exact non-sensitive values and inde
     { [TTS]: {} }, { [TTS]: { endpoint, extra: 'x' } }, { [VISION]: { endpoint } },
     JSON.parse('{"__proto__":{"endpoint":"http://127.0.0.1:9"}}'), [],
   ]) {
+    assert.throws(() => validateMediaSettings({ enabled: true, defaultVoice: ARIA, endpoints }, allowed), fault('invalid_request', 'endpoints'))
     assert.throws(() => service.validateConfig({ enabled: true, defaultVoice: ARIA, endpoints }), fault('invalid_request', 'endpoints'))
   }
   assert.throws(() => service.validateConfig({ enabled: true, defaultVoice: ARIA, apiKey: KEY }), fault('invalid_request'))
   assert.throws(() => service.validateConfig({ enabled: true, defaultVoice: 'alloy' }), fault('unsupported_voice', 'defaultVoice'))
-  assert.throws(() => createNvidiaMultimodal({
+  assert.throws(() => createFixtureMedia({
     readAggregate: () => settings, targets: { [TTS]: { endpoint: 'https://example.com/speech' } },
   }), fault('invalid_request', 'targets'))
 
@@ -239,14 +244,14 @@ test('invalid request shapes, absent credentials, disabled mode and deferred for
   ]) {
     await assert.rejects(service.transcribe({ ...asr, ...patch }, context()), fault(code, param))
   }
-  settings.providers.nvidia_nim.apiKey = '   '
+  settings.providers.eac_models.apiKey = '   '
   assert.equal(service.describe().asrModels[0].status, 'no_key')
   await assert.rejects(service.speech(speech, context()), fault('upstream_credentials_missing'))
   assert.deepEqual(await service.probe({ model: ASR, capability: 'asr' }, context()), {
     status: 'no_key', code: 'upstream_credentials_missing', latencyMs: null,
   })
-  settings.providers.nvidia_nim.apiKey = KEY
-  for (const scope of [settings, settings.providers.nvidia_nim]) {
+  settings.providers.eac_models.apiKey = KEY
+  for (const scope of [settings, settings.providers.eac_models]) {
     scope.enabled = false
     await assert.rejects(service.transcribe(asr, context()), fault('capability_disabled'))
     scope.enabled = true
@@ -415,16 +420,14 @@ test('error bodies never escape, Retry-After is validated, and redirect or netwo
   }
 })
 
-test('speech, transcription and probes fail before egress without GitHub Star authorization', async () => {
-  const settings = { enabled: true, providers: { nvidia_nim: { enabled: true, apiKey: KEY } } }
+test('production speech, transcription and probes stop before reading access or settings', async () => {
+  const { createEacMultimodal } = await import('../src/multimodal.js')
   let calls = 0
-  const service = createNvidiaMultimodal({
-    readAggregate: () => settings,
-    access: async () => ({ available: true, mode: 'worker', authorized: false, starred: false, checkedAt: Date.now() }),
-    fetch: async () => { calls += 1; throw new Error('must not reach upstream') },
-  })
-  await assert.rejects(service.speech(speech, context()), error => error.code === 'star_required')
-  await assert.rejects(service.transcribe({ model: ASR, file: pcm16(16_000, 1, 1) }, context()), error => error.code === 'star_required')
+  const blocked = () => { calls++; throw new Error('must not reach upstream') }
+  const service = createEacMultimodal({ readAggregate: blocked, access: blocked, fetch: blocked })
+  for (const action of [service.speech, service.transcribe, service.probe]) {
+    await assert.rejects(action(speech, context()), { code: 'eac_service_unavailable', status: 503 })
+  }
   assert.equal(calls, 0)
 })
 

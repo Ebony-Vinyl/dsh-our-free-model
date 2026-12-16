@@ -23,8 +23,8 @@ function operation(host, options = {}) {
   const context = {
     host, pending, activeRef, AbortController, Error, t: options.translate ?? t, testModelIdFor, describeProbe,
     summary: options.summary ?? { eacAuth: { authorized: true, starred: true } },
-    isNvidiaNim: options.isNvidiaNim ?? (() => false),
-    needsNvidiaNimAuth: options.needsNvidiaNimAuth ?? (() => false),
+    isEacModels: options.isEacModels ?? (() => false),
+    needsEacModelsAuth: options.needsEacModelsAuth ?? (() => false),
     setTest: value => { state.test = typeof value === 'function' ? value(state.test) : value },
     setOperation: value => { state.operation = value },
     setError: value => { state.error = value },
@@ -39,7 +39,7 @@ export async function verifyModelOperation() {
   const locked = operation({
     testModel: async () => { lockedCalls += 1; return result },
     refresh: async () => {},
-  }, { isNvidiaNim: () => true, needsNvidiaNimAuth: () => true })
+  }, { isEacModels: () => true, needsEacModelsAuth: () => true })
   await locked.run('test', model)
   assert.equal(lockedCalls, 0, '未完成 GitHub 授权与 Star 时不得调用模型测试')
   assert.equal(locked.state.test, undefined)
