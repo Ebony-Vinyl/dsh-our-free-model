@@ -119,22 +119,30 @@ try {
   await test('PATH wins over manager fallbacks and invalid candidates are skipped (#1204)', async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bun-precedence-'));
     const pnpm = path.join(home, 'pnpm');
-    const selected = path.join(home, 'selected', 'bun');
-    const yarn = path.join(home, '.yarn', 'bin', 'bun');
+    // The platform must match the real style of these paths: on Windows the fixture
+    // paths carry a drive letter, and bunPaths splits PATH by the *requested*
+    // platform's separator. Asking for 'linux' there would split `C:\...` at the
+    // drive colon into a relative fragment that resolves against the *current*
+    // drive, so the case went red or green depending on where the repo was checked
+    // out (#1305). Keep the precedence logic under test, not the path flavour.
+    const platform = process.platform === 'win32' ? 'win32' : 'linux';
+    const name = platform === 'win32' ? 'bun.exe' : 'bun';
+    const selected = path.join(home, 'selected', name);
+    const yarn = path.join(home, '.yarn', 'bin', name);
     const env = { PATH: path.dirname(selected), PNPM_HOME: pnpm };
-    const detect = () => findBunExecutable({ platform: 'linux', home, env });
+    const detect = () => findBunExecutable({ platform, home, env });
     try {
-      nativeFixture(selected, 'linux');
-      nativeFixture(path.join(pnpm, 'bun'), 'linux');
-      nativeFixture(yarn, 'linux');
+      nativeFixture(selected, platform);
+      nativeFixture(path.join(pnpm, name), platform);
+      nativeFixture(yarn, platform);
       assert.equal(detect(), selected);
       env.OUR_FREE_MODEL_BUN = yarn;
       assert.equal(detect(), yarn);
       delete env.OUR_FREE_MODEL_BUN;
       fs.unlinkSync(selected);
       fs.mkdirSync(selected);
-      fs.unlinkSync(path.join(pnpm, 'bun'));
-      fs.writeFileSync(path.join(pnpm, 'bun'), '#!/bin/sh\nexec "$basedir/global/5/node_modules/bun/bin/bun.exe" "$@"\n', { mode: 0o755 });
+      fs.unlinkSync(path.join(pnpm, name));
+      fs.writeFileSync(path.join(pnpm, name), '#!/bin/sh\nexec "$basedir/global/5/node_modules/bun/bin/bun.exe" "$@"\n', { mode: 0o755 });
       const pkg = path.join(pnpm, 'global/5/node_modules/bun/bin/bun.exe');
       fs.mkdirSync(path.dirname(pkg), { recursive: true });
       fs.writeFileSync(pkg, 'echo "Error: Bun postinstall did not run. Reinstall the package with scripts enabled."\nexit 1\n', { mode: 0o755 });
@@ -142,9 +150,11 @@ try {
       fs.unlinkSync(yarn);
       fs.writeFileSync(yarn, '', { mode: 0o755 });
       assert.equal(detect(), undefined);
-      if (process.platform !== 'win32') {
+      if (platform !== 'win32') {
+        // A wrong magic for this platform (ELF magic is only valid on linux) and the
+        // missing execute bit must both be rejected; the correct one must be accepted.
         fs.unlinkSync(yarn);
-        fs.writeFileSync(yarn, Buffer.alloc(128, Buffer.from('7f454c46', 'hex')), { mode: 0o644 });
+        fs.writeFileSync(yarn, Buffer.alloc(128, Buffer.from(platform === 'linux' ? '7f454c46' : 'cffaedfe', 'hex')), { mode: 0o644 });
         assert.equal(detect(), undefined);
         fs.chmodSync(yarn, 0o755);
         assert.equal(detect(), yarn);
