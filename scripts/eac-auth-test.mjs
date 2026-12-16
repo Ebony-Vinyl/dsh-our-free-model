@@ -62,19 +62,26 @@ function startRelay() {
     req.on('data', chunk => { body += chunk })
     req.on('end', () => {
       seen.push({ url: req.url, model: (() => { try { return JSON.parse(body).model } catch { return null } })() })
-      if (req.url === '/fixture/speech') {
+      if (req.url === '/v1/audio/speech') {
         res.writeHead(200, { 'content-type': 'audio/wav' })
         return res.end(Buffer.from([0, 255, 2, 196, 0, 128]))
       }
-      if (req.url === '/fixture/embeddings') {
+      if (req.url === '/v1/embeddings') {
         const clean = !req.headers['x-ofm-user'] && !req.headers['x-ofm-signature'] && !req.headers.cookie
-          && req.headers.authorization === 'Bearer offline-upstream'
+          && req.headers.authorization === 'Bearer sk-relay-test'
         res.writeHead(clean ? 200 : 403, { 'content-type': 'application/json' })
         return res.end(JSON.stringify({ data: [{ embedding: [1] }] }))
       }
       if (req.url === '/v1/models') {
         res.writeHead(200, { 'content-type': 'application/json' })
         return res.end(JSON.stringify({ data: [{ id: MODEL }] }))
+      }
+      if (req.url === '/v1/chat/completions' && JSON.parse(body).model === 'private/chat') {
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        res.write('data: {"model":"private/chat","choices":[{"delta":{"content":"start"}}]}\n\n')
+        if (JSON.parse(body).messages?.length) return res.end('data: [DONE]\n\n')
+        setImmediate(() => res.destroy())
+        return
       }
       if (req.url === '/v1/chat/completions') {
         res.writeHead(200, { 'content-type': 'text/event-stream' })
@@ -162,6 +169,19 @@ const chatBody = JSON.stringify({ model: MODEL, messages: [{ role: 'user', conte
   check('the lane sends x-ofm-user when this install holds one', withToken['x-ofm-user'], 'user-token-abc')
   const expected = signSealedRequest(SIGNING, { method: 'GET', path: '/eac/v1/models', body: '' }, Number(withToken['x-ofm-timestamp']))
   check('the signature still covers method/path/body only', [withToken['x-ofm-signature'], withToken['x-ofm-timestamp'] !== undefined], [expected['x-ofm-signature'], true])
+  const { postSealedStreamed } = await import('../src/eac.js')
+  const requests = []
+  lane.fetch = async (url, init) => {
+    requests.push([url, init.method, init.body && JSON.parse(init.body).model])
+    if (url.endsWith('/eac/models')) return Response.json({ data: [{ id: 'sample', kind: 'chat' }] })
+    if (url.endsWith('/models')) return Response.json({ data: [] }, { headers: { 'x-ofm-model-directory': '1' } })
+    return new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } })
+  }
+  const listing = await fetchSealedListing(credential)
+  check('managed model directory is scoped', listing.data[0].id, 'eac-managed/sample')
+  await postSealedStreamed({ credential, body: { model: listing.data[0].id, stream: true }, onData() {} })
+  check('managed chat only uses the authenticated gateway', requests.at(-1), [credential.base + '/eac/chat/completions', 'POST', 'sample'])
+  lane.fetch = async (url, init) => { captured.push({ url, headers: init.headers }); return Response.json({ data: [] }) }
   laneUser.token = null
   await fetchSealedListing(credential)
   check('and sends none before login', captured.at(-1).headers['x-ofm-user'], undefined)
@@ -240,11 +260,9 @@ const github = makeGithubStub()
 let clockOffset = 0
 const primary = await startGateway(github, {
   REQUIRE_USER_TOKEN: '1', __now: () => Date.now() + clockOffset,
-  EAC_UPSTREAM_KEY: 'offline-upstream',
   EAC_UPSTREAM_ROUTES: JSON.stringify({
-    embeddings: 'http://127.0.0.1:' + relay.port + '/fixture/embeddings',
-    speech: 'http://127.0.0.1:' + relay.port + '/fixture/speech',
-    models: { 'sample-vector': { model: 'private/example', kind: 'embedding' } },
+    embeddings: true, speech: true, chat: true,
+    models: { sample: { model: 'private/chat', kind: 'chat' }, 'sample-vector': { model: 'private/example', kind: 'embedding' } },
   }),
 })
 try {
@@ -341,9 +359,21 @@ try {
   check('protected listing needs a user grant', (await callModel('models', null)).status, 401)
   check('protected generation needs a user grant', (await callModel('embeddings', vectorBody)).status, 401)
   const directory = await callModel('models', null, token)
-  check('listing only discloses public aliases', await directory.json(), { data: [{ id: 'sample-vector', kind: 'embedding' }] })
+  check('listing only discloses public aliases', await directory.json(), { data: [{ id: 'sample', kind: 'chat' }, { id: 'sample-vector', kind: 'embedding' }] })
   check('an unknown alias is refused', (await callModel('embeddings', '{"model":"unlisted"}', token)).status, 403)
   check('no upstream call before a verified request', relay.seen.length, before)
+  const paused = await callModel('structured/predictions', '{}', token)
+  check('unconfigured capability does not dispatch', [paused.status, relay.seen.length], [503, before])
+  const interrupted = await callModel('chat/completions', JSON.stringify({ model: 'sample', stream: true }), token)
+  const frames = await interrupted.text()
+  check('an interrupted stream reports a clean failure without a second call',
+    [frames.includes('EAC_UPSTREAM_FAILED'), frames.includes('private/'), relay.seen.length - before], [true, false, 1])
+  const normal = await callModel('chat/completions', JSON.stringify({
+    model: 'sample', stream: true, messages: [{ role: 'user', content: 'offline' }],
+  }), token)
+  const normalFrames = await normal.text()
+  check('complete stream reports only the public alias and terminates once',
+    [normalFrames.includes('"model":"sample"'), normalFrames.includes('private/'), normalFrames.split('[DONE]').length], [true, false, 2])
   const result = await callModel('embeddings', vectorBody, token)
   check('only the server attaches the upstream credential and private model id', [result.status, relay.seen.at(-1)?.model], [200, 'private/example'])
   const audio = await callModel('audio/speech', Buffer.from([45,45,0,0xff,0xfe,0]), token, 'multipart/form-data; boundary=offline')

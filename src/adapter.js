@@ -672,6 +672,7 @@ export class FreeModelAdapter {
       resolveHostImages: typeof this.deps.resolveImage === 'function',
     })
     const sealed = isEacEntry(entry)
+    const managedEac = sealed && entry.id.startsWith('eac-managed/')
     const kilo = isKiloEntry(entry)
     const aggregate = isAggregateEntry(entry)
     const hubLocal = aggregate && entry.providerId === 'ofm_local'
@@ -1045,7 +1046,7 @@ export class FreeModelAdapter {
           // 无 token 的正常收尾（message_stop / response.done 不带 status）也算停收；failed、length 这类有 token 的收尾仍被挡在外面。
           && (outcome.finish === undefined || ['stop', 'end_turn', 'stop_sequence'].includes(outcome.finish))
           && canRecoverSilentStop(outcome, policy, elapsed)
-        if (!recovering && (interrupted || silentStop || maxTokensCut)) {
+        if (!managedEac && !recovering && (interrupted || silentStop || maxTokensCut)) {
           const remainingTokens = budget - (outcome.sawUsage ? outcome.usage.outputTokens ?? 0 : 0)
           const continuationBudget = Math.min(remainingTokens, policy.maxOutputTokens)
           const nextMessages = maxTokensCut
@@ -1116,7 +1117,9 @@ export class FreeModelAdapter {
         const aborted = options.signal?.aborted === true
         const upstream = toFailure(error)
         let failure = upstream
-        if (sealed && failure.code === CODE.server) failure = { ...failure, code: 'EAC_UPSTREAM_FAILED' }
+        if ((sealed && failure.code === CODE.server) || (managedEac && this.providerRetryPolicy().retryableCodes.includes(failure.code))) {
+          failure = { ...failure, code: 'EAC_UPSTREAM_FAILED' }
+        }
         if ((delivered || partialOutcome?.sawToolCall === true) && this.providerRetryPolicy().retryableCodes.includes(failure.code)) {
           failure = { ...failure, code: 'STREAM_CUT' }
         }
