@@ -81,14 +81,28 @@ export function continuationMessages(messages, partialAnswer) {
   return [...history, { role: 'user', content: [{ type: 'text', text: instruction }] }]
 }
 
+// #982: English prose commonly spans several bytes per token. Discount only
+// ASCII, leaving some room for denser code and JSON. The same number of UTF-8
+// bytes in Han or emoji may need several tokens per character. Without the
+// model's tokenizer keep the original byte fallback for those bytes.
+export const ESTIMATED_BYTES_PER_TOKEN = 3
+function estimateTokens(text) {
+  let ascii = 0
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) < 0x80) ascii++
+  }
+  const otherBytes = ascii === text.length ? 0 : Buffer.byteLength(text, 'utf8') - ascii
+  return Math.ceil(ascii / ESTIMATED_BYTES_PER_TOKEN) + otherBytes
+}
+
 /** 文本字节只作保守余量检查，不宣称是模型 tokenizer 的精确计数。 */
 export function checkpointFits(payload, entry, checkpoint, outputBudget) {
   const context = entry.contextWindow
   if (!Number.isFinite(context) || context <= 0) return true
-  const checkpointBytes = Buffer.byteLength(checkpoint, 'utf8')
-  if (checkpointBytes > Math.max(0, context - outputBudget) / 2) return false
+  // 检查点最多占「窗口扣掉输出预算」的一半，另一半留给续写自己的思考与正文。
+  if (estimateTokens(checkpoint) > Math.max(0, context - outputBudget) / 2) return false
   const OMITTED = '[image omitted from text estimate]'
-  const textBytes = Buffer.byteLength(JSON.stringify(payload, function (key, value) {
+  const text = JSON.stringify(payload, function (key, value) {
     if (key === 'image_url') {
       if (typeof value === 'string') return value.startsWith('data:') ? OMITTED : value
       if (value && typeof value === 'object' && typeof value.url === 'string' && value.url.startsWith('data:')) return OMITTED
@@ -96,8 +110,8 @@ export function checkpointFits(payload, entry, checkpoint, outputBudget) {
     }
     if (key === 'data' && this?.type === 'base64' && typeof value === 'string') return OMITTED
     return value
-  }), 'utf8')
-  return textBytes + outputBudget < context
+  })
+  return estimateTokens(text) + outputBudget < context
 }
 
 export function addUsage(total, usage, present) {
