@@ -173,15 +173,9 @@ window.__ModuleLoader__.load({
         'eac.noLane': '当前运行环境未解锁 EAC 协付车道，无法进行 GitHub 授权。',
         'eac.lockedTitle': '需要 GitHub 授权并 star 仓库后使用',
         'eac.lockedNote': '未授权：点下方按钮用 GitHub 登录并 star 仓库，或到「EAC 渠道授权」区完成。',
-        'nvidiaNim.lockedTitle': 'EAC 模型需要 GitHub 登录和 Star 核验',
-        'nvidiaNim.lockedNote': '请先在 EAC 登录 GitHub、给仓库点 Star 并重新核验。',
-        'nvidiaNim.preview': 'EAC 模型 · 能力清单',
-        'nvidiaNim.previewNote': '清单展示模型支持的能力，实际可用性以调用结果为准。',
-        'nvidiaNim.audio': '音频输入（目录标注）',
-        'nvidiaNim.chat': '对话',
-        'nvidiaNim.embedding': '向量嵌入',
-        'nvidiaNim.vision': '视觉理解',
-        'nvidiaNim.safety': '安全分类',
+        'eacModels.lockedTitle': 'EAC 模型需要 GitHub 登录和 Star 核验',
+        'eacModels.lockedNote': '请先在 EAC 登录 GitHub、给仓库点 Star 并重新核验。',
+        'eacModels.maintenance': 'EAC 模型服务升级中，暂时不可用',
         'section.forward': '本地转发（OpenAI 兼容）',
         'section.forwardHint': '让其它本地工具用一个 base URL 调用这些模型。',
         'section.egress': '出口代理（订阅分流）',
@@ -1395,15 +1389,9 @@ window.__ModuleLoader__.load({
         'eac.noLane': 'The EAC co-paid lane is not unlocked in this composition, so GitHub authorization is unavailable.',
         'eac.lockedTitle': 'Needs GitHub authorization and a star',
         'eac.lockedNote': 'Not authorized: sign in with GitHub and star the repository with the button below, or from the EAC authorization section.',
-        'nvidiaNim.lockedTitle': 'EAC models require GitHub sign-in and a Star',
-        'nvidiaNim.lockedNote': 'Sign in with GitHub, star this repository and verify your EAC access.',
-        'nvidiaNim.preview': 'EAC models · Capabilities',
-        'nvidiaNim.previewNote': 'The catalog lists model capabilities. Availability can change.',
-        'nvidiaNim.audio': 'Audio input (catalog)',
-        'nvidiaNim.chat': 'Chat',
-        'nvidiaNim.embedding': 'Embedding',
-        'nvidiaNim.vision': 'Vision',
-        'nvidiaNim.safety': 'Safety classification',
+        'eacModels.lockedTitle': 'EAC models require GitHub sign-in and a Star',
+        'eacModels.lockedNote': 'Sign in with GitHub, star this repository and verify your EAC access.',
+        'eacModels.maintenance': 'EAC model service is temporarily unavailable during an upgrade.',
         'heat.title': 'Token heatmap',
         'heat.legend': 'Less',
         'heat.legendMore': 'More',
@@ -2560,15 +2548,9 @@ window.__ModuleLoader__.load({
         'eac.noLane': 'В этой конфигурации канал EAC с совместной оплатой не разблокирован, поэтому авторизация через GitHub недоступна.',
         'eac.lockedTitle': 'Нужна авторизация через GitHub и звезда',
         'eac.lockedNote': 'Не авторизовано: войдите через GitHub и поставьте звезду репозиторию кнопкой ниже или в разделе авторизации EAC.',
-        'nvidiaNim.lockedTitle': 'Для моделей EAC нужны вход через GitHub и звезда',
-        'nvidiaNim.lockedNote': 'Войдите через GitHub, поставьте звезду репозиторию и подтвердите доступ в EAC.',
-        'nvidiaNim.preview': 'Модели EAC · Возможности',
-        'nvidiaNim.previewNote': 'В списке указаны возможности моделей. Доступность может меняться.',
-        'nvidiaNim.audio': 'Аудиовход (по каталогу)',
-        'nvidiaNim.chat': 'Чат',
-        'nvidiaNim.embedding': 'Векторные представления',
-        'nvidiaNim.vision': 'Зрение',
-        'nvidiaNim.safety': 'Классификация безопасности',
+        'eacModels.lockedTitle': 'Для моделей EAC нужны вход через GitHub и звезда',
+        'eacModels.lockedNote': 'Войдите через GitHub, поставьте звезду репозиторию и подтвердите доступ в EAC.',
+        'eacModels.maintenance': 'Сервис моделей EAC временно недоступен из-за обновления.',
         'heat.title': 'Тепловая карта токенов',
         'heat.legend': 'Меньше',
         'heat.legendMore': 'Больше',
@@ -6813,7 +6795,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     // ── model roster ──────────────────────────────────────────────────────────
     // The display label must never replace the routing key in requests.
     const eacDisplayName = (value, catalog = false) => typeof value === 'string'
-      ? (catalog === true || value.startsWith('nvidia_nim/') ? value.slice(value.lastIndexOf('/') + 1) : value).replace(/(^|[\s/])(?:nvidia_nim\/)?nvidia(?:\/|:\s*)/gi, '$1').replace(/^nvidia_nim\//i, '').replace(/NVIDIA(?: NIM)?/gi, 'EAC')
+      ? (catalog === true || value.startsWith('eac_models/') || value.startsWith('eac/') || /\/nemotron-/i.test(value)
+        ? value.slice(value.lastIndexOf('/') + 1) : value)
       : value
     function freshEacCatalog(auth) {
       const age = Date.now() - auth?.checkedAt
@@ -6834,12 +6817,12 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     }
 
     function ModelCard(props) {
-      const { model: m, t, onBench, bench, locked, nvidiaNimLocked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable } = props
+      const { model: m, t, onBench, bench, locked, eacModelsLocked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable } = props
       const [perfOpen, setPerfOpen] = useState(false)
       // Catalog rows may omit providerId, so retain the stable provider id as
       // a display-layer fallback instead of coupling this lock to model names.
-      const isNvidiaNim = m.providerId === 'nvidia_nim' || (typeof m.id === 'string' && m.id.startsWith('nvidia_nim/'))
-      const cardLocked = locked === true || (isNvidiaNim && nvidiaNimLocked === true)
+      const isEacModels = m.providerId === 'eac_models' || (typeof m.id === 'string' && m.id.startsWith('eac_models/'))
+      const cardLocked = locked === true || (isEacModels && eacModelsLocked === true)
       const listed = m.availabilitySource === 'listing'
       const manual = m.availabilitySource === 'manual'
       const stateKey = `state.${m.availability}`
@@ -6887,7 +6870,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         // thing on the card that must never be the thing that gives way.
         h('div', { className: 'ofm_cardhead' },
           m.channel === 'eac' ? h('span', { className: 'ofm_chantag', title: t('tag.eacChannel') }, 'EAC') : null,
-          cardLocked ? h('span', { className: 'ofm_chantag', title: isNvidiaNim ? t('nvidiaNim.lockedTitle') : t('eac.lockedTitle') }, '🔒') : null,
+          cardLocked ? h('span', { className: 'ofm_chantag', title: isEacModels ? t('eacModels.lockedTitle') : t('eac.lockedTitle') }, '🔒') : null,
           m.channel === 'kilo' ? h('span', { className: 'ofm_chantag', title: t('tag.kiloChannel') }, 'Kilo') : null,
           m.isNew === true ? h('span', { className: 'ofm_newtag', title: t('tag.newTitle') }, t('tag.new')) : null,
           m.hot === true ? h('span', { className: 'ofm_hottag', title: t('tag.hotTitle') }, t('tag.hot')) : null,
@@ -6928,9 +6911,9 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               h(Button, { kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login },
                 eacLogin.busy ? t('eac.starting') : t('eac.login'))))
           : null,
-        isNvidiaNim && nvidiaNimLocked === true
+        isEacModels && eacModelsLocked === true
           ? h(Fragment, null,
-            h('p', { className: 'ofm_note' }, t('nvidiaNim.lockedNote')),
+            h('p', { className: 'ofm_note' }, t('eacModels.lockedNote')),
             h('div', { className: 'ofm_row' },
               eacLogin === undefined ? null : h(Button, {
                 kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login,
@@ -6988,7 +6971,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           m.hiddenByLane === true ? h('p', { className: 'ofm_note' }, t('visibility.laneHidden')) : null,
           m.hiddenByUser === true && (m.visibleIds ?? []).length > 0 ? h('p', { className: 'ofm_note' }, t('visibility.selectedBlocked')) : null),
         onBench === undefined ? null : h('div', { className: 'ofm_row' },
-          h(Button, { disabled: bench?.running === true || (isNvidiaNim && nvidiaNimLocked === true), onClick: () => onBench(m) }, bench?.running === true ? t('bench.running') : t('bench.run')),
+          h(Button, { disabled: bench?.running === true || (isEacModels && eacModelsLocked === true), onClick: () => onBench(m) }, bench?.running === true ? t('bench.running') : t('bench.run')),
           bench?.result === undefined ? null : h('span', { className: 'ofm_note' }, bench.result)))
     }
 
@@ -7206,8 +7189,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const perfFigures = usePerfFigures()
       // 免费页与水位采用相同范围：匿名免费模型和 Kilo；其他付费来源留在各自页面。
       const granted = useEacCatalogAccess(auth)
-      const visible = granted ? summary.catalog : summary.catalog.filter(m =>
-        m.channel !== 'eac' && m.providerId !== 'nvidia_nim' && !m.id?.startsWith('nvidia_nim/'))
+      const visible = summary.catalog.filter(m =>
+        (granted || m.channel !== 'eac') && m.providerId !== 'eac_models' && !m.id?.startsWith('eac_models/'))
       const roster = only === undefined ? visible
         : only === 'eac' ? visible.filter(m => m.channel === 'eac')
           : summary.catalog.filter(isFreePoolModel)
@@ -7302,10 +7285,10 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       // 只有拿到过明确判定（网关答过 /eac/status）且未授权时才上锁：状态未知
       // 不该显示一把凭空的锁；核验失败时沿用上次明确判定。
       const locked = auth?.available === true && auth.authorized === false
-      // NIM requires both explicit positive authorization and a positive Star
+      // EAC requires both explicit positive authorization and a positive Star
       // verdict. Unknown or partial auth state stays locked until /eac/status
       // can verify both fields.
-      const nvidiaNimLocked = auth?.available !== true || auth.mode !== 'worker'
+      const eacModelsLocked = auth?.available !== true || auth.mode !== 'worker'
         || auth.authorized !== true || auth.starred !== true || auth.unverified === true || auth.verificationFailure != null
       const group = (title, list, hint) => list.length === 0 ? null
         : h('div', { className: 'ofm_sec', style: { gap: 8 } },
@@ -7313,7 +7296,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             hint === undefined ? null : h('span', { className: 'ofm_sec_hint' }, hint)),
           h('div', { className: 'ofm_grid' }, list.map(m => h(ModelCard, {
             key: m.id, model: m, t, onBench, locked: m.channel === 'eac' && locked,
-            nvidiaNimLocked: nvidiaNimLocked && (m.providerId === 'nvidia_nim' || (typeof m.id === 'string' && m.id.startsWith('nvidia_nim/'))), eacLogin,
+            eacModelsLocked: eacModelsLocked && (m.providerId === 'eac_models' || (typeof m.id === 'string' && m.id.startsWith('eac_models/'))), eacLogin,
             eacRegionUnavailable: m.channel === 'eac' && auth?.regionUnavailable === true,
             onVisibility: toggleModel, busy,
             perf: perfFigures[m.id],
@@ -13766,19 +13749,6 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             h(Button, { onClick: onClose }, t('ext.close'))))), host)
     }
 
-    function NvidiaPreview({ t, models }) {
-      if (!models?.length) return null
-      const kinds = { chat: t('nvidiaNim.chat'), embedding: t('nvidiaNim.embedding'), vision: t('nvidiaNim.vision'), safety: t('nvidiaNim.safety') }
-      return h('details', { className: 'ofm_callout' },
-        h('summary', { style: { cursor: 'pointer' } }, t('nvidiaNim.preview'), ' (', models.length, ')'),
-        h('p', { className: 'ofm_note' }, t('nvidiaNim.previewNote')),
-        models.map(model => h('div', { key: model.id, className: 'ofm_row' },
-          h('bdi', { className: 'ofm_mono', style: { overflowWrap: 'anywhere', minWidth: 0 } }, eacDisplayName(model.id, true)),
-          h(Pill, null, kinds[model.kind] ?? model.kind),
-          model.vision && model.kind !== 'vision' ? h(Pill, null, t('nvidiaNim.vision')) : null,
-          model.audioInput ? h(Pill, null, t('nvidiaNim.audio')) : null)))
-    }
-
     function EacPage(props) {
       const { t, data, summary, eacAuth, setEacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe } = props
       const { pool, poolError } = usePool()
@@ -13833,7 +13803,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
         h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, eacLogin })),
-        granted ? h(NvidiaPreview, { t, models: data.eacPreview }) : null,
+        h('p', { className: 'ofm_callout', role: 'status' }, t('eacModels.maintenance')),
         h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, granted ? h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', onApply: apply, busy }) : null),
         h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
     }

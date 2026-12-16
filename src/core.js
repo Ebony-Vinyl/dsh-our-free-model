@@ -1,4 +1,5 @@
 // src/core/completion.js
+import { pausedSelection, eacUnavailable } from "./eac-compat.js";
 import { ROUTE_MAIN, ROUTE_REGION, assertC10Vision, c10ComboVisionFor, c10VisionFor, C10_CLOUD_VISION } from "./adapter.js";
 import { c10UpstreamFault, toOpenAiUsage } from "./forward.js";
 import { carryFailure } from "./http.js";
@@ -29,7 +30,7 @@ function publicModelRows(snapshot) {
     };
   });
 }
-function openAiMediaRows(rows, snapshot, nvidia) {
+function openAiMediaRows(rows, snapshot, eacModels) {
   const entries = /* @__PURE__ */ new Map();
   for (const row of snapshot.catalog) {
     if (!entries.has(row.id) && !row.accountChannel && (!snapshot.routableRows || snapshot.routableRows.has(row))) entries.set(row.id, row);
@@ -48,13 +49,13 @@ function openAiMediaRows(rows, snapshot, nvidia) {
     result.push({ ...row, x_ofm_capabilities: capabilities });
   }
   if (snapshot.settings.enabled === false) return result;
-  const { speechModels, asrModels } = nvidia.describe();
+  const { speechModels, asrModels } = eacModels.describe();
   for (const [models, capability] of [[speechModels, "tts"], [asrModels, "asr"]]) {
     for (const model of models) {
       const entry = { id: model.id, channel: "aggregate" };
       if (model.status !== "configured" || seen.has(model.id) || isModelHidden(entry, snapshot.settings, snapshot.visibility)) continue;
       seen.add(model.id);
-      result.push({ id: model.id, object: "model", created: 0, owned_by: "nvidia_nim", x_ofm_capabilities: [capability] });
+      result.push({ id: model.id, object: "model", created: 0, owned_by: "eac_models", x_ofm_capabilities: [capability] });
     }
   }
   return result;
@@ -63,6 +64,7 @@ function createForwardCompletion({ adapter, state, signal }) {
   return async (request, onChunk) => {
     if (signal?.aborted) throw Object.assign(new Error("model runtime is stopped"), { statusCode: 503 });
     const snapshot = state();
+    if (pausedSelection(request.model, snapshot.settings?.combos)) throw eacUnavailable();
     const entry = snapshot.catalog.find((candidate) => candidate.id === request.model);
     if (entry === void 0 || !routableModelIds(snapshot).has(entry.id)) {
       throw Object.assign(new Error(`model "${request.model}" not found`), { statusCode: 404 });
@@ -228,6 +230,7 @@ function foldForwardOutcome(outcome, chunk) {
 }
 
 // src/core/runtime.js
+import { migrateEacSettings, pausedSelection as pausedSelection2 } from "./eac-compat.js";
 import fs from "node:fs";
 import path from "node:path";
 import { FreeModelAdapter, ROUTE_MAIN as ROUTE_MAIN2, ROUTE_REGION as ROUTE_REGION2, accountChannelCatalog } from "./adapter.js";
@@ -271,6 +274,7 @@ function createRuntimeStores({ dataDir, logger = console }) {
   const settingsPath = path.join(dataDir, "settings.json");
   if (fs.existsSync(settingsPath)) settingsInitial.combos = [];
   const settings = new JsonStore(settingsPath, settingsInitial, {
+    migrate: migrateEacSettings,
     log: (message) => logger.warn?.(message)
   });
   const stats = open("stats.json", STATS_INITIAL, migrateStats);
@@ -302,7 +306,7 @@ function createModelRuntime({
   },
   onTopology = () => {
   },
-  nvidiaAccess = null,
+  eacAccess = null,
   readCatalogAccess,
   subscriptionRuntime,
   accountChannelRuntime,
@@ -342,7 +346,7 @@ function createModelRuntime({
       merged.push(entry);
     }
     const combos = normalizeCombos(settings.get().combos);
-    comboCatalog = buildComboCatalog(combos, merged);
+    comboCatalog = buildComboCatalog(combos.filter((combo) => !pausedSelection2(combo.id, combos)), merged);
     pruneRotation(combos);
     for (const entry of comboCatalog) {
       candidates.push(entry);
@@ -450,7 +454,7 @@ function createModelRuntime({
     accountChannelRuntime,
     sealedCredential,
     extensionRuntime,
-    nvidiaAccess,
+    eacAccess,
     readCatalogAccess,
     recordUsage: (record) => {
       if (disposed) return;
