@@ -1,7 +1,7 @@
 {
   "version": "3.1.1",
   "base": "../",
-  "publishedAt": "2026-12-15T13:58:40.393Z",
+  "publishedAt": "2026-12-16T03:47:36.482Z",
   "notes": "",
   "files": [
     {
@@ -16,8 +16,8 @@
     },
     {
       "path": "client.js",
-      "size": 1031275,
-      "sha256": "77360ab070d209ce353e53542ad2b050384708ef969dc623b8ed18dae8915ee1"
+      "size": 1032823,
+      "sha256": "daecafc93682e02e9f8a849795042727ff348e559e22e84d3f35117070605d81"
     },
     {
       "path": "cordis.patch.yml",
@@ -31,8 +31,8 @@
     },
     {
       "path": "index.js",
-      "size": 170809,
-      "sha256": "2ac8049ce2391f4452d69e9d6c9227946c4710a65d9d151478874e2691621726"
+      "size": 172083,
+      "sha256": "a04a02bf1008e3dac771becff33771b33914c94be6c0c8311392820171cb5966"
     },
     {
       "path": "LICENSE",
@@ -141,13 +141,13 @@
     },
     {
       "path": "src/adapter.js",
-      "size": 76616,
-      "sha256": "0fb7bfbe346b27a32c5cdaeda67fae729ff2d759becd9019e8a6d2e7e4bf48c6"
+      "size": 76816,
+      "sha256": "b2c54efb8701ebf3d28eea7af9ebd4086f96b7199e3642862186484c39dc16f7"
     },
     {
       "path": "src/aggregate.js",
-      "size": 56914,
-      "sha256": "e4bcdaf9a7dd3b5bd0bde217f20e56c67f4487c870a09d8d688930c71e571c3b"
+      "size": 57944,
+      "sha256": "b976eb85459418f72eb09a1569b1d17507fa059d839bbceab43d1c97bbc70c9d"
     },
     {
       "path": "src/anthropic.js",
@@ -191,8 +191,8 @@
     },
     {
       "path": "src/core.js",
-      "size": 41840,
-      "sha256": "80d8ba438b8569c3af7d0ff60fe7cdd2714c341638ae8f99dc500e59b3acf260"
+      "size": 41884,
+      "sha256": "637c8091a8a5785ef771ea2870f88f6818a013e933a601082b79d6c14b4947e7"
     },
     {
       "path": "src/disclaimer.js",
@@ -246,8 +246,8 @@
     },
     {
       "path": "src/forward.js",
-      "size": 89264,
-      "sha256": "9fc31c4287c7b6fe08a4ac1e3c5e1a935a62986149dbeba7166ebf783ca2b1f9"
+      "size": 89490,
+      "sha256": "7764362f71dbcbad6429c1b84adfae1ba396ff18538aee8ffb04866b8b18d57d"
     },
     {
       "path": "src/gemini.js",
@@ -316,8 +316,8 @@
     },
     {
       "path": "src/multimodal.js",
-      "size": 24309,
-      "sha256": "eea9bbdecdf92fcb2bf2f880fe0c14cdeb76562489b4e8d7103d457a0e27a7a4"
+      "size": 24269,
+      "sha256": "85d33bda9c57e3fc400960dbbf6ccd9d2d03c11a738d8709a5fa1b10f65592ee"
     },
     {
       "path": "src/native-market.js",
@@ -536,8 +536,8 @@
     },
     {
       "path": "src/providers/index.js",
-      "size": 10802,
-      "sha256": "3c6fcaa80ed6b54febe7d606314b12606ea6e0b84046855cb12cf875d980ddbb"
+      "size": 11106,
+      "sha256": "37c55f288d17030e1f295bf9fffa0ef760a62a640a7c2e6fae01dd8d872cf0c8"
     },
     {
       "path": "src/providers/nvidia-capabilities.json",
@@ -581,8 +581,8 @@
     },
     {
       "path": "src/store.js",
-      "size": 43733,
-      "sha256": "cbe78a2c7d7f03f20420837bdaf1e0bb08dcdfdbdb928b305898a1f1ff82c5ad"
+      "size": 43726,
+      "sha256": "55fc4407a10b97257440fbaec883a1b97e21010bcbf3b94369a50ccb90208284"
     },
     {
       "path": "src/stream.js",
@@ -795,5 +795,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "stWZwj8Y1gfhcJQrsIHVW31ag1Q8NbJkLNng5hLm17lis7HyZEgHq6nfHkqmYZE7tTHKFXhc2XC5WYrkx2+YBw=="
+  "signature": "mUsA74H7C7rFNOnHncCTOd/cApfR/oY2J8YK2A3+0X+Y7kQoxdAZYN5YCgxiNWIJI9Xuo4OtM5XQp3GPGgF4BQ=="
 }
