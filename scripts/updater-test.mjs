@@ -111,6 +111,7 @@ check('build-manifest downgrade guard uses semver precedence in a read-only CLI 
       'scripts/build-manifest.mjs',
       'scripts/lib/published-bytes.mjs',
       'src/updater.js',
+      'src/update-channel.js',
       'src/upgrade-files.js',
       'src/response-body.js',
       'src/canonical-json.js',
@@ -196,7 +197,7 @@ await checkAsync('package-manager hard links are treated as managed installation
 })
 check('default update sources do not probe the removed master ref', () => {
   assert.equal(DEFAULT_MANIFEST_SOURCES.some(source => source.includes('/master/')), false)
-  assert.ok(DEFAULT_MANIFEST_SOURCES.some(source => source.includes('/main/')))
+  assert.ok(DEFAULT_MANIFEST_SOURCES.every(source => source.endsWith('channels/stable.json')))
 })
 
 // ── manifest validation ──────────────────────────────────────────────────────
