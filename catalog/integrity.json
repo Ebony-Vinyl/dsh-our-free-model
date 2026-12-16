@@ -139,13 +139,13 @@
     },
     {
       "path": "src/adapter.js",
-      "size": 76947,
-      "sha256": "1ccf72e4869bf71b3a74bd700b734f940d3e3b82169e86c9f2357f6422ed36b8"
+      "size": 77222,
+      "sha256": "b428519c37f5756598881aac6260a41257d80b14f1d84f05280caff4f368e4b6"
     },
     {
       "path": "src/aggregate.js",
-      "size": 58310,
-      "sha256": "e97490c3837175eda9f5e08b51c765e3601f8d62a647897cbedc86c78518d929"
+      "size": 58678,
+      "sha256": "c78049c31726b42e514251b02cae2b4992a64429e7448ea2462678196ba48f5e"
     },
     {
       "path": "src/anthropic.js",
@@ -309,8 +309,8 @@
     },
     {
       "path": "src/messages.js",
-      "size": 23526,
-      "sha256": "4bedf016334a6f9a42b9bee6e33b8776dd11186db70063e6c84927b090887615"
+      "size": 26916,
+      "sha256": "31a513fdfabecd7bc3c4ccede306162189a762930f3da600ffeaedc3085db46d"
     },
     {
       "path": "src/model-test.js",
@@ -599,8 +599,8 @@
     },
     {
       "path": "src/subscription-completion.js",
-      "size": 27000,
-      "sha256": "d18adb68b5c50ac57141d9d25d4099bd5aae574af7454714d736bb673853f19f"
+      "size": 27209,
+      "sha256": "342d4d3737fab81c305fc018d68deb263deddf952d9ab056eed1473af370d6f1"
     },
     {
       "path": "src/subscriptions.js",
