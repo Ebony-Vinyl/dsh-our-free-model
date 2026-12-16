@@ -2,7 +2,7 @@ import { healthForStats } from './health-stats.js'
 import { retryHintMs } from './account-health.js'
 import crypto from 'node:crypto'
 import { fromOpenAiMessages, foldForwardOutcome } from './core.js'
-import { toChatMessages, toClaudeMessages, toResponseInput, toToolDefs, repairToolPairing } from './messages.js'
+import { toChatMessages, toClaudeMessages, toResponseInput, toToolDefs, repairToolPairing, prepareChatReplay, toolReplayMetadata } from './messages.js'
 import { readStream, finishReason } from './stream.js'
 import { readSse } from './http.js'
 import { recordUsage, recordTurn } from './store.js'
@@ -423,6 +423,7 @@ export function createSubscriptionRuntime({
         try { body = (await Promise.race([onPayload(payload, { provider: config.provider, model: config.model, wire: config.wire }), interrupted])) ?? payload }
         catch (error) { if (controller.signal.aborted) throw error }
       }
+      const prepared = prepareChatReplay(body, request.messages, config.wire, config.endpoint)
       attempt = health.begin('subscription', config.provider, config.id, request.model)
       try {
         response = await Promise.race([fetchImpl(config.endpoint, {
@@ -431,7 +432,7 @@ export function createSubscriptionRuntime({
             ...config.headers, 'content-type': 'application/json', accept: 'text/event-stream',
             ...(config.provider === 'gemini' ? { 'user-agent': `GeminiCLI/0.61.0/${config.model} (${process.platform}; ${process.arch}; terminal)` } : {}),
           },
-          body: JSON.stringify(body),
+          body: JSON.stringify(prepared.body),
         }), interrupted])
       } catch (error) {
         if (controller.signal.aborted) throw error
@@ -461,7 +462,7 @@ export function createSubscriptionRuntime({
       }
       if (streamState.sawUsage) emit({ type: 'usage', usage: streamState.usage })
       const reason = streamState.brokenToolCall ? { kind: 'max-tokens' } : finishReason(streamState.finish)
-      emit({ type: 'finish', reason })
+      emit({ type: 'finish', reason, ...toolReplayMetadata(prepared.replayState, reason, streamState) })
       if (outcome.truncated) {
         outcome.toolCalls = outcome.toolCalls.filter(call => {
           try { JSON.parse(call.arguments || '{}'); return !!call.name } catch { return false }
