@@ -34,6 +34,10 @@ export function normalizeEacId(id) {
   return id
 }
 
+// Only for read-only views. A bare historical namespace can also belong to
+// the shared lane, so it must never change the requested model or its routing.
+export const normalizeEacDisplayId = id => bareId(normalizeEacId(id))
+
 export function pausedModel(id) {
   const name = normalizeEacId(id)
   return typeof name === 'string' && (name.startsWith('eac_models/') || name === 'eac/magpie-tts-multilingual'

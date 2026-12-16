@@ -255,9 +255,10 @@ export interface Stats {
   days: { day: string; total: number }[]
   grand: { input: number; output: number; reasoning: number }
   models: UsageModel[]
-  samples: { model?: string; ok?: boolean; error?: string; at?: number; ms?: number }[]
+  samples: { model?: string; paused?: boolean; ok?: boolean; error?: string; at?: number; ms?: number }[]
 }
 export interface UsageModel {
+  paused?: boolean
   model: string
   name: string
   calls: number

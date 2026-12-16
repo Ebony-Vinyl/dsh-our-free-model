@@ -118,6 +118,43 @@ test('estimate from two actual readings in the same window; stale, replenished, 
   }
 })
 
+test('paused managed models are never quota candidates, even with stored readings', () => {
+  const paused = 'eac_models/eac/nemotron-3-ultra'
+  const shared = 'eac/nemotron-3-ultra'
+  const stats = store()
+  const reading = (at, remaining) => {
+    const a = account(at, remaining)
+    a.models = [paused]
+    a.quota.windows[0].model = paused
+    return a
+  }
+  const first = reading(now - 5 * minute, 40)
+  const second = reading(now, 30)
+  observeQuota(stats, first)
+  observeQuota(stats, second)
+  assert.equal(quotaForecast(second, stats.get(), now), null)
+  assert.equal(stats.get().quotaHistory, undefined)
+
+  // Even a pre-existing pair of readings cannot make a retired model usable.
+  const old = healthId('window', second.provider, second.id, 'week', paused)
+  stats.update({ quotaHistory: { [old]: { at: now, remaining: 30, resetAt: now + 60 * minute,
+    previous: { at: now - 5 * minute, remaining: 40 } } } })
+  for (const entry of [first, second]) {
+    entry.models.push(shared)
+    entry.quota.windows.push({ ...entry.quota.windows[0], id: 'live', model: shared, remainingPercent: entry === first ? 35 : 30 })
+    observeQuota(stats, entry)
+  }
+  const [visible] = accountsWithHealth([second], stats.get(), now)
+  assert.equal(visible.forecast.depletedAt, now + 30 * minute)
+  assert.deepEqual(visible.models, [shared])
+  assert.deepEqual(visible.quota.windows.map(row => row.model), [shared])
+  assert.equal(second.quota.windows.length, 2)
+  assert.equal(second.models.length, 2)
+  const removed = { ...second, provider: 'eac_models' }
+  assert.deepEqual(accountsWithHealth([removed], stats.get(), now, 'channel'), [])
+  assert.deepEqual(accountsWithHealth([removed], stats.get(), now), [])
+})
+
 test('frequent manual refreshes keep a usable baseline, and a recommendation is not an active block', () => {
   const stats = store()
   for (let i = 0; i <= 5; i++) observeQuota(stats, account(now - (5 - i) * 20_000, 90 - 5 * i))

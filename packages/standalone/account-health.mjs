@@ -2,6 +2,8 @@
 // In particular, these endpoints do not return hashed account/model keys.
 import { HEALTH_KINDS, healthId } from '../../src/account-health.js'
 import { dayKey } from '../../src/store.js'
+import { buildStats } from '../../src/core/stats.js'
+import { normalizeEacDisplayId, pausedModel, pausedProvider } from '../../src/eac-compat.js'
 
 const valid = n => Number.isSafeInteger(n) && n > 0
 function merge(hist, counts) {
@@ -61,6 +63,51 @@ export function summarizeHealth(stats, period, now = Date.now()) {
   return reduceRows(rows(stats, period, now), now)
 }
 
+// A model can outlive its catalog entry in lifetime totals, day buckets
+// and recent failures. Keep its counts without rewriting the stored history.
+function historyRow(row) {
+  const model = normalizeEacDisplayId(row.model)
+  const paused = pausedModel(model)
+  const name = paused ? model : normalizeEacDisplayId(row.name)
+  if (!paused && model === row.model && name === row.name) return row
+  const entry = { ...row, model }
+  if (row.name !== undefined) entry.name = name
+  if (paused) entry.paused = true
+  return entry
+}
+
+export function usageWithHealth(stats, catalog, now = Date.now()) {
+  const view = buildStats(stats, catalog)
+  return {
+    ...view,
+    models: view.models.map(historyRow),
+    samples: view.samples.map(historyRow),
+    days: view.days.map(day => ({ ...day, models: day.models.map(historyRow) })),
+    health: Object.fromEntries([7, 14, 30].map(days => [days, summarizeHealth(stats, days, now)])),
+  }
+}
+
+// A quota-only subscription has no model list and is still eligible. Do not
+// infer availability from a model basename shared with an independent lane.
+const activeModel = model => !pausedModel(model)
+function activeWindows(account) {
+  const { models, quota } = account
+  if (pausedProvider(account.provider) || !Array.isArray(quota?.windows)
+    || (Array.isArray(models) && models.length && !models.some(activeModel))) return []
+  return quota.windows.filter(window => activeModel(window?.model) && activeModel(window?.id))
+}
+
+export function visibleAccounts(accounts) {
+  return accounts.filter(account => !pausedProvider(account.provider)).map(account => {
+    const { models, quota } = account
+    return {
+      ...account,
+      ...(Array.isArray(models) ? { models: models.filter(activeModel) } : {}),
+      ...(Array.isArray(quota?.windows) ? { quota: { ...quota, windows: activeWindows(account) } } : {}),
+    }
+  })
+}
+
 const MINUTE = 60000
 const HISTORY_MS = 60 * MINUTE
 const FRESH_MS = 15 * MINUTE
@@ -68,8 +115,8 @@ function* readings(account) {
   const quota = account?.quota
   const at = Date.parse(quota?.checkedAt)
   if (!account?.id || !account.provider || !['ok', 'available'].includes(quota?.status)
-    || !valid(at) || !Array.isArray(quota.windows)) return
-  for (const window of quota.windows) {
+    || !valid(at)) return
+  for (const window of activeWindows(account)) {
     const remaining = window?.remainingPercent
     const resetAt = Date.parse(window?.resetsAt)
     if (!window?.id || !(remaining >= 0 && remaining <= 100) || !Number.isFinite(remaining) || !(resetAt > at)) continue
@@ -124,7 +171,7 @@ export function accountsWithHealth(accounts, stats, now = Date.now(), scope = 's
     if (!byAccount.has(row.account)) byAccount.set(row.account, [])
     byAccount.get(row.account).push(row)
   }
-  return accounts.map(account => {
+  return visibleAccounts(accounts).map(account => {
     const id = healthId(scope, account.provider, account.id)
     const health = reduceRows(byAccount.get(id) ?? [], now)
     if (scope === 'channel') return { ...account, health }

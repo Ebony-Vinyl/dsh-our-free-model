@@ -169,6 +169,19 @@ async function verifyCoreManagementSummary() {
     cached = valid
     const allowed = await read('summary')
     assert.deepEqual(allowed.eacPreview, [])
+    const archived = 'eac_models/minimaxai/minimax-m3.1-flash'
+    const live = 'other/minimax-m3.1-flash'
+    stores.stats.update({
+      models: { [archived]: { calls: 3 }, [live]: { calls: 2 } },
+      samples: [{ model: archived, ok: false }],
+    })
+    const usage = await read('stats')
+    assert.equal(usage.grand.calls, 5)
+    assert.equal(usage.models.find(row => row.model === archived).paused, true)
+    assert.equal(usage.samples[0].paused, true)
+    assert.ok(!usage.models.find(row => row.model === live).paused)
+    assert.ok(!stores.stats.get().samples[0].paused)
+    assert.ok(!(await read('routing')).models.some(row => row.id === archived))
     assert.ok(!allowed.catalog.some(row => row.id.startsWith('eac_models/')))
     for (const key of ['fixture']) assert.ok(!JSON.stringify(allowed.eacPreview).includes(key))
     for (const patch of [{ authorized: false }, { starred: false }, { available: false }, { mode: 'local' },
