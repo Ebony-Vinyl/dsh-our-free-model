@@ -239,12 +239,12 @@ function parseHttpDateMs(value) {
  */
 export function parseRetryAfterMs(raw, nowMs = Date.now()) {
   if (raw === undefined || raw === null || raw === '') return undefined
-  if (typeof raw === 'number') return Number.isFinite(raw) && raw >= 0 ? Math.ceil(raw * 1000) : undefined
+  if (typeof raw === 'number') return Number.isSafeInteger(Math.ceil(raw * 1000)) && raw >= 0 ? Math.ceil(raw * 1000) : undefined
   const text = String(raw).trim()
   if (text === '') return undefined
   if (/^[0-9]+$/.test(text)) {
     const seconds = Number(text)
-    return Number.isFinite(seconds) ? Math.ceil(seconds * 1000) : undefined
+    return Number.isSafeInteger(seconds * 1000) ? seconds * 1000 : undefined
   }
   const at = parseHttpDateMs(text)
   return at === undefined ? undefined : Math.max(0, at - nowMs)

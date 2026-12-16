@@ -768,7 +768,7 @@ await check('retry-after honours 0 and never sends a bare number to Date.parse',
   assert.equal(parseRetryAfterMs('-5'), undefined, 'a negative value must be invalid, not a year')
   assert.equal(parseRetryAfterMs(''), undefined)
   assert.equal(parseRetryAfterMs(null), undefined)
-  for (const invalid of ['1.25', '2e1', '0x10', '12/12/2026', 'Tue, 30 Feb 2026 12:00:00 GMT']) {
+  for (const invalid of ['9'.repeat(307), '1.25', '2e1', '0x10', '12/12/2026', 'Tue, 30 Feb 2026 12:00:00 GMT']) {
     assert.equal(parseRetryAfterMs(invalid), undefined, `${invalid} is not a valid Retry-After`)
   }
   const at = Date.UTC(2026, 10, 22, 0, 0, 0)
