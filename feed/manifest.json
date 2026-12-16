@@ -1,7 +1,7 @@
 {
   "version": "3.1.1",
   "base": "../",
-  "publishedAt": "2026-12-16T03:50:02.260Z",
+  "publishedAt": "2026-12-16T03:51:15.273Z",
   "notes": "",
   "files": [
     {
@@ -556,8 +556,8 @@
     },
     {
       "path": "src/recovery.js",
-      "size": 6774,
-      "sha256": "c8092220593d3ee4de43756c3665c2d7c158bb6db42b08b7fbfb59843a49d866"
+      "size": 7455,
+      "sha256": "ea4d96127e8d3b42e9d63f5ffebd4feb45cb6fd70b67ae6cd8f58ffbfa5c767b"
     },
     {
       "path": "src/registry-locators.js",
@@ -800,5 +800,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "i874DR0IH4tVmFD5J3qizKLM0POCQ5tphgYVWyogrP/SI6uyU+l05abUuCTmtiAnpxxKQ+kULiCUmkkPQ+XZCQ=="
+  "signature": "Sot+l7k0mzbgFBSmADdyBcSiG0pZrMThiYd6O9AkdeEm0yUZYNzYTELYQQty0GCKeVEelKL5aYs2NGix5CoFAg=="
 }

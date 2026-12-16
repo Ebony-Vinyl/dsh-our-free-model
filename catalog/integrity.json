@@ -554,8 +554,8 @@
     },
     {
       "path": "src/recovery.js",
-      "size": 6774,
-      "sha256": "c8092220593d3ee4de43756c3665c2d7c158bb6db42b08b7fbfb59843a49d866"
+      "size": 7455,
+      "sha256": "ea4d96127e8d3b42e9d63f5ffebd4feb45cb6fd70b67ae6cd8f58ffbfa5c767b"
     },
     {
       "path": "src/registry-locators.js",
