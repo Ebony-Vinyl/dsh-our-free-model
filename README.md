@@ -224,7 +224,7 @@ npm run start:standalone
 - [路由](docs/features.md#路由)
 - [本地网关](docs/features.md#本地网关) · 渠道网关断流时，中继会关闭连接，让调用方收到传输错误。
 - [插件中心](docs/features.md#插件中心)
-- [公告与升级](docs/features.md#公告与升级)：自管安装默认每 6 小时检查更新一次，公告单独轮询。
+- [公告与升级](docs/features.md#公告与升级)：自管安装默认每 6 小时检查更新一次，公告单独轮询。新版首次启动失败会自动恢复经校验的备份，冷启动回滚后请重启宿主。
 - [看板与界面](docs/features.md#看板与界面)
 
 ## 已知边界
