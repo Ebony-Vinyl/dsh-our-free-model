@@ -1,7 +1,7 @@
 {
   "version": "3.1.1",
   "base": "../",
-  "publishedAt": "2026-12-16T05:11:24.247Z",
+  "publishedAt": "2026-12-16T05:35:34.365Z",
   "notes": "",
   "files": [
     {
@@ -16,8 +16,8 @@
     },
     {
       "path": "client.js",
-      "size": 1030838,
-      "sha256": "785c1d0d421087e6bc19feb4864621792fb0df4ab05b898b344fa8478870afb9"
+      "size": 1033415,
+      "sha256": "5f30a2700654a3383144d0a59d2c39ff6e540de2b9129b8e6d8f53b12ef28378"
     },
     {
       "path": "cordis.patch.yml",
@@ -31,8 +31,8 @@
     },
     {
       "path": "index.js",
-      "size": 172429,
-      "sha256": "7d6b7841feea6fc7a4edcaad01917e9d0a6f4607a83170933325cef0a5741156"
+      "size": 172754,
+      "sha256": "0f3957fda363eafcc0a2450fa5d865af1a314312aadd95c8c1f3b9d8c836c105"
     },
     {
       "path": "LICENSE",
@@ -151,8 +151,8 @@
     },
     {
       "path": "src/aggregate.js",
-      "size": 58678,
-      "sha256": "c78049c31726b42e514251b02cae2b4992a64429e7448ea2462678196ba48f5e"
+      "size": 58640,
+      "sha256": "a6c7a859635d68d399fa923c1192aa9cda496125dbee1bc8133c48bce0f5bf9c"
     },
     {
       "path": "src/anthropic.js",
@@ -191,13 +191,13 @@
     },
     {
       "path": "src/combos.js",
-      "size": 12554,
-      "sha256": "d25c539c9a77145c3fef31d3fd2a04a73c8d059eeb2402bb471ce2ec7cec3d54"
+      "size": 18368,
+      "sha256": "5821148b79728bc456a3afc0b0202453a60550d295a71b31588b0d9ebbec42e5"
     },
     {
       "path": "src/core.js",
-      "size": 42221,
-      "sha256": "649be9ec4ee5f4f7becf0af430cd71fc4836c79ad1bcd93eba3c2a4e364dc425"
+      "size": 43594,
+      "sha256": "e920a12ae71db7ee99307a172e5b75142507ef8e7f7cef92df428682e5dccec2"
     },
     {
       "path": "src/disclaimer.js",
@@ -206,8 +206,8 @@
     },
     {
       "path": "src/eac-compat.js",
-      "size": 4681,
-      "sha256": "795067de0c6aaa989b3b352cbff20de572c13297438477592ec9b01311318348"
+      "size": 6238,
+      "sha256": "9ac9f76279bb662c3368171c810d10e7ceca7c3f4e3cada4ea3263e17cb16ba2"
     },
     {
       "path": "src/eac-login.js",
@@ -266,8 +266,8 @@
     },
     {
       "path": "src/health-stats.js",
-      "size": 3250,
-      "sha256": "6d3a31a9cc612005b87129ac5eaded4def91d00d1a850775c3389905cbbce4ed"
+      "size": 6477,
+      "sha256": "744cabcfa8939fa00a538bcc75547c2b32feaa4b0aab72b16c8ecc3dee8d23d3"
     },
     {
       "path": "src/http.js",
@@ -815,5 +815,5 @@
       "sha256": "ed9c5b3002fb0db10bb71f6fbf99ea53534910504eb1e7d7d7cf8af3488d62be"
     }
   ],
-  "signature": "MOlk7pHLw+b288blbLqGha//6dykIAK86xivpgjA7W6pQSOG43DQaKku6bcReV/LC5Vocy3lm9bFHtjto/AUCA=="
+  "signature": "VHCtV5TLLjm1myvw98TJU44EJyzEuinvJG0/KSQFhvsDIRdG8dNJZ+5AKfcKkaZtazKn9dTRgr9Vj7YcXt4wDw=="
 }
