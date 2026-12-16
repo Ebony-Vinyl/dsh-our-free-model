@@ -230,13 +230,14 @@ function foldForwardOutcome(outcome, chunk) {
 }
 
 // src/core/runtime.js
-import { migrateEacSettings, pausedSelection as pausedSelection2 } from "./eac-compat.js";
+import { migrateEacSettings, pausedEntry, pausedRouteIds } from "./eac-compat.js";
 import fs from "node:fs";
 import path from "node:path";
 import { FreeModelAdapter, ROUTE_MAIN as ROUTE_MAIN2, ROUTE_REGION as ROUTE_REGION2, accountChannelCatalog } from "./adapter.js";
 import { buildCatalog, buildEacCatalog, buildKiloCatalog, catalogFamilyKeys, freeListingRows, isEacEntry, isKiloEntry, parseListing, reviveKiloCatalog } from "./catalog.js";
 import { buildAggregateCatalog, isAggregateEntry } from "./aggregate.js";
-import { buildComboCatalog, isComboEntry, normalizeCombos, pruneRotation } from "./combos.js";
+import { routingHealth } from "./health-stats.js";
+import { autoComboDraft, buildComboCatalog, isComboEntry, normalizeCombos, pruneRotation } from "./combos.js";
 import { JsonStore, SETTINGS_INITIAL, STATS_INITIAL, buildModelVisibility, migrateStats, pruneDays, recordTurn, recordUsage, isModelHidden as isModelHidden2 } from "./store.js";
 import { STATE, detectEgress, probeCatalog } from "./probe.js";
 import { CODE, UpstreamError, getJson } from "./http.js";
@@ -324,6 +325,7 @@ function createModelRuntime({
   let accountEntries = accountChannelCatalog(accountChannelRuntime);
   let subscriptionEntries = [];
   let comboCatalog = [];
+  let paused = /* @__PURE__ */ new Set();
   let extensionCatalog = [];
   let familyKeysById = /* @__PURE__ */ new Map();
   let freeCatalog = catalog;
@@ -346,8 +348,9 @@ function createModelRuntime({
       merged.push(entry);
     }
     const combos = normalizeCombos(settings.get().combos);
-    comboCatalog = buildComboCatalog(combos.filter((combo) => !pausedSelection2(combo.id, combos)), merged);
-    pruneRotation(combos);
+    paused = pausedRouteIds(combos, merged);
+    comboCatalog = buildComboCatalog(combos, merged, paused);
+    pruneRotation(comboCatalog);
     for (const entry of comboCatalog) {
       candidates.push(entry);
       if (seen.has(entry.id)) continue;
@@ -355,7 +358,7 @@ function createModelRuntime({
       merged.push(entry);
     }
     familyKeysById = catalogFamilyKeys(candidates);
-    catalog = merged;
+    catalog = merged.filter((row) => !paused.has(row.id));
   };
   const mergeCatalogs = () => {
     aggregateCatalog = buildAggregateCatalog(settings.get().aggregate ?? {});
@@ -367,6 +370,8 @@ function createModelRuntime({
   mergeCatalogs();
   const state = () => {
     const settingsSnapshot = settings.get();
+    const memberCatalog = catalog, usage = stats.get();
+    let health;
     const visibility = buildModelVisibility(settingsSnapshot, familyKeysById);
     return {
       catalog,
@@ -376,8 +381,13 @@ function createModelRuntime({
       attributionUserAgent,
       lane: laneRow(),
       routing: {
+        paused,
         quota: subscriptionRuntime?.routingQuota?.() ?? {},
-        usage: Object.fromEntries(catalog.map((row) => [row.id, stats.get().models?.[row.id]?.calls ?? 0]))
+        // Resolve once, only if a strategy or an explicit preview needs it.
+        get health() {
+          return health ??= routingHealth(usage, memberCatalog, accountChannelRuntime?.state?.()?.accounts);
+        },
+        usage: Object.fromEntries(catalog.map((row) => [row.id, usage.models?.[row.id]?.calls ?? 0]))
       }
     };
   };
@@ -729,7 +739,24 @@ function createModelRuntime({
       if (latestTests.get(key) === token) latestTests.delete(key);
     }
   }
+  function suggestCombo() {
+    const current = state();
+    const visible = new Set(current.membership[ROUTE_MAIN2] ?? []);
+    const enabled = new Set((accountChannelRuntime?.state?.()?.accounts ?? []).filter((a) => a.enabled && !a.needsReauth).map((a) => a.provider));
+    const available = availability.get();
+    const eligible = current.catalog.filter((row) => {
+      if (!visible.has(row.id) || pausedEntry(row) || row.needsReauth) return false;
+      if (row.accountChannel ? !enabled.has(row.accountProvider) : !row.subscriptionId) return false;
+      const result = modelAvailability(row.id, available, true);
+      return result.availability === STATE.available || result.availabilitySource === "listing";
+    }).map((row) => row.id);
+    return autoComboDraft(
+      { catalog: current.catalog, routing: { ...current.routing, eligible } },
+      normalizeCombos(current.settings.combos)
+    );
+  }
   return {
+    suggestCombo,
     testModel,
     state,
     adapter,
