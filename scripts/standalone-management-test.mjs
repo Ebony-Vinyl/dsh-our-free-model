@@ -5,11 +5,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { once } from 'node:events'
 import { verifyLoginLaunchers, verifyLoginTerminal } from './standalone-login-terminal-test.mjs'
+import { createMarketStatsHttpHandler, createMarketStatsService } from '../packages/market-service/index.mjs'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-management-'))
 const dataDir = path.join(scratch, 'data')
 const model = 'mimo-v2.6-flash-free'
-const kilo = 'nvidia/nemotron-3.5-lightning:free'
+const kilo = 'eac/nemotron-3.5-lightning:free'
 let calls = 0
 let failedListing = ''
 let emptyFreeListing = false
@@ -54,6 +55,16 @@ await once(upstream, 'listening')
 const base = `http://127.0.0.1:${upstream.address().port}`
 process.env.OUR_FREE_MODEL_BASE = base
 process.env.OUR_FREE_MODEL_KILO_BASE = base
+const marketStatsService = await createMarketStatsService({
+  directory: path.join(scratch, 'market-stats'),
+  secret: Buffer.alloc(32, 0x5a),
+  knownItems: ['raccoon', 'autoclaw'],
+})
+const marketStatsHandler = createMarketStatsHttpHandler({ service: marketStatsService })
+const marketStatsServer = http.createServer((req, res) => { void marketStatsHandler(req, res) })
+marketStatsServer.listen(0, '127.0.0.1')
+await once(marketStatsServer, 'listening')
+process.env.OFM_MARKET_STATS_ENDPOINT = `http://127.0.0.1:${marketStatsServer.address().port}`
 const { startStandalone } = await import('../packages/standalone/service.mjs')
 let service
 let cookie
@@ -113,8 +124,10 @@ async function verifyCoreManagementSummary() {
   const stores = createRuntimeStores({ dataDir: coreDataDir, logger })
   stores.settings.update({ enabled: true, exposeRegionModels: true, combos: [], forwardKey: coreKey })
   const runtime = createModelRuntime({ ...stores, logger })
+  let cached
   const management = createManagement({
     stores, runtime,
+    eac: { cached: () => cached, status: async () => ({ authorized: true, starred: true }) },
     info: () => ({ version: 'core-composition-test', dataDir: coreDataDir, networkMode: 'fixture' }),
   })
   const server = http.createServer((req, res) => {
@@ -132,7 +145,74 @@ async function verifyCoreManagementSummary() {
     assert.equal(response.status, 200)
     const summary = await response.json()
     assert.equal(summary.catalog.length, 6)
+    assert.deepEqual(summary.eacPreview, [])
+    assert.ok(!Object.keys(summary).some(key => key !== 'eacPreview' && key.endsWith('Preview')))
     assert.equal(summary.catalog.every(row => row.routable === true), true)
+    const session = await fetch(`http://127.0.0.1:${server.address().port}/api/management/session`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ bootstrapToken: management.bootstrapFragment.slice('#login='.length) }),
+    })
+    assert.equal(session.status, 200)
+    const cookie = session.headers.get('set-cookie').split(';')[0]
+    const read = async route => {
+      const res = await fetch(`http://127.0.0.1:${server.address().port}/api/management/${route}`, {
+        headers: { cookie }, signal: AbortSignal.timeout(10000),
+      })
+      assert.equal(res.status, 200)
+      return res.json()
+    }
+    const valid = { available: true, mode: 'worker', checkedAt: Date.now(), authorized: true, starred: true }
+    stores.settings.update({ aggregate: { enabled: true, providers: {
+      eac_models: { enabled: true, apiKey: 'fixture', models: ['minimaxai/minimax-m3.1-flash'] },
+    } } })
+    runtime.syncAggregateCatalog()
+    cached = valid
+    const allowed = await read('summary')
+    assert.deepEqual(allowed.eacPreview, [])
+    const archived = 'eac_models/minimaxai/minimax-m3.1-flash'
+    const live = 'other/minimax-m3.1-flash'
+    stores.stats.update({
+      models: { [archived]: { calls: 3 }, [live]: { calls: 2 } },
+      samples: [{ model: archived, ok: false }],
+    })
+    const usage = await read('stats')
+    assert.equal(usage.grand.calls, 5)
+    assert.equal(usage.models.find(row => row.model === archived).paused, true)
+    assert.equal(usage.samples[0].paused, true)
+    assert.ok(!usage.models.find(row => row.model === live).paused)
+    assert.ok(!stores.stats.get().samples[0].paused)
+    assert.ok(!(await read('routing')).models.some(row => row.id === archived))
+    assert.ok(!allowed.catalog.some(row => row.id.startsWith('eac_models/')))
+    for (const key of ['fixture']) assert.ok(!JSON.stringify(allowed.eacPreview).includes(key))
+    for (const patch of [{ authorized: false }, { starred: false }, { available: false }, { mode: 'local' },
+      { checkedAt: Date.now() - 31_000 }, { checkedAt: Date.now() + 60_000 },
+      { unverified: true }, { regionUnavailable: true }, { verificationFailure: 'unreachable' }]) {
+      cached = { ...valid, ...patch }
+      const locked = await read('summary')
+      assert.deepEqual(locked.eacPreview, [])
+      assert.equal(locked.catalog.length, summary.catalog.length)
+      assert.ok(!locked.catalog.some(row => row.id.startsWith('eac_models/')))
+      const providers = await read('providers')
+      assert.ok(!providers.registry.some(row => row.id === 'eac_models'))
+      assert.ok(!providers.configured.eac_models)
+      assert.ok(!(await read('routing')).models.some(row => row.id.startsWith('eac_models/')))
+    }
+    cached = undefined
+    stores.settings.update({ aggregate: { providers: {} } })
+    runtime.syncAggregateCatalog()
+    // A GitHub grant doesn't say whether the local EAC provider can be used.
+    const checkProvider = async () => {
+      const result = await fetch(`http://127.0.0.1:${server.address().port}/api/management/eac/status`, {
+        headers: { authorization: `Bearer ${coreKey}` }, signal: AbortSignal.timeout(10000),
+      })
+      assert.deepEqual(await result.json(), { authorized: true, starred: true, eacConfigured: false,
+        eacMaintenance: { code: 'eac_service_unavailable', message: 'EAC 模型服务升级中，暂时不可用' } })
+    }
+    await checkProvider()
+    for (const [enabled, apiKey] of [[true, 'fixture'], [false, 'fixture'], [true, '']]) {
+      stores.settings.update({ aggregate: { enabled: true, providers: { eac_models: { enabled, apiKey } } } })
+      await checkProvider()
+    }
   } finally {
     server.closeAllConnections()
     await new Promise(resolve => server.close(resolve))
@@ -201,6 +281,34 @@ try {
     const secondCookie = await login({ key })
     assert.notEqual(cookie, secondCookie)
   })
+  await check('市场统计经管理会话读取并可持久化点赞与取消', async () => {
+    const first = await request('/api/management/plugins')
+    assert.equal(first.status, 200)
+    const initial = await first.json()
+    assert.equal(initial.marketStats.freshness, 'fresh')
+    assert.ok(Array.isArray(initial.marketStats.items))
+    assert.ok(initial.marketStats.items.filter(item => item.known !== true).every(item => item.likeCount === null && item.downloads === null),
+      'items outside the configured allowlist retain unknown counts')
+
+    const like = await request('/api/management/plugins/market-stats/like', {
+      body: { id: 'raccoon', idempotencyKey: 'management-like-raccoon' },
+    })
+    assert.equal(like.status, 200)
+    const liked = await like.json()
+    assert.equal(liked.known, true)
+    assert.equal(liked.liked, true)
+    assert.equal(liked.likeCount, 1)
+
+    const unlike = await request('/api/management/plugins/market-stats/unlike', {
+      body: { id: 'raccoon', idempotencyKey: 'management-unlike-raccoon' },
+    })
+    assert.equal(unlike.status, 200)
+    const unliked = await unlike.json()
+    assert.equal(unliked.known, true)
+    assert.equal(unliked.liked, false)
+    assert.equal(unliked.likeCount, 0)
+    assert.ok(!JSON.stringify(unliked).includes(key))
+  })
   await check('摘要与统计不泄露密钥，管理会话不能调用推理接口', async () => {
     const response = await request('/api/management/summary')
     assert.equal(response.status, 200)
@@ -212,6 +320,7 @@ try {
     assert.ok(!JSON.stringify(summary).includes(key))
     const stats = await (await request('/api/management/stats')).json()
     assert.equal(stats.requests, 0)
+    assert.deepEqual(stats.health, { 7: null, 14: null, 30: null }, '没有账号样本时不推断成功率或延迟')
     assert.ok(!JSON.stringify(stats).includes(key))
     assert.equal((await request('/v1/models')).status, 401)
     assert.equal((await request('/api/management/summary', { cookie: '', headers: { authorization: `Bearer ${key}` } })).status, 200)
@@ -286,12 +395,20 @@ try {
   })
   await check('刷新不默认推理，主动探测和单模型测试执行核心并写入统计', async () => {
     const before = calls
-    assert.equal((await request('/api/management/models/refresh', { body: {} })).status, 200)
+    const listed = await request('/api/management/models/refresh', { body: {} })
+    assert.equal(listed.status, 200)
+    assert.equal(Object.hasOwn(await listed.json(), 'probe'), false, '不探测时不带 probe 字段')
     assert.equal(calls, before)
     const models = (await (await request('/api/management/summary')).json()).catalog
     assert.deepEqual(models.map(row => row.id), [model, kilo])
-    assert.equal((await request('/api/management/models/refresh', { body: { probe: true } })).status, 200)
+    const probed = await request('/api/management/models/refresh', { body: { probe: true } })
+    assert.equal(probed.status, 200)
     assert.equal(calls, before + 1)
+    // #1249：响应点名本轮探测的模型与判定，前端据此提示，而不是笼统地报「已完成」。
+    const { probe } = await probed.json()
+    assert.deepEqual(Object.keys(probe), [model])
+    assert.equal(probe[model].state, 'available')
+    assert.ok(Number.isFinite(probe[model].latencyMs))
     assert.equal((await request('/api/management/models/refresh', { body: { probe: 'yes' } })).status, 400)
     const tested = await request('/api/management/models/test', { body: { model } })
     assert.equal(tested.status, 200)
@@ -313,6 +430,37 @@ try {
     assert.equal(stats.turns, 1)
     assert.equal(stats.grand.input, 11)
     assert.equal(stats.grand.output, 7)
+  })
+  await check('并发普通刷新复用探测时，只有显式探测的响应携带判定', async () => {
+    const before = calls
+    const runtime = service.runtime
+    const refresh = runtime.refreshCatalog
+    // 两个 HTTP 请求都到达后，先启动真实探测，再让普通刷新复用它。
+    const plainArrived = Promise.withResolvers()
+    const probeStarted = Promise.withResolvers()
+    runtime.refreshCatalog = async function (options) {
+      if (options.probe) {
+        await plainArrived.promise
+        const result = refresh.call(this, options)
+        probeStarted.resolve()
+        return result
+      }
+      plainArrived.resolve()
+      await probeStarted.promise
+      return refresh.call(this, options)
+    }
+    try {
+      const [probed, plain] = await Promise.all([true, false].map(async probe => {
+        const response = await request('/api/management/models/refresh', { body: { probe } })
+        assert.equal(response.status, 200)
+        return response.json()
+      }))
+      assert.equal(calls, before + 1)
+      assert.equal(probed.probe[model].state, 'available')
+      assert.equal(Object.hasOwn(plain, 'probe'), false)
+    } finally {
+      runtime.refreshCatalog = refresh
+    }
   })
   await check('刷新逐来源报告失败与保留的行数，恢复后不残留失败状态', async () => {
     const before = calls
@@ -445,8 +593,8 @@ try {
         assert.equal(response.status, 200)
         const result = await response.json()
         assert.deepEqual(result.sources.trae, { ok: !failed, count: failed ? 0 : 1 })
-        assert.deepEqual(result.sources.qodercn, { ok: true, count: 1 })
-        assert.deepEqual(result.sources.free, { ok: true, count: 1 })
+        assert.deepEqual(result.sources.qodercn, { ok: true, count: 1 }, JSON.stringify({ failed, sources: result.sources }))
+        assert.deepEqual(result.sources.free, { ok: true, count: 1 }, JSON.stringify({ failed, sources: result.sources }))
         assert.equal(result.catalog.filter(row => row.channel === 'trae').length, failed ? 0 : 1)
         assert.equal(JSON.stringify(result).includes('fixture-private-token'), false)
       }
@@ -648,6 +796,9 @@ try {
   })
 } finally {
   await service?.close()
+  marketStatsServer.closeAllConnections()
+  await new Promise(resolve => marketStatsServer.close(resolve))
+  await marketStatsService.close()
   upstream.closeAllConnections()
   await new Promise(resolve => upstream.close(resolve))
   const cleanupTarget = fs.realpathSync(scratch)

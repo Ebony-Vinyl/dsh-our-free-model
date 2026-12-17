@@ -23,7 +23,7 @@ import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import { homedir } from 'node:os'
-import { keyMatches } from './forward.js'
+import { lanKeyAccepted } from './forward.js'
 
 /** Request loop breaker: present on hops this relay already forwarded once. */
 const HOP_HEADER = 'x-ofm-chan-relay-hop'
@@ -144,7 +144,7 @@ function readBody(req, limit) {
 }
 
 function openAiError(res, status, code, message, extra = {}) {
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...extra })
+  res.writeHead(status, { ...corsHeaders(), 'content-type': 'application/json; charset=utf-8', ...extra })
   res.end(JSON.stringify({ error: { message, type: code, code } }))
 }
 
@@ -225,7 +225,10 @@ export async function startChanRelay({ config, log = () => {}, requestBodyLimit 
       openAiError(res, 503, 'service_unavailable', 'the channel-gateway relay is switched off in Our Free Model settings')
       return
     }
-    if (!keyMatches(bearerOf(req), settings.lanKey)) {
+    // The same rule forward.js applies to its own door: an unset key is not a
+    // key. Comparing here directly would let `keyMatches('', '')` — true — wave
+    // through any caller that sends no credential at all.
+    if (!lanKeyAccepted(bearerOf(req), settings.lanKey)) {
       openAiError(res, 401, 'invalid_request_error', 'missing or invalid relay key')
       return
     }
@@ -296,18 +299,29 @@ export async function startChanRelay({ config, log = () => {}, requestBodyLimit 
       path: `${routePath}${url.search}`,
       headers,
     })
+    const abortResponse = () => {
+      if (!res.destroyed && !res.writableEnded) res.destroy()
+    }
     target.on('response', upstream => {
-      const relayed = { ...upstream.headers }
+      const relayed = { ...upstream.headers, ...corsHeaders() }
       delete relayed.connection
       delete relayed['keep-alive']
       delete relayed['transfer-encoding']
       res.writeHead(upstream.statusCode ?? 502, relayed)
+      // An incomplete upstream body won't emit the end that pipe needs.
+      upstream.once('error', abortResponse)
+      upstream.once('close', () => {
+        if (upstream.complete !== true) abortResponse()
+      })
       upstream.pipe(res)
     })
     target.on('error', error => {
       log(`upstream failed: ${error?.message ?? error}`)
-      if (!res.headersSent) openAiError(res, 502, 'server_error', 'the channel gateway did not answer (is it enabled?)')
-      else res.end()
+      if (res.destroyed || res.writableEnded) return
+      // A TCP reset can fail the request before the response emits its error.
+      // Ending a chunked response here would make its truncated body look complete.
+      if (res.headersSent) abortResponse()
+      else openAiError(res, 502, 'server_error', 'the channel gateway did not answer (is it enabled?)')
     })
     // A caller that walks away takes its upstream request with it.
     res.once('close', () => {

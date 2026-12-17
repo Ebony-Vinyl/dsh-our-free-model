@@ -1,0 +1,58 @@
+{
+  "startedAt": "2026-12-12T00:15:59.467Z",
+  "host": "hf-mirror.com",
+  "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+  "revision": "9217f5db79a29953eb74d5343926648285ec7e67",
+  "requests": [
+    {
+      "at": "2026-12-12T00:15:59.487Z",
+      "host": "hf-mirror.com",
+      "path": "/api/models",
+      "query": "?search=qwen&limit=30&sort=trendingScore&direction=-1&full=true",
+      "purpose": "read-only market metadata smoke"
+    },
+    {
+      "at": "2026-12-12T00:16:00.368Z",
+      "host": "hf-mirror.com",
+      "path": "/api/models/Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+      "query": "",
+      "purpose": "read-only market metadata smoke"
+    },
+    {
+      "at": "2026-12-12T00:16:00.908Z",
+      "host": "hf-mirror.com",
+      "path": "/api/models/Qwen/Qwen2.5-0.5B-Instruct-GGUF/tree/9217f5db79a29953eb74d5343926648285ec7e67",
+      "query": "?recursive=true&limit=1000",
+      "purpose": "read-only market metadata smoke"
+    },
+    {
+      "at": "2026-12-12T00:16:01.451Z",
+      "host": "hf-mirror.com",
+      "path": "/Qwen/Qwen2.5-0.5B-Instruct-GGUF/raw/9217f5db79a29953eb74d5343926648285ec7e67/README.md",
+      "query": "",
+      "purpose": "read-only market metadata smoke"
+    }
+  ],
+  "responses": [
+    {
+      "path": "/api/models",
+      "sha256": "e889fb4e34d03ef4e56a158d5c773c2420339b02cb5fa260d6ed50ddcf720826",
+      "bytes": 90565
+    },
+    {
+      "path": "/api/models/Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+      "sha256": "3aacfbeecdbbc5dd39d36eadb9f2ba5d1aca71dde9de2468c6c8f4221d91f9cc",
+      "bytes": 7224
+    },
+    {
+      "path": "/api/models/Qwen/Qwen2.5-0.5B-Instruct-GGUF/tree/9217f5db79a29953eb74d5343926648285ec7e67",
+      "sha256": "006b1941641f6d1b427e9e939aafdc21f794647ce7d3014f54a0a073a550a8d0",
+      "bytes": 3145
+    },
+    {
+      "path": "/Qwen/Qwen2.5-0.5B-Instruct-GGUF/raw/9217f5db79a29953eb74d5343926648285ec7e67/README.md",
+      "sha256": "fa1fede7f775a20f111cc098c00900092020572ce78976970a5b0ad9ca211999",
+      "bytes": 4856
+    }
+  ]
+}

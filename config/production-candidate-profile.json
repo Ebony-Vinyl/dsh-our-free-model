@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "candidate": true,
+  "packages": [
+    "v0",
+    "atomcode",
+    "gumloop",
+    "raccoon",
+    "autoclaw",
+    "zcode",
+    "agnes",
+    "copilot",
+    "joycode",
+    "zen-free",
+    "trae",
+    "gemini-web",
+    "kimi-work",
+    "middleware-nowledge-mem",
+    "qoder",
+    "tools-search1api",
+    "kiro",
+    "agy-cli",
+    "middleware-aelios",
+    "middleware-respire-memory",
+    "grok",
+    "zed"
+  ]
+}

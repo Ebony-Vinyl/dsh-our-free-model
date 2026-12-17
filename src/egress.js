@@ -48,6 +48,7 @@
  *     gates the same way it gates every other write; there is no download step
  *     anywhere in this file.
  */
+import { discardResponseBody } from './response-body.js'
 import fs from 'node:fs'
 import net from 'node:net'
 import tls from 'node:tls'
@@ -413,7 +414,10 @@ export async function laneProxyEcho({ signal, timeoutMs = 8000, proxy: requested
     } else {
       response = await fetch(target, { headers: { accept: 'application/json' }, signal: controller.signal, redirect: 'error' })
     }
-    if (!response.ok) throw new Error(`the echo answered HTTP ${response.status}`)
+    if (!response.ok) {
+      discardResponseBody(response)
+      throw new Error(`the echo answered HTTP ${response.status}`)
+    }
     const payload = await response.json()
     return { ip: String(payload.ip ?? ''), proxied: proxy !== null, source }
   } finally {
@@ -439,6 +443,8 @@ export async function egressFetch(url, init) {
     && (targetUrl.port === '' || targetUrl.port === '443') && targetUrl.pathname.startsWith('/inference/')
   const transport = process.env.OUR_FREE_MODEL_FREE_TRANSPORT ?? 'auto'
   if (officialFreeLane) {
+    const signal = init?.signal !== undefined ? init.signal : url instanceof Request ? url.signal : undefined
+    signal?.throwIfAborted()
     // Exit priority: the lane's own pool first (issue #708's method, made
     // explicit), then the global egress outlet, then the environment's
     // HTTP(S)_PROXY, then direct. A lane pool deliberately bypasses the global
@@ -468,10 +474,10 @@ export async function egressFetch(url, init) {
     const attempt = exit => {
       const proxy = exit !== null ? exit.url : fallbackProxy
       if (transport === 'node') {
-        if (relay !== null && relay.dead) throw new Error('the configured egress relay is not running')
+        if (relay !== null && relay.dead) throw Object.assign(new Error('the configured egress relay is not running'), { laneConfig: true })
         return proxy !== null ? laneProxiedFetch(url, init, proxy) : fetch(url, init)
       }
-      if (transport !== 'auto' && transport !== 'bun') throw new Error('OUR_FREE_MODEL_FREE_TRANSPORT must be auto, bun, or node')
+      if (transport !== 'auto' && transport !== 'bun') throw Object.assign(new Error('OUR_FREE_MODEL_FREE_TRANSPORT must be auto, bun, or node'), { laneConfig: true })
       // The GET listing may ride Node: it is a read, not an inference turn, and a
       // machine without Bun must still be able to learn the roster. Only the POST
       // inference keeps the Bun requirement — the upstream fingerprints its
@@ -489,7 +495,7 @@ export async function egressFetch(url, init) {
         error.laneConfig = true
         throw error
       }
-      if (relay?.dead) throw new Error('the configured egress relay is not running')
+      if (relay?.dead) throw Object.assign(new Error('the configured egress relay is not running'), { laneConfig: true })
       // With no explicit proxy, the Bun worker inherits this process's
       // HTTP_PROXY/HTTPS_PROXY/NO_PROXY — Bun honors them natively, which is
       // exactly the configuration issue #708's script used.
@@ -530,11 +536,9 @@ export async function egressFetch(url, init) {
       try {
         response = await attempt(exit)
       } catch (error) {
+        if (error?.laneConfig === true || signal?.aborted === true || error?.name === 'AbortError') throw error
         noteLaneExitResult(exit, undefined)
         lastError = error
-        // A lane-configuration refusal (no Bun, a dead relay) is not about this
-        // exit; re-walking would only repeat it.
-        if (error?.laneConfig === true) throw error
         if (index + 1 < poolExits.length) continue
         throw error
       }
@@ -658,26 +662,33 @@ async function laneProxiedFetch(url, init, proxyUrl) {
   if (target.protocol !== 'http:' && target.protocol !== 'https:') {
     throw new Error(`the lane proxy only carries http(s) targets, got "${target.protocol}"`)
   }
-  const socket = await openTunnel(target, { kind: 'url', url: proxyUrl })
-  const agent = new http.Agent({ keepAlive: false })
-  agent.createConnection = () => socket
   const request = url instanceof Request ? new Request(url, init) : null
-  const headers = new Headers(request?.headers ?? init?.headers ?? {})
-  headers.set('host', target.host)
-  headers.delete('transfer-encoding')
-  const headerObject = {}
-  for (const [name, value] of headers.entries()) headerObject[name] = value
-  const outgoing = http.request({
-    method: request?.method ?? init?.method ?? 'GET',
-    path: `${target.pathname}${target.search}`,
-    headers: headerObject,
-    agent,
-  })
   const signal = init?.signal ?? request?.signal
-  const tear = () => { outgoing.destroy(); socket.destroy() }
+  signal?.throwIfAborted()
+  let socket
+  let outgoing
+  const tear = () => { outgoing?.destroy(); socket?.destroy() }
   const onAbort = () => tear()
   signal?.addEventListener('abort', onAbort, { once: true })
   try {
+    socket = await openTunnel(target, { kind: 'url', url: proxyUrl }, dialing => {
+      socket = dialing
+      if (signal?.aborted) dialing.destroy()
+    })
+    signal?.throwIfAborted()
+    const agent = new http.Agent({ keepAlive: false })
+    agent.createConnection = () => socket
+    const headers = new Headers(request?.headers ?? init?.headers ?? {})
+    headers.set('host', target.host)
+    headers.delete('transfer-encoding')
+    const headerObject = {}
+    for (const [name, value] of headers.entries()) headerObject[name] = value
+    outgoing = http.request({
+      method: request?.method ?? init?.method ?? 'GET',
+      path: `${target.pathname}${target.search}`,
+      headers: headerObject,
+      agent,
+    })
     const upstream = await new Promise((resolve, reject) => {
       outgoing.on('response', resolve)
       outgoing.on('error', reject)
@@ -701,7 +712,7 @@ async function laneProxiedFetch(url, init, proxyUrl) {
   } catch (error) {
     tear()
     if (signal?.aborted === true || error?.name === 'AbortError') {
-      throw new DOMException('The operation was aborted.', 'AbortError')
+      throw signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError')
     }
     throw error
   } finally {
@@ -803,12 +814,13 @@ export async function startEgressRelay({ config, dataDir, log = () => {}, onDead
     throw error
   }
   const port = server.address().port
+  const lifetime = new AbortController()
   const handle = {
     port,
     key,
     mode,
     url,
-    outlet,
+    outlet: { ...outlet, signal: lifetime.signal },
     managed,
     child,
     log,
@@ -816,6 +828,7 @@ export async function startEgressRelay({ config, dataDir, log = () => {}, onDead
     dead: '',
     close: async () => {
       if (activeRelay === handle) activeRelay = null
+      lifetime.abort()
       for (const socket of sockets) socket.destroy()
       await new Promise(resolve => server.close(resolve))
       await killChild(child)
@@ -824,6 +837,7 @@ export async function startEgressRelay({ config, dataDir, log = () => {}, onDead
   if (child !== null) {
     child.on('exit', () => {
       handle.dead = 'the managed mihomo process exited'
+      lifetime.abort()
       log(`${handle.dead}; a restart has been scheduled`)
       // A dead managed mihomo otherwise stays dead until the user touches the
       // settings page: every upstream request would hard-fail through the
@@ -870,7 +884,7 @@ function relayRequest(req, res) {
     sendLocal(res, 400, `the egress relay carries http(s) targets only, got "${upstream.protocol}"`)
     return
   }
-  const outlet = activeRelayOutlet()
+  const outlet = egressOutlet()
   // Host only, never the href: query strings routinely carry credentials
   // (Gemini's ?key=… being the canonical case), and this line runs per request.
   activeRelay?.log?.(`relay: ${req.method} → ${upstream.protocol}//${upstream.host} (outlet ${outlet === null ? 'none' : 'ok'})`)
@@ -974,8 +988,11 @@ function relayConnect(req, client, head) {
   })
 }
 
-/** The outlet the running relay dials; `null` between generations. */
-function activeRelayOutlet() {
+/**
+ * The running relay's dial descriptor, or null when no relay is running.
+ * Calls that dial it directly use its signal to stop when this relay closes.
+ */
+export function egressOutlet() {
   return activeRelay?.outlet ?? null
 }
 
@@ -1098,7 +1115,7 @@ async function socks5Connect(proxy, targetHost, targetPort, resolveAtProxy, onSo
     // Each stage consumes exactly the bytes of its message (parsed from
     // `head`) and pushes any bytes past the mark back — a coalesced TCP read
     // must not swallow the next stage.
-    const greeting = await readUntil(socket, DIAL_TIMEOUT_MS, 'socks5 greeting', buffer => (buffer.length < 2 ? null : 2 + buffer[1]))
+    const greeting = await readUntil(socket, DIAL_TIMEOUT_MS, 'socks5 greeting', buffer => (buffer.length >= 2 ? 2 : null))
     if (greeting.rest.length > 0) socket.unshift(greeting.rest)
     if (greeting.head[0] !== 0x05) throw new Error(`the socks5 proxy answered version ${greeting.head[0] ?? 'nothing'}`)
     const selected = greeting.head[1]

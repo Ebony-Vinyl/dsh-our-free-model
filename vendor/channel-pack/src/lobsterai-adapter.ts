@@ -1,4 +1,8 @@
+import { retryAfterMsFromResponse } from './retry-after.js'
+import { QUOTA_FALLBACK_MS, cooldownMs } from '../../../src/account-health.js'
+import { dispatchAttempt, noteKind } from './account-health.js'
 import { throwIfModelQueued } from './model-queue.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
 import { checkQueuedResponse } from './model-queue.js'
 /**
@@ -80,7 +84,7 @@ const EFFORT_NAMES: Readonly<Record<string, string>> = {
  * 取值与 `parseRateLimitError` 内部 JSON 路径下的 fallback 一致，
  * 避免同一场景在不同路径给出不同的冷却时长。
  */
-const LOBSTERAI_RATE_LIMIT_FALLBACK_MS = 3_600_000
+const LOBSTERAI_RATE_LIMIT_FALLBACK_MS = QUOTA_FALLBACK_MS
 
 /**
  * 单次请求最多换几个账号（含首次），对齐 Go 的 `MaxRotate`。
@@ -1031,6 +1035,7 @@ export class LobsteraiAdapter extends LlmAdapter {
     // 4. 发送请求（401/403 时刷新一次凭据后重试）
     let response = await this.send(credential, body, options)
     if (!response.ok && (response.status === 401 || response.status === 403)) {
+      discardResponseBody(response)
       await this.options.refresh(undefined, 'auth')
       const refreshed = await this.options.resolveCredential(options.model)
       if (refreshed === undefined || refreshed.access_token.length === 0) {
@@ -1112,6 +1117,7 @@ export class LobsteraiAdapter extends LlmAdapter {
       // 用**本轮**的 kind 判断是否该记徽章：`recordsLobsteraiRateLimit` 为真的
       // 类别才记（Go 的 Cooldown 三类 + 本插件新增的 banned/suspended），且必须
       // 记在**真正失败的那个账号**上 —— currentAccountId 在下面会被推进到下一个账号。
+      noteKind(lastKind)
       if (currentAccountId && recordsLobsteraiRateLimit(lastKind)) {
         // 两层取值：优先 `parseRateLimitError` 从错误体里抠出**服务端声明的**
         // 重置时刻；抠不到则用本地兜底。两者都要能落地 ——
@@ -1128,9 +1134,11 @@ export class LobsteraiAdapter extends LlmAdapter {
         await this.options.accountPool!.updateModelRateLimit(
           currentAccountId,
           parsed?.modelId ?? options.model,
-          // 三条取值都失败时的兜底：1 小时后，与 `parseRateLimitError` 自己的
-          // JSON fallback 同一口径，也与「标记只是快照、可主动重测」的语义一致。
-          suspendedResetAtMs ?? parsed?.resetTimeMs ?? Date.now() + LOBSTERAI_RATE_LIMIT_FALLBACK_MS,
+          // The server's suspension/quota reset is authoritative. Only a
+          // short rate limit uses Retry-After or the shared soft fallback.
+          lastKind === 'soft-rate'
+            ? Date.now() + cooldownMs(this.product.id, 'rate_limit', retryAfterMsFromResponse(response.headers))
+            : suspendedResetAtMs ?? parsed?.resetTimeMs ?? Date.now() + LOBSTERAI_RATE_LIMIT_FALLBACK_MS,
           lastKind === 'suspended',
         )
       }
@@ -1194,12 +1202,12 @@ export class LobsteraiAdapter extends LlmAdapter {
     const clientVersion = await this.clientVersion()
     const headers = new Headers(lobsteraiChatHeaders(credential, this.product, clientVersion))
     try {
-      return await this.fetchImpl(`${this.product.apiBase}${LOBSTERAI_CHAT_PATH}`, {
+      return await dispatchAttempt(() => this.fetchImpl(`${this.product.apiBase}${LOBSTERAI_CHAT_PATH}`, {
         method: 'POST',
         headers,
         body,
         signal: options.signal,
-      }).then(checkQueuedResponse)
+      })).then(checkQueuedResponse)
     } catch (error) {
       if (options.signal?.aborted) throw error
       if (isTransportError(error)) {

@@ -10,6 +10,7 @@
  */
 
 import { Service, type Context } from '@deepseek-ai/cordis'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import {
   LOBSTERAI_REQUEST_TIMEOUT_MS,
@@ -102,7 +103,7 @@ declare module '@deepseek-ai/cordis' {
     /**
      * LobsterAI 的认证服务实例。
      */
-    lobsteraiAuth: LobsteraiAuth
+    'our-free-model:lobsteraiAuth': LobsteraiAuth
   }
 }
 
@@ -124,7 +125,7 @@ export interface LobsteraiAuthOptions {
   fetcher?: typeof fetch
   /** 产品配置；默认 {@link LOBSTERAI}。 */
   product?: LobsteraiProduct
-  /** 服务名覆盖（默认由产品 id 派生为 `lobsteraiAuth`）。 */
+  /** 服务名覆盖（默认由产品 id 派生为 `our-free-model:lobsteraiAuth`）。 */
   serviceName?: string
   /** 客户端版本号解析器；默认为内部新建的实例。 */
   versionResolver?: LobsteraiClientVersionResolver
@@ -163,7 +164,7 @@ export class LobsteraiAuth extends Service {
 
   constructor(ctx: Context, private readonly options: LobsteraiAuthOptions = {}) {
     const product = options.product ?? LOBSTERAI
-    super(ctx, options.serviceName ?? `${product.id}Auth`)
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`)
     this.product = product
     this.credentialRefName = this.product.defaultCredentialRef
     this.versionResolver = options.versionResolver ?? new LobsteraiClientVersionResolver({
@@ -661,7 +662,10 @@ export class LobsteraiAuth extends Service {
         headers: lobsteraiModelsHeaders(credential, this.product, clientVersion),
         signal: AbortSignal.timeout(LOBSTERAI_REQUEST_TIMEOUT_MS),
       })
-      if (!response.ok) return []
+      if (!response.ok) {
+        discardResponseBody(response)
+        return []
+      }
       return parseLobsteraiModels(await response.json() as unknown)
     } catch {
 

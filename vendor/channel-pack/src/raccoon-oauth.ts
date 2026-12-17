@@ -24,6 +24,7 @@
  */
 
 import { randomBytes } from 'node:crypto'
+import { discardResponseBody } from '../../../src/response-body.js'
 import {
   RACCOON_QR_STATUS,
   RACCOON_REQUEST_TIMEOUT_MS,
@@ -32,7 +33,7 @@ import {
   raccoonHeaders,
   type RaccoonCredential,
 } from './raccoon.js'
-import { type RaccoonProduct } from './raccoon-product.js'
+import { isRaccoonAccountRestricted, RACCOON_ACCOUNT_RESTRICTED_MESSAGE, type RaccoonProduct } from './raccoon-product.js'
 
 /** 扫码轮询的状态值。 */
 export type RaccoonQrStatus = 'pending' | 'logging' | 'canceled' | 'success'
@@ -104,6 +105,9 @@ async function postJson(
     parsed = await response.json()
   } catch {
     throw new Error(`raccoon: 响应不是 JSON（HTTP ${response.status}）`)
+  }
+  if (isRaccoonAccountRestricted(parsed)) {
+    throw Object.assign(new Error(RACCOON_ACCOUNT_RESTRICTED_MESSAGE), { code: 'ACCOUNT_RESTRICTED', status: response.status })
   }
   return { envelope: parseEnvelope(parsed, response.status), status: response.status }
 }
@@ -338,7 +342,10 @@ export async function fetchRaccoonUserInfo(
       headers: raccoonHeaders(credential),
       signal: AbortSignal.timeout(RACCOON_REQUEST_TIMEOUT_MS),
     })
-    if (!response.ok) return {}
+    if (!response.ok) {
+      discardResponseBody(response)
+      return {}
+    }
     const envelope = parseEnvelope(await response.json(), response.status)
     if (envelope.code !== 0 || envelope.data === undefined) return {}
     const userId = typeof envelope.data.id === 'string' ? envelope.data.id : ''

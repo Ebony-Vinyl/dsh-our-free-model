@@ -87,6 +87,15 @@ check('a mounted connection service decides', () => {
   assert.equal(rejectionFor(req({ host: '127.0.0.1:8080' }), { admit: () => ({ rejection: 401 }) }), 401)
   assert.equal(rejectionFor(req({ host: '127.0.0.1:8080' }), { admit: () => ({ rejection: 403 }) }), 403)
 })
+check('a bare numeric status from admit is a rejection too', () => {
+  for (const status of [401, 403, 503]) {
+    assert.equal(rejectionFor(req({ host: 'evil.example' }), { admit: () => status }), status)
+    assert.equal(rejectionFor(req({ host: '127.0.0.1:8080' }), { admit: () => status }), status)
+  }
+  // The envelope and the allow decision keep their meaning.
+  assert.equal(rejectionFor(req({ host: 'evil.example' }), { admit: () => ({ rejection: 403 }) }), 403)
+  assert.equal(rejectionFor(req({ host: '127.0.0.1:8080' }), { admit: () => ({ peer: {} }) }), undefined)
+})
 check('a throwing connection service never bypasses Host authentication', () => {
   const connection = { admit: () => { throw new Error('bug') } }
   assert.equal(rejectionFor(req({ host: '127.0.0.1:8080' }), connection), 503)

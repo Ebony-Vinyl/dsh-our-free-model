@@ -7,18 +7,23 @@ import { WorkbenchDialog } from './components/workbench-dialog'
 import { failureMessage, management, useManagementResource } from './management'
 import { t, numLocale } from './i18n.mjs'
 import { useReveal } from './motion/hooks'
-import type { Host, Summary } from './types'
+import { renderHealth } from './health'
+import { forecastText } from './health-data.mjs'
+import { displayModelName, isEacModels } from './eac-models'
+import type { AccountHealth, QuotaEstimate, Host, Summary } from './types'
 
 interface Client {
   id: string; name: string; kind: 'cli' | 'desktop'; installed: boolean
   executable: string; cwd: string; model: string; mode: 'gateway' | 'native'
-  running?: boolean; lastLaunchedAt?: number; error?: string; nativeOnly?: boolean
+  modelPaused?: boolean; running?: boolean; lastLaunchedAt?: number; error?: string; nativeOnly?: boolean
 }
 interface QuotaWindow {
   name: string; kind?: string; windowSeconds?: number; usedPercent?: number; remainingPercent?: number
   resetsAt?: number | string; limit?: number; remaining?: number
 }
 interface Account {
+  health?: AccountHealth | null
+  forecast?: QuotaEstimate | null
   id: string; provider: string; label: string; enabled: boolean; plan?: string; models: string[]
   quota?: { windows: QuotaWindow[]; fetchedAt?: number; checkedAt?: string; error?: string; state?: string; status?: string; plan?: string }
 }
@@ -45,8 +50,9 @@ function ClientRow({ client, summary, index, onChanged }: { client: Client; summ
   const lock = useRef(false)
   useEffect(() => () => { live.current = false }, [])
   const availableModels = useMemo(() => summary.catalog.filter(row =>
-    row.routable && !row.hiddenByUser && !row.hiddenByGroup && !row.hiddenByLane && !row.hiddenByAllowlist,
+    !isEacModels(row) && row.routable && !row.hiddenByUser && !row.hiddenByGroup && !row.hiddenByLane && !row.hiddenByAllowlist,
   ), [summary.catalog])
+  const paused = isEacModels({ id: model }) || (client.modelPaused && model === client.model)
   const dirty = executable !== client.executable || cwd !== client.cwd || model !== client.model || mode !== client.mode
   // 接入开关：magpie 的 agent 行只表达"是否接入"，落盘仍走同一个保存接口。
   // 关闭时不删配置，只把模型清空 —— 用户重新打开不需要再选一遍。
@@ -85,14 +91,16 @@ function ClientRow({ client, summary, index, onChanged }: { client: Client; summ
       <div className="wb-client-name"><strong>{client.name}</strong><small>{client.kind === 'desktop' ? t('ag.desktopApp') : t('ag.cliClient')}<span> · </span>{client.running ? t('ag.running') : client.installed ? t('ag.detected') : t('ag.notDetected')}</small></div>
       <label className="wb-model-select"><span className="wb-sr-only">{t.format('ag.modelFor', { name: client.name })}</span><select value={model} disabled={!!busy || client.running || client.nativeOnly} onChange={event => { setModel(event.target.value); setStatus('') }}>
         <option value="">{mode === 'gateway' ? t('ag.selectGatewayModel') : t('ag.defaultModel')}</option>
-        {model && !availableModels.some(row => row.id === model) && <option value={model}>{t.format('ag.currentConfig', { model })}</option>}
-        {availableModels.map(row => <option key={row.id} value={row.id}>{row.name || row.id}</option>)}
+        {model && !availableModels.some(row => row.id === model) && <option value={model} disabled={paused}>
+          {paused ? t('lh.eacModels.maintenance') : t.format('ag.currentConfig', { model: displayModelName(model) })}
+        </option>}
+        {availableModels.map(row => <option key={row.id} value={row.id}>{displayModelName(row.name || row.id)}</option>)}
       </select></label>
       <Badge tone={client.running ? 'success' : 'neutral'} dot={!!client.running}>{client.running ? t('ag.running') : mode === 'gateway' ? t('ag.thirdPartyApi') : t('ag.nativeConfig')}</Badge>
       <div className="wb-client-actions">
         <Button variant="ghost" title={t.format('ag.launchSettings', { name: client.name })} aria-label={t.format('ag.launchSettings', { name: client.name })} aria-expanded={expanded} disabled={!!busy} onClick={() => setExpanded(!expanded)}>{expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</Button>
         {client.running ? <Button variant="outline" disabled={!!busy} busy={busy === 'stop'} onClick={() => void run('stop')}><Square size={13} />{t('ag.stop')}</Button>
-          : <Button disabled={!!busy || !executable.trim() || (mode === 'gateway' && !model)} busy={busy === 'launch'} onClick={() => void run('launch')}><Play size={14} />{t('ag.start')}</Button>}
+          : <Button disabled={!!busy || !executable.trim() || (mode === 'gateway' && (!model || paused))} busy={busy === 'launch'} onClick={() => void run('launch')}><Play size={14} />{t('ag.start')}</Button>}
         <Switch checked={attached} aria-label={t.format('ag.attachGateway', { name: client.name })} disabled={!!busy || client.running || client.nativeOnly} onCheckedChange={next => void toggle(next)} />
       </div>
     </div>
@@ -207,7 +215,7 @@ function ImportSubscription({ candidates, onClose, onSaved }: { candidates: Cand
       await management('/subscriptions/import', payload)
       if (!live.current) return
       clear(); await onSaved(); onClose()
-    } catch (reason) { if (live.current) setError(failureMessage(reason)) }
+    } catch { if (live.current) setError(t('ag.importFailed')) }
     finally { if (live.current) setBusy(false) }
   }
   return <WorkbenchDialog title={t('ag.importSub')} onClose={() => { clear(); onClose() }} busy={busy}>
@@ -233,7 +241,11 @@ function ImportSubscription({ candidates, onClose, onSaved }: { candidates: Cand
 export function Agents({ summary, active, host }: { summary: Summary; active: boolean; host: Host }) {
   const workbench = useManagementResource<Workbench>('/workbench', active)
   const subscriptions = useManagementResource<{ accounts: Account[] }>('/subscriptions', active)
-  const discovery = useManagementResource<{ candidates: Candidate[] }>('/subscriptions/discover', active)
+  const [candidates, setCandidates] = useState<Candidate[]>([])
+  const [discoveryLoading, setDiscoveryLoading] = useState(false)
+  const [discoveryError, setDiscoveryError] = useState('')
+  const [discovered, setDiscovered] = useState(false)
+  const discoveryController = useRef<AbortController | undefined>(undefined)
   const [importing, setImporting] = useState(false)
   const [local, setLocal] = useState(false)
   const [busy, setBusy] = useState('')
@@ -244,8 +256,22 @@ export function Agents({ summary, active, host }: { summary: Summary; active: bo
   const live = useRef(true)
   const lock = useRef(false)
   useEffect(() => () => { live.current = false }, [])
+  useEffect(() => () => { discoveryController.current?.abort() }, [active])
   const accounts = subscriptions.data?.accounts ?? workbench.data?.accounts ?? []
-  const candidates = discovery.data?.candidates ?? []
+  const discover = async () => {
+    if (!active || discoveryController.current) return
+    const controller = new AbortController()
+    discoveryController.current = controller
+    setDiscoveryLoading(true); setDiscoveryError('')
+    try {
+      const result = await management<{ candidates: Candidate[] }>('/subscriptions/discover', undefined, controller.signal)
+      if (!controller.signal.aborted && live.current) { setCandidates(result.candidates); setDiscovered(true) }
+    } catch { if (!controller.signal.aborted && live.current) setDiscoveryError(t('ag.discoveryFailed')) }
+    finally {
+      discoveryController.current = undefined
+      if (live.current) setDiscoveryLoading(false)
+    }
+  }
   const refresh = async () => { await Promise.all([workbench.reload(), subscriptions.reload(), host.refresh()]) }
   const run = async (path: string, body: Record<string, unknown>, key: string) => {
     if (lock.current) return
@@ -256,7 +282,7 @@ export function Agents({ summary, active, host }: { summary: Summary; active: bo
       setStatus(path.endsWith('/quota') ? t('ag.quotaDone') : path.endsWith('/import-local') ? t('ag.localImported') : t('ag.settingsUpdated'))
       setRemoving(''); await subscriptions.reload()
       if (!path.endsWith('/quota')) await host.refresh()
-    } catch (reason) { if (live.current) setError(failureMessage(reason)) }
+    } catch (reason) { if (live.current) setError(path.endsWith('/import-local') ? t('ag.localImportFailed') : failureMessage(reason)) }
     finally { lock.current = false; if (live.current) setBusy('') }
   }
   // 两个列表各自入场：容器进视口后逐项错峰升起
@@ -277,10 +303,13 @@ export function Agents({ summary, active, host }: { summary: Summary; active: bo
     <div className="wb-section-heading wb-subscription-heading"><h2><Clock3 size={17} />{t('ag.subsQuota')} <small>{accounts.length}</small></h2>
       <div><Button variant="outline" aria-expanded={local} onClick={() => setLocal(!local)}><FolderSearch size={15} />{t('ag.discoverLocal')}</Button><Button onClick={() => setImporting(true)}><Plus size={15} />{t('ag.importSub')}</Button></div></div>
     {local && <section className="wb-discovery" aria-label={t('ag.localSubs')}>
-      <div className="wb-discovery-heading"><strong>{t('ag.localSubs')}</strong><Button variant="ghost" aria-label={t('ag.rediscover')} title={t('ag.rediscover')} disabled={discovery.loading || !!busy} busy={discovery.loading} onClick={() => void discovery.reload()}><RefreshCw size={15} /></Button></div>
-      {discovery.error && <p role="alert" className="wb-error">{discovery.error}</p>}
+      <div className="wb-discovery-heading"><strong>{t('ag.localSubs')}</strong><Button variant="outline" disabled={discoveryLoading || !!busy} busy={discoveryLoading} onClick={() => void discover()}><FolderSearch size={15} />{discovered ? t('ag.rediscover') : t('ag.scanLocal')}</Button></div>
+      <p>{t('ag.discoveryNotice')}</p>
+      <ul><li>Codex: <code>~/.codex/auth.json</code></li><li>Claude Code: <code>~/.claude/.credentials.json</code></li><li>Gemini CLI: <code>~/.gemini/oauth_creds.json</code></li></ul>
+      <p>{t('ag.discoveryUse')}</p>
+      {discoveryError && <p role="alert" className="wb-error">{discoveryError}</p>}
       {candidates.map(candidate => <div className="wb-candidate" key={candidate.provider}><span><strong>{candidate.label}</strong><small>{candidate.provider}</small></span><Badge tone={candidate.available ? 'blue' : 'neutral'}>{candidate.available ? t('ag.importable') : t('ag.notFound')}</Badge><Button variant="outline" disabled={!candidate.available || !!busy} busy={busy === `local:${candidate.provider}`} onClick={() => void run('/subscriptions/import-local', { provider: candidate.provider }, `local:${candidate.provider}`)}><Upload size={14} />{t('ag.import')}</Button></div>)}
-      {!discovery.loading && !candidates.length && !discovery.error && <p className="wb-discovery-empty">{t('ag.noLocalSubs')}</p>}
+      {discovered && !discoveryLoading && !candidates.length && !discoveryError && <p className="wb-discovery-empty">{t('ag.noLocalSubs')}</p>}
     </section>}
     <div className="wb-toolbar"><label className="wb-search"><Search size={16} /><Input aria-label={t('ag.searchSubs')} placeholder={t('ag.searchSubsPlaceholder')} value={search} onChange={event => setSearch(event.target.value)} /></label><span className="wb-toolbar-meta">{t('ag.quotaWindows')}</span></div>
     {(error || subscriptions.error) && <div className="wb-feedback wb-error" role="alert"><CircleAlert size={16} /><span>{error || subscriptions.error}</span><Button variant="outline" disabled={!!busy} onClick={() => { setError(''); void subscriptions.reload() }}>{t('action.retry')}</Button></div>}
@@ -294,9 +323,17 @@ export function Agents({ summary, active, host }: { summary: Summary; active: bo
         return <div className="wb-account" key={account.id} style={{ '--i': String(index) } as React.CSSProperties}>
           <div className="wb-account-info"><span className="wb-app-icon is-green"><KeyRound size={20} /></span><div><strong>{account.label}</strong><small>{account.provider}{account.plan || account.quota?.plan ? ` · ${account.plan || account.quota?.plan}` : ''}</small><small>{t.format('ag.modelsCount', { n: account.models?.length ?? 0 })}</small></div>
             <Switch checked={account.enabled} aria-label={t.format('ag.enableSub', { name: account.label })} disabled={!!busy} onCheckedChange={enabled => void run('/subscriptions/enabled', { id: account.id, enabled }, `enable:${account.id}`)} /></div>
-          <div className="wb-quota-windows"><QuotaMeter title={t('ag.fiveHours')} window={fiveHour} /><QuotaMeter title={t('ag.weekly')} window={weekly} />{other.map((window, index) => <QuotaMeter title={window.name} window={window} key={`${window.name}:${index}`} />)}</div>
+          <div className="wb-quota-windows"><QuotaMeter title={t('ag.fiveHours')} window={fiveHour} /><QuotaMeter title={t('ag.weekly')} window={weekly} />{other.map((window, index) => <QuotaMeter title={displayModelName(window.name ?? '')} window={window} key={`${window.name}:${index}`} />)}</div>
           <div className="wb-account-actions"><Button variant="ghost" title={t.format('ag.refreshQuota', { name: account.label })} aria-label={t.format('ag.refreshQuota', { name: account.label })} disabled={!!busy} busy={busy === `quota:${account.id}`} onClick={() => void run('/subscriptions/quota', { id: account.id }, `quota:${account.id}`)}><RefreshCw size={15} /></Button>
             <Button variant="ghost" title={t.format('ag.removeSub', { name: account.label })} aria-label={t.format('ag.removeSub', { name: account.label })} className="wb-danger" disabled={!!busy} onClick={() => setRemoving(account.id)}><Trash2 size={15} /></Button></div>
+          <div className="wb-account-health">
+            <div className="health-caption"><strong>{t('health.forecast')}</strong><span>{forecastText(account.forecast)}</span></div>
+            <details>
+              <summary>{t('health.more')}</summary>
+              {renderHealth(account.health)}
+              <p className="health-note">{t('health.forecastNote')}</p>
+            </details>
+          </div>
           <div className="wb-account-foot"><Badge tone={account.enabled ? 'success' : 'neutral'}>{account.enabled ? t('action.enabled') : t('action.disabled')}</Badge>{!account.models?.length && <Badge>{t('ag.quotaOnly')}</Badge>}
             <span>{account.quota?.error ? t('ag.quotaUnavailable') : account.quota?.fetchedAt || account.quota?.checkedAt ? t.format('ag.updatedAt', { time: dateLabel(account.quota.fetchedAt ?? account.quota.checkedAt) }) : t('ag.quotaUnread')}{account.quota?.state ? ` · ${account.quota.state}` : ''}</span></div>
           {removing === account.id && <div className="wb-remove"><span>{t.format('ag.confirmRemoveSub', { name: account.label })}</span><Button variant="outline" disabled={!!busy} onClick={() => setRemoving('')}>{t('action.cancel')}</Button><Button variant="outline" className="wb-danger" disabled={!!busy} busy={busy === `remove:${account.id}`} onClick={() => void run('/subscriptions/remove', { id: account.id }, `remove:${account.id}`)}><Trash2 size={14} />{t('action.confirmRemove')}</Button></div>}

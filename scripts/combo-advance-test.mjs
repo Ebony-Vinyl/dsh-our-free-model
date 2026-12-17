@@ -223,6 +223,42 @@ await check('mixed-lane chains retain source ids and token intersection with ima
   assert.deepEqual(comboChain(entry, members).map(row => row.id), entry.combo)
 })
 
+await check('slug collisions retain every chain even when the first hash suffix is taken (#980)', () => {
+  const names = ['My Chain', 'my-chain-f7584331', 'My-Chain', 'My-Chain']
+  const rows = normalizeCombos(names.map(name => ({ name, models: MODELS })))
+  assert.deepEqual(rows.map(row => row.name), names)
+  assert.equal(new Set(rows.map(row => row.id)).size, names.length)
+  assert.equal(rows[0].id, 'combo:my-chain')
+  assert.equal(rows[1].id, 'combo:my-chain-f7584331')
+  assert.equal(rows[2].id, 'combo:my-chain-f7584331-2')
+  assert.equal(rows[3].id, 'combo:my-chain-f7584331-3')
+  assert.deepEqual(normalizeCombos(JSON.parse(JSON.stringify(rows))), rows)
+  for (const pair of [['a!!!b', 'a b'], [`${'a'.repeat(48)}x`, `${'a'.repeat(48)}y`]]) {
+    const colliding = normalizeCombos(pair.map(name => ({ name, models: MODELS })))
+    assert.equal(colliding.length, 2)
+    assert.equal(new Set(colliding.map(row => row.id)).size, 2)
+    assert.equal(colliding[0].id, comboId(pair[0]))
+  }
+})
+
+await check('generated combo ids reserve later explicit identities and references (#980)', () => {
+  const saved = { id: 'combo:my-chain', name: 'Renamed persisted chain', models: MODELS }
+  const suffix = { id: 'combo:my-chain-f7584331', name: 'Persisted suffix', models: MODELS }
+  const rows = normalizeCombos([
+    { name: 'My-Chain', models: [...MODELS, saved.id] },
+    saved,
+    suffix,
+    { name: 'Parent', models: [saved.id, suffix.id] },
+  ])
+  assert.equal(rows.length, 4)
+  assert.equal(rows[0].id, 'combo:my-chain-f7584331-2')
+  assert.equal(rows[1].id, saved.id)
+  assert.equal(rows[2].id, suffix.id)
+  assert.ok(rows[0].models.includes(saved.id))
+  assert.deepEqual(rows[3].models, [saved.id, suffix.id])
+  assert.deepEqual(normalizeCombos(JSON.parse(JSON.stringify(rows))), rows)
+})
+
 await check('mixed Unicode chain names keep distinct identities after reload (#385)', () => {
   const rows = normalizeCombos(['\u514d\u8d39 Pro', '\u4ed8\u8d39 Pro']
     .map(name => ({ name, models: MODELS })))

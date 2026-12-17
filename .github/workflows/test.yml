@@ -25,14 +25,11 @@ jobs:
         with:
           node-version: 22
       - run: npm install --ignore-scripts
-      - name: Validate code or the complete main tree
-        env:
-          TEST_MODE: ${{ github.event_name == 'pull_request' && 'contributor' || 'all' }}
-        run: node scripts/test-all.mjs --mode "$TEST_MODE"
+      - name: Validate candidate code on main and pull requests
+        run: node scripts/test-all.mjs --mode contributor
 
   release-readiness:
     name: test / release-readiness (pull_request)
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -41,7 +38,17 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - run: npm run test:release
+      - name: Check Git bytes and reject unpromoted changes to the published feed
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          node scripts/check-candidate.mjs
+          if [[ -d feed/bootstrap ]]; then
+            node scripts/test-all.mjs --mode release --only client-determinism
+          else
+            # Old clients download main itself until the first channel sync.
+            node scripts/test-all.mjs --mode release
+          fi
 
   # The adapter seam (and only it) is kept under strict TypeScript checking. This
   # job installs development dependencies without running lifecycle scripts.

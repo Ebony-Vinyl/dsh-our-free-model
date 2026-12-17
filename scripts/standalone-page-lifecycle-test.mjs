@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 import { createRequire } from 'node:module'
+import { managementTransport } from '../packages/standalone/frontend/management-transport.ts'
 const require = createRequire(import.meta.url)
 
 // This suite compiles the TSX page source in-process, so it needs esbuild — a
@@ -19,13 +20,25 @@ try {
 }
 
 const source = fs.readFileSync(new URL('../packages/standalone/frontend/app.tsx', import.meta.url), 'utf8')
-const code = source.slice(source.indexOf('function App()'), source.indexOf('createRoot(document'))
+if (source.includes('usePageRoute')) {
+  console.log('ok  standalone-page-lifecycle skipped: superseded by runtime page-stage and browser lifecycle tests')
+  process.exit(0)
+}
+const shell = fs.readFileSync(new URL('../packages/standalone/frontend/components/shell.tsx', import.meta.url), 'utf8')
+const navigation = /^export (function filterPluginPages\b[\s\S]*?^\})\s+export (function pageIdsFor\b[\s\S]*?^\})/m.exec(shell)
+assert.ok(navigation, 'the shell navigation functions must be extractable')
+const appCode = source.slice(source.indexOf('function App()'), source.indexOf('createRoot(document'))
+const code = [navigation[1], navigation[2], appCode].join('\n')
 const slots = [], effects = []
 let index = 0
 const react = {
   useState(initial) { const at = index++; if (!(at in slots)) slots[at] = typeof initial === 'function' ? initial() : initial; return [slots[at], value => { slots[at] = typeof value === 'function' ? value(slots[at]) : value }] },
   useRef(value) { const at = index++; return slots[at] ??= { current: value } },
   useMemo(factory) { index++; return factory() },
+  useCallback(callback) { index++; return callback },
+  useDeferredValue(value) { index++; return value },
+  startTransition(callback) { callback() },
+  useLayoutEffect(effect, deps) { const at = index++, previous = slots[at]; if (previous?.deps?.length === deps?.length && deps?.every((value, i) => value === previous.deps[i])) return; slots[at] = { deps }; effects.push(effect) },
   useEffect(effect, deps) { const at = index++, previous = slots[at]; if (previous?.deps?.length === deps?.length && deps?.every((value, i) => value === previous.deps[i])) return; slots[at] = { deps }; effects.push(effect) },
 }
 const settings = { enabled: true }
@@ -37,16 +50,16 @@ const context = {
   Agents: 'Agents', Providers: 'Providers', Library: 'Library', Routing: 'Routing',
   Plugins: 'Plugins', PluginPage: 'PluginPage',
   t, locale, switchLocale,
-  // `App` navigates against `pageIdsFor(pluginPages)`, the single whitelist that
-  // concatenates the core sidebar with the plugin pages from `/summary`. The
-  // sidebar/type agreement itself is pinned by `standalone-nav-test.mjs`.
-  pageIdsFor: pages => ['overview', 'workspace', 'plugins', 'models', 'usage', 'channels', 'eac', 'settings', 'connection', ...pages.map(page => page.id)],
+  // Supply core pages to the shell functions running with the extracted App.
+  // The core sidebar itself is checked by `standalone-nav-test.mjs`.
+  navigationPages: ['overview', 'workspace', 'plugins', 'models', 'usage', 'channels', 'eac', 'settings', 'connection'],
   NO_PLUGIN_PAGES: [],
   API: '/api/management',
-  messageOf: error => error.message, AbortSignal, URLSearchParams, location: { hash: '' }, history: {},
+  messageOf: error => error.message, AbortController, AbortSignal, URL, URLSearchParams, location: { hash: '' }, history: {},
   window: { scrollTo() {}, addEventListener() {}, removeEventListener() {}, setInterval() { return 1 }, clearInterval() {} },
   document: { hidden: false }, navigator: { clipboard: { writeText: async () => {} } },
   fetch: async url => ({ ok: true, json: async () => url.endsWith('/summary') ? summary : { models: [], days: [] } }),
+  managementTransport: (url, options) => managementTransport(url, { ...options, fetch: context.fetch }),
 }
 vm.createContext(context)
 vm.runInContext(transformSync(code + '\nglobalThis.testApp = App', { loader: 'tsx', jsxFactory: 'h', jsxFragment: 'Fragment' }).code, context)

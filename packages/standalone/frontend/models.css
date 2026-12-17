@@ -29,6 +29,20 @@
 }
 .model-summary > span { display: flex; align-items: center; gap: 6px; }
 
+.model-eac-preview {
+  padding: 10px 13px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-md);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.model-eac-preview summary { cursor: pointer; font-weight: 600; }
+.model-eac-preview p { color: var(--fg-2); }
+.model-eac-preview .actions, .model-eac-preview li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.model-eac-preview ul { list-style: none; padding: 0; margin: 8px 0 0; }
+.model-eac-preview li { padding: 6px 0; border-top: 1px solid var(--line-1); }
+.model-eac-preview bdi { overflow-wrap: anywhere; margin-inline-end: auto; }
+
 /* ── 反馈 ─────────────────────────────────────────────────────────────────── */
 /* .channel-error 定义在 system/compat.css：用量统计页也用它，
    而 models.css 是按需分包。 */
@@ -183,7 +197,7 @@
 }
 .visibility-lanes {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 6px;
   min-width: 0;
 }
@@ -313,6 +327,8 @@
      虚拟列表一行都画不出来（表头有、内容全空）。 */
   max-height: min(560px, 70vh);
   contain: layout paint style;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
 }
 .model-scroll:focus-visible { outline: 2px solid var(--fg-0); outline-offset: -2px; }
 
@@ -341,10 +357,22 @@
   left: 0;
   right: 0;
   height: 112px;
+  box-sizing: border-box;
   border-bottom: 1px solid var(--line-1);
   background: var(--bg-1);
   transition: background-color var(--dur-fast) var(--ease-snap);
   min-width: 0;
+}
+.model-table-row:focus-visible { outline: 2px solid var(--fg-0); outline-offset: -2px; }
+.model-identity .model-row-error {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+  margin-top: 4px;
+  color: var(--warn, var(--fg-1));
+  font-size: 10px;
 }
 /* 悬停：整行提亮 + 左侧一道竖条滑入，比整行变色更克制 */
 .model-table-row::before {
@@ -432,6 +460,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.model-eac-lock { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+.model-eac-lock .ui-badge { display: inline-flex; align-items: center; gap: 4px; }
+.model-state .model-eac-gate-copy { max-width: 100%; color: var(--warn, var(--fg-1)); line-height: 1.25; white-space: normal; overflow: visible; text-overflow: clip; }
 
 /* 操作列 */
 .model-row-actions {
@@ -440,9 +471,11 @@
   justify-content: flex-end;
   gap: 3px;
 }
+.model-row-actions-locked { flex-wrap: wrap; }
 .model-row-actions .ui-button { flex: none; }
 .model-row-actions .ui-button-ghost { width: 28px; height: 28px; padding: 0; }
 .model-row-actions .ui-button-outline { height: 28px; padding: 0 10px; font-size: 11.5px; }
+.model-row-actions .model-eac-gate-link { width: auto; height: 24px; padding: 0 4px; gap: 3px; font-size: 10px; white-space: nowrap; }
 
 /* 复制成功：图标弹一下并转成对勾色 */
 .md-copy-done { color: var(--ok); }

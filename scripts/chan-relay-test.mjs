@@ -81,24 +81,29 @@ const call = (path, headers = {}, method = 'GET') => fetch(`http://127.0.0.1:${r
  * be inspected at the stub gateway. An error after the response has begun
  * still resolves with the status, which is what the over-limit case needs.
  */
-const request = (port, { method = 'GET', route = '/', headers = {}, body } = {}) => new Promise(resolve => {
+const request = (port, { method = 'GET', route = '/', headers = {}, body, signal, onFirstChunk } = {}) => new Promise(resolve => {
   let settled = false
-  let status = null
-  let responseHeaders = null
+  let incoming
   const chunks = []
-  const finish = value => {
+  const finish = error => {
     if (settled) return
     settled = true
-    resolve(value)
+    resolve({
+      status: incoming?.statusCode ?? null,
+      headers: incoming?.headers ?? null,
+      complete: incoming?.complete,
+      body: Buffer.concat(chunks),
+      error,
+    })
   }
-  const req = http.request({ host: '127.0.0.1', port, method, path: route, headers }, res => {
-    status = res.statusCode
-    responseHeaders = res.headers
+  const req = http.request({ host: '127.0.0.1', port, method, path: route, headers, signal }, res => {
+    incoming = res
     res.on('data', chunk => chunks.push(chunk))
-    res.on('end', () => finish({ status, headers: responseHeaders, body: Buffer.concat(chunks) }))
-    res.on('error', error => finish({ status, headers: responseHeaders, body: Buffer.concat(chunks), error }))
+    if (onFirstChunk !== undefined) res.once('data', onFirstChunk)
+    res.on('end', () => finish())
+    res.on('error', finish)
   })
-  req.on('error', error => finish({ status, headers: responseHeaders, body: Buffer.concat(chunks), error }))
+  req.on('error', finish)
   // Write before ending so the client really streams (chunked framing), the
   // way an SDK uploads a body; a bare end(buffer) lets Node add content-length.
   const payload = body === undefined ? null : Buffer.isBuffer(body) ? body : Buffer.from(String(body), 'utf8')
@@ -131,6 +136,113 @@ response = await call('/admin/whatever', { authorization: 'Bearer relay-key' })
 check('a non-model path is 404 before anything is forwarded', response.status, 404)
 response = await call('/v1/models', { authorization: 'Bearer relay-key', 'x-ofm-chan-relay-hop': '1' })
 check('a request that already hopped once is refused', response.status, 508)
+
+// ── CORS: the preflight promises it, so the answer has to carry it ──────────
+// A browser cannot put a key on a preflight, which is why OPTIONS is answered
+// unauthenticated here. That only helps if the *real* response carries the
+// header as well: without it the browser discards the answer and reports a
+// bare TypeError, and the 401 whose message is the only clue to what is wrong
+// never reaches the page. The sibling LAN relay in src/forward.js already
+// stamps every one of its answers; this door only did on the preflight.
+const ACAO = 'access-control-allow-origin'
+const preflight = await request(relay.port, { method: 'OPTIONS', route: '/v1/models' })
+check('a preflight advertises cross-origin access', preflight.headers[ACAO], '*')
+response = await call('/v1/models', { authorization: 'Bearer relay-key' })
+check('the forwarded answer carries the cross-origin header', response.headers?.get?.(ACAO), '*')
+response = await call('/v1/models', { authorization: 'Bearer wrong-key' })
+check('a refused key carries it too, so the browser can read why', response.headers?.get?.(ACAO), '*')
+response = await call('/admin/whatever', { authorization: 'Bearer relay-key' })
+check('so does a path refusal', response.headers?.get?.(ACAO), '*')
+response = await request(relay.port, { method: 'GET', route: '/v1/models', headers: { authorization: 'Bearer relay-key' } })
+check('and the raw answer a browser reads', response.headers[ACAO], '*')
+
+// ── response framing and upstream disconnects ──────────────────────────────
+async function relayResponseFixture(send, { method = 'GET', disconnect } = {}) {
+  let upstreamSocket
+  const stub = http.createServer((req, res) => {
+    upstreamSocket = req.socket
+    send(res)
+  })
+  const port = await listen(stub)
+  const controller = new AbortController()
+  const deadline = setTimeout(() => controller.abort(), 2_000)
+  let fixtureRelay
+  try {
+    fixtureRelay = await startChanRelay({
+      config: () => ({
+        enabled: true,
+        host: '127.0.0.1',
+        port: 0,
+        lanKey: 'relay-key',
+        gatewayPort: port,
+        gatewayKey: 'gw-secret',
+      }),
+    })
+    const reply = await request(fixtureRelay.port, {
+      method,
+      route: '/v1/models',
+      headers: { authorization: 'Bearer relay-key' },
+      signal: controller.signal,
+      // Disconnect only after the caller has consumed data from this response.
+      onFirstChunk: disconnect === undefined ? undefined : () => disconnect(upstreamSocket),
+    })
+    return {
+      status: reply.status,
+      body: reply.body.toString('utf8'),
+      complete: reply.complete,
+      errored: reply.error !== undefined,
+      timedOut: controller.signal.aborted,
+      origin: reply.headers?.[ACAO],
+    }
+  } finally {
+    clearTimeout(deadline)
+    await fixtureRelay?.close()
+    stub.closeAllConnections()
+    await new Promise(resolve => stub.close(resolve))
+  }
+}
+
+const firstSseFrame = 'data: {"fixture":true}\n\n'
+const finalSseFrame = 'data: [DONE]\n\n'
+for (const { name, status = 200, method, headers = {}, chunks = [] } of [
+  { name: 'fixed-length JSON', headers: { 'content-length': '5' }, chunks: ['[123]'] },
+  { name: 'chunked response', chunks: ['hello', ' world'] },
+  { name: 'complete SSE', headers: { 'content-type': 'text/event-stream' }, chunks: [firstSseFrame, finalSseFrame] },
+  { name: '204', status: 204 },
+  { name: '304', status: 304, headers: { 'content-length': '5' } },
+  { name: 'HEAD', method: 'HEAD', headers: { 'content-length': '5' } },
+]) {
+  const reply = await relayResponseFixture(res => {
+    res.writeHead(status, headers)
+    for (const chunk of chunks.slice(0, -1)) res.write(chunk)
+    res.end(chunks.at(-1))
+  }, { method })
+  check(name + ' ends normally through the relay', reply, {
+    status, body: chunks.join(''), complete: true, errored: false, timedOut: false, origin: '*',
+  })
+}
+
+for (const [name, headers, partial, disconnect] of [
+  ['a truncated fixed-length answer', { 'content-length': '200' }, '[123', socket => socket.end()],
+  ['a TCP reset in chunked SSE', { 'content-type': 'text/event-stream' }, firstSseFrame, socket => socket.resetAndDestroy()],
+]) {
+  const reply = await relayResponseFixture(res => {
+    res.writeHead(200, headers)
+    res.write(partial)
+  }, { disconnect })
+  check(name + ' closes with a body error after the upstream status', reply, {
+    status: 200, body: partial, complete: false, errored: true, timedOut: false, origin: '*',
+  })
+}
+
+const failedBeforeHeaders = await relayResponseFixture(res => res.destroy())
+check('a gateway disconnect before headers produces a complete CORS 502', {
+  status: failedBeforeHeaders.status,
+  complete: failedBeforeHeaders.complete,
+  errored: failedBeforeHeaders.errored,
+  timedOut: failedBeforeHeaders.timedOut,
+  origin: failedBeforeHeaders.origin,
+}, { status: 502, complete: true, errored: false, timedOut: false, origin: '*' })
 
 // ── the Chat Completions developer-role fold ────────────────────────────────
 const jsonHeaders = { authorization: 'Bearer relay-key', 'content-type': 'application/json' }
@@ -315,6 +427,19 @@ const noKeyRelay = await startChanRelay({
 response = await fetch(`http://127.0.0.1:${noKeyRelay.port}/v1/models`, { headers: { authorization: 'Bearer k' } })
 check('a relay with no gateway credential fails closed (503), not open', response.status, 503)
 await noKeyRelay.close()
+
+// A key that was never generated (or was cleared by an edit) must not read as
+// "any key accepts": `keyMatches('', '')` is true, so this door leaked the
+// gateway's own credential to any caller that sent no credential at all.
+const openKeyRelay = await startChanRelay({
+  config: () => ({ enabled: true, host: '127.0.0.1', port: 0, lanKey: '', gatewayHost: '127.0.0.1', gatewayPort, gatewayKey: 'gw-secret' }),
+  log: () => {},
+})
+const seenBeforeOpenKey = seenRequests.length
+const withoutKey = await fetch(`http://127.0.0.1:${openKeyRelay.port}/v1/models`)
+check('a relay with no configured key refuses a caller that sends none', withoutKey.status, 401)
+check('and such a caller never reaches the gateway', seenRequests.length, seenBeforeOpenKey)
+await openKeyRelay.close()
 
 await relay.close()
 await new Promise(resolve => gateway.close(resolve))
