@@ -95,7 +95,7 @@ Anonymous free channels require no account or API key. Availability depends on y
 | What you want to do | How OFM does it |
 | :--- | :--- |
 | Talk to a model without a key | The free lane talks to the OpenCode keyless gateway directly; the Kilo free pool goes through Kilo's public gateway. Neither needs an account |
-| Use quota you already have | Ten account channels work out of the box: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, ZCode, Gemini |
+| Use quota you already have | Eleven account channels work out of the box: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, MiniMax Code International, ZCode, Gemini |
 | Use a key you already bought | The aggregate lane ships a registry of 76 providers; a key makes its models appear as `provider/model` in the same list, for example `minimax-cn/MiniMax-M4` |
 | Control how much thinking costs | Models with an effort menu get their own level sent as `reasoning_effort`; the rest use a budget ladder that sends a real token ceiling |
 | Reuse the models from other tools | The local gateway speaks Chat Completions, Responses and Anthropic Messages |
@@ -182,7 +182,7 @@ It defaults to `~/.our-free-model` and port 18900, has its own API key, and neve
 | Free lane | The OpenCode keyless gateway | Nothing |
 | Kilo free pool | Kilo AI's public gateway | Nothing |
 | EAC | A gateway the project maintainers run | A GitHub login and a star on this repository |
-| Ten account channels | Each channel's own official endpoints | An account on that platform |
+| Eleven account channels | Each channel's own official endpoints | An account on that platform |
 | Aggregate lane | The official endpoints of 76 providers | Your own API key |
 | Fallback chains | Any combination of the lanes above | Nothing extra |
 
