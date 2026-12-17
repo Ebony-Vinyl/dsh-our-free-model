@@ -2,6 +2,7 @@ import { createAccountHealth } from '../../../src/account-health.js'
 import { noteCooldown } from './account-health.js'
 import { Context } from '@deepseek-ai/cordis'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import { withCredentialWriteLock } from './credential-write-lock.js'
 import { BackupRecoveryError } from './backup.js'
 import type { StoredTokenCredential } from './credential-expiry.js'
 import { createChannelPackStore, mergeLegacyLoomyLock, sanitizeAccounts, sanitizeDisabledModels, sanitizePermanentLocks } from './channel-pack-store.js'
@@ -683,9 +684,11 @@ export class AccountPool {
     if (!entry) return
     this.activeRemovals++
     try {
-      await this.ctx.credentials.unset(credentialRef(entry.credentialRef)).catch(() => {})
-      // Other account writes may finish while the credential is removed.
-      await this.writeAccounts(this.readAccounts().filter(a => a.id !== id))
+      await withCredentialWriteLock(this.ctx.credentials, entry.credentialRef, async () => {
+        await this.ctx.credentials.unset(credentialRef(entry.credentialRef))
+        // Other account writes may finish while the credential is removed.
+        await this.writeAccounts(this.readAccounts().filter(a => a.id !== id))
+      })
     } finally { this.activeRemovals-- }
   }
 

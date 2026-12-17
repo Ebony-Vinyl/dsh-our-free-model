@@ -33,6 +33,7 @@ import { AccountPool, providerCatalogVisible } from './account-pool.js'
 import { isQoderExpired, type QoderCredential } from './qoder.js'
 import { QoderEncryptedInfer, type QoderInferMessage, type QoderInferRequest, type QoderInferTool, type QoderInferToolCall } from './qoder-wasm.js'
 import { unwrapQoderEnvelopeStream } from './qoder-envelope.js'
+import { isQoderUpstreamQuota } from './qoder-errors.js'
 import {
   QODER,
   qoderCatalogInfo,
@@ -1037,8 +1038,11 @@ export class QoderAdapter extends LlmAdapter {
         // `pricingUrl` 只在错误对象里出现，解析失败就是 undefined，判据自然不成立。
         let errorBody: unknown
         try { errorBody = JSON.parse(errorText) } catch { errorBody = undefined }
+        const businessCode = typeof errorBody === 'object' && errorBody !== null
+          ? (errorBody as { code?: unknown }).code : undefined
+        const explicitlyExpired = String(businessCode) === '105'
 
-        if (queueInfo !== undefined) {
+        if (!explicitlyExpired && queueInfo !== undefined) {
           if (qoderQueueDelayMs(queueInfo) === undefined) queueInfo.retry_after_ms = retryAfterMsFromResponse(response.headers)
           await retryQueuedRequest(queueInfo)
           continue
@@ -1055,7 +1059,7 @@ export class QoderAdapter extends LlmAdapter {
         //   - 明确的 billing 文案；
         //   - 错误体里带 `pricingUrl` —— 这是 Qoder CN「去购买」引导页的形态，
         //     没有码也没有上述文案，只认前两者时死号永远不被标记。
-        if (isBillingBusinessCode(response.status) || looksLikeBillingError(errorText) || hasPricingHint(errorBody)) {
+        if (!explicitlyExpired && (isBillingBusinessCode(businessCode) || looksLikeBillingError(errorText) || hasPricingHint(errorBody) || isQoderUpstreamQuota(errorBody))) {
           const switched = await this.switchAccountOnQuota(options, triedAccounts, activeAccountId)
           if (switched !== undefined) {
             credential = switched.credential
@@ -1101,6 +1105,13 @@ export class QoderAdapter extends LlmAdapter {
         { signal: options.signal },
         {
           label: 'qoder',
+          throwIfError: (data) => {
+            if (isQoderUpstreamQuota(data)) throw new LlmError(`qoder: ${errorDetail(JSON.stringify(data))}`, 'QUOTA_EXCEEDED')
+            if (typeof data === 'object' && data !== null && (data as { choices?: unknown }).choices === undefined
+              && String((data as { code?: unknown }).code) === '105') {
+              throw new LlmError(`qoder: ${errorDetail(JSON.stringify(data))}`, 'AUTH')
+            }
+          },
           firstTokenTimeoutMs: resolveFirstTokenTimeoutMs(),
           chunkTimeoutMs: resolveChunkTimeoutMs(),
           ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
@@ -1122,12 +1133,26 @@ export class QoderAdapter extends LlmAdapter {
             queued = true
             break
           }
+          // 社区实现确认业务码 105 是登录过期；仅在未输出时续期并重试一次。
+          if (error instanceof LlmError && error.code === 'AUTH') {
+            if (emittedAnyChunk || authRefreshed) throw error
+            authRefreshed = true
+            const refreshed = await this.refreshCredential(options.model, activeAccountId)
+            if (refreshed === undefined || refreshed.access_token.length === 0) {
+              throw new LlmError('qoder: credential expired and refresh failed', 'AUTH')
+            }
+            credential = await this.ensureUid(refreshed)
+            queued = true
+            break
+          }
           // ⚠️ **额度受限（110）要标记 + 切账号**（用户要求，2026-09-27）。
           //
           // ⚠️ 必须**在这里**捕获（SSE 层）而不只在 HTTP 层：Qoder 的额度错误
           // 实测以 **HTTP 200 + SSE 内嵌帧** 下发（与排队同通道），
           // 只在 HTTP 层处理会漏掉真实链路。
           if (isQuotaExceededError(error)) {
+            // 已输出正文或工具调用时不能重发整轮，否则会重复内容或副作用。
+            if (emittedAnyChunk) throw error
             const switched = await this.switchAccountOnQuota(options, triedAccounts, activeAccountId)
             if (switched !== undefined) {
               credential = switched.credential

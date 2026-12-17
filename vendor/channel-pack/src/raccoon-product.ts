@@ -358,7 +358,9 @@ export const RACCOON_ACCOUNT_RESTRICTED_MESSAGE = 'raccoon: 账号暂时受限�
 export function isRaccoonAccountRestricted(value: unknown, depth = 0): boolean {
   if (depth > 6) return false
   if (typeof value === 'string') {
-    try { return isRaccoonAccountRestricted(JSON.parse(value), depth + 1) } catch { return false }
+    // Community plugin restrictedSaid also recognizes the vendor's [200109]
+    // in refusal text. See ./loomy-magpie-license.txt for source and license.
+    try { return isRaccoonAccountRestricted(JSON.parse(value), depth + 1) } catch { return value.includes('[200109]') }
   }
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
   const payload = value as Record<string, unknown>

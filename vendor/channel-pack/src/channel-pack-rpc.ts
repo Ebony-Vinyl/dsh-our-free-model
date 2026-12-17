@@ -19,6 +19,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { isSupportedProvider } from './channel-pack-store.js'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
+import { withCredentialWriteLock } from './credential-write-lock.js'
 import { AccountPool } from './account-pool.js'
 import { isGatewayEnabled } from './openai-gateway/config.js'
 import { collectGatewayEffortViews, collectGatewayModels, toGatewayModelIds, type GatewayModelSource } from './openai-gateway/models.js'
@@ -56,6 +57,7 @@ import {
   fetchMinimaxCreditBalance,
   fetchMinimaxSigninStatus,
 } from './minimax-credits.js'
+import { minimaxSiteFetch } from './minimax-network.js'
 import { GEMINI, geminiAccountLabel, geminiCredentialExpiresAtMs, isGeminiRefreshable } from './gemini.js'
 import type { GeminiCredential } from './gemini.js'
 import type { GeminiAuth, StartedGeminiLoginFlow } from './gemini-auth.js'
@@ -978,9 +980,30 @@ function registerChannelPackEndpoints(
    */
   const pendingLoginFailures = new Map<string, string>()
   const pendingGeminiLogins = new Map<string, StartedGeminiLoginFlow>()
+  const pendingGeminiWrites = new Map<string, Promise<unknown>>()
+  const pendingQoderLogins = new Map<string, { close: () => Promise<void> }>()
+  const pendingQoderNicknameWrites = new Map<string, Promise<unknown>>()
+  const pendingLobsterLogins = new Map<string, { close: () => Promise<void> }>()
+  const pendingZcodeLogins = new Map<string, { close: () => Promise<void> }>()
+  const pendingOtherLogins = new Map<string, { close: () => void | Promise<void> }>()
+  const pendingOtherWrites = new Map<string, Promise<unknown>>()
+  async function trackOtherWrite<T>(id: string, write: Promise<T>): Promise<T> {
+    pendingOtherWrites.set(id, write)
+    try { return await write } finally {
+      if (pendingOtherWrites.get(id) === write) pendingOtherWrites.delete(id)
+    }
+  }
   ctx.effect(() => () => {
     for (const flow of pendingGeminiLogins.values()) void flow.close()
     pendingGeminiLogins.clear()
+    for (const flow of pendingQoderLogins.values()) void flow.close()
+    pendingQoderLogins.clear()
+    for (const flow of pendingLobsterLogins.values()) void flow.close()
+    pendingLobsterLogins.clear()
+    for (const flow of pendingZcodeLogins.values()) void flow.close().catch(() => {})
+    pendingZcodeLogins.clear()
+    for (const flow of pendingOtherLogins.values()) void flow.close()
+    pendingOtherLogins.clear()
   })
 
   /**
@@ -1346,7 +1369,9 @@ if (provider === LOBSTERAI.id) {
             refreshable: false,
             createdAt: Date.now(),
           })
+          pendingLobsterLogins.set(id, started)
           started.result.then(async (loginResult) => {
+            if (pendingLobsterLogins.get(id) !== started) return
             const credential = parseLobsteraiCredential(loginResult.access)
             await pool.updateAccount(id, {
               // ⚠️ 用 `lobsteraiDisplayNickname`：服务端把**手机号本身**当昵称
@@ -1356,8 +1381,11 @@ if (provider === LOBSTERAI.id) {
               refreshable: credential !== undefined && isLobsteraiRefreshable(credential),
             })
           }).catch((error: unknown) => {
+            if (pendingLobsterLogins.get(id) !== started) return
             ctx.logger.warn(`[channel-pack] background ${LOBSTERAI.id} login failed for ${id}: ${String(error)}`)
             void pool.removeAccount(id).catch(() => {})
+          }).finally(() => {
+            if (pendingLobsterLogins.get(id) === started) pendingLobsterLogins.delete(id)
           })
           return { ok: true, value: { accountId: id, loginUrl: started.loginUrl } }
         } else if (isQoderFamily(provider)) {
@@ -1380,7 +1408,9 @@ if (provider === LOBSTERAI.id) {
             refreshable: false,
             createdAt: Date.now(),
           })
+          pendingQoderLogins.set(id, started)
           started.result.then(async (loginResult) => {
+            if (pendingQoderLogins.get(id) !== started) return
             const credential = parseQoderCredential(loginResult.access)
             // ⚠️ 设备码轮询响应**不带 `user_name`**，故 `credential.nickname` 恒为空
             // —— 必须补一次 userinfo 才能拿到真实名字，否则账号卡片只能显示
@@ -1390,12 +1420,21 @@ if (provider === LOBSTERAI.id) {
             //（与 `toLoginFlowResult` 对过期时间的处理同原则）。
             let nickname = credential?.nickname
             if ((nickname === undefined || nickname.length === 0) && credential !== undefined) {
-              nickname = await fetchQoderUserNickname(credential, product)
+              nickname = await fetchQoderUserNickname(credential, product, config.fetcher)
+              if (pendingQoderLogins.get(id) !== started) return
               // 写回**凭据**（不只账号条目）：账号条目会随 Channel Pack 的账号操作
               // 整体重写，而凭据里存一份才能在续期后与其它面板都稳定拿到。
               if (nickname !== undefined && loginResult.access.length > 0) {
                 const updated = withQoderNickname(credential, nickname)
-                await ctx.credentials.set(credentialRef(refName), JSON.stringify(updated))
+                const write = withCredentialWriteLock(ctx.credentials, refName, async () => {
+                  const ref = credentialRef(refName)
+                  if ((await ctx.credentials.resolve(ref))?.value !== loginResult.access) return
+                  await ctx.credentials.set(ref, JSON.stringify(updated))
+                })
+                pendingQoderNicknameWrites.set(id, write)
+                try { await write } finally {
+                  if (pendingQoderNicknameWrites.get(id) === write) pendingQoderNicknameWrites.delete(id)
+                }
               }
             }
             await pool.updateAccount(id, {
@@ -1404,9 +1443,12 @@ if (provider === LOBSTERAI.id) {
               refreshable: credential !== undefined && isQoderRefreshable(credential),
             })
           }).catch((error: unknown) => {
+            if (pendingQoderLogins.get(id) !== started) return
             ctx.logger.warn(`[channel-pack] background ${product.id} login failed for ${id}: ${String(error)}`)
             // 登录失败：移除占位条目，避免留下无凭据的幽灵账号
             void pool.removeAccount(id).catch(() => {})
+          }).finally(() => {
+            if (pendingQoderLogins.get(id) === started) pendingQoderLogins.delete(id)
           })
           return { ok: true, value: { accountId: id, loginUrl: started.loginUrl } }
         } else if (provider === TRAE.id) {
@@ -1423,7 +1465,9 @@ if (provider === LOBSTERAI.id) {
             refreshable: false,
             createdAt: Date.now(),
           })
+          pendingOtherLogins.set(id, started)
           started.result.then(async (loginResult) => {
+            if (pendingOtherLogins.get(id) !== started) return
             const credential = parseTraeCredential(loginResult.access)
             await pool.updateAccount(id, {
               // ⚠️ 用 `traeDisplayNickname`（手机号优先）而非直接取 `nickname`：
@@ -1434,10 +1478,11 @@ if (provider === LOBSTERAI.id) {
               refreshable: credential !== undefined && isTraeRefreshable(credential),
             })
           }).catch((error: unknown) => {
+            if (pendingOtherLogins.get(id) !== started) return
             ctx.logger.warn(`[channel-pack] background ${TRAE.id} login failed for ${id}: ${String(error)}`)
             // 登录失败：移除占位条目，避免留下无凭据的幽灵账号
             void pool.removeAccount(id).catch(() => {})
-          })
+          }).finally(() => { if (pendingOtherLogins.get(id) === started) pendingOtherLogins.delete(id) })
           return { ok: true, value: { accountId: id, loginUrl: started.loginUrl } }
         } else if (provider === CLINE.id) {
           // Cline 是 **WorkOS 设备码轮询**登录（见 src/cline-oauth.ts）：
@@ -1460,7 +1505,9 @@ if (provider === LOBSTERAI.id) {
             refreshable: false,
             createdAt: Date.now(),
           })
+          pendingOtherLogins.set(id, started)
           started.result.then(async (loginResult) => {
+            if (pendingOtherLogins.get(id) !== started) return
             const credential = parseClineCredential(loginResult.access)
             await pool.updateAccount(id, {
               nickname: credential?.nickname !== undefined && credential.nickname.length > 0
@@ -1470,10 +1517,11 @@ if (provider === LOBSTERAI.id) {
               refreshable: credential !== undefined && isClineRefreshable(credential),
             })
           }).catch((error: unknown) => {
+            if (pendingOtherLogins.get(id) !== started) return
             ctx.logger.warn(`[channel-pack] background ${CLINE.id} login failed for ${id}: ${String(error)}`)
             // 登录失败：移除占位条目，避免留下无凭据的幽灵账号
             void pool.removeAccount(id).catch(() => {})
-          })
+          }).finally(() => { if (pendingOtherLogins.get(id) === started) pendingOtherLogins.delete(id) })
           return { ok: true, value: { accountId: id, loginUrl: started.loginUrl } }
         } else if (provider === LOOMY.id) {
           // Loomy 走**微信扫码**登录（与其余 provider 同为「两步式」）：
@@ -1508,8 +1556,11 @@ if (provider === LOBSTERAI.id) {
             throw new Error(`无法启动 Loomy 微信登录（获取二维码失败）：${reason}`)
           }
 
+          pendingOtherLogins.set(id, started)
           started.result.then(async (login) => {
-            const result = await loomy.persistWechatLogin(login, { refName })
+            if (pendingOtherLogins.get(id) !== started) return
+            const result = await trackOtherWrite(id, loomy.persistWechatLogin(login, { refName }))
+            if (pendingOtherLogins.get(id) !== started) return
             const credential = JSON.parse(result.access) as LoomyCredential
             await pool.updateAccount(id, {
               // 用手机号尾号让多账号可区分（Loomy 无独立昵称接口；
@@ -1524,10 +1575,11 @@ if (provider === LOBSTERAI.id) {
               refreshable: false,
             })
           }).catch((error: unknown) => {
+            if (pendingOtherLogins.get(id) !== started) return
             ctx.logger.warn(`[channel-pack] background ${LOOMY.id} wechat login failed for ${id}: ${String(error)}`)
             // 登录失败：移除占位条目，避免留下无凭据的幽灵账号
             void pool.removeAccount(id).catch(() => {})
-          })
+          }).finally(() => { if (pendingOtherLogins.get(id) === started) pendingOtherLogins.delete(id) })
 
           return { ok: true, value: { accountId: id, loginUrl: started.loginUrl } }
         } else if (provider === RACCOON.id) {
@@ -1559,8 +1611,11 @@ if (provider === LOBSTERAI.id) {
             throw new Error(`无法启动 Raccoon 登录（本地登录页启动失败）：${reason}`)
           }
 
+          pendingOtherLogins.set(id, raccoonStarted)
           raccoonStarted.result.then(async (credential) => {
-            const result = await raccoon.persistLogin(credential, { refName })
+            if (pendingOtherLogins.get(id) !== raccoonStarted) return
+            const result = await trackOtherWrite(id, raccoon.persistLogin(credential, { refName }))
+            if (pendingOtherLogins.get(id) !== raccoonStarted) return
             const saved = JSON.parse(result.access) as RaccoonCredential
             await pool.updateAccount(id, {
               // ⚠️ 服务端的 `name` 是**自动生成的默认名**（本机账号是
@@ -1579,10 +1634,11 @@ if (provider === LOBSTERAI.id) {
               refreshable: result.refreshable,
             })
           }).catch((error: unknown) => {
+            if (pendingOtherLogins.get(id) !== raccoonStarted) return
             ctx.logger.warn(`[channel-pack] background ${RACCOON.id} login failed for ${id}: ${String(error)}`)
             // 登录失败：移除占位条目，避免留下无凭据的幽灵账号
             void pool.removeAccount(id).catch(() => {})
-          })
+          }).finally(() => { if (pendingOtherLogins.get(id) === raccoonStarted) pendingOtherLogins.delete(id) })
 
           return { ok: true, value: { accountId: id, loginUrl: raccoonStarted.loginUrl } }
         } else if (isMinimaxFamily(provider)) {
@@ -1623,8 +1679,11 @@ if (provider === LOBSTERAI.id) {
             throw new Error(`无法启动 ${minimaxProduct.displayName} 登录（设备码申请失败）：${reason}`)
           }
 
+          pendingOtherLogins.set(id, minimaxStarted)
           minimaxStarted.result.then(async (credential) => {
-            const result = await minimaxAuth.persistLogin(credential, { refName })
+            if (pendingOtherLogins.get(id) !== minimaxStarted) return
+            const result = await trackOtherWrite(id, minimaxAuth.persistLogin(credential, { refName }))
+            if (pendingOtherLogins.get(id) !== minimaxStarted) return
             await pool.updateAccount(id, {
               // ⚠️ `persistLogin` 的 `accountId` 对真实凭据**恒为 `undefined`** ——
               // MiniMax 的 `access_token` **不是 JWT**（`mmoat_` 前缀、60 字符、
@@ -1642,10 +1701,11 @@ if (provider === LOBSTERAI.id) {
               refreshable: isMinimaxRefreshable(credential),
             })
           }).catch((error: unknown) => {
+            if (pendingOtherLogins.get(id) !== minimaxStarted) return
             ctx.logger.warn(`[channel-pack] background ${minimaxProduct.id} login failed for ${id}: ${String(error)}`)
             // 登录失败：移除占位条目，避免留下无凭据的幽灵账号
             void pool.removeAccount(id).catch(() => {})
-          })
+          }).finally(() => { if (pendingOtherLogins.get(id) === minimaxStarted) pendingOtherLogins.delete(id) })
 
           return { ok: true, value: { accountId: id, loginUrl: minimaxStarted.loginUrl } }
         } else if (provider === ZCODE.id) {
@@ -1683,7 +1743,9 @@ if (provider === LOBSTERAI.id) {
             refreshable: false,
             createdAt: Date.now(),
           })
+          pendingZcodeLogins.set(id, started)
           started.result.then(async (saved) => {
+            if (pendingZcodeLogins.get(id) !== started) return
             /**
              * ★★ **重复账号去重**（真实缺陷，2026-10-02）。
              *
@@ -1729,6 +1791,7 @@ if (provider === LOBSTERAI.id) {
                 'user_id',
                 userId,
               )
+              if (pendingZcodeLogins.get(id) !== started) return
               if (existingId.length > 0 && existingId !== id) {
                 ctx.logger.warn(
                   `[channel-pack] zcode 该账号（user_id=${userId}）已存在于 ${existingId}，`
@@ -1743,9 +1806,12 @@ if (provider === LOBSTERAI.id) {
             }
             await pool.updateAccount(id, { nickname: `ZCode ${label}` })
           }).catch((error: unknown) => {
+            if (pendingZcodeLogins.get(id) !== started) return
             ctx.logger.warn(`[channel-pack] background ${ZCODE.id} login failed for ${id}: ${String(error)}`)
             // 登录失败：移除占位条目，避免留下无凭据的幽灵账号
             void pool.removeAccount(id).catch(() => {})
+          }).finally(() => {
+            if (pendingZcodeLogins.get(id) === started) pendingZcodeLogins.delete(id)
           })
           return { ok: true, value: { accountId: id, loginUrl: started.loginUrl } }
         } else if (provider === GEMINI.id) {
@@ -1780,10 +1846,15 @@ if (provider === LOBSTERAI.id) {
           pendingGeminiLogins.set(id, geminiStarted)
 
           geminiStarted.result.then(async (credential) => {
-            pendingGeminiLogins.delete(id)
+            if (pendingGeminiLogins.get(id) !== geminiStarted) return
             // ⚠️ 不接收 `persistLogin` 的返回值：它给的是 OIDC `sub`，只适合当稳定
             // 标识。展示名一律走 `geminiAccountLabel`（见下）。
-            await gemini.persistLogin(credential, { refName })
+            const write = gemini.persistLogin(credential, { refName })
+            pendingGeminiWrites.set(id, write)
+            try { await write } finally {
+              if (pendingGeminiWrites.get(id) === write) pendingGeminiWrites.delete(id)
+            }
+            if (pendingGeminiLogins.get(id) !== geminiStarted) return
             await pool.updateAccount(id, {
               // ⚠️ 用 `geminiAccountLabel`（邮箱优先）而非 `accountId.slice(0, 8)`：
               // `sub` 是 21 位数字，截前 8 位得到 `Gemini 10500520` 这种**不可辨认**
@@ -1801,12 +1872,14 @@ if (provider === LOBSTERAI.id) {
             })
             pendingLoginFailures.delete(id)
           }).catch((error: unknown) => {
-            pendingGeminiLogins.delete(id)
+            if (pendingGeminiLogins.get(id) !== geminiStarted) return
             const reason = error instanceof Error ? error.message : String(error)
             ctx.logger.warn(`[channel-pack] background ${GEMINI.id} login failed for ${id}: ${reason}`)
             pendingLoginFailures.set(id, reason.slice(0, 500))
             // 登录失败：移除占位条目，避免留下无凭据的幽灵账号
             void pool.removeAccount(id).catch(() => {})
+          }).finally(() => {
+            if (pendingGeminiLogins.get(id) === geminiStarted) pendingGeminiLogins.delete(id)
           })
 
           return { ok: true, value: { accountId: id, loginUrl: geminiStarted.loginUrl } }
@@ -1825,7 +1898,39 @@ if (provider === LOBSTERAI.id) {
         const req = payload as RpcDeleteAccountRequest
         const pending = pendingGeminiLogins.get(req.accountId)
         pendingGeminiLogins.delete(req.accountId)
-        await pending?.close()
+        try { await pending?.close() } catch (error) {
+          if (pending) pendingGeminiLogins.set(req.accountId, pending)
+          throw error
+        }
+        await pendingGeminiWrites.get(req.accountId)?.catch(() => {})
+        const qoderPending = pendingQoderLogins.get(req.accountId)
+        pendingQoderLogins.delete(req.accountId)
+        try { await qoderPending?.close() } catch (error) {
+          if (qoderPending) pendingQoderLogins.set(req.accountId, qoderPending)
+          throw error
+        }
+        await pendingQoderNicknameWrites.get(req.accountId)?.catch(() => {})
+        const lobsterPending = pendingLobsterLogins.get(req.accountId)
+        pendingLobsterLogins.delete(req.accountId)
+        try { await lobsterPending?.close() } catch (error) {
+          if (lobsterPending) pendingLobsterLogins.set(req.accountId, lobsterPending)
+          throw error
+        }
+        const zcodePending = pendingZcodeLogins.get(req.accountId)
+        pendingZcodeLogins.delete(req.accountId)
+        try {
+          await zcodePending?.close()
+        } catch (error) {
+          if (zcodePending) pendingZcodeLogins.set(req.accountId, zcodePending)
+          throw error
+        }
+        const otherPending = pendingOtherLogins.get(req.accountId)
+        pendingOtherLogins.delete(req.accountId)
+        try { await otherPending?.close() } catch (error) {
+          if (otherPending) pendingOtherLogins.set(req.accountId, otherPending)
+          throw error
+        }
+        await pendingOtherWrites.get(req.accountId)?.catch(() => {})
         await pool.removeAccount(req.accountId)
         pendingLoginFailures.delete(req.accountId)
         return { ok: true, value: undefined }
@@ -2460,7 +2565,7 @@ if (provider === LOBSTERAI.id) {
           const value = await collectCreditsStatus<MinimaxCredential, MinimaxProduct>(
             minimaxStatusAccounts, requireMinimaxFamily(req.provider).product, {
               resolve: (ref) => ctx.credentials.resolve(ref),
-              fetchStatus: (credential, product) => fetchMinimaxSigninStatus(credential, undefined, product),
+              fetchStatus: (credential, product) => fetchMinimaxSigninStatus(credential, minimaxSiteFetch(config.fetcher ?? fetch), product),
               warn: (msg) => ctx.logger?.warn?.(msg),
             },
           )
@@ -2610,8 +2715,8 @@ if (provider === LOBSTERAI.id) {
           const value = await collectClaimResults<MinimaxCredential, MinimaxProduct>(
             accounts, requireMinimaxFamily(req.provider).product, {
               resolve: (ref) => ctx.credentials.resolve(ref),
-              fetchStatus: (credential, product) => fetchMinimaxSigninStatus(credential, undefined, product),
-              claim: (credential, product) => claimMinimaxDailyCheckin(credential, undefined, product),
+              fetchStatus: (credential, product) => fetchMinimaxSigninStatus(credential, minimaxSiteFetch(config.fetcher ?? fetch), product),
+              claim: (credential, product) => claimMinimaxDailyCheckin(credential, minimaxSiteFetch(config.fetcher ?? fetch), product),
               warn: (msg) => ctx.logger?.warn?.(msg),
             },
           )
@@ -2839,7 +2944,7 @@ if (provider === LOBSTERAI.id) {
           const values = await collectCreditBalances<MinimaxCredential, MinimaxProduct>(
             accounts, requireMinimaxFamily(req.provider).product, {
               resolve: (ref) => ctx.credentials.resolve(ref),
-              fetchBalance: (credential, product) => fetchMinimaxCreditBalance(credential, undefined, product),
+              fetchBalance: (credential, product) => fetchMinimaxCreditBalance(credential, minimaxSiteFetch(config.fetcher ?? fetch), product),
               warn: (msg) => ctx.logger?.warn?.(msg),
             },
           )

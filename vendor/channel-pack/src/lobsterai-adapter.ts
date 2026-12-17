@@ -262,7 +262,14 @@ export function parseLobsteraiModels(body: unknown): LobsteraiRemoteModel[] {
     const model: LobsteraiRemoteModel = { id, name: name.length > 0 ? name : id }
 
     // 可选字段：只在远端确实给出合法值时才带上（见接口注释的「不编造值」约定）。
+    // The community catalog also accepts the upstream list of context options.
+    // When a direct value is absent, expose the largest valid advertised option.
+    const contextOptions = Array.isArray(record.contextWindowOptions)
+      ? record.contextWindowOptions.filter((value): value is number =>
+          typeof value === 'number' && Number.isFinite(value) && value > 0)
+      : []
     const contextWindow = readNumberField(record, 'contextWindow')
+      ?? (contextOptions.length > 0 ? contextOptions.reduce((largest, value) => Math.max(largest, value), 0) : undefined)
     if (contextWindow !== undefined && contextWindow > 0) model.contextWindow = contextWindow
     const maxTokens = readNumberField(record, 'maxTokens')
     if (maxTokens !== undefined && maxTokens > 0) model.maxTokens = maxTokens
@@ -964,8 +971,13 @@ export class LobsteraiAdapter extends LlmAdapter {
     // 1. 获取凭据（过期则先静默续期）
     let credential = await this.options.resolveCredential(options.model)
     if (credential === undefined || isLobsteraiExpired(credential)) {
-      await this.options.refresh()
-      credential = await this.options.resolveCredential(options.model)
+      const accountId = credential !== undefined && this.options.accountPool !== undefined
+        ? await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token).catch(() => '')
+        : ''
+      await this.options.refresh(accountId || undefined)
+      credential = accountId !== '' && this.options.accountPool !== undefined
+        ? await this.options.accountPool.resolveCredentialForAccount(accountId) as unknown as LobsteraiCredential | undefined
+        : await this.options.resolveCredential(options.model)
     }
     if (credential === undefined || credential.access_token.length === 0) {
       throw new LlmError('lobsterai: no usable credential; log in first', 'MISSING_CREDENTIAL')
@@ -1030,14 +1042,31 @@ export class LobsteraiAdapter extends LlmAdapter {
       bodyObj.reasoning_effort = options.reasoningEffort
     }
 
+    // Kimi K3's community adapter has a distinct request contract; other models
+    // keep the existing behavior. Source and MIT notice: lobsterai-magpie-license.txt.
+    const normalizedModel = options.model.trim().toLowerCase().replace(/[^a-z0-9]/g, '')
+    if (normalizedModel === 'kimik3' || normalizedModel === 'kimik3youdaoinner') {
+      delete bodyObj.temperature
+      bodyObj.reasoning_effort = 'max'
+      for (const message of messages) {
+        if (message.role === 'assistant' && Array.isArray(message.tool_calls)
+          && message.tool_calls.length > 0 && !('reasoning_content' in message)) {
+          message.reasoning_content = ''
+        }
+      }
+    }
+
     const body = JSON.stringify(bodyObj)
 
-    // 4. 发送请求（401/403 时刷新一次凭据后重试）
+    // 4. 401 may indicate an expired token. 403 can be a restriction or
+    // permission failure, so leave it to the normal error classifier.
     let response = await this.send(credential, body, options)
-    if (!response.ok && (response.status === 401 || response.status === 403)) {
+    if (!response.ok && response.status === 401) {
       discardResponseBody(response)
-      await this.options.refresh(undefined, 'auth')
-      const refreshed = await this.options.resolveCredential(options.model)
+      await this.options.refresh(currentAccountId || undefined, 'auth')
+      const refreshed = currentAccountId !== '' && this.options.accountPool !== undefined
+        ? await this.options.accountPool.resolveCredentialForAccount(currentAccountId) as unknown as LobsteraiCredential | undefined
+        : await this.options.resolveCredential(options.model)
       if (refreshed === undefined || refreshed.access_token.length === 0) {
         throw new LlmError('lobsterai: credential expired and refresh failed', 'AUTH', { status: response.status })
       }

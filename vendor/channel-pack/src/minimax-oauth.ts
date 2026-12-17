@@ -45,6 +45,8 @@ export class MinimaxLoginExpiredError extends Error {
 /** 设备码授权会话。 */
 export interface MinimaxDeviceAuthorization {
   deviceCode: string
+  /** MiniMax also issues an authorization that polls with user_code. */
+  pollByUserCode?: boolean
   codeVerifier: string
   userCode: string
   verificationUri: string
@@ -86,7 +88,7 @@ export function buildMinimaxPollBody(
 ): URLSearchParams {
   return new URLSearchParams({
     grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-    device_code: auth.deviceCode,
+    ...(auth.pollByUserCode ? { user_code: auth.userCode } : { device_code: auth.deviceCode }),
     client_id: product.clientId,
     code_verifier: auth.codeVerifier,
   })
@@ -116,15 +118,21 @@ export function parseMinimaxDeviceAuthorization(
   const userCode = nonEmptyString(record.user_code)
   const verificationUri = nonEmptyString(record.verification_uri)
     ?? nonEmptyString(record.verification_url)
-  const expiresInSec = positiveNumber(record.expires_in)
-  if (deviceCode === undefined || userCode === undefined
+  const expiredIn = positiveNumber(record.expired_in)
+  const byUserCode = deviceCode === undefined && userCode !== undefined && expiredIn !== undefined
+  const alternativeExpiry = expiredIn === undefined ? undefined
+    : expiredIn < 1e12 ? expiredIn : Math.ceil((expiredIn - Date.now()) / 1000)
+  const expiresInSec = positiveNumber(record.expires_in) ?? (alternativeExpiry !== undefined && alternativeExpiry > 0 ? alternativeExpiry : undefined)
+  if ((!deviceCode && !byUserCode) || userCode === undefined
     || verificationUri === undefined || expiresInSec === undefined) {
     return undefined
   }
   // ⚠️ interval 单位是**秒**；缺省 5 秒（照 asar 的默认值）
-  const intervalSec = positiveNumber(record.interval) ?? 5
+  const interval = positiveNumber(record.interval)
+  const intervalSec = byUserCode && interval !== undefined ? interval / 1000 : interval ?? 5
   return {
-    deviceCode,
+    deviceCode: deviceCode ?? userCode,
+    ...(byUserCode ? { pollByUserCode: true } : {}),
     codeVerifier: '',
     userCode,
     verificationUri,
@@ -137,12 +145,9 @@ export function parseMinimaxDeviceAuthorization(
 /**
  * 解析令牌响应（轮询与续期共用）。
  *
- * 硬校验（照 asar `parseTokenGrant`，不满足即抛）：
- * - `access_token` 非空
- * - `refresh_token` 非空（缺失时回退上一个）
- * - `token_type.toLowerCase() === 'bearer'`
- * - `expires_in` 是正数
- * - **`scope` 必须含产品声明的 scope**（默认 `agent.default`）
+ * 要求 access_token 与正数 expires_in。refresh_token、token_type 与
+ * scope 缺失时沿用 Magpie 的兼容方式，已提供的 token_type 和 scope
+ * 仍检查；续期响应未返回 refresh_token 时保留上一个值。
  */
 export function parseMinimaxTokenGrant(
   payload: unknown,
@@ -158,16 +163,15 @@ export function parseMinimaxTokenGrant(
   const tokenType = nonEmptyString(record.token_type)
   const expiresInSec = positiveNumber(record.expires_in)
   if (accessToken === undefined) throw new Error('MiniMax 令牌响应缺少 access_token')
-  if (refreshToken === undefined) throw new Error('MiniMax 令牌响应缺少 refresh_token')
-  if (tokenType === undefined || tokenType.toLowerCase() !== 'bearer') {
+  if (tokenType !== undefined && tokenType.toLowerCase() !== 'bearer') {
     throw new Error('MiniMax 令牌响应的 token_type 不是 Bearer')
   }
   if (expiresInSec === undefined) throw new Error('MiniMax 令牌响应缺少 expires_in')
 
   const rawScope = record.scope
   const scope = typeof rawScope === 'string' ? rawScope : ''
-  // ⚠️ 客户端权威实现要求 scope 含 agent.default；不含即视为无效凭据
-  if (!scope.split(/\s+/u).filter(Boolean).includes(product.scope)) {
+  // 显式返回 scope 时核对授权范围；部分上游成功响应省略该字段。
+  if (scope !== '' && !scope.split(/\s+/u).filter(Boolean).includes(product.scope)) {
     throw new Error(`MiniMax 令牌响应的 scope 不含 ${product.scope}`)
   }
 
@@ -182,9 +186,10 @@ export function parseMinimaxTokenGrant(
 
   return {
     access_token: accessToken,
-    refresh_token: refreshToken,
+    ...(refreshToken === undefined ? {} : { refresh_token: refreshToken }),
     token_type: 'Bearer',
-    expires_at: String(fromJwt ?? expiresAt),
+    // JWT 声称更长时不能覆盖上游 expires_in；较短的 JWT 到期时间仍应尊重。
+    expires_at: String(fromJwt === undefined ? expiresAt : Math.min(fromJwt, expiresAt)),
     scope,
     ...accountId === undefined ? {} : { account_id: accountId },
   }
@@ -247,33 +252,85 @@ export async function pollMinimaxDeviceToken(
   const product = options.product ?? MINIMAX
   const deadline = now() + auth.expiresInSec * 1000
   let intervalMs = auth.intervalSec * 1000
+  let failures = 0
+  // 轮询允许有限次重试；刷新令牌接口不重试，避免重复消费一次性令牌。
+  const pause = async (delay: number): Promise<void> => {
+    const ms = Math.max(0, Math.min(delay, deadline - now()))
+    const signal = options.signal
+    signal?.throwIfAborted()
+    if (options.sleep === undefined) {
+      await new Promise<void>((resolve, reject) => {
+        const finish = (): void => { signal?.removeEventListener('abort', abort); resolve() }
+        const abort = (): void => { clearTimeout(timer); signal?.removeEventListener('abort', abort); reject(signal?.reason) }
+        const timer = setTimeout(finish, ms)
+        if (signal?.aborted) abort()
+        else signal?.addEventListener('abort', abort, { once: true })
+      })
+      return
+    }
+    const sleeping = sleep(ms)
+    if (!signal) { await sleeping; return }
+    await new Promise<void>((resolve, reject) => {
+      const abort = (): void => { signal.removeEventListener('abort', abort); reject(signal.reason) }
+      signal.addEventListener('abort', abort, { once: true })
+      sleeping.then(() => { signal.removeEventListener('abort', abort); resolve() }, error => { signal.removeEventListener('abort', abort); reject(error) })
+      if (signal.aborted) abort()
+    })
+  }
+  const retryPause = async (): Promise<void> => {
+    await pause(Math.max(intervalMs, Math.min(30_000, Math.max(intervalMs, 1_000) * 2 ** failures)))
+  }
 
   while (now() < deadline) {
     options.signal?.throwIfAborted()
-    const response = await fetcher(`${product.accountHost}${MINIMAX_TOKEN_PATH}`, {
+    const timeout = AbortSignal.timeout(Math.max(1, Math.min(MINIMAX_OAUTH_TIMEOUT_MS, deadline - now())))
+    let response: Response
+    try {
+      response = await fetcher(`${product.accountHost}${MINIMAX_TOKEN_PATH}`, {
       method: 'POST',
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/x-www-form-urlencoded',
       },
       body: buildMinimaxPollBody(auth, product),
-      signal: options.signal ?? AbortSignal.timeout(MINIMAX_OAUTH_TIMEOUT_MS),
-    })
+      signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
+      })
+    } catch (error) {
+      options.signal?.throwIfAborted()
+      const candidate = error as { name?: unknown; code?: unknown; cause?: { code?: unknown } }
+      const code = candidate?.code ?? candidate?.cause?.code
+      const transient = error instanceof TypeError || candidate?.name === 'TimeoutError'
+        || ['ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ECONNREFUSED', 'EAI_AGAIN'].includes(String(code))
+      if (!transient || ++failures > 3) throw error
+      await retryPause()
+      continue
+    }
+    options.signal?.throwIfAborted()
     const body: unknown = await response.json().catch(() => undefined)
+    options.signal?.throwIfAborted()
     const record = typeof body === 'object' && body !== null && !Array.isArray(body)
       ? body as Record<string, unknown>
       : {}
     const status = nonEmptyString(record.status)
     const error = nonEmptyString(record.error)
 
+    if (!response.ok && (response.status === 408 || response.status === 429 || response.status >= 500)
+      && error !== 'authorization_pending' && error !== 'slow_down'
+      && !['invalid_grant', 'access_denied', 'expired_token', 'invalid_client', 'unauthorized_client'].includes(error ?? '')) {
+      if (++failures > 3) throw new Error(`MiniMax 授权服务暂时不可用（HTTP ${response.status}）`)
+      await retryPause()
+      continue
+    }
+    failures = 0
+
     // ⚠️ 形态一：HTTP 200 + status
     if (response.ok && status === 'pending') {
-      await sleep(intervalMs)
+      await pause(intervalMs)
       continue
     }
     if (response.ok && status === 'slow_down') {
       intervalMs += 5000
-      await sleep(intervalMs)
+      await pause(intervalMs)
       continue
     }
     if (response.ok && (status === 'denied' || status === 'access_denied')) {
@@ -284,12 +341,12 @@ export async function pollMinimaxDeviceToken(
     }
     // ⚠️ 形态二：非 200 + error（OAuth 标准形态）
     if (error === 'authorization_pending') {
-      await sleep(intervalMs)
+      await pause(intervalMs)
       continue
     }
     if (error === 'slow_down') {
       intervalMs += 5000
-      await sleep(intervalMs)
+      await pause(intervalMs)
       continue
     }
     if (response.ok) return parseMinimaxTokenGrant(body, undefined, product)

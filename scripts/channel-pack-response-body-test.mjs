@@ -185,7 +185,8 @@ await check('cline: recommended/remote models and models.dev cancel non-2xx bodi
   })
   const loadDev = clineModelsDev.makeClineModelsDevLoader({ fetcher })
   await assert.rejects(() => loadDev(), /models\.dev HTTP 502/)
-  assert.equal(tracker.records.length, 3)
+  // Recommended, authenticated models, supplemental cloud catalog and models.dev.
+  assert.equal(tracker.records.length, 4)
   tracker.assertAllClosed('cline-models')
 })
 
