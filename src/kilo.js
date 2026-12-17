@@ -19,6 +19,7 @@
  * @module src/kilo.js
  */
 
+import { discardResponseBody } from './response-body.js'
 import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, sniffBody, transportCause } from './http.js'
 import { egressFetch } from './egress.js'
 
@@ -75,7 +76,10 @@ export async function fetchKiloListing({ signal, timeoutMs = LISTING_TIMEOUT_MS 
       redirect: 'error',
       signal: controller.signal,
     })
-    if (response.status === 304 && listingCache !== null) return listingCache
+    if (response.status === 304 && listingCache !== null) {
+      discardResponseBody(response)
+      return listingCache
+    }
     const text = await response.text()
     let payload
     try { payload = JSON.parse(text) } catch { payload = { error: { message: text.slice(0, 300) || `HTTP ${response.status}` } } }
@@ -135,7 +139,10 @@ export async function postKiloStreamed({ body, signal, onData, timeoutMs = TURN_
 
   const head = await readHead(response.body, 4096, { signal, timeoutMs })
   const shape = sniffBody(head.text)
-  if (shape === 'empty') throw new UpstreamError('model stream returned no body', CODE.empty)
+  if (shape === 'empty') {
+    if (!head.done) await head.reader.cancel().catch(() => {})
+    throw new UpstreamError('model stream returned no body', CODE.empty)
+  }
   if (shape === 'sse') {
     await readSse(replayStream(head), onData, signal, timeoutMs)
     return { status: response.status }

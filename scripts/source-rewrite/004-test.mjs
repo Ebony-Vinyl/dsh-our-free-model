@@ -159,6 +159,21 @@ await check('only 1005, 4008 and 4011 are rotatable in-band', () => {
   assert.equal(classifyInBandFrame({ code: 4001, message: 'x' })?.rotatable, false)
 })
 
+await check('embedded body-size failures are client errors without account rotation (#1055)', async () => {
+  for (const message of ['Error code: 413', 'EntryTooBig', 'Request Entity Too Large', 'Error code: 422 invalid body']) {
+    const verdict = classifyInBandFrame({ code: 3003, message })
+    assert.equal(verdict.rotatable, false)
+    assert.equal(mapErrorCode(200, message, verdict.kind), ACCOUNT_ERROR_CODES.INVALID_REQUEST)
+    const { adapter, requests } = harness({ responses: [() => eventResponse([{ event: 'error', data: { error: { code: 3003, message } } }])] })
+    await assert.rejects(collect(adapter.stream({ model: 'glm-5', messages: [{ role: 'user', content: 'hi' }] })), error => error.code === ACCOUNT_ERROR_CODES.INVALID_REQUEST && error.message.includes(message))
+    assert.equal(requests.length, 1)
+  }
+  assert.equal(classifyHttp(413, 'EntryTooBig'), 'body-too-large')
+  assert.equal(shouldRotate('body-too-large'), false)
+  assert.equal(classifyHttp(503, 'EntryTooBig'), 'server')
+  assert.equal(classifyInBandFrame({ code: 3003, message: 'Error code: 503 unavailable' }).kind, 'server')
+})
+
 // ── 3. the SOLO transform ──────────────────────────────────────────────────
 await check('the transform forces streaming and adds the routing function', () => {
   const out = toSoloBody({ model: 'glm-5', messages: [] }, { functionName: 'solo_agent' })
@@ -289,6 +304,8 @@ await check('the output cap is clamped', async () => {
     maxTokens: MAX_COMPLETION_TOKENS * 2,
   }))
   assert.equal(JSON.parse(requests[0].init.body).max_tokens, MAX_COMPLETION_TOKENS)
+  assert.equal(JSON.parse(requests[0].init.body).context_window_size, 200000)
+  assert.equal(JSON.parse(requests[0].init.body).prompt_max_tokens, 168000)
 })
 
 await check('the done event terminates the stream', async () => {

@@ -1,0 +1,3442 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-12T00:00:00.000Z",
+  "models": [
+    {
+      "id": "qwen35-08-q8",
+      "kind": "model",
+      "displayName": "Qwen3.5-0.8B-Q8_0",
+      "family": "qwen3.5",
+      "params": 752393024,
+      "files": [
+        {
+          "name": "Qwen3.5-0.8B-Q8_0.gguf",
+          "size": 811843840,
+          "sha256": "0ad885ffd4bb022fc4f0d33a3308fa108ef8613159d3b3a67e23abca056b7a6c",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q8_0.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q8_0.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        }
+      ],
+      "quant": "Q8_0",
+      "minVramGB": 0,
+      "minRamGB": 4,
+      "ctxMax": 262144,
+      "license": {
+        "code": "MIT",
+        "weights": "Apache-2.0",
+        "commercialOk": true,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen3.5-0.8B/raw/2fc06364715b967f1860aea9cf38778875588b17/LICENSE",
+        "weightsLicenseUrl": "https://hf-mirror.com/Qwen/Qwen3.5-0.8B/raw/2fc06364715b967f1860aea9cf38778875588b17/LICENSE",
+        "weightsLicenseSha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
+      },
+      "capabilities": [
+        "chat"
+      ],
+      "tiers": [
+        "tier0"
+      ],
+      "source": {
+        "repo": "unsloth/Qwen3.5-0.8B-GGUF",
+        "revision": "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/tree/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0"
+      },
+      "version": "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-0.8B-Q8_0.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen35-08-q4",
+      "kind": "model",
+      "displayName": "Qwen3.5-0.8B-Q4_K_M",
+      "family": "qwen3.5",
+      "params": 752393024,
+      "files": [
+        {
+          "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+          "size": 532517120,
+          "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        }
+      ],
+      "quant": "Q4_K_M",
+      "minVramGB": 0,
+      "minRamGB": 4,
+      "ctxMax": 262144,
+      "license": {
+        "code": "MIT",
+        "weights": "Apache-2.0",
+        "commercialOk": true,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen3.5-0.8B/raw/2fc06364715b967f1860aea9cf38778875588b17/LICENSE",
+        "weightsLicenseUrl": "https://hf-mirror.com/Qwen/Qwen3.5-0.8B/raw/2fc06364715b967f1860aea9cf38778875588b17/LICENSE",
+        "weightsLicenseSha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
+      },
+      "capabilities": [
+        "chat"
+      ],
+      "tiers": [
+        "tier0"
+      ],
+      "source": {
+        "repo": "unsloth/Qwen3.5-0.8B-GGUF",
+        "revision": "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/tree/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0"
+      },
+      "version": "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-0.8B-Q4_K_M.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen35-08-q4-vlm",
+      "kind": "model",
+      "displayName": "Qwen3.5-0.8B-Q4_K_M + vision",
+      "family": "qwen3.5",
+      "params": 752393024,
+      "files": [
+        {
+          "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+          "size": 532517120,
+          "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        },
+        {
+          "name": "mmproj-F16.gguf",
+          "size": 204987232,
+          "sha256": "56e4c6cfe73b0c82e3e82bc518d7591997e61d81f723fc41a586f4fa69ea2453",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/mmproj-F16.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/mmproj-F16.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "projector"
+        }
+      ],
+      "quant": "Q4_K_M",
+      "minVramGB": 0,
+      "minRamGB": 4,
+      "ctxMax": 262144,
+      "license": {
+        "code": "MIT",
+        "weights": "Apache-2.0",
+        "commercialOk": true,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen3.5-0.8B/raw/2fc06364715b967f1860aea9cf38778875588b17/LICENSE",
+        "weightsLicenseUrl": "https://hf-mirror.com/Qwen/Qwen3.5-0.8B/raw/2fc06364715b967f1860aea9cf38778875588b17/LICENSE",
+        "weightsLicenseSha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
+      },
+      "capabilities": [
+        "chat",
+        "vision"
+      ],
+      "tiers": [
+        "vlm",
+        "tier0"
+      ],
+      "source": {
+        "repo": "unsloth/Qwen3.5-0.8B-GGUF",
+        "revision": "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/tree/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0"
+      },
+      "version": "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "mmproj": "mmproj-F16.gguf",
+      "modelKind": "vlm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "multimodal",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-0.8B-Q4_K_M.gguf",
+            "projector": "mmproj-F16.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen35-2-q4",
+      "kind": "model",
+      "displayName": "Qwen3.5-2B-Q4_K_M",
+      "family": "qwen3.5",
+      "params": 1881825088,
+      "files": [
+        {
+          "name": "Qwen3.5-2B-Q4_K_M.gguf",
+          "size": 1280835840,
+          "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        }
+      ],
+      "quant": "Q4_K_M",
+      "minVramGB": 0,
+      "minRamGB": 8,
+      "ctxMax": 262144,
+      "license": {
+        "code": "MIT",
+        "weights": "Apache-2.0",
+        "commercialOk": true,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen3.5-2B/raw/15852e8c16360a2fea060d615a32b45270f8a8fc/LICENSE",
+        "weightsLicenseUrl": "https://hf-mirror.com/Qwen/Qwen3.5-2B/raw/15852e8c16360a2fea060d615a32b45270f8a8fc/LICENSE",
+        "weightsLicenseSha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
+      },
+      "capabilities": [
+        "chat"
+      ],
+      "tiers": [
+        "tier0"
+      ],
+      "source": {
+        "repo": "unsloth/Qwen3.5-2B-GGUF",
+        "revision": "f6d5376be1edb4d416d56da11e5397a961aca8ae",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/tree/f6d5376be1edb4d416d56da11e5397a961aca8ae"
+      },
+      "version": "f6d5376be1edb4d416d56da11e5397a961aca8ae",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-2B-Q4_K_M.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen35-2-q4-vlm",
+      "kind": "model",
+      "displayName": "Qwen3.5-2B-Q4_K_M + vision",
+      "family": "qwen3.5",
+      "params": 1881825088,
+      "files": [
+        {
+          "name": "Qwen3.5-2B-Q4_K_M.gguf",
+          "size": 1280835840,
+          "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        },
+        {
+          "name": "mmproj-F16.gguf",
+          "size": 668227264,
+          "sha256": "7035e9cb8d7c6a9681d07eef9a364783e86ea4cd73faab2eabb4f43a101830c7",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/mmproj-F16.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/mmproj-F16.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "projector"
+        }
+      ],
+      "quant": "Q4_K_M",
+      "minVramGB": 0,
+      "minRamGB": 8,
+      "ctxMax": 262144,
+      "license": {
+        "code": "MIT",
+        "weights": "Apache-2.0",
+        "commercialOk": true,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen3.5-2B/raw/15852e8c16360a2fea060d615a32b45270f8a8fc/LICENSE",
+        "weightsLicenseUrl": "https://hf-mirror.com/Qwen/Qwen3.5-2B/raw/15852e8c16360a2fea060d615a32b45270f8a8fc/LICENSE",
+        "weightsLicenseSha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
+      },
+      "capabilities": [
+        "chat",
+        "vision"
+      ],
+      "tiers": [
+        "vlm",
+        "tier0"
+      ],
+      "source": {
+        "repo": "unsloth/Qwen3.5-2B-GGUF",
+        "revision": "f6d5376be1edb4d416d56da11e5397a961aca8ae",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/tree/f6d5376be1edb4d416d56da11e5397a961aca8ae"
+      },
+      "version": "f6d5376be1edb4d416d56da11e5397a961aca8ae",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "mmproj": "mmproj-F16.gguf",
+      "modelKind": "vlm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "multimodal",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-2B-Q4_K_M.gguf",
+            "projector": "mmproj-F16.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen35-4-q4",
+      "kind": "model",
+      "displayName": "Qwen3.5-4B-Q4_K_M",
+      "family": "qwen3.5",
+      "params": 4205751296,
+      "files": [
+        {
+          "name": "Qwen3.5-4B-Q4_K_M.gguf",
+          "size": 2740937888,
+          "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        }
+      ],
+      "quant": "Q4_K_M",
+      "minVramGB": 0,
+      "minRamGB": 16,
+      "ctxMax": 262144,
+      "license": {
+        "code": "MIT",
+        "weights": "Apache-2.0",
+        "commercialOk": true,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen3.5-4B/raw/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/LICENSE",
+        "weightsLicenseUrl": "https://hf-mirror.com/Qwen/Qwen3.5-4B/raw/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/LICENSE",
+        "weightsLicenseSha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
+      },
+      "capabilities": [
+        "chat"
+      ],
+      "tiers": [
+        "tier0"
+      ],
+      "source": {
+        "repo": "unsloth/Qwen3.5-4B-GGUF",
+        "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/tree/e87f176479d0855a907a41277aca2f8ee7a09523"
+      },
+      "version": "e87f176479d0855a907a41277aca2f8ee7a09523",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-4B-Q4_K_M.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen35-4-q4-vlm",
+      "kind": "model",
+      "displayName": "Qwen3.5-4B-Q4_K_M + vision",
+      "family": "qwen3.5",
+      "params": 4205751296,
+      "files": [
+        {
+          "name": "Qwen3.5-4B-Q4_K_M.gguf",
+          "size": 2740937888,
+          "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        },
+        {
+          "name": "mmproj-F16.gguf",
+          "size": 672423616,
+          "sha256": "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/mmproj-F16.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/mmproj-F16.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "projector"
+        }
+      ],
+      "quant": "Q4_K_M",
+      "minVramGB": 0,
+      "minRamGB": 16,
+      "ctxMax": 262144,
+      "license": {
+        "code": "MIT",
+        "weights": "Apache-2.0",
+        "commercialOk": true,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen3.5-4B/raw/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/LICENSE",
+        "weightsLicenseUrl": "https://hf-mirror.com/Qwen/Qwen3.5-4B/raw/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/LICENSE",
+        "weightsLicenseSha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
+      },
+      "capabilities": [
+        "chat",
+        "vision"
+      ],
+      "tiers": [
+        "vlm",
+        "tier0"
+      ],
+      "source": {
+        "repo": "unsloth/Qwen3.5-4B-GGUF",
+        "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/tree/e87f176479d0855a907a41277aca2f8ee7a09523"
+      },
+      "version": "e87f176479d0855a907a41277aca2f8ee7a09523",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "mmproj": "mmproj-F16.gguf",
+      "modelKind": "vlm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "multimodal",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-4B-Q4_K_M.gguf",
+            "projector": "mmproj-F16.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen35-9-q4",
+      "kind": "model",
+      "displayName": "Qwen3.5-9B-Q4_K_M",
+      "family": "qwen3.5",
+      "params": 8953803264,
+      "files": [
+        {
+          "name": "Qwen3.5-9B-Q4_K_M.gguf",
+          "size": 5680522464,
+          "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        }
+      ],
+      "quant": "Q4_K_M",
+      "minVramGB": 8,
+      "minRamGB": 16,
+      "ctxMax": 262144,
+      "license": {
+        "code": "MIT",
+        "weights": "Apache-2.0",
+        "commercialOk": true,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen3.5-9B/raw/c202236235762e1c871ad0ccb60c8ee5ba337b9a/LICENSE",
+        "weightsLicenseUrl": "https://hf-mirror.com/Qwen/Qwen3.5-9B/raw/c202236235762e1c871ad0ccb60c8ee5ba337b9a/LICENSE",
+        "weightsLicenseSha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
+      },
+      "capabilities": [
+        "chat"
+      ],
+      "tiers": [
+        "tier1"
+      ],
+      "source": {
+        "repo": "unsloth/Qwen3.5-9B-GGUF",
+        "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/tree/3885219b6810b007914f3a7950a8d1b469d598a5"
+      },
+      "version": "3885219b6810b007914f3a7950a8d1b469d598a5",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-9B-Q4_K_M.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen35-9-q4-vlm",
+      "kind": "model",
+      "displayName": "Qwen3.5-9B-Q4_K_M + vision",
+      "family": "qwen3.5",
+      "params": 8953803264,
+      "files": [
+        {
+          "name": "Qwen3.5-9B-Q4_K_M.gguf",
+          "size": 5680522464,
+          "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        },
+        {
+          "name": "mmproj-F16.gguf",
+          "size": 918166080,
+          "sha256": "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/mmproj-F16.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/mmproj-F16.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "projector"
+        }
+      ],
+      "quant": "Q4_K_M",
+      "minVramGB": 8,
+      "minRamGB": 16,
+      "ctxMax": 262144,
+      "license": {
+        "code": "MIT",
+        "weights": "Apache-2.0",
+        "commercialOk": true,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen3.5-9B/raw/c202236235762e1c871ad0ccb60c8ee5ba337b9a/LICENSE",
+        "weightsLicenseUrl": "https://hf-mirror.com/Qwen/Qwen3.5-9B/raw/c202236235762e1c871ad0ccb60c8ee5ba337b9a/LICENSE",
+        "weightsLicenseSha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
+      },
+      "capabilities": [
+        "chat",
+        "vision"
+      ],
+      "tiers": [
+        "vlm",
+        "tier1"
+      ],
+      "source": {
+        "repo": "unsloth/Qwen3.5-9B-GGUF",
+        "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/tree/3885219b6810b007914f3a7950a8d1b469d598a5"
+      },
+      "version": "3885219b6810b007914f3a7950a8d1b469d598a5",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "mmproj": "mmproj-F16.gguf",
+      "modelKind": "vlm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "multimodal",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-9B-Q4_K_M.gguf",
+            "projector": "mmproj-F16.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen35-27-q4",
+      "kind": "model",
+      "displayName": "Qwen3.5-27B-Q4_K_M",
+      "family": "qwen3.5",
+      "params": 26895998464,
+      "files": [
+        {
+          "name": "Qwen3.5-27B-Q4_K_M.gguf",
+          "size": 16740812704,
+          "sha256": "84b5f7f112156d63836a01a69dc3f11a6ba63b10a23b8ca7a7efaf52d5a2d806",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-27B-GGUF/resolve/3221f178a6b842d04f1fb42f1c413534adcc0a6a/Qwen3.5-27B-Q4_K_M.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-27B-GGUF/resolve/3221f178a6b842d04f1fb42f1c413534adcc0a6a/Qwen3.5-27B-Q4_K_M.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        }
+      ],
+      "quant": "Q4_K_M",
+      "minVramGB": 24,
+      "minRamGB": 32,
+      "ctxMax": 262144,
+      "license": {
+        "code": "MIT",
+        "weights": "Apache-2.0",
+        "commercialOk": true,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen3.5-27B/raw/81a287ca484a5e71148f5beb7f367bb5286d70f9/LICENSE",
+        "weightsLicenseUrl": "https://hf-mirror.com/Qwen/Qwen3.5-27B/raw/81a287ca484a5e71148f5beb7f367bb5286d70f9/LICENSE",
+        "weightsLicenseSha256": "50cbab8a892c5f2993b8c7351a99182507472def3b1374558308605d99b86b32"
+      },
+      "capabilities": [
+        "chat"
+      ],
+      "tiers": [
+        "tier2"
+      ],
+      "source": {
+        "repo": "unsloth/Qwen3.5-27B-GGUF",
+        "revision": "3221f178a6b842d04f1fb42f1c413534adcc0a6a",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-27B-GGUF/tree/3221f178a6b842d04f1fb42f1c413534adcc0a6a"
+      },
+      "version": "3221f178a6b842d04f1fb42f1c413534adcc0a6a",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-27B-Q4_K_M.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen35-27-q4-vlm",
+      "kind": "model",
+      "displayName": "Qwen3.5-27B-Q4_K_M + vision",
+      "family": "qwen3.5",
+      "params": 26895998464,
+      "files": [
+        {
+          "name": "Qwen3.5-27B-Q4_K_M.gguf",
+          "size": 16740812704,
+          "sha256": "84b5f7f112156d63836a01a69dc3f11a6ba63b10a23b8ca7a7efaf52d5a2d806",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-27B-GGUF/resolve/3221f178a6b842d04f1fb42f1c413534adcc0a6a/Qwen3.5-27B-Q4_K_M.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-27B-GGUF/resolve/3221f178a6b842d04f1fb42f1c413534adcc0a6a/Qwen3.5-27B-Q4_K_M.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        },
+        {
+          "name": "mmproj-F16.gguf",
+          "size": 927607040,
+          "sha256": "458bc46d8f275866fde5d88c9c554d9d462a6e8e3a028090d9850e17ab6a1217",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-27B-GGUF/resolve/3221f178a6b842d04f1fb42f1c413534adcc0a6a/mmproj-F16.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-27B-GGUF/resolve/3221f178a6b842d04f1fb42f1c413534adcc0a6a/mmproj-F16.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "projector"
+        }
+      ],
+      "quant": "Q4_K_M",
+      "minVramGB": 24,
+      "minRamGB": 32,
+      "ctxMax": 262144,
+      "license": {
+        "code": "MIT",
+        "weights": "Apache-2.0",
+        "commercialOk": true,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen3.5-27B/raw/81a287ca484a5e71148f5beb7f367bb5286d70f9/LICENSE",
+        "weightsLicenseUrl": "https://hf-mirror.com/Qwen/Qwen3.5-27B/raw/81a287ca484a5e71148f5beb7f367bb5286d70f9/LICENSE",
+        "weightsLicenseSha256": "50cbab8a892c5f2993b8c7351a99182507472def3b1374558308605d99b86b32"
+      },
+      "capabilities": [
+        "chat",
+        "vision"
+      ],
+      "tiers": [
+        "vlm",
+        "tier2"
+      ],
+      "source": {
+        "repo": "unsloth/Qwen3.5-27B-GGUF",
+        "revision": "3221f178a6b842d04f1fb42f1c413534adcc0a6a",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-27B-GGUF/tree/3221f178a6b842d04f1fb42f1c413534adcc0a6a"
+      },
+      "version": "3221f178a6b842d04f1fb42f1c413534adcc0a6a",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "mmproj": "mmproj-F16.gguf",
+      "modelKind": "vlm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "multimodal",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-27B-Q4_K_M.gguf",
+            "projector": "mmproj-F16.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen38-27-q4",
+      "kind": "model",
+      "displayName": "Qwen3.8-27B-UD-Q4_K_M",
+      "family": "qwen3.8",
+      "params": 27320697856,
+      "files": [
+        {
+          "name": "Qwen3.8-27B-UD-Q4_K_M.gguf",
+          "size": 16564259744,
+          "sha256": "1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9/Qwen3.8-27B-UD-Q4_K_M.gguf",
+            "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9/Qwen3.8-27B-UD-Q4_K_M.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        }
+      ],
+      "quant": "UD-Q4_K_M",
+      "minVramGB": 24,
+      "minRamGB": 32,
+      "ctxMax": 262144,
+      "license": {
+        "code": "MIT",
+        "weights": "Apache-2.0",
+        "commercialOk": true,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen3.8-27B/raw/37561816e66b5b9153b1b64c10968c18c1e6f4a0/LICENSE",
+        "weightsLicenseUrl": "https://hf-mirror.com/Qwen/Qwen3.8-27B/raw/37561816e66b5b9153b1b64c10968c18c1e6f4a0/LICENSE",
+        "weightsLicenseSha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
+      },
+      "capabilities": [
+        "chat"
+      ],
+      "tiers": [
+        "tier2"
+      ],
+      "source": {
+        "repo": "unsloth/Qwen3.8-27B-GGUF",
+        "revision": "4af51b3542f775b0a8e4b310bfb3f17e01c306c9",
+        "url": "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/tree/4af51b3542f775b0a8e4b310bfb3f17e01c306c9"
+      },
+      "version": "4af51b3542f775b0a8e4b310bfb3f17e01c306c9",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.8-27B-UD-Q4_K_M.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen35-moe-q4",
+      "kind": "model",
+      "displayName": "Qwen3.5-35B-A3B-Q4_K_M",
+      "family": "qwen3.5",
+      "params": 34660610688,
+      "activeParams": 3000000000,
+      "files": [
+        {
+          "name": "Qwen3.5-35B-A3B-Q4_K_M.gguf",
+          "size": 22016023168,
+          "sha256": "3b46d1066bc91cc2d613e3bc22ce691dd77e6f0d33c9060690d24ce6de494375",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-35B-A3B-GGUF/resolve/bc014a17be43adabd7066b7a86075ff935c6a4e2/Qwen3.5-35B-A3B-Q4_K_M.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-35B-A3B-GGUF/resolve/bc014a17be43adabd7066b7a86075ff935c6a4e2/Qwen3.5-35B-A3B-Q4_K_M.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        }
+      ],
+      "quant": "Q4_K_M",
+      "minVramGB": 24,
+      "minRamGB": 32,
+      "ctxMax": 262144,
+      "license": {
+        "code": "MIT",
+        "weights": "Apache-2.0",
+        "commercialOk": true,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen3.5-35B-A3B/raw/2508b2437e382c605eb0fc52b83f5545960f6b4a/LICENSE",
+        "weightsLicenseUrl": "https://hf-mirror.com/Qwen/Qwen3.5-35B-A3B/raw/2508b2437e382c605eb0fc52b83f5545960f6b4a/LICENSE",
+        "weightsLicenseSha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
+      },
+      "capabilities": [
+        "chat"
+      ],
+      "tiers": [
+        "moe-offload"
+      ],
+      "source": {
+        "repo": "unsloth/Qwen3.5-35B-A3B-GGUF",
+        "revision": "bc014a17be43adabd7066b7a86075ff935c6a4e2",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-35B-A3B-GGUF/tree/bc014a17be43adabd7066b7a86075ff935c6a4e2"
+      },
+      "version": "bc014a17be43adabd7066b7a86075ff935c6a4e2",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-35B-A3B-Q4_K_M.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen35-moe-q4-vlm",
+      "kind": "model",
+      "displayName": "Qwen3.5-35B-A3B-Q4_K_M + vision",
+      "family": "qwen3.5",
+      "params": 34660610688,
+      "activeParams": 3000000000,
+      "files": [
+        {
+          "name": "Qwen3.5-35B-A3B-Q4_K_M.gguf",
+          "size": 22016023168,
+          "sha256": "3b46d1066bc91cc2d613e3bc22ce691dd77e6f0d33c9060690d24ce6de494375",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-35B-A3B-GGUF/resolve/bc014a17be43adabd7066b7a86075ff935c6a4e2/Qwen3.5-35B-A3B-Q4_K_M.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-35B-A3B-GGUF/resolve/bc014a17be43adabd7066b7a86075ff935c6a4e2/Qwen3.5-35B-A3B-Q4_K_M.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        },
+        {
+          "name": "mmproj-F16.gguf",
+          "size": 899283648,
+          "sha256": "a516ab92e8240da4734d68352bdfba84c16e830ee40010b8fac80d69c77272ff",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-35B-A3B-GGUF/resolve/bc014a17be43adabd7066b7a86075ff935c6a4e2/mmproj-F16.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-35B-A3B-GGUF/resolve/bc014a17be43adabd7066b7a86075ff935c6a4e2/mmproj-F16.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "projector"
+        }
+      ],
+      "quant": "Q4_K_M",
+      "minVramGB": 24,
+      "minRamGB": 32,
+      "ctxMax": 262144,
+      "license": {
+        "code": "MIT",
+        "weights": "Apache-2.0",
+        "commercialOk": true,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen3.5-35B-A3B/raw/2508b2437e382c605eb0fc52b83f5545960f6b4a/LICENSE",
+        "weightsLicenseUrl": "https://hf-mirror.com/Qwen/Qwen3.5-35B-A3B/raw/2508b2437e382c605eb0fc52b83f5545960f6b4a/LICENSE",
+        "weightsLicenseSha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
+      },
+      "capabilities": [
+        "chat",
+        "vision"
+      ],
+      "tiers": [
+        "vlm",
+        "moe-offload"
+      ],
+      "source": {
+        "repo": "unsloth/Qwen3.5-35B-A3B-GGUF",
+        "revision": "bc014a17be43adabd7066b7a86075ff935c6a4e2",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-35B-A3B-GGUF/tree/bc014a17be43adabd7066b7a86075ff935c6a4e2"
+      },
+      "version": "bc014a17be43adabd7066b7a86075ff935c6a4e2",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "mmproj": "mmproj-F16.gguf",
+      "modelKind": "vlm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "multimodal",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-35B-A3B-Q4_K_M.gguf",
+            "projector": "mmproj-F16.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen35-moe-iq4",
+      "kind": "model",
+      "displayName": "Qwen3.5-35B-A3B-UD-IQ4_XS",
+      "family": "qwen3.5",
+      "params": 34660610688,
+      "activeParams": 3000000000,
+      "files": [
+        {
+          "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+          "size": 17486174848,
+          "sha256": "745def087c9ec34d12a94eb9b31eb52dba958b36def510b7e8f6f2e6bf1be123",
+          "urls": [
+            "https://hf-mirror.com/unsloth/Qwen3.5-35B-A3B-GGUF/resolve/bc014a17be43adabd7066b7a86075ff935c6a4e2/Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+            "https://huggingface.co/unsloth/Qwen3.5-35B-A3B-GGUF/resolve/bc014a17be43adabd7066b7a86075ff935c6a4e2/Qwen3.5-35B-A3B-UD-IQ4_XS.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        }
+      ],
+      "quant": "UD-IQ4_XS",
+      "minVramGB": 16,
+      "minRamGB": 32,
+      "ctxMax": 262144,
+      "license": {
+        "code": "MIT",
+        "weights": "Apache-2.0",
+        "commercialOk": true,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen3.5-35B-A3B/raw/2508b2437e382c605eb0fc52b83f5545960f6b4a/LICENSE",
+        "weightsLicenseUrl": "https://hf-mirror.com/Qwen/Qwen3.5-35B-A3B/raw/2508b2437e382c605eb0fc52b83f5545960f6b4a/LICENSE",
+        "weightsLicenseSha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
+      },
+      "capabilities": [
+        "chat"
+      ],
+      "tiers": [
+        "multi-gpu"
+      ],
+      "source": {
+        "repo": "unsloth/Qwen3.5-35B-A3B-GGUF",
+        "revision": "bc014a17be43adabd7066b7a86075ff935c6a4e2",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-35B-A3B-GGUF/tree/bc014a17be43adabd7066b7a86075ff935c6a4e2"
+      },
+      "version": "bc014a17be43adabd7066b7a86075ff935c6a4e2",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen4-moe-q4",
+      "kind": "model",
+      "displayName": "Qwen4-35B-A3B-Q4_K_M",
+      "family": "qwen4",
+      "params": 35000000000,
+      "activeParams": 3000000000,
+      "auxiliaryParams": [
+        {
+          "name": "ngram-embedding",
+          "params": 20000000000
+        },
+        {
+          "name": "mtp",
+          "params": 2000000000
+        }
+      ],
+      "files": [
+        {
+          "name": "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf",
+          "size": 10948032,
+          "sha256": "3541f3a49fa532033534566924d059f408365636fb0bb7e43743e3a1868e972c",
+          "urls": [
+            "https://hf-mirror.com/ggml-org/Qwen4-35B-A3B-GGUF/resolve/a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf",
+            "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        },
+        {
+          "name": "Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf",
+          "size": 27989660224,
+          "sha256": "5adee87dac6970b651dae0221d822f8ffbe99f3dbd49b9f654c750ae091a0634",
+          "urls": [
+            "https://hf-mirror.com/ggml-org/Qwen4-35B-A3B-GGUF/resolve/a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11/Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf",
+            "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11/Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        },
+        {
+          "name": "Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf",
+          "size": 4897230240,
+          "sha256": "70d8ede707bb6c36bdd91c3d728b76378e61a991177cdcc7b65bee70dde5f5e7",
+          "urls": [
+            "https://hf-mirror.com/ggml-org/Qwen4-35B-A3B-GGUF/resolve/a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11/Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf",
+            "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11/Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        }
+      ],
+      "quant": "Q4_K_M-00001-of-00003",
+      "minVramGB": 24,
+      "minRamGB": 64,
+      "ctxMax": 1048576,
+      "license": {
+        "code": "MIT",
+        "weights": "Apache-2.0",
+        "commercialOk": true,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen4-35B-A3B/raw/c93e56b88723044caa5fb44d752795e41f7a0cc8/LICENSE",
+        "weightsLicenseUrl": "https://hf-mirror.com/Qwen/Qwen4-35B-A3B/raw/c93e56b88723044caa5fb44d752795e41f7a0cc8/LICENSE",
+        "weightsLicenseSha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
+      },
+      "capabilities": [
+        "chat"
+      ],
+      "tiers": [
+        "moe-offload"
+      ],
+      "source": {
+        "repo": "ggml-org/Qwen4-35B-A3B-GGUF",
+        "revision": "a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11",
+        "url": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/tree/a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11"
+      },
+      "version": "a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf",
+            "shards": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "gemma4-e2b-q4",
+      "kind": "model",
+      "displayName": "gemma-4-E2B-it-Q4_K_M",
+      "family": "gemma4",
+      "params": 4647450147,
+      "files": [
+        {
+          "name": "gemma-4-E2B-it-Q4_K_M.gguf",
+          "size": 3106738272,
+          "sha256": "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8",
+          "urls": [
+            "https://hf-mirror.com/unsloth/gemma-4-E2B-it-GGUF/resolve/0314792d7f1f7e229411f620751375812bb9faf2/gemma-4-E2B-it-Q4_K_M.gguf",
+            "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/0314792d7f1f7e229411f620751375812bb9faf2/gemma-4-E2B-it-Q4_K_M.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        }
+      ],
+      "quant": "Q4_K_M",
+      "minVramGB": 4,
+      "minRamGB": 16,
+      "ctxMax": 131072,
+      "license": {
+        "code": "MIT",
+        "weights": "unknown",
+        "commercialOk": null,
+        "noticesUrl": "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/blob/0314792d7f1f7e229411f620751375812bb9faf2/README.md"
+      },
+      "capabilities": [
+        "chat"
+      ],
+      "tiers": [
+        "tier0"
+      ],
+      "source": {
+        "repo": "unsloth/gemma-4-E2B-it-GGUF",
+        "revision": "0314792d7f1f7e229411f620751375812bb9faf2",
+        "url": "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/tree/0314792d7f1f7e229411f620751375812bb9faf2"
+      },
+      "version": "0314792d7f1f7e229411f620751375812bb9faf2",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "gemma-4-E2B-it-Q4_K_M.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "gemma4-moe-q4",
+      "kind": "model",
+      "displayName": "gemma-4-26B-A4B-it-UD-Q4_K_M",
+      "family": "gemma4",
+      "params": 25233142046,
+      "activeParams": 4000000000,
+      "files": [
+        {
+          "name": "gemma-4-26B-A4B-it-UD-Q4_K_M.gguf",
+          "size": 16947541728,
+          "sha256": "f2c28b3dc4776931ac6f879e11f203dec637ea0f14267a86ec8f6165f63f293f",
+          "urls": [
+            "https://hf-mirror.com/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/c099eb48e663fd284577b04978a94ffccb261841/gemma-4-26B-A4B-it-UD-Q4_K_M.gguf",
+            "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/c099eb48e663fd284577b04978a94ffccb261841/gemma-4-26B-A4B-it-UD-Q4_K_M.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        }
+      ],
+      "quant": "UD-Q4_K_M",
+      "minVramGB": 24,
+      "minRamGB": 32,
+      "ctxMax": 262144,
+      "license": {
+        "code": "MIT",
+        "weights": "unknown",
+        "commercialOk": null,
+        "noticesUrl": "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/blob/c099eb48e663fd284577b04978a94ffccb261841/README.md"
+      },
+      "capabilities": [
+        "chat"
+      ],
+      "tiers": [
+        "tier2"
+      ],
+      "source": {
+        "repo": "unsloth/gemma-4-26B-A4B-it-GGUF",
+        "revision": "c099eb48e663fd284577b04978a94ffccb261841",
+        "url": "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/tree/c099eb48e663fd284577b04978a94ffccb261841"
+      },
+      "version": "c099eb48e663fd284577b04978a94ffccb261841",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "gemma-4-26B-A4B-it-UD-Q4_K_M.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen3-embedding-q8",
+      "kind": "model",
+      "displayName": "Qwen3-Embedding-0.6B-Q8_0",
+      "family": "qwen3",
+      "params": 595776512,
+      "files": [
+        {
+          "name": "Qwen3-Embedding-0.6B-Q8_0.gguf",
+          "size": 639150592,
+          "sha256": "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439",
+          "urls": [
+            "https://hf-mirror.com/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/370f27d7550e0def9b39c1f16d3fbaa13aa67728/Qwen3-Embedding-0.6B-Q8_0.gguf",
+            "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/370f27d7550e0def9b39c1f16d3fbaa13aa67728/Qwen3-Embedding-0.6B-Q8_0.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        }
+      ],
+      "quant": "Q8_0",
+      "minVramGB": 0,
+      "minRamGB": 4,
+      "ctxMax": 32768,
+      "license": {
+        "code": "MIT",
+        "weights": "unknown",
+        "commercialOk": null,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen3-Embedding-0.6B/raw/97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3/LICENSE"
+      },
+      "capabilities": [
+        "embedding"
+      ],
+      "tiers": [
+        "embedding"
+      ],
+      "source": {
+        "repo": "Qwen/Qwen3-Embedding-0.6B-GGUF",
+        "revision": "370f27d7550e0def9b39c1f16d3fbaa13aa67728",
+        "url": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/tree/370f27d7550e0def9b39c1f16d3fbaa13aa67728"
+      },
+      "version": "370f27d7550e0def9b39c1f16d3fbaa13aa67728",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "modelKind": "embedding",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "Qwen3-Embedding-0.6B-Q8_0.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen3-reranker-q8",
+      "kind": "model",
+      "displayName": "qwen3-reranker-0.6b-q8_0",
+      "family": "qwen3",
+      "params": 595778560,
+      "files": [
+        {
+          "name": "qwen3-reranker-0.6b-q8_0.gguf",
+          "size": 639153184,
+          "sha256": "22c9979ce4fbcdc5acdc310c6641c32797eff1aa980b8f7a2db8a8ea23429a48",
+          "urls": [
+            "https://hf-mirror.com/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/resolve/a02f48bb4f057028298c21fa033da2b30d7742d5/qwen3-reranker-0.6b-q8_0.gguf",
+            "https://huggingface.co/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/resolve/a02f48bb4f057028298c21fa033da2b30d7742d5/qwen3-reranker-0.6b-q8_0.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        }
+      ],
+      "quant": "q8_0",
+      "minVramGB": 0,
+      "minRamGB": 4,
+      "ctxMax": 40960,
+      "license": {
+        "code": "MIT",
+        "weights": "unknown",
+        "commercialOk": null,
+        "noticesUrl": "https://hf-mirror.com/Qwen/Qwen3-Reranker-0.6B/raw/e61197ed45024b0ed8a2d74b80b4d909f1255473/LICENSE"
+      },
+      "capabilities": [
+        "rerank"
+      ],
+      "tiers": [
+        "embedding"
+      ],
+      "source": {
+        "repo": "ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF",
+        "revision": "a02f48bb4f057028298c21fa033da2b30d7742d5",
+        "url": "https://huggingface.co/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/tree/a02f48bb4f057028298c21fa033da2b30d7742d5"
+      },
+      "version": "a02f48bb4f057028298c21fa033da2b30d7742d5",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "modelKind": "rerank",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "qwen3-reranker-0.6b-q8_0.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "smolvlm-q8",
+      "kind": "model",
+      "displayName": "SmolVLM-500M-Instruct-Q8_0",
+      "family": "smolvlm",
+      "params": 409252800,
+      "files": [
+        {
+          "name": "SmolVLM-500M-Instruct-Q8_0.gguf",
+          "size": 436806912,
+          "sha256": "9d4612de6a42214499e301494a3ecc2be0abdd9de44e663bda63f1152fad1bf4",
+          "urls": [
+            "https://hf-mirror.com/ggml-org/SmolVLM-500M-Instruct-GGUF/resolve/72e986006ef53e37cdd3f6d4241c90b0f01df376/SmolVLM-500M-Instruct-Q8_0.gguf",
+            "https://huggingface.co/ggml-org/SmolVLM-500M-Instruct-GGUF/resolve/72e986006ef53e37cdd3f6d4241c90b0f01df376/SmolVLM-500M-Instruct-Q8_0.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        },
+        {
+          "name": "mmproj-SmolVLM-500M-Instruct-Q8_0.gguf",
+          "size": 108783360,
+          "sha256": "d1eb8b6b23979205fdf63703ed10f788131a3f812c7b1f72e0119d5d81295150",
+          "urls": [
+            "https://hf-mirror.com/ggml-org/SmolVLM-500M-Instruct-GGUF/resolve/72e986006ef53e37cdd3f6d4241c90b0f01df376/mmproj-SmolVLM-500M-Instruct-Q8_0.gguf",
+            "https://huggingface.co/ggml-org/SmolVLM-500M-Instruct-GGUF/resolve/72e986006ef53e37cdd3f6d4241c90b0f01df376/mmproj-SmolVLM-500M-Instruct-Q8_0.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "projector"
+        }
+      ],
+      "quant": "Q8_0",
+      "minVramGB": 0,
+      "minRamGB": 4,
+      "ctxMax": 8192,
+      "mmproj": "mmproj-SmolVLM-500M-Instruct-Q8_0.gguf",
+      "license": {
+        "code": "MIT",
+        "weights": "unknown",
+        "commercialOk": null,
+        "noticesUrl": "https://hf-mirror.com/HuggingFaceTB/SmolVLM-500M-Instruct/raw/753c1752602b5e739af7a7fa6947a635051897a3/LICENSE"
+      },
+      "capabilities": [
+        "vision"
+      ],
+      "tiers": [
+        "vlm"
+      ],
+      "source": {
+        "repo": "ggml-org/SmolVLM-500M-Instruct-GGUF",
+        "revision": "72e986006ef53e37cdd3f6d4241c90b0f01df376",
+        "url": "https://huggingface.co/ggml-org/SmolVLM-500M-Instruct-GGUF/tree/72e986006ef53e37cdd3f6d4241c90b0f01df376"
+      },
+      "version": "72e986006ef53e37cdd3f6d4241c90b0f01df376",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "modelKind": "vlm",
+      "bindings": [
+        {
+          "engineId": "llama.cpp",
+          "component": "multimodal",
+          "params": {
+            "format": "gguf",
+            "weights": "SmolVLM-500M-Instruct-Q8_0.gguf",
+            "projector": "mmproj-SmolVLM-500M-Instruct-Q8_0.gguf"
+          }
+        }
+      ]
+    },
+    {
+      "id": "smollm2-135m-instruct-q4-k-m",
+      "kind": "model",
+      "displayName": "SmolLM2-135M-Instruct Q4_K_M",
+      "family": "smollm2",
+      "params": 134515008,
+      "files": [
+        {
+          "name": "SmolLM2-135M-Instruct-Q4_K_M.gguf",
+          "sha256": "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d",
+          "size": 105454432,
+          "urls": [
+            "https://hf-mirror.com/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/09816acd5d99df7be770d85ea30822623dab342c/SmolLM2-135M-Instruct-Q4_K_M.gguf",
+            "https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/09816acd5d99df7be770d85ea30822623dab342c/SmolLM2-135M-Instruct-Q4_K_M.gguf"
+          ],
+          "redirectHosts": [
+            "cdn-lfs.huggingface.co",
+            "cdn-lfs.hf.co",
+            "cdn-lfs-us-1.hf.co",
+            "cdn-lfs-eu-1.hf.co",
+            "cas-bridge.xethub.hf.co",
+            "us.aws.cdn.hf.co",
+            "cdn-lfs.hf-mirror.com",
+            "cdn-lfs-us-1.hf-mirror.com",
+            "cdn-lfs-eu-1.hf-mirror.com",
+            "cdn-lfs-cn-1.hf-mirror.com",
+            "cdn-lfs-cn-2.hf-mirror.com",
+            "cdn-lfs-cn-3.hf-mirror.com"
+          ],
+          "role": "weights"
+        }
+      ],
+      "quant": "Q4_K_M",
+      "minVramGB": 0,
+      "minRamGB": 1,
+      "ctxMax": 8192,
+      "license": {
+        "code": "MIT",
+        "weights": "unknown",
+        "commercialOk": null,
+        "noticesUrl": "https://hf-mirror.com/bartowski/SmolLM2-135M-Instruct-GGUF/blob/09816acd5d99df7be770d85ea30822623dab342c/README.md"
+      },
+      "capabilities": [
+        "text"
+      ],
+      "tiers": [
+        "tier0"
+      ],
+      "source": {
+        "repo": "bartowski/SmolLM2-135M-Instruct-GGUF",
+        "revision": "09816acd5d99df7be770d85ea30822623dab342c",
+        "url": "https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/tree/09816acd5d99df7be770d85ea30822623dab342c"
+      },
+      "version": "09816acd5d99df7be770d85ea30822623dab342c",
+      "experimental": true,
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "backends": [
+        "cpu",
+        "cuda",
+        "vulkan",
+        "metal"
+      ],
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE",
+        "ref": "evidence/llm/smoke-result.json"
+      },
+      "reviewed": true,
+      "modelKind": "llm",
+      "bindings": [
+        {
+          "engineId": "llamacpp",
+          "component": "model",
+          "params": {
+            "format": "gguf",
+            "weights": "SmolLM2-135M-Instruct-Q4_K_M.gguf"
+          }
+        }
+      ]
+    }
+  ],
+  "engines": [
+    {
+      "id": "llama-cpp-macos-arm64",
+      "kind": "engine",
+      "displayName": "llama.cpp darwin metal arm64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-macos-arm64.tar.gz",
+          "size": 17066377,
+          "sha256": "3eca6041c3a4e1a42c56136c34b88c55f5dc52028b8947f3e688548de1d7b1c9",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-macos-arm64.tar.gz"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        }
+      ],
+      "platforms": [
+        "darwin"
+      ],
+      "arch": "arm64",
+      "backends": [
+        "metal"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": true,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-macos-x64",
+      "kind": "engine",
+      "displayName": "llama.cpp darwin cpu x64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-macos-x64.tar.gz",
+          "size": 12780508,
+          "sha256": "3c8fd1a9910907f13bb47481499222bad2ad47d23772347cb1c16663ace83a0f",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-macos-x64.tar.gz"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        }
+      ],
+      "platforms": [
+        "darwin"
+      ],
+      "arch": "x64",
+      "backends": [
+        "cpu"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": true,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-ubuntu-arm64",
+      "kind": "engine",
+      "displayName": "llama.cpp linux cpu arm64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-ubuntu-arm64.tar.gz",
+          "size": 19314037,
+          "sha256": "529eec8ca95e3efda5bfe0adc5d9b14ea034dfeb43d6916028f75e74aa071b8d",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-arm64.tar.gz"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        }
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "arch": "arm64",
+      "backends": [
+        "cpu"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": true,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-ubuntu-cuda-12.8-x64",
+      "kind": "engine",
+      "displayName": "llama.cpp linux cuda x64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz",
+          "size": 229754183,
+          "sha256": "894a5a682bf6dd95782b2f3225da8eb042ec99dc1d934b0d6d8ac1088a2b9ef9",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        },
+        {
+          "name": "cudart-llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz",
+          "size": 594373580,
+          "sha256": "55bdcd57443b431f9397a7256dc9d292ceb9b001e452405be0d72662bc948964",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/cudart-llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "runtime"
+        }
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "arch": "x64",
+      "backends": [
+        "cuda"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": null,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-ubuntu-cuda-13.5-arm64",
+      "kind": "engine",
+      "displayName": "llama.cpp linux cuda arm64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-ubuntu-cuda-13.5-arm64.tar.gz",
+          "size": 228562021,
+          "sha256": "add44c88a3ba71f6738f7d8532786d1281a93606410e6e1cd53dd219828e0ca1",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-cuda-13.5-arm64.tar.gz"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        },
+        {
+          "name": "cudart-llama-b12977-bin-ubuntu-cuda-13.5-arm64.tar.gz",
+          "size": 559873948,
+          "sha256": "30ce779518936d77631f76c507dfe944074b3b1e3018e900c4252377e1378853",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/cudart-llama-b12977-bin-ubuntu-cuda-13.5-arm64.tar.gz"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "runtime"
+        }
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "arch": "arm64",
+      "backends": [
+        "cuda"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": null,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-ubuntu-cuda-13.5-x64",
+      "kind": "engine",
+      "displayName": "llama.cpp linux cuda x64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz",
+          "size": 233670050,
+          "sha256": "2681e4e0c6ce86cd6ff90130b830a8afbeeb8da66ecb31003c22fd9b3e12b043",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        },
+        {
+          "name": "cudart-llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz",
+          "size": 444080262,
+          "sha256": "3be25df1d65371c4d7bba014ed12b8c4f2fcc557c3df2202b781503b6b876ba2",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/cudart-llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "runtime"
+        }
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "arch": "x64",
+      "backends": [
+        "cuda"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": null,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-ubuntu-openvino-2026.5-x64",
+      "kind": "engine",
+      "displayName": "llama.cpp linux openvino x64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-ubuntu-openvino-2026.5-x64.tar.gz",
+          "size": 124061071,
+          "sha256": "0edee1d1305417614648490fb093edbcb594a36e8323d8debca1d2b65c3b7740",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-openvino-2026.5-x64.tar.gz"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        }
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "arch": "x64",
+      "backends": [
+        "openvino"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": null,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-ubuntu-rocm-10.0-x64",
+      "kind": "engine",
+      "displayName": "llama.cpp linux rocm x64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-ubuntu-rocm-10.0-x64.tar.gz",
+          "size": 305991898,
+          "sha256": "5ceb725790715a57e3dce0f4098bb46e8794fcc7cebb1d8af828d033d6a5f911",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-rocm-10.0-x64.tar.gz"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        }
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "arch": "x64",
+      "backends": [
+        "rocm"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": null,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-ubuntu-sycl-fp16-x64",
+      "kind": "engine",
+      "displayName": "llama.cpp linux sycl x64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-ubuntu-sycl-fp16-x64.tar.gz",
+          "size": 71016986,
+          "sha256": "81de243af7e711ea5f1774f3402939a430745166fee1ca373d58a520b415b16e",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-sycl-fp16-x64.tar.gz"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        }
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "arch": "x64",
+      "backends": [
+        "sycl"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": null,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-ubuntu-sycl-fp32-x64",
+      "kind": "engine",
+      "displayName": "llama.cpp linux sycl x64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-ubuntu-sycl-fp32-x64.tar.gz",
+          "size": 70926615,
+          "sha256": "eacf77e5cf4748f5cbde031759da700d67e016668b16f1394c67b18656bdd0ae",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-sycl-fp32-x64.tar.gz"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        }
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "arch": "x64",
+      "backends": [
+        "sycl"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": null,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-ubuntu-vulkan-arm64",
+      "kind": "engine",
+      "displayName": "llama.cpp linux vulkan arm64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-ubuntu-vulkan-arm64.tar.gz",
+          "size": 29302450,
+          "sha256": "de471cf4f19b56cf41e08ea224ab821977a5d04073e493719e1b37fea0148611",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-vulkan-arm64.tar.gz"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        }
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "arch": "arm64",
+      "backends": [
+        "vulkan"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": null,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-ubuntu-vulkan-x64",
+      "kind": "engine",
+      "displayName": "llama.cpp linux vulkan x64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-ubuntu-vulkan-x64.tar.gz",
+          "size": 36505403,
+          "sha256": "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-vulkan-x64.tar.gz"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        }
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "arch": "x64",
+      "backends": [
+        "vulkan"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": null,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-ubuntu-x64",
+      "kind": "engine",
+      "displayName": "llama.cpp linux cpu x64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-ubuntu-x64.tar.gz",
+          "size": 23770604,
+          "sha256": "59087e9af2e630a53bc41949c297b69a34d8c2b5aa6b60e1aa1fe11804d0a76b",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-x64.tar.gz"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        }
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "arch": "x64",
+      "backends": [
+        "cpu"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": true,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-win-cpu-arm64",
+      "kind": "engine",
+      "displayName": "llama.cpp win32 cpu arm64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-win-cpu-arm64.zip",
+          "size": 13533655,
+          "sha256": "623c2062368a14660c16d837c6b9c71e36981f21ed0bb80e226ac631552f0782",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-cpu-arm64.zip"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        }
+      ],
+      "platforms": [
+        "win32"
+      ],
+      "arch": "arm64",
+      "backends": [
+        "cpu"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": true,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-win-cpu-x64",
+      "kind": "engine",
+      "displayName": "llama.cpp win32 cpu x64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-win-cpu-x64.zip",
+          "size": 25598865,
+          "sha256": "1c61e1b217253870cd32b1f8b066c8d9873776b30a3f26720f33468361dd78f8",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-cpu-x64.zip"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        }
+      ],
+      "platforms": [
+        "win32"
+      ],
+      "arch": "x64",
+      "backends": [
+        "cpu"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": true,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": [
+        {
+          "path": "llama-server.exe",
+          "sha256": "7398415776427543d9c123a8473f20890f310d72cf6cc7500cf54266c6558ff6",
+          "size": 10240,
+          "reviewed": true,
+          "evidence": "evidence/llm/smoke-executable-pin.json"
+        }
+      ],
+      "reviewed": true
+    },
+    {
+      "id": "llama-cpp-win-cuda-12.4-x64",
+      "kind": "engine",
+      "displayName": "llama.cpp win32 cuda x64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-win-cuda-12.4-x64.zip",
+          "size": 375547503,
+          "sha256": "0a95aeee1a1289fb88b982f40885d9a404a5d924d127c8f8b75e6242a24a9591",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-cuda-12.4-x64.zip"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        },
+        {
+          "name": "cudart-llama-bin-win-cuda-12.4-x64.zip",
+          "size": 391443627,
+          "sha256": "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/cudart-llama-bin-win-cuda-12.4-x64.zip"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "runtime"
+        }
+      ],
+      "platforms": [
+        "win32"
+      ],
+      "arch": "x64",
+      "backends": [
+        "cuda"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": null,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-win-cuda-13.5-arm64",
+      "kind": "engine",
+      "displayName": "llama.cpp win32 cuda arm64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-win-cuda-13.5-arm64.zip",
+          "size": 221886813,
+          "sha256": "fa95776ed7ee6ddcec7d795f67a41f6d93e021c6e82b1b3d68dfc81d66429444",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-cuda-13.5-arm64.zip"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        },
+        {
+          "name": "cudart-llama-bin-win-cuda-13.5-arm64.zip",
+          "size": 278821062,
+          "sha256": "f89e7b2457f627d052dd99f42205ddfd01964454809754cdc649cffc74320dca",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/cudart-llama-bin-win-cuda-13.5-arm64.zip"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "runtime"
+        }
+      ],
+      "platforms": [
+        "win32"
+      ],
+      "arch": "arm64",
+      "backends": [
+        "cuda"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": null,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-win-cuda-13.5-x64",
+      "kind": "engine",
+      "displayName": "llama.cpp win32 cuda x64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-win-cuda-13.5-x64.zip",
+          "size": 234761095,
+          "sha256": "9498ee96fc0f1864422d0d9cc82edb0d5e604e3dc1b4dc80560d356a5d623a6e",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-cuda-13.5-x64.zip"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        },
+        {
+          "name": "cudart-llama-bin-win-cuda-13.5-x64.zip",
+          "size": 426314199,
+          "sha256": "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/cudart-llama-bin-win-cuda-13.5-x64.zip"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "runtime"
+        }
+      ],
+      "platforms": [
+        "win32"
+      ],
+      "arch": "x64",
+      "backends": [
+        "cuda"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": null,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-win-openvino-2026.5-x64",
+      "kind": "engine",
+      "displayName": "llama.cpp win32 openvino x64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-win-openvino-2026.5-x64.zip",
+          "size": 107598979,
+          "sha256": "d19d678c9717ef5f4e8039896cd9d3d9d1cd9b95997f1c92ba2a529ce7aaf780",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-openvino-2026.5-x64.zip"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        }
+      ],
+      "platforms": [
+        "win32"
+      ],
+      "arch": "x64",
+      "backends": [
+        "openvino"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": null,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-win-rocm-10.0-x64",
+      "kind": "engine",
+      "displayName": "llama.cpp win32 rocm x64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-win-rocm-10.0-x64.zip",
+          "size": 314779399,
+          "sha256": "b9db5b399f73743623151d88bd246588b733423e8fedc1566228ba08a78d3d9e",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-rocm-10.0-x64.zip"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        }
+      ],
+      "platforms": [
+        "win32"
+      ],
+      "arch": "x64",
+      "backends": [
+        "rocm"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": null,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-win-sycl-x64",
+      "kind": "engine",
+      "displayName": "llama.cpp win32 sycl x64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-win-sycl-x64.zip",
+          "size": 174577407,
+          "sha256": "4719923265119e7cf0ac75db245bcc69878657f5ea33eb0e10d399a3d8a32dd3",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-sycl-x64.zip"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        }
+      ],
+      "platforms": [
+        "win32"
+      ],
+      "arch": "x64",
+      "backends": [
+        "sycl"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": null,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-win-vulkan-arm64",
+      "kind": "engine",
+      "displayName": "llama.cpp win32 vulkan arm64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-win-vulkan-arm64.zip",
+          "size": 26096892,
+          "sha256": "11536dfbebeeecb78a628d7d25cc21cc620f685e90d1493b8cbf334078f79563",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-vulkan-arm64.zip"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        }
+      ],
+      "platforms": [
+        "win32"
+      ],
+      "arch": "arm64",
+      "backends": [
+        "vulkan"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": null,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "llama-cpp-win-vulkan-x64",
+      "kind": "engine",
+      "displayName": "llama.cpp win32 vulkan x64",
+      "family": "llama.cpp",
+      "version": "1.1.1",
+      "release": "b12977",
+      "source": {
+        "repo": "ggml-org/llama.cpp",
+        "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+        "url": "https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0"
+      },
+      "files": [
+        {
+          "name": "llama-b12977-bin-win-vulkan-x64.zip",
+          "size": 38599391,
+          "sha256": "7eb25d19b6279242eadcd6bca45a1ffb2660b7de7fe074014ae6e2dc739c511f",
+          "urls": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-vulkan-x64.zip"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        }
+      ],
+      "platforms": [
+        "win32"
+      ],
+      "arch": "x64",
+      "backends": [
+        "vulkan"
+      ],
+      "license": {
+        "code": "MIT",
+        "weights": "not-applicable",
+        "commercialOk": null,
+        "noticesUrl": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/LICENSE"
+      },
+      "capabilities": [
+        "llm",
+        "vlm",
+        "embedding"
+      ],
+      "tiers": [],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "executables": []
+    },
+    {
+      "id": "voice/sherpa-onnx-1.12.17-win-x64",
+      "kind": "engine",
+      "displayName": "sherpa-onnx Windows x64 CPU (shared)",
+      "family": "sherpa-onnx-cpu",
+      "version": "1.12.17",
+      "release": "1.12.17",
+      "source": {
+        "repo": "k2-fsa/sherpa-onnx",
+        "revision": "fb2b2f0d7b13a1e9d5516016635667c5e254b8ad",
+        "url": "https://github.com/k2-fsa/sherpa-onnx/tree/fb2b2f0d7b13a1e9d5516016635667c5e254b8ad"
+      },
+      "files": [
+        {
+          "name": "sherpa-onnx-v1.12.17-win-x64-shared.tar.bz2",
+          "size": 26288576,
+          "sha256": "d4c82afb56b108b3c9b0c77de60abf33da9e515b91078169467c1d951a171bd4",
+          "urls": [
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.17/sherpa-onnx-v1.12.17-win-x64-shared.tar.bz2"
+          ],
+          "redirectHosts": [
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com"
+          ],
+          "role": "engine"
+        }
+      ],
+      "executables": [
+        {
+          "path": "sherpa-onnx-v1.12.17-win-x64-shared/bin/sherpa-onnx-offline-tts.exe",
+          "sha256": "29e655afcb285d0af8748cbdd645f7301726edc5a63322f3e65887a4df5a8a7e",
+          "size": 2904064,
+          "reviewed": true,
+          "evidence": "evidence/voice/cpu-executable-pin.json"
+        }
+      ],
+      "platforms": [
+        "win32"
+      ],
+      "arch": "x64",
+      "backends": [
+        "cpu"
+      ],
+      "license": {
+        "code": "Apache-2.0; packaged dependency grants pending",
+        "weights": "not-applicable",
+        "commercialOk": null,
+        "noticesUrl": "https://github.com/k2-fsa/sherpa-onnx/blob/fb2b2f0d7b13a1e9d5516016635667c5e254b8ad/LICENSE"
+      },
+      "capabilities": [
+        "tts"
+      ],
+      "tiers": [
+        "tier0"
+      ],
+      "experimental": true,
+      "metadataStatus": "published-hash",
+      "evidence": {
+        "level": "SOURCE"
+      },
+      "reviewed": true
+    }
+  ]
+}

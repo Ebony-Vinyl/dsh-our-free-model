@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDownToLine, Check, CircleAlert, RefreshCw, RotateCw, ShieldCheck } from 'lucide-react'
+import { ArrowDownToLine, Check, CircleAlert, ExternalLink, RefreshCw, RotateCw, ShieldCheck } from 'lucide-react'
 import { Badge, Button, Card } from './components/ui'
 import { management } from './management'
 import { t, numLocale } from './i18n.mjs'
@@ -20,6 +20,31 @@ interface UpdateStatus {
 type NativeWindow = Window & { __TAURI__?: { core?: { invoke<T>(command: string): Promise<T> } } }
 export const hasDesktopBridge = () => typeof window !== 'undefined' && typeof (window as NativeWindow).__TAURI__?.core?.invoke === 'function'
 const bytes = (value: number) => `${(value / 1024 / 1024).toFixed(1)} MB`
+
+function ReleaseNotes({ release }: { release: NonNullable<UpdateStatus['latest']> }) {
+  // Show plain text safely, including older notes without Markdown sections.
+  const lines = release.notes.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+  const intro = lines.find(line => !line.startsWith('#'))?.replace(/^[-*] /, '')
+  return <Card className="settings-card desktop-release">
+    <div className="settings-card-heading"><ArrowDownToLine size={16} /><div>
+      <h2>{t.format('upd.notesTitle', { version: release.version })}</h2>
+      <p>{release.publishedAt ? new Date(release.publishedAt).toLocaleDateString(numLocale()) : t('upd.notesDate')}</p>
+    </div></div>
+    {!lines.length ? <p>{t('upd.notesEmpty')}</p> : <details>
+      <summary>
+        {intro && <span className="desktop-release-intro">{intro}</span>}
+        <span className="desktop-release-more">{t('upd.expand')}</span>
+        <span className="desktop-release-less">{t('upd.less')}</span>
+      </summary>
+      <div className="desktop-update-notes">{lines.map((line, i) =>
+        /^#{1,6} /.test(line) ? <h3 key={i}>{line.replace(/^#+ /, '')}</h3> :
+          <p key={i}>{line.replace(/^[-*] /, '• ')}</p>)}</div>
+    </details>}
+    {release.releaseURL && <a className="desktop-release-link" href={release.releaseURL} target="_blank" rel="noopener noreferrer">
+      {t('upd.releaseLink')} <ExternalLink size={13} aria-hidden="true" />
+    </a>}
+  </Card>
+}
 
 export function DesktopUpdate() {
   const [status, setStatus] = useState<UpdateStatus | null>(null)
@@ -80,7 +105,6 @@ export function DesktopUpdate() {
       {installing && <p className="settings-note" role="status"><RotateCw size={15} />{t('upd.preparing')}</p>}
       {(error || loadError || status?.error) && <p className="settings-save-error" role="alert"><CircleAlert size={15} /><span>{error || loadError || status?.error}</span></p>}
     </Card>
-    {status?.latest && <Card className="settings-card"><div className="settings-card-heading"><ArrowDownToLine size={16} /><div><h2>{t.format('upd.notesTitle', { version: status.latest.version })}</h2><p>{status.latest.publishedAt ? new Date(status.latest.publishedAt).toLocaleDateString(numLocale()) : t('upd.notesDate')}</p></div></div>
-      <div className="desktop-update-notes">{status.latest.notes || t('upd.notesEmpty')}</div></Card>}
+    {status?.latest && <ReleaseNotes key={status.latest.version} release={status.latest} />}
   </div>
 }

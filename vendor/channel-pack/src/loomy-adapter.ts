@@ -1,3 +1,4 @@
+import { dispatchAttempt, noteKind } from './account-health.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
 import { checkQueuedResponse } from './model-queue.js'
 /**
@@ -501,13 +502,13 @@ export class LoomyAdapter extends LlmAdapter {
     /** 发送一次 chat 请求。 */
     const send = async (token: string): Promise<Response> => {
       try {
-        return await this.fetchImpl(`${this.product.apiBase}/chat/completions`, {
+        return await dispatchAttempt(() => this.fetchImpl(`${this.product.apiBase}/chat/completions`, {
           method: 'POST',
           // ⚠️ chat 端点只认 Bearer（业务端点才认 token），这里两个都发。
           headers: loomyChatHeaders(token),
           body: buildBody(),
           signal: options.signal,
-        }).then(checkQueuedResponse)
+        }), accountId).then(checkQueuedResponse)
       } catch (error) {
         if (options.signal?.aborted) throw error
         if (isTransportError(error)) {
@@ -571,6 +572,7 @@ export class LoomyAdapter extends LlmAdapter {
         return
       } catch (error) {
         if (options.signal?.aborted || !(error instanceof LlmError) || error.code !== 'QUOTA_EXCEEDED') throw error
+        noteKind('quota')
         if (accountId) {
           await this.options.accountPool?.updateModelRateLimit(accountId, options.model, nextUtc8DayStartMs())
         }

@@ -15,7 +15,7 @@
  * purpose plainly, because that is the honest description of what it is.
  */
 
-export const DISCLAIMER_VERSION = 2
+export const DISCLAIMER_VERSION = 3
 
 /** Channels this build does not offer, named for the reader. */
 export const EXCLUDED_CHANNELS = Object.freeze([
@@ -43,7 +43,7 @@ export const DISCLAIMER = Object.freeze({
     {
       id: 'accounts',
       heading: '账号与凭据由你自己负责',
-      body: '本插件只在你本机保存你主动导入的凭据，不会上传到任何服务器。请确保你使用这些账号的方式符合对应服务商的条款与所在地法律；由此产生的封禁、扣费、数据风险或其他损失，由使用者自行承担。',
+      body: '凭据文件只存本机；调用模型、查询额度或刷新 token 时，会向你所选的对应服务商发送认证材料。请确保你使用这些账号的方式符合对应服务商的条款与所在地法律；由此产生的封禁、扣费、数据风险或其他损失，由使用者自行承担。',
     },
     {
       id: 'no-warranty',

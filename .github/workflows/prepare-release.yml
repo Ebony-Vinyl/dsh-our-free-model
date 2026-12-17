@@ -29,7 +29,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - name: Fetch the reviewed commit as Git objects
+      - name: Fetch the reviewed release branch as Git objects
         env:
           CANDIDATE_SHA: ${{ inputs.candidate_sha }}
           GH_TOKEN: ${{ github.token }}
@@ -40,6 +40,8 @@ jobs:
           git -c "http.extraheader=AUTHORIZATION: basic $AUTH" fetch --no-tags origin main
           test "$(git rev-parse refs/remotes/origin/main)" = "$GITHUB_SHA"
           git merge-base --is-ancestor "$GITHUB_SHA" "$CANDIDATE_SHA"
+          # An existing version on the protected channel is immutable.
+          node scripts/check-candidate.mjs --release "$CANDIDATE_SHA"
       - name: Prepare the signed patch without executing candidate code
         env:
           CANDIDATE_SHA: ${{ inputs.candidate_sha }}

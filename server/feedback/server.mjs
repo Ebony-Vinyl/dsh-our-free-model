@@ -133,13 +133,24 @@ function readBody(req) {
 
 /** 只放行 GitHub 的 https 接口；device flow 与取用户信息都不该走别的域。 */
 async function github(url, init) {
-  const response = await fetch(url, {
-    ...init,
-    headers: { accept: 'application/json', 'user-agent': 'ofm-feedback', ...(init?.headers ?? {}) },
-    signal: AbortSignal.timeout(15_000),
-  })
-  const body = await response.json().catch(() => null)
-  return { response, body }
+  // This host reaches GitHub through a rotating proxy pool, so a single dead
+  // exit is routine. One retry turns a ~1-in-5 transport failure into a rare
+  // one, while two 7s attempts stay inside the plugin's 20s client budget.
+  let lastError
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        ...init,
+        headers: { accept: 'application/json', 'user-agent': 'ofm-feedback', ...(init?.headers ?? {}) },
+        signal: AbortSignal.timeout(7_000),
+      })
+      const body = await response.json().catch(() => null)
+      return { response, body }
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError
 }
 
 function prune() {

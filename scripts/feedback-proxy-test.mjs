@@ -6,7 +6,7 @@
  */
 import http from 'node:http'
 import assert from 'node:assert/strict'
-import { createFeedback, safeVerifyUrl } from '../packages/standalone/feedback.mjs'
+import { baseOf, createFeedback, safeVerifyUrl } from '../packages/standalone/feedback.mjs'
 
 let failures = 0
 const check = async (name, fn) => {
@@ -195,15 +195,9 @@ try {
     } finally { settings = { ...settings, feedbackUrl: previous } }
   })
 
-  await check('未配置 feedbackUrl 时返回 503「反馈服务已关闭」', async () => {
-    const previous = settings.feedbackUrl
-    received.length = 0
-    settings = { ...settings, feedbackUrl: '' }
-    try {
-      await assert.rejects(() => feedback.start(), error =>
-        error.statusCode === 503 && /反馈服务已关闭/.test(error.message))
-      assert.equal(received.length, 0, 'a closed feedback service must not reach the network')
-    } finally { settings = { ...settings, feedbackUrl: previous } }
+  await check('未配置 feedbackUrl 时回落到新网关上的收集器', () => {
+    assert.equal(baseOf(() => ({ feedbackUrl: '' })), 'https://202.189.51.40/feedback')
+    assert.equal(baseOf(() => ({})), 'https://202.189.51.40/feedback')
   })
 } finally {
   stub.close()

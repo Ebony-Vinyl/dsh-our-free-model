@@ -50,6 +50,13 @@ export const FAST_EMPTY_MS = 3_000
 /** The static catalog. */
 export const FALLBACK_MODELS = Object.freeze([
   {
+    id: 'GLM-5.4',
+    name: 'GLM-5.4',
+    contextWindow: 1_000_000,
+    maxTokens: 131_072,
+    supportsImage: true,
+  },
+  {
     id: 'GLM-5.3-Flash',
     name: 'GLM-5.3-Flash',
     contextWindow: 1_000_000,
@@ -114,6 +121,24 @@ export function isQuotaExhausted(status, body) {
   if (body.includes('1113') || body.includes('余额不足')) return true
   if (body.includes('1005')) return true
   return /exceed quota limit|quota (has been )?exhausted/i.test(body)
+}
+
+export function isEmptyAcknowledgment(status, body) {
+  if (status !== 200 || body === null || typeof body !== 'object' || Array.isArray(body)) return false
+  if (body.code !== 0 && body.code !== '0') return false
+  const hasResult = value => {
+    if (value === null || value === undefined || value === '') return false
+    if (Array.isArray(value)) return value.some(hasResult)
+    if (typeof value === 'object') {
+      return Object.entries(value).some(([key, child]) => {
+        if (['code', 'status', 'success', 'request_id', 'requestId', 'trace_id', 'traceId', 'timestamp'].includes(key)) return false
+        if (['msg', 'message'].includes(key) && typeof child === 'string') return false
+        return hasResult(child)
+      })
+    }
+    return typeof value !== 'string' || value.trim().length > 0
+  }
+  return !hasResult(body)
 }
 
 /**

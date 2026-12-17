@@ -5,11 +5,16 @@ import { shared } from 'ofm-shared-client'
 import { Badge, Button, Card, Input } from './ui'
 import { t as consoleT, bindT, providerText, getLocale } from '../i18n.mjs'
 import { ProviderIcon } from './provider-icon'
-import type { Summary } from '../types'
+import { renderHealth } from '../health'
+import type { AccountHealth, Summary } from '../types'
 
 interface Status { closed?: boolean; accounts?: { total: number; enabled: number }; models?: { total: number; disabled: number } }
 type Rpc = (method: string, payload?: object) => Promise<any>
 const t = bindT((key: string) => shared.DICT[getLocale()][key] ?? key)
+
+function renderAccountHealth(health?: AccountHealth | null) {
+  return <div className="channel-account-health">{renderHealth(health, t('health.more'))}</div>
+}
 
 export function ChannelBrowser({ rpc, summary }: { rpc: Rpc; summary: Summary & { reload?(): void } }) {
   const [statuses, setStatuses] = useState<Record<string, Status>>()
@@ -25,12 +30,12 @@ export function ChannelBrowser({ rpc, summary }: { rpc: Rpc; summary: Summary & 
   const reload = useCallback(async () => {
     const started = ++sequence.current
     try {
-      const value = await rpc('provider.status', { providers: providers.map(row => row.id) })
+      const value = shared.validateChannelResult('provider.status', await rpc('provider.status', { providers: providers.map(row => row.id) }))
       if (!mounted.current || started !== sequence.current) return
-      setStatuses(value.statuses ?? {})
+      setStatuses(value.statuses)
       setError('')
     } catch (failure) {
-      if (mounted.current && started === sequence.current) setError((failure as Error).message)
+      if (mounted.current && started === sequence.current) setError(shared.channelFailure(failure, t))
     }
   }, [rpc])
   useEffect(() => {
@@ -53,10 +58,10 @@ export function ChannelBrowser({ rpc, summary }: { rpc: Rpc; summary: Summary & 
     window.dispatchEvent(new CustomEvent('ofm:channels'))
     summary.reload?.()
   }, [reload, summary.reload])
-  const onError = useCallback((_provider: unknown, failure: Error) => { if (mounted.current) setError(failure.message) }, [])
+  const onError = useCallback((_provider: unknown, failure: Error) => { if (mounted.current) setError(shared.channelFailure(failure, t)) }, [])
   const isConnected = (provider: { id: string }) => (statuses?.[provider.id]?.accounts?.enabled ?? 0) > 0 && !statuses?.[provider.id]?.closed
   const connected = providers.filter(isConnected).length
-  const accounts = Object.values(statuses ?? {}).reduce((sum, row) => sum + (row.accounts?.total ?? 0), 0)
+  const accounts = Object.values(statuses ?? {}).reduce((sum, row) => sum + (row?.accounts?.total ?? 0), 0)
   const selectedProvider = providers.find(row => row.id === selected)
   const rows = providers.filter(provider => {
     return `${provider.name} ${provider.org} ${providerText(provider, 'name')} ${providerText(provider, 'org')}`.toLowerCase().includes(search.toLowerCase().trim())
@@ -96,7 +101,8 @@ export function ChannelBrowser({ rpc, summary }: { rpc: Rpc; summary: Summary & 
         <div className="detail-label">{t('cb.switchChannel')}</div>{providers.map(provider => <button className={`detail-provider-link ${provider.id === selected ? 'active' : ''}`} key={provider.id}
           onClick={() => select(provider.id)}><span>{providerText(provider, 'name')}</span>{provider.id === selected && <Check size={14} />}</button>)}</Card>
         <div className="provider-detail-main"><div className="provider-detail-description"><h2>{t('cb.accountsAndModels')}</h2><p>{t('cb.accountsAndModelsSub')}</p></div>
-          <shared.ChannelCard key={selectedProvider.id} channel={selectedProvider} status={statuses?.[selectedProvider.id]} rpc={rpc} t={t} onChanged={onChanged} onError={onError} />
+          <shared.ChannelCard key={selectedProvider.id} channel={selectedProvider} status={statuses?.[selectedProvider.id]} rpc={rpc} t={t} onChanged={onChanged} onError={onError}
+            renderAccountHealth={renderAccountHealth} />
           <div className="detail-security-note"><ShieldCheck size={16} />{t('cb.securityNote')}</div>
         </div></div>
     </div> : <>

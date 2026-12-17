@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "controlPack": "OFM-MARKET-01",
+  "path": "catalog/ofm-market-01/scope.json",
+  "sha256": "ec7d99527290f493391811a8d41c4e9a555f3a1b13a7554ca50e64460f860f1a",
+  "scopeDigest": "1fe9362462af965c25c1cbf027ab693f939400bbedef4a8871389c240e5ef831"
+}

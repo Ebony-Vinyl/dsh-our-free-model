@@ -6,7 +6,7 @@ export async function verifyChannelCreditsUi() {
   const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
     .replace('exports.__test = {', 'exports.__test = { ChannelCard, DICT,')
   const settle = () => new Promise(resolve => setImmediate(resolve))
-  function mount(provider, rpcImpl, storage = new Map()) {
+  function mount(provider, rpcImpl, storage = new Map(), compact = false) {
     let bundle, cursor = 0, effects = []
     const cells = [], calls = [], errors = [], events = new Map()
     const window = {
@@ -32,6 +32,7 @@ export async function verifyChannelCreditsUi() {
     const { ChannelCard, DICT } = bundle.factory(() => react).__test
     const props = {
       channel: { id: provider, name: provider },
+      compact,
       status: { accounts: { total: 2, enabled: 2 }, models: { total: 0 } },
       t: key => DICT.zh[key],
       onChanged() {},
@@ -170,8 +171,29 @@ export async function verifyChannelCreditsUi() {
   const precisionRpc = async method => ({ accounts: method === 'credits.balances'
     ? [{ accountId: 'one', balance: { total: 1999.75 } }, { accountId: 'two', balance: { total: 0 } }]
     : method === 'account.list' ? accountRows : [] })
+  const assertBalanceGroup = (card, state) => {
+    const all = card.nodes()
+    const button = all.find(node => node.type === 'button' && node.children.includes('显示完整余额'))
+    const total = all.find(node => node.props.className === 'ofm_credittotal')
+    assert.ok(button && total, state)
+    const group = all.find(node => node.children.includes(button))
+    assert.deepEqual(group.children.filter(Boolean), [total, button],
+      `#1190 ${state}: the total and its display toggle must wrap together`)
+  }
+  const zcode = mount('zcode', precisionRpc, new Map(), true)
+  await settle()
+  assertBalanceGroup(zcode, 'collapsed ZCode card')
+  zcode.button('管理').props.onClick()
+  await settle()
+  assert.ok(zcode.nodes().some(node => node.props.className === 'ofm_acctlist'), 'ZCode accounts actually expanded')
+  assertBalanceGroup(zcode, 'expanded ZCode card')
+  zcode.button('收起').props.onClick()
+  assertBalanceGroup(zcode, 'ZCode card after collapsing')
+  zcode.cleanup()
+
   const precise = mount('minimax', precisionRpc, preference)
   await settle()
+  assertBalanceGroup(precise, 'channel detail card')
   assert.ok(precise.text().includes('2.0K'), 'compact display remains the default')
   assert.equal(precise.button('显示完整余额').props['aria-pressed'], false)
   precise.button('显示完整余额').props.onClick()

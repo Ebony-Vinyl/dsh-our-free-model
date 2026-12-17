@@ -25,6 +25,7 @@
  */
 
 import type { ZcodeCredential } from './zcode.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { buildZcodeHeaders, zcodeMessagesUrl } from './zcode-upstream.js'
 
 /** ZCode 的两条上游通道。 */
@@ -49,7 +50,7 @@ export const ZCODE_BIZ_ORIGIN = 'https://api.z.ai'
 
 /** 两条通道各自承载的模型（键为小写 model id）。 */
 const CHANNEL_MODELS: Readonly<Record<ZcodeChannel, readonly string[]>> = {
-  'start-plan': ['glm-5.3-flash', 'glm-5.2', 'glm-5-turbo'],
+  'start-plan': ['glm-5.4', 'glm-5.3-flash', 'glm-5.2', 'glm-5-turbo'],
   // ⚠ 只开官方 `builtinModelIds` 确认过的两个（`GLM-5.3` / `GLM-5.3-Flash`）。
   //   远端 `GET api.z.ai/api/anthropic/v1/models` 实测有 11 个，但官方做了白名单
   //   限制；其余 9 个订阅是否覆盖**未验证**（见设计文档 §9 的待实测清单）。
@@ -227,7 +228,10 @@ async function getJson(
 ): Promise<unknown> {
   try {
     const res = await fetchImpl(url, { method: 'GET', headers })
-    if (!res.ok) return undefined
+    if (!res.ok) {
+      discardResponseBody(res)
+      return undefined
+    }
     return await res.json() as unknown
   } catch {
     return undefined
