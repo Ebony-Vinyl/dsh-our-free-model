@@ -105,6 +105,27 @@ await new Promise(resolve => rejectingServer.listen(0, '127.0.0.1', resolve))
 rejectingServer.unref()
 const rejecting = { base: `http://127.0.0.1:${rejectingServer.address().port}` }
 
+// A stand-in for the external Headroom service, speaking its /v1/compress
+// contract: it re-encodes every message it is handed and reports a token delta.
+const headroomSeen = []
+const headroomServer = http.createServer((req, res) => {
+  const chunks = []
+  req.on('data', row => chunks.push(row))
+  req.on('end', () => {
+    let body = {}
+    try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') } catch { /* scripted */ }
+    headroomSeen.push({ path: req.url, messages: Array.isArray(body.messages) ? body.messages.length : 0 })
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({
+      messages: (body.messages ?? []).map(message => ({ ...message, content: `${message.content ?? ''} [headroom]` })),
+      stats: { tokens_before: 2000, tokens_after: 800, tokens_saved: 1200 },
+    }))
+  })
+})
+await new Promise(resolve => headroomServer.listen(0, '127.0.0.1', resolve))
+headroomServer.unref()
+const headroomBase = `http://127.0.0.1:${headroomServer.address().port}`
+
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-wiring-'))
 process.env.DSH_HOME = home
 const forwardPort = await freePort()
@@ -114,7 +135,12 @@ fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({
   enabled: true,
   probeIntervalMinutes: 15,
   forward: { enabled: true, host: '127.0.0.1', port: forwardPort, lan: { enabled: false, port: 0 } },
-  tokenSaver: { enabled: true, rtk: true, prompts: { caveman: 'lite', ponytail: 'off' } },
+  tokenSaver: {
+    enabled: true,
+    rtk: true,
+    prompts: { caveman: 'lite', ponytail: 'off' },
+    headroom: { enabled: true, url: headroomBase, compressUserMessages: false, timeoutMs: 4000 },
+  },
   aggregate: {
     enabled: true,
     providers: {
@@ -159,6 +185,16 @@ const post = (url, body) => callRoute(api(), 'POST', `/api/our-free-model${url}`
   await until(async () => (await summary()).json?.catalog?.some(entry => entry.id === 'deepseek-v4-flash-free'), { what: 'the boot listing round', timeoutMs: 30000 })
   const body = (await summary()).json
   const byId = new Map(body.catalog.map(entry => [entry.id, entry]))
+
+  check('signed-out EAC catalog is empty', body.eacPreview, [])
+  checkThat('the old public preview is absent', !Object.keys(body).some(key => key !== 'eacPreview' && key.endsWith('Preview')), 'legacy public preview present')
+  checkThat('discovery creates no EAC routes', !body.catalog.some(row => row.providerId === 'eac_models'), 'a preview row reached the picker')
+  const hidden = await get('/providers?id=eac_models')
+  check('the paused provider has no catalog detail', [hidden.status, hidden.json.code], [503, 'eac_service_unavailable'])
+  for (const path of ['/providers', '/providers/test', '/providers/discover', '/providers/remove', '/bench']) {
+    const reply = await post(path, { providerId: 'eac_models', model: 'eac_models/fixture' })
+    check('no manual configuration or discovery via ' + path, [reply.status, reply.json.code], [503, 'eac_service_unavailable'])
+  }
 
   checkThat('the free lane is in the catalog', byId.has('deepseek-v4-flash-free'), [...byId.keys()].join(', '))
   const aggregate = byId.get('open_router/alpha-model')
@@ -223,6 +259,17 @@ const post = (url, body) => callRoute(api(), 'POST', `/api/our-free-model${url}`
   check('and before minus after is the saving', stats.savings.bytesBefore - stats.savings.bytesAfter, stats.savings.saved)
   checkThat('the panel gets a rendered summary', typeof stats.savings?.summary === 'string' && stats.savings.summary.includes('token saver'), stats.savings?.summary)
   check('the percentage is a number', typeof stats.savings?.percent, 'number')
+
+  // Headroom runs after RTK on the same dispatch build, so one turn exercises
+  // both: the diff was compacted in-process and the whole transcript then went
+  // through the external service, whose answer was installed into the payload
+  // that actually reached the lane.
+  checkThat('the external compressor was called for the turn', headroomSeen.length > 0, `${headroomSeen.length} calls`)
+  checkThat('and it received the whole transcript', headroomSeen[0]?.messages >= 3, JSON.stringify(headroomSeen[0]))
+  checkThat('the proxy answer rode the payload to the lane', String(sent.body.messages[0]?.content ?? '').includes('[headroom]'), String(sent.body.messages[0]?.content ?? '').slice(0, 120))
+  checkThat('its token estimate is accounted in its own unit', stats.savings?.headroomSaved > 0, JSON.stringify(stats.savings))
+  checkThat('and its call was counted separately', stats.savings?.headroomCalls > 0, JSON.stringify(stats.savings))
+  checkThat('the byte counters stayed byte-only', stats.savings.saved > 0 && stats.savings.saved !== stats.savings.headroomSaved, JSON.stringify(stats.savings))
 }
 
 // ── 3. a chain walks past a refusing link ────────────────────────────────────
@@ -320,6 +367,11 @@ let boundPort = 0
     req.on('error', reject)
     req.end(payload)
   })
+
+  // A chat model is present, so this reaches the embeddings handler. An
+  // unconnected DSH composition instead returns 501 before model-kind checks.
+  const wrongKind = await request('/v1/embeddings', { model: 'open_router/alpha-model', input: 'fixture' }, { authorization: 'Bearer ' + key })
+  check('the DSH embeddings handler rejects chat rows locally', wrongKind.status, 400)
 
   // A plain Anthropic turn: the answer must come back as Anthropic SSE events.
   const beforeFree = freeLane.requests.length
@@ -481,6 +533,22 @@ let boundPort = 0
   check('the token-saver page answers', saver.status, 200)
   check('with the RTK switch', saver.json.rtk, true)
   check('and the prompt level', saver.json.prompts.caveman, 'lite')
+  checkThat('and the headroom section', typeof saver.json.headroom?.url === 'string' && saver.json.headroom.enabled === true, JSON.stringify(saver.json.headroom))
+
+  // The connection test probes the URL on the form, which may not be saved yet —
+  // testing the stored value would answer a question the page is not asking.
+  const probe = await post('/token-saver/headroom-test', { url: headroomBase })
+  check('a headroom connection test answers', probe.status, 200)
+  check('and reports a live service', probe.json.ok, true)
+  const badProbe = await post('/token-saver/headroom-test', { url: 'http://127.0.0.1:1' })
+  check('and a dead one is a clean no', badProbe.json.ok, false)
+  const badHeadroomUrl = await post('/token-saver', { headroom: { url: 'ftp://nope' } })
+  check('a non-http headroom URL is refused', badHeadroomUrl.status, 400)
+  const badHeadroomTimeout = await post('/token-saver', { headroom: { timeoutMs: 0 } })
+  check('a zero timeout is refused', badHeadroomTimeout.status, 400)
+  const headroomToggled = await post('/token-saver', { headroom: { compressUserMessages: true } })
+  check('toggling the user-message switch answers', headroomToggled.status, 200)
+  check('and it is reflected', headroomToggled.json.tokenSaver.headroom.compressUserMessages, true)
   checkThat('and the level menus', saver.json.cavemanLevels.length >= 6 && saver.json.ponytailLevels.length === 4, JSON.stringify(saver.json.cavemanLevels))
   checkThat('and the savings it produced', saver.json.savings.saved > 0, JSON.stringify(saver.json.savings))
 

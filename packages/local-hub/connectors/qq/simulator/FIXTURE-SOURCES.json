@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "captureDate": "2026-12-12",
+  "fixtureKind": "synthetic",
+  "syntheticEdits": ["All bot, actor, conversation, session, token and message IDs are invented.", "Timestamps, TTLs, heartbeat intervals, response errors and payloads are chosen for bounded offline assertions.", "No real-account capture or signed production URL is present."],
+  "sources": [
+    { "url": "https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/event-emit/websocket.html", "captureSha256": "0b3553df07ee88952ae45c72a516142f7e29c34e08a7b29acb110d034fac08cc", "fixtures": ["Hello", "Identify", "READY", "heartbeat", "Resume", "RESUMED", "Invalid Session", "Reconnect"], "expected": "One owned socket, variable interval, durable cursor, bounded reconnect and minimal intents." },
+    { "url": "https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/access-token.html", "captureSha256": "125d4879be35b87c2ea38be010bdf2a9894b88289d3529ba9b77e0214cfa4232", "fixtures": ["token success", "200-with-business-error"], "expected": "Valid bounded expiry and token required; documented business errors fail safely." },
+    { "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_id_upload_prepare.post.html", "captureSha256": "38930f061f3ff83991c6a21c9ff16f011f23d553aed75db5e8312772347b42f1", "fixtures": ["prepare", "part PUT", "part finish", "files merge"], "expected": "MD5/SHA1 and first-10002432-byte MD5, returned block size, part acknowledgments, srv_send_msg=false." },
+    { "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_stream_messages.post.html", "captureSha256": "cc5db1102a950e3b73f1283f8520cf9495a2508d4845c0a39904c0a38f3e31ff", "fixtures": ["append", "replace", "40007", "final"], "expected": "Index starts at zero, all frames retain msg_seq/stream ID; final input_state=10; prefix errors are visible." },
+    { "url": "https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/interface-framework/sign.html", "captureSha256": "80da962ebaa95ea92ad8615ead579397e9d5e63a7a390f1829f4c65c3fad526f", "fixtures": ["fixed fake-key challenge", "raw signed bytes", "replay", "corruption"], "expected": "Timestamp concatenated with original bytes; Ed25519 verification precedes durable accept, challenge cannot invoke inference." }
+  ]
+}

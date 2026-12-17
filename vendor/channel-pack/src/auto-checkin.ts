@@ -51,7 +51,7 @@
  * 在调 `claim` **之前**生效（详见那里的说明与维护口径）。用户仍可手动签到。
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { QODER_BILLING_UTC_OFFSET_MS } from './model-queue.js'
@@ -222,7 +222,7 @@ export type AutoCheckinStoreKind = 'file' | 'memory'
 /** 文档读写接口（同步读、异步写，与 `BadgePreferenceStore` 同款约定）。 */
 export interface AutoCheckinStore {
   readonly kind: AutoCheckinStoreKind
-  /** 载入文档；不存在 / 损坏 / 字段非法时返回默认值。 */
+  /** 载入文档；不存在时返回默认值，读取或解析失败时关闭自动签到。 */
   load(): AutoCheckinDoc
   /** 整份写入（原子写）。 */
   save(doc: AutoCheckinDoc): Promise<void>
@@ -251,15 +251,15 @@ class FileAutoCheckinStore implements AutoCheckinStore {
 
   load(): AutoCheckinDoc {
     try {
-      if (!existsSync(this.path)) return { ...DEFAULT_AUTO_CHECKIN }
-      return sanitizeAutoCheckin(JSON.parse(readFileSync(this.path, 'utf-8')) as unknown)
+      const raw: unknown = JSON.parse(readFileSync(this.path, 'utf-8'))
+      if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new Error('自动签到配置必须是对象')
+      }
+      return sanitizeAutoCheckin(raw)
     } catch (error) {
-      // 损坏时回落默认值而不是抛错：这是后台任务，读不到文档不该让插件起不来。
-      // ⚠️ 默认值现在是「**打开**」（见 `DEFAULT_AUTO_CHECKIN`），所以回落的后果
-      // 是「今天照常自动签到」，不是「不签」。早先这里写的是「= 开关关闭」，
-      // 那是默认值翻转前的旧语义 —— 留着会把排障引到反方向。
-      this.logger?.warn(`[channel-pack] 读取 ${this.path} 失败，自动签到按默认设置（开启）处理: ${String(error)}`)
-      return { ...DEFAULT_AUTO_CHECKIN }
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return { ...DEFAULT_AUTO_CHECKIN }
+      this.logger?.warn(`[channel-pack] 读取 ${this.path} 失败，自动签到已关闭: ${String(error)}`)
+      return { ...DEFAULT_AUTO_CHECKIN, enabled: false }
     }
   }
 

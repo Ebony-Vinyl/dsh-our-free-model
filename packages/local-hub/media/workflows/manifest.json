@@ -1,0 +1,170 @@
+[
+  {
+    "id": "sdxl-txt2img",
+    "status": "SOURCE",
+    "nodeCount": 7,
+    "sha256": "b2b8a034a22c3dfa8419db7183c9614cc91f5e6d34243df89f1170fab7575170",
+    "class_types": [
+      "CheckpointLoaderSimple",
+      "CLIPTextEncode",
+      "EmptyLatentImage",
+      "KSampler",
+      "VAEDecode",
+      "SaveImage"
+    ]
+  },
+  {
+    "id": "sdxl-img2img",
+    "status": "SOURCE",
+    "nodeCount": 8,
+    "sha256": "8c421c0533c5994470d9b740d056e0203f4666dd5123822ca419b361bdee69e7",
+    "class_types": [
+      "CheckpointLoaderSimple",
+      "CLIPTextEncode",
+      "LoadImage",
+      "KSampler",
+      "VAEDecode",
+      "SaveImage",
+      "VAEEncode"
+    ]
+  },
+  {
+    "id": "sdxl-inpaint",
+    "status": "SOURCE",
+    "nodeCount": 10,
+    "sha256": "72ebc5a47b7cf40f802bc6f2e7560be1ed3b872b378108d819ad92ccffb6e962",
+    "class_types": [
+      "CheckpointLoaderSimple",
+      "CLIPTextEncode",
+      "LoadImage",
+      "KSampler",
+      "VAEDecode",
+      "SaveImage",
+      "VAEEncodeForInpaint",
+      "LoadImageMask",
+      "ImageCompositeMasked"
+    ]
+  },
+  {
+    "id": "flux-schnell-txt2img",
+    "status": "SOURCE",
+    "nodeCount": 9,
+    "sha256": "e500b4b104f501ee27136ef8388e2dfc6bb4be8f4483fc250f2cd1e5c52983c8",
+    "class_types": [
+      "UNETLoader",
+      "DualCLIPLoader",
+      "CLIPTextEncode",
+      "ConditioningZeroOut",
+      "EmptySD3LatentImage",
+      "KSampler",
+      "VAELoader",
+      "VAEDecode",
+      "SaveImage"
+    ]
+  },
+  {
+    "id": "realesrgan-upscale",
+    "status": "SOURCE",
+    "nodeCount": 4,
+    "sha256": "d4c786b86c2a475266e496d87ba37177db53aa0736d55bb50ed18349e2a0dfb0",
+    "class_types": [
+      "LoadImage",
+      "UpscaleModelLoader",
+      "ImageUpscaleWithModel",
+      "SaveImage"
+    ]
+  },
+  {
+    "id": "wan22-5b-txt2vid",
+    "status": "SOURCE",
+    "nodeCount": 10,
+    "sha256": "bff8ead66d8862c0296415240bb69619ec893841e1fd50fe452495042d7e30b4",
+    "class_types": [
+      "UNETLoader",
+      "ModelSamplingSD3",
+      "CLIPLoader",
+      "VAELoader",
+      "CLIPTextEncode",
+      "Wan22ImageToVideoLatent",
+      "KSampler",
+      "VAEDecode",
+      "SaveWEBM"
+    ]
+  },
+  {
+    "id": "wan22-5b-img2vid",
+    "status": "SOURCE",
+    "nodeCount": 11,
+    "sha256": "7a29adccfa9057eef704e5b8743ca168e222e44de68409046db4438e5f3b143d",
+    "class_types": [
+      "UNETLoader",
+      "ModelSamplingSD3",
+      "CLIPLoader",
+      "VAELoader",
+      "CLIPTextEncode",
+      "Wan22ImageToVideoLatent",
+      "KSampler",
+      "VAEDecode",
+      "SaveWEBM",
+      "LoadImage"
+    ]
+  },
+  {
+    "id": "wan21-1p3b-txt2vid",
+    "status": "SOURCE",
+    "nodeCount": 10,
+    "sha256": "1934522830e324057859b840059f65df30d09888044e4a4ba04e064d2e959d64",
+    "class_types": [
+      "UNETLoader",
+      "ModelSamplingSD3",
+      "CLIPLoader",
+      "VAELoader",
+      "CLIPTextEncode",
+      "WanImageToVideo",
+      "KSampler",
+      "VAEDecode",
+      "SaveWEBM"
+    ]
+  },
+  {
+    "id": "ltxv-2b-txt2vid",
+    "status": "SOURCE",
+    "nodeCount": 13,
+    "sha256": "de4ba5220e612e525f15e24c657a49691e0e16b1fcf40246ab4fd4f006b9cbcb",
+    "class_types": [
+      "CheckpointLoaderSimple",
+      "CLIPLoader",
+      "CLIPTextEncode",
+      "LTXVConditioning",
+      "EmptyLTXVLatentVideo",
+      "RandomNoise",
+      "CFGGuider",
+      "KSamplerSelect",
+      "LTXVScheduler",
+      "SamplerCustomAdvanced",
+      "VAEDecode",
+      "SaveWEBM"
+    ]
+  },
+  {
+    "id": "ltxv-2b-img2vid",
+    "status": "SOURCE",
+    "nodeCount": 14,
+    "sha256": "d8244dd95a9d4b66488ea3dcbce44d20b442d8e506fe456dfaea66bb7e07acdb",
+    "class_types": [
+      "CheckpointLoaderSimple",
+      "CLIPLoader",
+      "CLIPTextEncode",
+      "LTXVConditioning",
+      "LTXVImgToVideo",
+      "RandomNoise",
+      "CFGGuider",
+      "KSamplerSelect",
+      "LTXVScheduler",
+      "SamplerCustomAdvanced",
+      "VAEDecode",
+      "SaveWEBM",
+      "LoadImage"
+    ]
+  }
+]

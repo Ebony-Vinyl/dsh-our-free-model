@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import Schema from '@deepseek-ai/schemastery'
@@ -38,6 +39,7 @@ import { createTokenLedgerStore } from './token-ledger-store.js'
 import { LOBSTERAI } from './lobsterai-product.js'
 import { QODER, QODER_CN } from './qoder-product.js'
 import { TRAE } from './trae-product.js'
+import { readTraeMaxContext } from './trae-max-context.js'
 import { CLINE } from './cline-product.js'
 import { configureDeadModelStore, withDeadModelPruning } from './dead-model-store.js'
 import type { LobsteraiCredential } from './lobsterai.js'
@@ -48,7 +50,7 @@ import type { LoomyCredential } from './loomy.js'
 import type { RaccoonCredential } from './raccoon.js'
 import { MinimaxAuth } from './minimax-auth.js'
 import { registerMinimaxLlm } from './minimax-adapter.js'
-import { MINIMAX } from './minimax-product.js'
+import { MINIMAX, MINIMAX_INTL } from './minimax-product.js'
 import type { MinimaxCredential } from './minimax.js'
 import { GeminiAuth } from './gemini-auth.js'
 import { registerGeminiLlm } from './gemini-adapter.js'
@@ -246,7 +248,7 @@ export function makeReadImageRequest(ctx: Context) {
   }
 }
 
-export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?: ChannelOutlet } = {}): void {
+export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?: ChannelOutlet; onHealth?: (sample: object) => void } = {}): void {
   const network = createChannelFetch({ outlet: config.outlet })
   ctx.effect(() => () => { void network.close() })
   // 本插件自带 Channel Pack 设置页，关闭 0.1.7 起由 Config schema 反渲染的自动表单
@@ -268,7 +270,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     'llm-qoder', 'llm-qodercn', 'llm-trae', 'llm-cline', 'llm-loomy', 'llm-raccoon',
     'llm-minimax', 'llm-zcode', 'llm-gemini',
   )
-  const pool = new AccountPool(ctx)
+  const pool = new AccountPool(ctx, config.onHealth)
   const accountForRefresh = async (provider: string, accountId?: string) => {
     if (accountId === undefined) return pool.getAvailableAccount(provider, '')
     const entry = pool.listAccountsByProvider(provider).find(account => account.id === accountId)
@@ -306,7 +308,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   }, 'token-ledger-persistence')
 
   /**
-   * 在「候选为空、即将退到单凭据 ref」这一刻，先证明失败原因是不是**限流**。
+   * 在没有可选池账号时，判断该模型是否被所有启用账号的冷却标记挡住。
    *
    * ## 它修的是什么（真实缺陷，2026-10-03）
    *
@@ -332,10 +334,10 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     const now = Date.now()
     if (shortRateLimitMs !== undefined) {
       const waitMs = Math.max(1, limited.resetAtMs - now)
-      // 402 写的是 UTC+8 次日零点；429 的冷却最多 15 分钟。两种标记共用
-      // `modelRateLimits`，这里用「是否正好落在下一个日界」区分，避免把
-      // 短时限流误报成当日额度耗尽。
-      const quotaMarker = Math.abs(limited.resetAtMs - nextUtc8DayStartMs(now)) < 1_000
+      // 池只存解禁时间，短时分类用剩余时长近似判断。仅 RACCOON 的 402
+      // 约定写 UTC+8 次日零点；TRAE 的 Retry-After 可以指向任意时刻。
+      const quotaMarker = product.id === RACCOON.id
+        && Math.abs(limited.resetAtMs - nextUtc8DayStartMs(now)) < 1_000
       if (waitMs <= shortRateLimitMs && !quotaMarker) {
         throw new LlmError(
           `${product.displayName}：模型 ${modelId} 的可用账号均在短时限流中，`
@@ -356,7 +358,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // ===== LobsterAI (有道龙虾) 服务 =====
 
   // 而是本地回调 + authCode 换 token（见 src/lobsterai-oauth.ts）。
-  // 服务名由 LobsteraiAuth 依 product.id 派生，注册为 ctx.lobsteraiAuth。
+  // 服务名由 LobsteraiAuth 依 product.id 派生，注册为 ctx['our-free-model:lobsteraiAuth']。
   // 与其他 provider 一样不注册斜杠命令：入口在 Channel Pack 的 LobsterAI 面板。
   const lobsterai = new LobsteraiAuth(ctx)
   const lobsteraiAdapter = registerLobsteraiLlm(ctx, {
@@ -490,6 +492,9 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     onQueueAccountSwitch: () => {
       ctx.logger?.info?.(`[channel-pack] ${QODER.displayName} 排队时已尝试切换账号`)
     },
+    onQueueWait: state => {
+      ctx.logger?.info?.(`[channel-pack] ${QODER.displayName} 模型排队中，将等待 ${Math.ceil(state.retryAfterMs / 1000)} 秒后重试（第 ${state.attempt} 次）`)
+    },
     onQueueRotationFailure: reason => {
       ctx.logger?.warn?.(`[channel-pack] ${QODER.displayName} 排队换号失败，将继续等待并重试`)
       if (reason !== undefined) ctx.logger?.debug?.(`[channel-pack] ${QODER.id} queue rotation detail: ${String(reason)}`)
@@ -556,6 +561,9 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     onQueueAccountSwitch: () => {
       ctx.logger?.info?.(`[channel-pack] ${QODER_CN.displayName} 排队时已尝试切换账号`)
     },
+    onQueueWait: state => {
+      ctx.logger?.info?.(`[channel-pack] ${QODER_CN.displayName} 模型排队中，将等待 ${Math.ceil(state.retryAfterMs / 1000)} 秒后重试（第 ${state.attempt} 次）`)
+    },
     onQueueRotationFailure: reason => {
       ctx.logger?.warn?.(`[channel-pack] ${QODER_CN.displayName} 排队换号失败，将继续等待并重试`)
       if (reason !== undefined) ctx.logger?.debug?.(`[channel-pack] ${QODER_CN.id} queue rotation detail: ${String(reason)}`)
@@ -571,6 +579,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   const trae = new TraeAuth(ctx)
   const traeAdapter = registerTraeLlm(ctx, {
     fetchImpl: network.fetch,
+    ...ctx.logger === undefined ? {} : { logger: ctx.logger },
     credentialRef: credentialRef(TRAE.defaultCredentialRef),
     resolveCredential: async (modelId?: string) => {
       // ⚠️ `modelId` 必须透传：限流是**按模型**记的（`modelRateLimits[model]`），
@@ -591,6 +600,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
         return undefined
       }
     },
+    throwIfAllAccountsRateLimited: modelId => throwIfAllAccountsRateLimited(TRAE, modelId, 15 * 60_000),
     refresh: async (accountId?: string) => {
       const available = await accountForRefresh(TRAE.id, accountId)
       if (available) await trae.refreshAccountCredential(available.entry.credentialRef, pool, available.entry.id)
@@ -600,8 +610,10 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     // 图片字节桥接：TRAE 上游**支持图片**（见 Issue #IKHDKC 的实测记录），
     // 但模态按模型判定（远端 `display_config.multimodal`），故这里只负责读字节。
     readImage: makeReadImage(ctx),
+    // 图片缩放桥接，与其他按体积设限的渠道一致（#1055）。
+    readImageRequest: makeReadImageRequest(ctx),
     accountPool: pool,
-    product: TRAE,
+    product: { ...TRAE, get maxMode() { return readTraeMaxContext(ctx).on } },
   })
 
   // ===== Cline（Cline 桌面端 / Cline API）服务 =====
@@ -839,7 +851,10 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
         headers: { Accept: 'application/json', token: credential.access_token },
         signal: AbortSignal.timeout(30_000),
       })
-      if (!response.ok) return []
+      if (!response.ok) {
+        discardResponseBody(response)
+        return []
+      }
       return parseLoomyRemoteModels(await response.json())
     },
     // 图片字节桥接：按模型能力判定（远端 capabilities.input_modalities 含 image）。
@@ -929,6 +944,13 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   //
   // 服务名由 MinimaxAuth 依 product.id 派生，注册为 ctx.minimaxAuth。
   // 不注册斜杠命令：入口在 Channel Pack 的 MiniMax 面板。
+  /**
+   * 每个 MiniMax provider 本次**实际使用**的账号 id（402 时用于标记并换号）。
+   *
+   * ⚠️ 必须记「实际解析出的账号」而不是池里的默认账号：池可能已因限流/换号
+   * 切到别的账号，按默认账号标记会把无辜账号标成余额不足。
+   */
+  const activeMinimaxAccountId = new Map<string, string | undefined>()
   const minimax = new MinimaxAuth(ctx)
   const minimaxAdapter = registerMinimaxLlm(ctx, {
     credentialRef: credentialRef(MINIMAX.defaultCredentialRef),
@@ -942,10 +964,12 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
       // 联合（历史遗留），与 `MinimaxCredential` 无充分重叠，故经 `unknown` 转换。
       // 运行时安全性由 provider 过滤保证：查询用 `MINIMAX.id`，取到的必是 minimax 凭据。
       if (available) {
+        activeMinimaxAccountId.set(MINIMAX.id, available.entry.id)
         // Token 账本（第 2 期）：回报「本笔请求解析出的账号」。
         reportLedgerAccount(MINIMAX.id, available.entry.id)
         return available.credential as unknown as MinimaxCredential
       }
+      activeMinimaxAccountId.set(MINIMAX.id, undefined)
       const resolved = await ctx.credentials.resolve(credentialRef(MINIMAX.defaultCredentialRef))
       if (!resolved) return undefined
       try {
@@ -992,7 +1016,66 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     // 不凭猜测加一层（Qoder/Raccoon 是**实测撞了体积限制**才接的）。
     readImage: makeReadImage(ctx),
     accountPool: pool,
+    // 402 余额不足时标记「本次使用的账号」并换号（见 MinimaxAdapter.switchAccountOnQuota）。
+    currentAccountId: () => activeMinimaxAccountId.get(MINIMAX.id),
     product: MINIMAX,
+  })
+
+  // ===== MiniMax Code（国际版）服务 =====
+  //
+  // 与上方中国版**同一协议**：OAuth 设备码 + PKCE、Anthropic Messages 推理、
+  // 签到 / 积分路径都同形，只换主机、region 与凭据前缀（实测记录见
+  // `minimax-product.ts` 文件头「国际版」一节）。故这里只是第二份产品配置 +
+  // 第二个 auth 实例，不复制任何协议实现。
+  //
+  // ⚠️ 独立 provider（`minimaxintl`）而不是「单 provider 内按账号切站点」：
+  // 适配器在构造时固定 `apiHost`，账号池 / 续期 / 额度 / 模型目录也都按
+  // provider 分区。独立 provider 让两站账号可并存且互不串用凭据
+  //（与 Qoder 国际版 / 中国版同型）。
+  const minimaxIntl = new MinimaxAuth(ctx, { product: MINIMAX_INTL })
+  const minimaxIntlAdapter = registerMinimaxLlm(ctx, {
+    credentialRef: credentialRef(MINIMAX_INTL.defaultCredentialRef),
+    resolveCredential: async (modelId?: string) => {
+      // ⚠️ 只从国际版自己的账号池取账号，回退到 MINIMAXINTL_ACCESS_TOKEN；
+      // 绝不能回退到中国版的 MINIMAX_ACCESS_TOKEN（否则会用错站点的 token）。
+      const available = await pool.getAvailableAccount(MINIMAX_INTL.id, modelId ?? '')
+      if (available) {
+        activeMinimaxAccountId.set(MINIMAX_INTL.id, available.entry.id)
+        // Token 账本（第 2 期）：回报「本笔请求解析出的账号」。
+        reportLedgerAccount(MINIMAX_INTL.id, available.entry.id)
+        return available.credential as unknown as MinimaxCredential
+      }
+      activeMinimaxAccountId.set(MINIMAX_INTL.id, undefined)
+      const resolved = await ctx.credentials.resolve(credentialRef(MINIMAX_INTL.defaultCredentialRef))
+      if (!resolved) return undefined
+      try {
+        return JSON.parse(resolved.value) as MinimaxCredential
+      } catch {
+        return undefined
+      }
+    },
+    refresh: async (accountId?: string) => {
+      // 同中国版：必须续期「解析凭据时所用的那一个」账号，而不是默认单凭据
+      // ref；并传 pool + entry.id 把新的 expiresAt 写回账号池。
+      const available = await accountForRefresh(MINIMAX_INTL.id, accountId)
+      if (available) {
+        await minimaxIntl.refreshAccountCredential(
+          available.entry.credentialRef, pool, available.entry.id,
+        )
+      } else {
+        await minimaxIntl.refresh()
+      }
+    },
+    // 远端模型目录：委托给 MinimaxAuth.fetchModels（Bearer 头 + 信封解析同中国版）。
+    // 国际版实测目录白名单与国内站不同（M2.7 仅国内站），故必须以远端为准；
+    // 失败时返回兜底表（适配器侧也有兜底）。
+    fetchRemoteModels: () => minimaxIntl.fetchRemoteModelsOnly(pool),
+    // 图片桥接与中国版同口径（裸 base64 的 Anthropic `image.source.base64`）。
+    readImage: makeReadImage(ctx),
+    accountPool: pool,
+    // 402 余额不足时标记「本次使用的账号」并换号（见 MinimaxAdapter.switchAccountOnQuota）。
+    currentAccountId: () => activeMinimaxAccountId.get(MINIMAX_INTL.id),
+    product: MINIMAX_INTL,
   })
 
   // ===== Gemini（Google Cloud Code Assist 免费线）=====
@@ -1038,6 +1121,11 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
         // Token 账本（第 2 期）：回报「本笔请求解析出的账号」。
         reportLedgerAccount(GEMINI.id, available.entry.id)
         return available.credential as unknown as GeminiCredential
+      }
+      const anyAccount = await pool.getAvailableAccount(GEMINI.id, '')
+      if (anyAccount) {
+        reportLedgerAccount(GEMINI.id, anyAccount.entry.id)
+        return anyAccount.credential as unknown as GeminiCredential
       }
       const resolved = await ctx.credentials.resolve(credentialRef(GEMINI.defaultCredentialRef))
       if (!resolved) return undefined
@@ -1421,6 +1509,7 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
     // MiniMax **可续期**（refresh_token 授权，会轮换 refresh_token）。
     // 与 raccoon 同款：只按 refreshable 过滤，不看 enabled。
     ['minimax', (p) => minimax.refreshAll(p)],
+    ['minimaxintl', (p) => minimaxIntl.refreshAll(p)],
     // zcode **不可续期**（凭据是静态的）—— 但这个方法仍做实事：
     // 把各账号 ref 下最新的凭据回写一遍，让用户重新登录后无需重启 DSH。
     // ⚠ 只按 `refreshable` 过滤、**不看 `enabled`**（AGENTS.md 既有约定）。
@@ -1528,6 +1617,7 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
   if (config.disableOpencode !== true) {
     const opencodeUA = lazyOpencodeUserAgent()
     opencodeAdapter = registerOpencodeLlm(ctx, {
+      health: pool.health,
       identitySlots: async (model?: string) => listIdentitySlots(
         await Promise.all(pool.listAccountsByProvider(OPENCODE.id).filter(entry =>
           model === undefined || !((entry.modelRateLimits?.[model] ?? 0) > Date.now()),
@@ -1680,6 +1770,7 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
     loomy: pruned(LOOMY.id, loomyAdapter),
     raccoon: pruned(RACCOON.id, raccoonAdapter),
     minimax: pruned(MINIMAX.id, minimaxAdapter),
+    minimaxintl: pruned(MINIMAX_INTL.id, minimaxIntlAdapter),
     gemini: pruned(GEMINI.id, geminiAdapter),
     zcode: pruned(ZCODE.id, zcodeAdapter),
     ...(opencodeAdapter === undefined ? {} : { opencode: pruned(OPENCODE.id, opencodeAdapter) }),
@@ -1690,7 +1781,7 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
   // 丢的却是「下一轮工具调用能不能带上签名」。
   ctx.effect(() => () => { void geminiSigStore.flush().catch(() => {}) })
 
-  registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, modelAdapters, {
+  registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, {
     ...config,
     // ⚠️ 配额等附属查询必须复用同一出口；省略会让 gemini-credits 回落到裸 fetch。
     fetcher: network.fetch,

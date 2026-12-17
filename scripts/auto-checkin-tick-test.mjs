@@ -8,13 +8,13 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { registerHooks } from 'node:module'
+import { registerHooks, syncBuiltinESMExports } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 const sourceRoot = new URL('../vendor/channel-pack/src/', import.meta.url).href
 const kernel = new URL('./lib/channel-pack-kernel.mjs', import.meta.url).href
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-checkin-tick-'))
-process.env.DSH_CHANNEL_PACK_HOME = scratch
+process.env.DSH_CHANNEL_PACK_STATE_DIR = scratch
 
 // 用 typescript 的 transpileModule 而不是 Node 内置 strip：后者不支持构造函数参数
 // 属性（依赖链里的 channel-pack-store 就用了），会直接抛 ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX。
@@ -41,7 +41,7 @@ registerHooks({
   },
 })
 
-const { createAutoCheckin, AUTO_CHECKIN_TICK_MS, AUTO_CHECKIN_RETRY_MS } =
+const { createAutoCheckin, createAutoCheckinStore, AUTO_CHECKIN_FILE, AUTO_CHECKIN_TICK_MS, AUTO_CHECKIN_RETRY_MS } =
   await import('../vendor/channel-pack/src/auto-checkin.ts')
 
 let checks = 0
@@ -87,6 +87,77 @@ function harness({ doc = {}, clock = utc8('2026-10-27', 16) } = {}) {
 }
 
 const settle = () => new Promise(resolve => setImmediate(resolve))
+
+const checkinFile = path.join(scratch, 'channel-pack', AUTO_CHECKIN_FILE)
+const fileStore = warnings => createAutoCheckinStore({
+  profileContext: { home: scratch }, logger: { warn: message => warnings.push(message) },
+})
+async function assertDisabledFileStore(warnings) {
+  let listCalls = 0, claimCalls = 0
+  const checkin = createAutoCheckin({
+    store: fileStore(warnings),
+    listProviderIds: async () => { listCalls++; return ['fixture'] },
+    claim: async () => { claimCalls++; return { ok: true, value: {} } },
+  })
+  assert.equal(checkin.state().enabled, false)
+  await checkin.runIfDue()
+  assert.equal(listCalls, 0)
+  assert.equal(claimCalls, 0)
+}
+
+await check('missing auto-checkin document keeps the enabled default', async () => {
+  const warnings = []
+  assert.equal(fileStore(warnings).load().enabled, true)
+  assert.deepEqual(warnings, [])
+})
+
+await check('valid disabled document prevents automatic claims', async () => {
+  fs.mkdirSync(path.dirname(checkinFile), { recursive: true })
+  fs.writeFileSync(checkinFile, JSON.stringify({ enabled: false }))
+  const warnings = []
+  await assertDisabledFileStore(warnings)
+  assert.deepEqual(warnings, [])
+})
+
+await check('truncated auto-checkin document stays disabled and logs the path', async () => {
+  fs.writeFileSync(checkinFile, '{"enabled":false')
+  const warnings = []
+  await assertDisabledFileStore(warnings)
+  assert.equal(warnings.length, 1)
+  assert.ok(warnings[0].includes(checkinFile))
+  assert.match(warnings[0], /自动签到已关闭.*SyntaxError/)
+  assert.equal(fs.readFileSync(checkinFile, 'utf8'), '{"enabled":false')
+})
+
+await check('unreadable auto-checkin document stays disabled and logs EACCES', async () => {
+  fs.writeFileSync(checkinFile, JSON.stringify({ enabled: false }))
+  const readFile = fs.readFileSync
+  fs.readFileSync = (file, ...args) => {
+    if (file === checkinFile) throw Object.assign(new Error('EACCES: fixture read denied'), { code: 'EACCES' })
+    return readFile(file, ...args)
+  }
+  syncBuiltinESMExports()
+  const warnings = []
+  try {
+    await assertDisabledFileStore(warnings)
+  } finally {
+    fs.readFileSync = readFile
+    syncBuiltinESMExports()
+  }
+  assert.equal(warnings.length, 1)
+  assert.ok(warnings[0].includes(checkinFile))
+  assert.match(warnings[0], /自动签到已关闭.*EACCES/)
+})
+
+await check('non-object auto-checkin documents stay disabled with a diagnostic', async () => {
+  for (const raw of ['null', '[]', 'false']) {
+    fs.writeFileSync(checkinFile, raw)
+    const warnings = []
+    await assertDisabledFileStore(warnings)
+    assert.equal(warnings.length, 1)
+    assert.match(warnings[0], /自动签到已关闭.*配置必须是对象/)
+  }
+})
 
 await check('start() 挂上跨天巡检，间隔取自 tickMs', async () => {
   const { checkin, timers } = harness()

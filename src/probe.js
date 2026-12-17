@@ -14,6 +14,7 @@
  * @module src/probe.js
  */
 
+import { discardResponseBody } from './response-body.js'
 import { applyFingerprint, endpointFor, sessionForConversation, wireFor } from './upstream.js'
 import { CODE, postStreamed } from './http.js'
 import { egressFetch } from './egress.js'
@@ -192,7 +193,10 @@ export async function detectEgress({ signal, timeoutMs = 8000 } = {}) {
     signal?.addEventListener('abort', relayAbort, { once: true })
     try {
       const response = await egressFetch(source.url, { signal: controller.signal, redirect: 'error', headers: { accept: 'application/json' } })
-      if (!response.ok) continue
+      if (!response.ok) {
+        discardResponseBody(response)
+        continue
+      }
       const payload = await response.json()
       const ip = source.pick(payload)
       if (typeof ip !== 'string' || ip === '') continue

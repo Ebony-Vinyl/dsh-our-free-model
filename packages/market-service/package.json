@@ -1,0 +1,14 @@
+{
+  "name": "@ofm/market-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "scripts": {
+    "start": "node ./server.mjs",
+    "test": "node --test --test-reporter=tap ./tests/market-stats.test.mjs"
+  },
+  "license": "MIT"
+}

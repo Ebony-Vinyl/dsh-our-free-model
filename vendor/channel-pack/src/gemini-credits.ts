@@ -64,6 +64,7 @@
  */
 
 import { roundCredits, type CreditBalance, type CreditPackage } from './credits.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import {
   GEMINI,
   GEMINI_CREDITS_TIMEOUT_MS,
@@ -421,7 +422,10 @@ async function requestAccountTier(
     body: GEMINI_LOAD_CODE_ASSIST_BODY,
     signal: AbortSignal.timeout(GEMINI_CREDITS_TIMEOUT_MS),
   })
-  if (!response.ok) return undefined
+  if (!response.ok) {
+    discardResponseBody(response)
+    return undefined
+  }
   const text = await response.text().catch(() => '')
   if (text === '') return undefined
   try {

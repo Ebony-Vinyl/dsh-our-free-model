@@ -8,7 +8,7 @@
  *           account.reorder / account.refresh / account.retest / account.retestAll /
  *           account.test / account.reset / account.resetAll / login.poll /
  *           credits.status / credits.claimAll / credits.balances /
- *           model.list / model.setDisabled /
+ *           model.list / model.setDisabled / model.getMaxContext / model.setMaxContext /
  *           captcha.demand / captcha.carrierUrl / captcha.contribute（内部载体，
  *           载体页见 src/zcode-carrier-page.ts 与 src/captcha-carrier-server.ts）/
  *           backup.export / backup.import / backup.status
@@ -47,7 +47,7 @@ import type { ZcodeBalanceResult } from './zcode-upstream.js'
 import { ZCODE_LOGIN_PROVIDER, type ZcodeLoginProvider } from './zcode-login.js'
 import type { RaccoonCredential } from './raccoon.js'
 import type { StartedRaccoonLoginFlow } from './raccoon-login-page.js'
-import { MINIMAX } from './minimax-product.js'
+import { MINIMAX, MINIMAX_INTL, type MinimaxProduct } from './minimax-product.js'
 import type { MinimaxAuth, StartedMinimaxLoginFlow } from './minimax-auth.js'
 import { isMinimaxRefreshable, minimaxCredentialExpiresAtMs } from './minimax.js'
 import type { MinimaxCredential } from './minimax.js'
@@ -64,6 +64,7 @@ import { LOOMY_TASK_POINTS, LOOMY_TASK_TITLES } from './loomy-onboarding.js'
 import { LOBSTERAI } from './lobsterai-product.js'
 import { QODER, QODER_CN, qoderCatalogInfo, type QoderProduct } from './qoder-product.js'
 import { TRAE } from './trae-product.js'
+import { readTraeMaxContext, writeTraeMaxContext } from './trae-max-context.js'
 import { CLINE } from './cline-product.js'
 import {
   isLobsteraiRefreshable,
@@ -120,7 +121,7 @@ import {
   retestAccount,
   retestAllAccounts,
 } from './account-probe.js'
-import { exportBackup, importBackup } from './backup.js'
+import { BackupBusyError, BackupFormatError, BackupRecoveryError, BackupUnlinkedCredentialError, exportBackup, importBackup } from './backup.js'
 import { handleOpencodeRpc } from './opencode-rpc.js'
 import { clearDeadModels, deadModelIdsFor } from './dead-model-store.js'
 import { OPENCODE } from './opencode-product.js'
@@ -761,13 +762,18 @@ export function registerChannelPackRpc(
   zcode: ZcodeAuth,
   /**
    * Gemini（Google Cloud Code Assist 免费线）实例（本地回调 OAuth）。
-   *
-   * ⚠️ **必须排在最后一个 provider 形参位**（即 `zcode` 之后、`modelAdapters`
-   * 之前）：本仓库全部 `registerChannelPackRpc` 调用点都是**位置传参**，历史上已因
-   * 少传/插队错位复发 6 次。新 provider 一律**追加**在末尾，既有的 14 个调用点
-   * 才不用逐个补占位。
    */
   gemini: GeminiAuth,
+  /**
+   * MiniMax Code **国际版**实例（`minimax.io`；与中国版同协议、不同 product）。
+   *
+   * ⚠️ 新 provider 一律**追加**在 provider 形参末尾（`modelAdapters` 之前）。
+   * 本仓库 `registerChannelPackRpc` 的调用点全部是**位置传参**：`src/index.ts`
+   * 与 `scripts/qoder-catalog-test.mjs` 必须同步补上这个实参；把可选实参插在
+   * `modelAdapters` 之前而不更新调用点，会让 `modelAdapters` 错位到
+   * `minimaxIntl` 槽位（历史上这类错位已复发 6 次）。
+   */
+  minimaxIntl: MinimaxAuth,
   /**
    * provider → 适配器实例（可选）。
    *
@@ -781,7 +787,7 @@ export function registerChannelPackRpc(
   ctx.inject(['connection'], (connectionCtx) => {
     registerChannelPackEndpoints(
       connectionCtx as Context, pool, lobsterai,
-      qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, modelAdapters, config,
+      qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, config,
     )
   })
 }
@@ -891,6 +897,8 @@ function registerChannelPackEndpoints(
   minimax: MinimaxAuth,
   zcode: ZcodeAuth,
   gemini: GeminiAuth,
+  /** MiniMax Code 国际版实例（与 `minimax` 同协议、不同 product）。 */
+  minimaxIntl: MinimaxAuth,
   modelAdapters?: Readonly<Record<string, ModelCatalogSource>>,
   config: ChannelPackRpcConfig = {},
 ): void {
@@ -926,6 +934,31 @@ function registerChannelPackEndpoints(
   const requireQoderFamily = (provider: string): QoderFamilyMember => {
     const member = qoderFamily.find((item) => item.product.id === provider)
     if (member === undefined) throw new Error(`Unknown Qoder family provider: ${provider}`)
+    return member
+  }
+
+  /**
+   * MiniMax **同协议族**成员：国际版（`minimax.io`）与中国版（`minimax.cn`）
+   * 共用同一组 RPC 实现，只换 `product` 与 `auth` 实例（口径同 Qoder family）。
+   *
+   * ⚠️ 两站是**独立 provider**（账号池、凭据前缀、模型目录全部分区），不要按
+   * 「同一 provider 内按账号切站点」理解 —— 适配器在构造时固定 `apiHost`。
+   */
+  interface MinimaxFamilyMember {
+    readonly product: MinimaxProduct
+    readonly auth: MinimaxAuth
+  }
+  const minimaxFamily: readonly MinimaxFamilyMember[] = [
+    { product: MINIMAX, auth: minimax },
+    { product: MINIMAX_INTL, auth: minimaxIntl },
+  ]
+  /** 该 provider 是否属于 MiniMax 同族（国内站或国际站）。 */
+  const isMinimaxFamily = (provider: string): boolean =>
+    minimaxFamily.some((member) => member.product.id === provider)
+  /** 取同族成员；不存在时抛错（调用方必须先过 `isMinimaxFamily()`）。 */
+  const requireMinimaxFamily = (provider: string): MinimaxFamilyMember => {
+    const member = minimaxFamily.find((item) => item.product.id === provider)
+    if (member === undefined) throw new Error(`Unknown MiniMax family provider: ${provider}`)
     return member
   }
 
@@ -1552,10 +1585,14 @@ if (provider === LOBSTERAI.id) {
           })
 
           return { ok: true, value: { accountId: id, loginUrl: raccoonStarted.loginUrl } }
-        } else if (provider === MINIMAX.id) {
-          // MiniMax Code（中国版）走 **OAuth 设备码 + PKCE**（与 Qoder 同型：
-          // 不起本地监听端口，`startLogin` 立即返回指向 `agent.minimax.cn` 的
+        } else if (isMinimaxFamily(provider)) {
+          // MiniMax Code 走 **OAuth 设备码 + PKCE**（与 Qoder 同型：
+          // 不起本地监听端口，`startLogin` 立即返回指向**该产品站点**的
           // `verification_uri_complete`，后台轮询换 token）。
+          //
+          // 中国版（`minimax.cn`）与国际版（`minimax.io`）共用本分支：两站的
+          // OAuth 常量与端点路径实测同形，差异全部收敛在 `product`
+          //（`accountHost` / `apiHost` / `region` / 凭据 ref 前缀）。
           //
           // ⚠️ 绝不能在用户授权完成后才返回 loginUrl —— `window.open` 只在
           //    用户手势窗口内有效，那时手势早已过期、弹窗必被拦截。
@@ -1563,9 +1600,12 @@ if (provider === LOBSTERAI.id) {
           // ⚠️ 先登记**占位条目**（无凭据），使前端 `login.poll` 能立即看到该账号；
           //    登录成功后再回填昵称与 `expiresAt`。失败则删除占位条目。
           //    写法照 `RACCOON.id` 分支（那是已验证的形态）。
+          const member = requireMinimaxFamily(provider)
+          const minimaxProduct = member.product
+          const minimaxAuth = member.auth
           await pool.addAccount({
             id,
-            provider: MINIMAX.id,
+            provider: minimaxProduct.id,
             nickname: id,
             enabled: true,
             credentialRef: refName,
@@ -1575,23 +1615,25 @@ if (provider === LOBSTERAI.id) {
 
           let minimaxStarted: StartedMinimaxLoginFlow
           try {
-            minimaxStarted = await minimax.startLogin()
+            minimaxStarted = await minimaxAuth.startLogin()
           } catch (error) {
             // 设备码申请失败：删掉占位条目，不留幽灵账号。
             void pool.removeAccount(id).catch(() => {})
             const reason = error instanceof Error ? error.message : String(error)
-            throw new Error(`无法启动 MiniMax 登录（设备码申请失败）：${reason}`)
+            throw new Error(`无法启动 ${minimaxProduct.displayName} 登录（设备码申请失败）：${reason}`)
           }
 
           minimaxStarted.result.then(async (credential) => {
-            const result = await minimax.persistLogin(credential, { refName })
+            const result = await minimaxAuth.persistLogin(credential, { refName })
             await pool.updateAccount(id, {
               // ⚠️ `persistLogin` 的 `accountId` 对真实凭据**恒为 `undefined`** ——
               // MiniMax 的 `access_token` **不是 JWT**（`mmoat_` 前缀、60 字符、
               // 0 个点），故 `decodeJwtSub` 恒不命中、`account_id` 不会被写入。
               // 这是**预期行为**（账号 id 由本层生成），不是缺陷：此时退化为 `id`。
               // 一旦上游改发 JWT，这里会自动用上服务端的 account_id。
-              nickname: result.accountId === undefined ? id : `MiniMax ${result.accountId.slice(0, 8)}`,
+              nickname: result.accountId === undefined
+                ? id
+                : `${minimaxProduct.id === MINIMAX_INTL.id ? 'MiniMax Intl' : 'MiniMax'} ${result.accountId.slice(0, 8)}`,
               // ⚠️ **必须用 `minimaxCredentialExpiresAtMs`**（优先 `expires_at`，
               // 它由 OAuth 响应的 `expires_in` 自算）—— 不能指望从 token 解 JWT，
               // 那样会得到 `undefined`，UI 永远显示「未知」。
@@ -1600,7 +1642,7 @@ if (provider === LOBSTERAI.id) {
               refreshable: isMinimaxRefreshable(credential),
             })
           }).catch((error: unknown) => {
-            ctx.logger.warn(`[channel-pack] background ${MINIMAX.id} login failed for ${id}: ${String(error)}`)
+            ctx.logger.warn(`[channel-pack] background ${minimaxProduct.id} login failed for ${id}: ${String(error)}`)
             // 登录失败：移除占位条目，避免留下无凭据的幽灵账号
             void pool.removeAccount(id).catch(() => {})
           })
@@ -1872,10 +1914,14 @@ if (provider === LOBSTERAI.id) {
               await raccoon.refreshAccountCredential(entry.credentialRef, pool, entry.id)
               break
             case MINIMAX.id:
+            case MINIMAX_INTL.id:
               // MiniMax **有** refresh 端点（`/oauth2/token` 的 refresh_token 授权），
               // 这里是真续期。⚠️ 必须传 pool + entry.id —— 续期后要把新的
               // `expiresAt` 写回账号池，否则 UI 一直显示「已过期」。
-              await minimax.refreshAccountCredential(entry.credentialRef, pool, entry.id)
+              // 两站共用一个分支：`auth` 由 `entry.provider` 决定。
+              await requireMinimaxFamily(entry.provider).auth.refreshAccountCredential(
+                entry.credentialRef, pool, entry.id,
+              )
               break
             case ZCODE.id:
               /**
@@ -2399,19 +2445,22 @@ if (provider === LOBSTERAI.id) {
             } satisfies RpcCreditsStatusResponse,
           }
         }
-        if (req.provider === MINIMAX.id) {
+        if (isMinimaxFamily(req.provider)) {
           // ⚠️ MiniMax **有**独立的签到状态端点（`/minimax-cloud/api/v1/signin/status`），
           // 与 LobsterAI/TRAE/Cline 那几个「如实返回 null」的 provider 不同 ——
           // 故走共享 helper 真查（`fetchMinimaxSigninStatus` 失败时返回 null，
           // 由 helper 逐账号 try/catch 兜住，单账号失败不中断整体）。
           //
+          // ⚠️ 国内站与国际站共用本分支：状态端点路径相同，主机与 `timezone_id`
+          // 之外的差异全部由 `product` 承担（见 `requireMinimaxFamily`）。
+          //
           // ⚠️ **判据是 `is_today && status===3`**（见 `minimaxPanelToCheckinStatus`），
           // 不是「没有 Claimable」。`active` 恒 true（拿到响应即 true）。
           const minimaxStatusAccounts = await pool.listAccounts(req.provider)
-          const value = await collectCreditsStatus<MinimaxCredential, undefined>(
-            minimaxStatusAccounts, undefined, {
+          const value = await collectCreditsStatus<MinimaxCredential, MinimaxProduct>(
+            minimaxStatusAccounts, requireMinimaxFamily(req.provider).product, {
               resolve: (ref) => ctx.credentials.resolve(ref),
-              fetchStatus: (credential) => fetchMinimaxSigninStatus(credential),
+              fetchStatus: (credential, product) => fetchMinimaxSigninStatus(credential, undefined, product),
               warn: (msg) => ctx.logger?.warn?.(msg),
             },
           )
@@ -2547,7 +2596,7 @@ if (provider === LOBSTERAI.id) {
             },
           }
         }
-        if (req.provider === MINIMAX.id) {
+        if (isMinimaxFamily(req.provider)) {
           // ⚠️ **必须开启状态预检**（`precheckStatus` 默认为 true，不要传 false）。
           //
           // 理由与 TRAE 那条同型（见上方 TRAE 分支的详细注释）：MiniMax 的
@@ -2556,12 +2605,16 @@ if (provider === LOBSTERAI.id) {
           // 第二道防线 —— 若某天服务端对已领账号也回 `claim_result: 1`，
           // 预检能靠 `todayCheckedIn` 先挡住，避免把「今天已领」报成「+积分」。
           // 反之传 false 会让已签到账号走到 claim 请求（多发一次 POST）。
-          const value = await collectClaimResults<MinimaxCredential, undefined>(accounts, undefined, {
-            resolve: (ref) => ctx.credentials.resolve(ref),
-            fetchStatus: (credential) => fetchMinimaxSigninStatus(credential),
-            claim: (credential) => claimMinimaxDailyCheckin(credential),
-            warn: (msg) => ctx.logger?.warn?.(msg),
-          })
+          //
+          // 国内站与国际站共用本分支，站点差异由 `product` 承担。
+          const value = await collectClaimResults<MinimaxCredential, MinimaxProduct>(
+            accounts, requireMinimaxFamily(req.provider).product, {
+              resolve: (ref) => ctx.credentials.resolve(ref),
+              fetchStatus: (credential, product) => fetchMinimaxSigninStatus(credential, undefined, product),
+              claim: (credential, product) => claimMinimaxDailyCheckin(credential, undefined, product),
+              warn: (msg) => ctx.logger?.warn?.(msg),
+            },
+          )
           return { ok: true, value: value satisfies RpcCreditsClaimAllResponse }
         }
         if (req.provider === ZCODE.id) {
@@ -2772,7 +2825,7 @@ if (provider === LOBSTERAI.id) {
             } satisfies RpcCreditsBalancesResponse,
           }
         }
-        if (req.provider === MINIMAX.id) {
+        if (isMinimaxFamily(req.provider)) {
           // 余额来自 `GET /minimax-cloud/api/v1/credit/details`。
           //
           // ⚠️ **该端点是平铺响应**（`total_count` 与 `base_resp` 同级、**没有
@@ -2781,11 +2834,15 @@ if (provider === LOBSTERAI.id) {
           // ⚠️ 查不到时（null）由 helper 统一补「余额查询失败」文案，卡片显示
           // 原因而非 0 —— 这与「余额为 0」是**两回事**，不能混为一谈
           //（本机实测 `total_count: 0` 且 `details` 缺失正是「真的为 0」）。
-          const values = await collectCreditBalances<MinimaxCredential, undefined>(accounts, undefined, {
-            resolve: (ref) => ctx.credentials.resolve(ref),
-            fetchBalance: (credential) => fetchMinimaxCreditBalance(credential),
-            warn: (msg) => ctx.logger?.warn?.(msg),
-          })
+          //
+          // 国内站与国际站共用本分支，站点差异由 `product` 承担。
+          const values = await collectCreditBalances<MinimaxCredential, MinimaxProduct>(
+            accounts, requireMinimaxFamily(req.provider).product, {
+              resolve: (ref) => ctx.credentials.resolve(ref),
+              fetchBalance: (credential, product) => fetchMinimaxCreditBalance(credential, undefined, product),
+              warn: (msg) => ctx.logger?.warn?.(msg),
+            },
+          )
           return { ok: true, value: { accounts: values } satisfies RpcCreditsBalancesResponse }
         }
         if (req.provider === GEMINI.id) {
@@ -3194,9 +3251,12 @@ if (provider === LOBSTERAI.id) {
             if (!known.has(id)) catalog.push({ id, name: id })
           }
         }
+        const catalogInfo = (catalogSource as {
+          catalogInfo?: () => NonNullable<RpcModelListResponse['catalog']>
+        } | undefined)?.catalogInfo
         const value: RpcModelListResponse = {
           ...isQoderFamily(req.provider)
-            ? { catalog: qoderCatalogInfo(requireQoderFamily(req.provider).product) }
+            ? { catalog: catalogInfo?.() ?? qoderCatalogInfo(requireQoderFamily(req.provider).product) }
             : {},
           models: catalog.map((model) => ({
             id: model.id,
@@ -3212,6 +3272,22 @@ if (provider === LOBSTERAI.id) {
           })),
         }
         return { ok: true, value }
+      }
+
+      case 'model.getMaxContext': {
+        if (request?.provider !== TRAE.id) {
+          return { ok: false, error: { code: 'bad-request', message: 'provider 必须为 trae' } }
+        }
+        return { ok: true, value: readTraeMaxContext(ctx) }
+      }
+
+      case 'model.setMaxContext': {
+        if (request?.provider !== TRAE.id || typeof request.on !== 'boolean') {
+          return { ok: false, error: { code: 'bad-request', message: 'provider 必须为 trae，on 必须为布尔值' } }
+        }
+        writeTraeMaxContext(ctx, request.on)
+        broadcastCatalogChanged(ctx)
+        return { ok: true, value: readTraeMaxContext(ctx) }
       }
 
       // 打开/关闭某个模型。写入后**不重建适配器**：适配器的 listModels 每次
@@ -3386,9 +3462,8 @@ if (provider === LOBSTERAI.id) {
        *   在冷缓存时会**后台**补拉，但不阻塞本次返回）；
        * - 账号用 `pool.listAccountsByProvider()`（同步读内存）。
        *
-       * ⚠️ **不得**改用 `pool.listAccounts()` —— 那个方法会对每个账号调
-       * `credentials.describe()`（异步 IO），8 个供应商逐个解析凭据会明显
-       * 拖慢设置页首屏，而我们**只需要计数**，不需要凭据状态。
+       * Gemini reserves an account before OAuth finishes. Check credentials only
+       * for Gemini so an authorization placeholder cannot count as connected.
        *
        * 适配器缺失（外部/旧适配器）时 `total = 0`、`closed = false`：
        * 保守判为「未关闭」，让用户可以尝试操作，而不是误报成已关闭。
@@ -3415,13 +3490,17 @@ if (provider === LOBSTERAI.id) {
             }
           }
           const entries = pool.listAccountsByProvider(provider)
+          const enabledEntries = entries.filter(entry => entry.enabled !== false)
+          const geminiReady = provider === GEMINI.id
+            ? (await Promise.all(enabledEntries.map(entry => pool.resolveCredentialForAccount(entry.id))))
+                .filter(credential => typeof credential?.access_token === 'string' && credential.access_token.length > 0).length
+            : undefined
           statuses[provider] = {
             models: { total, disabled },
             accounts: {
               total: entries.length,
-              // 与适配器一致的判据：`enabled !== false` 视为启用
-              //（老文档可能缺该字段，缺省语义等同启用）。
-              enabled: entries.filter((entry) => entry.enabled !== false).length,
+              enabled: geminiReady ?? enabledEntries.length,
+              ...(geminiReady === undefined ? {} : { pending: enabledEntries.length - geminiReady }),
             },
             closed: total > 0 && disabled === total,
           }
@@ -3737,7 +3816,12 @@ if (provider === LOBSTERAI.id) {
       // 安全约定：加密在浏览器侧完成（PBKDF2 + AES-GCM），RPC 只接收/返回
       // 明文载荷；明文 JSON 不经过本层持久化与日志。
       case 'backup.export': {
-        const result = await exportBackup(pool, ctx.credentials)
+        let result
+        try { result = await exportBackup(pool, ctx.credentials) }
+        catch (error) {
+          if (error instanceof BackupBusyError) return { ok: false, error: { code: 'backup-busy', message: error.message } }
+          throw error
+        }
         const value: RpcBackupExportResponse = {
           payload: result.payload,
           warnings: result.warnings,
@@ -3745,12 +3829,17 @@ if (provider === LOBSTERAI.id) {
         return { ok: true, value }
       }
 
-      // 导入 = 整体替换（还原快照，不是合并）。写入顺序刻意「先凭据、后账号池」：
-      // 账号池整体替换成功后，门控（hasLoggedInAccount）与黑名单立即反映新状态；
-      // 若凭据写入中途失败（非法 ref 等），只跳过该条、不中断整体。
       case 'backup.import': {
         const req = payload as RpcBackupImportRequest
-        const result = await importBackup(ctx.credentials, pool, req.payload)
+        let result
+        try { result = await importBackup(ctx.credentials, pool, req.payload) }
+        catch (error) {
+          if (error instanceof BackupBusyError) return { ok: false, error: { code: 'backup-busy', message: error.message } }
+          if (error instanceof BackupFormatError) return { ok: false, error: { code: 'backup-invalid', message: error.message } }
+          if (error instanceof BackupUnlinkedCredentialError) return { ok: false, error: { code: 'backup-unlinked-credential', message: error.message } }
+          if (error instanceof BackupRecoveryError) return { ok: false, error: { code: 'backup-recovery-needed', message: error.message } }
+          return { ok: false, error: { code: 'backup-write-failed', message: '无法写入备份，原账号和设置已保留' } }
+        }
         // 导入会改变账号集合（门控依赖 hasLoggedInAccount）与模型黑名单，
         // 必须广播目录变更，否则界面仍显示旧目录。
         broadcastCatalogChanged(ctx)
@@ -3770,6 +3859,7 @@ if (provider === LOBSTERAI.id) {
       case 'backup.status': {
         const state = pool.getStateSnapshot()
         const value: RpcBackupStatusResponse = {
+          atomicImport: true,
           accounts: state.accounts.length,
           withoutExpiry: state.accounts.filter((entry) => entry.expiresAt === undefined).length,
         }
