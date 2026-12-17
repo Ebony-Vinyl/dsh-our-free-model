@@ -18,3 +18,17 @@
 | Kilo | [#1314](https://github.com/Ebony-Vinyl/dsh-our-free-model/issues/1314) 是一条匿名入口提示注册的报告，影响范围尚未知。正式版已有使用[官方 Kilo Gateway Key](https://kilo.ai/docs/gateway/authentication) 的聚合入口；它不等同匿名车道，按[账户计费政策](https://kilo.ai/docs/gateway/usage-and-billing)使用。 |
 
 可以复用 Magpie 的通用设计来减少误报和重放：[目录证据](https://github.com/yetone/magpie/issues/10239)、[有限重试](https://github.com/yetone/magpie/issues/1421)、[断流回归](https://github.com/yetone/magpie/blob/3bf298e70a5949c146d18a8f595ed89f5601b68f/internal/gateway/stream_cut_test.go)。这些不是渠道权益，也不证明所有功能都已迁移。
+
+## 对照 Magpie 做法的 OFM 自有实现
+
+这些公共规则在 OFM 自己的路径上生效，不要求安装或启动 Magpie。只在相同请求契约确实存在时复用行为，不把一种厂商接口硬套到另一种。
+
+| 共有环节 | OFM 负责处 | 可验证的边界 |
+| --- | --- | --- |
+| 匿名目录刷新 | `src/core/runtime.js` 和发布 bundle | 空、失败或仅付费的结果不覆盖免费目录；成功的非空免费名单仍可移除旧条目。 |
+| 发出内容后的断流 | `src/adapter.js` 的订阅路径 | 已发文字或工具调用后，不向宿主返回可重放错误。未输出的请求规则不变。 |
+| 本机渠道中继等待 | `src/chan-relay.js` | 请求上传完成后才开始等待响应头；超时只返回一次 504。不重试，也不把已开始的慢流截断。 |
+| Anthropic 用量语义 | API3 通用传输 `src/plugin-platform/transport/wires.mjs` | 后续累计缓存读/写覆盖旧值但不相加；实报零是零，未报字段保留已知值。旧解码器另行验证。 |
+| 状态筛选与徽标 | 独立端 `models-data.mjs` / `models.tsx` | 目录可见、实测状态和 EAC 网关不可达按同一口径呈现；不新增探测，不改变是否允许路由。 |
+
+仍需分别验证的，是每个有授权的真实部署能否完成目录读取、一次正常对话与一次正常流式收尾。这里的回环测试不等于实机通过，也不会改变厂商对套餐、登录和地区的规则。

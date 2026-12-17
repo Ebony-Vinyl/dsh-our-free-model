@@ -30,6 +30,7 @@ const HOP_HEADER = 'x-ofm-chan-relay-hop'
 
 /** Cap for a body this relay will buffer to fold a developer role. */
 const RELAY_BODY_LIMIT = 16 * 1024 * 1024
+const RELAY_HEADER_WAIT_MS = 300_000
 
 /** The gateway's own surface — nothing else is forwarded. */
 const FORWARDED_PATHS = new Set([
@@ -199,7 +200,9 @@ export function chanGatewayEnabled(env = process.env) {
  * `requestBodyLimit` is a test seam for the 413 path; production callers keep
  * the 16 MiB default.
  */
-export async function startChanRelay({ config, log = () => {}, requestBodyLimit = RELAY_BODY_LIMIT }) {
+export async function startChanRelay({
+  config, log = () => {}, requestBodyLimit = RELAY_BODY_LIMIT, responseHeaderTimeoutMs = RELAY_HEADER_WAIT_MS,
+}) {
   const bodyLimit = Number.isFinite(requestBodyLimit) && requestBodyLimit > 0
     ? Math.trunc(requestBodyLimit)
     : RELAY_BODY_LIMIT
@@ -302,7 +305,23 @@ export async function startChanRelay({ config, log = () => {}, requestBodyLimit 
     const abortResponse = () => {
       if (!res.destroyed && !res.writableEnded) res.destroy()
     }
+    let headerTimer
+    let headerTimedOut = false
+    let receivedHeaders = false
+    const clearHeaderTimer = () => { clearTimeout(headerTimer); headerTimer = undefined }
+    // Bound the wait after upload, without imposing a lifetime on an active SSE body.
+    target.once('finish', () => {
+      if (receivedHeaders || target.destroyed) return
+      headerTimer = setTimeout(() => {
+        headerTimedOut = true
+        target.destroy(new Error('gateway response header deadline expired'))
+      }, responseHeaderTimeoutMs)
+      headerTimer.unref?.()
+    })
+    target.once('close', clearHeaderTimer)
     target.on('response', upstream => {
+      receivedHeaders = true
+      clearHeaderTimer()
       const relayed = { ...upstream.headers, ...corsHeaders() }
       delete relayed.connection
       delete relayed['keep-alive']
@@ -321,6 +340,7 @@ export async function startChanRelay({ config, log = () => {}, requestBodyLimit 
       // A TCP reset can fail the request before the response emits its error.
       // Ending a chunked response here would make its truncated body look complete.
       if (res.headersSent) abortResponse()
+      else if (headerTimedOut) openAiError(res, 504, 'server_error', 'the channel gateway did not respond in time')
       else openAiError(res, 502, 'server_error', 'the channel gateway did not answer (is it enabled?)')
     })
     // A caller that walks away takes its upstream request with it.

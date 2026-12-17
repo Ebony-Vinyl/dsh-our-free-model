@@ -8,7 +8,7 @@ import { buildCatalog, buildEacCatalog, buildExtensionCatalog, buildKiloCatalog,
 import { buildAggregateCatalog } from '../src/aggregate.js'
 import { buildComboCatalog, normalizeCombos } from '../src/combos.js'
 import { subscriptionCatalog } from '../src/subscription-adapter.js'
-import { filterModels, testModelIdFor } from '../packages/standalone/frontend/models-data.mjs'
+import { filterModels, modelAvailabilityState, testModelIdFor } from '../packages/standalone/frontend/models-data.mjs'
 import { visibilityCopy } from '../packages/standalone/frontend/visibility-data.mjs'
 import { DICT as consoleDict, t as consoleT, numLocale, providerText } from '../packages/standalone/frontend/i18n.mjs'
 import { formatNumber, formatCompact } from '../packages/standalone/frontend/format.mjs'
@@ -656,6 +656,21 @@ assert.equal(nodes(savedCard).find(node => node.type === ChainCapacity).props.ca
 assert.ok(nodes(ChainCapacity({ t, capacity })).some(node => node.children.includes(`${t('tag.context')} 1.0M`)))
 console.log('ok  combo picker capacities, saved card and live server intersection refresh')
 
+const availabilityFixtures = [
+  { id: 'listed', name: 'Listed only', availabilitySource: 'listing', availability: 'unknown' },
+  { id: 'probed', name: 'Probed', availabilitySource: 'manual', availability: 'available' },
+  { id: 'eac', name: 'EAC', channel: 'eac', availabilitySource: 'listing', availability: 'available' },
+  { id: 'unknown', name: 'Unknown' },
+]
+const availableIds = (availability, blocked) => filterModels(availabilityFixtures, { availability }, blocked).map(row => row.id)
+assert.deepEqual(availableIds('listed', true), ['listed'])
+assert.deepEqual(availableIds('available', true), ['probed'])
+assert.deepEqual(availableIds('region-blocked', true), ['eac'])
+assert.deepEqual(availableIds('unknown', true), ['unknown'])
+assert.deepEqual(availableIds('listed', false), ['listed', 'eac'])
+assert.deepEqual(availableIds('all', true), availabilityFixtures.map(row => row.id))
+console.log('ok  models availability filters and badges share catalog, probe and EAC evidence')
+
 // Compile the actual standalone page in memory, without rebuilding web output.
 const require = createRequire(import.meta.url)
 let transformSync
@@ -689,7 +704,7 @@ const recalculateVisibility = () => {
 }
 recalculateVisibility()
 const context = {
-  ...react, h: react.createElement, Fragment: 'fragment', providers: [], filterModels, testModelIdFor, visibilityCopy, t: consoleT, numLocale, formatNumber, formatCompact, providerText,
+  ...react, h: react.createElement, Fragment: 'fragment', providers: [], filterModels, modelAvailabilityState, testModelIdFor, visibilityCopy, t: consoleT, numLocale, formatNumber, formatCompact, providerText,
   URL,
   document: { documentElement: { lang: 'en' } },
   window: { confirm: () => true, location: { href: 'http://localhost/' } },

@@ -25,13 +25,20 @@ export function describeProbe(outcome, t, stateName) {
   }).join('; ')
 }
 
+/** 同一个证据状态同时供筛选和徽标使用，不发起任何探测。 */
+export function modelAvailabilityState(model, eacRegionUnavailable = false) {
+  if (eacRegionUnavailable && model.channel === 'eac') return 'region-blocked'
+  if (model.availabilitySource === 'listing') return 'listed'
+  return model.availability ?? 'unknown'
+}
+
 /** 筛选只影响当前视图，不改变模型开关或服务端目录。 */
-export function filterModels(catalog, { search = '', channel = 'all', capability = 'all', availability = 'all', access = 'all' }) {
+export function filterModels(catalog, { search = '', channel = 'all', capability = 'all', availability = 'all', access = 'all' }, eacRegionUnavailable = false) {
   const query = search.trim().toLocaleLowerCase()
   return catalog.filter(model =>
     (channel === 'all' || model.channel === channel)
     && (capability === 'all' || (capability === 'vision' ? model.vision : capability === 'reasoning' ? model.reasoning : !model.vision))
-    && (availability === 'all' || (model.availability ?? 'unknown') === availability)
+    && (availability === 'all' || modelAvailabilityState(model, eacRegionUnavailable) === availability)
     && (access === 'all' || (access === 'routable' ? model.routable : !model.routable))
     && `${model.name} ${model.id}`.toLocaleLowerCase().includes(query))
 }
