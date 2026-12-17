@@ -1609,6 +1609,7 @@ export function transformToSOLOBody(
   openaiBody: Record<string, unknown>,
   modelMapping?: string,
   channel?: string,
+  logger?: { warn?: (...args: unknown[]) => void },
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {
     ...openaiBody,
@@ -1634,7 +1635,7 @@ export function transformToSOLOBody(
   normalizeToolChoice(body)
 
   // ── tools.parameters 序列化 ──
-  normalizeTools(body)
+  normalizeTools(body, logger)
 
   return body
 }
@@ -1677,8 +1678,20 @@ function transformSOLOMessage(msg: Record<string, unknown>): Record<string, unkn
     // 无 content 的消息（如纯 tool_calls assistant）跳过
   } else if (typeof content === 'string') {
     result.content = [{ type: 'text', text: content }]
+  } else if (Array.isArray(content)) {
+    // The array invariant is explicit here (#1296): the upstream wants blocks,
+    // and a bare string or a nested object inside the array is exactly the
+    // opaque 4001 this funnel exists to prevent. Multimodal blocks
+    // ({type:'image_url', ...}) pass through unchanged.
+    result.content = content.flatMap(part => {
+      if (typeof part === 'string') return [{ type: 'text', text: part }]
+      if (typeof part === 'object' && part !== null && typeof (part as Record<string, unknown>).type === 'string') return [part]
+      return []
+    })
+  } else if (typeof content === 'object') {
+    const block = content as Record<string, unknown>
+    result.content = typeof block.type === 'string' ? [block] : [{ type: 'text', text: JSON.stringify(block) }]
   }
-  // 已经是数组 → 透传（兼容多模态）
 
   return result
 }
@@ -1748,26 +1761,54 @@ function normalizeToolChoice(body: Record<string, unknown>): void {
  * SOLO 上游要求 parameters 是 string 类型，OpenAI 标准是 object，
  * 因此须把 parameters 对象序列化为 JSON 字符串。
  */
-function normalizeTools(body: Record<string, unknown>): void {
+function normalizeTools(body: Record<string, unknown>, logger?: { warn?: (...args: unknown[]) => void }): void {
   const raw = body.tools
-  if (!Array.isArray(raw) || raw.length === 0) return
+  // A non-array tools value is not something the upstream can read; passing it
+  // through unnormalised (#1296) only turns a local mistake into an upstream 4001.
+  if (raw === undefined) return
+  if (!Array.isArray(raw)) {
+    delete body.tools
+    delete body.tool_choice
+    return
+  }
+  if (raw.length === 0) return
 
   const out: unknown[] = []
-  for (const item of raw) {
+  let droppedChoice = false
+  for (const [index, item] of raw.entries()) {
     if (typeof item !== 'object' || item === null) continue
     const t = item as Record<string, unknown>
     const fn = t.function as Record<string, unknown> | undefined
-    if (fn === undefined) continue
+    if (!fn || typeof fn !== 'object' || Array.isArray(fn)) {
+      // Dropping silently is what made this class of failure invisible (#1296).
+      logger?.warn?.(`[channel-pack] trae: tools[${index}] has no function definition; dropped`)
+      continue
+    }
     const params = fn.parameters
-    if (typeof params === 'object' && params !== null) {
+    // The upstream field is a Go string: objects AND scalars must be
+    // serialized. The old object-only guard let 5/true through untouched,
+    // which the endpoint rejects with 4001 (#1296).
+    if (params !== undefined && params !== null && typeof params !== 'string') {
+      if (Array.isArray(params)) {
+        if (typeof fn.name === 'string' && fn.name.trim() === body.tool_choice) droppedChoice = true
+        // A JSON-encoded array is syntactically a string schema but not a
+        // valid one -- the model would be told nothing useful. Drop the tool.
+        logger?.warn?.(`[channel-pack] trae: tools[${index}] parameters is an array, not a schema; dropped`)
+        continue
+      }
       fn.parameters = JSON.stringify(params)
     }
     out.push(t)
   }
   if (out.length > 0) {
     body.tools = out
+    if (droppedChoice && body.tool_choice !== 'required' && body.tool_choice !== 'auto'
+      && !out.some(tool => (tool as { function: { name?: unknown } }).function.name === body.tool_choice)) {
+      delete body.tool_choice
+    }
   } else {
     delete body.tools
+    delete body.tool_choice
   }
 }
 
