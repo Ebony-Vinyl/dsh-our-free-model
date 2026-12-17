@@ -14,6 +14,7 @@ interface Provider {
 }
 interface Configuration {
   enabled: boolean; hasKey: boolean; keyHint?: string; baseUrl: string; models: string[]
+  hasProxy?: boolean; proxyHint?: string
   lastTest?: { ok?: boolean; at?: number } | number
 }
 interface Directory { registry: Provider[]; configured: Record<string, Configuration> }
@@ -29,6 +30,10 @@ function ProviderEditor({ provider, configuration, onClose, onSaved }: {
   const [key, setKey] = useState('')
   const [baseUrl, setBaseUrl] = useState(configuration?.baseUrl || provider.baseUrl)
   const [models, setModels] = useState((configuration?.models ?? provider.models ?? []).join('\n'))
+  // The stored proxy may carry credentials; the settings page only ever holds
+  // the masked echo (protocol//host:port). Empty input + save clears it.
+  const [proxy, setProxy] = useState(configuration?.proxyHint ?? '')
+  const [proxyTouched, setProxyTouched] = useState(false)
   const [enabled, setEnabled] = useState(configuration?.enabled ?? true)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -53,6 +58,7 @@ function ProviderEditor({ provider, configuration, onClose, onSaved }: {
         await management('/providers/save', {
           providerId: provider.id, ...(key.trim() ? { apiKey: key.trim() } : {}),
           baseUrl: url.toString(), models: modelList(models), enabled,
+          ...(proxyTouched ? { proxy: proxy.trim() } : {}),
         })
         if (!live.current) return
         setHasKey(hasKey || !!key.trim()); setKey(''); setSaved(true); setDirty(false); setStatus(t('pd.saved'))
@@ -84,6 +90,9 @@ function ProviderEditor({ provider, configuration, onClose, onSaved }: {
       <div className="wb-form-meta"><Badge tone="blue">{provider.format}</Badge><Badge>{provider.category}</Badge><span>{provider.authKind}</span></div>
       {provider.notes && <p className="wb-form-notes">{provider.notes}</p>}
       <label>{t('pd.apiUrl')}<Input required type="url" value={baseUrl} disabled={!!busy} onChange={event => change(() => setBaseUrl(event.target.value))} /></label>
+      <label>{t('pd.proxyUrl')}<Input type="text" autoComplete="off" spellCheck={false} value={proxy}
+        placeholder={configuration?.hasProxy ? t('pd.proxySaved') : t('pd.proxyPlaceholder')} disabled={!!busy}
+        onChange={event => change(() => { setProxy(event.target.value); setProxyTouched(true) })} /></label>
       <label>API Key<Input type="password" autoComplete="new-password" spellCheck={false} value={key}
         placeholder={hasKey ? t('pd.apiKeySaved') : t('pd.apiKeyPlaceholder')} disabled={!!busy}
         onChange={event => change(() => setKey(event.target.value))} /></label>

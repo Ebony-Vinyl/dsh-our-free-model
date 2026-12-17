@@ -46,7 +46,7 @@ import { createAudioHttp } from './src/audio-http.js'
 import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from './src/forward.js'
 import { chanGatewayCredential, chanGatewayEnabled, chanGatewayPort, startChanRelay } from './src/chan-relay.js'
 import { CODE, UpstreamError } from './src/http.js'
-import { egressActive, egressFetch, outletLabel, readOutletSelection, startEgressRelay, normalizeSubscriptionInterval, setFreeLaneProxies, setFreeLaneMaxTries, freeLaneProxyActive, freeLaneExitSnapshot, clearLaneExits, laneProxyEcho } from './src/egress.js'
+import { egressActive, egressFetch, outletLabel, readOutletSelection, startEgressRelay, normalizeSubscriptionInterval, setFreeLaneProxies, setFreeLaneMaxTries, freeLaneProxyActive, freeLaneExitSnapshot, clearLaneExits, laneProxyEcho, providerProxy, maskProxyUrl } from './src/egress.js'
 import { directFetch, eacStatusFailure } from './src/eac.js'
 import { clearEacUser, readEacUser, writeEacUser } from './src/eac-user.js'
 import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl } from './src/eac-login.js'
@@ -1403,6 +1403,17 @@ export function apply(ctx, config) {
           const url = patch.baseUrl.trim()
           if (url !== '' && !/^https?:\/\//i.test(url)) throw httpError(400, 'baseUrl must be an http(s) URL')
           next.baseUrl = url.slice(0, 512)
+        }
+        // #832: per-provider proxy override. An absent field keeps the stored
+        // value; an empty string clears it (same convention as apiKey/baseUrl).
+        // Validate through the same parser the lane uses so a typo fails the
+        // write, not the first turn. Credentials are stored, never echoed.
+        if (typeof patch.proxy === 'string') {
+          const proxyText = patch.proxy.trim().slice(0, 512)
+          if (proxyText !== '') {
+            try { providerProxy(proxyText) } catch { throw httpError(400, 'proxy must be a valid http(s), socks5 or socks5h URL') }
+          }
+          next.proxy = proxyText
         }
         if (Array.isArray(patch.models)) next.models = patch.models.map(value => String(value ?? '').trim()).filter(value => value !== '').slice(0, 300)
         providers[id] = next
@@ -2907,6 +2918,8 @@ function publicAggregate(section) {
       hasKey: key !== '',
       keyHint: key === '' ? '' : `…${key.slice(-4)}`,
       baseUrl: typeof value.baseUrl === 'string' ? value.baseUrl : '',
+      hasProxy: typeof value.proxy === 'string' && value.proxy !== '',
+      proxyHint: maskProxyUrl(value.proxy),
       models: Array.isArray(value.models) ? value.models : [],
       discovered: Array.isArray(value.discovered) ? value.discovered : [],
       addedAt: Number.isFinite(value.addedAt) ? value.addedAt : 0,
