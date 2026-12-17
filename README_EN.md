@@ -20,9 +20,9 @@ One local gateway for free models, your provider accounts and your own API keys.
 </div>
 
 <div align="center">
-  <img src="docs/images/qq-group-571344798.png" alt="QR code for OFM技术交流[4群] (QQ group: 571344798)" width="220">
+  <img src="docs/images/qq-group-1128964440.png" alt="QR code for OFM技术交流[5群] (QQ group: 1128964440)" width="220">
   <br>
-  <b>QQ group: 571344798 (OFM技术交流[4群])</b>
+  <b>QQ group: 1128964440 (OFM技术交流[5群])</b>
   <br>
   Scan the QR code to join, discuss OFM, report issues and share tips.
 </div>
