@@ -73,6 +73,14 @@ try {
       } })
     assert.equal(updater.currentVersion(), version)
     await updater.apply({ version: manifest.version })
+    // DSH reads the declared loader overlay and web client from package.json
+    // before it imports the entry. If the frozen bootstrap omits either, the
+    // host fails with ENOENT and expand() never runs.
+    const installed = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'))
+    const overlay = path.join(pkgDir, installed.dsh.bundle.patch)
+    const client = path.join(pkgDir, installed.exports['./client'])
+    assert.equal(sum(fs.readFileSync(overlay)), sum(tree.readFile('cordis.patch.yml')))
+    assert.equal(sum(fs.readFileSync(client)), sum(tree.readFile('client.js')))
     const boot = () => execFileSync(process.execPath, ['--input-type=module', '-e',
       "import * as plugin from './index.js';import assert from 'node:assert/strict';" +
       "assert.equal(plugin.version, process.argv[1]);assert.equal(typeof plugin.apply, 'function')",
