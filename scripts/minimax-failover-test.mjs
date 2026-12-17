@@ -12,7 +12,7 @@
  */
 import assert from 'node:assert/strict'
 
-const PROVIDER = 'minimaxintl'
+
 const MODEL = 'MiniMax-M3'
 
 const SSE = [
@@ -30,6 +30,10 @@ const QUOTA_BODY = JSON.stringify({
 })
 
 export async function verifyMinimaxFailover({ ctx, adapters, creds }) {
+  for (const provider of ['minimax', 'minimaxintl']) await checkSite(ctx, adapters, creds, provider)
+}
+
+async function checkSite(ctx, adapters, creds, PROVIDER) {
   const pool = ctx.accountPool
   const adapter = adapters.get(PROVIDER)
   assert.ok(adapter, 'minimaxintl adapter is mounted')
@@ -87,6 +91,12 @@ export async function verifyMinimaxFailover({ ctx, adapters, creds }) {
   const marksOf = accountId => pool.listAccountsByProvider(PROVIDER).find(entry => entry.id === accountId)?.modelRateLimits?.[MODEL]
 
   try {
+    if (PROVIDER === 'minimax') {
+      await assert.rejects(collect(), { code: 'QUOTA_EXCEEDED' })
+      assert.deepEqual(calls, ['fixture-token-empty'], '国内站 402 不换号')
+      assert.equal(marksOf(accounts[0].id), undefined)
+      return
+    }
     const first = await collect()
     assert.deepEqual(calls, ['fixture-token-empty', 'fixture-token-funded'],
       'empty account answers 402 first, then the funded account answers')

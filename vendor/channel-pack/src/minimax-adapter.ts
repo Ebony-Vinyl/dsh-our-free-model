@@ -434,7 +434,7 @@ export class MinimaxAdapter extends LlmAdapter {
         const text = await response.text().catch(() => '')
         // ⚠️ 402 是**余额不足**：先标记本账号该模型并换下一个账号重试，
         // 全部账号都无余额时才把原始错误透出（详见 `switchAccountOnQuota`）。
-        if (response.status === 402) {
+        if (this.product.id === 'minimaxintl' && response.status === 402) {
           const switched = await this.switchAccountOnQuota(options, triedAccounts, activeAccountId)
           if (switched !== undefined) {
             credential = switched.credential
