@@ -159,6 +159,18 @@ fs.writeFileSync(path.join(scratch, 'channel-pack/state.json'), JSON.stringify(s
 try {
   const pack = await import(sourceMode ? '../vendor/channel-pack/src/index.ts' : '../vendor/channel-pack/pack.js')
   const { apply } = pack
+  // Mount a second plugin first, using the unqualified names it owns on the same host.
+  const sibling = new Map()
+  const otherPlugin = {
+    apply(host) {
+      for (const id of ['qoder', 'qodercn', 'trae', 'cline', 'loomy', 'raccoon', 'minimax', 'minimaxintl', 'gemini', 'zcode']) {
+        const service = Object.freeze({ plugin: 'dsh-codearts', id })
+        sibling.set(id, service)
+        host.provide(`${id}Auth`, service)
+      }
+    },
+  }
+  otherPlugin.apply(ctx)
   const otherLobsteraiAuth = services.lobsteraiAuth
   apply(ctx, { disableOpencode: true, outlet })
   await new Promise(resolve => setImmediate(resolve))
@@ -171,6 +183,13 @@ try {
     await verifyTraeBillingAdapter(TraeAdapter)
     await verifyTraeAccountRateLimits({ ctx, adapter: adapters.get('trae'), creds, outletState })
   } else {
+  for (const [id, service] of sibling) {
+    assert.equal(ctx.get(`${id}Auth`), service, `other plugin retains ${id}Auth`)
+    const own = ctx.get(`our-free-model:${id}Auth`)
+    assert.notEqual(own, service)
+    assert.equal(own?.product.id, id, `OFM owns a separate ${id} service`)
+  }
+  console.log('ok  #1282: both plugins retain their authentication services, including both MiniMax sites')
   assert.equal(services.lobsteraiAuth, otherLobsteraiAuth, 'OFM never replaces the other plugin\'s bare LobsterAI service')
   assert.ok(services['our-free-model:lobsteraiAuth'], 'OFM registers its own namespaced LobsterAI service')
   assert.notEqual(services['our-free-model:lobsteraiAuth'], otherLobsteraiAuth)
