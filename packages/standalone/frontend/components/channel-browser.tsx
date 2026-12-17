@@ -60,6 +60,12 @@ export function ChannelBrowser({ rpc, summary }: { rpc: Rpc; summary: Summary & 
   }, [reload, summary.reload])
   const onError = useCallback((_provider: unknown, failure: Error) => { if (mounted.current) setError(shared.channelFailure(failure, t)) }, [])
   const isConnected = (provider: { id: string }) => (statuses?.[provider.id]?.accounts?.enabled ?? 0) > 0 && !statuses?.[provider.id]?.closed
+  const channelStatusKey = (provider: { id: string }) => {
+    const status = statuses?.[provider.id]
+    if (!status) return 'cb.statusUnknown'
+    if (status.closed) return 'cb.closed'
+    return isConnected(provider) ? 'cb.connectionUnverified' : 'cb.pending'
+  }
   const connected = providers.filter(isConnected).length
   const accounts = Object.values(statuses ?? {}).reduce((sum, row) => sum + (row?.accounts?.total ?? 0), 0)
   const selectedProvider = providers.find(row => row.id === selected)
@@ -107,20 +113,20 @@ export function ChannelBrowser({ rpc, summary }: { rpc: Rpc; summary: Summary & 
         </div></div>
     </div> : <>
       <div className="channel-toolbar"><div className="channel-search"><Search size={17} /><Input aria-label={t('cb.searchChannels')} placeholder={t('cb.searchPlaceholder')} value={search} onChange={event => setSearch(event.target.value)} /></div>
-        <div className="channel-filters" aria-label={t('cb.statusFilter')}>{[['all', t('mdl.allChannels')], ['connected', t('cb.connected')], ['pending', t('cb.pending')]].map(([id, label]) =>
+        <div className="channel-filters" aria-label={t('cb.statusFilter')}>{[['all', t('mdl.allChannels')], ['connected', t('cb.connected')], ['pending', t('cb.otherChannels')]].map(([id, label]) =>
           <button key={id} aria-pressed={filter === id} disabled={id !== 'all' && !statuses} onClick={() => setFilter(id)}>{label}<span>{id === 'all' || statuses ? counts[id] : '—'}</span></button>)}</div>
       </div>
-      <div className="channel-results-meta"><span>{t.format('cb.resultCount', { n: rows.length })}</span><span><SlidersHorizontal size={13} />{t('cb.manageHint')}</span></div>
+      <div className="channel-results-meta"><span>{t.format('cb.resultCount', { n: rows.length })}</span><span><SlidersHorizontal size={13} />{t('cb.availabilityHint')}</span></div>
       <div className="provider-grid">{rows.map(provider => {
         const status = statuses?.[provider.id]
-        const state = status?.closed ? t('cb.closed') : (status?.accounts?.enabled ?? 0) > 0 ? t('cb.connected') : t('cb.pending')
+        const state = t(channelStatusKey(provider))
         return <Card className="provider-card channel-directory-row" key={provider.id}>
           <span className="provider-logo"><ProviderIcon id={provider.id} name={providerText(provider, 'name')} size={18} /></span>
           <div className="channel-directory-name"><h2>{providerText(provider, 'name')}</h2><div className="provider-org">{providerText(provider, 'org')}</div><p className="provider-description">{providerText(provider, 'note')}</p></div>
           <div className="provider-counts"><span>{t('cb.accounts')} <strong>{status ? status.accounts?.total ?? 0 : '—'}</strong></span>
             <span>{t('cb.models')} <strong>{status ? Math.max(0, (status.models?.total ?? 0) - (status.models?.disabled ?? 0)) : '—'}</strong></span></div>
-          <Badge tone={state === t('cb.connected') ? 'success' : 'neutral'}>{state === t('cb.connected') && <span className="status-dot" />}{state}</Badge>
-          <Button variant="outline" className="provider-manage" onClick={() => select(provider.id)}>{state === t('cb.connected') ? t('cb.manage') : t('cb.connect')}<ArrowRight size={14} /></Button>
+          <Badge tone="neutral">{state}</Badge>
+          <Button variant="outline" className="provider-manage" onClick={() => select(provider.id)}>{isConnected(provider) ? t('cb.manage') : t('cb.connect')}<ArrowRight size={14} /></Button>
         </Card>
       })}</div>
       {rows.length === 0 && <Card className="channel-empty"><Search size={24} /><h2>{t('cb.noMatch')}</h2><p>{t('cb.noMatchHint')}</p><Button variant="outline" onClick={() => { setSearch(''); setFilter('all') }}>{t('cb.resetFilters')}</Button></Card>}
