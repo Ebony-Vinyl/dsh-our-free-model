@@ -144,7 +144,11 @@ try {
   })
   await check('provider directory exposes only user-managed presets with no stored secret', async () => {
     const before = await api('/providers')
-    assert.equal(before.body.registry.length, 76)
+    assert.equal(before.body.registry.length, 77)
+    const spark = before.body.registry.find(row => row.id === 'xfyun-spark')
+    assert.equal(spark?.authKind, 'apiKey')
+    assert.equal(spark?.format, 'openai-chat')
+    assert.equal(spark?.models?.includes('4.0Ultra'), true)
     assert.equal(before.body.registry.some(row => row.id === 'eac_models'), false)
     for (const action of ['save', 'test', 'discover', 'remove']) {
       const paused = await api('/providers/' + action, { providerId: 'eac_models' })
