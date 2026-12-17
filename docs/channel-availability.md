@@ -13,7 +13,7 @@
 | MiniMax Code | `v3.1.2` 已有国内、国际的独立官方 API Key 预设；主线 [#1040](https://github.com/Ebony-Vinyl/dsh-our-free-model/pull/1040) 另加国际账号渠道。区分站点、Key 类型和 [国际服务计费条款](https://platform.minimax.io/protocol/paid-agreement)，不要跨区或跨套餐自动替换凭据。 |
 | ZCode | [Start Plan](https://zcode.z.ai/cn/docs/configuration#体验套餐) 属于官方客户端体验。OFM 里的智谱 GLM 和 Z.ai 通用 API Key 是独立接入，不沿用客户端权益；Coding Plan 只在官方允许的场景使用。 |
 | Gemini | OFM 已有 Google 官方 Key 的[兼容 API](https://aistudio.google.com/docs/openai)，与账号渠道和本地 Gemini 兼容接口是三件事。此候选使用官方只读目录做刷新与 Key 校验，自动发现只纳入注册表已有的聊天模型，不靠推理探测。以[按项目和模型的限制](https://aistudio.google.com/docs/rate-limits)为准。主线 [#1048](https://github.com/Ebony-Vinyl/dsh-our-free-model/pull/1048) 修的是本地兼容工具消息，不是账户上游故障。 |
-| EAC | [v3.1.2](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v3.1.2) 仅恢复授权网关开放的模型目录和对话。旧直连、远程语音、转写、表格预测及嵌入仍停用；不是全部恢复。 |
+| EAC | [v3.1.2](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v3.1.2) 仅恢复授权网关开放的模型目录和对话。旧直连、远程语音、转写、表格预测及嵌入仍停用；不是全部恢复。此候选修复独立端成功登录或退出后仍沿用上一会话的本地授权判定；网关仍重新验证，不改变账户权限。 |
 | OpenCode | 匿名车道和默认停用的账号渠道分开看。[#1308](https://github.com/Ebony-Vinyl/dsh-our-free-model/issues/1308) 同时涉及上游 429 和本地冷却，清除本地状态不会恢复上游权益。目录刷新失败不应清除上次目录，也不证明模型可推理。此候选把有权限的 Console 按量和 Go Key 预设更新到[公开的官方 API](https://opencode.ai/docs/console/harnesses#base-urls)；官方文档确认免费档对话只在 OpenCode 客户端内可用，不能把 Key 预设当作匿名车道修复。 |
 | Kilo | [#1314](https://github.com/Ebony-Vinyl/dsh-our-free-model/issues/1314) 是一条匿名入口提示注册的报告，影响范围尚未知。正式版已有使用[官方 Kilo Gateway Key](https://kilo.ai/docs/gateway/authentication) 的聚合入口；它不等同匿名车道，按[账户计费政策](https://kilo.ai/docs/gateway/usage-and-billing)使用。 |
 

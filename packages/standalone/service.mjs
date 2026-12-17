@@ -354,7 +354,7 @@ export async function startStandalone({
       ...process.env.OFM_TEST_UPSTREAM ? { openExternal: async () => false } : {},
       onSaved: () => { void runtime?.refreshSealedLane().catch(error => logger.warn?.(`EAC 清单刷新失败：${error.message}`)) },
     })
-    const eacAccess = typeof eacAccessOverride === 'function' ? eacAccessOverride : () => eac.status()
+    const eacAccess = typeof eacAccessOverride === 'function' ? eacAccessOverride : eac.status
     releaseEacAccess = setEacAccessReader(eacAccess)
     subscriptions = createSubscriptions({ dataDir, ...subscriptionOptions })
     const subscriptionRuntime = createSubscriptionRuntime({ subscriptions, stats: stores.stats, logger })

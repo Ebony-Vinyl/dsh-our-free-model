@@ -124,6 +124,11 @@ export function visibleModelRows(rows, status, catalog = rows) {
   return rows.filter(row => !gated(row) && !hidden.has(row.id))
 }
 
+// The owner calls this when a local OAuth identity is committed or cleared.
+export function invalidateEacAccessReader(reader) {
+  eacAccessStates.delete(reader)
+}
+
 function eacAccessState(reader) {
   let state = eacAccessStates.get(reader)
   if (!state) {
@@ -148,6 +153,7 @@ async function eacAuthorized(access) {
     } catch { return { allowed: false, checkedAt: null } }
   }, () => ({ allowed: false, checkedAt: null })))
   const verdict = await pending
+  if (eacAccessStates.get(reader) !== state) return false
   if (state.inFlight === pending) state.inFlight = null
   const allowed = verdict.allowed === true
   const checked = Date.now()
