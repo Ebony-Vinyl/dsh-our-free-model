@@ -1,4 +1,4 @@
-import{r as m,j as e,b as t,t as s,a as d,B as N,d as k,U as B,G as U}from"./app.js";import{W as D}from"./workbench-dialog-ByiRe2LB.js";import{u as M,a as x,c as E,H as W,w as P,R as f,f as I,N as o,e as G,T as Y,g as O,h as S,i as v,o as z}from"./index-DnZ35oFa.js";import{L as J}from"./lock-tUb0jaaY.js";import"./radio-B7pzxJOf.js";import"./audio-lines-DLGCTjV9.js";const $=`Third-party notices for the standalone local development package
+import{r as m,j as e,b as t,t as s,a as d,B as N,d as k,U as B,G as U}from"./app.js";import{W as D}from"./workbench-dialog-ByiRe2LB.js";import{u as M,a as x,c as E,H as W,w as P,R as f,f as I,N as o,e as G,T as Y,g as O,h as S,i as v,o as z}from"./index-DxFSZor0.js";import{L as J}from"./lock-tUb0jaaY.js";import"./radio-B7pzxJOf.js";import"./audio-lines-DLGCTjV9.js";const $=`Third-party notices for the standalone local development package
 
 The original OFM and channel-pack licenses are included separately.
 The complete license of the bundled Node executable is in runtime/LICENSE.

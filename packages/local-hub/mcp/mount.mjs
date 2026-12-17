@@ -37,7 +37,7 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
     if (!stat) return null
     if (stat.size > 8192) throw toolError('NOT_READY')
     const descriptor = JSON.parse(await fs.readFile(file, 'utf8'))
-    if (descriptor.schemaVersion !== 1 || descriptor.agentId !== agentId || !/^[a-f0-9-]{36}$/.test(descriptor.instanceId ?? '') || typeof descriptor.services !== 'object' || !descriptor.hook) throw toolError('NOT_READY')
+    if (descriptor?.schemaVersion !== 1 || descriptor.agentId !== agentId || !/^[a-f0-9-]{36}$/.test(descriptor.instanceId ?? '') || !descriptor.services || typeof descriptor.services !== 'object' || Array.isArray(descriptor.services) || !descriptor.hook) throw toolError('NOT_READY')
     const base = await checkedOrigin()
     for (const [service, row] of [...Object.entries(descriptor.services), ['hook', descriptor.hook]]) {
       if (!['mouth', 'eyes', 'hook'].includes(service) || !/^[A-Za-z0-9_-]{43}$/.test(row?.capability ?? '') || row.address !== `${base}${PREFIX}${descriptor.instanceId}/${service}`) throw toolError('NOT_READY')
@@ -99,15 +99,27 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
     await fs.unlink(bindingPath(agentId))
   }
   async function restorePrivateBindings() {
-    // Reads only OFM-owned bindings, never native application config.
-    const info = await fs.lstat(stateDir).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error))
-    if (!info) return
-    if (!info.isDirectory() || info.isSymbolicLink()) throw toolError('NOT_READY')
-    for (const agentId of await fs.readdir(stateDir)) {
-      if (!safeId(agentId)) throw toolError('NOT_READY')
-      const directory = await fs.lstat(path.dirname(bindingPath(agentId)))
-      if (!directory.isDirectory() || directory.isSymbolicLink()) throw toolError('NOT_READY')
-      const descriptor = await load(agentId)
+    // Never follow a redirected journal. A stale or unsafe saved binding must
+    // remain inactive without preventing unrelated bindings or OFM from starting.
+    const warn = () => ctx.logger?.warn?.('LH_AGENT_BINDING_SKIPPED')
+    let agentIds
+    try {
+      for (const dir of [path.dirname(stateDir), stateDir]) {
+        if (!await plain(dir, { directory: true, missing: true })) return
+      }
+      agentIds = await fs.readdir(stateDir)
+    } catch (error) {
+      if (!['HELPER_STORAGE_UNSAFE', 'EACCES', 'EPERM', 'ENOENT'].includes(error.code)) throw error
+      return warn()
+    }
+    for (const agentId of agentIds) {
+      if (!safeId(agentId)) { warn(); continue }
+      let descriptor
+      try { descriptor = await load(agentId) }
+      catch (error) {
+        if (!(error instanceof SyntaxError) && !['NOT_READY', 'HELPER_STORAGE_UNSAFE', 'EACCES', 'EPERM', 'ENOENT'].includes(error.code)) throw error
+        warn(); continue
+      }
       if (descriptor) await instantiate(descriptor)
     }
   }

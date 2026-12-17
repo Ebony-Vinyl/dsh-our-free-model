@@ -113,7 +113,7 @@ try {
     `)
     await expectFailure({ entry, directory }, 'START_FAILED')
   })
-  await check('目录创建和 Local Hub 存储的同一错误不误报为服务锁冲突', async () => {
+  await check('主数据目录不可用时明确报错，仅工坊目录被占用时仍可登录管理页', async () => {
     const directory = path.join(scratch, 'blocked')
     fs.writeFileSync(directory, '')
     // A regular file in place of a directory may also report EPERM on Windows.
@@ -125,8 +125,22 @@ try {
     await expectFailure({ directory }, 'DATA_DIRECTORY_CREATE_FAILED', mkdirCode(directory))
     fs.unlinkSync(directory)
     fs.mkdirSync(directory)
-    fs.writeFileSync(path.join(directory, 'local-hub'), '')
-    await expectFailure({ directory }, 'LOCAL_HUB_STORAGE_FAILED', mkdirCode(path.join(directory, 'local-hub')))
+    const blocked = path.join(directory, 'local-hub')
+    fs.writeFileSync(blocked, 'PRIVATE_SENTINEL')
+    const instance = launch({ directory })
+    const ready = await instance.ready()
+    assert.equal(ready.protocol, 'ofm-desktop-ready/v1')
+    const url = new URL(ready.managementUrl)
+    const login = await fetch(`${url.origin}/api/management/session`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ bootstrapToken: new URLSearchParams(url.hash.slice(1)).get('login') }) })
+    const headers = { cookie: login.headers.get('set-cookie').split(';')[0] }
+    assert.equal((await fetch(`${url.origin}/api/management/summary`, { headers })).status, 200)
+    const response = await fetch(`${url.origin}/api/management/local-hub/status`, { headers })
+    assert.equal(response.status, 503)
+    assert.equal((await response.json()).error.code, 'LH_STORAGE_FAILED')
+    await instance.stop()
+    assert.ok(!instance.stderr().includes('PRIVATE_SENTINEL'))
+    assert.equal(fs.readFileSync(blocked, 'utf8'), 'PRIVATE_SENTINEL')
   })
   await check('管理端口监听失败给出阶段和系统码并释放锁', async () => {
     const setup = path.join(scratch, 'port-error.mjs')

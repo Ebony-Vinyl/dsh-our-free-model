@@ -12,10 +12,10 @@ import { createHubSecrets } from './shared/secrets.mjs'
 import { createAgentMcpMount } from './mcp/mount.mjs'
 import { createAgentVoicePort, createAgentVisionPort } from './shared/agent-host.mjs'
 
-export async function createLocalHub({ dataDir, factories, ports = {}, createServices, serviceOptions, logger = console, clock = Date.now, store: suppliedStore, onStartupStage } = {}) {
+export async function createLocalHub({ dataDir, factories, ports = {}, createServices, serviceOptions, logger = console, clock = Date.now, store: suppliedStore, onStartupStage, startupSignal } = {}) {
   const controller = new AbortController()
   onStartupStage?.('LOCAL_HUB_STORAGE')
-  const store = suppliedStore ?? await openHubStore({ dataDir })
+  const store = suppliedStore ?? await openHubStore({ dataDir, signal: startupSignal })
   const events = createEvents({ clock })
   const hostSecrets = createHubSecrets({ dataDir: store.dataDir, signal: controller.signal })
   // SSE closes immediately during shutdown. Module cleanup may still publish a
@@ -24,14 +24,16 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
   let jobs, registry, hostPorts, services, closing, voiceService, agentMcp, agentVoice, marketModels
   const safeLogger = Object.freeze({ warn: code => logger.warn?.(typeof code === 'string' && /^LH_[A-Z_]+$/.test(code) ? code : 'LH_OPERATION_FAILED') })
   try {
+    startupSignal?.throwIfAborted()
     onStartupStage?.('LOCAL_HUB_INIT')
     jobs = await createJobs({ store, events, clock })
     const catalogNetwork = createCatalogNetwork({ signal: controller.signal })
-    const foundation = Object.freeze({ dataDir: store.dataDir, store, jobs, events: moduleEvents, clock, signal: controller.signal, logger: safeLogger, network: ports.network ?? catalogNetwork })
+    const foundation = Object.freeze({ dataDir: store.dataDir, store, jobs, events: moduleEvents, clock, signal: startupSignal ? AbortSignal.any([controller.signal, startupSignal]) : controller.signal, logger: safeLogger, network: ports.network ?? catalogNetwork })
     // B1 supplies this factory before feature boot. No builder import/path
     // discovery occurs here, and its private ports never become public DTOs.
     const servicesFactory = createServices ?? (factories ? null : ctx => createHardwareCatalogDownloadsServices(ctx, serviceOptions))
     services = await servicesFactory?.(foundation)
+    startupSignal?.throwIfAborted()
     const verifyExecutable = async record => {
       const verifiers = [ports.verifyExecutable, services?.verifyExecutable, ...(registry?.engines().map(engine => engine.verifyExecutable?.bind(engine)) ?? []), registry?.verifyExecutable?.bind(registry)]
       for (const verify of verifiers) if (typeof verify === 'function' && await verify(record) === true) return true

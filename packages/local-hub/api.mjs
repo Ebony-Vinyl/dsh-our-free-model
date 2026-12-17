@@ -76,7 +76,7 @@ function matchRoute(pattern, path) {
   return params
 }
 
-export function createHubApi({ ctx, registry, status }) {
+export function createHubApi({ ctx, registry, status, unavailable }) {
   const builtins = [
     { method: 'GET', path: '/status', handle: status },
     { method: 'GET', path: '/engines', handle: async () => ({ engines: (await status()).engines }) },
@@ -85,7 +85,7 @@ export function createHubApi({ ctx, registry, status }) {
     { method: 'GET', path: '/jobs/:id', handle: ({ params }) => ({ job: ctx.jobs.get(params.id) }) },
     { method: 'POST', path: '/jobs/:id/cancel', bodyKeys: [], handle: ({ params }) => ({ job: ctx.jobs.cancel(params.id) }) },
   ]
-  const routes = [...builtins, ...registry.routes()]
+  const routes = unavailable ? [] : [...builtins, ...registry.routes()]
   return async function handleRequest(req, res, { privileged = false, authenticated = false, pathname } = {}) {
     const target = new URL(req.url, 'http://127.0.0.1')
     pathname ??= target.pathname
@@ -98,6 +98,7 @@ export function createHubApi({ ctx, registry, status }) {
     try {
       if (!authenticated) fail('LH_UNAUTHORIZED', 401)
       if (!privileged) fail('LH_FORBIDDEN', 403)
+      if (unavailable) fail(unavailable(), 503)
       if (ctx.signal.aborted) fail('LH_CLOSED', 503)
       const path = pathname.slice(API_PREFIX.length) || '/status'
       if (path === '/events' && req.method === 'GET') {
