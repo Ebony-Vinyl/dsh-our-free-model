@@ -565,7 +565,7 @@ await check('every spelling of "do not proxy this host" is honoured', async () =
     // through the proxy the user had just excluded.
     for (const entry of ['opencode.ai', '.opencode.ai', '*.opencode.ai', 'localhost,*,example.org', 'opencode.ai:443']) {
       process.env.NO_PROXY = entry
-      assert.equal(envProxyFor('opencode.ai'), undefined, `NO_PROXY=${entry}`)
+      assert.equal(envProxyFor(new URL('https://opencode.ai')), undefined, `NO_PROXY=${entry}`)
     }
     // A port-qualified entry speaks about one port only. The lane hands in the
     // URL it is about to dial, so the entry's port can be compared at all.
@@ -574,6 +574,18 @@ await check('every spelling of "do not proxy this host" is honoured', async () =
       'a port-qualified entry must not exclude another port')
     assert.equal(envProxyFor(new URL('https://opencode.ai:8443/inference')), undefined)
     // An address has no domain boundary: `2.3.4` is not an ancestor of `1.2.3.4`.
+    assert.ok(envProxyFor('opencode.ai'))
+    for (const entry of ['[::1]:443', '0:0:0:0:0:0:0:1']) {
+      process.env.NO_PROXY = entry
+      assert.equal(envProxyFor(new URL('https://[::1]')), undefined)
+    }
+    for (const entry of ['[::1]:80', '[::1]443', '[::1', '[::1]:']) {
+      process.env.NO_PROXY = entry
+      assert.ok(envProxyFor(new URL('https://[::1]')))
+    }
+    process.env.NO_PROXY = '.EXAMPLE.org'
+    assert.equal(envProxyFor(new URL('https://sub.example.org')), undefined)
+    assert.ok(envProxyFor(new URL('https://badexample.org')))
     process.env.NO_PROXY = '2.3.4'
     assert.equal(envProxyFor('1.2.3.4')?.href, 'http://corp.example:3128/')
     // Nothing excluded: the environment proxy is used, as before.

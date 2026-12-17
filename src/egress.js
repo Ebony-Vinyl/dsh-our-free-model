@@ -354,11 +354,17 @@ export function envProxyFor(target) {
     let name = entry
     let onlyPort = ''
     if (entry.startsWith('[')) {
-      const end = entry.indexOf(']')
-      name = entry.slice(1, end)
-      onlyPort = entry.slice(end + 1).replace(/^:/, '')
-    } else if ((entry.match(/:/g) ?? []).length === 1) [name, onlyPort] = entry.split(':')
-    if (onlyPort !== '' && port !== '' && onlyPort !== port) continue
+      const match = /^\[([^\]]+)\](?::([0-9]+))?$/.exec(entry)
+      if (!match || net.isIP(match[1]) !== 6) continue
+      name = match[1]
+      onlyPort = match[2] ?? ''
+    } else if ((entry.match(/:/g) ?? []).length === 1) {
+      ;[name, onlyPort] = entry.split(':')
+      if (!/^[0-9]+$/.test(onlyPort)) continue
+    }
+    if (onlyPort !== '' && onlyPort !== port) continue
+    if (name.includes('%')) continue
+    if (net.isIP(name) === 6) name = new URL(`http://[${name}]`).hostname.slice(1, -1)
     const bare = name.replace(/^\*\./, '').replace(/^\./, '')
     if (bare === '') continue
     // A suffix match on an address would let `2.3.4` exclude `1.2.3.4`, so the
