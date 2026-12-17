@@ -22,7 +22,7 @@ async function collect(adapter) {
 export async function verifyTraeAccountRateLimits({ ctx, adapter, creds, outletState }) {
   const pool = ctx.accountPool
   const defaultRef = adapter.options.credentialRef
-  const auth = ctx.traeAuth
+  const auth = ctx['our-free-model:traeAuth']
   const refreshAccountCredential = auth.refreshAccountCredential
   const softLimit = error => {
     assert.equal(error.code, 'RATE_LIMIT')

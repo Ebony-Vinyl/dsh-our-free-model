@@ -224,7 +224,7 @@ try {
       const credential = JSON.parse(creds.get(account.credentialRef))
       assert.equal(credential.access_token, 'fixture-access')
       assert.equal(credential.email, 'fixture@example.invalid')
-      await ctx.geminiAuth.refreshAccountCredential(account.credentialRef, ctx.accountPool, account.id)
+      await ctx['our-free-model:geminiAuth'].refreshAccountCredential(account.credentialRef, ctx.accountPool, account.id)
       assert.equal(seen.filter(row => row.url.includes('/token')).length, 2)
       assert.match(seen.at(-1).body, /grant_type=refresh_token/)
       assert.equal(warnings.some(row => row.includes('background gemini login failed')), false)
@@ -236,15 +236,15 @@ try {
       assert.ok(seen.some(row => row.url.includes(':loadCodeAssist')))
       assert.ok(seen.some(row => row.url.includes(':streamGenerateContent')))
       creds.set('CLINE_FIXTURE', JSON.stringify({ access_token: 'workos:fixture-old', refresh_token: 'fixture-refresh', expire_time: Date.now() + 60000 }))
-      await ctx.clineAuth.refreshAccountCredential('CLINE_FIXTURE')
+      await ctx['our-free-model:clineAuth'].refreshAccountCredential('CLINE_FIXTURE')
       assert.equal(JSON.parse(creds.get('CLINE_FIXTURE')).access_token, 'workos:fixture-new')
-      const clineLogin = await ctx.clineAuth.startLogin()
+      const clineLogin = await ctx['our-free-model:clineAuth'].startLogin()
       assert.equal(clineLogin.loginUrl, 'https://example.invalid/login')
       await clineLogin.close()
       await clineLogin.result.catch(() => {})
       transportCode = 'CERT_HAS_EXPIRED'
       const savedCredential = creds.get(account.credentialRef)
-      await assert.rejects(ctx.geminiAuth.refreshAccountCredential(account.credentialRef), error => {
+      await assert.rejects(ctx['our-free-model:geminiAuth'].refreshAccountCredential(account.credentialRef), error => {
         assert.equal(error.name, 'ChannelNetworkError', '网络证书问题不能废弃账号 refresh_token')
         assert.match(error.message, /CERT_HAS_EXPIRED/)
         return true

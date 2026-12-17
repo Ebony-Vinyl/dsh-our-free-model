@@ -227,6 +227,7 @@ try {
   const beforeUnsupportedFetch = fetched.length
   for (const entry of unsupportedAccounts) {
     assert.equal(adapters.has(entry.provider), false, 'unsupported provider is never registered')
+    assert.equal(ctx[`our-free-model:${entry.provider}Auth`], undefined, 'unsupported auth service is never mounted')
     assert.equal(ctx[`${entry.provider}Auth`], undefined, 'unsupported auth service is never mounted')
     for (const [method, payload] of [
       ...['account.create', 'account.list', 'credits.status', 'credits.balances', 'credits.claimAll', 'model.list', 'provider.setEnabled', 'credits.permanentLock'].map(method => [method, { provider: entry.provider }]),
@@ -246,9 +247,9 @@ try {
   // than asserting an empty state after a skipped/failed run.
   await ctx.accountPool.addAccount({ id: 'automatic-loomy', provider: 'loomy', nickname: 'Auto fixture', enabled: true, refreshable: false, credentialRef: 'AUTO_LOOMY_FIXTURE', createdAt: 1 })
   creds.set('AUTO_LOOMY_FIXTURE', { value: '{"token":"fixture"}' })
-  const savedClaim = ctx.loomyAuth.claimDailyQuota
+  const savedClaim = ctx['our-free-model:loomyAuth'].claimDailyQuota
   let automaticClaims = 0
-  ctx.loomyAuth.claimDailyQuota = async () => { automaticClaims++; return { kind: 'claimed', credit: 1, streakDays: 1, isStreakDay: false } }
+  ctx['our-free-model:loomyAuth'].claimDailyQuota = async () => { automaticClaims++; return { kind: 'claimed', credit: 1, streakDays: 1, isStreakDay: false } }
   await call('usage.autoCheckin', { enabled: true })
   let automatic
   for (let n = 0; n < 100; n++) {
@@ -262,7 +263,7 @@ try {
   assert.equal(fetched.length, beforeUnsupportedFetch, 'automatic check-in sends no unsupported upstream request')
   assert.equal(automaticClaims, 1, 'supported channel actually signed in')
   assert.equal(writes.length, 0, 'startup and automatic check-in preserve all historical credentials')
-  ctx.loomyAuth.claimDailyQuota = savedClaim
+  ctx['our-free-model:loomyAuth'].claimDailyQuota = savedClaim
   await ctx.accountPool.removeAccount('automatic-loomy')
   creds.delete('AUTO_LOOMY_FIXTURE')
   console.log(`ok  ${sourceMode ? 'source modules' : 'generated pack'}: 11 providers, no OpenCode registration/warmup, historical data retained, account RPCs refused`)
@@ -1777,7 +1778,7 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
         throw new Error(`unexpected offline request: ${url}`)
       }
       await assert.rejects(
-        ctx.loomyAuth.refreshAccountCredential(expiredRef),
+        ctx['our-free-model:loomyAuth'].refreshAccountCredential(expiredRef),
         error => error.name === 'RefreshTokenExpiredError' && /重新登录/.test(error.message),
       )
       assert.equal(probeCalls, 1, 'a definitive 100002 is not retried')
@@ -1797,7 +1798,7 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
         throw new Error(`unexpected offline request: ${url}`)
       }
       await assert.rejects(
-        ctx.loomyAuth.refreshAccountCredential(mixedRef),
+        ctx['our-free-model:loomyAuth'].refreshAccountCredential(mixedRef),
         error => error.name === 'RefreshTokenExpiredError',
       )
       assert.equal(probeCalls, 1, '100002 is terminal even when the transport status is 429')
@@ -1817,7 +1818,7 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
         }
         throw new Error(`unexpected offline request: ${url}`)
       }
-      await ctx.loomyAuth.refreshAccountCredential(recoveredRef)
+      await ctx['our-free-model:loomyAuth'].refreshAccountCredential(recoveredRef)
       assert.equal(probeCalls, 2, 'the second probe attempt succeeds')
       assert.ok(Date.now() - startedAt >= 150, 'the retry waits before the second attempt')
 
@@ -1837,7 +1838,7 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
         })
       }
       const controller = new AbortController()
-      const pendingProbe = ctx.loomyAuth.refreshAccountCredential(abortRef, undefined, undefined, controller.signal)
+      const pendingProbe = ctx['our-free-model:loomyAuth'].refreshAccountCredential(abortRef, undefined, undefined, controller.signal)
       await started
       controller.abort()
       await assert.rejects(pendingProbe, error => error.name === 'AbortError')
