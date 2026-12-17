@@ -3165,6 +3165,32 @@
     "sourceUrl": "https://github.com/anomalyco/models.dev/tree/dev/providers/xai"
   },
   {
+    "id": "xfyun-spark",
+    "name": "讯飞星火 (官方 API)",
+    "category": "apikey",
+    "auth": {
+      "kind": "apiKey",
+      "env": "XFYUN_SPARK_API_PASSWORD",
+      "url": "https://console.xfyun.cn/"
+    },
+    "baseUrl": "https://spark-api-open.xf-yun.com/v1",
+    "format": "openai-chat",
+    "models": [
+      {
+        "id": "4.0Ultra",
+        "name": "Spark Ultra",
+        "contextWindow": null,
+        "vision": false,
+        "reasoning": null
+      }
+    ],
+    "notes": "使用单独申请的星火 Ultra APIPassword，仅支持文本对话，不使用 Loomy 积分。不自动测试或刷新目录，授权和计费以讯飞控制台为准。",
+    "website": "https://spark.xfyun.cn/sparkapi",
+    "local": false,
+    "source": "official",
+    "sourceUrl": "https://www.xfyun.cn/doc/spark/HTTP%E8%B0%83%E7%94%A8%E6%96%87%E6%A1%A3.html"
+  },
+  {
     "id": "xiaomi-tokenplan",
     "name": "Xiaomi MiMo Token Plan",
     "category": "apikey",

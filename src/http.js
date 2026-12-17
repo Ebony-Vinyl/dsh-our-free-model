@@ -546,7 +546,7 @@ export async function postStreamed({ path, body, session, attributionUserAgent, 
  * response body) or an async iterable, which is what lets a head that was already
  * sniffed be replayed in front of the live reader.
  */
-export async function readSse(source, onData, signal, timeoutMs = 300000) {
+export async function readSse(source, onData, signal, timeoutMs = 300000, onDone) {
   const reader = typeof source?.getReader === 'function' ? source.getReader() : null
   const iterator = reader === null ? (typeof source?.[Symbol.asyncIterator] === 'function' ? source[Symbol.asyncIterator]() : source) : null
   const decoder = new TextDecoder()
@@ -607,7 +607,7 @@ export async function readSse(source, onData, signal, timeoutMs = 300000) {
     const payload = data.join('\n')
     data = []
     dataBytes = 0
-    if (payload.trim() === '[DONE]') return true
+    if (payload.trim() === '[DONE]') { onDone?.(); return true }
     if (payload !== '') {
       onData(payload)
       content = true
@@ -641,7 +641,7 @@ export async function readSse(source, onData, signal, timeoutMs = 300000) {
     if (field === 'data') {
       // Compatible endpoints may omit blank separators between complete JSON events.
       if (completeData() && dispatch()) return true
-      if (valueText.trim() === '[DONE]') { dispatch(); return true }
+      if (valueText.trim() === '[DONE]') { if (!dispatch()) onDone?.(); return true }
       if (valueText !== '') content = true
       data.push(valueText)
       dataBytes += Buffer.byteLength(valueText, 'utf8') + 1

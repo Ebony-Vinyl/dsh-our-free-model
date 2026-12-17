@@ -863,7 +863,9 @@ export async function postAggregateJson({ config, providerId, modelId, path, bod
     catch { throw new UpstreamError('aggregate request body is not valid JSON', CODE.client) }
   }
   if (!isRecord(outbound)) throw new UpstreamError('aggregate request body must be a JSON object', CODE.client)
-  const model = text(modelId) || (providerId === 'eac_models' ? text(outbound.model) : '')
+  const sparkText = providerId === 'xfyun-spark'
+  const model = text(modelId) || (providerId === 'eac_models' || sparkText ? text(outbound.model) : '')
+  if (sparkText) validateSparkText(model, outbound, endpoint)
   requireVerifiedModel(providerId, model)
   await requireEacStar(providerId, access)
   const resolved = resolveProvider(config, providerId)
@@ -886,7 +888,9 @@ export async function postAggregateJson({ config, providerId, modelId, path, bod
       if (!response.ok) throw classifyUpstream(response.status, responseText, retryAfterMs(response), secret)
       const safeText = redactJsonText(responseText, secret)
       if (safeText === null) throw new UpstreamError('aggregate response could not be safely redacted', CODE.server, { status: 502 })
-      try { JSON.parse(safeText) } catch { throw new UpstreamError('aggregate response was not valid JSON', CODE.server, { status: 502 }) }
+      let payload
+      try { payload = JSON.parse(safeText) } catch { throw new UpstreamError('aggregate response was not valid JSON', CODE.server, { status: 502 }) }
+      if (sparkText) assertSparkResponse(payload)
       return { status: response.status, headers: safeJsonHeaders(response, secret), text: safeText }
     } catch (error) {
       if (signal?.aborted) throw new UpstreamError('request aborted', CODE.aborted)
@@ -946,14 +950,16 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
   if (pausedProvider(text(providerId))) throw eacUnavailable()
   requireAggregateEnabled(config)
   providerId = text(providerId)
+  const sparkText = providerId === 'xfyun-spark'
   let model = text(modelId)
   let outbound = body
-  if (typeof outbound === 'string' && (model !== '' || providerId === 'eac_models')) {
+  if (typeof outbound === 'string' && (model !== '' || providerId === 'eac_models' || sparkText)) {
     try { outbound = JSON.parse(outbound) }
     catch { throw new UpstreamError('aggregate request body is not valid JSON', CODE.client) }
     if (!isRecord(outbound)) throw new UpstreamError('aggregate request body must be a JSON object', CODE.client)
   }
-  if (providerId === 'eac_models' && model === '') model = text(outbound?.model)
+  if ((providerId === 'eac_models' || sparkText) && model === '') model = text(outbound?.model)
+  if (sparkText) validateSparkText(model, outbound, '/chat/completions')
   requireVerifiedModel(providerId, model)
   await requireEacStar(providerId, access)
   if (providerId === 'ofm_local') {
@@ -1000,6 +1006,7 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
     timeoutMs,
     secret: resolved.apiKey,
     label: resolved.provider.name,
+    sparkText,
     fetch: resolved.managedLocal ? localDirectFetch : egressFetch,
   })
   return prepared.replayState ? { ...result, replayState: prepared.replayState } : result
@@ -1029,7 +1036,7 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
  * @param {string} [options.label] - the lane name in error messages
  * @param {typeof egressFetch} [options.fetch] - transport selected by the lane resolver
  */
-export async function postCompatibleStreamed({ url, headers, body, model = '', wire = 'chat', signal, onData, timeoutMs = TURN_TIMEOUT_MS, secret = '', label = 'the provider', fetch = egressFetch }) {
+export async function postCompatibleStreamed({ url, headers, body, model = '', wire = 'chat', signal, onData, timeoutMs = TURN_TIMEOUT_MS, secret = '', label = 'the provider', fetch = egressFetch, sparkText = false }) {
   let response
   try {
     response = await fetch(url, {
@@ -1060,15 +1067,15 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
   if (shape === 'empty') throw new UpstreamError('model stream returned no body', CODE.empty)
   if (shape === 'sse') {
     const state = { tail: '' }
+    const spark = sparkText ? sparkTextProtocol(onData) : null
     const safeOnData = raw => {
-      try {
-        onData(redactSseFrame(raw, secret, state))
-      } catch (error) {
-        throw error
-      }
+      const safe = redactSseFrame(raw, secret, state)
+      if (spark) spark.data(safe)
+      else onData(safe)
     }
     try {
-      await readSse(replayStream(head), safeOnData, signal, timeoutMs)
+      await readSse(replayStream(head), safeOnData, signal, timeoutMs, spark?.done)
+      spark?.complete()
     } catch (error) {
       if (error instanceof UpstreamError) {
         error.message = scrubDiagnostic(error.message, secret)
@@ -1127,8 +1134,47 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
   if (payload?.error !== undefined || payload?.type === 'error') {
     throw classifyUpstream(response.status, rawText, setRetry, secret)
   }
+  if (sparkText) assertSparkResponse(payload)
   for (const frame of synthesisedFrames(wire, payload, model)) onData(frame)
   return { status: response.status, streamed: false }
+}
+
+function validateSparkText(model, body, endpoint) {
+  if (endpoint !== '/chat/completions' || model !== '4.0Ultra' || !Array.isArray(body?.messages) || body.messages.length === 0
+    || body.messages.some(row => !['system', 'user', 'assistant'].includes(row?.role) || typeof row.content !== 'string')
+    || [body.tools, body.functions].some(value => value !== undefined && (!Array.isArray(value) || value.length > 0))
+    || [body.tool_choice, body.function_call].some(value => value !== undefined && value !== 'none')) {
+    throw new UpstreamError('Spark preset supports 4.0Ultra text chat only', CODE.client, { status: 400 })
+  }
+}
+
+function assertSparkResponse(row) {
+  if (Number.isSafeInteger(row?.code) && row.code !== 0) {
+    throw new UpstreamError('Spark rejected the chat request', CODE.client, { status: 502 })
+  }
+}
+
+function sparkTextProtocol(onData) {
+  let sawText = false
+  let sawFinish = false
+  let sawDone = false
+  return {
+    data(raw) {
+      const row = JSON.parse(raw)
+      assertSparkResponse(row)
+      if (row?.error !== undefined || row?.type === 'error') throw classifyUpstream(200, raw)
+      if (row?.choices?.some?.(choice => typeof choice?.delta?.content === 'string' && choice.delta.content !== '')) sawText = true
+      if (row?.choices?.some?.(choice => typeof choice?.finish_reason === 'string' && choice.finish_reason !== '')) sawFinish = true
+      onData(raw)
+    },
+    done() {
+      sawDone = true
+      if (sawText && !sawFinish) onData(JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }))
+    },
+    complete() {
+      if (!sawDone) throw new UpstreamError('Spark chat stream ended without its terminal marker', CODE.transport)
+    },
+  }
 }
 
 /**

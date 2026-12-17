@@ -774,6 +774,58 @@ await checkAsync('ClinePass official key requests select OpenAI-compatible non-s
   assert.deepEqual(JSON.parse(response.text).choices, choices)
 })
 
+await checkAsync('official Spark text distinguishes its explicit terminal from EOF and business errors', async () => {
+  const providerId = 'xfyun-spark'
+  const modelId = '4.0Ultra'
+  const body = { model: modelId, messages: [{ role: 'system', content: 'fixture system' }, { role: 'user', content: 'fixture' }] }
+  const config = { enabled: true, providers: { [providerId]: { enabled: true, apiKey: 'fixture-spark-password', baseUrl: `${base}/spark` } } }
+  const first = { code: 0, choices: [{ index: 0, delta: { content: 'fixture text' } }] }
+  const length = { code: 0, choices: [{ index: 0, delta: {}, finish_reason: 'length' }] }
+  const usage = { code: 0, choices: [], usage: { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 } }
+  const error = { code: 11202, message: 'fixture-only upstream message' }
+  const event = row => 'data: '+ (typeof row === 'string' ? row : JSON.stringify(row)) + '\n\n'
+  for (const [rows, finish, failure] of [
+    [[first, usage, '[DONE]'], 'stop', null],
+    [[first, length, '[DONE]'], 'length', null],
+    [[first, length], null, 'TRANSPORT'],
+    [[first], null, 'TRANSPORT'],
+    [[first, error, '[DONE]'], null, 'CLIENT_ERROR'],
+  ]) {
+    script = (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(rows.map(event).join(''))
+    }
+    const frames = []
+    const invoke = () => postAggregateStreamed({ config, providerId, modelId, body, onData: raw => frames.push(raw) })
+    if (failure) await assert.rejects(invoke, err => err.code === failure && !err.message.includes(error.message))
+    else {
+      assert.equal((await invoke()).streamed, true)
+      assert.equal(frames.map(raw => JSON.parse(raw)).flatMap(row => row.choices ?? []).at(-1).finish_reason, finish)
+    }
+    assert.equal(last().url, '/spark/chat/completions')
+    assert.equal(last().headers.authorization, 'Bearer fixture-spark-password')
+  }
+  script = (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(error))
+  }
+  await assert.rejects(() => postAggregateJson({ config, providerId, modelId, path: '/chat/completions', body }),
+    err => err.code === 'CLIENT_ERROR' && !err.message.includes(error.message))
+  const plain = { code: 0, choices: [{ message: { role: 'assistant', content: 'fixture JSON' } }] }
+  script = (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(plain))
+  }
+  const json = await postAggregateJson({ config, providerId, modelId, path: '/chat/completions', body })
+  assert.deepEqual(JSON.parse(json.text), plain)
+  const before = seen.length
+  await assert.rejects(() => postAggregateStreamed({
+    config, providerId, modelId, body: { ...body, tools: [{ type: 'function' }] }, onData() {},
+  }), err => err.code === 'CLIENT_ERROR')
+  await testProvider(config, providerId)
+  assert.equal(seen.length, before, 'unsupported modes and missing listing endpoint must not call network')
+})
+
 // ── 4. the key probes ────────────────────────────────────────────────────────
 const LISTING = { data: [{ id: 'live-a' }, { id: 'live-b' }] }
 
