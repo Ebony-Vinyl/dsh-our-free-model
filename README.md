@@ -20,9 +20,9 @@
 </div>
 
 <div align="center">
-  <img src="docs/images/qq-group-571344798.png" alt="OFM技术交流[4群]入群二维码（群号：571344798）" width="220">
+  <img src="docs/images/qq-group-1128964440.png" alt="OFM技术交流[5群]入群二维码（群号：1128964440）" width="220">
   <br>
-  <b>QQ 群：571344798（OFM技术交流[4群]）</b>
+  <b>QQ 群：1128964440（OFM技术交流[5群]）</b>
   <br>
   扫码加入群聊，交流 OFM 使用心得、反馈问题与分享玩法。
 </div>
@@ -127,10 +127,10 @@ dsh plugin --profile web add /绝对路径/dsh-our-free-model
 
 保存后刷新 Discover，搜索 **Our Free Model**，确认包名为 `@ebony-vinyl/dsh-our-free-model`，再点击安装。DSH 默认选择与当前宿主兼容的最高正式版。
 
-也可以用以下命令直接安装 3.1.1。
+也可以用以下命令直接安装 3.1.2。
 
 ```sh
-dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.1
+dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.2
 ```
 
 ### 从 npm 装
@@ -154,7 +154,7 @@ npm 上那个裸名的 `dsh-our-free-model` 由第三方打包，与本仓库不
 宿主限制 `link:` 依赖或 junction 时，用可信源码打出的 tarball 装进 profile：把包放进 `<DSH_HOME>/profiles/<profile>/vendor/`，在 profile 的 `package.json` dependencies 里指向它，再把 `dsh-our-free-model` 追加到 `dsh.profile.bundles`。
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.1.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.2.tgz"
 ```
 
 文件名版本跟随仓库 `package.json`，不要换成同名 npm 注册表版本。完整步骤与注意事项见[安装说明](docs/install.md#手工安装本地-tarball)。

@@ -2,15 +2,15 @@
   "$schema": "./announcements.schema.md",
   "announcements": [
     {
-      "id": "2026-12-15-v3.1.1-release",
-      "title": "v3.1.1 · EAC 模型维护与 Windows 更新说明",
+      "id": "2026-12-16-v3.1.2-release",
+      "title": "v3.1.2 · EAC 对话模型回来了，组合模型可以自动挑选了",
       "level": "update",
-      "createdAt": "2026-12-15T12:00:00Z",
+      "createdAt": "2026-12-16T12:00:00Z",
       "link": {
-        "url": "https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v3.1.1",
+        "url": "https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v3.1.2",
         "label": "查看完整更新与安装说明"
       },
-      "html": "<p>EAC 模型服务升级中，暂时不可用。托管模型目录、向量嵌入、远程语音和表格预测已暂停。配置保留在本机。原有 EAC 协付渠道、本地关键词检索和表格校验仍可使用。</p><p><strong>插件升级</strong>　从这版起，替换文件时如果意外中断，下次启动会先尝试恢复旧版。用包管理器或整合包安装的朋友，照原来的方式更新就好。</p><p><strong>也在用 Windows 桌面版？</strong> 慢速下载刚过 30 秒就报超时的问题修好了。如果 3.1.0 下载完没弹出安装窗口，按发布页的步骤手动覆盖安装一次就好，原来的配置可以留着。</p>"
+      "html": "<p>登录 GitHub 并通过 Star 核验后，刷新 EAC 目录就能看到网关开放的对话模型。目录和对话都走 EAC 网关，旧配置留在本机。</p><p>远程语音、转写、表格预测和向量嵌入还在维护。本地工坊照常可用。</p><p>独立端可以自动生成组合草稿，保存前还能自己调整。智能路由会尽量避开正在冷却的账号。</p><p><strong>也在用 Windows 桌面版？</strong> 慢速下载刚过 30 秒就报超时的问题修好了。如果 3.1.0 下载完没弹出安装窗口，按发布页的步骤手动覆盖安装一次就好，原来的配置可以留着。</p>"
     },
     {
       "id": "2026-12-13-v3.1.0-release",
