@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Cable, Check, CircleCheck, Copy, Eye, EyeOff, KeyRound, Link2, LockKeyhole, RotateCcw, ShieldAlert, Terminal } from 'lucide-react'
 import { Button, Card } from './components/ui'
 import { t } from './i18n.mjs'
@@ -8,12 +8,15 @@ import type { Host, Summary } from './types'
 // 懒加载的 settings.tsx 引入 —— 只访问本页时样式根本没下载。
 import './settings.css'
 
+const AgentAccessDrawer = lazy(() => import('./agent-access-drawer'))
+
 export function Connection({ summary, host, active }: { summary: Summary; host: Host; active: boolean }) {
   const [apiKey, setApiKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [copied, setCopied] = useState('')
+  const [accessOpen, setAccessOpen] = useState(false)
   if (!active) return null
   const endpoint = `${summary.baseUrl}/v1`
   const model = summary.catalog.find(row => row.routable)?.id ?? 'MODEL_ID'
@@ -43,7 +46,10 @@ export function Connection({ summary, host, active }: { summary: Summary; host: 
   return <div className="connection-browser" data-testid="connection-ready">
     <header className="dashboard-heading"><div><div className="heading-eyebrow">CONNECT YOUR TOOLS</div>
       <h1>{t('conn.heading')}</h1><p>{t('conn.sub')}</p></div>
-      <Cable size={22} aria-hidden="true" /></header>
+      <Button variant="outline" onClick={event => { event.currentTarget.focus(); setAccessOpen(true) }}><Cable size={16} aria-hidden="true" />{t('access.open')}</Button></header>
+    {accessOpen && <Suspense fallback={<p role="status">{t('ui.loading')}</p>}>
+      <AgentAccessDrawer copy={host.copy} onClose={() => setAccessOpen(false)} />
+    </Suspense>}
     {notice && <p className="connection-feedback" role="status"><CircleCheck size={15} />{notice}</p>}
     {error && <p className="connection-error" role="alert"><ShieldAlert size={16} />{error}</p>}
     <Card className="connection-card"><div className="connection-card-heading"><span className="cx-icon"><KeyRound size={16} /></span><div><h2>{t('conn.credentials')}</h2><p>{t('conn.credentialsSub')}</p></div></div>

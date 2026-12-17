@@ -18,15 +18,58 @@ pub struct ServiceProcess {
     pub management_url: String,
 }
 
+// Never trust diagnostic text from the child, even for a known protocol.
+// Both the splash page and the desktop log receive only this closed vocabulary.
+fn startup_failure(value: &serde_json::Value) -> String {
+    let code = value["code"].as_str().unwrap_or_default();
+    let reason = match code {
+        "MODULE_LOAD_FAILED" => "无法加载内置服务模块，请检查安装资源是否完整",
+        "ARGUMENTS_FAILED" | "SERVICE_CONFIG_FAILED" => "服务启动参数或配置无效",
+        "DATA_DIRECTORY_CREATE_FAILED" => "无法创建服务数据目录，请检查权限和磁盘空间",
+        "DATA_DIRECTORY_IN_USE" => "数据目录已被服务占用，请先停止已有独立服务；不会删除它的锁文件",
+        "DATA_DIRECTORY_LOCK_FAILED" => "无法锁定服务数据目录，请检查目录权限",
+        "SERVICE_STORAGE_FAILED" => "无法打开或保存服务配置",
+        "RUNTIME_INIT_FAILED" => "服务运行环境初始化失败",
+        "CHANNEL_INIT_FAILED" => "渠道初始化失败",
+        "LOCAL_HUB_STORAGE_FAILED" => "无法打开 Local Hub 存储，请检查目录权限和占用情况",
+        "LOCAL_HUB_INIT_FAILED" => "Local Hub 初始化失败",
+        "MANAGEMENT_INIT_FAILED" => "管理服务初始化失败",
+        "PORT_BIND_FAILED" => "无法监听本地服务端口，请检查端口占用和系统限制",
+        "SERVICE_FINALIZE_FAILED" => "服务监听后的初始化失败",
+        _ => return "后端服务启动失败，请检查安装资源和数据目录权限 [START_FAILED]".into(),
+    };
+    let cause = value["cause"].as_str().unwrap_or_default();
+    match cause {
+        "ERR_MODULE_NOT_FOUND" | "MODULE_NOT_FOUND" | "ERR_DLOPEN_FAILED" | "ERR_UNKNOWN_FILE_EXTENSION"
+        | "EACCES" | "EPERM" | "EBUSY" | "EEXIST" | "ENOENT" | "ENOTDIR" | "EISDIR" | "ENOSPC"
+        | "EROFS" | "EIO" | "EMFILE" | "ENFILE" | "EADDRINUSE" | "EADDRNOTAVAIL" | "EAFNOSUPPORT"
+        | "ETIMEDOUT" | "HELPER_STORAGE_UNSAFE" | "HELPER_STORAGE_FAILED" | "HELPER_RECOVERY_REQUIRED"
+        | "HELPER_MANAGER_LOCKED" | "LH_STORAGE_UNSAFE" | "LH_STORAGE_FAILED" => {
+            format!("{reason} [{code} / {cause}]")
+        }
+        _ => format!("{reason} [{code}]"),
+    }
+}
+
+// Windows GUI builds have no console. Keep the last sanitized failure in the
+// app log directory, independently of the service data directory and its lock.
+pub fn log_startup_failure(directory: &Path, message: &str) -> std::io::Result<()> {
+    fs::create_dir_all(directory)?;
+    let temp = directory.join(format!("startup-{}.tmp", std::process::id()));
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
+    let result = writeln!(file, "{message}");
+    drop(file);
+    let result = result.and_then(|_| fs::rename(&temp, directory.join("startup.log")));
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    result
+}
+
 // 握手只来自自己的 stdout 管道，不信任端口占用者或共享目录里的 ready 文件。
 fn ready_address(value: &serde_json::Value, pid: u32) -> Result<String, String> {
     if value["protocol"] == "ofm-desktop-error/v1" {
-        return Err(if value["code"] == "DATA_DIRECTORY_IN_USE" {
-            "数据目录已被服务占用，请先停止已有独立服务；不会删除它的锁文件"
-        } else {
-            "后端服务启动失败，请检查安装资源和数据目录权限"
-        }
-        .into());
+        return Err(startup_failure(value));
     }
     if value["protocol"] != "ofm-desktop-ready/v1" {
         return Err("Unexpected service handshake".into());
@@ -104,7 +147,7 @@ impl ServiceProcess {
             .stderr(Stdio::null());
         #[cfg(windows)]
         command.creation_flags(0x08000000);
-        let mut child = command.spawn().map_err(|_| "无法启动内置 Node 服务")?;
+        let mut child = command.spawn().map_err(|_| "无法启动内置 Node 服务 [SERVICE_SPAWN_FAILED]")?;
         let output = child.stdout.take().ok_or("无法读取服务握手")?;
         let mut input = child.stdin.take().ok_or("Cannot open desktop service input")?;
         let (input_sender, input_receiver) = mpsc::sync_channel::<String>(1);
@@ -152,7 +195,7 @@ impl ServiceProcess {
                 }
                 Ok(_) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    break Err("服务进程未完成启动握手".into())
+                    break Err("服务进程未完成启动握手 [HANDSHAKE_CLOSED]".into())
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
@@ -162,10 +205,17 @@ impl ServiceProcess {
                 .map_err(|_| "无法检查服务进程")?
                 .is_some()
             {
-                break Err("服务进程在启动期间退出".into());
+                // A fast import failure can exit while the pipe reader is
+                // still decoding its last line. Prefer that diagnostic.
+                if let Ok(value) = process.responses.recv_timeout(Duration::from_millis(250)) {
+                    if value["protocol"] == "ofm-desktop-error/v1" {
+                        break Err(startup_failure(&value));
+                    }
+                }
+                break Err("服务进程在启动期间退出 [HANDSHAKE_EXITED]".into());
             }
             if Instant::now() >= deadline {
-                break Err("服务启动握手超时".into());
+                break Err("服务启动握手超时 [HANDSHAKE_TIMEOUT]".into());
             }
         };
         process.management_url = result?;
@@ -270,6 +320,32 @@ mod tests {
     fn ready() -> serde_json::Value {
         serde_json::json!({ "protocol":"ofm-desktop-ready/v1", "product":"our-free-model-standalone", "pid":42, "port":12345, "managementUrl":format!("http://127.0.0.1:12345/#login={}", "a".repeat(43)) })
     }
+    #[test]
+    fn startup_errors_only_display_known_stages_and_causes() {
+        let mut failure = serde_json::json!({
+            "protocol": "ofm-desktop-error/v1", "code": "LOCAL_HUB_STORAGE_FAILED",
+            "cause": "EPERM", "message": "PRIVATE_SENTINEL"
+        });
+        let message = ready_address(&failure, 42).unwrap_err();
+        assert!(message.contains("LOCAL_HUB_STORAGE_FAILED") && message.contains("EPERM"));
+        assert!(!message.contains("PRIVATE_SENTINEL"));
+        let directory = std::env::temp_dir().join(format!("ofm-log-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        log_startup_failure(&directory, &message).unwrap();
+        assert_eq!(fs::read_to_string(directory.join("startup.log")).unwrap().trim(), message);
+        failure["cause"] = "PRIVATE_SENTINEL".into();
+        let safe = ready_address(&failure, 42).unwrap_err();
+        assert!(safe.contains("LOCAL_HUB_STORAGE_FAILED") && !safe.contains("PRIVATE_SENTINEL"));
+        log_startup_failure(&directory, &safe).unwrap();
+        assert_eq!(fs::read_to_string(directory.join("startup.log")).unwrap().trim(), safe);
+        fs::remove_dir_all(directory).unwrap();
+        failure["code"] = "PRIVATE_SENTINEL".into();
+        let fallback = ready_address(&failure, 42).unwrap_err();
+        assert!(fallback.contains("START_FAILED") && !fallback.contains("PRIVATE_SENTINEL"));
+        failure["code"] = "DATA_DIRECTORY_IN_USE".into();
+        assert!(ready_address(&failure, 42).unwrap_err().contains("已被服务占用"));
+    }
+
     #[test]
     fn accepts_actual_port_and_rejects_foreign_identity() {
         assert!(ready_address(&ready(), 42).is_ok());

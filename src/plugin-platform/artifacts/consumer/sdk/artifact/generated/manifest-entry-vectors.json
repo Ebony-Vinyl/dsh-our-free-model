@@ -1,0 +1,485 @@
+{
+  "contract": "ofm-common-manifest-structure",
+  "vectors": [
+    {
+      "id": "legacy-implicit-v1",
+      "valid": true,
+      "value": {
+        "id": "fixture-legacy",
+        "version": "1.0.0",
+        "type": "channel"
+      }
+    },
+    {
+      "id": "legacy-explicit-v1",
+      "valid": true,
+      "value": {
+        "id": "fixture-legacy",
+        "version": "1.0.0",
+        "type": "channel",
+        "schemaVersion": 1
+      }
+    },
+    {
+      "id": "legacy-trimmed-required-fields",
+      "valid": true,
+      "value": {
+        "id": " fixture-legacy ",
+        "version": " 1.0.0 ",
+        "type": "channel"
+      }
+    },
+    {
+      "id": "legacy-optional-defaults-not-market-policy",
+      "valid": true,
+      "value": {
+        "id": "fixture-legacy",
+        "version": "1.0.0",
+        "type": "channel",
+        "name": null,
+        "description": 42,
+        "author": false,
+        "license": [],
+        "minHost": "invalid-falls-back",
+        "permissions": false,
+        "config": "ignored",
+        "files": null,
+        "hooks": [
+          null,
+          "unknown"
+        ],
+        "main": ""
+      }
+    },
+    {
+      "id": "legacy-invalid-optional-rows-are-discarded",
+      "valid": true,
+      "value": {
+        "id": "fixture-legacy",
+        "version": "1.0.0",
+        "type": "channel",
+        "files": [
+          "../discarded.mjs",
+          "main.mjs"
+        ],
+        "config": [
+          null,
+          {
+            "key": "__proto__"
+          }
+        ],
+        "pages": [
+          {
+            "id": "INVALID",
+            "entry": "../ignored.html"
+          }
+        ]
+      }
+    },
+    {
+      "id": "legacy-registry-main-descriptor",
+      "valid": true,
+      "value": {
+        "id": "fixture-legacy",
+        "version": "1.0.0",
+        "type": "channel",
+        "main": {
+          "url": "https://example.invalid/main.mjs",
+          "size": 12,
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      }
+    },
+    {
+      "id": "legacy-v2-page-without-market-metadata",
+      "valid": true,
+      "value": {
+        "schemaVersion": 2,
+        "id": "fixture-page",
+        "version": "1.0.0",
+        "kind": "page",
+        "apiVersion": "^2",
+        "files": [
+          "ui/index.html"
+        ],
+        "contributes": {
+          "pages": [
+            {
+              "id": "settings",
+              "entry": "ui/index.html"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "legacy-v2-bundle",
+      "valid": true,
+      "value": {
+        "schemaVersion": 2,
+        "id": "fixture-bundle",
+        "version": "1.0.0",
+        "kind": "bundle",
+        "apiVersion": "^2",
+        "files": [
+          "main.mjs",
+          "ui/index.html"
+        ],
+        "contributes": {
+          "pages": [
+            {
+              "id": "settings",
+              "entry": "ui/index.html"
+            }
+          ],
+          "channels": [
+            {
+              "models": [
+                {
+                  "id": "model-1"
+                }
+              ]
+            }
+          ],
+          "enhancements": {
+            "hooks": [
+              "onRequest"
+            ]
+          }
+        },
+        "main": "main.mjs"
+      }
+    },
+    {
+      "id": "legacy-v2-null-api-range",
+      "valid": true,
+      "value": {
+        "schemaVersion": 2,
+        "id": "fixture-page",
+        "version": "1.0.0",
+        "kind": "page",
+        "apiVersion": null,
+        "files": [
+          "ui/index.html"
+        ],
+        "contributes": {
+          "pages": [
+            {
+              "id": "settings",
+              "entry": "ui/index.html"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "native-minimal",
+      "valid": true,
+      "value": {
+        "schemaVersion": 3,
+        "providerApi": 3,
+        "id": "fixture-provider",
+        "version": "1.0.0",
+        "name": "Fixture",
+        "description": "A contract fixture, never an upstream implementation.",
+        "author": "OFM",
+        "license": "MIT",
+        "main": "main.mjs",
+        "files": [
+          "main.mjs"
+        ],
+        "permissions": {
+          "network": [
+            "https://example.invalid"
+          ],
+          "secrets": [],
+          "storage": false
+        },
+        "contributes": {
+          "providers": [
+            {
+              "id": "fixture-provider",
+              "name": "Fixture",
+              "operationKinds": [
+                "chat"
+              ],
+              "authMethods": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "native-mixed",
+      "valid": true,
+      "value": {
+        "schemaVersion": 3,
+        "providerApi": 3,
+        "id": "fixture-provider",
+        "version": "1.0.0",
+        "name": "Fixture",
+        "description": "A contract fixture, never an upstream implementation.",
+        "author": "OFM",
+        "license": "MIT",
+        "main": "main.mjs",
+        "files": [
+          "main.mjs",
+          "ui/index.html"
+        ],
+        "permissions": {
+          "network": [
+            "https://example.invalid"
+          ],
+          "secrets": [],
+          "storage": false
+        },
+        "contributes": {
+          "providers": [
+            {
+              "id": "fixture-provider",
+              "name": "Fixture",
+              "operationKinds": [
+                "chat",
+                "embedding",
+                "decision",
+                "video"
+              ],
+              "authMethods": [
+                {
+                  "id": "login",
+                  "label": "Fixture login",
+                  "kind": "oauth-pkce",
+                  "inputSchema": {
+                    "type": "object"
+                  },
+                  "resumable": true
+                }
+              ],
+              "actions": [
+                {
+                  "id": "checkin",
+                  "label": "Check in",
+                  "kind": "checkin",
+                  "inputSchema": {
+                    "type": "object"
+                  },
+                  "outputSchema": {
+                    "type": "object"
+                  },
+                  "idempotent": true,
+                  "reentrant": false,
+                  "sideEffects": [
+                    "claims-credit"
+                  ]
+                }
+              ]
+            }
+          ],
+          "tools": [
+            {
+              "id": "search",
+              "name": "Search",
+              "description": "Fixture search",
+              "inputSchema": {
+                "type": "object"
+              },
+              "permissions": [
+                "network"
+              ],
+              "accountRequired": true,
+              "idempotent": true
+            }
+          ],
+          "hooks": [
+            {
+              "id": "audit",
+              "event": "tool-after",
+              "priority": 5,
+              "errorPolicy": "fail-open",
+              "cancellable": true
+            }
+          ],
+          "pages": [
+            {
+              "id": "settings",
+              "title": "Settings",
+              "entry": "ui/index.html",
+              "rpcMethods": [
+                "config.get"
+              ]
+            }
+          ],
+          "agents": [
+            {
+              "id": "assistant",
+              "name": "Assistant",
+              "description": "Fixture agent",
+              "tools": [
+                "search"
+              ],
+              "hooks": [
+                "audit"
+              ],
+              "permissions": [
+                "network"
+              ],
+              "sessionEvents": true
+            }
+          ]
+        },
+        "kind": "bundle",
+        "requires": [
+          "network"
+        ],
+        "optionalCapabilities": [
+          "browser"
+        ],
+        "config": [
+          {
+            "key": "region",
+            "type": "text",
+            "default": "global"
+          }
+        ],
+        "mcp": {
+          "protocolVersions": [
+            "2025-06-18"
+          ],
+          "transports": [
+            "stdio",
+            "streamable-http"
+          ],
+          "tools": true,
+          "resources": true,
+          "notifications": true,
+          "pagination": true
+        }
+      }
+    },
+    {
+      "id": "unknown-format-not-legacy",
+      "valid": false,
+      "value": {
+        "id": "fixture-legacy",
+        "version": "1.0.0",
+        "type": "channel",
+        "schemaVersion": 4
+      }
+    },
+    {
+      "id": "string-format-not-legacy",
+      "valid": false,
+      "value": {
+        "id": "fixture-legacy",
+        "version": "1.0.0",
+        "type": "channel",
+        "schemaVersion": "1"
+      }
+    },
+    {
+      "id": "null-format-not-legacy",
+      "valid": false,
+      "value": {
+        "id": "fixture-legacy",
+        "version": "1.0.0",
+        "type": "channel",
+        "schemaVersion": null
+      }
+    },
+    {
+      "id": "missing-id",
+      "valid": false,
+      "value": {
+        "version": "1.0.0"
+      }
+    },
+    {
+      "id": "invalid-id",
+      "valid": false,
+      "value": {
+        "id": "UPPERCASE",
+        "version": "1.0.0",
+        "type": "channel"
+      }
+    },
+    {
+      "id": "invalid-version",
+      "valid": false,
+      "value": {
+        "id": "fixture-legacy",
+        "version": "1",
+        "type": "channel"
+      }
+    },
+    {
+      "id": "legacy-v2-invalid-api-range",
+      "valid": false,
+      "value": {
+        "schemaVersion": 2,
+        "id": "fixture-page",
+        "version": "1.0.0",
+        "kind": "page",
+        "apiVersion": "future or later",
+        "files": [
+          "ui/index.html"
+        ],
+        "contributes": {
+          "pages": [
+            {
+              "id": "settings",
+              "entry": "ui/index.html"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "legacy-main-unsafe-path",
+      "valid": false,
+      "value": {
+        "id": "fixture-legacy",
+        "version": "1.0.0",
+        "type": "channel",
+        "main": "../main.mjs"
+      }
+    },
+    {
+      "id": "native-unknown-property",
+      "valid": false,
+      "value": {
+        "schemaVersion": 3,
+        "providerApi": 3,
+        "id": "fixture-provider",
+        "version": "1.0.0",
+        "name": "Fixture",
+        "description": "A contract fixture, never an upstream implementation.",
+        "author": "OFM",
+        "license": "MIT",
+        "main": "main.mjs",
+        "files": [
+          "main.mjs"
+        ],
+        "permissions": {
+          "network": [
+            "https://example.invalid"
+          ],
+          "secrets": [],
+          "storage": false
+        },
+        "contributes": {
+          "providers": [
+            {
+              "id": "fixture-provider",
+              "name": "Fixture",
+              "operationKinds": [
+                "chat"
+              ],
+              "authMethods": []
+            }
+          ]
+        },
+        "accidental": true
+      }
+    }
+  ]
+}

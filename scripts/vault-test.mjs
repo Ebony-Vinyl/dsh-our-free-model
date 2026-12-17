@@ -114,7 +114,7 @@ if (process.argv[2] === '--body-limit-child') {
 } else {
 const bodyLimitDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-body-limit-'))
 try {
-  for (const name of ['worker.js', 'gateway-node.mjs', 'auth-github.mjs']) {
+  for (const name of ['worker.js', 'gateway-node.mjs', 'auth-github.mjs', 'oauth-governor.mjs']) {
     fs.copyFileSync(path.join(repo, 'worker', name), path.join(bodyLimitDirectory, name))
   }
   fs.writeFileSync(path.join(bodyLimitDirectory, 'package.json'), JSON.stringify({ type: 'module' }))
@@ -904,7 +904,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
   check('display names never leak the org prefix', roster.every(entry => !entry.name.includes('deepseek-ai/') && !entry.name.includes('moonshotai/')), true)
 }
 
-// ── effort menus and their wire patches (NVIDIA Build declaration shape) ────
+// ── effort menus and their wire patches (EAC Build declaration shape) ────
 {
   const { effortsFor, effortPatchFor, budgetFor } = await import('../src/effort.js')
   const roster = buildEacCatalog([
@@ -912,13 +912,13 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
     'openai/gpt-oss-20b', 'z-ai/glm-5.3', 'z-ai/glm-5.3-flash',
   ])
   const byId = id => roster.find(entry => entry.id === id)
-  // The menus come from each model's own NVIDIA Build page (2026-10-31), whose
+  // The menus come from each model's own EAC Build page (2026-10-31), whose
   // chat schema validates `reasoning_effort` against
   // none|minimal|low|medium|high|xhigh|max — see EAC_CAPABILITIES.
-  check('the deepseek menu carries the full ladder NVIDIA Build validates', effortsFor(byId('deepseek-ai/deepseek-v4.1-flash'))?.map(m => m.id), ['disabled', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+  check('the deepseek menu carries the full ladder EAC Build validates', effortsFor(byId('deepseek-ai/deepseek-v4.1-flash'))?.map(m => m.id), ['disabled', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
   check('the off level maps to the schema\u2019s none rung', effortPatchFor('disabled', byId('deepseek-ai/deepseek-v4.1-flash')), { reasoning_effort: 'none' })
   check("a thinking level maps to the model own effort field", effortPatchFor('max', byId('deepseek-ai/deepseek-v4.1-flash')), { reasoning_effort: 'max' })
-  check('glm maps to the shared effort field like NVIDIA Build declares', effortPatchFor('low', byId('z-ai/glm-5.3-flash')), { reasoning_effort: 'low' })
+  check('glm maps to the shared effort field like EAC Build declares', effortPatchFor('low', byId('z-ai/glm-5.3-flash')), { reasoning_effort: 'low' })
   check('kimi-k3 has no off level, so the menu starts at low', effortsFor(byId('moonshotai/kimi-k3'))?.map(m => m.id), ['low', 'high', 'max'])
   check('a level the model does not declare falls back to its default', effortPatchFor('max', byId('openai/gpt-oss-20b')), { reasoning_effort: 'medium' })
   const { defaultEffortFor } = await import('../src/effort.js')
@@ -946,6 +946,10 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
   const realFetch = globalThis.fetch
   const stubbedFetch = async (url, options) => {
     const text = String(url)
+    if (credential && text === credential.base.replace(/\/v1$/, '') + '/auth/status') {
+      const signedIn = options.headers?.['x-ofm-user'] === 'offline-verified'
+      return Response.json({ configured: true, required: true, authorized: signedIn, starred: signedIn })
+    }
     if (credential !== null && text.startsWith(credential.base)) {
       if (text.endsWith('/models')) {
         return new Response(JSON.stringify({ data: rosterIds.map(id => ({ id })) }), { status: 200, headers: { 'content-type': 'application/json' } })
@@ -987,6 +991,19 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
         const adapter = ctx.__captured.adapters[0]?.adapter
         return adapter !== undefined && adapter.listModels !== undefined
       }, { what: 'the adapter', timeoutMs: 8000 })
+      if (simulateAio || profileName) {
+        const adapter = ctx.__captured.adapters[0].adapter
+        await until(() => adapter.deps.state().catalog.some(row => row.channel === 'eac'),
+          { what: 'an internal listing independent of the public view', timeoutMs: 10_000 })
+        check('host approval alone does not publish sealed models', (await adapter.listModels(ROUTE_MAIN)).some(row => rosterIds.includes(row.id)), false)
+        check('host approval alone does not reveal the settings catalog',
+          (await callRoute(api(), 'GET', '/api/our-free-model/summary')).json.catalog.some(row => row.channel === 'eac'), false)
+        const { writeEacUser } = await import('../src/eac-user.js')
+        writeEacUser({ token: 'offline-verified' })
+        check('a verified user can open the composer before the settings page',
+          (await adapter.listModels(ROUTE_MAIN)).some(row => rosterIds.includes(row.id)), true)
+        check('the real status route grants a verified fixture', (await callRoute(api(), 'GET', '/api/our-free-model/eac/status')).json.starred, true)
+      }
       return { ctx, api, home, restore: () => {
         process.argv = previousArgv
         process.execPath = previousExecPath

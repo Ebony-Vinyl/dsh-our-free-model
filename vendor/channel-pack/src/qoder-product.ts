@@ -269,7 +269,7 @@ export interface QoderProduct {
    */
   imageMaxBytes?: number
   /**
-   * 模型列表不可用时的兜底模型目录（本插件不发远端请求，恒用它）。
+   * 模型列表不可用时的兜底模型目录；实时目录由 qoder-catalog.ts 拉取。
    *
    * ⚠️ **只有模型列表需要 WASM 签名**，不要据此推断其它端点：
    * 推理（`model/v1/chat/completions`）、用户信息（`api/v1/userinfo`）、
@@ -282,14 +282,24 @@ export interface QoderProduct {
   catalogSnapshotDate: string
 }
 
-/** 缓存解密能力不构成远端目录请求/签名契约；当前仅有本地采集快照。 */
-export function qoderCatalogInfo(product: QoderProduct): NonNullable<RpcModelListResponse['catalog']> {
+export type QoderCatalogInfo = NonNullable<RpcModelListResponse['catalog']>
+
+export function qoderCatalogInfo(product: QoderProduct): QoderCatalogInfo {
   return {
     source: 'static-snapshot',
     snapshotDate: product.catalogSnapshotDate,
     pricing: 'reference-only',
     refreshSupported: false,
     refreshUnavailableReason: 'missing-authorized-catalog-contract',
+  }
+}
+
+export function qoderLiveCatalogInfo(refreshedAt: string): QoderCatalogInfo {
+  return {
+    source: 'live',
+    refreshedAt,
+    pricing: 'reference-only',
+    refreshSupported: true,
   }
 }
 

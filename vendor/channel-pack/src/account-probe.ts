@@ -38,9 +38,13 @@ import { qoderProductById } from './qoder-product.js'
 import { clineProductById } from './cline-product.js'
 import { zcodeProductById } from './zcode-product.js'
 import { GeminiAdapter } from './gemini-adapter.js'
+import { MinimaxAdapter } from './minimax-adapter.js'
+import { RaccoonAdapter } from './raccoon-adapter.js'
 import { LoomyAdapter } from './loomy-adapter.js'
 import { GEMINI, GEMINI_DEFAULT_PROJECT, GEMINI_SESSION_LANE_SMOKE } from './gemini.js'
 import { LOOMY } from './loomy-product.js'
+import { MINIMAX } from './minimax-product.js'
+import { RACCOON } from './raccoon-product.js'
 import type { LobsteraiCredential } from './lobsterai.js'
 import type { QoderCredential } from './qoder.js'
 import type { ClineCredential } from './cline.js'
@@ -48,6 +52,8 @@ import type { ZcodeCredential } from './zcode.js'
 import type { TraeCredential } from './trae.js'
 import type { GeminiCredential } from './gemini.js'
 import type { LoomyCredential } from './loomy.js'
+import type { MinimaxCredential } from './minimax.js'
+import type { RaccoonCredential } from './raccoon.js'
 import type {
   ProbeAccountResult,
   ProbeModelResult,
@@ -75,6 +81,8 @@ type ProbeCredential =
   | ZcodeCredential
   | TraeCredential
   | GeminiCredential
+  | MinimaxCredential
+  | RaccoonCredential
 
 /** 探测请求的提示语（与 e2e 探针保持一致，最大化可比性）。 */
 const PROBE_PROMPT = '只回答两个字：收到'
@@ -230,6 +238,8 @@ async function probeWithAdapter(
     | TraeAdapter
     | GeminiAdapter
     | LoomyAdapter
+    | MinimaxAdapter
+    | RaccoonAdapter
   if (lobsteraiProduct !== undefined) {
     adapter = new LobsteraiAdapter({
       credentialRef: ref,
@@ -327,6 +337,26 @@ async function probeWithAdapter(
       sessionLane: GEMINI_SESSION_LANE_SMOKE,
       project: GEMINI_DEFAULT_PROJECT,
       product: GEMINI,
+    })
+  } else if (entry.provider === MINIMAX.id) {
+    // MiniMax (#1159): its adapter writes `modelRateLimits` on quota, so a
+    // missing branch is the same dead loop the earlier providers had --
+    // "测试" throws `Unsupported probe adapter: minimax` and "重测" can never
+    // clear the mark. Probe only: no accountPool / fetchRemoteModels, and
+    // refresh is a no-op so a probe never starts a global renewal.
+    adapter = new MinimaxAdapter({
+      credentialRef: ref,
+      resolveCredential: async () => credential as MinimaxCredential,
+      refresh: async () => {},
+    })
+  } else if (entry.provider === RACCOON.id) {
+    // Raccoon (#1159): the same write point (`updateModelRateLimit`) as
+    // MiniMax. `refresh` here is a real endpoint, but probing must not renew:
+    // the account card's own action owns that.
+    adapter = new RaccoonAdapter({
+      credentialRef: ref,
+      resolveCredential: async () => credential as RaccoonCredential,
+      refresh: async () => {},
     })
   } else {
     throw new Error(`Unsupported probe adapter: ${entry.provider}`)

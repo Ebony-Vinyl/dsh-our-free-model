@@ -25,7 +25,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { testEnvironment } from './test-environment.mjs'
 import {
   bareNameOf, scopedNameOf, transformRegistrationFile, scopedManifest,
   buildScopedPackage, verifyScopedRename,
@@ -155,6 +157,43 @@ check('the registration files differ from the tree only in their own literal', (
 check('the invariant holds end to end against the real tree', () => {
   const { bare, scoped } = verifyScopedRename({ repo: root })
   assert.deepEqual([bare, scoped], [BARE, SCOPED])
+})
+
+check('the npm packing entry uses the same scoped client, loader and updater identity', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-scoped-npm-identity-'))
+  try {
+    const runner = path.join(dir, 'npm-fixture.cjs')
+    fs.writeFileSync(runner, `
+const fs = require('node:fs')
+const path = require('node:path')
+const files = ['package.json', 'client.js', 'cordis.patch.yml', 'src/updater.js']
+if (process.argv.includes('--dry-run')) {
+  console.log(JSON.stringify([{ files: files.map(file => ({ path: file })) }]))
+} else {
+  const destination = process.argv[process.argv.indexOf('--pack-destination') + 1]
+  const snapshot = Object.fromEntries(files.map(file => [file, fs.readFileSync(path.join(process.cwd(), file), 'utf8')]))
+  fs.writeFileSync(path.join(destination, 'scoped-identity.json'), JSON.stringify(snapshot))
+  console.log(JSON.stringify([{ filename: 'scoped-identity.json' }]))
+}
+`)
+    execFileSync(process.execPath, ['scripts/pack-scoped-npm.mjs', dir], {
+      cwd: root, encoding: 'utf8', windowsHide: true,
+      env: { ...testEnvironment(), npm_execpath: runner },
+    })
+    const artifact = JSON.parse(fs.readFileSync(path.join(dir, 'scoped-identity.json'), 'utf8'))
+    const identity = JSON.parse(artifact['package.json']).name
+    assert.equal(identity, SCOPED)
+    for (const [file, literal] of [
+      ['client.js', `id: '${identity}',`],
+      ['cordis.patch.yml', `name: '${identity}'`],
+      ['src/updater.js', `const PACKAGE_NAME = '${identity}'`],
+    ]) {
+      assert.ok(artifact[file].includes(literal), `${file} agrees with the npm package identity`)
+      assert.ok(!artifact[file].includes(literal.replace(identity, BARE)), `${file} has no bare registration identity`)
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 check('a bare tree that lost an anchor is reported, not silently accepted', () => {

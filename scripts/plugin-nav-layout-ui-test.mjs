@@ -58,38 +58,59 @@ try {
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(`http://127.0.0.1:${server.address().port}/`)
   await page.locator('.ofm_tabs [role=tab]').first().waitFor()
-  assert.equal(await page.locator('.ofm_tabgroup, .ofm_tabgroupname').count(), 0)
-  const layout = await page.locator('.ofm_tabs').evaluate(nav => {
-    const tabs = [...nav.querySelectorAll('[role=tab]')]
+  // Two rows: the groups on top, that group's pages underneath. Neither row may
+  // wrap — the point of the change is that a narrow pane gets two rows, not three.
+  const layout = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('.ofm_navgroups, .ofm_tabs')]
+    const groups = [...document.querySelectorAll('.ofm_navgroup')]
     return {
-      tabCount: tabs.length,
-      tabsText: tabs.map(tab => tab.textContent.trim()),
-      verticalText: tabs.filter(tab => {
-        const style = getComputedStyle(tab)
-        return style.writingMode !== 'horizontal-tb'
-      }).map(tab => tab.textContent.trim()),
-      overflow: nav.scrollWidth > nav.clientWidth + 1,
-      outside: tabs.filter(tab => {
-        const rect = tab.getBoundingClientRect(), box = nav.getBoundingClientRect()
-        return rect.left < box.left - 1 || rect.right > box.right + 1
-      }).map(tab => tab.textContent.trim()),
+      groupCount: groups.length,
+      groupText: groups.map(node => node.textContent.trim()),
+      rowCount: rows.length,
+      // A wrapped row is taller than a single line of buttons plus its padding.
+      rowHeights: rows.map(row => Math.round(row.getBoundingClientRect().height)),
+      vertical: [...document.querySelectorAll('.ofm_navgroup, .ofm_tab')]
+        .filter(node => getComputedStyle(node).writingMode !== 'horizontal-tb')
+        .map(node => node.textContent.trim()),
+      pagesOfFirstGroup: [...document.querySelectorAll('.ofm_tabs [role=tab]')].map(node => node.textContent.trim()),
     }
   })
-  assert.equal(layout.tabCount, 13)
-  assert.deepEqual(layout.verticalText, [])
-  assert.equal(layout.overflow, false)
-  assert.deepEqual(layout.outside, [])
-  for (const label of ['免费模型', '路由', '省 Token', 'EAC 模型', 'EAC router', '聚合渠道', '工作台', 'OFM 渠道扩展', '网关设置', '推荐项目', '数据看板', '运行日志', '插件升级']) {
-    assert.ok(layout.tabsText.some(text => text.includes(label)), `missing navigation tab: ${label}`)
+  assert.equal(layout.groupCount, 5, `expected five groups, got ${layout.groupCount} (${layout.groupText.join(' | ')})`)
+  assert.equal(layout.rowCount, 2)
+  assert.deepEqual(layout.vertical, [])
+  // One row of buttons inside a 3px-padded track is ~34px; anything much taller
+  // means it wrapped.
+  for (const height of layout.rowHeights) assert.ok(height <= 44, `a navigation row wrapped: ${height}px tall`)
+  for (const label of ['模型', '渠道', '调优', '运维', '关于']) {
+    assert.ok(layout.groupText.some(text => text.includes(label)), `missing navigation group: ${label}`)
   }
+  // The first group is the default, so its pages are the ones on screen.
+  for (const label of ['免费模型', 'EAC 模型', '工作台']) {
+    assert.ok(layout.pagesOfFirstGroup.some(text => text.includes(label)), `missing page in the first group: ${label}`)
+  }
+  // Every page is reachable: selecting a group lists exactly its pages.
+  const reach = []
+  for (const index of [0, 1, 2, 3, 4]) {
+    await page.locator('.ofm_navgroup').nth(index).click()
+    await page.waitForTimeout(120)
+    reach.push(await page.locator('.ofm_tabs [role=tab]').allTextContents())
+  }
+  const all = reach.flat().map(text => text.trim())
+  for (const label of ['免费模型', '路由', '省 Token', 'EAC 模型', 'EAC router', '聚合渠道', '工作台', 'OFM 渠道扩展', '网关设置', '推荐项目', '数据看板', '运行日志', '插件升级']) {
+    assert.ok(all.some(text => text.includes(label)), `unreachable navigation page: ${label}`)
+  }
+  assert.equal(new Set(all).size, all.length, `a page appears in two groups: ${all.join(' | ')}`)
   await page.setViewportSize({ width: 390, height: 900 })
-  const mobile = await page.locator('.ofm_tabs').evaluate(nav => ({
-    overflow: nav.scrollWidth > nav.clientWidth + 1,
-    vertical: [...nav.querySelectorAll('[role=tab]')].some(tab => getComputedStyle(tab).writingMode !== 'horizontal-tb'),
+  await page.locator('.ofm_navgroup').first().click()
+  await page.waitForTimeout(120)
+  const mobile = await page.locator('.ofm_nav').evaluate(nav => ({
+    rows: [...nav.querySelectorAll('.ofm_navgroups, .ofm_tabs')].map(row => Math.round(row.getBoundingClientRect().height)),
+    vertical: [...nav.querySelectorAll('.ofm_navgroup, .ofm_tab')].some(node => getComputedStyle(node).writingMode !== 'horizontal-tb'),
   }))
-  assert.deepEqual(mobile, { overflow: false, vertical: false })
+  assert.deepEqual(mobile.vertical, false)
+  for (const height of mobile.rows) assert.ok(height <= 44, `a navigation row wrapped at 390px: ${height}px tall`)
   assert.deepEqual(errors, [])
-  console.log(`plugin-nav-layout-ui: ${layout.tabCount}/13 tabs stay horizontal at 440 px and 390 px`)
+  console.log(`plugin-nav-layout-ui: ${layout.groupCount} groups over two unwrapped rows at 440 px and 390 px, ${all.length} pages reachable`)
 } finally {
   await browser?.close()
   if (server.listening) await new Promise(resolve => server.close(resolve))

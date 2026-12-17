@@ -26,6 +26,7 @@
  */
 
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { randomBytes } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ProviderAccountEntry } from './types.js'
@@ -221,7 +222,10 @@ export async function handleOpencodeRpc(
                   signal: controller.signal,
                   dispatcher: buildProxyDispatcher(normalized.proxy) as never,
                 } as RequestInit)
-                if (!response.ok) return fail(`测试失败：代理返回 HTTP ${response.status}`)
+                if (!response.ok) {
+                  discardResponseBody(response)
+                  return fail(`测试失败：代理返回 HTTP ${response.status}`)
+                }
                 const body = (await response.json()) as { status?: string; query?: string; country?: string }
                 if (body.status !== 'success' || typeof body.query !== 'string') {
                   return fail('测试失败：代理未能返回出口 IP（可能被目标站点拒绝）')

@@ -1,3 +1,4 @@
+import { cooldownMs } from '../../../src/account-health.js'
 /**
  * Cline 限流（429 / 402）的**时长与话术**：标记该写多长、该对用户说什么。
  *
@@ -180,7 +181,7 @@ export function clineRateLimitResetAt(
 ): number {
   const headerMs = retryAfterMsFromResponse(response.headers)
   // ⚠️ `0` 是合法值（「立即解除」），必须用 `=== undefined` 判空。
-  if (headerMs !== undefined) return Date.now() + headerMs
+  if (headerMs !== undefined) return Date.now() + cooldownMs('cline', 'rate_limit', headerMs)
   const hint = parseClineRateLimitHint(body)
   if (hint.waitMs !== undefined) return Date.now() + hint.waitMs
   return parseRateLimitError(body, model, response.status)?.resetTimeMs

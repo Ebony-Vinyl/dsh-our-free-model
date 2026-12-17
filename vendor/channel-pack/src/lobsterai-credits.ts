@@ -14,8 +14,9 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { LOBSTERAI_REQUEST_TIMEOUT_MS, parseLobsteraiEnvelope } from './lobsterai.js'
+import { LOBSTERAI_REQUEST_TIMEOUT_MS, parseLobsteraiEnvelope, readStringField, type LobsteraiEnvelopeSuccess } from './lobsterai.js'
 import { lobsteraiAuthHeaders, type LobsteraiCredential } from './lobsterai.js'
+import { classifyLobsteraiError, parseLobsteraiSuspendedResetAt } from './lobsterai-errors.js'
 import type { LobsteraiProduct } from './lobsterai-product.js'
 import type { ClaimOutcome, CreditBalance, CreditPackage } from './credits.js'
 
@@ -56,20 +57,23 @@ export interface LobsteraiActivityContext {
   actions: string[]
 }
 
-/** 一次请求的解析结果（与 `credits.ts` 的 `PostResult` 同构）。 */
+/**
+ * 一次请求的解析结果。
+ *
+ * `status` 与 `code` 必须随失败一起保留：签到链路的旧实现把任何失败都折成
+ * `null`，调用方只能报一句「活动槽位查询失败」—— 上游 40302（账号被临时
+ * 风控停用）和一次网络抖动在用户眼里完全一样（issue #1280）。
+ *
+ * - `status` 为 0：没有拿到 HTTP 响应（网络异常 / 超时）；
+ * - `code` 为 -1：没有可用的上游业务码（网络失败、非 JSON、响应不是对象）。
+ */
 type PostResult =
-  | { ok: true; body: Record<string, unknown> }
-  | { ok: false; message: string }
+  | { ok: true; status: number; body: Record<string, unknown> }
+  | { ok: false; status: number; code: number; message: string }
 
 /** 响应体可解析为对象、但缺少必要字段时的统一失败说明。 */
 const UNPARSABLE_RESPONSE_MESSAGE = '请求失败或响应无法解析'
 
-/**
- * 发起一次带认证的请求并解析 JSON。
- *
- * 网络失败时**保留原始错误消息**（含 timeout / socket hang up），
- * 不吞掉诊断信息 —— 这是 `credits.ts` 里已验证的做法。
- */
 /**
  * 发起一次带认证的请求并解析 JSON。
  *
@@ -88,6 +92,7 @@ async function requestJson(
   fetcher: typeof fetch,
   init: { method: 'GET' | 'POST'; body?: string } = { method: 'GET' },
 ): Promise<PostResult> {
+  let status = 0
   try {
     const response = await fetcher(url, {
       method: init.method,
@@ -95,29 +100,36 @@ async function requestJson(
       ...init.body === undefined ? {} : { body: init.body },
       signal: AbortSignal.timeout(LOBSTERAI_REQUEST_TIMEOUT_MS),
     })
+    status = response.status
     const text = await response.text()
     let parsed: unknown
     try {
       parsed = JSON.parse(text)
     } catch {
-      return { ok: false, message: describeNonJsonResponse(response.status, text) }
+      return { ok: false, status, code: -1, message: describeNonJsonResponse(status, text) }
     }
     if (typeof parsed !== 'object' || parsed === null) {
-      return { ok: false, message: UNPARSABLE_RESPONSE_MESSAGE }
+      return { ok: false, status, code: -1, message: UNPARSABLE_RESPONSE_MESSAGE }
     }
-    return { ok: true, body: parsed as Record<string, unknown> }
+    return { ok: true, status, body: parsed as Record<string, unknown> }
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : String(error) }
+    return {
+      ok: false, status, code: -1,
+      message: error instanceof Error ? error.message : String(error),
+    }
   }
 }
 
 /** 把「响应不是 JSON」整理成可读原因（与 `credits.ts` 同款）。 */
 function describeNonJsonResponse(status: number, text: string): string {
-  if (status === 401 || status === 403) {
-    return `凭据已失效（HTTP ${status}），请重新登录该账号`
+  // ⚠️ 只有 401 才写成「凭据已失效」。LobsterAI 对风控停用同样会回 403
+  // （issue #1280 实测 40302），把 403 一律归成凭据失效会把用户引向无用的
+  // 重新登录，并丢掉「被上游拒绝」这一真实信号。
+  if (status === 401) {
+    return '凭据已失效（HTTP 401），请重新登录该账号'
   }
   const snippet = text.trim().slice(0, 80).replace(/\s+/g, ' ')
-  return `服务端返回了非 JSON 响应（HTTP ${status}）：${snippet}`
+  return `服务端返回了非 JSON 响应（HTTP ${status}）${snippet.length > 0 ? `：${snippet}` : ''}`
 }
 
 /** 从 JSON 安全读取布尔值。 */
@@ -140,19 +152,97 @@ function readActions(source: Record<string, unknown>, key: string): string[] {
   return value.filter((item): item is string => typeof item === 'string')
 }
 
+/** 查询失败（网络异常 / 非 JSON / 上游业务码非 0）。 */
+export interface LobsteraiQueryFailure {
+  ok: false
+  /** HTTP 状态码；0 表示没有拿到响应。 */
+  status: number
+  /** 上游业务码（如 40302）；-1 表示没有业务码。 */
+  code: number
+  /** 上游在 40302 响应中明确给出临时限制。 */
+  restricted?: boolean
+  /** 可读原因：优先保留上游原文。 */
+  message: string
+}
+
+// #1280 返回的是 UTC ISO 时间，临时限制通常为 24 小时。只补充未来两天内
+// 可回查到同一日历时刻的提示，不写入限流、冻结或重试状态。
+function checkinResumeText(value: unknown): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(value)) return ''
+  const ms = Date.parse(value)
+  const remaining = ms - Date.now()
+  if (!(remaining > 0 && remaining <= 48 * 3600_000)) return ''
+  const iso = new Date(ms).toISOString()
+  return value === iso || value === iso.replace('.000Z', 'Z') ? `（预计于 ${iso} 恢复）` : ''
+}
+
+/** 签到的三个阶段均要求 HTTP 和业务信封同时成功。余额查询沿用原契约。 */
+function checkinEnvelope(result: PostResult): LobsteraiEnvelopeSuccess | LobsteraiQueryFailure {
+  if (!result.ok) return result
+  const { status, body } = result
+  const envelope = parseLobsteraiEnvelope(body)
+  if (envelope.ok) {
+    if (status >= 200 && status < 300) return envelope
+    const message = readStringField(body, 'msg') || readStringField(body, 'message') || '上游请求失败'
+    return { ok: false, status, code: 0, message }
+  }
+  const { code, message } = envelope
+  if (code === 40302) {
+    const data = body.data as { accountAccess?: { state?: unknown; restrictedUntil?: unknown } } | null
+    const access = data?.accountAccess
+    if (access?.state === 'TEMP_RESTRICTED') {
+      const resume = parseLobsteraiSuspendedResetAt(message) === null ? checkinResumeText(access.restrictedUntil) : ''
+      return { ok: false, status, code, message: message + resume, restricted: true }
+    }
+  }
+  return { ok: false, status, code, message }
+}
+
+/** 槽位查询结果：成功拿到槽位，或带原因失败。 */
+export type LobsteraiActivitySlotResult =
+  | { ok: true; slot: LobsteraiActivitySlot }
+  | LobsteraiQueryFailure
+
+/** 活动上下文查询结果：成功拿到上下文，或带原因失败。 */
+export type LobsteraiActivityContextResult =
+  | { ok: true; context: LobsteraiActivityContext }
+  | LobsteraiQueryFailure
+
+/**
+ * 把查询失败整理成 `ClaimOutcome.failed`（issue #1280）。
+ *
+ * 上游原文必须原样保留：对 40302「账号暂时无法使用相关服务，预计于 … 恢复」
+ * 这类临时风控停用，原文里的恢复时刻与处置说明是用户唯一能据以决定
+ * 「等解封 / 换号」的信息。命中 `lobsterai-errors.ts` 的 `suspended` /
+ * `banned` 分类时再补一句「请勿连续重试」—— 上游原文已警告继续异常使用
+ * 可能导致永久停用。
+ */
+function claimFailure(prefix: string, failure: LobsteraiQueryFailure): ClaimOutcome {
+  const kind = classifyLobsteraiError(failure.status, failure.message)
+  const restricted = failure.restricted || kind === 'suspended' || kind === 'banned'
+  const http = failure.status >= 400 && !failure.message.includes(`HTTP ${failure.status}`)
+    ? `（HTTP ${failure.status}）` : ''
+  const hint = restricted ? '（账号被上游风控停用，请勿连续重试）' : ''
+  return {
+    kind: 'failed',
+    code: failure.code,
+    message: `${prefix}：${failure.message}${http}${hint}`,
+  }
+}
+
 /**
  * 查询当前活动槽位。
  *
- * 返回 `null` 表示查询失败（网络/信封/结构问题），与「无可用活动」
- * （返回 `slotState !== 'available'` 的对象）**严格区分** —— 前者是异常、
- * 后者是正常业务状态，UI 文案不同。
+ * 失败返回带 `status` / `code` / `message` 的结果，与「无可用活动」
+ * （成功返回 `slotState !== 'available'` 的槽位）严格区分。旧实现把查询阶段的
+ * 各类异常都压成 `null`，用户只能看到一句「活动槽位查询失败」（issue #1280）。
  */
 export async function fetchLobsteraiActivitySlot(
   credential: LobsteraiCredential,
   product: LobsteraiProduct,
   clientVersion: string,
   fetcher: typeof fetch = fetch,
-): Promise<LobsteraiActivitySlot | null> {
+): Promise<LobsteraiActivitySlotResult> {
   const query = new URLSearchParams({
     placement: LOBSTERAI_SLOT_PLACEMENT,
     clientVersion,
@@ -163,43 +253,47 @@ export async function fetchLobsteraiActivitySlot(
     `${product.apiBase}${LOBSTERAI_ACTIVITY_SLOT_PATH}?${query.toString()}`,
     credential, product, fetcher,
   )
-  if (!result.ok) return null
-  const envelope = parseLobsteraiEnvelope(result.body)
-  if (!envelope.ok) return null
+  const envelope = checkinEnvelope(result)
+  if (!envelope.ok) return envelope
   const activity = typeof envelope.data.activity === 'object' && envelope.data.activity !== null
     ? envelope.data.activity as Record<string, unknown>
     : {}
   const activityCode = typeof activity.activityCode === 'string' ? activity.activityCode : ''
   return {
-    slotState: typeof envelope.data.slotState === 'string' ? envelope.data.slotState : '',
-    activityCode,
-    configRevision: readNumber(activity, 'configRevision'),
+    ok: true,
+    slot: {
+      slotState: typeof envelope.data.slotState === 'string' ? envelope.data.slotState : '',
+      activityCode,
+      configRevision: readNumber(activity, 'configRevision'),
+    },
   }
 }
 
 /**
  * 查询活动上下文（今天领了没、有哪些可用动作）。
  *
- * 返回 `null` 表示查询失败。
+ * 失败返回带原因的结果（字段与 {@link fetchLobsteraiActivitySlot} 一致）。
  */
 export async function fetchLobsteraiActivityContext(
   credential: LobsteraiCredential,
   product: LobsteraiProduct,
   slot: LobsteraiActivitySlot,
   fetcher: typeof fetch = fetch,
-): Promise<LobsteraiActivityContext | null> {
+): Promise<LobsteraiActivityContextResult> {
   const query = new URLSearchParams({ configRevision: String(slot.configRevision) })
   const url = `${product.apiBase}${LOBSTERAI_ACTIVITY_CONTEXT_PATH}/${encodeURIComponent(slot.activityCode)}/context?${query.toString()}`
   const result = await requestJson(url, credential, product, fetcher)
-  if (!result.ok) return null
-  const envelope = parseLobsteraiEnvelope(result.body)
-  if (!envelope.ok) return null
+  const envelope = checkinEnvelope(result)
+  if (!envelope.ok) return envelope
   const state = typeof envelope.data.state === 'object' && envelope.data.state !== null
     ? envelope.data.state as Record<string, unknown>
     : {}
   return {
-    claimedToday: readBool(state, 'claimedToday'),
-    actions: readActions(envelope.data, 'actions'),
+    ok: true,
+    context: {
+      claimedToday: readBool(state, 'claimedToday'),
+      actions: readActions(envelope.data, 'actions'),
+    },
   }
 }
 
@@ -210,12 +304,12 @@ export async function fetchLobsteraiActivityContext(
  * 判别联合 —— 这样 `computeClaimSummary` 与 Channel Pack 的结果摘要 UI 无需改动。
  *
  * 判定顺序（把「业务正常状态」与「真失败」严格分开）：
- * 1. 槽位查询失败 → `failed`；
+ * 1. 槽位查询失败 → `failed`（保留上游状态/业务码/原文，issue #1280）；
  * 2. `slotState !== 'available'` 或无 activityCode → `inactive`；
- * 3. 上下文查询失败 → `failed`；
+ * 3. 上下文查询失败 → `failed`（同上，保留原因）；
  * 4. `claimedToday` → `already-claimed`；
  * 5. `actions` 不含 `check_in` → `inactive`；
- * 6. 领取请求失败 / 信封异常 → `failed`；
+ * 6. 领取请求失败 / 信封异常 → `failed`（同上，保留原因）；
  * 7. 成功 → `claimed`（积分取三级回退链）。
  */
 export async function claimLobsteraiDailyCheckin(
@@ -224,18 +318,20 @@ export async function claimLobsteraiDailyCheckin(
   clientVersion: string,
   fetcher: typeof fetch = fetch,
 ): Promise<ClaimOutcome> {
-  const slot = await fetchLobsteraiActivitySlot(credential, product, clientVersion, fetcher)
-  if (slot === null) {
-    return { kind: 'failed', code: -1, message: '活动槽位查询失败' }
+  const slotResult = await fetchLobsteraiActivitySlot(credential, product, clientVersion, fetcher)
+  if (!slotResult.ok) {
+    return claimFailure('活动槽位查询失败', slotResult)
   }
+  const slot = slotResult.slot
   if (slot.slotState !== 'available' || slot.activityCode.length === 0) {
     return { kind: 'inactive', message: `无可用活动（slotState=${slot.slotState}）` }
   }
 
-  const context = await fetchLobsteraiActivityContext(credential, product, slot, fetcher)
-  if (context === null) {
-    return { kind: 'failed', code: -1, message: '活动上下文查询失败' }
+  const contextResult = await fetchLobsteraiActivityContext(credential, product, slot, fetcher)
+  if (!contextResult.ok) {
+    return claimFailure('活动上下文查询失败', contextResult)
   }
+  const context = contextResult.context
   if (context.claimedToday) {
     return { kind: 'already-claimed', message: '今天已签到' }
   }
@@ -255,13 +351,8 @@ export async function claimLobsteraiDailyCheckin(
       payload: {},
     }),
   })
-  if (!result.ok) {
-    return { kind: 'failed', code: -1, message: result.message }
-  }
-  const envelope = parseLobsteraiEnvelope(result.body)
-  if (!envelope.ok) {
-    return { kind: 'failed', code: envelope.code, message: envelope.message }
-  }
+  const envelope = checkinEnvelope(result)
+  if (!envelope.ok) return claimFailure('签到请求失败', envelope)
   // 积分字段三级回退（对齐 sigin.py:65-66）：
   // creditsGranted → rewardCredits → credits。不同活动/版本用不同字段名。
   const bodyResult = typeof envelope.data.result === 'object' && envelope.data.result !== null

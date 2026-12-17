@@ -13,7 +13,7 @@
  *
  * ## 限流标记的落点
  *
- * 换号循环中，调用方本模块外处理，在发现 `hard-plan` / `soft-rate` 时
+ * 换号循环中，调用方本模块外处理，在发现 `soft-rate` 等可冷却类别时
  * 调用 `accountPool.updateModelRateLimit(...)` 写入限流标记。
  */
 
@@ -23,10 +23,12 @@
 export type TraeErrorKind =
   /** 成功（HTTP < 400）。 */
   | 'none'
-  /** Plan 权益不足（1005） → 长冷却（12h）。 */
+  /** Plan 权益不足（1005），不换号或冷却。 */
   | 'hard-plan'
-  /** 429 软限流或频率超限（4011） → 短冷却（60s）。 */
+  /** 429 软限流 → 短冷却（60s）。 */
   | 'soft-rate'
+  /** 4011 设备或身份校验，不单凭业务码推断额度。 */
+  | 'identity'
   /** 会话终止：refresh_token / access_token 失效 → 需重新登录。 */
   | 'session-dead'
   /** 配额超限（4008：ide_credits 耗尽）→ 等每日重置或签到。 */
@@ -37,6 +39,14 @@ export type TraeErrorKind =
   | 'server'
   /** 其他 4xx / 业务错误。 */
   | 'client'
+  | 'body-too-large'
+
+export function traeEmbeddedClientStatus(message: string): number | undefined {
+  if (/\bEntryTooBig\b|request entity too large|payload too large/i.test(message)) return 413
+  const match = /\b(?:http(?:\s+error)?|(?:error|status)\s*(?:code)?)\s*[:=]?\s*(4\d\d)\b/i.exec(message)
+  const status = Number(match?.[1])
+  return status >= 400 && status < 500 && status !== 408 && status !== 425 ? status : undefined
+}
 
 /**
  * 会话死亡标记。
@@ -50,7 +60,7 @@ const SESSION_DEAD_MARKERS: readonly string[] = [
 /**
  * Plan 权益不足标记。
  *
- * 对齐 Go 端 `Classify` 中 `"code":1005` + `plan` 关键词的判定。
+ * 1005 本身表示套餐拒绝，不依赖可为空的错误文案。
  */
 const PLAN_LIMIT_MARKERS: readonly string[] = ['"code":1005', '1005']
 
@@ -64,9 +74,9 @@ const QUOTA_EXCEEDED_MARKERS: readonly string[] = ['4008', '"code":4008', 'quota
  *
  * 判定顺序（对齐 Go 端 `Classify` + `SOLOStreamError.Kind`）：
  *
- * 1. body 含 1005 + plan → hard-plan
+ * 1. body 含 1005 → hard-plan
  * 2. body 含 4008 → quota-exceeded（**先于 4011**，见实现处说明）
- * 3. body 含 4011 → soft-rate（频率超限）
+ * 3. body 含 4011 → identity（设备/身份校验，沿用短冷却）
  * 4. HTTP 401 + body 含 session-dead 标记 → session-dead（或直接 401）
  * 5. HTTP 429 → soft-rate
  * 6. HTTP 404 → not-found
@@ -79,10 +89,11 @@ const QUOTA_EXCEEDED_MARKERS: readonly string[] = ['4008', '"code":4008', 'quota
  */
 export function classifyTraeError(status: number, body: string): TraeErrorKind {
   const lower = body.toLowerCase()
+  if (status < 500 && (status === 413 || traeEmbeddedClientStatus(body) === 413)) return 'body-too-large'
 
   // 1. Plan 权益不足
   for (const marker of PLAN_LIMIT_MARKERS) {
-    if (body.includes(marker) && (body.includes('plan') || lower.includes('plan'))) {
+    if (body.includes(marker)) {
       return 'hard-plan'
     }
   }
@@ -97,9 +108,9 @@ export function classifyTraeError(status: number, body: string): TraeErrorKind {
     if (body.includes(marker)) return 'quota-exceeded'
   }
 
-  // 3. 频率超限（4011）
+  // 3. 4011 可能与设备身份有关，不能据此判断余额不足。
   if (body.includes('4011') || body.includes('"code":4011')) {
-    return 'soft-rate'
+    return 'identity'
   }
 
   // 4. Session 失效
@@ -128,25 +139,24 @@ export function classifyTraeError(status: number, body: string): TraeErrorKind {
 /**
  * 该类别是否应当触发「换下一个账号」。
  *
- * 除 `none` 外的每一类都换号，对齐 Go 端 handler 的每个分支都以 `continue` 结尾。
+ * 除 `none` 和 `hard-plan` 外的类别换号。
  */
 export function shouldRotateTraeAccount(kind: TraeErrorKind): boolean {
-  return kind !== 'none'
+  return kind !== 'none' && kind !== 'hard-plan' && kind !== 'body-too-large'
 }
 
 /**
  * 该类别的失败是否应记为该模型的限流标记。
  *
  * 只包含真正需要冷却的类别：
- * - `hard-plan`：权益不足（可视为限流）
- * - `soft-rate`：短冷却
+ * - `identity` / `soft-rate`：短冷却
  * - `not-found`：短冷却
  * - `quota-exceeded`：配额超限（长冷却）
  *
  * `session-dead` 与 `server` / `client` 不记限流标记——它们不是限流。
  */
 export function recordsTraeRateLimit(kind: TraeErrorKind): boolean {
-  return kind === 'hard-plan' || kind === 'soft-rate' || kind === 'not-found' || kind === 'quota-exceeded'
+  return kind === 'identity' || kind === 'soft-rate' || kind === 'not-found' || kind === 'quota-exceeded'
 }
 
 /**

@@ -299,6 +299,7 @@ try {
       assert.ok(run.records[0].recoveryId.length > 0)
       assert.equal(run.records[0].recoveryId, run.records[1].recoveryId, '两段属于同一次逻辑调用')
       assert.equal(run.records[0].recoveryScheduled, true)
+      assert.equal(run.records[0].failure?.code, 'STREAM_CUT')
       assert.equal(run.records[1].recoveryAttempt, true)
       assert.equal(run.records[1].recovered, true)
       assert.equal(run.records[0].noUsage, true, '首段缺 usage 必须明确标记')
@@ -364,6 +365,7 @@ try {
       checkFinal(run, 'stop', 2)
       assert.equal(run.chunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join(''), ANSWER, '正文必须来自续写段')
       assert.equal(run.records[0].recoveryScheduled, true, '首段须记 recoveryScheduled')
+      assert.equal(run.records[0].failure?.code, 'EMPTY_RESPONSE')
       assert.equal(run.records[0].ok, false, '首段空停不能记成功')
       assert.equal(run.records[1].ok, true)
       assert.equal(run.records[1].recovered, true)
@@ -578,6 +580,11 @@ try {
     await check(`恢复失败 ${label} 不触发整轮重发`, async () => {
       const run = await drive(model, [{ body: deltas(wire, { reasoning: CHECKPOINT }) }, answer])
       checkCut(run)
+      if (label === 'HTTP 429') {
+        assert.equal(run.records[1].failure?.code, 'STREAM_CUT')
+        assert.equal(run.records[1].failure?.status, 429)
+        assert.equal(run.records[1].upstreamCode, 'RATE_LIMIT', '续写最终按断流处理，诊断仍保留上游限流')
+      }
     })
   }
 
@@ -742,6 +749,7 @@ try {
       await Promise.race([Promise.all([pending, returning]), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('return 未取消正在等待的 HTTP')), 600) })])
       assert.equal(run.scenario.requests.length, 1)
       await until(() => run.scenario.responses.size === 0, { what: 'return 关闭 HTTP 连接', timeoutMs: 600 })
+      assert.deepEqual(run.records.map(row => [row.ok, row.aborted, row.failure?.code]), [[false, true, 'ABORTED']])
       assert.equal(run.turns.length, 1)
       assert.deepEqual({ ok: run.turns[0].ok, recovered: run.turns[0].recovered, attempts: run.turns[0].attempts }, { ok: false, recovered: false, attempts: 1 })
     } finally { clearTimeout(timer); cleanup(run) }
@@ -858,6 +866,7 @@ try {
         assert.deepEqual(saved.samples.map(row => row.attempt), [0, 1])
         assert.equal(saved.samples[0].recoveryId, saved.samples[1].recoveryId)
         assert.equal(saved.samples[0].recoveryScheduled, true)
+        assert.equal(saved.samples[0].code, 'STREAM_CUT')
         assert.equal(saved.samples[0].noUsage, true)
         assert.equal(saved.samples[1].recovered, true)
         assert.equal(saved.samples[1].recoveryAttempt, true)

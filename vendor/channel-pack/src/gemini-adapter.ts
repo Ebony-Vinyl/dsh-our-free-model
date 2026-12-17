@@ -1,3 +1,6 @@
+import { retryAfterMsFromResponse } from './retry-after.js'
+import { cooldownMs } from '../../../src/account-health.js'
+import { dispatchAttempt, noteKind } from './account-health.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
 import { checkQueuedResponse } from './model-queue.js'
 /**
@@ -67,11 +70,12 @@ import {
 import { consumeGeminiSse, translateGeminiRequest } from './gemini-messages.js'
 import { persistGeminiProject, resolveGeminiProject } from './gemini-project.js'
 import type { GeminiSigStore } from './gemini-sigstore.js'
+import { geminiStreamGate } from './gemini-gate.js'
+import { buildModelChain, geminiModelHealth, isModelUnavailable } from './gemini-models.js'
 
 /** 最多换几个账号（含起始账号）。 */
 const GEMINI_MAX_ROTATE = 3
 /** 429 命中后原账号的冷却时长（计划 §3.1）。 */
-const GEMINI_RATE_LIMIT_COOLDOWN_MS = 60_000
 /** 401 命中后原账号的冷却时长（计划 §3.1）。 */
 const GEMINI_AUTH_COOLDOWN_MS = 300_000
 
@@ -465,7 +469,12 @@ export class GeminiAdapter extends LlmAdapter {
 
     let credential = await this.options.resolveCredential(options.model)
     if (credential === undefined || isGeminiExpired(credential)) {
-      await this.options.refresh()
+      const refreshAccountId = credential !== undefined && this.options.accountPool !== undefined
+        ? await this.options.accountPool
+          .findAccountIdByCredential(this.product.id, credential.access_token)
+          .catch(() => '')
+        : ''
+      await this.options.refresh(refreshAccountId === '' ? undefined : refreshAccountId)
       credential = await this.options.resolveCredential(options.model)
     }
     if (credential === undefined || credential.access_token === '') {
@@ -482,7 +491,10 @@ export class GeminiAdapter extends LlmAdapter {
       && declared?.efforts.some((item) => String(item.id) === requested) === true
       ? requested
       : undefined
-    const spec = geminiModelSpec(options.model, effort)
+    const modelChain = buildModelChain(options.model, geminiModelHealth)
+    let modelCursor = 0
+    let activeModel = modelChain[modelCursor] ?? geminiCanonicalModelId(options.model)
+    let spec = geminiModelSpec(activeModel, effort)
 
     const images = await this.collectInlineImages(options.messages, entry, options.model)
 
@@ -524,6 +536,8 @@ export class GeminiAdapter extends LlmAdapter {
       lastBaseSessionId = base
       return sessionBumps.get(base) ?? 0
     }
+
+    const releaseGate = await geminiStreamGate.acquire(options.signal)
 
     try {
       while (true) {
@@ -610,13 +624,13 @@ export class GeminiAdapter extends LlmAdapter {
         }
         let response: Response
         try {
-          response = await (this.options.fetchImpl ?? fetch)(url, {
+          response = await dispatchAttempt(() => (this.options.fetchImpl ?? fetch)(url, {
             method: 'POST',
             // ⚠️ 流式**刻意不带 `Accept`**（抓包一致，见 `geminiHeaders`）。
             headers: geminiHeaders(credential),
             body: wire,
             signal: options.signal,
-          })
+          }), currentAccountId)
         } catch (error) {
           // 网络层失败：**如实抛 TRANSPORT**，让 harness 的退避去处理
           // （本适配器不自己重试网络错误 —— 那会与 harness 的退避叠加）。
@@ -630,6 +644,7 @@ export class GeminiAdapter extends LlmAdapter {
 
         response = await checkQueuedResponse(response)
         if (response.ok) {
+          geminiModelHealth.clear(activeModel)
           if (response.body === null) {
             throw new LlmError('gemini: 响应缺少 body', 'EMPTY_RESPONSE')
           }
@@ -651,6 +666,15 @@ export class GeminiAdapter extends LlmAdapter {
         const text = await response.text().catch(() => '')
         lastFailure = { status: response.status, text }
         const status = response.status
+
+        if (status === 404) {
+          if (!endpointSwitched) {
+            endpointSwitched = true
+            endpointIdx = endpointIdx === 0 ? 1 : 0
+            continue
+          }
+          throw this.classifyFailure(status, text)
+        }
 
         // 1. 签名被拒 → 去签重试一次（同账号同端点）。
         if (isGeminiSignatureError(text) && !droppedSignatures) {
@@ -676,7 +700,6 @@ export class GeminiAdapter extends LlmAdapter {
         }
 
         const endpointFirst = status === 403
-          || status === 404
           || (status === 400 && isGeminiSwitchableText(text))
         const quotaLike = status === 429 || (status === 400 && isGeminiQuotaText(text))
 
@@ -689,6 +712,24 @@ export class GeminiAdapter extends LlmAdapter {
         // 归 `CONTEXT_WINDOW_EXCEEDED` 才能触发 `dsh-compaction-basic` 压缩重试。
         if (status === 400 && isGeminiContextOverflow(text)) {
           throw this.classifyFailure(status, text)
+        }
+
+        if (quotaLike) noteKind(status === 429 ? 'soft-rate' : 'quota')
+        if (isModelUnavailable(status, text)) {
+          noteKind('not-found')
+          geminiModelHealth.penalise(activeModel)
+          if (modelCursor < modelChain.length - 1) {
+            modelCursor += 1
+            activeModel = modelChain[modelCursor] as string
+            spec = geminiModelSpec(activeModel, effort)
+            endpointIdx = 0
+            endpointSwitched = false
+            droppedSignatures = false
+            this.options.logger?.warn?.(
+              `gemini: ${status} on ${modelChain[modelCursor - 1]}, retrying with ${activeModel}`,
+            )
+            continue
+          }
         }
 
         // 2. 先换端点（廉价兜底，一次）。
@@ -715,7 +756,7 @@ export class GeminiAdapter extends LlmAdapter {
           if (currentAccountId !== '') {
             const cooldown = status === 401
               ? GEMINI_AUTH_COOLDOWN_MS
-              : GEMINI_RATE_LIMIT_COOLDOWN_MS
+              : cooldownMs('gemini', 'rate_limit', retryAfterMsFromResponse(response.headers))
             await pool
               .updateModelRateLimit(currentAccountId, options.model, Date.now() + cooldown)
               .catch(() => {})
@@ -727,6 +768,9 @@ export class GeminiAdapter extends LlmAdapter {
               tried.add(next.entry.id)
               currentAccountId = next.entry.id
               credential = next.credential as unknown as GeminiCredential
+              modelCursor = 0
+              activeModel = modelChain[modelCursor] as string
+              spec = geminiModelSpec(activeModel, effort)
               // 换号后重置端点与去签状态：新账号值得从默认端点、带签名再试一次。
               endpointIdx = 0
               endpointSwitched = false
@@ -748,6 +792,7 @@ export class GeminiAdapter extends LlmAdapter {
     } finally {
       // 中途异常也要落盘：签名缓存是「下次能命中」的唯一来源。
       await sigStore?.flush().catch(() => {})
+      releaseGate()
       void lastFailure
     }
   }

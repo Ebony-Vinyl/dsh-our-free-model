@@ -1,4 +1,5 @@
-import { buildComboCatalog, comboChain, comboId, COMBO_STRATEGIES, isComboEntry, normalizeCombos } from '../../src/combos.js'
+import { visibleModelRows } from '../../src/aggregate.js'
+import { buildComboCatalog, comboChain, comboId, comboSettingsView, COMBO_STRATEGIES, isComboEntry, normalizeCombos } from '../../src/combos.js'
 
 const EN = {
   '路由组配置无效': 'Invalid routing group configuration',
@@ -23,11 +24,12 @@ const capacity = entry => entry ? {
   vision: entry.vision, reasoning: entry.reasoning,
 } : null
 
-export function createRoutingManagement({ stores, runtime, persist }) {
+export function createRoutingManagement({ stores, runtime, persist, readAccess }) {
   const snapshot = () => runtime.state()
   const list = () => ({
-    combos: normalizeCombos(stores.settings.get().combos),
-    models: runtime.catalog.map(row => ({ id: row.id, name: row.name, channel: row.channel ?? 'free' })),
+    ...comboSettingsView(stores.settings.get().combos, snapshot().routing?.paused),
+    suggestion: runtime.suggestCombo?.() ?? null,
+    models: visibleModelRows(runtime.catalog, readAccess?.()).map(row => ({ id: row.id, name: row.name, channel: row.channel ?? 'free' })),
     strategies: [...COMBO_STRATEGIES],
   })
   function validateCombo(value, previous) {
@@ -86,6 +88,7 @@ export function createRoutingManagement({ stores, runtime, persist }) {
       if (!Array.isArray(models) || models.length > 100 || models.some(id => typeof id !== 'string' || id.length > 300)
         || !COMBO_STRATEGIES.includes(strategy)) throw fail('预览参数无效')
       const state = snapshot()
+      if (models.some(id => state.routing?.paused?.has(id))) return { capacity: null, order: [] }
       const previous = normalizeCombos(stores.settings.get().combos)
       let id = 'combo:preview'
       while (previous.some(row => row.id === id)) id += '-next'

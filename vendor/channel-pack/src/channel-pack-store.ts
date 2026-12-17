@@ -345,6 +345,9 @@ const REF_PREFIX_TO_PROVIDER: ReadonlyArray<readonly [string, string]> = [
   ['LOOMY', 'loomy'],
   ['RACCOON', 'raccoon'],
   // ⚠️ 第 12 个 provider（上游 2026-10-02 合并）—— 曾漏加，见上方注释 ②。
+  // 国际版是国家站之外**另一个 provider**（`minimaxintl`），前缀必须排在
+  // `MINIMAX` 之前按长度降序匹配（正则本身按长度排序，这里保持成对出现）。
+  ['MINIMAXINTL', 'minimaxintl'],
   ['MINIMAX', 'minimax'],
   ['ZCODE', 'zcode'],
   // ⚠️ 第 13 个 provider（opencode，2026-10-01）—— 与上面 minimax 同款坑：
