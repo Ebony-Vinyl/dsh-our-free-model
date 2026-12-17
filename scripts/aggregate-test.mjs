@@ -23,7 +23,7 @@
  */
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { AGGREGATE_CHANNEL, buildAggregateCatalog, fetchProviderModels, isAggregateEntry, postAggregateStreamed, resolveProvider, testProvider } from '../src/aggregate.js'
+import { AGGREGATE_CHANNEL, buildAggregateCatalog, fetchProviderModels, isAggregateEntry, postAggregateJson, postAggregateStreamed, resolveProvider, testProvider } from '../src/aggregate.js'
 import { UpstreamError } from '../src/http.js'
 import { toClaudeMessages } from '../src/messages.js'
 import { parseProviderModelId } from '../src/providers/index.js'
@@ -749,6 +749,29 @@ await checkAsync('an aborted signal ends the turn as ABORTED', async () => {
   let failure
   try { await pending } catch (error) { failure = error }
   assert.equal(failure?.code, 'ABORTED')
+})
+
+await checkAsync('ClinePass official key requests select OpenAI-compatible non-streaming responses', async () => {
+  const id = 'cline-pass/deepseek-v4-pro'
+  const choices = [{ message: { role: 'assistant', content: 'fixture' }, finish_reason: 'stop' }]
+  let received
+  script = (_req, res, record) => {
+    received = { path: record.url, format: record.headers['x-response-format'],
+      authorization: record.headers.authorization, body: JSON.parse(record.body) }
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(received.format === 'openai' ? { choices } : { data: { choices } }))
+  }
+  const response = await postAggregateJson({
+    config: { enabled: true, providers: { cline_pass: { enabled: true, apiKey: 'fixture-cline-key', baseUrl: `${base}/cline` } } },
+    providerId: 'cline_pass', modelId: id, path: '/chat/completions',
+    body: { model: id, messages: [{ role: 'user', content: 'fixture' }], stream: false },
+  })
+  assert.equal(response.status, 200)
+  assert.equal(received.path, '/cline/chat/completions')
+  assert.equal(received.format, 'openai')
+  assert.equal(received.authorization, 'Bearer fixture-cline-key')
+  assert.equal(received.body.stream, false)
+  assert.deepEqual(JSON.parse(response.text).choices, choices)
 })
 
 // ── 4. the key probes ────────────────────────────────────────────────────────

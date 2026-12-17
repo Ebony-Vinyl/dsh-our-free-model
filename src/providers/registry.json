@@ -382,6 +382,7 @@
     },
     "baseUrl": "https://api.cline.bot/api/v1",
     "format": "openai-chat",
+    "headers": { "x-response-format": "openai" },
     "models": [
       {
         "id": "cline-pass/glm-5.2",
@@ -461,7 +462,7 @@
         "reasoning": null
       }
     ],
-    "notes": "目录依据 models.dev（MIT）重建；保留 OFM 配置标识，模型能力未声明，服务可用性与权限以提供商为准。",
+    "notes": "目录依据 models.dev（MIT）重建；保留 OFM 配置标识，模型能力未声明，服务可用性与权限以提供商为准。 仅供已有 ClinePass 或 Credits 的用户；官方公告列出的停服日为 2027 年 1 月 15 日。",
     "website": "https://cline.bot/",
     "local": false,
     "source": "models.dev",
