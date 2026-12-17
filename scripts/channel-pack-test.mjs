@@ -645,7 +645,11 @@ async function verifyTraeRequestShape() {
   const tool = parameters => ({ tools: [{ type: 'function', function: { name: 'read', parameters } }] })
   const params = value => transformToSOLOBody(tool(value)).tools?.[0]?.function?.parameters
   assert.equal(params({ type: 'object', properties: {} }), '{"type":"object","properties":{}}', 'object 序列化')
-  console.log('DEBUG params(5) =', JSON.stringify(params(5)), 'typeof raw tool params handling check')
+  assert.equal(transformToSOLOBody({ ...tool([]), tool_choice: 'required' }).tool_choice, undefined)
+  assert.equal(transformToSOLOBody({ tools: [{ function: null }] }).tools, undefined)
+  const mixed = [...tool([]).tools, { type: 'function', function: { name: 'write', parameters: {} } }]
+  assert.equal(transformToSOLOBody({ tools: mixed, tool_choice: 'read' }).tool_choice, undefined)
+  assert.equal(transformToSOLOBody({ tools: mixed, tool_choice: 'write' }).tool_choice, 'write')
   assert.equal(params(5), '5', '标量数字必须序列化，不能原样发')
   assert.equal(params(true), 'true', '标量布尔必须序列化')
   assert.equal(params('{"a":1}'), '{"a":1}', '已是字符串则不动')

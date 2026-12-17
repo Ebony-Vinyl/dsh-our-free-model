@@ -1768,16 +1768,18 @@ function normalizeTools(body: Record<string, unknown>, logger?: { warn?: (...arg
   if (raw === undefined) return
   if (!Array.isArray(raw)) {
     delete body.tools
+    delete body.tool_choice
     return
   }
   if (raw.length === 0) return
 
   const out: unknown[] = []
+  let droppedChoice = false
   for (const [index, item] of raw.entries()) {
     if (typeof item !== 'object' || item === null) continue
     const t = item as Record<string, unknown>
     const fn = t.function as Record<string, unknown> | undefined
-    if (fn === undefined) {
+    if (!fn || typeof fn !== 'object' || Array.isArray(fn)) {
       // Dropping silently is what made this class of failure invisible (#1296).
       logger?.warn?.(`[channel-pack] trae: tools[${index}] has no function definition; dropped`)
       continue
@@ -1788,6 +1790,7 @@ function normalizeTools(body: Record<string, unknown>, logger?: { warn?: (...arg
     // which the endpoint rejects with 4001 (#1296).
     if (params !== undefined && params !== null && typeof params !== 'string') {
       if (Array.isArray(params)) {
+        if (typeof fn.name === 'string' && fn.name.trim() === body.tool_choice) droppedChoice = true
         // A JSON-encoded array is syntactically a string schema but not a
         // valid one -- the model would be told nothing useful. Drop the tool.
         logger?.warn?.(`[channel-pack] trae: tools[${index}] parameters is an array, not a schema; dropped`)
@@ -1799,8 +1802,13 @@ function normalizeTools(body: Record<string, unknown>, logger?: { warn?: (...arg
   }
   if (out.length > 0) {
     body.tools = out
+    if (droppedChoice && body.tool_choice !== 'required' && body.tool_choice !== 'auto'
+      && !out.some(tool => (tool as { function: { name?: unknown } }).function.name === body.tool_choice)) {
+      delete body.tool_choice
+    }
   } else {
     delete body.tools
+    delete body.tool_choice
   }
 }
 
