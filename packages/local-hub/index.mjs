@@ -12,8 +12,9 @@ import { createHubSecrets } from './shared/secrets.mjs'
 import { createAgentMcpMount } from './mcp/mount.mjs'
 import { createAgentVoicePort, createAgentVisionPort } from './shared/agent-host.mjs'
 
-export async function createLocalHub({ dataDir, factories, ports = {}, createServices, serviceOptions, logger = console, clock = Date.now, store: suppliedStore } = {}) {
+export async function createLocalHub({ dataDir, factories, ports = {}, createServices, serviceOptions, logger = console, clock = Date.now, store: suppliedStore, onStartupStage } = {}) {
   const controller = new AbortController()
+  onStartupStage?.('LOCAL_HUB_STORAGE')
   const store = suppliedStore ?? await openHubStore({ dataDir })
   const events = createEvents({ clock })
   const hostSecrets = createHubSecrets({ dataDir: store.dataDir, signal: controller.signal })
@@ -23,6 +24,7 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
   let jobs, registry, hostPorts, services, closing, voiceService, agentMcp, agentVoice, marketModels
   const safeLogger = Object.freeze({ warn: code => logger.warn?.(typeof code === 'string' && /^LH_[A-Z_]+$/.test(code) ? code : 'LH_OPERATION_FAILED') })
   try {
+    onStartupStage?.('LOCAL_HUB_INIT')
     jobs = await createJobs({ store, events, clock })
     const catalogNetwork = createCatalogNetwork({ signal: controller.signal })
     const foundation = Object.freeze({ dataDir: store.dataDir, store, jobs, events: moduleEvents, clock, signal: controller.signal, logger: safeLogger, network: ports.network ?? catalogNetwork })

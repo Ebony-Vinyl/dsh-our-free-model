@@ -1,3 +1,4 @@
+import { createAccountHealth } from '../src/account-health.js'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -87,6 +88,7 @@ export async function verifyTraeAccountRateLimits({ ctx, adapter, creds, outletS
 
 export async function verifyTraeRateLimitCooldowns(TraeAdapter) {
   const now = Date.parse('2026-01-02T03:04:05Z')
+  const { observeStream } = await import('../vendor/channel-pack/src/account-health.ts')
   const date = new Date(now + 1_200_000).toUTCString()
   for (const { label, status, body, retryAfter, delay, code } of [
     { label: 'HTTP 429 with seconds', status: 429, retryAfter: '45', delay: 45_000, code: 'RATE_LIMIT' },
@@ -94,6 +96,7 @@ export async function verifyTraeRateLimitCooldowns(TraeAdapter) {
     { label: 'HTTP 429 with date', status: 429, retryAfter: date, delay: 1_200_000, code: 'RATE_LIMIT' },
     { label: 'HTTP 429 with zero', status: 429, retryAfter: '0', delay: 0, code: 'RATE_LIMIT' },
     { label: 'HTTP 429 with invalid header', status: 429, retryAfter: 'invalid', delay: 60_000, code: 'RATE_LIMIT' },
+    { label: 'HTTP identity', status: 429, body: '{"code":4011}', delay: 60_000, code: 'RATE_LIMIT' },
     { label: 'HTTP quota', status: 429, body: '{"code":4008}', retryAfter: '45', delay: 3_600_000, code: 'QUOTA_EXCEEDED' },
     { label: 'SSE soft limit', status: 200, body: 'event: error\ndata: {"code":4011,"message":"slow down"}\n\n',
       retryAfter: '45', delay: 45_000, code: 'RATE_LIMIT' },
@@ -117,7 +120,12 @@ export async function verifyTraeRateLimitCooldowns(TraeAdapter) {
     const dateNow = Date.now
     try {
       Date.now = () => now
-      await assert.rejects(collect(adapter), { code }, label)
+      const samples = []
+      const health = createAccountHealth({ emit: row => samples.push(row) })
+      const stream = () => observeStream(health, 'trae', model, undefined, () => adapter.stream(options))
+      await assert.rejects(collect({ stream }), { code }, label)
+      assert.deepEqual(samples.map(row => row.kind), [body?.includes('4011') ? 'identity' : body ? 'quota' : 'rate_limit'], label)
+      assert.equal(samples[0].cooldownUntil, delay ? now + delay : 0, label)
       assert.deepEqual(marks, [['fixture', model, now + delay]], label)
     } finally {
       Date.now = dateNow

@@ -372,7 +372,7 @@ const mount = () => {
     unmount() { owner.slots.filter(value => value?.effect).forEach(value => value.cleanup?.()) },
   }
 }
-// The same hook owns manual refresh and the one-minute settings timer.
+// The same hook owns manual refresh and the settings timer (before the 30-second visibility grant expires).
 {
   statusResult = () => { throw new Error('status unavailable') }
   const panel = mount(), actions = panel.render()
@@ -387,7 +387,7 @@ const mount = () => {
   statusResult = () => { throw new Error('local API timeout') }
   await actions.refresh()
   assert.deepEqual(authState, { ...confirmed, unverified: true })
-  const interval = [...intervals.values()].find(entry => entry.delay === 60_000)
+  const interval = [...intervals.values()].find(entry => entry.delay === 25_000)
   assert.ok(interval)
   statusResult = () => Response.json({ authorized: false, local: false, unverified: true })
   await interval.callback()

@@ -1,3 +1,4 @@
+import { dispatchAttempt, observeStream, failAttempt, noteKind } from './account-health.js'
 /**
  * Qoder LLM 适配器。
  *
@@ -23,6 +24,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { discardResponseBody } from '../../../src/response-body.js'
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
 import { LlmAdapter, LlmError, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmModelInfo, LlmProviderInfo, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
@@ -767,7 +769,11 @@ export class QoderAdapter extends LlmAdapter {
     }
   }
 
-  async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+  stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    return observeStream(this.options.accountPool?.health, this.product.id, options.model, options.signal, () => this.streamTurn(options))
+  }
+
+  private async *streamTurn(options: GenerateOptions): AsyncIterable<StreamChunk> {
     // 图片能力按**模型**判定（兜底表 supportsImage）。
     //
     // 这里**不能**放宽成「总是接受」：DSH 在 LlmRuntime 里按适配器播报的
@@ -954,6 +960,7 @@ export class QoderAdapter extends LlmAdapter {
 
     /** HTTP 与 SSE 排队共用：宽限后只在本次请求里切换，不写额度限制。 */
     const retryQueuedRequest = async (queueInfo: QoderQueueInfo | undefined): Promise<void> => {
+      failAttempt({ code: 'QUEUE', retryAfterMs: qoderQueueDelayMs(queueInfo) })
       const attempts = ++queueAttempts
       this.assertQueueCanContinue(attempts, queueDeadline, options)
       accountQueueAttempts += 1
@@ -1019,7 +1026,8 @@ export class QoderAdapter extends LlmAdapter {
     // SSE 消费器归为 `SERVER` 直接抛给 harness，以 500…8000ms 快退避重试
     // 5 次，而服务端要求等 30 秒，**永远等不到**）。
     for (;;) {
-      response = await this.sendEncrypted(await buildRequest(credential), options)
+      const request = await buildRequest(credential)
+      response = await dispatchAttempt(() => this.sendEncrypted(request, options), activeAccountId)
 
       if (!response.ok && (response.status === 401 || response.status === 403)) {
         // ⚠️ 必须**先读体再判断**，且 body 只能读一次 —— 排队信息就藏在
@@ -1076,6 +1084,7 @@ export class QoderAdapter extends LlmAdapter {
 
       // 重复请求（客户端 `duplicate_request`）：凭据没问题，重发一次即可。
       if (!response.ok && response.status === 409 && !duplicateRetried) {
+        discardResponseBody(response)
         duplicateRetried = true
         continue
       }
@@ -1162,6 +1171,7 @@ export class QoderAdapter extends LlmAdapter {
     tried: Set<string>,
     activeAccountId: string | undefined,
   ): Promise<{ credential: QoderCredential; accountId: string } | undefined> {
+    noteKind('quota')
     const pool = this.options.accountPool
     if (pool === undefined) return undefined
 

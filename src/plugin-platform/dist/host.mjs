@@ -34,7 +34,7 @@ import {
   windowsSystem,
   workbenchHttpFailure,
   writeAtomic
-} from "./chunk-B4JWYLIT.mjs";
+} from "./chunk-WTFE5K4Y.mjs";
 import {
   TransportError,
   fail,
@@ -49,7 +49,7 @@ import {
   validateNetwork,
   verifyArtifact,
   waitFor
-} from "./chunk-DVOGKEEZ.mjs";
+} from "./chunk-T4XJSEJ6.mjs";
 import {
   bounded,
   canonical,
@@ -72,6 +72,9 @@ import {
   platformError,
   requireAdmission
 } from "./chunk-UBS7ZLLK.mjs";
+import {
+  cleanPowerShellEnv
+} from "./chunk-UMCUDP53.mjs";
 
 // src/plugin-platform/candidate.mjs
 import fs7 from "node:fs";
@@ -124,6 +127,7 @@ var messages = Object.freeze({
   AUTH_EXPIRED: "Authentication expired.",
   AUTH_RESTART_REQUIRED: "This authentication session must restart after host recovery.",
   AUTH_ADAPTER_FAILED: "The authentication adapter could not complete this operation.",
+  AUTH_RESPONSE_HEADERS_TOO_LARGE: "The upstream response headers exceeded the allowed size.",
   AUTH_ADAPTER_INVALID: "The authentication adapter returned an invalid result.",
   AUTH_REFRESH_UNAVAILABLE: "This provider has no connected credential refresh adapter.",
   AUTH_POLICY_UNAVAILABLE: "The host account policy is not connected.",
@@ -208,7 +212,7 @@ async function verifyPrivatePaths(paths) {
   try {
     const { stdout } = await execute(systemCommand("powershell.exe"), ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
       ...processOptions2,
-      env: { ...process.env, OFM_AUTH_ACL_PATHS: JSON.stringify(paths) }
+      env: { ...cleanPowerShellEnv(), OFM_AUTH_ACL_PATHS: JSON.stringify(paths) }
     });
     const rows = JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
     if (!Array.isArray(rows) || rows.length !== paths.length) fail4("AUTH_STORAGE_UNSAFE");
@@ -4721,7 +4725,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-LMBM25HO.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-ZIHW43X7.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
@@ -5787,6 +5791,7 @@ async function openMarketStats({ dataDir, endpoint, fetchImpl, timeoutMs, now } 
 }
 
 // src/plugin-platform/product-models.mjs
+import { healthForStats } from "../../health-stats.js";
 import crypto3 from "node:crypto";
 import { toChatMessages, toToolDefs } from "../../messages.js";
 import { foldForwardOutcome } from "../../core.js";
@@ -5798,6 +5803,7 @@ var publicId = (scope, modelId2) => prefix + [scope.packageId, scope.providerId,
 var canPrepareAccount = (row) => row.enabled && ["ready", "expired"].includes(row.state);
 function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onChanged = () => {
 }, logger = console } = {}) {
+  const health = healthForStats(stats);
   const fixed = (snapshot?.packages ?? []).flatMap((item) => (item.manifest.contributes.providers ?? []).map((provider) => ({ packageId: item.manifest.id, providerId: provider.id })));
   const currentScopes = () => typeof scopesOf === "function" ? scopesOf() : fixed;
   let catalog = [], bindings = /* @__PURE__ */ new Map(), pending, closed = false;
@@ -5862,7 +5868,7 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
       const originalInput = structuredClone(input);
       const hookEvent = (type, payload) => ({ type, payload, eventId: crypto3.randomUUID(), sessionId, turnId: requestId, occurredAt: Date.now() });
       const started = Date.now(), counts = {};
-      let stream, dispatched = false, ok = false;
+      let stream, attempt, failure4, dispatched = false, ok = false;
       try {
         if (candidate.applyHooks) {
           const result = await candidate.applyHooks(hookEvent("messages", input), hookContext);
@@ -5879,6 +5885,7 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
           input.model = binding.model.upstreamId ?? binding.model.id;
         }
         hookContext.model = input.model;
+        attempt = health.begin(binding.scope.packageId, binding.scope.providerId, accountRef.accountId, publicId(binding.scope, binding.model.id));
         dispatched = true;
         stream = await call(binding.scope, "request.execute", { request: { requestId, accountRef, kind: "chat", modelId: binding.model.upstreamId ?? binding.model.id, sessionId, turnId: requestId, input, extensions: { ...binding.model.wire ? { ofmModelWire: binding.model.wire } : {}, ...binding.model.extensions ? { ofmModelMetadata: structuredClone(binding.model.extensions) } : {} } } }, request.signal);
         const outcome = { text: "", reasoning: "", toolCalls: [], usage: void 0, truncated: false, error: void 0 };
@@ -5888,6 +5895,7 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
         };
         let finished = false;
         for await (let event of stream) {
+          attempt?.first();
           if (candidate.applyHooks) {
             const original = event;
             const result = await candidate.applyHooks(hookEvent("response", { executeEvent: event }), { ...hookContext, phase: "stream" });
@@ -5922,7 +5930,11 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
         }
         ok = true;
         return outcome;
+      } catch (error) {
+        failure4 = { code: error?.code, status: error?.statusCode, aborted: request.signal?.aborted };
+        throw error;
       } finally {
+        attempt?.finish(failure4);
         try {
           await stream?.return?.();
         } finally {
@@ -6242,6 +6254,11 @@ function createProductionAuthPorts({ packageId, manifest, host, environment = pr
       }
       const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks2, size));
       return { text, status: response.status, headers: { ...response.headers["content-type"] ? { "content-type": response.headers["content-type"] } : {}, ...profile.redirectMode === "manual" && typeof response.headers.location === "string" ? { location: response.headers.location } : {}, ...response.headers["set-cookie"] ? { "set-cookie": Array.isArray(response.headers["set-cookie"]) ? [...response.headers["set-cookie"]] : [response.headers["set-cookie"]] } : {} } };
+    } catch (error) {
+      if (error instanceof TransportError && error.code === "RESPONSE_HEADERS_TOO_LARGE") {
+        throw new AuthError("AUTH_RESPONSE_HEADERS_TOO_LARGE");
+      }
+      throw error;
     } finally {
       await response?.cancel();
       await transport.shutdown();
@@ -6595,7 +6612,7 @@ function readProductionBundle(root = defaultProductionBundleRoot()) {
 // src/plugin-platform/builtin-catalog.mjs
 import fs11 from "node:fs";
 import path12 from "node:path";
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash5, randomUUID as randomUUID11 } from "node:crypto";
 import { pathToFileURL } from "node:url";
 var BUILTIN_SOURCE_ID = "builtin-bundle";
 var BUILTIN_AUTHORITY = "ofm-bundled";
@@ -6604,7 +6621,9 @@ var cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 var sha2562 = (bytes2) => createHash5("sha256").update(bytes2).digest("hex");
 var documentBytes = (document) => Buffer.from(`${JSON.stringify(document, null, 2)}
 `);
-function project(artifactsRoot, sdk) {
+function project(artifactsRoot, bundle) {
+  const sdk = bundle.packages[0].checked.descriptor.sdk;
+  const expected = new Map(bundle.packages.map(({ id, checked: checked2 }) => [`${id}/${checked2.descriptor.version}`, checked2.descriptor.digest]));
   const packages = [];
   for (const name of fs11.readdirSync(artifactsRoot).sort(cmp)) {
     if (METADATA_DIRECTORIES.has(name)) continue;
@@ -6616,8 +6635,9 @@ function project(artifactsRoot, sdk) {
       const relative = `${name}/${version}`, target = path12.join(directory, version);
       const versionStat = fs11.lstatSync(target);
       if (!versionStat.isDirectory() || versionStat.isSymbolicLink()) throw code("NATIVE_BUILTIN_VERSION_DIRECTORY_INVALID");
-      const declared = JSON.parse(fs11.readFileSync(path12.join(target, "artifact.json"), "utf8"));
-      const checked2 = verifyArtifact(target, { expectedDigest: declared.digest });
+      if (!expected.has(relative)) throw code("NATIVE_BUILTIN_IDENTITY_MISMATCH");
+      const checked2 = verifyArtifact(target, { expectedDigest: expected.get(relative) });
+      expected.delete(relative);
       const descriptor = checked2.descriptor;
       if (descriptor.id !== name || descriptor.version !== version) throw code("NATIVE_BUILTIN_IDENTITY_MISMATCH");
       versions.push({
@@ -6639,36 +6659,74 @@ function project(artifactsRoot, sdk) {
     if (!versions.length) throw code("NATIVE_BUILTIN_PACKAGE_EMPTY");
     packages.push({ id: name, versions });
   }
-  if (!packages.length) throw code("NATIVE_BUILTIN_INDEX_EMPTY");
+  if (expected.size) throw code("NATIVE_BUILTIN_ARTIFACTS_MISSING");
   return { format: "ofm-native-registry/1", generatedAt: (/* @__PURE__ */ new Date()).toISOString(), sdk, packages };
 }
 function code(name) {
   return Object.assign(new Error(name), { code: name });
 }
+function copyPackages(source, target) {
+  if (!fs11.lstatSync(source).isDirectory()) throw code("NATIVE_BUILTIN_PACKAGE_DIRECTORY_INVALID");
+  fs11.mkdirSync(target, { mode: 448 });
+  for (const entry of fs11.readdirSync(source, { withFileTypes: true })) {
+    const from = path12.join(source, entry.name), to = path12.join(target, entry.name);
+    if (entry.isDirectory()) copyPackages(from, to);
+    else if (entry.isFile()) fs11.copyFileSync(from, to, fs11.constants.COPYFILE_EXCL);
+    else throw code("NATIVE_BUNDLE_PATH_UNSAFE");
+  }
+}
 function stage(directory, bundle) {
-  const root = path12.join(directory, "artifacts", bundle.digest);
+  const parent = path12.join(directory, "artifacts");
+  fs11.mkdirSync(parent, { recursive: true, mode: 448 });
+  if (!fs11.lstatSync(parent).isDirectory()) throw code("NATIVE_BUNDLE_PATH_UNSAFE");
+  const root = path12.join(parent, bundle.digest);
   const marker = path12.join(root, "packages");
-  if (fs11.existsSync(marker)) return marker;
+  const cached = fs11.lstatSync(root, { throwIfNoEntry: false });
+  if (cached) {
+    if (!cached.isDirectory()) throw code("NATIVE_BUNDLE_PATH_UNSAFE");
+    const stat2 = fs11.lstatSync(marker, { throwIfNoEntry: false });
+    if (stat2 && !stat2.isDirectory()) throw code("NATIVE_BUNDLE_PATH_UNSAFE");
+    if (stat2) {
+      try {
+        return { artifactsRoot: marker, index: project(marker, bundle) };
+      } catch (error) {
+        if (error.syscall && error.code !== "ENOENT") throw error;
+      }
+    }
+  }
   const source = path12.join(bundle.directory, "packages");
   if (!fs11.existsSync(source)) throw code("NATIVE_BUILTIN_ARTIFACTS_MISSING");
-  const staging = `${root}.${process.pid}.tmp`;
-  fs11.rmSync(staging, { recursive: true, force: true });
-  fs11.mkdirSync(staging, { recursive: true, mode: 448 });
+  const staging = fs11.mkdtempSync(`${root}.tmp-`);
   try {
-    fs11.cpSync(source, path12.join(staging, "packages"), { recursive: true, dereference: false, errorOnExist: true });
-    fs11.renameSync(staging, root);
+    const packages = path12.join(staging, "packages");
+    copyPackages(source, packages);
+    const index2 = project(packages, bundle);
+    const previous = `${staging}.previous`;
+    if (cached) fs11.renameSync(root, previous);
+    try {
+      fs11.renameSync(staging, root);
+    } catch (error) {
+      if (cached) fs11.renameSync(previous, root);
+      throw error;
+    }
+    return { artifactsRoot: marker, index: index2 };
   } finally {
     fs11.rmSync(staging, { recursive: true, force: true });
   }
-  return marker;
 }
 function builtinCatalog({ bundleRoot, directory }) {
   const bundle = readProductionBundle(bundleRoot);
   fs11.mkdirSync(directory, { recursive: true, mode: 448 });
-  const artifactsRoot = stage(directory, bundle);
+  if (!fs11.lstatSync(directory).isDirectory()) throw code("NATIVE_BUNDLE_PATH_UNSAFE");
+  const { artifactsRoot, index: index2 } = stage(directory, bundle);
   const indexFile = path12.join(directory, `builtin-registry-${bundle.digest}.json`);
-  const sdk = bundle.packages[0].checked.descriptor.sdk;
-  fs11.writeFileSync(indexFile, documentBytes(project(artifactsRoot, sdk)));
+  const temporary = `${indexFile}.${randomUUID11()}.tmp`;
+  try {
+    fs11.writeFileSync(temporary, documentBytes(index2), { flag: "wx", mode: 384 });
+    fs11.renameSync(temporary, indexFile);
+  } finally {
+    fs11.rmSync(temporary, { force: true });
+  }
   const artifactBase = pathToFileURL(artifactsRoot + path12.sep).href;
   const indexBase = pathToFileURL(directory + path12.sep).href;
   const official = officialSources(), officialKeys = officialTrust();
@@ -8468,7 +8526,7 @@ function createUsageReadModel({ stats, catalog = () => [], clock = Date.now } = 
 import fs17 from "node:fs/promises";
 import path18 from "node:path";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
-import { randomUUID as randomUUID13 } from "node:crypto";
+import { randomUUID as randomUUID14 } from "node:crypto";
 import { execFile as execFile3 } from "node:child_process";
 import { promisify as promisify3, inspect as inspect6 } from "node:util";
 
@@ -8476,7 +8534,7 @@ import { promisify as promisify3, inspect as inspect6 } from "node:util";
 import * as fs15 from "node:fs/promises";
 import { createReadStream as createReadStream2 } from "node:fs";
 import path16 from "node:path";
-import { createHash as createHash6, randomUUID as randomUUID12 } from "node:crypto";
+import { createHash as createHash6, randomUUID as randomUUID13 } from "node:crypto";
 import { inspect as inspect3 } from "node:util";
 import { assertContract as assertContract16 } from "../../../packages/plugin-sdk/src/index.mjs";
 
@@ -8487,7 +8545,7 @@ import net from "node:net";
 import { spawn as spawn2, execFile as execFile2 } from "node:child_process";
 import { promisify as promisify2, inspect as inspect2 } from "node:util";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
-import { randomUUID as randomUUID11, randomBytes as randomBytes7 } from "node:crypto";
+import { randomUUID as randomUUID12, randomBytes as randomBytes7 } from "node:crypto";
 import { assertContract as assertContract15 } from "../../../packages/plugin-sdk/src/index.mjs";
 var execute2 = promisify2(execFile2);
 var jobScript = fileURLToPath3(new URL("./windows-job.ps1", new URL("../helpers/process.mjs", import.meta.url).href));
@@ -8534,7 +8592,7 @@ async function verifyRootPid(pid, supervisorPid, executable) {
   }
   const script = `$ErrorActionPreference='Stop';Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}' | Select-Object ParentProcessId,ExecutablePath | ConvertTo-Json -Compress`;
   try {
-    const { stdout } = await execute2(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], processOptions);
+    const { stdout } = await execute2(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { ...processOptions, env: cleanPowerShellEnv() });
     const actual = JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
     if (actual.ParentProcessId !== supervisorPid || typeof actual.ExecutablePath !== "string" || path15.resolve(actual.ExecutablePath).toLowerCase() !== path15.resolve(executable).toLowerCase()) fail3("HELPER_PROTOCOL_ERROR");
   } catch {
@@ -8572,7 +8630,7 @@ async function verifyPort(port, pid, nonce, sessionId, signal) {
     const script = `$ErrorActionPreference='Stop'; @(Get-NetTCPConnection -State Listen -LocalPort ${port} | Where-Object {$_.LocalAddress -eq '127.0.0.1'} | Select-Object -ExpandProperty OwningProcess) | ConvertTo-Json -Compress`;
     let owner;
     try {
-      const { stdout } = await execute2(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], processOptions);
+      const { stdout } = await execute2(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { ...processOptions, env: cleanPowerShellEnv() });
       owner = JSON.parse(stdout.trim());
     } catch {
       fail3("HELPER_PORT_BOUNDARY");
@@ -8800,7 +8858,7 @@ var HelperSession = class {
     throwIfAborted(signal);
     if (!this.#entry.rpc.methods.includes(method)) return Promise.reject(new HelperError("HELPER_METHOD_DENIED"));
     if (this.#pending.size >= this.#entry.rpc.maxPending) return Promise.reject(new HelperError("HELPER_RPC_LIMIT"));
-    const id = `${++this.#sequence}-${randomUUID11()}`, result = deferred2(), payload = json(input);
+    const id = `${++this.#sequence}-${randomUUID12()}`, result = deferred2(), payload = json(input);
     const cancel2 = () => this.#break(new HelperError("HELPER_CANCELLED"));
     const timer = setTimeout(() => this.#break(new HelperError("HELPER_TIMEOUT")), timeout(timeoutMs));
     timer.unref();
@@ -8878,7 +8936,10 @@ var HelperSession = class {
 async function startProcess(options) {
   return new HelperSession(options).boot();
 }
-async function startByteProcess({ entry, directory, home, executable, args, environment = {}, homeEnvironment = [], signal, validate: validate3, onClose, lifetimeMs }) {
+function startByteProcess(options) {
+  return launchByteProcess(options, "");
+}
+async function launchByteProcess({ entry, directory, home, executable, args, environment = {}, homeEnvironment = [], signal, validate: validate3, onClose, lifetimeMs }, searchPath) {
   throwIfAborted(signal);
   await validate3();
   const launch = { executable, args, cwd: directory, hostPid: process.pid, ownerFile: path15.join(directory, ".process-owner"), maxProcesses: entry.launch.maxProcesses, maxMemoryBytes: entry.launch.maxMemoryBytes };
@@ -8887,7 +8948,7 @@ async function startByteProcess({ entry, directory, home, executable, args, envi
     ...process.platform === "win32" ? { SystemRoot: process.env.SystemRoot ?? "C:\\Windows", WINDIR: process.env.SystemRoot ?? "C:\\Windows", COMSPEC: windowsSystem("cmd.exe") } : {},
     ...environment,
     ...Object.fromEntries(homeEnvironment.map((name) => [name, home])),
-    PATH: "",
+    PATH: searchPath,
     HOME: home,
     USERPROFILE: home,
     APPDATA: home,
@@ -8935,7 +8996,7 @@ async function startByteProcess({ entry, directory, home, executable, args, envi
   };
   try {
     await check();
-    child = spawn2(command, parameters, { cwd: directory, env, windowsHide: true, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
+    child = spawn2(command, parameters, { cwd: directory, env: process.platform === "win32" ? cleanPowerShellEnv(env) : env, windowsHide: true, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
     child.stdin.on("error", abort);
     child.once("error", () => {
       ended = true;
@@ -9165,7 +9226,7 @@ var HelperManager = class {
       this.#set(entry, "ready");
       return;
     }
-    const stage2 = contained(this.#root, path16.join(this.#root, "staging", randomUUID12())), target = this.#directory(entry);
+    const stage2 = contained(this.#root, path16.join(this.#root, "staging", randomUUID13())), target = this.#directory(entry);
     this.#set(entry, "preparing");
     await this.#save();
     await fs15.mkdir(stage2, { mode: 448 });
@@ -9260,7 +9321,7 @@ var HelperManager = class {
     this.#checkScope(scope, entry);
     if (!entry.launch || !entry.rpc) fail3("HELPER_NOT_READY");
     if (this.#sessions.size >= this.#maxSessions || [...this.#sessions.values()].filter((record7) => record7.scope.packageId === scope.packageId).length >= this.#perPackage) fail3("HELPER_BUSY");
-    const handleId = randomUUID12(), controller = new AbortController(), abort = () => controller.abort();
+    const handleId = randomUUID13(), controller = new AbortController(), abort = () => controller.abort();
     options.signal?.addEventListener("abort", abort, { once: true });
     const record6 = { handle: null, controller, startPromise: null, scope: { ...structuredClone(scope), handleId, dependency: refOf(entry) }, closure: closure.map(refOf), directory: contained(this.#root, path16.join(this.#root, "sessions", handleId)) };
     this.#sessions.set(handleId, record6);
@@ -9303,7 +9364,7 @@ var HelperManager = class {
     if (!entry.launch || !/^[a-f0-9]{64}$/.test(artifactDigest ?? "") || !/^[A-Za-z0-9_-]{1,128}$/.test(homeId ?? "") || !scope.accountRef) fail3("HELPER_INVALID_INPUT");
     if (!Array.isArray(privateFiles) || privateFiles.length > 32 || privateFiles.some((file) => !file || !["home", "workspace"].includes(file.root) || typeof file.text !== "string" || Buffer.byteLength(file.text) > 1024 * 1024) || privateFiles.reduce((n, file) => n + Buffer.byteLength(file.text), 0) > 4 * 1024 * 1024) fail3("HELPER_INVALID_INPUT");
     if (this.#sessions.size >= this.#maxSessions || [...this.#sessions.values()].filter((record7) => record7.scope.packageId === scope.packageId).length >= this.#perPackage) fail3("HELPER_BUSY");
-    const handleId = randomUUID12(), controller = new AbortController(), abort = () => controller.abort();
+    const handleId = randomUUID13(), controller = new AbortController(), abort = () => controller.abort();
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) abort();
     const record6 = { handle: null, controller, startPromise: null, scope: { ...structuredClone(scope), handleId, dependency: refOf(entry) }, closure: closure.map(refOf), directory: contained(this.#root, path16.join(this.#root, "sessions", handleId)) };
@@ -9654,7 +9715,7 @@ async function checked(file, expected) {
   return actual;
 }
 async function oracle(script) {
-  const { stdout } = await execute3(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(`$ErrorActionPreference='Stop';${script}`, "utf16le").toString("base64")], processOptions);
+  const { stdout } = await execute3(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(`$ErrorActionPreference='Stop';${script}`, "utf16le").toString("base64")], { ...processOptions, env: cleanPowerShellEnv() });
   return JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
 }
 async function verifyChild(info, rootPid, executable) {
@@ -9805,7 +9866,7 @@ async function initializeLauncher(options) {
             });
             fail12("MAGPIE_LAUNCHER_DENIED");
           }
-          helper = await manager.start({ dependency: ref(wrapper), packageId: "ofm-workbench", sessionId: randomUUID13(), permissions: { helpers: [wrapper.descriptor.id], storage: true, network: [] } }, { signal: controller.signal, readyTimeoutMs, lifetimeMs });
+          helper = await manager.start({ dependency: ref(wrapper), packageId: "ofm-workbench", sessionId: randomUUID14(), permissions: { helpers: [wrapper.descriptor.id], storage: true, network: [] } }, { signal: controller.signal, readyTimeoutMs, lifetimeMs });
           rootPid = Number((await helper.readFile(".process-owner")).toString("utf8"));
           info = await helper.call("launch", { executable: input.executable, dataDir, version: input.version, sha256: input.sha256, nodeVersion: node.version, timeoutMs: readyTimeoutMs }, { signal: controller.signal, timeoutMs: readyTimeoutMs });
           if (info.wrapperPid !== rootPid || typeof info.token !== "string" || !/^[a-f0-9]{64}$/.test(info.token)) fail12("MAGPIE_LAUNCHER_OWNERSHIP_FAILED");
@@ -9862,7 +9923,7 @@ import { inspect as inspect7 } from "node:util";
 // src/magpie/store.mjs
 import * as fs18 from "node:fs/promises";
 import path19 from "node:path";
-import { randomUUID as randomUUID14, createHash as createHash8 } from "node:crypto";
+import { randomUUID as randomUUID15, createHash as createHash8 } from "node:crypto";
 
 // src/magpie/source.mjs
 import { createHash as createHash7, createPublicKey, verify } from "node:crypto";
@@ -10090,7 +10151,7 @@ var EngineStore = class {
     if (this.record(plan.planId)) fail2("MAGPIE_ALREADY_INSTALLED");
     if (this.#state.records.some((row) => row.plan.platform === plan.platform && row.plan.tag === plan.tag && (row.plan.releaseId !== plan.releaseId || row.plan.asset.sha256 !== plan.asset.sha256 || row.plan.asset.id !== plan.asset.id || row.plan.asset.size !== plan.asset.size))) fail2("MAGPIE_VERSION_CONFLICT");
     if (this.#state.records.length >= this.#limits.maxVersions || this.#state.records.reduce((sum, row) => sum + row.plan.asset.size + (row.plan.checksum?.size ?? 0) + (row.plan.signature?.size ?? 0), 0) + plan.asset.size + (plan.checksum?.size ?? 0) + (plan.signature?.size ?? 0) > this.#limits.maxStoreBytes) fail2("MAGPIE_STORE_LIMIT");
-    const id = randomUUID14();
+    const id = randomUUID15();
     const prior = structuredClone(this.#state);
     this.#state.journal = { kind: "install", slot: plan.planId, stage: id, phase: "downloading" };
     this.#state.lastError = null;

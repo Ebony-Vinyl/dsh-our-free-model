@@ -1,4 +1,6 @@
+import { dispatchAttempt, noteKind } from './account-health.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { checkQueuedResponse, ModelQueuedError } from './model-queue.js'
 /**
  * ZCode（智谱 z.ai 免费额度）LLM 适配器。
@@ -1116,6 +1118,7 @@ export class ZcodeAdapter extends LlmAdapter {
               response = otherResponse
               break
             }
+            discardResponseBody(otherResponse)
             // 换腿也失败 ⇒ 落回原有错误处理（用**原**通道的 status/text，
             //   免得把「换腿失败」报成用户看到的那个错误）
             this.options.log?.(
@@ -1317,12 +1320,12 @@ export class ZcodeAdapter extends LlmAdapter {
     try {
       return await this.gate.run(
         model,
-        async () => await this.fetchImpl(url, {
+        async () => dispatchAttempt(() => this.fetchImpl(url, {
           method: 'POST',
           headers,
           body: JSON.stringify(body),
           signal,
-        }),
+        })),
         { signal },
       ).then(checkQueuedResponse)
     } catch (error) {
@@ -1388,6 +1391,7 @@ export class ZcodeAdapter extends LlmAdapter {
     tried: Set<string>,
     activeAccountId: string | undefined,
   ): Promise<{ credential: ZcodeCredential; accountId: string } | undefined> {
+    noteKind('quota')
     const pool = this.options.accountPool
     if (pool === undefined) return undefined
 

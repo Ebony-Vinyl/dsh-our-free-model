@@ -7,12 +7,38 @@ import { createVoiceModule } from './voice/index.mjs'
 import { createAgentsModule } from './agents/index.mjs'
 import { createMarketModule } from './market/index.mjs'
 import { createBunRuntimeModule } from './runtime/bun.mjs'
+import { createRetrievalModule } from './retrieval/index.mjs'
+import { createGuardModule } from './guard/index.mjs'
+import { structuredHost } from './structured/hosted.mjs'
+import { createStructuredModule } from './structured/index.mjs'
+import { EAC_PAUSED } from '../../src/eac-compat.js'
+import { createRouterModule } from './router/index.mjs'
+import { createReviewModule } from './review/index.mjs'
+import { createResearchModule } from './research/index.mjs'
+import { createVisionManagement } from './vision/management.mjs'
 
 // Integration owner adds reviewed static imports here as feature branches merge.
 export const MODULE_FACTORIES = Object.freeze([createHardwareCatalogDownloadsModule, createMarketModule, createHubLlmModule, createMediaModule,
-  ctx => createVoiceModule(ctx, { expose: ctx.exposeVoice }), createAgentsModule, createConnectorsModule, createBunRuntimeModule])
+  ctx => createVoiceModule(ctx, { expose: ctx.exposeVoice }), createAgentsModule, createConnectorsModule,
+  ctx => createRetrievalModule(ctx, {}), ctx => createGuardModule(ctx, {}),
+  ctx => createStructuredModule(ctx, structuredHost()),
+  ctx => createRouterModule(ctx, {}), ctx => createReviewModule(ctx, {}),
+  ctx => createResearchModule(ctx, { model: null }), ctx => createVisionManagement(ctx, {}), createBunRuntimeModule])
+
+/** Research reaches arbitrary public sites found by the search port; every
+ * request still passes the private-address, credential and DNS-pinning checks. */
+export const RESEARCH_ALLOWED_HOSTS = undefined
+// Refuse dependent operations before a module can create a job, fetch search
+// results or choose another model. Local editing, validation and history remain.
+const pausedRoutes = new Set([
+  '/structured/models', '/structured/predict', '/router/route', '/router/execute',
+  '/guard/classify', '/guard/pipeline', '/review/run', '/review/improve', '/research/run',
+  '/vision/describe', '/vision/extract', '/vision/compare', '/rag/answer',
+])
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']
 const CORE_PATH = /^\/(?:status|capabilities|jobs|events)(?:\/|$)|^\/engines$/
+/** Vision routes carry base64 images: 4 * ceil(4MiB / 3) * 4 + 64KiB. */
+export const MAX_ROUTE_BODY_BYTES = 24 * 1024 * 1024
 
 export async function createRegistry(ctx, { factories = MODULE_FACTORIES } = {}) {
   const modules = new Map(), engines = new Map(), capabilities = new Map(), routes = new Map()
@@ -44,7 +70,7 @@ export async function createRegistry(ctx, { factories = MODULE_FACTORIES } = {})
             || !/^\/(?:[a-zA-Z0-9._-]+|:[a-zA-Z][a-zA-Z0-9]*)(?:\/(?:[a-zA-Z0-9._-]+|:[a-zA-Z][a-zA-Z0-9]*))*$/.test(route.path)
             || CORE_PATH.test(route.path) || route.path.includes('..')
             || (route.bodyKeys !== undefined && (!Array.isArray(route.bodyKeys) || route.bodyKeys.some(key => typeof key !== 'string')))
-            || (route.maxBodyBytes !== undefined && (!Number.isSafeInteger(route.maxBodyBytes) || route.maxBodyBytes < 1 || route.maxBodyBytes > 1024 * 1024))) fail('LH_INVALID_MODULE')
+            || (route.maxBodyBytes !== undefined && (!Number.isSafeInteger(route.maxBodyBytes) || route.maxBodyBytes < 1 || route.maxBodyBytes > MAX_ROUTE_BODY_BYTES))) fail('LH_INVALID_MODULE')
           const key = `${route.method} ${route.path.replace(/:[^/]+/g, ':')}`
           const overlaps = existing => {
             if (existing.method !== route.method) return false
@@ -52,7 +78,10 @@ export async function createRegistry(ctx, { factories = MODULE_FACTORIES } = {})
             return left.length === right.length && left.every((part, index) => part === right[index] || part.startsWith(':') || right[index].startsWith(':'))
           }
           if (routes.has(key) || [...routes.values()].some(overlaps)) fail('LH_DUPLICATE_ID')
-          routes.set(key, Object.freeze({ ...route, moduleId: module.id }))
+          const handle = factories === MODULE_FACTORIES && pausedRoutes.has(route.path)
+            ? () => fail(EAC_PAUSED.code, 503)
+            : route.handle
+          routes.set(key, Object.freeze({ ...route, handle, moduleId: module.id }))
         }
         modules.set(module.id, module)
       } catch (error) { await Promise.resolve().then(() => owned.close()).catch(() => {}); throw error }

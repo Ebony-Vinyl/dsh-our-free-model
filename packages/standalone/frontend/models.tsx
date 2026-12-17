@@ -1,20 +1,23 @@
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual'
-import { Boxes, Check, CircleAlert, CircleCheck, Copy, Eye, EyeOff, LoaderCircle, Play, RefreshCw, Search, SlidersHorizontal, Square, X } from 'lucide-react'
+import { Boxes, Check, CircleAlert, CircleCheck, Copy, Eye, EyeOff, LoaderCircle, LockKeyhole, LogIn, Play, RefreshCw, Search, SlidersHorizontal, Square, Star, X } from 'lucide-react'
 import { providers } from 'ofm-provider-list'
 import { Badge, Button, Input } from './components/ui'
 import { t, numLocale, providerText } from './i18n.mjs'
 import { formatNumber, formatCompact } from './format.mjs'
-import { filterModels, testModelIdFor } from './models-data.mjs'
+import { describeProbe, filterModels, testModelIdFor } from './models-data.mjs'
 import { visibilityCopy } from './visibility-data.mjs'
 import type { Host, Model, ModelTestResult, ServiceSettings, Summary, VisibilityLane, VisibilityPolicy } from './types'
+import { isEacModels, displayModelName, githubRepoUrl, needsEacModelsAuth, EAC_STATUS_MAX_AGE_MS } from './eac-models'
 import './models.css'
 
 const availabilityNames: Record<string, string> = {
   available: t('mdl.status.available'), listed: t('mdl.status.listed'), unknown: t('mdl.status.unknown'),
   unavailable: t('mdl.status.unavailable'), throttled: t('mdl.status.throttled'), 'region-blocked': t('mdl.status.region-blocked'),
 }
+// An inconclusive manual probe still made a request. The roster's “not probed” label is misleading here.
+const probeStateName = (state: string) => state === 'unknown' ? t('mdl.probeUnconfirmed') : availabilityNames[state] ?? t('mdl.status.unknownState')
 const sourceNames: Record<string, string> = { anonymous: t('mdl.channel.anonymous'), kilo: t('mdl.channel.kilo'), eac: t('mdl.channel.eac') }
 const channelName = (id: string) => {
   if (sourceNames[id]) return sourceNames[id]
@@ -51,7 +54,18 @@ const rememberScroll = (key: string, offset: number) => {
   if (scrollPositions.size > 80) scrollPositions.delete(scrollPositions.keys().next().value!)
 }
 
-export function Models({ summary, host, active }: { summary: Summary; host: Host; active: boolean }) {
+export function Models({ summary: snapshot, host, active }: { summary: Summary; host: Host; active: boolean }) {
+  const [, tick] = useState(0)
+  const locked = needsEacModelsAuth(snapshot.eacAuth)
+  const checkedAt = snapshot.eacAuth?.checkedAt
+  useEffect(() => {
+    if (locked || checkedAt === undefined) return
+    const timer = window.setTimeout(() => tick(n => n + 1),
+      Math.max(1, checkedAt + EAC_STATUS_MAX_AGE_MS + 1 - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [checkedAt, locked])
+  const summary = useMemo(() => ({ ...snapshot, eacPreview: [],
+    catalog: snapshot.catalog.filter(row => !isEacModels(row) && (!locked || row.channel !== 'eac')) }), [snapshot, locked])
   const visibility = visibilityCopy(document.documentElement.lang)
   const [filters, setFilters] = useState(() => ({ ...readFilters(), search: '' }))
   const [search, setSearch] = useState(() => readFilters().search)
@@ -74,7 +88,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
   const pending = useRef<AbortController | undefined>(undefined)
   const activeRef = useRef(active)
   activeRef.current = active
-  const hasEac = summary.eacAuth?.available === true && summary.catalog.some(model => model.channel === 'eac')
+  const hasEac = summary.eacAuth?.available === true
   useEffect(() => {
     if (!active || !hasEac) return
     const controller = new AbortController()
@@ -87,7 +101,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
         .catch(() => {}).finally(() => { checking = false })
     }
     checkEac()
-    const timer = window.setInterval(checkEac, 60_000)
+    const timer = window.setInterval(checkEac, EAC_STATUS_MAX_AGE_MS - 5_000)
     return () => { controller.abort(); window.clearInterval(timer) }
   }, [active, hasEac, host])
   const catalog = useMemo(() => {
@@ -215,7 +229,8 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
       event.preventDefault()
       const model = models[index]
       const hidden = model.hiddenByUser || model.hiddenByGroup || model.hiddenByLane || model.hiddenByAllowlist
-      if (summary.settings.enabled && (model.routable || hidden) && !operation) void run('test', model)
+      if (summary.settings.enabled && (model.routable || hidden) && !operation
+        && !(isEacModels(model) && needsEacModelsAuth(summary.eacAuth))) void run('test', model)
       return
     }
     const pageSize = Math.max(1, Math.floor((scrollRef.current?.clientHeight ?? rowHeight) / rowHeight))
@@ -238,6 +253,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
 
   const run = async (kind: Operation, model?: Model) => {
     if (pending.current || !activeRef.current) return
+    if (kind === 'test' && model && isEacModels(model) && needsEacModelsAuth(summary.eacAuth)) return
     const controller = new AbortController()
     pending.current = controller
     setOperation(kind); setError(''); setMessage('')
@@ -256,9 +272,9 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
           setError(t.format('mdl.testRefreshFailed', { detail }))
         }
       } else {
-        await host.refreshModels(kind === 'probe', controller.signal)
+        const outcome = await host.refreshModels(kind === 'probe', controller.signal)
         if (!isCurrent()) return
-        setMessage(kind === 'probe' ? t('mdl.probeDone') : t('mdl.refreshDone'))
+        setMessage(kind === 'probe' ? describeProbe(outcome, t, probeStateName) : t('mdl.refreshDone'))
       }
     } catch (reason) {
       if (!isCurrent()) return
@@ -436,6 +452,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
       <span>{t.format('mdl.syncedAt', { at: summary.catalogSyncedAt ? new Date(summary.catalogSyncedAt).toLocaleString(numLocale(), { hour12: false }) : t('mdl.neverSynced') })}</span>
       <span>{t('mdl.probeNote')}</span>
     </div>
+    <p className="model-eac-preview" role="status">{t('lh.eacModels.maintenance')}</p>
     {error && <div className="channel-error" role="alert"><CircleAlert size={16} /><span>{error}</span>
       <Button variant="ghost" aria-label={t('mdl.closeError')} title={t('mdl.closeError')} onClick={() => setError('')}><X size={15} /></Button></div>}
     {message && <p className="model-feedback" role="status"><Check size={15} />{message}</p>}
@@ -520,6 +537,8 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
             const model = models[item.index]
             const rowId = testModelIdFor(model)
             const testing = operation === 'test' && test !== undefined && testModelIdFor(test.model) === rowId
+            const eacModelsLocked = isEacModels(model) && needsEacModelsAuth(summary.eacAuth)
+            const eacModelsStarUrl = eacModelsLocked ? githubRepoUrl(summary.eacAuth?.repo) : undefined
             const eacRegionUnavailable = model.channel === 'eac' && summary.eacAuth?.regionUnavailable === true
             const state = eacRegionUnavailable ? 'region-blocked'
               : model.availabilitySource === 'listing' ? 'listed' : model.availability ?? 'unknown'
@@ -543,20 +562,24 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
               onFocusCapture={() => setFocusedId(rowId)} onBlurCapture={event => {
                 if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(undefined)
               }}>
-              <div role="cell" className="model-identity"><strong>{model.name}</strong><code>{model.id}</code>
+              <div role="cell" className="model-identity"><strong>{displayModelName(model.name)}</strong><code>{displayModelName(model.id, model.channel === 'eac')}</code>
                 {rowErrors[rowId] && <small className="model-row-error" role="alert" title={rowErrors[rowId]}>{rowErrors[rowId]}</small>}</div>
               <div role="cell" className="model-source"><span>{channelName(model.channel)}</span><div className="model-capabilities">
                 <Badge>{model.vision ? t('mdl.badgeVision') : t('mdl.badgeText')}</Badge>{model.reasoning && <Badge tone="blue">{t('mdl.badgeThinking')}</Badge>}</div></div>
               <div role="cell" className="model-limits"><span title={model.contextWindow ? `${model.contextWindow} Token` : undefined}>{capacity(model.contextWindow)} <small>{t('mdl.context')}</small></span>
                 <span title={model.maxOutput ? `${model.maxOutput} Token` : undefined}>{capacity(model.maxOutput)} <small>{t('mdl.output')}</small></span></div>
               <div role="cell" className="model-state">
-                <Badge tone={state === 'available' ? 'success' : failed || ['unavailable', 'throttled', 'region-blocked'].includes(state) ? 'warning' : 'neutral'}
-                  style={eacRegionUnavailable ? { whiteSpace: 'normal' } : undefined}>{availabilityName}</Badge>
-                {manual && state !== 'available' && model.detail && <small title={model.detail}
+                {eacModelsLocked && <div className="model-eac-lock" role="note">
+                  <Badge tone="warning"><LockKeyhole size={12} aria-hidden="true" />{t('mdl.eacCatalogLocked')}</Badge>
+                  <small className="model-eac-gate-copy">{t('mdl.eacCatalogGateExplain')}</small>
+                </div>}
+                {!eacModelsLocked && <Badge tone={state === 'available' ? 'success' : failed || ['unavailable', 'throttled', 'region-blocked'].includes(state) ? 'warning' : 'neutral'}
+                  style={eacRegionUnavailable ? { whiteSpace: 'normal' } : undefined}>{availabilityName}</Badge>}
+                {!eacModelsLocked && manual && state !== 'available' && model.detail && <small title={model.detail}
                   style={{ maxWidth: '100%', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{model.detail}</small>}
                 {!model.routable && <small>{visibilityReason || t('mdl.accessHidden')}</small>}
-                {model.ttftMs != null && <small>{t.format('mdl.ttft', { ms: number(model.ttftMs) })}</small>}</div>
-              <div role="cell" className="model-row-actions">
+                {!eacModelsLocked && model.ttftMs != null && <small>{t.format('mdl.ttft', { ms: number(model.ttftMs) })}</small>}</div>
+              <div role="cell" className={`model-row-actions${eacModelsLocked ? ' model-row-actions-locked' : ''}`}>
                 {model.visibilityLane !== undefined && <Button variant="ghost"
                   disabled={visibilitySaving || (knownPolicy.mode === 'blocklist' && (model.hiddenByGroup === true || model.hiddenByLane === true))}
                   title={visibilityReason || (knownPolicy.mode === 'allowlist' ? visibility.allowlist : visibility.blocklist)}
@@ -570,12 +593,18 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
                   {(knownPolicy.mode === 'allowlist' ? model.hiddenByAllowlist : model.hiddenByUser)
                     ? <Eye size={16} /> : <EyeOff size={16} />}
                 </Button>}
-                <Button variant="ghost" title={t.format('mdl.copyIdTitle', { id: model.id })} aria-label={t.format('mdl.copyIdAria', { id: model.id })} onClick={() => copyModelId(model)}
+                <Button variant="ghost" title={t.format('mdl.copyIdTitle', { id: displayModelName(model.id, model.channel === 'eac') })} aria-label={t.format('mdl.copyIdAria', { id: displayModelName(model.id, model.channel === 'eac') })} onClick={() => copyModelId(model)}
                   className={copied === rowId ? 'md-copy-done' : ''}>
                   {copied === rowId ? <Check size={16} /> : <Copy size={16} />}
                 </Button>
-                <Button variant="outline" disabled={!!disabledReason} title={disabledReason || t.format('mdl.testModelTitle', { name: model.name })}
-                  aria-label={t.format('mdl.testModelAria', { id: model.id })} onClick={() => { void run('test', model) }}
+                {eacModelsLocked && eacModelsStarUrl && <a className="ui-button ui-button-ghost model-eac-gate-link" href={eacModelsStarUrl} target="_blank"
+                  rel="noopener noreferrer" aria-label={t('mdl.eacCatalogStarAria')} title={t('mdl.eacCatalogStarAria')}>
+                  <Star size={13} aria-hidden="true" />{t('mdl.eacCatalogStarLink')}
+                </a>}
+                {eacModelsLocked && <Button variant="ghost" size="sm" className="model-eac-gate-link" aria-label={t('mdl.eacModelLoginAria')} title={t('mdl.eacModelLoginAria')}
+                  onClick={() => host.navigate('eac')}><LogIn size={13} aria-hidden="true" />{t('mdl.eacModelLogin')}</Button>}
+                <Button variant="outline" disabled={eacModelsLocked || !!disabledReason} title={eacModelsLocked ? t('mdl.eacCatalogGateExplain') : disabledReason || t.format('mdl.testModelTitle', { name: model.name })}
+                  aria-label={t.format('mdl.testModelAria', { id: displayModelName(model.id, model.channel === 'eac') })} onClick={() => { void run('test', model) }}
                   className={testing ? 'md-testing' : ''}>
                   {testing ? <LoaderCircle size={14} className="spinning" /> : <Play size={14} />}{t('mdl.testButton')}
                 </Button>

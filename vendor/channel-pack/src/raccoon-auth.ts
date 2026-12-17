@@ -20,6 +20,7 @@
  */
 
 import { Service, type Context } from '@deepseek-ai/cordis'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { AccountPool } from './account-pool.js'
 import type { ClaimOutcome, CreditBalance } from './credits.js'
@@ -490,7 +491,10 @@ export class RaccoonAuth extends Service {
           signal: AbortSignal.timeout(20_000),
         },
       )
-      if (!response.ok) return []
+      if (!response.ok) {
+        discardResponseBody(response)
+        return []
+      }
       const payload = await response.json() as unknown
       return parseRaccoonModelCatalog(payload)
     } catch {

@@ -68,6 +68,7 @@
  */
 
 import { roundCredits, type CheckinStatus, type ClaimOutcome, type CreditBalance, type CreditPackage } from './credits.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { QODER_BILLING_UTC_OFFSET_MS } from './model-queue.js'
 import { withQoderMachineHeadersAsync } from './qoder-machine.js'
 import { qoderBearerToken, type QoderCredential } from './qoder.js'
@@ -189,7 +190,10 @@ export async function fetchQoderUsageRaw(
       headers: await creditsHeaders(credential, product),
       signal: AbortSignal.timeout(QODER_CREDITS_TIMEOUT_MS),
     })
-    if (!response.ok) return undefined
+    if (!response.ok) {
+      discardResponseBody(response)
+      return undefined
+    }
     return await response.json()
   } catch {
     return undefined
@@ -338,7 +342,10 @@ export async function fetchQoderCreditBalance(
 
   // 401/403 是凭据问题，其它非 2xx 是服务端问题 —— 两者都返回 null，
   // 由调用方统一显示「查询失败」原因。
-  if (!response.ok) return null
+  if (!response.ok) {
+    discardResponseBody(response)
+    return null
+  }
 
   let body: unknown
   try {
@@ -473,7 +480,10 @@ async function loadCampaigns(
   } catch {
     return undefined
   }
-  if (!response.ok) return undefined
+  if (!response.ok) {
+    discardResponseBody(response)
+    return undefined
+  }
   let body: unknown
   try { body = await response.json() } catch { return undefined }
   return parseQoderCampaigns(body)

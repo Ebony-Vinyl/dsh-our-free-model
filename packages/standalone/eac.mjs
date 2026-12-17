@@ -1,3 +1,4 @@
+import { discardResponseBody } from '../../src/response-body.js'
 import path from 'node:path'
 import { openSeal } from '../../src/vault.js'
 import { readEacUser, writeEacUser, clearEacUser, EAC_USER_FILE } from '../../src/eac-user.js'
@@ -27,7 +28,7 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
     writeUser: user => closed ? null : writeEacUser(user, file),
     onSaved: saved => {
       generation++
-      cached = { ...cached, available: true, authorized: true, local: true, login: saved.login, avatar: saved.avatar, savedAt: saved.savedAt }
+      cached = { available: true, authorized: true, local: true, login: saved.login, avatar: saved.avatar, savedAt: saved.savedAt }
       onSaved()
     },
   })
@@ -61,7 +62,8 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
         if (closed || started !== generation) return cached
         cached = {
           ...base, configured: data.configured === true, required: data.required === true,
-          authorized: data.authorized === true, starred: data.starred === true,
+          authorized: data.authorized === true, starred: user !== null && data.starred === true,
+          ...(data.unverified || data.lastCheckError ? { unverified: true } : {}),
           login: typeof data.login === 'string' && data.login !== '' ? data.login : base.login,
           avatar: typeof data.avatar === 'string' && data.avatar !== '' ? data.avatar : base.avatar,
           lastCheck: Number.isFinite(data.lastCheck) ? data.lastCheck : 0,
@@ -100,7 +102,10 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       cached = { available: lane !== null, authorized: false, login: '', local: false }
       onSaved()
       if (user && lane?.mode === 'worker') {
-        try { await hop(`${eacGatewayRoot(lane)}/auth/logout`, { method: 'POST', headers: { 'x-ofm-user': user.token } }, 8000) } catch {}
+        try {
+          const response = await hop(`${eacGatewayRoot(lane)}/auth/logout`, { method: 'POST', headers: { 'x-ofm-user': user.token } }, 8000)
+          discardResponseBody(response)
+        } catch {}
       }
       return { ok: true }
     },

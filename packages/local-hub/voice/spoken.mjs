@@ -1,7 +1,7 @@
 ﻿import { digest, fail, id } from './validation.mjs'
 import { chunkSpeech, normalizeSpeech } from './text.mjs'
 
-const SENSITIVE = /(?:https?:\/\/|www\.|\b(?:sk|nvapi|ghp|github_pat|xox[baprs])[-_][A-Za-z0-9_-]{8,}|-----BEGIN|\b(?:api[ _-]?key|password|secret|token|authorization)\s*[:=]|[A-Za-z]:[\\/]|\b[A-Za-z0-9_+/=-]{32,}\b|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,})/i
+const SENSITIVE = /(?:https?:\/\/|www\.|\b(?:sk|[a-z]{2}api|ghp|github_pat|xox[baprs])[-_][A-Za-z0-9_-]{8,}|-----BEGIN|\b(?:api[ _-]?key|password|secret|token|authorization)\s*[:=]|[A-Za-z]:[\\/]|\b[A-Za-z0-9_+/=-]{32,}\b|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,})/i
 export function deriveSpokenLine(reply, { final = true, maxChars = 160, language = 'en-US', redact = value => value } = {}) {
   if (typeof reply !== 'string' || reply.length > 32000) return { text: null, reason: 'invalid_reply' }
   // Never consume thoughts/tool deltas; the caller supplies visible answer only.

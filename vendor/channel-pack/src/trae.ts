@@ -801,6 +801,11 @@ export interface TraeRemoteModel {
    */
   maxMode?: boolean
   /**
+   * 同一模型的另一条可用 Max 路由。保留完整条目，让通道、窗口、思考档位和
+   * 图片能力始终同源。只挂在合并结果上，原始条目不会引用自身。
+   */
+  maxModeRoute?: TraeRemoteModel
+  /**
    * `context_window_tokens.max` —— Max 模式下的上下文窗口（通常 1000000）。
    *
    * ⚠️ 与 {@link contextWindow} 的区别：后者是 `dev`（默认 200000）**恒定可用**；
@@ -1096,6 +1101,13 @@ function parseJsonObject(raw: string): Record<string, unknown> | undefined {
   }
 }
 
+/** 只接受可用条目显式声明的 Max 窗口，不能从受限套餐或自定义配置借用能力。 */
+export function traeMaxWindow(model: TraeRemoteModel | undefined): number | undefined {
+  if (model?.maxMode !== true || !isTraeModelUsable(model, { hideInternal: true }) || isTraePlanRestricted(model)) return undefined
+  const size = model.maxContextWindow
+  return size !== undefined && Number.isSafeInteger(size) && size > 0 ? Math.min(size, TRAE_MAX_CONTEXT_TOKENS) : undefined
+}
+
 /** 解析单条 `config_info_list` 条目（两个端点的条目形状一致）。 */
 function parseTraeConfigEntry(
   entry: Record<string, unknown>,
@@ -1266,6 +1278,8 @@ export function parseTraeBatchModelList(
   const byId = new Map<string, TraeRemoteModel>()
   /** 已选条目所在通道的优先级（仅用于规则 2 的择优）。 */
   const chosenRank = new Map<string, number>()
+  // Dev 的展示选择不变。另记每个 id 能突破 Dev 上限的最佳 Max 条目。
+  const maxById = new Map<string, { model: TraeRemoteModel; size: number; rank: number }>()
   for (const group of groups) {
     if (typeof group !== 'object' || group === null) continue
     const g = group as Record<string, unknown>
@@ -1274,7 +1288,8 @@ export function parseTraeBatchModelList(
     // 整组跳过 —— 后者的模型发出去必然被上游拒（判据见本函数注释的实测表）。
     // 未声明 `function` 的组同样跳过：无通道可用时无法构造合法请求，
     // 让它进目录只会变成一个「能选中但发不出去」的条目。
-    if (channel.length === 0 || rankOf(channel) < 0) continue
+    const rank = rankOf(channel)
+    if (channel.length === 0 || rank < 0) continue
     const list = g.config_info_list ?? g.ConfigInfoList
     if (!Array.isArray(list)) continue
     for (const item of list) {
@@ -1293,10 +1308,17 @@ export function parseTraeBatchModelList(
       if (model.usage !== undefined && model.usage !== 'chat_completion') continue
       if (model.isEnabled === false) continue
       if (model.isHidden === true) continue
+      const size = traeMaxWindow(model)
+      if (size !== undefined && size > TRAE_DEV_CONTEXT_TOKENS) {
+        const best = maxById.get(model.id)
+        if (!best || size > best.size || (size === best.size && rank < best.rank)) {
+          maxById.set(model.id, { model, size, rank })
+        }
+      }
       const incumbent = byId.get(model.id)
       if (incumbent === undefined) {
         byId.set(model.id, model)
-        chosenRank.set(model.id, rankOf(channel))
+        chosenRank.set(model.id, rank)
         continue
       }
       // ⚠️ 规则 1 与 2，详见函数注释（issue IKI7WT/IKILR7）。
@@ -1310,14 +1332,17 @@ export function parseTraeBatchModelList(
         // 白名单准入已在上面跳过非白名单通道，故 `chosenRank` 与 `rankOf` 恒为
         // 0..n-1 的合法下标，不存在 `MAX_SAFE_INTEGER`。旧代码那套兜底是
         // 「优先级表只用于排序」时代的产物，现在是**不可达**的。
-        if (rankOf(channel) >= (chosenRank.get(model.id) ?? 0)) continue
+        if (rank >= (chosenRank.get(model.id) ?? 0)) continue
       }
       // 规则 3：其余情形沿用既有的「后覆盖前」。
       byId.set(model.id, model)
-      chosenRank.set(model.id, rankOf(channel))
+      chosenRank.set(model.id, rank)
     }
   }
-  return [...byId.values()]
+  return Array.from(byId.values(), model => {
+    const route = maxById.get(model.id)?.model
+    return route && route !== model ? { ...model, maxModeRoute: route } : model
+  })
 }
 
 /**
@@ -1584,6 +1609,7 @@ export function transformToSOLOBody(
   openaiBody: Record<string, unknown>,
   modelMapping?: string,
   channel?: string,
+  logger?: { warn?: (...args: unknown[]) => void },
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {
     ...openaiBody,
@@ -1609,7 +1635,7 @@ export function transformToSOLOBody(
   normalizeToolChoice(body)
 
   // ── tools.parameters 序列化 ──
-  normalizeTools(body)
+  normalizeTools(body, logger)
 
   return body
 }
@@ -1652,8 +1678,20 @@ function transformSOLOMessage(msg: Record<string, unknown>): Record<string, unkn
     // 无 content 的消息（如纯 tool_calls assistant）跳过
   } else if (typeof content === 'string') {
     result.content = [{ type: 'text', text: content }]
+  } else if (Array.isArray(content)) {
+    // The array invariant is explicit here (#1296): the upstream wants blocks,
+    // and a bare string or a nested object inside the array is exactly the
+    // opaque 4001 this funnel exists to prevent. Multimodal blocks
+    // ({type:'image_url', ...}) pass through unchanged.
+    result.content = content.flatMap(part => {
+      if (typeof part === 'string') return [{ type: 'text', text: part }]
+      if (typeof part === 'object' && part !== null && typeof (part as Record<string, unknown>).type === 'string') return [part]
+      return []
+    })
+  } else if (typeof content === 'object') {
+    const block = content as Record<string, unknown>
+    result.content = typeof block.type === 'string' ? [block] : [{ type: 'text', text: JSON.stringify(block) }]
   }
-  // 已经是数组 → 透传（兼容多模态）
 
   return result
 }
@@ -1723,26 +1761,54 @@ function normalizeToolChoice(body: Record<string, unknown>): void {
  * SOLO 上游要求 parameters 是 string 类型，OpenAI 标准是 object，
  * 因此须把 parameters 对象序列化为 JSON 字符串。
  */
-function normalizeTools(body: Record<string, unknown>): void {
+function normalizeTools(body: Record<string, unknown>, logger?: { warn?: (...args: unknown[]) => void }): void {
   const raw = body.tools
-  if (!Array.isArray(raw) || raw.length === 0) return
+  // A non-array tools value is not something the upstream can read; passing it
+  // through unnormalised (#1296) only turns a local mistake into an upstream 4001.
+  if (raw === undefined) return
+  if (!Array.isArray(raw)) {
+    delete body.tools
+    delete body.tool_choice
+    return
+  }
+  if (raw.length === 0) return
 
   const out: unknown[] = []
-  for (const item of raw) {
+  let droppedChoice = false
+  for (const [index, item] of raw.entries()) {
     if (typeof item !== 'object' || item === null) continue
     const t = item as Record<string, unknown>
     const fn = t.function as Record<string, unknown> | undefined
-    if (fn === undefined) continue
+    if (!fn || typeof fn !== 'object' || Array.isArray(fn)) {
+      // Dropping silently is what made this class of failure invisible (#1296).
+      logger?.warn?.(`[channel-pack] trae: tools[${index}] has no function definition; dropped`)
+      continue
+    }
     const params = fn.parameters
-    if (typeof params === 'object' && params !== null) {
+    // The upstream field is a Go string: objects AND scalars must be
+    // serialized. The old object-only guard let 5/true through untouched,
+    // which the endpoint rejects with 4001 (#1296).
+    if (params !== undefined && params !== null && typeof params !== 'string') {
+      if (Array.isArray(params)) {
+        if (typeof fn.name === 'string' && fn.name.trim() === body.tool_choice) droppedChoice = true
+        // A JSON-encoded array is syntactically a string schema but not a
+        // valid one -- the model would be told nothing useful. Drop the tool.
+        logger?.warn?.(`[channel-pack] trae: tools[${index}] parameters is an array, not a schema; dropped`)
+        continue
+      }
       fn.parameters = JSON.stringify(params)
     }
     out.push(t)
   }
   if (out.length > 0) {
     body.tools = out
+    if (droppedChoice && body.tool_choice !== 'required' && body.tool_choice !== 'auto'
+      && !out.some(tool => (tool as { function: { name?: unknown } }).function.name === body.tool_choice)) {
+      delete body.tool_choice
+    }
   } else {
     delete body.tools
+    delete body.tool_choice
   }
 }
 
@@ -1768,6 +1834,20 @@ export interface TraeSSEEvent {
   finishReason?: string
   errorCode?: number
   errorMessage?: string
+  /**
+   * `metadata` 事件里上游回显的 `session_id` —— **计费账单的聚合键**。
+   *
+   * 对齐 Go 端 `ParseSOLOLine` 的 `case "metadata"`（`solosse.go:196-199`）。
+   *
+   * ⚠️ 它只在上游**确实给了**时才有值。实测（2026-12-11）两种情形：
+   * - 请求体注入了 `session_id`：上游**原样回显**同一个值；
+   * - 没注入：上游自己生成一个 UUID 回显，但**用那个 UUID 查账单恒为空**
+   *   （账单只按客户端注入的键聚合）。
+   *
+   * 因此账单回查的键必须优先用**我们自己注入的那个值**，本字段只作交叉验证
+   * 与诊断用途。回显不一致时，适配器跳过本轮回查。
+   */
+  sessionId?: string
 }
 
 /**
@@ -1797,6 +1877,11 @@ export function parseTraeSSELine(eventName: string, dataLine: string): TraeSSEEv
   throwIfModelQueued(raw)
   const ev: TraeSSEEvent = { event }
   switch (event) {
+    case 'metadata':
+      // 上游在这一帧给出真实 session_id；账单按它聚合（见 Go 端
+      // `solosse.go:196-199` 与 `handler.go:1735` 的取值优先级）。
+      if (typeof raw.session_id === 'string' && raw.session_id.length > 0) ev.sessionId = raw.session_id
+      break
     case 'output':
       if (typeof raw.response === 'string') ev.response = raw.response
       if (typeof raw.reasoning_content === 'string') ev.reasoningContent = raw.reasoning_content

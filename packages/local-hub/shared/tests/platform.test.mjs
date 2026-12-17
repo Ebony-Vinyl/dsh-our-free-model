@@ -13,12 +13,14 @@ import { openHubStore } from '../../store.mjs'
 import { createGateway } from '../../gateway.mjs'
 import { validateCapability, validateModelEntry, publicJson } from '../../contracts.mjs'
 import { buildAggregateCatalog, postAggregateStreamed } from '../../../../src/aggregate.js'
+import { startByteProcess } from '../../../../src/plugin-platform/helpers/process.mjs'
 import { createHostPorts } from '../host-ports.mjs'
 import { createArchive } from '../archive.mjs'
-import { createNvidiaAudioPort } from '../providers.mjs'
+import { createSystemArchiveReader, readerInsideDirectory } from '../system-archive.mjs'
+import { createEacAudioPort } from '../providers.mjs'
 import { createCatalogNetwork } from '../catalog-network.mjs'
 import { crc32 } from 'node:zlib'
-import { execFile } from 'node:child_process'
+import { ChildProcess, execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
 const memoryStore = () => {
@@ -374,9 +376,9 @@ test('archive extracts bounded ZIP/TAR, permits espeak punctuation and rejects u
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
-test('NVIDIA port delegates configured adapter without exposing credentials or claiming real evidence', async () => {
+test('EAC port delegates configured adapter without exposing credentials or claiming real evidence', async () => {
   let speech, transcription
-  const port = createNvidiaAudioPort({
+  const port = createEacAudioPort({
     describe: () => ({ speechModels: [{ id: 'tts-fixture', status: 'configured', voices: [{ id: 'voice-fixture', language: 'en-US' }] }], asrModels: [{ id: 'asr-fixture' }] }),
     speech: async (input, context) => { speech = input; assert.ok(context.signal); return { bytes: Buffer.from('fake') } },
     transcribe: async input => { transcription = input; return { text: 'fixture' } },
@@ -390,20 +392,146 @@ test('NVIDIA port delegates configured adapter without exposing credentials or c
   await assert.rejects(port.synthesize({ text: 'aborted', signal: controller.signal }), { name: 'AbortError' })
 })
 
-test('owned system archive reader extracts bz2 and Windows 7z through one quarantine pass', { timeout: 120000 }, async () => {
+test('owned system archive reader extracts bz2 and Windows 7z through one quarantine pass', { timeout: 120000 }, async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-system-archive-'))
-  const binary = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : '/usr/bin/tar'
+  const windows = process.platform === 'win32'
+  const binary = windows ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : '/usr/bin/tar'
   const execute = promisify(execFile)
+  const options = {
+    timeout: 15000, windowsHide: true,
+    env: { LANG: 'C', LC_ALL: 'C', PATH: windows ? '' : '/usr/bin:/bin' },
+  }
   try {
-    await fs.mkdir(path.join(root, 'input'))
-    await fs.writeFile(path.join(root, 'input', 'tiny.txt'), 'system fixture')
+    const input = path.join(root, 'input')
+    await fs.mkdir(input)
+    await fs.writeFile(path.join(input, 'tiny.txt'), 'system fixture')
     const archive = createArchive({ dataDir: root })
-    const formats = process.platform === 'win32' ? ['bz2', '7z'] : ['bz2']
-    for (const format of formats) {
-      const source = path.join(root, `fixture.${format}`)
-      await execute(binary, format === 'bz2' ? ['-cjf', source, '-C', path.join(root, 'input'), 'tiny.txt'] : ['--format=7zip', '-cf', source, '-C', path.join(root, 'input'), 'tiny.txt'], { timeout: 15000, windowsHide: true })
-      const result = await archive.extract(source, path.join(root, `result-${format}`), { maxFiles: 3, maxBytes: 1024, maxRatio: 1000 })
-      assert.equal(await fs.readFile(result.files[0].path, 'utf8'), 'system fixture')
+    for (const format of windows ? ['bz2', '7z'] : ['bz2']) {
+      await t.test(format, async subtest => {
+        const source = path.join(root, 'fixture.' + format)
+        const flags = format === 'bz2' ? ['-cjf'] : ['--format=7zip', '-cf']
+        try {
+          await execute(binary, [...flags, source, '-C', input, 'tiny.txt'], options)
+          await execute(binary, format === 'bz2' ? ['-j', '-tf', source] : ['-tf', source], options)
+        } catch (error) {
+          if (!missingArchiveCodec(error, format)) throw error
+          return subtest.skip('system tar lacks ' + format + ' support')
+        }
+        // The real reader must succeed once the host has read the fixture.
+        const result = await archive.extract(source, path.join(root, 'result-' + format), { maxFiles: 3, maxBytes: 1024, maxRatio: 1000 })
+        assert.equal(await fs.readFile(result.files[0].path, 'utf8'), 'system fixture')
+      })
     }
   } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
+function missingArchiveCodec(error, format) {
+  if (error.killed || error.signal || !Number.isInteger(error.code) || error.code === 0) return false
+  const message = error.stderr ?? ''
+  if (format === 'bz2') {
+    return /\b(?:bzip2|bunzip2): Cannot exec: No such file or directory\b/i.test(message)
+      || /\bbzip2 (?:de)?compression (?:is )?not supported\b/i.test(message)
+  }
+  return format === '7z' && /\b(?:no such format ['"]?7zip|7-?zip format (?:is )?not supported)\b/i.test(message)
+}
+
+test('the process launcher clears explicit and default PATH and closes each session once', { timeout: 60000 }, async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-launch-env-'))
+  const executable = path.join(root, process.platform === 'win32' ? 'node.exe' : 'node')
+  const script = path.join(root, 'print-env.mjs')
+  const previous = process.env.OFM_ARCHIVE_SENTINEL
+  try {
+    process.env.OFM_ARCHIVE_SENTINEL = 'parent-only'
+    await fs.copyFile(process.execPath, executable)
+    await fs.chmod(executable, 0o700)
+    await fs.writeFile(script, 'process.stdout.write(JSON.stringify({ path: process.env.PATH, sentinel: process.env.OFM_ARCHIVE_SENTINEL }))\n')
+    const launch = async environment => {
+      const session = await fs.mkdtemp(path.join(root, 'session-'))
+      let closed = 0
+      const handle = await startByteProcess({
+        entry: { launch: { maxProcesses: 4, maxMemoryBytes: 1024 ** 3 } },
+        directory: session, home: session, executable, args: [script],
+        environment, validate: async () => {}, lifetimeMs: 30_000,
+        onClose: async () => { closed++; await fs.rm(session, { recursive: true }) },
+      })
+      let output = ''
+      try {
+        for await (const chunk of handle.output) output += chunk.toString()
+        assert.equal((await handle.exit).code, 0)
+      } finally { await handle.close() }
+      await handle.close()
+      assert.equal(closed, 1)
+      await assert.rejects(fs.stat(session), { code: 'ENOENT' })
+      return JSON.parse(output)
+    }
+    await t.test('an explicit PATH is cleared', async () => {
+      assert.deepEqual(await launch({ PATH: '/caller/bin' }), { path: '' })
+    })
+    await t.test('the default environment omits the parent sentinel', async () => {
+      assert.deepEqual(await launch({}), { path: '' })
+    })
+  } finally {
+    if (previous === undefined) delete process.env.OFM_ARCHIVE_SENTINEL
+    else process.env.OFM_ARCHIVE_SENTINEL = previous
+    await fs.rm(root, { recursive: true, force: true })
+  }
+})
+
+test('the OS archive reader gets only the fixed POSIX search path and no parent sentinel', { timeout: 60000 }, async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-reader-env-'))
+  const previous = process.env.OFM_ARCHIVE_SENTINEL
+  try {
+    process.env.OFM_ARCHIVE_SENTINEL = 'parent-only'
+    const source = path.join(root, 'sample.tar')
+    await fs.writeFile(source, tarFile('tiny.txt', Buffer.from('hello')))
+    // macOS bsdtar has built-in decompression, so a successful extraction
+    // alone would not catch an empty PATH that breaks GNU tar on Linux.
+    const seen = []
+    const spawn = ChildProcess.prototype.spawn
+    t.mock.method(ChildProcess.prototype, 'spawn', function (options) {
+      if (options.cwd && path.dirname(options.cwd) === root && path.basename(options.cwd).startsWith('.archive-session-')) {
+        seen.push(options.envPairs.filter(pair => /^(PATH|OFM_ARCHIVE_SENTINEL)=/i.test(pair)))
+      }
+      return spawn.call(this, options)
+    })
+    const read = await createSystemArchiveReader({ dataDir: root })
+    assert.equal((await read(['-tf', source], { maxBytes: 1024, timeoutMs: 15000 })).trim(), 'tiny.txt')
+    assert.deepEqual(seen, [[process.platform === 'win32' ? 'PATH=' : 'PATH=/usr/bin:/bin']])
+    assert.deepEqual(await fs.readdir(root), ['sample.tar'])
+  } finally {
+    if (previous === undefined) delete process.env.OFM_ARCHIVE_SENTINEL
+    else process.env.OFM_ARCHIVE_SENTINEL = previous
+    await fs.rm(root, { recursive: true, force: true })
+  }
+})
+
+test('archive probes skip only explicit missing codec diagnostics', () => {
+  const missing = { code: 2, stderr: 'tar (child): bzip2: Cannot exec: No such file or directory' }
+  assert.equal(missingArchiveCodec(missing, 'bz2'), true)
+  assert.equal(missingArchiveCodec({ code: 1, stderr: "tar: No such format '7zip'" }, '7z'), true)
+  assert.equal(missingArchiveCodec({ ...missing, killed: true }, 'bz2'), false)
+  assert.equal(missingArchiveCodec({ ...missing, signal: 'SIGTERM' }, 'bz2'), false)
+  assert.equal(missingArchiveCodec({ code: 'EACCES' }, 'bz2'), false)
+  assert.equal(missingArchiveCodec({ code: 2, stderr: 'tar: Damaged tar archive' }, 'bz2'), false)
+  assert.equal(missingArchiveCodec({ code: 1, stderr: 'tar: Unrecognized archive format' }, '7z'), false)
+})
+
+test('the resolved system reader may be a sibling link but never leaves the OS directory', () => {
+  const host = process.platform === 'win32' ? 'C:\\Windows\\System32' : '/usr/bin'
+  // macOS ships /usr/bin/tar -> bsdtar; resolving to a sibling is the same trust
+  // boundary as the direct name, which is why the link is accepted at all.
+  assert.equal(readerInsideDirectory(path.join(host, 'bsdtar'), host), true)
+  assert.equal(readerInsideDirectory(path.join(host, 'tar'), host), true)
+  assert.equal(readerInsideDirectory(path.join(host, 'tar.exe'), host), true)
+  // Compare canonical POSIX names exactly. Windows path comparison folds case.
+  assert.equal(readerInsideDirectory(path.join(host, 'bsdtar'), host.toUpperCase()), process.platform === 'win32')
+  assert.equal(readerInsideDirectory(path.join(host, 'subdir', 'tar'), host), false)
+  assert.equal(readerInsideDirectory(path.join(host + '-other', 'tar'), host), false)
+  // A link whose target escaped the directory is a different program entirely.
+  assert.equal(readerInsideDirectory(path.join(host, '..', 'evil', 'tar'), host), false)
+  assert.equal(readerInsideDirectory('/tmp/evil', '/usr/bin'), false)
+  assert.equal(readerInsideDirectory('/usr/bin', '/usr/bin'), false)
+  assert.equal(readerInsideDirectory(host, `${host}/tar`), false)
+  assert.equal(readerInsideDirectory(undefined, host), false)
+  assert.equal(readerInsideDirectory(host, undefined), false)
 })

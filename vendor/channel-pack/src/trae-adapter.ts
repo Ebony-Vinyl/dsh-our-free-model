@@ -1,4 +1,8 @@
+import { cooldownMs } from '../../../src/account-health.js'
+import { dispatchAttempt, noteKind } from './account-health.js'
+import { randomUUID } from 'node:crypto'
 import { withQueueAccountRotation } from './queue-rotation.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { checkQueuedResponse } from './model-queue.js'
 /**
  * TRAE（字节跳动 TRAE IDE）LLM 适配器。
@@ -21,7 +25,6 @@ import { settingsNamespaceFor } from './settings-compat.js'
 import {
   TRAE_DEV_CONTEXT_TOKENS,
   TRAE_DEFAULT_MODEL,
-  TRAE_MAX_CONTEXT_TOKENS,
   TRAE_REQUEST_TIMEOUT_MS,
   clampTraeMaxTokens,
   isTraeExpired,
@@ -33,6 +36,7 @@ import {
   isTraeModelCallable,
   isTraePlanRestricted,
   traeMaxModeFields,
+  traeMaxWindow,
   traeSOLOHeaders,
   transformToSOLOBody,
   type TraeCredential,
@@ -41,6 +45,7 @@ import {
   type TraeRemoteModel,
 } from './trae.js'
 import { TRAE, type TraeFallbackModel, type TraeProduct } from './trae-product.js'
+import { TraeBillingClient, usageWithCacheRead } from './trae-billing.js'
 import { classifyTraeError, recordsTraeRateLimit, shouldRotateTraeAccount, traeEmbeddedClientStatus, type TraeErrorKind } from './trae-errors.js'
 import { projectRequestImage, type ImageRequestTarget } from './image-budget.js'
 import { normalizeHarnessMessages } from './message-shape.js'
@@ -158,26 +163,20 @@ function resolveChunkTimeoutMs(): number {
   return Number.parseInt(process.env.DSH_TRAE_SSE_CHUNK_TIMEOUT_MS ?? '', 10) || 120_000
 }
 
-/** 配额耗尽和其他既有标记的本地冷却（1 小时）。 */
-const TRAE_RATE_LIMIT_FALLBACK_MS = 3_600_000
-/** 软限流缺少有效 Retry-After 时沿用 RACCOON 的 60 秒兜底。 */
-const TRAE_SOFT_RATE_FALLBACK_MS = 60_000
-
 /** 单次请求最多换几个账号（含首次），防雪崩。 */
 const TRAE_MAX_ROTATE = 3
 
 function traeRateLimitResetAtMs(kind: TraeErrorKind, headers: Response['headers']): number {
   const now = Date.now()
-  if (kind !== 'soft-rate') return now + TRAE_RATE_LIMIT_FALLBACK_MS
-  const retryAfter = retryAfterMsFromResponse(headers, now)
-  if (retryAfter !== undefined && Number.isSafeInteger(now + retryAfter)) return now + retryAfter
-  return now + TRAE_SOFT_RATE_FALLBACK_MS
+  // Keep the long quota/removed-model hold and short 4011 rotation policy.
+  if (kind !== 'soft-rate' && kind !== 'identity') return now + cooldownMs('trae', 'quota')
+  return now + cooldownMs('trae', kind === 'identity' ? 'identity' : 'rate_limit', retryAfterMsFromResponse(headers, now))
 }
 
 /** 标记首个输出前的 SSE 额度/限流错误，供外层判断能否换号重发。 */
 class TraeRotatableStreamError extends LlmError {
-  constructor(message: string, readonly kind: 'quota-exceeded' | 'soft-rate') {
-    super(message, kind === 'soft-rate' ? 'RATE_LIMIT' : 'QUOTA_EXCEEDED')
+  constructor(message: string, readonly kind: 'quota-exceeded' | 'identity') {
+    super(message, kind === 'identity' ? 'RATE_LIMIT' : 'QUOTA_EXCEEDED')
   }
 }
 
@@ -188,7 +187,7 @@ class TraeRotatableStreamError extends LlmError {
  * 而逐渐分叉 —— 这正是本次缺陷的成因（流内分支当年自己写了一套「一律
  * 不可重试」的判据）。
  *
- * `soft-rate`(4011/429) / `quota-exceeded`(4008) 换号；
+ * `identity`(4011) / `soft-rate`(429) / `quota-exceeded`(4008) 换号；
  * `1005`（套餐不含）和 `4001`（模型不可调用）换号无意义
  * —— 换账号也是同一个模型被拒，故**不换号**，直接如实报错。
  */
@@ -645,6 +644,25 @@ function traeCacheReadTokens(usage: Record<string, unknown>): number {
 }
 
 /**
+ * 一次流里 `token_usage` 帧给出的原始事实（**未做缓存修正**）。
+ *
+ * 只在完整输出内容后结算一次，重复的用量帧使用最后一份。
+ */
+interface TraeUsageFact {
+  inputTokens: number
+  outputTokens: number
+  reasoningTokens?: number
+}
+
+interface TraeBillingContext {
+  base: string
+  accessToken: string
+  uid: string
+  sessionId: string
+  singleTurn: boolean
+}
+
+/**
  * `raw` 是否为**完整的 JSON 对象**文本。
  *
  * 仅供 EOF 尾帧校验：EOF 补出的空行会让最后一条没有真实分隔符的事件进入
@@ -716,6 +734,8 @@ export class TraeAdapter extends LlmAdapter {
    * {@link TraeAdapter.machineIdGeneration}）。
    */
   private sendCount = 0
+  private readonly billing: TraeBillingClient
+  private readonly activeBillingSessions = new Set<string>()
 
   constructor(private readonly options: TraeAdapterOptions) {
     super()
@@ -724,6 +744,12 @@ export class TraeAdapter extends LlmAdapter {
     this.fallbackIndex = new Map(
       (this.product.fallbackModels ?? []).map((model) => [model.id, model]),
     )
+    this.billing = new TraeBillingClient({
+      fetchImpl: this.fetchImpl,
+      // 诊断只走 warn 且**已限频**（见 trae-billing.ts 的 Diagnostics）：
+      // 回查是旁路增强，它的失败绝不该出现在用户可见的对话里。
+      ...this.options.logger === undefined ? {} : { warn: (message: string) => this.options.logger!.warn(message) },
+    })
   }
 
   providerInfo(provider: string): LlmProviderInfo {
@@ -766,8 +792,8 @@ export class TraeAdapter extends LlmAdapter {
    * `_model`，即刻意忽略模型），理由是「SOLO 通道未见图片能力」—— 实测证伪：
    * 远端一直在目录里声明该能力，且直发图片后模型真的看得见。
    */
-  private inputModalitiesFor(model: string): readonly ('text' | 'image')[] {
-    return this.remoteMeta.get(model)?.multimodal === true ? ['text', 'image'] : ['text']
+  private inputModalitiesFor(meta: TraeRemoteModel | undefined): readonly ('text' | 'image')[] {
+    return meta?.multimodal === true ? ['text', 'image'] : ['text']
   }
 
   /**
@@ -787,37 +813,25 @@ export class TraeAdapter extends LlmAdapter {
    * 白名单 + 模型来自兜底表」的组合出现两条判据不一致；故准入只在解析器一处
    * 执行（单一真相源）。
    */
-  private channelFor(model: string): string {
-    const channel = this.remoteMeta.get(model)?.function
+  private channelFor(meta: TraeRemoteModel | undefined): string {
+    const channel = meta?.function
     return channel !== undefined && channel.length > 0 ? channel : this.product.function
   }
 
-  /**
-   * 采用远端声明，Dev 保留 200K 上限，Max 上限为 1M。
-   */
-  private contextWindowFor(model: string, maxMode: boolean): number | undefined {
-    const meta = this.remoteMeta.get(model)
-    const declared = maxMode ? meta?.maxContextWindow : meta?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow
-    return declared === undefined ? undefined : Math.min(declared, maxMode ? TRAE_MAX_CONTEXT_TOKENS : TRAE_DEV_CONTEXT_TOKENS)
-  }
-
-  /**
-   * 该模型本次是否启用 Max 路由。
-   *
-   * 三个条件缺一不可（对齐 `Trae2api-cn/trae_remote_client.py:249-277`）：
-   * 1. 产品级开关显式开启（偏好文件或 `DSH_TRAE_MAX_MODE`）；
-   * 2. 远端 `display_config.max_mode === true` —— **绝不**给未标记的模型硬套
-   *    Max 参数，上游会拒绝（`_max_mode_requested` 的注释明写
-   *    "Never fabricate max limits for a model the account config does not mark"）；
-   * 3. 若配置了白名单，模型须在其中。
-   */
-  private maxModeFor(model: string): boolean {
-    if (this.remoteMeta.get(model)?.maxMode !== true || this.product.maxMode !== true) return false
+  /** 每次选择只读一次偏好。缺少有效 Max 数值或无法扩大窗口时，完整沿用 Dev 路由。 */
+  private routeFor(model: string, enabled = this.product.maxMode) {
+    const dev = this.remoteMeta.get(model)
+    const declared = dev?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow
+    const contextWindow = declared === undefined ? undefined : Math.min(declared, TRAE_DEV_CONTEXT_TOKENS)
     const whitelist = this.product.maxModeModels
-    if (whitelist !== undefined && whitelist.length > 0 && !whitelist.includes('*')) {
-      return whitelist.includes(model)
+    if (enabled === true && (!whitelist?.length || whitelist.includes('*') || whitelist.includes(model))) {
+      const candidate = dev?.maxModeRoute ?? dev
+      const size = traeMaxWindow(candidate)
+      if (size !== undefined && size > (contextWindow ?? TRAE_DEV_CONTEXT_TOKENS)) {
+        return { meta: candidate, maxMode: true, contextWindow: size }
+      }
     }
-    return true
+    return { meta: dev, maxMode: false, contextWindow }
   }
 
   /**
@@ -834,8 +848,8 @@ export class TraeAdapter extends LlmAdapter {
    * `defaultEffort` 必须落在 `efforts` 内（DSH 会拿它直接发请求），远端数据
    * 不一致时退化为不声明默认值。
    */
-  private reasoningFor(model: string): LlmResolvedModelInfo['reasoning'] {
-    const config = this.remoteMeta.get(model)?.reasoningConfig
+  private reasoningFor(meta: TraeRemoteModel | undefined): LlmResolvedModelInfo['reasoning'] {
+    const config = meta?.reasoningConfig
     if (config === undefined) return undefined
     if (config.supportThinking === false) return undefined
     if (config.options.length === 0) return undefined
@@ -863,8 +877,8 @@ export class TraeAdapter extends LlmAdapter {
    * ⚠️ 实测远端主流模型声明的是 **32000**，而兜底表旧值写的 128000 会让
    * DSH 索要一个上游不接受的值。远端可用时一律以远端为准。
    */
-  private maxOutputTokensFor(model: string, maxMode: boolean, contextWindow: number | undefined): number | undefined {
-    const meta = this.remoteMeta.get(model)
+  private maxOutputTokensFor(model: string, route: ReturnType<TraeAdapter['routeFor']>): number | undefined {
+    const { meta, maxMode, contextWindow } = route
     // Max 模式下 `model_detail_list` 的 `__max` 那条声明的输出上限才是准的
     // （实测 `custom_model_1M__max` 384000 vs `__dev` 64000）。
     const declared = maxMode && meta?.maxModeOutputTokens !== undefined
@@ -945,33 +959,33 @@ export class TraeAdapter extends LlmAdapter {
     const listed = disabledFiltered.filter((model) => !isTraePlanRestricted(
       { ...this.fallbackIndex.get(model.id), ...this.remoteMeta.get(model.id) },
     ))
+    const maxEnabled = this.product.maxMode === true
     return listed.map((model) => ({
       provider: this.product.id,
       id: model.id,
       name: model.name,
       // ⚠️ 逐模型判定（远端 `display_config.multimodal`）—— 早期这里硬编码
       // `['text']`，导致 DSH 在附件准入阶段就拒掉图片（Issue #IKHDKC）。
-      inputModalities: this.inputModalitiesFor(model.id),
+      inputModalities: this.inputModalitiesFor(this.routeFor(model.id, maxEnabled).meta),
     }))
   }
 
   async resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
     await this.ensureRemoteModels()
+    const route = this.routeFor(model)
     const remoteName = this.remoteMeta.get(model)?.name
     const resolved: LlmResolvedModelInfo = {
       provider,
       id: model,
       name: remoteName ?? this.fallbackIndex.get(model)?.name ?? model,
       // ⚠️ 与 listModels 同源：必须逐模型判定，否则准入闸门仍会拦下图。
-      inputModalities: this.inputModalitiesFor(model),
+      inputModalities: this.inputModalitiesFor(route.meta),
     }
-    const maxMode = this.maxModeFor(model)
-    const contextWindow = this.contextWindowFor(model, maxMode)
-    if (contextWindow !== undefined) resolved.context = { contextWindow }
-    const maxTokens = this.maxOutputTokensFor(model, maxMode, contextWindow)
+    if (route.contextWindow !== undefined) resolved.context = { contextWindow: route.contextWindow }
+    const maxTokens = this.maxOutputTokensFor(model, route)
     if (maxTokens !== undefined) resolved.defaultMaxTokens = maxTokens
     // 推理强度档位：远端 `reasoning_effort_config` 权威（见 reasoningFor）。
-    const reasoning = this.reasoningFor(model)
+    const reasoning = this.reasoningFor(route.meta)
     if (reasoning !== undefined) resolved.reasoning = reasoning
     return resolved
   }
@@ -988,6 +1002,28 @@ export class TraeAdapter extends LlmAdapter {
   }
 
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    // 无会话号的调用保留原始请求体，不发账单请求。宿主转发和独立端会用 user
+    // 或 shared 拼出可跨对话复用的占位 ID，不能按它累计。此类请求和同一会话
+    // 重叠的请求各自用单轮账单。正常串行对话仍按会话累计差额。
+    const id = typeof options.sessionId === 'string' ? options.sessionId.trim() : ''
+    if (!id || id.length > 200 || options.purpose !== undefined || id.startsWith('bench:')) {
+      yield* this.streamTurn(options)
+      return
+    }
+    const singleTurn = id.startsWith('forward:') || id.startsWith('standalone:') || this.activeBillingSessions.has(id)
+    const sessionId = singleTurn ? randomUUID() : id
+    if (!singleTurn) this.activeBillingSessions.add(id)
+    try {
+      yield* this.streamTurn(options, { sessionId, singleTurn })
+    } finally {
+      if (!singleTurn) this.activeBillingSessions.delete(id)
+    }
+  }
+
+  private async *streamTurn(
+    options: GenerateOptions,
+    billing?: Pick<TraeBillingContext, 'sessionId' | 'singleTurn'>,
+  ): AsyncIterable<StreamChunk> {
     // 0. 确保远端目录已加载 —— 发送时要用它决定该模型走哪个通道
     //    （`channelFor`）。`prepareCall` 通常已通过 `resolveModel` 触发过，
     //    这里只作兜底（已加载时是空操作）。
@@ -1046,6 +1082,7 @@ export class TraeAdapter extends LlmAdapter {
     // `multimodal === true` 的模型读字节并转成 data URL 随请求发出。
     //
     // 宁可显式报错（DSH 会据此把图片投影成文本占位符），也不要静默吞掉。
+    const route = this.routeFor(options.model)
     const imageRefs = new Map<string, unknown>()
     for (const message of options.messages) {
       if (Array.isArray(message.content)) collectImages(message.content, imageRefs)
@@ -1055,7 +1092,7 @@ export class TraeAdapter extends LlmAdapter {
     // undefined —— 那会让「图片存在但字节读取失败」的占位符也被跳过。
     let imageUrls: Map<string, string> | undefined
     if (imageRefs.size > 0) {
-      if (!this.inputModalitiesFor(options.model).includes('image')) {
+      if (!this.inputModalitiesFor(route.meta).includes('image')) {
         throw new LlmError(
           `trae: model "${options.model}" does not accept image input.`,
           'UNSUPPORTED_CONTENT',
@@ -1115,21 +1152,19 @@ export class TraeAdapter extends LlmAdapter {
     // 输出额度收敛到保守上限（默认 32000，见 clampTraeMaxTokens）。
     // 不收敛时客户端索要 131072 会把上游打成 4xx。
     // 同一请求只取一次偏好，窗口和 strategy 使用同一份判定。
-    const maxMode = this.maxModeFor(options.model)
-    const contextWindow = this.contextWindowFor(options.model, maxMode) ?? TRAE_DEV_CONTEXT_TOKENS
-    const modelMaxTokens = this.maxOutputTokensFor(options.model, maxMode, contextWindow) ?? 32_000
+    const { maxMode, contextWindow = TRAE_DEV_CONTEXT_TOKENS } = route
+    const modelMaxTokens = this.maxOutputTokensFor(options.model, route) ?? 32_000
     const maxTokens = clampTraeMaxTokens(options.maxTokens ?? modelMaxTokens, modelMaxTokens)
     if (maxTokens !== undefined) openaiBody.max_tokens = maxTokens
     openaiBody.context_window_size = contextWindow
     openaiBody.prompt_max_tokens = Math.max(0, contextWindow - (maxTokens ?? 32_000))
     if (options.stop !== undefined && options.stop.length > 0) openaiBody.stop = options.stop
 
-    // 推理强度：DSH 注入的 `reasoningEffort` 原样透传给上游的 `reasoning_effort`。
-    //
-    // 取值来自 `resolveModel` 声明的 `reasoning.efforts`（即远端
-    // `reasoning_effort_config.options` 的字符串），故这里不做白名单校验 ——
-    // 校验只会把「远端新增档位」变成静默丢弃。
-    if (options.reasoningEffort !== undefined) {
+    // 跨通道切换后，宿主可能仍持有上一次 Dev 选择的档位。不能把它发给不支持的通道。
+    const switched = maxMode && route.meta !== this.remoteMeta.get(options.model)
+    if (options.reasoningEffort !== undefined && (
+      !switched || this.reasoningFor(route.meta)?.efforts.some(effort => effort.id === options.reasoningEffort)
+    )) {
       openaiBody.reasoning_effort = options.reasoningEffort
     }
 
@@ -1150,7 +1185,14 @@ export class TraeAdapter extends LlmAdapter {
     // 一次性完成 OpenAI → SOLO 转换（含 messages 规范化、tools 序列化、
     // tool_choice 归一化、config_name 注入），并**按模型路由通道** ——
     // 同一模型只在列出它的通道里可调用（发错通道会得到流内 4001）。
-    const bodyObj = transformToSOLOBody(openaiBody, undefined, this.channelFor(options.model))
+    const bodyObj = transformToSOLOBody(openaiBody, undefined, this.channelFor(route.meta))
+
+    if (billing) bodyObj.session_id = billing.sessionId
+    // 401、限流等可能换号，必须从成功返回流的那个账号构造账单请求。
+    const billingContextFor = (active: TraeCredential): TraeBillingContext | undefined => {
+      if (!billing || !active.uid || !active.access_token) return undefined
+      return { ...billing, base: this.product.agentHost, uid: active.uid, accessToken: active.access_token }
+    }
 
     // #1055 用实际 SOLO JSON 的字节限额。文本历史仍由宿主压缩，出站这里只卸载图片。
     const body = serializeTraeRequestBody(bodyObj, options.purpose, this.options.logger)
@@ -1158,6 +1200,7 @@ export class TraeAdapter extends LlmAdapter {
     // 4. 发送请求（401/403 时刷新一次凭据后重试）
     let response = await this.send(credential, body, options)
     if (!response.ok && (response.status === 401 || response.status === 403)) {
+      discardResponseBody(response)
       await this.options.refresh(undefined, 'auth')
       // 与主路径一致：按本模型选号（跳过正在限流的账号）。
       const refreshed = await this.options.resolveCredential(options.model)
@@ -1171,6 +1214,7 @@ export class TraeAdapter extends LlmAdapter {
       let errorText = await response.text().catch(() => '')
       let lastStatus = response.status
       let lastKind = classifyTraeError(response.status, errorText)
+      noteKind(lastKind)
 
       if (this.options.accountPool && shouldRotateTraeAccount(lastKind)) {
         const tried = new Set<string>()
@@ -1194,12 +1238,13 @@ export class TraeAdapter extends LlmAdapter {
           currentAccountId = next.entry.id
           response = await this.send(credential, body, options)
           if (response.ok) {
-            yield* this.consumeSse(response, options)
+            yield* this.consumeSse(response, options, billingContextFor(credential))
             return
           }
           errorText = await response.text().catch(() => '')
           lastStatus = response.status
           lastKind = classifyTraeError(response.status, errorText)
+          noteKind(lastKind)
           if (!shouldRotateTraeAccount(lastKind)) break
         }
         throw new LlmError(
@@ -1236,11 +1281,12 @@ export class TraeAdapter extends LlmAdapter {
 
     for (let attempt = 0; ; attempt++) {
       try {
-        yield* this.consumeSse(response, options)
+        yield* this.consumeSse(response, options, billingContextFor(credential))
         return
       } catch (error) {
         // ② 流内可换号错误 → 标记当前账号 + 取下一个账号重发。
         if (error instanceof TraeRotatableStreamError) {
+          noteKind(error.kind)
           // 无账号池、或换号预算用尽 → 直接报告上游额度或限流错误。
           if (this.options.accountPool === undefined || rotateBudget <= 0) {
             throw error
@@ -1278,6 +1324,7 @@ export class TraeAdapter extends LlmAdapter {
           if (!response.ok) {
             const text = await response.text().catch(() => '')
             const kind = classifyTraeError(response.status, text)
+            noteKind(kind)
             if (!shouldRotateTraeAccount(kind)) {
               throw new LlmError(`trae: ${errorDetail(text)}`, httpErrorCode(response.status), { status: response.status })
             }
@@ -1291,6 +1338,7 @@ export class TraeAdapter extends LlmAdapter {
         const empty = error instanceof LlmError
           && error.message.includes('upstream returned no events')
         if (!empty || attempt >= 1) throw error
+        noteKind('server')
         if (options.signal?.aborted) throw error
         response = await this.send(credential, body, options)
         if (!response.ok) {
@@ -1312,12 +1360,12 @@ export class TraeAdapter extends LlmAdapter {
       traeSOLOHeaders(credential, this.product, true, this.machineIdGeneration()),
     )
     try {
-      return await this.fetchImpl(`${this.product.agentHost}/api/agent/v3/llm_utils_chat`, {
+      return await dispatchAttempt(() => this.fetchImpl(`${this.product.agentHost}/api/agent/v3/llm_utils_chat`, {
         method: 'POST',
         headers,
         body,
         signal: options.signal,
-      }).then(checkQueuedResponse)
+      })).then(checkQueuedResponse)
     } catch (error) {
       if (options.signal?.aborted) throw error
       if (isTransportError(error)) {
@@ -1363,6 +1411,7 @@ export class TraeAdapter extends LlmAdapter {
   private async *consumeSse(
     response: Response,
     options: GenerateOptions,
+    billingContext: TraeBillingContext | undefined,
   ): AsyncIterable<StreamChunk> {
     if (!response.body) throw new LlmError('trae: empty model response body', 'EMPTY_RESPONSE')
 
@@ -1422,10 +1471,12 @@ export class TraeAdapter extends LlmAdapter {
      */
     let eofReached = false
     let finishReason: 'stop' | 'tool_calls' | 'length' | undefined
+    let usageFact: TraeUsageFact | undefined
+    let streamCacheRead = 0
+    let sessionMismatch = false
     // SSE 事件累积状态（跨行累积 event + data）
     let currentEvent = ''
     let currentData = ''
-    // 会话 id（从 metadata 事件获取，但非必需）
     let gotAnyContent = false
     /**
      * 是否收到过**任何**可解析的上游事件。
@@ -1643,18 +1694,18 @@ export class TraeAdapter extends LlmAdapter {
                     // 未命中部分，命中量单列 cacheReadTokens —— 与 openai-compat.ts
                     // 的 DSH 口径一致，否则缓存命中率恒为 0、账本全按 cacheMiss 计价。
                     const cachedTokens = traeCacheReadTokens(ev.usage)
-                    yield {
-                      type: 'usage',
-                      usage: {
-                        inputTokens: cachedTokens > 0 ? promptTokens - cachedTokens : promptTokens,
-                        outputTokens: completionTokens,
-                        ...cachedTokens > 0 ? { cacheReadTokens: cachedTokens } : {},
-                        ...reasoningTokens !== undefined && reasoningTokens > 0 ? { reasoningTokens } : {},
-                      },
+                    streamCacheRead = Number.isSafeInteger(cachedTokens) && cachedTokens <= promptTokens ? cachedTokens : 0
+                    usageFact = {
+                      inputTokens: promptTokens,
+                      outputTokens: completionTokens,
+                      ...reasoningTokens !== undefined ? { reasoningTokens } : {},
                     }
                   }
                   break
                 }
+                case 'metadata':
+                  if (ev.sessionId !== undefined && ev.sessionId !== billingContext?.sessionId) sessionMismatch = true
+                  break
                 case 'done':
                   // EOF 尾帧的数据完整性已在上方进入共享解析器前校验。
                   if (ev.finishReason !== undefined) {
@@ -1682,7 +1733,7 @@ export class TraeAdapter extends LlmAdapter {
                     const message = traeStreamErrorMessage(ev.errorCode, ev.errorMessage, options.model)
                     const embeddedStatus = traeEmbeddedClientStatus(ev.errorMessage)
                     if (embeddedStatus === undefined && isRotatableStreamError(ev.errorCode) && !gotAnyContent) {
-                      throw new TraeRotatableStreamError(message, ev.errorCode === 4008 ? 'quota-exceeded' : 'soft-rate')
+                      throw new TraeRotatableStreamError(message, ev.errorCode === 4008 ? 'quota-exceeded' : 'identity')
                     }
                     // 4001（模型不可调用）不换号：换账号也是同一模型被拒。
                     throw new LlmError(
@@ -1926,6 +1977,18 @@ export class TraeAdapter extends LlmAdapter {
         : finishReason === 'tool_calls' || toolOrder.length > 0
           ? { kind: 'tool-calls' as const }
           : { kind: 'stop' as const }
+    // 正文和工具块都已交付，再结算一次用量。已有命中、无完整结束帧、回显
+    // 不一致或主动取消时均不额外请求；任何账单故障都保留流内原值。
+    if (usageFact) {
+      let cacheRead = streamCacheRead
+      if (billingContext && !sessionMismatch && streamEnded && !cacheRead && !options.signal?.aborted) {
+        const delta = await this.billing.fetchDelta({
+          ...billingContext, promptTokens: usageFact.inputTokens, signal: options.signal,
+        })
+        cacheRead = delta?.cacheReadTokens ?? 0
+      }
+      yield usageWithCacheRead(usageFact, cacheRead)
+    }
     // 零内容块响应（例如本次只收到过那个被压制的空白 reasoning）否则会以
     // `stop` 收场 —— 那是 DSH `EMPTY_RESPONSE` 契约明令禁止的静默结束。
     // ⚠️ 传入的是**上面已算好的** `reason`（含 loopDetected / length /
@@ -1974,8 +2037,8 @@ export class TraeAdapter extends LlmAdapter {
  *
  *    ⇒ 「约 500K 字符即静默断流」被**证伪到 2 倍**（100 万字符仍完整送达）；
  *    ⚠️ 并**更正一处旧误标**：早先那次 900,303 字符的记录被写成「Max 档」，
- *    但探针构造适配器时没有注入远端元数据，而 `maxModeFor()` 要求远端
- *    `display_config.max_mode === true`（见本文件 `maxModeFor`）—— 它其实是**常规档**。
+ *    但探针构造适配器时没有注入远端元数据，而 `routeFor()` 要求远端
+ *    `display_config.max_mode === true`（见本文件 `routeFor`）—— 它其实是**常规档**。
  *
  * ## 它造成的是**净损害**（这是删除的决定性理由）
  *

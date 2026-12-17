@@ -155,7 +155,11 @@
         let data
         try { data = await api('/eac/status', { timeout: 20_000 }) } catch { /* keep the last verdict */ }
         if (request !== statusRequest.current) return
-        if (typeof data?.authorized === 'boolean' && !data.unverified) onAuth(data)
+        if (typeof data?.authorized === 'boolean' && !data.unverified) {
+          onAuth(data)
+          // The initial summary may have preceded this fresh verdict.
+          if (freshEacCatalog(data)) void latest.current?.reload?.()
+        }
         else onAuth(previous => ({
           ...data, ...previous, authorized: previous?.authorized, unverified: true,
           ...(data?.unverified === true ? {
@@ -166,7 +170,7 @@
       }, [onAuth])
       useEffect(() => {
         void refresh()
-        const timer = setInterval(refresh, 60_000)
+        const timer = setInterval(refresh, 25_000)
         return () => { statusRequest.current++; clearInterval(timer) }
       }, [refresh])
       const latest = useRef(summary)

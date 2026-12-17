@@ -4,12 +4,14 @@ import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 import { FreeModelAdapter, ROUTE_MAIN } from '../src/adapter.js'
-import { buildAggregateCatalog, postAggregateStreamed, resolveProvider } from '../src/aggregate.js'
+import { buildAggregateCatalog, postAggregateStreamed, resolveProvider, setEacAccessReader } from '../src/aggregate.js'
 import { buildComboCatalog, normalizeCombos } from '../src/combos.js'
 import { startEgressRelay } from '../src/egress.js'
 import { createLocalModels, localDirectFetch, normalizeLocalBaseUrl } from '../src/local-models.js'
 import { createProviderManagement } from '../packages/standalone/providers.mjs'
 import { chatFrames } from './lib/fake-kernel.mjs'
+
+setEacAccessReader(async () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() }))
 
 const visionId = 'demo-vision:4b'
 const lmId = 'fixture/eyes-4b'
@@ -797,15 +799,18 @@ test('managed probing and inference bypass the active OFM outlet and keep the sa
 
 test('real text combo falls back from an unavailable local runner and keeps text already delivered', async t => {
   const f = await fixture(t)
-  const { local, providerManagement, readAggregate } = setup(f)
+  const verifiedCloud = 'fixture-chat'
+  // Exercise a previously saved provider, independent of the management UI.
+  const { local, readAggregate } = setup(f, { initial: { enabled: true, providers: {
+    cerebras: { enabled: true, baseUrl: f.base + '/cloud/v1', apiKey: 'fixture-only', models: [verifiedCloud] },
+  } } })
   answersOllama(f)
   await enable(local)
   await refresh(local)
-  providerManagement.save({ providerId: 'nvidia_nim', baseUrl: f.base + '/cloud/v1', apiKey: 'fixture-only', models: ['demo-cloud'] })
   const aggregate = readAggregate()
   const entries = buildAggregateCatalog(aggregate)
   const combos = buildComboCatalog(normalizeCombos([{
-    id: 'combo:local-first', name: 'Local first', strategy: 'fallback', models: ['ollama/' + visionId, 'nvidia_nim/demo-cloud'],
+    id: 'combo:local-first', name: 'Local first', strategy: 'fallback', models: ['ollama/' + visionId, 'cerebras/' + verifiedCloud],
   }]), entries)
   const catalog = [...entries, ...combos]
   const run = async () => {

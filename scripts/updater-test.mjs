@@ -111,6 +111,9 @@ check('build-manifest downgrade guard uses semver precedence in a read-only CLI 
       'scripts/build-manifest.mjs',
       'scripts/lib/published-bytes.mjs',
       'src/updater.js',
+      'src/update-channel.js',
+      'src/upgrade-files.js',
+      'src/response-body.js',
       'src/canonical-json.js',
       'src/semver.js',
       'src/open-external.js',
@@ -194,7 +197,7 @@ await checkAsync('package-manager hard links are treated as managed installation
 })
 check('default update sources do not probe the removed master ref', () => {
   assert.equal(DEFAULT_MANIFEST_SOURCES.some(source => source.includes('/master/')), false)
-  assert.ok(DEFAULT_MANIFEST_SOURCES.some(source => source.includes('/main/')))
+  assert.ok(DEFAULT_MANIFEST_SOURCES.every(source => source.endsWith('channels/stable.json')))
 })
 
 // ── manifest validation ──────────────────────────────────────────────────────
@@ -817,7 +820,7 @@ await checkAsync('apply re-resolves after check and installs only the new immuta
     const updater = new PluginUpdater({ pkgDir: pkg, dataDir: data, settings: () => ({}), fetchImpl, defaultSources: [rawSource], manifestPublicKey: TEST_PUBLIC_KEY })
     await updater.check()
     assert.equal(updater.manifestUrl, rawSnapshot)
-    await updater.apply({ version: NEW })
+    await updater.apply({ version: NEW, activate: async () => ({ ok: true, version: NEW }) })
     assert.equal(resolutions, 2, 'apply obtains a fresh snapshot, not the old check result')
     assert.equal(updater.manifestUrl, rawSource.replace('/main/', `/${NEXT_SNAPSHOT}/`))
     assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), updatedFiles['index.js'])
@@ -1015,13 +1018,13 @@ await checkAsync('apply() upgrades the package in place and records history', as
   const data = makeDataDir()
   const updater = new PluginUpdater({ pkgDir: pkg, dataDir: data, settings: () => ({}), fetchImpl: fetch, defaultSources: [`${base}/repo/feed/manifest.json`], manifestPublicKey: TEST_PUBLIC_KEY })
   const phases = []
-  const result = await updater.apply({ onProgress: progress => { if (progress?.phase !== undefined) phases.push(progress.phase) } })
-  assert.deepEqual(result, { version: NEW, previous: OLD, files: 4, bytes: Object.values(newFiles).reduce((sum, body) => sum + Buffer.byteLength(body), 0) })
+  const result = await updater.apply({ activate: async () => ({ ok: true, version: NEW }), onProgress: progress => { if (progress?.phase !== undefined) phases.push(progress.phase) } })
+  assert.deepEqual(result, { version: NEW, previous: OLD, activated: true, restartRequired: false, files: 4, bytes: Object.values(newFiles).reduce((sum, body) => sum + Buffer.byteLength(body), 0) })
   assert.equal(updater.currentVersion(), NEW)
   assert.equal(JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8')).version, NEW)
   assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), newFiles['index.js'])
   assert.ok(fs.existsSync(path.join(pkg, 'src', 'new-deep.js')), 'newly added files land')
-  assert.deepEqual(phases, ['download', 'install'])
+  assert.deepEqual(phases, ['download', 'install', 'reload'])
   // the backup holds the previous version
   assert.equal(JSON.parse(fs.readFileSync(path.join(updater.backupDir, 'package.json'), 'utf8')).version, OLD)
   // history is durable
@@ -1712,12 +1715,18 @@ for (const mode of ['import-failure', 'startup-failure', 'restore-failure', 'sta
         assert.equal(updater.status().lastApplied.ok, false)
         assert.equal(updater.status().recoveryRequired, true)
         assert.equal(updater.status().applying, false)
+      } else if (mode === 'import-failure' || mode === 'startup-failure') {
+        await assert.rejects(operation, /previous files restored/)
+        assert.equal(updaterVersion(pkg), OLD)
+        assert.equal(host.running().version, OLD)
+        assert.equal(updater.status().phase, 'rolled-back')
+        assert.equal(updater.status().lastApplied.ok, false)
       } else {
         const result = await operation
         assert.equal(result.restartRequired, true)
         assert.equal(result.activated, false)
         assert.equal(updaterVersion(pkg), NEW, 'verified new files stay installed for host restart')
-        assert.equal(updater.status().lastApplied.ok, true)
+        assert.equal(updater.status().lastApplied, undefined, 'waiting for a cold start is not a success')
         assert.equal(updater.status().restartRequired, true)
         assert.equal(updater.status().recoveryRequired, false)
         assert.equal(host.running().version, OLD, 'the live old generation stays intact')
@@ -1756,24 +1765,23 @@ await checkAsync('reload and rollback failures remain visible across instances a
   const original = fs.copyFileSync
   try {
     fs.copyFileSync = (from, to, ...args) => {
-      if (String(from).startsWith(updater.backupDir + path.sep) && to === path.join(pkg, 'package.json')) {
+      if (String(from).startsWith(updater.backupDir + path.sep) && to === path.join(pkg, 'package.json.ofm-old')) {
         throw Object.assign(new Error('EPERM: restoration refused'), { code: 'EPERM' })
       }
       return original(from, to, ...args)
     }
-    const outcome = await updater.apply({ activate: () => selfReload(host.ctx, { logger: {}, packageUrl: packageUrlOf(pathToFileURL(path.join(pkg, 'index.js')).href), entryUrl: entryUrlOf(pathToFileURL(path.join(pkg, 'index.js')).href) }) })
-    assert.equal(outcome.restartRequired, true)
+    await assert.rejects(updater.apply({ activate: () => selfReload(host.ctx, { logger: {}, packageUrl: packageUrlOf(pathToFileURL(path.join(pkg, 'index.js')).href), entryUrl: entryUrlOf(pathToFileURL(path.join(pkg, 'index.js')).href) }) }), /rollback also failed/)
     const status = fixtureUpdater(pkg, data, OLD, updater.deps.processEpoch).status()
     assert.equal(status.current, OLD)
     assert.equal(status.installedVersion, NEW)
     assert.equal(status.versionMismatch, true)
-    assert.equal(status.restartRequired, true)
-    assert.equal(status.recoveryRequired, false)
+    assert.equal(status.restartRequired, false)
+    assert.equal(status.recoveryRequired, true)
     assert.equal(status.applying, false, 'a terminated attempt is not permanently busy')
-    assert.equal(status.lastApplied.ok, true)
+    assert.equal(status.lastApplied.ok, false)
     assert.equal(status.lastApplied.to, NEW)
     assert.equal(updaterVersion(updater.backupDir), OLD, 'the retained prior copy remains available if needed')
-    await assert.rejects(() => fixtureUpdater(pkg, data).apply(), /restart the host/)
+    await assert.rejects(() => fixtureUpdater(pkg, data).apply(), /requires recovery/)
   } finally {
     fs.copyFileSync = original
   }
@@ -1802,7 +1810,7 @@ for (const denyRollback of [false, true]) {
     try {
       fs.copyFileSync = (from, to, ...args) => {
         if (to === path.join(pkg, 'client.js.ofm-new')
-          || (denyRollback && to === path.join(pkg, 'package.json') && String(from).startsWith(updater.backupDir + path.sep))) {
+          || (denyRollback && to === path.join(pkg, 'package.json.ofm-old') && String(from).startsWith(updater.backupDir + path.sep))) {
           throw Object.assign(new Error('EBUSY: injected file refusal'), { code: 'EBUSY' })
         }
         return original(from, to, ...args)
@@ -1812,6 +1820,17 @@ for (const denyRollback of [false, true]) {
       assert.equal(updater.status().phase, denyRollback ? 'recovery-required' : 'rolled-back')
       assert.equal(updater.status().recoveryRequired, denyRollback)
       assert.equal(updater.status().lastApplied.ok, false)
+      if (denyRollback) {
+        // A failed rollback must leave the recovery entry, not expose the
+        // original entry with a mixture of old and new dependencies.
+        const entry = path.join(pkg, 'index.js')
+        assert.notEqual(fs.readFileSync(entry, 'utf8'), oldFiles['index.js'])
+        fs.copyFileSync = original
+        await import(pathToFileURL(entry).href)
+        updater.reconcileRecovery()
+        assert.equal(updater.status().phase, 'rolled-back')
+        assert.equal(updaterVersion(pkg), OLD)
+      }
       assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), oldFiles['index.js'])
     } finally {
       fs.copyFileSync = original
@@ -1973,6 +1992,25 @@ await checkAsync('rollback reports a denied obsolete-file deletion rather than f
     fs.rmSync = original
     fs.rmSync(pkg, { recursive: true, force: true })
     fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('a restored transaction reconciles through a redirected data parent', async () => {
+  const pkg = makePackage(OLD)
+  const root = makeDataDir()
+  try {
+    const real = path.join(root, 'real')
+    const alias = path.join(root, 'alias')
+    fs.mkdirSync(real)
+    fs.symlinkSync(real, alias, process.platform === 'win32' ? 'junction' : 'dir')
+    const updater = fixtureUpdater(pkg, path.join(alias, 'data'))
+    await backupPackage(pkg, updater.backupDir)
+    updater.saveUpgradeState({ phase: 'installing', from: OLD, to: NEW })
+    updater.reconcileRecovery()
+    assert.equal(updater.status().phase, 'rolled-back')
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(root, { recursive: true, force: true })
   }
 })
 

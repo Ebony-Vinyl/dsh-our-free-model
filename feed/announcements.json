@@ -2,6 +2,28 @@
   "$schema": "./announcements.schema.md",
   "announcements": [
     {
+      "id": "2026-12-16-v3.1.2-release",
+      "title": "v3.1.2 · EAC 对话模型回来了，组合模型可以自动挑选了",
+      "level": "update",
+      "createdAt": "2026-12-16T12:00:00Z",
+      "link": {
+        "url": "https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v3.1.2",
+        "label": "查看完整更新与安装说明"
+      },
+      "html": "<p>登录 GitHub 并通过 Star 核验后，刷新 EAC 目录就能看到网关开放的对话模型。目录和对话都走 EAC 网关，旧配置留在本机。</p><p>远程语音、转写、表格预测和向量嵌入还在维护。本地工坊照常可用。</p><p>独立端可以自动生成组合草稿，保存前还能自己调整。智能路由会尽量避开正在冷却的账号。</p><p><strong>也在用 Windows 桌面版？</strong> 慢速下载刚过 30 秒就报超时的问题修好了。如果 3.1.0 下载完没弹出安装窗口，按发布页的步骤手动覆盖安装一次就好，原来的配置可以留着。</p>"
+    },
+    {
+      "id": "2026-12-13-v3.1.0-release",
+      "title": "v3.1.0 新增能力页面、Star 门禁与本地模型工作台更新",
+      "level": "update",
+      "createdAt": "2026-12-13T00:00:00Z",
+      "link": {
+        "url": "https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v3.1.0",
+        "label": "查看 v3.1.0"
+      },
+      "html": "<p><b>本地模型与推理</b>：模型库、GGUF 导入、量化/分片/许可/硬件适配，llama.cpp、Ollama 与 LM Studio 接入，加载、卸载、切换、流式对话、视觉输入、内存与显存预算及本地推理基准。</p><p><b>模型市场与下载</b>：Hugging Face 搜索、元数据、许可证、量化与分片选择，镜像优先、断点续传、SHA-256 校验、签名目录、来源记录与 Token 安全保存。</p><p><b>图像与视频</b>：sd.cpp 与 ComfyUI 的 Flux Schnell、SDXL 文生图/图生图/局部重绘、RealESRGAN 放大，以及 LTXV、Wan 2.1/2.2 文生视频与图生视频；作品库、配额、任务取消与重试。</p><p><b>语音</b>：本地 Kokoro/Sherpa、试听与停止、声音配置、授权与撤销、情绪映射、朗读中间件、冷启动 WAV 与 PCM 流式输出。</p><p><b>智能体与消息连接</b>：智能体检测、配置预览/应用/回滚/日志，MCP 语音视觉工具，QQ 加密凭据、扫码配对、配额、受限媒体与连接管理。</p><p><b>能力页面</b>：新增检索、结构化预测、路由、审查、安全策略、研究与视觉页面；支持文档检索与引用、计划执行、策略编辑、报告历史、图片对比。</p><p><b>任务与基准</b>：统一任务队列与 SSE 事件，下载、校验、生成和基准任务可取消、重试并查看日志；本地推理、图像与视频保留真实测量与 NOT_RUN 状态。</p><p><b>兼容与安全</b>：适配 DeepSeek Harness 0.3 内核并保留 0.2.2 兼容；聚合凭据脱敏、流式 UTF-8 大小限制、安全审查冲突标签、WebP 元数据剥离、HTML 解析预算与检索删除回收。</p><p><b>桌面端</b>：桌面端包含同一套工作台，并更新启动页、标题栏绘制与弹窗定位；Windows 安装包、macOS dmg 与插件包使用同一个 Release 标签。</p>"
+    },
+    {
       "id": "2026-12-11-v3.0.5-release",
       "title": "v3.0.5 EAC 渠道支持走插件出口，模型工作台签名校验修复",
       "level": "update",
@@ -371,7 +393,7 @@
         "url": "https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v2.1.0",
         "label": "查看完整说明"
       },
-      "html": "<p><b>聚合 API</b>：设置页新增「聚合渠道」——填入自己的 Key 即可把 76 家服务商（NVIDIA NIM、OpenRouter、Groq、Cerebras、Gemini、DeepSeek、Ollama 本地等）并入同一个模型清单，和免费车道一起经本地网关对外服务。Key 只存在 0600 的本地文件里，界面只回显末四位。</p><p><b>省 Token</b>：新增「省 Token」页。工具输出压缩把 git diff / grep / ls / 构建日志等重写成同样信息量的短文本——实测一份 40 KB 的 diff 省下 90% 字节；另有克制的提示词档位（简答 / 极简）与五个「不调用模型直接回答」的本地应答（配额探测、命令前缀、标题、建议、文件路径），并给出累计节省面板。</p><p><b>自动降级链路</b>：新增「路由」页，把若干模型编成一条链（订阅 → 便宜 → 免费）。链上第一个能出字的模型即为答案，中途被限流、拒答或 5xx 时自动换下一个，且换模型发生在任何内容交付之前，对话里看不出接缝。</p><p><b>本地网关</b>：新增原生 Anthropic <code>/v1/messages</code> 与 <code>/v1/messages/count_tokens</code>，Claude Code 与 Anthropic SDK 可直连，无需 OpenAI 转译层；设置页「接入」区按实际端口与 Key 生成 Claude Code、Codex、OpenAI SDK、Anthropic SDK 与 curl 的配置片段。</p>"
+      "html": "<p><b>聚合 API</b>：设置页新增「聚合渠道」——填入自己的 Key 即可把 76 家服务商（OpenRouter、Groq、Cerebras、Gemini、DeepSeek、Ollama 本地等）并入同一个模型清单，和免费车道一起经本地网关对外服务。Key 只存在 0600 的本地文件里，界面只回显末四位。</p><p><b>省 Token</b>：新增「省 Token」页。工具输出压缩把 git diff / grep / ls / 构建日志等重写成同样信息量的短文本——实测一份 40 KB 的 diff 省下 90% 字节；另有克制的提示词档位（简答 / 极简）与五个「不调用模型直接回答」的本地应答（配额探测、命令前缀、标题、建议、文件路径），并给出累计节省面板。</p><p><b>自动降级链路</b>：新增「路由」页，把若干模型编成一条链（订阅 → 便宜 → 免费）。链上第一个能出字的模型即为答案，中途被限流、拒答或 5xx 时自动换下一个，且换模型发生在任何内容交付之前，对话里看不出接缝。</p><p><b>本地网关</b>：新增原生 Anthropic <code>/v1/messages</code> 与 <code>/v1/messages/count_tokens</code>，Claude Code 与 Anthropic SDK 可直连，无需 OpenAI 转译层；设置页「接入」区按实际端口与 Key 生成 Claude Code、Codex、OpenAI SDK、Anthropic SDK 与 curl 的配置片段。</p>"
     },
     {
       "id": "2026-10-06-v2.0.0-release",

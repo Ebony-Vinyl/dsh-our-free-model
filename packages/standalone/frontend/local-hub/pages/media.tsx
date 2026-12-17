@@ -6,7 +6,7 @@ import { t } from '../../i18n.mjs'
 import { bytes, CapabilityBadge, Confirm, Empty, Field, Heading, JobQueue, Notice, ResourceState, Time, VirtualList } from '../components'
 import { hubApi } from '../api'
 import { useHub, useHubResource } from '../state'
-import { capabilityState, realEvidence } from '../policy'
+import { capabilityUsable } from '../policy'
 import type { CatalogDto, InstalledDto } from '../wire'
 import type { MediaAsset, StudioProps, Workflow } from '../types'
 
@@ -22,7 +22,7 @@ export default function MediaStudio({ kind, navigate }: StudioProps & { kind: 'i
   const model = catalog.data?.models.find(row => row.id === workflow?.modelId)
   const installedModel = installed.data?.models.find(row => row.id === workflow?.modelId)
   const engine = hub.status?.engines.find(row => row.descriptor.id === installedModel?.engineId && row.status.state === 'running')
-  const available = capabilityState(capability) === 'available' && Boolean(workflow && model?.trusted && model.fit.fits && realEvidence(model.evidence) && engine)
+  const available = capabilityUsable(capability) && Boolean(workflow && model?.trusted && model.fit.fits && engine)
   const fields = Object.entries(workflow?.inputs ?? {}).filter(([name, spec]) => !spec.modelFile && !['inputImage', 'maskImage'].includes(name))
   useEffect(() => { setValues({}) }, [workflow?.id])
   useEffect(() => { if (active && !hub.jobs.some(job => job.state === 'running' && job.kind.startsWith('media'))) void gallery.reload() }, [hub.jobs, active])
