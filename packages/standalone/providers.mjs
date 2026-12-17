@@ -123,8 +123,14 @@ export function createProviderManagement({ stores, runtime, persist, localModels
         }
       }
       if (patch.models !== undefined) next.models = modelsOf(patch.models)
-      // A changed endpoint or credential invalidates the old connectivity verdict.
-      if (next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey) delete next.lastTest
+      // A remote model listing belongs to one endpoint and credential. Never
+      // advertise its cached ids after a switch. Explicit model pins are user
+      // settings, and managed local discovery owns its own catalog above.
+      const endpoint = value => (value.baseUrl || provider.baseUrl || '').replace(/\/+$/, '')
+      if (endpoint(next) !== endpoint(previous) || (next.apiKey || '') !== (previous.apiKey || '')) {
+        delete next.lastTest
+        if (!managedLocalAt(provider.id, next)) delete next.discovered
+      }
       return write(provider.id, next)
     },
     remove({ providerId }) { get(providerId); return write(providerId, null) },

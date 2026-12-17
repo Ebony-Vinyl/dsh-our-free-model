@@ -1405,6 +1405,12 @@ export function apply(ctx, config) {
           next.baseUrl = url.slice(0, 512)
         }
         if (Array.isArray(patch.models)) next.models = patch.models.map(value => String(value ?? '').trim()).filter(value => value !== '').slice(0, 300)
+        // Discovery and the connectivity check belong to the endpoint and key
+        // that produced them, not to another gateway or another account.
+        if (next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey) {
+          delete next.discovered
+          delete next.lastTest
+        }
         providers[id] = next
         settings.update({ aggregate: { ...section, providers } })
         settings.flush()
@@ -1424,14 +1430,17 @@ export function apply(ctx, config) {
       test: async id => {
         const providerId = String(id ?? '').trim()
         if (!isUserProvider(getProvider(providerId))) throw httpError(400, `unknown provider "${providerId}"`)
-        const result = await testProvider(settings.get().aggregate ?? {}, providerId)
+        const config = settings.get().aggregate ?? {}
+        const started = config.providers?.[providerId]
+        const result = await testProvider(config, providerId)
         // The verdict is persisted so the page can show "verified 3 minutes ago"
         // without spending a probe on every mount. It is a reading, not a
         // credential, so it rides the public section as-is.
         const section = settings.get().aggregate ?? {}
         const providers = { ...(section.providers ?? {}) }
-        if (providers[providerId] !== undefined) {
-          providers[providerId] = { ...providers[providerId], lastTest: { at: Date.now(), ok: result.ok === true, status: result.status ?? 0, message: String(result.message ?? '').slice(0, 300) } }
+        if (providers[providerId] !== started) throw httpError(409, 'provider settings changed; test the current configuration')
+        if (started !== undefined) {
+          providers[providerId] = { ...started, lastTest: { at: Date.now(), ok: result.ok === true, status: result.status ?? 0, message: String(result.message ?? '').slice(0, 300) } }
           settings.update({ aggregate: { ...section, providers } })
           settings.flush()
         }
@@ -1440,12 +1449,15 @@ export function apply(ctx, config) {
       discover: async id => {
         const providerId = String(id ?? '').trim()
         if (!isUserProvider(getProvider(providerId))) throw httpError(400, `unknown provider "${providerId}"`)
-        const ids = await fetchProviderModels(settings.get().aggregate ?? {}, providerId)
-        if (ids === null) return { models: null, note: 'this provider declares no model listing' }
+        const config = settings.get().aggregate ?? {}
+        const started = config.providers?.[providerId]
+        const ids = await fetchProviderModels(config, providerId)
         const section = settings.get().aggregate ?? {}
         const providers = { ...(section.providers ?? {}) }
-        if (providers[providerId] !== undefined) {
-          providers[providerId] = { ...providers[providerId], discovered: ids.slice(0, 300) }
+        if (providers[providerId] !== started) throw httpError(409, 'provider settings changed; discover models again')
+        if (ids === null) return { models: null, note: 'this provider declares no model listing' }
+        if (started !== undefined) {
+          providers[providerId] = { ...started, discovered: ids.slice(0, 300) }
           settings.update({ aggregate: { ...section, providers } })
           settings.flush()
           syncAggregateCatalog()

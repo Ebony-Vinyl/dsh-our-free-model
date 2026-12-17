@@ -439,6 +439,12 @@ export async function laneProxyEcho({ signal, timeoutMs = 8000, proxy: requested
  * origin-form the loopback relay serves. Call sites keep `redirect: 'error'` in
  * `init`, so a 3xx is a response, never a second hop that would dodge the outlet.
  */
+/** Normal egress for explicitly authorized APIs; no anonymous-lane transport or retries. */
+export function standardEgressFetch(url, init) {
+  const relay = activeRelay
+  return relay === null ? fetch(url, init) : relayFetch(url, init, relay)
+}
+
 export async function egressFetch(url, init) {
   const relay = activeRelay
   const targetUrl = new URL(url instanceof Request ? url.url : String(url))

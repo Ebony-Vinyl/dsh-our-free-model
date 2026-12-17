@@ -51,7 +51,7 @@
 
 import { pausedProvider, pausedEntry, eacUnavailable } from './eac-compat.js'
 import { CODE, UpstreamError, classifyFailure, readHead, readRemainder, readSse, replayStream, sniffBody, transportCause } from './http.js'
-import { egressFetch } from './egress.js'
+import { egressFetch, standardEgressFetch } from './egress.js'
 import { canAutoRouteLocal, localDirectFetch, managedLocalAt, hostLocalProvider, localStreamRequest, localUsageFrame } from './local-models.js'
 import { chatEndpoint, defaultHeaders, getProvider, modelsEndpoint, providerModelId } from './providers/index.js'
 import { displayModelName } from './catalog.js'
@@ -231,11 +231,25 @@ function effectiveBaseUrl(provider, setting) {
  * another path; rewriting a URL that never pointed at the override would invent
  * one, and a guessed listing URL is worse than none.
  */
+function openCodeKeyPreset(id) {
+  return id === 'opencode_go' || id === 'opencode_zen'
+}
+
+function aggregateFetch(resolved) {
+  if (resolved.managedLocal) return localDirectFetch
+  return openCodeKeyPreset(resolved.providerId) ? standardEgressFetch : egressFetch
+}
+
 function effectiveModelsUrl(provider, setting) {
   const declared = modelsEndpoint(provider)
   if (declared === null) return null
   const override = text(setting?.baseUrl).replace(/\/+$/, '')
   const registryBase = text(provider.baseUrl).replace(/\/+$/, '')
+  if (openCodeKeyPreset(provider.id)) {
+    // The official listing has a separate base. A custom inference URL is not
+    // authority to forward the operator's Key to that default listing.
+    return override === '' || override === registryBase ? declared : null
+  }
   if (override === '' || registryBase === '' || !declared.startsWith(registryBase)) return declared
   return `${override}${declared.slice(registryBase.length)}`
 }
@@ -719,7 +733,7 @@ export async function fetchProviderModels(config, providerId, { signal, timeoutM
   const onCallerAbort = () => { callerAborted = true; controller.abort() }
   signal?.addEventListener('abort', onCallerAbort, { once: true })
   try {
-    const fetch = resolved.managedLocal ? localDirectFetch : egressFetch
+    const fetch = aggregateFetch(resolved)
     const response = await fetch(resolved.modelsUrl, {
       headers: { ...resolved.headers, accept: 'application/json' },
       redirect: 'error',
@@ -734,7 +748,7 @@ export async function fetchProviderModels(config, providerId, { signal, timeoutM
     if (safe === null) return null
     let payload
     try { payload = JSON.parse(safe) } catch { return null }
-    return modelIdsFrom(payload)
+    return modelIdsFrom(payload, resolved.providerId)
   } catch {
     return null
   } finally {
@@ -776,7 +790,7 @@ export async function testProvider(config, providerId, { signal, timeoutMs = LIS
   const onCallerAbort = () => { callerAborted = true; controller.abort() }
   signal?.addEventListener('abort', onCallerAbort, { once: true })
   try {
-    const fetch = resolved.managedLocal ? localDirectFetch : egressFetch
+    const fetch = aggregateFetch(resolved)
     const response = await fetch(resolved.modelsUrl, {
       headers: { ...resolved.headers, accept: 'application/json' },
       redirect: 'error',
@@ -790,7 +804,7 @@ export async function testProvider(config, providerId, { signal, timeoutMs = LIS
     const safe = redactJsonText(body, resolved.apiKey)
     let payload
     try { payload = safe === null ? null : JSON.parse(safe) } catch { payload = null }
-    const ids = modelIdsFrom(payload)
+    const ids = modelIdsFrom(payload, resolved.providerId)
     if (ids === null) {
       return { ok: false, status: response.status, message: `the listing answered HTTP ${response.status} but its shape was not recognised` }
     }
@@ -814,15 +828,27 @@ export async function testProvider(config, providerId, { signal, timeoutMs = LIS
  * `{models:[{name}]}`, DeepInfra's `[{model_name}]` — and a row's id is the
  * first of those fields it actually carries.
  */
-function modelIdsFrom(payload) {
+function modelIdsFrom(payload, providerId) {
   const rows = Array.isArray(payload) ? payload
     : Array.isArray(payload?.data) ? payload.data
       : Array.isArray(payload?.models) ? payload.models
         : null
   if (rows === null) return null
+  // Gemini's compatibility listing can include non-chat models. Only auto-route
+  // chat ids from our catalog; explicit model overrides remain user-controlled.
+  const geminiChat = providerId === 'gemini' ? new Set(getProvider(providerId).models.map(model => model.id)) : null
+  const consoleListing = openCodeKeyPreset(providerId)
+  // Metadata may be unavailable on OpenCode's public key-authenticated list.
+  // Don't infer that an untyped list removed models from the last known catalog.
+  if (consoleListing && rows.length > 0 && !rows.some(row => typeof row?.type === 'string')) return null
   const seen = new Set()
   const ids = []
   for (const row of rows) {
+    if (consoleListing && row?.type !== 'chat') continue
+    if (providerId === 'opencode_zen') {
+      const prices = row.cost?.text
+      if (text(row.id).endsWith('-free') || (prices?.input?.price === 0 && prices?.output?.price === 0)) continue
+    }
     let id = ''
     if (typeof row === 'string') id = text(row)
     else if (isRecord(row)) {
@@ -830,6 +856,10 @@ function modelIdsFrom(payload) {
         id = text(row[field])
         if (id !== '') break
       }
+    }
+    if (geminiChat) {
+      id = id.replace(/^models\//, '')
+      if (!geminiChat.has(id)) continue
     }
     if (id === '' || seen.has(id)) continue
     seen.add(id)
@@ -912,7 +942,7 @@ export async function postAggregateJson({ config, providerId, modelId, path, bod
           signal?.aborted ? CODE.aborted : controller.signal.aborted ? CODE.timeout : CODE.transport)
       }
     }
-    return await post(resolved.baseUrl, resolved.headers, resolved.apiKey, resolved.managedLocal ? localDirectFetch : egressFetch)
+    return await post(resolved.baseUrl, resolved.headers, resolved.apiKey, aggregateFetch(resolved))
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', onCallerAbort)
@@ -1007,7 +1037,7 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
     secret: resolved.apiKey,
     label: resolved.provider.name,
     sparkText,
-    fetch: resolved.managedLocal ? localDirectFetch : egressFetch,
+    fetch: aggregateFetch(resolved),
   })
   return prepared.replayState ? { ...result, replayState: prepared.replayState } : result
 }
