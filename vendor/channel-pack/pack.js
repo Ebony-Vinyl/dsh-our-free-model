@@ -39808,21 +39808,24 @@ function normalizeTools(body, logger2) {
   if (raw === void 0) return;
   if (!Array.isArray(raw)) {
     delete body.tools;
+    delete body.tool_choice;
     return;
   }
   if (raw.length === 0) return;
   const out = [];
+  let droppedChoice = false;
   for (const [index, item] of raw.entries()) {
     if (typeof item !== "object" || item === null) continue;
     const t = item;
     const fn = t.function;
-    if (fn === void 0) {
+    if (!fn || typeof fn !== "object" || Array.isArray(fn)) {
       logger2?.warn?.(`[channel-pack] trae: tools[${index}] has no function definition; dropped`);
       continue;
     }
     const params = fn.parameters;
     if (params !== void 0 && params !== null && typeof params !== "string") {
       if (Array.isArray(params)) {
+        if (typeof fn.name === "string" && fn.name.trim() === body.tool_choice) droppedChoice = true;
         logger2?.warn?.(`[channel-pack] trae: tools[${index}] parameters is an array, not a schema; dropped`);
         continue;
       }
@@ -39832,8 +39835,12 @@ function normalizeTools(body, logger2) {
   }
   if (out.length > 0) {
     body.tools = out;
+    if (droppedChoice && body.tool_choice !== "required" && body.tool_choice !== "auto" && !out.some((tool) => tool.function.name === body.tool_choice)) {
+      delete body.tool_choice;
+    }
   } else {
     delete body.tools;
+    delete body.tool_choice;
   }
 }
 function parseTraeSSELine(eventName, dataLine) {
