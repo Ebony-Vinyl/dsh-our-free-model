@@ -21,17 +21,45 @@ function plain(file) {
   requireValue(stat.isFile() && stat.nlink === 1 && stat.size <= 4 * 1024 * 1024, 'VERIFIER_FILE_UNSAFE')
   return fs.readFileSync(absolute)
 }
-function filesUnder(root, prefix = '') {
-  if (!fs.existsSync(root)) return []
-  return fs.readdirSync(root, { withFileTypes: true }).flatMap(entry => {
-    requireValue(!entry.isSymbolicLink(), 'VERIFIER_SYMLINK_REFUSED')
-    const relative = prefix + entry.name
-    return entry.isDirectory() ? filesUnder(path.join(root, entry.name), relative + '/') : [relative]
-  }).sort()
-}
 function targetPath(root, relative) {
   requireValue(/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(relative) && relative.split('/').every(part => !['.', '..'].includes(part)), 'VERIFIER_PATH_UNSAFE')
   return path.join(root, ...relative.split('/'))
+}
+function preflightOutputs(destination, resources) {
+  const directories = new Set()
+  const inspect = (target, directory) => {
+    const stat = fs.lstatSync(target, { throwIfNoEntry: false })
+    if (!stat) return
+    requireValue(!stat.isSymbolicLink(), 'VERIFIER_SYMLINK_REFUSED')
+    requireValue(directory ? stat.isDirectory() : stat.isFile() && stat.nlink === 1 && stat.size <= 4 * 1024 * 1024, directory ? 'VERIFIER_DIRECTORY_UNSAFE' : 'VERIFIER_FILE_UNSAFE')
+    return stat
+  }
+  const directory = target => {
+    if (directories.has(target)) return
+    const parent = path.dirname(target)
+    if (parent !== target) directory(parent)
+    inspect(target, true)
+    directories.add(target)
+  }
+  const root = path.resolve(destination)
+  directory(root)
+  for (const relative of resources.keys()) {
+    const target = targetPath(root, relative)
+    directory(path.dirname(target))
+    inspect(target, false)
+  }
+  const walk = (target, prefix = '') => {
+    if (!inspect(target, true)) return []
+    return fs.readdirSync(target).flatMap(name => {
+      const relative = prefix + name, file = path.join(target, name), stat = fs.lstatSync(file)
+      requireValue(!stat.isSymbolicLink(), 'VERIFIER_SYMLINK_REFUSED')
+      if (stat.isDirectory()) return walk(file, relative + '/')
+      inspect(file, false)
+      requireValue(resources.has(relative), 'VERIFIER_UNLOCKED_EXISTING_FILE')
+      return [relative]
+    })
+  }
+  return walk(root)
 }
 
 export function syncArtifactVerifier({ extensionsRoot = path.resolve(hostRoot, '../ofm-extensions'), destination = path.join(hostRoot, 'src/plugin-platform/artifacts/consumer'), check = false } = {}) {
@@ -50,8 +78,7 @@ export function syncArtifactVerifier({ extensionsRoot = path.resolve(hostRoot, '
   const core = { format: 'ofm-artifact-verifier/1', source: { repository: 'Ebony-Vinyl/ofm-extensions', authority: 'scripts/artifact-lib', method: 'UNCHANGED_LOCKED_BYTES' }, sdkArtifactDigest: sdkLock.artifactDigest, files }
   const lock = { ...core, digest: sha256(JSON.stringify(core)) }
   resources.set('consumer.lock.json', serialize(lock))
-  const existing = filesUnder(destination)
-  requireValue(existing.every(file => resources.has(file)), 'VERIFIER_UNLOCKED_EXISTING_FILE')
+  const existing = preflightOutputs(destination, resources)
   if (check) requireValue(existing.length === resources.size, 'VERIFIER_CONSUMER_MISSING')
   // A generator can only write its declared files; no broad delete or copy tree.
   for (const [file, bytes] of resources) {

@@ -119,6 +119,47 @@ for (const [index, [id, ...copy]] of expected.entries()) {
   })
 }
 
+test('the channel card offers the provider-level switch and calls provider.setEnabled (#1160)', async () => {
+  const app = mount()
+  const channel = app.CHANNEL_PROVIDERS.find(row => row.id === 'loomy')
+  // status.closed === true means the provider is off, so the Switch is unchecked
+  // and pressing it must ask the backend to turn it ON with enabled: true.
+  const calls = []
+  const rpc = async (method, payload) => {
+    calls.push([method, payload])
+    if (method === 'provider.setEnabled') return { ok: true, provider: payload.provider, enabled: payload.enabled, models: 2, accounts: 1 }
+    if (method === 'account.list') return { accounts: [] }
+    if (method === 'model.list') return { models: [] }
+    return undefined
+  }
+  const status = { closed: true, accounts: { total: 0, enabled: 0 }, models: { total: 2, disabled: 2 } }
+  const tree = app.render(app.ChannelCard, { channel, status, t: app.t, rpc, onError: () => {}, onChanged: () => {}, compact: false }, true)
+  const switches = nodes(tree).filter(node => node.type === app.Switch)
+  assert.equal(switches.length, 1, 'exactly one provider switch on the card')
+  assert.equal(switches[0].props.checked, false, 'a closed provider renders the switch off')
+  assert.equal(switches[0].props.label, app.t('chan.providerSwitch'))
+  await switches[0].props.onChange()
+  assert.deepEqual(calls.find(call => call[0] === 'provider.setEnabled'), ['provider.setEnabled', { provider: 'loomy', enabled: true }])
+
+  // The mirror direction: an open provider asks to turn itself OFF.
+  const openCalls = []
+  const openRpc = async (method, payload) => {
+    openCalls.push([method, payload])
+    if (method === 'provider.setEnabled') return { ok: true, provider: payload.provider, enabled: payload.enabled, models: 2, accounts: 1 }
+    if (method === 'account.list') return { accounts: [] }
+    if (method === 'model.list') return { models: [] }
+    return undefined
+  }
+  const openTree = app.render(app.ChannelCard, {
+    channel, status: { closed: false, accounts: { total: 1, enabled: 1 }, models: { total: 2, disabled: 0 } },
+    t: app.t, rpc: openRpc, onError: () => {}, onChanged: () => {}, compact: false,
+  }, true)
+  const openSwitch = nodes(openTree).find(node => node.type === app.Switch)
+  assert.equal(openSwitch.props.checked, true, 'an open provider renders the switch on')
+  await openSwitch.props.onChange()
+  assert.deepEqual(openCalls.find(call => call[0] === 'provider.setEnabled'), ['provider.setEnabled', { provider: 'loomy', enabled: false }])
+})
+
 test('channel directory searches translated labels, original labels and stable IDs', () => {
   const app = mount()
   const props = { t: app.t, ctx: {}, summary: {} }

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import childProcess, { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import http from 'node:http'
+import { syncBuiltinESMExports } from 'node:module'
 import net from 'node:net'
 import path from 'node:path'
 import vm from 'node:vm'
@@ -550,6 +551,94 @@ async function fixtureTests() {
     await early.close()
     assert((await outcome) instanceof Error)
     assert.equal(early.status().state, 'closed')
+  })
+  await check('upgrade pause releases the owned child and keeps the optional proxy connected', async () => {
+    const owned = engine({ dataDir: await makeFixture('upgrade-pause'), binary: process.execPath })
+    let stream
+    const origin = await listen(http.createServer((_req, res) => {
+      stream = res
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write('data: before\n\n')
+    }))
+    const host = await mount(owned, { proxyOptions: { connection: { origin, headersFor: () => ({}) } } })
+    await owned.start()
+    const { pid } = await (await owned.request('GET', '/api/settings')).json()
+    const external = await fetch(host + prefix + 'stream')
+    const reader = external.body.getReader()
+    try {
+      assert.equal(external.status, 200)
+      assert.match(Buffer.from((await reader.read()).value).toString(), /before/)
+      const resume = await owned.pauseForUpgrade()
+      assert.equal(alive(pid), false)
+      assert.equal(owned.status().state, 'stopped')
+      await assert.rejects(owned.start(), /paused for upgrade/)
+      stream.end('data: after\n\n')
+      assert.match(Buffer.from((await reader.read()).value).toString(), /after/)
+      assert.equal((await resume()).state, 'ready')
+      assert.equal((await owned.request('GET', '/api/settings')).status, 200)
+
+      const retired = await owned.pauseForUpgrade()
+      await owned.close()
+      await retired()
+      assert.equal(owned.status().state, 'closed')
+    } finally {
+      await reader.cancel()
+      await owned.close()
+    }
+  })
+  await check('upgrading a stopped engine leaves it stopped and available for an explicit start', async () => {
+    const owned = engine({ dataDir: await makeFixture('upgrade-idle'), binary: process.execPath })
+    const resume = await owned.pauseForUpgrade()
+    await assert.rejects(owned.start(), /paused for upgrade/)
+    await resume()
+    assert.equal(owned.status().state, 'stopped')
+    assert.equal((await owned.start()).state, 'ready')
+    await owned.close()
+  })
+  await check('a signal delivery error cannot release the child lease and the forced stop has a deadline', async () => {
+    const dataDir = await makeFixture('upgrade-stop-timeout')
+    const owned = engine({ dataDir, binary: process.execPath })
+    const spawnChild = childProcess.spawn
+    const signals = []
+    let child, kill, watchdog
+    childProcess.spawn = (...args) => {
+      const spawned = spawnChild(...args)
+      if (args[2]?.cwd === path.join(dataDir, 'magpie')) {
+        child = spawned
+        kill = spawned.kill
+        spawned.kill = signal => {
+          signals.push(signal)
+          spawned.emit('error', Object.assign(new Error('fixture: signal denied'), { code: 'EPERM' }))
+          return false
+        }
+      }
+      return spawned
+    }
+    syncBuiltinESMExports()
+    try {
+      await owned.start()
+      assert.ok(child, 'captured only the owned fixture child')
+      const pause = owned.pauseForUpgrade()
+      await assert.rejects(Promise.race([
+        pause,
+        new Promise((_, reject) => { watchdog = setTimeout(() => reject(new Error('fixture watchdog expired')), 12000) }),
+      ]), /did not exit after SIGKILL/)
+      assert.deepEqual(signals, ['SIGTERM', 'SIGKILL'])
+      assert.equal(owned.status().state, 'error')
+      assert.equal(alive(child.pid), true)
+      const second = engine({ dataDir, binary: process.execPath })
+      try { await assert.rejects(second.start(), /already has an owner/) } finally { await second.close() }
+    } finally {
+      clearTimeout(watchdog)
+      childProcess.spawn = spawnChild
+      syncBuiltinESMExports()
+      if (child) {
+        child.kill = kill
+        child.kill('SIGKILL')
+      }
+      await owned.close()
+    }
+    assert.equal(alive(child.pid), false)
   })
   await check('a claude-tui-broken mark from a previous engine is forgotten when the revision changes', async () => {
     const metadata = JSON.parse(await readFile(path.join(root, 'vendor/magpie/engine.json'), 'utf8'))

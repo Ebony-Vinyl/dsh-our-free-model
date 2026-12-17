@@ -161,7 +161,7 @@ async function verifyRefreshDispatch({ ctx, call }) {
     'cline', 'loomy', 'raccoon', 'minimax', 'minimaxintl', 'zcode', 'gemini',
   ]
   for (const provider of providers) {
-    const service = ctx[`${provider}Auth`]
+    const service = ctx[`${provider === 'lobsterai' ? 'our-free-model:' : ''}${provider}Auth`]
     assert.ok(service, `${provider} auth service is mounted`)
     const saved = service.refreshAccountCredential
     const accountId = `fixture-refresh-${provider}`, ref = `FIXTURE_REFRESH_${provider.toUpperCase()}`

@@ -4,6 +4,7 @@ import { TransportError, fail, lifetime, publicError, redact, safeError, waitFor
 import { openResponse, validateNetwork } from './network.mjs'
 import { sse, ndjson, readJson, parseJson } from './protocols.mjs'
 import { WireDecoder } from './wires.mjs'
+import { isContentFilterTerminal, normalizeFinishReason } from '../stream-terminal.mjs'
 
 export { TransportError } from './errors.mjs'
 export { noProxyMatches, selectProxy } from './network.mjs'
@@ -333,6 +334,7 @@ export class NativeTransport {
         scope = lifetime(options.signal, options.timeoutMs ?? transport.timeoutMs)
         for (let attempt = 1; ; attempt++) {
           const decoder = new WireDecoder(wire, options.accountRef)
+          const deferredFinishes = []
           try {
             active = await transport.request(plan, { ...options, signal: scope.signal, retry: { ...options.retry, maxAttempts: 1 } })
             const trusted = options.trustedResponseTransform
@@ -342,7 +344,9 @@ export class NativeTransport {
                 : (async function* () { yield await readJson(bytes, { maxJsonBytes: options.maxJsonBytes ?? transport.maxJsonBytes }) })()
             for await (const frame of source) {
               const payload = plan.transport === 'sse' ? (frame.data === '[DONE]' ? frame.data : parseJson(frame.data)) : frame
+              if (isContentFilterTerminal(payload, wire, frame.event)) fail('CONTENT_BLOCKED')
               for (const event of decoder.feed(payload, frame.event)) {
+                if (event.type === 'finish') { deferredFinishes.push(event); continue }
                 const safe = event.type === 'usage' ? event : { ...event, ...(event.payload === undefined ? {} : { payload: redact(event.payload, transport.#secrets.get(active)) }), ...(event.reason === undefined ? {} : { reason: redact(event.reason, transport.#secrets.get(active)) }) }
                 if (!visible) { visible = true; yield emit({ type: 'start', payload: { transport: plan.transport, wire } }) }
                 yield emit(safe)
@@ -350,6 +354,13 @@ export class NativeTransport {
             }
             await active.completion
             decoder.end()
+            for (const event of deferredFinishes) {
+              const reason = wire === 'openai-chat' ? normalizeFinishReason(event.reason) : event.reason
+              const normalized = { ...event, reason }
+              const safe = { ...normalized, reason: redact(normalized.reason, transport.#secrets.get(active)) }
+              if (!visible) { visible = true; yield emit({ type: 'start', payload: { transport: plan.transport, wire } }) }
+              yield emit(safe)
+            }
             return
           } catch (error) {
             const safe = safeError(error, scope.signal)

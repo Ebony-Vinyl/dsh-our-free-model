@@ -1,6 +1,17 @@
 import path from 'node:path'
 import { openWorkbenchDownload } from './index.mjs'
 import { WorkbenchError, safe } from './errors.mjs'
+import { createPosixWorkbenchLauncher, posixWorkbench } from './posix-launcher.mjs'
+import { MAGPIE_RELEASE_KEY_ID, MAGPIE_RELEASE_KEY_SOURCE, PINNED_MAGPIE_RELEASE_PUBLIC_KEY_SPKI } from './source.mjs'
+
+/** The reviewed upstream release-signing anchor (see source.mjs). */
+const spkiToPem = derBase64 => {
+  const lines = derBase64.match(/.{1,64}/g) ?? []
+  return `-----BEGIN PUBLIC KEY-----\n${lines.join('\n')}\n-----END PUBLIC KEY-----\n`
+}
+export const PINNED_MAGPIE_TRUSTED_KEYS = Object.freeze([
+  Object.freeze({ id: MAGPIE_RELEASE_KEY_ID, publicKey: spkiToPem(PINNED_MAGPIE_RELEASE_PUBLIC_KEY_SPKI), source: MAGPIE_RELEASE_KEY_SOURCE }),
+])
 
 const fields = Object.freeze({
   check: ['action'], download: ['action', 'planId'], retry: ['action', 'planId'],
@@ -18,7 +29,23 @@ export function createOptionalWorkbench({ dataDir, logger, managerOptions = {} }
   const assertOpen = () => { if (closed) fail('MAGPIE_CLOSED') }
   const open = async () => {
     assertOpen()
-    opening ??= openWorkbenchDownload({ ...managerOptions, directory }).then(value => { manager = value; return value })
+    // Default to the reviewed upstream anchor (#1168). Only an explicit []
+    // opts out; a non-empty array adds anchors to the pin. Pass malformed
+    // values through to the download manager's trust validator.
+    let trustedKeys = managerOptions.trustedKeys
+    if (trustedKeys === undefined) trustedKeys = PINNED_MAGPIE_TRUSTED_KEYS
+    else if (Array.isArray(trustedKeys) && trustedKeys.length > 0) trustedKeys = [...PINNED_MAGPIE_TRUSTED_KEYS, ...trustedKeys]
+    let launcher = managerOptions.launcher
+    const platform = process.platform + '-' + process.arch
+    if (launcher === undefined && posixWorkbench && (managerOptions.platform ?? platform) === platform) {
+      launcher = createPosixWorkbenchLauncher({ directory: path.join(directory, 'posix-profile') })
+    }
+    opening ??= openWorkbenchDownload({
+      ...managerOptions,
+      directory,
+      trustedKeys,
+      launcher,
+    }).then(value => { manager = value; return value })
     const value = await opening
     assertOpen()
     return value

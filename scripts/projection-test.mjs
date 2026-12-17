@@ -309,6 +309,19 @@ for (const reasoning of [undefined, null, 4, {}]) {
 }
 check('internal reasoning blocks are not exposed as Chat text', toChatMessages([{ role: 'assistant', content: [{ type: 'reasoning', text: 'internal' }, { type: 'text', text: 'visible' }] }]), [{ role: 'assistant', content: 'visible' }])
 
+{
+  const block = { type: 'reasoning', text: 'fixture' }
+  const pair = [{ role: 'assistant', content: [block, callBlock('call_1')] }, v4Result('call_1', 'ok')]
+  const chat = toChatMessages(repairToolPairing(pair), resolveImage, [])
+  check('a paired call alone does not authorize reasoning replay', Object.hasOwn(chat[0], 'reasoning_content'), false)
+  check('the call and its answer still travel', tally(chat), { calls: 1, results: 1 })
+  check('a forwarded reasoning_content still wins over blocks', toChatMessages([{ role: 'assistant', reasoning_content: 'FWD', content: [{ type: 'reasoning', text: 'BLOCK' }, { type: 'text', text: 'hi' }] }]), [{ role: 'assistant', content: 'hi', reasoning_content: 'FWD' }])
+  check('an explicit empty forwarded reasoning_content is preserved, not replaced by blocks', toChatMessages([{ role: 'assistant', reasoning_content: '', content: [{ type: 'reasoning', text: 'BLOCK' }, { type: 'text', text: 'hi' }] }]), [{ role: 'assistant', content: 'hi', reasoning_content: '' }])
+  check('a reasoning-only block is not an empty assistant row', toChatMessages([{ role: 'assistant', content: [block] }]), [])
+  check('an unanswered call cannot turn its reasoning into an empty row',
+    toChatMessages(repairToolPairing([{ role: 'assistant', content: [block, callBlock('unanswered')] }])), [])
+}
+
 // An assistant turn whose visible answer is empty but whose reasoning is kept:
 // dropping the whole message here erased the promised reasoning_content.
 {
@@ -323,6 +336,32 @@ check('internal reasoning blocks are not exposed as Chat text', toChatMessages([
     { role: 'assistant', content: null, reasoning_content: 'thinking...' },
     { role: 'user', content: 'and?' },
   ])
+}
+
+// The reasoning-only turn has to survive the repair too — it runs before the
+// projection on the real dispatch path, so dropping it here erased the
+// reasoning before toChatMessages ever saw it (#976 only guarded the projection).
+{
+  const onlyReasoning = [
+    { role: 'user', content: 'q' },
+    { role: 'assistant', content: '', reasoning_content: 'thinking...' },
+    { role: 'user', content: 'and?' },
+  ]
+  check('the pairing repair keeps a reasoning-only turn', repairToolPairing(onlyReasoning).length, 3)
+
+  const reasoningWithDeadCall = [
+    { role: 'user', content: 'q' },
+    { role: 'assistant', content: [{ type: 'reasoning', text: 'thought' }, callBlock('call_gone')] },
+    { role: 'user', content: 'and?' },
+  ]
+  const repaired = repairToolPairing(reasoningWithDeadCall)
+  check('the repair drops the dead call but keeps the reasoning block', repaired[1], {
+    role: 'assistant', content: [{ type: 'reasoning', text: 'thought' }],
+  })
+
+  // An empty turn with no reasoning must still go: the repair's original job.
+  check('a turn with no text, calls or reasoning is still dropped',
+    repairToolPairing([{ role: 'user', content: 'q' }, { role: 'assistant', content: '' }, { role: 'user', content: 'a' }]).length, 2)
 }
 
 console.log(failures === 0 ? '\nall projection checks passed' : `\n${failures} projection check(s) failed`)

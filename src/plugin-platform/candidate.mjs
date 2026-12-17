@@ -20,6 +20,20 @@ const digest = value => crypto.createHash('sha256').update(canonical(value)).dig
 const idPattern = /^[a-z][a-z0-9-]{1,63}$/
 const trustedJsonFailurePolicy = 'trusted-json-error-classifier'
 
+function validateReadResult(method, result, providerId, ref) {
+  if (method === 'usage.read') {
+    assertContract('UsageSnapshot', result)
+    if (accountKey(result.accountRef) !== accountKey(ref)) throw platformError('CANDIDATE_ACCOUNT_SCOPE_DENIED')
+    return result
+  }
+  if (!Array.isArray(result)) throw platformError('CANDIDATE_INVALID_MODELS')
+  for (const model of result) {
+    assertContract('ModelDescriptor', model)
+    if (model.providerId !== providerId || model.accountRef && accountKey(model.accountRef) !== accountKey(ref)) throw platformError('CANDIDATE_ACCOUNT_SCOPE_DENIED')
+  }
+  return result
+}
+
 function endpointProfile(registration, endpointId) {
   const profiles = registration?.requestProfiles
   if (!profiles || typeof profiles !== 'object' || Array.isArray(profiles)) throw platformError('CANDIDATE_ENDPOINT_PROFILE_NOT_READY')
@@ -131,12 +145,22 @@ export const CANDIDATE_CAPABILITIES = Object.freeze({
   capabilities: ['private-provider-services', 'usage.read'], runtimeDependencies: [], platform: `${process.platform}-${process.arch}`,
 })
 
-/** Called before either production host creates settings or reads credentials. */
+/**
+ * Called before either production host creates settings or reads credentials.
+ *
+ * A candidate is populated exactly one way: a fixed snapshot restored into the
+ * runtime, or an installation store that mounts packages itself. The two cannot
+ * be combined, because the store asserts an empty runtime on open and would
+ * otherwise disagree with the restored set about who owns each mount.
+ *
+ * Product hosts use the installation store. That is what makes `packages.*`
+ * reachable: install, update, rollback and uninstall are store operations, and a
+ * snapshot-restored runtime has no store to route them to.
+ */
 export function prepareCandidateDirectory(directory, options) {
   const hasSnapshot = options?.snapshot?.contract === 'ofm-native-mechanism/1' && Array.isArray(options.snapshot.packages)
   const hasInstallation = options?.installation && typeof options.installation === 'object' && !Array.isArray(options.installation)
-  const production = options?.purpose === 'product'
-  if (!options || !['mechanism-fixtures', 'product'].includes(options.purpose) || !idPattern.test(options.id ?? '') || Number(!!hasSnapshot) + Number(!!hasInstallation) !== 1 || options.snapshot !== undefined && !hasSnapshot || production && !hasSnapshot) throw platformError('INVALID_NATIVE_CANDIDATE')
+  if (!options || !['mechanism-fixtures', 'product'].includes(options.purpose) || !idPattern.test(options.id ?? '') || Number(!!hasSnapshot) + Number(!!hasInstallation) !== 1 || options.snapshot !== undefined && !hasSnapshot) throw platformError('INVALID_NATIVE_CANDIDATE')
   if (!path.isAbsolute(directory)) throw platformError('CANDIDATE_ABSOLUTE_DIRECTORY_REQUIRED')
   const root = path.resolve(directory), marker = path.join(root, '.ofm-native-candidate.json')
   const binding = { format: 'ofm-native-candidate/1', id: options.id, purpose: options.purpose, ...(hasSnapshot ? { snapshotSha256: digest(options.snapshot) } : { installationSha256: digest({ catalog: options.installation.catalog, initialRequests: options.installation.initialRequests ?? [] }) }) }
@@ -550,16 +574,10 @@ export async function openCandidateHost({ directory, options, extensions, ready,
         const summary = await prepareAccount(ref, signal, method), context = serviceContext(ref, summary, signal)
         const services = registrations.get(JSON.stringify([packageId, providerId]))?.services
         const serviceMethod = services?.services?.read?.methods?.[method]
-        if (context && typeof serviceMethod === 'function') {
-          const result = await serviceMethod(params, context)
-          if (method === 'usage.read') assertContract('UsageSnapshot', result)
-          else if (!Array.isArray(result)) throw platformError('CANDIDATE_INVALID_MODELS')
-          return result
-        }
-        const result = await runtime.invoke({ packageId, kind, id: providerId, method, input: params, accountRef: ref, signal })
-        if (method === 'usage.read') { assertContract('UsageSnapshot', result); if (accountKey(result.accountRef) !== accountKey(ref)) throw platformError('CANDIDATE_ACCOUNT_SCOPE_DENIED') }
-        else { if (!Array.isArray(result)) throw platformError('CANDIDATE_INVALID_MODELS'); for (const model of result) { assertContract('ModelDescriptor', model); if (model.providerId !== providerId || model.accountRef && accountKey(model.accountRef) !== accountKey(ref)) throw platformError('CANDIDATE_ACCOUNT_SCOPE_DENIED') } }
-        return result
+        const result = context && typeof serviceMethod === 'function'
+          ? await serviceMethod(params, context)
+          : await runtime.invoke({ packageId, kind, id: providerId, method, input: params, accountRef: ref, signal })
+        return validateReadResult(method, result, providerId, ref)
       }
       throw platformError('CANDIDATE_METHOD_NOT_READY')
     }
@@ -585,7 +603,13 @@ export async function openCandidateHost({ directory, options, extensions, ready,
       if (!packageIds.length) return { event, cancelled: false, outcomes: [] }
       return agentServices.hooks.dispatch(event, { scope: { packageIds, permissions: ['hooks'] }, signal: context.signal, hostContext: { ...context, hostDerived: true } })
     })
-    return { status, dispatch, applyHooks, onChanged(listener) { changeListeners.add(listener); return () => changeListeners.delete(listener) }, onClose(listener) { closeListeners.add(listener); return () => closeListeners.delete(listener) }, recordFailure, serveMcp: (...args) => lifecycle.read(() => { packageServices?.assertUsable(); return operationServices.serveMcp(...args) }), async close() {
+    // Live provider scopes. The product host installs through the store, so the
+    // provider set changes while the process is up; a caller that captured it at
+    // boot would keep asking about packages that are no longer mounted.
+    const providerScopes = () => runtime.listInstalled()
+      .filter(item => item.enabled)
+      .flatMap(item => (item.manifest.contributes.providers ?? []).map(descriptor => ({ packageId: item.manifest.id, providerId: descriptor.id })))
+    return { status, dispatch, applyHooks, providerScopes, onChanged(listener) { changeListeners.add(listener); return () => changeListeners.delete(listener) }, onClose(listener) { closeListeners.add(listener); return () => closeListeners.delete(listener) }, recordFailure, serveMcp: (...args) => lifecycle.read(() => { packageServices?.assertUsable(); return operationServices.serveMcp(...args) }), async close() {
       if (closed) return; closed = true; lifecycle.close()
       await Promise.allSettled([...closeListeners].map(listener => Promise.resolve().then(listener))); closeListeners.clear()
       await agentServices.close(); await operationServices.close(); await transport.shutdown(); await authority.close(); await packageServices?.close(); await providerState.close()

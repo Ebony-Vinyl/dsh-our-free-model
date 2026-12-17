@@ -8,12 +8,16 @@ export const PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'
 const headers = () => ({ 'Content-Security-Policy': PAGE_CSP, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' })
 const digest = value => createHash('sha256').update(value).digest()
 const mime = file => ({ '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2' }[path.extname(file).toLowerCase()] ?? 'application/octet-stream')
+function resolvePackageRoot(root) {
+  requireThat(typeof root === 'string' && path.isAbsolute(root), 'PAGE_RESOURCE_DENIED')
+  const stat = fs.lstatSync(root)
+  requireThat(stat.isDirectory() && !stat.isSymbolicLink(), 'PAGE_RESOURCE_DENIED')
+  return fs.realpathSync(root)
+}
 function checkedPackage(installed) {
-  const anchor = path.parse(installed.root).root
-  let ancestor = anchor
-  for (const part of path.relative(anchor, installed.root).split(path.sep).filter(Boolean)) { ancestor = path.join(ancestor, part); requireThat(!fs.lstatSync(ancestor).isSymbolicLink(), 'PAGE_RESOURCE_DENIED') }
+  const realRoot = resolvePackageRoot(installed.root)
   for (const file of Object.keys(installed.files)) {
-    let cursor = installed.root
+    let cursor = realRoot
     for (const part of file.split('/')) { cursor = path.join(cursor, part); requireThat(!fs.lstatSync(cursor).isSymbolicLink(), 'PAGE_RESOURCE_DENIED') }
   }
   return inspectPackage(installed)
@@ -66,12 +70,11 @@ export class PageHost {
   readResource({ viewId, token, scope, resourcePath } = {}) {
     const { view, installed } = this.#validate({ viewId, token, scope })
     requireThat(typeof resourcePath === 'string' && view.allowed.includes(resourcePath), 'PAGE_RESOURCE_DENIED')
-    const file = path.resolve(installed.root, resourcePath)
-    let cursor = installed.root
-    requireThat(!fs.lstatSync(cursor).isSymbolicLink(), 'PAGE_RESOURCE_DENIED')
+    const realRoot = resolvePackageRoot(installed.root)
+    let cursor = realRoot
     for (const part of resourcePath.split('/')) { cursor = path.join(cursor, part); requireThat(!fs.lstatSync(cursor).isSymbolicLink(), 'PAGE_RESOURCE_DENIED') }
-    const real = fs.realpathSync(file), relative = path.relative(installed.root, real)
-    requireThat(relative && !relative.startsWith('..') && !path.isAbsolute(relative), 'PAGE_RESOURCE_DENIED')
+    const real = fs.realpathSync(cursor), relative = path.relative(realRoot, real)
+    requireThat(relative && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative) && fs.lstatSync(real).isFile(), 'PAGE_RESOURCE_DENIED')
     const bytes = fs.readFileSync(real)
     requireThat(contentHash(bytes) === installed.files[resourcePath], 'PAGE_RESOURCE_CHANGED')
     return { bytes, mimeType: mime(resourcePath), headers: headers() }

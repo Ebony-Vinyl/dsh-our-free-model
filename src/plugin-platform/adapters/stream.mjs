@@ -1,15 +1,9 @@
 import { WireDecoder } from '../transport/wires.mjs'
+import { isContentFilterTerminal, normalizeFinishReason } from '../stream-terminal.mjs'
 import { mapAdapterError } from './errors.mjs'
 import { decodeAnthropic, decodeJsonl, decodeOpenAI } from './sse.mjs'
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value)
-
-function finishReason(value) {
-  const reason = String(value ?? '').toLowerCase()
-  if (['length', 'max_tokens', 'max_output_tokens', 'max_tokens_reached', 'incomplete'].includes(reason)) return 'length'
-  if (['tool_calls', 'tool_use', 'function_call'].includes(reason)) return 'tool_calls'
-  return 'stop'
-}
 
 function providerError(payload) {
   if (!record(payload)) return null
@@ -17,20 +11,6 @@ function providerError(payload) {
   if (payload.type === 'response.failed' || payload.response?.status === 'failed') return payload.response?.error ?? payload
   if (payload.type === 'error') return payload
   return null
-}
-
-function contentFilterReason(payload, wire, eventName) {
-  if (wire === 'openai-chat') {
-    return payload.choices?.some(choice => String(choice?.finish_reason ?? '').toLowerCase() === 'content_filter') === true
-  }
-  if (wire !== 'openai-responses') return false
-  const type = payload.type ?? eventName
-  if (eventName && payload.type && eventName !== payload.type) return false
-  const incompleteEvent = type === 'response.incomplete'
-    || (type === 'response.done' && payload.response?.status === 'incomplete')
-  const response = incompleteEvent ? payload.response
-    : payload.object === 'response' && payload.status === 'incomplete' ? payload : null
-  return String(response?.incomplete_details?.reason ?? '').toLowerCase() === 'content_filter'
 }
 
 function errorCode(error) {
@@ -61,7 +41,7 @@ export function createStreamAdapter({ now = Date.now } = {}) {
     }
     const emitFinishes = function* () {
       for (const event of deferredFinishes) {
-        yield { requestId, sequence: sequence++, ...event, reason: finishReason(event.reason) }
+        yield { requestId, sequence: sequence++, ...event, reason: normalizeFinishReason(event.reason) }
       }
       deferredFinishes.length = 0
     }
@@ -89,7 +69,7 @@ export function createStreamAdapter({ now = Date.now } = {}) {
             body: payload,
           })
         }
-        if (contentFilterReason(payload, wire, eventName)) {
+        if (isContentFilterTerminal(payload, wire, eventName)) {
           throw mapAdapterError(new Error('content blocked'), { code: 'content_blocked' })
         }
         let events

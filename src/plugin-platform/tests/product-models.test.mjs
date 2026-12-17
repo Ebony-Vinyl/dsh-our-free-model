@@ -5,15 +5,18 @@ import { subscriptionCatalog } from '../../subscription-adapter.js'
 import { STATS_INITIAL } from '../../store.js'
 import { createUsageReadModel } from '../usage-read-model.mjs'
 
-function setup() {
+function setup({ state = 'ready', enabled = true } = {}) {
   const scope = { packageId: 'sample', providerId: 'sample' }, accountRef = { ...scope, accountId: 'account' }
-  let enabled = true, changed
-  const requests = []
+  let changed
+  const requests = [], modelRequests = []
   const candidate = {
     onChanged(listener) { changed = listener; return () => { changed = undefined } },
     async dispatch(input, context) {
-      if (input.method === 'accounts.list') return [{ accountRef, enabled, state: 'ready', order: 0, modelAllowlist: [] }]
-      if (input.method === 'models.list') return [{ id: 'test/model', providerId: 'sample', contextWindow: null, maxOutput: null, operationKinds: ['chat'] }]
+      if (input.method === 'accounts.list') return [{ accountRef, enabled, state, order: 0, modelAllowlist: [] }]
+      if (input.method === 'models.list') {
+        modelRequests.push(input.params.accountRef)
+        return [{ id: 'test/model', providerId: 'sample', contextWindow: null, maxOutput: null, operationKinds: ['chat'] }]
+      }
       if (input.method === 'request.execute') {
         requests.push({ ...input.params.request, signal: context.signal })
         return (async function* () {
@@ -22,7 +25,7 @@ function setup() {
             { type: 'reasoning', payload: { text: 'thought', index: 0 } },
             { type: 'tool-call', payload: { index: 0, toolId: 'call-1', name: 'search', fragment: '{"q":' } },
             { type: 'tool-call', payload: { index: 0, fragment: '"test"}' } },
-            { type: 'usage', usage: { accountRef, fetchedAt: Date.now(), state: 'known', plan: null, credits: null, calls: null, windows: [{ id: 'input_tokens', unit: 'tokens', state: 'known', used: 5, limit: null, remaining: null, resetsAt: null }, { id: 'output_tokens', unit: 'tokens', state: 'known', used: 3, limit: null, remaining: null, resetsAt: null }] } },
+            { type: 'usage', usage: { accountRef: input.params.request.accountRef, fetchedAt: Date.now(), state: 'known', plan: null, credits: null, calls: null, windows: [{ id: 'input_tokens', unit: 'tokens', state: 'known', used: 5, limit: null, remaining: null, resetsAt: null }, { id: 'output_tokens', unit: 'tokens', state: 'known', used: 3, limit: null, remaining: null, resetsAt: null }] } },
             { type: 'finish', reason: 'tool_calls' },
           ]
           for (const [sequence, event] of events.entries()) yield { ...event, requestId: input.params.request.requestId, sequence }
@@ -32,7 +35,7 @@ function setup() {
     },
   }
   const runtime = createNativeProductModels({ candidate, snapshot: { packages: [{ manifest: { id: 'sample', contributes: { providers: [{ id: 'sample' }] } } }] } })
-  return { runtime, requests, candidate, disable() { enabled = false; changed?.() } }
+  return { runtime, requests, modelRequests, candidate, accountRef, setState(value) { state = value }, disable() { enabled = false; changed?.() } }
 }
 
 test('native catalog enters existing picker without guessed model capacities', async () => {
@@ -72,6 +75,99 @@ test('disabled native account cannot dispatch from a stale picker entry', async 
   await assert.rejects(runtime.complete({ model: id, messages: [] }), error => ['AUTH_REQUIRED', 'NOT_FOUND'].includes(error.code))
   assert.equal(requests.length, 0)
   runtime.close()
+})
+
+test('expired native account reaches candidate model discovery and preparation refresh', async testContext => {
+  const { runtime, candidate, modelRequests, accountRef, setState } = setup({ state: 'expired' })
+  testContext.after(() => runtime.close())
+  const original = candidate.dispatch, preparations = []
+  candidate.dispatch = async (input, context) => {
+    if (input.method === 'models.list') {
+      preparations.push(input.params.accountRef)
+      setState('ready')
+    }
+    return original(input, context)
+  }
+  await runtime.refresh()
+  assert.deepEqual(modelRequests, [accountRef])
+  assert.deepEqual(preparations, [accountRef])
+  assert.equal((await candidate.dispatch({ method: 'accounts.list' }))[0].state, 'ready')
+  assert.equal(runtime.catalog()[0]?.id, 'subscription:native:sample:sample:test%2Fmodel')
+})
+
+test('expired native account reaches candidate execution preparation from a stale binding', async testContext => {
+  const { runtime, candidate, requests, accountRef, setState } = setup()
+  testContext.after(() => runtime.close())
+  await runtime.refresh()
+  const model = runtime.catalog()[0].id, original = candidate.dispatch, preparations = []
+  setState('expired')
+  candidate.dispatch = async (input, context) => {
+    if (input.method === 'request.execute') {
+      preparations.push(input.params.request.accountRef)
+      setState('ready')
+    }
+    return original(input, context)
+  }
+  const outcome = await runtime.complete({ model, messages: [] })
+  assert.equal(outcome.text, 'real wire shape')
+  assert.deepEqual(preparations, [accountRef])
+  assert.deepEqual(requests.map(row => row.accountRef), [accountRef])
+  assert.equal((await candidate.dispatch({ method: 'accounts.list' }))[0].state, 'ready')
+})
+
+test('disabled expired native account cannot discover models', async testContext => {
+  const { runtime, modelRequests } = setup({ state: 'expired', enabled: false })
+  testContext.after(() => runtime.close())
+  await runtime.refresh()
+  assert.deepEqual(runtime.catalog(), [])
+  assert.deepEqual(modelRequests, [])
+})
+
+test('other native account states cannot discover or execute models', async testContext => {
+  for (const state of ['disabled', 'logged-out', 'pending', 'error', 'refreshing', 'unknown', null, undefined]) {
+    await testContext.test(String(state), async subtestContext => {
+      const { runtime, requests, modelRequests, setState } = setup()
+      subtestContext.after(() => runtime.close())
+      await runtime.refresh()
+      const model = runtime.catalog()[0].id
+      setState(state)
+      await assert.rejects(runtime.complete({ model, messages: [] }), { code: 'AUTH_REQUIRED' })
+      assert.equal(requests.length, 0)
+      await runtime.refresh()
+      assert.deepEqual(runtime.catalog(), [])
+      assert.equal(modelRequests.length, 1)
+    })
+  }
+})
+
+test('expired native accounts without credentials remain subject to candidate preparation refusal', async testContext => {
+  for (const method of ['models.list', 'request.execute']) {
+    await testContext.test(method, async subtestContext => {
+      const { runtime, candidate, requests, accountRef, setState } = setup()
+      subtestContext.after(() => runtime.close())
+      await runtime.refresh()
+      const model = runtime.catalog()[0].id, attempts = [], original = candidate.dispatch
+      setState('expired')
+      candidate.dispatch = async (input, context) => {
+        if (input.method === 'accounts.list') return (await original(input, context)).map(row => ({ ...row, credential: null }))
+        if (input.method === method) {
+          attempts.push(input.params.accountRef ?? input.params.request.accountRef)
+          throw Object.assign(new Error('Synthetic account has no credential'), { code: 'CANDIDATE_ACCOUNT_UNAVAILABLE' })
+        }
+        return original(input, context)
+      }
+      if (method === 'models.list') {
+        await runtime.refresh()
+        assert.deepEqual(runtime.catalog(), [])
+      } else {
+        const chunks = []
+        await assert.rejects(runtime.complete({ model, messages: [] }, chunk => chunks.push(chunk)), { code: 'CANDIDATE_ACCOUNT_UNAVAILABLE' })
+        assert.deepEqual(chunks, [])
+      }
+      assert.deepEqual(attempts, [accountRef])
+      assert.equal(requests.length, 0)
+    })
+  }
 })
 
 test('upstream error status and retryability reach the existing gateway completion seam', async () => {
@@ -125,6 +221,47 @@ test('hook model changes resolve only current allowed models and always release 
   await assert.rejects(runtime.complete({ model: runtime.catalog()[0].id, messages: [] }), { code: 'NOT_FOUND' })
   assert.equal(requests.length, 1); assert.equal(phases.at(-1), 'cleanup')
   runtime.close()
+})
+
+test('hook model remapping applies the same account eligibility and allowlist checks', async testContext => {
+  for (const row of [
+    { state: 'ready', allowed: true },
+    { state: 'expired', allowed: true },
+    { state: 'logged-out', allowed: false },
+    { state: 'pending', allowed: false },
+    { state: 'error', allowed: false },
+    { state: 'unknown', allowed: false },
+    { state: 'expired', enabled: false, allowed: false },
+    { state: 'expired', modelAllowlist: ['first'], allowed: false },
+  ]) {
+    await testContext.test(JSON.stringify(row), async subtestContext => {
+      const { runtime, candidate, requests, accountRef } = setup()
+      subtestContext.after(() => runtime.close())
+      const mappedRef = { ...accountRef, accountId: 'mapped-account' }, original = candidate.dispatch
+      let mapped = { state: 'ready', enabled: true, modelAllowlist: ['second'] }
+      candidate.dispatch = async (input, context) => {
+        if (input.method === 'accounts.list') return [
+          { accountRef, enabled: true, state: 'ready', order: 0, modelAllowlist: ['first'] },
+          { accountRef: mappedRef, order: 1, ...mapped },
+        ]
+        if (input.method === 'models.list') return [{ id: 'first', operationKinds: ['chat'] }, { id: 'second', operationKinds: ['chat'] }]
+        return original(input, context)
+      }
+      candidate.applyHooks = async event => ({ event: event.type === 'messages' ? { ...event, payload: { ...event.payload, model: 'second' } } : event, cancelled: false })
+      await runtime.refresh()
+      const model = runtime.catalog().find(value => value.id.endsWith(':first')).id
+      const { allowed, ...current } = row
+      mapped = { ...mapped, ...current }
+      if (allowed) {
+        await runtime.complete({ model, messages: [] })
+        assert.deepEqual(requests.map(value => value.accountRef), [mappedRef])
+        assert.equal(requests[0].modelId, 'second')
+      } else {
+        await assert.rejects(runtime.complete({ model, messages: [] }), { code: 'AUTH_REQUIRED' })
+        assert.equal(requests.length, 0)
+      }
+    })
+  }
 })
 
 test('native completions populate the existing usage ledger with exact account attribution', async () => {

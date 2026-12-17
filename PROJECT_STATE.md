@@ -1,5 +1,47 @@
 # OFM 项目状态记忆
 
+## EAC 模型维护
+
+旧配置仅在本机保留。直连、预览和依赖这些模型的远程操作已停用，返回 503。以下记录反映历史版本，当前接口以 [维护说明](docs/local-hub/eac-capabilities.md) 为准。
+
+## 2026-12-13 两棵开发树合并与 EAC Star 门禁（本地集成分支）
+
+集成分支 `integrate/eac-star-gate-20261212`，工作树 `D:\our free model\.ofm-integration-20261212`，基于 `fix/disclaimer-dialog-center-20261212`，合并主工作树 EAC 能力源码与临时工作树的弹窗居中修复。未 push，未发布。
+
+| 范围 | 结果 | 验证 |
+| --- | --- | --- |
+| EAC 模型目录 | 42 条目录中 17 条实测可用（15 chat/vision/safety + 2 embedding）进入可选列表；25 条 404/历史/临时 503 保留在 `unverifiedModels` 并记录原因，不再进入 picker | `eac-capability-catalog-test` 8/8 |
+| Star 门禁 | `postAggregateJson`/`postAggregateStreamed` 统一要求 EAC `authorized && starred`、状态新鲜；缺失/过期/无 lane/网关失败均在 EAC 上游前 403 `STAR_REQUIRED`；Local Hub 映射 403 `LH_FORBIDDEN` | star-gate、eac-ports、capability-wiring 17/17 |
+| 前端 | Local Studio 新增检索、结构化、router/review 历史、guard 策略编辑与结构化决策、research 报告列表；导航 18 项；修复 `hubRequest` 默认 GET/POST 回归与 QQ 导航能力 ID；已测试的实验性能力可运行并保留 experimental 标记 | 七页 1440/820 浏览器验收、三操作通过 |
+| Star UI | 插件端与独立端模型页在未授权时显示锁、EAC 登录与 GitHub Star 入口，禁用测试；EAC 未返回 repo 时使用默认仓库 | typecheck/build、浏览器锁定态 |
+| DSH 内核 | peer 范围保留 0.2.2 系列并加入 `^0.3.0-rc.1`；适配 0.3 图片目标字段、账号池 `ctx.get`；`dsh-llm-legacy` 固定 0.1.5-rc.2 | 内核契约测试 5/5 |
+| 安全 | 聚合成功/失败/流式 JSON 统一线性脱敏（含 Unicode 转义与键名，保留数字/布尔/null）、32 MiB 上限、总开关、EAC 已验证模型白名单与按实例授权；guard 冲突标签/重复键 fail closed、审计类别修复；WebP 去除 EXIF/XMP/ICCP；research 解析线性预算；retrieval 删除回收不可达分片 | guard 33/33、aggregate/embedding 33/33、star-gate/ports/wiring 17/17、research 27/27、retrieval 27/27、vision 11/11 |
+
+全量 `packages/local-hub` 测试 455/455；`scripts/local-hub-capability-e2e.mjs` 六类能力与 embedding 通过；独立端 typecheck、UI build、插件 client build `--check` 通过。25 条未验证 EAC 模型没有进入 picker；真实 GitHub Star/EAC 授权与 EAC 上游未在本轮重新执行，17 条可用性沿用 2026-12-12 的真实探测证据。结构化预测仍为 `verified:false`，默认无 invoke；部分旧管理接口仍只在源码/API 层存在，未新增页面。
+
+## 架构治理基线（2026-12-06，本地隔离 worktree）
+
+- 基线：`origin/main` = `5a441a83`（2026-12-05）。
+- 本轮开发分支：`arch/dev-baseline-20261206`，worktree `D:\our free model\.ofm-arch-dev`；扩展仓基线 `568d634`，分支 `arch/ext-dev-baseline-20261206`，worktree `D:\our free model\.ofm-ext-dev`。
+- 基线验证：`node scripts/test-all.mjs --mode contributor` = 149/151；失败项 `workbench-management`（engine/start 500）与 `standalone-package`（Windows ACL 启动预算超时），均为基线既有问题。
+- 历史治理分支 `refactor/ofm-architecture-entropy`（`cbd7c917`）与 main 双向分叉，只作实现参考；其 PASS 不自动适用于本基线。
+- 治理入口与任务池见 [docs/architecture-governance](docs/architecture-governance/README.md)；本目录所有提交仅保留在本地，未 push。
+
+## 2026-12-05 issue/PR 修复批次（本地）
+
+本批在 `release/fixes-20261205` 上按修复组 cherry-pick，基于 main `8ff3402f`；未包含 UI roster 大改（留在本地 `fix-ui-models-20261205`）。
+
+- 安装/加载：#1094/#1077/#1096/#1029 硬链接、#1080 LobsterAI 命名空间、#728 import 退避、#987 scoped 身份。
+- 更新/签到：#1083 update cadence + auto-checkin fail-closed；#1082 uninstall 清理。
+- 渠道：#990 30 分钟排队、#959/#994 ZCode 空 ack、#1055 TRAE 413/200K、#716 needsReauth、#1092 MiniMax tool name、#783/#849 Qoder 动态目录、Gemini 404/并发。
+- 模型：#1104 官方 GLM-5.4/Gemini 4 Carbon-Argon/Qwen4-Max；TRAE plan identity。
+- 安全：#947 部分（disclaimer v3、显式凭据发现、EAC 正文告知、隐私文档）；运营方政策/签名仍待。
+- 测试：全量 148/151；scoped-publish 已由 helper 修复、standalone-package 单跑通过、workbench-management 在干净 main 同样失败（Windows 引擎启动，既有）；关键套件与实机 standalone/desktop 通过。
+
+## EAC GitHub 授权（2026-12-03，本地分支）
+
+修复 #1031、#1032、#1033、#1079 涉及的挂载路径、一次性换码和界面状态。贡献者套件 144/144 通过；本机 DSH 隔离 profile 配合本地 GitHub 替身验证了授权、限流恢复、换码响应丢失及状态核验失败。生产网关仍待部署。
+
 ## 当前修复任务（2026-11-29）
 
 - 范围：按总控授权修复 full-137 分支第 1–9 项；第 10 项真实账号/真实上游验收不执行。两仓在同一隔离父目录的本地 `dev/full-137-packages` 分支提交，没有 push、发布或签名操作，原工作区 HEAD/状态已回读一致。

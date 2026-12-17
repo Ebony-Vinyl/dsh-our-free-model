@@ -1,0 +1,6 @@
+﻿[
+  {"input":"Dr. Smith checked the U.S. results. Everything is ready now!","chunks":["Dr. Smith checked the U.S. results.","Everything is ready now!"]},
+  {"input":"我已经找到了这个问题的主要原因，现在开始修复。修复完成后会运行测试。","chunks":["我已经找到了这个问题的主要原因，","现在开始修复。","修复完成后会运行测试。"]},
+  {"input":"He said “First. Second!” and left. Next.","chunks":["He said “First. Second!” and left.","Next."]},
+  {"input":"Value is 3.14 and e.g. a test. Done!","chunks":["Value is 3.14 and e.g. a test.","Done!"]}
+]

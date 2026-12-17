@@ -162,28 +162,39 @@
    绝不把高度写进动画的 from —— 动画不跑时柱子会消失。 */
 .usage-day-bar {
   width: min(100%, 30px);
-  min-height: 2px;
+  height: 100%;
   border-radius: var(--r-xs) var(--r-xs) 0 0;
   background: linear-gradient(to top, var(--fg-2), var(--fg-0));
   transform-origin: bottom center;
-  animation: m-bar-grow 620ms var(--ease-out-expo) both;
-  transition: filter var(--dur-fast) ease;
+  transition: transform var(--dur-slow) var(--ease-out-expo), opacity var(--dur-fast) ease;
 }
 .usage-day-bar.zero { background: var(--line-2); }
-.usage-day:nth-child(1) .usage-day-bar { animation-delay: 40ms; }
-.usage-day:nth-child(2) .usage-day-bar { animation-delay: 55ms; }
-.usage-day:nth-child(3) .usage-day-bar { animation-delay: 70ms; }
-.usage-day:nth-child(4) .usage-day-bar { animation-delay: 85ms; }
-.usage-day:nth-child(5) .usage-day-bar { animation-delay: 100ms; }
-.usage-day:nth-child(6) .usage-day-bar { animation-delay: 115ms; }
-.usage-day:nth-child(7) .usage-day-bar { animation-delay: 130ms; }
-.usage-day:nth-child(8) .usage-day-bar { animation-delay: 145ms; }
-.usage-day:nth-child(9) .usage-day-bar { animation-delay: 160ms; }
-.usage-day:nth-child(10) .usage-day-bar { animation-delay: 175ms; }
-.usage-day:nth-child(n+11) .usage-day-bar { animation-delay: 190ms; }
+.usage-day:hover .usage-day-bar { opacity: .8; }
+.usage-day:hover .usage-day-bar.zero { background: var(--line-3); }
 
-.usage-day:hover .usage-day-bar { filter: brightness(1.15); }
-.usage-day:hover .usage-day-bar.zero { filter: none; background: var(--line-3); }
+.chart-tooltip {
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  max-width: 180px;
+  padding: 4px 6px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-xs);
+  background: var(--bg-0);
+  color: var(--fg-0);
+  font-family: var(--mono-font);
+  font-size: 10px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) ease;
+}
+.usage-day:hover .chart-tooltip,
+.usage-day:focus-visible .chart-tooltip { opacity: 1; }
+.usage-day:first-child .chart-tooltip { left: 0; transform: none; }
+.usage-day:last-child .chart-tooltip { left: auto; right: 0; transform: none; }
 
 .usage-day span {
   font-family: var(--mono-font);
@@ -208,9 +219,21 @@
 
 /* ── 按模型统计 ───────────────────────────────────────────────────────────── */
 .usage-model-panel {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 820px;
   display: flex;
   flex-direction: column;
   animation: m-rise var(--dur-slow) var(--ease-out-expo) 160ms both;
+}
+
+.usage-stale { margin: 0; color: var(--fg-2); font-size: 11.5px; }
+.usage-delayed-skeleton { display: flex; gap: 12px; min-height: 8px; }
+.usage-delayed-skeleton > span { flex: 1; border-radius: var(--r-xs); background: var(--line-2); }
+.usage-model-table tbody tr { height: 72px; }
+.usage-window-empty .ui-button { margin-left: 8px; }
+[data-motion="off"] .usage-day-bar { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .usage-day-bar { transition: none; }
 }
 
 .usage-model-filters {

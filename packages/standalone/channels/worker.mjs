@@ -110,7 +110,9 @@ async function models() {
     const alias = aliasesByModel.get(row.id)
     return alias === undefined ? [baseRow] : [{ ...baseRow, id: alias }, baseRow]
   })
-  return { rows, sources }
+  const accounts = (await ctx.accountPool.listAllAccounts()).filter(account => adapters.has(account.provider))
+    .map(account => ({ id: account.id, provider: account.provider, enabled: account.enabled, refreshable: account.refreshable }))
+  return { rows, sources, accounts }
 }
 
 async function rpc(call, signal) {
@@ -191,5 +193,5 @@ parentPort.on('message', async message => {
   } finally { controllers.delete(id) }
 })
 
-apply(ctx, { disableOpencode: true })
+apply(ctx, { disableOpencode: true, onHealth: sample => send({ type: 'health', sample }) })
 send({ type: 'ready', providers: [...adapters.keys()] })

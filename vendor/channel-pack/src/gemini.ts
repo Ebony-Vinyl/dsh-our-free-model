@@ -40,8 +40,8 @@
  *
  * ## 实测确认的三条事实（计划 §七）
  *
- * - **模型名是准入钥匙**：发裸 `gemini-3.8-flash` 上游 404，必须带档位后缀
- *   （`gemini-3.8-flash-high`）。
+ * - **模型名是准入钥匙**：3.8 主模型使用 `gemini-3.8-flash-tiered`；
+ *   用户选择的思考档位只决定预算，不拼接到上游模型名。
  * - **lite 已整体移除**（用户 2026-10-03 拍板「不要 lite 模型」）：真机实测
  *   `gemini-3.8-flash-lite` 在两端点上**恒 404**
  *   （`{"error":{"code":404,"message":"Requested entity was not found.","status":"NOT_FOUND"}}`），
@@ -411,6 +411,14 @@ export type GeminiTier = 'low' | 'medium' | 'high' | 'tiered'
 /** 主模型上游名（**不带**档位后缀，后缀由 {@link geminiModelSpec} 拼）。 */
 export const GEMINI_UPSTREAM_FLASH = 'gemini-3.8-flash'
 
+export const GEMINI_WIRE_TIER: GeminiTier = 'tiered'
+export const GEMINI_ALTERNATE_MODEL_IDS: readonly string[] = [
+  'gemini-3-flash',
+  'gemini-2.5-flash',
+  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
+]
+
 export const GEMINI_BUDGET_LOW = 1_000
 export const GEMINI_BUDGET_MEDIUM = 4_000
 export const GEMINI_BUDGET_HIGH = 10_000
@@ -520,24 +528,14 @@ export function geminiCanonicalModelId(modelId: string): string {
 /**
  * 由「模型 id + 用户选的档位」得出上游模型规格。
  *
- * ⚠️ 模型名必须带档位后缀 —— 它是上游的准入钥匙（见文件头实测）。
- *
- * ⚠️ **`modelId` 严格校验**：静态表（{@link GEMINI_FALLBACK_MODELS}）只暴露
- * `gemini-3.8-flash` 一个模型，upstream 恒为 `gemini-3.8-flash-<tier>`。
- * 曾经「任何 id 都放行」是有意的宽容（网关实测 `gemini/gemini-9.9-fake`、
- * `gemini/totally-bogus` 均 200 并正常作答 —— 名字根本没参与上游请求），
- * 但宽容的代价是**用户写错模型名时静默跑出 3.8 的答案且无任何征兆**
- * （不报错、不降级、答案就是不对，极难排查），故改为拒绝：未知 id 直接抛
- * `INVALID_REQUEST`，不发上游请求。带档位的 3.8 名（`gemini-3.8-flash-high`
- * 等，来自限流标记 / 探测链路）经 {@link geminiCanonicalModelId} 归一化后
- * 放行。
- * **加第二个模型时必须先用 `modelId` 选 upstream** —— 否则表里两个模型会撞车
- * （用户选 A、实际跑 B），症状与上述宽容完全相同。
+ * 3.8 主模型固定使用 `-tiered` 上游后缀；思考档位独立控制预算。
+ * 容量回退候选使用裸名，且不加入公开目录。未知 id 仍抛 `INVALID_REQUEST`。
  */
 export function geminiModelSpec(modelId: string, effort?: string): GeminiModelSpec {
-  if (geminiCanonicalModelId(modelId) !== GEMINI_UPSTREAM_FLASH) {
+  const canonical = geminiCanonicalModelId(modelId)
+  if (canonical !== GEMINI_UPSTREAM_FLASH && !GEMINI_ALTERNATE_MODEL_IDS.includes(canonical)) {
     throw new LlmError(
-      `gemini: 模型 "${modelId}" 不在本 provider 目录中（仅支持 ${GEMINI_UPSTREAM_FLASH}）`,
+      `gemini: 模型 "${modelId}" 不在本 provider 目录中（支持 ${GEMINI_UPSTREAM_FLASH}、${GEMINI_ALTERNATE_MODEL_IDS.join('、')}）`,
       'INVALID_REQUEST',
       // ⚠️ `status` 只落在 `LlmError.failure`（不是顶层属性），且网关的
       // `failureToOpenAiError` 两处都要读 —— 见 `openai-gateway/stream.ts`。
@@ -546,7 +544,7 @@ export function geminiModelSpec(modelId: string, effort?: string): GeminiModelSp
   }
   const tier = geminiEffortToTier(effort)
   return {
-    upstream: `${GEMINI_UPSTREAM_FLASH}-${tier}`,
+    upstream: canonical === GEMINI_UPSTREAM_FLASH ? `${canonical}-${GEMINI_WIRE_TIER}` : canonical,
     tier,
     thinkingBudget: geminiThinkingBudget(tier),
     includeThoughts: true,

@@ -75,9 +75,10 @@ export const TRAE_LOGIN_TIMEOUT_MS = 10 * 60 * 1000
  *
  * - `machine_id`：32 位 hex 字符串（设备指纹），登录时生成，**不可每次重新生成**。
  *   上传端按 `machine_id` 标识设备，换机器需要重新登录。
- * - `device_id`：16 位纯数字（签到设备号），登录时生成。同一天内两个账号
+ * - `device_id`：32 位 hex，登录时生成（{@link generateDeviceId}）。同一天内两个账号
  *   共用同一 device_id 会让签到互斥（第二个账号报已签到）。
- *   因此每个账号必须有自己的 device_id。
+ *   因此每个账号必须有自己的 device_id。对话与签到请求头实际发送的是按 uid
+ *   派生的 15 位数字（{@link traeChatDeviceId}、`traeCheckinHeaders`）。
  * - `refresh_token`：ExchangeToken 每次返回会轮换，续期后必须回写。
  */
 export interface TraeCredential {
@@ -217,13 +218,41 @@ export function traeSOLOHeaders(
     'X-Device-Brand': product.deviceBrand,
     'Request-Traffic-Type': 'prod',
   }
-  if (credential.machine_id.length > 0) {
-    headers['X-Machine-Id'] = deriveRotatingMachineId(credential.machine_id, machineIdGeneration)
-  }
-  if (credential.device_id.length > 0) {
-    headers['X-Device-Id'] = credential.device_id
-  }
+  headers['X-Machine-Id'] = deriveRotatingMachineId(traeChatMachineId(credential), machineIdGeneration)
+  headers['X-Device-Id'] = traeChatDeviceId(credential)
   return headers
+}
+
+/** TRAE 对话端点使用的设备号形态：15 位纯数字。 */
+const TRAE_CHAT_DEVICE_ID_PATTERN = /^\d{15}$/
+
+/**
+ * 对话与模型列表请求使用的 `X-Device-Id`。
+ *
+ * 登录时生成的 `device_id` 是 32 位 hex（{@link generateDeviceId}）。TRAE 对话端点
+ * 拒收这种形态，返回 HTTP 200 + SSE `code 4011`（文案是限流，实际与额度无关，
+ * issue #1169）。这里改用与签到相同的 uid 派生 15 位数字（{@link deriveDeviceId15}），
+ * 每个账号一个稳定设备号，签到与对话共用同一身份。已是合法形态的值原样保留；
+ * 缺 uid 时使用已持久化的设备身份派生，不修改登录或签到凭据。
+ */
+export function traeChatDeviceId(credential: TraeCredential): string {
+  const raw = typeof credential.device_id === 'string' ? credential.device_id.trim() : ''
+  if (TRAE_CHAT_DEVICE_ID_PATTERN.test(raw)) return raw
+  return deriveDeviceId15(traeChatIdentitySeed(credential))
+}
+
+export function traeChatMachineId(credential: TraeCredential): string {
+  const raw = typeof credential.machine_id === 'string' ? credential.machine_id.trim().toLowerCase() : ''
+  if (/^[0-9a-f]{64}$/.test(raw)) return raw
+  return createHash('sha256').update(`trae-chat-machine:${traeChatIdentitySeed(credential)}`, 'utf8').digest('hex')
+}
+
+function traeChatIdentitySeed(credential: TraeCredential): string {
+  const uid = typeof credential.uid === 'string' ? credential.uid.trim() : ''
+  if (uid.length > 0) return uid
+  const machineId = typeof credential.machine_id === 'string' ? credential.machine_id.trim() : ''
+  const deviceId = typeof credential.device_id === 'string' ? credential.device_id.trim() : ''
+  return JSON.stringify([machineId, deviceId])
 }
 
 /**
@@ -631,6 +660,8 @@ export function applyTraeRefresh(
 
 /** TRAE 远端模型条目。 */
 export interface TraeRemoteModel {
+  accessIdentities?: readonly number[]
+  requiredPlan?: 'pro-plus'
   id: string
   name: string
   /**
@@ -769,6 +800,11 @@ export interface TraeRemoteModel {
    * `strategy=max` 的 1M 会话（见 {@link traeMaxModeFields}）。
    */
   maxMode?: boolean
+  /**
+   * 同一模型的另一条可用 Max 路由。保留完整条目，让通道、窗口、思考档位和
+   * 图片能力始终同源。只挂在合并结果上，原始条目不会引用自身。
+   */
+  maxModeRoute?: TraeRemoteModel
   /**
    * `context_window_tokens.max` —— Max 模式下的上下文窗口（通常 1000000）。
    *
@@ -1028,6 +1064,32 @@ export function readActivityDiscount(
   return endsAtSec === undefined ? { originalRate: before } : { originalRate: before, endsAtSec }
 }
 
+export const TRAE_FREE_IDENTITY = 0
+
+export function readAccessIdentities(entry: Record<string, unknown>): readonly number[] | undefined {
+  const raw = entry.display_contact_config ?? entry.DisplayContactConfig
+  if (typeof raw !== 'string' || raw.length === 0) return undefined
+  const config = parseJsonObject(raw)
+  const access = config?.access ?? config?.Access
+  if (typeof access !== 'object' || access === null) return undefined
+  const accessRecord = access as Record<string, unknown>
+  if (readBooleanField(accessRecord, 'enable') === false) return undefined
+  const data = accessRecord.data ?? accessRecord.Data
+  if (typeof data !== 'object' || data === null) return undefined
+  const identities = (data as Record<string, unknown>).identity_list
+    ?? (data as Record<string, unknown>).IdentityList
+  if (!Array.isArray(identities)) return undefined
+  const values = identities.filter((value): value is number => typeof value === 'number' && Number.isSafeInteger(value))
+  return values.length > 0 ? values : undefined
+}
+
+export function isTraePlanRestricted(model: Pick<TraeRemoteModel, 'accessIdentities' | 'requiredPlan'> | undefined): boolean {
+  if (model?.accessIdentities !== undefined && model.accessIdentities.length > 0) {
+    return !model.accessIdentities.includes(TRAE_FREE_IDENTITY)
+  }
+  return model?.requiredPlan === 'pro-plus'
+}
+
 /** 宽松解析 JSON 对象字符串；非对象（数组/标量/非法 JSON）返回 undefined。 */
 function parseJsonObject(raw: string): Record<string, unknown> | undefined {
   try {
@@ -1037,6 +1099,13 @@ function parseJsonObject(raw: string): Record<string, unknown> | undefined {
   } catch {
     return undefined
   }
+}
+
+/** 只接受可用条目显式声明的 Max 窗口，不能从受限套餐或自定义配置借用能力。 */
+export function traeMaxWindow(model: TraeRemoteModel | undefined): number | undefined {
+  if (model?.maxMode !== true || !isTraeModelUsable(model, { hideInternal: true }) || isTraePlanRestricted(model)) return undefined
+  const size = model.maxContextWindow
+  return size !== undefined && Number.isSafeInteger(size) && size > 0 ? Math.min(size, TRAE_MAX_CONTEXT_TOKENS) : undefined
 }
 
 /** 解析单条 `config_info_list` 条目（两个端点的条目形状一致）。 */
@@ -1086,6 +1155,9 @@ function parseTraeConfigEntry(
   // 计费：`display_contact_config` 里的倍率与活动折扣（两次 JSON.parse）。
   const creditsRate = readConsumptionRate(entry)
   const discount = readActivityDiscount(entry)
+  const accessIdentities = readAccessIdentities(entry)
+  const requiredPlan = /^(?:qwen[-_ ]?4[-_ ]?max)$/i.test(id) || /^qwen[-_ ]?4[-_ ]?max(?: \(Pro\+\))?$/i.test(name)
+    ? 'pro-plus' as const : undefined
   return {
     id,
     name,
@@ -1105,6 +1177,8 @@ function parseTraeConfigEntry(
     ...creditsRate === undefined ? {} : { creditsRate },
     ...discount === undefined ? {} : { originalCreditsRate: discount.originalRate },
     ...discount?.endsAtSec === undefined ? {} : { discountEndsAtSec: discount.endsAtSec },
+    ...accessIdentities === undefined ? {} : { accessIdentities },
+    ...requiredPlan === undefined ? {} : { requiredPlan },
   }
 }
 
@@ -1204,6 +1278,8 @@ export function parseTraeBatchModelList(
   const byId = new Map<string, TraeRemoteModel>()
   /** 已选条目所在通道的优先级（仅用于规则 2 的择优）。 */
   const chosenRank = new Map<string, number>()
+  // Dev 的展示选择不变。另记每个 id 能突破 Dev 上限的最佳 Max 条目。
+  const maxById = new Map<string, { model: TraeRemoteModel; size: number; rank: number }>()
   for (const group of groups) {
     if (typeof group !== 'object' || group === null) continue
     const g = group as Record<string, unknown>
@@ -1212,7 +1288,8 @@ export function parseTraeBatchModelList(
     // 整组跳过 —— 后者的模型发出去必然被上游拒（判据见本函数注释的实测表）。
     // 未声明 `function` 的组同样跳过：无通道可用时无法构造合法请求，
     // 让它进目录只会变成一个「能选中但发不出去」的条目。
-    if (channel.length === 0 || rankOf(channel) < 0) continue
+    const rank = rankOf(channel)
+    if (channel.length === 0 || rank < 0) continue
     const list = g.config_info_list ?? g.ConfigInfoList
     if (!Array.isArray(list)) continue
     for (const item of list) {
@@ -1231,10 +1308,17 @@ export function parseTraeBatchModelList(
       if (model.usage !== undefined && model.usage !== 'chat_completion') continue
       if (model.isEnabled === false) continue
       if (model.isHidden === true) continue
+      const size = traeMaxWindow(model)
+      if (size !== undefined && size > TRAE_DEV_CONTEXT_TOKENS) {
+        const best = maxById.get(model.id)
+        if (!best || size > best.size || (size === best.size && rank < best.rank)) {
+          maxById.set(model.id, { model, size, rank })
+        }
+      }
       const incumbent = byId.get(model.id)
       if (incumbent === undefined) {
         byId.set(model.id, model)
-        chosenRank.set(model.id, rankOf(channel))
+        chosenRank.set(model.id, rank)
         continue
       }
       // ⚠️ 规则 1 与 2，详见函数注释（issue IKI7WT/IKILR7）。
@@ -1248,14 +1332,17 @@ export function parseTraeBatchModelList(
         // 白名单准入已在上面跳过非白名单通道，故 `chosenRank` 与 `rankOf` 恒为
         // 0..n-1 的合法下标，不存在 `MAX_SAFE_INTEGER`。旧代码那套兜底是
         // 「优先级表只用于排序」时代的产物，现在是**不可达**的。
-        if (rankOf(channel) >= (chosenRank.get(model.id) ?? 0)) continue
+        if (rank >= (chosenRank.get(model.id) ?? 0)) continue
       }
       // 规则 3：其余情形沿用既有的「后覆盖前」。
       byId.set(model.id, model)
-      chosenRank.set(model.id, rankOf(channel))
+      chosenRank.set(model.id, rank)
     }
   }
-  return [...byId.values()]
+  return Array.from(byId.values(), model => {
+    const route = maxById.get(model.id)?.model
+    return route && route !== model ? { ...model, maxModeRoute: route } : model
+  })
 }
 
 /**
@@ -1339,7 +1426,7 @@ export function deriveCheckinDeviceId(baseDeviceId: string, generation: number):
 }
 
 /**
- * 由「基础 machine_id + 代次」派生一个轮换用的机器指纹（hex32）。
+ * 由「对话机器码 + 代次」派生一个轮换用的机器指纹（hex64）。
  *
  * ## ⚠️ 默认关闭，这是**降风控**与**身份稳定**之间的权衡开关
  *
@@ -1353,7 +1440,7 @@ export function deriveCheckinDeviceId(baseDeviceId: string, generation: number):
  * **默认关闭**，仅在显式设 `DSH_TRAE_ROTATE_MACHINE_ID=1` 时启用 ——
  * 若出现集中的 401/风控，这就是第一个可以尝试的开关。
  *
- * 同样截断到 32 位 hex（与 `machine_id` 的 hex32 格式一致）。
+ * 对话机器码保留完整 SHA-256，登录凭据里的 machine_id 不变。
  *
  * `generation <= 0` 时原样返回基础 id。
  */
@@ -1362,7 +1449,6 @@ export function deriveRotatingMachineId(baseMachineId: string, generation: numbe
   return createHash('sha256')
     .update(`${baseMachineId}#machine${Math.floor(generation)}`, 'utf8')
     .digest('hex')
-    .slice(0, 32)
 }
 
 /**
@@ -1377,11 +1463,11 @@ export function deriveRotatingMachineId(baseMachineId: string, generation: numbe
  * 即：客户端索要 131072 会把上游直接打成 4xx。这里默认按同一口径收敛，
  * 但**保留环境变量覆盖**（`DSH_TRAE_MAX_COMPLETION_TOKENS`）—— 因为本 provider
  * 走的是 `solo_work_lite` 通道，与 CN 项目实测的 `solo_agent_remote` 未必同限，
- * 若实测证明可放开，调大或设为 0（关闭收敛）即可，无需改代码。
+ * 环境变量可以进一步缩小预算；保守输出上限固定为 32000。
  */
-export const TRAE_DEFAULT_MAX_COMPLETION_TOKENS = 64_000
+export const TRAE_DEFAULT_MAX_COMPLETION_TOKENS = 32_000
 
-/** 解析输出额度上限：环境变量覆盖 > 默认 64000；显式 0 表示不收敛。 */
+/** 解析输出额度偏好；最终请求仍遵守保守的 32000 上限。 */
 export function resolveTraeMaxCompletionTokens(): number {
   const raw = Number.parseInt(process.env.DSH_TRAE_MAX_COMPLETION_TOKENS ?? '', 10)
   if (Number.isFinite(raw) && raw >= 0) return raw
@@ -1398,8 +1484,7 @@ export function clampTraeMaxTokens(
   limit: number = resolveTraeMaxCompletionTokens(),
 ): number | undefined {
   if (value === undefined || !Number.isFinite(value) || value <= 0) return value
-  if (limit <= 0) return value
-  return Math.min(value, limit)
+  return Math.min(value, limit > 0 ? limit : TRAE_DEFAULT_MAX_COMPLETION_TOKENS, TRAE_DEFAULT_MAX_COMPLETION_TOKENS)
 }
 
 // ── JSON 安全读取 ──
@@ -1450,29 +1535,23 @@ export const TRAE_DEFAULT_MODEL = 'glm-5.2'
  */
 export const TRAE_FUNCTION = 'solo_work_lite'
 
-// ── Max 模式（1M 上下文）──
+// ── Max 路由预算 ──
 
-/**
- * Max 模式的上下文窗口默认值（1M）。
- *
- * 显式开了 Max 模式的模型由远端 `context_window_tokens.max` 权威声明；
- * 该常量只在远端未声明时兜底。
- */
+/** 普通模式（Dev）维持原有的总窗口上限。 */
+export const TRAE_DEV_CONTEXT_TOKENS = 200_000
+/** Max 只使用模型声明的窗口，最高 1M。 */
 export const TRAE_MAX_CONTEXT_TOKENS = 1_000_000
 /**
- * Max 模式的提示词预算（936K）。
- *
- * 对齐 `Trae2api-cn/src/trae_remote_client.py:36` 的 `DEFAULT_MAX_PROMPT_TOKENS`：
- * 1M 总窗口里留给补全的部分，比总窗口小是刻意的（给输出留位）。
+ * 默认提示词预算（168K），为 32K 输出预留空间。
  */
-export const TRAE_MAX_PROMPT_TOKENS = 936_000
-/** Max 模式的输出上限（64K），同上文件的 `DEFAULT_MAX_OUTPUT_TOKENS`。 */
-export const TRAE_MAX_OUTPUT_TOKENS = 64_000
+export const TRAE_MAX_PROMPT_TOKENS = 168_000
+/** 保守输出上限（32K）。 */
+export const TRAE_MAX_OUTPUT_TOKENS = 32_000
 /** Max 模式的 `mode_type` 取值（同上文件的 `DEFAULT_MAX_MODE_TYPE`）。 */
 export const TRAE_MAX_MODE_TYPE = 1
 
 /**
- * 构造把远程会话钉到 **Max 模式**（1M 上下文）的 wire 字段。
+ * 构造 Max 路由字段，按远端声明约束输入与输出之和，最高 1M。
  *
  * 对齐 `Trae2api-cn/src/trae_remote_client.py:356-397` 的 `_max_mode_fields`。
  * 实测要点：
@@ -1492,7 +1571,8 @@ export function traeMaxModeFields(
   maxContext: number,
   outputMax?: number,
 ): Record<string, unknown> {
-  const context = maxContext > 0 ? maxContext : TRAE_MAX_CONTEXT_TOKENS
+  const context = Math.min(Number.isFinite(maxContext) && maxContext > 0 ? maxContext : TRAE_DEV_CONTEXT_TOKENS, TRAE_MAX_CONTEXT_TOKENS)
+  const output = Math.min(outputMax !== undefined && Number.isFinite(outputMax) && outputMax > 0 ? outputMax : TRAE_MAX_OUTPUT_TOKENS, TRAE_MAX_OUTPUT_TOKENS, context)
   return {
     model_auto_selection: {
       strategy: 'max',
@@ -1502,8 +1582,8 @@ export function traeMaxModeFields(
     model_selection_strategy: 'max',
     mode_type: TRAE_MAX_MODE_TYPE,
     context_window_size: context,
-    prompt_max_tokens: TRAE_MAX_PROMPT_TOKENS,
-    max_tokens: outputMax !== undefined && outputMax > 0 ? outputMax : TRAE_MAX_OUTPUT_TOKENS,
+    prompt_max_tokens: context - output,
+    max_tokens: output,
   }
 }
 
@@ -1529,6 +1609,7 @@ export function transformToSOLOBody(
   openaiBody: Record<string, unknown>,
   modelMapping?: string,
   channel?: string,
+  logger?: { warn?: (...args: unknown[]) => void },
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {
     ...openaiBody,
@@ -1554,7 +1635,7 @@ export function transformToSOLOBody(
   normalizeToolChoice(body)
 
   // ── tools.parameters 序列化 ──
-  normalizeTools(body)
+  normalizeTools(body, logger)
 
   return body
 }
@@ -1597,8 +1678,20 @@ function transformSOLOMessage(msg: Record<string, unknown>): Record<string, unkn
     // 无 content 的消息（如纯 tool_calls assistant）跳过
   } else if (typeof content === 'string') {
     result.content = [{ type: 'text', text: content }]
+  } else if (Array.isArray(content)) {
+    // The array invariant is explicit here (#1296): the upstream wants blocks,
+    // and a bare string or a nested object inside the array is exactly the
+    // opaque 4001 this funnel exists to prevent. Multimodal blocks
+    // ({type:'image_url', ...}) pass through unchanged.
+    result.content = content.flatMap(part => {
+      if (typeof part === 'string') return [{ type: 'text', text: part }]
+      if (typeof part === 'object' && part !== null && typeof (part as Record<string, unknown>).type === 'string') return [part]
+      return []
+    })
+  } else if (typeof content === 'object') {
+    const block = content as Record<string, unknown>
+    result.content = typeof block.type === 'string' ? [block] : [{ type: 'text', text: JSON.stringify(block) }]
   }
-  // 已经是数组 → 透传（兼容多模态）
 
   return result
 }
@@ -1668,26 +1761,54 @@ function normalizeToolChoice(body: Record<string, unknown>): void {
  * SOLO 上游要求 parameters 是 string 类型，OpenAI 标准是 object，
  * 因此须把 parameters 对象序列化为 JSON 字符串。
  */
-function normalizeTools(body: Record<string, unknown>): void {
+function normalizeTools(body: Record<string, unknown>, logger?: { warn?: (...args: unknown[]) => void }): void {
   const raw = body.tools
-  if (!Array.isArray(raw) || raw.length === 0) return
+  // A non-array tools value is not something the upstream can read; passing it
+  // through unnormalised (#1296) only turns a local mistake into an upstream 4001.
+  if (raw === undefined) return
+  if (!Array.isArray(raw)) {
+    delete body.tools
+    delete body.tool_choice
+    return
+  }
+  if (raw.length === 0) return
 
   const out: unknown[] = []
-  for (const item of raw) {
+  let droppedChoice = false
+  for (const [index, item] of raw.entries()) {
     if (typeof item !== 'object' || item === null) continue
     const t = item as Record<string, unknown>
     const fn = t.function as Record<string, unknown> | undefined
-    if (fn === undefined) continue
+    if (!fn || typeof fn !== 'object' || Array.isArray(fn)) {
+      // Dropping silently is what made this class of failure invisible (#1296).
+      logger?.warn?.(`[channel-pack] trae: tools[${index}] has no function definition; dropped`)
+      continue
+    }
     const params = fn.parameters
-    if (typeof params === 'object' && params !== null) {
+    // The upstream field is a Go string: objects AND scalars must be
+    // serialized. The old object-only guard let 5/true through untouched,
+    // which the endpoint rejects with 4001 (#1296).
+    if (params !== undefined && params !== null && typeof params !== 'string') {
+      if (Array.isArray(params)) {
+        if (typeof fn.name === 'string' && fn.name.trim() === body.tool_choice) droppedChoice = true
+        // A JSON-encoded array is syntactically a string schema but not a
+        // valid one -- the model would be told nothing useful. Drop the tool.
+        logger?.warn?.(`[channel-pack] trae: tools[${index}] parameters is an array, not a schema; dropped`)
+        continue
+      }
       fn.parameters = JSON.stringify(params)
     }
     out.push(t)
   }
   if (out.length > 0) {
     body.tools = out
+    if (droppedChoice && body.tool_choice !== 'required' && body.tool_choice !== 'auto'
+      && !out.some(tool => (tool as { function: { name?: unknown } }).function.name === body.tool_choice)) {
+      delete body.tool_choice
+    }
   } else {
     delete body.tools
+    delete body.tool_choice
   }
 }
 
@@ -1713,6 +1834,20 @@ export interface TraeSSEEvent {
   finishReason?: string
   errorCode?: number
   errorMessage?: string
+  /**
+   * `metadata` 事件里上游回显的 `session_id` —— **计费账单的聚合键**。
+   *
+   * 对齐 Go 端 `ParseSOLOLine` 的 `case "metadata"`（`solosse.go:196-199`）。
+   *
+   * ⚠️ 它只在上游**确实给了**时才有值。实测（2026-12-11）两种情形：
+   * - 请求体注入了 `session_id`：上游**原样回显**同一个值；
+   * - 没注入：上游自己生成一个 UUID 回显，但**用那个 UUID 查账单恒为空**
+   *   （账单只按客户端注入的键聚合）。
+   *
+   * 因此账单回查的键必须优先用**我们自己注入的那个值**，本字段只作交叉验证
+   * 与诊断用途。回显不一致时，适配器跳过本轮回查。
+   */
+  sessionId?: string
 }
 
 /**
@@ -1742,6 +1877,11 @@ export function parseTraeSSELine(eventName: string, dataLine: string): TraeSSEEv
   throwIfModelQueued(raw)
   const ev: TraeSSEEvent = { event }
   switch (event) {
+    case 'metadata':
+      // 上游在这一帧给出真实 session_id；账单按它聚合（见 Go 端
+      // `solosse.go:196-199` 与 `handler.go:1735` 的取值优先级）。
+      if (typeof raw.session_id === 'string' && raw.session_id.length > 0) ev.sessionId = raw.session_id
+      break
     case 'output':
       if (typeof raw.response === 'string') ev.response = raw.response
       if (typeof raw.reasoning_content === 'string') ev.reasoningContent = raw.reasoning_content

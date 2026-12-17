@@ -22,6 +22,7 @@ import {
   DEFAULT_THINKING,
   FALLBACK_MODELS,
   HOSTS,
+  isAccountRestricted,
   isQuotaError,
   isRefreshable,
   mapErrorCode,
@@ -33,6 +34,13 @@ import {
   shouldRotate,
   thinkingType,
 } from './product.js'
+
+function throwIfAccountRestricted(payload, status) {
+  if (payload instanceof AccountError && payload.code === 'ACCOUNT_RESTRICTED') throw payload
+  if (isAccountRestricted(payload)) {
+    throw new AccountError('raccoon: 账号暂时受限，请等待上游解除限制后再试（200109）', 'ACCOUNT_RESTRICTED', { status })
+  }
+}
 
 /** Headers the provider's own client sends. */
 const CLIENT_HEADERS = Object.freeze({
@@ -81,6 +89,7 @@ export function createRaccoonAdapter(deps) {
       body: JSON.stringify({ refresh_token: parsed.refresh_token }),
     })
     const body = await response.json().catch(() => ({}))
+    throwIfAccountRestricted(body, response.status)
     if (!response.ok || String(body?.code ?? '') === '200003') {
       throw new AccountError(`${PROVIDER_ID}: refresh rejected; log in again`, ACCOUNT_ERROR_CODES.AUTH, { status: response.status })
     }
@@ -118,6 +127,7 @@ export function createRaccoonAdapter(deps) {
     shouldRotate,
     recordsCooldown,
     errorCode: mapErrorCode,
+    throwIfError: throwIfAccountRestricted,
     maxAttempts: 3,
     cooldownMs: 86_400_000,
     refresh,
@@ -209,10 +219,12 @@ export function createRaccoonAdapter(deps) {
       headers: { authorization: `Bearer ${token}`, accept: 'application/json', ...CLIENT_HEADERS },
       signal,
     })
+    const text = await response.text()
+    throwIfAccountRestricted(text, response.status)
     if (!response.ok) {
       throw new AccountError(`${PROVIDER_ID}: balance unavailable (${response.status})`, ACCOUNT_ERROR_CODES.SERVER, { status: response.status })
     }
-    const body = await response.json()
+    const body = JSON.parse(text)
     if (isQuotaError(body)) return { points: 0, exhausted: true }
     const data = body?.data ?? body
     return {

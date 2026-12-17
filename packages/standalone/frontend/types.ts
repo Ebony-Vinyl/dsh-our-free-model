@@ -1,4 +1,9 @@
+export type C10Page = 'local-models' | 'multimodal-studio'
+export type LocalStudioPage = 'overview' | 'models' | 'chat' | 'router' | 'review' | 'guard' | 'research' | 'vision' | 'retrieval' | 'structured' | 'image' | 'video' | 'voice' | 'agents' | 'channels' | 'monitor' | 'benchmarks' | 'settings'
 export type Page = string
+/** One manual probe round (#1249): verdicts by model id, or why nothing was probed. */
+export type ProbeOutcome = { skipped: string, retryAt?: number, message?: string }
+  | Record<string, { state: string, latencyMs?: number, ttftMs?: number, detail?: string }>
 export type VisibilityLane = 'free' | 'kilo' | 'eac' | 'aggregate' | 'subscription' | 'combo' | 'account' | 'extension'
 
 export interface VisibilityPolicy {
@@ -9,6 +14,8 @@ export interface VisibilityPolicy {
 
 export interface Model {
   id: string
+  providerId?: string
+  testModelId?: string
   name: string
   channel: string
   routable: boolean
@@ -111,6 +118,9 @@ export interface PluginRecord {
   pageCount: number
   fileCount: number
   modelCount?: number
+  /** A row whose record is the native installation store's roster entry, not
+   *  the legacy VM lock. Such a package has no config/secret/self-test surface. */
+  nativeOwned?: boolean
 }
 export interface PluginRegistryEntry extends Omit<PluginRecord, 'enabled' | 'installedAt' | 'state' | 'error' | 'secrets' | 'values' | 'pageCount' | 'fileCount' | 'modelCount' | 'source' | 'verified' | 'builtin' | 'essential'> {
   summary?: string
@@ -137,6 +147,10 @@ export interface PluginRegistryEntry extends Omit<PluginRecord, 'enabled' | 'ins
   installable: boolean
   state: string
   fileCount: number
+  /** Present only on a row from an ofm-native-registry/1 index. It marks the
+   *  install route: the plugin-platform store, not the legacy VM installer. */
+  nativeArtifact?: unknown
+  artifactDigest?: string
 }
 export interface PluginVersion {
   version: string
@@ -187,6 +201,8 @@ export interface PluginUpdate {
 
 export interface RegistryMeta {
   source: string
+  /** Every signed document that contributed to the shelf: native first. */
+  sources?: string[]
   fetchedAt: number
   generatedAt: string
   soakHours: number
@@ -208,11 +224,27 @@ export interface Summary {
   catalogSyncedAt: number
   settings: ServiceSettings
   channels: { state: string; error?: string }
-  eacAuth?: { local?: boolean; authorized?: boolean; login?: string }
+  eacAuth?: { available?: boolean; local?: boolean; authorized?: boolean; starred?: boolean; login?: string; repo?: string; regionUnavailable?: boolean
+    mode?: string | null; unverified?: boolean; verificationFailure?: string | null; checkedAt?: number }
+  eacPreview?: { id: string; kind: string; audioInput: boolean; vision: boolean }[]
   catalog: Model[]
   plugins?: PluginsSummary | null
 }
+export interface AccountHealth {
+  calls: number
+  failed: number
+  failures: Record<string, number>
+  successPercent: number
+  firstP50: number | null
+  firstP95: number | null
+  totalP50: number | null
+  totalP95: number | null
+  cooling: number
+  cooldownUntil: number | null
+}
+export interface QuotaEstimate { validUntil: number; depletedAt: number | null; resetAt: number }
 export interface Stats {
+  health?: Record<number, AccountHealth | null>
   requests: number
   requestFailures: number
   requestFailuresEstimated?: boolean
@@ -223,9 +255,10 @@ export interface Stats {
   days: { day: string; total: number }[]
   grand: { input: number; output: number; reasoning: number }
   models: UsageModel[]
-  samples: { model?: string; ok?: boolean; error?: string; at?: number; ms?: number }[]
+  samples: { model?: string; paused?: boolean; ok?: boolean; error?: string; at?: number; ms?: number }[]
 }
 export interface UsageModel {
+  paused?: boolean
   model: string
   name: string
   calls: number
@@ -249,9 +282,10 @@ export interface Host {
   logout(): Promise<void>
   error(error: Error): void
   testModel(model: string, signal: AbortSignal): Promise<ModelTestResult>
-  refreshModels(probe: boolean, signal: AbortSignal): Promise<void>
+  /** Resolves to the probe round's outcome when `probe` is set (#1249). */
+  refreshModels(probe: boolean, signal: AbortSignal): Promise<ProbeOutcome | undefined>
   saveSettings(settings: Partial<ServiceSettings>): Promise<ServiceSettings>
   /** Lift the cooldown on every free-lane exit; returns how many were cleared. */
   clearLaneExits(): Promise<number>
-  request<T = unknown>(path: string, body?: unknown, timeoutMs?: number): Promise<T>
+  request<T = unknown>(path: string, body?: unknown, timeoutMs?: number, signal?: AbortSignal): Promise<T>
 }

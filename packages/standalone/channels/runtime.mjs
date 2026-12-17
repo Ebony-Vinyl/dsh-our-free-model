@@ -1,7 +1,9 @@
+import { recordAccountHealth } from '../../../src/health-stats.js'
 import path from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { foldForwardOutcome } from '../../../src/core/completion.js'
 import { recordTurn, recordUsage } from '../../../src/store.js'
+import { accountChannelAuthState as channelAuthSnapshot } from '../../../src/adapter.js'
 
 // Let Node inherit its supported worker flags. Re-submitting process.execArgv
 // makes node:test's synthesized process defaults fail Worker validation. An
@@ -35,6 +37,7 @@ export async function createChannelRuntime({ dataDir, logger = console, stats, o
   let closing
   let rows = []
   let providers = []
+  let auth = channelAuthSnapshot()
   let refreshing
   let refreshTimer
   let finishClose
@@ -53,6 +56,10 @@ export async function createChannelRuntime({ dataDir, logger = console, stats, o
     finishClose?.()
   })
   worker.on('message', message => {
+    if (message.type === 'health') {
+      try { if (!closed) recordAccountHealth(stats, message.sample) } catch { /* telemetry only */ }
+      return
+    }
     if (message.type === 'ready') { providers = message.providers; readyResolve(); return }
     if (message.type === 'log') { logger[message.level]?.(message.message); return }
     if (message.type === 'closed') { finishClose?.(); return }
@@ -92,13 +99,21 @@ export async function createChannelRuntime({ dataDir, logger = console, stats, o
   }
   function refresh({ report = false } = {}) {
     if (!refreshing) {
-      refreshing = call('models').then(value => { rows = value.rows; onCatalogChanged(); return value }).finally(() => { refreshing = undefined })
+      refreshing = call('models').then(value => {
+        auth = channelAuthSnapshot(value.accounts)
+        rows = value.rows.map(row => ({ ...row, needsReauth: auth.needsReauth.has(row.channel ?? row.owned_by) }))
+        onCatalogChanged()
+        return { ...value, rows, accounts: auth.accounts }
+      }).finally(() => { refreshing = undefined })
     }
     return report ? refreshing : refreshing.then(value => value.rows)
   }
   const runtime = {
     get providers() { return providers },
-    state() { return { state: failed ? 'failed' : 'ready', error: failed ? failed.message : '' } },
+    state() { return {
+      state: failed ? 'failed' : 'ready', error: failed ? failed.message : '', accounts: auth.accounts,
+      providers: Object.fromEntries(providers.map(provider => [provider, { needsReauth: auth.needsReauth.has(provider) }])),
+    } },
     publicModelRows: () => rows,
     refresh,
     handles: model => providers.some(provider => model.startsWith(`${provider}/`)),

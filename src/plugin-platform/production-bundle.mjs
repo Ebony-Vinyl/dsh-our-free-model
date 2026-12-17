@@ -20,7 +20,7 @@ function materializeArchive(root, active) {
   const document = JSON.parse(zlib.gunzipSync(compressed, { maxOutputLength: 64 * 1024 * 1024 }))
   need(document.format === 'ofm-native-archive/1' && document.bundleDigest === active.bundleDigest && Array.isArray(document.files)
     && document.files.length > 0 && document.files.length <= 4096, 'NATIVE_BUNDLE_ARCHIVE_INVALID')
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-native-archive-')), seen = new Set()
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-native-archive-'))), seen = new Set()
   try {
     let total = 0
     for (const row of document.files) {
@@ -56,29 +56,38 @@ export function writeProductionBundleArchive(root) {
   finally { fs.rmSync(temporary, { force: true }) }
   return target
 }
+function normalizeRoot(root) {
+  need(typeof root === 'string' && path.isAbsolute(root), 'NATIVE_BUNDLE_ROOT_INVALID')
+  const resolved = path.resolve(root), stat = fs.lstatSync(resolved)
+  need(stat.isDirectory() && !stat.isSymbolicLink(), 'NATIVE_BUNDLE_PATH_UNSAFE')
+  return fs.realpathSync(resolved)
+}
 function member(root, relative) {
   need(typeof relative === 'string' && /^[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*$/.test(relative) && relative.split('/').every(part => !['.', '..'].includes(part)), 'NATIVE_BUNDLE_PATH_UNSAFE')
-  const target = path.resolve(root, ...relative.split('/'))
-  let cursor = path.parse(target).root
-  for (const part of path.relative(cursor, target).split(path.sep)) { cursor = path.join(cursor, part); need(!fs.lstatSync(cursor).isSymbolicLink(), 'NATIVE_BUNDLE_PATH_UNSAFE') }
-  return target
+  let cursor = root
+  for (const part of relative.split('/')) { cursor = path.join(cursor, part); need(!fs.lstatSync(cursor).isSymbolicLink(), 'NATIVE_BUNDLE_PATH_UNSAFE') }
+  return cursor
 }
 function bytes(root, relative) {
   const target = member(root, relative), stat = fs.lstatSync(target)
-  need(stat.isFile() && stat.nlink === 1 && stat.size <= 4 * 1024 * 1024, 'NATIVE_BUNDLE_FILE_UNSAFE')
-  return fs.readFileSync(target)
+  // Package managers such as pnpm hard-link vendored bundle files (nlink > 1);
+  // bundle digests and artifact hashes enforce immutability.
+  need(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 4 * 1024 * 1024, 'NATIVE_BUNDLE_FILE_UNSAFE')
+  const content = fs.readFileSync(target)
+  need(content.length === stat.size, 'NATIVE_BUNDLE_FILE_UNSAFE')
+  return content
 }
 
 /** Consume the same F06 immutable bundle used by builtins; never build at boot. */
 export function readProductionBundle(root = defaultProductionBundleRoot()) {
-  need(typeof root === 'string' && path.isAbsolute(root), 'NATIVE_BUNDLE_ROOT_INVALID')
-  const active = JSON.parse(bytes(root, 'active.json'))
+  const bundleRoot = normalizeRoot(root)
+  const active = JSON.parse(bytes(bundleRoot, 'active.json'))
   need(active.format === 'ofm-native-active/1' && /^[a-f0-9]{64}$/.test(active.bundleDigest ?? ''), 'NATIVE_BUNDLE_ACTIVE_INVALID')
-  if (!fs.existsSync(path.join(root, 'bundles', active.bundleDigest)) && fs.existsSync(path.join(root, archiveName(active.bundleDigest)))) {
-    const loaded = materializeArchive(root, active)
+  if (!fs.existsSync(path.join(bundleRoot, 'bundles', active.bundleDigest)) && fs.existsSync(path.join(bundleRoot, archiveName(active.bundleDigest)))) {
+    const loaded = materializeArchive(bundleRoot, active)
     return { ...loaded, files: ['active.json', archiveName(active.bundleDigest)] }
   }
-  const prefix = `bundles/${active.bundleDigest}`, directory = member(root, prefix)
+  const prefix = `bundles/${active.bundleDigest}`, directory = member(bundleRoot, prefix)
   const bundle = JSON.parse(bytes(directory, 'bundle.json')), { digest, ...core } = bundle
   need(core.format === 'ofm-builtin-bundle/1' && core.fixture === false && digest === active.bundleDigest && sha256(canonical(core)) === digest, 'NATIVE_BUNDLE_DIGEST_MISMATCH')
   const profileBytes = bytes(directory, 'builtin-profile.json'), lockBytes = bytes(directory, 'ofm-packages.lock.json')

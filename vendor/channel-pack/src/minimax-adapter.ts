@@ -1,3 +1,4 @@
+import { dispatchAttempt } from './account-health.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
 import { checkQueuedResponse } from './model-queue.js'
 /**
@@ -423,12 +424,12 @@ export class MinimaxAdapter extends LlmAdapter {
     let activeAccountId = this.options.currentAccountId?.()
     if (typeof activeAccountId === 'string' && activeAccountId.length > 0) triedAccounts.add(activeAccountId)
     for (;;) {
-      const response = await fetch(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
+      const response = await dispatchAttempt(() => fetch(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
         method: 'POST',
         headers: minimaxInferHeaders(credential),
         body: JSON.stringify(payload),
         signal: options.signal,
-      }).then(checkQueuedResponse)
+      })).then(checkQueuedResponse)
       if (!response.ok) {
         const text = await response.text().catch(() => '')
         // ⚠️ 402 是**余额不足**：先标记本账号该模型并换下一个账号重试，

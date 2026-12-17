@@ -1,3 +1,4 @@
+import { dispatchAttempt, noteKind } from './account-health.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
 import { checkQueuedResponse } from './model-queue.js'
 /**
@@ -652,6 +653,7 @@ export class ClineAdapter extends LlmAdapter {
           if (currentAccountId.length === 0) return
           if (currentAccountId === markedAccountId) return
           if (!recordsClineRateLimit(response.status, errorText)) return
+          noteKind(parseClineRateLimitHint(errorText).dailyFree ? 'quota' : 'soft-rate')
           markedAccountId = currentAccountId
           await this.options.accountPool?.updateModelRateLimit(
             currentAccountId,
@@ -868,7 +870,7 @@ export class ClineAdapter extends LlmAdapter {
     options: GenerateOptions,
   ): Promise<Response> {
     try {
-      return await this.fetchImpl(`${this.product.apiBase}${CLINE_CHAT_PATH}`, {
+      return await dispatchAttempt(() => this.fetchImpl(`${this.product.apiBase}${CLINE_CHAT_PATH}`, {
         method: 'POST',
         // ⚠️ 头里的 Authorization 必须是**带 workos: 前缀**的值
         //（见 src/cline.ts 的 clineBearerValue 注释）。
@@ -879,7 +881,7 @@ export class ClineAdapter extends LlmAdapter {
         },
         body,
         signal: options.signal,
-      }).then(checkQueuedResponse)
+      })).then(checkQueuedResponse)
     } catch (error) {
       if (options.signal?.aborted === true) throw error
       if (isTransportError(error)) {

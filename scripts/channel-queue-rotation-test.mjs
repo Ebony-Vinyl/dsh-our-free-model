@@ -1,3 +1,4 @@
+import { createAccountHealth, healthId } from '../src/account-health.js'
 import assert from 'node:assert/strict'
 
 export async function verifyChannelQueueRotation() {
@@ -245,7 +246,8 @@ export async function verifyChannelQueueRotation() {
     const register = Object.entries(module).find(([name]) => /^register.*Llm$/.test(name))[1]
     for (const transport of ['http', 'sse', 'json', 'json-sse', 'open-sse', 'json-async-cancel', 'json-sse-async-cancel',
       ...provider === 'raccoon' ? ['open-sse-partial', 'json-sse-async-partial', 'json-sse-async-return'] : []]) {
-      const pool = makePool(provider), sent = []
+      const pool = makePool(provider), sent = [], samples = []
+      pool.health = createAccountHealth({ emit: row => samples.push(row) })
       const canceled = []
       let pending = false
       for (const row of pool.rows) {
@@ -296,7 +298,7 @@ export async function verifyChannelQueueRotation() {
       }
       let mounted
       const adapter = register({ llm: { registerAdapter(_ids, value) { mounted = value } } }, {
-        credentialRef: 'fixture-ref', accountPool: provider === 'opencode' ? undefined : pool,
+        credentialRef: 'fixture-ref', health: pool.health, accountPool: provider === 'opencode' ? undefined : pool,
         resolveCredential: async () => pool.rows[0].credential,
         refresh: async id => pool.resolveCredentialForAccount(id ?? 'a'),
         currentAccountId: () => 'a', fetchImpl: upstream, project: 'fixture-project',
@@ -329,6 +331,9 @@ export async function verifyChannelQueueRotation() {
         }
         const chunks = await collect(call.stream({ model, messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }] }))
         assert.deepEqual(sent, ['a', 'a', 'a', 'b'], `${provider} ${transport}: rotates before output`)
+        assert.deepEqual(samples.map(row => row.kind), ['queue', 'queue', 'queue', 'ok'], provider + ' counts physical attempts')
+        assert.deepEqual(samples.map(row => row.account), sent.map(id => healthId('channel', provider, id)), provider + ' follows rotation')
+        assert.ok(samples.every(row => row.firstMs >= 0 && row.elapsedMs >= row.firstMs))
         assert.ok(chunks.some(chunk => chunk.text === 'ok' || chunk.delta === 'ok'), `${provider} ${transport}: returns answer`)
         if (transport === 'open-sse' || transport.includes('-async-')) assert.deepEqual(canceled, ['a', 'a', 'a'], `${provider}: 所有排队响应均已完成取消`)
       } finally { globalThis.fetch = fetchBefore }
