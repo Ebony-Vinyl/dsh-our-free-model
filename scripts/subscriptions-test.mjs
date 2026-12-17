@@ -82,6 +82,41 @@ try {
     assert.equal(service.list()[0].quota.windows.length, 0)
     assert.equal(service.list()[0].models[0], 'gpt-5.4')
   })
+  await check('only Claude accepts calendar-valid zoned expiry strings', () => {
+    const input = expiresAt => ({ ...claude(), credentials: { claudeAiOauth: { accessToken: secret.claude, expiresAt } } })
+    const service = newService({ dataDir: path.join(scratch, 'bad-expiry') })
+    for (const value of ['0', '2026-12-01T12:00:00', '2026-02-30T12:00:00Z', '2026-02-29T12:00:00+03:00',
+      '2026-01-01T24:00:00Z', '2026-01-01T00:00:00+24:00']) {
+      assert.throws(() => service.import(input(value)), errorCode('INVALID_INPUT'), value)
+    }
+    const expiry_date = '2028-02-29T02:00:00Z'
+    assert.throws(() => service.import({ ...gemini(), credentials: { ...gemini().credentials, expiry_date } }), errorCode('INVALID_INPUT'))
+    for (const [i, value] of [expiry_date, '2028-02-29T10:00:00+08:00', '2028-02-28T23:00:00-03:00', Date.parse(expiry_date)].entries()) {
+      const dataDir = path.join(scratch, 'valid-expiry-' + i)
+      newService({ dataDir }).import(input(value))
+      assert.equal(JSON.parse(fs.readFileSync(privateFile(dataDir), 'utf8')).accounts[0].credentials.expiresAt, Date.parse(expiry_date))
+    }
+  })
+
+  await check('Claude ISO-string expiresAt is accepted and stored as epoch milliseconds', () => {
+    const dataDir = path.join(scratch, 'iso-expiry')
+    const service = newService({ dataDir })
+    // Claude Code writes `.credentials.json` expiresAt as an ISO 8601 string;
+    // the module must not reject the very file it claims to import.
+    const iso = new Date(Date.now() + 3600000).toISOString()
+    const row = service.import({ ...claude(), credentials: { claudeAiOauth: {
+      accessToken: secret.claude, refreshToken: secret.refresh,
+      expiresAt: iso, subscriptionType: 'max',
+    } } })
+    assert.equal(row.provider, 'claude')
+    const saved = JSON.parse(fs.readFileSync(privateFile(dataDir), 'utf8')).accounts[0]
+    assert.equal(saved.credentials.expiresAt, Date.parse(iso), 'the stored value is numeric')
+    assert.ok(saved.credentials.expiresAt > Date.now())
+    // A string that is not a date still fails safely.
+    assert.throws(() => service.import({ ...claude(), credentials: { claudeAiOauth: {
+      accessToken: secret.claude, expiresAt: 'someday',
+    } } }), errorCode('INVALID_INPUT'))
+  })
   await check('malformed credentials, providers, labels, expiry, models and formats fail safely', () => {
     const service = newService()
     const invalid = [

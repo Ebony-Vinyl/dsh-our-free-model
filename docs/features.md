@@ -26,7 +26,7 @@ README 只列能力概览。这里逐项说明它怎么工作、实测数字是�
 
 ## 账号渠道与 EAC
 
-- **十个账号渠道，一体接入**——LobsterAI（有道）、Qoder / Qoder 中国版（阿里系）、TRAE（字节）、Cline、Loomy（讯飞）、Raccoon（商汤）、MiniMax Code、ZCode（智谱）、Gemini（Google Code Assist）十个账号渠道开箱即用，外加 Kilo 免费车道与原匿名免费通道；OpenCode 账号渠道在本插件中默认停用。各渠道的登录流程、账号池、每日积分领取、模型黑名单与其本地 OpenAI 网关（Chat Completions + Responses，默认 `127.0.0.1:8326`）原样挂载与运行；凭据只写入宿主凭据库，浏览器永远拿不到明文。
+- **十一个账号渠道，一体接入**——LobsterAI（有道）、Qoder / Qoder 中国版（阿里系）、TRAE（字节）、Cline、Loomy（讯飞）、Raccoon（商汤）、MiniMax Code / MiniMax Code 国际版（minimax.cn / minimax.io）、ZCode（智谱）、Gemini（Google Code Assist）十一个账号渠道开箱即用，外加 Kilo 免费车道与原匿名免费通道；OpenCode 账号渠道在本插件中默认停用。各渠道的登录流程、账号池、每日积分领取、模型黑名单与其本地 OpenAI 网关（Chat Completions + Responses，默认 `127.0.0.1:8326`）原样挂载与运行；凭据只写入宿主凭据库，浏览器永远拿不到明文。
 
 - **MiniMax 并发续期协调**——同一服务实例内，同一凭据的手动、定时和聊天重试续期与登录保存按顺序执行，等待中的续期复用刚提交且尚未过期的令牌，包括有效期只有 1 小时的令牌。旧请求返回时会重读凭据，已被外部更新的有效凭据优先，避免旧成功响应覆盖新令牌或旧拒绝把账号误标为不可续期；外部替换的令牌已过期时最多补一次续期。不同凭据可并行，独立发起的默认/无账号池强制续期行为保持不变。
 
@@ -49,6 +49,8 @@ DeepSeek Harness 桌面端（Electron 壳）与 DSH Tauri：使用内核提供�
 **GitHub 授权闸门**：自建网关（宝塔 Node 形态）另带一道按人计的授权闸门——对话请求除签名外还需携带一枚**专属令牌**，而令牌只发给「用 GitHub 登录 + 已 star 本仓库」的账号。登录全程在浏览器里完成：设置页「EAC 渠道授权」一键发起，网关回调页确认 star 状态后签发令牌，插件自动领取，无需复制粘贴。领取令牌还需出示只在本机内存中的一次性校验值，单凭关联码领不走（部署时先升级网关，再发布新版客户端。登录途中重启宿主需重新发起）；未 star 时页面会给出 ⭐ 按钮与「我已 star，重新检查」，不必重新登录。网关默认每 12 小时用保存的授权复查一次 star，取消 star 即在复查窗口内吊销令牌；GitHub 侧不可达时保留既有判定，不会误伤已授权用户。网关只申请 `read:user` 最小权限，授权仅用于 star 复查。免费车道（opencode）不经过网关，完全不受影响。
 
 **Qoder 中国版签到与设备身份**：每日 100 Credits 的活动由服务端按设备身份下发。插件优先调用 Qoder 中国版客户端的 `runtime-info`（0.6.x 直接放在 `~/.qoder-cn/.bin/runtime-info-*`），读不到时回退到当前会话的 `umid-cache.json`，再退回旧版 `machine_token.json`；拿到成对的 `Cosy-MachineToken` / `Cosy-MachineType` 后，活动列表才会出现每日领取项。未安装客户端时插件保守降级为不带设备头，此时该账号显示「当前没有可领取的活动」；安装并登录客户端后，自动签到会如实记录「今天已领取」，不会重复领取。
+
+**ZCode 4.0 客户端契约**：ZCode 请求按官方 4.0 客户端形态发送（35 字符 CLI 身份前缀 + 1229 字符 stable 段、最多 3 个 system 块，调用方 system 并入 environment 块，prompt caching 断点保持在最后一个 system 块；官方 4.0 请求头包含版本/通道/agent/OS 标识）。旧 3.x 形态会得到 HTTP 200 空回执或被 405/3012 拒绝；当前请求形态已在 4.0 客户端协议下验证（实测场景含 Start Plan 的 GLM-5.4 等模型）。
 
 ---
 

@@ -337,13 +337,39 @@ function sessionOf(init) {
  * host — so a broad `NO_PROXY` cannot silently un-proxy the plugin's other
  * traffic (those never consulted the environment to begin with).
  */
-export function envProxyFor(hostname) {
+export function envProxyFor(target) {
   const noProxy = String(process.env.NO_PROXY ?? process.env.no_proxy ?? '')
-  if (noProxy.trim() === '*') return undefined
-  const host = String(hostname ?? '').toLowerCase()
+  // The argument may be a bare hostname (no port to match against) or the URL
+  // the lane is about to dial. `NO_PROXY` is a list with its own grammar, and
+  // comparing the raw text ignored three spellings that mean "do not proxy
+  // this": a `*` entry inside a list, a `*.host` wildcard, and a `host:port`
+  // entry. Each one silently sent the lane through a proxy the user had just
+  // excluded — the platform's own matcher (`noProxyMatches` in
+  // src/plugin-platform/transport/network.mjs) reads all three.
+  const url = target instanceof URL ? target : null
+  const host = String(url === null ? target ?? '' : url.hostname).toLowerCase().replace(/^\[|\]$/g, '')
+  const port = url === null ? '' : url.port || (url.protocol === 'https:' ? '443' : '80')
   for (const entry of noProxy.split(',').map(item => item.trim().toLowerCase()).filter(Boolean)) {
-    const bare = entry.replace(/^\./, '')
-    if (host === bare || host.endsWith(`.${bare}`)) return undefined
+    if (entry === '*') return undefined
+    let name = entry
+    let onlyPort = ''
+    if (entry.startsWith('[')) {
+      const match = /^\[([^\]]+)\](?::([0-9]+))?$/.exec(entry)
+      if (!match || net.isIP(match[1]) !== 6) continue
+      name = match[1]
+      onlyPort = match[2] ?? ''
+    } else if ((entry.match(/:/g) ?? []).length === 1) {
+      ;[name, onlyPort] = entry.split(':')
+      if (!/^[0-9]+$/.test(onlyPort)) continue
+    }
+    if (onlyPort !== '' && onlyPort !== port) continue
+    if (name.includes('%')) continue
+    if (net.isIP(name) === 6) name = new URL(`http://[${name}]`).hostname.slice(1, -1)
+    const bare = name.replace(/^\*\./, '').replace(/^\./, '')
+    if (bare === '') continue
+    // A suffix match on an address would let `2.3.4` exclude `1.2.3.4`, so the
+    // dot-boundary rule only applies to hostnames.
+    if (host === bare || (net.isIP(host) === 0 && host.endsWith(`.${bare}`))) return undefined
   }
   const https = process.env.HTTPS_PROXY ?? process.env.https_proxy ?? process.env.httpsproxy
   if (https) return new URL(String(https))
@@ -379,7 +405,7 @@ export async function laneProxyEcho({ signal, timeoutMs = 8000, proxy: requested
     const candidates = laneExitCandidates('')
     if (candidates.length > 0) { proxy = candidates[0].url; source = 'custom' }
     else {
-      const fromEnv = envProxyFor(target.hostname)
+      const fromEnv = envProxyFor(target)
       if (fromEnv !== undefined) { proxy = fromEnv; source = 'env' }
     }
   }
@@ -436,7 +462,7 @@ export async function egressFetch(url, init) {
     // configured exit can fix.
     const fallbackProxy = poolExits.length > 0 ? null
       : relay !== null ? new URL(`http://ofm:${relay.key}@${RELAY_HOST}:${relay.port}`)
-        : envProxyFor(targetUrl.hostname) ?? null
+        : envProxyFor(targetUrl) ?? null
     const isPost = (init?.method ?? (url instanceof Request ? url.method : 'GET')).toUpperCase() !== 'GET'
 
     /**

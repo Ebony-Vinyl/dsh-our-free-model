@@ -20,9 +20,9 @@
 </div>
 
 <div align="center">
-  <img src="docs/images/qq-group-571344798.png" alt="OFM技术交流[4群]入群二维码（群号：571344798）" width="220">
+  <img src="docs/images/qq-group-1128964440.png" alt="OFM技术交流[5群]入群二维码（群号：1128964440）" width="220">
   <br>
-  <b>QQ 群：571344798（OFM技术交流[4群]）</b>
+  <b>QQ 群：1128964440（OFM技术交流[5群]）</b>
   <br>
   扫码加入群聊，交流 OFM 使用心得、反馈问题与分享玩法。
 </div>
@@ -95,7 +95,7 @@ OFM 可以在本机管理模型和账号、查看用量，并通过兼容 OpenAI
 | 你想做的事 | OFM 怎么做 |
 | :--- | :--- |
 | 不填 Key 直接对话 | 免费车道直连 OpenCode 免密网关，Kilo 免费池走 Kilo 公共网关，两处都不需要账号 |
-| 用已有账号的额度 | 十个账号渠道开箱即用：LobsterAI、Qoder、Qoder 中国版、TRAE、Cline、Loomy、Raccoon、MiniMax Code、ZCode、Gemini；MiniMax 同账号的并发续期会复用新凭据，避免旧结果覆盖 |
+| 用已有账号的额度 | 十一个账号渠道开箱即用：LobsterAI、Qoder、Qoder 中国版、TRAE、Cline、Loomy、Raccoon、MiniMax Code、MiniMax Code 国际版、ZCode、Gemini |
 | 用自己买的 Key | 聚合渠道内置 76 家提供商，写入 Key 后以 `provider/model` 进入同一份清单，例如 `minimax-cn/MiniMax-M4` |
 | 控制思考花多少 | 有档位菜单的模型按原值下发 `reasoning_effort`，其余模型走预算阶梯，下发真实 token 上限 |
 | 让本机其它工具复用 | 本地网关提供 Chat Completions、Responses 与 Anthropic Messages 三种线协议 |
@@ -182,7 +182,7 @@ npm run start:standalone
 | 免费车道 | OpenCode 免密网关 | 无 |
 | Kilo 免费池 | Kilo AI 公共网关 | 无 |
 | EAC | 项目维护者部署的网关 | GitHub 登录并给本仓库点 Star |
-| 十个账号渠道 | 各渠道自己的官方端点 | 对应平台的账号 |
+| 十一个账号渠道 | 各渠道自己的官方端点 | 对应平台的账号 |
 | 聚合渠道 | 76 家提供商的官方端点 | 你自己的 Key |
 | 路由链 | 以上任意车道的组合 | 无额外要求 |
 
@@ -241,6 +241,7 @@ npm run start:standalone
 - **DSH 插件升级使用内置的 Ed25519 公钥验签。** 清单必须带发布私钥签名才能安装，镜像被投毒只会导致升级失败。持有发布私钥者可推送任意代码，这与「能推仓库」在信任模型上等同。
 - **鉴权级别取决于 composition。** 挂载了 connection 服务的宿主下与内核 `/api` 同级；极简 composition 退回结构化围栏，本机其它进程仍可访问。
 - **Qoder 中国版签到依赖官方客户端设备身份。** 每日 100 Credits 需要同一台机器上安装并登录 Qoder 中国版（客户端会生成 `runtime-info` / `umid-cache.json` 设备身份）；没有这份身份时上游只下发订阅推广，插件无法领取每日积分。安装登录后重启 DSH 即可自动识别，签到结果会如实显示「今天已领取」而不会重复领取。
+- **ZCode 需要匹配官方 4.0 客户端契约。** 旧 3.x 身份块与请求头会得到 HTTP 200 静默空回执或被 405/3012 拒绝；请求形态已在 4.0 客户端协议下验证（实测场景含 Start Plan 的 GLM-5.4 等模型）。
 
 ## 网络与隐私
 

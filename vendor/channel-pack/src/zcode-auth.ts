@@ -45,6 +45,7 @@ import type { ClaimOutcome } from './credits.js'
 import {
   isUsableZcodeCredential,
   phoneFromUserId,
+  resolveZcodeAppVersion,
   type ZcodeCredential,
 } from './zcode.js'
 import { ZCODE, type ZcodeProduct, type ZcodeRemoteModelLike } from './zcode-product.js'
@@ -523,10 +524,12 @@ export class ZcodeAuth extends Service {
       rejectUrl = reject
     })
 
+    const appVersion = resolveZcodeAppVersion(options.appVersion ?? this.product.appVersionFallback)
+
     const result = (async (): Promise<{ refName: string; credential: ZcodeCredential }> => {
       const loginResult = await runZcodeLogin({
         fetchImpl: this.fetchImpl,
-        appVersion: options.appVersion ?? this.product.appVersionFallback,
+        appVersion,
         provider: options.provider,
         onAuthorizeUrl: (url) => resolveUrl(url),
       })
@@ -581,7 +584,7 @@ export class ZcodeAuth extends Service {
         ...(phoneFromUserId(loginResult.userId) !== undefined
           ? { phone: phoneFromUserId(loginResult.userId) }
           : {}),
-        app_version: options.appVersion ?? this.product.appVersionFallback,
+        app_version: appVersion,
         source: 'plugin',
       }
       /**

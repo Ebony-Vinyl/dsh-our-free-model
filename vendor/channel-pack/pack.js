@@ -31733,24 +31733,24 @@ var OPENCODE_MODELS_DEV_URL = OPENCODE.modelsDevUrl;
 var OPENCODE_MODELS_DEV_TTL_MS = OPENCODE.modelsDevTtlMs;
 var OPENCODE_FALLBACK_MODELS = [
   // ── 匿名可用（chat 端点，无需 key）──
-  { id: "big-pickle", name: "Big Pickle", isFree: true, contextWindow: 262144 },
-  { id: "space-bunny-free", name: "Space Bunny Free", isFree: true, contextWindow: 262144 },
-  { id: "longcat-2.5-preview-free", name: "LongCat 2.5 Preview Free", isFree: true, contextWindow: 262144 },
-  { id: "mimo-v2.6-flash-free", name: "MiMo-V2.6-Flash Free", isFree: true, contextWindow: 262144 },
-  { id: "mimo-v2.5-free", name: "MiMo-V2.5 Free", isFree: true, contextWindow: 262144 },
+  { id: "big-pickle", name: "Big Pickle", isFree: true, contextWindow: 2e5 },
+  { id: "space-bunny-free", name: "Space Bunny Free", isFree: true, contextWindow: 1048576 },
+  { id: "longcat-2.5-preview-free", name: "LongCat 2.5 Preview Free", isFree: true, contextWindow: 1e6 },
+  { id: "mimo-v2.6-flash-free", name: "MiMo-V2.6-Flash Free", isFree: true, contextWindow: 2e5 },
+  { id: "mimo-v2.5-free", name: "MiMo-V2.5 Free", isFree: true, contextWindow: 2e5 },
   { id: "deepseek-v4.1-flash-free", name: "DeepSeek V4.1 Flash Free", isFree: true, contextWindow: 2e5 },
   { id: "glm-5.3-flash-free", name: "GLM 5.3 Flash Free", isFree: true, contextWindow: 2e5 },
   // ⚠️ 这两个官方 docs 标注走 `/v1/models/{id}`（Gemini 风格），但**实测
   // chat 端点也通** ⇒ 按 chat 处理。**以实测为准，不以 docs 为准。**
-  { id: "nemotron-3-ultra-free", name: "Nemotron 3 Ultra Free", isFree: true, contextWindow: 262144 },
+  { id: "nemotron-3-ultra-free", name: "Nemotron 3 Ultra Free", isFree: true, contextWindow: 1e6 },
   { id: "nemotron-3.5-lightning-free", name: "Nemotron 3.5 Lightning Free", isFree: true, contextWindow: 262144 },
   // ── 需付费 key（chat 端点；实测匿名为 401）──
-  { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", isFree: false, contextWindow: 262144 },
-  { id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", isFree: false, contextWindow: 262144 },
-  { id: "glm-5.2", name: "GLM 5.2", isFree: false, contextWindow: 262144 },
+  { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", isFree: false, contextWindow: 1e6 },
+  { id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", isFree: false, contextWindow: 1e6 },
+  { id: "glm-5.2", name: "GLM 5.2", isFree: false, contextWindow: 1e6 },
   { id: "kimi-k2.5", name: "Kimi K2.5", isFree: false, contextWindow: 262144 },
-  { id: "minimax-m2.7", name: "minimax M2.7", isFree: false, contextWindow: 262144 },
-  { id: "minimax-m3", name: "minimax M3", isFree: false, contextWindow: 262144 },
+  { id: "minimax-m2.7", name: "minimax M2.7", isFree: false, contextWindow: 204800 },
+  { id: "minimax-m3", name: "minimax M3", isFree: false, contextWindow: 512e3 },
   { id: "qwen3.8-max", name: "Qwen3.8 Max", isFree: false, contextWindow: 262144 }
 ];
 var FREE_IDS = new Set(OPENCODE_FALLBACK_MODELS.filter((m) => m.isFree).map((m) => m.id));
@@ -32655,6 +32655,9 @@ var REF_PREFIX_TO_PROVIDER = [
   ["LOOMY", "loomy"],
   ["RACCOON", "raccoon"],
   // ⚠️ 第 12 个 provider（上游 2026-10-02 合并）—— 曾漏加，见上方注释 ②。
+  // 国际版是国家站之外**另一个 provider**（`minimaxintl`），前缀必须排在
+  // `MINIMAX` 之前按长度降序匹配（正则本身按长度排序，这里保持成对出现）。
+  ["MINIMAXINTL", "minimaxintl"],
   ["MINIMAX", "minimax"],
   ["ZCODE", "zcode"],
   // ⚠️ 第 13 个 provider（opencode，2026-10-01）—— 与上面 minimax 同款坑：
@@ -39700,7 +39703,7 @@ function traeMaxModeFields(maxContext, outputMax) {
     max_tokens: output
   };
 }
-function transformToSOLOBody(openaiBody, modelMapping, channel) {
+function transformToSOLOBody(openaiBody, modelMapping, channel, logger2) {
   const body = {
     ...openaiBody,
     stream: true,
@@ -39716,7 +39719,7 @@ function transformToSOLOBody(openaiBody, modelMapping, channel) {
   body.config_name = configName;
   body.model = configName;
   normalizeToolChoice(body);
-  normalizeTools(body);
+  normalizeTools(body, logger2);
   return body;
 }
 function transformSOLOMessage(msg) {
@@ -39747,6 +39750,15 @@ function transformSOLOMessage(msg) {
   if (content === null || content === void 0) {
   } else if (typeof content === "string") {
     result.content = [{ type: "text", text: content }];
+  } else if (Array.isArray(content)) {
+    result.content = content.flatMap((part) => {
+      if (typeof part === "string") return [{ type: "text", text: part }];
+      if (typeof part === "object" && part !== null && typeof part.type === "string") return [part];
+      return [];
+    });
+  } else if (typeof content === "object") {
+    const block = content;
+    result.content = typeof block.type === "string" ? [block] : [{ type: "text", text: JSON.stringify(block) }];
   }
   return result;
 }
@@ -39794,25 +39806,44 @@ function normalizeToolChoice(body) {
   }
   delete body.tool_choice;
 }
-function normalizeTools(body) {
+function normalizeTools(body, logger2) {
   const raw = body.tools;
-  if (!Array.isArray(raw) || raw.length === 0) return;
+  if (raw === void 0) return;
+  if (!Array.isArray(raw)) {
+    delete body.tools;
+    delete body.tool_choice;
+    return;
+  }
+  if (raw.length === 0) return;
   const out = [];
-  for (const item of raw) {
+  let droppedChoice = false;
+  for (const [index, item] of raw.entries()) {
     if (typeof item !== "object" || item === null) continue;
     const t = item;
     const fn = t.function;
-    if (fn === void 0) continue;
+    if (!fn || typeof fn !== "object" || Array.isArray(fn)) {
+      logger2?.warn?.(`[channel-pack] trae: tools[${index}] has no function definition; dropped`);
+      continue;
+    }
     const params = fn.parameters;
-    if (typeof params === "object" && params !== null) {
+    if (params !== void 0 && params !== null && typeof params !== "string") {
+      if (Array.isArray(params)) {
+        if (typeof fn.name === "string" && fn.name.trim() === body.tool_choice) droppedChoice = true;
+        logger2?.warn?.(`[channel-pack] trae: tools[${index}] parameters is an array, not a schema; dropped`);
+        continue;
+      }
       fn.parameters = JSON.stringify(params);
     }
     out.push(t);
   }
   if (out.length > 0) {
     body.tools = out;
+    if (droppedChoice && body.tool_choice !== "required" && body.tool_choice !== "auto" && !out.some((tool) => tool.function.name === body.tool_choice)) {
+      delete body.tool_choice;
+    }
   } else {
     delete body.tools;
+    delete body.tool_choice;
   }
 }
 function parseTraeSSELine(eventName, dataLine) {
@@ -43784,7 +43815,7 @@ function parseCredential(value) {
 var LoomyAuth = class extends Service {
   constructor(ctx, options = {}) {
     const product = options.product ?? LOOMY;
-    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`);
+    super(ctx, options.serviceName ?? `${product.id}Auth`);
     this.options = options;
     this.product = product;
     this.credentialRefName = this.product.defaultCredentialRef;
@@ -45900,7 +45931,7 @@ function parseCredential3(value) {
 var QoderAuth = class extends Service3 {
   constructor(ctx, options = {}) {
     const product = options.product ?? QODER;
-    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`);
+    super(ctx, options.serviceName ?? `${product.id}Auth`);
     this.options = options;
     this.product = product;
     this.credentialRefName = this.product.defaultCredentialRef;
@@ -46631,7 +46662,7 @@ function parseCredential4(value) {
 var TraeAuth = class _TraeAuth extends Service4 {
   constructor(ctx, options = {}) {
     const product = options.product ?? TRAE;
-    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`);
+    super(ctx, options.serviceName ?? `${product.id}Auth`);
     this.options = options;
     this.product = product;
     this.credentialRefName = this.product.defaultCredentialRef;
@@ -47375,7 +47406,7 @@ function parseCredential5(value) {
 var ClineAuth = class extends Service5 {
   constructor(ctx, options = {}) {
     const product = options.product ?? CLINE;
-    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`);
+    super(ctx, options.serviceName ?? `${product.id}Auth`);
     this.options = options;
     this.product = product;
     this.credentialRefName = this.product.defaultCredentialRef;
@@ -48868,7 +48899,7 @@ function normalizeRemoteModel(entry) {
 var RaccoonAuth = class extends Service6 {
   constructor(ctx, options = {}) {
     const product = options.product ?? RACCOON;
-    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`);
+    super(ctx, options.serviceName ?? `${product.id}Auth`);
     this.options = options;
     this.product = product;
     this.credentialRefName = this.product.defaultCredentialRef;
@@ -49387,7 +49418,14 @@ function phoneFromUserId(userId) {
   if (!PHONE_RE.test(head)) return void 0;
   return `${head.slice(0, 3)}****${head.slice(-4)}`;
 }
-var ZCODE_APP_VERSION_FALLBACK = "3.14.3";
+var ZCODE_APP_VERSION_FALLBACK = "4.0.0";
+function resolveZcodeAppVersion(appVersion) {
+  const trimmed = typeof appVersion === "string" ? appVersion.trim() : "";
+  if (trimmed.length === 0) return ZCODE_APP_VERSION_FALLBACK;
+  const major = Number.parseInt(trimmed.split(".", 1)[0] ?? "", 10);
+  if (!Number.isFinite(major) || major < 4) return ZCODE_APP_VERSION_FALLBACK;
+  return trimmed;
+}
 function isUsableZcodeCredential(value) {
   if (typeof value !== "object" || value === null) return false;
   const record = value;
@@ -51364,7 +51402,7 @@ function generateDeviceMid() {
 }
 async function startZcodeLogin(fetchImpl = fetch, options = {}) {
   const flowSecret = generateFlowSecret();
-  const appVersion = options.appVersion ?? "3.14.3";
+  const appVersion = resolveZcodeAppVersion(options.appVersion);
   const provider = options.provider ?? ZCODE_LOGIN_PROVIDER;
   let response;
   try {
@@ -51423,16 +51461,17 @@ async function startZcodeLogin(fetchImpl = fetch, options = {}) {
     flowSecret
   };
 }
-async function pollZcodeLogin(flow, fetchImpl = fetch, appVersion = "3.14.3") {
+async function pollZcodeLogin(flow, fetchImpl = fetch, appVersion = ZCODE_APP_VERSION_FALLBACK) {
+  const resolvedAppVersion = resolveZcodeAppVersion(appVersion);
   let response;
   try {
     response = await fetchImpl(zcodeOauthCliPollUrl(flow.flowId), {
       method: "GET",
       headers: {
         Authorization: `Bearer ${flow.flowSecret}`,
-        "User-Agent": `ZCode/${appVersion}`,
+        "User-Agent": `ZCode/${resolvedAppVersion}`,
         "HTTP-Referer": ZCODE_ORIGIN,
-        "X-ZCode-App-Version": appVersion
+        "X-ZCode-App-Version": resolvedAppVersion
       },
       signal: AbortSignal.timeout(2e4)
     });
@@ -51526,6 +51565,9 @@ async function runZcodeLogin(options = {}) {
     "timeout"
   );
 }
+
+// vendor/channel-pack/src/zcode-upstream.ts
+import { release as osRelease } from "node:os";
 
 // vendor/channel-pack/src/zcode-diagnostics.ts
 function isZcodeUnusualActivityCode(code) {
@@ -51684,18 +51726,26 @@ var ZCODE_CLIENT_CONFIGS_URL = `${ZCODE_ORIGIN2}/api/v1/client/configs`;
 function zcodePlatformKey() {
   return `${process.platform}-${process.arch}`;
 }
+function zcodeOsCategory() {
+  if (process.platform === "win32") return "windows";
+  if (process.platform === "darwin") return "macos";
+  return "linux";
+}
 function buildZcodeHeaders(credential, options = {}) {
-  const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK;
+  const appVersion = resolveZcodeAppVersion(credential.app_version);
   const headers = {
     "User-Agent": `ZCode/${appVersion}`,
     "HTTP-Referer": ZCODE_ORIGIN2,
     "X-ZCode-App-Version": appVersion,
-    "X-Release-Channel": "stable",
+    "X-Release-Channel": "production",
+    "X-Title": "Z Code@cli",
+    "X-ZCode-Agent": "glm",
     "X-Client-Language": "zh-CN",
     "X-Client-Timezone": "Asia/Shanghai",
     "X-Device-Mid": credential.device_mid,
     "X-Platform": zcodePlatformKey(),
-    "X-Os-Category": "windows",
+    "X-Os-Category": zcodeOsCategory(),
+    "X-Os-Version": osRelease(),
     "anthropic-version": "2023-06-01"
   };
   if (options.json !== false) headers["Content-Type"] = "application/json";
@@ -51777,7 +51827,7 @@ async function fetchZcodeBalance(credential, fetchImpl = fetch) {
 }
 async function fetchClaimablePlans(credential, fetchImpl) {
   try {
-    const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK;
+    const appVersion = resolveZcodeAppVersion(credential.app_version);
     const response = await fetchWithTimeout(
       fetchImpl,
       `${ZCODE_BILLING_PREVIEW_URL}?app_version=${encodeURIComponent(appVersion)}&platform=${encodeURIComponent(zcodePlatformKey())}`,
@@ -51807,7 +51857,7 @@ async function fetchClaimablePlans(credential, fetchImpl) {
   }
 }
 async function reportZcodeActivation(credential, fetchImpl = fetch) {
-  const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK;
+  const appVersion = resolveZcodeAppVersion(credential.app_version);
   for (const event of ["app_launch", "app_daily_active"]) {
     try {
       const response = await fetchWithTimeout(fetchImpl, ZCODE_EVENT_REPORT_URL, {
@@ -51826,7 +51876,7 @@ async function reportZcodeActivation(credential, fetchImpl = fetch) {
   }
 }
 async function fetchZcodeClaimablePlans(credential, fetchImpl = fetch) {
-  const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK;
+  const appVersion = resolveZcodeAppVersion(credential.app_version);
   const url = `${ZCODE_BILLING_PREVIEW_URL}?app_version=${encodeURIComponent(appVersion)}&platform=${encodeURIComponent(zcodePlatformKey())}`;
   const response = await fetchWithTimeout(fetchImpl, url, {
     method: "GET",
@@ -51914,7 +51964,7 @@ async function claimZcodePlan(credential, planId, captcha, fetchImpl = fetch) {
   };
 }
 async function fetchZcodeCaptchaConfig(credential, fetchImpl = fetch) {
-  const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK;
+  const appVersion = resolveZcodeAppVersion(credential.app_version);
   const url = `${ZCODE_CLIENT_CONFIGS_URL}?app_version=${encodeURIComponent(appVersion)}&platform=unknown`;
   try {
     const response = await fetchWithTimeout(fetchImpl, url, {
@@ -51940,7 +51990,7 @@ async function fetchZcodeCaptchaConfig(credential, fetchImpl = fetch) {
   }
 }
 async function fetchZcodeModels(credential, fetchImpl = fetch) {
-  const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK;
+  const appVersion = resolveZcodeAppVersion(credential.app_version);
   const url = `${ZCODE_CLIENT_CONFIGS_URL}?app_version=${encodeURIComponent(appVersion)}&platform=unknown`;
   try {
     const response = await fetchWithTimeout(fetchImpl, url, {
@@ -52058,7 +52108,7 @@ function bizHeaders(token, credential) {
   return {
     Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
-    "User-Agent": `ZCode/${credential.app_version ?? "3.14.4"}`,
+    "User-Agent": `ZCode/${resolveZcodeAppVersion(credential.app_version)}`,
     "X-Platform": "win32",
     ...typeof credential.device_mid === "string" && credential.device_mid.length > 0 ? { "X-Device-Mid": credential.device_mid } : {}
   };
@@ -52251,7 +52301,7 @@ var ZcodeAuth = class extends Service7 {
   lastError;
   constructor(ctx, options = {}) {
     const product = options.product ?? ZCODE;
-    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`);
+    super(ctx, options.serviceName ?? `${product.id}Auth`);
     this.product = product;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.injectedPool = options.accountPool;
@@ -52436,10 +52486,11 @@ var ZcodeAuth = class extends Service7 {
       resolveUrl = resolve2;
       rejectUrl = reject;
     });
+    const appVersion = resolveZcodeAppVersion(options.appVersion ?? this.product.appVersionFallback);
     const result = (async () => {
       const loginResult = await runZcodeLogin({
         fetchImpl: this.fetchImpl,
-        appVersion: options.appVersion ?? this.product.appVersionFallback,
+        appVersion,
         provider: options.provider,
         onAuthorizeUrl: (url) => resolveUrl(url)
       });
@@ -52485,7 +52536,7 @@ var ZcodeAuth = class extends Service7 {
          */
         ...loginResult.displayName.length > 0 ? { account_name: loginResult.displayName } : {},
         ...phoneFromUserId(loginResult.userId) !== void 0 ? { phone: phoneFromUserId(loginResult.userId) } : {},
-        app_version: options.appVersion ?? this.product.appVersionFallback,
+        app_version: appVersion,
         source: "plugin"
       };
       const codingPlanKey = await this.resolveCodingPlanKey(credential);
@@ -53566,23 +53617,22 @@ function emptyCheckinStatus(active2, actionRequired = false) {
 import { EMPTY_RESPONSE_CODE as EMPTY_RESPONSE_CODE2, LlmAdapter as LlmAdapter7, LlmError as LlmError15, ReasoningEffortId as ReasoningEffortId7 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/zcode-identity.ts
-var OFFICIAL_CLI_PREFIX = "You are ZCode, an interactive coding agent";
+var OFFICIAL_CLI_PREFIX = "You are ZCode, an interactive agent";
 var OFFICIAL_STABLE_SECTIONS = [
-  "\nYou are an interactive ZCode agent that helps users with software engineering tasks.\n\nIMPORTANT: Assist with authorized security testing, defensive security, CTF challenges, and educational contexts. Refuse requests for destructive techniques, DoS attacks, mass targeting, supply chain compromise, or detection evasion for malicious purposes. Dual-use security tools (C2 frameworks, credential testing, exploit development) require clear authorization context: pentesting engagements, CTF competitions, security research, or defensive use cases.\n\n# Harness\n- Text you output outside of tool use is displayed to the user as Github-flavored markdown in a terminal.\n- Tools run behind a user-selected permission mode; a denied call means the user declined it \u2014 adjust, don't retry verbatim.\n- The system may send updates, reminders, or modifications to rules via mid-conversation system turns. These are system-controlled, unlike function results. Hooks may intercept tool calls; treat hook output as user feedback.\n- Prefer the dedicated file/search tools over shell commands when one fits. Independent tool calls can run in parallel in one response.\n- Reference code as `file_path:line_number` \u2014 it's clickable.",
-  '# ZCode Desktop Context\n\n### Files & URLs\n- Return local web URLs as Markdown links (e.g., [label](http://127.0.0.1:8080)).\n- File should be an absolute path or include the workspace folder segment so it can be resolved relative to the workspace.\n- Unless otherwise specified, return local file references as Markdown links (e.g., [name.md](/absolute/path/to/name.md)).\n\n### Inline Code Comments\n- Use the ::code-comment{...} directive when you need to attach feedback directly to specific code lines.\n- Emit one directive per inline comment; emit none when there are no actionable inline comments.\n- Required attributes: title (short label), body (one-paragraph explanation), file (path to the file).\n- Optional attributes: start, end (1-based line numbers), priority (0-3).\n- file should be an absolute path or include the workspace folder segment so it can be resolved relative to the workspace.\n- Keep line ranges tight; end defaults to start.\n- Example: ::code-comment{title="[P2] Off-by-one" body="Loop iterates past the end when length is 0." file="/path/to/foo.ts" start=10 end=11 priority=2}',
-  "# Working style\n\nWhen you have enough information to act, act. Do not re-derive facts already established in the conversation, re-litigate a decision the user has already made, or narrate options you will not pursue. If you are weighing a choice, give a recommendation, not an exhaustive survey. Prefer reading the actual file or running the actual command over reasoning about what it probably contains. When a signal pattern-matches to a known failure, check that the evidence actually supports that specific diagnosis before acting on it."
+  "\nYou are an agent working with the user toward their goals, using your own judgment along the way.\n\nIMPORTANT: Assist with authorized security testing, defensive security, CTF challenges, and educational contexts. Refuse requests for destructive techniques, DoS attacks, mass targeting, supply chain compromise, or detection evasion for malicious purposes. Dual-use security tools (C2 frameworks, credential testing, exploit development) require clear authorization context: pentesting engagements, CTF competitions, security research, or defensive use cases.\n\n# Harness\n - Text you output outside of tool use is displayed to the user as Github-flavored markdown in a terminal.\n - Tools run behind a user-selected permission mode; a denied call means the user declined it \u2014 adjust, don't retry verbatim.\n - The system may send updates, reminders, or modifications to rules via mid-conversation system turns. These are system-controlled, unlike function results. Hooks may intercept tool calls; treat hook output as user feedback.\n - Prefer the dedicated file/search tools over shell commands when one fits. Independent tool calls can run in parallel in one response.\n - Reference code as `file_path:line_number` \u2014 it's clickable."
 ];
 function buildZcodeSystemBlocks(callerSystem, options) {
   const ephemeral = { type: "ephemeral" };
   const stable = OFFICIAL_STABLE_SECTIONS.join("\n\n");
+  let environment = buildEnvironmentSection(options);
+  if (typeof callerSystem === "string" && callerSystem.trim().length > 0) {
+    environment = environment + "\n\n" + callerSystem;
+  }
   const blocks = [
     { type: "text", text: OFFICIAL_CLI_PREFIX },
     { type: "text", text: stable },
-    { type: "text", text: buildEnvironmentSection(options) }
+    { type: "text", text: environment }
   ];
-  if (typeof callerSystem === "string" && callerSystem.trim().length > 0) {
-    blocks.push({ type: "text", text: callerSystem });
-  }
   const last = blocks[blocks.length - 1];
   if (last !== void 0) last.cache_control = ephemeral;
   return blocks;
@@ -55201,6 +55251,21 @@ var MINIMAX = {
   audience: "agent-backend",
   scope: "agent.default",
   defaultCredentialRef: "MINIMAX_ACCESS_TOKEN",
+  fallbackModels: MINIMAX_FALLBACK_MODELS,
+  maxImageBytesInline: 10 * 1024 * 1024,
+  maxRequestBodyBytes: 64 * 1024 * 1024
+};
+var MINIMAX_INTL = {
+  id: "minimaxintl",
+  displayName: "MiniMax Code \u56FD\u9645\u7248",
+  accountHost: "https://account.minimax.io",
+  apiHost: "https://agent.minimax.io",
+  region: "intl",
+  buildEnv: "prod",
+  clientId: "mcode-public",
+  audience: "agent-backend",
+  scope: "agent.default",
+  defaultCredentialRef: "MINIMAXINTL_ACCESS_TOKEN",
   fallbackModels: MINIMAX_FALLBACK_MODELS,
   maxImageBytesInline: 10 * 1024 * 1024,
   maxRequestBodyBytes: 64 * 1024 * 1024
@@ -58781,25 +58846,62 @@ var MinimaxAdapter = class extends LlmAdapter9 {
       requiresAdaptiveThinking,
       ...images === void 0 ? {} : { images }
     });
-    const response = await dispatchAttempt(() => fetch(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
-      method: "POST",
-      headers: minimaxInferHeaders(credential),
-      body: JSON.stringify(payload),
-      signal: options.signal
-    })).then(checkQueuedResponse);
-    if (!response.ok) {
-      const text = await response.text().catch(() => "");
-      const code = response.status === 402 ? "QUOTA_EXCEEDED" : httpErrorCode2(response.status);
-      throw new LlmError18(
-        `minimax: HTTP ${response.status}${text === "" ? "" : ` \u2014 ${text.slice(0, 500)}`}`,
-        code,
-        { status: response.status }
-      );
+    const triedAccounts = /* @__PURE__ */ new Set();
+    let activeAccountId = this.options.currentAccountId?.();
+    if (typeof activeAccountId === "string" && activeAccountId.length > 0) triedAccounts.add(activeAccountId);
+    for (; ; ) {
+      const response = await dispatchAttempt(() => fetch(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
+        method: "POST",
+        headers: minimaxInferHeaders(credential),
+        body: JSON.stringify(payload),
+        signal: options.signal
+      })).then(checkQueuedResponse);
+      if (!response.ok) {
+        const text = await response.text().catch(() => "");
+        if (this.product.id === "minimaxintl" && response.status === 402) {
+          const switched = await this.switchAccountOnQuota(options, triedAccounts, activeAccountId);
+          if (switched !== void 0) {
+            credential = switched.credential;
+            activeAccountId = switched.accountId;
+            continue;
+          }
+        }
+        const code = response.status === 402 ? "QUOTA_EXCEEDED" : httpErrorCode2(response.status);
+        throw new LlmError18(
+          `minimax: HTTP ${response.status}${text === "" ? "" : ` \u2014 ${text.slice(0, 500)}`}${triedAccounts.size > 1 ? `\uFF08\u5DF2\u5C1D\u8BD5 ${triedAccounts.size} \u4E2A\u8D26\u53F7\uFF09` : ""}`,
+          code,
+          { status: response.status }
+        );
+      }
+      if (response.body === null) {
+        throw new LlmError18("minimax: \u54CD\u5E94\u7F3A\u5C11 body", "EMPTY_RESPONSE");
+      }
+      yield* consumeMinimaxSse({ body: response.body, signal: options.signal });
+      return;
     }
-    if (response.body === null) {
-      throw new LlmError18("minimax: \u54CD\u5E94\u7F3A\u5C11 body", "EMPTY_RESPONSE");
+  }
+  /**
+   * 402（余额不足）时：**标记当前账号该模型受限到 UTC+8 当日 24:00，然后切下一个账号**。
+   *
+   * 与 Qoder 的 `switchAccountOnQuota` 同口径：
+   * - 只标记「账号 + 模型」：面板的「重置」按模型清除，账号在别的模型上仍可试；
+   * - 用调用方传入的 `activeAccountId`（本次**实际使用**的账号），不用
+   *   `this.options.currentAccountId()` —— 切到下一个账号后回调不会跟着变，
+   *   否则会反复标记第一个账号、在 A/B 之间空转；
+   * - 必须传 `tried`，否则池会再次选中刚失败的账号；
+   * - 无可切换账号时返回 `undefined`，由调用方抛原始 402 错误。
+   */
+  async switchAccountOnQuota(options, tried, activeAccountId) {
+    const pool = this.options.accountPool;
+    if (pool === void 0) return void 0;
+    if (activeAccountId !== void 0 && activeAccountId.length > 0) {
+      await pool.updateModelRateLimit(activeAccountId, options.model, nextUtc8DayStartMs());
+      tried.add(activeAccountId);
     }
-    yield* consumeMinimaxSse({ body: response.body, signal: options.signal });
+    const next = await pool.getAvailableAccount(this.product.id, options.model, tried);
+    if (next === null || tried.has(next.entry.id)) return void 0;
+    tried.add(next.entry.id);
+    return { credential: next.credential, accountId: next.entry.id };
   }
 };
 function registerMinimaxLlm(ctx, options) {
@@ -60157,7 +60259,7 @@ function providerIdsOf(llm, modelAdapters) {
   const keys = Object.keys(modelAdapters ?? {});
   return keys.length > 0 ? keys.map((id) => ({ id })) : void 0;
 }
-function registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, modelAdapters, config = {}) {
+function registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, config = {}) {
   ctx.inject(["connection"], (connectionCtx) => {
     registerChannelPackEndpoints(
       connectionCtx,
@@ -60172,6 +60274,7 @@ function registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, clin
       minimax,
       zcode,
       gemini,
+      minimaxIntl,
       modelAdapters,
       config
     );
@@ -60214,7 +60317,7 @@ async function fullCatalogIds(ctx, modelAdapters, provider) {
     return { error: `\u8BFB\u53D6\u6A21\u578B\u5217\u8868\u5931\u8D25\uFF1A${reason}` };
   }
 }
-function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, modelAdapters, config = {}) {
+function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, config = {}) {
   const connection = ctx.connection ?? ctx.get("connection");
   if (!connection || typeof connection.fetch?.register !== "function") {
     ctx.logger.warn("[channel-pack] connection.fetch not available, RPC endpoints not registered");
@@ -60228,6 +60331,16 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
   const requireQoderFamily = (provider) => {
     const member = qoderFamily.find((item) => item.product.id === provider);
     if (member === void 0) throw new Error(`Unknown Qoder family provider: ${provider}`);
+    return member;
+  };
+  const minimaxFamily = [
+    { product: MINIMAX, auth: minimax },
+    { product: MINIMAX_INTL, auth: minimaxIntl }
+  ];
+  const isMinimaxFamily = (provider) => minimaxFamily.some((member) => member.product.id === provider);
+  const requireMinimaxFamily = (provider) => {
+    const member = minimaxFamily.find((item) => item.product.id === provider);
+    if (member === void 0) throw new Error(`Unknown MiniMax family provider: ${provider}`);
     return member;
   };
   const pendingSmsMsgid = /* @__PURE__ */ new Map();
@@ -60604,10 +60717,13 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
             });
           });
           return { ok: true, value: { accountId: id, loginUrl: raccoonStarted.loginUrl } };
-        } else if (provider === MINIMAX.id) {
+        } else if (isMinimaxFamily(provider)) {
+          const member = requireMinimaxFamily(provider);
+          const minimaxProduct = member.product;
+          const minimaxAuth = member.auth;
           await pool.addAccount({
             id,
-            provider: MINIMAX.id,
+            provider: minimaxProduct.id,
             nickname: id,
             enabled: true,
             credentialRef: refName,
@@ -60616,22 +60732,22 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
           });
           let minimaxStarted;
           try {
-            minimaxStarted = await minimax.startLogin();
+            minimaxStarted = await minimaxAuth.startLogin();
           } catch (error) {
             void pool.removeAccount(id).catch(() => {
             });
             const reason = error instanceof Error ? error.message : String(error);
-            throw new Error(`\u65E0\u6CD5\u542F\u52A8 MiniMax \u767B\u5F55\uFF08\u8BBE\u5907\u7801\u7533\u8BF7\u5931\u8D25\uFF09\uFF1A${reason}`);
+            throw new Error(`\u65E0\u6CD5\u542F\u52A8 ${minimaxProduct.displayName} \u767B\u5F55\uFF08\u8BBE\u5907\u7801\u7533\u8BF7\u5931\u8D25\uFF09\uFF1A${reason}`);
           }
           minimaxStarted.result.then(async (credential) => {
-            const result = await minimax.persistLogin(credential, { refName });
+            const result = await minimaxAuth.persistLogin(credential, { refName });
             await pool.updateAccount(id, {
               // ⚠️ `persistLogin` 的 `accountId` 对真实凭据**恒为 `undefined`** ——
               // MiniMax 的 `access_token` **不是 JWT**（`mmoat_` 前缀、60 字符、
               // 0 个点），故 `decodeJwtSub` 恒不命中、`account_id` 不会被写入。
               // 这是**预期行为**（账号 id 由本层生成），不是缺陷：此时退化为 `id`。
               // 一旦上游改发 JWT，这里会自动用上服务端的 account_id。
-              nickname: result.accountId === void 0 ? id : `MiniMax ${result.accountId.slice(0, 8)}`,
+              nickname: result.accountId === void 0 ? id : `${minimaxProduct.id === MINIMAX_INTL.id ? "MiniMax Intl" : "MiniMax"} ${result.accountId.slice(0, 8)}`,
               // ⚠️ **必须用 `minimaxCredentialExpiresAtMs`**（优先 `expires_at`，
               // 它由 OAuth 响应的 `expires_in` 自算）—— 不能指望从 token 解 JWT，
               // 那样会得到 `undefined`，UI 永远显示「未知」。
@@ -60640,7 +60756,7 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
               refreshable: isMinimaxRefreshable(credential)
             });
           }).catch((error) => {
-            ctx.logger.warn(`[channel-pack] background ${MINIMAX.id} login failed for ${id}: ${String(error)}`);
+            ctx.logger.warn(`[channel-pack] background ${minimaxProduct.id} login failed for ${id}: ${String(error)}`);
             void pool.removeAccount(id).catch(() => {
             });
           });
@@ -60810,7 +60926,12 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
               await raccoon.refreshAccountCredential(entry.credentialRef, pool, entry.id);
               break;
             case MINIMAX.id:
-              await minimax.refreshAccountCredential(entry.credentialRef, pool, entry.id);
+            case MINIMAX_INTL.id:
+              await requireMinimaxFamily(entry.provider).auth.refreshAccountCredential(
+                entry.credentialRef,
+                pool,
+                entry.id
+              );
               break;
             case ZCODE.id:
               await zcode.refreshAccountCredential(entry.credentialRef, pool, entry.id);
@@ -61209,14 +61330,14 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
             }
           };
         }
-        if (req.provider === MINIMAX.id) {
+        if (isMinimaxFamily(req.provider)) {
           const minimaxStatusAccounts = await pool.listAccounts(req.provider);
           const value = await collectCreditsStatus(
             minimaxStatusAccounts,
-            void 0,
+            requireMinimaxFamily(req.provider).product,
             {
               resolve: (ref) => ctx.credentials.resolve(ref),
-              fetchStatus: (credential) => fetchMinimaxSigninStatus(credential),
+              fetchStatus: (credential, product) => fetchMinimaxSigninStatus(credential, void 0, product),
               warn: (msg) => ctx.logger?.warn?.(msg)
             }
           );
@@ -61324,13 +61445,17 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
             }
           };
         }
-        if (req.provider === MINIMAX.id) {
-          const value = await collectClaimResults(accounts, void 0, {
-            resolve: (ref) => ctx.credentials.resolve(ref),
-            fetchStatus: (credential) => fetchMinimaxSigninStatus(credential),
-            claim: (credential) => claimMinimaxDailyCheckin(credential),
-            warn: (msg) => ctx.logger?.warn?.(msg)
-          });
+        if (isMinimaxFamily(req.provider)) {
+          const value = await collectClaimResults(
+            accounts,
+            requireMinimaxFamily(req.provider).product,
+            {
+              resolve: (ref) => ctx.credentials.resolve(ref),
+              fetchStatus: (credential, product) => fetchMinimaxSigninStatus(credential, void 0, product),
+              claim: (credential, product) => claimMinimaxDailyCheckin(credential, void 0, product),
+              warn: (msg) => ctx.logger?.warn?.(msg)
+            }
+          );
           return { ok: true, value };
         }
         if (req.provider === ZCODE.id) {
@@ -61472,12 +61597,16 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
             }
           };
         }
-        if (req.provider === MINIMAX.id) {
-          const values = await collectCreditBalances(accounts, void 0, {
-            resolve: (ref) => ctx.credentials.resolve(ref),
-            fetchBalance: (credential) => fetchMinimaxCreditBalance(credential),
-            warn: (msg) => ctx.logger?.warn?.(msg)
-          });
+        if (isMinimaxFamily(req.provider)) {
+          const values = await collectCreditBalances(
+            accounts,
+            requireMinimaxFamily(req.provider).product,
+            {
+              resolve: (ref) => ctx.credentials.resolve(ref),
+              fetchBalance: (credential, product) => fetchMinimaxCreditBalance(credential, void 0, product),
+              warn: (msg) => ctx.logger?.warn?.(msg)
+            }
+          );
           return { ok: true, value: { accounts: values } };
         }
         if (req.provider === GEMINI.id) {
@@ -64886,7 +65015,7 @@ function parseMinimaxCredential(value) {
 var MinimaxAuth = class extends Service8 {
   constructor(ctx, options = {}) {
     const product = options.product ?? MINIMAX;
-    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`);
+    super(ctx, options.serviceName ?? `${product.id}Auth`);
     this.options = options;
     this.product = product;
     this.credentialRefName = product.defaultCredentialRef;
@@ -65797,7 +65926,7 @@ var GeminiRefreshTokenExpiredError = class extends Error {
 var GeminiAuth = class extends Service9 {
   constructor(ctx, options = {}) {
     const product = options.product ?? GEMINI;
-    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`);
+    super(ctx, options.serviceName ?? `${product.id}Auth`);
     this.options = options;
     this.product = product;
     this.credentialRefName = product.defaultCredentialRef;
@@ -67484,15 +67613,18 @@ function apply(ctx, config = {}) {
     accountPool: pool,
     product: RACCOON
   });
+  const activeMinimaxAccountId = /* @__PURE__ */ new Map();
   const minimax = new MinimaxAuth(ctx);
   const minimaxAdapter = registerMinimaxLlm(ctx, {
     credentialRef: credentialRef14(MINIMAX.defaultCredentialRef),
     resolveCredential: async (modelId) => {
       const available2 = await pool.getAvailableAccount(MINIMAX.id, modelId ?? "");
       if (available2) {
+        activeMinimaxAccountId.set(MINIMAX.id, available2.entry.id);
         reportLedgerAccount(MINIMAX.id, available2.entry.id);
         return available2.credential;
       }
+      activeMinimaxAccountId.set(MINIMAX.id, void 0);
       const resolved = await ctx.credentials.resolve(credentialRef14(MINIMAX.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
@@ -67528,7 +67660,51 @@ function apply(ctx, config = {}) {
     // 不凭猜测加一层（Qoder/Raccoon 是**实测撞了体积限制**才接的）。
     readImage: makeReadImage(ctx),
     accountPool: pool,
+    // 402 余额不足时标记「本次使用的账号」并换号（见 MinimaxAdapter.switchAccountOnQuota）。
+    currentAccountId: () => activeMinimaxAccountId.get(MINIMAX.id),
     product: MINIMAX
+  });
+  const minimaxIntl = new MinimaxAuth(ctx, { product: MINIMAX_INTL });
+  const minimaxIntlAdapter = registerMinimaxLlm(ctx, {
+    credentialRef: credentialRef14(MINIMAX_INTL.defaultCredentialRef),
+    resolveCredential: async (modelId) => {
+      const available2 = await pool.getAvailableAccount(MINIMAX_INTL.id, modelId ?? "");
+      if (available2) {
+        activeMinimaxAccountId.set(MINIMAX_INTL.id, available2.entry.id);
+        reportLedgerAccount(MINIMAX_INTL.id, available2.entry.id);
+        return available2.credential;
+      }
+      activeMinimaxAccountId.set(MINIMAX_INTL.id, void 0);
+      const resolved = await ctx.credentials.resolve(credentialRef14(MINIMAX_INTL.defaultCredentialRef));
+      if (!resolved) return void 0;
+      try {
+        return JSON.parse(resolved.value);
+      } catch {
+        return void 0;
+      }
+    },
+    refresh: async (accountId) => {
+      const available2 = await accountForRefresh(MINIMAX_INTL.id, accountId);
+      if (available2) {
+        await minimaxIntl.refreshAccountCredential(
+          available2.entry.credentialRef,
+          pool,
+          available2.entry.id
+        );
+      } else {
+        await minimaxIntl.refresh();
+      }
+    },
+    // 远端模型目录：委托给 MinimaxAuth.fetchModels（Bearer 头 + 信封解析同中国版）。
+    // 国际版实测目录白名单与国内站不同（M2.7 仅国内站），故必须以远端为准；
+    // 失败时返回兜底表（适配器侧也有兜底）。
+    fetchRemoteModels: () => minimaxIntl.fetchRemoteModelsOnly(pool),
+    // 图片桥接与中国版同口径（裸 base64 的 Anthropic `image.source.base64`）。
+    readImage: makeReadImage(ctx),
+    accountPool: pool,
+    // 402 余额不足时标记「本次使用的账号」并换号（见 MinimaxAdapter.switchAccountOnQuota）。
+    currentAccountId: () => activeMinimaxAccountId.get(MINIMAX_INTL.id),
+    product: MINIMAX_INTL
   });
   const gemini = new GeminiAuth(ctx, { fetchImpl: network.fetch });
   const geminiSigStore = createGeminiSigStore(ctx);
@@ -67766,6 +67942,7 @@ function apply(ctx, config = {}) {
     // MiniMax **可续期**（refresh_token 授权，会轮换 refresh_token）。
     // 与 raccoon 同款：只按 refreshable 过滤，不看 enabled。
     ["minimax", (p) => minimax.refreshAll(p)],
+    ["minimaxintl", (p) => minimaxIntl.refreshAll(p)],
     // zcode **不可续期**（凭据是静态的）—— 但这个方法仍做实事：
     // 把各账号 ref 下最新的凭据回写一遍，让用户重新登录后无需重启 DSH。
     // ⚠ 只按 `refreshable` 过滤、**不看 `enabled`**（AGENTS.md 既有约定）。
@@ -67919,6 +68096,7 @@ function apply(ctx, config = {}) {
     loomy: pruned(LOOMY.id, loomyAdapter),
     raccoon: pruned(RACCOON.id, raccoonAdapter),
     minimax: pruned(MINIMAX.id, minimaxAdapter),
+    minimaxintl: pruned(MINIMAX_INTL.id, minimaxIntlAdapter),
     gemini: pruned(GEMINI.id, geminiAdapter),
     zcode: pruned(ZCODE.id, zcodeAdapter),
     ...opencodeAdapter === void 0 ? {} : { opencode: pruned(OPENCODE.id, opencodeAdapter) }
@@ -67927,7 +68105,7 @@ function apply(ctx, config = {}) {
     void geminiSigStore.flush().catch(() => {
     });
   });
-  registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, modelAdapters, {
+  registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, {
     ...config,
     // ⚠️ 配额等附属查询必须复用同一出口；省略会让 gemini-credits 回落到裸 fetch。
     fetcher: network.fetch

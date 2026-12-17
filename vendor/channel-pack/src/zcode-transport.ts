@@ -24,7 +24,7 @@
  * （逆向官方 `AccountProviderApiKeyResolver`），见 {@link fetchCodingPlanApiKey}。
  */
 
-import type { ZcodeCredential } from './zcode.js'
+import { resolveZcodeAppVersion, type ZcodeCredential } from './zcode.js'
 import { discardResponseBody } from '../../../src/response-body.js'
 import { buildZcodeHeaders, zcodeMessagesUrl } from './zcode-upstream.js'
 
@@ -212,7 +212,7 @@ function bizHeaders(token: string, credential: ZcodeCredential): Record<string, 
   return {
     Authorization: `Bearer ${token}`,
     'Content-Type': 'application/json',
-    'User-Agent': `ZCode/${credential.app_version ?? '3.14.4'}`,
+    'User-Agent': `ZCode/${resolveZcodeAppVersion(credential.app_version)}`,
     'X-Platform': 'win32',
     ...(typeof credential.device_mid === 'string' && credential.device_mid.length > 0
       ? { 'X-Device-Mid': credential.device_mid }

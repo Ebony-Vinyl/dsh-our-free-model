@@ -20,9 +20,9 @@ One local gateway for free models, your provider accounts and your own API keys.
 </div>
 
 <div align="center">
-  <img src="docs/images/qq-group-571344798.png" alt="QR code for OFM技术交流[4群] (QQ group: 571344798)" width="220">
+  <img src="docs/images/qq-group-1128964440.png" alt="QR code for OFM技术交流[5群] (QQ group: 1128964440)" width="220">
   <br>
-  <b>QQ group: 571344798 (OFM技术交流[4群])</b>
+  <b>QQ group: 1128964440 (OFM技术交流[5群])</b>
   <br>
   Scan the QR code to join, discuss OFM, report issues and share tips.
 </div>
@@ -95,7 +95,7 @@ Anonymous free channels require no account or API key. Availability depends on y
 | What you want to do | How OFM does it |
 | :--- | :--- |
 | Talk to a model without a key | The free lane talks to the OpenCode keyless gateway directly; the Kilo free pool goes through Kilo's public gateway. Neither needs an account |
-| Use quota you already have | Ten account channels work out of the box: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, ZCode, Gemini |
+| Use quota you already have | Eleven account channels work out of the box: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, MiniMax Code International, ZCode, Gemini |
 | Use a key you already bought | The aggregate lane ships a registry of 76 providers; a key makes its models appear as `provider/model` in the same list, for example `minimax-cn/MiniMax-M4` |
 | Control how much thinking costs | Models with an effort menu get their own level sent as `reasoning_effort`; the rest use a budget ladder that sends a real token ceiling |
 | Reuse the models from other tools | The local gateway speaks Chat Completions, Responses and Anthropic Messages |
@@ -182,7 +182,7 @@ It defaults to `~/.our-free-model` and port 18900, has its own API key, and neve
 | Free lane | The OpenCode keyless gateway | Nothing |
 | Kilo free pool | Kilo AI's public gateway | Nothing |
 | EAC | A gateway the project maintainers run | A GitHub login and a star on this repository |
-| Ten account channels | Each channel's own official endpoints | An account on that platform |
+| Eleven account channels | Each channel's own official endpoints | An account on that platform |
 | Aggregate lane | The official endpoints of 76 providers | Your own API key |
 | Fallback chains | Any combination of the lanes above | Nothing extra |
 
@@ -240,6 +240,7 @@ The measured basis for each of these is in the [feature guide](docs/features.md#
 - **The upgrade trust root is an Ed25519 public key pinned in the plugin.** A manifest must carry the release signature to install, so a poisoned mirror only makes the upgrade fail. Whoever holds the release key can push arbitrary code, which is equivalent to "can push to the repository" in this trust model.
 - **Authorisation level depends on the composition.** With a connection service mounted it matches the kernel's `/api`; a minimal composition falls back to a structural fence, and other local processes can still reach it.
 - **Qoder CN check-in needs the official client's device identity.** The daily 100 credits require the Qoder CN desktop client to be installed and signed in on the same machine (it writes `runtime-info` / `umid-cache.json`); without that identity the upstream only offers the subscription promo and the plugin cannot claim the daily credits. Once the client is signed in, restart DSH: the plugin reports "already claimed today" instead of claiming twice.
+- **ZCode requires the official 4.0 client contract.** The old 3.x identity block and headers get either a silent HTTP 200 acknowledgment or a 405/3012 rejection; the request shape is verified against the 4.0 client contract (including Start Plan models such as GLM-5.4).
 
 ## Network and privacy
 

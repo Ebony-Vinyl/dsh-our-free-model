@@ -105,7 +105,7 @@ export interface ZcodeCredential {
    * **取不到合法前缀时不设该字段**（宁可不显示，也不猜）。
    */
   phone?: string
-  /** 客户端版本，随请求头下发（`X-ZCode-App-Version` / `User-Agent`）。 */
+  /** 客户端版本，随请求头、查询参数与激活上报下发（`< 4.0` 存量值请求时统一收敛为 4.0.0）。 */
   app_version?: string
   /**
    * 凭据来源。
@@ -144,8 +144,29 @@ export function phoneFromUserId(userId: string | undefined): string | undefined 
   return `${head.slice(0, 3)}****${head.slice(-4)}`
 }
 
-/** 客户端版本的兜底值（请求头 `X-ZCode-App-Version` 用）。 */
-export const ZCODE_APP_VERSION_FALLBACK = '3.14.3'
+/**
+ * ZCode 客户端版本的单一来源（4.0 契约；请求头、URL 查询参数、激活上报、登录流与持久化凭据共用）。
+ *
+ * 官方 4.0 服务端将客户端版本纳入准入指纹（旧 `3.x` 形态会得到 HTTP 200 静默空回执），
+ * 因此登录流、保存下来的 `app_version` 以及运行时请求统一采用此版本，避免登录态、
+ * 请求头、URL 与请求体各自漂移。
+ */
+export const ZCODE_APP_VERSION_FALLBACK = '4.0.0'
+
+/**
+ * 统一解析 ZCode 请求使用的客户端版本号。
+ *
+ * 未设置或 `< 4.0` 的存量凭据版本（如 `3.14.3` / `3.14.4`）在请求时一律收敛为
+ * {@link ZCODE_APP_VERSION_FALLBACK}（`4.0.0`），确保请求头、URL `?app_version=` 与
+ * JSON 请求体使用同一版本来源；显式传入 `>= 4` 版本时保留原值并全链路同步使用。
+ */
+export function resolveZcodeAppVersion(appVersion?: string): string {
+  const trimmed = typeof appVersion === 'string' ? appVersion.trim() : ''
+  if (trimmed.length === 0) return ZCODE_APP_VERSION_FALLBACK
+  const major = Number.parseInt(trimmed.split('.', 1)[0] ?? '', 10)
+  if (!Number.isFinite(major) || major < 4) return ZCODE_APP_VERSION_FALLBACK
+  return trimmed
+}
 
 /**
  * 凭据是否「够用」。

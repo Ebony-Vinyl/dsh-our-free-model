@@ -32,9 +32,10 @@
  * 所以要领额度必须**先补两条事件**，再查 preview，再 claim。
  */
 
+import { release as osRelease } from 'node:os'
 import type { ZcodeCredential } from './zcode.js'
 import { discardResponseBody } from '../../../src/response-body.js'
-import { ZCODE_APP_VERSION_FALLBACK } from './zcode.js'
+import { resolveZcodeAppVersion } from './zcode.js'
 import { hasZcodeUnusualActivity, parseZcodeBusinessCode } from './zcode-diagnostics.js'
 import type { ZcodeRemoteModelLike } from './zcode-product.js'
 
@@ -99,6 +100,13 @@ export function zcodePlatformKey(): string {
   return `${process.platform}-${process.arch}`
 }
 
+/** 官方 4.0 的 `X-Os-Category` 归一化：win32→windows / darwin→macos / 其余→linux。 */
+function zcodeOsCategory(): string {
+  if (process.platform === 'win32') return 'windows'
+  if (process.platform === 'darwin') return 'macos'
+  return 'linux'
+}
+
 /**
  * 构造 ZCode 的「来源标识」请求头。
  *
@@ -110,17 +118,23 @@ export function buildZcodeHeaders(
   credential: Pick<ZcodeCredential, 'device_mid' | 'app_version'>,
   options: { authorization?: string; json?: boolean; captcha?: { param: string; region: string } } = {},
 ): Record<string, string> {
-  const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK
+  // 官方 4.0 客户端把版本/通道/标题/agent 标识也算进准入指纹：旧 3.x 形态
+  // 会得到 HTTP 200 + `{"code":0}` 的静默空回执。通过 resolveZcodeAppVersion 与
+  // URL/请求体使用同一版本来源，将存量 3.x 凭据统一收敛为 4.0.0。
+  const appVersion = resolveZcodeAppVersion(credential.app_version)
   const headers: Record<string, string> = {
     'User-Agent': `ZCode/${appVersion}`,
     'HTTP-Referer': ZCODE_ORIGIN,
     'X-ZCode-App-Version': appVersion,
-    'X-Release-Channel': 'stable',
+    'X-Release-Channel': 'production',
+    'X-Title': 'Z Code@cli',
+    'X-ZCode-Agent': 'glm',
     'X-Client-Language': 'zh-CN',
     'X-Client-Timezone': 'Asia/Shanghai',
     'X-Device-Mid': credential.device_mid,
     'X-Platform': zcodePlatformKey(),
-    'X-Os-Category': 'windows',
+    'X-Os-Category': zcodeOsCategory(),
+    'X-Os-Version': osRelease(),
     'anthropic-version': '2023-06-01',
   }
   if (options.json !== false) headers['Content-Type'] = 'application/json'
@@ -383,7 +397,7 @@ async function fetchClaimablePlans(
   fetchImpl: typeof fetch,
 ): Promise<ZcodeClaimablePlanSummary[]> {
   try {
-    const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK
+    const appVersion = resolveZcodeAppVersion(credential.app_version)
     const response = await fetchWithTimeout(
       fetchImpl,
       `${ZCODE_BILLING_PREVIEW_URL}?app_version=${encodeURIComponent(appVersion)}&platform=${encodeURIComponent(zcodePlatformKey())}`,
@@ -425,7 +439,7 @@ export async function reportZcodeActivation(
   credential: ZcodeCredential,
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
-  const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK
+  const appVersion = resolveZcodeAppVersion(credential.app_version)
   for (const event of ['app_launch', 'app_daily_active']) {
     try {
       const response = await fetchWithTimeout(fetchImpl, ZCODE_EVENT_REPORT_URL, {
@@ -450,7 +464,7 @@ export async function fetchZcodeClaimablePlans(
   credential: ZcodeCredential,
   fetchImpl: typeof fetch = fetch,
 ): Promise<readonly ZcodeClaimablePlan[]> {
-  const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK
+  const appVersion = resolveZcodeAppVersion(credential.app_version)
   const url = `${ZCODE_BILLING_PREVIEW_URL}?app_version=${encodeURIComponent(appVersion)}&platform=${encodeURIComponent(zcodePlatformKey())}`
   const response = await fetchWithTimeout(fetchImpl, url, {
     method: 'GET',
@@ -642,7 +656,7 @@ export async function fetchZcodeCaptchaConfig(
   credential: ZcodeCredential,
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ region: string; prefix: string; sceneId: string } | undefined> {
-  const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK
+  const appVersion = resolveZcodeAppVersion(credential.app_version)
   const url = `${ZCODE_CLIENT_CONFIGS_URL}?app_version=${encodeURIComponent(appVersion)}&platform=unknown`
   try {
     const response = await fetchWithTimeout(fetchImpl, url, {
@@ -707,7 +721,7 @@ export async function fetchZcodeModels(
   credential: ZcodeCredential,
   fetchImpl: typeof fetch = fetch,
 ): Promise<ZcodeRemoteModelLike[] | undefined> {
-  const appVersion = credential.app_version ?? ZCODE_APP_VERSION_FALLBACK
+  const appVersion = resolveZcodeAppVersion(credential.app_version)
   const url = `${ZCODE_CLIENT_CONFIGS_URL}?app_version=${encodeURIComponent(appVersion)}&platform=unknown`
   try {
     const response = await fetchWithTimeout(fetchImpl, url, {
