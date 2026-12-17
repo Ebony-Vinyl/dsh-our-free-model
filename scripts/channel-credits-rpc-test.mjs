@@ -52,8 +52,8 @@ export async function verifyChannelCreditsRpc({ ctx, call, creds, adapters, outl
       assert.equal(result.value.accounts[0].balance?.total, 123, `${provider} 的账号池凭据应能查询余额`)
       assert.ok(resolvedRefs.includes(`FIXTURE_CREDITS_${provider.toUpperCase()}`))
     }
-    assert.equal((await ctx.zcodeAuth.current()).zcode_jwt, 'fixture-credits-jwt')
-    assert.equal((await ctx.zcodeAuth.status()).configured, true)
+    assert.equal((await ctx['our-free-model:zcodeAuth'].current()).zcode_jwt, 'fixture-credits-jwt')
+    assert.equal((await ctx['our-free-model:zcodeAuth'].status()).configured, true)
     creds.delete('FIXTURE_CREDITS_QODER')
     const missing = await call('credits.balances', { provider: 'qoder' })
     assert.equal(missing.value.accounts[0].balance, null)
@@ -70,7 +70,7 @@ export async function verifyChannelCreditsRpc({ ctx, call, creds, adapters, outl
     await verifyGeminiQuotaUsesChannelFetcher({ call, outletState })
     await verifyRefreshDispatch({ ctx, call })
     for (const provider of ['qoder', 'qodercn']) {
-      const service = ctx[`${provider}Auth`], saved = service.refreshAccountCredential, calls = []
+      const service = ctx[`our-free-model:${provider}Auth`], saved = service.refreshAccountCredential, calls = []
       const ref = `FIXTURE_CREDITS_${provider.toUpperCase()}`
       // 默认账号之外的 B 必须由实际注册接线按 id 刷新，不能重新选默认 ref。
       const otherId = `fixture-auth-${provider}-b`, otherRef = `FIXTURE_AUTH_${provider.toUpperCase()}_B`
@@ -161,7 +161,7 @@ async function verifyRefreshDispatch({ ctx, call }) {
     'cline', 'loomy', 'raccoon', 'minimax', 'minimaxintl', 'zcode', 'gemini',
   ]
   for (const provider of providers) {
-    const service = ctx[`${provider === 'lobsterai' ? 'our-free-model:' : ''}${provider}Auth`]
+    const service = ctx[`our-free-model:${provider}Auth`]
     assert.ok(service, `${provider} auth service is mounted`)
     const saved = service.refreshAccountCredential
     const accountId = `fixture-refresh-${provider}`, ref = `FIXTURE_REFRESH_${provider.toUpperCase()}`

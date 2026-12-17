@@ -103,11 +103,11 @@ declare module '@deepseek-ai/cordis' {
     /**
      * Qoder 的认证服务实例。
      */
-    qoderAuth: QoderAuth
+    'our-free-model:qoderAuth': QoderAuth
     /**
      * Qoder **中国版**的认证服务实例。
      */
-    qoderCnAuth: QoderAuth
+    'our-free-model:qodercnAuth': QoderAuth
   }
 }
 
@@ -162,7 +162,7 @@ export class QoderAuth extends Service {
 
   constructor(ctx: Context, private readonly options: QoderAuthOptions = {}) {
     const product = options.product ?? QODER
-    super(ctx, options.serviceName ?? `${product.id}Auth`)
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`)
     this.product = product
     this.credentialRefName = this.product.defaultCredentialRef
   }

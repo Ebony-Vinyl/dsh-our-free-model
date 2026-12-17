@@ -109,7 +109,7 @@ export class GeminiAuth extends Service {
 
   constructor(ctx: Context, private readonly options: GeminiAuthOptions = {}) {
     const product = options.product ?? GEMINI
-    super(ctx, options.serviceName ?? `${product.id}Auth`)
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`)
     this.product = product
     this.credentialRefName = product.defaultCredentialRef
   }

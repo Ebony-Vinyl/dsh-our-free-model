@@ -412,7 +412,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // ===== Qoder (阿里系 AI IDE) 服务 =====
   // 第五个产品线，协议与四者**都不同源**：PKCE 设备码轮询登录
   // （不起本地回调服务器，见 src/qoder-oauth.ts）。
-  // 服务名由产品 id 派生，注册为 ctx.qoderAuth。
+  // 服务名由产品 id 派生，注册为 ctx['our-free-model:qoderAuth']。
   // 与其它 provider 一样不注册斜杠命令：入口在 Channel Pack 的 Qoder 面板。
   const qoder = new QoderAuth(ctx)
   /**
@@ -507,7 +507,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 732aef47-…、以及一张自己的 14 条模型表）。刻意**不复制**任何 qoder*.ts
   // 实现文件 —— 协议同源，复制会让同类缺陷（tools 不下发、工具历史丢
   // tool_calls、错误帧不抛错）修两遍。
-  // 服务名由 `${product.id}Auth` 派生，注册为 ctx.qoderCnAuth。
+  // 服务名由产品 id 派生，注册为 ctx['our-free-model:qodercnAuth']。
   // 不注册斜杠命令：入口在 Channel Pack 的「Qoder (中国版)」面板。
   const qoderCn = new QoderAuth(ctx, { product: QODER_CN })
   const qoderCnAdapter = registerQoderLlm(ctx, {
@@ -574,7 +574,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 第六个产品线，协议与前面几者**完全不同**：认证用 ExchangeToken（轮换 refreshToken），
   // 对话用 Cloud-IDE-JWT 鉴权，载荷需从 OpenAI 格式转换为 SOLO 格式，
   // SSE 为自定义格式（非 OpenAI 标准），需独立解析。
-  // 服务名由 TraeAuth 依 product.id 派生，注册为 ctx.traeAuth。
+  // 服务名由 TraeAuth 依 product.id 派生，注册为 ctx['our-free-model:traeAuth']。
   // 不注册斜杠命令：入口在 Channel Pack 的 TRAE 面板。
   const trae = new TraeAuth(ctx)
   const traeAdapter = registerTraeLlm(ctx, {
@@ -620,7 +620,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 第七个产品线，协议与前面六者**都不同源**：登录是 **WorkOS 设备码轮询**
   // （api.workos.com，不起本地回调端口），鉴权头是 `Bearer workos:<jwt>`
   // （前缀**不可剥**），推理是**标准 OpenAI 兼容**端点。
-  // 服务名由 ClineAuth 依 product.id 派生，注册为 ctx.clineAuth。
+  // 服务名由 ClineAuth 依 product.id 派生，注册为 ctx['our-free-model:clineAuth']。
   // 不注册斜杠命令：入口在 Channel Pack 的 Cline 面板。
   const cline = new ClineAuth(ctx, { fetcher: network.fetch })
   /**
@@ -694,7 +694,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 第八个产品线，与前面七者**都不同源**：登录是**短信验证码**
   // （讯飞 CAccount，HMAC-SHA1 签名，没有 loginUrl 可打开），
   // 推理是标准 OpenAI 兼容（复用 openai-compat.ts）。
-  // 服务名由 LoomyAuth 依 product.id 派生，注册为 ctx.loomyAuth。
+  // 服务名由 LoomyAuth 依 product.id 派生，注册为 ctx['our-free-model:loomyAuth']。
   // 不注册斜杠命令：入口在 Channel Pack 的 Loomy 面板。
   const loomy = new LoomyAuth(ctx)
 
@@ -872,7 +872,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 完全绕开该回调。凭据存插件自有的 ctx.credentials，不读客户端任何文件。
   // 见 tests/unit/raccoon-client-independence.spec.ts 的回归防线。
   //
-  // 服务名由 RaccoonAuth 依 product.id 派生，注册为 ctx.raccoonAuth。
+  // 服务名由 RaccoonAuth 依 product.id 派生，注册为 ctx['our-free-model:raccoonAuth']。
   // 不注册斜杠命令：入口在 Channel Pack 的 Raccoon 面板。
   const raccoon = new RaccoonAuth(ctx)
   const raccoonAdapter = registerRaccoonLlm(ctx, {
@@ -942,7 +942,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 「干净地停止、无任何报错」，是 Qoder 早期的同型缺陷）。
   // 故**不传** `readImage` / `readImageRequest`（图片只在推理时有意义）。
   //
-  // 服务名由 MinimaxAuth 依 product.id 派生，注册为 ctx.minimaxAuth。
+  // 服务名由 MinimaxAuth 依 product.id 派生，注册为 ctx['our-free-model:minimaxAuth']。
   // 不注册斜杠命令：入口在 Channel Pack 的 MiniMax 面板。
   /**
    * 每个 MiniMax provider 本次**实际使用**的账号 id（402 时用于标记并换号）。
@@ -1032,6 +1032,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 适配器在构造时固定 `apiHost`，账号池 / 续期 / 额度 / 模型目录也都按
   // provider 分区。独立 provider 让两站账号可并存且互不串用凭据
   //（与 Qoder 国际版 / 中国版同型）。
+  // 国际站使用独立服务名 ctx['our-free-model:minimaxintlAuth']。
   const minimaxIntl = new MinimaxAuth(ctx, { product: MINIMAX_INTL })
   const minimaxIntlAdapter = registerMinimaxLlm(ctx, {
     credentialRef: credentialRef(MINIMAX_INTL.defaultCredentialRef),
@@ -1099,7 +1100,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   //      **不**暴露带后缀的模型名，也**不**暴露 lite（上游恒 404，用户
   //      2026-10-03 拍板移除）。
   //
-  // 服务名由 GeminiAuth 依 product.id 派生，注册为 ctx.geminiAuth。
+  // 服务名由 GeminiAuth 依 product.id 派生，注册为 ctx['our-free-model:geminiAuth']。
   // 不注册斜杠命令：入口在 Channel Pack 的 Gemini 面板。
   const gemini = new GeminiAuth(ctx, { fetchImpl: network.fetch })
   const geminiSigStore = createGeminiSigStore(ctx)
@@ -1217,7 +1218,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
 // ⚠ **不可续期**：凭据是静态的（JWT 的 payload 里没有 `exp`）。
 // 失效时上游回 401/1002，适配器归为 AUTH 并提示用户重新登录。
 //
-// 服务名注册为 ctx.zcodeAuth（由 `Service` 基类完成）。
+// 服务名注册为 ctx['our-free-model:zcodeAuth']（由 `Service` 基类完成）。
 // 不注册斜杠命令：入口在 Channel Pack 的 ZCode 面板。
 //
 // ⚠ **必须把账号池传进去**：`ZcodeAuth.current()` 要从账号池里找用户在

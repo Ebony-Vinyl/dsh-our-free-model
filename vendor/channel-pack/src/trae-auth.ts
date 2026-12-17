@@ -100,7 +100,7 @@ export interface TraeLoginStatus {
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    traeAuth: TraeAuth
+    'our-free-model:traeAuth': TraeAuth
   }
 }
 
@@ -174,7 +174,7 @@ export class TraeAuth extends Service {
 
   constructor(ctx: Context, private readonly options: TraeAuthOptions = {}) {
     const product = options.product ?? TRAE
-    super(ctx, options.serviceName ?? `${product.id}Auth`)
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`)
     this.product = product
     this.credentialRefName = this.product.defaultCredentialRef
   }

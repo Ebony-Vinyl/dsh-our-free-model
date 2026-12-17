@@ -43815,7 +43815,7 @@ function parseCredential(value) {
 var LoomyAuth = class extends Service {
   constructor(ctx, options = {}) {
     const product = options.product ?? LOOMY;
-    super(ctx, options.serviceName ?? `${product.id}Auth`);
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`);
     this.options = options;
     this.product = product;
     this.credentialRefName = this.product.defaultCredentialRef;
@@ -45931,7 +45931,7 @@ function parseCredential3(value) {
 var QoderAuth = class extends Service3 {
   constructor(ctx, options = {}) {
     const product = options.product ?? QODER;
-    super(ctx, options.serviceName ?? `${product.id}Auth`);
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`);
     this.options = options;
     this.product = product;
     this.credentialRefName = this.product.defaultCredentialRef;
@@ -46662,7 +46662,7 @@ function parseCredential4(value) {
 var TraeAuth = class _TraeAuth extends Service4 {
   constructor(ctx, options = {}) {
     const product = options.product ?? TRAE;
-    super(ctx, options.serviceName ?? `${product.id}Auth`);
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`);
     this.options = options;
     this.product = product;
     this.credentialRefName = this.product.defaultCredentialRef;
@@ -47406,7 +47406,7 @@ function parseCredential5(value) {
 var ClineAuth = class extends Service5 {
   constructor(ctx, options = {}) {
     const product = options.product ?? CLINE;
-    super(ctx, options.serviceName ?? `${product.id}Auth`);
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`);
     this.options = options;
     this.product = product;
     this.credentialRefName = this.product.defaultCredentialRef;
@@ -48899,7 +48899,7 @@ function normalizeRemoteModel(entry) {
 var RaccoonAuth = class extends Service6 {
   constructor(ctx, options = {}) {
     const product = options.product ?? RACCOON;
-    super(ctx, options.serviceName ?? `${product.id}Auth`);
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`);
     this.options = options;
     this.product = product;
     this.credentialRefName = this.product.defaultCredentialRef;
@@ -52301,7 +52301,7 @@ var ZcodeAuth = class extends Service7 {
   lastError;
   constructor(ctx, options = {}) {
     const product = options.product ?? ZCODE;
-    super(ctx, options.serviceName ?? `${product.id}Auth`);
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`);
     this.product = product;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.injectedPool = options.accountPool;
@@ -65015,7 +65015,7 @@ function parseMinimaxCredential(value) {
 var MinimaxAuth = class extends Service8 {
   constructor(ctx, options = {}) {
     const product = options.product ?? MINIMAX;
-    super(ctx, options.serviceName ?? `${product.id}Auth`);
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`);
     this.options = options;
     this.product = product;
     this.credentialRefName = product.defaultCredentialRef;
@@ -65926,7 +65926,7 @@ var GeminiRefreshTokenExpiredError = class extends Error {
 var GeminiAuth = class extends Service9 {
   constructor(ctx, options = {}) {
     const product = options.product ?? GEMINI;
-    super(ctx, options.serviceName ?? `${product.id}Auth`);
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`);
     this.options = options;
     this.product = product;
     this.credentialRefName = product.defaultCredentialRef;
