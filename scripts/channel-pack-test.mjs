@@ -13,6 +13,7 @@ import { verifyChannelModelActions } from './channel-model-actions-test.mjs'
 import { verifyChannelCreditsUi } from './channel-credits-ui-test.mjs'
 import { verifyChannelCreditsRpc } from './channel-credits-rpc-test.mjs'
 import { verifyChannelImagePricing } from './channel-image-pricing-test.mjs'
+import { verifyMinimaxFailover } from './minimax-failover-test.mjs'
 import { verifyTraeMaxContextRpc } from './trae-max-context-rpc-test.mjs'
 import { verifyTraeAccountRateLimits, verifyTraeRateLimitCooldowns } from './trae-rate-limit-test.mjs'
 import { verifyTraeBillingAdapter } from './trae-billing-adapter-test.mjs'
@@ -176,9 +177,9 @@ try {
   assert.equal(services['our-free-model:lobsteraiAuth'].product.id, 'lobsterai')
   console.log('ok  #1080: OFM and another plugin retain separate LobsterAI authentication services')
   assert.equal(adapters.has('opencode'), false, 'disabled account provider is not registered')
-  assert.equal(adapters.size, 10, 'all other account providers remain registered')
+  assert.equal(adapters.size, 11, 'all other account providers remain registered')
   verifyChannelImagePricing(adapters)
-  console.log('ok  十渠道同步图片计价：缺失及默认方法兜底，厂商计价优先，重复图片与已卸载图片正确计数')
+  console.log('ok  十一渠道同步图片计价：缺失及默认方法兜底，厂商计价优先，重复图片与已卸载图片正确计数')
   assert.equal(writes.length, 0, 'mount neither creates nor deletes credentials')
   assert.equal(fetched.some(url => url.includes('opencode') || url.includes('models.dev')), false, 'no OpenCode capability/catalog warmup')
   assert.deepEqual(ctx.accountPool.listAccountsByProvider('opencode'), state.accounts.filter(entry => entry.provider === 'opencode'), 'historical account data survives')
@@ -245,7 +246,7 @@ try {
   ctx.loomyAuth.claimDailyQuota = savedClaim
   await ctx.accountPool.removeAccount('automatic-loomy')
   creds.delete('AUTO_LOOMY_FIXTURE')
-  console.log(`ok  ${sourceMode ? 'source modules' : 'generated pack'}: 10 providers, no OpenCode registration/warmup, historical data retained, account RPCs refused`)
+  console.log(`ok  ${sourceMode ? 'source modules' : 'generated pack'}: 11 providers, no OpenCode registration/warmup, historical data retained, account RPCs refused`)
   if (sourceMode) {
     await verifyRaccoonRestriction()
     const { TraeAdapter } = await import('../vendor/channel-pack/src/trae-adapter.ts')
@@ -260,6 +261,7 @@ try {
   await verifyTraeAccountRateLimits({ ctx, adapter: adapters.get('trae'), creds, outletState })
   await verifyTraeMaxContextRpc({ ctx, call, scratch, adapters })
   await verifyChannelCreditsRpc({ ctx, call, creds, adapters, outletState })
+  await verifyMinimaxFailover({ ctx, adapters, creds })
   console.log('ok  实际渠道 RPC：七渠道仅账号池凭据即可查余额，ZCode 账号池回退及缺凭据反馈')
 
   // A failed browser callback must become a terminal, readable poll result.
@@ -337,13 +339,13 @@ try {
     visit(node.children)
   }
   visit(tree)
-  assert.equal(cards.length, 10)
+  assert.equal(cards.length, 11)
   for (const provider of ['opencode', 'unsupported-alpha', 'unsupported-beta']) assert.equal(cards.includes(provider), false)
   assert.deepEqual([...cards].sort(), [...adapters.keys()].sort(), 'UI and mounted account providers agree')
-  console.log('ok  actual channel page: 10 account cards, OpenCode and unsupported providers removed')
+  console.log('ok  actual channel page: 11 account cards, OpenCode and unsupported providers removed')
   await verifyChannelModelActions()
   await verifyChannelCreditsUi()
-  console.log('ok  共享渠道余额：十渠道能力、失败原因、重试、签到反馈和请求交错')
+  console.log('ok  共享渠道余额：十一渠道能力、失败原因、重试、签到反馈和请求交错')
   console.log('ok  共享渠道卡片：批量开关、单次请求、重复点击保护和失败恢复')
 
   // The retained OFM anonymous lane still enumerates and streams without any
@@ -467,6 +469,121 @@ async function verifyLobsteraiSuspendedAccount() {
 }
 
 /**
+ * #1280：LobsterAI 签到失败必须保留上游原因，而不是只报「活动槽位查询失败」。
+ *
+ * 真实现场：slot 端点返回 HTTP 403 + `{code:40302, message:"账号暂时无法使用
+ * 相关服务，预计于 … 恢复…", data:{accountAccess:{state:"TEMP_RESTRICTED"}}}`。
+ * 旧实现只保留 `null` → `{kind:'failed', code:-1, message:'活动槽位查询失败'}`。
+ */
+async function verifyLobsteraiClaimFailureDetail() {
+  const { claimLobsteraiDailyCheckin } = await import('../vendor/channel-pack/src/lobsterai-credits.ts')
+  const { LOBSTERAI } = await import('../vendor/channel-pack/src/lobsterai-product.ts')
+  const credential = { access_token: 'fixture-token', refresh_token: 'fixture-refresh' }
+  const notice = '账号暂时无法使用相关服务，预计于 2026-12-16 12:19:11 (UTC+08:00) 恢复。'
+    + '请通过有道龙虾官方客户端或官网使用服务，勿通过第三方反向代理或插件转接、'
+    + '共享本账号的服务额度。再次出现异常使用可能导致永久停用。'
+  const jsonResponse = (status, body) => new Response(JSON.stringify(body), {
+    status, headers: { 'content-type': 'application/json' },
+  })
+
+  // 1) 真实复现形态：slot 返回 HTTP 403 + code 40302 + 临时风控停用文案。
+  const restricted = await claimLobsteraiDailyCheckin(credential, LOBSTERAI, '2026.12.11', async () =>
+    jsonResponse(403, {
+      code: 40302,
+      message: notice,
+      data: { accountAccess: { state: 'TEMP_RESTRICTED', restrictedUntil: '2026-12-16T04:19:11.904Z' } },
+    }))
+  assert.equal(restricted.kind, 'failed')
+  assert.equal(restricted.code, 40302, '上游业务码要保留')
+  assert.match(restricted.message, /^活动槽位查询失败：/, '说明是哪一步失败')
+  assert.ok(restricted.message.includes(notice), '上游原文（含恢复时刻）完整保留')
+  assert.ok(!restricted.message.includes('凭据已失效'), '不能把 40302 误报成凭据失效')
+  assert.ok(restricted.message.includes('请勿连续重试'), '风控停用要提示不要连续重试')
+
+  assert.ok(restricted.message.includes('HTTP 403'), '最终展示仍须保留 HTTP 状态')
+
+  // 只有结构化的临时限制也要提示。时间仅用于展示，拒绝过期、超范围及非规范时间。
+  const resume = new Date(Date.now() + 24 * 3600_000).toISOString()
+  for (const until of [resume, new Date(Date.now() - 60_000).toISOString(),
+    new Date(Date.now() + 72 * 3600_000).toISOString(), '2026-02-31T03:12:00Z', 'tomorrow', 42, null]) {
+    const result = await claimLobsteraiDailyCheckin(credential, LOBSTERAI, 'fixture', async () =>
+      jsonResponse(403, { code: 40302, message: '活动拒绝',
+        data: { accountAccess: { state: 'TEMP_RESTRICTED', restrictedUntil: until } } }))
+    assert.equal(result.kind, 'failed')
+    assert.equal(result.code, 40302)
+    assert.match(result.message, /活动拒绝.*请勿连续重试/)
+    if (until === resume) assert.ok(result.message.includes(resume))
+    else assert.doesNotMatch(result.message, /预计于/)
+  }
+
+  // 即使业务码为 0，HTTP 失败也不能继续到下一步或显示领取成功。
+  const stages = [
+    { slotState: 'available', activity: { activityCode: 'daily', configRevision: 3 } },
+    { state: { claimedToday: false }, actions: ['check_in'] },
+    { result: { creditsGranted: 100 } },
+  ]
+  for (let stop = 0; stop < stages.length; stop++) {
+    let step = 0
+    const result = await claimLobsteraiDailyCheckin(credential, LOBSTERAI, 'fixture', async () => {
+      const rejected = step === stop
+      return jsonResponse(rejected ? 503 : 200, { code: 0, message: '服务暂不可用', data: stages[step++] })
+    })
+    assert.equal(step, stop + 1)
+    assert.equal(result.kind, 'failed')
+    assert.match(result.message, /服务暂不可用.*HTTP 503/)
+  }
+
+  // 2) 上下文查询失败也保留上游原因（slot 正常）。
+  let calls = 0
+  const contextFailed = await claimLobsteraiDailyCheckin(credential, LOBSTERAI, '2026.12.11', async () => {
+    calls++
+    if (calls === 1) {
+      return jsonResponse(200, {
+        code: 0,
+        data: { slotState: 'available', activity: { activityCode: 'daily', configRevision: 3 } },
+      })
+    }
+    return jsonResponse(200, { code: 50001, message: '活动上下文暂不可用', data: null })
+  })
+  assert.equal(contextFailed.kind, 'failed')
+  assert.equal(contextFailed.code, 50001)
+  assert.match(contextFailed.message, /^活动上下文查询失败：/)
+  assert.ok(contextFailed.message.includes('活动上下文暂不可用'))
+
+  // 3) 网络异常保留原始错误消息，不折成统一空话。
+  const networkFailed = await claimLobsteraiDailyCheckin(credential, LOBSTERAI, '2026.12.11', async () => {
+    throw new Error('fixture socket hang up')
+  })
+  assert.equal(networkFailed.kind, 'failed')
+  assert.ok(networkFailed.message.includes('fixture socket hang up'))
+
+  // 4) 成功路径不回归：slot → context → check_in。
+  const claimed = await claimLobsteraiDailyCheckin(credential, LOBSTERAI, '2026.12.11', async (url, init) => {
+    if (String(url).includes('/context')) {
+      return jsonResponse(200, { code: 0, data: { state: { claimedToday: false }, actions: ['check_in'] } })
+    }
+    if (init?.method === 'POST') {
+      return jsonResponse(200, { code: 0, data: { result: { creditsGranted: 100 } } })
+    }
+    return jsonResponse(200, {
+      code: 0,
+      data: { slotState: 'available', activity: { activityCode: 'daily', configRevision: 3 } },
+    })
+  })
+  assert.equal(claimed.kind, 'claimed')
+  assert.equal(claimed.credit, 100)
+
+  // 5) 403 非 JSON 不再武断写成「凭据已失效」。
+  const nonJson = await claimLobsteraiDailyCheckin(credential, LOBSTERAI, '2026.12.11', async () =>
+    new Response('<html>blocked</html>', { status: 403, headers: { 'content-type': 'text/html' } }))
+  assert.equal(nonJson.kind, 'failed')
+  assert.ok(!nonJson.message.includes('凭据已失效'), '403 非 JSON 不判成凭据失效')
+  assert.ok(nonJson.message.includes('HTTP 403'))
+
+  console.log('ok  #1280 lobsterai 签到失败保留上游状态/业务码/原文，40302 风控停用带恢复时刻与勿重试提示')
+}
+
+/**
  * #1169：TRAE 对话端点使用 15 位数字设备号与 64 位 hex 机器码。
  * 登录生成的 32 位 hex 会被拒，表现为 HTTP 200 + SSE `code 4011`（文案是限流）。
  * 对话与模型列表请求改用签到同款的 uid 派生设备号。
@@ -518,6 +635,43 @@ async function verifyTraeChatDeviceId() {
   console.log('ok  #1169/#1178/#1182 trae: chat/models 发送稳定 15 位设备号与 64 hex 机器码，空值归一化、账号隔离及原始身份保留')
 }
 
+/**
+ * #1296：TRAe 的 tools.parameters 只序列化 object，标量原样发出被上游 4001。
+ *
+ * Trae 要求 parameters 是 string：object/array 都要 JSON 化，数组作为 schema
+ * 本身无意义（宁可丢工具也不发一个"合法 JSON 但错误语义"的 schema），
+ * 非数组 tools 直接删除。content 的不变量（数组 of blocks）在这里显式化。
+ */
+async function verifyTraeRequestShape() {
+  const { transformToSOLOBody } = await import('../vendor/channel-pack/src/trae.ts')
+  const tool = parameters => ({ tools: [{ type: 'function', function: { name: 'read', parameters } }] })
+  const params = value => transformToSOLOBody(tool(value)).tools?.[0]?.function?.parameters
+  assert.equal(params({ type: 'object', properties: {} }), '{"type":"object","properties":{}}', 'object 序列化')
+  assert.equal(transformToSOLOBody({ ...tool([]), tool_choice: 'required' }).tool_choice, undefined)
+  assert.equal(transformToSOLOBody({ tools: [{ function: null }] }).tools, undefined)
+  const mixed = [...tool([]).tools, { type: 'function', function: { name: 'write', parameters: {} } }]
+  assert.equal(transformToSOLOBody({ tools: mixed, tool_choice: 'read' }).tool_choice, undefined)
+  assert.equal(transformToSOLOBody({ tools: mixed, tool_choice: 'write' }).tool_choice, 'write')
+  assert.equal(params(5), '5', '标量数字必须序列化，不能原样发')
+  assert.equal(params(true), 'true', '标量布尔必须序列化')
+  assert.equal(params('{"a":1}'), '{"a":1}', '已是字符串则不动')
+  assert.equal(params(null), null, 'null 保持（Go 零值可接受）')
+  assert.equal(params(undefined), undefined, '缺省保持')
+  assert.equal(transformToSOLOBody(tool([{ type: 'object' }])).tools, undefined, '数组 schema 丢弃工具，而不是发出去')
+  assert.equal(transformToSOLOBody({ tools: 'not-an-array' }).tools, undefined, '非数组 tools 删除')
+  assert.equal(transformToSOLOBody({ tools: [{ type: 'function' }, { type: 'function', function: { name: 'x', parameters: {} } }] }).tools.length, 1, '无 function 的工具丢弃')
+  // content 不变量：数组 of blocks，字符串块显式成 {type:'text'}
+  const content = transformToSOLOBody({ messages: [
+    { role: 'user', content: 'hi' },
+    { role: 'user', content: ['hi', { type: 'text', text: 'there' }] },
+    { role: 'user', content: { type: 'text', text: 'obj' } },
+  ] }).messages.map(m => m.content)
+  assert.deepEqual(content[0], [{ type: 'text', text: 'hi' }])
+  assert.deepEqual(content[1], [{ type: 'text', text: 'hi' }, { type: 'text', text: 'there' }])
+  assert.deepEqual(content[2], [{ type: 'text', text: 'obj' }])
+  console.log('ok  #1296 trae: parameters 标量也序列化、数组 schema 丢工具、非数组 tools 删除、content 恒为块数组')
+}
+
 async function verifySourceRegressions({ ctx, adapters, call, creds }) {
   const { verifyLegacyQueueAdmission } = await import('./channel-queue-admission-test.mjs')
   await verifyLegacyQueueAdmission()
@@ -528,7 +682,9 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
   await verifyLoopResumeEvents()
   await verifyGatewayToolCallFrames()
   await verifyLobsteraiSuspendedAccount()
+  await verifyLobsteraiClaimFailureDetail()
   await verifyTraeChatDeviceId()
+  await verifyTraeRequestShape()
 
   // ── #681：探测分派表、候选链与耗时回传 ─────────────────────────────────
   //

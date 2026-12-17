@@ -1,10 +1,11 @@
+import { pausedModel, eacUnavailable } from './eac-compat.js'
 import fs from 'node:fs'
 import { postAggregateJson } from './aggregate.js'
 import { getProvider, parseProviderModelId } from './providers/index.js'
 
 const MAX_INPUT_ITEMS = 2048
 const MAX_INPUT_CHARS = 8192
-const CAPABILITIES = new URL('./providers/nvidia-capabilities.json', import.meta.url)
+const CAPABILITIES = new URL('./providers/eac-capabilities.json', import.meta.url)
 
 let capabilityIndex = null
 function verifiedEmbeddings() {
@@ -32,7 +33,7 @@ function resolveTarget(catalog, model) {
   const parsed = parseProviderModelId(model)
   if (!parsed) throw Object.assign(new Error('the embeddings model has no provider prefix'), { code: 'model_not_found' })
   const declared = getProvider(parsed.providerId)?.models?.find(entry => entry.id === parsed.modelId)
-  const capability = parsed.providerId === 'nvidia_nim' ? verifiedEmbeddings().get(parsed.modelId) : undefined
+  const capability = parsed.providerId === 'eac_models' ? verifiedEmbeddings().get(parsed.modelId) : undefined
   return {
     providerId: parsed.providerId,
     modelId: parsed.modelId,
@@ -42,7 +43,7 @@ function resolveTarget(catalog, model) {
   }
 }
 
-function embeddingResponseMatchesDimensions(text, dimensions, encodingFormat) {
+export function embeddingResponseMatchesDimensions(text, dimensions, encodingFormat) {
   let payload
   try { payload = JSON.parse(text) } catch { return false }
   if (!Array.isArray(payload?.data) || payload.data.length === 0) return false
@@ -89,6 +90,7 @@ function validateDimensions(dimensions) {
 export function createEmbeddingsForward({ aggregate, catalog, access, log = console } = {}) {
   if (typeof aggregate !== 'function' || typeof catalog !== 'function') throw new TypeError('embeddings forward needs aggregate and catalog readers')
   return async function embeddings(body, { signal } = {}) {
+    if (pausedModel(body?.model)) throw eacUnavailable()
     const problem = validateInput(body?.input) ?? validateDimensions(body?.dimensions)
     if (problem) return { status: 400, text: JSON.stringify({ error: { type: 'invalid_request_error', message: problem } }) }
     const target = resolveTarget(catalog(), body.model)

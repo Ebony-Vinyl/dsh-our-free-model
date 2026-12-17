@@ -438,6 +438,26 @@ export async function fetchSealedListing(credential, { signal, timeoutMs = LISTI
     let payload
     try { payload = JSON.parse(text) } catch { payload = { error: { message: errorPageMessage(text, response.status) } } }
     if (!response.ok) throw classifyFailure(response.status, payload)
+    // Older gateways never advertise the optional protected directory.
+    // Never let its temporary unavailability remove the shared lane.
+    if (credential.mode === 'worker' && response.headers?.get?.('x-ofm-model-directory') === '1'
+      && Array.isArray(payload?.data) && new URL(listingUrl).protocol === 'https:') {
+      const url = credential.base + '/eac/models'
+      try {
+        const extra = await laneFetch(url, { headers: headersFor(credential, 'GET', url, ''), signal: controller.signal })
+        if (!extra.ok) await extra.body?.cancel()
+        else {
+          const directory = JSON.parse(await extra.text())
+          for (const row of Array.isArray(directory?.data) ? directory.data : []) {
+            if (['chat', 'vision'].includes(row?.kind) && typeof row.id === 'string' && /^[a-z0-9][a-z0-9._-]{0,159}$/i.test(row.id)) {
+              payload.data.push({ id: 'eac-managed/' + row.id, vision: row.kind === 'vision' })
+            }
+          }
+        }
+      } catch (error) {
+        if (callerAborted || signal?.aborted) throw error
+      }
+    }
     return payload
   } catch (error) {
     if (error instanceof UpstreamError) throw error
@@ -459,8 +479,12 @@ export async function fetchSealedListing(credential, { signal, timeoutMs = LISTI
  * fingerprints, request ids, the pooled-credential UA.
  */
 export async function postSealedStreamed({ credential, body, signal, onData, timeoutMs = resolveTurnTimeoutMs() }) {
-  const bodyText = JSON.stringify(body)
-  const turnUrl = `${credential.base}/chat/completions`
+  const managed = typeof body.model === 'string' && body.model.startsWith('eac-managed/')
+  if (managed && (credential.mode !== 'worker' || new URL(credential.base).protocol !== 'https:')) {
+    throw new UpstreamError('EAC 模型服务升级中，暂时不可用', 'EAC_UPSTREAM_FAILED')
+  }
+  const bodyText = JSON.stringify(managed ? { ...body, model: body.model.slice('eac-managed/'.length) } : body)
+  const turnUrl = credential.base + (managed ? '/eac/chat/completions' : '/chat/completions')
   let response
   try {
     response = await laneFetch(turnUrl, {

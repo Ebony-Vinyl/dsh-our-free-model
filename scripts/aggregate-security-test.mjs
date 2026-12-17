@@ -9,7 +9,7 @@ import {
   postAggregateJson,
   postAggregateStreamed,
   postCompatibleStreamed,
-  setNvidiaAccessReader,
+  setEacAccessReader,
   testProvider,
 } from '../src/aggregate.js'
 import { CODE, UpstreamError } from '../src/http.js'
@@ -18,9 +18,9 @@ import { getProvider } from '../src/providers/index.js'
 import { createEmbeddingsForward } from '../packages/standalone/embeddings-forward.mjs'
 
 const apiKey = 'ofm-aggregate-security-fixture-key'
-const verifiedIds = getProvider('nvidia_nim').models.map(model => model.id)
+const verifiedIds = getProvider('eac_models').models.map(model => model.id)
 const verifiedModel = verifiedIds[0]
-const embeddingModel = 'nvidia/nemotron-3.5-embed-1b'
+const embeddingModel = 'eac/nemotron-3.5-embed-1b'
 const completion = JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }] })
 
 async function fixture(context, reply = (_req, res) => {
@@ -48,14 +48,14 @@ async function fixture(context, reply = (_req, res) => {
   const baseUrl = `http://127.0.0.1:${upstream.address().port}/v1`
   const config = { enabled: true, providers: {
     ollama: { enabled: true, baseUrl },
-    nvidia_nim: { enabled: true, baseUrl, apiKey },
+    eac_models: { enabled: true, baseUrl, apiKey },
     cerebras: { enabled: true, baseUrl, apiKey },
   } }
   return { baseUrl, config, seen }
 }
 
-function allowNvidia(context) {
-  context.after(setNvidiaAccessReader(async () => ({
+function allowEac(context) {
+  context.after(setEacAccessReader(async () => ({
     available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now(),
   })))
 }
@@ -374,9 +374,9 @@ test('disabled aggregate rejects both posters before inspecting provider setting
   config.enabled = false
   Object.defineProperty(config, 'providers', { get() { assert.fail('disabled lane must not inspect providers') } })
   let authorizationReads = 0
-  context.after(setNvidiaAccessReader(async () => { authorizationReads++; return null }))
+  context.after(setEacAccessReader(async () => { authorizationReads++; return null }))
   for (const post of Object.values(posters)) {
-    for (const providerId of ['nvidia_nim', 'ollama', 'ofm_local', `unknown-${apiKey}`]) {
+    for (const providerId of ['ollama', 'ofm_local', `unknown-${apiKey}`]) {
       await assert.rejects(post({ config, providerId, modelId: verifiedModel }),
         fixedFailure(CODE.client, 'the aggregate lane is switched off'))
     }
@@ -385,10 +385,10 @@ test('disabled aggregate rejects both posters before inspecting provider setting
   assert.equal(seen.length, 0)
 })
 
-test('both posters reject unverified NVIDIA models in parameters and bodies before dispatch', async context => {
+test('both posters reject unverified EAC models in parameters and bodies before dispatch', async context => {
   const { config, seen } = await fixture(context)
   let authorizationReads = 0
-  context.after(setNvidiaAccessReader(async () => { authorizationReads++; return null }))
+  context.after(setEacAccessReader(async () => { authorizationReads++; return null }))
   const privateModel = `not-verified-${apiKey}`
   for (const post of Object.values(posters)) {
     for (const options of [
@@ -397,71 +397,54 @@ test('both posters reject unverified NVIDIA models in parameters and bodies befo
       { body: JSON.stringify({ model: privateModel }) },
       { body: {} },
     ]) {
-      await assert.rejects(post({ config, providerId: 'nvidia_nim', ...options }),
-        fixedFailure(CODE.client, 'the NVIDIA model is not verified', 400))
+      await assert.rejects(post({ config, providerId: 'eac_models', ...options }),
+        { code: 'eac_service_unavailable', status: 503 })
     }
   }
   assert.equal(authorizationReads, 0)
   assert.equal(seen.length, 0)
 })
 
-test('both posters dispatch verified NVIDIA models and enforce the selected outbound model', async context => {
+test('even verified EAC models stop before either poster or credential lookup', async context => {
   const { config, seen } = await fixture(context)
-  allowNvidia(context)
+  allowEac(context)
   for (const post of Object.values(posters)) {
     for (const options of [
       { modelId: verifiedModel, body: { model: 'unverified-body-model' } },
       { body: { model: verifiedModel } },
       { body: JSON.stringify({ model: verifiedModel }) },
     ]) {
-      const result = await post({ config, providerId: ' nvidia_nim ', ...options })
-      assert.equal(result.status, 200)
-      assert.equal(seen.at(-1).body.model, verifiedModel)
-      assert.equal(seen.at(-1).headers.authorization, `Bearer ${apiKey}`)
+      await assert.rejects(post({ config, providerId: ' eac_models ', ...options }),
+        { code: 'eac_service_unavailable', status: 503 })
     }
   }
-  assert.equal(seen.length, 6)
+  assert.equal(seen.length, 0)
 })
 
-test('NVIDIA catalog filters overrides and cached discoveries and falls back to all verified models', () => {
+test('EAC overrides, discovered and managed rows stay out of the active catalog', () => {
   assert.equal(verifiedIds.length, 17)
-  const configFor = setting => ({ enabled: true, providers: { nvidia_nim: { enabled: true, apiKey, ...setting } } })
-  const embedding = buildAggregateCatalog(configFor({})).find(row => row.modelId === embeddingModel)
-  assert.equal(embedding?.kind, 'embedding')
-  assert.equal(buildAggregateCatalog(configFor({})).find(row => row.modelId === verifiedModel)?.kind, 'chat')
-  for (const field of ['models', 'discovered']) {
-    const filtered = buildAggregateCatalog(configFor({ [field]: ['not-verified', verifiedModel, verifiedModel, embeddingModel] }))
-    assert.deepEqual(filtered.map(row => row.modelId), [verifiedModel, embeddingModel])
-    assert.equal(filtered.every(row => row.source === (field === 'models' ? 'static' : 'discovered')), true)
-    const fallback = buildAggregateCatalog(configFor({ [field]: ['not-verified'] }))
-    assert.deepEqual(fallback.map(row => row.modelId), verifiedIds)
-    assert.equal(fallback.every(row => row.source === 'static'), true)
+  for (const setting of [{}, { models: verifiedIds }, { discovered: [verifiedModel] },
+    { managedLocal: { catalog: [{ modelId: verifiedModel }] }, baseUrl: 'http://127.0.0.1:1234/v1' }]) {
+    assert.deepEqual(buildAggregateCatalog({ enabled: true, providers: { eac_models: { enabled: true, apiKey, ...setting } } }), [])
   }
-  const forgedManaged = buildAggregateCatalog(configFor({ managedLocal: {
-    baseUrl: 'http://127.0.0.1:1234/v1', catalog: [{ modelId: 'not-verified', kind: 'chat' }],
-  }, baseUrl: 'http://127.0.0.1:1234/v1' }))
-  assert.deepEqual(forgedManaged.map(row => row.modelId), verifiedIds)
   assert.deepEqual(buildAggregateCatalog({ enabled: true, providers: { ollama: { enabled: true, models: ['custom-model'] } } })
     .map(row => row.modelId), ['custom-model'])
 })
 
-test('non-NVIDIA embedding names cannot borrow NVIDIA verification evidence', async context => {
+test('non-EAC embedding names cannot borrow EAC verification evidence', async context => {
   const responseText = JSON.stringify({ data: [{ embedding: new Array(2048).fill(0.25) }] })
   const { config, seen } = await fixture(context, (_req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(responseText)
   })
-  allowNvidia(context)
+  allowEac(context)
   const model = `ollama/${embeddingModel}`
-  const verified = `nvidia_nim/${embeddingModel}`
+  const verified = `eac_models/${embeddingModel}`
   const forward = createEmbeddingsForward({ aggregate: () => config, catalog: () => [{ id: model }, { id: verified }] })
   const refused = await forward({ model, input: 'fixture input' })
   assert.equal(refused.status, 400)
   assert.equal(JSON.parse(refused.text).error.type, 'invalid_request_error')
   assert.equal(seen.length, 0)
-  const accepted = await forward({ model: verified, input: 'fixture input' })
-  assert.equal(accepted.status, 200)
-  assert.equal(accepted.text, responseText)
-  assert.equal(seen.length, 1)
-  assert.equal(seen[0].url, '/v1/embeddings')
+  await assert.rejects(forward({ model: verified, input: 'fixture input' }), { status: 503, code: 'eac_service_unavailable' })
+  assert.equal(seen.length, 0)
 })

@@ -5,8 +5,8 @@ import path from 'node:path'
 import os from 'node:os'
 import { createRegistry } from '../../registry.mjs'
 import { publicJson, validateModelEntry } from '../../contracts.mjs'
-import { createNvidiaAudioPort } from '../../shared/providers.mjs'
-import { createNvidiaVoice } from '../../engines/voice/nvidia.mjs'
+import { createEacAudioPort } from '../../shared/providers.mjs'
+import { createEacVoice } from '../../engines/voice/eac-voice.mjs'
 import { createSherpaVoice } from '../../engines/voice/sherpa.mjs'
 import { VOICE_CATALOG_CANDIDATES } from '../../engines/voice/catalog.mjs'
 import { createVoiceModule } from '../index.mjs'
@@ -16,11 +16,11 @@ import { digest } from '../validation.mjs'
 import { cleanVoiceEnv, ensureCatalogFiles } from '../../engines/voice/runtime.mjs'
 
 const audio = encodeWav(Float64Array.from({ length: 1600 }, (_, i) => Math.sin(i / 8) * 0.1), 16000)
-const descriptor = () => ({ speechModels: [{ id: 'nvidia/magpie-tts-multilingual', status: 'configured', voices: [{ id: 'Magpie-Multilingual.EN-US.Aria', language: 'en-US' }], formats: ['wav'], speeds: [1] }], asrModels: [{ id: 'nvidia/parakeet-ctc-1.1b-asr', status: 'configured' }] })
+const descriptor = () => ({ speechModels: [{ id: 'eac/magpie-tts-multilingual', status: 'configured', voices: [{ id: 'Magpie-Multilingual.EN-US.Aria', language: 'en-US' }], formats: ['wav'], speeds: [1] }], asrModels: [{ id: 'eac/parakeet-ctc-1.1b-asr', status: 'configured' }] })
 const fakeService = { describe: descriptor, speech: async (_req, { signal }) => { signal.throwIfAborted(); return { bytes: audio, mediaType: 'audio/wav' } }, transcribe: async () => ({ text: 'A test.' }) }
 
-test('NVIDIA wrapper exercises the existing host port, terms gating and no clone', async () => {
-  const engine = createNvidiaVoice({ providers: { nvidiaAudio: createNvidiaAudioPort(fakeService) } })
+test('EAC wrapper exercises the existing host port, terms gating and no clone', async () => {
+  const engine = createEacVoice({ providers: { eacAudio: createEacAudioPort(fakeService) } })
   assert.equal((await engine.capabilities()).configured, true)
   assert.equal((await engine.listVoices()).length, 1)
   await assert.rejects(async () => { for await (const _chunk of engine.synthesize({ text: 'Hello.' })) {} }, /LH_FORBIDDEN/)
@@ -103,7 +103,7 @@ test('existing audio service adapter preserves cloud routes and returns valid lo
 test('profile revocation aborts an active resolved synthesis and blocks reuse', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-revoke-'))
   let privatePort
-  const module = createVoiceModule({ dataDir: root, providers: { nvidiaAudio: createNvidiaAudioPort(fakeService) }, signal: new AbortController().signal }, {
+  const module = createVoiceModule({ dataDir: root, providers: { eacAudio: createEacAudioPort(fakeService) }, signal: new AbortController().signal }, {
     expose: value => { privatePort = value },
     profileStoreOptions: { protect: async folder => { await fs.mkdir(folder, { recursive: true }); return folder } },
   })
@@ -111,7 +111,7 @@ test('profile revocation aborts an active resolved synthesis and blocks reuse', 
   try {
     const profile = {
       schema: 'ofm.voice-profile/1', id: 'stock', revision: 1, name: 'Stock', kind: 'stock', languages: ['en-US'],
-      bindings: [{ engineId: 'nvidia', modelId: 'nvidia/magpie-tts-multilingual', modelDigest: null, voiceId: 'Magpie-Multilingual.EN-US.Aria', parameters: {}, capabilities: ['tts'] }], references: [],
+      bindings: [{ engineId: 'eac-hosted', modelId: 'eac/magpie-tts-multilingual', modelDigest: null, voiceId: 'Magpie-Multilingual.EN-US.Aria', parameters: {}, capabilities: ['tts'] }], references: [],
       consent: { basis: 'stock-license', recordId: 'stock', acceptedAt: '2026-12-12T00:00:00Z', evidenceSha256: null, purpose: 'evaluation-only', allowsCloud: true, allowRedistribution: false, revokedAt: null },
       tags: [], emotionPresets: {}, storage: { localOnly: true, encrypted: false, retentionDays: null, watermark: 'none' }, verification: { implementation: 'SOURCE', realRun: 'UNVERIFIED', evidenceId: null },
     }

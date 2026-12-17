@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { createHubApi, API_PREFIX } from '../../api.mjs'
 import { createRegistry } from '../../registry.mjs'
 import { ERROR_CODES, LocalHubError, publicJson } from '../../contracts.mjs'
-import { createStructuredModule, HOSTED_ENDPOINTS } from '../index.mjs'
+import { createStructuredModule } from '../index.mjs'
 import { REQUEST_KEYS, createStructuredEnvelope, validateStructuredEnvelope } from '../envelope.mjs'
 import { structuredHost } from '../hosted.mjs'
 import { DTYPES, isRfc3339Timestamp, validateStructuredSchema } from '../schema.mjs'
@@ -185,8 +185,8 @@ test('injected local HTTP transport forwards a normalized envelope and normalize
     res.end(JSON.stringify({ predictions: { format: 'arrays', columns: ['prediction', 'probabilities'], rows: [[false, [0.8, 0.2]]] }, warnings: ['Local transport check only'], modelInfo: { verified: true } }))
   })
   const address = await listen(upstream, context)
-  const { registry, call } = await management(context, { invoke: (envelope, { signal, endpoint }) => {
-    assert.equal(endpoint, HOSTED_ENDPOINTS['kumo-tabular'])
+  const { registry, call } = await management(context, { invoke: (envelope, { signal, model }) => {
+    assert.equal(model, 'kumo-tabular')
     return fetch(`${address}/v1/predictions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(envelope), signal })
   } })
   const response = await call('/structured/predict', request())
@@ -238,33 +238,30 @@ test('SDK scoring rows omit the target and preserve the declared feature schema'
   invalidAt(missing, 'task.target')
 })
 
-test('hosted predictions use fixed NVIDIA URLs, enforce access and align rows without disclosing a key', async context => {
-  const key = 'ofm-test-only-key'
-  const config = { enabled: true, providers: { nvidia_nim: { enabled: true, apiKey: key } } }
-  const ports = starred => ({ nvidiaAggregate: () => config, nvidiaAccess: () => ({ available: true, mode: 'worker', authorized: true, starred, checkedAt: Date.now() }) })
-  let calls = 0, duplicate = false
-  const send = async (url, options) => {
-    calls++
-    assert.equal(url, HOSTED_ENDPOINTS['kumo-tabular'])
-    assert.equal(options.headers.authorization, 'Bearer ' + key)
-    assert.equal(options.redirect, 'error')
-    assert.deepEqual(JSON.parse(options.body), tabular())
-    return Response.json({ predictions: [{ row_index: 1, prediction: 80 }, { row_index: duplicate ? 1 : 0, prediction: 62 }], warnings: [key] })
+test('paused prediction and listing reject both authorized and unauthorized configurations locally', async context => {
+  let calls = 0
+  for (const starred of [true, false]) {
+    const { call, registry } = await management(context, structuredHost({
+      eacAccess: () => ({ starred }), eacAggregate: () => { calls++ },
+    }, async () => { calls++ }))
+    assert.deepEqual(registry.capabilities(), [])
+    assert.equal((await call('/structured/validate', tabular())).status, 200)
+    for (const result of [await call('/structured/predict', tabular()), await call('/structured/models')]) {
+      assert.equal(result.status, 503)
+      assert.equal((await result.json()).error.code, 'eac_service_unavailable')
+    }
   }
-  const denied = await management(context, structuredHost(ports(false), send))
-  assert.equal((await denied.call('/structured/predict', tabular())).status, 403)
-  const { call, registry } = await management(context, structuredHost(ports(true), send))
-  assert.equal(registry.capabilities()[0].state, 'experimental')
-  assert.equal((await call('/structured/validate', tabular())).status, 200)
-  assert.equal((await call('/structured/predict', request())).status, 400)
-  config.providers.nvidia_nim.baseUrl = 'https://custom.invalid/v1'
-  assert.equal((await call('/structured/predict', tabular())).status, 503)
-  delete config.providers.nvidia_nim.baseUrl
   assert.equal(calls, 0)
+})
+
+test('injected prediction rows are ordered and duplicates rejected', async context => {
+  let duplicate = false
+  const { call } = await management(context, { invoke: async () => ({
+    predictions: [{ row_index: 1, prediction: 80 }, { row_index: duplicate ? 1 : 0, prediction: 62 }],
+  }) })
   const result = await (await call('/structured/predict', tabular())).json()
   assert.deepEqual(result.rows, [{ prediction: 62 }, { prediction: 80 }])
   assert.equal(result.modelInfo.verified, false)
-  assert.ok(!JSON.stringify(result).includes(key))
   duplicate = true
   assert.equal((await call('/structured/predict', tabular())).status, 502)
 })

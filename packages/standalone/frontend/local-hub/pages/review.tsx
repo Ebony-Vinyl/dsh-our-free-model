@@ -1,3 +1,4 @@
+import { displayModelName } from '../../eac-models'
 import { useState } from 'react'
 import { CheckCheck, ClipboardCheck, History, Sparkles } from 'lucide-react'
 import { Badge, Button, Card } from '../../components/ui'
@@ -29,7 +30,7 @@ export default function Review(_props: StudioProps) {
   })
   const rubric = rubrics.data?.rubrics.find(row => row.id === rubricId)
   return <div className="lh-capability"><Heading page="review" />
-    <div className="lh-cap-model"><ClipboardCheck size={18} aria-hidden="true" /><div><span>{t('lh.review.currentModel')}</span><strong><bdi>{improvement?.modelId ?? review?.judgeModel ?? hub.capability('review.judge')?.modelId ?? 'nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b'}</bdi></strong><p>{improvement?.escalated ? t('lh.review.escalated') : t('lh.review.modelReason')}</p></div></div>
+    <div className="lh-cap-model"><ClipboardCheck size={18} aria-hidden="true" /><div><span>{t('lh.review.currentModel')}</span><strong><bdi>{action.locked ? 'EAC' : displayModelName(improvement?.modelId ?? review?.judgeModel ?? hub.capability('review.judge')?.modelId ?? 'eac_models/eac/nemotron-3.5-lightning-30b-a3b')}</bdi></strong><p>{improvement?.escalated ? t('lh.review.escalated') : t('lh.review.modelReason')}</p></div></div>
     <ResourceState resource={rubrics} />
     {action.error && <Notice error>{action.error}<div className="lh-actions"><Button size="sm" variant="outline" disabled={action.locked} onClick={review ? improve : run}>{t('lh.action.retry')}</Button></div></Notice>}
     <div className="lh-cap-grid lh-review-grid">

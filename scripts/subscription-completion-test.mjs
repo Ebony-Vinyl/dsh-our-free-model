@@ -625,11 +625,27 @@ try {
     await runtime.complete(request(model))
     assert.equal(state.logical.turns, 1)
     assert.equal(state.logical.failed, 0)
+    const [row] = Object.values(Object.values(state.days)[0].health)
+    assert.equal(row.calls, 1)
+    assert.equal(Object.values(row.first).reduce((a, b) => a + b), 1)
+    assert.deepEqual(row.failures, {})
     const bucket = Object.values(state.days)[0].models[model]
     assert.equal(bucket.calls, 1)
     assert.equal(bucket.input, 10)
     assert.equal(bucket.output, 3)
     assert.equal(bucket.unknownTokenCalls, 0)
+    assertClean(state)
+  })
+  await check('subscription HTTP 429 records a bounded retry hint without retaining request data', async () => {
+    let state = structuredClone(STATS_INITIAL)
+    const stats = { edit: mutate => { state = mutate(state) } }
+    const { runtime, model } = setup('api', { stats,
+      fetchImpl: async () => new Response(TOKEN, { status: 429, headers: { 'retry-after': '22' } }),
+    })
+    await assert.rejects(runtime.complete(request(model)), errorCode('RATE_LIMIT'))
+    const [row] = Object.values(Object.values(state.days)[0].health)
+    assert.deepEqual(row.failures, { rate_limit: 1 })
+    assert.equal(row.cooldownUntil - row.at, 22000)
     assertClean(state)
   })
   await check('subscription usage distinguishes missing, known zero and measured tokens in records and stats', async () => {

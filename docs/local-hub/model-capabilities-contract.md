@@ -89,7 +89,7 @@
 约束：
 
 - 图片只接受 `image/png|jpeg|webp`，单张 ≤4MiB，base64 必须校验。
-- 使用 `nvidia/nemotron-3.5-super-vl-120b-a12b`；该模型已实测可接收图片消息。
+- 使用 `eac/nemotron-3.5-super-vl-120b-a12b`；该模型已实测可接收图片消息。
 - `extract` 的 `schema` 为字段名数组，模型必须返回严格 JSON，失败返回 `LH_OPERATION_FAILED`。
 - 不落盘图片，不写入日志。
 

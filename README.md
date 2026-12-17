@@ -20,9 +20,9 @@
 </div>
 
 <div align="center">
-  <img src="docs/images/qq-group-571344798.png" alt="OFM技术交流[4群]入群二维码（群号：571344798）" width="220">
+  <img src="docs/images/qq-group-1128964440.png" alt="OFM技术交流[5群]入群二维码（群号：1128964440）" width="220">
   <br>
-  <b>QQ 群：571344798（OFM技术交流[4群]）</b>
+  <b>QQ 群：1128964440（OFM技术交流[5群]）</b>
   <br>
   扫码加入群聊，交流 OFM 使用心得、反馈问题与分享玩法。
 </div>
@@ -95,8 +95,8 @@ OFM 可以在本机管理模型和账号、查看用量，并通过兼容 OpenAI
 | 你想做的事 | OFM 怎么做 |
 | :--- | :--- |
 | 不填 Key 直接对话 | 免费车道直连 OpenCode 免密网关，Kilo 免费池走 Kilo 公共网关，两处都不需要账号 |
-| 用已有账号的额度 | 十个账号渠道开箱即用：LobsterAI、Qoder、Qoder 中国版、TRAE、Cline、Loomy、Raccoon、MiniMax Code、ZCode、Gemini；MiniMax 同账号的并发续期会复用新凭据，避免旧结果覆盖 |
-| 用自己买的 Key | 聚合渠道内置 77 家提供商，写入 Key 后以 `provider/model` 进入同一份清单，例如 `minimax-cn/MiniMax-M4` |
+| 用已有账号的额度 | 十一个账号渠道开箱即用：LobsterAI、Qoder、Qoder 中国版、TRAE、Cline、Loomy、Raccoon、MiniMax Code、MiniMax Code 国际版、ZCode、Gemini |
+| 用自己买的 Key | 聚合渠道内置 76 家提供商，写入 Key 后以 `provider/model` 进入同一份清单，例如 `minimax-cn/MiniMax-M4` |
 | 控制思考花多少 | 有档位菜单的模型按原值下发 `reasoning_effort`，其余模型走预算阶梯，下发真实 token 上限 |
 | 让本机其它工具复用 | 本地网关提供 Chat Completions、Responses 与 Anthropic Messages 三种线协议 |
 | 省工具输出的 token | 请求发出前就地重写 `tool_result`，40 KB 的 `git diff` 可去掉约九成字节 |
@@ -127,10 +127,10 @@ dsh plugin --profile web add /绝对路径/dsh-our-free-model
 
 保存后刷新 Discover，搜索 **Our Free Model**，确认包名为 `@ebony-vinyl/dsh-our-free-model`，再点击安装。DSH 默认选择与当前宿主兼容的最高正式版。
 
-也可以用以下命令直接安装 3.1.1。
+也可以用以下命令直接安装 3.1.2。
 
 ```sh
-dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.1
+dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.2
 ```
 
 ### 从 npm 装
@@ -154,7 +154,7 @@ npm 上那个裸名的 `dsh-our-free-model` 由第三方打包，与本仓库不
 宿主限制 `link:` 依赖或 junction 时，用可信源码打出的 tarball 装进 profile：把包放进 `<DSH_HOME>/profiles/<profile>/vendor/`，在 profile 的 `package.json` dependencies 里指向它，再把 `dsh-our-free-model` 追加到 `dsh.profile.bundles`。
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.1.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.2.tgz"
 ```
 
 文件名版本跟随仓库 `package.json`，不要换成同名 npm 注册表版本。完整步骤与注意事项见[安装说明](docs/install.md#手工安装本地-tarball)。
@@ -169,7 +169,7 @@ npm run start:standalone
 
 默认数据目录 `~/.our-free-model`，端口 18900，拥有自己的 API Key，不读取插件数据。启动后打开终端打印的一次性管理链接即可使用，详见[独立服务说明](packages/standalone/README.md)。
 
-在桌面版或独立版的「模型清单」、DSH 插件的「EAC 模型」中，无需登录即可预览 NVIDIA NIM 模型。配置渠道和密钥、完成 GitHub 授权与 Star 验证后，三种版本都可以通过 `POST /v1/embeddings` 调用已核验的向量模型。跨设备使用时需开启局域网中继，并使用独立的 LAN Key。
+**EAC 模型按网关开放情况提供。** 登录并通过 Star 核验后，刷新 EAC 目录即可看到网关已开放的对话模型。旧托管入口、向量检索和云端语音仍在维护，不读取旧地址发起请求。详见[维护说明](docs/local-hub/eac-capabilities.md)。
 
 ### 安装遇到问题
 
@@ -182,8 +182,8 @@ npm run start:standalone
 | 免费车道 | OpenCode 免密网关 | 无 |
 | Kilo 免费池 | Kilo AI 公共网关 | 无 |
 | EAC | 项目维护者部署的网关 | GitHub 登录并给本仓库点 Star |
-| 十个账号渠道 | 各渠道自己的官方端点 | 对应平台的账号 |
-| 聚合渠道 | 77 家提供商的官方端点 | 你自己的 Key |
+| 十一个账号渠道 | 各渠道自己的官方端点 | 对应平台的账号 |
+| 聚合渠道 | 76 家提供商的官方端点 | 你自己的 Key |
 | 路由链 | 以上任意车道的组合 | 无额外要求 |
 
 免费额度由上游单方面提供，可能限流、收费或下线。Kilo 免费池在其模型卡中声明 prompt 可能被上游记录并用于改进服务，请勿发送敏感内容。完整目的地清单、触发条件与本机凭据发现路径见[网络与隐私边界](docs/privacy-and-network.md)。
@@ -197,7 +197,7 @@ npm run start:standalone
 | 免费模型 | 免费车道清单，鱼缸水位是可用模型占比 |
 | 路由 | 降级链编辑器 |
 | 省 Token | 压缩开关（含 Headroom）、两族提示词档位、五个本地应答（建议模式只检查最后一条用户消息）、节省统计 |
-| EAC 模型 | EAC 授权与模型、NVIDIA NIM 公开预览，水位是资源池负载 |
+| EAC 模型 | GitHub 授权与 Star 核验通过后显示模型清单和资源池负载 |
 | EAC router | 十张渠道卡：登录、账号、模型开关、一键领取积分 |
 | 聚合渠道 | 提供商注册表、Key、测试、发现模型、Base URL 覆盖 |
 | 模型工作台（magpie） | 订阅账号与本地模型工作台，macOS / Linux 可启动通过签名校验的已安装版本 |
@@ -224,7 +224,7 @@ npm run start:standalone
 - [路由](docs/features.md#路由)
 - [本地网关](docs/features.md#本地网关) · 渠道网关断流时，中继会关闭连接，让调用方收到传输错误。
 - [插件中心](docs/features.md#插件中心)
-- [公告与升级](docs/features.md#公告与升级)：自管安装默认每 6 小时检查更新一次，公告单独轮询。
+- [公告与升级](docs/features.md#公告与升级)：自管安装默认每 6 小时检查更新一次，公告单独轮询。新版首次启动失败会自动恢复经校验的备份，冷启动回滚后请重启宿主。
 - [看板与界面](docs/features.md#看板与界面)
 
 ## 已知边界
@@ -232,6 +232,7 @@ npm run start:standalone
 每条边界的实测依据与完整说明见[功能详解](docs/features.md#已知边界)。
 
 - **「不限量」不等于没有速率限制。** 免费车道不存在额度体系，但按 session 统计速率，短时间内打满会返回 429。插件把该模型标记为已达限额，下一轮探测自动恢复。
+- **工具续写。** 聚合和 API 订阅仅在确认来源和目标均为 DeepSeek 官方 Chat 接口时，才带回上一条已配对工具调用的思考。切换到其他站点或缺少来源记录时不回放。
 - **思考与正文共享输出预算。** 部分模型思考阶段静默可达 60–70 秒且不发送任何思考帧，此类回合会以 stop 收尾而正文为空。把单次输出上限提到 16K 以上，或改用模型卡标注 `reasoning: false` 的模型。
 - **速度栏可能显示 —。** 答案集中在一两个大帧里落地、或思考过程不流式的模型没有可测量的时间窗，看板宁可留空也不把思考耗时算进输出速度。
 - **上游会话按对话隔离。** 不带会话 id 的回合会并入一枚保留的 global 会话，与其它无 id 回合共享上游状态。并行跑多个敏感对话时请使用带会话 id 的调用形态。

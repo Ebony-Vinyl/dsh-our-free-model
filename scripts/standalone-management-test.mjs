@@ -10,7 +10,7 @@ import { createMarketStatsHttpHandler, createMarketStatsService } from '../packa
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-management-'))
 const dataDir = path.join(scratch, 'data')
 const model = 'mimo-v2.6-flash-free'
-const kilo = 'nvidia/nemotron-3.5-lightning:free'
+const kilo = 'eac/nemotron-3.5-lightning:free'
 let calls = 0
 let failedListing = ''
 let emptyFreeListing = false
@@ -124,9 +124,10 @@ async function verifyCoreManagementSummary() {
   const stores = createRuntimeStores({ dataDir: coreDataDir, logger })
   stores.settings.update({ enabled: true, exposeRegionModels: true, combos: [], forwardKey: coreKey })
   const runtime = createModelRuntime({ ...stores, logger })
+  let cached
   const management = createManagement({
     stores, runtime,
-    eac: { cached: () => undefined, status: async () => ({ authorized: true, starred: true }) },
+    eac: { cached: () => cached, status: async () => ({ authorized: true, starred: true }) },
     info: () => ({ version: 'core-composition-test', dataDir: coreDataDir, networkMode: 'fixture' }),
   })
   const server = http.createServer((req, res) => {
@@ -144,21 +145,73 @@ async function verifyCoreManagementSummary() {
     assert.equal(response.status, 200)
     const summary = await response.json()
     assert.equal(summary.catalog.length, 6)
-    assert.ok(summary.nvidiaPreview.some(row => row.kind === 'embedding'))
-    assert.ok(summary.nvidiaPreview.some(row => row.audioInput))
-    assert.ok(!summary.catalog.some(row => row.providerId === 'nvidia_nim'))
+    assert.deepEqual(summary.eacPreview, [])
+    assert.ok(!Object.keys(summary).some(key => key !== 'eacPreview' && key.endsWith('Preview')))
     assert.equal(summary.catalog.every(row => row.routable === true), true)
-    // A GitHub grant doesn't say whether the local NVIDIA provider can be used.
-    const checkProvider = async expected => {
+    const session = await fetch(`http://127.0.0.1:${server.address().port}/api/management/session`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ bootstrapToken: management.bootstrapFragment.slice('#login='.length) }),
+    })
+    assert.equal(session.status, 200)
+    const cookie = session.headers.get('set-cookie').split(';')[0]
+    const read = async route => {
+      const res = await fetch(`http://127.0.0.1:${server.address().port}/api/management/${route}`, {
+        headers: { cookie }, signal: AbortSignal.timeout(10000),
+      })
+      assert.equal(res.status, 200)
+      return res.json()
+    }
+    const valid = { available: true, mode: 'worker', checkedAt: Date.now(), authorized: true, starred: true }
+    stores.settings.update({ aggregate: { enabled: true, providers: {
+      eac_models: { enabled: true, apiKey: 'fixture', models: ['minimaxai/minimax-m3.1-flash'] },
+    } } })
+    runtime.syncAggregateCatalog()
+    cached = valid
+    const allowed = await read('summary')
+    assert.deepEqual(allowed.eacPreview, [])
+    const archived = 'eac_models/minimaxai/minimax-m3.1-flash'
+    const live = 'other/minimax-m3.1-flash'
+    stores.stats.update({
+      models: { [archived]: { calls: 3 }, [live]: { calls: 2 } },
+      samples: [{ model: archived, ok: false }],
+    })
+    const usage = await read('stats')
+    assert.equal(usage.grand.calls, 5)
+    assert.equal(usage.models.find(row => row.model === archived).paused, true)
+    assert.equal(usage.samples[0].paused, true)
+    assert.ok(!usage.models.find(row => row.model === live).paused)
+    assert.ok(!stores.stats.get().samples[0].paused)
+    assert.ok(!(await read('routing')).models.some(row => row.id === archived))
+    assert.ok(!allowed.catalog.some(row => row.id.startsWith('eac_models/')))
+    for (const key of ['fixture']) assert.ok(!JSON.stringify(allowed.eacPreview).includes(key))
+    for (const patch of [{ authorized: false }, { starred: false }, { available: false }, { mode: 'local' },
+      { checkedAt: Date.now() - 31_000 }, { checkedAt: Date.now() + 60_000 },
+      { unverified: true }, { regionUnavailable: true }, { verificationFailure: 'unreachable' }]) {
+      cached = { ...valid, ...patch }
+      const locked = await read('summary')
+      assert.deepEqual(locked.eacPreview, [])
+      assert.equal(locked.catalog.length, summary.catalog.length)
+      assert.ok(!locked.catalog.some(row => row.id.startsWith('eac_models/')))
+      const providers = await read('providers')
+      assert.ok(!providers.registry.some(row => row.id === 'eac_models'))
+      assert.ok(!providers.configured.eac_models)
+      assert.ok(!(await read('routing')).models.some(row => row.id.startsWith('eac_models/')))
+    }
+    cached = undefined
+    stores.settings.update({ aggregate: { providers: {} } })
+    runtime.syncAggregateCatalog()
+    // A GitHub grant doesn't say whether the local EAC provider can be used.
+    const checkProvider = async () => {
       const result = await fetch(`http://127.0.0.1:${server.address().port}/api/management/eac/status`, {
         headers: { authorization: `Bearer ${coreKey}` }, signal: AbortSignal.timeout(10000),
       })
-      assert.deepEqual(await result.json(), { authorized: true, starred: true, nvidiaConfigured: expected })
+      assert.deepEqual(await result.json(), { authorized: true, starred: true, eacConfigured: false,
+        eacMaintenance: { code: 'eac_service_unavailable', message: 'EAC 模型服务升级中，暂时不可用' } })
     }
-    await checkProvider(false)
-    for (const [enabled, apiKey, expected] of [[true, 'fixture', true], [false, 'fixture', false], [true, '', false]]) {
-      stores.settings.update({ aggregate: { enabled: true, providers: { nvidia_nim: { enabled, apiKey } } } })
-      await checkProvider(expected)
+    await checkProvider()
+    for (const [enabled, apiKey] of [[true, 'fixture'], [false, 'fixture'], [true, '']]) {
+      stores.settings.update({ aggregate: { enabled: true, providers: { eac_models: { enabled, apiKey } } } })
+      await checkProvider()
     }
   } finally {
     server.closeAllConnections()
@@ -267,6 +320,7 @@ try {
     assert.ok(!JSON.stringify(summary).includes(key))
     const stats = await (await request('/api/management/stats')).json()
     assert.equal(stats.requests, 0)
+    assert.deepEqual(stats.health, { 7: null, 14: null, 30: null }, '没有账号样本时不推断成功率或延迟')
     assert.ok(!JSON.stringify(stats).includes(key))
     assert.equal((await request('/v1/models')).status, 401)
     assert.equal((await request('/api/management/summary', { cookie: '', headers: { authorization: `Bearer ${key}` } })).status, 200)

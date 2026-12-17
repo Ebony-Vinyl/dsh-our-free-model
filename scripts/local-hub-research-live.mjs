@@ -25,7 +25,7 @@ const module = createResearchModule(ctx, {
 const call = (path, body, params = {}) => module.routes.find(route => route.path === path && (body === undefined ? route.method === 'GET' : route.method === 'POST'))
   .handle({ body, params, query: new URLSearchParams(), signal: new AbortController().signal, lang: 'en' })
 
-const planned = await call('/research/plan', { question: 'What is the NVIDIA Nemotron 3 Ultra model?', maxSources: 3 })
+const planned = await call('/research/plan', { question: 'What is the EAC Nemotron 3 Ultra model?', maxSources: 3 })
 console.log('plan sources', planned.sources.length, planned.fetchReady)
 const started = await call('/research/run', { planId: planned.planId })
 const job = await jobs.wait(started.job.id)

@@ -5791,6 +5791,7 @@ async function openMarketStats({ dataDir, endpoint, fetchImpl, timeoutMs, now } 
 }
 
 // src/plugin-platform/product-models.mjs
+import { healthForStats } from "../../health-stats.js";
 import crypto3 from "node:crypto";
 import { toChatMessages, toToolDefs } from "../../messages.js";
 import { foldForwardOutcome } from "../../core.js";
@@ -5802,6 +5803,7 @@ var publicId = (scope, modelId2) => prefix + [scope.packageId, scope.providerId,
 var canPrepareAccount = (row) => row.enabled && ["ready", "expired"].includes(row.state);
 function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onChanged = () => {
 }, logger = console } = {}) {
+  const health = healthForStats(stats);
   const fixed = (snapshot?.packages ?? []).flatMap((item) => (item.manifest.contributes.providers ?? []).map((provider) => ({ packageId: item.manifest.id, providerId: provider.id })));
   const currentScopes = () => typeof scopesOf === "function" ? scopesOf() : fixed;
   let catalog = [], bindings = /* @__PURE__ */ new Map(), pending, closed = false;
@@ -5866,7 +5868,7 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
       const originalInput = structuredClone(input);
       const hookEvent = (type, payload) => ({ type, payload, eventId: crypto3.randomUUID(), sessionId, turnId: requestId, occurredAt: Date.now() });
       const started = Date.now(), counts = {};
-      let stream, dispatched = false, ok = false;
+      let stream, attempt, failure4, dispatched = false, ok = false;
       try {
         if (candidate.applyHooks) {
           const result = await candidate.applyHooks(hookEvent("messages", input), hookContext);
@@ -5883,6 +5885,7 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
           input.model = binding.model.upstreamId ?? binding.model.id;
         }
         hookContext.model = input.model;
+        attempt = health.begin(binding.scope.packageId, binding.scope.providerId, accountRef.accountId, publicId(binding.scope, binding.model.id));
         dispatched = true;
         stream = await call(binding.scope, "request.execute", { request: { requestId, accountRef, kind: "chat", modelId: binding.model.upstreamId ?? binding.model.id, sessionId, turnId: requestId, input, extensions: { ...binding.model.wire ? { ofmModelWire: binding.model.wire } : {}, ...binding.model.extensions ? { ofmModelMetadata: structuredClone(binding.model.extensions) } : {} } } }, request.signal);
         const outcome = { text: "", reasoning: "", toolCalls: [], usage: void 0, truncated: false, error: void 0 };
@@ -5892,6 +5895,7 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
         };
         let finished = false;
         for await (let event of stream) {
+          attempt?.first();
           if (candidate.applyHooks) {
             const original = event;
             const result = await candidate.applyHooks(hookEvent("response", { executeEvent: event }), { ...hookContext, phase: "stream" });
@@ -5926,7 +5930,11 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
         }
         ok = true;
         return outcome;
+      } catch (error) {
+        failure4 = { code: error?.code, status: error?.statusCode, aborted: request.signal?.aborted };
+        throw error;
       } finally {
+        attempt?.finish(failure4);
         try {
           await stream?.return?.();
         } finally {

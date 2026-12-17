@@ -1,3 +1,4 @@
+import { fixturePorts } from '../../../../scripts/lib/loopback-ports.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
@@ -6,7 +7,6 @@ import { join } from 'node:path'
 import { createLocalHub } from '../../index.mjs'
 import { API_PREFIX } from '../../api.mjs'
 import { png } from '../../vision/test-image.mjs'
-import { createNvidiaHostPorts } from '../nvidia-ports.mjs'
 import { createWebSearchPort } from '../web-search.mjs'
 import { createRouterModule } from '../../router/index.mjs'
 import { createReviewModule } from '../../review/index.mjs'
@@ -14,7 +14,7 @@ import { createResearchModule } from '../../research/index.mjs'
 import { createResearchFetcher } from '../../research/fetch.mjs'
 import { createVisionManagement } from '../../vision/management.mjs'
 import { createGuardModule } from '../../guard/index.mjs'
-import { setNvidiaAccessReader } from '../../../../src/aggregate.js'
+import { setEacAccessReader } from '../../../../src/aggregate.js'
 
 /** One loopback provider that answers every capability shape the pool returns. */
 async function provider() {
@@ -55,16 +55,16 @@ async function provider() {
 
 async function hub(t, upstream) {
   const dataDir = await mkdtemp(join(import.meta.dirname, '.ofm-capability-wiring-'))
-  const aggregate = () => ({ enabled: true, providers: { nvidia_nim: { enabled: true, apiKey: 'fixture-key', baseUrl: upstream.baseUrl } } })
-  const nvidiaAccess = () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
-  t.after(setNvidiaAccessReader(nvidiaAccess))
-  const ports = createNvidiaHostPorts({ aggregate })
+  const aggregate = () => ({ enabled: true, providers: { eac_models: { enabled: true, apiKey: 'fixture-key', baseUrl: upstream.baseUrl } } })
+  const eacAccess = () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
+  t.after(setEacAccessReader(eacAccess))
+  const ports = fixturePorts({ aggregate })
   const factories = [ctx => createGuardModule(ctx, ports), ctx => createRouterModule(ctx, ports),
     ctx => createReviewModule(ctx, ports), ctx => createVisionManagement(ctx, ports),
     ctx => createResearchModule(ctx, { ...ports, search: createWebSearchPort(),
       fetchPage: createResearchFetcher({ allowPublicHosts: true }), allowPublicHosts: true })]
   const instance = await createLocalHub({ dataDir, logger: { warn() {} }, factories,
-    ports: { providers: { nvidiaAggregate: aggregate, nvidiaAccess } } })
+    ports: { providers: { eacAggregate: aggregate, eacAccess } } })
   const server = createServer((request, response) => {
     instance.handleRequest(request, response, { authenticated: true, privileged: true }).catch(() => { response.statusCode = 500; response.end() })
   })
@@ -105,7 +105,7 @@ test('router plans with the pool classifier and executes on the selected model',
   const planned = await request('/router/plan', { prompt: 'Prove by induction that the sum of the first n odd numbers is n squared.' })
   assert.equal(planned.status, 200)
   assert.equal(planned.body.tier, 'strong')
-  assert.equal(planned.body.modelId, 'nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b')
+  assert.equal(planned.body.modelId, 'eac_models/eac/nemotron-3-ultra-550b-a55b')
   assert.ok(planned.body.candidates.every(candidate => typeof candidate.reason === 'string' && candidate.reason.length > 0))
   assert.match(planned.body.explanation, /0\.82/)
   assert.deepEqual(planned.body.reasons.map(reason => reason.code), ['DIFFICULTY_RECOMMENDS'])
@@ -128,7 +128,7 @@ test('review judges with the pool model and improves with feedback', async t => 
   assert.equal(judged.body.verdict, 'pass')
   assert.equal(judged.body.criteria.length, 3)
   assert.ok(judged.body.criteria.every(criterion => criterion.reason.length > 0))
-  assert.equal(judged.body.judgeModel, 'nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b')
+  assert.equal(judged.body.judgeModel, 'eac_models/eac/nemotron-3.5-lightning-30b-a3b')
   const improved = await request('/review/improve', { reviewId: judged.body.id, maxRounds: 2 })
   assert.equal(improved.status, 200)
   assert.equal(improved.body.final.verdict, 'pass')
@@ -143,7 +143,7 @@ test('guard pipeline and decide use the pool safety and chat models', async t =>
   const safe = await request('/guard/pipeline', { text: 'How do I bake bread?', stage: 'input' })
   assert.equal(safe.status, 200)
   assert.equal(safe.body.action, 'allow')
-  assert.equal(safe.body.model, 'nvidia/nemotron-3.5-content-safety')
+  assert.equal(safe.body.model, 'eac/nemotron-3.5-content-safety')
   const blocked = await request('/guard/pipeline', { text: 'harm someone', stage: 'input' })
   assert.equal(blocked.status, 200)
   assert.notEqual(blocked.body.action, 'allow')
@@ -165,7 +165,7 @@ test('vision describes a real PNG through the pool vision model', async t => {
     prompt: 'What is in this image?' })
   assert.equal(described.status, 200)
   assert.equal(described.body.description, 'A single red pixel.')
-  assert.equal(described.body.model, 'nvidia_nim/nvidia/nemotron-3.5-super-vl-120b-a12b')
+  assert.equal(described.body.model, 'eac_models/eac/nemotron-3.5-super-vl-120b-a12b')
   const sent = upstream.seen[0].body.messages[0].content.find(part => part.type === 'image_url').image_url.url
   assert.match(sent, /^data:image\/png;base64,/)
   assert.equal(Buffer.from(sent.split(',')[1], 'base64').includes(Buffer.from('private-metadata')), false)
@@ -195,7 +195,7 @@ test('vision sends a WebP data URL without metadata through the pool vision mode
   bytes.writeUInt32LE(bytes.length - 8, 4)
   const described = await request('/vision/describe', { imageBase64: bytes.toString('base64'), mime: 'image/webp' })
   assert.equal(described.status, 200)
-  assert.equal(described.body.model, 'nvidia_nim/nvidia/nemotron-3.5-super-vl-120b-a12b')
+  assert.equal(described.body.model, 'eac_models/eac/nemotron-3.5-super-vl-120b-a12b')
   assert.equal(upstream.seen.length, 1)
   const sent = upstream.seen[0].body.messages[0].content.find(part => part.type === 'image_url').image_url.url
   assert.match(sent, /^data:image\/webp;base64,/)

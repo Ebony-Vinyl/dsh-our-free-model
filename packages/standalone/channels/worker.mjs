@@ -193,5 +193,5 @@ parentPort.on('message', async message => {
   } finally { controllers.delete(id) }
 })
 
-apply(ctx, { disableOpencode: true })
+apply(ctx, { disableOpencode: true, onHealth: sample => send({ type: 'health', sample }) })
 send({ type: 'ready', providers: [...adapters.keys()] })

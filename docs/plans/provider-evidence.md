@@ -73,7 +73,7 @@ MiniMax 已迁移：官方 https://platform.minimax.io/docs/api-reference/text-o
 
 26个历史模型快照的根 LICENSE 已逐一经 GitHub API 核实均为 MIT，结果保存在 models-dev-history-licenses.json。Anthropic、MiniMax、OpenAI API、OpenCode Go、Z.ai Coding、OpenCode Zen 的全部原模型标识已按这些来源重建；历史来源 ref 已记录，现有配置端点作为兼容配置保留。MiniMax OpenAI 接口另外由 https://platform.minimax.io/docs/api-reference/text-openai-api 确认。上述迁移不证明历史模型仍可生成。
 
-### NVIDIA NIM：模型目录重建
+### EAC Models：模型目录重建
 
 8 个模型 ID 均有已取得的 models.dev MIT 当前或历史文件证据，具体路径、内容摘要和历史提交在 models-dev-migration.json。重建名称和记录，删除此前 FCC/9router 宣传说明。历史弃用记录保留 ID 以兼容已保存设置，并不表示当前服务可用。Nemotron 3 Super 的旧 OFM 上限 131072 保留为本地兼容限制；历史来源中的供应商上限是 262144，不能混同。未知能力字段保持 null。
 

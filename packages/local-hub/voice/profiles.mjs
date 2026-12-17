@@ -1,4 +1,5 @@
-﻿import path from 'node:path'
+﻿import { isPreviousEngine, normalizeEacId } from '../../../src/eac-compat.js'
+import path from 'node:path'
 import * as fs from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { boundary, plain, protectDirectory, writeAtomic, managerLock, removeOwned } from '../../../src/plugin-platform/helpers/filesystem.mjs'
@@ -104,6 +105,12 @@ export function createProfileStore({ dataDir, signal: shutdown, onInvalidate = (
     if (stat.size > 256 * 1024) fail('LH_STORAGE_UNSAFE', 500)
     let profile
     try { profile = JSON.parse(await fs.readFile(file, 'utf8')) } catch (error) { fail(error.code === 'ENOENT' ? 'LH_NOT_FOUND' : 'LH_STORAGE_FAILED', error.code === 'ENOENT' ? 404 : 500) }
+    // Preserve the stored revision and consent. The next normal save persists the new ids.
+    if (Array.isArray(profile?.bindings)) for (const binding of profile.bindings) {
+      if (!isPreviousEngine(binding?.engineId)) continue
+      binding.engineId = 'eac-hosted'
+      binding.modelId = normalizeEacId(binding.modelId)
+    }
     return validateProfile(profile, { allowRevoked: true })
   }
   async function checkReferences(profile, dir) {

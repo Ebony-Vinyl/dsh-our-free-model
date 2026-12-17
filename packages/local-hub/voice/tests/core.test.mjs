@@ -43,9 +43,9 @@ test('emotion AST rejects arbitrary controls; mappings keep speaker identity', a
   assert.throws(() => parseSpeechTags('[voice emotion=calm intensity=0.4]not closed'))
   assert.throws(() => parseSpeechTags('[audio src=https://bad]x'))
   assert.throws(() => validateParameters('chatterbox', { endpoint: 'bad' }))
-  const mapped = mapStyle('nvidia', { emotion: 'happy' }, { voiceId: 'Magpie-Multilingual.ZH-CN.Siwei', voices: [], strict: false })
+  const mapped = mapStyle('eac-hosted', { emotion: 'happy' }, { voiceId: 'Magpie-Multilingual.ZH-CN.Siwei', voices: [], strict: false })
   assert.equal(mapped.voiceId, 'Magpie-Multilingual.ZH-CN.Siwei'); assert.deepEqual(mapped.degraded, ['emotion_unavailable'])
-  assert.throws(() => mapStyle('nvidia', { emotion: 'happy' }, { voiceId: 'Magpie-Multilingual.EN-US.Aria' }))
+  assert.throws(() => mapStyle('eac-hosted', { emotion: 'happy' }, { voiceId: 'Magpie-Multilingual.EN-US.Aria' }))
   assert.equal(mapStyle('sherpa-onnx-cpu', { speed: 1.2 }).parameters.speed, 1.2)
 })
 test('PCM16 reference preparation measures format, bounds, hashes and injected local transcript', async () => {

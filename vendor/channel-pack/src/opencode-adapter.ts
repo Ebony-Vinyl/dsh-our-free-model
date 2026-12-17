@@ -1,3 +1,4 @@
+import { dispatchAttempt } from './account-health.js'
 import { withQueueAccountRotation, reportQueueSlot } from './queue-rotation.js'
 import { discardResponseBody } from '../../../src/response-body.js'
 import { checkQueuedResponse, ModelQueuedError } from './model-queue.js'
@@ -142,6 +143,7 @@ export async function loadOpencodeCatalog(
 }
 
 export interface OpencodeAdapterOptions {
+  health?: import('./account-pool.js').AccountPool['health']
   /** 取当前槽序列（账号池顺序 + 匿名槽末位）。 */
   identitySlots: (model?: string) => Promise<readonly IdentitySlot[]>
   /** 拉远端目录；缺省时直接用兜底表。 */
@@ -578,7 +580,7 @@ export class OpencodeAdapter extends LlmAdapter {
       // **不动全局**（两个插件抢全局槽位会互相短路整个路由层）。
       ...slot.proxy === undefined ? {} : { dispatcher: buildProxyDispatcher(slot.proxy) as never },
     }
-    const response = await fetch(`${OPENCODE.baseUrl}${OPENCODE.chatPath}`, init).then(checkQueuedResponse)
+    const response = await dispatchAttempt(() => fetch(`${OPENCODE.baseUrl}${OPENCODE.chatPath}`, init), slot.id).then(checkQueuedResponse)
     if (!response.ok) {
       // ⚠️ **必须先读体**：Zen 的限流语义（`GoUsageLimitError`）在响应体里，
       // 而 body 只能读一次 —— 读了不传下去，轮换层就只能按状态码猜，

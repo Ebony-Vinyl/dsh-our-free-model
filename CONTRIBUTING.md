@@ -36,9 +36,7 @@ node scripts/host-selftest.mjs
 
 ## 改动边界
 
-**不要碰发布记录。** `feed/manifest.json`、`catalog/integrity.json`、`catalog/dsh-plugin.json`、`catalog/provenance.json` 由维护者在可信 main 上用发布私钥重签。贡献者不需要也不应该持有私钥。修改发布文件后 `release-readiness` 会红，这是真实失败，由维护者准备签名记录，不是重跑能消失的。
-
-**改了发布文件就要重新生成清单。** 清单是发布者对每个文件字节数与 SHA-256 的承诺。改了发布文件却没重跑 `build-manifest`，客户端会下到新文件、拿旧哈希去校验，于是这一版的一键升级对所有旧用户都失败。这类问题在提交前由 `--check` 挡住。
+**不要碰发布记录。** 普通 PR 不修改 `feed/manifest.json`、`feed/bootstrap/`、`feed/released.json` 或目录发布记录。贡献者不需要私钥。维护者在受保护环境里手动准备发布分支，公开正式版后再签署稳定渠道指针，按[发布手册](docs/RELEASING.md)同步既有记录。
 
 **不要把包名改成带 scope 的。** 仓库树是裸包 `dsh-our-free-model`，`client-lint` 与 `catalog` 套件都按裸名钉死。npm 渠道发布的是同一份已审树在 `@ebony-vinyl/` scope 下的改名产物，由脚本处理，不要手改。
 
@@ -67,9 +65,9 @@ CI 的首次运行可能需要维护者批准，`gh pr checks` 显示 no checks 
 | `offline` | `test:contributor` | 贡献者 |
 | `typecheck` | `tsc --noEmit`，只覆盖 adapter | 贡献者 |
 | `standalone-frontend` | 独立服务前端类型与构建 | 贡献者 |
-| `release-readiness` | `test:release`，真实清单与升级链 | 维护者 |
+| `release-readiness` | 检查 Git 原始字节、已发布记录来源和客户端确定性，首次同步前还跑全套 release | 贡献者与维护者 |
 
-`release-readiness` 失败表示发布准备尚未完成，不代表你的代码有问题。分工与签名补丁的准备流程见[贡献者检查与发布签名](docs/contributor-ci-signing.md)。
+该项失败时检查 Git 字节和变更范围。首次同步 `feed/bootstrap/` 前，修改发布文件导致的旧记录漂移由维护者在合入后检查主线自动重签，其他失败须修复。同步后，完整清单及安装链校验在正式发布提交上运行，见[发布手册](docs/RELEASING.md)。
 
 ## 测试
 
