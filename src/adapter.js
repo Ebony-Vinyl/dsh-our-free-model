@@ -1282,11 +1282,15 @@ export class FreeModelAdapter {
       return { advance: false, verdict: null, ok: true, recovered: false }
     } catch (error) {
       const aborted = options.signal?.aborted === true || error?.code === CODE.aborted
-      const failure = toFailure({
+      let failure = toFailure({
         message: error?.message ?? 'Subscription completion failed',
-        code: error?.code,
+        code: aborted ? CODE.aborted : error?.code,
         status: error?.status ?? error?.statusCode,
       })
+      // As with native channels, a host retry must not replay emitted text or tools.
+      if (answered && this.providerRetryPolicy().retryableCodes.includes(failure.code)) {
+        failure = { ...failure, code: 'STREAM_CUT' }
+      }
       const verdict = aborted ? null : classifyFailure(failure)
       for (const chunk of blocks.close()) yield chunk
       yield { type: 'finish', reason: { kind: aborted ? 'aborted' : 'error', failure } }
