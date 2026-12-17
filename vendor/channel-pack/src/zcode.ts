@@ -32,14 +32,8 @@
  *    `zcode-auth.ts` 的 `startLogin` 会写出**带 `user_id` / `account_name`** 的
  *    完整凭据）。旧路径是条**功能更差的旁路**，留着只会让人误以为不用登录。
  *
- * ### 留下的唯一影响
- *
- * **coding-plan（ultra）通道对纯插件登录用户不可用** —— `coding_plan_key_zai` /
- * `coding_plan_key_bigmodel` 过去**只**由 `readZcodeCredential()` 填，而唯一能
- * 给它补 key 的 `fetchCodingPlanApiKey()`（`zcode-transport.ts`）**至今没有任何
- * 调用方**。⇒ 这**不是**本次删除造成的回退：纯插件登录用户本来就拿不到该通道。
- * 两个 key 字段**保留**在类型里，因为存量凭据（早期从本机读进来的那批）
- * 仍可能带着它们，`zcode-transport.ts` 的通道判定依赖它们。
+ * 插件使用自己的登录态查找已有 coding-plan key；复制受限时，按项目位置
+ * 取得短期令牌。存量 key 仍受支持，插件不会读取本机 ZCode 的凭据文件。
  */
 
 /**
@@ -81,13 +75,15 @@ export interface ZcodeCredential {
   /**
    * Coding Plan api-key（zai 侧），仅 ultra 通道需要。
    *
-   * ⚠ **新登录路径不会填**（上游不在登录时下发它，见
-   * `zcode-transport.ts` 的 `fetchCodingPlanApiKey` 说明）。
-   * 保留字段是因为**存量凭据**可能带着它。
+   * 新登录可能通过已有 key 的复制接口取得；旧凭据也可能包含该字段。
    */
   coding_plan_key_zai?: string
   /** Coding Plan api-key（bigmodel 侧），仅 ultra 通道需要。保留理由同上。 */
   coding_plan_key_bigmodel?: string
+  /** 复制密钥被拒时记录已有项目位置；短期令牌本身只保存在内存。 */
+  coding_plan_location?: { site: 'zai' | 'bigmodel'; org: string; project: string; apiKeyId: string }
+  /** Z.ai 登录态交换得到的业务身份，与其他登录令牌一起存入凭据服务。 */
+  coding_plan_business_token?: string
   /** 展示用标签（脱敏手机号 / 用户名）。 */
   account_label?: string
   /**

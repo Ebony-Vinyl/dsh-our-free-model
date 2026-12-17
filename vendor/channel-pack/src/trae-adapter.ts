@@ -1037,7 +1037,10 @@ export class TraeAdapter extends LlmAdapter {
     let credential = await this.options.resolveCredential(options.model)
     if (credential === undefined || isTraeExpired(credential)) {
       try {
-        await this.options.refresh()
+        const expiredAccountId = credential && this.options.accountPool
+          ? await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token).catch(() => '')
+          : ''
+        await this.options.refresh(expiredAccountId || undefined)
       } catch (error) {
         if (credential === undefined && !options.signal?.aborted) {
           this.options.throwIfAllAccountsRateLimited?.(options.model)
@@ -1199,19 +1202,27 @@ export class TraeAdapter extends LlmAdapter {
 
     // 4. 发送请求（401/403 时刷新一次凭据后重试）
     let response = await this.send(credential, body, options)
-    if (!response.ok && (response.status === 401 || response.status === 403)) {
-      discardResponseBody(response)
-      await this.options.refresh(undefined, 'auth')
+    let firstErrorText: string | undefined
+    if (!response.ok && response.status === 403) firstErrorText = await response.text().catch(() => '')
+    const firstKind = firstErrorText === undefined ? undefined : classifyTraeError(response.status, firstErrorText)
+    if (!response.ok && (response.status === 401 || (response.status === 403
+      && firstKind !== 'hard-plan' && firstKind !== 'quota-exceeded' && firstKind !== 'identity'))) {
+      if (firstErrorText === undefined) discardResponseBody(response)
+      firstErrorText = undefined
+      await this.options.refresh(currentAccountId || undefined, 'auth')
       // 与主路径一致：按本模型选号（跳过正在限流的账号）。
       const refreshed = await this.options.resolveCredential(options.model)
       if (refreshed === undefined || refreshed.access_token.length === 0) {
         throw new LlmError('trae: credential expired and refresh failed', 'AUTH', { status: response.status })
       }
       credential = refreshed
+      if (this.options.accountPool !== undefined) {
+        currentAccountId = await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token).catch(() => '')
+      }
       response = await this.send(credential, body, options)
     }
     if (!response.ok) {
-      let errorText = await response.text().catch(() => '')
+      let errorText = firstErrorText ?? await response.text().catch(() => '')
       let lastStatus = response.status
       let lastKind = classifyTraeError(response.status, errorText)
       noteKind(lastKind)

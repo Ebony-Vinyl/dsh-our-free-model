@@ -453,7 +453,8 @@ export interface TraeExchangeResult {
  * Go 端响应结构：`{ Result: { Token, TokenExpireAt, TokenExpireDuration, RefreshToken, RefreshExpireAt } }`
  */
 export function parseTraeExchangeResponse(data: Record<string, unknown>): TraeExchangeResult | undefined {
-  const result = data.Result ?? data.result
+  // Community Trae exchange accepts the bare token result as well as its envelope.
+  const result = data.Result ?? data.result ?? data
   if (typeof result !== 'object' || result === null) return undefined
   const r = result as Record<string, unknown>
   const accessToken = readStringField(r, 'Token') || readStringField(r, 'token') || readStringField(r, 'accessToken')
@@ -1269,7 +1270,10 @@ export function parseTraeBatchModelList(
 ): TraeRemoteModel[] {
   if (typeof body !== 'object' || body === null) return []
   const record = body as Record<string, unknown>
-  const groups = record.function_configs ?? record.FunctionConfigs
+  // The community Trae plugin accepts both the bare batch and data envelope.
+  const data = typeof record.data === 'object' && record.data !== null && !Array.isArray(record.data)
+    ? record.data as Record<string, unknown> : undefined
+  const groups = record.function_configs ?? record.FunctionConfigs ?? data?.function_configs ?? data?.FunctionConfigs
   if (!Array.isArray(groups)) return []
 
   /** 通道优先级下标（同样即白名单成员资格；非成员返回 -1 由调用处丢弃）。 */

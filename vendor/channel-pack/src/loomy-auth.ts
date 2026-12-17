@@ -429,6 +429,8 @@ export class LoomyAuth extends Service {
     const credential = parseCredential(resolved.value)
     if (!credential) throw new Error('凭据解析失败')
     await this.probeCredential(credential, signal)
+    const current = await this.ctx.credentials.resolve(ref)
+    if (current?.value !== resolved.value) throw new Error('loomy: 凭据已变更或移除，已停止旧探测结果')
     await syncAccountExpiry({
       pool,
       provider: this.product.id,
