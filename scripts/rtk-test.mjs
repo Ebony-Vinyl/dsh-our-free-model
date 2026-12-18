@@ -383,6 +383,29 @@ check('gitStatus: long form (On branch / modified:) is parsed too', () => {
   assert.ok(!out.includes('clean'), 'three modified files are not a clean tree')
 })
 
+check('gitStatus: every unmerged pair counts as a conflict, never as staged work', () => {
+  const unmerged = [
+    '## main...origin/main',
+    'UU src/both-modified.js',
+    'AA src/both-added.js',
+    'DD src/both-deleted.js',
+    'AU src/added-by-us.js',
+    'DU src/deleted-by-us.js',
+    'UD src/deleted-by-them.js',
+    'UA src/added-by-them.js',
+    ' M src/unrelated.js',
+    'A  src/ready.js',
+  ].join('\n')
+  const out = gitStatus(unmerged)
+  assert.ok(out.includes('conflicts: 7 files'), `all seven merge states are conflicts, got: ${out}`)
+  assert.ok(!out.includes('+ Staged: 7'), 'unmerged entries are not seven staged files')
+  assert.ok(out.includes('+ Staged: 1 files'), 'the one resolved entry is still staged')
+  assert.ok(!out.includes('src/both-added.js'), 'a conflicted path is not listed as a ready file')
+  assert.ok(out.includes('~ Modified: 1 files'), 'only the real worktree edit is modified')
+  assert.ok(!out.includes('clean'), 'a conflicted tree is never clean')
+  assert.ok(out.includes('   src/unrelated.js'), 'unrelated edits keep their sample')
+})
+
 check('gitLog: subjects and stats survive, commit-body prose does not', () => {
   const out = gitLog(GIT_LOG_SAMPLE)
   assert.ok(out.includes('Subject: fix: stop dropping tool results on the responses wire'))

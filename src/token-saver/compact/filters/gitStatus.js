@@ -25,6 +25,10 @@
  * when the sample list is capped, because "12 modified" is the useful fact and
  * the twelve names are not.
  *
+ * Unmerged paths (`UU`, `AA`, `DD`, `AU`, `UD`, `UA`, `DU`) are counted apart
+ * from the three categories and never listed as staged or modified: a merge in
+ * progress is exactly the state where "ready to commit" is the wrong answer.
+ *
  * @module src/token-saver/compact/filters/git-status
  */
 
@@ -36,8 +40,17 @@ const PORCELAIN_ROW = /^[ MADRCU?!][ MADRCU?!] /
 /** Long-form row: `modified:   path` and its siblings. */
 const LONG_FORM_ROW = /^\s*(modified|new file|deleted|renamed|both modified):\s+(.+)$/
 
-/** Index column letters that mean "staged". `U` is unmerged and handled apart. */
+/** Index column letters that mean "staged". Unmerged pairs are handled apart. */
 const STAGED_LETTERS = 'MADRC'
+
+/**
+ * The seven `XY` pairs porcelain v1 prints for an unmerged path (`git status`
+ * short format). Both columns describe the merge here, so neither one is the
+ * index or the worktree state: `AA` is not "added and ready to commit", it is
+ * "added on both sides", and `UD` is not "staged delete plus worktree delete".
+ * Any of these pairs means the file cannot be committed until it is resolved.
+ */
+const UNMERGED_PAIRS = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'])
 
 /** The three categories, in output order. */
 const STAGED = 0
@@ -76,13 +89,16 @@ export function gitStatus(input) {
       if (row.startsWith('??')) {
         counts[UNTRACKED] += 1
         if (samples[UNTRACKED].length < SECTIONS[UNTRACKED].limit) samples[UNTRACKED].push(path)
+      } else if (UNMERGED_PAIRS.has(row.slice(0, 2))) {
+        // Checked before the per-column rules: reading `AA`/`DD` as staged or
+        // `UD` as modified both hides the conflict and invents a committable
+        // change that is not there.
+        conflicts += 1
       } else {
         // Column 1 is the index, column 2 the worktree; a file can be in both.
         if (STAGED_LETTERS.includes(row[0])) {
           counts[STAGED] += 1
           if (samples[STAGED].length < SECTIONS[STAGED].limit) samples[STAGED].push(path)
-        } else if (row[0] === 'U') {
-          conflicts += 1
         }
         if (row[1] === 'M' || row[1] === 'D') {
           counts[MODIFIED] += 1
