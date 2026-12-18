@@ -537,6 +537,19 @@ async function fixtureTests() {
       await recovered.close()
     } finally { if (parent.exitCode === null && parent.signalCode === null) { parent.kill('SIGKILL'); await exited } }
   })
+  await check('a caller abort surfaces as AbortError on an engine stream', async () => {
+    const owned = engine({ dataDir: await makeFixture('abort-name'), binary: process.execPath })
+    try {
+      await owned.start()
+      const controller = new AbortController()
+      const response = await owned.request('GET', '/api/sse', { signal: controller.signal })
+      const reader = response.body.getReader()
+      assert.equal((await reader.read()).done, false)
+      controller.abort()
+      await assert.rejects(reader.read(), error => error?.name === 'AbortError',
+        'a caller cancellation must not be rebranded as an engine failure')
+    } finally { await owned.close() }
+  })
   await check('close cancels in-flight streaming and startup without unhandled rejection', async () => {
     const dir = await makeFixture('races')
     const races = engine({ dataDir: dir, binary: process.execPath })

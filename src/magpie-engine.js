@@ -866,7 +866,14 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
           try {
             const next = await reader.read()
             if (next.done) { stream.close(); finish() } else stream.enqueue(next.value)
-          } catch { stream.error(engineError('Engine response interrupted')); finish() }
+          } catch (error) {
+            // An abort is a cancellation, not an engine failure. `loopbackFetch`
+            // already errors its reader with `signal.reason` (an AbortError for
+            // a caller abort, the owner's own error for a shutdown); reuse that
+            // reason so callers can tell the two apart and retry only faults.
+            stream.error(signal.aborted ? signal.reason ?? error : engineError('Engine response interrupted'))
+            finish()
+          }
         },
         async cancel() { cancel(); await reader.cancel().catch(() => {}); finish() },
       })
