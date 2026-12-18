@@ -73,7 +73,7 @@ for (const rule of themedShellChild) {
 assert.ok(/::view-transition-new\(root\)/.test(sheet), '主题切换必须有新主题的扩散层')
 assert.ok(/clip-path:\s*circle\(/.test(sheet), '扩散必须用圆形 clip-path')
 assert.ok(!html.includes('channels-'), '渠道不应在登录首屏预加载')
-assert.ok(!html.includes('models-'), '模型页面不应在登录首屏预加载')
+assert.ok(!/\/assets\/models-[\w-]+\.js/.test(html), '模型页面不应在登录首屏预加载')
 assert.ok(!html.includes('settings-'), '设置页面不应在登录首屏预加载')
 assert.ok(!html.includes('app.tsx'), '只提供编译后的资源')
 assert.ok(!fs.existsSync(new URL('channels.js', web)), '不同时携带第二份 React 渠道包')

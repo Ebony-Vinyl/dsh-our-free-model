@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { providers } from 'ofm-provider-list'
+import { displayModelName } from '../eac-models'
 import { Activity, ArrowRight, ArrowUpRight, Boxes, Check, CircleCheck, Copy, Handshake, Layers3, Network, RefreshCw, Terminal, Zap } from 'lucide-react'
 import { Badge, Button, Card } from './ui'
 import { t, numLocale } from '../i18n.mjs'
@@ -176,7 +177,7 @@ export function Overview({ summary, stats, host, openStudio }: Snapshot & { host
         <div className="runtime-check"><RefreshCw size={16} /><span>{t('ov.checkRefresh')}</span><strong>{summary.automaticRefresh ? t.format('ov.refreshEvery', { n: summary.settings.probeIntervalMinutes }) : t('ov.refreshPaused')}</strong></div>
         {failures.length ? <div className="ov-failure-list">{failures.map((row, index) =>
           <div key={`${row.at}-${index}`} className="ov-failure-row">
-            <span>{row.model ?? t('ov.failureUnknownModel')}</span>
+            <span>{row.model ? displayModelName(row.model, row.paused) : t('ov.failureUnknownModel')}</span>
             <small>{t.format('ov.failureAt', { time: row.at ? new Date(row.at).toLocaleTimeString(numLocale()) : t('ov.timeUnknown') })}</small>
           </div>)}</div>
           : <div className="ov-runtime-empty"><CircleCheck size={16} /><span>{t('ov.failureEmpty')}</span></div>}

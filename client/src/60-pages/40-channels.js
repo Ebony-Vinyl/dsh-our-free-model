@@ -23,7 +23,8 @@
       { id: 'cline', name: 'Cline', org: 'Cline', accent: '#5B5BD6', note: 'Cline 账号免费额度', login: 'browser' },
       { id: 'loomy', name: 'Loomy', org: '讯飞', accent: '#2F6BFF', note: '微信扫码，或短信验证码备用', login: 'browser+sms' },
       { id: 'raccoon', name: 'Raccoon', org: '商汤', accent: '#00A6A6', note: '手机号登录', login: 'browser' },
-      { id: 'minimax', name: 'MiniMax Code', org: 'MiniMax', accent: '#E4007F', note: '设备码 + PKCE，每日签到', login: 'browser' },
+      { id: 'minimax', name: 'MiniMax Code', org: 'MiniMax · minimax.cn', accent: '#E4007F', note: '设备码 + PKCE，每日签到', login: 'browser' },
+      { id: 'minimaxintl', name: 'MiniMax Code 国际版', org: 'MiniMax · minimax.io', accent: '#C13584', note: '国际站端点：独立账号与积分', login: 'browser' },
       { id: 'zcode', name: 'ZCode', org: '智谱', accent: '#3B6EF6', note: '浏览器登录（需本机可开浏览器）', login: 'browser' },
       { id: 'gemini', name: 'Gemini', org: 'Google Code Assist', accent: '#4285F4', note: '本地回调 OAuth 免费线', login: 'browser' },
     ]
@@ -39,6 +40,7 @@
         case 'loomy': return { ...channel, org: t('chan.org.iflytek'), note: t('chan.note.loomy') }
         case 'raccoon': return { ...channel, org: t('chan.org.sensetime'), note: t('chan.note.raccoon') }
         case 'minimax': return { ...channel, note: t('chan.note.minimax') }
+        case 'minimaxintl': return { ...channel, name: t('chan.name.minimaxintl'), note: t('chan.note.minimaxintl') }
         case 'zcode': return { ...channel, org: t('chan.org.zhipu'), note: t('chan.note.zcode') }
         case 'gemini': return { ...channel, note: t('chan.note.gemini') }
         default: return channel
@@ -55,6 +57,7 @@
       loomy: { claim: true },
       raccoon: {},
       minimax: { claim: true, status: true },
+      minimaxintl: { claim: true, status: true },
       zcode: { claim: true, unit: 'tokens' },
       gemini: { unit: 'quota', quota: true },
     }
@@ -79,6 +82,23 @@
       const identifier = entry => text(entry) && entry.trim() !== ''
       const number = entry => typeof entry === 'number' && Number.isFinite(entry)
       const boolean = entry => typeof entry === 'boolean'
+      // Qoder sends an ISO instant. Older hosts may send epoch milliseconds.
+      const catalogInstant = entry => {
+        let ms = entry
+        if (text(entry)) {
+          const iso = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.exec(entry)
+          if (!iso) return false
+          // Check calendar fields before applying the offset. Date.parse alone
+          // can silently roll a bad date (e.g. February 30) into the next month.
+          const fields = new Date(iso[1] + 'Z')
+          if (!Number.isFinite(fields.getTime()) || !fields.toISOString().startsWith(iso[1])) return false
+          ms = Date.parse(entry)
+        }
+        // A remote browser can lag the host that stamped the catalog. Allow
+        // five minutes of clock skew without accepting far-future timestamps.
+        const maxClockSkewMs = 5 * 60_000
+        return Number.isSafeInteger(ms) && ms >= 0 && ms <= Date.now() + maxClockSkewMs
+      }
       const array = (entries, check) => {
         if (!Array.isArray(entries)) fail()
         for (const entry of entries) { record(entry); check(entry) }
@@ -116,8 +136,8 @@
         if (method === 'model.list' && value.catalog != null) {
           record(value.catalog)
           optional(value.catalog, 'source', text); optional(value.catalog, 'snapshotDate', text)
-          // The live catalog uses ISO timestamps. Older hosts used epoch milliseconds.
-          optional(value.catalog, 'refreshedAt', entry => (number(entry) || text(entry)) && Number.isFinite(new Date(entry).getTime()))
+          const { source, refreshedAt } = value.catalog
+          if ((source === 'live' || refreshedAt !== undefined) && !catalogInstant(refreshedAt)) fail()
         }
       } else if (method === 'credits.claimAll' && value?.results !== undefined) {
         array(value.results, entry => {

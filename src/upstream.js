@@ -10,6 +10,7 @@
  * @module src/upstream.js
  */
 
+import { normalizeEacId } from './eac-compat.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -198,7 +199,7 @@ export function sessionForConversation(sessionId, { storePath = sessionStorePath
 
 /** Strip a trailing "(level)" thinking suffix so lookups hit the base id. */
 export function baseModelId(model) {
-  return String(model ?? '').replace(/\([^()]+\)\s*$/, '').trim()
+  return normalizeEacId(String(model ?? '').replace(/\([^()]+\)\s*$/, '').trim())
 }
 
 function isMuseSpark(modelId) {

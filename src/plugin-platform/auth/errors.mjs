@@ -23,6 +23,7 @@ const messages = Object.freeze({
   AUTH_EXPIRED: 'Authentication expired.',
   AUTH_RESTART_REQUIRED: 'This authentication session must restart after host recovery.',
   AUTH_ADAPTER_FAILED: 'The authentication adapter could not complete this operation.',
+  AUTH_RESPONSE_HEADERS_TOO_LARGE: 'The upstream response headers exceeded the allowed size.',
   AUTH_ADAPTER_INVALID: 'The authentication adapter returned an invalid result.',
   AUTH_REFRESH_UNAVAILABLE: 'This provider has no connected credential refresh adapter.',
   AUTH_POLICY_UNAVAILABLE: 'The host account policy is not connected.',

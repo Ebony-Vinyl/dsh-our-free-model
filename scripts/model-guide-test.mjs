@@ -3,11 +3,14 @@ import test from 'node:test'
 import vm from 'node:vm'
 import { GUIDE_TASKS, guideFiltersFor, guideAvailability, guideMeasurement, selectGuideModels } from '../src/model-guide.js'
 import { readClientSource } from './build-client.mjs'
-import { buildAggregateCatalog } from '../src/aggregate.js'
+import fs from 'node:fs'
 
 test('NVIDIA embedding entries stay out of all chat recommendations', () => {
-  const catalog = buildAggregateCatalog({ providers: { nvidia_nim: { enabled: true, apiKey: 'fixture' } } })
-  const embeddings = catalog.filter(row => row.kind === 'embedding').map(row => ({ ...row, routable: true }))
+  const registry = JSON.parse(fs.readFileSync(new URL('../src/providers/registry.json', import.meta.url), 'utf8'))
+  const provider = registry.find(row => row.id === 'eac_models')
+  const embeddings = provider.models
+    .filter(row => row.kind === 'embedding')
+    .map(row => ({ id: `eac_models/${row.id}`, name: row.name, channel: 'eac', kind: row.kind, routable: true }))
   assert.equal(embeddings.length, 2)
   for (const task of GUIDE_TASKS) assert.equal(selectGuideModels(embeddings, guideFiltersFor(task)).total, 0)
 })

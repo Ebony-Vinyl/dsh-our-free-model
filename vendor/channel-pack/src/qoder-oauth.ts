@@ -14,6 +14,7 @@
  * 协议依据：`docs/superpowers/specs/2026-09-19-qoder-provider-design.md` §2.3。
  */
 
+import { discardResponseBody } from '../../../src/response-body.js'
 import {
   QODER_LOGIN_TIMEOUT_MS,
   QODER_POLL_INTERVAL_MS,
@@ -131,13 +132,16 @@ export async function pollQoderDeviceToken(
       })
       failures = 0
       if (response.status === 404) {
+        discardResponseBody(response)
         await sleep(interval, options.signal)
         continue
       }
       if (!response.ok) {
+        discardResponseBody(response)
         throw new Error(`${SERVER_ERROR_PREFIX}（HTTP ${response.status}）`)
       }
       const payload = parseQoderTokenPayload(await response.json() as unknown)
+      if (isAborted(options.signal)) throw new Error('登录已取消')
       if (payload.accessToken.length > 0) return payload
       // 2xx 但尚无 token：同样继续轮询
       await sleep(interval, options.signal)

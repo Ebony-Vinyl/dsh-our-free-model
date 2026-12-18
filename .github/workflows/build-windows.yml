@@ -75,11 +75,8 @@ jobs:
           test -f "$tarball"
           tarball_sha=$(sha256sum "$tarball" | awk '{print $1}')
 
-          release_notes="docs/releases/${RELEASE_TAG#v}.md"
-          if [ ! -f "$release_notes" ]; then
-            printf '# %s\n' "$RELEASE_TAG" > release-notes.fallback.md
-            release_notes=release-notes.fallback.md
-          fi
+          release_notes="ofm-release-body.md"
+          node scripts/release-notes.mjs "$RELEASE_TAG" > "$release_notes"
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" \
               --title "$RELEASE_TAG" \

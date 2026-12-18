@@ -141,7 +141,7 @@ export function Settings({ summary, host, active }: { summary: Summary; host: Ho
             : t('cfg.refreshOff')}</span></p>
         </Card>
         <Card className="settings-card"><div className="settings-card-heading"><ShieldCheck size={16} /><div><h2>{t('cfg.laneTitle')}</h2><p>{t('cfg.laneSub')}</p></div></div>
-          <div className="settings-field settings-exit-field">
+          <div className="settings-field settings-exits-field">
             <label htmlFor="setting-laneExits"><strong>{t('cfg.laneExitsLabel')}{timing(visibility.timingNextConnection, visibility.timingNextConnectionHelp)}</strong><small>{t('cfg.laneExitsHelp')}</small></label>
             <textarea id="setting-laneExits" name="laneExits" rows={4} className="settings-textarea"
               placeholder={'http://127.0.0.1:7890\nsocks5://127.0.0.1:1080'}

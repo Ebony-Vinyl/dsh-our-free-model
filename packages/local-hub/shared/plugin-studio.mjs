@@ -89,7 +89,7 @@ function loadAssets(directory) {
 }
 
 export function createPluginStudio({
-  dataDir, logger = console, settings, runtime, nvidia, nvidiaAccess,
+  dataDir, logger = console, settings, runtime, eac, eacAccess,
   gateway, localHubOptions, nativeCandidate, eacAuth, testModel, onReady, assetsDirectory = webRoot,
   getForward, forwardKey, getAgentOrigin, version, usageStats, workbenchOptions = {},
 }) {
@@ -110,7 +110,7 @@ export function createPluginStudio({
   let closed = false
   let closing
   const hub = createProductLocalHub({
-    dataDir, logger, settings, nvidia, nvidiaAccess, gateway, localHubOptions, onReady,
+    dataDir, logger, settings, eac, eacAccess, gateway, localHubOptions, onReady,
     workbench: () => workbench,
     library: () => library,
     agentOrigin: getAgentOrigin,

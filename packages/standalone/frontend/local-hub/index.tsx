@@ -1,12 +1,12 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { LayoutDashboard, Boxes, Activity, Settings2, AudioLines, Image, Film, Bot, MessageSquare, Radio, Gauge, X, RefreshCw, GitBranch, ClipboardCheck, Globe, ScanLine, ShieldCheck, Database, Table2, LockKeyhole, LogIn, Star } from 'lucide-react'
+import { LayoutDashboard, Boxes, Activity, Settings2, AudioLines, Image, Film, Bot, MessageSquare, Radio, Gauge, X, RefreshCw, GitBranch, ClipboardCheck, Globe, ScanLine, ShieldCheck, Database, Table2, LockKeyhole } from 'lucide-react'
 import { t } from '../i18n.mjs'
 import { Badge, Button, Spinner, Tooltip } from '../components/ui'
 import type { Host, LocalStudioPage } from '../types'
 import './studio.css'
 import { HubProvider, useHub } from './state'
-import { Notice } from './components'
+import { Heading, Notice } from './components'
 import type { StudioProps } from './types'
 
 const pages = {
@@ -33,38 +33,18 @@ const navigation = [
 export default function LocalStudio({ host, initialPage = 'overview' }: { host: Host; initialPage?: LocalStudioPage }) {
   return <HubProvider host={host}><Studio host={host} initialPage={initialPage} /></HubProvider>
 }
-const nvidiaPages = new Set(['router', 'review', 'guard', 'research', 'vision', 'retrieval', 'structured'])
-const nvidiaRepo = (repo?: string) => {
-  try {
-    const url = new URL(repo ? (repo.includes('://') ? repo : `https://github.com/${repo}`) : 'https://github.com/Ebony-Vinyl/dsh-our-free-model')
-    if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'github.com') return undefined
-    const [owner, name] = url.pathname.split('/').filter(Boolean)
-    return owner && name ? `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(name.replace(/\.git$/i, ''))}` : undefined
-  } catch { return undefined }
-}
-function NvidiaBanner({ host, page }: { host: Host; page: LocalStudioPage }) {
-  const hub = useHub()
-  if (!nvidiaPages.has(page) || !hub.nvidia.locked) return null
-  const star = nvidiaRepo(hub.nvidia.repo)
-  return <div className="lh-notice lh-error lh-nvidia-gate" role="alert">
-    <LockKeyhole size={17} aria-hidden="true" />
-    <div>
-      <strong>{t('lh.nvidia.lockedTitle')}</strong>
-      <p>{hub.nvidia.error || t('lh.nvidia.lockedHelp')}</p>
-      <div className="lh-actions">
-        <Button size="sm" variant="outline" onClick={() => host.navigate('eac')}><LogIn size={14} />{t('lh.nvidia.login')}</Button>
-        {star && <a className="ui-button ui-button-ghost" href={star} target="_blank" rel="noopener noreferrer"><Star size={14} />{t('lh.nvidia.star')}</a>}
-        <Button size="sm" variant="ghost" onClick={() => void hub.refreshNvidia()}><RefreshCw size={14} />{t('lh.nvidia.refresh')}</Button>
-      </div>
-    </div>
-  </div>
-}
+const eacPages = new Set(['router', 'review', 'guard', 'research', 'vision', 'retrieval', 'structured'])
 function Studio({ host, initialPage }: { host: Host; initialPage: LocalStudioPage }) {
   const hub = useHub(), content = useRef<HTMLDivElement>(null), navigationRef = useRef<HTMLElement>(null)
   const [page, setPage] = useState<LocalStudioPage>(initialPage)
   useEffect(() => setPage(initialPage), [initialPage])
-  const visible = navigation.filter(item => (!('module' in item) || hub.module(item.module)) && (!('capability' in item) || hub.capability(item.capability)))
-  const safePage = visible.some(item => item.id === page) ? page : 'overview', Component = pages[safePage]
+  // Public navigation is not the execution registry. Only mount a live page
+  // when its capability is actually present; a missing one gets no data hooks.
+  const connected = (item: typeof navigation[number]) => (!('module' in item) || hub.module(item.module))
+    && (!('capability' in item) || Boolean(hub.capability(item.capability)))
+  const visible = navigation.filter(item => eacPages.has(item.id) || connected(item))
+  const selected = visible.find(item => item.id === page) ?? navigation[0]
+  const safePage = selected.id, Component = pages[safePage]
   const navigate = (next: LocalStudioPage) => { if (visible.some(item => item.id === next)) { setPage(next); requestAnimationFrame(() => content.current?.focus()) } }
   const keys = (event: KeyboardEvent<HTMLElement>) => {
     const buttons = [...(navigationRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])], current = buttons.indexOf(document.activeElement as HTMLButtonElement)
@@ -82,10 +62,22 @@ function Studio({ host, initialPage }: { host: Host; initialPage: LocalStudioPag
     {hub.error && <Notice error><p>{hub.error}</p><Button size="sm" variant="outline" onClick={() => void hub.refresh()}><RefreshCw size={14} />{t('lh.action.retry')}</Button></Notice>}
     {hub.connection === 'offline' && <Notice warning>{t('lh.state.offline')}</Notice>}
     {hub.connection === 'denied' && <Notice>{t('lh.state.permission')}</Notice>}
-    <NvidiaBanner host={host} page={safePage} />
+    {(eacPages.has(safePage) || safePage === 'voice') && <div className="lh-notice lh-eac-gate" role="status">
+      <LockKeyhole size={17} aria-hidden="true" />{t('lh.eacModels.maintenance')}
+    </div>}
     <div className="lh-event-status"><span className={`lh-dot ${hub.connection === 'live' ? 'is-live' : ''}`} /><span>{t(`lh.state.${hub.connection === 'live' ? 'connected' : hub.connection === 'connecting' ? 'connecting' : 'unverified'}`)}</span></div>
     <div ref={content} id="lh-content" className="lh-content" tabIndex={-1} data-page={safePage}>
-      <Suspense fallback={<div className="lh-loading" role="status"><Spinner />{t('lh.state.loading')}</div>}><Component {...props} /></Suspense>
+      {safePage === 'overview' && <section className="lh-card lh-eac-preview">
+        <h2>{t('lh.eacModels.preview')}</h2>
+        <p className="lh-help">{t('lh.eacModels.maintenance')}</p>
+        <div className="lh-actions">
+          {visible.filter(item => eacPages.has(item.id)).map(({ id, Icon }) => <Button key={id} size="sm" variant="outline" onClick={() => navigate(id)}>
+            <Icon size={14} />{t('lh.nav.' + id)}
+          </Button>)}
+        </div>
+      </section>}
+      {!connected(selected) ? <><Heading page={safePage} /><Notice>{t(hub.loading ? 'lh.state.loading' : 'lh.eacModels.notConnected')}</Notice></> :
+      <Suspense fallback={<div className="lh-loading" role="status"><Spinner />{t('lh.state.loading')}</div>}><Component {...props} /></Suspense>}
     </div>
     {hub.toast && <div className="lh-toast" role="alert"><span>{hub.toast}</span><Button size="icon" variant="ghost" onClick={hub.dismiss} aria-label={t('lh.action.close')}><X size={16} /></Button></div>}
   </div>

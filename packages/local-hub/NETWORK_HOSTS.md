@@ -29,3 +29,5 @@ host and are never logged or returned in a DTO.
 
 The gateway uses the existing aggregate/local-models host-only loopback transport.
 Private engine addresses and temporary credentials never enter public DTOs.
+
+The hosted model catalog and structured prediction routes are paused. Table validation stays on this device.

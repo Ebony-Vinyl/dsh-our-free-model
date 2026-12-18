@@ -19,6 +19,8 @@ import {
   hashFile,
   managerLock,
   plain,
+  powershell,
+  processOptions,
   protectDirectory,
   refOf,
   removeOwned,
@@ -29,13 +31,14 @@ import {
   timeout,
   waitFor as waitFor2,
   waitFor2 as waitFor3,
+  windowsSystem,
   workbenchHttpFailure,
   writeAtomic as writeAtomic2
-} from "./chunk-TGNZ5YW7.mjs";
+} from "./chunk-PZWLGPRZ.mjs";
 import {
   readIndex,
   writeAtomic
-} from "./chunk-U2Y45WFP.mjs";
+} from "./chunk-FORCVA26.mjs";
 import {
   bounded,
   canonical,
@@ -74,14 +77,10 @@ import {
   validateNetwork,
   verifyArtifact,
   waitFor
-} from "./chunk-GVF5JO2P.mjs";
+} from "./chunk-KTMKNPIB.mjs";
 import {
-  powershell,
-  processOptions,
-  protectWindowsDirectory,
-  verifyWindowsPrivatePaths,
-  windowsSystem
-} from "./chunk-LEZ5ZZNF.mjs";
+  cleanPowerShellEnv
+} from "./chunk-UMCUDP53.mjs";
 
 // src/plugin-platform/candidate.mjs
 import fs7 from "node:fs";
@@ -104,6 +103,8 @@ import { accountKey, assertContract } from "../../../packages/plugin-sdk/src/ind
 // src/plugin-platform/auth/security.mjs
 import * as fs from "node:fs/promises";
 import path from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 
 // src/plugin-platform/auth/errors.mjs
@@ -132,6 +133,7 @@ var messages = Object.freeze({
   AUTH_EXPIRED: "Authentication expired.",
   AUTH_RESTART_REQUIRED: "This authentication session must restart after host recovery.",
   AUTH_ADAPTER_FAILED: "The authentication adapter could not complete this operation.",
+  AUTH_RESPONSE_HEADERS_TOO_LARGE: "The upstream response headers exceeded the allowed size.",
   AUTH_ADAPTER_INVALID: "The authentication adapter returned an invalid result.",
   AUTH_REFRESH_UNAVAILABLE: "This provider has no connected credential refresh adapter.",
   AUTH_POLICY_UNAVAILABLE: "The host account policy is not connected.",
@@ -159,6 +161,22 @@ function contractError(code) {
 }
 
 // src/plugin-platform/auth/security.mjs
+var execute = promisify(execFile);
+var processOptions2 = { timeout: 3e4, windowsHide: true, maxBuffer: 64 * 1024 };
+var sidPromise;
+function systemCommand(name) {
+  const root = process.env.SystemRoot;
+  if (typeof root !== "string" || !path.win32.isAbsolute(root) || root.startsWith("\\\\")) fail4("AUTH_STORAGE_UNSAFE");
+  return path.join(root, "System32", ...name === "powershell.exe" ? ["WindowsPowerShell", "v1.0", name] : [name]);
+}
+async function currentSid() {
+  sidPromise ??= execute(systemCommand("whoami.exe"), ["/user", "/fo", "csv", "/nh"], processOptions2).then(({ stdout }) => {
+    const sid = stdout.match(/S-1-\d+(?:-\d+)+/)?.[0];
+    if (!sid) fail4("AUTH_STORAGE_UNSAFE");
+    return sid;
+  });
+  return sidPromise;
+}
 async function assertPlainFile(file, { directory = false, missing = false } = {}) {
   let stat2;
   try {
@@ -178,11 +196,9 @@ async function preparePrivateDirectory(input) {
   if (!stat2.isDirectory() || stat2.isSymbolicLink()) fail4("AUTH_STORAGE_UNSAFE");
   const directory = await fs.realpath(input);
   if (process.platform === "win32") {
-    try {
-      await protectWindowsDirectory(directory);
-    } catch {
-      fail4("AUTH_STORAGE_UNSAFE");
-    }
+    const sid = await currentSid();
+    await execute(systemCommand("icacls.exe"), [directory, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`, "/grant:r", "*S-1-5-18:(OI)(CI)F"], processOptions2);
+    await verifyPrivatePaths([directory]);
   } else {
     await assertPlainFile(directory, { directory: true });
   }
@@ -196,10 +212,26 @@ async function verifyPrivatePaths(paths) {
     }
     return;
   }
+  const sid = await currentSid();
+  const script = `$ErrorActionPreference='Stop'; $paths=ConvertFrom-Json $env:OFM_AUTH_ACL_PATHS; $rows=@(foreach($p in $paths) { $a=if([System.IO.Directory]::Exists($p)){[System.IO.Directory]::GetAccessControl($p)}else{[System.IO.File]::GetAccessControl($p)}; [pscustomobject]@{ owner=$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value; rules=@($a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString()} }) } }); ConvertTo-Json -InputObject $rows -Depth 5 -Compress`;
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
   try {
-    await verifyWindowsPrivatePaths(paths);
+    const { stdout } = await execute(systemCommand("powershell.exe"), ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
+      ...processOptions2,
+      env: { ...cleanPowerShellEnv(), OFM_AUTH_ACL_PATHS: JSON.stringify(paths) }
+    });
+    const rows = JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
+    if (!Array.isArray(rows) || rows.length !== paths.length) fail4("AUTH_STORAGE_UNSAFE");
+    for (const row of rows) {
+      if (row.owner !== sid || !Array.isArray(row.rules) || !row.rules.some((rule) => rule.sid === sid && rule.type === "Allow")) fail4("AUTH_STORAGE_UNSAFE");
+      if (row.rules.some((rule) => rule.type !== "Allow" || ![sid, "S-1-5-18"].includes(rule.sid))) fail4("AUTH_STORAGE_UNSAFE");
+    }
   } catch {
     fail4("AUTH_STORAGE_UNSAFE");
+  }
+  for (const file of paths) {
+    const stat2 = await fs.lstat(file);
+    if (stat2.isSymbolicLink() || !stat2.isDirectory() && (!stat2.isFile() || stat2.nlink !== 1)) fail4("AUTH_STORAGE_UNSAFE");
   }
 }
 async function writeExclusive(file, value) {
@@ -2656,7 +2688,7 @@ var AgentLoop = class {
     const checkpoint = clone3(session.messages);
     let state = "failed", rounds = 0, calls = 0;
     try {
-      const execute3 = async (turnSignal) => {
+      const execute4 = async (turnSignal) => {
         await this.#emit(session, "turn-start", { turnNumber: session.turnNumber }, { signal: turnSignal, turnId });
         session.messages.push(clone3(message));
         let messages2 = await this.#emit(session, "messages", clone3(session.messages), { signal: turnSignal, turnId });
@@ -2709,7 +2741,7 @@ var AgentLoop = class {
         }
         throw fault("MODEL_ROUND_BUDGET_EXCEEDED");
       };
-      return await execute3(controller.signal);
+      return await execute4(controller.signal);
     } catch (error) {
       state = !expired && (signal?.aborted || error.code === "CANCELLED" || error.code === "HOOK_CANCELLED") ? "cancelled" : "failed";
       session.messages = checkpoint;
@@ -2830,7 +2862,7 @@ async function modelResponse(stream) {
     await stream.return?.();
   }
 }
-function createCandidateAgentServices({ runtime, permissionGrants = {}, checkPackage, checkAccount, execute: execute3 }) {
+function createCandidateAgentServices({ runtime, permissionGrants = {}, checkPackage, checkAccount, execute: execute4 }) {
   exactObject(permissionGrants, Object.keys(permissionGrants), "INVALID_SCOPE");
   const grants = new Map(Object.entries(permissionGrants).map(([packageId, permissions]) => [packageId, scopeView({ packageIds: [packageId], permissions }).permissions]));
   const tools = new NativeTools({ runtime }), hooks = new HookHost({ runtime }), events = new HostEvents({ hooks }), pages = new PageHost({ runtime });
@@ -2933,7 +2965,7 @@ function createCandidateAgentServices({ runtime, permissionGrants = {}, checkPac
       const ref2 = structuredClone(scope.accountRef);
       const loop = new AgentLoop({ tools, events, runtime, maxSessions: 1, model: async ({ signal: modelSignal, ...input }) => {
         scopeFor(packageId, providerId, ref2);
-        return modelResponse(await execute3({ requestId: randomUUID6(), accountRef: ref2, kind: "chat", input }, { signal: modelSignal }));
+        return modelResponse(await execute4({ requestId: randomUUID6(), accountRef: ref2, kind: "chat", input }, { signal: modelSignal }));
       } });
       const controller = new AbortController(), abort = () => controller.abort();
       signal?.addEventListener("abort", abort, { once: true });
@@ -4706,7 +4738,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-SUNZJZK4.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-VKSZ2QJO.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
@@ -5792,6 +5824,7 @@ async function openMarketStats({ dataDir, endpoint, fetchImpl, timeoutMs, now } 
 }
 
 // src/plugin-platform/product-models.mjs
+import { healthForStats } from "../../health-stats.js";
 import crypto3 from "node:crypto";
 import { toChatMessages, toToolDefs } from "../../messages.js";
 import { foldForwardOutcome } from "../../core.js";
@@ -5803,6 +5836,7 @@ var publicId = (scope, modelId2) => prefix + [scope.packageId, scope.providerId,
 var canPrepareAccount = (row) => row.enabled && ["ready", "expired"].includes(row.state);
 function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onChanged = () => {
 }, logger = console } = {}) {
+  const health = healthForStats(stats);
   const fixed = (snapshot?.packages ?? []).flatMap((item) => (item.manifest.contributes.providers ?? []).map((provider) => ({ packageId: item.manifest.id, providerId: provider.id })));
   const currentScopes = () => typeof scopesOf === "function" ? scopesOf() : fixed;
   let catalog = [], bindings = /* @__PURE__ */ new Map(), pending, closed = false;
@@ -5867,7 +5901,7 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
       const originalInput = structuredClone(input);
       const hookEvent = (type, payload) => ({ type, payload, eventId: crypto3.randomUUID(), sessionId, turnId: requestId, occurredAt: Date.now() });
       const started = Date.now(), counts = {};
-      let stream, dispatched = false, ok = false;
+      let stream, attempt, failure4, dispatched = false, ok = false;
       try {
         if (candidate.applyHooks) {
           const result = await candidate.applyHooks(hookEvent("messages", input), hookContext);
@@ -5884,6 +5918,7 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
           input.model = binding.model.upstreamId ?? binding.model.id;
         }
         hookContext.model = input.model;
+        attempt = health.begin(binding.scope.packageId, binding.scope.providerId, accountRef.accountId, publicId(binding.scope, binding.model.id));
         dispatched = true;
         stream = await call(binding.scope, "request.execute", { request: { requestId, accountRef, kind: "chat", modelId: binding.model.upstreamId ?? binding.model.id, sessionId, turnId: requestId, input, extensions: { ...binding.model.wire ? { ofmModelWire: binding.model.wire } : {}, ...binding.model.extensions ? { ofmModelMetadata: structuredClone(binding.model.extensions) } : {} } } }, request.signal);
         const outcome = { text: "", reasoning: "", toolCalls: [], usage: void 0, truncated: false, error: void 0 };
@@ -5893,6 +5928,7 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
         };
         let finished = false;
         for await (let event of stream) {
+          attempt?.first();
           if (candidate.applyHooks) {
             const original = event;
             const result = await candidate.applyHooks(hookEvent("response", { executeEvent: event }), { ...hookContext, phase: "stream" });
@@ -5927,7 +5963,11 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
         }
         ok = true;
         return outcome;
+      } catch (error) {
+        failure4 = { code: error?.code, status: error?.statusCode, aborted: request.signal?.aborted };
+        throw error;
       } finally {
+        attempt?.finish(failure4);
         try {
           await stream?.return?.();
         } finally {
@@ -6247,6 +6287,11 @@ function createProductionAuthPorts({ packageId, manifest, host, environment = pr
       }
       const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks2, size));
       return { text, status: response.status, headers: { ...response.headers["content-type"] ? { "content-type": response.headers["content-type"] } : {}, ...profile.redirectMode === "manual" && typeof response.headers.location === "string" ? { location: response.headers.location } : {}, ...response.headers["set-cookie"] ? { "set-cookie": Array.isArray(response.headers["set-cookie"]) ? [...response.headers["set-cookie"]] : [response.headers["set-cookie"]] } : {} } };
+    } catch (error) {
+      if (error instanceof TransportError && error.code === "RESPONSE_HEADERS_TOO_LARGE") {
+        throw new AuthError("AUTH_RESPONSE_HEADERS_TOO_LARGE");
+      }
+      throw error;
     } finally {
       await response?.cancel();
       await transport.shutdown();
@@ -8376,8 +8421,8 @@ import fs16 from "node:fs/promises";
 import path17 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 import { randomUUID as randomUUID13 } from "node:crypto";
-import { execFile as execFile2 } from "node:child_process";
-import { promisify as promisify2, inspect as inspect6 } from "node:util";
+import { execFile as execFile3 } from "node:child_process";
+import { promisify as promisify3, inspect as inspect6 } from "node:util";
 
 // src/plugin-platform/helpers/index.mjs
 import * as fs14 from "node:fs/promises";
@@ -8391,12 +8436,12 @@ import { assertContract as assertContract16 } from "../../../packages/plugin-sdk
 import * as fs13 from "node:fs/promises";
 import path14 from "node:path";
 import net from "node:net";
-import { spawn as spawn2, execFile } from "node:child_process";
-import { promisify, inspect as inspect2 } from "node:util";
+import { spawn as spawn2, execFile as execFile2 } from "node:child_process";
+import { promisify as promisify2, inspect as inspect2 } from "node:util";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { randomUUID as randomUUID11, randomBytes as randomBytes7 } from "node:crypto";
 import { assertContract as assertContract15 } from "../../../packages/plugin-sdk/src/index.mjs";
-var execute = promisify(execFile);
+var execute2 = promisify2(execFile2);
 var jobScript = fileURLToPath2(new URL("./windows-job.ps1", new URL("../helpers/process.mjs", import.meta.url).href));
 var posixScript = fileURLToPath2(new URL("./posix-supervisor.mjs", new URL("../helpers/process.mjs", import.meta.url).href));
 var deferred2 = () => {
@@ -8431,7 +8476,7 @@ async function verifyRootPid(pid, supervisorPid, executable) {
   }
   if (process.platform !== "win32") {
     try {
-      const { stdout } = await execute("/usr/sbin/lsof", ["-a", "-p", String(pid), "-d", "txt", "-FpRn"], { timeout: 2e3, maxBuffer: 262144 });
+      const { stdout } = await execute2("/usr/sbin/lsof", ["-a", "-p", String(pid), "-d", "txt", "-FpRn"], { timeout: 2e3, maxBuffer: 262144 });
       const expected = await fs13.realpath(executable), fields2 = stdout.split("\n");
       if (!fields2.includes(`R${supervisorPid}`) || !fields2.includes(`n${expected}`)) fail2("HELPER_PROTOCOL_ERROR");
       return;
@@ -8441,7 +8486,7 @@ async function verifyRootPid(pid, supervisorPid, executable) {
   }
   const script = `$ErrorActionPreference='Stop';Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}' | Select-Object ParentProcessId,ExecutablePath | ConvertTo-Json -Compress`;
   try {
-    const { stdout } = await execute(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], processOptions);
+    const { stdout } = await execute2(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { ...processOptions, env: cleanPowerShellEnv() });
     const actual = JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
     if (actual.ParentProcessId !== supervisorPid || typeof actual.ExecutablePath !== "string" || path14.resolve(actual.ExecutablePath).toLowerCase() !== path14.resolve(executable).toLowerCase()) fail2("HELPER_PROTOCOL_ERROR");
   } catch {
@@ -8469,7 +8514,7 @@ async function verifyPort(port, pid, nonce, sessionId, signal) {
   } else if (process.platform !== "win32") {
     let owners;
     try {
-      const { stdout } = await execute("/usr/sbin/lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"], { timeout: 2e3, maxBuffer: 65536 });
+      const { stdout } = await execute2("/usr/sbin/lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"], { timeout: 2e3, maxBuffer: 65536 });
       owners = [...new Set(stdout.trim().split(/\s+/).map(Number))];
     } catch {
       fail2("HELPER_PORT_BOUNDARY");
@@ -8479,7 +8524,7 @@ async function verifyPort(port, pid, nonce, sessionId, signal) {
     const script = `$ErrorActionPreference='Stop'; @(Get-NetTCPConnection -State Listen -LocalPort ${port} | Where-Object {$_.LocalAddress -eq '127.0.0.1'} | Select-Object -ExpandProperty OwningProcess) | ConvertTo-Json -Compress`;
     let owner;
     try {
-      const { stdout } = await execute(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], processOptions);
+      const { stdout } = await execute2(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { ...processOptions, env: cleanPowerShellEnv() });
       owner = JSON.parse(stdout.trim());
     } catch {
       fail2("HELPER_PORT_BOUNDARY");
@@ -8771,7 +8816,7 @@ var HelperSession = class {
         })]);
         clearTimeout(timer);
         if (this.#process.exitCode === null && this.#process.signalCode === null && process.platform === "win32") {
-          await execute(windowsSystem("taskkill.exe"), ["/PID", String(this.#process.pid), "/T", "/F"], processOptions).catch(() => {
+          await execute2(windowsSystem("taskkill.exe"), ["/PID", String(this.#process.pid), "/T", "/F"], processOptions).catch(() => {
           });
         }
       }
@@ -8785,7 +8830,10 @@ var HelperSession = class {
 async function startProcess(options) {
   return new HelperSession(options).boot();
 }
-async function startByteProcess({ entry, directory, home, executable, args, environment = {}, homeEnvironment = [], signal, validate: validate3, onClose, lifetimeMs }) {
+function startByteProcess(options) {
+  return launchByteProcess(options, "");
+}
+async function launchByteProcess({ entry, directory, home, executable, args, environment = {}, homeEnvironment = [], signal, validate: validate3, onClose, lifetimeMs }, searchPath) {
   throwIfAborted(signal);
   await validate3();
   const launch = { executable, args, cwd: directory, hostPid: process.pid, ownerFile: path14.join(directory, ".process-owner"), maxProcesses: entry.launch.maxProcesses, maxMemoryBytes: entry.launch.maxMemoryBytes };
@@ -8794,7 +8842,7 @@ async function startByteProcess({ entry, directory, home, executable, args, envi
     ...process.platform === "win32" ? { SystemRoot: process.env.SystemRoot ?? "C:\\Windows", WINDIR: process.env.SystemRoot ?? "C:\\Windows", COMSPEC: windowsSystem("cmd.exe") } : {},
     ...environment,
     ...Object.fromEntries(homeEnvironment.map((name) => [name, home])),
-    PATH: "",
+    PATH: searchPath,
     HOME: home,
     USERPROFILE: home,
     APPDATA: home,
@@ -8824,7 +8872,7 @@ async function startByteProcess({ entry, directory, home, executable, args, envi
           timer = setTimeout(resolve, 2500);
         })]);
         clearTimeout(timer);
-        if (!ended && process.platform === "win32") await execute(windowsSystem("taskkill.exe"), ["/PID", String(child.pid), "/T", "/F"], processOptions).catch(() => {
+        if (!ended && process.platform === "win32") await execute2(windowsSystem("taskkill.exe"), ["/PID", String(child.pid), "/T", "/F"], processOptions).catch(() => {
         });
       }
       await onClose();
@@ -8842,7 +8890,7 @@ async function startByteProcess({ entry, directory, home, executable, args, envi
   };
   try {
     await check();
-    child = spawn2(command, parameters, { cwd: directory, env, windowsHide: true, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
+    child = spawn2(command, parameters, { cwd: directory, env: process.platform === "win32" ? cleanPowerShellEnv(env) : env, windowsHide: true, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
     child.stdin.on("error", abort);
     child.once("error", () => {
       ended = true;
@@ -9520,7 +9568,7 @@ function createPosixWorkbenchLauncher({ directory, readyTimeoutMs } = {}) {
 }
 
 // src/magpie/launcher.mjs
-var execute2 = promisify2(execFile2);
+var execute3 = promisify3(execFile3);
 var SHA = /^[a-f0-9]{64}$/;
 var workerPath = fileURLToPath4(new URL("./launcher-worker.mjs", new URL("../../magpie/launcher.mjs", import.meta.url).href));
 var fail12 = (code) => {
@@ -9561,7 +9609,7 @@ async function checked(file, expected) {
   return actual;
 }
 async function oracle(script) {
-  const { stdout } = await execute2(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(`$ErrorActionPreference='Stop';${script}`, "utf16le").toString("base64")], processOptions);
+  const { stdout } = await execute3(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(`$ErrorActionPreference='Stop';${script}`, "utf16le").toString("base64")], { ...processOptions, env: cleanPowerShellEnv() });
   return JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
 }
 async function verifyChild(info, rootPid, executable) {

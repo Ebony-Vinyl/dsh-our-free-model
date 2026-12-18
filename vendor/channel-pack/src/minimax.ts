@@ -151,6 +151,8 @@ export function minimaxInferHeaders(credential: MinimaxCredential): Headers {
   headers.set('Authorization', `Bearer ${credential.access_token}`)
   headers.set('Content-Type', 'application/json')
   headers.set('Accept', 'text/event-stream')
+  // MiniMax 可能将 gzip 流缓冲到整条回答完成；社区插件请求不压缩以保持逐段输出。
+  headers.set('Accept-Encoding', 'identity')
   return headers
 }
 
@@ -227,17 +229,8 @@ function stringArray(value: unknown): readonly string[] | undefined {
  * - `effortOptions` 取 `effort_options`（去重保序）
  * - `defaultEffort` 取 `default_effort`，**必须落在 `effortOptions` 内**，否则丢弃
  *
- * ⚠️ **只实现了 snake_case 字段名**（实测远端下发即 snake_case）。asar 的
- * `parseModel` 通过 `aliasValue()` **同时**认 camelCase 别名（实测共 4 组：
- * `context_window_options` ← `contextWindowOptions` / `context_options`；
- * `context_window_option_hints` ← `contextWindowOptionHints` / `context_option_hints`；
- * `effort_options` ← `thinking.effortOptions`；
- * `default_effort` ← `thinking.defaultEffort`），
- * 并带 `≤ 2147483647`（2^31-1）上限校验（`requirePositiveInteger` 超限即抛）——
- * **这些本实现都没有做**。
- *
- * 若哪天远端改下发 camelCase，或下发超过 2^31-1 的值，本函数会**静默取不到值**
- * （窗口退化为 `0` 哨兵 / 回退 `limit.context`），届时需按 asar 补齐。
+ * 同时兼容社区实现使用的窗口及 thinking 字段别名；窗口取基础值与可选档位的最大值。
+ * 数值只接受安全正整数，尚未套用 asar 的 2^31-1 上限。
  */
 export function normalizeMinimaxModel(raw: unknown): MinimaxModelEntry | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
@@ -256,23 +249,25 @@ export function normalizeMinimaxModel(raw: unknown): MinimaxModelEntry | undefin
     : {}
 
   // 窗口：档位表最大档优先
-  const options = Array.isArray(record.context_window_options)
-    ? record.context_window_options.filter((v): v is number => positiveInt(v) !== undefined)
+  // 与 Magpie 社区插件一致兼容 mcode 下发的几种字段名（许可见 ../NOTICE.md）。
+  const rawOptions = record.context_window_options ?? record.contextWindowOptions ?? record.context_options
+  const options = Array.isArray(rawOptions)
+    ? rawOptions.filter((v): v is number => positiveInt(v) !== undefined)
     : []
   const limitContext = positiveInt(limit.context)
-  const contextWindow = options.length > 0
-    ? Math.max(...options)
-    : limitContext
+  const contextWindow = options.length > 0 ? Math.max(...options, limitContext ?? 0) : limitContext
 
   const modalities = typeof record.modalities === 'object' && record.modalities !== null
     ? record.modalities as Record<string, unknown>
     : {}
   const inputs = Array.isArray(modalities.input)
-    ? modalities.input.filter((v): v is string => typeof v === 'string')
+    ? modalities.input.filter((v): v is string => typeof v === 'string').map(v => v.toLowerCase())
     : []
 
-  const effortOptions = stringArray(record.effort_options)
-  const rawDefault = nonEmptyString(record.default_effort)
+  const thinking = typeof record.thinking === 'object' && record.thinking !== null && !Array.isArray(record.thinking)
+    ? record.thinking as Record<string, unknown> : {}
+  const effortOptions = stringArray(thinking.effortOptions ?? thinking.effort_options ?? record.effort_options)
+  const rawDefault = nonEmptyString(thinking.defaultEffort ?? thinking.default_effort ?? record.default_effort)
   // ⚠️ 默认档必须落在档位表内，否则不发（照 Qoder 的 resolveModel）
   const defaultEffort = rawDefault !== undefined && effortOptions?.includes(rawDefault) === true
     ? rawDefault

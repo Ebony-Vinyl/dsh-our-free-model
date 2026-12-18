@@ -186,6 +186,16 @@ const post = (url, body) => callRoute(api(), 'POST', `/api/our-free-model${url}`
   const body = (await summary()).json
   const byId = new Map(body.catalog.map(entry => [entry.id, entry]))
 
+  check('signed-out EAC catalog is empty', body.eacPreview, [])
+  checkThat('the old public preview is absent', !Object.keys(body).some(key => key !== 'eacPreview' && key.endsWith('Preview')), 'legacy public preview present')
+  checkThat('discovery creates no EAC routes', !body.catalog.some(row => row.providerId === 'eac_models'), 'a preview row reached the picker')
+  const hidden = await get('/providers?id=eac_models')
+  check('the paused provider has no catalog detail', [hidden.status, hidden.json.code], [503, 'eac_service_unavailable'])
+  for (const path of ['/providers', '/providers/test', '/providers/discover', '/providers/remove', '/bench']) {
+    const reply = await post(path, { providerId: 'eac_models', model: 'eac_models/fixture' })
+    check('no manual configuration or discovery via ' + path, [reply.status, reply.json.code], [503, 'eac_service_unavailable'])
+  }
+
   checkThat('the free lane is in the catalog', byId.has('deepseek-v4-flash-free'), [...byId.keys()].join(', '))
   const free = byId.get('deepseek-v4-flash-free')
   check('task selection sees a channel and the route verdict for free models', [free.channel, free.routable], ['anonymous', Boolean(free.route)])
@@ -359,6 +369,11 @@ let boundPort = 0
     req.on('error', reject)
     req.end(payload)
   })
+
+  // A chat model is present, so this reaches the embeddings handler. An
+  // unconnected DSH composition instead returns 501 before model-kind checks.
+  const wrongKind = await request('/v1/embeddings', { model: 'open_router/alpha-model', input: 'fixture' }, { authorization: 'Bearer ' + key })
+  check('the DSH embeddings handler rejects chat rows locally', wrongKind.status, 400)
 
   // A plain Anthropic turn: the answer must come back as Anthropic SSE events.
   const beforeFree = freeLane.requests.length

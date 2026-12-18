@@ -1,3 +1,6 @@
+import { retryAfterMsFromResponse } from './retry-after.js'
+import { cooldownMs } from '../../../src/account-health.js'
+import { dispatchAttempt, noteKind } from './account-health.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
 import { checkQueuedResponse } from './model-queue.js'
 /**
@@ -64,7 +67,7 @@ import {
   type GeminiModelEntry,
   type GeminiProduct,
 } from './gemini.js'
-import { consumeGeminiSse, translateGeminiRequest } from './gemini-messages.js'
+import { consumeGeminiSse, GeminiStreamError, translateGeminiRequest } from './gemini-messages.js'
 import { persistGeminiProject, resolveGeminiProject } from './gemini-project.js'
 import type { GeminiSigStore } from './gemini-sigstore.js'
 import { geminiStreamGate } from './gemini-gate.js'
@@ -73,7 +76,6 @@ import { buildModelChain, geminiModelHealth, isModelUnavailable } from './gemini
 /** 最多换几个账号（含起始账号）。 */
 const GEMINI_MAX_ROTATE = 3
 /** 429 命中后原账号的冷却时长（计划 §3.1）。 */
-const GEMINI_RATE_LIMIT_COOLDOWN_MS = 60_000
 /** 401 命中后原账号的冷却时长（计划 §3.1）。 */
 const GEMINI_AUTH_COOLDOWN_MS = 300_000
 
@@ -622,16 +624,17 @@ export class GeminiAdapter extends LlmAdapter {
         }
         let response: Response
         try {
-          response = await (this.options.fetchImpl ?? fetch)(url, {
+          response = await dispatchAttempt(() => (this.options.fetchImpl ?? fetch)(url, {
             method: 'POST',
             // ⚠️ 流式**刻意不带 `Accept`**（抓包一致，见 `geminiHeaders`）。
             headers: geminiHeaders(credential),
             body: wire,
             signal: options.signal,
-          })
+          }), currentAccountId)
         } catch (error) {
           // 网络层失败：**如实抛 TRANSPORT**，让 harness 的退避去处理
           // （本适配器不自己重试网络错误 —— 那会与 harness 的退避叠加）。
+          if (options.signal?.aborted) throw error
           if (error instanceof LlmError) throw error
           throw new LlmError(
             `gemini: 请求发送失败 — ${error instanceof Error ? error.message : String(error)}`,
@@ -654,6 +657,9 @@ export class GeminiAdapter extends LlmAdapter {
               idleTimeoutMs: GEMINI_IDLE_TIMEOUT_MS,
               ...sigStore === undefined ? {} : { onSignature: (name, argsJson, sig) => sigStore.put(name, argsJson, sig) },
             })
+          } catch (error) {
+            if (error instanceof GeminiStreamError) throw this.classifyFailure(error.status, error.message)
+            throw error
           } finally {
             // ⚠️ 纯缓存，写失败只记日志（`flush` 内部已兜底）。
             await sigStore?.flush().catch(() => {})
@@ -712,7 +718,9 @@ export class GeminiAdapter extends LlmAdapter {
           throw this.classifyFailure(status, text)
         }
 
+        if (quotaLike) noteKind(status === 429 ? 'soft-rate' : 'quota')
         if (isModelUnavailable(status, text)) {
+          noteKind('not-found')
           geminiModelHealth.penalise(activeModel)
           if (modelCursor < modelChain.length - 1) {
             modelCursor += 1
@@ -738,9 +746,12 @@ export class GeminiAdapter extends LlmAdapter {
         // 3. 401 → 先续期一次，再考虑换账号。
         if (status === 401 && !refreshedOnce) {
           refreshedOnce = true
-          await this.options.refresh(undefined, 'auth').catch(() => {})
-          const refreshed = await this.options.resolveCredential(options.model).catch(() => undefined)
-          if (refreshed !== undefined && refreshed.access_token !== '') {
+          const didRefresh = await this.options.refresh(currentAccountId || undefined, 'auth')
+            .then(() => true, () => false)
+          const refreshed = !didRefresh ? undefined : currentAccountId !== '' && pool !== undefined
+            ? await pool.resolveCredentialForAccount(currentAccountId).catch(() => undefined) as unknown as GeminiCredential | undefined
+            : await this.options.resolveCredential(options.model).catch(() => undefined)
+          if (refreshed !== undefined && refreshed.access_token !== '' && refreshed.access_token !== credential.access_token) {
             credential = refreshed
             continue
           }
@@ -752,7 +763,7 @@ export class GeminiAdapter extends LlmAdapter {
           if (currentAccountId !== '') {
             const cooldown = status === 401
               ? GEMINI_AUTH_COOLDOWN_MS
-              : GEMINI_RATE_LIMIT_COOLDOWN_MS
+              : cooldownMs('gemini', 'rate_limit', retryAfterMsFromResponse(response.headers))
             await pool
               .updateModelRateLimit(currentAccountId, options.model, Date.now() + cooldown)
               .catch(() => {})

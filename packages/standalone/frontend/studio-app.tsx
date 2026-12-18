@@ -109,7 +109,7 @@ function StudioApp() {
     logout: async () => { throw new Error('HOST_SESSION_REQUIRED') },
     error: reason => setError(reason.message),
     testModel: (model, signal) => management<ModelTestResult>('/models/test', { model }, signal, { timeoutMs: 330_000 }),
-    refreshModels: async (_probe, signal) => { signal.throwIfAborted(); notifyHost('ofm:refresh-models') },
+    refreshModels: async (_probe, signal) => { signal.throwIfAborted(); notifyHost('ofm:refresh-models'); return undefined },
     saveSettings: async () => { throw new Error('SETTINGS_UNAVAILABLE') },
     clearLaneExits: async () => { throw new Error('LANE_EXITS_UNAVAILABLE') },
     request: (path, body, timeoutMs, signal) => management(path, body, signal, { timeoutMs }),

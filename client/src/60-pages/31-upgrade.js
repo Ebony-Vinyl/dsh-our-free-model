@@ -138,6 +138,13 @@
         h('a', { href: 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest', target: '_blank', rel: 'noopener noreferrer' }, t('upgrade.official')),
         codes.length ? h('details', null, h('summary', null, t('upgrade.details')), h('code', null, codes.join(' · '))) : null)
     }
+    // History is diagnostic text from an earlier process. Keep the allowlisted
+    // codes and fixed copy, but never echo a native path or transport URL.
+    function upgradeHistoryError(value) {
+      const raw = String(value ?? '')
+      const codes = [...new Set(raw.match(/\b(?:UPDATE_(?:FILE_LOCKED|WRITE_FAILED|ROLLBACK_INCOMPLETE)|EPERM|EBUSY|EACCES|ENOSPC|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|UND_ERR_(?:CONNECT_TIMEOUT|HEADERS_TIMEOUT|SOCKET)|HTTP [45]\d\d)\b/g) ?? [])]
+      return codes.join(' · ')
+    }
 
     function UpgradePanel(props) {
       const { t, settings, onApply, busy } = props
@@ -252,13 +259,23 @@
         !managed && data?.versionMismatch === true ? h('div', { className: 'ofm_callout' }, t('upgrade.mismatch')) : null,
         !managed && message !== '' ? h('p', { className: 'ofm_note' }, message) : null,
         !managed && phase === '' ? upgradeNotice(t, data, error.message ?? error, error.checking) : null,
-        notes.length > 0 ? h('div', { className: 'ofm_sec', style: { gap: 4 } },
+        !managed && data?.latest && (notes.length || data.available) ? h('div', { className: 'ofm_release' },
+          h('strong', null, t('upgrade.notes'), ' · v', data.latest),
+          notes.length ? h('details', { key: data.latest },
+            h('summary', null, h('span', { className: 'ofm_show' }, t('upgrade.expand')),
+              h('span', { className: 'ofm_hide' }, t('upgrade.less'))),
+            h('div', { className: 'ofm_upnotes ofm_newsbody' }, ...htmlToReact(notes)))
+            : h('a', { href: releaseUrl(data.latest),
+              target: '_blank', rel: 'noopener noreferrer' }, t('upgrade.release'))) : null,
+        !managed && !data?.latest && notes.length > 0 ? h('div', { className: 'ofm_sec', style: { gap: 4 } },
           h('span', { className: 'ofm_note' }, t('upgrade.notes')),
           h('div', { className: 'ofm_upnotes ofm_newsbody' }, ...htmlToReact(notes))) : null,
         data?.lastApplied !== undefined ? h('p', { className: 'ofm_note' },
           `${t('upgrade.history')}: ${data.lastApplied.ok === true ? '✓' : '✗'} `,
           t('upgrade.from').replace('{from}', data.lastApplied.from ?? '?'),
-          ` → ${data.lastApplied.to ?? '?'} · ${ago(data.lastApplied.at, t.locale)}`) : null,
+          ` → ${data.lastApplied.to ?? '?'} · ${ago(data.lastApplied.at, t.locale)}`,
+          data.lastApplied.ok === false && data.lastApplied.error
+            ? ` — ${upgradeHistoryError(data.lastApplied.error) || t('upgrade.retryHint')}` : '') : null,
         !managed ? h('p', { className: 'ofm_note' }, (settings.updateCheckHours ?? 0) > 0 ? t('upgrade.auto').replace('{n}', String(settings.updateCheckHours)) : t('upgrade.autoOff')) : null,
         h('div', { className: 'ofm_row' },
           h(Button, { disabled: managed || data?.hotReloadAvailable === false || data?.restartRequired === true || status.status !== 'ready' || phase !== '' || data?.applying === true || data?.recoveryRequired === true, onClick: reload }, phase === 'reloading' && !managed ? t('reload.reloading') : t('reload.now')),

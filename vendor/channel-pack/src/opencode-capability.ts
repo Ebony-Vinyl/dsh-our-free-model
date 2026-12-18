@@ -33,6 +33,7 @@
  */
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -337,7 +338,10 @@ async function fetchAndCache(): Promise<void> {
   const response = await fetch(OPENCODE_MODELS_DEV_URL, {
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   })
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  if (!response.ok) {
+    discardResponseBody(response)
+    throw new Error(`HTTP ${response.status}`)
+  }
   const body = (await response.json()) as Record<string, { models?: Record<string, unknown> }>
   const models = body['opencode']?.models
   if (typeof models !== 'object' || models === null) throw new Error('缺少 opencode 条目')

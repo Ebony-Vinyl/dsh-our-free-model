@@ -38,15 +38,10 @@ async fn install_desktop_update(app: tauri::AppHandle, window: tauri::WebviewWin
     let owned = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let verified = update::prepare(&data_dir, env!("CARGO_PKG_VERSION"))?;
+        // Keep the current service, session and window origin intact until the
+        // helper acknowledges readiness. It waits for this process to exit.
+        update::handoff(verified)?;
         stop_service(&owned);
-        if let Err(error) = update::handoff(verified) {
-            if let Ok(address) = start_service(&owned) {
-                if let Some(window) = owned.get_webview_window("main") {
-                    if let Ok(url) = address.parse() { let _ = window.navigate(url); }
-                }
-            }
-            return Err(error);
-        }
         owned.exit(0);
         Ok(())
     }).await.unwrap_or_else(|_| Err("安装交接任务未完成".to_string()));
@@ -90,7 +85,13 @@ fn start_service(app: &tauri::AppHandle) -> Result<String, String> {
     if state.stopping.load(Ordering::SeqCst) {
         return Err("应用正在退出".into());
     }
-    let process = ServiceProcess::start(&node, &host, &data_dir)?;
+    let process = ServiceProcess::start(&node, &host, &data_dir).map_err(|message| {
+        // Never redirect arbitrary service stderr or the successful handshake.
+        if let Ok(directory) = app.path().app_log_dir() {
+            let _ = service::log_startup_failure(&directory, &message);
+        }
+        message
+    })?;
     if state.stopping.load(Ordering::SeqCst) {
         return Err("应用正在退出".into());
     }

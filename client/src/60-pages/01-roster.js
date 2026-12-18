@@ -166,8 +166,13 @@
         const timer = setTimeout(() => setExpiredAt(auth.checkedAt), auth.checkedAt + 30_001 - Date.now())
         return () => clearTimeout(timer)
       }, [auth?.checkedAt])
-      const pool = only === undefined ? summary.catalog
-        : only === 'eac' ? summary.catalog.filter(m => m.channel === 'eac')
+      // 免费页与水位采用相同范围：匿名免费模型和 Kilo；其他付费来源留在各自页面。
+      // EAC 模型仅在登录和 Star 核验有效时展示；暂停的托管模型始终不列出。
+      const granted = useEacCatalogAccess(auth)
+      const visible = summary.catalog.filter(m =>
+        m.providerId !== 'eac_models' && !m.id?.startsWith('eac_models/'))
+      const pool = only === undefined ? visible
+        : only === 'eac' ? visible.filter(m => granted && m.channel === 'eac')
           : summary.catalog.filter(isFreePoolModel)
       const needle = only === undefined ? search.trim().toLocaleLowerCase() : ''
       const labels = VISIBILITY_LANE_LABEL(t)
@@ -264,10 +269,12 @@
       // 只有拿到过明确判定（网关答过 /eac/status）且未授权时才上锁：状态未知
       // 不该显示一把凭空的锁；核验失败时沿用上次明确判定。
       const locked = auth?.available === true && (auth.authorized === false || auth.starred === false)
-      // NIM requires both explicit positive authorization and a positive Star
+      // NIM/EAC require both explicit positive authorization and a positive Star
       // verdict. Unknown or partial auth state stays locked until /eac/status
       // can verify both fields.
       const nvidiaNimLocked = discoveryAccessStatus(auth) !== 'verified'
+      const eacModelsLocked = auth?.available !== true || auth.mode !== 'worker'
+        || auth.authorized !== true || auth.starred !== true || auth.unverified === true || auth.verificationFailure != null
       const count = only === undefined ? visibleCount : roster.length
       const renderCard = model => {
         const id = model.testModelId ?? model.id
@@ -275,7 +282,9 @@
         return h(ModelCard, {
           key: id, model, t, onBench, locked: model.channel === 'eac' && locked,
           sourceLabel: only === undefined && !['eac', 'kilo'].includes(model.channel) ? label : undefined,
-          nvidiaNimLocked: nvidiaNimLocked && isNvidiaNimModel(model), eacLogin,
+          nvidiaNimLocked: nvidiaNimLocked && isNvidiaNimModel(model),
+          eacModelsLocked: eacModelsLocked && (model.providerId === 'eac_models' || (typeof model.id === 'string' && model.id.startsWith('eac_models/'))),
+          eacLogin,
           eacRegionUnavailable: model.channel === 'eac' && auth?.regionUnavailable === true,
           onVisibility: toggleModel, busy, perf: perfFigures[model.id],
           bench: benches[id], benchBlocked: modelTestBlocked(model, auth, summary.settings),

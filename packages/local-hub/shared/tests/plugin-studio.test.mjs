@@ -57,6 +57,7 @@ test('plugin Studio reuses owner routes, native dispatch, workbench library, voi
   }
   try {
     studio = createPluginStudio({ dataDir: root, assetsDirectory: root, settings, gateway: createGateway({ settings }),
+      eac: { describe: () => ({ error: { code: 'eac_service_unavailable' }, speechModels: [], asrModels: [] }) },
       runtime: { publicModelRows: () => [{ id: 'test-model', object: 'model' }] }, workbenchOptions: { home: root, env: {} },
       usageStats: () => ({ requests: 5, models: [], days: [] }),
       nativeCandidate, testModel: async model => ({ model }),

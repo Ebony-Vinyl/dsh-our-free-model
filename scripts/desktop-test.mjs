@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import net from 'node:net'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { pathToFileURL } from 'node:url'
 import { stageDesktopService, repositoryRoot } from './prepare-desktop.mjs'
@@ -19,10 +19,10 @@ const check = async (name, run) => { await run(); console.log(`ok ${++checks} ${
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 fs.writeFileSync(preload, `const original = globalThis.fetch; globalThis.fetch = (input, init) => { const u = new URL(input instanceof Request ? input.url : String(input)); return u.hostname === '127.0.0.1' || u.hostname === 'localhost' ? original(input, init) : Promise.resolve(Response.json({ data: [] })); };`)
 
-function launch({ port = 0, directory = dataDir, endInput = false } = {}) {
+function launch({ port = 0, directory = dataDir, endInput = false, entry = path.join(serviceRoot, 'packages/desktop/service-host.mjs'), setup = preload } = {}) {
   const node = path.join(scratch, process.platform === 'win32' ? 'node.exe' : 'node')
-  const child = spawn(node, ['--import', pathToFileURL(preload).href,
-    path.join(serviceRoot, 'packages/desktop/service-host.mjs'), '--port', String(port), '--no-refresh', '--data-dir', directory],
+  const child = spawn(node, ['--import', pathToFileURL(setup).href,
+    entry, '--port', String(port), '--no-refresh', '--data-dir', directory],
   { cwd: scratch, env: { ...process.env, PATH: '', NODE_PATH: '', NODE_OPTIONS: '' }, stdio: ['pipe', 'pipe', 'pipe'] })
   children.add(child)
   const exit = once(child, 'exit')
@@ -38,7 +38,7 @@ function launch({ port = 0, directory = dataDir, endInput = false } = {}) {
   })
   if (endInput) child.stdin.end()
   return {
-    child, exit,
+    child, exit, stderr: () => error,
     async ready() {
       for (let i = 0; i < 300; i++) {
         if (ready) return ready
@@ -83,6 +83,110 @@ try {
     assert.ok(!fs.existsSync(path.join(serviceRoot, 'node_modules')))
     assert.ok(!fs.existsSync(path.join(serviceRoot, 'settings.json')))
   })
+  const expectFailure = async (options, code, cause) => {
+    const instance = launch(options)
+    const timeout = setTimeout(() => instance.child.kill(), 30_000)
+    const [exitCode] = await once(instance.child, 'close').finally(() => clearTimeout(timeout))
+    children.delete(instance.child)
+    assert.equal(exitCode, 1)
+    const failure = await instance.ready()
+    assert.deepEqual(failure, { protocol: 'ofm-desktop-error/v1', code, ...(cause && { cause }) })
+    assert.ok(!instance.stderr().includes('PRIVATE_SENTINEL'))
+    assert.ok(!JSON.stringify(failure).includes(scratch))
+    assert.ok(!fs.existsSync(path.join(options.directory, 'service.lock')))
+  }
+  await check('缺失服务模块也能握手，未知错误码、堆栈及安装路径不出管道', async () => {
+    const directory = path.join(scratch, 'PRIVATE_SENTINEL')
+    const entry = path.join(directory, 'desktop/service-host.mjs')
+    fs.mkdirSync(path.dirname(entry), { recursive: true })
+    fs.copyFileSync(path.join(serviceRoot, 'packages/desktop/service-host.mjs'), entry)
+    await expectFailure({ entry, directory }, 'MODULE_LOAD_FAILED', 'ERR_MODULE_NOT_FOUND')
+    fs.mkdirSync(path.join(directory, 'standalone'))
+    fs.writeFileSync(path.join(directory, 'standalone/service.mjs'),
+      "throw Object.assign(new Error('PRIVATE_SENTINEL'), { code: 'PRIVATE_SENTINEL' })")
+    await expectFailure({ entry, directory }, 'MODULE_LOAD_FAILED')
+    fs.writeFileSync(path.join(directory, 'standalone/service.mjs'), `
+      export function startStandalone({ onStartupStage }) {
+        onStartupStage('PRIVATE_SENTINEL')
+        throw Object.assign(new Error('PRIVATE_SENTINEL'), { code: 'PRIVATE_SENTINEL' })
+      }
+    `)
+    await expectFailure({ entry, directory }, 'START_FAILED')
+  })
+  await check('主数据目录不可用仍拒绝启动，不误报为服务锁冲突', async () => {
+    const directory = path.join(scratch, 'blocked')
+    fs.writeFileSync(directory, '')
+    // A regular file in place of a directory may also report EPERM on Windows.
+    const mkdirCode = file => {
+      try { fs.mkdirSync(file, { recursive: true, mode: 0o700 }) }
+      catch (error) { return error.code }
+      assert.fail('expected a file to block the directory')
+    }
+    await expectFailure({ directory }, 'DATA_DIRECTORY_CREATE_FAILED', mkdirCode(directory))
+  })
+  // Use the staged, copied service host, not just the source or a fake API.
+  const expectStudioPaused = async (directory, expectedCodes) => {
+    const instance = launch({ directory })
+    const handshake = await instance.ready()
+    assert.equal(handshake.protocol, 'ofm-desktop-ready/v1', [handshake.code, handshake.cause].filter(Boolean).join(': '))
+    const url = new URL(handshake.managementUrl)
+    const statusUrl = url.origin + '/api/management/local-hub/status'
+    assert.equal((await fetch(statusUrl)).status, 401)
+    const key = JSON.parse(fs.readFileSync(path.join(directory, 'settings.json'), 'utf8')).forwardKey
+    assert.equal((await fetch(statusUrl, { headers: { authorization: 'Bearer ' + key } })).status, 403)
+    const session = await fetch(url.origin + '/api/management/session', { method: 'POST',
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ bootstrapToken: url.hash.slice('#login='.length) }) })
+    assert.equal(session.status, 200)
+    const headers = { cookie: session.headers.get('set-cookie').split(';', 1)[0] }
+    const status = await fetch(statusUrl, { headers })
+    assert.equal(status.status, 503)
+    assert.ok(expectedCodes.includes((await status.json()).error.code))
+    const summary = await fetch(url.origin + '/api/management/summary', { headers })
+    assert.equal(summary.status, 200)
+    assert.equal((await summary.json()).version, desktopVersion)
+    await instance.stop()
+    assert.equal(fs.existsSync(path.join(directory, 'service.lock')), false)
+  }
+  await check('工坊目录不可用时桌面管理仍可登录，工坊拒绝访问且用户文件保持不变', async () => {
+    const directory = fs.mkdtempSync(path.join(scratch, 'studio-blocked-'))
+    const file = path.join(directory, 'local-hub')
+    fs.writeFileSync(file, 'user data, not a studio directory')
+    await expectStudioPaused(directory, ['LH_STORAGE_UNSAFE', 'LH_STORAGE_FAILED'])
+    assert.equal(fs.readFileSync(file, 'utf8'), 'user data, not a studio directory')
+  })
+  if (process.platform === 'win32') {
+    await check('Windows 工坊有额外的显式权限时只禁用工坊，不接管目录', async () => {
+      const directory = fs.mkdtempSync(path.join(scratch, 'studio-acl-'))
+      const studio = path.join(directory, 'local-hub')
+      fs.mkdirSync(studio)
+      const sentinel = path.join(studio, 'kept.txt')
+      fs.writeFileSync(sentinel, 'keep')
+      const icacls = path.join(process.env.SystemRoot, 'System32', 'icacls.exe')
+      // Named built-in SID, independent of the runner language, in this private fixture only.
+      execFileSync(icacls, [studio, '/grant:r', '*S-1-5-32-544:(OI)(CI)F'], { windowsHide: true })
+      const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+      const rules = `$a=[System.IO.Directory]::GetAccessControl($env:OFM_TEST_ACL_DIR); @($a.GetAccessRules($true,$false,[System.Security.Principal.SecurityIdentifier]) | Where-Object {$_.IdentityReference.Value -eq 'S-1-5-32-544'}).Count`
+      const extraRules = () => Number(execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand',
+        Buffer.from(rules, 'utf16le').toString('base64')], { env: { ...process.env, OFM_TEST_ACL_DIR: studio }, encoding: 'utf8', windowsHide: true }).trim())
+      const before = extraRules()
+      assert.ok(before > 0)
+      await expectStudioPaused(directory, ['LH_STORAGE_UNSAFE'])
+      assert.equal(extraRules(), before)
+      assert.equal(fs.readFileSync(sentinel, 'utf8'), 'keep')
+      assert.equal(fs.existsSync(path.join(studio, 'state')), false)
+    })
+  }
+  await check('管理端口监听失败给出阶段和系统码并释放锁', async () => {
+    const setup = path.join(scratch, 'port-error.mjs')
+    fs.writeFileSync(setup, fs.readFileSync(preload, 'utf8') + `
+      import http from 'node:http'
+      http.Server.prototype.listen = function () {
+        queueMicrotask(() => this.emit('error', Object.assign(new Error('PRIVATE_SENTINEL'), { code: 'EACCES' })))
+        return this
+      }
+    `)
+    await expectFailure({ directory: path.join(scratch, 'bind-failure'), setup }, 'PORT_BIND_FAILED', 'EACCES')
+  })
   occupied.listen(0, '127.0.0.1'); await once(occupied, 'listening')
   let first, ready
   await check('复制的内置 Node 在空 PATH 和含中文空格的安装路径启动，返回自身 PID 与真实端口', async () => {
@@ -113,6 +217,7 @@ try {
     const before = fs.readFileSync(path.join(dataDir, 'service.lock'))
     const second = launch(); const failure = await second.ready()
     assert.equal(failure.code, 'DATA_DIRECTORY_IN_USE')
+    assert.equal(failure.cause, 'EEXIST')
     const [code] = await second.exit; assert.equal(code, 1); children.delete(second.child)
     assert.deepEqual(fs.readFileSync(path.join(dataDir, 'service.lock')), before)
     assert.equal((await fetch(`http://127.0.0.1:${ready.port}/health`)).status, 200)

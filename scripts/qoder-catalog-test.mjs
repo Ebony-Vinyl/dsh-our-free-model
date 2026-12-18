@@ -108,7 +108,7 @@ try {
     effect(callback) { const cleanup = callback(); if (typeof cleanup === 'function') cleanups.push(cleanup) },
   }
   const rpcAdapters = Object.fromEntries(adapters)
-  registerChannelPackRpc(ctx, pool, auth, auth, auth, auth, auth, auth, auth, auth, auth, auth,
+  registerChannelPackRpc(ctx, pool, auth, auth, auth, auth, auth, auth, auth, auth, auth, auth, auth,
     rpcAdapters, { disableOpencode: true })
   const route = routes.find(item => item.path === '/api/channel-pack')
   assert.ok(route)

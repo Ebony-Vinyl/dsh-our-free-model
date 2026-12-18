@@ -1655,6 +1655,20 @@ await checkAsync('an empty relay key never opens the door', async () => {
   assert.equal((await lanGet(relay.base, '/v1/models', '')).status, 401)
 })
 
+await checkAsync('both relay doors read the auth scheme case-insensitively', async () => {
+  const upstream = await localListener(makeLane())
+  const relay = await serveRelay({ targetPort: upstream.port })
+  for (const scheme of ['bearer', 'BEARER']) {
+    const response = await fetch(`${relay.base}/v1/models`, { headers: { authorization: `${scheme} lan-test` } })
+    assert.equal(response.status, 200, scheme)
+  }
+  // A bearer credential wins over x-api-key regardless of its capitalisation.
+  const wrong = await fetch(`${relay.base}/v1/models`, {
+    headers: { authorization: 'bearer wrong-key', 'x-api-key': 'lan-test' },
+  })
+  assert.equal(wrong.status, 401)
+})
+
 await checkAsync('the relay re-issues under the local key', async () => {
   const upstream = await localListener(makeLane())
   const relay = await serveRelay({ targetPort: upstream.port })

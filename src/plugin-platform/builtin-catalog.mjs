@@ -13,7 +13,7 @@
 // UNSIGNED_LOCAL_DEVELOPMENT and its bytes are still verified file by file.
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { verifyArtifact } from './artifacts/index.mjs'
 import { readProductionBundle } from './production-bundle.mjs'
@@ -72,9 +72,8 @@ function project(artifactsRoot, bundle, checkCancelled) {
       // verifyArtifact re-checks every file digest, the SDK lock and the runtime
       // digest against the shipped descriptor. A bundle failing here must not
       // become an install source at all.
-      const expectedDigest = expected.get(relative)
-      if (!expectedDigest) throw code('NATIVE_BUILTIN_IDENTITY_MISMATCH')
-      const checked = verifyArtifact(target, { expectedDigest })
+      if (!expected.has(relative)) throw code('NATIVE_BUILTIN_IDENTITY_MISMATCH')
+      const checked = verifyArtifact(target, { expectedDigest: expected.get(relative) })
       expected.delete(relative)
       const descriptor = checked.descriptor
       if (descriptor.id !== name || descriptor.version !== version) throw code('NATIVE_BUILTIN_IDENTITY_MISMATCH')
@@ -98,12 +97,26 @@ function project(artifactsRoot, bundle, checkCancelled) {
     packages.push({ id: name, versions })
   }
   if (!packages.length) throw code('NATIVE_BUILTIN_INDEX_EMPTY')
-  if (expected.size) throw code('NATIVE_BUILTIN_IDENTITY_MISMATCH')
+  if (expected.size) throw code('NATIVE_BUILTIN_ARTIFACTS_MISSING')
   return { format: 'ofm-native-registry/1', generatedAt: new Date().toISOString(), sdk, packages }
 }
 
 function code(name) {
   return Object.assign(new Error(name), { code: name })
+}
+
+// On Windows the recursive cpSync in the bundled Node 22.23.5 can abort
+// the process when the extraction path contains non-ASCII characters.
+// Keep the copy inside the existing staging transaction and refuse links.
+function copyPackages(source, target) {
+  if (!fs.lstatSync(source).isDirectory()) throw code('NATIVE_BUILTIN_PACKAGE_DIRECTORY_INVALID')
+  fs.mkdirSync(target, { mode: 0o700 })
+  for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+    const from = path.join(source, entry.name), to = path.join(target, entry.name)
+    if (entry.isDirectory()) copyPackages(from, to)
+    else if (entry.isFile()) fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL)
+    else throw code('NATIVE_BUNDLE_PATH_UNSAFE')
+  }
 }
 
 /**
@@ -112,32 +125,42 @@ function code(name) {
  * including paths created by earlier releases.
  */
 function stage(directory, bundle, checkCancelled) {
-  const root = path.join(directory, 'artifacts', bundle.digest)
+  const parent = path.join(directory, 'artifacts')
+  fs.mkdirSync(parent, { recursive: true, mode: 0o700 })
+  if (!fs.lstatSync(parent).isDirectory()) throw code('NATIVE_BUNDLE_PATH_UNSAFE')
+  const root = path.join(parent, bundle.digest)
   const marker = path.join(root, 'packages')
-  for (const target of [path.dirname(root), root, marker]) {
-    const stat = fs.lstatSync(target, { throwIfNoEntry: false })
-    if (!stat) break
-    if (!stat.isDirectory() || stat.isSymbolicLink()) throw code('NATIVE_BUILTIN_PACKAGE_DIRECTORY_INVALID')
-    if (target === marker) return marker
+  const cached = fs.lstatSync(root, { throwIfNoEntry: false })
+  if (cached) {
+    if (!cached.isDirectory()) throw code('NATIVE_BUNDLE_PATH_UNSAFE')
+    const stat = fs.lstatSync(marker, { throwIfNoEntry: false })
+    if (stat && !stat.isDirectory()) throw code('NATIVE_BUNDLE_PATH_UNSAFE')
+    if (stat) {
+      try { return { artifactsRoot: marker, index: project(marker, bundle, checkCancelled) } }
+      catch (error) {
+        // A transient I/O error is not evidence that the cache is corrupt.
+        if (error.syscall && error.code !== 'ENOENT') throw error
+      }
+    }
   }
   const source = path.join(bundle.directory, 'packages')
   if (!fs.existsSync(source)) throw code('NATIVE_BUILTIN_ARTIFACTS_MISSING')
-  // Share the archive's private staging area and interruption cleanup. The
-  // worker copies only verified files and publishes them with one rename.
-  fs.mkdirSync(path.dirname(root), { recursive: true, mode: 0o700 })
-  fs.mkdirSync(path.join(directory, 'bundle-cache'), { recursive: true, mode: 0o700 })
-  const staging = fs.mkdtempSync(path.join(directory, 'bundle-cache', 'ofm-native-archive-'))
-  for (const { id, root: packageRoot, checked } of bundle.packages) {
-    const target = path.join(staging, 'packages', id, checked.descriptor.version)
-    for (const relative of ['artifact.json', ...checked.descriptor.files.map(file => `files/${file.path}`)]) {
-      checkCancelled?.()
-      const destination = path.join(target, relative)
-      fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o700 })
-      fs.copyFileSync(path.join(packageRoot, relative), destination, fs.constants.COPYFILE_EXCL)
+  const staging = fs.mkdtempSync(`${root}.tmp-`)
+  try {
+    const packages = path.join(staging, 'packages')
+    copyPackages(source, packages)
+    const index = project(packages, bundle, checkCancelled)
+    // Only replace the derived cache after the entire replacement verifies.
+    // Preserve the damaged tree beside it, including any unexpected files.
+    const previous = `${staging}.previous`
+    if (cached) fs.renameSync(root, previous)
+    try { fs.renameSync(staging, root) }
+    catch (error) {
+      if (cached) fs.renameSync(previous, root)
+      throw error
     }
-  }
-  fs.renameSync(staging, root)
-  return marker
+    return { artifactsRoot: marker, index }
+  } finally { fs.rmSync(staging, { recursive: true, force: true }) }
 }
 
 /**
@@ -149,20 +172,25 @@ function stage(directory, bundle, checkCancelled) {
 export function builtinCatalog({ bundleRoot, directory, checkCancelled }) {
   const bundle = readProductionBundle(bundleRoot, { cacheDirectory: path.join(directory, 'bundle-cache'), checkCancelled })
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
-  const artifactsRoot = stage(directory, bundle, checkCancelled)
+  if (!fs.lstatSync(directory).isDirectory()) throw code('NATIVE_BUNDLE_PATH_UNSAFE')
+  const { artifactsRoot, index } = stage(directory, bundle, checkCancelled)
   const indexFile = path.join(directory, `builtin-registry-${bundle.digest}.json`)
-  fs.writeFileSync(indexFile, documentBytes(project(artifactsRoot, bundle, checkCancelled)))
+  const temporary = `${indexFile}.${randomUUID()}.tmp`
+  try {
+    fs.writeFileSync(temporary, documentBytes(index), { flag: 'wx', mode: 0o600 })
+    fs.renameSync(temporary, indexFile)
+  } finally { fs.rmSync(temporary, { force: true }) }
   return {
-    catalog: builtinSources(directory, bundle.digest),
+    catalog: builtinSources(directory, bundle.digest, artifactsRoot),
     initialRequests: bundle.packages.map(row => ({ id: row.id, version: row.checked.descriptor.version, sourceId: BUILTIN_SOURCE_ID, builtin: true })),
     packages: bundle.packages,
     digest: bundle.digest,
   }
 }
 
-function builtinSources(directory, digest) {
+function builtinSources(directory, digest, artifactsRoot = path.join(directory, 'artifacts', digest, 'packages')) {
   const indexFile = path.join(directory, `builtin-registry-${digest}.json`)
-  const artifactBase = pathToFileURL(path.join(directory, 'artifacts', digest, 'packages') + path.sep).href
+  const artifactBase = pathToFileURL(artifactsRoot + path.sep).href
   const indexBase = pathToFileURL(directory + path.sep).href
   // The built-in bundle is one source among the official ones, not the whole
   // catalogue. The product has to resolve market packages too, so the official

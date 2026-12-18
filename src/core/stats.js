@@ -59,6 +59,8 @@ export function buildStats(stats, catalog) {
     }
     return {
       ...physical,
+      unknownTokenCalls: storedCount(lifetime.unknownTokenCalls),
+      unknownCostCalls: storedCount(lifetime.unknownCostCalls),
       turns: storedCount(logicalModels[model]?.turns, logicalReady ? 0 : row.calls),
       failedTurns: storedCount(logicalModels[model]?.failed, logicalReady ? 0 : row.failed),
       recoveredTurns: storedCount(logicalModels[model]?.recovered),

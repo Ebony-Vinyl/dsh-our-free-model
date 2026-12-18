@@ -29,6 +29,7 @@
  * @module src/forward.js
  */
 
+import { normalizeEacId, pausedSelection, EAC_PAUSED } from './eac-compat.js'
 import http from 'node:http'
 import net from 'node:net'
 import dns from 'node:dns'
@@ -38,7 +39,7 @@ import { baseModelId, FINGERPRINT_TOOLS } from './upstream.js'
 import { flattenResponsesTools, restoreResponsesToolName } from './messages.js'
 import { anthropicFrames, anthropicMessage, countTokens, foldAnthropicOutcome, fromAnthropicRequest } from './anthropic.js'
 import { toMessagesResponse, tryOptimizations } from './local-optimize.js'
-import { carryFailure, classifyFailure, forwardFailure } from './http.js'
+import { carryFailure, classifyFailure, forwardFailure, STAR_REQUIRED_MESSAGE } from './http.js'
 import { writeSpeech } from './audio-http.js'
 import { geminiEndpoint, geminiError, geminiRoute } from './gemini.js'
 import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
@@ -125,7 +126,7 @@ export function lanKeyAccepted(presented, expected) {
   return keyMatches(presented, expected)
 }
 
-function bearerOf(req) {
+export function bearerOf(req) {
   const header = String(req.headers.authorization ?? '')
   if (header.toLowerCase().startsWith('bearer ')) return header.slice(7).trim()
   const key = req.headers['x-api-key']
@@ -168,9 +169,11 @@ function json(res, status, payload) {
 }
 
 const c10Errors = {
+  [EAC_PAUSED.code]: [503, EAC_PAUSED.message],
   invalid_api_key: [401, 'Missing or invalid API key.'],
   management_unauthenticated: [401, 'Sign in to the management page.'],
   management_forbidden: [403, 'A same-origin privileged management session is required.'],
+  star_required: [403, STAR_REQUIRED_MESSAGE],
   forward_disabled: [503, 'Inference is switched off.'],
   capability_disabled: [503, 'This capability is switched off.'],
   model_not_found: [404, 'The selected model is unavailable for this capability.'],
@@ -208,7 +211,8 @@ export function c10Fault(code, param) {
 }
 
 export function c10Failure(error, management = false) {
-  const code = Object.hasOwn(c10Errors, error?.code) ? error.code : 'internal_error'
+  const reason = error?.code === 'STAR_REQUIRED' ? 'star_required' : error?.code
+  const code = Object.hasOwn(c10Errors, reason) ? reason : 'internal_error'
   const [status, message] = c10Errors[code]
   const param = c10Params.has(error?.param) ? error.param : null
   const retryAfter = error?.retryAfter
@@ -223,6 +227,7 @@ export function c10Failure(error, management = false) {
 
 export function c10UpstreamFault(outcome) {
   const failure = forwardFailure(outcome)
+  if (failure.error.code === 'star_required') return c10Fault('star_required')
   const byStatus = { 401: 'upstream_invalid_api_key', 403: 'upstream_access_denied', 429: 'upstream_rate_limited', 504: 'upstream_timeout' }
   const code = byStatus[failure.status] ?? (failure.error.code === 'TRANSPORT' ? 'upstream_unavailable' : 'upstream_invalid_response')
   return Object.assign(c10Fault(code), {
@@ -497,8 +502,10 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
       else openAiError(res, 401, 'invalid_request_error', 'missing or invalid API key')
       return
     }
+    const unavailable = id => pausedSelection(id, media?.combos?.())
     if (gemini) {
-      await serveCompletion(req, res, complete, geminiEndpoint({ readBody, json, modelRows, route: gemini, url }), heartbeatMs, trace)
+      if (gemini.model && unavailable(gemini.model)) return sendForwardC10Error(res, EAC_PAUSED)
+      await serveCompletion(req, res, complete, geminiEndpoint({ readBody, json, modelRows: media?.listedModelRows ?? modelRows, route: gemini, url }), heartbeatMs, trace)
       return
     }
     if (audioAction) {
@@ -513,7 +520,9 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
       return
     }
     if (req.method === 'GET' && (path === '/v1/models' || path === '/models')) {
-      const rows = path === '/v1/models' && media?.openAiModelRows ? media.openAiModelRows() : modelRows()
+      // Listing uses the cached visibility verdict. Dispatch below checks live
+      // authorization independently, including on the first request after boot.
+      const rows = path === '/v1/models' && media?.openAiModelRows ? media.openAiModelRows() : (media?.listedModelRows ?? modelRows)()
       json(res, 200, { object: 'list', data: rows })
       return
     }
@@ -527,6 +536,8 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
         openAiError(res, 400, 'invalid_request_error', '`input` is required')
         return
       }
+      body.model = normalizeEacId(body.model)
+      if (unavailable(body.model)) return sendForwardC10Error(res, EAC_PAUSED)
       if (!modelRows().some(row => row.id === body.model)) {
         openAiError(res, 404, 'not_found_error', `model "${body.model}" was not found`, 'model_not_found')
         return
@@ -557,15 +568,15 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
       return
     }
     if (req.method === 'POST' && (path === '/v1/chat/completions' || path === '/chat/completions')) {
-      await serveCompletion(req, res, complete, chatCompletions, heartbeatMs, trace, { optimize })
+      await serveCompletion(req, res, complete, chatCompletions, heartbeatMs, trace, { optimize, unavailable })
       return
     }
     if (req.method === 'POST' && (path === '/v1/responses' || path === '/responses')) {
-      await serveCompletion(req, res, complete, responsesEndpoint, heartbeatMs, trace, { optimize })
+      await serveCompletion(req, res, complete, responsesEndpoint, heartbeatMs, trace, { optimize, unavailable })
       return
     }
     if (req.method === 'POST' && (path === '/v1/messages' || path === '/messages')) {
-      await serveCompletion(req, res, complete, messagesEndpoint, heartbeatMs, trace, { optimize })
+      await serveCompletion(req, res, complete, messagesEndpoint, heartbeatMs, trace, { optimize, unavailable })
       return
     }
     if (req.method === 'POST' && (path === '/v1/messages/count_tokens' || path === '/messages/count_tokens')) {
@@ -659,6 +670,7 @@ export function rankLanAddresses(interfaces) {
 /** The routes the LAN relay carries — the local listener's surface and nothing else. */
 const RELAY_PATHS = new Set([
   '/v1/models', '/models',
+  '/v1/embeddings', '/embeddings',
   '/v1/chat/completions', '/chat/completions',
   '/v1/responses', '/responses',
   '/v1/messages', '/messages',
@@ -1097,6 +1109,7 @@ async function chatCompletions(req, res, complete, options = {}) {
   const body = await readBody(req)
   options.trace?.step('body_received')
   const model = baseModelId(String(body.model ?? ''))
+  if (options.unavailable(model)) return sendForwardC10Error(res, EAC_PAUSED)
   if (model === '') {
     openAiError(res, 400, 'invalid_request_error', '`model` is required')
     return
@@ -1360,6 +1373,7 @@ async function responsesEndpoint(req, res, complete, options = {}) {
   const body = await readBody(req)
   options.trace?.step('body_received')
   const model = baseModelId(String(body.model ?? ''))
+  if (options.unavailable(model)) return sendForwardC10Error(res, EAC_PAUSED)
   if (model === '') {
     openAiError(res, 400, 'invalid_request_error', '`model` is required')
     return
@@ -1716,6 +1730,7 @@ async function messagesEndpoint(req, res, complete, options = {}) {
     return
   }
   const model = baseModelId(parsed.model)
+  if (options.unavailable(model)) return sendForwardC10Error(res, EAC_PAUSED)
   const wantsStream = parsed.stream === true
   const id = `msg_${crypto.randomBytes(12).toString('hex')}`
 

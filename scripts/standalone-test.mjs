@@ -18,7 +18,7 @@ fs.writeFileSync(sentinelPath, sentinel)
 process.env.DSH_HOME = dshHome
 
 const model = 'mimo-v2.6-flash-free'
-const kiloModel = 'nvidia/nemotron-3.5-lightning:free'
+const kiloModel = 'eac/nemotron-3.5-lightning:free'
 let listingCalls = 0
 let kiloCalls = 0
 let holdListing

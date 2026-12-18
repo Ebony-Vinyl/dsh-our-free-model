@@ -1,3 +1,4 @@
+import { discardResponseBody } from '../../src/response-body.js'
 import path from 'node:path'
 import { openSeal } from '../../src/vault.js'
 import { readEacUser, writeEacUser, clearEacUser, EAC_USER_FILE } from '../../src/eac-user.js'
@@ -27,7 +28,7 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
     writeUser: user => closed ? null : writeEacUser(user, file),
     onSaved: saved => {
       generation++
-      cached = { ...cached, available: true, authorized: true, local: true, login: saved.login, avatar: saved.avatar, savedAt: saved.savedAt }
+      cached = { available: true, authorized: true, local: true, login: saved.login, avatar: saved.avatar, savedAt: saved.savedAt }
       onSaved()
     },
   })
@@ -45,23 +46,28 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       const started = generation
       const lane = credential()
       if (lane === null || lane.mode !== 'worker') return { available: lane !== null, mode: lane?.mode ?? null, authorized: lane?.mode === 'direct', login: '' }
-      const egress = await eacProxyStatus(`${eacGatewayRoot(lane)}/auth/status`)
       const user = readUser()
       const base = { available: true, mode: 'worker', local: user !== null, login: user?.login ?? '', avatar: user?.avatar ?? '', savedAt: user?.savedAt ?? 0 }
+      const previous = cached
       const signal = AbortSignal.timeout(15_000)
       let receivedResponse = false
+      let egress
+      const request = hop(`${eacGatewayRoot(lane)}/auth/status`, {
+        headers: { accept: 'application/json', ...user ? { 'x-ofm-user': user.token } : {} },
+        signal,
+      })
+      const proxy = eacProxyStatus(`${eacGatewayRoot(lane)}/auth/status`)
       try {
-        const response = await hop(`${eacGatewayRoot(lane)}/auth/status`, {
-          headers: { accept: 'application/json', ...user ? { 'x-ofm-user': user.token } : {} },
-          signal,
-        })
+        let response
+        ;[response, egress] = await Promise.all([request, proxy])
         receivedResponse = true
         const data = await response.json()
         if (!response.ok || typeof data?.authorized !== 'boolean') throw new Error('bad answer')
         if (closed || started !== generation) return cached
         cached = {
           ...base, configured: data.configured === true, required: data.required === true,
-          authorized: data.authorized === true, starred: typeof data.starred === 'boolean' ? data.starred : null,
+          authorized: data.authorized === true, starred: user !== null ? (typeof data.starred === 'boolean' ? data.starred : null) : false,
+          ...(data.unverified || data.lastCheckError ? { unverified: true } : {}),
           login: typeof data.login === 'string' && data.login !== '' ? data.login : base.login,
           avatar: typeof data.avatar === 'string' && data.avatar !== '' ? data.avatar : base.avatar,
           lastCheck: Number.isFinite(data.lastCheck) ? data.lastCheck : 0,
@@ -69,10 +75,11 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
           repo: typeof data.repo === 'string' ? data.repo : '', network: { gateway: 'reachable', egress }, checkedAt: Date.now(),
         }
       } catch (error) {
+        egress ??= await proxy.catch(() => undefined)
         if (closed || started !== generation) return cached
         cached = {
           ...base, authorized: user !== null, checkedAt: Date.now(),
-          ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, egress }),
+          ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, egress, previous }),
         }
       }
       return cached
@@ -100,7 +107,10 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       cached = { available: lane !== null, authorized: false, login: '', local: false }
       onSaved()
       if (user && lane?.mode === 'worker') {
-        try { await hop(`${eacGatewayRoot(lane)}/auth/logout`, { method: 'POST', headers: { 'x-ofm-user': user.token } }, 8000) } catch {}
+        try {
+          const response = await hop(`${eacGatewayRoot(lane)}/auth/logout`, { method: 'POST', headers: { 'x-ofm-user': user.token } }, 8000)
+          discardResponseBody(response)
+        } catch {}
       }
       return { ok: true }
     },

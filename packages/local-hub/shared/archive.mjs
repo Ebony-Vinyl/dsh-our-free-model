@@ -36,7 +36,9 @@ export function createArchive({ dataDir, signal: hubSignal } = {}) {
         : lower.endsWith('.tar.gz') || lower.endsWith('.tgz') || lower.endsWith('.gz') ? ['-z']
           : lower.endsWith('.tar.xz') || lower.endsWith('.txz') || lower.endsWith('.xz') ? ['-J'] : []
       let run
-      try { run = await createSystemArchiveReader({ dataDir, signal }) } catch { checkAbort(); fail(sevenZip ? 'LH_UNSUPPORTED_7Z' : 'LH_NOT_SUPPORTED', 400) }
+      // A missing reader is a host condition, not a format verdict; a reader that
+      // resolved outside the OS directory is a security signal and must survive.
+      try { run = await createSystemArchiveReader({ dataDir, signal }) } catch (error) { checkAbort(); if (error?.code === 'LH_STORAGE_UNSAFE' || error?.code === 'LH_CANCELLED') throw error; fail(sevenZip ? 'LH_UNSUPPORTED_7Z' : 'LH_NOT_SUPPORTED', 400) }
       const options = { timeoutMs: 60_000, maxBytes: Math.min(32 * 1024 * 1024, Math.max(4096, maxFiles * 512)) }
       let names, details
       try {

@@ -1,13 +1,13 @@
 import { createLocalHub } from '../index.mjs'
 import { sendHubError } from '../api.mjs'
 import { LocalHubError } from '../contracts.mjs'
-import { createNvidiaAudioPort } from './providers.mjs'
+import { createEacAudioPort } from './providers.mjs'
 import { createManagedAgentPorts } from './agent-host.mjs'
 
 /** Host-owned settings, account admission and the existing loopback listener
  * stay live across provider edits, workbench startup and listener changes. */
 export function createProductLocalHub({
-  dataDir, logger = console, settings, nvidia, nvidiaAccess, gateway, localHubOptions,
+  dataDir, logger = console, settings, eac, eacAccess, gateway, localHubOptions,
   workbench, library, agentOrigin, onReady,
 }) {
   const ports = localHubOptions?.ports
@@ -28,9 +28,8 @@ export function createProductLocalHub({
         ...ports, gateway, agentOrigin,
         providers: {
           ...ports?.providers,
-          nvidiaAudio: createNvidiaAudioPort(nvidia),
-          nvidiaAggregate: () => settings.get().aggregate ?? {},
-          nvidiaAccess,
+          eacAudio: createEacAudioPort(eac),
+          eacAccess,
         },
         agents: ports?.agents ?? createManagedAgentPorts({
           dataDir, workbench, library, nativeSelection: localHubOptions?.nativeAgentSelection,

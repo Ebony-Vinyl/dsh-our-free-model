@@ -1,5 +1,6 @@
 ﻿import { publicJson } from '../contracts.mjs'
-import { createNvidiaVoice } from '../engines/voice/nvidia.mjs'
+import { EAC_PAUSED, isPreviousEngine } from '../../../src/eac-compat.js'
+import { createEacVoice } from '../engines/voice/eac-voice.mjs'
 import { createSherpaVoice } from '../engines/voice/sherpa.mjs'
 import { GPU_PACKS, createGpuVoice } from '../engines/voice/gpu.mjs'
 import { aborted, digest, fail, id, language, text } from './validation.mjs'
@@ -15,20 +16,26 @@ export function createVoiceModule(ctx, { expose = () => {}, profileStoreOptions 
   const leases = new Map(), generations = new Map()
   const invalidate = profileId => { scheduler.cancelProfile(profileId); generations.set(profileId, (generations.get(profileId) ?? 0) + 1); for (const controller of leases.get(profileId) ?? []) controller.abort(new DOMException('Profile invalidated', 'AbortError')) }
   const store = createProfileStore({ dataDir: ctx.dataDir, signal: ctx.signal, onInvalidate: invalidate, ...profileStoreOptions })
-  const providers = [createNvidiaVoice(ctx), createSherpaVoice(ctx), ...GPU_PACKS.map(row => createGpuVoice(ctx, row))]
+  const providers = [createEacVoice(ctx), createSherpaVoice(ctx), ...GPU_PACKS.map(row => createGpuVoice(ctx, row))]
   let closed = false, bufferedRequests = 0
+  const checkHosted = engineId => {
+    if ((engineId === 'eac-hosted' || isPreviousEngine(engineId))
+      && ctx.providers?.eacAudio?.capabilities?.()?.error?.code === EAC_PAUSED.code) fail(EAC_PAUSED.code, 503)
+  }
   const provider = engineId => { const found = providers.find(p => p.id === engineId); if (!found) fail('LH_NOT_FOUND', 404); return found }
   const capabilities = [
     { id: 'voice.profiles', state: 'experimental', evidence: { level: 'TESTED' } },
     { id: 'voice.fetch-stream', state: 'experimental', evidence: { level: 'TESTED' } },
-    ...providers.map(p => ({ id: `voice.engine.${p.id}`, engineId: p.id, state: 'experimental', evidence: { level: p.id === 'nvidia' || p.id === 'sherpa-onnx-cpu' ? 'TESTED' : 'SOURCE' } })),
+    ...providers.map(p => ({ id: `voice.engine.${p.id}`, engineId: p.id, state: 'experimental', evidence: { level: p.id === 'eac-hosted' || p.id === 'sherpa-onnx-cpu' ? 'TESTED' : 'SOURCE' } })),
   ]
   async function resolve({ profileId, engineId, signal, cloudAuthorized = false, trialAcknowledged = false, style = {}, speed, kind = 'tts' }) {
     if (closed) fail('LH_CLOSED', 503)
+    checkHosted(engineId)
     const profile = await store.get(id(profileId))
     validateConsent(profile.consent, { clone: profile.kind === 'clone' })
     const binding = profile.bindings.find(b => (!engineId || b.engineId === engineId) && b.capabilities.includes(kind))
     if (!binding) fail('LH_NOT_READY', 409)
+    checkHosted(binding.engineId)
     const engine = provider(binding.engineId)
     if (engine.cloud) validateConsent(profile.consent, { clone: profile.kind === 'clone', cloud: true })
     if (profile.kind === 'stock' && kind === 'tts') {
@@ -76,6 +83,7 @@ export function createVoiceModule(ctx, { expose = () => {}, profileStoreOptions 
   const routes = [
     route('GET', '/voice/profile-templates', null, () => profileTemplates(ctx, providers)),
     route('POST', '/voice/profiles/default', ['id', 'name', 'engineId', 'voiceId', 'consent', 'trialAcknowledged'], async ({ body, signal }) => {
+      checkHosted(body.engineId)
       id(body.id); text(body.name, 80)
       const template = (await profileTemplates(ctx, providers)).templates.find(row => row.engineId === body.engineId && row.voiceId === body.voiceId)
       if (!template) fail('LH_NOT_READY', 503)

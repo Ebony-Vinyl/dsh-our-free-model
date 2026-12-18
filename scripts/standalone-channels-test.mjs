@@ -233,8 +233,9 @@ try {
   service = await startStandalone({ dataDir, port: 0, refresh: false, logger: { warn: message => warnings.push(message), info() {} } })
   await service.ready
   key = JSON.parse(fs.readFileSync(service.keyFile)).forwardKey
-  await check('十个真实渠道注册，独立目录、统一模型目录和机读能力可用', async () => {
-    assert.equal(service.channels.providers.length, 10)
+  await check('十一个真实渠道注册，独立目录、统一模型目录和机读能力可用', async () => {
+    assert.equal(service.channels.providers.length, 11)
+    assert.ok(service.channels.providers.includes('minimaxintl'))
     assert.equal(service.channels.providers.includes('opencode'), false)
     assert.equal((await rpc('account.list', { provider: 'cline' })).accounts.length, 1)
     const { value } = await api('/v1/models')
@@ -525,6 +526,8 @@ try {
   })
   await check('真实 Cline / Loomy 适配器非流式、SSE、Responses、工具及用量链路', async () => {
     const before = (await api('/api/management/stats')).value
+    const healthFor = async provider => (await rpc('account.list', { provider })).accounts.find(row => row.id === provider + '-fixture').health
+    const prior = { cline: await healthFor('cline'), loomy: await healthFor('loomy') }
     const body = { model: 'cline/cline-free/mimo-v2.6-flash', messages: [{ role: 'user', content: 'hi' }], tools: [{ type: 'function', function: { name: 'lookup', parameters: { type: 'object' } } }] }
     const reply = await api('/v1/chat/completions', body)
     assert.equal(reply.response.status, 200)
@@ -540,6 +543,13 @@ try {
     const stats = (await api('/api/management/stats')).value
     assert.equal(stats.turns - before.turns, 3)
     assert.equal(stats.grand.input - before.grand.input, 33)
+    for (const [provider, count] of [['cline', 2], ['loomy', 1]]) {
+      const health = await healthFor(provider)
+      assert.ok(health, provider + ' account.list should include local request health')
+      assert.equal(health.calls - (prior[provider]?.calls ?? 0), count)
+      assert.ok(health.totalP95 >= 0)
+      assert.doesNotMatch(JSON.stringify(health), /[0-9a-f]{32}|fixture|account-ok/)
+    }
     const ledger = await rpc('usage.tokenLedger', {})
     assert.ok(JSON.stringify(ledger).includes('cline-free/mimo-v2.6-flash'))
     assert.ok(JSON.stringify(ledger).includes('fixture-free'))

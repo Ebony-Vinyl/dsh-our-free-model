@@ -7,6 +7,7 @@
  * 协议依据：`docs/superpowers/specs/2026-09-19-qoder-provider-design.md` §2。
  */
 
+import { discardResponseBody } from '../../../src/response-body.js'
 import { createHash, randomUUID, randomBytes } from 'node:crypto'
 import type { QoderProduct } from './qoder-product.js'
 
@@ -381,7 +382,10 @@ export async function fetchQoderUserNickname(
         Authorization: `Bearer ${credential.security_oauth_token || credential.access_token}`,
       },
     })
-    if (!response.ok) return undefined
+    if (!response.ok) {
+      discardResponseBody(response)
+      return undefined
+    }
     const body = await response.json()
     if (typeof body !== 'object' || body === null) return undefined
     const name = (body as Record<string, unknown>).name

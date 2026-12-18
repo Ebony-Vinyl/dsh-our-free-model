@@ -192,7 +192,11 @@
           try { data = await api('/eac/status', { timeout: 20_000, signal }) }
           catch { /* Keep the last confirmed identity for the account badge. */ }
           if (signal.aborted) return
-          if (typeof data?.authorized === 'boolean' && !data.unverified) onAuth(data)
+          if (typeof data?.authorized === 'boolean' && !data.unverified) {
+            onAuth(data)
+            // The initial summary may have preceded this fresh verdict.
+            if (freshEacCatalog(data)) void latest.current?.reload?.()
+          }
           else onAuth(previous => ({
             ...data, ...previous, authorized: previous?.authorized, unverified: true,
             ...(data?.unverified === true ? {

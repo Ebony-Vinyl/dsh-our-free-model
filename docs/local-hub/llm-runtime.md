@@ -145,7 +145,7 @@ All mounting must remain behind OFM's existing inference authentication.
 server counts separate from SSE frame count. TTFT is first nonempty semantic
 delta, TTFC is first content, and client decode rate is (tokens−1)/(last−first).
 The server prefill/decode rates use its timings. Missing counts/rates are null.
-GPU telemetry is an optional injected probe with fixed `NVIDIA_MEMORY_ARGS`;
+GPU telemetry is an optional injected probe with fixed `GPU_MEMORY_ARGS`;
 sampled system-wide peaks can miss short allocations and are not process VRAM.
 
 Comparison detects user-installed Ollama at its default numeric loopback port.

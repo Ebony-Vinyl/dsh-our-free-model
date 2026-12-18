@@ -12,10 +12,21 @@ import { createHubSecrets } from './shared/secrets.mjs'
 import { createAgentMcpMount } from './mcp/mount.mjs'
 import { createAgentVoicePort, createAgentVisionPort } from './shared/agent-host.mjs'
 
-export async function createLocalHub({ dataDir, factories, ports = {}, createServices, serviceOptions, logger = console, clock = Date.now, store: suppliedStore, startupSignal } = {}) {
+// Return a management-only diagnostic for known private-storage failures. This
+// object deliberately exposes no registry, model gateway, audio or agent route.
+export function pausedHubForStorageError(error) {
+  const code = ['HELPER_STORAGE_UNSAFE', 'HELPER_FILE_BOUNDARY', 'LH_STORAGE_UNSAFE', 'EEXIST', 'ENOTDIR'].includes(error?.code)
+    ? 'LH_STORAGE_UNSAFE'
+    : ['HELPER_STORAGE_FAILED', 'LH_STORAGE_FAILED', 'EACCES', 'EPERM', 'EROFS', 'ENOSPC'].includes(error?.code)
+      ? 'LH_STORAGE_FAILED' : null
+  return code ? Object.freeze({ code, handleRequest: createHubApi({ unavailable: code }) }) : null
+}
+
+export async function createLocalHub({ dataDir, factories, ports = {}, createServices, serviceOptions, logger = console, clock = Date.now, store: suppliedStore, startupSignal, onStartupStage } = {}) {
   const controller = new AbortController()
   const cancelStartup = () => controller.abort()
   startupSignal?.throwIfAborted()
+  onStartupStage?.('LOCAL_HUB_STORAGE')
   const store = suppliedStore ?? await openHubStore({ dataDir })
   const events = createEvents({ clock })
   const hostSecrets = createHubSecrets({ dataDir: store.dataDir, signal: controller.signal })
@@ -27,6 +38,7 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
   try {
     startupSignal?.addEventListener('abort', cancelStartup, { once: true })
     startupSignal?.throwIfAborted()
+    onStartupStage?.('LOCAL_HUB_INIT')
     jobs = await createJobs({ store, events, clock })
     const catalogNetwork = createCatalogNetwork({ signal: controller.signal })
     const foundation = Object.freeze({ dataDir: store.dataDir, store, jobs, events: moduleEvents, clock, signal: controller.signal, logger: safeLogger, network: ports.network ?? catalogNetwork })

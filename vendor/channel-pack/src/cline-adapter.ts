@@ -1,3 +1,4 @@
+import { dispatchAttempt, noteKind } from './account-health.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
 import { checkQueuedResponse } from './model-queue.js'
 /**
@@ -544,7 +545,10 @@ export class ClineAdapter extends LlmAdapter {
     // 1. 获取凭据（过期则先静默续期）
     let credential = await this.options.resolveCredential(options.model)
     if (credential === undefined || isClineExpired(credential)) {
-      await this.options.refresh()
+      const expiredAccountId = credential && this.options.accountPool
+        ? await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token).catch(() => '')
+        : ''
+      await this.options.refresh(expiredAccountId || undefined)
       credential = await this.options.resolveCredential(options.model)
     }
     if (credential === undefined || credential.access_token.length === 0) {
@@ -603,22 +607,29 @@ export class ClineAdapter extends LlmAdapter {
     // **永远空白**（真实缺陷，用户报障「请求记录中数据空白」）。
     // ⚠️ 回调只用于**首次**确定起点，换号后由下面的局部变量跟进（与 Qoder 同因）。
     let currentAccountId = this.options.currentAccountId?.() ?? ''
+    if (this.options.accountPool !== undefined) {
+      // The shared callback can change while concurrent requests select accounts.
+      currentAccountId = await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token).catch(() => '')
+    }
     let response = await this.send(credential, body, options)
     if (!response.ok && (response.status === 401 || response.status === 403)) {
       const forbiddenText = await response.text().catch(() => '')
-      if (isClineRegionForbidden(response.status, forbiddenText)) {
+      if (isClineRegionForbidden(response.status, forbiddenText) || isClinePlanForbidden(response.status, forbiddenText)) {
         throw new LlmError(
           `cline: ${errorDetail(forbiddenText)}`,
           'PERMISSION_DENIED',
           { status: response.status },
         )
       }
-      await this.options.refresh(undefined, 'auth')
+      await this.options.refresh(currentAccountId || undefined, 'auth')
       const refreshed = await this.options.resolveCredential(options.model)
       if (refreshed === undefined || refreshed.access_token.length === 0) {
         throw new LlmError('cline: credential expired and refresh failed', 'AUTH', { status: response.status })
       }
       credential = refreshed
+      if (this.options.accountPool !== undefined) {
+        currentAccountId = await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token).catch(() => '')
+      }
       response = await this.send(credential, body, options)
     }
 
@@ -652,6 +663,7 @@ export class ClineAdapter extends LlmAdapter {
           if (currentAccountId.length === 0) return
           if (currentAccountId === markedAccountId) return
           if (!recordsClineRateLimit(response.status, errorText)) return
+          noteKind(parseClineRateLimitHint(errorText).dailyFree ? 'quota' : 'soft-rate')
           markedAccountId = currentAccountId
           await this.options.accountPool?.updateModelRateLimit(
             currentAccountId,
@@ -868,7 +880,7 @@ export class ClineAdapter extends LlmAdapter {
     options: GenerateOptions,
   ): Promise<Response> {
     try {
-      return await this.fetchImpl(`${this.product.apiBase}${CLINE_CHAT_PATH}`, {
+      return await dispatchAttempt(() => this.fetchImpl(`${this.product.apiBase}${CLINE_CHAT_PATH}`, {
         method: 'POST',
         // ⚠️ 头里的 Authorization 必须是**带 workos: 前缀**的值
         //（见 src/cline.ts 的 clineBearerValue 注释）。
@@ -879,7 +891,7 @@ export class ClineAdapter extends LlmAdapter {
         },
         body,
         signal: options.signal,
-      }).then(checkQueuedResponse)
+      })).then(checkQueuedResponse)
     } catch (error) {
       if (options.signal?.aborted === true) throw error
       if (isTransportError(error)) {
@@ -949,6 +961,16 @@ export function isClineRegionForbidden(status: number, body: string): boolean {
   if (status !== 403) return false
   const lower = body.toLowerCase()
   return CLINE_REGION_FORBIDDEN_MARKERS.some((marker) => lower.includes(marker))
+}
+
+/** Cline plan refusals are not an expired login (magpie-community/plugins,
+ * packages/cline/index.mjs, MIT; copyright and license in cline-auth.ts). */
+export function isClinePlanForbidden(status: number, body: string): boolean {
+  if (status !== 403) return false
+  const lower = body.toLowerCase()
+  return lower.includes('entitlement_error')
+    || lower.includes('the user is not subscribed to required model plan')
+    || lower.includes('no access to clinepass subscription models yet. subscribe to clinepass')
 }
 
 /** 地域/访问限制文案标记（小写比对）。 */

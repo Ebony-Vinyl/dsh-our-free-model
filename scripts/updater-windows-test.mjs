@@ -60,7 +60,7 @@ async function releaseFixture() {
   }
   const files = {
     'package.json': JSON.stringify({ type: 'module', version: '3.1.0', files: ['index.js', 'client.js'] }),
-    'index.js': 'export const version = "3.1.0"\n',
+    'index.js': 'export const version = "3.1.0"; export function apply() { return version }\n',
     'client.js': 'new-client\n',
   }
   writeFiles(pkgDir, { ...oldFiles, [legacyRel]: 'running image bytes', [partRel]: 'legacy shard bytes' })
@@ -217,10 +217,15 @@ test('startup migration retries durable native locks and commits verified pendin
     const updater = fixture.updater()
     const result = await updater.apply({ activate: async () => ({ ok: false, restored: true, restartRequired: true }) })
     assert.equal(result.restartRequired, true)
-    assert.equal(updater.status().phase, 'pending')
+    assert.equal(updater.status().phase, 'awaiting-start')
     assert.equal(fixture.updater().status().restartRequired, true)
     await unlock()
     released = true
+    // A real restart loads the temporary recovery entry. Importing it is the
+    // startup acknowledgement; constructing PluginUpdater alone cannot publish
+    // the final entry or clear the transaction journal.
+    const plugin = await import(pathToFileURL(path.join(fixture.pkgDir, 'index.js')).href)
+    assert.equal(await plugin.apply(), plugin.version)
     const restarted = fixture.updater({ runningVersion: '3.1.0', processEpoch: crypto.randomUUID() })
     assert.equal(fs.existsSync(fixture.legacy), false)
     assert.equal(restarted.status().phase, 'complete')

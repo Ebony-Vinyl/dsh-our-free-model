@@ -78,7 +78,7 @@ UTF-8 output and a small environment that excludes credentials/proxies.
 Windows uses one literal read-only PowerShell CIM script and the OS
 `IsProcessorFeaturePresent` API. WMI `AdapterRAM` is never used, because it is
 uint32 and misleading for iGPUs. Intel Iris/UHD share the host RAM budget; their
-VRAM stays unknown. NVIDIA uses the exact fixed `nvidia-smi` inventory query.
+VRAM stays unknown. The discrete GPU probe uses a fixed inventory query.
 AMD/Intel Windows adapters use CIM names/drivers with unknown dedicated memory;
 there is no guessed VRAM. Virtual/unknown display adapters have no proposed
 backend. Linux uses `/proc` and DRM/sysfs, applies a cgroup v2 memory limit when
@@ -97,7 +97,7 @@ unknown, so its VRAM is conservatively excluded from admission estimates.
 The actual Windows owner-machine probe is saved outside the repo at
 `.ofm-task-data/local-hub/evidence/hardware/b1-snapshot.json`, with command/time/
 digest in `b1-proof.json`. It detects 4 physical/8 logical CPU cores, Intel shared
-graphics, two virtual adapters, no available NVIDIA probe and low model-volume
+graphics, two virtual adapters, no available GPU probe and low model-volume
 space. This verifies inventory only; backend load/inference is NOT_RUN.
 
 ## Catalog and licenses

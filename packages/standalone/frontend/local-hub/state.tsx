@@ -56,12 +56,14 @@ export function HubProvider({ host, children }: { host: Host; children: ReactNod
     const signal = lifecycle.current?.signal
     if (!signal || signal.aborted) return
     const current = ++refreshId.current
-    const values = await Promise.allSettled([hubApi.status(signal), hubApi.capabilities(signal), hubApi.jobs(signal)])
-    if (signal.aborted || current !== refreshId.current) return
-    const [statusValue, capabilityValue, jobsValue] = values
-    if (statusValue.status === 'fulfilled') setStatus(statusValue.value)
-    if (capabilityValue.status === 'fulfilled') setCapabilities(capabilityValue.value.capabilities)
-    if (jobsValue.status === 'fulfilled') setJobs(rows => jobsValue.value.jobs.reduce(mergeJob, rows))
+    // Hardware and engine probes can be slow. Show each independent result as it arrives.
+    const latest = () => !signal.aborted && current === refreshId.current
+    const values = await Promise.allSettled([
+      hubApi.status(signal).then(value => { if (latest()) setStatus(value) }),
+      hubApi.capabilities(signal).then(value => { if (latest()) setCapabilities(value.capabilities) }),
+      hubApi.jobs(signal).then(value => { if (latest()) setJobs(rows => value.jobs.reduce(mergeJob, rows)) }),
+    ])
+    if (!latest()) return
     const failed = values.find(value => value.status === 'rejected')
     incomplete.current = !!failed
     setError(failed?.status === 'rejected' ? hubFailure(failed.reason) : '')
@@ -116,7 +118,7 @@ export function HubProvider({ host, children }: { host: Host; children: ReactNod
       }
     })()
     return () => { controller.abort(); operation.current?.abort(); if (refreshTimer) clearTimeout(refreshTimer); if (progressTimer) clearTimeout(progressTimer); lifecycle.current = null; refreshId.current++ }
-  }, [refresh])
+  }, [addJob, refresh])
   const run = useCallback(async <T,>(name: string, action: (signal: AbortSignal) => Promise<T>, apply?: (value: T) => void) => {
     if (operation.current || !lifecycle.current || lifecycle.current.signal.aborted) return
     const controller = new AbortController(); operation.current = controller

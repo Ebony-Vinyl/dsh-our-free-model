@@ -459,7 +459,9 @@ async function upgradeFixture(outcome) {
     // A backup of the full installed package can outlive Node's keep-alive
     // window on Windows. Use independent connections for concurrent requests.
     const request = (endpoint, version) => originalFetch(origin + '/api/our-free-model' + endpoint, {
-      signal: AbortSignal.timeout(endpoint === '/update/apply' ? 60000 : 12000),
+      // On Windows the real file swap can outlive an idle fixture socket, and
+      // apply can outlive the read timeout on every platform.
+      signal: AbortSignal.timeout(endpoint === '/update/apply' || process.platform === 'win32' ? 60000 : 12000),
       headers: { connection: 'close', ...(version && { 'content-type': 'application/json' }) },
       ...(version && { method: 'POST', body: JSON.stringify({ version }) }),
     })

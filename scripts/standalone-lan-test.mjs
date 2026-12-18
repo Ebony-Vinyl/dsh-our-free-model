@@ -11,6 +11,7 @@ const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-standalone-lan-'))
 const dataDir = path.join(scratch, 'data')
 const model = 'mimo-v2.6-flash-free'
 let calls = 0
+let embeddingCalls = 0
 let streamGate
 let notifyUpstreamClosed
 const frame = value => `data: ${JSON.stringify(value)}\n\n`
@@ -20,6 +21,12 @@ const upstream = http.createServer((req, res) => {
     if (req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ data: req.url === '/models' ? [] : [{ id: model }] }))
+      return
+    }
+    if (req.url === '/v1/embeddings') {
+      embeddingCalls++
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ data: [{ embedding: Array(2048).fill(0.25) }] }))
       return
     }
     calls++
@@ -39,6 +46,7 @@ const upstreamUrl = `http://127.0.0.1:${upstream.address().port}`
 process.env.OUR_FREE_MODEL_BASE = upstreamUrl
 process.env.OUR_FREE_MODEL_KILO_BASE = upstreamUrl
 const { startLanRelay } = await import('../src/forward.js')
+const { setEacAccessReader } = await import('../src/aggregate.js')
 const { startStandalone } = await import('../packages/standalone/service.mjs')
 const relayStarts = []
 const startRelay = async ({ config, ...options }) => {
@@ -406,6 +414,36 @@ try {
     assert.equal(service.lan.running, false)
     assert.equal(readSettings().standaloneLanKey, lanKey)
   })
+  for (const host of ['127.0.0.1', '::1']) {
+    await check(`embeddings via LAN with ${host} management require the exact LAN key`, async () => {
+      const directory = path.join(scratch, host === '::1' ? 'embed6' : 'embed4')
+      fs.mkdirSync(directory)
+      const key = 'LAN-embeddings-fixture'
+      const provider = { enabled: true, apiKey: 'eac-fixture', baseUrl: upstreamUrl + '/v1' }
+      fs.writeFileSync(path.join(directory, 'settings.json'), JSON.stringify({
+        standaloneLanKey: key, aggregate: { enabled: true, providers: { eac_models: provider } },
+      }))
+      const eacAccess = () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
+      const instance = await startStandalone({ ...options, dataDir: directory, host, lanEnabled: true, eacAccess })
+      // A second service may own the process-wide fallback. Both listeners must use this instance's reader.
+      const restore = setEacAccessReader(() => ({ available: false }))
+      try {
+        await instance.ready
+        const base = `http://127.0.0.1:${instance.lan.port}`
+        const body = { model: 'eac_models/eac/nemotron-3.5-embed-1b', input: 'fixture' }
+        const before = embeddingCalls
+        for (const route of ['/v1/embeddings', '/embeddings']) {
+          for (const badKey of ['', 'wrong', key.toLowerCase()]) {
+            assert.equal((await request(base, route, { key: badKey, body })).status, 401)
+          }
+          const response = await request(base, route, { key, body })
+          assert.equal(response.status, 503, route)
+          assert.equal(response.value.error.code, 'eac_service_unavailable')
+        }
+        assert.equal(embeddingCalls, before)
+      } finally { restore(); await instance.close() }
+    })
+  }
   await check('IPv6 loopback management uses an inference-only IPv4 relay target', async () => {
     let ipv6
     const startCount = relayStarts.length
