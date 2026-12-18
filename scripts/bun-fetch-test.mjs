@@ -93,7 +93,7 @@ try {
       ]) {
         const file = path.join(home, relative);
         nativeFixture(file, platform);
-        assert.equal(findBunExecutable({ platform, env, home }), file, relative);
+        assert.equal(findBunExecutable({ platform, env, home, dshHome: path.join(home, 'dsh') }), file, relative);
         fs.unlinkSync(file);
       }
     } finally { fs.rmSync(home, { recursive: true, force: true }); }
@@ -112,7 +112,7 @@ try {
         fs.writeFileSync(path.join(pnpm, 'bin', shim), source, { mode: 0o755 });
         nativeFixture(path.join(pnpm, target), platform);
         nativeFixture(path.join(pnpm, 'global/5/node_modules/bun/bin/bun.exe'), platform);
-        assert.equal(findBunExecutable({ platform, home, env: { PNPM_HOME: pnpm } }), path.join(pnpm, target));
+        assert.equal(findBunExecutable({ platform, home, dshHome: path.join(home, 'dsh'), env: { PNPM_HOME: pnpm } }), path.join(pnpm, target));
       }
     } finally { fs.rmSync(home, { recursive: true, force: true }); }
   });
@@ -130,7 +130,8 @@ try {
     const selected = path.join(home, 'selected', name);
     const yarn = path.join(home, '.yarn', 'bin', name);
     const env = { PATH: path.dirname(selected), PNPM_HOME: pnpm };
-    const detect = () => findBunExecutable({ platform, home, env });
+    // A managed Bun under ambient DSH_HOME takes priority over PATH.
+    const detect = () => findBunExecutable({ platform, home, env, dshHome: path.join(home, 'dsh') });
     try {
       nativeFixture(selected, platform);
       nativeFixture(path.join(pnpm, name), platform);
@@ -302,7 +303,7 @@ try {
     }
   });
   await test('detection prefers OUR_FREE_MODEL_BUN and finds the standard ~/.bun/bin install', async () => {
-    const keys = ['OUR_FREE_MODEL_BUN', 'BUN_INSTALL', 'APPDATA', 'PATH', 'USERPROFILE', 'HOME'];
+    const keys = ['OUR_FREE_MODEL_BUN', 'BUN_INSTALL', 'APPDATA', 'PATH', 'USERPROFILE', 'HOME', 'DSH_HOME', 'OFM_HOME'];
     const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bun-detect-'));
     const name = process.platform === 'win32' ? 'bun.exe' : 'bun';
@@ -312,6 +313,8 @@ try {
       nativeFixture(standard);
       process.env.USERPROFILE = home;
       process.env.HOME = home;
+      process.env.DSH_HOME = path.join(scratch, 'dsh');
+      process.env.OFM_HOME = path.join(scratch, 'standalone');
       delete process.env.OUR_FREE_MODEL_BUN;
       delete process.env.BUN_INSTALL;
       delete process.env.APPDATA;
