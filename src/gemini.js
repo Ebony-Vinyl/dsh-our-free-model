@@ -146,7 +146,16 @@ export function fromGeminiRequest(body, model) {
         const call = part.functionCall
         fields(call, ['id', 'name', 'args'], 'functionCall')
         if (typeof call.name !== 'string' || !call.name || (call.args !== undefined && !object(call.args))) invalid('functionCall requires a name and object args')
-        const id = call.id ?? `gemini_call_${ids.size}`
+        // `ids.size` is the number of calls seen, not the next free suffix:
+        // a client echoing one of our own minted ids occupies that number
+        // without occupying the lower ones, so the next anonymous call would
+        // collide with it and the whole request would be rejected.
+        let id = call.id
+        if (id === undefined) {
+          let suffix = ids.size
+          while (ids.has(`gemini_call_${suffix}`)) suffix += 1
+          id = `gemini_call_${suffix}`
+        }
         if (typeof id !== 'string' || !id || ids.has(id)) invalid('functionCall id must be a unique non-empty string')
         ids.add(id)
         pending.push({ id, name: call.name })
