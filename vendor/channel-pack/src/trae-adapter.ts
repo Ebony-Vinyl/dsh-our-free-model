@@ -663,20 +663,18 @@ interface TraeBillingContext {
 }
 
 /**
- * `raw` 是否为**完整的 JSON 对象**文本。
- *
- * 仅供 EOF 尾帧校验：EOF 补出的空行会让最后一条没有真实分隔符的事件进入
- * 解析器，而 `parseTraeSSELine` 对空 data / 截断 JSON 仍返回事件名。若尾帧
- * 是 `done`，必须确认 data 完整，否则不能把连接判为正常结束。
+ * Parse a complete JSON object for terminal-frame validation. The generic SSE
+ * parser can return just the event name for both absent and malformed data.
  */
-function isCompleteJsonObject(raw: string): boolean {
-  const trimmed = raw.trim()
-  if (trimmed.length === 0) return false
+function parseCompleteJsonObject(raw: string): Record<string, unknown> | undefined {
+  if (raw.trim().length === 0) return undefined
   try {
-    const parsed: unknown = JSON.parse(trimmed)
+    const parsed: unknown = JSON.parse(raw)
     return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : undefined
   } catch {
-    return false
+    return undefined
   }
 }
 
@@ -1473,6 +1471,7 @@ export class TraeAdapter extends LlmAdapter {
     const toolIds = new Map<number, string>()
     let buffer = ''
     let streamEnded = false
+    let explicitlyEndedWithoutReason = false
     /**
      * 连接是否在上游**没有**发送 `event:done` 的情况下自然结束（EOF）。
      *
@@ -1563,7 +1562,9 @@ export class TraeAdapter extends LlmAdapter {
                * TypeError，后置校验根本来不及执行。无效尾帧按「未完成」跳过，
                * 由收尾逻辑决定 max-tokens / EMPTY_RESPONSE。
                */
-              if (isEofTail && rawEvent.trim() === 'done' && !isCompleteJsonObject(rawData)) {
+              const isDone = rawEvent.trim() === 'done'
+              const doneData = isDone ? parseCompleteJsonObject(rawData) : undefined
+              if (isEofTail && isDone && doneData === undefined) {
                 // 事件帧本身证明上游已开工；但绝不能因此允许重放请求。
                 sawAnyUpstreamEvent = true
                 continue
@@ -1722,6 +1723,12 @@ export class TraeAdapter extends LlmAdapter {
                   if (ev.finishReason !== undefined) {
                     finishReason = ev.finishReason as 'stop' | 'tool_calls' | 'length'
                   }
+                  // A framed bare done or a complete done object without the
+                  // reason field suffices for the scoped #1309 diagnostic.
+                  // The generic parser also accepts bad data as a bare event;
+                  // that does not prove an intentional reason-less terminal.
+                  explicitlyEndedWithoutReason = (doneData === undefined && rawData.trim() === '')
+                    || (doneData !== undefined && !Object.hasOwn(doneData, 'finish_reason'))
                   streamEnded = true
                   break
                 case 'error': {
@@ -2007,7 +2014,8 @@ export class TraeAdapter extends LlmAdapter {
     // #1309: 1214 can finish normally on the wire after emitting only reasoning.
     // Keep the reasoning and usage above, but don't call it an answer or infer a token cap.
     // EMPTY_RESPONSE would make the host's default policy replay an already-consumed turn.
-    if (options.model === 'deepseek-v4.1-flash-1214' && finishReason === 'stop'
+    if (options.model === 'deepseek-v4.1-flash-1214'
+      && (finishReason === 'stop' || (finishReason === undefined && explicitlyEndedWithoutReason))
       && reason.kind === 'stop' && blockCount > 0 && !emittedProse && toolOrder.length === 0) {
       options.signal?.throwIfAborted()
       yield { type: 'finish', reason: { kind: 'error', failure: {

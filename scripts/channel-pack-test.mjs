@@ -1662,6 +1662,32 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
       assert.equal(end.failure.code, 'TRAE_REASONING_ONLY')
       assert.match(end.failure.message, /正文/)
       assert.deepEqual(assemble(result).map(b => b.type), ['reasoning'])
+      // A real SSE delimiter makes a data-less done unambiguous; an EOF-created
+      // delimiter only proves completion when the data is a complete JSON object.
+      const reasoningFrame = 'event: output\ndata: {"reasoning_content":"Thinking about the question."}\n\n'
+      for (const done of ['event: done\n\n', 'event: done\ndata: {}\n\n', 'event: done\ndata: {}']) {
+        const chunks = await collect(targetStream(new Response(reasoningFrame + done)))
+        assert.equal(chunks.at(-1).reason.failure?.code, 'TRAE_REASONING_ONLY', JSON.stringify(done))
+        assert.equal(hostRetryPolicy.retryableCodes.includes(chunks.at(-1).reason.failure.code), false)
+        assert.deepEqual(assemble(chunks).map(b => b.type), ['reasoning'])
+      }
+      const terminal = async (output, done) => (
+        await collect(targetStream(new Response(output + done)))
+      ).at(-1).reason
+      for (const data of ['{broken', 'null', '[]', 'true', '{"finish_reason":null}', '{"finish_reason":"unexpected"}']) {
+        const reason = await terminal(reasoningFrame, 'event: done\ndata: ' + data + '\n\n')
+        assert.equal(reason.kind, 'stop', 'unrecognized framed done keeps the existing general classification: ' + data)
+      }
+      for (const body of ['', 'event: done', 'event: done\ndata: {', 'event: done\ndata: null']) {
+        assert.equal((await terminal(reasoningFrame, body)).kind, 'max-tokens', 'undelimited or malformed EOF is not a completed reply')
+      }
+      assert.equal((await terminal('event: output\ndata: {"response":"answer"}\n\n', 'event: done\n\n')).kind, 'stop')
+      const reasonlessTool = await collect(targetStream(new Response(reasoningFrame
+        + 'event: output\ndata: {"tool_calls":[{"index":0,"id":"fixture","function":{"name":"read","arguments":"{}"}}]}\n\n'
+        + 'event: done\n\n')))
+      assert.equal(reasonlessTool.at(-1).reason.kind, 'max-tokens', 'the existing reason-less tool classification remains')
+      assert.ok(reasonlessTool.some(c => c.type === 'block-end' && c.block.type === 'tool-call' && c.block.name === 'read'))
+      assert.equal(assemble(reasonlessTool).some(b => b.type === 'tool-call'), false, 'host must not execute a length-marked tool')
       const lastReason = async (...frames) => (await collect(targetStream(response(...frames)))).at(-1).reason
       assert.equal((await lastReason(frame(thought, null), frame({ content: 'answer' }))).kind, 'stop')
       assert.equal((await lastReason(frame(thought, null), frame(callDelta, 'tool_calls'))).kind, 'tool-calls')
@@ -1677,7 +1703,7 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
       await assert.rejects(collect(targetStream(new Response(
         'event: error\ndata: {"code":1005,"message":"permission denied"}\n\n',
       ))), { code: 'PERMISSION_DENIED' })
-      console.log('ok  #1309: host-facing reasoning-only termination, no default replay and unchanged neighboring outcomes')
+      console.log('ok  #1309: host-facing reasoning-only termination, with or without a reason, no default replay, and unchanged neighboring outcomes')
 
       // Issue #910: the upstream can close the body after a text event without
       // ever sending `event: done`. That is a cut, not a normal answer.
